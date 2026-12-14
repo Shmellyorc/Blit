@@ -465,6 +465,8 @@ if(BUILD_TESTING)
     blit_c17(blit_graphics_tests)
     if(BLIT_GPU_TESTS)
         add_test(NAME graphics.window COMMAND blit_graphics_tests --visible)
+        add_test(NAME graphics.touch_input COMMAND blit_graphics_tests --touch-input
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/input_touch.bl")
         foreach(case IN ITEMS graphics_lifecycle graphics_manual graphics_canvases graphics_cameras graphics_text
                               graphics_clips graphics_blend graphics_mapping graphics_filters graphics_showcase)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
@@ -480,7 +482,7 @@ if(BUILD_TESTING)
                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tests/${case} -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.cmake")
             set_tests_properties(cli.${case} PROPERTIES LABELS gpu)
         endforeach()
-        set_tests_properties(graphics.window PROPERTIES LABELS gpu)
+        set_tests_properties(graphics.window graphics.touch_input PROPERTIES LABELS gpu)
     endif()
 
     if(BLIT_ENABLE_LOCALE)

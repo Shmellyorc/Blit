@@ -546,11 +546,13 @@ IDs remain stable for one connection and become invalid on disconnect.
 | `input.gamepad_stick(gamepad, stick, deadzone = 0.2)` | Returns a left or right stick `vec2` with radial deadzone and length at most one. |
 | `input.gamepad_assign(gamepad, player)`, `input.gamepad_info(gamepad)` | Assign a device to player 1 through 32 or pass zero to unassign it. The owned info dictionary contains `name`, `type`, `player` and `rumble`. |
 | `input.gamepad_label(gamepad, button)` | Returns a button prompt label, such as `"A"` or `"Cross"`, for the controller. |
-| `input.device()`, `input.device_gamepad()` | Report the latest meaningful input device as `"keyboard_mouse"` or `"gamepad"`, and its gamepad ID or nil. Small stick fluctuations leave prompts unchanged. |
+| `input.device()`, `input.device_gamepad()` | Report the latest meaningful input device as `input.device_type.KEYBOARD_MOUSE` or `input.device_type.GAMEPAD`, and its gamepad ID or nil. Small stick fluctuations leave prompts unchanged. |
 | `input.gamepad_rumble(gamepad, low, high, seconds = 0.2)` | Drives supported low- and high-frequency motors at strengths from 0 through 1. Duration is at most 60 seconds. |
 
 Gamepad edges and connection changes use the same fixed-update consumption
 rules as keyboard edges. Deadzones are at least zero and strictly below one.
+The language server offers control names inside string arguments to keyboard,
+mouse button, gamepad button and gamepad axis queries.
 
 ### Actions and contexts
 
@@ -584,11 +586,18 @@ and enable or disable `"gameplay"` as appropriate for a menu.
 | `input.mouse_confine(enabled, area = nil)` | Confine the pointer to the window or the supplied logical rectangle. |
 | `input.mouse_relative(enabled)` | Activate relative motion with the system cursor hidden. Use `input.mouse_delta()` for motion. |
 | `input.mouse_warp(position)` | Move the pointer to the given logical window position where the platform supports pointer warping. |
-| `input.cursor(shape)`, `input.cursor_visible(visible)` | Choose a system shape or set visibility. Shapes include `"default"`, `"pointer"`, `"text"`, `"crosshair"`, `"wait"`, `"move"`, `"not_allowed"`, and directional resize names such as `"ew_resize"`. |
+| `input.cursor(shape : input.cursor_shape)`, `input.cursor_visible(visible)` | Choose a system shape or set visibility. For example, `input.cursor(input.cursor_shape.CROSSHAIR)` selects the crosshair. |
 | `input.cursor_image(image, hotspot = vec2(0, 0))` | Copy an image up to 512×512 pixels into a cursor. The hotspot is an integer pixel inside the image. You can free the image after this call. |
 | `input.text_start(area = nil, caret = 0)`, `input.text_stop()`, `input.text_active()` | Start or stop native text entry and query its state. The logical input rectangle and horizontal caret offset guide the platform input method. |
 | `input.text()`, `input.text_editing()` | Return committed UTF-8 text from the current input batch, or an owned composition dictionary with `text`, `start` and `length`. An empty composition reports `-1` for both offsets. |
-| `input.touches()`, `input.touch_changes()` | Return owned arrays of active contacts or ordered changes. Each dictionary contains a contact `id`, logical `position` and `delta`, `pressure` in 0 through 1, and a `kind` of `"down"`, `"move"`, `"up"`, or `"cancel"`. |
+| `input.touches()`, `input.touch_changes()` | Return owned arrays of active contacts or ordered changes. Each dictionary contains a contact `id`, logical `position` and `delta`, `pressure` in 0 through 1, and a `kind` of `input.touch_kind.DOWN`, `MOVE`, `UP` or `CANCEL`. |
+
+`input.cursor_shape` includes `DEFAULT`, `TEXT`, `WAIT`, `CROSSHAIR`,
+`PROGRESS`, `MOVE`, `NOT_ALLOWED`, `POINTER`, the paired resize shapes
+`NWSE_RESIZE`, `NESW_RESIZE`, `EW_RESIZE` and `NS_RESIZE`, and the
+individual directions `NW_RESIZE`, `N_RESIZE`, `NE_RESIZE`, `E_RESIZE`,
+`SE_RESIZE`, `S_RESIZE`, `SW_RESIZE` and `W_RESIZE`. The operating system
+can use the same image for several shapes.
 
 Native text entry requires a window. Committed text and touch changes are
 available once per fixed update and throughout the corresponding frame. The

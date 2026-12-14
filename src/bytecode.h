@@ -420,6 +420,7 @@ typedef struct {
 const NativeLibrary *native_library(Text name);
 const NativeLibrary *native_libraries(size_t *count);
 const NativeEnum *native_enums(size_t *count);
+Text native_input_option(NativeId id, size_t parameter, size_t index);
 const NativeEnum *native_enum(Type type);
 const NativeEnum *native_enum_group(const NativeLibrary *library, Text group);
 const NativeLibrary *native_enum_library(const NativeEnum *enumeration);

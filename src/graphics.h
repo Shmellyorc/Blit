@@ -121,7 +121,7 @@ const char *graphics_mouse_capture(Graphics *graphics, bool enabled);
 const char *graphics_mouse_confine(Graphics *graphics, bool enabled, const Rect *area);
 const char *graphics_mouse_relative(Graphics *graphics, bool enabled);
 const char *graphics_mouse_warp(Graphics *graphics, Vec2 position);
-const char *graphics_cursor(Graphics *graphics, Text shape);
+const char *graphics_cursor(Graphics *graphics, int64_t shape);
 const char *graphics_cursor_image(Graphics *graphics, const Image *image, Vec2 hotspot);
 const char *graphics_cursor_visible(Graphics *graphics, bool visible);
 const char *graphics_text_input(Graphics *graphics, bool enabled, const Rect *area, double caret);

@@ -6,6 +6,7 @@
 #include "draw_geometry.h"
 #include "image.h"
 #include "input.h"
+#include "vm.h"
 
 #include <limits.h>
 #include <math.h>
@@ -77,10 +78,61 @@ static int probe_device(void)
     return 0;
 }
 
+static bool send_touch_events(void *context, Vm *vm, bool idle)
+{
+    (void)vm;
+    (void)idle;
+    bool *sent = context;
+    if (*sent || !SDL_WasInit(SDL_INIT_VIDEO)) {
+        return true;
+    }
+    int count;
+    SDL_Window **windows = SDL_GetWindows(&count);
+    if (!windows) {
+        return false;
+    }
+    SDL_WindowID id = count == 1 ? SDL_GetWindowID(windows[0]) : 0;
+    SDL_free(windows);
+    if (!id) {
+        return true;
+    }
+    const SDL_EventType phases[] = {SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_UP,
+                                   SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_CANCELED};
+    for (size_t i = 0; i < sizeof phases / sizeof *phases; ++i) {
+        SDL_Event finger = {.tfinger = {.type = phases[i], .touchID = 11, .fingerID = i < 3 ? 23 : 24,
+                                        .windowID = id, .x = 0.5f, .y = 0.5f, .pressure = 0.75f}};
+        if (!SDL_PushEvent(&finger)) {
+            return false;
+        }
+    }
+    *sent = true;
+    return true;
+}
+
+static int run_touch_input(const char *entry)
+{
+    Program program = {0};
+    Diagnostic diagnostic = {0};
+    bool sent = false;
+    bool ok = program_load(&program, entry, NULL, &diagnostic) && program_compile(&program, &diagnostic);
+    if (ok) {
+        VmDebugger debugger = {.checkpoint = send_touch_events, .context = &sent};
+        VmOptions options = {.virtual_time = true, .debugger = &debugger};
+        ok = vm_run(&program, stdout, stderr, &options) == 0 && sent;
+    } else {
+        diagnostic_print(stderr, &diagnostic);
+    }
+    program_destroy(&program);
+    return ok ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 2 && strcmp(argv[1], "--probe-device") == 0) {
         return probe_device();
+    }
+    if (argc == 3 && strcmp(argv[1], "--touch-input") == 0) {
+        return run_touch_input(argv[2]);
     }
     int status = 1;
     Graphics *graphics = NULL;

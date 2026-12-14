@@ -21,6 +21,8 @@ fn verify_gamepad()
         input.poll()
         ui.update(root, size = vec2(240, 140))
         if phase == 0 and ui.focused() == check then
+            assert(input.device() == input.device_type.GAMEPAD)
+            assert(input.device_gamepad() != nil)
             phase = 1
         else if phase == 1 and ui.value(check) == true then
             phase = 2

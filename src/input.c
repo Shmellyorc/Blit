@@ -35,8 +35,6 @@ typedef struct {
     size_t capacity;
 } PadChanges;
 
-typedef enum { CONTROL_KEY, CONTROL_MOUSE, CONTROL_PAD_BUTTON, CONTROL_PAD_AXIS } ControlKind;
-
 typedef struct {
     ControlKind kind;
     unsigned code;
@@ -769,14 +767,15 @@ bool input_key_chord(const Input *input, Text name, SDL_Keymod modifiers)
            (input->key_modifiers[key] & modifiers) != 0;
 }
 
+static const char *const mouse_names[MOUSE_BUTTON_COUNT] = {
+    [SDL_BUTTON_LEFT] = "left", [SDL_BUTTON_MIDDLE] = "middle", [SDL_BUTTON_RIGHT] = "right",
+    [SDL_BUTTON_X1] = "back", [SDL_BUTTON_X2] = "forward",
+};
+
 static unsigned mouse_code(Text name)
 {
-    static const char *const names[MOUSE_BUTTON_COUNT] = {
-        [SDL_BUTTON_LEFT] = "left", [SDL_BUTTON_MIDDLE] = "middle", [SDL_BUTTON_RIGHT] = "right",
-        [SDL_BUTTON_X1] = "back", [SDL_BUTTON_X2] = "forward",
-    };
     for (size_t i = 1; i < MOUSE_BUTTON_COUNT; ++i) {
-        if (text_equal(name, text_from_cstr(names[i]))) {
+        if (text_equal(name, text_from_cstr(mouse_names[i]))) {
             return (unsigned)i;
         }
     }
@@ -863,11 +862,12 @@ SDL_JoystickID input_prompt_gamepad(const Input *input)
     return input->prompt_pad;
 }
 
+static const char *const face_buttons[] = {"south", "east", "west", "north"};
+
 static SDL_GamepadButton gamepad_button(Text name)
 {
-    static const char *const face[] = {"south", "east", "west", "north"};
-    for (size_t i = 0; i < sizeof face / sizeof *face; ++i) {
-        if (text_equal(name, text_from_cstr(face[i]))) {
+    for (size_t i = 0; i < sizeof face_buttons / sizeof *face_buttons; ++i) {
+        if (text_equal(name, text_from_cstr(face_buttons[i]))) {
             return (SDL_GamepadButton)i;
         }
     }
@@ -879,6 +879,32 @@ static SDL_GamepadAxis gamepad_axis(Text name)
 {
     char buffer[64];
     return copy_control_name(name, buffer) ? SDL_GetGamepadAxisFromString(buffer) : SDL_GAMEPAD_AXIS_INVALID;
+}
+
+Text input_control_name(ControlKind kind, size_t index)
+{
+    const char *name;
+    switch (kind) {
+    case CONTROL_KEY:
+        if (index >= SDL_SCANCODE_COUNT) return (Text){0};
+        name = SDL_GetScancodeName((SDL_Scancode)index);
+        break;
+    case CONTROL_MOUSE:
+        if (index >= MOUSE_BUTTON_COUNT) return (Text){0};
+        name = mouse_names[index];
+        break;
+    case CONTROL_PAD_BUTTON:
+        if (index >= SDL_GAMEPAD_BUTTON_COUNT) return (Text){0};
+        name = index < sizeof face_buttons / sizeof *face_buttons ? face_buttons[index] :
+            SDL_GetGamepadStringForButton((SDL_GamepadButton)index);
+        break;
+    case CONTROL_PAD_AXIS:
+        if (index >= SDL_GAMEPAD_AXIS_COUNT) return (Text){0};
+        name = SDL_GetGamepadStringForAxis((SDL_GamepadAxis)index);
+        break;
+    default: return (Text){0};
+    }
+    return text_from_cstr(name ? name : "");
 }
 
 static double axis_value(Sint16 value)

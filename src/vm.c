@@ -4497,8 +4497,11 @@ static bool native_input_gamepad(Vm *vm, const Frame *frame, NativeId operation,
     }
     if (operation == NATIVE_INPUT_DEVICE || operation == NATIVE_INPUT_DEVICE_GAMEPAD) {
         SDL_JoystickID id = input_prompt_gamepad(vm->input);
-        *result = operation == NATIVE_INPUT_DEVICE ? value_string(text_from_cstr(id ? "gamepad" : "keyboard_mouse")) :
-                  id ? value_integer(id) : (Value){.kind = VALUE_NIL};
+        if (operation == NATIVE_INPUT_DEVICE) {
+            *result = (Value){VALUE_ENUM, {.enumeration = {TYPE_INPUT_DEVICE, id ? INPUT_GAMEPAD : INPUT_KEYBOARD_MOUSE}}};
+        } else {
+            *result = id ? value_integer(id) : (Value){.kind = VALUE_NIL};
+        }
         return true;
     }
     int64_t id = args[0].value.as.integer;
@@ -4666,7 +4669,6 @@ static bool native_input_action(Vm *vm, const Frame *frame, NativeId operation, 
 
 static bool native_input_touch(Vm *vm, const Frame *frame, bool changed, Value *result)
 {
-    static const char *const kinds[] = {"down", "move", "up", "cancel"};
     static const char *const keys[] = {"id", "position", "delta", "pressure", "kind"};
     size_t count = input_touch_count(vm->input);
     const InputTouch *changes = changed ? input_touch_changes(vm->input, &count) : NULL;
@@ -4681,7 +4683,7 @@ static bool native_input_touch(Vm *vm, const Frame *frame, bool changed, Value *
         InputTouch touch = changed ? changes[i] : input_touch_at(vm->input, i);
         Value fields[] = {value_integer(touch.id), value_vec2(touch.position.x, touch.position.y),
                           value_vec2(touch.delta.x, touch.delta.y), {VALUE_FLOAT, {.decimal = touch.pressure}},
-                          value_string(text_from_cstr(kinds[touch.kind]))};
+                          {VALUE_ENUM, {.enumeration = {TYPE_TOUCH_KIND, touch.kind}}}};
         Value event;
         if (!named_values(vm, frame, keys, fields, sizeof fields / sizeof *fields, &event)) {
             heap_free(&vm->heap, *result);
@@ -4712,7 +4714,7 @@ static bool native_input_window(Vm *vm, const Frame *frame, NativeId operation, 
         failure = graphics_mouse_warp(vm->graphics, args[0].value.as.vec2);
         break;
     case NATIVE_INPUT_CURSOR:
-        failure = graphics_cursor(vm->graphics, value_string_text(args[0].value));
+        failure = graphics_cursor(vm->graphics, args[0].value.as.enumeration.integer);
         break;
     case NATIVE_INPUT_CURSOR_IMAGE: {
         Image *image;

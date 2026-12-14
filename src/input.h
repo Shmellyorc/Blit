@@ -8,6 +8,9 @@
 typedef struct Input Input;
 
 typedef enum { INPUT_DOWN, INPUT_PRESSED, INPUT_RELEASED, INPUT_VALUE } InputQuery;
+typedef enum { CONTROL_KEY, CONTROL_MOUSE, CONTROL_PAD_BUTTON, CONTROL_PAD_AXIS } ControlKind;
+
+Text input_control_name(ControlKind kind, size_t index);
 
 typedef struct {
     SDL_JoystickID id;
@@ -30,7 +33,8 @@ typedef struct {
     int64_t player;
 } InputActionKey;
 
-typedef enum { INPUT_TOUCH_DOWN, INPUT_TOUCH_MOVE, INPUT_TOUCH_UP, INPUT_TOUCH_CANCEL } InputTouchKind;
+typedef enum { INPUT_KEYBOARD_MOUSE, INPUT_GAMEPAD, INPUT_DEVICE_COUNT } InputDevice;
+typedef enum { INPUT_TOUCH_DOWN, INPUT_TOUCH_MOVE, INPUT_TOUCH_UP, INPUT_TOUCH_CANCEL, INPUT_TOUCH_COUNT } InputTouchKind;
 
 typedef struct {
     int64_t id;

@@ -63,6 +63,15 @@ to `audio.finished(voice)` now takes an `audio.finish_reason` value. Update
 listener annotations and compare the argument to `audio.finish_reason.FINISHED`,
 `STOPPED` or `ERROR`.
 
+## Input enum options
+
+Compare `input.device()` to `input.device_type.GAMEPAD` or
+`input.device_type.KEYBOARD_MOUSE`. Compare the `kind` field in touch
+records to an `input.touch_kind` member, such as `input.touch_kind.DOWN`.
+Replace cursor strings such as `"crosshair"` with
+`input.cursor_shape.CROSSHAIR`. Key, mouse button, gamepad control and
+action names are still strings.
+
 ```blit
 import window
 

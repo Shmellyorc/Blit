@@ -1531,29 +1531,15 @@ static const char *set_cursor(Graphics *graphics, SDL_Cursor *cursor)
     return NULL;
 }
 
-const char *graphics_cursor(Graphics *graphics, Text shape)
+const char *graphics_cursor(Graphics *graphics, int64_t shape)
 {
     if (!graphics_is_open(graphics)) {
         return no_window;
     }
-    static const char *const shapes[SDL_SYSTEM_CURSOR_COUNT] = {
-        [SDL_SYSTEM_CURSOR_DEFAULT] = "default", [SDL_SYSTEM_CURSOR_TEXT] = "text",
-        [SDL_SYSTEM_CURSOR_WAIT] = "wait", [SDL_SYSTEM_CURSOR_CROSSHAIR] = "crosshair",
-        [SDL_SYSTEM_CURSOR_PROGRESS] = "progress", [SDL_SYSTEM_CURSOR_NWSE_RESIZE] = "nwse_resize",
-        [SDL_SYSTEM_CURSOR_NESW_RESIZE] = "nesw_resize", [SDL_SYSTEM_CURSOR_EW_RESIZE] = "ew_resize",
-        [SDL_SYSTEM_CURSOR_NS_RESIZE] = "ns_resize", [SDL_SYSTEM_CURSOR_MOVE] = "move",
-        [SDL_SYSTEM_CURSOR_NOT_ALLOWED] = "not_allowed", [SDL_SYSTEM_CURSOR_POINTER] = "pointer",
-        [SDL_SYSTEM_CURSOR_NW_RESIZE] = "nw_resize", [SDL_SYSTEM_CURSOR_N_RESIZE] = "n_resize",
-        [SDL_SYSTEM_CURSOR_NE_RESIZE] = "ne_resize", [SDL_SYSTEM_CURSOR_E_RESIZE] = "e_resize",
-        [SDL_SYSTEM_CURSOR_SE_RESIZE] = "se_resize", [SDL_SYSTEM_CURSOR_S_RESIZE] = "s_resize",
-        [SDL_SYSTEM_CURSOR_SW_RESIZE] = "sw_resize", [SDL_SYSTEM_CURSOR_W_RESIZE] = "w_resize",
-    };
-    for (SDL_SystemCursor cursor = 0; cursor < SDL_SYSTEM_CURSOR_COUNT; ++cursor) {
-        if (shapes[cursor] && text_equal(shape, text_from_cstr(shapes[cursor]))) {
-            return set_cursor(graphics, SDL_CreateSystemCursor(cursor));
-        }
+    if (shape < 0 || shape >= SDL_SYSTEM_CURSOR_COUNT) {
+        return "unknown system cursor shape";
     }
-    return "unknown system cursor shape";
+    return set_cursor(graphics, SDL_CreateSystemCursor((SDL_SystemCursor)shape));
 }
 
 const char *graphics_cursor_image(Graphics *graphics, const Image *image, Vec2 hotspot)

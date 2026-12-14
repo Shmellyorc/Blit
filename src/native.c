@@ -5,10 +5,13 @@
 #include "game_value.h"
 #include "graphics.h"
 #include "image.h"
+#include "input.h"
 #include "platform.h"
 #include "physics.h"
 #include "ui.h"
 #include "viewport.h"
+
+#include <SDL3/SDL_mouse.h>
 
 #define TEXT(literal) {literal, sizeof(literal) - 1}
 
@@ -800,7 +803,7 @@ static const ParameterInfo input_confine_parameters[] = {
     GAME_PARAMETER("enabled", TYPE_BOOL), GAME_PARAMETER("area", TYPE_ANY),
 };
 static const ParameterInfo input_warp_parameters[] = {GAME_PARAMETER("position", TYPE_VEC2)};
-static const ParameterInfo input_cursor_parameters[] = {GAME_PARAMETER("shape", TYPE_STRING)};
+static const ParameterInfo input_cursor_parameters[] = {GAME_PARAMETER("shape", TYPE_CURSOR_SHAPE)};
 static const ParameterInfo input_cursor_image_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("hotspot", TYPE_VEC2),
 };
@@ -1566,7 +1569,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_INPUT_POLL] = {TEXT("poll"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_INPUT_GAMEPADS] = {TEXT("gamepads"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_INPUT_GAMEPAD_CHANGES] = {TEXT("gamepad_changes"), NULL, 0, 0, TYPE_ARRAY},
-    [NATIVE_INPUT_DEVICE] = {TEXT("device"), NULL, 0, 0, TYPE_STRING},
+    [NATIVE_INPUT_DEVICE] = {TEXT("device"), NULL, 0, 0, TYPE_INPUT_DEVICE},
     [NATIVE_INPUT_DEVICE_GAMEPAD] = {TEXT("device_gamepad"), NULL, 0, 0, TYPE_ANY},
     [NATIVE_INPUT_GAMEPAD_DOWN] = {TEXT("gamepad_down"), input_gamepad_button_parameters, 2, 2, TYPE_BOOL},
     [NATIVE_INPUT_GAMEPAD_PRESSED] = {TEXT("gamepad_pressed"), input_gamepad_button_parameters, 2, 2, TYPE_BOOL},
@@ -1923,6 +1926,25 @@ const NativeEnum *native_enums(size_t *count)
         [AUDIO_FINISH_FINISHED] = TEXT("FINISHED"), [AUDIO_FINISH_STOPPED] = TEXT("STOPPED"),
         [AUDIO_FINISH_ERROR] = TEXT("ERROR"),
     };
+    static const Text input_devices[INPUT_DEVICE_COUNT] = {
+        [INPUT_KEYBOARD_MOUSE] = TEXT("KEYBOARD_MOUSE"), [INPUT_GAMEPAD] = TEXT("GAMEPAD"),
+    };
+    static const Text cursor_shapes[SDL_SYSTEM_CURSOR_COUNT] = {
+        [SDL_SYSTEM_CURSOR_DEFAULT] = TEXT("DEFAULT"), [SDL_SYSTEM_CURSOR_TEXT] = TEXT("TEXT"),
+        [SDL_SYSTEM_CURSOR_WAIT] = TEXT("WAIT"), [SDL_SYSTEM_CURSOR_CROSSHAIR] = TEXT("CROSSHAIR"),
+        [SDL_SYSTEM_CURSOR_PROGRESS] = TEXT("PROGRESS"), [SDL_SYSTEM_CURSOR_NWSE_RESIZE] = TEXT("NWSE_RESIZE"),
+        [SDL_SYSTEM_CURSOR_NESW_RESIZE] = TEXT("NESW_RESIZE"), [SDL_SYSTEM_CURSOR_EW_RESIZE] = TEXT("EW_RESIZE"),
+        [SDL_SYSTEM_CURSOR_NS_RESIZE] = TEXT("NS_RESIZE"), [SDL_SYSTEM_CURSOR_MOVE] = TEXT("MOVE"),
+        [SDL_SYSTEM_CURSOR_NOT_ALLOWED] = TEXT("NOT_ALLOWED"), [SDL_SYSTEM_CURSOR_POINTER] = TEXT("POINTER"),
+        [SDL_SYSTEM_CURSOR_NW_RESIZE] = TEXT("NW_RESIZE"), [SDL_SYSTEM_CURSOR_N_RESIZE] = TEXT("N_RESIZE"),
+        [SDL_SYSTEM_CURSOR_NE_RESIZE] = TEXT("NE_RESIZE"), [SDL_SYSTEM_CURSOR_E_RESIZE] = TEXT("E_RESIZE"),
+        [SDL_SYSTEM_CURSOR_SE_RESIZE] = TEXT("SE_RESIZE"), [SDL_SYSTEM_CURSOR_S_RESIZE] = TEXT("S_RESIZE"),
+        [SDL_SYSTEM_CURSOR_SW_RESIZE] = TEXT("SW_RESIZE"), [SDL_SYSTEM_CURSOR_W_RESIZE] = TEXT("W_RESIZE"),
+    };
+    static const Text touch_kinds[INPUT_TOUCH_COUNT] = {
+        [INPUT_TOUCH_DOWN] = TEXT("DOWN"), [INPUT_TOUCH_MOVE] = TEXT("MOVE"),
+        [INPUT_TOUCH_UP] = TEXT("UP"), [INPUT_TOUCH_CANCEL] = TEXT("CANCEL"),
+    };
     static const NativeEnum constants[] = {
         {NATIVE_FS_OPEN, TEXT("mode"), TYPE_FILE_MODE, modes, FILE_MODE_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("platform"), TYPE_PLATFORM_ID, platforms, HOST_PLATFORM_COUNT},
@@ -1937,9 +1959,30 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_FONT_DEFAULT, TEXT("direction"), TYPE_FONT_DIRECTION, font_directions, TEXT_DIRECTION_COUNT},
         {NATIVE_AUDIO_START, TEXT("filter"), TYPE_AUDIO_FILTER, audio_filters, AUDIO_FILTER_COUNT},
         {NATIVE_AUDIO_START, TEXT("finish_reason"), TYPE_AUDIO_FINISH_REASON, audio_finishes, AUDIO_FINISH_NONE},
+        {NATIVE_INPUT_KEY_DOWN, TEXT("device_type"), TYPE_INPUT_DEVICE, input_devices, INPUT_DEVICE_COUNT},
+        {NATIVE_INPUT_KEY_DOWN, TEXT("cursor_shape"), TYPE_CURSOR_SHAPE, cursor_shapes, SDL_SYSTEM_CURSOR_COUNT},
+        {NATIVE_INPUT_KEY_DOWN, TEXT("touch_kind"), TYPE_TOUCH_KIND, touch_kinds, INPUT_TOUCH_COUNT},
     };
     *count = sizeof constants / sizeof *constants;
     return constants;
+}
+
+Text native_input_option(NativeId id, size_t parameter, size_t index)
+{
+    if (parameter == 0 && id >= NATIVE_INPUT_KEY_DOWN && id <= NATIVE_INPUT_KEY_RELEASED) {
+        return input_control_name(CONTROL_KEY, index);
+    }
+    if (parameter == 0 && id >= NATIVE_INPUT_MOUSE_DOWN && id <= NATIVE_INPUT_MOUSE_RELEASED) {
+        return input_control_name(CONTROL_MOUSE, index);
+    }
+    if (parameter == 1 && ((id >= NATIVE_INPUT_GAMEPAD_DOWN && id <= NATIVE_INPUT_GAMEPAD_RELEASED) ||
+                           id == NATIVE_INPUT_GAMEPAD_LABEL)) {
+        return input_control_name(CONTROL_PAD_BUTTON, index);
+    }
+    if (parameter == 1 && id == NATIVE_INPUT_GAMEPAD_AXIS) {
+        return input_control_name(CONTROL_PAD_AXIS, index);
+    }
+    return (Text){0};
 }
 
 const NativeEnum *native_enum(Type type)

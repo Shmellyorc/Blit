@@ -1,0 +1,22 @@
+import input
+import window
+
+window.create(80, 60, hidden = true)
+assert(window.poll())
+contacts := input.touches()
+assert(count(contacts) == 0)
+free(contacts)
+
+changes := input.touch_changes()
+assert(count(changes) == 5)
+phase : input.touch_kind = changes[0].kind
+assert(phase == input.touch_kind.DOWN)
+assert(changes[1].kind == input.touch_kind.MOVE)
+assert(changes[2].kind == input.touch_kind.UP)
+assert(changes[3].kind == input.touch_kind.DOWN)
+assert(changes[4].kind == input.touch_kind.CANCEL)
+assert(changes[0].id == changes[1].id and changes[1].id == changes[2].id)
+assert(changes[3].id == changes[4].id and changes[2].id != changes[3].id)
+assert(changes[0].pressure == 0.75 and changes[4].pressure == 0)
+free(changes)
+window.close()

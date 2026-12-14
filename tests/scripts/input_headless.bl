@@ -64,7 +64,7 @@ assert(type(devices) == "array[int]")
 free(devices)
 changes := input.gamepad_changes()
 free(changes)
-assert(input.device() == "keyboard_mouse" and input.device_gamepad() == nil)
+assert(input.device() == input.device_type.KEYBOARD_MOUSE and input.device_gamepad() == nil)
 try
     input.gamepad_axis(-1, "leftx")
     assert(false)

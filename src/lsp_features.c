@@ -4,6 +4,7 @@
 #include "paths.h"
 #include "ui.h"
 
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -78,17 +79,18 @@ typedef struct {
     uint32_t count;
     uint32_t required;
     Type result;
+    const Native *native;
 } Signature;
 
 static Signature signature(const Program *program, uint32_t callable, bool native)
 {
     if (native && callable < NATIVE_COUNT) {
         const Native *fn = &natives[callable];
-        return (Signature){fn->parameters, fn->parameter_count, fn->minimum_arguments, fn->result};
+        return (Signature){fn->parameters, fn->parameter_count, fn->minimum_arguments, fn->result, fn};
     }
     if (!native && callable < program->functions.count) {
         const Function *fn = program->functions.data[callable];
-        return (Signature){fn->parameters, fn->parameter_count, fn->parameter_count, fn->result};
+        return (Signature){fn->parameters, fn->parameter_count, fn->parameter_count, fn->result, NULL};
     }
     return (Signature){.result = TYPE_INFER};
 }
@@ -160,11 +162,29 @@ typedef struct {
     Span prefix;
     CompletionNames names;
     bool any;
+    bool fold_prefix;
 } Completion;
+
+static bool completion_prefix(const Completion *list, Text name)
+{
+    Text prefix = slice(list->source, list->prefix);
+    if (!list->fold_prefix) {
+        return starts_with(name, prefix);
+    }
+    if (prefix.length > name.length) {
+        return false;
+    }
+    for (size_t i = 0; i < prefix.length; ++i) {
+        if (tolower((unsigned char)prefix.data[i]) != tolower((unsigned char)name.data[i])) {
+            return false;
+        }
+    }
+    return true;
+}
 
 static void complete(Completion *list, Text name, int kind, const char *detail)
 {
-    if (!name.length || !starts_with(name, slice(list->source, list->prefix))) {
+    if (!name.length || !completion_prefix(list, name)) {
         return;
     }
     for (size_t i = 0; i < list->names.count; ++i) {
@@ -436,13 +456,15 @@ static bool complete_import(Completion *list, LanguageServer *server, size_t cur
     return true;
 }
 
+static bool complete_input_control(Completion *list, const Program *program, const Module *module, size_t offset);
+
 static void completion(LanguageServer *server, const Program *program, const Source *source,
                        size_t offset, WireOutput *out)
 {
     wire_raw(out, "[");
     Completion list = {.out = out, .source = source, .prefix = word_at(source, offset)};
     const Module *module = find_module(program, source->path);
-    if (!complete_import(&list, server, offset)) {
+    if (!complete_import(&list, server, offset) && !complete_input_control(&list, program, module, offset)) {
         if (list.prefix.start && source->data[list.prefix.start - 1] == '.') {
             complete_members(&list, program, module);
         } else {
@@ -548,30 +570,27 @@ static const Symbol *call_factory_type(const Program *program, const Source *sou
     return symbol && symbol->record ? symbol : NULL;
 }
 
-static void signature_help(const Program *program, const Source *source, size_t offset, WireOutput *out)
+static Span call_word(const Source *source, CallContext call)
 {
-    CallContext call = enclosing_call(source, offset);
-    if (call.open.kind != TOK_LPAREN) {
-        wire_raw(out, "null");
-        return;
-    }
     size_t at = call.open.span.start;
     while (at && (source->data[at - 1] == ' ' || source->data[at - 1] == '\t')) {
         --at;
     }
-    Span word = word_at(source, at);
+    return word_at(source, at);
+}
+
+static Signature call_signature(const Program *program, const Source *source, const Module *module, Span word)
+{
     Text name = slice(source, word);
     const SemanticReference *ref = symbol_at(program, source, word.end);
     uint32_t callable = ref ? ref->callable : NO_INDEX;
     bool native = ref && ref->native;
     if (callable == NO_INDEX && name.length) {
-        const Module *module = find_module(program, source->path);
         const Symbol *type = call_factory_type(program, source, module, word);
         if (type) {
             const RecordFactory *factory = record_factory(type->record, name);
             if (!factory || (type->module != module && (!type->exported || !factory->exported))) {
-                wire_raw(out, "null");
-                return;
+                return (Signature){.result = TYPE_INFER};
             }
             callable = factory->function;
         }
@@ -591,13 +610,67 @@ static void signature_help(const Program *program, const Source *source, size_t 
             }
         }
     }
-    if (callable == NO_INDEX) {
+    return signature(program, callable, native);
+}
+
+static bool complete_input_control(Completion *list, const Program *program, const Module *module, size_t offset)
+{
+    const Source *source = list->source;
+    size_t quote = offset;
+    while (quote && source->data[quote - 1] != '"' && source->data[quote - 1] != '\n') {
+        --quote;
+    }
+    if (!quote || source->data[quote - 1] != '"' || offset - quote >= 64) {
+        return false;
+    }
+    CallContext call = enclosing_call(source, offset);
+    if (call.open.kind != TOK_LPAREN || call.argument_start >= quote) {
+        return false;
+    }
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag, .cursor = call.argument_start};
+    Token first = lexer_next(&lexer);
+    if (first.kind == TOK_NAME && lexer_next(&lexer).kind == TOK_ASSIGN) {
+        first = lexer_next(&lexer);
+    }
+    if (first.span.start + 1 != quote) {
+        return false;
+    }
+    Signature sig = call_signature(program, source, module, call_word(source, call));
+    if (!sig.native || !sig.count || sig.count == NO_INDEX) {
+        return false;
+    }
+    size_t parameter = active_parameter(source, call, sig, offset);
+    NativeId callable = (NativeId)(sig.native - natives);
+    Text option = native_input_option(callable, parameter, 0);
+    if (!option.data) {
+        return false;
+    }
+    list->prefix = (Span){quote, offset};
+    list->fold_prefix = true;
+    for (size_t i = 0; option.data; option = native_input_option(callable, parameter, ++i)) {
+        if (option.length && strcspn(option.data, "\"\\{}") == option.length) {
+            complete(list, option, 12, "input control");
+        }
+    }
+    return true;
+}
+
+static void signature_help(const Program *program, const Source *source, size_t offset, WireOutput *out)
+{
+    CallContext call = enclosing_call(source, offset);
+    if (call.open.kind != TOK_LPAREN) {
         wire_raw(out, "null");
         return;
     }
-    Signature sig = signature(program, callable, native);
+    Span word = call_word(source, call);
+    Signature sig = call_signature(program, source, find_module(program, source->path), word);
+    if (sig.result == TYPE_INFER) {
+        wire_raw(out, "null");
+        return;
+    }
     WireOutput label = {0};
-    signature_label(&label, program, name, sig);
+    signature_label(&label, program, slice(source, word), sig);
     wire_raw(out, "{\"signatures\":[{\"label\":");
     if (label.failed) {
         out->failed = true;

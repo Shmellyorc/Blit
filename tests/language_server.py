@@ -372,6 +372,37 @@ font.measure("Blit", direction = direction)
     [diagnostic] = replace(mismatched, version + 23)
     assert diagnostic["message"] == "expected audio_filter, got audio_finish_reason", diagnostic
 
+    controls = """import input as controls
+controls.key_down("escape")
+controls.mouse_down("left")
+controls.gamepad_down(0, button = "south")
+controls.gamepad_axis(0, "leftx")
+controls.cursor(controls.cursor_shape.TEXT)
+"""
+    assert replace(controls, version + 24) == []
+    signature = client.query("textDocument/signatureHelp", choose(source_uri, controls, 5, "controls.cursor_shape"))
+    assert "shape : cursor_shape" in signature["signatures"][0]["label"], signature
+    for line, prefix, expected in ((1, '"es', "Escape"), (2, '"le', "left"),
+                                   (3, '"sou', "south"), (4, '"leftx', "leftx")):
+        choices = client.query("textDocument/completion", choose(source_uri, controls, line, prefix, True))
+        assert expected in {item["label"] for item in choices}, choices
+    unfinished = controls + 'controls.key_down("esc'
+    replace(unfinished, version + 25)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 6, '"esc', True))
+    assert {item["label"] for item in choices} == {"Escape"}, choices
+    for index, (group, expected) in enumerate((
+        ("device_type", {"KEYBOARD_MOUSE", "GAMEPAD"}),
+        ("touch_kind", {"DOWN", "MOVE", "UP", "CANCEL"}),
+        ("cursor_shape", {"DEFAULT", "TEXT", "WAIT", "CROSSHAIR", "PROGRESS", "MOVE", "NOT_ALLOWED", "POINTER",
+                          "NWSE_RESIZE", "NESW_RESIZE", "EW_RESIZE", "NS_RESIZE", "NW_RESIZE", "N_RESIZE",
+                          "NE_RESIZE", "E_RESIZE", "SE_RESIZE", "S_RESIZE", "SW_RESIZE", "W_RESIZE"}),
+    )):
+        unfinished = controls + f"controls.{group}.\n"
+        replace(unfinished, version + 26 + index)
+        choices = client.query("textDocument/completion",
+                               choose(source_uri, unfinished, 6, f"controls.{group}.", True))
+        assert {item["label"] for item in choices} == expected, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None
