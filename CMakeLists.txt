@@ -8,6 +8,27 @@ if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)
 endif()
 
+if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+    include(CMakePushCheckState)
+    include(CheckCSourceCompiles)
+    cmake_push_check_state(RESET)
+    set(CMAKE_REQUIRED_FLAGS "/std:c17 /experimental:c11atomics")
+    check_c_source_compiles([=[
+        #include <stdint.h>
+        #include <stdatomic.h>
+
+        int main(void)
+        {
+            _Atomic uint64_t counter = 0;
+            return (int)atomic_fetch_add_explicit(&counter, 1, memory_order_relaxed);
+        }
+    ]=] BLIT_MSVC_C_ATOMICS)
+    cmake_pop_check_state()
+    if(NOT BLIT_MSVC_C_ATOMICS)
+        message(FATAL_ERROR "Blit requires MSVC C17 with /experimental:c11atomics")
+    endif()
+endif()
+
 include(CTest)
 option(BLIT_SANITIZERS "Enable address and undefined behavior sanitizers" OFF)
 option(BLIT_GPU_TESTS "Register integration tests that require a display and SDL GPU device" OFF)
@@ -224,7 +245,7 @@ function(blit_c17 target)
     if(MSVC)
         target_compile_options(${target} PRIVATE /W4 /utf-8)
         if(CMAKE_C_COMPILER_ID STREQUAL "MSVC")
-            target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:C>:/experimental:c11atomics>)
+            target_compile_options(${target} PRIVATE /experimental:c11atomics)
         endif()
     else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
