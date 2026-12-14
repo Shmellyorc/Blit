@@ -252,7 +252,7 @@ jobs:
   macos-universal:
     name: macOS universal packaging
     needs: [native, targets]
-    if: ${{ !cancelled() && needs.targets.result == 'success' && needs.targets.outputs.apple_runner != '' }}
+    if: needs.targets.outputs.apple_runner != ''
     runs-on: ${{ needs.targets.outputs.apple_runner }}
     timeout-minutes: 20
     steps:

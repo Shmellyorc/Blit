@@ -65,12 +65,12 @@ match and also runs the graphical suite when SDL can create a Direct3D 12
 device. The job retains the SDK, the separate runtime and example archives,
 their SHA-256 manifest, and the replay log.
 
-The macOS packaging job combines the tools and player for both architectures
-into one SDK, installs the universal runtime inside it and builds the example
-archive. On Intel and Apple Silicon, the replay jobs use the extracted SDK's
-default runtime to build and test game packs and expansions. They check that
-every packaged app launcher matches the universal player, exercise the
-language server and run the packaged multiplayer match. The jobs verify
+Once the selected native jobs pass, the macOS packaging job combines the tools
+and player for both architectures into one SDK, installs the universal runtime
+inside it and builds the example archive. On Intel and Apple Silicon, the replay
+jobs use the extracted SDK's default runtime to build and test game packs and
+expansions. They check that every app launcher matches the universal player,
+exercise the language server and run the packaged multiplayer match. The jobs verify
 archive checksums before and after replay. The thin builds and universal replay
 also exercise graphics when a Metal device is available. The workflow records
 the SDL backend and adapter at each graphics check. Graphics are untested on
