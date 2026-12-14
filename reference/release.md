@@ -74,15 +74,26 @@ exercise graphics when a Metal device is available. The workflow records the
 device at each graphics check. An unavailable device leaves device qualification
 open. [GitHub-hosted runner architectures](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job)
 
+For a macOS-only qualification run, select `macos` for `platforms` in the
+workflow dispatch. The `apple_silicon_runner` input selects the standard
+`macos-15` or `macos-26` runner for the Apple Silicon build and universal replay.
+
 ## Platform evidence
+
+The hosted qualification passed 267 tests and source-free package replay on
+both Ubuntu architectures. Windows x64 and ARM64 each passed 231 headless and
+28 Direct3D 12 tests, plus packaged graphical examples and the two-client relay.
+Both Windows runners used Microsoft Basic Render Driver. The Intel macOS SDK
+passed 228 headless tests. The Intel runner did not expose a Metal device that
+met SDL GPU requirements. [Hosted qualification log](https://github.com/Shmellyorc/Blit/actions/runs/49264884973)
 
 | Target | Observed qualification | Remaining native qualification |
 | --- | --- | --- |
 | Linux x64 | GCC Debug and Release, GCC and Clang ASan/UBSan, Radeon Vulkan and validation layer, X11 keyboard and dialogs, PulseAudio device and packaged examples. The Ubuntu 24.04 SDK ran on glibc 2.39 | |
 | Linux ARM64 | The Ubuntu 24.04 SDK ran on glibc 2.39 in a full-system QEMU guest. Passed 234 headless and non-GPU cases, 28 software Vulkan cases, five X11 cases, all seven packaged graphical examples and the two-client relay | Physical ARM64 host and native device tests |
-| Windows x64 | PE cross-build, 231 headless cases with Windows CTest through Wine, and source-free archive and expansion playback. All 28 graphics tests passed through Wine with Direct3D 12 and software Vulkan translation. The seven packaged graphical smoke tests passed through Wine with both SDL backends | Native Windows host and device tests |
-| Windows ARM64 | PE cross-build and resource inspection. Across ARM64 Wine runs in a full-system QEMU guest, 231 headless and 28 software Vulkan cases passed. The extracted release archives passed all seven graphical examples and the two-client relay | Native Windows host and device tests |
-| macOS universal | Bundle layout, plist and icon checked with a dual-architecture Mach-O fixture. The common app resource loader ran on Linux | Native Blit SDK build, universal app playback and Metal/device tests |
+| Windows x64 | Hosted native OS and CPU build, archive and expansion playback, and software Direct3D 12. Wine compatibility passes also cover Vulkan and Direct3D 12 | Hardware Direct3D 12 device tests |
+| Windows ARM64 | Hosted native OS and CPU build, archive and expansion playback, and software Direct3D 12. ARM64 Wine in QEMU also passed software Vulkan | Hardware Direct3D 12 device tests |
+| macOS universal | Intel headless SDK tests, bundle layout checks and Linux replay of the common app resource loader | Apple Silicon headless tests, universal app playback and Metal/device tests |
 
 The native platform checks are part of release acceptance. Steamworks is an
 optional dependency and requires access to Valve's SDK and a licensed App ID for

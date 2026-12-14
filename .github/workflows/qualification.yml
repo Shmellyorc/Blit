@@ -3,6 +3,17 @@ name: Blit platform qualification
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: Targets to qualify
+        type: choice
+        options: [all, macos]
+        default: all
+      apple_silicon_runner:
+        description: Standard Apple Silicon runner image
+        type: choice
+        options: [macos-15, macos-26]
+        default: macos-15
 
 permissions:
   contents: read
@@ -12,36 +23,44 @@ env:
   CTEST_OUTPUT_ON_FAILURE: '1'
 
 jobs:
+  targets:
+    name: Select qualification targets
+    runs-on: ubuntu-slim
+    outputs:
+      native: ${{ steps.select.outputs.native }}
+      apple_runner: ${{ steps.select.outputs.apple_runner }}
+    steps:
+      - id: select
+        shell: bash
+        env:
+          PLATFORMS: ${{ inputs.platforms || 'all' }}
+          APPLE_RUNNER: ${{ inputs.apple_silicon_runner || 'macos-15' }}
+        run: |
+          case "$PLATFORMS" in all|macos) ;; *) exit 2 ;; esac
+          case "$APPLE_RUNNER" in macos-15|macos-26) ;; *) exit 2 ;; esac
+          {
+            printf 'native=['
+            if [[ "$PLATFORMS" == all ]]; then
+              printf '%s,' \
+                '{"target":"linux-x64","runner":"ubuntu-24.04","triplet":"x64-linux"}' \
+                '{"target":"linux-arm64","runner":"ubuntu-24.04-arm","triplet":"arm64-linux"}' \
+                '{"target":"windows-x64","runner":"windows-2025","triplet":"x64-windows-static","architecture":"x64"}' \
+                '{"target":"windows-arm64","runner":"windows-11-arm","triplet":"arm64-windows-static","architecture":"ARM64"}'
+            fi
+            printf '%s,' '{"target":"macos-x64","runner":"macos-15-intel","triplet":"x64-osx","architecture":"x86_64"}'
+            printf '{"target":"macos-arm64","runner":"%s","triplet":"arm64-osx","architecture":"arm64"}]\n' "$APPLE_RUNNER"
+            printf 'apple_runner=%s\n' "$APPLE_RUNNER"
+          } >> "$GITHUB_OUTPUT"
+
   native:
     name: ${{ matrix.target }} release
+    needs: targets
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: linux-x64
-            runner: ubuntu-24.04
-            triplet: x64-linux
-          - target: linux-arm64
-            runner: ubuntu-24.04-arm
-            triplet: arm64-linux
-          - target: windows-x64
-            runner: windows-2025
-            triplet: x64-windows-static
-            architecture: x64
-          - target: windows-arm64
-            runner: windows-11-arm
-            triplet: arm64-windows-static
-            architecture: ARM64
-          - target: macos-x64
-            runner: macos-15-intel
-            triplet: x64-osx
-            architecture: x86_64
-          - target: macos-arm64
-            runner: macos-15
-            triplet: arm64-osx
-            architecture: arm64
+        include: ${{ fromJSON(needs.targets.outputs.native) }}
     defaults:
       run:
         shell: bash
@@ -220,9 +239,9 @@ jobs:
 
   macos-universal:
     name: macOS universal packaging
-    needs: native
-    if: ${{ !cancelled() }}
-    runs-on: macos-15
+    needs: [native, targets]
+    if: ${{ !cancelled() && needs.targets.result == 'success' }}
+    runs-on: ${{ needs.targets.outputs.apple_runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -259,7 +278,7 @@ jobs:
 
   macos-universal-tests:
     name: macOS universal replay on ${{ matrix.architecture }}
-    needs: macos-universal
+    needs: [macos-universal, targets]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     defaults:
@@ -273,7 +292,7 @@ jobs:
             runner: macos-15-intel
             architecture: x86_64
           - target: macos-arm64
-            runner: macos-15
+            runner: ${{ needs.targets.outputs.apple_runner }}
             architecture: arm64
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
