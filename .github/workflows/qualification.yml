@@ -73,11 +73,20 @@ jobs:
           else
             ./external-vcpkg/bootstrap-vcpkg.sh -disableMetrics
           fi
+      - name: Restore release dependency cache
+        id: dependency-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/blit-vcpkg
+          key: blit-vcpkg-${{ matrix.runner }}-${{ matrix.triplet }}-${{ env.VCPKG_REVISION }}-${{ hashFiles('tools/ci/vcpkg.json') }}
       - name: Configure release
         env:
           BLIT_TRIPLET: ${{ matrix.triplet }}
           BLIT_ARCH: ${{ matrix.architecture }}
+          VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/blit-vcpkg
+          VCPKG_BINARY_SOURCES: clear;default,readwrite
         run: |
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
           options=()
           if [[ "$RUNNER_OS" == Windows ]]; then
             options+=(-A "$BLIT_ARCH" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded)
@@ -89,6 +98,14 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBLIT_GPU_TESTS=ON -DBLIT_REQUIRE_INTEROP_TESTS=ON \
             "-DCMAKE_TOOLCHAIN_FILE=$PWD/external-vcpkg/scripts/buildsystems/vcpkg.cmake" \
             "-DVCPKG_MANIFEST_DIR=$PWD/tools/ci" "-DVCPKG_TARGET_TRIPLET=$BLIT_TRIPLET" "${options[@]}"
+      - name: Save release dependency cache
+        if: steps.dependency-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/blit-vcpkg
+          key: ${{ steps.dependency-cache.outputs.cache-primary-key }}
+      - name: Build release
+        run: |
           cmake --build build --config Release --parallel 3
       - name: Qualify headless runtime and tools
         run: |
