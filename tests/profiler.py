@@ -58,7 +58,7 @@ fn worker()
 end
 
 worker()
-assert(wrapped(60000) == 1799970000)
+assert(wrapped(1000000) == 499999500000)
 await time.wait(0.15)
 await worker_done
 for i in 32 then
