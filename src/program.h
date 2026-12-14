@@ -3,13 +3,6 @@
 
 #include "bytecode.h"
 
-typedef struct EnumMember {
-    Text name;
-    Span span;
-    int64_t value;
-    struct EnumMember *next;
-} EnumMember;
-
 typedef enum { DEFAULTS_UNCHECKED, DEFAULTS_VISITING, DEFAULTS_CHECKED } DefaultCheck;
 
 typedef struct RecordFactory {
@@ -38,7 +31,6 @@ typedef struct Symbol {
     uint32_t function;
     bool constant;
     bool exported;
-    EnumMember *members;
     RecordDefinition *record;
     struct Symbol *next;
 } Symbol;

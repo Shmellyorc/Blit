@@ -1897,6 +1897,18 @@ const NativeEnum *native_enums(size_t *count)
     return constants;
 }
 
+const NativeEnum *native_enum(Type type)
+{
+    size_t count;
+    const NativeEnum *enums = native_enums(&count);
+    for (size_t i = 0; i < count; ++i) {
+        if (enums[i].type == type) {
+            return &enums[i];
+        }
+    }
+    return NULL;
+}
+
 Type native_constant(const NativeLibrary *library, Text group, Text name, Value *result)
 {
     size_t count;

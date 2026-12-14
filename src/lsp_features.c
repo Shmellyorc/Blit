@@ -318,8 +318,10 @@ static void complete_members(Completion *list, const Program *program, const Mod
     }
     const Symbol *symbol = owner ? module_symbol(owner, name) : NULL;
     if (symbol && (!qualified || symbol->exported) && type_base(symbol->type) == TYPE_ENUM) {
-        for (const EnumMember *member = symbol->members; member; member = member->next) {
-            complete(list, member->name, 20, types_name(&program->types, symbol->type));
+        size_t count;
+        const EnumMember *members = types_enum_members(&program->types, symbol->type, &count);
+        for (size_t i = 0; i < count; ++i) {
+            complete(list, members[i].name, 20, types_name(&program->types, symbol->type));
         }
     }
     const SemanticReference *ref = receiver_reference(program, list->source, receiver, qualified);

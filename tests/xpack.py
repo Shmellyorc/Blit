@@ -131,6 +131,7 @@ fn enter()
     assert(state.bump(2) == 2)
     records : array[particle] = [particle.create()]
     assert(records[0].position == 3 and records[0].active == mode.ENABLED)
+    assert("{records[0].active}" == "mode.ENABLED")
     switch records[0].active
         case mode.ENABLED then assert(true)
         case mode.STANDBY, mode.PAUSED, mode.DISABLED then assert(false)

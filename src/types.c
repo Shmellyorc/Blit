@@ -159,12 +159,44 @@ static Type add_named(Types *types, Type kind, Text name, TypeReference referenc
     return VECTOR_PUSH(types, entry) ? index : TYPE_INFER;
 }
 
-Type types_enum(Types *types, Text name)
+Type types_enum(Types *types, const struct Module *module, Text name, size_t count, EnumMember **members)
 {
-    return add_named(types, TYPE_ENUM, name, (TypeReference){0});
+    if (count > SIZE_MAX / sizeof **members) {
+        return TYPE_INFER;
+    }
+    *members = count ? arena_alloc(&types->arena, count * sizeof **members) : NULL;
+    if (count && !*members) {
+        return TYPE_INFER;
+    }
+    Type type = add_named(types, TYPE_ENUM, name, (TypeReference){0});
+    if (type != TYPE_INFER) {
+        types->data[types->count - 1].members = *members;
+        types->data[types->count - 1].member_count = count;
+        types->data[types->count - 1].module = module;
+    }
+    return type;
 }
 
-Type types_record(Types *types, Text name, const RecordField *fields, size_t count)
+const EnumMember *types_enum_members(const Types *types, Type type, size_t *count)
+{
+    const CompoundType *compound = compound_type(types, type);
+    *count = compound ? compound->member_count : 0;
+    return compound ? compound->members : NULL;
+}
+
+Text types_enum_member_name(const Types *types, Type type, int64_t value)
+{
+    size_t count;
+    const EnumMember *members = types_enum_members(types, type, &count);
+    for (size_t i = 0; i < count; ++i) {
+        if (members[i].value == value) {
+            return members[i].name;
+        }
+    }
+    return (Text){0};
+}
+
+Type types_record(Types *types, const struct Module *module, Text name, const RecordField *fields, size_t count)
 {
     if (count > SIZE_MAX / sizeof *fields) {
         return TYPE_INFER;
@@ -181,8 +213,26 @@ Type types_record(Types *types, Text name, const RecordField *fields, size_t cou
     Type type = add_named(types, TYPE_DICT, name, (TypeReference){0});
     if (type != TYPE_INFER) {
         types->data[types->count - 1].shape = shape;
+        types->data[types->count - 1].module = module;
     }
     return type;
+}
+
+const struct Module *types_nominal_module(const Types *types, Type type)
+{
+    const CompoundType *compound = compound_type(types, type);
+    return compound ? compound->module : NULL;
+}
+
+Type types_find_nominal(const Types *types, const struct Module *module, Text name)
+{
+    for (size_t i = 0; i < types->count; ++i) {
+        const CompoundType *type = &types->data[i];
+        if (type->module == module && text_equal(text_from_cstr(type->name), name)) {
+            return type->kind * TYPE_ID_STRIDE + (Type)i + 1;
+        }
+    }
+    return TYPE_INFER;
 }
 
 const RecordShape *types_shape(const Types *types, Type type)

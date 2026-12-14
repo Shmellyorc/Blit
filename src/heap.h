@@ -110,6 +110,7 @@ typedef struct {
 
 const char *heap_status_message(HeapStatus status);
 HeapStatus heap_check(Heap *heap, Value value);
+bool heap_reference_live(const Heap *heap, Value value);
 void heap_note_stale(const Heap *heap, Diagnostic *diag);
 HeapStatus heap_value_type(Heap *heap, Value value, Type *type);
 const char *heap_coerce(Heap *heap, Value value, Type type, Value *result);
@@ -188,6 +189,8 @@ HeapStatus heap_make_web_transfer(Heap *heap, WebTransfer *transfer, bool websoc
 HeapStatus heap_get_web_transfer(Heap *heap, Value value, WebTransfer **result);
 HeapStatus heap_count(Heap *heap, Value collection, size_t *count);
 HeapStatus heap_entry(Heap *heap, Value collection, size_t index, HeapEntry *result);
+// Inspection preserves a stale child handle and leaves heap diagnostics untouched.
+bool heap_inspect_entry(const Heap *heap, Value collection, size_t index, HeapEntry *result);
 HeapStatus heap_clear(Heap *heap, Value collection);
 HeapStatus heap_find(Heap *heap, Value collection, Value target, Value *key);
 HeapStatus heap_copy(Heap *heap, Value collection, bool deep, uint64_t frame,

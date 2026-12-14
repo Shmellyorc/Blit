@@ -142,13 +142,23 @@ static const ManagedObject *get_object(const Heap *heap, ObjectHandle handle)
     return object->live && object->generation == handle.generation ? object : NULL;
 }
 
+static const ManagedObject *value_object(const Heap *heap, Value value)
+{
+    const ManagedObject *object = get_object(heap, value.as.object.handle);
+    return object && object->kind == value.kind ? object : NULL;
+}
+
+bool heap_reference_live(const Heap *heap, Value value)
+{
+    return value_is_managed(value) && value_object(heap, value);
+}
+
 HeapStatus heap_check(Heap *heap, Value value)
 {
     if (!value_is_managed(value)) {
         return HEAP_OK;
     }
-    const ManagedObject *object = get_object(heap, value.as.object.handle);
-    if (object && object->kind == value.kind) {
+    if (value_object(heap, value)) {
         return HEAP_OK;
     }
     heap->last_stale = value.as.object.handle;
@@ -1475,6 +1485,29 @@ static Value collection_key(const ManagedObject *object, size_t index)
     return object->kind == VALUE_DICT ? object->keys[index].value : value_integer((int64_t)index);
 }
 
+static void describe_entry(const Heap *heap, const ManagedObject *object, size_t index, HeapEntry *result)
+{
+    *result = (HeapEntry){.key = collection_key(object, index), .value = collection_value(heap, object, index)};
+    if (object->kind == VALUE_DICT) {
+        result->field_type = object->nominal ? object->shape->fields[index].type : object->keys[index].type;
+    }
+    if (!object->packed_parent.generation && (object->kind == VALUE_DICT || !is_packed(object->array.element))) {
+        const Entry *entries = object->array.data;
+        result->owned = entries[index].owned;
+    }
+}
+
+bool heap_inspect_entry(const Heap *heap, Value value, size_t index, HeapEntry *result)
+{
+    const ManagedObject *object = value.kind == VALUE_ARRAY || value.kind == VALUE_DICT ?
+        value_object(heap, value) : NULL;
+    if (!object || index >= object->array.count) {
+        return false;
+    }
+    describe_entry(heap, object, index, result);
+    return true;
+}
+
 HeapStatus heap_entry(Heap *heap, Value value, size_t index, HeapEntry *result)
 {
     ManagedObject *object;
@@ -1485,14 +1518,7 @@ HeapStatus heap_entry(Heap *heap, Value value, size_t index, HeapEntry *result)
     if (index >= object->array.count) {
         return HEAP_BOUNDS;
     }
-    *result = (HeapEntry){.key = collection_key(object, index), .value = collection_value(heap, object, index)};
-    if (object->kind == VALUE_DICT) {
-        result->field_type = object->nominal ? object->shape->fields[index].type : object->keys[index].type;
-    }
-    if (!object->packed_parent.generation && (object->kind == VALUE_DICT || !is_packed(object->array.element))) {
-        const Entry *entries = object->array.data;
-        result->owned = entries[index].owned;
-    }
+    describe_entry(heap, object, index, result);
     return heap_check(heap, result->value);
 }
 

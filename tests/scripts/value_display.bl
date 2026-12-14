@@ -1,0 +1,77 @@
+import binary
+import date
+import physics as collisions
+import time
+
+state := enum { WAITING = -4, READY, ALIAS = -3 }
+assert("{state.ALIAS}" == "state.READY")
+assert(convert(state.READY, "int") == -3)
+assert(convert(state.READY, "string") == "-3")
+assert("{collisions.body.DYNAMIC}" == "physics.body.DYNAMIC")
+
+try
+    throw "unexpected {state.WAITING}"
+catch message
+    assert(message == "unexpected state.WAITING")
+end
+
+row := dict { position : vec2 bounds : rect kind : state = state.WAITING }
+rows : array[row] = [row(position = vec2(10, 20), bounds = rect(1, 2, 3, 4))]
+assert("{rows}" == "[\{position: vec2(10, 20), bounds: rect(1, 2, 3, 4), kind: state.WAITING\}]")
+encoded := binary.encode(rows)
+decoded := binary.decode(encoded)
+assert(type(decoded) == "array[row]" and decoded[0].kind == state.WAITING)
+free(decoded)
+free(encoded)
+free(rows)
+
+keys : dict[state, bool] = {}
+keys[state.READY] = true
+assert("{keys}" == "\{state.READY: true\}")
+free(keys)
+
+scalars := [nil, false, #112233, date.from_timestamp(0), binary.encode]
+assert("{scalars}" == "[nil, false, #112233ff, 1970-01-01T00:00:00+00:00, <fn>]")
+free(scalars)
+
+timer := time.timer(1)
+assert("{timer}" == "<timer>")
+free(timer)
+
+raw := "one\n\"two\"\\森\t"
+data := { text := [raw], empty := [], labels := {} }
+data.labels["space key"] = true
+assert("{data}" == "\{text: [\"one\\n\\\"two\\\"\\\\森\\t\"], empty: [], labels: \{\"space key\": true\}\}")
+empty := {}
+assert("{empty}" == "\{\}")
+free(empty)
+free(data)
+
+root := []
+child := [9]
+add(root, child, false)
+add(root, child, false)
+add(root, root, false)
+assert("{root}" == "[[9], [9], <cycle>]")
+free(child)
+replacement := [3]
+assert("{root}" == "[<freed allocation>, <freed allocation>, <cycle>]")
+free(replacement)
+free(root)
+
+bytes : array[byte] = [1, 2, 3]
+print(bytes)
+free(bytes)
+large := array[byte](10000)
+assert("{large}" == "[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...]")
+free(large)
+
+fn nested(depth : int) -> array[any]
+    if depth == 0 then return [] end
+    return [nested(depth - 1)]
+end
+deep := nested(12)
+assert("{deep}" == "[[[[[[[[[...]]]]]]]]]")
+free(deep)
+
+print("value display verified")

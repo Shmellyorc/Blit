@@ -1128,6 +1128,28 @@ assert(true, message = "expected the flag to be set")
 print("score", 10)
 ```
 
+Printing a collection shows its entries, including typed and packed arrays
+and named dictionaries. The same representation is available in string
+interpolation and debugger previews. Entries appear in array index or
+dictionary storage order, and nested strings are quoted and escaped.
+
+```blit
+scores := [1, 2, 3]
+player := { health := 100, alive := true }
+print(scores)
+// [1, 2, 3]
+print(player)
+// {health: 100, alive: true}
+free(player)
+free(scores)
+```
+
+Previews replace cycles and stale nested references with `<cycle>` and
+`<freed allocation>`. They show up to 32 entries per collection and eight
+levels of entries, with a shared budget of 128 values including keys.
+Nested strings are shortened after 128 bytes at a UTF-8 character boundary.
+An ellipsis marks a shortened preview.
+
 `create("array", size)` and `create("dict", size)` reserve capacity for empty collections. The kinds `"array[byte]"`, `"array[short]"`, `"array[int]"` and `"array[float]"` produce packed arrays with the specified number of zero-initialized elements.
 
 When removing by value or identity, Blit first checks the current element of active iterators on that array, starting with the most recently opened iterator. If none matches, it removes the first matching entry in array order.

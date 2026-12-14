@@ -1067,7 +1067,10 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst)
     }
     if (nominal && type_base(nominal->type) == TYPE_ENUM) {
         Text name = node->as.member.name;
-        for (const EnumMember *option = nominal->members; option; option = option->next) {
+        size_t count;
+        const EnumMember *members = types_enum_members(&c->program->types, nominal->type, &count);
+        for (size_t i = 0; i < count; ++i) {
+            const EnumMember *option = &members[i];
             if (text_equal(option->name, name)) {
                 if (c->program->analyze &&
                     !program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
@@ -2348,8 +2351,14 @@ static bool register_enums(Program *program, Module *module, Diagnostic *diag)
             diagnostic_set(diag, &module->source, span, "BL2002", "invalid or duplicate enum declaration");
             return false;
         }
+        const EnumSyntax *syntax = node->as.declaration.initializer->as.members;
+        size_t count = 0;
+        for (const EnumSyntax *member = syntax; member; member = member->next) {
+            ++count;
+        }
+        EnumMember *members;
         Symbol *symbol = arena_alloc(&program->arena, sizeof *symbol);
-        Type type = types_enum(&program->types, name);
+        Type type = types_enum(&program->types, module, name, count, &members);
         if (!symbol || type == TYPE_INFER) {
             diagnostic_set(diag, &module->source, span, "BL0001", "cannot allocate enum type");
             return false;
@@ -2363,8 +2372,7 @@ static bool register_enums(Program *program, Module *module, Diagnostic *diag)
         }
         int64_t value = 0;
         bool overflow = false;
-        for (const EnumSyntax *syntax = node->as.declaration.initializer->as.members;
-             syntax; syntax = syntax->next) {
+        for (size_t i = 0; syntax; ++i, syntax = syntax->next) {
             if (syntax->digits.length) {
                 uint64_t magnitude;
                 uint64_t limit = syntax->negative ? UINT64_C(1) << 63 : (uint64_t)INT64_MAX;
@@ -2379,24 +2387,18 @@ static bool register_enums(Program *program, Module *module, Diagnostic *diag)
                                "enum member value is outside signed 64-bit range");
                 return false;
             }
-            for (const EnumMember *member = symbol->members; member; member = member->next) {
-                if (text_equal(member->name, syntax->name)) {
+            for (size_t prior = 0; prior < i; ++prior) {
+                if (text_equal(members[prior].name, syntax->name)) {
                     diagnostic_set(diag, &module->source, syntax->span, "BL2002",
                                    "duplicate enum member '%.*s'", (int)syntax->name.length, syntax->name.data);
                     return false;
                 }
             }
-            EnumMember *member = arena_alloc(&program->arena, sizeof *member);
-            if (!member) {
-                diagnostic_set(diag, &module->source, syntax->span, "BL0001", "out of memory");
-                return false;
-            }
             Span member_span = {syntax->span.start, syntax->span.start + syntax->name.length};
-            *member = (EnumMember){.name = syntax->name, .span = member_span, .value = value, .next = symbol->members};
-            symbol->members = member;
+            members[i] = (EnumMember){.name = syntax->name, .span = member_span, .value = value};
             if (program->analyze &&
                 !program_reference(program, diag, (SemanticReference){.source = &module->source,
-                    .span = member_span, .target = &module->source, .target_span = member_span, .name = member->name,
+                    .span = member_span, .target = &module->source, .target_span = member_span, .name = syntax->name,
                     .type = type, .kind = SEMANTIC_MEMBER, .callable = NO_INDEX,
                     .declaration = true, .exported = symbol->exported})) {
                 return false;
@@ -2453,7 +2455,7 @@ static bool register_records(Program *program, Module *module, Diagnostic *diag)
         for (const Field *field = fields; field; field = field->next) {
             members[i++] = (RecordField){.name = field->name, .type = field->type};
         }
-        Type type = types_record(&program->types, name, members, count);
+        Type type = types_record(&program->types, module, name, members, count);
         free(members);
         if (type == TYPE_INFER) {
             diagnostic_set(diag, &module->source, span, "BL0001", "cannot allocate named dictionary shape");

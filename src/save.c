@@ -2,8 +2,6 @@
 #include "binary.h"
 #include "game_value.h"
 #include "paths.h"
-#include "platform.h"
-#include "physics.h"
 #include "string_value.h"
 
 #include <math.h>
@@ -144,16 +142,16 @@ static bool write_double(SaveWriter *writer, double number)
 
 static bool write_nominal(SaveWriter *writer, Type type)
 {
-    for (const Module *module = writer->program->modules; module; module = module->next) {
-        for (const Symbol *symbol = module->symbols; symbol; symbol = symbol->next) {
-            if (symbol->global == NO_INDEX && symbol->type == type) {
-                Text module_name = module_identifier(writer->program, module);
-                return module_name.length ? write_text(writer, module_name) && write_text(writer, symbol->name) :
-                                            save_error(writer, "save type is outside the project root");
-            }
-        }
+    const Types *types = &writer->program->types;
+    const Module *module = types_nominal_module(types, type);
+    if (!module) {
+        return save_error(writer, "cannot identify the save type in this project");
     }
-    return save_error(writer, "cannot identify the save type in this project");
+    Text module_name = module_identifier(writer->program, module);
+    if (!module_name.length) {
+        return save_error(writer, "save type is outside the project root");
+    }
+    return write_text(writer, module_name) && write_text(writer, text_from_cstr(types_name(types, type)));
 }
 
 static bool write_type(SaveWriter *writer, Type type, unsigned depth)
@@ -398,14 +396,14 @@ static Type load_nominal(SaveReader *reader, FieldTag kind)
     if (!load_text(reader, &module_name) || !load_text(reader, &symbol_name)) {
         return TYPE_INFER;
     }
-    for (const Module *module = reader->program->modules; module; module = module->next) {
+    const Types *types = &reader->program->types;
+    for (size_t i = 0; i < reader->program->order.count; ++i) {
+        const Module *module = reader->program->order.data[i];
         if (text_equal(module_identifier(reader->program, module), module_name)) {
-            const Symbol *symbol = module_symbol(module, symbol_name);
-            if (symbol && symbol->global == NO_INDEX &&
-                (kind == FIELD_RECORD ? symbol->record != NULL : type_base(symbol->type) == TYPE_ENUM)) {
-                return symbol->type;
+            Type type = types_find_nominal(types, module, symbol_name);
+            if (kind == FIELD_RECORD ? types_shape(types, type) != NULL : type_base(type) == TYPE_ENUM) {
+                return type;
             }
-            break;
         }
     }
     load_error(reader, "native save refers to an unknown project type");
@@ -462,35 +460,9 @@ static Type load_type(SaveReader *reader, unsigned depth)
 
 static bool enum_member_exists(const Program *program, Type type, int64_t number)
 {
-    if (type == TYPE_FILE_MODE) {
-        return number >= 0 && number < FILE_MODE_COUNT;
-    }
-    if (type == TYPE_PHYSICS_BODY_KIND) {
-        return number >= 0 && number < PHYSICS_BODY_KIND_COUNT;
-    }
-    if (type == TYPE_PHYSICS_JOINT_KIND) {
-        return number >= 0 && number < PHYSICS_JOINT_KIND_COUNT;
-    }
-    if (type == TYPE_PLATFORM_ID || type == TYPE_ARCHITECTURE_ID) {
-        int limit = type == TYPE_PLATFORM_ID ? (int)HOST_PLATFORM_COUNT : (int)HOST_ARCH_COUNT;
-        return number >= 0 && number < limit;
-    }
-    if (type_base(type) != TYPE_ENUM) {
-        return false;
-    }
-    for (const Module *module = program->modules; module; module = module->next) {
-        for (const Symbol *symbol = module->symbols; symbol; symbol = symbol->next) {
-            if (symbol->global == NO_INDEX && symbol->type == type) {
-                for (const EnumMember *member = symbol->members; member; member = member->next) {
-                    if (member->value == number) {
-                        return true;
-                    }
-                }
-                return false;
-            }
-        }
-    }
-    return false;
+    const NativeEnum *native = native_enum(type);
+    return native ? number >= 0 && (uint64_t)number < native->count && native->names[number].length :
+                    types_enum_member_name(&program->types, type, number).length != 0;
 }
 
 static bool load_reference(SaveReader *reader, uint32_t parent, bool owned, uint32_t *adoption, Value *result)

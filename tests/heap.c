@@ -151,8 +151,8 @@ static void record_shape(void)
         {.name = text_from_cstr("score"), .type = TYPE_BYTE},
         {.name = text_from_cstr("items"), .type = TYPE_ARRAY},
     };
-    Type player = types_record(&heap.types, text_from_cstr("player"), fields, 2);
-    Type other = types_record(&heap.types, text_from_cstr("other"), fields, 2);
+    Type player = types_record(&heap.types, NULL, text_from_cstr("player"), fields, 2);
+    Type other = types_record(&heap.types, NULL, text_from_cstr("other"), fields, 2);
     REQUIRE(player != TYPE_INFER && other != TYPE_INFER && player != other);
     Value values[] = {value_integer(8), array(&heap, 1)};
     Value first, copied, converted;

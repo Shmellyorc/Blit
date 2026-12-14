@@ -9,7 +9,7 @@
 #include <zlib.h>
 
 enum {
-    IMAGE_VERSION = 2,
+    IMAGE_VERSION = 3,
     TABLE_LIMIT = 1048576,
     MODULE_LIMIT = 16384,
     TEXT_LIMIT = 16 * 1024 * 1024,
@@ -396,6 +396,27 @@ static bool type_image(ImageCodec *codec, CompoundType *type)
         type->reference.qualifier = name_text(codec, type->reference.qualifier, arena);
         type->reference.name = name_text(codec, type->reference.name, arena);
         type->reference.span = span(codec, type->reference.span, BLIT_IMAGE_LIMIT);
+    }
+    if (shaped || type->kind == TYPE_ENUM) {
+        uint32_t module = u32(codec, type->module ? (uint32_t)type->module->order_index : NO_INDEX);
+        if (module >= codec->program->order.count) {
+            return fail(codec, "compiled nominal type has an invalid module");
+        }
+        type->module = codec->program->order.data[module];
+    }
+    if (type->kind == TYPE_ENUM) {
+        type->member_count = count(codec, type->member_count, TABLE_LIMIT);
+        if (codec->input) {
+            type->members = allocate(codec, arena, type->member_count, sizeof *type->members, 12);
+        }
+        for (size_t i = 0; i < type->member_count && !codec->error; ++i) {
+            EnumMember *member = &type->members[i];
+            member->name = name_text(codec, member->name, arena);
+            member->value = integer(codec, member->value);
+            if (!member->name.length) {
+                return fail(codec, "compiled enum member is unnamed");
+            }
+        }
     }
     if (shaped) {
         size_t fields = count(codec, type->shape ? type->shape->count : 0, TABLE_LIMIT);

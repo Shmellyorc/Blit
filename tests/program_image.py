@@ -29,6 +29,7 @@ with tempfile.TemporaryDirectory(prefix="blit images ") as name:
     assetless.mkdir()
     (sources / "stages").mkdir()
     (sources / "library.bl").write_text("""export count : number
+export readiness := enum { READY = -9 }
 export model := dict { position : vec2 values : array[byte] }
 export fn model.create(x : number) -> model
     return model { position = vec2(x, 0) }
@@ -56,6 +57,7 @@ record := dict { count : int = 7, label := "value" }
 instance := record { label = "text" }
 assert(instance.count == 7)
 print(instance.label, type(state.READY))
+print(library.readiness.READY)
 free(instance)
 blank : library.model
 assert(blank.position == vec2(0, 0) and count(blank.values) == 0)
@@ -76,6 +78,7 @@ scene.clear()
 """, encoding="utf-8")
     baseline = command(BLIT, "--virtual-time", entry)
     assert not baseline.stderr and baseline.stdout.count(b"stage ") == 3, baseline
+    assert b"readiness.READY" in baseline.stdout, baseline
     image = assetless / "main.blc"
     alternate = assetless / "other.blc"
     command(EMITTER, "--debug", entry, image, "stages/first.bl", "stages/second.bl")
@@ -89,7 +92,7 @@ scene.clear()
     assert reproduced.stdout == baseline.stdout and not reproduced.stderr, reproduced
 
     for filename in ("foundation", "closures", "coroutines", "packed_records", "signals",
-                     "convert", "switch", "defaults", "factories"):
+                     "convert", "switch", "defaults", "factories", "value_display"):
         entry = PROJECT / ("examples" if filename == "foundation" else "tests/scripts") / f"{filename}.bl"
         local = assetless / f"{filename}.blc"
         command(EMITTER, entry, local)
@@ -100,9 +103,12 @@ scene.clear()
     corrupt = assetless / "bad.blc"
     legacy = bytearray(raw)
     struct.pack_into("<I", legacy, 8, 1)
+    previous = bytearray(raw)
+    struct.pack_into("<I", previous, 8, 2)
     unsupported = bytearray(raw)
     struct.pack_into("<I", unsupported, 8, 1000)
-    for broken, fragment in ((raw[:-2], "checksum"), (check_crc(legacy), "version"), (check_crc(unsupported), "version"),
+    for broken, fragment in ((raw[:-2], "checksum"), (check_crc(legacy), "version"), (check_crc(previous), "version"),
+                             (check_crc(unsupported), "version"),
                              (check_crc(raw[:50] + raw[-4:]), "table cannot fit"),
                              (check_crc(raw[:-5] + raw[-4:]), "truncated"),
                              (check_crc(raw[:-4] + b"extra" + raw[-4:]), "trailing")):

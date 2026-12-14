@@ -2,6 +2,7 @@
 #include "crash_report.h"
 #include "editor.h"
 #include "paths.h"
+#include "value_display.h"
 #include "vm.h"
 
 #include <inttypes.h>
@@ -469,33 +470,46 @@ static bool scopes(Debugger *debugger, const Request *request)
     return wire_send(stdout, &out);
 }
 
+static void wire_value_display(WireOutput *out, Heap *heap, Value value, Text suffix)
+{
+    if (!value_is_managed(value) && value.kind != VALUE_ENUM) {
+        char buffer[VALUE_FORMAT_CAPACITY];
+        wire_string(out, value_format(value, buffer));
+        return;
+    }
+    StringBuilder preview = {0};
+    out->failed |= !value_display_append(heap, &preview, value) || !string_builder_append(&preview, suffix);
+    Value text = string_builder_finish(&preview);
+    wire_string(out, value_string_text(text));
+    value_release(text);
+}
+
 static void describe_value(Debugger *debugger, WireOutput *out, Value value, Type type, bool evaluation)
 {
     Heap *heap = vm_debug_heap(debugger->vm);
-    char buffer[VALUE_FORMAT_CAPACITY];
     HeapAllocation allocation;
-    bool managed = value_is_managed(value);
-    bool live = managed && heap_live_allocation(heap, value.as.object.handle.index, &allocation) &&
-                object_handle_equal(allocation.handle, value.as.object.handle);
-    Text display = value_format(value, buffer);
-    if (managed && !live) {
-        display = text_from_cstr("<freed allocation>");
-    } else if (live) {
-        const char *kind = type_name(value_type(value));
+    bool live = heap_reference_live(heap, value) &&
+                heap_live_allocation(heap, value.as.object.handle.index, &allocation);
+    bool collection = value.kind == VALUE_ARRAY || value.kind == VALUE_DICT;
+    wire_raw(out, evaluation ? "\"result\":" : "\"value\":");
+    if (value.kind == VALUE_VOID) {
+        wire_cstr(out, "<uninitialized>");
+    } else if (live && !collection) {
+        char buffer[VALUE_FORMAT_CAPACITY];
         const char *ownership = value.as.object.claim && value.as.object.claim == allocation.claim ?
                                 "owner" : "borrow";
-        snprintf(buffer, sizeof buffer, "%s [%u:%u] (%s)", kind, allocation.handle.index,
+        snprintf(buffer, sizeof buffer, "%s [%u:%u] (%s)", type_name(value_type(value)), allocation.handle.index,
                  allocation.handle.generation, ownership);
-        display = text_from_cstr(buffer);
-    } else if (value.kind == VALUE_VOID) {
-        display = text_from_cstr("<uninitialized>");
+        wire_cstr(out, buffer);
+    } else {
+        Text suffix = live ? text_from_cstr(value.as.object.claim && value.as.object.claim == allocation.claim ?
+                                          " (owner)" : " (borrow)") : (Text){0};
+        wire_value_display(out, heap, value, suffix);
     }
-    wire_raw(out, evaluation ? "\"result\":" : "\"value\":");
-    wire_string(out, display);
     wire_raw(out, ",\"type\":");
     wire_cstr(out, types_name(&heap->types, type == TYPE_INFER ? value_type(value) : type));
     size_t reference = 0;
-    if (live && (value.kind == VALUE_ARRAY || value.kind == VALUE_DICT)) {
+    if (live && collection) {
         reference = variable_reference(debugger, (VariableRef){.kind = REF_COLLECTION, .value = value});
         size_t count;
         if (heap_count(heap, value, &count) == HEAP_OK) {
@@ -529,13 +543,11 @@ static bool variables(Debugger *debugger, const Request *request)
         if (heap_count(heap, ref.value, &count) == HEAP_OK) {
             for (uint64_t i = start; i < count && shown < limit; ++i) {
                 HeapEntry entry;
-                if (heap_entry(heap, ref.value, (size_t)i, &entry) != HEAP_OK) {
+                if (!heap_inspect_entry(heap, ref.value, (size_t)i, &entry)) {
                     break;
                 }
-                char buffer[VALUE_FORMAT_CAPACITY];
-                Text name = value_format(entry.key, buffer);
                 wire_raw(&out, shown ? ",{\"name\":" : "{\"name\":");
-                wire_string(&out, name);
+                wire_value_display(&out, heap, entry.key, (Text){0});
                 wire_raw(&out, ",");
                 describe_value(debugger, &out, entry.value, entry.field_type, false);
                 wire_raw(&out, "}");

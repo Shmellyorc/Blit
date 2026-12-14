@@ -256,6 +256,12 @@ Declare enums at module scope. Member values start at zero and increment after e
 
 Export a type with `export enemy_state := enum { ... }`. When it is imported, use its qualified type name in annotations and its qualified member name in expressions.
 
+Printing and string interpolation show the enum name and member, such as
+`enemy_state.DEAD`. Standard library enums include their library and group,
+such as `physics.body.DYNAMIC`. If multiple members share a value, display
+uses the first declared member. Explicit conversion retains the numeric
+representation.
+
 ## Expressions and evaluation
 
 Precedence from strongest to weakest is shown below. Binary operators at the same level associate left to right.

@@ -2,6 +2,7 @@
 #include "crash_report.h"
 #include "profiler.h"
 #include "string_value.h"
+#include "value_display.h"
 #include "heap.h"
 #include "closure.h"
 #include "runtime_clock.h"
@@ -776,9 +777,8 @@ static bool native_print(Vm *vm, const Frame *caller, CallSite site, const Value
         bool ok = true;
         for (uint32_t i = 0; ok && i < site.count; ++i) {
             Value value = captured ? captured[i] : read_value(vm, caller, site.arguments[i].reg);
-            char buffer[VALUE_FORMAT_CAPACITY];
             ok = (!i || string_builder_append(&output, text_from_cstr(" "))) &&
-                 string_builder_append(&output, value_format(value, buffer));
+                 value_display_append(&vm->heap, &output, value);
         }
         if (ok && string_builder_append(&output, text_from_cstr("\n"))) {
             ok = debugger->output(debugger->context, string_text(output.string));
@@ -791,7 +791,7 @@ static bool native_print(Vm *vm, const Frame *caller, CallSite site, const Value
     for (uint32_t i = 0; i < site.count; ++i) {
         Value value = captured ? captured[i] : read_value(vm, caller, site.arguments[i].reg);
         if ((i && fputc(' ', vm->output) == EOF) ||
-            !value_print(vm->output, value)) {
+            !value_display_write(&vm->heap, vm->output, value)) {
             return runtime_error(vm, caller, "failed to write script output");
         }
     }
@@ -8843,9 +8843,7 @@ static bool execute_interpolation(Vm *vm, const Frame *frame, Instruction ins)
             string_builder_destroy(&builder);
             return false;
         }
-        char buffer[VALUE_FORMAT_CAPACITY];
-        Text text = value_format(value, buffer);
-        if (!text.data || !string_builder_append(&builder, text)) {
+        if (!value_display_append(&vm->heap, &builder, value)) {
             string_builder_destroy(&builder);
             return vm_error(vm, frame, active_span(frame), "BL0001", "cannot allocate interpolated string");
         }

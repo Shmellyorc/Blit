@@ -260,7 +260,7 @@ function(blit_c17 target)
 endfunction()
 
 add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c src/wire.c src/numeric_literal.c src/types.c src/value.c src/string_value.c src/heap.c src/closure.c src/signal.c
-    src/bytecode.c src/native.c src/math_library.c src/game_value.c src/geometry.c src/random_state.c
+    src/bytecode.c src/native.c src/value_display.c src/math_library.c src/game_value.c src/geometry.c src/random_state.c
     src/noise.c src/easing.c src/file_system.c src/binary.c src/json.c src/save.c src/compression.c src/archive.c src/vfs.c src/date.c
     src/paths.c src/program_storage.c src/program_link.c src/runtime_clock.c src/game_clock.c src/platform.c src/viewport.c
     src/graphics.c src/gpu_draw.c src/draw_geometry.c src/image.c src/image_codec.c
@@ -511,7 +511,7 @@ if(BUILD_TESTING)
             timer timer_zero_repeat timer_manual_signal timer_callback_error
             system system_exit system_exit_task system_exit_cleanup system_exit_range system_bad_url
             system_dialog_unawaited system_dialog_virtual system_dialog_headless
-            window_headless window_bad_mode lifecycle_headless lifecycle_exit lifecycle_failure lifecycle_invalid switch defaults factories
+            window_headless window_bad_mode lifecycle_headless lifecycle_exit lifecycle_failure lifecycle_invalid switch defaults factories value_display
             image image_stale image_bad_data camera camera_bad_size font font_bad_sheet palette physics physics_queries
             physics_joints physics_contacts physics_one_way physics_character input_headless animation tween tilemap tile_import pathfinding particles
             ui_layout ui_signals scene_layers scene_mutation scene_tasks net_roundtrip socket_transport

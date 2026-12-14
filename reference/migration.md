@@ -6,7 +6,8 @@
 names in existing scripts. Use an explicit alias for a file with a reserved
 word as its base name, for example `import "./case.bl" as cases`. Rebuild
 compiled programs, games and expansion packs with the 0.2.0 compiler and player
-to use the updated bytecode format.
+to use compiled image format 3, which preserves enum names for source-free
+execution.
 
 ## Typed defaults
 

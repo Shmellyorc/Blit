@@ -37,6 +37,8 @@ class Client(FramedProcess):
 
 
 source = """import time
+import physics
+phase := enum { READY = -5 }
 global_text := "world"
 fn bump(v : number) -> number
     increased := v + 1
@@ -53,6 +55,10 @@ fn game()
     products := [{ price := 7 }]
     alias := products
     obsolete := [0]
+    marker := phase.READY
+    references := []
+    add(references, obsolete, false)
+    add(references, physics.body.DYNAMIC)
     free(obsolete)
     updated := bump(2)
     sleeper(8)
@@ -65,6 +71,7 @@ fn game()
     end
     await time.frame
     print("done", watch)
+    free(references)
     free(products)
 end
 await game()
@@ -106,9 +113,15 @@ with tempfile.TemporaryDirectory(prefix="blit debugger ") as directory:
                   for scope in client.request("scopes", {"frameId": frame})["scopes"]}
         locals_list = {entry["name"]: entry for entry in client.request(
             "variables", {"variablesReference": scopes["Locals"]})["variables"]}
-        assert "(owner)" in locals_list["products"]["value"], locals_list
-        assert "(borrow)" in locals_list["alias"]["value"], locals_list
+        assert locals_list["products"]["value"] == "[{price: 7}] (owner)", locals_list
+        assert locals_list["alias"]["value"] == "[{price: 7}] (borrow)", locals_list
         assert locals_list["obsolete"]["value"] == "<freed allocation>", locals_list
+        assert locals_list["marker"]["value"] == "phase.READY", locals_list
+        references = locals_list["references"]
+        assert references["value"] == "[<freed allocation>, physics.body.DYNAMIC] (owner)", references
+        items = client.request("variables", {"variablesReference": references["variablesReference"]})["variables"]
+        assert [item["value"] for item in items] == ["<freed allocation>", "physics.body.DYNAMIC"], items
+        assert client.request("evaluate", {"frameId": frame, "expression": "marker"})["result"] == "phase.READY"
         [item] = client.request("variables", {"variablesReference": locals_list["products"]["variablesReference"]})["variables"]
         [price] = client.request("variables", {"variablesReference": item["variablesReference"]})["variables"]
         assert price["name"] == "price" and price["value"] == "7", price

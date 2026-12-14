@@ -4,6 +4,7 @@
 #include "source.h"
 
 typedef uint32_t Type;
+struct Module;
 
 typedef struct {
     Text name;
@@ -42,12 +43,21 @@ typedef struct {
 } RecordShape;
 
 typedef struct {
+    Text name;
+    Span span;
+    int64_t value;
+} EnumMember;
+
+typedef struct {
     const char *name;
     Type kind;
     Type key;
     Type element;
     TypeReference reference;
     RecordShape *shape;
+    EnumMember *members;
+    size_t member_count;
+    const struct Module *module;
     bool unresolved;
 } CompoundType;
 
@@ -68,8 +78,12 @@ Type types_key(const Types *types, Type type);
 Type types_element(const Types *types, Type type);
 Type types_array(Types *types, Type element);
 Type types_dict(Types *types, Type key, Type element);
-Type types_enum(Types *types, Text name);
-Type types_record(Types *types, Text name, const RecordField *fields, size_t count);
+Type types_enum(Types *types, const struct Module *module, Text name, size_t count, EnumMember **members);
+const EnumMember *types_enum_members(const Types *types, Type type, size_t *count);
+Text types_enum_member_name(const Types *types, Type type, int64_t value);
+Type types_record(Types *types, const struct Module *module, Text name, const RecordField *fields, size_t count);
+const struct Module *types_nominal_module(const Types *types, Type type);
+Type types_find_nominal(const Types *types, const struct Module *module, Text name);
 const RecordShape *types_shape(const Types *types, Type type);
 void types_finalize_records(Types *types, size_t first);
 Type types_reference(Types *types, TypeReference reference);
