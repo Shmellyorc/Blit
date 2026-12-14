@@ -65,13 +65,15 @@ match and also runs the graphical suite when SDL can create a Direct3D 12
 device. The job retains the SDK, the separate runtime and example archives,
 their SHA-256 manifest, and the replay log.
 
-The macOS packaging job combines the two player slices and builds one example
-archive. On Intel and Apple Silicon, the replay jobs check that every extracted
-app launcher matches the universal player byte for byte. They run the packaged
-multiplayer match, game archive tests and expansion tests, and verify the archive
-checksums before and after replay. The thin builds and universal replay also
-exercise graphics when a Metal device is available. The workflow records the
-device at each graphics check. An unavailable device leaves device qualification
+The macOS packaging job combines the tools and player for both architectures
+into one SDK, installs the universal runtime inside it and builds the example
+archive. On Intel and Apple Silicon, the replay jobs use the extracted SDK's
+default runtime to build and test game packs and expansions. They check that
+every packaged app launcher matches the universal player, exercise the
+language server and run the packaged multiplayer match. The jobs verify
+archive checksums before and after replay. The thin builds and universal replay
+also exercise graphics when a Metal device is available. The workflow records
+the device at each graphics check. An unavailable device leaves device qualification
 open. [GitHub-hosted runner architectures](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job)
 
 Select `linux` or `macos` for `platforms` in the workflow dispatch to qualify

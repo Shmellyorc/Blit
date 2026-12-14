@@ -264,7 +264,7 @@ jobs:
         with:
           pattern: blit-macos-*-sdk
           path: sdks
-      - name: Assemble the universal player and examples
+      - name: Assemble the universal SDK and examples
         run: |
           for arch in x64 arm64; do
             tar -xzf "sdks/blit-macos-$arch-sdk/blit-macos-$arch-sdk.tar.gz" \
@@ -272,17 +272,18 @@ jobs:
           done
           intel=sdks/blit-macos-x64-sdk/sdk
           arm=sdks/blit-macos-arm64-sdk/sdk
-          python tools/macos_universal.py --intel-sdk "$intel" --arm-sdk "$arm" --output runtime-targets
-          python -B tests/release_examples.py --build-only "$arm/bin/blit" "$PWD" "$RUNNER_TEMP/blit-examples"
-          tar -czf blit-macos-universal-runtime.tar.gz -C runtime-targets macos-universal
+          python tools/macos_universal.py --intel-sdk "$intel" --arm-sdk "$arm" --output assembled --sdk
+          sdk=assembled/sdk
+          python -B tests/release_examples.py --build-only "$sdk/bin/blit" "$PWD" "$RUNNER_TEMP/blit-examples"
+          tar -czf blit-macos-universal-sdk.tar.gz -C assembled sdk
+          tar -czf blit-macos-universal-runtime.tar.gz -C "$sdk/share/blit/targets" macos-universal
           tar -czf blit-macos-universal-examples.tar.gz -C "$RUNNER_TEMP" blit-examples
           shasum -a 256 blit-macos-universal-*.tar.gz > SHA256SUMS
-        env:
-          BLIT_RUNTIME_DIR: ${{ github.workspace }}/runtime-targets
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: blit-macos-universal-runtime
+          name: blit-macos-universal-release
           path: |
+            blit-macos-universal-sdk.tar.gz
             blit-macos-universal-runtime.tar.gz
             blit-macos-universal-examples.tar.gz
             SHA256SUMS
@@ -317,7 +318,7 @@ jobs:
           path: native-sdk
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
-          name: blit-macos-universal-runtime
+          name: blit-macos-universal-release
           path: universal
       - name: Check Metal availability for the universal replay
         id: graphics
@@ -327,27 +328,31 @@ jobs:
         run: |
           tar -xzf "native-sdk/blit-$BLIT_TARGET-device-check.tar.gz" -C native-sdk
           bash tools/ci/check_graphics_device.sh native-sdk/blit_graphics_tests graphics-device.log
-      - name: Qualify the universal games and expansion packs
+      - name: Qualify the installed SDK and universal games
         env:
           BLIT_ARCH: ${{ matrix.architecture }}
-          BLIT_TARGET: ${{ matrix.target }}
-          BLIT_TEST_RUNTIME_DIR: ${{ github.workspace }}/universal
           BLIT_GRAPHICS_AVAILABLE: ${{ steps.graphics.outputs.available }}
           SDL_GPU_DRIVER: metal
         run: |
           test "$(uname -m)" = "$BLIT_ARCH"
           (cd universal && shasum -a 256 -c SHA256SUMS)
-          tar -xzf "native-sdk/blit-$BLIT_TARGET-sdk.tar.gz" -C native-sdk
+          tar -xzf universal/blit-macos-universal-sdk.tar.gz -C native-sdk
           tar -xzf universal/blit-macos-universal-runtime.tar.gz -C universal
           tar -xzf universal/blit-macos-universal-examples.tar.gz -C universal
+          sdk="$PWD/native-sdk/sdk"
           player=universal/macos-universal/bin/blit-player
-          lipo "$player" -verify_arch x86_64 arm64
+          for tool in "$sdk/bin/"*; do
+            lipo "$tool" -verify_arch x86_64 arm64
+          done
+          cmp "$player" "$sdk/bin/blit-player"
+          cmp "$player" "$sdk/share/blit/targets/macos-universal/bin/blit-player"
           for app in universal/blit-examples/*/*.app; do
             game_id=$(basename "$app" .app)
             cmp "$player" "$app/Contents/MacOS/game-$game_id"
           done
-          python -B tests/game_package.py "$PWD/native-sdk/sdk/bin/blit"
-          python -B tests/xpack.py "$PWD/native-sdk/sdk/bin/blit"
+          python -B tests/game_package.py "$sdk/bin/blit"
+          python -B tests/xpack.py "$sdk/bin/blit"
+          python -B tests/language_server.py "$sdk/bin/blitls"
           options=()
           if [[ "$BLIT_GRAPHICS_AVAILABLE" != true ]]; then
             options+=(--headless)

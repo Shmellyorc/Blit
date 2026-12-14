@@ -1,4 +1,4 @@
-"""Build a universal runtime bundle from two independently built macOS SDKs."""
+"""Build a universal runtime or SDK from two thin macOS SDKs."""
 
 import argparse
 import json
@@ -8,39 +8,60 @@ import subprocess
 import tempfile
 
 
-def combine(intel, silicon, directory):
+def combine_binary(intel, silicon, destination):
+    for binary, machine in ((intel, "x86_64"), (silicon, "arm64")):
+        subprocess.run(["lipo", binary, "-verify_arch", machine], check=True)
+        libraries = subprocess.check_output(["otool", "-L", binary], text=True).splitlines()[1:]
+        for library in libraries:
+            path = library.strip().split(" (", 1)[0]
+            if path and not path.startswith(("/usr/lib/", "/System/Library/")):
+                raise ValueError(f"Build {binary} with static engine dependencies. Found {path}.")
+    subprocess.run(["lipo", "-create", intel, silicon, "-output", destination], check=True)
+    subprocess.run(["lipo", destination, "-verify_arch", "x86_64", "arm64"], check=True)
+    destination.chmod(0o755)
+
+
+def build_runtime(intel, silicon, runtime, version):
+    (runtime / "bin").mkdir(parents=True)
+    combine_binary(intel / "bin/blit-player", silicon / "bin/blit-player", runtime / "bin/blit-player")
+    (runtime / "runtime.json").write_text(
+        json.dumps({"format": 1, "version": version, "target": "macos-universal"}) + "\n", encoding="utf-8")
+    for name in ("LICENSE", "THIRD_PARTY.md"):
+        shutil.copy2(silicon / "share/blit" / name, runtime / name)
+    shutil.copytree(silicon / "share/blit/licenses", runtime / "licenses")
+    with (runtime / "DEPENDENCIES.txt").open("wb") as notices:
+        for sdk, machine in ((intel, "x86_64"), (silicon, "arm64")):
+            notices.write(f"\n--- {machine} dependencies ---\n".encode())
+            notices.write((sdk / "DEPENDENCIES.txt").read_bytes())
+            notices.write(b"\n")
+
+
+def build_sdk(intel, silicon, sdk, version):
+    intel_tools = {tool.name for tool in (intel / "bin").iterdir()}
+    silicon_tools = {tool.name for tool in (silicon / "bin").iterdir()}
+    if intel_tools != silicon_tools:
+        raise ValueError("Both macOS SDKs must contain the same tools")
+    shutil.copytree(silicon, sdk)
+    runtime = sdk / "share/blit/targets/macos-universal"
+    build_runtime(intel, silicon, runtime, version)
+    shutil.copy2(runtime / "bin/blit-player", sdk / "bin/blit-player")
+    for name in sorted(intel_tools - {"blit-player"}):
+        combine_binary(intel / "bin" / name, silicon / "bin" / name, sdk / "bin" / name)
+    shutil.copy2(runtime / "DEPENDENCIES.txt", sdk / "DEPENDENCIES.txt")
+
+
+def combine(intel, silicon, directory, sdk=False):
     version = (intel / "share/blit/sdk-version.txt").read_text(encoding="utf-8").strip()
     if version != (silicon / "share/blit/sdk-version.txt").read_text(encoding="utf-8").strip():
         raise ValueError("The macOS SDKs must have the same version")
     directory.mkdir(parents=True, exist_ok=True)
-    target = directory / "macos-universal"
+    target = directory / ("sdk" if sdk else "macos-universal")
     if target.exists():
-        raise FileExistsError(f"Choose a new target directory. {target} already exists.")
-    players = [intel / "bin/blit-player", silicon / "bin/blit-player"]
-    for player, machine in zip(players, ("x86_64", "arm64")):
-        subprocess.run(["lipo", player, "-verify_arch", machine], check=True)
-        libraries = subprocess.check_output(["otool", "-L", player], text=True).splitlines()[1:]
-        for library in libraries:
-            path = library.strip().split(" (", 1)[0]
-            if path and not path.startswith(("/usr/lib/", "/System/Library/")):
-                raise ValueError(f"Build {player} with static engine dependencies. Found {path}.")
+        raise FileExistsError(f"Choose a new output directory. {target} already exists.")
     with tempfile.TemporaryDirectory(prefix=".blit-universal-", dir=directory) as temporary:
         work = Path(temporary) / target.name
-        binary = work / "bin/blit-player"
-        binary.parent.mkdir(parents=True)
-        subprocess.run(["lipo", "-create", *players, "-output", binary], check=True)
-        subprocess.run(["lipo", binary, "-verify_arch", "x86_64", "arm64"], check=True)
-        binary.chmod(0o755)
-        (work / "runtime.json").write_text(
-            json.dumps({"format": 1, "version": version, "target": target.name}) + "\n", encoding="utf-8")
-        for name in ("LICENSE", "THIRD_PARTY.md"):
-            shutil.copy2(silicon / "share/blit" / name, work / name)
-        shutil.copytree(silicon / "share/blit/licenses", work / "licenses")
-        with (work / "DEPENDENCIES.txt").open("wb") as notices:
-            for sdk, machine in zip((intel, silicon), ("x86_64", "arm64")):
-                notices.write(f"\n--- {machine} dependencies ---\n".encode())
-                notices.write((sdk / "DEPENDENCIES.txt").read_bytes())
-                notices.write(b"\n")
+        builder = build_sdk if sdk else build_runtime
+        builder(intel, silicon, work, version)
         work.rename(target)
     print(target.resolve())
 
@@ -50,9 +71,10 @@ def main():
     parser.add_argument("--intel-sdk", required=True, type=Path)
     parser.add_argument("--arm-sdk", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--sdk", action="store_true", help="include the universal SDK tools and installed runtime")
     args = parser.parse_args()
     try:
-        combine(args.intel_sdk, args.arm_sdk, args.output)
+        combine(args.intel_sdk, args.arm_sdk, args.output, sdk=args.sdk)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
 

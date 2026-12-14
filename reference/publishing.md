@@ -181,6 +181,10 @@ universal launcher and any bundled libraries. [Apple Mach-O load commands](https
 Build universal SDKs with both architectures in `CMAKE_OSX_ARCHITECTURES` and
 matching dependencies. Alternatively, use `tools/macos_universal.py` to join
 two thin SDKs built from the same release with static engine dependencies.
+The `--sdk` option combines the SDK tools as well as the player and installs
+the runtime under `sdk/share/blit/targets/macos-universal`. The hosted macOS
+universal SDK archive uses this layout, so `sdk/bin/blit build` finds the
+runtime after extraction.
 Sign and notarize the assembled app with the owner's Apple credentials when
 preparing an external distribution.
 
