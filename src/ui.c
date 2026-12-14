@@ -75,22 +75,6 @@ UiStyle ui_default_style(UiKind kind)
     return style;
 }
 
-bool ui_alignment(Text text, UiAlign *result)
-{
-    if (text_equal(text, text_from_cstr("start"))) {
-        *result = UI_START;
-    } else if (text_equal(text, text_from_cstr("center"))) {
-        *result = UI_MIDDLE;
-    } else if (text_equal(text, text_from_cstr("end"))) {
-        *result = UI_END;
-    } else if (text_equal(text, text_from_cstr("stretch"))) {
-        *result = UI_STRETCH;
-    } else {
-        return false;
-    }
-    return true;
-}
-
 const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, UiNode **result)
 {
     if (!valid_style(style) || name.length > 128 || text.length > 65536) {

@@ -1022,7 +1022,8 @@ static const ParameterInfo ui_font_parameters[] = {
 static const ParameterInfo ui_style_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("minimum", TYPE_VEC2),
     GAME_PARAMETER("offset", TYPE_VEC2), GAME_PARAMETER("padding", TYPE_ANY), GAME_PARAMETER("margin", TYPE_ANY),
-    GAME_PARAMETER("horizontal", TYPE_STRING), GAME_PARAMETER("vertical", TYPE_STRING), GAME_PARAMETER("spacing", TYPE_FLOAT),
+    GAME_PARAMETER("horizontal", TYPE_UI_ALIGN), GAME_PARAMETER("vertical", TYPE_UI_ALIGN),
+    GAME_PARAMETER("spacing", TYPE_FLOAT),
     GAME_PARAMETER("visible", TYPE_BOOL), GAME_PARAMETER("enabled", TYPE_BOOL), GAME_PARAMETER("clip", TYPE_BOOL),
     GAME_PARAMETER("columns", TYPE_INT), GAME_PARAMETER("anchor", TYPE_VEC2), GAME_PARAMETER("layer", TYPE_INT),
     GAME_PARAMETER("font_size", TYPE_FLOAT),
@@ -1992,6 +1993,9 @@ const NativeEnum *native_enums(size_t *count)
     static const Text particle_collision_modes[PARTICLE_COLLISION_COUNT] = {
         [PARTICLE_COLLISION_OFF] = TEXT("OFF"), [PARTICLE_COLLISION_BOUNCE] = TEXT("BOUNCE"), [PARTICLE_COLLISION_KILL] = TEXT("KILL"),
     };
+    static const Text ui_alignments[UI_ALIGN_COUNT] = {
+        [UI_START] = TEXT("START"), [UI_MIDDLE] = TEXT("CENTER"), [UI_END] = TEXT("END"), [UI_STRETCH] = TEXT("STRETCH"),
+    };
     static const NativeEnum constants[] = {
         {NATIVE_FS_OPEN, TEXT("mode"), TYPE_FILE_MODE, modes, FILE_MODE_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("platform"), TYPE_PLATFORM_ID, platforms, HOST_PLATFORM_COUNT},
@@ -2018,6 +2022,7 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_PARTICLES_CREATE, TEXT("shape_type"), TYPE_PARTICLE_SHAPE, particle_shapes, PARTICLE_SHAPE_COUNT},
         {NATIVE_PARTICLES_CREATE, TEXT("primitive"), TYPE_PARTICLE_PRIMITIVE, particle_primitives, PARTICLE_PRIMITIVE_COUNT},
         {NATIVE_PARTICLES_CREATE, TEXT("collision_mode"), TYPE_PARTICLE_COLLISION_MODE, particle_collision_modes, PARTICLE_COLLISION_COUNT},
+        {NATIVE_UI_PANEL, TEXT("align"), TYPE_UI_ALIGN, ui_alignments, UI_ALIGN_COUNT},
     };
     *count = sizeof constants / sizeof *constants;
     return constants;

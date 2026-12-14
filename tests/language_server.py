@@ -466,6 +466,23 @@ particles.style(cloud, primitive = particles.primitive.CIRCLE)
                                choose(source_uri, unfinished, 3, f"particles.{group}.", True))
         assert {item["label"] for item in choices} == expected, choices
 
+    layout = """import font
+import ui
+panel := ui.panel()
+ui.style(panel, horizontal = ui.align.STRETCH, vertical = ui.align.CENTER)
+"""
+    assert replace(layout, version + 42) == []
+    signature = client.query("textDocument/signatureHelp", choose(source_uri, layout, 3, "horizontal ="))
+    label = signature["signatures"][0]["label"]
+    assert "horizontal : ui_align" in label and "vertical : ui_align" in label, signature
+    mismatched = layout.replace("vertical = ui.align.CENTER", "vertical = font.align.CENTER")
+    [diagnostic] = replace(mismatched, version + 43)
+    assert diagnostic["message"] == "expected ui_align, got font_align", diagnostic
+    unfinished = layout + "ui.align.\n"
+    replace(unfinished, version + 44)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 4, "ui.align.", True))
+    assert {item["label"] for item in choices} == {"START", "CENTER", "END", "STRETCH"}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

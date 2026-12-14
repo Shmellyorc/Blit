@@ -41,6 +41,7 @@ static const char *const builtin_names[] = {
     [TYPE_PATH_CORNERS] = "path_corners",
     [TYPE_PARTICLE_SHAPE] = "particle_shape", [TYPE_PARTICLE_PRIMITIVE] = "particle_primitive",
     [TYPE_PARTICLE_COLLISION_MODE] = "particle_collision_mode",
+    [TYPE_UI_ALIGN] = "ui_align",
 };
 
 #define TYPE_ID_STRIDE UINT32_C(16777216)

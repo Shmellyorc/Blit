@@ -30,6 +30,7 @@ typedef enum {
 } UiKind;
 
 typedef enum { UI_START, UI_MIDDLE, UI_END, UI_STRETCH } UiAlign;
+enum { UI_ALIGN_COUNT = UI_STRETCH + 1 };
 
 typedef struct {
     double left;
@@ -84,7 +85,6 @@ typedef struct {
 } UiRange;
 
 UiStyle ui_default_style(UiKind kind);
-bool ui_alignment(Text text, UiAlign *result);
 const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, UiNode **result);
 void ui_destroy(UiNode *node);
 void ui_set_handle(UiNode *node, ObjectHandle handle);

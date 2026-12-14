@@ -6227,10 +6227,8 @@ static const char *native_ui_style(UiNode *node, const Slot *args)
         (args[5].bound && !read_insets(args[5].value, &style.margin))) {
         return "padding and margin require a number, vec2 or rect";
     }
-    if ((args[6].bound && !ui_alignment(value_string_text(args[6].value), &style.horizontal)) ||
-        (args[7].bound && !ui_alignment(value_string_text(args[7].value), &style.vertical))) {
-        return "alignment must be start, center, end or stretch";
-    }
+    if (args[6].bound) { style.horizontal = (UiAlign)args[6].value.as.enumeration.integer; }
+    if (args[7].bound) { style.vertical = (UiAlign)args[7].value.as.enumeration.integer; }
     if (args[8].bound) { style.spacing = args[8].value.as.decimal; }
     if (args[9].bound) { style.visible = args[9].value.as.boolean; }
     if (args[10].bound) { style.enabled = args[10].value.as.boolean; }

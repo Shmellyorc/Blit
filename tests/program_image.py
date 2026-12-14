@@ -93,7 +93,7 @@ scene.clear()
 
     for filename in ("foundation", "closures", "coroutines", "packed_records", "signals",
                      "convert", "switch", "defaults", "factories", "value_display", "easing", "tween", "pathfinding",
-                     "particles"):
+                     "particles", "ui_layout"):
         entry = PROJECT / ("examples" if filename == "foundation" else "tests/scripts") / f"{filename}.bl"
         local = assetless / f"{filename}.blc"
         command(EMITTER, entry, local)
