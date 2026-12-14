@@ -65,6 +65,36 @@ Run a `.bl` file with `blit path/to/file.bl`. An entry file executes its top-lev
 
 Spaces, tabs and line breaks are interchangeable between tokens. `//` starts a comment through the end of a line. Identifiers begin with an ASCII letter or underscore, followed by ASCII letters, digits or underscores. Prefer lowercase snake_case. Files use UTF-8.
 
+### Typed defaults
+
+A binding or dictionary field with an explicit type can omit its initializer.
+Numeric types start at zero, `bool` starts at `false`, `string` starts at `""`,
+and `any` and `nil` start at `nil`. Vectors and rectangles have zero components.
+Colors default to transparent black. Arrays and dictionaries start as empty,
+owned collections of the declared type. Functions, enums, dates and native
+resources require an explicit initializer.
+
+```blit
+player_data := dict {
+    position : vec2
+    health : number = 100
+    inventory : array[string]
+}
+
+player : player_data
+add(player.inventory, "key")
+free(player)
+```
+
+A binding of a named dictionary type uses that type's declared defaults.
+Each construction evaluates its defaults independently, so empty collections
+and owned collection literals are fresh. Defaults that reference existing
+values follow the ordinary ownership rules. Use the named dictionary
+constructor to override fields. A field that would
+recursively construct another instance of its own type, directly or through
+other implicit defaults, is rejected. Use an empty collection or an `any`
+field for a recursive link.
+
 ### Strings
 
 Double-quoted strings are immutable and managed automatically. Write an expression in braces to interpolate its value. Expressions and calls run from left to right. Interpolated strings can contain calls with string arguments or other interpolations. Escape literal braces, quotes and backslashes with a backslash. The `\n`, `\r`, and `\t` escapes insert newline, carriage return and tab.

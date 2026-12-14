@@ -112,25 +112,39 @@ static bool import_reference(Program *program, Diagnostic *diag, const Source *s
         .callable = NO_INDEX, .native = !explicit_alias && import->library != NULL});
 }
 
+static const Symbol *type_symbol(const Module *module, const TypeReference *reference, const Import *import)
+{
+    const Module *target = reference->qualifier.length ? (import ? import->module : NULL) : module;
+    const Symbol *symbol = target ? module_symbol(target, reference->name) : NULL;
+    return symbol && symbol->global == NO_INDEX && (!reference->qualifier.length || symbol->exported) ? symbol : NULL;
+}
+
+static const Symbol *default_record(const Program *program, const Module *module, Type annotation)
+{
+    const TypeReference *reference = types_get_reference(&program->types, annotation);
+    if (!reference) {
+        return NULL;
+    }
+    const Import *import = reference->qualifier.length ? module_import(module, reference->qualifier) : NULL;
+    const Symbol *symbol = type_symbol(module, reference, import);
+    return symbol && symbol->record ? symbol : NULL;
+}
+
 static Type resolve_type(Program *program, const Module *module, Diagnostic *diag, Type type)
 {
     const TypeReference *reference = types_get_reference(&program->types, type);
     if (reference) {
-        const Module *target = module;
-        if (reference->qualifier.length) {
-            const Import *import = module_import(module, reference->qualifier);
-            target = import ? import->module : NULL;
-            if (program->analyze && import &&
-                !import_reference(program, diag, &module->source, import,
-                    (Span){reference->span.start, reference->span.start + reference->qualifier.length})) {
-                return TYPE_INFER;
-            }
+        const Import *import = reference->qualifier.length ? module_import(module, reference->qualifier) : NULL;
+        if (program->analyze && import &&
+            !import_reference(program, diag, &module->source, import,
+                (Span){reference->span.start, reference->span.start + reference->qualifier.length})) {
+            return TYPE_INFER;
         }
-        const Symbol *symbol = target ? module_symbol(target, reference->name) : NULL;
-        if (symbol && symbol->global == NO_INDEX && (!reference->qualifier.length || symbol->exported)) {
+        const Symbol *symbol = type_symbol(module, reference, import);
+        if (symbol) {
             Span name = {reference->span.end - reference->name.length, reference->span.end};
             if (program->analyze && !program_reference(program, diag, (SemanticReference){.source = &module->source,
-                .span = name, .target = &target->source, .target_span = symbol->span, .name = symbol->name,
+                .span = name, .target = &symbol->module->source, .target_span = symbol->span, .name = symbol->name,
                 .type = symbol->type, .kind = SEMANTIC_TYPE, .callable = NO_INDEX, .exported = symbol->exported})) {
                 return TYPE_INFER;
             }
@@ -744,19 +758,20 @@ static NativeMember find_native_member(Type receiver, Text name)
     }
 }
 
-static Expr compile_record_constructor(Compiler *c, const Node *node, const Symbol *symbol, uint32_t dst)
+static Expr compile_record_constructor(Compiler *c, Span span, const Argument *arguments,
+                                       const Symbol *symbol, uint32_t dst)
 {
     const RecordDefinition *record = symbol->record;
     const RecordShape *shape = record->shape;
     uint32_t start = c->next_reg;
-    bool *provided = shape->count ? allocate(c, node->span, shape->count * sizeof *provided) : NULL;
+    bool *provided = shape->count ? allocate(c, span, shape->count * sizeof *provided) : NULL;
     if (shape->count && !provided) {
         return expression_type(TYPE_INFER);
     }
     for (size_t i = 0; i < shape->count; ++i) {
-        reg(c, node->span);
+        reg(c, span);
     }
-    for (const Argument *arg = node->as.call.arguments; arg; arg = arg->next) {
+    for (const Argument *arg = arguments; arg; arg = arg->next) {
         if (!arg->name.length) {
             error(c, arg->value->span, "BL2002", "named dictionary constructors require named fields");
             return expression_type(TYPE_INFER);
@@ -786,22 +801,22 @@ static Expr compile_record_constructor(Compiler *c, const Node *node, const Symb
         }
         if (call == NO_INDEX) {
             if (c->fn->calls.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->calls, ((CallSite){0}))) {
-                error(c, node->span, "BL0001", "cannot allocate constructor call metadata");
+                error(c, span, "BL0001", "cannot allocate constructor call metadata");
                 return expression_type(TYPE_INFER);
             }
             call = (uint32_t)c->fn->calls.count - 1;
-            callee = reg(c, node->span);
+            callee = reg(c, span);
         }
-        instruction(c, node->span, OP_FUNCTION, callee, record->default_functions[i], 0);
-        instruction(c, node->span, OP_CALL, start + (uint32_t)i, callee, call);
+        instruction(c, span, OP_FUNCTION, callee, record->default_functions[i], 0);
+        instruction(c, span, OP_CALL, start + (uint32_t)i, callee, call);
     }
     DictSite site = {.type = symbol->type, .count = (uint32_t)shape->count, .fields = shape->fields};
     uint32_t index = (uint32_t)c->fn->dictionaries.count;
     if (c->fn->dictionaries.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->dictionaries, site)) {
-        error(c, node->span, "BL0001", "cannot allocate named dictionary metadata");
+        error(c, span, "BL0001", "cannot allocate named dictionary metadata");
         return expression_type(TYPE_INFER);
     }
-    instruction(c, node->span, OP_DICT, dst, start, index);
+    instruction(c, span, OP_DICT, dst, start, index);
     c->next_reg = start;
     Expr result = expression_type(symbol->type);
     result.allocates_root = true;
@@ -816,7 +831,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             error(c, node->span, "BL2002", "use a deferred block for a named dictionary constructor");
             return expression_type(TYPE_INFER);
         }
-        return compile_record_constructor(c, node, nominal, dst);
+        return compile_record_constructor(c, node->span, node->as.call.arguments, nominal, dst);
     }
     if (node->as.call.record) {
         error(c, node->span, "BL2002", "field overrides require a named dictionary type");
@@ -1258,8 +1273,41 @@ static Expr compile_signal(Compiler *c, const Node *node, uint32_t dst)
     return expression_type(TYPE_SIGNAL);
 }
 
+static Expr compile_default(Compiler *c, const Node *node, uint32_t dst, Type type)
+{
+    if (c->diag->code) {
+        return expression_type(TYPE_INFER);
+    }
+    Span span = node->span;
+    switch (type_base(type)) {
+    case TYPE_ANY: case TYPE_NIL: return emit_constant(c, span, dst, (Value){.kind = VALUE_NIL});
+    case TYPE_BOOL: return emit_constant(c, span, dst, value_bool(false));
+    case TYPE_STRING: return emit_constant(c, span, dst, value_string(text_from_cstr("")));
+    case TYPE_NUMBER: case TYPE_BYTE: case TYPE_SHORT: case TYPE_INT:
+        return emit_constant(c, span, dst, value_integer(0));
+    case TYPE_FLOAT: return emit_constant(c, span, dst, (Value){.kind = VALUE_FLOAT, .as.decimal = 0.0});
+    case TYPE_VEC2: return emit_constant(c, span, dst, (Value){.kind = VALUE_VEC2});
+    case TYPE_RECT: return emit_constant(c, span, dst, (Value){.kind = VALUE_RECT});
+    case TYPE_COLOR: return emit_constant(c, span, dst, (Value){.kind = VALUE_COLOR});
+    case TYPE_ARRAY: case TYPE_DICT: {
+        const Symbol *record = default_record(c->program, c->fn->module, node->as.default_type);
+        if (record) {
+            return compile_record_constructor(c, span, NULL, record, dst);
+        }
+        Node empty = {.kind = type_base(type) == TYPE_ARRAY ? AST_ARRAY : AST_DICT, .span = span};
+        return compile_expected(c, &empty, dst, type);
+    }
+    default:
+        error(c, span, "BL2001", "%s requires an explicit initializer", types_name(&c->program->types, type));
+        return expression_type(TYPE_INFER);
+    }
+}
+
 static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Type expected)
 {
+    if (node->kind == AST_DEFAULT) {
+        return compile_default(c, node, result, expected);
+    }
     if (node->kind == AST_ARRAY) {
         return compile_array(c, node, result, expected);
     }
@@ -2383,7 +2431,8 @@ static bool register_records(Program *program, Module *module, Diagnostic *diag)
             diagnostic_set(diag, &module->source, span, "BL0001", "cannot allocate named dictionary shape");
             return false;
         }
-        *record = (RecordDefinition){fields, types_shape(&program->types, type), defaults};
+        *record = (RecordDefinition){.fields = fields, .shape = types_shape(&program->types, type),
+                                     .default_functions = defaults};
         *symbol = (Symbol){.name = name, .span = span, .module = module, .type = type, .global = NO_INDEX,
             .function = NO_INDEX, .constant = true, .exported = node->as.declaration.exported,
             .record = record, .next = module->symbols};
@@ -2429,6 +2478,61 @@ static bool register_defaults(Program *program, Module *module, Diagnostic *diag
         }
     }
     return true;
+}
+
+typedef struct {
+    const Symbol *symbol;
+    const Field *next;
+} DefaultWalk;
+
+typedef struct {
+    DefaultWalk *data;
+    size_t count;
+    size_t capacity;
+} DefaultPath;
+
+static bool visit_defaults(DefaultPath *path, const Symbol *symbol, Diagnostic *diag)
+{
+    if (!VECTOR_PUSH(path, ((DefaultWalk){symbol, symbol->record->fields}))) {
+        diagnostic_set(diag, &symbol->module->source, symbol->span, "BL0001", "cannot check dictionary defaults");
+        return false;
+    }
+    symbol->record->check = DEFAULTS_VISITING;
+    return true;
+}
+
+static bool check_implicit_defaults(Program *program, const Symbol *symbol, Diagnostic *diag)
+{
+    if (symbol->record->check == DEFAULTS_CHECKED) {
+        return true;
+    }
+    DefaultPath path = {0};
+    bool ok = visit_defaults(&path, symbol, diag);
+    while (ok && path.count) {
+        DefaultWalk *walk = &path.data[path.count - 1];
+        const Field *field = walk->next;
+        if (!field) {
+            walk->symbol->record->check = DEFAULTS_CHECKED;
+            --path.count;
+            continue;
+        }
+        walk->next = field->next;
+        if (field->value->kind != AST_DEFAULT) {
+            continue;
+        }
+        const Module *module = walk->symbol->module;
+        const Symbol *nested = default_record(program, module, field->value->as.default_type);
+        if (nested && nested->record->check == DEFAULTS_VISITING) {
+            diagnostic_set(diag, &module->source, field->value->span, "BL2002",
+                           "recursive implicit default for field '%.*s'", (int)field->name.length, field->name.data);
+            diag->help = "Use an empty collection or an any field for the recursive link.";
+            ok = false;
+        } else if (nested && nested->record->check == DEFAULTS_UNCHECKED) {
+            ok = visit_defaults(&path, nested, diag);
+        }
+    }
+    free(path.data);
+    return ok;
 }
 
 static bool register_module(Program *program, Module *module, Diagnostic *diag)
@@ -2550,6 +2654,13 @@ bool program_compile_modules(Program *program, Diagnostic *diag)
     for (size_t i = program->borrowed_order; i < program->order.count; ++i) {
         if (!register_defaults(program, program->order.data[i], diag)) {
             return false;
+        }
+    }
+    for (size_t i = program->borrowed_order; i < program->order.count; ++i) {
+        for (const Symbol *symbol = program->order.data[i]->symbols; symbol; symbol = symbol->next) {
+            if (symbol->record && !check_implicit_defaults(program, symbol, diag)) {
+                return false;
+            }
         }
     }
     for (size_t i = program->borrowed_functions; i < program->functions.count; ++i) {

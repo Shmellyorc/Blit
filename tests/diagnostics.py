@@ -77,6 +77,16 @@ with tempfile.TemporaryDirectory() as folder:
         assert event["code"] == code and event["location"]["start"]["line"] == line, event
         assert message in event["message"], event
 
+    for text, code, message in (
+        ('texture : image', "BL2001", "image requires an explicit initializer"),
+        ('handler : fn', "BL2001", "fn requires an explicit initializer"),
+        ('mode := enum { START }\nchoice : mode', "BL2001", "mode requires an explicit initializer"),
+        ('first := dict { member : second }\nsecond := dict { member : first }', "BL2002", "recursive implicit default"),
+    ):
+        entry = fixture(root, "default.bl", text)
+        _, [event] = run(entry, "--check")
+        assert event["code"] == code and message in event["message"], event
+
     entry = fixture(root, "async.bl", '''import time
 fn crash()
     assert(false, "bad \\"ζ\\"")

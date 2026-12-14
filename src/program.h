@@ -10,10 +10,13 @@ typedef struct EnumMember {
     struct EnumMember *next;
 } EnumMember;
 
+typedef enum { DEFAULTS_UNCHECKED, DEFAULTS_VISITING, DEFAULTS_CHECKED } DefaultCheck;
+
 typedef struct {
     const Field *fields;
     const RecordShape *shape;
     uint32_t *default_functions;
+    DefaultCheck check;
 } RecordDefinition;
 
 typedef struct Symbol {

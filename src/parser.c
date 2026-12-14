@@ -350,6 +350,18 @@ static Node *array_literal(Parser *parser, Token start)
     return result;
 }
 
+static Node *typed_default(Parser *parser, Type type)
+{
+    if (match(parser, TOK_ASSIGN)) {
+        return expression(parser, 1);
+    }
+    Node *result = node(parser, AST_DEFAULT, parser->previous.span);
+    if (result) {
+        result->as.default_type = type;
+    }
+    return result;
+}
+
 static Node *dictionary_literal(Parser *parser, Token start, NodeKind kind)
 {
     Node *result = node(parser, kind, start.span);
@@ -375,13 +387,14 @@ static Node *dictionary_literal(Parser *parser, Token start, NodeKind kind)
             field->value = signal_value(parser, field_start, name);
         } else if (match(parser, TOK_COLON)) {
             field->type = parse_type(parser, false);
-            if (field->type == TYPE_INFER || !expect(parser, TOK_ASSIGN)) {
+            if (field->type == TYPE_INFER) {
                 return NULL;
             }
-        } else if (!expect(parser, TOK_DECLARE)) {
-            return NULL;
-        }
-        if (!signal) {
+            field->value = typed_default(parser, field->type);
+        } else {
+            if (!expect(parser, TOK_DECLARE)) {
+                return NULL;
+            }
             field->value = expression(parser, 1);
         }
         if (!field->value || !expression_height(parser, result, field->value)) {
@@ -686,15 +699,19 @@ static Node *declaration(Parser *parser, Token start, bool constant, bool export
     result->as.declaration.name_span = parser->previous.span;
     result->as.declaration.constant = constant;
     result->as.declaration.exported = exported;
+    Node *value;
     if (match(parser, TOK_COLON)) {
         result->as.declaration.type = parse_type(parser, false);
-        if (result->as.declaration.type == TYPE_INFER || !expect(parser, TOK_ASSIGN)) {
+        if (result->as.declaration.type == TYPE_INFER) {
             return NULL;
         }
-    } else if (!expect(parser, TOK_DECLARE)) {
-        return NULL;
+        value = typed_default(parser, result->as.declaration.type);
+    } else {
+        if (!expect(parser, TOK_DECLARE)) {
+            return NULL;
+        }
+        value = expression(parser, 1);
     }
-    Node *value = expression(parser, 1);
     if (!value) {
         return NULL;
     }

@@ -8,6 +8,13 @@ word as its base name, for example `import "./case.bl" as cases`. Rebuild
 compiled programs, games and expansion packs with the 0.2.0 compiler and player
 to use the updated bytecode format.
 
+## Typed defaults
+
+Typed bindings can now omit an initializer. A binding of a named dictionary
+type constructs a new instance with the same defaults as calling its
+constructor with no field overrides. Existing explicit initializers keep
+their behavior. [Typed defaults](language.md#typed-defaults)
+
 ## Lifecycle and shutdown
 
 Imported modules can export functions named `enter`, `fixed_update`, `update`,

@@ -262,6 +262,13 @@ end
     items = client.query("textDocument/completion", choose(source_uri, incomplete, 3, "phase.", True))
     assert {item["label"] for item in items} == {"READY", "DONE"}, items
 
+    defaults = "model := dict { position : vec2 }\nhero : model\nprint(hero.position.x)\nfree(hero)\n"
+    assert replace(defaults, version + 4) == []
+    hover = client.query("textDocument/hover", choose(source_uri, defaults, 2, "position"))
+    assert hover["contents"]["value"] == "position : vec2", hover
+    definition = client.query("textDocument/definition", choose(source_uri, defaults, 2, "position"))
+    assert definition["uri"] == source_uri and definition["range"]["start"]["line"] == 0, definition
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

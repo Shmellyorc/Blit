@@ -1,0 +1,60 @@
+position : vec2
+health : number
+name : string
+alive : bool
+region : rect
+tint : color
+payload : any
+empty : nil
+const limit : int
+
+assert(position == vec2(0, 0) and health == 0 and name == "" and not alive)
+assert(region == rect(0, 0, 0, 0) and tint == #00000000 and payload == nil and empty == nil)
+assert(limit == 0)
+
+stats := dict {
+    health : number = 100
+    speed : float
+    position : vec2
+    items : array[byte]
+    counts : dict[string, int]
+    choices := ["first"]
+}
+actor := dict { details : stats optional : any }
+
+fn check_instances()
+    first : actor
+    second : actor
+    immediate := actor()
+    custom := stats { health = 32, position = vec2(9, 4) }
+    defer free(first)
+    defer free(second)
+    defer free(immediate)
+    defer free(custom)
+    assert(first.details.health == 100 and first.details.speed == 0.0)
+    assert(first.optional == nil and first.details.position == vec2(0, 0))
+    assert(custom.health == 32 and custom.position == vec2(9, 4))
+    add(first.details.items, 255)
+    first.details.counts["jumps"] = 4
+    first.details.choices[0] = "edited"
+    assert(count(first.details.items) == 1 and first.details.items[0] == 255)
+    assert(count(second.details.items) == 0 and count(immediate.details.items) == 0)
+    assert(count(second.details.counts) == 0 and second.details.choices[0] == "first")
+end
+check_instances()
+
+items : array
+mapping : dict
+lookup : dict[int, string]
+ordinary := { title : string parts : array[short] }
+add(items, false)
+mapping.active = true
+lookup[3] = "three"
+add(ordinary.parts, 256)
+assert(ordinary.title == "" and ordinary.parts[0] == 256 and lookup[3] == "three")
+assert(items[0] == false and mapping.active)
+free(items)
+free(mapping)
+free(lookup)
+free(ordinary)
+print("defaults verified")

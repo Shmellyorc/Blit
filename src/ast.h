@@ -5,7 +5,7 @@
 #include "types.h"
 
 typedef enum {
-    AST_INTEGER, AST_DECIMAL, AST_STRING, AST_INTERPOLATION, AST_BOOL, AST_NIL, AST_NAME, AST_COLOR,
+    AST_INTEGER, AST_DECIMAL, AST_STRING, AST_INTERPOLATION, AST_BOOL, AST_NIL, AST_NAME, AST_COLOR, AST_DEFAULT,
     AST_ARRAY, AST_DICT, AST_ENUM_DEFINITION, AST_RECORD_DEFINITION, AST_AWAIT, AST_SIGNAL,
     AST_UNARY, AST_BINARY, AST_MEMBER, AST_INDEX, AST_CALL, AST_FN,
     AST_DECLARATION, AST_ASSIGN, AST_EXPRESSION, AST_IF, AST_SWITCH, AST_FOR,
@@ -59,6 +59,7 @@ struct Node {
     union {
         Text text;
         bool boolean;
+        Type default_type;
         struct { TokenKind op; Span op_span; Node *operand; } unary;
         struct { TokenKind op; Span op_span; Node *left; Node *right; } binary;
         struct { Node *object; Text name; Span name_span; } member;

@@ -74,6 +74,8 @@ with tempfile.TemporaryDirectory() as folder:
                            b"        print(value)\n    else\n        print(2)\nend\n")
     assert format_run("-", data=selection).stdout == formatted_selection
     assert format_run("-", data=formatted_selection).stdout == formatted_selection
+    defaults = b"pos:vec2\nconst quota:number\nitems:array [byte]\n"
+    assert format_run("-", data=defaults).stdout == b"pos : vec2\nconst quota : number\nitems : array[byte]\n"
     assert b"needs formatting" in format_run("--check", original, status=1).stderr
 
     formatted.write_bytes(EXPECTED)
