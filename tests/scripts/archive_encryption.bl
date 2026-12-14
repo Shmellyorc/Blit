@@ -1,11 +1,12 @@
 import archive
 import binary
+import compress
 import fs
 
 key := binary.create(32)
 key[5] = 52
 payload : array[byte] = [0, 6, 255, 9]
-builder := archive.create("secret.pack", "store", key = key)
+builder := archive.create("secret.pack", compress.format.STORE, key = key)
 archive.add(builder, "media/data", payload)
 archive.finish(builder)
 free(builder)

@@ -816,7 +816,7 @@ import compress
 fn invalid()
     input := binary.create(10)
     defer free(input)
-    encoded := compress.encode(input, "gzip")
+    encoded := compress.encode(input, compress.format.GZIP)
     defer free(encoded)
     checksum := count(encoded) - 8
     encoded[checksum] = encoded[checksum] ^ 1
@@ -858,10 +858,11 @@ invalid()]=])
         set(error_absent "warning[BL5002]")
     elseif(CASE STREQUAL "archive_crc")
         set(src [=[import archive
+import compress
 import fs
 fn invalid()
     payload : array[byte] = [1, 2, 3]
-    pack := archive.create("bad.pack", "store")
+    pack := archive.create("bad.pack", compress.format.STORE)
     archive.add(pack, "chunk", payload)
     archive.finish(pack)
     free(pack)

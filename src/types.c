@@ -48,6 +48,8 @@ static const char *const builtin_names[] = {
     [TYPE_WS_MESSAGE_KIND] = "ws_message_kind", [TYPE_NET_STATE] = "net_state",
     [TYPE_FILE_ORIGIN] = "file_origin", [TYPE_FILE_KIND] = "file_kind",
     [TYPE_BINARY_ENDIAN] = "binary_endian",
+    [TYPE_COMPRESSION_FORMAT] = "compression_format",
+    [TYPE_NOISE_KIND] = "noise_kind",
 };
 
 #define TYPE_ID_STRIDE UINT32_C(16777216)

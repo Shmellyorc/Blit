@@ -127,16 +127,9 @@ const char *noise_sample(NativeId kind, double x, double y, uint64_t seed, doubl
     return NULL;
 }
 
-const char *noise_fractal(Text basis, double x, double y, uint64_t seed, int64_t octaves,
+const char *noise_fractal(NativeId kind, double x, double y, uint64_t seed, int64_t octaves,
                           double lacunarity, double gain, double *result)
 {
-    NativeId kind = NATIVE_NOISE_PERLIN;
-    while (kind <= NATIVE_NOISE_VALUE && !text_equal(natives[kind].name, basis)) {
-        ++kind;
-    }
-    if (kind > NATIVE_NOISE_VALUE) {
-        return "fractal noise basis must be perlin, simplex, cellular or value";
-    }
     if (octaves < 1 || octaves > 32 || !isfinite(lacunarity) || lacunarity < 1.0 ||
         !isfinite(gain) || gain < 0.0 || gain > 1.0) {
         return "fractal noise needs 1 to 32 octaves, lacunarity >= 1 and gain in [0, 1]";

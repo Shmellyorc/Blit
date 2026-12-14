@@ -1247,7 +1247,7 @@ Each basis takes `x : float, y : float, seed : int`, with optional seed zero. Sa
 | `cellular` | Euclidean distance to the closest feature point, divided by `sqrt(2)`, in `[0, 1]`. Each grid cell contains one seeded point. |
 | `value` | Interpolated square-lattice values in `[-1, 1]`. |
 
-`fractal(x, y, kind = "perlin", seed = 0, octaves = 4, lacunarity = 2, gain = 0.5)` samples the selected basis at successively higher frequencies and returns a weighted mean. Frequency multiplies by `lacunarity` each octave and amplitude multiplies by `gain`. Octaves must be in `1..32`, lacunarity must be at least 1, and gain must be in `[0, 1]`. Coordinate limits apply to every octave with nonzero weight.
+`fractal(x, y, kind = noise.kind.PERLIN, seed = 0, octaves = 4, lacunarity = 2, gain = 0.5)` samples the selected basis at successively higher frequencies and returns a weighted mean. Pass a `noise.kind` member such as `SIMPLEX`, `CELLULAR` or `VALUE` to change the basis. Frequency multiplies by `lacunarity` each octave and amplitude multiplies by `gain`. Octaves must be in `1..32`, lacunarity must be at least 1, and gain must be in `[0, 1]`. Coordinate limits apply to every octave with nonzero weight.
 
 ## Easing
 
@@ -1349,16 +1349,16 @@ The save contains the root and its owned descendants. Borrowed references to obj
 
 `import compress`
 
-`encode(bytes, format = "zstd", level)` and `decode(bytes, format = "auto", limit = 268435456)` take packed byte arrays and return independently owned packed byte arrays. The input and output are capped at 256 MiB per call. Set `limit` to bound decompressed output more tightly.
+`encode(bytes, format = compress.format.ZSTD, level)` and `decode(bytes, format = compress.format.AUTO, limit = 268435456)` take packed byte arrays and return independently owned packed byte arrays. The input and output are capped at 256 MiB per call. Set `limit` to bound decompressed output more tightly.
 
 | Format | Behavior |
 | --- | --- |
-| `zstd` | Writes checksummed Zstandard frames. The default compression level is 3. Accepted levels range from -5 to the linked Zstandard library maximum. |
-| `gzip` | Writes gzip streams. Compression levels run from 0 to 9 and default to 6. The decoder accepts concatenated gzip members. |
-| `zip` | Encodes a single file named `payload`. The decoder accepts ZIP buffers containing one unencrypted stored or DEFLATE file. Levels run from 0 to 9 and default to 6. |
-| `store` | Copies bytes without compression. Use an explicit format to decode. |
+| `compress.format.ZSTD` | Writes checksummed Zstandard frames. The default compression level is 3. Accepted levels range from -5 to the linked Zstandard library maximum. |
+| `compress.format.GZIP` | Writes gzip streams. Compression levels run from 0 to 9 and default to 6. The decoder accepts concatenated gzip members. |
+| `compress.format.ZIP` | Encodes a single file named `payload`. The decoder accepts ZIP buffers containing one unencrypted stored or DEFLATE file. Levels run from 0 to 9 and default to 6. |
+| `compress.format.STORE` | Copies bytes without compression. Use an explicit format to decode. |
 
-`auto` identifies Zstandard, gzip and ZIP signatures. Invalid checksums, malformed frames and output beyond the selected limit raise errors. The codec dependencies and their notices are listed in [Third-party notices](../THIRD_PARTY.md).
+`compress.format.AUTO` is a decode option that identifies Zstandard, gzip and ZIP signatures. Invalid checksums, malformed frames and output beyond the selected limit raise errors. The codec dependencies and their notices are listed in [Third-party notices](../THIRD_PARTY.md).
 
 ## Asset archives
 
@@ -1366,7 +1366,7 @@ The save contains the root and its owned descendants. Borrowed references to obj
 
 | Function | Behavior |
 | --- | --- |
-| `create(path, format = "zstd", level, key)` | Starts a staged archive. Formats are `zstd`, `gzip` and `store`. Omit `level` to use the codec's default. |
+| `create(path, format = compress.format.ZSTD, level, key)` | Starts a staged archive. Use `compress.format.ZSTD`, `GZIP` or `STORE`. Omit `level` to use the codec's default. |
 | `add(archive, name, bytes)` | Adds a packed byte array under a normalized relative path. |
 | `add_file(archive, name, file)` | Adds bytes from the current position of an open file through EOF. The caller retains the source stream. |
 | `finish(archive)` | Writes the index, replaces the destination, and opens the finalized archive for reading. Freeing a builder before finishing discards it. |

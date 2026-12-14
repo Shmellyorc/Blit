@@ -10,7 +10,7 @@ SCRIPT = '''
 import fs
 import compress
 
-fn exchange(input : string, output : string, format : string)
+fn exchange(input : string, output : string, format : compress.format)
     bytes := fs.read_bytes(input)
     defer free(bytes)
     expanded := compress.decode(bytes)
@@ -20,8 +20,8 @@ fn exchange(input : string, output : string, format : string)
     fs.write_bytes(output, compressed)
 end
 
-exchange("external.gz", "blit.gz", "gzip")
-exchange("external.zip", "blit.zip", "zip")
+exchange("external.gz", "blit.gz", compress.format.GZIP)
+exchange("external.zip", "blit.zip", compress.format.ZIP)
 multiple := fs.read_bytes("multiple.zip")
 try
     compress.decode(multiple)

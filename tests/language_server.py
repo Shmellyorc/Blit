@@ -556,6 +556,25 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 3, "binary.endian.", True))
     assert {item["label"] for item in choices} == {"LITTLE", "BIG"}, choices
 
+    codecs = ('import archive\nimport compress\n'
+              'builder := archive.create("data.pack", format = compress.format.GZIP)\n')
+    assert replace(codecs, version + 61) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, codecs, 2, "format ="))
+    assert "format : compression_format" in hints["signatures"][0]["label"], hints
+    unfinished = codecs + "compress.format.\n"
+    replace(unfinished, version + 62)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 3, "compress.format.", True))
+    assert {item["label"] for item in choices} == {"AUTO", "ZSTD", "GZIP", "ZIP", "STORE"}, choices
+
+    noise_basis = 'import noise\nsample := noise.fractal(0.5, 0.5, kind = noise.kind.CELLULAR)\n'
+    assert replace(noise_basis, version + 63) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, noise_basis, 1, "kind ="))
+    assert "kind : noise_kind" in hints["signatures"][0]["label"], hints
+    unfinished = noise_basis + "noise.kind.\n"
+    replace(unfinished, version + 64)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 2, "noise.kind.", True))
+    assert {item["label"] for item in choices} == {"PERLIN", "SIMPLEX", "CELLULAR", "VALUE"}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

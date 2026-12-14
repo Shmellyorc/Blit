@@ -34,6 +34,21 @@ stack trace. Fix leaks detected during normal exits and by `blit test`.
 discard the result still work. Replace any error handling for an unavailable
 operation with a check for `false`.
 
+```blit
+import window
+
+fn enter()
+    window.create(960, 540)
+    if not window.set_monitor(0) then
+        print("Keeping the current display")
+    end
+end
+```
+
+Native Wayland rejects positioning requests for ordinary windows. To use
+an X11 or XWayland session for positioning, set `SDL_VIDEO_DRIVER=x11` before
+starting the game. [Window reference](library.md#window-and-drawing-surface)
+
 ## Graphics enum options
 
 Pass a `window.scale` enum to `window.create` and `window.set_viewport`.
@@ -138,17 +153,14 @@ Compare the `kind` field from `fs.info` and `archive.info` to a member of
 Pass `binary.endian.BIG` or `binary.endian.LITTLE` when selecting an explicit
 byte order for a binary read or write. Omit the argument for little-endian.
 
-```blit
-import window
+## Compression and archive formats
 
-fn enter()
-    window.create(960, 540)
-    if not window.set_monitor(0) then
-        print("Keeping the current display")
-    end
-end
-```
+Use `compress.format` members with `compress.encode`, `compress.decode`
+and `archive.create`. For example, replace `"gzip"` with
+`compress.format.GZIP`. `AUTO` applies only to decoding. Archive builders
+accept `ZSTD`, `GZIP` and `STORE`.
 
-Native Wayland rejects positioning requests for ordinary windows. To use
-an X11 or XWayland session for positioning, set `SDL_VIDEO_DRIVER=x11` before
-starting the game. [Window reference](library.md#window-and-drawing-surface)
+## Fractal noise
+
+Pass a `noise.kind` member to `noise.fractal`, for example
+`kind = noise.kind.SIMPLEX`. Omit `kind` to use Perlin noise.

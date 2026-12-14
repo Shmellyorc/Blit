@@ -1661,7 +1661,7 @@ static bool native_compression(Vm *vm, const Frame *frame, NativeId operation, c
         return false;
     }
     bool encoding = operation == NATIVE_COMPRESS_ENCODE;
-    CompressionFormat format = args[1].bound ? compression_format(value_string_text(args[1].value)) :
+    CompressionFormat format = args[1].bound ? (CompressionFormat)args[1].value.as.enumeration.integer :
                                encoding ? COMPRESSION_ZSTD : COMPRESSION_AUTO;
     FileBytes output;
     const char *failure;
@@ -1713,7 +1713,7 @@ static bool native_archive_open(Vm *vm, const Frame *frame, NativeId operation, 
             free(path);
             return ok;
         }
-        CompressionFormat format = args[1].bound ? compression_format(value_string_text(args[1].value)) :
+        CompressionFormat format = args[1].bound ? (CompressionFormat)args[1].value.as.enumeration.integer :
                                                   COMPRESSION_ZSTD;
         int64_t level = args[2].bound ? args[2].value.as.integer : 0;
         failure = archive_create(path, format, level, !args[2].bound, key, &archive);
@@ -8020,12 +8020,13 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         double sample;
         const char *failure;
         if (id == NATIVE_NOISE_FRACTAL) {
-            Text basis = args[2].bound ? value_string_text(args[2].value) : text_from_cstr("perlin");
+            NativeId kind = args[2].bound ? (NativeId)(NATIVE_NOISE_PERLIN + args[2].value.as.enumeration.integer)
+                                          : NATIVE_NOISE_PERLIN;
             uint64_t seed = args[3].bound ? (uint64_t)args[3].value.as.integer : 0;
             int64_t octaves = args[4].bound ? args[4].value.as.integer : 4;
             double lacunarity = args[5].bound ? args[5].value.as.decimal : 2.0;
             double gain = args[6].bound ? args[6].value.as.decimal : 0.5;
-            failure = noise_fractal(basis, x, y, seed, octaves, lacunarity, gain, &sample);
+            failure = noise_fractal(kind, x, y, seed, octaves, lacunarity, gain, &sample);
         } else {
             uint64_t seed = args[2].bound ? (uint64_t)args[2].value.as.integer : 0;
             failure = noise_sample(id, x, y, seed, &sample);

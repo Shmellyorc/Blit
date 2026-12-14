@@ -2,6 +2,7 @@
 #include "animation.h"
 #include "audio.h"
 #include "binary.h"
+#include "compression.h"
 #include "date.h"
 #include "file_system.h"
 #include "game_value.h"
@@ -187,7 +188,7 @@ static const ParameterInfo noise_parameters[] = {
     GAME_PARAMETER("x", TYPE_FLOAT), GAME_PARAMETER("y", TYPE_FLOAT), GAME_PARAMETER("seed", TYPE_INT),
 };
 static const ParameterInfo fractal_parameters[] = {
-    GAME_PARAMETER("x", TYPE_FLOAT), GAME_PARAMETER("y", TYPE_FLOAT), GAME_PARAMETER("kind", TYPE_STRING),
+    GAME_PARAMETER("x", TYPE_FLOAT), GAME_PARAMETER("y", TYPE_FLOAT), GAME_PARAMETER("kind", TYPE_NOISE_KIND),
     GAME_PARAMETER("seed", TYPE_INT), GAME_PARAMETER("octaves", TYPE_INT),
     GAME_PARAMETER("lacunarity", TYPE_FLOAT), GAME_PARAMETER("gain", TYPE_FLOAT),
 };
@@ -240,13 +241,13 @@ static const ParameterInfo binary_save_parameters[] = {
 };
 static const ParameterInfo json_parse_parameters[] = {GAME_PARAMETER("text", TYPE_STRING)};
 static const ParameterInfo compress_encode_parameters[] = {
-    GAME_PARAMETER("bytes", TYPE_ARRAY), GAME_PARAMETER("format", TYPE_STRING), GAME_PARAMETER("level", TYPE_INT),
+    GAME_PARAMETER("bytes", TYPE_ARRAY), GAME_PARAMETER("format", TYPE_COMPRESSION_FORMAT), GAME_PARAMETER("level", TYPE_INT),
 };
 static const ParameterInfo compress_decode_parameters[] = {
-    GAME_PARAMETER("bytes", TYPE_ARRAY), GAME_PARAMETER("format", TYPE_STRING), GAME_PARAMETER("limit", TYPE_INT),
+    GAME_PARAMETER("bytes", TYPE_ARRAY), GAME_PARAMETER("format", TYPE_COMPRESSION_FORMAT), GAME_PARAMETER("limit", TYPE_INT),
 };
 static const ParameterInfo archive_create_parameters[] = {
-    GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("format", TYPE_STRING),
+    GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("format", TYPE_COMPRESSION_FORMAT),
     GAME_PARAMETER("level", TYPE_INT), GAME_PARAMETER("key", TYPE_ARRAY),
 };
 static const ParameterInfo archive_open_parameters[] = {
@@ -2046,11 +2047,23 @@ const NativeEnum *native_enums(size_t *count)
     static const Text binary_endians[BINARY_ENDIAN_COUNT] = {
         [BINARY_LITTLE] = TEXT("LITTLE"), [BINARY_BIG] = TEXT("BIG"),
     };
+    static const Text compression_formats[COMPRESSION_INVALID] = {
+        [COMPRESSION_AUTO] = TEXT("AUTO"), [COMPRESSION_ZSTD] = TEXT("ZSTD"), [COMPRESSION_GZIP] = TEXT("GZIP"),
+        [COMPRESSION_ZIP] = TEXT("ZIP"), [COMPRESSION_STORE] = TEXT("STORE"),
+    };
+    static const Text noise_kinds[] = {
+        [NATIVE_NOISE_PERLIN - NATIVE_NOISE_PERLIN] = TEXT("PERLIN"),
+        [NATIVE_NOISE_SIMPLEX - NATIVE_NOISE_PERLIN] = TEXT("SIMPLEX"),
+        [NATIVE_NOISE_CELLULAR - NATIVE_NOISE_PERLIN] = TEXT("CELLULAR"),
+        [NATIVE_NOISE_VALUE - NATIVE_NOISE_PERLIN] = TEXT("VALUE"),
+    };
     static const NativeEnum constants[] = {
         {NATIVE_FS_OPEN, TEXT("mode"), TYPE_FILE_MODE, modes, FILE_MODE_COUNT},
         {NATIVE_FS_OPEN, TEXT("origin"), TYPE_FILE_ORIGIN, file_origins, FILE_ORIGIN_COUNT},
         {NATIVE_FS_OPEN, TEXT("kind"), TYPE_FILE_KIND, file_kinds, FILE_KIND_COUNT},
         {NATIVE_BINARY_CREATE, TEXT("endian"), TYPE_BINARY_ENDIAN, binary_endians, BINARY_ENDIAN_COUNT},
+        {NATIVE_COMPRESS_ENCODE, TEXT("format"), TYPE_COMPRESSION_FORMAT, compression_formats, COMPRESSION_INVALID},
+        {NATIVE_NOISE_PERLIN, TEXT("kind"), TYPE_NOISE_KIND, noise_kinds, sizeof noise_kinds / sizeof *noise_kinds},
         {NATIVE_SYSTEM_PLATFORM, TEXT("platform"), TYPE_PLATFORM_ID, platforms, HOST_PLATFORM_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("architecture"), TYPE_ARCHITECTURE_ID, architectures, HOST_ARCH_COUNT},
         {NATIVE_PHYSICS_WORLD, TEXT("body"), TYPE_PHYSICS_BODY_KIND, body_kinds, PHYSICS_BODY_KIND_COUNT},

@@ -27,21 +27,23 @@ for i in -20..20 then
     assert(near(noise.simplex(x, x + 0.00000001), noise.simplex(x, x - 0.00000001), 0.000001))
     distance := noise.cellular(x, -x / 3)
     assert(distance >= 0 and distance <= 1)
-    sample := noise.fractal(x, -x / 3, "simplex", 181)
+    sample := noise.fractal(x, -x / 3, noise.kind.SIMPLEX, 181)
     assert(sample >= -1 and sample <= 1)
 end
 
 x := 0.37
 y := -0.68
 sum := noise.cellular(x, y, 81) + 0.25 * noise.cellular(x * 2, y * 2, 81)
-assert(near(noise.fractal(x, y, kind = "cellular", octaves = 2, gain = 0.25, seed = 81), sum / 1.25, tolerance))
+assert(near(noise.fractal(x, y, kind = noise.kind.CELLULAR, octaves = 2, gain = 0.25, seed = 81), sum / 1.25, tolerance))
 assert(noise.fractal(x, y, gain = 0) == noise.perlin(x, y))
-assert(noise.fractal(x, y, "value", octaves = 1) == noise.value(x, y))
+assert(noise.fractal(x, y, noise.kind.PERLIN) == noise.fractal(x, y))
+assert(noise.fractal(x, y, noise.kind.VALUE, octaves = 1) == noise.value(x, y))
+invalid : any = "unknown"
 try
-    noise.fractal(x, y, "unknown")
+    noise.fractal(x, y, invalid)
     assert(false)
 catch message
-    assert(message == "fractal noise basis must be perlin, simplex, cellular or value")
+    assert(message == "expected noise_kind, got string: incompatible value type")
 end
 try
     noise.fractal(281474976710656, 0, octaves = 2)

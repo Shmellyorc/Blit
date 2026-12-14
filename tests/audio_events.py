@@ -11,6 +11,7 @@ from audio_stream import write_bands
 PROGRAM = """
 import archive
 import audio
+import compress
 import fs
 import time
 
@@ -77,7 +78,7 @@ free(rest)
 assert(stops == 1 and completed == 1)
 
 key := array[byte](32)
-archive_file := archive.create("corruption.blitpack", format = "store", key = key)
+archive_file := archive.create("corruption.blitpack", format = compress.format.STORE, key = key)
 free(key)
 file := fs.open("bands.wav")
 archive.add_file(archive_file, "sound.wav", file)

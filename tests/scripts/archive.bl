@@ -1,4 +1,5 @@
 import archive
+import compress
 import binary
 import fs
 
@@ -81,4 +82,30 @@ fs.remove("input.txt")
 aborted := archive.create("discarded.pack")
 free(aborted)
 assert(not fs.exists("discarded.pack"))
+
+payload : array[byte] = [13, 28]
+gzip_pack := archive.create("gzip.pack", format = compress.format.GZIP)
+archive.add(gzip_pack, "data", payload)
+archive.finish(gzip_pack)
+free(gzip_pack)
+gzip_pack = archive.open("gzip.pack")
+decoded := archive.read(gzip_pack, "data")
+assert(count(decoded) == 2 and decoded[0] == 13 and decoded[1] == 28)
+free(decoded)
+free(gzip_pack)
+free(payload)
+fs.remove("gzip.pack")
+
+invalid_formats := [compress.format.AUTO, compress.format.ZIP]
+for format in invalid_formats then
+    try
+        invalid := archive.create("invalid.pack", format)
+        free(invalid)
+        assert(false)
+    catch message
+        assert(message == "archive compression must be zstd, gzip or store")
+    end
+end
+free(invalid_formats)
+assert(not fs.exists("invalid.pack"))
 print("archive verified")

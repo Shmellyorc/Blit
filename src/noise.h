@@ -4,7 +4,7 @@
 #include "bytecode.h"
 
 const char *noise_sample(NativeId kind, double x, double y, uint64_t seed, double *result);
-const char *noise_fractal(Text basis, double x, double y, uint64_t seed, int64_t octaves,
+const char *noise_fractal(NativeId kind, double x, double y, uint64_t seed, int64_t octaves,
                           double lacunarity, double gain, double *result);
 
 #endif

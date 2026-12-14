@@ -5,11 +5,11 @@ data := binary.create(32775)
 for i in count(data) then
     data[i] = i % 37
 end
-formats := ["zstd", "gzip", "zip", "store"]
+formats := [compress.format.ZSTD, compress.format.GZIP, compress.format.ZIP, compress.format.STORE]
 empty := binary.create()
 for format in formats then
     compressed := compress.encode(data, format)
-    if format == "store" then
+    if format == compress.format.STORE then
         assert(count(compressed) == count(data))
     else
         assert(count(compressed) < count(data))
@@ -34,20 +34,26 @@ free(data)
 
 first : array[byte] = [0, 255]
 second : array[byte] = [10, 13]
-joined := compress.encode(first, "gzip", level = 0)
-tail := compress.encode(second, "gzip", level = 9)
+joined := compress.encode(first, compress.format.GZIP, level = 0)
+tail := compress.encode(second, compress.format.GZIP, level = 9)
 for octet in tail then add(joined, octet) end
-complete := compress.decode(joined)
+complete := compress.decode(joined, compress.format.AUTO)
 assert(count(complete) == 4 and complete[0] == 0 and complete[1] == 255 and complete[2] == 10 and complete[3] == 13)
 free(complete)
 free(tail)
 free(joined)
 free(second)
 try
-    compress.encode(first, "zip", level = 10)
+    compress.encode(first, compress.format.ZIP, level = 10)
     assert(false)
 catch message
     assert(message == "gzip and ZIP levels must be within 0..9")
+end
+try
+    compress.encode(first, compress.format.AUTO)
+    assert(false)
+catch message
+    assert(message == "compression format must be zstd, gzip, zip or store")
 end
 free(first)
 print("compression verified")
