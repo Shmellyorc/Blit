@@ -33,6 +33,7 @@ static const char *const builtin_names[] = {
     [TYPE_PLATFORM_ID] = "platform_id", [TYPE_ARCHITECTURE_ID] = "architecture_id",
     [TYPE_WINDOW_SCALE] = "window_scale", [TYPE_IMAGE_FORMAT] = "image_format",
     [TYPE_BLEND_MODE] = "blend_mode", [TYPE_MASK_MODE] = "mask_mode",
+    [TYPE_FONT_ALIGN] = "font_align", [TYPE_FONT_DIRECTION] = "font_direction",
 };
 
 #define TYPE_ID_STRIDE UINT32_C(16777216)

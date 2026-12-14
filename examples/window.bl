@@ -1,4 +1,5 @@
 import draw
+import font
 import time
 import window
 
@@ -18,5 +19,5 @@ fn draw()
     draw.rect(rect(30, 30, 260, 120), #374563, filled = false, thickness = 2)
     draw.circle(vec2(104 + 112 * time.unscaled_elapsed() / 3, 90), 22, #68c8c9)
     draw.line(vec2(54, 121), vec2(266, 121), #566485, width = 2)
-    draw.text("Blit", vec2(0, 22), #e4ebff, size = 19, wrap = 320, align = "center", sdf = true)
+    draw.text("Blit", vec2(0, 22), #e4ebff, size = 19, wrap = 320, align = font.align.CENTER, sdf = true)
 end

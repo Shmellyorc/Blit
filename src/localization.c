@@ -338,6 +338,20 @@ static UNumberFormatter *open_number_formatter(const char *skeleton, const Local
     return unumf_openForSkeletonAndLocale(options, (int32_t)length, language->id, error);
 }
 
+static bool catalog_direction(Text name, TextDirection *direction)
+{
+    static const char *const names[TEXT_DIRECTION_COUNT] = {
+        [TEXT_DIRECTION_AUTO] = "auto", [TEXT_DIRECTION_LTR] = "ltr", [TEXT_DIRECTION_RTL] = "rtl",
+    };
+    for (size_t i = 0; i < TEXT_DIRECTION_COUNT; ++i) {
+        if (text_equal(name, text_from_cstr(names[i]))) {
+            *direction = (TextDirection)i;
+            return true;
+        }
+    }
+    return false;
+}
+
 const char *localization_load(Localization *store, Heap *heap, Value json, LocaleTag *language)
 {
     if (json.kind != VALUE_DICT) {
@@ -355,7 +369,8 @@ const char *localization_load(Localization *store, Heap *heap, Value json, Local
     }
     LocaleCatalog catalog = {0};
     failure = localization_tag(value_string_text(tag), &catalog.language);
-    if (!failure && direction.kind != VALUE_NIL && !text_direction(value_string_text(direction), &catalog.direction)) {
+    if (!failure && direction.kind != VALUE_NIL && (value_type(direction) != TYPE_STRING ||
+        !catalog_direction(value_string_text(direction), &catalog.direction))) {
         failure = "catalog direction must be auto, ltr or rtl";
     }
     if (!failure) {

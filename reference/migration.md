@@ -49,6 +49,12 @@ Use `blit.blend_mode` for drawing and particle blending, for example
 `particles.style(emitter, blend = blit.blend_mode.ADD)`. Pass a
 `blit.mask_mode` value to `blit.push_mask`.
 
+Use `font.align` and `font.direction` in measurement, drawing and UI typography.
+For example, `draw.text("Title", vec2(0, 12), wrap = 320, align = font.align.CENTER)`
+centers the title in a logical width of 320 pixels. Compare the result of
+`locale.direction()` to `font.direction.LTR` or `font.direction.RTL`.
+Catalog JSON accepts the existing lowercase direction strings.
+
 ```blit
 import window
 

@@ -28,30 +28,6 @@ typedef struct {
     double line_height;
 } LayoutState;
 
-bool text_align(Text name, TextAlign *align)
-{
-    static const char *const names[] = {"left", "center", "right"};
-    for (size_t i = 0; i < 3; ++i) {
-        if (text_equal(name, text_from_cstr(names[i]))) {
-            *align = (TextAlign)i;
-            return true;
-        }
-    }
-    return false;
-}
-
-bool text_direction(Text name, TextDirection *direction)
-{
-    static const char *const names[] = {"auto", "ltr", "rtl"};
-    for (size_t i = 0; i < 3; ++i) {
-        if (text_equal(name, text_from_cstr(names[i]))) {
-            *direction = (TextDirection)i;
-            return true;
-        }
-    }
-    return false;
-}
-
 void text_layout_destroy(TextLayout *layout)
 {
     free(layout->glyphs);

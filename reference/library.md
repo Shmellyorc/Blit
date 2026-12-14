@@ -132,14 +132,15 @@ through the project VFS, including from mounted archives.
 | `font.create(path : string, chars : string, spacing = 1, line_spacing = 2, space_width = 4) -> font` | Uses a texture sheet as a font. `font.from_image(image, chars, spacing, line_spacing, space_width)` accepts an existing image with the same defaults. |
 | `font.copy(font) -> font` | Returns an independent font handle with the same fallbacks. |
 | `font.add_fallback(font, fallback) -> void` | Appends a fallback face. The font retains that face. A font can hold up to eight fallbacks. |
-| `font.measure(text, font = nil, size = 0, wrap = 0, align = "left", spacing = 0, line_spacing = 0, direction = "auto") -> vec2` | Measures the same layout that `draw.text` uses. Measurement needs no window or GPU. A positive wrap width defines the minimum layout width. |
+| `font.measure(text, font = nil, size = 0, wrap = 0, align = font.align.LEFT, spacing = 0, line_spacing = 0, direction = font.direction.AUTO) -> vec2` | Measures the same layout that `draw.text` uses. Measurement needs no window or GPU. A positive wrap width defines the minimum layout width. |
 
 `draw.text(text, position, color = #ffffffff, font = nil, size = 0, wrap = 0,
-align = "left", spacing = 0, line_spacing = 0, direction = "auto", outline = 0,
+align = font.align.LEFT, spacing = 0, line_spacing = 0, direction = font.direction.AUTO, outline = 0,
 outline_color = #000000ff, shadow = vec2(0, 0), shadow_color = #0000009f,
 visible, sdf = false)` draws at the logical upper-left position. Use
-`"left"`, `"center"` or `"right"` for alignment and `"auto"`, `"ltr"` or `"rtl"`
-for paragraph direction. Size zero uses 16 pixels for scalable faces and the
+`font.align.LEFT`, `font.align.CENTER` or `font.align.RIGHT` for alignment.
+For paragraph direction use `font.direction.AUTO`, `font.direction.LTR` or
+`font.direction.RTL`. Size zero uses 16 pixels for scalable faces and the
 native cell height for texture fonts. Wrapping and spacing use logical pixels.
 `sdf` uses FreeType signed distance fields for scalable glyphs.
 
@@ -857,7 +858,7 @@ to release its subtree. Deep copies of UI owners are unsupported.
 | `ui.theme(node, text, surface, hover, pressed, disabled, accent, focus)` | Changes supplied palette colors for a subtree. Descendants inherit those styles and can override them. |
 | `ui.paint(node, tint, background)` | Changes the supplied tint or a single node's background. Tints multiply through the tree. |
 | `ui.skin(node, normal, hover, pressed, disabled, borders)` | Retains replacement skin images for any node. Pass nil as the normal image to clear an existing skin. Borders are optional. |
-| `ui.typography(node, align, wrap, spacing, line_spacing, direction)` | Changes supplied shaping and arrangement options for a caption. |
+| `ui.typography(node, align : font.align, wrap, spacing, line_spacing, direction : font.direction)` | Changes supplied shaping and arrangement options for a caption. |
 | `ui.draw(root, position = vec2(0, 0), size)` | Lays out and paints a retained tree in logical pixels on the active window or canvas. Omitted dimensions use the root's fixed sizes or the target dimensions. Children paint in ascending layer order with insertion order breaking ties. Scroll, list, and clipped containers restrict rendering to their content bounds. |
 
 Images, skin states and custom fonts retain their source data independently
@@ -982,7 +983,8 @@ catalog for the same tag replaces its messages.
 | `locale.fallback(language)` | Set and return the fallback tag. Omit language to query it. The initial fallback is `"en"`. |
 | `locale.text(key, parameters, count)` | Resolves a message and substitutes named values. Parameters are strings, booleans or finite numbers. Supply count to select a plural form and provide `{count}`. |
 | `locale.number(value, digits, grouping = true)` | Formats a number for the active language. By default it displays up to three fractional digits. Supply an integer from 0 through 12 to fix the number of fractional digits. |
-| `locale.plural(count, language)`, `locale.direction(language)` | Read the CLDR cardinal category or locale text direction. Omitted language uses the active tag. |
+| `locale.plural(count, language)` | Reads the CLDR cardinal category. Omitted language uses the active tag. |
+| `locale.direction(language) -> font.direction` | Returns the resolved text direction, either `font.direction.LTR` or `font.direction.RTL`. Omitted language uses the active tag. |
 | `locale.set_font(language, font)`, `locale.font(language)` | Store a font for a loaded catalog or obtain an owned copy of the selected font. Omit the font to clear an association. Font lookup tries the selected language, its parents and the fallback chain. |
 | `locale.bind(node, key, parameters, count)`, `locale.unbind(node)` | Localize a retained text control. The node owns the binding and a snapshot of its parameters. Unbinding preserves the displayed caption and restores the node's ordinary font and direction. |
 

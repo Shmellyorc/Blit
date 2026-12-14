@@ -1,5 +1,6 @@
 import canvas
 import draw
+import font
 import image
 import locale
 import ui
@@ -9,6 +10,7 @@ locale.load("locales/ar.json")
 locale.use("ar-EG")
 label := ui.label("", size = 20)
 ui.theme(label, text = #ffffffff)
+ui.typography(label, align = font.align.LEFT, direction = font.direction.AUTO)
 args := {player := "A12"}
 locale.bind(label, "welcome", args)
 free(args)
@@ -17,8 +19,8 @@ draw.target(surface)
 draw.clear(#101313)
 ui.draw(label, size = vec2(180, 30))
 text := ui.text(label)
-draw.text(text, vec2(0, 30), size = 20, direction = "rtl")
-draw.text(text, vec2(0, 60), size = 20, direction = "ltr")
+draw.text(text, vec2(0, 30), size = 20, direction = locale.direction())
+draw.text(text, vec2(0, 60), size = 20, direction = font.direction.LTR)
 raster := canvas.to_image(surface)
 different := 0
 visible := 0

@@ -341,6 +341,22 @@ screen.create(640, 480, scale = scale)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, "blit.mask_mode.", True))
     assert {item["label"] for item in choices} == {"ALPHA", "INVERSE", "STENCIL", "COLOR"}, choices
 
+    typography = """import font
+direction : font.direction = font.direction.AUTO
+font.measure("Blit", direction = direction)
+"""
+    assert replace(typography, version + 17) == []
+    signature = client.query("textDocument/signatureHelp", choose(source_uri, typography, 2, "direction ="))
+    assert "align : font_align" in signature["signatures"][0]["label"], signature
+    assert "direction : font_direction" in signature["signatures"][0]["label"], signature
+    for index, (group, expected) in enumerate((("align", {"LEFT", "CENTER", "RIGHT"}),
+                                               ("direction", {"AUTO", "LTR", "RTL"}))):
+        unfinished = typography + f"font.{group}.\n"
+        replace(unfinished, version + 18 + index)
+        params = choose(source_uri, unfinished, 3, f"font.{group}.", True)
+        choices = client.query("textDocument/completion", params)
+        assert {item["label"] for item in choices} == expected, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

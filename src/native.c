@@ -439,14 +439,14 @@ static const ParameterInfo font_fallback_parameters[] = {
 };
 static const ParameterInfo font_measure_parameters[] = {
     GAME_PARAMETER("text", TYPE_ANY), GAME_PARAMETER("font", TYPE_ANY), GAME_PARAMETER("size", TYPE_FLOAT),
-    GAME_PARAMETER("wrap", TYPE_FLOAT), GAME_PARAMETER("align", TYPE_STRING), GAME_PARAMETER("spacing", TYPE_FLOAT),
-    GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_STRING),
+    GAME_PARAMETER("wrap", TYPE_FLOAT), GAME_PARAMETER("align", TYPE_FONT_ALIGN), GAME_PARAMETER("spacing", TYPE_FLOAT),
+    GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FONT_DIRECTION),
 };
 static const ParameterInfo draw_text_parameters[] = {
     GAME_PARAMETER("text", TYPE_ANY), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("color", TYPE_COLOR),
     GAME_PARAMETER("font", TYPE_ANY), GAME_PARAMETER("size", TYPE_FLOAT), GAME_PARAMETER("wrap", TYPE_FLOAT),
-    GAME_PARAMETER("align", TYPE_STRING), GAME_PARAMETER("spacing", TYPE_FLOAT),
-    GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_STRING),
+    GAME_PARAMETER("align", TYPE_FONT_ALIGN), GAME_PARAMETER("spacing", TYPE_FLOAT),
+    GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FONT_DIRECTION),
     GAME_PARAMETER("outline", TYPE_FLOAT), GAME_PARAMETER("outline_color", TYPE_COLOR),
     GAME_PARAMETER("shadow", TYPE_VEC2), GAME_PARAMETER("shadow_color", TYPE_COLOR), GAME_PARAMETER("visible", TYPE_INT),
     GAME_PARAMETER("sdf", TYPE_BOOL),
@@ -1056,8 +1056,8 @@ static const ParameterInfo ui_skin_parameters[] = {
     GAME_PARAMETER("pressed", TYPE_ANY), GAME_PARAMETER("disabled", TYPE_ANY), GAME_PARAMETER("borders", TYPE_ANY),
 };
 static const ParameterInfo ui_typography_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("align", TYPE_STRING), GAME_PARAMETER("wrap", TYPE_FLOAT),
-    GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_STRING),
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("align", TYPE_FONT_ALIGN), GAME_PARAMETER("wrap", TYPE_FLOAT),
+    GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FONT_DIRECTION),
 };
 static const ParameterInfo ui_value_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("value", TYPE_ANY),
@@ -1793,7 +1793,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_LOCALE_TEXT] = {TEXT("text"), locale_text_parameters, 1, 3, TYPE_STRING},
     [NATIVE_LOCALE_NUMBER] = {TEXT("number"), locale_number_parameters, 1, 3, TYPE_STRING},
     [NATIVE_LOCALE_PLURAL] = {TEXT("plural"), locale_plural_parameters, 1, 2, TYPE_STRING},
-    [NATIVE_LOCALE_DIRECTION] = {TEXT("direction"), locale_language_parameters, 0, 1, TYPE_STRING},
+    [NATIVE_LOCALE_DIRECTION] = {TEXT("direction"), locale_language_parameters, 0, 1, TYPE_FONT_DIRECTION},
     [NATIVE_LOCALE_FONT] = {TEXT("font"), locale_language_parameters, 0, 1, TYPE_ANY},
     [NATIVE_LOCALE_SET_FONT] = {TEXT("set_font"), locale_font_parameters, 1, 2, TYPE_VOID},
     [NATIVE_LOCALE_BIND] = {TEXT("bind"), locale_binding_parameters, 2, 4, TYPE_VOID},
@@ -1908,6 +1908,12 @@ const NativeEnum *native_enums(size_t *count)
         [MASK_ALPHA] = TEXT("ALPHA"), [MASK_INVERSE] = TEXT("INVERSE"), [MASK_STENCIL] = TEXT("STENCIL"),
         [MASK_COLOR] = TEXT("COLOR"),
     };
+    static const Text font_alignment[TEXT_ALIGN_COUNT] = {
+        [TEXT_ALIGN_LEFT] = TEXT("LEFT"), [TEXT_ALIGN_CENTER] = TEXT("CENTER"), [TEXT_ALIGN_RIGHT] = TEXT("RIGHT"),
+    };
+    static const Text font_directions[TEXT_DIRECTION_COUNT] = {
+        [TEXT_DIRECTION_AUTO] = TEXT("AUTO"), [TEXT_DIRECTION_LTR] = TEXT("LTR"), [TEXT_DIRECTION_RTL] = TEXT("RTL"),
+    };
     static const NativeEnum constants[] = {
         {NATIVE_FS_OPEN, TEXT("mode"), TYPE_FILE_MODE, modes, FILE_MODE_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("platform"), TYPE_PLATFORM_ID, platforms, HOST_PLATFORM_COUNT},
@@ -1918,6 +1924,8 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_IMAGE_CREATE, TEXT("format"), TYPE_IMAGE_FORMAT, image_formats, IMAGE_FORMAT_COUNT},
         {NATIVE_BLIT_PUSH_RECT, TEXT("blend_mode"), TYPE_BLEND_MODE, blend_modes, BLEND_MODE_COUNT},
         {NATIVE_BLIT_PUSH_RECT, TEXT("mask_mode"), TYPE_MASK_MODE, mask_modes, MASK_MODE_COUNT},
+        {NATIVE_FONT_DEFAULT, TEXT("align"), TYPE_FONT_ALIGN, font_alignment, TEXT_ALIGN_COUNT},
+        {NATIVE_FONT_DEFAULT, TEXT("direction"), TYPE_FONT_DIRECTION, font_directions, TEXT_DIRECTION_COUNT},
     };
     *count = sizeof constants / sizeof *constants;
     return constants;

@@ -1,5 +1,6 @@
 import locale
 import archive
+import font
 import fs
 
 assert(count(locale.system_language()) > 0)
@@ -8,7 +9,7 @@ assert(locale.load("locales/fr.json") == "fr")
 assert(locale.load("locales/fr-ca.json") == "fr-CA")
 assert(locale.load("locales/ar.json") == "ar-EG")
 locale.use("en-US")
-assert(locale.language() == "en-US" and locale.direction() == "ltr")
+assert(locale.language() == "en-US" and locale.direction() == font.direction.LTR)
 assert(locale.fallback() == "en")
 labels := {player := "Mélanie", area := "Ireland"}
 assert(locale.text("welcome", labels) == "Welcome, Mélanie.")
@@ -28,8 +29,8 @@ assert(locale.text("escaped", labels) == "Map \{east\} / Ireland")
 locale.use("fr-FR")
 assert(locale.number(12345.5) == "12 345,5")
 locale.use("ar-eg")
-assert(locale.direction() == "rtl" and locale.language() == "ar-EG")
-assert(locale.direction("he") == "rtl")
+assert(locale.direction() == font.direction.RTL and locale.language() == "ar-EG")
+assert(locale.direction("he") == font.direction.RTL)
 assert(locale.text("welcome", labels) == "مرحبا، Mélanie.")
 assert(locale.text("cargo", count = 0) == "صفر")
 assert(locale.text("cargo", count = 1) == "واحد")
@@ -47,6 +48,14 @@ assert(locale.text("unknown.entry") == "unknown.entry")
 assert(locale.text("unknown.entry") == "unknown.entry")
 locale.fallback("en")
 locale.use("en")
+fs.write_text("invalid-direction.json", "\{\"language\": \"en\", \"messages\": \{\}, \"direction\": true\}")
+try
+    locale.load("invalid-direction.json")
+    assert(false)
+catch message
+    assert(message == "locale.load: catalog direction must be auto, ltr or rtl")
+end
+fs.remove("invalid-direction.json")
 try
     locale.load("locales/invalid.json")
     assert(false)

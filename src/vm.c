@@ -3020,15 +3020,11 @@ static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Sl
     TextLayoutOptions options = {
         .size = layout_args[1].bound ? layout_args[1].value.as.decimal : 0,
         .wrap = layout_args[2].bound ? layout_args[2].value.as.decimal : 0,
+        .align = layout_args[3].bound ? (TextAlign)layout_args[3].value.as.enumeration.integer : TEXT_ALIGN_LEFT,
         .spacing = layout_args[4].bound ? layout_args[4].value.as.decimal : 0,
         .line_spacing = layout_args[5].bound ? layout_args[5].value.as.decimal : 0,
+        .direction = layout_args[6].bound ? (TextDirection)layout_args[6].value.as.enumeration.integer : TEXT_DIRECTION_AUTO,
     };
-    if (!failure && layout_args[3].bound && !text_align(value_string_text(layout_args[3].value), &options.align)) {
-        failure = "text alignment must be left, center, or right";
-    }
-    if (!failure && layout_args[6].bound && !text_direction(value_string_text(layout_args[6].value), &options.direction)) {
-        failure = "text direction must be auto, ltr, or rtl";
-    }
     uint32_t color = drawing && args[2].bound ? args[2].value.as.color : UINT32_MAX;
     StyledText styled = {0};
     if (!failure && !styled_text(vm, frame, args[0].value, color, &styled)) {
@@ -6407,13 +6403,11 @@ static bool native_ui_skin(Vm *vm, const Frame *frame, UiNode *node, const Slot 
 static const char *native_ui_typography(UiNode *node, const Slot *args)
 {
     TextLayoutOptions options = ui_text_style(node);
-    if ((args[1].bound && !text_align(value_string_text(args[1].value), &options.align)) ||
-        (args[5].bound && !text_direction(value_string_text(args[5].value), &options.direction))) {
-        return "invalid UI text alignment or direction";
-    }
+    if (args[1].bound) { options.align = (TextAlign)args[1].value.as.enumeration.integer; }
     if (args[2].bound) { options.wrap = args[2].value.as.decimal; }
     if (args[3].bound) { options.spacing = args[3].value.as.decimal; }
     if (args[4].bound) { options.line_spacing = args[4].value.as.decimal; }
+    if (args[5].bound) { options.direction = (TextDirection)args[5].value.as.enumeration.integer; }
     if (!(options.wrap >= 0 && options.wrap <= 1e6 && options.spacing >= 0 && options.spacing <= 1024 &&
           options.line_spacing >= 0 && options.line_spacing <= 1024)) {
         return "UI wrap and spacing exceed the supported range";
@@ -7241,15 +7235,17 @@ static bool native_locale(Vm *vm, const Frame *frame, NativeId operation, const 
         if (language->bound) {
             failure = localization_tag(value_string_text(language->value), &tag);
         }
-        Text text;
-        if (!failure && operation == NATIVE_LOCALE_PLURAL) {
-            failure = localization_plural(&tag, args[0].value, &text);
-        } else if (!failure) {
-            TextDirection direction = localization_direction(store, &tag);
-            text = text_from_cstr(direction == TEXT_DIRECTION_RTL ? "rtl" : "ltr");
+        if (failure) {
+            break;
         }
-        if (!failure) {
-            *result = value_string(text);
+        if (operation == NATIVE_LOCALE_PLURAL) {
+            Text text;
+            failure = localization_plural(&tag, args[0].value, &text);
+            if (!failure) {
+                *result = value_string(text);
+            }
+        } else {
+            *result = (Value){VALUE_ENUM, {.enumeration = {TYPE_FONT_DIRECTION, localization_direction(store, &tag)}}};
         }
         break;
     }
