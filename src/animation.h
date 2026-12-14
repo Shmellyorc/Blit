@@ -8,7 +8,7 @@
 typedef struct AnimationDef AnimationDef;
 typedef struct Animator Animator;
 
-typedef enum { ANIMATION_FORWARD, ANIMATION_REVERSE, ANIMATION_PING_PONG } AnimationDirection;
+typedef enum { ANIMATION_FORWARD, ANIMATION_REVERSE, ANIMATION_PING_PONG, ANIMATION_DIRECTION_COUNT } AnimationDirection;
 typedef enum { ANIMATION_EVENT, ANIMATION_FINISHED } AnimationSignal;
 typedef enum { ANIMATION_PLAYING, ANIMATION_PAUSED, ANIMATION_STOPPED } AnimationState;
 
@@ -43,7 +43,6 @@ const char *animation_instance(AnimationSystem *system, AnimationDef *definition
 const char *animation_clone_player(const Animator *source, Animator **result);
 void animation_destroy_player(Animator *player);
 
-bool animation_direction(Text name, AnimationDirection *direction);
 const char *animation_play(Animator *player, Text name, AnimationDirection direction, int loop, bool restart, const GameClock *clock);
 const char *animation_pause(Animator *player, bool pause, const GameClock *clock);
 void animation_stop(Animator *player);

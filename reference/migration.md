@@ -72,6 +72,18 @@ Replace cursor strings such as `"crosshair"` with
 `input.cursor_shape.CROSSHAIR`. Key, mouse button, gamepad control and
 action names are still strings.
 
+## Animation and tween enum options
+
+Replace playback direction strings with `animation.direction` members, for
+example `direction = animation.direction.PING_PONG`. Pass an `easing.curve`
+member to the `ease` argument on property and callback tweens. Replace
+`ease = "in_quad"` with `ease = easing.curve.IN_QUAD`. Direct easing
+functions such as `easing.in_quad(amount)` are still available.
+
+Compare `tween.status` and tween completion arguments with `tween.state`
+members. For example, a completion listener can accept `reason : tween.state`
+and compare it to `tween.state.FINISHED`.
+
 ```blit
 import window
 

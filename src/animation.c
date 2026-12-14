@@ -253,18 +253,6 @@ void animation_destroy_player(Animator *player)
     }
 }
 
-bool animation_direction(Text name, AnimationDirection *direction)
-{
-    static const char *const names[] = {"forward", "reverse", "ping_pong"};
-    for (size_t i = 0; i < sizeof names / sizeof *names; ++i) {
-        if (text_equal(name, text_from_cstr(names[i]))) {
-            *direction = (AnimationDirection)i;
-            return true;
-        }
-    }
-    return false;
-}
-
 static size_t frame_index(const AnimationClip *clip, AnimationDirection direction, size_t phase)
 {
     if (direction == ANIMATION_REVERSE) {

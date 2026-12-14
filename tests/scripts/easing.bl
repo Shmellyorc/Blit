@@ -1,4 +1,5 @@
 import easing
+import tween
 
 assert(easing.linear(-1) == 0 and easing.linear(2) == 1)
 assert(easing.linear(amount = 0.35) == 0.35)
@@ -22,4 +23,51 @@ for curve in curves then
     assert(mirror > 0.999999999999 and mirror < 1.000000000001)
 end
 free(curves)
+// Match each enum path with its direct function at a point inside the curve.
+cases := [
+    { mode := easing.curve.LINEAR, sample := easing.linear },
+    { mode := easing.curve.IN_SINE, sample := easing.in_sine },
+    { mode := easing.curve.OUT_SINE, sample := easing.out_sine },
+    { mode := easing.curve.IN_OUT_SINE, sample := easing.in_out_sine },
+    { mode := easing.curve.IN_QUAD, sample := easing.in_quad },
+    { mode := easing.curve.OUT_QUAD, sample := easing.out_quad },
+    { mode := easing.curve.IN_OUT_QUAD, sample := easing.in_out_quad },
+    { mode := easing.curve.IN_CUBIC, sample := easing.in_cubic },
+    { mode := easing.curve.OUT_CUBIC, sample := easing.out_cubic },
+    { mode := easing.curve.IN_OUT_CUBIC, sample := easing.in_out_cubic },
+    { mode := easing.curve.IN_QUART, sample := easing.in_quart },
+    { mode := easing.curve.OUT_QUART, sample := easing.out_quart },
+    { mode := easing.curve.IN_OUT_QUART, sample := easing.in_out_quart },
+    { mode := easing.curve.IN_QUINT, sample := easing.in_quint },
+    { mode := easing.curve.OUT_QUINT, sample := easing.out_quint },
+    { mode := easing.curve.IN_OUT_QUINT, sample := easing.in_out_quint },
+    { mode := easing.curve.IN_EXPO, sample := easing.in_expo },
+    { mode := easing.curve.OUT_EXPO, sample := easing.out_expo },
+    { mode := easing.curve.IN_OUT_EXPO, sample := easing.in_out_expo },
+    { mode := easing.curve.IN_CIRC, sample := easing.in_circ },
+    { mode := easing.curve.OUT_CIRC, sample := easing.out_circ },
+    { mode := easing.curve.IN_OUT_CIRC, sample := easing.in_out_circ },
+    { mode := easing.curve.IN_BACK, sample := easing.in_back },
+    { mode := easing.curve.OUT_BACK, sample := easing.out_back },
+    { mode := easing.curve.IN_OUT_BACK, sample := easing.in_out_back },
+    { mode := easing.curve.IN_BOUNCE, sample := easing.in_bounce },
+    { mode := easing.curve.OUT_BOUNCE, sample := easing.out_bounce },
+    { mode := easing.curve.IN_OUT_BOUNCE, sample := easing.in_out_bounce },
+    { mode := easing.curve.IN_ELASTIC, sample := easing.in_elastic },
+    { mode := easing.curve.OUT_ELASTIC, sample := easing.out_elastic },
+    { mode := easing.curve.IN_OUT_ELASTIC, sample := easing.in_out_elastic },
+]
+observed := 0.0
+fn capture(value : float)
+    observed = value
+end
+for option in cases then
+    motion := tween.callback(0.0, 1.0, 1, capture, ease = option.mode, automatic = false)
+    tween.play(motion)
+    tween.update(motion, 0.375)
+    expected := option.sample(0.375)
+    assert(observed >= expected - 0.000000000001 and observed <= expected + 0.000000000001)
+    free(motion)
+end
+free(cases)
 print("easing verified")

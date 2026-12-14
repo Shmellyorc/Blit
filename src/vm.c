@@ -272,10 +272,10 @@ enum { MAX_CALL_DEPTH = 1024 };
 #define FRAME_NANOSECONDS UINT64_C(16666667)
 
 static const SignalInfo timer_finished = {.name = {"finished", 8}};
-static const ParameterInfo completion_reason = {.name = {"reason", 6}, .type = TYPE_STRING};
+static const ParameterInfo tween_completion_reason = {.name = {"reason", 6}, .type = TYPE_TWEEN_STATE};
 static const ParameterInfo audio_completion_reason = {.name = {"reason", 6}, .type = TYPE_AUDIO_FINISH_REASON};
 static const SignalInfo audio_finished = {.name = {"finished", 8}, .parameters = &audio_completion_reason, .count = 1};
-static const SignalInfo tween_finished_info = {.name = {"finished", 8}, .parameters = &completion_reason, .count = 1};
+static const SignalInfo tween_finished_info = {.name = {"finished", 8}, .parameters = &tween_completion_reason, .count = 1};
 static const ParameterInfo animation_event_parameters[] = {
     {.name = {"tag", 3}, .type = TYPE_STRING}, {.name = {"frame", 5}, .type = TYPE_INT},
 };
@@ -5048,10 +5048,8 @@ static bool native_animation(Vm *vm, const Frame *frame, NativeId operation, con
     }
     switch (operation) {
     case NATIVE_ANIMATION_PLAY: {
-        AnimationDirection direction = ANIMATION_FORWARD;
-        if (args[2].bound && !animation_direction(value_string_text(args[2].value), &direction)) {
-            return animation_failure(vm, frame, operation, "direction must be forward, reverse or ping_pong");
-        }
+        AnimationDirection direction = args[2].bound ? (AnimationDirection)args[2].value.as.enumeration.integer :
+                                                       ANIMATION_FORWARD;
         failure = animation_play(player, value_string_text(args[1].value), direction, args[3].bound ? args[3].value.as.boolean : -1,
                                  !args[4].bound || args[4].value.as.boolean, &vm->game_clock);
         break;
@@ -5159,7 +5157,7 @@ static bool dispatch_tween_notices(Vm *vm, Fiber *origin, Frame caller)
     bool ok = true;
     for (size_t i = 0; ok && !vm->exit_requested && i < vm->tweens.notice_count; ++i) {
         TweenNotice notice = vm->tweens.notices[i];
-        Value reason = value_string(tween_state_name(notice.state));
+        Value reason = (Value){VALUE_ENUM, {.enumeration = {TYPE_TWEEN_STATE, notice.state}}};
         ok = dispatch_native_signal(vm, origin, caller, notice.signal, site, &reason);
     }
     vm->tweens.notice_count = 0;
@@ -5218,8 +5216,8 @@ static bool native_tween_leaf(Vm *vm, const Frame *frame, NativeId operation, co
     size_t options_arg = operation == NATIVE_TWEEN_WAIT ? 1 : 5;
     TweenOptions options = {!args[options_arg].bound || args[options_arg].value.as.boolean,
                             args[options_arg + 1].bound && args[options_arg + 1].value.as.boolean};
-    if (operation != NATIVE_TWEEN_WAIT && args[4].bound && !tween_easing(value_string_text(args[4].value), &spec.ease)) {
-        return tween_failure(vm, frame, operation, "unknown easing curve");
+    if (operation != NATIVE_TWEEN_WAIT && args[4].bound) {
+        spec.ease = (NativeId)(NATIVE_EASE_LINEAR + args[4].value.as.enumeration.integer);
     }
     if (operation == NATIVE_TWEEN_PROPERTY) {
         spec.kind = TWEEN_PROPERTY;
@@ -5294,7 +5292,8 @@ static bool native_tween(Vm *vm, const Frame *frame, NativeId operation, const S
         TweenState state;
         ok = tween_read_state(tween, &vm->game_clock, &host, &state, &failure);
         if (ok) {
-            *result = operation == NATIVE_TWEEN_STATUS ? value_string(tween_state_name(state)) : value_bool(state == TWEEN_PLAYING);
+            *result = operation == NATIVE_TWEEN_STATUS ? (Value){VALUE_ENUM, {.enumeration = {TYPE_TWEEN_STATE, state}}} :
+                                                       value_bool(state == TWEEN_PLAYING);
         }
         break;
     }

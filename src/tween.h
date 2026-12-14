@@ -7,7 +7,9 @@
 typedef struct Tween Tween;
 
 typedef enum { TWEEN_PROPERTY, TWEEN_CALLBACK, TWEEN_WAIT } TweenKind;
-typedef enum { TWEEN_IDLE, TWEEN_PLAYING, TWEEN_PAUSED, TWEEN_FINISHED, TWEEN_CANCELED, TWEEN_STOPPED } TweenState;
+typedef enum {
+    TWEEN_IDLE, TWEEN_PLAYING, TWEEN_PAUSED, TWEEN_FINISHED, TWEEN_CANCELED, TWEEN_STOPPED, TWEEN_STATE_COUNT,
+} TweenState;
 
 typedef struct {
     TweenKind kind;
@@ -49,14 +51,12 @@ typedef struct {
 
 enum { TWEEN_TRACK_LIMIT = 4096 };
 
-bool tween_easing(Text name, NativeId *ease);
 bool tween_values_compatible(Value from, Value to);
 const char *tween_create(TweenSystem *system, const TweenSpec *spec, TweenOptions options, Tween **result);
 const char *tween_group(TweenSystem *system, Tween *const *children, size_t count, bool parallel,
                        TweenOptions options, Tween **result);
 void tween_destroy(Tween *tween);
 void tween_system_destroy(TweenSystem *system);
-Text tween_state_name(TweenState state);
 void tween_set_signal(Tween *tween, ObjectHandle signal);
 bool tween_play(Tween *tween, const GameClock *clock, const TweenHost *host, const char **failure);
 bool tween_change(Tween *tween, TweenState state, const GameClock *clock, const TweenHost *host, const char **failure);

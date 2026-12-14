@@ -386,6 +386,8 @@ controls.cursor(controls.cursor_shape.TEXT)
                                    (3, '"sou', "south"), (4, '"leftx', "leftx")):
         choices = client.query("textDocument/completion", choose(source_uri, controls, line, prefix, True))
         assert expected in {item["label"] for item in choices}, choices
+        edit = next(item["textEdit"] for item in choices if item["label"] == expected)
+        assert edit["range"]["end"] == position(controls, line, '"' + expected.lower(), True), edit
     unfinished = controls + 'controls.key_down("esc'
     replace(unfinished, version + 25)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 6, '"esc', True))
@@ -401,6 +403,29 @@ controls.cursor(controls.cursor_shape.TEXT)
         replace(unfinished, version + 26 + index)
         choices = client.query("textDocument/completion",
                                choose(source_uri, unfinished, 6, f"controls.{group}.", True))
+        assert {item["label"] for item in choices} == expected, choices
+
+    timeline = """import animation
+import easing
+import tween
+target := {x := 0.0}
+motion := tween.property(target, "x", 1.0, 1, ease = easing.curve.IN_QUAD)
+"""
+    assert replace(timeline, version + 29) == []
+    signature = client.query("textDocument/signatureHelp", choose(source_uri, timeline, 4, "ease ="))
+    assert "ease : easing_curve" in signature["signatures"][0]["label"], signature
+    easing_choices = {"LINEAR"} | {f"{direction}_{family}"
+                                   for direction in ("IN", "OUT", "IN_OUT")
+                                   for family in ("SINE", "QUAD", "CUBIC", "QUART", "QUINT", "EXPO", "CIRC",
+                                                  "BACK", "BOUNCE", "ELASTIC")}
+    for index, (group, expected) in enumerate((
+        ("animation.direction", {"FORWARD", "REVERSE", "PING_PONG"}),
+        ("easing.curve", easing_choices),
+        ("tween.state", {"IDLE", "PLAYING", "PAUSED", "FINISHED", "CANCELED", "STOPPED"}),
+    )):
+        unfinished = timeline + f"{group}.\n"
+        replace(unfinished, version + 30 + index)
+        choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, f"{group}.", True))
         assert {item["label"] for item in choices} == expected, choices
 
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})

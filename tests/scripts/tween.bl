@@ -1,8 +1,9 @@
+import easing
 import time
 import tween
 
 target := { x := 0.0, position := vec2(0, 0), color := #00000000 }
-first := tween.property(target, "x", 10.0, 1, ease = "in_quad")
+first := tween.property(target, "x", 10.0, 1, ease = easing.curve.IN_QUAD)
 move := tween.property(target, "position", vec2(8, -4), 1)
 tint := tween.property(target, "color", #80ff4080, 1)
 simultaneous := [first, move, tint]
@@ -22,9 +23,9 @@ motion : tween = tween.sequence(parts, automatic = false)
 free(parts)
 finished := tween.finished(motion)
 assert(finished == tween.finished(motion))
-reason := ""
+reason : tween.state = tween.state.IDLE
 resumed := false
-fn complete(why : string)
+fn complete(why : tween.state)
     reason = why
 end
 fn watcher()
@@ -33,13 +34,13 @@ fn watcher()
 end
 finished.connect(complete)
 watcher()
-assert(tween.status(motion) == "idle")
+assert(tween.status(motion) == tween.state.IDLE)
 tween.play(motion)
-assert(tween.is_playing(motion))
+assert(tween.is_playing(motion) and tween.status(motion) == tween.state.PLAYING)
 tween.update(motion, 0.5)
 assert(target.x == 2.5 and target.position == vec2(4, -2) and target.color == #40802040)
 tween.pause(motion)
-assert(tween.status(motion) == "paused")
+assert(tween.status(motion) == tween.state.PAUSED)
 tween.update(motion, 3)
 assert(target.x == 2.5)
 tween.resume(motion)
@@ -48,8 +49,8 @@ assert(target.x == 12.5 and target.position == vec2(8, -4) and target.color == #
 tween.update(motion, 1.125)
 assert(target.x == 20.0 and last == 0.25 and called == 2)
 tween.update(motion, 0.375)
-assert(last == 1.0 and called == 3 and reason == "finished")
-assert(tween.status(motion) == "finished")
+assert(last == 1.0 and called == 3 and reason == tween.state.FINISHED)
+assert(tween.status(motion) == tween.state.FINISHED)
 await time.wait(0.001, unscaled = true)
 assert(resumed)
 free(motion)
@@ -82,8 +83,15 @@ tween.finished(removed).connect(complete)
 tween.play(removed)
 free(transient)
 tween.update(removed, 0.125)
-assert(tween.status(removed) == "canceled" and reason == "canceled")
+assert(tween.status(removed) == tween.state.CANCELED and reason == tween.state.CANCELED)
 free(removed)
+
+halted := tween.wait(1, automatic = false)
+tween.finished(halted).connect(complete)
+tween.play(halted)
+tween.stop(halted)
+assert(tween.status(halted) == tween.state.STOPPED and reason == tween.state.STOPPED)
+free(halted)
 
 fn unexpected_value(value : float)
     return [value]
@@ -95,7 +103,7 @@ try
 catch message
     assert(message == "tween callback returned a value")
 end
-assert(tween.status(wrong) == "canceled")
+assert(tween.status(wrong) == tween.state.CANCELED)
 free(wrong)
 
 fn suspends(value : float)
@@ -137,7 +145,7 @@ scaled_done := tween.finished(scaled)
 await scaled_done
 wall_passed := time.unscaled_elapsed() - wall_before
 assert(wall_passed > 0.124 and wall_passed < 0.126)
-assert(clocked.scaled == 1.0 and tween.status(scaled) == "finished")
+assert(clocked.scaled == 1.0 and tween.status(scaled) == tween.state.FINISHED)
 free(scaled)
 free(unscaled)
 free(clocked)

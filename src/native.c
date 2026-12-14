@@ -1,4 +1,5 @@
 #include "bytecode.h"
+#include "animation.h"
 #include "audio.h"
 #include "date.h"
 #include "file_system.h"
@@ -8,6 +9,7 @@
 #include "input.h"
 #include "platform.h"
 #include "physics.h"
+#include "tween.h"
 #include "ui.h"
 #include "viewport.h"
 
@@ -824,7 +826,8 @@ static const ParameterInfo animation_instance_parameters[] = {
 };
 static const ParameterInfo animator_parameters[] = {GAME_PARAMETER("instance", TYPE_ANIMATOR)};
 static const ParameterInfo animation_play_parameters[] = {
-    GAME_PARAMETER("instance", TYPE_ANIMATOR), GAME_PARAMETER("clip", TYPE_STRING), GAME_PARAMETER("direction", TYPE_STRING),
+    GAME_PARAMETER("instance", TYPE_ANIMATOR), GAME_PARAMETER("clip", TYPE_STRING),
+    GAME_PARAMETER("direction", TYPE_ANIMATION_DIRECTION),
     GAME_PARAMETER("loop", TYPE_BOOL), GAME_PARAMETER("restart", TYPE_BOOL),
 };
 static const ParameterInfo animation_speed_parameters[] = {
@@ -838,12 +841,12 @@ static const ParameterInfo animation_update_parameters[] = {
 };
 static const ParameterInfo tween_property_parameters[] = {
     GAME_PARAMETER("target", TYPE_ANY), GAME_PARAMETER("key", TYPE_ANY), GAME_PARAMETER("to", TYPE_ANY),
-    GAME_PARAMETER("seconds", TYPE_FLOAT), GAME_PARAMETER("ease", TYPE_STRING), GAME_PARAMETER("automatic", TYPE_BOOL),
+    GAME_PARAMETER("seconds", TYPE_FLOAT), GAME_PARAMETER("ease", TYPE_EASING_CURVE), GAME_PARAMETER("automatic", TYPE_BOOL),
     GAME_PARAMETER("unscaled", TYPE_BOOL),
 };
 static const ParameterInfo tween_callback_parameters[] = {
     GAME_PARAMETER("from", TYPE_ANY), GAME_PARAMETER("to", TYPE_ANY), GAME_PARAMETER("seconds", TYPE_FLOAT),
-    GAME_PARAMETER("callback", TYPE_FN), GAME_PARAMETER("ease", TYPE_STRING), GAME_PARAMETER("automatic", TYPE_BOOL),
+    GAME_PARAMETER("callback", TYPE_FN), GAME_PARAMETER("ease", TYPE_EASING_CURVE), GAME_PARAMETER("automatic", TYPE_BOOL),
     GAME_PARAMETER("unscaled", TYPE_BOOL),
 };
 static const ParameterInfo tween_wait_parameters[] = {
@@ -1188,7 +1191,12 @@ static const ParameterInfo test_parameters[] = {
     GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("callback", TYPE_FN),
 };
 
-#define EASE_CURVE(name, suffix) \
+#define EASE_FAMILIES(entry) \
+    entry("sine", SINE), entry("quad", QUAD), entry("cubic", CUBIC), \
+    entry("quart", QUART), entry("quint", QUINT), entry("expo", EXPO), \
+    entry("circ", CIRC), entry("back", BACK), entry("bounce", BOUNCE), entry("elastic", ELASTIC)
+
+#define EASE_FUNCTIONS(name, suffix) \
     [NATIVE_EASE_IN_##suffix] = {TEXT("in_" name), ease_parameters, 1, 1, TYPE_NUMBER}, \
     [NATIVE_EASE_OUT_##suffix] = {TEXT("out_" name), ease_parameters, 1, 1, TYPE_NUMBER}, \
     [NATIVE_EASE_IN_OUT_##suffix] = {TEXT("in_out_" name), ease_parameters, 1, 1, TYPE_NUMBER}
@@ -1264,10 +1272,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_NOISE_VALUE] = {TEXT("value"), noise_parameters, 2, 3, TYPE_NUMBER},
     [NATIVE_NOISE_FRACTAL] = {TEXT("fractal"), fractal_parameters, 2, 7, TYPE_NUMBER},
     [NATIVE_EASE_LINEAR] = {TEXT("linear"), ease_parameters, 1, 1, TYPE_NUMBER},
-    EASE_CURVE("sine", SINE), EASE_CURVE("quad", QUAD), EASE_CURVE("cubic", CUBIC),
-    EASE_CURVE("quart", QUART), EASE_CURVE("quint", QUINT), EASE_CURVE("expo", EXPO),
-    EASE_CURVE("circ", CIRC), EASE_CURVE("back", BACK), EASE_CURVE("bounce", BOUNCE),
-    EASE_CURVE("elastic", ELASTIC),
+    EASE_FAMILIES(EASE_FUNCTIONS),
     [NATIVE_PATH_NORMALIZE] = {TEXT("normalize"), path_parameters, 1, 1, TYPE_STRING},
     [NATIVE_PATH_JOIN] = {TEXT("join"), path_join_parameters, 2, 2, TYPE_STRING},
     [NATIVE_PATH_BASENAME] = {TEXT("basename"), path_parameters, 1, 1, TYPE_STRING},
@@ -1630,7 +1635,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TWEEN_RESUME] = {TEXT("resume"), tween_parameters, 1, 1, TYPE_VOID},
     [NATIVE_TWEEN_STOP] = {TEXT("stop"), tween_parameters, 1, 1, TYPE_VOID},
     [NATIVE_TWEEN_UPDATE] = {TEXT("update"), tween_update_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_TWEEN_STATUS] = {TEXT("status"), tween_parameters, 1, 1, TYPE_STRING},
+    [NATIVE_TWEEN_STATUS] = {TEXT("status"), tween_parameters, 1, 1, TYPE_TWEEN_STATE},
     [NATIVE_TWEEN_IS_PLAYING] = {TEXT("is_playing"), tween_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_TWEEN_FINISHED] = {TEXT("finished"), tween_parameters, 1, 1, TYPE_SIGNAL},
     [NATIVE_TILEMAP_CREATE] = {TEXT("create"), tilemap_create_parameters, 4, 7, TYPE_TILEMAP},
@@ -1945,6 +1950,23 @@ const NativeEnum *native_enums(size_t *count)
         [INPUT_TOUCH_DOWN] = TEXT("DOWN"), [INPUT_TOUCH_MOVE] = TEXT("MOVE"),
         [INPUT_TOUCH_UP] = TEXT("UP"), [INPUT_TOUCH_CANCEL] = TEXT("CANCEL"),
     };
+    static const Text animation_directions[ANIMATION_DIRECTION_COUNT] = {
+        [ANIMATION_FORWARD] = TEXT("FORWARD"), [ANIMATION_REVERSE] = TEXT("REVERSE"),
+        [ANIMATION_PING_PONG] = TEXT("PING_PONG"),
+    };
+#define EASE_NAMES(name, suffix) \
+    [NATIVE_EASE_IN_##suffix - NATIVE_EASE_LINEAR] = TEXT("IN_" #suffix), \
+    [NATIVE_EASE_OUT_##suffix - NATIVE_EASE_LINEAR] = TEXT("OUT_" #suffix), \
+    [NATIVE_EASE_IN_OUT_##suffix - NATIVE_EASE_LINEAR] = TEXT("IN_OUT_" #suffix)
+    enum { EASING_CURVE_COUNT = NATIVE_EASE_IN_OUT_ELASTIC - NATIVE_EASE_LINEAR + 1 };
+    static const Text easing_curves[EASING_CURVE_COUNT] = {
+        [0] = TEXT("LINEAR"), EASE_FAMILIES(EASE_NAMES),
+    };
+#undef EASE_NAMES
+    static const Text tween_states[TWEEN_STATE_COUNT] = {
+        [TWEEN_IDLE] = TEXT("IDLE"), [TWEEN_PLAYING] = TEXT("PLAYING"), [TWEEN_PAUSED] = TEXT("PAUSED"),
+        [TWEEN_FINISHED] = TEXT("FINISHED"), [TWEEN_CANCELED] = TEXT("CANCELED"), [TWEEN_STOPPED] = TEXT("STOPPED"),
+    };
     static const NativeEnum constants[] = {
         {NATIVE_FS_OPEN, TEXT("mode"), TYPE_FILE_MODE, modes, FILE_MODE_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("platform"), TYPE_PLATFORM_ID, platforms, HOST_PLATFORM_COUNT},
@@ -1962,6 +1984,9 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_INPUT_KEY_DOWN, TEXT("device_type"), TYPE_INPUT_DEVICE, input_devices, INPUT_DEVICE_COUNT},
         {NATIVE_INPUT_KEY_DOWN, TEXT("cursor_shape"), TYPE_CURSOR_SHAPE, cursor_shapes, SDL_SYSTEM_CURSOR_COUNT},
         {NATIVE_INPUT_KEY_DOWN, TEXT("touch_kind"), TYPE_TOUCH_KIND, touch_kinds, INPUT_TOUCH_COUNT},
+        {NATIVE_ANIMATION_CREATE, TEXT("direction"), TYPE_ANIMATION_DIRECTION, animation_directions, ANIMATION_DIRECTION_COUNT},
+        {NATIVE_EASE_LINEAR, TEXT("curve"), TYPE_EASING_CURVE, easing_curves, EASING_CURVE_COUNT},
+        {NATIVE_TWEEN_PROPERTY, TEXT("state"), TYPE_TWEEN_STATE, tween_states, TWEEN_STATE_COUNT},
     };
     *count = sizeof constants / sizeof *constants;
     return constants;

@@ -36,6 +36,7 @@ static const char *const builtin_names[] = {
     [TYPE_FONT_ALIGN] = "font_align", [TYPE_FONT_DIRECTION] = "font_direction",
     [TYPE_AUDIO_FILTER] = "audio_filter", [TYPE_AUDIO_FINISH_REASON] = "audio_finish_reason",
     [TYPE_INPUT_DEVICE] = "input_device_type", [TYPE_CURSOR_SHAPE] = "cursor_shape", [TYPE_TOUCH_KIND] = "touch_kind",
+    [TYPE_ANIMATION_DIRECTION] = "animation_direction", [TYPE_EASING_CURVE] = "easing_curve", [TYPE_TWEEN_STATE] = "tween_state",
 };
 
 #define TYPE_ID_STRIDE UINT32_C(16777216)

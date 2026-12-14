@@ -620,7 +620,7 @@ handle when finished with it. Existing instances retain their data.
 | `animation.create(sheet, width, height) -> animation` | Creates a definition for the given cell size in pixels. |
 | `animation.add(definition, clip, frames, fps = 12, durations, loop = true, events)` | Adds a named clip with 1 through 4,096 cell indices. Optional durations in seconds override FPS, and optional event strings or nil attach one entry per frame. Blit copies the arrays. |
 | `animation.instance(definition, automatic = true, unscaled = false) -> animator` | Creates an owned playback instance. Automatic instances advance on the runtime clock. |
-| `animation.play(instance, clip, direction = "forward", loop, restart = true)` | Plays a clip forward, in `"reverse"`, or as `"ping_pong"`. Omit `loop` to use the clip setting. Pass `restart = false` to continue a paused or playing instance when the clip and settings match. |
+| `animation.play(instance, clip, direction = animation.direction.FORWARD, loop, restart = true)` | Plays a clip using `animation.direction.FORWARD`, `REVERSE` or `PING_PONG`. Omit `loop` to use the clip setting. Pass `restart = false` to continue a paused or playing instance when the clip and settings match. |
 | `animation.pause(instance)`, `animation.resume(instance)`, `animation.stop(instance)` | Control playback. Stop resets to the first frame in the current direction. A completed one-shot stays on its last frame. |
 | `animation.set_speed(instance, speed)`, `animation.set_frame(instance, frame)` | Set a 0.01 through 32 speed multiplier, or seek to a zero-based position within the clip. Frame seeks do not emit events. |
 | `animation.frame(instance)`, `animation.cell(instance)`, `animation.is_playing(instance)`, `animation.is_paused(instance)` | Read the clip position, sheet cell index, or playback state. |
@@ -645,14 +645,14 @@ cancels the timeline.
 
 | Function | Behavior |
 | --- | --- |
-| `tween.property(target, key, to, seconds, ease = "linear", automatic = true, unscaled = false) -> tween` | Animates an existing dictionary or record field, or an array element. `key` is the dictionary key or array index. Easing names match the `easing` library. |
-| `tween.callback(from, to, seconds, callback, ease = "linear", automatic = true, unscaled = false) -> tween` | Calls a synchronous function with one interpolated value and no return value. A callback can stop or release its own tween. |
+| `tween.property(target, key, to, seconds, ease = easing.curve.LINEAR, automatic = true, unscaled = false) -> tween` | Animates an existing dictionary or record field, or an array element. `key` is the dictionary key or array index. Curve members correspond to the direct `easing` functions, for example `easing.curve.IN_QUAD` and `easing.in_quad(amount)`. |
+| `tween.callback(from, to, seconds, callback, ease = easing.curve.LINEAR, automatic = true, unscaled = false) -> tween` | Calls a synchronous function with one interpolated value and no return value. A callback can stop or release its own tween. |
 | `tween.wait(seconds, automatic = true, unscaled = false) -> tween` | Inserts a delay. A duration of zero is instantaneous. |
 | `tween.sequence(children, automatic = true, unscaled = false)`, `tween.parallel(children, automatic = true, unscaled = false)` | Copy child tracks into an owned timeline. The caller can free the child owners afterward. Parallel tracks cannot overlap on the same property. |
 | `tween.play(tween)`, `tween.pause(tween)`, `tween.resume(tween)`, `tween.stop(tween)` | Start from the beginning, pause, continue, or stop at the current value. |
 | `tween.update(tween, seconds)` | Advances a manual timeline. |
-| `tween.status(tween)`, `tween.is_playing(tween)` | Query `"idle"`, `"playing"`, `"paused"`, `"finished"`, `"canceled"`, or `"stopped"`. |
-| `tween.finished(tween) -> signal` | Returns a borrowed signal whose listeners receive `"finished"`, `"canceled"`, or `"stopped"`. Store it in a variable before awaiting it. |
+| `tween.status(tween) -> tween.state`, `tween.is_playing(tween) -> bool` | Read the current state or test whether it is playing. The states are `IDLE`, `PLAYING`, `PAUSED`, `FINISHED`, `CANCELED` and `STOPPED`. |
+| `tween.finished(tween) -> signal` | Returns a borrowed signal whose listeners receive `tween.state.FINISHED`, `CANCELED` or `STOPPED`. Store it in a variable before awaiting it. |
 
 Automatic timelines follow the scaled game clock unless `unscaled` is enabled.
 Completed sequence tracks apply their end values before the next tracks read

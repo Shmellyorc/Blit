@@ -38,17 +38,6 @@ struct Tween {
 
 enum { TWEEN_NOTICE_LIMIT = 8192 };
 
-bool tween_easing(Text name, NativeId *ease)
-{
-    for (NativeId id = NATIVE_EASE_LINEAR; id <= NATIVE_EASE_IN_OUT_ELASTIC; ++id) {
-        if (text_equal(natives[id].name, name)) {
-            *ease = id;
-            return true;
-        }
-    }
-    return false;
-}
-
 bool tween_values_compatible(Value from, Value to)
 {
     Type type = value_type(from);
@@ -292,12 +281,6 @@ const char *tween_group(TweenSystem *system, Tween *const *children, size_t coun
     link_tween(group);
     *result = group;
     return NULL;
-}
-
-Text tween_state_name(TweenState state)
-{
-    static const char *const names[] = {"idle", "playing", "paused", "finished", "canceled", "stopped"};
-    return text_from_cstr(names[state]);
 }
 
 void tween_set_signal(Tween *tween, ObjectHandle signal)

@@ -160,6 +160,7 @@ typedef struct {
     WireOutput *out;
     const Source *source;
     Span prefix;
+    size_t edit_end;
     CompletionNames names;
     bool any;
     bool fold_prefix;
@@ -208,7 +209,11 @@ static void complete(Completion *list, Text name, int kind, const char *detail)
         wire_cstr(list->out, detail);
     }
     wire_raw(list->out, ",\"textEdit\":{\"range\":");
-    editor_range(list->out, list->source, list->prefix);
+    Span edit = list->prefix;
+    if (list->edit_end) {
+        edit.end = list->edit_end;
+    }
+    editor_range(list->out, list->source, edit);
     wire_raw(list->out, ",\"newText\":");
     wire_string(list->out, name);
     wire_raw(list->out, "}}");
@@ -633,7 +638,7 @@ static bool complete_input_control(Completion *list, const Program *program, con
     if (first.kind == TOK_NAME && lexer_next(&lexer).kind == TOK_ASSIGN) {
         first = lexer_next(&lexer);
     }
-    if (first.span.start + 1 != quote) {
+    if (first.span.start + 1 != quote || (first.kind != TOK_STRING && first.kind != TOK_ERROR)) {
         return false;
     }
     Signature sig = call_signature(program, source, module, call_word(source, call));
@@ -647,6 +652,7 @@ static bool complete_input_control(Completion *list, const Program *program, con
         return false;
     }
     list->prefix = (Span){quote, offset};
+    list->edit_end = first.kind == TOK_STRING ? first.span.end - 1 : offset;
     list->fold_prefix = true;
     for (size_t i = 0; option.data; option = native_input_option(callable, parameter, ++i)) {
         if (option.length && strcspn(option.data, "\"\\{}") == option.length) {
