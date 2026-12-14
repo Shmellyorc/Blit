@@ -247,6 +247,21 @@ print(outer())
     [diagnostic] = replace(invalid, version + 1)
     assert diagnostic["code"] == "BL2002" and diagnostic["range"]["start"] == position(invalid, 1, "width"), diagnostic
 
+    selection = """phase := enum { READY, DONE }
+state := phase.READY
+switch state
+    case phase.READY then
+        print(state)
+end
+"""
+    assert replace(selection, version + 2) == []
+    definition = client.query("textDocument/definition", choose(source_uri, selection, 3, "READY"))
+    assert definition["uri"] == source_uri and definition["range"]["start"]["line"] == 0, definition
+    incomplete = selection.replace("case phase.READY", "case phase.")
+    replace(incomplete, version + 3)
+    items = client.query("textDocument/completion", choose(source_uri, incomplete, 3, "phase.", True))
+    assert {item["label"] for item in items} == {"READY", "DONE"}, items
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

@@ -8,12 +8,18 @@ typedef enum {
     AST_INTEGER, AST_DECIMAL, AST_STRING, AST_INTERPOLATION, AST_BOOL, AST_NIL, AST_NAME, AST_COLOR,
     AST_ARRAY, AST_DICT, AST_ENUM_DEFINITION, AST_RECORD_DEFINITION, AST_AWAIT, AST_SIGNAL,
     AST_UNARY, AST_BINARY, AST_MEMBER, AST_INDEX, AST_CALL, AST_FN,
-    AST_DECLARATION, AST_ASSIGN, AST_EXPRESSION, AST_IF, AST_FOR,
+    AST_DECLARATION, AST_ASSIGN, AST_EXPRESSION, AST_IF, AST_SWITCH, AST_FOR,
     AST_BREAK, AST_CONTINUE, AST_RETURN, AST_IMPORT, AST_TRY, AST_THROW,
     AST_DEFER_CALL, AST_DEFER_BLOCK,
 } NodeKind;
 
 typedef struct Node Node;
+
+typedef struct SwitchCase {
+    Node *values;
+    Node *body;
+    struct SwitchCase *next;
+} SwitchCase;
 
 typedef struct Parameter {
     Text name;
@@ -81,6 +87,7 @@ struct Node {
         struct { Node *target; TokenKind op; Span op_span; Node *value; } assignment;
         Node *expression;
         struct { Node *condition; Node *yes; Node *no; } branch;
+        struct { Node *selector; SwitchCase *cases; Node *otherwise; } selection;
         struct { Node *body; Node *handler; Text name; Span name_span; } attempt;
         struct {
             Text variable;

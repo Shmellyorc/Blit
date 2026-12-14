@@ -1,0 +1,89 @@
+import physics
+import time
+
+state := enum { IDLE = -2, MOVING, ATTACKING, DONE }
+
+fn classify(value : number) -> string
+    switch value
+        case -4, -3 then return "negative"
+        case -1, 0 then return "near zero"
+        case 1 then return "one"
+        else return "other"
+    end
+end
+
+assert(classify(-4) == "negative" and classify(-3.0) == "negative")
+assert(classify(-2) == "other" and classify(0) == "near zero")
+assert(classify(-1.5) == "other" and classify(1) == "one" and classify(2) == "other")
+
+fn action(current : state) -> number
+    switch current
+        case state.IDLE then return 10
+        case state.MOVING then return 20
+        case state.ATTACKING then return 30
+        case state.DONE then return 40
+        else return 0
+    end
+end
+assert(action(state.IDLE) == 10 and action(state.ATTACKING) == 30)
+
+body := physics.body.DYNAMIC
+switch body
+    case physics.body.STATIC, physics.body.KINEMATIC then assert(false)
+    case physics.body.DYNAMIC then assert(true)
+    else assert(false)
+end
+
+calls := 0
+fn selector() -> string
+    calls += 10
+    return "player"
+end
+fn candidate(name : string) -> string
+    calls += 1
+    return name
+end
+switch selector()
+    case candidate("enemy"), candidate("player") then assert(calls == 12)
+    case candidate("unused") then assert(false)
+    else assert(false)
+end
+assert(calls == 12)
+
+cleanups := 0
+for i in 0 .. 5 then
+    switch i
+        case 0 then
+            temporary := [i]
+            defer free(temporary)
+            defer then cleanups += 1 end
+            continue
+        case 1 then
+            temporary := [i]
+            defer free(temporary)
+            defer then cleanups += 2 end
+            break
+        else assert(false)
+    end
+    assert(false)
+end
+assert(cleanups == 3)
+
+fn wait_and_throw(enabled : bool)
+    switch enabled
+        case true then
+            values := [1, 2]
+            defer free(values)
+            await time.frame()
+            assert(count(values) == 2)
+            throw "from case"
+    end
+end
+await wait_and_throw(false)
+try
+    await wait_and_throw(true)
+    assert(false)
+catch reason
+    assert(reason == "from case")
+end
+print("switch verified")

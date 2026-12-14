@@ -22,6 +22,11 @@ static void offset_instruction(Instruction *ins, IndexOffset offset)
 {
     switch ((Opcode)ins->op) {
     case OP_CONST: ins->b += offset.constants; break;
+    case OP_SWITCH:
+        if (ins->c) {
+            ins->b += offset.constants;
+        }
+        break;
     case OP_FUNCTION: case OP_CLOSURE: ins->b += offset.functions; break;
     case OP_GET_GLOBAL: ins->b += offset.globals; break;
     case OP_INIT_GLOBAL: case OP_SET_GLOBAL: ins->a += offset.globals; break;

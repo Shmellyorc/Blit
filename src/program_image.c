@@ -9,7 +9,7 @@
 #include <zlib.h>
 
 enum {
-    IMAGE_VERSION = 1,
+    IMAGE_VERSION = 2,
     TABLE_LIMIT = 1048576,
     MODULE_LIMIT = 16384,
     TEXT_LIMIT = 16 * 1024 * 1024,

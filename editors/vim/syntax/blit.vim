@@ -2,7 +2,7 @@ if exists('b:current_syntax')
   finish
 endif
 
-syntax keyword blitControl if then else end for in reverse step break continue return
+syntax keyword blitControl if then else end switch case for in reverse step break continue return
 syntax keyword blitControl try catch throw defer await import export as
 syntax keyword blitDeclaration const fn signal enum dict
 syntax keyword blitConstant true false nil

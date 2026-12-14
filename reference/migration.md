@@ -1,5 +1,13 @@
 # Migrating from Blit 0.1.0
 
+## Source and package compatibility
+
+`switch` and `case` are reserved words. Rename any identifiers using those
+names in existing scripts. Use an explicit alias for a file with a reserved
+word as its base name, for example `import "./case.bl" as cases`. Rebuild
+compiled programs, games and expansion packs with the 0.2.0 compiler and player
+to use the updated bytecode format.
+
 ## Lifecycle and shutdown
 
 Imported modules can export functions named `enter`, `fixed_update`, `update`,

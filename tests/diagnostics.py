@@ -65,6 +65,18 @@ with tempfile.TemporaryDirectory() as folder:
     _, [event] = run(entry, "--check", status=0)
     assert event["code"] == "BL2003" and event["severity"] == "warning" and event["help"], event
 
+    for text, code, line, message in (
+        ('switch 1\ncase 1, 1.0 then print("duplicate")\nend', "BL2002", 2, "duplicate constant"),
+        ('switch 1\ncase "1" then print("wrong type")\nend', "BL2001", 2, "case value has type string"),
+        ('switch nil\ncase 1 then print("unsupported")\nend', "BL2001", 1, "switch requires"),
+        ('switch 1\ncase 1 print("missing then")\nend', "BL1003", 2, "expected 'then'"),
+        ('value : any = nil\nswitch value\ncase 1 then print("unsupported")\nend', "BL5001", 2, "switch requires"),
+    ):
+        entry = fixture(root, "selection.bl", text)
+        _, [event] = run(entry)
+        assert event["code"] == code and event["location"]["start"]["line"] == line, event
+        assert message in event["message"], event
+
     entry = fixture(root, "async.bl", '''import time
 fn crash()
     assert(false, "bad \\"ζ\\"")

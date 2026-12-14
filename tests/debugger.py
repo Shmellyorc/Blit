@@ -58,7 +58,10 @@ fn game()
     sleeper(8)
     watch := 0
     for i in 0 .. 3 then
-        watch += i
+        switch i
+            case 0, 1, 2 then watch += i
+            else assert(false)
+        end
     end
     await time.frame
     print("done", watch)

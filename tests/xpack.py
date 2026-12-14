@@ -111,7 +111,7 @@ STAGE = """
 import scene
 import "/state.bl" as state
 
-mode := enum { ENABLED, DISABLED = 5 }
+mode := enum { ENABLED, STANDBY, PAUSED, DISABLED = 5 }
 particle := dict { position : int = 3, active := mode.ENABLED }
 stats := { visits := 0 }
 
@@ -126,6 +126,11 @@ fn enter()
     assert(state.bump(2) == 2)
     records : array[particle] = [particle()]
     assert(records[0].position == 3 and records[0].active == mode.ENABLED)
+    switch records[0].active
+        case mode.ENABLED then assert(true)
+        case mode.STANDBY, mode.PAUSED, mode.DISABLED then assert(false)
+        else assert(false)
+    end
     free(records)
     callback := counter(10)
     assert(callback(8) == 18 and callback(2) == 20)

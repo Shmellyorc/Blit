@@ -54,5 +54,22 @@ int main(void)
     validate(join, 5, 3, spans, "instruction 4: control can fall off the end");
     join[4].b = 1;
     validate(join, 5, 3, spans, "instruction 4: invalid opcode, operand or source span");
+
+    Instruction table[] = {
+        {.op = OP_CONST, .a = 0, .b = 0},
+        {.op = OP_SWITCH, .a = 0, .b = 0, .c = 1},
+        {.op = OP_JUMP, .a = 4},
+        {.op = OP_JUMP, .a = 4},
+        {.op = OP_RETURN, .a = NO_INDEX},
+    };
+    validate(table, 5, 2, spans, NULL);
+    table[1].c = SWITCH_TABLE_LIMIT + 1;
+    validate(table, 5, 2, spans, "instruction 1: invalid opcode, operand or source span");
+    table[1].c = 1;
+    table[1].a = 1;
+    validate(table, 5, 2, spans, "instruction 1: read of an uninitialized register");
+    table[1].a = 0;
+    table[2].op = OP_RETURN;
+    validate(table, 5, 2, spans, "instruction 1: invalid opcode, operand or source span");
     return 0;
 }

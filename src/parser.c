@@ -735,6 +735,54 @@ static Node *if_statement(Parser *parser, Token start)
     return first;
 }
 
+static Node *switch_statement(Parser *parser, Token start)
+{
+    Node *result = node(parser, AST_SWITCH, start.span);
+    if (!result) {
+        return NULL;
+    }
+    Node *selector = expression(parser, 1);
+    if (!selector || !expect(parser, TOK_CASE)) {
+        return NULL;
+    }
+    result->as.selection.selector = selector;
+    SwitchCase **branch = &result->as.selection.cases;
+    do {
+        SwitchCase *arm = allocate(parser, sizeof *arm);
+        if (!arm) {
+            return NULL;
+        }
+        Node **value = &arm->values;
+        do {
+            *value = expression(parser, 1);
+            if (!*value) {
+                return NULL;
+            }
+            value = &(*value)->next;
+        } while (match(parser, TOK_COMMA));
+        if (!expect(parser, TOK_THEN)) {
+            return NULL;
+        }
+        arm->body = block(parser);
+        *branch = arm;
+        branch = &arm->next;
+    } while (match(parser, TOK_CASE));
+    if (match(parser, TOK_ELSE)) {
+        result->as.selection.otherwise = block(parser);
+    }
+    Span branches = {selector->span.end, parser->current.span.start};
+    if (!expect(parser, TOK_END)) {
+        return NULL;
+    }
+    if (parser->layout && !VECTOR_PUSH(&parser->layout->blocks, branches)) {
+        diagnostic_set(parser->lexer.diag, parser->lexer.source, branches, "BL0001",
+                       "cannot record switch block location");
+        return NULL;
+    }
+    result->span.end = parser->previous.span.end;
+    return result;
+}
+
 static Node *loop_statement(Parser *parser, Token start)
 {
     Node *result = node(parser, AST_FOR, start.span);
@@ -902,6 +950,7 @@ static Node *statement(Parser *parser)
     }
     switch (kind) {
     case TOK_IF: advance(parser); return if_statement(parser, start);
+    case TOK_SWITCH: advance(parser); return switch_statement(parser, start);
     case TOK_FOR: advance(parser); return loop_statement(parser, start);
     case TOK_TRY: advance(parser); return try_statement(parser, start);
     case TOK_DEFER: advance(parser); return defer_statement(parser, start);
@@ -968,7 +1017,7 @@ static Node *block(Parser *parser)
     Node **tail = &first;
     while (!parser->lexer.diag->code && parser->current.kind != TOK_EOF &&
            parser->current.kind != TOK_END && parser->current.kind != TOK_ELSE &&
-           parser->current.kind != TOK_CATCH) {
+           parser->current.kind != TOK_CATCH && parser->current.kind != TOK_CASE) {
         Node *result = statement(parser);
         if (!result) {
             break;

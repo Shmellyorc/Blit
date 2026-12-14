@@ -75,6 +75,22 @@ static bool valid_instruction(const Function *fn, BytecodeLimits limits, size_t 
     case OP_BOOL: return ins.a < n;
     case OP_JUMP: return ins.a < end;
     case OP_JUMP_FALSE: case OP_JUMP_TRUE: return ins.a < n && ins.b < end;
+    case OP_SWITCH:
+        if (ins.a >= n || ins.c > SWITCH_TABLE_LIMIT) {
+            return false;
+        }
+        if (!ins.c) {
+            return ins.b == NO_INDEX;
+        }
+        if (ins.b >= limits.constants || ins.c >= end - ip - 1) {
+            return false;
+        }
+        for (size_t i = ip + 1; i <= ip + 1 + ins.c; ++i) {
+            if (fn->instructions.data[i].op != OP_JUMP) {
+                return false;
+            }
+        }
+        return true;
     case OP_CALL: case OP_AWAIT_CALL:
         return ins.a < n && ins.b < n && ins.c < fn->calls.count;
     case OP_AWAIT: return ins.a < n && ins.b < end;
@@ -144,7 +160,7 @@ static bool initialized_reads(const Function *fn, BytecodeLimits limits, Instruc
         }
         return true;
     }
-    case OP_BOOL: case OP_JUMP_FALSE: case OP_JUMP_TRUE: case OP_THROW: case OP_AWAIT:
+    case OP_BOOL: case OP_JUMP_FALSE: case OP_JUMP_TRUE: case OP_THROW: case OP_AWAIT: case OP_SWITCH:
         return bit(bits, ins.a);
     case OP_RETURN: return ins.a == NO_INDEX || bit(bits, ins.a);
     case OP_CALL: case OP_AWAIT_CALL: case OP_DEFER_CALL: {
@@ -279,6 +295,14 @@ static bool validate_dataflow(const Function *fn, BytecodeLimits limits, Diagnos
             continue;
         case OP_JUMP: case OP_JUMP_UNWIND:
             merge(&flow, ins.a, output);
+            continue;
+        case OP_SWITCH:
+            if (!ins.c) {
+                break;
+            }
+            for (uint32_t offset = 0; offset <= ins.c; ++offset) {
+                merge(&flow, ip + 1 + offset, output);
+            }
             continue;
         case OP_JUMP_FALSE: case OP_JUMP_TRUE: case OP_RANGE_START: case OP_RANGE_ADVANCE:
         case OP_ITER_NEXT: case OP_AWAIT:

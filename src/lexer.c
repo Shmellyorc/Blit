@@ -15,6 +15,7 @@ static const char *const token_names[] = {
     [TOK_FALSE] = "false", [TOK_NIL] = "nil", [TOK_AND] = "and", [TOK_OR] = "or",
     [TOK_NOT] = "not", [TOK_TRY] = "try", [TOK_CATCH] = "catch", [TOK_THROW] = "throw",
     [TOK_DEFER] = "defer", [TOK_AWAIT] = "await", [TOK_SIGNAL] = "signal",
+    [TOK_SWITCH] = "switch", [TOK_CASE] = "case",
     [TOK_LPAREN] = "(", [TOK_RPAREN] = ")",
     [TOK_LBRACKET] = "[", [TOK_RBRACKET] = "]", [TOK_LBRACE] = "{",
     [TOK_RBRACE] = "}", [TOK_COMMA] = ",", [TOK_DOT] = ".", [TOK_RANGE] = "..",
@@ -166,7 +167,7 @@ Token lexer_next(Lexer *lexer)
         }
         Token token = {TOK_NAME, {start, lexer->cursor}};
         Text word = token_text(lexer->source, token);
-        for (TokenKind kind = TOK_CONST; kind <= TOK_SIGNAL; ++kind) {
+        for (TokenKind kind = TOK_CONST; kind <= TOK_CASE; ++kind) {
             if (text_equal(word, text_from_cstr(token_name(kind)))) {
                 token.kind = kind;
                 break;

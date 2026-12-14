@@ -1,4 +1,4 @@
-#include "ast.h"
+#include "program.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -68,7 +68,29 @@ static void parse_invalid(const char *script, const char *code, size_t line, siz
     types_destroy(&types);
 }
 
-int main(void)
+static void switch_lowering(const char *path)
+{
+    Program program = {0};
+    Diagnostic diag = {0};
+    REQUIRE(program_load(&program, path, NULL, &diag));
+    REQUIRE(program_compile(&program, &diag));
+    const char *const names[] = {"classify", "action"};
+    const uint32_t widths[] = {6, 4};
+    for (size_t i = 0; i < sizeof names / sizeof *names; ++i) {
+        const Symbol *symbol = module_symbol(program.entry, text_from_cstr(names[i]));
+        REQUIRE(symbol && symbol->function != NO_INDEX);
+        const Function *fn = program.functions.data[symbol->function];
+        bool found = false;
+        for (size_t j = 0; j < fn->instructions.count; ++j) {
+            const Instruction *ins = &fn->instructions.data[j];
+            found |= ins->op == OP_SWITCH && ins->c == widths[i];
+        }
+        REQUIRE(found);
+    }
+    program_destroy(&program);
+}
+
+int main(int argc, char **argv)
 {
     parse_valid();
     parse_invalid("x := 2\nif true print(x) end", "BL1003", 2, 9);
@@ -78,5 +100,8 @@ int main(void)
     parse_invalid("print(\"\xc0\x80\")", "BL1001", 1, 8);
     parse_invalid("print('x')", "BL1002", 1, 7);
     parse_invalid("a := 2e+", "BL1002", 1, 6);
+    if (argc > 1) {
+        switch_lowering(argv[1]);
+    }
     return 0;
 }

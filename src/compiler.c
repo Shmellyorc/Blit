@@ -289,7 +289,7 @@ static bool same_constant(Value a, Value b)
     }
 }
 
-static Expr emit_constant(Compiler *c, Span span, uint32_t dst, Value value)
+static uint32_t constant_index(Compiler *c, Span span, Value value)
 {
     Values *constants = &c->program->constants;
     size_t index = 0;
@@ -299,14 +299,23 @@ static Expr emit_constant(Compiler *c, Span span, uint32_t dst, Value value)
     if (index == constants->count) {
         if (index >= NO_INDEX) {
             error(c, span, "BL2002", "program contains too many constants");
-            return expression_type(TYPE_INFER);
+            return NO_INDEX;
         }
         if (!VECTOR_PUSH(constants, value)) {
             error(c, span, "BL0001", "out of memory");
-            return expression_type(TYPE_INFER);
+            return NO_INDEX;
         }
     }
-    instruction(c, span, OP_CONST, dst, (uint32_t)index, 0);
+    return (uint32_t)index;
+}
+
+static Expr emit_constant(Compiler *c, Span span, uint32_t dst, Value value)
+{
+    uint32_t index = constant_index(c, span, value);
+    if (index == NO_INDEX) {
+        return expression_type(TYPE_INFER);
+    }
+    instruction(c, span, OP_CONST, dst, index, 0);
     Expr result = expression_type(value_type(value));
     result.constant = true;
     result.value = value;
@@ -1746,6 +1755,186 @@ static bool compile_if(Compiler *c, const Node *node)
     return !c->diag->code;
 }
 
+typedef struct {
+    Value value;
+    int64_t table_key;
+    uint32_t jump;
+    bool constant;
+} SwitchMatch;
+
+typedef struct {
+    SwitchMatch *data;
+    size_t count;
+    size_t capacity;
+} SwitchMatches;
+
+static bool switch_type(Type type)
+{
+    if (type == TYPE_ANY || type == TYPE_BOOL || type == TYPE_STRING ||
+        type_is_number(type) || type_base(type) == TYPE_ENUM) {
+        return true;
+    }
+    size_t count;
+    const NativeEnum *enums = native_enums(&count);
+    for (size_t i = 0; i < count; ++i) {
+        if (enums[i].type == type) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool switch_integer(Value value, Type type, int64_t *integer)
+{
+    if (type == TYPE_NUMBER) {
+        return value_as_integer(value, integer);
+    }
+    if (value.kind != VALUE_ENUM || value.as.enumeration.type != type) {
+        return false;
+    }
+    *integer = value.as.enumeration.integer;
+    return true;
+}
+
+static uint32_t switch_table(Compiler *c, Span span, uint32_t selector, uint32_t dispatch,
+                             SwitchMatches *matches)
+{
+    if (matches->count < 3) {
+        return 0;
+    }
+    Value base = matches->data[0].value;
+    Type type = base.kind == VALUE_ENUM ? base.as.enumeration.type : TYPE_NUMBER;
+    int64_t first = INT64_MAX, last = INT64_MIN;
+    for (size_t i = 0; i < matches->count; ++i) {
+        SwitchMatch *match = &matches->data[i];
+        if (!match->constant || !switch_integer(match->value, type, &match->table_key)) {
+            return 0;
+        }
+        int64_t key = match->table_key;
+        if (key <= first) {
+            first = key;
+            base = match->value;
+        }
+        if (key > last) {
+            last = key;
+        }
+    }
+    uint64_t distance = (uint64_t)last - (uint64_t)first;
+    if (distance >= SWITCH_TABLE_LIMIT || distance / 2 + 1 > matches->count) {
+        return 0;
+    }
+    uint32_t width = (uint32_t)distance + 1;
+    uint32_t constant = constant_index(c, span, base);
+    if (constant == NO_INDEX) {
+        return 0;
+    }
+    c->fn->instructions.count = dispatch;
+    c->fn->spans.count = dispatch;
+    instruction(c, span, OP_SWITCH, selector, constant, width);
+    for (uint32_t i = 0; i <= width; ++i) {
+        instruction(c, span, OP_JUMP, NO_INDEX, 0, 0);
+    }
+    for (size_t i = 0; i < matches->count; ++i) {
+        SwitchMatch *match = &matches->data[i];
+        match->jump = dispatch + 2 + (uint32_t)((uint64_t)match->table_key - (uint64_t)first);
+    }
+    return width;
+}
+
+static bool compile_switch_matches(Compiler *c, const Node *node, Expr selector, uint32_t slot,
+                                   SwitchMatches *matches)
+{
+    uint32_t scratch = reg(c, node->span);
+    for (const SwitchCase *arm = node->as.selection.cases; arm; arm = arm->next) {
+        for (const Node *value = arm->values; value; value = value->next) {
+            uint32_t start = next_ip(c);
+            Expr candidate = compile_expression(c, value, scratch);
+            c->next_reg = scratch + 1;
+            if (c->diag->code) {
+                return false;
+            }
+            if (!switch_type(candidate.type)) {
+                return error(c, value->span, "BL2001", "case requires a number, string, bool, or enum");
+            }
+            if (!static_compatible(selector.type, candidate.type)) {
+                return error(c, value->span, "BL2001", "case value has type %s, expected %s",
+                             types_name(&c->program->types, candidate.type),
+                             types_name(&c->program->types, selector.type));
+            }
+            bool constant = candidate.constant && next_ip(c) == start + 1 &&
+                            c->fn->instructions.data[start].op == OP_CONST;
+            for (size_t i = 0; constant && i < matches->count; ++i) {
+                if (matches->data[i].constant && value_equal(candidate.value, matches->data[i].value)) {
+                    return error(c, value->span, "BL2002", "duplicate constant switch case");
+                }
+            }
+            if (candidate.type == TYPE_ANY) {
+                instruction(c, value->span, OP_SWITCH, scratch, NO_INDEX, 0);
+            }
+            emit(c, value->span, OP_BINARY, scratch, slot, scratch, TOK_EQ);
+            uint32_t jump = instruction(c, value->span, OP_JUMP_TRUE, scratch, NO_INDEX, 0);
+            SwitchMatch match = {.value = candidate.value, .jump = jump, .constant = constant};
+            if (jump == NO_INDEX || !VECTOR_PUSH(matches, match)) {
+                return error(c, value->span, "BL0001", "cannot allocate switch branch");
+            }
+        }
+    }
+    return true;
+}
+
+static bool compile_switch(Compiler *c, const Node *node)
+{
+    const Node *value = node->as.selection.selector;
+    uint32_t mark = c->next_reg;
+    uint32_t slot = reg(c, value->span);
+    Expr selector = compile_expression(c, value, slot);
+    if (c->diag->code) {
+        return false;
+    }
+    if (!switch_type(selector.type)) {
+        return error(c, value->span, "BL2001", "switch requires a number, string, bool, or enum");
+    }
+    c->next_reg = slot + 1;
+    uint32_t dispatch = next_ip(c);
+    if (selector.type == TYPE_ANY) {
+        instruction(c, value->span, OP_SWITCH, slot, NO_INDEX, 0);
+    }
+    SwitchMatches matches = {0};
+    if (!compile_switch_matches(c, node, selector, slot, &matches)) {
+        free(matches.data);
+        return false;
+    }
+    uint32_t width = switch_table(c, value->span, slot, dispatch, &matches);
+    uint32_t otherwise = width ? dispatch + 1 : instruction(c, value->span, OP_JUMP, NO_INDEX, 0, 0);
+    c->next_reg = mark;
+    JumpPatch *done = NULL;
+    size_t match = 0;
+    for (const SwitchCase *arm = node->as.selection.cases; arm && !c->diag->code; arm = arm->next) {
+        uint32_t body = next_ip(c);
+        for (const Node *case_value = arm->values; case_value; case_value = case_value->next) {
+            patch(c, matches.data[match++].jump, body);
+        }
+        if (!compile_scope(c, arm->body) || !add_jump(c, arm->values->span, &done, OP_JUMP, 0)) {
+            break;
+        }
+    }
+    free(matches.data);
+    if (c->diag->code) {
+        return false;
+    }
+    uint32_t fallback = next_ip(c);
+    for (uint32_t i = 0; i <= width; ++i) {
+        if (c->fn->instructions.data[otherwise + i].a == NO_INDEX) {
+            patch(c, otherwise + i, fallback);
+        }
+    }
+    if (!compile_scope(c, node->as.selection.otherwise)) {
+        return false;
+    }
+    patch_jumps(c, done, next_ip(c));
+    return true;
+}
+
 static bool compile_range(Compiler *c, const Node *node)
 {
     RangeSite range = {.index = reg(c, node->span), .first = reg(c, node->span),
@@ -1965,6 +2154,7 @@ static bool compile_statements(Compiler *c, const Node *node, bool module_scope)
         case AST_THROW: ok = compile_throw(c, node); break;
         case AST_DEFER_CALL: case AST_DEFER_BLOCK: ok = compile_defer(c, node); break;
         case AST_IF: ok = compile_if(c, node); break;
+        case AST_SWITCH: ok = compile_switch(c, node); break;
         case AST_FOR: ok = compile_loop(c, node); break;
         case AST_BREAK: case AST_CONTINUE:
             if (!c->loop) {

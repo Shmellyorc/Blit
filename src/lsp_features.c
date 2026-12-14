@@ -444,7 +444,7 @@ static void completion(LanguageServer *server, const Program *program, const Sou
             for (uint32_t id = 0; id < NATIVE_MATH_DIV; ++id) {
                 complete(&list, natives[id].name, 3, types_name(&program->types, natives[id].result));
             }
-            for (TokenKind kind = TOK_CONST; kind <= TOK_SIGNAL; ++kind) {
+            for (TokenKind kind = TOK_CONST; kind <= TOK_CASE; ++kind) {
                 complete(&list, text_from_cstr(token_name(kind)), 14, NULL);
             }
         }

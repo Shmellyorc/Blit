@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Blit VERSION 0.1.0 LANGUAGES C)
+project(Blit VERSION 0.2.0 LANGUAGES C)
 if(VCPKG_TOOLCHAIN)
     # Static dependency targets can require the C++ link driver.
     enable_language(CXX)
@@ -395,7 +395,7 @@ if(BUILD_TESTING)
     add_executable(blit_frontend_tests tests/frontend.c)
     target_link_libraries(blit_frontend_tests PRIVATE blit_language)
     blit_c17(blit_frontend_tests)
-    add_test(NAME frontend COMMAND blit_frontend_tests)
+    add_test(NAME frontend COMMAND blit_frontend_tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/switch.bl")
 
     add_executable(blit_bytecode_tests tests/bytecode.c)
     target_link_libraries(blit_bytecode_tests PRIVATE blit_language)
@@ -511,7 +511,7 @@ if(BUILD_TESTING)
             timer timer_zero_repeat timer_manual_signal timer_callback_error
             system system_exit system_exit_task system_exit_cleanup system_exit_range system_bad_url
             system_dialog_unawaited system_dialog_virtual system_dialog_headless
-            window_headless window_bad_mode lifecycle_headless lifecycle_exit lifecycle_failure lifecycle_invalid
+            window_headless window_bad_mode lifecycle_headless lifecycle_exit lifecycle_failure lifecycle_invalid switch
             image image_stale image_bad_data camera camera_bad_size font font_bad_sheet palette physics physics_queries
             physics_joints physics_contacts physics_one_way physics_character input_headless animation tween tilemap tile_import pathfinding particles
             ui_layout ui_signals scene_layers scene_mutation scene_tasks net_roundtrip socket_transport

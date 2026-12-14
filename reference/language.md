@@ -34,6 +34,31 @@ callbacks and keeps window creation disabled.
 
 This reference covers implemented Blit syntax, types, control flow and memory behavior.
 
+## Switch statements
+
+`switch` evaluates its selector once. A `case` compares one or more
+comma-separated values using `==`. Comparisons run in written order until
+one matches. A matching body runs once, in its own lexical scope. The optional
+`else` body runs when none matches.
+
+```blit
+fn tile_material(tile : number) -> string
+    switch tile
+        case 1, 2, 3 then return "dirt"
+        case 4, 5 then return "stone"
+        else return "empty"
+    end
+end
+```
+
+Selectors and cases support numbers, strings, booleans and enum values. Case
+values must be compatible with the selector's type. Enum values must belong
+to the same enum. The compiler rejects duplicate constant values, including
+equal integer and decimal values. A dynamic value outside the supported types
+raises an error. `break` and `continue` continue to target
+the enclosing loop. Returning or throwing unwinds the case's defers just as
+it would from an `if` branch.
+
 ## Programs and bindings
 
 Run a `.bl` file with `blit path/to/file.bl`. An entry file executes its top-level statements in order after its dependencies. A function declaration makes its name available throughout the file. Variable initializers execute in their written order, and using a variable before initialization is an error.

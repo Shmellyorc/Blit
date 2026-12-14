@@ -13,6 +13,11 @@ The lexer recognizes UTF-8 source and records half-open byte spans. The parser b
 
 Before execution, bytecode validation checks instruction operands, branch targets, call and range metadata, source maps and register initialization across reachable paths. The VM keeps frames and registers on growable stacks and uses a shared constant pool. Its call limit is 1024 frames. The frontend diagnoses expression, block and import nesting beyond its supported depth of 128.
 
+Switch statements with a dense range of constant integers or enum values use
+a jump table. Sparse or nonconstant cases compare values in source order.
+The bytecode validator checks table bounds, jump targets and register state
+at every reachable branch.
+
 Run `blit --check path/to/file.bl` to check loading, syntax, static typing,
 entry callback signatures and bytecode without executing initialization or calls.
 The language server checks open files as modules so imported functions can use

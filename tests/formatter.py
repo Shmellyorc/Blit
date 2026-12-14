@@ -69,6 +69,11 @@ with tempfile.TemporaryDirectory() as folder:
     assert format_run("-", data=EXPECTED).stdout == EXPECTED
     assert format_run("-", data=b"\n \t\n").stdout == b""
     assert format_run("-", data=b"  // lone comment\r\n\r\n").stdout == b"// lone comment\n"
+    selection = b"switch  value\ncase 0,1 then\n// zero or one\nprint(value)\nelse\nprint(2)\nend\n"
+    formatted_selection = (b"switch value\n    case 0, 1 then\n        // zero or one\n"
+                           b"        print(value)\n    else\n        print(2)\nend\n")
+    assert format_run("-", data=selection).stdout == formatted_selection
+    assert format_run("-", data=formatted_selection).stdout == formatted_selection
     assert b"needs formatting" in format_run("--check", original, status=1).stderr
 
     formatted.write_bytes(EXPECTED)

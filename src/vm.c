@@ -9283,6 +9283,30 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
         case OP_JUMP:
             frame->ip = ins.a;
             break;
+        case OP_SWITCH: {
+            Value selector = read_value(vm, frame, ins.a);
+            Type type = value_type(selector);
+            if (selector.kind != VALUE_ENUM && type != TYPE_BOOL && type != TYPE_STRING && !type_is_number(type)) {
+                return vm_error(vm, frame, span, "BL5001", "switch requires a number, string, bool, or enum");
+            }
+            if (!ins.c) {
+                break;
+            }
+            // The first jump is the default, followed by consecutive values starting at base.
+            Value base = vm->program->constants.data[ins.b];
+            int64_t first = 0, key = 0;
+            bool comparable = base.kind == VALUE_ENUM ? selector.kind == VALUE_ENUM &&
+                base.as.enumeration.type == selector.as.enumeration.type :
+                value_as_integer(base, &first) && value_as_integer(selector, &key);
+            if (base.kind == VALUE_ENUM && comparable) {
+                first = base.as.enumeration.integer;
+                key = selector.as.enumeration.integer;
+            }
+            uint64_t offset = comparable && key >= first ? (uint64_t)key - (uint64_t)first : ins.c;
+            uint32_t entry = frame->ip + (offset < ins.c ? (uint32_t)offset + 1 : 0);
+            frame->ip = frame->fn->instructions.data[entry].a;
+            break;
+        }
         case OP_JUMP_UNWIND: {
             Frame origin = *frame;
             size_t count = frame->scope_base + 1 + ins.b;

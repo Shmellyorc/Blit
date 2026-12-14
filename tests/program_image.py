@@ -77,7 +77,7 @@ scene.clear()
     reproduced = command(PLAYER, "--virtual-time", "--bytecode", image)
     assert reproduced.stdout == baseline.stdout and not reproduced.stderr, reproduced
 
-    for filename in ("foundation", "closures", "coroutines", "packed_records", "signals", "convert"):
+    for filename in ("foundation", "closures", "coroutines", "packed_records", "signals", "convert", "switch"):
         entry = PROJECT / ("examples" if filename == "foundation" else "tests/scripts") / f"{filename}.bl"
         local = assetless / f"{filename}.blc"
         command(EMITTER, entry, local)
@@ -86,9 +86,11 @@ scene.clear()
         assert played.stdout == expected.stdout and not played.stderr, played
 
     corrupt = assetless / "bad.blc"
+    legacy = bytearray(raw)
+    struct.pack_into("<I", legacy, 8, 1)
     unsupported = bytearray(raw)
     struct.pack_into("<I", unsupported, 8, 1000)
-    for broken, fragment in ((raw[:-2], "checksum"), (check_crc(unsupported), "version"),
+    for broken, fragment in ((raw[:-2], "checksum"), (check_crc(legacy), "version"), (check_crc(unsupported), "version"),
                              (check_crc(raw[:50] + raw[-4:]), "table cannot fit"),
                              (check_crc(raw[:-5] + raw[-4:]), "truncated"),
                              (check_crc(raw[:-4] + b"extra" + raw[-4:]), "trailing")):
