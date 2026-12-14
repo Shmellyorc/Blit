@@ -2,9 +2,12 @@
 #include "date.h"
 #include "file_system.h"
 #include "game_value.h"
+#include "graphics.h"
+#include "image.h"
 #include "platform.h"
 #include "physics.h"
 #include "ui.h"
+#include "viewport.h"
 
 #define TEXT(literal) {literal, sizeof(literal) - 1}
 
@@ -287,7 +290,7 @@ static const ParameterInfo notify_parameters[] = {GAME_PARAMETER("until_focused"
 static const ParameterInfo window_create_parameters[] = {
     GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT),
     GAME_PARAMETER("title", TYPE_STRING), GAME_PARAMETER("logical_width", TYPE_INT),
-    GAME_PARAMETER("logical_height", TYPE_INT), GAME_PARAMETER("mode", TYPE_STRING),
+    GAME_PARAMETER("logical_height", TYPE_INT), GAME_PARAMETER("scale", TYPE_WINDOW_SCALE),
     GAME_PARAMETER("hidden", TYPE_BOOL), GAME_PARAMETER("resizable", TYPE_BOOL),
     GAME_PARAMETER("high_dpi", TYPE_BOOL), GAME_PARAMETER("vsync", TYPE_BOOL),
 };
@@ -295,7 +298,7 @@ static const ParameterInfo window_size_parameters[] = {
     GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT),
 };
 static const ParameterInfo window_viewport_parameters[] = {
-    GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT), GAME_PARAMETER("mode", TYPE_STRING),
+    GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT), GAME_PARAMETER("scale", TYPE_WINDOW_SCALE),
 };
 static const ParameterInfo window_position_parameters[] = {GAME_PARAMETER("position", TYPE_VEC2)};
 static const ParameterInfo window_title_parameters[] = {GAME_PARAMETER("title", TYPE_STRING)};
@@ -342,7 +345,7 @@ static const ParameterInfo image_save_parameters[] = {
     GAME_PARAMETER("quality", TYPE_INT), GAME_PARAMETER("lossless", TYPE_BOOL),
 };
 static const ParameterInfo image_encode_parameters[] = {
-    GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("format", TYPE_STRING),
+    GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("format", TYPE_IMAGE_FORMAT),
     GAME_PARAMETER("quality", TYPE_INT), GAME_PARAMETER("lossless", TYPE_BOOL),
 };
 static const ParameterInfo image_pixel_parameters[] = {
@@ -460,7 +463,7 @@ static const ParameterInfo clip_polygon_parameters[] = {
 };
 static const ParameterInfo clip_mask_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("scale", TYPE_VEC2),
-    GAME_PARAMETER("rotation", TYPE_FLOAT), GAME_PARAMETER("mode", TYPE_STRING), GAME_PARAMETER("opacity", TYPE_FLOAT),
+    GAME_PARAMETER("rotation", TYPE_FLOAT), GAME_PARAMETER("mode", TYPE_MASK_MODE), GAME_PARAMETER("opacity", TYPE_FLOAT),
     GAME_PARAMETER("key", TYPE_COLOR), GAME_PARAMETER("subtract", TYPE_BOOL), GAME_PARAMETER("linear", TYPE_BOOL),
 };
 static const ParameterInfo palette_swap_parameters[] = {
@@ -475,7 +478,7 @@ static const ParameterInfo palette_lerp_parameters[] = {
 static const ParameterInfo palette_quantize_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("palette", TYPE_ANY), GAME_PARAMETER("dither", TYPE_BOOL),
 };
-static const ParameterInfo blend_parameters[] = {GAME_PARAMETER("mode", TYPE_STRING)};
+static const ParameterInfo blend_parameters[] = {GAME_PARAMETER("mode", TYPE_BLEND_MODE)};
 static const ParameterInfo gradient_parameters[] = {
     GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("first", TYPE_COLOR), GAME_PARAMETER("second", TYPE_COLOR),
     GAME_PARAMETER("start", TYPE_VEC2), GAME_PARAMETER("finish", TYPE_VEC2),
@@ -961,7 +964,7 @@ static const ParameterInfo particles_seconds_parameters[] = {
 };
 static const ParameterInfo particles_style_parameters[] = {
     GAME_PARAMETER("emitter", TYPE_PARTICLE_EMITTER), GAME_PARAMETER("primitive", TYPE_STRING), GAME_PARAMETER("size", TYPE_VEC2),
-    GAME_PARAMETER("color", TYPE_COLOR), GAME_PARAMETER("blend", TYPE_STRING),
+    GAME_PARAMETER("color", TYPE_COLOR), GAME_PARAMETER("blend", TYPE_BLEND_MODE),
 };
 static const ParameterInfo particles_sprites_parameters[] = {
     GAME_PARAMETER("emitter", TYPE_PARTICLE_EMITTER), GAME_PARAMETER("sources", TYPE_ARRAY), GAME_PARAMETER("clip", TYPE_STRING),
@@ -1886,12 +1889,35 @@ const NativeEnum *native_enums(size_t *count)
         [PHYSICS_DISTANCE] = TEXT("DISTANCE"), [PHYSICS_HINGE] = TEXT("HINGE"),
         [PHYSICS_SLIDER] = TEXT("SLIDER"), [PHYSICS_WELD] = TEXT("WELD"),
     };
+    static const Text scales[VIEWPORT_MODE_COUNT] = {
+        [VIEWPORT_FIT] = TEXT("FIT"), [VIEWPORT_STRETCH] = TEXT("STRETCH"),
+        [VIEWPORT_PIXEL_PERFECT] = TEXT("PIXEL_PERFECT"), [VIEWPORT_NONE] = TEXT("NONE"),
+        [VIEWPORT_COVER] = TEXT("COVER"),
+    };
+    static const Text image_formats[IMAGE_FORMAT_COUNT] = {
+        [IMAGE_PNG] = TEXT("PNG"), [IMAGE_JPEG] = TEXT("JPEG"),
+        [IMAGE_BMP] = TEXT("BMP"), [IMAGE_WEBP] = TEXT("WEBP"),
+    };
+    static const Text blend_modes[BLEND_MODE_COUNT] = {
+        [BLEND_ALPHA] = TEXT("ALPHA"), [BLEND_SCREEN] = TEXT("SCREEN"), [BLEND_ERASE] = TEXT("ERASE"),
+        [BLEND_REPLACE] = TEXT("REPLACE"), [BLEND_MULTIPLY] = TEXT("MULTIPLY"), [BLEND_ADD] = TEXT("ADD"),
+        [BLEND_SUBTRACT] = TEXT("SUBTRACT"), [BLEND_DARKEN] = TEXT("DARKEN"), [BLEND_LIGHTEN] = TEXT("LIGHTEN"),
+        [BLEND_DIFFERENCE] = TEXT("DIFFERENCE"), [BLEND_OVERLAY] = TEXT("OVERLAY"),
+    };
+    static const Text mask_modes[MASK_MODE_COUNT] = {
+        [MASK_ALPHA] = TEXT("ALPHA"), [MASK_INVERSE] = TEXT("INVERSE"), [MASK_STENCIL] = TEXT("STENCIL"),
+        [MASK_COLOR] = TEXT("COLOR"),
+    };
     static const NativeEnum constants[] = {
         {NATIVE_FS_OPEN, TEXT("mode"), TYPE_FILE_MODE, modes, FILE_MODE_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("platform"), TYPE_PLATFORM_ID, platforms, HOST_PLATFORM_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("architecture"), TYPE_ARCHITECTURE_ID, architectures, HOST_ARCH_COUNT},
         {NATIVE_PHYSICS_WORLD, TEXT("body"), TYPE_PHYSICS_BODY_KIND, body_kinds, PHYSICS_BODY_KIND_COUNT},
         {NATIVE_PHYSICS_WORLD, TEXT("joint"), TYPE_PHYSICS_JOINT_KIND, joint_kinds, PHYSICS_JOINT_KIND_COUNT},
+        {NATIVE_WINDOW_CREATE, TEXT("scale"), TYPE_WINDOW_SCALE, scales, VIEWPORT_MODE_COUNT},
+        {NATIVE_IMAGE_CREATE, TEXT("format"), TYPE_IMAGE_FORMAT, image_formats, IMAGE_FORMAT_COUNT},
+        {NATIVE_BLIT_PUSH_RECT, TEXT("blend_mode"), TYPE_BLEND_MODE, blend_modes, BLEND_MODE_COUNT},
+        {NATIVE_BLIT_PUSH_RECT, TEXT("mask_mode"), TYPE_MASK_MODE, mask_modes, MASK_MODE_COUNT},
     };
     *count = sizeof constants / sizeof *constants;
     return constants;
@@ -1909,23 +1935,41 @@ const NativeEnum *native_enum(Type type)
     return NULL;
 }
 
-Type native_constant(const NativeLibrary *library, Text group, Text name, Value *result)
+const NativeLibrary *native_enum_library(const NativeEnum *enumeration)
 {
-    size_t count;
-    const NativeEnum *constants = native_enums(&count);
-    for (size_t i = 0; i < count; ++i) {
-        if (library->first == constants[i].start && text_equal(group, constants[i].group)) {
-            Type type = constants[i].type;
-            for (size_t j = 0; j < constants[i].count; ++j) {
-                if (text_equal(constants[i].names[j], name)) {
-                    *result = (Value){VALUE_ENUM, {.enumeration = {type, (int64_t)j}}};
-                    break;
-                }
-            }
-            return type;
+    for (size_t i = 0; i < sizeof libraries / sizeof *libraries; ++i) {
+        if (libraries[i].first == enumeration->start) {
+            return &libraries[i];
         }
     }
-    return TYPE_INFER;
+    return NULL;
+}
+
+const NativeEnum *native_enum_group(const NativeLibrary *library, Text group)
+{
+    size_t count;
+    const NativeEnum *enums = native_enums(&count);
+    for (size_t i = 0; i < count; ++i) {
+        if (library->first == enums[i].start && text_equal(group, enums[i].group)) {
+            return &enums[i];
+        }
+    }
+    return NULL;
+}
+
+Type native_constant(const NativeLibrary *library, Text group, Text name, Value *result)
+{
+    const NativeEnum *enumeration = native_enum_group(library, group);
+    if (!enumeration) {
+        return TYPE_INFER;
+    }
+    for (size_t i = 0; i < enumeration->count; ++i) {
+        if (text_equal(enumeration->names[i], name)) {
+            *result = (Value){VALUE_ENUM, {.enumeration = {enumeration->type, (int64_t)i}}};
+            break;
+        }
+    }
+    return enumeration->type;
 }
 
 static const NativeMember timer_members[] = {

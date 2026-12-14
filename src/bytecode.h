@@ -421,6 +421,8 @@ const NativeLibrary *native_library(Text name);
 const NativeLibrary *native_libraries(size_t *count);
 const NativeEnum *native_enums(size_t *count);
 const NativeEnum *native_enum(Type type);
+const NativeEnum *native_enum_group(const NativeLibrary *library, Text group);
+const NativeLibrary *native_enum_library(const NativeEnum *enumeration);
 Type native_constant(const NativeLibrary *library, Text group, Text name, Value *result);
 
 typedef enum { TIMER_FINISHED, TIMER_RUNNING, TIMER_DURATION, TIMER_REPEAT, TIMER_UNSCALED } TimerMember;

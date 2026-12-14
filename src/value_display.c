@@ -90,14 +90,11 @@ static bool enum_name(Display *display, Value value, bool nested)
     int64_t number = value.as.enumeration.integer;
     const NativeEnum *native = native_enum(type);
     if (native && number >= 0 && (uint64_t)number < native->count && native->names[number].length) {
-        size_t count;
-        const NativeLibrary *libraries = native_libraries(&count);
-        for (size_t i = 0; i < count; ++i) {
-            if (libraries[i].first == native->start) {
-                return emit(display, libraries[i].name) && literal(display, ".") &&
-                       emit(display, native->group) && literal(display, ".") &&
-                       emit(display, native->names[number]);
-            }
+        const NativeLibrary *library = native_enum_library(native);
+        if (library) {
+            return emit(display, library->name) && literal(display, ".") &&
+                   emit(display, native->group) && literal(display, ".") &&
+                   emit(display, native->names[number]);
         }
     }
     if (!identifier(display, text_from_cstr(types_name(&display->heap->types, type)), nested)) {

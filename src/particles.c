@@ -102,7 +102,7 @@ const char *particles_create(ParticleSystem *system, int64_t capacity, Vec2 posi
     emitter->capacity = (size_t)capacity;
     emitter->position = position;
     emitter->motion.lifetime = (Vec2){1, 1};
-    emitter->style = (ParticleStyle){PARTICLE_VISUAL_RECT, {1, 1}, UINT32_MAX, text_from_cstr("alpha")};
+    emitter->style = (ParticleStyle){PARTICLE_VISUAL_RECT, {1, 1}, UINT32_MAX, BLEND_ALPHA};
     emitter->random = random_seed(seed);
     emitter->automatic = automatic;
     emitter->unscaled = unscaled;
@@ -526,8 +526,8 @@ ParticleStyle particles_style(const ParticleEmitter *emitter)
 
 const char *particles_set_style(ParticleEmitter *emitter, ParticleStyle style)
 {
-    style.blend = graphics_blend_name(style.blend);
-    if (!style.blend.length || !(style.size.x >= 0 && style.size.y >= 0 && valid_position(style.size, 1e4))) {
+    if ((unsigned)style.blend >= BLEND_MODE_COUNT ||
+        !(style.size.x >= 0 && style.size.y >= 0 && valid_position(style.size, 1e4))) {
         return "particle drawing needs a supported blend and sizes in 0..10000";
     }
     if (style.primitive == PARTICLE_VISUAL_CIRCLE && style.size.x != style.size.y) {
@@ -713,7 +713,7 @@ const char *particles_draw(ParticleEmitter *emitter, Graphics *graphics, const C
     if (!graphics_target_size(graphics, &size)) {
         return "particle drawing requires a window or canvas target";
     }
-    Text previous = graphics_current_blend(graphics);
+    GpuBlend previous = graphics_current_blend(graphics);
     const char *failure = graphics_set_blend(graphics, emitter->style.blend);
     if (failure) {
         return failure;

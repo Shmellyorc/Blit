@@ -5,6 +5,7 @@
 
 #include "value.h"
 #include "image.h"
+#include "graphics.h"
 
 typedef struct {
     float x, y;
@@ -28,13 +29,6 @@ typedef struct {
     GpuTexture *texture;
     bool linear;
 } GpuDrawSource;
-
-/* Values at BLEND_REPLACE and above are also used by the fragment shader. */
-typedef enum {
-    BLEND_ALPHA = 0, BLEND_SCREEN = 1, BLEND_ERASE = 2, BLEND_REPLACE = 3,
-    BLEND_MULTIPLY = 4, BLEND_ADD = 5, BLEND_SUBTRACT = 6, BLEND_DARKEN = 7,
-    BLEND_LIGHTEN = 8, BLEND_DIFFERENCE = 9, BLEND_OVERLAY = 10,
-} GpuBlend;
 
 typedef struct {
     GpuTexture *clip;

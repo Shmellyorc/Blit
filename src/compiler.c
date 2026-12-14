@@ -140,6 +140,16 @@ static Type resolve_type(Program *program, const Module *module, Diagnostic *dia
                 (Span){reference->span.start, reference->span.start + reference->qualifier.length})) {
             return TYPE_INFER;
         }
+        const NativeEnum *enumeration = import && import->library ? native_enum_group(import->library, reference->name) : NULL;
+        if (enumeration) {
+            Span name = {reference->span.end - reference->name.length, reference->span.end};
+            if (program->analyze && !program_reference(program, diag, (SemanticReference){.source = &module->source,
+                .span = name, .name = reference->name, .type = enumeration->type,
+                .kind = SEMANTIC_TYPE, .callable = NO_INDEX})) {
+                return TYPE_INFER;
+            }
+            return enumeration->type;
+        }
         const Symbol *symbol = type_symbol(module, reference, import);
         if (symbol) {
             Span name = {reference->span.end - reference->name.length, reference->span.end};
@@ -1850,14 +1860,7 @@ static bool switch_type(Type type)
         type_is_number(type) || type_base(type) == TYPE_ENUM) {
         return true;
     }
-    size_t count;
-    const NativeEnum *enums = native_enums(&count);
-    for (size_t i = 0; i < count; ++i) {
-        if (enums[i].type == type) {
-            return true;
-        }
-    }
-    return false;
+    return native_enum(type) != NULL;
 }
 
 static bool switch_integer(Value value, Type type, int64_t *integer)

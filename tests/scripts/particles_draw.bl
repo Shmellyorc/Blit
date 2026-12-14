@@ -41,7 +41,7 @@ for i in 16 then
 end
 
 primitive := particles.create(3, vec2(12, 4), automatic = false)
-particles.style(primitive, "circle", size = vec2(4, 4), blend = "add")
+particles.style(primitive, "circle", size = vec2(4, 4), blend = blit.blend_mode.ADD)
 colors := [#ff0000, #00ff00, #0000ff]
 sizes := [1.5, 1, 0.5]
 positions := [0, 0.25, 1]
@@ -56,10 +56,10 @@ draw.target(surface)
 draw.clear(#000000)
 particles.draw(animated)
 assert(particles.drawn(animated) == 1)
-blit.blend("replace")
+blit.blend(blit.blend_mode.REPLACE)
 particles.draw(primitive)
 draw.pixel(vec2(12, 4), #00000000)
-blit.blend("alpha")
+blit.blend(blit.blend_mode.ALPHA)
 particles.draw(randomized)
 assert(particles.drawn(randomized) == 16)
 readback := canvas.to_image(surface)

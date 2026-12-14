@@ -34,6 +34,21 @@ stack trace. Fix leaks detected during normal exits and by `blit test`.
 discard the result still work. Replace any error handling for an unavailable
 operation with a check for `false`.
 
+## Graphics enum options
+
+Pass a `window.scale` enum to `window.create` and `window.set_viewport`.
+For example, replace `mode = "pixel_perfect"` with
+`scale = window.scale.PIXEL_PERFECT`.
+
+Pass an `image.format` enum to `image.encode`, for example
+`image.encode(texture, image.format.PNG)`. `image.save` continues to select
+the codec from the filename extension.
+
+Use `blit.blend_mode` for drawing and particle blending, for example
+`blit.blend(blit.blend_mode.ADD)` or
+`particles.style(emitter, blend = blit.blend_mode.ADD)`. Pass a
+`blit.mask_mode` value to `blit.push_mask`.
+
 ```blit
 import window
 

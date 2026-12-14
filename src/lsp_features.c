@@ -303,16 +303,12 @@ static void complete_members(Completion *list, const Program *program, const Mod
         const Import *target = module_import(module, qualifier);
         owner = target ? target->module : NULL;
         if (target && target->library) {
-            size_t count;
-            const NativeEnum *enums = native_enums(&count);
-            for (size_t i = 0; i < count; ++i) {
-                const NativeEnum *entry = &enums[i];
-                if (entry->start == target->library->first && text_equal(entry->group, name)) {
-                    for (size_t field = 0; field < entry->count; ++field) {
-                        complete(list, entry->names[field], 20, types_name(&program->types, entry->type));
-                    }
-                    return;
+            const NativeEnum *entry = native_enum_group(target->library, name);
+            if (entry) {
+                for (size_t field = 0; field < entry->count; ++field) {
+                    complete(list, entry->names[field], 20, types_name(&program->types, entry->type));
                 }
+                return;
             }
         }
     }

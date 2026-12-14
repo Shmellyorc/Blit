@@ -18,13 +18,13 @@ is in use. [SDL video driver selection](https://wiki.libsdl.org/SDL3/SDL_HINT_VI
 
 | Function | Behavior |
 | --- | --- |
-| `window.create(width : int, height : int, title = "Blit", logical_width = width, logical_height = height, mode = "fit", hidden = false, resizable = true, high_dpi = true, vsync = true) -> void` | Opens the window and creates its logical surface. Logical dimensions are positive and limited to 16,384 per axis, subject to the GPU's limits. |
+| `window.create(width : int, height : int, title = "Blit", logical_width = width, logical_height = height, scale = window.scale.FIT, hidden = false, resizable = true, high_dpi = true, vsync = true) -> void` | Opens the window and creates its logical surface. Logical dimensions are positive and limited to 16,384 per axis, subject to the GPU's limits. |
 | `window.is_open() -> bool`, `window.close() -> void` | Query or close the window. Closing an absent window is allowed. |
 | `window.poll() -> bool` | Processes native events in a manual loop and returns whether the window is open. During automatic frames it returns the current window state. |
 | `window.present() -> void` | Submits and displays the logical surface in a manual loop. The automatic loop presents after `draw()`. |
 | `window.size() -> vec2`, `window.pixel_size() -> vec2`, `window.logical_size() -> vec2` | Report OS window units, physical drawable pixels and logical surface pixels, respectively. |
 | `window.viewport() -> rect` | Returns the logical surface rectangle in drawable pixels, including any area clipped by the OS window. |
-| `window.set_viewport(width : int, height : int, mode = "fit") -> void` | Sets the logical dimensions and mode. A size change creates a new transparent logical surface. |
+| `window.set_viewport(width : int, height : int, scale = window.scale.FIT) -> void` | Sets the logical dimensions and scaling. A size change creates a new transparent logical surface. |
 | `window.to_logical(position : vec2) -> vec2`, `window.to_pixels(position : vec2) -> vec2` | Convert between drawable pixels and logical units. Positions outside the logical surface are preserved. |
 | `window.contains(position : vec2) -> bool` | Tests whether a drawable pixel position lies in the visible logical surface. The right and bottom edges are excluded. |
 | `window.mouse() -> vec2` | Converts the native pointer position from OS units to logical units using the current window and viewport. |
@@ -53,12 +53,14 @@ premultiplied RGBA. Low-alpha colors may round when read back as straight bytes.
 Sprites upload on first draw and after pixel edits. Earlier queued draws retain
 their pixel data. Linear filtering clamps within the selected source region.
 
-The five viewport modes are `fit` (uniform scale with the full surface visible),
-`stretch` (independent scales), `pixel_perfect` (largest whole-number scale that
-fits), `none` (one drawable pixel per logical pixel), and `cover` (uniform scale
-with the window filled). `pixel_perfect` uses fractional fit if either drawable
-dimension is smaller than the logical surface. `none` and `cover` can crop
-edges. `none` and `pixel_perfect` use nearest sampling. The other modes use linear sampling.
+The five viewport scaling choices are `window.scale.FIT` (uniform scale with
+the full surface visible), `window.scale.STRETCH` (independent axis scales),
+`window.scale.PIXEL_PERFECT` (largest whole-number scale that fits),
+`window.scale.NONE` (one drawable pixel per logical pixel), and
+`window.scale.COVER` (uniform scale with the window filled).
+`PIXEL_PERFECT` uses fractional fit if either drawable dimension is smaller
+than the logical surface. `NONE` and `COVER` can crop edges. `NONE` and
+`PIXEL_PERFECT` use nearest sampling. The other modes use linear sampling.
 
 See [the window example](../examples/window.bl) for the automatic loop.
 
@@ -170,15 +172,16 @@ stack. Resizing a target resets its stack.
 | `blit.push_rect(bounds, feather = 0, subtract = false)` | Intersects the active clip with a rectangle. |
 | `blit.push_circle(center, radius, feather = 0, subtract = false)` | Intersects with a circle. |
 | `blit.push_polygon(points, feather = 0, subtract = false)` | Intersects with a polygon of 3 through 512 points. The even-odd fill rule supports concave polygons. |
-| `blit.push_mask(source, position, scale = vec2(1, 1), rotation = 0, mode = "alpha", opacity = 1, key = #ffffffff, subtract = false, linear = true)` | Intersects with a snapshot of an image or canvas. Position anchors the source's top-left corner and rotation turns clockwise in degrees around that anchor. Scale can reflect either axis. |
+| `blit.push_mask(source, position, scale = vec2(1, 1), rotation = 0, mode = blit.mask_mode.ALPHA, opacity = 1, key = #ffffffff, subtract = false, linear = true)` | Intersects with a snapshot of an image or canvas. Position anchors the source's top-left corner and rotation turns clockwise in degrees around that anchor. Scale can reflect either axis. |
 | `blit.pop_clip()` | Removes the top layer and restores the previous coverage. An empty stack raises an error. |
 | `blit.clear_clips()` | Removes all layers from the active target. |
 
 Positive feather widths soften geometry on both sides of the boundary, in
 logical pixels. Set `subtract` to remove the specified coverage from the
-previous layer. Mask modes are `"alpha"` for fractional alpha, `"inverse"` for
-one minus alpha, `"stencil"` for an alpha threshold of 0.5, and `"color"` for
-exact RGBA matches to `key`. Color masks sample the nearest pixel. Other modes
+previous layer. Use `blit.mask_mode.ALPHA` for fractional alpha,
+`blit.mask_mode.INVERSE` for one minus alpha, `blit.mask_mode.STENCIL` for an
+alpha threshold of 0.5, and `blit.mask_mode.COLOR` for exact RGBA matches to
+`key`. Color masks sample the nearest pixel. Other modes
 support optional bilinear sampling. Set opacity to a value from zero through
 one to scale coverage. Canvas snapshots include all drawing submitted before
 the push. Both kinds of snapshot survive changes to or release of the source.
@@ -202,22 +205,22 @@ when they already fit. Explicit palette ties select the earliest entry.
 
 ## Blend modes
 
-`blit.blend(mode)` sets how subsequent drawing combines with the active
-target's pixels. Each target starts in `"alpha"` mode and keeps its own mode
+`blit.blend(mode : blit.blend_mode)` sets how subsequent drawing combines with the active
+target's pixels. Each target starts in `blit.blend_mode.ALPHA` and keeps its own mode
 across target changes. Changing blend mode preserves the order of queued work.
 
 | Mode | Behavior |
 | --- | --- |
-| `"alpha"` | Premultiplied source-over compositing for ordinary drawing. |
-| `"screen"` | Inverts the product of the inverse colors where both are visible. |
-| `"erase"` | Reduces destination coverage by the source alpha. |
-| `"replace"` | Replaces destination RGBA, including with transparent pixels. At partially clipped pixels, coverage interpolates between source and destination. |
-| `"multiply"` | Multiplies the colors where both are visible. |
-| `"add"` | Adds the colors, saturating at white. |
-| `"subtract"` | Subtracts source color from destination color, saturating at black. |
-| `"darken"`, `"lighten"` | Select the lesser or greater value of each color channel. |
-| `"difference"` | Uses each channel's absolute difference. |
-| `"overlay"` | Multiplies darker destination channels and screens lighter ones. |
+| `blit.blend_mode.ALPHA` | Premultiplied source-over compositing for ordinary drawing. |
+| `blit.blend_mode.SCREEN` | Inverts the product of the inverse colors where both are visible. |
+| `blit.blend_mode.ERASE` | Reduces destination coverage by the source alpha. |
+| `blit.blend_mode.REPLACE` | Replaces destination RGBA, including with transparent pixels. At partially clipped pixels, coverage interpolates between source and destination. |
+| `blit.blend_mode.MULTIPLY` | Multiplies the colors where both are visible. |
+| `blit.blend_mode.ADD` | Adds the colors, saturating at white. |
+| `blit.blend_mode.SUBTRACT` | Subtracts source color from destination color, saturating at black. |
+| `blit.blend_mode.DARKEN`, `blit.blend_mode.LIGHTEN` | Select the lesser or greater value of each color channel. |
+| `blit.blend_mode.DIFFERENCE` | Uses each channel's absolute difference. |
+| `blit.blend_mode.OVERLAY` | Multiplies darker destination channels and screens lighter ones. |
 
 The color blend modes use source-over coverage. Alpha, screen and erase
 can batch across draws. The other modes copy each draw's affected region
@@ -284,7 +287,7 @@ storage. A slice remains valid after its source handle is released.
 | --- | --- |
 | `image.create(width : int, height : int, color = #00000000) -> image` | Creates an image filled with a color. |
 | `image.load(path : string) -> image`, `image.decode(bytes : array[byte]) -> image` | Decode PNG, JPEG, BMP or WebP. Loading uses the project VFS and accepts files inside mounted archives. |
-| `image.save(image, path : string, quality = 90, lossless = true) -> void`, `image.encode(image, format : string, quality = 90, lossless = true) -> array[byte]` | Encode PNG, JPEG, BMP or WebP. Saving selects the codec from the extension and replaces the file after successful encoding. Quality is 1 through 100 and applies to JPEG and WebP. The lossless option selects the WebP mode. JPEG stores opaque RGB. |
+| `image.save(image, path : string, quality = 90, lossless = true) -> void`, `image.encode(image, format : image.format, quality = 90, lossless = true) -> array[byte]` | Encode using `image.format.PNG`, `image.format.JPEG`, `image.format.BMP` or `image.format.WEBP`. Saving selects the codec from the extension and replaces the file after successful encoding. Quality is 1 through 100 and applies to JPEG and WebP. The lossless option selects the WebP mode. JPEG stores opaque RGB. |
 | `image.copy(image) -> image`, `image.size(image) -> vec2` | Create an independent editable handle or query its width and height. |
 | `image.from_pixels(width : int, height : int, pixels : array[byte]) -> image`, `image.pixels(image) -> array[byte]` | Copy packed straight RGBA in top-to-bottom row order. The resulting image or byte array owns its data. |
 | `image.get_pixel(image, x : int, y : int) -> color`, `image.set_pixel(image, x : int, y : int, color : color) -> void` | Read or write exactly one zero-based pixel. |
@@ -785,7 +788,7 @@ and emitters. Deep copies of owners containing an emitter are unsupported.
 
 | Visual function | Behavior |
 | --- | --- |
-| `particles.style(emitter, primitive, size, color, blend)` | Sets supplied options only. Primitives are `"rect"` and `"circle"`. Size gives primitive dimensions in pixels, or scale multipliers for sprites. Circle dimensions must match. Defaults are a 1-by-1 white rectangle and alpha blending. |
+| `particles.style(emitter, primitive, size, color, blend : blit.blend_mode)` | Sets supplied options only. Primitives are `"rect"` and `"circle"`. Size gives primitive dimensions in pixels, or scale multipliers for sprites. Circle dimensions must match. Defaults are a 1-by-1 white rectangle and alpha blending. |
 | `particles.sprites(emitter, sources, clip = "")` | Sets up to 256 randomly selected visual choices. Supply full images, image slices, or animation definitions. Each animated particle samples its clip using its own age. An empty clip name selects each definition's first clip. Pass an empty source array to return to primitives. |
 | `particles.curve(emitter, sizes, colors, positions)` | Copies optional parallel arrays of up to 64 stops. Sizes multiply the style size, colors multiply the style tint and stops interpolate linearly. Omit positions for evenly spaced stops, otherwise provide increasing values from zero to one. With one stop, use position zero. Call with only the emitter to clear the curve. |
 | `particles.collision(emitter, bounds = nil, mode, restitution = 1)` | Optionally contains particles inside a rectangle. With a rectangle the default mode is `"bounce"`. Use `"kill"` to remove a particle that exits, including a trajectory that crosses and returns within one update. Bounds for local emitters are relative to the emitter. Pass nil or `"off"` to disable collisions. Restitution is in 0..1. |

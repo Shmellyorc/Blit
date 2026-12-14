@@ -68,7 +68,22 @@ image.save(raster, "copy.bmp")
 bmp := image.load("copy.bmp")
 assert(image.get_pixel(bmp, 3, 2) == #22448880)
 free(bmp)
-encoded := image.encode(raster, "webp")
+formats := [image.format.PNG, image.format.JPEG, image.format.BMP]
+for format in formats then
+    conversion := image.encode(raster, format)
+    converted := image.decode(conversion)
+    assert(image.size(converted) == vec2(4, 3))
+    if format == image.format.JPEG then
+        assert(image.get_pixel(converted, 3, 2).a == 255)
+    else
+        assert(image.get_pixel(converted, 3, 2) == #22448880)
+    end
+    free(converted)
+    free(conversion)
+end
+free(formats)
+format : image.format = image.format.WEBP
+encoded := image.encode(raster, format)
 again := image.decode(encoded)
 assert(image.get_pixel(again, 3, 2) == #22448880)
 free(again)

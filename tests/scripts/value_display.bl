@@ -1,13 +1,24 @@
 import binary
 import date
+import image
 import physics as collisions
 import time
+import window
 
 state := enum { WAITING = -4, READY, ALIAS = -3 }
 assert("{state.ALIAS}" == "state.READY")
 assert(convert(state.READY, "int") == -3)
 assert(convert(state.READY, "string") == "-3")
 assert("{collisions.body.DYNAMIC}" == "physics.body.DYNAMIC")
+choices : dict[window.scale, image.format] = {}
+choices[window.scale.PIXEL_PERFECT] = image.format.PNG
+assert("{choices}" == "\{window.scale.PIXEL_PERFECT: image.format.PNG\}")
+settings := binary.encode(choices)
+restored := binary.decode(settings)
+assert(type(restored) == "dict[window_scale, image_format]" and restored[window.scale.PIXEL_PERFECT] == image.format.PNG)
+free(restored)
+free(settings)
+free(choices)
 
 try
     throw "unexpected {state.WAITING}"

@@ -2186,6 +2186,7 @@ static bool window_create(Vm *vm, const Frame *frame, const Slot *args)
         return runtime_error(vm, frame, "out of memory initializing window input");
     }
     WindowConfig config = {
+        .mode = args[5].bound ? (ViewportMode)args[5].value.as.enumeration.integer : VIEWPORT_FIT,
         .hidden = args[6].bound && args[6].value.as.boolean,
         .resizable = !args[7].bound || args[7].value.as.boolean,
         .high_dpi = !args[8].bound || args[8].value.as.boolean,
@@ -2195,9 +2196,6 @@ static bool window_create(Vm *vm, const Frame *frame, const Slot *args)
         !nonnegative_int_pair((Slot[]){args[3].bound ? args[3] : args[0], args[4].bound ? args[4] : args[1]},
                           &config.logical_width, &config.logical_height)) {
         return runtime_error(vm, frame, "window dimensions exceed the supported range");
-    }
-    if (args[5].bound && !viewport_mode(value_string_text(args[5].value), &config.mode)) {
-        return runtime_error(vm, frame, "unrecognized viewport mode");
     }
     char *title = window_title_text(args[2]);
     if (!title) {
@@ -2330,10 +2328,7 @@ static bool native_window(Vm *vm, const Frame *frame, NativeId operation, const 
             return runtime_error(vm, frame, "window dimensions exceed the supported range");
         }
         if (operation == NATIVE_WINDOW_SET_VIEWPORT) {
-            ViewportMode mode = VIEWPORT_FIT;
-            if (args[2].bound && !viewport_mode(value_string_text(args[2].value), &mode)) {
-                return runtime_error(vm, frame, "unrecognized viewport mode");
-            }
+            ViewportMode mode = args[2].bound ? (ViewportMode)args[2].value.as.enumeration.integer : VIEWPORT_FIT;
             failure = graphics_set_viewport(graphics, width, height, mode);
         } else if (operation == NATIVE_WINDOW_RESIZE) {
             failure = graphics_resize(graphics, width, height);
@@ -2575,10 +2570,10 @@ static bool image_emit(Vm *vm, const Frame *frame, NativeId operation, Image *im
     if (quality < 1 || quality > 100) {
         return image_failure(vm, frame, operation, "image quality must be within 1..100");
     }
-    Text extension = value_string_text(args[1].value);
+    ImageFormat format;
     char *path = NULL;
     if (operation == NATIVE_IMAGE_SAVE) {
-        const char *failure = path_project(vm->program->root, extension, &path);
+        const char *failure = path_project(vm->program->root, value_string_text(args[1].value), &path);
         if (failure) {
             return image_failure(vm, frame, operation, failure);
         }
@@ -2587,12 +2582,12 @@ static bool image_emit(Vm *vm, const Frame *frame, NativeId operation, Image *im
             free(path);
             return false;
         }
-        extension = path_extension(path);
-    }
-    ImageFormat format;
-    if (!image_format(extension, &format)) {
-        free(path);
-        return image_failure(vm, frame, operation, "expected PNG, JPEG, BMP, or WebP format");
+        if (!image_format(path_extension(path), &format)) {
+            free(path);
+            return image_failure(vm, frame, operation, "expected PNG, JPEG, BMP, or WebP format");
+        }
+    } else {
+        format = (ImageFormat)args[1].value.as.enumeration.integer;
     }
     FileBytes bytes;
     const char *failure = image_encode(image, format, (int)quality, !args[3].bound || args[3].value.as.boolean, &bytes);
@@ -3219,13 +3214,11 @@ static bool native_blit(Vm *vm, const Frame *frame, NativeId operation, const Sl
         spec.center = args[1].value.as.vec2;
         spec.scale = args[2].bound ? args[2].value.as.vec2 : (Vec2){1, 1};
         spec.rotation = args[3].bound ? args[3].value.as.decimal : 0;
+        spec.mode = args[4].bound ? (MaskMode)args[4].value.as.enumeration.integer : MASK_ALPHA;
         spec.opacity = args[5].bound ? args[5].value.as.decimal : 1;
         spec.key = args[6].bound ? args[6].value.as.color : UINT32_MAX;
         spec.subtract = args[7].bound && args[7].value.as.boolean;
         spec.linear = !args[8].bound || args[8].value.as.boolean;
-        if (args[4].bound && !mask_mode(value_string_text(args[4].value), &spec.mode)) {
-            return runtime_error(vm, frame, "blit.push_mask mode must be alpha, inverse, stencil, or color");
-        }
         Image *source;
         if (args[0].value.kind == VALUE_IMAGE) {
             if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[0].value, &source))) {
@@ -5885,7 +5878,7 @@ static const char *native_particles_style(ParticleEmitter *emitter, const Slot *
         style.color = args[3].value.as.color;
     }
     if (args[4].bound) {
-        style.blend = value_string_text(args[4].value);
+        style.blend = (GpuBlend)args[4].value.as.enumeration.integer;
     }
     return particles_set_style(emitter, style);
 }
@@ -8135,7 +8128,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_palette(vm, frame, id, args, result);
     }
     if (id == NATIVE_BLIT_BLEND) {
-        const char *failure = graphics_set_blend(vm->graphics, value_string_text(args[0].value));
+        const char *failure = graphics_set_blend(vm->graphics, (GpuBlend)args[0].value.as.enumeration.integer);
         return !failure || vm_error(vm, frame, span, "BL5001", "blit.blend: %s", failure);
     }
     if (id >= NATIVE_BLIT_GRADIENT && id <= NATIVE_BLIT_MESH) {

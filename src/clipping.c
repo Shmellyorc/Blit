@@ -9,18 +9,6 @@ typedef struct {
     double sine;
 } ClipGeometry;
 
-bool mask_mode(Text text, MaskMode *mode)
-{
-    static const char *const names[] = {"alpha", "inverse", "stencil", "color"};
-    for (size_t i = 0; i < sizeof names / sizeof names[0]; ++i) {
-        if (text_equal(text, text_from_cstr(names[i]))) {
-            *mode = (MaskMode)i;
-            return true;
-        }
-    }
-    return false;
-}
-
 static bool valid_point(Vec2 point)
 {
     return fabs(point.x) <= 1e9 && fabs(point.y) <= 1e9;

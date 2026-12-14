@@ -17,7 +17,7 @@ static const char starter[] =
     "player := vec2(240, 135)\n"
     "\n"
     "fn enter()\n"
-    "    window.create(960, 540, \"Blit Game\", 480, 270, \"fit\")\n"
+    "    window.create(960, 540, \"Blit Game\", 480, 270, window.scale.FIT)\n"
     "    window.set_fps_cap(60)\n"
     "end\n"
     "\n"

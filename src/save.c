@@ -16,7 +16,7 @@ typedef enum {
     FIELD_ANY = 1, FIELD_NIL, FIELD_BOOL, FIELD_STRING, FIELD_NUMBER, FIELD_BYTE, FIELD_SHORT,
     FIELD_INT, FIELD_FLOAT, FIELD_VEC2, FIELD_RECT, FIELD_COLOR, FIELD_ARRAY, FIELD_DICT,
     FIELD_TYPED_ARRAY, FIELD_TYPED_DICT, FIELD_RECORD, FIELD_ENUM, FIELD_FILE_MODE,
-    FIELD_PLATFORM_ID, FIELD_ARCHITECTURE_ID, FIELD_PHYSICS_BODY_KIND, FIELD_PHYSICS_JOINT_KIND,
+    FIELD_PLATFORM_ID, FIELD_ARCHITECTURE_ID, FIELD_PHYSICS_BODY_KIND, FIELD_PHYSICS_JOINT_KIND, FIELD_NATIVE_ENUM,
 } FieldTag;
 
 typedef enum {
@@ -176,6 +176,12 @@ static bool write_type(SaveWriter *writer, Type type, unsigned depth)
         return write_word(writer, 1, base == TYPE_ARRAY ? FIELD_TYPED_ARRAY : FIELD_TYPED_DICT) &&
                (base == TYPE_ARRAY || write_type(writer, types_key(types, type), depth + 1)) &&
                write_type(writer, types_element(types, type), depth + 1);
+    }
+    const NativeEnum *enumeration = native_enum(type);
+    const NativeLibrary *library = enumeration ? native_enum_library(enumeration) : NULL;
+    if (library) {
+        return write_word(writer, 1, FIELD_NATIVE_ENUM) && write_text(writer, library->name) &&
+               write_text(writer, enumeration->group);
     }
     return save_error(writer, "resource or function type cannot be encoded in a native save");
 }
@@ -413,9 +419,7 @@ static Type load_nominal(SaveReader *reader, FieldTag kind)
 static bool key_type(Type type)
 {
     return type == TYPE_ANY || type == TYPE_NIL || type == TYPE_BOOL || type == TYPE_STRING ||
-           type_is_number(type) || type == TYPE_FILE_MODE || type == TYPE_PLATFORM_ID ||
-           type == TYPE_ARCHITECTURE_ID || type == TYPE_PHYSICS_BODY_KIND || type == TYPE_PHYSICS_JOINT_KIND ||
-           type_base(type) == TYPE_ENUM;
+           type_is_number(type) || type_base(type) == TYPE_ENUM || native_enum(type) != NULL;
 }
 
 static Type load_type(SaveReader *reader, unsigned depth)
@@ -433,6 +437,18 @@ static Type load_type(SaveReader *reader, unsigned depth)
     }
     if (tag == FIELD_RECORD || tag == FIELD_ENUM) {
         return load_nominal(reader, (FieldTag)tag);
+    }
+    if (tag == FIELD_NATIVE_ENUM) {
+        Text name, group;
+        if (!load_text(reader, &name) || !load_text(reader, &group)) {
+            return TYPE_INFER;
+        }
+        const NativeLibrary *library = native_library(name);
+        const NativeEnum *enumeration = library ? native_enum_group(library, group) : NULL;
+        if (!enumeration) {
+            load_error(reader, "native save refers to an unknown standard library enum");
+        }
+        return enumeration ? enumeration->type : TYPE_INFER;
     }
     if (tag != FIELD_TYPED_ARRAY && tag != FIELD_TYPED_DICT) {
         load_error(reader, "unknown type tag in native save");

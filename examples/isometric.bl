@@ -111,7 +111,7 @@ fn enter()
     smoke = count(arguments) > 0 and arguments[0] == "--smoke"
     free(arguments)
     build_town()
-    particles.style(light, "circle", size = vec2(2, 2), color = #f9d48d, blend = "add")
+    particles.style(light, "circle", size = vec2(2, 2), color = #f9d48d, blend = blit.blend_mode.ADD)
     particles.motion(light, lifetime = vec2(0.21, 0.5), speed = vec2(25, 65),
         spread = 360, acceleration = vec2(0, 42))
     colors := [#fff1c7, #ffffff00]

@@ -2,21 +2,6 @@
 
 #include <math.h>
 
-bool viewport_mode(Text name, ViewportMode *result)
-{
-    static const char *const names[VIEWPORT_MODE_COUNT] = {
-        [VIEWPORT_FIT] = "fit", [VIEWPORT_STRETCH] = "stretch", [VIEWPORT_PIXEL_PERFECT] = "pixel_perfect",
-        [VIEWPORT_NONE] = "none", [VIEWPORT_COVER] = "cover",
-    };
-    for (size_t i = 0; i < VIEWPORT_MODE_COUNT; ++i) {
-        if (text_equal(name, text_from_cstr(names[i]))) {
-            *result = (ViewportMode)i;
-            return true;
-        }
-    }
-    return false;
-}
-
 bool viewport_set(Viewport *viewport, int logical_width, int logical_height, int pixel_width, int pixel_height,
                   ViewportMode mode)
 {

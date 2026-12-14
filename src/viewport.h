@@ -16,7 +16,6 @@ typedef struct {
     int logical_height;
 } Viewport;
 
-bool viewport_mode(Text name, ViewportMode *result);
 bool viewport_set(Viewport *viewport, int logical_width, int logical_height, int pixel_width, int pixel_height,
                   ViewportMode mode);
 Vec2 viewport_to_pixels(const Viewport *viewport, Vec2 point);

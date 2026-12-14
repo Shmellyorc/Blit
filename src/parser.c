@@ -93,7 +93,7 @@ static Type parse_type_inner(Parser *parser, bool function_result, unsigned dept
         return TYPE_INFER;
     }
     Text name = spelling(parser, token);
-    for (Type type = TYPE_ANY; type < TYPE_BUILTIN_COUNT; ++type) {
+    for (Type type = TYPE_ANY; parser->next.kind != TOK_DOT && type < TYPE_BUILTIN_COUNT; ++type) {
         if (type != TYPE_ENUM && text_equal(name, text_from_cstr(type_name(type))) &&
             (function_result || type != TYPE_VOID)) {
             advance(parser);

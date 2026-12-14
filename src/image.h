@@ -6,7 +6,7 @@
 enum { IMAGE_FILE_LIMIT = 128 * 1024 * 1024 };
 
 typedef enum {
-    IMAGE_PNG, IMAGE_JPEG, IMAGE_BMP, IMAGE_WEBP,
+    IMAGE_PNG, IMAGE_JPEG, IMAGE_BMP, IMAGE_WEBP, IMAGE_FORMAT_COUNT,
 } ImageFormat;
 
 typedef struct Image Image;

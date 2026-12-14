@@ -3,7 +3,7 @@ import draw
 import image
 import time
 
-window.create(120, 80, "Manual", 60, 30, "fit", hidden = true)
+window.create(120, 80, "Manual", 60, 30, window.scale.FIT, hidden = true)
 assert(window.poll())
 assert(not window.set_monitor(-1) and not window.set_monitor(9223372036854775807))
 assert(window.is_open())
@@ -18,7 +18,7 @@ window.set_minimum_size(40, 40)
 window.set_maximum_size(1000, 1000)
 window.resize(125, 85)
 window.set_title("Manual 窓")
-window.set_viewport(35, 16, "cover")
+window.set_viewport(35, 16, scale = window.scale.COVER)
 window.set_letterbox(#228866)
 window.set_fps_cap(120)
 draw.clear(#3377aaff)

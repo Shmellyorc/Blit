@@ -17,9 +17,7 @@ static bool near(double first, double second)
 int main(void)
 {
     Viewport view;
-    ViewportMode mode;
-    CHECK(viewport_mode(text_from_cstr("pixel_perfect"), &mode) && mode == VIEWPORT_PIXEL_PERFECT);
-    CHECK(!viewport_mode(text_from_cstr("2x"), &mode));
+    CHECK(!viewport_set(&view, 320, 180, 1280, 1000, VIEWPORT_MODE_COUNT));
     CHECK(viewport_set(&view, 320, 180, 1280, 1000, VIEWPORT_FIT));
     CHECK(view.frame.y == 140 && view.frame.height == 720 && view.scale.x == 4);
     CHECK(!viewport_contains(&view, (Vec2){128, 139.9}) && viewport_contains(&view, (Vec2){128, 140}));

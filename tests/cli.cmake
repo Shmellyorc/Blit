@@ -148,9 +148,11 @@ draw.clear(#fff000)]=])
     set(expected_status 1)
     set(error_fragment "draw.clear: no window is open")
 elseif(CASE STREQUAL "window_bad_mode")
-    set(src [=[import window window.create(100, 100, mode = "2x")]=])
+    set(src [=[import window
+scale : any = "2x"
+window.create(100, 100, scale = scale)]=])
     set(expected_status 1)
-    set(error_fragment "unrecognized viewport mode")
+    set(error_fragment "expected window_scale, got string")
 elseif(CASE STREQUAL "lifecycle_headless")
     set(entry "${ROOT}/tests/scripts/lifecycle_headless.bl")
     set(args --virtual-time --root "${ROOT}/tests")

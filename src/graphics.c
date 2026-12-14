@@ -1012,33 +1012,10 @@ const char *graphics_clear_clips(Graphics *graphics)
     return failure;
 }
 
-static const char *const blend_names[] = {
-    [BLEND_ALPHA] = "alpha", [BLEND_SCREEN] = "screen", [BLEND_ERASE] = "erase", [BLEND_REPLACE] = "replace",
-    [BLEND_MULTIPLY] = "multiply", [BLEND_ADD] = "add", [BLEND_SUBTRACT] = "subtract", [BLEND_DARKEN] = "darken",
-    [BLEND_LIGHTEN] = "lighten", [BLEND_DIFFERENCE] = "difference", [BLEND_OVERLAY] = "overlay",
-};
-
-static size_t blend_index(Text name)
-{
-    size_t count = sizeof blend_names / sizeof *blend_names;
-    for (size_t i = 0; i < count; ++i) {
-        if (text_equal(text_from_cstr(blend_names[i]), name)) {
-            return i;
-        }
-    }
-    return count;
-}
-
-Text graphics_blend_name(Text name)
-{
-    size_t index = blend_index(name);
-    return index < sizeof blend_names / sizeof *blend_names ? text_from_cstr(blend_names[index]) : (Text){0};
-}
-
-Text graphics_current_blend(Graphics *graphics)
+GpuBlend graphics_current_blend(Graphics *graphics)
 {
     const RenderSurface *surface = drawing_surface(graphics);
-    return surface ? text_from_cstr(blend_names[surface->blend]) : (Text){0};
+    return surface ? surface->blend : BLEND_ALPHA;
 }
 
 bool graphics_scissor(Graphics *graphics, Rect *bounds)
@@ -1088,22 +1065,21 @@ const char *graphics_set_scissor(Graphics *graphics, const Rect *bounds)
     return failure;
 }
 
-const char *graphics_set_blend(Graphics *graphics, Text name)
+const char *graphics_set_blend(Graphics *graphics, GpuBlend mode)
 {
     RenderSurface *surface = drawing_surface(graphics);
     if (!surface) {
         return no_window;
     }
-    size_t index = blend_index(name);
-    if (index == sizeof blend_names / sizeof *blend_names) {
+    if ((unsigned)mode >= BLEND_MODE_COUNT) {
         return "unknown blend mode";
     }
-    if (surface->blend == (GpuBlend)index) {
+    if (surface->blend == mode) {
         return NULL;
     }
     const char *failure = flush_batch(graphics);
     if (!failure) {
-        surface->blend = (GpuBlend)index;
+        surface->blend = mode;
     }
     return failure;
 }

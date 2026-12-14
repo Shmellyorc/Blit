@@ -46,7 +46,7 @@ typedef struct {
     ParticlePrimitive primitive;
     Vec2 size;
     uint32_t color;
-    Text blend;
+    GpuBlend blend;
 } ParticleStyle;
 
 typedef struct {

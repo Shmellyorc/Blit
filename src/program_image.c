@@ -820,8 +820,14 @@ static bool validate_program(ImageCodec *codec, Diagnostic *diag)
     }
     for (size_t i = 0; i < program->constants.count; ++i) {
         Value value = program->constants.data[i];
-        if (value.kind == VALUE_ENUM && !types_valid(&program->types, value.as.enumeration.type)) {
-            return fail(codec, "compiled enum constant has an invalid type");
+        if (value.kind == VALUE_ENUM) {
+            Type type = value.as.enumeration.type;
+            int64_t number = value.as.enumeration.integer;
+            const NativeEnum *native = native_enum(type);
+            if (native ? number < 0 || (uint64_t)number >= native->count || !native->names[number].length :
+                         !types_enum_member_name(&program->types, type, number).length) {
+                return fail(codec, "compiled enum constant has an invalid type or member");
+            }
         }
     }
     for (size_t i = 0; i < program->functions.count; ++i) {

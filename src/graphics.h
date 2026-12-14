@@ -6,6 +6,13 @@
 
 typedef struct Graphics Graphics;
 
+/* Values at BLEND_REPLACE and above are also used by the fragment shader. */
+typedef enum {
+    BLEND_ALPHA = 0, BLEND_SCREEN = 1, BLEND_ERASE = 2, BLEND_REPLACE = 3,
+    BLEND_MULTIPLY = 4, BLEND_ADD = 5, BLEND_SUBTRACT = 6, BLEND_DARKEN = 7,
+    BLEND_LIGHTEN = 8, BLEND_DIFFERENCE = 9, BLEND_OVERLAY = 10, BLEND_MODE_COUNT,
+} GpuBlend;
+
 typedef struct {
     uint64_t sprites;
     uint64_t gpu_submissions;
@@ -90,9 +97,8 @@ bool graphics_target_is(const Graphics *graphics, const Canvas *canvas);
 const char *graphics_push_clip(Graphics *graphics, const ClipSpec *spec);
 const char *graphics_pop_clip(Graphics *graphics);
 const char *graphics_clear_clips(Graphics *graphics);
-const char *graphics_set_blend(Graphics *graphics, Text name);
-Text graphics_blend_name(Text name);
-Text graphics_current_blend(Graphics *graphics);
+const char *graphics_set_blend(Graphics *graphics, GpuBlend mode);
+GpuBlend graphics_current_blend(Graphics *graphics);
 bool graphics_scissor(Graphics *graphics, Rect *bounds);
 const char *graphics_set_scissor(Graphics *graphics, const Rect *bounds);
 const char *graphics_draw_texture(Graphics *graphics, TextureSource source, TextureSource map, const TextureDraw *options);

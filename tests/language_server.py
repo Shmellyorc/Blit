@@ -307,6 +307,40 @@ fn spare.at_position() -> spare return spare() end
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 4, "model.", True))
     assert {item["label"] for item in choices} == {"position"}, choices
 
+    options = """import blit
+import window as screen
+import image
+scale : screen.scale = screen.scale.FIT
+screen.create(640, 480, scale = scale)
+"""
+    assert replace(options, version + 10) == []
+    hover = client.query("textDocument/hover", choose(source_uri, options, 3, "FIT"))
+    assert "window_scale" in hover["contents"]["value"], hover
+    signature = client.query("textDocument/signatureHelp", choose(source_uri, options, 4, "scale ="))
+    assert "scale : window_scale" in signature["signatures"][0]["label"], signature
+    unfinished = options + "screen.scale.\n"
+    replace(unfinished, version + 11)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, "screen.scale.", True))
+    assert {item["label"] for item in choices} == {"FIT", "STRETCH", "PIXEL_PERFECT", "NONE", "COVER"}, choices
+    unfinished = options + "image.format.\n"
+    replace(unfinished, version + 12)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, "image.format.", True))
+    assert {item["label"] for item in choices} == {"PNG", "JPEG", "BMP", "WEBP"}, choices
+    mistakes = options.replace("scale = scale", "scale = image.format.JPG")
+    [diagnostic] = replace(mistakes, version + 13)
+    assert "unknown" in diagnostic["message"] and "JPG" in diagnostic["message"], diagnostic
+    [diagnostic] = replace(mistakes.replace("JPG", "JPEG"), version + 14)
+    assert diagnostic["message"] == "expected window_scale, got image_format", diagnostic
+    unfinished = options + "blit.blend_mode.\n"
+    replace(unfinished, version + 15)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, "blit.blend_mode.", True))
+    assert {item["label"] for item in choices} == {"ALPHA", "SCREEN", "ERASE", "REPLACE", "MULTIPLY", "ADD",
+                                                  "SUBTRACT", "DARKEN", "LIGHTEN", "DIFFERENCE", "OVERLAY"}, choices
+    unfinished = options + "blit.mask_mode.\n"
+    replace(unfinished, version + 16)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, "blit.mask_mode.", True))
+    assert {item["label"] for item in choices} == {"ALPHA", "INVERSE", "STENCIL", "COLOR"}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

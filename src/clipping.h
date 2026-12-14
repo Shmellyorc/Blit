@@ -9,7 +9,7 @@ typedef enum {
 } ClipKind;
 
 typedef enum {
-    MASK_ALPHA, MASK_INVERSE, MASK_STENCIL, MASK_COLOR,
+    MASK_ALPHA, MASK_INVERSE, MASK_STENCIL, MASK_COLOR, MASK_MODE_COUNT,
 } MaskMode;
 
 typedef struct {
@@ -30,7 +30,6 @@ typedef struct {
     bool linear;
 } ClipSpec;
 
-bool mask_mode(Text text, MaskMode *mode);
 const char *clip_rasterize(const ClipSpec *spec, int width, int height, const uint8_t *prior, uint8_t **rgba);
 
 #endif
