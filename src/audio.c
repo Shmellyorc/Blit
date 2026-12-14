@@ -682,24 +682,25 @@ static Voice *find_voice_slot(const Audio *audio, ObjectHandle handle)
     return slot->generation == handle.generation ? slot->voice : NULL;
 }
 
-static const char *voice_end(const Audio *audio, const Voice *voice)
+static AudioFinishReason voice_end(const Audio *audio, const Voice *voice)
 {
     if (voice->stopped) {
-        return "stopped";
+        return AUDIO_FINISH_STOPPED;
     }
     if (voice->stream && SDL_GetAtomicInt(&voice->stream->entry.error)) {
-        return "error";
+        return AUDIO_FINISH_ERROR;
     }
     if (ma_sound_at_end(&voice->sound)) {
-        return "finished";
+        return AUDIO_FINISH_FINISHED;
     }
-    return voice->stop_at && ma_engine_get_time_in_pcm_frames(&audio->engine) >= voice->stop_at ? "stopped" : NULL;
+    return voice->stop_at && ma_engine_get_time_in_pcm_frames(&audio->engine) >= voice->stop_at ?
+        AUDIO_FINISH_STOPPED : AUDIO_FINISH_NONE;
 }
 
 static Voice *find_voice(const Audio *audio, ObjectHandle handle)
 {
     Voice *voice = find_voice_slot(audio, handle);
-    return voice && !voice_end(audio, voice) ? voice : NULL;
+    return voice && voice_end(audio, voice) == AUDIO_FINISH_NONE ? voice : NULL;
 }
 
 bool audio_voice_finished(const Audio *audio, ObjectHandle handle, Value *signal)
@@ -722,8 +723,8 @@ bool audio_take_completion(Audio *audio, size_t *index, AudioCompletion *complet
     while (audio && *index < audio->count) {
         size_t slot = (*index)++;
         Voice *voice = audio->slots[slot].voice;
-        const char *reason = voice ? voice_end(audio, voice) : NULL;
-        if (reason) {
+        AudioFinishReason reason = voice ? voice_end(audio, voice) : AUDIO_FINISH_NONE;
+        if (reason != AUDIO_FINISH_NONE) {
             Value signal = voice->finished;
             release_voice(audio, (uint32_t)slot);
             if (signal.kind == VALUE_SIGNAL) {
@@ -739,7 +740,7 @@ bool audio_has_finish_deadline(Audio *audio, bool allow_device)
 {
     for (size_t i = 0; audio && i < audio->count; ++i) {
         Voice *voice = audio->slots[i].voice;
-        if (voice && voice->finished.kind == VALUE_SIGNAL && (voice_end(audio, voice) ||
+        if (voice && voice->finished.kind == VALUE_SIGNAL && (voice_end(audio, voice) != AUDIO_FINISH_NONE ||
             (allow_device && !audio->offline && (voice->stop_at ||
              (ma_sound_is_playing(&voice->sound) && !ma_sound_is_looping(&voice->sound)))))) {
             return true;
@@ -755,7 +756,7 @@ static void expire_unobserved_voices(Audio *audio)
     }
     for (size_t i = 0; i < audio->count; ++i) {
         Voice *voice = audio->slots[i].voice;
-        if (voice && voice->finished.kind != VALUE_SIGNAL && voice_end(audio, voice)) {
+        if (voice && voice->finished.kind != VALUE_SIGNAL && voice_end(audio, voice) != AUDIO_FINISH_NONE) {
             release_voice(audio, (uint32_t)i);
         }
     }

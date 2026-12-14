@@ -357,6 +357,21 @@ font.measure("Blit", direction = direction)
         choices = client.query("textDocument/completion", params)
         assert {item["label"] for item in choices} == expected, choices
 
+    audio = 'import audio\naudio.bus_filter("Master", audio.filter.LOWPASS, 500)\n'
+    assert replace(audio, version + 20) == []
+    signature = client.query("textDocument/signatureHelp", choose(source_uri, audio, 1, "audio.filter"))
+    assert "kind : audio_filter" in signature["signatures"][0]["label"], signature
+    for index, (group, expected) in enumerate((("filter", {"LOWPASS", "HIGHPASS", "BANDPASS"}),
+                                               ("finish_reason", {"FINISHED", "STOPPED", "ERROR"}))):
+        unfinished = audio + f"audio.{group}.\n"
+        replace(unfinished, version + 21 + index)
+        params = choose(source_uri, unfinished, 2, f"audio.{group}.", True)
+        choices = client.query("textDocument/completion", params)
+        assert {item["label"] for item in choices} == expected, choices
+    mismatched = audio.replace("audio.filter.LOWPASS", "audio.finish_reason.FINISHED")
+    [diagnostic] = replace(mismatched, version + 23)
+    assert diagnostic["message"] == "expected audio_filter, got audio_finish_reason", diagnostic
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

@@ -55,6 +55,14 @@ centers the title in a logical width of 320 pixels. Compare the result of
 `locale.direction()` to `font.direction.LTR` or `font.direction.RTL`.
 Catalog JSON accepts the existing lowercase direction strings.
 
+## Audio enum options
+
+Pass an `audio.filter` value to `audio.bus_filter`, for example
+`audio.bus_filter("Master", audio.filter.LOWPASS, 500)`. A listener connected
+to `audio.finished(voice)` now takes an `audio.finish_reason` value. Update
+listener annotations and compare the argument to `audio.finish_reason.FINISHED`,
+`STOPPED` or `ERROR`.
+
 ```blit
 import window
 

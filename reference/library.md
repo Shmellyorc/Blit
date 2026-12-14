@@ -461,7 +461,7 @@ error. Offline output uses the same mixer and returns actual PCM samples.
 | `audio.set_loop(voice, loop)` | Enable or disable looping. |
 | `audio.fade(voice, volume, seconds)` | Ramps the fade gain to a factor from zero through one. Fade gain multiplies the voice volume. |
 | `audio.crossfade(from, to, seconds)` | Ramps a playing voice out and an independent voice in on the same mixer clock. Starts the destination if paused and stops the source at the end. A zero duration changes over immediately. |
-| `audio.finished(voice) -> signal` | Returns a borrowed signal while the voice exists. Listeners receive `"finished"`, `"stopped"`, or `"error"` on natural completion, stop, or a stream read failure. |
+| `audio.finished(voice) -> signal` | Returns a borrowed signal while the voice exists. Listeners receive `audio.finish_reason.FINISHED`, `STOPPED` or `ERROR` on natural completion, stop or a stream read failure. |
 | `audio.spatial(voice, position, near = 32, far = 512)`, `audio.listener(position)` | Position a voice and the listener in two dimensions. Distance attenuation is linear between the specified near and far distances. |
 | `audio.render(frames) -> array[float]` | Renders 1 through 480,000 frames in offline mode. The owned array interleaves left and right samples. |
 
@@ -506,7 +506,7 @@ effect or its bus is removed. A bus holds up to 16 effects, with a total of
 | `audio.bus_delay(bus, seconds = 0.25, wet = 0.5, dry = 1)` | Mix the original with a delayed copy. Delay spans one audio frame through two seconds. |
 | `audio.bus_echo(bus, seconds = 0.25, feedback = 0.35, wet = 0.5, dry = 1)` | Add a repeating delay with feedback from −0.95 through 0.95. |
 | `audio.bus_reverb(bus, room = 0.5, damping = 0.5, width = 1, wet = 0.3, dry = 1)` | Add stereo room reflections with all controls in 0 through 1. Delay and echo wet/dry controls use the same range. |
-| `audio.bus_filter(bus, kind, hertz, order = 2)` | Apply a `"lowpass"`, `"highpass"` or `"bandpass"` filter at 10 through 23,990 Hz. Order is 1 through 8 and even for bandpass. |
+| `audio.bus_filter(bus, kind : audio.filter, hertz, order = 2)` | Apply `audio.filter.LOWPASS`, `HIGHPASS` or `BANDPASS` at 10 through 23,990 Hz. Order is 1 through 8 and even for bandpass. |
 | `audio.bus_eq(bus, hertz, gain_db, q = 0.707)` | Boost or cut a band centered at the given frequency by −24 through 24 dB with Q from 0.1 through 16. |
 | `audio.bus_compressor(bus, threshold_db = -12, ratio = 4, attack = 0.01, release = 0.1, makeup_db = 0)` | Apply stereo-linked compression. Threshold is −90 through 0 dB, ratio is 1 through 64, times are 0 through 5 seconds, and makeup gain is −24 through 24 dB. |
 | `audio.bus_limiter(bus, ceiling_db = -0.5, release = 0.05)` | Apply an instantaneous stereo-linked sample peak ceiling from −90 through 0 dB with release from 0 through 5 seconds. |

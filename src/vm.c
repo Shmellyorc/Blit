@@ -273,7 +273,8 @@ enum { MAX_CALL_DEPTH = 1024 };
 
 static const SignalInfo timer_finished = {.name = {"finished", 8}};
 static const ParameterInfo completion_reason = {.name = {"reason", 6}, .type = TYPE_STRING};
-static const SignalInfo audio_finished = {.name = {"finished", 8}, .parameters = &completion_reason, .count = 1};
+static const ParameterInfo audio_completion_reason = {.name = {"reason", 6}, .type = TYPE_AUDIO_FINISH_REASON};
+static const SignalInfo audio_finished = {.name = {"finished", 8}, .parameters = &audio_completion_reason, .count = 1};
 static const SignalInfo tween_finished_info = {.name = {"finished", 8}, .parameters = &completion_reason, .count = 1};
 static const ParameterInfo animation_event_parameters[] = {
     {.name = {"tag", 3}, .type = TYPE_STRING}, {.name = {"frame", 5}, .type = TYPE_INT},
@@ -4087,7 +4088,7 @@ static bool dispatch_audio_finishes(Vm *vm, Fiber *origin, Frame caller)
     bool ok = true;
     size_t index = 0;
     while (ok && !vm->exit_requested && audio_take_completion(vm->audio, &index, &completion)) {
-        Value reason = value_string(text_from_cstr(completion.reason));
+        Value reason = (Value){VALUE_ENUM, {.enumeration = {TYPE_AUDIO_FINISH_REASON, completion.reason}}};
         ok = dispatch_native_signal(vm, origin, caller, completion.signal.as.object.handle, site, &reason);
         heap_free(&vm->heap, completion.signal);
     }
@@ -4298,17 +4299,7 @@ static bool native_audio_effect(Vm *vm, const Frame *frame, NativeId operation, 
         }};
         break;
     case NATIVE_AUDIO_BUS_FILTER: {
-        Text name = value_string_text(args[1].value);
-        AudioEffectKind kind;
-        if (text_equal(name, text_from_cstr("lowpass"))) {
-            kind = AUDIO_EFFECT_LOWPASS;
-        } else if (text_equal(name, text_from_cstr("highpass"))) {
-            kind = AUDIO_EFFECT_HIGHPASS;
-        } else if (text_equal(name, text_from_cstr("bandpass"))) {
-            kind = AUDIO_EFFECT_BANDPASS;
-        } else {
-            return audio_failure(vm, frame, operation, "filter kind must be lowpass, highpass or bandpass");
-        }
+        AudioEffectKind kind = (AudioEffectKind)args[1].value.as.enumeration.integer;
         options = (AudioEffectOptions){.kind = kind, .filter = {
             .hertz = args[2].value.as.decimal, .order = args[3].bound ? args[3].value.as.integer : 2,
         }};

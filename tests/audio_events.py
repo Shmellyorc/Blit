@@ -28,13 +28,13 @@ completed := 0
 woke := false
 signal waiter_finished
 
-fn on_stop(reason : string)
-    assert(reason == "stopped" and not audio.is_alive(outgoing))
+fn on_stop(reason : audio.finish_reason)
+    assert(reason == audio.finish_reason.STOPPED and not audio.is_alive(outgoing))
     stops += 1
 end
 
-fn on_finish(reason : string)
-    assert(reason == "finished" and not audio.is_alive(incoming))
+fn on_finish(reason : audio.finish_reason)
+    assert(reason == audio.finish_reason.FINISHED and not audio.is_alive(incoming))
     completed += 1
 end
 
@@ -91,8 +91,8 @@ archive.unmount(location)
 free(archive_file)
 
 errors := 0
-fn on_error(reason : string)
-    assert(reason == "error" and not audio.is_alive(damaged))
+fn on_error(reason : audio.finish_reason)
+    assert(reason == audio.finish_reason.ERROR and not audio.is_alive(damaged))
     errors += 1
 end
 audio.finished(damaged).connect(on_error)

@@ -40,9 +40,11 @@ typedef enum {
 } AudioBusProperty;
 
 typedef enum {
-    AUDIO_EFFECT_DELAY, AUDIO_EFFECT_REVERB, AUDIO_EFFECT_LOWPASS, AUDIO_EFFECT_HIGHPASS,
-    AUDIO_EFFECT_BANDPASS, AUDIO_EFFECT_EQ, AUDIO_EFFECT_COMPRESSOR, AUDIO_EFFECT_LIMITER,
+    AUDIO_EFFECT_LOWPASS, AUDIO_EFFECT_HIGHPASS, AUDIO_EFFECT_BANDPASS,
+    AUDIO_EFFECT_DELAY, AUDIO_EFFECT_REVERB, AUDIO_EFFECT_EQ, AUDIO_EFFECT_COMPRESSOR, AUDIO_EFFECT_LIMITER,
 } AudioEffectKind;
+
+enum { AUDIO_FILTER_COUNT = AUDIO_EFFECT_BANDPASS + 1 };
 
 typedef struct {
     AudioEffectKind kind;
@@ -54,9 +56,13 @@ typedef struct {
     };
 } AudioEffectOptions;
 
+typedef enum {
+    AUDIO_FINISH_FINISHED, AUDIO_FINISH_STOPPED, AUDIO_FINISH_ERROR, AUDIO_FINISH_NONE,
+} AudioFinishReason;
+
 typedef struct {
     Value signal;
-    const char *reason;
+    AudioFinishReason reason;
 } AudioCompletion;
 
 bool audio_open(Audio **result, bool offline, AudioMetrics *metrics, char *error, size_t capacity);

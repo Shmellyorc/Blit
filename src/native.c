@@ -1,4 +1,5 @@
 #include "bytecode.h"
+#include "audio.h"
 #include "date.h"
 #include "file_system.h"
 #include "game_value.h"
@@ -743,7 +744,7 @@ static const ParameterInfo audio_bus_reverb_parameters[] = {
     GAME_PARAMETER("width", TYPE_FLOAT), GAME_PARAMETER("wet", TYPE_FLOAT), GAME_PARAMETER("dry", TYPE_FLOAT),
 };
 static const ParameterInfo audio_bus_filter_parameters[] = {
-    GAME_PARAMETER("bus", TYPE_STRING), GAME_PARAMETER("kind", TYPE_STRING), GAME_PARAMETER("hertz", TYPE_FLOAT),
+    GAME_PARAMETER("bus", TYPE_STRING), GAME_PARAMETER("kind", TYPE_AUDIO_FILTER), GAME_PARAMETER("hertz", TYPE_FLOAT),
     GAME_PARAMETER("order", TYPE_INT),
 };
 static const ParameterInfo audio_bus_eq_parameters[] = {
@@ -1914,6 +1915,14 @@ const NativeEnum *native_enums(size_t *count)
     static const Text font_directions[TEXT_DIRECTION_COUNT] = {
         [TEXT_DIRECTION_AUTO] = TEXT("AUTO"), [TEXT_DIRECTION_LTR] = TEXT("LTR"), [TEXT_DIRECTION_RTL] = TEXT("RTL"),
     };
+    static const Text audio_filters[AUDIO_FILTER_COUNT] = {
+        [AUDIO_EFFECT_LOWPASS] = TEXT("LOWPASS"), [AUDIO_EFFECT_HIGHPASS] = TEXT("HIGHPASS"),
+        [AUDIO_EFFECT_BANDPASS] = TEXT("BANDPASS"),
+    };
+    static const Text audio_finishes[AUDIO_FINISH_NONE] = {
+        [AUDIO_FINISH_FINISHED] = TEXT("FINISHED"), [AUDIO_FINISH_STOPPED] = TEXT("STOPPED"),
+        [AUDIO_FINISH_ERROR] = TEXT("ERROR"),
+    };
     static const NativeEnum constants[] = {
         {NATIVE_FS_OPEN, TEXT("mode"), TYPE_FILE_MODE, modes, FILE_MODE_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("platform"), TYPE_PLATFORM_ID, platforms, HOST_PLATFORM_COUNT},
@@ -1926,6 +1935,8 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_BLIT_PUSH_RECT, TEXT("mask_mode"), TYPE_MASK_MODE, mask_modes, MASK_MODE_COUNT},
         {NATIVE_FONT_DEFAULT, TEXT("align"), TYPE_FONT_ALIGN, font_alignment, TEXT_ALIGN_COUNT},
         {NATIVE_FONT_DEFAULT, TEXT("direction"), TYPE_FONT_DIRECTION, font_directions, TEXT_DIRECTION_COUNT},
+        {NATIVE_AUDIO_START, TEXT("filter"), TYPE_AUDIO_FILTER, audio_filters, AUDIO_FILTER_COUNT},
+        {NATIVE_AUDIO_START, TEXT("finish_reason"), TYPE_AUDIO_FINISH_REASON, audio_finishes, AUDIO_FINISH_NONE},
     };
     *count = sizeof constants / sizeof *constants;
     return constants;
