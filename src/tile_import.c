@@ -219,7 +219,7 @@ const char *tile_import_layer_data(TileImport *importer, Tilemap *map, int64_t l
     return failure;
 }
 
-const char *tile_import_load(TileImport *importer, Text source, Text format, Text level,
+const char *tile_import_load(TileImport *importer, Text source, TileImportFormat format, Text level,
                               bool automatic, bool unscaled, Tilemap **result)
 {
     char *path;
@@ -230,15 +230,15 @@ const char *tile_import_load(TileImport *importer, Text source, Text format, Tex
     Value root = {0};
     failure = tile_import_json(importer, path, &root);
     if (!failure) {
-        if (!format.length) {
+        if (format == TILE_IMPORT_AUTO) {
             bool ldtk = tile_json_get(importer, root, "defs").kind == VALUE_DICT ||
                 tile_text_is(path_extension(path), "ldtk") || tile_text_is(path_extension(path), "ldtkl");
-            format = text_from_cstr(ldtk ? "ldtk" : "tiled");
+            format = ldtk ? TILE_IMPORT_LDTK : TILE_IMPORT_TILED;
         }
-        if (tile_text_is(format, "tiled")) {
+        if (format == TILE_IMPORT_TILED) {
             failure = level.length ? "level selection applies to LDtk projects" :
                 tile_import_tiled(importer, path, root, automatic, unscaled, result);
-        } else if (tile_text_is(format, "ldtk")) {
+        } else if (format == TILE_IMPORT_LDTK) {
             failure = tile_import_ldtk(importer, path, root, level, automatic, unscaled, result);
         } else {
             failure = "tilemap format must be tiled or ldtk";

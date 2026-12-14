@@ -675,7 +675,7 @@ rows top to bottom. Isometric layers draw back to front by increasing
 
 | Function | Behavior |
 | --- | --- |
-| `tilemap.create(width, height, tile_width, tile_height, projection = "orthogonal", automatic = true, unscaled = false) -> tilemap` | Creates an owned map with an initial layer named Ground. Give two zero map dimensions for a sparse map with signed cell coordinates. |
+| `tilemap.create(width, height, tile_width, tile_height, projection = tilemap.projection.ORTHOGONAL, automatic = true, unscaled = false) -> tilemap` | Creates an owned orthogonal or `tilemap.projection.ISOMETRIC` map with an initial layer named Ground. Give two zero map dimensions for a sparse map with signed cell coordinates. |
 | `tilemap.size(map)`, `tilemap.tile_size(map)`, `tilemap.in_bounds(map, x, y)` | Query map size in cells, cell size in pixels, and supported coordinates. |
 | `tilemap.add_layer(map, name, opacity = 1, offset = vec2(0, 0), visible = true) -> int` | Returns a zero-based layer index. `offset` is in world pixels. |
 | `tilemap.layer_count(map)`, `tilemap.layer_info(map, layer)` | Query the count or get an owned dictionary with `name`, `offset`, `opacity`, and `visible`. |
@@ -702,10 +702,10 @@ Deep copies of owners containing a map are unsupported.
 
 ### Map imports
 
-`tilemap.load(path, format = "", level = "", automatic = true, unscaled = false) -> tilemap`
+`tilemap.load(path, format = tilemap.format.AUTO, level = "", automatic = true, unscaled = false) -> tilemap`
 loads an owned map through the project filesystem or a mounted archive.
-Format detection recognizes LDtk projects and levels. Pass `"tiled"` or
-`"ldtk"` to select the importer explicitly. Images and external files
+Format detection recognizes LDtk projects and levels. Pass `tilemap.format.TILED`
+or `tilemap.format.LDTK` to select the importer explicitly. Images and external files
 resolve relative to the map, tileset, or project that references them.
 The map retains its tileset pixels after the archive is unmounted.
 
@@ -753,7 +753,7 @@ changes. Each query reads the current weights and obstacles.
 
 | Function | Behavior |
 | --- | --- |
-| `pathfinding.grid(width, height, diagonals = false, corners = "strict") -> path_grid` | Creates an owned grid with zero-based coordinates and at most 4,194,304 cells. `"strict"` permits a diagonal when both adjacent side cells are open. `"one_open"` requires one open side. `"allow"` permits diagonals regardless of the adjacent sides. |
+| `pathfinding.grid(width, height, diagonals = false, corners = pathfinding.corners.STRICT) -> path_grid` | Creates an owned grid with zero-based coordinates and at most 4,194,304 cells. For a diagonal move, `STRICT` requires both adjacent side cells to be open, `ONE_OPEN` requires one open side and `ALLOW` permits the move regardless of the adjacent sides. |
 | `pathfinding.size(grid)`, `pathfinding.contains(grid, cell)` | Query dimensions and test whether a coordinate is an integral cell inside the grid. |
 | `pathfinding.block(grid, cell, blocked = true)`, `pathfinding.blocked(grid, cell)` | Set or query an obstacle. All cells are initially open. |
 | `pathfinding.set_weight(grid, cell, weight)`, `pathfinding.weight(grid, cell)` | Set or read a destination cell's terrain cost. Default 1. Valid weights run from 0.000001 through 1,000,000. |

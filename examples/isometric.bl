@@ -9,8 +9,8 @@ import system
 import tilemap
 import window
 
-town := tilemap.create(12, 10, 32, 16, "isometric")
-streets := pathfinding.grid(12, 10, diagonals = true, corners = "strict")
+town := tilemap.create(12, 10, 32, 16, tilemap.projection.ISOMETRIC)
+streets := pathfinding.grid(12, 10, diagonals = true, corners = pathfinding.corners.STRICT)
 eye := camera.create(vec2(17, 86), pixel_snap = true)
 parcels := [vec2(7, 1), vec2(10, 8), vec2(2, 8)]
 delivered := [false, false, false]

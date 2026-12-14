@@ -6,7 +6,7 @@
 typedef struct PathGrid PathGrid;
 
 typedef enum {
-    PATH_CORNERS_STRICT, PATH_CORNERS_ONE_OPEN, PATH_CORNERS_ALLOW,
+    PATH_CORNERS_STRICT, PATH_CORNERS_ONE_OPEN, PATH_CORNERS_ALLOW, PATH_CORNERS_COUNT,
 } PathCorners;
 
 typedef struct {
@@ -16,7 +16,6 @@ typedef struct {
     bool found;
 } GridPath;
 
-bool path_grid_corners(Text name, PathCorners *result);
 const char *path_grid_create(int64_t width, int64_t height, bool diagonals, PathCorners corners, PathGrid **result);
 void path_grid_destroy(PathGrid *grid);
 Vec2 path_grid_size(const PathGrid *grid);

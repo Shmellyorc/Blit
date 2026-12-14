@@ -5324,10 +5324,7 @@ static bool own_tilemap(Vm *vm, const Frame *frame, Tilemap *map, Value *result)
 
 static bool native_tilemap_create(Vm *vm, const Frame *frame, const Slot *args, Value *result)
 {
-    TilemapProjection projection = TILEMAP_ORTHOGONAL;
-    if (args[4].bound && !tilemap_projection(value_string_text(args[4].value), &projection)) {
-        return tilemap_failure(vm, frame, NATIVE_TILEMAP_CREATE, "projection must be orthogonal or isometric");
-    }
+    TilemapProjection projection = args[4].bound ? (TilemapProjection)args[4].value.as.enumeration.integer : TILEMAP_ORTHOGONAL;
     Tilemap *map = NULL;
     const char *failure = tilemap_create(args[0].value.as.integer, args[1].value.as.integer,
         args[2].value.as.integer, args[3].value.as.integer, projection,
@@ -5636,7 +5633,7 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
         TileImport importer = {.heap = &vm->heap, .vfs = &vm->vfs, .images = &vm->images, .frame = frame->id,
                                .site = {&frame->fn->module->source, active_span(frame)}};
         Tilemap *map;
-        Text format = args[1].bound ? value_string_text(args[1].value) : (Text){0};
+        TileImportFormat format = args[1].bound ? (TileImportFormat)args[1].value.as.enumeration.integer : TILE_IMPORT_AUTO;
         Text level = args[2].bound ? value_string_text(args[2].value) : (Text){0};
         const char *failure = tile_import_load(&importer, value_string_text(args[0].value), format, level,
             !args[3].bound || args[3].value.as.boolean, args[4].bound && args[4].value.as.boolean, &map);
@@ -5690,13 +5687,9 @@ static bool native_pathfinding(Vm *vm, const Frame *frame, NativeId operation, c
     PathGrid *grid;
     const char *failure = NULL;
     if (operation == NATIVE_PATHFINDING_GRID) {
-        PathCorners corners = PATH_CORNERS_STRICT;
-        if (args[3].bound && !path_grid_corners(value_string_text(args[3].value), &corners)) {
-            failure = "corners must be strict, one_open or allow";
-        } else {
-            failure = path_grid_create(args[0].value.as.integer, args[1].value.as.integer,
-                args[2].bound && args[2].value.as.boolean, corners, &grid);
-        }
+        PathCorners corners = args[3].bound ? (PathCorners)args[3].value.as.enumeration.integer : PATH_CORNERS_STRICT;
+        failure = path_grid_create(args[0].value.as.integer, args[1].value.as.integer,
+            args[2].bound && args[2].value.as.boolean, corners, &grid);
         if (!failure) {
             HeapStatus status = heap_make_path_grid(&vm->heap, grid, frame->id, site, result);
             if (status != HEAP_OK) {

@@ -428,6 +428,24 @@ motion := tween.property(target, "x", 1.0, 1, ease = easing.curve.IN_QUAD)
         choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, f"{group}.", True))
         assert {item["label"] for item in choices} == expected, choices
 
+    map_source = """import tilemap
+import pathfinding
+map := tilemap.load("map.tmj", format = tilemap.format.TILED)
+grid := pathfinding.grid(16, 12, corners = pathfinding.corners.STRICT)
+"""
+    assert replace(map_source, version + 33) == []
+    signature = client.query("textDocument/signatureHelp", choose(source_uri, map_source, 2, "format ="))
+    assert "format : tilemap_format" in signature["signatures"][0]["label"], signature
+    for index, (group, expected) in enumerate((
+        ("tilemap.projection", {"ORTHOGONAL", "ISOMETRIC"}),
+        ("tilemap.format", {"AUTO", "LDTK", "TILED"}),
+        ("pathfinding.corners", {"STRICT", "ONE_OPEN", "ALLOW"}),
+    )):
+        unfinished = map_source + f"{group}.\n"
+        replace(unfinished, version + 34 + index)
+        choices = client.query("textDocument/completion", choose(source_uri, unfinished, 4, f"{group}.", True))
+        assert {item["label"] for item in choices} == expected, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

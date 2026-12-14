@@ -116,18 +116,6 @@ static bool copy_text(Text source, Text *result)
     return true;
 }
 
-bool tilemap_projection(Text name, TilemapProjection *projection)
-{
-    if (text_equal(name, text_from_cstr("orthogonal"))) {
-        *projection = TILEMAP_ORTHOGONAL;
-    } else if (text_equal(name, text_from_cstr("isometric"))) {
-        *projection = TILEMAP_ISOMETRIC;
-    } else {
-        return false;
-    }
-    return true;
-}
-
 const char *tilemap_create(int64_t width, int64_t height, int64_t tile_width, int64_t tile_height,
                            TilemapProjection projection, bool automatic, bool unscaled, Tilemap **result)
 {

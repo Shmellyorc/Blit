@@ -710,7 +710,12 @@ const char *tile_import_tiled(TileImport *io, const char *path, Value root,
     int64_t width, height, tile_width, tile_height;
     bool infinite;
     TilemapProjection projection;
-    if (!tilemap_projection(tile_json_text(io, root, "orientation"), &projection)) {
+    Text orientation = tile_json_text(io, root, "orientation");
+    if (tile_text_is(orientation, "orthogonal")) {
+        projection = TILEMAP_ORTHOGONAL;
+    } else if (tile_text_is(orientation, "isometric")) {
+        projection = TILEMAP_ISOMETRIC;
+    } else {
         return "Tiled map orientation must be orthogonal or isometric";
     }
     if (!tile_json_int(io, root, "width", -1, 0, 1048576, &width) ||

@@ -84,6 +84,14 @@ Compare `tween.status` and tween completion arguments with `tween.state`
 members. For example, a completion listener can accept `reason : tween.state`
 and compare it to `tween.state.FINISHED`.
 
+## Map and pathfinding enum options
+
+Pass a `tilemap.projection` value to `tilemap.create`, such as
+`tilemap.projection.ISOMETRIC`. Use `tilemap.format.TILED` or
+`tilemap.format.LDTK` to select an importer. Omit `format` or use
+`tilemap.format.AUTO` for automatic detection. Use a `pathfinding.corners`
+member such as `pathfinding.corners.ONE_OPEN` when creating a path grid.
+
 ```blit
 import window
 

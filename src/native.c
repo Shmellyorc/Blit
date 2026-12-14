@@ -8,7 +8,9 @@
 #include "image.h"
 #include "input.h"
 #include "platform.h"
+#include "pathfinding.h"
 #include "physics.h"
+#include "tile_import.h"
 #include "tween.h"
 #include "ui.h"
 #include "viewport.h"
@@ -862,7 +864,8 @@ static const ParameterInfo tween_update_parameters[] = {
 static const ParameterInfo tilemap_create_parameters[] = {
     GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT),
     GAME_PARAMETER("tile_width", TYPE_INT), GAME_PARAMETER("tile_height", TYPE_INT),
-    GAME_PARAMETER("projection", TYPE_STRING), GAME_PARAMETER("automatic", TYPE_BOOL), GAME_PARAMETER("unscaled", TYPE_BOOL),
+    GAME_PARAMETER("projection", TYPE_TILEMAP_PROJECTION), GAME_PARAMETER("automatic", TYPE_BOOL),
+    GAME_PARAMETER("unscaled", TYPE_BOOL),
 };
 static const ParameterInfo tilemap_parameters[] = {GAME_PARAMETER("map", TYPE_TILEMAP)};
 static const ParameterInfo tilemap_add_layer_parameters[] = {
@@ -918,12 +921,12 @@ static const ParameterInfo tilemap_set_properties_parameters[] = {
     GAME_PARAMETER("tile", TYPE_INT), GAME_PARAMETER("layer", TYPE_INT),
 };
 static const ParameterInfo tilemap_load_parameters[] = {
-    GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("format", TYPE_STRING), GAME_PARAMETER("level", TYPE_STRING),
+    GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("format", TYPE_TILEMAP_FORMAT), GAME_PARAMETER("level", TYPE_STRING),
     GAME_PARAMETER("automatic", TYPE_BOOL), GAME_PARAMETER("unscaled", TYPE_BOOL),
 };
 static const ParameterInfo path_grid_create_parameters[] = {
     GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT),
-    GAME_PARAMETER("diagonals", TYPE_BOOL), GAME_PARAMETER("corners", TYPE_STRING),
+    GAME_PARAMETER("diagonals", TYPE_BOOL), GAME_PARAMETER("corners", TYPE_PATH_CORNERS),
 };
 static const ParameterInfo path_grid_parameters[] = {GAME_PARAMETER("grid", TYPE_PATH_GRID)};
 static const ParameterInfo path_grid_cell_parameters[] = {
@@ -1967,6 +1970,15 @@ const NativeEnum *native_enums(size_t *count)
         [TWEEN_IDLE] = TEXT("IDLE"), [TWEEN_PLAYING] = TEXT("PLAYING"), [TWEEN_PAUSED] = TEXT("PAUSED"),
         [TWEEN_FINISHED] = TEXT("FINISHED"), [TWEEN_CANCELED] = TEXT("CANCELED"), [TWEEN_STOPPED] = TEXT("STOPPED"),
     };
+    static const Text tilemap_projections[TILEMAP_PROJECTION_COUNT] = {
+        [TILEMAP_ORTHOGONAL] = TEXT("ORTHOGONAL"), [TILEMAP_ISOMETRIC] = TEXT("ISOMETRIC"),
+    };
+    static const Text tilemap_formats[TILE_IMPORT_FORMAT_COUNT] = {
+        [TILE_IMPORT_AUTO] = TEXT("AUTO"), [TILE_IMPORT_LDTK] = TEXT("LDTK"), [TILE_IMPORT_TILED] = TEXT("TILED"),
+    };
+    static const Text path_corners[PATH_CORNERS_COUNT] = {
+        [PATH_CORNERS_STRICT] = TEXT("STRICT"), [PATH_CORNERS_ONE_OPEN] = TEXT("ONE_OPEN"), [PATH_CORNERS_ALLOW] = TEXT("ALLOW"),
+    };
     static const NativeEnum constants[] = {
         {NATIVE_FS_OPEN, TEXT("mode"), TYPE_FILE_MODE, modes, FILE_MODE_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("platform"), TYPE_PLATFORM_ID, platforms, HOST_PLATFORM_COUNT},
@@ -1987,6 +1999,9 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_ANIMATION_CREATE, TEXT("direction"), TYPE_ANIMATION_DIRECTION, animation_directions, ANIMATION_DIRECTION_COUNT},
         {NATIVE_EASE_LINEAR, TEXT("curve"), TYPE_EASING_CURVE, easing_curves, EASING_CURVE_COUNT},
         {NATIVE_TWEEN_PROPERTY, TEXT("state"), TYPE_TWEEN_STATE, tween_states, TWEEN_STATE_COUNT},
+        {NATIVE_TILEMAP_CREATE, TEXT("projection"), TYPE_TILEMAP_PROJECTION, tilemap_projections, TILEMAP_PROJECTION_COUNT},
+        {NATIVE_TILEMAP_CREATE, TEXT("format"), TYPE_TILEMAP_FORMAT, tilemap_formats, TILE_IMPORT_FORMAT_COUNT},
+        {NATIVE_PATHFINDING_GRID, TEXT("corners"), TYPE_PATH_CORNERS, path_corners, PATH_CORNERS_COUNT},
     };
     *count = sizeof constants / sizeof *constants;
     return constants;

@@ -6,7 +6,7 @@
 #include "image.h"
 
 typedef struct Tilemap Tilemap;
-typedef enum { TILEMAP_ORTHOGONAL, TILEMAP_ISOMETRIC } TilemapProjection;
+typedef enum { TILEMAP_ORTHOGONAL, TILEMAP_ISOMETRIC, TILEMAP_PROJECTION_COUNT } TilemapProjection;
 
 #define TILEMAP_CELL_ID UINT32_C(0x0fffffff)
 #define TILEMAP_CELL_FLIP_X UINT32_C(0x80000000)
@@ -40,7 +40,6 @@ typedef struct {
     uint8_t alpha;
 } TilePlacement;
 
-bool tilemap_projection(Text name, TilemapProjection *projection);
 const char *tilemap_create(int64_t width, int64_t height, int64_t tile_width, int64_t tile_height,
                            TilemapProjection projection, bool automatic, bool unscaled, Tilemap **result);
 void tilemap_destroy(Tilemap *map);

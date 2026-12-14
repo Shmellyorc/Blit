@@ -34,20 +34,6 @@ struct PathGrid {
     PathCorners corners;
 };
 
-bool path_grid_corners(Text name, PathCorners *result)
-{
-    if (text_equal(name, text_from_cstr("strict"))) {
-        *result = PATH_CORNERS_STRICT;
-    } else if (text_equal(name, text_from_cstr("one_open"))) {
-        *result = PATH_CORNERS_ONE_OPEN;
-    } else if (text_equal(name, text_from_cstr("allow"))) {
-        *result = PATH_CORNERS_ALLOW;
-    } else {
-        return false;
-    }
-    return true;
-}
-
 const char *path_grid_create(int64_t width, int64_t height, bool diagonals, PathCorners corners, PathGrid **result)
 {
     if (width <= 0 || height <= 0 || width > PATH_GRID_LIMIT || height > PATH_GRID_LIMIT / width) {

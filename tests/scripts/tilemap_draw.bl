@@ -75,7 +75,7 @@ free(scaled)
 free(unscaled)
 time.set_scale(1)
 
-iso := tilemap.create(0, 0, 8, 4, "isometric")
+iso := tilemap.create(0, 0, 8, 4, tilemap.projection.ISOMETRIC)
 art := image.create(36, 8, #ff0000)
 for y in 8 then
     for x in 12..24 then

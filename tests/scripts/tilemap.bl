@@ -1,7 +1,7 @@
 import image
 import tilemap
 
-map: tilemap = tilemap.create(0, 0, 16, 8, "isometric", automatic = false)
+map: tilemap = tilemap.create(0, 0, 16, 8, tilemap.projection.ISOMETRIC, automatic = false)
 assert(tilemap.size(map) == vec2(0, 0))
 assert(tilemap.tile_size(map) == vec2(16, 8))
 assert(tilemap.layer_count(map) == 1)
@@ -72,7 +72,7 @@ free(map)
 assert(description.name == "Obstacles")
 free(description)
 
-orthogonal := tilemap.create(64, 2, 8, 8)
+orthogonal := tilemap.create(64, 2, 8, 8, projection = tilemap.projection.ORTHOGONAL)
 tile := image.create(8, 8, #fffFFF)
 assert(tilemap.add_tileset(orthogonal, tile) == 1)
 free(tile)

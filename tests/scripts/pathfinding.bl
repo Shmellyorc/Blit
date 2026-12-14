@@ -1,7 +1,7 @@
 import pathfinding
 import tilemap
 
-map := tilemap.create(5, 3, 8, 4, "isometric")
+map := tilemap.create(5, 3, 8, 4, tilemap.projection.ISOMETRIC)
 grid: path_grid = pathfinding.grid(5, 3)
 assert(pathfinding.size(grid) == tilemap.size(map))
 assert(not pathfinding.contains(grid, vec2(3, 2.5)))
@@ -55,8 +55,8 @@ free(direct)
 free(route)
 
 strict := pathfinding.grid(2, 2, diagonals = true)
-one := pathfinding.grid(2, 2, diagonals = true, corners = "one_open")
-allow := pathfinding.grid(2, 2, diagonals = true, corners = "allow")
+one := pathfinding.grid(2, 2, diagonals = true, corners = pathfinding.corners.ONE_OPEN)
+allow := pathfinding.grid(2, 2, diagonals = true, corners = pathfinding.corners.ALLOW)
 start = vec2(0, 0)
 goal = vec2(1, 1)
 pathfinding.block(strict, vec2(0, 1))
