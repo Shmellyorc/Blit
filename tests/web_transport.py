@@ -1,7 +1,7 @@
 """Independent loopback servers for HTTP, verified TLS, and RFC 6455 framing."""
 
 import base64
-from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
@@ -11,6 +11,7 @@ import ssl
 import struct
 import subprocess
 import sys
+import threading
 import tempfile
 import time
 import traceback
@@ -39,6 +40,26 @@ class Server(ThreadingHTTPServer):
 
     def handle_error(self, request, client_address):
         self.errors.append(traceback.format_exc())
+
+
+@contextmanager
+def serving(server):
+    stop = threading.Event()
+    server.timeout = 0.1
+
+    def accept_requests():
+        while not stop.is_set():
+            server.handle_request()
+
+    thread = threading.Thread(target=accept_requests, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(timeout=2)
+        if thread.is_alive():
+            raise RuntimeError("loopback listener did not stop")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -186,35 +207,31 @@ def run(binary, root, openssl):
     with tempfile.TemporaryDirectory(prefix="blit-web-") as tmp, Server(("127.0.0.1", 0), Handler) as plain, \
             Server(("127.0.0.1", 0), Handler) as secure:
         directory = Path(tmp)
+        print("Generating loopback TLS certificates", flush=True)
         certs(directory, openssl)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(directory / "site.pem", directory / "site.key")
         secure.tls_context = context
-        with ThreadPoolExecutor(2) as pool:
-            pool.submit(plain.serve_forever)
-            pool.submit(secure.serve_forever)
+        with serving(plain), serving(secure):
             http_port, tls_port = plain.server_address[1], secure.server_address[1]
-            try:
-                fixtures = [
-                    ("http_client.bl", [f"http://127.0.0.1:{http_port}", f"https://localhost:{tls_port}",
-                                        f"https://127.0.0.1:{tls_port}"],
-                     "HTTP transfer limits, redirects and HTTPS verification passed"),
-                    ("ws_client.bl", [f"ws://127.0.0.1:{http_port}", f"wss://localhost:{tls_port}"],
-                     "fragmented WebSocket messages and secure WebSocket verified"),
-                ]
-                for name, arguments, expected in fixtures:
-                    path = directory / name
-                    shutil.copyfile(root / "tests/scripts" / name, path)
-                    result = subprocess.run([binary, path, "--", *arguments], env=env,
-                                            text=True, capture_output=True, timeout=12)
-                    if result.returncode or result.stderr or result.stdout != expected + "\n":
-                        raise RuntimeError(f"{name} exited {result.returncode}\n{result.stdout}\n{result.stderr}")
-                    print(result.stdout, end="", flush=True)
-                if plain.errors or secure.errors:
-                    raise RuntimeError("".join(plain.errors + secure.errors))
-            finally:
-                plain.shutdown()
-                secure.shutdown()
+            fixtures = [
+                ("http_client.bl", [f"http://127.0.0.1:{http_port}", f"https://localhost:{tls_port}",
+                                    f"https://127.0.0.1:{tls_port}"],
+                 "HTTP transfer limits, redirects and HTTPS verification passed"),
+                ("ws_client.bl", [f"ws://127.0.0.1:{http_port}", f"wss://localhost:{tls_port}"],
+                 "fragmented WebSocket messages and secure WebSocket verified"),
+            ]
+            for name, arguments, expected in fixtures:
+                path = directory / name
+                shutil.copyfile(root / "tests/scripts" / name, path)
+                print(f"Running {name}", flush=True)
+                result = subprocess.run([binary, path, "--", *arguments], env=env,
+                                        text=True, capture_output=True, timeout=12)
+                if result.returncode or result.stderr or result.stdout != expected + "\n":
+                    raise RuntimeError(f"{name} exited {result.returncode}\n{result.stdout}\n{result.stderr}")
+                print(result.stdout, end="", flush=True)
+            if plain.errors or secure.errors:
+                raise RuntimeError("".join(plain.errors + secure.errors))
 
 
 if __name__ == "__main__":

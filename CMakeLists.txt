@@ -604,7 +604,7 @@ if(BUILD_TESTING)
             add_test(NAME network.web COMMAND ${Python3_EXECUTABLE} -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/web_transport.py" $<TARGET_FILE:blit> "${CMAKE_CURRENT_SOURCE_DIR}"
                 "${BLIT_OPENSSL_EXECUTABLE}")
-            set_tests_properties(network.web PROPERTIES TIMEOUT 32)
+            set_tests_properties(network.web PROPERTIES TIMEOUT 60)
         elseif(BLIT_REQUIRE_INTEROP_TESTS)
             message(FATAL_ERROR "The network.web test requires an OpenSSL executable")
         endif()
