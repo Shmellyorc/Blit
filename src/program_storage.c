@@ -25,6 +25,16 @@ const Import *module_import(const Module *module, Text alias)
     return NULL;
 }
 
+const RecordFactory *record_factory(const RecordDefinition *record, Text name)
+{
+    for (const RecordFactory *factory = record->factories; factory; factory = factory->next) {
+        if (text_equal(factory->name, name)) {
+            return factory;
+        }
+    }
+    return NULL;
+}
+
 void program_commit_extension(Program *program, Program *stage)
 {
     if (program->root) {

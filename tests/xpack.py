@@ -115,6 +115,11 @@ mode := enum { ENABLED, STANDBY, PAUSED, DISABLED = 5 }
 particle := dict { position : int = 3, active := mode.ENABLED }
 stats := { visits := 0 }
 
+fn particle.create() -> particle
+    assert(stats.visits == 0)
+    return particle()
+end
+
 fn counter(seed : number) -> fn
     return fn(amount : number) -> number
         seed += amount
@@ -124,7 +129,7 @@ end
 
 fn enter()
     assert(state.bump(2) == 2)
-    records : array[particle] = [particle()]
+    records : array[particle] = [particle.create()]
     assert(records[0].position == 3 and records[0].active == mode.ENABLED)
     switch records[0].active
         case mode.ENABLED then assert(true)

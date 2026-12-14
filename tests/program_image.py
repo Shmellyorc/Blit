@@ -28,9 +28,12 @@ with tempfile.TemporaryDirectory(prefix="blit images ") as name:
     assetless = temporary / "player"
     assetless.mkdir()
     (sources / "stages").mkdir()
-    (sources / "library.bl").write_text('export count : number\n'
-                                          'export model := dict { position : vec2 values : array[byte] }\n',
-                                          encoding="utf-8")
+    (sources / "library.bl").write_text("""export count : number
+export model := dict { position : vec2 values : array[byte] }
+export fn model.create(x : number) -> model
+    return model { position = vec2(x, 0) }
+end
+""", encoding="utf-8")
     stage = """import "/library.bl" as library
 visits := 0
 fn enter()
@@ -54,8 +57,11 @@ instance := record { label = "text" }
 assert(instance.count == 7)
 print(instance.label, type(state.READY))
 free(instance)
-project : library.model
-assert(project.position == vec2(0, 0) and count(project.values) == 0)
+blank : library.model
+assert(blank.position == vec2(0, 0) and count(blank.values) == 0)
+free(blank)
+project := library.model.create(17)
+assert(project.position == vec2(17, 0) and count(project.values) == 0)
 free(project)
 
 one := scene.add("stages/first.bl")
@@ -82,7 +88,8 @@ scene.clear()
     reproduced = command(PLAYER, "--virtual-time", "--bytecode", image)
     assert reproduced.stdout == baseline.stdout and not reproduced.stderr, reproduced
 
-    for filename in ("foundation", "closures", "coroutines", "packed_records", "signals", "convert", "switch", "defaults"):
+    for filename in ("foundation", "closures", "coroutines", "packed_records", "signals",
+                     "convert", "switch", "defaults", "factories"):
         entry = PROJECT / ("examples" if filename == "foundation" else "tests/scripts") / f"{filename}.bl"
         local = assetless / f"{filename}.blc"
         command(EMITTER, entry, local)

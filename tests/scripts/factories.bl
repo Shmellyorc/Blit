@@ -1,0 +1,28 @@
+hero := dict { position : vec2 inventory : array[string] }
+chest := dict { amount : number }
+
+fn hero.create(x : number, y : number) -> hero
+    result : hero
+    result.position = vec2(x, y)
+    add(result.inventory, "key")
+    return result
+end
+
+fn chest.create(amount : number) -> chest
+    return chest { amount = amount }
+end
+
+fn create() -> string return "ordinary function" end
+
+first := hero.create(y = 12, x = 8)
+factory : fn = hero.create
+second := factory(4, 2)
+coins := chest.create(15)
+add(first.inventory, "map")
+assert(first.position == vec2(8, 12) and second.position == vec2(4, 2))
+assert(count(first.inventory) == 2 and count(second.inventory) == 1)
+assert(coins.amount == 15 and create() == "ordinary function")
+free(first)
+free(second)
+free(coins)
+print("factories verified")

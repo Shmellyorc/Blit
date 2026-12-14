@@ -228,6 +228,23 @@ static const SemanticReference *member_receiver(const Program *program, const So
     return NULL;
 }
 
+static const SemanticReference *receiver_reference(const Program *program, const Source *source,
+                                                   Span receiver, bool qualified)
+{
+    const SemanticReference *ref = symbol_at(program, source, receiver.end);
+    if (!ref && !qualified) {
+        Text name = slice(source, receiver);
+        for (size_t i = program->references.count; i; --i) {
+            const SemanticReference *local = &program->references.data[i - 1];
+            if (local->declaration && local->visible_until >= receiver.end && local->span.end <= receiver.start &&
+                same_file(local->source, source) && text_equal(local->name, name)) {
+                return local;
+            }
+        }
+    }
+    return ref;
+}
+
 static void complete_typed_members(Completion *list, const Program *program, Type type, unsigned ui_kind)
 {
     const RecordShape *shape = types_shape(&program->types, type);
@@ -305,16 +322,17 @@ static void complete_members(Completion *list, const Program *program, const Mod
             complete(list, member->name, 20, types_name(&program->types, symbol->type));
         }
     }
-    const SemanticReference *ref = symbol_at(program, list->source, receiver.end);
-    if (!ref && !qualified) {
-        for (size_t i = program->references.count; i; --i) {
-            const SemanticReference *local = &program->references.data[i - 1];
-            if (local->declaration && local->visible_until >= receiver.end && local->span.end <= receiver.start &&
-                same_file(local->source, list->source) && text_equal(local->name, name)) {
-                ref = local;
-                break;
+    const SemanticReference *ref = receiver_reference(program, list->source, receiver, qualified);
+    if (symbol && symbol->record && (!ref || ref->kind == SEMANTIC_TYPE)) {
+        if (!qualified || symbol->exported) {
+            for (const RecordFactory *factory = symbol->record->factories; factory; factory = factory->next) {
+                if (!qualified || factory->exported) {
+                    Signature sig = signature(program, factory->function, false);
+                    complete(list, factory->name, 3, types_name(&program->types, sig.result));
+                }
             }
         }
+        return;
     }
     Type type = ref ? ref->type : symbol ? symbol->type : TYPE_INFER;
     complete_typed_members(list, program, type, 0);
@@ -514,6 +532,24 @@ static size_t active_parameter(const Source *source, CallContext call, Signature
     return call.argument < sig.count ? call.argument : sig.count - 1;
 }
 
+static const Symbol *call_factory_type(const Program *program, const Source *source,
+                                        const Module *module, Span member)
+{
+    if (!module || !member.start || source->data[member.start - 1] != '.') {
+        return NULL;
+    }
+    Span receiver = word_at(source, member.start - 1);
+    bool qualified = receiver.start && source->data[receiver.start - 1] == '.';
+    const SemanticReference *ref = receiver_reference(program, source, receiver, qualified);
+    if (ref && ref->kind != SEMANTIC_TYPE) {
+        return NULL;
+    }
+    const Import *import = qualified ? module_import(module, slice(source, word_at(source, receiver.start - 1))) : NULL;
+    const Module *owner = qualified ? (import ? import->module : NULL) : module;
+    const Symbol *symbol = owner ? module_symbol(owner, slice(source, receiver)) : NULL;
+    return symbol && symbol->record ? symbol : NULL;
+}
+
 static void signature_help(const Program *program, const Source *source, size_t offset, WireOutput *out)
 {
     CallContext call = enclosing_call(source, offset);
@@ -532,11 +568,20 @@ static void signature_help(const Program *program, const Source *source, size_t 
     bool native = ref && ref->native;
     if (callable == NO_INDEX && name.length) {
         const Module *module = find_module(program, source->path);
+        const Symbol *type = call_factory_type(program, source, module, word);
+        if (type) {
+            const RecordFactory *factory = record_factory(type->record, name);
+            if (!factory || (type->module != module && (!type->exported || !factory->exported))) {
+                wire_raw(out, "null");
+                return;
+            }
+            callable = factory->function;
+        }
         const Import *import = module && word.start && source->data[word.start - 1] == '.' ?
             module_import(module, slice(source, word_at(source, word.start - 1))) : NULL;
         const Module *owner = import ? import->module : module;
         const Symbol *symbol = owner ? module_symbol(owner, name) : NULL;
-        if (symbol && (!import || symbol->exported)) {
+        if (callable == NO_INDEX && symbol && (!import || symbol->exported)) {
             callable = symbol->function;
         }
         uint32_t first = import && import->library ? import->library->first : 0;
@@ -730,7 +775,8 @@ static bool collect_edits(const Program *program, const SemanticReference *selec
         }
         for (size_t j = 0; j < program->references.count; ++j) {
             const SemanticReference *other = &program->references.data[j];
-            if (other->declaration && text_equal(other->name, rename) && !same_target(other, selected) &&
+            if (other->declaration && other->factory_owner == ref->factory_owner &&
+                text_equal(other->name, rename) && !same_target(other, selected) &&
                 same_file(other->source, ref->source)) {
                 edits->conflict = true;
                 return true;
@@ -927,7 +973,9 @@ static bool repair_member(LanguageServer *server, const Source *source, size_t o
     Program alternative = {.recover_syntax = true};
     Diagnostic diag = {0};
     lsp_compile_override(server, &repaired, &alternative, &diag);
-    bool found = member_receiver(&alternative, source, prefix.start) != NULL;
+    const SemanticReference *receiver = symbol_at(&alternative, source, prefix.start - 1);
+    bool found = member_receiver(&alternative, source, prefix.start) != NULL ||
+                 (receiver && receiver->kind == SEMANTIC_TYPE);
     if (found) {
         program_destroy(program);
         *program = alternative;

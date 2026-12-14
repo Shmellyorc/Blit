@@ -71,6 +71,8 @@ struct Node {
         struct {
             Text name;
             Span name_span;
+            Text owner;
+            Span owner_span;
             Parameter *parameters;
             Type result;
             bool implicit_result;

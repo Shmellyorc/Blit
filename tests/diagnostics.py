@@ -87,6 +87,24 @@ with tempfile.TemporaryDirectory() as folder:
         _, [event] = run(entry, "--check")
         assert event["code"] == code and message in event["message"], event
 
+    for text, code, message in (
+        ('mode := enum { OFF }\nfn mode.create() end', "BL2002", "requires a named dictionary"),
+        ('model := dict {}\nfn outer() fn model.create() end end', "BL2002", "require module scope"),
+        ('model := dict {}\nexport fn model.create() end', "BL2002", "export the named dictionary"),
+        ('model := dict {}\nfn model.create() end\nfn model.create() end', "BL2002", "duplicate factory"),
+        ('model := dict {}\nmodel.missing()', "BL2002", "no visible factory"),
+        ('model := dict {}\nfn model.create() end\nvalue : model\nvalue.create()', "BL2002", "unknown named dictionary field"),
+        ('model := dict {}\nfn model.create(seed : number) end\nmodel.create("bad")', "BL2001", "expected number"),
+    ):
+        entry = fixture(root, "factories.bl", text)
+        _, [event] = run(entry, "--check")
+        assert event["code"] == code and message in event["message"], event
+
+    fixture(root, "private_factory.bl", 'export model := dict {}\nfn model.create() end\n')
+    entry = fixture(root, "factory_import.bl", 'import "./private_factory.bl" as library\nlibrary.model.create()\n')
+    _, [event] = run(entry, "--check")
+    assert event["code"] == "BL2002" and "no visible factory" in event["message"], event
+
     entry = fixture(root, "async.bl", '''import time
 fn crash()
     assert(false, "bad \\"ζ\\"")

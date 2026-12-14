@@ -269,6 +269,44 @@ end
     definition = client.query("textDocument/definition", choose(source_uri, defaults, 2, "position"))
     assert definition["uri"] == source_uri and definition["range"]["start"]["line"] == 0, definition
 
+    factories = library / "Factories.bl"
+    factories.write_text("""export model := dict { position : vec2 }
+export fn model.create(x : number, y : number) -> model
+    return model { position = vec2(x, y) }
+end
+fn model.hidden() -> model return model() end
+spare := dict {}
+fn spare.at_position() -> spare return spare() end
+""", encoding="utf-8")
+    factory_source = 'import "/lib/Factories.bl" as lib\nitem := lib.model.create(1, 2)\nfree(item)\n'
+    assert replace(factory_source, version + 5) == []
+    factory = choose(source_uri, factory_source, 1, "create")
+    hover = client.query("textDocument/hover", factory)
+    assert hover["contents"]["value"] == "fn create(x : number, y : number) -> model", hover
+    definition = client.query("textDocument/definition", factory)
+    assert definition["uri"] == factories.as_uri() and definition["range"]["start"]["line"] == 1, definition
+    edited = client.query("textDocument/rename", dict(factory, newName="at_position"))["changes"]
+    assert set(edited) == {factories.as_uri(), source_uri} and all(len(edits) == 1 for edits in edited.values()), edited
+
+    unfinished = 'import "/lib/Factories.bl" as lib\nlib.model.\n'
+    replace(unfinished, version + 6)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 1, "model.", True))
+    assert {item["label"] for item in choices} == {"create"}, choices
+    unfinished = unfinished.replace("lib.model.", "lib.model.create(")
+    replace(unfinished, version + 7)
+    signature = client.query("textDocument/signatureHelp", choose(source_uri, unfinished, 1, "create(", True))
+    assert signature["signatures"][0]["label"] == "fn create(x : number, y : number) -> model", signature
+
+    own = "model := dict { position : vec2 }\nfn model.create() -> model return model() end\n"
+    unfinished = own + "model.\n"
+    replace(unfinished, version + 8)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 2, "model.", True))
+    assert {item["label"] for item in choices} == {"create"}, choices
+    unfinished = own + "fn demo()\n    model : model\n    model.\nend\n"
+    replace(unfinished, version + 9)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 4, "model.", True))
+    assert {item["label"] for item in choices} == {"position"}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

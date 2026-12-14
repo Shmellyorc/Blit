@@ -511,7 +511,7 @@ if(BUILD_TESTING)
             timer timer_zero_repeat timer_manual_signal timer_callback_error
             system system_exit system_exit_task system_exit_cleanup system_exit_range system_bad_url
             system_dialog_unawaited system_dialog_virtual system_dialog_headless
-            window_headless window_bad_mode lifecycle_headless lifecycle_exit lifecycle_failure lifecycle_invalid switch defaults
+            window_headless window_bad_mode lifecycle_headless lifecycle_exit lifecycle_failure lifecycle_invalid switch defaults factories
             image image_stale image_bad_data camera camera_bad_size font font_bad_sheet palette physics physics_queries
             physics_joints physics_contacts physics_one_way physics_character input_headless animation tween tilemap tile_import pathfinding particles
             ui_layout ui_signals scene_layers scene_mutation scene_tasks net_roundtrip socket_transport

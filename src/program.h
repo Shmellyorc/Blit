@@ -12,11 +12,20 @@ typedef struct EnumMember {
 
 typedef enum { DEFAULTS_UNCHECKED, DEFAULTS_VISITING, DEFAULTS_CHECKED } DefaultCheck;
 
+typedef struct RecordFactory {
+    Text name;
+    Span span;
+    uint32_t function;
+    bool exported;
+    struct RecordFactory *next;
+} RecordFactory;
+
 typedef struct {
     const Field *fields;
     const RecordShape *shape;
     uint32_t *default_functions;
     DefaultCheck check;
+    RecordFactory *factories;
 } RecordDefinition;
 
 typedef struct Symbol {
@@ -100,6 +109,7 @@ typedef struct {
     Text name;
     Type type;
     Type receiver_type;
+    Type factory_owner;
     unsigned receiver_ui_kind;
     SemanticKind kind;
     uint32_t callable;
@@ -172,5 +182,6 @@ void program_destroy(Program *program);
 bool program_reference(Program *program, Diagnostic *diag, SemanticReference reference);
 Symbol *module_symbol(const Module *module, Text name);
 const Import *module_import(const Module *module, Text alias);
+const RecordFactory *record_factory(const RecordDefinition *record, Text name);
 
 #endif

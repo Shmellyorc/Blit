@@ -95,6 +95,28 @@ recursively construct another instance of its own type, directly or through
 other implicit defaults, is rejected. Use an empty collection or an `any`
 field for a recursive link.
 
+### Named dictionary factories
+
+Use `fn type_name.factory_name(...)` at module scope to associate a function
+with a named dictionary declared in the same module. Call it through the type
+name. Parameter checking, named arguments, return values, and ownership follow
+the ordinary function rules. The function receives only the declared arguments.
+
+```blit
+player_data := dict { position : vec2 }
+
+fn player_data.at(x : number, y : number) -> player_data
+    return player_data { position = vec2(x, y) }
+end
+
+player := player_data.at(y = 135, x = 240)
+free(player)
+```
+
+Export both the type and factory to call it as `module.type_name.factory_name(...)`
+from another module. Factories can share a name with ordinary module functions
+or with factories on other types. A factory can be passed as a `fn` value.
+
 ### Strings
 
 Double-quoted strings are immutable and managed automatically. Write an expression in braces to interpolate its value. Expressions and calls run from left to right. Interpolated strings can contain calls with string arguments or other interpolations. Escape literal braces, quotes and backslashes with a backslash. The `\n`, `\r`, and `\t` escapes insert newline, carriage return and tab.

@@ -226,6 +226,15 @@ static Node *function(Parser *parser, Token start, bool named, bool exported)
         }
         result->as.function.name = spelling(parser, parser->previous);
         result->as.function.name_span = parser->previous.span;
+        if (match(parser, TOK_DOT)) {
+            result->as.function.owner = result->as.function.name;
+            result->as.function.owner_span = result->as.function.name_span;
+            if (!expect(parser, TOK_NAME)) {
+                return NULL;
+            }
+            result->as.function.name = spelling(parser, parser->previous);
+            result->as.function.name_span = parser->previous.span;
+        }
     }
     result->as.function.exported = exported;
     if (!expect(parser, TOK_LPAREN)) {

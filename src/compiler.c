@@ -1007,6 +1007,28 @@ static const Symbol *nominal_receiver(Compiler *c, const Node *node)
     return symbol;
 }
 
+static Expr compile_factory_access(Compiler *c, const Node *node, const Symbol *owner, uint32_t dst)
+{
+    Text name = node->as.member.name;
+    Span span = node->as.member.name_span;
+    const RecordFactory *factory = record_factory(owner->record, name);
+    if (!factory || (!factory->exported && owner->module != c->fn->module)) {
+        error(c, span, "BL2002", "no visible factory '%.*s' on '%.*s'",
+              (int)name.length, name.data, (int)owner->name.length, owner->name.data);
+        return expression_type(TYPE_INFER);
+    }
+    if (c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
+        .source = &c->fn->module->source, .span = span, .target = &owner->module->source,
+        .target_span = factory->span, .name = name, .type = TYPE_FN, .kind = SEMANTIC_FUNCTION,
+        .factory_owner = owner->type, .callable = factory->function, .exported = factory->exported})) {
+        return expression_type(TYPE_INFER);
+    }
+    instruction(c, node->span, OP_FUNCTION, dst, factory->function, 0);
+    Expr result = expression_type(TYPE_FN);
+    result.callable = factory->function;
+    return result;
+}
+
 static Expr compile_access(Compiler *c, const Node *node, uint32_t dst)
 {
     bool member = node->kind == AST_MEMBER;
@@ -1039,20 +1061,23 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst)
             }
         }
     }
-    const Symbol *enumeration = member ? nominal_receiver(c, node->as.member.object) : NULL;
-    if (enumeration && type_base(enumeration->type) == TYPE_ENUM) {
+    const Symbol *nominal = member ? nominal_receiver(c, node->as.member.object) : NULL;
+    if (nominal && nominal->record) {
+        return compile_factory_access(c, node, nominal, dst);
+    }
+    if (nominal && type_base(nominal->type) == TYPE_ENUM) {
         Text name = node->as.member.name;
-        for (const EnumMember *option = enumeration->members; option; option = option->next) {
+        for (const EnumMember *option = nominal->members; option; option = option->next) {
             if (text_equal(option->name, name)) {
                 if (c->program->analyze &&
                     !program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
-                        .span = node->as.member.name_span, .target = &enumeration->module->source,
-                        .target_span = option->span, .name = name, .type = enumeration->type,
-                        .kind = SEMANTIC_MEMBER, .callable = NO_INDEX, .exported = enumeration->exported})) {
+                        .span = node->as.member.name_span, .target = &nominal->module->source,
+                        .target_span = option->span, .name = name, .type = nominal->type,
+                        .kind = SEMANTIC_MEMBER, .callable = NO_INDEX, .exported = nominal->exported})) {
                     return expression_type(TYPE_INFER);
                 }
                 return emit_constant(c, node->span, dst, (Value){VALUE_ENUM, {
-                    .enumeration = {enumeration->type, option->value}}});
+                    .enumeration = {nominal->type, option->value}}});
             }
         }
         error(c, node->as.member.name_span, "BL2002", "unknown enum member '%.*s'",
@@ -2222,6 +2247,9 @@ static bool compile_statements(Compiler *c, const Node *node, bool module_scope)
         }
         case AST_FN:
             if (!module_scope) {
+                if (node->as.function.owner.length) {
+                    return error(c, node->as.function.owner_span, "BL2002", "static factories require module scope");
+                }
                 if (node->as.function.exported) {
                     return error(c, node->span, "BL3001", "export is only allowed at module scope");
                 }
@@ -2535,6 +2563,58 @@ static bool check_implicit_defaults(Program *program, const Symbol *symbol, Diag
     return ok;
 }
 
+static bool register_factory(Program *program, Module *module, const Node *node, Diagnostic *diag)
+{
+    Text owner_name = node->as.function.owner;
+    Text name = node->as.function.name;
+    Span span = node->as.function.name_span;
+    const Symbol *owner = module_symbol(module, owner_name);
+    if (!owner || !owner->record) {
+        diagnostic_set(diag, &module->source, node->as.function.owner_span, "BL2002",
+                       "a static factory requires a named dictionary declared in this module");
+        return false;
+    }
+    if (node->as.function.exported && !owner->exported) {
+        diagnostic_set(diag, &module->source, node->as.function.owner_span, "BL2002",
+                       "export the named dictionary before exporting its factory");
+        return false;
+    }
+    if (record_factory(owner->record, name)) {
+        diagnostic_set(diag, &module->source, span, "BL2002", "duplicate factory '%.*s'",
+                       (int)name.length, name.data);
+        return false;
+    }
+    RecordFactory *factory = arena_alloc(&program->arena, sizeof *factory);
+    size_t length = owner_name.length + 1 + name.length;
+    char *qualified = arena_alloc(&program->arena, length);
+    if (!factory || !qualified) {
+        diagnostic_set(diag, &module->source, span, "BL0001", "cannot allocate static factory");
+        return false;
+    }
+    uint32_t function = add_function(program, module, node, diag);
+    if (function == NO_INDEX) {
+        return false;
+    }
+    memcpy(qualified, owner_name.data, owner_name.length);
+    qualified[owner_name.length] = '.';
+    memcpy(qualified + owner_name.length + 1, name.data, name.length);
+    program->functions.data[function]->name = (Text){qualified, length};
+    *factory = (RecordFactory){.name = name, .span = span, .function = function,
+        .exported = node->as.function.exported, .next = owner->record->factories};
+    owner->record->factories = factory;
+    if (!program->analyze) {
+        return true;
+    }
+    return program_reference(program, diag, (SemanticReference){.source = &module->source,
+        .span = node->as.function.owner_span, .target = &module->source, .target_span = owner->span,
+        .name = owner_name, .type = owner->type, .kind = SEMANTIC_TYPE, .callable = NO_INDEX,
+        .exported = owner->exported}) &&
+        program_reference(program, diag, (SemanticReference){.source = &module->source,
+            .span = span, .target = &module->source, .target_span = span, .name = name, .type = TYPE_FN,
+            .kind = SEMANTIC_FUNCTION, .factory_owner = owner->type, .callable = function,
+            .declaration = true, .exported = factory->exported});
+}
+
 static bool register_module(Program *program, Module *module, Diagnostic *diag)
 {
     module->global_first = (uint32_t)program->globals.count;
@@ -2545,6 +2625,12 @@ static bool register_module(Program *program, Module *module, Diagnostic *diag)
     for (const Node *node = module->statements; node; node = node->next) {
         bool function = node->kind == AST_FN;
         if (!function && node->kind != AST_DECLARATION) {
+            continue;
+        }
+        if (function && node->as.function.owner.length) {
+            if (!register_factory(program, module, node, diag)) {
+                return false;
+            }
             continue;
         }
         if (!function && (node->as.declaration.initializer->kind == AST_ENUM_DEFINITION ||
