@@ -130,6 +130,13 @@ int file_close(FileStream *file)
     return fclose(stream) == 0 ? 0 : io_error();
 }
 
+static int settle_append_position(FileStream *file)
+{
+    /* Buffered append writes may leave the reported offset at its old position. */
+    return file->mode == FILE_MODE_APPEND || file->mode == FILE_MODE_APPEND_READ ?
+           file_flush(file) : 0;
+}
+
 int file_seek(FileStream *file, int64_t position, int origin)
 {
     if (origin != SEEK_SET && origin != SEEK_CUR && origin != SEEK_END) {
@@ -137,6 +144,12 @@ int file_seek(FileStream *file, int64_t position, int origin)
     }
     if (file->archive) {
         return archive_stream_seek(file->archive, position, origin);
+    }
+    if (origin == SEEK_CUR) {
+        int failure = settle_append_position(file);
+        if (failure) {
+            return failure;
+        }
     }
 #ifdef _WIN32
     int status = _fseeki64(file->stream, position, origin);
@@ -156,6 +169,10 @@ int file_tell(FileStream *file, int64_t *position)
 {
     if (file->archive) {
         return archive_stream_tell(file->archive, position);
+    }
+    int failure = settle_append_position(file);
+    if (failure) {
+        return failure;
     }
 #ifdef _WIN32
     int64_t offset = _ftelli64(file->stream);
