@@ -10060,9 +10060,9 @@ static bool scene_compose_custom(Vm *vm, Frame frame, const Slot *args, Rect bou
 
 static bool scene_transition(Vm *vm, Frame frame, const Slot *args)
 {
-    static const char *const styles[] = {"crossfade", "fade", "circle", "wipe", "slide", "pixelate", "dissolve"};
-    static const char *const directions[] = {"left", "right", "up", "down"};
-    static const Vec2 axes[] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    static const Vec2 axes[SCENE_DIRECTION_COUNT] = {
+        [SCENE_LEFT] = {1, 0}, [SCENE_RIGHT] = {-1, 0}, [SCENE_UP] = {0, 1}, [SCENE_DOWN] = {0, -1},
+    };
     TextureSource from = {0}, to = {0};
     if (!texture_source(vm, &frame, args[0].value, &from) || !texture_source(vm, &frame, args[1].value, &to)) {
         return false;
@@ -10080,25 +10080,12 @@ static bool scene_transition(Vm *vm, Frame frame, const Slot *args)
     if (graphics_target_is(vm->graphics, from.canvas) || graphics_target_is(vm->graphics, to.canvas)) {
         return runtime_error(vm, &frame, "scene.transition: cannot sample the active drawing target");
     }
-    size_t style = 0, direction = 0;
-    if (args[3].bound) {
-        Text name = value_string_text(args[3].value);
-        while (style < sizeof styles / sizeof *styles && !text_equal(name, text_from_cstr(styles[style]))) {
-            ++style;
-        }
-    }
-    if (args[5].bound) {
-        Text name = value_string_text(args[5].value);
-        while (direction < sizeof directions / sizeof *directions &&
-               !text_equal(name, text_from_cstr(directions[direction]))) {
-            ++direction;
-        }
-    }
+    SceneTransition style = args[3].bound ? (SceneTransition)args[3].value.as.enumeration.integer : SCENE_CROSSFADE;
+    SceneDirection direction = args[5].bound ? (SceneDirection)args[5].value.as.enumeration.integer : SCENE_LEFT;
     double block = args[7].bound ? args[7].value.as.decimal : 24;
     int64_t seed = args[8].bound ? args[8].value.as.integer : 0;
-    if (style == sizeof styles / sizeof *styles || direction == sizeof directions / sizeof *directions ||
-        !(block >= 1 && block <= 1024) || seed < 0 || seed > UINT32_MAX) {
-        return runtime_error(vm, &frame, "scene.transition: invalid style, direction, block size or seed");
+    if (!(block >= 1 && block <= 1024) || seed < 0 || seed > UINT32_MAX) {
+        return runtime_error(vm, &frame, "scene.transition: block size needs 1..1024 and seed must be an unsigned 32-bit integer");
     }
     bool linear = !args[9].bound || args[9].value.as.boolean;
     TextureDraw options = {

@@ -18,16 +18,17 @@ draw.clear(#222222)
 view := camera.create(vec2(200, 300))
 draw.camera(view)
 scene.transition(source, destination, 0, bounds = rect(0, 0, 16, 16), linear = false)
-scene.transition(source, destination, 0.5, bounds = rect(16, 0, 16, 16), linear = false)
+scene.transition(source, destination, 0.5, style = scene.transition_type.CROSSFADE,
+                 bounds = rect(16, 0, 16, 16), linear = false)
 scene.transition(source, destination, 1, bounds = rect(32, 0, 16, 16), linear = false)
-scene.transition(source, destination, 0.5, style = "fade", bounds = rect(48, 0, 16, 16), fade_color = #dabc76)
-scene.transition(source, destination, 0.5, style = "circle", bounds = rect(0, 16, 16, 16))
-scene.transition(source, destination, 0.5, style = "wipe", direction = "right", bounds = rect(16, 16, 16, 16))
-scene.transition(source, destination, 0.5, style = "slide", direction = "left", bounds = rect(32, 16, 16, 16))
-scene.transition(source, destination, 0.5, style = "pixelate", block_size = 16, bounds = rect(48, 16, 16, 16), linear = false)
-scene.transition(source, destination, 0.5, style = "dissolve", seed = 30303, bounds = rect(0, 32, 16, 16), linear = false)
-scene.transition(source, destination, 0.5, style = "dissolve", seed = 30303, bounds = rect(16, 32, 16, 16), linear = false)
-scene.transition(source, destination, 0.5, style = "dissolve", seed = 4, bounds = rect(32, 32, 16, 16), linear = false)
+scene.transition(source, destination, 0.5, style = scene.transition_type.FADE, bounds = rect(48, 0, 16, 16), fade_color = #dabc76)
+scene.transition(source, destination, 0.5, style = scene.transition_type.CIRCLE, bounds = rect(0, 16, 16, 16))
+scene.transition(source, destination, 0.5, style = scene.transition_type.WIPE, direction = scene.direction.RIGHT, bounds = rect(16, 16, 16, 16))
+scene.transition(source, destination, 0.5, style = scene.transition_type.SLIDE, direction = scene.direction.LEFT, bounds = rect(32, 16, 16, 16))
+scene.transition(source, destination, 0.5, style = scene.transition_type.PIXELATE, block_size = 16, bounds = rect(48, 16, 16, 16), linear = false)
+scene.transition(source, destination, 0.5, style = scene.transition_type.DISSOLVE, seed = 30303, bounds = rect(0, 32, 16, 16), linear = false)
+scene.transition(source, destination, 0.5, style = scene.transition_type.DISSOLVE, seed = 30303, bounds = rect(16, 32, 16, 16), linear = false)
+scene.transition(source, destination, 0.5, style = scene.transition_type.DISSOLVE, seed = 4, bounds = rect(32, 32, 16, 16), linear = false)
 
 fn custom(first : canvas, second : canvas, progress : float, area : rect)
     assert(first == source and second == destination and progress == 0.25)
@@ -64,6 +65,16 @@ for y in 32..48 then
 end
 assert(blue > 90 and blue < 170 and different > 80)
 free(pixels)
+
+scene.transition(source, destination, 0.5, style = scene.transition_type.WIPE,
+                 direction = scene.direction.UP, bounds = rect(0, 0, 16, 16), linear = false)
+scene.transition(source, destination, 0.5, style = scene.transition_type.WIPE,
+                 direction = scene.direction.DOWN, bounds = rect(16, 0, 16, 16), linear = false)
+pixels = canvas.to_image(surface)
+assert(image.get_pixel(pixels, 2, 3) == #0000ff and image.get_pixel(pixels, 2, 12) == #ff0000)
+assert(image.get_pixel(pixels, 18, 3) == #ff0000 and image.get_pixel(pixels, 18, 12) == #0000ff)
+free(pixels)
+
 draw.target(source)
 try
     scene.transition(source, destination, 1)

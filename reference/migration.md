@@ -107,6 +107,12 @@ Pass `ui.align` members for horizontal and vertical layout. For example,
 stretches the panel horizontally and centers it vertically. Caption alignment
 in `ui.typography` uses `font.align`.
 
+## Scene transition options
+
+Pass enum members to the `style` and `direction` arguments. For example,
+`scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, direction = scene.direction.RIGHT)`
+wipes between two canvases. The custom `effect` callback has the same signature.
+
 ```blit
 import window
 

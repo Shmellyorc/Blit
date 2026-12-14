@@ -44,6 +44,13 @@ typedef enum {
     TEXTURE_TRANSITION,
 } TextureMode;
 
+/* Transition values are also used in texture_filters.inc. */
+typedef enum {
+    SCENE_CROSSFADE = 0, SCENE_FADE = 1, SCENE_CIRCLE = 2, SCENE_WIPE = 3,
+    SCENE_SLIDE = 4, SCENE_PIXELATE = 5, SCENE_DISSOLVE = 6, SCENE_TRANSITION_COUNT,
+} SceneTransition;
+typedef enum { SCENE_LEFT, SCENE_RIGHT, SCENE_UP, SCENE_DOWN, SCENE_DIRECTION_COUNT } SceneDirection;
+
 typedef struct {
     TextureMode mode;
     Rect bounds;

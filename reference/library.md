@@ -952,11 +952,12 @@ development run. Compilation caches previously loaded files for that run.
 
 ### Canvas transitions
 
-`scene.transition(from, to, progress, style = "crossfade", bounds, direction = "left", fade_color = #000000ff, block_size = 24, seed = 0, linear = true, effect)`
+`scene.transition(from, to, progress, style = scene.transition_type.CROSSFADE, bounds, direction = scene.direction.LEFT, fade_color = #000000ff, block_size = 24, seed = 0, linear = true, effect)`
 composes two canvases onto the current drawing surface. Progress ranges from
-zero to one. Omit bounds to cover the target. Built-in styles are
-`"crossfade"`, `"fade"`, `"circle"`, `"wipe"`, `"slide"`, `"pixelate"` and
-`"dissolve"`. Wipe and slide accept left, right, up or down. Fade passes
+zero to one. Omit bounds to cover the target. Use `scene.transition_type`
+members `CROSSFADE`, `FADE`, `CIRCLE`, `WIPE`, `SLIDE`, `PIXELATE` or
+`DISSOLVE`. Wipe and slide accept `scene.direction.LEFT`, `RIGHT`, `UP` or
+`DOWN`. Fade passes
 through the supplied color. Pixelate uses a maximum block size in target
 pixels, and dissolve is repeatable for the same seed and bounds.
 

@@ -483,6 +483,25 @@ ui.style(panel, horizontal = ui.align.STRETCH, vertical = ui.align.CENTER)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 4, "ui.align.", True))
     assert {item["label"] for item in choices} == {"START", "CENTER", "END", "STRETCH"}, choices
 
+    transition = """import canvas
+import scene
+before := canvas.create(16, 16)
+after := canvas.create(16, 16)
+scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, direction = scene.direction.RIGHT)
+"""
+    assert replace(transition, version + 45) == []
+    signature = client.query("textDocument/signatureHelp", choose(source_uri, transition, 4, "style ="))
+    label = signature["signatures"][0]["label"]
+    assert "style : scene_transition_type" in label and "direction : scene_direction" in label, signature
+    for index, (group, expected) in enumerate((
+        ("transition_type", {"CROSSFADE", "FADE", "CIRCLE", "WIPE", "SLIDE", "PIXELATE", "DISSOLVE"}),
+        ("direction", {"LEFT", "RIGHT", "UP", "DOWN"}),
+    )):
+        unfinished = transition + f"scene.{group}.\n"
+        replace(unfinished, version + 46 + index)
+        choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, f"scene.{group}.", True))
+        assert {item["label"] for item in choices} == expected, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

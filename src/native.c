@@ -1169,7 +1169,8 @@ static const ParameterInfo ws_close_parameters[] = {
 };
 static const ParameterInfo scene_transition_parameters[] = {
     GAME_PARAMETER("from", TYPE_CANVAS), GAME_PARAMETER("to", TYPE_CANVAS), GAME_PARAMETER("progress", TYPE_FLOAT),
-    GAME_PARAMETER("style", TYPE_STRING), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("direction", TYPE_STRING),
+    GAME_PARAMETER("style", TYPE_SCENE_TRANSITION), GAME_PARAMETER("bounds", TYPE_RECT),
+    GAME_PARAMETER("direction", TYPE_SCENE_DIRECTION),
     GAME_PARAMETER("fade_color", TYPE_COLOR), GAME_PARAMETER("block_size", TYPE_FLOAT), GAME_PARAMETER("seed", TYPE_INT),
     GAME_PARAMETER("linear", TYPE_BOOL), GAME_PARAMETER("effect", TYPE_FN),
 };
@@ -1996,6 +1997,14 @@ const NativeEnum *native_enums(size_t *count)
     static const Text ui_alignments[UI_ALIGN_COUNT] = {
         [UI_START] = TEXT("START"), [UI_MIDDLE] = TEXT("CENTER"), [UI_END] = TEXT("END"), [UI_STRETCH] = TEXT("STRETCH"),
     };
+    static const Text scene_transitions[SCENE_TRANSITION_COUNT] = {
+        [SCENE_CROSSFADE] = TEXT("CROSSFADE"), [SCENE_FADE] = TEXT("FADE"), [SCENE_CIRCLE] = TEXT("CIRCLE"),
+        [SCENE_WIPE] = TEXT("WIPE"), [SCENE_SLIDE] = TEXT("SLIDE"), [SCENE_PIXELATE] = TEXT("PIXELATE"),
+        [SCENE_DISSOLVE] = TEXT("DISSOLVE"),
+    };
+    static const Text scene_directions[SCENE_DIRECTION_COUNT] = {
+        [SCENE_LEFT] = TEXT("LEFT"), [SCENE_RIGHT] = TEXT("RIGHT"), [SCENE_UP] = TEXT("UP"), [SCENE_DOWN] = TEXT("DOWN"),
+    };
     static const NativeEnum constants[] = {
         {NATIVE_FS_OPEN, TEXT("mode"), TYPE_FILE_MODE, modes, FILE_MODE_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("platform"), TYPE_PLATFORM_ID, platforms, HOST_PLATFORM_COUNT},
@@ -2023,6 +2032,8 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_PARTICLES_CREATE, TEXT("primitive"), TYPE_PARTICLE_PRIMITIVE, particle_primitives, PARTICLE_PRIMITIVE_COUNT},
         {NATIVE_PARTICLES_CREATE, TEXT("collision_mode"), TYPE_PARTICLE_COLLISION_MODE, particle_collision_modes, PARTICLE_COLLISION_COUNT},
         {NATIVE_UI_PANEL, TEXT("align"), TYPE_UI_ALIGN, ui_alignments, UI_ALIGN_COUNT},
+        {NATIVE_SCENE_ADD, TEXT("transition_type"), TYPE_SCENE_TRANSITION, scene_transitions, SCENE_TRANSITION_COUNT},
+        {NATIVE_SCENE_ADD, TEXT("direction"), TYPE_SCENE_DIRECTION, scene_directions, SCENE_DIRECTION_COUNT},
     };
     *count = sizeof constants / sizeof *constants;
     return constants;

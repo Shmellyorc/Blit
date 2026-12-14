@@ -7,7 +7,9 @@ import system
 import window
 
 names := ["Crossfade", "Fade through color", "Circle", "Wipe", "Slide", "Pixelate", "Dissolve", "Custom shutters"]
-styles := ["crossfade", "fade", "circle", "wipe", "slide", "pixelate", "dissolve"]
+styles := [scene.transition_type.CROSSFADE, scene.transition_type.FADE, scene.transition_type.CIRCLE,
+           scene.transition_type.WIPE, scene.transition_type.SLIDE, scene.transition_type.PIXELATE,
+           scene.transition_type.DISSOLVE]
 land : any = nil
 orbit : any = nil
 selected := 0
