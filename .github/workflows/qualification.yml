@@ -84,9 +84,9 @@ jobs:
           elif [[ "$RUNNER_OS" == macOS ]]; then
             options+=("-DCMAKE_OSX_ARCHITECTURES=$BLIT_ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0)
           else
-            options+=(-G Ninja -DBLIT_GPU_TESTS=ON -DBLIT_DESKTOP_TESTS=ON)
+            options+=(-G Ninja -DBLIT_DESKTOP_TESTS=ON)
           fi
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBLIT_REQUIRE_INTEROP_TESTS=ON \
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBLIT_GPU_TESTS=ON -DBLIT_REQUIRE_INTEROP_TESTS=ON \
             "-DCMAKE_TOOLCHAIN_FILE=$PWD/external-vcpkg/scripts/buildsystems/vcpkg.cmake" \
             "-DVCPKG_MANIFEST_DIR=$PWD/tools/ci" "-DVCPKG_TARGET_TRIPLET=$BLIT_TRIPLET" "${options[@]}"
           cmake --build build --config Release --parallel 3
@@ -101,10 +101,32 @@ jobs:
       - name: Qualify Linux graphics and desktop
         if: runner.os == 'Linux'
         run: |
+          SDL_VIDEODRIVER=offscreen SDL_GPU_DRIVER=vulkan build/blit_graphics_tests --probe-device \
+            2>&1 | tee graphics-device.log
           SDL_VIDEODRIVER=offscreen SDL_GPU_DRIVER=vulkan ctest --test-dir build -C Release -L gpu \
             --timeout 55 --no-tests=error --output-junit "$PWD/graphics-test-results.xml"
           ctest --test-dir build -C Release -L desktop --timeout 55 --no-tests=error \
             --output-junit "$PWD/desktop-test-results.xml"
+      - name: Check Windows and macOS graphics availability
+        id: graphics
+        if: runner.os != 'Linux'
+        run: |
+          check=build/blit_graphics_tests
+          export SDL_GPU_DRIVER=metal
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            check=build/Release/blit_graphics_tests.exe
+            export SDL_GPU_DRIVER=direct3d12
+          fi
+          bash tools/ci/check_graphics_device.sh "$check" graphics-device.log
+      - name: Qualify Windows and macOS graphics
+        if: steps.graphics.outputs.available == 'true'
+        run: |
+          export SDL_GPU_DRIVER=metal
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export SDL_GPU_DRIVER=direct3d12
+          fi
+          ctest --test-dir build -C Release -L gpu --verbose \
+            --timeout 55 --no-tests=error --output-junit "$PWD/graphics-test-results.xml"
       - name: Stage SDK and runtime
         env:
           BLIT_TRIPLET: ${{ matrix.triplet }}
@@ -116,12 +138,16 @@ jobs:
             cp sdk/DEPENDENCIES.txt "sdk/share/blit/targets/$BLIT_TARGET/DEPENDENCIES.txt"
             python tools/stage_runtime.py --sdk sdk --target "$BLIT_TARGET" \
               --output sdk/share/blit/qualified-targets --notices sdk/DEPENDENCIES.txt
+          else
+            cmake -E chdir build cmake -E tar czf "$PWD/blit-$BLIT_TARGET-device-check.tar.gz" \
+              --format=gnutar blit_graphics_tests
           fi
           cmake -E tar czf "blit-$BLIT_TARGET-sdk.tar.gz" --format=gnutar sdk
       - name: Archive the runtime and replay packaged examples
         if: runner.os != 'macOS'
         env:
           BLIT_TARGET: ${{ matrix.target }}
+          BLIT_GRAPHICS_AVAILABLE: ${{ steps.graphics.outputs.available }}
         run: |
           archive="blit-$BLIT_TARGET"
           installed="$RUNNER_TEMP/blit-install"
@@ -135,7 +161,10 @@ jobs:
           options=()
           if [[ "$RUNNER_OS" == Windows ]]; then
             blit+=.exe
-            options+=(--headless)
+            export SDL_GPU_DRIVER=direct3d12
+            if [[ "$BLIT_GRAPHICS_AVAILABLE" != true ]]; then
+              options+=(--headless)
+            fi
           else
             export SDL_GPU_DRIVER=vulkan
           fi
@@ -155,7 +184,9 @@ jobs:
           name: blit-${{ matrix.target }}-sdk
           path: |
             blit-${{ matrix.target }}-sdk.tar.gz
+            blit-${{ matrix.target }}-device-check.tar.gz
             native-test-results.xml
+            graphics-device.log
             graphics-test-results.xml
             desktop-test-results.xml
           if-no-files-found: error
@@ -214,6 +245,9 @@ jobs:
     needs: macos-universal
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
@@ -237,11 +271,21 @@ jobs:
         with:
           name: blit-macos-universal-runtime
           path: universal
+      - name: Check Metal availability for the universal replay
+        id: graphics
+        env:
+          BLIT_TARGET: ${{ matrix.target }}
+          SDL_GPU_DRIVER: metal
+        run: |
+          tar -xzf "native-sdk/blit-$BLIT_TARGET-device-check.tar.gz" -C native-sdk
+          bash tools/ci/check_graphics_device.sh native-sdk/blit_graphics_tests graphics-device.log
       - name: Qualify the universal games and expansion packs
         env:
           BLIT_ARCH: ${{ matrix.architecture }}
           BLIT_TARGET: ${{ matrix.target }}
           BLIT_TEST_RUNTIME_DIR: ${{ github.workspace }}/universal
+          BLIT_GRAPHICS_AVAILABLE: ${{ steps.graphics.outputs.available }}
+          SDL_GPU_DRIVER: metal
         run: |
           test "$(uname -m)" = "$BLIT_ARCH"
           (cd universal && shasum -a 256 -c SHA256SUMS)
@@ -256,5 +300,17 @@ jobs:
           done
           python -B tests/game_package.py "$PWD/native-sdk/sdk/bin/blit"
           python -B tests/xpack.py "$PWD/native-sdk/sdk/bin/blit"
-          python -B tests/release_examples.py --verify-only universal/blit-examples --headless
+          options=()
+          if [[ "$BLIT_GRAPHICS_AVAILABLE" != true ]]; then
+            options+=(--headless)
+          fi
+          python -B tests/release_examples.py --verify-only universal/blit-examples "${options[@]}" \
+            | tee example-replay.log
           (cd universal && shasum -a 256 -c SHA256SUMS)
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: blit-${{ matrix.target }}-universal-replay
+          path: |
+            graphics-device.log
+            example-replay.log
+          if-no-files-found: error

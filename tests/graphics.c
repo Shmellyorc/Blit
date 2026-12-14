@@ -1,5 +1,6 @@
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
 
 #include "graphics.h"
 #include "draw_geometry.h"
@@ -53,8 +54,34 @@ static bool pixel(const unsigned char *bytes, size_t x, size_t y, uint32_t color
     return match;
 }
 
+static int probe_device(void)
+{
+    enum { DEVICE_UNAVAILABLE = 77 };
+    SDL_SetMainReady();
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        fprintf(stderr, "SDL video unavailable: %s\n", SDL_GetError());
+        return DEVICE_UNAVAILABLE;
+    }
+    SDL_GPUDevice *device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL |
+                                               SDL_GPU_SHADERFORMAT_MSL, false, NULL);
+    if (!device) {
+        fprintf(stderr, "SDL %s video, GPU unavailable: %s\n", SDL_GetCurrentVideoDriver(), SDL_GetError());
+        SDL_Quit();
+        return DEVICE_UNAVAILABLE;
+    }
+    SDL_PropertiesID properties = SDL_GetGPUDeviceProperties(device);
+    printf("SDL %s video, %s GPU, %s\n", SDL_GetCurrentVideoDriver(), SDL_GetGPUDeviceDriver(device),
+           SDL_GetStringProperty(properties, SDL_PROP_GPU_DEVICE_NAME_STRING, "unknown device"));
+    SDL_DestroyGPUDevice(device);
+    SDL_Quit();
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 2 && strcmp(argv[1], "--probe-device") == 0) {
+        return probe_device();
+    }
     int status = 1;
     Graphics *graphics = NULL;
     Input *input = NULL;

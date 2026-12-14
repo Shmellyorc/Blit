@@ -58,14 +58,18 @@ Each Linux and Windows lane builds the examples from its extracted SDK and
 runtime archives. It extracts the example archive to a fresh directory,
 checks for source files and runs the packages. Linux runs the graphical
 examples and the multiplayer match. Windows runs the headless multiplayer
-match. The job retains the SDK, the separate runtime and example archives,
+match and also runs the graphical suite when SDL can create a Direct3D 12
+device. The job retains the SDK, the separate runtime and example archives,
 their SHA-256 manifest, and the replay log.
 
 The macOS packaging job combines the two player slices and builds one example
 archive. On Intel and Apple Silicon, the replay jobs check that every extracted
 app launcher matches the universal player byte for byte. They run the packaged
 multiplayer match, game archive tests and expansion tests, and verify the archive
-checksums before and after replay. [GitHub-hosted runner architectures](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job)
+checksums before and after replay. The thin builds and universal replay also
+exercise graphics when a Metal device is available. The workflow records the
+device at each graphics check. An unavailable device leaves device qualification
+open. [GitHub-hosted runner architectures](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job)
 
 ## Platform evidence
 
