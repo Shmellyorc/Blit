@@ -75,25 +75,30 @@ device at each graphics check. An unavailable device leaves device qualification
 open. [GitHub-hosted runner architectures](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job)
 
 For a macOS-only qualification run, select `macos` for `platforms` in the
-workflow dispatch. The `apple_silicon_runner` input selects the standard
-`macos-15` or `macos-26` runner for the Apple Silicon build and universal replay.
+workflow dispatch. The Apple Silicon build and universal replay use the
+standard `macos-26` runner by default. The `apple_silicon_runner` input also
+accepts `macos-15`.
 
 ## Platform evidence
 
 The hosted qualification passed 267 tests and source-free package replay on
-both Ubuntu architectures. Windows x64 and ARM64 each passed 231 headless and
-28 Direct3D 12 tests, plus packaged graphical examples and the two-client relay.
-Both Windows runners used Microsoft Basic Render Driver. The Intel macOS SDK
-passed 228 headless tests. The Intel runner did not expose a Metal device that
-met SDL GPU requirements. [Hosted qualification log](https://github.com/Shmellyorc/Blit/actions/runs/49264884973)
+both Ubuntu architectures, using llvmpipe for Vulkan. Windows x64 and ARM64
+each passed 231 headless and 28 Direct3D 12 tests, plus packaged graphical
+examples and the two-client relay.
+Both Windows VMs used Microsoft Basic Render Driver for software rendering.
+Both macOS VMs passed 228 headless tests, universal game pack and expansion
+tests, and the packaged relay. Apple Silicon also passed 28 Metal tests and
+all seven packaged graphical examples on the Apple Paravirtual device. The
+Intel VM did not expose a Metal device that met SDL GPU requirements.
+[Hosted qualification log](https://github.com/Shmellyorc/Blit/actions/runs/49271948079)
 
 | Target | Observed qualification | Remaining native qualification |
 | --- | --- | --- |
 | Linux x64 | GCC Debug and Release, GCC and Clang ASan/UBSan, Radeon Vulkan and validation layer, X11 keyboard and dialogs, PulseAudio device and packaged examples. The Ubuntu 24.04 SDK ran on glibc 2.39 | |
-| Linux ARM64 | The Ubuntu 24.04 SDK ran on glibc 2.39 in a full-system QEMU guest. Passed 234 headless and non-GPU cases, 28 software Vulkan cases, five X11 cases, all seven packaged graphical examples and the two-client relay | Physical ARM64 host and native device tests |
+| Linux ARM64 | Hosted Ubuntu 24.04 on ARM64 passed 234 headless, 28 software Vulkan and five X11 cases, all seven packaged graphical examples and the two-client relay. The SDK also ran under full-system QEMU | Physical ARM64 host and native device tests |
 | Windows x64 | Hosted native OS and CPU build, archive and expansion playback, and software Direct3D 12. Wine compatibility passes also cover Vulkan and Direct3D 12 | Hardware Direct3D 12 device tests |
 | Windows ARM64 | Hosted native OS and CPU build, archive and expansion playback, and software Direct3D 12. ARM64 Wine in QEMU also passed software Vulkan | Hardware Direct3D 12 device tests |
-| macOS universal | Intel headless SDK tests, bundle layout checks and Linux replay of the common app resource loader | Apple Silicon headless tests, universal app playback and Metal/device tests |
+| macOS universal | Native Intel and Apple Silicon SDK tests on hosted VMs, two-slice archive checks, app pack and expansion playback, and the packaged relay. Apple Silicon also passed Metal and graphical replay with a virtual GPU | Hardware Metal device tests |
 
 The native platform checks are part of release acceptance. Steamworks is an
 optional dependency and requires access to Valve's SDK and a licensed App ID for
