@@ -9,6 +9,10 @@ typedef enum {
     NET_CONNECTED, NET_DISCONNECTED, NET_RECEIVED, NET_REJECTED, NET_EVENT_COUNT,
 } NetworkEventKind;
 
+typedef enum {
+    NET_STATE_CONNECTING, NET_STATE_CONNECTED, NET_STATE_DISCONNECTING, NET_STATE_DISCONNECTED, NET_STATE_COUNT,
+} NetworkState;
+
 typedef struct {
     NetworkEventKind kind;
     ObjectHandle peer;
@@ -30,6 +34,7 @@ typedef struct {
     double latency;
     double loss;
     bool connected;
+    NetworkState state;
 } NetworkPeerInfo;
 
 enum { NETWORK_PEER_LIMIT = 128, NETWORK_CHANNEL_LIMIT = 32 };

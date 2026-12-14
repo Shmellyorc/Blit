@@ -5,6 +5,9 @@ server := net.server(peers = 1, channels = 2)
 client := net.client(channels = 2)
 server_peer : any = nil
 client_peer := net.connect(client, "127.0.0.1", net.port(server), channels = 2, data = 5801)
+initial := net.stats(client_peer)
+assert(initial.state == net.state.CONNECTING and not initial.connected)
+free(initial)
 got_json := false
 got_bytes := false
 got_unreliable := false
@@ -16,7 +19,8 @@ fn accept(peer : net_peer, invitation : int)
     assert(net.alive(peer) and peer != client_peer)
     server_peer = peer
     state := net.stats(peer)
-    assert(state.connected and state.channels == 2 and state.loss >= 0 and state.latency >= 0)
+    assert(state.state == net.state.CONNECTED and state.connected and state.channels == 2)
+    assert(state.loss >= 0 and state.latency >= 0)
     assert(state.address == "127.0.0.1")
     free(state)
 end
@@ -99,6 +103,9 @@ for not (got_json and got_bytes and got_unreliable) then
 end
 net.timeout(client_peer, 0.05, 0.2)
 net.disconnect(client_peer, reason = 17)
+closing := net.stats(client_peer)
+assert(closing.state == net.state.DISCONNECTING and not closing.connected)
+free(closing)
 for not (server_closed and client_closed) then
     net.poll(server)
     net.poll(client)

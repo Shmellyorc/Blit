@@ -4,6 +4,7 @@
 #include "source.h"
 
 typedef struct InternetSocket InternetSocket;
+typedef enum { TCP_CONNECTING, TCP_CONNECTED, TCP_STATE_COUNT } TcpState;
 
 typedef struct {
     char address[128];

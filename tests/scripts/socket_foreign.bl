@@ -11,7 +11,7 @@ fn validate()
     free(args)
     channel := tcp.connect("localhost", port, timeout = 2)
     defer free(channel)
-    for tcp.status(channel) != "connected" then
+    for tcp.status(channel) != tcp.state.CONNECTED then
         assert(time.unscaled_elapsed() < 4)
         await time.wait(0.002, unscaled = true)
     end

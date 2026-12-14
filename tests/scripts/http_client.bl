@@ -71,13 +71,33 @@ fn verify()
     set(payload, 2, 255)
     set(payload, 3, 234)
     headers := {authorization := "Bearer loopback-fixture", content_type := "ignored"}
-    request := http.start("{plain}/echo", method = "POST", body = payload, headers = headers)
+    request := http.start("{plain}/echo", method = http.method.POST, body = payload, headers = headers)
     free(headers)
     free(payload)
     echoed := await response(request)
     free(request)
     assert(echoed.status == 201 and count(echoed.body) == 4 and echoed.body[2] == 255 and echoed.body[3] == 234)
     free(echoed)
+    methods := [
+        {value := http.method.HEAD, name := "HEAD"}, {value := http.method.PUT, name := "PUT"},
+        {value := http.method.PATCH, name := "PATCH"}, {value := http.method.DELETE, name := "DELETE"},
+        {value := http.method.OPTIONS, name := "OPTIONS"}
+    ]
+    for method in methods then
+        check := http.start("{plain}/method/{method.name}", method = method.value)
+        reply := await response(check)
+        assert(reply.status == 204 and count(reply.body) == 0)
+        free(reply)
+        free(check)
+    end
+    free(methods)
+    try
+        invalid := http.start("{plain}/method/HEAD", method = http.method.HEAD, body = "body")
+        free(invalid)
+        assert(false)
+    catch message
+        assert(message == "http.start: HTTP HEAD requests do not accept a body")
+    end
     await bad("{plain}/large", "", 1, 15)
     await bad("{plain}/chunked", "", 1, 15)
     await bad("{plain}/slow", "", 0.035, 65536)

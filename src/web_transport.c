@@ -202,15 +202,13 @@ static const char *set_headers(WebTransfer *transfer, const WebOptions *options)
     return NULL;
 }
 
-static const char *http_method(Text method)
+static const char *http_method(HttpMethod method)
 {
-    static const char *const methods[] = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"};
-    for (size_t i = 0; i < sizeof methods / sizeof *methods; ++i) {
-        if (text_equal(method, text_from_cstr(methods[i]))) {
-            return methods[i];
-        }
-    }
-    return NULL;
+    static const char *const methods[HTTP_METHOD_COUNT] = {
+        [HTTP_GET] = "GET", [HTTP_HEAD] = "HEAD", [HTTP_POST] = "POST", [HTTP_PUT] = "PUT",
+        [HTTP_PATCH] = "PATCH", [HTTP_DELETE] = "DELETE", [HTTP_OPTIONS] = "OPTIONS",
+    };
+    return (unsigned)method < HTTP_METHOD_COUNT ? methods[method] : NULL;
 }
 
 static bool protocol_available(const char *scheme)
@@ -290,7 +288,7 @@ static const char *configure_web(WebTransfer *transfer, const WebOptions *option
         if (!method) {
             return "HTTP method must be GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS";
         }
-        if (strcmp(method, "HEAD") == 0 && options->body.length) {
+        if (options->method == HTTP_HEAD && options->body.length) {
             return "HTTP HEAD requests do not accept a body";
         }
         WEB_SET(CURLOPT_FOLLOWLOCATION, options->redirects ? (long)CURLFOLLOW_OBEYCODE : 0L);
@@ -299,10 +297,10 @@ static const char *configure_web(WebTransfer *transfer, const WebOptions *option
         WEB_SET(CURLOPT_MAXFILESIZE_LARGE, (curl_off_t)options->limit);
         WEB_SET(CURLOPT_WRITEFUNCTION, receive_body);
         WEB_SET(CURLOPT_WRITEDATA, transfer);
-        if (strcmp(method, "HEAD") == 0) {
+        if (options->method == HTTP_HEAD) {
             WEB_SET(CURLOPT_NOBODY, 1L);
         } else {
-            if (options->body.length || strcmp(method, "POST") == 0) {
+            if (options->body.length || options->method == HTTP_POST) {
                 const char *data = options->body.length ? options->body.data : "";
                 WEB_SET(CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)options->body.length);
                 WEB_SET(CURLOPT_COPYPOSTFIELDS, data);
@@ -462,7 +460,7 @@ static const char *flush_socket(WebTransfer *transfer)
     return NULL;
 }
 
-const char *web_socket_status(WebTransfer *transfer, const char **status)
+const char *web_socket_status(WebTransfer *transfer, WebSocketState *status)
 {
     const char *failure = transfer->done ? transfer->failure : pump_web(transfer->runtime);
     if (failure || transfer->failure) {
@@ -474,16 +472,17 @@ const char *web_socket_status(WebTransfer *transfer, const char **status)
             return failure;
         }
     }
-    *status = transfer->closed ? "closed" : !transfer->done ? "connecting" :
-              transfer->close_requested ? "closing" : "open";
+    if (status) {
+        *status = transfer->closed ? WS_CLOSED : !transfer->done ? WS_CONNECTING :
+                  transfer->close_requested ? WS_CLOSING : WS_OPEN;
+    }
     return NULL;
 }
 
 const char *web_socket_send(WebTransfer *transfer, Text data, bool binary, bool *queued)
 {
     *queued = false;
-    const char *status;
-    const char *failure = web_socket_status(transfer, &status);
+    const char *failure = web_socket_status(transfer, NULL);
     if (failure) {
         return failure;
     }
@@ -590,8 +589,7 @@ static const char *receive_control(WebTransfer *transfer, const struct curl_ws_f
 const char *web_socket_receive(WebTransfer *transfer, WebMessage *message)
 {
     *message = (WebMessage){0};
-    const char *status;
-    const char *failure = web_socket_status(transfer, &status);
+    const char *failure = web_socket_status(transfer, NULL);
     if (failure || !transfer->done || transfer->closed || transfer->close_received) {
         return failure;
     }

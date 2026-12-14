@@ -115,6 +115,12 @@ class Handler(BaseHTTPRequestHandler):
         assert data == bytes((10, 0, 255, 234))
         self.reply(201, data)
 
+    def check_method(self):
+        assert self.path == f"/method/{self.command}"
+        self.reply(204, b"")
+
+    do_HEAD = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = check_method
+
     def send_frame(self, opcode, payload=b"", final=True):
         length = len(payload)
         first = (0x80 if final else 0) | opcode

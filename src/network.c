@@ -274,6 +274,22 @@ const char *network_payload(const NetworkEvent *event, bool *raw, const uint8_t 
     return NULL;
 }
 
+static NetworkState network_state(ENetPeerState state)
+{
+    switch (state) {
+    case ENET_PEER_STATE_CONNECTING: case ENET_PEER_STATE_ACKNOWLEDGING_CONNECT:
+    case ENET_PEER_STATE_CONNECTION_PENDING: case ENET_PEER_STATE_CONNECTION_SUCCEEDED:
+        return NET_STATE_CONNECTING;
+    case ENET_PEER_STATE_CONNECTED:
+        return NET_STATE_CONNECTED;
+    case ENET_PEER_STATE_DISCONNECT_LATER: case ENET_PEER_STATE_DISCONNECTING: case ENET_PEER_STATE_ACKNOWLEDGING_DISCONNECT:
+        return NET_STATE_DISCONNECTING;
+    case ENET_PEER_STATE_DISCONNECTED: case ENET_PEER_STATE_ZOMBIE:
+        return NET_STATE_DISCONNECTED;
+    }
+    return NET_STATE_DISCONNECTED;
+}
+
 const char *network_peer_info(const NetworkHost *host, ObjectHandle id, NetworkPeerInfo *result)
 {
     const ENetPeer *peer = resolve_peer(host, id);
@@ -284,7 +300,7 @@ const char *network_peer_info(const NetworkHost *host, ObjectHandle id, NetworkP
                                 .sent = peer->packetsSent, .lost = peer->packetsLost,
                                 .latency = peer->roundTripTime / 1000.0,
                                 .loss = (double)peer->packetLoss / (double)ENET_PEER_PACKET_LOSS_SCALE,
-                                .connected = peer->state == ENET_PEER_STATE_CONNECTED};
+                                .connected = peer->state == ENET_PEER_STATE_CONNECTED, .state = network_state(peer->state)};
     return enet_address_get_host_ip(&peer->address, result->address, sizeof result->address) == 0 ?
         NULL : "cannot format peer address";
 }

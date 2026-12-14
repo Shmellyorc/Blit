@@ -19,10 +19,11 @@ fn tcp_roundtrip(address : string)
         accepted = tcp.accept(listener)
     end
     defer free(accepted)
-    for tcp.status(client) == "connecting" then
+    for tcp.status(client) == tcp.state.CONNECTING then
         assert(time.unscaled_elapsed() < 4)
         await time.wait(0.002, unscaled = true)
     end
+    assert(tcp.status(client) == tcp.state.CONNECTED)
     remote := socket.peer_address(client)
     assert(remote.address == address and remote.port == port)
     free(remote)

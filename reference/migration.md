@@ -119,6 +119,14 @@ Compare `locale.plural` results to `locale.plural_form` members, for example
 `locale.plural(1, "en") == locale.plural_form.ONE`. Catalog JSON continues
 to use lowercase keys such as `"one"` and `"other"`.
 
+## Networking options and states
+
+Pass an `http.method` member, such as `http.method.POST`, to `http.start`.
+Compare `tcp.status` and `ws.status` to their `tcp.state` and `ws.state`
+members. The `kind` field in a WebSocket message uses `ws.message_kind`.
+`net.stats` adds a `state` field using `net.state` alongside its existing
+`connected` boolean.
+
 ```blit
 import window
 

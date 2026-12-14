@@ -6,6 +6,9 @@
 typedef struct WebRuntime WebRuntime;
 typedef struct WebTransfer WebTransfer;
 
+typedef enum { HTTP_GET, HTTP_HEAD, HTTP_POST, HTTP_PUT, HTTP_PATCH, HTTP_DELETE, HTTP_OPTIONS, HTTP_METHOD_COUNT } HttpMethod;
+typedef enum { WS_CONNECTING, WS_OPEN, WS_CLOSING, WS_CLOSED, WS_STATE_COUNT } WebSocketState;
+
 typedef struct {
     Text name;
     Text value;
@@ -13,7 +16,7 @@ typedef struct {
 
 typedef struct {
     Text url;
-    Text method;
+    HttpMethod method;
     Text body;
     Text certificate;
     const WebHeader *headers;
@@ -31,7 +34,7 @@ typedef struct {
     Text headers;
 } WebResponse;
 
-typedef enum { WEB_TEXT, WEB_BINARY, WEB_CLOSE } WebMessageKind;
+typedef enum { WEB_TEXT, WEB_BINARY, WEB_CLOSE, WEB_MESSAGE_KIND_COUNT } WebMessageKind;
 
 typedef struct {
     Text data;
@@ -50,7 +53,7 @@ const char *web_http_start(WebRuntime *runtime, const WebOptions *options, WebTr
 const char *web_http_poll(WebTransfer *transfer, WebResponse *response);
 void web_http_cancel(WebTransfer *transfer);
 const char *web_socket_open(WebRuntime *runtime, const WebOptions *options, WebTransfer **result);
-const char *web_socket_status(WebTransfer *transfer, const char **status);
+const char *web_socket_status(WebTransfer *transfer, WebSocketState *status);
 const char *web_socket_send(WebTransfer *transfer, Text data, bool binary, bool *queued);
 const char *web_socket_receive(WebTransfer *transfer, WebMessage *message);
 const char *web_socket_close(WebTransfer *transfer, unsigned code, Text reason);

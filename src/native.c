@@ -7,14 +7,17 @@
 #include "graphics.h"
 #include "image.h"
 #include "input.h"
+#include "network.h"
 #include "particles.h"
 #include "platform.h"
 #include "pathfinding.h"
 #include "physics.h"
+#include "socket_transport.h"
 #include "tile_import.h"
 #include "tween.h"
 #include "ui.h"
 #include "viewport.h"
+#include "web_transport.h"
 
 #include <SDL3/SDL_mouse.h>
 
@@ -1155,7 +1158,7 @@ static const ParameterInfo udp_send_parameters[] = {
     GAME_PARAMETER("port", TYPE_INT), GAME_PARAMETER("data", TYPE_ANY),
 };
 static const ParameterInfo http_start_parameters[] = {
-    GAME_PARAMETER("url", TYPE_STRING), GAME_PARAMETER("method", TYPE_STRING), GAME_PARAMETER("body", TYPE_ANY),
+    GAME_PARAMETER("url", TYPE_STRING), GAME_PARAMETER("method", TYPE_HTTP_METHOD), GAME_PARAMETER("body", TYPE_ANY),
     GAME_PARAMETER("headers", TYPE_DICT), GAME_PARAMETER("timeout", TYPE_FLOAT), GAME_PARAMETER("max_bytes", TYPE_INT),
     GAME_PARAMETER("redirects", TYPE_INT), GAME_PARAMETER("ca_file", TYPE_STRING),
 };
@@ -1788,7 +1791,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TCP_LISTEN] = {TEXT("listen"), tcp_listen_parameters, 0, 3, TYPE_SOCKET},
     [NATIVE_TCP_CONNECT] = {TEXT("connect"), tcp_connect_parameters, 2, 3, TYPE_SOCKET},
     [NATIVE_TCP_ACCEPT] = {TEXT("accept"), socket_parameters, 1, 1, TYPE_ANY},
-    [NATIVE_TCP_STATUS] = {TEXT("status"), socket_parameters, 1, 1, TYPE_STRING},
+    [NATIVE_TCP_STATUS] = {TEXT("status"), socket_parameters, 1, 1, TYPE_TCP_STATE},
     [NATIVE_TCP_SEND] = {TEXT("send"), tcp_send_parameters, 2, 2, TYPE_INT},
     [NATIVE_TCP_RECEIVE] = {TEXT("receive"), socket_receive_parameters, 1, 2, TYPE_ANY},
     [NATIVE_TCP_SHUTDOWN] = {TEXT("shutdown"), tcp_shutdown_parameters, 1, 3, TYPE_VOID},
@@ -1801,7 +1804,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_HTTP_POLL] = {TEXT("poll"), http_request_parameters, 1, 1, TYPE_ANY},
     [NATIVE_HTTP_CANCEL] = {TEXT("cancel"), http_request_parameters, 1, 1, TYPE_VOID},
     [NATIVE_WS_OPEN] = {TEXT("open"), ws_open_parameters, 1, 5, TYPE_WEBSOCKET},
-    [NATIVE_WS_STATUS] = {TEXT("status"), ws_handle_parameters, 1, 1, TYPE_STRING},
+    [NATIVE_WS_STATUS] = {TEXT("status"), ws_handle_parameters, 1, 1, TYPE_WS_STATE},
     [NATIVE_WS_SEND] = {TEXT("send"), ws_send_parameters, 2, 2, TYPE_BOOL},
     [NATIVE_WS_RECEIVE] = {TEXT("receive"), ws_handle_parameters, 1, 1, TYPE_ANY},
     [NATIVE_WS_CLOSE] = {TEXT("close"), ws_close_parameters, 1, 3, TYPE_VOID},
@@ -2015,6 +2018,24 @@ const NativeEnum *native_enums(size_t *count)
         [PLURAL_FEW] = TEXT("FEW"), [PLURAL_MANY] = TEXT("MANY"), [PLURAL_OTHER] = TEXT("OTHER"),
     };
 #endif
+    static const Text http_methods[HTTP_METHOD_COUNT] = {
+        [HTTP_GET] = TEXT("GET"), [HTTP_HEAD] = TEXT("HEAD"), [HTTP_POST] = TEXT("POST"), [HTTP_PUT] = TEXT("PUT"),
+        [HTTP_PATCH] = TEXT("PATCH"), [HTTP_DELETE] = TEXT("DELETE"), [HTTP_OPTIONS] = TEXT("OPTIONS"),
+    };
+    static const Text tcp_states[TCP_STATE_COUNT] = {
+        [TCP_CONNECTING] = TEXT("CONNECTING"), [TCP_CONNECTED] = TEXT("CONNECTED"),
+    };
+    static const Text ws_states[WS_STATE_COUNT] = {
+        [WS_CONNECTING] = TEXT("CONNECTING"), [WS_OPEN] = TEXT("OPEN"),
+        [WS_CLOSING] = TEXT("CLOSING"), [WS_CLOSED] = TEXT("CLOSED"),
+    };
+    static const Text ws_message_kinds[WEB_MESSAGE_KIND_COUNT] = {
+        [WEB_TEXT] = TEXT("TEXT"), [WEB_BINARY] = TEXT("BINARY"), [WEB_CLOSE] = TEXT("CLOSE"),
+    };
+    static const Text net_states[NET_STATE_COUNT] = {
+        [NET_STATE_CONNECTING] = TEXT("CONNECTING"), [NET_STATE_CONNECTED] = TEXT("CONNECTED"),
+        [NET_STATE_DISCONNECTING] = TEXT("DISCONNECTING"), [NET_STATE_DISCONNECTED] = TEXT("DISCONNECTED"),
+    };
     static const NativeEnum constants[] = {
         {NATIVE_FS_OPEN, TEXT("mode"), TYPE_FILE_MODE, modes, FILE_MODE_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("platform"), TYPE_PLATFORM_ID, platforms, HOST_PLATFORM_COUNT},
@@ -2044,6 +2065,11 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_UI_PANEL, TEXT("align"), TYPE_UI_ALIGN, ui_alignments, UI_ALIGN_COUNT},
         {NATIVE_SCENE_ADD, TEXT("transition_type"), TYPE_SCENE_TRANSITION, scene_transitions, SCENE_TRANSITION_COUNT},
         {NATIVE_SCENE_ADD, TEXT("direction"), TYPE_SCENE_DIRECTION, scene_directions, SCENE_DIRECTION_COUNT},
+        {NATIVE_HTTP_START, TEXT("method"), TYPE_HTTP_METHOD, http_methods, HTTP_METHOD_COUNT},
+        {NATIVE_TCP_LISTEN, TEXT("state"), TYPE_TCP_STATE, tcp_states, TCP_STATE_COUNT},
+        {NATIVE_WS_OPEN, TEXT("state"), TYPE_WS_STATE, ws_states, WS_STATE_COUNT},
+        {NATIVE_WS_OPEN, TEXT("message_kind"), TYPE_WS_MESSAGE_KIND, ws_message_kinds, WEB_MESSAGE_KIND_COUNT},
+        {NATIVE_NET_SERVER, TEXT("state"), TYPE_NET_STATE, net_states, NET_STATE_COUNT},
 #ifdef BLIT_ENABLE_LOCALE
         {NATIVE_LOCALE_LOAD, TEXT("plural_form"), TYPE_LOCALE_PLURAL_FORM, locale_plural_forms, PLURAL_COUNT},
 #endif

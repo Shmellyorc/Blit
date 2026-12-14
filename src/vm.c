@@ -7475,10 +7475,11 @@ static bool native_net(Vm *vm, const Frame *frame, NativeId operation, const Slo
         if (failure) {
             return net_error(vm, frame, operation, failure);
         }
-        static const char *const fields[] = {"address", "port", "channels", "sent", "lost", "latency", "loss", "connected"};
+        static const char *const fields[] = {"address", "port", "channels", "sent", "lost", "latency", "loss", "connected", "state"};
         Value items[] = {{0}, value_integer(info.port), value_integer(info.channels), value_integer(info.sent),
                          value_integer(info.lost), {VALUE_FLOAT, {.decimal = info.latency}},
-                         {VALUE_FLOAT, {.decimal = info.loss}}, value_bool(info.connected)};
+                         {VALUE_FLOAT, {.decimal = info.loss}}, value_bool(info.connected),
+                         {VALUE_ENUM, {.enumeration = {TYPE_NET_STATE, info.state}}}};
         if (!owned_string(vm, frame, text_from_cstr(info.address), &items[0])) {
             return false;
         }
@@ -7696,7 +7697,7 @@ static bool native_socket(Vm *vm, const Frame *frame, NativeId operation, const 
         bool connected;
         failure = internet_tcp_status(socket, &connected);
         if (!failure) {
-            *result = value_string(text_from_cstr(connected ? "connected" : "connecting"));
+            *result = (Value){VALUE_ENUM, {.enumeration = {TYPE_TCP_STATE, connected ? TCP_CONNECTED : TCP_CONNECTING}}};
         }
         break;
     }
@@ -7813,7 +7814,7 @@ static bool start_web_native(Vm *vm, const Frame *frame, NativeId operation, con
     WebHeader headers[WEB_HEADER_LIMIT];
     WebOptions options = {
         .url = value_string_text(args[0].value),
-        .method = !websocket && args[1].bound ? value_string_text(args[1].value) : text_from_cstr("GET"),
+        .method = !websocket && args[1].bound ? (HttpMethod)args[1].value.as.enumeration.integer : HTTP_GET,
         .limit = (size_t)limit, .timeout_ms = (long)ceil(seconds * 1000), .redirects = (long)redirects,
         .headers = headers,
     };
@@ -7921,9 +7922,8 @@ static bool receive_websocket_native(Vm *vm, const Frame *frame, WebTransfer *tr
         *result = (Value){.kind = VALUE_NIL};
         return true;
     }
-    const char *kind = message.kind == WEB_BINARY ? "binary" : message.kind == WEB_CLOSE ? "close" : "text";
     const char *keys[] = {"kind", message.kind == WEB_CLOSE ? "reason" : "data", "code"};
-    Value fields[] = {value_string(text_from_cstr(kind)), {0},
+    Value fields[] = {{VALUE_ENUM, {.enumeration = {TYPE_WS_MESSAGE_KIND, message.kind}}}, {0},
                       message.code ? value_integer(message.code) : (Value){.kind = VALUE_NIL}};
     bool binary = message.kind == WEB_BINARY;
     if (binary) {
@@ -7959,10 +7959,10 @@ static bool native_web(Vm *vm, const Frame *frame, NativeId operation, const Slo
     case NATIVE_HTTP_CANCEL: web_http_cancel(transfer); return true;
     case NATIVE_WS_RECEIVE: return receive_websocket_native(vm, frame, transfer, result);
     case NATIVE_WS_STATUS: {
-        const char *name;
-        failure = web_socket_status(transfer, &name);
+        WebSocketState state;
+        failure = web_socket_status(transfer, &state);
         if (!failure) {
-            *result = value_string(text_from_cstr(name));
+            *result = (Value){VALUE_ENUM, {.enumeration = {TYPE_WS_STATE, state}}};
         }
         break;
     }

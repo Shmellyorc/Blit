@@ -517,6 +517,23 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
         choices = client.query("textDocument/completion", choose(source_uri, unfinished, 2, "plural_form.", True))
         assert {item["label"] for item in choices} == {"ZERO", "ONE", "TWO", "FEW", "MANY", "OTHER"}, choices
 
+    transport = ('import http\nimport tcp\nimport ws\nimport net\n'
+                 'request := http.start("http://127.0.0.1", method = http.method.GET)\n')
+    assert replace(transport, version + 50) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, transport, 4, "method ="))
+    assert "method : http_method" in hints["signatures"][0]["label"], hints
+    for index, (group, expected) in enumerate((
+        ("http.method", {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}),
+        ("tcp.state", {"CONNECTING", "CONNECTED"}),
+        ("ws.state", {"CONNECTING", "OPEN", "CLOSING", "CLOSED"}),
+        ("ws.message_kind", {"TEXT", "BINARY", "CLOSE"}),
+        ("net.state", {"CONNECTING", "CONNECTED", "DISCONNECTING", "DISCONNECTED"}),
+    )):
+        unfinished = transport + f"{group}.\n"
+        replace(unfinished, version + 51 + index)
+        choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, f"{group}.", True))
+        assert {item["label"] for item in choices} == expected, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

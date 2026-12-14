@@ -1025,7 +1025,7 @@ After loading replacement content or selecting a font, call
 | `net.connect(host, address, port, channels = 2, data = 0) -> net_peer` | Begins an asynchronous connection. Address resolution can block. The server's connected event includes the unsigned 32-bit connection data. |
 | `net.poll(host, timeout = 0, limit = 128)`, `net.flush(host)` | Services and delivers events, returning the count processed. The optional initial wait is at most 0.25 seconds. Flush submits queued outbound traffic without dispatching events. |
 | `net.send(peer, value, channel = 0, reliable = true, ordered = true)` | Queues a message on a negotiated channel. Packed byte arrays are binary messages. Other values must be encodable as JSON. |
-| `net.alive(peer)`, `net.stats(peer)` | Tests the peer handle or returns an owned dictionary with connection state, address, port, channels, smoothed reliable-packet latency in seconds, and loss as a fraction. A connecting peer is alive before it can send. |
+| `net.alive(peer)`, `net.stats(peer)` | Tests the peer handle or returns an owned dictionary with `state` (`net.state`), `connected` (boolean), address, port, channels, smoothed reliable-packet latency in seconds, and loss as a fraction. A connecting peer is alive before it can send. |
 | `net.timeout(peer, minimum, maximum, retries = 32)` | Sets ENet's minimum and maximum reliable-packet timeouts in seconds. |
 | `net.disconnect(peer, reason = 0, immediate = false)` | Begins a graceful disconnect after queued traffic or retires the peer immediately. The remote side receives the unsigned 32-bit reason when delivered. |
 
@@ -1051,6 +1051,11 @@ headless. The transport uses Blit's versioned JSON and byte envelope and
 leaves gameplay authority and application-level authentication to the game.
 [ENet project and protocol documentation](https://github.com/lsalzman/enet).
 
+The `net.state` members are `CONNECTING`, `CONNECTED`, `DISCONNECTING`
+and `DISCONNECTED`. The state groups the native handshake and teardown
+steps. A disconnected handle expires when its disconnect event is delivered.
+Application disconnect data remains an unsigned 32-bit integer.
+
 ## TCP and UDP
 
 `import tcp` · `import udp` · `import socket`
@@ -1059,7 +1064,7 @@ leaves gameplay authority and application-level authentication to the game.
 | --- | --- |
 | `tcp.listen(port = 0, address = "127.0.0.1", backlog = 16)` | Opens an owned TCP listener. |
 | `tcp.connect(address, port, timeout = 5)` | Resolves the host and starts a nonblocking connection. Timeout is in seconds and applies after name resolution. |
-| `tcp.accept(listener)`, `tcp.status(connection)` | Returns an owned accepted socket or nil when no connection is queued. Status returns `"connecting"` or `"connected"`. A failed or expired connection raises an error. |
+| `tcp.accept(listener)`, `tcp.status(connection)` | Returns an owned accepted socket or nil when no connection is queued. Status returns `tcp.state.CONNECTING` or `tcp.state.CONNECTED`. A failed or expired connection raises an error. |
 | `tcp.send(connection, data)` | Writes as much of a string or packed byte array as the socket can accept. Returns the byte count, which can be zero or shorter than the payload. |
 | `tcp.receive(connection, limit = 4096)` | Returns owned packed bytes or nil when no input is available. An empty array means orderly end of the peer's output. A read is limited to 1 MiB. |
 | `tcp.shutdown(connection, reading = false, writing = true)` | Shuts down either or both halves of a connected stream. |
@@ -1081,13 +1086,13 @@ retains the first `limit` bytes. Polling code can initialize a variable as
 
 | Function | Behavior |
 | --- | --- |
-| `http.start(url, method = "GET", body, headers, timeout = 10, max_bytes = 262144, redirects = 0, ca_file)` | Starts an owned HTTP or HTTPS request. Body accepts a string or packed byte array. Headers are a dictionary of strings. |
+| `http.start(url, method = http.method.GET, body, headers, timeout = 10, max_bytes = 262144, redirects = 0, ca_file)` | Starts an owned HTTP or HTTPS request. The `http.method` members are `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS`. Body accepts a string or packed byte array. Headers are a dictionary of strings. |
 | `http.poll(request)` | Advances pending web transfers and returns nil while this request is in progress. After completion it returns an owned dictionary with numeric `status`, final `url`, raw `headers`, and `body`. The latter two are packed byte arrays owned by the response. |
 | `http.cancel(request)` | Cancels a pending transfer. Polling a cancelled request raises a runtime error. Free the request when done. |
 | `ws.open(url, headers, timeout = 10, max_bytes = 262144, ca_file)` | Starts a `ws://` or `wss://` connection and returns an owned handle. |
-| `ws.status(connection)` | Advances the handshake or queued writes. Returns `"connecting"`, `"open"`, `"closing"` or `"closed"`. |
+| `ws.status(connection)` | Advances the handshake or queued writes. Returns `ws.state.CONNECTING`, `OPEN`, `CLOSING` or `CLOSED`. |
 | `ws.send(connection, data)` | Accepts a UTF-8 string as a text message or packed bytes as a binary message. Returns false if the connection is still opening or a previous message is pending. |
-| `ws.receive(connection)` | Advances the connection and returns an owned message dictionary, or nil. Text and binary messages have `kind` and `data`. Close messages have `kind = "close"`, numeric or nil `code`, and UTF-8 `reason`. |
+| `ws.receive(connection)` | Advances the connection and returns an owned message dictionary, or nil. Messages with `kind` equal to `ws.message_kind.TEXT` or `BINARY` carry `data`. A `CLOSE` message carries a numeric or nil `code` and a UTF-8 `reason`. |
 | `ws.close(connection, code = 1000, reason = "")` | Begins the WebSocket close handshake. Continue polling to receive the peer's close message, then free the handle. |
 
 HTTPS and secure WebSockets verify the certificate chain and hostname.
