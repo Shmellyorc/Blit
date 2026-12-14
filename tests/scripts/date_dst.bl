@@ -1,0 +1,20 @@
+import date
+
+spring := date.create(2024, 3, 9, 12, zone = "local")
+next := date.add(spring, days = 1)
+assert(next.hour == 12 and date.diff(next, spring) == 82800)
+assert(date.add(spring, seconds = 86400).hour == 13)
+try
+    date.create(2024, 3, 10, 2, 30, zone = "local")
+    assert(false)
+catch message
+    assert(message == "local date or time does not exist or is outside the host range")
+end
+
+fold := date.create(2024, 11, 3, 1, 30, zone = "local")
+assert(fold.offset_seconds == -14400)
+later := date.add(fold, seconds = 3600)
+assert(later.hour == 1 and later.minute == 30 and later.offset_seconds == -18000)
+assert(date.format(date.timezone(fold, "utc"), "HH:mm:ss") == "05:30:00")
+assert(date.format(date.timezone(later, "utc"), "HH:mm:ss") == "06:30:00")
+print("date_dst verified")

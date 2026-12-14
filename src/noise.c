@@ -1,0 +1,159 @@
+#include "noise.h"
+#include "random_state.h"
+
+#include <math.h>
+
+static uint64_t lattice(int64_t x, int64_t y, uint64_t seed)
+{
+    uint64_t a = (uint64_t)x * UINT64_C(0xd1b54a32d192ed03);
+    uint64_t b = (uint64_t)y * UINT64_C(0x8cb92ba72f3d8dd7);
+    return random_mix((a ^ b) + seed);
+}
+
+static double unit_fraction(uint64_t hash)
+{
+    return (double)(hash >> 11) * 0x1p-53;
+}
+
+static double gradient(uint64_t hash, double x, double y)
+{
+    const double diagonal = 0.7071067811865475244;
+    switch (hash & 7) {
+    case 0: return x;
+    case 1: return -x;
+    case 2: return y;
+    case 3: return -y;
+    case 4: return (x + y) * diagonal;
+    case 5: return (x - y) * diagonal;
+    case 6: return (y - x) * diagonal;
+    default: return -(x + y) * diagonal;
+    }
+}
+
+static double fade(double t)
+{
+    return t * t * t * (10.0 + t * (6.0 * t - 15.0));
+}
+
+static double interpolate(double first, double second, double amount)
+{
+    return fma(amount, second - first, first);
+}
+
+static double square_lattice(double x, double y, uint64_t seed, bool perlin)
+{
+    int64_t i = (int64_t)floor(x);
+    int64_t j = (int64_t)floor(y);
+    double fraction_x = x - (double)i, fraction_y = y - (double)j;
+    double weight_x = fade(fraction_x), weight_y = fade(fraction_y);
+    double row[2];
+    for (int offset_y = 0; offset_y < 2; ++offset_y) {
+        double near_y = fraction_y - offset_y;
+        uint64_t left = lattice(i, j + offset_y, seed);
+        uint64_t right = lattice(i + 1, j + offset_y, seed);
+        double a = perlin ? gradient(left, fraction_x, near_y) : 2.0 * unit_fraction(left) - 1.0;
+        double b = perlin ? gradient(right, fraction_x - 1.0, near_y) : 2.0 * unit_fraction(right) - 1.0;
+        row[offset_y] = interpolate(a, b, weight_x);
+    }
+    return interpolate(row[0], row[1], weight_y);
+}
+
+static double simplex_corner(uint64_t hash, double x, double y)
+{
+    double weight = 0.5 - x * x - y * y;
+    if (weight <= 0.0) {
+        return 0.0;
+    }
+    weight *= weight;
+    return weight * weight * gradient(hash, x, y);
+}
+
+static double simplex(double x, double y, uint64_t seed)
+{
+    const double skew = 0.3660254037844386468;
+    const double unskew = 0.2113248654051871177;
+    double offset = (x + y) * skew;
+    double u = x + offset, v = y + offset;
+    int64_t i = (int64_t)floor(u), j = (int64_t)floor(v);
+    double fraction_u = u - (double)i, fraction_v = v - (double)j;
+    double origin = (fraction_u + fraction_v) * unskew;
+    double dx = fraction_u - origin, dy = fraction_v - origin;
+    int step_x = dx > dy;
+    int step_y = 1 - step_x;
+    double first = simplex_corner(lattice(i, j, seed), dx, dy);
+    double second = simplex_corner(lattice(i + step_x, j + step_y, seed),
+                                   dx - step_x + unskew, dy - step_y + unskew);
+    double third = simplex_corner(lattice(i + 1, j + 1, seed),
+                                  dx - 1 + 2 * unskew, dy - 1 + 2 * unskew);
+    return 70.0 * (first + second + third);
+}
+
+static double cellular(double x, double y, uint64_t seed)
+{
+    int64_t i = (int64_t)floor(x), j = (int64_t)floor(y);
+    double fraction_x = x - (double)i, fraction_y = y - (double)j;
+    double nearest = 2.0;
+    /* The containing cell has a point within sqrt(2), so offsets beyond two cannot win. */
+    for (int v = -2; v <= 2; ++v) {
+        double low_y = fmax(0.0, fmax(v - fraction_y, fraction_y - v - 1));
+        for (int u = -2; u <= 2; ++u) {
+            double low_x = fmax(0.0, fmax(u - fraction_x, fraction_x - u - 1));
+            if (low_x * low_x + low_y * low_y < nearest) {
+                uint64_t hash = lattice(i + u, j + v, seed);
+                double dx = u - fraction_x + unit_fraction(hash);
+                double dy = v - fraction_y + unit_fraction(random_mix(hash ^ UINT64_C(0xe7037ed1a0b428db)));
+                nearest = fmin(nearest, dx * dx + dy * dy);
+            }
+        }
+    }
+    return sqrt(nearest * 0.5);
+}
+
+const char *noise_sample(NativeId kind, double x, double y, uint64_t seed, double *result)
+{
+    if (!isfinite(x) || !isfinite(y) || fabs(x) > 0x1p48 || fabs(y) > 0x1p48) {
+        return "noise coordinates must be within [-2^48, 2^48]";
+    }
+    double sample;
+    switch (kind) {
+    case NATIVE_NOISE_PERLIN: case NATIVE_NOISE_VALUE:
+        sample = square_lattice(x, y, seed, kind == NATIVE_NOISE_PERLIN);
+        break;
+    case NATIVE_NOISE_SIMPLEX: sample = simplex(x, y, seed); break;
+    case NATIVE_NOISE_CELLULAR: sample = cellular(x, y, seed); break;
+    default: return "unknown noise basis";
+    }
+    *result = fmax(-1.0, fmin(1.0, sample));
+    return NULL;
+}
+
+const char *noise_fractal(Text basis, double x, double y, uint64_t seed, int64_t octaves,
+                          double lacunarity, double gain, double *result)
+{
+    NativeId kind = NATIVE_NOISE_PERLIN;
+    while (kind <= NATIVE_NOISE_VALUE && !text_equal(natives[kind].name, basis)) {
+        ++kind;
+    }
+    if (kind > NATIVE_NOISE_VALUE) {
+        return "fractal noise basis must be perlin, simplex, cellular or value";
+    }
+    if (octaves < 1 || octaves > 32 || !isfinite(lacunarity) || lacunarity < 1.0 ||
+        !isfinite(gain) || gain < 0.0 || gain > 1.0) {
+        return "fractal noise needs 1 to 32 octaves, lacunarity >= 1 and gain in [0, 1]";
+    }
+    double sum = 0.0, total = 0.0, weight = 1.0;
+    for (int64_t octave = 0; octave < octaves && weight != 0.0; ++octave) {
+        double sample;
+        const char *failure = noise_sample(kind, x, y, seed, &sample);
+        if (failure) {
+            return failure;
+        }
+        sum = fma(weight, sample, sum);
+        total += weight;
+        weight *= gain;
+        x *= lacunarity;
+        y *= lacunarity;
+    }
+    *result = sum / total;
+    return NULL;
+}

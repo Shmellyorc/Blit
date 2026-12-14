@@ -1,0 +1,68 @@
+import blit
+import image
+
+asset := image.create(4, 1, #00000000)
+image.set_pixel(asset, 0, 0, #ff0000)
+image.set_pixel(asset, 1, 0, #00ff00)
+image.set_pixel(asset, 2, 0, #0000ff80)
+view := image.slice(asset, 1, 0, 3, 1)
+colors := blit.palette(view)
+assert(count(colors) == 3 and colors[0] == #00ff00 and colors[1] == #0000ff80)
+free(view)
+colors_to := [#0000ff80, #00ff00, #ffffffff]
+swapped := blit.palette_swap(asset, colors, colors_to)
+assert(image.get_pixel(swapped, 0, 0) == #ff0000)
+assert(image.get_pixel(swapped, 1, 0) == #0000ff80)
+assert(image.get_pixel(swapped, 2, 0) == #00ff00)
+assert(image.get_pixel(swapped, 3, 0) == #ffffffff)
+assert(image.get_pixel(asset, 3, 0) == #00000000)
+free(swapped)
+free(colors_to)
+
+shift := blit.palette_cycle(asset, colors, -1)
+assert(image.get_pixel(shift, 1, 0) == #00000000)
+assert(image.get_pixel(shift, 2, 0) == #00ff00)
+assert(image.get_pixel(shift, 3, 0) == #0000ff80)
+free(shift)
+free(colors)
+
+replaced := blit.palette_replace(asset, #00ff00, #123456)
+assert(image.get_pixel(replaced, 1, 0) == #123456)
+free(replaced)
+first := [#00ff0080, #00000000]
+second := [#ff0000ff, #ffffff]
+mixed := blit.palette_lerp(first, second, 0.5)
+assert(mixed[0] == #808000c0 and mixed[1] == #80808080)
+free(first)
+free(second)
+free(mixed)
+exact := blit.quantize(asset, 4)
+assert(image.get_pixel(exact, 2, 0) == #0000ff80)
+free(exact)
+free(asset)
+
+tones := image.create(8, 1, #101010)
+image.set_pixel(tones, 2, 0, #202020)
+image.set_pixel(tones, 3, 0, #303030)
+image.set_pixel(tones, 4, 0, #c0c0c0)
+image.set_pixel(tones, 5, 0, #d0d0d0)
+image.set_pixel(tones, 6, 0, #e0e0e0)
+image.set_pixel(tones, 7, 0, #f0f0f0)
+reduced := blit.quantize(tones, 2)
+assert(image.get_pixel(reduced, 0, 0) == #1c1c1c)
+assert(image.get_pixel(reduced, 4, 0) == #d8d8d8)
+free(reduced)
+free(tones)
+
+mid := image.create(4, 4, #808080)
+binary_colors := [#000000, #ffffff]
+ordered := blit.quantize(mid, binary_colors, dither = true)
+assert(image.get_pixel(ordered, 0, 0) == #000000)
+assert(image.get_pixel(ordered, 1, 0) == #ffffff)
+assert(image.get_pixel(ordered, 2, 0) == #000000)
+assert(image.get_pixel(ordered, 3, 0) == #ffffff)
+free(ordered)
+free(mid)
+free(binary_colors)
+
+print("palettes verified")

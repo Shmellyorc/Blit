@@ -1,0 +1,47 @@
+{
+  "identifier": "Arena",
+  "iid": "test-arena",
+  "pxWid": 12,
+  "pxHei": 8,
+  "fieldInstances": [{"__identifier": "LevelName", "__value": "Arena"}, {"__identifier": "Danger", "__value": 2}],
+  "layerInstances": [
+    {
+      "__identifier": "Actors",
+      "__type": "Entities",
+      "__gridSize": 4,
+      "entityInstances": [{"__identifier": "Spawn", "__grid": [1, 0], "px": [4, 0],
+        "fieldInstances": [{"__identifier": "Team", "__value": "blue"}]}]
+    },
+    {
+      "__identifier": "Decoration",
+      "__type": "AutoLayer",
+      "__tilesetDefUid": 1,
+      "__gridSize": 4,
+      "__pxTotalOffsetX": 2,
+      "__pxTotalOffsetY": 1,
+      "autoLayerTiles": [
+        {"px": [4, 0], "src": [0, 0], "f": 0, "t": 0, "a": 0.5},
+        {"px": [5, 0], "src": [4, 0], "f": 2, "t": 1, "a": 0.5},
+        {"px": [-3, -2], "src": [4, 0], "f": 0, "t": 1}
+      ]
+    },
+    {
+      "__identifier": "Terrain",
+      "__type": "IntGrid",
+      "__cWid": 3,
+      "__cHei": 2,
+      "__gridSize": 4,
+      "__tilesetDefUid": 1,
+      "intGridCsv": [0, 0, 0, 0, 7, 0],
+      "autoLayerTiles": [{"px": [4, 4], "src": [0, 0], "f": 1, "t": 0}]
+    },
+    {
+      "__identifier": "FineGrid",
+      "__type": "IntGrid",
+      "__gridSize": 2,
+      "__cWid": 6,
+      "__cHei": 4,
+      "intGridCsv": [5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    }
+  ]
+}

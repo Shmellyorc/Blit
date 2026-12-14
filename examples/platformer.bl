@@ -1,0 +1,236 @@
+import blit
+import camera
+import draw
+import image
+import input
+import math
+import particles
+import physics
+import system
+import tilemap
+import window
+
+world := physics.world()
+terrain := tilemap.create(56, 13, 16, 16)
+eye := camera.create(vec2(160, 96), pixel_snap = true)
+runner := physics.create(physics.body.CHARACTER, vec2(36, 157), world)
+platforms : array[physics_body] = []
+sparks := particles.create(384, seed = 8929)
+beacons := [vec2(224, 150), vec2(464, 150), vec2(740, 150)]
+collected := [false, false, false]
+score := 0
+y_velocity := 0.0
+grounded := false
+won := false
+smoke := false
+ticks := 0
+jumps := 0
+facing := 1
+
+fn strip(first : int, stop : int)
+    for x in first..stop then
+        tilemap.set(terrain, x, 10, 1)
+        tilemap.set(terrain, x, 11, 2)
+        tilemap.set(terrain, x, 12, 2)
+    end
+    floor := physics.create(physics.body.STATIC, vec2((first + stop) * 8, 184), world)
+    physics.add_rect(floor, vec2((stop - first) * 16, 48))
+    add(platforms, floor)
+end
+
+fn ledge(first : int, stop : int, row : int)
+    for x in first..stop then
+        tilemap.set(terrain, x, row, 3)
+    end
+    bridge := physics.create(physics.body.STATIC, vec2((first + stop) * 8, row * 16 + 3), world)
+    physics.add_rect(bridge, vec2((stop - first) * 16, 6))
+    physics.one_way(bridge)
+    add(platforms, bridge)
+end
+
+fn build_tiles()
+    sheet := image.create(48, 16, #00000000)
+    for y in 16 then
+        for x in 16 then
+            if y < 3 then
+                image.set_pixel(sheet, x, y, #92c7a4)
+            else
+                image.set_pixel(sheet, x, y, #365965)
+            end
+            image.set_pixel(sheet, x + 16, y, #273b52)
+            if (x * 3 + y * 11) % 23 < 3 then
+                image.set_pixel(sheet, x + 16, y, #324a60)
+            end
+            if y < 6 then
+                image.set_pixel(sheet, x + 32, y, #c9a47a)
+            end
+        end
+    end
+    assert(tilemap.add_tileset(terrain, sheet) == 1)
+    free(sheet)
+    strip(0, 9)
+    strip(11, 23)
+    strip(25, 36)
+    strip(39, 56)
+    ledge(16, 19, 7)
+    ledge(32, 35, 6)
+end
+
+fn controls()
+    bindings := ["key:A", "key:Left", "axis:leftx-"]
+    input.bind("left", bindings)
+    free(bindings)
+    bindings = ["key:D", "key:Right", "axis:leftx+"]
+    input.bind("right", bindings)
+    free(bindings)
+    bindings = ["key:Space", "key:Up", "pad:south"]
+    input.bind("jump", bindings)
+    free(bindings)
+end
+
+fn enter()
+    arguments := system.arguments()
+    smoke = count(arguments) > 0 and arguments[0] == "--smoke"
+    free(arguments)
+    build_tiles()
+    controls()
+    physics.set_position(runner, vec2(36, 145))
+    physics.add_capsule(runner, vec2(0, -5), vec2(0, 5), 4)
+    particles.style(sparks, "circle", size = vec2(2, 2), color = #ffcb77)
+    particles.motion(sparks, lifetime = vec2(0.18, 0.48), speed = vec2(28, 75),
+        direction = -90, spread = 115, acceleration = vec2(0, 125))
+    sizes := [1.4, 0.0]
+    colors := [#ffffffff, #ffffff00]
+    particles.curve(sparks, sizes, colors)
+    free(sizes)
+    free(colors)
+    window.create(960, 576, "Signal Ridge", logical_width = 320, logical_height = 192)
+    window.set_fps_cap(60)
+end
+
+fn restart()
+    physics.set_position(runner, vec2(36, 145))
+    y_velocity = 0
+    grounded = false
+    won = false
+    score = 0
+    for i in 3 then collected[i] = false end
+    particles.clear(sparks)
+end
+
+fn play_step(dt : float, horizontal : float, jump : bool)
+    if jump and grounded then
+        y_velocity = -245
+        grounded = false
+        jumps += 1
+        particles.set_position(sparks, physics.position(runner) + vec2(0, 8))
+        particles.burst(sparks, 12)
+    end
+    if horizontal < 0 then facing = -1 end
+    if horizontal > 0 then facing = 1 end
+    y_velocity = math.clamp(y_velocity + 620 * dt, -245, 340)
+    state := physics.move_and_slide(runner, vec2(horizontal * 126 * dt, y_velocity * dt))
+    grounded = state.on_floor == true
+    if (grounded and y_velocity > 0) or (state.on_ceiling and y_velocity < 0) then
+        y_velocity = 0
+    end
+    at := state.position
+    free(state)
+    if at.y > 236 then
+        restart()
+        return
+    end
+    if at.x < 5 then
+        at.x = 5
+        physics.set_position(runner, at)
+    end
+    if at.x > 890 then
+        at.x = 890
+        physics.set_position(runner, at)
+    end
+    for i in 3 then
+        if not collected[i] and (at - beacons[i]).length() < 17 then
+            collected[i] = true
+            score += 1
+            particles.set_position(sparks, beacons[i])
+            particles.burst(sparks, 42)
+        end
+    end
+    if score == 3 and at.x >= 856 and grounded then
+        won = true
+        particles.set_position(sparks, at)
+        particles.burst(sparks, 100)
+    end
+end
+
+fn fixed_update(dt : float)
+    ticks += 1
+    if input.key_pressed("Escape") then window.close() end
+    if input.key_pressed("R") then restart() end
+    if won then return end
+    if smoke then
+        x := physics.position(runner).x
+        crossing := (x >= 124 and x < 143) or (x >= 346 and x < 367) or (x >= 554 and x < 575)
+        play_step(dt, 1, crossing)
+    else
+        play_step(dt, input.action_value("right") - input.action_value("left"), input.action_pressed("jump"))
+    end
+end
+
+fn update(dt : float)
+    if smoke and (won or ticks > 550) then
+        assert(won and score == 3 and jumps >= 3, "ridge at {physics.position(runner)} with {score} beacons and {jumps} jumps")
+        window.close()
+        print("platformer course verified")
+    end
+end
+
+fn draw()
+    at := physics.position(runner)
+    draw.clear(#142c4a)
+    blit.gradient(rect(0, 0, 320, 192), #254a67, #e3a481, finish = vec2(0, 1))
+    draw.circle(vec2(247 - at.x / 30, 53), 28, #ffd9a1)
+    for i in 7 then
+        x := i * 68 - 76 - at.x / 14
+        draw.triangle(vec2(x, 168), vec2(x + 54, 61 + i % 3 * 9), vec2(x + 140, 168), #42677d)
+    end
+    camera.set_position(eye, vec2(math.clamp(at.x, 160, 736), 96))
+    draw.camera(eye)
+    tilemap.draw(terrain)
+    draw.rect(rect(854, 113, 24, 47), #294556)
+    draw.rect(rect(859, 118, 14, 42), #89d2ab)
+    for i in 3 then
+        if not collected[i] then
+            marker := beacons[i]
+            draw.circle(marker, 9, #f7a65a)
+            draw.circle(marker, 5, #ffebaf)
+        end
+    end
+    particles.draw(sparks)
+    draw.rect(rect(at.x - 5, at.y - 7, 10, 14), #eceee2)
+    draw.rect(rect(at.x - 4, at.y - 9, 8, 7), #d9edcc)
+    draw.rect(rect(at.x + facing * 2, at.y - 6, 2, 2), #203954)
+    draw.rect(rect(at.x - 6 - facing * 2, at.y - 1, 5, 3), #f7a65a)
+    draw.camera(nil)
+    draw.text("Signal Ridge", vec2(12, 8), #fff3d7, size = 15)
+    draw.text("Beacons {score}/3", vec2(238, 10), #fff3d7, size = 10)
+    if won then
+        draw.rect(rect(78, 62, 164, 54), #20334eee)
+        draw.text("Ridge online", vec2(98, 70), #b9f3ca, size = 18)
+        draw.text("R to cross again", vec2(112, 96), #fff3d7, size = 10)
+    else
+        draw.text("Arrows or stick to move  •  Space or A to jump  •  R to reset",
+                  vec2(12, 177), #fff3d7, size = 8)
+    end
+end
+
+fn exit()
+    free(collected)
+    free(beacons)
+    free(sparks)
+    free(runner)
+    free(platforms)
+    free(eye)
+    free(terrain)
+    free(world)
+end

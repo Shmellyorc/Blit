@@ -1,0 +1,43 @@
+import fs
+import json
+
+parsed := json.parse(fs.read_text("tests/fixtures/data.json"))
+assert(parsed.name == "森 😀")
+control := json.parse("\"\\b\\t\\r\\f\"")
+assert(parsed.text == "line\nescaped \"quote\" and \\ and / and {control}")
+assert(count(parsed.zero) == 1)
+assert(parsed.text[4] == "\n")
+assert(parsed.items[0] == true and parsed.items[1] == false and parsed.items[2] == nil)
+assert(parsed.items[3] == -9223372036854775808 and parsed.items[4] == 9223372036854775807)
+assert(parsed.items[5] == 0.000125 and count(parsed.items[6]) == 0 and count(parsed.items[7]) == 0)
+encoded := json.encode(parsed)
+decoded := json.parse(encoded)
+assert(decoded.zero == parsed.zero and decoded.text == parsed.text and json.encode(decoded) == encoded)
+free(decoded)
+free(parsed)
+
+shape := dict { value : number = 2 }
+named := shape()
+assert(json.encode(named) == "\{\"value\":2\}")
+free(named)
+assert(json.parse(" \r\n true \t ") == true and json.parse("null") == nil)
+assert(json.encode(nil) == "null")
+try
+    json.parse("[] trailing")
+    assert(false)
+catch message
+    assert(message == "json.parse at byte 3: unexpected data after JSON value")
+end
+try
+    json.parse("1e+")
+    assert(false)
+catch message
+    assert(message == "json.parse at byte 3: expected an exponent digit")
+end
+try
+    json.encode(vec2(2, 3))
+    assert(false)
+catch message
+    assert(message == "json.encode: value type cannot be encoded as JSON")
+end
+print("json verified")

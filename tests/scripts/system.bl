@@ -1,0 +1,26 @@
+import system
+
+arguments := system.arguments()
+assert(count(arguments) == 4 and type(arguments) == "array[string]")
+assert(arguments[1] == "file with space" and arguments[2] == "森" and arguments[3] == "--virtual-time")
+host := system.platform()
+assert(type(host) == "platform_id")
+assert((arguments[0] == "linux" and host == system.platform.LINUX) or
+       (arguments[0] == "windows" and host == system.platform.WINDOWS) or
+       (arguments[0] == "macos" and host == system.platform.MACOS))
+free(arguments)
+arch := system.architecture()
+assert(type(arch) == "architecture_id")
+assert(arch == system.architecture.X64 or arch == system.architecture.ARM64 or
+       arch == system.architecture.X86 or arch == system.architecture.ARM32 or
+       arch == system.architecture.RISCV64 or arch == system.architecture.UNKNOWN)
+assert(system.cpu_count() >= 1 and count(system.language()) >= 2)
+memory := system.memory()
+assert(memory.total > 0 and memory.available >= 0 and memory.available <= memory.total)
+free(memory)
+battery := system.battery()
+if battery != nil then
+    assert(battery.percent >= 0 and battery.percent <= 100 and type(battery.charging) == "bool")
+    free(battery)
+end
+print("system verified")

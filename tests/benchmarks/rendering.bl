@@ -1,0 +1,73 @@
+import blit
+import camera
+import canvas
+import draw
+import image
+import math
+import tilemap
+import window
+
+frame := 0
+world := tilemap.create(128, 128, 16, 16, automatic = false)
+view := camera.create(vec2(320, 240))
+scene_surface := canvas.create(640, 360)
+mask := canvas.create(160, 160)
+sprite := image.load("sprite.png")
+
+fn enter()
+    for reloaded in 512 then
+        copy := image.load("sprite.png")
+        assert(image.get_pixel(copy, 0, 0) == #82bfdaff)
+        free(copy)
+    end
+    sheet := image.create(32, 16, #254663ff)
+    for y in 16 then
+        for x in 16..32 then image.set_pixel(sheet, x, y, #385f80ff) end
+    end
+    assert(tilemap.add_tileset(world, sheet) == 1)
+    free(sheet)
+    for y in 128 then
+        for x in 128 then tilemap.set(world, x, y, 1 + (x + y) % 2) end
+    end
+    window.create(640, 360, "Blit release rendering workload", vsync = false, hidden = true)
+    draw.target(mask)
+    draw.clear(#00000000)
+    draw.circle(vec2(80, 80), 78, #ffffffff)
+    draw.target(nil)
+end
+
+fn update(delta : number)
+    frame += 1
+    camera.set_position(view, vec2(320 + frame * 6, 240 + frame * 2))
+    if frame == 72 then
+        assert(tilemap.drawn(world) >= 870)
+        print("10000 sprites, scrolling tilemap, canvas and mask verified")
+        window.close()
+    end
+end
+
+fn draw()
+    draw.target(scene_surface)
+    draw.clear(#142635)
+    draw.camera(view)
+    tilemap.draw(world)
+    draw.camera(nil)
+    for i in 10000 then
+        position := vec2((i % 100) * 6 + frame % 7, math.div(i, 100) * 3 + frame % 11)
+        draw.blit(sprite, position)
+    end
+    draw.target(nil)
+    draw.clear(#142635)
+    draw.blit(scene_surface, vec2(0, 0))
+    blit.push_mask(mask, vec2(240, 100))
+    blit.wave(scene_surface, rect(0, 0, 640, 360), vec2(2, 3), 29, phase = frame / 30)
+    blit.pop_clip()
+end
+
+fn exit()
+    free(sprite)
+    free(mask)
+    free(scene_surface)
+    free(view)
+    free(world)
+end

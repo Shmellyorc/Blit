@@ -1,0 +1,27 @@
+import scene
+import time
+import "scenes/shared.bl"
+
+first := scene.add("scenes/timed.bl")
+second := scene.add("scenes/timed.bl")
+scene.flush()
+scene.configure(first, active = false)
+
+await time.wait(0.10, unscaled = true)
+assert(shared.history() == "pause1 task2 ")
+scene.configure(first, active = true)
+await time.frame()
+assert(shared.history() == "pause1 task2 resume1 task1 ")
+
+broken := scene.add("scenes/imports_failure.bl")
+try
+    scene.flush()
+    assert(false)
+catch message
+    assert(message == "shared load failed")
+end
+assert(not scene.alive(broken))
+scene.clear()
+scene.flush()
+assert(shared.history() == "pause1 task2 resume1 task1 exit1 exit2 ")
+print("paused scene tasks and failed imports verified")

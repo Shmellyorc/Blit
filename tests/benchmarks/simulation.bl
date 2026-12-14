@@ -1,0 +1,107 @@
+import binary
+import fs
+import math
+import physics
+import time
+
+mover := dict { x : float = 0, y : float = 0, vx : float = 0, vy : float = 0 }
+moving : array[mover] = []
+entities : array[mover] = []
+bodies : array[physics_body] = []
+world := physics.world(gravity = vec2(0, 240), automatic = false)
+floor := physics.create(physics.body.STATIC, vec2(400, 390), world = world)
+physics.add_rect(floor, vec2(840, 24))
+coroutine_updates := 0
+
+fn setup()
+    for i in 100000 then
+        add(moving, mover(x = i % 701, y = i % 389, vx = 10 + i % 39, vy = 4 + i % 23))
+    end
+    for i in 5000 then
+        add(entities, mover(x = i % 640, y = i % 360, vx = 7, vy = 8))
+    end
+    for i in 384 then
+        body := physics.create(physics.body.DYNAMIC,
+            vec2(30 + (i % 40) * 18, 15 + math.div(i, 40) * 15), world = world)
+        physics.add_circle(body, 5, density = 1)
+        add(bodies, body)
+    end
+end
+
+fn advance_movers(seconds : float)
+    for particle in moving then
+        particle.x += particle.vx * seconds
+        particle.y += particle.vy * seconds
+        if particle.x >= 720 then particle.x -= 720 end
+        if particle.y >= 400 then particle.y -= 400 end
+    end
+end
+
+fn churn_entities()
+    for i in 128 then
+        old := remove(entities, count(entities) - 1)
+        free(old)
+        add(entities, mover(x = i * 4, y = i, vx = 6, vy = 7))
+    end
+    for entity in entities then
+        entity.x += entity.vx * 0.015625
+    end
+end
+
+fn simulate(frames : int)
+    for i in frames then
+        advance_movers(0.015625)
+        churn_entities()
+        physics.update(0.015625, world)
+    end
+end
+
+fn actor()
+    for turn in 16 then
+        await time.wait(0.001)
+        coroutine_updates += 1
+    end
+end
+
+fn schedule_actors()
+    for i in 256 then
+        actor()
+    end
+    for coroutine_updates < 4096 then
+        await time.wait(0.001)
+    end
+end
+
+fn save_campaign()
+    pad := "0123456789abcdef"
+    for i in 12 then pad = "{pad}{pad}" end
+    sectors : array[string] = []
+    for i in 384 then add(sectors, "{i}|{pad}") end
+    campaign := { score := 100000, sectors := sectors }
+    binary.save("campaign.bls", campaign)
+    info := fs.info("campaign.bls")
+    assert(info.size > 25000000)
+    print("save bytes", info.size)
+    free(info)
+    loaded := binary.load("campaign.bls")
+    assert(loaded.score == 100000 and count(loaded.sectors) == 384)
+    assert(count(loaded.sectors[0]) == 65538 and count(loaded.sectors[383]) == 65540)
+    free(loaded)
+    free(campaign)
+    fs.remove("campaign.bls")
+end
+
+setup()
+simulate(8)
+simulate(48)
+assert(moving[0].x == 8.75 and count(moving) == 100000)
+assert(count(entities) == 5000 and physics.position(bodies[0]).y > 15)
+await schedule_actors()
+assert(coroutine_updates == 4096)
+save_campaign()
+free(bodies)
+free(floor)
+free(world)
+free(entities)
+free(moving)
+print("packed records, entity churn, physics and coroutines verified")

@@ -1,0 +1,7 @@
+print("entry")
+import "/nested/reexport" as via
+import "./data" as config
+import data
+print(via.calculate(config.unit))
+data.factor = 4
+print(via.calculate(config.unit))

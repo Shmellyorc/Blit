@@ -1,0 +1,23 @@
+import random
+import test
+import time
+
+test.run("timer pause follows the game clock", fn() -> void
+    clock := time.timer(0.1)
+    defer free(clock)
+    time.set_scale(0)
+    time.start(clock)
+    await time.wait(0.2, unscaled = true)
+    assert(clock.running and time.elapsed() == 0)
+    time.set_scale(1)
+    await clock.finished
+    assert(not clock.running)
+end)
+
+test.run("seeded generators agree independently", fn() -> void
+    a := random.create(2024)
+    defer free(a)
+    b := random.create(2024)
+    defer free(b)
+    assert(a.int(1, 6) == b.int(1, 6))
+end)

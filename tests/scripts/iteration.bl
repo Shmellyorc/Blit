@@ -1,0 +1,69 @@
+items := [10, 20, 30, 40]
+for index, value in items then
+    print(index, value)
+    if value == 10 then
+        remove(items, index)
+        add(items, 50)
+        continue
+    end
+    if value == 20 then remove(items, value = 30) end
+end
+assert(count(items) == 3 and items[2] == 50)
+free(items)
+
+duplicate := [5, 9, 5, 8]
+for i, value in duplicate then
+    if i == 2 and value == 5 then assert(remove(duplicate, value = value) == 5) end
+end
+assert(count(duplicate) == 3 and duplicate[0] == 5 and duplicate[2] == 8)
+free(duplicate)
+
+nested := [1, 2, 3]
+for value in nested then
+    print("outer", value)
+    if value == 1 then
+        for inner in nested then
+            if inner == 2 then
+                remove(nested, value = 1)
+                break
+            end
+        end
+    end
+end
+for value in nested then
+    assert(value == 2)
+    clear(nested)
+    add(nested, 7)
+end
+assert(count(nested) == 1 and nested[0] == 7)
+free(nested)
+
+parent := []
+child := [1, 2]
+add(parent, child)
+new_root : any = nil
+for value in child then
+    if value == 1 then
+        new_root = remove(parent, 0)
+        free(parent)
+    end
+    print("detached", value)
+end
+free(new_root)
+
+fn first_list() -> array[number]
+    result := [10, 20]
+    for value in result then return result end
+    return result
+end
+result := first_list()
+free(result)
+
+fn sum(values) -> number
+    total := 0
+    for item in values then total += item end
+    return total
+end
+dynamic := [10, 20, 30]
+assert(sum(4) == 6 and sum(dynamic) == 60)
+free(dynamic)

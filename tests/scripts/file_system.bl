@@ -1,0 +1,125 @@
+import fs
+import path
+
+assert(not fs.exists("absent.missing"))
+assert(fs.info("absent.missing") == nil)
+fs.mkdir("roundtrip/nested", parents = true)
+fs.mkdir("roundtrip", parents = false)
+folder := fs.info("roundtrip")
+assert(folder.kind == "directory" and folder.size == 0)
+free(folder)
+
+name := "roundtrip/音.txt"
+fs.write_text(name, "森\r\n")
+fs.append_text(name, "é!")
+text := fs.read_text(path.resolve(name))
+assert(text == "森\r\né!" and count(text) == 5)
+info := fs.info(name)
+assert(info.kind == "file" and info.size == 8 and type(info.modified) == "number")
+free(info)
+
+packed : array[byte] = [0, 13, 10, 255]
+suffix : array[byte] = [1, 2]
+fs.write_bytes("roundtrip/payload", packed)
+fs.append_bytes("roundtrip/payload", suffix)
+original : array[byte] = fs.read_bytes("roundtrip/payload")
+assert(count(original) == 6 and original[0] == 0 and original[3] == 255 and original[5] == 2)
+free(original)
+
+mode : file_mode = fs.mode.READ_WRITE
+handle : file = fs.open("roundtrip/payload", mode)
+assert(type(handle) == "file" and type(mode) == "file_mode")
+assert(fs.tell(handle) == 0)
+first := fs.read(handle, 3)
+assert(type(first) == "array[byte]" and count(first) == 3 and first[0] == 0 and first[2] == 10)
+free(first)
+assert(fs.write(handle, suffix) == 2)
+fs.flush(handle)
+assert(fs.tell(handle) == 5)
+tail := fs.read(handle)
+assert(count(tail) == 1 and tail[0] == 2)
+free(tail)
+fs.seek(handle, -3, origin = "end")
+middle := fs.read(handle, 2)
+assert(middle[0] == 1 and middle[1] == 2)
+free(middle)
+fs.seek(handle, -2, origin = "current")
+assert(fs.tell(handle) == 3)
+free(handle)
+
+append := fs.open("roundtrip/payload", fs.mode.APPEND_READ)
+assert(fs.tell(append) == 0)
+assert(fs.write(append, suffix) == 2)
+assert(fs.tell(append) == 8)
+fs.seek(append, 0)
+full := fs.read(append)
+assert(count(full) == 8 and full[7] == 2)
+free(full)
+free(append)
+
+writer := fs.open("roundtrip/growing", fs.mode.WRITE)
+assert(fs.write(writer, packed) == 4)
+try
+    fs.read(writer, 0)
+    assert(false)
+catch message
+    assert(message == "fs.read: file mode does not allow this operation")
+end
+free(writer)
+appender := fs.open("roundtrip/growing", fs.mode.APPEND)
+assert(fs.tell(appender) == 4)
+assert(fs.write(appender, suffix) == 2)
+free(appender)
+truncator := fs.open("roundtrip/growing", fs.mode.WRITE_READ)
+zero := fs.read(truncator)
+assert(count(zero) == 0)
+free(zero)
+free(truncator)
+reader := fs.open("roundtrip/growing")
+try
+    fs.write(reader, suffix)
+    assert(false)
+catch message
+    assert(message == "fs.write: file mode does not allow this operation")
+end
+free(reader)
+fs.remove("roundtrip/growing")
+
+fs.write_text("roundtrip/copy", "old")
+fs.copy("roundtrip/payload", "roundtrip/copy")
+fs.move("roundtrip/copy", "roundtrip/z-final")
+assert(not fs.exists("roundtrip/copy"))
+copied := fs.read_bytes("roundtrip/z-final")
+assert(count(copied) == 8 and copied[0] == 0 and copied[6] == 1)
+free(copied)
+names := fs.list("roundtrip")
+assert(count(names) == 4)
+assert(names[0] == "nested" and names[1] == "payload" and names[2] == "z-final" and names[3] == "音.txt")
+free(names)
+
+nul : array[byte] = [0, 65, 13, 10]
+fs.write_bytes("roundtrip/embedded-zero.txt", nul)
+raw := fs.read_text("roundtrip/embedded-zero.txt")
+assert(count(raw) == 4 and raw[1] == "A")
+try
+    fs.open(raw)
+    assert(false)
+catch message
+    assert(message == "path contains a zero byte")
+end
+free(nul)
+try
+    fs.userdata("../other")
+    assert(false)
+catch message
+    assert(message == "invalid userdata game identifier")
+end
+free(suffix)
+free(packed)
+fs.remove("roundtrip/embedded-zero.txt")
+fs.remove("roundtrip/z-final")
+fs.remove("roundtrip/payload")
+fs.remove(name)
+fs.remove("roundtrip/nested")
+fs.remove("roundtrip")
+print("filesystem verified")

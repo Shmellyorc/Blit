@@ -1,0 +1,3 @@
+import "/library.bl" as rules
+value := rules.score(5)
+print(value)

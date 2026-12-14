@@ -1,0 +1,16 @@
+#ifndef BLIT_PUBLISH_TARGET_H
+#define BLIT_PUBLISH_TARGET_H
+
+#include "publish_manifest.h"
+
+typedef struct {
+    char *player;
+    char *root;
+    FileNames libraries;
+    FileBytes notices;
+} RuntimeBundle;
+
+bool runtime_bundle_find(PublishTarget target, bool console, RuntimeBundle *bundle, Diagnostic *diag);
+void runtime_bundle_destroy(RuntimeBundle *bundle);
+
+#endif

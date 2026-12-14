@@ -1,0 +1,20 @@
+#ifndef BLIT_STRING_VALUE_H
+#define BLIT_STRING_VALUE_H
+
+#include "value.h"
+
+typedef struct {
+    String *string;
+    size_t capacity;
+} StringBuilder;
+
+Text string_text(const String *string);
+void string_retain(String *string);
+void string_release(String *string);
+bool string_builder_append(StringBuilder *builder, Text part);
+Value string_builder_finish(StringBuilder *builder);
+void string_builder_destroy(StringBuilder *builder);
+const char *string_index(Value string, Value index, Value *result, bool *allocation_failed);
+const char *string_count(Value string, Value *result);
+
+#endif

@@ -1,0 +1,7 @@
+export phase := enum { STARTING RUNNING = 7 PAUSED RUNNING_ALIAS = 7 }
+
+export fn running(phase_value : phase) -> bool
+    return phase_value == phase.RUNNING
+end
+
+private_state := enum { PRIVATE }

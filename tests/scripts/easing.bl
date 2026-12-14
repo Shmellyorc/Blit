@@ -1,0 +1,25 @@
+import easing
+
+assert(easing.linear(-1) == 0 and easing.linear(2) == 1)
+assert(easing.linear(amount = 0.35) == 0.35)
+assert(easing.in_quad(0.5) == 0.25 and easing.out_quad(0.5) == 0.75)
+assert(easing.in_out_quad(0.25) == 0.125 and easing.in_out_quad(0.75) == 0.875)
+assert(easing.in_cubic(0.5) == 0.125 and easing.in_quart(0.5) == 0.0625)
+assert(easing.in_quint(0.5) == 0.03125)
+assert(easing.in_back(0.25) < 0 and easing.out_back(0.75) > 1)
+assert(easing.in_sine(0.5) > 0.29 and easing.in_sine(0.5) < 0.30)
+assert(easing.out_sine(0.5) > 0.70 and easing.out_sine(0.5) < 0.71)
+assert(easing.out_bounce(0.5) == 0.765625)
+assert(easing.out_elastic(0.125) > 1)
+
+curves := [easing.in_out_sine, easing.in_out_quad, easing.in_out_cubic, easing.in_out_quart,
+           easing.in_out_quint, easing.in_out_expo, easing.in_out_circ, easing.in_out_back,
+           easing.in_out_bounce, easing.in_out_elastic]
+for curve in curves then
+    assert(curve(0) == 0 and curve(0.5) == 0.5 and curve(1) == 1)
+    assert(curve(-0.5) == 0 and curve(1.5) == 1)
+    mirror := curve(0.125) + curve(0.875)
+    assert(mirror > 0.999999999999 and mirror < 1.000000000001)
+end
+free(curves)
+print("easing verified")

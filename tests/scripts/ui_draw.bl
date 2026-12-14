@@ -1,0 +1,80 @@
+import camera
+import canvas
+import draw
+import image
+import ui
+
+skin := image.create(6, 6, #f3b562)
+for y in 1..5 then
+    for x in 1..5 then image.set_pixel(skin, x, y, #426e79) end
+end
+patch := ui.ninepatch(skin, 1, name = "patch")
+ui.style(patch, size = vec2(25, 14), offset = vec2(5, 5))
+texture := ui.texturebutton(skin, "texture")
+ui.style(texture, size = vec2(12, 9), offset = vec2(35, 5))
+icon := ui.image(skin, "icon")
+ui.style(icon, offset = vec2(55, 5))
+image.fill(skin, #ffffff)
+free(skin)
+
+front := ui.panel(name = "front", size = vec2(13, 9))
+back := ui.panel(name = "back", size = vec2(13, 9))
+ui.paint(front, background = #e35b5b)
+ui.paint(back, background = #5476de)
+ui.style(front, offset = vec2(6, 28), layer = 2)
+ui.style(back, offset = vec2(6, 28), layer = -1)
+
+child := ui.panel(size = vec2(45, 20))
+ui.paint(child, background = #ac6940)
+clipped := ui.scroll(child, size = vec2(17, 10), padding = 1)
+ui.style(clipped, offset = vec2(25, 28))
+ui.set_scroll(clipped, vec2(13, 2))
+
+slider := ui.slider(0, 100, value = 20, increment = 10)
+ui.style(slider, minimum = vec2(0, 0), size = vec2(36, 15), offset = vec2(57, 22))
+ui.set_value(slider, 48)
+assert(ui.value(slider) == 50)
+meter := ui.progressbar(0, 1, value = 0.4)
+ui.style(meter, minimum = vec2(0, 0), size = vec2(36, 7), offset = vec2(57, 41))
+tick := ui.checkbox("A", name = "tick")
+ui.style(tick, size = vec2(37, 23), offset = vec2(5, 47))
+ui.set_value(tick, true)
+assert(ui.value(tick) == true)
+choices := ["Stone", "Fern", "Rain"]
+menu := ui.optionbutton(choices, selected = 1, name = "choice")
+free(choices)
+assert(ui.text(menu) == "Fern")
+ui.set_value(menu, 2)
+assert(ui.value(menu) == 2 and ui.text(menu) == "Rain")
+ui.style(menu, size = vec2(48, 25), minimum = vec2(0, 0), offset = vec2(46, 52))
+
+root := ui.panel([patch, texture, icon, front, back, clipped, slider, meter, tick, menu],
+    size = vec2(100, 87))
+ui.theme(root, text = #e2e5ef, accent = #a1ec80, surface = #193542)
+ui.paint(root, background = #12263c)
+surface := canvas.create(108, 95)
+draw.target(surface)
+draw.clear(#000000)
+view := camera.create(vec2(200, 300))
+draw.camera(view)
+ui.draw(root, position = vec2(2, 2))
+draw.pixel(vec2(250, 340), #fffffe)
+draw.camera(nil)
+pixels := canvas.to_image(surface)
+assert(image.get_pixel(pixels, 1, 1) == #000000)
+assert(image.get_pixel(pixels, 7, 7) == #f3b562 and image.get_pixel(pixels, 12, 12) == #426e79)
+assert(image.get_pixel(pixels, 55, 5) == #12263c)
+assert(image.get_pixel(pixels, 39, 9) == #426e79)
+assert(image.get_pixel(pixels, 58, 9) == #426e79)
+assert(image.get_pixel(pixels, 13, 33) == #e35b5b)
+assert(image.get_pixel(pixels, 30, 34) == #ac6940)
+assert(image.get_pixel(pixels, 27, 34) == #12263c)
+assert(image.get_pixel(pixels, 43, 34) == #12263c)
+assert(image.get_pixel(pixels, 62, 45) == #a1ec80)
+assert(image.get_pixel(pixels, 87, 45) == #193542)
+assert(image.get_pixel(pixels, 103, 87) == #fffffe or image.get_pixel(pixels, 104, 87) == #fffffe)
+free(pixels)
+free(view)
+free(root)
+free(surface)
+print("UI themed controls and clipping verified")

@@ -1,0 +1,1089 @@
+#include "debug_expression.h"
+#include "crash_report.h"
+#include "editor.h"
+#include "paths.h"
+#include "vm.h"
+
+#include <inttypes.h>
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef enum {
+    RUN_CONTINUE, RUN_ENTRY, RUN_PAUSE, RUN_STEP_IN, RUN_STEP_OVER, RUN_STEP_OUT,
+} RunMode;
+
+typedef struct {
+    char *path;
+    size_t line;
+    uint32_t id;
+    DebugExpression condition;
+    bool verified;
+} Breakpoint;
+
+typedef struct {
+    Breakpoint *data;
+    size_t count;
+    size_t capacity;
+} Breakpoints;
+
+typedef enum { REF_LOCAL, REF_CAPTURED, REF_GLOBAL, REF_COLLECTION } ScopeKind;
+
+typedef struct {
+    ScopeKind kind;
+    uint64_t frame;
+    Value value;
+} VariableRef;
+
+typedef struct {
+    VariableRef *data;
+    size_t count;
+    size_t capacity;
+} VariableRefs;
+
+typedef struct {
+    int64_t seq;
+    Text command;
+    Heap *heap;
+    Value arguments;
+} Request;
+
+typedef struct {
+    const Source *source;
+    size_t line;
+    uint64_t thread;
+    uint64_t frame;
+    size_t depth;
+    uint32_t ip;
+} StopLocation;
+
+typedef struct {
+    Program program;
+    VmOptions options;
+    Vm *vm;
+    Breakpoints breakpoints;
+    VariableRefs variables;
+    char *buffer;
+    char *crash_path;
+    size_t buffer_capacity;
+    int64_t seq;
+    uint32_t breakpoint_id;
+    uint64_t polls;
+    RunMode mode;
+    StopLocation previous;
+    StopLocation paused;
+    const Diagnostic *exception;
+    bool initialized;
+    bool launched;
+    bool configured;
+    bool paused_now;
+    bool connection_open;
+    bool terminating;
+    bool lines_zero_based;
+    bool columns_zero_based;
+    bool break_on_unhandled;
+    bool exception_reported;
+} Debugger;
+
+enum { BREAKPOINT_LIMIT = 2048, VARIABLE_LIMIT = 4096, PAGE_LIMIT = 256 };
+
+static bool command_is(const Request *request, const char *command)
+{
+    return text_equal(request->command, text_from_cstr(command));
+}
+
+static void begin_response(Debugger *debugger, const Request *request, bool ok, WireOutput *out)
+{
+    wire_raw(out, "{\"seq\":");
+    wire_int(out, ++debugger->seq);
+    wire_raw(out, ",\"type\":\"response\",\"request_seq\":");
+    wire_int(out, request->seq);
+    wire_raw(out, ok ? ",\"success\":true,\"command\":" : ",\"success\":false,\"command\":");
+    wire_string(out, request->command);
+}
+
+static bool respond(Debugger *debugger, const Request *request, const char *error)
+{
+    WireOutput out = {0};
+    begin_response(debugger, request, !error, &out);
+    if (error) {
+        wire_raw(&out, ",\"message\":");
+        wire_cstr(&out, error);
+    }
+    wire_raw(&out, "}");
+    return wire_send(stdout, &out);
+}
+
+static void begin_event(Debugger *debugger, WireOutput *out, const char *event)
+{
+    wire_raw(out, "{\"seq\":");
+    wire_int(out, ++debugger->seq);
+    wire_raw(out, ",\"type\":\"event\",\"event\":");
+    wire_cstr(out, event);
+}
+
+static bool emit(Debugger *debugger, const char *event)
+{
+    WireOutput out = {0};
+    begin_event(debugger, &out, event);
+    wire_raw(&out, "}");
+    return wire_send(stdout, &out);
+}
+
+static bool message_output(Debugger *debugger, const char *category, Text text)
+{
+    WireOutput out = {0};
+    begin_event(debugger, &out, "output");
+    wire_raw(&out, ",\"body\":{\"category\":");
+    wire_cstr(&out, category);
+    wire_raw(&out, ",\"output\":");
+    wire_string(&out, text);
+    wire_raw(&out, "}}");
+    return wire_send(stdout, &out);
+}
+
+static char *owned_text(Text text)
+{
+    if (!text.length || memchr(text.data, '\0', text.length)) {
+        return NULL;
+    }
+    char *result = malloc(text.length + 1);
+    if (result) {
+        memcpy(result, text.data, text.length);
+        result[text.length] = '\0';
+    }
+    return result;
+}
+
+static uint64_t request_id(const Request *request, const char *name)
+{
+    int64_t value;
+    return value_as_integer(wire_get(request->heap, request->arguments, name), &value) && value > 0 ?
+           (uint64_t)value : 0;
+}
+
+static bool executable_instruction(const Function *fn, size_t ip)
+{
+    Opcode op = (Opcode)fn->instructions.data[ip].op;
+    Span span = fn->spans.data[ip];
+    return span.start < span.end && op != OP_SCOPE_ENTER && op != OP_SCOPE_EXIT &&
+           op != OP_DEFER_END && op != OP_JUMP_UNWIND;
+}
+
+static bool executable_line(const Program *program, const char *path, size_t line)
+{
+    for (size_t i = 0; i < program->functions.count; ++i) {
+        const Function *fn = program->functions.data[i];
+        const Source *source = &fn->module->source;
+        if (strcmp(source->path, path) != 0) {
+            continue;
+        }
+        for (size_t ip = 0; ip < fn->spans.count; ++ip) {
+            if (executable_instruction(fn, ip) && source_position(source, fn->spans.data[ip].start).line == line) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static void breakpoint_destroy(Breakpoint *breakpoint)
+{
+    debug_expression_destroy(&breakpoint->condition);
+    free(breakpoint->path);
+}
+
+static void clear_file_breakpoints(Debugger *debugger, const char *path)
+{
+    size_t kept = 0;
+    for (size_t i = 0; i < debugger->breakpoints.count; ++i) {
+        Breakpoint *breakpoint = &debugger->breakpoints.data[i];
+        if (strcmp(breakpoint->path, path) == 0) {
+            breakpoint_destroy(breakpoint);
+        } else {
+            debugger->breakpoints.data[kept++] = *breakpoint;
+        }
+    }
+    debugger->breakpoints.count = kept;
+}
+
+static bool set_breakpoints(Debugger *debugger, const Request *request)
+{
+    Value source = wire_get(request->heap, request->arguments, "source");
+    char *name = owned_text(wire_text(wire_get(request->heap, source, "path")));
+    char *path = name ? path_real(name, false) : NULL;
+    free(name);
+    Value array = wire_get(request->heap, request->arguments, "breakpoints");
+    size_t count = wire_count(request->heap, array);
+    if (!path || count > BREAKPOINT_LIMIT) {
+        free(path);
+        return respond(debugger, request, "breakpoints require a local source path and at most 2048 entries");
+    }
+    clear_file_breakpoints(debugger, path);
+    WireOutput out = {0};
+    begin_response(debugger, request, true, &out);
+    wire_raw(&out, ",\"body\":{\"breakpoints\":[");
+    for (size_t i = 0; i < count; ++i) {
+        Value fields = wire_at(request->heap, array, i);
+        int64_t line = -1;
+        value_as_integer(wire_get(request->heap, fields, "line"), &line);
+        int64_t first = debugger->lines_zero_based ? 0 : 1;
+        char error[512] = "no executable instruction on this line";
+        Breakpoint breakpoint = {0};
+        if (line >= first && line <= INT32_MAX &&
+            executable_line(&debugger->program, path, (size_t)(line + debugger->lines_zero_based))) {
+            Text condition = wire_text(wire_get(request->heap, fields, "condition"));
+            if (!condition.length || debug_expression_parse(condition, &breakpoint.condition, error)) {
+                breakpoint.path = owned_text(text_from_cstr(path));
+                breakpoint.line = (size_t)(line + debugger->lines_zero_based);
+                breakpoint.id = ++debugger->breakpoint_id;
+                breakpoint.verified = breakpoint.path && debugger->breakpoints.count < BREAKPOINT_LIMIT;
+                if (breakpoint.verified) {
+                    breakpoint.verified = VECTOR_PUSH(&debugger->breakpoints, breakpoint);
+                }
+                if (!breakpoint.verified) {
+                    snprintf(error, sizeof error, "could not store another breakpoint");
+                }
+            }
+        }
+        wire_raw(&out, i ? ",{\"verified\":" : "{\"verified\":");
+        wire_raw(&out, breakpoint.verified ? "true" : "false");
+        if (line >= first && line <= INT32_MAX) {
+            wire_raw(&out, ",\"line\":");
+            wire_int(&out, line);
+        }
+        if (breakpoint.verified) {
+            wire_raw(&out, ",\"id\":");
+            wire_int(&out, breakpoint.id);
+        } else {
+            wire_raw(&out, ",\"message\":");
+            wire_cstr(&out, error);
+            breakpoint_destroy(&breakpoint);
+        }
+        wire_raw(&out, "}");
+    }
+    free(path);
+    wire_raw(&out, "]}}");
+    return wire_send(stdout, &out);
+}
+
+static bool launch(Debugger *debugger, const Request *request)
+{
+    if (debugger->launched) {
+        return respond(debugger, request, "this debugger session already launched a script");
+    }
+    char *path = owned_text(wire_text(wire_get(request->heap, request->arguments, "program")));
+    char *root = owned_text(wire_text(wire_get(request->heap, request->arguments, "cwd")));
+    if (!path) {
+        free(root);
+        return respond(debugger, request, "launch requires a program path");
+    }
+    char *entry = NULL;
+    const char *failure = root ? path_project(root, text_from_cstr(path), &entry) : NULL;
+    if (failure) {
+        free(path);
+        free(root);
+        return respond(debugger, request, failure);
+    }
+    Diagnostic diag = {0};
+    debugger->program.debug_info = true;
+    bool ok = program_load(&debugger->program, entry ? entry : path, root, &diag) &&
+              program_compile(&debugger->program, &diag);
+    free(entry);
+    free(path);
+    free(root);
+    if (!ok) {
+        program_destroy(&debugger->program);
+        return respond(debugger, request, diag.code ? diag.message : "cannot load Blit program");
+    }
+    Value args = wire_get(request->heap, request->arguments, "args");
+    size_t count = wire_count(request->heap, args);
+    char **arguments = count ? calloc(count, sizeof *arguments) : NULL;
+    if (count && !arguments) {
+        program_destroy(&debugger->program);
+        return respond(debugger, request, "cannot allocate script arguments");
+    }
+    for (size_t i = 0; i < count; ++i) {
+        Value arg = wire_at(request->heap, args, i);
+        Text text = wire_text(arg);
+        arguments[i] = value_type(arg) == TYPE_STRING ?
+            (text.length ? owned_text(text) : calloc(1, 1)) : NULL;
+        if (!arguments[i]) {
+            for (size_t j = 0; j < i; ++j) {
+                free(arguments[j]);
+            }
+            free(arguments);
+            program_destroy(&debugger->program);
+            return respond(debugger, request, "script arguments must be strings without zero bytes");
+        }
+    }
+    debugger->options.argument_count = count;
+    debugger->options.arguments = arguments;
+    debugger->options.debug_memory = true;
+    debugger->crash_path = owned_text(wire_text(wire_get(request->heap, request->arguments, "crashReport")));
+    Value stop = wire_get(request->heap, request->arguments, "stopOnEntry");
+    debugger->mode = stop.kind == VALUE_BOOL && stop.as.boolean ? RUN_ENTRY : RUN_CONTINUE;
+    Value virtual_time = wire_get(request->heap, request->arguments, "virtualTime");
+    debugger->options.virtual_time = virtual_time.kind == VALUE_BOOL && virtual_time.as.boolean;
+    debugger->launched = true;
+    return respond(debugger, request, NULL) && emit(debugger, "initialized");
+}
+
+static bool initialize(Debugger *debugger, const Request *request)
+{
+    if (debugger->initialized) {
+        return respond(debugger, request, "the debugger is already initialized");
+    }
+    Value lines = wire_get(request->heap, request->arguments, "linesStartAt1");
+    Value columns = wire_get(request->heap, request->arguments, "columnsStartAt1");
+    debugger->lines_zero_based = lines.kind == VALUE_BOOL && !lines.as.boolean;
+    debugger->columns_zero_based = columns.kind == VALUE_BOOL && !columns.as.boolean;
+    debugger->initialized = true;
+    WireOutput out = {0};
+    begin_response(debugger, request, true, &out);
+    wire_raw(&out, ",\"body\":{\"supportsConfigurationDoneRequest\":true,"
+                   "\"supportsConditionalBreakpoints\":true,\"supportsEvaluateForHovers\":true,"
+                   "\"supportsTerminateRequest\":true,\"supportsLoadedSourcesRequest\":true,"
+                   "\"supportsExceptionInfoRequest\":true,\"exceptionBreakpointFilters\":["
+                   "{\"filter\":\"unhandled\",\"label\":\"Unhandled Blit error\",\"default\":false}]}}");
+    return wire_send(stdout, &out);
+}
+
+static bool loaded_sources(Debugger *debugger, const Request *request)
+{
+    WireOutput out = {0};
+    begin_response(debugger, request, true, &out);
+    wire_raw(&out, ",\"body\":{\"sources\":[");
+    bool first = true;
+    for (const Module *module = debugger->program.modules; module; module = module->next) {
+        wire_raw(&out, first ? "{\"path\":" : ",{\"path\":");
+        wire_cstr(&out, module->source.path);
+        wire_raw(&out, ",\"name\":");
+        wire_string(&out, path_basename(module->source.path));
+        wire_raw(&out, "}");
+        first = false;
+    }
+    wire_raw(&out, "]}}");
+    return wire_send(stdout, &out);
+}
+
+static bool list_threads(Debugger *debugger, const Request *request)
+{
+    WireOutput out = {0};
+    begin_response(debugger, request, true, &out);
+    wire_raw(&out, ",\"body\":{\"threads\":[");
+    DebugThread thread;
+    size_t cursor = 0;
+    bool first = true;
+    while (debugger->vm && vm_debug_thread(debugger->vm, &cursor, &thread)) {
+        wire_raw(&out, first ? "{\"id\":" : ",{\"id\":");
+        wire_int(&out, (int64_t)thread.id);
+        char name[100];
+        snprintf(name, sizeof name, "Coroutine #%" PRIu64 " (%s)", thread.id, thread.state);
+        wire_raw(&out, ",\"name\":");
+        wire_cstr(&out, name);
+        wire_raw(&out, "}");
+        first = false;
+    }
+    wire_raw(&out, "]}}");
+    return wire_send(stdout, &out);
+}
+
+static bool stack_trace(Debugger *debugger, const Request *request)
+{
+    uint64_t thread = request_id(request, "threadId");
+    uint64_t start = request_id(request, "startFrame");
+    uint64_t levels = request_id(request, "levels");
+    WireOutput out = {0};
+    begin_response(debugger, request, true, &out);
+    wire_raw(&out, ",\"body\":{\"stackFrames\":[");
+    DebugFrame frame;
+    size_t depth = 0;
+    if (vm_debug_stack(debugger->vm, thread, 0, &frame)) {
+        depth = frame.depth;
+    }
+    size_t shown = 0;
+    for (uint64_t i = start; i < depth && (!levels || shown < levels); ++i) {
+        if (!vm_debug_stack(debugger->vm, thread, (size_t)i, &frame)) {
+            break;
+        }
+        const Source *source = &frame.function->module->source;
+        size_t offset = debugger->exception && frame.id == debugger->paused.frame &&
+                        debugger->exception->source == source ? debugger->exception->span.start : frame.span.start;
+        SourcePosition location = source_position(source, offset);
+        wire_raw(&out, shown ? ",{\"id\":" : "{\"id\":");
+        wire_int(&out, (int64_t)frame.id);
+        wire_raw(&out, ",\"name\":");
+        wire_string(&out, frame.function->name.length ? frame.function->name : text_from_cstr("<closure>"));
+        wire_raw(&out, ",\"source\":{\"path\":");
+        wire_cstr(&out, source->path);
+        wire_raw(&out, ",\"name\":");
+        wire_string(&out, path_basename(source->path));
+        wire_raw(&out, "},\"line\":");
+        wire_int(&out, (int64_t)(location.line - debugger->lines_zero_based));
+        wire_raw(&out, ",\"column\":");
+        wire_int(&out, (int64_t)(location.utf16_column - debugger->columns_zero_based));
+        wire_raw(&out, "}");
+        ++shown;
+    }
+    wire_raw(&out, "],\"totalFrames\":");
+    wire_int(&out, (int64_t)depth);
+    wire_raw(&out, "}}");
+    return wire_send(stdout, &out);
+}
+
+static size_t variable_reference(Debugger *debugger, VariableRef reference)
+{
+    for (size_t i = 0; i < debugger->variables.count; ++i) {
+        const VariableRef *previous = &debugger->variables.data[i];
+        if (previous->kind == reference.kind && previous->frame == reference.frame &&
+            (reference.kind != REF_COLLECTION ||
+             object_handle_equal(previous->value.as.object.handle, reference.value.as.object.handle))) {
+            return i + 1;
+        }
+    }
+    if (debugger->variables.count == VARIABLE_LIMIT || !VECTOR_PUSH(&debugger->variables, reference)) {
+        return 0;
+    }
+    return debugger->variables.count;
+}
+
+static bool scopes(Debugger *debugger, const Request *request)
+{
+    uint64_t frame = request_id(request, "frameId");
+    if (!frame) {
+        return respond(debugger, request, "scopes require a frame ID from stackTrace");
+    }
+    static const char *const scope_names[] = {"Locals", "Captured", "Globals"};
+    WireOutput out = {0};
+    begin_response(debugger, request, true, &out);
+    wire_raw(&out, ",\"body\":{\"scopes\":[");
+    for (size_t i = 0; i < sizeof scope_names / sizeof *scope_names; ++i) {
+        wire_raw(&out, i ? ",{\"name\":" : "{\"name\":");
+        wire_cstr(&out, scope_names[i]);
+        wire_raw(&out, ",\"expensive\":false,\"variablesReference\":");
+        wire_int(&out, (int64_t)variable_reference(debugger, (VariableRef){.kind = (ScopeKind)i, .frame = frame}));
+        wire_raw(&out, "}");
+    }
+    wire_raw(&out, "]}}");
+    return wire_send(stdout, &out);
+}
+
+static void describe_value(Debugger *debugger, WireOutput *out, Value value, Type type, bool evaluation)
+{
+    Heap *heap = vm_debug_heap(debugger->vm);
+    char buffer[VALUE_FORMAT_CAPACITY];
+    HeapAllocation allocation;
+    bool managed = value_is_managed(value);
+    bool live = managed && heap_live_allocation(heap, value.as.object.handle.index, &allocation) &&
+                object_handle_equal(allocation.handle, value.as.object.handle);
+    Text display = value_format(value, buffer);
+    if (managed && !live) {
+        display = text_from_cstr("<freed allocation>");
+    } else if (live) {
+        const char *kind = type_name(value_type(value));
+        const char *ownership = value.as.object.claim && value.as.object.claim == allocation.claim ?
+                                "owner" : "borrow";
+        snprintf(buffer, sizeof buffer, "%s [%u:%u] (%s)", kind, allocation.handle.index,
+                 allocation.handle.generation, ownership);
+        display = text_from_cstr(buffer);
+    } else if (value.kind == VALUE_VOID) {
+        display = text_from_cstr("<uninitialized>");
+    }
+    wire_raw(out, evaluation ? "\"result\":" : "\"value\":");
+    wire_string(out, display);
+    wire_raw(out, ",\"type\":");
+    wire_cstr(out, types_name(&heap->types, type == TYPE_INFER ? value_type(value) : type));
+    size_t reference = 0;
+    if (live && (value.kind == VALUE_ARRAY || value.kind == VALUE_DICT)) {
+        reference = variable_reference(debugger, (VariableRef){.kind = REF_COLLECTION, .value = value});
+        size_t count;
+        if (heap_count(heap, value, &count) == HEAP_OK) {
+            wire_raw(out, value.kind == VALUE_ARRAY ? ",\"indexedVariables\":" : ",\"namedVariables\":");
+            wire_int(out, (int64_t)count);
+        }
+    }
+    wire_raw(out, ",\"variablesReference\":");
+    wire_int(out, (int64_t)reference);
+}
+
+static bool variables(Debugger *debugger, const Request *request)
+{
+    uint64_t handle = request_id(request, "variablesReference");
+    if (!handle || handle > debugger->variables.count) {
+        return respond(debugger, request, "invalid variables reference for this stop");
+    }
+    uint64_t start = request_id(request, "start");
+    uint64_t limit = request_id(request, "count");
+    if (!limit || limit > PAGE_LIMIT) {
+        limit = PAGE_LIMIT;
+    }
+    VariableRef ref = debugger->variables.data[handle - 1];
+    WireOutput out = {0};
+    begin_response(debugger, request, true, &out);
+    wire_raw(&out, ",\"body\":{\"variables\":[");
+    size_t index = 0, shown = 0;
+    if (ref.kind == REF_COLLECTION) {
+        Heap *heap = vm_debug_heap(debugger->vm);
+        size_t count;
+        if (heap_count(heap, ref.value, &count) == HEAP_OK) {
+            for (uint64_t i = start; i < count && shown < limit; ++i) {
+                HeapEntry entry;
+                if (heap_entry(heap, ref.value, (size_t)i, &entry) != HEAP_OK) {
+                    break;
+                }
+                char buffer[VALUE_FORMAT_CAPACITY];
+                Text name = value_format(entry.key, buffer);
+                wire_raw(&out, shown ? ",{\"name\":" : "{\"name\":");
+                wire_string(&out, name);
+                wire_raw(&out, ",");
+                describe_value(debugger, &out, entry.value, entry.field_type, false);
+                wire_raw(&out, "}");
+                ++shown;
+            }
+        }
+    } else {
+        DebugVariable variable;
+        for (size_t seen = 0; shown < limit &&
+             vm_debug_variable(debugger->vm, ref.frame, (DebugScope)ref.kind, &index, &variable); ++seen) {
+            if (seen < start) {
+                continue;
+            }
+            wire_raw(&out, shown ? ",{\"name\":" : "{\"name\":");
+            wire_string(&out, variable.name);
+            wire_raw(&out, ",");
+            describe_value(debugger, &out, variable.value, variable.type, false);
+            wire_raw(&out, "}");
+            ++shown;
+        }
+    }
+    wire_raw(&out, "]}}");
+    return wire_send(stdout, &out);
+}
+
+static bool evaluate(Debugger *debugger, const Request *request)
+{
+    Text text = wire_text(wire_get(request->heap, request->arguments, "expression"));
+    DebugExpression expression = {0};
+    char message[512];
+    if (!debug_expression_parse(text, &expression, message)) {
+        return respond(debugger, request, message);
+    }
+    uint64_t id = request_id(request, "frameId");
+    Value value;
+    const char *error = debug_expression_eval(&expression, debugger->vm, id ? id : debugger->paused.frame, &value);
+    bool ok;
+    if (error) {
+        ok = respond(debugger, request, error);
+    } else {
+        WireOutput out = {0};
+        begin_response(debugger, request, true, &out);
+        wire_raw(&out, ",\"body\":{");
+        describe_value(debugger, &out, value, value_type(value), true);
+        wire_raw(&out, "}}");
+        ok = wire_send(stdout, &out);
+    }
+    debug_expression_destroy(&expression);
+    return ok;
+}
+
+static void handle_json(WireOutput *out, ObjectHandle handle)
+{
+    if (!handle.generation) {
+        wire_raw(out, "null");
+        return;
+    }
+    wire_raw(out, "{\"index\":");
+    wire_int(out, handle.index);
+    wire_raw(out, ",\"generation\":");
+    wire_int(out, handle.generation);
+    wire_raw(out, "}");
+}
+
+static void site_json(WireOutput *out, AllocationSite site)
+{
+    if (!site.source) {
+        wire_raw(out, "null");
+        return;
+    }
+    SourcePosition position = source_position(site.source, site.span.start);
+    wire_raw(out, "{\"path\":");
+    wire_cstr(out, site.source->path);
+    wire_raw(out, ",\"line\":");
+    wire_int(out, (int64_t)position.line);
+    wire_raw(out, ",\"column\":");
+    wire_int(out, (int64_t)position.column);
+    wire_raw(out, "}");
+}
+
+static void allocation_json(WireOutput *out, HeapAllocation allocation)
+{
+    wire_raw(out, "{\"handle\":");
+    handle_json(out, allocation.handle);
+    wire_raw(out, ",\"owner\":");
+    handle_json(out, allocation.owner);
+    wire_raw(out, ",\"rootClaim\":");
+    wire_int(out, (int64_t)allocation.claim);
+    wire_raw(out, ",\"rootFrame\":");
+    wire_int(out, (int64_t)allocation.root.frame);
+    wire_raw(out, ",\"rootSlot\":");
+    if (allocation.root.slot == UNBOUND_ROOT) {
+        wire_raw(out, "null");
+    } else {
+        wire_int(out, allocation.root.slot);
+    }
+    wire_raw(out, ",\"type\":");
+    wire_cstr(out, type_name(value_type((Value){.kind = allocation.kind})));
+    wire_raw(out, ",\"trackedBytes\":");
+    wire_int(out, (int64_t)allocation.tracked_bytes);
+    wire_raw(out, ",\"allocated\":");
+    site_json(out, allocation.allocated);
+    wire_raw(out, ",\"released\":");
+    site_json(out, allocation.released);
+    wire_raw(out, "}");
+}
+
+static bool ownership(Debugger *debugger, const Request *request)
+{
+    Heap *heap = vm_debug_heap(debugger->vm);
+    uint64_t start = request_id(request, "start");
+    uint64_t history = request_id(request, "releasedStart");
+    uint64_t limit = request_id(request, "count");
+    if (!limit || limit > PAGE_LIMIT) {
+        limit = PAGE_LIMIT;
+    }
+    WireOutput out = {0};
+    begin_response(debugger, request, true, &out);
+    wire_raw(&out, ",\"body\":{\"liveCount\":");
+    wire_int(&out, (int64_t)heap->live);
+    wire_raw(&out, ",\"releasedCount\":");
+    wire_int(&out, (int64_t)heap->history_count);
+    wire_raw(&out, heap->history_incomplete ? ",\"historyComplete\":false" : ",\"historyComplete\":true");
+    wire_raw(&out, ",\"live\":[");
+    size_t seen = 0, shown = 0;
+    for (size_t i = 0; i < heap->count && shown < limit; ++i) {
+        HeapAllocation allocation;
+        if (heap_live_allocation(heap, i, &allocation) && seen++ >= start) {
+            if (shown++) {
+                wire_raw(&out, ",");
+            }
+            allocation_json(&out, allocation);
+        }
+    }
+    wire_raw(&out, "],\"released\":[");
+    for (uint64_t i = history; i < heap->history_count && i - history < limit; ++i) {
+        HeapAllocation allocation;
+        if (heap_released_allocation(heap, (size_t)i, &allocation)) {
+            if (i != history) {
+                wire_raw(&out, ",");
+            }
+            allocation_json(&out, allocation);
+        }
+    }
+    wire_raw(&out, "]}}");
+    return wire_send(stdout, &out);
+}
+
+static bool running_command(Debugger *debugger, const Request *request, RunMode mode)
+{
+    if (!debugger->paused_now) {
+        return respond(debugger, request, "program must be stopped to continue or step");
+    }
+    uint64_t thread = request_id(request, "threadId");
+    DebugFrame selected;
+    if (mode != RUN_CONTINUE && thread && thread != debugger->paused.thread) {
+        if (!vm_debug_stack(debugger->vm, thread, 0, &selected)) {
+            return respond(debugger, request, "thread is unavailable");
+        }
+        const Source *source = &selected.function->module->source;
+        debugger->paused = (StopLocation){source, source_position(source, selected.span.start).line,
+            selected.thread, selected.id, selected.depth, selected.instruction};
+    }
+    debugger->mode = mode;
+    debugger->paused_now = false;
+    debugger->variables.count = 0;
+    if (mode != RUN_CONTINUE) {
+        return respond(debugger, request, NULL);
+    }
+    WireOutput out = {0};
+    begin_response(debugger, request, true, &out);
+    wire_raw(&out, ",\"body\":{\"allThreadsContinued\":true}}");
+    return wire_send(stdout, &out);
+}
+
+static bool exception_info(Debugger *debugger, const Request *request)
+{
+    const Diagnostic *diag = debugger->exception;
+    if (!diag || !debugger->paused_now) {
+        return respond(debugger, request, "no unhandled error at this stop");
+    }
+    WireOutput out = {0};
+    begin_response(debugger, request, true, &out);
+    wire_raw(&out, ",\"body\":{\"breakMode\":\"unhandled\",\"exceptionId\":");
+    wire_cstr(&out, diag->code);
+    wire_raw(&out, ",\"description\":");
+    wire_cstr(&out, diag->message);
+    if (diag->native_operation.data) {
+        wire_raw(&out, ",\"details\":{\"typeName\":");
+        wire_string(&out, diag->native_operation);
+        wire_raw(&out, "}");
+    }
+    wire_raw(&out, "}}");
+    return wire_send(stdout, &out);
+}
+
+static bool dispatch(Debugger *debugger, const Request *request)
+{
+    if (command_is(request, "disconnect")) {
+        debugger->paused_now = false;
+        debugger->terminating = true;
+        bool ok = respond(debugger, request, NULL);
+        debugger->connection_open = false;
+        return ok;
+    }
+    if (command_is(request, "initialize")) {
+        return initialize(debugger, request);
+    }
+    if (!debugger->initialized) {
+        return respond(debugger, request, "initialize the debugger before using it");
+    }
+    if (command_is(request, "launch")) {
+        return launch(debugger, request);
+    }
+    if (command_is(request, "setBreakpoints")) {
+        return set_breakpoints(debugger, request);
+    }
+    if (command_is(request, "setExceptionBreakpoints")) {
+        Value filters = wire_get(request->heap, request->arguments, "filters");
+        debugger->break_on_unhandled = false;
+        for (size_t i = 0; i < wire_count(request->heap, filters); ++i) {
+            debugger->break_on_unhandled |= text_equal(wire_text(wire_at(request->heap, filters, i)),
+                                                      text_from_cstr("unhandled"));
+        }
+        return respond(debugger, request, NULL);
+    }
+    if (command_is(request, "exceptionInfo")) {
+        return exception_info(debugger, request);
+    }
+    if (command_is(request, "configurationDone")) {
+        if (!debugger->launched) {
+            return respond(debugger, request, "launch a program before completing configuration");
+        }
+        debugger->configured = true;
+        return respond(debugger, request, NULL);
+    }
+    if (command_is(request, "loadedSources")) {
+        return loaded_sources(debugger, request);
+    }
+    if (command_is(request, "threads")) {
+        return list_threads(debugger, request);
+    }
+    if (command_is(request, "terminate")) {
+        debugger->paused_now = false;
+        debugger->terminating = true;
+        return respond(debugger, request, NULL);
+    }
+    if (command_is(request, "pause")) {
+        if (!debugger->vm || debugger->paused_now) {
+            return respond(debugger, request, "pause requires a running Blit program");
+        }
+        debugger->mode = RUN_PAUSE;
+        return respond(debugger, request, NULL);
+    }
+    if (command_is(request, "continue")) {
+        return running_command(debugger, request, RUN_CONTINUE);
+    }
+    if (command_is(request, "stepIn")) {
+        return running_command(debugger, request, RUN_STEP_IN);
+    }
+    if (command_is(request, "next")) {
+        return running_command(debugger, request, RUN_STEP_OVER);
+    }
+    if (command_is(request, "stepOut")) {
+        return running_command(debugger, request, RUN_STEP_OUT);
+    }
+    if (command_is(request, "stackTrace") || command_is(request, "scopes") ||
+        command_is(request, "variables") || command_is(request, "evaluate") ||
+        command_is(request, "blit/ownership")) {
+        if (!debugger->vm || !debugger->paused_now) {
+            return respond(debugger, request, "inspection requires a stopped program");
+        }
+        if (command_is(request, "stackTrace")) {
+            return stack_trace(debugger, request);
+        }
+        if (command_is(request, "scopes")) {
+            return scopes(debugger, request);
+        }
+        if (command_is(request, "variables")) {
+            return variables(debugger, request);
+        }
+        if (command_is(request, "evaluate")) {
+            return evaluate(debugger, request);
+        }
+        return ownership(debugger, request);
+    }
+    return respond(debugger, request, "unsupported debug command");
+}
+
+static bool read_request(Debugger *debugger)
+{
+    Text body;
+    WireStatus status = wire_read(stdin, &debugger->buffer, &debugger->buffer_capacity, &body);
+    if (status != WIRE_MESSAGE) {
+        debugger->connection_open = false;
+        return false;
+    }
+    Heap heap = {0};
+    Value message;
+    size_t offset;
+    const char *malformed = json_parse(&heap, body, 0, (AllocationSite){0}, &message, &offset);
+    bool ok = false;
+    if (!malformed) {
+        Text type = wire_text(wire_get(&heap, message, "type"));
+        Request request = {.heap = &heap, .command = wire_text(wire_get(&heap, message, "command")),
+                           .arguments = wire_get(&heap, message, "arguments")};
+        ok = text_equal(type, text_from_cstr("request")) && request.command.length &&
+             value_as_integer(wire_get(&heap, message, "seq"), &request.seq) && request.seq > 0 &&
+             dispatch(debugger, &request);
+        value_release(message);
+    }
+    heap_destroy(&heap);
+    if (!ok) {
+        debugger->connection_open = false;
+    }
+    return ok;
+}
+
+static bool same_stop_line(StopLocation a, StopLocation b)
+{
+    return a.source == b.source && a.frame == b.frame && a.thread == b.thread && a.line == b.line;
+}
+
+static uint32_t hit_breakpoint(Debugger *debugger, StopLocation location)
+{
+    for (size_t i = 0; i < debugger->breakpoints.count; ++i) {
+        const Breakpoint *breakpoint = &debugger->breakpoints.data[i];
+        if (breakpoint->line != location.line || strcmp(breakpoint->path, location.source->path) != 0) {
+            continue;
+        }
+        if (!breakpoint->condition.expression) {
+            return breakpoint->id;
+        }
+        Value result;
+        const char *error = debug_expression_eval(&breakpoint->condition, debugger->vm, location.frame, &result);
+        if (!error && result.kind == VALUE_BOOL && result.as.boolean) {
+            return breakpoint->id;
+        }
+        if (error || result.kind != VALUE_BOOL) {
+            char message[640];
+            snprintf(message, sizeof message, "Breakpoint %u: %s\n", breakpoint->id,
+                     error ? error : "condition must return bool");
+            if (!message_output(debugger, "console", text_from_cstr(message))) {
+                debugger->connection_open = false;
+                return 0;
+            }
+        }
+    }
+    return 0;
+}
+
+static bool stop(Debugger *debugger, const char *reason, StopLocation location, uint32_t breakpoint)
+{
+    debugger->paused = location;
+    debugger->paused_now = true;
+    debugger->mode = RUN_CONTINUE;
+    WireOutput out = {0};
+    begin_event(debugger, &out, "stopped");
+    wire_raw(&out, ",\"body\":{\"reason\":");
+    wire_cstr(&out, reason);
+    wire_raw(&out, ",\"allThreadsStopped\":true,\"threadId\":");
+    wire_int(&out, (int64_t)location.thread);
+    if (breakpoint) {
+        wire_raw(&out, ",\"hitBreakpointIds\":[");
+        wire_int(&out, breakpoint);
+        wire_raw(&out, "]");
+    }
+    wire_raw(&out, "}}");
+    if (!wire_send(stdout, &out)) {
+        debugger->connection_open = false;
+        return false;
+    }
+    while (debugger->paused_now && debugger->connection_open) {
+        if (!read_request(debugger)) {
+            break;
+        }
+    }
+    return debugger->connection_open && !debugger->terminating;
+}
+
+static bool checkpoint(void *context, Vm *vm, bool idle)
+{
+    Debugger *debugger = context;
+    debugger->vm = vm;
+    if ((idle || (++debugger->polls & 255u) == 1) && wire_waiting(stdin)) {
+        if (!read_request(debugger)) {
+            return false;
+        }
+    }
+    if (!debugger->connection_open || debugger->terminating) {
+        return false;
+    }
+    DebugFrame frame;
+    if (!vm_debug_current(vm, idle, &frame) || (!frame.executable && debugger->mode != RUN_PAUSE)) {
+        return true;
+    }
+    const Source *source = &frame.function->module->source;
+    size_t line = debugger->previous.source == source && debugger->previous.frame == frame.id &&
+                  debugger->previous.ip == frame.instruction ? debugger->previous.line :
+                  source_position(source, frame.span.start).line;
+    StopLocation location = {source, line, frame.thread, frame.id, frame.depth, frame.instruction};
+    bool changed = !same_stop_line(location, debugger->previous) || location.ip < debugger->previous.ip;
+    bool call_return = frame.instruction && debugger->previous.thread == frame.thread &&
+        debugger->previous.depth > frame.depth &&
+        source_position(source, frame.function->spans.data[frame.instruction - 1].start).line == line;
+    debugger->previous = location;
+    if (debugger->mode == RUN_PAUSE) {
+        return stop(debugger, "pause", location, 0);
+    }
+    if (!changed) {
+        return true;
+    }
+    uint32_t breakpoint = call_return ? 0 : hit_breakpoint(debugger, location);
+    if (breakpoint) {
+        return stop(debugger, "breakpoint", location, breakpoint);
+    }
+    if (debugger->mode == RUN_ENTRY && frame.function->module == debugger->program.entry) {
+        return stop(debugger, "entry", location, 0);
+    }
+    if (!same_stop_line(location, debugger->paused)) {
+        bool same_thread = location.thread == debugger->paused.thread;
+        bool step = debugger->mode == RUN_STEP_IN ||
+                    (debugger->mode == RUN_STEP_OVER && same_thread && location.depth <= debugger->paused.depth) ||
+                    (debugger->mode == RUN_STEP_OUT && same_thread && location.depth < debugger->paused.depth);
+        if (step) {
+            return stop(debugger, "step", location, 0);
+        }
+    }
+    return debugger->connection_open;
+}
+
+static bool script_output(void *context, Text text)
+{
+    Debugger *debugger = context;
+    if (!debugger->connection_open || debugger->terminating) {
+        return true;
+    }
+    const size_t chunk = 32768;
+    while (text.length) {
+        size_t length = text.length < chunk ? text.length : chunk;
+        while (length < text.length && ((unsigned char)text.data[length] & 0xc0) == 0x80) {
+            ++length;
+        }
+        if (!message_output(debugger, "stdout", (Text){text.data, length})) {
+            debugger->connection_open = false;
+            return false;
+        }
+        text.data += length;
+        text.length -= length;
+    }
+    return true;
+}
+
+static void script_failure(void *context, Vm *vm, const Diagnostic *diag)
+{
+    Debugger *debugger = context;
+    DebugFrame frame;
+    if (!diag->code || !debugger->connection_open || debugger->terminating || debugger->exception_reported ||
+        !debugger->break_on_unhandled || !vm_debug_current(vm, true, &frame)) {
+        return;
+    }
+    debugger->vm = vm;
+    debugger->exception = diag;
+    debugger->exception_reported = true;
+    const Source *source = diag->source ? diag->source : &frame.function->module->source;
+    size_t line = source_position(source, diag->source ? diag->span.start : frame.span.start).line;
+    StopLocation location = {source, line, frame.thread, frame.id, frame.depth, frame.instruction};
+    stop(debugger, "exception", location, 0);
+    debugger->exception = NULL;
+}
+
+static bool debug_run(Debugger *debugger)
+{
+    FILE *errors = tmpfile();
+    if (!errors) {
+        message_output(debugger, "stderr", text_from_cstr("cannot create a debug diagnostic stream\n"));
+        return false;
+    }
+    VmDebugger hooks = {.context = debugger, .checkpoint = checkpoint, .output = script_output, .failure = script_failure};
+    debugger->options.debugger = &hooks;
+    const char *failure = debugger->crash_path ? crash_report_begin(debugger->crash_path) : NULL;
+    debugger->options.crash_report = debugger->crash_path && !failure;
+    int status = EXIT_FAILURE;
+    if (failure) {
+        fprintf(errors, "cannot open crash report: %s\n", failure);
+    } else {
+        status = vm_run_source(&debugger->program, errors, errors, &debugger->options);
+        if (debugger->options.crash_report && !crash_report_finish(status)) {
+            fputs("could not finish crash report\n", errors);
+            status = EXIT_FAILURE;
+        }
+    }
+    debugger->options.debugger = NULL;
+    debugger->vm = NULL;
+    bool ok = debugger->connection_open;
+    if (ok && !fseek(errors, 0, SEEK_SET)) {
+        char line[2048];
+        while (ok && fgets(line, sizeof line, errors)) {
+            ok = message_output(debugger, "stderr", text_from_cstr(line));
+        }
+    }
+    fclose(errors);
+    if (!ok) {
+        return false;
+    }
+    WireOutput out = {0};
+    begin_event(debugger, &out, "exited");
+    wire_raw(&out, ",\"body\":{\"exitCode\":");
+    wire_int(&out, status);
+    wire_raw(&out, "}}");
+    return wire_send(stdout, &out) && emit(debugger, "terminated");
+}
+
+int blit_cli(int argc, char **argv)
+{
+    if (argc == 2 && strcmp(argv[1], "--help") == 0) {
+        fputs("Usage: blitdbg [--stdio]\nStart the Blit Debug Adapter Protocol server.\n", stdout);
+        return EXIT_SUCCESS;
+    }
+    if (argc != 1 && (argc != 2 || strcmp(argv[1], "--stdio") != 0)) {
+        fputs("Usage: blitdbg [--stdio]\n", stderr);
+        return 2;
+    }
+    if (!wire_binary_stdio() || setvbuf(stdin, NULL, _IONBF, 0)) {
+        fputs("cannot configure debugger streams\n", stderr);
+        return EXIT_FAILURE;
+    }
+    Debugger debugger = {.connection_open = true};
+    bool ran = false;
+    while (debugger.connection_open && read_request(&debugger)) {
+        if (debugger.configured && !ran && !debugger.terminating) {
+            ran = true;
+            if (!debug_run(&debugger)) {
+                break;
+            }
+        }
+    }
+    for (size_t i = 0; i < debugger.breakpoints.count; ++i) {
+        breakpoint_destroy(&debugger.breakpoints.data[i]);
+    }
+    for (size_t i = 0; i < debugger.options.argument_count; ++i) {
+        free(debugger.options.arguments[i]);
+    }
+    free(debugger.options.arguments);
+    free(debugger.breakpoints.data);
+    free(debugger.variables.data);
+    free(debugger.crash_path);
+    free(debugger.buffer);
+    program_destroy(&debugger.program);
+    return debugger.terminating || ran ? EXIT_SUCCESS : EXIT_FAILURE;
+}

@@ -1,0 +1,11 @@
+{
+  "language": "en",
+  "messages": {
+    "welcome": "Welcome, {player}.",
+    "cargo": {"one": "{count} crate", "other": "{count} crates"},
+    "escaped": "Map {{east}} / {area}",
+    "legend": "Station guide",
+    "glyph": "MM",
+    "empty": ""
+  }
+}

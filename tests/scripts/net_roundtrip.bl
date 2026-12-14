@@ -1,0 +1,118 @@
+import net
+import time
+
+server := net.server(peers = 1, channels = 2)
+client := net.client(channels = 2)
+server_peer : any = nil
+client_peer := net.connect(client, "127.0.0.1", net.port(server), channels = 2, data = 5801)
+got_json := false
+got_bytes := false
+got_unreliable := false
+client_closed := false
+server_closed := false
+
+fn accept(peer : net_peer, invitation : int)
+    assert(invitation == 5801)
+    assert(net.alive(peer) and peer != client_peer)
+    server_peer = peer
+    state := net.stats(peer)
+    assert(state.connected and state.channels == 2 and state.loss >= 0 and state.latency >= 0)
+    assert(state.address == "127.0.0.1")
+    free(state)
+end
+
+fn after_connect(peer : net_peer, data : int)
+    assert(peer == client_peer)
+    transient := {room := "café", points := [16, 8, 4]}
+    net.send(peer, transient, channel = 1)
+    free(transient)
+    net.flush(client)
+end
+
+fn server_received(peer : net_peer, channel : int, message : any, reliable : bool)
+    assert(channel == 1 and peer == server_peer)
+    assert(reliable and message.room == "café")
+    assert(message.points[0] == 16 and message.points[2] == 4)
+    try
+        net.poll(server)
+        assert(false)
+    catch error
+        assert(error == "net.poll: this host is already dispatching events")
+    end
+    got_json = true
+    bytes := create("array[byte]", 4)
+    set(bytes, 0, 0)
+    set(bytes, 1, 255)
+    set(bytes, 2, 0)
+    set(bytes, 3, 31)
+    net.send(peer, bytes, channel = 0)
+    free(bytes)
+    net.send(peer, "ready", channel = 1, reliable = false, ordered = false)
+end
+
+fn client_received(peer : net_peer, channel : int, message : any, reliable : bool)
+    assert(peer == client_peer)
+    if channel == 0 then
+        assert(reliable and type(message) == "array[byte]")
+        assert(count(message) == 4 and message[1] == 255 and message[2] == 0 and message[3] == 31)
+        try
+            free(message)
+            assert(false)
+        catch error
+            assert(error == "cannot free a borrowed collection reference")
+        end
+        got_bytes = true
+    else
+        assert(channel == 1 and not reliable and message == "ready")
+        got_unreliable = true
+    end
+end
+
+fn remote_closed(peer : net_peer, reason : int)
+    assert(peer == server_peer and reason == 17 and not net.alive(peer))
+    server_closed = true
+end
+
+fn local_closed(peer : net_peer, reason : int)
+    assert(peer == client_peer and not net.alive(peer))
+    client_closed = true
+end
+
+accepted := net.connected(server)
+opened := net.connected(client)
+incoming_server := net.received(server)
+incoming_client := net.received(client)
+server_events := net.disconnected(server)
+client_events := net.disconnected(client)
+accepted.connect(accept)
+opened.connect(after_connect)
+incoming_server.connect(server_received)
+incoming_client.connect(client_received)
+server_events.connect(remote_closed)
+client_events.connect(local_closed)
+
+for not (got_json and got_bytes and got_unreliable) then
+    net.poll(server)
+    net.poll(client)
+    assert(time.unscaled_elapsed() < 3)
+    await time.wait(0.005, unscaled = true)
+end
+net.timeout(client_peer, 0.05, 0.2)
+net.disconnect(client_peer, reason = 17)
+for not (server_closed and client_closed) then
+    net.poll(server)
+    net.poll(client)
+    assert(time.unscaled_elapsed() < 5)
+    await time.wait(0.005, unscaled = true)
+end
+assert(not net.alive(client_peer) and not net.alive(server_peer))
+try
+    net.send(client_peer, "invalid")
+    assert(false)
+catch error
+    assert(error == "net.send: peer is not connected")
+end
+free(client)
+free(server)
+assert(not net.alive(client_peer))
+print("ENet JSON, byte streams, channels and disconnection verified")

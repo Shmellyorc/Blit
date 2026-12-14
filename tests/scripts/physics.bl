@@ -1,0 +1,130 @@
+import physics
+
+fn abs(value : float) -> float
+    if value < 0 then return -value end
+    return value
+end
+
+earth : physics_world = physics.world(automatic = false)
+floor : physics_body = physics.create(physics.body.STATIC, vec2(0, 100), earth)
+ball := physics.create(physics.body.DYNAMIC, vec2(0, 0), earth, fixed_rotation = true)
+physics.add_rect(floor, vec2(400, 20), friction = 0.8)
+physics.add_circle(ball, 10)
+assert(abs(physics.mass(ball) - 0.031416) < 0.0001)
+for tick in 160 then
+    physics.update(world = earth)
+end
+settled := physics.position(ball)
+assert(settled.y > 79 and settled.y < 82, "settled at {settled}")
+assert(abs(physics.velocity(ball).y) < 0.1)
+
+space := physics.world(vec2(0, 0), pixels_per_meter = 40, automatic = false)
+mover := physics.create(physics.body.KINEMATIC, vec2(0, 12), space, velocity = vec2(96, 0))
+physics.add_rect(mover, vec2(5, 5))
+box := physics.create(physics.body.DYNAMIC, vec2(-70, -50), space, rotation = 45)
+physics.add_rect(box, vec2(30, 20), offset = vec2(5, 0), rotation = 20)
+physics.set_mass(box, 2)
+physics.add_capsule(box, vec2(-8, -5), vec2(8, -5), 4)
+assert(abs(physics.mass(box) - 2) < 0.001)
+physics.apply_impulse(box, vec2(40, 0))
+assert(abs(physics.velocity(box).x - 20) < 0.001)
+physics.apply_force(box, vec2(100, 0))
+physics.update(0.1, space)
+assert(abs(physics.velocity(box).x - 25) < 0.001)
+assert(abs(physics.rotation(box) - 45) < 0.2)
+physics.set_angular_velocity(box, -60)
+assert(abs(physics.angular_velocity(box) + 60) < 0.001)
+physics.set_angular_velocity(box, 0)
+physics.set_rotation(box, 90)
+assert(abs(physics.rotation(box) - 90) < 0.2)
+physics.set_position(box, vec2(-100, -200))
+physics.set_velocity(box, vec2(0, 0))
+assert(abs(physics.position(box).y + 200) < 0.001)
+physics.set_gravity(world = space, gravity = vec2(0, 400))
+physics.set_gravity_scale(box, 0)
+assert(physics.gravity_scale(box) == 0)
+assert(abs(physics.gravity(space).y - 400) < 0.001)
+physics.update(0.1, space)
+assert(abs(physics.position(box).y + 200) < 0.001)
+assert(abs(physics.position(mover).x - 19.2) < 0.05)
+
+fixed := physics.create(physics.body.STATIC, vec2(200, 0), space)
+poly := [vec2(-5, -5), vec2(5, -5), vec2(0, 6)]
+physics.add_polygon(fixed, poly)
+free(poly)
+physics.add_line(fixed, vec2(-20, 0), vec2(20, 0))
+chain := [vec2(-30, 20), vec2(0, 35), vec2(30, 20)]
+physics.add_chain(fixed, chain)
+free(chain)
+try
+    physics.add_rect(fixed, vec2(0, 5))
+    assert(false)
+catch message
+    assert(message == "physics.add_rect: rectangle dimensions are too small")
+end
+try
+    physics.set_velocity(fixed, vec2(5, 0))
+    assert(false)
+catch message
+    assert(message == "physics.set_velocity: a static body cannot have a velocity")
+end
+
+filter_world := physics.world(automatic = false)
+sensor := physics.create(physics.body.STATIC, vec2(0, 50), filter_world)
+physics.add_rect(sensor, vec2(300, 20), sensor = true)
+barrier := physics.create(physics.body.STATIC, vec2(0, 80), filter_world)
+physics.add_rect(barrier, vec2(300, 20), layer = 2)
+passer := physics.create(physics.body.DYNAMIC, vec2(0, 0), filter_world, continuous = true)
+physics.add_circle(passer, 9, mask = 1)
+for tick in 45 then
+    physics.update(world = filter_world)
+end
+assert(physics.position(passer).y > 120)
+free(sensor)
+free(barrier)
+free(passer)
+free(filter_world)
+
+default := physics.create(physics.body.DYNAMIC, vec2(0, 0))
+physics.add_circle(default, 10)
+borrow := default
+assert(default == borrow)
+fn equal(first : any, second : any) -> bool
+    return first == second
+end
+for claim in 4294967296..4294967328 then
+    assert(not equal(default, claim))
+end
+physics.update(0.02)
+assert(physics.position(default).y > 0)
+free(default)
+try
+    physics.position(borrow)
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+
+unit := [physics.create(physics.body.DYNAMIC, vec2(0, 0), space)]
+try
+    duplicate := copy(unit, deep = true)
+    free(duplicate)
+    assert(false)
+catch message
+    assert(message == "cannot deep copy a collection that owns a physics resource")
+end
+free(unit)
+free(space)
+try
+    physics.position(box)
+    assert(false)
+catch message
+    assert(message == "physics.position: physics world has been freed")
+end
+free(box)
+free(mover)
+free(fixed)
+free(ball)
+free(floor)
+free(earth)
+print("rigid bodies verified")

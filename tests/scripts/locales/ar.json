@@ -1,0 +1,15 @@
+{
+  "language": "ar-EG",
+  "direction": "rtl",
+  "messages": {
+    "welcome": "مرحبا، {player}.",
+    "cargo": {
+      "zero": "صفر",
+      "one": "واحد",
+      "two": "اثنان",
+      "few": "قليل {count}",
+      "many": "كثير {count}",
+      "other": "أخرى {count}"
+    }
+  }
+}

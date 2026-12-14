@@ -1,0 +1,40 @@
+import input
+import time
+import ui
+
+pads := input.gamepads()
+assert(count(pads) == 2)
+free(pads)
+root := ui.vbox([
+    ui.button("Begin", name = "begin"),
+    ui.checkbox("Automatic", name = "automatic"),
+    ui.slider(0, 8, value = 2, increment = 1, name = "level")
+])
+first := ui.find(root, "begin")
+check := ui.find(root, "automatic")
+level := ui.find(root, "level")
+ui.focus(first)
+fn verify_gamepad()
+    phase := 0
+    for phase < 5 then
+        assert(time.unscaled_elapsed() < 4, "gamepad UI stopped at phase {phase}")
+        input.poll()
+        ui.update(root, size = vec2(240, 140))
+        if phase == 0 and ui.focused() == check then
+            phase = 1
+        else if phase == 1 and ui.value(check) == true then
+            phase = 2
+        else if phase == 2 and ui.focused() == level then
+            phase = 3
+        else if phase == 3 and ui.value(level) == 3 then
+            phase = 4
+        else if phase == 4 and ui.focused() == check then
+            phase = 5
+        end
+        await time.wait(0.01, unscaled = true)
+    end
+    free(root)
+    print("virtual gamepad UI focus and activation verified")
+end
+
+await verify_gamepad()

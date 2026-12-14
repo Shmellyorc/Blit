@@ -1,0 +1,70 @@
+import window
+import draw
+import time
+import camera
+
+updates := 0
+fixed := 0
+draws := 0
+after_frame := false
+timer_fired := false
+cancelled := false
+timer := time.timer(0.005)
+lens := camera.create(smoothing = 4)
+
+fn next_frame()
+    await time.frame()
+    assert(updates == 1 and draws == 1, "next-frame wake must precede the following update")
+    after_frame = true
+end
+
+fn long_task()
+    defer then cancelled = true end
+    await time.wait(20)
+    assert(false, "shutdown must cancel pending work")
+end
+
+fn mark_timer() timer_fired = true end
+
+fn enter()
+    assert(not window.is_open())
+    window.create(120, 80, logical_width = 60, logical_height = 30, hidden = true)
+    assert(window.is_open())
+    timer.finished.connect(mark_timer)
+    time.start(timer)
+    camera.follow(lens, vec2(20, 0))
+    long_task()
+end
+
+fn fixed_update(dt : float)
+    assert(dt > 0.016 and dt < 0.017)
+    fixed += 1
+end
+
+fn update(dt : number)
+    updates += 1
+    assert(timer_fired)
+    if updates == 1 then
+        assert(dt > 0.016 and dt < 0.017 and fixed == 1)
+        assert(camera.position(lens).x > 1 and camera.position(lens).x < 2)
+        next_frame()
+        time.set_scale(20)
+    else
+        assert(after_frame and fixed == 9, "limit to eight fixed steps in one frame")
+        assert(dt > 0.33 and dt < 0.34)
+        assert(camera.position(lens).x > 12)
+        window.close()
+    end
+end
+
+fn draw()
+    draws += 1
+    draw.clear(#2060afff)
+end
+
+fn exit()
+    assert(cancelled and updates == 2 and draws == 1 and not window.is_open())
+    free(timer)
+    free(lens)
+    print("graphics_lifecycle verified")
+end

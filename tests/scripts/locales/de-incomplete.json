@@ -1,0 +1,7 @@
+{
+  "language": "de",
+  "messages": {
+    "legend": "Zentrale",
+    "welcome": "Guten Tag, {alias}."
+  }
+}

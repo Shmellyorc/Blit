@@ -1,0 +1,70 @@
+import physics
+
+world := physics.world(vec2(0, 0), automatic = false)
+fixed := physics.create(physics.body.STATIC, vec2(0, 0), world)
+swing := physics.create(physics.body.DYNAMIC, vec2(60, 0), world)
+physics.add_circle(swing, 5)
+cord : physics_joint = physics.joint(physics.joint.DISTANCE, fixed, swing)
+assert(physics.joint_length(cord) > 59.9 and physics.joint_length(cord) < 60.1)
+physics.apply_impulse(swing, vec2(0, 0.5))
+physics.update(world = world)
+reaction := physics.joint_force(cord)
+assert(reaction.x < 0)
+physics.set_joint_length(cord, 40)
+
+pin := physics.create(physics.body.STATIC, vec2(200, 0), world)
+arm := physics.create(physics.body.DYNAMIC, vec2(211, 0), world)
+physics.add_circle(arm, 4)
+pivot := physics.joint(physics.joint.HINGE, pin, arm, anchor = vec2(200, 0),
+                       limits = vec2(-30, 30), motor_speed = 180, motor_effort = 20)
+
+rail := physics.create(physics.body.STATIC, vec2(300, 0), world)
+cart := physics.create(physics.body.DYNAMIC, vec2(300, 0), world)
+physics.add_rect(cart, vec2(6, 6))
+slider := physics.joint(physics.joint.SLIDER, rail, cart, axis = vec2(1, 0),
+                        limits = vec2(0, 30), motor_speed = 40, motor_effort = 100)
+
+beam := physics.create(physics.body.STATIC, vec2(400, 0), world)
+plate := physics.create(physics.body.DYNAMIC, vec2(410, 0), world, rotation = 15)
+physics.add_rect(plate, vec2(7, 4))
+fastened := physics.joint(physics.joint.WELD, beam, plate, anchor = vec2(400, 0))
+physics.apply_impulse(plate, vec2(0, 1), point = vec2(412, 0))
+
+for tick in 90 then
+    physics.update(world = world)
+end
+assert(physics.joint_length(cord) > 39.8 and physics.joint_length(cord) < 40.2)
+angle := physics.rotation(arm)
+assert(angle > 28 and angle < 31, "hinge angle {angle}")
+assert(physics.position(cart).x > 329 and physics.position(cart).x < 331)
+assert(physics.position(cart).y > -0.1 and physics.position(cart).y < 0.1)
+assert(physics.position(plate).y > -0.1 and physics.position(plate).y < 0.1)
+assert(physics.rotation(plate) > 14.5 and physics.rotation(plate) < 15.5)
+assert(type(physics.joint_torque(pivot)) == "number")
+free(fastened)
+free(beam)
+free(plate)
+free(slider)
+free(rail)
+free(cart)
+
+free(fixed)
+try
+    physics.joint_force(cord)
+    assert(false)
+catch message
+    assert(message == "physics.joint_force: physics joint lost an attached body")
+end
+free(cord)
+free(swing)
+free(world)
+try
+    physics.joint_torque(pivot)
+    assert(false)
+catch message
+    assert(message == "physics.joint_torque: physics world has been freed")
+end
+free(pivot)
+free(pin)
+free(arm)
+print("physics joints verified")

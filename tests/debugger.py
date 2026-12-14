@@ -1,0 +1,199 @@
+import json
+from pathlib import Path
+import sys
+import tempfile
+
+from framed_process import FramedProcess
+
+
+BINARY = Path(sys.argv[1]).resolve()
+
+
+class Client(FramedProcess):
+    def __init__(self):
+        super().__init__(BINARY, "--stdio")
+        self.next_seq = 1
+
+    def request(self, command, arguments=None, success=True):
+        seq = self.next_seq
+        self.next_seq += 1
+        self.raw(json.dumps({"seq": seq, "type": "request", "command": command,
+                             "arguments": arguments or {}}, ensure_ascii=False).encode("utf-8"))
+        reply = self.receive(lambda event: event.get("request_seq") == seq)
+        assert reply["success"] is success, reply
+        return reply.get("body", {})
+
+    def event(self, name):
+        return self.receive(lambda event: event.get("event") == name).get("body", {})
+
+    def launch(self, path, **options):
+        capabilities = self.request("initialize", {"adapterID": "blit", "linesStartAt1": True})
+        assert capabilities["supportsConfigurationDoneRequest"] and capabilities["supportsConditionalBreakpoints"]
+        self.request("launch", dict(options, program=str(path), cwd=str(path.parent)))
+        self.event("initialized")
+
+    def frames(self, thread):
+        return self.request("stackTrace", {"threadId": thread})["stackFrames"]
+
+
+source = """import time
+global_text := "world"
+fn bump(v : number) -> number
+    increased := v + 1
+    return increased
+end
+fn sleeper(n : number)
+    cache := [n]
+    await time.frame
+    after := cache[0] + 1
+    print("task", after)
+    free(cache)
+end
+fn game()
+    products := [{ price := 7 }]
+    alias := products
+    obsolete := [0]
+    free(obsolete)
+    updated := bump(2)
+    sleeper(8)
+    watch := 0
+    for i in 0 .. 3 then
+        watch += i
+    end
+    await time.frame
+    print("done", watch)
+    free(products)
+end
+await game()
+"""
+
+
+def line(fragment):
+    return next(index for index, text in enumerate(source.splitlines(), 1) if fragment in text)
+
+
+with tempfile.TemporaryDirectory(prefix="blit debugger ") as directory:
+    path = Path(directory).resolve() / "Session ζ.bl"
+    path.write_text(source, encoding="utf-8")
+    with Client() as client:
+        client.launch(path, stopOnEntry=True, virtualTime=True)
+        [loaded] = client.request("loadedSources")["sources"]
+        assert Path(loaded["path"]) == path
+        bp_call, conditional, invalid = client.request("setBreakpoints", {
+            "source": {"path": str(path)},
+            "breakpoints": [{"line": line("updated := bump")},
+                            {"line": line("watch += i"), "condition": "i == 2"},
+                            {"line": line("free(products)"), "condition": "free(products)"}],
+        })["breakpoints"]
+        assert bp_call["verified"] and conditional["verified"] and not invalid["verified"]
+        assert "read-only" in invalid["message"]
+        client.request("configurationDone")
+        stopped = client.event("stopped")
+        assert stopped["reason"] == "entry", stopped
+        thread = stopped["threadId"]
+        client.request("continue", {"threadId": thread})
+
+        stopped = client.event("stopped")
+        assert stopped["hitBreakpointIds"] == [bp_call["id"]], stopped
+        frames = client.frames(thread)
+        assert frames[0]["line"] == line("updated := bump") and frames[0]["name"] == "game", frames
+        assert frames[1]["name"] == "<module>", frames
+        frame = frames[0]["id"]
+        scopes = {scope["name"]: scope["variablesReference"]
+                  for scope in client.request("scopes", {"frameId": frame})["scopes"]}
+        locals_list = {entry["name"]: entry for entry in client.request(
+            "variables", {"variablesReference": scopes["Locals"]})["variables"]}
+        assert "(owner)" in locals_list["products"]["value"], locals_list
+        assert "(borrow)" in locals_list["alias"]["value"], locals_list
+        assert locals_list["obsolete"]["value"] == "<freed allocation>", locals_list
+        [item] = client.request("variables", {"variablesReference": locals_list["products"]["variablesReference"]})["variables"]
+        [price] = client.request("variables", {"variablesReference": item["variablesReference"]})["variables"]
+        assert price["name"] == "price" and price["value"] == "7", price
+        assert client.request("evaluate", {"frameId": frame, "expression": "alias[0].price * 2"})["result"] == "14"
+        client.request("evaluate", {"frameId": frame, "expression": "free(products)"}, success=False)
+        globals_list = {entry["name"]: entry for entry in client.request(
+            "variables", {"variablesReference": scopes["Globals"]})["variables"]}
+        assert globals_list["global_text"]["value"] == "world", globals_list
+
+        allocations = client.request("blit/ownership")
+        assert any(item["owner"] and item["trackedBytes"] > 0 for item in allocations["live"]), allocations
+        [released] = allocations["released"]
+        assert released["allocated"]["line"] == line("obsolete :="), released
+        assert released["released"]["line"] == line("free(obsolete)") and allocations["historyComplete"], released
+
+        client.request("stepIn", {"threadId": thread})
+        assert client.event("stopped")["reason"] == "step"
+        assert client.frames(thread)[0]["name"] == "bump"
+        client.request("next", {"threadId": thread})
+        assert client.event("stopped")["reason"] == "step"
+        assert client.frames(thread)[0]["line"] == line("return increased")
+        client.request("stepOut", {"threadId": thread})
+        assert client.event("stopped")["reason"] == "step"
+        assert client.frames(thread)[0]["name"] == "game"
+        client.request("continue", {"threadId": thread})
+        stopped = client.event("stopped")
+        assert stopped["hitBreakpointIds"] == [conditional["id"]], stopped
+        assert client.request("evaluate", {"expression": "i"})["result"] == "2"
+        [waiting] = [item for item in client.request("threads")["threads"] if item["id"] != thread]
+        assert "waiting" in waiting["name"], waiting
+        assert client.frames(waiting["id"])[0]["line"] == line("await time.frame")
+        client.request("continue", {"threadId": thread})
+        assert client.event("exited")["exitCode"] == 0
+        client.event("terminated")
+        output = "".join(event["body"]["output"] for event in client.inbox
+                         if event.get("event") == "output" and event["body"]["category"] == "stdout")
+        assert "task 9\n" in output and "done 3\n" in output, output
+        client.request("disconnect")
+        assert client.proc.wait(timeout=5) == 0
+
+    slow = Path(directory) / "waiting.bl"
+    slow.write_text('import time\nawait time.wait(2)\nprint("finished")\n', encoding="utf-8")
+    with Client() as client:
+        client.launch(slow)
+        client.request("configurationDone")
+        client.request("pause")
+        stopped = client.event("stopped")
+        assert stopped["reason"] == "pause", stopped
+        client.request("terminate")
+        assert client.event("exited")["exitCode"] == 0
+        client.event("terminated")
+        client.request("disconnect")
+        assert client.proc.wait(timeout=5) == 0
+
+    failing = Path(directory) / "failure.bl"
+    failing.write_text('''fn outer()
+    label := "debug failure"
+    fn nested()
+        try
+            throw "recovered"
+        catch reason
+            assert(reason == "recovered")
+        end
+        assert(false, label)
+    end
+    nested()
+end
+outer()
+''', encoding="utf-8")
+    with Client() as client:
+        client.launch(failing)
+        client.request("setExceptionBreakpoints", {"filters": ["unhandled"]})
+        client.request("configurationDone")
+        event = client.event("stopped")
+        assert event["reason"] == "exception", event
+        thread = event["threadId"]
+        top = client.frames(thread)[0]
+        assert top["name"] == "nested" and top["line"] == 9, top
+        report = client.request("exceptionInfo", {"threadId": thread})
+        assert report["description"] == "debug failure" and report["details"]["typeName"] == "assert", report
+        scopes = client.request("scopes", {"frameId": top["id"]})["scopes"]
+        [_local, captured, _global] = scopes
+        [item] = client.request("variables", {"variablesReference": captured["variablesReference"]})["variables"]
+        assert item["name"] == "label" and item["value"] == "debug failure", item
+        client.request("continue", {"threadId": thread})
+        assert client.event("exited")["exitCode"] == 1
+        client.event("terminated")
+        client.request("disconnect")
+        assert client.proc.wait(timeout=5) == 0
+
+print("Debug protocol, conditional stops, stepping, coroutine stacks, and ownership verified")

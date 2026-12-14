@@ -1,0 +1,31 @@
+fn number_at(value : number) -> number
+    print("evaluated", value)
+    return value
+end
+
+fn page() -> string
+    name := "森"
+    return "Hello {name} 😀"
+end
+
+fn echo(input) return input end
+
+message := page()
+alias := message
+message = "{echo("new {2 * 3}")}"
+print(message)
+print(alias)
+assert(count(alias) == 9)
+assert(alias[6] == "森" and alias[8] == "😀")
+assert(count("é") == 2)
+assert(count("é") == 1)
+assert("東京"[1] == "京")
+assert(count("") == 0)
+assert("escaped \{text\}" == "escaped {"\{text\}"}")
+assert("{nil} {true} {1.0}" == "nil true 1.0")
+print("{number_at(1)}:{number_at(2)}")
+for i in 5000 then
+    message = "long enough to grow the display buffer {i} with several UTF-8 words: 森林 😀"
+    assert(count(message) > 64)
+    assert(message[0] == "l")
+end

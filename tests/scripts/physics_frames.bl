@@ -1,0 +1,49 @@
+import draw
+import physics
+import window
+
+ball := physics.create(physics.body.DYNAMIC, vec2(0, 0))
+checkpoint := physics.create(physics.body.STATIC, vec2(0, 24))
+space := physics.world(vec2(0, 980), automatic = false)
+manual := physics.create(physics.body.DYNAMIC, vec2(0, 0), space)
+steps := 0
+passed := false
+
+fn checkpoint_enter(other : physics_body, sensor : bool)
+    assert(other == ball and sensor)
+    passed = true
+end
+
+fn enter()
+    physics.add_circle(ball, 6)
+    physics.add_rect(checkpoint, vec2(24, 4), sensor = true)
+    physics.contact_enter(checkpoint).connect(checkpoint_enter)
+    physics.add_circle(manual, 6)
+    window.create(48, 48, hidden = true)
+end
+
+fn fixed_update(seconds : float)
+    assert(seconds > 0.016 and seconds < 0.017)
+    steps += 1
+end
+
+fn draw()
+    draw.clear(#ffffff)
+    draw.circle(physics.position(ball), 2, #ff0000)
+end
+
+fn update(seconds : float)
+    if steps >= 20 then
+        assert(steps == 20 and passed and physics.position(ball).y > 52 and physics.position(ball).y < 58)
+        assert(physics.position(manual) == vec2(0, 0))
+        window.close()
+        print("physics fixed updates verified")
+    end
+end
+
+fn exit()
+    free(manual)
+    free(space)
+    free(checkpoint)
+    free(ball)
+end

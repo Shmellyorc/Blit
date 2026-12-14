@@ -1,0 +1,32 @@
+import "./record_data" as records
+
+fn override_name(label : string) -> string
+    print("override", label)
+    return label
+end
+
+first : records.player_data = records.player_data()
+second := records.player_data {
+    name = override_name("second")
+    id = 99
+}
+third := records.player_data(name = override_name("third"), health = 20)
+assert(first.id == 1 and second.id == 99 and third.id == 2)
+assert(records.initializations() == 2)
+assert(first.name == "" and second.name == "second" and third.name == "third")
+assert(first.inventory != second.inventory and first.stats != second.stats)
+add(first.inventory, "key")
+first.stats.coins += 1
+first.health -= 2
+assert(first.health == 98 and third.health == 20)
+assert(count(first.inventory) == 1 and count(second.inventory) == 0)
+assert(second.stats.coins == 0)
+assert(type(first) == "player_data")
+
+players : array[records.player_data] = []
+add(players, first)
+add(players, second)
+add(players, third)
+assert(players[1].name == "second")
+free(players)
+print("records verified")

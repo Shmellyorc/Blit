@@ -1,0 +1,107 @@
+import socket
+import tcp
+import time
+import udp
+
+fn tcp_roundtrip(address : string)
+    listener := tcp.listen(0, address)
+    defer free(listener)
+    local := socket.local_address(listener)
+    assert(local.address == address and local.port > 0)
+    port := local.port
+    free(local)
+    client := tcp.connect(address, port, timeout = 1)
+    defer free(client)
+    accepted : any = tcp.accept(listener)
+    for accepted == nil then
+        assert(time.unscaled_elapsed() < 4)
+        await time.wait(0.002, unscaled = true)
+        accepted = tcp.accept(listener)
+    end
+    defer free(accepted)
+    for tcp.status(client) == "connecting" then
+        assert(time.unscaled_elapsed() < 4)
+        await time.wait(0.002, unscaled = true)
+    end
+    remote := socket.peer_address(client)
+    assert(remote.address == address and remote.port == port)
+    free(remote)
+    assert(tcp.receive(accepted) == nil)
+    assert(tcp.send(client, "abc") == 3)
+    tcp.shutdown(client)
+    collected := create("array[byte]", 3)
+    separate := 0
+    done := false
+    for not done then
+        byte := tcp.receive(accepted, limit = 1)
+        if byte != nil then
+            if count(byte) == 0 then
+                done = true
+            else
+                assert(count(byte) == 1)
+                set(collected, separate, byte[0])
+                separate += 1
+            end
+            free(byte)
+        else
+            assert(time.unscaled_elapsed() < 4)
+            await time.wait(0.002, unscaled = true)
+        end
+    end
+    assert(separate == 3 and collected[0] == 97 and collected[1] == 98 and collected[2] == 99)
+    assert(tcp.send(accepted, collected) == 3)
+    free(collected)
+    echoed := 0
+    for echoed < 3 then
+        reply := tcp.receive(client)
+        if reply != nil then
+            assert(count(reply) > 0)
+            for octet in reply then
+                assert(octet == 97 + echoed)
+                echoed += 1
+            end
+            free(reply)
+        else
+            assert(time.unscaled_elapsed() < 4)
+            await time.wait(0.002, unscaled = true)
+        end
+    end
+end
+
+fn udp_roundtrip(address : string)
+    first := udp.bind(0, address)
+    second := udp.bind(0, address)
+    defer free(first)
+    defer free(second)
+    sender := socket.local_address(first)
+    receiver := socket.local_address(second)
+    assert(sender.port > 0 and receiver.port > 0 and sender.port != receiver.port)
+    assert(udp.receive(second) == nil)
+    assert(udp.send(first, address, receiver.port, "hello"))
+    assert(udp.send(first, address, receiver.port, ""))
+    packet : any = udp.receive(second, limit = 3)
+    for packet == nil then
+        assert(time.unscaled_elapsed() < 4)
+        await time.wait(0.002, unscaled = true)
+        packet = udp.receive(second, limit = 3)
+    end
+    assert(packet.address == address and packet.port == sender.port and packet.truncated)
+    assert(count(packet.bytes) == 3 and packet.bytes[0] == 104 and packet.bytes[2] == 108)
+    free(packet)
+    empty : any = udp.receive(second)
+    for empty == nil then
+        assert(time.unscaled_elapsed() < 4)
+        await time.wait(0.002, unscaled = true)
+        empty = udp.receive(second)
+    end
+    assert(count(empty.bytes) == 0 and not empty.truncated)
+    free(empty)
+    free(sender)
+    free(receiver)
+end
+
+await tcp_roundtrip("127.0.0.1")
+await udp_roundtrip("127.0.0.1")
+await tcp_roundtrip("::1")
+await udp_roundtrip("::1")
+print("nonblocking IPv4 and IPv6 sockets verified")

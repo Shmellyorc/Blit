@@ -1,0 +1,7 @@
+import "shared.bl"
+
+shared.record("module")
+
+export fn initial() -> int
+    return 40
+end

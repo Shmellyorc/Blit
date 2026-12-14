@@ -1,0 +1,18 @@
+#ifndef BLIT_GAME_VALUE_H
+#define BLIT_GAME_VALUE_H
+
+#include "value.h"
+
+bool game_value_type(Type type);
+Value value_vec2(double x, double y);
+Value value_color(uint8_t r, uint8_t g, uint8_t b, uint8_t a);
+uint32_t color_lerp(uint32_t from, uint32_t to, double ratio);
+uint32_t color_multiply(uint32_t first, uint32_t second);
+Value color_literal(Text text);
+Type game_member_type(Type type, Text name);
+const char *game_member(Value receiver, Text name, Value *result);
+const char *game_member_set(Value receiver, Text name, Value input, Value *result);
+const char *vector_binary(TokenKind operation, Value left, Value right, Value *result);
+const char *vector_method(BoundVectorMethod method, Value argument, Value *result);
+
+#endif

@@ -1,0 +1,13 @@
+import scene
+import "shared.bl"
+
+numbers := [1, 2, 3]
+fn enter()
+    shared.record("failed-enter")
+    throw "scene setup failed"
+end
+
+fn exit()
+    assert(numbers[2] == 3 and scene.current() != nil)
+    shared.record("failed-exit")
+end

@@ -1,0 +1,107 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+BINARY = Path(sys.argv[1]).resolve()
+
+
+def run(entry, *args, json_format=True, status=1, env=None):
+    flags = ["--diagnostics=json"] if json_format else []
+    result = subprocess.run([BINARY, *flags, *args, entry], capture_output=True, encoding="utf-8",
+                            timeout=8, env=env)
+    assert result.returncode == status, result
+    if not json_format:
+        return result.stderr
+    events = [json.loads(line) for line in result.stderr.splitlines()]
+    assert events and all(item["version"] == 1 for item in events), result
+    return result.stdout, events
+
+
+def fixture(root, name, content):
+    path = root / name
+    path.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+    return path
+
+
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder).resolve()
+    entry = fixture(root, "types-ζ.bl", 'fn f()\r\n\tprint("😀") x : number = false\r\nend\r\n')
+    _, [event] = run(entry, "--check", "--color=always")
+    assert event["code"] == "BL2001" and event["severity"] == "error", event
+    assert event["message"] == "expected number, got bool", event
+    location = event["location"]
+    assert Path(location["file"]) == entry, location
+    start = location["start"]
+    assert start == {"byte": entry.read_bytes().index(b"false"), "line": 2,
+                     "column": 26, "utf16Column": 27}, location
+    assert location["end"]["byte"] == start["byte"] + 5 and event["trace"] == [], event
+
+    rendered = run(entry, "--check", "--color=always", json_format=False)
+    assert "\x1b[1;31merror[BL2001]" in rendered and "^~~~~" in rendered, rendered
+    assert '2 |     print("😀")' in rendered and "\r" not in rendered, rendered
+    plain = run(entry, "--check", "--color=never", json_format=False)
+    assert "\x1b" not in plain and "error[BL2001]" in plain, plain
+    automatic = run(entry, "--check", "--color=auto", json_format=False,
+                    env=dict(os.environ, NO_COLOR="1"))
+    assert automatic == plain, automatic
+
+    entry = fixture(root, "utf8.bl", b'print("\xff")\n')
+    _, [event] = run(entry, "--check")
+    assert event["code"] == "BL1001" and "UTF-8" in event["help"], event
+    assert event["location"]["start"]["byte"] == 7, event
+    entry = fixture(root, "syntax.bl", "fn invalid(\n")
+    _, [event] = run(entry, "--check")
+    assert event["code"] == "BL1003" and "expected" in event["message"], event
+    entry = fixture(root, "imports.bl", 'import "/missing" as absent\n')
+    _, [event] = run(entry, "--root", root, "--check")
+    assert event["code"] == "BL3001" and event["help"], event
+    _, [event] = run(root / "missing.bl")
+    assert event["code"] == "BL3001" and event["location"] is None, event
+    entry = fixture(root, "warning.bl", 'create("array")\n')
+    _, [event] = run(entry, "--check", status=0)
+    assert event["code"] == "BL2003" and event["severity"] == "warning" and event["help"], event
+
+    entry = fixture(root, "async.bl", '''import time
+fn crash()
+    assert(false, "bad \\"ζ\\"")
+end
+fn task()
+    await time.frame
+    crash()
+end
+fn start()
+    task()
+end
+start()
+print("started")
+''')
+    stdout, [event] = run(entry, "--virtual-time")
+    assert stdout == "started\n", stdout
+    assert event["code"] == "BL5001" and event["message"] == 'bad "ζ"', event
+    assert event["nativeOperation"] == "assert", event
+    assert [(frame["function"], frame["asyncOrigin"]) for frame in event["trace"]] == [
+        ("crash", False), ("task", False), ("start", True), ("<module>", True)], event
+    assert event["trace"][0]["location"] == event["location"], event
+    rendered = run(entry, "--virtual-time", "--color=never", json_format=False)
+    assert "at crash" in rendered and "asynchronous origin:" in rendered, rendered
+
+    entry = fixture(root, "owners.bl", """owner := []
+alias := owner
+free(owner)
+replacement := []
+count(alias)
+""")
+    _, [event, leak] = run(entry, "--debug-memory")
+    assert [item["location"]["start"]["line"] for item in event["related"]] == [1, 3], event
+    assert [item["message"] for item in event["related"]] == [
+        "allocation created here", "allocation freed here"], event
+    assert event["code"] == "BL5001" and event["help"], event
+    assert leak["code"] == "BL5002" and leak["location"]["start"]["line"] == 4, leak
+    _, [event, leak] = run(entry)
+    assert not event["related"] and leak["location"]["start"]["line"] == 4, (event, leak)
+
+print("Compile, runtime, coroutine and ownership diagnostics verified")

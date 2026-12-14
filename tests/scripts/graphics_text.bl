@@ -1,0 +1,47 @@
+import draw
+import image
+import canvas
+import font
+
+surface := canvas.create(192, 100)
+draw.target(surface)
+draw.clear(#00000000)
+draw.text("office é", vec2(2, 2), #f0a21aff, size = 18, outline = 1, shadow = vec2(1, 2))
+draw.text("שלום", vec2(2, 27), #42aaffff, size = 18, direction = "rtl")
+staged := [{text := "A", color := #ff0000}, {text := "B", color := #00ff00}]
+draw.text(staged, vec2(2, 52), size = 18, visible = 1)
+free(staged)
+draw.text("S D F", vec2(60, 70), #9022ee, size = 24, sdf = true)
+sheet := image.create(5, 5, #ff00ff)
+for y in 3 then
+    for x in 3 then image.set_pixel(sheet, x + 1, y + 1, #00000000) end
+end
+image.set_pixel(sheet, 1, 1, #ff0000)
+image.set_pixel(sheet, 3, 3, #0000ff)
+bitmap := font.from_image(sheet, "X")
+free(sheet)
+draw.text("X", vec2(140, 10), font = bitmap, outline = 1, outline_color = #00ff00)
+free(bitmap)
+target := canvas.to_image(surface)
+assert(image.get_pixel(target, 140, 10) == #ff0000 and image.get_pixel(target, 142, 12) == #0000ff)
+edge := image.get_pixel(target, 139, 10)
+assert(edge.g == 255 and edge.a >= 127 and edge.a <= 128)
+hits := 0
+red := 0
+green := 0
+distance := 0
+for y in 95 then
+    for x in 150 then
+        rgba := image.get_pixel(target, x, y)
+        if rgba.a > 32 then hits += 1 end
+        if y > 52 and rgba.a > 32 then
+            if rgba.r > 200 and rgba.g == 0 then red += 1 end
+            if rgba.g > 200 and rgba.r == 0 then green += 1 end
+        end
+        if y > 70 and x > 60 and rgba.a > 32 and rgba.b > 200 and rgba.r > 100 then distance += 1 end
+    end
+end
+assert(hits > 250 and red > 20 and green == 0 and distance > 20)
+free(target)
+free(surface)
+print("graphics_text verified")

@@ -1,0 +1,241 @@
+import blit
+import camera
+import draw
+import image
+import input
+import particles
+import pathfinding
+import system
+import tilemap
+import window
+
+town := tilemap.create(12, 10, 32, 16, "isometric")
+streets := pathfinding.grid(12, 10, diagonals = true, corners = "strict")
+eye := camera.create(vec2(17, 86), pixel_snap = true)
+parcels := [vec2(7, 1), vec2(10, 8), vec2(2, 8)]
+delivered := [false, false, false]
+route : array[vec2] = []
+courier := vec2(1, 1)
+buildings := 0
+light := particles.create(256, seed = 91826)
+step_time := 0.0
+waypoint := 1
+deliveries := 0
+steps := 0
+ticks := 0
+smoke := false
+message := "Click a street or a lit delivery marker"
+
+fn magnitude(value : float) -> float
+    if value < 0 then return -value end
+    return value
+end
+
+fn artwork()
+    sheet := image.create(192, 32, #00000000)
+    for y in 32 then
+        for x in 32 then
+            distance := magnitude(x - 15.5) / 16 + magnitude(y - 23.5) / 8
+            if distance < 1 then
+                color := #327880
+                if distance > 0.76 then color = #285c69 end
+                if (x + y * 4) % 19 == 0 then color = #429398 end
+                image.set_pixel(sheet, x, y, color)
+                image.set_pixel(sheet, x + 32, y, #395776)
+                image.set_pixel(sheet, x + 96, y, #d19664)
+                image.set_pixel(sheet, x + 128, y, #77b972)
+                if distance < 0.28 then
+                    image.set_pixel(sheet, x + 96, y, #fff2ad)
+                    image.set_pixel(sheet, x + 128, y, #d1efaa)
+                end
+            end
+            roof := magnitude(x - 15.5) / 16 + magnitude(y - 10) / 8
+            if x >= 2 and x < 30 and y >= 10 and y < 23 - magnitude(x - 15.5) / 2 then
+                shade := #3b4968
+                if x >= 16 then shade = #253757 end
+                image.set_pixel(sheet, x + 64, y, shade)
+            end
+            if roof < 0.94 then
+                roof_color := #8675a0
+                if roof > 0.74 then roof_color = #695d8c end
+                image.set_pixel(sheet, x + 64, y, roof_color)
+            end
+            if x >= 11 and x < 21 and y >= 8 and y < 24 then
+                actor := #ffdf87
+                if y < 13 then actor = #fff9ce end
+                if y > 18 then actor = #e1926e end
+                image.set_pixel(sheet, x + 160, y, actor)
+            end
+            if (x == 14 or x == 18) and y == 14 then
+                image.set_pixel(sheet, x + 160, y, #263a53)
+            end
+        end
+    end
+    assert(tilemap.add_tileset(town, sheet, 32, 32) == 1)
+    free(sheet)
+end
+
+fn house(x : int, y : int)
+    tilemap.set(town, x, y, 3, buildings)
+    pathfinding.block(streets, vec2(x, y))
+end
+
+fn build_town()
+    artwork()
+    buildings = tilemap.add_layer(town, "Buildings and courier")
+    tilemap.set_collision(town, 3)
+    for y in 10 then
+        for x in 12 then
+            tilemap.set(town, x, y, 1)
+            if x <= 3 and y >= 5 and y <= 6 then
+                tilemap.set(town, x, y, 2)
+                pathfinding.set_weight(streets, vec2(x, y), 2.4)
+            end
+        end
+    end
+    for y in 8 then
+        if y != 6 then house(4, y) end
+    end
+    for y in 2..9 then
+        if y != 3 and y != 7 then house(8, y) end
+    end
+    for x in 5..8 then house(x, 5) end
+    for i in 3 then
+        tilemap.set(town, parcels[i].x, parcels[i].y, 4)
+    end
+    tilemap.set(town, courier.x, courier.y, 6, buildings)
+end
+
+fn enter()
+    arguments := system.arguments()
+    smoke = count(arguments) > 0 and arguments[0] == "--smoke"
+    free(arguments)
+    build_town()
+    particles.style(light, "circle", size = vec2(2, 2), color = #f9d48d, blend = "add")
+    particles.motion(light, lifetime = vec2(0.21, 0.5), speed = vec2(25, 65),
+        spread = 360, acceleration = vec2(0, 42))
+    colors := [#fff1c7, #ffffff00]
+    particles.curve(light, colors = colors)
+    free(colors)
+    window.create(960, 600, "Lantern Courier", logical_width = 384, logical_height = 240)
+    window.set_fps_cap(60)
+end
+
+fn reset_route()
+    clear(route)
+    waypoint = 1
+    step_time = 0
+end
+
+fn restart()
+    tilemap.set(town, courier.x, courier.y, 0, buildings)
+    courier = vec2(1, 1)
+    tilemap.set(town, courier.x, courier.y, 6, buildings)
+    deliveries = 0
+    for i in 3 then
+        delivered[i] = false
+        tilemap.set(town, parcels[i].x, parcels[i].y, 4)
+    end
+    message = "Click a street or a lit delivery marker"
+    reset_route()
+    particles.clear(light)
+end
+
+fn choose_destination(target : vec2)
+    if not pathfinding.contains(streets, target) then return end
+    if tilemap.solid(town, target.x, target.y, buildings) then
+        message = "That building blocks the street"
+        return
+    end
+    route = pathfinding.find(streets, courier, target)
+    if count(route) == 0 then
+        waypoint = 1
+        message = "No open route to that cell"
+        return
+    end
+    waypoint = 1
+    step_time = 0
+    message = "Routing through the town"
+end
+
+fn move_courier(dt : float)
+    if waypoint >= count(route) then return end
+    step_time += dt
+    if step_time < 0.075 then return end
+    step_time -= 0.075
+    tilemap.set(town, courier.x, courier.y, 0, buildings)
+    courier = route[waypoint]
+    assert(not pathfinding.blocked(streets, courier))
+    tilemap.set(town, courier.x, courier.y, 6, buildings)
+    waypoint += 1
+    steps += 1
+    for i in 3 then
+        if not delivered[i] and courier == parcels[i] then
+            delivered[i] = true
+            deliveries += 1
+            tilemap.set(town, courier.x, courier.y, 5)
+            particles.set_position(light, tilemap.tile_to_world(town, courier, center = true))
+            particles.burst(light, 55)
+            message = "Parcel delivered"
+        end
+    end
+    if deliveries == 3 then
+        message = "All lanterns lit  •  R to make another round"
+    end
+end
+
+fn fixed_update(dt : float)
+    ticks += 1
+    if input.key_pressed("Escape") then window.close() end
+    if input.key_pressed("R") then restart() end
+    if smoke and deliveries < 3 and waypoint >= count(route) then
+        world := tilemap.tile_to_world(town, parcels[deliveries], center = true)
+        screen := camera.world_to_screen(eye, world)
+        picked := tilemap.pick(town, screen, camera = eye)
+        assert(picked == parcels[deliveries])
+        choose_destination(picked)
+    else if not smoke and input.mouse_pressed("left") then
+        choose_destination(tilemap.pick(town, window.mouse(), camera = eye))
+    end
+    move_courier(dt)
+end
+
+fn update(dt : float)
+    if smoke and (deliveries == 3 or ticks >= 600) then
+        assert(deliveries == 3 and steps >= 25, "courier finished {deliveries} deliveries after {steps} path cells")
+        window.close()
+        print("isometric deliveries verified")
+    end
+end
+
+fn draw()
+    draw.clear(#1c2d47)
+    blit.gradient(rect(0, 0, 384, 240), #203754, #13233a, finish = vec2(0, 1))
+    draw.camera(eye)
+    tilemap.draw(town, layer = 0)
+    for i in waypoint..count(route) then
+        draw.circle(tilemap.tile_to_world(town, route[i], center = true), 2, #d9f5bf)
+    end
+    if not smoke then
+        hovered := tilemap.pick(town, window.mouse())
+        if pathfinding.contains(streets, hovered) and not pathfinding.blocked(streets, hovered) then
+            draw.circle(tilemap.tile_to_world(town, hovered, center = true), 6, #fff0a8cc, filled = false)
+        end
+    end
+    tilemap.draw(town, layer = buildings)
+    particles.draw(light)
+    draw.camera(nil)
+    draw.text("Lantern Courier", vec2(14, 9), #fff2c9, size = 16)
+    draw.text("Deliveries {deliveries}/3", vec2(295, 13), #fff2c9, size = 10)
+    draw.text(message, vec2(14, 219), #d9e9ce, size = 10)
+end
+
+fn exit()
+    free(light)
+    free(route)
+    free(parcels)
+    free(delivered)
+    free(eye)
+    free(streets)
+    free(town)
+end

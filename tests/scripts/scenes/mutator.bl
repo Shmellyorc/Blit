@@ -1,0 +1,18 @@
+import scene
+import "shared.bl"
+
+fn update(delta : float)
+    shared.record("before")
+    next := scene.replace(scene.current(), "scenes/replacement.bl", layer = -40)
+    assert(not scene.alive(scene.current()) and scene.alive(next))
+    scene.flush()
+    shared.record("after")
+end
+
+fn draw()
+    assert(false, "removed layer drew")
+end
+
+fn exit()
+    shared.record("removed")
+end

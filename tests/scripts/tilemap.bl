@@ -1,0 +1,115 @@
+import image
+import tilemap
+
+map: tilemap = tilemap.create(0, 0, 16, 8, "isometric", automatic = false)
+assert(tilemap.size(map) == vec2(0, 0))
+assert(tilemap.tile_size(map) == vec2(16, 8))
+assert(tilemap.layer_count(map) == 1)
+sheet := image.create(32, 8, #ffffff)
+assert(tilemap.add_tileset(map, sheet) == 1)
+assert(tilemap.add_tileset(map, sheet) == 3)
+free(sheet)
+
+layer := tilemap.add_layer(map, "Obstacles", opacity = 0.5, offset = vec2(8, 2))
+assert(layer == 1 and tilemap.layer_count(map) == 2)
+for x in -33..34 then
+    tilemap.set(map, x, -x, 1, layer)
+end
+for x in -33..34 then
+    assert(tilemap.get(map, x, -x, layer) == 1)
+    assert(tilemap.get(map, x, -x) == 0)
+end
+tilemap.set(map, -33, 33, 0, layer)
+assert(tilemap.get(map, -33, 33, layer) == 0)
+tilemap.set(map, -33, 33, 4, layer, rotation = -90)
+cell := tilemap.cell(map, -33, 33, layer)
+assert(cell.tile == 4 and cell.diagonal and not cell.flip_x and cell.flip_y)
+free(cell)
+assert(tilemap.in_bounds(map, -1048576, 1048575))
+assert(not tilemap.in_bounds(map, 1048576, 0))
+assert(tilemap.tile_to_world(map, vec2(3, -1), center = true) == vec2(32, 12))
+assert(tilemap.world_to_tile(map, vec2(32, 12)) == vec2(3, -1))
+assert(tilemap.pick(map, vec2(50, 24), vec2(10, 10), layer = layer) == vec2(3, -1))
+
+props := {terrain := "stone", cost := 5}
+tilemap.set_properties(map, props, tile = 4)
+props.cost = 7
+tilemap.set_properties(map, props, layer = layer)
+props.cost = 11
+tilemap.set_properties(map, props)
+free(props)
+tile_meta := tilemap.properties(map, tile = 4)
+layer_meta := tilemap.properties(map, layer = layer)
+map_meta := tilemap.properties(map)
+assert(tile_meta.cost == 5 and tile_meta.terrain == "stone")
+assert(layer_meta.cost == 7 and map_meta.cost == 11)
+free(tile_meta)
+free(layer_meta)
+free(map_meta)
+empty := tilemap.properties(map, tile = 3)
+assert(count(empty) == 0)
+free(empty)
+
+tilemap.set_layer(map, layer, visible = false, opacity = 0.75)
+description := tilemap.layer_info(map, layer)
+assert(description.name == "Obstacles" and description.opacity == 0.75)
+assert(not description.visible and description.offset == vec2(8, 2))
+tilemap.set_collision(map, 1)
+tilemap.set(map, 1, 1, 1, layer)
+assert(tilemap.solid(map, 1, 1))
+assert(not tilemap.solid(map, 1, 1, 0))
+assert(tilemap.hit(map, vec2(8, 14)))
+assert(not tilemap.hit(map, vec2(8, 14), 0))
+tilemap.set_collision(map, 1, nil)
+assert(not tilemap.solid(map, 1, 1))
+frames := [1, 4]
+durations := [0.25, 0.75]
+tilemap.animate(map, 1, frames, durations)
+free(frames)
+free(durations)
+tilemap.advance(map, 7.0)
+free(map)
+assert(description.name == "Obstacles")
+free(description)
+
+orthogonal := tilemap.create(64, 2, 8, 8)
+tile := image.create(8, 8, #fffFFF)
+assert(tilemap.add_tileset(orthogonal, tile) == 1)
+free(tile)
+triangle := [vec2(0, 0), vec2(0.5, 0), vec2(0, 0.5)]
+tilemap.set_collision(orthogonal, 1, triangle)
+free(triangle)
+tilemap.set(orthogonal, 31, 0, 1)
+tilemap.set(orthogonal, 32, 0, 1, flip_x = true)
+tilemap.set(orthogonal, 63, 1, 1, rotation = 90)
+assert(tilemap.hit(orthogonal, vec2(249, 1)))
+assert(not tilemap.hit(orthogonal, vec2(254, 1)))
+assert(not tilemap.hit(orthogonal, vec2(257, 1)))
+assert(tilemap.hit(orthogonal, vec2(263, 1)))
+assert(tilemap.hit(orthogonal, vec2(511, 9)))
+assert(not tilemap.hit(orthogonal, vec2(505, 9)))
+assert(not tilemap.in_bounds(orthogonal, 64, 1))
+assert(not tilemap.solid(orthogonal, 64, 1))
+assert(tilemap.world_to_tile(orthogonal, vec2(-0.5, -8.1)) == vec2(-1, -2))
+try
+    tilemap.set(orthogonal, 31, 0, 1, rotation = 45)
+    assert(false)
+catch message
+    assert(message == "tilemap.set: expected a tile ID and a rotation in multiples of 90 degrees")
+end
+try
+    tilemap.set_collision(orthogonal, 1, rect(0, 0, 2, 2))
+    assert(false)
+catch message
+    assert(message == "tilemap.set_collision: tile collision points must be inside the unit cell")
+end
+assert(tilemap.get(orthogonal, 31, 0) == 1 and tilemap.hit(orthogonal, vec2(249, 1)))
+alias := orthogonal
+free(orthogonal)
+try
+    tilemap.size(alias)
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+print("tilemap storage and collision verified")

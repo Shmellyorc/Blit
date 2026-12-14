@@ -1,0 +1,116 @@
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+
+FMT, BLIT, ROOT = (Path(arg).resolve() for arg in sys.argv[1:4])
+
+
+def format_run(*args, data=None, status=0, cwd=None):
+    result = subprocess.run([FMT, *args], input=data, capture_output=True, timeout=8, cwd=cwd)
+    assert result.returncode == status, result
+    return result
+
+
+MESSY = r'''    // UTF-8 ζ and escaped \{ordinary} braces
+import   math
+fn foo( n:number )->number
+if n>0 then
+// inside
+return -  n+2
+else if   n == 0 then
+return 0
+else
+return 1
+end
+end
+
+
+items : array[number] = [
+1,
+2
+]
+print("ζ { foo(1) } {count(items)} \{text\}")
+free ( items )
+'''
+EXPECTED = r'''// UTF-8 ζ and escaped \{ordinary} braces
+import math
+fn foo(n : number) -> number
+    if n > 0 then
+        // inside
+        return -n + 2
+    else if n == 0 then
+        return 0
+    else
+        return 1
+    end
+end
+
+items : array[number] = [
+    1,
+    2
+]
+print("ζ {foo(1)} {count(items)} \{text\}")
+free(items)
+'''.encode("utf-8")
+
+
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    original = root / "source ζ.bl"
+    original.write_bytes(MESSY.replace("\n", "\r\n").encode("utf-8"))
+    formatted = root / "formatted.bl"
+    assert format_run(original).stdout == EXPECTED
+    assert format_run("-", data=original.read_bytes()).stdout == EXPECTED
+    assert format_run("-", data=EXPECTED).stdout == EXPECTED
+    assert format_run("-", data=b"\n \t\n").stdout == b""
+    assert format_run("-", data=b"  // lone comment\r\n\r\n").stdout == b"// lone comment\n"
+    assert b"needs formatting" in format_run("--check", original, status=1).stderr
+
+    formatted.write_bytes(EXPECTED)
+    format_run("--check", formatted)
+    executed = [
+        subprocess.run([BLIT, filename], capture_output=True, encoding="utf-8", check=True, timeout=8)
+        for filename in (original, formatted)
+    ]
+    assert executed[0].stdout == executed[1].stdout == "ζ 1 2 {text}\n"
+    assert not executed[0].stderr and not executed[1].stderr
+    if os.name != "nt":
+        original.chmod(0o640)
+    format_run("--write", original, formatted)
+    assert original.read_bytes() == EXPECTED
+    if os.name != "nt":
+        assert stat.S_IMODE(original.stat().st_mode) == 0o640
+    version = original.stat().st_mtime_ns
+    format_run("--write", original)
+    assert original.stat().st_mtime_ns == version
+    format_run("--check", original, formatted)
+
+    invalid = root / "invalid.bl"
+    invalid.write_bytes(b"fn broken(")
+    assert b"BL1003" in format_run("--write", invalid, status=1).stderr
+    assert invalid.read_bytes() == b"fn broken("
+    assert not list(root.glob(".blit-write-*"))
+
+source_files = sorted(
+    file for subtree in ("examples", "tests/scripts") for file in (ROOT / subtree).rglob("*.bl")
+)
+assert source_files
+with tempfile.TemporaryDirectory(prefix="blit formatter corpus ") as folder:
+    root = Path(folder)
+    for start in range(0, len(source_files), 32):
+        batch = source_files[start:start + 32]
+        copies = [f"{start + index}.bl" for index in range(len(batch))]
+        for source, copy in zip(batch, copies):
+            shutil.copyfile(source, root / copy)
+        format_run("--write", *copies, cwd=root)
+        formatted = [(root / copy).read_bytes() for copy in copies]
+        format_run("--write", *copies, cwd=root)
+        for source, copy, expected in zip(batch, copies, formatted):
+            assert (root / copy).read_bytes() == expected, source
+
+print(f"Formatting, execution equivalence and idempotence verified over {len(source_files)} project scripts")

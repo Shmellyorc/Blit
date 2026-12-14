@@ -1,0 +1,30 @@
+import input
+import system
+
+arguments := system.arguments()
+gamepad := convert(arguments[0], "int")
+free(arguments)
+devices := input.gamepads()
+assert(find(devices, gamepad) != nil)
+free(devices)
+changes := input.gamepad_changes()
+connected := false
+for change in changes then
+    if change.gamepad == gamepad and change.connected then
+        connected = true
+    end
+end
+assert(connected)
+free(changes)
+input.gamepad_assign(gamepad, 3)
+info := input.gamepad_info(gamepad)
+assert(info.name == "Blit virtual gamepad" and info.player == 3 and info.rumble)
+free(info)
+assert(input.gamepad_axis(gamepad, "leftx", deadzone = 0) == -1)
+controls := ["axis:leftx-"]
+input.bind("west", controls, player = 3)
+free(controls)
+assert(input.action_down("west", player = 3) and not input.action_down("west", player = 1))
+assert(input.action_vector("west", "east", "north", "south", player = 3) == vec2(-1, 0))
+assert(count(input.gamepad_label(gamepad, "south")) > 0)
+print("virtual gamepad VM input verified")

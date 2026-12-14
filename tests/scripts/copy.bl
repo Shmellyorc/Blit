@@ -1,0 +1,35 @@
+backing := []
+external := [8]
+add(backing, external)
+source := { first : array[any] = [1] }
+source.second = source.first
+source.external = external
+add(source.first, source)
+
+shallow := copy(source)
+assert(shallow != source and shallow.first == source.first)
+assert(shallow.first == shallow.second)
+free(shallow)
+
+deep := copy(source, deep = true)
+assert(deep != source and deep.first != source.first)
+assert(deep.first == deep.second)
+assert(deep.first[1] == deep)
+assert(find(deep.first, deep) == 1 and find(deep, external) == "external")
+assert(find(deep.first, "missing") == nil)
+free(source)
+
+deep.second[0] = 12
+assert(deep.first[0] == 12 and deep.external[0] == 8)
+assert(deep.first[1] == deep)
+free(deep)
+free(backing)
+
+packed := array[short](2)
+packed[0] = 300
+duplicate := copy(packed)
+duplicate[0] = 4
+assert(packed[0] == 300 and duplicate[0] == 4)
+free(duplicate)
+free(packed)
+print("copy verified")

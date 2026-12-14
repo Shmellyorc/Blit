@@ -1,0 +1,6 @@
+{
+  "language": "fr-CA",
+  "messages": {
+    "welcome": "Salut, {player}."
+  }
+}

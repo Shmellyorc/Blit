@@ -1,0 +1,1212 @@
+#include "audio.h"
+#include "audio_bus.h"
+#include "miniaudio_backend.h"
+
+#include <SDL3/SDL_atomic.h>
+#include <SDL3/SDL_mutex.h>
+#include <errno.h>
+#include <miniaudio.h>
+#include <monocypher.h>
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { AUDIO_SOUND_FRAME_LIMIT = 10 * 60 * AUDIO_RATE, AUDIO_VOICE_LIMIT = 4096, AUDIO_READ_BLOCK = 4096,
+       AUDIO_STREAM_MIX_BLOCK = 1024, AUDIO_STREAM_VOICE_LIMIT = 128 };
+
+struct SoundBacking {
+    SoundCache *cache;
+    SoundBacking *next;
+    float *pcm;
+    VfsSource source;
+    uint64_t frames;
+    unsigned rate;
+    size_t references;
+    uint8_t digest[32];
+};
+
+struct Sound {
+    SoundBacking *data;
+};
+
+typedef struct StreamEntry {
+    const VfsSource *source;
+    struct StreamEntry *next;
+    SDL_AtomicInt error;
+    char key[64];
+} StreamEntry;
+
+typedef struct {
+    ma_vfs_callbacks callbacks;
+    SDL_Mutex *lock;
+    StreamEntry *head;
+} StreamVfs;
+
+typedef struct {
+    FileStream file;
+    uint64_t size;
+    SDL_AtomicInt *error;
+} StreamFile;
+
+typedef struct {
+    ma_data_source_base source;
+    ma_resource_manager_data_stream paging;
+    ma_atomic_uint64 cursor;
+    ma_uint64 length;
+    ma_uint64 loop_begin;
+    ma_uint64 loop_end;
+    SDL_AtomicInt looping;
+    StreamEntry entry;
+} VoiceStream;
+
+typedef struct {
+    ma_sound sound;
+    ma_audio_buffer_ref buffer;
+    SoundBacking *backing;
+    VoiceStream *stream;
+    AudioBus *bus;
+    Value finished;
+    ma_uint64 stop_at;
+    bool stopped;
+} Voice;
+
+typedef struct {
+    Voice *voice;
+    uint32_t generation;
+    uint32_t next_free;
+} VoiceSlot;
+
+struct Audio {
+    ma_engine engine;
+    AudioBuses buses;
+    ma_resource_manager resources;
+    StreamVfs vfs;
+    VoiceSlot *slots;
+    size_t count;
+    size_t capacity;
+    size_t stream_count;
+    uint32_t first_free;
+    bool offline;
+};
+
+static const char *const dead_voice = "audio voice has expired";
+
+static ma_result stream_open(ma_vfs *native, const char *name, ma_uint32 mode, ma_vfs_file *result)
+{
+    StreamVfs *vfs = native;
+    if (mode != MA_OPEN_MODE_READ) {
+        return MA_ACCESS_DENIED;
+    }
+    StreamFile *opened = calloc(1, sizeof *opened);
+    if (!opened) {
+        return MA_OUT_OF_MEMORY;
+    }
+    if (vfs->lock) {
+        SDL_LockMutex(vfs->lock);
+    }
+    StreamEntry *entry = vfs->head;
+    while (entry && strcmp(entry->key, name)) {
+        entry = entry->next;
+    }
+    int status = ENOENT;
+    if (entry) {
+        status = vfs_open_source(entry->source, &opened->file);
+        opened->size = (uint64_t)entry->source->info.size;
+        opened->error = &entry->error;
+    }
+    if (vfs->lock) {
+        SDL_UnlockMutex(vfs->lock);
+    }
+    if (status) {
+        free(opened);
+        return status == ENOENT ? MA_DOES_NOT_EXIST : MA_IO_ERROR;
+    }
+    *result = opened;
+    return MA_SUCCESS;
+}
+
+static ma_result stream_close(ma_vfs *vfs, ma_vfs_file file)
+{
+    (void)vfs;
+    StreamFile *opened = file;
+    int status = file_close(&opened->file);
+    free(opened);
+    return status ? MA_IO_ERROR : MA_SUCCESS;
+}
+
+static ma_result stream_read(ma_vfs *vfs, ma_vfs_file file, void *buffer, size_t count, size_t *read)
+{
+    (void)vfs;
+    StreamFile *opened = file;
+    size_t got;
+    int status = file_read_into(&opened->file, buffer, count, &got);
+    if (read) {
+        *read = got;
+    }
+    if (status) {
+        SDL_SetAtomicInt(opened->error, status);
+    }
+    return status ? MA_IO_ERROR : !got && count ? MA_AT_END : MA_SUCCESS;
+}
+
+static ma_result stream_seek(ma_vfs *vfs, ma_vfs_file file, ma_int64 offset, ma_seek_origin origin)
+{
+    (void)vfs;
+    StreamFile *opened = file;
+    int position = origin == ma_seek_origin_start ? SEEK_SET : origin == ma_seek_origin_current ? SEEK_CUR : SEEK_END;
+    return file_seek(&opened->file, (int64_t)offset, position) ? MA_BAD_SEEK : MA_SUCCESS;
+}
+
+static ma_result stream_tell(ma_vfs *vfs, ma_vfs_file file, ma_int64 *position)
+{
+    (void)vfs;
+    StreamFile *opened = file;
+    int64_t offset;
+    if (file_tell(&opened->file, &offset)) {
+        return MA_IO_ERROR;
+    }
+    *position = offset;
+    return MA_SUCCESS;
+}
+
+static ma_result stream_info(ma_vfs *vfs, ma_vfs_file file, ma_file_info *info)
+{
+    (void)vfs;
+    const StreamFile *opened = file;
+    info->sizeInBytes = opened->size;
+    return MA_SUCCESS;
+}
+
+static const ma_vfs_callbacks stream_callbacks = {
+    .onOpen = stream_open, .onClose = stream_close, .onRead = stream_read,
+    .onSeek = stream_seek, .onTell = stream_tell, .onInfo = stream_info,
+};
+
+static void set_stream_entry(StreamEntry *entry, const VfsSource *source)
+{
+    const char *extension = strrchr(source->name, '.');
+    if (!extension || strlen(extension) > 8 || strchr(extension, '/')) {
+        extension = "";
+    }
+    entry->source = source;
+    snprintf(entry->key, sizeof entry->key, "stream-%p%s", (void *)entry, extension);
+}
+
+static void register_stream(StreamVfs *vfs, StreamEntry *entry)
+{
+    SDL_LockMutex(vfs->lock);
+    entry->next = vfs->head;
+    vfs->head = entry;
+    SDL_UnlockMutex(vfs->lock);
+}
+
+static void unregister_stream(StreamVfs *vfs, StreamEntry *entry)
+{
+    SDL_LockMutex(vfs->lock);
+    StreamEntry **link = &vfs->head;
+    while (*link != entry) {
+        link = &(*link)->next;
+    }
+    *link = entry->next;
+    SDL_UnlockMutex(vfs->lock);
+}
+
+static ma_result voice_stream_read(ma_data_source *source, void *buffer, ma_uint64 count, ma_uint64 *frames)
+{
+    VoiceStream *stream = source;
+    if (SDL_GetAtomicInt(&stream->entry.error)) {
+        *frames = 0;
+        return MA_AT_END;
+    }
+    ma_uint64 read = 0;
+    ma_result status = ma_resource_manager_data_stream_read_pcm_frames(&stream->paging, buffer, count, &read);
+    ma_uint64 cursor = blit_audio_atomic_get(&stream->cursor) + read;
+    if (SDL_GetAtomicInt(&stream->looping) && cursor >= stream->loop_end) {
+        cursor = stream->loop_begin + (cursor - stream->loop_end) % (stream->loop_end - stream->loop_begin);
+    }
+    blit_audio_atomic_set(&stream->cursor, cursor);
+    *frames = read;
+    return status == MA_AT_END && read ? MA_SUCCESS : status;
+}
+
+static ma_result voice_stream_seek(ma_data_source *source, ma_uint64 frame)
+{
+    VoiceStream *stream = source;
+    if (SDL_GetAtomicInt(&stream->looping) && frame >= stream->loop_end) {
+        frame = stream->loop_begin;
+    }
+    ma_result status = ma_resource_manager_data_stream_seek_to_pcm_frame(&stream->paging, frame);
+    if (status == MA_SUCCESS) {
+        blit_audio_atomic_set(&stream->cursor, frame);
+    }
+    return status;
+}
+
+static ma_result voice_stream_format(ma_data_source *source, ma_format *format, ma_uint32 *channels,
+                                     ma_uint32 *rate, ma_channel *channel_map, size_t capacity)
+{
+    VoiceStream *stream = source;
+    return ma_resource_manager_data_stream_get_data_format(&stream->paging, format, channels, rate, channel_map, capacity);
+}
+
+static ma_result voice_stream_cursor(ma_data_source *source, ma_uint64 *cursor)
+{
+    VoiceStream *stream = source;
+    *cursor = blit_audio_atomic_get(&stream->cursor);
+    return MA_SUCCESS;
+}
+
+static ma_result voice_stream_length(ma_data_source *source, ma_uint64 *length)
+{
+    const VoiceStream *stream = source;
+    *length = stream->length;
+    return MA_SUCCESS;
+}
+
+static ma_result voice_stream_loop(ma_data_source *source, ma_bool32 looping)
+{
+    VoiceStream *stream = source;
+    SDL_SetAtomicInt(&stream->looping, looping != MA_FALSE);
+    return ma_resource_manager_data_stream_set_looping(&stream->paging, looping);
+}
+
+static const ma_data_source_vtable voice_stream_vtable = {
+    voice_stream_read, voice_stream_seek, voice_stream_format, voice_stream_cursor, voice_stream_length,
+    voice_stream_loop, MA_DATA_SOURCE_SELF_MANAGED_RANGE_AND_LOOP_POINT,
+};
+
+static ma_result initialize_voice_stream(Audio *audio, Voice *voice, const AudioPlay *options,
+                                         ma_uint64 loop_start, ma_uint64 loop_end)
+{
+    VoiceStream *stream = calloc(1, sizeof *stream);
+    if (!stream) {
+        return MA_OUT_OF_MEMORY;
+    }
+    ma_data_source_config source = ma_data_source_config_init();
+    source.vtable = &voice_stream_vtable;
+    ma_result status = ma_data_source_init(&source, &stream->source);
+    if (status != MA_SUCCESS) {
+        free(stream);
+        return status;
+    }
+    stream->length = voice->backing->frames;
+    stream->loop_begin = loop_start;
+    stream->loop_end = options->custom_loop ? loop_end : stream->length;
+    SDL_SetAtomicInt(&stream->looping, options->loop);
+    set_stream_entry(&stream->entry, &voice->backing->source);
+    register_stream(&audio->vfs, &stream->entry);
+    ma_resource_manager_data_source_config config = ma_resource_manager_data_source_config_init();
+    config.pFilePath = stream->entry.key;
+    config.flags = MA_RESOURCE_MANAGER_DATA_SOURCE_FLAG_UNKNOWN_LENGTH;
+    config.isLooping = options->loop;
+    if (options->custom_loop) {
+        config.loopPointBegInPCMFrames = loop_start;
+        config.loopPointEndInPCMFrames = loop_end;
+    }
+    // Only the worker applies the loop range. Clamping it again in the mixer causes asynchronous seeks at every wrap.
+    status = ma_resource_manager_data_stream_init_ex(&audio->resources, &config, &stream->paging);
+    if (status != MA_SUCCESS) {
+        unregister_stream(&audio->vfs, &stream->entry);
+        ma_data_source_uninit(&stream->source);
+        free(stream);
+        return status;
+    }
+    voice->stream = stream;
+    return MA_SUCCESS;
+}
+
+static void release_backing(SoundBacking *backing)
+{
+    if (--backing->references != 0) {
+        return;
+    }
+    if (backing->cache) {
+        SoundBacking **link = &backing->cache->head;
+        while (*link != backing) {
+            link = &(*link)->next;
+        }
+        *link = backing->next;
+    }
+    free(backing->pcm);
+    vfs_release_source(&backing->source);
+    free(backing);
+}
+
+static const char *sound_handle(SoundBacking *backing, Sound **result)
+{
+    Sound *sound = malloc(sizeof *sound);
+    if (!sound) {
+        return "out of memory allocating sound handle";
+    }
+    ++backing->references;
+    sound->data = backing;
+    *result = sound;
+    return NULL;
+}
+
+static const char *publish_sound(SoundCache *cache, SoundBacking *backing, Sound **result)
+{
+    const char *failure = sound_handle(backing, result);
+    if (!failure && cache) {
+        backing->cache = cache;
+        backing->next = cache->head;
+        cache->head = backing;
+    }
+    return failure;
+}
+
+const char *audio_sound_copy(Sound *source, Sound **result)
+{
+    return sound_handle(source->data, result);
+}
+
+void audio_sound_destroy(Sound *sound)
+{
+    if (sound) {
+        release_backing(sound->data);
+        free(sound);
+    }
+}
+
+double audio_sound_length(const Sound *sound)
+{
+    return (double)sound->data->frames / sound->data->rate;
+}
+
+static const char *decode_pcm(FileBytes encoded, SoundBacking *data)
+{
+    ma_decoder_config config = ma_decoder_config_init(ma_format_f32, AUDIO_CHANNELS, AUDIO_RATE);
+    ma_decoder decoder;
+    ma_result status = ma_decoder_init_memory(encoded.data, encoded.count, &config, &decoder);
+    if (status != MA_SUCCESS) {
+        return ma_result_description(status);
+    }
+    const char *failure = NULL;
+    size_t capacity = 0;
+    while (status == MA_SUCCESS) {
+        size_t remaining = AUDIO_SOUND_FRAME_LIMIT - (size_t)data->frames;
+        if (!remaining) {
+            float overflow[AUDIO_CHANNELS];
+            ma_uint64 got = 0;
+            status = ma_decoder_read_pcm_frames(&decoder, overflow, 1, &got);
+            if (got) {
+                failure = "decoded sound exceeds ten minutes";
+            }
+            break;
+        }
+        size_t block = remaining < AUDIO_READ_BLOCK ? remaining : AUDIO_READ_BLOCK;
+        if (!reserve(&data->pcm, &capacity, (size_t)data->frames + block, AUDIO_CHANNELS * sizeof *data->pcm)) {
+            failure = "out of memory decoding sound";
+            break;
+        }
+        ma_uint64 got = 0;
+        status = ma_decoder_read_pcm_frames(&decoder, data->pcm + data->frames * AUDIO_CHANNELS, block, &got);
+        data->frames += (size_t)got;
+        if (!got) {
+            break;
+        }
+    }
+    ma_decoder_uninit(&decoder);
+    if (!failure && status != MA_SUCCESS && status != MA_AT_END) {
+        failure = ma_result_description(status);
+    }
+    return failure ? failure : data->frames ? NULL : "audio stream contains no samples";
+}
+
+const char *audio_sound_decode(SoundCache *cache, FileBytes encoded, Sound **result)
+{
+    if (!encoded.count || encoded.count > AUDIO_INPUT_LIMIT) {
+        return "sound input is empty or exceeds 128 MiB";
+    }
+    uint8_t digest[32];
+    crypto_blake2b(digest, sizeof digest, encoded.data, encoded.count);
+    if (cache) {
+        for (SoundBacking *current = cache->head; current; current = current->next) {
+            if (current->pcm && !memcmp(current->digest, digest, sizeof digest)) {
+                return sound_handle(current, result);
+            }
+        }
+    }
+    SoundBacking *data = calloc(1, sizeof *data);
+    if (!data) {
+        return "out of memory allocating sound data";
+    }
+    data->references = 1;
+    data->rate = AUDIO_RATE;
+    const char *failure = decode_pcm(encoded, data);
+    if (!failure) {
+        memcpy(data->digest, digest, sizeof digest);
+        failure = publish_sound(cache, data, result);
+    }
+    release_backing(data);
+    return failure;
+}
+
+static ma_result stream_length(ma_decoder *decoder, ma_uint64 *length)
+{
+    ma_result status = ma_decoder_get_length_in_pcm_frames(decoder, length);
+    if ((status == MA_SUCCESS && *length) || (status != MA_SUCCESS && status != MA_NOT_IMPLEMENTED)) {
+        return status;
+    }
+    // Some callback-based decoders, including Vorbis over VFS, expose no duration metadata.
+    float block[AUDIO_READ_BLOCK * AUDIO_CHANNELS];
+    *length = 0;
+    for (;;) {
+        ma_uint64 read = 0;
+        status = ma_decoder_read_pcm_frames(decoder, block, AUDIO_READ_BLOCK, &read);
+        if (*length > INT64_MAX / 2 - read) {
+            return MA_TOO_BIG;
+        }
+        *length += read;
+        if (status == MA_AT_END || (status == MA_SUCCESS && !read)) {
+            return MA_SUCCESS;
+        }
+        if (status != MA_SUCCESS) {
+            return status;
+        }
+    }
+}
+
+const char *audio_sound_stream(SoundCache *cache, const Vfs *vfs, const char *path, Sound **result)
+{
+    VfsSource source;
+    int status = vfs_pin_file(vfs, path, &source);
+    if (status) {
+        return strerror(status);
+    }
+    for (SoundBacking *data = cache ? cache->head : NULL; data; data = data->next) {
+        const VfsSource *current = &data->source;
+        if (current->name && current->archive == source.archive && current->info.size == source.info.size &&
+            current->info.modified == source.info.modified && !strcmp(current->name, source.name)) {
+            vfs_release_source(&source);
+            return sound_handle(data, result);
+        }
+    }
+    StreamEntry entry = {0};
+    set_stream_entry(&entry, &source);
+    StreamVfs probe = {.callbacks = stream_callbacks, .head = &entry};
+    ma_decoder_config config = ma_decoder_config_init(ma_format_f32, AUDIO_CHANNELS, 0);
+    ma_decoder decoder;
+    ma_uint64 frames = 0;
+    ma_uint32 rate = 0;
+    ma_result decoded = ma_decoder_init_vfs(&probe, entry.key, &config, &decoder);
+    if (decoded == MA_SUCCESS) {
+        decoded = stream_length(&decoder, &frames);
+        rate = decoder.outputSampleRate;
+        ma_decoder_uninit(&decoder);
+    }
+    if (decoded != MA_SUCCESS || !frames || frames > INT64_MAX / 2 || rate < 1000 || rate > 192000 ||
+        SDL_GetAtomicInt(&entry.error)) {
+        vfs_release_source(&source);
+        if (SDL_GetAtomicInt(&entry.error)) {
+            return "could not read audio stream";
+        }
+        if (decoded != MA_SUCCESS) {
+            return ma_result_description(decoded);
+        }
+        return rate < 1000 || rate > 192000 ? "stream sample rate must be in 1000..192000 Hz" :
+               "audio stream must have a positive, representable duration";
+    }
+    SoundBacking *data = calloc(1, sizeof *data);
+    if (!data) {
+        vfs_release_source(&source);
+        return "out of memory allocating streaming sound";
+    }
+    data->references = 1;
+    data->source = source;
+    data->frames = frames;
+    data->rate = rate;
+    const char *failure = publish_sound(cache, data, result);
+    release_backing(data);
+    return failure;
+}
+
+static void count_mixed_frames(void *context, float *samples, ma_uint64 frames)
+{
+    (void)samples;
+    AudioMetrics *metrics = context;
+    atomic_fetch_add_explicit(&metrics->frames, frames, memory_order_relaxed);
+    atomic_fetch_add_explicit(&metrics->callbacks, 1, memory_order_relaxed);
+}
+
+bool audio_open(Audio **result, bool offline, AudioMetrics *metrics, char *error, size_t capacity)
+{
+    if (*result) {
+        if ((*result)->offline == offline) {
+            return true;
+        }
+        snprintf(error, capacity, "audio output mode is already selected");
+        return false;
+    }
+    Audio *audio = calloc(1, sizeof *audio);
+    if (!audio) {
+        snprintf(error, capacity, "out of memory opening audio");
+        return false;
+    }
+    audio->vfs.callbacks = stream_callbacks;
+    audio->vfs.lock = SDL_CreateMutex();
+    if (!audio->vfs.lock) {
+        snprintf(error, capacity, "could not create audio stream lock");
+        free(audio);
+        return false;
+    }
+    ma_resource_manager_config resources = ma_resource_manager_config_init();
+    resources.pVFS = &audio->vfs;
+    resources.decodedFormat = ma_format_f32;
+    resources.decodedChannels = AUDIO_CHANNELS;
+    if (offline) {
+        resources.flags = MA_RESOURCE_MANAGER_FLAG_NO_THREADING;
+        resources.jobThreadCount = 0;
+    }
+    ma_result status = ma_resource_manager_init(&resources, &audio->resources);
+    if (status != MA_SUCCESS) {
+        snprintf(error, capacity, "%s", ma_result_description(status));
+        SDL_DestroyMutex(audio->vfs.lock);
+        free(audio);
+        return false;
+    }
+    ma_engine_config config = ma_engine_config_init();
+    config.pResourceManager = &audio->resources;
+    config.channels = AUDIO_CHANNELS;
+    config.sampleRate = AUDIO_RATE;
+    config.noDevice = offline;
+    config.noAutoStart = MA_TRUE;
+    if (metrics) {
+        config.onProcess = count_mixed_frames;
+        config.pProcessUserData = metrics;
+    }
+    status = ma_engine_init(&config, &audio->engine);
+    if (status != MA_SUCCESS) {
+        snprintf(error, capacity, "%s", ma_result_description(status));
+        ma_resource_manager_uninit(&audio->resources);
+        SDL_DestroyMutex(audio->vfs.lock);
+        free(audio);
+        return false;
+    }
+    const char *bus_failure = audio_buses_init(&audio->buses, ma_engine_get_node_graph(&audio->engine));
+    if (bus_failure) {
+        snprintf(error, capacity, "%s", bus_failure);
+        ma_engine_uninit(&audio->engine);
+        ma_resource_manager_uninit(&audio->resources);
+        SDL_DestroyMutex(audio->vfs.lock);
+        free(audio);
+        return false;
+    }
+    if (!offline) {
+        status = ma_engine_start(&audio->engine);
+        if (status != MA_SUCCESS) {
+            snprintf(error, capacity, "%s", ma_result_description(status));
+            audio_buses_destroy(&audio->buses);
+            ma_engine_uninit(&audio->engine);
+            ma_resource_manager_uninit(&audio->resources);
+            SDL_DestroyMutex(audio->vfs.lock);
+            free(audio);
+            return false;
+        }
+    }
+    audio->offline = offline;
+    *result = audio;
+    return true;
+}
+
+const char *audio_backend(const Audio *audio)
+{
+    return audio && !audio->offline ? ma_get_backend_name(audio->engine.pDevice->pContext->backend) :
+           audio ? "offline" : NULL;
+}
+
+bool audio_is_offline(const Audio *audio)
+{
+    return audio && audio->offline;
+}
+
+static void release_voice_source(Audio *audio, Voice *voice)
+{
+    if (voice->stream) {
+        ma_resource_manager_data_stream_uninit(&voice->stream->paging);
+        unregister_stream(&audio->vfs, &voice->stream->entry);
+        ma_data_source_uninit(&voice->stream->source);
+        free(voice->stream);
+    } else {
+        ma_audio_buffer_ref_uninit(&voice->buffer);
+    }
+}
+
+static void release_voice(Audio *audio, uint32_t index)
+{
+    VoiceSlot *slot = &audio->slots[index];
+    Voice *voice = slot->voice;
+    ma_sound_uninit(&voice->sound);
+    release_voice_source(audio, voice);
+    if (voice->backing->source.name) {
+        --audio->stream_count;
+    }
+    release_backing(voice->backing);
+    free(voice);
+    slot->voice = NULL;
+    if (slot->generation != UINT32_MAX) {
+        ++slot->generation;
+        slot->next_free = audio->first_free;
+        audio->first_free = index + 1;
+    }
+}
+
+void audio_destroy(Audio *audio)
+{
+    if (!audio) {
+        return;
+    }
+    if (!audio->offline) {
+        ma_engine_stop(&audio->engine);
+    }
+    for (size_t i = 0; i < audio->count; ++i) {
+        if (audio->slots[i].voice) {
+            release_voice(audio, (uint32_t)i);
+        }
+    }
+    free(audio->slots);
+    audio_buses_destroy(&audio->buses);
+    ma_engine_uninit(&audio->engine);
+    ma_resource_manager_uninit(&audio->resources);
+    SDL_DestroyMutex(audio->vfs.lock);
+    free(audio);
+}
+
+static Voice *find_voice_slot(const Audio *audio, ObjectHandle handle)
+{
+    if (!audio || !handle.generation || handle.index >= audio->count) {
+        return NULL;
+    }
+    const VoiceSlot *slot = &audio->slots[handle.index];
+    return slot->generation == handle.generation ? slot->voice : NULL;
+}
+
+static const char *voice_end(const Audio *audio, const Voice *voice)
+{
+    if (voice->stopped) {
+        return "stopped";
+    }
+    if (voice->stream && SDL_GetAtomicInt(&voice->stream->entry.error)) {
+        return "error";
+    }
+    if (ma_sound_at_end(&voice->sound)) {
+        return "finished";
+    }
+    return voice->stop_at && ma_engine_get_time_in_pcm_frames(&audio->engine) >= voice->stop_at ? "stopped" : NULL;
+}
+
+static Voice *find_voice(const Audio *audio, ObjectHandle handle)
+{
+    Voice *voice = find_voice_slot(audio, handle);
+    return voice && !voice_end(audio, voice) ? voice : NULL;
+}
+
+bool audio_voice_finished(const Audio *audio, ObjectHandle handle, Value *signal)
+{
+    Voice *voice = find_voice_slot(audio, handle);
+    if (!voice) {
+        return false;
+    }
+    *signal = voice->finished;
+    return true;
+}
+
+void audio_voice_bind_finished(Audio *audio, ObjectHandle handle, Value signal)
+{
+    find_voice_slot(audio, handle)->finished = signal;
+}
+
+bool audio_take_completion(Audio *audio, size_t *index, AudioCompletion *completion)
+{
+    while (audio && *index < audio->count) {
+        size_t slot = (*index)++;
+        Voice *voice = audio->slots[slot].voice;
+        const char *reason = voice ? voice_end(audio, voice) : NULL;
+        if (reason) {
+            Value signal = voice->finished;
+            release_voice(audio, (uint32_t)slot);
+            if (signal.kind == VALUE_SIGNAL) {
+                *completion = (AudioCompletion){signal, reason};
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool audio_has_finish_deadline(Audio *audio, bool allow_device)
+{
+    for (size_t i = 0; audio && i < audio->count; ++i) {
+        Voice *voice = audio->slots[i].voice;
+        if (voice && voice->finished.kind == VALUE_SIGNAL && (voice_end(audio, voice) ||
+            (allow_device && !audio->offline && (voice->stop_at ||
+             (ma_sound_is_playing(&voice->sound) && !ma_sound_is_looping(&voice->sound)))))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void expire_unobserved_voices(Audio *audio)
+{
+    if (!audio) {
+        return;
+    }
+    for (size_t i = 0; i < audio->count; ++i) {
+        Voice *voice = audio->slots[i].voice;
+        if (voice && voice->finished.kind != VALUE_SIGNAL && voice_end(audio, voice)) {
+            release_voice(audio, (uint32_t)i);
+        }
+    }
+}
+
+static bool property_value(AudioProperty property, double value)
+{
+    switch (property) {
+    case AUDIO_VOLUME: return value >= 0 && value <= 16;
+    case AUDIO_PITCH: return value >= 0.05 && value <= 8;
+    case AUDIO_PAN: return value >= -1 && value <= 1;
+    case AUDIO_SEEK: return value >= 0 && value <= (double)INT64_MAX / (double)AUDIO_RATE;
+    }
+    return false;
+}
+
+static ma_result start_voice(Audio *audio, Voice *voice, const AudioPlay *options, ma_uint64 loop_start, ma_uint64 loop_end)
+{
+    SoundBacking *backing = voice->backing;
+    ma_sound_config config = ma_sound_config_init_2(&audio->engine);
+    config.flags = MA_SOUND_FLAG_NO_SPATIALIZATION;
+    config.pInitialAttachment = &voice->bus->direct;
+    config.isLooping = options->loop;
+    if (backing->source.name) {
+        ma_result status = initialize_voice_stream(audio, voice, options, loop_start, loop_end);
+        if (status != MA_SUCCESS) {
+            return status;
+        }
+        config.pDataSource = &voice->stream->source;
+    } else {
+        ma_result status = ma_audio_buffer_ref_init(ma_format_f32, AUDIO_CHANNELS, backing->pcm,
+                                                    backing->frames, &voice->buffer);
+        if (status != MA_SUCCESS) {
+            return status;
+        }
+        voice->buffer.sampleRate = AUDIO_RATE;
+        config.pDataSource = (ma_data_source *)&voice->buffer;
+        if (options->custom_loop) {
+            config.loopPointBegInPCMFrames = loop_start;
+            config.loopPointEndInPCMFrames = loop_end;
+        }
+    }
+    ma_result status = ma_sound_init_ex(&audio->engine, &config, &voice->sound);
+    if (status != MA_SUCCESS) {
+        release_voice_source(audio, voice);
+        return status;
+    }
+    ma_sound_set_volume(&voice->sound, (float)options->volume);
+    ma_sound_set_pitch(&voice->sound, (float)options->pitch);
+    ma_sound_set_pan_mode(&voice->sound, ma_pan_mode_balance);
+    ma_sound_set_pan(&voice->sound, (float)options->pan);
+    status = ma_sound_start(&voice->sound);
+    if (status != MA_SUCCESS) {
+        ma_sound_uninit(&voice->sound);
+        release_voice_source(audio, voice);
+    }
+    return status;
+}
+
+const char *audio_play(Audio *audio, Sound *sound, const AudioPlay *options, ObjectHandle *handle)
+{
+    if (!property_value(AUDIO_VOLUME, options->volume) || !property_value(AUDIO_PITCH, options->pitch) ||
+        !property_value(AUDIO_PAN, options->pan)) {
+        return "volumes must be in 0..16, pitch in 0.05..8 and pan in -1..1";
+    }
+    AudioBus *bus = options->bus.data ? audio_buses_find(&audio->buses, options->bus) : audio->buses.items[0];
+    if (!bus) {
+        return "audio bus does not exist";
+    }
+    ma_uint64 loop_start = 0, loop_end = 0;
+    if (options->custom_loop) {
+        double length = audio_sound_length(sound);
+        if (!(options->loop_start >= 0 && options->loop_end > options->loop_start && options->loop_end <= length)) {
+            return "loop points must be ordered positions inside the sound";
+        }
+        loop_start = (ma_uint64)llround(options->loop_start * sound->data->rate);
+        loop_end = (ma_uint64)llround(options->loop_end * sound->data->rate);
+        if (loop_end <= loop_start) {
+            return "loop points must be at least one sample apart";
+        }
+    }
+    expire_unobserved_voices(audio);
+    if (sound->data->source.name && audio->stream_count >= AUDIO_STREAM_VOICE_LIMIT) {
+        return "streaming voice capacity exceeded";
+    }
+    if (!audio->first_free && (audio->count >= AUDIO_VOICE_LIMIT ||
+        !reserve(&audio->slots, &audio->capacity, audio->count + 1, sizeof *audio->slots))) {
+        return "audio voice capacity exceeded";
+    }
+    Voice *voice = calloc(1, sizeof *voice);
+    if (!voice) {
+        return "out of memory starting audio voice";
+    }
+    SoundBacking *backing = sound->data;
+    voice->backing = backing;
+    voice->bus = bus;
+    ma_result status = start_voice(audio, voice, options, loop_start, loop_end);
+    if (status != MA_SUCCESS) {
+        free(voice);
+        return ma_result_description(status);
+    }
+    ++backing->references;
+    uint32_t index;
+    if (audio->first_free) {
+        index = audio->first_free - 1;
+        audio->first_free = audio->slots[index].next_free;
+    } else {
+        index = (uint32_t)audio->count++;
+        audio->slots[index] = (VoiceSlot){.generation = 1};
+    }
+    audio->slots[index].voice = voice;
+    if (voice->stream) {
+        ++audio->stream_count;
+    }
+    *handle = (ObjectHandle){index, audio->slots[index].generation};
+    return NULL;
+}
+
+bool audio_voice_alive(const Audio *audio, ObjectHandle handle)
+{
+    return find_voice(audio, handle) != NULL;
+}
+
+bool audio_voice_playing(const Audio *audio, ObjectHandle handle)
+{
+    Voice *voice = find_voice(audio, handle);
+    return voice && ma_sound_is_playing(&voice->sound);
+}
+
+const char *audio_voice_pause(Audio *audio, ObjectHandle handle, bool pause)
+{
+    Voice *voice = find_voice(audio, handle);
+    if (!voice) {
+        return dead_voice;
+    }
+    ma_result status = pause ? ma_sound_stop(&voice->sound) : ma_sound_start(&voice->sound);
+    return status == MA_SUCCESS ? NULL : ma_result_description(status);
+}
+
+const char *audio_voice_stop(Audio *audio, ObjectHandle handle)
+{
+    Voice *voice = find_voice(audio, handle);
+    if (!voice) {
+        return dead_voice;
+    }
+    ma_result status = ma_sound_stop(&voice->sound);
+    if (status != MA_SUCCESS) {
+        return ma_result_description(status);
+    }
+    voice->stopped = true;
+    return NULL;
+}
+
+const char *audio_voice_set(Audio *audio, ObjectHandle handle, AudioProperty property, double value)
+{
+    Voice *voice = find_voice(audio, handle);
+    if (!voice) {
+        return dead_voice;
+    }
+    if (!property_value(property, value)) {
+        return "audio property value is outside the supported range";
+    }
+    switch (property) {
+    case AUDIO_VOLUME: ma_sound_set_volume(&voice->sound, (float)value); break;
+    case AUDIO_PITCH: ma_sound_set_pitch(&voice->sound, (float)value); break;
+    case AUDIO_PAN: ma_sound_set_pan(&voice->sound, (float)value); break;
+    case AUDIO_SEEK: {
+        unsigned rate = voice->backing->rate;
+        if (value >= (double)voice->backing->frames / rate) {
+            return "seek position is outside the sound";
+        }
+        ma_result status = ma_sound_seek_to_pcm_frame(&voice->sound, (ma_uint64)(value * rate));
+        return status == MA_SUCCESS ? NULL : ma_result_description(status);
+    }
+    }
+    return NULL;
+}
+
+const char *audio_voice_cursor(Audio *audio, ObjectHandle handle, double *seconds)
+{
+    Voice *voice = find_voice(audio, handle);
+    if (!voice) {
+        return dead_voice;
+    }
+    float cursor;
+    ma_result status = ma_sound_get_cursor_in_seconds(&voice->sound, &cursor);
+    if (status == MA_SUCCESS) {
+        *seconds = cursor;
+    }
+    return status == MA_SUCCESS ? NULL : ma_result_description(status);
+}
+
+const char *audio_voice_repeat(Audio *audio, ObjectHandle handle, bool repeat)
+{
+    Voice *voice = find_voice(audio, handle);
+    if (!voice) {
+        return dead_voice;
+    }
+    bool reload = voice->stream && (SDL_GetAtomicInt(&voice->stream->looping) != repeat);
+    ma_sound_set_looping(&voice->sound, repeat);
+    if (reload) {
+        ma_uint64 cursor;
+        ma_result status = ma_sound_get_cursor_in_pcm_frames(&voice->sound, &cursor);
+        if (status == MA_SUCCESS) {
+            status = ma_sound_seek_to_pcm_frame(&voice->sound, cursor);
+        }
+        if (status != MA_SUCCESS) {
+            return ma_result_description(status);
+        }
+    }
+    return NULL;
+}
+
+const char *audio_voice_fade(Audio *audio, ObjectHandle handle, double volume, double seconds)
+{
+    Voice *voice = find_voice(audio, handle);
+    if (!voice) {
+        return dead_voice;
+    }
+    if (!(volume >= 0 && volume <= 1 && seconds >= 0 && seconds <= 3600)) {
+        return "fade gain must be within 0..1 and duration within 0..3600 seconds";
+    }
+    ma_sound_set_fade_in_pcm_frames(&voice->sound, -1.0f, (float)volume, (ma_uint64)llround(seconds * (double)AUDIO_RATE));
+    return NULL;
+}
+
+const char *audio_crossfade(Audio *audio, ObjectHandle from, ObjectHandle to, double seconds)
+{
+    Voice *outgoing = find_voice(audio, from);
+    Voice *incoming = find_voice(audio, to);
+    if (!outgoing || !incoming) {
+        return dead_voice;
+    }
+    if (outgoing == incoming || !ma_sound_is_playing(&outgoing->sound) || incoming->stop_at) {
+        return "crossfade requires a playing source and a distinct destination without a scheduled stop";
+    }
+    if (!(seconds >= 0 && seconds <= 3600)) {
+        return "crossfade duration must be within 0..3600 seconds";
+    }
+    ma_uint64 frames = (ma_uint64)llround(seconds * (double)AUDIO_RATE);
+    ma_uint64 now = ma_engine_get_time_in_pcm_frames(&audio->engine);
+    if (frames > UINT64_MAX - now) {
+        return "crossfade deadline exceeds the mixer clock range";
+    }
+    ma_sound_set_fade_start_in_pcm_frames(&incoming->sound, frames ? 0.0f : 1.0f, 1, frames, now);
+    ma_result status = ma_sound_start(&incoming->sound);
+    if (status != MA_SUCCESS) {
+        return ma_result_description(status);
+    }
+    if (!frames) {
+        return audio_voice_stop(audio, from);
+    }
+    outgoing->stop_at = now + frames;
+    ma_sound_set_stop_time_with_fade_in_pcm_frames(&outgoing->sound, outgoing->stop_at, frames);
+    return NULL;
+}
+
+static AudioBus *find_bus(Audio *audio, Text name)
+{
+    return audio ? audio_buses_find(&audio->buses, name) : NULL;
+}
+
+const char *audio_bus_create(Audio *audio, Text name, Text parent_name)
+{
+    AudioBus *parent = find_bus(audio, parent_name);
+    return parent ? audio_buses_create(&audio->buses, name, parent) : "parent audio bus does not exist";
+}
+
+const char *audio_bus_rename(Audio *audio, Text name, Text new_name)
+{
+    AudioBus *bus = find_bus(audio, name);
+    return bus ? audio_buses_rename(&audio->buses, bus, new_name) : "audio bus does not exist";
+}
+
+const char *audio_bus_route(Audio *audio, Text name, Text parent_name)
+{
+    AudioBus *bus = find_bus(audio, name);
+    AudioBus *parent = find_bus(audio, parent_name);
+    return bus && parent ? audio_buses_route(&audio->buses, bus, parent) : "audio bus or parent does not exist";
+}
+
+const char *audio_bus_parent(Audio *audio, Text name, Text *parent)
+{
+    AudioBus *bus = find_bus(audio, name);
+    if (!bus) {
+        return "audio bus does not exist";
+    }
+    *parent = bus->parent ? bus->parent->name : (Text){0};
+    return NULL;
+}
+
+static const char *route_voice(Voice *voice, AudioBus *bus)
+{
+    if (voice->bus != bus) {
+        ma_result status = ma_node_attach_output_bus(&voice->sound, 0, &bus->direct, 0);
+        if (status != MA_SUCCESS) {
+            return ma_result_description(status);
+        }
+        voice->bus = bus;
+    }
+    return NULL;
+}
+
+const char *audio_bus_remove(Audio *audio, Text name)
+{
+    AudioBus *bus = find_bus(audio, name);
+    if (!bus || !bus->parent) {
+        return bus ? "Master cannot be removed" : "audio bus does not exist";
+    }
+    for (size_t i = 0; i < audio->count; ++i) {
+        Voice *voice = audio->slots[i].voice;
+        if (voice && voice->bus == bus) {
+            const char *failure = route_voice(voice, bus->parent);
+            if (failure) {
+                return failure;
+            }
+        }
+    }
+    audio_buses_remove(&audio->buses, bus);
+    return NULL;
+}
+
+const char *audio_bus_set(Audio *audio, Text name, AudioBusProperty property, double value)
+{
+    AudioBus *bus = find_bus(audio, name);
+    if (!bus) {
+        return "audio bus does not exist";
+    }
+    switch (property) {
+    case AUDIO_BUS_VOLUME:
+        if (!property_value(AUDIO_VOLUME, value)) {
+            return "audio bus volume must be in 0..16";
+        }
+        bus->volume = (float)value;
+        break;
+    case AUDIO_BUS_MUTE: bus->muted = value != 0; break;
+    case AUDIO_BUS_SOLO: bus->solo = value != 0; break;
+    }
+    audio_buses_refresh(&audio->buses);
+    return NULL;
+}
+
+const char *audio_voice_route(Audio *audio, ObjectHandle handle, Text name)
+{
+    Voice *voice = find_voice(audio, handle);
+    AudioBus *bus = find_bus(audio, name);
+    return !voice ? dead_voice : !bus ? "audio bus does not exist" : route_voice(voice, bus);
+}
+
+const char *audio_voice_bus(Audio *audio, ObjectHandle handle, Text *name)
+{
+    Voice *voice = find_voice(audio, handle);
+    if (!voice) {
+        return dead_voice;
+    }
+    *name = voice->bus->name;
+    return NULL;
+}
+
+const char *audio_effect_add(Audio *audio, Text name, const AudioEffectOptions *options, int64_t *id)
+{
+    AudioBus *bus = find_bus(audio, name);
+    return bus ? audio_bus_add_effect(&audio->buses, bus, options, id) : "audio bus does not exist";
+}
+
+const char *audio_effect_remove(Audio *audio, Text name, int64_t id)
+{
+    AudioBus *bus = find_bus(audio, name);
+    return bus ? audio_bus_remove_effect(&audio->buses, bus, id) : "audio bus does not exist";
+}
+
+const char *audio_effect_move(Audio *audio, Text name, int64_t id, int64_t position)
+{
+    AudioBus *bus = find_bus(audio, name);
+    return bus ? audio_bus_move_effect(bus, id, position) : "audio bus does not exist";
+}
+
+const char *audio_effect_clear(Audio *audio, Text name)
+{
+    AudioBus *bus = find_bus(audio, name);
+    if (!bus) {
+        return "audio bus does not exist";
+    }
+    audio_bus_clear_effects(&audio->buses, bus);
+    return NULL;
+}
+
+static bool audio_position(Vec2 position)
+{
+    return fabs(position.x) <= 1e9 && fabs(position.y) <= 1e9;
+}
+
+const char *audio_voice_spatial(Audio *audio, ObjectHandle handle, Vec2 position, double minimum, double maximum)
+{
+    Voice *voice = find_voice(audio, handle);
+    if (!voice) {
+        return dead_voice;
+    }
+    if (!audio_position(position) || !(minimum >= 0 && maximum > minimum && maximum <= 1e9)) {
+        return "invalid spatial position or attenuation distances";
+    }
+    ma_sound_set_attenuation_model(&voice->sound, ma_attenuation_model_linear);
+    ma_sound_set_min_distance(&voice->sound, (float)minimum);
+    ma_sound_set_max_distance(&voice->sound, (float)maximum);
+    ma_sound_set_position(&voice->sound, (float)position.x, 0, (float)-position.y);
+    ma_sound_set_spatialization_enabled(&voice->sound, MA_TRUE);
+    return NULL;
+}
+
+const char *audio_listener(Audio *audio, Vec2 position)
+{
+    if (!audio_position(position)) {
+        return "invalid listener position";
+    }
+    ma_engine_listener_set_position(&audio->engine, 0, (float)position.x, 0, (float)-position.y);
+    return NULL;
+}
+
+const char *audio_render(Audio *audio, size_t frames, float **output)
+{
+    if (!audio_is_offline(audio)) {
+        return "render requires offline audio output";
+    }
+    if (!frames || frames > 480000) {
+        return "offline audio render requires 1..480000 frames";
+    }
+    float *pcm = malloc(frames * AUDIO_CHANNELS * sizeof *pcm);
+    if (!pcm) {
+        return "out of memory rendering audio";
+    }
+    size_t mixed = 0;
+    while (mixed < frames) {
+        // Refill decoder pages outside the graph, where device mode uses a worker.
+        ma_result status;
+        do {
+            status = ma_resource_manager_process_next_job(&audio->resources);
+        } while (status == MA_SUCCESS);
+        if (status != MA_NO_DATA_AVAILABLE) {
+            free(pcm);
+            return ma_result_description(status);
+        }
+        size_t remaining = frames - mixed;
+        size_t block = remaining < AUDIO_STREAM_MIX_BLOCK ? remaining : AUDIO_STREAM_MIX_BLOCK;
+        ma_uint64 read = 0;
+        status = ma_engine_read_pcm_frames(&audio->engine, pcm + mixed * AUDIO_CHANNELS, block, &read);
+        if (status != MA_SUCCESS || read != block) {
+            free(pcm);
+            return status != MA_SUCCESS ? ma_result_description(status) : "offline audio engine returned incomplete output";
+        }
+        mixed += (size_t)read;
+    }
+    *output = pcm;
+    return NULL;
+}

@@ -1,0 +1,2 @@
+scratch := [2, 3]
+throw "shared load failed"

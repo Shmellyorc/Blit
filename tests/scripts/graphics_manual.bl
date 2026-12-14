@@ -1,0 +1,43 @@
+import window
+import draw
+import image
+import time
+
+window.create(120, 80, "Manual", 60, 30, "fit", hidden = true)
+assert(window.poll())
+assert(window.logical_size() == vec2(60, 30))
+size := window.pixel_size()
+assert(size.x > 0 and size.y > 0)
+center := window.to_pixels(vec2(30, 15))
+assert(center == size / 2)
+assert(window.to_logical(center) == vec2(30, 15))
+assert(window.contains(center) and not window.contains(vec2(-1, 0)))
+window.set_minimum_size(40, 40)
+window.set_maximum_size(1000, 1000)
+window.resize(125, 85)
+window.set_title("Manual 窓")
+window.set_viewport(35, 16, "cover")
+window.set_letterbox(#228866)
+window.set_fps_cap(120)
+draw.clear(#3377aaff)
+draw.rect(rect(0, 0, 8, 8), #8844dd)
+draw.rect(rect(1, 1, 6, 6), #331144, filled = false)
+draw.line(vec2(2, 10), vec2(20, 11), #1177aa, width = 3)
+draw.triangle(vec2(10, 4), vec2(16, 4), vec2(14, 10), #dd5566, filled = false, thickness = 1)
+draw.circle(vec2(28, 8), 6, #442299)
+draw.pixel(vec2(28, 8), #ffffff)
+sprite := image.create(2, 2, #e7aa11)
+image.set_pixel(sprite, 1, 0, #aa3411ff)
+draw.blit(sprite, vec2(10, 10), scale = vec2(2, 2), rotation = 90, tint = #ffffffc0, linear = true)
+free(sprite)
+try
+    draw.circle(vec2(4, 4), -1, #000000)
+    assert(false, "negative radius must be rejected")
+catch message
+    assert(message == "draw.circle: circle position or radius exceeds the supported range")
+end
+window.present()
+assert(time.ticks() == 1 and time.unscaled_delta() > 0.008 and time.unscaled_delta() < 0.009)
+window.close()
+assert(not window.is_open() and not window.poll())
+print("graphics_manual verified")

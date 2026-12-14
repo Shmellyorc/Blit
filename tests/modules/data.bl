@@ -1,0 +1,7 @@
+print("loaded data")
+export const unit := 5
+export factor := 2
+export fn amount(price : number, count : number) -> number
+    return price * count * factor
+end
+private := "internal"

@@ -1,0 +1,52 @@
+import noise
+import random
+
+fn near(a : number, b : number, tolerance : number) -> bool
+    return b - tolerance <= a and a <= b + tolerance
+end
+
+const tolerance := 0.000000000001
+assert(near(noise.perlin(0.37, -0.68, 81), -0.1531642805613398, tolerance))
+assert(near(noise.value(0.37, -0.68, 81), 0.35277100642165876, tolerance))
+assert(near(noise.cellular(0.37, -0.68, 81), 0.5832997163503589, tolerance))
+assert(near(noise.simplex(0.37, -0.68, 81), -0.1097461589329154, tolerance))
+assert(noise.perlin(0, 0) == 0 and noise.perlin(-3, 8, 18) == 0)
+assert(noise.simplex(0, 0) == 0)
+assert(noise.value(0.37, -0.68, 81) != noise.value(0.37, -0.68, 82))
+
+random.seed(971)
+recorded := noise.simplex(0.3, -4.7, -91)
+random.int(0, 100000)
+random.seed(22)
+assert(noise.simplex(0.3, -4.7, -91) == recorded)
+
+for i in -20..20 then
+    x := i / 11
+    assert(near(noise.value(-0.00000001, x), noise.value(0.00000001, x), 0.000001))
+    assert(near(noise.perlin(-0.00000001, x), noise.perlin(0.00000001, x), 0.000001))
+    assert(near(noise.simplex(x, x + 0.00000001), noise.simplex(x, x - 0.00000001), 0.000001))
+    distance := noise.cellular(x, -x / 3)
+    assert(distance >= 0 and distance <= 1)
+    sample := noise.fractal(x, -x / 3, "simplex", 181)
+    assert(sample >= -1 and sample <= 1)
+end
+
+x := 0.37
+y := -0.68
+sum := noise.cellular(x, y, 81) + 0.25 * noise.cellular(x * 2, y * 2, 81)
+assert(near(noise.fractal(x, y, kind = "cellular", octaves = 2, gain = 0.25, seed = 81), sum / 1.25, tolerance))
+assert(noise.fractal(x, y, gain = 0) == noise.perlin(x, y))
+assert(noise.fractal(x, y, "value", octaves = 1) == noise.value(x, y))
+try
+    noise.fractal(x, y, "unknown")
+    assert(false)
+catch message
+    assert(message == "fractal noise basis must be perlin, simplex, cellular or value")
+end
+try
+    noise.fractal(281474976710656, 0, octaves = 2)
+    assert(false)
+catch message
+    assert(message == "noise coordinates must be within [-2^48, 2^48]")
+end
+print("noise verified")

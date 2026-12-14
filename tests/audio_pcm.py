@@ -1,0 +1,117 @@
+"""Check Blit's real offline miniaudio output against an independent WAV fixture."""
+
+import argparse
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+import wave
+
+
+PROGRAM = """
+import audio
+import fs
+
+fn near_value(actual : float, expected : float)
+    assert(actual > expected - 0.002 and actual < expected + 0.002,
+           "sample {actual} expected {expected}")
+end
+
+assert(audio.backend() == nil)
+audio.start(offline = true)
+assert(audio.backend() == "offline")
+source : sound = audio.load("bands.wav")
+near_value(audio.length(source), 0.1)
+encoded := fs.read_bytes("bands.wav")
+independent := audio.decode(encoded)
+free(encoded)
+assert(independent != source)
+first : voice = audio.play(source, pan = -1)
+second := audio.play(independent, pan = 1, volume = 0.5)
+free(independent)
+assert(first != second and audio.is_playing(first) and audio.is_playing(second))
+stereo := audio.render(96)
+assert(count(stereo) == 192)
+near_value(stereo[80], 0.5)
+near_value(stereo[81], 0.25)
+free(stereo)
+audio.pause(first)
+assert(audio.is_alive(first) and not audio.is_playing(first))
+right := audio.render(96)
+near_value(right[80], 0)
+near_value(right[81], 0.25)
+free(right)
+audio.resume(first)
+assert(audio.is_playing(first))
+audio.stop(first)
+assert(not audio.is_alive(first))
+try
+    audio.set_pitch(first, 2)
+    assert(false)
+catch message
+    assert(message == "audio.set_pitch: audio voice has expired")
+end
+
+audio.seek(second, 0.03)
+negative := audio.render(512)
+near_value(negative[766], 0)
+near_value(negative[767], -0.125)
+free(negative)
+assert(audio.cursor(second) > 0.04 and audio.cursor(second) < 0.041)
+audio.fade(second, 0, 0.001)
+faded := audio.render(96)
+assert(faded[3] < -0.11 and faded[95] > -0.01)
+near_value(faded[150], 0)
+free(faded)
+audio.stop(second)
+
+looped := audio.play(source, loop = true, loop_start = 0.025, loop_end = 0.05)
+free(source)
+output := audio.render(5000)
+assert(audio.is_alive(looped) and audio.is_playing(looped))
+near_value(output[9996], -0.25)
+free(output)
+audio.set_loop(looped, false)
+audio.set_pitch(looped, 2)
+remaining := audio.render(4800)
+free(remaining)
+assert(not audio.is_alive(looped))
+
+spatial_sound := audio.load("bands.wav")
+spatial_voice := audio.play(spatial_sound, loop = true, loop_end = 0.025)
+free(spatial_sound)
+audio.spatial(spatial_voice, vec2(0, 8), near = 2, far = 10)
+audio.listener(vec2(0, 6))
+nearby := audio.render(1000)
+assert(nearby[1900] > 0.15 and nearby[1901] > 0.15)
+audio.listener(vec2(0, 0))
+distant := audio.render(1000)
+near_value(distant[1900], nearby[1900] * 0.25)
+near_value(distant[1901], nearby[1901] * 0.25)
+free(nearby)
+free(distant)
+audio.stop(spatial_voice)
+print("offline audio verified")
+"""
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("blit")
+    arguments = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="blit-audio-") as temporary:
+        root = Path(temporary)
+        with wave.open(str(root / "bands.wav"), "wb") as fixture:
+            fixture.setparams((2, 2, 48000, 4800, "NONE", "not compressed"))
+            for level in (16384, -8192, 8192, 0):
+                fixture.writeframes(struct.pack("<hh", level, level) * 1200)
+        program = root / "mix.bl"
+        program.write_text(PROGRAM)
+        result = subprocess.run([arguments.blit, program], text=True, capture_output=True, timeout=20)
+        if result.returncode or result.stdout != "offline audio verified\n" or result.stderr:
+            raise RuntimeError(f"Blit exited {result.returncode}\n{result.stdout}\n{result.stderr}")
+        print(result.stdout, end="")
+
+
+if __name__ == "__main__":
+    main()

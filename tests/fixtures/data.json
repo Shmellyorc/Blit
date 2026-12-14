@@ -1,0 +1,6 @@
+{
+  "name": "森 \uD83D\uDE00",
+  "text": "line\nescaped \"quote\" and \\ and \/ and \b\t\r\f",
+  "zero": "\u0000",
+  "items": [true, false, null, -9223372036854775808, 9223372036854775807, 1.25e-4, {}, []]
+}

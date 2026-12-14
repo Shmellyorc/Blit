@@ -1,0 +1,27 @@
+import "./enum_data" as states
+
+phase_value : states.phase = states.phase.STARTING
+assert(not states.running(phase_value))
+phase_value = states.phase.RUNNING
+assert(states.running(phase_value))
+assert(phase_value == states.phase.RUNNING_ALIAS)
+assert(phase_value != 7)
+assert(type(phase_value) == "phase")
+
+values : array[states.phase] = [phase_value, states.phase.PAUSED]
+assert(type(values) == "array[phase]")
+assert(values[1] == states.phase.PAUSED)
+free(values)
+
+labels : dict[states.phase, string] = {}
+labels[states.phase.STARTING] = "starting"
+labels[states.phase.PAUSED] = "paused"
+assert(labels[states.phase.STARTING] == "starting")
+free(labels)
+
+const lifecycle := enum { BELOW = -3 NEXT OFFSET = 255 AFTER }
+fn factory() -> lifecycle
+    return lifecycle.NEXT
+end
+assert(factory() == lifecycle.NEXT)
+print(lifecycle.BELOW, factory(), lifecycle.AFTER)

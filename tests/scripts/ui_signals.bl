@@ -1,0 +1,108 @@
+import ui
+
+captions := ["One", "Two"]
+root := ui.vbox([
+    ui.button("Apply", name = "apply"),
+    ui.checkbox("Enabled", name = "enabled"),
+    ui.optionbutton(captions, name = "mode"),
+    ui.slider(0, 10, name = "volume"),
+    ui.textbox("first", name = "editor")
+])
+free(captions)
+button := ui.find(root, "apply")
+check := ui.find(root, "enabled")
+mode := ui.find(root, "mode")
+volume := ui.find(root, "volume")
+editor := ui.find(root, "editor")
+calls := 0
+focus_calls := 0
+blur_calls := 0
+checked := false
+option := -1
+number_received := -1.0
+text_received := ""
+
+fn applied()
+    calls += 1
+    ui.set_value(check, true)
+end
+
+fn toggled(value : bool)
+    checked = value
+end
+
+fn chosen(value : int)
+    option = value
+end
+
+fn volume_changed(value : float)
+    number_received = value
+end
+
+fn edited(text : string)
+    text_received = text
+end
+
+fn selected()
+    focus_calls += 1
+end
+
+fn deselected()
+    blur_calls += 1
+end
+
+button.pressed.connect(applied)
+button.focused.connect(selected)
+button.blurred.connect(deselected)
+check.changed.connect(toggled)
+mode.changed.connect(chosen)
+volume.changed.connect(volume_changed)
+editor.changed.connect(edited)
+assert(button.pressed == button.pressed)
+ui.focus(button)
+assert(ui.focused() == button and focus_calls == 1)
+ui.focus(button)
+assert(focus_calls == 1)
+ui.activate(button)
+assert(calls == 1 and checked and ui.value(check) == true)
+ui.focus(check)
+assert(blur_calls == 1 and ui.focused() == check)
+ui.activate(check)
+assert(not checked)
+ui.activate(mode)
+assert(ui.text(mode) == "Two" and option == 1)
+ui.set_value(volume, 7.5)
+assert(number_received == 7.5)
+ui.set_value(editor, "مرحبا")
+assert(text_received == "مرحبا")
+ui.set_text(editor, "café")
+assert(text_received == "café" and ui.value(editor) == "café")
+ui.style(button, enabled = false)
+ui.activate(button)
+assert(calls == 1)
+try
+    ui.focus(button)
+    assert(false)
+catch message
+    assert(message == "ui.focus: only enabled and visible controls can receive focus")
+end
+try
+    ui.set_value(check, 42)
+    assert(false)
+catch message
+    assert(message == "ui.set_value: checkbox needs a boolean")
+end
+ui.focus()
+assert(ui.focused() == nil)
+free(root)
+
+temporary := ui.panel(ui.button("Dismiss", name = "dismiss"))
+dismiss := ui.find(temporary, "dismiss")
+fn close_menu()
+    free(temporary)
+end
+dismiss.pressed.connect(close_menu)
+ui.focus(dismiss)
+ui.activate(dismiss)
+assert(ui.focused() == nil)
+print("UI signals and focused lifetimes verified")

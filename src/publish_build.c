@@ -1,0 +1,627 @@
+#include "publish_build.h"
+#include "game_package.h"
+#include "paths.h"
+#include "platform.h"
+#include "program_image.h"
+#include "publish_files.h"
+#include "publish_target.h"
+#include "publish_platform.h"
+#include "wire.h"
+
+#include <errno.h>
+#include <monocypher.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "blit_notices.h"
+
+typedef struct {
+    const char *entry;
+    PublishTarget target;
+    bool xpack;
+} BuildOptions;
+
+typedef struct {
+    PublishManifest manifest;
+    PublishFiles files;
+    Program program;
+    Program stage;
+    Program check;
+    FileBytes image;
+    char *root;
+    char *entry;
+    char *config;
+    char *output;
+    Diagnostic diag;
+} Build;
+
+static int usage(FILE *out, int status)
+{
+    fputs("Usage: blit build [ENTRY.bl] [--target TARGET]\n"
+          "       blit build --xpack\n", out);
+    return status;
+}
+
+static bool fail_path(Build *build, Text path, const char *message)
+{
+    diagnostic_set(&build->diag, NULL, (Span){0}, "BL4101", "%.*s: %s", (int)path.length, path.data, message);
+    return false;
+}
+
+static bool fail(Build *build, const char *path, const char *message)
+{
+    return fail_path(build, text_from_cstr(path), message);
+}
+
+static bool project_open(Build *build, BuildOptions options)
+{
+    build->root = path_real(".", true);
+    if (!build->root) {
+        return fail(build, ".", "cannot resolve project directory");
+    }
+    const char *config = options.xpack ? "xpack.json" : "publish.json";
+    build->config = path_combine(build->root, text_from_cstr(config));
+    if (!build->config) {
+        return fail(build, build->root, "cannot allocate manifest path");
+    }
+    FileInfo info;
+    int error = file_info_nofollow(build->config, &info);
+    if (!error && info.kind != FILE_REGULAR) {
+        return fail(build, build->config, "manifest must be a regular file");
+    }
+    if (error && error != ENOENT) {
+        return fail(build, build->config, strerror(error));
+    }
+    if (options.entry) {
+        build->entry = path_real(options.entry, false);
+        if (!build->entry) {
+            return fail(build, options.entry, strerror(errno));
+        }
+        if (error == ENOENT) {
+            char *entry_root = path_directory(build->entry);
+            if (!entry_root) {
+                return fail(build, build->entry, "cannot determine project directory");
+            }
+            free(build->root);
+            free(build->config);
+            build->root = entry_root;
+            build->config = path_combine(build->root, text_from_cstr(config));
+            if (!build->config) {
+                return fail(build, build->root, "cannot allocate manifest path");
+            }
+            error = file_info_nofollow(build->config, &info);
+            if ((!error && info.kind != FILE_REGULAR) || (error && error != ENOENT)) {
+                return fail(build, build->config, "cannot read a regular manifest file");
+            }
+        }
+        if (!path_contains(build->root, build->entry)) {
+            return fail(build, build->entry, "entry must stay inside the configured project");
+        }
+    }
+    if (!publish_manifest_load(&build->manifest, build->config, path_basename(build->root), options.xpack,
+                               &build->diag)) {
+        return false;
+    }
+    if (!build->entry && build->manifest.entry.length) {
+        build->entry = publish_regular_path(build->root, build->manifest.entry);
+        if (!build->entry) {
+            return fail_path(build, build->manifest.entry, strerror(errno));
+        }
+    }
+    return true;
+}
+
+static bool compile_scene(Build *build, Text scene)
+{
+    char *file = publish_regular_path(build->root, scene);
+    if (!file) {
+        return fail_path(build, scene, strerror(errno));
+    }
+    free(file);
+    Module *entry = NULL;
+    if (!program_stage_scene(&build->stage, &build->program, &build->program.types, scene, &entry,
+                             &build->diag)) {
+        return false;
+    }
+    if (build->stage.root) {
+        program_commit_extension(&build->program, &build->stage);
+    }
+    return true;
+}
+
+static bool compile_project(Build *build)
+{
+    Program *program = &build->program;
+    PublishManifest *m = &build->manifest;
+    program->debug_info = m->debug;
+    if (!program_load(program, build->entry, build->root, &build->diag) ||
+        !program_compile(program, &build->diag)) {
+        return false;
+    }
+    for (size_t i = 0; i < build->files.scripts.count; ++i) {
+        if (!compile_scene(build, text_from_cstr(build->files.scripts.data[i]))) {
+            return false;
+        }
+    }
+    for (size_t i = 0; i < m->scripts.count; ++i) {
+        if (!compile_scene(build, m->scripts.data[i])) {
+            return false;
+        }
+    }
+    for (size_t i = 0; i < program->warnings.count; ++i) {
+        diagnostic_print(stderr, &program->warnings.data[i]);
+    }
+    return program_image_write(program, &build->image, &build->diag) &&
+           program_image_read(&build->check, &build->image, build->root, &build->diag);
+}
+
+static const char *add_asset(Archive *archive, const char *root, Text name, Text member)
+{
+    char *path = publish_regular_path(root, name);
+    if (!path) {
+        return strerror(errno);
+    }
+    FileStream input = {0};
+    int status = file_open(path, FILE_MODE_READ, &input);
+    free(path);
+    const char *error = status ? strerror(status) : archive_add_stream(archive, member, &input);
+    status = file_close(&input);
+    return error ? error : status ? strerror(status) : NULL;
+}
+
+static const char *write_manifest(Archive *archive, const PublishManifest *m, PublishTarget target)
+{
+    WireOutput metadata = {0};
+    wire_raw(&metadata, "{\"name\":");
+    wire_string(&metadata, m->name);
+    wire_raw(&metadata, ",\"id\":");
+    wire_string(&metadata, m->id);
+    wire_raw(&metadata, ",\"version\":");
+    wire_string(&metadata, m->version);
+    wire_raw(&metadata, ",\"author\":");
+    wire_string(&metadata, m->author);
+    wire_raw(&metadata, ",\"description\":");
+    wire_string(&metadata, m->description);
+    wire_raw(&metadata, ",\"target\":");
+    wire_cstr(&metadata, publish_target_name(target));
+    wire_raw(&metadata, ",\"mode\":");
+    wire_cstr(&metadata, m->debug ? "debug" : "release");
+    if (m->icon.length) {
+        wire_raw(&metadata, ",\"icon\":\".blit/icon\"");
+    }
+    wire_raw(&metadata, "}\n");
+    Text json = metadata.builder.string ? string_text(metadata.builder.string) : (Text){0};
+    const char *error = metadata.failed ? "cannot encode game metadata" :
+                        archive_add(archive, text_from_cstr(BLIT_GAME_MANIFEST),
+                                    (const uint8_t *)json.data, json.length);
+    string_builder_destroy(&metadata.builder);
+    return error;
+}
+
+static bool write_pack(Build *build, const char *path, PublishTarget target, bool xpack,
+                       const uint8_t *notices, size_t notice_size)
+{
+    Archive *archive = NULL;
+    PublishManifest *m = &build->manifest;
+    uint8_t key[ARCHIVE_KEY_LENGTH] = {0};
+    const char *error = m->encryption ? game_package_key(key) : NULL;
+    if (!error) {
+        error = archive_create(path, m->compression ? COMPRESSION_ZSTD : COMPRESSION_STORE, 0, true,
+                               m->encryption ? key : NULL, &archive);
+    }
+    crypto_wipe(key, sizeof key);
+    if (!error && build->image.count) {
+        error = archive_add(archive, text_from_cstr(BLIT_GAME_PROGRAM), build->image.data, build->image.count);
+    }
+    if (!error) {
+        error = archive_add(archive, text_from_cstr(BLIT_GAME_NOTICES),
+                            notices, notice_size);
+    }
+    if (!error) {
+        error = xpack ? archive_add(archive, text_from_cstr(BLIT_XPACK_MANIFEST), m->bytes.data, m->bytes.count) :
+                write_manifest(archive, m, target);
+    }
+    if (!error && m->icon.length) {
+        error = add_asset(archive, build->root, m->icon, text_from_cstr(".blit/icon"));
+    }
+    for (size_t i = 0; !error && i < build->files.assets.count; ++i) {
+        Text member = text_from_cstr(build->files.assets.data[i]);
+        error = add_asset(archive, build->root, member, member);
+        if (error) {
+            fail_path(build, member, error);
+        }
+    }
+    if (!error) {
+        error = archive_finish(archive);
+    }
+    archive_release(archive);
+    return !error || fail(build, path, error);
+}
+
+static char *reserve_output(Build *build, const char *format)
+{
+    Text id = build->manifest.id, version = build->manifest.version;
+    char basename[360];
+    int written = snprintf(basename, sizeof basename, "%.*s-%.*s-%s-%s",
+                           (int)id.length, id.data, (int)version.length, version.data,
+                           format, build->manifest.debug ? "debug" : "release");
+    if (written < 0 || (size_t)written >= sizeof basename) {
+        fail(build, build->output, "artifact directory name is too long");
+        return NULL;
+    }
+    for (unsigned attempt = 1; attempt <= 1000; ++attempt) {
+        char name[380];
+        if (attempt == 1) {
+            snprintf(name, sizeof name, "%s", basename);
+        } else {
+            snprintf(name, sizeof name, "%s-%u", basename, attempt);
+        }
+        char *path = path_combine(build->output, text_from_cstr(name));
+        int error = path ? file_mkdir_new(path) : ENOMEM;
+        if (!error) {
+            return path;
+        }
+        free(path);
+        if (error != EEXIST) {
+            fail(build, build->output, strerror(error));
+            return NULL;
+        }
+    }
+    fail(build, build->output, "cannot reserve a new artifact directory");
+    return NULL;
+}
+
+static bool combine_notices(const RuntimeBundle *runtime, FileBytes *result)
+{
+    size_t length = sizeof blit_license_notices + runtime->notices.count;
+    uint8_t *buffer = malloc(length);
+    if (!buffer) {
+        return false;
+    }
+    memcpy(buffer, blit_license_notices, sizeof blit_license_notices);
+    if (runtime->notices.count) {
+        memcpy(buffer + sizeof blit_license_notices, runtime->notices.data, runtime->notices.count);
+    }
+    *result = (FileBytes){buffer, length, length};
+    return true;
+}
+
+static bool ship_libraries(Build *build, const RuntimeBundle *runtime, const char *directory, const char *location,
+                           char **lib_directory)
+{
+    if (!runtime->libraries.count) {
+        return true;
+    }
+    *lib_directory = path_combine(directory, text_from_cstr(location));
+    char *source = path_combine(runtime->root, text_from_cstr("lib"));
+    int error = !source || !*lib_directory ? ENOMEM : !*location ? 0 : file_mkdir_new(*lib_directory);
+    for (size_t i = 0; !error && i < runtime->libraries.count; ++i) {
+        Text name = text_from_cstr(runtime->libraries.data[i]);
+        char *from = path_combine(source, name), *to = path_combine(*lib_directory, name);
+        FileStream input;
+        error = from && to ? file_open(from, FILE_MODE_READ, &input) : ENOMEM;
+        if (!error) {
+            error = file_copy(&input, to);
+        }
+        free(from);
+        free(to);
+    }
+    free(source);
+    return !error || fail(build, directory, strerror(error));
+}
+
+static void discard_libraries(const RuntimeBundle *runtime, const char *directory, bool remove_directory)
+{
+    if (!directory) {
+        return;
+    }
+    for (size_t i = 0; i < runtime->libraries.count; ++i) {
+        char *item = path_combine(directory, text_from_cstr(runtime->libraries.data[i]));
+        if (item) {
+            file_remove(item);
+        }
+        free(item);
+    }
+    if (remove_directory) {
+        file_remove(directory);
+    }
+}
+
+static bool deliver_macos(Build *build, const RuntimeBundle *runtime)
+{
+    char *output = reserve_output(build, publish_target_name(PUBLISH_MACOS_UNIVERSAL));
+    if (!output) {
+        return false;
+    }
+    PublishManifest *m = &build->manifest;
+    char app[110], exe[110], sidecar[120];
+    snprintf(app, sizeof app, "%.*s.app", (int)m->id.length, m->id.data);
+    snprintf(exe, sizeof exe, "game-%.*s", (int)m->id.length, m->id.data);
+    snprintf(sidecar, sizeof sidecar, "%s.blpk", app);
+    enum { APP, CONTENTS, MACOS, RESOURCES, PLAYER, PLIST, ICON, DESCRIPTOR, NOTICES, PACK, PATHS };
+    char *paths[PATHS] = {0};
+    const char *names[] = {app, "Contents", "MacOS", "Resources", exe, "Info.plist",
+                           "AppIcon.icns", "BlitGame", "LICENSES.txt", m->embedded ? "game.blpk" : sidecar};
+    int parents[] = {-1, APP, CONTENTS, CONTENTS, MACOS, CONTENTS, RESOURCES, RESOURCES, RESOURCES,
+                     m->embedded ? RESOURCES : -1};
+    const char *error = NULL;
+    for (size_t i = 0; !error && i < PATHS; ++i) {
+        int parent = parents[i];
+        paths[i] = path_combine(parent < 0 ? output : paths[parent], text_from_cstr(names[i]));
+        int status = !paths[i] ? ENOMEM : i <= RESOURCES ? file_mkdir_new(paths[i]) : 0;
+        if (status) {
+            error = strerror(status);
+        }
+    }
+    FileBytes notices = {0};
+    char *libraries = NULL;
+    if (!error && !combine_notices(runtime, &notices)) {
+        error = "cannot allocate app notices";
+    }
+    if (!error && (!ship_libraries(build, runtime, paths[CONTENTS], "Frameworks", &libraries) ||
+                   !write_pack(build, paths[PACK], PUBLISH_MACOS_UNIVERSAL, false, notices.data, notices.count))) {
+        error = "cannot write app content";
+    }
+    if (!error) {
+        int status = file_replace_bytes(paths[NOTICES], notices.data, notices.count);
+        error = status ? strerror(status) : NULL;
+    }
+    if (!error) {
+        error = publish_macos_metadata(m, exe, paths[PLIST], paths[ICON], build->root);
+    }
+    if (!error) {
+        error = game_package_bundle_info(paths[PACK], paths[DESCRIPTOR], m->embedded, m->encryption);
+    }
+    if (!error) {
+        error = publish_copy_executable(runtime->player, paths[PLAYER]);
+    }
+    if (error) {
+        fail(build, output, error);
+        discard_libraries(runtime, libraries, true);
+        for (size_t i = PATHS; i > 0; --i) {
+            if (paths[i - 1]) {
+                file_remove(paths[i - 1]);
+            }
+        }
+        file_remove(output);
+    } else {
+        puts(paths[APP]);
+    }
+    for (size_t i = 0; i < PATHS; ++i) {
+        free(paths[i]);
+    }
+    free(libraries);
+    free(notices.data);
+    free(output);
+    return error == NULL;
+}
+
+static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *runtime)
+{
+    if (target == PUBLISH_MACOS_UNIVERSAL) {
+        return deliver_macos(build, runtime);
+    }
+    char *directory = reserve_output(build, publish_target_name(target));
+    if (!directory) {
+        return false;
+    }
+    bool windows = target == PUBLISH_WINDOWS_X64 || target == PUBLISH_WINDOWS_ARM64;
+    char filename[110], sidecar[120], desktop_name[110], icon_name[110];
+    snprintf(filename, sizeof filename, "game-%.*s%s", (int)build->manifest.id.length,
+             build->manifest.id.data, windows ? ".exe" : "");
+    snprintf(sidecar, sizeof sidecar, "%s.blpk", filename);
+    snprintf(desktop_name, sizeof desktop_name, "%.*s.desktop", (int)build->manifest.id.length, build->manifest.id.data);
+    snprintf(icon_name, sizeof icon_name, "%.*s.png", (int)build->manifest.id.length, build->manifest.id.data);
+    char *desktop = windows ? NULL : path_combine(directory, text_from_cstr(desktop_name));
+    char *icon = windows ? NULL : path_combine(directory, text_from_cstr(icon_name));
+    char *launcher = path_combine(directory, text_from_cstr(filename));
+    char *win_template = windows ? path_combine(directory, text_from_cstr(".blit-resource-player.exe")) : NULL;
+    char *pack = path_combine(directory, text_from_cstr(sidecar));
+    char *notices = path_combine(directory, text_from_cstr("LICENSES.txt"));
+    FileBytes combined = {0};
+    bool ok = launcher && pack && notices && (windows ? win_template != NULL : desktop && icon) &&
+              combine_notices(runtime, &combined);
+    char *library_dir = NULL;
+    if (!ok) {
+        fail(build, directory, "cannot allocate artifact paths");
+    }
+    if (ok) {
+        ok = ship_libraries(build, runtime, directory, windows ? "" : "lib", &library_dir) &&
+             write_pack(build, pack, target, false, combined.data, combined.count);
+    }
+    if (ok) {
+        int error = file_replace_bytes(notices, combined.data, combined.count);
+        ok = !error || fail(build, notices, strerror(error));
+    }
+    if (ok && !windows) {
+        const char *error = publish_linux_metadata(&build->manifest, filename, desktop, icon, build->root);
+        ok = !error || fail(build, directory, error);
+    }
+    if (ok && windows) {
+        const char *error = publish_windows_resources(&build->manifest, runtime->player, win_template,
+                                                      filename, build->root);
+        ok = !error || fail(build, directory, error);
+    }
+    if (ok) {
+        const char *error = game_package_launch(windows ? win_template : runtime->player, pack, launcher,
+                                                build->manifest.embedded,
+                                                build->manifest.encryption);
+        ok = !error || fail(build, launcher, error);
+    }
+    if (win_template) {
+        int error = file_remove(win_template);
+        if (ok && error) {
+            ok = fail(build, win_template, strerror(error));
+        }
+    }
+    if (ok && build->manifest.embedded) {
+        int error = file_remove(pack);
+        ok = !error || fail(build, pack, strerror(error));
+    }
+    if (ok) {
+        puts(launcher);
+    } else {
+        if (launcher) {
+            file_remove(launcher);
+        }
+        if (pack) {
+            file_remove(pack);
+        }
+        if (notices) {
+            file_remove(notices);
+        }
+        if (desktop) {
+            file_remove(desktop);
+        }
+        if (icon) {
+            file_remove(icon);
+        }
+        discard_libraries(runtime, library_dir, !windows);
+        file_remove(directory);
+    }
+    free(library_dir);
+    free(win_template);
+    free(icon);
+    free(desktop);
+    free(combined.data);
+    free(launcher);
+    free(pack);
+    free(notices);
+    free(directory);
+    return ok;
+}
+
+static void build_destroy(Build *build)
+{
+    program_destroy(&build->check);
+    program_destroy(&build->stage);
+    program_destroy(&build->program);
+    file_names_destroy(&build->files.assets);
+    file_names_destroy(&build->files.scripts);
+    publish_manifest_destroy(&build->manifest);
+    free(build->image.data);
+    free(build->output);
+    free(build->entry);
+    free(build->config);
+    free(build->root);
+}
+
+static bool output_directory(Build *build)
+{
+    int error = publish_output_path(build->root, build->manifest.output, &build->output);
+    return !error || fail_path(build, build->manifest.output, strerror(error));
+}
+
+static bool build_xpack(Build *build, BuildOptions options)
+{
+    if (!project_open(build, options) ||
+        !publish_files_collect(build->root, &build->manifest, &build->files, &build->diag)) {
+        return false;
+    }
+    PublishManifest *manifest = &build->manifest;
+    if (!build->entry && (manifest->scripts.count || build->files.scripts.count)) {
+        Text entry = manifest->scripts.count ? manifest->scripts.data[0] :
+                     text_from_cstr(build->files.scripts.data[0]);
+        build->entry = publish_regular_path(build->root, entry);
+        if (!build->entry) {
+            return fail_path(build, entry, strerror(errno));
+        }
+    }
+    if ((build->entry && !compile_project(build)) || !output_directory(build)) {
+        return false;
+    }
+    char *directory = reserve_output(build, "xpack");
+    if (!directory) {
+        return false;
+    }
+    char name[110];
+    snprintf(name, sizeof name, "pack-%.*s.xpack", (int)manifest->id.length, manifest->id.data);
+    char *path = path_combine(directory, text_from_cstr(name));
+    bool ok = path ? write_pack(build, path, PUBLISH_TARGET_COUNT, true, blit_license_notices, sizeof blit_license_notices) :
+              fail(build, directory, "cannot allocate XPack path");
+    if (ok) {
+        puts(path);
+    } else {
+        if (path) {
+            file_remove(path);
+        }
+        file_remove(directory);
+    }
+    free(path);
+    free(directory);
+    return ok;
+}
+
+static bool build_game(Build *build, BuildOptions options)
+{
+    if (!project_open(build, options)) {
+        return false;
+    }
+    unsigned targets = build->manifest.targets;
+    if (options.target != PUBLISH_TARGET_COUNT) {
+        targets = 1u << options.target;
+    }
+    if (!targets) {
+        PublishTarget host = publish_host_target();
+        if (host == PUBLISH_TARGET_COUNT) {
+            return fail(build, build->root, "select a supported target with --target");
+        }
+        targets = 1u << host;
+    }
+    RuntimeBundle runtimes[PUBLISH_TARGET_COUNT] = {0};
+    bool ok = true;
+    for (PublishTarget target = 0; ok && target < PUBLISH_TARGET_COUNT; ++target) {
+        if (targets & (1u << target)) {
+            ok = runtime_bundle_find(target, build->manifest.console, &runtimes[target], &build->diag);
+        }
+    }
+    if (ok) {
+        ok = publish_files_collect(build->root, &build->manifest, &build->files, &build->diag) &&
+             compile_project(build);
+    }
+    if (ok) {
+        ok = output_directory(build);
+    }
+    for (PublishTarget target = 0; ok && target < PUBLISH_TARGET_COUNT; ++target) {
+        if (runtimes[target].player) {
+            ok = deliver(build, target, &runtimes[target]);
+        }
+    }
+    for (size_t i = 0; i < PUBLISH_TARGET_COUNT; ++i) {
+        runtime_bundle_destroy(&runtimes[i]);
+    }
+    return ok;
+}
+
+int publish_build(int argc, char **argv)
+{
+    BuildOptions options = {.target = PUBLISH_TARGET_COUNT};
+    for (int i = 0; i < argc; ++i) {
+        const char *arg = argv[i];
+        if (strcmp(arg, "--help") == 0) {
+            return usage(stdout, EXIT_SUCCESS);
+        }
+        if (strcmp(arg, "--xpack") == 0 && !options.xpack) {
+            options.xpack = true;
+        } else if (strcmp(arg, "--target") == 0 && options.target == PUBLISH_TARGET_COUNT && i + 1 < argc) {
+            options.target = publish_target_parse(text_from_cstr(argv[++i]));
+            if (options.target == PUBLISH_TARGET_COUNT) {
+                fprintf(stderr, "error[BL4101]: unknown publishing target '%s'\n", argv[i]);
+                return 2;
+            }
+        } else if (arg[0] != '-' && !options.entry) {
+            options.entry = arg;
+        } else {
+            return usage(stderr, 2);
+        }
+    }
+    if (options.xpack && (options.entry || options.target != PUBLISH_TARGET_COUNT)) {
+        fputs("error[BL4101]: XPack code uses the manifest entry and portable bytecode\n", stderr);
+        return 2;
+    }
+    Build build = {0};
+    bool ok = options.xpack ? build_xpack(&build, options) : build_game(&build, options);
+    diagnostic_print(stderr, &build.diag);
+    build_destroy(&build);
+    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}

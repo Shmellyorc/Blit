@@ -1,0 +1,17 @@
+// Run with blit examples/foundation.bl.
+import math
+
+const turns := 5
+
+fn points(round : number, bonus : number) -> number
+    if round % 2 == 0 then return round + bonus
+    else return round end
+end
+
+score := 0
+for round in turns then
+    score += points(bonus = 2, round = round)
+end
+
+print("Score", score)
+print("Whole points per turn", math.div(score, turns))

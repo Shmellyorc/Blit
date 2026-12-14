@@ -1,0 +1,127 @@
+import fs
+import net
+import system
+import time
+import rules
+
+players := []
+serial := 0
+completed := 0
+winner := 0
+host : any = nil
+
+fn player_for(peer : net_peer) -> any
+    for player in players then
+        if player.peer == peer then return player end
+    end
+    return nil
+end
+
+fn announce()
+    scores := []
+    for player in players then
+        add(scores, {id := player.id, x := player.x, y := player.y, score := player.score, carrying := player.carrying})
+    end
+    state := {kind := "state", roster := scores, winner := winner}
+    for player in players then
+        if net.alive(player.peer) then
+            try
+                net.send(player.peer, state)
+            catch message
+                net.disconnect(player.peer, immediate = true)
+                removed := remove(players, value = player)
+                free(removed)
+            end
+        end
+    end
+    free(state)
+end
+
+fn joined(peer : net_peer, hello : int)
+    if hello != rules.protocol() then
+        net.disconnect(peer, reason = 2, immediate = true)
+        return
+    end
+    serial += 1
+    start := rules.spawn(serial)
+    player := {peer := peer, id := serial, x := start.x, y := start.y, score := 0, carrying := false}
+    add(players, player)
+    welcome := {kind := "welcome", id := serial}
+    net.send(peer, welcome)
+    free(welcome)
+    announce()
+end
+
+fn left(peer : net_peer, reason : int)
+    player := player_for(peer)
+    if player != nil then
+        removed := remove(players, value = player)
+        free(removed)
+        announce()
+    end
+end
+
+fn handle_move(peer : net_peer, channel : int, message : any, reliable : bool)
+    if winner != 0 or channel != 0 or not reliable or type(message) != "dict[string, any]" then return end
+    if message.kind != "move" or type(message.dx) != "number" or type(message.dy) != "number" then return end
+    dx := message.dx
+    dy := message.dy
+    if not ((dx == -1 or dx == 1) and dy == 0) and not ((dy == -1 or dy == 1) and dx == 0) then return end
+    player := player_for(peer)
+    if player == nil then return end
+    x := player.x + dx
+    y := player.y + dy
+    if rules.blocked(x, y) then
+        announce()
+        return
+    end
+    player.x = x
+    player.y = y
+    position := vec2(x, y)
+    if not player.carrying and position == rules.charge(player.id) then
+        player.carrying = true
+    else if player.carrying and position == rules.relay() then
+        player.carrying = false
+        player.score += 1
+        if player.score == 1 then completed += 1 end
+        if player.score == 3 then winner = player.id end
+    end
+    announce()
+end
+
+fn listen()
+    argv := system.arguments()
+    port := 47018
+    if count(argv) > 0 then port = convert(argv[0], "int") end
+    address := "127.0.0.1"
+    if count(argv) > 1 and argv[1] != "--verify" then address = argv[1] end
+    verify_at := find(argv, "--verify")
+    verify := verify_at != nil
+    ready_file := ""
+    if verify_at != nil and verify_at + 1 < count(argv) then
+        ready_file = argv[verify_at + 1]
+    end
+    free(argv)
+    host = net.server(port, address, peers = 8, channels = 2)
+    join_signal := net.connected(host)
+    left_signal := net.disconnected(host)
+    moves := net.received(host)
+    join_signal.connect(joined)
+    left_signal.connect(left)
+    moves.connect(handle_move)
+    bound := net.port(host)
+    print("relay server ready {bound}")
+    if ready_file != "" then
+        fs.write_text(ready_file, "{bound}\n")
+    end
+    for not (verify and completed >= 2 and count(players) == 0) then
+        net.poll(host, timeout = 0.01)
+        await time.wait(0.002, unscaled = true)
+        if verify then assert(time.unscaled_elapsed() < 10, "relay match timed out") end
+    end
+    free(host)
+    free(players)
+    print("relay server verified two deliveries")
+end
+
+await listen()

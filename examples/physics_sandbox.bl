@@ -1,0 +1,82 @@
+import draw
+import math
+import physics
+import system
+import time
+import window
+
+world := physics.world()
+ground := physics.create(physics.body.STATIC, vec2(160, 183), world)
+left_wall := physics.create(physics.body.STATIC, vec2(0, 90), world)
+right_wall := physics.create(physics.body.STATIC, vec2(320, 90), world)
+ledge := physics.create(physics.body.STATIC, vec2(77, 99), world)
+moving := physics.create(physics.body.KINEMATIC, vec2(199, 119), world)
+actor := physics.create(physics.body.CHARACTER, vec2(36, 60), world)
+objects : array[physics_body] = []
+smoke := false
+frames := 0
+
+fn enter()
+    args := system.arguments()
+    smoke = count(args) > 0 and args[0] == "--smoke"
+    free(args)
+    physics.add_rect(ground, vec2(330, 22))
+    physics.add_rect(left_wall, vec2(12, 196))
+    physics.add_rect(right_wall, vec2(12, 196))
+    physics.add_rect(ledge, vec2(110, 6))
+    physics.one_way(ledge)
+    physics.add_rect(moving, vec2(73, 7), friction = 0.9)
+    physics.add_capsule(actor, vec2(0, -6), vec2(0, 6), 5)
+    for i in 14 then
+        body := physics.create(physics.body.DYNAMIC, vec2(115 + 10 * i, 39 - i % 4 * 8), world, rotation = i * 17)
+        if i % 2 == 0 then
+            physics.add_circle(body, 5, bounce = 0.25)
+        else
+            physics.add_rect(body, vec2(12, 9), friction = 0.55)
+        end
+        add(objects, body)
+    end
+    window.create(800, 450, "Blit physics sandbox", logical_width = 320, logical_height = 180)
+    window.set_fps_cap(60)
+end
+
+fn fixed_update(dt : float)
+    seconds := time.elapsed()
+    physics.set_velocity(moving, vec2(31 * math.cos(seconds * 66), 0))
+    center := physics.position(actor)
+    target := vec2(100 + 42 * math.sin(seconds * 107), 50 + 26 * math.cos(seconds * 183))
+    if not smoke then target = window.mouse() end
+    move := vec2(math.clamp(target.x - center.x, -90 * dt, 90 * dt),
+                 math.clamp(target.y - center.y, -130 * dt, 130 * dt))
+    state := physics.move_and_slide(actor, move)
+    free(state)
+end
+
+fn update(dt : float)
+    frames += 1
+    if smoke and frames >= 120 then
+        assert(physics.position(objects[0]).y > 75)
+        window.close()
+        print("physics sandbox verified")
+    end
+end
+
+fn draw()
+    draw.clear(#1c1c34)
+    physics.debug_draw(world)
+    center := physics.position(actor)
+    draw.circle(center, 3, #ffe2ad)
+    draw.text("Physics sandbox", vec2(12, 9), #ffe2ad, size = 15)
+    draw.text("Move the capsule with the pointer", vec2(12, 27), #bfbbd9, size = 10)
+end
+
+fn exit()
+    free(objects)
+    free(actor)
+    free(moving)
+    free(ledge)
+    free(right_wall)
+    free(left_wall)
+    free(ground)
+    free(world)
+end

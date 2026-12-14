@@ -1,0 +1,19 @@
+{
+  "type": "map",
+  "orientation": "isometric",
+  "infinite": true,
+  "width": 0,
+  "height": 0,
+  "tilewidth": 4,
+  "tileheight": 2,
+  "tilesets": [
+    {"firstgid": 5, "tilewidth": 4, "tileheight": 4, "tiles": [{"id": 7, "image": "art/blue.png"}]},
+    {"firstgid": 1, "source": "tiles/colors.tsj"}
+  ],
+  "layers": [
+    {"name": "Isometric", "type": "tilelayer", "width": 0, "height": 0, "chunks": [
+      {"x": -33, "y": -2, "width": 2, "height": 1, "data": [268435468, 536870913]},
+      {"x": 1024, "y": 100, "width": 1, "height": 1, "data": [12]}
+    ]}
+  ]
+}

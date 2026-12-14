@@ -1,0 +1,59 @@
+import scene
+import "scenes/shared.bl"
+
+assert(scene.current() == nil)
+try
+    scene.add("scenes/wrong.bl")
+    assert(false)
+catch message
+    assert(count(message) > 75)
+end
+first := scene.add("scenes/worker.bl", layer = 16)
+second := scene.add("scenes/worker.bl", layer = -4)
+third := scene.add("scenes/worker.bl", layer = 16)
+assert(first != second and second != third and scene.alive(first))
+assert(shared.history() == "")
+scene.flush()
+assert(shared.history() == "module E1 E2 E3 ")
+assert(shared.last_scene() == third)
+stale_call := shared.last_callback()
+shared.reset_history()
+scene.fixed_update(0.125)
+scene.update(0.25)
+scene.draw()
+assert(shared.history() == "F1 F2 F3 U1-41 U2-41 U3-41 D1 D2 D3 ")
+shared.reset_history()
+
+scene.configure(second, active = false, layer = -20)
+scene.configure(third, visible = false)
+scene.update(0.25)
+scene.draw()
+notices := shared.events()
+notices.emit(6)
+assert(shared.history() == "P1 U2-42 U3-42 D1 D2 N2-48 S6 N3-48 S6 ")
+shared.reset_history()
+scene.configure(second, active = true)
+assert(scene.remove(third) and not scene.alive(third) and not scene.remove(third))
+tracked := shared.tracked_values()
+for value in tracked then
+    assert(value == 3)
+    scene.flush()
+    assert(shared.history() == "R1 C3 ")
+end
+scene.flush()
+assert(shared.history() == "R1 C3 X3 ")
+try
+    stale_call(5)
+    assert(false)
+catch message
+    assert(message == "function belongs to a removed scene")
+end
+shared.reset_history()
+notices.emit(2)
+assert(shared.history() == "N1-43 S2 N2-50 S2 ")
+shared.reset_history()
+scene.clear()
+scene.flush()
+assert(shared.history() == "C1 X1 C2 X2 ")
+assert(not scene.alive(first) and not scene.alive(second))
+print("layered scene instances and teardown verified")

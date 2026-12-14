@@ -1,0 +1,60 @@
+import canvas
+import image
+import draw
+import system
+import window
+
+first : canvas = canvas.create(12, 10, linear = true)
+assert(not window.is_open() and canvas.size(first) == vec2(12, 10))
+transparent := canvas.to_image(first)
+assert(image.get_pixel(transparent, 3, 4) == #00000000)
+free(transparent)
+draw.target(first)
+draw.clear(#ff007700)
+draw.rect(rect(1, 1, 4, 5), #ff0000)
+try
+    draw.blit(first, vec2(0, 0))
+    assert(false, "feedback must fail")
+catch message
+    assert(message == "draw.blit: cannot sample the active drawing target")
+end
+second := canvas.create(8, 6)
+draw.target(second)
+draw.clear(#0000ff)
+canvas.set_filter(first, false)
+draw.blit(first, vec2(1, 0))
+result := canvas.to_image(second)
+assert(image.get_pixel(result, 2, 2) == #ff0000)
+assert(image.get_pixel(result, 0, 0) == #0000ff)
+free(result)
+
+window.create(84, 64, logical_width = 16, logical_height = 12, hidden = true)
+draw.target(nil)
+draw.clear(#113355)
+draw.blit(second, vec2(0, 0))
+screen := system.screenshot()
+assert(image.size(screen) == vec2(16, 12))
+assert(image.get_pixel(screen, 2, 2) == #ff0000 and image.get_pixel(screen, 13, 10) == #113355)
+free(screen)
+draw.target(second)
+draw.pixel(vec2(6, 4), #321abc)
+window.close()
+assert(not window.is_open())
+without_window := canvas.to_image(second)
+assert(image.get_pixel(without_window, 6, 4) == #321abc)
+free(without_window)
+canvas.resize(second, 3, 2)
+assert(canvas.size(second) == vec2(3, 2))
+resized := canvas.to_image(second)
+assert(image.size(resized) == vec2(3, 2) and image.get_pixel(resized, 2, 1) == #00000000)
+free(resized)
+draw.pixel(vec2(1, 1), #123456)
+free(second)
+try
+    draw.clear(#123456)
+    assert(false, "freeing the selected target must return drawing to the screen")
+catch message
+    assert(message == "draw.clear: no window is open")
+end
+free(first)
+print("graphics_canvases verified")

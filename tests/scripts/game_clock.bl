@@ -1,0 +1,46 @@
+import time
+
+fn close(a : number, b : number) -> bool
+    return a >= b - 0.000000004 and a <= b + 0.000000004
+end
+
+assert(time.ticks() == 0 and time.fps() == 0 and time.delta() == 0)
+assert(time.elapsed() == 0 and time.unscaled_elapsed() == 0 and time.scale() == 1)
+time.set_scale(2)
+await time.wait(1)
+assert(time.ticks() == 1 and time.fps() == 2)
+assert(time.delta() == 1 and time.unscaled_delta() == 0.5)
+assert(time.elapsed() == 1 and time.unscaled_elapsed() == 0.5)
+
+time.set_scale(0)
+await time.wait(0.25, unscaled = true)
+assert(time.delta() == 0 and time.unscaled_delta() == 0.25)
+assert(time.elapsed() == 1 and time.unscaled_elapsed() == 0.75)
+await time.wait(0)
+await time.frame
+assert(time.ticks() == 4)
+assert(close(time.unscaled_delta(), 0.016666667) and time.delta() == 0)
+assert(time.fps() > 59 and time.fps() <= 60)
+
+signal ready
+measured := 0.0
+base := time.unscaled_elapsed()
+time.set_scale(1)
+fn waiting()
+    await time.wait(2)
+    measured = time.unscaled_elapsed() - base
+    ready.emit()
+end
+fn change_rate()
+    await time.wait(0.5, unscaled = true)
+    time.set_scale(0)
+    await time.wait(1, unscaled = true)
+    time.set_scale(3)
+end
+waiting()
+change_rate()
+await ready
+assert(close(measured, 2.0))
+assert(close(time.elapsed(), 3.0))
+assert(time.scale() == 3)
+print("game clock verified")

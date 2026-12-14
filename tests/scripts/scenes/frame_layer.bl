@@ -1,0 +1,35 @@
+import draw
+import input
+import scene
+import "shared.bl"
+
+id := shared.token()
+
+fn fixed_update(dt : float)
+    assert(dt > 0.016 and dt < 0.017)
+    shared.record("F{id}")
+end
+
+fn update(dt : float)
+    assert(not input.key_pressed("Space"))
+    assert(input.mouse_position() == vec2(0, 0))
+    assert(not input.gamepad_pressed(9, "south"))
+    shared.record("U{id}")
+end
+
+fn draw()
+    if id == 1 then
+        draw.clear(#263ec2)
+    else
+        draw.rect(rect(2, 2, 10, 10), #ee7542)
+    end
+    shared.record("D{id}")
+end
+
+fn pause()
+    shared.record("P{id}")
+end
+
+fn exit()
+    shared.record("X{id}")
+end

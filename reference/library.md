@@ -1,0 +1,1451 @@
+# Blit library reference
+
+## Window and drawing surface
+
+`import window` · `import draw`
+
+One primary window belongs to each running program. SDL video and its GPU device
+initialize when the first window is created. Window APIs raise a runtime error
+if they require an open window. The logical drawing surface starts transparent.
+
+| Function | Behavior |
+| --- | --- |
+| `window.create(width : int, height : int, title = "Blit", logical_width = width, logical_height = height, mode = "fit", hidden = false, resizable = true, high_dpi = true, vsync = true) -> void` | Opens the window and creates its logical surface. Logical dimensions are positive and limited to 16,384 per axis, subject to the GPU's limits. |
+| `window.is_open() -> bool`, `window.close() -> void` | Query or close the window. Closing an absent window is allowed. |
+| `window.poll() -> bool` | Processes native events in a manual loop and returns whether the window is open. During automatic frames it returns the current window state. |
+| `window.present() -> void` | Submits and displays the logical surface in a manual loop. The automatic loop presents after `draw()`. |
+| `window.size() -> vec2`, `window.pixel_size() -> vec2`, `window.logical_size() -> vec2` | Report OS window units, physical drawable pixels and logical surface pixels, respectively. |
+| `window.viewport() -> rect` | Returns the logical surface rectangle in drawable pixels, including any area clipped by the OS window. |
+| `window.set_viewport(width : int, height : int, mode = "fit") -> void` | Sets the logical dimensions and mode. A size change creates a new transparent logical surface. |
+| `window.to_logical(position : vec2) -> vec2`, `window.to_pixels(position : vec2) -> vec2` | Convert between drawable pixels and logical units. Positions outside the logical surface are preserved. |
+| `window.contains(position : vec2) -> bool` | Tests whether a drawable pixel position lies in the visible logical surface. The right and bottom edges are excluded. |
+| `window.mouse() -> vec2` | Converts the native pointer position from OS units to logical units using the current window and viewport. |
+| `window.resize(width : int, height : int) -> void` | Requests a new client size in OS units. Some window managers apply it asynchronously. |
+| `window.set_minimum_size(width : int, height : int) -> void`, `window.set_maximum_size(width : int, height : int) -> void` | Set client size constraints in OS units. Zero clears the limit on that axis. |
+| `window.set_title(title : string) -> void` | Sets the UTF-8 title. Embedded zero bytes are invalid. |
+| `window.set_icon(image : image) -> void` | Copies the image into the native window icon. Availability depends on the window system. |
+| `window.set_fullscreen(enabled : bool) -> void`, `window.set_borderless(enabled : bool) -> void` | Toggle desktop fullscreen or window decorations. |
+| `window.monitor() -> int`, `window.set_monitor(index : int) -> void` | Query or request a move to a zero-based monitor from the current native display list. Moving requires operating-system support. |
+| `window.set_vsync(enabled : bool) -> void`, `window.set_fps_cap(fps : float) -> void` | Control display synchronization and the frame cap. Disable the cap with zero, or set it from 1 to 1,000. Disabling VSync requires a supported unsynchronized or mailbox mode. |
+| `window.set_letterbox(color : color) -> void` | Sets the color behind the logical drawing surface. Defaults to opaque black. |
+| `draw.clear(color : color) -> void` | Replaces the contents of the selected drawing target with the given color. |
+| `draw.pixel(position : vec2, color : color) -> void` | Fills the logical pixel containing the position. |
+| `draw.line(start : vec2, finish : vec2, color : color, width = 1) -> void` | Draws a centered line of the given logical width with flat ends. Coincident endpoints draw a square. |
+| `draw.rect(bounds : rect, color : color, filled = true, thickness = 1) -> void` | Draws a filled rectangle or an inward outline. |
+| `draw.triangle(a : vec2, b : vec2, c : vec2, color : color, filled = true, thickness = 1) -> void` | Draws a filled triangle or an inward outline. Collinear points have no area. |
+| `draw.circle(center : vec2, radius : float, color : color, filled = true, thickness = 1) -> void` | Draws a filled circle or an inward outline. Zero radius has no area. |
+| `draw.blit(source, position : vec2, region : rect, scale = vec2(1, 1), rotation = 0, origin = vec2(0, 0), tint = #ffffffff, linear : bool) -> void` | Draws an image or canvas, with optional scaling, clockwise rotation in degrees, tint and filtering. Omit the region to draw the entire source. The origin is a pivot in region-local pixels and maps to position. A negative scale mirrors that axis. The default filter is nearest on images and the canvas filter on canvases. |
+| `draw.target(target) -> void` | Selects a canvas as the drawing target. Pass nil to draw to the logical window surface. |
+
+Coordinates, widths, radii and thicknesses use logical pixels. Width and
+outline thickness must be positive. Primitives draw in call order with
+source-over compositing. Colors accept straight RGBA and the GPU composes
+premultiplied RGBA. Low-alpha colors may round when read back as straight bytes.
+Sprites upload on first draw and after pixel edits. Earlier queued draws retain
+their pixel data. Linear filtering clamps within the selected source region.
+
+The five viewport modes are `fit` (uniform scale with the full surface visible),
+`stretch` (independent scales), `pixel_perfect` (largest whole-number scale that
+fits), `none` (one drawable pixel per logical pixel), and `cover` (uniform scale
+with the window filled). `pixel_perfect` uses fractional fit if either drawable
+dimension is smaller than the logical surface. `none` and `cover` can crop
+edges. `none` and `pixel_perfect` use nearest sampling. The other modes use linear sampling.
+
+See [the window example](../examples/window.bl) for the automatic loop.
+
+## Canvases
+
+`import canvas`
+
+Create an offscreen render target with `canvas.create(width : int, height : int,
+linear = false) -> canvas`. A canvas starts transparent, and its nearest or
+linear filter is used by `draw.blit` unless the call supplies a filter. Use
+`canvas.size(canvas) -> vec2`, `canvas.resize(canvas, width : int, height : int)
+-> void`, and `canvas.set_filter(canvas, linear : bool) -> void` to inspect and
+configure it. Resizing creates a new transparent surface.
+
+Use `draw.target(canvas)` to draw offscreen, then `draw.target(nil)` to restore
+the window target. Sampling the active target raises an error. To feed one
+render pass into another, use two canvases and switch targets between passes.
+The caller owns the canvas. Freeing the selected canvas restores the window
+target. A canvas can be created and used without opening a window when the host
+provides an SDL GPU device. Canvases survive window closure.
+
+`canvas.to_image(canvas) -> image` synchronizes queued drawing and returns an
+owned straight RGBA snapshot. `system.screenshot() -> image` captures the
+logical window surface at the point of the call. `system.notify(until_focused =
+false) -> void` requests attention for the native window and reports any
+unsupported window-system operation as a runtime error.
+
+## Cameras
+
+`import camera`
+
+`camera.create(position = vec2(0, 0), zoom = 1, rotation = 0, offset =
+vec2(0, 0), pixel_snap = false, smoothing = 0) -> camera` creates an owned
+camera. Use `draw.camera(camera)` to apply it to subsequent drawing on the
+current target. Use `draw.camera(nil)` for logical screen coordinates. The
+target holds a borrowed selection. Freeing the camera restores screen-space
+drawing on the next draw call.
+
+| Function | Behavior |
+| --- | --- |
+| `camera.position(camera) -> vec2`, `camera.offset(camera) -> vec2`, `camera.zoom(camera) -> float`, `camera.rotation(camera) -> float` | Query the smoothed world focus, screen offset, zoom and rotation in degrees. |
+| `camera.set_position(camera, position : vec2) -> void`, `camera.set_offset(camera, offset : vec2) -> void` | Set the camera focus immediately or move its center by logical screen pixels. |
+| `camera.set_zoom(camera, zoom : float) -> void`, `camera.set_rotation(camera, degrees : float) -> void` | Set world scale or camera rotation. Positive rotation rotates the view counterclockwise. |
+| `camera.set_bounds(camera, bounds) -> void` | Constrains the centered, rotated view to a world rectangle before applying screen offset and shake. A view larger than the bounds is centered on that axis. Pass nil to remove the constraint. |
+| `camera.set_pixel_snap(camera, enabled : bool) -> void` | Rounds the final screen translation to the nearest logical pixel. |
+| `camera.set_smoothing(camera, rate : float) -> void`, `camera.follow(camera, position : vec2) -> void` | Set the exponential follow rate in inverse seconds and update the desired world focus. A rate of zero moves immediately. |
+| `camera.shake(camera, strength : float, seconds : float, frequency = 18) -> void` | Starts a decaying shake in logical pixels with frequency in cycles per second. |
+| `camera.update(camera, seconds : float) -> void` | Advances follow and shake in a manual loop. The automatic loop advances all live cameras by scaled frame time before update. |
+| `camera.world_to_screen(camera, position : vec2, size : vec2) -> vec2`, `camera.screen_to_world(camera, position : vec2, size : vec2) -> vec2` | Convert between world and logical screen coordinates. Omit the size to use the current drawing target. |
+| `camera.mouse(camera) -> vec2` | Converts the native mouse position through the logical window viewport and the given camera to world coordinates. |
+
+Positive zoom ranges from 0.000001 to 1,000,000. Smoothing and shake strength or
+duration allow zero through 1,000,000. Shake frequency is positive and at most
+1,000. All drawing uses the selected camera's transform for the destination
+size, so the same camera can be applied to differently sized targets.
+
+## Fonts and text
+
+`import font` · `import draw`
+
+Blit embeds DejaVu Sans as its default font. Font handles are explicitly owned.
+Copies and repeated loads share backing data and glyph caches. Load fonts
+through the project VFS, including from mounted archives.
+
+| Function | Behavior |
+| --- | --- |
+| `font.default() -> font` | Returns an owned handle to the embedded default face. |
+| `font.load(path : string, index = 0) -> font` | Loads an OpenType, TrueType or FreeType-supported bitmap face. The zero-based index selects a face from a collection. |
+| `font.create(path : string, chars : string, spacing = 1, line_spacing = 2, space_width = 4) -> font` | Uses a texture sheet as a font. `font.from_image(image, chars, spacing, line_spacing, space_width)` accepts an existing image with the same defaults. |
+| `font.copy(font) -> font` | Returns an independent font handle with the same fallbacks. |
+| `font.add_fallback(font, fallback) -> void` | Appends a fallback face. The font retains that face. A font can hold up to eight fallbacks. |
+| `font.measure(text, font = nil, size = 0, wrap = 0, align = "left", spacing = 0, line_spacing = 0, direction = "auto") -> vec2` | Measures the same layout that `draw.text` uses. Measurement needs no window or GPU. A positive wrap width defines the minimum layout width. |
+
+`draw.text(text, position, color = #ffffffff, font = nil, size = 0, wrap = 0,
+align = "left", spacing = 0, line_spacing = 0, direction = "auto", outline = 0,
+outline_color = #000000ff, shadow = vec2(0, 0), shadow_color = #0000009f,
+visible, sdf = false)` draws at the logical upper-left position. Use
+`"left"`, `"center"` or `"right"` for alignment and `"auto"`, `"ltr"` or `"rtl"`
+for paragraph direction. Size zero uses 16 pixels for scalable faces and the
+native cell height for texture fonts. Wrapping and spacing use logical pixels.
+`sdf` uses FreeType signed distance fields for scalable glyphs.
+
+Text can be a string or an array of strings and dictionaries containing
+`text` and an optional `color`. HarfBuzz shapes each font and script run.
+SheenBidi orders directional runs, and line breaks and source text positions
+remain consistent between measurement and drawing. Omit `visible` to draw all
+text or give it a nonnegative Unicode character count for a typewriter reveal.
+Glyph clusters such as ligatures appear together.
+
+For a texture font, the pixel at `(0, 0)` defines the separator color. Keep a
+complete separator border around the sheet, one or more separator rows between
+glyph bands, and one or more separator columns between cells. Supply one
+unique printable character per detected cell in row-major order. Use a
+different color or transparent pixels inside each rectangular cell, including
+between disconnected strokes. Blit preserves the cell's colors and alpha and
+rejects malformed separators or a mismatched character count.
+
+## Clips and masks
+
+`import blit`
+
+Each render target has its own clip stack. Drawing uses the combined coverage
+of the stack. Geometry uses target-local logical coordinates and stays fixed
+when the camera moves. Clearing a target clears every pixel and preserves the
+stack. Resizing a target resets its stack.
+
+| Function | Behavior |
+| --- | --- |
+| `blit.push_rect(bounds, feather = 0, subtract = false)` | Intersects the active clip with a rectangle. |
+| `blit.push_circle(center, radius, feather = 0, subtract = false)` | Intersects with a circle. |
+| `blit.push_polygon(points, feather = 0, subtract = false)` | Intersects with a polygon of 3 through 512 points. The even-odd fill rule supports concave polygons. |
+| `blit.push_mask(source, position, scale = vec2(1, 1), rotation = 0, mode = "alpha", opacity = 1, key = #ffffffff, subtract = false, linear = true)` | Intersects with a snapshot of an image or canvas. Position anchors the source's top-left corner and rotation turns clockwise in degrees around that anchor. Scale can reflect either axis. |
+| `blit.pop_clip()` | Removes the top layer and restores the previous coverage. An empty stack raises an error. |
+| `blit.clear_clips()` | Removes all layers from the active target. |
+
+Positive feather widths soften geometry on both sides of the boundary, in
+logical pixels. Set `subtract` to remove the specified coverage from the
+previous layer. Mask modes are `"alpha"` for fractional alpha, `"inverse"` for
+one minus alpha, `"stencil"` for an alpha threshold of 0.5, and `"color"` for
+exact RGBA matches to `key`. Color masks sample the nearest pixel. Other modes
+support optional bilinear sampling. Set opacity to a value from zero through
+one to scale coverage. Canvas snapshots include all drawing submitted before
+the push. Both kinds of snapshot survive changes to or release of the source.
+
+## Palette operations
+
+`import blit`
+
+| Function | Behavior |
+| --- | --- |
+| `blit.palette(image, limit = 256) -> array[color]` | Extracts unique RGBA colors in first-seen row order. The limit may be 1 through 65,536. An image exceeding the limit raises an error. |
+| `blit.palette_replace(image, from, to) -> image` | Replaces an exact RGBA value in a new image. |
+| `blit.palette_swap(image, from, to) -> image` | Performs simultaneous, index-paired substitutions from two equal-length color arrays. Each source color must be unique. |
+| `blit.palette_cycle(image, colors, steps = 1) -> image` | Shifts each named color through the array with wraparound. Positive steps move toward later entries. Negative steps move toward earlier entries. |
+| `blit.palette_lerp(first, second, amount) -> array[color]` | Interpolates corresponding straight RGBA components. Both palettes must have the same length. Amount ranges from zero through one. |
+| `blit.quantize(image, palette, dither = false) -> image` | Maps pixels to the nearest palette entries by premultiplied RGBA distance. Give an explicit color array or an integer maximum to build a palette from a weighted median cut. Optional 4×4 ordered dithering perturbs RGB before matching. |
+
+Transform palettes contain 1 through 256 colors. Each transform returns an
+owned result. With an integer limit, quantization preserves exact input colors
+when they already fit. Explicit palette ties select the earliest entry.
+
+## Blend modes
+
+`blit.blend(mode)` sets how subsequent drawing combines with the active
+target's pixels. Each target starts in `"alpha"` mode and keeps its own mode
+across target changes. Changing blend mode preserves the order of queued work.
+
+| Mode | Behavior |
+| --- | --- |
+| `"alpha"` | Premultiplied source-over compositing for ordinary drawing. |
+| `"screen"` | Inverts the product of the inverse colors where both are visible. |
+| `"erase"` | Reduces destination coverage by the source alpha. |
+| `"replace"` | Replaces destination RGBA, including with transparent pixels. At partially clipped pixels, coverage interpolates between source and destination. |
+| `"multiply"` | Multiplies the colors where both are visible. |
+| `"add"` | Adds the colors, saturating at white. |
+| `"subtract"` | Subtracts source color from destination color, saturating at black. |
+| `"darken"`, `"lighten"` | Select the lesser or greater value of each color channel. |
+| `"difference"` | Uses each channel's absolute difference. |
+| `"overlay"` | Multiplies darker destination channels and screens lighter ones. |
+
+The color blend modes use source-over coverage. Alpha, screen and erase
+can batch across draws. The other modes copy each draw's affected region
+on the GPU to sample the destination in order. [Compositing and Blending](https://www.w3.org/TR/compositing-1/#blending)
+
+## Texture mapping
+
+These `blit` functions draw on the active target with its camera, clip and
+blend mode. Sources can be images or canvases. An active drawing target
+cannot also be a source. Source slices keep their own sampling boundaries.
+Texture mapping uses dedicated source textures outside the sprite atlas.
+
+| Function | Behavior |
+| --- | --- |
+| `blit.gradient(bounds, first, second, start = vec2(0, 0), finish = vec2(1, 0))` | Draws a linear gradient between two RGBA colors. Endpoints use normalized positions in the rectangle. |
+| `blit.repeat(source, bounds, scale = vec2(1, 1), offset = vec2(0, 0), linear = false)` | Tiles the source at its original size multiplied by scale. Offset shifts sampling in source pixels. Linear filtering wraps at tile seams. |
+| `blit.ninepatch(source, bounds, left, top, right, bottom, linear = false)` | Stretches the center and edges around fixed borders measured in source pixels. Borders shrink proportionally when the destination is too small. |
+| `blit.wave(source, bounds, amplitude, wavelength, phase = 0, linear = true)` | Offsets source pixels along each axis with a sine wave of the opposite destination axis. Amplitude uses source pixels, wavelength uses destination pixels and phase uses turns. |
+| `blit.distort(source, bounds, strength, linear = true)` | Applies radial distortion about the rectangle's center. The vector scales the strength along each axis. |
+| `blit.displace(source, map, bounds, strength, linear = true, map_linear = true)` | Uses the map's red and green channels to offset horizontal and vertical samples by up to the strength in source pixels. Map alpha scales the offset. |
+| `blit.mode7(source, bounds, origin, height, angle = 0, horizon = 0, focal = 0, linear = false)` | Projects the repeating source onto a floor. Origin and height use source pixels, angle uses clockwise degrees and horizon is a fraction of the rectangle height. Focal length uses destination pixels and defaults to half its height. |
+| `blit.quad(source, corners, linear = true, tint = #ffffffff)` | Draws two affine-textured triangles through the four perimeter positions. Supply the top-left, top-right, bottom-right and bottom-left source correspondences in order. |
+| `blit.perspective(source, corners, linear = true, tint = #ffffffff)` | Draws a convex quad using projective interpolation. |
+| `blit.mesh(source, positions, uv, linear = true, tint = #ffffffff)` | Draws a triangle list of 3 through 32,766 paired positions and normalized UVs. |
+
+Samples outside a deformation's source are transparent. The floor projection
+is transparent at and above its horizon. Texture mapping draws consume the
+source as it exists when the draw is recorded. Submitted draws keep their
+sources alive through GPU execution.
+
+## Image effects
+
+Like texture mappings, these `blit` operations draw to the selected target and
+accept either images or canvases. Bounds define the source's displayed
+rectangle. Effects use source pixel coordinates even when bounds scale the
+source.
+
+| Function | Behavior |
+| --- | --- |
+| `blit.pixelate(source, bounds, block = vec2(2, 2), linear = false)` | Samples the center of each source-pixel block. |
+| `blit.dissolve(source, bounds, amount, seed = 0, edge = 0, edge_color = #ffcc66)` | Uses stable seeded thresholds per source pixel. Amount zero draws every pixel and one dissolves every pixel. Edge width and color optionally tint the remaining border. |
+| `blit.dither(source, bounds, levels = 2, strength = 1)` | Quantizes each RGB channel to 2 through 256 levels with 4×4 ordered dithering. Strength ranges from zero through one. |
+| `blit.brightness(source, bounds, amount)`, `blit.contrast(source, bounds, amount)`, `blit.saturation(source, bounds, amount)` | Multiply brightness, contrast about midpoint gray, or saturation relative to luminance. One preserves the original setting. Allowed multipliers range from zero through 64. |
+| `blit.hue(source, bounds, degrees)` | Rotates RGB colors around the neutral gray axis and clamps the result into the color gamut. |
+| `blit.channel_mask(source, bounds, mask)` | Multiplies each RGBA channel by its corresponding normalized value in the mask color. |
+| `blit.outline(source, bounds, color, radius = 1, inner = false)` | Draws an inner or outer alpha contour with a circular kernel of 1 through 12 source pixels. Draw the original source separately when you also want its fill. |
+| `blit.blur(source, bounds, radius = 3)` | Applies a separable Gaussian blur to premultiplied pixels, with a source-pixel radius of 0 through 32. The draw includes the blur outside the original bounds. |
+| `blit.shadow(source, bounds, offset = vec2(3, 3), radius = 3, color = #00000080)` | Draws the blurred alpha as a colored shadow. Offset uses logical pixels. |
+| `blit.trail(retention = 0.85)` | Multiplies all premultiplied pixels in the target by the retention factor. Draw new pixels after fading the previous frame. The active clip limits the fade. |
+
+See [the animated blit showcase](../examples/blit_showcase.bl) for palette
+cycling, moving feathered clips, projection and wave deformation.
+
+## CPU images
+
+`import image`
+
+Images are explicitly owned resources. Release them with `free`. Copying an
+image creates a new handle with independent edits. Matching encoded data and
+compatible slices share CPU pixel backing until an edit requires independent
+storage. A slice remains valid after its source handle is released.
+
+| Function | Behavior |
+| --- | --- |
+| `image.create(width : int, height : int, color = #00000000) -> image` | Creates an image filled with a color. |
+| `image.load(path : string) -> image`, `image.decode(bytes : array[byte]) -> image` | Decode PNG, JPEG, BMP or WebP. Loading uses the project VFS and accepts files inside mounted archives. |
+| `image.save(image, path : string, quality = 90, lossless = true) -> void`, `image.encode(image, format : string, quality = 90, lossless = true) -> array[byte]` | Encode PNG, JPEG, BMP or WebP. Saving selects the codec from the extension and replaces the file after successful encoding. Quality is 1 through 100 and applies to JPEG and WebP. The lossless option selects the WebP mode. JPEG stores opaque RGB. |
+| `image.copy(image) -> image`, `image.size(image) -> vec2` | Create an independent editable handle or query its width and height. |
+| `image.from_pixels(width : int, height : int, pixels : array[byte]) -> image`, `image.pixels(image) -> array[byte]` | Copy packed straight RGBA in top-to-bottom row order. The resulting image or byte array owns its data. |
+| `image.get_pixel(image, x : int, y : int) -> color`, `image.set_pixel(image, x : int, y : int, color : color) -> void` | Read or write exactly one zero-based pixel. |
+| `image.fill(image, color : color) -> void`, `image.flood_fill(image, x : int, y : int, color : color) -> int` | Fill the entire image or the four-connected region of exactly matching pixels. Flood fill returns the number of changed pixels. |
+| `image.replace_color(image, from : color, to : color) -> int` | Replaces exact RGBA matches and returns the number changed. |
+| `image.slice(image, x : int, y : int, width : int, height : int) -> image`, `image.crop(image, x : int, y : int, width : int, height : int) -> image` | Returns a wholly contained rectangular region. Slicing initially shares backing. Cropping copies the region immediately. |
+| `image.resize(image, width : int, height : int, linear = false) -> image` | Returns a scaled image. The optional bilinear mode interpolates premultiplied colors before restoring straight RGBA. |
+| `image.rotate(image, degrees : float, linear = false) -> image` | Returns a new image rotated clockwise around its center, expanding the dimensions to contain the result. Whole quarter turns preserve exact pixels. |
+| `image.flip(image, horizontal = true, vertical = false) -> image` | Returns a horizontally or vertically reflected copy. |
+| `image.palette(image, limit = 256) -> array[color]` | Returns distinct RGBA values in first-seen row order. Raises an error if the image has more colors than the requested limit. |
+
+The maximum width or height is 16,384 pixels, with a maximum of 16,777,216
+pixels per image and 128 MiB per encoded input or output. A VFS archive mount is
+read-only. The caller owns every new image, palette and byte array. Collection
+deep copies of owned images create independently editable image handles.
+
+## Rigid-body physics
+
+`import physics`
+
+Positions and dimensions use logical pixels. Velocities use pixels per second.
+Angles use clockwise degrees. Mass uses kilograms, forces use kilogram-pixels
+per second squared, and impulses use kilogram-pixels per second. Density uses
+kilograms per square meter at the world's configured pixel scale.
+
+| Function | Behavior |
+| --- | --- |
+| `physics.world(gravity = vec2(0, 980), pixels_per_meter = 100, automatic = true) -> physics_world` | Creates an owned, independent world. |
+| `physics.create(kind, position, world = nil, rotation = 0, velocity = vec2(0, 0), fixed_rotation = false, continuous = false) -> physics_body` | Creates an owned body. Use `physics.body.STATIC`, `DYNAMIC`, `KINEMATIC`, or `CHARACTER`. Continuous collision detection for fast dynamic bodies is optional. |
+| `physics.update(seconds = 1/60, world = nil)` | Manually advances one world by 0.000001 through 0.25 seconds. |
+| `physics.gravity(world = nil)`, `physics.set_gravity(gravity, world = nil)` | Get and set world gravity in pixels per second squared. |
+| `physics.position(body)`, `physics.set_position(body, position)`, `physics.rotation(body)`, `physics.set_rotation(body, degrees)` | Get and set the body origin and orientation. |
+| `physics.velocity(body)`, `physics.set_velocity(body, velocity)`, `physics.angular_velocity(body)`, `physics.set_angular_velocity(body, degrees_per_second)` | Get and set the linear and angular velocity. Static bodies have no velocity. |
+| `physics.mass(body)`, `physics.set_mass(body, kilograms)` | Query mass or set a dynamic body's mass independently of the mass calculated from its shapes. |
+| `physics.gravity_scale(body)`, `physics.set_gravity_scale(body, scale)` | Query or change the multiplier for the world's gravity. |
+| `physics.apply_force(body, amount, point)`, `physics.apply_impulse(body, amount, point)` | Apply a force or impulse to a dynamic body. Omit the world-space point to act at its center of mass. |
+
+Omit the world argument to use the VM's default world. During the automatic
+window loop, automatic worlds step at 60 Hz after each `fixed_update` call
+and before `update` and `draw`. Use `physics.update` for headless simulation
+or choose `automatic = false` for a manually advanced world. Free a body to
+remove all of its shapes. Freeing a world stops its simulation and invalidates
+operations on its bodies. The owning body handles can still be freed.
+
+These functions add body-local shapes. Each body can have multiple shapes.
+The shared material options are `density = 1`, `friction = 0.6`,
+`bounce = 0`, `layer = 1`, `mask = -1`, and `sensor = false`.
+Sensor shapes default to zero density. The layer and mask are 64-bit bitsets.
+Two shapes collide when each one's layer intersects the other's mask.
+
+| Function | Geometry |
+| --- | --- |
+| `physics.add_rect(body, size, offset = vec2(0, 0), rotation = 0, …)` | A box with the given full width and height, centered at offset. |
+| `physics.add_circle(body, radius, offset = vec2(0, 0), …)` | A circle centered at offset. |
+| `physics.add_capsule(body, first, second, radius, …)` | A capsule around the segment joining its centers. |
+| `physics.add_polygon(body, vertices, …)` | A convex hull of three through eight distinct non-collinear vertices. |
+| `physics.add_line(body, first, second, …)` | A two-sided segment. |
+| `physics.add_chain(body, vertices, loop = false, friction = 0.6, bounce = 0, layer = 1, mask = -1)` | A one-sided edge chain on a static body. Open chains require at least two vertices. Loops require at least three. A horizontal segment listed from left to right faces upward. |
+
+`physics.one_way(body, normal = vec2(0, -1), enabled = true)` makes a static
+or kinematic body's solid shapes collide only on the specified local-facing
+side. The normal rotates with the body. Approaching that side collides.
+Moving through from the other side, or moving away faster than the contact
+tolerance, passes through. Set `enabled = false` to restore ordinary contact.
+
+### World queries
+
+Each query takes the optional named arguments `world = nil`, `mask = -1`,
+`sensors = false`, and `ignore = nil`. Use the mask to include only specified
+collision layers. Set sensors to true to include sensor shapes, or supply a
+body from the same world to ignore.
+
+| Function | Geometry |
+| --- | --- |
+| `physics.raycast(start, finish, …)` | A segment connecting two world points. |
+| `physics.cast_rect(bounds, motion, …)`, `physics.overlap_rect(bounds, …)` | An axis-aligned world rectangle. |
+| `physics.cast_circle(center, radius, motion, …)`, `physics.overlap_circle(center, radius, …)` | A world circle. |
+| `physics.cast_capsule(first, second, radius, motion, …)`, `physics.overlap_capsule(first, second, radius, …)` | A capsule joining two world points. |
+
+A cast returns an owned dictionary with a borrowed `body`, a world-space
+`point`, a unit `normal`, and a `fraction` from zero through one along the
+requested displacement. A miss returns nil. Use an overlap query for bodies
+already intersecting the query shape. Overlap queries return an owned array
+with one borrowed reference per matching body. Freeing a result leaves its
+bodies alive.
+
+### Contact signals
+
+`physics.contact_enter(body)` and `physics.contact_exit(body)` return
+signals owned by the body. Each callback receives a borrowed `other` body
+and a boolean `sensor`. The solver reports transitions per shape pair, so
+two compound bodies can produce more than one event. Events reach listeners
+after the physics step while both bodies remain live. Freeing the body also
+releases its signals and wakes pending waiters with a destroyed-signal error.
+
+`physics.debug_draw(world = nil, color = nil, contacts = false,
+bounds = false)` draws collision shapes and joints on the active target
+through its camera. Enable contacts or bounds to show the associated solver
+geometry. Pass a color to override the default shape colors.
+
+### Joints
+
+`physics.joint(kind, first, second, anchor, second_anchor, axis = vec2(1, 0),
+limits, length = 0, frequency = 0, damping = 0.7, motor_speed = 0,
+motor_effort = 0, collide = false) -> physics_joint` connects two different
+bodies in one world. At least one body must be dynamic. The optional anchors
+are world positions. Distance joints use the two body origins by default.
+Other joints default to a common anchor at the second body's origin.
+
+| Kind | Behavior |
+| --- | --- |
+| `physics.joint.DISTANCE` | Connects the anchors with a fixed distance or a spring. An omitted or zero rest length uses the initial separation. Optional limits specify minimum and maximum separation in pixels. |
+| `physics.joint.HINGE` | Allows relative rotation around the anchor. Limits are relative angles in degrees. Motor speed uses degrees per second and motor effort uses kilogram-pixels squared per second squared. |
+| `physics.joint.SLIDER` | Allows translation along the specified world axis. Limits use pixels relative to the initial anchor alignment. |
+| `physics.joint.WELD` | Holds the attached transforms together. A positive frequency softens the constraint. |
+
+Frequency uses hertz. Damping is a ratio. Distance and slider motors use
+pixels per second and kilogram-pixels per second squared. The attached bodies
+can collide when `collide` is true.
+
+`physics.joint_force(joint)` and `physics.joint_torque(joint)` return reaction
+force and torque. `physics.joint_length(joint)` reports a distance joint's
+current length. `physics.set_joint_length(joint, length)` changes its rest
+length. A joint handle becomes unusable if an attached body or world is freed.
+Release the handle with `free`.
+
+### Character motion
+
+Create a `physics.body.CHARACTER` and attach one solid capsule with
+`physics.add_capsule`. Additional sensor shapes can report contacts. Move the
+character with `physics.move_and_slide(body, motion, up = vec2(0, -1),
+floor_angle = 50, snap = 2, slides = 4)`. Motion and snap use pixels.
+Multiply a desired velocity by the timestep before passing it as motion.
+Use `up = vec2(0, 0)` for top-down movement.
+
+Blit sweeps the capsule along the requested displacement and projects the
+remaining movement along obstacles. Floor angle measures the maximum slope
+relative to up in degrees and must be greater than zero and less than 90.
+Snap maintains ground contact over small drops. Upward motion disengages
+snap. The slide count ranges from 1 through 16. The capsule follows the
+translation and rotation of a supporting body between calls.
+
+The owned result contains `position` and `motion`, booleans `on_floor`,
+`on_wall`, and `on_ceiling`, the borrowed `floor` body or nil, and
+`floor_normal`. Releasing the result leaves the floor body alive. Use
+`physics.set_position` to teleport a character.
+
+See [the physics sandbox](../examples/physics_sandbox.bl).
+
+## Audio playback
+
+`import audio`
+
+Audio initializes on demand. Blit mixes stereo at 48,000 frames per second.
+Device output uses miniaudio's native backend. An unavailable device raises an
+error. Offline output uses the same mixer and returns actual PCM samples.
+
+| Function | Behavior |
+| --- | --- |
+| `audio.start(offline = false)` | Starts the selected output mode. Call this with `offline = true` before playing a sound for deterministic offline mixing. |
+| `audio.backend()` | Returns the current backend name, `"offline"`, or nil before startup. |
+| `audio.load(path) -> sound`, `audio.decode(bytes) -> sound` | Decode WAV, FLAC, MP3 or Ogg Vorbis into shared PCM. The input limit is 128 MiB and decoded sounds are limited to ten minutes. Loading uses the project VFS. |
+| `audio.stream(path) -> sound` | Open WAV, FLAC, MP3 or Ogg Vorbis as a paged music source from disk or the project VFS. Each voice has its own decoder and cursor. |
+| `audio.length(sound) -> float` | Returns the duration in seconds. |
+| `audio.play(sound, volume = 1, pitch = 1, pan = 0, loop = false, loop_start = 0, loop_end = sound_length, bus = "Master") -> voice` | Plays an independent voice on the named bus. Loop points use seconds. The loop end is exclusive. |
+| `audio.is_alive(voice)`, `audio.is_playing(voice)` | Query a voice. A paused voice is alive. An expired handle returns false. |
+| `audio.pause(voice)`, `audio.resume(voice)`, `audio.stop(voice)` | Pause, continue from the existing cursor, or stop and expire the voice. |
+| `audio.set_volume(voice, volume)`, `audio.set_pitch(voice, pitch)`, `audio.set_pan(voice, pan)` | Adjust gain from 0 through 16, pitch factor from 0.05 through 8, and balance from −1 through 1. |
+| `audio.seek(voice, seconds)`, `audio.cursor(voice)` | Schedule a seek and query the cursor in seconds. Changes take effect in the mixer as processing continues. |
+| `audio.set_loop(voice, loop)` | Enable or disable looping. |
+| `audio.fade(voice, volume, seconds)` | Ramps the fade gain to a factor from zero through one. Fade gain multiplies the voice volume. |
+| `audio.crossfade(from, to, seconds)` | Ramps a playing voice out and an independent voice in on the same mixer clock. Starts the destination if paused and stops the source at the end. A zero duration changes over immediately. |
+| `audio.finished(voice) -> signal` | Returns a borrowed signal while the voice exists. Listeners receive `"finished"`, `"stopped"`, or `"error"` on natural completion, stop, or a stream read failure. |
+| `audio.spatial(voice, position, near = 32, far = 512)`, `audio.listener(position)` | Position a voice and the listener in two dimensions. Distance attenuation is linear between the specified near and far distances. |
+| `audio.render(frames) -> array[float]` | Renders 1 through 480,000 frames in offline mode. The owned array interleaves left and right samples. |
+
+Sounds are owned. Release them with `free`. Active voices retain their sample
+data regardless of the source handle's lifetime. Voice handles expire on
+completion or stop and use generation checks when slots are reused.
+Subscribe to `audio.finished` or await it before the voice expires. A waiter
+resumes when the voice completes. Device playback and mixer automation use
+the audio clock, which keeps running when the scaled game clock is paused.
+
+Streamed sounds share source metadata. For music in a BLITPACK, the sound
+retains the resolved archive, so new and existing voices still work after
+unmounting it. Keep loose files in place while using them. In device mode a
+worker thread decodes upcoming pages and performs seeks. Stream sample rates
+range from 1,000 through 192,000 Hz. A VM can play up to 128 streamed voices
+at a time. Formats without duration metadata may require a bounded-memory
+scan on load. Vorbis seeking through the VFS may decode from the beginning.
+
+### Audio buses
+
+The mixer has a permanent `Master` bus and supports up to 63 additional named
+buses. Names use up to 64 UTF-8 bytes. Every bus routes through its parent to
+`Master`. Routing rejects cycles. Call `audio.start(offline = true)` before
+configuring buses for offline rendering.
+
+| Function | Behavior |
+| --- | --- |
+| `audio.bus_create(bus, parent = "Master")` | Creates a bus with unity gain. Names are unique. |
+| `audio.bus_rename(bus, name)`, `audio.bus_route(bus, parent)` | Rename a bus or move its entire subtree to another parent. |
+| `audio.bus_remove(bus)` | Remove a bus and route its active voices and child buses to its parent. `Master` cannot be removed, renamed, or rerouted. |
+| `audio.bus_parent(bus)` | Returns the parent name or nil for `Master`. |
+| `audio.route(voice, bus)`, `audio.voice_bus(voice)` | Reroute an active voice or return its current bus name. |
+| `audio.bus_volume(bus, volume)`, `audio.bus_mute(bus, enabled)`, `audio.bus_solo(bus, enabled)` | Set gain from 0 through 16, mute a subtree, or solo a subtree. Multiple solos add their subtrees. An ancestor of a soloed bus passes its descendants while excluding its own voices. Mute takes precedence over solo. |
+
+A bus processes effects in the order added, then applies its gain and routes
+the result to its parent. Each addition returns an effect ID valid until the
+effect or its bus is removed. A bus holds up to 16 effects, with a total of
+128 per VM. Effect gain and mix settings apply to stereo PCM at 48,000 Hz.
+
+| Function | Behavior |
+| --- | --- |
+| `audio.bus_delay(bus, seconds = 0.25, wet = 0.5, dry = 1)` | Mix the original with a delayed copy. Delay spans one audio frame through two seconds. |
+| `audio.bus_echo(bus, seconds = 0.25, feedback = 0.35, wet = 0.5, dry = 1)` | Add a repeating delay with feedback from −0.95 through 0.95. |
+| `audio.bus_reverb(bus, room = 0.5, damping = 0.5, width = 1, wet = 0.3, dry = 1)` | Add stereo room reflections with all controls in 0 through 1. Delay and echo wet/dry controls use the same range. |
+| `audio.bus_filter(bus, kind, hertz, order = 2)` | Apply a `"lowpass"`, `"highpass"` or `"bandpass"` filter at 10 through 23,990 Hz. Order is 1 through 8 and even for bandpass. |
+| `audio.bus_eq(bus, hertz, gain_db, q = 0.707)` | Boost or cut a band centered at the given frequency by −24 through 24 dB with Q from 0.1 through 16. |
+| `audio.bus_compressor(bus, threshold_db = -12, ratio = 4, attack = 0.01, release = 0.1, makeup_db = 0)` | Apply stereo-linked compression. Threshold is −90 through 0 dB, ratio is 1 through 64, times are 0 through 5 seconds, and makeup gain is −24 through 24 dB. |
+| `audio.bus_limiter(bus, ceiling_db = -0.5, release = 0.05)` | Apply an instantaneous stereo-linked sample peak ceiling from −90 through 0 dB with release from 0 through 5 seconds. |
+| `audio.bus_effect_move(bus, effect, position)`, `audio.bus_effect_remove(bus, effect)`, `audio.bus_effect_clear(bus)` | Move an effect to a zero-based processing position, remove it, or clear a bus's effect chain. |
+
+## Input
+
+`import input`
+
+| Function | Behavior |
+| --- | --- |
+| `input.key_down(key)`, `input.key_pressed(key)`, `input.key_released(key)` | Read held state or an edge for a physical key name such as `"Space"`, `"Left Shift"`, or `"A"`. OS key repeats leave the held state unchanged. |
+| `input.mouse_down(button)`, `input.mouse_pressed(button)`, `input.mouse_released(button)` | Read a mouse button by name. Use `"left"`, `"middle"`, `"right"`, `"back"`, or `"forward"`. |
+| `input.mouse_position()`, `input.mouse_delta()` | Return position and accumulated movement in logical window coordinates. Position requires a window. |
+| `input.mouse_wheel()` | Returns accumulated horizontal and vertical wheel movement as a `vec2`, including fractional scroll values. |
+| `input.poll()` | Reads the next input batch in a manual loop. `window.poll()` also reads input. Automatic frames pump events before running callbacks. |
+
+An edge is visible throughout the current update and draw. Fixed updates
+consume pending edges and relative motion once, so an event survives frames
+without a fixed update and does not repeat during catch-up steps. A tap between
+two polls exposes both edges. Window focus loss releases held keyboard and
+mouse buttons. Without a window, key and mouse-button queries report an idle
+state.
+
+### Gamepads
+
+Gamepad calls start the SDL gamepad subsystem on demand and can run without a
+window. Use `input.poll()` in a headless or manual loop to receive updates.
+IDs remain stable for one connection and become invalid on disconnect.
+
+| Function | Behavior |
+| --- | --- |
+| `input.gamepads()` | Returns an owned array of connected gamepad IDs. |
+| `input.gamepad_changes()` | Returns an owned array of dictionaries containing `gamepad` and `connected`. The records follow native event order. The first gamepad query also discovers already connected pads. |
+| `input.gamepad_down(gamepad, button)`, `input.gamepad_pressed(gamepad, button)`, `input.gamepad_released(gamepad, button)` | Read held state or an edge. Face buttons use physical position names `"south"`, `"east"`, `"west"` and `"north"`. SDL names such as `"start"` and `"dpup"` also work. |
+| `input.gamepad_axis(gamepad, axis, deadzone = 0.2)` | Reads an axis such as `"leftx"` or `"lefttrigger"`. Stick axes use −1 through 1, triggers use 0 through 1, and the interval outside the deadzone is scaled to the full range. |
+| `input.gamepad_stick(gamepad, stick, deadzone = 0.2)` | Returns a left or right stick `vec2` with radial deadzone and length at most one. |
+| `input.gamepad_assign(gamepad, player)`, `input.gamepad_info(gamepad)` | Assign a device to player 1 through 32 or pass zero to unassign it. The owned info dictionary contains `name`, `type`, `player` and `rumble`. |
+| `input.gamepad_label(gamepad, button)` | Returns a button prompt label, such as `"A"` or `"Cross"`, for the controller. |
+| `input.device()`, `input.device_gamepad()` | Report the latest meaningful input device as `"keyboard_mouse"` or `"gamepad"`, and its gamepad ID or nil. Small stick fluctuations leave prompts unchanged. |
+| `input.gamepad_rumble(gamepad, low, high, seconds = 0.2)` | Drives supported low- and high-frequency motors at strengths from 0 through 1. Duration is at most 60 seconds. |
+
+Gamepad edges and connection changes use the same fixed-update consumption
+rules as keyboard edges. Deadzones are at least zero and strictly below one.
+
+### Actions and contexts
+
+Bind several controls to one action with an array of strings. Use `key:Space`,
+`mouse:left`, `pad:south` and signed axes such as `axis:leftx-` or
+`axis:righttrigger+`. Blit copies the bindings and the caller can free the
+array after the call. Rebinding an action replaces all its controls after
+validation succeeds. Its value is the strongest active binding from 0 through
+1, and it is held once the value meets the threshold. Releasing one control
+leaves the action held if another binding still meets the threshold.
+
+| Function | Behavior |
+| --- | --- |
+| `input.bind(action, bindings, context = "gameplay", player = 0, threshold = 0.5, deadzone = 0.2)` | Set one through 32 bindings. Threshold is above zero and at most one. Deadzone is at least zero and below one. |
+| `input.unbind(action, context = "gameplay", player = 0)` | Remove the action's bindings. An unbound action reads as idle. |
+| `input.bindings(action, context = "gameplay", player = 0)` | Returns an owned array of the current binding strings, or an empty array. |
+| `input.action_down`, `input.action_pressed`, `input.action_released`, `input.action_value` | Read an action by name with optional `context` and `player`. |
+| `input.action_vector(left, right, up, down, context = "gameplay", player = 0)` | Combines four action values into a movement vector of length at most one. |
+| `input.context_enable(context, enabled)`, `input.context_enabled(context)` | Set or read whether a named context receives input. New contexts start enabled. Disabling a context releases its held actions. |
+
+Player zero accepts any gamepad and the keyboard and mouse. Player one accepts
+the keyboard and mouse plus gamepads assigned to player one. Other player
+numbers use their assigned gamepads. Bind UI actions in the `"ui"` context
+and enable or disable `"gameplay"` as appropriate for a menu.
+
+### Pointer controls, text and touch
+
+| Function | Behavior |
+| --- | --- |
+| `input.mouse_capture(enabled)` | Keep receiving mouse input outside the focused window while capturing. Requires platform support. |
+| `input.mouse_confine(enabled, area = nil)` | Confine the pointer to the window or the supplied logical rectangle. |
+| `input.mouse_relative(enabled)` | Activate relative motion with the system cursor hidden. Use `input.mouse_delta()` for motion. |
+| `input.mouse_warp(position)` | Move the pointer to the given logical window position where the platform supports pointer warping. |
+| `input.cursor(shape)`, `input.cursor_visible(visible)` | Choose a system shape or set visibility. Shapes include `"default"`, `"pointer"`, `"text"`, `"crosshair"`, `"wait"`, `"move"`, `"not_allowed"`, and directional resize names such as `"ew_resize"`. |
+| `input.cursor_image(image, hotspot = vec2(0, 0))` | Copy an image up to 512×512 pixels into a cursor. The hotspot is an integer pixel inside the image. You can free the image after this call. |
+| `input.text_start(area = nil, caret = 0)`, `input.text_stop()`, `input.text_active()` | Start or stop native text entry and query its state. The logical input rectangle and horizontal caret offset guide the platform input method. |
+| `input.text()`, `input.text_editing()` | Return committed UTF-8 text from the current input batch, or an owned composition dictionary with `text`, `start` and `length`. An empty composition reports `-1` for both offsets. |
+| `input.touches()`, `input.touch_changes()` | Return owned arrays of active contacts or ordered changes. Each dictionary contains a contact `id`, logical `position` and `delta`, `pressure` in 0 through 1, and a `kind` of `"down"`, `"move"`, `"up"`, or `"cancel"`. |
+
+Native text entry requires a window. Committed text and touch changes are
+available once per fixed update and throughout the corresponding frame. The
+latest composition persists until it changes, commits, or loses focus. Touch
+positions use the same viewport as the pointer, and a contact retains its ID
+until it ends. Blit omits synthetic mouse events derived from touch and
+synthetic touch events derived from a mouse.
+
+## Sprite animation
+
+`import animation`
+
+An animation definition divides a sheet into complete cells indexed across
+rows from zero. It retains a snapshot of the sheet. Instances share its
+clips and have independent playback state. Free a sheet or a definition
+handle when finished with it. Existing instances retain their data.
+
+| Function | Behavior |
+| --- | --- |
+| `animation.create(sheet, width, height) -> animation` | Creates a definition for the given cell size in pixels. |
+| `animation.add(definition, clip, frames, fps = 12, durations, loop = true, events)` | Adds a named clip with 1 through 4,096 cell indices. Optional durations in seconds override FPS, and optional event strings or nil attach one entry per frame. Blit copies the arrays. |
+| `animation.instance(definition, automatic = true, unscaled = false) -> animator` | Creates an owned playback instance. Automatic instances advance on the runtime clock. |
+| `animation.play(instance, clip, direction = "forward", loop, restart = true)` | Plays a clip forward, in `"reverse"`, or as `"ping_pong"`. Omit `loop` to use the clip setting. Pass `restart = false` to continue a paused or playing instance when the clip and settings match. |
+| `animation.pause(instance)`, `animation.resume(instance)`, `animation.stop(instance)` | Control playback. Stop resets to the first frame in the current direction. A completed one-shot stays on its last frame. |
+| `animation.set_speed(instance, speed)`, `animation.set_frame(instance, frame)` | Set a 0.01 through 32 speed multiplier, or seek to a zero-based position within the clip. Frame seeks do not emit events. |
+| `animation.frame(instance)`, `animation.cell(instance)`, `animation.is_playing(instance)`, `animation.is_paused(instance)` | Read the clip position, sheet cell index, or playback state. |
+| `animation.update(instance, seconds)` | Advance a manual instance. |
+| `animation.event(instance)`, `animation.finished(instance)` | Return borrowed signals. An event listener receives `tag` and zero-based `frame`. A completion listener takes no arguments. Bind a signal to a variable to await its next emission. |
+
+Draw the current frame with `draw.blit(instance, position)`. Optional regions
+are relative to the frame. Ping-pong loops visit each endpoint once per cycle.
+A nonlooping ping-pong clip returns to its first frame before finishing.
+Deep-copying an owner containing an instance creates independent playback state
+with fresh signals. Copied definition handles share the clip data.
+
+## Tween timelines
+
+`import tween`
+
+Tweens interpolate numbers, `vec2` values and colors. A property track reads
+its starting value when it begins. Two integer endpoints use rounded integer
+samples. Color tracks interpolate each channel and clamp it to the byte range.
+Tween handles are owned. Property targets are borrowed and releasing a target
+cancels the timeline.
+
+| Function | Behavior |
+| --- | --- |
+| `tween.property(target, key, to, seconds, ease = "linear", automatic = true, unscaled = false) -> tween` | Animates an existing dictionary or record field, or an array element. `key` is the dictionary key or array index. Easing names match the `easing` library. |
+| `tween.callback(from, to, seconds, callback, ease = "linear", automatic = true, unscaled = false) -> tween` | Calls a synchronous function with one interpolated value and no return value. A callback can stop or release its own tween. |
+| `tween.wait(seconds, automatic = true, unscaled = false) -> tween` | Inserts a delay. A duration of zero is instantaneous. |
+| `tween.sequence(children, automatic = true, unscaled = false)`, `tween.parallel(children, automatic = true, unscaled = false)` | Copy child tracks into an owned timeline. The caller can free the child owners afterward. Parallel tracks cannot overlap on the same property. |
+| `tween.play(tween)`, `tween.pause(tween)`, `tween.resume(tween)`, `tween.stop(tween)` | Start from the beginning, pause, continue, or stop at the current value. |
+| `tween.update(tween, seconds)` | Advances a manual timeline. |
+| `tween.status(tween)`, `tween.is_playing(tween)` | Query `"idle"`, `"playing"`, `"paused"`, `"finished"`, `"canceled"`, or `"stopped"`. |
+| `tween.finished(tween) -> signal` | Returns a borrowed signal whose listeners receive `"finished"`, `"canceled"`, or `"stopped"`. Store it in a variable before awaiting it. |
+
+Automatic timelines follow the scaled game clock unless `unscaled` is enabled.
+Completed sequence tracks apply their end values before the next tracks read
+their starting values. Deep copying a collection that owns a tween raises an
+error. Create a reusable sequence or parallel timeline from the original
+tracks to play an independent instance.
+
+## Tilemaps
+
+`import tilemap`
+
+Logical cell coordinates are integral and are shared by both projections.
+Orthogonal cells are axis-aligned, and isometric cells are diamonds whose
+width and height are supplied at creation. `tile_to_world` gives an
+orthogonal cell's upper-left corner or an isometric cell's top vertex.
+Set `center` to get the cell center. Artwork aligns to a cell's bottom
+edge, with horizontal centering in isometric maps. Orthogonal layers draw
+rows top to bottom. Isometric layers draw back to front by increasing
+`x + y`, then increasing `x`. Layers draw in creation order.
+
+| Function | Behavior |
+| --- | --- |
+| `tilemap.create(width, height, tile_width, tile_height, projection = "orthogonal", automatic = true, unscaled = false) -> tilemap` | Creates an owned map with an initial layer named Ground. Give two zero map dimensions for a sparse map with signed cell coordinates. |
+| `tilemap.size(map)`, `tilemap.tile_size(map)`, `tilemap.in_bounds(map, x, y)` | Query map size in cells, cell size in pixels, and supported coordinates. |
+| `tilemap.add_layer(map, name, opacity = 1, offset = vec2(0, 0), visible = true) -> int` | Returns a zero-based layer index. `offset` is in world pixels. |
+| `tilemap.layer_count(map)`, `tilemap.layer_info(map, layer)` | Query the count or get an owned dictionary with `name`, `offset`, `opacity`, and `visible`. |
+| `tilemap.set_layer(map, layer, visible, opacity, offset)` | Changes only supplied options. |
+| `tilemap.add_tileset(map, sheet, tile_width, tile_height, margin = 0, spacing = 0, offset = vec2(0, 0)) -> int` | Returns the first new tile ID. Omitted tile dimensions take the map's cell size. Complete sheet cells are assigned consecutively in row-major order. The map keeps the original sheet pixels after edits to or release of the source image. |
+| `tilemap.set(map, x, y, tile, layer = 0, flip_x = false, flip_y = false, rotation = 0)` | Sets a cell. Tile zero erases it. Rotation is clockwise in multiples of 90 degrees, applied after flips. |
+| `tilemap.get(map, x, y, layer = 0)`, `tilemap.cell(map, x, y, layer = 0)` | Return a tile ID or an owned dictionary with `tile`, `flip_x`, `flip_y`, and `diagonal`. For the packed transform, transpose first, then flip the indicated output axes. |
+| `tilemap.tile_to_world(map, tile, center = false)`, `tilemap.world_to_tile(map, world)` | Convert between local world pixels and logical cell coordinates. |
+| `tilemap.pick(map, screen, position = vec2(0, 0), camera, layer)` | Picks a cell from a logical screen position, accounting for the draw position and optional layer offset. An omitted camera uses the current draw camera. Pass `nil` for screen space. A camera uses the current target size. |
+| `tilemap.draw(map, position = vec2(0, 0), layer = -1)`, `tilemap.drawn(map)` | Draw to the active window or canvas, with culling and the current camera. Read the number of sprites submitted by the most recent successful draw. Layer `-1` draws every visible layer. |
+| `tilemap.animate(map, tile, frames, durations)`, `tilemap.advance(map, seconds)` | Copies parallel arrays of frame tile IDs and positive durations in seconds. Animation repeats on the game clock. Manual maps start at time zero and advance explicitly. Automatic maps use scaled time unless `unscaled` is enabled. |
+| `tilemap.set_collision(map, tile, bounds = rect(0, 0, 1, 1))` | Defines a rectangle or polygon of `vec2` points in normalized logical cell coordinates. Pass `nil` to clear it. |
+| `tilemap.solid(map, x, y, layer = -1)`, `tilemap.hit(map, world, layer = -1)` | Query whether a cell has a collision shape or whether a local world point intersects one. Point queries apply the cell transform and layer offset. Layer visibility and animation frames leave collision unchanged. |
+| `tilemap.properties(map, tile = 0, layer = -1)`, `tilemap.set_properties(map, properties, tile = 0, layer = -1)` | Read an owned dictionary snapshot or replace metadata. Use the defaults for map data, or select a tile or layer. Values must be JSON-compatible. |
+
+A map can own up to 256 layers, 65,535 tile definitions, and 16,384
+nonempty 32-by-32 chunks. Sparse coordinates range from −1,048,576 through
+1,048,575 per axis. Finite maps are zero-based and support dimensions up
+to 1,048,576 cells. Cell sizes range from 1 to 16,384 pixels. Invalid cell
+edits, missing layers, invalid tile IDs, and invalid shapes raise errors.
+Outside cells are empty for collision queries. A returned pick may be
+outside the map. Free the map and any owned dictionaries with `free`.
+Deep copies of owners containing a map are unsupported.
+
+### Map imports
+
+`tilemap.load(path, format = "", level = "", automatic = true, unscaled = false) -> tilemap`
+loads an owned map through the project filesystem or a mounted archive.
+Format detection recognizes LDtk projects and levels. Pass `"tiled"` or
+`"ldtk"` to select the importer explicitly. Images and external files
+resolve relative to the map, tileset, or project that references them.
+The map retains its tileset pixels after the archive is unmounted.
+
+- Tiled `.tmj` and JSON maps accept embedded or external JSON tilesets,
+  sheet or individual tile images, finite or chunked storage, and numeric
+  arrays or base64 data with optional zlib, gzip or Zstandard compression.
+  Orthogonal and diamond isometric maps preserve tile transforms, layer
+  order, group style, image layers and repetition, transparency keys,
+  tile animations, custom properties and collision shapes. Ellipses
+  are approximated by 24-sided polygons. Rectangles, ellipses, and
+  polygons for tile collision must fit inside the source tile.
+  Groups have their own metadata layer and their inherited styles are
+  resolved at import. Export XML maps to JSON and convert external
+  XML tilesets to JSON or embed them during export.
+  [Tiled JSON Map Format](https://doc.mapeditor.org/en/stable/reference/json-map-format/)
+- LDtk `.ldtk` projects support inline and external levels. Omit `level`
+  to use the first level or provide its identifier or IID. Blit uses a
+  common logical grid for layers of different sizes and preserves the
+  order, opacity, pixel offsets, flips and overlaps in grid and auto
+  tiles. Nonzero IntGrid entries become collision cells and keep their
+  original value in the tile's `value` property. Layers with both art
+  and IntGrid cells get a separate collision layer immediately above the
+  artwork. Custom tile strings appear in the tile's `data` property
+  and level fields appear as map properties. Use an external PNG,
+  JPEG, BMP or WebP for each referenced tileset image.
+  [LDtk JSON documentation](https://ldtk.io/json/)
+
+`tilemap.objects(map, layer) -> array` returns an owned copy of the
+raw Tiled objects or LDtk entity instances in a layer. Entity fields stay
+in their source schema so a game can instantiate its own objects. Layers
+without records return an empty array. For overlapping LDtk art, `get`
+and `cell` refer to the last tile placed in a cell. Editing the cell
+replaces all art anchored there. Imported positions outside the level
+can contribute visible art at the edges while logical bounds stay fixed.
+
+## Pathfinding
+
+`import pathfinding`
+
+A path grid is independent of a tilemap. Use integer cell coordinates and
+the same dimensions as the map if paths should align with its tiles.
+Pass path coordinates through `tilemap.tile_to_world` for either
+orthogonal or isometric drawing. Set and clear obstacles as the game
+changes. Each query reads the current weights and obstacles.
+
+| Function | Behavior |
+| --- | --- |
+| `pathfinding.grid(width, height, diagonals = false, corners = "strict") -> path_grid` | Creates an owned grid with zero-based coordinates and at most 4,194,304 cells. `"strict"` permits a diagonal when both adjacent side cells are open. `"one_open"` requires one open side. `"allow"` permits diagonals regardless of the adjacent sides. |
+| `pathfinding.size(grid)`, `pathfinding.contains(grid, cell)` | Query dimensions and test whether a coordinate is an integral cell inside the grid. |
+| `pathfinding.block(grid, cell, blocked = true)`, `pathfinding.blocked(grid, cell)` | Set or query an obstacle. All cells are initially open. |
+| `pathfinding.set_weight(grid, cell, weight)`, `pathfinding.weight(grid, cell)` | Set or read a destination cell's terrain cost. Default 1. Valid weights run from 0.000001 through 1,000,000. |
+| `pathfinding.find(grid, start, end) -> array[vec2]` | Runs A* and returns an owned array. A route includes both endpoints. A blocked or unreachable destination gives an empty array. |
+| `pathfinding.cost(grid, start, end)` | Returns the total route cost, or `nil` if no route exists. |
+
+Cardinal moves cost the destination weight. Diagonal moves cost the
+destination weight times √2. Starting in an open cell and routing to the
+same cell costs zero. Invalid or fractional cells raise errors outside
+`contains`. Each grid retains its search workspace between queries.
+Free the returned path after use. Existing paths remain valid after grid
+updates and after releasing the grid. Deep copies of owners containing
+a path grid are unsupported.
+
+## Particles
+
+`import particles`
+
+An emitter owns a fixed-capacity native pool. The pool does not grow
+during simulation. Bursts return the number actually spawned. Continuous
+emission fills available slots with the most recent birth events of each
+update. Live particles retain their assigned lifetime, starting velocity,
+rotation and spin. Changes to acceleration and drag apply to live particles.
+
+| Function | Behavior |
+| --- | --- |
+| `particles.create(capacity = 1024, position = vec2(0, 0), seed = 0, automatic = true, unscaled = false, local = false) -> particle_emitter` | Reserves a pool of 1 to 1,048,576 particles. Local-space particles move with the emitter. World-space particles keep their own positions. |
+| `particles.shape(emitter, shape, area)` | Sets `"point"`, `"rect"` with a rectangle, `"circle"` with a radius in pixels, or `"polygon"` with 3 to 128 vertices of a simple polygon. Areas are relative to the emitter. |
+| `particles.motion(emitter, lifetime, speed, direction, spread, acceleration, drag, rotation, spin)` | Changes supplied options only. `lifetime`, `speed`, `rotation`, and `spin` are `vec2(min, max)` ranges. Time is in seconds, distance in pixels and angles in clockwise degrees. Direction 0 points right. Acceleration is in pixels per second squared, drag in inverse seconds and spin in degrees per second. |
+| `particles.rate(emitter, rate)`, `particles.start(emitter, seconds)` | Sets a rate from 0 to 1,000,000 births per second and starts continuous or timed emission. Omit seconds to emit until stopped. A start resets the fractional birth clock. |
+| `particles.burst(emitter, count) -> int` | Emits once, including when continuous emission is stopped. |
+| `particles.stop(emitter)`, `particles.clear(emitter)`, `particles.emitting(emitter)` | Stop future births, clear live particles, or query whether continuous emission is running. |
+| `particles.set_position(emitter, position)`, `particles.position(emitter)`, `particles.seed(emitter, seed)` | Move the emitter, query its position, or restart its random stream. |
+| `particles.update(emitter, seconds)` | Advances a manual emitter. Automatic emitters follow scaled time unless `unscaled` is enabled. |
+| `particles.capacity(emitter)`, `particles.count(emitter)`, `particles.peek(emitter, index)` | Query pool capacity or live count, or read an owned snapshot with world position, velocity, age, lifetime and rotation. Live indices can change as older particles expire. |
+
+Defaults are a point shape, lifetime of one second, zero emission rate,
+zero initial speed and spin, and zero acceleration and drag. Lifetimes
+range from 0.000001 to 3,600 seconds, speed from 0 to 1,000,000 pixels per
+second and spread from 0 to 360 degrees. Use `free` on owned snapshots
+and emitters. Deep copies of owners containing an emitter are unsupported.
+
+| Visual function | Behavior |
+| --- | --- |
+| `particles.style(emitter, primitive, size, color, blend)` | Sets supplied options only. Primitives are `"rect"` and `"circle"`. Size gives primitive dimensions in pixels, or scale multipliers for sprites. Circle dimensions must match. Defaults are a 1-by-1 white rectangle and alpha blending. |
+| `particles.sprites(emitter, sources, clip = "")` | Sets up to 256 randomly selected visual choices. Supply full images, image slices, or animation definitions. Each animated particle samples its clip using its own age. An empty clip name selects each definition's first clip. Pass an empty source array to return to primitives. |
+| `particles.curve(emitter, sizes, colors, positions)` | Copies optional parallel arrays of up to 64 stops. Sizes multiply the style size, colors multiply the style tint and stops interpolate linearly. Omit positions for evenly spaced stops, otherwise provide increasing values from zero to one. With one stop, use position zero. Call with only the emitter to clear the curve. |
+| `particles.collision(emitter, bounds = nil, mode, restitution = 1)` | Optionally contains particles inside a rectangle. With a rectangle the default mode is `"bounce"`. Use `"kill"` to remove a particle that exits, including a trajectory that crosses and returns within one update. Bounds for local emitters are relative to the emitter. Pass nil or `"off"` to disable collisions. Restitution is in 0..1. |
+| `particles.trail(emitter, samples, interval = 1 / 60.0, width = 1)` | Reserves a ring of 2 to 32 history positions per particle, drawn with increasing opacity toward the particle. Interval is in seconds and width in pixels. Pass zero samples to disable it. Each emitter supports at most 8,388,608 reserved trail positions. |
+| `particles.draw(emitter)`, `particles.drawn(emitter)` | Draw on the current window or canvas through the current camera and clip. The previous target blend is restored afterward. Query how many particles the most recent successful draw submitted. |
+
+An emitter retains shared image pixels and animation definitions, so a
+source owner's release or later copy-on-write image edit leaves the
+emitter's visuals available. Style and curve updates apply to live particles.
+Trail reconfiguration resets history at the current positions. Histories
+interpolate positions between simulation samples. Elastic collisions with
+constant velocity fold across any number of wall hits. For accelerated or
+damped trajectories, an axis that reaches 64 impacts in one update comes
+to rest at its wall for the remainder of that update.
+
+## Retained UI
+
+`import ui`
+
+UI nodes are native owners. A container takes responsibility for its
+children until they are detached or moved to another container. A container
+factory can consume an owned array of unattached nodes or take a single
+owned child. A factory validates the entire input before transferring
+ownership. After a successful call, the child array has been released.
+
+| Container | Layout |
+| --- | --- |
+| `ui.panel`, `ui.stack`, `ui.padding` | Overlay children in a shared content rectangle. Padding reserves space inside the container. |
+| `ui.hbox`, `ui.vbox` | Lay out children in a horizontal or vertical sequence. Spacing separates adjacent visible children. Stretch children share extra space on the flow axis. |
+| `ui.grid` | Fills rows using the requested number of columns. Each track holds its largest child and can share surplus space. |
+| `ui.center`, `ui.anchor` | Position children within the content rectangle. The anchor is a fraction of the available space on each axis, with `vec2(0.5, 0.5)` centering the child. |
+| `ui.scroll`, `ui.listview` | Vertical sequences with a scrollable content rectangle. |
+
+Container arguments are `(children, spacing = 0, padding = 0, size = vec2(-1, -1), name = "", columns = 1, anchor = vec2(0.5, 0.5))`.
+Omit children for an empty node. Supply columns to grids and anchor to anchor containers.
+
+| Function | Behavior |
+| --- | --- |
+| `ui.label(text, size, name = "", font) -> ui_node` | Creates a shaped text label. Omit font and size to inherit both from an ancestor. The root uses the default font and a size of 16 pixels. |
+| `ui.add(parent, child)`, `ui.reparent(parent, child)`, `ui.detach(parent, child)` | Attach an owned child, move a child within or between UI trees, or return ownership of an immediate child. Detach a child from an ordinary array or dictionary before attaching it to a UI node. |
+| `ui.find(node, name)`, `ui.parent(node)`, `ui.child(node, index)` | Return borrowed nodes or nil. Find searches the subtree in insertion order, including the starting node. Child indices are zero-based. |
+| `ui.child_count(node)`, `ui.name(node)`, `ui.text(node)` | Read child count, name or text. |
+| `ui.set_text(node, text)`, `ui.set_font(node, font)` | Replace a text control's contents or retain a font for this subtree. Pass nil to inherit a font again. |
+| `ui.style(node, size, minimum, offset, padding, margin, horizontal, vertical, spacing, visible, enabled, clip, columns, anchor, layer, font_size)` | Changes supplied values only. The alignment names are `"start"`, `"center"`, `"end"`, and `"stretch"`. Use `-1` on either size axis for automatic sizing, and font size zero to inherit. An explicit size takes precedence over stretch. |
+| `ui.layout(root, position = vec2(0, 0), size = vec2(-1, -1)) -> rect` | Measures and arranges the tree. Supply available size per axis or let the root use its natural or explicit size. Can run without a display. |
+| `ui.bounds(node)`, `ui.position(node)`, `ui.scroll_offset(node)`, `ui.set_scroll(node, offset)` | Read the last laid-out bounds in root coordinates or the position relative to the parent. Scroll offsets are in pixels and are clamped to the content during layout. |
+
+Padding and margin accept one number, a `vec2(horizontal, vertical)`, or
+`rect(left, top, right, bottom)`. Hidden children are excluded from
+layout. Each node can have up to 4,096 direct children and a tree may be
+64 nodes deep. Cycles raise an error. Release the owner with `free(root)`
+to release its subtree. Deep copies of UI owners are unsupported.
+
+### UI visuals and values
+
+| Function | Behavior |
+| --- | --- |
+| `ui.image(image, name = "")`, `ui.ninepatch(image, borders, name = "")` | Retain an image for display. Ninepatch borders use the same inset notation as padding and keep the corners at their original pixel size. |
+| `ui.button(text, name = "")`, `ui.texturebutton(image, name = "", hover, pressed, disabled, borders)` | Create caption or image buttons. Missing texture states use the normal image. |
+| `ui.checkbox(text, checked = false, name = "")` | Creates a checkbox with a boolean value. |
+| `ui.slider(minimum, maximum, value = minimum, increment = 0, name = "")`, `ui.progressbar(minimum, maximum, value = minimum, increment = 0, name = "")` | Create controls with a numeric value. A positive increment snaps the value. |
+| `ui.textbox(text = "", name = "")`, `ui.textarea(text = "", name = "")` | Create single-line or multiline text controls. |
+| `ui.optionbutton(options, selected = 0, name = "")` | Copies 1 to 256 captions and stores the selected zero-based index. |
+| `ui.custom(children, ...)` | Creates an overlay container for custom controls. Container layout options apply. |
+| `ui.value(node)`, `ui.set_value(node, value)` | Read or replace a checkbox, slider, progressbar, text input or option value. |
+| `ui.theme(node, text, surface, hover, pressed, disabled, accent, focus)` | Changes supplied palette colors for a subtree. Descendants inherit those styles and can override them. |
+| `ui.paint(node, tint, background)` | Changes the supplied tint or a single node's background. Tints multiply through the tree. |
+| `ui.skin(node, normal, hover, pressed, disabled, borders)` | Retains replacement skin images for any node. Pass nil as the normal image to clear an existing skin. Borders are optional. |
+| `ui.typography(node, align, wrap, spacing, line_spacing, direction)` | Changes supplied shaping and arrangement options for a caption. |
+| `ui.draw(root, position = vec2(0, 0), size)` | Lays out and paints a retained tree in logical pixels on the active window or canvas. Omitted dimensions use the root's fixed sizes or the target dimensions. Children paint in ascending layer order with insertion order breaking ties. Scroll, list, and clipped containers restrict rendering to their content bounds. |
+
+Images, skin states and custom fonts retain their source data independently
+of the source owners. UI drawing uses screen space and restores the draw
+camera. Layout and typography queries can be exercised before opening a GPU.
+
+### UI interaction
+
+| Function | Behavior |
+| --- | --- |
+| `ui.update(root, position = vec2(0, 0), size) -> bool` | Lays out the tree, handles the current input batch, updates hover and focus, and emits signals. It returns true if the UI consumed input. Supply the same position and size to update and draw. |
+| `ui.focus(node = nil)`, `ui.focused() -> ui_node` | Focus an enabled, visible control, clear focus with nil, or read a borrow of the currently focused control. Invisible and disabled ancestors exclude their descendants. |
+| `ui.activate(node)` | Activates a visible, enabled button, custom node, checkbox or option button. |
+
+Call `ui.update` once per input poll, ordinarily in `update(delta)` before
+`ui.draw` in `draw()`. Repeated calls in the same input batch skip input
+dispatch. A manual loop can call `input.poll()` before updating. A program
+with several panels can update one common root to share focus. Headless input
+tests can supply an explicit size.
+
+The topmost eligible control under the pointer receives the press. Pointer
+hit testing uses logical window coordinates and respects ancestor clipping.
+Buttons activate on release over the captured control. A captured slider
+continues tracking outside its original bounds. Touch uses the first finger
+for pointer interaction. Wheel input scrolls the nearest scroll container
+under the pointer.
+
+Tab and Shift+Tab cycle focus in tree order. Arrows and the gamepad D-pad
+navigate or change the focused slider or choice, and Enter, Space, or the
+gamepad south button activate a focused control as appropriate. Text editors
+accept native Unicode composition and edit in UTF-8 code points. Shift extends
+selection, and Ctrl or Command with A, C, X or V selects all, copies, cuts or
+pastes. Return submits a textbox. In a textarea Return inserts a newline and
+Ctrl+Return or Command+Return submits. The editor scrolls to keep the caret
+in view. An option button cycles through the validated caption list.
+
+Connect a node's signal with `node.pressed.connect(callback)`. Buttons,
+texture buttons and custom nodes expose `.pressed`. Focusable controls
+expose `.focused` and `.blurred`. The `.changed` signal passes the new
+checkbox boolean, slider/progress float, option index or text string. Assigning
+the same value emits no change. Text controls expose `.submitted`, which
+passes the current string. All signals belong to the node and are released
+with it.
+
+## Layered scenes
+
+`import scene`
+
+Each `scene.add` loads a project-relative `.bl` entry and creates an independent
+instance of its top-level state. An ordinary module imported by several scene
+instances initializes once per program run. Scene entry files can import
+native libraries and ordinary project modules. An entry used as an ordinary
+import has a separate ordinary module state.
+
+| Function | Behavior |
+| --- | --- |
+| `scene.add(path, layer = 0, active = true, visible = true, input_enabled = true) -> scene_instance` | Queues an instance. Syntax, type and callback signature failures are reported from this call. |
+| `scene.replace(instance, path, layer, active, visible, input_enabled) -> scene_instance` | Queues a replacement for the specified instance. Omitted settings inherit from that instance. A compile failure leaves it in place. |
+| `scene.configure(instance, layer, active, visible, input_enabled)` | Changes supplied settings. Layer changes take effect at the next callback boundary. |
+| `scene.current() -> any`, `scene.alive(instance) -> bool` | Read the current scene's handle, or nil in the host. Test whether an instance is pending or live. |
+| `scene.remove(instance) -> bool`, `scene.clear()` | Queue removal of one instance or every existing instance. Removal immediately stops further update and draw calls. It returns false for an already removed handle. |
+| `scene.flush()` | Applies queued lifecycle changes from the host. Inside a scene callback or signal dispatch, changes wait for the next safe boundary. |
+| `scene.fixed_update(delta)`, `scene.update(delta)`, `scene.draw()` | Drive the corresponding phases from the host's manual loop. Deltas are finite nonnegative seconds. The automatic loop drives scenes after the host callback for each phase. |
+
+Scene files can define `enter()`, `fixed_update(dt)`, `update(dt)`, `draw()`,
+`pause()`, `resume()`, and `exit()`. Callbacks return void and run
+synchronously. They may start ordinary coroutines. The runtime dispatches each
+phase by ascending layer with insertion order breaking ties. The active flag
+controls update callbacks, pending scene coroutines and subscriptions. The
+visible flag independently controls drawing. The input flag suppresses input
+events, text, action values, pointer readings and UI interaction in that
+instance. Input device management and binding configuration remain
+program-wide. Adding an instance leaves other layers active.
+
+On removal, pending scene coroutines unwind defers before `exit()`. The scene's
+signal connections are then removed and its owned globals are released.
+An outstanding iterator on a borrowed scene collection can delay resource
+release until the iterator closes. Scene callbacks and closures carry an
+instance identity, so an exported callback saved past removal raises a clear
+runtime error. Scene source is loaded from the project filesystem in a
+development run. Compilation caches previously loaded files for that run.
+
+### Canvas transitions
+
+`scene.transition(from, to, progress, style = "crossfade", bounds, direction = "left", fade_color = #000000ff, block_size = 24, seed = 0, linear = true, effect)`
+composes two canvases onto the current drawing surface. Progress ranges from
+zero to one. Omit bounds to cover the target. Built-in styles are
+`"crossfade"`, `"fade"`, `"circle"`, `"wipe"`, `"slide"`, `"pixelate"` and
+`"dissolve"`. Wipe and slide accept left, right, up or down. Fade passes
+through the supplied color. Pixelate uses a maximum block size in target
+pixels, and dissolve is repeatable for the same seed and bounds.
+
+Inputs use premultiplied alpha. Built-in transitions use screen coordinates
+and the target's current blend and clipping settings. A custom `effect` is a
+synchronous function receiving the two canvases, a float progress and a
+destination rectangle. It can use ordinary drawing and blit calls. The
+runtime restores the previous draw camera after composition. Both inputs
+must differ from the active drawing target.
+
+## Localization
+
+`import locale`
+
+`locale.load(path)` reads a UTF-8 JSON catalog through the project filesystem
+or an archive mount. It returns the canonical BCP 47 language tag. A catalog
+can include a `direction` of `"auto"`, `"ltr"` or `"rtl"`. Loading a second
+catalog for the same tag replaces its messages.
+
+```json
+{
+  "language": "en",
+  "messages": {
+    "greeting": "Welcome, {player}.",
+    "crates": {"one": "{count} crate", "other": "{count} crates"}
+  }
+}
+```
+
+| Function | Behavior |
+| --- | --- |
+| `locale.use(language)`, `locale.language()`, `locale.system_language()` | Select a language, get the active tag or get the host's preferred tag. The host tag is active initially. |
+| `locale.fallback(language)` | Set and return the fallback tag. Omit language to query it. The initial fallback is `"en"`. |
+| `locale.text(key, parameters, count)` | Resolves a message and substitutes named values. Parameters are strings, booleans or finite numbers. Supply count to select a plural form and provide `{count}`. |
+| `locale.number(value, digits, grouping = true)` | Formats a number for the active language. By default it displays up to three fractional digits. Supply an integer from 0 through 12 to fix the number of fractional digits. |
+| `locale.plural(count, language)`, `locale.direction(language)` | Read the CLDR cardinal category or locale text direction. Omitted language uses the active tag. |
+| `locale.set_font(language, font)`, `locale.font(language)` | Store a font for a loaded catalog or obtain an owned copy of the selected font. Omit the font to clear an association. Font lookup tries the selected language, its parents and the fallback chain. |
+| `locale.bind(node, key, parameters, count)`, `locale.unbind(node)` | Localize a retained text control. The node owns the binding and a snapshot of its parameters. Unbinding preserves the displayed caption and restores the node's ordinary font and direction. |
+
+Message lookup tries the active tag, its parent tags, the fallback tag and its
+parents. A missing key returns the key itself and warns once per active
+language and key. A plural object needs an `other` form. Additional forms are
+`zero`, `one`, `two`, `few` and `many`. Each plural and numeric substitution
+uses the language of the catalog where its message was found. Use `{{` and
+`}}` for literal braces in catalog values. A missing parameter raises a runtime
+error.
+
+Selecting a language or fallback refreshes bound captions, shaping direction
+and locale fonts together before the next layout. If a live binding cannot
+format a message, its caption and the active language remain unchanged.
+After loading replacement content or selecting a font, call
+`locale.use(locale.language())` to refresh existing bindings.
+[Unicode CLDR plural rules](https://cldr.unicode.org/index/cldr-spec/plural-rules),
+[ICU number formatting](https://unicode-org.github.io/icu/userguide/format_parse/numbers/).
+
+## ENet multiplayer
+
+`import net`
+
+| Function | Behavior |
+| --- | --- |
+| `net.server(port = 0, address = "127.0.0.1", peers = 16, channels = 2)` | Creates an owned IPv4 UDP host. Port zero lets the OS choose a free port. Use an explicit address to accept connections from other machines. |
+| `net.client(peers = 1, channels = 2)`, `net.port(host)` | Creates an owned client host bound to an ephemeral IPv4 port or reads the bound port of a host. |
+| `net.connect(host, address, port, channels = 2, data = 0) -> net_peer` | Begins an asynchronous connection. Address resolution can block. The server's connected event includes the unsigned 32-bit connection data. |
+| `net.poll(host, timeout = 0, limit = 128)`, `net.flush(host)` | Services and delivers events, returning the count processed. The optional initial wait is at most 0.25 seconds. Flush submits queued outbound traffic without dispatching events. |
+| `net.send(peer, value, channel = 0, reliable = true, ordered = true)` | Queues a message on a negotiated channel. Packed byte arrays are binary messages. Other values must be encodable as JSON. |
+| `net.alive(peer)`, `net.stats(peer)` | Tests the peer handle or returns an owned dictionary with connection state, address, port, channels, smoothed reliable-packet latency in seconds, and loss as a fraction. A connecting peer is alive before it can send. |
+| `net.timeout(peer, minimum, maximum, retries = 32)` | Sets ENet's minimum and maximum reliable-packet timeouts in seconds. |
+| `net.disconnect(peer, reason = 0, immediate = false)` | Begins a graceful disconnect after queued traffic or retires the peer immediately. The remote side receives the unsigned 32-bit reason when delivered. |
+
+Host signals are `net.connected(host)` and `net.disconnected(host)` with
+`(peer, data)`, `net.received(host)` with `(peer, channel, value, reliable)`,
+and `net.rejected(host)` with `(peer, channel, reason)`. The host owns these
+signals. Free the host to close its socket and retire its peers and signals.
+Peer handles identify a single connection, including after a slot is reused.
+Callbacks can release a host during dispatch.
+
+JSON messages support strings, booleans, numbers, nil, arrays and dictionaries
+with string keys. Received JSON objects are `dict[string, any]`. Encoded
+messages are independent of the sender's values, so a temporary dictionary
+can be freed after sending. A received collection is borrowed during its
+callback. Use `copy(value, deep = true)` to retain a collection after dispatch.
+Malformed messages reach the rejected signal instead of the received signal.
+
+Hosts allow at most 128 peers and 32 channels. Each message is limited to
+256 KiB, with a 1 MiB send queue per peer. Reliable traffic is ordered within
+each channel. Unreliable traffic can use sequencing with fragmentation, or
+unordered delivery when the packet fits one datagram. ENet hosts operate
+headless. The transport uses Blit's versioned JSON and byte envelope and
+leaves gameplay authority and application-level authentication to the game.
+[ENet project and protocol documentation](https://github.com/lsalzman/enet).
+
+## TCP and UDP
+
+`import tcp` · `import udp` · `import socket`
+
+| Function | Behavior |
+| --- | --- |
+| `tcp.listen(port = 0, address = "127.0.0.1", backlog = 16)` | Opens an owned TCP listener. |
+| `tcp.connect(address, port, timeout = 5)` | Resolves the host and starts a nonblocking connection. Timeout is in seconds and applies after name resolution. |
+| `tcp.accept(listener)`, `tcp.status(connection)` | Returns an owned accepted socket or nil when no connection is queued. Status returns `"connecting"` or `"connected"`. A failed or expired connection raises an error. |
+| `tcp.send(connection, data)` | Writes as much of a string or packed byte array as the socket can accept. Returns the byte count, which can be zero or shorter than the payload. |
+| `tcp.receive(connection, limit = 4096)` | Returns owned packed bytes or nil when no input is available. An empty array means orderly end of the peer's output. A read is limited to 1 MiB. |
+| `tcp.shutdown(connection, reading = false, writing = true)` | Shuts down either or both halves of a connected stream. |
+| `udp.bind(port = 0, address = "127.0.0.1")` | Binds an owned UDP socket. |
+| `udp.send(socket, address, port, data)` | Sends one datagram from a string or packed byte array. Returns whether the kernel accepted it. Payloads can contain up to 65,507 bytes. |
+| `udp.receive(socket, limit = 65535)` | Returns an owned dictionary containing `address`, `port`, `bytes`, and `truncated`, or nil when no datagram is queued. Its bytes belong to the dictionary. |
+| `socket.local_address(socket)`, `socket.peer_address(socket)` | Returns an owned dictionary with the numeric address and port. Peer addresses require a connected stream. |
+
+Free a socket handle to close it. Port zero requests an ephemeral port.
+Use an explicit IPv4 or IPv6 address to choose the listening family. TCP
+preserves a byte stream. UDP preserves datagram boundaries, including
+zero-length datagrams. A truncated UDP read consumes the full datagram and
+retains the first `limit` bytes. Polling code can initialize a variable as
+`any` when it may hold either nil or an owned receive result.
+
+## HTTP and WebSockets
+
+`import http` · `import ws`
+
+| Function | Behavior |
+| --- | --- |
+| `http.start(url, method = "GET", body, headers, timeout = 10, max_bytes = 262144, redirects = 0, ca_file)` | Starts an owned HTTP or HTTPS request. Body accepts a string or packed byte array. Headers are a dictionary of strings. |
+| `http.poll(request)` | Advances pending web transfers and returns nil while this request is in progress. After completion it returns an owned dictionary with numeric `status`, final `url`, raw `headers`, and `body`. The latter two are packed byte arrays owned by the response. |
+| `http.cancel(request)` | Cancels a pending transfer. Polling a cancelled request raises a runtime error. Free the request when done. |
+| `ws.open(url, headers, timeout = 10, max_bytes = 262144, ca_file)` | Starts a `ws://` or `wss://` connection and returns an owned handle. |
+| `ws.status(connection)` | Advances the handshake or queued writes. Returns `"connecting"`, `"open"`, `"closing"` or `"closed"`. |
+| `ws.send(connection, data)` | Accepts a UTF-8 string as a text message or packed bytes as a binary message. Returns false if the connection is still opening or a previous message is pending. |
+| `ws.receive(connection)` | Advances the connection and returns an owned message dictionary, or nil. Text and binary messages have `kind` and `data`. Close messages have `kind = "close"`, numeric or nil `code`, and UTF-8 `reason`. |
+| `ws.close(connection, code = 1000, reason = "")` | Begins the WebSocket close handshake. Continue polling to receive the peer's close message, then free the handle. |
+
+HTTPS and secure WebSockets verify the certificate chain and hostname.
+`ca_file` optionally selects a PEM trust bundle from the project's files or
+mounted archives. Request and handshake timeouts range from 0.001 to 120
+seconds. HTTP methods are GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS.
+Non-success HTTP status codes still return an ordinary response. When enabled,
+redirects are limited to eight and HTTPS redirects stay on HTTPS.
+[libcurl certificate verification](https://curl.se/libcurl/c/CURLOPT_SSL_VERIFYHOST.html),
+[libcurl redirect behavior](https://curl.se/libcurl/c/CURLOPT_FOLLOWLOCATION.html).
+
+Request bodies and outgoing WebSocket messages are limited to 1 MiB.
+Response bodies and assembled WebSocket messages accept a configurable
+limit up to 8 MiB. Each program can own up to 128 live web handles. The
+runtime reassembles incoming WebSocket fragments and validates text before
+delivery. libcurl handles automatic responses to ping frames.
+[libcurl WebSocket interface](https://curl.se/libcurl/c/libcurl-ws.html).
+
+### Steamworks availability
+
+Steamworks is an optional SDK integration. The current build uses the
+independent multiplayer and web libraries. Native Steamworks qualification
+requires Valve's SDK, a running Steam client and a licensed App ID.
+[Steamworks SDK](https://partner.steamgames.com/doc/sdk),
+[Steamworks initialization](https://partner.steamgames.com/doc/sdk/api#initialization_and_shutdown).
+
+## Core
+
+Core functions are available without an import.
+
+| Function | Behavior |
+| --- | --- |
+| `print(values...) -> void` | Writes positional values separated by spaces, followed by a newline. Accepts zero or more values. |
+| `assert(condition : bool, message : string) -> void` | Raises a runtime error when the condition is false. The message is optional and defaults to `"assertion failed"`. |
+| `count(value) -> number` | Returns the number of collection entries or string code points. |
+| `get(collection, index)` | Looks up a collection entry or one string code point. Managed entries are borrowed. |
+| `set(collection, index, value) -> void` | Sets an array element or a dictionary entry. An owned allocation replaced by the write is freed. |
+| `add(collection : array, value, adopt : bool) -> void` | Appends a value. Adoption defaults to true. |
+| `remove(collection : array, index)` | Removes at an index or removes a managed object by identity. Ownership of a removed owned entry transfers to the caller. |
+| `remove(collection : array, value = target)` | Removes a matching value. Returns nil when no match exists. |
+| `remove(dictionary, key)` | Removes a dictionary entry by key. Returns nil if the key is absent. |
+| `find(collection, value)` | Returns the first matching array index or dictionary key, or nil when no entry matches. |
+| `copy(collection, deep : bool)` | Returns an owned copy. Defaults to a shallow copy. |
+| `type(value) -> string` | Returns the type name, including array element types, typed dictionary parameters and enum names. Numeric values report `number`. |
+| `create(kind : string, size : number)` | Creates an owned collection. The optional size defaults to zero. |
+| `convert(value, to : string)` | Explicitly converts a supported scalar value to the named type. |
+| `clear(collection) -> void` | Removes all entries, destroys owned children and retains capacity. |
+| `free(collection) -> void` | Destroys an owning collection reference and its owned descendants. |
+
+```blit
+assert(2 + 2 == 4)
+assert(true, message = "expected the flag to be set")
+print("score", 10)
+```
+
+`create("array", size)` and `create("dict", size)` reserve capacity for empty collections. The kinds `"array[byte]"`, `"array[short]"`, `"array[int]"` and `"array[float]"` produce packed arrays with the specified number of zero-initialized elements.
+
+When removing by value or identity, Blit first checks the current element of active iterators on that array, starting with the most recently opened iterator. If none matches, it removes the first matching entry in array order.
+
+A shallow copy creates an independent outer collection and borrows nested collections. A deep copy creates a copy of every owned descendant. Borrowed references inside the copied ownership tree are redirected to the corresponding copies, preserving aliases and cycles. External borrows remain references to their original allocations. Copying a collection that contains a stale reference raises an error.
+
+Numeric conversion targets are `number`, `byte`, `short`, `int` and `float`. They accept numeric values, booleans as 0 or 1, enum member integers and strings holding a complete optional-sign numeric literal. The target’s range and precision checks apply. `bool` accepts booleans, the numeric values 0 and 1, or the exact strings `"true"` and `"false"`. `string` formats scalar values as displayed by `print`, including an enum value’s integer.
+
+## Math
+
+`import math`
+
+| Function | Behavior |
+| --- | --- |
+| `div(left, right)` | Divides exact signed 64-bit integers and truncates toward zero. Rejects zero and quotient overflow. |
+| `clamp(value, minimum, maximum)` | Restricts a value to the inclusive interval. Preserves the representation of the selected argument. |
+| `lerp(start, finish, amount)` | Interpolates at 0 through 1 and extrapolates outside that interval. |
+| `move_toward(value, target, delta)` | Approaches the target by at most a nonnegative delta. |
+| `wrap(value, minimum, maximum)` | Wraps into `[minimum, maximum)`. The interval width and offset must be finite. |
+| `remap(value, from_minimum, from_maximum, to_minimum, to_maximum)` | Maps one interval to another with extrapolation. Requires a nonzero finite source width. |
+| `snap(value, increment)` | Rounds to the nearest multiple of a positive increment, with ties away from zero. |
+| `sin(angle)`, `cos(angle)`, `tan(angle)` | Take degrees. Tangent rejects odd multiples of 90 degrees. |
+| `asin(value)`, `acos(value)`, `atan(value)`, `atan2(y, x)` | Return degrees. `asin` and `acos` accept `[-1, 1]`. |
+
+Arguments and results are numeric. Operations that use binary64 require exact conversion of integer arguments and reject nonfinite results.
+
+```blit
+import math
+assert(math.div(-10, 4) == -2)
+```
+
+## Geometry
+
+`import geometry`
+
+All queries return a boolean and include boundary contact. Segments are finite and include their endpoints. Polygon vertices are a sequence of at least three `vec2` points. Blit connects the last vertex to the first and uses an even-odd interior test. Circles require nonnegative radii. Tests use floating-point predicates.
+
+| Query | Arguments |
+| --- | --- |
+| `point_in_rect` | `point, bounds` |
+| `point_in_circle` | `point, center, radius` |
+| `point_on_segment` | `point, start, finish` |
+| `point_in_polygon` | `point, vertices` |
+| `rects_intersect` | `a, b` rectangles |
+| `circles_intersect` | `a, radius_a, b, radius_b` |
+| `circle_intersects_rect` | `center, radius, bounds` |
+| `segments_intersect` | `a, b, c, d` endpoints |
+| `polygons_intersect` | `a, b` vertex arrays |
+
+## Random
+
+`import random`
+
+| Function | Behavior |
+| --- | --- |
+| `seed(seed : int)` | Resets the stream. The VM's initial seed is zero. |
+| `int(minimum : int, maximum : int)` | Draws uniformly from both bounds inclusive, including the full signed 64-bit range. |
+| `float(minimum : float, maximum : float)` | Draws in `[minimum, maximum)`, or `[0, 1)` if both bounds are omitted. |
+| `choose(collection : array)` | Returns a uniformly selected element. Returns nil for an empty array and borrows managed elements. |
+| `shuffle(collection : array)` | Shuffles in place with Fisher–Yates. Record identities and ownership move with their entries. An active iterator on an array with two or more elements prevents shuffling. |
+| `create(seed : int) -> random_generator` | Creates an independent stream. If the seed is omitted, consumes one word from the default stream to seed it. |
+
+An independent generator exposes the same `seed`, `int`, `float`, `choose`, and `shuffle` methods. Call `free(generator)` when its owner finishes with it. The stream uses xoroshiro128++ with SplitMix64 seed expansion. Matching seeds and calls reproduce the integer stream. Integer range selection uses rejection sampling and unit floats use the upper 53 bits of a generated word. These generators are intended for gameplay and reproducible simulations. See the [third-party notices](../THIRD_PARTY.md).
+
+## Noise
+
+`import noise`
+
+Each basis takes `x : float, y : float, seed : int`, with optional seed zero. Samples are stateless and independent of `random`. Each coordinate must be within `[-2^48, 2^48]`.
+
+| Basis | Output |
+| --- | --- |
+| `perlin` | Square-lattice gradient noise with quintic interpolation, in `[-1, 1]`. |
+| `simplex` | Triangular-lattice gradient noise in `[-1, 1]`. |
+| `cellular` | Euclidean distance to the closest feature point, divided by `sqrt(2)`, in `[0, 1]`. Each grid cell contains one seeded point. |
+| `value` | Interpolated square-lattice values in `[-1, 1]`. |
+
+`fractal(x, y, kind = "perlin", seed = 0, octaves = 4, lacunarity = 2, gain = 0.5)` samples the selected basis at successively higher frequencies and returns a weighted mean. Frequency multiplies by `lacunarity` each octave and amplitude multiplies by `gain`. Octaves must be in `1..32`, lacunarity must be at least 1, and gain must be in `[0, 1]`. Coordinate limits apply to every octave with nonzero weight.
+
+## Easing
+
+`import easing`
+
+`linear(amount)` and each `in_*`, `out_*`, and `in_out_*` curve take one numeric progress value and clamp it to `[0, 1]`. Available suffixes are `sine`, `quad`, `cubic`, `quart`, `quint`, `expo`, `circ`, `back`, `bounce`, and `elastic`. The endpoints are exact. `back` and `elastic` can overshoot the output interval.
+
+## Paths
+
+`import path`
+
+| Function | Behavior |
+| --- | --- |
+| `normalize(path)` | Normalizes separators and dot segments. An empty relative path becomes `.`. |
+| `join(base, tail)` | Joins and normalizes two paths. An absolute tail supplies the entire resulting path. |
+| `basename(path)` | Returns the last component, or the entire root for a root path. |
+| `dirname(path)` | Returns the parent, `.` for a single relative component, or the root when already there. |
+| `extension(path)` | Returns the part after the last dot, excluding the dot. A single leading dot and a final dot yield an empty extension. |
+| `is_absolute(path)` | Recognizes leading separators, rooted drives such as `C:/`, and UNC roots such as `//server/share`. |
+| `resolve(path)` | Resolves a relative path against the project root, which can be set with `--root`. |
+
+Path transformations are lexical. They operate on nonexisting paths and do not resolve symbolic links. Normalized separators are `/`. Relative paths retain leading `..` segments. Absolute roots absorb attempts to walk above them. Drive-relative forms such as `C:file` are invalid.
+
+## Files and streams
+
+`import fs`
+
+Filesystem paths use `path.resolve` rules. Relative paths are rooted at the project directory. Absolute paths and parent segments can address files the host process has access to. I/O is synchronous.
+
+| Function | Behavior |
+| --- | --- |
+| `read_text(path)` | Reads and validates UTF-8. Preserves line endings and embedded zero bytes. |
+| `write_text(path, text)`, `append_text(path, text)` | Write UTF-8 bytes. Write replaces existing contents. Append preserves them. |
+| `read_bytes(path)` | Returns an owned packed `array[byte]`. |
+| `write_bytes(path, bytes)`, `append_bytes(path, bytes)` | Take a packed `array[byte]` and write the bytes unchanged. |
+| `exists(path)` | Returns false for a missing path. |
+| `info(path)` | Returns an owned dictionary with `kind`, `size` in bytes and `modified` in Unix seconds, or nil for a missing path. Kinds are `file`, `directory` and `other`. |
+| `list(path)` | Returns an owned `array[string]` of names in UTF-8 byte order. |
+| `mkdir(path, parents = false)` | Creates a directory. Pass `parents = true` to create missing parents. An existing directory is accepted. |
+| `remove(path)` | Removes a file or empty directory. |
+| `copy(from, to)` | Copies a regular file via a sibling temporary file and replaces the destination after the copy succeeds. |
+| `move(from, to)` | Renames through the host filesystem and replaces an existing file where the host supports that rename. |
+| `userdata(game_id)` | Creates and returns an absolute per-user data directory. IDs contain ASCII letters, digits, `_`, `-` and interior dots. |
+
+`open(path, mode = fs.mode.READ) -> file` returns an owned binary-safe stream. Select a typed `file_mode` value from `fs.mode`.
+
+| Mode | Reads | Writes | Existing file | Missing file |
+| --- | --- | --- | --- | --- |
+| `READ` | Yes | | Preserved | Error |
+| `WRITE` | | Yes | Truncated | Created |
+| `APPEND` | | At end | Preserved | Created |
+| `READ_WRITE` | Yes | Yes | Preserved | Error |
+| `WRITE_READ` | Yes | Yes | Truncated | Created |
+| `APPEND_READ` | Yes | At end | Preserved | Created |
+
+`read(file, size)` returns an owned packed byte array and can return fewer bytes at EOF. Omit size to read the rest of the stream. Individual reads are limited to 256 MiB. `write(file, bytes)` accepts a packed byte array and returns the number of bytes written. `seek(file, offset, origin = "start")` moves by a signed byte offset from `start`, `current` or `end`. `tell(file)` returns the current byte position. An `APPEND_READ` stream begins at offset zero. Writes in either append mode always go to EOF. `flush(file)` reports buffered write errors. `free(file)` closes the owner and invalidates borrows. A shallow collection copy can borrow its files. Deep copies reject owned open files.
+
+On Linux, `userdata` uses `XDG_DATA_HOME` or `~/.local/share`. On macOS it uses `~/Library/Application Support`. On Windows it uses `LOCALAPPDATA`. File operations report errors through the normal Blit runtime error mechanism.
+
+## Binary primitives
+
+`import binary`
+
+`create(size = 0)` returns an owned, zero-filled packed `array[byte]`. `read_*` and `write_*` work on any packed byte array, including one from `fs.read_bytes`. They use a zero-based byte offset and accept `endian = "little"` or `endian = "big"`. The default is little-endian.
+
+| Suffixes | Representation |
+| --- | --- |
+| `u8`, `u16`, `u32`, `u64` | Unsigned integer. Values above Blit's signed 64-bit maximum cannot be stored as a Blit number. Use `i64` to carry all 64 bits. |
+| `i8`, `i16`, `i32`, `i64` | Signed two's-complement integer. |
+| `f32`, `f64` | Finite IEEE 754 floating-point value. Writing `f32` rounds to binary32. Both read functions return a Blit `float`. |
+
+Reads return the numeric value. Writes mutate the requested bytes and return no value. Invalid offsets, out-of-range values and nonfinite float encodings raise errors. A rejected write leaves the buffer unchanged.
+
+```blit
+import binary
+bytes := binary.create(4)
+binary.write_u32(bytes, 0, 65536, endian = "big")
+assert(binary.read_u32(bytes, 0, "big") == 65536)
+free(bytes)
+```
+
+### Native saves
+
+`binary.encode(value)` and `binary.decode(bytes)` operate on an owned packed byte array. `binary.save(path, value)` writes the same representation through a sibling temporary file and replaces the destination after a successful write. `binary.load(path)` reads it. Free a loaded collection when its owner finishes with it.
+
+The native save format begins with `BLITSAVE` and a little-endian version word. Version 1 preserves scalar numeric representations, UTF-8 strings, vectors, rectangles, colors, enums, typed arrays, dictionaries and named dictionary definitions. Nominal identities are based on the defining module's project-relative path and the declaration name. A named dictionary loads against its current field names, order and types. The loader uses saved fields directly and does not evaluate defaults.
+
+The save contains the root and its owned descendants. Borrowed references to objects inside that tree preserve shared identity and cycles. A borrow outside that tree raises an error. Functions and active native resources cannot appear in a save. Loads check lengths, tags, collection and ownership references, schemas and the size limit. Version 1 is limited to 64 MiB, 262,144 collections, 1,048,576 collection entries, and 4,096 entries in any one dictionary. Unknown format versions and schemas are errors.
+
+## JSON
+
+`import json`
+
+`parse(text)` accepts UTF-8 JSON text and returns the corresponding Blit value. `null` becomes nil, arrays become `array[any]`, and objects become `dict[string, any]`. Call `free` on the owner of a decoded collection. Booleans, signed 64-bit integers, finite binary64 decimal values, UTF-8 strings and paired Unicode escapes are supported. Duplicate names, unpaired surrogates and trailing data are errors. A parse error reports a zero-based byte position. [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259)
+
+`encode(value)` emits compact JSON with object names in insertion order. Dictionary keys must be strings. Named dictionaries encode as ordinary JSON objects. A repeated reference to the same collection encodes its contents at each occurrence. Cycles, functions and native resources raise an error. Both operations limit documents to 64 MiB, 128 levels of collections, 1,048,576 values and 4,096 members in one object.
+
+## Compression
+
+`import compress`
+
+`encode(bytes, format = "zstd", level)` and `decode(bytes, format = "auto", limit = 268435456)` take packed byte arrays and return independently owned packed byte arrays. The input and output are capped at 256 MiB per call. Set `limit` to bound decompressed output more tightly.
+
+| Format | Behavior |
+| --- | --- |
+| `zstd` | Writes checksummed Zstandard frames. The default compression level is 3. Accepted levels range from -5 to the linked Zstandard library maximum. |
+| `gzip` | Writes gzip streams. Compression levels run from 0 to 9 and default to 6. The decoder accepts concatenated gzip members. |
+| `zip` | Encodes a single file named `payload`. The decoder accepts ZIP buffers containing one unencrypted stored or DEFLATE file. Levels run from 0 to 9 and default to 6. |
+| `store` | Copies bytes without compression. Use an explicit format to decode. |
+
+`auto` identifies Zstandard, gzip and ZIP signatures. Invalid checksums, malformed frames and output beyond the selected limit raise errors. The codec dependencies and their notices are listed in [Third-party notices](../THIRD_PARTY.md).
+
+## Asset archives
+
+`import archive`
+
+| Function | Behavior |
+| --- | --- |
+| `create(path, format = "zstd", level, key)` | Starts a staged archive. Formats are `zstd`, `gzip` and `store`. Omit `level` to use the codec's default. |
+| `add(archive, name, bytes)` | Adds a packed byte array under a normalized relative path. |
+| `add_file(archive, name, file)` | Adds bytes from the current position of an open file through EOF. The caller retains the source stream. |
+| `finish(archive)` | Writes the index, replaces the destination, and opens the finalized archive for reading. Freeing a builder before finishing discards it. |
+| `open(path, key)` | Opens and validates an existing archive. |
+| `list(archive)` | Returns an owned `array[string]` of file names in UTF-8 byte order. |
+| `info(archive, name)` | Returns an owned metadata dictionary for a file or directory, or nil when absent. Use an empty name for the archive root. |
+| `read(archive, name, offset = 0, size)` | Reads an owned packed byte array starting at the given byte offset. Omit size to read through EOF within 256 MiB. |
+| `stream(archive, name)` | Returns an owned, read-only `file` for `fs.read`, `fs.seek`, and `fs.tell`. The stream retains the archive until the stream closes. |
+
+Entry paths use `/` and exclude empty segments, `.` and `..`. Each entry consists of independently compressed and checksummed 64 KiB chunks, so a range read touches only the chunks it needs. Version 1 uses a validated index at the end of the file. The archive can contain up to 16,384 entries and 1,048,576 chunks. Call `free` on archives, streams and returned collections when finished.
+
+Pass a packed `array[byte]` containing exactly 32 bytes as `key` to create a protected archive. Opening it requires the same key. The directory and compressed chunks are encrypted and authenticated with XChaCha20-Poly1305. Authentication errors are reported before decompression of the affected data. [Monocypher authenticated encryption](https://monocypher.org/manual/aead)
+
+### Virtual mounts
+
+`archive.mount(archive, location, overlay = false)` mounts a finalized or opened archive and returns a numeric mount ID. `location` is a project-relative directory. `.` mounts at the project root. An isolated mount provides its own directory tree and hides host files within that directory. An overlay exposes its archive entries and falls through to lower layers for missing paths. More specific mount paths take precedence. At the same path, the newest overlay wins. An archived file also hides a lower directory at the same path.
+
+`archive.unmount(id)` removes the mount. The virtual filesystem retains mounted archives independently of their original handles. Streams and nested archives already opened through a mount stay usable until they are closed. A VM supports up to 256 live mounts.
+
+`fs.open`, `fs.read_text`, `fs.read_bytes`, `fs.exists`, `fs.info`, `fs.list`, `binary.load` and `archive.open` use the same virtual paths. `fs.list` merges visible child names in UTF-8 byte order. Archive entries and isolated namespaces are read-only. `fs.copy` can copy an archived file to a writable host path.
+
+## Expansion packs
+
+`import xpack`
+
+| Function | Behavior |
+| --- | --- |
+| `xpack.mount(path, overlay = false, allow_scripts = false, key = omitted) -> int` | Mount an XPack from the VFS. Returns its mount ID. Checks the game identity and version, dependency versions, duplicate IDs, and mount conflicts. Supply `key` as an `array[byte]` of exactly 32 bytes for an encrypted pack. |
+| `xpack.add_scene(mount, path, layer = 0, active = true, visible = true, input_enabled = true) -> scene_instance` | Add a compiled scene relative to the pack's script root. Script access requires `allow_scripts = true` at mount. The scene participates in the normal `scene` lifecycle and layer order. |
+| `xpack.unmount(mount)` | Remove the asset mount and disable new scene loads from it. Remove dependent packs first. Use `scene.remove` for any active scenes you want to stop. |
+
+An isolated mount shadows other files at its mount prefix. At a shared prefix,
+an explicit overlay replaces matching assets and falls back to earlier mounts
+for other paths. Overlay precedence follows the VFS rules in the archive
+reference. Mounting at `.` requires `overlay = true`.
+
+Open files and resources keep their backing archive after unmount. Existing
+instances and callbacks keep their compiled code through VM shutdown. A scene
+created by expansion code resolves `scene.add` paths within its pack. A later
+mount of the same expansion receives a fresh code namespace and module state.
+Remove a scene before unmounting if its later callbacks need to open new assets.
+
+Code in an expansion uses the game's VM and has full access to its native
+libraries. Enable scripts for packs you trust. See the [XPack build reference](publishing.md#build-an-expansion).
+
+## Dates
+
+`import date`
+
+| Function | Behavior |
+| --- | --- |
+| `now(zone = "local")` | Reads the wall clock. |
+| `from_timestamp(timestamp, zone = "utc")`, `timestamp(value)` | Convert between dates and signed Unix seconds. |
+| `create(year, month, day, hour = 0, minute = 0, second = 0, zone = "utc")` | Constructs a Gregorian date and validates each component. |
+| `parse(text, format = "YYYY-MM-DD", zone = "utc")` | Parses the supplied format. Unspecified calendar fields start at January 1, 1970 and unspecified time fields start at midnight. |
+| `format(value, format = "YYYY-MM-DD")` | Formats a date using the supplied pattern. |
+| `timezone(value, zone)` | Displays the same instant in a different time zone. |
+| `add(value, seconds = 0, days = 0, months = 0, years = 0)` | Applies calendar month and year changes, clamps to the last day of a shorter month, then adds calendar days and elapsed seconds. |
+| `diff(value, other)` | Returns `value` minus `other` in elapsed seconds. |
+| `is_leap_year(year)`, `days_in_month(year, month)` | Query the Gregorian calendar. |
+
+Dates are inline values, and equality compares instants. The readable properties are `year`, `month`, `day`, `hour`, `minute`, `second`, `offset_seconds` and `timestamp`. Formats recognize `YYYY`, `MM`, `MMMM`, `DD`, `HH`, `mm`, `ss` and `ZZ`. `MMMM` uses English month names. `ZZ` formats the signed offset and parses a signed offset or `Z`.
+
+Use `utc`, `local` or a signed offset such as `+05:30` as a zone. UTC and fixed offsets support calendar years 1 through 9999. Local conversions use the host's time-zone rules and supported date range. A time repeated during a daylight-saving transition resolves to the earlier instant. A skipped time raises an error. Local calendar addition follows the same rules, and its elapsed duration can differ from 24 hours. Game time and virtual time do not change the wall clock.
+
+## System
+
+`import system`
+
+| Function | Behavior |
+| --- | --- |
+| `platform()`, `architecture()` | Return typed identifiers. Compare against `system.platform.LINUX`, `WINDOWS`, `MACOS`, or `UNKNOWN`, and `system.architecture.X64`, `ARM64`, `X86`, `ARM32`, `RISCV64`, or `UNKNOWN`. |
+| `cpu_count()` | Returns the number of logical processors reported by the host. |
+| `memory()` | Returns an owned dictionary with `total` and `available` physical memory in bytes. |
+| `language()` | Returns the preferred host language tag, or `und` when no language is selected. |
+| `arguments()` | Returns an owned array of script arguments. Use `blit entry.bl -- argument ...`. |
+| `battery()` | Returns an owned dictionary containing `percent` and `charging`, or nil when the host has no readable battery. |
+| `get_clipboard()`, `set_clipboard(text)` | Read and write Unicode text through the desktop session. The Linux backend uses `wl-clipboard` on Wayland or `xclip` on X11. |
+| `open_url(url)`, `open_folder(path)` | Send an absolute URL or an existing host directory to the desktop handler. |
+| `exit(code = 0)` | Ends execution, runs pending defers, and returns a process status in `0..255`. A cleanup error yields a failure status. |
+
+Desktop operations report errors when a required service is unavailable.
+
+### Native dialogs
+
+| Function | Result |
+| --- | --- |
+| `await system.open_file(title = "Open file", location = "", filter = "", pattern = "*")` | Selected host path or nil on cancellation. |
+| `await system.save_file(title = "Save file", location = "", filter = "", pattern = "*")` | Chosen destination path or nil on cancellation. Selecting a path leaves the filesystem untouched. |
+| `await system.choose_folder(title = "Choose folder", location = "")` | Selected host directory or nil on cancellation. |
+| `await system.message(message, title = "Message")` | True when acknowledged, or nil if the desktop reports a dismissal. |
+| `await system.confirm(message, title = "Confirm")` | True for Yes, false for No, and nil for Cancel. |
+
+Dialogs suspend the calling coroutine and keep other work running on real
+time, even when scaled game time is paused. A separate native dialog host
+handles the desktop interaction, so dialogs can open without a Blit window
+or GPU device. Exiting the program cancels pending dialog hosts. Dialogs
+require a desktop service and a real clock. A missing service raises an error.
+
+Give a nonempty filter label to enable filtering. Patterns contain
+semicolon-delimited extensions such as `"png;jpg"`, or `"*"` for all files.
+Location is a host path. For file dialogs, a trailing directory separator
+selects a starting directory. For folder dialogs, location identifies the
+starting directory. The desktop controls which options it honors.
+[SDL native file dialogs](https://wiki.libsdl.org/SDL3/SDL_ShowFileDialogWithProperties)
+
+## Tests
+
+`import test`
+
+`test.run(name, callback)` registers a Blit function with no parameters or result. Run it with `blit test`. A directory is searched recursively for `*.test.bl` files. You can also select an individual `.bl` file. `--filter TEXT` selects a substring of the test name, and `--root PROJECT` sets the import root.
+
+Discovery runs module setup without invoking test callbacks. Each selected test gets a fresh VM and reruns module setup. The scheduler uses virtual time and the default random stream starts at seed zero. A thrown error, a failed assertion or an unreleased allocation fails the test. The runner reports source diagnostics, measured monotonic duration and allocation leaks, and continues with other cases. `--json` writes test results and captured output as JSON for CI.
+
+```blit
+import test
+
+test.run("integer arithmetic", fn() -> void
+    assert(17 % 5 == 2)
+end)
+```
+
+## Time
+
+`import time`
+
+`await time.wait(seconds, unscaled = false)` suspends for the supplied nonnegative duration on the scaled game clock. Pass `unscaled = true` to use the monotonic scheduler clock. A zero wait yields even while the game clock is paused. `await time.frame` or `await time.frame()` waits one unscaled headless frame, about 1/60 second. Both operations return no value.
+
+`elapsed()` and `unscaled_elapsed()` return seconds since VM startup. `delta()` and `unscaled_delta()` return the seconds advanced during the latest scheduler turn. `ticks()` counts those turns, and `fps()` returns the reciprocal of the most recent positive unscaled delta. All three frame measurements start at zero. `set_scale(scale)` changes the rate of the scaled clock, including pending scaled waits. `scale()` returns that rate. A rate of zero pauses the scaled clock. The headless scheduler reports an error when pending work has no reachable deadline or signal source.
+
+`timer(seconds, repeat = false, unscaled = false)` creates an owned, stopped timer. `start(timer, seconds)` starts or restarts a timer and can replace its duration. `stop(timer)` cancels the current wait. `repeat(timer, enabled)` changes whether the next completion restarts the timer. A repeating timer needs a positive duration.
+
+Timers expose `duration`, `running`, `repeat`, `unscaled`, and the borrowed `finished` signal. Await the signal or connect a function to it. Repeating timers deliver at most one completion per scheduler turn and skip missed intervals. A headless program can keep the scheduler running by awaiting a timer. Call `free(timer)` to release it and invalidate its completion signal.

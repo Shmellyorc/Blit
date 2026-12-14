@@ -1,0 +1,74 @@
+import physics
+import time
+
+world := physics.world(automatic = false)
+floor := physics.create(physics.body.STATIC, vec2(0, 100), world)
+ball := physics.create(physics.body.DYNAMIC, vec2(0, 0), world)
+sensor_pad := physics.create(physics.body.STATIC, vec2(0, 40), world)
+physics.add_rect(floor, vec2(200, 20))
+physics.add_rect(sensor_pad, vec2(200, 10), sensor = true)
+physics.add_circle(ball, 5)
+
+starts := 0
+ends := 0
+zones := 0
+left := 0
+woke := false
+alive := true
+
+fn ground_enter(other : physics_body, sensor : bool)
+    assert(other == ball and not sensor)
+    starts += 1
+end
+fn ground_exit(other : physics_body, sensor : bool)
+    assert(other == ball and not sensor)
+    ends += 1
+end
+fn sensor_enter(other : physics_body, sensor : bool)
+    assert(other == ball and sensor)
+    zones += 1
+end
+fn sensor_exit(other : physics_body, sensor : bool)
+    assert(other == ball and sensor)
+    left += 1
+end
+enter_event := physics.contact_enter(floor)
+leave_event := physics.contact_exit(floor)
+enter_event.connect(ground_enter)
+leave_event.connect(ground_exit)
+physics.contact_enter(sensor_pad).connect(sensor_enter)
+physics.contact_exit(sensor_pad).connect(sensor_exit)
+assert(enter_event == physics.contact_enter(floor))
+
+fn wait_for_floor()
+    await enter_event
+    woke = true
+end
+wait_for_floor()
+for tick in 90 then
+    physics.update(world = world)
+end
+assert(starts == 1 and ends == 0 and zones == 1 and left == 1)
+await time.wait(0.001)
+assert(woke)
+physics.set_position(ball, vec2(500, -10))
+physics.update(world = world)
+assert(ends == 1)
+
+fn wait_until_dropped()
+    try
+        await leave_event
+        assert(false)
+    catch message
+        assert(message == "awaited signal was destroyed")
+        alive = false
+    end
+end
+wait_until_dropped()
+free(floor)
+await time.wait(0.001)
+assert(not alive)
+free(sensor_pad)
+free(ball)
+free(world)
+print("physics contacts verified")

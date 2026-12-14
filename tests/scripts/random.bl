@@ -1,0 +1,62 @@
+import random
+
+random.seed(123)
+assert(random.int(-9223372036854775808, 9223372036854775807) == -1848373121842831640)
+assert(random.int(-9223372036854775808, 9223372036854775807) == 1980284800312097976)
+assert(random.int(-9223372036854775808, 9223372036854775807) == -1171212751487449576)
+assert(random.int(5, 5) == 5)
+
+random.seed(-21)
+fraction := random.float()
+assert(fraction >= 0 and fraction < 1)
+random.seed(-21)
+assert(random.float() == fraction)
+wide := random.float(-1.7e308, 1.7e308)
+assert(wide >= -1.7e308 and wide < 1.7e308)
+assert(random.float(1.0, 1.0000000000000002) == 1.0)
+try
+    random.float(0)
+    assert(false)
+catch message
+    assert(message == "random.float needs both bounds or neither")
+end
+
+first : random_generator = random.create(seed = 123)
+second := random.create(123)
+assert(type(first) == "random_generator")
+assert(first.int(-1000, 1000) == second.int(-1000, 1000))
+previous := first.float()
+random.seed(765)
+random.float()
+assert(second.float() == previous)
+first.seed(123)
+assert(first.int(-9223372036854775808, 9223372036854775807) == -1848373121842831640)
+free(second)
+free(first)
+
+empty := []
+assert(random.choose(empty) == nil)
+random.shuffle(empty)
+free(empty)
+name := ["seeded"]
+assert(random.choose(name) == "seeded")
+free(name)
+
+actor := dict { id : int = 1 }
+actors : array[actor] = [actor(), actor(id = 2), actor(id = 3), actor(id = 4)]
+borrowed := actors[1]
+random.seed(123)
+random.shuffle(actors)
+assert(count(actors) == 4 and borrowed.id == 2)
+borrowed.id = 20
+found := find(actors, borrowed)
+assert(found != nil and actors[found].id == 20)
+assert(actors[0].id + actors[1].id + actors[2].id + actors[3].id == 28)
+free(actors)
+
+packed : array[byte] = [10, 20, 30, 40]
+random.seed(2)
+random.shuffle(packed)
+assert(count(packed) == 4 and packed[0] + packed[1] + packed[2] + packed[3] == 100)
+free(packed)
+print("random verified")

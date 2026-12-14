@@ -1,0 +1,21 @@
+{
+  "adapters": {
+    "blit": {
+      "name": "blit",
+      "command": ["blitdbg", "--stdio"]
+    }
+  },
+  "configurations": {
+    "Debug current Blit script": {
+      "adapter": "blit",
+      "filetypes": ["blit"],
+      "breakpoints": {"exception": {"unhandled": false}},
+      "configuration": {
+        "request": "launch",
+        "program": "${file}",
+        "cwd": "${workspaceRoot}",
+        "stopOnEntry": false
+      }
+    }
+  }
+}

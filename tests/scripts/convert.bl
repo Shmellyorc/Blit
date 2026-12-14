@@ -1,0 +1,12 @@
+states := enum { DEAD = -10 }
+assert(convert(states.DEAD, "int") == -10)
+assert(convert(states.DEAD, "string") == "-10")
+assert(convert("-9223372036854775808", "int") == -9223372036854775808)
+assert(convert("+255", to = "byte") == 255)
+assert(convert("1.25e1", "number") == 12.5)
+assert(convert(1, "bool") and not convert("false", "bool"))
+assert(convert(true, "number") == 1)
+assert(convert(nil, "string") == "nil")
+text := "dynamic {1}"
+assert(convert(text, "string") == text)
+print(convert(1, "float"), convert(12.5, "string"))

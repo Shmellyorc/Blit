@@ -1,0 +1,42 @@
+import animation
+import canvas
+import draw
+import image
+
+sheet := image.create(6, 2, #ff0000)
+for y in 2 then
+    for x in 2..4 then
+        image.set_pixel(sheet, x, y, #00ff00)
+    end
+    for x in 4..6 then
+        image.set_pixel(sheet, x, y, #0000ff)
+    end
+end
+definition := animation.create(sheet, 2, 2)
+frames := [0, 1, 2]
+animation.add(definition, "cycle", frames, fps = 8)
+free(frames)
+image.fill(sheet, #ffff00)
+free(sheet)
+sprite := animation.instance(definition, automatic = false)
+other := animation.instance(definition, automatic = false)
+free(definition)
+animation.play(sprite, "cycle")
+animation.play(other, "cycle", direction = "reverse")
+layer := canvas.create(18, 8)
+draw.target(layer)
+draw.clear(#00000000)
+draw.blit(sprite, vec2(1, 1), scale = vec2(2, 2))
+animation.update(sprite, 0.125)
+draw.blit(sprite, vec2(6, 1), scale = vec2(2, 2))
+draw.blit(other, vec2(11, 1), region = rect(1, 0, 1, 2), scale = vec2(2, 2))
+free(sprite)
+free(other)
+result := canvas.to_image(layer)
+assert(image.get_pixel(result, 2, 2) == #ff0000)
+assert(image.get_pixel(result, 7, 2) == #00ff00)
+assert(image.get_pixel(result, 12, 2) == #0000ff)
+assert(image.get_pixel(result, 13, 2) == #00000000)
+free(result)
+free(layer)
+print("animation drawing verified")

@@ -1,0 +1,56 @@
+import socket
+import system
+import tcp
+import time
+import udp
+
+fn validate()
+    args := system.arguments()
+    port := convert(args[0], "int")
+    udp_port := convert(args[1], "int")
+    free(args)
+    channel := tcp.connect("localhost", port, timeout = 2)
+    defer free(channel)
+    for tcp.status(channel) != "connected" then
+        assert(time.unscaled_elapsed() < 4)
+        await time.wait(0.002, unscaled = true)
+    end
+    addr := socket.peer_address(channel)
+    assert(addr.address == "127.0.0.1" and addr.port == port)
+    free(addr)
+    data := create("array[byte]", 4)
+    set(data, 1, 217)
+    set(data, 2, 255)
+    set(data, 3, 13)
+    assert(tcp.send(channel, data) == 4)
+    tcp.shutdown(channel)
+    received := 0
+    for received < 3 then
+        chunk := tcp.receive(channel)
+        if chunk != nil then
+            for octet in chunk then
+                assert(octet == 90 + received)
+                received += 1
+            end
+            free(chunk)
+        end
+        assert(time.unscaled_elapsed() < 4)
+        await time.wait(0.002, unscaled = true)
+    end
+    endpoint := udp.bind()
+    defer free(endpoint)
+    assert(udp.send(endpoint, "127.0.0.1", udp_port, data))
+    free(data)
+    answer : any = udp.receive(endpoint)
+    for answer == nil then
+        assert(time.unscaled_elapsed() < 4)
+        await time.wait(0.002, unscaled = true)
+        answer = udp.receive(endpoint)
+    end
+    assert(answer.address == "127.0.0.1" and answer.port == udp_port)
+    assert(count(answer.bytes) == 4 and answer.bytes[0] == 137 and answer.bytes[1] == 0 and answer.bytes[3] == 255)
+    free(answer)
+end
+
+await validate()
+print("independent TCP and UDP peers verified")

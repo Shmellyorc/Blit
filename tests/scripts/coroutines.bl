@@ -1,0 +1,56 @@
+import time
+ready := false
+
+fn background() -> void
+    defer print("background cleanup")
+    print("background start")
+    await time.wait(0.01)
+    ready = true
+    print("background resume")
+end
+
+fn result() -> number
+    print("result start")
+    await time.frame
+    print("result resume")
+    return 42
+end
+
+fn outer() -> number
+    value := await result()
+    return value + 1
+end
+
+background()
+print("caller continued")
+answer := await outer()
+assert(answer == 43 and ready)
+
+ready = false
+background()
+await ready
+assert(ready)
+
+fn immediate(wait : bool) -> array[number]
+    if wait then await time.frame() end
+    return [1, 2]
+end
+values := immediate(false)
+assert(count(values) == 2)
+free(values)
+
+shared := [1, 2, 3]
+fn edit() -> void
+    await time.wait(0)
+    remove(shared, 0)
+    add(shared, 4)
+end
+edit()
+sum := 0
+for value in shared then
+    sum += value
+    await time.frame
+end
+assert(sum == 6 and count(shared) == 3 and shared[2] == 4)
+free(shared)
+print("coroutines verified")

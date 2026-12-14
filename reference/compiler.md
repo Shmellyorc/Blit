@@ -1,0 +1,153 @@
+# Compiler and diagnostic reference
+
+## Internal graphics shaders
+
+Game projects draw through the native Blit libraries. The runtime embeds its
+own Vulkan SPIR-V, Direct3D 12 DXIL, and Metal shader source. Regenerate the
+embedded header after edits to the runtime shader files with
+`python3 tools/embed_shaders.py --dxc /path/to/dxc`. Add `--check` to compare the
+generated data to the checked-in header. The current header was generated with
+DirectX Shader Compiler v1.8.2505.1. Ordinary Blit builds use the embedded data.
+
+The lexer recognizes UTF-8 source and records half-open byte spans. The parser builds an arena-backed AST. Module loading resolves the import graph in dependency order. The compiler registers module declarations and generates per-function register bytecode with a parallel source map. Pure scalar expressions can fold at compile time. Arithmetic on known integral bindings uses a specialized opcode.
+
+Before execution, bytecode validation checks instruction operands, branch targets, call and range metadata, source maps and register initialization across reachable paths. The VM keeps frames and registers on growable stacks and uses a shared constant pool. Its call limit is 1024 frames. The frontend diagnoses expression, block and import nesting beyond its supported depth of 128.
+
+Run `blit --check path/to/file.bl` to check loading, syntax, static typing and bytecode without executing initialization or calls.
+
+## Diagnostics
+
+| Code | Diagnostic |
+| --- | --- |
+| BL0001 | A compiler or runtime allocation failed. |
+| BL1001 | The source contains invalid UTF-8 or a NUL byte. |
+| BL1002 | A token, numeric exponent, string or escape is malformed. |
+| BL1003 | Syntax is invalid or nesting exceeds the parser’s capacity. |
+| BL2001 | A type, conversion, return path or numeric literal is invalid. |
+| BL2002 | A declaration, binding, call or control-flow statement is invalid. |
+| BL2003 | A discarded collection result may leak. |
+| BL3001 | A source file, import or export is invalid or inaccessible. |
+| BL4001 | An internal bytecode invariant failed validation. |
+| BL4002 | A compiled program could not be read, decoded or matched to the player ABI. |
+| BL4101 | A publishing option, project file or packaged game could not be processed. |
+| BL5001 | An operation failed during execution. |
+| BL5002 | A root collection remained allocated at shutdown. |
+| BL5004 | Debug allocation history could not record every release. |
+| BL5201 | A translation key was absent from the active and fallback catalogs. |
+| BL6001 | A formatting check failed or formatted output could not be saved. |
+| BL6003 | A crash report file could not be created or finished. |
+
+The default text format shows numbered source snippets and carets for primary and
+related spans. `--color=auto` honors `NO_COLOR` and `TERM=dumb` and uses color on
+supported terminals. Override the policy with `--color=never` or `--color=always`.
+Runtime traces are ordered from the innermost frame out. When a coroutine or
+callback runs independently of its caller, the trace labels captured origin frames.
+Recoverable native call failures include the operation name when available.
+
+`blit --diagnostics=json FILE.bl` emits one UTF-8 JSON object per diagnostic on
+standard error, including compiler warnings. Script output continues to use standard
+output. Each event has `version` (currently `1`), `severity` (`error` or `warning`),
+`code`, `message`, `location`, `help`, `nativeOperation`, `related`, and `trace`.
+`help`, `nativeOperation` and `location` can be `null`. A location has `file`,
+`start`, and exclusive `end`. Each position has a zero-based `byte` offset and
+one-based `line`, `column` (Unicode code points), and `utf16Column` values.
+Related entries have `message` and `location`. Trace entries have `function`,
+`location`, and the boolean `asyncOrigin`.
+
+Use `--debug-memory` to retain allocation and release sites across handle reuse.
+Stale-reference diagnostics can then identify both sites. Shutdown leak warnings
+can report the location of a still-live allocation in either output format.
+
+## Formatting
+
+`blitfmt FILE.bl` prints formatted source. Use `blitfmt -` for standard input.
+`blitfmt --check FILE.bl [...]` exits with status 1 for files that need formatting
+or cannot be formatted. `blitfmt --write FILE.bl [...]` updates changed files
+using staged replacement. Syntax errors leave the source file intact.
+
+The formatter uses four spaces per nested block or delimiter and regularizes
+spaces around operators and separators. It preserves existing line breaks inside
+compact or multiline expressions, collapses consecutive blank lines to one,
+and uses LF line endings. Literal text and comments are preserved. Formatted
+source must lex to the same token kind and spelling sequence before it is returned.
+
+## Language server
+
+Run `blitls` or `blitls --stdio` as a Language Server Protocol client subprocess.
+Messages use UTF-8 JSON-RPC with `Content-Length` framing. Positions use zero-based
+UTF-16 code units. The server uses full document synchronization and provides
+compiler diagnostics, completions, type hover, signature help, definitions,
+references, rename and whole-document formatting. Diagnostics include compiler
+ownership warnings and related locations for errors in imported modules.
+
+Open editor buffers take priority over disk files, including imported files that
+have yet to be saved. Use an existing directory as the project root. Completion
+suggests native libraries, quoted project paths, module exports, enum members and
+named dictionary fields. `textDocument/formatting` honors the client's indent
+width from 1 to 16 and its choice of spaces or tabs.
+
+References and rename use compiler bindings, including closure captures, named
+arguments and other files under the project root. Workspace scans skip hidden
+and generated `build` and `build-*` directories. Rename checks for known
+declaration conflicts and rejects source errors in affected modules. Edit results
+target statically bound identifier spans. Runtime strings and dynamic collection
+keys may require corresponding edits. Library and language references are
+installed under `share/blit/reference` for offline use.
+
+## Debugger and ownership
+
+Start `blitdbg --stdio` as a Debug Adapter Protocol subprocess. Launch takes
+`program`, optional project `cwd`, script `args`, `stopOnEntry`, `virtualTime`,
+and an optional `crashReport` path. The adapter supports source breakpoints,
+conditions, continue, pause, terminate, and step into, over, and out. It shows
+coroutines as threads, with each live stack and its locals, captures and globals.
+Expand collection values to inspect array entries and dictionary fields. The
+`unhandled` exception filter stops on uncaught VM errors before the active frames
+are unwound. Native operation names are available in exception details when known.
+
+Conditions and evaluation accept read-only expressions over literals, variables,
+operators, and array or dictionary entries. Breakpoints stop before the line executes.
+
+The `blit/ownership` request uses `start`, `releasedStart`, and `count` to page
+through live and released allocations, up to 256 of each per request. Each entry
+reports its generational handle, parent owner or root location, VM storage bytes,
+and allocation and release sites when known. The response includes live/released
+counts and marks incomplete release histories. Managed values in the variable
+view show whether the reference carries a root ownership claim. Tracked bytes
+cover heap slots and their Blit-owned backing storage.
+
+## Crash reports
+
+`blit --crash-report FILE FILE.bl` creates a new report file. Ordinary execution
+writes the process exit code. On supported fatal signals or unhandled native
+exceptions, the report records the reason and the latest available source,
+function, and native operation. The process retains its abnormal termination
+behavior. Linux qualification covers a real `SIGABRT` delivered to a running
+Blit process. The record uses a null context before the VM's first recorded
+instruction or if a fault interrupts context capture. Shutdown and crash reports
+use the same versioned JSON file format.
+
+## Profiling
+
+`blitprof --output profile.json FILE.bl` measures a running script. Add `--gpu`
+to measure GPU completion, `--warmup N` to exclude initial frame samples, and
+`--samples N` to cap retained frame rows. Warmup and sample limits affect frame
+rows only. Keep the report in a file to read it independently of script output
+and runtime diagnostics.
+
+Reports contain measured wall time, VM-thread CPU time, function call counts and
+self and inclusive CPU time. A coroutine's time in suspended states is excluded
+from its function totals. Native calls have separate inclusive timings, which
+overlap their callers. The heap reports allocation and release counts, peak live
+objects, sampled live storage, and live allocations before forced teardown.
+Each presented frame reports draw calls, textured sprite quads, atlas pages,
+physics steps, and mixed PCM frames. Aggregate physics timings measure CPU time
+inside Box2D steps. Audio counts include the miniaudio engine's output callbacks.
+
+With `--gpu`, Blit waits for SDL GPU submission fences and records elapsed time
+from submission through observed completion. Those durations include driver,
+queue, and fence-wait latency, and the waits serialize the measured submissions.
+Collect ordinary CPU/frame profiles with the default GPU setting to preserve
+asynchronous rendering. A null timing field represents a clock or sample that
+was unavailable. A frame can report zero CPU time when the operating system's
+thread accounting clock does not advance during that sample.

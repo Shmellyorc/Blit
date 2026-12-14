@@ -1,0 +1,18 @@
+initialized := 0
+
+fn next_id() -> number
+    initialized += 1
+    return initialized
+end
+
+export player_data := dict {
+    id := next_id()
+    name := ""
+    health : byte = 100
+    inventory : array[string] = []
+    stats := { coins := 0 }
+}
+
+export fn initializations() -> number
+    return initialized
+end

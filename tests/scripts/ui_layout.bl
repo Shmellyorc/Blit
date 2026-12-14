@@ -1,0 +1,134 @@
+import font
+import ui
+
+root: ui_node = ui.vbox([
+    ui.hbox([ui.label("left", name = "left"), ui.label("right", name = "right")], spacing = 3, padding = 2, name = "row"),
+    ui.grid([ui.label("first", name = "first"), ui.label("second", name = "second"), ui.label("third", name = "third")],
+            spacing = 2, size = vec2(40, 22), columns = 2, name = "grid"),
+    ui.listview([ui.label("a", name = "a"), ui.label("b", name = "b"), ui.label("c", name = "c")],
+                spacing = 1, size = vec2(30, 14), name = "list")
+], spacing = 3, padding = 4, size = vec2(80, 90), name = "root")
+
+left := ui.find(root, "left")
+right := ui.find(root, "right")
+row := ui.find(root, "row")
+grid := ui.find(root, "grid")
+list := ui.find(root, "list")
+first := ui.find(root, "first")
+second := ui.find(root, "second")
+third := ui.find(root, "third")
+assert(left != nil and right != nil and ui.find(root, "missing") == nil)
+assert(ui.parent(left) == row and ui.parent(root) == nil and ui.child_count(row) == 2)
+assert(ui.child(root, 0) == row and ui.child(root, -1) == nil and ui.child(root, 3) == nil)
+assert(ui.name(left) == "left" and ui.text(left) == "left")
+ui.style(row, horizontal = "stretch")
+ui.style(left, size = vec2(10, 8), margin = rect(1, 2, 3, 4))
+ui.set_text(right, "")
+ui.style(right, minimum = vec2(6, 10), horizontal = "stretch", vertical = "center")
+ui.style(first, size = vec2(10, 6))
+ui.style(second, size = vec2(8, 8), horizontal = "end", vertical = "end")
+ui.style(third, size = vec2(15, 6))
+for i in 3 then
+    ui.style(ui.child(list, i), size = vec2(20, 10))
+end
+ui.set_scroll(list, vec2(0, 100))
+assert(ui.layout(root, vec2(10, 20)) == rect(10, 20, 80, 90))
+assert(ui.bounds(row) == rect(14, 24, 72, 18))
+assert(ui.bounds(left) == rect(17, 28, 10, 8))
+assert(ui.bounds(right) == rect(33, 28, 51, 10))
+assert(ui.position(left) == vec2(3, 4))
+assert(ui.bounds(grid) == rect(14, 45, 40, 22))
+assert(ui.bounds(second) == rect(46, 48, 8, 8))
+assert(ui.bounds(third) == rect(14, 58, 15, 6))
+assert(ui.scroll_offset(list) == vec2(0, 18))
+assert(ui.bounds(ui.find(root, "c")) == rect(14, 74, 20, 10))
+assert(ui.layout(root, vec2(10, 20), vec2(100, 90)) == rect(10, 20, 100, 90))
+assert(ui.bounds(right).width == 71)
+ui.style(left, visible = false)
+ui.layout(root, vec2(10, 20))
+assert(ui.bounds(right).x == 16 and ui.bounds(right).width == 68)
+
+try
+    free(right)
+    assert(false)
+catch message
+    assert(message == "cannot free a borrowed collection reference")
+end
+invalid := [right]
+try
+    ui.panel(invalid)
+    assert(false)
+catch message
+    assert(message == "expected an owned array of unattached UI nodes")
+end
+assert(count(invalid) == 1 and ui.parent(right) == row)
+free(invalid)
+try
+    ui.reparent(grid, root)
+    assert(false)
+catch message
+    assert(message == "invalid UI parent, cycle or tree limit")
+end
+ui.reparent(grid, right)
+assert(ui.parent(right) == grid and ui.child_count(row) == 1 and ui.child_count(grid) == 4)
+removed := ui.detach(grid, right)
+assert(removed == right and ui.parent(removed) == nil)
+free(root)
+assert(ui.name(removed) == "right")
+try
+    ui.name(left)
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+
+children := [removed]
+anchor := ui.anchor(children, size = vec2(30, 26), anchor = vec2(1, 1))
+try
+    count(children)
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+active := ui.child(anchor, 0)
+ui.style(active, size = vec2(6, 10), horizontal = "start", vertical = "start")
+ui.layout(anchor, vec2(2, 3))
+assert(ui.bounds(active) == rect(26, 19, 6, 10))
+free(anchor)
+
+heading := ui.label("short", name = "heading")
+wrapper := ui.center(ui.padding(heading, padding = vec2(3, 5)), size = vec2(180, 80))
+before := ui.layout(wrapper)
+bounds := ui.bounds(heading)
+ui.set_text(heading, "Longer heading")
+ui.style(wrapper, font_size = 22)
+ui.layout(wrapper)
+assert(ui.bounds(heading).width > bounds.width and ui.bounds(heading).height > bounds.height)
+book := font.default()
+ui.set_font(wrapper, book)
+free(book)
+ui.layout(wrapper)
+assert(ui.bounds(wrapper) == before)
+free(wrapper)
+
+stack := ui.stack()
+fresh := ui.panel(name = "fresh", size = vec2(12, 8))
+ui.add(stack, fresh)
+ui.layout(stack)
+assert(ui.bounds(stack) == rect(0, 0, 12, 8))
+assert(ui.child(stack, 0) == fresh)
+free(stack)
+
+deep := ui.panel(name = "bottom")
+for i in 63 then
+    deep = ui.panel(deep)
+end
+try
+    ui.panel(deep)
+    assert(false)
+catch message
+    assert(message == "invalid UI parent, cycle or tree limit")
+end
+assert(ui.find(deep, "bottom") != nil)
+free(deep)
+print("retained UI ownership and layout verified")

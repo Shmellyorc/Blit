@@ -1,0 +1,423 @@
+#include "program.h"
+#include "paths.h"
+
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { MAX_IMPORT_DEPTH = 128 };
+
+static bool out_of_memory(Diagnostic *diag, const Source *source, Span span)
+{
+    diagnostic_set(diag, source, span, "BL0001", "out of memory");
+    return false;
+}
+
+bool program_reference(Program *program, Diagnostic *diag, SemanticReference reference)
+{
+    return !program->analyze || VECTOR_PUSH(&program->references, reference) ||
+           out_of_memory(diag, reference.source, reference.span);
+}
+
+static bool has_extension(Text path)
+{
+    return path.length >= 3 && memcmp(path.data + path.length - 3, ".bl", 3) == 0;
+}
+
+static char *resolve_source(const Program *program, const char *path)
+{
+    char *canonical = path_real(path, false);
+    int failure = errno;
+    if (!canonical && program->overlay.lookup && (failure == ENOENT || failure == ENOTDIR)) {
+        char *normalized = NULL;
+        Text ignored;
+        if (!path_normalize(text_from_cstr(path), &normalized) && path_root_length(normalized) &&
+            program->overlay.lookup(program->overlay.context, normalized, &ignored)) {
+            return normalized;
+        }
+        free(normalized);
+    }
+    errno = failure;
+    return canonical;
+}
+
+static char *resolve_import(const Program *program, const char *directory, Text path)
+{
+    char *candidate = path_combine(directory, path);
+    if (!candidate) {
+        errno = ENOMEM;
+        return NULL;
+    }
+    if (!has_extension(path)) {
+        size_t length = strlen(candidate);
+        char *extended = length <= SIZE_MAX - 4 ? realloc(candidate, length + 4) : NULL;
+        if (!extended) {
+            free(candidate);
+            errno = ENOMEM;
+            return NULL;
+        }
+        candidate = extended;
+        memcpy(candidate + length, ".bl", 4);
+    }
+    char *canonical = resolve_source(program, candidate);
+    int error = errno;
+    free(candidate);
+    errno = error;
+    return canonical;
+}
+
+static bool valid_import_path(Text path)
+{
+    if (!path.length || path.data[path.length - 1] == '/') {
+        return false;
+    }
+    for (size_t i = 0; i < path.length; ++i) {
+        unsigned char c = (unsigned char)path.data[i];
+        if (c < 0x20 || c == '\\' || c == ':') {
+            return false;
+        }
+    }
+    return true;
+}
+
+static Text default_alias(Text path)
+{
+    if (has_extension(path)) {
+        path.length -= 3;
+    }
+    size_t start = path.length;
+    while (start && path.data[start - 1] != '/') {
+        --start;
+    }
+    return (Text){path.data + start, path.length - start};
+}
+
+static bool valid_alias(Text alias)
+{
+    Source source = {.path = "<alias>", .data = alias.data, .length = alias.length};
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = &source, .diag = &diag};
+    Token token = lexer_next(&lexer);
+    return token.kind == TOK_NAME && token.span.start == 0 && token.span.end == alias.length;
+}
+
+static bool read_source(Program *program, Module *module, const Source *importer, Span span, Diagnostic *diag)
+{
+    Text buffer;
+    if (program->overlay.lookup && program->overlay.lookup(program->overlay.context, module->source.path, &buffer)) {
+        char *data = buffer.length < SIZE_MAX ? malloc(buffer.length + 1) : NULL;
+        if (!data) {
+            return out_of_memory(diag, importer, span);
+        }
+        if (buffer.length) {
+            memcpy(data, buffer.data, buffer.length);
+        }
+        data[buffer.length] = '\0';
+        module->source.data = data;
+        module->source.length = buffer.length;
+        return true;
+    }
+    FILE *file = path_open_read(module->source.path);
+    if (!file) {
+        diagnostic_set(diag, importer, span, "BL3001", "cannot open '%s': %s",
+                       module->source.path, strerror(errno));
+        return false;
+    }
+    char *data = NULL;
+    size_t capacity = 0, length = 0;
+    char block[8192];
+    bool ok = true;
+    size_t count;
+    while ((count = fread(block, 1, sizeof block, file)) != 0) {
+        if (length > SIZE_MAX - count - 1 || !reserve(&data, &capacity, length + count + 1, 1)) {
+            ok = out_of_memory(diag, importer, span);
+            break;
+        }
+        memcpy(data + length, block, count);
+        length += count;
+    }
+    if (ok && ferror(file)) {
+        diagnostic_set(diag, importer, span, "BL3001", "cannot read '%s'", module->source.path);
+        ok = false;
+    }
+    if (fclose(file) != 0 && ok) {
+        diagnostic_set(diag, importer, span, "BL3001", "cannot close '%s'", module->source.path);
+        ok = false;
+    }
+    if (!ok) {
+        free(data);
+        return false;
+    }
+    if (!data) {
+        data = calloc(1, 1);
+        if (!data) {
+            return out_of_memory(diag, importer, span);
+        }
+    }
+    data[length] = '\0';
+    module->source.data = data;
+    module->source.length = length;
+    return true;
+}
+
+static Module *load_module(Program *program, char *path, const Source *importer, Span span,
+                           Diagnostic *diag, unsigned depth);
+
+static Module *load_project_import(Program *program, Module *from, const Node *statement,
+                                   Diagnostic *diag, unsigned depth)
+{
+    Text path = statement->as.import.path;
+    bool bare = !statement->as.import.quoted;
+    if (!valid_import_path(path)) {
+        diagnostic_set(diag, &from->source, statement->span, "BL3001",
+                       "import paths use nonempty forward-slash-separated project paths");
+        return NULL;
+    }
+    const char *base = program->root;
+    char *directory = NULL;
+    if (path.data[0] == '/') {
+        ++path.data;
+        --path.length;
+    } else {
+        directory = path_directory(from->source.path);
+        if (!directory) {
+            out_of_memory(diag, &from->source, statement->span);
+            return NULL;
+        }
+        base = directory;
+    }
+    char *resolved = resolve_import(program, base, path);
+    int failure = errno;
+    if (bare && directory && strcmp(directory, program->root) != 0 &&
+        (resolved || failure == ENOENT || failure == ENOTDIR)) {
+        char *other = resolve_import(program, program->root, path);
+        int other_failure = errno;
+        if (resolved && other && strcmp(resolved, other) != 0) {
+            diagnostic_set(diag, &from->source, statement->span, "BL3001",
+                           "ambiguous import '%.*s'; choose a quoted project or relative path",
+                           (int)path.length, path.data);
+        } else if (!resolved && other) {
+            resolved = other;
+            other = NULL;
+        } else if (!other && other_failure != ENOENT && other_failure != ENOTDIR) {
+            diagnostic_set(diag, &from->source, statement->span, "BL3001",
+                           "cannot check project-root module: %s", strerror(other_failure));
+        }
+        free(other);
+    }
+    free(directory);
+    if (diag->code) {
+        free(resolved);
+        return NULL;
+    }
+    if (!resolved) {
+        diagnostic_set(diag, &from->source, statement->span, "BL3001",
+                       "cannot resolve import '%.*s': %s",
+                       (int)path.length, path.data, strerror(failure));
+        diag->help = "Check the module file name, extension and path relative to the importing file or project root.";
+        return NULL;
+    }
+    return load_module(program, resolved, &from->source, statement->span, diag, depth + 1);
+}
+
+static bool link_imports(Program *program, Module *module, Diagnostic *diag, unsigned depth)
+{
+    Import **tail = &module->imports;
+    for (const Node *stmt = module->statements; stmt; stmt = stmt->next) {
+        if (stmt->kind != AST_IMPORT) {
+            continue;
+        }
+        Text alias = stmt->as.import.alias.length ? stmt->as.import.alias :
+            default_alias(stmt->as.import.path);
+        Span span = stmt->as.import.alias.length ? stmt->as.import.alias_span : stmt->span;
+        if (!valid_alias(alias)) {
+            diagnostic_set(diag, &module->source, span, "BL3001",
+                           "import requires an explicit identifier alias");
+            return false;
+        }
+        if (module_import(module, alias)) {
+            diagnostic_set(diag, &module->source, span, "BL3001", "duplicate import alias '%.*s'",
+                           (int)alias.length, alias.data);
+            return false;
+        }
+        Import *import = arena_alloc(&program->arena, sizeof *import);
+        if (!import) {
+            return out_of_memory(diag, &module->source, span);
+        }
+        import->alias = alias;
+        import->declaration = stmt;
+        import->library = stmt->as.import.quoted ? NULL : native_library(stmt->as.import.path);
+        if (!import->library) {
+            import->module = load_project_import(program, module, stmt, diag, depth);
+            if (!import->module) {
+                return false;
+            }
+        }
+        *tail = import;
+        tail = &import->next;
+        if (program->analyze && import->module &&
+            !program_reference(program, diag, (SemanticReference){.source = &module->source,
+                .span = stmt->as.import.path_span, .target = &import->module->source,
+                .name = stmt->as.import.path, .kind = SEMANTIC_IMPORT_PATH, .callable = NO_INDEX})) {
+            return false;
+        }
+        if (program->analyze &&
+            !program_reference(program, diag, (SemanticReference){.source = &module->source,
+                .span = stmt->as.import.alias.length ? span : stmt->as.import.path_span,
+                .target = stmt->as.import.alias.length ? &module->source : NULL,
+                .target_span = stmt->as.import.alias_span, .name = alias,
+                .kind = stmt->as.import.alias.length ? SEMANTIC_MODULE : SEMANTIC_IMPORT_PATH,
+                .callable = NO_INDEX, .declaration = true})) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static Module *load_module(Program *program, char *path, const Source *importer, Span span,
+                           Diagnostic *diag, unsigned depth)
+{
+    if (!path_contains(program->root, path)) {
+        diagnostic_set(diag, importer, span, "BL3001", "path resolves outside project root: '%s'", path);
+        free(path);
+        return NULL;
+    }
+    for (Module *module = program->modules; module; module = module->next) {
+        if (strcmp(module->source.path, path) == 0) {
+            free(path);
+            if (module->loading) {
+                diagnostic_set(diag, importer, span, "BL3001", "circular import of '%s'",
+                               module->source.path);
+                return NULL;
+            }
+            return module;
+        }
+    }
+    if (depth >= MAX_IMPORT_DEPTH) {
+        diagnostic_set(diag, importer, span, "BL3001",
+                       "import nesting exceeds %d", MAX_IMPORT_DEPTH);
+        free(path);
+        return NULL;
+    }
+    Module *module = arena_alloc(&program->arena, sizeof *module);
+    if (!module) {
+        free(path);
+        out_of_memory(diag, importer, span);
+        return NULL;
+    }
+    module->source.path = path;
+    module->initializer = NO_INDEX;
+    module->next = program->modules;
+    program->modules = module;
+    module->loading = true;
+    if (!read_source(program, module, importer, span, diag)) {
+        return NULL;
+    }
+    Diagnostic recovery = {0};
+    Diagnostic *syntax = program->recover_syntax ? &recovery : diag;
+    bool parsed = parse_source(&module->source, &program->arena, &program->types, syntax, &module->statements);
+    if (!parsed && (!program->recover_syntax || (recovery.code && strcmp(recovery.code, "BL0001") == 0))) {
+        if (syntax != diag) {
+            *diag = recovery;
+        }
+        return NULL;
+    }
+    if (!link_imports(program, module, diag, depth)) {
+        return NULL;
+    }
+    module->loading = false;
+    module->order_index = program->order.count;
+    if (!VECTOR_PUSH(&program->order, module)) {
+        out_of_memory(diag, importer, span);
+        return NULL;
+    }
+    return module;
+}
+
+bool program_load(Program *program, const char *entry, const char *root, Diagnostic *diag)
+{
+    Span span = {0};
+    if (!has_extension(text_from_cstr(entry))) {
+        diagnostic_set(diag, NULL, span, "BL3001", "entry file must have a .bl extension");
+        return false;
+    }
+    char *path = resolve_source(program, entry);
+    if (!path) {
+        diagnostic_set(diag, NULL, span, "BL3001", "cannot resolve entry '%s': %s",
+                       entry, strerror(errno));
+        return false;
+    }
+    program->root = root ? path_real(root, true) : path_directory(path);
+    if (!program->root) {
+        free(path);
+        diagnostic_set(diag, NULL, span, "BL3001", "cannot resolve project root: %s",
+                       root ? strerror(errno) : "out of memory");
+        return false;
+    }
+    program->entry = load_module(program, path, NULL, span, diag, 0);
+    if (program->entry) {
+        program->startup_count = program->order.count;
+    }
+    return program->entry != NULL;
+}
+
+static bool copy_indices(void *target, size_t *capacity, const void *source, size_t count, size_t width)
+{
+    if (!count) {
+        return true;
+    }
+    if (!reserve(target, capacity, count, width)) {
+        return false;
+    }
+    void *data;
+    memcpy(&data, target, sizeof data);
+    memcpy(data, source, count * width);
+    return true;
+}
+
+#define COPY_INDICES(index) \
+    (copy_indices(&stage->index.data, &stage->index.capacity, base->index.data, base->index.count, \
+                  sizeof *base->index.data) && (stage->index.count = base->index.count, true))
+
+bool program_stage_scene(Program *stage, const Program *base, const Types *live_types, Text path,
+                         Module **entry, Diagnostic *diag)
+{
+    if (path.length > 4096 || !valid_import_path(path) || !has_extension(path)) {
+        diagnostic_set(diag, NULL, (Span){0}, "BL3001", "scene path must name a project .bl file");
+        return false;
+    }
+    if (path.data[0] == '/') {
+        ++path.data;
+        --path.length;
+    }
+    char *resolved = resolve_import(base, base->root, path);
+    if (!resolved) {
+        diagnostic_set(diag, NULL, (Span){0}, "BL3001", "cannot resolve scene '%.*s': %s",
+                       (int)path.length, path.data, strerror(errno));
+        return false;
+    }
+    for (Module *module = base->modules; module; module = module->next) {
+        if (strcmp(module->source.path, resolved) == 0) {
+            free(resolved);
+            *entry = module;
+            return true;
+        }
+    }
+    *stage = (Program){
+        .root = base->root, .entry = base->entry, .modules = base->modules, .borrowed_modules = base->modules,
+        .startup_count = base->startup_count, .from_image = base->from_image,
+        .borrowed_functions = base->functions.count, .borrowed_order = base->order.count,
+        .borrowed_types = live_types->count, .borrowed_root = true,
+        .debug_info = base->debug_info,
+    };
+    memcpy(stage->lifecycle, base->lifecycle, sizeof stage->lifecycle);
+    if (!COPY_INDICES(order) || !COPY_INDICES(functions) || !COPY_INDICES(globals) ||
+        !COPY_INDICES(constants) || !COPY_INDICES(warnings) || !types_clone(&stage->types, live_types)) {
+        free(resolved);
+        return out_of_memory(diag, NULL, (Span){0});
+    }
+    *entry = load_module(stage, resolved, NULL, (Span){0}, diag, 0);
+    return *entry && program_compile_extension(stage, diag);
+}
+
+#undef COPY_INDICES

@@ -1,0 +1,83 @@
+fn values() -> array[number]
+    items : array[number] = [4, 5, 6,]
+    return items
+end
+
+fn borrowed(input : array) -> array
+    return input
+end
+
+fn count_dynamic(x)
+    points := [x, x]
+    assert(points[1] == x)
+    add(points, x)
+    print(count(points))
+    free(points)
+end
+count_dynamic("word")
+count_dynamic(3)
+
+values_list := values()
+item := remove(values_list, value = 5)
+assert(item == 5 and remove(values_list, value = 99) == nil)
+values_list[0] += 1
+set(values_list, 1, 7)
+assert(get(values_list, 0) == 5 and values_list[1] == 7)
+values_list = []
+assert(count(values_list) == 0)
+free(values_list)
+
+children : array[array[string]] = [["first"], []]
+child := children[0]
+add(child, "child {1}")
+assert(child[1] == "child 1")
+original := remove(children, 0)
+assert(original == child)
+add(children, original)
+add(children, original)
+assert(count(children) == 3)
+detached := remove(children, original)
+assert(detached == original)
+assert(count(children) == 2)
+clear(children)
+free(children)
+free(detached)
+
+bytes : array[byte] = array[byte](4)
+assert(bytes[0] == 0 and bytes[3] == 0)
+bytes[1] = 255
+add(bytes, 17)
+assert(remove(bytes, 1) == 255 and bytes[3] == 17)
+free(bytes)
+
+grid : array[array[short]] = [[2, 65535], [0]]
+assert(grid[0][1] == 65535)
+grid[1][0] += 25
+assert(grid[1][0] == 25)
+free(grid)
+
+root := []
+other := []
+add(other, root, false)
+alias := borrowed(root)
+assert(alias == other[0])
+free(other)
+free(root)
+
+cycle := []
+child_cycle := []
+add(cycle, child_cycle)
+add(child_cycle, cycle)
+free(cycle)
+
+fn move_to(root : array) -> array
+    intermediate := []
+    add(root, intermediate)
+    return remove(root, 0)
+end
+
+outer := []
+moved := move_to(outer)
+free(moved)
+free(outer)
+print("arrays verified")

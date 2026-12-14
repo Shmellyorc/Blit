@@ -1,0 +1,17 @@
+{
+  "jsonVersion": "1.5.3",
+  "defaultGridSize": 4,
+  "defs": {
+    "tilesets": [
+      {"uid": 1, "identifier": "Colors", "relPath": "art/colors.png", "tileGridSize": 4,
+        "padding": 0, "spacing": 0, "customData": [{"tileId": 0, "data": "brick"}]}
+    ]
+  },
+  "levels": [{"identifier": "Start", "iid": "test-start", "pxWid": 4, "pxHei": 4, "layerInstances": []}],
+  "worlds": [
+    {"identifier": "Outside", "levels": [
+      {"identifier": "Arena", "iid": "test-arena", "pxWid": 12, "pxHei": 8,
+        "layerInstances": null, "externalRelPath": "levels/Arena.ldtkl"}
+    ]}
+  ]
+}

@@ -1,0 +1,6 @@
+import "../data" as data
+print("loaded reexport")
+
+export fn calculate(x : number) -> number
+    return data.amount(count = 3, price = x)
+end

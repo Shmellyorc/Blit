@@ -1,0 +1,19 @@
+{
+  "name": "blit-native-dependencies",
+  "version-string": "0.1.0",
+  "builtin-baseline": "d07e37a8b507a250a09696253b41e1a82df0240e",
+  "dependencies": [
+    "zlib",
+    "zstd",
+    { "name": "curl", "default-features": false, "features": ["openssl", "websockets"] },
+    { "name": "openssl", "features": ["tools"] },
+    { "name": "libzip", "default-features": false },
+    { "name": "sdl3", "default-features": false },
+    { "name": "sdl3", "default-features": false, "features": ["vulkan"], "platform": "linux | windows" },
+    { "name": "sdl3", "default-features": false, "features": ["x11", "wayland"], "platform": "linux" },
+    "libwebp",
+    "freetype",
+    "harfbuzz",
+    "icu"
+  ]
+}

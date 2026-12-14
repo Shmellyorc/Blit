@@ -1,0 +1,74 @@
+import input
+
+controls := ["key:Left Shift", "mouse:back"]
+input.bind("sprint", controls, player = 1)
+free(controls)
+snapshot := input.bindings("sprint", player = 1)
+assert(type(snapshot) == "array[string]" and count(snapshot) == 2 and snapshot[1] == "mouse:back")
+free(snapshot)
+assert(not input.action_down("sprint", player = 1))
+assert(not input.action_released("sprint", player = 1))
+assert(input.action_value("sprint", player = 1) == 0)
+assert(input.action_vector("left", "right", "up", "down") == vec2(0, 0))
+input.context_enable("ui", false)
+assert(input.context_enabled("gameplay") and not input.context_enabled("ui"))
+invalid := ["axis:leftx"]
+try
+    input.bind("sprint", invalid, player = 1)
+    assert(false)
+catch message
+    assert(message == "input.bind: axis binding must end in + or -")
+end
+free(invalid)
+intact := input.bindings("sprint", player = 1)
+assert(count(intact) == 2 and intact[0] == "key:Left Shift")
+free(intact)
+input.unbind("sprint", player = 1)
+removed := input.bindings("sprint", player = 1)
+assert(count(removed) == 0)
+free(removed)
+
+input.poll()
+assert(not input.key_down("Space"))
+assert(not input.key_pressed("a"))
+assert(not input.key_released("Left Shift"))
+assert(not input.mouse_down("left"))
+assert(not input.mouse_pressed("right"))
+assert(not input.mouse_released("forward"))
+assert(input.mouse_delta() == vec2(0, 0))
+assert(input.mouse_wheel() == vec2(0, 0))
+assert(not input.text_active() and input.text() == "")
+composition := input.text_editing()
+assert(composition.text == "" and composition.start == -1 and composition.length == -1)
+free(composition)
+touches := input.touches()
+assert(count(touches) == 0)
+free(touches)
+touch_changes := input.touch_changes()
+assert(count(touch_changes) == 0)
+free(touch_changes)
+try
+    input.key_down("not a key")
+    assert(false)
+catch message
+    assert(message == "input.key_down: unknown physical key name")
+end
+try
+    input.mouse_position()
+    assert(false)
+catch message
+    assert(message == "input.mouse_position: no window is open")
+end
+devices := input.gamepads()
+assert(type(devices) == "array[int]")
+free(devices)
+changes := input.gamepad_changes()
+free(changes)
+assert(input.device() == "keyboard_mouse" and input.device_gamepad() == nil)
+try
+    input.gamepad_axis(-1, "leftx")
+    assert(false)
+catch message
+    assert(message == "input.gamepad_axis: gamepad is not connected")
+end
+print("headless input verified")

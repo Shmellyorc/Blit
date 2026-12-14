@@ -1,0 +1,234 @@
+import draw
+import image
+import input
+import math
+import system
+import time
+import ui
+import window
+
+bands := ["Hydrogen", "Continuum", "Pulsar"]
+dashboard := ui.vbox([
+    ui.label("OBSERVATORY CONSOLE", size = 26),
+    ui.label("North array  /  Receiver configuration", size = 14, name = "subtitle"),
+    ui.hbox([
+        ui.vbox([
+            ui.label("RECEIVER", size = 14, name = "receiver_heading"),
+            ui.hbox([
+                ui.label("Band", name = "band_title"),
+                ui.optionbutton(bands, name = "band")
+            ], spacing = 14),
+            ui.label("Gain", name = "gain_title"),
+            ui.slider(0, 100, value = 28, increment = 1, name = "gain"),
+            ui.checkbox("Track target", checked = true, name = "tracking"),
+            ui.label("Target"),
+            ui.textbox("NGC 7000", name = "target"),
+            ui.label("Observation notes"),
+            ui.textarea("Sweep the northern edge.", name = "notes"),
+            ui.button("Begin scan", name = "begin")
+        ], padding = 20, spacing = 6, name = "receiver"),
+        ui.vbox([
+            ui.label("SIGNAL MONITOR", size = 14, name = "monitor_heading"),
+            ui.panel(name = "scope"),
+            ui.progressbar(0, 100, name = "progress"),
+            ui.label("Ready", name = "status")
+        ], padding = 20, spacing = 12, name = "monitor")
+    ], spacing = 18, name = "columns")
+], padding = 24, spacing = 8)
+
+free(bands)
+receiver := ui.find(dashboard, "receiver")
+monitor := ui.find(dashboard, "monitor")
+scope := ui.find(dashboard, "scope")
+band := ui.find(dashboard, "band")
+gain := ui.find(dashboard, "gain")
+tracking := ui.find(dashboard, "tracking")
+target := ui.find(dashboard, "target")
+notes := ui.find(dashboard, "notes")
+begin := ui.find(dashboard, "begin")
+progress := ui.find(dashboard, "progress")
+status := ui.find(dashboard, "status")
+scan := 0.0
+sweeping := false
+submitted := ""
+submitted_band := ""
+gain_strength := 28.0
+phase := 0.0
+smoke := false
+updates := 0
+desktop := vec2(920, 540)
+
+fn panel_skin(border : color, inner : color, field : color) -> image
+    skin := image.create(12, 12, field)
+    for y in 0 .. 12 then
+        for x in 0 .. 12 then
+            if x == 0 or y == 0 or x == 11 or y == 11 then
+                image.set_pixel(skin, x, y, #00000000)
+            else if x == 1 or y == 1 or x == 10 or y == 10 then
+                image.set_pixel(skin, x, y, border)
+            else if x == 2 or y == 2 or x == 9 or y == 9 then
+                image.set_pixel(skin, x, y, inner)
+            end
+        end
+    end
+    image.set_pixel(skin, 1, 1, #00000000)
+    image.set_pixel(skin, 10, 1, #00000000)
+    image.set_pixel(skin, 1, 10, #00000000)
+    image.set_pixel(skin, 10, 10, #00000000)
+    return skin
+end
+
+fn skin_controls()
+    frame := panel_skin(#456660ff, #243c3aff, #132624ff)
+    cold := panel_skin(#4a6d65ff, #2c4843ff, #1c3832ff)
+    warm := panel_skin(#9bba85ff, #527356ff, #315c4bff)
+    down := panel_skin(#a1eeb5ff, #356a52ff, #23503fff)
+    muted := panel_skin(#3b514aff, #273c37ff, #25342fff)
+    ui.skin(receiver, frame, borders = 5)
+    ui.skin(monitor, frame, borders = 5)
+    ui.skin(scope, cold, borders = 5)
+    ui.skin(begin, warm, hover = down, pressed = cold, disabled = muted, borders = 5)
+    ui.skin(tracking, cold, hover = warm, pressed = down, disabled = muted, borders = 5)
+    ui.skin(band, cold, hover = warm, pressed = down, disabled = muted, borders = 5)
+    ui.skin(target, cold, hover = warm, pressed = down, disabled = muted, borders = 5)
+    ui.skin(notes, cold, hover = warm, pressed = down, disabled = muted, borders = 5)
+    ui.skin(gain, cold, hover = warm, pressed = down, disabled = muted, borders = 5)
+    ui.skin(progress, muted, borders = 5)
+    free(frame)
+    free(cold)
+    free(warm)
+    free(down)
+    free(muted)
+end
+
+fn select_gain(value : float)
+    gain_strength = value
+    percent := convert(value, "int")
+    ui.set_text(ui.find(dashboard, "gain_title"), "Gain  {percent}%")
+end
+
+fn start_scan()
+    submitted = ui.value(target)
+    submitted_band = ui.text(band)
+    if submitted == "" then
+        ui.set_text(status, "Enter a target to begin")
+        ui.focus(target)
+        return
+    end
+    scan = 0
+    sweeping = true
+    ui.set_value(progress, 0)
+    ui.set_text(status, "Acquiring {submitted}   /   {submitted_band}")
+end
+
+fn submit_target(value : string)
+    start_scan()
+end
+
+fn enter()
+    args := system.arguments()
+    smoke = find(args, "--smoke") != nil
+    free(args)
+    window.create(920, 540, "Blit Observatory Console", hidden = smoke)
+    window.set_minimum_size(748, 510)
+    window.set_fps_cap(60)
+    ui.theme(dashboard, text = #e0eedaff, surface = #193833ff, hover = #345850ff, pressed = #487565ff,
+             disabled = #223633ff, accent = #9dd99cff, focus = #f1cf89ff)
+    ui.paint(ui.find(dashboard, "subtitle"), tint = #b2cfb6ff)
+    ui.paint(ui.find(dashboard, "receiver_heading"), tint = #a1dda9ff)
+    ui.paint(ui.find(dashboard, "monitor_heading"), tint = #a1dda9ff)
+    ui.style(ui.find(dashboard, "columns"), horizontal = "stretch", vertical = "stretch")
+    ui.style(ui.find(dashboard, "band_title"), size = vec2(64, 24))
+    ui.style(receiver, size = vec2(320, -1), vertical = "stretch")
+    ui.style(monitor, horizontal = "stretch", vertical = "stretch")
+    ui.style(scope, minimum = vec2(250, 210), horizontal = "stretch", vertical = "stretch")
+    ui.style(tracking, padding = rect(26, 3, 8, 3))
+    ui.style(gain, size = vec2(-1, 25), horizontal = "stretch")
+    ui.style(target, size = vec2(-1, 30), horizontal = "stretch")
+    ui.style(notes, size = vec2(-1, 64), horizontal = "stretch")
+    ui.style(begin, size = vec2(-1, 34), horizontal = "stretch")
+    ui.style(progress, size = vec2(-1, 18), horizontal = "stretch")
+    skin_controls()
+    gain.changed.connect(select_gain)
+    begin.pressed.connect(start_scan)
+    target.submitted.connect(submit_target)
+    select_gain(28)
+end
+
+fn update(delta : float)
+    if input.key_pressed("Escape") then
+        window.close()
+        return
+    end
+    phase += delta * (0.3 + gain_strength * 0.008)
+    if window.size() != desktop then
+        desktop = window.size()
+        window.set_viewport(convert(desktop.x, "int"), convert(desktop.y, "int"))
+    end
+    ui.update(dashboard)
+    if sweeping then
+        scan = math.clamp(scan + delta * (32 + gain_strength * 0.65), 0, 100)
+        ui.set_value(progress, scan)
+        if scan == 100 then
+            sweeping = false
+            ui.set_text(status, "{submitted}  /  {submitted_band} scan complete")
+        end
+    end
+    if smoke then
+        updates += 1
+        if updates == 1 then
+            ui.set_value(target, "M31")
+            ui.set_value(band, 2)
+            ui.set_value(gain, 90)
+            ui.activate(begin)
+        else if updates == 30 then
+            window.resize(790, 520)
+        else if updates == 120 then
+            assert(ui.value(progress) == 100)
+            assert(ui.text(status) == "M31  /  Pulsar scan complete")
+            assert(ui.bounds(scope).width >= 250)
+            print("observatory scan complete")
+            window.close()
+        end
+    end
+end
+
+fn draw()
+    draw.clear(#0c1817ff)
+    ui.draw(dashboard)
+    bounds := ui.bounds(scope)
+    left := bounds.x + 13
+    right := bounds.x + bounds.width - 13
+    top := bounds.y + 13
+    bottom := bounds.y + bounds.height - 13
+    mid := (top + bottom) * 0.5
+    draw.rect(rect(left, top, right - left, bottom - top), #0c211dff)
+    for row in 1 .. 8 then
+        y := top + (bottom - top) * row / 8
+        draw.line(vec2(left, y), vec2(right, y), #1e3f33ff)
+    end
+    for column in 1 .. 12 then
+        x := left + (right - left) * column / 12
+        draw.line(vec2(x, top), vec2(x, bottom), #1e3f33ff)
+    end
+    draw.line(vec2(left, mid), vec2(right, mid), #436c54ff)
+    if ui.value(tracking) == true then
+        amplitude := (bottom - top) * (0.055 + gain_strength * 0.0025)
+        previous := vec2(left, mid)
+        for sample in 1 .. 121 then
+            fraction := sample / 120.0
+            wave := math.sin(fraction * 1150 - phase * 360) * (0.44 + 0.50 * math.sin(fraction * 420 + phase * 105))
+            point := vec2(left + (right - left) * fraction, mid + wave * amplitude)
+            draw.line(previous, point, #a9e898ff, 1.4)
+            previous = point
+        end
+    end
+    if sweeping then
+        cursor := left + (right - left) * (scan / 100.0)
+        draw.line(vec2(cursor, top), vec2(cursor, bottom), #f1cf89ff)
+    end
+end
+
+fn exit()
+    free(dashboard)
+end

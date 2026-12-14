@@ -1,0 +1,21 @@
+{
+  "type": "tileset",
+  "name": "Colors",
+  "tilewidth": 4,
+  "tileheight": 4,
+  "tilecount": 2,
+  "columns": 2,
+  "image": "../art/colors.png",
+  "imagewidth": 8,
+  "imageheight": 4,
+  "tiles": [
+    {
+      "id": 0,
+      "properties": [{"name": "terrain", "type": "string", "value": "brick"}],
+      "objectgroup": {
+        "objects": [{"x": 0, "y": 0, "polygon": [{"x": 0, "y": 0}, {"x": 4, "y": 0}, {"x": 0, "y": 4}]}]
+      },
+      "animation": [{"tileid": 0, "duration": 250}, {"tileid": 1, "duration": 750}]
+    }
+  ]
+}

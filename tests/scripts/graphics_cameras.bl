@@ -1,0 +1,32 @@
+import camera
+import draw
+import canvas
+import image
+
+left := canvas.create(16, 12)
+right := canvas.create(8, 8)
+first := camera.create(vec2(100, 60), zoom = 2, offset = vec2(1, -1))
+second := camera.create(rotation = 90)
+draw.target(left)
+draw.camera(first)
+assert(camera.world_to_screen(first, vec2(100, 60)) == vec2(9, 5))
+draw.pixel(vec2(100, 60), #ff0000)
+draw.target(right)
+draw.camera(second)
+assert(camera.world_to_screen(second, vec2(2, 0)) == vec2(4, 2))
+draw.rect(rect(1, -1, 2, 2), #ff77aa)
+free(second)
+draw.pixel(vec2(0, 0), #112233)
+image_left := canvas.to_image(left)
+image_right := canvas.to_image(right)
+assert(image.get_pixel(image_left, 9, 5) == #ff0000 and image.get_pixel(image_left, 10, 6) == #ff0000)
+assert(image.get_pixel(image_left, 8, 5) == #00000000)
+assert(image.get_pixel(image_right, 4, 2) == #ff77aa)
+assert(image.get_pixel(image_right, 0, 0) == #112233)
+free(image_right)
+free(image_left)
+draw.camera(nil)
+free(first)
+free(left)
+free(right)
+print("graphics_cameras verified")

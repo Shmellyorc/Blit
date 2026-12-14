@@ -1,0 +1,75 @@
+import binary
+import fs
+import "./enum_data" as phases
+import "./record_data" as records
+
+sprite := dict {
+    position := vec2(2.5, -9)
+    bounds := rect(0, 1, 3, 4)
+    tint := #33669988
+    status : phases.phase = phases.phase.RUNNING
+}
+sprites : array[sprite] = [sprite(), sprite(tint = #ff0088)]
+player := records.player_data(name = "森")
+add(player.inventory, "sword")
+player.stats.coins = 42
+keys : dict[phases.phase, int] = {}
+keys[phases.phase.PAUSED] = 123
+bytes : array[byte] = [0, 10, 255]
+world := { sprites := sprites player := player aliases := [] keys := keys bytes := bytes }
+add(world.aliases, sprites[0], false)
+add(world.aliases, world, false)
+world.extra = world.aliases
+
+code := binary.encode(world)
+decoded := binary.decode(code)
+assert(type(decoded.sprites) == "array[sprite]" and type(decoded.sprites[0]) == "sprite")
+assert(type(decoded.player) == "player_data" and decoded.player.name == "森")
+assert(decoded.player.inventory[0] == "sword" and decoded.player.stats.coins == 42)
+assert(records.initializations() == 1)
+assert(decoded.sprites[0].position == vec2(2.5, -9) and decoded.sprites[0].bounds == rect(0, 1, 3, 4))
+assert(decoded.sprites[0].tint == #33669988 and decoded.sprites[1].tint == #ff0088)
+assert(phases.running(decoded.sprites[0].status))
+assert(decoded.keys[phases.phase.PAUSED] == 123)
+assert(type(decoded.bytes) == "array[byte]" and decoded.bytes[2] == 255)
+assert(decoded.aliases == decoded.extra and decoded.aliases[1] == decoded)
+assert(decoded.aliases[0] == decoded.sprites[0] and decoded != world)
+decoded.aliases[0].position.x += 10
+assert(decoded.sprites[0].position.x == 12.5 and world.sprites[0].position.x == 2.5)
+free(decoded)
+free(code)
+
+binary.save("save.bls", world)
+try
+    binary.save("save.bls", fs.read_text)
+    assert(false)
+catch message
+    assert(message == "resource or function cannot be encoded in a native save")
+end
+free(world)
+reloaded := binary.load("save.bls")
+assert(reloaded.aliases[1] == reloaded and reloaded.aliases[0] == reloaded.sprites[0])
+free(reloaded)
+fs.remove("save.bls")
+
+scalars := [nil, true, 0, 65535, -9223372036854775808, 5.25, "é", #112233,
+            vec2(-3, 9), rect(1, 2, 3, 4), phases.phase.PAUSED]
+for scalar in scalars then
+    storage := binary.encode(scalar)
+    assert(binary.decode(storage) == scalar)
+    free(storage)
+end
+free(scalars)
+
+outside := [1]
+holders := []
+add(holders, outside, false)
+try
+    binary.encode(holders)
+    assert(false)
+catch message
+    assert(message == "cannot save a borrowed collection outside the saved ownership tree")
+end
+free(holders)
+free(outside)
+print("save verified")

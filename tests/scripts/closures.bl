@@ -1,0 +1,82 @@
+fn counter(initial : number) -> fn
+    current := initial
+    fn advance(amount : number) -> number
+        current += amount
+        return current
+    end
+    current += 1
+    return advance
+end
+first := counter(0)
+second := counter(100)
+assert(first(2) == 3 and first(amount = 2) == 5)
+assert(second(1) == 102)
+assert(type(first) == "fn")
+
+fn pair() -> array[fn]
+    current := 0
+    return [
+        fn() -> number current += 1 return current end,
+        fn() -> number return current end
+    ]
+end
+both := pair()
+assert(both[0]() == 1 and both[1]() == 1)
+free(both)
+
+fn ancestor() -> fn
+    total := 1
+    return fn() -> fn
+        return fn(amount : number) -> number
+            total += amount
+            return total
+        end
+    end
+end
+descend := ancestor()
+leaf := descend()
+assert(leaf(2) == 3)
+assert(descend()(3) == 6)
+
+fn factory(multiplier : number) -> fn
+    fn multiply(n : number) -> number
+        if n <= 0 then return 1 end
+        return multiplier * multiply(n - 1)
+    end
+    return multiply
+end
+power := factory(2)
+assert(power(5) == 32)
+
+values : array[fn] = []
+for i in 3 then
+    add(values, fn() -> number return i end)
+end
+assert(values[0]() == 0 and values[1]() == 1 and values[2]() == 2)
+free(values)
+
+fn reader(items : array) -> fn
+    return fn() -> number return count(items) end
+end
+items := [1, 2]
+inspect := reader(items)
+assert(inspect() == 2)
+free(items)
+try
+    inspect()
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+
+fn bad_cycle() -> void
+    bound : any = nil
+    candidate := fn() return bound end
+    try
+        bound = candidate
+    catch message
+        assert(message == "assignment would create a cyclic closure reference")
+    end
+    assert(bound == nil)
+end
+bad_cycle()
+print("closures verified")

@@ -1,0 +1,4 @@
+print("dependency")
+
+export fn enter(anything : int) print("imported enter", anything) end
+export fn exit() print("imported exit") end

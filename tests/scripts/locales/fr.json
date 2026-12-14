@@ -1,0 +1,8 @@
+{
+  "language": "fr",
+  "messages": {
+    "welcome": "Bienvenue, {player}.",
+    "cargo": {"one": "{count} caisse", "other": "{count} caisses"},
+    "legend": "Guide du relais"
+  }
+}

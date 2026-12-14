@@ -1,0 +1,49 @@
+#ifndef BLIT_VM_H
+#define BLIT_VM_H
+
+#include "program.h"
+#include "vm_debug.h"
+#include "archive.h"
+
+typedef struct Profiler Profiler;
+typedef bool (*VmSourceSceneLoader)(Program *stage, const Program *base, const Types *types, Text path,
+                                    Module **entry, Diagnostic *diag);
+
+typedef struct {
+    Text name;
+    const Source *source;
+    Span span;
+} BlitTest;
+
+typedef struct {
+    BlitTest *data;
+    size_t count;
+    size_t capacity;
+} BlitTests;
+
+typedef struct {
+    BlitTests *discovered;
+    const BlitTest *expected;
+    size_t selected;
+    size_t registered;
+    size_t leaks;
+} VmTest;
+
+typedef struct {
+    bool virtual_time;
+    bool debug_memory;
+    bool crash_report;
+    DiagnosticStyle diagnostics;
+    const VmDebugger *debugger;
+    Profiler *profile;
+    Archive *base_archive;
+    VmSourceSceneLoader source_scene_loader;
+    size_t argument_count;
+    char **arguments;
+    VmTest *test;
+} VmOptions;
+
+int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *options);
+int vm_run_source(const Program *program, FILE *output, FILE *errors, const VmOptions *options);
+
+#endif

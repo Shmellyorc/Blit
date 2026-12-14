@@ -1,0 +1,5 @@
+import "failing_import.bl"
+
+fn enter()
+    assert(false, "scene entered with a failing dependency")
+end

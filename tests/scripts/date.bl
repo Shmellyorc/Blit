@@ -1,0 +1,48 @@
+import date
+
+epoch : date = date.from_timestamp(0)
+assert(date.timestamp(epoch) == 0 and epoch.timestamp == 0)
+assert(epoch.year == 1970 and epoch.month == 1 and epoch.day == 1)
+assert(epoch["offset_seconds"] == 0)
+assert(date.format(epoch, "YYYY-MM-DD HH:mm:ss ZZ") == "1970-01-01 00:00:00 +00:00")
+assert(convert(epoch, "string") == "1970-01-01T00:00:00+00:00")
+assert(date.parse("1970-01-01") == epoch)
+
+old := date.from_timestamp(-62135596800)
+assert(date.format(old) == "0001-01-01")
+future := date.from_timestamp(253402300799)
+assert(date.format(future, "YYYY-MM-DD HH:mm:ss") == "9999-12-31 23:59:59")
+assert(date.create(2000, 2, 29, hour = 23).year == 2000)
+assert(date.is_leap_year(2000) and not date.is_leap_year(1900))
+assert(date.days_in_month(2024, 2) == 29 and date.days_in_month(2100, 2) == 28)
+assert(date.format(date.parse("September 01, 2001", "MMMM DD, YYYY"), "MMMM DD, YYYY") == "September 01, 2001")
+assert(date.timestamp(date.parse("12:34:56", "HH:mm:ss")) == 45296)
+
+offset := date.timezone(epoch, "+05:30")
+assert(offset == epoch and offset.hour == 5 and offset.minute == 30 and offset.offset_seconds == 19800)
+behind := date.from_timestamp(0, "-03:30")
+assert(behind.day == 31 and behind.year == 1969 and behind.hour == 20)
+assert(date.parse("1970-01-01 05:30:00 +05:30", "YYYY-MM-DD HH:mm:ss ZZ") == epoch)
+assert(date.parse("1970-01-01T00:00:00Z", "YYYY-MM-DDTHH:mm:ssZZ") == epoch)
+
+jan := date.create(2024, 1, 31)
+assert(date.format(date.add(jan, months = 1)) == "2024-02-29")
+leap := date.create(2024, 2, 29)
+assert(date.format(date.add(leap, years = 1)) == "2025-02-28")
+assert(date.format(date.add(leap, days = -60)) == "2023-12-31")
+assert(date.diff(date.add(leap, days = 1, seconds = 1), leap) == 86401)
+assert(date.format(date.add(future, seconds = -1), "HH:mm:ss") == "23:59:58")
+try
+    date.add(future, seconds = 1)
+    assert(false)
+catch message
+    assert(message == "timestamp is outside calendar years 1..9999")
+end
+try
+    date.timezone(epoch, "+99:00")
+    assert(false)
+catch message
+    assert(message == "date zone must be utc, local or a signed HH:MM offset")
+end
+assert(date.now("utc").offset_seconds == 0)
+print("date verified")

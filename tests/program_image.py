@@ -1,0 +1,122 @@
+import json
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+
+
+BLIT, EMITTER, PLAYER, PROJECT = [Path(value).resolve() for value in sys.argv[1:5]]
+
+
+def command(program, *args, status=0):
+    result = subprocess.run([program, *args], capture_output=True, timeout=12)
+    assert result.returncode == status, result
+    return result
+
+
+def check_crc(data):
+    return data[:-4] + struct.pack("<I", zlib.crc32(data[:-4]))
+
+
+with tempfile.TemporaryDirectory(prefix="blit images ") as name:
+    temporary = Path(name)
+    sources = temporary / "author sources ζ"
+    sources.mkdir()
+    assetless = temporary / "player"
+    assetless.mkdir()
+    (sources / "stages").mkdir()
+    (sources / "library.bl").write_text('export count : number = 0\n', encoding="utf-8")
+    stage = """import "/library.bl" as library
+visits := 0
+fn enter()
+    library.count += 1
+end
+fn update(delta : number)
+    visits += 1
+    print("stage", visits, library.count, delta)
+end
+"""
+    for layer in ("first", "second"):
+        (sources / "stages" / f"{layer}.bl").write_text(stage, encoding="utf-8")
+
+    entry = sources / "main.bl"
+    entry.write_text("""// This source-only comment must stay out of the compiled image.
+import scene
+import "/library.bl" as library
+state := enum { READY, STOPPED = 3 }
+record := dict { count : int = 7, label := "value" }
+instance := record { label = "text" }
+assert(instance.count == 7)
+print(instance.label, type(state.READY))
+free(instance)
+
+one := scene.add("stages/first.bl")
+two := scene.add("stages/second.bl")
+scene.flush()
+assert(scene.alive(one) and scene.alive(two) and library.count == 2)
+scene.update(0.25)
+scene.remove(one)
+scene.flush()
+scene.update(0.5)
+scene.clear()
+""", encoding="utf-8")
+    baseline = command(BLIT, "--virtual-time", entry)
+    assert not baseline.stderr and baseline.stdout.count(b"stage ") == 3, baseline
+    image = assetless / "main.blc"
+    alternate = assetless / "other.blc"
+    command(EMITTER, "--debug", entry, image, "stages/first.bl", "stages/second.bl")
+    command(EMITTER, "--debug", entry, alternate, "stages/first.bl", "stages/second.bl")
+    raw = image.read_bytes()
+    assert raw == alternate.read_bytes() and raw.startswith(b"BLITBC\r\n")
+    assert b"This source-only comment" not in raw and str(sources).encode() not in raw
+    shutil.rmtree(sources)
+    assert not list(assetless.rglob("*.bl"))
+    reproduced = command(PLAYER, "--virtual-time", "--bytecode", image)
+    assert reproduced.stdout == baseline.stdout and not reproduced.stderr, reproduced
+
+    for filename in ("foundation", "closures", "coroutines", "packed_records", "signals", "convert"):
+        entry = PROJECT / ("examples" if filename == "foundation" else "tests/scripts") / f"{filename}.bl"
+        local = assetless / f"{filename}.blc"
+        command(EMITTER, entry, local)
+        expected = command(BLIT, "--virtual-time", entry)
+        played = command(PLAYER, "--virtual-time", "--bytecode", local)
+        assert played.stdout == expected.stdout and not played.stderr, played
+
+    corrupt = assetless / "bad.blc"
+    unsupported = bytearray(raw)
+    struct.pack_into("<I", unsupported, 8, 1000)
+    for broken, fragment in ((raw[:-2], "checksum"), (check_crc(unsupported), "version"),
+                             (check_crc(raw[:50] + raw[-4:]), "table cannot fit"),
+                             (check_crc(raw[:-5] + raw[-4:]), "truncated"),
+                             (check_crc(raw[:-4] + b"extra" + raw[-4:]), "trailing")):
+        corrupt.write_bytes(broken)
+        result = command(PLAYER, "--diagnostics=json", "--bytecode", corrupt, status=1)
+        assert not result.stdout, result
+        diagnostic = json.loads(result.stderr)
+        assert diagnostic["code"] == "BL4002" and fragment in diagnostic["message"], result
+
+    failing = temporary / "fault.bl"
+    failing.write_text('fn worker()\n\tprint("😀") assert(false, "image trace")\nend\nworker()\n',
+                       encoding="utf-8")
+    encoded = assetless / "fault.blc"
+    command(EMITTER, failing, encoded)
+    text_failure = command(BLIT, "--diagnostics=json", failing, status=1)
+    failing.unlink()
+    image_failure = command(PLAYER, "--diagnostics=json", "--bytecode", encoded, status=1)
+    assert text_failure.stdout == image_failure.stdout
+    assert image_failure.stdout.replace(b"\r\n", b"\n") == "😀\n".encode("utf-8")
+    expected = json.loads(text_failure.stderr)
+    proved = json.loads(image_failure.stderr)
+    assert proved["code"] == expected["code"] and proved["location"]["start"] == expected["location"]["start"], proved
+    assert [frame["function"] for frame in proved["trace"]] == ["worker", "<module>"], proved
+
+    nm = shutil.which("nm")
+    if nm and sys.platform.startswith("linux"):
+        symbols = {line.split()[-1] for line in command(nm, PLAYER).stdout.splitlines() if line.split()}
+        for name in (b"program_load", b"program_compile", b"program_stage_scene", b"parse_source", b"lexer_next"):
+            assert name not in symbols, name
+
+print("Portable compiled images, isolated scene entries, source maps and compiler-free player verified")

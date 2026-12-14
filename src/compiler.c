@@ -1,0 +1,2363 @@
+#include "program.h"
+#include "game_value.h"
+#include "date.h"
+#include "ui.h"
+
+#include <limits.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct Local {
+    Text name;
+    Span declaration;
+    size_t analysis_index;
+    size_t debug_index;
+    Type type;
+    uint32_t reg;
+    bool constant;
+    struct Local *next;
+} Local;
+
+typedef struct JumpPatch {
+    uint32_t ip;
+    struct JumpPatch *next;
+} JumpPatch;
+
+typedef struct Loop {
+    JumpPatch *breaks;
+    JumpPatch *continues;
+    struct Loop *parent;
+    uint32_t scope_depth;
+} Loop;
+
+typedef struct Compiler {
+    Program *program;
+    struct Compiler *parent;
+    Function *fn;
+    Diagnostic *diag;
+    Local *locals;
+    Local *scope_start;
+    Loop *loop;
+    uint32_t next_reg;
+    uint32_t scope_depth;
+    unsigned defer_depth;
+} Compiler;
+
+typedef struct {
+    Local *locals;
+    Local *outer_scope;
+    uint32_t mark;
+} LexicalScope;
+
+typedef struct {
+    Type type;
+    uint32_t callable;
+    bool native;
+    bool constant;
+    bool allocates_root;
+    Value value;
+} Expr;
+
+typedef struct {
+    Text name;
+    Type type;
+    uint32_t slot;
+    uint32_t callable;
+    bool global;
+    bool constant;
+    bool captured;
+    const Source *source;
+    Span declaration;
+    bool exported;
+} Binding;
+
+typedef enum {
+    CALL_PLAIN, CALL_DEFERRED, CALL_AWAITED,
+} CallMode;
+
+static Expr compile_expression(Compiler *c, const Node *node, uint32_t result);
+static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Type expected);
+static bool compile_statements(Compiler *c, const Node *node, bool module_scope);
+static const Symbol *nominal_receiver(Compiler *c, const Node *node);
+static uint32_t add_function(Program *program, Module *module, const Node *node, Diagnostic *diag);
+static bool compile_function(Program *program, Function *fn, Diagnostic *diag, Compiler *parent);
+
+static bool symbol_definition(Program *program, Diagnostic *diag, Symbol *symbol)
+{
+    if (!program->analyze) {
+        return true;
+    }
+    const Source *source = &symbol->module->source;
+    symbol->analysis_index = program->references.count;
+    SemanticKind kind = symbol->global == NO_INDEX ? SEMANTIC_TYPE :
+                        symbol->function != NO_INDEX ? SEMANTIC_FUNCTION : SEMANTIC_VALUE;
+    return program_reference(program, diag, (SemanticReference){.source = source,
+        .span = symbol->span, .target = source, .target_span = symbol->span, .name = symbol->name,
+        .type = symbol->type, .kind = kind, .callable = symbol->function,
+        .declaration = true, .exported = symbol->exported});
+}
+
+static bool import_reference(Program *program, Diagnostic *diag, const Source *source,
+                             const Import *import, Span span)
+{
+    const Node *decl = import->declaration;
+    bool explicit_alias = decl->as.import.alias.length != 0;
+    const Source *destination = explicit_alias ? source : import->module ? &import->module->source : NULL;
+    return program_reference(program, diag, (SemanticReference){.source = source,
+        .span = span, .target = destination, .target_span = decl->as.import.alias_span,
+        .name = import->alias, .kind = explicit_alias ? SEMANTIC_MODULE : SEMANTIC_IMPORT_PATH,
+        .callable = NO_INDEX, .native = !explicit_alias && import->library != NULL});
+}
+
+static Type resolve_type(Program *program, const Module *module, Diagnostic *diag, Type type)
+{
+    const TypeReference *reference = types_get_reference(&program->types, type);
+    if (reference) {
+        const Module *target = module;
+        if (reference->qualifier.length) {
+            const Import *import = module_import(module, reference->qualifier);
+            target = import ? import->module : NULL;
+            if (program->analyze && import &&
+                !import_reference(program, diag, &module->source, import,
+                    (Span){reference->span.start, reference->span.start + reference->qualifier.length})) {
+                return TYPE_INFER;
+            }
+        }
+        const Symbol *symbol = target ? module_symbol(target, reference->name) : NULL;
+        if (symbol && symbol->global == NO_INDEX && (!reference->qualifier.length || symbol->exported)) {
+            Span name = {reference->span.end - reference->name.length, reference->span.end};
+            if (program->analyze && !program_reference(program, diag, (SemanticReference){.source = &module->source,
+                .span = name, .target = &target->source, .target_span = symbol->span, .name = symbol->name,
+                .type = symbol->type, .kind = SEMANTIC_TYPE, .callable = NO_INDEX, .exported = symbol->exported})) {
+                return TYPE_INFER;
+            }
+            return symbol->type;
+        }
+        diagnostic_set(diag, &module->source, reference->span, "BL2001", "unknown type '%.*s'",
+                       (int)reference->name.length, reference->name.data);
+        return TYPE_INFER;
+    }
+    if (type < TYPE_BUILTIN_COUNT || types_shape(&program->types, type)) {
+        return type;
+    }
+    Type base = type_base(type);
+    if (base != TYPE_ARRAY && base != TYPE_DICT) {
+        return type;
+    }
+    Type element = types_element(&program->types, type);
+    Type resolved = resolve_type(program, module, diag, element);
+    Type key = types_key(&program->types, type);
+    Type resolved_key = base == TYPE_DICT ? resolve_type(program, module, diag, key) : key;
+    if (resolved == TYPE_INFER || (base == TYPE_DICT && resolved_key == TYPE_INFER)) {
+        return TYPE_INFER;
+    }
+    Type key_kind = type_base(resolved_key);
+    if (base == TYPE_DICT && (key_kind == TYPE_SIGNAL || key_kind == TYPE_FN || key_kind == TYPE_RANDOM_GENERATOR ||
+                             key_kind == TYPE_FILE || key_kind == TYPE_ARCHIVE || key_kind == TYPE_TIMER ||
+                             key_kind == TYPE_IMAGE || key_kind == TYPE_CANVAS || key_kind == TYPE_CAMERA ||
+                             key_kind == TYPE_FONT || key_kind == TYPE_PHYSICS_WORLD || key_kind == TYPE_PHYSICS_BODY ||
+                             key_kind == TYPE_PHYSICS_JOINT || key_kind == TYPE_SOUND || key_kind == TYPE_VOICE ||
+                             key_kind == TYPE_ANIMATION || key_kind == TYPE_ANIMATOR || key_kind == TYPE_TWEEN ||
+                             key_kind == TYPE_TILEMAP || key_kind == TYPE_PATH_GRID || key_kind == TYPE_PARTICLE_EMITTER ||
+                             key_kind == TYPE_UI_NODE || key_kind == TYPE_SCENE ||
+                             key_kind == TYPE_NET_HOST || key_kind == TYPE_NET_PEER || key_kind == TYPE_SOCKET ||
+                             key_kind == TYPE_HTTP_REQUEST || key_kind == TYPE_WEBSOCKET ||
+                             key_kind == TYPE_ARRAY || key_kind == TYPE_DICT)) {
+        diagnostic_set(diag, &module->source, (Span){0}, "BL2001",
+                       "dictionary keys require immutable scalar types");
+        return TYPE_INFER;
+    }
+    if (element == resolved && key == resolved_key) {
+        return type;
+    }
+    Type result = base == TYPE_ARRAY ? types_array(&program->types, resolved) :
+        types_dict(&program->types, resolved_key, resolved);
+    if (result == TYPE_INFER) {
+        diagnostic_set(diag, &module->source, (Span){0}, "BL0001", "cannot allocate collection type");
+    }
+    return result;
+}
+
+static bool error(Compiler *c, Span span, const char *code, const char *format, ...)
+{
+    char message[512];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(message, sizeof message, format, args);
+    va_end(args);
+    diagnostic_set(c->diag, &c->fn->module->source, span, code, "%s", message);
+    return false;
+}
+
+static bool warn_discard(Compiler *c, Span span, Expr result)
+{
+    if (!result.allocates_root || c->diag->code) {
+        return !c->diag->code;
+    }
+    Diagnostic warning = {.warning = true, .help = "Keep the returned owner and free it when it is no longer needed."};
+    diagnostic_set(&warning, &c->fn->module->source, span, "BL2003",
+                   "discarded collection allocation may leak; store, adopt or free the result");
+    return VECTOR_PUSH(&c->program->warnings, warning) ||
+        error(c, span, "BL0001", "out of memory");
+}
+
+static void *allocate(Compiler *c, Span span, size_t size)
+{
+    void *memory = arena_alloc(&c->program->arena, size);
+    if (!memory) {
+        error(c, span, "BL0001", "out of memory");
+    }
+    return memory;
+}
+
+static uint32_t next_ip(const Compiler *c)
+{
+    return (uint32_t)c->fn->instructions.count;
+}
+
+static uint32_t emit(Compiler *c, Span span, Opcode op, uint32_t a, uint32_t b, uint32_t d,
+                     TokenKind operation)
+{
+    uint32_t ip = next_ip(c);
+    if (ip >= NO_INDEX - 1) {
+        error(c, span, "BL2002", "function contains too many instructions");
+        return NO_INDEX;
+    }
+    Instruction ins = {a, b, d, (uint8_t)op, (uint8_t)operation};
+    if (!VECTOR_PUSH(&c->fn->instructions, ins) || !VECTOR_PUSH(&c->fn->spans, span)) {
+        error(c, span, "BL0001", "out of memory");
+        return NO_INDEX;
+    }
+    return ip;
+}
+
+static uint32_t instruction(Compiler *c, Span span, Opcode op, uint32_t a, uint32_t b, uint32_t d)
+{
+    return emit(c, span, op, a, b, d, TOK_ERROR);
+}
+
+static void patch(Compiler *c, uint32_t ip, uint32_t destination)
+{
+    if (ip == NO_INDEX) {
+        return;
+    }
+    Instruction *ins = &c->fn->instructions.data[ip];
+    if (ins->op == OP_JUMP || ins->op == OP_JUMP_UNWIND || ins->op == OP_DEFER_BLOCK) {
+        ins->a = destination;
+    } else {
+        ins->b = destination;
+    }
+}
+
+static uint32_t reg(Compiler *c, Span span)
+{
+    if (c->next_reg == NO_INDEX) {
+        error(c, span, "BL2002", "function uses too many registers");
+        return NO_INDEX;
+    }
+    uint32_t result = c->next_reg++;
+    if (c->next_reg > c->fn->register_count) {
+        c->fn->register_count = c->next_reg;
+    }
+    return result;
+}
+
+static Expr expression_type(Type type)
+{
+    return (Expr){.type = type, .callable = NO_INDEX};
+}
+
+static bool same_constant(Value a, Value b)
+{
+    if (a.kind != b.kind) {
+        return false;
+    }
+    switch (a.kind) {
+    case VALUE_NIL: return true;
+    case VALUE_BOOL: return a.as.boolean == b.as.boolean;
+    case VALUE_STRING: return text_equal(a.as.string, b.as.string);
+    case VALUE_FLOAT: return memcmp(&a.as.decimal, &b.as.decimal, sizeof a.as.decimal) == 0;
+    case VALUE_BYTE: return a.as.byte == b.as.byte;
+    case VALUE_SHORT: return a.as.short_int == b.as.short_int;
+    case VALUE_INT: return a.as.integer == b.as.integer;
+    case VALUE_ENUM: return value_equal(a, b);
+    case VALUE_COLOR: return a.as.color == b.as.color;
+    default: return false;
+    }
+}
+
+static Expr emit_constant(Compiler *c, Span span, uint32_t dst, Value value)
+{
+    Values *constants = &c->program->constants;
+    size_t index = 0;
+    while (index < constants->count && !same_constant(constants->data[index], value)) {
+        ++index;
+    }
+    if (index == constants->count) {
+        if (index >= NO_INDEX) {
+            error(c, span, "BL2002", "program contains too many constants");
+            return expression_type(TYPE_INFER);
+        }
+        if (!VECTOR_PUSH(constants, value)) {
+            error(c, span, "BL0001", "out of memory");
+            return expression_type(TYPE_INFER);
+        }
+    }
+    instruction(c, span, OP_CONST, dst, (uint32_t)index, 0);
+    Expr result = expression_type(value_type(value));
+    result.constant = true;
+    result.value = value;
+    return result;
+}
+
+static bool static_compatible(Type expected, Type actual)
+{
+    if (actual == TYPE_VOID) {
+        return expected == TYPE_VOID;
+    }
+    return expected == actual || expected == TYPE_INFER || expected == TYPE_ANY ||
+        (actual == TYPE_ANY && expected != TYPE_VOID) ||
+        (type_base(expected) == TYPE_ARRAY && type_base(actual) == TYPE_ARRAY &&
+         (expected == TYPE_ARRAY || actual == TYPE_ARRAY)) ||
+        (type_base(expected) == TYPE_DICT && type_base(actual) == TYPE_DICT &&
+         (expected == TYPE_DICT || actual == TYPE_DICT)) ||
+        (type_is_number(expected) && type_is_number(actual));
+}
+
+static bool require_type(Compiler *c, Span span, Type expected, Expr actual)
+{
+    if (c->diag->code) {
+        return false;
+    }
+    if (!static_compatible(expected, actual.type)) {
+        return error(c, span, "BL2001", "expected %s, got %s",
+                     types_name(&c->program->types, expected), types_name(&c->program->types, actual.type));
+    }
+    if (actual.constant && expected != TYPE_INFER) {
+        Value result;
+        const char *failure = value_coerce(actual.value, expected, &result);
+        if (failure) {
+            return error(c, span, "BL2001", "cannot store %s as %s: %s",
+                         type_name(actual.type), type_name(expected), failure);
+        }
+    }
+    return true;
+}
+
+static Binding global_binding(const Symbol *symbol)
+{
+    return (Binding){.name = symbol->name, .type = symbol->type, .slot = symbol->global,
+        .callable = symbol->function, .global = true, .constant = symbol->constant,
+        .source = &symbol->module->source, .declaration = symbol->span, .exported = symbol->exported};
+}
+
+static bool lexical_binding(Compiler *c, Text name, Span span, Binding *binding)
+{
+    for (const Local *local = c->locals; local; local = local->next) {
+        if (text_equal(local->name, name)) {
+            *binding = (Binding){.name = name, .type = local->type, .slot = local->reg,
+                .callable = NO_INDEX, .constant = local->constant, .source = &c->fn->module->source,
+                .declaration = local->declaration};
+            return true;
+        }
+    }
+    Captures *captures = &c->fn->captures;
+    for (size_t i = 0; i < captures->count; ++i) {
+        CaptureInfo capture = captures->data[i];
+        if (text_equal(capture.name, name)) {
+            *binding = (Binding){.name = name, .type = capture.type, .slot = (uint32_t)i,
+                .callable = NO_INDEX, .constant = capture.constant, .captured = true,
+                .source = &c->fn->module->source, .declaration = capture.declaration};
+            return true;
+        }
+    }
+    Binding outer;
+    if (!c->parent || !lexical_binding(c->parent, name, span, &outer)) {
+        return false;
+    }
+    uint32_t index = (uint32_t)captures->count;
+    CaptureInfo capture = {.name = name, .type = outer.type, .index = outer.slot,
+        .enclosing_capture = outer.captured, .constant = outer.constant, .declaration = outer.declaration};
+    if (captures->count >= NO_INDEX || !VECTOR_PUSH(captures, capture)) {
+        return error(c, span, "BL0001", "cannot allocate another closure capture");
+    }
+    *binding = (Binding){.name = name, .type = capture.type, .slot = index,
+        .callable = NO_INDEX, .constant = capture.constant, .captured = true,
+        .source = &c->fn->module->source, .declaration = capture.declaration};
+    return true;
+}
+
+static bool module_use(Compiler *c, const Import *import, const Node *node)
+{
+    return import_reference(c->program, c->diag, &c->fn->module->source, import, node->span);
+}
+
+static bool resolve_binding(Compiler *c, const Node *node, Binding *binding, bool writing)
+{
+    if (node->kind == AST_MEMBER && node->as.member.object->kind == AST_NAME) {
+        const Import *import = module_import(c->fn->module, node->as.member.object->as.text);
+        if (!import) {
+            return error(c, node->span, "BL2002", "member access requires an imported module");
+        }
+        if (c->program->analyze && !module_use(c, import, node->as.member.object)) {
+            return false;
+        }
+        if (import->library) {
+            return error(c, node->span, "BL2002", writing ? "cannot assign to a native module" :
+                         "native module has no exported member '%.*s'",
+                         (int)node->as.member.name.length, node->as.member.name.data);
+        }
+        Text name = node->as.member.name;
+        Symbol *symbol = module_symbol(import->module, name);
+        if (!symbol || !symbol->exported) {
+            return error(c, node->as.member.name_span, "BL3001", "module has no export '%.*s'",
+                         (int)name.length, name.data);
+        }
+        if (symbol->global == NO_INDEX) {
+            return error(c, node->span, "BL2002", "a type name requires a member");
+        }
+        *binding = global_binding(symbol);
+        return true;
+    }
+    if (node->kind != AST_NAME) {
+        return error(c, node->span, "BL2002", "assignment requires a variable");
+    }
+    Text name = node->as.text;
+    if (lexical_binding(c, name, node->span, binding)) {
+        return true;
+    }
+    if (c->diag->code) {
+        return false;
+    }
+    Symbol *symbol = module_symbol(c->fn->module, name);
+    if (!symbol) {
+        if (!writing) {
+            for (uint32_t id = 0; id < NATIVE_MATH_DIV; ++id) {
+                if (text_equal(natives[id].name, name)) {
+                    *binding = (Binding){.name = name, .type = TYPE_FN, .slot = NO_INDEX,
+                                         .callable = id, .constant = true};
+                    return true;
+                }
+            }
+        }
+        return error(c, node->span, "BL2002", "%s undeclared variable '%.*s'",
+                     writing ? "cannot assign to" : "use of", (int)name.length, name.data);
+    }
+    if (symbol->global == NO_INDEX) {
+        return error(c, node->span, "BL2002", "a type name requires a member");
+    }
+    *binding = global_binding(symbol);
+    return true;
+}
+
+static bool find_binding(Compiler *c, const Node *node, Binding *binding, bool writing)
+{
+    if (!resolve_binding(c, node, binding, writing)) {
+        return false;
+    }
+    if (!c->program->analyze) {
+        return true;
+    }
+    Span span = node->kind == AST_MEMBER ? node->as.member.name_span : node->span;
+    return program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
+        .span = span, .target = binding->source, .target_span = binding->declaration, .name = binding->name,
+        .type = binding->type, .kind = binding->type == TYPE_FN ? SEMANTIC_FUNCTION : SEMANTIC_VALUE,
+        .callable = binding->callable, .native = !binding->source, .exported = binding->exported});
+}
+
+static Expr emit_load(Compiler *c, Span span, uint32_t dst, Binding binding)
+{
+    Expr result = expression_type(binding.type == TYPE_INFER ? TYPE_ANY : binding.type);
+    result.callable = binding.callable;
+    if (binding.global) {
+        instruction(c, span, OP_GET_GLOBAL, dst, binding.slot, 0);
+    } else if (binding.captured) {
+        instruction(c, span, OP_GET_CAPTURE, dst, binding.slot, 0);
+    } else if (binding.slot == NO_INDEX) {
+        instruction(c, span, OP_NATIVE, dst, binding.callable, 0);
+        result.native = true;
+    } else {
+        instruction(c, span, OP_MOVE, dst, binding.slot, 0);
+    }
+    return result;
+}
+
+static Text member_name(const Node *node)
+{
+    return node->as.member.name;
+}
+
+static Expr compile_name(Compiler *c, const Node *node, uint32_t dst)
+{
+    if (node->kind == AST_MEMBER && node->as.member.object->kind == AST_NAME) {
+        const Import *import = module_import(c->fn->module, node->as.member.object->as.text);
+        if (import && import->library) {
+            if (c->program->analyze && !module_use(c, import, node->as.member.object)) {
+                return expression_type(TYPE_INFER);
+            }
+            const NativeLibrary *library = import->library;
+            for (uint32_t id = library->first; id <= library->last; ++id) {
+                if (text_equal(member_name(node), natives[id].name)) {
+                    if (c->program->analyze &&
+                        !program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
+                            .span = node->as.member.name_span, .name = natives[id].name, .type = TYPE_FN,
+                            .kind = SEMANTIC_FUNCTION, .callable = id, .native = true})) {
+                        return expression_type(TYPE_INFER);
+                    }
+                    instruction(c, node->span, OP_NATIVE, dst, id, 0);
+                    Expr result = expression_type(TYPE_FN);
+                    result.callable = id;
+                    result.native = true;
+                    return result;
+                }
+            }
+        }
+    }
+    Binding binding;
+    if (!find_binding(c, node, &binding, false)) {
+        return expression_type(TYPE_INFER);
+    }
+    return emit_load(c, node->span, dst, binding);
+}
+
+static Expr compile_unary(Compiler *c, const Node *node, uint32_t dst)
+{
+    const Node *operand = node->as.unary.operand;
+    TokenKind op = node->as.unary.op;
+    if (op == TOK_MINUS && operand->kind == AST_INTEGER) {
+        uint64_t magnitude;
+        if (integer_magnitude(operand->as.text, UINT64_C(1) << 63, &magnitude) &&
+            magnitude == UINT64_C(1) << 63) {
+            return emit_constant(c, node->span, dst, value_integer(INT64_MIN));
+        }
+    }
+    uint32_t first_ip = next_ip(c);
+    Expr expr = compile_expression(c, operand, dst);
+    Type expected = op == TOK_NOT ? TYPE_BOOL :
+        (op == TOK_PLUS || op == TOK_MINUS) && expr.type == TYPE_VEC2 ? TYPE_VEC2 : TYPE_NUMBER;
+    if (!require_type(c, operand->span, expected, expr)) {
+        return expression_type(TYPE_INFER);
+    }
+    Value value;
+    if (expr.constant && !value_unary(op, expr.value, &value)) {
+        c->fn->instructions.count = first_ip;
+        c->fn->spans.count = first_ip;
+        return emit_constant(c, node->span, dst, value);
+    }
+    emit(c, node->as.unary.op_span, OP_UNARY, dst, dst, 0, op);
+    return expression_type(expected == TYPE_NUMBER && expr.type == TYPE_ANY && op != TOK_BIT_NOT ?
+                           TYPE_ANY : expected);
+}
+
+static bool integer_type(Type type)
+{
+    return type == TYPE_INT || type == TYPE_BYTE || type == TYPE_SHORT;
+}
+
+static Expr emit_binary(Compiler *c, Span span, TokenKind op, uint32_t dst,
+                        uint32_t a, Expr left, uint32_t b, Expr right, uint32_t fold_from)
+{
+    bool equality = op == TOK_EQ || op == TOK_NE;
+    bool vector = left.type == TYPE_VEC2 || right.type == TYPE_VEC2;
+    if (vector && !equality) {
+        Type left_type, right_type;
+        if (op == TOK_PLUS || op == TOK_MINUS) {
+            left_type = right_type = TYPE_VEC2;
+        } else if (op == TOK_STAR || op == TOK_SLASH) {
+            left_type = op == TOK_SLASH || left.type == TYPE_VEC2 ? TYPE_VEC2 : TYPE_NUMBER;
+            right_type = left_type == TYPE_VEC2 ? TYPE_NUMBER : TYPE_VEC2;
+        } else {
+            error(c, span, "BL2001", "invalid operator for a vec2");
+            return expression_type(TYPE_INFER);
+        }
+        if (!require_type(c, span, left_type, left) || !require_type(c, span, right_type, right)) {
+            return expression_type(TYPE_INFER);
+        }
+        emit(c, span, OP_BINARY, dst, a, b, op);
+        return expression_type(TYPE_VEC2);
+    }
+    Type expected = equality ? TYPE_ANY : TYPE_NUMBER;
+    if (!require_type(c, span, expected, left) || !require_type(c, span, expected, right)) {
+        return expression_type(TYPE_INFER);
+    }
+    Value value;
+    if (fold_from != NO_INDEX && left.constant && right.constant &&
+        !value_binary(op, left.value, right.value, &value)) {
+        c->fn->instructions.count = fold_from;
+        c->fn->spans.count = fold_from;
+        return emit_constant(c, span, dst, value);
+    }
+    bool specialized = integer_type(left.type) && integer_type(right.type) &&
+        (op == TOK_PLUS || op == TOK_MINUS || op == TOK_STAR);
+    emit(c, span, specialized ? OP_BINARY_INT : OP_BINARY, dst, a, b, op);
+    bool comparison = equality || op == TOK_LT || op == TOK_LE || op == TOK_GT || op == TOK_GE;
+    bool dynamic = (op == TOK_PLUS || op == TOK_MINUS || op == TOK_STAR || op == TOK_SLASH) &&
+                   (left.type == TYPE_ANY || right.type == TYPE_ANY);
+    return expression_type(comparison ? TYPE_BOOL : dynamic ? TYPE_ANY : TYPE_NUMBER);
+}
+
+static Expr compile_binary(Compiler *c, const Node *node, uint32_t dst)
+{
+    TokenKind op = node->as.binary.op;
+    Span op_span = node->as.binary.op_span;
+    uint32_t first_ip = next_ip(c);
+    Expr left = compile_expression(c, node->as.binary.left, dst);
+    if (op == TOK_AND || op == TOK_OR) {
+        if (!require_type(c, node->as.binary.left->span, TYPE_BOOL, left)) {
+            return expression_type(TYPE_INFER);
+        }
+        uint32_t jump = instruction(c, op_span, op == TOK_AND ? OP_JUMP_FALSE : OP_JUMP_TRUE,
+                                    dst, NO_INDEX, 0);
+        Expr right = compile_expression(c, node->as.binary.right, dst);
+        if (!require_type(c, node->as.binary.right->span, TYPE_BOOL, right)) {
+            return expression_type(TYPE_INFER);
+        }
+        instruction(c, node->as.binary.right->span, OP_BOOL, dst, 0, 0);
+        patch(c, jump, next_ip(c));
+        return expression_type(TYPE_BOOL);
+    }
+    uint32_t mark = c->next_reg;
+    uint32_t other = reg(c, node->as.binary.right->span);
+    Expr right = compile_expression(c, node->as.binary.right, other);
+    c->next_reg = mark;
+    return emit_binary(c, op_span, op, dst, dst, left, other, right, first_ip);
+}
+
+static uint32_t parameter_index(const ParameterInfo *parameters, uint32_t count, Text name)
+{
+    for (uint32_t i = 0; i < count; ++i) {
+        if (text_equal(parameters[i].name, name)) {
+            return i;
+        }
+    }
+    return NO_INDEX;
+}
+
+static bool check_argument_names(Compiler *c, const Argument *arguments)
+{
+    for (const Argument *arg = arguments; arg; arg = arg->next) {
+        if (!arg->name.length) {
+            continue;
+        }
+        for (const Argument *earlier = arguments; earlier != arg; earlier = earlier->next) {
+            if (text_equal(arg->name, earlier->name)) {
+                return error(c, arg->name_span, "BL2002", "duplicate argument '%.*s'",
+                             (int)arg->name.length, arg->name.data);
+            }
+        }
+    }
+    return true;
+}
+
+static Type packed_constructor(const Node *callee)
+{
+    if (callee->kind != AST_INDEX || callee->as.index.object->kind != AST_NAME ||
+        callee->as.index.index->kind != AST_NAME ||
+        !text_equal(callee->as.index.object->as.text, text_from_cstr("array"))) {
+        return TYPE_INFER;
+    }
+    for (Type type = TYPE_BYTE; type <= TYPE_FLOAT; ++type) {
+        if (text_equal(callee->as.index.index->as.text, text_from_cstr(type_name(type)))) {
+            return type;
+        }
+    }
+    return TYPE_INFER;
+}
+
+static size_t record_field(const RecordShape *shape, Text name)
+{
+    for (size_t i = 0; i < shape->count; ++i) {
+        if (text_equal(shape->fields[i].name, name)) {
+            return i;
+        }
+    }
+    return SIZE_MAX;
+}
+
+static const Symbol *record_symbol(Program *program, Type type)
+{
+    for (const Module *module = program->modules; module; module = module->next) {
+        for (const Symbol *symbol = module->symbols; symbol; symbol = symbol->next) {
+            if (symbol->record && symbol->type == type) {
+                return symbol;
+            }
+        }
+    }
+    return NULL;
+}
+
+static bool record_reference(Compiler *c, const Symbol *symbol, size_t index, Span span)
+{
+    if (!symbol) {
+        return true;
+    }
+    const Field *field = symbol->record->fields;
+    for (size_t i = 0; i < index; ++i) {
+        field = field->next;
+    }
+    return program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
+        .span = span, .target = &symbol->module->source, .target_span = field->span, .name = field->name,
+        .type = symbol->record->shape->fields[index].type, .kind = SEMANTIC_MEMBER,
+        .callable = NO_INDEX, .exported = symbol->exported});
+}
+
+static Expr compile_record_constructor(Compiler *c, const Node *node, const Symbol *symbol, uint32_t dst)
+{
+    const RecordDefinition *record = symbol->record;
+    const RecordShape *shape = record->shape;
+    uint32_t start = c->next_reg;
+    bool *provided = shape->count ? allocate(c, node->span, shape->count * sizeof *provided) : NULL;
+    if (shape->count && !provided) {
+        return expression_type(TYPE_INFER);
+    }
+    for (size_t i = 0; i < shape->count; ++i) {
+        reg(c, node->span);
+    }
+    for (const Argument *arg = node->as.call.arguments; arg; arg = arg->next) {
+        if (!arg->name.length) {
+            error(c, arg->value->span, "BL2002", "named dictionary constructors require named fields");
+            return expression_type(TYPE_INFER);
+        }
+        size_t index = record_field(shape, arg->name);
+        if (index == SIZE_MAX || provided[index]) {
+            error(c, arg->name_span, "BL2002", index == SIZE_MAX ?
+                  "unknown named dictionary field '%.*s'" : "duplicate named dictionary field '%.*s'",
+                  (int)arg->name.length, arg->name.data);
+            return expression_type(TYPE_INFER);
+        }
+        Type expected = shape->fields[index].type;
+        if (c->program->analyze && !record_reference(c, symbol, index, arg->name_span)) {
+            return expression_type(TYPE_INFER);
+        }
+        Expr value = compile_expected(c, arg->value, start + (uint32_t)index, expected);
+        if (!require_type(c, arg->value->span, expected, value)) {
+            return expression_type(TYPE_INFER);
+        }
+        provided[index] = true;
+    }
+    uint32_t call = NO_INDEX;
+    uint32_t callee = NO_INDEX;
+    for (size_t i = 0; i < shape->count; ++i) {
+        if (provided[i]) {
+            continue;
+        }
+        if (call == NO_INDEX) {
+            if (c->fn->calls.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->calls, ((CallSite){0}))) {
+                error(c, node->span, "BL0001", "cannot allocate constructor call metadata");
+                return expression_type(TYPE_INFER);
+            }
+            call = (uint32_t)c->fn->calls.count - 1;
+            callee = reg(c, node->span);
+        }
+        instruction(c, node->span, OP_FUNCTION, callee, record->default_functions[i], 0);
+        instruction(c, node->span, OP_CALL, start + (uint32_t)i, callee, call);
+    }
+    DictSite site = {.type = symbol->type, .count = (uint32_t)shape->count, .fields = shape->fields};
+    uint32_t index = (uint32_t)c->fn->dictionaries.count;
+    if (c->fn->dictionaries.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->dictionaries, site)) {
+        error(c, node->span, "BL0001", "cannot allocate named dictionary metadata");
+        return expression_type(TYPE_INFER);
+    }
+    instruction(c, node->span, OP_DICT, dst, start, index);
+    c->next_reg = start;
+    Expr result = expression_type(symbol->type);
+    result.allocates_root = true;
+    return result;
+}
+
+static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode mode)
+{
+    const Symbol *nominal = nominal_receiver(c, node->as.call.callee);
+    if (nominal && nominal->record) {
+        if (mode == CALL_DEFERRED) {
+            error(c, node->span, "BL2002", "use a deferred block for a named dictionary constructor");
+            return expression_type(TYPE_INFER);
+        }
+        return compile_record_constructor(c, node, nominal, dst);
+    }
+    if (node->as.call.record) {
+        error(c, node->span, "BL2002", "field overrides require a named dictionary type");
+        return expression_type(TYPE_INFER);
+    }
+    Type packed = packed_constructor(node->as.call.callee);
+    if (packed != TYPE_INFER) {
+        if (mode == CALL_DEFERRED) {
+            error(c, node->span, "BL2002", "use a deferred block for a packed array constructor");
+            return expression_type(TYPE_INFER);
+        }
+        const Argument *size = node->as.call.arguments;
+        if (!size || size->next || size->name.length) {
+            error(c, node->span, "BL2002", "packed array construction requires one positional size");
+            return expression_type(TYPE_INFER);
+        }
+        Expr length = compile_expression(c, size->value, dst);
+        if (!require_type(c, size->value->span, TYPE_NUMBER, length)) {
+            return expression_type(TYPE_INFER);
+        }
+        Type type = types_array(&c->program->types, packed);
+        if (type == TYPE_INFER) {
+            error(c, node->span, "BL0001", "cannot allocate packed array type");
+        }
+        instruction(c, node->span, OP_NEW_ARRAY, dst, dst, packed);
+        Expr result = expression_type(type);
+        result.allocates_root = true;
+        return result;
+    }
+    uint32_t mark = c->next_reg;
+    uint32_t callee = reg(c, node->as.call.callee->span);
+    Expr target = compile_expression(c, node->as.call.callee, callee);
+    if (!require_type(c, node->as.call.callee->span, TYPE_FN, target) ||
+        !check_argument_names(c, node->as.call.arguments)) {
+        return expression_type(TYPE_INFER);
+    }
+    const ParameterInfo *parameters = NULL;
+    uint32_t required = 0, maximum = NO_INDEX;
+    Type result = TYPE_ANY;
+    if (target.callable != NO_INDEX) {
+        if (target.native) {
+            const Native *native = &natives[target.callable];
+            required = native->minimum_arguments;
+            maximum = native->parameter_count;
+            parameters = native->parameters;
+            result = native->result;
+        } else {
+            const Function *fn = c->program->functions.data[target.callable];
+            required = maximum = fn->parameter_count;
+            parameters = fn->parameters;
+            result = fn->result;
+        }
+    }
+    uint32_t count = 0;
+    for (const Argument *arg = node->as.call.arguments; arg; arg = arg->next) {
+        if (count == UINT32_MAX || (size_t)count + 1 > SIZE_MAX / sizeof(CallArgument)) {
+            error(c, node->span, "BL2002", "too many function arguments");
+            return expression_type(TYPE_INFER);
+        }
+        ++count;
+    }
+    if (count < required || count > maximum) {
+        error(c, node->span, "BL2002", "wrong number of arguments");
+        return expression_type(TYPE_INFER);
+    }
+    CallSite site = {.count = count};
+    if (count) {
+        site.arguments = allocate(c, node->span, (size_t)count * sizeof *site.arguments);
+        if (!site.arguments) {
+            return expression_type(TYPE_INFER);
+        }
+    }
+    uint32_t positional = 0;
+    uint32_t i = 0;
+    for (const Argument *arg = node->as.call.arguments; arg; arg = arg->next, ++i) {
+        Type expected = TYPE_ANY;
+        if (arg->name.length && target.native && maximum == NO_INDEX) {
+            error(c, arg->name_span, "BL2002", "print accepts positional arguments only");
+            return expression_type(TYPE_INFER);
+        }
+        if (parameters) {
+            uint32_t index = arg->name.length ? parameter_index(parameters, maximum, arg->name)
+                                             : positional++;
+            if (index == NO_INDEX || (arg->name.length && index < positional)) {
+                error(c, arg->name_span, "BL2002",
+                      index == NO_INDEX ? "unknown argument '%.*s'" : "argument '%.*s' already supplied",
+                      (int)arg->name.length, arg->name.data);
+                return expression_type(TYPE_INFER);
+            }
+            expected = parameters[index].type;
+            if (c->program->analyze && arg->name.length && !target.native && target.callable != NO_INDEX) {
+                const Function *fn = c->program->functions.data[target.callable];
+                if (!program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
+                    .span = arg->name_span, .target = &fn->module->source, .target_span = parameters[index].span,
+                    .name = arg->name, .type = expected, .kind = SEMANTIC_VALUE, .callable = NO_INDEX})) {
+                    return expression_type(TYPE_INFER);
+                }
+            }
+        }
+        uint32_t slot = reg(c, arg->value->span);
+        Expr value = compile_expected(c, arg->value, slot, expected);
+        if (!require_type(c, arg->value->span, expected, value)) {
+            return expression_type(TYPE_INFER);
+        }
+        site.arguments[i] = (CallArgument){arg->name, arg->value->span, slot};
+    }
+    if (target.native && target.callable == NATIVE_ASSERT && count == 1 &&
+        site.arguments[0].name.length &&
+        !text_equal(site.arguments[0].name, parameters[0].name)) {
+        error(c, node->span, "BL2002", "assert requires the condition argument");
+        return expression_type(TYPE_INFER);
+    }
+    uint32_t index = (uint32_t)c->fn->calls.count;
+    if (c->fn->calls.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->calls, site)) {
+        error(c, node->span, "BL0001", "cannot allocate another call site");
+        return expression_type(TYPE_INFER);
+    }
+    if (mode == CALL_DEFERRED) {
+        instruction(c, node->span, OP_DEFER_CALL, callee, index, 0);
+    } else {
+        instruction(c, node->span, mode == CALL_AWAITED ? OP_AWAIT_CALL : OP_CALL, dst, callee, index);
+    }
+    c->next_reg = mark;
+    Expr expression = expression_type(result);
+    expression.allocates_root = target.native &&
+        (target.callable == NATIVE_COPY || target.callable == NATIVE_CREATE);
+    return expression;
+}
+
+static bool imported_member(Compiler *c, const Node *node)
+{
+    return node->kind == AST_MEMBER && node->as.member.object->kind == AST_NAME &&
+        module_import(c->fn->module, node->as.member.object->as.text);
+}
+
+static const Symbol *nominal_receiver(Compiler *c, const Node *node)
+{
+    const Symbol *symbol = NULL;
+    if (node->kind == AST_NAME) {
+        Binding binding;
+        if (lexical_binding(c, node->as.text, node->span, &binding)) {
+            return NULL;
+        }
+        symbol = module_symbol(c->fn->module, node->as.text);
+    } else if (imported_member(c, node)) {
+        const Import *import = module_import(c->fn->module, node->as.member.object->as.text);
+        if (import->module) {
+            symbol = module_symbol(import->module, node->as.member.name);
+            if (symbol && !symbol->exported) {
+                return NULL;
+            }
+        }
+    }
+    if (!symbol || symbol->global != NO_INDEX) {
+        return NULL;
+    }
+    if (c->program->analyze) {
+        Span span = node->kind == AST_MEMBER ? node->as.member.name_span : node->span;
+        if (node->kind == AST_MEMBER &&
+            !module_use(c, module_import(c->fn->module, node->as.member.object->as.text), node->as.member.object)) {
+            return NULL;
+        }
+        if (!program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
+            .span = span, .target = &symbol->module->source, .target_span = symbol->span,
+            .name = symbol->name, .type = symbol->type, .kind = SEMANTIC_TYPE,
+            .callable = NO_INDEX, .exported = symbol->exported})) {
+            return NULL;
+        }
+    }
+    return symbol;
+}
+
+static Expr compile_access(Compiler *c, const Node *node, uint32_t dst)
+{
+    bool member = node->kind == AST_MEMBER;
+    if (member && imported_member(c, node)) {
+        return compile_name(c, node, dst);
+    }
+    if (member && node->as.member.object->kind == AST_MEMBER) {
+        const Node *group = node->as.member.object;
+        const Node *receiver = group->as.member.object;
+        if (receiver->kind == AST_NAME) {
+            const Import *import = module_import(c->fn->module, receiver->as.text);
+            if (import && import->library) {
+                Value value = {0};
+                Text name = node->as.member.name;
+                Type type = native_constant(import->library, group->as.member.name, name, &value);
+                if (type != TYPE_INFER) {
+                    if (value.kind == VALUE_ENUM) {
+                        if (c->program->analyze && (!module_use(c, import, receiver) ||
+                            !program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
+                                .span = node->as.member.name_span, .name = name, .type = type,
+                                .kind = SEMANTIC_MEMBER, .callable = NO_INDEX, .native = true}))) {
+                            return expression_type(TYPE_INFER);
+                        }
+                        return emit_constant(c, node->span, dst, value);
+                    }
+                    error(c, node->as.member.name_span, "BL2002", "unknown %s member '%.*s'",
+                          type_name(type), (int)name.length, name.data);
+                    return expression_type(TYPE_INFER);
+                }
+            }
+        }
+    }
+    const Symbol *enumeration = member ? nominal_receiver(c, node->as.member.object) : NULL;
+    if (enumeration && type_base(enumeration->type) == TYPE_ENUM) {
+        Text name = node->as.member.name;
+        for (const EnumMember *option = enumeration->members; option; option = option->next) {
+            if (text_equal(option->name, name)) {
+                if (c->program->analyze &&
+                    !program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
+                        .span = node->as.member.name_span, .target = &enumeration->module->source,
+                        .target_span = option->span, .name = name, .type = enumeration->type,
+                        .kind = SEMANTIC_MEMBER, .callable = NO_INDEX, .exported = enumeration->exported})) {
+                    return expression_type(TYPE_INFER);
+                }
+                return emit_constant(c, node->span, dst, (Value){VALUE_ENUM, {
+                    .enumeration = {enumeration->type, option->value}}});
+            }
+        }
+        error(c, node->as.member.name_span, "BL2002", "unknown enum member '%.*s'",
+              (int)name.length, name.data);
+        return expression_type(TYPE_INFER);
+    }
+    const Node *source = member ? node->as.member.object : node->as.index.object;
+    Span index_span = member ? node->as.member.name_span : node->as.index.index->span;
+    uint32_t mark = c->next_reg;
+    Expr object = compile_expression(c, source, dst);
+    const RecordShape *shape = member ? types_shape(&c->program->types, object.type) : NULL;
+    if (shape) {
+        size_t offset = record_field(shape, node->as.member.name);
+        if (offset == SIZE_MAX) {
+            error(c, index_span, "BL2002", "unknown named dictionary field '%.*s'",
+                  (int)node->as.member.name.length, node->as.member.name.data);
+            return expression_type(TYPE_INFER);
+        }
+        if (c->program->analyze &&
+            !record_reference(c, record_symbol(c->program, object.type), offset, index_span)) {
+            return expression_type(TYPE_INFER);
+        }
+        instruction(c, node->span, OP_RECORD_GET, dst, dst, (uint32_t)offset);
+        Type type = shape->fields[offset].type;
+        return expression_type(type == TYPE_INFER ? TYPE_ANY : type);
+    }
+    uint32_t index = reg(c, index_span);
+    Expr position = member ? emit_constant(c, index_span, index, value_string(node->as.member.name)) :
+                             compile_expression(c, node->as.index.index, index);
+    c->next_reg = mark;
+    Type base = type_base(object.type);
+    if (!c->diag->code && base != TYPE_DICT && base != TYPE_ANY && base != TYPE_SIGNAL &&
+        base != TYPE_RANDOM_GENERATOR && base != TYPE_DATE && base != TYPE_TIMER && base != TYPE_UI_NODE &&
+        !game_value_type(base) &&
+        (member || (base != TYPE_STRING && base != TYPE_ARRAY))) {
+        error(c, source->span, "BL2001", member ? "member access requires a dictionary" :
+                                                "indexing requires a collection or string");
+        return expression_type(TYPE_INFER);
+    }
+    Type key = base == TYPE_SIGNAL || base == TYPE_RANDOM_GENERATOR || base == TYPE_DATE || base == TYPE_TIMER || base == TYPE_UI_NODE ||
+               game_value_type(base) ? TYPE_STRING :
+               base == TYPE_DICT ? types_key(&c->program->types, object.type) :
+                                   base == TYPE_ANY ? TYPE_ANY : TYPE_NUMBER;
+    if (!require_type(c, index_span, key, position)) {
+        return expression_type(TYPE_INFER);
+    }
+    instruction(c, node->span, OP_INDEX, dst, dst, index);
+    Type element = base == TYPE_ARRAY ? types_element(&c->program->types, object.type) :
+        base == TYPE_DICT ? TYPE_ANY : base == TYPE_SIGNAL || base == TYPE_RANDOM_GENERATOR ? TYPE_FN : base;
+    if (game_value_type(base)) {
+        element = member ? game_member_type(base, node->as.member.name) : TYPE_ANY;
+        if (element == TYPE_INFER) {
+            error(c, index_span, "BL2002", "unknown game value member");
+        }
+    } else if (base == TYPE_DATE) {
+        element = TYPE_NUMBER;
+        if (member && !date_has_component(node->as.member.name)) {
+            error(c, index_span, "BL2002", "unknown date component");
+        }
+    } else if (base == TYPE_TIMER) {
+        TimerMember property;
+        element = member ? native_timer_member(node->as.member.name, &property) : TYPE_ANY;
+        if (element == TYPE_INFER) {
+            error(c, index_span, "BL2002", "unknown timer property");
+        }
+    } else if (base == TYPE_UI_NODE) {
+        UiEvent event_kind;
+        element = TYPE_SIGNAL;
+        if (member && !ui_event(node->as.member.name, &event_kind)) {
+            error(c, index_span, "BL2002", "unknown UI signal");
+        }
+    }
+    return expression_type(type_is_number(element) ? TYPE_NUMBER : element);
+}
+
+static Expr compile_interpolation(Compiler *c, const Node *node, uint32_t dst)
+{
+    uint32_t start = c->next_reg;
+    for (const Node *part = node->as.expression; part; part = part->next) {
+        reg(c, part->span);
+    }
+    uint32_t count = c->next_reg - start;
+    uint32_t slot = start;
+    for (const Node *part = node->as.expression; part; part = part->next, ++slot) {
+        Expr expr = compile_expression(c, part, slot);
+        if (!require_type(c, part->span, TYPE_ANY, expr)) {
+            return expression_type(TYPE_INFER);
+        }
+    }
+    instruction(c, node->span, OP_INTERPOLATE, dst, start, count);
+    c->next_reg = start;
+    return expression_type(TYPE_STRING);
+}
+
+static Expr compile_array(Compiler *c, const Node *node, uint32_t dst, Type expected)
+{
+    Type explicit_element = type_base(expected) == TYPE_ARRAY && expected != TYPE_ARRAY ?
+        types_element(&c->program->types, expected) : TYPE_INFER;
+    uint32_t start = c->next_reg;
+    for (const Node *item = node->as.expression; item; item = item->next) {
+        reg(c, item->span);
+    }
+    uint32_t count = c->next_reg - start;
+    uint32_t slot = start;
+    Type common = TYPE_INFER;
+    bool dynamic = false;
+    for (const Node *item = node->as.expression; item; item = item->next, ++slot) {
+        Expr expr = compile_expected(c, item, slot, explicit_element);
+        if (!require_type(c, item->span, explicit_element == TYPE_INFER ? TYPE_ANY : explicit_element,
+                          expr)) {
+            return expression_type(TYPE_INFER);
+        }
+        Type type = type_is_number(expr.type) ? TYPE_NUMBER : expr.type;
+        if (type == TYPE_ANY || type == TYPE_ARRAY) {
+            dynamic = true;
+        } else if (common == TYPE_INFER) {
+            common = type;
+        } else if (common != type) {
+            common = TYPE_ANY;
+        }
+    }
+    Type element = explicit_element;
+    if (element == TYPE_INFER && (!dynamic || common == TYPE_ANY)) {
+        element = common == TYPE_INFER ? TYPE_ANY : common;
+    }
+    ArraySite array = {element, count};
+    uint32_t site = (uint32_t)c->fn->arrays.count;
+    if (c->fn->arrays.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->arrays, array)) {
+        error(c, node->span, "BL0001", "cannot allocate array literal metadata");
+        return expression_type(TYPE_INFER);
+    }
+    Type type = element == TYPE_INFER ? TYPE_ARRAY : types_array(&c->program->types, element);
+    if (type == TYPE_INFER) {
+        error(c, node->span, "BL0001", "cannot allocate array type");
+    }
+    instruction(c, node->span, OP_ARRAY, dst, start, site);
+    c->next_reg = start;
+    return expression_type(type);
+}
+
+static Expr compile_closure(Compiler *c, const Node *node, uint32_t dst)
+{
+    uint32_t index = add_function(c->program, c->fn->module, node, c->diag);
+    if (index == NO_INDEX) {
+        return expression_type(TYPE_INFER);
+    }
+    Function *fn = c->program->functions.data[index];
+    fn->lexical_parent = c->fn;
+    fn->local_name = fn->name.length != 0;
+    if (!fn->name.length) {
+        fn->name = text_from_cstr("<fn>");
+    }
+    if (!compile_function(c->program, fn, c->diag, c)) {
+        return expression_type(TYPE_INFER);
+    }
+    instruction(c, node->span, fn->captures.count ? OP_CLOSURE : OP_FUNCTION, dst, index, 0);
+    Expr result = expression_type(TYPE_FN);
+    result.callable = index;
+    return result;
+}
+
+static Expr compile_await(Compiler *c, const Node *node, uint32_t dst)
+{
+    if (c->defer_depth) {
+        error(c, node->span, "BL2002", "deferred code cannot await");
+        return expression_type(TYPE_INFER);
+    }
+    c->fn->may_await = true;
+    const Node *operand = node->as.expression;
+    if (operand->kind == AST_CALL) {
+        return compile_call(c, operand, dst, CALL_AWAITED);
+    }
+    uint32_t resume = next_ip(c);
+    Expr result = compile_expression(c, operand, dst);
+    if (result.type != TYPE_BOOL && result.type != TYPE_ANY && result.type != TYPE_SIGNAL &&
+        !(result.native && result.callable == NATIVE_TIME_FRAME)) {
+        error(c, operand->span, "BL2001",
+              "await requires a call, a signal, time.frame or a boolean condition");
+        return expression_type(TYPE_INFER);
+    }
+    instruction(c, node->span, OP_AWAIT, dst, resume, 0);
+    return expression_type(TYPE_VOID);
+}
+
+static Expr compile_signal(Compiler *c, const Node *node, uint32_t dst)
+{
+    size_t count = 0;
+    for (const Parameter *p = node->as.signal.parameters; p; p = p->next) {
+        ++count;
+        if (count >= NO_INDEX || count > SIZE_MAX / sizeof(ParameterInfo)) {
+            error(c, p->span, "BL2002", "too many signal parameters");
+            return expression_type(TYPE_INFER);
+        }
+    }
+    ParameterInfo *parameters = count ? allocate(c, node->span, count * sizeof *parameters) : NULL;
+    if (count && !parameters) {
+        return expression_type(TYPE_INFER);
+    }
+    uint32_t index = 0;
+    for (const Parameter *p = node->as.signal.parameters; p; p = p->next, ++index) {
+        if (parameter_index(parameters, index, p->name) != NO_INDEX) {
+            error(c, p->span, "BL2002", "duplicate signal parameter '%.*s'", (int)p->name.length, p->name.data);
+            return expression_type(TYPE_INFER);
+        }
+        Type type = resolve_type(c->program, c->fn->module, c->diag, p->type);
+        if (c->diag->code) {
+            return expression_type(TYPE_INFER);
+        }
+        parameters[index] = (ParameterInfo){p->name, type, p->span};
+    }
+    SignalInfo info = {node->as.signal.name, parameters, (uint32_t)count};
+    index = (uint32_t)c->fn->signals.count;
+    if (c->fn->signals.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->signals, info)) {
+        error(c, node->span, "BL0001", "cannot allocate signal metadata");
+        return expression_type(TYPE_INFER);
+    }
+    instruction(c, node->span, OP_SIGNAL, dst, index, 0);
+    return expression_type(TYPE_SIGNAL);
+}
+
+static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Type expected)
+{
+    if (node->kind == AST_ARRAY) {
+        return compile_array(c, node, result, expected);
+    }
+    if (node->kind != AST_DICT) {
+        return compile_expression(c, node, result);
+    }
+    if (types_shape(&c->program->types, expected)) {
+        error(c, node->span, "BL2001", "use the named dictionary type to construct this value");
+        return expression_type(TYPE_INFER);
+    }
+    Type type = type_base(expected) == TYPE_DICT ? expected : TYPE_DICT;
+    Type element = types_element(&c->program->types, type);
+    Type key = types_key(&c->program->types, type);
+    uint32_t start = c->next_reg;
+    for (const Field *field = node->as.fields; field; field = field->next) {
+        reg(c, field->span);
+    }
+    uint32_t count = c->next_reg - start;
+    DictSite site = {.type = type, .count = count};
+    if (count) {
+        if (SIZE_MAX / count < sizeof *site.fields) {
+            error(c, node->span, "BL0001", "too many dictionary fields");
+            return expression_type(TYPE_INFER);
+        }
+        site.fields = allocate(c, node->span, (size_t)count * sizeof *site.fields);
+        if (!site.fields) {
+            return expression_type(TYPE_INFER);
+        }
+    }
+    uint32_t slot = 0;
+    for (const Field *field = node->as.fields; field; field = field->next, ++slot) {
+        if (!static_compatible(key, TYPE_STRING)) {
+            error(c, field->span, "BL2001", "dictionary literal fields require string keys");
+            return expression_type(TYPE_INFER);
+        }
+        for (uint32_t i = 0; i < slot; ++i) {
+            if (text_equal(site.fields[i].name, field->name)) {
+                error(c, field->span, "BL2002", "duplicate dictionary field '%.*s'",
+                      (int)field->name.length, field->name.data);
+                return expression_type(TYPE_INFER);
+            }
+        }
+        Type annotation = resolve_type(c->program, c->fn->module, c->diag, field->type);
+        Type constraint = annotation == TYPE_INFER ? element : annotation;
+        Expr value = compile_expected(c, field->value, start + slot, constraint);
+        if (!require_type(c, field->value->span, constraint, value) ||
+            !require_type(c, field->value->span, element, value)) {
+            return expression_type(TYPE_INFER);
+        }
+        site.fields[slot] = (DictFieldInfo){.name = field->name,
+            .type = annotation == TYPE_INFER && type != TYPE_DICT ? element : annotation};
+    }
+    uint32_t index = (uint32_t)c->fn->dictionaries.count;
+    if (c->fn->dictionaries.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->dictionaries, site)) {
+        error(c, node->span, "BL0001", "cannot allocate dictionary metadata");
+        return expression_type(TYPE_INFER);
+    }
+    instruction(c, node->span, OP_DICT, result, start, index);
+    c->next_reg = start;
+    return expression_type(type);
+}
+
+static Expr compile_expression(Compiler *c, const Node *node, uint32_t dst)
+{
+    if (c->diag->code) {
+        return expression_type(TYPE_INFER);
+    }
+    switch (node->kind) {
+    case AST_INTEGER: {
+        uint64_t magnitude;
+        if (!integer_magnitude(node->as.text, INT64_MAX, &magnitude)) {
+            error(c, node->span, "BL2001", "integer literal is outside signed 64-bit range");
+            break;
+        }
+        return emit_constant(c, node->span, dst, value_integer((int64_t)magnitude));
+    }
+    case AST_DECIMAL: {
+        size_t length = node->as.text.length;
+        char *text = malloc(length + 1);
+        if (!text) {
+            error(c, node->span, "BL0001", "out of memory");
+            break;
+        }
+        memcpy(text, node->as.text.data, length);
+        text[length] = '\0';
+        Value value;
+        bool converted = value_decimal(text, &value);
+        free(text);
+        if (!converted) {
+            error(c, node->span, "BL2001", "decimal literal is outside the finite binary64 range");
+            break;
+        }
+        return emit_constant(c, node->span, dst, value);
+    }
+    case AST_STRING: return emit_constant(c, node->span, dst, value_string(node->as.text));
+    case AST_COLOR: return emit_constant(c, node->span, dst, color_literal(node->as.text));
+    case AST_ARRAY: return compile_array(c, node, dst, TYPE_INFER);
+    case AST_DICT: return compile_expected(c, node, dst, TYPE_INFER);
+    case AST_INTERPOLATION: return compile_interpolation(c, node, dst);
+    case AST_BOOL: return emit_constant(c, node->span, dst, value_bool(node->as.boolean));
+    case AST_NIL: return emit_constant(c, node->span, dst, (Value){.kind = VALUE_NIL});
+    case AST_NAME: return compile_name(c, node, dst);
+    case AST_MEMBER: case AST_INDEX: return compile_access(c, node, dst);
+    case AST_UNARY: return compile_unary(c, node, dst);
+    case AST_BINARY: return compile_binary(c, node, dst);
+    case AST_CALL: return compile_call(c, node, dst, CALL_PLAIN);
+    case AST_AWAIT: return compile_await(c, node, dst);
+    case AST_SIGNAL: return compile_signal(c, node, dst);
+    case AST_FN: return compile_closure(c, node, dst);
+    default:
+        error(c, node->span, "BL4001", "expected an expression during code generation");
+        break;
+    }
+    return expression_type(TYPE_INFER);
+}
+
+static bool add_local(Compiler *c, Text name, Span span, Type type, uint32_t slot, bool constant)
+{
+    for (const Local *local = c->locals; local != c->scope_start; local = local->next) {
+        if (text_equal(local->name, name)) {
+            return error(c, span, "BL2002", "duplicate declaration of '%.*s'",
+                         (int)name.length, name.data);
+        }
+    }
+    Local *local = allocate(c, span, sizeof *local);
+    if (!local) {
+        return false;
+    }
+    *local = (Local){.name = name, .declaration = span, .type = type, .reg = slot,
+        .constant = constant, .next = c->locals};
+    if (c->program->debug_info) {
+        DebugLocals *locals = &c->fn->debug_locals;
+        local->debug_index = locals->count;
+        if (!VECTOR_PUSH(locals, ((DebugLocal){name, span, type, slot, next_ip(c), NO_INDEX}))) {
+            return error(c, span, "BL0001", "cannot store local debug information");
+        }
+    }
+    if (c->program->analyze) {
+        const Source *source = &c->fn->module->source;
+        local->analysis_index = c->program->references.count;
+        if (!program_reference(c->program, c->diag, (SemanticReference){.source = source,
+            .span = span, .target = source, .target_span = span, .name = name, .type = type,
+            .kind = type == TYPE_FN ? SEMANTIC_FUNCTION : SEMANTIC_VALUE, .callable = NO_INDEX,
+            .visible_until = c->fn->span.end, .declaration = true})) {
+            return false;
+        }
+    }
+    c->locals = local;
+    return true;
+}
+
+static bool compile_declaration(Compiler *c, const Node *node, bool module_scope)
+{
+    Text name = node->as.declaration.name;
+    Span name_span = node->as.declaration.name_span;
+    if (node->as.declaration.exported && !module_scope) {
+        return error(c, name_span, "BL3001", "export is only allowed at module scope");
+    }
+    NodeKind initializer = node->as.declaration.initializer->kind;
+    if (initializer == AST_ENUM_DEFINITION || initializer == AST_RECORD_DEFINITION) {
+        return module_scope || error(c, name_span, "BL2002", "type declarations require module scope");
+    }
+    uint32_t mark = c->next_reg;
+    uint32_t dst = reg(c, node->span);
+    Type type = resolve_type(c->program, c->fn->module, c->diag, node->as.declaration.type);
+    Expr value = compile_expected(c, node->as.declaration.initializer, dst, type);
+    if (!require_type(c, node->as.declaration.initializer->span, type, value)) {
+        return false;
+    }
+    if (type == TYPE_INFER && value.type != TYPE_ANY && value.type != TYPE_ARRAY) {
+        type = type_is_number(value.type) ? TYPE_NUMBER : value.type;
+    }
+    if (module_scope) {
+        Symbol *symbol = module_symbol(c->fn->module, name);
+        symbol->type = type;
+        if (c->program->analyze) {
+            c->program->references.data[symbol->analysis_index].type = type;
+        }
+        instruction(c, node->span, OP_INIT_GLOBAL, symbol->global, dst, 0);
+        c->next_reg = mark;
+    } else {
+        instruction(c, node->span, OP_BIND, dst, dst, (uint32_t)type);
+        if (!add_local(c, name, name_span, type, dst, node->as.declaration.constant)) {
+            return false;
+        }
+    }
+    return !c->diag->code;
+}
+
+static TokenKind non_assignment(TokenKind op)
+{
+    switch (op) {
+    case TOK_PLUS_SET: return TOK_PLUS;
+    case TOK_MINUS_SET: return TOK_MINUS;
+    case TOK_STAR_SET: return TOK_STAR;
+    case TOK_SLASH_SET: return TOK_SLASH;
+    case TOK_PERCENT_SET: return TOK_PERCENT;
+    case TOK_AND_SET: return TOK_BIT_AND;
+    case TOK_OR_SET: return TOK_BIT_OR;
+    case TOK_XOR_SET: return TOK_BIT_XOR;
+    case TOK_SHL_SET: return TOK_SHL;
+    case TOK_SHR_SET: return TOK_SHR;
+    default: return TOK_ERROR;
+    }
+}
+
+static bool path_member(Compiler *c, const Node *node)
+{
+    return node->kind == AST_INDEX || (node->kind == AST_MEMBER && !imported_member(c, node));
+}
+
+static const Node *path_receiver(const Node *node)
+{
+    return node->kind == AST_MEMBER ? node->as.member.object : node->as.index.object;
+}
+
+static bool compile_index_assignment(Compiler *c, const Node *node)
+{
+    const Node *target = node->as.assignment.target;
+    const Node *base = target;
+    size_t count = 0;
+    while (path_member(c, base)) {
+        ++count;
+        base = path_receiver(base);
+    }
+    const Node **parts = allocate(c, target->span, count * sizeof *parts);
+    WriteStep *steps = allocate(c, target->span, count * sizeof *steps);
+    if (!parts || !steps) {
+        return false;
+    }
+    const Node *part = target;
+    for (size_t i = count; i > 0; --i) {
+        parts[i - 1] = part;
+        part = path_receiver(part);
+    }
+    WritePath path = {.steps = steps, .count = (uint32_t)count, .target = WRITE_TEMPORARY};
+    uint32_t mark = c->next_reg;
+    uint32_t receiver = reg(c, base->span);
+    Expr object;
+    if (base->kind == AST_NAME || imported_member(c, base)) {
+        Binding binding;
+        if (!find_binding(c, base, &binding, false)) {
+            return false;
+        }
+        object = emit_load(c, base->span, receiver, binding);
+        if (binding.slot != NO_INDEX) {
+            path.slot = binding.slot;
+            path.target = binding.global ? WRITE_GLOBAL : binding.captured ? WRITE_CAPTURE : WRITE_LOCAL;
+            path.constant = binding.constant;
+        }
+    } else {
+        object = compile_expression(c, base, receiver);
+    }
+    Type element = TYPE_ANY;
+    Type receiver_type = TYPE_ANY;
+    for (size_t i = 0; i < count && !c->diag->code; ++i) {
+        const Node *link = parts[i];
+        bool member = link->kind == AST_MEMBER;
+        Span key_span = member ? link->as.member.name_span : link->as.index.index->span;
+        receiver_type = type_base(object.type);
+        if (receiver_type != TYPE_ANY && receiver_type != TYPE_DICT &&
+            (member || receiver_type != TYPE_ARRAY) && !game_value_type(receiver_type)) {
+            return error(c, path_receiver(link)->span, "BL2001",
+                         "assignment requires a collection or game value");
+        }
+        const RecordShape *shape = member ? types_shape(&c->program->types, object.type) : NULL;
+        uint32_t key;
+        if (shape) {
+            Text name = link->as.member.name;
+            size_t offset = record_field(shape, name);
+            if (offset == SIZE_MAX) {
+                return error(c, key_span, "BL2002", "unknown named dictionary field '%.*s'",
+                             (int)name.length, name.data);
+            }
+            if (c->program->analyze &&
+                !record_reference(c, record_symbol(c->program, object.type), offset, key_span)) {
+                return false;
+            }
+            key = (uint32_t)offset;
+            element = shape->fields[offset].type;
+        } else {
+            Type key_type = game_value_type(receiver_type) ? TYPE_STRING :
+                receiver_type == TYPE_DICT ? types_key(&c->program->types, object.type) :
+                receiver_type == TYPE_ARRAY ? TYPE_NUMBER : TYPE_ANY;
+            key = reg(c, key_span);
+            Expr index = member ? emit_constant(c, key_span, key, value_string(link->as.member.name)) :
+                                  compile_expression(c, link->as.index.index, key);
+            if (!require_type(c, key_span, key_type, index)) {
+                return false;
+            }
+            element = object.type >= TYPE_BUILTIN_COUNT ?
+                types_element(&c->program->types, object.type) : TYPE_ANY;
+            if (member && game_value_type(receiver_type)) {
+                element = game_member_type(receiver_type, link->as.member.name);
+                if (element == TYPE_INFER || element == TYPE_FN) {
+                    return error(c, key_span, "BL2002", "game value has no writable member with that name");
+                }
+            }
+        }
+        steps[i] = (WriteStep){receiver, key, shape != NULL};
+        if (i + 1 < count) {
+            uint32_t result = reg(c, link->span);
+            instruction(c, link->span, shape ? OP_RECORD_GET : OP_INDEX, result, receiver, key);
+            Type read_type = receiver_type == TYPE_DICT && !shape ? TYPE_ANY :
+                receiver_type == TYPE_ARRAY && type_is_number(element) ? TYPE_NUMBER : element;
+            object = expression_type(read_type);
+            receiver = result;
+        }
+    }
+    if (c->diag->code) {
+        return false;
+    }
+    WriteStep last = steps[count - 1];
+    uint32_t dst = reg(c, node->span);
+    TokenKind op = non_assignment(node->as.assignment.op);
+    if (op != TOK_ERROR) {
+        instruction(c, target->span, last.offset ? OP_RECORD_GET : OP_INDEX, dst, last.receiver, last.key);
+    }
+    const Node *rhs = node->as.assignment.value;
+    uint32_t value_reg = op == TOK_ERROR ? dst : reg(c, rhs->span);
+    Expr value = compile_expected(c, rhs, value_reg, element);
+    if (op != TOK_ERROR) {
+        Type arithmetic_type = type_is_number(element) ? TYPE_NUMBER : element;
+        value = emit_binary(c, node->as.assignment.op_span, op, dst, dst,
+                            expression_type(arithmetic_type), value_reg, value, NO_INDEX);
+    }
+    if (!require_type(c, rhs->span, element, value)) {
+        return false;
+    }
+    if (last.offset || receiver_type == TYPE_ARRAY || receiver_type == TYPE_DICT) {
+        instruction(c, node->span, last.offset ? OP_RECORD_SET : OP_SET_INDEX, last.receiver, last.key, dst);
+    } else {
+        if (c->fn->writes.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->writes, path)) {
+            return error(c, node->span, "BL0001", "cannot allocate assignment path");
+        }
+        instruction(c, node->span, OP_WRITE_PATH, (uint32_t)c->fn->writes.count - 1, dst, 0);
+    }
+    c->next_reg = mark;
+    return !c->diag->code;
+}
+
+static bool compile_assignment(Compiler *c, const Node *node)
+{
+    Binding binding;
+    const Node *target = node->as.assignment.target;
+    if (target->kind == AST_INDEX || (target->kind == AST_MEMBER && !imported_member(c, target))) {
+        return compile_index_assignment(c, node);
+    }
+    if (!find_binding(c, target, &binding, true)) {
+        return false;
+    }
+    if (binding.constant) {
+        return error(c, target->span, "BL2002", "cannot assign to constant '%.*s'",
+                     (int)binding.name.length, binding.name.data);
+    }
+    uint32_t mark = c->next_reg;
+    uint32_t dst = reg(c, node->span);
+    Expr left = expression_type(TYPE_INFER);
+    TokenKind op = non_assignment(node->as.assignment.op);
+    if (op != TOK_ERROR) {
+        left = emit_load(c, target->span, dst, binding);
+    }
+    const Node *initial = node->as.assignment.value;
+    uint32_t rhs = op == TOK_ERROR ? dst : reg(c, initial->span);
+    Expr value = compile_expected(c, initial, rhs, binding.type);
+    if (op != TOK_ERROR) {
+        value = emit_binary(c, node->as.assignment.op_span, op, dst, dst, left, rhs, value, NO_INDEX);
+    }
+    if (!require_type(c, initial->span, binding.type, value)) {
+        return false;
+    }
+    Opcode store = binding.global ? OP_SET_GLOBAL : binding.captured ? OP_SET_CAPTURE : OP_SET_LOCAL;
+    instruction(c, node->span, store, binding.slot, dst, 0);
+    c->next_reg = mark;
+    return !c->diag->code;
+}
+
+static LexicalScope enter_scope(Compiler *c, Span span)
+{
+    LexicalScope scope = {c->locals, c->scope_start, c->next_reg};
+    c->scope_start = c->locals;
+    if (++c->scope_depth > c->fn->scope_depth) {
+        c->fn->scope_depth = c->scope_depth;
+    }
+    instruction(c, span, OP_SCOPE_ENTER, 0, 0, 0);
+    return scope;
+}
+
+static void exit_scope_at(Compiler *c, Span span, LexicalScope scope, const Node *body)
+{
+    if (c->program->debug_info) {
+        uint32_t end = next_ip(c);
+        for (const Local *local = c->locals; local != scope.locals; local = local->next) {
+            c->fn->debug_locals.data[local->debug_index].past_last = end;
+        }
+    }
+    if (c->program->analyze) {
+        size_t end = span.end;
+        if (body) {
+            const Node *last = body;
+            while (last->next) {
+                last = last->next;
+            }
+            end = last->span.end;
+        }
+        for (const Local *local = c->locals; local != scope.locals; local = local->next) {
+            c->program->references.data[local->analysis_index].visible_until = end;
+        }
+    }
+    instruction(c, span, OP_SCOPE_EXIT, 0, 0, 0);
+    --c->scope_depth;
+    c->locals = scope.locals;
+    c->scope_start = scope.outer_scope;
+    c->next_reg = scope.mark;
+}
+
+static void exit_scope(Compiler *c, Span span, LexicalScope scope)
+{
+    exit_scope_at(c, span, scope, NULL);
+}
+
+static bool compile_scope(Compiler *c, const Node *node)
+{
+    if (!node) {
+        return true;
+    }
+    LexicalScope scope = enter_scope(c, node->span);
+    bool ok = compile_statements(c, node, false);
+    exit_scope_at(c, node->span, scope, node);
+    return ok && !c->diag->code;
+}
+
+static bool add_jump(Compiler *c, Span span, JumpPatch **list, Opcode op, uint32_t depth)
+{
+    JumpPatch *jump = allocate(c, span, sizeof *jump);
+    if (!jump) {
+        return false;
+    }
+    jump->ip = instruction(c, span, op, NO_INDEX, depth, 0);
+    jump->next = *list;
+    *list = jump;
+    return jump->ip != NO_INDEX;
+}
+
+static void patch_jumps(Compiler *c, const JumpPatch *list, uint32_t destination)
+{
+    for (const JumpPatch *jump = list; jump; jump = jump->next) {
+        patch(c, jump->ip, destination);
+    }
+}
+
+static uint32_t compile_condition(Compiler *c, const Node *condition)
+{
+    uint32_t mark = c->next_reg;
+    uint32_t test = reg(c, condition->span);
+    Expr value = compile_expression(c, condition, test);
+    c->next_reg = mark;
+    if (!require_type(c, condition->span, TYPE_BOOL, value)) {
+        return NO_INDEX;
+    }
+    if (value.constant) {
+        return value.value.as.boolean ? NO_INDEX :
+            instruction(c, condition->span, OP_JUMP, NO_INDEX, 0, 0);
+    }
+    return instruction(c, condition->span, OP_JUMP_FALSE, test, NO_INDEX, 0);
+}
+
+static bool compile_if(Compiler *c, const Node *node)
+{
+    JumpPatch *done = NULL;
+    for (const Node *branch = node;;) {
+        uint32_t skip = compile_condition(c, branch->as.branch.condition);
+        if (c->diag->code || !compile_scope(c, branch->as.branch.yes)) {
+            return false;
+        }
+        const Node *otherwise = branch->as.branch.no;
+        if (otherwise && !add_jump(c, branch->span, &done, OP_JUMP, 0)) {
+            return false;
+        }
+        patch(c, skip, next_ip(c));
+        if (!otherwise || otherwise->kind != AST_IF || otherwise->next) {
+            if (!compile_scope(c, otherwise)) {
+                return false;
+            }
+            break;
+        }
+        branch = otherwise;
+    }
+    patch_jumps(c, done, next_ip(c));
+    return !c->diag->code;
+}
+
+static bool compile_range(Compiler *c, const Node *node)
+{
+    RangeSite range = {.index = reg(c, node->span), .first = reg(c, node->span),
+                       .stop = reg(c, node->span), .step = reg(c, node->span),
+                       .reverse = node->as.loop.reverse};
+    const Node *first = node->as.loop.first;
+    const Node *stop = node->as.loop.stop;
+    const Node *step = node->as.loop.step;
+    if (stop) {
+        Expr value = compile_expression(c, first, range.first);
+        if (!require_type(c, first->span, TYPE_NUMBER, value)) {
+            return false;
+        }
+    } else {
+        emit_constant(c, node->span, range.first, value_integer(0));
+        stop = first;
+    }
+    Expr limit = compile_expression(c, stop, range.stop);
+    if (!require_type(c, stop->span, TYPE_NUMBER, limit)) {
+        return false;
+    }
+    if (step) {
+        Expr amount = compile_expression(c, step, range.step);
+        if (!require_type(c, step->span, TYPE_NUMBER, amount)) {
+            return false;
+        }
+    } else {
+        emit_constant(c, node->span, range.step, value_integer(1));
+    }
+    uint32_t site = (uint32_t)c->fn->ranges.count;
+    if (c->fn->ranges.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->ranges, range)) {
+        return error(c, node->span, "BL0001", "cannot allocate another range site");
+    }
+    uint32_t exit = instruction(c, node->span, OP_RANGE_START, site, NO_INDEX, 0);
+    uint32_t body = next_ip(c);
+    LexicalScope scope = enter_scope(c, node->span);
+    if (!add_local(c, node->as.loop.variable, node->as.loop.variable_span,
+                   TYPE_NUMBER, range.index, true) ||
+        !compile_statements(c, node->as.loop.body, false)) {
+        return false;
+    }
+    exit_scope(c, node->span, scope);
+    patch_jumps(c, c->loop->continues, next_ip(c));
+    instruction(c, node->span, OP_RANGE_ADVANCE, site, body, 0);
+    patch(c, exit, next_ip(c));
+    return !c->diag->code;
+}
+
+static bool compile_iterator(Compiler *c, const Node *node)
+{
+    IterationSite site = {.collection = reg(c, node->span), .index = NO_INDEX,
+                          .value = reg(c, node->as.loop.variable_span)};
+    Expr source = compile_expression(c, node->as.loop.first, site.collection);
+    if (c->diag->code) {
+        return false;
+    }
+    Type base = type_base(source.type);
+    bool paired = node->as.loop.key.length != 0;
+    if (base != TYPE_ANY && base != TYPE_ARRAY && base != TYPE_DICT &&
+        (paired || !type_is_number(base))) {
+        return error(c, node->as.loop.first->span, "BL2001", paired ?
+                     "two loop bindings require a collection" : "iteration requires a collection or number");
+    }
+    if (paired) {
+        site.index = reg(c, node->as.loop.key_span);
+    }
+    uint32_t index = (uint32_t)c->fn->iterations.count;
+    if (c->fn->iterations.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->iterations, site)) {
+        return error(c, node->span, "BL0001", "cannot allocate iterator metadata");
+    }
+    instruction(c, node->span, OP_ITER_BEGIN, index, 0, 0);
+    uint32_t next = next_ip(c);
+    uint32_t done = instruction(c, node->span, OP_ITER_NEXT, index, NO_INDEX, 0);
+    LexicalScope scope = enter_scope(c, node->span);
+    Type element = base == TYPE_ARRAY || base == TYPE_DICT ?
+        types_element(&c->program->types, source.type) : base;
+    Type key = base == TYPE_DICT ? types_key(&c->program->types, source.type) :
+                                   base == TYPE_ANY ? TYPE_ANY : TYPE_NUMBER;
+    if ((paired && !add_local(c, node->as.loop.key, node->as.loop.key_span,
+                              key, site.index, true)) ||
+        !add_local(c, node->as.loop.variable, node->as.loop.variable_span,
+                   type_is_number(element) ? TYPE_NUMBER : element, site.value, true) ||
+        !compile_statements(c, node->as.loop.body, false)) {
+        return false;
+    }
+    exit_scope(c, node->span, scope);
+    patch_jumps(c, c->loop->continues, next);
+    instruction(c, node->span, OP_JUMP, next, 0, 0);
+    patch(c, done, next_ip(c));
+    patch_jumps(c, c->loop->breaks, next_ip(c));
+    c->loop->breaks = NULL;
+    instruction(c, node->span, OP_ITER_END, index, 0, 0);
+    return !c->diag->code;
+}
+
+static bool compile_loop(Compiler *c, const Node *node)
+{
+    uint32_t mark = c->next_reg;
+    Loop loop = {.parent = c->loop, .scope_depth = c->scope_depth};
+    c->loop = &loop;
+    bool ok;
+    if (node->as.loop.variable.length) {
+        bool range = node->as.loop.stop || node->as.loop.step || node->as.loop.reverse;
+        if (range && node->as.loop.key.length) {
+            ok = error(c, node->as.loop.key_span, "BL2001", "numeric ranges accept one loop binding");
+        } else {
+            ok = range ? compile_range(c, node) : compile_iterator(c, node);
+        }
+    } else {
+        uint32_t begin = next_ip(c);
+        uint32_t exit = node->as.loop.first ? compile_condition(c, node->as.loop.first) : NO_INDEX;
+        ok = !c->diag->code && compile_scope(c, node->as.loop.body);
+        patch_jumps(c, loop.continues, begin);
+        instruction(c, node->span, OP_JUMP, begin, 0, 0);
+        patch(c, exit, next_ip(c));
+    }
+    patch_jumps(c, loop.breaks, next_ip(c));
+    c->loop = loop.parent;
+    c->next_reg = mark;
+    return ok && !c->diag->code;
+}
+
+static bool compile_return(Compiler *c, const Node *node)
+{
+    if (c->defer_depth) {
+        return error(c, node->span, "BL2002", "return is not allowed in a deferred block");
+    }
+    if (!c->fn->declaration) {
+        return error(c, node->span, "BL2002", "return is only allowed inside a function");
+    }
+    uint32_t mark = c->next_reg;
+    uint32_t value = NO_INDEX;
+    if (node->as.expression) {
+        value = reg(c, node->span);
+        Expr result = compile_expected(c, node->as.expression, value, c->fn->result);
+        if (!c->fn->implicit_result &&
+            !require_type(c, node->as.expression->span, c->fn->result, result)) {
+            return false;
+        }
+    } else if (c->fn->result != TYPE_VOID && !c->fn->implicit_result) {
+        return error(c, node->span, "BL2001", "return requires a %s value",
+                     types_name(&c->program->types, c->fn->result));
+    }
+    instruction(c, node->span, OP_RETURN, value, 0, 0);
+    c->next_reg = mark;
+    return !c->diag->code;
+}
+
+static bool compile_try(Compiler *c, const Node *node)
+{
+    uint32_t mark = c->next_reg;
+    uint32_t message = reg(c, node->as.attempt.name_span);
+    LexicalScope body = enter_scope(c, node->span);
+    uint32_t catcher = instruction(c, node->span, OP_TRY, message, NO_INDEX, 0);
+    if (!compile_statements(c, node->as.attempt.body, false)) {
+        return false;
+    }
+    exit_scope_at(c, node->span, body, node->as.attempt.body);
+    uint32_t skip = instruction(c, node->span, OP_JUMP, NO_INDEX, 0, 0);
+    patch(c, catcher, next_ip(c));
+    LexicalScope handler = enter_scope(c, node->as.attempt.name_span);
+    instruction(c, node->as.attempt.name_span, OP_BIND, message, message, TYPE_STRING);
+    if (!add_local(c, node->as.attempt.name, node->as.attempt.name_span, TYPE_STRING, message, false) ||
+        !compile_statements(c, node->as.attempt.handler, false)) {
+        return false;
+    }
+    exit_scope(c, node->span, handler);
+    patch(c, skip, next_ip(c));
+    c->next_reg = mark;
+    return !c->diag->code;
+}
+
+static bool compile_throw(Compiler *c, const Node *node)
+{
+    uint32_t mark = c->next_reg;
+    uint32_t message = reg(c, node->span);
+    Expr value = compile_expression(c, node->as.expression, message);
+    if (!require_type(c, node->as.expression->span, TYPE_STRING, value)) {
+        return false;
+    }
+    instruction(c, node->span, OP_THROW, message, 0, 0);
+    c->next_reg = mark;
+    return !c->diag->code;
+}
+
+static bool compile_defer(Compiler *c, const Node *node)
+{
+    if (node->kind == AST_DEFER_CALL) {
+        Expr result = compile_call(c, node->as.expression, NO_INDEX, CALL_DEFERRED);
+        return warn_discard(c, node->span, result);
+    }
+    uint32_t registration = instruction(c, node->span, OP_DEFER_BLOCK, NO_INDEX, 0, 0);
+    uint32_t skip = instruction(c, node->span, OP_JUMP, NO_INDEX, 0, 0);
+    patch(c, registration, next_ip(c));
+    Loop *outer_loop = c->loop;
+    c->loop = NULL;
+    ++c->defer_depth;
+    c->next_reg = c->fn->register_count;
+    bool ok = compile_scope(c, node->as.expression);
+    --c->defer_depth;
+    c->loop = outer_loop;
+    c->next_reg = c->fn->register_count;
+    instruction(c, node->span, OP_DEFER_END, 0, 0, 0);
+    patch(c, skip, next_ip(c));
+    return ok && !c->diag->code;
+}
+
+static bool compile_statements(Compiler *c, const Node *node, bool module_scope)
+{
+    for (; node && !c->diag->code; node = node->next) {
+        bool ok = true;
+        switch (node->kind) {
+        case AST_DECLARATION: ok = compile_declaration(c, node, module_scope); break;
+        case AST_ASSIGN: ok = compile_assignment(c, node); break;
+        case AST_RETURN: ok = compile_return(c, node); break;
+        case AST_TRY: ok = compile_try(c, node); break;
+        case AST_THROW: ok = compile_throw(c, node); break;
+        case AST_DEFER_CALL: case AST_DEFER_BLOCK: ok = compile_defer(c, node); break;
+        case AST_IF: ok = compile_if(c, node); break;
+        case AST_FOR: ok = compile_loop(c, node); break;
+        case AST_BREAK: case AST_CONTINUE:
+            if (!c->loop) {
+                return error(c, node->span, "BL2002", "%s is only allowed inside a loop",
+                             node->kind == AST_BREAK ? "break" : "continue");
+            }
+            ok = add_jump(c, node->span, node->kind == AST_BREAK ? &c->loop->breaks :
+                      &c->loop->continues, OP_JUMP_UNWIND, c->loop->scope_depth);
+            break;
+        case AST_EXPRESSION: {
+            uint32_t mark = c->next_reg;
+            uint32_t scratch = reg(c, node->span);
+            Expr result = compile_expression(c, node->as.expression, scratch);
+            c->next_reg = mark;
+            ok = warn_discard(c, node->span, result);
+            break;
+        }
+        case AST_FN:
+            if (!module_scope) {
+                if (node->as.function.exported) {
+                    return error(c, node->span, "BL3001", "export is only allowed at module scope");
+                }
+                uint32_t slot = reg(c, node->span);
+                compile_closure(c, node, slot);
+                if (c->diag->code) {
+                    return false;
+                }
+                instruction(c, node->span, OP_BIND, slot, slot, TYPE_FN);
+                ok = add_local(c, node->as.function.name, node->as.function.name_span,
+                               TYPE_FN, slot, true);
+            }
+            break;
+        case AST_IMPORT:
+            if (!module_scope) {
+                return error(c, node->span, "BL3001", "import is only allowed at module scope");
+            }
+            break;
+        default:
+            return error(c, node->span, "BL4001", "expected a statement during code generation");
+        }
+        if (!ok) {
+            return false;
+        }
+    }
+    return !c->diag->code;
+}
+
+static uint32_t add_function(Program *program, Module *module, const Node *node, Diagnostic *diag)
+{
+    Span span = node ? node->span : (Span){0, module->source.length};
+    Function *fn = arena_alloc(&program->arena, sizeof *fn);
+    if (!fn || program->functions.count >= NO_INDEX) {
+        diagnostic_set(diag, &module->source, span, "BL0001", "cannot allocate another function");
+        return NO_INDEX;
+    }
+    fn->module = module;
+    fn->declaration = node;
+    fn->name = node ? node->as.function.name : text_from_cstr("<module>");
+    fn->span = span;
+    fn->result = node ? resolve_type(program, module, diag, node->as.function.result) : TYPE_VOID;
+    if (diag->code) {
+        return NO_INDEX;
+    }
+    fn->implicit_result = node && node->as.function.implicit_result;
+    if (node) {
+        const Parameter *params = node->as.function.parameters;
+        for (const Parameter *p = params; p; p = p->next) {
+            if (fn->parameter_count == UINT32_MAX ||
+                (size_t)fn->parameter_count + 1 > SIZE_MAX / sizeof *fn->parameters) {
+                diagnostic_set(diag, &module->source, p->span, "BL2002", "too many parameters");
+                return NO_INDEX;
+            }
+            ++fn->parameter_count;
+        }
+        if (fn->parameter_count) {
+            fn->parameters = arena_alloc(&program->arena,
+                                         (size_t)fn->parameter_count * sizeof *fn->parameters);
+            if (!fn->parameters) {
+                diagnostic_set(diag, &module->source, span, "BL0001", "out of memory");
+                return NO_INDEX;
+            }
+        }
+        uint32_t i = 0;
+        for (const Parameter *p = params; p; p = p->next, ++i) {
+            if (parameter_index(fn->parameters, i, p->name) != NO_INDEX) {
+                diagnostic_set(diag, &module->source, p->span, "BL2002", "duplicate parameter '%.*s'",
+                               (int)p->name.length, p->name.data);
+                return NO_INDEX;
+            }
+            Type type = resolve_type(program, module, diag, p->type);
+            if (diag->code) {
+                return NO_INDEX;
+            }
+            fn->parameters[i] = (ParameterInfo){p->name, type, p->span};
+        }
+    }
+    uint32_t index = (uint32_t)program->functions.count;
+    fn->index = index;
+    if (!VECTOR_PUSH(&program->functions, fn)) {
+        diagnostic_set(diag, &module->source, span, "BL0001", "out of memory");
+        return NO_INDEX;
+    }
+    return index;
+}
+
+static bool register_enums(Program *program, Module *module, Diagnostic *diag)
+{
+    for (const Node *node = module->statements; node; node = node->next) {
+        if (node->kind != AST_DECLARATION || node->as.declaration.initializer->kind != AST_ENUM_DEFINITION) {
+            continue;
+        }
+        Text name = node->as.declaration.name;
+        Span span = node->as.declaration.name_span;
+        if (module_symbol(module, name) || node->as.declaration.type != TYPE_INFER) {
+            diagnostic_set(diag, &module->source, span, "BL2002", "invalid or duplicate enum declaration");
+            return false;
+        }
+        Symbol *symbol = arena_alloc(&program->arena, sizeof *symbol);
+        Type type = types_enum(&program->types, name);
+        if (!symbol || type == TYPE_INFER) {
+            diagnostic_set(diag, &module->source, span, "BL0001", "cannot allocate enum type");
+            return false;
+        }
+        *symbol = (Symbol){.name = name, .span = span, .module = module, .type = type, .global = NO_INDEX,
+            .function = NO_INDEX, .constant = true, .exported = node->as.declaration.exported,
+            .next = module->symbols};
+        module->symbols = symbol;
+        if (!symbol_definition(program, diag, symbol)) {
+            return false;
+        }
+        int64_t value = 0;
+        bool overflow = false;
+        for (const EnumSyntax *syntax = node->as.declaration.initializer->as.members;
+             syntax; syntax = syntax->next) {
+            if (syntax->digits.length) {
+                uint64_t magnitude;
+                uint64_t limit = syntax->negative ? UINT64_C(1) << 63 : (uint64_t)INT64_MAX;
+                overflow = !integer_magnitude(syntax->digits, limit, &magnitude);
+                if (!overflow) {
+                    value = magnitude == (UINT64_C(1) << 63) ? INT64_MIN :
+                        syntax->negative ? -(int64_t)magnitude : (int64_t)magnitude;
+                }
+            }
+            if (overflow) {
+                diagnostic_set(diag, &module->source, syntax->span, "BL2001",
+                               "enum member value is outside signed 64-bit range");
+                return false;
+            }
+            for (const EnumMember *member = symbol->members; member; member = member->next) {
+                if (text_equal(member->name, syntax->name)) {
+                    diagnostic_set(diag, &module->source, syntax->span, "BL2002",
+                                   "duplicate enum member '%.*s'", (int)syntax->name.length, syntax->name.data);
+                    return false;
+                }
+            }
+            EnumMember *member = arena_alloc(&program->arena, sizeof *member);
+            if (!member) {
+                diagnostic_set(diag, &module->source, syntax->span, "BL0001", "out of memory");
+                return false;
+            }
+            Span member_span = {syntax->span.start, syntax->span.start + syntax->name.length};
+            *member = (EnumMember){.name = syntax->name, .span = member_span, .value = value, .next = symbol->members};
+            symbol->members = member;
+            if (program->analyze &&
+                !program_reference(program, diag, (SemanticReference){.source = &module->source,
+                    .span = member_span, .target = &module->source, .target_span = member_span, .name = member->name,
+                    .type = type, .kind = SEMANTIC_MEMBER, .callable = NO_INDEX,
+                    .declaration = true, .exported = symbol->exported})) {
+                return false;
+            }
+            overflow = value == INT64_MAX;
+            if (!overflow) {
+                ++value;
+            }
+        }
+    }
+    return true;
+}
+
+static bool register_records(Program *program, Module *module, Diagnostic *diag)
+{
+    for (const Node *node = module->statements; node; node = node->next) {
+        if (node->kind != AST_DECLARATION || node->as.declaration.initializer->kind != AST_RECORD_DEFINITION) {
+            continue;
+        }
+        Text name = node->as.declaration.name;
+        Span span = node->as.declaration.name_span;
+        if (module_symbol(module, name) || node->as.declaration.type != TYPE_INFER) {
+            diagnostic_set(diag, &module->source, span, "BL2002",
+                           "invalid or duplicate named dictionary declaration");
+            return false;
+        }
+        const Field *fields = node->as.declaration.initializer->as.fields;
+        size_t count = 0;
+        for (const Field *field = fields; field; field = field->next) {
+            ++count;
+            if (count >= NO_INDEX || count > SIZE_MAX / sizeof(RecordField)) {
+                diagnostic_set(diag, &module->source, field->span, "BL2002", "too many dictionary fields");
+                return false;
+            }
+            for (const Field *prior = fields; prior != field; prior = prior->next) {
+                if (text_equal(field->name, prior->name)) {
+                    diagnostic_set(diag, &module->source, field->span, "BL2002",
+                                   "duplicate named dictionary field '%.*s'",
+                                   (int)field->name.length, field->name.data);
+                    return false;
+                }
+            }
+        }
+        RecordField *members = count ? malloc(count * sizeof *members) : NULL;
+        Symbol *symbol = arena_alloc(&program->arena, sizeof *symbol);
+        RecordDefinition *record = arena_alloc(&program->arena, sizeof *record);
+        uint32_t *defaults = count ? arena_alloc(&program->arena, count * sizeof *defaults) : NULL;
+        if (!symbol || !record || (count && (!members || !defaults))) {
+            free(members);
+            diagnostic_set(diag, &module->source, span, "BL0001", "cannot allocate named dictionary type");
+            return false;
+        }
+        size_t i = 0;
+        for (const Field *field = fields; field; field = field->next) {
+            members[i++] = (RecordField){.name = field->name, .type = field->type};
+        }
+        Type type = types_record(&program->types, name, members, count);
+        free(members);
+        if (type == TYPE_INFER) {
+            diagnostic_set(diag, &module->source, span, "BL0001", "cannot allocate named dictionary shape");
+            return false;
+        }
+        *record = (RecordDefinition){fields, types_shape(&program->types, type), defaults};
+        *symbol = (Symbol){.name = name, .span = span, .module = module, .type = type, .global = NO_INDEX,
+            .function = NO_INDEX, .constant = true, .exported = node->as.declaration.exported,
+            .record = record, .next = module->symbols};
+        module->symbols = symbol;
+        if (!symbol_definition(program, diag, symbol)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool register_defaults(Program *program, Module *module, Diagnostic *diag)
+{
+    for (Symbol *symbol = module->symbols; symbol; symbol = symbol->next) {
+        RecordDefinition *record = symbol->record;
+        if (!record) {
+            continue;
+        }
+        size_t i = 0;
+        for (const Field *field = record->fields; field; field = field->next, ++i) {
+            Type type = resolve_type(program, module, diag, field->type);
+            if (diag->code) {
+                return false;
+            }
+            Function *fn = arena_alloc(&program->arena, sizeof *fn);
+            if (!fn || program->functions.count >= NO_INDEX || !VECTOR_PUSH(&program->functions, fn)) {
+                diagnostic_set(diag, &module->source, field->span, "BL0001", "cannot allocate dictionary default");
+                return false;
+            }
+            record->shape->fields[i].type = type;
+            if (program->analyze &&
+                !program_reference(program, diag, (SemanticReference){.source = &module->source,
+                    .span = field->span, .target = &module->source, .target_span = field->span, .name = field->name,
+                    .type = type, .kind = SEMANTIC_MEMBER, .callable = NO_INDEX,
+                    .declaration = true, .exported = symbol->exported})) {
+                return false;
+            }
+            *fn = (Function){.module = module, .name = field->name, .span = field->value->span,
+                .index = (uint32_t)program->functions.count - 1,
+                .default_value = field->value, .default_field = &record->shape->fields[i],
+                .result = type == TYPE_INFER ? TYPE_ANY : type};
+            record->default_functions[i] = (uint32_t)program->functions.count - 1;
+        }
+    }
+    return true;
+}
+
+static bool register_module(Program *program, Module *module, Diagnostic *diag)
+{
+    module->global_first = (uint32_t)program->globals.count;
+    module->initializer = add_function(program, module, NULL, diag);
+    if (module->initializer == NO_INDEX) {
+        return false;
+    }
+    for (const Node *node = module->statements; node; node = node->next) {
+        bool function = node->kind == AST_FN;
+        if (!function && node->kind != AST_DECLARATION) {
+            continue;
+        }
+        if (!function && (node->as.declaration.initializer->kind == AST_ENUM_DEFINITION ||
+                          node->as.declaration.initializer->kind == AST_RECORD_DEFINITION)) {
+            continue;
+        }
+        Text name = function ? node->as.function.name : node->as.declaration.name;
+        Span span = function ? node->as.function.name_span : node->as.declaration.name_span;
+        if (module_symbol(module, name)) {
+            diagnostic_set(diag, &module->source, span, "BL2002", "duplicate declaration of '%.*s'",
+                           (int)name.length, name.data);
+            return false;
+        }
+        Symbol *symbol = arena_alloc(&program->arena, sizeof *symbol);
+        if (!symbol || program->globals.count >= NO_INDEX) {
+            diagnostic_set(diag, &module->source, span, "BL0001", "cannot allocate another global");
+            return false;
+        }
+        symbol->name = name;
+        symbol->span = span;
+        symbol->module = module;
+        symbol->type = function ? TYPE_FN : resolve_type(program, module, diag, node->as.declaration.type);
+        if (diag->code) {
+            return false;
+        }
+        symbol->constant = function || node->as.declaration.constant;
+        symbol->exported = function ? node->as.function.exported : node->as.declaration.exported;
+        symbol->function = function ? add_function(program, module, node, diag) : NO_INDEX;
+        if (function && symbol->function == NO_INDEX) {
+            return false;
+        }
+        symbol->global = (uint32_t)program->globals.count;
+        if (!VECTOR_PUSH(&program->globals, symbol)) {
+            diagnostic_set(diag, &module->source, span, "BL0001", "out of memory");
+            return false;
+        }
+        symbol->next = module->symbols;
+        module->symbols = symbol;
+        if (!symbol_definition(program, diag, symbol)) {
+            return false;
+        }
+    }
+    module->global_count = (uint32_t)program->globals.count - module->global_first;
+    return true;
+}
+
+static bool compile_function(Program *program, Function *fn, Diagnostic *diag, Compiler *parent)
+{
+    if (fn->compiled) {
+        return true;
+    }
+    fn->compiled = true;
+    Compiler c = {.program = program, .fn = fn, .diag = diag, .parent = parent};
+    if (fn->default_value) {
+        uint32_t slot = reg(&c, fn->span);
+        Expr value = compile_expected(&c, fn->default_value, slot, fn->result);
+        if (!require_type(&c, fn->span, TYPE_ANY, value)) {
+            return false;
+        }
+        if (fn->default_field->type == TYPE_INFER) {
+            fn->result = type_is_number(value.type) ? TYPE_NUMBER : value.type;
+            fn->default_field->type = fn->result;
+        }
+        if (!require_type(&c, fn->span, fn->result, value)) {
+            return false;
+        }
+        instruction(&c, fn->span, OP_RETURN, slot, 0, 0);
+        return !diag->code;
+    }
+    const Node *body = fn->declaration ? fn->declaration->as.function.body : fn->module->statements;
+    for (uint32_t i = 0; i < fn->parameter_count; ++i) {
+        const ParameterInfo *param = &fn->parameters[i];
+        uint32_t slot = reg(&c, param->span);
+        if (!add_local(&c, param->name, param->span, param->type, slot, false)) {
+            return false;
+        }
+    }
+    if (fn->local_name) {
+        Span span = fn->declaration->as.function.name_span;
+        uint32_t slot = reg(&c, span);
+        instruction(&c, span, OP_SELF, slot, 0, 0);
+        instruction(&c, span, OP_BIND, slot, slot, TYPE_FN);
+        if (!add_local(&c, fn->name, span, TYPE_FN, slot, true)) {
+            return false;
+        }
+    }
+    if (!compile_statements(&c, body, !fn->declaration)) {
+        return false;
+    }
+    instruction(&c, (Span){fn->span.end, fn->span.end}, OP_RETURN, NO_INDEX, 0, 0);
+    return !diag->code;
+}
+
+bool program_compile_extension(Program *program, Diagnostic *diag)
+{
+    for (size_t i = program->borrowed_order; i < program->order.count; ++i) {
+        Module *module = program->order.data[i];
+        if (!register_enums(program, module, diag) || !register_records(program, module, diag)) {
+            return false;
+        }
+    }
+    for (size_t i = program->borrowed_order; i < program->order.count; ++i) {
+        if (!register_module(program, program->order.data[i], diag)) {
+            return false;
+        }
+    }
+    for (size_t i = program->borrowed_order; i < program->order.count; ++i) {
+        if (!register_defaults(program, program->order.data[i], diag)) {
+            return false;
+        }
+    }
+    for (size_t i = program->borrowed_functions; i < program->functions.count; ++i) {
+        Function *fn = program->functions.data[i];
+        if (fn->default_value && !compile_function(program, fn, diag, NULL)) {
+            return false;
+        }
+    }
+    types_finalize_records(&program->types, program->borrowed_types);
+    for (size_t i = program->borrowed_order; i < program->order.count; ++i) {
+        Module *module = program->order.data[i];
+        if (!compile_function(program, program->functions.data[module->initializer], diag, NULL)) {
+            return false;
+        }
+    }
+    for (size_t i = program->borrowed_functions; i < program->functions.count; ++i) {
+        Function *fn = program->functions.data[i];
+        if (fn->declaration && !compile_function(program, fn, diag, NULL)) {
+            return false;
+        }
+        BytecodeLimits limits = {
+            .functions = (uint32_t)program->functions.count,
+            .globals = (uint32_t)program->globals.count,
+            .constants = (uint32_t)program->constants.count,
+            .types = &program->types,
+            .function_data = program->functions.data,
+            .initializer = !fn->declaration && !fn->default_value,
+        };
+        if (!bytecode_validate(fn, limits, diag)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool program_compile(Program *program, Diagnostic *diag)
+{
+    return program_compile_extension(program, diag) &&
+           program_callbacks(program, program->entry, program->lifecycle, false, diag);
+}

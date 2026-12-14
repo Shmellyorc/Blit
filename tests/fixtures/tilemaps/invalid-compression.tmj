@@ -1,0 +1,10 @@
+{
+  "orientation": "orthogonal",
+  "width": 1,
+  "height": 1,
+  "tilewidth": 4,
+  "tileheight": 4,
+  "layers": [
+    {"type": "tilelayer", "name": "Bad", "encoding": "base64", "compression": "zlib", "data": "eJxjZGBgYGJAACC7AUQDAALoAIY="}
+  ]
+}

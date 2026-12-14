@@ -1,0 +1,31 @@
+import camera
+import canvas
+import draw
+import image
+import physics
+
+world := physics.world(vec2(0, 0), automatic = false)
+rect_body := physics.create(physics.body.STATIC, vec2(12, 12), world)
+physics.add_rect(rect_body, vec2(12, 8))
+circle_body := physics.create(physics.body.STATIC, vec2(27, 12), world)
+physics.add_circle(circle_body, 5)
+capsule_body := physics.create(physics.body.STATIC, vec2(44, 12), world)
+physics.add_capsule(capsule_body, vec2(-3, 0), vec2(6, 0), 3)
+surface := canvas.create(64, 40)
+view := camera.create(vec2(29, 17))
+draw.target(surface)
+draw.camera(view)
+physics.debug_draw(world, color = #40c0ffaa)
+free(view)
+snapshot := canvas.to_image(surface)
+assert(image.get_pixel(snapshot, 12 + 3, 12 + 3).a == 64)
+assert(image.get_pixel(snapshot, 27 + 3, 12 + 3).a == 64)
+assert(image.get_pixel(snapshot, 44 + 3, 12 + 3).a == 64)
+assert(image.get_pixel(snapshot, 0, 0) == #00000000)
+free(snapshot)
+free(surface)
+free(rect_body)
+free(circle_body)
+free(capsule_body)
+free(world)
+print("physics debug draw verified")

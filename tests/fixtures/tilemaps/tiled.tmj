@@ -1,0 +1,31 @@
+{
+  "type": "map",
+  "orientation": "orthogonal",
+  "renderorder": "right-down",
+  "infinite": false,
+  "width": 3,
+  "height": 2,
+  "tilewidth": 4,
+  "tileheight": 4,
+  "properties": [{"name": "title", "type": "string", "value": "Test map"}],
+  "tilesets": [{"firstgid": 1, "source": "tiles/colors.tsj"}],
+  "layers": [
+    {"type": "imagelayer", "name": "Backdrop", "image": "art/blue.png", "repeatx": true, "transparentcolor": "#ff00ff"},
+    {"type": "tilelayer", "name": "Grid", "width": 3, "height": 2, "data": [1, 2, 0, 0, 2147483650, 0]},
+    {"type": "group", "name": "Group", "offsetx": 2, "offsety": 1, "opacity": 0.5, "visible": false, "tintcolor": "#ff80ff",
+      "layers": [
+        {"type": "tilelayer", "name": "Details", "width": 3, "height": 2, "opacity": 0.6, "offsetx": 3,
+          "properties": [{"name": "walkable", "type": "bool", "value": false}],
+          "encoding": "base64", "compression": "zlib", "data": "eJxjZGBgYGJAACC7AUQDAALoAIY="}
+      ]
+    },
+    {"type": "tilelayer", "name": "Raw", "width": 3, "height": 2, "visible": false,
+      "encoding": "base64", "data": "AQAAAAIAAAAAAAAAAAAAAAIAAIAAAAAA"},
+    {"type": "tilelayer", "name": "Gzip", "width": 3, "height": 2, "visible": false,
+      "encoding": "base64", "compression": "gzip", "data": "H4sIAAAAAAAC/2NkYGBgYkAAILsBRAMAZG7pGxgAAAA="},
+    {"type": "tilelayer", "name": "Zstd", "width": 3, "height": 2, "visible": false,
+      "encoding": "base64", "compression": "zstd", "data": "KLUv/SAYpQAAcAEAAAACAAIAAIAAAAAAAQAbKAI="},
+    {"type": "objectgroup", "name": "Markers",
+      "objects": [{"id": 1, "name": "spawn", "point": true, "x": 7, "y": 6, "properties": []}]}
+  ]
+}

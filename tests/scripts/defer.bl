@@ -1,0 +1,74 @@
+fn write_message(value : string)
+    print(value)
+end
+fn unused(value : string)
+    assert(false, value)
+end
+fn prepare(value : string) -> string
+    print("registered", value)
+    return value
+end
+
+fn demo() -> number
+    label := "old"
+    callable := write_message
+    defer callable(value = prepare(label))
+    callable = unused
+    defer then
+        note := "{label} block"
+        print(note)
+        defer print("nested block")
+    end
+    label = "new"
+    defer print("last")
+    guard := []
+    defer free(guard)
+    return 8
+end
+assert(demo() == 8)
+
+for i in 4 then
+    defer print("iteration", i)
+    if i == 0 then continue end
+    if i == 2 then break end
+end
+
+try
+    defer print("remaining primary cleanup")
+    defer then throw "secondary" end
+    defer print("first primary cleanup")
+    throw "primary"
+catch message
+    assert(message == "primary")
+end
+
+try
+    defer print("remaining normal cleanup")
+    defer then throw "normal failure" end
+catch message
+    assert(message == "normal failure")
+end
+
+fn return_freed() -> array
+    result := []
+    defer free(result)
+    return result
+end
+try
+    return_freed()
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+
+fn fail_with_iterator()
+    values := [1, 2]
+    defer free(values)
+    for i in values then throw "loop cleanup" end
+end
+try
+    fail_with_iterator()
+catch message
+    assert(message == "loop cleanup")
+end
+print("defer verified")

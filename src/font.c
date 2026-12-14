@@ -1,0 +1,596 @@
+#include "font_internal.h"
+
+#include "blit_default_font.h"
+
+#include FT_GLYPH_H
+#include FT_STROKER_H
+#include <hb-ot.h>
+#include <monocypher.h>
+#include <SheenBidi/SBCodepointSequence.h>
+
+#include <limits.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+static void clear_cache(FontBacking *face)
+{
+    for (size_t i = 0; i < face->cache_capacity; ++i) {
+        if (face->cache[i].occupied) {
+            image_destroy(face->cache[i].glyph.image);
+            face->cache[i] = (FontGlyphCache){0};
+        }
+    }
+    face->cache_count = 0;
+    face->cache_bytes = 0;
+}
+
+static void release_face(FontBacking *face)
+{
+    if (!face || --face->references) {
+        return;
+    }
+    if (face->previous) {
+        face->previous->next = face->next;
+    } else if (face->store) {
+        face->store->faces = face->next;
+    }
+    if (face->next) {
+        face->next->previous = face->previous;
+    }
+    clear_cache(face);
+    for (size_t i = 0; i < face->bitmap_count; ++i) {
+        image_destroy(face->bitmap[i].image);
+    }
+    free(face->cache);
+    free(face->bitmap);
+    if (face->shaping) {
+        hb_font_destroy(face->shaping);
+    }
+    if (face->face) {
+        FT_Done_Face(face->face);
+    }
+    if (face->owns_bytes) {
+        free(face->bytes.data);
+    }
+    free(face);
+}
+
+void font_destroy(Font *font)
+{
+    if (font) {
+        release_face(font->primary);
+        for (size_t i = 0; i < font->fallback_count; ++i) {
+            release_face(font->fallbacks[i]);
+        }
+        free(font);
+    }
+}
+
+void font_store_destroy(FontStore *store)
+{
+    font_destroy(store->builtin);
+    if (store->freetype) {
+        FT_Done_FreeType(store->freetype);
+    }
+    *store = (FontStore){0};
+}
+
+const char *font_clone(const Font *font, Font **result)
+{
+    Font *copy = malloc(sizeof *copy);
+    if (!copy) {
+        return "out of memory creating font handle";
+    }
+    *copy = *font;
+    ++copy->primary->references;
+    for (size_t i = 0; i < copy->fallback_count; ++i) {
+        ++copy->fallbacks[i]->references;
+    }
+    *result = copy;
+    return NULL;
+}
+
+const char *font_add_fallback(Font *font, const Font *fallback)
+{
+    FontBacking *face = fallback->primary;
+    if (face == font->primary) {
+        return NULL;
+    }
+    for (size_t i = 0; i < font->fallback_count; ++i) {
+        if (font->fallbacks[i] == face) {
+            return NULL;
+        }
+    }
+    if (font->fallback_count == FONT_FALLBACK_LIMIT) {
+        return "font has reached its fallback limit";
+    }
+    ++face->references;
+    font->fallbacks[font->fallback_count++] = face;
+    return NULL;
+}
+
+static const char *load_face(FontStore *store, FileBytes bytes, unsigned index, bool owned, Font **result)
+{
+    if (!bytes.count || bytes.count > FONT_FILE_LIMIT || index > 65535) {
+        if (owned) {
+            free(bytes.data);
+        }
+        return "invalid font data size or face index";
+    }
+    if (!store->freetype) {
+        FT_Library library;
+        if (FT_Init_FreeType(&library)) {
+            if (owned) {
+                free(bytes.data);
+            }
+            return "cannot initialize FreeType";
+        }
+        store->freetype = library;
+    }
+    uint8_t digest[32];
+    crypto_blake2b(digest, sizeof digest, bytes.data, bytes.count);
+    for (FontBacking *face = store->faces; face; face = face->next) {
+        if (face->index == index && !memcmp(face->digest, digest, sizeof digest)) {
+            if (owned) {
+                free(bytes.data);
+            }
+            return font_clone(&(Font){.primary = face}, result);
+        }
+    }
+    FontBacking *face = calloc(1, sizeof *face);
+    if (!face) {
+        if (owned) {
+            free(bytes.data);
+        }
+        return "out of memory creating font face";
+    }
+    face->references = 1;
+    face->bytes = bytes;
+    face->index = index;
+    face->owns_bytes = owned;
+    if (FT_New_Memory_Face(store->freetype, bytes.data, (FT_Long)bytes.count, (FT_Long)index, &face->face) ||
+        FT_Select_Charmap(face->face, FT_ENCODING_UNICODE)) {
+        release_face(face);
+        return "invalid font face or missing Unicode character map";
+    }
+    hb_blob_t *blob = hb_blob_create((const char *)bytes.data, (unsigned)bytes.count, HB_MEMORY_MODE_READONLY, NULL, NULL);
+    hb_face_t *shaping_face = hb_face_create(blob, index);
+    face->shaping = hb_font_create(shaping_face);
+    hb_face_destroy(shaping_face);
+    hb_blob_destroy(blob);
+    if (face->shaping == hb_font_get_empty()) {
+        release_face(face);
+        return "out of memory creating shaping font";
+    }
+    hb_ot_font_set_funcs(face->shaping);
+    memcpy(face->digest, digest, sizeof digest);
+    face->store = store;
+    face->next = store->faces;
+    if (store->faces) {
+        store->faces->previous = face;
+    }
+    store->faces = face;
+    const char *failure = font_clone(&(Font){.primary = face}, result);
+    release_face(face);
+    return failure;
+}
+
+const char *font_load(FontStore *store, FileBytes bytes, unsigned index, Font **result)
+{
+    return load_face(store, bytes, index, true, result);
+}
+
+const char *font_builtin(FontStore *store, Font **result)
+{
+    if (!store->builtin) {
+        FileBytes font = {(uint8_t *)default_font_bytes, sizeof default_font_bytes, sizeof default_font_bytes};
+        const char *failure = load_face(store, font, 0, false, &store->builtin);
+        if (failure) {
+            return failure;
+        }
+    }
+    *result = store->builtin;
+    return NULL;
+}
+
+const char *font_default(FontStore *store, Font **result)
+{
+    Font *builtin;
+    const char *failure = font_builtin(store, &builtin);
+    return failure ? failure : font_clone(builtin, result);
+}
+
+static const uint8_t *sheet_pixel(ImageView sheet, int x, int y)
+{
+    return sheet.pixels + (size_t)y * sheet.stride + (size_t)x * 4;
+}
+
+static bool separator_row(ImageView sheet, int row, const uint8_t *separator)
+{
+    for (int x = 0; x < sheet.width; ++x) {
+        if (memcmp(sheet_pixel(sheet, x, row), separator, 4)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool separator_column(ImageView sheet, int column, int top, int bottom, const uint8_t *separator)
+{
+    for (int y = top; y < bottom; ++y) {
+        if (memcmp(sheet_pixel(sheet, column, y), separator, 4)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static const char *texture_glyphs(FontBacking *face, const Image *image, Text characters)
+{
+    ImageView sheet = image_view(image);
+    const uint8_t *separator = sheet.pixels;
+    if (sheet.width < 3 || sheet.height < 3 || !separator_row(sheet, 0, separator) ||
+        !separator_row(sheet, sheet.height - 1, separator) || !separator_column(sheet, 0, 0, sheet.height, separator) ||
+        !separator_column(sheet, sheet.width - 1, 0, sheet.height, separator)) {
+        return "texture font needs a complete separator border";
+    }
+    SBCodepointSequence sequence = {SBStringEncodingUTF8, characters.data, characters.length};
+    SBUInteger index = 0;
+    while (index < sequence.stringLength) {
+        if (!utf8_width(characters.data + index, characters.length - index)) {
+            return "invalid UTF-8 in texture font glyph order";
+        }
+        SBCodepoint codepoint = SBCodepointSequenceGetCodepointAt(&sequence, &index);
+        if (codepoint < 33 || codepoint == 127 || font_bitmap_index(face, codepoint)) {
+            return "texture font glyph order requires unique printable characters";
+        }
+        face->bitmap[face->bitmap_count++].codepoint = codepoint;
+    }
+    size_t glyph = 0;
+    for (int y = 1; y < sheet.height - 1; ++y) {
+        if (separator_row(sheet, y, separator)) {
+            continue;
+        }
+        int top = y++;
+        while (!separator_row(sheet, y, separator)) {
+            ++y;
+        }
+        for (int x = 1; x < sheet.width - 1; ++x) {
+            if (separator_column(sheet, x, top, y, separator)) {
+                continue;
+            }
+            int left = x++;
+            while (!separator_column(sheet, x, top, y, separator)) {
+                ++x;
+            }
+            if (glyph >= face->bitmap_count) {
+                return "texture font contains more glyph cells than characters";
+            }
+            for (int row = top; row < y; ++row) {
+                for (int column = left; column < x; ++column) {
+                    if (!memcmp(sheet_pixel(sheet, column, row), separator, 4)) {
+                        return "separator color occurs inside a texture font glyph cell";
+                    }
+                }
+            }
+            const char *failure = image_slice(image, left, top, x - left, y - top, &face->bitmap[glyph].image);
+            if (failure) {
+                return failure;
+            }
+            face->bitmap[glyph++].advance = x - left + face->bitmap_options.spacing;
+            face->bitmap_height = fmax(face->bitmap_height, y - top);
+        }
+    }
+    return glyph == face->bitmap_count ? NULL : "texture font contains fewer glyph cells than characters";
+}
+
+const char *font_texture(const Image *sheet, Text characters, TextureFontOptions options, Font **result)
+{
+    if (!characters.length || characters.length > 4096 || !(options.spacing >= 0 && options.spacing <= 1024 &&
+        options.line_spacing >= 0 && options.line_spacing <= 1024 && options.space_width > 0 && options.space_width <= 1024)) {
+        return "invalid glyph order or texture font spacing";
+    }
+    FontBacking *face = calloc(1, sizeof *face);
+    if (!face) {
+        return "out of memory creating texture font";
+    }
+    face->references = 1;
+    face->bitmap_options = options;
+    face->bitmap = calloc(characters.length, sizeof *face->bitmap);
+    const char *failure = face->bitmap ? texture_glyphs(face, sheet, characters) : "out of memory storing texture glyphs";
+    if (!failure) {
+        failure = font_clone(&(Font){.primary = face}, result);
+    }
+    release_face(face);
+    return failure;
+}
+
+uint32_t font_bitmap_index(const FontBacking *face, uint32_t codepoint)
+{
+    for (size_t i = 0; i < face->bitmap_count; ++i) {
+        if (face->bitmap[i].codepoint == codepoint) {
+            return (uint32_t)i + 1;
+        }
+    }
+    return 0;
+}
+
+static bool has_codepoint(FontBacking *face, uint32_t codepoint)
+{
+    return face->face ? FT_Get_Char_Index(face->face, codepoint) != 0 :
+                        codepoint == 32 || font_bitmap_index(face, codepoint) != 0;
+}
+
+FontBacking *font_pick(const Font *font, uint32_t codepoint, FontBacking *previous)
+{
+    if (previous && has_codepoint(previous, codepoint)) {
+        return previous;
+    }
+    if (has_codepoint(font->primary, codepoint)) {
+        return font->primary;
+    }
+    for (size_t i = 0; i < font->fallback_count; ++i) {
+        if (has_codepoint(font->fallbacks[i], codepoint)) {
+            return font->fallbacks[i];
+        }
+    }
+    return previous ? previous : font->primary;
+}
+
+double font_size(const Font *font, double requested_size)
+{
+    if (requested_size > 0) {
+        return requested_size;
+    }
+    return font->primary->face ? 16 : font->primary->bitmap_height;
+}
+
+const char *font_prepare(FontBacking *face, double size)
+{
+    if (!face->face) {
+        return NULL;
+    }
+    int pixels64 = (int)lround(size * 64);
+    if (face->current_size == pixels64) {
+        return NULL;
+    }
+    face->raster_scale = 1;
+    if (FT_IS_SCALABLE(face->face)) {
+        if (FT_Set_Char_Size(face->face, 0, pixels64, 72, 72)) {
+            return "cannot set scalable font size";
+        }
+    } else {
+        int best = -1;
+        long difference = LONG_MAX;
+        for (int i = 0; i < face->face->num_fixed_sizes; ++i) {
+            long distance = labs(face->face->available_sizes[i].y_ppem - pixels64);
+            if (distance < difference) {
+                best = i;
+                difference = distance;
+            }
+        }
+        if (best < 0 || face->face->available_sizes[best].y_ppem <= 0 || FT_Select_Size(face->face, best)) {
+            return "font has no usable bitmap strike";
+        }
+        face->raster_scale = (double)pixels64 / (double)face->face->available_sizes[best].y_ppem;
+    }
+    hb_font_set_scale(face->shaping, pixels64, pixels64);
+    unsigned ppem = (unsigned)lround(size);
+    hb_font_set_ppem(face->shaping, ppem, ppem);
+    face->current_size = pixels64;
+    return NULL;
+}
+
+FontMetrics font_metrics(const FontBacking *face, double size)
+{
+    if (!face->face) {
+        return (FontMetrics){size, 0, size + face->bitmap_options.line_spacing * size / face->bitmap_height};
+    }
+    FT_Size_Metrics metrics = face->face->size->metrics;
+    double scale = face->raster_scale / 64.0;
+    double ascent = (double)metrics.ascender * scale, descent = -(double)metrics.descender * scale;
+    return (FontMetrics){ascent, descent, fmax(ascent + descent, (double)metrics.height * scale)};
+}
+
+static uint8_t straight_channel(uint8_t value, unsigned alpha)
+{
+    unsigned straight = alpha ? (value * 255u + alpha / 2) / alpha : 0;
+    return (uint8_t)(straight > 255 ? 255 : straight);
+}
+
+static const char *glyph_bitmap(const FT_Bitmap *bitmap, int left, int top, double scale, FontGlyph *result)
+{
+    *result = (FontGlyph){.left = left * scale, .top = top * scale, .scale = scale};
+    if (!bitmap->width || !bitmap->rows) {
+        return NULL;
+    }
+    if (bitmap->width > INT_MAX || bitmap->rows > INT_MAX ||
+        !image_dimensions((int)bitmap->width, (int)bitmap->rows)) {
+        return "glyph bitmap exceeds the supported size";
+    }
+    if (bitmap->pixel_mode != FT_PIXEL_MODE_GRAY && bitmap->pixel_mode != FT_PIXEL_MODE_MONO &&
+        bitmap->pixel_mode != FT_PIXEL_MODE_BGRA) {
+        return "unsupported FreeType glyph pixel format";
+    }
+    size_t size = (size_t)bitmap->width * bitmap->rows * 4;
+    uint8_t *rgba = malloc(size);
+    if (!rgba) {
+        return "out of memory copying glyph bitmap";
+    }
+    uint8_t *output = rgba;
+    size_t pitch = (size_t)labs((long)bitmap->pitch);
+    for (unsigned y = 0; y < bitmap->rows; ++y) {
+        unsigned row_index = bitmap->pitch < 0 ? bitmap->rows - y - 1 : y;
+        const uint8_t *row = bitmap->buffer + (size_t)row_index * pitch;
+        for (unsigned x = 0; x < bitmap->width; ++x, output += 4) {
+            if (bitmap->pixel_mode == FT_PIXEL_MODE_BGRA) {
+                const uint8_t *pixel = row + x * 4;
+                unsigned alpha = pixel[3];
+                output[0] = straight_channel(pixel[2], alpha);
+                output[1] = straight_channel(pixel[1], alpha);
+                output[2] = straight_channel(pixel[0], alpha);
+                output[3] = (uint8_t)alpha;
+            } else {
+                output[0] = output[1] = output[2] = 255;
+                if (bitmap->pixel_mode == FT_PIXEL_MODE_MONO) {
+                    output[3] = row[x / 8] & (128u >> (x % 8)) ? 255 : 0;
+                } else {
+                    unsigned shades = bitmap->num_grays > 1 ? bitmap->num_grays - 1u : 255;
+                    output[3] = (uint8_t)(row[x] * 255u / shades);
+                }
+            }
+        }
+    }
+    return image_take_pixels((int)bitmap->width, (int)bitmap->rows, rgba, &result->image);
+}
+
+static const char *rasterize(FontBacking *face, uint32_t index, int stroke, FontGlyph *result)
+{
+    if (FT_Load_Glyph(face->face, index, FT_LOAD_DEFAULT | (stroke ? FT_LOAD_NO_BITMAP : FT_LOAD_COLOR))) {
+        return "FreeType could not load the requested glyph";
+    }
+    FT_GlyphSlot slot = face->face->glyph;
+    if (slot->format == FT_GLYPH_FORMAT_OUTLINE && !slot->outline.n_points) {
+        *result = (FontGlyph){.scale = face->raster_scale};
+        return NULL;
+    }
+    if (stroke <= 0) {
+        FT_Render_Mode mode = stroke < 0 ? FT_RENDER_MODE_SDF : FT_RENDER_MODE_NORMAL;
+        if (slot->format != FT_GLYPH_FORMAT_BITMAP && FT_Render_Glyph(slot, mode)) {
+            return "FreeType could not rasterize the requested glyph";
+        }
+        return glyph_bitmap(&slot->bitmap, slot->bitmap_left, slot->bitmap_top, face->raster_scale, result);
+    }
+    FT_Stroker stroker = NULL;
+    FT_Glyph glyph = NULL;
+    if (slot->format != FT_GLYPH_FORMAT_OUTLINE || FT_Get_Glyph(slot, &glyph) ||
+        FT_Stroker_New(face->face->glyph->library, &stroker)) {
+        if (glyph) {
+            FT_Done_Glyph(glyph);
+        }
+        return "FreeType could not prepare the glyph outline";
+    }
+    FT_Stroker_Set(stroker, stroke, FT_STROKER_LINECAP_ROUND, FT_STROKER_LINEJOIN_ROUND, 0);
+    const char *failure;
+    if (FT_Glyph_StrokeBorder(&glyph, stroker, false, true) ||
+        FT_Glyph_To_Bitmap(&glyph, FT_RENDER_MODE_NORMAL, NULL, true)) {
+        failure = "FreeType could not render the glyph outline";
+    } else {
+        FT_BitmapGlyph outline = (FT_BitmapGlyph)glyph;
+        failure = glyph_bitmap(&outline->bitmap, outline->left, outline->top, face->raster_scale, result);
+    }
+    FT_Done_Glyph(glyph);
+    FT_Stroker_Done(stroker);
+    return failure;
+}
+
+static size_t cache_slot(FontGlyphCache *cache, size_t capacity, uint32_t index, int size, int stroke)
+{
+    uint32_t key = index * UINT32_C(2654435761) ^ (uint32_t)size * UINT32_C(2246822519) ^
+                   (uint32_t)stroke * UINT32_C(3266489917);
+    size_t slot = key & (capacity - 1);
+    while (cache[slot].occupied && (cache[slot].index != index || cache[slot].size != size ||
+                                    cache[slot].stroke != stroke)) {
+        slot = (slot + 1) & (capacity - 1);
+    }
+    return slot;
+}
+
+static bool grow_cache(FontBacking *face)
+{
+    if (face->cache_capacity && (face->cache_count + 1) * 4 < face->cache_capacity * 3) {
+        return true;
+    }
+    size_t size = face->cache_capacity ? face->cache_capacity * 2 : 64;
+    if (size > 32768) {
+        return false;
+    }
+    FontGlyphCache *cache = calloc(size, sizeof *cache);
+    if (!cache) {
+        return false;
+    }
+    for (size_t i = 0; i < face->cache_capacity; ++i) {
+        FontGlyphCache entry = face->cache[i];
+        if (entry.occupied) {
+            cache[cache_slot(cache, size, entry.index, entry.size, entry.stroke)] = entry;
+        }
+    }
+    free(face->cache);
+    face->cache = cache;
+    face->cache_capacity = size;
+    return true;
+}
+
+bool font_can_use_sdf(const FontBacking *face)
+{
+    return face->face && FT_IS_SCALABLE(face->face);
+}
+
+static const char *bitmap_outline(FontBacking *face, uint32_t index, double size, double stroke, FontGlyph *result)
+{
+    FontGlyph glyph;
+    const char *failure = font_glyph(face, index, size, 0, false, &glyph);
+    if (failure || !glyph.image) {
+        if (!failure) {
+            *result = glyph;
+        }
+        return failure;
+    }
+    Image *mask;
+    int padding;
+    failure = image_outline_mask(glyph.image, stroke / glyph.scale, &mask, &padding);
+    if (!failure) {
+        double border = padding * glyph.scale;
+        *result = (FontGlyph){mask, glyph.left - border, glyph.top + border, glyph.scale};
+    }
+    return failure;
+}
+
+const char *font_glyph(FontBacking *face, uint32_t index, double size, double stroke, bool sdf, FontGlyph *result)
+{
+    if (!face->face && stroke == 0) {
+        double scale = size / face->bitmap_height;
+        *result = (FontGlyph){index ? face->bitmap[index - 1].image : NULL, 0, size, scale};
+        return NULL;
+    }
+    const double sdf_size = 48;
+    double scale = sdf ? size / sdf_size : 1;
+    const char *failure = font_prepare(face, sdf ? sdf_size : size);
+    if (failure) {
+        return failure;
+    }
+    int stroke64 = sdf ? -1 : (int)lround(stroke * 64);
+    int key_size = (int)lround((sdf ? sdf_size : size) * 64);
+    size_t slot = face->cache_capacity ?
+        cache_slot(face->cache, face->cache_capacity, index, key_size, stroke64) : 0;
+    if (face->cache_capacity && face->cache[slot].occupied) {
+        *result = face->cache[slot].glyph;
+    } else {
+        failure = stroke > 0 && !font_can_use_sdf(face) ?
+            bitmap_outline(face, index, size, stroke, result) : rasterize(face, index, stroke64, result);
+        if (failure) {
+            return failure;
+        }
+        size_t bytes = 0;
+        if (result->image) {
+            ImageView view = image_view(result->image);
+            bytes = (size_t)view.width * (size_t)view.height * 4;
+        }
+        if (face->cache_count >= 8192 || face->cache_bytes + bytes > 64 * 1024 * 1024) {
+            clear_cache(face);
+        }
+        if (!grow_cache(face)) {
+            image_destroy(result->image);
+            return "out of memory growing font glyph cache";
+        }
+        slot = cache_slot(face->cache, face->cache_capacity, index, key_size, stroke64);
+        face->cache[slot] = (FontGlyphCache){*result, index, key_size, stroke64, true};
+        face->cache_bytes += bytes;
+        ++face->cache_count;
+    }
+    result->top *= scale;
+    result->left *= scale;
+    result->scale *= scale;
+    return NULL;
+}

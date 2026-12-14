@@ -1,0 +1,52 @@
+import physics
+
+world := physics.world(vec2(0, 0), automatic = false)
+platform := physics.create(physics.body.STATIC, vec2(0, 50), world)
+physics.one_way(platform)
+physics.add_rect(platform, vec2(300, 4))
+
+ball := physics.create(physics.body.DYNAMIC, vec2(0, 95), world, continuous = true)
+physics.add_circle(ball, 5)
+physics.set_velocity(ball, vec2(0, -330))
+for tick in 20 then
+    physics.update(world = world)
+end
+assert(physics.position(ball).y < 0, "upward result {physics.position(ball)}")
+
+physics.set_position(ball, vec2(0, -65))
+physics.set_velocity(ball, vec2(0, 2200))
+for tick in 18 then
+    physics.update(world = world)
+end
+landing := physics.position(ball).y
+assert(landing > 42 and landing < 44, "downward result {landing}")
+
+physics.one_way(platform, enabled = false)
+physics.set_position(ball, vec2(0, 100))
+physics.set_velocity(ball, vec2(0, -300))
+for tick in 20 then
+    physics.update(world = world)
+end
+assert(physics.position(ball).y > 56 and physics.position(ball).y < 59)
+
+wall := physics.create(physics.body.KINEMATIC, vec2(300, 0), world, rotation = 90, velocity = vec2(10, 0))
+physics.add_rect(wall, vec2(200, 6))
+physics.one_way(wall)
+physics.set_position(ball, vec2(260, 0))
+physics.set_velocity(ball, vec2(250, 0))
+for tick in 21 then
+    physics.update(world = world)
+end
+assert(physics.position(ball).x > 340)
+physics.set_position(ball, vec2(380, 0))
+physics.set_velocity(ball, vec2(-400, 0))
+for tick in 18 then
+    physics.update(world = world)
+end
+assert(physics.position(ball).x > physics.position(wall).x + 7)
+
+free(wall)
+free(platform)
+free(ball)
+free(world)
+print("one-way platforms verified")

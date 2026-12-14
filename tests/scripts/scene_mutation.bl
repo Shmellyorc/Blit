@@ -1,0 +1,27 @@
+import scene
+import "scenes/shared.bl"
+
+x := [vec2(1, 2), vec2(3, 4)]
+assert(type(x) == "array[vec2]")
+scene.add("scenes/mutator.bl", layer = 5)
+scene.update(0.125)
+assert(shared.history() == "before after new removed ")
+scene.update(0.125)
+scene.draw()
+assert(shared.history() == "before after new removed later ")
+assert(type(x) == "array[vec2]" and x[1] == vec2(3, 4))
+free(x)
+bad := scene.add("scenes/failing.bl")
+try
+    scene.flush()
+    assert(false)
+catch message
+    assert(message == "scene setup failed")
+end
+assert(not scene.alive(bad))
+scene.flush()
+assert(shared.history() == "before after new removed later failed-enter failed-exit ")
+scene.clear()
+scene.flush()
+assert(shared.history() == "before after new removed later failed-enter failed-exit new-exit ")
+print("scene callback mutations and failure recovery verified")

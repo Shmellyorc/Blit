@@ -1,0 +1,94 @@
+import net
+import pathfinding
+import system
+import time
+import "/examples/multiplayer/rules.bl"
+
+socket := net.client()
+peer : any = nil
+pilot := 0
+position := vec2(-1, -1)
+expected := vec2(-1, -1)
+carrying := false
+score := 0
+waiting := false
+closed := false
+
+fn from_server(remote : net_peer, channel : int, message : any, reliable : bool)
+    assert(reliable and channel == 0)
+    if message.kind == "welcome" then
+        pilot = message.id
+    else if message.kind == "state" then
+        for player in message.roster then
+            if player.id == pilot then
+                position = vec2(player.x, player.y)
+                carrying = player.carrying
+                score = player.score
+                if position == expected then waiting = false end
+            end
+        end
+    end
+end
+
+fn end_connection(remote : net_peer, data : int)
+    closed = true
+end
+
+fn run()
+    args := system.arguments()
+    port := convert(args[0], "int")
+    mode := args[1]
+    free(args)
+    grid := pathfinding.grid(rules.width(), rules.height())
+    for y in rules.height() then
+        for x in rules.width() then
+            if rules.blocked(x, y) then pathfinding.block(grid, vec2(x, y)) end
+        end
+    end
+    defer free(grid)
+    incoming := net.received(socket)
+    incoming.connect(from_server)
+    finishing := net.disconnected(socket)
+    finishing.connect(end_connection)
+    peer = net.connect(socket, "127.0.0.1", port, data = rules.protocol())
+    checked_bad := false
+    observed_charge := false
+    for score < 1 then
+        net.poll(socket)
+        assert(time.unscaled_elapsed() < 6, "relay pilot {pilot} stopped at {position}, waiting for {expected}")
+        if pilot != 0 and position.x >= 0 and not waiting and score < 1 then
+            if not checked_bad then
+                invalid := {kind := "move", dx := 11, dy := 11}
+                net.send(peer, invalid)
+                free(invalid)
+                checked_bad = true
+            end
+            target := rules.charge(pilot)
+            if carrying then
+                observed_charge = true
+                target = rules.relay()
+            end
+            route := pathfinding.find(grid, position, target)
+            assert(route != nil and count(route) >= 2)
+            expected = route[1]
+            delta := expected - position
+            command := {kind := "move", dx := delta.x, dy := delta.y}
+            net.send(peer, command)
+            free(command)
+            free(route)
+            waiting = true
+        end
+        await time.wait(0.005, unscaled = true)
+    end
+    assert(observed_charge and checked_bad and position == rules.relay())
+    net.disconnect(peer, reason = 19)
+    for not closed then
+        net.poll(socket)
+        assert(time.unscaled_elapsed() < 7)
+        await time.wait(0.005, unscaled = true)
+    end
+    print("relay client {mode} delivered")
+end
+
+await run()
+free(socket)

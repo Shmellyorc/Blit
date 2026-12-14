@@ -1,0 +1,74 @@
+#ifndef BLIT_TYPES_H
+#define BLIT_TYPES_H
+
+#include "source.h"
+
+typedef uint32_t Type;
+
+enum {
+    TYPE_INFER, TYPE_ANY, TYPE_NIL, TYPE_VOID, TYPE_BOOL, TYPE_STRING, TYPE_FN,
+    TYPE_NUMBER, TYPE_BYTE, TYPE_SHORT, TYPE_INT, TYPE_FLOAT, TYPE_ARRAY, TYPE_DICT,
+    TYPE_VEC2, TYPE_RECT, TYPE_COLOR, TYPE_SIGNAL, TYPE_RANDOM_GENERATOR, TYPE_FILE, TYPE_FILE_MODE, TYPE_ARCHIVE,
+    TYPE_DATE, TYPE_TIMER, TYPE_PLATFORM_ID, TYPE_ARCHITECTURE_ID, TYPE_ENUM, TYPE_IMAGE, TYPE_CANVAS, TYPE_CAMERA,
+    TYPE_FONT, TYPE_PHYSICS_WORLD, TYPE_PHYSICS_BODY, TYPE_PHYSICS_BODY_KIND,
+    TYPE_PHYSICS_JOINT, TYPE_PHYSICS_JOINT_KIND,
+    TYPE_SOUND, TYPE_VOICE, TYPE_ANIMATION, TYPE_ANIMATOR, TYPE_TWEEN, TYPE_TILEMAP, TYPE_PATH_GRID, TYPE_PARTICLE_EMITTER,
+    TYPE_UI_NODE, TYPE_SCENE, TYPE_NET_HOST, TYPE_NET_PEER, TYPE_SOCKET, TYPE_HTTP_REQUEST, TYPE_WEBSOCKET,
+    TYPE_BUILTIN_COUNT, TYPE_REFERENCE = TYPE_BUILTIN_COUNT,
+};
+
+typedef struct {
+    Text qualifier;
+    Text name;
+    Span span;
+} TypeReference;
+
+typedef struct {
+    Text name;
+    Type type;
+    size_t offset;
+} RecordField;
+
+typedef struct {
+    RecordField *fields;
+    size_t count;
+    size_t stride;
+} RecordShape;
+
+typedef struct {
+    const char *name;
+    Type kind;
+    Type key;
+    Type element;
+    TypeReference reference;
+    RecordShape *shape;
+    bool unresolved;
+} CompoundType;
+
+typedef struct {
+    Arena arena;
+    CompoundType *data;
+    size_t count;
+    size_t capacity;
+} Types;
+
+const char *type_name(Type type);
+const char *types_name(const Types *types, Type type);
+Type type_base(Type type);
+Type types_offset(Type type, uint32_t offset);
+bool types_known(const Types *types, Type type);
+bool types_valid(const Types *types, Type type);
+Type types_key(const Types *types, Type type);
+Type types_element(const Types *types, Type type);
+Type types_array(Types *types, Type element);
+Type types_dict(Types *types, Type key, Type element);
+Type types_enum(Types *types, Text name);
+Type types_record(Types *types, Text name, const RecordField *fields, size_t count);
+const RecordShape *types_shape(const Types *types, Type type);
+void types_finalize_records(Types *types, size_t first);
+Type types_reference(Types *types, TypeReference reference);
+const TypeReference *types_get_reference(const Types *types, Type type);
+bool types_clone(Types *destination, const Types *source);
+void types_destroy(Types *types);
+
+#endif

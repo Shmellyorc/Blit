@@ -1,0 +1,11107 @@
+#include "vm.h"
+#include "crash_report.h"
+#include "profiler.h"
+#include "string_value.h"
+#include "heap.h"
+#include "closure.h"
+#include "runtime_clock.h"
+#include "input.h"
+#include "game_clock.h"
+#include "blit_signal.h"
+#include "math_library.h"
+#include "game_value.h"
+#include "geometry.h"
+#include "noise.h"
+#include "easing.h"
+#include "paths.h"
+#include "binary.h"
+#include "json.h"
+#include "save.h"
+#include "compression.h"
+#include "archive.h"
+#include "vfs.h"
+#include "xpack.h"
+#include "date.h"
+#include "platform.h"
+#include "graphics.h"
+#include "draw_geometry.h"
+#include "image.h"
+#include "camera.h"
+#include "font_internal.h"
+#include "text_layout.h"
+#include "text_draw.h"
+#include "palette.h"
+#include "native_dialog.h"
+#include "physics.h"
+#include "audio.h"
+#include "tilemap.h"
+#include "tile_import.h"
+#include "pathfinding.h"
+#include "particles.h"
+#include "ui.h"
+#include "ui_input.h"
+#ifdef BLIT_ENABLE_LOCALE
+#include "localization.h"
+#endif
+
+#include <errno.h>
+#include <limits.h>
+#include <math.h>
+
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    Value value;
+    Type type;
+    bool bound;
+    uint64_t scope;
+    Cell *cell;
+} Slot;
+
+typedef struct {
+    const Module *module;
+    const Symbol *callbacks[SCENE_CALLBACK_COUNT];
+    Slot *globals;
+    ObjectHandle *connections;
+    size_t connection_count;
+    size_t connection_capacity;
+    uint64_t id;
+    int64_t layer;
+    bool active;
+    bool visible;
+    bool input_enabled;
+    bool entered;
+    bool was_active;
+    bool retiring;
+} Scene;
+
+typedef struct {
+    const Function *fn;
+    Scene *scene;
+    size_t base;
+    size_t iteration_base;
+    size_t scope_base;
+    uint64_t id;
+    uint32_t ip;
+    uint32_t destination;
+    Value self;
+} Frame;
+
+typedef struct {
+    int64_t next;
+    int64_t stop;
+    uint32_t token;
+    bool active;
+    uint64_t scope;
+} Iteration;
+
+typedef struct {
+    uint64_t id;
+    size_t iterators;
+    size_t defer_base;
+    uint32_t handler;
+    uint32_t destination;
+    bool catches;
+    bool cells;
+} Scope;
+
+typedef struct {
+    Scope *data;
+    size_t count;
+    size_t capacity;
+} Scopes;
+
+typedef struct {
+    Frame *data;
+    size_t count;
+    size_t capacity;
+} Frames;
+
+typedef struct {
+    DiagnosticFrame *data;
+    size_t count;
+} Trace;
+
+typedef struct {
+    Value callable;
+    size_t capture_base;
+    uint32_t operand;
+    uint32_t origin;
+    bool block;
+} Deferred;
+
+typedef struct {
+    Deferred *data;
+    size_t count;
+    size_t capacity;
+} Defers;
+
+typedef struct {
+    Diagnostic diag;
+    Value exception;
+    Trace trace;
+} Failure;
+
+typedef struct {
+    uint64_t self_ns;
+    uint64_t children_ns;
+    bool recorded;
+} ProfileCall;
+
+typedef struct {
+    Slot *registers;
+    size_t register_count;
+    size_t register_capacity;
+    ProfileCall *profile_calls;
+    size_t profile_capacity;
+    Iteration *iterations;
+    size_t iteration_count;
+    size_t iteration_capacity;
+    Frames frames;
+    Scopes scopes;
+    Defers defers;
+    Values captures;
+    Trace trace;
+    Trace origin;
+    Value exception;
+    Value result;
+    uint64_t result_frame;
+    uint64_t debug_id;
+    uint64_t wake;
+    int64_t wait_tick;
+    long double scaled_deadline;
+    ObjectHandle wait_signal;
+    DialogProcess *dialog;
+    NativeId dialog_operation;
+    uint32_t dialog_destination;
+    Diagnostic diag;
+    bool waiting;
+    bool scaled_wait;
+} Fiber;
+
+typedef struct {
+    Fiber **data;
+    size_t count;
+    size_t capacity;
+} Fibers;
+
+typedef struct {
+    ObjectHandle *data;
+    size_t count;
+    size_t capacity;
+} ActiveTimers;
+
+struct Vm {
+    const Program *program;
+    Program scene_program;
+    XPacks xpacks;
+    const VmOptions *options;
+    Slot *globals;
+    size_t globals_capacity;
+    uint8_t *module_states;
+    size_t module_capacity;
+    Scene **scenes;
+    size_t scene_count;
+    size_t scene_capacity;
+    bool scene_dispatch;
+    bool scene_sort;
+    bool scene_shutdown;
+    bool network_started;
+    bool internet_started;
+    WebRuntime *web;
+#ifdef BLIT_ENABLE_LOCALE
+    Localization localization;
+    ObjectHandle *localized_nodes;
+    size_t localized_count;
+    size_t localized_capacity;
+#endif
+    uint64_t last_frame;
+    uint64_t last_scope;
+    uint64_t last_debug_thread;
+    Fiber *profile_fiber;
+    size_t profile_depth;
+    uint64_t profile_started;
+    bool profile_timed;
+    Heap heap;
+    Vfs vfs;
+    HostProcesses host_processes;
+    Graphics *graphics;
+    Input *input;
+    ImageCache images;
+    FontStore fonts;
+    ObjectHandle active_camera;
+    RandomState random;
+    Fiber *fiber;
+    Fiber *foreground;
+    Fibers pending;
+    ActiveTimers timers;
+    unsigned startup_depth;
+    unsigned cleanup_depth;
+    unsigned dispatch_depth;
+    bool virtual_time;
+    bool exit_requested;
+    bool automatic_frames;
+    int exit_code;
+    uint64_t clock;
+    uint64_t last_present;
+    GameClock game_clock;
+    PhysicsSimulation physics;
+    AnimationSystem animations;
+    TweenSystem tweens;
+    ParticleSystem particles;
+    UiInteraction ui;
+    SoundCache sounds;
+    Audio *audio;
+    Frame test_origin;
+    Value test_callback;
+    bool test_running;
+    bool dispatching_physics;
+    bool dispatching_audio;
+    bool dispatching_animation;
+    bool dispatching_tweens;
+    FILE *output;
+    FILE *errors;
+};
+
+enum { MAX_CALL_DEPTH = 1024 };
+
+#define FRAME_NANOSECONDS UINT64_C(16666667)
+
+static const SignalInfo timer_finished = {.name = {"finished", 8}};
+static const ParameterInfo completion_reason = {.name = {"reason", 6}, .type = TYPE_STRING};
+static const SignalInfo audio_finished = {.name = {"finished", 8}, .parameters = &completion_reason, .count = 1};
+static const SignalInfo tween_finished_info = {.name = {"finished", 8}, .parameters = &completion_reason, .count = 1};
+static const ParameterInfo animation_event_parameters[] = {
+    {.name = {"tag", 3}, .type = TYPE_STRING}, {.name = {"frame", 5}, .type = TYPE_INT},
+};
+static const SignalInfo animation_event_info = {.name = {"event", 5}, .parameters = animation_event_parameters, .count = 2};
+static const SignalInfo animation_finished_info = {.name = {"finished", 8}};
+static const ParameterInfo ui_event_bool = {.name = {"value", 5}, .type = TYPE_BOOL};
+static const ParameterInfo ui_event_float = {.name = {"value", 5}, .type = TYPE_FLOAT};
+static const ParameterInfo ui_event_int = {.name = {"value", 5}, .type = TYPE_INT};
+static const ParameterInfo ui_event_text = {.name = {"text", 4}, .type = TYPE_STRING};
+static const SignalInfo ui_pressed_info = {.name = {"pressed", 7}};
+static const SignalInfo ui_focused_info = {.name = {"focused", 7}};
+static const SignalInfo ui_blurred_info = {.name = {"blurred", 7}};
+static const SignalInfo ui_toggle_info = {.name = {"changed", 7}, .parameters = &ui_event_bool, .count = 1};
+static const SignalInfo ui_range_info = {.name = {"changed", 7}, .parameters = &ui_event_float, .count = 1};
+static const SignalInfo ui_option_info = {.name = {"changed", 7}, .parameters = &ui_event_int, .count = 1};
+static const SignalInfo ui_edit_info = {.name = {"changed", 7}, .parameters = &ui_event_text, .count = 1};
+static const SignalInfo ui_submit_info = {.name = {"submitted", 9}, .parameters = &ui_event_text, .count = 1};
+
+static void run_deferred(Vm *vm, Frame frame, Deferred deferred);
+static bool execute_guarded(Vm *vm, size_t minimum_frames, size_t catch_floor, bool block);
+static bool spawn_function(Vm *vm, Frame caller, Value value, const Function *fn,
+                           CallSite site, uint32_t destination, const Value *captured);
+static bool invoke_signal(Vm *vm, Frame caller, BoundSignalMethod method, CallSite site,
+                          uint32_t destination, const Value *captured);
+static Cell *frame_capture(const Frame *frame, uint32_t index);
+static bool own_image(Vm *vm, const Frame *frame, Image *image, Value *result);
+static bool valid_utf8(Text text);
+static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value node, Value member, Value *result);
+static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result);
+static bool dispatch_native_signal(Vm *vm, Fiber *origin, Frame caller, ObjectHandle handle, CallSite site,
+                                    const Value *arguments);
+static Failure dispose_fiber(Vm *vm, Fiber *fiber);
+static void discard_failure(Failure failure);
+static void record_fiber_origin(Fiber *child, const Fiber *parent);
+static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t destination,
+                   const Value *captured, bool awaited);
+static bool native_scene(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result);
+static bool native_xpack(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result);
+static bool scene_phase(Vm *vm, Frame caller, Lifecycle role, double seconds);
+
+static Scene *find_scene(const Vm *vm, uint64_t id)
+{
+    for (size_t i = 0; id && i < vm->scene_count; ++i) {
+        if (vm->scenes[i] && vm->scenes[i]->id == id) {
+            return vm->scenes[i];
+        }
+    }
+    return NULL;
+}
+
+static bool scene_input_enabled(const Frame *frame)
+{
+    return !frame->scene || frame->scene->input_enabled;
+}
+
+static Slot *global_slot(Vm *vm, const Frame *frame, uint32_t index, uint64_t *owner)
+{
+    const Scene *scene = frame->scene;
+    if (scene && index >= scene->module->global_first &&
+        index - scene->module->global_first < scene->module->global_count) {
+        *owner = scene->id;
+        return &scene->globals[index - scene->module->global_first];
+    }
+    *owner = 0;
+    return &vm->globals[index];
+}
+
+static bool vm_error(Vm *vm, const Frame *frame, Span span, const char *code, const char *format, ...)
+{
+    char message[512];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(message, sizeof message, format, args);
+    va_end(args);
+    diagnostic_set(&vm->fiber->diag, frame ? &frame->fn->module->source : NULL, span, code, "%s", message);
+    return false;
+}
+
+static Span active_span(const Frame *frame)
+{
+    return frame->ip ? frame->fn->spans.data[frame->ip - 1] : frame->fn->span;
+}
+
+static DiagnosticFrame describe_frame(const Frame *frame, bool async_origin)
+{
+    return (DiagnosticFrame){&frame->fn->module->source, active_span(frame), frame->fn->name, async_origin};
+}
+
+static bool runtime_error(Vm *vm, const Frame *frame, const char *message)
+{
+    return vm_error(vm, frame, active_span(frame), "BL5001", "%s", message);
+}
+
+static bool raise_string(Vm *vm, const Frame *frame, Value message)
+{
+    if (value_type(message) != TYPE_STRING) {
+        return runtime_error(vm, frame, "throw requires a string");
+    }
+    value_retain(message);
+    value_release(vm->fiber->exception);
+    vm->fiber->exception = message;
+    Text text = value_string_text(message);
+    int length = text.length < 496 ? (int)text.length : 496;
+    return vm_error(vm, frame, active_span(frame), "BL5001", "%.*s", length, text.data);
+}
+
+static bool check_heap(Vm *vm, const Frame *frame, Span span, HeapStatus status)
+{
+    if (status == HEAP_OK) {
+        return true;
+    }
+    vm_error(vm, frame, span, status == HEAP_NO_MEMORY ? "BL0001" : "BL5001", "%s",
+             heap_status_message(status));
+    if (status == HEAP_STALE) {
+        heap_note_stale(&vm->heap, &vm->fiber->diag);
+        vm->fiber->diag.help = "Keep the owner alive until access through its borrows has finished.";
+    }
+    return false;
+}
+
+static Slot *get_register(Vm *vm, const Frame *frame, uint32_t index)
+{
+    return &vm->fiber->registers[frame->base + index];
+}
+
+static Scope *active_scope(Vm *vm)
+{
+    return &vm->fiber->scopes.data[vm->fiber->scopes.count - 1];
+}
+
+static void save_trace(Vm *vm)
+{
+    if (vm->fiber->trace.data || !vm->fiber->frames.count) {
+        return;
+    }
+    size_t outer = vm->fiber->origin.count;
+    size_t inner = vm->fiber->frames.count;
+    vm->fiber->trace.data = malloc((outer + inner) * sizeof *vm->fiber->trace.data);
+    if (vm->fiber->trace.data) {
+        if (outer) {
+            memcpy(vm->fiber->trace.data, vm->fiber->origin.data, outer * sizeof *vm->fiber->trace.data);
+        }
+        for (size_t i = 0; i < inner; ++i) {
+            vm->fiber->trace.data[outer + i] = describe_frame(&vm->fiber->frames.data[i], false);
+        }
+        vm->fiber->trace.count = outer + inner;
+    }
+}
+
+static Failure take_failure(Vm *vm)
+{
+    Failure failure = {vm->fiber->diag, vm->fiber->exception, vm->fiber->trace};
+    vm->fiber->diag = (Diagnostic){0};
+    vm->fiber->exception = (Value){.kind = VALUE_VOID};
+    vm->fiber->trace = (Trace){0};
+    return failure;
+}
+
+static void restore_failure(Vm *vm, Failure failure)
+{
+    value_release(vm->fiber->exception);
+    free(vm->fiber->trace.data);
+    vm->fiber->diag = failure.diag;
+    vm->fiber->exception = failure.exception;
+    vm->fiber->trace = failure.trace;
+}
+
+static Value read_value(Vm *vm, const Frame *frame, uint32_t index)
+{
+    const Slot *slot = get_register(vm, frame, index);
+    return slot->cell ? slot->cell->value : slot->value;
+}
+
+static void release_slot(Slot *slot)
+{
+    if (slot->cell) {
+        cell_close(slot->cell);
+        cell_release(slot->cell);
+    } else {
+        value_release(slot->value);
+    }
+}
+
+static void write_value(Vm *vm, const Frame *frame, uint32_t index, Value value)
+{
+    Slot *slot = get_register(vm, frame, index);
+    value_retain(value);
+    release_slot(slot);
+    *slot = (Slot){.value = value};
+}
+
+static bool store_cell(Vm *vm, const Frame *frame, Span span, Cell *cell, Value value)
+{
+    if (!check_heap(vm, frame, span, heap_check(&vm->heap, value))) {
+        return false;
+    }
+    Value cast;
+    const char *failure = heap_coerce(&vm->heap, value, cell->type, &cast);
+    if (failure) {
+        return vm_error(vm, frame, span, "BL5001", "expected %s, got %s: %s",
+                        types_name(&vm->heap.types, cell->type), type_name(value_type(value)), failure);
+    }
+    failure = cell_check_assignment(cell, cast);
+    if (failure) {
+        return vm_error(vm, frame, span, "BL5001", "%s", failure);
+    }
+    if (cell->open) {
+        if (!check_heap(vm, frame, span, heap_bind(&vm->heap, cell->location, cell->value, cast, &cast))) {
+            return false;
+        }
+    } else {
+        cast = heap_borrow(cast);
+    }
+    value_retain(cast);
+    value_release(cell->value);
+    cell->value = cast;
+    return true;
+}
+
+static bool initialize_slot(Vm *vm, const Frame *frame, Span span, Slot *slot, Type type, Value value,
+                            const RootLocation *location)
+{
+    if (value.kind == VALUE_PENDING) {
+        return vm_error(vm, frame, span, "BL5001", "await a function to use its suspended result");
+    }
+    if (type == TYPE_INFER) {
+        if (!check_heap(vm, frame, span, heap_value_type(&vm->heap, value, &type))) {
+            return false;
+        }
+        if (type == TYPE_VOID) {
+            return vm_error(vm, frame, span, "BL5001", "cannot infer a value type from void");
+        }
+    }
+    Value cast;
+    const char *failure = heap_coerce(&vm->heap, value, type, &cast);
+    if (failure) {
+        if (!check_heap(vm, frame, span, heap_check(&vm->heap, value))) {
+            return false;
+        }
+        Type actual = value_type(value);
+        heap_value_type(&vm->heap, value, &actual);
+        return vm_error(vm, frame, span, "BL5001", "expected %s, got %s: %s",
+                        types_name(&vm->heap.types, type), types_name(&vm->heap.types, actual), failure);
+    }
+    if (location && !check_heap(vm, frame, span,
+                                heap_bind(&vm->heap, *location, slot->value, cast, &cast))) {
+        return false;
+    }
+    value_retain(cast);
+    value_release(slot->value);
+    const Scope *scope = vm->fiber->scopes.count ? active_scope(vm) : NULL;
+    *slot = (Slot){.value = cast, .type = type, .bound = true,
+                   .scope = location ? location->scope : scope ? scope->id : 0};
+    return true;
+}
+
+static void profile_switch(Vm *vm, Fiber *fiber, size_t depth)
+{
+    if (vm->profile_fiber == fiber && vm->profile_depth == depth) {
+        return;
+    }
+    uint64_t now = 0;
+    bool timed = profiler_cpu(vm->options->profile, &now);
+    if (timed && vm->profile_timed && now >= vm->profile_started) {
+        vm->profile_fiber->profile_calls[vm->profile_depth - 1].self_ns += now - vm->profile_started;
+    }
+    vm->profile_fiber = fiber;
+    vm->profile_depth = depth;
+    vm->profile_started = now;
+    vm->profile_timed = timed && fiber && depth && depth <= fiber->profile_capacity &&
+                        fiber->profile_calls[depth - 1].recorded;
+}
+
+static void profile_push(Vm *vm, const Function *fn)
+{
+    Fiber *fiber = vm->fiber;
+    size_t count = fiber->frames.count;
+    Profiler *profile = vm->options->profile;
+    size_t previous = fiber->profile_capacity;
+    if (!reserve(&fiber->profile_calls, &fiber->profile_capacity, count, sizeof *fiber->profile_calls)) {
+        profile->complete = false;
+        return;
+    }
+    if (fiber->profile_capacity > previous) {
+        memset(fiber->profile_calls + previous, 0,
+               (fiber->profile_capacity - previous) * sizeof *fiber->profile_calls);
+    }
+    fiber->profile_calls[count - 1] = (ProfileCall){.recorded = profiler_enter(profile, fn)};
+}
+
+static void profile_pop(Vm *vm, const Frame *frame)
+{
+    Fiber *fiber = vm->fiber;
+    size_t depth = fiber->frames.count;
+    if (vm->profile_fiber == fiber && vm->profile_depth == depth) {
+        profile_switch(vm, NULL, 0);
+    }
+    if (depth <= fiber->profile_capacity) {
+        ProfileCall call = fiber->profile_calls[depth - 1];
+        if (call.recorded) {
+            profiler_leave(vm->options->profile, frame->fn->index, call.self_ns, call.children_ns);
+            if (depth > 1 && fiber->profile_calls[depth - 2].recorded) {
+                fiber->profile_calls[depth - 2].children_ns += call.self_ns + call.children_ns;
+            }
+        }
+    }
+}
+
+static bool push_frame(Vm *vm, const Function *fn, uint32_t destination, const Frame *caller)
+{
+    Span span = caller ? active_span(caller) : fn->span;
+    if (vm->fiber->frames.count >= MAX_CALL_DEPTH) {
+        return vm_error(vm, caller, span, "BL5001", "call depth exceeds %d frames", MAX_CALL_DEPTH);
+    }
+    if (vm->last_frame == UINT64_MAX) {
+        return vm_error(vm, caller, span, "BL5001", "frame identity limit exceeded");
+    }
+    if (fn->register_count > SIZE_MAX - vm->fiber->register_count ||
+        fn->iterations.count > SIZE_MAX - vm->fiber->iteration_count) {
+        return vm_error(vm, caller, span, "BL0001", "frame storage size overflow");
+    }
+    size_t required = vm->fiber->register_count + fn->register_count;
+    size_t iterations = vm->fiber->iteration_count + fn->iterations.count;
+    Frame frame = {.fn = fn, .scene = caller ? caller->scene : NULL,
+                   .base = vm->fiber->register_count, .iteration_base = vm->fiber->iteration_count,
+                   .scope_base = vm->fiber->scopes.count, .id = ++vm->last_frame,
+                   .destination = destination};
+    if (vm->last_scope == UINT64_MAX || vm->fiber->scopes.count == SIZE_MAX) {
+        return vm_error(vm, caller, span, "BL5001", "scope identity limit exceeded");
+    }
+    if (!reserve(&vm->fiber->registers, &vm->fiber->register_capacity, required, sizeof *vm->fiber->registers) ||
+        !reserve(&vm->fiber->iterations, &vm->fiber->iteration_capacity, iterations, sizeof *vm->fiber->iterations) ||
+        !reserve(&vm->fiber->scopes.data, &vm->fiber->scopes.capacity, vm->fiber->scopes.count + 1, sizeof *vm->fiber->scopes.data) ||
+        !VECTOR_PUSH(&vm->fiber->frames, frame)) {
+        return vm_error(vm, caller, span, "BL0001", "out of memory");
+    }
+    if (fn->register_count) {
+        memset(vm->fiber->registers + vm->fiber->register_count, 0, (size_t)fn->register_count * sizeof(Slot));
+    }
+    if (fn->iterations.count) {
+        memset(vm->fiber->iterations + vm->fiber->iteration_count, 0, fn->iterations.count * sizeof *vm->fiber->iterations);
+    }
+    vm->fiber->register_count = required;
+    vm->fiber->iteration_count = iterations;
+    vm->fiber->scopes.data[vm->fiber->scopes.count++] = (Scope){.id = ++vm->last_scope, .defer_base = vm->fiber->defers.count};
+    if (vm->options->debugger && !vm->fiber->debug_id) {
+        vm->fiber->debug_id = ++vm->last_debug_thread;
+    }
+    if (vm->options->profile) {
+        profile_push(vm, fn);
+    }
+    return true;
+}
+
+static bool push_scope(Vm *vm, const Frame *frame)
+{
+    if (vm->last_scope == UINT64_MAX) {
+        return runtime_error(vm, frame, "scope identity limit exceeded");
+    }
+    Scope scope = {.id = ++vm->last_scope, .defer_base = vm->fiber->defers.count};
+    return VECTOR_PUSH(&vm->fiber->scopes, scope) ||
+        vm_error(vm, frame, active_span(frame), "BL0001", "out of memory");
+}
+
+static bool pop_scope(Vm *vm, Frame frame, bool unwinding)
+{
+    Scope scope = *active_scope(vm);
+    if (scope.iterators) {
+        for (size_t i = frame.iteration_base; i < vm->fiber->iteration_count; ++i) {
+            Iteration *iterator = &vm->fiber->iterations[i];
+            if (iterator->scope == scope.id) {
+                if (iterator->token) {
+                    heap_iterator_close(&vm->heap, iterator->token);
+                }
+                *iterator = (Iteration){0};
+            }
+        }
+        active_scope(vm)->iterators = 0;
+    }
+    if (vm->fiber->defers.count > scope.defer_base) {
+        Failure first = take_failure(vm);
+        while (vm->fiber->defers.count > scope.defer_base) {
+            run_deferred(vm, frame, vm->fiber->defers.data[--vm->fiber->defers.count]);
+            if (vm->fiber->diag.code) {
+                if (!first.diag.code) {
+                    first = take_failure(vm);
+                } else {
+                    restore_failure(vm, (Failure){0});
+                }
+            }
+        }
+        restore_failure(vm, first);
+    }
+    if (!unwinding && vm->fiber->diag.code && scope.catches) {
+        return false;
+    }
+    if (scope.cells) {
+        for (uint32_t i = 0; i < frame.fn->register_count; ++i) {
+            Cell *cell = get_register(vm, &frame, i)->cell;
+            if (cell && cell->location.scope == scope.id) {
+                cell_close(cell);
+            }
+        }
+    }
+    if (unwinding || vm->fiber->diag.code) {
+        if (vm->heap.debug) {
+            vm->heap.current_site = (AllocationSite){&frame.fn->module->source, active_span(&frame)};
+        }
+        heap_unwind_scope(&vm->heap, scope.id);
+    }
+    --vm->fiber->scopes.count;
+    return !vm->fiber->diag.code;
+}
+
+static void pop_frame(Vm *vm, bool unwinding)
+{
+    Frame frame = vm->fiber->frames.data[vm->fiber->frames.count - 1];
+    while (vm->fiber->scopes.count > frame.scope_base) {
+        pop_scope(vm, frame, unwinding);
+    }
+    vm->fiber->iteration_count = frame.iteration_base;
+    if (unwinding) {
+        heap_unwind(&vm->heap, frame.id);
+    }
+    for (size_t i = frame.base; i < vm->fiber->register_count; ++i) {
+        release_slot(&vm->fiber->registers[i]);
+    }
+    value_release(frame.self);
+    vm->fiber->register_count = frame.base;
+    if (vm->options->profile) {
+        profile_pop(vm, &frame);
+    }
+    --vm->fiber->frames.count;
+}
+
+static bool bind_arguments(Vm *vm, const Frame *caller, CallSite site, const ParameterInfo *params,
+                           uint32_t minimum, uint32_t maximum, Slot *destination, bool borrow,
+                           const Value *captured)
+{
+    if (site.count < minimum || site.count > maximum) {
+        return runtime_error(vm, caller, "wrong number of arguments");
+    }
+    uint32_t positional = 0;
+    for (uint32_t i = 0; i < site.count; ++i) {
+        CallArgument arg = site.arguments[i];
+        uint32_t index;
+        if (arg.name.length) {
+            for (index = 0; index < maximum; ++index) {
+                if (text_equal(params[index].name, arg.name)) {
+                    break;
+                }
+            }
+            if (index == maximum) {
+                return vm_error(vm, caller, arg.span, "BL5001", "unknown argument '%.*s'",
+                                (int)arg.name.length, arg.name.data);
+            }
+        } else {
+            index = positional++;
+        }
+        if (destination[index].bound) {
+            return vm_error(vm, caller, arg.span, "BL5001", "argument '%.*s' already supplied",
+                            (int)params[index].name.length, params[index].name.data);
+        }
+        Value argument = captured ? captured[i] : read_value(vm, caller, arg.reg);
+        if (!initialize_slot(vm, caller, arg.span, &destination[index], params[index].type,
+                             borrow ? heap_borrow(argument) : argument, NULL)) {
+            return false;
+        }
+    }
+    for (uint32_t i = 0; i < minimum; ++i) {
+        if (!destination[i].bound) {
+            return vm_error(vm, caller, active_span(caller), "BL5001", "missing argument '%.*s'",
+                            (int)params[i].name.length, params[i].name.data);
+        }
+    }
+    return true;
+}
+
+static bool native_print(Vm *vm, const Frame *caller, CallSite site, const Value *captured)
+{
+    for (uint32_t i = 0; i < site.count; ++i) {
+        CallArgument arg = site.arguments[i];
+        if (arg.name.length) {
+            return vm_error(vm, caller, arg.span, "BL5001", "print accepts positional arguments only");
+        }
+        Value value = captured ? captured[i] : read_value(vm, caller, arg.reg);
+        if (value.kind == VALUE_VOID) {
+            return vm_error(vm, caller, arg.span, "BL5001", "cannot print void");
+        }
+        if (value.kind == VALUE_PENDING) {
+            return vm_error(vm, caller, arg.span, "BL5001", "await a function to use its suspended result");
+        }
+        if (!check_heap(vm, caller, arg.span, heap_check(&vm->heap, value))) {
+            return false;
+        }
+    }
+    const VmDebugger *debugger = vm->options->debugger;
+    if (debugger && debugger->output) {
+        StringBuilder output = {0};
+        bool ok = true;
+        for (uint32_t i = 0; ok && i < site.count; ++i) {
+            Value value = captured ? captured[i] : read_value(vm, caller, site.arguments[i].reg);
+            char buffer[VALUE_FORMAT_CAPACITY];
+            ok = (!i || string_builder_append(&output, text_from_cstr(" "))) &&
+                 string_builder_append(&output, value_format(value, buffer));
+        }
+        if (ok && string_builder_append(&output, text_from_cstr("\n"))) {
+            ok = debugger->output(debugger->context, string_text(output.string));
+        } else {
+            ok = false;
+        }
+        string_builder_destroy(&output);
+        return ok || runtime_error(vm, caller, "failed to write debugger output");
+    }
+    for (uint32_t i = 0; i < site.count; ++i) {
+        Value value = captured ? captured[i] : read_value(vm, caller, site.arguments[i].reg);
+        if ((i && fputc(' ', vm->output) == EOF) ||
+            !value_print(vm->output, value)) {
+            return runtime_error(vm, caller, "failed to write script output");
+        }
+    }
+    return fputc('\n', vm->output) != EOF ||
+        runtime_error(vm, caller, "failed to write script output");
+}
+
+static bool array_index(Value value, size_t *result)
+{
+    int64_t integer;
+    if (!value_as_integer(value, &integer) || integer < 0 || (uint64_t)integer > SIZE_MAX) {
+        return false;
+    }
+    *result = (size_t)integer;
+    return true;
+}
+
+static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, Value *result)
+{
+    Span span = active_span(frame);
+    if (value.kind == VALUE_ARRAY) {
+        size_t position;
+        if (!array_index(index, &position)) {
+            return runtime_error(vm, frame, "array index must be a nonnegative exact integer");
+        }
+        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, value, position, result))) {
+            return false;
+        }
+        value_retain(*result);
+        return true;
+    }
+    if (value.kind == VALUE_DICT) {
+        if (!check_heap(vm, frame, span, heap_dict_get(&vm->heap, value, index, result))) {
+            return false;
+        }
+        value_retain(*result);
+        return true;
+    }
+    if (value.kind == VALUE_SIGNAL) {
+        if (!heap_signal(&vm->heap, value.as.object.handle)) {
+            return runtime_error(vm, frame, "signal was destroyed");
+        }
+        if (value_type(index) != TYPE_STRING) {
+            return runtime_error(vm, frame, "signal methods require a string name");
+        }
+        Text name = value_string_text(index);
+        SignalMethod method;
+        if (text_equal(name, text_from_cstr("connect"))) {
+            method = SIGNAL_CONNECT;
+        } else if (text_equal(name, text_from_cstr("disconnect"))) {
+            method = SIGNAL_DISCONNECT;
+        } else if (text_equal(name, text_from_cstr("emit"))) {
+            method = SIGNAL_EMIT;
+        } else {
+            return runtime_error(vm, frame, "unknown signal method");
+        }
+        *result = (Value){VALUE_SIGNAL_METHOD, {.signal_method = {value.as.object.handle, method}}};
+        return true;
+    }
+    if (value.kind == VALUE_RANDOM_GENERATOR) {
+        if (!heap_generator(&vm->heap, value.as.object.handle)) {
+            return runtime_error(vm, frame, "random generator was destroyed");
+        }
+        if (value_type(index) != TYPE_STRING) {
+            return runtime_error(vm, frame, "random generator methods require a string name");
+        }
+        Text name = value_string_text(index);
+        for (uint32_t id = NATIVE_RANDOM_SEED; id <= NATIVE_RANDOM_SHUFFLE; ++id) {
+            if (text_equal(name, natives[id].name)) {
+                *result = (Value){VALUE_RANDOM_METHOD, {.random_method = {value.as.object.handle, id}}};
+                return true;
+            }
+        }
+        return runtime_error(vm, frame, "unknown random generator method");
+    }
+    if (game_value_type(value_type(value))) {
+        if (value_type(index) != TYPE_STRING) {
+            return runtime_error(vm, frame, "game value members require a string name");
+        }
+        const char *failure = game_member(value, value_string_text(index), result);
+        return !failure || runtime_error(vm, frame, failure);
+    }
+    if (value.kind == VALUE_DATE) {
+        int64_t component;
+        if (value_type(index) != TYPE_STRING || !date_component(value.as.date, value_string_text(index), &component)) {
+            return runtime_error(vm, frame, "unknown date component");
+        }
+        *result = value_integer(component);
+        return true;
+    }
+    if (value.kind == VALUE_TIMER) {
+        TimerState *timer = heap_timer(&vm->heap, value.as.object.handle);
+        if (!timer) {
+            return runtime_error(vm, frame, "timer was destroyed");
+        }
+        TimerMember member;
+        if (value_type(index) != TYPE_STRING || !native_timer_member(value_string_text(index), &member)) {
+            return runtime_error(vm, frame, "unknown timer property");
+        }
+        switch (member) {
+        case TIMER_FINISHED: *result = (Value){VALUE_SIGNAL, {.object = {.handle = timer->finished}}}; break;
+        case TIMER_DURATION: *result = (Value){VALUE_FLOAT, {.decimal = (double)timer->period / 1.0e9}}; break;
+        case TIMER_RUNNING: *result = value_bool(timer->running); break;
+        case TIMER_REPEAT: *result = value_bool(timer->repeating); break;
+        case TIMER_UNSCALED: *result = value_bool(!timer->scaled); break;
+        }
+        return true;
+    }
+    if (value.kind == VALUE_UI_NODE) {
+        return native_ui_signal_member(vm, frame, value, index, result);
+    }
+    if (value_type(value) != TYPE_STRING) {
+        return runtime_error(vm, frame, "indexing requires a collection or string");
+    }
+    bool allocation_failed;
+    const char *failure = string_index(value, index, result, &allocation_failed);
+    return !failure || vm_error(vm, frame, span, allocation_failed ? "BL0001" : "BL5001", "%s", failure);
+}
+
+static bool set_index(Vm *vm, const Frame *frame, Value collection, Value index, Value value)
+{
+    Span span = active_span(frame);
+    if (collection.kind == VALUE_DICT) {
+        return check_heap(vm, frame, span, heap_dict_set(&vm->heap, collection, index, value, TYPE_ANY));
+    }
+    size_t position;
+    if (!array_index(index, &position)) {
+        return runtime_error(vm, frame, "array index must be a nonnegative exact integer");
+    }
+    return check_heap(vm, frame, span, heap_array_set(&vm->heap, collection, position, value));
+}
+
+static bool write_path(Vm *vm, const Frame *frame, WritePath path, Value value)
+{
+    Span span = active_span(frame);
+    for (uint32_t i = path.count; i; --i) {
+        WriteStep step = path.steps[i - 1];
+        Value receiver = read_value(vm, frame, step.receiver);
+        if (step.offset) {
+            return check_heap(vm, frame, span, heap_record_set(&vm->heap, receiver, step.key, value));
+        }
+        Value key = read_value(vm, frame, step.key);
+        if (receiver.kind == VALUE_ARRAY || receiver.kind == VALUE_DICT) {
+            return set_index(vm, frame, receiver, key, value);
+        }
+        if (!game_value_type(value_type(receiver)) || value_type(key) != TYPE_STRING) {
+            return runtime_error(vm, frame, "assignment requires a collection or game value member");
+        }
+        const char *failure = game_member_set(receiver, value_string_text(key), value, &value);
+        if (failure) {
+            return runtime_error(vm, frame, failure);
+        }
+    }
+    if (path.constant || path.target == WRITE_TEMPORARY) {
+        return runtime_error(vm, frame, path.constant ? "cannot change a constant game value" :
+                                                       "game value assignment requires a writable binding");
+    }
+    if (path.target == WRITE_CAPTURE) {
+        Cell *cell = frame_capture(frame, path.slot);
+        return cell ? store_cell(vm, frame, span, cell, value) :
+                      runtime_error(vm, frame, "invalid closure capture");
+    }
+    uint64_t owner = frame->id;
+    Slot *slot = path.target == WRITE_GLOBAL ? global_slot(vm, frame, path.slot, &owner) :
+                                               get_register(vm, frame, path.slot);
+    if (!slot->bound) {
+        return runtime_error(vm, frame, "cannot assign through an unbound variable");
+    }
+    if (slot->cell) {
+        return store_cell(vm, frame, span, slot->cell, value);
+    }
+    RootLocation location = {.frame = owner, .slot = path.slot, .scope = slot->scope};
+    return initialize_slot(vm, frame, span, slot, slot->type, value, &location);
+}
+
+static bool native_remove(Vm *vm, const Frame *frame, const Slot *args, Value *result)
+{
+    if (args[1].bound == args[2].bound) {
+        return runtime_error(vm, frame, "remove requires an index or a value");
+    }
+    Value array = args[0].value;
+    Span span = active_span(frame);
+    if (array.kind == VALUE_DICT) {
+        if (!args[1].bound) {
+            return runtime_error(vm, frame, "dictionary removal requires a key");
+        }
+        return check_heap(vm, frame, span,
+                          heap_dict_remove(&vm->heap, array, args[1].value, frame->id, result));
+    }
+    size_t position;
+    if (args[2].bound || value_is_managed(args[1].value)) {
+        Value target = args[2].bound ? args[2].value : args[1].value;
+        if (!check_heap(vm, frame, span, heap_array_find(&vm->heap, array, target, true, &position))) {
+            return false;
+        }
+        if (position == SIZE_MAX) {
+            *result = (Value){.kind = VALUE_NIL};
+            return true;
+        }
+    } else if (!array_index(args[1].value, &position)) {
+        return runtime_error(vm, frame, "array index must be a nonnegative exact integer");
+    }
+    return check_heap(vm, frame, span, heap_array_remove(&vm->heap, array, position, frame->id, result));
+}
+
+static bool scheduler_now(Vm *vm, uint64_t *now)
+{
+    if (vm->virtual_time) {
+        *now = vm->clock;
+    } else if (!runtime_clock_now(now)) {
+        return false;
+    }
+    return game_clock_observe(&vm->game_clock, *now);
+}
+
+static bool schedule_wait(Vm *vm, const Frame *frame, uint64_t duration, bool scaled)
+{
+    if (vm->cleanup_depth) {
+        return runtime_error(vm, frame, "deferred code cannot await");
+    }
+    uint64_t now;
+    if (!scheduler_now(vm, &now) || (!scaled && now > UINT64_MAX - duration)) {
+        return runtime_error(vm, frame, "wait deadline is outside the scheduler clock range");
+    }
+    Fiber *fiber = vm->fiber;
+    fiber->wait_signal = (ObjectHandle){0};
+    fiber->scaled_wait = scaled;
+    if (scaled) {
+        fiber->scaled_deadline = vm->game_clock.elapsed + duration;
+        if (!isfinite(fiber->scaled_deadline)) {
+            return runtime_error(vm, frame, "wait deadline is outside the scheduler clock range");
+        }
+    } else {
+        fiber->wake = now + duration;
+    }
+    fiber->waiting = true;
+    return true;
+}
+
+static bool schedule_frame(Vm *vm, const Frame *frame)
+{
+    if (!vm->automatic_frames) {
+        return schedule_wait(vm, frame, FRAME_NANOSECONDS, false);
+    }
+    if (vm->game_clock.ticks == INT64_MAX) {
+        return runtime_error(vm, frame, "frame count exceeds the scheduler clock range");
+    }
+    vm->fiber->waiting = true;
+    vm->fiber->scaled_wait = false;
+    vm->fiber->wake = 0;
+    vm->fiber->wait_tick = vm->game_clock.ticks + 1;
+    return true;
+}
+
+enum { DIALOG_POLL_NANOSECONDS = 10000000 };
+
+static bool valid_dialog_text(Text text, size_t limit)
+{
+    return text.length <= limit && (!text.length || (!memchr(text.data, '\0', text.length) && valid_utf8(text)));
+}
+
+static bool native_dialog(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, bool awaited)
+{
+    const char *name = natives[operation].name.data;
+    Span span = active_span(frame);
+    if (!awaited || vm->virtual_time) {
+        return vm_error(vm, frame, span, "BL5001", "system.%s requires %s", name,
+                        awaited ? "a real desktop session and clock" : "await");
+    }
+    static const char *const titles[] = {"Open file", "Save file", "Choose folder", "Message", "Confirm"};
+    DialogKind kind = (DialogKind)(operation - NATIVE_SYSTEM_OPEN_FILE);
+    DialogOptions options = {.kind = kind, .title = text_from_cstr(titles[kind])};
+    if (kind <= DIALOG_OPEN_FOLDER) {
+        if (args[0].bound) {
+            options.title = value_string_text(args[0].value);
+        }
+        if (args[1].bound) {
+            options.body = value_string_text(args[1].value);
+        }
+        if (kind != DIALOG_OPEN_FOLDER && args[2].bound) {
+            options.filter = value_string_text(args[2].value);
+            options.pattern = args[3].bound ? value_string_text(args[3].value) : text_from_cstr("*");
+        } else if (kind != DIALOG_OPEN_FOLDER && args[3].bound) {
+            return vm_error(vm, frame, span, "BL5001", "system.%s requires a filter name with a pattern", name);
+        }
+    } else {
+        options.body = value_string_text(args[0].value);
+        if (args[1].bound) {
+            options.title = value_string_text(args[1].value);
+        }
+    }
+    if (!valid_dialog_text(options.title, 1024) || !valid_dialog_text(options.body, 16384) ||
+        !valid_dialog_text(options.filter, 255) || !valid_dialog_text(options.pattern, 1024)) {
+        return vm_error(vm, frame, span, "BL5001", "system.%s arguments exceed the text limit or contain invalid UTF-8 or zero bytes", name);
+    }
+    DialogProcess *dialog;
+    char error[256];
+    if (!dialog_start(&options, &dialog, error, sizeof error)) {
+        return vm_error(vm, frame, span, "BL5001", "system.%s: %s", name, error);
+    }
+    if (!schedule_wait(vm, frame, DIALOG_POLL_NANOSECONDS, false)) {
+        dialog_destroy(dialog);
+        return false;
+    }
+    vm->fiber->dialog = dialog;
+    vm->fiber->dialog_operation = operation;
+    return true;
+}
+
+static bool native_create(Vm *vm, const Frame *frame, const Slot *args, Value *result)
+{
+    Text kind = value_string_text(args[0].value);
+    size_t size = 0;
+    if (args[1].bound && !array_index(args[1].value, &size)) {
+        return runtime_error(vm, frame, "collection size must be a nonnegative exact integer");
+    }
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status;
+    if (text_equal(kind, text_from_cstr("array"))) {
+        status = heap_make_array(&vm->heap, TYPE_ANY, 0, frame->id, site, result);
+        if (status == HEAP_OK) {
+            status = heap_array_reserve(&vm->heap, *result, size);
+            if (status != HEAP_OK) {
+                heap_free(&vm->heap, *result);
+            }
+        }
+    } else if (text_equal(kind, text_from_cstr("dict"))) {
+        status = heap_make_dict(&vm->heap, TYPE_ANY, TYPE_ANY, false, frame->id, site, result);
+        if (status == HEAP_OK) {
+            status = heap_dict_reserve(&vm->heap, *result, size);
+            if (status != HEAP_OK) {
+                heap_free(&vm->heap, *result);
+            }
+        }
+    } else {
+        Type element = TYPE_INFER;
+        if (kind.length > 7 && memcmp(kind.data, "array[", 6) == 0 &&
+            kind.data[kind.length - 1] == ']') {
+            Text name = {kind.data + 6, kind.length - 7};
+            for (Type type = TYPE_BYTE; type <= TYPE_FLOAT; ++type) {
+                if (text_equal(name, text_from_cstr(type_name(type)))) {
+                    element = type;
+                    break;
+                }
+            }
+        }
+        if (element == TYPE_INFER) {
+            return runtime_error(vm, frame, "create requires array, dict, or a packed numeric array type");
+        }
+        status = heap_make_array(&vm->heap, element, size, frame->id, site, result);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_random(Vm *vm, const Frame *frame, NativeId operation, const Slot *args,
+                          RandomState *state, Value *result)
+{
+    Span span = active_span(frame);
+    switch (operation) {
+    case NATIVE_RANDOM_SEED:
+        *state = random_seed((uint64_t)args[0].value.as.integer);
+        return true;
+    case NATIVE_RANDOM_INT: {
+        int64_t minimum = args[0].value.as.integer, maximum = args[1].value.as.integer;
+        if (minimum > maximum) {
+            return runtime_error(vm, frame, "random.int requires minimum <= maximum");
+        }
+        *result = value_integer(random_integer(state, minimum, maximum));
+        return true;
+    }
+    case NATIVE_RANDOM_FLOAT: {
+        if (args[0].bound != args[1].bound) {
+            return runtime_error(vm, frame, "random.float needs both bounds or neither");
+        }
+        double minimum = args[0].bound ? args[0].value.as.decimal : 0.0;
+        double maximum = args[1].bound ? args[1].value.as.decimal : 1.0;
+        if (!(minimum < maximum)) {
+            return runtime_error(vm, frame, "random.float requires minimum < maximum");
+        }
+        double fraction = random_fraction(state);
+        double value = signbit(minimum) == signbit(maximum) ?
+            fma(fraction, maximum - minimum, minimum) : (1.0 - fraction) * minimum + fraction * maximum;
+        if (value >= maximum) {
+            value = nextafter(maximum, minimum);
+        }
+        *result = (Value){VALUE_FLOAT, {.decimal = value}};
+        return true;
+    }
+    case NATIVE_RANDOM_CHOOSE: case NATIVE_RANDOM_SHUFFLE: {
+        Value array = args[0].value;
+        size_t count;
+        if (!check_heap(vm, frame, span, heap_count(&vm->heap, array, &count))) {
+            return false;
+        }
+        if (operation == NATIVE_RANDOM_CHOOSE) {
+            if (!count) {
+                *result = (Value){.kind = VALUE_NIL};
+                return true;
+            }
+            size_t index = (size_t)random_below(state, count);
+            if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, array, index, result))) {
+                return false;
+            }
+            value_retain(*result);
+            return true;
+        }
+        if (count > 1 && heap_array_swap(&vm->heap, array, 0, 0) == HEAP_ITERATING) {
+            return runtime_error(vm, frame, "cannot shuffle an array during iteration");
+        }
+        while (count > 1) {
+            size_t index = (size_t)random_below(state, count);
+            if (!check_heap(vm, frame, span, heap_array_swap(&vm->heap, array, --count, index))) {
+                return false;
+            }
+        }
+        return true;
+    }
+    case NATIVE_RANDOM_CREATE: {
+        uint64_t seed = args[0].bound ? (uint64_t)args[0].value.as.integer : random_next(state);
+        AllocationSite site = {&frame->fn->module->source, span};
+        return check_heap(vm, frame, span,
+                          heap_make_generator(&vm->heap, random_seed(seed), frame->id, site, result));
+    }
+    default: return runtime_error(vm, frame, "invalid random operation");
+    }
+}
+
+static bool owned_string(Vm *vm, const Frame *frame, Text text, Value *result)
+{
+    StringBuilder builder = {0};
+    if (!string_builder_append(&builder, text)) {
+        return runtime_error(vm, frame, "out of memory copying string");
+    }
+    *result = string_builder_finish(&builder);
+    return true;
+}
+
+static bool valid_utf8(Text text)
+{
+    for (size_t i = 0; i < text.length;) {
+        size_t width = utf8_width(text.data + i, text.length - i);
+        if (!width) {
+            return false;
+        }
+        i += width;
+    }
+    return true;
+}
+
+static bool native_path(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Text input = value_string_text(args[0].value);
+    char *path = NULL;
+    const char *failure;
+    if (operation == NATIVE_PATH_JOIN) {
+        failure = path_join(input, value_string_text(args[1].value), &path);
+    } else if (operation == NATIVE_PATH_RESOLVE) {
+        failure = path_project(vm->program->root, input, &path);
+    } else {
+        failure = path_normalize(input, &path);
+    }
+    if (failure) {
+        return runtime_error(vm, frame, failure);
+    }
+    Text output = text_from_cstr(path);
+    switch (operation) {
+    case NATIVE_PATH_BASENAME: output = path_basename(path); break;
+    case NATIVE_PATH_DIRNAME: output = path_dirname(path); break;
+    case NATIVE_PATH_EXTENSION: output = path_extension(path); break;
+    case NATIVE_PATH_IS_ABSOLUTE:
+        *result = value_bool(path_root_length(path) != 0);
+        free(path);
+        return true;
+    default: break;
+    }
+    bool copied = owned_string(vm, frame, output, result);
+    free(path);
+    return copied;
+}
+
+static bool file_operation_error(Vm *vm, const Frame *frame, NativeId operation, const char *path, int error)
+{
+    const char *message = error == EILSEQ ? "invalid UTF-8" : error == EFBIG ? "file size or read limit exceeded" :
+                          error == EROFS ? "mounted archive paths are read-only" :
+                          error == EBADF ? "file mode does not allow this operation" : strerror(error);
+    const char *module = operation <= NATIVE_FS_USERDATA ? "fs" :
+                         operation <= NATIVE_BINARY_LOAD ? "binary" :
+                         operation >= NATIVE_IMAGE_CREATE && operation <= NATIVE_IMAGE_PALETTE ? "image" :
+                         operation >= NATIVE_FONT_DEFAULT && operation <= NATIVE_FONT_MEASURE ? "font" : "archive";
+    if (path) {
+        return vm_error(vm, frame, active_span(frame), "BL5001", "%s.%s '%s': %s",
+                        module, natives[operation].name.data, path, message);
+    }
+    return vm_error(vm, frame, active_span(frame), "BL5001", "%s.%s: %s",
+                    module, natives[operation].name.data, message);
+}
+
+static bool native_bytes(Vm *vm, const Frame *frame, FileBytes bytes, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_take_bytes(&vm->heap, bytes.data, bytes.count, bytes.capacity, frame->id, site, result);
+    if (status != HEAP_OK) {
+        free(bytes.data);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_file_handle(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    FileStream *file = NULL;
+    if (!check_heap(vm, frame, span, heap_get_file(&vm->heap, args[0].value, &file))) {
+        return false;
+    }
+    int failure;
+    switch (operation) {
+    case NATIVE_FS_READ: {
+        int64_t requested = args[1].bound ? args[1].value.as.integer : (int64_t)FILE_READ_LIMIT;
+        if (requested < 0 || requested > (int64_t)FILE_READ_LIMIT) {
+            return runtime_error(vm, frame, "fs.read size must be within 0..268435456 bytes");
+        }
+        FileBytes bytes;
+        failure = file_read(file, (size_t)requested, !args[1].bound, &bytes);
+        if (!failure) {
+            return native_bytes(vm, frame, bytes, result);
+        }
+        break;
+    }
+    case NATIVE_FS_WRITE: {
+        uint8_t *data;
+        size_t size;
+        if (!check_heap(vm, frame, span, heap_bytes(&vm->heap, args[1].value, &data, &size))) {
+            return false;
+        }
+        failure = file_write(file, data, size);
+        if (!failure) {
+            *result = value_integer((int64_t)size);
+        }
+        break;
+    }
+    case NATIVE_FS_SEEK: {
+        Text origin = args[2].bound ? value_string_text(args[2].value) : text_from_cstr("start");
+        int standard = text_equal(origin, text_from_cstr("start")) ? SEEK_SET :
+                       text_equal(origin, text_from_cstr("current")) ? SEEK_CUR :
+                       text_equal(origin, text_from_cstr("end")) ? SEEK_END : -1;
+        if (standard < 0) {
+            return runtime_error(vm, frame, "fs.seek origin must be start, current or end");
+        }
+        failure = file_seek(file, args[1].value.as.integer, standard);
+        break;
+    }
+    case NATIVE_FS_TELL: {
+        int64_t position;
+        failure = file_tell(file, &position);
+        if (!failure) {
+            *result = value_integer(position);
+        }
+        break;
+    }
+    default: failure = file_flush(file); break;
+    }
+    return !failure || file_operation_error(vm, frame, operation, NULL, failure);
+}
+
+static bool named_values(Vm *vm, const Frame *frame, const char *const *fields, const Value *values,
+                         size_t count, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_dict(&vm->heap, TYPE_STRING, TYPE_ANY, false, frame->id, site, result);
+    if (status != HEAP_OK) {
+        return check_heap(vm, frame, span, status);
+    }
+    for (size_t i = 0; i < count; ++i) {
+        Value key = value_string(text_from_cstr(fields[i]));
+        status = heap_dict_insert(&vm->heap, *result, key, values[i], TYPE_INFER, false);
+        if (status != HEAP_OK) {
+            heap_free(&vm->heap, *result);
+            return check_heap(vm, frame, span, status);
+        }
+    }
+    return true;
+}
+
+static bool fs_result_info(Vm *vm, const Frame *frame, const FileInfo *info, Value *result)
+{
+    const char *kind = info->kind == FILE_REGULAR ? "file" : info->kind == FILE_DIRECTORY ? "directory" : "other";
+    const char *fields[] = {"kind", "size", "modified"};
+    const Value values[] = {value_string(text_from_cstr(kind)), value_integer(info->size), value_integer(info->modified)};
+    return named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, result);
+}
+
+static bool native_string_list(Vm *vm, const Frame *frame, const FileNames *names, const char *invalid, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_STRING, 0, frame->id, site, result);
+    if (status != HEAP_OK) {
+        return check_heap(vm, frame, span, status);
+    }
+    status = heap_array_reserve(&vm->heap, *result, names->count);
+    for (size_t i = 0; status == HEAP_OK && i < names->count; ++i) {
+        Text name = text_from_cstr(names->data[i]);
+        Value text;
+        if (!valid_utf8(name)) {
+            heap_free(&vm->heap, *result);
+            return runtime_error(vm, frame, invalid);
+        }
+        if (!owned_string(vm, frame, name, &text)) {
+            heap_free(&vm->heap, *result);
+            return false;
+        }
+        status = heap_array_add(&vm->heap, *result, text, false);
+        value_release(text);
+    }
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, *result);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_file_path(Vm *vm, const Frame *frame, NativeId operation, const Slot *args,
+                             const char *path, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    int failure;
+    if (operation == NATIVE_FS_OPEN) {
+        FileMode mode = args[1].bound ? (FileMode)args[1].value.as.enumeration.integer : FILE_MODE_READ;
+        FileStream file;
+        failure = vfs_open(&vm->vfs, path, mode, &file);
+        if (failure) {
+            return file_operation_error(vm, frame, operation, path, failure);
+        }
+        HeapStatus status = heap_make_file(&vm->heap, file, frame->id, site, result);
+        if (status != HEAP_OK) {
+            file_close(&file);
+        }
+        return check_heap(vm, frame, span, status);
+    }
+    if (operation == NATIVE_FS_READ_TEXT || operation == NATIVE_FS_READ_BYTES) {
+        FileStream file;
+        FileBytes bytes = {0};
+        failure = vfs_open(&vm->vfs, path, FILE_MODE_READ, &file);
+        if (!failure) {
+            failure = file_read(&file, FILE_READ_LIMIT, true, &bytes);
+            int close_error = file_close(&file);
+            if (!failure) {
+                failure = close_error;
+            }
+        }
+        if (!failure && operation == NATIVE_FS_READ_BYTES) {
+            return native_bytes(vm, frame, bytes, result);
+        }
+        Text text = {(const char *)bytes.data, bytes.count};
+        if (!failure && !valid_utf8(text)) {
+            failure = EILSEQ;
+        }
+        bool ok = failure ? file_operation_error(vm, frame, operation, path, failure) :
+                            owned_string(vm, frame, text, result);
+        free(bytes.data);
+        return ok;
+    }
+    if (operation >= NATIVE_FS_WRITE_TEXT && operation <= NATIVE_FS_APPEND_BYTES) {
+        const uint8_t *data;
+        size_t size;
+        if (operation == NATIVE_FS_WRITE_TEXT || operation == NATIVE_FS_APPEND_TEXT) {
+            Text text = value_string_text(args[1].value);
+            data = (const uint8_t *)text.data;
+            size = text.length;
+        } else {
+            uint8_t *packed;
+            if (!check_heap(vm, frame, span, heap_bytes(&vm->heap, args[1].value, &packed, &size))) {
+                return false;
+            }
+            data = packed;
+        }
+        FileMode mode = operation == NATIVE_FS_WRITE_TEXT || operation == NATIVE_FS_WRITE_BYTES ?
+                        FILE_MODE_WRITE : FILE_MODE_APPEND;
+        FileStream file;
+        failure = vfs_open(&vm->vfs, path, mode, &file);
+        if (!failure) {
+            failure = file_write(&file, data, size);
+            int close_error = file_close(&file);
+            if (!failure) {
+                failure = close_error;
+            }
+        }
+        return !failure || file_operation_error(vm, frame, operation, path, failure);
+    }
+    switch (operation) {
+    case NATIVE_FS_EXISTS: case NATIVE_FS_INFO: {
+        FileInfo info;
+        failure = vfs_info(&vm->vfs, path, &info);
+        if (failure == ENOENT || failure == ENOTDIR) {
+            *result = operation == NATIVE_FS_EXISTS ? value_bool(false) : (Value){.kind = VALUE_NIL};
+            return true;
+        }
+        if (!failure) {
+            if (operation == NATIVE_FS_INFO) {
+                return fs_result_info(vm, frame, &info, result);
+            }
+            *result = value_bool(true);
+            return true;
+        }
+        break;
+    }
+    case NATIVE_FS_LIST: {
+        FileNames names = {0};
+        failure = vfs_list(&vm->vfs, path, &names);
+        if (!failure) {
+            bool ok = native_string_list(vm, frame, &names, "fs.list encountered a filename with invalid UTF-8", result);
+            file_names_destroy(&names);
+            return ok;
+        }
+        break;
+    }
+    case NATIVE_FS_MKDIR:
+        failure = vfs_writable(&vm->vfs, path) ? file_mkdir(path, args[1].bound && args[1].value.as.boolean) : EROFS;
+        break;
+    case NATIVE_FS_REMOVE:
+        failure = vfs_writable(&vm->vfs, path) ? file_remove(path) : EROFS;
+        break;
+    case NATIVE_FS_COPY: case NATIVE_FS_MOVE: {
+        char *destination = NULL;
+        const char *error = path_project(vm->program->root, value_string_text(args[1].value), &destination);
+        if (error) {
+            return runtime_error(vm, frame, error);
+        }
+        if (!vfs_writable(&vm->vfs, destination)) {
+            bool ok = file_operation_error(vm, frame, operation, destination, EROFS);
+            free(destination);
+            return ok;
+        }
+        if (operation == NATIVE_FS_MOVE) {
+            failure = vfs_writable(&vm->vfs, path) ? file_move(path, destination) : EROFS;
+        } else {
+            FileStream source;
+            failure = vfs_open(&vm->vfs, path, FILE_MODE_READ, &source);
+            if (!failure) {
+                failure = file_copy(&source, destination);
+            }
+        }
+        free(destination);
+        break;
+    }
+    default: return runtime_error(vm, frame, "invalid filesystem operation");
+    }
+    return !failure || file_operation_error(vm, frame, operation, path, failure);
+}
+
+static bool native_fs(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (operation >= NATIVE_FS_READ && operation <= NATIVE_FS_FLUSH) {
+        return native_file_handle(vm, frame, operation, args, result);
+    }
+    Text input = value_string_text(args[0].value);
+    char *path = NULL;
+    if (operation == NATIVE_FS_USERDATA) {
+        int failure = file_userdata(input, &path);
+        if (failure) {
+            return failure == EINVAL ? runtime_error(vm, frame, "invalid userdata game identifier") :
+                                       file_operation_error(vm, frame, operation, NULL, failure);
+        }
+        failure = vfs_writable(&vm->vfs, path) ? file_mkdir(path, true) : EROFS;
+        bool ok = failure ? file_operation_error(vm, frame, operation, path, failure) :
+                            owned_string(vm, frame, text_from_cstr(path), result);
+        free(path);
+        return ok;
+    }
+    const char *failure = path_project(vm->program->root, input, &path);
+    if (failure) {
+        return runtime_error(vm, frame, failure);
+    }
+    bool ok = native_file_path(vm, frame, operation, args, path, result);
+    free(path);
+    return ok;
+}
+
+static bool native_binary(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    if (operation == NATIVE_BINARY_CREATE) {
+        int64_t length = args[0].bound ? args[0].value.as.integer : 0;
+        if (length < 0 || (uint64_t)length > SIZE_MAX) {
+            return runtime_error(vm, frame, "binary buffer size is out of range");
+        }
+        AllocationSite site = {&frame->fn->module->source, span};
+        return check_heap(vm, frame, span,
+                          heap_make_array(&vm->heap, TYPE_BYTE, (size_t)length, frame->id, site, result));
+    }
+    uint8_t *data;
+    size_t count;
+    if (!check_heap(vm, frame, span, heap_bytes(&vm->heap, args[0].value, &data, &count))) {
+        return false;
+    }
+    unsigned endian_slot = operation >= NATIVE_BINARY_WRITE_U8 ? 3 : 2;
+    Text endian = args[endian_slot].bound ? value_string_text(args[endian_slot].value) : text_from_cstr("little");
+    bool little = text_equal(endian, text_from_cstr("little"));
+    if (!little && !text_equal(endian, text_from_cstr("big"))) {
+        return runtime_error(vm, frame, "binary endian must be little or big");
+    }
+    const char *failure = binary_access(operation, data, count, args[1].value.as.integer,
+                                        little, args[2].value, result);
+    return !failure || runtime_error(vm, frame, failure);
+}
+
+static bool decode_save(Vm *vm, const Frame *frame, NativeId operation, const uint8_t *data,
+                        size_t size, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    size_t offset;
+    const char *failure = save_decode(vm->program, &vm->heap, data, size, frame->id, site, result, &offset);
+    return !failure || vm_error(vm, frame, span, "BL5001", "binary.%s at byte %zu: %s",
+                                natives[operation].name.data, offset, failure);
+}
+
+static bool native_save(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (operation == NATIVE_BINARY_DECODE) {
+        uint8_t *data;
+        size_t size;
+        return check_heap(vm, frame, active_span(frame), heap_bytes(&vm->heap, args[0].value, &data, &size)) &&
+               decode_save(vm, frame, operation, data, size, result);
+    }
+    if (operation == NATIVE_BINARY_ENCODE) {
+        FileBytes bytes;
+        const char *failure = save_encode(vm->program, &vm->heap, args[0].value, &bytes);
+        return failure ? runtime_error(vm, frame, failure) : native_bytes(vm, frame, bytes, result);
+    }
+    char *path = NULL;
+    const char *failure = path_project(vm->program->root, value_string_text(args[0].value), &path);
+    if (failure) {
+        return runtime_error(vm, frame, failure);
+    }
+    FileBytes bytes = {0};
+    int file_error = 0;
+    bool ok = true;
+    if (operation == NATIVE_BINARY_SAVE) {
+        if (!vfs_writable(&vm->vfs, path)) {
+            file_error = EROFS;
+        } else {
+            failure = save_encode(vm->program, &vm->heap, args[1].value, &bytes);
+            if (failure) {
+                ok = runtime_error(vm, frame, failure);
+            } else {
+                file_error = file_replace_bytes(path, bytes.data, bytes.count);
+            }
+        }
+    } else {
+        FileStream file;
+        file_error = vfs_open(&vm->vfs, path, FILE_MODE_READ, &file);
+        if (!file_error) {
+            file_error = file_read(&file, SAVE_SIZE_LIMIT, true, &bytes);
+            int close_error = file_close(&file);
+            if (!file_error) {
+                file_error = close_error;
+            }
+        }
+        if (!file_error) {
+            ok = decode_save(vm, frame, operation, bytes.data, bytes.count, result);
+        }
+    }
+    if (file_error) {
+        ok = file_operation_error(vm, frame, operation, path, file_error);
+    }
+    free(bytes.data);
+    free(path);
+    return ok;
+}
+
+static bool native_compression(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    uint8_t *data;
+    size_t count;
+    if (!check_heap(vm, frame, active_span(frame), heap_bytes(&vm->heap, args[0].value, &data, &count))) {
+        return false;
+    }
+    bool encoding = operation == NATIVE_COMPRESS_ENCODE;
+    CompressionFormat format = args[1].bound ? compression_format(value_string_text(args[1].value)) :
+                               encoding ? COMPRESSION_ZSTD : COMPRESSION_AUTO;
+    FileBytes output;
+    const char *failure;
+    if (encoding) {
+        int64_t level = args[2].bound ? args[2].value.as.integer : 0;
+        failure = compression_encode(format, data, count, level, !args[2].bound, COMPRESSION_LIMIT, &output);
+    } else {
+        int64_t limit = args[2].bound ? args[2].value.as.integer : (int64_t)COMPRESSION_LIMIT;
+        if (limit < 0 || limit > (int64_t)COMPRESSION_LIMIT) {
+            return runtime_error(vm, frame, "decompression limit must be within 0..268435456 bytes");
+        }
+        failure = compression_decode(format, data, count, (size_t)limit, &output);
+    }
+    return failure ? runtime_error(vm, frame, failure) : native_bytes(vm, frame, output, result);
+}
+
+static bool native_archive_key(Vm *vm, const Frame *frame, const Slot *arg, uint8_t **key)
+{
+    *key = NULL;
+    if (arg->bound) {
+        size_t size;
+        if (!check_heap(vm, frame, active_span(frame), heap_bytes(&vm->heap, arg->value, key, &size))) {
+            return false;
+        }
+        if (size != ARCHIVE_KEY_LENGTH) {
+            return runtime_error(vm, frame, "archive key must contain exactly 32 bytes");
+        }
+    }
+    return true;
+}
+
+static bool native_archive_open(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    bool writing = operation == NATIVE_ARCHIVE_CREATE;
+    uint8_t *key;
+    if (!native_archive_key(vm, frame, &args[writing ? 3 : 1], &key)) {
+        return false;
+    }
+    char *path = NULL;
+    const char *failure = path_project(vm->program->root, value_string_text(args[0].value), &path);
+    if (failure) {
+        return runtime_error(vm, frame, failure);
+    }
+    Archive *archive = NULL;
+    if (writing) {
+        if (!vfs_writable(&vm->vfs, path)) {
+            bool ok = file_operation_error(vm, frame, operation, path, EROFS);
+            free(path);
+            return ok;
+        }
+        CompressionFormat format = args[1].bound ? compression_format(value_string_text(args[1].value)) :
+                                                  COMPRESSION_ZSTD;
+        int64_t level = args[2].bound ? args[2].value.as.integer : 0;
+        failure = archive_create(path, format, level, !args[2].bound, key, &archive);
+    } else {
+        FileStream source;
+        int error = vfs_open(&vm->vfs, path, FILE_MODE_READ, &source);
+        if (error) {
+            bool ok = file_operation_error(vm, frame, operation, path, error);
+            free(path);
+            return ok;
+        }
+        failure = archive_open(&source, key, &archive);
+    }
+    free(path);
+    if (failure) {
+        return runtime_error(vm, frame, failure);
+    }
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_archive(&vm->heap, archive, frame->id, site, result);
+    if (status != HEAP_OK) {
+        archive_release(archive);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool archive_listing(Vm *vm, const Frame *frame, const Archive *archive, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_STRING, 0, frame->id, site, result);
+    if (status != HEAP_OK) {
+        return check_heap(vm, frame, span, status);
+    }
+    size_t count = archive_count(archive);
+    status = heap_array_reserve(&vm->heap, *result, count);
+    for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+        Value name;
+        if (!owned_string(vm, frame, archive_name(archive, i), &name)) {
+            heap_free(&vm->heap, *result);
+            return false;
+        }
+        status = heap_array_add(&vm->heap, *result, name, false);
+        value_release(name);
+    }
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, *result);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_archive(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (operation == NATIVE_ARCHIVE_CREATE || operation == NATIVE_ARCHIVE_OPEN) {
+        return native_archive_open(vm, frame, operation, args, result);
+    }
+    if (operation == NATIVE_ARCHIVE_UNMOUNT) {
+        int64_t id = args[0].value.as.integer;
+        if (xpack_find(&vm->xpacks, id)) {
+            return runtime_error(vm, frame, "use xpack.unmount to unmount an expansion pack");
+        }
+        return vfs_unmount(&vm->vfs, id) || runtime_error(vm, frame, "unknown archive mount id");
+    }
+    Span span = active_span(frame);
+    Archive *archive;
+    if (!check_heap(vm, frame, span, heap_get_archive(&vm->heap, args[0].value, &archive))) {
+        return false;
+    }
+    const char *failure;
+    if (operation == NATIVE_ARCHIVE_FINISH) {
+        const char *destination = archive_destination(archive);
+        if (destination && !vfs_writable(&vm->vfs, destination)) {
+            return file_operation_error(vm, frame, operation, destination, EROFS);
+        }
+        failure = archive_finish(archive);
+        return !failure || runtime_error(vm, frame, failure);
+    }
+    if (operation == NATIVE_ARCHIVE_MOUNT) {
+        int64_t id;
+        failure = vfs_mount(&vm->vfs, archive, value_string_text(args[1].value),
+                            args[2].bound && args[2].value.as.boolean, &id);
+        if (failure) {
+            return runtime_error(vm, frame, failure);
+        }
+        *result = value_integer(id);
+        return true;
+    }
+    if (operation >= NATIVE_ARCHIVE_LIST && !archive_ready(archive)) {
+        return runtime_error(vm, frame, "archive must be finalized or opened before reading");
+    }
+    if (operation == NATIVE_ARCHIVE_LIST) {
+        return archive_listing(vm, frame, archive, result);
+    }
+    Text name = value_string_text(args[1].value);
+    switch (operation) {
+    case NATIVE_ARCHIVE_ADD: {
+        uint8_t *bytes;
+        size_t size;
+        if (!check_heap(vm, frame, span, heap_bytes(&vm->heap, args[2].value, &bytes, &size))) {
+            return false;
+        }
+        failure = archive_add(archive, name, bytes, size);
+        break;
+    }
+    case NATIVE_ARCHIVE_ADD_FILE: {
+        FileStream *file;
+        if (!check_heap(vm, frame, span, heap_get_file(&vm->heap, args[2].value, &file))) {
+            return false;
+        }
+        failure = archive_add_stream(archive, name, file);
+        break;
+    }
+    case NATIVE_ARCHIVE_INFO: {
+        FileInfo info;
+        if (archive_info(archive, name, &info)) {
+            return fs_result_info(vm, frame, &info, result);
+        }
+        *result = (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    case NATIVE_ARCHIVE_READ: {
+        int64_t offset = args[2].bound ? args[2].value.as.integer : 0;
+        int64_t size = args[3].bound ? args[3].value.as.integer : (int64_t)FILE_READ_LIMIT;
+        if (offset < 0 || size < 0 || size > (int64_t)FILE_READ_LIMIT) {
+            return runtime_error(vm, frame, "archive read offset or size is outside the allowed range");
+        }
+        FileBytes bytes;
+        failure = archive_read(archive, name, (uint64_t)offset, (size_t)size, !args[3].bound, &bytes);
+        if (!failure) {
+            return native_bytes(vm, frame, bytes, result);
+        }
+        break;
+    }
+    case NATIVE_ARCHIVE_STREAM: {
+        ArchiveStream *stream;
+        failure = archive_stream(archive, name, &stream);
+        if (!failure) {
+            FileStream file = {.archive = stream, .mode = FILE_MODE_READ};
+            AllocationSite site = {&frame->fn->module->source, span};
+            HeapStatus status = heap_make_file(&vm->heap, file, frame->id, site, result);
+            if (status != HEAP_OK) {
+                file_close(&file);
+            }
+            return check_heap(vm, frame, span, status);
+        }
+        break;
+    }
+    default: return runtime_error(vm, frame, "invalid archive operation");
+    }
+    return !failure || runtime_error(vm, frame, failure);
+}
+
+static int64_t optional_integer(Slot value)
+{
+    return value.bound ? value.value.as.integer : 0;
+}
+
+static Text optional_text(Slot value, const char *fallback)
+{
+    return value.bound ? value_string_text(value.value) : text_from_cstr(fallback);
+}
+
+static bool native_date(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    DateValue date;
+    const char *failure;
+    switch (operation) {
+    case NATIVE_DATE_NOW:
+        failure = date_now(optional_text(args[0], "local"), &date);
+        break;
+    case NATIVE_DATE_FROM_TIMESTAMP:
+        failure = date_from_timestamp(args[0].value.as.integer, optional_text(args[1], "utc"), &date);
+        break;
+    case NATIVE_DATE_TIMESTAMP:
+        *result = value_integer(args[0].value.as.date.timestamp);
+        return true;
+    case NATIVE_DATE_CREATE: {
+        DateParts parts = {args[0].value.as.integer, args[1].value.as.integer, args[2].value.as.integer,
+                           optional_integer(args[3]), optional_integer(args[4]), optional_integer(args[5])};
+        failure = date_create(parts, optional_text(args[6], "utc"), &date);
+        break;
+    }
+    case NATIVE_DATE_PARSE:
+        failure = date_parse(value_string_text(args[0].value), optional_text(args[1], "YYYY-MM-DD"),
+                             optional_text(args[2], "utc"), &date);
+        break;
+    case NATIVE_DATE_FORMAT:
+        failure = date_format(args[0].value.as.date, optional_text(args[1], "YYYY-MM-DD"), result);
+        return !failure || runtime_error(vm, frame, failure);
+    case NATIVE_DATE_TIMEZONE:
+        failure = date_from_timestamp(args[0].value.as.date.timestamp, value_string_text(args[1].value), &date);
+        break;
+    case NATIVE_DATE_ADD:
+        failure = date_add(args[0].value.as.date, optional_integer(args[1]), optional_integer(args[2]),
+                           optional_integer(args[3]), optional_integer(args[4]), &date);
+        break;
+    case NATIVE_DATE_DIFF:
+        *result = value_integer(args[0].value.as.date.timestamp - args[1].value.as.date.timestamp);
+        return true;
+    case NATIVE_DATE_LEAP: case NATIVE_DATE_MONTH_DAYS: {
+        int64_t year = args[0].value.as.integer;
+        if (year < 1 || year > 9999) {
+            return runtime_error(vm, frame, "calendar year must be within 1..9999");
+        }
+        if (operation == NATIVE_DATE_LEAP) {
+            *result = value_bool(date_leap_year(year));
+        } else {
+            int days = date_month_days(year, args[1].value.as.integer);
+            if (!days) {
+                return runtime_error(vm, frame, "calendar month must be within 1..12");
+            }
+            *result = value_integer(days);
+        }
+        return true;
+    }
+    default: return runtime_error(vm, frame, "invalid date operation");
+    }
+    if (failure) {
+        return runtime_error(vm, frame, failure);
+    }
+    *result = (Value){VALUE_DATE, {.date = date}};
+    return true;
+}
+
+static bool native_clock(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    uint64_t now;
+    if (!scheduler_now(vm, &now)) {
+        return runtime_error(vm, frame, "cannot read scheduler clock");
+    }
+    GameClock *clock = &vm->game_clock;
+    if (operation == NATIVE_TIME_SET_SCALE) {
+        double rate = args[0].value.as.decimal;
+        if (rate < 0.0 || !isfinite(rate)) {
+            return runtime_error(vm, frame, "time scale must be finite and nonnegative");
+        }
+        clock->scale = rate;
+        return true;
+    }
+    if (operation == NATIVE_TIME_TICKS) {
+        *result = value_integer(clock->ticks);
+        return true;
+    }
+    double value;
+    switch (operation) {
+    case NATIVE_TIME_DELTA: value = (double)(clock->delta / 1.0e9L); break;
+    case NATIVE_TIME_UNSCALED_DELTA: value = (double)clock->unscaled_delta / 1.0e9; break;
+    case NATIVE_TIME_ELAPSED: value = (double)(clock->elapsed / 1.0e9L); break;
+    case NATIVE_TIME_UNSCALED_ELAPSED: value = (double)(now - clock->origin) / 1.0e9; break;
+    case NATIVE_TIME_FPS: value = clock->unscaled_delta ? 1.0e9 / (double)clock->unscaled_delta : 0.0; break;
+    default: value = clock->scale; break;
+    }
+    if (!isfinite(value)) {
+        return runtime_error(vm, frame, "time value is outside the finite binary64 range");
+    }
+    *result = (Value){VALUE_FLOAT, {.decimal = value}};
+    return true;
+}
+
+static bool native_timer(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    if (operation == NATIVE_TIME_TIMER) {
+        TimerState timer = {.repeating = args[1].bound && args[1].value.as.boolean,
+                            .scaled = !args[2].bound || !args[2].value.as.boolean};
+        if (!game_clock_duration(args[0].value.as.decimal, &timer.period) || (!timer.period && timer.repeating)) {
+            return runtime_error(vm, frame, "timer duration is out of range or zero for a repeating timer");
+        }
+        AllocationSite site = {&frame->fn->module->source, span};
+        return check_heap(vm, frame, span, heap_make_timer(&vm->heap, timer, &timer_finished, frame->id, site, result));
+    }
+    ObjectHandle handle = args[0].value.as.object.handle;
+    TimerState *timer = heap_timer(&vm->heap, handle);
+    if (!timer) {
+        return runtime_error(vm, frame, "timer was destroyed");
+    }
+    if (operation == NATIVE_TIME_STOP) {
+        timer->running = false;
+        return true;
+    }
+    if (operation == NATIVE_TIME_REPEAT) {
+        if (!timer->period && args[1].value.as.boolean) {
+            return runtime_error(vm, frame, "a repeating timer needs a positive duration");
+        }
+        timer->repeating = args[1].value.as.boolean;
+        return true;
+    }
+    uint64_t period = timer->period;
+    if ((args[1].bound && !game_clock_duration(args[1].value.as.decimal, &period)) || (!period && timer->repeating)) {
+        return runtime_error(vm, frame, "timer duration is out of range or zero for a repeating timer");
+    }
+    uint64_t now;
+    if (!scheduler_now(vm, &now)) {
+        return runtime_error(vm, frame, "cannot read scheduler clock");
+    }
+    long double deadline = game_clock_elapsed(&vm->game_clock, timer->scaled) + period;
+    if (!isfinite(deadline)) {
+        return runtime_error(vm, frame, "timer deadline is outside the scheduler clock range");
+    }
+    if (!timer->queued && !VECTOR_PUSH(&vm->timers, handle)) {
+        return runtime_error(vm, frame, "out of memory scheduling timer");
+    }
+    timer->queued = true;
+    timer->running = true;
+    timer->period = period;
+    timer->deadline = deadline;
+    return true;
+}
+
+static bool platform_error(Vm *vm, const Frame *frame, NativeId operation, int error)
+{
+    const char *message = error == ENOTSUP ? "desktop service is unavailable" :
+                          error == EFBIG ? "clipboard exceeds the text size limit" :
+                          error == EILSEQ ? "clipboard is not valid Unicode text" : strerror(error);
+    return vm_error(vm, frame, active_span(frame), "BL5001", "system.%s: %s", natives[operation].name.data, message);
+}
+
+static bool native_system(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    switch (operation) {
+    case NATIVE_SYSTEM_PLATFORM:
+        *result = (Value){VALUE_ENUM, {.enumeration = {TYPE_PLATFORM_ID, platform_id()}}};
+        return true;
+    case NATIVE_SYSTEM_ARCH:
+        *result = (Value){VALUE_ENUM, {.enumeration = {TYPE_ARCHITECTURE_ID, platform_architecture()}}};
+        return true;
+    case NATIVE_SYSTEM_CPU: {
+        int64_t count = platform_cpu_count();
+        if (count <= 0) {
+            return runtime_error(vm, frame, "cannot query the logical processor count");
+        }
+        *result = value_integer(count);
+        return true;
+    }
+    case NATIVE_SYSTEM_MEMORY: {
+        HostMemory memory;
+        if (!platform_memory(&memory)) {
+            return runtime_error(vm, frame, "cannot query physical memory");
+        }
+        const char *names[] = {"total", "available"};
+        Value values[] = {value_integer(memory.total), value_integer(memory.available)};
+        return named_values(vm, frame, names, values, 2, result);
+    }
+    case NATIVE_SYSTEM_LANGUAGE: {
+        char *language = platform_language();
+        if (!language) {
+            return runtime_error(vm, frame, "cannot query the preferred language");
+        }
+        bool ok = owned_string(vm, frame, text_from_cstr(language), result);
+        free(language);
+        return ok;
+    }
+    case NATIVE_SYSTEM_ARGUMENTS: {
+        FileNames names = {.data = vm->options->arguments, .count = vm->options->argument_count};
+        return native_string_list(vm, frame, &names, "system.arguments received invalid UTF-8", result);
+    }
+    case NATIVE_SYSTEM_BATTERY: {
+        HostBattery battery;
+        if (!platform_battery(&battery)) {
+            *result = (Value){.kind = VALUE_NIL};
+            return true;
+        }
+        const char *names[] = {"percent", "charging"};
+        Value values[] = {value_integer(battery.percentage), value_bool(battery.charging)};
+        return named_values(vm, frame, names, values, 2, result);
+    }
+    case NATIVE_SYSTEM_GET_CLIPBOARD: {
+        FileBytes bytes = {0};
+        bool has_text;
+        int failure = platform_clipboard_read(&bytes, &has_text);
+        if (failure) {
+            return platform_error(vm, frame, operation, failure);
+        }
+        if (!has_text) {
+            *result = (Value){.kind = VALUE_NIL};
+            return true;
+        }
+        Text text = {(const char *)bytes.data, bytes.count};
+        bool ok = valid_utf8(text) ? owned_string(vm, frame, text, result) :
+                                   platform_error(vm, frame, operation, EILSEQ);
+        free(bytes.data);
+        return ok;
+    }
+    case NATIVE_SYSTEM_SET_CLIPBOARD: {
+        int failure = platform_clipboard_write(value_string_text(args[0].value));
+        return !failure || platform_error(vm, frame, operation, failure);
+    }
+    case NATIVE_SYSTEM_OPEN_URL: case NATIVE_SYSTEM_OPEN_FOLDER: {
+        Text input = value_string_text(args[0].value);
+        char *target = NULL;
+        bool directory = operation == NATIVE_SYSTEM_OPEN_FOLDER;
+        if (directory) {
+            const char *failure = path_project(vm->program->root, input, &target);
+            if (failure) {
+                return runtime_error(vm, frame, failure);
+            }
+            FileInfo info;
+            int status = vfs_writable(&vm->vfs, target) ? file_info(target, &info) : ENOTSUP;
+            if (status || info.kind != FILE_DIRECTORY) {
+                free(target);
+                return platform_error(vm, frame, operation, status ? status : ENOTDIR);
+            }
+        } else {
+            if (!platform_url(input)) {
+                return runtime_error(vm, frame, "system.open_url requires an absolute URL without whitespace");
+            }
+            target = path_combine("", input);
+            if (!target) {
+                return runtime_error(vm, frame, "out of memory copying URL");
+            }
+        }
+        int failure = platform_open(&vm->host_processes, target, directory);
+        free(target);
+        return !failure || platform_error(vm, frame, operation, failure);
+    }
+    case NATIVE_SYSTEM_EXIT: {
+        if (vm->options->test) {
+            return runtime_error(vm, frame, "system.exit is unavailable during blit test");
+        }
+        int64_t code = optional_integer(args[0]);
+        if (code < 0 || code > 255) {
+            return runtime_error(vm, frame, "exit status must be within 0..255");
+        }
+        if (!vm->exit_requested) {
+            vm->exit_requested = true;
+            vm->exit_code = (int)code;
+        }
+        return true;
+    }
+    case NATIVE_SYSTEM_NOTIFY: {
+        const char *failure = graphics_notify(vm->graphics, args[0].bound && args[0].value.as.boolean);
+        return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "system.notify: %s", failure);
+    }
+    case NATIVE_SYSTEM_SCREENSHOT: {
+        Image *image;
+        const char *failure = graphics_screenshot(vm->graphics, &image);
+        return failure ? vm_error(vm, frame, active_span(frame), "BL5001", "system.screenshot: %s", failure)
+                       : own_image(vm, frame, image, result);
+    }
+    default: return runtime_error(vm, frame, "invalid system operation");
+    }
+}
+
+static bool nonnegative_int_pair(const Slot *args, int *width, int *height)
+{
+    int64_t w = args[0].value.as.integer;
+    int64_t h = args[1].value.as.integer;
+    if (w < 0 || h < 0 || w > INT_MAX || h > INT_MAX) {
+        return false;
+    }
+    *width = (int)w;
+    *height = (int)h;
+    return true;
+}
+
+static char *window_title_text(Slot arg)
+{
+    Text title = arg.bound ? value_string_text(arg.value) : text_from_cstr("Blit");
+    return valid_utf8(title) && !memchr(title.data, 0, title.length) ? path_combine("", title) : NULL;
+}
+
+static bool window_create(Vm *vm, const Frame *frame, const Slot *args)
+{
+    if (!input_create(&vm->input)) {
+        return runtime_error(vm, frame, "out of memory initializing window input");
+    }
+    WindowConfig config = {
+        .hidden = args[6].bound && args[6].value.as.boolean,
+        .resizable = !args[7].bound || args[7].value.as.boolean,
+        .high_dpi = !args[8].bound || args[8].value.as.boolean,
+        .vsync = !args[9].bound || args[9].value.as.boolean,
+    };
+    if (!nonnegative_int_pair(args, &config.width, &config.height) ||
+        !nonnegative_int_pair((Slot[]){args[3].bound ? args[3] : args[0], args[4].bound ? args[4] : args[1]},
+                          &config.logical_width, &config.logical_height)) {
+        return runtime_error(vm, frame, "window dimensions exceed the supported range");
+    }
+    if (args[5].bound && !viewport_mode(value_string_text(args[5].value), &config.mode)) {
+        return runtime_error(vm, frame, "unrecognized viewport mode");
+    }
+    char *title = window_title_text(args[2]);
+    if (!title) {
+        return runtime_error(vm, frame, "cannot copy window title, expected UTF-8 without zero bytes");
+    }
+    config.title = title;
+    char failure[256];
+    bool opened = graphics_open(&vm->graphics, &config, failure, sizeof failure);
+    free(title);
+    if (!opened) {
+        return vm_error(vm, frame, active_span(frame), "BL5001", "window.create: %s", failure);
+    }
+    vm->last_present = 0;
+    if (vm->options->profile) {
+        graphics_metrics(vm->graphics, &vm->options->profile->graphics);
+        profiler_begin_window(vm->options->profile, vm->graphics);
+    }
+    return true;
+}
+
+static bool window_present(Vm *vm, const Frame *frame, bool manual)
+{
+    uint64_t interval = graphics_frame_interval(vm->graphics);
+    uint64_t now;
+    if (!scheduler_now(vm, &now)) {
+        return runtime_error(vm, frame, "cannot read frame clock");
+    }
+    if (interval && vm->last_present && !vm->virtual_time && now - vm->last_present < interval) {
+        if (interval > UINT64_MAX - vm->last_present || !runtime_clock_sleep_until(vm->last_present + interval) ||
+            !scheduler_now(vm, &now)) {
+            return runtime_error(vm, frame, "cannot wait on frame clock");
+        }
+    }
+    const char *failure = graphics_present(vm->graphics);
+    if (failure) {
+        return vm_error(vm, frame, active_span(frame), "BL5001", "window.present: %s", failure);
+    }
+    vm->last_present = now;
+    if (vm->options->profile) {
+        profiler_frame(vm->options->profile, vm->graphics, &vm->heap);
+    }
+    if (manual) {
+        interval = interval ? interval : FRAME_NANOSECONDS;
+        if (vm->virtual_time) {
+            if (interval > UINT64_MAX - vm->clock) {
+                return runtime_error(vm, frame, "frame clock range exceeded");
+            }
+            vm->clock += interval;
+        }
+        if (!scheduler_now(vm, &now)) {
+            return runtime_error(vm, frame, "cannot read frame clock");
+        }
+        game_clock_frame(&vm->game_clock);
+    }
+    return true;
+}
+
+static bool native_window(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Graphics *graphics = vm->graphics;
+    const char *failure = NULL;
+    switch (operation) {
+    case NATIVE_WINDOW_CREATE:
+        if (vm->options->test) {
+            return runtime_error(vm, frame, "window.create is unavailable during headless blit test");
+        }
+        return window_create(vm, frame, args);
+    case NATIVE_WINDOW_CLOSE: {
+        failure = graphics_close(graphics);
+        const char *close_input = input_window_closed(vm->input);
+        if (!failure) {
+            failure = close_input;
+        }
+        break;
+    }
+    case NATIVE_WINDOW_IS_OPEN: *result = value_bool(graphics_is_open(graphics)); return true;
+    case NATIVE_WINDOW_POLL: {
+        bool open = graphics_is_open(graphics);
+        if (!vm->automatic_frames) {
+            failure = graphics_poll(graphics, vm->input, &open);
+        }
+        *result = value_bool(open);
+        break;
+    }
+    case NATIVE_WINDOW_PRESENT:
+        if (vm->automatic_frames) {
+            return runtime_error(vm, frame, "window.present is reserved for manual loops");
+        }
+        return window_present(vm, frame, true);
+    case NATIVE_WINDOW_SIZE: case NATIVE_WINDOW_PIXEL_SIZE: case NATIVE_WINDOW_MOUSE: {
+        if (operation == NATIVE_WINDOW_MOUSE && !scene_input_enabled(frame)) {
+            *result = value_vec2(0, 0);
+            return true;
+        }
+        Vec2 point;
+        failure = operation == NATIVE_WINDOW_MOUSE ? graphics_mouse(graphics, &point)
+            : graphics_window_size(graphics, operation == NATIVE_WINDOW_PIXEL_SIZE, &point);
+        if (!failure) {
+            *result = value_vec2(point.x, point.y);
+        }
+        break;
+    }
+    case NATIVE_WINDOW_LOGICAL_SIZE: case NATIVE_WINDOW_VIEWPORT: case NATIVE_WINDOW_TO_LOGICAL:
+    case NATIVE_WINDOW_TO_PIXELS: case NATIVE_WINDOW_CONTAINS: {
+        Viewport viewport;
+        failure = graphics_viewport(graphics, &viewport);
+        if (failure) {
+            break;
+        }
+        if (operation == NATIVE_WINDOW_VIEWPORT) {
+            *result = (Value){VALUE_RECT, {.rect = viewport.frame}};
+        } else if (operation == NATIVE_WINDOW_CONTAINS) {
+            *result = value_bool(viewport_contains(&viewport, args[0].value.as.vec2));
+        } else {
+            Vec2 point = operation == NATIVE_WINDOW_LOGICAL_SIZE ?
+                (Vec2){viewport.logical_width, viewport.logical_height} : operation == NATIVE_WINDOW_TO_LOGICAL ?
+                viewport_from_pixels(&viewport, args[0].value.as.vec2) :
+                viewport_to_pixels(&viewport, args[0].value.as.vec2);
+            if (!isfinite(point.x) || !isfinite(point.y)) {
+                return runtime_error(vm, frame, "viewport coordinate exceeds the supported range");
+            }
+            *result = value_vec2(point.x, point.y);
+        }
+        break;
+    }
+    case NATIVE_WINDOW_SET_VIEWPORT: case NATIVE_WINDOW_RESIZE:
+    case NATIVE_WINDOW_SET_MINIMUM_SIZE: case NATIVE_WINDOW_SET_MAXIMUM_SIZE: {
+        int width, height;
+        if (!nonnegative_int_pair(args, &width, &height)) {
+            return runtime_error(vm, frame, "window dimensions exceed the supported range");
+        }
+        if (operation == NATIVE_WINDOW_SET_VIEWPORT) {
+            ViewportMode mode = VIEWPORT_FIT;
+            if (args[2].bound && !viewport_mode(value_string_text(args[2].value), &mode)) {
+                return runtime_error(vm, frame, "unrecognized viewport mode");
+            }
+            failure = graphics_set_viewport(graphics, width, height, mode);
+        } else if (operation == NATIVE_WINDOW_RESIZE) {
+            failure = graphics_resize(graphics, width, height);
+        } else {
+            failure = graphics_set_size_limit(graphics, operation == NATIVE_WINDOW_SET_MAXIMUM_SIZE, width, height);
+        }
+        break;
+    }
+    case NATIVE_WINDOW_SET_TITLE: {
+        char *title = window_title_text(args[0]);
+        if (!title) {
+            return runtime_error(vm, frame, "cannot copy window title, expected UTF-8 without zero bytes");
+        }
+        failure = graphics_set_title(graphics, title);
+        free(title);
+        break;
+    }
+    case NATIVE_WINDOW_SET_FULLSCREEN: failure = graphics_set_fullscreen(graphics, args[0].value.as.boolean); break;
+    case NATIVE_WINDOW_SET_BORDERLESS: failure = graphics_set_borderless(graphics, args[0].value.as.boolean); break;
+    case NATIVE_WINDOW_SET_VSYNC: failure = graphics_set_vsync(graphics, args[0].value.as.boolean); break;
+    case NATIVE_WINDOW_MONITOR: {
+        unsigned monitor;
+        failure = graphics_monitor(graphics, &monitor);
+        if (!failure) {
+            *result = value_integer(monitor);
+        }
+        break;
+    }
+    case NATIVE_WINDOW_SET_MONITOR: {
+        int64_t index = args[0].value.as.integer;
+        if (index < 0 || (uint64_t)index > UINT_MAX) {
+            return runtime_error(vm, frame, "monitor index is out of bounds");
+        }
+        failure = graphics_set_monitor(graphics, (unsigned)index);
+        break;
+    }
+    case NATIVE_WINDOW_SET_LETTERBOX: failure = graphics_set_letterbox(graphics, args[0].value.as.color); break;
+    case NATIVE_WINDOW_SET_FPS_CAP: failure = graphics_set_fps_cap(graphics, args[0].value.as.decimal); break;
+    case NATIVE_WINDOW_SET_ICON: {
+        Image *image;
+        if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[0].value, &image))) {
+            return false;
+        }
+        failure = graphics_icon(graphics, image);
+        break;
+    }
+    default: return runtime_error(vm, frame, "invalid window operation");
+    }
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "window.%s: %s",
+                                natives[operation].name.data, failure);
+}
+
+static bool apply_draw_camera(Vm *vm, const Frame *frame)
+{
+    const char *failure = graphics_set_camera(vm->graphics, heap_camera(&vm->heap, vm->active_camera));
+    return !failure || runtime_error(vm, frame, failure);
+}
+
+static bool native_draw(Vm *vm, const Frame *frame, NativeId operation, const Slot *args)
+{
+    if (!apply_draw_camera(vm, frame)) {
+        return false;
+    }
+    Graphics *graphics = vm->graphics;
+    const char *failure;
+    switch (operation) {
+    case NATIVE_DRAW_CLEAR: failure = graphics_clear(graphics, args[0].value.as.color); break;
+    case NATIVE_DRAW_PIXEL: failure = draw_pixel(graphics, args[0].value.as.vec2, args[1].value.as.color); break;
+    case NATIVE_DRAW_LINE:
+        failure = draw_line(graphics, args[0].value.as.vec2, args[1].value.as.vec2,
+                            args[3].bound ? args[3].value.as.decimal : 1, args[2].value.as.color);
+        break;
+    case NATIVE_DRAW_RECT:
+        failure = draw_rect(graphics, args[0].value.as.rect, !args[2].bound || args[2].value.as.boolean,
+                            args[3].bound ? args[3].value.as.decimal : 1, args[1].value.as.color);
+        break;
+    case NATIVE_DRAW_TRIANGLE:
+        failure = draw_triangle(graphics, args[0].value.as.vec2, args[1].value.as.vec2, args[2].value.as.vec2,
+                                !args[4].bound || args[4].value.as.boolean,
+                                args[5].bound ? args[5].value.as.decimal : 1, args[3].value.as.color);
+        break;
+    case NATIVE_DRAW_CIRCLE:
+        failure = draw_circle(graphics, args[0].value.as.vec2, args[1].value.as.decimal,
+                              !args[3].bound || args[3].value.as.boolean,
+                              args[4].bound ? args[4].value.as.decimal : 1, args[2].value.as.color);
+        break;
+    case NATIVE_DRAW_BLIT: {
+        SpriteDraw options = {
+            .position = args[1].value.as.vec2,
+            .has_region = args[2].bound,
+            .region = args[2].bound ? args[2].value.as.rect : (Rect){0},
+            .scale = args[3].bound ? args[3].value.as.vec2 : (Vec2){1, 1},
+            .rotation = args[4].bound ? args[4].value.as.decimal : 0,
+            .origin = args[5].bound ? args[5].value.as.vec2 : (Vec2){0, 0},
+            .tint = args[6].bound ? args[6].value.as.color : UINT32_MAX,
+            .linear = args[7].bound && args[7].value.as.boolean,
+            .has_filter = args[7].bound,
+        };
+        if (args[0].value.kind == VALUE_CANVAS) {
+            Canvas *canvas;
+            if (!check_heap(vm, frame, active_span(frame), heap_get_canvas(&vm->heap, args[0].value, &canvas))) {
+                return false;
+            }
+            failure = graphics_blit_canvas(graphics, canvas, &options);
+        } else if (args[0].value.kind == VALUE_IMAGE) {
+            Image *image;
+            if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[0].value, &image))) {
+                return false;
+            }
+            failure = graphics_blit_image(graphics, image, &options);
+        } else if (args[0].value.kind == VALUE_ANIMATOR) {
+            Animator *player;
+            if (!check_heap(vm, frame, active_span(frame), heap_get_animator(&vm->heap, args[0].value, &player))) {
+                return false;
+            }
+            Image *image = animation_image(player);
+            failure = image ? graphics_blit_image(graphics, image, &options) : "animation instance has no selected clip";
+        } else {
+            return runtime_error(vm, frame, "draw.blit expects an image, canvas or animation instance");
+        }
+        break;
+    }
+    case NATIVE_DRAW_TARGET: {
+        Canvas *canvas = NULL;
+        if (args[0].value.kind != VALUE_NIL) {
+            if (args[0].value.kind != VALUE_CANVAS) {
+                return runtime_error(vm, frame, "draw.target expects a canvas or nil");
+            }
+            if (!check_heap(vm, frame, active_span(frame), heap_get_canvas(&vm->heap, args[0].value, &canvas))) {
+                return false;
+            }
+        }
+        failure = graphics_set_target(graphics, canvas);
+        break;
+    }
+    case NATIVE_DRAW_CAMERA:
+        if (args[0].value.kind == VALUE_NIL) {
+            vm->active_camera = (ObjectHandle){0};
+            return true;
+        }
+        if (args[0].value.kind != VALUE_CAMERA) {
+            return runtime_error(vm, frame, "draw.camera expects a camera or nil");
+        }
+        if (!check_heap(vm, frame, active_span(frame), heap_check(&vm->heap, args[0].value))) {
+            return false;
+        }
+        vm->active_camera = args[0].value.as.object.handle;
+        return true;
+    case NATIVE_DRAW_TEXT: return native_text(vm, frame, operation, args, NULL);
+    default: return runtime_error(vm, frame, "invalid drawing operation");
+    }
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "draw.%s: %s",
+                                natives[operation].name.data, failure);
+}
+
+static bool image_failure(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
+{
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "image.%s: %s",
+                                natives[operation].name.data, failure);
+}
+
+static bool own_image(Vm *vm, const Frame *frame, Image *image, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_image(&vm->heap, image, frame->id, site, result);
+    if (status != HEAP_OK) {
+        image_destroy(image);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool read_resource(Vm *vm, const Frame *frame, NativeId operation, const char *path, size_t limit, FileBytes *bytes)
+{
+    FileStream stream;
+    int failure = vfs_open(&vm->vfs, path, FILE_MODE_READ, &stream);
+    if (!failure) {
+        failure = file_read(&stream, limit, true, bytes);
+        int close_error = file_close(&stream);
+        if (!failure) {
+            failure = close_error;
+        }
+    }
+    return !failure || file_operation_error(vm, frame, operation, path, failure);
+}
+
+static bool image_produce(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    const char *failure = NULL;
+    Image *image = NULL;
+    if (operation == NATIVE_IMAGE_LOAD) {
+        char *path;
+        failure = path_project(vm->program->root, value_string_text(args[0].value), &path);
+        if (failure) {
+            return image_failure(vm, frame, operation, failure);
+        }
+        FileBytes bytes = {0};
+        bool ok = read_resource(vm, frame, operation, path, IMAGE_FILE_LIMIT, &bytes);
+        free(path);
+        if (ok) {
+            failure = image_load(&vm->images, bytes, &image);
+        }
+        free(bytes.data);
+        if (!ok) {
+            return false;
+        }
+    } else if (operation == NATIVE_IMAGE_DECODE) {
+        FileBytes bytes = {0};
+        if (!check_heap(vm, frame, active_span(frame), heap_bytes(&vm->heap, args[0].value, &bytes.data, &bytes.count))) {
+            return false;
+        }
+        failure = image_load(&vm->images, bytes, &image);
+    } else {
+        int width, height;
+        if (!nonnegative_int_pair(args, &width, &height)) {
+            return image_failure(vm, frame, operation, "image dimensions exceed the supported range");
+        }
+        if (operation == NATIVE_IMAGE_CREATE) {
+            failure = image_create(width, height, args[2].bound ? args[2].value.as.color : 0, &image);
+        } else {
+            uint8_t *bytes;
+            size_t size;
+            if (!check_heap(vm, frame, active_span(frame), heap_bytes(&vm->heap, args[2].value, &bytes, &size))) {
+                return false;
+            }
+            failure = image_from_pixels(width, height, bytes, size, &image);
+        }
+    }
+    return image_failure(vm, frame, operation, failure) && own_image(vm, frame, image, result);
+}
+
+static bool image_emit(Vm *vm, const Frame *frame, NativeId operation, Image *image, const Slot *args, Value *result)
+{
+    int64_t quality = args[2].bound ? args[2].value.as.integer : 90;
+    if (quality < 1 || quality > 100) {
+        return image_failure(vm, frame, operation, "image quality must be within 1..100");
+    }
+    Text extension = value_string_text(args[1].value);
+    char *path = NULL;
+    if (operation == NATIVE_IMAGE_SAVE) {
+        const char *failure = path_project(vm->program->root, extension, &path);
+        if (failure) {
+            return image_failure(vm, frame, operation, failure);
+        }
+        if (!vfs_writable(&vm->vfs, path)) {
+            file_operation_error(vm, frame, operation, path, EROFS);
+            free(path);
+            return false;
+        }
+        extension = path_extension(path);
+    }
+    ImageFormat format;
+    if (!image_format(extension, &format)) {
+        free(path);
+        return image_failure(vm, frame, operation, "expected PNG, JPEG, BMP, or WebP format");
+    }
+    FileBytes bytes;
+    const char *failure = image_encode(image, format, (int)quality, !args[3].bound || args[3].value.as.boolean, &bytes);
+    if (failure) {
+        free(path);
+        return image_failure(vm, frame, operation, failure);
+    }
+    if (!path) {
+        return native_bytes(vm, frame, bytes, result);
+    }
+    int status = file_replace_bytes(path, bytes.data, bytes.count);
+    bool ok = !status || file_operation_error(vm, frame, operation, path, status);
+    free(bytes.data);
+    free(path);
+    return ok;
+}
+
+static bool own_colors(Vm *vm, const Frame *frame, const uint32_t *colors, size_t count, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_COLOR, 0, frame->id, site, result);
+    if (status == HEAP_OK) {
+        status = heap_array_reserve(&vm->heap, *result, count);
+        for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+            status = heap_array_add(&vm->heap, *result, (Value){VALUE_COLOR, {.color = colors[i]}}, false);
+        }
+        if (status != HEAP_OK) {
+            heap_free(&vm->heap, *result);
+        }
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool image_colors(Vm *vm, const Frame *frame, NativeId operation, Image *image, const Slot *args, Value *result)
+{
+    int64_t limit = args[1].bound ? args[1].value.as.integer : 256;
+    uint32_t *colors = NULL;
+    size_t count;
+    const char *failure = limit < 1 || limit > 65536 ? "palette color limit must be within 1..65536" :
+                          image_palette(image, (size_t)limit, &colors, &count);
+    const char *module = operation == NATIVE_IMAGE_PALETTE ? "image" : "blit";
+    bool ok = failure ? vm_error(vm, frame, active_span(frame), "BL5001", "%s.palette: %s", module, failure) :
+                       own_colors(vm, frame, colors, count, result);
+    free(colors);
+    return ok;
+}
+
+static bool native_image(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (operation <= NATIVE_IMAGE_FROM_PIXELS) {
+        return image_produce(vm, frame, operation, args, result);
+    }
+    Image *image;
+    if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[0].value, &image))) {
+        return false;
+    }
+    const char *failure = NULL;
+    Image *transformed = NULL;
+    switch (operation) {
+    case NATIVE_IMAGE_SAVE: case NATIVE_IMAGE_ENCODE: return image_emit(vm, frame, operation, image, args, result);
+    case NATIVE_IMAGE_COPY: failure = image_clone(image, &transformed); break;
+    case NATIVE_IMAGE_SIZE: {
+        ImageView view = image_view(image);
+        *result = value_vec2(view.width, view.height);
+        return true;
+    }
+    case NATIVE_IMAGE_PIXELS: {
+        FileBytes bytes;
+        failure = image_copy_pixels(image, &bytes);
+        return image_failure(vm, frame, operation, failure) && native_bytes(vm, frame, bytes, result);
+    }
+    case NATIVE_IMAGE_GET_PIXEL: case NATIVE_IMAGE_SET_PIXEL: case NATIVE_IMAGE_FLOOD_FILL: {
+        int x, y;
+        if (!nonnegative_int_pair(args + 1, &x, &y)) {
+            return image_failure(vm, frame, operation, "image pixel is out of bounds");
+        }
+        if (operation == NATIVE_IMAGE_GET_PIXEL) {
+            uint32_t color;
+            failure = image_get_pixel(image, x, y, &color);
+            if (!failure) {
+                *result = (Value){VALUE_COLOR, {.color = color}};
+            }
+        } else if (operation == NATIVE_IMAGE_SET_PIXEL) {
+            failure = image_set_pixel(image, x, y, args[3].value.as.color);
+        } else {
+            size_t count;
+            failure = image_flood_fill(image, x, y, args[3].value.as.color, &count);
+            *result = value_integer((int64_t)count);
+        }
+        break;
+    }
+    case NATIVE_IMAGE_FILL: failure = image_fill(image, args[1].value.as.color); break;
+    case NATIVE_IMAGE_REPLACE_COLOR: {
+        size_t count;
+        failure = image_replace_color(image, args[1].value.as.color, args[2].value.as.color, &count);
+        *result = value_integer((int64_t)count);
+        break;
+    }
+    case NATIVE_IMAGE_SLICE: case NATIVE_IMAGE_CROP: case NATIVE_IMAGE_RESIZE: {
+        bool resize = operation == NATIVE_IMAGE_RESIZE;
+        int x, y, width, height;
+        if (!nonnegative_int_pair(args + (resize ? 1 : 3), &width, &height) ||
+            (!resize && !nonnegative_int_pair(args + 1, &x, &y))) {
+            return image_failure(vm, frame, operation, "image region exceeds the supported range");
+        }
+        if (resize) {
+            failure = image_resize(image, width, height, args[3].bound && args[3].value.as.boolean, &transformed);
+        } else if (operation == NATIVE_IMAGE_SLICE) {
+            failure = image_slice(image, x, y, width, height, &transformed);
+        } else {
+            failure = image_crop(image, x, y, width, height, &transformed);
+        }
+        break;
+    }
+    case NATIVE_IMAGE_ROTATE:
+        failure = image_rotate(image, args[1].value.as.decimal, args[2].bound && args[2].value.as.boolean, &transformed);
+        break;
+    case NATIVE_IMAGE_FLIP:
+        failure = image_flip(image, !args[1].bound || args[1].value.as.boolean,
+                             args[2].bound && args[2].value.as.boolean, &transformed);
+        break;
+    case NATIVE_IMAGE_PALETTE: return image_colors(vm, frame, operation, image, args, result);
+    default: return runtime_error(vm, frame, "invalid image operation");
+    }
+    return image_failure(vm, frame, operation, failure) && (!transformed || own_image(vm, frame, transformed, result));
+}
+
+static bool native_canvas(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    Canvas *canvas;
+    if (operation == NATIVE_CANVAS_CREATE) {
+        if (vm->options->test) {
+            return runtime_error(vm, frame, "canvas.create is unavailable during headless blit test");
+        }
+        int width, height;
+        if (!nonnegative_int_pair(args, &width, &height)) {
+            return runtime_error(vm, frame, "canvas dimensions exceed the supported range");
+        }
+        char error[256];
+        if (!canvas_create(&vm->graphics, width, height, args[2].bound && args[2].value.as.boolean,
+                           &canvas, error, sizeof error)) {
+            return vm_error(vm, frame, span, "BL5001", "canvas.create: %s", error);
+        }
+        AllocationSite site = {&frame->fn->module->source, span};
+        HeapStatus status = heap_make_canvas(&vm->heap, canvas, frame->id, site, result);
+        if (status != HEAP_OK) {
+            canvas_destroy(canvas);
+        }
+        return check_heap(vm, frame, span, status);
+    }
+    if (!check_heap(vm, frame, span, heap_get_canvas(&vm->heap, args[0].value, &canvas))) {
+        return false;
+    }
+    const char *failure;
+    switch (operation) {
+    case NATIVE_CANVAS_SIZE: {
+        Vec2 size = canvas_size(canvas);
+        *result = value_vec2(size.x, size.y);
+        return true;
+    }
+    case NATIVE_CANVAS_RESIZE: {
+        int width, height;
+        if (!nonnegative_int_pair(args + 1, &width, &height)) {
+            return runtime_error(vm, frame, "canvas dimensions exceed the supported range");
+        }
+        failure = canvas_resize(canvas, width, height);
+        break;
+    }
+    case NATIVE_CANVAS_SET_FILTER:
+        canvas_set_filter(canvas, args[1].value.as.boolean);
+        return true;
+    case NATIVE_CANVAS_TO_IMAGE: {
+        Image *image;
+        failure = canvas_to_image(canvas, &image);
+        if (!failure) {
+            return own_image(vm, frame, image, result);
+        }
+        break;
+    }
+    default: return runtime_error(vm, frame, "invalid canvas operation");
+    }
+    return !failure || vm_error(vm, frame, span, "BL5001", "canvas.%s: %s", natives[operation].name.data, failure);
+}
+
+static bool native_camera_map(Vm *vm, const Frame *frame, NativeId operation,
+                              const Camera *camera, const Slot *args, Value *result)
+{
+    Vec2 point, size;
+    if (operation == NATIVE_CAMERA_MOUSE) {
+        if (!scene_input_enabled(frame)) {
+            *result = value_vec2(0, 0);
+            return true;
+        }
+        Viewport viewport;
+        const char *failure = graphics_viewport(vm->graphics, &viewport);
+        if (!failure) {
+            failure = graphics_mouse(vm->graphics, &point);
+        }
+        if (failure) {
+            return runtime_error(vm, frame, failure);
+        }
+        size = (Vec2){viewport.logical_width, viewport.logical_height};
+    } else {
+        point = args[1].value.as.vec2;
+        if (args[2].bound) {
+            size = args[2].value.as.vec2;
+        } else if (!graphics_target_size(vm->graphics, &size)) {
+            return runtime_error(vm, frame, "camera conversion requires a target size or an active drawing surface");
+        }
+    }
+    CameraTransform transform;
+    if (!camera_transform(camera, size, &transform)) {
+        return runtime_error(vm, frame, "invalid camera target size");
+    }
+    Vec2 mapped = operation == NATIVE_CAMERA_WORLD_TO_SCREEN ? camera_world_to_screen(&transform, point)
+                                                            : camera_screen_to_world(&transform, point);
+    if (!isfinite(mapped.x) || !isfinite(mapped.y)) {
+        return runtime_error(vm, frame, "camera coordinate exceeds the supported range");
+    }
+    *result = value_vec2(mapped.x, mapped.y);
+    return true;
+}
+
+static bool native_camera(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    if (operation == NATIVE_CAMERA_CREATE) {
+        Camera new_camera;
+        camera_init(&new_camera);
+        new_camera.pixel_snap = args[4].bound && args[4].value.as.boolean;
+        if ((args[0].bound && !camera_set_position(&new_camera, args[0].value.as.vec2)) ||
+            (args[1].bound && !camera_set_zoom(&new_camera, args[1].value.as.decimal)) ||
+            (args[2].bound && !camera_set_rotation(&new_camera, args[2].value.as.decimal)) ||
+            (args[3].bound && !camera_set_offset(&new_camera, args[3].value.as.vec2)) ||
+            (args[5].bound && !camera_set_smoothing(&new_camera, args[5].value.as.decimal))) {
+            return runtime_error(vm, frame, "camera.create received a value outside the supported range");
+        }
+        AllocationSite site = {&frame->fn->module->source, span};
+        return check_heap(vm, frame, span, heap_make_camera(&vm->heap, &new_camera, frame->id, site, result));
+    }
+    Camera *camera;
+    if (!check_heap(vm, frame, span, heap_get_camera(&vm->heap, args[0].value, &camera))) {
+        return false;
+    }
+    bool ok;
+    switch (operation) {
+    case NATIVE_CAMERA_POSITION: *result = value_vec2(camera->position.x, camera->position.y); return true;
+    case NATIVE_CAMERA_OFFSET: *result = value_vec2(camera->offset.x, camera->offset.y); return true;
+    case NATIVE_CAMERA_ZOOM: *result = (Value){VALUE_FLOAT, {.decimal = camera->zoom}}; return true;
+    case NATIVE_CAMERA_ROTATION: *result = (Value){VALUE_FLOAT, {.decimal = camera->rotation}}; return true;
+    case NATIVE_CAMERA_SET_POSITION: ok = camera_set_position(camera, args[1].value.as.vec2); break;
+    case NATIVE_CAMERA_SET_OFFSET: ok = camera_set_offset(camera, args[1].value.as.vec2); break;
+    case NATIVE_CAMERA_SET_ZOOM: ok = camera_set_zoom(camera, args[1].value.as.decimal); break;
+    case NATIVE_CAMERA_SET_ROTATION: ok = camera_set_rotation(camera, args[1].value.as.decimal); break;
+    case NATIVE_CAMERA_SET_SMOOTHING: ok = camera_set_smoothing(camera, args[1].value.as.decimal); break;
+    case NATIVE_CAMERA_SET_PIXEL_SNAP: camera->pixel_snap = args[1].value.as.boolean; return true;
+    case NATIVE_CAMERA_SET_BOUNDS:
+        if (!args[1].bound || args[1].value.kind == VALUE_NIL) {
+            return camera_set_bounds(camera, NULL);
+        }
+        if (args[1].value.kind != VALUE_RECT) {
+            return runtime_error(vm, frame, "camera bounds require a rectangle or nil");
+        }
+        ok = camera_set_bounds(camera, &args[1].value.as.rect);
+        break;
+    case NATIVE_CAMERA_FOLLOW: ok = camera_follow(camera, args[1].value.as.vec2); break;
+    case NATIVE_CAMERA_SHAKE:
+        ok = camera_shake(camera, args[1].value.as.decimal, args[2].value.as.decimal,
+                          args[3].bound ? args[3].value.as.decimal : 18);
+        break;
+    case NATIVE_CAMERA_UPDATE: ok = camera_update(camera, args[1].value.as.decimal); break;
+    case NATIVE_CAMERA_WORLD_TO_SCREEN: case NATIVE_CAMERA_SCREEN_TO_WORLD: case NATIVE_CAMERA_MOUSE:
+        return native_camera_map(vm, frame, operation, camera, args, result);
+    default: return runtime_error(vm, frame, "invalid camera operation");
+    }
+    return ok || vm_error(vm, frame, span, "BL5001", "camera.%s received a value outside the supported range",
+                          natives[operation].name.data);
+}
+
+typedef struct {
+    uint32_t start;
+    uint32_t color;
+} TextColorRun;
+
+typedef struct {
+    Text text;
+    Value flattened;
+    TextColorRun *data;
+    size_t count;
+    size_t capacity;
+} StyledText;
+
+static void destroy_styled_text(StyledText *styled)
+{
+    value_release(styled->flattened);
+    free(styled->data);
+}
+
+static bool append_style(Vm *vm, const Frame *frame, StyledText *styled, StringBuilder *builder,
+                         Value part, uint32_t base, uint32_t *characters, size_t *bytes, bool *previous_cr)
+{
+    uint32_t color = base;
+    Value text = part;
+    Span span = active_span(frame);
+    if (part.kind == VALUE_DICT) {
+        Value provided;
+        HeapStatus status = heap_dict_get(&vm->heap, part, value_string(text_from_cstr("text")), &text);
+        if (status == HEAP_OK) {
+            status = heap_dict_get(&vm->heap, part, value_string(text_from_cstr("color")), &provided);
+        }
+        if (!check_heap(vm, frame, span, status)) {
+            return false;
+        }
+        if (provided.kind == VALUE_COLOR) {
+            color = provided.as.color;
+        } else if (provided.kind != VALUE_NIL) {
+            return runtime_error(vm, frame, "text run color requires a color value");
+        }
+    }
+    if (value_type(text) != TYPE_STRING) {
+        return runtime_error(vm, frame, "text runs require strings or dictionaries containing text");
+    }
+    Text chunk = value_string_text(text);
+    if (chunk.length > 4 * 1024 * 1024 - *bytes) {
+        return runtime_error(vm, frame, "text input exceeds the layout limit");
+    }
+    uint32_t before = *characters;
+    for (size_t i = 0; i < chunk.length;) {
+        size_t width = utf8_width(chunk.data + i, chunk.length - i);
+        if (!width) {
+            return runtime_error(vm, frame, "text run contains invalid UTF-8");
+        }
+        if (chunk.data[i] != '\n' || !*previous_cr) {
+            ++*characters;
+        }
+        *previous_cr = chunk.data[i] == '\r';
+        i += width;
+    }
+    if (*characters != before && (!styled->count || styled->data[styled->count - 1].color != color)) {
+        TextColorRun run = {before, color};
+        if (!VECTOR_PUSH(styled, run)) {
+            return runtime_error(vm, frame, "out of memory storing text styles");
+        }
+    }
+    *bytes += chunk.length;
+    return string_builder_append(builder, chunk) || runtime_error(vm, frame, "out of memory joining text runs");
+}
+
+static bool styled_text(Vm *vm, const Frame *frame, Value input, uint32_t color, StyledText *result)
+{
+    if (value_type(input) == TYPE_STRING) {
+        result->text = value_string_text(input);
+        return true;
+    }
+    if (input.kind != VALUE_ARRAY) {
+        return runtime_error(vm, frame, "text requires a string or an array of styled runs");
+    }
+    Span span = active_span(frame);
+    size_t count;
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, input, &count))) {
+        return false;
+    }
+    StringBuilder builder = {0};
+    uint32_t characters = 0;
+    size_t bytes = 0;
+    bool previous_cr = false;
+    for (size_t i = 0; i < count; ++i) {
+        Value part;
+        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, input, i, &part)) ||
+            !append_style(vm, frame, result, &builder, part, color, &characters, &bytes, &previous_cr)) {
+            string_builder_destroy(&builder);
+            return false;
+        }
+    }
+    result->flattened = string_builder_finish(&builder);
+    result->text = value_string_text(result->flattened);
+    return true;
+}
+
+static uint32_t styled_color(const StyledText *styled, uint32_t cluster, uint32_t color)
+{
+    size_t first = 0, end = styled->count;
+    while (first < end) {
+        size_t middle = first + (end - first) / 2;
+        if (styled->data[middle].start <= cluster) {
+            first = middle + 1;
+        } else {
+            end = middle;
+        }
+    }
+    return first ? styled->data[first - 1].color : color;
+}
+
+static const char *draw_text_pass(Graphics *graphics, const TextLayout *layout, const StyledText *styled,
+                                  Vec2 origin, uint32_t color, uint64_t visible, double stroke, bool use_styles, bool sdf)
+{
+    if (!(color & 255) && !use_styles) {
+        return NULL;
+    }
+    for (size_t i = 0; i < layout->count; ++i) {
+        TextGlyph placement = layout->glyphs[i];
+        if (placement.through > visible) {
+            continue;
+        }
+        uint32_t tint = use_styles ? styled_color(styled, placement.cluster, color) : color;
+        const char *failure = text_draw_glyph(graphics, &placement, layout->size, origin, tint, stroke, sdf);
+        if (failure) {
+            return failure;
+        }
+    }
+    return NULL;
+}
+
+static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    bool drawing = operation == NATIVE_DRAW_TEXT;
+    const Slot *layout_args = args + (drawing ? 3 : 1);
+    const char *operation_name = drawing ? "draw.text" : "font.measure";
+    Font *font;
+    const char *failure = NULL;
+    if (!layout_args[0].bound || layout_args[0].value.kind == VALUE_NIL) {
+        failure = font_builtin(&vm->fonts, &font);
+    } else if (layout_args[0].value.kind != VALUE_FONT) {
+        failure = "font option requires a font or nil";
+    } else if (!check_heap(vm, frame, active_span(frame), heap_get_font(&vm->heap, layout_args[0].value, &font))) {
+        return false;
+    }
+    TextLayoutOptions options = {
+        .size = layout_args[1].bound ? layout_args[1].value.as.decimal : 0,
+        .wrap = layout_args[2].bound ? layout_args[2].value.as.decimal : 0,
+        .spacing = layout_args[4].bound ? layout_args[4].value.as.decimal : 0,
+        .line_spacing = layout_args[5].bound ? layout_args[5].value.as.decimal : 0,
+    };
+    if (!failure && layout_args[3].bound && !text_align(value_string_text(layout_args[3].value), &options.align)) {
+        failure = "text alignment must be left, center, or right";
+    }
+    if (!failure && layout_args[6].bound && !text_direction(value_string_text(layout_args[6].value), &options.direction)) {
+        failure = "text direction must be auto, ltr, or rtl";
+    }
+    uint32_t color = drawing && args[2].bound ? args[2].value.as.color : UINT32_MAX;
+    StyledText styled = {0};
+    if (!failure && !styled_text(vm, frame, args[0].value, color, &styled)) {
+        destroy_styled_text(&styled);
+        return false;
+    }
+    TextLayout layout = {0};
+    if (!failure) {
+        failure = text_layout(font, styled.text, &options, &layout);
+    }
+    if (!failure && drawing) {
+        double outline = args[10].bound ? args[10].value.as.decimal : 0;
+        uint32_t outline_color = args[11].bound ? args[11].value.as.color : UINT32_C(0x000000ff);
+        Vec2 shadow = args[12].bound ? args[12].value.as.vec2 : (Vec2){0, 0};
+        uint32_t shadow_color = args[13].bound ? args[13].value.as.color : UINT32_C(0x0000009f);
+        int64_t visible = args[14].bound ? args[14].value.as.integer : INT64_MAX;
+        bool sdf = args[15].bound && args[15].value.as.boolean;
+        Vec2 origin = args[1].value.as.vec2, target;
+        if (!graphics_target_size(vm->graphics, &target)) {
+            failure = "no window or canvas is available";
+        } else if (!(outline >= 0 && outline <= 16 && fabs(shadow.x) <= 1e6 && fabs(shadow.y) <= 1e6 && visible >= 0)) {
+            failure = "text outline, shadow, or visible character count exceeds the supported range";
+        } else {
+            if (shadow.x != 0 || shadow.y != 0) {
+                Vec2 position = {origin.x + shadow.x, origin.y + shadow.y};
+                failure = draw_text_pass(vm->graphics, &layout, &styled, position, shadow_color, (uint64_t)visible,
+                                         0, false, sdf);
+            }
+            if (!failure && outline > 0) {
+                failure = draw_text_pass(vm->graphics, &layout, &styled, origin, outline_color, (uint64_t)visible,
+                                         outline, false, false);
+            }
+            if (!failure) {
+                failure = draw_text_pass(vm->graphics, &layout, &styled, origin, color, (uint64_t)visible, 0, true, sdf);
+            }
+        }
+    } else if (!failure) {
+        *result = value_vec2(layout.width, layout.height);
+    }
+    text_layout_destroy(&layout);
+    destroy_styled_text(&styled);
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "%s: %s", operation_name, failure);
+}
+
+static bool native_font(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (operation == NATIVE_FONT_MEASURE) {
+        return native_text(vm, frame, operation, args, result);
+    }
+    Span span = active_span(frame);
+    const char *failure = NULL;
+    Font *produced = NULL;
+    if (operation == NATIVE_FONT_DEFAULT) {
+        failure = font_default(&vm->fonts, &produced);
+    } else if (operation == NATIVE_FONT_LOAD || operation == NATIVE_FONT_CREATE || operation == NATIVE_FONT_FROM_IMAGE) {
+        Image *sheet = NULL;
+        bool owned_sheet = false;
+        if (operation == NATIVE_FONT_FROM_IMAGE) {
+            if (!check_heap(vm, frame, span, heap_get_image(&vm->heap, args[0].value, &sheet))) {
+                return false;
+            }
+        } else {
+            char *path;
+            failure = path_project(vm->program->root, value_string_text(args[0].value), &path);
+            if (!failure) {
+                FileBytes bytes = {0};
+                size_t limit = operation == NATIVE_FONT_LOAD ? FONT_FILE_LIMIT : IMAGE_FILE_LIMIT;
+                bool ok = read_resource(vm, frame, operation, path, limit, &bytes);
+                free(path);
+                if (!ok) {
+                    free(bytes.data);
+                    return false;
+                }
+                if (operation == NATIVE_FONT_LOAD) {
+                    int64_t index = args[1].bound ? args[1].value.as.integer : 0;
+                    if (index < 0 || index > 65535) {
+                        free(bytes.data);
+                        failure = "font face index must be within 0..65535";
+                    } else {
+                        failure = font_load(&vm->fonts, bytes, (unsigned)index, &produced);
+                    }
+                } else {
+                    failure = image_load(&vm->images, bytes, &sheet);
+                    owned_sheet = !failure;
+                    free(bytes.data);
+                }
+            }
+        }
+        if (!failure && sheet) {
+            TextureFontOptions options = {
+                .spacing = args[2].bound ? args[2].value.as.decimal : 1,
+                .line_spacing = args[3].bound ? args[3].value.as.decimal : 2,
+                .space_width = args[4].bound ? args[4].value.as.decimal : 4,
+            };
+            failure = font_texture(sheet, value_string_text(args[1].value), options, &produced);
+        }
+        if (owned_sheet) {
+            image_destroy(sheet);
+        }
+    } else {
+        Font *font;
+        if (!check_heap(vm, frame, span, heap_get_font(&vm->heap, args[0].value, &font))) {
+            return false;
+        }
+        if (operation == NATIVE_FONT_COPY) {
+            failure = font_clone(font, &produced);
+        } else {
+            Font *fallback;
+            if (!check_heap(vm, frame, span, heap_get_font(&vm->heap, args[1].value, &fallback))) {
+                return false;
+            }
+            failure = font_add_fallback(font, fallback);
+        }
+    }
+    if (failure) {
+        return vm_error(vm, frame, span, "BL5001", "font.%s: %s", natives[operation].name.data, failure);
+    }
+    if (!produced) {
+        return true;
+    }
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_font(&vm->heap, produced, frame->id, site, result);
+    if (status != HEAP_OK) {
+        font_destroy(produced);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool clip_points(Vm *vm, const Frame *frame, Value array, Vec2 *points, size_t *count)
+{
+    Span span = active_span(frame);
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, array, count))) {
+        return false;
+    }
+    if (*count < 3 || *count > 512) {
+        return runtime_error(vm, frame, "blit.push_polygon requires 3..512 points");
+    }
+    for (size_t i = 0; i < *count; ++i) {
+        Value point;
+        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, array, i, &point))) {
+            return false;
+        }
+        if (point.kind != VALUE_VEC2) {
+            return runtime_error(vm, frame, "blit.push_polygon requires vec2 points");
+        }
+        points[i] = point.as.vec2;
+    }
+    return true;
+}
+
+static bool native_blit(Vm *vm, const Frame *frame, NativeId operation, const Slot *args)
+{
+    Graphics *graphics = vm->graphics;
+    ClipSpec spec = {0};
+    Image *snapshot = NULL;
+    const char *failure = NULL;
+    Vec2 points[512];
+    switch (operation) {
+    case NATIVE_BLIT_PUSH_RECT:
+        spec.kind = CLIP_RECTANGLE;
+        spec.bounds = args[0].value.as.rect;
+        spec.feather = args[1].bound ? args[1].value.as.decimal : 0;
+        spec.subtract = args[2].bound && args[2].value.as.boolean;
+        break;
+    case NATIVE_BLIT_PUSH_CIRCLE:
+        spec.kind = CLIP_CIRCLE;
+        spec.center = args[0].value.as.vec2;
+        spec.radius = args[1].value.as.decimal;
+        spec.feather = args[2].bound ? args[2].value.as.decimal : 0;
+        spec.subtract = args[3].bound && args[3].value.as.boolean;
+        break;
+    case NATIVE_BLIT_PUSH_POLYGON:
+        if (!clip_points(vm, frame, args[0].value, points, &spec.count)) {
+            return false;
+        }
+        spec.kind = CLIP_POLYGON;
+        spec.vertices = points;
+        spec.feather = args[1].bound ? args[1].value.as.decimal : 0;
+        spec.subtract = args[2].bound && args[2].value.as.boolean;
+        break;
+    case NATIVE_BLIT_PUSH_MASK: {
+        spec.kind = CLIP_IMAGE;
+        spec.center = args[1].value.as.vec2;
+        spec.scale = args[2].bound ? args[2].value.as.vec2 : (Vec2){1, 1};
+        spec.rotation = args[3].bound ? args[3].value.as.decimal : 0;
+        spec.opacity = args[5].bound ? args[5].value.as.decimal : 1;
+        spec.key = args[6].bound ? args[6].value.as.color : UINT32_MAX;
+        spec.subtract = args[7].bound && args[7].value.as.boolean;
+        spec.linear = !args[8].bound || args[8].value.as.boolean;
+        if (args[4].bound && !mask_mode(value_string_text(args[4].value), &spec.mode)) {
+            return runtime_error(vm, frame, "blit.push_mask mode must be alpha, inverse, stencil, or color");
+        }
+        Image *source;
+        if (args[0].value.kind == VALUE_IMAGE) {
+            if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[0].value, &source))) {
+                return false;
+            }
+        } else if (args[0].value.kind == VALUE_CANVAS) {
+            Canvas *canvas;
+            if (!check_heap(vm, frame, active_span(frame), heap_get_canvas(&vm->heap, args[0].value, &canvas))) {
+                return false;
+            }
+            failure = canvas_to_image(canvas, &snapshot);
+            source = snapshot;
+        } else {
+            return runtime_error(vm, frame, "blit.push_mask expects an image or canvas");
+        }
+        if (!failure) {
+            spec.image = image_view(source);
+        }
+        break;
+    }
+    case NATIVE_BLIT_POP_CLIP: failure = graphics_pop_clip(graphics); break;
+    case NATIVE_BLIT_CLEAR_CLIPS: failure = graphics_clear_clips(graphics); break;
+    default: return runtime_error(vm, frame, "invalid blit operation");
+    }
+    if (!failure && operation <= NATIVE_BLIT_PUSH_MASK) {
+        failure = graphics_push_clip(graphics, &spec);
+    }
+    image_destroy(snapshot);
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "blit.%s: %s",
+                                natives[operation].name.data, failure);
+}
+
+static bool palette_argument(Vm *vm, const Frame *frame, Value value, uint32_t *colors, size_t *count)
+{
+    Span span = active_span(frame);
+    if (value.kind != VALUE_ARRAY) {
+        return runtime_error(vm, frame, "expected a palette array");
+    }
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, value, count))) {
+        return false;
+    }
+    if (*count == 0 || *count > PALETTE_LIMIT) {
+        return runtime_error(vm, frame, "expected a palette of 1..256 colors");
+    }
+    for (size_t i = 0; i < *count; ++i) {
+        Value color;
+        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, value, i, &color))) {
+            return false;
+        }
+        if (color.kind != VALUE_COLOR) {
+            return runtime_error(vm, frame, "palette arrays require color values");
+        }
+        colors[i] = color.as.color;
+    }
+    return true;
+}
+
+static bool native_palette(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    uint32_t first[PALETTE_LIMIT], second[PALETTE_LIMIT];
+    size_t count, other;
+    Span span = active_span(frame);
+    if (operation == NATIVE_BLIT_PALETTE_LERP) {
+        if (!palette_argument(vm, frame, args[0].value, first, &count) ||
+            !palette_argument(vm, frame, args[1].value, second, &other)) {
+            return false;
+        }
+        double amount = args[2].value.as.decimal;
+        if (count != other || !(amount >= 0 && amount <= 1)) {
+            return runtime_error(vm, frame, "palette interpolation requires equal lengths and an amount from 0 through 1");
+        }
+        for (size_t i = 0; i < count; ++i) {
+            first[i] = palette_lerp(first[i], second[i], amount);
+        }
+        return own_colors(vm, frame, first, count, result);
+    }
+    Image *source, *output = NULL;
+    if (!check_heap(vm, frame, span, heap_get_image(&vm->heap, args[0].value, &source))) {
+        return false;
+    }
+    const char *failure;
+    switch (operation) {
+    case NATIVE_BLIT_PALETTE:
+        return image_colors(vm, frame, operation, source, args, result);
+    case NATIVE_BLIT_PALETTE_REPLACE:
+        first[0] = args[1].value.as.color;
+        second[0] = args[2].value.as.color;
+        failure = palette_swap(source, first, second, 1, &output);
+        break;
+    case NATIVE_BLIT_PALETTE_SWAP:
+        if (!palette_argument(vm, frame, args[1].value, first, &count) ||
+            !palette_argument(vm, frame, args[2].value, second, &other)) {
+            return false;
+        }
+        failure = count == other ? palette_swap(source, first, second, count, &output) :
+                                  "source and destination palettes must have equal lengths";
+        break;
+    case NATIVE_BLIT_PALETTE_CYCLE:
+        if (!palette_argument(vm, frame, args[1].value, first, &count)) {
+            return false;
+        }
+        failure = palette_cycle(source, first, count, args[2].bound ? args[2].value.as.integer : 1, &output);
+        break;
+    case NATIVE_BLIT_QUANTIZE: {
+        const uint32_t *colors = first;
+        Value palette = args[1].value;
+        int64_t limit;
+        if (value_as_integer(palette, &limit)) {
+            if (limit < 1 || limit > PALETTE_LIMIT) {
+                return runtime_error(vm, frame, "quantization color count must be within 1..256");
+            }
+            colors = NULL;
+            count = (size_t)limit;
+        } else if (!palette_argument(vm, frame, palette, first, &count)) {
+            return false;
+        }
+        failure = palette_quantize(source, colors, count, args[2].bound && args[2].value.as.boolean, &output);
+        break;
+    }
+    default: return runtime_error(vm, frame, "invalid palette operation");
+    }
+    return failure ? vm_error(vm, frame, span, "BL5001", "blit.%s: %s", natives[operation].name.data, failure) :
+                     own_image(vm, frame, output, result);
+}
+
+static bool texture_source(Vm *vm, const Frame *frame, Value value, TextureSource *source)
+{
+    Span span = active_span(frame);
+    if (value.kind == VALUE_IMAGE) {
+        return check_heap(vm, frame, span, heap_get_image(&vm->heap, value, &source->image));
+    }
+    if (value.kind == VALUE_CANVAS) {
+        return check_heap(vm, frame, span, heap_get_canvas(&vm->heap, value, &source->canvas));
+    }
+    return runtime_error(vm, frame, "effect source must be an image or canvas");
+}
+
+static bool texture_point(Vm *vm, const Frame *frame, Value array, size_t index, Vec2 *point)
+{
+    Value value;
+    if (!check_heap(vm, frame, active_span(frame), heap_array_get(&vm->heap, array, index, &value))) {
+        return false;
+    }
+    if (value.kind != VALUE_VEC2) {
+        return runtime_error(vm, frame, "texture vertices require vec2 positions and UVs");
+    }
+    *point = value.as.vec2;
+    return true;
+}
+
+static bool texture_failure(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
+{
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "blit.%s: %s",
+                                natives[operation].name.data, failure);
+}
+
+static bool texture_geometry(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, TextureSource source)
+{
+    Value positions = args[1].value;
+    Span span = active_span(frame);
+    size_t count;
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, positions, &count))) {
+        return false;
+    }
+    bool mesh = operation == NATIVE_BLIT_MESH;
+    TextureDraw options = {.mode = TEXTURE_PLAIN, .tint = UINT32_MAX};
+    size_t limit = mesh ? 32766 : 4;
+    options.linear = !args[mesh ? 3 : 2].bound || args[mesh ? 3 : 2].value.as.boolean;
+    if (args[mesh ? 4 : 3].bound) {
+        options.tint = args[mesh ? 4 : 3].value.as.color;
+    }
+    TexturePoint quad[6];
+    TexturePoint *vertices = NULL;
+    if (mesh) {
+        Value coordinates = args[2].value;
+        size_t uv_count;
+        if (!check_heap(vm, frame, span, heap_count(&vm->heap, coordinates, &uv_count))) {
+            return false;
+        }
+        if (count != uv_count || !count || count > limit || count % 3) {
+            return texture_failure(vm, frame, operation, "mesh requires 3..32766 paired vertices in complete triangles");
+        }
+        vertices = malloc(count * sizeof *vertices);
+        if (!vertices) {
+            return runtime_error(vm, frame, "out of memory storing mesh vertices");
+        }
+        for (size_t i = 0; i < count; ++i) {
+            vertices[i].weight = 1;
+            if (!texture_point(vm, frame, positions, i, &vertices[i].position) ||
+                !texture_point(vm, frame, coordinates, i, &vertices[i].uv)) {
+                free(vertices);
+                return false;
+            }
+        }
+        options.points = vertices;
+        options.count = count;
+    } else {
+        if (count != limit) {
+            return texture_failure(vm, frame, operation, "quad requires four positions in perimeter order");
+        }
+        Vec2 corners[4];
+        for (size_t i = 0; i < 4; ++i) {
+            if (!texture_point(vm, frame, positions, i, &corners[i])) {
+                return false;
+            }
+        }
+        const char *failure = texture_quad(corners, operation == NATIVE_BLIT_PERSPECTIVE, quad);
+        if (failure) {
+            return texture_failure(vm, frame, operation, failure);
+        }
+        options.points = quad;
+        options.count = sizeof quad / sizeof quad[0];
+    }
+    const char *failure = graphics_draw_texture(vm->graphics, source, (TextureSource){0}, &options);
+    free(vertices);
+    return texture_failure(vm, frame, operation, failure);
+}
+
+static bool texture_vector(Vec2 point)
+{
+    return fabs(point.x) <= 1e6 && fabs(point.y) <= 1e6;
+}
+
+static void texture_color(uint32_t color, float *endpoint, bool premultiply)
+{
+    endpoint[3] = (float)(color & 255) / 255.0f;
+    float scale = premultiply ? endpoint[3] : 1.0f;
+    for (unsigned i = 0; i < 3; ++i) {
+        endpoint[i] = (float)(color >> (24 - 8 * i) & 255) / 255.0f * scale;
+    }
+}
+
+static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const Slot *args)
+{
+    if (!apply_draw_camera(vm, frame)) {
+        return false;
+    }
+    TextureSource source = {0}, map = {0};
+    if (operation != NATIVE_BLIT_GRADIENT && !texture_source(vm, frame, args[0].value, &source)) {
+        return false;
+    }
+    if (operation >= NATIVE_BLIT_QUAD && operation <= NATIVE_BLIT_MESH) {
+        return texture_geometry(vm, frame, operation, args, source);
+    }
+    TextureDraw options = {.tint = UINT32_MAX};
+    size_t bounds_index = operation == NATIVE_BLIT_GRADIENT ? 0 : operation == NATIVE_BLIT_DISPLACE ? 2 : 1;
+    options.bounds = args[bounds_index].value.as.rect;
+    float *a = options.parameters[0], *b = options.parameters[1];
+    switch (operation) {
+    case NATIVE_BLIT_GRADIENT: {
+        Vec2 start = args[3].bound ? args[3].value.as.vec2 : (Vec2){0, 0};
+        Vec2 end = args[4].bound ? args[4].value.as.vec2 : (Vec2){1, 0};
+        double dx = end.x - start.x, dy = end.y - start.y;
+        if (!(texture_vector(start) && texture_vector(end) && hypot(dx, dy) >= 1e-6)) {
+            return texture_failure(vm, frame, operation, "gradient requires two distinct finite endpoints");
+        }
+        options.mode = TEXTURE_GRADIENT;
+        a[0] = (float)start.x; a[1] = (float)start.y; a[2] = (float)dx; a[3] = (float)dy;
+        texture_color(args[1].value.as.color, b, true);
+        texture_color(args[2].value.as.color, options.parameters[2], true);
+        break;
+    }
+    case NATIVE_BLIT_REPEAT: {
+        Vec2 scale = args[2].bound ? args[2].value.as.vec2 : (Vec2){1, 1};
+        Vec2 offset = args[3].bound ? args[3].value.as.vec2 : (Vec2){0, 0};
+        if (!texture_vector(scale) || !texture_vector(offset) || fabs(scale.x) < 1e-6 || fabs(scale.y) < 1e-6) {
+            return texture_failure(vm, frame, operation, "repeat requires a finite, nonzero scale and finite offset");
+        }
+        options.mode = TEXTURE_REPEAT;
+        options.linear = args[4].bound && args[4].value.as.boolean;
+        a[0] = (float)scale.x; a[1] = (float)scale.y; a[2] = (float)offset.x; a[3] = (float)offset.y;
+        break;
+    }
+    case NATIVE_BLIT_NINEPATCH:
+        options.mode = TEXTURE_NINEPATCH;
+        options.linear = args[6].bound && args[6].value.as.boolean;
+        for (size_t i = 0; i < 4; ++i) {
+            int64_t border = args[i + 2].value.as.integer;
+            if (border < 0 || border > 16384) {
+                return texture_failure(vm, frame, operation, "ninepatch borders must be within 0..16384");
+            }
+            a[i] = (float)border;
+        }
+        break;
+    case NATIVE_BLIT_WAVE: {
+        Vec2 amplitude = args[2].value.as.vec2;
+        double wavelength = args[3].value.as.decimal;
+        double phase = args[4].bound ? args[4].value.as.decimal : 0;
+        if (!texture_vector(amplitude) || !(wavelength >= 1e-5 && wavelength <= 1e6) || !isfinite(phase)) {
+            return texture_failure(vm, frame, operation, "wave requires finite amplitude and phase and positive wavelength");
+        }
+        options.mode = TEXTURE_WAVE;
+        options.linear = !args[5].bound || args[5].value.as.boolean;
+        a[0] = (float)amplitude.x; a[1] = (float)amplitude.y;
+        a[2] = (float)wavelength; a[3] = (float)fmod(phase, 1);
+        break;
+    }
+    case NATIVE_BLIT_DISTORT:
+    case NATIVE_BLIT_DISPLACE: {
+        bool mapped = operation == NATIVE_BLIT_DISPLACE;
+        if (mapped && !texture_source(vm, frame, args[1].value, &map)) {
+            return false;
+        }
+        Vec2 strength = args[mapped ? 3 : 2].value.as.vec2;
+        if (!texture_vector(strength)) {
+            return texture_failure(vm, frame, operation, "invalid distortion strength");
+        }
+        const Slot *filter = &args[mapped ? 4 : 3];
+        options.mode = mapped ? TEXTURE_DISPLACE : TEXTURE_DISTORT;
+        options.linear = !filter->bound || filter->value.as.boolean;
+        options.map_linear = !mapped || !args[5].bound || args[5].value.as.boolean;
+        a[0] = (float)strength.x; a[1] = (float)strength.y;
+        break;
+    }
+    case NATIVE_BLIT_MODE7: {
+        Vec2 origin = args[2].value.as.vec2;
+        double height = args[3].value.as.decimal;
+        double angle = args[4].bound ? args[4].value.as.decimal : 0;
+        double horizon = args[5].bound ? args[5].value.as.decimal : 0;
+        double focal = args[6].bound ? args[6].value.as.decimal : 0;
+        if (!texture_vector(origin) || !isfinite(angle) || !(height > 0 && height <= 1e6) ||
+            !(horizon >= 0 && horizon < 1) || !(focal >= 0 && focal <= 1e6)) {
+            return texture_failure(vm, frame, operation, "invalid Mode 7 projection parameters");
+        }
+        double radians = fmod(angle, 360) * (3.14159265358979323846 / 180);
+        options.mode = TEXTURE_MODE7;
+        options.linear = args[7].bound && args[7].value.as.boolean;
+        a[0] = (float)origin.x; a[1] = (float)origin.y; a[2] = (float)height; a[3] = (float)horizon;
+        b[0] = (float)(focal > 0 ? focal : fmax(0.001, options.bounds.height * 0.5));
+        b[1] = (float)cos(radians); b[2] = (float)sin(radians);
+        break;
+    }
+    default: return runtime_error(vm, frame, "invalid texture operation");
+    }
+    return texture_failure(vm, frame, operation, graphics_draw_texture(vm->graphics, source, map, &options));
+}
+
+static bool configure_tone(Vm *vm, const Frame *frame, NativeId operation, Value value, TextureDraw *options)
+{
+    options->mode = TEXTURE_TONE;
+    options->linear = true;
+    for (size_t i = 0; i < 4; ++i) {
+        options->parameters[0][i] = 1;
+        options->parameters[1][i] = 1;
+    }
+    if (operation == NATIVE_BLIT_CHANNEL_MASK) {
+        texture_color(value.as.color, options->parameters[1], false);
+    } else if (operation == NATIVE_BLIT_HUE) {
+        if (!isfinite(value.as.decimal)) {
+            return texture_failure(vm, frame, operation, "hue rotation must be finite");
+        }
+        double angle = fmod(value.as.decimal, 360) * (3.14159265358979323846 / 180);
+        options->parameters[0][3] = (float)cos(angle);
+        options->parameters[2][0] = (float)sin(angle);
+    } else {
+        double amount = value.as.decimal;
+        if (!(amount >= 0 && amount <= 64)) {
+            return texture_failure(vm, frame, operation, "tone multiplier must be between 0 and 64");
+        }
+        options->parameters[0][operation - NATIVE_BLIT_BRIGHTNESS] = (float)amount;
+    }
+    return true;
+}
+
+static bool native_texture_filter(Vm *vm, const Frame *frame, NativeId operation, const Slot *args)
+{
+    if (operation == NATIVE_BLIT_TRAIL) {
+        double retention = args[0].bound ? args[0].value.as.decimal : 0.85;
+        const char *failure = retention >= 0 && retention <= 1 ? graphics_trail(vm->graphics, retention) :
+                               "retention must be between 0 and 1";
+        return texture_failure(vm, frame, operation, failure);
+    }
+    if (!apply_draw_camera(vm, frame)) {
+        return false;
+    }
+    TextureSource source = {0};
+    if (!texture_source(vm, frame, args[0].value, &source)) {
+        return false;
+    }
+    Rect bounds = args[1].value.as.rect;
+    TextureDraw options = {.bounds = bounds, .tint = UINT32_MAX};
+    float *a = options.parameters[0];
+    switch (operation) {
+    case NATIVE_BLIT_PIXELATE: {
+        Vec2 block = args[2].bound ? args[2].value.as.vec2 : (Vec2){2, 2};
+        if (!(block.x >= 1 && block.y >= 1 && block.x <= 16384 && block.y <= 16384)) {
+            return texture_failure(vm, frame, operation, "pixel block dimensions must be in 1..16384");
+        }
+        options.mode = TEXTURE_PIXELATE;
+        options.linear = args[3].bound && args[3].value.as.boolean;
+        a[0] = (float)block.x;
+        a[1] = (float)block.y;
+        break;
+    }
+    case NATIVE_BLIT_DISSOLVE: {
+        double amount = args[2].value.as.decimal, edge = args[4].bound ? args[4].value.as.decimal : 0;
+        if (!(amount >= 0 && amount <= 1 && edge >= 0 && edge <= 1)) {
+            return texture_failure(vm, frame, operation, "dissolve amount and edge must be within 0..1");
+        }
+        uint32_t seed = args[3].bound ? (uint32_t)args[3].value.as.integer : 0;
+        options.mode = TEXTURE_DISSOLVE;
+        a[0] = (float)amount;
+        a[1] = (float)edge;
+        a[2] = (float)(seed & 65535);
+        a[3] = (float)(seed >> 16);
+        texture_color(args[5].bound ? args[5].value.as.color : UINT32_C(0xffcc66ff), options.parameters[1], false);
+        break;
+    }
+    case NATIVE_BLIT_DITHER: {
+        int64_t levels = args[2].bound ? args[2].value.as.integer : 2;
+        double strength = args[3].bound ? args[3].value.as.decimal : 1;
+        if (levels < 2 || levels > 256 || !(strength >= 0 && strength <= 1)) {
+            return texture_failure(vm, frame, operation, "dither needs 2..256 levels and strength within 0..1");
+        }
+        options.mode = TEXTURE_DITHER;
+        a[0] = (float)(levels - 1);
+        a[1] = (float)strength;
+        break;
+    }
+    case NATIVE_BLIT_BRIGHTNESS: case NATIVE_BLIT_CONTRAST: case NATIVE_BLIT_SATURATION:
+    case NATIVE_BLIT_HUE: case NATIVE_BLIT_CHANNEL_MASK:
+        if (!configure_tone(vm, frame, operation, args[2].value, &options)) {
+            return false;
+        }
+        break;
+    case NATIVE_BLIT_OUTLINE: {
+        int64_t radius = args[3].bound ? args[3].value.as.integer : 1;
+        if (radius < 1 || radius > 12) {
+            return texture_failure(vm, frame, operation, "outline radius must be within 1..12 source pixels");
+        }
+        bool inner = args[4].bound && args[4].value.as.boolean;
+        Vec2 size = graphics_source_size(source);
+        double xpad = inner ? 0 : (double)radius * bounds.width / size.x;
+        double ypad = inner ? 0 : (double)radius * bounds.height / size.y;
+        options.mode = TEXTURE_OUTLINE;
+        options.tint = args[2].value.as.color;
+        options.bounds = (Rect){bounds.x - xpad, bounds.y - ypad, bounds.width + 2 * xpad, bounds.height + 2 * ypad};
+        a[0] = (float)radius;
+        a[1] = inner;
+        a[2] = inner ? 0 : (float)radius;
+        break;
+    }
+    case NATIVE_BLIT_BLUR: case NATIVE_BLIT_SHADOW: {
+        bool shadow = operation == NATIVE_BLIT_SHADOW;
+        const Slot *radius_arg = &args[shadow ? 3 : 2];
+        int64_t radius = radius_arg->bound ? radius_arg->value.as.integer : 3;
+        Vec2 offset = shadow ? (args[2].bound ? args[2].value.as.vec2 : (Vec2){3, 3}) : (Vec2){0, 0};
+        if (radius < 0 || radius > 32 || !texture_vector(offset)) {
+            return texture_failure(vm, frame, operation, "blur requires radius within 0..32 and a finite offset");
+        }
+        uint32_t tint = shadow ? (args[4].bound ? args[4].value.as.color : UINT32_C(0x00000080)) : UINT32_MAX;
+        return texture_failure(vm, frame, operation,
+                               graphics_blur_texture(vm->graphics, source, bounds, (int)radius, offset, shadow, tint));
+    }
+    default: return runtime_error(vm, frame, "invalid texture filter");
+    }
+    return texture_failure(vm, frame, operation, graphics_draw_texture(vm->graphics, source, (TextureSource){0}, &options));
+}
+
+static bool physics_failure(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
+{
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "physics.%s: %s",
+                                natives[operation].name.data, failure);
+}
+
+static bool physics_select_world(Vm *vm, const Frame *frame, NativeId operation, const Slot *arg, PhysicsWorld **world)
+{
+    if (!arg->bound || arg->value.kind == VALUE_NIL) {
+        return physics_failure(vm, frame, operation, physics_world_default(&vm->physics, world));
+    }
+    return check_heap(vm, frame, active_span(frame), heap_get_physics_world(&vm->heap, arg->value, world));
+}
+
+static Value physics_body_value(ObjectHandle body)
+{
+    return (Value){VALUE_PHYSICS_BODY, {.object = {.handle = body}}};
+}
+
+static bool dispatch_physics_contacts(Vm *vm, Frame caller)
+{
+    if (vm->dispatching_physics) {
+        return true;
+    }
+    vm->dispatching_physics = true;
+    bool ok = true;
+    Span span = active_span(&caller);
+    CallArgument parameters[] = {{.span = span}, {.span = span}};
+    CallSite site = {parameters, sizeof parameters / sizeof parameters[0]};
+    for (size_t i = 0; ok && i < vm->physics.contact_count && !vm->exit_requested; ++i) {
+        PhysicsContact contact = vm->physics.contacts[i];
+        Value values[] = {physics_body_value(contact.other), value_bool(contact.sensor)};
+        PhysicsBody *other;
+        if (heap_get_physics_body(&vm->heap, values[0], &other) == HEAP_OK && physics_body_is_live(other)) {
+            ok = dispatch_native_signal(vm, vm->fiber, caller, contact.signal, site, values);
+        }
+    }
+    vm->physics.contact_count = 0;
+    vm->dispatching_physics = false;
+    return ok;
+}
+
+static bool native_physics_world(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    PhysicsWorld *world = NULL;
+    if (operation == NATIVE_PHYSICS_WORLD) {
+        Vec2 gravity = args[0].bound ? args[0].value.as.vec2 : (Vec2){0, 980};
+        double scale = args[1].bound ? args[1].value.as.decimal : 100;
+        bool automatic = !args[2].bound || args[2].value.as.boolean;
+        if (!physics_failure(vm, frame, operation, physics_world_create(&vm->physics, gravity, scale, automatic, &world))) {
+            return false;
+        }
+        HeapStatus status = heap_make_physics_world(&vm->heap, world, frame->id, site, result);
+        if (status != HEAP_OK) {
+            physics_world_destroy(world);
+        }
+        return check_heap(vm, frame, span, status);
+    }
+    size_t index = operation == NATIVE_PHYSICS_CREATE ? 2 : operation == NATIVE_PHYSICS_GRAVITY ? 0 : 1;
+    if (!physics_select_world(vm, frame, operation, &args[index], &world)) {
+        return false;
+    }
+    if (operation == NATIVE_PHYSICS_CREATE) {
+        PhysicsBodyOptions options = {
+            .position = args[1].value.as.vec2,
+            .rotation = args[3].bound ? args[3].value.as.decimal : 0,
+            .velocity = args[4].bound ? args[4].value.as.vec2 : (Vec2){0},
+            .fixed_rotation = args[5].bound && args[5].value.as.boolean,
+            .continuous = args[6].bound && args[6].value.as.boolean,
+        };
+        PhysicsBody *body = NULL;
+        PhysicsBodyKind kind = (PhysicsBodyKind)args[0].value.as.enumeration.integer;
+        if (!physics_failure(vm, frame, operation, physics_body_create(world, kind, &options, &body))) {
+            return false;
+        }
+        HeapStatus status = heap_make_physics_body(&vm->heap, body, frame->id, site, result);
+        if (status != HEAP_OK) {
+            physics_body_destroy(body);
+        } else {
+            physics_body_bind(body, result->as.object.handle);
+        }
+        return check_heap(vm, frame, span, status);
+    }
+    if (operation == NATIVE_PHYSICS_STEP) {
+        double seconds = args[0].bound ? args[0].value.as.decimal : 1.0 / 60;
+        return physics_failure(vm, frame, operation, physics_world_step(world, seconds)) &&
+               dispatch_physics_contacts(vm, *frame);
+    }
+    bool set = operation == NATIVE_PHYSICS_SET_GRAVITY;
+    Vec2 gravity = set ? args[0].value.as.vec2 : (Vec2){0};
+    const char *failure = physics_world_gravity(world, &gravity, set);
+    if (!failure && !set) {
+        *result = value_vec2(gravity.x, gravity.y);
+    }
+    return physics_failure(vm, frame, operation, failure);
+}
+
+static bool physics_shape_points(Vm *vm, const Frame *frame, Value list, size_t minimum, size_t maximum,
+                                 Vec2 **points, size_t *count)
+{
+    Span span = active_span(frame);
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, list, count))) {
+        return false;
+    }
+    if (*count < minimum || *count > maximum) {
+        return vm_error(vm, frame, span, "BL5001", "shape requires %zu..%zu vertices", minimum, maximum);
+    }
+    Vec2 *vertices = malloc(*count * sizeof *vertices);
+    if (!vertices) {
+        return vm_error(vm, frame, span, "BL0001", "out of memory reading collision shape");
+    }
+    for (size_t i = 0; i < *count; ++i) {
+        Value point;
+        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, list, i, &point))) {
+            free(vertices);
+            return false;
+        }
+        if (point.kind != VALUE_VEC2) {
+            free(vertices);
+            return runtime_error(vm, frame, "shape vertices must be vec2 values");
+        }
+        vertices[i] = point.as.vec2;
+    }
+    *points = vertices;
+    return true;
+}
+
+static bool native_physics_shape(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, PhysicsBody *body)
+{
+    PhysicsShapeOptions options = {.kind = (PhysicsShapeKind)(operation - NATIVE_PHYSICS_ADD_RECT)};
+    const Slot *material = NULL;
+    Vec2 *vertices = NULL;
+    switch (operation) {
+    case NATIVE_PHYSICS_ADD_RECT:
+        options.size = args[1].value.as.vec2;
+        options.center = args[2].bound ? args[2].value.as.vec2 : (Vec2){0};
+        options.angle = args[3].bound ? args[3].value.as.decimal : 0;
+        material = args + 4;
+        break;
+    case NATIVE_PHYSICS_ADD_CIRCLE:
+        options.radius = args[1].value.as.decimal;
+        options.center = args[2].bound ? args[2].value.as.vec2 : (Vec2){0};
+        material = args + 3;
+        break;
+    case NATIVE_PHYSICS_ADD_CAPSULE:
+    case NATIVE_PHYSICS_ADD_LINE:
+        options.center = args[1].value.as.vec2;
+        options.size = args[2].value.as.vec2;
+        if (operation == NATIVE_PHYSICS_ADD_CAPSULE) {
+            options.radius = args[3].value.as.decimal;
+            material = args + 4;
+        } else {
+            material = args + 3;
+        }
+        break;
+    case NATIVE_PHYSICS_ADD_POLYGON:
+    case NATIVE_PHYSICS_ADD_CHAIN: {
+        bool chain = operation == NATIVE_PHYSICS_ADD_CHAIN;
+        options.loop = chain && args[2].bound && args[2].value.as.boolean;
+        if (!physics_shape_points(vm, frame, args[1].value, chain && !options.loop ? 2 : 3, chain ? 4096 : 8,
+                                  &vertices, &options.count)) {
+            return false;
+        }
+        options.points = vertices;
+        material = args + 2;
+        break;
+    }
+    default: return runtime_error(vm, frame, "invalid shape operation");
+    }
+    bool chain = operation == NATIVE_PHYSICS_ADD_CHAIN;
+    options.sensor = !chain && material[5].bound && material[5].value.as.boolean;
+    options.density = !chain && material[0].bound ? material[0].value.as.decimal : options.sensor ? 0 : 1;
+    options.friction = material[1].bound ? material[1].value.as.decimal : 0.6;
+    options.bounce = material[2].bound ? material[2].value.as.decimal : 0;
+    options.layer = material[3].bound ? (uint64_t)material[3].value.as.integer : 1;
+    options.mask = material[4].bound ? (uint64_t)material[4].value.as.integer : UINT64_MAX;
+    const char *failure = physics_body_add_shape(body, &options);
+    free(vertices);
+    return physics_failure(vm, frame, operation, failure);
+}
+
+static bool native_physics(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (operation <= NATIVE_PHYSICS_CREATE) {
+        return native_physics_world(vm, frame, operation, args, result);
+    }
+    PhysicsBody *body;
+    if (!check_heap(vm, frame, active_span(frame), heap_get_physics_body(&vm->heap, args[0].value, &body))) {
+        return false;
+    }
+    if (operation >= NATIVE_PHYSICS_ADD_RECT) {
+        return native_physics_shape(vm, frame, operation, args, body);
+    }
+    if (operation == NATIVE_PHYSICS_APPLY_FORCE || operation == NATIVE_PHYSICS_APPLY_IMPULSE) {
+        const Vec2 *point = args[2].bound ? &args[2].value.as.vec2 : NULL;
+        const char *failure = physics_body_apply(body, args[1].value.as.vec2, point, operation == NATIVE_PHYSICS_APPLY_IMPULSE);
+        return physics_failure(vm, frame, operation, failure);
+    }
+    unsigned index = (unsigned)(operation - NATIVE_PHYSICS_POSITION);
+    PhysicsBodyProperty property = (PhysicsBodyProperty)(index / 2);
+    bool set = index % 2 != 0;
+    const char *failure;
+    if (property <= PHYSICS_VELOCITY) {
+        Vec2 value = set ? args[1].value.as.vec2 : (Vec2){0};
+        failure = physics_body_vector(body, property, &value, set);
+        if (!failure && !set) {
+            *result = value_vec2(value.x, value.y);
+        }
+    } else {
+        double value = set ? args[1].value.as.decimal : 0;
+        failure = physics_body_scalar(body, property, &value, set);
+        if (!failure && !set) {
+            *result = (Value){VALUE_FLOAT, {.decimal = value}};
+        }
+    }
+    return physics_failure(vm, frame, operation, failure);
+}
+
+static bool physics_overlap_values(Vm *vm, const Frame *frame, const ObjectHandle *bodies, size_t count, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_PHYSICS_BODY, 0, frame->id, site, result);
+    if (status == HEAP_OK) {
+        status = heap_array_reserve(&vm->heap, *result, count);
+        for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+            status = heap_array_add(&vm->heap, *result, physics_body_value(bodies[i]), false);
+        }
+        if (status != HEAP_OK) {
+            heap_free(&vm->heap, *result);
+        }
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_physics_query(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    PhysicsQuery query = {.mask = UINT64_MAX, .overlap = operation >= NATIVE_PHYSICS_OVERLAP_RECT};
+    size_t used = 0;
+    switch (operation) {
+    case NATIVE_PHYSICS_RAYCAST: {
+        query.kind = PHYSICS_QUERY_RAY;
+        query.position = args[0].value.as.vec2;
+        Vec2 end = args[1].value.as.vec2;
+        query.motion = (Vec2){end.x - query.position.x, end.y - query.position.y};
+        used = 2;
+        break;
+    }
+    case NATIVE_PHYSICS_CAST_RECT: case NATIVE_PHYSICS_OVERLAP_RECT: {
+        query.kind = PHYSICS_QUERY_RECT;
+        Rect bounds = args[0].value.as.rect;
+        query.position = (Vec2){bounds.x, bounds.y};
+        query.size = (Vec2){bounds.width, bounds.height};
+        used = 1;
+        break;
+    }
+    case NATIVE_PHYSICS_CAST_CIRCLE: case NATIVE_PHYSICS_OVERLAP_CIRCLE:
+        query.kind = PHYSICS_QUERY_CIRCLE;
+        query.position = args[0].value.as.vec2;
+        query.radius = args[1].value.as.decimal;
+        used = 2;
+        break;
+    case NATIVE_PHYSICS_CAST_CAPSULE: case NATIVE_PHYSICS_OVERLAP_CAPSULE: {
+        query.kind = PHYSICS_QUERY_CAPSULE;
+        query.position = args[0].value.as.vec2;
+        Vec2 end = args[1].value.as.vec2;
+        query.size = (Vec2){end.x - query.position.x, end.y - query.position.y};
+        query.radius = args[2].value.as.decimal;
+        used = 3;
+        break;
+    }
+    default: return runtime_error(vm, frame, "invalid physics query");
+    }
+    if (!query.overlap && query.kind != PHYSICS_QUERY_RAY) {
+        query.motion = args[used++].value.as.vec2;
+    }
+    PhysicsWorld *world;
+    if (!physics_select_world(vm, frame, operation, &args[used], &world)) {
+        return false;
+    }
+    if (args[used + 1].bound) {
+        query.mask = (uint64_t)args[used + 1].value.as.integer;
+    }
+    query.sensors = args[used + 2].bound && args[used + 2].value.as.boolean;
+    const Slot *ignore = &args[used + 3];
+    if (ignore->bound && ignore->value.kind != VALUE_NIL &&
+        !check_heap(vm, frame, active_span(frame), heap_get_physics_body(&vm->heap, ignore->value, &query.ignore))) {
+        return false;
+    }
+    PhysicsHit hit;
+    const ObjectHandle *overlaps = NULL;
+    size_t count = 0;
+    if (!physics_failure(vm, frame, operation, physics_query(world, &query, &hit, &overlaps, &count))) {
+        return false;
+    }
+    if (query.overlap) {
+        return physics_overlap_values(vm, frame, overlaps, count, result);
+    }
+    if (!hit.body.generation) {
+        *result = (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    static const char *const keys[] = {"body", "point", "normal", "fraction"};
+    Value values[] = {physics_body_value(hit.body), value_vec2(hit.point.x, hit.point.y),
+                      value_vec2(hit.normal.x, hit.normal.y), {VALUE_FLOAT, {.decimal = hit.fraction}}};
+    return named_values(vm, frame, keys, values, sizeof values / sizeof values[0], result);
+}
+
+static bool native_physics_joint(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    PhysicsJoint *joint = NULL;
+    if (operation == NATIVE_PHYSICS_JOINT) {
+        PhysicsBody *first, *second;
+        if (!check_heap(vm, frame, span, heap_get_physics_body(&vm->heap, args[1].value, &first)) ||
+            !check_heap(vm, frame, span, heap_get_physics_body(&vm->heap, args[2].value, &second))) {
+            return false;
+        }
+        PhysicsJointOptions options = {
+            .anchor = args[3].bound ? &args[3].value.as.vec2 : NULL,
+            .second_anchor = args[4].bound ? &args[4].value.as.vec2 : NULL,
+            .axis = args[5].bound ? args[5].value.as.vec2 : (Vec2){1, 0},
+            .limits = args[6].bound ? &args[6].value.as.vec2 : NULL,
+            .length = args[7].bound ? args[7].value.as.decimal : 0,
+            .frequency = args[8].bound ? args[8].value.as.decimal : 0,
+            .damping = args[9].bound ? args[9].value.as.decimal : 0.7,
+            .motor_speed = args[10].bound ? args[10].value.as.decimal : 0,
+            .motor_effort = args[11].bound ? args[11].value.as.decimal : 0,
+            .collide = args[12].bound && args[12].value.as.boolean,
+        };
+        PhysicsJointKind kind = (PhysicsJointKind)args[0].value.as.enumeration.integer;
+        if (!physics_failure(vm, frame, operation, physics_joint_create(kind, first, second, &options, &joint))) {
+            return false;
+        }
+        AllocationSite site = {&frame->fn->module->source, span};
+        HeapStatus status = heap_make_physics_joint(&vm->heap, joint, frame->id, site, result);
+        if (status != HEAP_OK) {
+            physics_joint_destroy(joint);
+        }
+        return check_heap(vm, frame, span, status);
+    }
+    if (!check_heap(vm, frame, span, heap_get_physics_joint(&vm->heap, args[0].value, &joint))) {
+        return false;
+    }
+    const char *failure;
+    if (operation == NATIVE_PHYSICS_JOINT_FORCE) {
+        Vec2 force;
+        failure = physics_joint_force(joint, &force);
+        if (!failure) {
+            *result = value_vec2(force.x, force.y);
+        }
+    } else {
+        bool set = operation == NATIVE_PHYSICS_SET_JOINT_LENGTH;
+        double value = set ? args[1].value.as.decimal : 0;
+        failure = operation == NATIVE_PHYSICS_JOINT_TORQUE ? physics_joint_torque(joint, &value) :
+                  physics_joint_length(joint, &value, set);
+        if (!failure && !set) {
+            *result = (Value){VALUE_FLOAT, {.decimal = value}};
+        }
+    }
+    return physics_failure(vm, frame, operation, failure);
+}
+
+static bool native_physics_move(Vm *vm, const Frame *frame, const Slot *args, Value *result)
+{
+    PhysicsBody *body;
+    if (!check_heap(vm, frame, active_span(frame), heap_get_physics_body(&vm->heap, args[0].value, &body))) {
+        return false;
+    }
+    int64_t slides = args[5].bound ? args[5].value.as.integer : 4;
+    if (slides < 1 || slides > 16) {
+        return physics_failure(vm, frame, NATIVE_PHYSICS_MOVE_AND_SLIDE, "slide count must be within 1..16");
+    }
+    PhysicsMoveOptions options = {
+        .motion = args[1].value.as.vec2,
+        .up = args[2].bound ? args[2].value.as.vec2 : (Vec2){0, -1},
+        .floor_angle = args[3].bound ? args[3].value.as.decimal : 50,
+        .snap = args[4].bound ? args[4].value.as.decimal : 2,
+        .slides = (int)slides,
+    };
+    PhysicsMoveResult movement;
+    if (!physics_failure(vm, frame, NATIVE_PHYSICS_MOVE_AND_SLIDE, physics_move_and_slide(body, &options, &movement))) {
+        return false;
+    }
+    static const char *const keys[] = {"position", "motion", "on_floor", "on_wall", "on_ceiling", "floor", "floor_normal"};
+    Value floor = movement.floor.generation ? physics_body_value(movement.floor) : (Value){.kind = VALUE_NIL};
+    Value values[] = {
+        value_vec2(movement.position.x, movement.position.y), value_vec2(movement.motion.x, movement.motion.y),
+        value_bool(movement.floor.generation != 0), value_bool(movement.on_wall), value_bool(movement.on_ceiling),
+        floor, value_vec2(movement.floor_normal.x, movement.floor_normal.y),
+    };
+    return named_values(vm, frame, keys, values, sizeof values / sizeof values[0], result);
+}
+
+static bool audio_failure(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
+{
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "audio.%s: %s", natives[operation].name.data, failure);
+}
+
+static bool dispatch_audio_finishes(Vm *vm, Fiber *origin, Frame caller)
+{
+    if (vm->dispatching_audio) {
+        return true;
+    }
+    vm->dispatching_audio = true;
+    CallArgument parameter = {.span = active_span(&caller)};
+    CallSite site = {&parameter, 1};
+    AudioCompletion completion;
+    bool ok = true;
+    size_t index = 0;
+    while (ok && !vm->exit_requested && audio_take_completion(vm->audio, &index, &completion)) {
+        Value reason = value_string(text_from_cstr(completion.reason));
+        ok = dispatch_native_signal(vm, origin, caller, completion.signal.as.object.handle, site, &reason);
+        heap_free(&vm->heap, completion.signal);
+    }
+    vm->dispatching_audio = false;
+    return ok;
+}
+
+static bool ensure_audio(Vm *vm, const Frame *frame, NativeId operation, bool offline)
+{
+    char error[256];
+    Profiler *profile = vm->options->profile;
+    AudioMetrics *metrics = profile && profile->audio_counter ? &profile->audio : NULL;
+    return audio_open(&vm->audio, offline, metrics, error, sizeof error) || audio_failure(vm, frame, operation, error);
+}
+
+static bool native_sound(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    FileBytes bytes = {0};
+    Span span = active_span(frame);
+    Sound *sound = NULL;
+    const char *failure = NULL;
+    if (operation != NATIVE_AUDIO_DECODE) {
+        char *path;
+        failure = path_project(vm->program->root, value_string_text(args[0].value), &path);
+        if (failure) {
+            return audio_failure(vm, frame, operation, failure);
+        }
+        if (operation == NATIVE_AUDIO_STREAM) {
+            failure = audio_sound_stream(&vm->sounds, &vm->vfs, path, &sound);
+        } else if (read_resource(vm, frame, operation, path, AUDIO_INPUT_LIMIT, &bytes)) {
+            failure = audio_sound_decode(&vm->sounds, bytes, &sound);
+            free(bytes.data);
+        }
+        free(path);
+        if (!sound && !failure) {
+            return false;
+        }
+    } else {
+        if (!check_heap(vm, frame, span, heap_bytes(&vm->heap, args[0].value, &bytes.data, &bytes.count))) {
+            return false;
+        }
+        failure = audio_sound_decode(&vm->sounds, bytes, &sound);
+    }
+    if (!audio_failure(vm, frame, operation, failure)) {
+        return false;
+    }
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_sound(&vm->heap, sound, frame->id, site, result);
+    if (status != HEAP_OK) {
+        audio_sound_destroy(sound);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_audio_render(Vm *vm, const Frame *frame, int64_t frames, Value *result)
+{
+    if (frames < 1 || frames > 480000) {
+        return audio_failure(vm, frame, NATIVE_AUDIO_RENDER, "offline audio render requires 1..480000 frames");
+    }
+    if (!vm->audio && !ensure_audio(vm, frame, NATIVE_AUDIO_RENDER, true)) {
+        return false;
+    }
+    float *pcm;
+    const char *failure = audio_render(vm->audio, (size_t)frames, &pcm);
+    if (!audio_failure(vm, frame, NATIVE_AUDIO_RENDER, failure)) {
+        return false;
+    }
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    size_t samples = (size_t)frames * AUDIO_CHANNELS;
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_FLOAT, samples, frame->id, site, result);
+    if (status == HEAP_OK) {
+        for (size_t i = 0; status == HEAP_OK && i < samples; ++i) {
+            status = heap_array_set(&vm->heap, *result, i, (Value){VALUE_FLOAT, {.decimal = pcm[i]}});
+        }
+        if (status != HEAP_OK) {
+            heap_free(&vm->heap, *result);
+        }
+    }
+    free(pcm);
+    if (!check_heap(vm, frame, span, status)) {
+        return false;
+    }
+    if (!dispatch_audio_finishes(vm, vm->fiber, *frame)) {
+        heap_free(&vm->heap, *result);
+        return false;
+    }
+    return true;
+}
+
+static bool native_audio_voice(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    ObjectHandle handle = args[0].value.as.object.handle;
+    const char *failure;
+    switch (operation) {
+    case NATIVE_AUDIO_ALIVE:
+        *result = value_bool(audio_voice_alive(vm->audio, handle));
+        return true;
+    case NATIVE_AUDIO_PLAYING:
+        *result = value_bool(audio_voice_playing(vm->audio, handle));
+        return true;
+    case NATIVE_AUDIO_PAUSE: case NATIVE_AUDIO_RESUME:
+        failure = audio_voice_pause(vm->audio, handle, operation == NATIVE_AUDIO_PAUSE);
+        break;
+    case NATIVE_AUDIO_STOP:
+        failure = audio_voice_stop(vm->audio, handle);
+        return audio_failure(vm, frame, operation, failure) && dispatch_audio_finishes(vm, vm->fiber, *frame);
+    case NATIVE_AUDIO_VOLUME: case NATIVE_AUDIO_PITCH: case NATIVE_AUDIO_PAN: case NATIVE_AUDIO_SEEK:
+        failure = audio_voice_set(vm->audio, handle, (AudioProperty)(operation - NATIVE_AUDIO_VOLUME),
+                                  args[1].value.as.decimal);
+        break;
+    case NATIVE_AUDIO_CURSOR: {
+        double seconds;
+        failure = audio_voice_cursor(vm->audio, handle, &seconds);
+        if (!failure) {
+            *result = (Value){VALUE_FLOAT, {.decimal = seconds}};
+        }
+        break;
+    }
+    case NATIVE_AUDIO_LOOP:
+        failure = audio_voice_repeat(vm->audio, handle, args[1].value.as.boolean);
+        break;
+    case NATIVE_AUDIO_FADE:
+        failure = audio_voice_fade(vm->audio, handle, args[1].value.as.decimal, args[2].value.as.decimal);
+        break;
+    case NATIVE_AUDIO_SPATIAL:
+        failure = audio_voice_spatial(vm->audio, handle, args[1].value.as.vec2,
+                                      args[2].bound ? args[2].value.as.decimal : 32,
+                                      args[3].bound ? args[3].value.as.decimal : 512);
+        break;
+    default: return runtime_error(vm, frame, "invalid audio voice operation");
+    }
+    return audio_failure(vm, frame, operation, failure);
+}
+
+static bool native_audio_bus(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (!vm->audio && !ensure_audio(vm, frame, operation, false)) {
+        return false;
+    }
+    Text bus = value_string_text(args[0].value);
+    const char *failure;
+    switch (operation) {
+    case NATIVE_AUDIO_BUS_CREATE:
+        failure = audio_bus_create(vm->audio, bus, args[1].bound ? value_string_text(args[1].value) : text_from_cstr("Master"));
+        break;
+    case NATIVE_AUDIO_BUS_REMOVE:
+        failure = audio_bus_remove(vm->audio, bus);
+        break;
+    case NATIVE_AUDIO_BUS_RENAME:
+        failure = audio_bus_rename(vm->audio, bus, value_string_text(args[1].value));
+        break;
+    case NATIVE_AUDIO_BUS_ROUTE:
+        failure = audio_bus_route(vm->audio, bus, value_string_text(args[1].value));
+        break;
+    case NATIVE_AUDIO_BUS_PARENT: {
+        Text parent;
+        failure = audio_bus_parent(vm->audio, bus, &parent);
+        if (failure) {
+            break;
+        }
+        if (!parent.data) {
+            *result = (Value){.kind = VALUE_NIL};
+            return true;
+        }
+        return owned_string(vm, frame, parent, result);
+    }
+    case NATIVE_AUDIO_BUS_VOLUME: case NATIVE_AUDIO_BUS_MUTE: case NATIVE_AUDIO_BUS_SOLO: {
+        AudioBusProperty property = (AudioBusProperty)(operation - NATIVE_AUDIO_BUS_VOLUME);
+        double value = property == AUDIO_BUS_VOLUME ? args[1].value.as.decimal : args[1].value.as.boolean;
+        failure = audio_bus_set(vm->audio, bus, property, value);
+        break;
+    }
+    default:
+        return runtime_error(vm, frame, "invalid audio bus operation");
+    }
+    return audio_failure(vm, frame, operation, failure);
+}
+
+static double audio_option(const Slot *arg, double fallback)
+{
+    return arg->bound ? arg->value.as.decimal : fallback;
+}
+
+static bool native_audio_effect(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (!vm->audio && !ensure_audio(vm, frame, operation, false)) {
+        return false;
+    }
+    Text bus = value_string_text(args[0].value);
+    AudioEffectOptions options;
+    switch (operation) {
+    case NATIVE_AUDIO_BUS_DELAY:
+        options = (AudioEffectOptions){.kind = AUDIO_EFFECT_DELAY, .delay = {
+            .seconds = audio_option(args + 1, 0.25), .wet = audio_option(args + 2, 0.5), .dry = audio_option(args + 3, 1),
+        }};
+        break;
+    case NATIVE_AUDIO_BUS_ECHO:
+        options = (AudioEffectOptions){.kind = AUDIO_EFFECT_DELAY, .delay = {
+            .seconds = audio_option(args + 1, 0.25), .feedback = audio_option(args + 2, 0.35),
+            .wet = audio_option(args + 3, 0.5), .dry = audio_option(args + 4, 1),
+        }};
+        break;
+    case NATIVE_AUDIO_BUS_REVERB:
+        options = (AudioEffectOptions){.kind = AUDIO_EFFECT_REVERB, .reverb = {
+            .room = audio_option(args + 1, 0.5), .damping = audio_option(args + 2, 0.5), .width = audio_option(args + 3, 1),
+            .wet = audio_option(args + 4, 0.3), .dry = audio_option(args + 5, 1),
+        }};
+        break;
+    case NATIVE_AUDIO_BUS_FILTER: {
+        Text name = value_string_text(args[1].value);
+        AudioEffectKind kind;
+        if (text_equal(name, text_from_cstr("lowpass"))) {
+            kind = AUDIO_EFFECT_LOWPASS;
+        } else if (text_equal(name, text_from_cstr("highpass"))) {
+            kind = AUDIO_EFFECT_HIGHPASS;
+        } else if (text_equal(name, text_from_cstr("bandpass"))) {
+            kind = AUDIO_EFFECT_BANDPASS;
+        } else {
+            return audio_failure(vm, frame, operation, "filter kind must be lowpass, highpass or bandpass");
+        }
+        options = (AudioEffectOptions){.kind = kind, .filter = {
+            .hertz = args[2].value.as.decimal, .order = args[3].bound ? args[3].value.as.integer : 2,
+        }};
+        break;
+    }
+    case NATIVE_AUDIO_BUS_EQ:
+        options = (AudioEffectOptions){.kind = AUDIO_EFFECT_EQ, .filter = {
+            .hertz = args[1].value.as.decimal, .gain_db = args[2].value.as.decimal, .q = audio_option(args + 3, 0.707),
+        }};
+        break;
+    case NATIVE_AUDIO_BUS_COMPRESSOR:
+        options = (AudioEffectOptions){.kind = AUDIO_EFFECT_COMPRESSOR, .dynamics = {
+            .threshold_db = audio_option(args + 1, -12), .ratio = audio_option(args + 2, 4),
+            .attack = audio_option(args + 3, 0.01), .release = audio_option(args + 4, 0.1),
+            .makeup_db = audio_option(args + 5, 0),
+        }};
+        break;
+    case NATIVE_AUDIO_BUS_LIMITER:
+        options = (AudioEffectOptions){.kind = AUDIO_EFFECT_LIMITER, .dynamics = {
+            .threshold_db = audio_option(args + 1, -0.5), .ratio = 1, .release = audio_option(args + 2, 0.05),
+        }};
+        break;
+    case NATIVE_AUDIO_BUS_EFFECT_REMOVE:
+        return audio_failure(vm, frame, operation, audio_effect_remove(vm->audio, bus, args[1].value.as.integer));
+    case NATIVE_AUDIO_BUS_EFFECT_MOVE:
+        return audio_failure(vm, frame, operation, audio_effect_move(vm->audio, bus, args[1].value.as.integer,
+                                                                   args[2].value.as.integer));
+    case NATIVE_AUDIO_BUS_EFFECT_CLEAR:
+        return audio_failure(vm, frame, operation, audio_effect_clear(vm->audio, bus));
+    default:
+        return runtime_error(vm, frame, "invalid audio effect operation");
+    }
+    int64_t id;
+    if (!audio_failure(vm, frame, operation, audio_effect_add(vm->audio, bus, &options, &id))) {
+        return false;
+    }
+    *result = value_integer(id);
+    return true;
+}
+
+static bool native_audio(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (operation >= NATIVE_AUDIO_ALIVE && operation <= NATIVE_AUDIO_SPATIAL) {
+        return native_audio_voice(vm, frame, operation, args, result);
+    }
+    if (operation >= NATIVE_AUDIO_BUS_CREATE && operation <= NATIVE_AUDIO_BUS_SOLO) {
+        return native_audio_bus(vm, frame, operation, args, result);
+    }
+    if (operation >= NATIVE_AUDIO_BUS_DELAY && operation <= NATIVE_AUDIO_BUS_EFFECT_CLEAR) {
+        return native_audio_effect(vm, frame, operation, args, result);
+    }
+    switch (operation) {
+    case NATIVE_AUDIO_START:
+        return ensure_audio(vm, frame, operation, args[0].bound && args[0].value.as.boolean);
+    case NATIVE_AUDIO_BACKEND: {
+        const char *backend = audio_backend(vm->audio);
+        *result = backend ? value_string(text_from_cstr(backend)) : (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    case NATIVE_AUDIO_LOAD: case NATIVE_AUDIO_DECODE: case NATIVE_AUDIO_STREAM:
+        return native_sound(vm, frame, operation, args, result);
+    case NATIVE_AUDIO_LENGTH: case NATIVE_AUDIO_PLAY: {
+        Sound *sound;
+        if (!check_heap(vm, frame, active_span(frame), heap_get_sound(&vm->heap, args[0].value, &sound))) {
+            return false;
+        }
+        if (operation == NATIVE_AUDIO_LENGTH) {
+            *result = (Value){VALUE_FLOAT, {.decimal = audio_sound_length(sound)}};
+            return true;
+        }
+        if (!vm->audio && !ensure_audio(vm, frame, operation, false)) {
+            return false;
+        }
+        AudioPlay play = {
+            .bus = args[7].bound ? value_string_text(args[7].value) : (Text){0},
+            .volume = args[1].bound ? args[1].value.as.decimal : 1,
+            .pitch = args[2].bound ? args[2].value.as.decimal : 1,
+            .pan = args[3].bound ? args[3].value.as.decimal : 0,
+            .loop = args[4].bound && args[4].value.as.boolean,
+            .loop_start = args[5].bound ? args[5].value.as.decimal : 0,
+            .loop_end = args[6].bound ? args[6].value.as.decimal : audio_sound_length(sound),
+            .custom_loop = args[5].bound || args[6].bound,
+        };
+        ObjectHandle handle;
+        if (!audio_failure(vm, frame, operation, audio_play(vm->audio, sound, &play, &handle))) {
+            return false;
+        }
+        *result = (Value){VALUE_VOICE, {.object = {.handle = handle}}};
+        return true;
+    }
+    case NATIVE_AUDIO_LISTENER:
+        return (vm->audio || ensure_audio(vm, frame, operation, false)) &&
+               audio_failure(vm, frame, operation, audio_listener(vm->audio, args[0].value.as.vec2));
+    case NATIVE_AUDIO_FINISHED: {
+        ObjectHandle voice = args[0].value.as.object.handle;
+        Value signal;
+        if (!audio_voice_finished(vm->audio, voice, &signal)) {
+            return audio_failure(vm, frame, operation, "audio voice has expired");
+        }
+        if (signal.kind != VALUE_SIGNAL) {
+            Span span = active_span(frame);
+            AllocationSite site = {&frame->fn->module->source, span};
+            if (!check_heap(vm, frame, span, heap_make_signal(&vm->heap, &audio_finished, 0, site, &signal))) {
+                return false;
+            }
+            audio_voice_bind_finished(vm->audio, voice, signal);
+        }
+        *result = heap_borrow(signal);
+        return true;
+    }
+    case NATIVE_AUDIO_CROSSFADE: {
+        const char *failure = audio_crossfade(vm->audio, args[0].value.as.object.handle,
+                                             args[1].value.as.object.handle, args[2].value.as.decimal);
+        return audio_failure(vm, frame, operation, failure) && dispatch_audio_finishes(vm, vm->fiber, *frame);
+    }
+    case NATIVE_AUDIO_ROUTE:
+        return audio_failure(vm, frame, operation, audio_voice_route(vm->audio, args[0].value.as.object.handle,
+                                                                    value_string_text(args[1].value)));
+    case NATIVE_AUDIO_VOICE_BUS: {
+        Text name;
+        const char *failure = audio_voice_bus(vm->audio, args[0].value.as.object.handle, &name);
+        return audio_failure(vm, frame, operation, failure) && owned_string(vm, frame, name, result);
+    }
+    case NATIVE_AUDIO_RENDER:
+        return native_audio_render(vm, frame, args[0].value.as.integer, result);
+    default:
+        return runtime_error(vm, frame, "invalid audio operation");
+    }
+}
+
+static bool input_failure(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
+{
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "input.%s: %s", natives[operation].name.data, failure);
+}
+
+static bool input_gamepad_list(Vm *vm, const Frame *frame, bool changed, Value *result)
+{
+    size_t count = input_gamepad_count(vm->input);
+    const InputPadChange *changes = changed ? input_gamepad_changes(vm->input, &count) : NULL;
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_array(&vm->heap, changed ? TYPE_DICT : TYPE_INT, 0, frame->id, site, result);
+    if (!check_heap(vm, frame, span, status)) {
+        return false;
+    }
+    status = heap_array_reserve(&vm->heap, *result, count);
+    for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+        Value value;
+        if (changed) {
+            static const char *const keys[] = {"gamepad", "connected"};
+            Value fields[] = {value_integer(changes[i].id), value_bool(changes[i].connected)};
+            if (!named_values(vm, frame, keys, fields, sizeof fields / sizeof *fields, &value)) {
+                heap_free(&vm->heap, *result);
+                return false;
+            }
+        } else {
+            value = value_integer(input_gamepad_id(vm->input, i));
+        }
+        status = heap_array_add(&vm->heap, *result, value, changed);
+        if (status != HEAP_OK && changed) {
+            heap_free(&vm->heap, value);
+        }
+    }
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, *result);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_input_gamepad_info(Vm *vm, const Frame *frame, int64_t id, Value *result)
+{
+    Text name, type;
+    int64_t player;
+    bool rumble;
+    const char *failure = input_gamepad_info(vm->input, id, &name, &type, &player, &rumble);
+    if (!input_failure(vm, frame, NATIVE_INPUT_GAMEPAD_INFO, failure)) {
+        return false;
+    }
+    static const char *const keys[] = {"name", "type", "player", "rumble"};
+    Value fields[4] = {{0}, {0}, value_integer(player), value_bool(rumble)};
+    bool ok = owned_string(vm, frame, name, &fields[0]) && owned_string(vm, frame, type, &fields[1]) &&
+              named_values(vm, frame, keys, fields, sizeof fields / sizeof *fields, result);
+    value_release(fields[0]);
+    value_release(fields[1]);
+    return ok;
+}
+
+static bool native_input_gamepad(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (!input_failure(vm, frame, operation, input_start_gamepads(vm->input))) {
+        return false;
+    }
+    if (operation == NATIVE_INPUT_GAMEPADS || operation == NATIVE_INPUT_GAMEPAD_CHANGES) {
+        return input_gamepad_list(vm, frame, operation == NATIVE_INPUT_GAMEPAD_CHANGES, result);
+    }
+    if (operation == NATIVE_INPUT_DEVICE || operation == NATIVE_INPUT_DEVICE_GAMEPAD) {
+        SDL_JoystickID id = input_prompt_gamepad(vm->input);
+        *result = operation == NATIVE_INPUT_DEVICE ? value_string(text_from_cstr(id ? "gamepad" : "keyboard_mouse")) :
+                  id ? value_integer(id) : (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    int64_t id = args[0].value.as.integer;
+    switch (operation) {
+    case NATIVE_INPUT_GAMEPAD_DOWN: case NATIVE_INPUT_GAMEPAD_PRESSED: case NATIVE_INPUT_GAMEPAD_RELEASED: {
+        bool active;
+        const char *failure = input_gamepad_button(vm->input, id, value_string_text(args[1].value),
+                                                 (InputQuery)(operation - NATIVE_INPUT_GAMEPAD_DOWN), &active);
+        if (!input_failure(vm, frame, operation, failure)) {
+            return false;
+        }
+        *result = value_bool(active);
+        return true;
+    }
+    case NATIVE_INPUT_GAMEPAD_AXIS: {
+        double value;
+        const char *failure = input_gamepad_axis(vm->input, id, value_string_text(args[1].value),
+                                               args[2].bound ? args[2].value.as.decimal : 0.2, &value);
+        if (!input_failure(vm, frame, operation, failure)) {
+            return false;
+        }
+        *result = (Value){VALUE_FLOAT, {.decimal = value}};
+        return true;
+    }
+    case NATIVE_INPUT_GAMEPAD_STICK: {
+        Vec2 value;
+        const char *failure = input_gamepad_stick(vm->input, id, value_string_text(args[1].value),
+                                                 args[2].bound ? args[2].value.as.decimal : 0.2, &value);
+        if (!input_failure(vm, frame, operation, failure)) {
+            return false;
+        }
+        *result = value_vec2(value.x, value.y);
+        return true;
+    }
+    case NATIVE_INPUT_GAMEPAD_INFO: return native_input_gamepad_info(vm, frame, id, result);
+    case NATIVE_INPUT_GAMEPAD_LABEL: {
+        Text label;
+        const char *failure = input_gamepad_label(vm->input, id, value_string_text(args[1].value), &label);
+        return input_failure(vm, frame, operation, failure) && owned_string(vm, frame, label, result);
+    }
+    case NATIVE_INPUT_GAMEPAD_ASSIGN:
+        return input_failure(vm, frame, operation, input_gamepad_assign(vm->input, id, args[1].value.as.integer));
+    case NATIVE_INPUT_GAMEPAD_RUMBLE:
+        return input_failure(vm, frame, operation, input_gamepad_rumble(vm->input, id, args[1].value.as.decimal,
+                             args[2].value.as.decimal, args[3].bound ? args[3].value.as.decimal : 0.2));
+    default:
+        return runtime_error(vm, frame, "invalid gamepad operation");
+    }
+}
+
+static InputActionKey input_action_key(Slot action, Slot context, Slot player)
+{
+    return (InputActionKey){
+        .action = value_string_text(action.value),
+        .context = context.bound ? value_string_text(context.value) : text_from_cstr("gameplay"),
+        .player = player.bound ? player.value.as.integer : 0,
+    };
+}
+
+static bool native_input_bind(Vm *vm, const Frame *frame, const Slot *args)
+{
+    Span span = active_span(frame);
+    size_t count;
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, args[1].value, &count))) {
+        return false;
+    }
+    if (!count || count > INPUT_BINDING_LIMIT) {
+        return input_failure(vm, frame, NATIVE_INPUT_BIND, "expected 1..32 bindings");
+    }
+    Text names[INPUT_BINDING_LIMIT];
+    for (size_t i = 0; i < count; ++i) {
+        Value binding;
+        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, args[1].value, i, &binding))) {
+            return false;
+        }
+        if (value_type(binding) != TYPE_STRING) {
+            return input_failure(vm, frame, NATIVE_INPUT_BIND, "each input binding must be a string");
+        }
+        names[i] = value_string_text(binding);
+    }
+    const char *failure = input_bind(vm->input, input_action_key(args[0], args[2], args[3]), names, count,
+                                    args[4].bound ? args[4].value.as.decimal : 0.5,
+                                    args[5].bound ? args[5].value.as.decimal : 0.2);
+    return input_failure(vm, frame, NATIVE_INPUT_BIND, failure);
+}
+
+static bool native_input_bindings(Vm *vm, const Frame *frame, InputActionKey key, Value *result)
+{
+    const Text *names;
+    size_t count;
+    const char *failure = input_bindings(vm->input, key, &names, &count);
+    if (!input_failure(vm, frame, NATIVE_INPUT_BINDINGS, failure)) {
+        return false;
+    }
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    if (!check_heap(vm, frame, span, heap_make_array(&vm->heap, TYPE_STRING, 0, frame->id, site, result))) {
+        return false;
+    }
+    HeapStatus status = heap_array_reserve(&vm->heap, *result, count);
+    for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+        Value binding;
+        if (!owned_string(vm, frame, names[i], &binding)) {
+            heap_free(&vm->heap, *result);
+            return false;
+        }
+        status = heap_array_add(&vm->heap, *result, binding, false);
+        value_release(binding);
+    }
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, *result);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_input_action(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    switch (operation) {
+    case NATIVE_INPUT_BIND: return native_input_bind(vm, frame, args);
+    case NATIVE_INPUT_UNBIND:
+        return input_failure(vm, frame, operation, input_unbind(vm->input, input_action_key(args[0], args[1], args[2])));
+    case NATIVE_INPUT_BINDINGS:
+        return native_input_bindings(vm, frame, input_action_key(args[0], args[1], args[2]), result);
+    case NATIVE_INPUT_ACTION_DOWN: case NATIVE_INPUT_ACTION_PRESSED: case NATIVE_INPUT_ACTION_RELEASED:
+    case NATIVE_INPUT_ACTION_VALUE: {
+        double value;
+        InputQuery query = (InputQuery)(operation - NATIVE_INPUT_ACTION_DOWN);
+        const char *failure = input_action(vm->input, input_action_key(args[0], args[1], args[2]), query, &value);
+        if (!input_failure(vm, frame, operation, failure)) {
+            return false;
+        }
+        *result = query == INPUT_VALUE ? (Value){VALUE_FLOAT, {.decimal = value}} : value_bool(value != 0);
+        return true;
+    }
+    case NATIVE_INPUT_ACTION_VECTOR: {
+        double values[4];
+        for (size_t i = 0; i < sizeof values / sizeof *values; ++i) {
+            InputActionKey key = input_action_key(args[i], args[4], args[5]);
+            if (!input_failure(vm, frame, operation, input_action(vm->input, key, INPUT_VALUE, values + i))) {
+                return false;
+            }
+        }
+        double x = values[1] - values[0];
+        double y = values[3] - values[2];
+        double scale = fmax(1, hypot(x, y));
+        *result = value_vec2(x / scale, y / scale);
+        return true;
+    }
+    case NATIVE_INPUT_CONTEXT_ENABLE:
+        return input_failure(vm, frame, operation, input_context_enable(vm->input, value_string_text(args[0].value),
+                                                                      args[1].value.as.boolean));
+    case NATIVE_INPUT_CONTEXT_ENABLED: {
+        bool enabled;
+        const char *failure = input_context_enabled(vm->input, value_string_text(args[0].value), &enabled);
+        if (!input_failure(vm, frame, operation, failure)) {
+            return false;
+        }
+        *result = value_bool(enabled);
+        return true;
+    }
+    default:
+        return runtime_error(vm, frame, "invalid input action operation");
+    }
+}
+
+static bool native_input_touch(Vm *vm, const Frame *frame, bool changed, Value *result)
+{
+    static const char *const kinds[] = {"down", "move", "up", "cancel"};
+    static const char *const keys[] = {"id", "position", "delta", "pressure", "kind"};
+    size_t count = input_touch_count(vm->input);
+    const InputTouch *changes = changed ? input_touch_changes(vm->input, &count) : NULL;
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_DICT, 0, frame->id, site, result);
+    if (!check_heap(vm, frame, span, status)) {
+        return false;
+    }
+    status = heap_array_reserve(&vm->heap, *result, count);
+    for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+        InputTouch touch = changed ? changes[i] : input_touch_at(vm->input, i);
+        Value fields[] = {value_integer(touch.id), value_vec2(touch.position.x, touch.position.y),
+                          value_vec2(touch.delta.x, touch.delta.y), {VALUE_FLOAT, {.decimal = touch.pressure}},
+                          value_string(text_from_cstr(kinds[touch.kind]))};
+        Value event;
+        if (!named_values(vm, frame, keys, fields, sizeof fields / sizeof *fields, &event)) {
+            heap_free(&vm->heap, *result);
+            return false;
+        }
+        status = heap_array_add(&vm->heap, *result, event, true);
+        if (status != HEAP_OK) {
+            heap_free(&vm->heap, event);
+        }
+    }
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, *result);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_input_window(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    const char *failure;
+    switch (operation) {
+    case NATIVE_INPUT_MOUSE_CAPTURE:
+        failure = graphics_mouse_capture(vm->graphics, args[0].value.as.boolean);
+        break;
+    case NATIVE_INPUT_MOUSE_RELATIVE:
+        failure = graphics_mouse_relative(vm->graphics, args[0].value.as.boolean);
+        break;
+    case NATIVE_INPUT_MOUSE_WARP:
+        failure = graphics_mouse_warp(vm->graphics, args[0].value.as.vec2);
+        break;
+    case NATIVE_INPUT_CURSOR:
+        failure = graphics_cursor(vm->graphics, value_string_text(args[0].value));
+        break;
+    case NATIVE_INPUT_CURSOR_IMAGE: {
+        Image *image;
+        if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[0].value, &image))) {
+            return false;
+        }
+        failure = graphics_cursor_image(vm->graphics, image, args[1].bound ? args[1].value.as.vec2 : (Vec2){0});
+        break;
+    }
+    case NATIVE_INPUT_CURSOR_VISIBLE:
+        failure = graphics_cursor_visible(vm->graphics, args[0].value.as.boolean);
+        break;
+    case NATIVE_INPUT_MOUSE_CONFINE: case NATIVE_INPUT_TEXT_START: {
+        bool confine = operation == NATIVE_INPUT_MOUSE_CONFINE;
+        const Slot *option = args + (confine ? 1 : 0);
+        const Rect *area = NULL;
+        if (option->bound && option->value.kind != VALUE_NIL) {
+            if (option->value.kind != VALUE_RECT) {
+                return input_failure(vm, frame, operation, "area must be a rectangle or nil");
+            }
+            area = &option->value.as.rect;
+        }
+        failure = confine ? graphics_mouse_confine(vm->graphics, args[0].value.as.boolean, area) :
+                  graphics_text_input(vm->graphics, true, area, args[1].bound ? args[1].value.as.decimal : 0);
+        break;
+    }
+    case NATIVE_INPUT_TEXT_STOP:
+        failure = graphics_text_input(vm->graphics, false, NULL, 0);
+        if (!failure) {
+            input_clear_editing(vm->input);
+        }
+        break;
+    case NATIVE_INPUT_TEXT_ACTIVE:
+        *result = value_bool(graphics_text_active(vm->graphics));
+        return true;
+    case NATIVE_INPUT_TEXT:
+        return owned_string(vm, frame, input_text(vm->input), result);
+    case NATIVE_INPUT_TEXT_EDITING: {
+        int64_t start, length;
+        Text text = input_text_editing(vm->input, &start, &length);
+        static const char *const keys[] = {"text", "start", "length"};
+        Value fields[] = {{0}, value_integer(start), value_integer(length)};
+        if (!owned_string(vm, frame, text, &fields[0])) {
+            return false;
+        }
+        bool ok = named_values(vm, frame, keys, fields, sizeof fields / sizeof *fields, result);
+        value_release(fields[0]);
+        return ok;
+    }
+    case NATIVE_INPUT_TOUCHES: case NATIVE_INPUT_TOUCH_CHANGES:
+        return native_input_touch(vm, frame, operation == NATIVE_INPUT_TOUCH_CHANGES, result);
+    default: return runtime_error(vm, frame, "invalid window input operation");
+    }
+    return input_failure(vm, frame, operation, failure);
+}
+
+static bool native_input(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (!scene_input_enabled(frame)) {
+        switch (operation) {
+        case NATIVE_INPUT_KEY_DOWN: case NATIVE_INPUT_KEY_PRESSED: case NATIVE_INPUT_KEY_RELEASED:
+        case NATIVE_INPUT_MOUSE_DOWN: case NATIVE_INPUT_MOUSE_PRESSED: case NATIVE_INPUT_MOUSE_RELEASED:
+        case NATIVE_INPUT_ACTION_DOWN: case NATIVE_INPUT_ACTION_PRESSED: case NATIVE_INPUT_ACTION_RELEASED:
+        case NATIVE_INPUT_GAMEPAD_DOWN: case NATIVE_INPUT_GAMEPAD_PRESSED: case NATIVE_INPUT_GAMEPAD_RELEASED:
+        case NATIVE_INPUT_TEXT_ACTIVE:
+            *result = value_bool(false);
+            return true;
+        case NATIVE_INPUT_ACTION_VALUE: case NATIVE_INPUT_GAMEPAD_AXIS:
+            *result = (Value){VALUE_FLOAT, {.decimal = 0}};
+            return true;
+        case NATIVE_INPUT_MOUSE_POSITION: case NATIVE_INPUT_MOUSE_DELTA: case NATIVE_INPUT_MOUSE_WHEEL:
+        case NATIVE_INPUT_ACTION_VECTOR: case NATIVE_INPUT_GAMEPAD_STICK:
+            *result = value_vec2(0, 0);
+            return true;
+        case NATIVE_INPUT_TEXT:
+            *result = value_string(text_from_cstr(""));
+            return true;
+        case NATIVE_INPUT_TEXT_EDITING: {
+            static const char *const keys[] = {"text", "start", "length"};
+            Value values[] = {value_string(text_from_cstr("")), value_integer(-1), value_integer(0)};
+            return named_values(vm, frame, keys, values, sizeof values / sizeof *values, result);
+        }
+        case NATIVE_INPUT_TOUCHES: case NATIVE_INPUT_TOUCH_CHANGES: case NATIVE_INPUT_GAMEPAD_CHANGES: {
+            Span span = active_span(frame);
+            AllocationSite site = {&frame->fn->module->source, span};
+            return check_heap(vm, frame, span, heap_make_array(&vm->heap, TYPE_DICT, 0, frame->id, site, result));
+        }
+        case NATIVE_INPUT_TEXT_START: case NATIVE_INPUT_TEXT_STOP:
+            return true;
+        default:
+            break;
+        }
+    }
+    if (!input_create(&vm->input)) {
+        return input_failure(vm, frame, operation, "out of memory initializing input");
+    }
+    if (operation >= NATIVE_INPUT_GAMEPADS && operation <= NATIVE_INPUT_GAMEPAD_RUMBLE) {
+        return native_input_gamepad(vm, frame, operation, args, result);
+    }
+    if (operation >= NATIVE_INPUT_BIND && operation <= NATIVE_INPUT_CONTEXT_ENABLED) {
+        return native_input_action(vm, frame, operation, args, result);
+    }
+    if (operation >= NATIVE_INPUT_MOUSE_CAPTURE && operation <= NATIVE_INPUT_TOUCH_CHANGES) {
+        return native_input_window(vm, frame, operation, args, result);
+    }
+    if (operation >= NATIVE_INPUT_KEY_DOWN && operation <= NATIVE_INPUT_MOUSE_RELEASED) {
+        bool down;
+        Text name = value_string_text(args[0].value);
+        const char *failure = operation <= NATIVE_INPUT_KEY_RELEASED ?
+            input_key(vm->input, name, (InputQuery)(operation - NATIVE_INPUT_KEY_DOWN), &down) :
+            input_mouse_button(vm->input, name, (InputQuery)(operation - NATIVE_INPUT_MOUSE_DOWN), &down);
+        if (!input_failure(vm, frame, operation, failure)) {
+            return false;
+        }
+        *result = value_bool(down);
+        return true;
+    }
+    switch (operation) {
+    case NATIVE_INPUT_POLL: {
+        if (vm->automatic_frames) {
+            return input_failure(vm, frame, operation, "manual polling is unavailable during automatic frames");
+        }
+        bool open;
+        return input_failure(vm, frame, operation, graphics_poll(vm->graphics, vm->input, &open));
+    }
+    case NATIVE_INPUT_MOUSE_POSITION: {
+        Vec2 point;
+        if (!input_failure(vm, frame, operation, graphics_mouse(vm->graphics, &point))) {
+            return false;
+        }
+        *result = value_vec2(point.x, point.y);
+        return true;
+    }
+    case NATIVE_INPUT_MOUSE_DELTA: {
+        Vec2 delta = input_mouse_delta(vm->input);
+        if (graphics_is_open(vm->graphics)) {
+            Vec2 pixels;
+            Viewport viewport;
+            const char *failure = graphics_window_to_pixels(vm->graphics, delta, &pixels);
+            if (!failure) {
+                failure = graphics_viewport(vm->graphics, &viewport);
+            }
+            if (!input_failure(vm, frame, operation, failure)) {
+                return false;
+            }
+            delta = (Vec2){pixels.x / viewport.scale.x, pixels.y / viewport.scale.y};
+        }
+        *result = value_vec2(delta.x, delta.y);
+        return true;
+    }
+    case NATIVE_INPUT_MOUSE_WHEEL: {
+        Vec2 wheel = input_mouse_wheel(vm->input);
+        *result = value_vec2(wheel.x, wheel.y);
+        return true;
+    }
+    default:
+        return runtime_error(vm, frame, "invalid input operation");
+    }
+}
+
+static bool animation_failure(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
+{
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "animation.%s: %s",
+                                natives[operation].name.data, failure);
+}
+
+static bool dispatch_animation_notices(Vm *vm, Fiber *origin, Frame caller)
+{
+    if (vm->dispatching_animation) {
+        return true;
+    }
+    vm->dispatching_animation = true;
+    Span span = active_span(&caller);
+    CallArgument parameters[] = {{.span = span}, {.span = span}};
+    bool ok = true;
+    for (size_t i = 0; ok && !vm->exit_requested && i < vm->animations.notice_count; ++i) {
+        AnimationNotice notice = vm->animations.notices[i];
+        Value args[] = {notice.tag, value_integer(notice.frame)};
+        CallSite site = notice.tag.kind == VALUE_VOID ? (CallSite){0} : (CallSite){parameters, 2};
+        ok = dispatch_native_signal(vm, origin, caller, notice.signal, site, site.count ? args : NULL);
+    }
+    animation_clear_notices(&vm->animations);
+    vm->dispatching_animation = false;
+    return ok;
+}
+
+static bool read_animation_frame(Vm *vm, const Frame *frame, const Slot *args, size_t index, double seconds,
+                                 AnimationFrameSpec *result)
+{
+    Span span = active_span(frame);
+    Value cell;
+    if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, args[2].value, index, &cell))) {
+        return false;
+    }
+    if (!value_as_integer(cell, &result->cell)) {
+        return animation_failure(vm, frame, NATIVE_ANIMATION_ADD, "frame array must contain sheet cell integers");
+    }
+    if (args[4].bound) {
+        Value duration, coerced;
+        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, args[4].value, index, &duration))) {
+            return false;
+        }
+        if (value_coerce(duration, TYPE_FLOAT, &coerced)) {
+            return animation_failure(vm, frame, NATIVE_ANIMATION_ADD, "frame durations must be numbers");
+        }
+        seconds = coerced.as.decimal;
+    }
+    if (!game_clock_duration(seconds, &result->duration) || !result->duration) {
+        return animation_failure(vm, frame, NATIVE_ANIMATION_ADD, "frame durations must be positive seconds");
+    }
+    if (args[6].bound) {
+        Value event;
+        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, args[6].value, index, &event))) {
+            return false;
+        }
+        if (event.kind != VALUE_NIL) {
+            if (value_type(event) != TYPE_STRING) {
+                return animation_failure(vm, frame, NATIVE_ANIMATION_ADD, "frame events must be strings or nil");
+            }
+            result->event = event;
+        }
+    }
+    return true;
+}
+
+static bool native_animation_add(Vm *vm, const Frame *frame, AnimationDef *definition, const Slot *args)
+{
+    Span span = active_span(frame);
+    size_t count;
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, args[2].value, &count))) {
+        return false;
+    }
+    if (!count || count > ANIMATION_FRAME_LIMIT) {
+        return animation_failure(vm, frame, NATIVE_ANIMATION_ADD, "animation clip must contain 1..4096 frames");
+    }
+    for (size_t option = 4; option <= 6; option += 2) {
+        if (args[option].bound) {
+            size_t length;
+            if (!check_heap(vm, frame, span, heap_count(&vm->heap, args[option].value, &length))) {
+                return false;
+            }
+            if (length != count) {
+                return animation_failure(vm, frame, NATIVE_ANIMATION_ADD, "durations and events must have one entry per frame");
+            }
+        }
+    }
+    double fps = args[3].bound ? args[3].value.as.decimal : 12;
+    if (!(fps > 0) || !isfinite(fps)) {
+        return animation_failure(vm, frame, NATIVE_ANIMATION_ADD, "animation FPS must be positive and finite");
+    }
+    AnimationFrameSpec *frames = calloc(count, sizeof *frames);
+    if (!frames) {
+        return animation_failure(vm, frame, NATIVE_ANIMATION_ADD, "out of memory copying animation frames");
+    }
+    bool ok = true;
+    for (size_t i = 0; ok && i < count; ++i) {
+        ok = read_animation_frame(vm, frame, args, i, 1 / fps, frames + i);
+    }
+    if (ok) {
+        const char *failure = animation_add(definition, value_string_text(args[1].value), frames, count,
+                                            !args[5].bound || args[5].value.as.boolean);
+        ok = animation_failure(vm, frame, NATIVE_ANIMATION_ADD, failure);
+    }
+    free(frames);
+    return ok;
+}
+
+static bool native_animation_definition(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    AnimationDef *definition;
+    if (operation == NATIVE_ANIMATION_CREATE) {
+        Image *sheet;
+        if (!check_heap(vm, frame, span, heap_get_image(&vm->heap, args[0].value, &sheet))) {
+            return false;
+        }
+        const char *failure = animation_create(sheet, args[1].value.as.integer, args[2].value.as.integer, &definition);
+        if (!animation_failure(vm, frame, operation, failure)) {
+            return false;
+        }
+        HeapStatus status = heap_make_animation(&vm->heap, definition, frame->id, site, result);
+        if (status != HEAP_OK) {
+            animation_release(definition);
+        }
+        return check_heap(vm, frame, span, status);
+    }
+    if (!check_heap(vm, frame, span, heap_get_animation(&vm->heap, args[0].value, &definition))) {
+        return false;
+    }
+    if (operation == NATIVE_ANIMATION_ADD) {
+        return native_animation_add(vm, frame, definition, args);
+    }
+    Animator *player;
+    const char *failure = animation_instance(&vm->animations, definition, !args[1].bound || args[1].value.as.boolean,
+                                            args[2].bound && args[2].value.as.boolean, &player);
+    if (!animation_failure(vm, frame, operation, failure)) {
+        return false;
+    }
+    HeapStatus status = heap_make_animator(&vm->heap, player, frame->id, site, result);
+    if (status != HEAP_OK) {
+        animation_destroy_player(player);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_animation(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (operation <= NATIVE_ANIMATION_INSTANCE) {
+        return native_animation_definition(vm, frame, operation, args, result);
+    }
+    Span span = active_span(frame);
+    Animator *player;
+    if (!check_heap(vm, frame, span, heap_get_animator(&vm->heap, args[0].value, &player))) {
+        return false;
+    }
+    if (operation == NATIVE_ANIMATION_EVENT || operation == NATIVE_ANIMATION_FINISHED) {
+        bool event = operation == NATIVE_ANIMATION_EVENT;
+        AllocationSite site = {&frame->fn->module->source, span};
+        HeapStatus status = heap_animator_signal(&vm->heap, args[0].value, event ? ANIMATION_EVENT : ANIMATION_FINISHED,
+                                                 event ? &animation_event_info : &animation_finished_info, frame->id, site, result);
+        return check_heap(vm, frame, span, status);
+    }
+    uint64_t now;
+    if (!scheduler_now(vm, &now)) {
+        return animation_failure(vm, frame, operation, "cannot read animation clock");
+    }
+    const char *failure = animation_sync(player, &vm->game_clock);
+    if (!animation_failure(vm, frame, operation, failure)) {
+        return false;
+    }
+    switch (operation) {
+    case NATIVE_ANIMATION_PLAY: {
+        AnimationDirection direction = ANIMATION_FORWARD;
+        if (args[2].bound && !animation_direction(value_string_text(args[2].value), &direction)) {
+            return animation_failure(vm, frame, operation, "direction must be forward, reverse or ping_pong");
+        }
+        failure = animation_play(player, value_string_text(args[1].value), direction, args[3].bound ? args[3].value.as.boolean : -1,
+                                 !args[4].bound || args[4].value.as.boolean, &vm->game_clock);
+        break;
+    }
+    case NATIVE_ANIMATION_PAUSE: case NATIVE_ANIMATION_RESUME:
+        failure = animation_pause(player, operation == NATIVE_ANIMATION_PAUSE, &vm->game_clock);
+        break;
+    case NATIVE_ANIMATION_STOP: animation_stop(player); break;
+    case NATIVE_ANIMATION_SET_SPEED:
+        failure = animation_speed(player, args[1].value.as.decimal, &vm->game_clock);
+        break;
+    case NATIVE_ANIMATION_SET_FRAME: failure = animation_set_frame(player, args[1].value.as.integer); break;
+    case NATIVE_ANIMATION_FRAME: case NATIVE_ANIMATION_CELL: {
+        int64_t selected;
+        if (!animation_frame(player, operation == NATIVE_ANIMATION_CELL, &selected)) {
+            return animation_failure(vm, frame, operation, "animation instance has no selected clip");
+        }
+        *result = value_integer(selected);
+        break;
+    }
+    case NATIVE_ANIMATION_IS_PLAYING: case NATIVE_ANIMATION_IS_PAUSED:
+        *result = value_bool(animation_state(player) == (operation == NATIVE_ANIMATION_IS_PLAYING ? ANIMATION_PLAYING : ANIMATION_PAUSED));
+        break;
+    case NATIVE_ANIMATION_UPDATE: failure = animation_update(player, args[1].value.as.decimal); break;
+    default: return runtime_error(vm, frame, "invalid animation operation");
+    }
+    return animation_failure(vm, frame, operation, failure) && dispatch_animation_notices(vm, vm->fiber, *frame);
+}
+
+typedef struct {
+    Vm *vm;
+    Frame caller;
+} TweenVm;
+
+static bool tween_host_alive(void *context, Value target)
+{
+    TweenVm *runtime = context;
+    return heap_check(&runtime->vm->heap, target) == HEAP_OK;
+}
+
+static bool tween_host_read(void *context, const TweenSpec *track, Value *result)
+{
+    TweenVm *runtime = context;
+    if (!index_value(runtime->vm, &runtime->caller, track->target, track->key, result)) {
+        return false;
+    }
+    if (!tween_values_compatible(*result, track->to)) {
+        value_release(*result);
+        return runtime_error(runtime->vm, &runtime->caller, "tween property no longer matches its endpoint type");
+    }
+    return true;
+}
+
+static bool tween_host_apply(void *context, const TweenSpec *track, Value value)
+{
+    TweenVm *runtime = context;
+    Vm *vm = runtime->vm;
+    if (vm->exit_requested) {
+        return true;
+    }
+    if (track->kind == TWEEN_PROPERTY) {
+        return set_index(vm, &runtime->caller, track->target, track->key, value);
+    }
+    Fiber *origin = vm->fiber;
+    Fiber callback = {0};
+    record_fiber_origin(&callback, origin);
+    vm->fiber = &callback;
+    CallArgument argument = {.span = active_span(&runtime->caller)};
+    CallSite site = {&argument, 1};
+    bool ok = invoke(vm, runtime->caller, track->callback, site, NO_INDEX, &value, false) && execute_guarded(vm, 0, 0, false);
+    if (ok && !vm->exit_requested && callback.result.kind != VALUE_VOID) {
+        if (callback.result_frame) {
+            heap_unwind(&vm->heap, callback.result_frame);
+        }
+        ok = runtime_error(vm, &runtime->caller, "tween callback returned a value");
+    }
+    Failure failure = dispose_fiber(vm, &callback);
+    vm->fiber = origin;
+    if (!ok || failure.diag.code) {
+        restore_failure(vm, failure);
+        return false;
+    }
+    discard_failure(failure);
+    return true;
+}
+
+static TweenHost tween_host(TweenVm *context)
+{
+    return (TweenHost){context, tween_host_alive, tween_host_read, tween_host_apply};
+}
+
+static bool tween_failure(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
+{
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "tween.%s: %s", natives[operation].name.data, failure);
+}
+
+static bool dispatch_tween_notices(Vm *vm, Fiber *origin, Frame caller)
+{
+    if (vm->dispatching_tweens) {
+        return true;
+    }
+    vm->dispatching_tweens = true;
+    CallArgument parameter = {.span = active_span(&caller)};
+    CallSite site = {&parameter, 1};
+    bool ok = true;
+    for (size_t i = 0; ok && !vm->exit_requested && i < vm->tweens.notice_count; ++i) {
+        TweenNotice notice = vm->tweens.notices[i];
+        Value reason = value_string(tween_state_name(notice.state));
+        ok = dispatch_native_signal(vm, origin, caller, notice.signal, site, &reason);
+    }
+    vm->tweens.notice_count = 0;
+    vm->dispatching_tweens = false;
+    return ok;
+}
+
+static bool own_tween(Vm *vm, const Frame *frame, Tween *tween, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_tween(&vm->heap, tween, frame->id, site, result);
+    if (status != HEAP_OK) {
+        tween_destroy(tween);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_tween_group(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    size_t count;
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, args[0].value, &count))) {
+        return false;
+    }
+    if (!count || count > TWEEN_TRACK_LIMIT) {
+        return tween_failure(vm, frame, operation, "a tween group needs 1..4096 children");
+    }
+    Tween **children = malloc(count * sizeof *children);
+    if (!children) {
+        return tween_failure(vm, frame, operation, "out of memory reading tween group");
+    }
+    bool ok = true;
+    for (size_t i = 0; ok && i < count; ++i) {
+        Value child;
+        ok = check_heap(vm, frame, span, heap_array_get(&vm->heap, args[0].value, i, &child)) &&
+             check_heap(vm, frame, span, heap_get_tween(&vm->heap, child, children + i));
+    }
+    Tween *tween;
+    if (ok) {
+        TweenOptions options = {!args[1].bound || args[1].value.as.boolean, args[2].bound && args[2].value.as.boolean};
+        const char *failure = tween_group(&vm->tweens, children, count, operation == NATIVE_TWEEN_PARALLEL, options, &tween);
+        ok = tween_failure(vm, frame, operation, failure);
+    }
+    free(children);
+    return ok && own_tween(vm, frame, tween, result);
+}
+
+static bool native_tween_leaf(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    TweenSpec spec = {.ease = NATIVE_EASE_LINEAR};
+    size_t seconds_arg = operation == NATIVE_TWEEN_PROPERTY ? 3 : operation == NATIVE_TWEEN_CALLBACK ? 2 : 0;
+    if (!game_clock_duration(args[seconds_arg].value.as.decimal, &spec.duration)) {
+        return tween_failure(vm, frame, operation, "invalid tween duration");
+    }
+    size_t options_arg = operation == NATIVE_TWEEN_WAIT ? 1 : 5;
+    TweenOptions options = {!args[options_arg].bound || args[options_arg].value.as.boolean,
+                            args[options_arg + 1].bound && args[options_arg + 1].value.as.boolean};
+    if (operation != NATIVE_TWEEN_WAIT && args[4].bound && !tween_easing(value_string_text(args[4].value), &spec.ease)) {
+        return tween_failure(vm, frame, operation, "unknown easing curve");
+    }
+    if (operation == NATIVE_TWEEN_PROPERTY) {
+        spec.kind = TWEEN_PROPERTY;
+        spec.target = heap_borrow(args[0].value);
+        spec.key = args[1].value;
+        spec.to = args[2].value;
+        if (spec.target.kind != VALUE_ARRAY && spec.target.kind != VALUE_DICT) {
+            return tween_failure(vm, frame, operation, "tween property target must be a dictionary, record or array");
+        }
+        if (!index_value(vm, frame, spec.target, spec.key, &spec.from)) {
+            return false;
+        }
+    } else if (operation == NATIVE_TWEEN_CALLBACK) {
+        spec.kind = TWEEN_CALLBACK;
+        spec.from = args[0].value;
+        spec.to = args[1].value;
+        spec.callback = args[3].value;
+        if (spec.callback.kind != VALUE_FN && spec.callback.kind != VALUE_CLOSURE) {
+            return tween_failure(vm, frame, operation, "tween callback must be a synchronous function with one argument and no result");
+        }
+        uint32_t function = value_script_function(spec.callback);
+        const Function *fn = vm->program->functions.data[function];
+        if (fn->may_await || fn->parameter_count != 1 || (fn->result != TYPE_VOID && !fn->implicit_result)) {
+            return tween_failure(vm, frame, operation, "tween callback must be a synchronous function with one argument and no result");
+        }
+    } else {
+        spec.kind = TWEEN_WAIT;
+    }
+    Tween *tween;
+    const char *failure = tween_create(&vm->tweens, &spec, options, &tween);
+    if (spec.kind == TWEEN_PROPERTY) {
+        value_release(spec.from);
+    }
+    return tween_failure(vm, frame, operation, failure) && own_tween(vm, frame, tween, result);
+}
+
+static bool native_tween(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (operation <= NATIVE_TWEEN_WAIT) {
+        return native_tween_leaf(vm, frame, operation, args, result);
+    }
+    if (operation <= NATIVE_TWEEN_PARALLEL) {
+        return native_tween_group(vm, frame, operation, args, result);
+    }
+    Span span = active_span(frame);
+    if (operation == NATIVE_TWEEN_FINISHED) {
+        AllocationSite site = {&frame->fn->module->source, span};
+        return check_heap(vm, frame, span, heap_tween_signal(&vm->heap, args[0].value, &tween_finished_info, frame->id, site, result));
+    }
+    Tween *tween;
+    if (!check_heap(vm, frame, span, heap_get_tween(&vm->heap, args[0].value, &tween))) {
+        return false;
+    }
+    uint64_t now;
+    if (!scheduler_now(vm, &now)) {
+        return tween_failure(vm, frame, operation, "cannot read tween clock");
+    }
+    TweenVm context = {vm, *frame};
+    TweenHost host = tween_host(&context);
+    const char *failure = NULL;
+    bool ok;
+    switch (operation) {
+    case NATIVE_TWEEN_PLAY: ok = tween_play(tween, &vm->game_clock, &host, &failure); break;
+    case NATIVE_TWEEN_PAUSE: case NATIVE_TWEEN_RESUME: case NATIVE_TWEEN_STOP: {
+        TweenState state = operation == NATIVE_TWEEN_PAUSE ? TWEEN_PAUSED :
+                           operation == NATIVE_TWEEN_RESUME ? TWEEN_PLAYING : TWEEN_STOPPED;
+        ok = tween_change(tween, state, &vm->game_clock, &host, &failure);
+        break;
+    }
+    case NATIVE_TWEEN_UPDATE: ok = tween_update(tween, args[1].value.as.decimal, &host, &failure); break;
+    case NATIVE_TWEEN_STATUS: case NATIVE_TWEEN_IS_PLAYING: {
+        TweenState state;
+        ok = tween_read_state(tween, &vm->game_clock, &host, &state, &failure);
+        if (ok) {
+            *result = operation == NATIVE_TWEEN_STATUS ? value_string(tween_state_name(state)) : value_bool(state == TWEEN_PLAYING);
+        }
+        break;
+    }
+    default: return runtime_error(vm, frame, "invalid tween operation");
+    }
+    if (!tween_failure(vm, frame, operation, failure) || !ok) {
+        return false;
+    }
+    return dispatch_tween_notices(vm, vm->fiber, *frame);
+}
+
+static bool tilemap_failure(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
+{
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "tilemap.%s: %s",
+                               natives[operation].name.data, failure);
+}
+
+static bool own_tilemap(Vm *vm, const Frame *frame, Tilemap *map, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_tilemap(&vm->heap, map, frame->id, site, result);
+    if (status != HEAP_OK) {
+        tilemap_destroy(map);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_tilemap_create(Vm *vm, const Frame *frame, const Slot *args, Value *result)
+{
+    TilemapProjection projection = TILEMAP_ORTHOGONAL;
+    if (args[4].bound && !tilemap_projection(value_string_text(args[4].value), &projection)) {
+        return tilemap_failure(vm, frame, NATIVE_TILEMAP_CREATE, "projection must be orthogonal or isometric");
+    }
+    Tilemap *map = NULL;
+    const char *failure = tilemap_create(args[0].value.as.integer, args[1].value.as.integer,
+        args[2].value.as.integer, args[3].value.as.integer, projection,
+        !args[5].bound || args[5].value.as.boolean, args[6].bound && args[6].value.as.boolean, &map);
+    if (!failure) {
+        int64_t layer;
+        failure = tilemap_add_layer(map, (TileLayerInfo){text_from_cstr("Ground"), {0, 0}, 1, true}, &layer);
+    }
+    if (failure) {
+        tilemap_destroy(map);
+        return tilemap_failure(vm, frame, NATIVE_TILEMAP_CREATE, failure);
+    }
+    return own_tilemap(vm, frame, map, result);
+}
+
+static bool native_tilemap_layer(Vm *vm, const Frame *frame, NativeId operation, Tilemap *map,
+                                 const Slot *args, Value *result)
+{
+    const char *failure;
+    int64_t index;
+    TileLayerInfo info;
+    if (operation == NATIVE_TILEMAP_ADD_LAYER) {
+        info = (TileLayerInfo){value_string_text(args[1].value), args[3].bound ? args[3].value.as.vec2 : (Vec2){0, 0},
+                               args[2].bound ? args[2].value.as.decimal : 1, !args[4].bound || args[4].value.as.boolean};
+        failure = valid_utf8(info.name) ? tilemap_add_layer(map, info, &index) : "layer name must be valid UTF-8";
+        if (!failure) {
+            *result = value_integer(index);
+        }
+        return tilemap_failure(vm, frame, operation, failure);
+    }
+    index = args[1].value.as.integer;
+    failure = tilemap_get_layer(map, index, &info);
+    if (failure) {
+        return tilemap_failure(vm, frame, operation, failure);
+    }
+    if (operation == NATIVE_TILEMAP_SET_LAYER) {
+        if (args[2].bound) {
+            info.visible = args[2].value.as.boolean;
+        }
+        if (args[3].bound) {
+            info.opacity = args[3].value.as.decimal;
+        }
+        if (args[4].bound) {
+            info.offset = args[4].value.as.vec2;
+        }
+        return tilemap_failure(vm, frame, operation, tilemap_set_layer(map, index, info));
+    }
+    Value name;
+    if (!owned_string(vm, frame, info.name, &name)) {
+        return false;
+    }
+    const char *fields[] = {"name", "offset", "opacity", "visible"};
+    const Value values[] = {name, value_vec2(info.offset.x, info.offset.y),
+        (Value){VALUE_FLOAT, {.decimal = info.opacity}}, value_bool(info.visible)};
+    bool ok = named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, result);
+    value_release(name);
+    return ok;
+}
+
+static bool native_tilemap_tileset(Vm *vm, const Frame *frame, Tilemap *map, const Slot *args, Value *result)
+{
+    Image *sheet;
+    if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[1].value, &sheet))) {
+        return false;
+    }
+    Vec2 size = tilemap_tile_size(map);
+    int64_t width = args[2].bound ? args[2].value.as.integer : (int64_t)size.x;
+    int64_t height = args[3].bound ? args[3].value.as.integer : (int64_t)size.y;
+    int64_t margin = args[4].bound ? args[4].value.as.integer : 0;
+    int64_t spacing = args[5].bound ? args[5].value.as.integer : 0;
+    if (width < 1 || height < 1 || margin < 0 || spacing < 0 || width > INT_MAX ||
+        height > INT_MAX || margin > INT_MAX || spacing > INT_MAX) {
+        return tilemap_failure(vm, frame, NATIVE_TILEMAP_ADD_TILESET, "invalid tileset dimensions or spacing");
+    }
+    TilesetLayout layout = {(int)width, (int)height, (int)margin, (int)spacing,
+                            args[6].bound ? args[6].value.as.vec2 : (Vec2){0, 0}};
+    int64_t first;
+    const char *failure = tilemap_add_tileset(map, sheet, layout, &first);
+    if (!failure) {
+        *result = value_integer(first);
+    }
+    return tilemap_failure(vm, frame, NATIVE_TILEMAP_ADD_TILESET, failure);
+}
+
+static bool native_tilemap_cells(Vm *vm, const Frame *frame, NativeId operation, Tilemap *map,
+                                 const Slot *args, Value *result)
+{
+    int64_t x = args[1].value.as.integer, y = args[2].value.as.integer;
+    uint32_t cell;
+    if (operation == NATIVE_TILEMAP_SET) {
+        bool flip_x = args[5].bound && args[5].value.as.boolean;
+        bool flip_y = args[6].bound && args[6].value.as.boolean;
+        if (!tilemap_pack_cell(args[3].value.as.integer, flip_x, flip_y,
+                               args[7].bound ? args[7].value.as.integer : 0, &cell)) {
+            return tilemap_failure(vm, frame, operation, "expected a tile ID and a rotation in multiples of 90 degrees");
+        }
+        return tilemap_failure(vm, frame, operation, tilemap_set_cell(map, args[4].bound ? args[4].value.as.integer : 0, x, y, cell));
+    }
+    if (operation == NATIVE_TILEMAP_IN_BOUNDS) {
+        *result = value_bool(tilemap_in_bounds(map, x, y));
+        return true;
+    }
+    const char *failure = tilemap_get_cell(map, args[3].bound ? args[3].value.as.integer : 0, x, y, &cell);
+    if (failure) {
+        return tilemap_failure(vm, frame, operation, failure);
+    }
+    Value id = value_integer(cell & TILEMAP_CELL_ID);
+    if (operation == NATIVE_TILEMAP_GET) {
+        *result = id;
+        return true;
+    }
+    const char *fields[] = {"tile", "flip_x", "flip_y", "diagonal"};
+    const Value values[] = {id, value_bool((cell & TILEMAP_CELL_FLIP_X) != 0),
+        value_bool((cell & TILEMAP_CELL_FLIP_Y) != 0), value_bool((cell & TILEMAP_CELL_DIAGONAL) != 0)};
+    return named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, result);
+}
+
+static bool native_tilemap_point(Vm *vm, const Frame *frame, NativeId operation, const Tilemap *map,
+                                 const Slot *args, Value *result)
+{
+    Vec2 point = args[1].value.as.vec2;
+    if (operation == NATIVE_TILEMAP_PICK) {
+        const Camera *camera = heap_camera(&vm->heap, vm->active_camera);
+        if (args[3].bound) {
+            camera = NULL;
+            if (args[3].value.kind != VALUE_NIL) {
+                Camera *selected;
+                if (!check_heap(vm, frame, active_span(frame), heap_get_camera(&vm->heap, args[3].value, &selected))) {
+                    return false;
+                }
+                camera = selected;
+            }
+        }
+        if (camera) {
+            Vec2 size;
+            CameraTransform transform;
+            if (!graphics_target_size(vm->graphics, &size) || !camera_transform(camera, size, &transform)) {
+                return tilemap_failure(vm, frame, operation, "camera picking requires an active drawing surface");
+            }
+            point = camera_screen_to_world(&transform, point);
+        }
+        if (args[2].bound) {
+            point.x -= args[2].value.as.vec2.x;
+            point.y -= args[2].value.as.vec2.y;
+        }
+        if (args[4].bound) {
+            TileLayerInfo info;
+            const char *failure = tilemap_get_layer(map, args[4].value.as.integer, &info);
+            if (failure) {
+                return tilemap_failure(vm, frame, operation, failure);
+            }
+            point.x -= info.offset.x;
+            point.y -= info.offset.y;
+        }
+    }
+    point = operation == NATIVE_TILEMAP_TILE_TO_WORLD ? tilemap_to_world(map, point, args[2].bound && args[2].value.as.boolean)
+                                                    : tilemap_from_world(map, point);
+    if (!isfinite(point.x) || !isfinite(point.y)) {
+        return tilemap_failure(vm, frame, operation, "tilemap coordinate must be finite");
+    }
+    *result = value_vec2(point.x, point.y);
+    return true;
+}
+
+static bool native_tilemap_animate(Vm *vm, const Frame *frame, Tilemap *map, const Slot *args)
+{
+    Span span = active_span(frame);
+    size_t count, durations;
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, args[2].value, &count)) ||
+        !check_heap(vm, frame, span, heap_count(&vm->heap, args[3].value, &durations))) {
+        return false;
+    }
+    if (!count || count > 4096 || count != durations) {
+        return tilemap_failure(vm, frame, NATIVE_TILEMAP_ANIMATE, "frames and durations must have the same length in 1..4096");
+    }
+    TileFrame *frames = malloc(count * sizeof *frames);
+    if (!frames) {
+        return tilemap_failure(vm, frame, NATIVE_TILEMAP_ANIMATE, "out of memory copying tile frames");
+    }
+    const char *failure = NULL;
+    for (size_t i = 0; i < count; ++i) {
+        Value tile, seconds, decimal;
+        int64_t id;
+        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, args[2].value, i, &tile)) ||
+            !check_heap(vm, frame, span, heap_array_get(&vm->heap, args[3].value, i, &seconds))) {
+            free(frames);
+            return false;
+        }
+        if (!value_as_integer(tile, &id) || id < 1 || id > TILEMAP_CELL_ID ||
+            value_coerce(seconds, TYPE_FLOAT, &decimal) ||
+            !game_clock_duration(decimal.as.decimal, &frames[i].duration) || !frames[i].duration) {
+            failure = "tile frames need integer tile IDs and positive durations in seconds";
+            break;
+        }
+        frames[i].tile = (uint32_t)id;
+    }
+    if (!failure) {
+        failure = tilemap_animate(map, args[1].value.as.integer, frames, count);
+    }
+    free(frames);
+    return tilemap_failure(vm, frame, NATIVE_TILEMAP_ANIMATE, failure);
+}
+
+static bool native_tilemap_collision(Vm *vm, const Frame *frame, NativeId operation, Tilemap *map,
+                                     const Slot *args, Value *result)
+{
+    const char *failure;
+    if (operation == NATIVE_TILEMAP_SET_COLLISION) {
+        int64_t tile = args[1].value.as.integer;
+        Value bounds = args[2].bound ? args[2].value : (Value){VALUE_RECT, {.rect = {0, 0, 1, 1}}};
+        if (bounds.kind == VALUE_RECT || bounds.kind == VALUE_NIL) {
+            failure = tilemap_set_collision(map, tile, bounds.kind == VALUE_RECT ? &bounds.as.rect : NULL);
+        } else if (bounds.kind == VALUE_ARRAY) {
+            Span span = active_span(frame);
+            Vec2 points[128];
+            size_t count;
+            if (!check_heap(vm, frame, span, heap_count(&vm->heap, bounds, &count))) {
+                return false;
+            }
+            if (count < 3 || count > sizeof points / sizeof *points) {
+                return tilemap_failure(vm, frame, operation, "collision polygon needs 3..128 points");
+            }
+            for (size_t i = 0; i < count; ++i) {
+                Value point;
+                if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, bounds, i, &point))) {
+                    return false;
+                }
+                if (point.kind != VALUE_VEC2) {
+                    return tilemap_failure(vm, frame, operation, "collision polygon points must be vec2");
+                }
+                points[i] = point.as.vec2;
+            }
+            failure = tilemap_set_collision_polygon(map, tile, points, count);
+        } else {
+            failure = "collision shape must be a rectangle, an array of points or nil";
+        }
+        return tilemap_failure(vm, frame, operation, failure);
+    }
+    bool hit;
+    if (operation == NATIVE_TILEMAP_SOLID) {
+        failure = tilemap_solid(map, args[3].bound ? args[3].value.as.integer : -1,
+                                args[1].value.as.integer, args[2].value.as.integer, &hit);
+    } else {
+        failure = tilemap_hit(map, args[2].bound ? args[2].value.as.integer : -1, args[1].value.as.vec2, &hit);
+    }
+    if (!failure) {
+        *result = value_bool(hit);
+    }
+    return tilemap_failure(vm, frame, operation, failure);
+}
+
+static bool native_tilemap_properties(Vm *vm, const Frame *frame, NativeId operation, Tilemap *map,
+                                      const Slot *args, Value *result)
+{
+    size_t index = operation == NATIVE_TILEMAP_PROPERTIES ? 1 : 2;
+    int64_t tile = args[index].bound ? args[index].value.as.integer : 0;
+    int64_t layer = args[index + 1].bound ? args[index + 1].value.as.integer : -1;
+    const char *failure;
+    if (operation == NATIVE_TILEMAP_SET_PROPERTIES) {
+        Value encoded;
+        failure = json_encode(&vm->heap, args[1].value, &encoded);
+        if (!failure) {
+            failure = tilemap_set_properties(map, layer, tile, value_string_text(encoded));
+            value_release(encoded);
+        }
+    } else {
+        Text source;
+        failure = tilemap_properties(map, layer, tile, &source);
+        if (!failure) {
+            size_t offset;
+            AllocationSite site = {&frame->fn->module->source, active_span(frame)};
+            failure = json_parse(&vm->heap, source, frame->id, site, result, &offset);
+        }
+    }
+    return tilemap_failure(vm, frame, operation, failure);
+}
+
+static bool native_tilemap_draw(Vm *vm, const Frame *frame, Tilemap *map, const Slot *args)
+{
+    if (!apply_draw_camera(vm, frame)) {
+        return false;
+    }
+    const Camera *camera = heap_camera(&vm->heap, vm->active_camera);
+    Vec2 size;
+    CameraTransform transform;
+    if (camera && (!graphics_target_size(vm->graphics, &size) || !camera_transform(camera, size, &transform))) {
+        return tilemap_failure(vm, frame, NATIVE_TILEMAP_DRAW, "drawing requires an active drawing surface");
+    }
+    uint64_t now;
+    if (!scheduler_now(vm, &now)) {
+        return tilemap_failure(vm, frame, NATIVE_TILEMAP_DRAW, "cannot read the animation clock");
+    }
+    Vec2 position = args[1].bound ? args[1].value.as.vec2 : (Vec2){0, 0};
+    const char *failure = tilemap_draw(map, vm->graphics, camera ? &transform : NULL, position,
+        args[2].bound ? args[2].value.as.integer : -1,
+        game_clock_elapsed(&vm->game_clock, true), game_clock_elapsed(&vm->game_clock, false));
+    return tilemap_failure(vm, frame, NATIVE_TILEMAP_DRAW, failure);
+}
+
+static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (operation == NATIVE_TILEMAP_CREATE) {
+        return native_tilemap_create(vm, frame, args, result);
+    }
+    if (operation == NATIVE_TILEMAP_LOAD) {
+        TileImport importer = {.heap = &vm->heap, .vfs = &vm->vfs, .images = &vm->images, .frame = frame->id,
+                               .site = {&frame->fn->module->source, active_span(frame)}};
+        Tilemap *map;
+        Text format = args[1].bound ? value_string_text(args[1].value) : (Text){0};
+        Text level = args[2].bound ? value_string_text(args[2].value) : (Text){0};
+        const char *failure = tile_import_load(&importer, value_string_text(args[0].value), format, level,
+            !args[3].bound || args[3].value.as.boolean, args[4].bound && args[4].value.as.boolean, &map);
+        return tilemap_failure(vm, frame, operation, failure) && own_tilemap(vm, frame, map, result);
+    }
+    Tilemap *map;
+    if (!check_heap(vm, frame, active_span(frame), heap_get_tilemap(&vm->heap, args[0].value, &map))) {
+        return false;
+    }
+    switch (operation) {
+    case NATIVE_TILEMAP_SIZE: case NATIVE_TILEMAP_TILE_SIZE: {
+        Vec2 size = operation == NATIVE_TILEMAP_SIZE ? tilemap_size(map) : tilemap_tile_size(map);
+        *result = value_vec2(size.x, size.y);
+        return true;
+    }
+    case NATIVE_TILEMAP_LAYER_COUNT: *result = value_integer((int64_t)tilemap_layer_count(map)); return true;
+    case NATIVE_TILEMAP_ADD_LAYER: case NATIVE_TILEMAP_LAYER_INFO: case NATIVE_TILEMAP_SET_LAYER:
+        return native_tilemap_layer(vm, frame, operation, map, args, result);
+    case NATIVE_TILEMAP_ADD_TILESET: return native_tilemap_tileset(vm, frame, map, args, result);
+    case NATIVE_TILEMAP_IN_BOUNDS: case NATIVE_TILEMAP_SET: case NATIVE_TILEMAP_GET: case NATIVE_TILEMAP_CELL:
+        return native_tilemap_cells(vm, frame, operation, map, args, result);
+    case NATIVE_TILEMAP_TILE_TO_WORLD: case NATIVE_TILEMAP_WORLD_TO_TILE: case NATIVE_TILEMAP_PICK:
+        return native_tilemap_point(vm, frame, operation, map, args, result);
+    case NATIVE_TILEMAP_DRAW: return native_tilemap_draw(vm, frame, map, args);
+    case NATIVE_TILEMAP_DRAWN: *result = value_integer((int64_t)tilemap_drawn(map)); return true;
+    case NATIVE_TILEMAP_ANIMATE: return native_tilemap_animate(vm, frame, map, args);
+    case NATIVE_TILEMAP_ADVANCE:
+        return tilemap_failure(vm, frame, operation, tilemap_advance(map, args[1].value.as.decimal));
+    case NATIVE_TILEMAP_SET_COLLISION: case NATIVE_TILEMAP_SOLID: case NATIVE_TILEMAP_HIT:
+        return native_tilemap_collision(vm, frame, operation, map, args, result);
+    case NATIVE_TILEMAP_PROPERTIES: case NATIVE_TILEMAP_SET_PROPERTIES:
+        return native_tilemap_properties(vm, frame, operation, map, args, result);
+    case NATIVE_TILEMAP_OBJECTS: {
+        Text source;
+        const char *failure = tilemap_layer_data(map, args[1].value.as.integer, &source);
+        if (!failure) {
+            AllocationSite site = {&frame->fn->module->source, active_span(frame)};
+            size_t offset;
+            failure = json_parse(&vm->heap, source, frame->id, site, result, &offset);
+        }
+        return tilemap_failure(vm, frame, operation, failure);
+    }
+    default: return runtime_error(vm, frame, "invalid tilemap operation");
+    }
+}
+
+static bool native_pathfinding(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    PathGrid *grid;
+    const char *failure = NULL;
+    if (operation == NATIVE_PATHFINDING_GRID) {
+        PathCorners corners = PATH_CORNERS_STRICT;
+        if (args[3].bound && !path_grid_corners(value_string_text(args[3].value), &corners)) {
+            failure = "corners must be strict, one_open or allow";
+        } else {
+            failure = path_grid_create(args[0].value.as.integer, args[1].value.as.integer,
+                args[2].bound && args[2].value.as.boolean, corners, &grid);
+        }
+        if (!failure) {
+            HeapStatus status = heap_make_path_grid(&vm->heap, grid, frame->id, site, result);
+            if (status != HEAP_OK) {
+                path_grid_destroy(grid);
+            }
+            return check_heap(vm, frame, span, status);
+        }
+    } else {
+        if (!check_heap(vm, frame, span, heap_get_path_grid(&vm->heap, args[0].value, &grid))) {
+            return false;
+        }
+        Vec2 cell = operation == NATIVE_PATHFINDING_SIZE ? (Vec2){0, 0} : args[1].value.as.vec2;
+        switch (operation) {
+        case NATIVE_PATHFINDING_SIZE: {
+            Vec2 size = path_grid_size(grid);
+            *result = value_vec2(size.x, size.y);
+            break;
+        }
+        case NATIVE_PATHFINDING_CONTAINS: *result = value_bool(path_grid_contains(grid, cell)); break;
+        case NATIVE_PATHFINDING_BLOCK:
+            failure = path_grid_block(grid, cell, !args[2].bound || args[2].value.as.boolean);
+            break;
+        case NATIVE_PATHFINDING_BLOCKED: {
+            bool blocked;
+            failure = path_grid_is_blocked(grid, cell, &blocked);
+            if (!failure) {
+                *result = value_bool(blocked);
+            }
+            break;
+        }
+        case NATIVE_PATHFINDING_SET_WEIGHT:
+            failure = path_grid_set_weight(grid, cell, args[2].value.as.decimal);
+            break;
+        case NATIVE_PATHFINDING_WEIGHT: {
+            double weight;
+            failure = path_grid_weight(grid, cell, &weight);
+            if (!failure) {
+                *result = (Value){VALUE_FLOAT, {.decimal = weight}};
+            }
+            break;
+        }
+        case NATIVE_PATHFINDING_FIND: case NATIVE_PATHFINDING_COST: {
+            bool collect = operation == NATIVE_PATHFINDING_FIND;
+            GridPath path;
+            failure = path_grid_find(grid, cell, args[2].value.as.vec2, collect, &path);
+            if (failure) {
+                break;
+            }
+            if (!collect) {
+                *result = path.found ? (Value){VALUE_FLOAT, {.decimal = path.cost}} : (Value){.kind = VALUE_NIL};
+                break;
+            }
+            HeapStatus status = heap_make_array(&vm->heap, TYPE_VEC2, 0, frame->id, site, result);
+            if (status != HEAP_OK) {
+                return check_heap(vm, frame, span, status);
+            }
+            status = heap_array_reserve(&vm->heap, *result, path.count);
+            if (status != HEAP_OK) {
+                heap_free(&vm->heap, *result);
+                return check_heap(vm, frame, span, status);
+            }
+            for (size_t i = 0; i < path.count; ++i) {
+                Vec2 point = path_grid_cell(grid, path.cells[i]);
+                status = heap_array_add(&vm->heap, *result, value_vec2(point.x, point.y), false);
+                if (status != HEAP_OK) {
+                    heap_free(&vm->heap, *result);
+                    return check_heap(vm, frame, span, status);
+                }
+            }
+            break;
+        }
+        default: return runtime_error(vm, frame, "invalid pathfinding operation");
+        }
+    }
+    return !failure || vm_error(vm, frame, span, "BL5001", "pathfinding.%s: %s", natives[operation].name.data, failure);
+}
+
+static bool particles_failure(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
+{
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "particles.%s: %s",
+                               natives[operation].name.data, failure);
+}
+
+static bool native_particles_shape(Vm *vm, const Frame *frame, ParticleEmitter *emitter, const Slot *args)
+{
+    ParticleShape shape;
+    const char *failure = NULL;
+    Rect rectangle = {0};
+    double radius = 0;
+    Vec2 polygon[PARTICLE_POLYGON_LIMIT];
+    size_t count = 0;
+    Value area = args[2].bound ? args[2].value : (Value){.kind = VALUE_NIL};
+    if (!particles_shape(value_string_text(args[1].value), &shape)) {
+        failure = "shape must be point, rect, circle or polygon";
+    } else if (shape == PARTICLE_RECT) {
+        if (area.kind != VALUE_RECT) {
+            failure = "rect emission needs a rectangle";
+        } else {
+            rectangle = area.as.rect;
+        }
+    } else if (shape == PARTICLE_CIRCLE) {
+        Value number;
+        if (value_coerce(area, TYPE_FLOAT, &number)) {
+            failure = "circle emission needs a numeric radius";
+        } else {
+            radius = number.as.decimal;
+        }
+    } else if (shape == PARTICLE_POLYGON) {
+        Span span = active_span(frame);
+        if (area.kind != VALUE_ARRAY) {
+            failure = "polygon emission needs an array of vec2 points";
+        } else if (!check_heap(vm, frame, span, heap_count(&vm->heap, area, &count))) {
+            return false;
+        } else if (count < 3 || count > PARTICLE_POLYGON_LIMIT) {
+            failure = "particle emission polygon needs 3..128 points";
+        }
+        for (size_t i = 0; i < count && !failure; ++i) {
+            Value point;
+            if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, area, i, &point))) {
+                return false;
+            }
+            if (point.kind != VALUE_VEC2) {
+                failure = "polygon emission points must be vec2";
+            } else {
+                polygon[i] = point.as.vec2;
+            }
+        }
+    } else if (area.kind != VALUE_NIL) {
+        failure = "point emission takes no area";
+    }
+    if (!failure) {
+        failure = particles_set_shape(emitter, shape, rectangle, radius, polygon, count);
+    }
+    return particles_failure(vm, frame, NATIVE_PARTICLES_SHAPE, failure);
+}
+
+static const char *native_particles_motion(ParticleEmitter *emitter, const Slot *args)
+{
+    ParticleMotion motion = particles_motion(emitter);
+    Vec2 *vectors[] = {&motion.lifetime, &motion.speed, &motion.acceleration, &motion.rotation, &motion.spin};
+    const size_t vector_slots[] = {1, 2, 5, 7, 8};
+    double *numbers[] = {&motion.direction, &motion.spread, &motion.drag};
+    const size_t number_slots[] = {3, 4, 6};
+    for (size_t i = 0; i < sizeof vectors / sizeof *vectors; ++i) {
+        if (args[vector_slots[i]].bound) {
+            *vectors[i] = args[vector_slots[i]].value.as.vec2;
+        }
+    }
+    for (size_t i = 0; i < sizeof numbers / sizeof *numbers; ++i) {
+        if (args[number_slots[i]].bound) {
+            *numbers[i] = args[number_slots[i]].value.as.decimal;
+        }
+    }
+    return particles_set_motion(emitter, motion);
+}
+
+static const char *native_particles_style(ParticleEmitter *emitter, const Slot *args)
+{
+    ParticleStyle style = particles_style(emitter);
+    if (args[1].bound && !particles_primitive(value_string_text(args[1].value), &style.primitive)) {
+        return "primitive must be rect or circle";
+    }
+    if (args[2].bound) {
+        style.size = args[2].value.as.vec2;
+    }
+    if (args[3].bound) {
+        style.color = args[3].value.as.color;
+    }
+    if (args[4].bound) {
+        style.blend = value_string_text(args[4].value);
+    }
+    return particles_set_style(emitter, style);
+}
+
+static bool native_particles_sprites(Vm *vm, const Frame *frame, ParticleEmitter *emitter, const Slot *args)
+{
+    Span span = active_span(frame);
+    size_t count;
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, args[1].value, &count))) {
+        return false;
+    }
+    if (count > PARTICLE_VISUAL_LIMIT) {
+        return particles_failure(vm, frame, NATIVE_PARTICLES_SPRITES, "particle emitter supports up to 256 visual sources");
+    }
+    ParticleVisualSpec sources[PARTICLE_VISUAL_LIMIT];
+    Text clip = args[2].bound ? value_string_text(args[2].value) : (Text){0};
+    for (size_t i = 0; i < count; ++i) {
+        Value value;
+        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, args[1].value, i, &value))) {
+            return false;
+        }
+        ParticleVisualSpec source = {0};
+        if (value.kind == VALUE_IMAGE) {
+            Image *image;
+            if (!check_heap(vm, frame, span, heap_get_image(&vm->heap, value, &image))) {
+                return false;
+            }
+            source.image = image;
+        } else if (value.kind == VALUE_ANIMATION) {
+            if (!check_heap(vm, frame, span, heap_get_animation(&vm->heap, value, &source.animation))) {
+                return false;
+            }
+            source.clip = clip;
+        } else {
+            return particles_failure(vm, frame, NATIVE_PARTICLES_SPRITES, "particle sources must be images or animation definitions");
+        }
+        sources[i] = source;
+    }
+    return particles_failure(vm, frame, NATIVE_PARTICLES_SPRITES, particles_set_visuals(emitter, sources, count));
+}
+
+static bool native_particles_curve(Vm *vm, const Frame *frame, ParticleEmitter *emitter, const Slot *args)
+{
+    Span span = active_span(frame);
+    size_t count = 0;
+    bool counted = false;
+    for (size_t field = 1; field <= 3; ++field) {
+        if (!args[field].bound) {
+            continue;
+        }
+        size_t length;
+        if (!check_heap(vm, frame, span, heap_count(&vm->heap, args[field].value, &length))) {
+            return false;
+        }
+        if (length > PARTICLE_CURVE_LIMIT || (counted && count != length)) {
+            return particles_failure(vm, frame, NATIVE_PARTICLES_CURVE, "curve arrays must have equal lengths up to 64");
+        }
+        count = length;
+        counted = true;
+    }
+    ParticleStop stops[PARTICLE_CURVE_LIMIT];
+    for (size_t i = 0; i < count; ++i) {
+        ParticleStop stop = {count > 1 ? (double)i / (double)(count - 1) : 0, 1, UINT32_MAX};
+        for (size_t field = 1; field <= 3; ++field) {
+            if (!args[field].bound) {
+                continue;
+            }
+            Value item, number;
+            if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, args[field].value, i, &item))) {
+                return false;
+            }
+            if (field == 2 && item.kind == VALUE_COLOR) {
+                stop.color = item.as.color;
+            } else if (field != 2 && !value_coerce(item, TYPE_FLOAT, &number)) {
+                if (field == 1) {
+                    stop.size = number.as.decimal;
+                } else {
+                    stop.position = number.as.decimal;
+                }
+            } else {
+                return particles_failure(vm, frame, NATIVE_PARTICLES_CURVE, "curve needs numeric sizes and positions and color values");
+            }
+        }
+        stops[i] = stop;
+    }
+    return particles_failure(vm, frame, NATIVE_PARTICLES_CURVE, particles_set_curve(emitter, stops, count));
+}
+
+static bool native_particles_draw(Vm *vm, const Frame *frame, ParticleEmitter *emitter)
+{
+    if (!apply_draw_camera(vm, frame)) {
+        return false;
+    }
+    const Camera *camera = heap_camera(&vm->heap, vm->active_camera);
+    Vec2 size;
+    CameraTransform transform;
+    if (camera && (!graphics_target_size(vm->graphics, &size) || !camera_transform(camera, size, &transform))) {
+        return particles_failure(vm, frame, NATIVE_PARTICLES_DRAW, "drawing requires a window or canvas target");
+    }
+    return particles_failure(vm, frame, NATIVE_PARTICLES_DRAW, particles_draw(emitter, vm->graphics, camera ? &transform : NULL));
+}
+
+static const char *native_particles_collision(ParticleEmitter *emitter, const Slot *args)
+{
+    Value bounds = args[1].bound ? args[1].value : (Value){.kind = VALUE_NIL};
+    ParticleCollision collision = {.mode = bounds.kind == VALUE_NIL ? PARTICLE_COLLISION_OFF : PARTICLE_COLLISION_BOUNCE,
+                                   .restitution = args[3].bound ? args[3].value.as.decimal : 1};
+    if (args[2].bound && !particles_collision_mode(value_string_text(args[2].value), &collision.mode)) {
+        return "collision mode must be off, bounce or kill";
+    }
+    if (bounds.kind == VALUE_RECT) {
+        collision.bounds = bounds.as.rect;
+    } else if (bounds.kind != VALUE_NIL || collision.mode != PARTICLE_COLLISION_OFF) {
+        return "particle collision needs a rectangle or nil to disable";
+    }
+    return particles_set_collision(emitter, collision);
+}
+
+static bool native_particles(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    uint64_t now;
+    if (!scheduler_now(vm, &now)) {
+        return particles_failure(vm, frame, operation, "cannot read particle clock");
+    }
+    Span span = active_span(frame);
+    ParticleEmitter *emitter;
+    if (operation == NATIVE_PARTICLES_CREATE) {
+        int64_t capacity = args[0].bound ? args[0].value.as.integer : 1024;
+        Vec2 position = args[1].bound ? args[1].value.as.vec2 : (Vec2){0, 0};
+        uint64_t seed = args[2].bound ? (uint64_t)args[2].value.as.integer : 0;
+        const char *failure = particles_create(&vm->particles, capacity, position, seed, !args[3].bound || args[3].value.as.boolean,
+            args[4].bound && args[4].value.as.boolean, args[5].bound && args[5].value.as.boolean, &vm->game_clock, &emitter);
+        if (failure) {
+            return particles_failure(vm, frame, operation, failure);
+        }
+        AllocationSite site = {&frame->fn->module->source, span};
+        HeapStatus status = heap_make_particle_emitter(&vm->heap, emitter, frame->id, site, result);
+        if (status != HEAP_OK) {
+            particles_destroy(emitter);
+        }
+        return check_heap(vm, frame, span, status);
+    }
+    if (!check_heap(vm, frame, span, heap_get_particle_emitter(&vm->heap, args[0].value, &emitter)) ||
+        !particles_failure(vm, frame, operation, particles_sync(emitter, &vm->game_clock))) {
+        return false;
+    }
+    const char *failure = NULL;
+    switch (operation) {
+    case NATIVE_PARTICLES_SHAPE: return native_particles_shape(vm, frame, emitter, args);
+    case NATIVE_PARTICLES_RATE: failure = particles_set_rate(emitter, args[1].value.as.decimal); break;
+    case NATIVE_PARTICLES_MOTION: failure = native_particles_motion(emitter, args); break;
+    case NATIVE_PARTICLES_POSITION: {
+        Vec2 position = particles_position(emitter);
+        *result = value_vec2(position.x, position.y);
+        break;
+    }
+    case NATIVE_PARTICLES_SET_POSITION: failure = particles_set_position(emitter, args[1].value.as.vec2); break;
+    case NATIVE_PARTICLES_SEED: particles_seed(emitter, (uint64_t)args[1].value.as.integer); break;
+    case NATIVE_PARTICLES_START:
+        failure = particles_start(emitter, args[1].bound ? args[1].value.as.decimal : 0, args[1].bound);
+        break;
+    case NATIVE_PARTICLES_STOP: particles_stop(emitter); break;
+    case NATIVE_PARTICLES_CLEAR: particles_clear(emitter); break;
+    case NATIVE_PARTICLES_EMITTING: *result = value_bool(particles_emitting(emitter)); break;
+    case NATIVE_PARTICLES_COUNT: *result = value_integer((int64_t)particles_count(emitter)); break;
+    case NATIVE_PARTICLES_CAPACITY: *result = value_integer((int64_t)particles_capacity(emitter)); break;
+    case NATIVE_PARTICLES_DRAWN: *result = value_integer((int64_t)particles_drawn(emitter)); break;
+    case NATIVE_PARTICLES_STYLE: failure = native_particles_style(emitter, args); break;
+    case NATIVE_PARTICLES_SPRITES: return native_particles_sprites(vm, frame, emitter, args);
+    case NATIVE_PARTICLES_CURVE: return native_particles_curve(vm, frame, emitter, args);
+    case NATIVE_PARTICLES_DRAW: return native_particles_draw(vm, frame, emitter);
+    case NATIVE_PARTICLES_COLLISION: failure = native_particles_collision(emitter, args); break;
+    case NATIVE_PARTICLES_TRAIL:
+        failure = particles_set_trail(emitter, args[1].value.as.integer, args[2].bound ? args[2].value.as.decimal : 1.0 / 60,
+                                      args[3].bound ? args[3].value.as.decimal : 1);
+        break;
+    case NATIVE_PARTICLES_UPDATE: failure = particles_update(emitter, args[1].value.as.decimal); break;
+    case NATIVE_PARTICLES_BURST: {
+        size_t count;
+        failure = particles_burst(emitter, args[1].value.as.integer, &count);
+        if (!failure) {
+            *result = value_integer((int64_t)count);
+        }
+        break;
+    }
+    case NATIVE_PARTICLES_PEEK: {
+        ParticleState state;
+        if (!particles_peek(emitter, args[1].value.as.integer, &state)) {
+            failure = "particle index is outside the live pool";
+            break;
+        }
+        const char *fields[] = {"position", "velocity", "age", "lifetime", "rotation"};
+        const Value values[] = {value_vec2(state.position.x, state.position.y), value_vec2(state.velocity.x, state.velocity.y),
+            (Value){VALUE_FLOAT, {.decimal = state.age}}, (Value){VALUE_FLOAT, {.decimal = state.lifetime}},
+            (Value){VALUE_FLOAT, {.decimal = state.rotation}}};
+        return named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, result);
+    }
+    default: return runtime_error(vm, frame, "invalid particles operation");
+    }
+    return particles_failure(vm, frame, operation, failure);
+}
+
+static bool ui_failure(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
+{
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "ui.%s: %s", natives[operation].name.data, failure);
+}
+
+static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Value member, Value *result)
+{
+    Span span = active_span(frame);
+    UiNode *node;
+    if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, value, &node))) {
+        return false;
+    }
+    UiEvent event;
+    if (value_type(member) != TYPE_STRING || !ui_event(value_string_text(member), &event)) {
+        return runtime_error(vm, frame, "unknown UI signal");
+    }
+    const SignalInfo *definition = NULL;
+    switch (event) {
+    case UI_EVENT_PRESSED: if (ui_pressable(node)) { definition = &ui_pressed_info; } break;
+    case UI_EVENT_FOCUSED: if (ui_can_focus(node)) { definition = &ui_focused_info; } break;
+    case UI_EVENT_BLURRED: if (ui_can_focus(node)) { definition = &ui_blurred_info; } break;
+    case UI_EVENT_SUBMITTED: if (ui_editable(node)) { definition = &ui_submit_info; } break;
+    case UI_EVENT_CHANGED:
+        switch (ui_kind(node)) {
+        case UI_CHECKBOX: definition = &ui_toggle_info; break;
+        case UI_SLIDER: case UI_PROGRESSBAR: definition = &ui_range_info; break;
+        case UI_OPTIONBUTTON: definition = &ui_option_info; break;
+        case UI_TEXTBOX: case UI_TEXTAREA: definition = &ui_edit_info; break;
+        default: break;
+        }
+        break;
+    default: break;
+    }
+    if (!definition) {
+        return runtime_error(vm, frame, "this UI node does not expose that signal");
+    }
+    AllocationSite site = {&frame->fn->module->source, span};
+    return check_heap(vm, frame, span, heap_ui_signal(&vm->heap, value, event, definition, frame->id, site, result));
+}
+
+static bool dispatch_ui_notices(Vm *vm, const Frame *frame, UiNotices *notices)
+{
+    bool ok = true;
+    Fiber *origin = vm->fiber;
+    Frame caller = *frame;
+    const UiNotice *items = ui_notice_items(notices);
+    for (size_t i = 0; i < notices->count && ok && !vm->exit_requested; ++i) {
+        UiNotice notice = items[i];
+        if (heap_signal(&vm->heap, notice.signal)) {
+            CallArgument parameter = {.span = active_span(&caller)};
+            CallSite site = {&parameter, notice.argument.kind != VALUE_VOID ? 1u : 0u};
+            ok = dispatch_native_signal(vm, origin, caller, notice.signal, site, site.count ? &notice.argument : NULL);
+        }
+    }
+    ui_discard_notices(notices);
+    return ok;
+}
+
+static bool read_insets(Value value, UiInsets *insets)
+{
+    if (value.kind == VALUE_VEC2) {
+        Vec2 pair = value.as.vec2;
+        *insets = (UiInsets){pair.x, pair.y, pair.x, pair.y};
+    } else if (value.kind == VALUE_RECT) {
+        Rect values = value.as.rect;
+        *insets = (UiInsets){values.x, values.y, values.width, values.height};
+    } else {
+        Value number;
+        if (value_coerce(value, TYPE_FLOAT, &number)) {
+            return false;
+        }
+        double distance = number.as.decimal;
+        *insets = (UiInsets){distance, distance, distance, distance};
+    }
+    return true;
+}
+
+static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    UiKind kind = (UiKind)(operation - NATIVE_UI_PANEL);
+    UiStyle style = ui_default_style(kind);
+    Text name = {0}, text = {0};
+    Value children = {.kind = VALUE_NIL};
+    Font *font = NULL;
+    Span span = active_span(frame);
+    if (kind == UI_LABEL) {
+        text = value_string_text(args[0].value);
+        style.font_size = args[1].bound ? args[1].value.as.decimal : 0;
+        if (args[2].bound) {
+            name = value_string_text(args[2].value);
+        }
+        if (args[3].bound && !check_heap(vm, frame, span, heap_get_font(&vm->heap, args[3].value, &font))) {
+            return false;
+        }
+    } else {
+        if (args[0].bound) {
+            children = args[0].value;
+            if (children.kind != VALUE_ARRAY && children.kind != VALUE_UI_NODE && children.kind != VALUE_NIL) {
+                return ui_failure(vm, frame, operation, "children must be an owned node or array of owned nodes");
+            }
+        }
+        style.spacing = args[1].bound ? args[1].value.as.decimal : 0;
+        if (args[2].bound && !read_insets(args[2].value, &style.padding)) {
+            return ui_failure(vm, frame, operation, "padding requires a number, vec2 or rect");
+        }
+        if (args[3].bound) {
+            style.size = args[3].value.as.vec2;
+        }
+        if (args[4].bound) {
+            name = value_string_text(args[4].value);
+        }
+        if (args[5].bound) {
+            int64_t columns = args[5].value.as.integer;
+            if (kind != UI_GRID || columns < 1 || columns > 256) {
+                return ui_failure(vm, frame, operation, "columns apply to grids and must be in 1..256");
+            }
+            style.columns = (int)columns;
+        }
+        if (args[6].bound) {
+            if (kind != UI_ANCHOR) {
+                return ui_failure(vm, frame, operation, "anchor applies to anchor containers");
+            }
+            style.anchor = args[6].value.as.vec2;
+        }
+    }
+    if (!valid_utf8(name) || !valid_utf8(text)) {
+        return ui_failure(vm, frame, operation, "UI names and text must be valid UTF-8");
+    }
+    UiNode *node = NULL;
+    const char *failure = ui_create(kind, name, text, style, &node);
+    if (!failure && font) {
+        failure = ui_set_font(node, font);
+    }
+    if (failure) {
+        ui_destroy(node);
+        return ui_failure(vm, frame, operation, failure);
+    }
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_ui(&vm->heap, node, frame->id, site, result);
+    if (status != HEAP_OK) {
+        ui_destroy(node);
+        return check_heap(vm, frame, span, status);
+    }
+    if (children.kind == VALUE_ARRAY) {
+        status = heap_ui_adopt_children(&vm->heap, *result, children);
+    } else if (children.kind == VALUE_UI_NODE) {
+        status = heap_ui_add(&vm->heap, *result, children, false);
+    }
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, *result);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static const char *native_ui_style(UiNode *node, const Slot *args)
+{
+    UiStyle style = ui_style(node);
+    if (args[1].bound) { style.size = args[1].value.as.vec2; }
+    if (args[2].bound) { style.minimum = args[2].value.as.vec2; }
+    if (args[3].bound) { style.offset = args[3].value.as.vec2; }
+    if ((args[4].bound && !read_insets(args[4].value, &style.padding)) ||
+        (args[5].bound && !read_insets(args[5].value, &style.margin))) {
+        return "padding and margin require a number, vec2 or rect";
+    }
+    if ((args[6].bound && !ui_alignment(value_string_text(args[6].value), &style.horizontal)) ||
+        (args[7].bound && !ui_alignment(value_string_text(args[7].value), &style.vertical))) {
+        return "alignment must be start, center, end or stretch";
+    }
+    if (args[8].bound) { style.spacing = args[8].value.as.decimal; }
+    if (args[9].bound) { style.visible = args[9].value.as.boolean; }
+    if (args[10].bound) { style.enabled = args[10].value.as.boolean; }
+    if (args[11].bound) { style.clip = args[11].value.as.boolean; }
+    if (args[12].bound) {
+        int64_t columns = args[12].value.as.integer;
+        if (ui_kind(node) != UI_GRID || columns < 1 || columns > 256) {
+            return "columns apply to grids and must be in 1..256";
+        }
+        style.columns = (int)columns;
+    }
+    if (args[13].bound) {
+        if (ui_kind(node) != UI_ANCHOR) {
+            return "anchor applies to anchor containers";
+        }
+        style.anchor = args[13].value.as.vec2;
+    }
+    if (args[14].bound) {
+        int64_t layer = args[14].value.as.integer;
+        if (layer < INT_MIN || layer > INT_MAX) {
+            return "UI layer exceeds the supported range";
+        }
+        style.layer = (int)layer;
+    }
+    if (args[15].bound) { style.font_size = args[15].value.as.decimal; }
+    return ui_set_style(node, style);
+}
+
+static bool read_ui_image(Vm *vm, const Frame *frame, const Slot *slot, const Image **result)
+{
+    if (!slot->bound || slot->value.kind == VALUE_NIL) {
+        *result = NULL;
+        return true;
+    }
+    Image *image;
+    if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, slot->value, &image))) {
+        return false;
+    }
+    *result = image;
+    return true;
+}
+
+static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    UiKind kind = (UiKind)(operation - NATIVE_UI_PANEL);
+    Text name = {0}, text = {0};
+    UiSkinSpec skin = {0};
+    UiRange range = {0};
+    Text choices[256];
+    size_t count = 0;
+    int64_t selected = 0;
+    Span span = active_span(frame);
+    size_t name_slot = 1;
+    const char *failure = NULL;
+    if (kind == UI_IMAGE || kind == UI_TEXTUREBUTTON || kind == UI_NINEPATCH) {
+        if (!read_ui_image(vm, frame, args, &skin.images[UI_NORMAL])) {
+            return false;
+        }
+        if (kind == UI_TEXTUREBUTTON) {
+            for (size_t i = 1; i < UI_SKIN_COUNT; ++i) {
+                if (!read_ui_image(vm, frame, args + i + 1, skin.images + i)) {
+                    return false;
+                }
+            }
+            if (args[5].bound && !read_insets(args[5].value, &skin.borders)) {
+                failure = "invalid texturebutton skin borders";
+            }
+        } else if (kind == UI_NINEPATCH) {
+            name_slot = 2;
+            if (!read_insets(args[1].value, &skin.borders)) {
+                failure = "invalid ninepatch borders";
+            }
+        }
+    } else if (kind == UI_SLIDER || kind == UI_PROGRESSBAR) {
+        name_slot = 4;
+        range = (UiRange){args[0].value.as.decimal, args[1].value.as.decimal,
+                           args[3].bound ? args[3].value.as.decimal : 0,
+                           args[2].bound ? args[2].value.as.decimal : args[0].value.as.decimal};
+    } else if (kind == UI_OPTIONBUTTON) {
+        name_slot = 2;
+        selected = args[1].bound ? args[1].value.as.integer : 0;
+        if (!check_heap(vm, frame, span, heap_count(&vm->heap, args[0].value, &count))) {
+            return false;
+        }
+        if (count > sizeof choices / sizeof *choices) {
+            failure = "optionbutton supports up to 256 choices";
+        }
+        for (size_t i = 0; i < count && !failure; ++i) {
+            Value item;
+            if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, args[0].value, i, &item))) {
+                return false;
+            }
+            if (value_type(item) != TYPE_STRING || !valid_utf8(value_string_text(item))) {
+                failure = "optionbutton choices must be valid UTF-8 strings";
+            } else {
+                choices[i] = value_string_text(item);
+            }
+        }
+    } else {
+        text = args[0].bound ? value_string_text(args[0].value) : (Text){0};
+        if (kind == UI_CHECKBOX) {
+            name_slot = 2;
+        }
+    }
+    if (args[name_slot].bound) {
+        name = value_string_text(args[name_slot].value);
+    }
+    if (!failure && (!valid_utf8(name) || !valid_utf8(text))) {
+        failure = "UI names and text must be valid UTF-8";
+    }
+    UiNode *node = NULL;
+    if (!failure) {
+        failure = ui_create(kind, name, text, ui_default_style(kind), &node);
+    }
+    if (!failure && skin.images[UI_NORMAL]) {
+        failure = ui_set_skin(node, &skin);
+    }
+    if (!failure) {
+        if (kind == UI_SLIDER || kind == UI_PROGRESSBAR) {
+            failure = ui_set_range(node, range);
+        } else if (kind == UI_CHECKBOX) {
+            failure = ui_set_checked(node, args[1].bound && args[1].value.as.boolean);
+        } else if (kind == UI_OPTIONBUTTON) {
+            failure = ui_set_options(node, choices, count, selected);
+        }
+    }
+    if (failure) {
+        ui_destroy(node);
+        return ui_failure(vm, frame, operation, failure);
+    }
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_ui(&vm->heap, node, frame->id, site, result);
+    if (status != HEAP_OK) {
+        ui_destroy(node);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_ui_skin(Vm *vm, const Frame *frame, UiNode *node, const Slot *args)
+{
+    UiSkinSpec skin = {0};
+    for (size_t i = 0; i < UI_SKIN_COUNT; ++i) {
+        if (!read_ui_image(vm, frame, args + i + 1, skin.images + i)) {
+            return false;
+        }
+    }
+    if (args[5].bound && !read_insets(args[5].value, &skin.borders)) {
+        return ui_failure(vm, frame, NATIVE_UI_SKIN, "skin borders require a number, vec2 or rect");
+    }
+    return ui_failure(vm, frame, NATIVE_UI_SKIN, ui_set_skin(node, &skin));
+}
+
+static const char *native_ui_typography(UiNode *node, const Slot *args)
+{
+    TextLayoutOptions options = ui_text_style(node);
+    if ((args[1].bound && !text_align(value_string_text(args[1].value), &options.align)) ||
+        (args[5].bound && !text_direction(value_string_text(args[5].value), &options.direction))) {
+        return "invalid UI text alignment or direction";
+    }
+    if (args[2].bound) { options.wrap = args[2].value.as.decimal; }
+    if (args[3].bound) { options.spacing = args[3].value.as.decimal; }
+    if (args[4].bound) { options.line_spacing = args[4].value.as.decimal; }
+    if (!(options.wrap >= 0 && options.wrap <= 1e6 && options.spacing >= 0 && options.spacing <= 1024 &&
+          options.line_spacing >= 0 && options.line_spacing <= 1024)) {
+        return "UI wrap and spacing exceed the supported range";
+    }
+    ui_set_text_layout(node, options);
+    return NULL;
+}
+
+static bool native_ui_value(Vm *vm, const Frame *frame, NativeId operation, UiNode *node, const Slot *args, Value *result)
+{
+    bool set = operation == NATIVE_UI_SET_VALUE;
+    const char *failure = NULL;
+    bool changed = false;
+    switch (ui_kind(node)) {
+    case UI_CHECKBOX:
+        if (set) {
+            if (args[1].value.kind != VALUE_BOOL) {
+                failure = "checkbox needs a boolean";
+            } else {
+                changed = ui_checked(node) != args[1].value.as.boolean;
+                failure = ui_set_checked(node, args[1].value.as.boolean);
+            }
+        } else {
+            *result = value_bool(ui_checked(node));
+        }
+        break;
+    case UI_SLIDER: case UI_PROGRESSBAR: {
+        UiRange range = ui_range(node);
+        if (set) {
+            Value decimal;
+            if (value_coerce(args[1].value, TYPE_FLOAT, &decimal)) {
+                failure = "slider or progressbar needs a numeric value";
+            } else {
+                range.value = decimal.as.decimal;
+                double previous = ui_range(node).value;
+                failure = ui_set_range(node, range);
+                changed = ui_range(node).value != previous;
+            }
+        } else {
+            *result = (Value){VALUE_FLOAT, {.decimal = range.value}};
+        }
+        break;
+    }
+    case UI_OPTIONBUTTON:
+        if (set) {
+            int64_t selected = -1;
+            int64_t previous = ui_selected(node);
+            failure = value_as_integer(args[1].value, &selected) ? ui_select(node, selected) : "optionbutton needs a choice index";
+            changed = previous != selected;
+        } else {
+            *result = value_integer(ui_selected(node));
+        }
+        break;
+    case UI_TEXTBOX: case UI_TEXTAREA:
+        if (!set) {
+            return owned_string(vm, frame, ui_text(node), result);
+        }
+        if (value_type(args[1].value) == TYPE_STRING && valid_utf8(value_string_text(args[1].value))) {
+            Text text = value_string_text(args[1].value);
+            changed = !text_equal(ui_text(node), text);
+            failure = ui_set_text(node, text);
+        } else {
+            failure = "text control needs valid UTF-8 text";
+        }
+        break;
+    default:
+        if (set) {
+            failure = "this UI node has no editable value";
+        } else {
+            *result = (Value){.kind = VALUE_NIL};
+        }
+        break;
+    }
+    UiNotices notices = {0};
+    if (!failure && changed) {
+        failure = ui_emit_value(node, UI_EVENT_CHANGED, &notices);
+    }
+    if (failure) {
+        ui_discard_notices(&notices);
+        return ui_failure(vm, frame, operation, failure);
+    }
+    return dispatch_ui_notices(vm, frame, &notices);
+}
+
+static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawing)
+{
+    Font *font;
+    const char *failure = font_builtin(&vm->fonts, &font);
+    if (failure) {
+        return failure;
+    }
+    Vec2 pos = args[1].bound ? args[1].value.as.vec2 : (Vec2){0, 0};
+    Vec2 size = args[2].bound ? args[2].value.as.vec2 : (Vec2){-1, -1};
+    if (drawing && !args[2].bound) {
+        Vec2 target;
+        if (!graphics_target_size(vm->graphics, &target)) {
+            return "UI needs an active drawing surface or a supplied layout size";
+        }
+        UiStyle style = ui_style(node);
+        size = (Vec2){style.size.x < 0 ? target.x : style.size.x, style.size.y < 0 ? target.y : style.size.y};
+    }
+    return ui_layout(node, font, pos, size);
+}
+
+static bool native_ui_draw(Vm *vm, const Frame *frame, UiNode *node, const Slot *args)
+{
+    const char *failure = layout_ui(vm, node, args, true);
+    if (!failure) {
+        failure = graphics_set_camera(vm->graphics, NULL);
+    }
+    if (!failure) {
+        failure = ui_draw(node, vm->graphics, vm->ui.focused, vm->ui.hovered, vm->ui.pressed);
+        const char *restore = graphics_set_camera(vm->graphics, heap_camera(&vm->heap, vm->active_camera));
+        failure = failure ? failure : restore;
+    }
+    return ui_failure(vm, frame, NATIVE_UI_DRAW, failure);
+}
+
+static UiNode *resolve_ui_node(void *context, ObjectHandle handle)
+{
+    return heap_ui_node(context, handle);
+}
+
+static bool ui_scene_accepts_input(const Vm *vm)
+{
+    const Scene *scene = find_scene(vm, vm->ui.scene);
+    return !vm->ui.scene || (scene && scene->input_enabled && !scene->retiring);
+}
+
+static const char *update_ui_ime(Vm *vm)
+{
+    UiNode *focused = heap_ui_node(&vm->heap, vm->ui.focused);
+    if (!graphics_is_open(vm->graphics)) {
+        vm->ui.editing = false;
+        input_track_edits(vm->input, false);
+        return NULL;
+    }
+    if (!ui_editable(focused) || !ui_focusable(focused) || !ui_scene_accepts_input(vm)) {
+        if (!vm->ui.editing) {
+            return NULL;
+        }
+        const char *failure = graphics_text_input(vm->graphics, false, NULL, 0);
+        if (!failure) {
+            vm->ui.editing = false;
+            input_track_edits(vm->input, false);
+            input_clear_editing(vm->input);
+        }
+        return failure;
+    }
+    double caret;
+    Rect box = ui_editing_area(focused, &caret);
+    if (!(box.width > 0 && box.height > 0)) {
+        return NULL;
+    }
+    const char *failure = graphics_text_input(vm->graphics, true, &box, caret);
+    if (!failure) {
+        vm->ui.editing = true;
+        input_track_edits(vm->input, true);
+    }
+    return failure;
+}
+
+static bool ui_key(const Input *input, const char *name, InputQuery query)
+{
+    bool value = false;
+    input_key(input, text_from_cstr(name), query, &value);
+    return value;
+}
+
+static bool ui_pad(const Input *input, int64_t pad, const char *name)
+{
+    bool value = false;
+    input_gamepad_button(input, pad, text_from_cstr(name), INPUT_PRESSED, &value);
+    return value;
+}
+
+static void ui_pointer(Vm *vm, UiInputFrame *frame)
+{
+    if (graphics_is_open(vm->graphics)) {
+        frame->pointer_present = !graphics_mouse(vm->graphics, &frame->pointer);
+        Text left = text_from_cstr("left");
+        input_mouse_button(vm->input, left, INPUT_DOWN, &frame->pointer_down);
+        input_mouse_button(vm->input, left, INPUT_PRESSED, &frame->pointer_pressed);
+        input_mouse_button(vm->input, left, INPUT_RELEASED, &frame->pointer_released);
+        frame->wheel = input_mouse_wheel(vm->input);
+    }
+    int64_t touch = vm->ui.touch;
+    bool touch_active = touch != 0;
+    if (touch_active) {
+        frame->pointer_pressed = frame->pointer_released = frame->pointer_down = false;
+        frame->pointer_present = false;
+        frame->wheel = (Vec2){0, 0};
+    }
+    size_t count;
+    const InputTouch *events = input_touch_changes(vm->input, &count);
+    for (size_t i = 0; i < count; ++i) {
+        const InputTouch *event = events + i;
+        if (!touch && !touch_active && event->kind == INPUT_TOUCH_DOWN) {
+            touch = event->id;
+            touch_active = true;
+            frame->pointer_pressed = true;
+            frame->pointer_released = false;
+            frame->wheel = (Vec2){0, 0};
+        }
+        if (touch && event->id == touch) {
+            frame->pointer = event->position;
+            frame->pointer_present = true;
+            if (event->kind == INPUT_TOUCH_UP || event->kind == INPUT_TOUCH_CANCEL) {
+                frame->pointer_released = true;
+                frame->pointer_canceled = event->kind == INPUT_TOUCH_CANCEL;
+                touch = 0;
+            }
+        }
+    }
+    if (touch) {
+        for (size_t i = 0; i < input_touch_count(vm->input); ++i) {
+            InputTouch current = input_touch_at(vm->input, i);
+            if (current.id == touch) {
+                frame->pointer = current.position;
+                frame->pointer_present = true;
+                break;
+            }
+        }
+    }
+    if (touch_active) {
+        frame->pointer_down = touch != 0;
+    }
+    vm->ui.touch = touch;
+}
+
+static void read_ui_input(Vm *vm, UiInputFrame *frame)
+{
+    const Input *input = vm->input;
+    ui_pointer(vm, frame);
+    bool editing = ui_editable(heap_ui_node(&vm->heap, vm->ui.focused));
+    bool tab = ui_key(input, "Tab", INPUT_PRESSED);
+    frame->previous = input_key_chord(input, text_from_cstr("Tab"), SDL_KMOD_SHIFT);
+    frame->next = tab && !frame->previous;
+    frame->left = ui_key(input, "Left", INPUT_PRESSED);
+    frame->right = ui_key(input, "Right", INPUT_PRESSED);
+    frame->up = ui_key(input, "Up", INPUT_PRESSED);
+    frame->down = ui_key(input, "Down", INPUT_PRESSED);
+    frame->activate = !editing && (ui_key(input, "Return", INPUT_PRESSED) ||
+                      ui_key(input, "Keypad Enter", INPUT_PRESSED) || ui_key(input, "Space", INPUT_PRESSED));
+    for (size_t i = 0; i < input_gamepad_count(input); ++i) {
+        int64_t pad = input_gamepad_id(input, i);
+        frame->left |= ui_pad(input, pad, "dpleft");
+        frame->right |= ui_pad(input, pad, "dpright");
+        frame->up |= ui_pad(input, pad, "dpup");
+        frame->down |= ui_pad(input, pad, "dpdown");
+        frame->activate |= !editing && ui_pad(input, pad, "south");
+    }
+}
+
+static const char *apply_ui_edit_batch(Vm *vm, UiNode *editor, UiNotices *notices, bool *consumed)
+{
+    Text committed;
+    size_t count;
+    const InputEditEvent *events = input_edit_events(vm->input, &count, &committed);
+    for (size_t i = 0; i < count; ++i) {
+        InputEditEvent event = events[i];
+        SDL_Scancode key = event.key;
+        bool enter = key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER;
+        bool control = (event.modifiers & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) != 0;
+        UiEditInput input = {
+            .left = key == SDL_SCANCODE_LEFT, .right = key == SDL_SCANCODE_RIGHT,
+            .up = key == SDL_SCANCODE_UP, .down = key == SDL_SCANCODE_DOWN,
+            .shift = (event.modifiers & SDL_KMOD_SHIFT) != 0,
+            .home = key == SDL_SCANCODE_HOME, .end = key == SDL_SCANCODE_END,
+            .backspace = key == SDL_SCANCODE_BACKSPACE, .delete_key = key == SDL_SCANCODE_DELETE,
+            .activate = enter, .submit = enter && control, .select_all = key == SDL_SCANCODE_A,
+            .cut = key == SDL_SCANCODE_X,
+        };
+        FileBytes paste = {0};
+        if (event.length) {
+            input.text = (Text){committed.data + event.offset, event.length};
+        } else if (key == SDL_SCANCODE_X || key == SDL_SCANCODE_C) {
+            Text selection = ui_selection(editor);
+            if (selection.length && platform_clipboard_write(selection)) {
+                return "could not copy UI selection to the clipboard";
+            }
+        } else if (key == SDL_SCANCODE_V) {
+            bool has_text;
+            if (platform_clipboard_read(&paste, &has_text)) {
+                free(paste.data);
+                return "could not read clipboard text";
+            }
+            if (has_text) {
+                input.text = (Text){(const char *)paste.data, paste.count};
+            }
+        }
+        const char *failure = valid_utf8(input.text) ? ui_apply_edit(editor, &input, notices, consumed) :
+                                                      "UI input needs valid UTF-8";
+        free(paste.data);
+        if (failure) {
+            return failure;
+        }
+    }
+    int64_t start, length;
+    Text composition = input_text_editing(vm->input, &start, &length);
+    return valid_utf8(composition) ? ui_set_composition(editor, composition) : "UI input needs valid UTF-8";
+}
+
+static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slot *args, Value *result)
+{
+    const char *failure = layout_ui(vm, node, args, true);
+    if (failure) {
+        return ui_failure(vm, frame, NATIVE_UI_UPDATE, failure);
+    }
+    if (!scene_input_enabled(frame)) {
+        *result = value_bool(false);
+        return true;
+    }
+    if (!input_create(&vm->input)) {
+        return ui_failure(vm, frame, NATIVE_UI_UPDATE, "out of memory initializing UI input");
+    }
+    uint64_t epoch = input_epoch(vm->input);
+    if (vm->ui.processed && vm->ui.epoch == epoch) {
+        *result = value_bool(false);
+        return true;
+    }
+    if (graphics_is_open(vm->graphics) && !input_gamepads_started(vm->input)) {
+        failure = input_start_gamepads(vm->input);
+    }
+    UiInputFrame input = {0};
+    Vec2 target;
+    input.viewport = graphics_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
+    ObjectHandle focused = vm->ui.focused;
+    if (!failure) {
+        read_ui_input(vm, &input);
+    }
+    UiNotices notices = {0};
+    bool consumed = false;
+    if (!failure) {
+        vm->ui.epoch = epoch;
+        vm->ui.processed = true;
+        vm->ui.scene = frame->scene ? frame->scene->id : 0;
+        failure = ui_update(&vm->ui, node, input, resolve_ui_node, &vm->heap, &notices, &consumed);
+    }
+    if (!failure && object_handle_equal(focused, vm->ui.focused)) {
+        UiNode *editor = heap_ui_node(&vm->heap, focused);
+        if (ui_editable(editor)) {
+            failure = apply_ui_edit_batch(vm, editor, &notices, &consumed);
+        }
+    }
+    if (!failure) {
+        failure = layout_ui(vm, node, args, true);
+    }
+    if (!failure) {
+        failure = update_ui_ime(vm);
+    }
+    if (failure) {
+        ui_discard_notices(&notices);
+        return ui_failure(vm, frame, NATIVE_UI_UPDATE, failure);
+    }
+    *result = value_bool(consumed);
+    return dispatch_ui_notices(vm, frame, &notices);
+}
+
+static bool native_ui_focus(Vm *vm, const Frame *frame, const Slot *args)
+{
+    UiNode *node = NULL;
+    if (args[0].bound && args[0].value.kind != VALUE_NIL) {
+        if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) {
+            return false;
+        }
+        if (!ui_focusable(node)) {
+            return ui_failure(vm, frame, NATIVE_UI_FOCUS, "only enabled and visible controls can receive focus");
+        }
+        vm->ui.root = ui_handle(ui_root(node));
+    }
+    UiNotices notices = {0};
+    vm->ui.scene = frame->scene ? frame->scene->id : 0;
+    const char *failure = ui_change_focus(&vm->ui, node, resolve_ui_node, &vm->heap, &notices);
+    if (!failure) {
+        failure = update_ui_ime(vm);
+    }
+    if (failure) {
+        ui_discard_notices(&notices);
+        return ui_failure(vm, frame, NATIVE_UI_FOCUS, failure);
+    }
+    return dispatch_ui_notices(vm, frame, &notices);
+}
+
+static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (operation <= NATIVE_UI_LABEL || operation == NATIVE_UI_CUSTOM) {
+        return native_ui_create(vm, frame, operation, args, result);
+    }
+    if (operation <= NATIVE_UI_NINEPATCH) {
+        return native_ui_control(vm, frame, operation, args, result);
+    }
+    if (operation == NATIVE_UI_FOCUS) {
+        return native_ui_focus(vm, frame, args);
+    }
+    if (operation == NATIVE_UI_FOCUSED) {
+        UiNode *focused = heap_ui_node(&vm->heap, vm->ui.focused);
+        *result = heap_ui_ref(ui_focusable(focused) ? focused : NULL);
+        return true;
+    }
+    Span span = active_span(frame);
+    UiNode *node;
+    if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) {
+        return false;
+    }
+    const char *failure = NULL;
+    Value parent = args[0].value;
+    switch (operation) {
+    case NATIVE_UI_ADD: case NATIVE_UI_REPARENT:
+        return check_heap(vm, frame, span, heap_ui_add(&vm->heap, parent, args[1].value, operation == NATIVE_UI_REPARENT));
+    case NATIVE_UI_DETACH:
+        return check_heap(vm, frame, span, heap_ui_detach(&vm->heap, parent, args[1].value, frame->id, result));
+    case NATIVE_UI_FIND: *result = heap_ui_ref(ui_find(node, value_string_text(args[1].value))); return true;
+    case NATIVE_UI_PARENT: *result = heap_ui_ref(ui_parent(node)); return true;
+    case NATIVE_UI_CHILD: {
+        int64_t index = args[1].value.as.integer;
+        *result = heap_ui_ref(index >= 0 && (uint64_t)index < ui_child_count(node) ? ui_child(node, (size_t)index) : NULL);
+        return true;
+    }
+    case NATIVE_UI_CHILD_COUNT: *result = value_integer((int64_t)ui_child_count(node)); return true;
+    case NATIVE_UI_NAME: case NATIVE_UI_TEXT:
+        return owned_string(vm, frame, operation == NATIVE_UI_NAME ? ui_name(node) : ui_text(node), result);
+    case NATIVE_UI_SET_TEXT: {
+        if (ui_editable(node)) {
+            return native_ui_value(vm, frame, NATIVE_UI_SET_VALUE, node, args, result);
+        }
+        Text text = value_string_text(args[1].value);
+        failure = !ui_is_text_control(node) ? "expected a text control" :
+            valid_utf8(text) ? ui_set_text(node, text) : "UI text must be valid UTF-8";
+        break;
+    }
+    case NATIVE_UI_SET_FONT: {
+        Font *font = NULL;
+        if (args[1].value.kind != VALUE_NIL && !check_heap(vm, frame, span, heap_get_font(&vm->heap, args[1].value, &font))) {
+            return false;
+        }
+        failure = ui_set_font(node, font);
+        break;
+    }
+    case NATIVE_UI_STYLE: failure = native_ui_style(node, args); break;
+    case NATIVE_UI_LAYOUT: {
+        failure = layout_ui(vm, node, args, false);
+        if (failure) {
+            break;
+        }
+        *result = (Value){VALUE_RECT, {.rect = ui_bounds(node)}};
+        return true;
+    }
+    case NATIVE_UI_BOUNDS: *result = (Value){VALUE_RECT, {.rect = ui_bounds(node)}}; return true;
+    case NATIVE_UI_POSITION: case NATIVE_UI_SCROLL_OFFSET: {
+        Vec2 position = operation == NATIVE_UI_POSITION ? ui_local_position(node) : ui_scroll(node);
+        *result = value_vec2(position.x, position.y);
+        return true;
+    }
+    case NATIVE_UI_SET_SCROLL: failure = ui_set_scroll(node, args[1].value.as.vec2); break;
+    case NATIVE_UI_THEME: {
+        UiTheme theme = {0};
+        for (unsigned i = 0; i < UI_COLOR_COUNT; ++i) {
+            if (args[i + 1].bound) {
+                theme.colors[i] = args[i + 1].value.as.color;
+                theme.defined |= 1u << i;
+            }
+        }
+        ui_set_theme(node, &theme);
+        break;
+    }
+    case NATIVE_UI_PAINT:
+        ui_set_paint(node, args[1].bound ? &args[1].value.as.color : NULL, args[2].bound ? &args[2].value.as.color : NULL);
+        break;
+    case NATIVE_UI_SKIN: return native_ui_skin(vm, frame, node, args);
+    case NATIVE_UI_TYPOGRAPHY: failure = native_ui_typography(node, args); break;
+    case NATIVE_UI_VALUE: case NATIVE_UI_SET_VALUE: return native_ui_value(vm, frame, operation, node, args, result);
+    case NATIVE_UI_DRAW: return native_ui_draw(vm, frame, node, args);
+    case NATIVE_UI_UPDATE: return native_ui_update(vm, frame, node, args, result);
+    case NATIVE_UI_ACTIVATE: {
+        UiNotices notices = {0};
+        failure = ui_activate(node, &notices);
+        if (!failure) {
+            return dispatch_ui_notices(vm, frame, &notices);
+        }
+        ui_discard_notices(&notices);
+        break;
+    }
+    default: return runtime_error(vm, frame, "invalid UI operation");
+    }
+    return ui_failure(vm, frame, operation, failure);
+}
+
+static bool register_test(Vm *vm, const Frame *frame, const Slot *args)
+{
+    VmTest *test = vm->options->test;
+    if (!test || vm->test_running) {
+        return runtime_error(vm, frame, "test.run requires the registration phase of blit test");
+    }
+    Text name = value_string_text(args[0].value);
+    if (!name.length || name.length > 1024 || !valid_utf8(name)) {
+        return runtime_error(vm, frame, "test name must be 1..1024 bytes of UTF-8");
+    }
+    for (size_t i = 0; i < name.length; ++i) {
+        unsigned char c = (unsigned char)name.data[i];
+        if (c < 0x20 || c == 0x7f) {
+            return runtime_error(vm, frame, "test name contains a control character");
+        }
+    }
+    Value callback = args[1].value;
+    if (callback.kind != VALUE_FN && callback.kind != VALUE_CLOSURE) {
+        return runtime_error(vm, frame, "test callback must be a Blit function");
+    }
+    uint32_t index = value_script_function(callback);
+    const Function *fn = vm->program->functions.data[index];
+    if (fn->parameter_count || (fn->result != TYPE_VOID && fn->result != TYPE_ANY)) {
+        return runtime_error(vm, frame, "test callback must have no parameters and return void");
+    }
+    const Source *source = &frame->fn->module->source;
+    if (test->registered >= 16384) {
+        return runtime_error(vm, frame, "test registration limit exceeded");
+    }
+    size_t ordinal = test->registered++;
+    if (test->discovered) {
+        for (size_t i = 0; i < test->discovered->count; ++i) {
+            BlitTest prior = test->discovered->data[i];
+            if (prior.source == source && text_equal(prior.name, name)) {
+                return runtime_error(vm, frame, "duplicate test name in module");
+            }
+        }
+        char *saved = path_combine("", name);
+        BlitTest entry = {{saved, name.length}, source, active_span(frame)};
+        if (!saved || !VECTOR_PUSH(test->discovered, entry)) {
+            free(saved);
+            return runtime_error(vm, frame, "out of memory storing test registration");
+        }
+    } else if (ordinal == test->selected) {
+        if (source != test->expected->source || !text_equal(test->expected->name, name)) {
+            return runtime_error(vm, frame, "test registration changed between discovery and execution");
+        }
+        value_retain(callback);
+        vm->test_callback = callback;
+        vm->test_origin = *frame;
+    }
+    return true;
+}
+
+#ifdef BLIT_ENABLE_LOCALE
+static Localization *vm_localization(Vm *vm)
+{
+    if (!vm->localization.current.tag[0]) {
+        char *system = platform_language();
+        localization_init(&vm->localization, system ? text_from_cstr(system) : (Text){0});
+        free(system);
+    }
+    return &vm->localization;
+}
+
+static bool locale_error(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
+{
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "locale.%s: %s",
+                                natives[operation].name.data, failure);
+}
+
+static bool load_localization(Vm *vm, const Frame *frame, Localization *store, Text resource, Value *result)
+{
+    char *path;
+    const char *failure = path_project(vm->program->root, resource, &path);
+    if (failure) {
+        return locale_error(vm, frame, NATIVE_LOCALE_LOAD, failure);
+    }
+    FileBytes bytes = {0};
+    bool ok = read_resource(vm, frame, NATIVE_LOCALE_LOAD, path, 4 * 1024 * 1024, &bytes);
+    free(path);
+    if (!ok) {
+        return false;
+    }
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    size_t offset = 0;
+    Value root;
+    failure = json_parse(&vm->heap, (Text){(const char *)bytes.data, bytes.count}, frame->id, site, &root, &offset);
+    free(bytes.data);
+    if (failure) {
+        return vm_error(vm, frame, span, "BL5001", "locale.load: JSON byte %zu: %s", offset, failure);
+    }
+    LocaleTag loaded;
+    failure = localization_load(store, &vm->heap, root, &loaded);
+    if (value_is_managed(root)) {
+        heap_free(&vm->heap, root);
+    } else {
+        value_release(root);
+    }
+    return failure ? locale_error(vm, frame, NATIVE_LOCALE_LOAD, failure) :
+                     owned_string(vm, frame, text_from_cstr(loaded.tag), result);
+}
+
+static void warn_missing_translation(Vm *vm, const Frame *frame, const LocaleTag *language, Text key)
+{
+    if (localization_first_missing(&vm->localization, language, key)) {
+        Span span = active_span(frame);
+        Diagnostic warning = {0};
+        diagnostic_set(&warning, &frame->fn->module->source, span, "BL5201",
+                       "locale '%s' has no translation for '%.*s'", language->tag, (int)key.length, key.data);
+        warning.warning = true;
+        diagnostic_write(vm->errors, vm->options->diagnostics, &warning, NULL, 0);
+    }
+}
+
+typedef struct {
+    UiNode *node;
+    UiLocaleUpdate update;
+    bool missing;
+} LocalizedNodeUpdate;
+
+static void prune_localized_nodes(Vm *vm)
+{
+    size_t count = 0;
+    for (size_t i = 0; i < vm->localized_count; ++i) {
+        ObjectHandle handle = vm->localized_nodes[i];
+        UiNode *node = heap_ui_node(&vm->heap, handle);
+        if (node && ui_localization(node)) {
+            vm->localized_nodes[count++] = handle;
+        }
+    }
+    vm->localized_count = count;
+}
+
+static const char *prepare_localized_node(const Localization *store, const LocaleTag *language, const LocaleTag *fallback,
+                                          UiNode *node, const LocaleBinding *binding, LocalizedNodeUpdate *change)
+{
+    Value text;
+    const LocaleTag *resolved;
+    const char *failure = localization_text(store, language, fallback, value_string_text(binding->key),
+                                            &binding->parameters, binding->count, &text, &resolved, &change->missing);
+    change->node = node;
+    if (!failure) {
+        const Font *font = localization_font(store, resolved, fallback);
+        TextDirection direction = localization_direction(store, resolved);
+        failure = ui_prepare_locale(node, value_string_text(text), font, direction, &change->update);
+        value_release(text);
+    }
+    return failure;
+}
+
+static const char *update_localized_nodes(Vm *vm, const Frame *frame, const LocaleTag *language, const LocaleTag *fallback)
+{
+    prune_localized_nodes(vm);
+    if (!vm->localized_count) {
+        return NULL;
+    }
+    LocalizedNodeUpdate *changes = calloc(vm->localized_count, sizeof *changes);
+    if (!changes) {
+        return "out of memory updating localized UI";
+    }
+    const char *failure = NULL;
+    for (size_t i = 0; !failure && i < vm->localized_count; ++i) {
+        UiNode *node = heap_ui_node(&vm->heap, vm->localized_nodes[i]);
+        failure = prepare_localized_node(&vm->localization, language, fallback, node, ui_localization(node), &changes[i]);
+    }
+    for (size_t i = 0; i < vm->localized_count; ++i) {
+        LocalizedNodeUpdate *change = &changes[i];
+        if (!failure) {
+            ui_commit_locale(change->node, &change->update);
+            if (change->missing) {
+                Text key = value_string_text(ui_localization(change->node)->key);
+                warn_missing_translation(vm, frame, language, key);
+            }
+        } else {
+            ui_discard_locale(&change->update);
+        }
+    }
+    free(changes);
+    return failure;
+}
+
+static bool bind_localized_node(Vm *vm, const Frame *frame, const Slot *args)
+{
+    UiNode *node;
+    if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) {
+        return false;
+    }
+    if (!ui_is_text_control(node)) {
+        return locale_error(vm, frame, NATIVE_LOCALE_BIND, "node needs a text caption");
+    }
+    bool replacing = ui_localization(node) != NULL;
+    prune_localized_nodes(vm);
+    if (!replacing && (vm->localized_count >= 16384 ||
+        !reserve(&vm->localized_nodes, &vm->localized_capacity, vm->localized_count + 1, sizeof *vm->localized_nodes))) {
+        return locale_error(vm, frame, NATIVE_LOCALE_BIND, "cannot track another localized UI node");
+    }
+    LocaleBinding *binding = calloc(1, sizeof *binding);
+    if (!binding) {
+        return locale_error(vm, frame, NATIVE_LOCALE_BIND, "out of memory binding localized UI text");
+    }
+    binding->key = args[1].value;
+    value_retain(binding->key);
+    binding->count = args[3].bound ? args[3].value : (Value){.kind = VALUE_NIL};
+    const char *failure = args[2].bound ? localization_parameters(&vm->heap, args[2].value, &binding->parameters) : NULL;
+    const Localization *store = &vm->localization;
+    LocalizedNodeUpdate change = {0};
+    if (!failure) {
+        failure = prepare_localized_node(store, &store->current, &store->fallback, node, binding, &change);
+    }
+    if (failure) {
+        ui_discard_locale(&change.update);
+        localization_destroy_binding(binding);
+        return locale_error(vm, frame, NATIVE_LOCALE_BIND, failure);
+    }
+    ui_set_localization(node, binding);
+    ui_commit_locale(node, &change.update);
+    if (!replacing) {
+        vm->localized_nodes[vm->localized_count++] = ui_handle(node);
+    }
+    if (change.missing) {
+        warn_missing_translation(vm, frame, &store->current, value_string_text(binding->key));
+    }
+    return true;
+}
+
+static bool native_locale(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Localization *store = vm_localization(vm);
+    const char *failure = NULL;
+    switch (operation) {
+    case NATIVE_LOCALE_LOAD:
+        return load_localization(vm, frame, store, value_string_text(args[0].value), result);
+    case NATIVE_LOCALE_LANGUAGE:
+        return owned_string(vm, frame, text_from_cstr(store->current.tag), result);
+    case NATIVE_LOCALE_SYSTEM_LANGUAGE:
+        return owned_string(vm, frame, text_from_cstr(store->system.tag), result);
+    case NATIVE_LOCALE_USE: case NATIVE_LOCALE_FALLBACK: {
+        bool current = operation == NATIVE_LOCALE_USE;
+        LocaleTag *target = current ? &store->current : &store->fallback;
+        if (args[0].bound) {
+            LocaleTag candidate;
+            failure = localization_tag(value_string_text(args[0].value), &candidate);
+            if (!failure) {
+                failure = update_localized_nodes(vm, frame, current ? &candidate : &store->current,
+                                                current ? &store->fallback : &candidate);
+            }
+            if (!failure) {
+                *target = candidate;
+            }
+        }
+        if (!failure && !current) {
+            return owned_string(vm, frame, text_from_cstr(target->tag), result);
+        }
+        break;
+    }
+    case NATIVE_LOCALE_BIND: return bind_localized_node(vm, frame, args);
+    case NATIVE_LOCALE_UNBIND: {
+        UiNode *node;
+        if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) {
+            return false;
+        }
+        ui_set_localization(node, NULL);
+        prune_localized_nodes(vm);
+        break;
+    }
+    case NATIVE_LOCALE_SET_FONT: {
+        LocaleTag language;
+        failure = localization_tag(value_string_text(args[0].value), &language);
+        Font *font = NULL;
+        if (!failure && args[1].bound && args[1].value.kind != VALUE_NIL &&
+            !check_heap(vm, frame, active_span(frame), heap_get_font(&vm->heap, args[1].value, &font))) {
+            return false;
+        }
+        if (!failure) {
+            failure = localization_set_font(store, &language, font);
+        }
+        break;
+    }
+    case NATIVE_LOCALE_FONT: {
+        LocaleTag tag = store->current;
+        if (args[0].bound) {
+            failure = localization_tag(value_string_text(args[0].value), &tag);
+        }
+        if (failure) {
+            break;
+        }
+        const Font *matched = localization_font(store, &tag, &store->fallback);
+        if (!matched) {
+            *result = (Value){.kind = VALUE_NIL};
+            break;
+        }
+        Font *font;
+        failure = font_clone(matched, &font);
+        if (failure) {
+            break;
+        }
+        Span span = active_span(frame);
+        AllocationSite site = {&frame->fn->module->source, span};
+        HeapStatus status = heap_make_font(&vm->heap, font, frame->id, site, result);
+        if (status != HEAP_OK) {
+            font_destroy(font);
+        }
+        return check_heap(vm, frame, span, status);
+    }
+    case NATIVE_LOCALE_TEXT: {
+        Text key = value_string_text(args[0].value);
+        Value count = args[2].bound ? args[2].value : (Value){.kind = VALUE_NIL};
+        LocaleParameters parameters = {0};
+        if (args[1].bound) {
+            failure = localization_parameters(&vm->heap, args[1].value, &parameters);
+        }
+        bool missing = false;
+        if (!failure) {
+            failure = localization_text(store, &store->current, &store->fallback, key, &parameters, count, result, NULL, &missing);
+        }
+        localization_release_parameters(&parameters);
+        if (!failure && missing) {
+            warn_missing_translation(vm, frame, &store->current, key);
+        }
+        break;
+    }
+    case NATIVE_LOCALE_NUMBER: {
+        int64_t digits = args[1].bound ? args[1].value.as.integer : -1;
+        if (args[1].bound && (digits < 0 || digits > 12)) {
+            failure = "fraction digits must be in 0..12";
+        } else {
+            failure = localization_number(&store->current, args[0].value, (int)digits,
+                                          !args[2].bound || args[2].value.as.boolean, result);
+        }
+        break;
+    }
+    case NATIVE_LOCALE_PLURAL: case NATIVE_LOCALE_DIRECTION: {
+        const Slot *language = &args[operation == NATIVE_LOCALE_PLURAL ? 1 : 0];
+        LocaleTag tag = store->current;
+        if (language->bound) {
+            failure = localization_tag(value_string_text(language->value), &tag);
+        }
+        Text text;
+        if (!failure && operation == NATIVE_LOCALE_PLURAL) {
+            failure = localization_plural(&tag, args[0].value, &text);
+        } else if (!failure) {
+            TextDirection direction = localization_direction(store, &tag);
+            text = text_from_cstr(direction == TEXT_DIRECTION_RTL ? "rtl" : "ltr");
+        }
+        if (!failure) {
+            *result = value_string(text);
+        }
+        break;
+    }
+    default: failure = "invalid localization operation"; break;
+    }
+    return locale_error(vm, frame, operation, failure);
+}
+#endif
+
+static const ParameterInfo peer_notice_parameters[] = {
+    {.name = {"peer", 4}, .type = TYPE_NET_PEER}, {.name = {"data", 4}, .type = TYPE_INT},
+};
+static const ParameterInfo packet_notice_parameters[] = {
+    {.name = {"peer", 4}, .type = TYPE_NET_PEER}, {.name = {"channel", 7}, .type = TYPE_INT},
+    {.name = {"value", 5}, .type = TYPE_ANY}, {.name = {"reliable", 8}, .type = TYPE_BOOL},
+};
+static const ParameterInfo reject_notice_parameters[] = {
+    {.name = {"peer", 4}, .type = TYPE_NET_PEER}, {.name = {"channel", 7}, .type = TYPE_INT},
+    {.name = {"reason", 6}, .type = TYPE_STRING},
+};
+static const SignalInfo network_notices[] = {
+    [NET_CONNECTED] = {.name = {"connected", 9}, .parameters = peer_notice_parameters, .count = 2},
+    [NET_DISCONNECTED] = {.name = {"disconnected", 12}, .parameters = peer_notice_parameters, .count = 2},
+    [NET_RECEIVED] = {.name = {"received", 8}, .parameters = packet_notice_parameters, .count = 4},
+    [NET_REJECTED] = {.name = {"rejected", 8}, .parameters = reject_notice_parameters, .count = 3},
+};
+
+static bool net_error(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
+{
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "net.%s: %s",
+                                natives[operation].name.data, failure);
+}
+
+static bool native_net_create(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    bool listen = operation == NATIVE_NET_SERVER;
+    int64_t port = listen && args[0].bound ? args[0].value.as.integer : 0;
+    size_t offset = listen ? 2 : 0;
+    int64_t peers = args[offset].bound ? args[offset].value.as.integer : listen ? 16 : 1;
+    int64_t channels = args[offset + 1].bound ? args[offset + 1].value.as.integer : 2;
+    if (port < 0 || port > 65535 || peers < 1 || peers > NETWORK_PEER_LIMIT ||
+        channels < 1 || channels > NETWORK_CHANNEL_LIMIT) {
+        return net_error(vm, frame, operation, "port, peers or channels outside supported range");
+    }
+    if (!vm->network_started) {
+        vm->network_started = network_start();
+        if (!vm->network_started) {
+            return net_error(vm, frame, operation, "cannot initialize ENet");
+        }
+    }
+    Text address = listen && args[1].bound ? value_string_text(args[1].value) : text_from_cstr("127.0.0.1");
+    NetworkHost *host;
+    const char *failure = network_host_create(address, (unsigned)port, listen, (size_t)peers, (size_t)channels, &host);
+    if (failure) {
+        return net_error(vm, frame, operation, failure);
+    }
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_network_host(&vm->heap, host, frame->id, site, result);
+    if (status != HEAP_OK) {
+        network_host_destroy(host);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_net_send(Vm *vm, const Frame *frame, NetworkHost *host, const Slot *args)
+{
+    int64_t channel = args[2].bound ? args[2].value.as.integer : 0;
+    bool reliable = !args[3].bound || args[3].value.as.boolean;
+    bool ordered = !args[4].bound || args[4].value.as.boolean;
+    if (channel < 0 || channel >= NETWORK_CHANNEL_LIMIT) {
+        return net_error(vm, frame, NATIVE_NET_SEND, "invalid channel index");
+    }
+    uint8_t *bytes;
+    size_t size;
+    Value value = args[1].value;
+    bool raw = value.kind == VALUE_ARRAY && heap_bytes(&vm->heap, value, &bytes, &size) == HEAP_OK;
+    Value json = {0};
+    const char *failure = NULL;
+    if (!raw) {
+        failure = json_encode_limit(&vm->heap, value, NETWORK_PAYLOAD_LIMIT, &json);
+        if (!failure) {
+            Text encoded = value_string_text(json);
+            bytes = (uint8_t *)encoded.data;
+            size = encoded.length;
+        }
+    }
+    if (!failure) {
+        failure = network_send(host, args[0].value.as.peer.peer, (unsigned)channel, bytes, size, raw, reliable, ordered);
+    }
+    value_release(json);
+    return net_error(vm, frame, NATIVE_NET_SEND, failure);
+}
+
+static const char *interpret_network_packet(Vm *vm, const Frame *frame, const NetworkEvent *event, Value *value)
+{
+    bool raw;
+    size_t size;
+    const uint8_t *bytes;
+    const char *failure = network_payload(event, &raw, &bytes, &size);
+    if (failure) {
+        return failure;
+    }
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    if (!raw) {
+        size_t position;
+        return json_parse(&vm->heap, (Text){(const char *)bytes, size}, frame->id, site, value, &position);
+    }
+    uint8_t *copy = size ? malloc(size) : NULL;
+    if (size && !copy) {
+        return "out of memory copying received bytes";
+    }
+    if (size) {
+        memcpy(copy, bytes, size);
+    }
+    HeapStatus status = heap_take_bytes(&vm->heap, copy, size, size, frame->id, site, value);
+    if (status != HEAP_OK) {
+        free(copy);
+        return heap_status_message(status);
+    }
+    return NULL;
+}
+
+static bool emit_network_event(Vm *vm, Frame caller, ObjectHandle host, NetworkHost *network, NetworkEvent *event)
+{
+    Value peer = {VALUE_NET_PEER, {.peer = {host, event->peer}}};
+    Value payload = {0};
+    Value arguments[4] = {peer, value_integer(event->data)};
+    NetworkEventKind kind = event->kind;
+    if (kind == NET_RECEIVED) {
+        if (!network_signal(network, NET_RECEIVED).generation && !network_signal(network, NET_REJECTED).generation) {
+            network_release_event(event);
+            return true;
+        }
+        arguments[1] = value_integer(event->channel);
+        const char *failure = interpret_network_packet(vm, &caller, event, &payload);
+        if (failure) {
+            kind = NET_REJECTED;
+            arguments[2] = value_string(text_from_cstr(failure));
+        } else {
+            arguments[2] = payload;
+            arguments[3] = value_bool(event->reliable);
+        }
+    }
+    network_release_event(event);
+    ObjectHandle signal = network_signal(network, kind);
+    CallArgument positions[4] = {0};
+    for (size_t i = 0; i < sizeof positions / sizeof *positions; ++i) {
+        positions[i].span = active_span(&caller);
+    }
+    CallSite site = {positions, network_notices[kind].count};
+    bool ok = dispatch_native_signal(vm, vm->fiber, caller, signal, site, arguments);
+    if (value_is_managed(payload)) {
+        heap_free(&vm->heap, payload);
+    } else {
+        value_release(payload);
+    }
+    return ok;
+}
+
+static bool native_net_poll(Vm *vm, Frame frame, NetworkHost *host, const Slot *args, Value *result)
+{
+    double seconds = args[1].bound ? args[1].value.as.decimal : 0;
+    int64_t limit = args[2].bound ? args[2].value.as.integer : 128;
+    if (!(seconds >= 0 && seconds <= 0.25) || limit < 1 || limit > 1024) {
+        return net_error(vm, &frame, NATIVE_NET_POLL, "timeout must be 0..0.25 seconds and limit 1..1024");
+    }
+    if (!network_begin_poll(host)) {
+        return net_error(vm, &frame, NATIVE_NET_POLL, "this host is already dispatching events");
+    }
+    unsigned wait = (unsigned)ceil(seconds * 1000);
+    ObjectHandle handle = args[0].value.as.object.handle;
+    int64_t count = 0;
+    bool ok = true;
+    while (host && count < limit && !vm->exit_requested) {
+        NetworkEvent event;
+        const char *failure = network_poll(host, wait, &event);
+        if (failure) {
+            ok = net_error(vm, &frame, NATIVE_NET_POLL, failure);
+            break;
+        }
+        if (!event.available) {
+            break;
+        }
+        ++count;
+        if (!emit_network_event(vm, frame, handle, host, &event)) {
+            ok = false;
+            break;
+        }
+        host = heap_network_host(&vm->heap, handle);
+        wait = 0;
+    }
+    host = heap_network_host(&vm->heap, handle);
+    if (host) {
+        network_end_poll(host);
+    }
+    *result = value_integer(count);
+    return ok;
+}
+
+static bool native_net(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (operation == NATIVE_NET_SERVER || operation == NATIVE_NET_CLIENT) {
+        return native_net_create(vm, frame, operation, args, result);
+    }
+    Value target = args[0].value;
+    NetworkHost *host = NULL;
+    if (target.kind == VALUE_NET_HOST) {
+        if (!check_heap(vm, frame, active_span(frame), heap_get_network_host(&vm->heap, target, &host))) {
+            return false;
+        }
+    } else {
+        host = heap_network_host(&vm->heap, target.as.peer.host);
+        if (operation == NATIVE_NET_ALIVE) {
+            *result = value_bool(network_peer_alive(host, target.as.peer.peer));
+            return true;
+        }
+        if (!host) {
+            return net_error(vm, frame, operation, "peer host has been released");
+        }
+    }
+    switch (operation) {
+    case NATIVE_NET_PORT: *result = value_integer(network_host_port(host)); return true;
+    case NATIVE_NET_FLUSH: network_flush(host); return true;
+    case NATIVE_NET_POLL: return native_net_poll(vm, *frame, host, args, result);
+    case NATIVE_NET_CONNECT: {
+        int64_t port = args[2].value.as.integer;
+        int64_t channels = args[3].bound ? args[3].value.as.integer : 2;
+        int64_t data = args[4].bound ? args[4].value.as.integer : 0;
+        if (port < 1 || port > 65535 || channels < 1 || channels > NETWORK_CHANNEL_LIMIT ||
+            data < 0 || data > UINT32_MAX) {
+            return net_error(vm, frame, operation, "port, channels or connection data outside supported range");
+        }
+        ObjectHandle peer;
+        const char *failure = network_connect(host, value_string_text(args[1].value), (unsigned)port,
+                                              (size_t)channels, (uint32_t)data, &peer);
+        if (!failure) {
+            *result = (Value){VALUE_NET_PEER, {.peer = {target.as.object.handle, peer}}};
+        }
+        return net_error(vm, frame, operation, failure);
+    }
+    case NATIVE_NET_STATS: {
+        NetworkPeerInfo info;
+        const char *failure = network_peer_info(host, target.as.peer.peer, &info);
+        if (failure) {
+            return net_error(vm, frame, operation, failure);
+        }
+        static const char *const fields[] = {"address", "port", "channels", "sent", "lost", "latency", "loss", "connected"};
+        Value items[] = {{0}, value_integer(info.port), value_integer(info.channels), value_integer(info.sent),
+                         value_integer(info.lost), {VALUE_FLOAT, {.decimal = info.latency}},
+                         {VALUE_FLOAT, {.decimal = info.loss}}, value_bool(info.connected)};
+        if (!owned_string(vm, frame, text_from_cstr(info.address), &items[0])) {
+            return false;
+        }
+        bool ok = named_values(vm, frame, fields, items, sizeof items / sizeof *items, result);
+        value_release(items[0]);
+        return ok;
+    }
+    case NATIVE_NET_SEND: return native_net_send(vm, frame, host, args);
+    case NATIVE_NET_DISCONNECT: {
+        int64_t reason = args[1].bound ? args[1].value.as.integer : 0;
+        if (reason < 0 || reason > UINT32_MAX) {
+            return net_error(vm, frame, operation, "disconnect reason must be an unsigned 32-bit integer");
+        }
+        const char *failure = network_disconnect(host, target.as.peer.peer, (uint32_t)reason,
+                                                 args[2].bound && args[2].value.as.boolean);
+        return net_error(vm, frame, operation, failure);
+    }
+    case NATIVE_NET_TIMEOUT: {
+        double minimum = args[1].value.as.decimal, maximum = args[2].value.as.decimal;
+        int64_t retries = args[3].bound ? args[3].value.as.integer : 32;
+        if (!(minimum >= 0.001 && minimum <= maximum && maximum <= 3600) || retries < 1 || retries > 128) {
+            return net_error(vm, frame, operation, "timeouts require 0.001 <= minimum <= maximum <= 3600 and retries in 1..128");
+        }
+        const char *failure = network_timeout(host, target.as.peer.peer, (unsigned)retries,
+                                              (unsigned)ceil(minimum * 1000), (unsigned)ceil(maximum * 1000));
+        return net_error(vm, frame, operation, failure);
+    }
+    case NATIVE_NET_CONNECTED: case NATIVE_NET_DISCONNECTED: case NATIVE_NET_RECEIVED: case NATIVE_NET_REJECTED: {
+        NetworkEventKind kind = (NetworkEventKind)(operation - NATIVE_NET_CONNECTED);
+        Span span = active_span(frame);
+        AllocationSite site = {&frame->fn->module->source, span};
+        return check_heap(vm, frame, span, heap_network_signal(&vm->heap, target, kind, &network_notices[kind],
+                                                               frame->id, site, result));
+    }
+    default:
+        return net_error(vm, frame, operation, "invalid network operation");
+    }
+}
+
+static bool socket_error_at(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
+{
+    const char *library = operation <= NATIVE_TCP_SHUTDOWN ? "tcp" : operation <= NATIVE_UDP_RECEIVE ? "udp" : "socket";
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "%s.%s: %s",
+                                library, natives[operation].name.data, failure);
+}
+
+static bool own_socket(Vm *vm, const Frame *frame, InternetSocket *socket, Value *result)
+{
+    if (!socket) {
+        *result = (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_socket(&vm->heap, socket, frame->id, site, result);
+    if (status != HEAP_OK) {
+        internet_close(socket);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool create_socket(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    bool connect = operation == NATIVE_TCP_CONNECT;
+    int64_t port = connect ? args[1].value.as.integer : args[0].bound ? args[0].value.as.integer : 0;
+    Text address = connect ? value_string_text(args[0].value) :
+                   args[1].bound ? value_string_text(args[1].value) : text_from_cstr("127.0.0.1");
+    if (port < (connect ? 1 : 0) || port > 65535) {
+        return socket_error_at(vm, frame, operation, "port is outside the supported range");
+    }
+    if (!vm->internet_started) {
+        vm->internet_started = internet_start();
+        if (!vm->internet_started) {
+            return socket_error_at(vm, frame, operation, "cannot initialize sockets");
+        }
+    }
+    InternetSocket *socket;
+    const char *failure;
+    if (operation == NATIVE_TCP_LISTEN) {
+        int64_t backlog = args[2].bound ? args[2].value.as.integer : 16;
+        failure = backlog < 1 || backlog > 256 ? "backlog must be between 1 and 256" :
+                  internet_listen(address, (unsigned)port, (int)backlog, &socket);
+    } else if (connect) {
+        double seconds = args[2].bound ? args[2].value.as.decimal : 5;
+        failure = !(seconds >= 0.001 && seconds <= 60) ? "timeout must be 0.001..60 seconds" :
+                  internet_connect(address, (unsigned)port, (uint64_t)ceil(seconds * 1e9), &socket);
+    } else {
+        failure = internet_udp_bind(address, (unsigned)port, &socket);
+    }
+    return socket_error_at(vm, frame, operation, failure) && own_socket(vm, frame, socket, result);
+}
+
+static bool socket_data(Vm *vm, const Frame *frame, NativeId operation, Value value, const uint8_t **bytes, size_t *size)
+{
+    if (value_type(value) == TYPE_STRING) {
+        Text text = value_string_text(value);
+        *bytes = (const uint8_t *)text.data;
+        *size = text.length;
+        return true;
+    }
+    uint8_t *packed;
+    if (value.kind == VALUE_ARRAY && heap_bytes(&vm->heap, value, &packed, size) == HEAP_OK) {
+        *bytes = packed;
+        return true;
+    }
+    return socket_error_at(vm, frame, operation, "data must be a string or a packed byte array");
+}
+
+static bool own_network_bytes(Vm *vm, const Frame *frame, const uint8_t *bytes, size_t size, Value *result)
+{
+    uint8_t *data = size ? malloc(size) : NULL;
+    if (size && !data) {
+        return vm_error(vm, frame, active_span(frame), "BL0001", "out of memory storing socket bytes");
+    }
+    if (size) {
+        memcpy(data, bytes, size);
+    }
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_take_bytes(&vm->heap, data, size, size, frame->id, site, result);
+    if (status != HEAP_OK) {
+        free(data);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool receive_tcp(Vm *vm, const Frame *frame, InternetSocket *socket, const Slot *args, Value *result)
+{
+    int64_t limit = args[1].bound ? args[1].value.as.integer : 4096;
+    if (limit < 1 || (uint64_t)limit > INTERNET_IO_LIMIT) {
+        return socket_error_at(vm, frame, NATIVE_TCP_RECEIVE, "receive limit must be 1 byte to 1 MiB");
+    }
+    uint8_t local[4096];
+    uint8_t *bytes = limit <= (int64_t)sizeof local ? local : malloc((size_t)limit);
+    if (!bytes) {
+        return vm_error(vm, frame, active_span(frame), "BL0001", "out of memory receiving TCP bytes");
+    }
+    size_t size;
+    bool available;
+    const char *failure = internet_tcp_receive(socket, bytes, (size_t)limit, &size, &available);
+    bool ok = socket_error_at(vm, frame, NATIVE_TCP_RECEIVE, failure);
+    if (ok) {
+        if (available) {
+            ok = own_network_bytes(vm, frame, bytes, size, result);
+        } else {
+            *result = (Value){.kind = VALUE_NIL};
+        }
+    }
+    if (bytes != local) {
+        free(bytes);
+    }
+    return ok;
+}
+
+static bool receive_udp(Vm *vm, const Frame *frame, InternetSocket *socket, const Slot *args, Value *result)
+{
+    int64_t limit = args[1].bound ? args[1].value.as.integer : (int64_t)INTERNET_UDP_CAPACITY;
+    if (limit < 0 || (uint64_t)limit > INTERNET_UDP_CAPACITY) {
+        return socket_error_at(vm, frame, NATIVE_UDP_RECEIVE, "receive limit must be 0..65535");
+    }
+    InternetDatagram packet;
+    const char *failure = internet_udp_receive(socket, &packet);
+    if (failure) {
+        return socket_error_at(vm, frame, NATIVE_UDP_RECEIVE, failure);
+    }
+    if (!packet.available) {
+        *result = (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    bool truncated = packet.size > (size_t)limit;
+    size_t size = truncated ? (size_t)limit : packet.size;
+    static const char *const keys[] = {"address", "port", "truncated"};
+    Value fields[] = {{0}, value_integer(packet.address.port), value_bool(truncated)};
+    if (!owned_string(vm, frame, text_from_cstr(packet.address.address), &fields[0])) {
+        return false;
+    }
+    bool ok = named_values(vm, frame, keys, fields, sizeof fields / sizeof *fields, result);
+    value_release(fields[0]);
+    if (!ok) {
+        return false;
+    }
+    Value bytes = {0};
+    ok = own_network_bytes(vm, frame, packet.bytes, size, &bytes);
+    if (ok) {
+        HeapStatus status = heap_dict_insert(&vm->heap, *result, value_string(text_from_cstr("bytes")),
+                                            bytes, TYPE_ARRAY, true);
+        ok = check_heap(vm, frame, active_span(frame), status);
+    }
+    if (!ok) {
+        if (value_is_managed(bytes)) {
+            heap_free(&vm->heap, bytes);
+        }
+        heap_free(&vm->heap, *result);
+    }
+    return ok;
+}
+
+static bool native_socket(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (operation == NATIVE_TCP_LISTEN || operation == NATIVE_TCP_CONNECT || operation == NATIVE_UDP_BIND) {
+        return create_socket(vm, frame, operation, args, result);
+    }
+    InternetSocket *socket;
+    if (!check_heap(vm, frame, active_span(frame), heap_get_socket(&vm->heap, args[0].value, &socket))) {
+        return false;
+    }
+    const char *failure = NULL;
+    switch (operation) {
+    case NATIVE_TCP_ACCEPT: {
+        InternetSocket *accepted;
+        failure = internet_accept(socket, &accepted);
+        return socket_error_at(vm, frame, operation, failure) && own_socket(vm, frame, accepted, result);
+    }
+    case NATIVE_TCP_STATUS: {
+        bool connected;
+        failure = internet_tcp_status(socket, &connected);
+        if (!failure) {
+            *result = value_string(text_from_cstr(connected ? "connected" : "connecting"));
+        }
+        break;
+    }
+    case NATIVE_TCP_SEND: case NATIVE_UDP_SEND: {
+        bool udp = operation == NATIVE_UDP_SEND;
+        const uint8_t *bytes;
+        size_t size;
+        if (!socket_data(vm, frame, operation, args[udp ? 3 : 1].value, &bytes, &size)) {
+            return false;
+        }
+        if (size > (udp ? 65507 : INTERNET_IO_LIMIT)) {
+            failure = udp ? "datagram exceeds 65507 bytes" : "send exceeds 1 MiB";
+        } else if (udp) {
+            int64_t port = args[2].value.as.integer;
+            bool sent;
+            failure = port < 1 || port > 65535 ? "port is outside the supported range" :
+                internet_udp_send(socket, value_string_text(args[1].value), (unsigned)port, bytes, size, &sent);
+            if (!failure) {
+                *result = value_bool(sent);
+            }
+        } else {
+            size_t sent;
+            failure = internet_tcp_send(socket, bytes, size, &sent);
+            if (!failure) {
+                *result = value_integer((int64_t)sent);
+            }
+        }
+        break;
+    }
+    case NATIVE_TCP_RECEIVE: return receive_tcp(vm, frame, socket, args, result);
+    case NATIVE_UDP_RECEIVE: return receive_udp(vm, frame, socket, args, result);
+    case NATIVE_TCP_SHUTDOWN: {
+        bool reading = args[1].bound && args[1].value.as.boolean;
+        bool writing = !args[2].bound || args[2].value.as.boolean;
+        failure = reading || writing ? internet_tcp_shutdown(socket, reading, writing) : "select reading or writing to shut down";
+        break;
+    }
+    case NATIVE_SOCKET_LOCAL: case NATIVE_SOCKET_PEER: {
+        InternetAddress address;
+        failure = internet_address(socket, operation == NATIVE_SOCKET_PEER, &address);
+        if (failure) {
+            break;
+        }
+        Value fields[] = {{0}, value_integer(address.port)};
+        static const char *const keys[] = {"address", "port"};
+        if (!owned_string(vm, frame, text_from_cstr(address.address), &fields[0])) {
+            return false;
+        }
+        bool ok = named_values(vm, frame, keys, fields, sizeof fields / sizeof *fields, result);
+        value_release(fields[0]);
+        return ok;
+    }
+    default:
+        failure = "invalid socket operation";
+        break;
+    }
+    return socket_error_at(vm, frame, operation, failure);
+}
+
+static bool web_error_at(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
+{
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "%s.%s: %s",
+                               operation <= NATIVE_HTTP_CANCEL ? "http" : "ws", natives[operation].name.data, failure);
+}
+
+static const char *web_payload(Vm *vm, Value value, Text *bytes)
+{
+    if (value_type(value) == TYPE_STRING) {
+        *bytes = value_string_text(value);
+        return NULL;
+    }
+    uint8_t *data;
+    size_t count;
+    if (value.kind == VALUE_ARRAY && heap_bytes(&vm->heap, value, &data, &count) == HEAP_OK) {
+        *bytes = (Text){(const char *)data, count};
+        return NULL;
+    }
+    return "body or message needs a string or a packed byte array";
+}
+
+static const char *web_request_headers(Vm *vm, Value dictionary, WebHeader *headers, size_t *count)
+{
+    uint32_t iterator;
+    HeapStatus status = heap_iterator_open(&vm->heap, dictionary, &iterator);
+    if (status != HEAP_OK) {
+        return heap_status_message(status);
+    }
+    const char *failure = NULL;
+    bool available;
+    Value name, value;
+    while (!failure && (status = heap_iterator_next(&vm->heap, iterator, &available, &name, &value)) == HEAP_OK && available) {
+        if (*count == WEB_HEADER_LIMIT) {
+            failure = "at most 64 request headers are supported";
+        } else if (value_type(name) != TYPE_STRING || value_type(value) != TYPE_STRING) {
+            failure = "request headers need string names and values";
+        } else {
+            headers[(*count)++] = (WebHeader){value_string_text(name), value_string_text(value)};
+        }
+    }
+    heap_iterator_close(&vm->heap, iterator);
+    return status == HEAP_OK ? failure : heap_status_message(status);
+}
+
+static bool start_web_native(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    bool websocket = operation == NATIVE_WS_OPEN;
+    double seconds = args[websocket ? 2 : 4].bound ? args[websocket ? 2 : 4].value.as.decimal : 10;
+    int64_t limit = args[websocket ? 3 : 5].bound ? args[websocket ? 3 : 5].value.as.integer : 262144;
+    int64_t redirects = !websocket && args[6].bound ? args[6].value.as.integer : 0;
+    if (!(seconds >= 0.001 && seconds <= 120) || limit < 1 || (uint64_t)limit > WEB_BODY_LIMIT ||
+        redirects < 0 || redirects > 8) {
+        return web_error_at(vm, frame, operation, "invalid timeout, response size limit or redirect limit");
+    }
+    WebHeader headers[WEB_HEADER_LIMIT];
+    WebOptions options = {
+        .url = value_string_text(args[0].value),
+        .method = !websocket && args[1].bound ? value_string_text(args[1].value) : text_from_cstr("GET"),
+        .limit = (size_t)limit, .timeout_ms = (long)ceil(seconds * 1000), .redirects = (long)redirects,
+        .headers = headers,
+    };
+    const char *failure = NULL;
+    if (!websocket && args[2].bound) {
+        failure = web_payload(vm, args[2].value, &options.body);
+        if (!failure && options.body.length > WEB_OUTBOUND_LIMIT) {
+            failure = "HTTP request body exceeds 1 MiB";
+        }
+    }
+    const Slot *header_arg = &args[websocket ? 1 : 3];
+    if (!failure && header_arg->bound) {
+        failure = web_request_headers(vm, header_arg->value, headers, &options.header_count);
+    }
+    FileBytes certificate = {0};
+    const Slot *ca_arg = &args[websocket ? 4 : 7];
+    if (!failure && ca_arg->bound) {
+        char *path;
+        failure = path_project(vm->program->root, value_string_text(ca_arg->value), &path);
+        if (!failure) {
+            bool ok = read_resource(vm, frame, operation, path, 1024 * 1024, &certificate);
+            free(path);
+            if (!ok) {
+                free(certificate.data);
+                return false;
+            }
+            options.certificate = (Text){(const char *)certificate.data, certificate.count};
+            if (!certificate.count) {
+                failure = "CA certificate file is empty";
+            }
+        }
+    }
+    if (!failure && !vm->web) {
+        failure = web_runtime_create(&vm->web);
+    }
+    WebTransfer *transfer;
+    if (!failure) {
+        failure = websocket ? web_socket_open(vm->web, &options, &transfer) :
+                              web_http_start(vm->web, &options, &transfer);
+    }
+    free(certificate.data);
+    if (failure) {
+        return web_error_at(vm, frame, operation, failure);
+    }
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_web_transfer(&vm->heap, transfer, websocket, frame->id, site, result);
+    if (status != HEAP_OK) {
+        web_transfer_destroy(transfer);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool add_web_bytes(Vm *vm, const Frame *frame, Value dictionary, const char *name, Text bytes)
+{
+    Value value;
+    if (!own_network_bytes(vm, frame, (const uint8_t *)bytes.data, bytes.length, &value)) {
+        return false;
+    }
+    HeapStatus status = heap_dict_insert(&vm->heap, dictionary, value_string(text_from_cstr(name)),
+                                        value, TYPE_ARRAY, true);
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, value);
+    }
+    return check_heap(vm, frame, active_span(frame), status);
+}
+
+static bool poll_http_native(Vm *vm, const Frame *frame, WebTransfer *transfer, Value *result)
+{
+    WebResponse response;
+    const char *failure = web_http_poll(transfer, &response);
+    if (failure) {
+        return web_error_at(vm, frame, NATIVE_HTTP_POLL, failure);
+    }
+    if (!response.available) {
+        *result = (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    static const char *const keys[] = {"status", "url"};
+    Value fields[] = {value_integer(response.status), {0}};
+    if (!owned_string(vm, frame, response.url, &fields[1])) {
+        return false;
+    }
+    bool ok = named_values(vm, frame, keys, fields, sizeof fields / sizeof *fields, result);
+    value_release(fields[1]);
+    if (!ok) {
+        return false;
+    }
+    ok = add_web_bytes(vm, frame, *result, "headers", response.headers) &&
+         add_web_bytes(vm, frame, *result, "body", response.body);
+    if (!ok) {
+        heap_free(&vm->heap, *result);
+    }
+    return ok;
+}
+
+static bool receive_websocket_native(Vm *vm, const Frame *frame, WebTransfer *transfer, Value *result)
+{
+    WebMessage message;
+    const char *failure = web_socket_receive(transfer, &message);
+    if (failure) {
+        return web_error_at(vm, frame, NATIVE_WS_RECEIVE, failure);
+    }
+    if (!message.available) {
+        *result = (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    const char *kind = message.kind == WEB_BINARY ? "binary" : message.kind == WEB_CLOSE ? "close" : "text";
+    const char *keys[] = {"kind", message.kind == WEB_CLOSE ? "reason" : "data", "code"};
+    Value fields[] = {value_string(text_from_cstr(kind)), {0},
+                      message.code ? value_integer(message.code) : (Value){.kind = VALUE_NIL}};
+    bool binary = message.kind == WEB_BINARY;
+    if (binary) {
+        if (!named_values(vm, frame, keys, fields, 1, result)) {
+            return false;
+        }
+        if (!add_web_bytes(vm, frame, *result, "data", message.data)) {
+            heap_free(&vm->heap, *result);
+            return false;
+        }
+        return true;
+    }
+    if (!owned_string(vm, frame, message.data, &fields[1])) {
+        return false;
+    }
+    bool ok = named_values(vm, frame, keys, fields, message.kind == WEB_CLOSE ? 3 : 2, result);
+    value_release(fields[1]);
+    return ok;
+}
+
+static bool native_web(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (operation == NATIVE_HTTP_START || operation == NATIVE_WS_OPEN) {
+        return start_web_native(vm, frame, operation, args, result);
+    }
+    WebTransfer *transfer;
+    if (!check_heap(vm, frame, active_span(frame), heap_get_web_transfer(&vm->heap, args[0].value, &transfer))) {
+        return false;
+    }
+    const char *failure = NULL;
+    switch (operation) {
+    case NATIVE_HTTP_POLL: return poll_http_native(vm, frame, transfer, result);
+    case NATIVE_HTTP_CANCEL: web_http_cancel(transfer); return true;
+    case NATIVE_WS_RECEIVE: return receive_websocket_native(vm, frame, transfer, result);
+    case NATIVE_WS_STATUS: {
+        const char *name;
+        failure = web_socket_status(transfer, &name);
+        if (!failure) {
+            *result = value_string(text_from_cstr(name));
+        }
+        break;
+    }
+    case NATIVE_WS_SEND: {
+        Text data;
+        failure = web_payload(vm, args[1].value, &data);
+        bool binary = args[1].value.kind == VALUE_ARRAY;
+        if (!failure && !binary && !valid_utf8(data)) {
+            failure = "WebSocket text needs valid UTF-8";
+        }
+        bool queued;
+        if (!failure) {
+            failure = web_socket_send(transfer, data, binary, &queued);
+        }
+        if (!failure) {
+            *result = value_bool(queued);
+        }
+        break;
+    }
+    case NATIVE_WS_CLOSE: {
+        int64_t code = args[1].bound ? args[1].value.as.integer : 1000;
+        Text reason = args[2].bound ? value_string_text(args[2].value) : (Text){0};
+        failure = code < 0 || code > 65535 ? "invalid close code" :
+                  web_socket_close(transfer, (unsigned)code, reason);
+        break;
+    }
+    default: failure = "invalid web operation"; break;
+    }
+    return web_error_at(vm, frame, operation, failure);
+}
+
+static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const Slot *args,
+                                 Value *result, bool awaited, RandomState *generator)
+{
+    Span span = active_span(frame);
+    if (id >= NATIVE_MATH_DIV && id <= NATIVE_MATH_ATAN2) {
+        Value arguments[5];
+        for (uint32_t i = 0; i < natives[id].parameter_count; ++i) {
+            arguments[i] = args[i].value;
+        }
+        const char *failure = math_apply(id, arguments, result);
+        return !failure || runtime_error(vm, frame, failure);
+    }
+    if (id >= NATIVE_GEOMETRY_POINT_RECT && id <= NATIVE_GEOMETRY_POLYGON_POLYGON) {
+        Value arguments[4];
+        for (uint32_t i = 0; i < natives[id].parameter_count; ++i) {
+            arguments[i] = args[i].value;
+        }
+        bool hit;
+        const char *failure = geometry_test(id, &vm->heap, arguments, &hit);
+        if (failure) {
+            return runtime_error(vm, frame, failure);
+        }
+        *result = value_bool(hit);
+        return true;
+    }
+    if (id >= NATIVE_RANDOM_SEED && id <= NATIVE_RANDOM_CREATE) {
+        return native_random(vm, frame, id, args, generator ? generator : &vm->random, result);
+    }
+    if (id >= NATIVE_NOISE_PERLIN && id <= NATIVE_NOISE_FRACTAL) {
+        double x = args[0].value.as.decimal, y = args[1].value.as.decimal;
+        double sample;
+        const char *failure;
+        if (id == NATIVE_NOISE_FRACTAL) {
+            Text basis = args[2].bound ? value_string_text(args[2].value) : text_from_cstr("perlin");
+            uint64_t seed = args[3].bound ? (uint64_t)args[3].value.as.integer : 0;
+            int64_t octaves = args[4].bound ? args[4].value.as.integer : 4;
+            double lacunarity = args[5].bound ? args[5].value.as.decimal : 2.0;
+            double gain = args[6].bound ? args[6].value.as.decimal : 0.5;
+            failure = noise_fractal(basis, x, y, seed, octaves, lacunarity, gain, &sample);
+        } else {
+            uint64_t seed = args[2].bound ? (uint64_t)args[2].value.as.integer : 0;
+            failure = noise_sample(id, x, y, seed, &sample);
+        }
+        if (failure) {
+            return runtime_error(vm, frame, failure);
+        }
+        *result = (Value){VALUE_FLOAT, {.decimal = sample}};
+        return true;
+    }
+    if (id >= NATIVE_EASE_LINEAR && id <= NATIVE_EASE_IN_OUT_ELASTIC) {
+        *result = (Value){VALUE_FLOAT, {.decimal = easing_sample(id, args[0].value.as.decimal)}};
+        return true;
+    }
+    if (id >= NATIVE_PATH_NORMALIZE && id <= NATIVE_PATH_RESOLVE) {
+        return native_path(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_FS_OPEN && id <= NATIVE_FS_USERDATA) {
+        return native_fs(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_BINARY_CREATE && id <= NATIVE_BINARY_WRITE_F64) {
+        return native_binary(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_BINARY_ENCODE && id <= NATIVE_BINARY_LOAD) {
+        return native_save(vm, frame, id, args, result);
+    }
+    if (id == NATIVE_COMPRESS_ENCODE || id == NATIVE_COMPRESS_DECODE) {
+        return native_compression(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_ARCHIVE_CREATE && id <= NATIVE_ARCHIVE_UNMOUNT) {
+        return native_archive(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_DATE_NOW && id <= NATIVE_DATE_MONTH_DAYS) {
+        return native_date(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_TIME_DELTA && id <= NATIVE_TIME_SET_SCALE) {
+        return native_clock(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_TIME_TIMER && id <= NATIVE_TIME_REPEAT) {
+        return native_timer(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_SYSTEM_PLATFORM && id <= NATIVE_SYSTEM_SCREENSHOT) {
+        return native_system(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_SYSTEM_OPEN_FILE && id <= NATIVE_SYSTEM_CONFIRM) {
+        return native_dialog(vm, frame, id, args, awaited);
+    }
+    if (id >= NATIVE_WINDOW_CREATE && id <= NATIVE_WINDOW_SET_ICON) {
+        return native_window(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_DRAW_CLEAR && id <= NATIVE_DRAW_TEXT) {
+        return native_draw(vm, frame, id, args);
+    }
+    if (id >= NATIVE_IMAGE_CREATE && id <= NATIVE_IMAGE_PALETTE) {
+        return native_image(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_CANVAS_CREATE && id <= NATIVE_CANVAS_TO_IMAGE) {
+        return native_canvas(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_CAMERA_CREATE && id <= NATIVE_CAMERA_MOUSE) {
+        return native_camera(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_FONT_DEFAULT && id <= NATIVE_FONT_MEASURE) {
+        return native_font(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_BLIT_PUSH_RECT && id <= NATIVE_BLIT_CLEAR_CLIPS) {
+        return native_blit(vm, frame, id, args);
+    }
+    if (id >= NATIVE_BLIT_PALETTE && id <= NATIVE_BLIT_QUANTIZE) {
+        return native_palette(vm, frame, id, args, result);
+    }
+    if (id == NATIVE_BLIT_BLEND) {
+        const char *failure = graphics_set_blend(vm->graphics, value_string_text(args[0].value));
+        return !failure || vm_error(vm, frame, span, "BL5001", "blit.blend: %s", failure);
+    }
+    if (id >= NATIVE_BLIT_GRADIENT && id <= NATIVE_BLIT_MESH) {
+        return native_texture(vm, frame, id, args);
+    }
+    if (id >= NATIVE_BLIT_PIXELATE && id <= NATIVE_BLIT_TRAIL) {
+        return native_texture_filter(vm, frame, id, args);
+    }
+    if (id >= NATIVE_PHYSICS_WORLD && id <= NATIVE_PHYSICS_ADD_CHAIN) {
+        return native_physics(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_PHYSICS_RAYCAST && id <= NATIVE_PHYSICS_OVERLAP_CAPSULE) {
+        return native_physics_query(vm, frame, id, args, result);
+    }
+    if (id == NATIVE_PHYSICS_DEBUG_DRAW) {
+        PhysicsWorld *world;
+        if (!physics_select_world(vm, frame, id, args, &world) || !apply_draw_camera(vm, frame)) {
+            return false;
+        }
+        const uint32_t *color = NULL;
+        if (args[1].bound && args[1].value.kind != VALUE_NIL) {
+            if (args[1].value.kind != VALUE_COLOR) {
+                return physics_failure(vm, frame, id, "expected a color or nil");
+            }
+            color = &args[1].value.as.color;
+        }
+        return physics_failure(vm, frame, id, physics_debug_draw(world, vm->graphics, color,
+                               args[2].bound && args[2].value.as.boolean, args[3].bound && args[3].value.as.boolean));
+    }
+    if (id >= NATIVE_PHYSICS_JOINT && id <= NATIVE_PHYSICS_SET_JOINT_LENGTH) {
+        return native_physics_joint(vm, frame, id, args, result);
+    }
+    if (id == NATIVE_PHYSICS_CONTACT_ENTER || id == NATIVE_PHYSICS_CONTACT_EXIT) {
+        static const ParameterInfo parameters[] = {
+            {.name = {"other", 5}, .type = TYPE_PHYSICS_BODY}, {.name = {"sensor", 6}, .type = TYPE_BOOL},
+        };
+        static const SignalInfo contacts[] = {
+            {.name = {"contact_enter", 13}, .parameters = parameters, .count = 2},
+            {.name = {"contact_exit", 12}, .parameters = parameters, .count = 2},
+        };
+        PhysicsBody *body;
+        if (!check_heap(vm, frame, span, heap_get_physics_body(&vm->heap, args[0].value, &body))) {
+            return false;
+        }
+        if (!physics_body_is_live(body)) {
+            return physics_failure(vm, frame, id, "physics world has been freed");
+        }
+        bool ending = id == NATIVE_PHYSICS_CONTACT_EXIT;
+        AllocationSite site = {&frame->fn->module->source, span};
+        HeapStatus status = heap_physics_contact_signal(&vm->heap, args[0].value, ending, &contacts[ending],
+                                                        frame->id, site, result);
+        return check_heap(vm, frame, span, status);
+    }
+    if (id == NATIVE_PHYSICS_ONE_WAY) {
+        PhysicsBody *body;
+        if (!check_heap(vm, frame, span, heap_get_physics_body(&vm->heap, args[0].value, &body))) {
+            return false;
+        }
+        Vec2 normal = args[1].bound ? args[1].value.as.vec2 : (Vec2){0, -1};
+        return physics_failure(vm, frame, id,
+                               physics_body_one_way(body, normal, !args[2].bound || args[2].value.as.boolean));
+    }
+    if (id == NATIVE_PHYSICS_MOVE_AND_SLIDE) {
+        return native_physics_move(vm, frame, args, result);
+    }
+    if (id >= NATIVE_AUDIO_START && id <= NATIVE_AUDIO_RENDER) {
+        return native_audio(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_INPUT_KEY_DOWN && id <= NATIVE_INPUT_TOUCH_CHANGES) {
+        return native_input(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_ANIMATION_CREATE && id <= NATIVE_ANIMATION_FINISHED) {
+        return native_animation(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
+        return native_tween(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_OBJECTS) {
+        return native_tilemap(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_COST) {
+        return native_pathfinding(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_PARTICLES_CREATE && id <= NATIVE_PARTICLES_TRAIL) {
+        return native_particles(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_UI_PANEL && id <= NATIVE_UI_ACTIVATE) {
+        return native_ui(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_SCENE_ADD && id <= NATIVE_SCENE_TRANSITION) {
+        return native_scene(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_XPACK_MOUNT && id <= NATIVE_XPACK_ADD_SCENE) {
+        return native_xpack(vm, frame, id, args, result);
+    }
+#ifdef BLIT_ENABLE_LOCALE
+    if (id >= NATIVE_LOCALE_LOAD && id <= NATIVE_LOCALE_UNBIND) {
+        return native_locale(vm, frame, id, args, result);
+    }
+#endif
+    if (id >= NATIVE_NET_SERVER && id <= NATIVE_NET_REJECTED) {
+        return native_net(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_TCP_LISTEN && id <= NATIVE_SOCKET_PEER) {
+        return native_socket(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_HTTP_START && id <= NATIVE_WS_CLOSE) {
+        return native_web(vm, frame, id, args, result);
+    }
+    switch (id) {
+    case NATIVE_TEST_RUN: return register_test(vm, frame, args);
+    case NATIVE_JSON_PARSE: {
+        Text text = value_string_text(args[0].value);
+        AllocationSite site = {&frame->fn->module->source, span};
+        size_t offset;
+        const char *failure = json_parse(&vm->heap, text, frame->id, site, result, &offset);
+        return !failure || vm_error(vm, frame, span, "BL5001", "json.parse at byte %zu: %s", offset, failure);
+    }
+    case NATIVE_JSON_ENCODE: {
+        const char *failure = json_encode(&vm->heap, args[0].value, result);
+        return !failure || vm_error(vm, frame, span, "BL5001", "json.encode: %s", failure);
+    }
+    case NATIVE_ASSERT:
+        if (!args[0].value.as.boolean) {
+            Value message = args[1].bound ? args[1].value :
+                                           value_string(text_from_cstr("assertion failed"));
+            return raise_string(vm, frame, message);
+        }
+        return true;
+    case NATIVE_VALUE_COUNT:
+        if (value_is_managed(args[0].value)) {
+            size_t count;
+            if (!check_heap(vm, frame, span, heap_count(&vm->heap, args[0].value, &count))) {
+                return false;
+            }
+            *result = value_integer((int64_t)count);
+            return true;
+        }
+        if (value_type(args[0].value) == TYPE_STRING) {
+            const char *failure = string_count(args[0].value, result);
+            return !failure || runtime_error(vm, frame, failure);
+        }
+        return runtime_error(vm, frame, "count requires a collection or string");
+    case NATIVE_GET: return index_value(vm, frame, args[0].value, args[1].value, result);
+    case NATIVE_SET: return set_index(vm, frame, args[0].value, args[1].value, args[2].value);
+    case NATIVE_ADD:
+        return check_heap(vm, frame, span, heap_array_add(&vm->heap, args[0].value, args[1].value,
+                                                         !args[2].bound || args[2].value.as.boolean));
+    case NATIVE_REMOVE: return native_remove(vm, frame, args, result);
+    case NATIVE_CLEAR:
+        return check_heap(vm, frame, span, heap_clear(&vm->heap, args[0].value));
+    case NATIVE_FREE:
+        if (!check_heap(vm, frame, span, heap_free(&vm->heap, args[0].value))) {
+            return false;
+        }
+        if (vm->ui.editing && !heap_ui_node(&vm->heap, vm->ui.focused)) {
+            const char *failure = update_ui_ime(vm);
+            if (failure) {
+                return runtime_error(vm, frame, failure);
+            }
+        }
+        return true;
+    case NATIVE_FIND:
+        if (!check_heap(vm, frame, span, heap_find(&vm->heap, args[0].value, args[1].value, result))) {
+            return false;
+        }
+        value_retain(*result);
+        return true;
+    case NATIVE_COPY:
+        return check_heap(vm, frame, span, heap_copy(&vm->heap, args[0].value,
+            args[1].bound && args[1].value.as.boolean, frame->id,
+            (AllocationSite){&frame->fn->module->source, span}, result));
+    case NATIVE_TYPE: {
+        Type type;
+        if (!check_heap(vm, frame, span, heap_value_type(&vm->heap, args[0].value, &type))) {
+            return false;
+        }
+        *result = value_string(text_from_cstr(types_name(&vm->heap.types, type)));
+        return true;
+    }
+    case NATIVE_CONVERT: {
+        const char *failure = value_convert(args[0].value, value_string_text(args[1].value), result);
+        return !failure || runtime_error(vm, frame, failure);
+    }
+    case NATIVE_CREATE: return native_create(vm, frame, args, result);
+    case NATIVE_COLOR:
+        *result = value_color(args[0].value.as.byte, args[1].value.as.byte, args[2].value.as.byte,
+                              args[3].bound ? args[3].value.as.byte : UINT8_MAX);
+        return true;
+    case NATIVE_VEC2: case NATIVE_RECT: {
+        double coordinates[4];
+        size_t count = id == NATIVE_VEC2 ? 2 : 4;
+        for (size_t i = 0; i < count; ++i) {
+            Value cast;
+            const char *failure = value_coerce(args[i].value, TYPE_FLOAT, &cast);
+            if (failure) {
+                return runtime_error(vm, frame, failure);
+            }
+            coordinates[i] = cast.as.decimal;
+        }
+        if (id == NATIVE_VEC2) {
+            *result = value_vec2(coordinates[0], coordinates[1]);
+        } else {
+            if (coordinates[2] < 0.0 || coordinates[3] < 0.0) {
+                return runtime_error(vm, frame, "rectangle dimensions must be nonnegative");
+            }
+            *result = (Value){VALUE_RECT, {.rect = {
+                coordinates[0], coordinates[1], coordinates[2], coordinates[3]}}};
+        }
+        return true;
+    }
+    case NATIVE_TIME_FRAME:
+        return awaited ? schedule_frame(vm, frame) :
+                         runtime_error(vm, frame, "time.frame requires await");
+    case NATIVE_TIME_WAIT: {
+        if (!awaited) {
+            return runtime_error(vm, frame, "time.wait requires await");
+        }
+        Value decimal;
+        if (value_coerce(args[0].value, TYPE_FLOAT, &decimal) || decimal.as.decimal < 0.0) {
+            return runtime_error(vm, frame, "wait requires a nonnegative duration in seconds");
+        }
+        uint64_t duration;
+        if (!game_clock_duration(decimal.as.decimal, &duration)) {
+            return runtime_error(vm, frame, "wait duration is outside the scheduler clock range");
+        }
+        bool scaled = duration && (!args[1].bound || !args[1].value.as.boolean);
+        return schedule_wait(vm, frame, duration ? duration : 1, scaled);
+    }
+    default: return runtime_error(vm, frame, "invalid native function");
+    }
+}
+
+static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
+                           CallSite site, uint32_t destination, const Value *captured, bool awaited,
+                           RandomState *generator)
+{
+    if (vm->options->crash_report) {
+        crash_report_context(&caller->fn->module->source, active_span(caller), caller->fn->name,
+                             natives[native_id].name);
+    }
+    Value result = {.kind = VALUE_VOID};
+    if (native_id == NATIVE_PRINT) {
+        if (!native_print(vm, caller, site, captured)) {
+            return false;
+        }
+    } else {
+        const Native *native = &natives[native_id];
+        Slot local[16];
+        Slot *args = native->parameter_count <= sizeof local / sizeof *local ?
+            memset(local, 0, native->parameter_count * sizeof *local) :
+            calloc(native->parameter_count, sizeof *args);
+        if (!args) {
+            return vm_error(vm, caller, active_span(caller), "BL0001", "cannot allocate native arguments");
+        }
+        bool ok = bind_arguments(vm, caller, site, native->parameters, native->minimum_arguments,
+                                 native->parameter_count, args, false, captured) &&
+            execute_fixed_native(vm, caller, (NativeId)native_id, args, &result, awaited, generator);
+        for (uint32_t i = 0; i < native->parameter_count; ++i) {
+            value_release(args[i].value);
+        }
+        if (args != local) {
+            free(args);
+        }
+        if (!ok) {
+            return false;
+        }
+    }
+    if (vm->fiber->dialog) {
+        vm->fiber->dialog_destination = destination;
+        return true;
+    }
+    heap_root_scope(&vm->heap, result, active_scope(vm)->id);
+    if (destination != NO_INDEX) {
+        write_value(vm, caller, destination, result);
+    }
+    value_release(result);
+    return true;
+}
+
+static bool execute_native(Vm *vm, const Frame *caller, uint32_t native_id,
+                           CallSite site, uint32_t destination, const Value *captured, bool awaited,
+                           RandomState *generator)
+{
+    Profiler *profile = vm->options->profile;
+    if (!profile) {
+        return execute_native_body(vm, caller, native_id, site, destination, captured, awaited, generator);
+    }
+    uint64_t begin = 0;
+    bool timed = profiler_cpu(profile, &begin);
+    bool ok = execute_native_body(vm, caller, native_id, site, destination, captured, awaited, generator);
+    profiler_native(profile, native_id, begin, timed);
+    return ok;
+}
+
+static bool native_result(Vm *vm, NativeId native, bool ok)
+{
+    if (!ok && vm->fiber->diag.code && !vm->fiber->diag.native_operation.data) {
+        vm->fiber->diag.native_operation = native == NATIVE_PRINT ? text_from_cstr("print") : natives[native].name;
+    }
+    return ok;
+}
+
+static bool invoke_function(Vm *vm, Frame caller, Value value, const Function *fn, CallSite site,
+                            uint32_t destination, const Value *captured)
+{
+    Frame origin = caller;
+    uint64_t scene = value_script_scene(value);
+    if (scene && (!origin.scene || origin.scene->id != scene)) {
+        origin.scene = find_scene(vm, scene);
+        if (!origin.scene) {
+            return runtime_error(vm, &caller, "function belongs to a removed scene");
+        }
+    }
+    if (!push_frame(vm, fn, destination, &origin)) {
+        return false;
+    }
+    Frame *callee = &vm->fiber->frames.data[vm->fiber->frames.count - 1];
+    value_retain(value);
+    callee->self = value;
+    Slot *parameters = fn->parameter_count ? vm->fiber->registers + callee->base : NULL;
+    if (!bind_arguments(vm, &caller, site, fn->parameters,
+                        fn->parameter_count, fn->parameter_count, parameters, true, captured)) {
+        pop_frame(vm, true);
+        return false;
+    }
+    return true;
+}
+
+static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t destination,
+                   const Value *captured, bool awaited)
+{
+    if (vm->heap.debug) {
+        vm->heap.current_site = (AllocationSite){&caller.fn->module->source, active_span(&caller)};
+    }
+    if (awaited && vm->cleanup_depth) {
+        return runtime_error(vm, &caller, "deferred code cannot await");
+    }
+    if (value.kind == VALUE_NATIVE) {
+        NativeId native = (NativeId)value.as.function;
+        return native_result(vm, native,
+                             execute_native(vm, &caller, native, site, destination, captured, awaited, NULL));
+    }
+    if (value.kind == VALUE_RANDOM_METHOD) {
+        RandomState *state = heap_generator(&vm->heap, value.as.random_method.handle);
+        if (!state) {
+            return runtime_error(vm, &caller, "random generator was destroyed");
+        }
+        NativeId native = (NativeId)value.as.random_method.native;
+        return native_result(vm, native,
+                             execute_native(vm, &caller, native, site, destination, captured, awaited, state));
+    }
+    if (value.kind == VALUE_SIGNAL_METHOD) {
+        return invoke_signal(vm, caller, value.as.signal_method, site, destination, captured);
+    }
+    if (value.kind == VALUE_VECTOR_METHOD) {
+        static const ParameterInfo dot = {.name = {"other", 5}, .type = TYPE_VEC2};
+        static const ParameterInfo rotated = {.name = {"angle", 5}, .type = TYPE_NUMBER};
+        BoundVectorMethod method = value.as.vector_method;
+        const ParameterInfo *parameter = method.method == VECTOR_DOT ? &dot :
+                                         method.method == VECTOR_ROTATED ? &rotated : NULL;
+        uint32_t count = parameter ? 1 : 0;
+        Slot argument = {0};
+        if (!bind_arguments(vm, &caller, site, parameter, count, count, &argument, true, captured)) {
+            return false;
+        }
+        Value result;
+        const char *failure = vector_method(method, argument.value, &result);
+        if (failure) {
+            return runtime_error(vm, &caller, failure);
+        }
+        if (destination != NO_INDEX) {
+            write_value(vm, &caller, destination, result);
+        }
+        return true;
+    }
+    if (value.kind != VALUE_FN && value.kind != VALUE_CLOSURE) {
+        return vm_error(vm, &caller, active_span(&caller), "BL5001", "expected fn, got %s",
+                        type_name(value_type(value)));
+    }
+    uint32_t function = value_script_function(value);
+    const Function *fn = vm->program->functions.data[function];
+    if (fn->may_await && !awaited && !vm->cleanup_depth) {
+        return spawn_function(vm, caller, value, fn, site, destination, captured);
+    }
+    return invoke_function(vm, caller, value, fn, site, destination, captured);
+}
+
+static void wake_signal_waiter(Fiber *fiber, ObjectHandle signal, uint64_t when)
+{
+    if (fiber && fiber->waiting && object_handle_equal(fiber->wait_signal, signal)) {
+        fiber->wait_signal = (ObjectHandle){0};
+        fiber->wake = when;
+        fiber->scaled_wait = false;
+    }
+}
+
+static bool wake_signal_waiters(Vm *vm, const Frame *frame, ObjectHandle signal)
+{
+    uint64_t now;
+    if (!scheduler_now(vm, &now)) {
+        return runtime_error(vm, frame, "cannot read scheduler clock");
+    }
+    uint64_t when = now == UINT64_MAX ? now : now + 1;
+    wake_signal_waiter(vm->foreground, signal, when);
+    for (size_t i = 0; i < vm->pending.count; ++i) {
+        wake_signal_waiter(vm->pending.data[i], signal, when);
+    }
+    return true;
+}
+
+static bool dispatch_signal(Vm *vm, Frame caller, ObjectHandle handle, SignalState *signal,
+                            CallSite site, const Value *captured)
+{
+    if (vm->dispatch_depth >= 256) {
+        return runtime_error(vm, &caller, "signal emission depth exceeds 256");
+    }
+    uint32_t count = signal->definition->count;
+    Slot local_slots[8] = {0};
+    Value local_values[8];
+    CallArgument local_arguments[8] = {0};
+    Slot *slots = count <= 8 ? local_slots : calloc(count, sizeof *slots);
+    Value *values = count <= 8 ? local_values : calloc(count, sizeof *values);
+    CallArgument *arguments = count <= 8 ? local_arguments : calloc(count, sizeof *arguments);
+    bool ok = slots && values && arguments;
+    if (!ok) {
+        vm_error(vm, &caller, active_span(&caller), "BL0001", "cannot allocate signal arguments");
+    }
+    if (ok) {
+        ok = bind_arguments(vm, &caller, site, signal->definition->parameters, count, count,
+                            slots, true, captured) && wake_signal_waiters(vm, &caller, handle);
+    }
+    if (ok) {
+        for (uint32_t i = 0; i < count; ++i) {
+            values[i] = slots[i].value;
+            arguments[i].span = active_span(&caller);
+        }
+        CallSite ordered = {arguments, count};
+        size_t limit = signal_begin(signal);
+        ++vm->dispatch_depth;
+        for (size_t i = 0; ok && i < limit && (!vm->exit_requested || vm->cleanup_depth); ++i) {
+            SignalState *current = heap_signal(&vm->heap, handle);
+            if (!current) {
+                break;
+            }
+            SignalListener entry = current->listeners[i];
+            Value listener = entry.callback;
+            if (listener.kind == VALUE_VOID) {
+                continue;
+            }
+            Frame dispatch = caller;
+            dispatch.scene = find_scene(vm, entry.scene);
+            if (entry.scene && (!dispatch.scene || dispatch.scene->retiring ||
+                                !dispatch.scene->active || (dispatch.scene->entered && !dispatch.scene->was_active))) {
+                continue;
+            }
+            value_retain(listener);
+            size_t frames = vm->fiber->frames.count;
+            size_t scopes = vm->fiber->scopes.count;
+            ok = invoke(vm, dispatch, listener, ordered, NO_INDEX, count ? values : NULL, false) &&
+                 execute_guarded(vm, frames, scopes, false);
+            if (!ok) {
+                save_trace(vm);
+                while (vm->fiber->frames.count > frames) {
+                    pop_frame(vm, true);
+                }
+            }
+            value_release(listener);
+        }
+        --vm->dispatch_depth;
+        SignalState *current = heap_signal(&vm->heap, handle);
+        if (current) {
+            signal_end(current);
+        }
+    }
+    if (slots) {
+        for (uint32_t i = 0; i < count; ++i) {
+            value_release(slots[i].value);
+        }
+    }
+    if (count > 8) {
+        free(slots);
+        free(values);
+        free(arguments);
+    }
+    return ok;
+}
+
+static bool track_scene_signal(Scene *scene, ObjectHandle signal)
+{
+    for (size_t i = 0; i < scene->connection_count; ++i) {
+        if (object_handle_equal(scene->connections[i], signal)) {
+            return true;
+        }
+    }
+    if (!reserve(&scene->connections, &scene->connection_capacity, scene->connection_count + 1,
+                 sizeof *scene->connections)) {
+        return false;
+    }
+    scene->connections[scene->connection_count++] = signal;
+    return true;
+}
+
+static bool invoke_signal(Vm *vm, Frame caller, BoundSignalMethod method, CallSite site,
+                          uint32_t destination, const Value *captured)
+{
+    SignalState *state = heap_signal(&vm->heap, method.handle);
+    if (!state) {
+        return runtime_error(vm, &caller, "signal was destroyed");
+    }
+    bool ok;
+    if (method.method == SIGNAL_EMIT) {
+        if (state->definition == &timer_finished) {
+            return runtime_error(vm, &caller, "timer.finished is emitted by the scheduler");
+        }
+        for (size_t i = 0; i < sizeof network_notices / sizeof *network_notices; ++i) {
+            if (state->definition == &network_notices[i]) {
+                return runtime_error(vm, &caller, "network signals are emitted by net.poll");
+            }
+        }
+        ok = dispatch_signal(vm, caller, method.handle, state, site, captured);
+    } else {
+        static const ParameterInfo parameter = {.name = {"listener", 8}, .type = TYPE_FN};
+        Slot argument = {0};
+        ok = bind_arguments(vm, &caller, site, &parameter, 1, 1, &argument, true, captured);
+        if (ok) {
+            uint64_t bound_scene = value_script_scene(argument.value);
+            Scene *owner = bound_scene ? find_scene(vm, bound_scene) : caller.scene;
+            uint64_t id = owner ? owner->id : 0;
+            if (method.method == SIGNAL_CONNECT) {
+                if (bound_scene && !owner) {
+                    ok = runtime_error(vm, &caller, "listener belongs to a removed scene");
+                } else if ((owner && !track_scene_signal(owner, method.handle)) ||
+                           !signal_connect(state, argument.value, id)) {
+                    ok = vm_error(vm, &caller, active_span(&caller), "BL0001", "cannot connect signal listener");
+                }
+            } else {
+                signal_disconnect(state, argument.value, id);
+            }
+        }
+        value_release(argument.value);
+    }
+    if (ok && destination != NO_INDEX) {
+        write_value(vm, &caller, destination, (Value){.kind = VALUE_VOID});
+    }
+    return ok;
+}
+
+static Cell *frame_capture(const Frame *frame, uint32_t index)
+{
+    if (frame->self.kind != VALUE_CLOSURE || index >= frame->self.as.closure->count) {
+        return NULL;
+    }
+    return frame->self.as.closure->cells[index];
+}
+
+static Cell *open_capture(Vm *vm, const Frame *frame, CaptureInfo capture)
+{
+    if (capture.enclosing_capture) {
+        return frame_capture(frame, capture.index);
+    }
+    Slot *slot = get_register(vm, frame, capture.index);
+    if (!slot->cell) {
+        uint64_t scope_id = slot->scope ? slot->scope : active_scope(vm)->id;
+        Type type = slot->bound ? slot->type : capture.type;
+        if (type == TYPE_INFER) {
+            type = TYPE_ANY;
+        }
+        RootLocation location = {.frame = frame->id, .slot = capture.index, .scope = scope_id};
+        Cell *cell = cell_create(slot->value, type, location);
+        if (!cell) {
+            return NULL;
+        }
+        for (size_t i = vm->fiber->scopes.count; i > frame->scope_base; --i) {
+            Scope *scope = &vm->fiber->scopes.data[i - 1];
+            if (scope->id == scope_id) {
+                scope->cells = true;
+                break;
+            }
+        }
+        value_release(slot->value);
+        slot->value = (Value){.kind = VALUE_VOID};
+        slot->cell = cell;
+    }
+    return slot->cell;
+}
+
+static bool execute_closure(Vm *vm, const Frame *frame, Instruction ins)
+{
+    const Function *function = vm->program->functions.data[ins.b];
+    Closure *closure = closure_create(ins.b, function->captures.count);
+    if (!closure) {
+        return vm_error(vm, frame, active_span(frame), "BL0001", "cannot allocate closure");
+    }
+    closure->scene = frame->scene ? frame->scene->id : 0;
+    for (uint32_t i = 0; i < closure->count; ++i) {
+        Cell *cell = open_capture(vm, frame, function->captures.data[i]);
+        if (!cell) {
+            closure_release(closure);
+            return vm_error(vm, frame, active_span(frame), "BL0001", "cannot allocate closure capture");
+        }
+        cell_retain(cell);
+        closure->cells[i] = cell;
+    }
+    write_value(vm, frame, ins.a, (Value){VALUE_CLOSURE, {.closure = closure}});
+    closure_release(closure);
+    return true;
+}
+
+static bool execute_return(Vm *vm, Frame frame, Instruction ins)
+{
+    Value value = ins.a == NO_INDEX ? (Value){.kind = VALUE_VOID} : read_value(vm, &frame, ins.a);
+    Value result = value;
+    if (!frame.fn->implicit_result) {
+        const char *failure = heap_coerce(&vm->heap, value, frame.fn->result, &result);
+        if (failure) {
+            return vm_error(vm, &frame, active_span(&frame), "BL5001", "return expected %s, got %s: %s",
+                            types_name(&vm->heap.types, frame.fn->result),
+                            type_name(value_type(value)), failure);
+        }
+    }
+    value_retain(result);
+    while (vm->fiber->scopes.count > frame.scope_base) {
+        if (!pop_scope(vm, frame, false)) {
+            value_release(result);
+            return false;
+        }
+    }
+    if (vm->fiber->frames.count > 1) {
+        const Frame *caller = &vm->fiber->frames.data[vm->fiber->frames.count - 2];
+        if (!check_heap(vm, &frame, active_span(&frame),
+                        heap_return(&vm->heap, frame.id, caller->id, result, &result))) {
+            value_release(result);
+            return false;
+        }
+        heap_root_scope(&vm->heap, result, active_scope(vm)->id);
+        if (frame.destination != NO_INDEX) {
+            write_value(vm, caller, frame.destination, result);
+        }
+    } else {
+        value_retain(result);
+        value_release(vm->fiber->result);
+        vm->fiber->result = result;
+        vm->fiber->result_frame = frame.id;
+    }
+    value_release(result);
+    pop_frame(vm, false);
+    return true;
+}
+
+static bool execute_range_start(Vm *vm, Frame *frame, Instruction ins)
+{
+    RangeSite range = frame->fn->ranges.data[ins.a];
+    int64_t start, stop, step;
+    if (!value_as_integer(read_value(vm, frame, range.first), &start) ||
+        !value_as_integer(read_value(vm, frame, range.stop), &stop)) {
+        return runtime_error(vm, frame, "range bounds must be exact signed integers");
+    }
+    if (!value_as_integer(read_value(vm, frame, range.step), &step) || step <= 0) {
+        return runtime_error(vm, frame, "range step must be a positive signed integer");
+    }
+    if (start >= stop) {
+        frame->ip = ins.b;
+    }
+    int64_t index = start < stop && range.reverse ? stop - 1 : start;
+    write_value(vm, frame, range.index, value_integer(index));
+    write_value(vm, frame, range.first, (Value){VALUE_INT, {.integer = start}});
+    write_value(vm, frame, range.stop, (Value){VALUE_INT, {.integer = stop}});
+    write_value(vm, frame, range.step, (Value){VALUE_INT, {.integer = step}});
+    return true;
+}
+
+static bool execute_range_advance(Vm *vm, Frame *frame, Instruction ins)
+{
+    RangeSite range = frame->fn->ranges.data[ins.a];
+    int64_t index, first, stop, step;
+    if (!value_as_integer(read_value(vm, frame, range.index), &index) ||
+        !value_as_integer(read_value(vm, frame, range.first), &first) ||
+        !value_as_integer(read_value(vm, frame, range.stop), &stop) ||
+        !value_as_integer(read_value(vm, frame, range.step), &step) ||
+        step <= 0 || index < first || index >= stop) {
+        return runtime_error(vm, frame, "invalid range iterator state");
+    }
+    uint64_t distance = range.reverse ? (uint64_t)index - (uint64_t)first :
+                                        (uint64_t)stop - (uint64_t)index;
+    bool has_next = range.reverse ? (uint64_t)step <= distance : (uint64_t)step < distance;
+    if (has_next) {
+        write_value(vm, frame, range.index, value_integer(range.reverse ? index - step : index + step));
+        frame->ip = ins.b;
+    }
+    return true;
+}
+
+static bool execute_interpolation(Vm *vm, const Frame *frame, Instruction ins)
+{
+    StringBuilder builder = {0};
+    for (uint32_t i = 0; i < ins.c; ++i) {
+        Value value = read_value(vm, frame, ins.b + i);
+        if (value.kind == VALUE_VOID || value.kind == VALUE_PENDING) {
+            string_builder_destroy(&builder);
+            return runtime_error(vm, frame, value.kind == VALUE_PENDING ?
+                                 "await a function to use its suspended result" : "cannot interpolate void");
+        }
+        if (!check_heap(vm, frame, active_span(frame), heap_check(&vm->heap, value))) {
+            string_builder_destroy(&builder);
+            return false;
+        }
+        char buffer[VALUE_FORMAT_CAPACITY];
+        Text text = value_format(value, buffer);
+        if (!text.data || !string_builder_append(&builder, text)) {
+            string_builder_destroy(&builder);
+            return vm_error(vm, frame, active_span(frame), "BL0001", "cannot allocate interpolated string");
+        }
+    }
+    Value result = string_builder_finish(&builder);
+    write_value(vm, frame, ins.a, result);
+    value_release(result);
+    return true;
+}
+
+static bool make_array(Vm *vm, const Frame *frame, Type element, size_t length, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    if (!check_heap(vm, frame, span, heap_make_array(&vm->heap, element, length, frame->id, site, result))) {
+        return false;
+    }
+    heap_root_scope(&vm->heap, *result, active_scope(vm)->id);
+    return true;
+}
+
+static bool execute_array(Vm *vm, const Frame *frame, Instruction ins)
+{
+    ArraySite site = frame->fn->arrays.data[ins.c];
+    Type element = site.element;
+    if (element == TYPE_INFER) {
+        for (uint32_t i = 0; i < site.count; ++i) {
+            Value value = read_value(vm, frame, ins.b + i);
+            Type type;
+            if (!check_heap(vm, frame, active_span(frame), heap_value_type(&vm->heap, value, &type))) {
+                return false;
+            }
+            if (type == TYPE_VOID) {
+                return runtime_error(vm, frame, "cannot store void in an array");
+            }
+            if (type_is_number(type)) {
+                type = TYPE_NUMBER;
+            }
+            if (element == TYPE_INFER) {
+                element = type;
+            } else if (element != type) {
+                element = TYPE_ANY;
+                break;
+            }
+        }
+        if (element == TYPE_INFER) {
+            element = TYPE_ANY;
+        }
+    }
+    for (uint32_t i = 0; i < site.count; ++i) {
+        Value value = read_value(vm, frame, ins.b + i);
+        Value cast;
+        const char *failure = heap_coerce(&vm->heap, value, element, &cast);
+        if (failure) {
+            return runtime_error(vm, frame, failure);
+        }
+    }
+    Value array;
+    if (!make_array(vm, frame, element, 0, &array)) {
+        return false;
+    }
+    if (!check_heap(vm, frame, active_span(frame), heap_array_reserve(&vm->heap, array, site.count))) {
+        heap_free(&vm->heap, array);
+        return false;
+    }
+    for (uint32_t i = 0; i < site.count; ++i) {
+        Value value = read_value(vm, frame, ins.b + i);
+        if (!check_heap(vm, frame, active_span(frame), heap_array_add(&vm->heap, array, value, true))) {
+            heap_free(&vm->heap, array);
+            return false;
+        }
+    }
+    write_value(vm, frame, ins.a, array);
+    return true;
+}
+
+static bool execute_dictionary(Vm *vm, const Frame *frame, Instruction ins)
+{
+    DictSite metadata = frame->fn->dictionaries.data[ins.c];
+    Type key = types_key(&vm->heap.types, metadata.type);
+    Type element = types_element(&vm->heap.types, metadata.type);
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    if (types_shape(&vm->heap.types, metadata.type)) {
+        Value local[16];
+        Value *fields = metadata.count <= sizeof local / sizeof *local ? local :
+            malloc((size_t)metadata.count * sizeof *fields);
+        if (!fields) {
+            return vm_error(vm, frame, span, "BL0001", "cannot allocate constructor operands");
+        }
+        for (uint32_t i = 0; i < metadata.count; ++i) {
+            fields[i] = read_value(vm, frame, ins.b + i);
+        }
+        Value result;
+        HeapStatus status = heap_make_record(&vm->heap, metadata.type, fields, metadata.count,
+                                              frame->id, site, &result);
+        if (fields != local) {
+            free(fields);
+        }
+        if (!check_heap(vm, frame, span, status)) {
+            return false;
+        }
+        heap_root_scope(&vm->heap, result, active_scope(vm)->id);
+        write_value(vm, frame, ins.a, result);
+        return true;
+    }
+    for (uint32_t i = 0; i < metadata.count; ++i) {
+        Value value = read_value(vm, frame, ins.b + i);
+        Value cast;
+        const char *failure = heap_coerce(&vm->heap, value, element, &cast);
+        if (failure) {
+            return runtime_error(vm, frame, failure);
+        }
+        Type field = metadata.fields[i].type;
+        if (field == TYPE_INFER) {
+            if (!check_heap(vm, frame, span, heap_value_type(&vm->heap, cast, &field))) {
+                return false;
+            }
+        } else {
+            failure = heap_coerce(&vm->heap, cast, field, &cast);
+            if (!failure) {
+                failure = heap_coerce(&vm->heap, cast, element, &cast);
+            }
+            if (failure) {
+                return runtime_error(vm, frame, failure);
+            }
+        }
+    }
+    Value dictionary;
+    if (!check_heap(vm, frame, span, heap_make_dict(&vm->heap, key, element, metadata.type != TYPE_DICT,
+                                                     frame->id, site, &dictionary))) {
+        return false;
+    }
+    heap_root_scope(&vm->heap, dictionary, active_scope(vm)->id);
+    if (!check_heap(vm, frame, span, heap_dict_reserve(&vm->heap, dictionary, metadata.count))) {
+        heap_free(&vm->heap, dictionary);
+        return false;
+    }
+    for (uint32_t i = 0; i < metadata.count; ++i) {
+        Value value = read_value(vm, frame, ins.b + i);
+        Value field_key = value_string(metadata.fields[i].name);
+        if (!check_heap(vm, frame, span, heap_dict_set(&vm->heap, dictionary, field_key,
+                                                      value, metadata.fields[i].type))) {
+            heap_free(&vm->heap, dictionary);
+            return false;
+        }
+    }
+    write_value(vm, frame, ins.a, dictionary);
+    return true;
+}
+
+static bool execute_iteration(Vm *vm, Frame *frame, Instruction ins)
+{
+    IterationSite site = frame->fn->iterations.data[ins.a];
+    Iteration *iterator = &vm->fiber->iterations[frame->iteration_base + ins.a];
+    Span span = active_span(frame);
+    if (ins.op == OP_ITER_BEGIN) {
+        if (iterator->active) {
+            return runtime_error(vm, frame, "iterator is already active");
+        }
+        Value source = read_value(vm, frame, site.collection);
+        Scope *scope = active_scope(vm);
+        *iterator = (Iteration){.active = true, .scope = scope->id};
+        ++scope->iterators;
+        if (value_is_managed(source)) {
+            return check_heap(vm, frame, span, heap_iterator_open(&vm->heap, source, &iterator->token));
+        }
+        if (site.index != NO_INDEX || !value_as_integer(source, &iterator->stop)) {
+            return runtime_error(vm, frame, site.index != NO_INDEX ?
+                "two loop bindings require a collection" : "iteration requires a collection or exact integer");
+        }
+        return true;
+    }
+    if (!iterator->active) {
+        return runtime_error(vm, frame, "iterator is inactive");
+    }
+    if (ins.op == OP_ITER_END) {
+        Scope *scope = active_scope(vm);
+        if (scope->id != iterator->scope) {
+            return runtime_error(vm, frame, "iterator is outside its scope");
+        }
+        if (iterator->token && !check_heap(vm, frame, span, heap_iterator_close(&vm->heap, iterator->token))) {
+            return false;
+        }
+        --scope->iterators;
+        *iterator = (Iteration){0};
+        return true;
+    }
+    Value key = {.kind = VALUE_NIL};
+    Value value = key;
+    bool available;
+    if (iterator->token) {
+        if (!check_heap(vm, frame, span, heap_iterator_next(&vm->heap, iterator->token,
+                                                           &available, &key, &value))) {
+            return false;
+        }
+    } else {
+        available = iterator->next < iterator->stop;
+        if (available) {
+            value = value_integer(iterator->next++);
+        }
+    }
+    write_value(vm, frame, site.value, value);
+    if (site.index != NO_INDEX) {
+        write_value(vm, frame, site.index, key);
+    }
+    if (!available) {
+        frame->ip = ins.b;
+    }
+    return true;
+}
+
+static bool register_defer(Vm *vm, const Frame *frame, Instruction ins)
+{
+    bool block = ins.op == OP_DEFER_BLOCK;
+    CallSite site = block ? (CallSite){0} : frame->fn->calls.data[ins.b];
+    Value callable = block ? (Value){.kind = VALUE_VOID} : read_value(vm, frame, ins.a);
+    if (!block && value_type(callable) != TYPE_FN) {
+        return runtime_error(vm, frame, "defer requires a function");
+    }
+    if (site.count > SIZE_MAX - vm->fiber->captures.count) {
+        return vm_error(vm, frame, active_span(frame), "BL0001", "deferred capture size overflow");
+    }
+    Deferred entry = {.callable = callable, .capture_base = vm->fiber->captures.count,
+                      .operand = block ? ins.a : ins.b, .origin = frame->ip, .block = block};
+    if (!reserve(&vm->fiber->captures.data, &vm->fiber->captures.capacity, vm->fiber->captures.count + site.count,
+                 sizeof *vm->fiber->captures.data) || !VECTOR_PUSH(&vm->fiber->defers, entry)) {
+        return vm_error(vm, frame, active_span(frame), "BL0001", "out of memory");
+    }
+    value_retain(callable);
+    for (uint32_t i = 0; i < site.count; ++i) {
+        Value value = read_value(vm, frame, site.arguments[i].reg);
+        value_retain(value);
+        vm->fiber->captures.data[vm->fiber->captures.count++] = value;
+    }
+    return true;
+}
+
+static bool debug_checkpoint(Vm *vm, bool idle)
+{
+    const VmDebugger *debugger = vm->options->debugger;
+    if (debugger && !vm->cleanup_depth && !debugger->checkpoint(debugger->context, vm, idle)) {
+        vm->exit_requested = true;
+        return false;
+    }
+    return true;
+}
+
+static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
+{
+    while (vm->fiber->frames.count > minimum_frames && !vm->fiber->waiting &&
+           (!vm->exit_requested || vm->cleanup_depth)) {
+        if (vm->options->debugger && !debug_checkpoint(vm, false)) {
+            break;
+        }
+        if (vm->options->profile) {
+            profile_switch(vm, vm->fiber, vm->fiber->frames.count);
+        }
+        Frame *frame = &vm->fiber->frames.data[vm->fiber->frames.count - 1];
+        Instruction ins = frame->fn->instructions.data[frame->ip++];
+        Span span = active_span(frame);
+        if (vm->options->crash_report) {
+            crash_report_context(&frame->fn->module->source, span, frame->fn->name, (Text){0});
+        }
+        if (vm->heap.debug) {
+            vm->heap.current_site = (AllocationSite){&frame->fn->module->source, span};
+        }
+        Value result;
+        const char *failure;
+        switch ((Opcode)ins.op) {
+        case OP_CONST:
+            write_value(vm, frame, ins.a, vm->program->constants.data[ins.b]);
+            break;
+        case OP_MOVE:
+            write_value(vm, frame, ins.a, read_value(vm, frame, ins.b));
+            break;
+        case OP_FUNCTION: {
+            const Function *fn = vm->program->functions.data[ins.b];
+            uint64_t scene = frame->scene && frame->scene->module == fn->module ? frame->scene->id : 0;
+            write_value(vm, frame, ins.a, value_scene_function(ins.b, scene));
+            break;
+        }
+        case OP_NATIVE:
+            write_value(vm, frame, ins.a, (Value){VALUE_NATIVE, {.function = ins.b}});
+            break;
+        case OP_GET_GLOBAL: {
+            uint64_t owner;
+            Slot slot = *global_slot(vm, frame, ins.b, &owner);
+            if (!slot.bound) {
+                Text name = vm->program->globals.data[ins.b]->name;
+                return vm_error(vm, frame, span, "BL5001", "global '%.*s' used before initialization",
+                                (int)name.length, name.data);
+            }
+            if (!check_heap(vm, frame, span, heap_check(&vm->heap, slot.value))) {
+                return false;
+            }
+            write_value(vm, frame, ins.a, slot.value);
+            break;
+        }
+        case OP_INIT_GLOBAL: case OP_SET_GLOBAL: {
+            const Symbol *symbol = vm->program->globals.data[ins.a];
+            uint64_t owner;
+            Slot *slot = global_slot(vm, frame, ins.a, &owner);
+            bool init = ins.op == OP_INIT_GLOBAL;
+            if (init == slot->bound || (!init && symbol->constant)) {
+                return runtime_error(vm, frame, init ? "global is already initialized" :
+                                     "cannot write an uninitialized or constant global");
+            }
+            Type type = init ? symbol->type : slot->type;
+            RootLocation root = {.frame = owner, .slot = ins.a};
+            if (!initialize_slot(vm, frame, span, slot, type, read_value(vm, frame, ins.b), &root)) {
+                return false;
+            }
+            break;
+        }
+        case OP_BIND: case OP_SET_LOCAL: {
+            Slot *slot = get_register(vm, frame, ins.a);
+            Value incoming = read_value(vm, frame, ins.b);
+            if (slot->cell && ins.op == OP_SET_LOCAL) {
+                if (!store_cell(vm, frame, span, slot->cell, incoming)) {
+                    return false;
+                }
+                break;
+            }
+            if (slot->cell) {
+                value_retain(incoming);
+                release_slot(slot);
+                *slot = (Slot){.value = incoming};
+            }
+            if (ins.op == OP_SET_LOCAL && !slot->bound) {
+                return runtime_error(vm, frame, "cannot write an unbound local");
+            }
+            Type type = ins.op == OP_BIND ? (Type)ins.c : slot->type;
+            RootLocation root = {.frame = frame->id, .slot = ins.a,
+                                 .scope = ins.op == OP_BIND ? active_scope(vm)->id : slot->scope};
+            if (!initialize_slot(vm, frame, span, slot, type, incoming, &root)) {
+                return false;
+            }
+            break;
+        }
+        case OP_UNARY:
+            failure = value_unary((TokenKind)ins.operation, read_value(vm, frame, ins.b), &result);
+            if (failure) {
+                return runtime_error(vm, frame, failure);
+            }
+            write_value(vm, frame, ins.a, result);
+            break;
+        case OP_BINARY: case OP_BINARY_INT: {
+            Value left = read_value(vm, frame, ins.b);
+            Value right = read_value(vm, frame, ins.c);
+            if (!check_heap(vm, frame, span, heap_check(&vm->heap, left)) ||
+                !check_heap(vm, frame, span, heap_check(&vm->heap, right))) {
+                return false;
+            }
+            TokenKind op = (TokenKind)ins.operation;
+            failure = ins.op == OP_BINARY_INT ? value_binary_int(op, left, right, &result) :
+                                               value_binary(op, left, right, &result);
+            if (failure) {
+                return runtime_error(vm, frame, failure);
+            }
+            write_value(vm, frame, ins.a, result);
+            break;
+        }
+        case OP_INTERPOLATE:
+            if (!execute_interpolation(vm, frame, ins)) {
+                return false;
+            }
+            break;
+        case OP_INDEX:
+            if (!index_value(vm, frame, read_value(vm, frame, ins.b), read_value(vm, frame, ins.c),
+                             &result)) {
+                return false;
+            }
+            write_value(vm, frame, ins.a, result);
+            value_release(result);
+            break;
+        case OP_SET_INDEX:
+            if (!set_index(vm, frame, read_value(vm, frame, ins.a), read_value(vm, frame, ins.b),
+                           read_value(vm, frame, ins.c))) {
+                return false;
+            }
+            break;
+        case OP_WRITE_PATH:
+            if (!write_path(vm, frame, frame->fn->writes.data[ins.a], read_value(vm, frame, ins.b))) {
+                return false;
+            }
+            break;
+        case OP_RECORD_GET:
+            if (!check_heap(vm, frame, span, heap_record_get(&vm->heap, read_value(vm, frame, ins.b),
+                                                             ins.c, &result))) {
+                return false;
+            }
+            write_value(vm, frame, ins.a, result);
+            break;
+        case OP_RECORD_SET:
+            if (!check_heap(vm, frame, span, heap_record_set(&vm->heap, read_value(vm, frame, ins.a),
+                                                             ins.b, read_value(vm, frame, ins.c)))) {
+                return false;
+            }
+            break;
+        case OP_ARRAY:
+            if (!execute_array(vm, frame, ins)) {
+                return false;
+            }
+            break;
+        case OP_DICT:
+            if (!execute_dictionary(vm, frame, ins)) {
+                return false;
+            }
+            break;
+        case OP_NEW_ARRAY: {
+            size_t count;
+            if (!array_index(read_value(vm, frame, ins.b), &count)) {
+                return runtime_error(vm, frame, "packed array size must be a nonnegative exact integer");
+            }
+            if (!make_array(vm, frame, (Type)ins.c, count, &result)) {
+                return false;
+            }
+            write_value(vm, frame, ins.a, result);
+            break;
+        }
+        case OP_BOOL: case OP_JUMP_FALSE: case OP_JUMP_TRUE: {
+            Value value = read_value(vm, frame, ins.a);
+            if (value.kind != VALUE_BOOL) {
+                return vm_error(vm, frame, span, "BL5001", "expected bool, got %s",
+                                type_name(value_type(value)));
+            }
+            if ((ins.op == OP_JUMP_FALSE && !value.as.boolean) ||
+                (ins.op == OP_JUMP_TRUE && value.as.boolean)) {
+                frame->ip = ins.b;
+            }
+            break;
+        }
+        case OP_JUMP:
+            frame->ip = ins.a;
+            break;
+        case OP_JUMP_UNWIND: {
+            Frame origin = *frame;
+            size_t count = frame->scope_base + 1 + ins.b;
+            if (count > vm->fiber->scopes.count) {
+                return runtime_error(vm, frame, "jump enters an inactive lexical scope");
+            }
+            while (vm->fiber->scopes.count > count) {
+                if (!pop_scope(vm, origin, false)) {
+                    return false;
+                }
+            }
+            vm->fiber->frames.data[vm->fiber->frames.count - 1].ip = ins.a;
+            break;
+        }
+        case OP_SCOPE_ENTER:
+            if (!push_scope(vm, frame)) {
+                return false;
+            }
+            break;
+        case OP_SCOPE_EXIT:
+            if (vm->fiber->scopes.count <= frame->scope_base + 1) {
+                return runtime_error(vm, frame, "cannot leave the function's root scope");
+            }
+            if (!pop_scope(vm, *frame, false)) {
+                return false;
+            }
+            break;
+        case OP_TRY: {
+            Scope *scope = active_scope(vm);
+            if (scope->catches || vm->fiber->scopes.count <= frame->scope_base + 1) {
+                return runtime_error(vm, frame, "invalid protected scope");
+            }
+            scope->catches = true;
+            scope->handler = ins.b;
+            scope->destination = ins.a;
+            break;
+        }
+        case OP_THROW:
+            return raise_string(vm, frame, read_value(vm, frame, ins.a));
+        case OP_DEFER_CALL: case OP_DEFER_BLOCK:
+            if (!register_defer(vm, frame, ins)) {
+                return false;
+            }
+            break;
+        case OP_DEFER_END:
+            return (block && vm->fiber->frames.count == minimum_frames + 1) ||
+                runtime_error(vm, frame, "unexpected end of deferred block");
+        case OP_CLOSURE:
+            if (!execute_closure(vm, frame, ins)) {
+                return false;
+            }
+            break;
+        case OP_GET_CAPTURE: case OP_SET_CAPTURE: {
+            Cell *cell = frame_capture(frame, ins.op == OP_GET_CAPTURE ? ins.b : ins.a);
+            if (!cell) {
+                return runtime_error(vm, frame, "invalid closure capture");
+            }
+            if (ins.op == OP_GET_CAPTURE) {
+                if (!check_heap(vm, frame, span, heap_check(&vm->heap, cell->value))) {
+                    return false;
+                }
+                write_value(vm, frame, ins.a, heap_borrow(cell->value));
+            } else if (!store_cell(vm, frame, span, cell, read_value(vm, frame, ins.b))) {
+                return false;
+            }
+            break;
+        }
+        case OP_SELF:
+            write_value(vm, frame, ins.a, frame->self);
+            break;
+        case OP_SIGNAL: {
+            AllocationSite site = {&frame->fn->module->source, span};
+            const SignalInfo *definition = &frame->fn->signals.data[ins.b];
+            if (!check_heap(vm, frame, span,
+                            heap_make_signal(&vm->heap, definition, frame->id, site, &result))) {
+                return false;
+            }
+            heap_root_scope(&vm->heap, result, active_scope(vm)->id);
+            write_value(vm, frame, ins.a, result);
+            break;
+        }
+        case OP_CALL: case OP_AWAIT_CALL:
+            if (!invoke(vm, *frame, read_value(vm, frame, ins.b), frame->fn->calls.data[ins.c],
+                        ins.a, NULL, ins.op == OP_AWAIT_CALL)) {
+                return false;
+            }
+            break;
+        case OP_AWAIT: {
+            Value value = read_value(vm, frame, ins.a);
+            if (vm->cleanup_depth) {
+                return runtime_error(vm, frame, "deferred code cannot await");
+            }
+            if (value.kind == VALUE_BOOL) {
+                if (!value.as.boolean) {
+                    if (!schedule_frame(vm, frame)) {
+                        return false;
+                    }
+                    frame->ip = ins.b;
+                }
+            } else if (value.kind == VALUE_NATIVE && value.as.function == NATIVE_TIME_FRAME) {
+                if (!schedule_frame(vm, frame)) {
+                    return false;
+                }
+            } else if (value.kind == VALUE_SIGNAL) {
+                if (!heap_signal(&vm->heap, value.as.object.handle)) {
+                    return runtime_error(vm, frame, "signal was destroyed");
+                }
+                vm->fiber->waiting = true;
+                vm->fiber->scaled_wait = false;
+                vm->fiber->wait_signal = value.as.object.handle;
+                vm->fiber->wake = UINT64_MAX;
+            } else {
+                return runtime_error(vm, frame, "await requires a signal, time.frame or a boolean condition");
+            }
+            write_value(vm, frame, ins.a, (Value){.kind = VALUE_VOID});
+            break;
+        }
+        case OP_RETURN:
+            if (block && vm->fiber->frames.count == minimum_frames + 1) {
+                return runtime_error(vm, frame, "return inside deferred block");
+            }
+            if (!execute_return(vm, *frame, ins)) {
+                return false;
+            }
+            break;
+        case OP_RANGE_START:
+            if (!execute_range_start(vm, frame, ins)) {
+                return false;
+            }
+            break;
+        case OP_RANGE_ADVANCE:
+            if (!execute_range_advance(vm, frame, ins)) {
+                return false;
+            }
+            break;
+        case OP_ITER_BEGIN: case OP_ITER_NEXT: case OP_ITER_END:
+            if (!execute_iteration(vm, frame, ins)) {
+                return false;
+            }
+            break;
+        default:
+            return runtime_error(vm, frame, "invalid opcode");
+        }
+    }
+    return true;
+}
+
+static bool recover_error(Vm *vm, size_t floor)
+{
+    if (!vm->fiber->diag.code || strcmp(vm->fiber->diag.code, "BL0001") == 0) {
+        return false;
+    }
+    size_t count = vm->fiber->scopes.count;
+    while (count > floor && !vm->fiber->scopes.data[count - 1].catches) {
+        --count;
+    }
+    if (count <= floor) {
+        return false;
+    }
+    Scope catcher = vm->fiber->scopes.data[count - 1];
+    Value message = vm->fiber->exception;
+    if (message.kind == VALUE_VOID) {
+        StringBuilder builder = {0};
+        if (!string_builder_append(&builder, text_from_cstr(vm->fiber->diag.message))) {
+            return false;
+        }
+        message = string_builder_finish(&builder);
+    }
+    vm->fiber->exception = (Value){.kind = VALUE_VOID};
+    while (vm->fiber->frames.data[vm->fiber->frames.count - 1].scope_base >= count) {
+        pop_frame(vm, true);
+    }
+    Frame frame = vm->fiber->frames.data[vm->fiber->frames.count - 1];
+    while (vm->fiber->scopes.count >= count) {
+        pop_scope(vm, frame, true);
+    }
+    vm->fiber->frames.data[vm->fiber->frames.count - 1].ip = catcher.handler;
+    write_value(vm, &frame, catcher.destination, message);
+    value_release(message);
+    restore_failure(vm, (Failure){0});
+    return true;
+}
+
+static bool execute_guarded(Vm *vm, size_t minimum_frames, size_t catch_floor, bool block)
+{
+    const Profiler *profile = vm->options->profile;
+    Fiber *previous = profile ? vm->profile_fiber : NULL;
+    size_t previous_depth = previous ? vm->profile_depth : 0;
+    uint64_t previous_id = previous_depth && previous_depth <= previous->frames.count ?
+                           previous->frames.data[previous_depth - 1].id : 0;
+    bool ok = true;
+    while (!execute_until_failure(vm, minimum_frames, block)) {
+        save_trace(vm);
+        if (!recover_error(vm, catch_floor)) {
+            const VmDebugger *debugger = vm->options->debugger;
+            if (debugger && debugger->failure) {
+                debugger->failure(debugger->context, vm, &vm->fiber->diag);
+            }
+            ok = false;
+            break;
+        }
+    }
+    if (profile) {
+        bool live = previous_id && previous_depth <= previous->frames.count &&
+                    previous->frames.data[previous_depth - 1].id == previous_id;
+        profile_switch(vm, live ? previous : NULL, live ? previous_depth : 0);
+    }
+    return ok;
+}
+
+static void run_deferred(Vm *vm, Frame frame, Deferred deferred)
+{
+    size_t frames = vm->fiber->frames.count;
+    size_t scopes = vm->fiber->scopes.count;
+    bool was_waiting = vm->fiber->waiting;
+    vm->fiber->waiting = false;
+    ++vm->cleanup_depth;
+    if (deferred.block) {
+        vm->fiber->frames.data[frames - 1].ip = deferred.operand;
+        execute_guarded(vm, frames - 1, scopes, true);
+    } else {
+        vm->fiber->frames.data[frames - 1].ip = deferred.origin;
+        Frame caller = frame;
+        caller.ip = deferred.origin;
+        CallSite site = frame.fn->calls.data[deferred.operand];
+        const Value *captured = site.count ? vm->fiber->captures.data + deferred.capture_base : NULL;
+        if (invoke(vm, caller, deferred.callable, site, NO_INDEX, captured, false)) {
+            execute_guarded(vm, frames, scopes, false);
+        } else {
+            save_trace(vm);
+        }
+    }
+    while (vm->fiber->frames.count > frames) {
+        pop_frame(vm, true);
+    }
+    while (vm->fiber->scopes.count > scopes) {
+        pop_scope(vm, frame, true);
+    }
+    vm->fiber->frames.data[frames - 1].ip = frame.ip;
+    while (vm->fiber->captures.count > deferred.capture_base) {
+        value_release(vm->fiber->captures.data[--vm->fiber->captures.count]);
+    }
+    value_release(deferred.callable);
+    --vm->cleanup_depth;
+    vm->fiber->waiting = was_waiting;
+}
+
+static Failure dispose_fiber(Vm *vm, Fiber *fiber)
+{
+    vm->fiber = fiber;
+    dialog_destroy(fiber->dialog);
+    fiber->dialog = NULL;
+    while (fiber->frames.count) {
+        pop_frame(vm, true);
+    }
+    Failure failure = take_failure(vm);
+    for (size_t i = 0; i < fiber->captures.count; ++i) {
+        value_release(fiber->captures.data[i]);
+    }
+    value_release(fiber->result);
+    free(fiber->registers);
+    free(fiber->iterations);
+    free(fiber->scopes.data);
+    free(fiber->frames.data);
+    free(fiber->profile_calls);
+    free(fiber->defers.data);
+    free(fiber->captures.data);
+    free(fiber->origin.data);
+    *fiber = (Fiber){0};
+    return failure;
+}
+
+static void discard_failure(Failure failure)
+{
+    value_release(failure.exception);
+    free(failure.trace.data);
+}
+
+typedef enum {
+    MODULE_WAITING, MODULE_INITIALIZING, MODULE_READY, MODULE_FAILED,
+} ModuleState;
+
+enum { SCENE_LIMIT = 4096, SCENE_BOUNDARY_LIMIT = SCENE_LIMIT * 2 };
+
+static bool scene_diagnostic(Vm *vm, const Frame *frame, const Diagnostic *diagnostic)
+{
+    if (diagnostic->source) {
+        size_t line, column;
+        source_location(diagnostic->source, diagnostic->span.start, &line, &column);
+        return vm_error(vm, frame, active_span(frame), "BL5001", "scene.add: %s:%zu:%zu [%s] %s",
+                        diagnostic->source->path, line, column, diagnostic->code, diagnostic->message);
+    }
+    return vm_error(vm, frame, active_span(frame), "BL5001", "scene.add: %s", diagnostic->message);
+}
+
+static void bind_module_functions(Vm *vm, const Module *module, Scene *scene)
+{
+    for (uint32_t i = 0; i < module->global_count; ++i) {
+        uint32_t index = module->global_first + i;
+        const Symbol *symbol = vm->program->globals.data[index];
+        if (symbol->function != NO_INDEX) {
+            Slot *slot = scene ? &scene->globals[i] : &vm->globals[index];
+            *slot = (Slot){.value = value_scene_function(symbol->function, scene ? scene->id : 0),
+                           .type = TYPE_FN, .bound = true};
+        }
+    }
+}
+
+static bool install_scene_code(Vm *vm, Program *stage, const Frame *caller)
+{
+    if (!stage->root) {
+        return true;
+    }
+    size_t globals = vm->program->globals.count;
+    size_t modules = vm->program->order.count;
+    if (!reserve(&vm->globals, &vm->globals_capacity, stage->globals.count, sizeof *vm->globals) ||
+        !reserve(&vm->module_states, &vm->module_capacity, stage->order.count, sizeof *vm->module_states) ||
+        !types_clone(&vm->heap.types, &stage->types)) {
+        return vm_error(vm, caller, active_span(caller), "BL0001", "cannot install scene code");
+    }
+    if (stage->globals.count > globals) {
+        memset(vm->globals + globals, 0, (stage->globals.count - globals) * sizeof *vm->globals);
+    }
+    memset(vm->module_states + modules, 0, (stage->order.count - modules) * sizeof *vm->module_states);
+    program_commit_extension(&vm->scene_program, stage);
+    vm->program = &vm->scene_program;
+    for (size_t i = modules; i < vm->program->order.count; ++i) {
+        bind_module_functions(vm, vm->program->order.data[i], NULL);
+    }
+    return true;
+}
+
+static bool scene_available(Vm *vm, const Frame *frame)
+{
+    if (vm->scene_shutdown) {
+        return runtime_error(vm, frame, "scene.add: scene shutdown has started");
+    }
+    if (vm->scene_count >= SCENE_LIMIT || vm->last_frame == UINT64_MAX) {
+        return runtime_error(vm, frame, "scene.add: scene identity or capacity limit reached");
+    }
+    return true;
+}
+
+static bool scene_attach(Vm *vm, const Frame *frame, const Slot *args, const Scene *previous,
+                         Module *module, Program *stage, Value *result)
+{
+    const Program *code = stage->root ? stage : vm->program;
+    Diagnostic diagnostic = {0};
+    const Symbol *callbacks[SCENE_CALLBACK_COUNT] = {0};
+    if (!program_scene_callbacks(code, module, callbacks, &diagnostic)) {
+        return scene_diagnostic(vm, frame, &diagnostic);
+    }
+    bool ok;
+    Scene *scene = calloc(1, sizeof *scene);
+    if (scene && module->global_count) {
+        scene->globals = calloc(module->global_count, sizeof *scene->globals);
+    }
+    if (!scene || (module->global_count && !scene->globals) ||
+        !reserve(&vm->scenes, &vm->scene_capacity, vm->scene_count + 1, sizeof *vm->scenes)) {
+        vm_error(vm, frame, active_span(frame), "BL0001", "cannot allocate scene instance");
+        ok = false;
+    } else {
+        ok = install_scene_code(vm, stage, frame);
+    }
+    if (!ok) {
+        if (scene) {
+            free(scene->globals);
+            free(scene);
+        }
+        return false;
+    }
+    scene->module = module;
+    memcpy(scene->callbacks, callbacks, sizeof callbacks);
+    scene->id = ++vm->last_frame;
+    scene->layer = args[1].bound ? args[1].value.as.integer : previous ? previous->layer : 0;
+    scene->active = args[2].bound ? args[2].value.as.boolean : !previous || previous->active;
+    scene->visible = args[3].bound ? args[3].value.as.boolean : !previous || previous->visible;
+    scene->input_enabled = args[4].bound ? args[4].value.as.boolean : !previous || previous->input_enabled;
+    bind_module_functions(vm, module, scene);
+    vm->scenes[vm->scene_count++] = scene;
+    vm->scene_sort = true;
+    *result = (Value){VALUE_SCENE, {.scene = scene->id}};
+    return true;
+}
+
+static bool xpack_add_scene(Vm *vm, const Frame *frame, int64_t id, const Slot *args,
+                            const Scene *previous, Value *result)
+{
+    XPack *pack = xpack_find(&vm->xpacks, id);
+    if (!pack) {
+        return runtime_error(vm, frame, "unknown XPack mount id");
+    }
+    if (!pack->allow_scripts) {
+        return runtime_error(vm, frame, "XPack scripts require explicit permission at mount");
+    }
+    Text path = value_string_text(args[0].value);
+    if (pack->module_count) {
+        Module *module = xpack_module(vm->program, pack->first_module, pack->module_count, path);
+        Program stage = {0};
+        return module ? scene_attach(vm, frame, args, previous, module, &stage, result) :
+                        runtime_error(vm, frame, "scene is absent from the XPack");
+    }
+    Program expansion = {0}, stage = {0};
+    Diagnostic diagnostic = {0};
+    bool ok = xpack_image(pack, vm->program->root, &expansion, &diagnostic);
+    size_t first = vm->program->order.count, count = expansion.order.count;
+    Module *module = ok ? xpack_module(&expansion, 0, count, path) : NULL;
+    if (ok && !module) {
+        diagnostic_set(&diagnostic, NULL, (Span){0}, "BL4101", "scene is absent from the XPack");
+        ok = false;
+    }
+    if (ok) {
+        ok = program_link_pack(&stage, vm->program, &vm->heap.types, &expansion, id, &diagnostic);
+    }
+    if (!ok) {
+        scene_diagnostic(vm, frame, &diagnostic);
+    } else {
+        ok = scene_attach(vm, frame, args, previous, module, &stage, result);
+    }
+    if (ok) {
+        pack->first_module = first;
+        pack->module_count = count;
+    }
+    program_destroy(&stage);
+    program_destroy(&expansion);
+    return ok;
+}
+
+static bool scene_add(Vm *vm, const Frame *frame, const Slot *args, const Scene *previous, Value *result)
+{
+    if (!scene_available(vm, frame)) {
+        return false;
+    }
+    if (frame->fn->module->pack) {
+        return xpack_add_scene(vm, frame, frame->fn->module->pack, args, previous, result);
+    }
+    Program stage = {0};
+    Module *module = NULL;
+    Diagnostic diagnostic = {0};
+    Text path = value_string_text(args[0].value);
+    bool ok;
+    if (!vm->program->from_image && vm->options->source_scene_loader) {
+        ok = vm->options->source_scene_loader(&stage, vm->program, &vm->heap.types, path, &module, &diagnostic);
+    } else {
+        module = program_compiled_scene(vm->program, path, &diagnostic);
+        ok = module != NULL;
+    }
+    if (!ok) {
+        scene_diagnostic(vm, frame, &diagnostic);
+    } else {
+        ok = scene_attach(vm, frame, args, previous, module, &stage, result);
+    }
+    program_destroy(&stage);
+    return ok;
+}
+
+static bool native_xpack(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (operation == NATIVE_XPACK_ADD_SCENE) {
+        return scene_available(vm, frame) &&
+               xpack_add_scene(vm, frame, args[0].value.as.integer, args + 1, NULL, result);
+    }
+    if (operation == NATIVE_XPACK_UNMOUNT) {
+        const char *error = xpack_unmount(&vm->xpacks, &vm->vfs, args[0].value.as.integer);
+        return !error || runtime_error(vm, frame, error);
+    }
+    uint8_t *key;
+    if (!native_archive_key(vm, frame, &args[3], &key)) {
+        return false;
+    }
+    char *path = NULL;
+    const char *error = path_project(vm->program->root, value_string_text(args[0].value), &path);
+    if (error) {
+        return runtime_error(vm, frame, error);
+    }
+    int64_t id;
+    error = xpack_mount(&vm->xpacks, &vm->vfs, vm->program, vm->options->base_archive, path, key,
+                        args[1].bound && args[1].value.as.boolean,
+                        args[2].bound && args[2].value.as.boolean, &id);
+    free(path);
+    if (error) {
+        return runtime_error(vm, frame, error);
+    }
+    *result = value_integer(id);
+    return true;
+}
+
+static bool run_scene_code(Vm *vm, Frame caller, Scene *scene, uint32_t index, bool delta, double seconds)
+{
+    const Function *fn = vm->program->functions.data[index];
+    if (fn->may_await) {
+        return runtime_error(vm, &caller, "scene initializer cannot await");
+    }
+    Fiber *origin = vm->fiber;
+    Fiber callback = {0};
+    if (origin->waiting) {
+        record_fiber_origin(&callback, origin);
+        vm->fiber = &callback;
+    }
+    size_t frames = vm->fiber->frames.count;
+    size_t scopes = vm->fiber->scopes.count;
+    CallArgument argument = {.span = active_span(&caller)};
+    CallSite site = {.arguments = &argument, .count = delta ? 1 : 0};
+    Value dt = {.kind = VALUE_FLOAT, .as.decimal = seconds};
+    caller.scene = scene;
+    Value callable = value_scene_function(index, scene ? scene->id : 0);
+    bool ok = invoke_function(vm, caller, callable, fn, site, NO_INDEX, delta ? &dt : NULL) &&
+              execute_guarded(vm, frames, scopes, false);
+    if (!ok) {
+        save_trace(vm);
+        while (vm->fiber->frames.count > frames) {
+            pop_frame(vm, true);
+        }
+    }
+    if (vm->fiber != origin) {
+        Failure failure = dispose_fiber(vm, &callback);
+        vm->fiber = origin;
+        ok = ok && !failure.diag.code;
+        restore_failure(vm, failure);
+    }
+    return ok;
+}
+
+static bool call_scene(Vm *vm, Frame caller, Scene *scene, size_t role, double seconds)
+{
+    const Symbol *callback = scene->callbacks[role];
+    return !callback || run_scene_code(vm, caller, scene, callback->function,
+                                      role == LIFECYCLE_UPDATE || role == LIFECYCLE_FIXED_UPDATE, seconds);
+}
+
+static bool initialize_shared_module(Vm *vm, Frame caller, const Module *module)
+{
+    size_t index = module->order_index;
+    ModuleState state = (ModuleState)vm->module_states[index];
+    if (state == MODULE_READY) {
+        return true;
+    }
+    if (state != MODULE_WAITING) {
+        return vm_error(vm, &caller, active_span(&caller), "BL5001", "scene dependency '%s' %s",
+                        module->source.path, state == MODULE_FAILED ? "failed initialization" : "is still initializing");
+    }
+    vm->module_states[index] = MODULE_INITIALIZING;
+    bool ok = true;
+    for (const Import *import = module->imports; ok && import; import = import->next) {
+        if (import->module) {
+            ok = initialize_shared_module(vm, caller, import->module);
+        }
+    }
+    if (ok) {
+        size_t pending = vm->pending.count;
+        ok = run_scene_code(vm, caller, NULL, module->initializer, false, 0);
+        if (!ok || vm->exit_requested) {
+            Fiber *origin = vm->fiber;
+            Failure first = take_failure(vm);
+            while (vm->pending.count > pending) {
+                Fiber *task = vm->pending.data[--vm->pending.count];
+                Failure cleanup = dispose_fiber(vm, task);
+                if (first.diag.code || !cleanup.diag.code) {
+                    discard_failure(cleanup);
+                } else {
+                    discard_failure(first);
+                    first = cleanup;
+                }
+                free(task);
+            }
+            vm->fiber = origin;
+            restore_failure(vm, first);
+            heap_unwind_globals(&vm->heap, module->global_first, module->global_count);
+            for (uint32_t i = 0; i < module->global_count; ++i) {
+                release_slot(&vm->globals[module->global_first + i]);
+            }
+        }
+    }
+    vm->module_states[index] = ok && !vm->exit_requested ? MODULE_READY : MODULE_FAILED;
+    return ok;
+}
+
+static bool enter_scene(Vm *vm, Frame caller, Scene *scene)
+{
+    for (const Import *import = scene->module->imports; import; import = import->next) {
+        if (import->module && !initialize_shared_module(vm, caller, import->module)) {
+            return false;
+        }
+    }
+    if (!run_scene_code(vm, caller, scene, scene->module->initializer, false, 0)) {
+        return false;
+    }
+    scene->entered = !vm->exit_requested;
+    scene->was_active = scene->active;
+    return !scene->entered || call_scene(vm, caller, scene, LIFECYCLE_ENTER, 0);
+}
+
+static bool fiber_uses_scene(const Fiber *fiber, const Scene *scene)
+{
+    for (size_t i = 0; i < fiber->frames.count; ++i) {
+        if (fiber->frames.data[i].scene == scene) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void keep_scene_failure(Failure *first, Failure next)
+{
+    if (!first->diag.code && next.diag.code) {
+        discard_failure(*first);
+        *first = next;
+    } else {
+        discard_failure(next);
+    }
+}
+
+static void cancel_scene_tasks(Vm *vm, const Scene *scene)
+{
+    Fiber *origin = vm->fiber;
+    Failure first = take_failure(vm);
+    for (size_t i = 0; i < vm->pending.count; ++i) {
+        Fiber *task = vm->pending.data[i];
+        if (task && fiber_uses_scene(task, scene)) {
+            vm->pending.data[i] = NULL;
+            keep_scene_failure(&first, dispose_fiber(vm, task));
+            free(task);
+        }
+    }
+    size_t remaining = 0;
+    for (size_t i = 0; i < vm->pending.count; ++i) {
+        if (vm->pending.data[i]) {
+            vm->pending.data[remaining++] = vm->pending.data[i];
+        }
+    }
+    vm->pending.count = remaining;
+    vm->fiber = origin;
+    restore_failure(vm, first);
+}
+
+static void retire_scene(Vm *vm, Frame caller, Scene *scene)
+{
+    Failure first = take_failure(vm);
+    if (scene->entered) {
+        ++vm->cleanup_depth;
+        call_scene(vm, caller, scene, LIFECYCLE_EXIT, 0);
+        --vm->cleanup_depth;
+        keep_scene_failure(&first, take_failure(vm));
+    }
+    for (size_t i = 0; i < scene->connection_count; ++i) {
+        SignalState *signal = heap_signal(&vm->heap, scene->connections[i]);
+        if (signal) {
+            signal_disconnect_scene(signal, scene->id);
+        }
+    }
+    heap_unwind(&vm->heap, scene->id);
+    for (size_t i = 0; i < scene->module->global_count; ++i) {
+        release_slot(&scene->globals[i]);
+    }
+    free(scene->globals);
+    free(scene->connections);
+    free(scene);
+    restore_failure(vm, first);
+}
+
+static int compare_layers(const void *a, const void *b)
+{
+    const Scene *first = *(Scene *const *)a;
+    const Scene *second = *(Scene *const *)b;
+    if (first->layer != second->layer) {
+        return first->layer < second->layer ? -1 : 1;
+    }
+    return first->id < second->id ? -1 : first->id > second->id;
+}
+
+static void sort_scene_layers(Vm *vm)
+{
+    if (vm->scene_sort && vm->scene_count > 1) {
+        qsort(vm->scenes, vm->scene_count, sizeof *vm->scenes, compare_layers);
+    }
+    vm->scene_sort = false;
+}
+
+static bool flush_scenes(Vm *vm, Frame caller)
+{
+    if (!vm->scene_count || vm->scene_dispatch || vm->dispatch_depth || vm->fiber != vm->foreground ||
+        caller.scene) {
+        return true;
+    }
+    vm->scene_dispatch = true;
+    bool ok = true, changed = true;
+    size_t changes = 0;
+    while (ok && changed && !vm->exit_requested) {
+        changed = false;
+        sort_scene_layers(vm);
+        size_t count = vm->scene_count;
+        for (size_t i = 0; ok && i < count && !vm->exit_requested; ++i) {
+            Scene *scene = vm->scenes[i];
+            if (scene->retiring) {
+                if (fiber_uses_scene(vm->foreground, scene)) {
+                    continue;
+                }
+                cancel_scene_tasks(vm, scene);
+                if (heap_root_iterating(&vm->heap, scene->id)) {
+                    ok = !vm->fiber->diag.code;
+                    continue;
+                }
+                vm->scenes[i] = NULL;
+                retire_scene(vm, caller, scene);
+                ok = !vm->fiber->diag.code;
+            } else if (!scene->entered) {
+                ok = enter_scene(vm, caller, scene);
+                if (!ok) {
+                    scene->retiring = true;
+                }
+            } else if (scene->was_active != scene->active) {
+                scene->was_active = scene->active;
+                ok = call_scene(vm, caller, scene, scene->active ? SCENE_RESUME : SCENE_PAUSE, 0);
+            } else {
+                continue;
+            }
+            changed = true;
+            if (++changes == SCENE_BOUNDARY_LIMIT && ok) {
+                ok = runtime_error(vm, &caller, "scene changes exceeded the limit for one callback boundary");
+            }
+        }
+        size_t count_live = 0;
+        for (size_t i = 0; i < vm->scene_count; ++i) {
+            if (vm->scenes[i]) {
+                vm->scenes[count_live++] = vm->scenes[i];
+            }
+        }
+        vm->scene_count = count_live;
+    }
+    vm->scene_dispatch = false;
+    return ok;
+}
+
+static bool scene_phase(Vm *vm, Frame caller, Lifecycle role, double seconds)
+{
+    if (!vm->scene_count) {
+        return true;
+    }
+    if (!flush_scenes(vm, caller)) {
+        return false;
+    }
+    vm->scene_dispatch = true;
+    bool ok = true;
+    size_t count = vm->scene_count;
+    for (size_t i = 0; ok && i < count && !vm->exit_requested; ++i) {
+        Scene *scene = vm->scenes[i];
+        if (scene->entered && !scene->retiring && (role == LIFECYCLE_DRAW ? scene->visible : scene->active)) {
+            ok = call_scene(vm, caller, scene, role, seconds);
+        }
+    }
+    vm->scene_dispatch = false;
+    return ok && flush_scenes(vm, caller);
+}
+
+static bool scene_compose_custom(Vm *vm, Frame frame, const Slot *args, Rect bounds)
+{
+    Value effect = args[10].value;
+    if (effect.kind != VALUE_FN && effect.kind != VALUE_CLOSURE) {
+        return runtime_error(vm, &frame, "scene.transition: custom effect must be a Blit function");
+    }
+    const Function *fn = vm->program->functions.data[value_script_function(effect)];
+    if (fn->may_await || fn->parameter_count != 4 || (!fn->implicit_result && fn->result != TYPE_VOID)) {
+        return runtime_error(vm, &frame, "scene.transition: custom effect takes two canvases, progress and bounds");
+    }
+    CallArgument arguments[4] = {0};
+    for (size_t i = 0; i < sizeof arguments / sizeof *arguments; ++i) {
+        arguments[i].span = active_span(&frame);
+    }
+    Value values[] = {args[0].value, args[1].value, args[2].value, {VALUE_RECT, {.rect = bounds}}};
+    CallSite site = {arguments, sizeof arguments / sizeof *arguments};
+    size_t frames = vm->fiber->frames.count;
+    size_t scopes = vm->fiber->scopes.count;
+    bool ok = invoke_function(vm, frame, effect, fn, site, NO_INDEX, values) &&
+              execute_guarded(vm, frames, scopes, false);
+    if (!ok) {
+        save_trace(vm);
+        while (vm->fiber->frames.count > frames) {
+            pop_frame(vm, true);
+        }
+    }
+    return ok;
+}
+
+static bool scene_transition(Vm *vm, Frame frame, const Slot *args)
+{
+    static const char *const styles[] = {"crossfade", "fade", "circle", "wipe", "slide", "pixelate", "dissolve"};
+    static const char *const directions[] = {"left", "right", "up", "down"};
+    static const Vec2 axes[] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    TextureSource from = {0}, to = {0};
+    if (!texture_source(vm, &frame, args[0].value, &from) || !texture_source(vm, &frame, args[1].value, &to)) {
+        return false;
+    }
+    Vec2 size;
+    if (!graphics_target_size(vm->graphics, &size)) {
+        return runtime_error(vm, &frame, "scene.transition: no drawing target");
+    }
+    Rect bounds = args[4].bound ? args[4].value.as.rect : (Rect){0, 0, size.x, size.y};
+    double progress = args[2].value.as.decimal;
+    if (!(progress >= 0 && progress <= 1 && fabs(bounds.x) <= 1e9 && fabs(bounds.y) <= 1e9 &&
+          bounds.width > 0 && bounds.width <= 1e9 && bounds.height > 0 && bounds.height <= 1e9)) {
+        return runtime_error(vm, &frame, "scene.transition: progress needs 0..1 and bounds must be finite and positive in size");
+    }
+    if (graphics_target_is(vm->graphics, from.canvas) || graphics_target_is(vm->graphics, to.canvas)) {
+        return runtime_error(vm, &frame, "scene.transition: cannot sample the active drawing target");
+    }
+    size_t style = 0, direction = 0;
+    if (args[3].bound) {
+        Text name = value_string_text(args[3].value);
+        while (style < sizeof styles / sizeof *styles && !text_equal(name, text_from_cstr(styles[style]))) {
+            ++style;
+        }
+    }
+    if (args[5].bound) {
+        Text name = value_string_text(args[5].value);
+        while (direction < sizeof directions / sizeof *directions &&
+               !text_equal(name, text_from_cstr(directions[direction]))) {
+            ++direction;
+        }
+    }
+    double block = args[7].bound ? args[7].value.as.decimal : 24;
+    int64_t seed = args[8].bound ? args[8].value.as.integer : 0;
+    if (style == sizeof styles / sizeof *styles || direction == sizeof directions / sizeof *directions ||
+        !(block >= 1 && block <= 1024) || seed < 0 || seed > UINT32_MAX) {
+        return runtime_error(vm, &frame, "scene.transition: invalid style, direction, block size or seed");
+    }
+    bool linear = !args[9].bound || args[9].value.as.boolean;
+    TextureDraw options = {
+        .mode = TEXTURE_TRANSITION, .bounds = bounds, .tint = UINT32_MAX, .linear = linear, .map_linear = linear,
+        .parameters = {{(float)progress, (float)style, (float)axes[direction].x, (float)axes[direction].y},
+                       {(float)block, (float)((uint32_t)seed & UINT32_C(65535)), (float)((uint32_t)seed >> 16)}},
+    };
+    texture_color(args[6].bound ? args[6].value.as.color : UINT32_C(0x000000ff), options.parameters[2], true);
+    ObjectHandle camera = vm->active_camera;
+    vm->active_camera = (ObjectHandle){0};
+    const char *failure = graphics_set_camera(vm->graphics, NULL);
+    bool ok = true;
+    if (!failure) {
+        if (args[10].bound) {
+            ok = scene_compose_custom(vm, frame, args, bounds);
+        } else {
+            failure = graphics_draw_texture(vm->graphics, from, to, &options);
+        }
+    }
+    vm->active_camera = camera;
+    const char *restore = graphics_set_camera(vm->graphics, heap_camera(&vm->heap, camera));
+    if (!ok) {
+        return false;
+    }
+    failure = failure ? failure : restore;
+    return !failure || vm_error(vm, &frame, active_span(&frame), "BL5001", "scene.transition: %s", failure);
+}
+
+static bool native_scene(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    switch (operation) {
+    case NATIVE_SCENE_ADD: return scene_add(vm, frame, args, NULL, result);
+    case NATIVE_SCENE_REPLACE: {
+        Scene *previous = find_scene(vm, args[0].value.as.scene);
+        if (!previous || previous->retiring) {
+            return runtime_error(vm, frame, "scene.replace: scene instance has been removed");
+        }
+        if (!scene_add(vm, frame, args + 1, previous, result)) {
+            return false;
+        }
+        previous->retiring = true;
+        return true;
+    }
+    case NATIVE_SCENE_TRANSITION: return scene_transition(vm, *frame, args);
+    case NATIVE_SCENE_CURRENT:
+        *result = frame->scene ? (Value){VALUE_SCENE, {.scene = frame->scene->id}} : (Value){.kind = VALUE_NIL};
+        return true;
+    case NATIVE_SCENE_CLEAR:
+        for (size_t i = 0; i < vm->scene_count; ++i) {
+            if (vm->scenes[i]) {
+                vm->scenes[i]->retiring = true;
+            }
+        }
+        return true;
+    case NATIVE_SCENE_REMOVE: case NATIVE_SCENE_ALIVE: case NATIVE_SCENE_CONFIGURE: {
+        Scene *scene = find_scene(vm, args[0].value.as.scene);
+        bool alive = scene && !scene->retiring;
+        if (operation == NATIVE_SCENE_ALIVE || operation == NATIVE_SCENE_REMOVE) {
+            if (alive && operation == NATIVE_SCENE_REMOVE) {
+                scene->retiring = true;
+            }
+            *result = value_bool(alive);
+            return true;
+        }
+        if (!alive) {
+            return runtime_error(vm, frame, "scene.configure: scene instance has been removed");
+        }
+        if (args[1].bound && scene->layer != args[1].value.as.integer) {
+            scene->layer = args[1].value.as.integer;
+            vm->scene_sort = true;
+        }
+        if (args[2].bound) {
+            scene->active = args[2].value.as.boolean;
+        }
+        if (args[3].bound) {
+            scene->visible = args[3].value.as.boolean;
+        }
+        if (args[4].bound) {
+            scene->input_enabled = args[4].value.as.boolean;
+        }
+        return true;
+    }
+    case NATIVE_SCENE_FLUSH:
+        return flush_scenes(vm, *frame);
+    case NATIVE_SCENE_FIXED_UPDATE: case NATIVE_SCENE_UPDATE: case NATIVE_SCENE_DRAW: {
+        if (vm->automatic_frames || vm->scene_dispatch || frame->scene || vm->dispatch_depth ||
+            vm->fiber != vm->foreground) {
+            return runtime_error(vm, frame, "manual scene phases require the host's manual loop");
+        }
+        double seconds = operation == NATIVE_SCENE_DRAW ? 0 : args[0].value.as.decimal;
+        if (!(seconds >= 0 && isfinite(seconds))) {
+            return runtime_error(vm, frame, "scene phases need finite, nonnegative delta seconds");
+        }
+        Lifecycle role = operation == NATIVE_SCENE_DRAW ? LIFECYCLE_DRAW :
+                         operation == NATIVE_SCENE_UPDATE ? LIFECYCLE_UPDATE : LIFECYCLE_FIXED_UPDATE;
+        return scene_phase(vm, *frame, role, seconds);
+    }
+    default: return runtime_error(vm, frame, "invalid scene operation");
+    }
+}
+
+static void record_fiber_origin(Fiber *child, const Fiber *parent)
+{
+    size_t inner = parent->frames.count;
+    size_t outer = parent->origin.count;
+    if (outer + inner > MAX_CALL_DEPTH) {
+        outer = MAX_CALL_DEPTH - inner;
+    }
+    if (!outer && !inner) {
+        return;
+    }
+    child->origin.data = malloc((outer + inner) * sizeof *child->origin.data);
+    if (!child->origin.data) {
+        return;
+    }
+    if (outer) {
+        memcpy(child->origin.data, parent->origin.data + parent->origin.count - outer,
+               outer * sizeof *child->origin.data);
+    }
+    for (size_t i = 0; i < inner; ++i) {
+        child->origin.data[outer + i] = describe_frame(&parent->frames.data[i], true);
+    }
+    child->origin.count = outer + inner;
+}
+
+static bool spawn_function(Vm *vm, Frame caller, Value value, const Function *fn,
+                           CallSite site, uint32_t destination, const Value *captured)
+{
+    if (vm->startup_depth >= 256) {
+        return runtime_error(vm, &caller, "coroutine startup depth exceeds 256");
+    }
+    Value local[16];
+    Value *arguments = site.count <= sizeof local / sizeof *local ? local :
+        malloc((size_t)site.count * sizeof *arguments);
+    Fiber *child = calloc(1, sizeof *child);
+    if (!arguments || !child) {
+        if (arguments != local) {
+            free(arguments);
+        }
+        free(child);
+        return vm_error(vm, &caller, active_span(&caller), "BL0001", "cannot allocate coroutine");
+    }
+    for (uint32_t i = 0; i < site.count; ++i) {
+        arguments[i] = captured ? captured[i] : read_value(vm, &caller, site.arguments[i].reg);
+    }
+    Fiber *parent = vm->fiber;
+    record_fiber_origin(child, parent);
+    vm->fiber = child;
+    ++vm->startup_depth;
+    bool ok = invoke_function(vm, caller, value, fn, site, NO_INDEX, site.count ? arguments : NULL);
+    if (arguments != local) {
+        free(arguments);
+    }
+    if (ok) {
+        ok = execute_guarded(vm, 0, 0, false);
+    }
+    --vm->startup_depth;
+    if (!ok) {
+        save_trace(vm);
+        Failure failure = dispose_fiber(vm, child);
+        vm->fiber = parent;
+        restore_failure(vm, failure);
+        free(child);
+        return false;
+    }
+    if (vm->exit_requested) {
+        Failure failure = dispose_fiber(vm, child);
+        vm->fiber = parent;
+        free(child);
+        if (failure.diag.code) {
+            restore_failure(vm, failure);
+            return false;
+        }
+        discard_failure(failure);
+        return true;
+    }
+    if (child->waiting) {
+        if (!VECTOR_PUSH(&vm->pending, child)) {
+            discard_failure(dispose_fiber(vm, child));
+            free(child);
+            vm->fiber = parent;
+            return vm_error(vm, &caller, active_span(&caller), "BL0001", "cannot queue coroutine");
+        }
+        vm->fiber = parent;
+        if (destination != NO_INDEX) {
+            write_value(vm, &caller, destination, (Value){.kind = VALUE_PENDING});
+        }
+        return true;
+    }
+    vm->fiber = parent;
+    Value result;
+    ok = check_heap(vm, &caller, active_span(&caller),
+                    heap_return(&vm->heap, child->result_frame, caller.id, child->result, &result));
+    if (ok && destination != NO_INDEX) {
+        heap_root_scope(&vm->heap, result, active_scope(vm)->id);
+        write_value(vm, &caller, destination, result);
+    }
+    discard_failure(dispose_fiber(vm, child));
+    free(child);
+    vm->fiber = parent;
+    return ok;
+}
+
+static bool complete_dialog(Vm *vm, Fiber *fiber, uint64_t now)
+{
+    Text text = {0};
+    DialogReply reply = dialog_poll(fiber->dialog, &text);
+    if (reply == DIALOG_WAIT) {
+        fiber->wake = now <= UINT64_MAX - DIALOG_POLL_NANOSECONDS ? now + DIALOG_POLL_NANOSECONDS : UINT64_MAX;
+        return true;
+    }
+    fiber->waiting = false;
+    const Frame *frame = &fiber->frames.data[fiber->frames.count - 1];
+    Value result = {.kind = VALUE_NIL};
+    bool ok = true;
+    if (reply == DIALOG_ERROR) {
+        const char *name = natives[fiber->dialog_operation].name.data;
+        ok = vm_error(vm, frame, active_span(frame), "BL5001", "system.%s: %.*s", name, (int)text.length, text.data);
+    } else if (reply == DIALOG_PATH) {
+        ok = valid_utf8(text) ? owned_string(vm, frame, text, &result) :
+             runtime_error(vm, frame, "selected dialog path is not UTF-8");
+    } else if (reply == DIALOG_ACCEPTED || reply == DIALOG_DECLINED) {
+        result = value_bool(reply == DIALOG_ACCEPTED);
+    }
+    dialog_destroy(fiber->dialog);
+    fiber->dialog = NULL;
+    if (ok && fiber->dialog_destination != NO_INDEX) {
+        write_value(vm, frame, fiber->dialog_destination, result);
+    }
+    value_release(result);
+    if (!ok) {
+        save_trace(vm);
+        return recover_error(vm, 0);
+    }
+    return true;
+}
+
+static bool resume_due(Vm *vm, Fiber *fiber, uint64_t now)
+{
+    if (!fiber->waiting) {
+        return true;
+    }
+    if (fiber->wait_signal.generation ? heap_signal(&vm->heap, fiber->wait_signal) != NULL
+        : (fiber->wait_tick > vm->game_clock.ticks ||
+           (fiber->scaled_wait ? fiber->scaled_deadline > vm->game_clock.elapsed : fiber->wake > now))) {
+        return true;
+    }
+    vm->fiber = fiber;
+    if (fiber->dialog) {
+        if (!complete_dialog(vm, fiber, now)) {
+            return false;
+        }
+        return fiber->waiting || execute_guarded(vm, 0, 0, false);
+    }
+    fiber->waiting = false;
+    fiber->wait_tick = 0;
+    if (fiber->wait_signal.generation) {
+        fiber->wait_signal = (ObjectHandle){0};
+        const Frame *frame = &fiber->frames.data[fiber->frames.count - 1];
+        runtime_error(vm, frame, "awaited signal was destroyed");
+        save_trace(vm);
+        if (!recover_error(vm, 0)) {
+            return false;
+        }
+    }
+    return execute_guarded(vm, 0, 0, false);
+}
+
+static bool scene_task_running(const Fiber *fiber)
+{
+    for (size_t i = 0; i < fiber->frames.count; ++i) {
+        const Scene *scene = fiber->frames.data[i].scene;
+        if (scene && (!scene->active || (scene->entered && !scene->was_active) || scene->retiring)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool available_deadline(Vm *vm, Fiber *fiber, uint64_t now, uint64_t *deadline)
+{
+    if (!fiber->waiting) {
+        return false;
+    }
+    if (fiber->wait_signal.generation) {
+        if (heap_signal(&vm->heap, fiber->wait_signal)) {
+            return false;
+        }
+        fiber->wake = now;
+    }
+    uint64_t wake = fiber->wake;
+    if (fiber->scaled_wait && !game_clock_deadline(&vm->game_clock, true, fiber->scaled_deadline, &wake)) {
+        return false;
+    }
+    if (wake < *deadline) {
+        *deadline = wake;
+    }
+    return true;
+}
+
+static bool timer_deadlines(Vm *vm, uint64_t *deadline, bool *scaled)
+{
+    size_t active = 0;
+    bool scheduled = false;
+    for (size_t i = 0; i < vm->timers.count; ++i) {
+        ObjectHandle handle = vm->timers.data[i];
+        TimerState *timer = heap_timer(&vm->heap, handle);
+        if (!timer) {
+            continue;
+        }
+        if (!timer->running) {
+            timer->queued = false;
+            continue;
+        }
+        vm->timers.data[active++] = handle;
+        *scaled |= timer->scaled;
+        uint64_t when;
+        if (game_clock_deadline(&vm->game_clock, timer->scaled, timer->deadline, &when)) {
+            scheduled = true;
+            if (when < *deadline) {
+                *deadline = when;
+            }
+        }
+    }
+    vm->timers.count = active;
+    return scheduled;
+}
+
+static bool dispatch_native_signal(Vm *vm, Fiber *origin, Frame caller, ObjectHandle handle, CallSite site,
+                                    const Value *arguments)
+{
+    SignalState *signal = heap_signal(&vm->heap, handle);
+    if (!signal) {
+        return true;
+    }
+    if (!signal->count) {
+        vm->fiber = origin;
+        return wake_signal_waiters(vm, &caller, handle);
+    }
+    Fiber dispatch = {0};
+    record_fiber_origin(&dispatch, origin);
+    vm->fiber = &dispatch;
+    bool ok = dispatch_signal(vm, caller, handle, signal, site, arguments);
+    Failure failure = dispose_fiber(vm, &dispatch);
+    vm->fiber = origin;
+    if (ok && !failure.diag.code) {
+        discard_failure(failure);
+    } else {
+        restore_failure(vm, failure);
+    }
+    return ok && !failure.diag.code;
+}
+
+static bool fire_timers(Vm *vm, Fiber *origin, Frame caller)
+{
+    size_t limit = vm->timers.count;
+    for (size_t i = 0; i < limit && !vm->exit_requested; ++i) {
+        TimerState *timer = heap_timer(&vm->heap, vm->timers.data[i]);
+        if (!timer || !timer->running) {
+            continue;
+        }
+        long double elapsed = game_clock_elapsed(&vm->game_clock, timer->scaled);
+        if (timer->deadline > elapsed) {
+            continue;
+        }
+        ObjectHandle finished = timer->finished;
+        if (timer->repeating) {
+            long double period = (long double)timer->period;
+            long double late = fmodl(elapsed - timer->deadline, period);
+            long double next = elapsed + (period - late);
+            timer->deadline = next > elapsed ? next : nextafterl(elapsed, INFINITY);
+            if (!isfinite(timer->deadline)) {
+                timer->running = false;
+                vm->fiber = origin;
+                return runtime_error(vm, &caller, "repeating timer exceeded the scheduler clock range");
+            }
+        } else {
+            timer->running = false;
+        }
+        if (!dispatch_native_signal(vm, origin, caller, finished, (CallSite){0}, NULL)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool scheduler_step(Vm *vm, Fiber *foreground, uint64_t now, Fiber *origin, Frame caller)
+{
+    if (vm->ui.editing && (!ui_focusable(heap_ui_node(&vm->heap, vm->ui.focused)) || !ui_scene_accepts_input(vm))) {
+        const char *failure = update_ui_ime(vm);
+        if (failure) {
+            return runtime_error(vm, &caller, failure);
+        }
+    }
+    const char *particle_error = particles_tick(&vm->particles, &vm->game_clock);
+    if (particle_error) {
+        return runtime_error(vm, &caller, particle_error);
+    }
+    if (!dispatch_audio_finishes(vm, origin, caller) || !fire_timers(vm, origin, caller)) {
+        return false;
+    }
+    const char *animation_error = animation_tick(&vm->animations, &vm->game_clock);
+    if (animation_error || !dispatch_animation_notices(vm, origin, caller)) {
+        return animation_error ? runtime_error(vm, &caller, animation_error) : false;
+    }
+    TweenVm context = {vm, caller};
+    TweenHost host = tween_host(&context);
+    const char *tween_error = NULL;
+    if (!tween_tick(&vm->tweens, &vm->game_clock, &host, &tween_error) || !dispatch_tween_notices(vm, origin, caller)) {
+        return tween_error ? runtime_error(vm, &caller, tween_error) : false;
+    }
+    if (vm->exit_requested) {
+        return true;
+    }
+    size_t ready = vm->pending.count;
+    if (!resume_due(vm, foreground, now)) {
+        return false;
+    }
+    for (size_t i = 0; i < ready && !vm->exit_requested; ++i) {
+        Fiber *task = vm->pending.data[i];
+        if (vm->scene_count && !scene_task_running(task)) {
+            continue;
+        }
+        if (!resume_due(vm, task, now)) {
+            return false;
+        }
+        if (!task->frames.count) {
+            discard_failure(dispose_fiber(vm, task));
+            free(task);
+            vm->pending.data[i] = NULL;
+            vm->fiber = foreground;
+        }
+    }
+    size_t active = 0;
+    for (size_t i = 0; i < vm->pending.count; ++i) {
+        if (vm->pending.data[i]) {
+            vm->pending.data[active++] = vm->pending.data[i];
+        }
+    }
+    vm->pending.count = active;
+    vm->fiber = foreground;
+    return true;
+}
+
+static bool drive_scheduler(Vm *vm, Fiber *foreground, bool drain)
+{
+    while (!vm->exit_requested && (foreground->waiting || (drain && vm->pending.count))) {
+        if (vm->scene_count && vm->program->entry) {
+            vm->fiber = foreground;
+            Frame caller = {.fn = vm->program->functions.data[vm->program->entry->initializer]};
+            if (!flush_scenes(vm, caller)) {
+                return false;
+            }
+        }
+        Fiber *waiting = foreground->waiting ? foreground : NULL;
+        for (size_t i = 0; !waiting && i < vm->pending.count; ++i) {
+            if (!vm->scene_count || scene_task_running(vm->pending.data[i])) {
+                waiting = vm->pending.data[i];
+            }
+        }
+        if (vm->exit_requested || !waiting) {
+            break;
+        }
+        platform_reap(&vm->host_processes);
+        uint64_t now;
+        vm->fiber = waiting;
+        if (vm->options->debugger && !debug_checkpoint(vm, true)) {
+            break;
+        }
+        if (!scheduler_now(vm, &now)) {
+            return runtime_error(vm, &waiting->frames.data[waiting->frames.count - 1],
+                                 "cannot read scheduler clock");
+        }
+        uint64_t deadline = UINT64_MAX;
+        bool scheduled = available_deadline(vm, foreground, now, &deadline);
+        bool scaled = foreground->waiting && foreground->scaled_wait;
+        for (size_t i = 0; i < vm->pending.count; ++i) {
+            Fiber *task = vm->pending.data[i];
+            if (!vm->scene_count || scene_task_running(task)) {
+                scheduled |= available_deadline(vm, task, now, &deadline);
+                scaled |= task->waiting && task->scaled_wait;
+            }
+        }
+        scheduled |= timer_deadlines(vm, &deadline, &scaled);
+        scheduled |= animation_deadlines(&vm->animations, &vm->game_clock, &deadline, &scaled);
+        scheduled |= tween_deadlines(&vm->tweens, &vm->game_clock, &deadline, &scaled);
+        if (audio_has_finish_deadline(vm->audio, !vm->virtual_time)) {
+            uint64_t interval = UINT64_C(5000000);
+            uint64_t poll = vm->virtual_time || now > UINT64_MAX - interval ? now : now + interval;
+            if (poll < deadline) {
+                deadline = poll;
+            }
+            scheduled = true;
+        }
+        if (!scheduled) {
+            const char *failure = scaled ? "scaled waits have no reachable deadline" :
+                                           "no runnable coroutine can emit the awaited signal";
+            return runtime_error(vm, &waiting->frames.data[waiting->frames.count - 1],
+                                 failure);
+        }
+        if (vm->options->debugger && !vm->virtual_time && deadline > now && deadline - now > UINT64_C(20000000)) {
+            if (!runtime_clock_sleep_until(now + UINT64_C(20000000))) {
+                return runtime_error(vm, &waiting->frames.data[waiting->frames.count - 1], "cannot wait on debugger clock");
+            }
+            continue;
+        }
+        if (vm->virtual_time) {
+            if (deadline > vm->clock) {
+                vm->clock = deadline;
+            }
+        } else if (!runtime_clock_sleep_until(deadline)) {
+            vm->fiber = waiting;
+            const Frame *frame = &vm->fiber->frames.data[vm->fiber->frames.count - 1];
+            return runtime_error(vm, frame, "cannot wait on scheduler clock");
+        }
+        if (!scheduler_now(vm, &now)) {
+            vm->fiber = waiting;
+            const Frame *frame = &vm->fiber->frames.data[vm->fiber->frames.count - 1];
+            return runtime_error(vm, frame, "cannot read scheduler clock");
+        }
+        game_clock_frame(&vm->game_clock);
+        Frame caller = waiting->frames.data[waiting->frames.count - 1];
+        if (!scheduler_step(vm, foreground, now, waiting, caller)) {
+            return false;
+        }
+    }
+    vm->fiber = foreground;
+    return true;
+}
+
+static bool call_lifecycle(Vm *vm, Lifecycle role, double delta)
+{
+    const Symbol *symbol = vm->program->lifecycle[role];
+    if (!symbol) {
+        return true;
+    }
+    const Function *fn = vm->program->functions.data[symbol->function];
+    Frame caller = {.fn = fn};
+    CallArgument argument = {0};
+    CallSite site = {.arguments = &argument, .count = fn->parameter_count};
+    Value parameter = {VALUE_FLOAT, {.decimal = delta}};
+    vm->fiber = vm->foreground;
+    if (!invoke_function(vm, caller, value_function(symbol->function), fn, site, NO_INDEX, &parameter) ||
+        !execute_guarded(vm, 0, 0, false) ||
+        (vm->foreground->waiting && !drive_scheduler(vm, vm->foreground, false))) {
+        return false;
+    }
+    return (vm->exit_requested && vm->foreground->frames.count) || vm->foreground->result.kind == VALUE_VOID ||
+           runtime_error(vm, &caller, "entry callback returned a value");
+}
+
+static bool frame_running(const Vm *vm)
+{
+    return !vm->exit_requested && graphics_is_open(vm->graphics);
+}
+
+static bool run_frames(Vm *vm)
+{
+    const Module *entry = vm->program->entry;
+    Frame caller = {.fn = vm->program->functions.data[entry->initializer]};
+    enum { FIXED_HZ = 60, MAX_FIXED_STEPS = 8 };
+    // Use FIXED_HZ units per nanosecond so each full step is exactly representable.
+    const long double step_units = 1e9L;
+    const double step_seconds = 1.0 / FIXED_HZ;
+    long double accumulator = 0.0L;
+    uint64_t now;
+    vm->automatic_frames = true;
+    input_track_fixed(vm->input, true);
+    if (!scheduler_now(vm, &now)) {
+        return runtime_error(vm, &caller, "cannot read frame clock");
+    }
+    vm->game_clock.frame_now = now;
+    vm->game_clock.frame_elapsed = vm->game_clock.elapsed;
+    while (frame_running(vm)) {
+        bool open;
+        const char *poll_failure = graphics_poll(vm->graphics, vm->input, &open);
+        if (poll_failure) {
+            return runtime_error(vm, &caller, poll_failure);
+        }
+        if (!open) {
+            break;
+        }
+        platform_reap(&vm->host_processes);
+        if (vm->virtual_time) {
+            uint64_t interval = graphics_frame_interval(vm->graphics);
+            interval = interval ? interval : FRAME_NANOSECONDS;
+            if (interval > UINT64_MAX - vm->clock) {
+                return runtime_error(vm, &caller, "frame clock range exceeded");
+            }
+            vm->clock += interval;
+        }
+        if (!scheduler_now(vm, &now)) {
+            return runtime_error(vm, &caller, "cannot read frame clock");
+        }
+        game_clock_frame(&vm->game_clock);
+        uint64_t ignore_deadline = UINT64_MAX;
+        bool ignore_scaled = false;
+        heap_update_cameras(&vm->heap, (double)(vm->game_clock.delta / 1e9L));
+        timer_deadlines(vm, &ignore_deadline, &ignore_scaled);
+        if (!scheduler_step(vm, vm->foreground, now, vm->foreground, caller)) {
+            return false;
+        }
+        accumulator = fminl(accumulator + vm->game_clock.delta * FIXED_HZ, step_units * MAX_FIXED_STEPS);
+        while (frame_running(vm) && accumulator >= step_units) {
+            input_begin_fixed(vm->input);
+            bool stepped = call_lifecycle(vm, LIFECYCLE_FIXED_UPDATE, step_seconds);
+            if (stepped && frame_running(vm)) {
+                stepped = scene_phase(vm, caller, LIFECYCLE_FIXED_UPDATE, step_seconds);
+            }
+            if (stepped && frame_running(vm)) {
+                const char *failure = physics_auto_step(&vm->physics, step_seconds);
+                stepped = failure ? runtime_error(vm, &caller, failure) : dispatch_physics_contacts(vm, caller);
+            }
+            input_end_fixed(vm->input);
+            if (!stepped) {
+                return false;
+            }
+            accumulator -= step_units;
+        }
+        double delta = (double)(vm->game_clock.delta / 1e9L);
+        if (frame_running(vm) && !call_lifecycle(vm, LIFECYCLE_UPDATE, delta)) {
+            return false;
+        }
+        if (frame_running(vm) && !scene_phase(vm, caller, LIFECYCLE_UPDATE, delta)) {
+            return false;
+        }
+        if (frame_running(vm) && !call_lifecycle(vm, LIFECYCLE_DRAW, 0)) {
+            return false;
+        }
+        if (frame_running(vm) && !scene_phase(vm, caller, LIFECYCLE_DRAW, 0)) {
+            return false;
+        }
+        if (frame_running(vm) && !window_present(vm, &caller, false)) {
+            return false;
+        }
+    }
+    vm->automatic_frames = false;
+    input_track_fixed(vm->input, false);
+    return true;
+}
+
+static void report_startup_error(const Vm *vm, const char *code, const char *message)
+{
+    Diagnostic diag = {0};
+    diagnostic_set(&diag, NULL, (Span){0}, code, "%s", message);
+    diagnostic_write(vm->errors, vm->options->diagnostics, &diag, NULL, 0);
+}
+
+static bool execute_test(Vm *vm, Fiber *foreground, const BlitTest *expected)
+{
+    vm->fiber = foreground;
+    if (vm->test_callback.kind == VALUE_VOID) {
+        diagnostic_set(&foreground->diag, expected->source, expected->span, "BL5001", "test no longer registers");
+        return false;
+    }
+    vm->test_running = true;
+    if (!invoke(vm, vm->test_origin, vm->test_callback, (CallSite){0}, NO_INDEX, NULL, true) ||
+        !execute_guarded(vm, 0, 0, false) || !drive_scheduler(vm, foreground, true)) {
+        return false;
+    }
+    return foreground->result.kind == VALUE_VOID ||
+           runtime_error(vm, &vm->test_origin, "test callback returned a value");
+}
+
+int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *options)
+{
+    Fiber foreground = {0};
+    Vm vm = {.program = program, .options = options, .output = output, .errors = errors, .fiber = &foreground,
+             .foreground = &foreground, .virtual_time = options->virtual_time, .random = random_seed(0),
+             .game_clock = {.scale = 1.0}};
+    vm.heap.debug = options->debug_memory;
+    if (options->profile) {
+        vm.heap.metrics = &options->profile->heap;
+        vm.physics.metrics = &options->profile->physics;
+    }
+    if (!types_clone(&vm.heap.types, &program->types)) {
+        report_startup_error(&vm, "BL0001", "out of memory");
+        return EXIT_FAILURE;
+    }
+    const char *vfs_failure = vfs_init(&vm.vfs, program->root);
+    if (!vfs_failure && options->base_archive) {
+        vfs_failure = vfs_mount_base(&vm.vfs, options->base_archive);
+    }
+    if (vfs_failure) {
+        report_startup_error(&vm, "BL0001", vfs_failure);
+        vfs_destroy(&vm.vfs);
+        heap_destroy(&vm.heap);
+        return EXIT_FAILURE;
+    }
+    uint64_t origin;
+    if (!scheduler_now(&vm, &origin)) {
+        report_startup_error(&vm, "BL5001", "cannot read scheduler clock");
+        vfs_destroy(&vm.vfs);
+        heap_destroy(&vm.heap);
+        return EXIT_FAILURE;
+    }
+    vm.globals_capacity = program->globals.count;
+    vm.module_capacity = program->order.count;
+    vm.globals = vm.globals_capacity ? calloc(vm.globals_capacity, sizeof *vm.globals) : NULL;
+    vm.module_states = calloc(vm.module_capacity, sizeof *vm.module_states);
+    if ((vm.globals_capacity && !vm.globals) || !vm.module_states) {
+        report_startup_error(&vm, "BL0001", "out of memory");
+        free(vm.globals);
+        free(vm.module_states);
+        vfs_destroy(&vm.vfs);
+        heap_destroy(&vm.heap);
+        return EXIT_FAILURE;
+    }
+    for (size_t i = 0; i < program->order.count; ++i) {
+        bind_module_functions(&vm, program->order.data[i], NULL);
+    }
+    bool ok = true;
+    bool started_entry = false;
+    size_t startup = program->startup_count ? program->startup_count : program->order.count;
+    for (size_t i = 0; i < startup && !vm.exit_requested; ++i) {
+        const Module *module = program->order.data[i];
+        if (vm.module_states[i] == MODULE_READY) {
+            continue;
+        }
+        const Function *start = program->functions.data[module->initializer];
+        started_entry |= module == program->entry;
+        vm.module_states[i] = MODULE_INITIALIZING;
+        if (!push_frame(&vm, start, NO_INDEX, NULL) || !execute_guarded(&vm, 0, 0, false) ||
+            !drive_scheduler(&vm, &foreground, false)) {
+            ok = false;
+            break;
+        }
+        vm.module_states[i] = MODULE_READY;
+    }
+    Frame caller = {.fn = program->functions.data[program->entry->initializer]};
+    if (ok && !vm.exit_requested) {
+        if (!options->test) {
+            ok = call_lifecycle(&vm, LIFECYCLE_ENTER, 0) && flush_scenes(&vm, caller);
+        }
+        if (ok && !vm.exit_requested) {
+            bool automatic = graphics_is_open(vm.graphics) &&
+                (program->lifecycle[LIFECYCLE_FIXED_UPDATE] || program->lifecycle[LIFECYCLE_UPDATE] ||
+                 program->lifecycle[LIFECYCLE_DRAW]);
+            automatic |= graphics_is_open(vm.graphics) && vm.scene_count != 0;
+            ok = automatic ? run_frames(&vm) : drive_scheduler(&vm, &foreground, true);
+        }
+    }
+    if (ok && options->test && options->test->expected) {
+        ok = execute_test(&vm, &foreground, options->test->expected);
+    }
+    Fiber *failed = ok ? NULL : vm.fiber;
+    Failure failure = {0};
+    if (failed) {
+        save_trace(&vm);
+        failure = dispose_fiber(&vm, failed);
+    }
+    if (failed != &foreground) {
+        Failure cleanup = dispose_fiber(&vm, &foreground);
+        if (ok && !failure.diag.code && cleanup.diag.code) {
+            failure = cleanup;
+        } else {
+            discard_failure(cleanup);
+        }
+    }
+    for (size_t i = 0; i < vm.pending.count; ++i) {
+        Fiber *fiber = vm.pending.data[i];
+        if (fiber && fiber != failed) {
+            Failure cleanup = dispose_fiber(&vm, fiber);
+            if (ok && !failure.diag.code && cleanup.diag.code) {
+                failure = cleanup;
+            } else {
+                discard_failure(cleanup);
+            }
+        }
+        free(fiber);
+    }
+    free(vm.pending.data);
+    vm.pending = (Fibers){0};
+    vm.fiber = &foreground;
+    vm.scene_shutdown = true;
+    while (vm.scene_count) {
+        Scene *scene = vm.scenes[--vm.scene_count];
+        scene->retiring = true;
+        retire_scene(&vm, caller, scene);
+    }
+    keep_scene_failure(&failure, dispose_fiber(&vm, &foreground));
+    free(vm.scenes);
+    if (ok && !failure.diag.code && started_entry && !options->test && program->lifecycle[LIFECYCLE_EXIT]) {
+        ++vm.cleanup_depth;
+        ok = call_lifecycle(&vm, LIFECYCLE_EXIT, 0);
+        --vm.cleanup_depth;
+        if (!ok) {
+            save_trace(&vm);
+        }
+        failure = dispose_fiber(&vm, &foreground);
+    }
+    free(vm.timers.data);
+    platform_close_processes(&vm.host_processes);
+    ok = ok && !failure.diag.code;
+    if (!ok) {
+        diagnostic_write(errors, options->diagnostics, &failure.diag, failure.trace.data, failure.trace.count);
+    }
+    discard_failure(failure);
+    for (size_t i = 0; i < vm.program->globals.count; ++i) {
+        value_release(vm.globals[i].value);
+    }
+    free(vm.globals);
+    free(vm.module_states);
+    value_release(vm.test_callback);
+    if (!options->test || !options->test->discovered) {
+        size_t leaks = heap_report_leaks(&vm.heap, errors, options->diagnostics);
+        if (options->test) {
+            options->test->leaks = leaks;
+            ok = ok && !leaks;
+        }
+    }
+    if (options->profile) {
+        profiler_before_teardown(options->profile, vm.graphics, &vm.heap);
+    }
+    audio_destroy(vm.audio);
+    xpacks_destroy(&vm.xpacks);
+    vfs_destroy(&vm.vfs);
+    heap_destroy(&vm.heap);
+    web_runtime_destroy(vm.web);
+    if (vm.network_started) {
+        network_stop();
+    }
+    if (vm.internet_started) {
+        internet_stop();
+    }
+    animation_system_destroy(&vm.animations);
+    tween_system_destroy(&vm.tweens);
+    physics_simulation_destroy(&vm.physics);
+#ifdef BLIT_ENABLE_LOCALE
+    localization_destroy(&vm.localization);
+    free(vm.localized_nodes);
+#endif
+    font_store_destroy(&vm.fonts);
+    input_destroy(vm.input);
+    graphics_destroy(vm.graphics);
+    program_destroy(&vm.scene_program);
+    return ok ? vm.exit_code : EXIT_FAILURE;
+}
+
+static Fiber *debug_fiber(Vm *vm, size_t index)
+{
+    if (!index) {
+        return vm->foreground;
+    }
+    if (index == 1) {
+        return vm->fiber != vm->foreground ? vm->fiber : NULL;
+    }
+    Fiber *fiber = vm->pending.data[index - 2];
+    return fiber != vm->fiber && fiber != vm->foreground ? fiber : NULL;
+}
+
+static const char *debug_thread_state(Vm *vm, const Fiber *fiber)
+{
+    if (fiber->dialog) {
+        return "waiting for dialog";
+    }
+    if (fiber->wait_signal.generation) {
+        return "waiting for signal";
+    }
+    if (!scene_task_running(fiber)) {
+        return "paused scene";
+    }
+    if (fiber->waiting) {
+        return fiber->scaled_wait ? "waiting for game time" : "waiting for frame or timer";
+    }
+    return fiber == vm->fiber ? "current" : "ready";
+}
+
+bool vm_debug_thread(Vm *vm, size_t *index, DebugThread *thread)
+{
+    while (*index < vm->pending.count + 2) {
+        Fiber *fiber = debug_fiber(vm, (*index)++);
+        if (fiber && fiber->frames.count && fiber->debug_id) {
+            *thread = (DebugThread){fiber->debug_id, fiber->frames.count, debug_thread_state(vm, fiber)};
+            return true;
+        }
+    }
+    return false;
+}
+
+static DebugFrame debug_frame(const Fiber *fiber, size_t level, bool current)
+{
+    size_t depth = fiber->frames.count - level;
+    const Frame *frame = &fiber->frames.data[depth - 1];
+    const Function *fn = frame->fn;
+    bool next = current && level == 0 && !fiber->waiting && frame->ip < fn->spans.count;
+    Span span = next ? fn->spans.data[frame->ip] : active_span(frame);
+    Opcode op = next ? (Opcode)fn->instructions.data[frame->ip].op : OP_SCOPE_ENTER;
+    bool executable = next && span.start < span.end && op != OP_SCOPE_ENTER && op != OP_SCOPE_EXIT &&
+                      op != OP_DEFER_END && op != OP_JUMP_UNWIND;
+    return (DebugFrame){fn, span, frame->id, fiber->debug_id, depth, frame->ip, executable};
+}
+
+bool vm_debug_current(Vm *vm, bool idle, DebugFrame *view)
+{
+    if (!vm->fiber->frames.count) {
+        return false;
+    }
+    *view = debug_frame(vm->fiber, 0, !idle);
+    return true;
+}
+
+bool vm_debug_stack(Vm *vm, uint64_t thread, size_t level, DebugFrame *view)
+{
+    for (size_t i = 0; i < vm->pending.count + 2; ++i) {
+        Fiber *fiber = debug_fiber(vm, i);
+        if (fiber && fiber->debug_id == thread && level < fiber->frames.count) {
+            *view = debug_frame(fiber, level, fiber == vm->fiber);
+            return true;
+        }
+    }
+    return false;
+}
+
+static const Frame *debug_find_frame(Vm *vm, uint64_t id, const Fiber **owner)
+{
+    for (size_t i = 0; i < vm->pending.count + 2; ++i) {
+        Fiber *fiber = debug_fiber(vm, i);
+        if (!fiber) {
+            continue;
+        }
+        for (size_t j = fiber->frames.count; j; --j) {
+            if (fiber->frames.data[j - 1].id == id) {
+                *owner = fiber;
+                return &fiber->frames.data[j - 1];
+            }
+        }
+    }
+    return NULL;
+}
+
+static bool debug_local(const Frame *frame, const Fiber *fiber, size_t index, DebugVariable *variable)
+{
+    DebugLocal local = frame->fn->debug_locals.data[index];
+    if (frame->ip < local.first || frame->ip >= local.past_last) {
+        return false;
+    }
+    Slot slot = fiber->registers[frame->base + local.slot];
+    Value value = slot.cell ? slot.cell->value : slot.value;
+    if (value.kind == VALUE_VOID) {
+        return false;
+    }
+    *variable = (DebugVariable){local.name, value, slot.cell ? slot.cell->type : local.type};
+    return true;
+}
+
+bool vm_debug_variable(Vm *vm, uint64_t id, DebugScope scope, size_t *index, DebugVariable *variable)
+{
+    const Fiber *fiber = NULL;
+    const Frame *frame = debug_find_frame(vm, id, &fiber);
+    if (!frame) {
+        return false;
+    }
+    if (scope == DEBUG_LOCALS) {
+        size_t count = frame->fn->debug_locals.count;
+        while (*index < count) {
+            size_t candidate = count - 1 - (*index)++;
+            if (debug_local(frame, fiber, candidate, variable)) {
+                return true;
+            }
+        }
+    } else if (scope == DEBUG_CAPTURED && frame->self.kind == VALUE_CLOSURE) {
+        const Closure *closure = frame->self.as.closure;
+        if (*index < closure->count) {
+            size_t i = (*index)++;
+            const Cell *cell = closure->cells[i];
+            *variable = (DebugVariable){frame->fn->captures.data[i].name, cell->value, cell->type};
+            return true;
+        }
+    } else if (scope == DEBUG_GLOBALS) {
+        const Module *module = frame->fn->module;
+        if (*index < module->global_count) {
+            uint32_t global = module->global_first + (uint32_t)(*index)++;
+            const Symbol *symbol = vm->program->globals.data[global];
+            uint64_t owner;
+            const Slot *slot = global_slot(vm, frame, global, &owner);
+            *variable = (DebugVariable){symbol->name, slot->value, symbol->type};
+            return true;
+        }
+    }
+    return false;
+}
+
+bool vm_debug_find(Vm *vm, uint64_t frame, Text name, DebugVariable *variable)
+{
+    for (DebugScope scope = DEBUG_LOCALS; scope <= DEBUG_GLOBALS; ++scope) {
+        size_t index = 0;
+        while (vm_debug_variable(vm, frame, scope, &index, variable)) {
+            if (text_equal(name, variable->name)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+Heap *vm_debug_heap(Vm *vm)
+{
+    return &vm->heap;
+}

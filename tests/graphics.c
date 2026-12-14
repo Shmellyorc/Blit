@@ -1,0 +1,340 @@
+#define SDL_MAIN_HANDLED
+#include <SDL3/SDL.h>
+
+#include "graphics.h"
+#include "draw_geometry.h"
+#include "image.h"
+#include "input.h"
+
+#include <limits.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(expression) do { \
+    if (!(expression)) { \
+        fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expression); \
+        goto done; \
+    } \
+} while (0)
+
+#define OK(call) do { \
+    const char *failure = (call); \
+    if (failure) { \
+        fprintf(stderr, "%s:%d: %s: %s\n", __FILE__, __LINE__, #call, failure); \
+        goto done; \
+    } \
+} while (0)
+
+static bool solid(const unsigned char *bytes, size_t size, uint32_t color, int tolerance)
+{
+    unsigned char expected[] = {(unsigned char)(color >> 24), (unsigned char)(color >> 16),
+                                (unsigned char)(color >> 8), (unsigned char)color};
+    for (size_t i = 0; i < size; i += sizeof expected) {
+        for (size_t channel = 0; channel < 4; ++channel) {
+            int limit = channel < 3 ? tolerance : 0;
+            if (abs(bytes[i + channel] - expected[channel]) > limit) {
+                fprintf(stderr, "wrong pixel at byte %zu: %02x%02x%02x%02x\n",
+                        i, bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static bool pixel(const unsigned char *bytes, size_t x, size_t y, uint32_t color, int tolerance)
+{
+    bool match = solid(bytes + (y * 64 + x) * 4, 4, color, tolerance);
+    if (!match) {
+        fprintf(stderr, "at pixel (%zu, %zu), expected %08x\n", x, y, color);
+    }
+    return match;
+}
+
+int main(int argc, char **argv)
+{
+    int status = 1;
+    Graphics *graphics = NULL;
+    Input *input = NULL;
+    Image *art = NULL, *art_slice = NULL;
+    Image *layers[5] = {0};
+    Image *atlas_anchor = NULL, *atlas_pattern = NULL, *atlas_plug = NULL, *atlas_extra = NULL;
+    uint8_t *atlas_pixels = NULL;
+    Canvas *offscreen = NULL;
+    bool hidden = !(argc == 2 && !strcmp(argv[1], "--visible"));
+    WindowConfig config = {.title = "Blit graphics test", .width = 160, .height = 120,
+                           .logical_width = 17, .logical_height = 11, .mode = VIEWPORT_PIXEL_PERFECT,
+                           .hidden = hidden, .resizable = true, .high_dpi = true, .vsync = true};
+    char error[256];
+    bool open;
+    if (!canvas_create(&graphics, 9, 7, false, &offscreen, error, sizeof error)) {
+        fprintf(stderr, "canvas_create: %s\n", error);
+        goto done;
+    }
+    OK(graphics_set_target(graphics, offscreen));
+    OK(graphics_clear(graphics, UINT32_C(0x4499aaff)));
+    CHECK(!graphics_is_open(graphics));
+    if (!graphics_open(&graphics, &config, error, sizeof error)) {
+        fprintf(stderr, "graphics_open: %s\n", error);
+        goto done;
+    }
+    printf("SDL %s video, %s GPU\n", SDL_GetCurrentVideoDriver(), graphics_driver(graphics));
+    OK(graphics_set_target(graphics, NULL));
+    OK(graphics_poll(graphics, NULL, &open));
+    CHECK(open);
+    CHECK(!graphics_open(&graphics, &config, error, sizeof error));
+    CHECK(strstr(error, "already open"));
+
+    unsigned char first[17 * 11 * 4];
+    OK(graphics_capture(graphics, first, sizeof first));
+    CHECK(solid(first, sizeof first, 0, 0));
+    OK(canvas_to_image(offscreen, &art));
+    uint32_t offscreen_color;
+    OK(image_get_pixel(art, 4, 3, &offscreen_color));
+    CHECK(offscreen_color == UINT32_C(0x4499aaff));
+    if (!strcmp(SDL_GetCurrentVideoDriver(), "x11")) {
+        OK(graphics_icon(graphics, art));
+    }
+    image_destroy(art);
+    art = NULL;
+    CHECK(graphics_capture(graphics, first, sizeof first - 1));
+    OK(graphics_set_letterbox(graphics, UINT32_C(0x1a284aff)));
+    OK(graphics_clear(graphics, UINT32_C(0x2b7ce5a9)));
+    OK(graphics_present(graphics));
+    OK(graphics_capture(graphics, first, sizeof first));
+    CHECK(solid(first, sizeof first, UINT32_C(0x2b7ce5a9), 1));
+
+    unsigned char pixels[64 * 64 * 4];
+    OK(graphics_set_viewport(graphics, 64, 64, VIEWPORT_FIT));
+    OK(draw_rect(graphics, (Rect){2, 2, 13, 10}, true, 1, UINT32_C(0xff0000ff)));
+    OK(draw_rect(graphics, (Rect){20, 2, 12, 12}, false, 2, UINT32_C(0x00ff00ff)));
+    OK(draw_triangle(graphics, (Vec2){36, 3}, (Vec2){52, 3}, (Vec2){36, 14}, true, 1, UINT32_MAX));
+    OK(draw_triangle(graphics, (Vec2){38, 18}, (Vec2){56, 18}, (Vec2){38, 33}, false, 2, UINT32_C(0xff00ffff)));
+    OK(draw_circle(graphics, (Vec2){10, 23}, 6, true, 1, UINT32_C(0x0000ffff)));
+    OK(draw_circle(graphics, (Vec2){26, 23}, 6, false, 2, UINT32_C(0x00ffffff)));
+    OK(draw_line(graphics, (Vec2){2, 38}, (Vec2){16, 38}, 3, UINT32_C(0xffff00ff)));
+    OK(draw_pixel(graphics, (Vec2){4.7, 48.7}, UINT32_MAX));
+    OK(graphics_capture(graphics, pixels, sizeof pixels));
+    CHECK(pixel(pixels, 2, 2, UINT32_C(0xff0000ff), 0));
+    CHECK(pixel(pixels, 15, 2, 0, 0));
+    CHECK(pixel(pixels, 20, 2, UINT32_C(0x00ff00ff), 0));
+    CHECK(pixel(pixels, 24, 6, 0, 0));
+    CHECK(pixel(pixels, 38, 5, UINT32_MAX, 0));
+    CHECK(pixel(pixels, 38, 22, UINT32_C(0xff00ffff), 0));
+    CHECK(pixel(pixels, 41, 21, 0, 0));
+    CHECK(pixel(pixels, 10, 23, UINT32_C(0x0000ffff), 0));
+    CHECK(pixel(pixels, 26, 23, 0, 0));
+    CHECK(pixel(pixels, 31, 23, UINT32_C(0x00ffffff), 0));
+    CHECK(pixel(pixels, 8, 38, UINT32_C(0xffff00ff), 0));
+    CHECK(pixel(pixels, 16, 38, 0, 0));
+    CHECK(pixel(pixels, 4, 48, UINT32_MAX, 0));
+    CHECK(pixel(pixels, 5, 48, 0, 0));
+
+    OK(draw_rect(graphics, (Rect){0, 0, 64, 64}, true, 1, UINT32_MAX));
+    OK(graphics_clear(graphics, 0));
+    OK(draw_rect(graphics, (Rect){4, 4, 4, 4}, true, 1, UINT32_C(0xff000080)));
+    OK(draw_rect(graphics, (Rect){6, 6, 4, 4}, true, 1, UINT32_C(0x0000ff80)));
+    for (size_t i = 0; i < 5500; ++i) {
+        OK(draw_pixel(graphics, (Vec2){30, 30}, UINT32_C(0x007f00ff)));
+    }
+    OK(draw_pixel(graphics, (Vec2){31, 30}, UINT32_C(0x00ff00ff)));
+    OK(graphics_present(graphics));
+    OK(graphics_capture(graphics, pixels, sizeof pixels));
+    CHECK(pixel(pixels, 0, 0, 0, 0));
+    CHECK(pixel(pixels, 5, 5, UINT32_C(0xff000080), 0));
+    CHECK(pixel(pixels, 7, 7, UINT32_C(0x5500aac0), 1));
+    CHECK(pixel(pixels, 9, 9, UINT32_C(0x0000ff80), 0));
+    CHECK(pixel(pixels, 30, 30, UINT32_C(0x007f00ff), 0));
+    CHECK(pixel(pixels, 31, 30, UINT32_C(0x00ff00ff), 0));
+
+    OK(graphics_clear(graphics, 0));
+    OK(image_create(3, 1, UINT32_C(0xff0000ff), &art));
+    OK(image_set_pixel(art, 1, 0, UINT32_C(0x00ff00ff)));
+    OK(image_set_pixel(art, 2, 0, UINT32_C(0x0000ffff)));
+    SpriteDraw sprite = {.position = {2, 2}, .scale = {2, 2}, .tint = UINT32_MAX};
+    OK(graphics_blit_image(graphics, art, &sprite));
+    OK(image_set_pixel(art, 0, 0, UINT32_C(0xff00ffff)));
+    sprite.position = (Vec2){2, 6};
+    OK(graphics_blit_image(graphics, art, &sprite));
+    OK(image_slice(art, 1, 0, 1, 1, &art_slice));
+    sprite.position = (Vec2){10, 2};
+    sprite.scale = (Vec2){4, 4};
+    sprite.linear = true;
+    OK(graphics_blit_image(graphics, art_slice, &sprite));
+    sprite.position = (Vec2){20, 4};
+    sprite.scale = (Vec2){2, 2};
+    sprite.rotation = 90;
+    sprite.tint = UINT32_C(0xffffff80);
+    OK(graphics_blit_image(graphics, art, &sprite));
+    image_destroy(art_slice);
+    art_slice = NULL;
+    image_destroy(art);
+    art = NULL;
+    OK(graphics_capture(graphics, pixels, sizeof pixels));
+    CHECK(pixel(pixels, 2, 2, UINT32_C(0xff0000ff), 0));
+    CHECK(pixel(pixels, 4, 2, UINT32_C(0x00ff00ff), 0));
+    CHECK(pixel(pixels, 6, 2, UINT32_C(0x0000ffff), 0));
+    CHECK(pixel(pixels, 2, 6, UINT32_C(0xff00ffff), 0));
+    CHECK(pixel(pixels, 10, 2, UINT32_C(0x00ff00ff), 0));
+    CHECK(pixel(pixels, 13, 5, UINT32_C(0x00ff00ff), 0));
+    CHECK(pixel(pixels, 19, 4, UINT32_C(0xff00ff80), 1));
+    CHECK(pixel(pixels, 19, 7, UINT32_C(0x00bf4080), 1));
+    CHECK(pixel(pixels, 19, 9, UINT32_C(0x0000ff80), 1));
+
+    OK(graphics_clear(graphics, 0));
+    uint64_t batches = graphics_draw_count(graphics);
+    uint32_t layer_colors[] = {UINT32_C(0xff000080), UINT32_C(0x00ff0080), UINT32_C(0xffccffff),
+                               UINT32_C(0x2222ffff), UINT32_C(0x00ffffff)};
+    SpriteDraw square = {.scale = {1, 1}, .tint = UINT32_MAX};
+    for (size_t i = 0; i < 5; ++i) {
+        OK(image_create(1, 1, 0, &layers[i]));
+        OK(image_set_pixel(layers[i], 0, 0, layer_colors[i]));
+        square.position = (Vec2){(double)i, 0};
+        OK(graphics_blit_image(graphics, layers[i], &square));
+    }
+    square.position = (Vec2){16, 16};
+    OK(graphics_blit_image(graphics, layers[0], &square));
+    OK(graphics_blit_image(graphics, layers[1], &square));
+    OK(graphics_blit_image(graphics, layers[0], &square));
+    for (size_t i = 0; i < 5; ++i) {
+        image_destroy(layers[i]);
+        layers[i] = NULL;
+    }
+    OK(graphics_capture(graphics, pixels, sizeof pixels));
+    CHECK(graphics_draw_count(graphics) == batches + 2);
+    for (size_t i = 0; i < 5; ++i) {
+        CHECK(pixel(pixels, i, 0, layer_colors[i], 0));
+    }
+    CHECK(pixel(pixels, 16, 16, UINT32_C(0xb64900e0), 1));
+
+    CHECK(graphics_atlas_pages(graphics) == 0);
+    OK(graphics_clear(graphics, 0));
+    OK(image_create(1000, 900, UINT32_C(0xc02030ff), &atlas_anchor));
+    size_t atlas_pixels_size = 1100 * 600 * 4;
+    atlas_pixels = calloc(atlas_pixels_size, 1);
+    CHECK(atlas_pixels);
+    memcpy(atlas_pixels, (uint8_t[]){255, 0, 0, 255, 0, 255, 0, 255}, 8);
+    memcpy(atlas_pixels + 1100 * 4, (uint8_t[]){0, 0, 255, 255, 255, 255, 255, 255}, 8);
+    OK(image_from_pixels(1100, 600, atlas_pixels, atlas_pixels_size, &atlas_pattern));
+    free(atlas_pixels);
+    atlas_pixels = NULL;
+    SpriteDraw crop = {.position = {22, 22}, .region = {0, 0, 2, 2}, .has_region = true,
+                       .scale = {1, 1}, .tint = UINT32_MAX};
+    OK(graphics_blit_image(graphics, atlas_anchor, &crop));
+    OK(graphics_blit_image(graphics, atlas_pattern, &crop));
+    OK(image_create(1024, 1024, UINT32_C(0x6b391aff), &atlas_plug));
+    crop.position = (Vec2){50, 40};
+    OK(graphics_blit_image(graphics, atlas_plug, &crop));
+    CHECK(graphics_atlas_pages(graphics) == 1);
+    image_destroy(atlas_anchor);
+    atlas_anchor = NULL;
+    OK(image_create(1024, 1024, UINT32_C(0x33ee22ff), &atlas_extra));
+    crop.position = (Vec2){28, 32};
+    OK(graphics_blit_image(graphics, atlas_extra, &crop));
+    CHECK(graphics_atlas_pages(graphics) == 2);
+    uint64_t repacks = graphics_atlas_repacks(graphics);
+    OK(graphics_capture(graphics, pixels, sizeof pixels));
+    CHECK(graphics_atlas_repacks(graphics) == repacks + 1);
+    CHECK(pixel(pixels, 22, 22, UINT32_C(0xff0000ff), 0));
+    CHECK(pixel(pixels, 23, 22, UINT32_C(0x00ff00ff), 0));
+    CHECK(pixel(pixels, 22, 23, UINT32_C(0x0000ffff), 0));
+    CHECK(pixel(pixels, 23, 23, UINT32_MAX, 0));
+    CHECK(pixel(pixels, 29, 33, UINT32_C(0x33ee22ff), 0));
+
+    OK(graphics_clear(graphics, 0));
+    crop.position = (Vec2){31, 26};
+    OK(graphics_blit_image(graphics, atlas_pattern, &crop));
+    OK(image_set_pixel(atlas_pattern, 0, 0, UINT32_C(0xff00ffff)));
+    crop.position = (Vec2){34, 26};
+    OK(graphics_blit_image(graphics, atlas_pattern, &crop));
+    image_destroy(atlas_pattern);
+    atlas_pattern = NULL;
+    image_destroy(atlas_extra);
+    atlas_extra = NULL;
+    image_destroy(atlas_plug);
+    atlas_plug = NULL;
+    OK(graphics_capture(graphics, pixels, sizeof pixels));
+    CHECK(pixel(pixels, 31, 26, UINT32_C(0xff0000ff), 0));
+    CHECK(pixel(pixels, 34, 26, UINT32_C(0xff00ffff), 0));
+    CHECK(pixel(pixels, 32, 26, UINT32_C(0x00ff00ff), 0));
+    CHECK(graphics_atlas_pages(graphics) == 0);
+    OK(graphics_set_viewport(graphics, 17, 11, VIEWPORT_PIXEL_PERFECT));
+
+    Viewport viewport;
+    Vec2 size;
+    OK(graphics_window_size(graphics, false, &size));
+    CHECK(size.x == 160 && size.y == 120);
+    OK(graphics_viewport(graphics, &viewport));
+    CHECK(viewport.logical_width == 17 && viewport.logical_height == 11);
+    CHECK(viewport.scale.x == viewport.scale.y && viewport.scale.x == floor(viewport.scale.x));
+    unsigned monitor;
+    OK(graphics_monitor(graphics, &monitor));
+    CHECK(graphics_set_monitor(graphics, UINT_MAX));
+    OK(graphics_set_title(graphics, "Blit graphics resize test"));
+    OK(graphics_set_size_limit(graphics, false, 64, 64));
+    OK(graphics_set_size_limit(graphics, true, 512, 512));
+    OK(graphics_resize(graphics, 180, 128));
+    CHECK(graphics_set_viewport(graphics, 0, 32, VIEWPORT_COVER));
+    OK(graphics_set_viewport(graphics, 35, 8, VIEWPORT_COVER));
+    OK(graphics_set_fps_cap(graphics, 60));
+    CHECK(graphics_frame_interval(graphics) == UINT64_C(16666667));
+    CHECK(graphics_set_fps_cap(graphics, 1001));
+    OK(graphics_set_fps_cap(graphics, 0));
+    CHECK(!graphics_frame_interval(graphics));
+
+    unsigned char second[35 * 8 * 4];
+    for (unsigned i = 0; i < 8; ++i) {
+        uint32_t color = UINT32_C(0x892d70ff) + (i << 16);
+        OK(graphics_poll(graphics, NULL, &open));
+        CHECK(open);
+        OK(graphics_clear(graphics, color));
+        OK(graphics_present(graphics));
+        OK(graphics_capture(graphics, second, sizeof second));
+        CHECK(solid(second, sizeof second, color, 0));
+    }
+    OK(graphics_clear(graphics, UINT32_C(0x12345678)));
+    int count;
+    SDL_Window **windows = SDL_GetWindows(&count);
+    CHECK(windows && count == 1);
+    SDL_WindowID id = SDL_GetWindowID(windows[0]);
+    SDL_free(windows);
+    CHECK(input_create(&input));
+    SDL_Event finger = {.tfinger = {.type = SDL_EVENT_FINGER_DOWN, .touchID = 11, .fingerID = 23, .windowID = id,
+                                    .x = 0.5f, .y = 0.5f, .pressure = 0.75f}};
+    CHECK(SDL_PushEvent(&finger));
+    OK(graphics_poll(graphics, input, &open));
+    CHECK(open && input_touch_count(input) == 1);
+    InputTouch touch = input_touch_at(input, 0);
+    CHECK(touch.kind == INPUT_TOUCH_DOWN && fabs(touch.position.x - 17.5) < 0.001 && fabs(touch.position.y - 4) < 0.001);
+    SDL_Event close = {.window = {.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED, .windowID = id}};
+    CHECK(SDL_PushEvent(&close));
+    OK(graphics_poll(graphics, input, &open));
+    CHECK(!open && !graphics_is_open(graphics));
+    size_t changes;
+    const InputTouch *touch_events = input_touch_changes(input, &changes);
+    CHECK(input_touch_count(input) == 0 && changes == 1 && touch_events[0].kind == INPUT_TOUCH_CANCEL &&
+          touch_events[0].id == touch.id);
+    CHECK(graphics_present(graphics));
+    CHECK(graphics_open(&graphics, &config, error, sizeof error));
+    OK(graphics_capture(graphics, first, sizeof first));
+    CHECK(solid(first, sizeof first, 0, 0));
+    status = 0;
+
+done:
+    input_destroy(input);
+    free(atlas_pixels);
+    image_destroy(atlas_anchor);
+    image_destroy(atlas_pattern);
+    image_destroy(atlas_plug);
+    image_destroy(atlas_extra);
+    for (size_t i = 0; i < 5; ++i) {
+        image_destroy(layers[i]);
+    }
+    image_destroy(art_slice);
+    image_destroy(art);
+    canvas_destroy(offscreen);
+    graphics_destroy(graphics);
+    return status;
+}

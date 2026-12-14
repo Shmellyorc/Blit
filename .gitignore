@@ -1,0 +1,4 @@
+/build/
+/build-*/
+/docs/
+/editors/vscode/node_modules/

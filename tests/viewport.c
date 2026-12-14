@@ -1,0 +1,53 @@
+#include "viewport.h"
+
+#include <math.h>
+
+#define CHECK(expression) do { \
+    if (!(expression)) { \
+        fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expression); \
+        return 1; \
+    } \
+} while (0)
+
+static bool near(double first, double second)
+{
+    return fabs(first - second) < 1.0e-9;
+}
+
+int main(void)
+{
+    Viewport view;
+    ViewportMode mode;
+    CHECK(viewport_mode(text_from_cstr("pixel_perfect"), &mode) && mode == VIEWPORT_PIXEL_PERFECT);
+    CHECK(!viewport_mode(text_from_cstr("2x"), &mode));
+    CHECK(viewport_set(&view, 320, 180, 1280, 1000, VIEWPORT_FIT));
+    CHECK(view.frame.y == 140 && view.frame.height == 720 && view.scale.x == 4);
+    CHECK(!viewport_contains(&view, (Vec2){128, 139.9}) && viewport_contains(&view, (Vec2){128, 140}));
+    CHECK(!viewport_contains(&view, (Vec2){1280, 140}) && !viewport_contains(&view, (Vec2){0, 860}));
+    Vec2 pixels = viewport_to_pixels(&view, (Vec2){120.5, 70.5});
+    Vec2 logical = viewport_from_pixels(&view, pixels);
+    CHECK(logical.x == 120.5 && logical.y == 70.5);
+
+    CHECK(viewport_set(&view, 320, 180, 1250, 1000, VIEWPORT_STRETCH));
+    CHECK(view.frame.x == 0 && view.frame.y == 0 && view.frame.width == 1250 && view.frame.height == 1000);
+    CHECK(view.scale.x != view.scale.y);
+
+    CHECK(viewport_set(&view, 320, 180, 1000, 831, VIEWPORT_PIXEL_PERFECT));
+    CHECK(view.scale.x == 3 && view.frame.x == 20 && view.frame.y == 145);
+    CHECK(viewport_set(&view, 320, 180, 160, 120, VIEWPORT_PIXEL_PERFECT));
+    CHECK(view.scale.x == 0.5 && view.frame.y == 15);
+
+    CHECK(viewport_set(&view, 320, 180, 640, 200, VIEWPORT_COVER));
+    Rect source, destination;
+    viewport_clip(&view, &source, &destination);
+    CHECK(destination.x == 0 && destination.y == 0 && destination.width == 640 && destination.height == 200);
+    CHECK(near(source.x, 0) && near(source.y, 40) && near(source.height, 100));
+
+    CHECK(viewport_set(&view, 320, 180, 321, 179, VIEWPORT_NONE));
+    CHECK(view.scale.x == 1 && view.frame.x == 0 && view.frame.y == -1);
+    viewport_clip(&view, &source, &destination);
+    CHECK(source.y == 1 && destination.width == 320 && destination.height == 179);
+    CHECK(!viewport_set(&view, 320, 180, 0, 179, VIEWPORT_FIT));
+    CHECK(view.pixel_width == 321);
+    return 0;
+}

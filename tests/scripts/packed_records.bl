@@ -1,0 +1,59 @@
+state := enum { READY NEGATIVE = -4 }
+particle := dict {
+    id : int = 0
+    x : float = 1.5
+    tag : byte = 255
+    layer : short = 65535
+    active := true
+    waiting := state.NEGATIVE
+    amount := 0
+    empty := nil
+}
+
+particles : array[particle] = []
+original := particle { id = 1, amount = 9.5 }
+add(particles, original)
+view := particles[0]
+assert(view == original and view.amount == 9.5)
+assert(view.x == 1.5 and view.tag == 255 and view.layer == 65535 and view.active)
+assert(view.waiting == state.NEGATIVE and view.empty == nil)
+
+for i in 100 then add(particles, particle(id = i + 2, amount = i)) end
+shifted := particles[1]
+assert(shifted.id == 2)
+view.x += 1
+for record in particles then
+    record.active = false
+    record.x += 1
+end
+assert(original.x == 3.5 and not original.active)
+assert(particles[100].id == 101 and particles[100].amount == 99)
+
+detached := remove(particles, 0)
+assert(detached == original and detached.amount == 9.5)
+assert(shifted == particles[0] and shifted.id == 2)
+free(detached)
+
+outside := particle(id = 201)
+add(particles, outside, adopt = false)
+outside.layer = 22
+assert(particles[100].layer == 22)
+snapshot := copy(particles, deep = true)
+assert(snapshot[0] != shifted and snapshot[0].id == 2)
+assert(snapshot[100] == outside)
+snapshot[0].id = 900
+assert(shifted.id == 2)
+free(snapshot)
+
+record_backup := copy(shifted)
+assert(record_backup.id == 2 and type(record_backup) == "particle")
+free(record_backup)
+
+before_replacement := particles[0]
+new_record := particle(id = 999)
+particles[0] = new_record
+assert(particles[0] == new_record and new_record.id == 999)
+free(particles)
+assert(outside.id == 201)
+free(outside)
+print("packed records verified")

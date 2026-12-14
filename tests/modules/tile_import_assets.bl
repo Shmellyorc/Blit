@@ -1,0 +1,16 @@
+import image
+
+export fn write()
+    sheet := image.create(8, 4, #ff0000)
+    for y in 4 then
+        for x in 4..8 then
+            image.set_pixel(sheet, x, y, #00ff00)
+        end
+    end
+    image.save(sheet, "maps/art/colors.png")
+    free(sheet)
+    blue := image.create(4, 4, #0000ff)
+    image.set_pixel(blue, 0, 0, #ff00ff)
+    image.save(blue, "maps/art/blue.png")
+    free(blue)
+end

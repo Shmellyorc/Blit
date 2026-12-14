@@ -1,0 +1,73 @@
+profile := {
+    name := "James"
+    power : byte = 10
+    inventory : array[string] = []
+}
+profile.power += 5
+assert(profile["power"] == 15)
+add(profile.inventory, "coin")
+assert(profile.inventory[0] == "coin")
+assert(profile.missing == nil)
+profile.optional = nil
+profile.optional = "set later"
+set(profile, "extra", true)
+assert(get(profile, "extra") and count(profile) == 5)
+
+child := { label := "child" }
+profile.child = child
+cache := []
+add(cache, child)
+discarded := remove(profile, "child")
+assert(discarded == cache[0])
+free(cache)
+free(discarded)
+free(profile)
+
+fn settings() -> dict[string, number]
+    return { music := 40, effects := 5 }
+end
+
+options := settings()
+options.effects += 3
+options["ambient"] = 2
+assert(options.music == 40 and options.effects == 8)
+for key, value in options then
+    print(key, value)
+    if key == "music" then
+        remove(options, "music")
+        options.randomized = 1
+    end
+end
+assert(count(options) == 3 and options.randomized == 1)
+assert(remove(options, "missing") == nil)
+clear(options)
+assert(count(options) == 0)
+free(options)
+
+mixed := {}
+mixed[1] = "one"
+mixed[true] = "boolean"
+key := "{1 + 1} world"
+mixed[key] = 99
+assert(mixed[1.0] == "one" and mixed[true] == "boolean")
+assert(mixed["2 world"] == 99)
+free(mixed)
+
+numeric : dict[int, string] = {}
+numeric[123] = "number key"
+assert(numeric[123] == "number key")
+free(numeric)
+
+cross := []
+nested := { outer := cross }
+add(cross, nested) // The cycle remains a borrow.
+free(nested)
+
+display := { number := 12 }
+fn read_point(value : dict) -> number
+    return value.point
+end
+inline := { point := 2 }
+print("Member {display.number}, inline {read_point(inline)}")
+free(inline)
+free(display)

@@ -1,0 +1,201 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+from framed_process import FramedProcess
+
+
+BINARY = Path(sys.argv[1]).resolve()
+
+
+class Client(FramedProcess):
+    def __init__(self):
+        super().__init__(BINARY, "--stdio")
+        self.next_id = 0
+
+    def send(self, method, params=None, request_id=None):
+        message = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            message["params"] = params
+        if request_id is not None:
+            message["id"] = request_id
+        self.raw(json.dumps(message, ensure_ascii=False).encode("utf-8"))
+
+    def query(self, method, params=None, error=None):
+        self.next_id += 1
+        request_id = f"request-{self.next_id}" if self.next_id % 2 else self.next_id
+        self.send(method, params, request_id)
+        response = self.receive(lambda event: event.get("id") == request_id)
+        if error is not None:
+            assert response["error"]["code"] == error, response
+            return response["error"]
+        assert "result" in response, response
+        return response["result"]
+
+    def diagnostics(self, uri, version=None):
+        return self.receive(lambda event: event.get("method") == "textDocument/publishDiagnostics"
+                            and event["params"]["uri"] == uri
+                            and event["params"].get("version") == version)["params"]["diagnostics"]
+
+
+def position(source, line, substring, after=False):
+    text = source.splitlines()[line]
+    start = text.index(substring) + (len(substring) if after else 0)
+    return {"line": line, "character": len(text[:start].encode("utf-16-le")) // 2}
+
+
+def document(uri):
+    return {"uri": uri}
+
+
+def choose(uri, source, line, word, after=False):
+    return {"textDocument": document(uri), "position": position(source, line, word, after)}
+
+
+with tempfile.TemporaryDirectory(prefix="blit language server ζ ") as temporary, Client() as client:
+    root = Path(temporary).resolve()
+    library = root / "lib"
+    library.mkdir()
+    rules = library / "Rules.bl"
+    rules.write_text("fn this_file_must_be_overlaid(\n", encoding="utf-8")
+    other = root / "unopened.bl"
+    other.write_text('import "/lib/Rules.bl" as api\nprint(api.score(5, 1))\n', encoding="utf-8")
+    source_file = root / "Playing 🕹.bl"
+    source_uri = source_file.as_uri()
+    rules_uri = rules.as_uri()
+    rule_text = """export state := enum { READY, DONE }
+export totals := dict { amount : number = 0 }
+export fn score(points : number, bonus : number) -> number
+    return points + bonus
+end
+"""
+    source = """import "/lib/Rules.bl" as api
+import fs
+fn player() -> number
+    points := 10
+    print("😀") result := api.score(points, bonus = 2)
+    token := api.state.READY
+    total := api.totals { amount = 3 }
+    total.amount += 1
+    free(total)
+    return result
+end
+print(player())
+"""
+    client.query("textDocument/hover", {}, error=-32002)
+    init = client.query("initialize", {"rootUri": root.as_uri(), "capabilities": {}})
+    assert init["capabilities"]["positionEncoding"] == "utf-16", init
+    client.send("initialized")
+    client.raw(b"{broken json")
+    assert client.receive(lambda event: event.get("error", {}).get("code") == -32700)["id"] is None
+    client.query("unimplemented", {}, error=-32601)
+    client.send("textDocument/didOpen", {"textDocument": {
+        "uri": rules_uri, "languageId": "blit", "version": 1, "text": rule_text}})
+    assert client.diagnostics(rules_uri, 1) == []
+    assert not source_file.exists()
+    client.send("textDocument/didOpen", {"textDocument": {
+        "uri": source_uri, "languageId": "blit", "version": 1, "text": source}})
+    assert client.diagnostics(source_uri, 1) == []
+
+    score = choose(source_uri, source, 4, "score")
+    hello = client.query("textDocument/hover", score)
+    assert hello["contents"]["value"] == "fn score(points : number, bonus : number) -> number", hello
+    assert hello["range"]["start"] == score["position"], hello
+    definition = client.query("textDocument/definition", score)
+    assert definition["uri"] == rules_uri and definition["range"]["start"]["line"] == 2, definition
+    import_start = choose(source_uri, source, 0, "Rules.bl")
+    assert client.query("textDocument/definition", import_start)["uri"] == rules_uri
+    enum = choose(source_uri, source, 5, "READY")
+    assert client.query("textDocument/definition", enum)["range"]["start"]["line"] == 0
+    record = choose(source_uri, source, 7, "amount")
+    assert client.query("textDocument/definition", record)["range"]["start"]["line"] == 1
+
+    signature = client.query("textDocument/signatureHelp", choose(source_uri, source, 4, "bonus"))
+    assert signature["activeParameter"] == 1 and signature["signatures"][0]["parameters"] == [
+        {"label": "points"}, {"label": "bonus"}], signature
+    alias = choose(source_uri, source, 0, "api")
+    changes = client.query("textDocument/rename", dict(alias, newName="rules"))["changes"]
+    assert len(changes[source_uri]) == 4, changes
+    assert client.query("textDocument/prepareRename", score)["start"] == score["position"]
+    found = client.query("textDocument/references", dict(score, context={"includeDeclaration": True}))
+    assert {entry["uri"] for entry in found} == {rules_uri, source_uri, other.as_uri()}, found
+    changes = client.query("textDocument/rename", dict(score, newName="total_score"))["changes"]
+    assert set(changes) == {rules_uri, source_uri, other.as_uri()}, changes
+    assert all(len(edits) == 1 and edits[0]["newText"] == "total_score" for edits in changes.values())
+    changes = client.query("textDocument/rename", dict(record, newName="balance"))["changes"]
+    assert set(changes) == {rules_uri, source_uri} and len(changes[source_uri]) == 2, changes
+    client.query("textDocument/rename", dict(score, newName="state"), error=-32602)
+    client.query("textDocument/rename", dict(score, newName="if"), error=-32602)
+
+    stale_type = source.replace("result := api.score(points, bonus = 2)",
+                                "result : number = false")
+    client.send("textDocument/didChange", {"textDocument": {"uri": source_uri, "version": 2},
+                                         "contentChanges": [{"text": stale_type}]})
+    [diagnostic] = client.diagnostics(source_uri, 2)
+    assert diagnostic["code"] == "BL2001", diagnostic
+    assert diagnostic["range"]["start"] == position(stale_type, 4, "false"), diagnostic
+
+    def replace(text, version):
+        client.send("textDocument/didChange", {"textDocument": {"uri": source_uri, "version": version},
+                                             "contentChanges": [{"text": text}]})
+        return client.diagnostics(source_uri, version)
+
+    broken = 'import "/lib/Rules.bl" as api\nimport fs\nprint(api.state.)\n'
+    assert replace(broken, 3)
+    result = client.query("textDocument/completion", choose(source_uri, broken, 2, "state.", True))
+    assert {item["label"] for item in result} == {"READY", "DONE"}, result
+    native = 'import fs\nprint(fs.mode.)\n'
+    assert replace(native, 4)
+    result = client.query("textDocument/completion", choose(source_uri, native, 1, "mode.", True))
+    assert {item["label"] for item in result} >= {"READ", "WRITE", "APPEND"}, result
+    imports = 'import "/lib/R\n'
+    assert replace(imports, 5)
+    result = client.query("textDocument/completion", choose(source_uri, imports, 0, "/lib/R", True))
+    assert {item["label"] for item in result} == {"Rules.bl"}, result
+    unsaved_uri = (library / "Unsaved.bl").as_uri()
+    client.send("textDocument/didOpen", {"textDocument": {
+        "uri": unsaved_uri, "languageId": "blit", "version": 1, "text": "export data := 1\n"}})
+    assert client.diagnostics(unsaved_uri, 1) == []
+    unsaved = 'import "/lib/Unsaved.bl" as content\nprint(content.data)\n'
+    assert replace(unsaved, 6) == []
+
+    messy = "fn example()\n print( 1 )\nend\nexample()\n"
+    assert replace(messy, 7) == []
+    formatted = client.query("textDocument/formatting", {
+        "textDocument": document(source_uri), "options": {"tabSize": 2, "insertSpaces": True}})
+    assert formatted[0]["newText"] == "fn example()\n  print(1)\nend\nexample()\n", formatted
+    incomplete_fn = "fn sample()\n    useful := 10\n    print(usef\nend\n"
+    assert replace(incomplete_fn, 8)
+    result = client.query("textDocument/completion", choose(source_uri, incomplete_fn, 2, "usef", True))
+    assert {item["label"] for item in result} == {"useful"}, result
+    closure = """fn outer() -> number
+    total := 2
+    fn nested() -> number
+        return total + 1
+    end
+    return nested()
+end
+print(outer())
+"""
+    assert replace(closure, 9) == []
+    captured = choose(source_uri, closure, 3, "total")
+    definition = client.query("textDocument/definition", captured)
+    assert definition["uri"] == source_uri and definition["range"]["start"]["line"] == 1, definition
+    changes = client.query("textDocument/rename", dict(captured, newName="balance"))["changes"]
+    assert set(changes) == {source_uri} and len(changes[source_uri]) == 2, changes
+    [warning] = replace('create("array")\n', 10)
+    assert warning["code"] == "BL2003" and warning["severity"] == 2, warning
+    client.send("textDocument/didClose", {"textDocument": document(source_uri)})
+    assert client.diagnostics(source_uri) == []
+    assert client.query("shutdown") is None
+    client.send("exit")
+    assert client.proc.wait(timeout=8) == 0
+    assert not client.proc.stderr.read()
+
+rejected = subprocess.run([BINARY, "--stdio"], input=b"Content-Length: 9000000\r\n\r\n",
+                          capture_output=True, timeout=8)
+assert rejected.returncode == 1 and not rejected.stdout and b"protocol message" in rejected.stderr
+
+print("LSP protocol, source overlays, project navigation, rename, completion, and formatting verified")

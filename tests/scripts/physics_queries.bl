@@ -1,0 +1,67 @@
+import physics
+
+world := physics.world(vec2(0, 0), automatic = false)
+near := physics.create(physics.body.STATIC, vec2(60, 0), world)
+far := physics.create(physics.body.STATIC, vec2(100, 0), world)
+sensor := physics.create(physics.body.STATIC, vec2(30, 0), world)
+physics.add_rect(near, vec2(20, 30))
+physics.add_circle(near, 5)
+physics.add_rect(far, vec2(20, 30), layer = 2)
+physics.add_rect(sensor, vec2(10, 20), layer = 4, sensor = true)
+
+hit := physics.raycast(vec2(0, 0), vec2(200, 0), world)
+assert(hit.body == near and hit.point == vec2(50, 0))
+assert(hit.normal == vec2(-1, 0) and hit.fraction == 0.25)
+try
+    free(hit.body)
+    assert(false)
+catch message
+    assert(message == "cannot free a borrowed collection reference")
+end
+free(hit)
+
+filtered := physics.raycast(vec2(0, 0), vec2(200, 0), world, mask = 2)
+assert(filtered.body == far and filtered.point.x > 89 and filtered.point.x < 91)
+free(filtered)
+sensed := physics.raycast(vec2(0, 0), vec2(200, 0), world, sensors = true)
+assert(sensed.body == sensor)
+free(sensed)
+ignored := physics.raycast(vec2(0, 0), vec2(200, 0), world, ignore = near)
+assert(ignored.body == far)
+free(ignored)
+assert(physics.raycast(vec2(0, -40), vec2(200, -40), world) == nil)
+
+circle := physics.cast_circle(vec2(0, 0), 5, vec2(200, 0), world)
+assert(circle.body == near and circle.normal == vec2(-1, 0))
+assert(circle.fraction > 0.22 and circle.fraction < 0.23, "circle fraction {circle.fraction}")
+free(circle)
+rectangle := physics.cast_rect(rect(0, -3, 10, 6), vec2(200, 0), world)
+assert(rectangle.body == near and rectangle.fraction > 0.19 and rectangle.fraction < 0.21)
+free(rectangle)
+capsule := physics.cast_capsule(vec2(0, -3), vec2(0, 3), 4, vec2(200, 0), world)
+assert(capsule.body == near and capsule.fraction > 0.22 and capsule.fraction < 0.24)
+free(capsule)
+
+unique := physics.overlap_rect(rect(48, -30, 24, 60), world)
+assert(count(unique) == 1 and unique[0] == near)
+free(unique)
+large := physics.overlap_capsule(vec2(30, 0), vec2(102, 0), 4, world, sensors = true)
+assert(count(large) == 3 and large[0] == near and large[1] == far and large[2] == sensor)
+free(large)
+empty := physics.overlap_circle(vec2(60, 0), 18, world, ignore = near)
+assert(count(empty) == 0)
+free(empty)
+many := physics.overlap_circle(vec2(60, 0), 60, world)
+assert(count(many) == 2)
+free(near)
+try
+    physics.position(many[0])
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+free(many)
+free(far)
+free(sensor)
+free(world)
+print("physics queries verified")

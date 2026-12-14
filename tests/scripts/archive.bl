@@ -1,0 +1,84 @@
+import archive
+import binary
+import fs
+
+fs.write_text("test.pack", "previous file")
+builder : archive = archive.create("test.pack")
+assert(fs.read_text("test.pack") == "previous file")
+data := binary.create(131074)
+data[65534] = 25
+data[65535] = 26
+data[65536] = 27
+data[65537] = 28
+data[131072] = 29
+data[131073] = 30
+archive.add(builder, "rooms/森/tiles.bin", data)
+free(data)
+
+fs.write_text("input.txt", "hello")
+input := fs.open("input.txt")
+fs.seek(input, 1)
+archive.add_file(builder, "a.txt", input)
+assert(fs.tell(input) == 5)
+free(input)
+empty := binary.create()
+archive.add(builder, "z", empty)
+try
+    archive.add(builder, "rooms/森", empty)
+    assert(false)
+catch message
+    assert(message == "archive entry conflicts with an existing file")
+end
+try
+    archive.add(builder, "rooms/../escape", empty)
+    assert(false)
+catch message
+    assert(message == "archive entry needs a normalized relative path without traversal")
+end
+free(empty)
+archive.finish(builder)
+assert(type(builder) == "archive")
+names := archive.list(builder)
+assert(count(names) == 3 and names[0] == "a.txt" and names[1] == "rooms/森/tiles.bin" and names[2] == "z")
+free(names)
+info := archive.info(builder, "rooms/森")
+assert(info.kind == "directory")
+free(info)
+assert(archive.info(builder, "absent") == nil)
+room := archive.info(builder, "rooms/森/tiles.bin")
+assert(room.kind == "file" and room.size == 131074)
+free(room)
+free(builder)
+
+pack := archive.open("test.pack")
+seam := archive.read(pack, "rooms/森/tiles.bin", offset = 65534, size = 4)
+assert(count(seam) == 4 and seam[0] == 25 and seam[1] == 26 and seam[2] == 27 and seam[3] == 28)
+free(seam)
+copied := archive.read(pack, "a.txt")
+assert(count(copied) == 4 and copied[0] == 101 and copied[3] == 111)
+free(copied)
+zero := archive.read(pack, "z")
+assert(count(zero) == 0)
+free(zero)
+stream := archive.stream(pack, "rooms/森/tiles.bin")
+free(pack)
+fs.seek(stream, -2, origin = "end")
+assert(fs.tell(stream) == 131072)
+last := fs.read(stream, 16)
+assert(count(last) == 2 and last[0] == 29 and last[1] == 30)
+free(last)
+eof := fs.read(stream)
+assert(count(eof) == 0)
+free(eof)
+fs.seek(stream, 65535)
+cross := fs.read(stream, 3)
+assert(cross[0] == 26 and cross[1] == 27 and cross[2] == 28)
+free(cross)
+free(stream)
+fs.remove("test.pack")
+fs.remove("input.txt")
+
+aborted := archive.create("discarded.pack")
+free(aborted)
+assert(not fs.exists("discarded.pack"))
+print("archive verified")

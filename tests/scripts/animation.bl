@@ -1,0 +1,133 @@
+import animation
+import image
+import time
+
+sheet := image.create(6, 2, #f04252)
+definition : animation = animation.create(sheet, 2, 2)
+free(sheet)
+frames : array[int] = [2, 0, 1]
+durations : array[float] = [0.125, 0.25, 0.375]
+suffix := "last"
+events : array[string] = ["start", "middle", "{suffix}"]
+animation.add(definition, "walk", frames, durations = durations, events = events, loop = false)
+animation.add(definition, "loop", frames, fps = 8)
+try
+    animation.add(definition, "walk", frames)
+    assert(false)
+catch message
+    assert(message == "animation.add: animation clip already exists")
+end
+invalid : array[int] = [3]
+try
+    animation.add(definition, "bad", invalid, fps = 8)
+    assert(false)
+catch message
+    assert(message == "animation.add: clip frames need a valid sheet cell, a positive duration below one hour and an optional string event")
+end
+free(invalid)
+free(frames)
+free(durations)
+free(events)
+
+first : animator = animation.instance(definition, automatic = false)
+second := animation.instance(definition, automatic = false)
+fresh := animation.instance(definition, automatic = false)
+scaled := animation.instance(definition)
+unscaled := animation.instance(definition, unscaled = true)
+free(definition)
+
+seen := ""
+last_tag := ""
+finishes := 0
+waited := false
+fn record(tag : string, frame : int)
+    seen = "{seen}{tag}:{frame} "
+    last_tag = tag
+end
+fn completed()
+    finishes += 1
+end
+events_of_first := animation.event(first)
+assert(events_of_first == animation.event(first))
+events_of_first.connect(record)
+done := animation.finished(first)
+done.connect(completed)
+fn waiter()
+    await done
+    waited = true
+end
+waiter()
+
+animation.play(first, "walk")
+animation.play(second, "walk", direction = "reverse")
+assert(animation.frame(first) == 0 and animation.cell(first) == 2)
+assert(animation.frame(second) == 2 and animation.cell(second) == 1)
+animation.update(first, 0.125)
+assert(animation.frame(first) == 1 and animation.cell(first) == 0 and animation.frame(second) == 2)
+animation.set_speed(first, 2)
+animation.update(first, 0.125)
+assert(animation.frame(first) == 2 and animation.cell(first) == 1)
+animation.pause(first)
+assert(animation.is_paused(first) and not animation.is_playing(first))
+animation.update(first, 10)
+assert(animation.frame(first) == 2 and finishes == 0)
+animation.resume(first)
+animation.update(first, 0.1875)
+assert(not animation.is_playing(first) and not animation.is_paused(first))
+assert(animation.frame(first) == 2 and finishes == 1)
+assert(seen == "start:0 middle:1 last:2 ")
+await time.wait(0.001, unscaled = true)
+assert(waited)
+free(first)
+assert(last_tag == "last")
+
+animation.update(second, 0.375)
+assert(animation.frame(second) == 1)
+animation.update(second, 0.25)
+assert(animation.frame(second) == 0)
+animation.update(second, 0.125)
+assert(not animation.is_playing(second))
+animation.play(second, "walk", direction = "ping_pong", loop = true)
+animation.update(second, 0.75)
+assert(animation.frame(second) == 1)
+animation.update(second, 0.25)
+assert(animation.frame(second) == 0)
+animation.update(second, 1000.125)
+assert(animation.frame(second) == 1)
+animation.set_frame(second, 2)
+assert(animation.frame(second) == 2)
+animation.stop(second)
+assert(animation.frame(second) == 0)
+animation.play(second, "walk", direction = "ping_pong", loop = false)
+animation.update(second, 1.125)
+assert(not animation.is_playing(second) and animation.frame(second) == 0)
+free(second)
+
+animation.play(fresh, "loop")
+animation.update(fresh, 0.125)
+tree := [fresh]
+copied := copy(tree, deep = true)
+clone : animator = copied[0]
+assert(clone != fresh and animation.frame(clone) == 1)
+free(tree)
+animation.update(clone, 0.125)
+assert(animation.frame(clone) == 2)
+free(copied)
+
+time.set_scale(0)
+animation.play(scaled, "walk")
+animation.play(unscaled, "walk")
+unscaled_finish := animation.finished(unscaled)
+await unscaled_finish
+assert(not animation.is_playing(unscaled) and animation.frame(scaled) == 0)
+time.set_scale(2)
+before := time.unscaled_elapsed()
+scaled_finish := animation.finished(scaled)
+await scaled_finish
+physical := time.unscaled_elapsed() - before
+assert(physical > 0.374 and physical < 0.376)
+assert(not animation.is_playing(scaled))
+free(scaled)
+free(unscaled)
+assert(last_tag == "last")
+print("animation timing and ownership verified")

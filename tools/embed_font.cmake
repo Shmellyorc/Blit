@@ -1,0 +1,7 @@
+file(READ "${INPUT}" hex HEX)
+string(REPEAT "[0-9a-f][0-9a-f]" 32 row_pattern)
+string(REGEX REPLACE "(${row_pattern})" "\\1\n    " rows "${hex}")
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," rows "${rows}")
+get_filename_component(directory "${OUTPUT}" DIRECTORY)
+file(MAKE_DIRECTORY "${directory}")
+file(WRITE "${OUTPUT}" "static const unsigned char default_font_bytes[] = {\n    ${rows}\n};\n")

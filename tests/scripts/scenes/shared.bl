@@ -1,0 +1,63 @@
+import scene
+
+trail := ""
+serial := 0
+signal ping(value : int)
+sender : any = nil
+saved : any = nil
+tracked : any = nil
+
+export fn record(mark : string)
+    trail = "{trail}{mark} "
+end
+
+export fn history() -> string
+    return trail
+end
+
+export fn reset_history()
+    trail = ""
+end
+
+export fn token() -> int
+    serial += 1
+    return serial
+end
+
+export fn events() -> signal
+    return ping
+end
+
+export fn remember(handle : scene_instance, callback : fn)
+    sender = handle
+    saved = callback
+end
+
+export fn last_scene() -> any
+    return sender
+end
+
+export fn last_callback() -> any
+    return saved
+end
+
+export fn track(values : array[number])
+    tracked = values
+end
+
+export fn tracked_values() -> any
+    return tracked
+end
+
+export fn shared_listener(value : int)
+    assert(scene.current() != nil)
+    record("S{value}")
+end
+
+fn enter()
+    assert(false, "ordinary module received enter")
+end
+
+fn exit()
+    assert(false, "ordinary module received exit")
+end

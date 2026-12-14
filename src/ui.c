@@ -1,0 +1,652 @@
+#include "ui_internal.h"
+#ifdef BLIT_ENABLE_LOCALE
+#include "localization.h"
+#endif
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+static bool finite_vector(Vec2 value, double limit)
+{
+    return fabs(value.x) <= limit && fabs(value.y) <= limit;
+}
+
+static bool valid_insets(UiInsets insets)
+{
+    return insets.left >= 0 && insets.left <= 1e6 && insets.top >= 0 && insets.top <= 1e6 &&
+           insets.right >= 0 && insets.right <= 1e6 && insets.bottom >= 0 && insets.bottom <= 1e6;
+}
+
+static bool valid_style(UiStyle style)
+{
+    return (style.size.x == -1 || (style.size.x >= 0 && style.size.x <= 1e6)) &&
+           (style.size.y == -1 || (style.size.y >= 0 && style.size.y <= 1e6)) &&
+           style.minimum.x >= 0 && style.minimum.y >= 0 && finite_vector(style.minimum, 1e6) &&
+           finite_vector(style.offset, 1e6) && style.anchor.x >= 0 && style.anchor.x <= 1 &&
+           style.anchor.y >= 0 && style.anchor.y <= 1 && valid_insets(style.padding) && valid_insets(style.margin) &&
+           style.spacing >= 0 && style.spacing <= 1e6 &&
+           (style.font_size == 0 || (style.font_size >= 1 && style.font_size <= 512)) &&
+           style.columns > 0 && style.columns <= 256;
+}
+
+static bool copy_text(Text before, Text *result)
+{
+    if (!before.length) {
+        *result = (Text){0};
+        return true;
+    }
+    char *copy = malloc(before.length);
+    if (!copy) {
+        return false;
+    }
+    memcpy(copy, before.data, before.length);
+    *result = (Text){copy, before.length};
+    return true;
+}
+
+UiStyle ui_default_style(UiKind kind)
+{
+    UiStyle style = {.size = {-1, -1}, .anchor = {0.5, 0.5}, .columns = 1, .visible = true, .enabled = true,
+                     .clip = kind == UI_SCROLL || kind == UI_LISTVIEW};
+    switch (kind) {
+    case UI_BUTTON:
+        style.minimum = (Vec2){32, 24};
+        style.padding = (UiInsets){8, 4, 8, 4};
+        break;
+    case UI_CHECKBOX:
+        style.minimum = (Vec2){26, 23};
+        style.padding = (UiInsets){25, 4, 6, 4};
+        break;
+    case UI_SLIDER: case UI_PROGRESSBAR:
+        style.minimum = (Vec2){96, 16};
+        break;
+    case UI_TEXTBOX: case UI_TEXTAREA:
+        style.minimum = kind == UI_TEXTBOX ? (Vec2){128, 26} : (Vec2){144, 72};
+        style.padding = (UiInsets){6, 4, 6, 4};
+        style.clip = true;
+        break;
+    case UI_OPTIONBUTTON:
+        style.minimum = (Vec2){76, 24};
+        style.padding = (UiInsets){8, 4, 22, 4};
+        break;
+    default: break;
+    }
+    return style;
+}
+
+bool ui_alignment(Text text, UiAlign *result)
+{
+    if (text_equal(text, text_from_cstr("start"))) {
+        *result = UI_START;
+    } else if (text_equal(text, text_from_cstr("center"))) {
+        *result = UI_MIDDLE;
+    } else if (text_equal(text, text_from_cstr("end"))) {
+        *result = UI_END;
+    } else if (text_equal(text, text_from_cstr("stretch"))) {
+        *result = UI_STRETCH;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, UiNode **result)
+{
+    if (!valid_style(style) || name.length > 128 || text.length > 65536) {
+        return "invalid UI style, name or text length";
+    }
+    UiNode *node = calloc(1, sizeof *node);
+    if (!node) {
+        return "out of memory creating UI node";
+    }
+    if (!copy_text(name, &node->name) || !copy_text(text, &node->text)) {
+        ui_destroy(node);
+        return "out of memory copying UI node text";
+    }
+    node->kind = kind;
+    node->style = style;
+    node->range.maximum = 1;
+    node->tint = UINT32_MAX;
+    node->caret = text.length;
+    node->selection = text.length;
+    node->paint_dirty = true;
+    ui_dirty(node, true);
+    *result = node;
+    return NULL;
+}
+
+void ui_destroy(UiNode *node)
+{
+    if (!node) {
+        return;
+    }
+    ui_detach(node);
+    for (size_t i = 0; i < node->child_count; ++i) {
+        node->children[i]->parent = NULL;
+    }
+    text_layout_destroy(&node->glyphs);
+    text_layout_destroy(&node->composition_glyphs);
+    font_destroy(node->font);
+#ifdef BLIT_ENABLE_LOCALE
+    font_destroy(node->locale_font);
+    localization_destroy_binding(node->localization);
+#endif
+    for (size_t i = 0; i < UI_SKIN_COUNT; ++i) {
+        image_destroy(node->skin[i]);
+    }
+    for (size_t i = 0; i < node->choice_count; ++i) {
+        free((char *)node->choices[i].data);
+    }
+    free((char *)node->name.data);
+    free((char *)node->text.data);
+    free((char *)node->composition.data);
+    free(node->children);
+    free(node->choices);
+    free(node->paint);
+    free(node->columns);
+    free(node->rows);
+    free(node);
+}
+
+void ui_set_handle(UiNode *node, ObjectHandle handle)
+{
+    node->handle = handle;
+}
+
+ObjectHandle ui_handle(const UiNode *node)
+{
+    return node->handle;
+}
+
+UiKind ui_kind(const UiNode *node)
+{
+    return node->kind;
+}
+
+const UiNode *ui_parent(const UiNode *node)
+{
+    return node->parent;
+}
+
+UiNode *ui_child(const UiNode *node, size_t index)
+{
+    return index < node->child_count ? node->children[index] : NULL;
+}
+
+size_t ui_child_count(const UiNode *node)
+{
+    return node->child_count;
+}
+
+bool ui_is_container(const UiNode *node)
+{
+    return node->kind <= UI_LISTVIEW || node->kind == UI_CUSTOM;
+}
+
+bool ui_is_text_control(const UiNode *node)
+{
+    UiKind kind = node->kind;
+    return kind == UI_LABEL || kind == UI_BUTTON || kind == UI_CHECKBOX || kind == UI_TEXTBOX ||
+           kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON;
+}
+
+bool ui_can_focus(const UiNode *node)
+{
+    UiKind kind = node->kind;
+    return kind == UI_BUTTON || kind == UI_TEXTUREBUTTON || kind == UI_CHECKBOX || kind == UI_SLIDER ||
+           kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_CUSTOM;
+}
+
+bool ui_event(Text name, UiEvent *result)
+{
+    static const char *const names[] = {"pressed", "changed", "submitted", "focused", "blurred"};
+    for (unsigned i = 0; i < UI_EVENT_COUNT; ++i) {
+        if (text_equal(name, text_from_cstr(names[i]))) {
+            *result = (UiEvent)i;
+            return true;
+        }
+    }
+    return false;
+}
+
+void ui_set_signal(UiNode *node, UiEvent event, ObjectHandle handle)
+{
+    node->signals[event] = handle;
+}
+
+ObjectHandle ui_signal(const UiNode *node, UiEvent event)
+{
+    return node->signals[event];
+}
+
+static unsigned subtree_height(const UiNode *node)
+{
+    unsigned height = 0;
+    for (size_t i = 0; i < node->child_count; ++i) {
+        unsigned child = subtree_height(node->children[i]);
+        if (child > height) {
+            height = child;
+        }
+    }
+    return height + 1;
+}
+
+bool ui_accepts_child(const UiNode *parent, const UiNode *child)
+{
+    if (!ui_is_container(parent) || parent->child_count >= UI_CHILD_LIMIT) {
+        return false;
+    }
+    unsigned depth = 0;
+    for (const UiNode *ancestor = parent; ancestor; ancestor = ancestor->parent) {
+        if (ancestor == child) {
+            return false;
+        }
+        ++depth;
+    }
+    return depth + subtree_height(child) <= UI_DEPTH_LIMIT;
+}
+
+bool ui_reserve_children(UiNode *parent, size_t count)
+{
+    return count <= UI_CHILD_LIMIT && reserve(&parent->children, &parent->child_capacity, count, sizeof *parent->children);
+}
+
+void ui_dirty(UiNode *node, bool measure)
+{
+    while (node) {
+        if (node->arrange_dirty && (!measure || node->measure_dirty)) {
+            break;
+        }
+        node->measure_dirty |= measure;
+        node->arrange_dirty = true;
+        node = node->parent;
+    }
+}
+
+void ui_detach(UiNode *child)
+{
+    UiNode *parent = child->parent;
+    if (!parent) {
+        return;
+    }
+    size_t index = 0;
+    while (parent->children[index] != child) {
+        ++index;
+    }
+    --parent->child_count;
+    memmove(parent->children + index, parent->children + index + 1, (parent->child_count - index) * sizeof *parent->children);
+    child->parent = NULL;
+    parent->paint_dirty = true;
+    ui_dirty(parent, true);
+    ui_dirty(child, true);
+}
+
+void ui_attach(UiNode *parent, UiNode *child)
+{
+    if (child->parent != parent) {
+        ui_detach(child);
+        child->parent = parent;
+        parent->children[parent->child_count++] = child;
+        parent->paint_dirty = true;
+        ui_dirty(parent, true);
+    }
+}
+
+UiNode *ui_find(UiNode *node, Text name)
+{
+    if (name.length && text_equal(node->name, name)) {
+        return node;
+    }
+    for (size_t i = 0; i < node->child_count; ++i) {
+        UiNode *match = ui_find(node->children[i], name);
+        if (match) {
+            return match;
+        }
+    }
+    return NULL;
+}
+
+Text ui_name(const UiNode *node)
+{
+    return node->name;
+}
+
+Text ui_text(const UiNode *node)
+{
+    return node->text;
+}
+
+const char *ui_set_text(UiNode *node, Text text)
+{
+    if (text.length > 65536) {
+        return "UI text exceeds 65536 bytes";
+    }
+    if (!text_equal(node->text, text)) {
+        Text replacement;
+        if (!copy_text(text, &replacement)) {
+            return "out of memory copying UI text";
+        }
+        free((char *)node->text.data);
+        node->text = replacement;
+        node->caret = text.length;
+        node->selection = text.length;
+        ui_dirty(node, true);
+    }
+    return NULL;
+}
+
+const char *ui_set_font(UiNode *node, const Font *font)
+{
+    Font *replacement = NULL;
+    const char *failure = font ? font_clone(font, &replacement) : NULL;
+    if (!failure) {
+        font_destroy(node->font);
+        node->font = replacement;
+        ui_dirty(node, true);
+    }
+    return failure;
+}
+
+#ifdef BLIT_ENABLE_LOCALE
+const LocaleBinding *ui_localization(const UiNode *node)
+{
+    return node->localization;
+}
+
+void ui_set_localization(UiNode *node, LocaleBinding *binding)
+{
+    localization_destroy_binding(node->localization);
+    node->localization = binding;
+    if (!binding) {
+        font_destroy(node->locale_font);
+        node->locale_font = NULL;
+        node->locale_direction = TEXT_DIRECTION_AUTO;
+        ui_dirty(node, true);
+    }
+}
+
+const char *ui_prepare_locale(const UiNode *node, Text text, const Font *font, TextDirection direction, UiLocaleUpdate *update)
+{
+    update->direction = direction;
+    if (text.length > 65536) {
+        return "localized UI text exceeds 65536 bytes";
+    }
+    if (!text_equal(node->text, text)) {
+        if (!copy_text(text, &update->text)) {
+            return "out of memory copying localized UI text";
+        }
+        update->replace_text = true;
+    }
+    return font ? font_clone(font, &update->font) : NULL;
+}
+
+void ui_commit_locale(UiNode *node, UiLocaleUpdate *update)
+{
+    bool shape = update->replace_text || node->locale_font || update->font || node->locale_direction != update->direction;
+    if (update->replace_text) {
+        free((char *)node->text.data);
+        node->text = update->text;
+        node->caret = node->selection = node->text.length;
+        node->text_scroll = (Vec2){0};
+    }
+    font_destroy(node->locale_font);
+    node->locale_font = update->font;
+    node->locale_direction = update->direction;
+    *update = (UiLocaleUpdate){0};
+    if (shape) {
+        ui_dirty(node, true);
+    }
+}
+
+void ui_discard_locale(UiLocaleUpdate *update)
+{
+    free((char *)update->text.data);
+    font_destroy(update->font);
+    *update = (UiLocaleUpdate){0};
+}
+#endif
+
+UiStyle ui_style(const UiNode *node)
+{
+    return node->style;
+}
+
+static bool same_size(Vec2 a, Vec2 b)
+{
+    return a.x == b.x && a.y == b.y;
+}
+
+static bool same_insets(UiInsets a, UiInsets b)
+{
+    return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
+}
+
+const char *ui_set_style(UiNode *node, UiStyle style)
+{
+    if (!valid_style(style)) {
+        return "UI style received a value outside the supported range";
+    }
+    UiStyle previous = node->style;
+    bool measure = !same_size(previous.size, style.size) || !same_size(previous.minimum, style.minimum) ||
+                   !same_insets(previous.padding, style.padding) || !same_insets(previous.margin, style.margin) ||
+                   previous.spacing != style.spacing || previous.columns != style.columns ||
+                   previous.visible != style.visible || previous.font_size != style.font_size;
+    bool arrange = !same_size(previous.offset, style.offset) || !same_size(previous.anchor, style.anchor) ||
+                   previous.horizontal != style.horizontal || previous.vertical != style.vertical;
+    node->style = style;
+    if (previous.layer != style.layer && node->parent) {
+        node->parent->paint_dirty = true;
+    }
+    if (measure || arrange) {
+        ui_dirty(node, measure);
+    }
+    return NULL;
+}
+
+Rect ui_bounds(const UiNode *node)
+{
+    return node->bounds;
+}
+
+Vec2 ui_local_position(const UiNode *node)
+{
+    Rect parent = node->parent ? node->parent->bounds : (Rect){0};
+    return (Vec2){node->bounds.x - parent.x, node->bounds.y - parent.y};
+}
+
+Vec2 ui_scroll(const UiNode *node)
+{
+    return node->scroll;
+}
+
+const char *ui_set_scroll(UiNode *node, Vec2 scroll)
+{
+    if ((node->kind != UI_SCROLL && node->kind != UI_LISTVIEW) ||
+        !(scroll.x >= 0 && scroll.y >= 0 && finite_vector(scroll, 1e9))) {
+        return "scrolling needs a scroll or listview node and a nonnegative pixel offset";
+    }
+    if (!same_size(node->scroll, scroll)) {
+        node->scroll = scroll;
+        ui_dirty(node, false);
+    }
+    return NULL;
+}
+
+static int compare_layers(const void *left, const void *right)
+{
+    const UiPaintChild *a = left, *b = right;
+    int first = a->node->style.layer, second = b->node->style.layer;
+    return first == second ? (a->index > b->index) - (a->index < b->index) : (first > second) - (first < second);
+}
+
+bool ui_paint_order(UiNode *node)
+{
+    if (!node->paint_dirty) {
+        return true;
+    }
+    if (!reserve(&node->paint, &node->paint_capacity, node->child_count, sizeof *node->paint)) {
+        return false;
+    }
+    for (size_t i = 0; i < node->child_count; ++i) {
+        node->paint[i] = (UiPaintChild){node->children[i], i};
+    }
+    if (node->child_count > 1) {
+        qsort(node->paint, node->child_count, sizeof *node->paint, compare_layers);
+    }
+    node->paint_dirty = false;
+    return true;
+}
+
+void ui_set_theme(UiNode *node, const UiTheme *theme)
+{
+    for (unsigned i = 0; i < UI_COLOR_COUNT; ++i) {
+        if (theme->defined & (1u << i)) {
+            node->theme.colors[i] = theme->colors[i];
+        }
+    }
+    node->theme.defined |= theme->defined;
+}
+
+void ui_set_paint(UiNode *node, const uint32_t *tint, const uint32_t *background)
+{
+    if (tint) {
+        node->tint = *tint;
+    }
+    if (background) {
+        node->background = *background;
+        node->has_background = true;
+    }
+}
+
+const char *ui_set_skin(UiNode *node, const UiSkinSpec *skin)
+{
+    Image *replacement[UI_SKIN_COUNT] = {0};
+    UiInsets b = skin->borders;
+    if (!valid_insets(b)) {
+        return "invalid UI skin borders";
+    }
+    for (size_t i = 0; i < UI_SKIN_COUNT; ++i) {
+        if (skin->images[i]) {
+            ImageView view = image_view(skin->images[i]);
+            const char *failure = b.left + b.right > view.width || b.top + b.bottom > view.height ?
+                "UI skin borders exceed the image dimensions" : image_clone(skin->images[i], &replacement[i]);
+            if (failure) {
+                for (size_t j = 0; j < i; ++j) {
+                    image_destroy(replacement[j]);
+                }
+                return failure;
+            }
+        }
+    }
+    for (size_t i = 0; i < UI_SKIN_COUNT; ++i) {
+        image_destroy(node->skin[i]);
+        node->skin[i] = replacement[i];
+    }
+    node->borders = b;
+    ui_dirty(node, true);
+    return NULL;
+}
+
+void ui_set_text_layout(UiNode *node, TextLayoutOptions options)
+{
+    node->text_style = options;
+    ui_dirty(node, true);
+}
+
+TextLayoutOptions ui_text_style(const UiNode *node)
+{
+    return node->text_style;
+}
+
+const char *ui_set_range(UiNode *node, UiRange range)
+{
+    if (node->kind != UI_SLIDER && node->kind != UI_PROGRESSBAR) {
+        return "numeric range requires a slider or progressbar";
+    }
+    if (!(fabs(range.minimum) <= 1e9 && fabs(range.maximum) <= 1e9 && range.maximum > range.minimum &&
+          (range.step == 0 || (range.step >= 1e-9 && range.step <= range.maximum - range.minimum)) && isfinite(range.value))) {
+        return "invalid UI value range, step or value";
+    }
+    range.value = fmax(range.minimum, fmin(range.maximum, range.value));
+    if (range.step > 0 && range.value != range.maximum) {
+        range.value = fmin(range.maximum, range.minimum + round((range.value - range.minimum) / range.step) * range.step);
+    }
+    node->range = range;
+    return NULL;
+}
+
+UiRange ui_range(const UiNode *node)
+{
+    return node->range;
+}
+
+const char *ui_set_checked(UiNode *node, bool checked)
+{
+    if (node->kind != UI_CHECKBOX) {
+        return "checked value requires a checkbox";
+    }
+    node->range.value = checked ? 1 : 0;
+    return NULL;
+}
+
+bool ui_checked(const UiNode *node)
+{
+    return node->range.value != 0;
+}
+
+static void free_choices(Text *choices, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        free((char *)choices[i].data);
+    }
+    free(choices);
+}
+
+const char *ui_set_options(UiNode *node, const Text *options, size_t count, int64_t selected)
+{
+    if (node->kind != UI_OPTIONBUTTON || !count || count > 256 || selected < 0 || (uint64_t)selected >= count) {
+        return "optionbutton needs 1..256 choices and a valid selection";
+    }
+    Text *replacement = calloc(count, sizeof *replacement);
+    if (!replacement) {
+        return "out of memory allocating UI choices";
+    }
+    const char *failure = NULL;
+    for (size_t i = 0; i < count && !failure; ++i) {
+        if (options[i].length > 4096) {
+            failure = "UI choice captions are limited to 4096 bytes";
+        } else if (!copy_text(options[i], replacement + i)) {
+            failure = "out of memory copying UI choices";
+        }
+    }
+    if (!failure) {
+        failure = ui_set_text(node, replacement[selected]);
+    }
+    if (failure) {
+        free_choices(replacement, count);
+    } else {
+        free_choices(node->choices, node->choice_count);
+        node->choices = replacement;
+        node->choice_count = count;
+        node->range.value = (double)selected;
+    }
+    return failure;
+}
+
+const char *ui_select(UiNode *node, int64_t selected)
+{
+    if (node->kind != UI_OPTIONBUTTON || selected < 0 || (uint64_t)selected >= node->choice_count) {
+        return "selection is outside the optionbutton choices";
+    }
+    const char *failure = ui_set_text(node, node->choices[selected]);
+    if (!failure) {
+        node->range.value = (double)selected;
+    }
+    return failure;
+}
+
+int64_t ui_selected(const UiNode *node)
+{
+    return (int64_t)node->range.value;
+}

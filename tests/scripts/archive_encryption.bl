@@ -1,0 +1,61 @@
+import archive
+import binary
+import fs
+
+key := binary.create(32)
+key[5] = 52
+payload : array[byte] = [0, 6, 255, 9]
+builder := archive.create("secret.pack", "store", key = key)
+archive.add(builder, "media/data", payload)
+archive.finish(builder)
+free(builder)
+try
+    archive.open("secret.pack")
+    assert(false)
+catch message
+    assert(message == "encrypted archive requires a 32-byte key")
+end
+wrong := binary.create(32)
+try
+    archive.open("secret.pack", wrong)
+    assert(false)
+catch message
+    assert(message == "archive directory authentication failed")
+end
+free(wrong)
+
+reader := archive.open("secret.pack", key)
+checked := archive.read(reader, "media/data")
+assert(count(checked) == 4 and checked[2] == 255 and checked[3] == 9)
+free(checked)
+free(reader)
+
+blob := fs.read_bytes("secret.pack")
+chunk_offset := 72
+blob[chunk_offset] = blob[chunk_offset] ^ 1
+fs.write_bytes("bad-payload.pack", blob)
+damaged := archive.open("bad-payload.pack", key)
+try
+    archive.read(damaged, "media/data")
+    assert(false)
+catch message
+    assert(message == "archive chunk authentication failed")
+end
+free(damaged)
+
+directory := binary.read_u64(blob, 16)
+blob[directory] = blob[directory] ^ 1
+fs.write_bytes("bad-index.pack", blob)
+try
+    archive.open("bad-index.pack", key)
+    assert(false)
+catch message
+    assert(message == "archive directory authentication failed")
+end
+free(blob)
+free(payload)
+free(key)
+fs.remove("secret.pack")
+fs.remove("bad-payload.pack")
+fs.remove("bad-index.pack")
+print("archive_encryption verified")

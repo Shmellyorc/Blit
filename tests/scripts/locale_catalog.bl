@@ -1,0 +1,89 @@
+import locale
+import archive
+import fs
+
+assert(count(locale.system_language()) > 0)
+assert(locale.load("locales/en.json") == "en")
+assert(locale.load("locales/fr.json") == "fr")
+assert(locale.load("locales/fr-ca.json") == "fr-CA")
+assert(locale.load("locales/ar.json") == "ar-EG")
+locale.use("en-US")
+assert(locale.language() == "en-US" and locale.direction() == "ltr")
+assert(locale.fallback() == "en")
+labels := {player := "Mélanie", area := "Ireland"}
+assert(locale.text("welcome", labels) == "Welcome, Mélanie.")
+assert(locale.text("escaped", labels) == "Map \{east\} / Ireland")
+assert(locale.text("empty") == "")
+assert(locale.text("cargo", count = 1) == "1 crate")
+assert(locale.text("cargo", count = 12) == "12 crates")
+assert(locale.number(9223372036854775807) == "9,223,372,036,854,775,807")
+assert(locale.number(-14.75, digits = 3) == "-14.750")
+assert(locale.number(1299.5, grouping = false) == "1299.5")
+locale.use("fr_CA")
+assert(locale.language() == "fr-CA")
+assert(locale.text("welcome", labels) == "Salut, Mélanie.")
+assert(locale.text("legend") == "Guide du relais")
+assert(locale.text("cargo", count = 0) == "0 caisse")
+assert(locale.text("escaped", labels) == "Map \{east\} / Ireland")
+locale.use("fr-FR")
+assert(locale.number(12345.5) == "12 345,5")
+locale.use("ar-eg")
+assert(locale.direction() == "rtl" and locale.language() == "ar-EG")
+assert(locale.direction("he") == "rtl")
+assert(locale.text("welcome", labels) == "مرحبا، Mélanie.")
+assert(locale.text("cargo", count = 0) == "صفر")
+assert(locale.text("cargo", count = 1) == "واحد")
+assert(locale.text("cargo", count = 2) == "اثنان")
+assert(locale.text("cargo", count = 7) == "قليل ٧")
+assert(locale.text("cargo", count = 18) == "كثير ١٨")
+assert(locale.text("cargo", count = 102) == "أخرى ١٠٢")
+assert(locale.plural(21, language = "ru") == "one")
+assert(locale.plural(24, language = "ru") == "few")
+assert(locale.plural(25, language = "ru") == "many")
+assert(locale.plural(1.2, language = "ru") == "other")
+locale.fallback("fr")
+assert(locale.text("legend") == "Guide du relais")
+assert(locale.text("unknown.entry") == "unknown.entry")
+assert(locale.text("unknown.entry") == "unknown.entry")
+locale.fallback("en")
+locale.use("en")
+try
+    locale.load("locales/invalid.json")
+    assert(false)
+catch message
+    assert(message == "locale.load: plural translation needs an other form")
+end
+try
+    locale.load("locales/invalid_braces.json")
+    assert(false)
+catch message
+    assert(message == "locale.load: translation contains a malformed parameter")
+end
+assert(locale.text("welcome", labels) == "Welcome, Mélanie.")
+try
+    locale.text("welcome")
+    assert(false)
+catch message
+    assert(message == "locale.text: missing translation parameter")
+end
+try
+    locale.use("en--GB")
+    assert(false)
+catch message
+    assert(message == "locale.use: invalid BCP 47 language tag")
+end
+assert(locale.language() == "en")
+file := fs.open("locales/fr.json", fs.mode.READ)
+pack := archive.create("catalog.blpack")
+archive.add_file(pack, "fr.json", file)
+archive.finish(pack)
+free(file)
+mounted := archive.mount(pack, "mounted")
+free(pack)
+assert(locale.load("mounted/fr.json") == "fr")
+archive.unmount(mounted)
+fs.remove("catalog.blpack")
+locale.use("fr")
+assert(locale.text("welcome", labels) == "Bienvenue, Mélanie.")
+free(labels)
+print("locale catalogs and ICU formatting verified")

@@ -1,0 +1,205 @@
+#define SDL_MAIN_HANDLED
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
+
+#include "input.h"
+
+#define CHECK(expression) do { \
+    if (!(expression)) { \
+        fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expression); \
+        return 1; \
+    } \
+} while (0)
+
+static const SDL_WindowID window_id = 41;
+
+static void poll_input(Input *input)
+{
+    input_begin_frame(input);
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+        input_handle_event(input, window_id, &event);
+    }
+}
+
+static bool read_key(Input *input, InputQuery query, bool expected)
+{
+    bool actual;
+    return !input_key(input, text_from_cstr("A"), query, &actual) && actual == expected;
+}
+
+static bool read_mouse(Input *input, InputQuery query, bool expected)
+{
+    bool actual;
+    return !input_mouse_button(input, text_from_cstr("left"), query, &actual) && actual == expected;
+}
+
+static bool read_action(Input *input, InputActionKey key, InputQuery query, double expected)
+{
+    double actual;
+    return !input_action(input, key, query, &actual) && actual == expected;
+}
+
+int main(void)
+{
+    SDL_SetMainReady();
+    CHECK(SDL_InitSubSystem(SDL_INIT_EVENTS));
+    Input *input = NULL;
+    CHECK(input_create(&input));
+    CHECK(SDL_WasInit(SDL_INIT_VIDEO) == 0);
+    InputActionKey jump = {text_from_cstr("jump"), text_from_cstr("gameplay"), 1};
+    Text mixed[] = {text_from_cstr("key:A"), text_from_cstr("mouse:left")};
+    CHECK(!input_bind(input, jump, mixed, sizeof mixed / sizeof *mixed, 0.5, 0.2));
+
+    SDL_Event key = {.key = {.type = SDL_EVENT_KEY_DOWN, .windowID = window_id, .scancode = SDL_SCANCODE_A}};
+    SDL_Event button = {.button = {.type = SDL_EVENT_MOUSE_BUTTON_DOWN, .windowID = window_id, .button = SDL_BUTTON_LEFT}};
+    SDL_Event motion = {.motion = {.type = SDL_EVENT_MOUSE_MOTION, .windowID = window_id, .xrel = 6, .yrel = -4}};
+    SDL_Event wheel = {.wheel = {.type = SDL_EVENT_MOUSE_WHEEL, .windowID = window_id, .x = 0.5f, .y = -3.0f,
+                                 .direction = SDL_MOUSEWHEEL_FLIPPED}};
+    SDL_Event another = key;
+    another.key.windowID = window_id + 1;
+    another.key.type = SDL_EVENT_KEY_UP;
+    CHECK(SDL_PushEvent(&key) && SDL_PushEvent(&button) && SDL_PushEvent(&motion) && SDL_PushEvent(&wheel));
+    CHECK(SDL_PushEvent(&another));
+    poll_input(input);
+    CHECK(read_key(input, INPUT_DOWN, true) && read_key(input, INPUT_PRESSED, true));
+    CHECK(read_mouse(input, INPUT_DOWN, true) && read_mouse(input, INPUT_PRESSED, true));
+    CHECK(read_action(input, jump, INPUT_DOWN, 1) && read_action(input, jump, INPUT_PRESSED, 1));
+    CHECK(input_mouse_delta(input).x == 6 && input_mouse_delta(input).y == -4);
+    CHECK(input_mouse_wheel(input).x == -0.5 && input_mouse_wheel(input).y == 3.0);
+
+    key.key.repeat = true;
+    motion.motion.xrel = 2;
+    wheel.wheel.which = SDL_TOUCH_MOUSEID;
+    CHECK(SDL_PushEvent(&key) && SDL_PushEvent(&motion) && SDL_PushEvent(&wheel));
+    poll_input(input);
+    CHECK(read_key(input, INPUT_DOWN, true) && read_key(input, INPUT_PRESSED, false));
+    CHECK(input_mouse_wheel(input).y == 0);
+    CHECK(input_mouse_delta(input).x == 2);
+    input_begin_fixed(input);
+    CHECK(read_key(input, INPUT_PRESSED, true) && read_mouse(input, INPUT_PRESSED, true));
+    CHECK(read_action(input, jump, INPUT_PRESSED, 1));
+    CHECK(input_mouse_delta(input).x == 8 && input_mouse_delta(input).y == -8);
+    CHECK(input_mouse_wheel(input).y == 3);
+    input_end_fixed(input);
+    CHECK(input_mouse_delta(input).x == 2 && read_key(input, INPUT_PRESSED, false));
+    input_begin_fixed(input);
+    CHECK(read_key(input, INPUT_PRESSED, false) && read_mouse(input, INPUT_PRESSED, false));
+    CHECK(read_action(input, jump, INPUT_PRESSED, 0));
+    CHECK(input_mouse_delta(input).x == 0 && input_mouse_wheel(input).y == 0);
+    input_end_fixed(input);
+
+    SDL_Event lost = {.window = {.type = SDL_EVENT_WINDOW_FOCUS_LOST, .windowID = window_id}};
+    CHECK(SDL_PushEvent(&lost));
+    poll_input(input);
+    CHECK(read_key(input, INPUT_DOWN, false) && read_key(input, INPUT_RELEASED, true));
+    CHECK(read_mouse(input, INPUT_DOWN, false) && read_mouse(input, INPUT_RELEASED, true));
+    CHECK(read_action(input, jump, INPUT_DOWN, 0) && read_action(input, jump, INPUT_RELEASED, 1));
+    key.key.repeat = false;
+    CHECK(SDL_PushEvent(&key));
+    key.type = SDL_EVENT_KEY_UP;
+    CHECK(SDL_PushEvent(&key));
+    poll_input(input);
+    CHECK(read_key(input, INPUT_PRESSED, true) && read_key(input, INPUT_RELEASED, true) && read_key(input, INPUT_DOWN, false));
+    input_begin_fixed(input);
+    CHECK(read_key(input, INPUT_PRESSED, true) && read_key(input, INPUT_RELEASED, true));
+    input_end_fixed(input);
+
+    InputActionKey menu = {text_from_cstr("accept"), text_from_cstr("ui"), 0};
+    CHECK(!input_bind(input, menu, mixed, 1, 0.5, 0.2));
+    CHECK(!input_context_enable(input, menu.context, false));
+    key.type = SDL_EVENT_KEY_DOWN;
+    CHECK(SDL_PushEvent(&key) && SDL_PushEvent(&button));
+    poll_input(input);
+    CHECK(read_action(input, jump, INPUT_DOWN, 1) && read_action(input, menu, INPUT_DOWN, 0));
+    key.type = SDL_EVENT_KEY_UP;
+    CHECK(SDL_PushEvent(&key));
+    poll_input(input);
+    CHECK(read_action(input, jump, INPUT_DOWN, 1) && read_action(input, jump, INPUT_RELEASED, 0));
+    key.type = SDL_EVENT_KEY_DOWN;
+    CHECK(SDL_PushEvent(&key));
+    poll_input(input);
+    CHECK(!input_context_enable(input, menu.context, true));
+    CHECK(read_action(input, menu, INPUT_DOWN, 1) && read_action(input, menu, INPUT_PRESSED, 1));
+    Text rebound = text_from_cstr("key:B");
+    CHECK(!input_bind(input, jump, &rebound, 1, 0.5, 0.2));
+    CHECK(read_action(input, jump, INPUT_DOWN, 0) && read_action(input, jump, INPUT_RELEASED, 1));
+    Text bad = text_from_cstr("axis:leftx");
+    CHECK(input_bind(input, jump, &bad, 1, 0.5, 0.2));
+    const Text *names;
+    size_t binding_count;
+    CHECK(!input_bindings(input, jump, &names, &binding_count) && binding_count == 1 && text_equal(names[0], rebound));
+    key.key.scancode = SDL_SCANCODE_B;
+    CHECK(SDL_PushEvent(&key));
+    poll_input(input);
+    CHECK(read_action(input, jump, INPUT_DOWN, 1));
+    CHECK(!input_unbind(input, jump));
+    CHECK(read_action(input, jump, INPUT_DOWN, 0));
+
+    input_track_fixed(input, true);
+    SDL_Event composing = {.edit = {.type = SDL_EVENT_TEXT_EDITING, .windowID = window_id,
+                                    .text = "\xe6\xa3\xae", .start = 0, .length = 1}};
+    CHECK(SDL_PushEvent(&composing));
+    poll_input(input);
+    int64_t start, length;
+    Text text = input_text_editing(input, &start, &length);
+    CHECK(text_equal(text, text_from_cstr("\xe6\xa3\xae")) && start == 0 && length == 1);
+    SDL_Event committed = {.text = {.type = SDL_EVENT_TEXT_INPUT, .windowID = window_id, .text = "\xc3\xa9"}};
+    CHECK(SDL_PushEvent(&committed));
+    committed.text.text = "\xf0\x9f\x8c\x8a";
+    CHECK(SDL_PushEvent(&committed));
+    poll_input(input);
+    Text expected = text_from_cstr("\xc3\xa9\xf0\x9f\x8c\x8a");
+    CHECK(text_equal(input_text(input), expected));
+    text = input_text_editing(input, &start, &length);
+    CHECK(!text.length && start == -1 && length == -1);
+    poll_input(input);
+    CHECK(!input_text(input).length);
+    input_begin_fixed(input);
+    CHECK(text_equal(input_text(input), expected));
+    input_end_fixed(input);
+    input_begin_fixed(input);
+    CHECK(!input_text(input).length);
+    input_end_fixed(input);
+
+    Viewport viewport;
+    CHECK(viewport_set(&viewport, 320, 180, 640, 480, VIEWPORT_FIT));
+    SDL_TouchFingerEvent finger = {.type = SDL_EVENT_FINGER_DOWN, .touchID = 1, .fingerID = 2, .x = 0.25f,
+                                  .y = 0.5f, .pressure = 0.8f, .windowID = window_id};
+    CHECK(!input_handle_touch(input, &finger, &viewport));
+    InputTouch first = input_touch_at(input, 0);
+    CHECK(first.kind == INPUT_TOUCH_DOWN && first.position.x == 80 && first.position.y == 90);
+    finger.touchID = 3;
+    CHECK(!input_handle_touch(input, &finger, &viewport));
+    CHECK(input_touch_count(input) == 2 && input_touch_at(input, 1).id != first.id);
+    finger.type = SDL_EVENT_FINGER_MOTION;
+    finger.touchID = 1;
+    finger.x = 0.375f;
+    finger.dx = 0.125f;
+    CHECK(!input_handle_touch(input, &finger, &viewport));
+    InputTouch moved = input_touch_at(input, 0);
+    CHECK(moved.id == first.id && moved.kind == INPUT_TOUCH_MOVE && moved.position.x == 120 && moved.delta.x == 40);
+    finger.type = SDL_EVENT_FINGER_UP;
+    CHECK(!input_handle_touch(input, &finger, &viewport));
+    CHECK(input_touch_count(input) == 1);
+    finger.type = SDL_EVENT_FINGER_DOWN;
+    finger.touchID = SDL_MOUSE_TOUCHID;
+    CHECK(!input_handle_touch(input, &finger, &viewport) && input_touch_count(input) == 1);
+    CHECK(!input_window_closed(input) && input_touch_count(input) == 0);
+    size_t changes;
+    const InputTouch *events = input_touch_changes(input, &changes);
+    CHECK(changes == 5 && events[2].kind == INPUT_TOUCH_MOVE && events[3].kind == INPUT_TOUCH_UP &&
+          events[4].kind == INPUT_TOUCH_CANCEL && events[4].pressure == 0);
+    input_begin_fixed(input);
+    events = input_touch_changes(input, &changes);
+    CHECK(changes == 5 && events[0].id == first.id);
+    input_end_fixed(input);
+    input_begin_fixed(input);
+    input_touch_changes(input, &changes);
+    CHECK(changes == 0);
+    input_end_fixed(input);
+
+    input_destroy(input);
+    SDL_QuitSubSystem(SDL_INIT_EVENTS);
+    return 0;
+}

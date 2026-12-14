@@ -1,0 +1,115 @@
+import draw
+import input
+import net
+import system
+import window
+import rules
+
+host : any = nil
+server : any = nil
+roster := []
+my_id := 0
+winner := 0
+status := "Connecting"
+cell_size := 40
+
+fn received(peer : net_peer, channel : int, message : any, reliable : bool)
+    if channel != 0 or not reliable or type(message) != "dict[string, any]" then return end
+    if message.kind == "welcome" then
+        my_id = message.id
+        status = "Arrow keys move   •   Carry a charge to the gold relay"
+    else if message.kind == "state" then
+        roster = copy(message.roster, deep = true)
+        winner = message.winner
+        if winner == my_id then
+            status = "Relay complete"
+        else if winner > 0 then
+            status = "Pilot {winner} completed the relay"
+        end
+    end
+end
+
+fn disconnected(peer : net_peer, reason : int)
+    status = "Connection closed"
+end
+
+fn enter()
+    args := system.arguments()
+    address := "127.0.0.1"
+    port := 47018
+    if count(args) > 0 then address = args[0] end
+    if count(args) > 1 then port = convert(args[1], "int") end
+    free(args)
+    window.create(624, 478, "Relay Circuit")
+    window.set_fps_cap(60)
+    host = net.client()
+    states := net.received(host)
+    states.connect(received)
+    drops := net.disconnected(host)
+    drops.connect(disconnected)
+    server = net.connect(host, address, port, data = rules.protocol())
+end
+
+fn update(delta : float)
+    net.poll(host)
+    if input.key_pressed("Escape") then
+        window.close()
+        return
+    end
+    if my_id == 0 or winner > 0 or not net.alive(server) then return end
+    dx := 0
+    dy := 0
+    if input.key_pressed("Left") then dx = -1
+    else if input.key_pressed("Right") then dx = 1
+    else if input.key_pressed("Up") then dy = -1
+    else if input.key_pressed("Down") then dy = 1 end
+    if dx != 0 or dy != 0 then
+        command := {kind := "move", dx := dx, dy := dy}
+        net.send(server, command)
+        free(command)
+    end
+end
+
+fn board_pixel(x : number, y : number) -> vec2
+    return vec2(72 + x * cell_size, 74 + y * cell_size)
+end
+
+fn draw()
+    draw.clear(#121b2b)
+    draw.text("Relay Circuit", vec2(72, 20), size = 29, color = #e6eafa)
+    for y in rules.height() then
+        for x in rules.width() then
+            p := board_pixel(x, y)
+            color := #24314c
+            if rules.blocked(x, y) then color = #516486 end
+            draw.rect(rect(p.x, p.y, cell_size - 2, cell_size - 2), color)
+        end
+    end
+    target := rules.relay()
+    station := board_pixel(target.x, target.y)
+    draw.rect(rect(station.x + 3, station.y + 3, 32, 32), #cfab56)
+    draw.rect(rect(station.x + 10, station.y + 10, 18, 18), #fce1a3)
+    for player in roster then
+        p := board_pixel(player.x, player.y)
+        mark := #8db4f1
+        if player.id == my_id then
+            mark = #90e7be
+            score := player.score
+            draw.text("Deliveries {score} / 3", vec2(72, 422), size = 17, color = #d8e6f8)
+            if not player.carrying then
+                charge := rules.charge(my_id)
+                item := board_pixel(charge.x, charge.y)
+                draw.triangle(item + vec2(19, 7), item + vec2(7, 29), item + vec2(31, 29), #7aeacd)
+            end
+        end
+        draw.circle(p + vec2(19, 19), 14, mark)
+        if player.carrying then draw.circle(p + vec2(19, 19), 5, #fff4bc) end
+    end
+    draw.text(status, vec2(72, 448), size = 15, color = #b9c8e2)
+end
+
+fn exit()
+    if server != nil and net.alive(server) then net.disconnect(server, immediate = true) end
+    if host != nil then free(host) end
+    free(roster)
+end

@@ -1,0 +1,133 @@
+import animation
+import blit
+import camera
+import canvas
+import draw
+import image
+import particles
+
+sheet := image.create(4, 2, #ff0000)
+for y in 2 then
+    for x in 2..4 then
+        image.set_pixel(sheet, x, y, #00ff00)
+    end
+end
+slice := image.slice(sheet, 0, 0, 2, 2)
+solid := image.create(2, 2, #0000ff)
+definition := animation.create(sheet, 2, 2)
+frames := [0, 1]
+animation.add(definition, "loop", frames, fps = 8)
+free(frames)
+
+animated := particles.create(2, vec2(4, 4), automatic = false)
+clips := [definition]
+particles.sprites(animated, clips, clip = "loop")
+free(clips)
+particles.motion(animated, lifetime = vec2(1, 1))
+assert(particles.burst(animated, 1) == 1)
+particles.set_position(animated, vec2(-99999, 4))
+assert(particles.burst(animated, 1) == 1)
+
+randomized := particles.create(16, seed = 77, automatic = false)
+choices := [slice, solid]
+particles.sprites(randomized, choices)
+image.fill(sheet, #ffffff)
+image.fill(choices[1], #ffffff)
+free(choices)
+free(sheet)
+for i in 16 then
+    particles.set_position(randomized, vec2(2 + i * 3, 14))
+    assert(particles.burst(randomized, 1) == 1)
+end
+
+primitive := particles.create(3, vec2(12, 4), automatic = false)
+particles.style(primitive, "circle", size = vec2(4, 4), blend = "add")
+colors := [#ff0000, #00ff00, #0000ff]
+sizes := [1.5, 1, 0.5]
+positions := [0, 0.25, 1]
+particles.curve(primitive, colors = colors, sizes = sizes, positions = positions)
+free(sizes)
+free(colors)
+free(positions)
+assert(particles.burst(primitive, 1) == 1)
+
+surface := canvas.create(52, 20)
+draw.target(surface)
+draw.clear(#000000)
+particles.draw(animated)
+assert(particles.drawn(animated) == 1)
+blit.blend("replace")
+particles.draw(primitive)
+draw.pixel(vec2(12, 4), #00000000)
+blit.blend("alpha")
+particles.draw(randomized)
+assert(particles.drawn(randomized) == 16)
+readback := canvas.to_image(surface)
+assert(image.get_pixel(readback, 4, 4) == #ff0000)
+assert(image.get_pixel(readback, 12, 4) == #00000000)
+assert(image.get_pixel(readback, 14, 4) == #ff0000)
+red := 0
+blue := 0
+for i in 16 then
+    pixel := image.get_pixel(readback, 2 + i * 3, 14)
+    if pixel == #ff0000 then
+        red += 1
+    end
+    if pixel == #0000ff then
+        blue += 1
+    end
+end
+assert(red + blue == 16 and red > 0 and blue > 0)
+free(readback)
+free(randomized)
+
+particles.update(animated, 0.125)
+particles.update(primitive, 0.25)
+draw.clear(#000000)
+particles.draw(animated)
+particles.draw(primitive)
+readback = canvas.to_image(surface)
+assert(image.get_pixel(readback, 4, 4) == #00ff00)
+assert(image.get_pixel(readback, 12, 4) == #00ff00 and image.get_pixel(readback, 14, 4) == #000000)
+free(readback)
+free(primitive)
+free(animated)
+
+eye := camera.create(vec2(100, 200))
+draw.camera(eye)
+shard := particles.create(1, vec2(100, 200), automatic = false)
+particles.style(shard, "rect", size = vec2(6, 2), color = #aa6644)
+particles.motion(shard, rotation = vec2(90, 90))
+assert(particles.burst(shard, 1) == 1)
+draw.clear(#000000)
+particles.draw(shard)
+readback = canvas.to_image(surface)
+assert(image.get_pixel(readback, 26, 12) == #aa6644 and image.get_pixel(readback, 28, 10) == #000000)
+free(readback)
+free(shard)
+draw.camera(nil)
+free(eye)
+
+comet := particles.create(1, vec2(3, 8), automatic = false)
+particles.style(comet, "rect", size = vec2(2, 2), color = #ff4444)
+particles.trail(comet, 5, interval = 0.125, width = 2)
+particles.motion(comet, speed = vec2(8, 8), lifetime = vec2(2, 2))
+assert(particles.burst(comet, 1) == 1)
+particles.update(comet, 0.75)
+draw.clear(#000000)
+particles.draw(comet)
+readback = canvas.to_image(surface)
+assert(image.get_pixel(readback, 3, 8) == #000000)
+assert(image.get_pixel(readback, 5, 8) != #000000)
+assert(image.get_pixel(readback, 7, 8).r > image.get_pixel(readback, 5, 8).r)
+assert(image.get_pixel(readback, 9, 8) == #ff4444)
+free(readback)
+particles.trail(comet, 0)
+draw.clear(#000000)
+particles.draw(comet)
+readback = canvas.to_image(surface)
+assert(image.get_pixel(readback, 5, 8) == #000000 and image.get_pixel(readback, 9, 8) == #ff4444)
+free(readback)
+free(comet)
+free(surface)
+print("particle visuals and curves verified")

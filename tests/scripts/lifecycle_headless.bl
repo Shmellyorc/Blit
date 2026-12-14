@@ -1,0 +1,14 @@
+import "../modules/lifecycle_dependency.bl" as dependency
+import draw
+import time
+
+print("entry module")
+
+fn enter()
+    await time.wait(0.1)
+    print("enter")
+end
+
+fn update(dt) print("unexpected update", dt) end
+fn draw() draw.clear(#990000) end
+fn exit() print("exit") end

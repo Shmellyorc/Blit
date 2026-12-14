@@ -1,0 +1,68 @@
+const max_health := 100
+
+fn score(left : int, right : int) -> int
+    return left * right + left
+end
+
+fn fib(n : number) -> number
+    if n < 2 then return n end
+    return fib(n - 1) + fib(n - 2)
+end
+
+fn untitled()
+    print("called")
+end
+
+fn never() -> bool
+    assert(false, "short-circuit evaluated the right side")
+    return true
+end
+
+fn mark(value : number) -> number
+    print("arg", value)
+    return value
+end
+
+print(fib(10), max_health, score(right = mark(6), left = mark(7)))
+f : fn = score
+print(f(left = 2, right = 4))
+untitled()
+
+x : any = 1
+x = "flexible"
+assert(x == "flexible")
+x = true
+assert(x)
+assert(true or never())
+assert(not (false and never()))
+
+for i in 2..10 step 2 then
+    if i == 4 then continue end
+    print(i)
+end
+for i in reverse 5 step 2 then print(i) end
+for i in reverse -9223372036854775808..-9223372036854775807 then print(i) end
+for i in 9223372036854775806..9223372036854775807 step 2 then print(i) end
+for i in 3..2 then assert(false) end
+
+counted := 0
+for counted < 4 then
+    counted += 1
+    if counted == 3 then break end
+end
+for then counted += 1 break end
+if counted == 1 then assert(false)
+else if counted == 4 then
+    counted := "shadowed"
+    print(counted)
+else assert(false)
+end
+print(counted)
+
+fn inferred(input)
+    memo := input
+    memo = "same type"
+    return memo
+end
+print(inferred("first"), nil)
+print("é \{é\}")

@@ -1,0 +1,101 @@
+import http
+import system
+import time
+
+fn response(request : http_request) -> dict
+    result : any = http.poll(request)
+    for result == nil then
+        await time.wait(0.002, unscaled = true)
+        result = http.poll(request)
+    end
+    return result
+end
+
+fn read(url : string, redirects : int, ca : string, limit : int) -> dict
+    request : any = nil
+    if ca == "" then
+        request = http.start(url, redirects = redirects, max_bytes = limit)
+    else
+        request = http.start(url, redirects = redirects, max_bytes = limit, ca_file = ca)
+    end
+    defer free(request)
+    return await response(request)
+end
+
+fn bad(url : string, ca : string, timeout : float, limit : int)
+    request : any = nil
+    if ca == "" then
+        request = http.start(url, timeout = timeout, max_bytes = limit)
+    else
+        request = http.start(url, timeout = timeout, max_bytes = limit, ca_file = ca)
+    end
+    defer free(request)
+    failed := false
+    try
+        data := await response(request)
+        free(data)
+    catch error
+        failed = true
+    end
+    assert(failed, "request unexpectedly succeeded")
+end
+
+fn verify()
+    args := system.arguments()
+    plain := args[0]
+    secure := args[1]
+    wrong_host := args[2]
+    free(args)
+    base := await read("{plain}/small", 0, "", 262144)
+    assert(base.status == 200 and count(base.body) == 4 and base.body[1] == 0 and base.body[2] == 255)
+    assert(count(base.headers) > 20)
+    free(base)
+    first := http.start("{plain}/slow", timeout = 1)
+    second := http.start("{plain}/small")
+    parallel := await response(second)
+    assert(parallel.status == 200 and parallel.body[3] == 42)
+    free(parallel)
+    free(second)
+    slow := await response(first)
+    assert(slow.status == 200 and count(slow.body) == 5)
+    free(slow)
+    free(first)
+    redirect := await read("{plain}/redirect", 0, "", 262144)
+    assert(redirect.status == 302)
+    free(redirect)
+    followed := await read("{plain}/redirect", 1, "", 262144)
+    assert(followed.status == 200 and followed.url == "{plain}/small")
+    free(followed)
+    payload := create("array[byte]", 4)
+    set(payload, 0, 10)
+    set(payload, 2, 255)
+    set(payload, 3, 234)
+    headers := {authorization := "Bearer loopback-fixture", content_type := "ignored"}
+    request := http.start("{plain}/echo", method = "POST", body = payload, headers = headers)
+    free(headers)
+    free(payload)
+    echoed := await response(request)
+    free(request)
+    assert(echoed.status == 201 and count(echoed.body) == 4 and echoed.body[2] == 255 and echoed.body[3] == 234)
+    free(echoed)
+    await bad("{plain}/large", "", 1, 15)
+    await bad("{plain}/chunked", "", 1, 15)
+    await bad("{plain}/slow", "", 0.035, 65536)
+    cancelled := http.start("{plain}/slow")
+    http.cancel(cancelled)
+    try
+        http.poll(cancelled)
+        assert(false)
+    catch error
+        assert(error == "http.poll: HTTP request cancelled")
+    end
+    free(cancelled)
+    await bad("{secure}/small", "", 1, 65536)
+    await bad("{wrong_host}/small", "ca.pem", 1, 65536)
+    proved := await read("{secure}/small", 0, "ca.pem", 262144)
+    assert(proved.status == 200 and proved.body[3] == 42)
+    free(proved)
+    print("HTTP transfer limits, redirects and HTTPS verification passed")
+end
+
+await verify()

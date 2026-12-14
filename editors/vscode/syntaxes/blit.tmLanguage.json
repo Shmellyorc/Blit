@@ -1,0 +1,46 @@
+{
+  "name": "Blit",
+  "scopeName": "source.blit",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "name": "keyword.control.blit", "match": "\\b(?:if|then|else|end|for|in|reverse|step|break|continue|return|try|catch|throw|defer|await|import|export|as)\\b" },
+    { "name": "keyword.declaration.blit", "match": "\\b(?:const|fn|signal|enum|dict)\\b" },
+    { "name": "constant.language.blit", "match": "\\b(?:true|false|nil)\\b" },
+    { "name": "storage.type.blit", "match": "\\b(?:any|void|bool|number|byte|short|int|float|string|array|vec2|rect|color)\\b" },
+    { "name": "keyword.operator.blit", "match": "\\b(?:not|and|or)\\b|:=|->|==|!=|[+*/%<>&|^~=-]" },
+    { "name": "constant.other.color.blit", "match": "#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6})(?![0-9a-fA-F])" },
+    { "name": "constant.numeric.blit", "match": "\\b(?:0[xX][0-9a-fA-F]+|0[bB][01]+|[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)\\b" }
+  ],
+  "repository": {
+    "comments": {
+      "name": "comment.line.double-slash.blit",
+      "match": "//.*$"
+    },
+    "strings": {
+      "name": "string.quoted.double.blit",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        { "name": "constant.character.escape.blit", "match": "\\\\." },
+        {
+          "name": "meta.interpolation.blit",
+          "begin": "\\{",
+          "end": "\\}",
+          "patterns": [
+            { "include": "#interpolation-braces" },
+            { "include": "source.blit" }
+          ]
+        }
+      ]
+    },
+    "interpolation-braces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        { "include": "#interpolation-braces" },
+        { "include": "source.blit" }
+      ]
+    }
+  }
+}

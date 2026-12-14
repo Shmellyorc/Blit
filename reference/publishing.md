@@ -1,0 +1,229 @@
+# Projects and publishing
+
+Run `blit new "My Game"` to create a project directory. Run `blit init` in an
+existing directory, or pass that directory to `blit init`. Initialization fills
+in missing project files and preserves existing regular files.
+
+A new project contains `main.bl`, `publish.json`, and `assets/`. Run
+`blit main.bl` from the project directory. The starter opens a window, draws a
+movable marker, and handles arrow keys and Escape. Its entry, update, draw and exit
+functions are ordinary Blit code. The generated manifest supplies a default game
+name, ID, version and entry. Project settings such as the window and controls
+are in the script.
+
+## Compiled programs
+
+The SDK installs `blit-player` separately from the development commands. The
+player loads compiled `.blc` programs directly. This command is also available
+for checking a standalone image during development.
+
+```sh
+blit-player --bytecode game.blc --root /path/to/asset-root -- arg1 arg2
+```
+
+The default asset root is the directory containing the image. The player also
+accepts `--virtual-time`, `--debug-memory`, `--diagnostics=json`, and
+`--crash-report FILE`. Use `--` to pass arguments through to the Blit program.
+
+Images contain indexed bytecode and VM metadata in little-endian encoding. The
+loader checks the format version, engine tables, checksum, operand references and
+register dataflow. Package with a player from the same SDK release. Updates to
+the encoded tables or the meaning of a native or bytecode operand require a
+format compatibility review and version bump when incompatible. Rebuild images
+from project source when moving to an incompatible SDK. Treat images as
+executable code and load them from trusted publishers.
+
+Diagnostics keep relative script names and source positions, including Unicode
+and UTF-16 columns. Debug builds retain additional local-variable metadata.
+Images omit script text and absolute author paths. Any scene loaded by path at
+runtime must have its compiled module and dependencies included at build time.
+
+## Build a game
+
+```sh
+blit build
+blit build main.bl --target linux-x64
+```
+
+`blit build` reads `publish.json` in the project directory when it exists. It
+uses `main.bl` by default. You can pass an entry explicitly. If the working
+directory has no manifest, the explicit script's directory becomes the project
+root and can provide its own manifest. `--target` overrides the configured
+target list. The default target is the host platform.
+
+```json
+{
+  "name": "My Game",
+  "id": "com.developer.mygame",
+  "version": "1.0.0",
+  "entry": "main.bl",
+  "output": "build",
+  "mode": "release",
+  "assets": {"include": ["assets/**"], "exclude": ["**/*.psd"]},
+  "package": {"embedded": true, "compression": true, "encryption": false}
+}
+```
+
+`name`, `author`, `description`, and `icon` are optional metadata. IDs use
+lowercase dotted labels and versions use semantic version syntax. The output
+directory is relative to the project. Each successful build prints an absolute
+launcher path per target. Repeated builds get a new numbered directory and
+preserve previous artifacts. Build from a directory containing ordinary files
+and directories. Symlinks and special files in the scan cause a build error.
+
+The asset scan uses sorted project paths and skips hidden paths, build output,
+common development directories and build artifacts. Examples of skipped
+directories include `build`, `build-*`, `dist`, `out`, `tests`, `node_modules`
+and `CMakeFiles`. It also skips CMake presets and Visual Studio solution,
+project and user files. Development file extensions are matched
+case-insensitively. Top-level `docs/` is scanned only when an `assets.include`
+pattern can select assets from it. Markdown outside `assets/` requires an
+include pattern. The exclude list takes precedence. `*` matches within a
+path segment, `?` matches one Unicode character, and a full `**` segment spans
+zero or more segments. The compiled program and notices are included
+independently of those lists.
+
+Reachable imports compile with the entry. The build also compiles the `.bl`
+scripts found by the scan, excluding `.test.bl` files and snippets under
+top-level `docs/`. To package a scene outside automatic discovery, add its
+project-relative path to the `scripts` array. Computed scene paths work when
+the referenced script is included.
+Additional modules initialize when used. A missing compiled scene raises a
+runtime error at the scene load. Release and debug packs both preserve source
+locations. Debug packs also carry local metadata and record ownership history
+during playback.
+
+`embedded` defaults to true. Set it to false to ship a separate `.blpk` alongside
+the launcher. Keep that file's generated name, which is the launcher filename
+followed by `.blpk`. Asset readers use the archive's chunk index for seeks and
+streaming. Packaged assets are read-only. Use `fs.userdata` for writable saves.
+The game automatically resolves paths from the installed executable directory.
+
+Compression defaults to Zstandard. Set `compression` to false to store assets
+without compression. For authenticated encryption set `encryption` to true
+and supply the same 32-byte key in the `BLIT_PACKAGE_KEY` environment variable
+at build and launch, encoded as 64 hexadecimal digits. Keep keys outside source
+and publishing files. Game pack encryption protects archived bytes and checks
+their integrity. Anyone with the key can read the archive.
+
+Use the adjacent `LICENSES.txt` or run `./game-com.developer.mygame --blit-notices`
+to view Blit and third-party notices. Deliver the notices with the game.
+
+## Runtime targets
+
+The publisher accepts `linux-x64`, `linux-arm64`, `windows-x64`,
+`windows-arm64`, and `macos-universal`. A target bundle contains the player and
+any redistributed runtime libraries under one SDK version. Cross-packaging
+uses portable bytecode and a matching target player. It can run on a host
+without a target C compiler.
+
+```sh
+cmake --install build-release --config Release --prefix /path/to/sdk
+python3 tools/stage_runtime.py --sdk /path/to/sdk --target linux-x64 \
+    --output /path/to/runtime-targets
+BLIT_RUNTIME_DIR=/path/to/runtime-targets blit build --target linux-x64
+```
+
+An installed publisher also discovers bundles in its SDK's
+`share/blit/targets` directory. `BLIT_RUNTIME_DIR` selects a different directory
+containing per-target subdirectories. A development build can use its adjacent
+player for the host target. Before writing an artifact, the builder checks the
+bundle version and the binary headers of the player and every bundled library
+against the target. A macOS library must contain both macOS architectures.
+
+If the target player uses redistributable shared libraries, add them with
+`stage_runtime.py --libraries DIRECTORY --notices FILE`. Include their complete
+licenses in the notices. Linux staging uses `patchelf` to make the shared
+libraries resolve other packaged libraries relative to their own directory.
+For static dependencies, `--notices FILE` adds their licenses to the artifact.
+Target operating-system libraries, graphics drivers and display services come
+from the target system. Keep the generated libraries and notices with the
+launcher when distributing the artifact.
+
+### Linux
+
+Each artifact contains an ELF launcher and desktop-entry metadata. An optional
+square `icon` in `publish.json` generates a 256-pixel PNG named for the game ID.
+For a desktop menu installation, install the launcher on `PATH`, the desktop
+file under the desktop's applications directory, and the icon in the icon
+theme at the size and ID indicated in the file. A standalone launcher can run
+directly from the build output.
+
+### Windows
+
+Each artifact is a PE32+ executable. Set `windows.console` to true to choose
+the console player. The default is a GUI player. The publisher adds file version
+metadata and an optional icon to the unsigned SDK player before sealing the game
+package. Windows numeric version components must fit in 16 bits. The full
+semantic version is also present as text. [Microsoft PE format](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)
+
+When building the SDK from source, CMake installs the runtime bundle for the
+Windows compiler's selected architecture. A cross-build with an ARM64 compiler
+installs under `share/blit/targets/windows-arm64`.
+
+If a publisher signs a finished executable, keep the archive and its footer in
+place. The player recognizes the footer immediately before a trailing PE
+certificate table. Signature verification belongs to the operating system.
+
+### macOS
+
+`macos-universal` produces an `.app` with a universal player in `Contents/MacOS`,
+a plist with the game's identity and category, and optional `.icns` in
+`Contents/Resources`. `macos.category` defaults to `games`, which maps to
+`public.app-category.games`. An embedded archive resides in the app's Resources
+directory. When `embedded` is false, deliver the `.app.blpk` file beside the
+`.app`. [Apple bundle layout](https://developer.apple.com/documentation/bundleresources/placing-content-in-a-bundle)
+
+The SDK validates the macOS platform declaration in each slice of the
+universal launcher and any bundled libraries. [Apple Mach-O load commands](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h)
+
+Build universal SDKs with both architectures in `CMAKE_OSX_ARCHITECTURES` and
+matching dependencies. Alternatively, use `tools/macos_universal.py` to join
+two thin SDKs built from the same release with static engine dependencies.
+Sign and notarize the assembled app with the owner's Apple credentials when
+preparing an external distribution.
+
+## Build an expansion
+
+Use an `xpack.json` in a separate expansion project and run `blit build --xpack`.
+The command produces a portable `.xpack`. Ship it alongside a compatible game
+or distribute it through the game's usual content channel.
+
+```json
+{
+  "name": "Music and Levels",
+  "id": "com.developer.mygame.levels",
+  "version": "1.2.0",
+  "game": "com.developer.mygame",
+  "game_version": ">=1.0.0 <2.0.0",
+  "mount": "levels",
+  "dependencies": {"com.developer.mygame.common": ">=1.1.0 <2.0.0"},
+  "assets": {"include": ["assets/**"]},
+  "package": {"compression": true, "encryption": false}
+}
+```
+
+An expansion requires `name`, `id`, `version` and the game's `game` ID. The
+default mount is `xpacks/<id>`. `game_version` defaults to `*`. A range can be
+an exact semantic version or a whitespace-separated set of `=`, `<`, `<=`, `>`,
+and `>=` comparisons. Every comparison must hold. Prerelease identifiers use
+semantic version ordering. Ordering ignores build metadata. The game mounts
+dependencies before the pack that requires them.
+
+The same asset and script discovery rules apply. `entry` is optional. For a
+pack with code, it selects the main module in the image. If omitted, the build
+selects the first explicit `scripts` entry or the first discovered script.
+The game chooses which compiled scene to start. Mounting installs assets.
+Loading a scene also requires permission to run the pack's code.
+
+```blit
+import xpack
+expansion := xpack.mount("expansion.xpack", allow_scripts = true)
+level := xpack.add_scene(expansion, "scenes/level.bl")
+```
+
+Use `allow_scripts = true` only for authors you trust. Pack code has the same
+library access as the game. Games can offer asset-only mounting with the
+default setting. Set `overlay = true` to opt into replacing asset paths at a
+shared mount. For an encrypted pack, pass its 32-byte key to `xpack.mount`.
+See the [expansion library reference](library.md#expansion-packs).

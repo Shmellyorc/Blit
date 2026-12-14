@@ -1,0 +1,201 @@
+#define SDL_MAIN_HANDLED
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
+
+#include "graphics.h"
+#include "input.h"
+#include "vm.h"
+
+#include <math.h>
+
+#define CHECK(expression) do { \
+    if (!(expression)) { \
+        fprintf(stderr, "%s:%d: %s (%s)\n", __FILE__, __LINE__, #expression, SDL_GetError()); \
+        return 1; \
+    } \
+} while (0)
+
+typedef struct {
+    Uint16 low;
+    Uint16 high;
+    unsigned calls;
+} Rumble;
+
+static bool SDLCALL rumble(void *data, Uint16 low, Uint16 high)
+{
+    Rumble *motor = data;
+    motor->low = low;
+    motor->high = high;
+    ++motor->calls;
+    return true;
+}
+
+static bool pad_present(Input *input, SDL_JoystickID id)
+{
+    for (size_t i = 0; i < input_gamepad_count(input); ++i) {
+        if (input_gamepad_id(input, i) == id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool has_change(Input *input, SDL_JoystickID id, bool connected)
+{
+    size_t count;
+    const InputPadChange *changes = input_gamepad_changes(input, &count);
+    for (size_t i = 0; i < count; ++i) {
+        if (changes[i].id == id && changes[i].connected == connected) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool run_gamepad_script(const char *entry, SDL_JoystickID id)
+{
+    Program program = {0};
+    Diagnostic diagnostic = {0};
+    bool ok = program_load(&program, entry, NULL, &diagnostic) && program_compile(&program, &diagnostic);
+    if (ok) {
+        char name[16];
+        snprintf(name, sizeof name, "%u", (unsigned)id);
+        char *arguments[] = {name};
+        VmOptions options = {.argument_count = 1, .arguments = arguments};
+        ok = vm_run(&program, stdout, stderr, &options) == 0;
+    } else {
+        diagnostic_print(stderr, &diagnostic);
+    }
+    program_destroy(&program);
+    return ok;
+}
+
+static int SDLCALL exercise_ui_controls(void *userdata)
+{
+    SDL_Joystick *joystick = userdata;
+    static const int buttons[] = {3, 0, 3, 4, 2};
+    SDL_Delay(250);
+    for (size_t i = 0; i < sizeof buttons / sizeof *buttons; ++i) {
+        if (!SDL_SetJoystickVirtualButton(joystick, buttons[i], true)) {
+            return 1;
+        }
+        SDL_Delay(90);
+        if (!SDL_SetJoystickVirtualButton(joystick, buttons[i], false)) {
+            return 1;
+        }
+        SDL_Delay(90);
+    }
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    CHECK(argc == 3);
+    Input *input = NULL;
+    CHECK(input_create(&input) && !input_start_gamepads(input));
+    input_track_fixed(input, true);
+    CHECK(SDL_WasInit(SDL_INIT_VIDEO) == 0);
+    Rumble motor = {0};
+    SDL_VirtualJoystickDesc device;
+    SDL_INIT_INTERFACE(&device);
+    device.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    device.naxes = 2;
+    device.nbuttons = 5;
+    device.axis_mask = (1u << SDL_GAMEPAD_AXIS_LEFTX) | (1u << SDL_GAMEPAD_AXIS_LEFTY);
+    device.button_mask = (1u << SDL_GAMEPAD_BUTTON_SOUTH) | (1u << SDL_GAMEPAD_BUTTON_EAST) |
+                         (1u << SDL_GAMEPAD_BUTTON_DPAD_UP) | (1u << SDL_GAMEPAD_BUTTON_DPAD_DOWN) |
+                         (1u << SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+    device.name = "Blit virtual gamepad";
+    device.userdata = &motor;
+    device.Rumble = rumble;
+    SDL_JoystickID first = SDL_AttachVirtualJoystick(&device);
+    SDL_JoystickID second = SDL_AttachVirtualJoystick(&device);
+    CHECK(first && second && first != second);
+    bool open;
+    CHECK(!graphics_poll(NULL, input, &open) && !open);
+    CHECK(pad_present(input, first) && pad_present(input, second));
+    CHECK(has_change(input, first, true) && has_change(input, second, true));
+    CHECK(!input_gamepad_assign(input, first, 1) && !input_gamepad_assign(input, second, 2));
+    Text gameplay = text_from_cstr("gameplay");
+    InputActionKey first_jump = {text_from_cstr("jump"), gameplay, 1};
+    InputActionKey second_jump = {first_jump.action, gameplay, 2};
+    InputActionKey steer = {text_from_cstr("steer"), gameplay, 1};
+    Text jump_control = text_from_cstr("pad:south");
+    Text steer_control = text_from_cstr("axis:leftx-");
+    CHECK(!input_bind(input, first_jump, &jump_control, 1, 0.5, 0.2));
+    CHECK(!input_bind(input, second_jump, &jump_control, 1, 0.5, 0.2));
+    CHECK(!input_bind(input, steer, &steer_control, 1, 0.5, 0.2));
+    Text name, type, label;
+    int64_t player;
+    bool supported;
+    CHECK(!input_gamepad_info(input, first, &name, &type, &player, &supported));
+    CHECK(text_equal(name, text_from_cstr(device.name)) && type.length && player == 1 && supported);
+    CHECK(!input_gamepad_info(input, second, &name, &type, &player, &supported) && player == 2);
+    Text south = text_from_cstr("south");
+    CHECK(!input_gamepad_label(input, first, south, &label) && label.length);
+    CHECK(!input_gamepad_rumble(input, first, 0.5, 0.25, 0.15));
+    CHECK(motor.calls && motor.low == 32768 && motor.high == 16384);
+
+    SDL_Joystick *joystick = SDL_OpenJoystick(first);
+    CHECK(joystick && SDL_SetJoystickVirtualButton(joystick, 0, true));
+    CHECK(SDL_SetJoystickVirtualAxis(joystick, 0, 16384));
+    CHECK(!graphics_poll(NULL, input, &open));
+    bool pressed;
+    CHECK(!input_gamepad_button(input, first, south, INPUT_PRESSED, &pressed) && pressed);
+    CHECK(!input_gamepad_button(input, second, south, INPUT_PRESSED, &pressed) && !pressed);
+    double action;
+    CHECK(!input_action(input, first_jump, INPUT_PRESSED, &action) && action == 1);
+    CHECK(!input_action(input, second_jump, INPUT_DOWN, &action) && action == 0);
+    CHECK(!input_gamepad_assign(input, first, 2));
+    CHECK(!input_action(input, first_jump, INPUT_RELEASED, &action) && action == 1);
+    CHECK(!input_action(input, second_jump, INPUT_PRESSED, &action) && action == 1);
+    CHECK(!input_gamepad_assign(input, first, 1));
+    CHECK(input_prompt_gamepad(input) == first);
+    double axis;
+    CHECK(!input_gamepad_axis(input, first, text_from_cstr("leftx"), 0.2, &axis) && fabs(axis - 0.375) < 0.001);
+    CHECK(!input_gamepad_axis(input, first, text_from_cstr("leftx"), 0.6, &axis) && axis == 0);
+
+    CHECK(!graphics_poll(NULL, input, &open));
+    CHECK(!input_gamepad_button(input, first, south, INPUT_PRESSED, &pressed) && !pressed);
+    input_begin_fixed(input);
+    CHECK(has_change(input, second, true));
+    CHECK(!input_gamepad_button(input, first, south, INPUT_PRESSED, &pressed) && pressed);
+    input_end_fixed(input);
+    input_begin_fixed(input);
+    CHECK(!has_change(input, second, true));
+    CHECK(!input_gamepad_button(input, first, south, INPUT_PRESSED, &pressed) && !pressed);
+    input_end_fixed(input);
+
+    SDL_Event key = {.key = {.type = SDL_EVENT_KEY_DOWN, .windowID = 34, .scancode = SDL_SCANCODE_Z}};
+    CHECK(!input_handle_event(input, 34, &key) && input_prompt_gamepad(input) == 0);
+    CHECK(SDL_SetJoystickVirtualButton(joystick, 0, false));
+    CHECK(SDL_SetJoystickVirtualAxis(joystick, 0, -32768));
+    CHECK(SDL_SetJoystickVirtualAxis(joystick, 1, 32767));
+    CHECK(!graphics_poll(NULL, input, &open));
+    CHECK(!input_gamepad_button(input, first, south, INPUT_RELEASED, &pressed) && pressed);
+    CHECK(!input_gamepad_axis(input, first, text_from_cstr("leftx"), 0, &axis) && axis == -1);
+    Vec2 stick;
+    CHECK(!input_gamepad_stick(input, first, text_from_cstr("left"), 0.2, &stick));
+    CHECK(stick.x < -0.7 && stick.y > 0.7 && fabs(hypot(stick.x, stick.y) - 1) < 1e-6);
+    CHECK(input_prompt_gamepad(input) == first);
+    CHECK(!input_action(input, steer, INPUT_VALUE, &action) && action == 1);
+    CHECK(run_gamepad_script(argv[1], first));
+    SDL_Thread *driver = SDL_CreateThread(exercise_ui_controls, "virtual gamepad driver", joystick);
+    CHECK(driver);
+    bool ui_ok = run_gamepad_script(argv[2], first);
+    int driver_result;
+    SDL_WaitThread(driver, &driver_result);
+    CHECK(ui_ok && driver_result == 0 && SDL_WasInit(SDL_INIT_VIDEO) == 0);
+
+    SDL_CloseJoystick(joystick);
+    CHECK(SDL_DetachVirtualJoystick(first));
+    CHECK(!graphics_poll(NULL, input, &open));
+    CHECK(!pad_present(input, first) && pad_present(input, second) && has_change(input, first, false));
+    CHECK(input_prompt_gamepad(input) == 0 && input_gamepad_button(input, first, south, INPUT_DOWN, &pressed));
+    CHECK(!input_action(input, steer, INPUT_RELEASED, &action) && action == 1);
+    CHECK(SDL_DetachVirtualJoystick(second));
+    CHECK(!graphics_poll(NULL, input, &open) && has_change(input, second, false));
+    input_destroy(input);
+    CHECK(SDL_WasInit(SDL_INIT_GAMEPAD | SDL_INIT_VIDEO) == 0);
+    return 0;
+}

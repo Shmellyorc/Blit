@@ -1,0 +1,1147 @@
+#include "tilemap.h"
+#include "game_clock.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+    CHUNK_SIDE = 32, CHUNK_AREA = CHUNK_SIDE * CHUNK_SIDE, TILEMAP_CHUNK_LIMIT = 16384,
+    TILEMAP_LAYER_LIMIT = 256, TILEMAP_TILE_LIMIT = 65535, TILEMAP_COORDINATE_LIMIT = 1048576,
+    TILEMAP_DRAW_LIMIT = 1048576, TILEMAP_COLLISION_LIMIT = 64, TILEMAP_COLLISION_POINTS = 128,
+};
+
+typedef struct {
+    uint32_t cell;
+    TilePlacement placement;
+    uint16_t offset;
+} TileOverlay;
+
+typedef struct {
+    int x;
+    int y;
+    uint32_t cells[CHUNK_AREA];
+    uint16_t occupied[CHUNK_AREA];
+    TilePlacement *placements;
+    TileOverlay *overlays;
+    size_t overlay_count;
+    size_t overlay_capacity;
+    uint16_t count;
+    bool dirty;
+} TileChunk;
+
+typedef struct {
+    TileLayerInfo info;
+    TileChunk **chunks;
+    size_t count;
+    size_t capacity;
+    Text properties;
+    Text data;
+    Image *image;
+    uint32_t tint;
+    bool repeat_x;
+    bool repeat_y;
+    bool ordered;
+} TileLayer;
+
+typedef struct {
+    Vec2 *points;
+    size_t count;
+} TilePolygon;
+
+typedef struct {
+    uint32_t tile;
+    long double end;
+} TileAnimationFrame;
+
+typedef struct {
+    Image *image;
+    Vec2 offset;
+    TileAnimationFrame *animation;
+    size_t frame_count;
+    TilePolygon *collisions;
+    size_t collision_count;
+    size_t collision_capacity;
+    Text properties;
+} TileDefinition;
+
+typedef struct {
+    int x;
+    int y;
+    int depth;
+    int column;
+    uint32_t cell;
+    TilePlacement placement;
+} TileDraw;
+
+struct Tilemap {
+    TileLayer *layers;
+    size_t layer_count;
+    size_t layer_capacity;
+    TileDefinition *tiles;
+    size_t tile_count;
+    size_t tile_capacity;
+    size_t chunk_count;
+    TileDraw *visible;
+    size_t visible_count;
+    size_t visible_capacity;
+    size_t drawn;
+    Text properties;
+    Vec2 overhang;
+    Vec2 origin;
+    long double elapsed;
+    int width;
+    int height;
+    int tile_width;
+    int tile_height;
+    TilemapProjection projection;
+    bool automatic;
+    bool unscaled;
+    bool leftward;
+    bool upward;
+};
+
+static bool copy_text(Text source, Text *result)
+{
+    if (!source.length) {
+        *result = (Text){0};
+        return true;
+    }
+    char *copy = malloc(source.length);
+    if (!copy) {
+        return false;
+    }
+    memcpy(copy, source.data, source.length);
+    *result = (Text){copy, source.length};
+    return true;
+}
+
+bool tilemap_projection(Text name, TilemapProjection *projection)
+{
+    if (text_equal(name, text_from_cstr("orthogonal"))) {
+        *projection = TILEMAP_ORTHOGONAL;
+    } else if (text_equal(name, text_from_cstr("isometric"))) {
+        *projection = TILEMAP_ISOMETRIC;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+const char *tilemap_create(int64_t width, int64_t height, int64_t tile_width, int64_t tile_height,
+                           TilemapProjection projection, bool automatic, bool unscaled, Tilemap **result)
+{
+    if (width < 0 || height < 0 || width > TILEMAP_COORDINATE_LIMIT || height > TILEMAP_COORDINATE_LIMIT ||
+        (!width != !height) || tile_width < 1 || tile_height < 1 || tile_width > 16384 || tile_height > 16384) {
+        return "map needs positive dimensions or two zeros for an infinite map, and tile sizes in 1..16384";
+    }
+    Tilemap *map = calloc(1, sizeof *map);
+    if (!map) {
+        return "out of memory creating tilemap";
+    }
+    map->width = (int)width;
+    map->height = (int)height;
+    map->tile_width = (int)tile_width;
+    map->tile_height = (int)tile_height;
+    map->projection = projection;
+    map->automatic = automatic;
+    map->unscaled = unscaled;
+    map->overhang = (Vec2){(double)tile_width, (double)tile_height};
+    *result = map;
+    return NULL;
+}
+
+static void clear_collision(TileDefinition *tile)
+{
+    for (size_t i = 0; i < tile->collision_count; ++i) {
+        free(tile->collisions[i].points);
+    }
+    free(tile->collisions);
+    tile->collisions = NULL;
+    tile->collision_count = 0;
+    tile->collision_capacity = 0;
+}
+
+void tilemap_destroy(Tilemap *map)
+{
+    if (!map) {
+        return;
+    }
+    for (size_t i = 0; i < map->layer_count; ++i) {
+        TileLayer *layer = map->layers + i;
+        for (size_t j = 0; j < layer->count; ++j) {
+            free(layer->chunks[j]->placements);
+            free(layer->chunks[j]->overlays);
+            free(layer->chunks[j]);
+        }
+        free(layer->chunks);
+        free((char *)layer->info.name.data);
+        free((char *)layer->properties.data);
+        free((char *)layer->data.data);
+        image_destroy(layer->image);
+    }
+    for (size_t i = 0; i < map->tile_count; ++i) {
+        TileDefinition *tile = map->tiles + i;
+        image_destroy(tile->image);
+        clear_collision(tile);
+        free(tile->animation);
+        free((char *)tile->properties.data);
+    }
+    free((char *)map->properties.data);
+    free(map->layers);
+    free(map->tiles);
+    free(map->visible);
+    free(map);
+}
+
+Vec2 tilemap_size(const Tilemap *map)
+{
+    return (Vec2){map->width, map->height};
+}
+
+Vec2 tilemap_tile_size(const Tilemap *map)
+{
+    return (Vec2){map->tile_width, map->tile_height};
+}
+
+static bool supported_cell(int64_t x, int64_t y)
+{
+    return x >= -TILEMAP_COORDINATE_LIMIT && x < TILEMAP_COORDINATE_LIMIT &&
+           y >= -TILEMAP_COORDINATE_LIMIT && y < TILEMAP_COORDINATE_LIMIT;
+}
+
+bool tilemap_in_bounds(const Tilemap *map, int64_t x, int64_t y)
+{
+    return map->width ? x >= 0 && y >= 0 && x < map->width && y < map->height : supported_cell(x, y);
+}
+
+size_t tilemap_layer_count(const Tilemap *map)
+{
+    return map->layer_count;
+}
+
+size_t tilemap_tile_count(const Tilemap *map)
+{
+    return map->tile_count;
+}
+
+void tilemap_set_origin(Tilemap *map, Vec2 origin)
+{
+    map->origin = origin;
+}
+
+void tilemap_set_orthogonal_order(Tilemap *map, bool leftward, bool upward)
+{
+    map->leftward = leftward;
+    map->upward = upward;
+}
+
+static TileLayer *get_layer(const Tilemap *map, int64_t layer)
+{
+    return layer >= 0 && (uint64_t)layer < map->layer_count ? map->layers + layer : NULL;
+}
+
+static TileDefinition *get_tile(const Tilemap *map, int64_t tile)
+{
+    return tile > 0 && (uint64_t)tile <= map->tile_count ? map->tiles + tile - 1 : NULL;
+}
+
+static bool layer_style_valid(TileLayerInfo info)
+{
+    return info.opacity >= 0 && info.opacity <= 1 && fabs(info.offset.x) <= 1e9 && fabs(info.offset.y) <= 1e9;
+}
+
+const char *tilemap_add_layer(Tilemap *map, TileLayerInfo info, int64_t *layer)
+{
+    if (!info.name.length || info.name.length > 128 || memchr(info.name.data, '\0', info.name.length) || !layer_style_valid(info)) {
+        return "layer needs a name of up to 128 bytes, finite offset and opacity in 0..1";
+    }
+    if (map->layer_count == TILEMAP_LAYER_LIMIT ||
+        !reserve(&map->layers, &map->layer_capacity, map->layer_count + 1, sizeof *map->layers) ||
+        !copy_text(info.name, &info.name)) {
+        return "tilemap layer capacity exceeded";
+    }
+    *layer = (int64_t)map->layer_count;
+    map->layers[map->layer_count++] = (TileLayer){.info = info, .tint = UINT32_MAX};
+    return NULL;
+}
+
+const char *tilemap_get_layer(const Tilemap *map, int64_t layer, TileLayerInfo *info)
+{
+    const TileLayer *item = get_layer(map, layer);
+    if (!item) {
+        return "tilemap layer does not exist";
+    }
+    *info = item->info;
+    return NULL;
+}
+
+const char *tilemap_set_layer(Tilemap *map, int64_t layer, TileLayerInfo info)
+{
+    TileLayer *item = get_layer(map, layer);
+    if (!item || !layer_style_valid(info)) {
+        return item ? "layer opacity must be in 0..1 and offset finite" : "tilemap layer does not exist";
+    }
+    info.name = item->info.name;
+    item->info = info;
+    return NULL;
+}
+
+void tilemap_set_layer_tint(Tilemap *map, int64_t layer, uint32_t tint)
+{
+    TileLayer *item = get_layer(map, layer);
+    if (item) {
+        item->tint = tint;
+    }
+}
+
+const char *tilemap_set_layer_image(Tilemap *map, int64_t layer, const Image *image, bool repeat_x, bool repeat_y)
+{
+    TileLayer *item = get_layer(map, layer);
+    if (!item) {
+        return "tilemap layer does not exist";
+    }
+    Image *copy;
+    const char *failure = image_clone(image, &copy);
+    if (failure) {
+        return failure;
+    }
+    image_destroy(item->image);
+    item->image = copy;
+    item->repeat_x = repeat_x;
+    item->repeat_y = repeat_y;
+    return NULL;
+}
+
+static void include_overhang(Tilemap *map, int width, int height, Vec2 offset)
+{
+    double extent = hypot(width, height);
+    map->overhang.x = fmax(map->overhang.x, extent + fabs(offset.x));
+    map->overhang.y = fmax(map->overhang.y, extent + fabs(offset.y));
+}
+
+const char *tilemap_add_tileset_count(Tilemap *map, const Image *sheet, TilesetLayout layout,
+                                      size_t requested, int64_t *first)
+{
+    ImageView view = image_view(sheet);
+    if (layout.width < 1 || layout.width > view.width || layout.height < 1 || layout.height > view.height ||
+        layout.margin < 0 || layout.margin > 16384 || layout.spacing < 0 || layout.spacing > 16384 ||
+        fabs(layout.offset.x) > 1e9 || fabs(layout.offset.y) > 1e9 || !isfinite(layout.offset.x) || !isfinite(layout.offset.y)) {
+        return "invalid tileset cell size, margin, spacing or offset";
+    }
+    if (view.width - 2 * layout.margin < layout.width || view.height - 2 * layout.margin < layout.height) {
+        return "no complete tiles fit inside the tileset margins";
+    }
+    int stride_x = layout.width + layout.spacing;
+    int stride_y = layout.height + layout.spacing;
+    int columns = (view.width - 2 * layout.margin + layout.spacing) / stride_x;
+    int rows = (view.height - 2 * layout.margin + layout.spacing) / stride_y;
+    size_t count = (size_t)columns * (size_t)rows;
+    if (requested) {
+        if (requested > count) {
+            return "tileset declares more tiles than its image contains";
+        }
+        count = requested;
+    }
+    if (count > TILEMAP_TILE_LIMIT - map->tile_count ||
+        !reserve(&map->tiles, &map->tile_capacity, map->tile_count + count, sizeof *map->tiles)) {
+        return "tilemap tile capacity exceeded";
+    }
+    size_t begin = map->tile_count;
+    for (size_t i = 0; i < count; ++i) {
+        int x = layout.margin + (int)(i % (size_t)columns) * stride_x;
+        int y = layout.margin + (int)(i / (size_t)columns) * stride_y;
+        Image *slice;
+        const char *failure = image_slice(sheet, x, y, layout.width, layout.height, &slice);
+        if (failure) {
+            while (map->tile_count > begin) {
+                image_destroy(map->tiles[--map->tile_count].image);
+            }
+            return failure;
+        }
+        map->tiles[map->tile_count++] = (TileDefinition){.image = slice, .offset = layout.offset};
+    }
+    include_overhang(map, layout.width, layout.height, layout.offset);
+    *first = (int64_t)begin + 1;
+    return NULL;
+}
+
+const char *tilemap_add_tileset(Tilemap *map, const Image *sheet, TilesetLayout layout, int64_t *first)
+{
+    return tilemap_add_tileset_count(map, sheet, layout, 0, first);
+}
+
+const char *tilemap_add_tile(Tilemap *map, const Image *image, Vec2 offset, bool solid, int64_t *id)
+{
+    if (!(fabs(offset.x) <= 1e9 && fabs(offset.y) <= 1e9)) {
+        return "invalid tile offset";
+    }
+    if (map->tile_count == TILEMAP_TILE_LIMIT ||
+        !reserve(&map->tiles, &map->tile_capacity, map->tile_count + 1, sizeof *map->tiles)) {
+        return "tilemap tile capacity exceeded";
+    }
+    Image *copy = NULL;
+    const char *failure = image ? image_clone(image, &copy) : NULL;
+    if (failure) {
+        return failure;
+    }
+    size_t index = map->tile_count++;
+    map->tiles[index] = (TileDefinition){.image = copy, .offset = offset};
+    int64_t tile = (int64_t)index + 1;
+    if (solid) {
+        const Rect bounds = {0, 0, 1, 1};
+        failure = tilemap_set_collision(map, tile, &bounds);
+        if (failure) {
+            image_destroy(copy);
+            --map->tile_count;
+            return failure;
+        }
+    }
+    if (image) {
+        ImageView size = image_view(image);
+        include_overhang(map, size.width, size.height, offset);
+    }
+    *id = tile;
+    return NULL;
+}
+
+static int chunk_coordinate(int x)
+{
+    return x >= 0 ? x / CHUNK_SIDE : (x - CHUNK_SIDE + 1) / CHUNK_SIDE;
+}
+
+static size_t find_chunk(const TileLayer *layer, int x, int y)
+{
+    size_t begin = 0, end = layer->count;
+    while (begin < end) {
+        size_t midway = begin + (end - begin) / 2;
+        const TileChunk *chunk = layer->chunks[midway];
+        if (chunk->y < y || (chunk->y == y && chunk->x < x)) {
+            begin = midway + 1;
+        } else {
+            end = midway;
+        }
+    }
+    return begin;
+}
+
+static TileChunk *match_chunk(const TileLayer *layer, size_t index, int x, int y)
+{
+    TileChunk *chunk = index < layer->count ? layer->chunks[index] : NULL;
+    return chunk && chunk->x == x && chunk->y == y ? chunk : NULL;
+}
+
+static TileChunk *insert_chunk(Tilemap *map, TileLayer *layer, size_t index, int x, int y)
+{
+    if (map->chunk_count == TILEMAP_CHUNK_LIMIT ||
+        !reserve(&layer->chunks, &layer->capacity, layer->count + 1, sizeof *layer->chunks)) {
+        return NULL;
+    }
+    TileChunk *chunk = calloc(1, sizeof *chunk);
+    if (!chunk) {
+        return NULL;
+    }
+    chunk->x = x;
+    chunk->y = y;
+    memmove(layer->chunks + index + 1, layer->chunks + index, (layer->count - index) * sizeof *layer->chunks);
+    layer->chunks[index] = chunk;
+    ++layer->count;
+    ++map->chunk_count;
+    return chunk;
+}
+
+static size_t cell_offset(const TileChunk *chunk, int x, int y)
+{
+    return (size_t)(x - chunk->x * CHUNK_SIDE) + (size_t)(y - chunk->y * CHUNK_SIDE) * CHUNK_SIDE;
+}
+
+static void erase_chunk(Tilemap *map, TileLayer *layer, size_t index)
+{
+    TileChunk *chunk = layer->chunks[index];
+    free(chunk->placements);
+    free(chunk->overlays);
+    free(chunk);
+    --layer->count;
+    --map->chunk_count;
+    memmove(layer->chunks + index, layer->chunks + index + 1, (layer->count - index) * sizeof *layer->chunks);
+}
+
+static const char *write_cell(Tilemap *map, int64_t layer_id, int64_t x, int64_t y, uint32_t cell,
+                              const TilePlacement *visual)
+{
+    TileLayer *layer = get_layer(map, layer_id);
+    if (!layer) {
+        return "tilemap layer does not exist";
+    }
+    if (!(visual ? supported_cell(x, y) : tilemap_in_bounds(map, x, y))) {
+        return "cell coordinates are outside the tilemap";
+    }
+    uint32_t id = cell & TILEMAP_CELL_ID;
+    if (id > map->tile_count || cell & UINT32_C(0x10000000) ||
+        (visual && (!id || !visual->order || visual->order > INT32_MAX / 2))) {
+        return "invalid tile identifier or cell flags";
+    }
+    int cx = chunk_coordinate((int)x), cy = chunk_coordinate((int)y);
+    size_t index = find_chunk(layer, cx, cy);
+    TileChunk *chunk = match_chunk(layer, index, cx, cy);
+    if (!chunk && id) {
+        chunk = insert_chunk(map, layer, index, cx, cy);
+        if (!chunk) {
+            return "tilemap chunk capacity exceeded";
+        }
+    }
+    if (chunk) {
+        size_t offset = cell_offset(chunk, (int)x, (int)y);
+        if (id && visual && !chunk->placements) {
+            chunk->placements = calloc(CHUNK_AREA, sizeof *chunk->placements);
+            if (!chunk->placements) {
+                if (!chunk->count) {
+                    erase_chunk(map, layer, index);
+                }
+                return "out of memory storing imported tile positions";
+            }
+        }
+        if (visual && chunk->cells[offset]) {
+            if (!reserve(&chunk->overlays, &chunk->overlay_capacity, chunk->overlay_count + 1, sizeof *chunk->overlays)) {
+                return "out of memory storing overlapping tiles";
+            }
+            chunk->overlays[chunk->overlay_count++] =
+                (TileOverlay){chunk->cells[offset], chunk->placements[offset], (uint16_t)offset};
+        } else if (!visual && chunk->overlay_count) {
+            size_t kept = 0;
+            for (size_t i = 0; i < chunk->overlay_count; ++i) {
+                TileOverlay overlay = chunk->overlays[i];
+                if (overlay.offset != offset) {
+                    chunk->overlays[kept++] = overlay;
+                }
+            }
+            chunk->overlay_count = kept;
+        }
+        if (chunk->placements) {
+            chunk->placements[offset] = visual ? *visual : (TilePlacement){0};
+        }
+        uint32_t *entry = &chunk->cells[offset];
+        uint32_t previous = *entry;
+        if (!previous && id) {
+            ++chunk->count;
+        } else if (previous && !id) {
+            --chunk->count;
+        }
+        *entry = id ? cell : 0;
+        chunk->dirty |= previous != *entry;
+        if (!chunk->count) {
+            erase_chunk(map, layer, index);
+        }
+    }
+    if (visual) {
+        layer->ordered = true;
+    }
+    return NULL;
+}
+
+const char *tilemap_set_cell(Tilemap *map, int64_t layer, int64_t x, int64_t y, uint32_t cell)
+{
+    return write_cell(map, layer, x, y, cell, NULL);
+}
+
+const char *tilemap_insert_visual_cell(Tilemap *map, int64_t layer, int64_t x, int64_t y, uint32_t cell,
+                                       TilePlacement placement)
+{
+    return write_cell(map, layer, x, y, cell, &placement);
+}
+
+static uint32_t layer_cell(const TileLayer *layer, int x, int y)
+{
+    int cx = chunk_coordinate(x), cy = chunk_coordinate(y);
+    const TileChunk *chunk = match_chunk(layer, find_chunk(layer, cx, cy), cx, cy);
+    return chunk ? chunk->cells[cell_offset(chunk, x, y)] : 0;
+}
+
+const char *tilemap_get_cell(const Tilemap *map, int64_t layer, int64_t x, int64_t y, uint32_t *cell)
+{
+    const TileLayer *item = get_layer(map, layer);
+    if (!item || !tilemap_in_bounds(map, x, y)) {
+        return item ? "cell coordinates are outside the tilemap" : "tilemap layer does not exist";
+    }
+    *cell = layer_cell(item, (int)x, (int)y);
+    return NULL;
+}
+
+bool tilemap_pack_cell(int64_t tile, bool flip_x, bool flip_y, int64_t rotation, uint32_t *cell)
+{
+    if (tile < 0 || tile > TILEMAP_CELL_ID || rotation % 90 != 0) {
+        return false;
+    }
+    int turns = (int)(rotation % 360 / 90 + 4) % 4;
+    if (turns & 1) {
+        bool previous_x = flip_x;
+        flip_x = turns == 1 ? !flip_y : flip_y;
+        flip_y = turns == 1 ? previous_x : !previous_x;
+    } else if (turns == 2) {
+        flip_x = !flip_x;
+        flip_y = !flip_y;
+    }
+    *cell = (uint32_t)tile | (flip_x ? TILEMAP_CELL_FLIP_X : 0) | (flip_y ? TILEMAP_CELL_FLIP_Y : 0) |
+            ((turns & 1) ? TILEMAP_CELL_DIAGONAL : 0);
+    return true;
+}
+
+Vec2 tilemap_to_world(const Tilemap *map, Vec2 tile, bool center)
+{
+    if (map->projection == TILEMAP_ISOMETRIC) {
+        return (Vec2){map->origin.x + (tile.x - tile.y) * map->tile_width * 0.5,
+                      map->origin.y + (tile.x + tile.y + (center ? 1 : 0)) * map->tile_height * 0.5};
+    }
+    double offset = center ? 0.5 : 0;
+    return (Vec2){map->origin.x + (tile.x + offset) * map->tile_width,
+                  map->origin.y + (tile.y + offset) * map->tile_height};
+}
+
+static Vec2 fractional_cell(const Tilemap *map, Vec2 world)
+{
+    double x = (world.x - map->origin.x) / map->tile_width;
+    double y = (world.y - map->origin.y) / map->tile_height;
+    return map->projection == TILEMAP_ISOMETRIC ? (Vec2){y + x, y - x} : (Vec2){x, y};
+}
+
+Vec2 tilemap_from_world(const Tilemap *map, Vec2 world)
+{
+    Vec2 position = fractional_cell(map, world);
+    return (Vec2){floor(position.x), floor(position.y)};
+}
+
+static const char *copy_polygon(const Vec2 *points, size_t count, TilePolygon *result)
+{
+    if (count < 3 || count > TILEMAP_COLLISION_POINTS) {
+        return "tile collision polygon needs 3..128 points";
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if (!(points[i].x >= 0 && points[i].x <= 1 && points[i].y >= 0 && points[i].y <= 1)) {
+            return "tile collision points must be inside the unit cell";
+        }
+    }
+    double area = 0;
+    for (size_t i = 0; i < count; ++i) {
+        Vec2 next = points[(i + 1) % count];
+        area += points[i].x * next.y - points[i].y * next.x;
+    }
+    if (fabs(area) <= 1e-12) {
+        return "tile collision polygon must have a nonzero area";
+    }
+    Vec2 *copy = malloc(count * sizeof *copy);
+    if (!copy) {
+        return "out of memory copying tile collision";
+    }
+    memcpy(copy, points, count * sizeof *copy);
+    *result = (TilePolygon){copy, count};
+    return NULL;
+}
+
+const char *tilemap_add_collision_polygon(Tilemap *map, int64_t tile, const Vec2 *points, size_t count)
+{
+    TileDefinition *definition = get_tile(map, tile);
+    if (!definition) {
+        return "tile does not exist";
+    }
+    if (definition->collision_count == TILEMAP_COLLISION_LIMIT || !reserve(&definition->collisions,
+        &definition->collision_capacity, definition->collision_count + 1, sizeof *definition->collisions)) {
+        return "tile collision capacity exceeded";
+    }
+    const char *failure = copy_polygon(points, count, definition->collisions + definition->collision_count);
+    if (!failure) {
+        ++definition->collision_count;
+    }
+    return failure;
+}
+
+const char *tilemap_set_collision_polygon(Tilemap *map, int64_t tile, const Vec2 *points, size_t count)
+{
+    TileDefinition *definition = get_tile(map, tile);
+    if (!definition) {
+        return "tile does not exist";
+    }
+    TileDefinition replacement = {0};
+    const char *failure = NULL;
+    if (count) {
+        replacement.collisions = malloc(sizeof *replacement.collisions);
+        if (!replacement.collisions) {
+            return "out of memory setting tile collision";
+        }
+        failure = copy_polygon(points, count, replacement.collisions);
+        if (failure) {
+            free(replacement.collisions);
+            return failure;
+        }
+        replacement.collision_count = replacement.collision_capacity = 1;
+    }
+    clear_collision(definition);
+    definition->collisions = replacement.collisions;
+    definition->collision_count = replacement.collision_count;
+    definition->collision_capacity = replacement.collision_capacity;
+    return NULL;
+}
+
+const char *tilemap_set_collision(Tilemap *map, int64_t tile, const Rect *bounds)
+{
+    if (!bounds) {
+        return tilemap_set_collision_polygon(map, tile, NULL, 0);
+    }
+    if (!(bounds->width > 0 && bounds->height > 0)) {
+        return "tile collision rectangle needs positive dimensions";
+    }
+    Vec2 points[] = {{bounds->x, bounds->y}, {bounds->x + bounds->width, bounds->y},
+                     {bounds->x + bounds->width, bounds->y + bounds->height}, {bounds->x, bounds->y + bounds->height}};
+    return tilemap_set_collision_polygon(map, tile, points, sizeof points / sizeof *points);
+}
+
+static bool layer_selection(const Tilemap *map, int64_t layer, size_t *begin, size_t *end)
+{
+    if (layer < -1 || (layer >= 0 && (uint64_t)layer >= map->layer_count)) {
+        return false;
+    }
+    *begin = layer == -1 ? 0 : (size_t)layer;
+    *end = layer == -1 ? map->layer_count : (size_t)layer + 1;
+    return true;
+}
+
+const char *tilemap_solid(const Tilemap *map, int64_t layer, int64_t x, int64_t y, bool *result)
+{
+    size_t begin, end;
+    if (!layer_selection(map, layer, &begin, &end)) {
+        return "tilemap layer does not exist";
+    }
+    *result = false;
+    for (size_t i = begin; i < end && tilemap_in_bounds(map, x, y); ++i) {
+        const TileDefinition *tile = get_tile(map, layer_cell(map->layers + i, (int)x, (int)y) & TILEMAP_CELL_ID);
+        if (tile && tile->collision_count) {
+            *result = true;
+            break;
+        }
+    }
+    return NULL;
+}
+
+static bool polygon_contains(const TilePolygon *polygon, Vec2 point)
+{
+    bool inside = false;
+    for (size_t i = 0, previous = polygon->count - 1; i < polygon->count; previous = i++) {
+        Vec2 a = polygon->points[previous], b = polygon->points[i];
+        double dx = b.x - a.x, dy = b.y - a.y;
+        if (fabs((point.x - a.x) * dy - (point.y - a.y) * dx) <= 1e-12 && point.x >= fmin(a.x, b.x) &&
+            point.x <= fmax(a.x, b.x) && point.y >= fmin(a.y, b.y) && point.y <= fmax(a.y, b.y)) {
+            return true;
+        }
+        if ((a.y > point.y) != (b.y > point.y) && point.x < a.x + dx * (point.y - a.y) / dy) {
+            inside = !inside;
+        }
+    }
+    return inside;
+}
+
+const char *tilemap_hit(const Tilemap *map, int64_t layer, Vec2 world, bool *result)
+{
+    size_t begin, end;
+    if (!layer_selection(map, layer, &begin, &end)) {
+        return "tilemap layer does not exist";
+    }
+    if (!isfinite(world.x) || !isfinite(world.y)) {
+        return "tilemap collision point must be finite";
+    }
+    *result = false;
+    for (size_t i = begin; i < end; ++i) {
+        const TileLayer *item = map->layers + i;
+        Vec2 position = fractional_cell(map, (Vec2){world.x - item->info.offset.x, world.y - item->info.offset.y});
+        if (fabs(position.x) > TILEMAP_COORDINATE_LIMIT + 1 || fabs(position.y) > TILEMAP_COORDINATE_LIMIT + 1) {
+            continue;
+        }
+        int x = (int)floor(position.x), y = (int)floor(position.y);
+        if (!tilemap_in_bounds(map, x, y)) {
+            continue;
+        }
+        uint32_t cell = layer_cell(item, x, y);
+        const TileDefinition *tile = get_tile(map, cell & TILEMAP_CELL_ID);
+        if (!tile || !tile->collision_count) {
+            continue;
+        }
+        Vec2 local = {position.x - x, position.y - y};
+        if (cell & TILEMAP_CELL_FLIP_X) {
+            local.x = 1 - local.x;
+        }
+        if (cell & TILEMAP_CELL_FLIP_Y) {
+            local.y = 1 - local.y;
+        }
+        if (cell & TILEMAP_CELL_DIAGONAL) {
+            local = (Vec2){local.y, local.x};
+        }
+        for (size_t j = 0; j < tile->collision_count; ++j) {
+            if (polygon_contains(tile->collisions + j, local)) {
+                *result = true;
+                return NULL;
+            }
+        }
+    }
+    return NULL;
+}
+
+static const char *property_target(Tilemap *map, int64_t layer, int64_t tile, Text **target)
+{
+    if (layer != -1 && tile) {
+        return "select either a layer or a tile for properties";
+    }
+    if (layer != -1) {
+        TileLayer *item = get_layer(map, layer);
+        if (!item) {
+            return "tilemap layer does not exist";
+        }
+        *target = &item->properties;
+    } else if (tile) {
+        TileDefinition *item = get_tile(map, tile);
+        if (!item) {
+            return "tile does not exist";
+        }
+        *target = &item->properties;
+    } else {
+        *target = &map->properties;
+    }
+    return NULL;
+}
+
+const char *tilemap_properties(const Tilemap *map, int64_t layer, int64_t tile, Text *json)
+{
+    Text *target;
+    const char *failure = property_target((Tilemap *)map, layer, tile, &target);
+    if (!failure) {
+        *json = target->length ? *target : text_from_cstr("{}");
+    }
+    return failure;
+}
+
+const char *tilemap_set_properties(Tilemap *map, int64_t layer, int64_t tile, Text json)
+{
+    Text *target;
+    const char *failure = property_target(map, layer, tile, &target);
+    if (failure) {
+        return failure;
+    }
+    Text copy;
+    if (!copy_text(json, &copy)) {
+        return "out of memory copying tilemap properties";
+    }
+    free((char *)target->data);
+    *target = copy;
+    return NULL;
+}
+
+const char *tilemap_layer_data(const Tilemap *map, int64_t layer, Text *json)
+{
+    const TileLayer *item = get_layer(map, layer);
+    if (!item) {
+        return "tilemap layer does not exist";
+    }
+    *json = item->data.length ? item->data : text_from_cstr("[]");
+    return NULL;
+}
+
+const char *tilemap_set_layer_data(Tilemap *map, int64_t layer, Text json)
+{
+    TileLayer *item = get_layer(map, layer);
+    if (!item) {
+        return "tilemap layer does not exist";
+    }
+    Text copy;
+    if (!copy_text(json, &copy)) {
+        return "out of memory copying tilemap layer data";
+    }
+    free((char *)item->data.data);
+    item->data = copy;
+    return NULL;
+}
+
+const char *tilemap_animate(Tilemap *map, int64_t tile, const TileFrame *frames, size_t count)
+{
+    TileDefinition *definition = get_tile(map, tile);
+    if (!definition || !count || count > 4096) {
+        return definition ? "animated tile needs 1..4096 frames" : "tile does not exist";
+    }
+    TileAnimationFrame *animation = malloc(count * sizeof *animation);
+    if (!animation) {
+        return "out of memory allocating tile animation";
+    }
+    long double duration = 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (!get_tile(map, frames[i].tile) || !frames[i].duration) {
+            free(animation);
+            return "tile animation requires valid tiles and positive durations";
+        }
+        duration += (long double)frames[i].duration;
+        animation[i] = (TileAnimationFrame){frames[i].tile, duration};
+    }
+    free(definition->animation);
+    definition->animation = animation;
+    definition->frame_count = count;
+    return NULL;
+}
+
+const char *tilemap_advance(Tilemap *map, double seconds)
+{
+    uint64_t nanos;
+    if (map->automatic || !game_clock_duration(seconds, &nanos)) {
+        return map->automatic ? "manual tile animation updates require automatic = false" : "invalid tile animation duration";
+    }
+    long double elapsed = map->elapsed + (long double)nanos;
+    if (!isfinite(elapsed)) {
+        return "tile animation clock exceeds the supported range";
+    }
+    map->elapsed = elapsed;
+    return NULL;
+}
+
+static const TileDefinition *animated_tile(const Tilemap *map, const TileDefinition *tile, long double elapsed)
+{
+    if (!tile->frame_count) {
+        return tile;
+    }
+    size_t begin = 0, end = tile->frame_count;
+    long double now = fmodl(elapsed, tile->animation[end - 1].end);
+    while (begin < end) {
+        size_t halfway = begin + (end - begin) / 2;
+        if (now >= tile->animation[halfway].end) {
+            begin = halfway + 1;
+        } else {
+            end = halfway;
+        }
+    }
+    return get_tile(map, tile->animation[begin].tile);
+}
+
+static void refresh_chunk(TileChunk *chunk)
+{
+    if (!chunk->dirty) {
+        return;
+    }
+    size_t count = 0;
+    for (size_t i = 0; i < CHUNK_AREA; ++i) {
+        if (chunk->cells[i]) {
+            chunk->occupied[count++] = (uint16_t)i;
+        }
+    }
+    chunk->dirty = false;
+}
+
+static int compare_draw_cells(const void *left, const void *right)
+{
+    const TileDraw *a = left, *b = right;
+    if (a->depth != b->depth) {
+        return (a->depth > b->depth) - (a->depth < b->depth);
+    }
+    return (a->column > b->column) - (a->column < b->column);
+}
+
+static void cell_range(const Tilemap *map, Rect world, Vec2 origin, int range[4])
+{
+    double left = world.x - origin.x - map->overhang.x - map->tile_width;
+    double top = world.y - origin.y - map->overhang.y - map->tile_height;
+    double right = world.x + world.width - origin.x + map->overhang.x;
+    double bottom = world.y + world.height - origin.y + map->overhang.y;
+    Vec2 corners[] = {{left, top}, {right, top}, {left, bottom}, {right, bottom}};
+    Vec2 minimum = fractional_cell(map, corners[0]);
+    Vec2 maximum = minimum;
+    for (size_t i = 1; i < sizeof corners / sizeof *corners; ++i) {
+        Vec2 position = fractional_cell(map, corners[i]);
+        minimum = (Vec2){fmin(minimum.x, position.x), fmin(minimum.y, position.y)};
+        maximum = (Vec2){fmax(maximum.x, position.x), fmax(maximum.y, position.y)};
+    }
+    range[0] = (int)fmin(TILEMAP_COORDINATE_LIMIT, fmax(-TILEMAP_COORDINATE_LIMIT, floor(minimum.x)));
+    range[1] = (int)fmin(TILEMAP_COORDINATE_LIMIT, fmax(-TILEMAP_COORDINATE_LIMIT, floor(minimum.y)));
+    range[2] = (int)fmin(TILEMAP_COORDINATE_LIMIT, fmax(-TILEMAP_COORDINATE_LIMIT, ceil(maximum.x)));
+    range[3] = (int)fmin(TILEMAP_COORDINATE_LIMIT, fmax(-TILEMAP_COORDINATE_LIMIT, ceil(maximum.y)));
+}
+
+static bool append_draw(Tilemap *map, const TileLayer *layer, const TileChunk *chunk, const int range[4],
+                        int offset, uint32_t cell, TilePlacement placement)
+{
+    int x = chunk->x * CHUNK_SIDE + offset % CHUNK_SIDE;
+    int y = chunk->y * CHUNK_SIDE + offset / CHUNK_SIDE;
+    if (x < range[0] || x > range[2] || y < range[1] || y > range[3] || (placement.order && !placement.alpha)) {
+        return true;
+    }
+    if (!placement.order) {
+        placement.alpha = UINT8_MAX;
+    }
+    if (map->visible_count == TILEMAP_DRAW_LIMIT ||
+        !reserve(&map->visible, &map->visible_capacity, map->visible_count + 1, sizeof *map->visible)) {
+        return false;
+    }
+    int depth = map->projection == TILEMAP_ISOMETRIC ? x + y : map->upward ? -y : y;
+    if (layer->ordered) {
+        depth = placement.order ? (int)placement.order : INT32_MAX / 2 + y;
+    }
+    int column = map->leftward ? -x : x;
+    map->visible[map->visible_count++] = (TileDraw){x, y, depth, column, cell, placement};
+    return true;
+}
+
+static const char *gather_cells(Tilemap *map, const TileLayer *layer, const int range[4])
+{
+    int left = chunk_coordinate(range[0]), top = chunk_coordinate(range[1]);
+    int right = chunk_coordinate(range[2]), bottom = chunk_coordinate(range[3]);
+    map->visible_count = 0;
+    for (size_t i = find_chunk(layer, INT32_MIN, top); i < layer->count && layer->chunks[i]->y <= bottom; ++i) {
+        TileChunk *chunk = layer->chunks[i];
+        if (chunk->x < left || chunk->x > right) {
+            continue;
+        }
+        refresh_chunk(chunk);
+        for (size_t j = 0; j < chunk->count; ++j) {
+            int offset = chunk->occupied[j];
+            TilePlacement placement = chunk->placements ? chunk->placements[offset] : (TilePlacement){0};
+            if (!append_draw(map, layer, chunk, range, offset, chunk->cells[offset], placement)) {
+                return "visible tile capacity exceeded";
+            }
+        }
+        for (size_t j = 0; j < chunk->overlay_count; ++j) {
+            const TileOverlay *overlay = chunk->overlays + j;
+            if (!append_draw(map, layer, chunk, range, overlay->offset, overlay->cell, overlay->placement)) {
+                return "visible overlapping tile capacity exceeded";
+            }
+        }
+    }
+    if (map->visible_count > 1) {
+        qsort(map->visible, map->visible_count, sizeof *map->visible, compare_draw_cells);
+    }
+    return NULL;
+}
+
+static const char *draw_tile(const Tilemap *map, const TileDraw *draw, Graphics *graphics, Vec2 origin,
+                             uint32_t tint, long double elapsed, Rect visible, bool *drawn)
+{
+    const TileDefinition *tile = animated_tile(map, get_tile(map, draw->cell & TILEMAP_CELL_ID), elapsed);
+    if (!tile->image) {
+        *drawn = false;
+        return NULL;
+    }
+    ImageView size = image_view(tile->image);
+    Vec2 top = tilemap_to_world(map, (Vec2){draw->x, draw->y}, false);
+    Vec2 center = {top.x + origin.x + tile->offset.x + draw->placement.offset_x,
+                   top.y + origin.y + tile->offset.y + draw->placement.offset_y};
+    double half_x = size.width * 0.5, half_y = size.height * 0.5;
+    if (map->projection == TILEMAP_ORTHOGONAL) {
+        center.x += half_x;
+    }
+    center.y += map->tile_height - half_y;
+    bool diagonal = (draw->cell & TILEMAP_CELL_DIAGONAL) != 0;
+    double x = diagonal ? half_y : half_x;
+    double y = diagonal ? half_x : half_y;
+    if (center.x + x <= visible.x || center.x - x >= visible.x + visible.width ||
+        center.y + y <= visible.y || center.y - y >= visible.y + visible.height) {
+        *drawn = false;
+        return NULL;
+    }
+    double flip_x = draw->cell & TILEMAP_CELL_FLIP_X ? -1 : 1;
+    double flip_y = draw->cell & TILEMAP_CELL_FLIP_Y ? -1 : 1;
+    SpriteDraw options = {
+        .position = center, .origin = {half_x, half_y}, .scale = diagonal ? (Vec2){flip_y, -flip_x} : (Vec2){flip_x, flip_y},
+        .rotation = diagonal ? 90 : 0,
+        .tint = (tint & UINT32_C(0xffffff00)) | (((tint & 255u) * draw->placement.alpha + 127u) / 255u),
+    };
+    *drawn = true;
+    return graphics_blit_image(graphics, tile->image, &options);
+}
+
+static bool image_layer_range(double *first, double step, double minimum, double maximum, bool repeat, size_t *count)
+{
+    if (!repeat) {
+        *count = *first < maximum && *first + step > minimum ? 1 : 0;
+        return true;
+    }
+    double start = *first + floor((minimum - *first) / step) * step;
+    double length = ceil((maximum - start) / step);
+    if (!(length >= 0 && length <= (double)TILEMAP_DRAW_LIMIT)) {
+        return false;
+    }
+    *first = start;
+    *count = (size_t)length;
+    return true;
+}
+
+static const char *draw_image_layer(const TileLayer *layer, Graphics *graphics, Vec2 origin,
+                                    uint32_t tint, Rect visible, size_t *drawn)
+{
+    ImageView size = image_view(layer->image);
+    size_t columns, rows;
+    if (!image_layer_range(&origin.x, size.width, visible.x, visible.x + visible.width, layer->repeat_x, &columns) ||
+        !image_layer_range(&origin.y, size.height, visible.y, visible.y + visible.height, layer->repeat_y, &rows) ||
+        (columns && rows > TILEMAP_DRAW_LIMIT / columns)) {
+        return "visible image layer repetition limit exceeded";
+    }
+    if (!columns) {
+        return NULL;
+    }
+    for (size_t y = 0; y < rows; ++y) {
+        for (size_t x = 0; x < columns; ++x) {
+            SpriteDraw options = {.position = {origin.x + (double)x * size.width, origin.y + (double)y * size.height},
+                                  .scale = {1, 1}, .tint = tint};
+            const char *failure = graphics_blit_image(graphics, layer->image, &options);
+            if (failure) {
+                return failure;
+            }
+        }
+    }
+    *drawn += columns * rows;
+    return NULL;
+}
+
+const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position, int64_t layer,
+                         long double scaled, long double unscaled)
+{
+    Vec2 size;
+    size_t begin, end;
+    if (!graphics_target_size(graphics, &size)) {
+        return "tilemap drawing requires a window or canvas target";
+    }
+    if (!layer_selection(map, layer, &begin, &end) || !isfinite(position.x) || !isfinite(position.y)) {
+        return "invalid tilemap layer or drawing position";
+    }
+    Rect visible = camera_world_bounds(camera, size);
+    long double elapsed = map->automatic ? (map->unscaled ? unscaled : scaled) : map->elapsed;
+    size_t drawn = 0;
+    for (size_t i = begin; i < end; ++i) {
+        const TileLayer *item = map->layers + i;
+        if (!item->info.visible || item->info.opacity <= 0) {
+            continue;
+        }
+        Vec2 origin = {position.x + item->info.offset.x, position.y + item->info.offset.y};
+        uint32_t alpha = (uint32_t)lround(item->info.opacity * (item->tint & 255u));
+        uint32_t tint = (item->tint & UINT32_C(0xffffff00)) | alpha;
+        if (!alpha) {
+            continue;
+        }
+        if (item->image) {
+            const char *failure = draw_image_layer(item, graphics, origin, tint, visible, &drawn);
+            if (failure) {
+                return failure;
+            }
+        }
+        int range[4];
+        cell_range(map, visible, origin, range);
+        const char *failure = gather_cells(map, item, range);
+        if (failure) {
+            return failure;
+        }
+        for (size_t j = 0; j < map->visible_count; ++j) {
+            bool submitted;
+            failure = draw_tile(map, map->visible + j, graphics, origin, tint, elapsed, visible, &submitted);
+            if (failure) {
+                return failure;
+            }
+            drawn += submitted;
+        }
+    }
+    map->drawn = drawn;
+    return NULL;
+}
+
+size_t tilemap_drawn(const Tilemap *map)
+{
+    return map->drawn;
+}

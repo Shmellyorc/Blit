@@ -1,0 +1,72 @@
+import font
+import image
+import locale
+import ui
+
+locale.load("locales/en.json")
+locale.load("locales/fr.json")
+locale.load("locales/fr-ca.json")
+locale.load("locales/ar.json")
+locale.load("locales/de-incomplete.json")
+locale.use("en")
+root := ui.hbox([
+    ui.label("", name = "legend"),
+    ui.label("", name = "welcome")
+], spacing = 12)
+legend := ui.find(root, "legend")
+welcome := ui.find(root, "welcome")
+parameters := {player := "Lina"}
+locale.bind(legend, "legend")
+locale.bind(welcome, "welcome", parameters)
+free(parameters)
+english := ui.layout(root)
+assert(ui.text(legend) == "Station guide" and ui.text(welcome) == "Welcome, Lina.")
+locale.use("fr-CA")
+french := ui.layout(root)
+assert(ui.text(legend) == "Guide du relais" and ui.text(welcome) == "Salut, Lina.")
+assert(english.width != french.width)
+try
+    locale.use("de")
+    assert(false)
+catch message
+    assert(message == "locale.use: missing translation parameter")
+end
+assert(locale.language() == "fr-CA")
+assert(ui.text(legend) == "Guide du relais" and ui.text(welcome) == "Salut, Lina.")
+locale.use("ar-EG")
+assert(ui.text(welcome) == "مرحبا، Lina.")
+locale.fallback("fr")
+assert(ui.text(legend) == "Guide du relais")
+locale.unbind(legend)
+locale.fallback("en")
+assert(ui.text(legend) == "Guide du relais")
+free(root)
+locale.use("en")
+
+glyph := ui.label("MM", size = 25)
+wide := ui.layout(glyph)
+sheet := image.create(5, 7, #ff00ff)
+for y in 1..6 then
+    for x in 1..4 then image.set_pixel(sheet, x, y, #eeffdd) end
+end
+face := font.from_image(sheet, "M", spacing = 0)
+free(sheet)
+locale.set_font("en", face)
+free(face)
+retained := locale.font()
+assert(retained != nil)
+assert(font.measure("MM", font = retained, size = 25).x == 30)
+free(retained)
+locale.bind(glyph, "glyph")
+narrow := ui.layout(glyph)
+assert(narrow.width == 30 and wide.width > narrow.width)
+locale.set_font("en")
+locale.use("en")
+reverted := ui.layout(glyph)
+assert(reverted.width == wide.width)
+assert(locale.font() == nil)
+free(glyph)
+default_face := font.default()
+locale.set_font("en", default_face)
+free(default_face)
+print("localized UI binding, rollback and font retention verified")

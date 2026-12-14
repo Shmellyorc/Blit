@@ -1,0 +1,85 @@
+#ifndef BLIT_UI_INPUT_H
+#define BLIT_UI_INPUT_H
+
+#include "ui.h"
+
+typedef struct {
+    ObjectHandle root;
+    ObjectHandle focused;
+    ObjectHandle hovered;
+    ObjectHandle pressed;
+    uint64_t epoch;
+    uint64_t scene;
+    int64_t touch;
+    bool processed;
+    bool editing;
+} UiInteraction;
+
+typedef struct {
+    Vec2 pointer;
+    Vec2 wheel;
+    Rect viewport;
+    bool pointer_present;
+    bool pointer_down;
+    bool pointer_pressed;
+    bool pointer_released;
+    bool pointer_canceled;
+    bool next;
+    bool previous;
+    bool left;
+    bool right;
+    bool up;
+    bool down;
+    bool activate;
+} UiInputFrame;
+
+typedef struct {
+    Text text;
+    bool left;
+    bool right;
+    bool up;
+    bool down;
+    bool shift;
+    bool home;
+    bool end;
+    bool backspace;
+    bool delete_key;
+    bool activate;
+    bool submit;
+    bool select_all;
+    bool cut;
+} UiEditInput;
+
+typedef struct {
+    ObjectHandle signal;
+    Value argument;
+} UiNotice;
+
+typedef struct {
+    UiNotice local[8];
+    UiNotice *overflow;
+    size_t count;
+    size_t capacity;
+} UiNotices;
+
+typedef UiNode *(*UiResolve)(void *context, ObjectHandle handle);
+
+bool ui_focusable(const UiNode *node);
+bool ui_editable(const UiNode *node);
+bool ui_inside_tree(const UiNode *node, const UiNode *root);
+const UiNode *ui_root(const UiNode *node);
+bool ui_pressable(const UiNode *node);
+Text ui_selection(const UiNode *node);
+double ui_caret_x(const UiNode *node, size_t offset, double *baseline);
+Rect ui_editing_area(UiNode *node, double *caret);
+const char *ui_emit_value(UiNode *node, UiEvent event, UiNotices *notices);
+const char *ui_activate(UiNode *node, UiNotices *notices);
+const char *ui_apply_edit(UiNode *node, const UiEditInput *input, UiNotices *notices, bool *consumed);
+const char *ui_set_composition(UiNode *node, Text text);
+const char *ui_change_focus(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices);
+const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame input, UiResolve resolve, void *context,
+                     UiNotices *notices, bool *consumed);
+void ui_discard_notices(UiNotices *notices);
+const UiNotice *ui_notice_items(const UiNotices *notices);
+
+#endif

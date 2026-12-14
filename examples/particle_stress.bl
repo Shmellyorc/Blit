@@ -1,0 +1,120 @@
+import animation
+import canvas
+import draw
+import image
+import input
+import math
+import particles
+import system
+import time
+import window
+
+total := 100000
+width := 384
+height := 216
+surface := canvas.create(width, height)
+pool := particles.create(total, seed = 28661, automatic = false)
+comets := particles.create(384, seed = 1883)
+smoke := false
+benchmark := false
+frames := 0
+last_frame := 0.0
+
+fn sprite_sources()
+    sheet := image.create(8, 2, #67d8c7)
+    for y in 2 then
+        for x in 2..4 then image.set_pixel(sheet, x, y, #a295ee) end
+        for x in 4..6 then image.set_pixel(sheet, x, y, #ed9a87) end
+        for x in 6..8 then image.set_pixel(sheet, x, y, #f4ca82) end
+    end
+    teal := image.slice(sheet, 0, 0, 2, 2)
+    violet := image.slice(sheet, 2, 0, 2, 2)
+    pulse := animation.create(sheet, 2, 2)
+    cells := [2, 3]
+    animation.add(pulse, "pulse", cells, fps = 7)
+    free(cells)
+    choices := [teal, violet, pulse]
+    particles.sprites(pool, choices, clip = "pulse")
+    free(choices)
+    free(sheet)
+end
+
+fn enter()
+    arguments := system.arguments()
+    if count(arguments) > 0 then
+        smoke = arguments[0] == "--smoke"
+        benchmark = arguments[0] == "--benchmark"
+    end
+    free(arguments)
+    sprite_sources()
+    particles.shape(pool, "rect", rect(3, 3, width - 6, height - 6))
+    particles.style(pool, size = vec2(0.72, 0.72), color = #ffffff50, blend = "screen")
+    particles.motion(pool, lifetime = vec2(18, 30), speed = vec2(13, 45), spread = 360)
+    particles.collision(pool, rect(2, 2, width - 4, height - 4))
+    assert(particles.burst(pool, total) == total)
+    particles.style(comets, "circle", size = vec2(2, 2), color = #ffbf85, blend = "screen")
+    particles.shape(comets, "circle", 3)
+    particles.motion(comets, lifetime = vec2(0.7, 1.25), speed = vec2(85, 140),
+        spread = 360, acceleration = vec2(0, 32), drag = 0.4)
+    particles.trail(comets, 10, interval = 0.014, width = 1.2)
+    sizes := [1, 0.6, 0]
+    colors := [#ffffff, #fff2c0, #ffffff00]
+    particles.curve(comets, sizes, colors)
+    free(sizes)
+    free(colors)
+    particles.rate(comets, 250)
+    particles.start(comets)
+    window.create(960, 540, "Blit particle stress", logical_width = width, logical_height = height,
+        vsync = not benchmark)
+    if not benchmark then window.set_fps_cap(60) end
+    last_frame = time.unscaled_elapsed()
+end
+
+fn update(dt : float)
+    frames += 1
+    now := time.unscaled_elapsed()
+    if benchmark and frames > 21 then
+        print(frames - 21, (now - last_frame) * 1000)
+    end
+    last_frame = now
+    if input.key_pressed("Escape") then window.close() end
+    if input.key_pressed("Space") then
+        particles.clear(comets)
+        particles.burst(comets, 384)
+    end
+    t := time.elapsed()
+    particles.set_position(comets, vec2(width / 2 + math.sin(t * 65) * 86, height / 2 + math.cos(t * 96) * 41))
+    // Advance the stress pool once per frame so a refill stays live through drawing.
+    particles.update(pool, dt)
+    missing := total - particles.count(pool)
+    if missing > 0 then particles.burst(pool, missing) end
+    if smoke and frames >= 12 then
+        assert(particles.count(pool) == total and particles.drawn(pool) == total)
+        assert(particles.drawn(comets) > 0)
+        window.close()
+        print("100000 particles and trails verified")
+    end
+    if benchmark and frames >= 81 then
+        assert(particles.count(pool) == total and particles.drawn(pool) == total)
+        window.close()
+    end
+end
+
+fn draw()
+    draw.target(surface)
+    draw.clear(#122238)
+    particles.draw(pool)
+    particles.draw(comets)
+    draw.target(nil)
+    draw.clear(#122238)
+    draw.blit(surface, vec2(0, 0))
+    draw.rect(rect(10, 9, 135, 34), #0c1832da)
+    draw.text("Particle stress", vec2(16, 11), #fff3d6, size = 13)
+    draw.text("{particles.count(pool)} live  •  Space for burst", vec2(16, 28), #d0e4eb, size = 8)
+end
+
+fn exit()
+    free(comets)
+    free(pool)
+    free(surface)
+end

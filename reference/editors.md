@@ -1,0 +1,54 @@
+# Editor integration
+
+Use the Blit SDK binaries from the same build for the compiler, language server,
+formatter, and debugger. Add the SDK's `bin` directory to the editor's `PATH`.
+The editor integration sources are installed in `share/blit/editors`.
+
+## VS Code and VSCodium
+
+Build the extension from `share/blit/editors/vscode` in a writable SDK staging
+directory. Node.js 22 or newer is required for packaging.
+
+```sh
+npm ci --ignore-scripts
+npx --yes @vscode/vsce@3.7.1 package --allow-missing-repository --out blit.vsix
+```
+
+Use **Extensions: Install from VSIX** to install it in either editor. Open the
+project folder before editing its `.bl` scripts. Set `blit.languageServer.path`
+and `blit.debugger.path` in user settings when using full executable paths.
+With a Blit script open, **Debug current Blit script** starts the adapter. The
+debug configuration supports `program`, `cwd`, `args`, `stopOnEntry`,
+`virtualTime`, and `crashReport`.
+
+## Vim
+
+Add the SDK's `share/blit/editors/vim` directory to `runtimepath` in `.vimrc`.
+It supplies file recognition, syntax, line comments and formatting through
+`gq`. For navigation and compiler diagnostics on Vim 9, install
+[yegappan/lsp](https://github.com/yegappan/lsp). Its ordinary `:LspGotoDefinition`,
+`:LspHover`, `:LspRename` and diagnostic commands use `blitls` in Blit buffers.
+Set `g:blit_lsp_path` or `g:blit_formatter_path` to use full SDK executable paths.
+
+For debugging with [Vimspector](https://github.com/puremourning/vimspector),
+copy the SDK's `share/blit/editors/vimspector/blit.json` into the project's
+`.vimspector.json` or merge its adapter and configuration into that file.
+Open the entry script and launch **Debug current Blit script**.
+
+On Vim 9.2.0858, Vimspector revision `66bb71d` raises E495 in its upstream
+`BufNew` handler when it opens an unnamed buffer. For that revision, pass
+`bufname(str2nr(expand('<abuf>')))` to `vimspector#OnBufferCreated` in the
+`BufNew` handler.
+
+## Neovim
+
+Add both the SDK's `share/blit/editors/vim` and `share/blit/editors/neovim`
+directories to `runtimepath`. Call `require("blit").setup()` from `init.lua`.
+It uses the built-in LSP client and selects the nearest project marker or
+the script directory as the root. Use the normal `vim.lsp.buf` commands for
+formatting, hover and navigation.
+
+When [nvim-dap](https://github.com/mfussenegger/nvim-dap) is on the runtime
+path, the setup registers a launch configuration for the current Blit script.
+Use `:DapContinue` to launch or resume. Supply `language_server` and
+`debugger` strings in the setup table to use full SDK executable paths.

@@ -1,0 +1,301 @@
+# Blit language reference
+
+## Entry lifecycle
+
+After dependencies and entry top-level statements, Blit calls the entry module's
+`enter()` if declared. Ordinary imports complete their top-level statements and
+their functions can be called explicitly. The entry may import `draw` and also
+declare `fn draw()`. A qualified name such as `draw.clear` uses the import.
+
+If a window is open after startup and the entry declares any of
+`fixed_update(dt)`, `update(dt)` or `draw()`, Blit polls events, services timers
+and pending coroutines, runs zero or more fixed updates, runs one update and one
+draw, and presents the frame. Each named callback is optional. The fixed step
+is 1/60 of a scaled second. A frame catches up with at most eight fixed steps.
+The update receives scaled elapsed seconds since the previous frame. The
+unscaled frame time is available through `time.unscaled_delta()`.
+
+Each callback returns void. Entry `enter()` may await. Per-frame callbacks can
+launch independent coroutines. A coroutine awaiting `time.frame()` during the
+automatic loop resumes in the next frame's scheduler pass, before update.
+Closing the window or calling `system.exit` ends the automatic loop. Pending
+coroutines unwind and execute their defers before the optional synchronous
+`exit()` callback runs. Fatal failures unwind defers and skip `exit()`.
+
+For a manual loop, omit the per-frame callbacks and drive `window.poll()` and
+`window.present()` yourself. If startup leaves no window open, Blit completes
+pending headless coroutines and exits. `blit test` runs the registered test
+callbacks and keeps window creation disabled.
+
+This reference covers implemented Blit syntax, types, control flow and memory behavior.
+
+## Programs and bindings
+
+Run a `.bl` file with `blit path/to/file.bl`. An entry file executes its top-level statements in order after its dependencies. A function declaration makes its name available throughout the file. Variable initializers execute in their written order, and using a variable before initialization is an error.
+
+Spaces, tabs and line breaks are interchangeable between tokens. `//` starts a comment through the end of a line. Identifiers begin with an ASCII letter or underscore, followed by ASCII letters, digits or underscores. Prefer lowercase snake_case. Files use UTF-8.
+
+### Strings
+
+Double-quoted strings are immutable and managed automatically. Write an expression in braces to interpolate its value. Expressions and calls run from left to right. Interpolated strings can contain calls with string arguments or other interpolations. Escape literal braces, quotes and backslashes with a backslash. The `\n`, `\r`, and `\t` escapes insert newline, carriage return and tab.
+
+```blit
+name := "森"
+print("Player: {name}")
+print("First character: {name[0]}")
+```
+
+Strings use zero-based Unicode code-point indexing and return a one-code-point string. `count` also counts code points. A combined glyph can span multiple code points. An index must be a nonnegative exact integer below the count.
+
+```blit
+health := 100
+health -= 25
+limit : byte = 255
+const max_health : number = 100
+message : any = "ready"
+message = nil
+```
+
+`:=` declares a binding with an inferred type. An explicit declaration uses `: type = value`. Plain and compound assignments require an existing mutable binding. A block introduces a scope. Declarations can shadow an outer binding, and duplicate declarations in a scope are errors. Inferred bindings whose initializers have dynamic types take the actual type of their initial value.
+
+## Types and numbers
+
+| Type | Meaning |
+| --- | --- |
+| `number` | General numeric type, also inferred from numeric values |
+| `byte` | Unsigned integer from 0 through 255 |
+| `short` | Unsigned integer from 0 through 65535 |
+| `int` | Signed 64-bit integer |
+| `float` | IEEE 754 binary64 |
+| `bool` | `true` and `false` |
+| `string` | Immutable UTF-8 text |
+| `vec2`, `rect`, `color` | Inline game values |
+| `random_generator` | Explicitly managed independent pseudo-random stream |
+| `file`, `file_mode` | An explicitly managed file stream and the typed mode used to open it |
+| `archive` | An explicitly managed asset archive |
+| `date` | Inline wall-clock date and time with a display offset |
+| `timer` | An explicitly managed timer and its borrowed completion signal |
+| `array`, `array[element]` | Mutable ordered collection, optionally constrained to an element type |
+| `dict`, `dict[key, value]` | Mutable dictionary, optionally constrained to key and value types |
+| Enum names | Distinct types for named integer constants |
+| `fn` | Callable function value |
+| `any` | Binding that can hold values of different types over time |
+| `nil` | The value `nil` |
+| `void` | Function result with no value |
+
+General `number` integers use byte, short or signed 64-bit representations as appropriate. Arithmetic promotes automatically. Decimal literals use binary64, including scientific notation such as `1.25e-2`. A positive literal larger than `9223372036854775807` is invalid. The decimal digits `9223372036854775808` may directly follow unary minus to form the minimum signed integer.
+
+Integer arithmetic checks overflow. `/` produces a binary64 quotient and rejects a zero divisor. `math.div` truncates integer division toward zero. `%` accepts exact integers and yields a remainder with the sign of the dividend, including zero for the minimum signed integer modulo `-1`. Bitwise operations use signed 64-bit two’s-complement words. Shift counts are in 0 through 63. Left shift discards bits beyond the word width and right shift propagates the sign bit.
+
+An integer destination requires an integral value within its range. A binary64 destination accepts an integer only when conversion preserves it exactly. Floating arithmetic also requires exact conversion of integer operands, then uses binary64 rounding for its result. Tiny decimal literals that would round to zero fail, and finite subnormal literals are accepted. Arithmetic that yields infinity or NaN fails. Mixed integer and float comparisons use the actual stored values and preserve distinctions above the binary64 exact integer range.
+
+### Game values
+
+`vec2(x, y)` has writable `x` and `y` coordinates. Add or subtract two vectors, negate a vector, multiply it by a scalar on either side, or divide it by a scalar. Vector methods are `length()`, `normalized()`, `angle()`, `dot(other)`, and `rotated(angle)`. Angles use degrees. The zero vector normalizes to itself and has angle zero.
+
+`rect(x, y, width, height)` has writable components and `position` and `size` vector views. Dimensions must be nonnegative. `color(r, g, b, a)` accepts integer channels in `0..255`, with an optional alpha defaulting to 255. `#rrggbb` and `#rrggbbaa` are equivalent hexadecimal literals. The channels `r`, `g`, `b`, and `a` are writable.
+
+All three types copy on assignment. A member assignment on a mutable binding or collection entry updates the containing value. For example, `actor.bounds.position.x += 1` writes a new rectangle to `actor.bounds`.
+
+### Arrays and ownership
+
+```blit
+numbers := [1, 2, 3]
+names : array[string] = []
+grid : array[array[number]] = [[1, 2], [3, 4]]
+pixels := array[byte](32)
+pixels[0] = 255
+add(names, "Blit")
+free(numbers)
+free(names)
+free(grid)
+free(pixels)
+```
+
+Arrays use zero-based indexing. Their lengths grow with `add` and shrink with `remove`. A literal without a specific element type infers the common type of its elements. Empty or mixed literals infer `array[any]`. A literal in a typed binding, argument or return context uses the expected element type. Assigning or adding elements must satisfy the array’s element type. `array[byte](length)`, `array[short](length)`, `array[int](length)` and `array[float](length)` allocate zero-initialized packed numeric arrays.
+
+Arrays require explicit `free`. Inserting an unowned array normally transfers ownership to the receiving array. Existing owners and cycle prevention can make an entry borrow instead. Pass `false` as the third argument to `add` to insert an explicit borrow. An array can have one collection owner. Freeing or clearing a collection destroys its owned children and releases its borrowed entries.
+
+Removing an owned entry returns responsibility for the detached array. Removing a borrow leaves the original owner responsible. Access by index, aliases made from another binding, and ordinary function parameters yield borrows. A function can return responsibility for an array it allocated or detached. An owning binding releases its previous array on reassignment. A replacement that depends on an array it would destroy raises an error. Uncaught errors release abandoned frame-local roots. Remaining root allocations produce source-located warnings at shutdown. Stale references and attempts to free borrowed references raise errors.
+
+### Dictionaries
+
+```blit
+player := {
+    name := "James"
+    health : byte = 100
+    inventory : array[string] = []
+}
+player.health -= 10
+player["active"] = true
+
+scores : dict[string, number] = { first := 10, second := 20 }
+scores.third = 30
+free(scores)
+free(player)
+```
+
+Dictionary literals use identifiers for their field names. Fields may be separated by commas or whitespace. Dot access uses a string key and bracket access evaluates the key expression. Keys can be strings, numbers, enum values, booleans or nil. Use a typed dictionary to constrain keys and values. Reading a missing key returns nil. Assignment adds a missing key, and removal returns the detached entry or nil.
+
+Ordinary literal fields retain their declared or inferred value types. A field added later to an ordinary dictionary accepts values of any type. A field explicitly declared as `any` can change type. Dictionary entries use the same allocation ownership rules as array elements. Dictionary loops use insertion order. Two bindings receive the key and value.
+
+### Named dictionaries
+
+```blit
+player_data := dict {
+    name := ""
+    health : byte = 100
+    inventory : array[string] = []
+}
+first := player_data()
+second := player_data { name = "James", health = 80 }
+free(first)
+free(second)
+```
+
+Declare named dictionaries at module scope. Each declaration defines a distinct type with fixed fields and field types. Construction evaluates supplied field expressions in their written order and evaluates omitted defaults in declaration order in the defining module. Every invocation independently evaluates its defaults. The resulting dictionary owns eligible allocations stored in its fields. A typed array can constrain its entries to one named dictionary type.
+
+Arrays of named dictionaries containing fixed-size scalar fields store owned record fields in contiguous rows. Access by index or iteration borrows the record. Insertion moves owned fields into a row while retaining the record’s identity. A borrowed entry continues to refer to the original record. An array can grow or shift rows without changing which live record a borrow refers to. Removing an owned packed entry detaches the record into independent storage and returns ownership. Replacing or freeing an owned entry invalidates aliases to it.
+
+### Enums
+
+```blit
+enemy_state := enum {
+    IDLE
+    CHASE_PLAYER = 10
+    DEAD
+}
+state : enemy_state = enemy_state.IDLE
+assert(enemy_state.DEAD == enemy_state.DEAD)
+assert(convert(enemy_state.DEAD, "int") == 11)
+```
+
+Declare enums at module scope. Member values start at zero and increment after each member. An explicit signed 64-bit integer sets that member’s value and restarts the sequence. Members from the same enum with the same integer value are equal. An enum value belongs to its declaring enum and requires explicit conversion for numeric arithmetic. The value is stored directly and needs no allocation or cleanup.
+
+Export a type with `export enemy_state := enum { ... }`. When it is imported, use its qualified type name in annotations and its qualified member name in expressions.
+
+## Expressions and evaluation
+
+Precedence from strongest to weakest is shown below. Binary operators at the same level associate left to right.
+
+| Operators | Meaning |
+| --- | --- |
+| `f(...)`, `module.member`, `value[index]` | Calls, module members and indexing |
+| `+`, `-`, `not`, `~` | Prefix sign, boolean negation, bitwise complement |
+| `*`, `/`, `%` | Multiplication, fractional division, remainder |
+| `+`, `-` | Addition, subtraction |
+| `<<`, `>>` | Shift |
+| `&` | Bitwise and |
+| `^` | Bitwise xor |
+| `|` | Bitwise or |
+| `<`, `<=`, `>`, `>=` | Numeric comparisons |
+| `==`, `!=` | Equality and inequality |
+| `and` | Short-circuit boolean and |
+| `or` | Short-circuit boolean or |
+
+Operands and call arguments execute left to right. The callable is evaluated before its arguments. Boolean operators and branch conditions require boolean values. Equality compares strings by content, functions by identity, numeric values by magnitude and other scalar values by type and value. Arithmetic and bitwise operators have corresponding compound assignments, such as `+=` and `<<=`. A compound assignment reads the current value before evaluating the right operand.
+
+## Functions and control flow
+
+```blit
+fn damage(health : number, amount : number) -> number
+    if amount <= 0 then
+        return health
+    else if amount > health then
+        return 0
+    else
+        return health - amount
+    end
+end
+
+print(damage(100, amount = 12))
+```
+
+Functions support recursion and can be passed as values. Anonymous functions use `fn(...) ... end`. Local named functions can refer to their own name. Closures share captured bindings, so changes through one closure are visible to the other closures that capture the same binding. Captured collections are borrowed and remain subject to the original allocation’s lifetime. An assignment that would create a cycle among automatically managed closure references raises an error. An untyped parameter accepts any value. An omitted return annotation permits a value or a bare return. Explicit value returns must satisfy the annotated type on every reachable return path. A bare return ends at the next statement boundary. If the next token sequence can be a return expression, it is parsed as that expression.
+
+Positional arguments precede named arguments. Named arguments match parameter names regardless of order. A supplied argument can fill a parameter only once. The source order determines evaluation order for both argument forms.
+
+```blit
+for i in 5 then print(i) end               // 0, 1, 2, 3, 4
+for i in 2..10 step 2 then print(i) end     // 2, 4, 6, 8
+for i in reverse 10 step 2 then print(i) end // 9, 7, 5, 3, 1
+for health > 0 then health -= 1 end
+for then break end
+```
+
+Bounds and step evaluate once in source order. Bounds must be exact signed integers. Ranges include the lower bound and exclude the upper bound. A reversed range starts at the exclusive upper bound minus one, then moves toward the lower bound. Ranges with a lower bound at or above the upper bound are empty. The step must be a positive signed integer. Range bindings are read-only within their loop body. `break` exits the innermost loop, and `continue` advances it.
+
+Use `for value in items then` for array values, or `for index, value in items then` for the current index and value. Iteration bindings are read-only and hold borrowed references. The pass visits entries present when it starts. Removing entries adjusts active iterators, and additions are visible on a subsequent pass. The reported index is the current array position, so removal can cause that index to appear again. Clearing an array ends its current passes. Freeing a collection with an active iterator, including one on an owned descendant, raises an error.
+
+## Errors
+
+```blit
+try
+    throw "could not load level"
+catch message
+    print(message)
+end
+```
+
+`throw` requires a string. `catch` binds the raised message as a string and can also catch ordinary runtime errors such as division by zero. Exiting a protected block on error closes active iterators and releases its abandoned owning allocations. Uncaught errors stop the script with source locations and a stack trace.
+
+### Deferred cleanup
+
+```blit
+fn process() -> void
+    data := [1, 2, 3]
+    defer free(data)
+    defer then
+        print("processed", count(data))
+    end
+end
+```
+
+Defers run on lexical scope exit in reverse registration order. They run on return, break, continue, uncaught or caught errors, and cancellation. A deferred call evaluates and captures its callable and arguments at registration. A deferred block evaluates its body at cleanup and sees the current bindings. Deferred code cannot suspend. If cleanup raises an error, the remaining cleanup still runs and the first error is propagated.
+
+### Cooperative execution
+
+```blit
+import time
+
+fn delayed_score() -> number
+    await time.wait(0.1)
+    return 10
+end
+
+score := await delayed_score()
+```
+
+A plain call executes immediately until it returns or first suspends. A suspended plain call continues as a background coroutine. Use an awaited call to retrieve a value from a function that suspends. Trying to use the pending result of a plain call raises an error. Booleans awaited as conditions are reevaluated on subsequent scheduler ticks. Use an explicit comparison for a condition that calls a function, such as `await (ready() == true)`.
+
+The headless scheduler uses a monotonic clock and a nominal 60 Hz frame interval. `--virtual-time` advances the same scheduling rules without sleeping. An uncaught coroutine failure cancels other pending work and runs its defers.
+
+### Signals
+
+```blit
+signal damaged(amount : number)
+
+fn show_damage(value : number)
+    print("Damage: {value}")
+end
+
+damaged.connect(show_damage)
+damaged.emit(10)
+damaged.disconnect(show_damage)
+```
+
+A signal accepts typed positional or named arguments. Listeners receive arguments in the declaration’s parameter order, and managed arguments are borrowed. Connections are kept in registration order and a repeated connection to the same callable has no effect. Disconnecting a listener prevents its pending invocation in a dispatch. A listener connected during dispatch participates in a later emission.
+
+`await damaged` resumes after an emission and yields no value. If an awaited signal is destroyed, the coroutine receives a runtime error. Module declarations are released at shutdown. Local signals follow explicit allocation ownership, so free a local signal or give it an owner. Declaring a signal as a named dictionary field creates an independent signal for each dictionary instance. Freeing the owner disconnects listeners and invalidates the signal. Deep copies create independent signals with the same signatures and empty listener lists.
+
+## Imports and exports
+
+`import math` selects the standard module. Quoted paths are relative to the importing file, or relative to the project root when they start with `/`. The `.bl` suffix is optional for imports. A bare project import looks beside the current file and at the project root. If both resolve to distinct files, use a quoted path to choose one. Use `as name` to override the filename alias.
+
+```blit
+import math
+import "./enemy"
+import "/world/map" as world_map
+```
+
+The project root defaults to the entry file’s directory. Pass `--root PROJECT` for entry files in subdirectories. The loader resolves canonical paths, executes each dependency once and rejects import cycles and imports outside the project root. Imports and exports appear at module scope. An alias qualifies access to exported members. Module-qualified assignment can update exported mutable variables. All declarations are private until prefixed with `export`.

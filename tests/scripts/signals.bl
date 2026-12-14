@@ -1,0 +1,78 @@
+import time
+
+signal damaged(amount : number, cause : string)
+
+fn first(value : number, description : string)
+    print("first", value, description)
+    damaged.disconnect(second)
+    damaged.connect(third)
+end
+fn second(value : number, description : string)
+    assert(false, "disconnected listener ran")
+end
+fn third(value : number, description : string)
+    print("third", value, description)
+end
+
+damaged.connect(first)
+damaged.connect(first)
+damaged.connect(second)
+damaged.emit(cause = "fall", amount = 4)
+damaged.emit(5, "fire")
+
+widget := dict { signal changed(amount : number) }
+one := widget()
+two := widget()
+fn listener(amount : number)
+    print("widget", amount)
+end
+one.changed.connect(listener)
+one.changed.emit(11)
+two.changed.emit(12)
+deep := copy(one, deep = true)
+deep.changed.emit(13)
+free(deep)
+free(two)
+late := one.changed.emit
+free(one)
+try
+    late(14)
+catch message
+    assert(message == "signal was destroyed")
+end
+
+signal finished
+fn wait_then_print()
+    await finished
+    print("signal resumed")
+end
+wait_then_print()
+finished.emit()
+print("after emit")
+await time.frame
+
+object := widget()
+fn await_destroyed(value : signal)
+    try
+        await value
+        assert(false)
+    catch message
+        assert(message == "awaited signal was destroyed")
+        print("destroyed waiter resumed")
+    end
+end
+await_destroyed(object.changed)
+free(object)
+await time.frame
+
+signal destroy_mid_emit
+fn destroy()
+    free(destroy_mid_emit)
+end
+fn never()
+    assert(false, "destroyed signal invoked a listener")
+end
+destroy_mid_emit.connect(destroy)
+destroy_mid_emit.connect(never)
+destroy_mid_emit.emit()
+print("signals verified")

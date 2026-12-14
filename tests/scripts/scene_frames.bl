@@ -1,0 +1,47 @@
+import canvas
+import draw
+import image
+import scene
+import window
+import "scenes/shared.bl"
+
+back : any = nil
+top : any = nil
+raster : any = nil
+frame := 0
+
+fn enter()
+    window.create(40, 40, hidden = true)
+    raster = canvas.create(20, 20)
+    back = scene.add("scenes/frame_layer.bl", layer = -1, input_enabled = false)
+    top = scene.add("scenes/frame_layer.bl", layer = 20, input_enabled = false)
+    scene.configure(top, active = false)
+end
+
+fn update(delta : float)
+    frame += 1
+    if frame > 1 then
+        pixels := canvas.to_image(raster)
+        if frame == 2 then
+            assert(shared.history() == "F1 U1 D1 D2 F1 ")
+            assert(image.get_pixel(pixels, 3, 3) == #ee7542 and image.get_pixel(pixels, 0, 0) == #263ec2)
+            scene.remove(top)
+        else
+            assert(shared.history() == "F1 U1 D1 D2 F1 X2 U1 D1 F1 ")
+            assert(image.get_pixel(pixels, 3, 3) == #263ec2)
+            window.close()
+        end
+        free(pixels)
+    end
+end
+
+fn draw()
+    draw.target(raster)
+end
+
+fn exit()
+    assert(not scene.alive(back) and not scene.alive(top))
+    assert(shared.history() == "F1 U1 D1 D2 F1 X2 U1 D1 F1 X1 ")
+    free(raster)
+    print("automatic scene layers verified")
+end

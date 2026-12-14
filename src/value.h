@@ -1,0 +1,137 @@
+#ifndef BLIT_VALUE_H
+#define BLIT_VALUE_H
+
+#include "ast.h"
+
+typedef enum {
+    VALUE_VOID, VALUE_PENDING, VALUE_NIL, VALUE_BOOL, VALUE_STRING, VALUE_DYNAMIC_STRING, VALUE_FN, VALUE_NATIVE,
+    VALUE_ARRAY, VALUE_DICT, VALUE_ENUM, VALUE_CLOSURE, VALUE_SIGNAL, VALUE_SIGNAL_METHOD,
+    VALUE_VEC2, VALUE_RECT, VALUE_COLOR, VALUE_VECTOR_METHOD, VALUE_RANDOM_GENERATOR, VALUE_RANDOM_METHOD,
+    VALUE_FILE, VALUE_ARCHIVE, VALUE_DATE, VALUE_TIMER,
+    VALUE_BYTE, VALUE_SHORT, VALUE_INT, VALUE_FLOAT, VALUE_IMAGE, VALUE_CANVAS, VALUE_CAMERA, VALUE_FONT,
+    VALUE_PHYSICS_WORLD, VALUE_PHYSICS_BODY, VALUE_PHYSICS_JOINT,
+    VALUE_SOUND, VALUE_VOICE, VALUE_ANIMATION, VALUE_ANIMATOR, VALUE_TWEEN, VALUE_TILEMAP, VALUE_PATH_GRID, VALUE_PARTICLE_EMITTER,
+    VALUE_UI_NODE, VALUE_SCENE, VALUE_NET_HOST, VALUE_NET_PEER, VALUE_SOCKET, VALUE_HTTP_REQUEST, VALUE_WEBSOCKET,
+} ValueKind;
+
+typedef struct String String;
+typedef struct Closure Closure;
+
+typedef struct {
+    uint32_t index;
+    uint32_t generation;
+} ObjectHandle;
+
+typedef struct {
+    ObjectHandle handle;
+    uint64_t claim;
+} ObjectRef;
+
+typedef struct {
+    ObjectHandle host;
+    ObjectHandle peer;
+} NetPeerRef;
+
+typedef struct {
+    Type type;
+    int64_t integer;
+} EnumValue;
+
+typedef enum {
+    SIGNAL_CONNECT, SIGNAL_DISCONNECT, SIGNAL_EMIT,
+} SignalMethod;
+
+typedef struct {
+    ObjectHandle handle;
+    SignalMethod method;
+} BoundSignalMethod;
+
+typedef struct {
+    ObjectHandle handle;
+    uint32_t native;
+} BoundRandomMethod;
+
+typedef struct {
+    double x;
+    double y;
+} Vec2;
+
+typedef struct {
+    double x;
+    double y;
+    double width;
+    double height;
+} Rect;
+
+typedef struct {
+    int64_t timestamp;
+    int32_t offset;
+    bool local;
+} DateValue;
+
+typedef enum {
+    VECTOR_LENGTH, VECTOR_NORMALIZED, VECTOR_ANGLE, VECTOR_DOT, VECTOR_ROTATED,
+} VectorMethod;
+
+typedef struct {
+    Vec2 vector;
+    VectorMethod method;
+} BoundVectorMethod;
+
+enum { VALUE_FORMAT_CAPACITY = 128 };
+
+typedef struct {
+    ValueKind kind;
+    union {
+        bool boolean;
+        Text string;
+        String *dynamic_string;
+        Closure *closure;
+        ObjectRef object;
+        NetPeerRef peer;
+        EnumValue enumeration;
+        BoundSignalMethod signal_method;
+        BoundRandomMethod random_method;
+        Vec2 vec2;
+        Rect rect;
+        DateValue date;
+        uint32_t color;
+        BoundVectorMethod vector_method;
+        uint32_t function;
+        struct { uint32_t index; uint64_t scene; } script;
+        uint64_t scene;
+        uint8_t byte;
+        uint16_t short_int;
+        int64_t integer;
+        double decimal;
+    } as;
+} Value;
+
+Value value_integer(int64_t integer);
+Value value_bool(bool boolean);
+Value value_string(Text string);
+Value value_function(uint32_t function);
+Value value_scene_function(uint32_t function, uint64_t scene);
+uint32_t value_script_function(Value value);
+uint64_t value_script_scene(Value value);
+Text value_string_text(Value value);
+Text value_format(Value value, char buffer[VALUE_FORMAT_CAPACITY]);
+void value_retain(Value value);
+void value_release(Value value);
+bool integer_magnitude(Text text, uint64_t limit, uint64_t *number);
+bool value_decimal(const char *text, Value *result);
+Type value_type(Value value);
+bool type_is_number(Type type);
+bool value_is_managed(Value value);
+bool object_handle_equal(ObjectHandle left, ObjectHandle right);
+bool value_equal(Value left, Value right);
+bool value_as_integer(Value value, int64_t *integer);
+const char *value_coerce(Value value, Type type, Value *result);
+const char *value_convert(Value value, Text target, Value *result);
+const char *value_unary(TokenKind op, Value operand, Value *result);
+const char *value_binary(TokenKind op, Value left, Value right, Value *result);
+const char *value_binary_int(TokenKind op, Value left, Value right, Value *result);
+const char *value_integer_divide(Value left, Value right, Value *result);
+bool value_print(FILE *out, Value value);
+
+#endif

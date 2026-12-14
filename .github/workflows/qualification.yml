@@ -1,0 +1,260 @@
+name: Blit platform qualification
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  VCPKG_REVISION: d07e37a8b507a250a09696253b41e1a82df0240e
+  CTEST_OUTPUT_ON_FAILURE: '1'
+
+jobs:
+  native:
+    name: ${{ matrix.target }} release
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            runner: ubuntu-24.04
+            triplet: x64-linux
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+            triplet: arm64-linux
+          - target: windows-x64
+            runner: windows-2025
+            triplet: x64-windows-static
+            architecture: x64
+          - target: windows-arm64
+            runner: windows-11-arm
+            triplet: arm64-windows-static
+            architecture: ARM64
+          - target: macos-x64
+            runner: macos-15-intel
+            triplet: x64-osx
+            architecture: x86_64
+          - target: macos-arm64
+            runner: macos-15
+            triplet: arm64-osx
+            architecture: arm64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Install image test dependency
+        run: >-
+          python -m pip install --only-binary=:all: Pillow==13.0.0
+      - name: Install Linux test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf autoconf-archive automake libtool pkg-config ninja-build \
+            libx11-dev libxext-dev libxrandr-dev libxfixes-dev libxcursor-dev \
+            libxi-dev libxinerama-dev libxrender-dev libxtst-dev libxkbcommon-dev \
+            libwayland-dev wayland-protocols libegl-dev libasound2-dev linux-libc-dev \
+            mesa-vulkan-drivers xvfb xauth xdotool x11-xkb-utils zenity xclip
+          python -c "from PIL import features; assert features.check_feature('xcb'), 'Pillow requires X11 support for desktop tests'"
+      - name: Prepare release dependencies
+        run: |
+          git init external-vcpkg
+          git -C external-vcpkg fetch --depth 1 https://github.com/microsoft/vcpkg.git "$VCPKG_REVISION"
+          git -C external-vcpkg checkout --detach FETCH_HEAD
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            ./external-vcpkg/bootstrap-vcpkg.bat -disableMetrics
+          else
+            ./external-vcpkg/bootstrap-vcpkg.sh -disableMetrics
+          fi
+      - name: Configure release
+        env:
+          BLIT_TRIPLET: ${{ matrix.triplet }}
+          BLIT_ARCH: ${{ matrix.architecture }}
+        run: |
+          options=()
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            options+=(-A "$BLIT_ARCH" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded)
+          elif [[ "$RUNNER_OS" == macOS ]]; then
+            options+=("-DCMAKE_OSX_ARCHITECTURES=$BLIT_ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0)
+          else
+            options+=(-G Ninja -DBLIT_GPU_TESTS=ON -DBLIT_DESKTOP_TESTS=ON)
+          fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBLIT_REQUIRE_INTEROP_TESTS=ON \
+            "-DCMAKE_TOOLCHAIN_FILE=$PWD/external-vcpkg/scripts/buildsystems/vcpkg.cmake" \
+            "-DVCPKG_MANIFEST_DIR=$PWD/tools/ci" "-DVCPKG_TARGET_TRIPLET=$BLIT_TRIPLET" "${options[@]}"
+          cmake --build build --config Release --parallel 3
+      - name: Qualify headless runtime and tools
+        run: |
+          exclude=()
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            exclude=(-E '^(game_package|xpack)$')
+          fi
+          ctest --test-dir build -C Release -LE 'gpu|desktop|audio-device' --timeout 55 --no-tests=error \
+            --output-junit "$PWD/native-test-results.xml" "${exclude[@]}"
+      - name: Qualify Linux graphics and desktop
+        if: runner.os == 'Linux'
+        run: |
+          SDL_VIDEODRIVER=offscreen SDL_GPU_DRIVER=vulkan ctest --test-dir build -C Release -L gpu \
+            --timeout 55 --no-tests=error --output-junit "$PWD/graphics-test-results.xml"
+          ctest --test-dir build -C Release -L desktop --timeout 55 --no-tests=error \
+            --output-junit "$PWD/desktop-test-results.xml"
+      - name: Stage SDK and runtime
+        env:
+          BLIT_TRIPLET: ${{ matrix.triplet }}
+          BLIT_TARGET: ${{ matrix.target }}
+        run: |
+          cmake --install build --config Release --prefix "$PWD/sdk"
+          python tools/ci/dependency_notices.py "build/vcpkg_installed/$BLIT_TRIPLET" sdk/DEPENDENCIES.txt
+          if [[ "$RUNNER_OS" != macOS ]]; then
+            cp sdk/DEPENDENCIES.txt "sdk/share/blit/targets/$BLIT_TARGET/DEPENDENCIES.txt"
+            python tools/stage_runtime.py --sdk sdk --target "$BLIT_TARGET" \
+              --output sdk/share/blit/qualified-targets --notices sdk/DEPENDENCIES.txt
+          fi
+          cmake -E tar czf "blit-$BLIT_TARGET-sdk.tar.gz" --format=gnutar sdk
+      - name: Archive the runtime and replay packaged examples
+        if: runner.os != 'macOS'
+        env:
+          BLIT_TARGET: ${{ matrix.target }}
+        run: |
+          archive="blit-$BLIT_TARGET"
+          installed="$RUNNER_TEMP/blit-install"
+          replay="$RUNNER_TEMP/blit-replay"
+          cmake -E chdir sdk/share/blit/qualified-targets cmake -E tar \
+            czf "$PWD/$archive-runtime.tar.gz" --format=gnutar "$BLIT_TARGET"
+          cmake -E make_directory "$installed" "$replay"
+          cmake -E chdir "$installed" cmake -E tar xzf "$PWD/$archive-sdk.tar.gz"
+          cmake -E chdir "$installed" cmake -E tar xzf "$PWD/$archive-runtime.tar.gz"
+          blit="$installed/sdk/bin/blit"
+          options=()
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            blit+=.exe
+            options+=(--headless)
+          else
+            export SDL_GPU_DRIVER=vulkan
+          fi
+          BLIT_RUNTIME_DIR="$installed" python -B tests/release_examples.py --build-only \
+            "$blit" "$PWD" "$RUNNER_TEMP/blit-examples"
+          cmake -E chdir "$RUNNER_TEMP" cmake -E tar \
+            czf "$PWD/$archive-examples.tar.gz" --format=gnutar blit-examples
+          cmake -E sha256sum \
+            "$archive-sdk.tar.gz" "$archive-runtime.tar.gz" "$archive-examples.tar.gz" > SHA256SUMS
+          cmake -E chdir "$replay" cmake -E tar xzf "$PWD/$archive-examples.tar.gz"
+          python -B tests/release_examples.py --verify-only "$replay/blit-examples" "${options[@]}" \
+            | tee example-replay.log
+          cmake -E sha256sum \
+            "$archive-sdk.tar.gz" "$archive-runtime.tar.gz" "$archive-examples.tar.gz" | diff - SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: blit-${{ matrix.target }}-sdk
+          path: |
+            blit-${{ matrix.target }}-sdk.tar.gz
+            native-test-results.xml
+            graphics-test-results.xml
+            desktop-test-results.xml
+          if-no-files-found: error
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: runner.os != 'macOS'
+        with:
+          name: blit-${{ matrix.target }}-release
+          path: |
+            blit-${{ matrix.target }}-runtime.tar.gz
+            blit-${{ matrix.target }}-examples.tar.gz
+            SHA256SUMS
+            example-replay.log
+          if-no-files-found: error
+
+  macos-universal:
+    name: macOS universal packaging
+    needs: native
+    if: ${{ !cancelled() }}
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: blit-macos-*-sdk
+          path: sdks
+      - name: Assemble the universal player and examples
+        run: |
+          for arch in x64 arm64; do
+            tar -xzf "sdks/blit-macos-$arch-sdk/blit-macos-$arch-sdk.tar.gz" \
+              -C "sdks/blit-macos-$arch-sdk"
+          done
+          intel=sdks/blit-macos-x64-sdk/sdk
+          arm=sdks/blit-macos-arm64-sdk/sdk
+          python tools/macos_universal.py --intel-sdk "$intel" --arm-sdk "$arm" --output runtime-targets
+          python -B tests/release_examples.py --build-only "$arm/bin/blit" "$PWD" "$RUNNER_TEMP/blit-examples"
+          tar -czf blit-macos-universal-runtime.tar.gz -C runtime-targets macos-universal
+          tar -czf blit-macos-universal-examples.tar.gz -C "$RUNNER_TEMP" blit-examples
+          shasum -a 256 blit-macos-universal-*.tar.gz > SHA256SUMS
+        env:
+          BLIT_RUNTIME_DIR: ${{ github.workspace }}/runtime-targets
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: blit-macos-universal-runtime
+          path: |
+            blit-macos-universal-runtime.tar.gz
+            blit-macos-universal-examples.tar.gz
+            SHA256SUMS
+          if-no-files-found: error
+
+  macos-universal-tests:
+    name: macOS universal replay on ${{ matrix.architecture }}
+    needs: macos-universal
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: macos-x64
+            runner: macos-15-intel
+            architecture: x86_64
+          - target: macos-arm64
+            runner: macos-15
+            architecture: arm64
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: blit-${{ matrix.target }}-sdk
+          path: native-sdk
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: blit-macos-universal-runtime
+          path: universal
+      - name: Qualify the universal games and expansion packs
+        env:
+          BLIT_ARCH: ${{ matrix.architecture }}
+          BLIT_TARGET: ${{ matrix.target }}
+          BLIT_TEST_RUNTIME_DIR: ${{ github.workspace }}/universal
+        run: |
+          test "$(uname -m)" = "$BLIT_ARCH"
+          (cd universal && shasum -a 256 -c SHA256SUMS)
+          tar -xzf "native-sdk/blit-$BLIT_TARGET-sdk.tar.gz" -C native-sdk
+          tar -xzf universal/blit-macos-universal-runtime.tar.gz -C universal
+          tar -xzf universal/blit-macos-universal-examples.tar.gz -C universal
+          player=universal/macos-universal/bin/blit-player
+          lipo "$player" -verify_arch x86_64 arm64
+          for app in universal/blit-examples/*/*.app; do
+            game_id=$(basename "$app" .app)
+            cmp "$player" "$app/Contents/MacOS/game-$game_id"
+          done
+          python -B tests/game_package.py "$PWD/native-sdk/sdk/bin/blit"
+          python -B tests/xpack.py "$PWD/native-sdk/sdk/bin/blit"
+          python -B tests/release_examples.py --verify-only universal/blit-examples --headless
+          (cd universal && shasum -a 256 -c SHA256SUMS)

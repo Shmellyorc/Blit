@@ -1,0 +1,71 @@
+import time
+
+zero : timer = time.timer(0)
+assert(type(zero) == "timer" and not zero.running and type(zero.finished) == "signal")
+time.start(zero)
+await zero.finished
+assert(not zero.running)
+free(zero)
+
+counted := 0
+repeat_timer := time.timer(0.1, repeat = true)
+fn on_tick()
+    counted += 1
+    if counted == 3 then time.stop(repeat_timer) end
+end
+assert(repeat_timer.repeat and not repeat_timer.unscaled and repeat_timer.duration == 0.1)
+repeat_timer.finished.connect(on_tick)
+time.start(repeat_timer)
+await counted == 3
+assert(not repeat_timer.running)
+await time.wait(0.3)
+assert(counted == 3)
+time.repeat(repeat_timer, false)
+time.start(repeat_timer, seconds = 0.2)
+await repeat_timer.finished
+assert(counted == 4 and not repeat_timer.running and repeat_timer.duration == 0.2)
+free(repeat_timer)
+
+paused := time.timer(0.25)
+real := time.timer(0.1, unscaled = true)
+time.set_scale(0)
+time.start(paused)
+time.start(real)
+await real.finished
+assert(paused.running and not real.running and real.unscaled)
+free(real)
+start := time.unscaled_elapsed()
+time.set_scale(2)
+await paused.finished
+elapsed := time.unscaled_elapsed() - start
+assert(elapsed >= 0.125 and elapsed < 0.12500001)
+free(paused)
+
+continued := false
+async_timer := time.timer(0.02)
+fn after_frame()
+    await time.frame
+    continued = true
+end
+async_timer.finished.connect(after_frame)
+time.start(async_timer)
+await async_timer.finished
+assert(not continued)
+await continued
+free(async_timer)
+
+destroyed := false
+owner := time.timer(90)
+fn observe(finished : signal)
+    try
+        await finished
+        assert(false)
+    catch message
+        destroyed = message == "awaited signal was destroyed"
+    end
+end
+time.start(owner)
+observe(owner.finished)
+free(owner)
+await destroyed
+print("timers verified")

@@ -1,0 +1,58 @@
+#include "program.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#define REQUIRE(condition) do { \
+    if (!(condition)) { \
+        fprintf(stderr, "check failed at %s:%d: %s\n", __FILE__, __LINE__, #condition); \
+        diagnostic_print(stderr, &diag); \
+        exit(EXIT_FAILURE); \
+    } \
+} while (0)
+
+static void validate(Instruction *instructions, size_t count, uint32_t registers,
+                     Span *spans, const char *expected_fragment)
+{
+    Module module = {.source = {.path = "validation.bl", .data = "abc\n", .length = 4}};
+    Function fn = {.module = &module, .register_count = registers, .result = TYPE_VOID,
+                   .instructions = {instructions, count, count}, .spans = {spans, count, count}};
+    Diagnostic diag = {0};
+    BytecodeLimits limits = {.constants = 1, .initializer = true};
+    bool ok = bytecode_validate(&fn, limits, &diag);
+    if (expected_fragment) {
+        REQUIRE(!ok && diag.code && strcmp(diag.code, "BL4001") == 0);
+        REQUIRE(strstr(diag.message, expected_fragment));
+        REQUIRE(diag.source == &module.source);
+    } else {
+        REQUIRE(ok && !diag.code);
+    }
+}
+
+int main(void)
+{
+    Span spans[5] = {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 4}};
+    Instruction join[] = {
+        {.op = OP_CONST, .a = 0, .b = 0},
+        {.op = OP_JUMP_TRUE, .a = 0, .b = 3},
+        {.op = OP_CONST, .a = 1, .b = 0},
+        {.op = OP_MOVE, .a = 2, .b = 1},
+        {.op = OP_RETURN, .a = NO_INDEX},
+    };
+    validate(join, 5, 3, spans, "instruction 3: read of an uninitialized register");
+    join[0].a = join[1].a = 1;
+    validate(join, 5, 3, spans, NULL);
+    join[1].b = 5;
+    validate(join, 5, 3, spans, "instruction 1: invalid opcode, operand or source span");
+    join[1].b = 3;
+    spans[2] = (Span){4, 9};
+    validate(join, 5, 3, spans, "instruction 2: invalid opcode, operand or source span");
+    spans[2] = (Span){2, 3};
+    join[4].op = UINT8_MAX;
+    validate(join, 5, 3, spans, "instruction 4: invalid opcode, operand or source span");
+    join[4] = (Instruction){.op = OP_CONST, .a = 1, .b = 0};
+    validate(join, 5, 3, spans, "instruction 4: control can fall off the end");
+    join[4].b = 1;
+    validate(join, 5, 3, spans, "instruction 4: invalid opcode, operand or source span");
+    return 0;
+}

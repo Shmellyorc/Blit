@@ -1,0 +1,20 @@
+import scene
+import "shared.bl"
+
+sample := dict { x : int = 3, name : string = "slot" }
+row := sample(x = 9)
+color_option := enum { RED, BLUE }
+
+fn enter()
+    assert(row.x == 9 and color_option.BLUE != color_option.RED)
+    assert(scene.current() != nil)
+    shared.record("new")
+end
+
+fn update(delta : float)
+    shared.record("later")
+end
+
+fn exit()
+    shared.record("new-exit")
+end

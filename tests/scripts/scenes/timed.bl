@@ -1,0 +1,25 @@
+import time
+import "shared.bl"
+
+id := shared.token()
+
+fn delayed()
+    await time.wait(0.05, unscaled = true)
+    shared.record("task{id}")
+end
+
+fn enter()
+    delayed()
+end
+
+fn pause()
+    shared.record("pause{id}")
+end
+
+fn resume()
+    shared.record("resume{id}")
+end
+
+fn exit()
+    shared.record("exit{id}")
+end

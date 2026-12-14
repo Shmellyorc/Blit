@@ -1,0 +1,144 @@
+import time
+import tween
+
+target := { x := 0.0, position := vec2(0, 0), color := #00000000 }
+first := tween.property(target, "x", 10.0, 1, ease = "in_quad")
+move := tween.property(target, "position", vec2(8, -4), 1)
+tint := tween.property(target, "color", #80ff4080, 1)
+simultaneous := [first, move, tint]
+part := tween.parallel(simultaneous)
+free(simultaneous)
+second := tween.property(target, "x", 20.0, 1)
+rest := tween.wait(0.25)
+called := 0
+last := -1.0
+fn sample(value : float)
+    called += 1
+    last = value
+end
+callback := tween.callback(0.0, 1.0, 0.5, sample)
+parts := [part, second, rest, callback]
+motion : tween = tween.sequence(parts, automatic = false)
+free(parts)
+finished := tween.finished(motion)
+assert(finished == tween.finished(motion))
+reason := ""
+resumed := false
+fn complete(why : string)
+    reason = why
+end
+fn watcher()
+    await finished
+    resumed = true
+end
+finished.connect(complete)
+watcher()
+assert(tween.status(motion) == "idle")
+tween.play(motion)
+assert(tween.is_playing(motion))
+tween.update(motion, 0.5)
+assert(target.x == 2.5 and target.position == vec2(4, -2) and target.color == #40802040)
+tween.pause(motion)
+assert(tween.status(motion) == "paused")
+tween.update(motion, 3)
+assert(target.x == 2.5)
+tween.resume(motion)
+tween.update(motion, 0.75)
+assert(target.x == 12.5 and target.position == vec2(8, -4) and target.color == #80ff4080)
+tween.update(motion, 1.125)
+assert(target.x == 20.0 and last == 0.25 and called == 2)
+tween.update(motion, 0.375)
+assert(last == 1.0 and called == 3 and reason == "finished")
+assert(tween.status(motion) == "finished")
+await time.wait(0.001, unscaled = true)
+assert(resumed)
+free(motion)
+free(target)
+
+integers : array[int] = [3]
+rounding := tween.property(integers, 0, 8, 1, automatic = false)
+tween.play(rounding)
+tween.update(rounding, 0.5)
+assert(integers[0] == 6)
+tween.update(rounding, 0.5)
+assert(integers[0] == 8)
+free(rounding)
+free(integers)
+
+overlap := { value := 0.0 }
+conflicting := [tween.property(overlap, "value", 1.0, 1), tween.property(overlap, "value", 2.0, 1)]
+try
+    tween.parallel(conflicting)
+    assert(false)
+catch message
+    assert(message == "tween.parallel: parallel tweens cannot overlap on the same property")
+end
+free(conflicting)
+free(overlap)
+
+transient := { value := 0.0 }
+removed := tween.property(transient, "value", 1.0, 1, automatic = false)
+tween.finished(removed).connect(complete)
+tween.play(removed)
+free(transient)
+tween.update(removed, 0.125)
+assert(tween.status(removed) == "canceled" and reason == "canceled")
+free(removed)
+
+fn unexpected_value(value : float)
+    return [value]
+end
+wrong := tween.callback(0.0, 1.0, 1, unexpected_value, automatic = false)
+try
+    tween.play(wrong)
+    assert(false)
+catch message
+    assert(message == "tween callback returned a value")
+end
+assert(tween.status(wrong) == "canceled")
+free(wrong)
+
+fn suspends(value : float)
+    await time.wait(value)
+end
+try
+    tween.callback(0.0, 1.0, 1, suspends)
+    assert(false)
+catch message
+    assert(message == "tween.callback: tween callback must be a synchronous function with one argument and no result")
+end
+
+self := tween.wait(1)
+fn release_self(value : float)
+    free(self)
+end
+free(self)
+self = tween.callback(0.0, 1.0, 1, release_self, automatic = false)
+tween.play(self)
+try
+    tween.update(self, 0.25)
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+
+clocked := { scaled := 0.0, unscaled := 0.0 }
+scaled := tween.property(clocked, "scaled", 1.0, 0.25)
+unscaled := tween.property(clocked, "unscaled", 1.0, 0.25, unscaled = true)
+time.set_scale(0)
+tween.play(scaled)
+tween.play(unscaled)
+real_done := tween.finished(unscaled)
+await real_done
+assert(clocked.scaled == 0.0 and clocked.unscaled == 1.0)
+time.set_scale(2)
+wall_before := time.unscaled_elapsed()
+scaled_done := tween.finished(scaled)
+await scaled_done
+wall_passed := time.unscaled_elapsed() - wall_before
+assert(wall_passed > 0.124 and wall_passed < 0.126)
+assert(clocked.scaled == 1.0 and tween.status(scaled) == "finished")
+free(scaled)
+free(unscaled)
+free(clocked)
+print("tween timing and ownership verified")

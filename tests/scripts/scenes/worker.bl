@@ -1,0 +1,64 @@
+import input
+import scene
+import time
+import "shared.bl"
+import "dynamic.bl"
+
+id := shared.token()
+total := dynamic.initial()
+buffer := [id]
+point := vec2(2, id)
+ports := shared.events()
+
+fn listen(value : int)
+    assert(scene.current() != nil)
+    total += value
+    shared.record("N{id}-{total}")
+end
+
+fn forever()
+    defer shared.record("C{id}")
+    await time.wait(10)
+    assert(false, "cancelled scene task resumed")
+end
+
+fn enter()
+    assert(scene.current() != nil)
+    assert(buffer[0] == id and point.x == 2)
+    shared.record("E{id}")
+    ports.connect(listen)
+    ports.connect(shared.shared_listener)
+    shared.remember(scene.current(), listen)
+    shared.track(buffer)
+    forever()
+end
+
+fn update(delta : float)
+    total += 1
+    point.x += 1
+    assert(delta == 0.25 and point.x >= 3)
+    shared.record("U{id}-{total}")
+end
+
+fn fixed_update(delta : float)
+    assert(delta == 0.125)
+    shared.record("F{id}")
+end
+
+fn draw()
+    shared.record("D{id}")
+end
+
+fn pause()
+    shared.record("P{id}")
+end
+
+fn resume()
+    shared.record("R{id}")
+end
+
+fn exit()
+    assert(buffer[0] == id)
+    shared.record("X{id}")
+    // The runtime releases buffer with the scene's global owners.
+end

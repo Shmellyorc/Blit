@@ -1,0 +1,114 @@
+{
+  "name": "blit",
+  "displayName": "Blit",
+  "description": "Language, formatting, and debugging support for Blit.",
+  "version": "0.1.0",
+  "publisher": "blit-language",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": ["Programming Languages", "Debuggers", "Formatters"],
+  "main": "./extension.js",
+  "activationEvents": ["onLanguage:blit", "onDebugResolve:blit"],
+  "dependencies": {
+    "vscode-languageclient": "9.0.1"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "blit",
+        "aliases": ["Blit", "blit"],
+        "extensions": [".bl"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "blit",
+        "scopeName": "source.blit",
+        "path": "./syntaxes/blit.tmLanguage.json"
+      }
+    ],
+    "breakpoints": [{"language": "blit"}],
+    "debuggers": [
+      {
+        "type": "blit",
+        "label": "Blit",
+        "languages": ["blit"],
+        "configurationAttributes": {
+          "launch": {
+            "required": ["program"],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "Path to the entry script."
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Project root for imports and assets."
+              },
+              "args": {
+                "type": "array",
+                "items": {"type": "string"},
+                "default": []
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "default": false
+              },
+              "virtualTime": {
+                "type": "boolean",
+                "description": "Advance the headless scheduler without sleeping.",
+                "default": false
+              },
+              "crashReport": {
+                "type": "string",
+                "description": "Path to a new JSON file for the crash report."
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "blit",
+            "request": "launch",
+            "name": "Debug current Blit script",
+            "program": "${file}",
+            "cwd": "${workspaceFolder}"
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "Blit: Debug script",
+            "description": "Launch a Blit script in the debugger.",
+            "body": {
+              "type": "blit",
+              "request": "launch",
+              "name": "Debug Blit script",
+              "program": "${file}",
+              "cwd": "${workspaceFolder}"
+            }
+          }
+        ]
+      }
+    ],
+    "configuration": {
+      "title": "Blit",
+      "properties": {
+        "blit.languageServer.path": {
+          "type": "string",
+          "default": "blitls",
+          "description": "Executable path for the Blit language server.",
+          "scope": "machine"
+        },
+        "blit.debugger.path": {
+          "type": "string",
+          "default": "blitdbg",
+          "description": "Executable path for the Blit debugger.",
+          "scope": "machine"
+        }
+      }
+    }
+  }
+}

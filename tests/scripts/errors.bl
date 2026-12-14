@@ -1,0 +1,72 @@
+fn crash(message : string)
+    root := []
+    add(root, { status := "temporary" })
+    throw message
+end
+
+fn outer() -> number
+    remaining := [1]
+    try
+        remaining = [5]
+        abandoned := { owned := [3] }
+        crash("error {420}: 森")
+    catch error
+        assert(type(error) == "string")
+        assert(error == "error 420: 森")
+        assert(remaining[0] == 5)
+    end
+    free(remaining)
+
+    try
+        try
+            assert(false, "first")
+        catch first
+            throw "{first} + second"
+        end
+    catch second
+        assert(second == "first + second")
+    end
+
+    try
+        return 7
+    catch ignored
+        return 3
+    end
+end
+
+assert(outer() == 7)
+
+rows := [10, 20, 30]
+visited := 0
+for entry in rows then
+    try
+        if entry == 10 then continue end
+        if entry == 30 then break end
+        throw "inside"
+    catch message
+        assert(message == "inside")
+        visited += 1
+    end
+end
+assert(visited == 1)
+try
+    for entry in rows then throw "from iteration" end
+catch message
+    assert(message == "from iteration")
+end
+free(rows)
+
+try
+    print(1 / 0)
+catch message
+    assert(message == "division by zero")
+end
+
+large := ""
+for i in 600 then large = "{large}x" end
+try
+    throw large
+catch message
+    assert(message == large and count(message) == 600)
+end
+print("errors verified")
