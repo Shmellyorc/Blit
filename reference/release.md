@@ -120,6 +120,11 @@ rendering defaults to SDL's offscreen video driver. Windows and macOS use SDL's
 platform default. You can set `SDL_VIDEODRIVER` and `SDL_GPU_DRIVER` to select
 the rendering drivers for a run.
 
+The **Blit macOS benchmarks** workflow runs a full trial on a standard Apple
+Silicon runner. Dispatch it with a platform qualification run ID and the
+SHA-256 of its `blit-macos-arm64-sdk.tar.gz` archive. It reuses the SDK and
+records the graphics adapter alongside the benchmark results.
+
 The recorded run used GCC 16.2 with `-O3 -DNDEBUG`, an AMD Ryzen 7 1700X, and a
 Radeon RX 6600 with Mesa RADV 26.3.2. Three trials covered 100,000 packed moving
 records, 5,000 entities and 7,168 replacements, 385 Box2D bodies over 56 steps,
