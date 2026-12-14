@@ -71,7 +71,7 @@ class Handler(BaseHTTPRequestHandler):
     def handle(self):
         try:
             super().handle()
-        except (BrokenPipeError, ConnectionResetError, ssl.SSLEOFError):
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, ssl.SSLEOFError):
             if getattr(self, "path", "") == "/echo" and self.headers.get("Upgrade", "").lower() == "websocket":
                 raise
 
@@ -103,7 +103,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, b"S\x00\xff*", ServerFixture="independent")
             else:
                 self.reply(404, b"unmatched")
-        except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, ssl.SSLError):
             if self.path.startswith("/echo"):
                 raise
 

@@ -51,6 +51,7 @@ struct InternetSocket {
     struct addrinfo *addresses;
     const struct addrinfo *candidate;
     uint64_t deadline;
+    uint64_t candidate_deadline;
     uint8_t *datagram;
     bool eof;
 };
@@ -249,7 +250,7 @@ const char *internet_udp_bind(Text address, unsigned port, InternetSocket **resu
     return bound_socket(address, port, UDP_SOCKET, 0, result);
 }
 
-static void try_candidates(InternetSocket *stream)
+static void try_candidates(InternetSocket *stream, uint64_t now)
 {
     close_fd(stream->fd);
     stream->fd = INVALID_NATIVE;
@@ -265,6 +266,13 @@ static void try_candidates(InternetSocket *stream)
             stream->fd = fd;
             stream->family = address->ai_family;
             stream->connection = status ? CONNECTION_PENDING : CONNECTION_READY;
+            stream->candidate_deadline = stream->deadline;
+            if (status && stream->candidate && now < stream->deadline) {
+                /* Leave time to try other addresses if this one never becomes ready. */
+                uint64_t allowance = (stream->deadline - now) / 2;
+                uint64_t stagger = UINT64_C(250000000);
+                stream->candidate_deadline = now + (allowance < stagger ? allowance : stagger);
+            }
             if (!status) {
                 clear_candidates(stream);
             }
@@ -297,7 +305,7 @@ const char *internet_connect(Text address, unsigned port, uint64_t timeout, Inte
     stream->addresses = list;
     stream->candidate = list;
     stream->deadline = now + timeout;
-    try_candidates(stream);
+    try_candidates(stream, now);
     if (stream->connection == CONNECTION_FAILED) {
         internet_close(stream);
         return "TCP connection failed";
@@ -353,10 +361,10 @@ const char *internet_tcp_status(InternetSocket *stream, bool *connected)
             stream->fd = INVALID_NATIVE;
             break;
         }
-        if (ready <= 0) {
+        if (ready <= 0 && now < stream->candidate_deadline) {
             break;
         }
-        try_candidates(stream);
+        try_candidates(stream, now);
     }
     switch (stream->connection) {
     case CONNECTION_READY: *connected = true; return NULL;
