@@ -76,8 +76,8 @@ also exercise graphics when a Metal device is available. The workflow records
 the device at each graphics check. An unavailable device leaves device qualification
 open. [GitHub-hosted runner architectures](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job)
 
-Select `linux` or `macos` for `platforms` in the workflow dispatch to qualify
-only that platform. The Apple Silicon build and universal replay use the
+Select `linux`, `windows`, or `macos` for `platforms` in the workflow dispatch
+to qualify only that platform. The Apple Silicon build and universal replay use the
 standard `macos-26` runner by default. The `apple_silicon_runner` input also
 accepts `macos-15`.
 

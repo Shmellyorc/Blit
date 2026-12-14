@@ -7,7 +7,7 @@ on:
       platforms:
         description: Targets to qualify
         type: choice
-        options: [all, linux, macos]
+        options: [all, linux, windows, macos]
         default: all
       apple_silicon_runner:
         description: Standard Apple Silicon runner image
@@ -36,23 +36,23 @@ jobs:
           PLATFORMS: ${{ inputs.platforms || 'all' }}
           APPLE_RUNNER: ${{ inputs.apple_silicon_runner || 'macos-26' }}
         run: |
-          case "$PLATFORMS" in all|linux|macos) ;; *) exit 2 ;; esac
+          case "$PLATFORMS" in all|linux|windows|macos) ;; *) exit 2 ;; esac
           case "$APPLE_RUNNER" in macos-15|macos-26) ;; *) exit 2 ;; esac
           native=()
-          if [[ "$PLATFORMS" != macos ]]; then
+          if [[ "$PLATFORMS" == all || "$PLATFORMS" == linux ]]; then
             native+=(
               '{"target":"linux-x64","runner":"ubuntu-24.04","triplet":"x64-linux"}'
               '{"target":"linux-arm64","runner":"ubuntu-24.04-arm","triplet":"arm64-linux"}'
             )
           fi
-          if [[ "$PLATFORMS" == all ]]; then
+          if [[ "$PLATFORMS" == all || "$PLATFORMS" == windows ]]; then
             native+=(
               '{"target":"windows-x64","runner":"windows-2025","triplet":"x64-windows-static","architecture":"x64"}'
               '{"target":"windows-arm64","runner":"windows-11-arm","triplet":"arm64-windows-static","architecture":"ARM64"}'
             )
           fi
           apple_runner=""
-          if [[ "$PLATFORMS" != linux ]]; then
+          if [[ "$PLATFORMS" == all || "$PLATFORMS" == macos ]]; then
             native+=(
               '{"target":"macos-x64","runner":"macos-15-intel","triplet":"x64-osx","architecture":"x86_64"}'
               "$(printf '{"target":"macos-arm64","runner":"%s","triplet":"arm64-osx","architecture":"arm64"}' "$APPLE_RUNNER")"

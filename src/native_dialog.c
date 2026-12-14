@@ -253,6 +253,14 @@ int dialog_host(int argc, char **args)
         ++kind;
     }
     if (kind <= DIALOG_OPEN_FOLDER) {
+#ifdef _WIN32
+        // The Windows shell expects backslashes in the initial directory.
+        for (char *c = args[2]; *c; ++c) {
+            if (*c == '/') {
+                *c = '\\';
+            }
+        }
+#endif
         return file_dialog((DialogKind)kind, args[1], args[2], args[3], args[4]);
     }
     if (kind != DIALOG_MESSAGE && kind != DIALOG_CONFIRM) {
