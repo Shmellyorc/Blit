@@ -48,15 +48,19 @@ fn wrapped(n : number) -> number
     return sum_of(n)
 end
 
+worker_done := false
+
 fn worker()
     await time.wait(0.035)
     assert(wrapped(20000) == 199990000)
     print("resumed")
+    worker_done = true
 end
 
 worker()
 assert(wrapped(60000) == 1799970000)
 await time.wait(0.15)
+await worker_done
 for i in 32 then
     item := [i]
     free(item)

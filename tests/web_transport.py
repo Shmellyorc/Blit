@@ -24,7 +24,18 @@ class Server(ThreadingHTTPServer):
 
     def __init__(self, *args):
         self.errors = []
+        self.tls_context = None
         super().__init__(*args)
+
+    def process_request_thread(self, request, client_address):
+        if self.tls_context is not None:
+            try:
+                request.settimeout(5)
+                request = self.tls_context.wrap_socket(request, server_side=True)
+            except OSError:
+                self.shutdown_request(request)
+                return
+        super().process_request_thread(request, client_address)
 
     def handle_error(self, request, client_address):
         self.errors.append(traceback.format_exc())
@@ -156,10 +167,14 @@ def certs(directory, tool):
     (directory / "req.cnf").write_text("[req]\ndistinguished_name=dn\n[dn]\n", encoding="ascii")
     openssl("req", "-config", "req.cnf", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
             "-subj", "/CN=Blit Loopback CA", "-addext", "basicConstraints=critical,CA:TRUE",
+            "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-addext", "subjectKeyIdentifier=hash",
             "-keyout", "ca.key", "-out", "ca.pem")
     openssl("req", "-config", "req.cnf", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost",
             "-keyout", "site.key", "-out", "site.csr")
-    (directory / "site.ext").write_text("subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n")
+    (directory / "site.ext").write_text(
+        "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
+        "subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n"
+        "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n", encoding="ascii")
     openssl("x509", "-req", "-days", "2", "-in", "site.csr", "-CA", "ca.pem", "-CAkey", "ca.key",
             "-CAcreateserial", "-extfile", "site.ext", "-out", "site.pem")
 
@@ -174,7 +189,7 @@ def run(binary, root, openssl):
         certs(directory, openssl)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(directory / "site.pem", directory / "site.key")
-        secure.socket = context.wrap_socket(secure.socket, server_side=True)
+        secure.tls_context = context
         with ThreadPoolExecutor(2) as pool:
             pool.submit(plain.serve_forever)
             pool.submit(secure.serve_forever)
@@ -194,7 +209,7 @@ def run(binary, root, openssl):
                                             text=True, capture_output=True, timeout=12)
                     if result.returncode or result.stderr or result.stdout != expected + "\n":
                         raise RuntimeError(f"{name} exited {result.returncode}\n{result.stdout}\n{result.stderr}")
-                    print(result.stdout, end="")
+                    print(result.stdout, end="", flush=True)
                 if plain.errors or secure.errors:
                     raise RuntimeError("".join(plain.errors + secure.errors))
             finally:
