@@ -129,7 +129,8 @@ An installed publisher also discovers bundles in its SDK's
 containing per-target subdirectories. A development build can use its adjacent
 player for the host target. Before writing an artifact, the builder checks the
 bundle version and the binary headers of the player and every bundled library
-against the target. A macOS library must contain both macOS architectures.
+against the target. A Linux player needs an entry point in executable file data.
+A macOS library must contain both macOS architectures.
 
 If the target player uses redistributable shared libraries, add them with
 `stage_runtime.py --libraries DIRECTORY --notices FILE`. Include their complete

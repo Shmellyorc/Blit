@@ -581,6 +581,12 @@ if(BUILD_TESTING)
         add_test(NAME game_package COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/game_package.py" $<TARGET_FILE:blit>)
         set_tests_properties(game_package PROPERTIES TIMEOUT 35)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_test(NAME game_package.elf_player COMMAND ${Python3_EXECUTABLE} -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/elf_player.py"
+                $<TARGET_FILE:blit> $<TARGET_FILE:blit-player> "${PROJECT_VERSION}")
+            set_tests_properties(game_package.elf_player PROPERTIES TIMEOUT 35)
+        endif()
         add_test(NAME xpack COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/xpack.py" $<TARGET_FILE:blit>)
         set_tests_properties(xpack PROPERTIES TIMEOUT 35)

@@ -39,15 +39,37 @@ static bool read_exact(FileStream *file, int64_t offset, uint8_t *data, size_t s
     return !file_seek(file, offset, SEEK_SET) && !file_read_into(file, data, size, &actual) && actual == size;
 }
 
-static bool elf_shared_object(FileStream *file, const uint8_t header[64])
+static bool elf_shared_object(FileStream *file, uint64_t offset, uint64_t length)
 {
-    enum { PT_DYNAMIC = 2, DT_NULL = 0, DT_FLAGS_1 = 0x6ffffffb, DF_1_PIE = 0x08000000 };
-    uint8_t segment[56], entry[16];
+    enum { DT_NULL = 0, DT_FLAGS_1 = 0x6ffffffb, DF_1_PIE = 0x08000000 };
+    uint8_t entry[16];
+    for (uint64_t pos = 0; pos + sizeof entry <= length; pos += sizeof entry) {
+        if (!read_exact(file, (int64_t)(offset + pos), entry, sizeof entry)) {
+            return false;
+        }
+        uint64_t tag = binary_load_word(entry, 8, true);
+        if (tag == DT_NULL) {
+            return true;
+        }
+        if (tag == DT_FLAGS_1 && (binary_load_word(entry + 8, 8, true) & DF_1_PIE)) {
+            return false;
+        }
+    }
+    return false;
+}
+
+static bool elf_segments(FileStream *file, const uint8_t header[64], BinaryKind kind)
+{
+    enum { PT_LOAD = 1, PT_DYNAMIC = 2, PF_X = 1 };
+    uint8_t segment[56];
+    bool library = kind == BINARY_LIBRARY;
+    uint64_t entry = binary_load_word(header + 24, 8, true);
     uint64_t table = binary_load_word(header + 32, 8, true);
     uint64_t stride = binary_load_word(header + 54, 2, true);
     uint64_t count = binary_load_word(header + 56, 2, true);
     int64_t size;
-    if (stride != sizeof segment || file_seek(file, 0, SEEK_END) || file_tell(file, &size) ||
+    if ((!library && !entry) || stride != sizeof segment || file_seek(file, 0, SEEK_END) ||
+        file_tell(file, &size) ||
         table > (uint64_t)size || stride * count > (uint64_t)size - table) {
         return false;
     }
@@ -55,7 +77,7 @@ static bool elf_shared_object(FileStream *file, const uint8_t header[64])
         if (!read_exact(file, (int64_t)(table + i * stride), segment, sizeof segment)) {
             return false;
         }
-        if (binary_load_word(segment, 4, true) != PT_DYNAMIC) {
+        if (binary_load_word(segment, 4, true) != (library ? PT_DYNAMIC : PT_LOAD)) {
             continue;
         }
         uint64_t offset = binary_load_word(segment + 8, 8, true);
@@ -63,19 +85,15 @@ static bool elf_shared_object(FileStream *file, const uint8_t header[64])
         if (offset > (uint64_t)size || length > (uint64_t)size - offset) {
             return false;
         }
-        for (uint64_t pos = 0; pos + sizeof entry <= length; pos += sizeof entry) {
-            if (!read_exact(file, (int64_t)(offset + pos), entry, sizeof entry)) {
-                return false;
-            }
-            uint64_t tag = binary_load_word(entry, 8, true);
-            if (tag == DT_NULL) {
-                return true;
-            }
-            if (tag == DT_FLAGS_1 && (binary_load_word(entry + 8, 8, true) & DF_1_PIE)) {
-                return false;
-            }
+        if (library) {
+            return elf_shared_object(file, offset, length);
         }
-        return false;
+        uint64_t flags = binary_load_word(segment + 4, 4, true);
+        uint64_t address = binary_load_word(segment + 16, 8, true);
+        uint64_t memory = binary_load_word(segment + 40, 8, true);
+        if ((flags & PF_X) && length <= memory && entry >= address && entry - address < length) {
+            return true;
+        }
     }
     return false;
 }
@@ -91,7 +109,7 @@ static bool elf64(FileStream *file, PublishTarget target, BinaryKind kind)
     if (machine != (target == PUBLISH_LINUX_X64 ? 62u : 183u)) {
         return false;
     }
-    return kind == BINARY_LIBRARY ? type == 3 && elf_shared_object(file, header) : type == 2 || type == 3;
+    return (type == 3 || (kind != BINARY_LIBRARY && type == 2)) && elf_segments(file, header, kind);
 }
 
 static bool pe64(FileStream *file, PublishTarget target, BinaryKind kind)

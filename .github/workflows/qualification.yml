@@ -7,7 +7,7 @@ on:
       platforms:
         description: Targets to qualify
         type: choice
-        options: [all, macos]
+        options: [all, linux, macos]
         default: all
       apple_silicon_runner:
         description: Standard Apple Silicon runner image
@@ -36,20 +36,32 @@ jobs:
           PLATFORMS: ${{ inputs.platforms || 'all' }}
           APPLE_RUNNER: ${{ inputs.apple_silicon_runner || 'macos-26' }}
         run: |
-          case "$PLATFORMS" in all|macos) ;; *) exit 2 ;; esac
+          case "$PLATFORMS" in all|linux|macos) ;; *) exit 2 ;; esac
           case "$APPLE_RUNNER" in macos-15|macos-26) ;; *) exit 2 ;; esac
+          native=()
+          if [[ "$PLATFORMS" != macos ]]; then
+            native+=(
+              '{"target":"linux-x64","runner":"ubuntu-24.04","triplet":"x64-linux"}'
+              '{"target":"linux-arm64","runner":"ubuntu-24.04-arm","triplet":"arm64-linux"}'
+            )
+          fi
+          if [[ "$PLATFORMS" == all ]]; then
+            native+=(
+              '{"target":"windows-x64","runner":"windows-2025","triplet":"x64-windows-static","architecture":"x64"}'
+              '{"target":"windows-arm64","runner":"windows-11-arm","triplet":"arm64-windows-static","architecture":"ARM64"}'
+            )
+          fi
+          apple_runner=""
+          if [[ "$PLATFORMS" != linux ]]; then
+            native+=(
+              '{"target":"macos-x64","runner":"macos-15-intel","triplet":"x64-osx","architecture":"x86_64"}'
+              "$(printf '{"target":"macos-arm64","runner":"%s","triplet":"arm64-osx","architecture":"arm64"}' "$APPLE_RUNNER")"
+            )
+            apple_runner="$APPLE_RUNNER"
+          fi
           {
-            printf 'native=['
-            if [[ "$PLATFORMS" == all ]]; then
-              printf '%s,' \
-                '{"target":"linux-x64","runner":"ubuntu-24.04","triplet":"x64-linux"}' \
-                '{"target":"linux-arm64","runner":"ubuntu-24.04-arm","triplet":"arm64-linux"}' \
-                '{"target":"windows-x64","runner":"windows-2025","triplet":"x64-windows-static","architecture":"x64"}' \
-                '{"target":"windows-arm64","runner":"windows-11-arm","triplet":"arm64-windows-static","architecture":"ARM64"}'
-            fi
-            printf '%s,' '{"target":"macos-x64","runner":"macos-15-intel","triplet":"x64-osx","architecture":"x86_64"}'
-            printf '{"target":"macos-arm64","runner":"%s","triplet":"arm64-osx","architecture":"arm64"}]\n' "$APPLE_RUNNER"
-            printf 'apple_runner=%s\n' "$APPLE_RUNNER"
+            IFS=,
+            printf 'native=[%s]\napple_runner=%s\n' "${native[*]}" "$apple_runner"
           } >> "$GITHUB_OUTPUT"
 
   native:
@@ -240,7 +252,7 @@ jobs:
   macos-universal:
     name: macOS universal packaging
     needs: [native, targets]
-    if: ${{ !cancelled() && needs.targets.result == 'success' }}
+    if: ${{ !cancelled() && needs.targets.result == 'success' && needs.targets.outputs.apple_runner != '' }}
     runs-on: ${{ needs.targets.outputs.apple_runner }}
     timeout-minutes: 20
     steps:
