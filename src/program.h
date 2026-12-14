@@ -154,7 +154,7 @@ typedef struct {
 
 bool program_load(Program *program, const char *entry, const char *root, Diagnostic *diag);
 bool program_compile(Program *program, Diagnostic *diag);
-bool program_compile_extension(Program *program, Diagnostic *diag);
+bool program_compile_modules(Program *program, Diagnostic *diag);
 bool program_scene_callbacks(const Program *program, Module *module,
                              const Symbol *callbacks[SCENE_CALLBACK_COUNT], Diagnostic *diag);
 bool program_callbacks(const Program *program, Module *module, const Symbol **callbacks,

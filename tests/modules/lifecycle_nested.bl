@@ -1,0 +1,4 @@
+export fn update(delta : number, speed : number) -> number return delta * speed end
+export fn draw(value : number) -> number return value end
+export fn fixed_update(delta : number, steps : int) -> number return delta * steps end
+export fn exit(status : int) -> int return status * 2 end

@@ -70,6 +70,12 @@ export totals := dict { amount : number = 0 }
 export fn score(points : number, bonus : number) -> number
     return points + bonus
 end
+export fn update(points : number, bonus : number) -> number
+    return points + bonus
+end
+export fn draw(points : number) -> number
+    return points
+end
 """
     source = """import "/lib/Rules.bl" as api
 import fs
@@ -83,6 +89,7 @@ fn player() -> number
     return result
 end
 print(player())
+assert(api.update(1, 2) == 3)
 """
     client.query("textDocument/hover", {}, error=-32002)
     init = client.query("initialize", {"rootUri": root.as_uri(), "capabilities": {}})
@@ -105,6 +112,9 @@ print(player())
     assert hello["range"]["start"] == score["position"], hello
     definition = client.query("textDocument/definition", score)
     assert definition["uri"] == rules_uri and definition["range"]["start"]["line"] == 2, definition
+    update = choose(source_uri, source, len(source.splitlines()) - 1, "update")
+    definition = client.query("textDocument/definition", update)
+    assert definition["uri"] == rules_uri and definition["range"]["start"]["line"] == 5, definition
     import_start = choose(source_uri, source, 0, "Rules.bl")
     assert client.query("textDocument/definition", import_start)["uri"] == rules_uri
     enum = choose(source_uri, source, 5, "READY")
@@ -117,7 +127,7 @@ print(player())
         {"label": "points"}, {"label": "bonus"}], signature
     alias = choose(source_uri, source, 0, "api")
     changes = client.query("textDocument/rename", dict(alias, newName="rules"))["changes"]
-    assert len(changes[source_uri]) == 4, changes
+    assert len(changes[source_uri]) == 5, changes
     assert client.query("textDocument/prepareRename", score)["start"] == score["position"]
     found = client.query("textDocument/references", dict(score, context={"includeDeclaration": True}))
     assert {entry["uri"] for entry in found} == {rules_uri, source_uri, other.as_uri()}, found

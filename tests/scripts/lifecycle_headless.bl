@@ -5,6 +5,12 @@ import time
 print("entry module")
 
 fn enter()
+    actor := dependency.player_data()
+    defer free(actor)
+    dependency.update(actor, 3)
+    assert(dependency.draw(actor) == 115)
+    assert(dependency.fixed_update(4, 3) == 13)
+    assert(dependency.exit(7) == 15)
     await time.wait(0.1)
     print("enter")
 end

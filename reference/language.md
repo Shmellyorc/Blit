@@ -3,9 +3,13 @@
 ## Entry lifecycle
 
 After dependencies and entry top-level statements, Blit calls the entry module's
-`enter()` if declared. Ordinary imports complete their top-level statements and
-their functions can be called explicitly. The entry may import `draw` and also
-declare `fn draw()`. A qualified name such as `draw.clear` uses the import.
+`enter()` if declared. Ordinary imports complete their top-level statements.
+They may declare and export functions named `enter`, `fixed_update`, `update`,
+`draw` and `exit` with ordinary function signatures. Call these functions with
+the import alias, for example `player.update(actor, dt)`. Each scene uses the
+callbacks declared by its scene module and runs them with its instance state.
+An entry that imports `draw` can also declare `fn draw()`. A qualified name such
+as `draw.clear` uses the import.
 
 If a window is open after startup and the entry declares any of
 `fixed_update(dt)`, `update(dt)` or `draw()`, Blit polls events, services timers
@@ -20,7 +24,8 @@ launch independent coroutines. A coroutine awaiting `time.frame()` during the
 automatic loop resumes in the next frame's scheduler pass, before update.
 Closing the window or calling `system.exit` ends the automatic loop. Pending
 coroutines unwind and execute their defers before the optional synchronous
-`exit()` callback runs. Fatal failures unwind defers and skip `exit()`.
+`exit()` callback runs. Fatal failures and forced debugger termination unwind
+defers and skip the entry and scene exit callbacks.
 
 For a manual loop, omit the per-frame callbacks and drive `window.poll()` and
 `window.present()` yourself. If startup leaves no window open, Blit completes

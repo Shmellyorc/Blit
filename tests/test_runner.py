@@ -13,8 +13,11 @@ import json
 import "../fixture"
 
 counter := 0
+fn update(steps : number, amount : number) -> number
+    return steps * amount
+end
 fn deterministic()
-    counter += 1
+    counter += update(1, 1)
     assert(counter == 1)
     assert(time.elapsed() == 0 and time.scale() == 1)
     reference := random.create(0)

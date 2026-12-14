@@ -146,23 +146,54 @@ with tempfile.TemporaryDirectory(prefix="blit debugger ") as directory:
         client.request("disconnect")
         assert client.proc.wait(timeout=5) == 0
 
+    normal = Path(directory) / "normal-shutdown.bl"
+    normal.write_text('state := { live := true }\nprint("normal shutdown")\n', encoding="utf-8")
+    with Client() as client:
+        client.launch(normal)
+        client.request("configurationDone")
+        assert client.event("exited")["exitCode"] == 0
+        client.event("terminated")
+        output = [event["body"]["output"] for event in client.inbox if event.get("event") == "output"]
+        assert "normal shutdown\n" in output and "warning[BL5002]" in "".join(output), output
+        client.request("disconnect")
+        assert client.proc.wait(timeout=5) == 0
+
     slow = Path(directory) / "waiting.bl"
-    slow.write_text('import time\nawait time.wait(2)\nprint("finished")\n', encoding="utf-8")
+    slow.write_text('''import time
+import fs
+state := { live := true }
+fn start()
+    defer fs.write_text("unwound.txt", "ok")
+    await time.wait(30)
+    print("finished")
+end
+fn exit() assert(false, "graceful exit ran during termination") end
+await start()
+''', encoding="utf-8")
     with Client() as client:
         client.launch(slow)
+        [pause_point] = client.request("setBreakpoints", {
+            "source": {"path": str(slow)}, "breakpoints": [{"line": 6}]})["breakpoints"]
         client.request("configurationDone")
+        stopped = client.event("stopped")
+        assert stopped["hitBreakpointIds"] == [pause_point["id"]], stopped
+        client.request("continue", {"threadId": stopped["threadId"]})
         client.request("pause")
         stopped = client.event("stopped")
         assert stopped["reason"] == "pause", stopped
         client.request("terminate")
         assert client.event("exited")["exitCode"] == 0
         client.event("terminated")
+        assert (slow.parent / "unwound.txt").read_text(encoding="utf-8") == "ok"
+        assert not any(event.get("event") == "output" and event["body"]["category"] == "stderr"
+                       for event in client.inbox), client.inbox
         client.request("disconnect")
         assert client.proc.wait(timeout=5) == 0
 
     failing = Path(directory) / "failure.bl"
     failing.write_text('''fn outer()
     label := "debug failure"
+    abandoned := { value := 1 }
     fn nested()
         try
             throw "recovered"
@@ -183,7 +214,7 @@ outer()
         assert event["reason"] == "exception", event
         thread = event["threadId"]
         top = client.frames(thread)[0]
-        assert top["name"] == "nested" and top["line"] == 9, top
+        assert top["name"] == "nested" and top["line"] == 10, top
         report = client.request("exceptionInfo", {"threadId": thread})
         assert report["description"] == "debug failure" and report["details"]["typeName"] == "assert", report
         scopes = client.request("scopes", {"frameId": top["id"]})["scopes"]
@@ -193,6 +224,10 @@ outer()
         client.request("continue", {"threadId": thread})
         assert client.event("exited")["exitCode"] == 1
         client.event("terminated")
+        errors = "".join(event["body"]["output"] for event in client.inbox
+                         if event.get("event") == "output" and event["body"]["category"] == "stderr")
+        assert "error[BL5001]: debug failure" in errors and "at nested" in errors, errors
+        assert "BL5002" not in errors, errors
         client.request("disconnect")
         assert client.proc.wait(timeout=5) == 0
 

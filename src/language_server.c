@@ -60,7 +60,8 @@ bool lsp_compile(LanguageServer *server, const char *path, bool analyze, Program
 {
     program->analyze = analyze;
     program->overlay = (ProgramOverlay){overlay_document, server};
-    return program_load(program, path, server->root, diag) && program_compile(program, diag);
+    // An edited document can be an imported module.
+    return program_load(program, path, server->root, diag) && program_compile_modules(program, diag);
 }
 
 typedef struct {
@@ -83,7 +84,7 @@ bool lsp_compile_override(LanguageServer *server, const Source *source, Program 
     EditorOverride override = {server, source};
     program->analyze = true;
     program->overlay = (ProgramOverlay){overlay_override, &override};
-    bool ok = program_load(program, source->path, server->root, diag) && program_compile(program, diag);
+    bool ok = program_load(program, source->path, server->root, diag) && program_compile_modules(program, diag);
     program->overlay = (ProgramOverlay){0};
     return ok;
 }

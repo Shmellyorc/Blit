@@ -4,9 +4,17 @@
 
 `import window` · `import draw`
 
-One primary window belongs to each running program. SDL video and its GPU device
-initialize when the first window is created. Window APIs raise a runtime error
-if they require an open window. The logical drawing surface starts transparent.
+One primary window belongs to each running program. SDL initializes video and
+its GPU device when they are first needed. The logical drawing surface starts
+transparent. Window operations that return a success boolean return `false`
+when a request is unavailable or rejected.
+
+On Linux, SDL normally chooses Wayland in a Wayland session. Set
+`SDL_VIDEO_DRIVER=x11` before launching Blit to use X11 or XWayland when a game
+needs to move windows between monitors. To let SDL try drivers in order, use a
+comma-separated list such as `SDL_VIDEO_DRIVER=wayland,x11`. Video backend
+selection happens at initialization and stays fixed while the graphics device
+is in use. [SDL video driver selection](https://wiki.libsdl.org/SDL3/SDL_HINT_VIDEO_DRIVER)
 
 | Function | Behavior |
 | --- | --- |
@@ -23,10 +31,11 @@ if they require an open window. The logical drawing surface starts transparent.
 | `window.resize(width : int, height : int) -> void` | Requests a new client size in OS units. Some window managers apply it asynchronously. |
 | `window.set_minimum_size(width : int, height : int) -> void`, `window.set_maximum_size(width : int, height : int) -> void` | Set client size constraints in OS units. Zero clears the limit on that axis. |
 | `window.set_title(title : string) -> void` | Sets the UTF-8 title. Embedded zero bytes are invalid. |
-| `window.set_icon(image : image) -> void` | Copies the image into the native window icon. Availability depends on the window system. |
-| `window.set_fullscreen(enabled : bool) -> void`, `window.set_borderless(enabled : bool) -> void` | Toggle desktop fullscreen or window decorations. |
-| `window.monitor() -> int`, `window.set_monitor(index : int) -> void` | Query or request a move to a zero-based monitor from the current native display list. Moving requires operating-system support. |
-| `window.set_vsync(enabled : bool) -> void`, `window.set_fps_cap(fps : float) -> void` | Control display synchronization and the frame cap. Disable the cap with zero, or set it from 1 to 1,000. Disabling VSync requires a supported unsynchronized or mailbox mode. |
+| `window.set_icon(image : image) -> bool` | Requests a native window icon. Availability depends on the window system. A freed or invalid image still raises an error. |
+| `window.set_fullscreen(enabled : bool) -> bool`, `window.set_borderless(enabled : bool) -> bool` | Request desktop fullscreen or a change in window decorations. |
+| `window.monitor() -> int` | Reports the window's zero-based index in the current native display list. |
+| `window.set_monitor(index : int) -> bool` | Requests a move to a zero-based monitor. Returns `false` if the index is invalid, the window is closed or the system rejects positioning. Native Wayland rejects moving ordinary windows. An accepted request may take effect asynchronously. |
+| `window.set_vsync(enabled : bool) -> bool`, `window.set_fps_cap(fps : float) -> void` | Control display synchronization and the frame cap. Disable the cap with zero, or set it from 1 to 1,000. Disabling VSync requires a supported unsynchronized or mailbox mode. |
 | `window.set_letterbox(color : color) -> void` | Sets the color behind the logical drawing surface. Defaults to opaque black. |
 | `draw.clear(color : color) -> void` | Replaces the contents of the selected drawing target with the given color. |
 | `draw.pixel(position : vec2, color : color) -> void` | Fills the logical pixel containing the position. |

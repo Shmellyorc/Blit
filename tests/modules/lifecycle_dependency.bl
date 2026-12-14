@@ -1,4 +1,17 @@
+import "./lifecycle_nested.bl" as nested
+
 print("dependency")
 
 export fn enter(anything : int) print("imported enter", anything) end
-export fn exit() print("imported exit") end
+export fn exit(status : int) -> int return nested.exit(status) + 1 end
+
+export player_data := dict { health : number = 100 }
+export fn update(actor : player_data, delta : number)
+    actor.health += nested.update(delta, 2)
+end
+export fn draw(actor : player_data) -> number
+    return actor.health + nested.draw(9)
+end
+export fn fixed_update(delta : number, steps : int) -> number
+    return nested.fixed_update(delta, steps) + 1
+end

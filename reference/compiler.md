@@ -13,7 +13,10 @@ The lexer recognizes UTF-8 source and records half-open byte spans. The parser b
 
 Before execution, bytecode validation checks instruction operands, branch targets, call and range metadata, source maps and register initialization across reachable paths. The VM keeps frames and registers on growable stacks and uses a shared constant pool. Its call limit is 1024 frames. The frontend diagnoses expression, block and import nesting beyond its supported depth of 128.
 
-Run `blit --check path/to/file.bl` to check loading, syntax, static typing and bytecode without executing initialization or calls.
+Run `blit --check path/to/file.bl` to check loading, syntax, static typing,
+entry callback signatures and bytecode without executing initialization or calls.
+The language server checks open files as modules so imported functions can use
+lifecycle names with ordinary signatures.
 
 ## Diagnostics
 
@@ -31,7 +34,7 @@ Run `blit --check path/to/file.bl` to check loading, syntax, static typing and b
 | BL4002 | A compiled program could not be read, decoded or matched to the player ABI. |
 | BL4101 | A publishing option, project file or packaged game could not be processed. |
 | BL5001 | An operation failed during execution. |
-| BL5002 | A root collection remained allocated at shutdown. |
+| BL5002 | A developer-owned allocation remained after normal shutdown. |
 | BL5004 | Debug allocation history could not record every release. |
 | BL5201 | A translation key was absent from the active and fallback catalogs. |
 | BL6001 | A formatting check failed or formatted output could not be saved. |
@@ -43,6 +46,12 @@ supported terminals. Override the policy with `--color=never` or `--color=always
 Runtime traces are ordered from the innermost frame out. When a coroutine or
 callback runs independently of its caller, the trace labels captured origin frames.
 Recoverable native call failures include the operation name when available.
+
+Leak warnings on normal shutdown leave the program's exit status unchanged.
+`blit test` treats leaked allocations in an otherwise successful test as a
+failure. A fatal error keeps its original location and stack trace as the
+runtime unwinds defers. Fatal errors and forced debugger termination suppress
+leak warnings.
 
 `blit --diagnostics=json FILE.bl` emits one UTF-8 JSON object per diagnostic on
 standard error, including compiler warnings. Script output continues to use standard

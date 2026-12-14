@@ -95,13 +95,22 @@ free(owner)
 replacement := []
 count(alias)
 """)
-    _, [event, leak] = run(entry, "--debug-memory")
+    _, [event] = run(entry, "--debug-memory")
     assert [item["location"]["start"]["line"] for item in event["related"]] == [1, 3], event
     assert [item["message"] for item in event["related"]] == [
         "allocation created here", "allocation freed here"], event
     assert event["code"] == "BL5001" and event["help"], event
-    assert leak["code"] == "BL5002" and leak["location"]["start"]["line"] == 4, leak
-    _, [event, leak] = run(entry)
-    assert not event["related"] and leak["location"]["start"]["line"] == 4, (event, leak)
+    _, [event] = run(entry)
+    assert not event["related"], event
+
+    entry = fixture(root, "shutdown.bl", """resource := []
+fn exit()
+    defer print("exit defer")
+end
+""")
+    stdout, [leak] = run(entry, status=0)
+    assert stdout == "exit defer\n", stdout
+    assert leak["code"] == "BL5002" and leak["severity"] == "warning", leak
+    assert leak["location"]["start"]["line"] == 1, leak
 
 print("Compile, runtime, coroutine and ownership diagnostics verified")

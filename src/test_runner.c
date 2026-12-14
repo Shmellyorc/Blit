@@ -245,7 +245,7 @@ static void run_file(const char *entry, const char *root, const char *filter, Te
         return;
     }
     Diagnostic diag = {0};
-    bool loaded = program_load(&program, entry, root, &diag) && program_compile(&program, &diag);
+    bool loaded = program_load(&program, entry, root, &diag) && program_compile_modules(&program, &diag);
     if (!loaded) {
         report_warnings(&program, capture.err);
         diagnostic_print(capture.err, &diag);

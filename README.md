@@ -86,4 +86,5 @@ machine, pass the server address and port after `--` when starting a client.
 - [Library reference](reference/library.md)
 - [Compiler and diagnostic reference](reference/compiler.md)
 - [Release qualification and benchmarks](reference/release.md)
+- [Migration guide from 0.1.0](reference/migration.md)
 - [MIT license](LICENSE) and [third-party notices](THIRD_PARTY.md)

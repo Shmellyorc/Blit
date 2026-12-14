@@ -242,6 +242,7 @@ struct Vm {
     unsigned dispatch_depth;
     bool virtual_time;
     bool exit_requested;
+    bool debugger_stopped;
     bool automatic_frames;
     int exit_code;
     uint64_t clock;
@@ -2350,9 +2351,15 @@ static bool native_window(Vm *vm, const Frame *frame, NativeId operation, const 
         free(title);
         break;
     }
-    case NATIVE_WINDOW_SET_FULLSCREEN: failure = graphics_set_fullscreen(graphics, args[0].value.as.boolean); break;
-    case NATIVE_WINDOW_SET_BORDERLESS: failure = graphics_set_borderless(graphics, args[0].value.as.boolean); break;
-    case NATIVE_WINDOW_SET_VSYNC: failure = graphics_set_vsync(graphics, args[0].value.as.boolean); break;
+    case NATIVE_WINDOW_SET_FULLSCREEN:
+        *result = value_bool(!graphics_set_fullscreen(graphics, args[0].value.as.boolean));
+        return true;
+    case NATIVE_WINDOW_SET_BORDERLESS:
+        *result = value_bool(!graphics_set_borderless(graphics, args[0].value.as.boolean));
+        return true;
+    case NATIVE_WINDOW_SET_VSYNC:
+        *result = value_bool(!graphics_set_vsync(graphics, args[0].value.as.boolean));
+        return true;
     case NATIVE_WINDOW_MONITOR: {
         unsigned monitor;
         failure = graphics_monitor(graphics, &monitor);
@@ -2363,11 +2370,9 @@ static bool native_window(Vm *vm, const Frame *frame, NativeId operation, const 
     }
     case NATIVE_WINDOW_SET_MONITOR: {
         int64_t index = args[0].value.as.integer;
-        if (index < 0 || (uint64_t)index > UINT_MAX) {
-            return runtime_error(vm, frame, "monitor index is out of bounds");
-        }
-        failure = graphics_set_monitor(graphics, (unsigned)index);
-        break;
+        *result = value_bool(index >= 0 && (uint64_t)index <= UINT_MAX &&
+                             !graphics_set_monitor(graphics, (unsigned)index));
+        return true;
     }
     case NATIVE_WINDOW_SET_LETTERBOX: failure = graphics_set_letterbox(graphics, args[0].value.as.color); break;
     case NATIVE_WINDOW_SET_FPS_CAP: failure = graphics_set_fps_cap(graphics, args[0].value.as.decimal); break;
@@ -2376,8 +2381,8 @@ static bool native_window(Vm *vm, const Frame *frame, NativeId operation, const 
         if (!check_heap(vm, frame, active_span(frame), heap_get_image(&vm->heap, args[0].value, &image))) {
             return false;
         }
-        failure = graphics_icon(graphics, image);
-        break;
+        *result = value_bool(!graphics_icon(graphics, image));
+        return true;
     }
     default: return runtime_error(vm, frame, "invalid window operation");
     }
@@ -9084,6 +9089,7 @@ static bool debug_checkpoint(Vm *vm, bool idle)
     const VmDebugger *debugger = vm->options->debugger;
     if (debugger && !vm->cleanup_depth && !debugger->checkpoint(debugger->context, vm, idle)) {
         vm->exit_requested = true;
+        vm->debugger_stopped = true;
         return false;
     }
     return true;
@@ -9912,10 +9918,10 @@ static void cancel_scene_tasks(Vm *vm, const Scene *scene)
     restore_failure(vm, first);
 }
 
-static void retire_scene(Vm *vm, Frame caller, Scene *scene)
+static void retire_scene(Vm *vm, Frame caller, Scene *scene, bool run_exit)
 {
     Failure first = take_failure(vm);
-    if (scene->entered) {
+    if (scene->entered && run_exit) {
         ++vm->cleanup_depth;
         call_scene(vm, caller, scene, LIFECYCLE_EXIT, 0);
         --vm->cleanup_depth;
@@ -9980,7 +9986,7 @@ static bool flush_scenes(Vm *vm, Frame caller)
                     continue;
                 }
                 vm->scenes[i] = NULL;
-                retire_scene(vm, caller, scene);
+                retire_scene(vm, caller, scene, true);
                 ok = !vm->fiber->diag.code;
             } else if (!scene->entered) {
                 ok = enter_scene(vm, caller, scene);
@@ -10876,14 +10882,16 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
     vm.pending = (Fibers){0};
     vm.fiber = &foreground;
     vm.scene_shutdown = true;
+    bool graceful = ok && !vm.debugger_stopped;
     while (vm.scene_count) {
         Scene *scene = vm.scenes[--vm.scene_count];
         scene->retiring = true;
-        retire_scene(&vm, caller, scene);
+        retire_scene(&vm, caller, scene, graceful && !failure.diag.code);
+        keep_scene_failure(&failure, take_failure(&vm));
     }
     keep_scene_failure(&failure, dispose_fiber(&vm, &foreground));
     free(vm.scenes);
-    if (ok && !failure.diag.code && started_entry && !options->test && program->lifecycle[LIFECYCLE_EXIT]) {
+    if (graceful && !failure.diag.code && started_entry && !options->test && program->lifecycle[LIFECYCLE_EXIT]) {
         ++vm.cleanup_depth;
         ok = call_lifecycle(&vm, LIFECYCLE_EXIT, 0);
         --vm.cleanup_depth;
@@ -10905,7 +10913,7 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
     free(vm.globals);
     free(vm.module_states);
     value_release(vm.test_callback);
-    if (!options->test || !options->test->discovered) {
+    if (ok && !vm.debugger_stopped && (!options->test || !options->test->discovered)) {
         size_t leaks = heap_report_leaks(&vm.heap, errors, options->diagnostics);
         if (options->test) {
             options->test->leaks = leaks;

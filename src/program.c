@@ -417,7 +417,7 @@ bool program_stage_scene(Program *stage, const Program *base, const Types *live_
         return out_of_memory(diag, NULL, (Span){0});
     }
     *entry = load_module(stage, resolved, NULL, (Span){0}, diag, 0);
-    return *entry && program_compile_extension(stage, diag);
+    return *entry && program_compile_modules(stage, diag);
 }
 
 #undef COPY_INDICES

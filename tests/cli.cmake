@@ -153,11 +153,27 @@ fn exit() print("exit") end]=])
     set(expected_status 23)
     set(expected "unwind\nexit\n")
 elseif(CASE STREQUAL "lifecycle_failure")
-    set(src [=[fn enter() defer print("unwind") throw "startup failed" end
+    file(MAKE_DIRECTORY "${WORK}")
+    file(WRITE "${WORK}/room.bl" [=[import time
+fn work()
+    defer print("scene task unwound")
+    await time.wait(10)
+end
+fn enter() work() end
+fn exit() print("unexpected scene shutdown callback") end]=])
+    set(src [=[import scene
+startup_state := { health := 100 }
+fn enter()
+    defer print("unwind")
+    scene.add("room.bl")
+    scene.flush()
+    throw "startup failed"
+end
 fn exit() print("unexpected shutdown callback") end]=])
     set(expected_status 1)
-    set(expected "unwind\n")
+    set(expected "unwind\nscene task unwound\n")
     set(error_fragment "startup failed")
+    set(error_absent "warning[BL5002]")
 elseif(CASE STREQUAL "lifecycle_invalid")
     set(src [=[fn update(dt : int) end]=])
     set(expected_status 1)

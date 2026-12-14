@@ -1,0 +1,34 @@
+# Migrating from Blit 0.1.0
+
+## Lifecycle and shutdown
+
+Imported modules can export functions named `enter`, `fixed_update`, `update`,
+`draw` and `exit` with arbitrary signatures. The language server checks these
+declarations as ordinary module functions. Use `blit --check` on the game
+entry to validate its callback signatures.
+
+Leak warnings are emitted on normal shutdown. If a game aborts or the debugger
+terminates it, defers still unwind and a fatal error retains its location and
+stack trace. Fix leaks detected during normal exits and by `blit test`.
+
+## Window requests
+
+`window.set_monitor`, `window.set_icon`, `window.set_fullscreen`,
+`window.set_borderless` and `window.set_vsync` now return `bool`. Calls that
+discard the result still work. Replace any error handling for an unavailable
+operation with a check for `false`.
+
+```blit
+import window
+
+fn enter()
+    window.create(960, 540)
+    if not window.set_monitor(0) then
+        print("Keeping the current display")
+    end
+end
+```
+
+Native Wayland rejects positioning requests for ordinary windows. To use
+an X11 or XWayland session for positioning, set `SDL_VIDEO_DRIVER=x11` before
+starting the game. [Window reference](library.md#window-and-drawing-surface)

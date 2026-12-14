@@ -2344,7 +2344,7 @@ static bool compile_function(Program *program, Function *fn, Diagnostic *diag, C
     return !diag->code;
 }
 
-bool program_compile_extension(Program *program, Diagnostic *diag)
+bool program_compile_modules(Program *program, Diagnostic *diag)
 {
     for (size_t i = program->borrowed_order; i < program->order.count; ++i) {
         Module *module = program->order.data[i];
@@ -2397,6 +2397,6 @@ bool program_compile_extension(Program *program, Diagnostic *diag)
 
 bool program_compile(Program *program, Diagnostic *diag)
 {
-    return program_compile_extension(program, diag) &&
+    return program_compile_modules(program, diag) &&
            program_callbacks(program, program->entry, program->lifecycle, false, diag);
 }
