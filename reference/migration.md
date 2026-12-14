@@ -113,6 +113,12 @@ Pass enum members to the `style` and `direction` arguments. For example,
 `scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, direction = scene.direction.RIGHT)`
 wipes between two canvases. The custom `effect` callback has the same signature.
 
+## Localization plural forms
+
+Compare `locale.plural` results to `locale.plural_form` members, for example
+`locale.plural(1, "en") == locale.plural_form.ONE`. Catalog JSON continues
+to use lowercase keys such as `"one"` and `"other"`.
+
 ```blit
 import window
 

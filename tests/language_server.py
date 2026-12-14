@@ -502,6 +502,21 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
         choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, f"scene.{group}.", True))
         assert {item["label"] for item in choices} == expected, choices
 
+    if "--without-locale" in sys.argv[2:]:
+        prefix = "import lo"
+        replace(prefix, version + 48)
+        choices = client.query("textDocument/completion", choose(source_uri, prefix, 0, "lo", True))
+        assert "locale" not in {item["label"] for item in choices}, choices
+    else:
+        localized = 'import locale\nform : locale.plural_form = locale.plural(3, "ar")\n'
+        assert replace(localized, version + 48) == []
+        hover = client.query("textDocument/hover", choose(source_uri, localized, 1, "plural("))
+        assert "-> locale_plural_form" in hover["contents"]["value"], hover
+        unfinished = localized + "locale.plural_form.\n"
+        replace(unfinished, version + 49)
+        choices = client.query("textDocument/completion", choose(source_uri, unfinished, 2, "plural_form.", True))
+        assert {item["label"] for item in choices} == {"ZERO", "ONE", "TWO", "FEW", "MANY", "OTHER"}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

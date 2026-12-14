@@ -18,6 +18,10 @@
 
 #include <SDL3/SDL_mouse.h>
 
+#ifdef BLIT_ENABLE_LOCALE
+#include "localization.h"
+#endif
+
 #define TEXT(literal) {literal, sizeof(literal) - 1}
 
 static const ParameterInfo assert_parameters[] = {
@@ -1809,7 +1813,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_LOCALE_FALLBACK] = {TEXT("fallback"), locale_language_parameters, 0, 1, TYPE_STRING},
     [NATIVE_LOCALE_TEXT] = {TEXT("text"), locale_text_parameters, 1, 3, TYPE_STRING},
     [NATIVE_LOCALE_NUMBER] = {TEXT("number"), locale_number_parameters, 1, 3, TYPE_STRING},
-    [NATIVE_LOCALE_PLURAL] = {TEXT("plural"), locale_plural_parameters, 1, 2, TYPE_STRING},
+    [NATIVE_LOCALE_PLURAL] = {TEXT("plural"), locale_plural_parameters, 1, 2, TYPE_LOCALE_PLURAL_FORM},
     [NATIVE_LOCALE_DIRECTION] = {TEXT("direction"), locale_language_parameters, 0, 1, TYPE_FONT_DIRECTION},
     [NATIVE_LOCALE_FONT] = {TEXT("font"), locale_language_parameters, 0, 1, TYPE_ANY},
     [NATIVE_LOCALE_SET_FONT] = {TEXT("set_font"), locale_font_parameters, 1, 2, TYPE_VOID},
@@ -2005,6 +2009,12 @@ const NativeEnum *native_enums(size_t *count)
     static const Text scene_directions[SCENE_DIRECTION_COUNT] = {
         [SCENE_LEFT] = TEXT("LEFT"), [SCENE_RIGHT] = TEXT("RIGHT"), [SCENE_UP] = TEXT("UP"), [SCENE_DOWN] = TEXT("DOWN"),
     };
+#ifdef BLIT_ENABLE_LOCALE
+    static const Text locale_plural_forms[PLURAL_COUNT] = {
+        [PLURAL_ZERO] = TEXT("ZERO"), [PLURAL_ONE] = TEXT("ONE"), [PLURAL_TWO] = TEXT("TWO"),
+        [PLURAL_FEW] = TEXT("FEW"), [PLURAL_MANY] = TEXT("MANY"), [PLURAL_OTHER] = TEXT("OTHER"),
+    };
+#endif
     static const NativeEnum constants[] = {
         {NATIVE_FS_OPEN, TEXT("mode"), TYPE_FILE_MODE, modes, FILE_MODE_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("platform"), TYPE_PLATFORM_ID, platforms, HOST_PLATFORM_COUNT},
@@ -2034,6 +2044,9 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_UI_PANEL, TEXT("align"), TYPE_UI_ALIGN, ui_alignments, UI_ALIGN_COUNT},
         {NATIVE_SCENE_ADD, TEXT("transition_type"), TYPE_SCENE_TRANSITION, scene_transitions, SCENE_TRANSITION_COUNT},
         {NATIVE_SCENE_ADD, TEXT("direction"), TYPE_SCENE_DIRECTION, scene_directions, SCENE_DIRECTION_COUNT},
+#ifdef BLIT_ENABLE_LOCALE
+        {NATIVE_LOCALE_LOAD, TEXT("plural_form"), TYPE_LOCALE_PLURAL_FORM, locale_plural_forms, PLURAL_COUNT},
+#endif
     };
     *count = sizeof constants / sizeof *constants;
     return constants;

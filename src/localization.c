@@ -10,11 +10,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef enum {
-    PLURAL_ZERO, PLURAL_ONE, PLURAL_TWO, PLURAL_FEW, PLURAL_MANY, PLURAL_OTHER, PLURAL_COUNT,
-} Plural;
-
-static const char *const plural_names[] = {"zero", "one", "two", "few", "many", "other"};
+static const char *const plural_names[PLURAL_COUNT] = {
+    [PLURAL_ZERO] = "zero", [PLURAL_ONE] = "one", [PLURAL_TWO] = "two",
+    [PLURAL_FEW] = "few", [PLURAL_MANY] = "many", [PLURAL_OTHER] = "other",
+};
 
 typedef struct {
     Text key;
@@ -227,9 +226,9 @@ static const char *load_phrase(Value value, Text *phrase)
     return copy_text(text, phrase) ? NULL : "out of memory storing translation";
 }
 
-static Plural plural_index(Text name)
+static LocalePluralForm plural_index(Text name)
 {
-    for (Plural i = PLURAL_ZERO; i < PLURAL_COUNT; ++i) {
+    for (LocalePluralForm i = PLURAL_ZERO; i < PLURAL_COUNT; ++i) {
         if (text_equal(name, text_from_cstr(plural_names[i]))) {
             return i;
         }
@@ -249,7 +248,7 @@ static const char *load_plurals(Heap *heap, Value forms, Translation *translatio
     bool available;
     Value key, value;
     while (!failure && (status = heap_iterator_next(heap, iterator, &available, &key, &value)) == HEAP_OK && available) {
-        Plural index = plural_index(value_string_text(key));
+        LocalePluralForm index = plural_index(value_string_text(key));
         failure = index == PLURAL_COUNT ? "plural form must use a CLDR cardinal category" :
                                           load_phrase(value, &translation->phrases[index]);
     }
@@ -634,7 +633,7 @@ const char *localization_number(const LocaleTag *language, Value value, int digi
     return failure;
 }
 
-static const char *select_plural(const UPluralRules *rules, const UNumberFormatter *format, Value count, Plural *plural)
+static const char *select_plural(const UPluralRules *rules, const UNumberFormatter *format, Value count, LocalePluralForm *plural)
 {
     if (!numeric_value(count)) {
         return "plural count needs a finite number";
@@ -659,16 +658,12 @@ static const char *select_plural(const UPluralRules *rules, const UNumberFormatt
     return *plural == PLURAL_COUNT ? "ICU returned an unknown plural category" : NULL;
 }
 
-const char *localization_plural(const LocaleTag *language, Value count, Text *result)
+const char *localization_plural(const LocaleTag *language, Value count, LocalePluralForm *result)
 {
     UErrorCode error = U_ZERO_ERROR;
     UPluralRules *rules = uplrules_open(language->id, &error);
     UNumberFormatter *format = U_SUCCESS(error) ? open_number_formatter("precision-unlimited", language, &error) : NULL;
-    Plural plural;
-    const char *failure = U_FAILURE(error) ? u_errorName(error) : select_plural(rules, format, count, &plural);
-    if (!failure) {
-        *result = text_from_cstr(plural_names[plural]);
-    }
+    const char *failure = U_FAILURE(error) ? u_errorName(error) : select_plural(rules, format, count, result);
     unumf_close(format);
     uplrules_close(rules);
     return failure;
@@ -776,7 +771,7 @@ const char *localization_text(const Localization *store, const LocaleTag *langua
     if (resolved) {
         *resolved = catalog ? &catalog->language : language;
     }
-    Plural form = PLURAL_OTHER;
+    LocalePluralForm form = PLURAL_OTHER;
     if (translation && translation->plural) {
         const char *failure = select_plural(catalog->rules, catalog->formatter, count, &form);
         if (failure) {

@@ -7220,10 +7220,10 @@ static bool native_locale(Vm *vm, const Frame *frame, NativeId operation, const 
             break;
         }
         if (operation == NATIVE_LOCALE_PLURAL) {
-            Text text;
-            failure = localization_plural(&tag, args[0].value, &text);
+            LocalePluralForm form;
+            failure = localization_plural(&tag, args[0].value, &form);
             if (!failure) {
-                *result = value_string(text);
+                *result = (Value){VALUE_ENUM, {.enumeration = {TYPE_LOCALE_PLURAL_FORM, form}}};
             }
         } else {
             *result = (Value){VALUE_ENUM, {.enumeration = {TYPE_FONT_DIRECTION, localization_direction(store, &tag)}}};

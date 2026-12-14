@@ -43,6 +43,7 @@ static const char *const builtin_names[] = {
     [TYPE_PARTICLE_COLLISION_MODE] = "particle_collision_mode",
     [TYPE_UI_ALIGN] = "ui_align",
     [TYPE_SCENE_TRANSITION] = "scene_transition_type", [TYPE_SCENE_DIRECTION] = "scene_direction",
+    [TYPE_LOCALE_PLURAL_FORM] = "locale_plural_form",
 };
 
 #define TYPE_ID_STRIDE UINT32_C(16777216)

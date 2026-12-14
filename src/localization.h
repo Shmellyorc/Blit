@@ -6,6 +6,10 @@
 
 enum { LOCALE_TAG_LIMIT = 128 };
 
+typedef enum {
+    PLURAL_ZERO, PLURAL_ONE, PLURAL_TWO, PLURAL_FEW, PLURAL_MANY, PLURAL_OTHER, PLURAL_COUNT,
+} LocalePluralForm;
+
 typedef struct {
     char tag[LOCALE_TAG_LIMIT];
     char id[2 * LOCALE_TAG_LIMIT];
@@ -52,7 +56,7 @@ const char *localization_set_font(Localization *store, const LocaleTag *language
 const char *localization_parameters(Heap *heap, Value dictionary, LocaleParameters *parameters);
 void localization_release_parameters(LocaleParameters *parameters);
 void localization_destroy_binding(LocaleBinding *binding);
-const char *localization_plural(const LocaleTag *language, Value count, Text *result);
+const char *localization_plural(const LocaleTag *language, Value count, LocalePluralForm *result);
 const char *localization_number(const LocaleTag *language, Value value, int digits, bool grouping, Value *result);
 const char *localization_text(const Localization *store, const LocaleTag *language, const LocaleTag *fallback,
                               Text key, const LocaleParameters *parameters, Value count, Value *result,
