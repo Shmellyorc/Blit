@@ -10,7 +10,8 @@ typedef enum {
 } FileMode;
 
 typedef enum { FILE_IDLE, FILE_READING, FILE_WRITING } FileDirection;
-typedef enum { FILE_REGULAR, FILE_DIRECTORY, FILE_OTHER } FileKind;
+typedef enum { FILE_ORIGIN_START, FILE_ORIGIN_CURRENT, FILE_ORIGIN_END, FILE_ORIGIN_COUNT } FileOrigin;
+typedef enum { FILE_REGULAR, FILE_DIRECTORY, FILE_OTHER, FILE_KIND_COUNT } FileKind;
 typedef struct ArchiveStream ArchiveStream;
 
 typedef struct {

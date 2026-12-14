@@ -46,6 +46,8 @@ static const char *const builtin_names[] = {
     [TYPE_LOCALE_PLURAL_FORM] = "locale_plural_form",
     [TYPE_HTTP_METHOD] = "http_method", [TYPE_TCP_STATE] = "tcp_state", [TYPE_WS_STATE] = "ws_state",
     [TYPE_WS_MESSAGE_KIND] = "ws_message_kind", [TYPE_NET_STATE] = "net_state",
+    [TYPE_FILE_ORIGIN] = "file_origin", [TYPE_FILE_KIND] = "file_kind",
+    [TYPE_BINARY_ENDIAN] = "binary_endian",
 };
 
 #define TYPE_ID_STRIDE UINT32_C(16777216)

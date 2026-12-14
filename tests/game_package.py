@@ -61,7 +61,7 @@ for i in 0 .. count(block) then
     assert(block[i] == (65532 + i) % 251)
 end
 free(block)
-fs.seek(stream, -13, origin = "end")
+fs.seek(stream, -13, origin = fs.origin.END)
 assert(fs.tell(stream) == 209718)
 tail := fs.read(stream)
 assert(count(tail) == 13 and tail[12] == 209730 % 251)

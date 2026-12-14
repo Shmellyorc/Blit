@@ -91,7 +91,7 @@ scene.clear()
     reproduced = command(PLAYER, "--virtual-time", "--bytecode", image)
     assert reproduced.stdout == baseline.stdout and not reproduced.stderr, reproduced
 
-    for filename in ("foundation", "closures", "coroutines", "packed_records", "signals",
+    for filename in ("foundation", "closures", "coroutines", "packed_records", "signals", "binary",
                      "convert", "switch", "defaults", "factories", "value_display", "easing", "tween", "pathfinding",
                      "particles", "ui_layout"):
         entry = PROJECT / ("examples" if filename == "foundation" else "tests/scripts") / f"{filename}.bl"

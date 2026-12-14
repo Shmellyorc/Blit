@@ -1,6 +1,7 @@
 #include "bytecode.h"
 #include "animation.h"
 #include "audio.h"
+#include "binary.h"
 #include "date.h"
 #include "file_system.h"
 #include "game_value.h"
@@ -206,7 +207,7 @@ static const ParameterInfo fs_write_parameters[] = {
     GAME_PARAMETER("file", TYPE_FILE), GAME_PARAMETER("bytes", TYPE_ARRAY),
 };
 static const ParameterInfo fs_seek_parameters[] = {
-    GAME_PARAMETER("file", TYPE_FILE), GAME_PARAMETER("offset", TYPE_INT), GAME_PARAMETER("origin", TYPE_STRING),
+    GAME_PARAMETER("file", TYPE_FILE), GAME_PARAMETER("offset", TYPE_INT), GAME_PARAMETER("origin", TYPE_FILE_ORIGIN),
 };
 static const ParameterInfo fs_text_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("text", TYPE_STRING),
@@ -223,15 +224,15 @@ static const ParameterInfo fs_transfer_parameters[] = {
 static const ParameterInfo fs_userdata_parameters[] = {GAME_PARAMETER("game_id", TYPE_STRING)};
 static const ParameterInfo binary_create_parameters[] = {GAME_PARAMETER("size", TYPE_INT)};
 static const ParameterInfo binary_read_parameters[] = {
-    GAME_PARAMETER("bytes", TYPE_ARRAY), GAME_PARAMETER("offset", TYPE_INT), GAME_PARAMETER("endian", TYPE_STRING),
+    GAME_PARAMETER("bytes", TYPE_ARRAY), GAME_PARAMETER("offset", TYPE_INT), GAME_PARAMETER("endian", TYPE_BINARY_ENDIAN),
 };
 static const ParameterInfo binary_integer_parameters[] = {
     GAME_PARAMETER("bytes", TYPE_ARRAY), GAME_PARAMETER("offset", TYPE_INT),
-    GAME_PARAMETER("value", TYPE_INT), GAME_PARAMETER("endian", TYPE_STRING),
+    GAME_PARAMETER("value", TYPE_INT), GAME_PARAMETER("endian", TYPE_BINARY_ENDIAN),
 };
 static const ParameterInfo binary_float_parameters[] = {
     GAME_PARAMETER("bytes", TYPE_ARRAY), GAME_PARAMETER("offset", TYPE_INT),
-    GAME_PARAMETER("value", TYPE_FLOAT), GAME_PARAMETER("endian", TYPE_STRING),
+    GAME_PARAMETER("value", TYPE_FLOAT), GAME_PARAMETER("endian", TYPE_BINARY_ENDIAN),
 };
 static const ParameterInfo binary_decode_parameters[] = {GAME_PARAMETER("bytes", TYPE_ARRAY)};
 static const ParameterInfo binary_save_parameters[] = {
@@ -2036,8 +2037,20 @@ const NativeEnum *native_enums(size_t *count)
         [NET_STATE_CONNECTING] = TEXT("CONNECTING"), [NET_STATE_CONNECTED] = TEXT("CONNECTED"),
         [NET_STATE_DISCONNECTING] = TEXT("DISCONNECTING"), [NET_STATE_DISCONNECTED] = TEXT("DISCONNECTED"),
     };
+    static const Text file_origins[FILE_ORIGIN_COUNT] = {
+        [FILE_ORIGIN_START] = TEXT("START"), [FILE_ORIGIN_CURRENT] = TEXT("CURRENT"), [FILE_ORIGIN_END] = TEXT("END"),
+    };
+    static const Text file_kinds[FILE_KIND_COUNT] = {
+        [FILE_REGULAR] = TEXT("FILE"), [FILE_DIRECTORY] = TEXT("DIRECTORY"), [FILE_OTHER] = TEXT("OTHER"),
+    };
+    static const Text binary_endians[BINARY_ENDIAN_COUNT] = {
+        [BINARY_LITTLE] = TEXT("LITTLE"), [BINARY_BIG] = TEXT("BIG"),
+    };
     static const NativeEnum constants[] = {
         {NATIVE_FS_OPEN, TEXT("mode"), TYPE_FILE_MODE, modes, FILE_MODE_COUNT},
+        {NATIVE_FS_OPEN, TEXT("origin"), TYPE_FILE_ORIGIN, file_origins, FILE_ORIGIN_COUNT},
+        {NATIVE_FS_OPEN, TEXT("kind"), TYPE_FILE_KIND, file_kinds, FILE_KIND_COUNT},
+        {NATIVE_BINARY_CREATE, TEXT("endian"), TYPE_BINARY_ENDIAN, binary_endians, BINARY_ENDIAN_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("platform"), TYPE_PLATFORM_ID, platforms, HOST_PLATFORM_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("architecture"), TYPE_ARCHITECTURE_ID, architectures, HOST_ARCH_COUNT},
         {NATIVE_PHYSICS_WORLD, TEXT("body"), TYPE_PHYSICS_BODY_KIND, body_kinds, PHYSICS_BODY_KIND_COUNT},

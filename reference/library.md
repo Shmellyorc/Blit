@@ -1284,7 +1284,7 @@ Filesystem paths use `path.resolve` rules. Relative paths are rooted at the proj
 | `read_bytes(path)` | Returns an owned packed `array[byte]`. |
 | `write_bytes(path, bytes)`, `append_bytes(path, bytes)` | Take a packed `array[byte]` and write the bytes unchanged. |
 | `exists(path)` | Returns false for a missing path. |
-| `info(path)` | Returns an owned dictionary with `kind`, `size` in bytes and `modified` in Unix seconds, or nil for a missing path. Kinds are `file`, `directory` and `other`. |
+| `info(path)` | Returns an owned dictionary with `kind`, `size` in bytes and `modified` in Unix seconds, or nil for a missing path. Kinds are `fs.kind.FILE`, `DIRECTORY` and `OTHER`. |
 | `list(path)` | Returns an owned `array[string]` of names in UTF-8 byte order. |
 | `mkdir(path, parents = false)` | Creates a directory. Pass `parents = true` to create missing parents. An existing directory is accepted. |
 | `remove(path)` | Removes a file or empty directory. |
@@ -1303,7 +1303,7 @@ Filesystem paths use `path.resolve` rules. Relative paths are rooted at the proj
 | `WRITE_READ` | Yes | Yes | Truncated | Created |
 | `APPEND_READ` | Yes | At end | Preserved | Created |
 
-`read(file, size)` returns an owned packed byte array and can return fewer bytes at EOF. Omit size to read the rest of the stream. Individual reads are limited to 256 MiB. `write(file, bytes)` accepts a packed byte array and returns the number of bytes written. `seek(file, offset, origin = "start")` moves by a signed byte offset from `start`, `current` or `end`. `tell(file)` returns the current byte position. An `APPEND_READ` stream begins at offset zero. Writes in either append mode always go to EOF. `flush(file)` reports buffered write errors. `free(file)` closes the owner and invalidates borrows. A shallow collection copy can borrow its files. Deep copies reject owned open files.
+`read(file, size)` returns an owned packed byte array and can return fewer bytes at EOF. Omit size to read the rest of the stream. Individual reads are limited to 256 MiB. `write(file, bytes)` accepts a packed byte array and returns the number of bytes written. `seek(file, offset, origin = fs.origin.START)` moves by a signed byte offset from the start, current position or end. The other origins are `fs.origin.CURRENT` and `fs.origin.END`. `tell(file)` returns the current byte position. An `APPEND_READ` stream begins at offset zero. Writes in either append mode always go to EOF. `flush(file)` reports buffered write errors. `free(file)` closes the owner and invalidates borrows. A shallow collection copy can borrow its files. Deep copies reject owned open files.
 
 On Linux, `userdata` uses `XDG_DATA_HOME` or `~/.local/share`. On macOS it uses `~/Library/Application Support`. On Windows it uses `LOCALAPPDATA`. File operations report errors through the normal Blit runtime error mechanism.
 
@@ -1311,7 +1311,7 @@ On Linux, `userdata` uses `XDG_DATA_HOME` or `~/.local/share`. On macOS it uses 
 
 `import binary`
 
-`create(size = 0)` returns an owned, zero-filled packed `array[byte]`. `read_*` and `write_*` work on any packed byte array, including one from `fs.read_bytes`. They use a zero-based byte offset and accept `endian = "little"` or `endian = "big"`. The default is little-endian.
+`create(size = 0)` returns an owned, zero-filled packed `array[byte]`. `read_*` and `write_*` work on any packed byte array, including one from `fs.read_bytes`. They use a zero-based byte offset and accept `binary.endian.LITTLE` or `binary.endian.BIG`. The default is little-endian.
 
 | Suffixes | Representation |
 | --- | --- |
@@ -1324,8 +1324,8 @@ Reads return the numeric value. Writes mutate the requested bytes and return no 
 ```blit
 import binary
 bytes := binary.create(4)
-binary.write_u32(bytes, 0, 65536, endian = "big")
-assert(binary.read_u32(bytes, 0, "big") == 65536)
+binary.write_u32(bytes, 0, 65536, endian = binary.endian.BIG)
+assert(binary.read_u32(bytes, 0, binary.endian.BIG) == 65536)
 free(bytes)
 ```
 

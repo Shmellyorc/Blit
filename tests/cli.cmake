@@ -409,7 +409,7 @@ import path
 save := fs.userdata("blit.test")
 assert(save == path.resolve("userdata/blit.test") and fs.exists(save))
 info := fs.info(save)
-assert(info.kind == "directory")
+assert(info.kind == fs.kind.DIRECTORY)
 free(info)]=])
 elseif(CASE STREQUAL "math_library")
     set(entry "${ROOT}/tests/scripts/math.bl")

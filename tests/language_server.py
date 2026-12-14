@@ -534,6 +534,28 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
         choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, f"{group}.", True))
         assert {item["label"] for item in choices} == expected, choices
 
+    streams = 'import fs\nhandle := fs.open("data")\nfs.seek(handle, -1, origin = fs.origin.END)\n'
+    assert replace(streams, version + 56) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, streams, 2, "origin ="))
+    assert "origin : file_origin" in hints["signatures"][0]["label"], hints
+    for index, (group, expected) in enumerate((
+        ("fs.origin", {"START", "CURRENT", "END"}),
+        ("fs.kind", {"FILE", "DIRECTORY", "OTHER"}),
+    )):
+        unfinished = streams + f"{group}.\n"
+        replace(unfinished, version + 57 + index)
+        choices = client.query("textDocument/completion", choose(source_uri, unfinished, 3, f"{group}.", True))
+        assert {item["label"] for item in choices} == expected, choices
+
+    byte_order = 'import binary\ndata := binary.create(4)\nbinary.write_u32(data, 0, 100, endian = binary.endian.BIG)\n'
+    assert replace(byte_order, version + 59) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, byte_order, 2, "endian ="))
+    assert "endian : binary_endian" in hints["signatures"][0]["label"], hints
+    unfinished = byte_order + "binary.endian.\n"
+    replace(unfinished, version + 60)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 3, "binary.endian.", True))
+    assert {item["label"] for item in choices} == {"LITTLE", "BIG"}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

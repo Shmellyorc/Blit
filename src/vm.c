@@ -1329,14 +1329,11 @@ static bool native_file_handle(Vm *vm, const Frame *frame, NativeId operation, c
         break;
     }
     case NATIVE_FS_SEEK: {
-        Text origin = args[2].bound ? value_string_text(args[2].value) : text_from_cstr("start");
-        int standard = text_equal(origin, text_from_cstr("start")) ? SEEK_SET :
-                       text_equal(origin, text_from_cstr("current")) ? SEEK_CUR :
-                       text_equal(origin, text_from_cstr("end")) ? SEEK_END : -1;
-        if (standard < 0) {
-            return runtime_error(vm, frame, "fs.seek origin must be start, current or end");
-        }
-        failure = file_seek(file, args[1].value.as.integer, standard);
+        static const int origins[FILE_ORIGIN_COUNT] = {
+            [FILE_ORIGIN_START] = SEEK_SET, [FILE_ORIGIN_CURRENT] = SEEK_CUR, [FILE_ORIGIN_END] = SEEK_END,
+        };
+        FileOrigin origin = args[2].bound ? (FileOrigin)args[2].value.as.enumeration.integer : FILE_ORIGIN_START;
+        failure = file_seek(file, args[1].value.as.integer, origins[origin]);
         break;
     }
     case NATIVE_FS_TELL: {
@@ -1374,9 +1371,9 @@ static bool named_values(Vm *vm, const Frame *frame, const char *const *fields, 
 
 static bool fs_result_info(Vm *vm, const Frame *frame, const FileInfo *info, Value *result)
 {
-    const char *kind = info->kind == FILE_REGULAR ? "file" : info->kind == FILE_DIRECTORY ? "directory" : "other";
     const char *fields[] = {"kind", "size", "modified"};
-    const Value values[] = {value_string(text_from_cstr(kind)), value_integer(info->size), value_integer(info->modified)};
+    const Value values[] = {{VALUE_ENUM, {.enumeration = {TYPE_FILE_KIND, info->kind}}},
+                            value_integer(info->size), value_integer(info->modified)};
     return named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, result);
 }
 
@@ -1585,11 +1582,7 @@ static bool native_binary(Vm *vm, const Frame *frame, NativeId operation, const 
         return false;
     }
     unsigned endian_slot = operation >= NATIVE_BINARY_WRITE_U8 ? 3 : 2;
-    Text endian = args[endian_slot].bound ? value_string_text(args[endian_slot].value) : text_from_cstr("little");
-    bool little = text_equal(endian, text_from_cstr("little"));
-    if (!little && !text_equal(endian, text_from_cstr("big"))) {
-        return runtime_error(vm, frame, "binary endian must be little or big");
-    }
+    bool little = !args[endian_slot].bound || args[endian_slot].value.as.enumeration.integer == BINARY_LITTLE;
     const char *failure = binary_access(operation, data, count, args[1].value.as.integer,
                                         little, args[2].value, result);
     return !failure || runtime_error(vm, frame, failure);

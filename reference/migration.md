@@ -127,6 +127,17 @@ members. The `kind` field in a WebSocket message uses `ws.message_kind`.
 `net.stats` adds a `state` field using `net.state` alongside its existing
 `connected` boolean.
 
+## File kinds and seek origins
+
+Use `fs.origin.START`, `CURRENT` or `END` when setting an explicit seek origin.
+Compare the `kind` field from `fs.info` and `archive.info` to a member of
+`fs.kind`, such as `fs.kind.FILE`.
+
+## Binary byte order
+
+Pass `binary.endian.BIG` or `binary.endian.LITTLE` when selecting an explicit
+byte order for a binary read or write. Omit the argument for little-endian.
+
 ```blit
 import window
 
