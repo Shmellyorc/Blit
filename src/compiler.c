@@ -52,6 +52,8 @@ typedef struct {
 
 typedef struct {
     Type type;
+    Type call_result;
+    unsigned ui_kind;
     uint32_t callable;
     bool native;
     bool constant;
@@ -698,8 +700,39 @@ static bool record_reference(Compiler *c, const Symbol *symbol, size_t index, Sp
     }
     return program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
         .span = span, .target = &symbol->module->source, .target_span = field->span, .name = field->name,
-        .type = symbol->record->shape->fields[index].type, .kind = SEMANTIC_MEMBER,
+        .type = symbol->record->shape->fields[index].type, .receiver_type = symbol->type, .kind = SEMANTIC_MEMBER,
         .callable = NO_INDEX, .exported = symbol->exported});
+}
+
+static bool member_reference(Compiler *c, const Node *node, Expr receiver, Type type)
+{
+    return program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
+        .span = node->as.member.name_span, .name = node->as.member.name, .type = type,
+        .receiver_type = receiver.type, .receiver_ui_kind = receiver.ui_kind,
+        .kind = SEMANTIC_MEMBER, .callable = NO_INDEX});
+}
+
+static const char *native_member_error(Type base)
+{
+    switch (base) {
+    case TYPE_VEC2: case TYPE_RECT: case TYPE_COLOR: return "unknown game value member";
+    case TYPE_DATE: return "unknown date component";
+    case TYPE_TIMER: return "unknown timer property";
+    case TYPE_UI_NODE: return "unknown UI signal";
+    case TYPE_SIGNAL: return "unknown signal method";
+    case TYPE_RANDOM_GENERATOR: return "unknown random generator method";
+    default: return NULL;
+    }
+}
+
+static NativeMember find_native_member(Type receiver, Text name)
+{
+    for (size_t i = 0;; ++i) {
+        NativeMember member = native_member_at(receiver, i);
+        if (!member.name.length || text_equal(member.name, name)) {
+            return member.name.length ? member : (NativeMember){0};
+        }
+    }
 }
 
 static Expr compile_record_constructor(Compiler *c, const Node *node, const Symbol *symbol, uint32_t dst)
@@ -813,7 +846,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     }
     const ParameterInfo *parameters = NULL;
     uint32_t required = 0, maximum = NO_INDEX;
-    Type result = TYPE_ANY;
+    Type result = target.call_result == TYPE_INFER ? TYPE_ANY : target.call_result;
     if (target.callable != NO_INDEX) {
         if (target.native) {
             const Native *native = &natives[target.callable];
@@ -899,6 +932,9 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     }
     c->next_reg = mark;
     Expr expression = expression_type(result);
+    if (target.native && target.callable >= NATIVE_UI_PANEL && target.callable <= NATIVE_UI_CUSTOM) {
+        expression.ui_kind = target.callable - NATIVE_UI_PANEL + 1;
+    }
     expression.allocates_root = target.native &&
         (target.callable == NATIVE_COPY || target.callable == NATIVE_CREATE);
     return expression;
@@ -1007,6 +1043,9 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst)
     if (shape) {
         size_t offset = record_field(shape, node->as.member.name);
         if (offset == SIZE_MAX) {
+            if (!member_reference(c, node, object, TYPE_INFER)) {
+                return expression_type(TYPE_INFER);
+            }
             error(c, index_span, "BL2002", "unknown named dictionary field '%.*s'",
                   (int)node->as.member.name.length, node->as.member.name.data);
             return expression_type(TYPE_INFER);
@@ -1042,28 +1081,25 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst)
     instruction(c, node->span, OP_INDEX, dst, dst, index);
     Type element = base == TYPE_ARRAY ? types_element(&c->program->types, object.type) :
         base == TYPE_DICT ? TYPE_ANY : base == TYPE_SIGNAL || base == TYPE_RANDOM_GENERATOR ? TYPE_FN : base;
-    if (game_value_type(base)) {
-        element = member ? game_member_type(base, node->as.member.name) : TYPE_ANY;
-        if (element == TYPE_INFER) {
-            error(c, index_span, "BL2002", "unknown game value member");
+    const char *unknown = member ? native_member_error(base) : NULL;
+    if (unknown) {
+        NativeMember field = find_native_member(base, node->as.member.name);
+        element = field.type;
+        if (!member_reference(c, node, object, element)) {
+            return expression_type(TYPE_INFER);
         }
+        if (element == TYPE_INFER) {
+            error(c, index_span, "BL2002", "%s", unknown);
+        }
+        Expr result = expression_type(type_is_number(element) ? TYPE_NUMBER : element);
+        result.call_result = field.call_result;
+        return result;
+    } else if (game_value_type(base) || base == TYPE_TIMER) {
+        element = TYPE_ANY;
     } else if (base == TYPE_DATE) {
         element = TYPE_NUMBER;
-        if (member && !date_has_component(node->as.member.name)) {
-            error(c, index_span, "BL2002", "unknown date component");
-        }
-    } else if (base == TYPE_TIMER) {
-        TimerMember property;
-        element = member ? native_timer_member(node->as.member.name, &property) : TYPE_ANY;
-        if (element == TYPE_INFER) {
-            error(c, index_span, "BL2002", "unknown timer property");
-        }
     } else if (base == TYPE_UI_NODE) {
-        UiEvent event_kind;
         element = TYPE_SIGNAL;
-        if (member && !ui_event(node->as.member.name, &event_kind)) {
-            error(c, index_span, "BL2002", "unknown UI signal");
-        }
     }
     return expression_type(type_is_number(element) ? TYPE_NUMBER : element);
 }
@@ -1511,6 +1547,9 @@ static bool compile_index_assignment(Compiler *c, const Node *node)
                 element = game_member_type(receiver_type, link->as.member.name);
                 if (element == TYPE_INFER || element == TYPE_FN) {
                     return error(c, key_span, "BL2002", "game value has no writable member with that name");
+                }
+                if (!member_reference(c, link, object, element)) {
+                    return false;
                 }
             }
         }

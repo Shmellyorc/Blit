@@ -8,12 +8,12 @@
 
 bool ui_editable(const UiNode *node)
 {
-    return node && (node->kind == UI_TEXTBOX || node->kind == UI_TEXTAREA);
+    return node && ui_event_supported(node->kind, UI_EVENT_SUBMITTED);
 }
 
 bool ui_pressable(const UiNode *node)
 {
-    return node && (node->kind == UI_BUTTON || node->kind == UI_TEXTUREBUTTON || node->kind == UI_CUSTOM);
+    return node && ui_event_supported(node->kind, UI_EVENT_PRESSED);
 }
 
 bool ui_focusable(const UiNode *node)

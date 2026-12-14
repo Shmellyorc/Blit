@@ -5,6 +5,12 @@
 
 typedef uint32_t Type;
 
+typedef struct {
+    Text name;
+    Type type;
+    Type call_result;
+} NativeMember;
+
 enum {
     TYPE_INFER, TYPE_ANY, TYPE_NIL, TYPE_VOID, TYPE_BOOL, TYPE_STRING, TYPE_FN,
     TYPE_NUMBER, TYPE_BYTE, TYPE_SHORT, TYPE_INT, TYPE_FLOAT, TYPE_ARRAY, TYPE_DICT,

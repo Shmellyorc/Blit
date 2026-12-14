@@ -422,6 +422,8 @@ Type native_constant(const NativeLibrary *library, Text group, Text name, Value 
 
 typedef enum { TIMER_FINISHED, TIMER_RUNNING, TIMER_DURATION, TIMER_REPEAT, TIMER_UNSCALED } TimerMember;
 Type native_timer_member(Text name, TimerMember *result);
+bool native_signal_method(Text name, SignalMethod *result);
+NativeMember native_member_at(Type type, size_t index);
 
 typedef struct {
     uint32_t functions;

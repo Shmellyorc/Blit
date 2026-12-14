@@ -29,20 +29,24 @@ uint32_t color_multiply(uint32_t first, uint32_t second)
 typedef struct {
     const char *name;
     Type type;
+    Type call_result;
 } Member;
 
 static const Member vector_members[] = {
-    {"x", TYPE_NUMBER}, {"y", TYPE_NUMBER}, {"length", TYPE_FN}, {"normalized", TYPE_FN},
-    {"angle", TYPE_FN}, {"dot", TYPE_FN}, {"rotated", TYPE_FN},
+    {.name = "x", .type = TYPE_NUMBER}, {.name = "y", .type = TYPE_NUMBER},
+    {"length", TYPE_FN, TYPE_NUMBER}, {"normalized", TYPE_FN, TYPE_VEC2},
+    {"angle", TYPE_FN, TYPE_NUMBER}, {"dot", TYPE_FN, TYPE_NUMBER}, {"rotated", TYPE_FN, TYPE_VEC2},
 };
 
 static const Member rect_members[] = {
-    {"x", TYPE_NUMBER}, {"y", TYPE_NUMBER}, {"width", TYPE_NUMBER}, {"height", TYPE_NUMBER},
-    {"position", TYPE_VEC2}, {"size", TYPE_VEC2},
+    {.name = "x", .type = TYPE_NUMBER}, {.name = "y", .type = TYPE_NUMBER},
+    {.name = "width", .type = TYPE_NUMBER}, {.name = "height", .type = TYPE_NUMBER},
+    {.name = "position", .type = TYPE_VEC2}, {.name = "size", .type = TYPE_VEC2},
 };
 
 static const Member color_members[] = {
-    {"r", TYPE_NUMBER}, {"g", TYPE_NUMBER}, {"b", TYPE_NUMBER}, {"a", TYPE_NUMBER},
+    {.name = "r", .type = TYPE_NUMBER}, {.name = "g", .type = TYPE_NUMBER},
+    {.name = "b", .type = TYPE_NUMBER}, {.name = "a", .type = TYPE_NUMBER},
 };
 
 bool game_value_type(Type type)
@@ -72,16 +76,29 @@ Value color_literal(Text text)
     return (Value){VALUE_COLOR, {.color = text.length == 7 ? (color << 8) | UINT32_C(255) : color}};
 }
 
+static const Member *game_members(Type type, size_t *count)
+{
+    switch (type) {
+    case TYPE_VEC2: *count = sizeof vector_members / sizeof *vector_members; return vector_members;
+    case TYPE_RECT: *count = sizeof rect_members / sizeof *rect_members; return rect_members;
+    case TYPE_COLOR: *count = sizeof color_members / sizeof *color_members; return color_members;
+    default: *count = 0; return NULL;
+    }
+}
+
+NativeMember game_member_at(Type type, size_t index)
+{
+    size_t count;
+    const Member *members = game_members(type, &count);
+    return index < count ? (NativeMember){text_from_cstr(members[index].name), members[index].type,
+                                         members[index].call_result} :
+                           (NativeMember){0};
+}
+
 static const Member *find_member(Type type, Text name, size_t *index)
 {
-    const Member *members;
     size_t count;
-    switch (type) {
-    case TYPE_VEC2: members = vector_members; count = sizeof vector_members / sizeof *vector_members; break;
-    case TYPE_RECT: members = rect_members; count = sizeof rect_members / sizeof *rect_members; break;
-    case TYPE_COLOR: members = color_members; count = sizeof color_members / sizeof *color_members; break;
-    default: return NULL;
-    }
+    const Member *members = game_members(type, &count);
     for (size_t i = 0; i < count; ++i) {
         if (text_equal(name, text_from_cstr(members[i].name))) {
             *index = i;

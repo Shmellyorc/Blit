@@ -2,6 +2,7 @@
 #include "file_system.h"
 #include "formatter.h"
 #include "paths.h"
+#include "ui.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -216,8 +217,47 @@ static void complete_module(Completion *list, const Program *program, const Modu
     }
 }
 
+static const SemanticReference *member_receiver(const Program *program, const Source *source, size_t start)
+{
+    for (size_t i = program->references.count; i; --i) {
+        const SemanticReference *ref = &program->references.data[i - 1];
+        if (ref->receiver_type != TYPE_INFER && ref->span.start == start && same_file(ref->source, source)) {
+            return ref;
+        }
+    }
+    return NULL;
+}
+
+static void complete_typed_members(Completion *list, const Program *program, Type type, unsigned ui_kind)
+{
+    const RecordShape *shape = types_shape(&program->types, type);
+    if (shape) {
+        for (size_t i = 0; i < shape->count; ++i) {
+            complete(list, shape->fields[i].name, 5, types_name(&program->types, shape->fields[i].type));
+        }
+        return;
+    }
+    for (size_t i = 0;; ++i) {
+        NativeMember member = native_member_at(type, i);
+        if (!member.name.length) {
+            break;
+        }
+        if (ui_kind && !ui_event_supported((UiKind)(ui_kind - 1), (UiEvent)i)) {
+            continue;
+        }
+        const char *detail = type_base(type) == TYPE_UI_NODE && !ui_kind ? "signal (depends on control)" :
+                             types_name(&program->types, member.type);
+        complete(list, member.name, member.type == TYPE_FN ? 2 : 5, detail);
+    }
+}
+
 static void complete_members(Completion *list, const Program *program, const Module *module)
 {
+    const SemanticReference *access = member_receiver(program, list->source, list->prefix.start);
+    if (access) {
+        complete_typed_members(list, program, access->receiver_type, access->receiver_ui_kind);
+        return;
+    }
     size_t operator = list->prefix.start - 1;
     Span receiver = word_at(list->source, operator);
     Text name = slice(list->source, receiver);
@@ -277,12 +317,7 @@ static void complete_members(Completion *list, const Program *program, const Mod
         }
     }
     Type type = ref ? ref->type : symbol ? symbol->type : TYPE_INFER;
-    const RecordShape *shape = types_shape(&program->types, type);
-    if (shape) {
-        for (size_t i = 0; i < shape->count; ++i) {
-            complete(list, shape->fields[i].name, 5, types_name(&program->types, shape->fields[i].type));
-        }
-    }
+    complete_typed_members(list, program, type, 0);
 }
 
 static bool language_file(Text name)
@@ -867,6 +902,42 @@ static void repair_completion(LanguageServer *server, const Source *source, size
     free(copy);
 }
 
+static bool repair_member(LanguageServer *server, const Source *source, size_t offset, Program *program)
+{
+    Span prefix = word_at(source, offset);
+    if (!prefix.start || source->data[prefix.start - 1] != '.') {
+        return false;
+    }
+    if (member_receiver(program, source, prefix.start)) {
+        return true;
+    }
+    /* A call is valid syntax even when the member appears alone on a line. */
+    Text suffix = text_from_cstr(prefix.start == prefix.end ? "_()" : "()");
+    if (source->length > SIZE_MAX - suffix.length) {
+        return false;
+    }
+    char *copy = malloc(source->length + suffix.length);
+    if (!copy) {
+        return false;
+    }
+    memcpy(copy, source->data, offset);
+    memcpy(copy + offset, suffix.data, suffix.length);
+    memcpy(copy + offset + suffix.length, source->data + offset, source->length - offset);
+    Source repaired = {.path = source->path, .data = copy, .length = source->length + suffix.length};
+    Program alternative = {.recover_syntax = true};
+    Diagnostic diag = {0};
+    lsp_compile_override(server, &repaired, &alternative, &diag);
+    bool found = member_receiver(&alternative, source, prefix.start) != NULL;
+    if (found) {
+        program_destroy(program);
+        *program = alternative;
+    } else {
+        program_destroy(&alternative);
+    }
+    free(copy);
+    return found;
+}
+
 static void format_document(const Source *source, Heap *heap, Value params, WireOutput *out,
                             const char **error)
 {
@@ -932,7 +1003,7 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
     bool compiled = lsp_compile(server, doc->path, true, &program, &diag);
     const SemanticReference *ref = symbol_at(&program, &source, offset);
     if (is_completion) {
-        if (!ref) {
+        if (!repair_member(server, &source, offset, &program) && !ref) {
             repair_completion(server, &source, offset, &program);
         }
         completion(server, &program, &source, offset, out);

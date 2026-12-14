@@ -10,6 +10,7 @@ uint32_t color_lerp(uint32_t from, uint32_t to, double ratio);
 uint32_t color_multiply(uint32_t first, uint32_t second);
 Value color_literal(Text text);
 Type game_member_type(Type type, Text name);
+NativeMember game_member_at(Type type, size_t index);
 const char *game_member(Value receiver, Text name, Value *result);
 const char *game_member_set(Value receiver, Text name, Value input, Value *result);
 const char *vector_binary(TokenKind operation, Value left, Value right, Value *result);

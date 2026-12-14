@@ -191,18 +191,40 @@ bool ui_is_text_control(const UiNode *node)
            kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON;
 }
 
-bool ui_can_focus(const UiNode *node)
+static bool kind_can_focus(UiKind kind)
 {
-    UiKind kind = node->kind;
     return kind == UI_BUTTON || kind == UI_TEXTUREBUTTON || kind == UI_CHECKBOX || kind == UI_SLIDER ||
            kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_CUSTOM;
 }
 
+bool ui_can_focus(const UiNode *node)
+{
+    return kind_can_focus(node->kind);
+}
+
+bool ui_event_supported(UiKind kind, UiEvent event)
+{
+    switch (event) {
+    case UI_EVENT_PRESSED: return kind == UI_BUTTON || kind == UI_TEXTUREBUTTON || kind == UI_CUSTOM;
+    case UI_EVENT_FOCUSED: case UI_EVENT_BLURRED: return kind_can_focus(kind);
+    case UI_EVENT_SUBMITTED: return kind == UI_TEXTBOX || kind == UI_TEXTAREA;
+    case UI_EVENT_CHANGED:
+        return kind == UI_CHECKBOX || kind == UI_SLIDER || kind == UI_PROGRESSBAR ||
+               kind == UI_OPTIONBUTTON || kind == UI_TEXTBOX || kind == UI_TEXTAREA;
+    default: return false;
+    }
+}
+
+Text ui_event_name(size_t index)
+{
+    static const char *const names[UI_EVENT_COUNT] = {"pressed", "changed", "submitted", "focused", "blurred"};
+    return index < UI_EVENT_COUNT ? text_from_cstr(names[index]) : (Text){0};
+}
+
 bool ui_event(Text name, UiEvent *result)
 {
-    static const char *const names[] = {"pressed", "changed", "submitted", "focused", "blurred"};
     for (unsigned i = 0; i < UI_EVENT_COUNT; ++i) {
-        if (text_equal(name, text_from_cstr(names[i]))) {
+        if (text_equal(name, ui_event_name(i))) {
             *result = (UiEvent)i;
             return true;
         }

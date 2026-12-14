@@ -187,6 +187,56 @@ print(outer())
     assert set(changes) == {source_uri} and len(changes[source_uri]) == 2, changes
     [warning] = replace('create("array")\n', 10)
     assert warning["code"] == "BL2003" and warning["severity"] == 2, warning
+
+    (library / "Shapes.bl").write_text(
+        "export location := vec2(2, 3)\nprivate_location := vec2(1, 2)\n"
+        "export fn area() -> rect\n    return rect(1, 2, 3, 4)\nend\n",
+        encoding="utf-8")
+    vector_fields = {"x", "y", "length", "normalized", "angle", "dot", "rotated"}
+    cases = [
+        ("player := vec2(240, 135)\nplayer.\n", "player.", vector_fields),
+        ("player : vec2 = vec2(2, 3)\nprint(player.y)\n", "player.y", {"y"}),
+        ("hero := rect(1, 2, 3, 4)\nhero.\n", "hero.",
+         {"x", "y", "width", "height", "position", "size"}),
+        ("hero := rect(1, 2, 3, 4)\nhero.position.\n", "hero.position.", vector_fields),
+        ("vec2(3, 4).normalized().\n", "normalized().", vector_fields),
+        ("tint : color = #123456\ntint.\n", "tint.", {"r", "g", "b", "a"}),
+        ("import date\nnow := date.create(2026, 1, 2)\nnow.\n", "now.",
+         {"year", "month", "day", "hour", "minute", "second", "offset_seconds", "timestamp"}),
+        ("import time\nclock := time.timer(1)\nclock.\n", "clock.",
+         {"finished", "running", "duration", "repeat", "unscaled"}),
+        ("import time\ntime.timer(1).finished.\n", "time.timer(1).finished.",
+         {"connect", "disconnect", "emit"}),
+        ("import random\nrandom.create(42).\n", "random.create(42).",
+         {"seed", "int", "float", "choose", "shuffle"}),
+        ('import ui\nui.button("Run").\n', 'ui.button("Run").',
+         {"pressed", "focused", "blurred"}),
+        ('import image\nimage.create(1, 1).\n', "image.create(1, 1).", set()),
+        ('import "/lib/Shapes.bl" as shapes\nprint(shapes.location.)\n', "shapes.location.", vector_fields),
+        ('import "/lib/Shapes.bl" as shapes\nshapes.area().size.\n', "shapes.area().size.", vector_fields),
+        ("fn draw_player(point : vec2)\n    point.\nend\n", "point.", vector_fields),
+        ("fn draw_player()\n    local_point := vec2(1, 2)\n    local_point.\nend\n",
+         "local_point.", vector_fields),
+        ("fn draw_player()\n    local_point := rect(1, 2, 3, 4)\n    local_point.position.x = 8\n"
+         "    local_point.position.\nend\n", "local_point.position.", vector_fields),
+    ]
+    for version, (text, word, expected) in enumerate(cases, 11):
+        replace(text, version)
+        line = next(i for i, row in enumerate(text.splitlines()) if word in row)
+        items = client.query("textDocument/completion", choose(source_uri, text, line, word, True))
+        assert {item["label"] for item in items} == expected, (word, items)
+
+    valid = "hero := rect(1, 2, 3, 4)\nprint(hero.position.x)\n"
+    version += 1
+    assert replace(valid, version) == []
+    for word, expected in (("position", "position : vec2"), ("x", "x : number")):
+        hover = client.query("textDocument/hover", choose(source_uri, valid, 1, word))
+        assert hover["contents"]["value"] == expected, hover
+
+    invalid = valid.replace("position.x", "position.width")
+    [diagnostic] = replace(invalid, version + 1)
+    assert diagnostic["code"] == "BL2002" and diagnostic["range"]["start"] == position(invalid, 1, "width"), diagnostic
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

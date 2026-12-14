@@ -836,15 +836,8 @@ static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, Va
         if (value_type(index) != TYPE_STRING) {
             return runtime_error(vm, frame, "signal methods require a string name");
         }
-        Text name = value_string_text(index);
         SignalMethod method;
-        if (text_equal(name, text_from_cstr("connect"))) {
-            method = SIGNAL_CONNECT;
-        } else if (text_equal(name, text_from_cstr("disconnect"))) {
-            method = SIGNAL_DISCONNECT;
-        } else if (text_equal(name, text_from_cstr("emit"))) {
-            method = SIGNAL_EMIT;
-        } else {
+        if (!native_signal_method(value_string_text(index), &method)) {
             return runtime_error(vm, frame, "unknown signal method");
         }
         *result = (Value){VALUE_SIGNAL_METHOD, {.signal_method = {value.as.object.handle, method}}};
@@ -6106,12 +6099,15 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
     if (value_type(member) != TYPE_STRING || !ui_event(value_string_text(member), &event)) {
         return runtime_error(vm, frame, "unknown UI signal");
     }
+    if (!ui_event_supported(ui_kind(node), event)) {
+        return runtime_error(vm, frame, "this UI node does not expose that signal");
+    }
     const SignalInfo *definition = NULL;
     switch (event) {
-    case UI_EVENT_PRESSED: if (ui_pressable(node)) { definition = &ui_pressed_info; } break;
-    case UI_EVENT_FOCUSED: if (ui_can_focus(node)) { definition = &ui_focused_info; } break;
-    case UI_EVENT_BLURRED: if (ui_can_focus(node)) { definition = &ui_blurred_info; } break;
-    case UI_EVENT_SUBMITTED: if (ui_editable(node)) { definition = &ui_submit_info; } break;
+    case UI_EVENT_PRESSED: definition = &ui_pressed_info; break;
+    case UI_EVENT_FOCUSED: definition = &ui_focused_info; break;
+    case UI_EVENT_BLURRED: definition = &ui_blurred_info; break;
+    case UI_EVENT_SUBMITTED: definition = &ui_submit_info; break;
     case UI_EVENT_CHANGED:
         switch (ui_kind(node)) {
         case UI_CHECKBOX: definition = &ui_toggle_info; break;

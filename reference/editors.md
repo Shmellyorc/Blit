@@ -21,6 +21,13 @@ With a Blit script open, **Debug current Blit script** starts the adapter. The
 debug configuration supports `program`, `cwd`, `args`, `stopOnEntry`,
 `virtualTime`, and `crashReport`.
 
+After a dot, the language server completes fields and methods from the
+receiver's type. This includes native values such as `vec2` and `date`,
+resource properties such as `timer.finished`, and chains such as
+`hero.position.x`. Completion also follows declared function return
+types and imported variables. UI signal availability depends on the
+control. A direct control constructor provides that information.
+
 ## Vim
 
 Add the SDK's `share/blit/editors/vim` directory to `runtimepath` in `.vimrc`.

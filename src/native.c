@@ -1,7 +1,10 @@
 #include "bytecode.h"
+#include "date.h"
 #include "file_system.h"
+#include "game_value.h"
 #include "platform.h"
 #include "physics.h"
+#include "ui.h"
 
 #define TEXT(literal) {literal, sizeof(literal) - 1}
 
@@ -1913,18 +1916,56 @@ Type native_constant(const NativeLibrary *library, Text group, Text name, Value 
     return TYPE_INFER;
 }
 
+static const NativeMember timer_members[] = {
+    [TIMER_FINISHED] = {.name = TEXT("finished"), .type = TYPE_SIGNAL},
+    [TIMER_RUNNING] = {.name = TEXT("running"), .type = TYPE_BOOL},
+    [TIMER_DURATION] = {.name = TEXT("duration"), .type = TYPE_NUMBER},
+    [TIMER_REPEAT] = {.name = TEXT("repeat"), .type = TYPE_BOOL},
+    [TIMER_UNSCALED] = {.name = TEXT("unscaled"), .type = TYPE_BOOL},
+};
+
+static const Text signal_methods[] = {
+    [SIGNAL_CONNECT] = TEXT("connect"), [SIGNAL_DISCONNECT] = TEXT("disconnect"), [SIGNAL_EMIT] = TEXT("emit"),
+};
+
 Type native_timer_member(Text name, TimerMember *result)
 {
-    static const struct { Text name; Type type; } members[] = {
-        [TIMER_FINISHED] = {TEXT("finished"), TYPE_SIGNAL}, [TIMER_RUNNING] = {TEXT("running"), TYPE_BOOL},
-        [TIMER_DURATION] = {TEXT("duration"), TYPE_NUMBER}, [TIMER_REPEAT] = {TEXT("repeat"), TYPE_BOOL},
-        [TIMER_UNSCALED] = {TEXT("unscaled"), TYPE_BOOL},
-    };
-    for (size_t i = 0; i < sizeof members / sizeof *members; ++i) {
-        if (text_equal(name, members[i].name)) {
+    for (size_t i = 0; i < sizeof timer_members / sizeof *timer_members; ++i) {
+        if (text_equal(name, timer_members[i].name)) {
             *result = (TimerMember)i;
-            return members[i].type;
+            return timer_members[i].type;
         }
     }
     return TYPE_INFER;
+}
+
+bool native_signal_method(Text name, SignalMethod *result)
+{
+    for (size_t i = 0; i < sizeof signal_methods / sizeof *signal_methods; ++i) {
+        if (text_equal(name, signal_methods[i])) {
+            *result = (SignalMethod)i;
+            return true;
+        }
+    }
+    return false;
+}
+
+NativeMember native_member_at(Type type, size_t index)
+{
+    switch (type_base(type)) {
+    case TYPE_DATE: return (NativeMember){.name = date_component_name(index), .type = TYPE_NUMBER};
+    case TYPE_TIMER:
+        return index < sizeof timer_members / sizeof *timer_members ? timer_members[index] : (NativeMember){0};
+    case TYPE_UI_NODE: return (NativeMember){.name = ui_event_name(index), .type = TYPE_SIGNAL};
+    case TYPE_SIGNAL:
+        return index < sizeof signal_methods / sizeof *signal_methods ?
+               (NativeMember){.name = signal_methods[index], .type = TYPE_FN} : (NativeMember){0};
+    case TYPE_RANDOM_GENERATOR:
+        if (index <= NATIVE_RANDOM_SHUFFLE - NATIVE_RANDOM_SEED) {
+            const Native *method = &natives[NATIVE_RANDOM_SEED + index];
+            return (NativeMember){method->name, TYPE_FN, method->result};
+        }
+        return (NativeMember){0};
+    default: return game_member_at(type_base(type), index);
+    }
 }

@@ -405,20 +405,24 @@ const char *date_add(DateValue date, int64_t seconds, int64_t days, int64_t mont
     return in_zone(date.timestamp + seconds, zone, result);
 }
 
+static const char *const component_names[] = {
+    "year", "month", "day", "hour", "minute", "second", "offset_seconds", "timestamp",
+};
+
+Text date_component_name(size_t index)
+{
+    return index < sizeof component_names / sizeof *component_names ? text_from_cstr(component_names[index]) :
+                                                                      (Text){0};
+}
+
 static size_t component_index(Text name)
 {
-    const char *const names[] = {"year", "month", "day", "hour", "minute", "second", "offset_seconds", "timestamp"};
-    for (size_t i = 0; i < sizeof names / sizeof *names; ++i) {
-        if (text_equal(name, text_from_cstr(names[i]))) {
+    for (size_t i = 0; i < sizeof component_names / sizeof *component_names; ++i) {
+        if (text_equal(name, date_component_name(i))) {
             return i;
         }
     }
     return SIZE_MAX;
-}
-
-bool date_has_component(Text name)
-{
-    return component_index(name) != SIZE_MAX;
 }
 
 bool date_component(DateValue date, Text name, int64_t *result)

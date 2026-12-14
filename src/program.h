@@ -96,6 +96,8 @@ typedef struct {
     Span target_span;
     Text name;
     Type type;
+    Type receiver_type;
+    unsigned receiver_ui_kind;
     SemanticKind kind;
     uint32_t callable;
     size_t visible_until;
