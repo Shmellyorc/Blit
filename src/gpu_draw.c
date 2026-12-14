@@ -355,7 +355,9 @@ bool gpu_texture_upload(GpuDraw *draw, GpuTexture *texture, ImageView image, Gpu
 {
     Uint32 width = (Uint32)((region.rotated ? image.height : image.width) + 2 * region.padding);
     Uint32 height = (Uint32)((region.rotated ? image.width : image.height) + 2 * region.padding);
-    Uint32 pitch = (width * 4 + 255) & ~UINT32_C(255);
+    // SDL's Metal upload reads tightly packed rows.
+    Uint32 pitch = strcmp(SDL_GetGPUDeviceDriver(draw->device), "metal") == 0
+        ? width * 4 : (width * 4 + 255) & ~UINT32_C(255);
     if (!image_transfer(draw, pitch * height)) {
         return false;
     }
@@ -377,7 +379,9 @@ bool gpu_texture_upload(GpuDraw *draw, GpuTexture *texture, ImageView image, Gpu
         SDL_CancelGPUCommandBuffer(commands);
         return SDL_SetError("%s", error);
     }
-    SDL_GPUTextureTransferInfo from = {.transfer_buffer = draw->image_upload, .pixels_per_row = pitch / 4};
+    SDL_GPUTextureTransferInfo from = {
+        .transfer_buffer = draw->image_upload, .pixels_per_row = pitch / 4, .rows_per_layer = height,
+    };
     SDL_GPUTextureRegion to = {.texture = texture->handle, .x = (Uint32)region.x, .y = (Uint32)region.y,
                                .w = width, .h = height, .d = 1};
     SDL_UploadToGPUTexture(pass, &from, &to, region.cycle);

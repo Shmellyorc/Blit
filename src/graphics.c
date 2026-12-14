@@ -1272,7 +1272,9 @@ static const char *capture_surface(Graphics *graphics, RenderSurface *surface, u
             failure = gpu_error(graphics);
         } else {
             SDL_GPUTextureRegion source = {.texture = surface->texture->handle, .w = width, .h = height, .d = 1};
-            SDL_GPUTextureTransferInfo destination = {.transfer_buffer = buffer, .pixels_per_row = pitch / 4};
+            SDL_GPUTextureTransferInfo destination = {
+                .transfer_buffer = buffer, .pixels_per_row = pitch / 4, .rows_per_layer = height,
+            };
             SDL_DownloadFromGPUTexture(pass, &source, &destination);
             SDL_EndGPUCopyPass(pass);
             uint64_t started = 0;
