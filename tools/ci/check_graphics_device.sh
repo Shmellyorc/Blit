@@ -9,5 +9,5 @@ else
         exit "$status"
     fi
     echo "available=false" >> "$GITHUB_OUTPUT"
-    echo "::notice::No SDL GPU device is available. Graphics qualification remains open."
+    echo "::notice::No SDL GPU device is available. Graphics are untested on this runner."
 fi

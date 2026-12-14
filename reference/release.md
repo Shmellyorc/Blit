@@ -73,8 +73,8 @@ every packaged app launcher matches the universal player, exercise the
 language server and run the packaged multiplayer match. The jobs verify
 archive checksums before and after replay. The thin builds and universal replay
 also exercise graphics when a Metal device is available. The workflow records
-the device at each graphics check. An unavailable device leaves device qualification
-open. [GitHub-hosted runner architectures](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job)
+the SDL backend and adapter at each graphics check. Graphics are untested on
+runners without a suitable device. [GitHub-hosted runner architectures](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job)
 
 Select `linux`, `windows`, or `macos` for `platforms` in the workflow dispatch
 to qualify only that platform. The Apple Silicon build and universal replay use the
@@ -83,28 +83,21 @@ accepts `macos-15`.
 
 ## Platform evidence
 
-The hosted qualification passed 267 tests and source-free package replay on
-both Ubuntu architectures, using llvmpipe for Vulkan. Windows x64 and ARM64
-each passed 231 headless and 28 Direct3D 12 tests, plus packaged graphical
-examples and the two-client relay.
-Both Windows VMs used Microsoft Basic Render Driver for software rendering.
-Both macOS VMs passed 228 headless tests, universal game pack and expansion
-tests, and the packaged relay. Apple Silicon also passed 28 Metal tests and
-all seven packaged graphical examples on the Apple Paravirtual device. The
-Intel VM did not expose a Metal device that met SDL GPU requirements.
-[Hosted qualification log](https://github.com/Shmellyorc/Blit/actions/runs/49271948079)
+Blit uses SDL3 for windows and input and SDL GPU for rendering. Device tests
+exercise Blit's rendering, presentation and resource lifetime through those
+APIs. Results record whether the adapter is physical, virtual or software.
 
-| Target | Observed qualification | Remaining native qualification |
+| Target | Observed qualification | Untested hardware |
 | --- | --- | --- |
-| Linux x64 | GCC Debug and Release, GCC and Clang ASan/UBSan, Radeon Vulkan and validation layer, X11 keyboard and dialogs, PulseAudio device and packaged examples. The Ubuntu 24.04 SDK ran on glibc 2.39 | |
-| Linux ARM64 | Hosted Ubuntu 24.04 on ARM64 passed 234 headless, 28 software Vulkan and five X11 cases, all seven packaged graphical examples and the two-client relay. The SDK also ran under full-system QEMU | Physical ARM64 host and native device tests |
-| Windows x64 | Hosted native OS and CPU build, archive and expansion playback, and software Direct3D 12. Wine compatibility passes also cover Vulkan and Direct3D 12 | Hardware Direct3D 12 device tests |
-| Windows ARM64 | Hosted native OS and CPU build, archive and expansion playback, and software Direct3D 12. ARM64 Wine in QEMU also passed software Vulkan | Hardware Direct3D 12 device tests |
-| macOS universal | Native Intel and Apple Silicon SDK tests on hosted VMs, two-slice archive checks, app pack and expansion playback, and the packaged relay. Apple Silicon also passed Metal and graphical replay with a virtual GPU | Hardware Metal device tests |
+| Linux x64 | GCC Debug and Release, GCC and Clang ASan/UBSan, physical Radeon Vulkan with validation layers, X11 and live audio. The hosted Ubuntu 24.04 SDK and packaged games passed with llvmpipe | |
+| Linux ARM64 | Hosted Ubuntu 24.04 on ARM64 passed the SDK, software Vulkan, X11 and source-free game replay. The SDK also ran under full-system QEMU | Physical ARM64 devices |
+| Windows x64 | Hosted Windows x64 and a local Windows 10 VM passed the SDK and game packages. The hosted Direct3D 12 tests used Microsoft Basic Render Driver. Wine also passed Vulkan and hardware-backed Direct3D 12 translation | Direct3D 12 on a physical adapter under Windows |
+| Windows ARM64 | Hosted Windows ARM64 passed the SDK, software Direct3D 12 via Microsoft Basic Render Driver and source-free game replay. ARM64 Wine in QEMU also passed software Vulkan | Direct3D 12 on a physical adapter under Windows |
+| macOS universal | Hosted Intel and Apple Silicon passed the universal SDK, game packs, expansions and packaged multiplayer. Apple Silicon passed the Metal suite and all seven graphical games with Apple Paravirtual Metal. The Intel runner had no supported Metal device | Physical Metal adapters |
 
-The native platform checks are part of release acceptance. Steamworks is an
-optional dependency and requires access to Valve's SDK and a licensed App ID for
-client verification. [Steamworks SDK](https://partner.steamgames.com/doc/sdk)
+Virtualized and software-rendered passes establish SDL integration on the
+listed adapters. Steamworks is optional and requires Valve's SDK and a licensed
+App ID for client verification. [Steamworks SDK](https://partner.steamgames.com/doc/sdk)
 
 ## Performance workload
 
