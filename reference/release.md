@@ -115,8 +115,10 @@ python3 -B tools/benchmark_release.py --profiler /path/to/blit-sdk/bin/blitprof 
 
 Use `--perf` on Linux to retain user-space cycles, instructions, branches and
 branch misses. The results include the raw profiler JSON, frame timings,
-hardware-counter CSV, workload copies, binary hash and run commands. Select a
-Vulkan device with the test environment as needed.
+hardware-counter CSV, workload copies, binary hash and run commands. Linux
+rendering defaults to SDL's offscreen video driver. Windows and macOS use SDL's
+platform default. You can set `SDL_VIDEODRIVER` and `SDL_GPU_DRIVER` to select
+the rendering drivers for a run.
 
 The recorded run used GCC 16.2 with `-O3 -DNDEBUG`, an AMD Ryzen 7 1700X, and a
 Radeon RX 6600 with Mesa RADV 26.3.2. Three trials covered 100,000 packed moving

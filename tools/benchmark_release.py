@@ -57,7 +57,7 @@ def verify(name, report, logs, minimum_sprites, sample_count, gpu):
             raise ValueError("Incorrect coroutine or packed-record workload")
 
 
-def profile_case(config, root, name, script, index, *, gpu=False, frames=0, sprites=0, benchmark=False):
+def profile_case(config, root, name, script, index, env, *, gpu=False, frames=0, sprites=0, benchmark=False):
     record = config.output / f"{name}-{index:02}.json"
     args = [str(config.profiler.resolve())]
     if not frames:
@@ -73,7 +73,6 @@ def profile_case(config, root, name, script, index, *, gpu=False, frames=0, spri
         perf = config.output / f"{name}-{index:02}.perf.csv"
         args = ["perf", "stat", "-x,", "-e", "cycles:u,instructions:u,branches:u,branch-misses:u",
                 "-o", str(perf), "--", *args]
-    env = {**os.environ, "SDL_VIDEODRIVER": "offscreen" if frames else "blit_headless"}
     process = subprocess.run(args, cwd=root, env=env, text=True, capture_output=True, timeout=180)
     log = config.output / f"{name}-{index:02}.log"
     log.write_text(process.stdout + process.stderr, encoding="utf-8")
@@ -113,6 +112,10 @@ def run(config):
                          (repo / "examples/particle_stress.bl", particles)]:
         shutil.copyfile(source, dest)
     generate_sprite(work / "sprite.png")
+    headless_env = {**os.environ, "SDL_VIDEODRIVER": "blit_headless"}
+    render_env = os.environ.copy()
+    if platform.system() == "Linux":
+        render_env.setdefault("SDL_VIDEODRIVER", "offscreen")
     metadata = {
         "host": platform.uname()._asdict(),
         "profiler": str(config.profiler.resolve()),
@@ -120,7 +123,9 @@ def run(config):
         "workload_sha256": {path.name: sha256(path) for path in sorted(work.iterdir())},
         "trials": config.runs,
         "perf_user_space_events": config.perf,
-        "vulkan_driver_files": os.environ.get("VK_DRIVER_FILES"),
+        "sdl_gpu_driver": render_env.get("SDL_GPU_DRIVER"),
+        "sdl_video_driver": render_env.get("SDL_VIDEODRIVER"),
+        "vulkan_driver_files": render_env.get("VK_DRIVER_FILES"),
         "simulation": {"warmup_steps": 8, "simulation_steps_after_warmup": 48, "movers": 100000,
                        "entities": 5000, "replacements_per_step": 128, "physics_bodies": 385,
                        "coroutines": 256, "updates_per_coroutine": 16},
@@ -128,12 +133,12 @@ def run(config):
     (config.output / "environment.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     rows = []
     for trial in range(1, config.runs + 1):
-        rows.append(profile_case(config, work, "simulation", simulation, trial))
+        rows.append(profile_case(config, work, "simulation", simulation, trial, headless_env))
         for gpu in (False, True):
             suffix = "fenced" if gpu else "throughput"
-            rows.append(profile_case(config, work, "sprites-" + suffix, rendering, trial,
+            rows.append(profile_case(config, work, "sprites-" + suffix, rendering, trial, render_env,
                                      gpu=gpu, frames=50, sprites=10000))
-            rows.append(profile_case(config, work, "particles-" + suffix, particles, trial,
+            rows.append(profile_case(config, work, "particles-" + suffix, particles, trial, render_env,
                                      gpu=gpu, frames=60, sprites=100000, benchmark=True))
     with (config.output / "summary.csv").open("w", newline="", encoding="utf-8") as output:
         writer = csv.DictWriter(output, fieldnames=list(rows[0]))
