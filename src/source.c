@@ -1,6 +1,7 @@
 #include "source.h"
 
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -8,13 +9,23 @@ struct ArenaChunk {
     ArenaChunk *next;
     size_t length;
     size_t used;
-    max_align_t alignment;
-    unsigned char data[];
 };
+
+#if defined(_MSC_VER) && !defined(__clang__)
+/* MSVC C uses the Windows CRT's malloc alignment. */
+#ifdef _WIN64
+enum { ARENA_ALIGNMENT = 16 };
+#else
+enum { ARENA_ALIGNMENT = 8 };
+#endif
+#else
+enum { ARENA_ALIGNMENT = _Alignof(max_align_t) };
+#endif
 
 void *arena_alloc(Arena *arena, size_t size)
 {
-    const size_t alignment = _Alignof(max_align_t);
+    const size_t alignment = ARENA_ALIGNMENT;
+    const size_t header_size = (sizeof(ArenaChunk) + alignment - 1) / alignment * alignment;
     if (size > SIZE_MAX - alignment) {
         return NULL;
     }
@@ -22,10 +33,10 @@ void *arena_alloc(Arena *arena, size_t size)
     ArenaChunk *chunk = arena->head;
     if (!chunk || chunk->length - chunk->used < aligned) {
         size_t length = aligned > 4096 ? aligned : 4096;
-        if (length > SIZE_MAX - sizeof *chunk) {
+        if (length > SIZE_MAX - header_size) {
             return NULL;
         }
-        chunk = malloc(sizeof *chunk + length);
+        chunk = malloc(header_size + length);
         if (!chunk) {
             return NULL;
         }
@@ -34,7 +45,7 @@ void *arena_alloc(Arena *arena, size_t size)
         chunk->used = 0;
         arena->head = chunk;
     }
-    void *result = chunk->data + chunk->used;
+    void *result = (unsigned char *)chunk + header_size + chunk->used;
     chunk->used += aligned;
     memset(result, 0, size);
     return result;

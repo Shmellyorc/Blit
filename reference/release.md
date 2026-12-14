@@ -15,6 +15,9 @@ address and undefined-behavior checks in a GCC or Clang build. Use separate
 build directories for different profiles. On Linux the desktop and live-audio
 checks require Xvfb and a PulseAudio-compatible server respectively.
 
+MSVC builds require a compiler with C11 atomics support. The build enables
+`/experimental:c11atomics` for MSVC C sources. [Microsoft C conformance](https://learn.microsoft.com/en-us/cpp/overview/visual-cpp-language-conformance)
+
 Use `BLIT_REQUIRE_INTEROP_TESTS=ON` to require Python 3, Pillow with WebP
 support and the OpenSSL command at configuration time. The release workflow
 enables this option on every platform. The audio decoder test uses checked-in
