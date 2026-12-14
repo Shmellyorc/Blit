@@ -7,6 +7,7 @@
 #include "graphics.h"
 #include "image.h"
 #include "input.h"
+#include "particles.h"
 #include "platform.h"
 #include "pathfinding.h"
 #include "physics.h"
@@ -947,7 +948,7 @@ static const ParameterInfo particles_create_parameters[] = {
 };
 static const ParameterInfo particles_parameters[] = {GAME_PARAMETER("emitter", TYPE_PARTICLE_EMITTER)};
 static const ParameterInfo particles_shape_parameters[] = {
-    GAME_PARAMETER("emitter", TYPE_PARTICLE_EMITTER), GAME_PARAMETER("shape", TYPE_STRING), GAME_PARAMETER("area", TYPE_ANY),
+    GAME_PARAMETER("emitter", TYPE_PARTICLE_EMITTER), GAME_PARAMETER("shape", TYPE_PARTICLE_SHAPE), GAME_PARAMETER("area", TYPE_ANY),
 };
 static const ParameterInfo particles_rate_parameters[] = {
     GAME_PARAMETER("emitter", TYPE_PARTICLE_EMITTER), GAME_PARAMETER("rate", TYPE_FLOAT),
@@ -973,7 +974,8 @@ static const ParameterInfo particles_seconds_parameters[] = {
     GAME_PARAMETER("emitter", TYPE_PARTICLE_EMITTER), GAME_PARAMETER("seconds", TYPE_FLOAT),
 };
 static const ParameterInfo particles_style_parameters[] = {
-    GAME_PARAMETER("emitter", TYPE_PARTICLE_EMITTER), GAME_PARAMETER("primitive", TYPE_STRING), GAME_PARAMETER("size", TYPE_VEC2),
+    GAME_PARAMETER("emitter", TYPE_PARTICLE_EMITTER), GAME_PARAMETER("primitive", TYPE_PARTICLE_PRIMITIVE),
+    GAME_PARAMETER("size", TYPE_VEC2),
     GAME_PARAMETER("color", TYPE_COLOR), GAME_PARAMETER("blend", TYPE_BLEND_MODE),
 };
 static const ParameterInfo particles_sprites_parameters[] = {
@@ -984,7 +986,8 @@ static const ParameterInfo particles_curve_parameters[] = {
     GAME_PARAMETER("positions", TYPE_ARRAY),
 };
 static const ParameterInfo particles_collision_parameters[] = {
-    GAME_PARAMETER("emitter", TYPE_PARTICLE_EMITTER), GAME_PARAMETER("bounds", TYPE_ANY), GAME_PARAMETER("mode", TYPE_STRING),
+    GAME_PARAMETER("emitter", TYPE_PARTICLE_EMITTER), GAME_PARAMETER("bounds", TYPE_ANY),
+    GAME_PARAMETER("mode", TYPE_PARTICLE_COLLISION_MODE),
     GAME_PARAMETER("restitution", TYPE_FLOAT),
 };
 static const ParameterInfo particles_trail_parameters[] = {
@@ -1979,6 +1982,16 @@ const NativeEnum *native_enums(size_t *count)
     static const Text path_corners[PATH_CORNERS_COUNT] = {
         [PATH_CORNERS_STRICT] = TEXT("STRICT"), [PATH_CORNERS_ONE_OPEN] = TEXT("ONE_OPEN"), [PATH_CORNERS_ALLOW] = TEXT("ALLOW"),
     };
+    static const Text particle_shapes[PARTICLE_SHAPE_COUNT] = {
+        [PARTICLE_POINT] = TEXT("POINT"), [PARTICLE_RECT] = TEXT("RECT"),
+        [PARTICLE_CIRCLE] = TEXT("CIRCLE"), [PARTICLE_POLYGON] = TEXT("POLYGON"),
+    };
+    static const Text particle_primitives[PARTICLE_PRIMITIVE_COUNT] = {
+        [PARTICLE_VISUAL_RECT] = TEXT("RECT"), [PARTICLE_VISUAL_CIRCLE] = TEXT("CIRCLE"),
+    };
+    static const Text particle_collision_modes[PARTICLE_COLLISION_COUNT] = {
+        [PARTICLE_COLLISION_OFF] = TEXT("OFF"), [PARTICLE_COLLISION_BOUNCE] = TEXT("BOUNCE"), [PARTICLE_COLLISION_KILL] = TEXT("KILL"),
+    };
     static const NativeEnum constants[] = {
         {NATIVE_FS_OPEN, TEXT("mode"), TYPE_FILE_MODE, modes, FILE_MODE_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("platform"), TYPE_PLATFORM_ID, platforms, HOST_PLATFORM_COUNT},
@@ -2002,6 +2015,9 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_TILEMAP_CREATE, TEXT("projection"), TYPE_TILEMAP_PROJECTION, tilemap_projections, TILEMAP_PROJECTION_COUNT},
         {NATIVE_TILEMAP_CREATE, TEXT("format"), TYPE_TILEMAP_FORMAT, tilemap_formats, TILE_IMPORT_FORMAT_COUNT},
         {NATIVE_PATHFINDING_GRID, TEXT("corners"), TYPE_PATH_CORNERS, path_corners, PATH_CORNERS_COUNT},
+        {NATIVE_PARTICLES_CREATE, TEXT("shape_type"), TYPE_PARTICLE_SHAPE, particle_shapes, PARTICLE_SHAPE_COUNT},
+        {NATIVE_PARTICLES_CREATE, TEXT("primitive"), TYPE_PARTICLE_PRIMITIVE, particle_primitives, PARTICLE_PRIMITIVE_COUNT},
+        {NATIVE_PARTICLES_CREATE, TEXT("collision_mode"), TYPE_PARTICLE_COLLISION_MODE, particle_collision_modes, PARTICLE_COLLISION_COUNT},
     };
     *count = sizeof constants / sizeof *constants;
     return constants;

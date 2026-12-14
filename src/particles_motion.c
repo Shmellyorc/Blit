@@ -141,17 +141,3 @@ bool particle_collide_axis(ParticleAxis *axis, double minimum, double maximum, d
     }
     return true;
 }
-
-bool particles_collision_mode(Text name, ParticleCollisionMode *result)
-{
-    if (text_equal(name, text_from_cstr("off"))) {
-        *result = PARTICLE_COLLISION_OFF;
-    } else if (text_equal(name, text_from_cstr("bounce"))) {
-        *result = PARTICLE_COLLISION_BOUNCE;
-    } else if (text_equal(name, text_from_cstr("kill"))) {
-        *result = PARTICLE_COLLISION_KILL;
-    } else {
-        return false;
-    }
-    return true;
-}

@@ -96,7 +96,7 @@ fn enter()
     controls()
     physics.set_position(runner, vec2(36, 145))
     physics.add_capsule(runner, vec2(0, -5), vec2(0, 5), 4)
-    particles.style(sparks, "circle", size = vec2(2, 2), color = #ffcb77)
+    particles.style(sparks, particles.primitive.CIRCLE, size = vec2(2, 2), color = #ffcb77)
     particles.motion(sparks, lifetime = vec2(0.18, 0.48), speed = vec2(28, 75),
         direction = -90, spread = 115, acceleration = vec2(0, 125))
     sizes := [1.4, 0.0]

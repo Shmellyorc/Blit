@@ -92,6 +92,14 @@ Pass a `tilemap.projection` value to `tilemap.create`, such as
 `tilemap.format.AUTO` for automatic detection. Use a `pathfinding.corners`
 member such as `pathfinding.corners.ONE_OPEN` when creating a path grid.
 
+## Particle enum options
+
+Use `particles.shape_type` for emission and `particles.primitive` for
+drawing. For example, call `particles.shape(emitter, particles.shape_type.CIRCLE, 8)`
+to emit over a circle and `particles.style(emitter, particles.primitive.CIRCLE)`
+to draw circles. Pass a `particles.collision_mode` member when overriding
+the default collision behavior.
+
 ```blit
 import window
 

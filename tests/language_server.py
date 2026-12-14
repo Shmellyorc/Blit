@@ -446,6 +446,26 @@ grid := pathfinding.grid(16, 12, corners = pathfinding.corners.STRICT)
         choices = client.query("textDocument/completion", choose(source_uri, unfinished, 4, f"{group}.", True))
         assert {item["label"] for item in choices} == expected, choices
 
+    emitter = """import particles
+cloud := particles.create()
+particles.style(cloud, primitive = particles.primitive.CIRCLE)
+"""
+    assert replace(emitter, version + 37) == []
+    signature = client.query("textDocument/signatureHelp", choose(source_uri, emitter, 2, "primitive ="))
+    assert "primitive : particle_primitive" in signature["signatures"][0]["label"], signature
+    [diagnostic] = replace(emitter.replace("particles.primitive.CIRCLE", "particles.shape_type.CIRCLE"), version + 38)
+    assert diagnostic["message"] == "expected particle_primitive, got particle_shape", diagnostic
+    for index, (group, expected) in enumerate((
+        ("shape_type", {"POINT", "RECT", "CIRCLE", "POLYGON"}),
+        ("primitive", {"RECT", "CIRCLE"}),
+        ("collision_mode", {"OFF", "BOUNCE", "KILL"}),
+    )):
+        unfinished = emitter + f"particles.{group}.\n"
+        replace(unfinished, version + 39 + index)
+        choices = client.query("textDocument/completion",
+                               choose(source_uri, unfinished, 3, f"particles.{group}.", True))
+        assert {item["label"] for item in choices} == expected, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

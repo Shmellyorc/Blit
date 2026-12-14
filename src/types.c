@@ -39,6 +39,8 @@ static const char *const builtin_names[] = {
     [TYPE_ANIMATION_DIRECTION] = "animation_direction", [TYPE_EASING_CURVE] = "easing_curve", [TYPE_TWEEN_STATE] = "tween_state",
     [TYPE_TILEMAP_PROJECTION] = "tilemap_projection", [TYPE_TILEMAP_FORMAT] = "tilemap_format",
     [TYPE_PATH_CORNERS] = "path_corners",
+    [TYPE_PARTICLE_SHAPE] = "particle_shape", [TYPE_PARTICLE_PRIMITIVE] = "particle_primitive",
+    [TYPE_PARTICLE_COLLISION_MODE] = "particle_collision_mode",
 };
 
 #define TYPE_ID_STRIDE UINT32_C(16777216)

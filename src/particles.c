@@ -507,18 +507,6 @@ const char *particles_tick(ParticleSystem *system, const GameClock *clock)
     return NULL;
 }
 
-bool particles_primitive(Text name, ParticlePrimitive *result)
-{
-    if (text_equal(name, text_from_cstr("rect"))) {
-        *result = PARTICLE_VISUAL_RECT;
-    } else if (text_equal(name, text_from_cstr("circle"))) {
-        *result = PARTICLE_VISUAL_CIRCLE;
-    } else {
-        return false;
-    }
-    return true;
-}
-
 ParticleStyle particles_style(const ParticleEmitter *emitter)
 {
     return emitter->style;

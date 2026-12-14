@@ -109,22 +109,6 @@ static const char *triangulate(const Vec2 *polygon, size_t length, EmissionShape
     return NULL;
 }
 
-bool particles_shape(Text name, ParticleShape *result)
-{
-    if (text_equal(name, text_from_cstr("point"))) {
-        *result = PARTICLE_POINT;
-    } else if (text_equal(name, text_from_cstr("rect"))) {
-        *result = PARTICLE_RECT;
-    } else if (text_equal(name, text_from_cstr("circle"))) {
-        *result = PARTICLE_CIRCLE;
-    } else if (text_equal(name, text_from_cstr("polygon"))) {
-        *result = PARTICLE_POLYGON;
-    } else {
-        return false;
-    }
-    return true;
-}
-
 const char *particle_shape_create(ParticleShape shape, Rect rectangle, double radius, const Vec2 *polygon,
                                    size_t count, EmissionShape *result)
 {

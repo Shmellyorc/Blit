@@ -92,7 +92,8 @@ scene.clear()
     assert reproduced.stdout == baseline.stdout and not reproduced.stderr, reproduced
 
     for filename in ("foundation", "closures", "coroutines", "packed_records", "signals",
-                     "convert", "switch", "defaults", "factories", "value_display", "easing", "tween", "pathfinding"):
+                     "convert", "switch", "defaults", "factories", "value_display", "easing", "tween", "pathfinding",
+                     "particles"):
         entry = PROJECT / ("examples" if filename == "foundation" else "tests/scripts") / f"{filename}.bl"
         local = assetless / f"{filename}.blc"
         command(EMITTER, entry, local)

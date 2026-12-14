@@ -5775,16 +5775,14 @@ static bool particles_failure(Vm *vm, const Frame *frame, NativeId operation, co
 
 static bool native_particles_shape(Vm *vm, const Frame *frame, ParticleEmitter *emitter, const Slot *args)
 {
-    ParticleShape shape;
+    ParticleShape shape = (ParticleShape)args[1].value.as.enumeration.integer;
     const char *failure = NULL;
     Rect rectangle = {0};
     double radius = 0;
     Vec2 polygon[PARTICLE_POLYGON_LIMIT];
     size_t count = 0;
     Value area = args[2].bound ? args[2].value : (Value){.kind = VALUE_NIL};
-    if (!particles_shape(value_string_text(args[1].value), &shape)) {
-        failure = "shape must be point, rect, circle or polygon";
-    } else if (shape == PARTICLE_RECT) {
+    if (shape == PARTICLE_RECT) {
         if (area.kind != VALUE_RECT) {
             failure = "rect emission needs a rectangle";
         } else {
@@ -5849,8 +5847,8 @@ static const char *native_particles_motion(ParticleEmitter *emitter, const Slot 
 static const char *native_particles_style(ParticleEmitter *emitter, const Slot *args)
 {
     ParticleStyle style = particles_style(emitter);
-    if (args[1].bound && !particles_primitive(value_string_text(args[1].value), &style.primitive)) {
-        return "primitive must be rect or circle";
+    if (args[1].bound) {
+        style.primitive = (ParticlePrimitive)args[1].value.as.enumeration.integer;
     }
     if (args[2].bound) {
         style.size = args[2].value.as.vec2;
@@ -5967,8 +5965,8 @@ static const char *native_particles_collision(ParticleEmitter *emitter, const Sl
     Value bounds = args[1].bound ? args[1].value : (Value){.kind = VALUE_NIL};
     ParticleCollision collision = {.mode = bounds.kind == VALUE_NIL ? PARTICLE_COLLISION_OFF : PARTICLE_COLLISION_BOUNCE,
                                    .restitution = args[3].bound ? args[3].value.as.decimal : 1};
-    if (args[2].bound && !particles_collision_mode(value_string_text(args[2].value), &collision.mode)) {
-        return "collision mode must be off, bounce or kill";
+    if (args[2].bound) {
+        collision.mode = (ParticleCollisionMode)args[2].value.as.enumeration.integer;
     }
     if (bounds.kind == VALUE_RECT) {
         collision.bounds = bounds.as.rect;

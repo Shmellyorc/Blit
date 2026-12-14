@@ -17,6 +17,12 @@ typedef enum { PARTICLE_POINT, PARTICLE_RECT, PARTICLE_CIRCLE, PARTICLE_POLYGON 
 typedef enum { PARTICLE_VISUAL_RECT, PARTICLE_VISUAL_CIRCLE } ParticlePrimitive;
 typedef enum { PARTICLE_COLLISION_OFF, PARTICLE_COLLISION_BOUNCE, PARTICLE_COLLISION_KILL } ParticleCollisionMode;
 
+enum {
+    PARTICLE_SHAPE_COUNT = PARTICLE_POLYGON + 1,
+    PARTICLE_PRIMITIVE_COUNT = PARTICLE_VISUAL_CIRCLE + 1,
+    PARTICLE_COLLISION_COUNT = PARTICLE_COLLISION_KILL + 1,
+};
+
 typedef struct {
     Rect bounds;
     double restitution;
@@ -63,7 +69,6 @@ typedef struct {
 
 enum { PARTICLE_POLYGON_LIMIT = 128, PARTICLE_VISUAL_LIMIT = 256, PARTICLE_CURVE_LIMIT = 64 };
 
-bool particles_shape(Text name, ParticleShape *result);
 const char *particles_create(ParticleSystem *system, int64_t capacity, Vec2 position, uint64_t seed,
                               bool automatic, bool unscaled, bool local, const GameClock *clock, ParticleEmitter **result);
 void particles_destroy(ParticleEmitter *emitter);
@@ -86,14 +91,12 @@ bool particles_peek(const ParticleEmitter *emitter, int64_t index, ParticleState
 const char *particles_update(ParticleEmitter *emitter, double seconds);
 const char *particles_sync(ParticleEmitter *emitter, const GameClock *clock);
 const char *particles_tick(ParticleSystem *system, const GameClock *clock);
-bool particles_primitive(Text name, ParticlePrimitive *result);
 ParticleStyle particles_style(const ParticleEmitter *emitter);
 const char *particles_set_style(ParticleEmitter *emitter, ParticleStyle style);
 const char *particles_set_visuals(ParticleEmitter *emitter, const ParticleVisualSpec *sources, size_t count);
 const char *particles_set_curve(ParticleEmitter *emitter, const ParticleStop *stops, size_t count);
 const char *particles_draw(ParticleEmitter *emitter, Graphics *graphics, const CameraTransform *camera);
 size_t particles_drawn(const ParticleEmitter *emitter);
-bool particles_collision_mode(Text name, ParticleCollisionMode *result);
 const char *particles_set_collision(ParticleEmitter *emitter, ParticleCollision collision);
 const char *particles_set_trail(ParticleEmitter *emitter, int64_t samples, double interval, double width);
 
