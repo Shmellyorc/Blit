@@ -1,0 +1,45 @@
+name: Blit editor extension
+
+on:
+  pull_request:
+    paths:
+      - 'editors/vscode/**'
+      - 'tools/ci/check_vsix.py'
+      - '.github/workflows/editor-extension.yml'
+      - 'LICENSE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package VS Code extension
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Build the VSIX
+        run: |
+          stage="$RUNNER_TEMP/blit-extension"
+          mkdir -p "$stage"
+          cp -R editors/vscode/. "$stage"
+          cp LICENSE "$stage/LICENSE"
+          cd "$stage"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm exec --ignore-scripts --yes --package @vscode/vsce@3.7.1 -- \
+            vsce package --allow-missing-repository --out "$GITHUB_WORKSPACE/blit-vscode.vsix"
+      - name: Verify the extension archive
+        run: |
+          python3 -B tools/ci/check_vsix.py blit-vscode.vsix
+          sha256sum blit-vscode.vsix > SHA256SUMS
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: blit-vscode-extension
+          path: |
+            blit-vscode.vsix
+            SHA256SUMS
+          if-no-files-found: error

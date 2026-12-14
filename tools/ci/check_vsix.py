@@ -1,0 +1,46 @@
+"""Verify the Blit extension archive against the checked-in sources and lockfile."""
+
+import json
+from pathlib import Path, PurePosixPath
+import sys
+import zipfile
+
+
+def verify(path):
+    root = Path(__file__).resolve().parents[2]
+    extension = root / "editors/vscode"
+    manifest = json.loads((extension / "package.json").read_text(encoding="utf-8"))
+    packages = json.loads((extension / "package-lock.json").read_text(encoding="utf-8"))["packages"]
+    with zipfile.ZipFile(path) as archive:
+        if archive.testzip() is not None:
+            raise ValueError("Invalid VSIX member checksum")
+        members = archive.namelist()
+        names = set(members)
+        if len(names) != len(members):
+            raise ValueError("Duplicate VSIX member")
+        for name in names:
+            relative = PurePosixPath(name)
+            if relative.is_absolute() or ".." in relative.parts or "\\" in name:
+                raise ValueError(f"Invalid VSIX member path {name}")
+        for name in ("extension.vsixmanifest", "[Content_Types].xml"):
+            archive.getinfo(name)
+        for name in ("package.json", "extension.js", "language-configuration.json", "syntaxes/blit.tmLanguage.json"):
+            if archive.read(f"extension/{name}") != (extension / name).read_bytes():
+                raise ValueError(f"VSIX file differs from the source: {name}")
+        if archive.read("extension/LICENSE.txt") != (root / "LICENSE").read_bytes():
+            raise ValueError("VSIX license differs from the project license")
+        for directory, locked in packages.items():
+            if not directory or locked.get("dev"):
+                continue
+            prefix = f"extension/{directory}/"
+            dependency = json.loads(archive.read(f"{prefix}package.json"))
+            if dependency["version"] != locked["version"]:
+                raise ValueError(f"VSIX dependency version differs from the lockfile: {directory}")
+            if not any(name.startswith(prefix) and name[len(prefix):].lower().split(".")[0] in
+                       ("license", "licence", "copying") for name in names):
+                raise ValueError(f"VSIX dependency license is missing: {directory}")
+    print(f"Verified {manifest['publisher']}.{manifest['name']} {manifest['version']} and its dependency licenses")
+
+
+if __name__ == "__main__":
+    verify(Path(sys.argv[1]))

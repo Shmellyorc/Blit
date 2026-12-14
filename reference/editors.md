@@ -6,8 +6,11 @@ The editor integration sources are installed in `share/blit/editors`.
 
 ## VS Code and VSCodium
 
-Build the extension from `share/blit/editors/vscode` in a writable SDK staging
-directory. Node.js 22 or newer is required for packaging.
+Download `blit-vscode.vsix` from the `blit-vscode-extension` artifact in the
+editor extension workflow. The artifact also contains a SHA-256 manifest.
+
+To build the extension yourself, use `share/blit/editors/vscode` in a writable
+SDK staging directory. Node.js 22 or newer is required for packaging.
 
 ```sh
 npm ci --ignore-scripts
