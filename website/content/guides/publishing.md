@@ -1,0 +1,174 @@
+## Compiled programs
+
+### Pass a level name to a game
+
+Save this as `main.bl`. With no arguments it prints `tutorial`. With one argument it prints the level you chose.
+
+```blit
+import system
+
+args := system.arguments()
+if count(args) > 0 then
+    print(args[0])
+else
+    print("tutorial")
+end
+free(args)
+```
+
+### Compare source and compiled output
+
+Run the first command from your project. If you have a trusted standalone `game.blc` built from the same script, run the second command too. Both should print `canyon`.
+
+```sh
+blit main.bl -- canyon
+blit-player --bytecode game.blc -- canyon
+```
+
+## Build a game
+
+### Package a starter project
+
+Start in an empty working directory with the SDK on your path. The last command prints the location of the game. Keep all the files in its output folder together.
+
+```sh
+blit new Orbit
+cd Orbit
+blit --check main.bl
+blit build --backend vm
+```
+
+### Choose a build
+
+The following are alternatives. For `windows-demo`, use the profile below and install the Windows runtime bundle first.
+
+## Build a game / Publishing profiles
+
+### Limit a demo to one level
+
+In a separate project, save this as `main.bl`. Use the manifest below as `publish.json`. Launch the demo build to see `1` and the full build to see `8`.
+
+```blit
+import system
+
+levels := 8
+if system.has_feature("demo") then
+    levels = 1
+end
+print(levels)
+```
+
+## Build a game / Root publishing settings
+
+### Start with one entry
+
+Save this minimal `publish.json` next to `main.bl`. Run `blit build` from that folder to package the host target.
+
+```json publish.json
+{
+  "name": "Orbit",
+  "id": "com.example.orbit",
+  "version": "1.0.0",
+  "entry": "main.bl"
+}
+```
+
+## Runtime targets / Linux
+
+Run from the project folder with the matching Linux runtime installed. Use `linux-arm64` for an ARM64 build.
+
+```sh
+blit build --target linux-x64
+```
+
+## Runtime targets / Windows
+
+With the x64 Windows bundle installed, generate the executable from the same project.
+
+```sh
+blit build --target windows-x64
+```
+
+## Runtime targets / macOS
+
+Use the universal runtime bundle to package both supported architectures in one app.
+
+```sh
+blit build --target macos-universal
+```
+
+## Build an expansion
+
+### Package a bonus level
+
+Extract the [bonus level project](/source/expansion.zip). From the extracted project root, enter the pack folder and build its contents.
+
+```sh
+cd bonus
+blit build --xpack
+```
+
+### Verify the destination
+
+Copy the file at the printed path beside this script as `bonus.xpack`. Check the game's ID and the pack's ID before mounting anything.
+
+```blit
+import xpack
+
+pack := xpack.inspect("bonus.xpack")
+print("For game", pack.game)
+print("Pack ID", pack.id)
+free(pack)
+```
+
+### Write your own manifest
+
+## Build an expansion / Start a scene from a trusted pack
+
+Return to the original bonus project. Add this file as `bonus/scenes/level.bl`. Run `blit build --xpack` inside `bonus` again. Copy the rebuilt pack to the host project as `expansion.xpack`.
+
+```blit level.bl
+fn enter()
+    print("Bonus level")
+end
+```
+
+In a new host project, save this as `publish.json` so the host ID matches the one in the bonus pack.
+
+```json publish.json
+{
+  "id": "org.blit.demo",
+  "version": "1.0.0"
+}
+```
+
+Save the following beside the pack as `main.bl`. Run `blit main.bl`. Flushing the scene queue should print `Bonus level`. Only enable scripts for packs you trust.
+
+## Optional Steamworks bridge
+
+### Check startup
+
+Save this as `main.bl`. It prints the initialization error if the bridge or service is unavailable, so you can diagnose a local setup.
+
+```blit
+import steam
+
+try
+    steam.init()
+    steam.poll()
+    print("Steam ready")
+catch reason
+    print(reason)
+end
+steam.shutdown()
+```
+
+### Select a local bridge
+
+On Linux, replace the path with your own trusted build. This override lasts for one launch.
+
+```sh
+BLIT_STEAM_BRIDGE=/path/to/blit-steam.so blit main.bl
+```
+
+### Compile the bridge

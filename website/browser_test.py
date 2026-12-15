@@ -1,0 +1,202 @@
+"""Exercise the served production output. Bind a private local port for each run."""
+
+import os
+import tempfile
+from base64 import b64encode
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
+
+from playwright.sync_api import sync_playwright
+
+from ui import DOC, LIB, OUT, slug
+
+
+class Site(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+def hero_typography(page):
+    return page.locator("header .brand, header > nav a, .hero .slash, .hero .intro, .hero .btn").evaluate_all(
+        """elements => elements.map(el => {
+            const style = getComputedStyle(el);
+            const rect = el.getBoundingClientRect();
+            const position = el.closest("header") ? [rect.x, rect.y] : [];
+            return [style.fontSize, style.fontWeight, style.lineHeight, ...position];
+        })"""
+    )
+
+
+def artwork_sample(page, clip):
+    # Compare downsampled pixels to allow for subpixel rasterization differences.
+    data = b64encode(page.screenshot(clip=clip)).decode("ascii")
+    return page.evaluate("""async data => {
+        const img = new Image();
+        img.src = "data:image/png;base64," + data;
+        await img.decode();
+        const ctx = document.createElement("canvas").getContext("2d");
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(img, 0, 0, 32, 32);
+        return Array.from(ctx.getImageData(0, 0, 32, 32).data);
+    }""", data)
+
+
+def check_artwork(page, selector, width):
+    section = page.locator(selector)
+    image = section.locator(".art")
+    image.evaluate("img => img.decode()")
+    image.scroll_into_view_if_needed()
+    box = image.bounding_box()
+    # Compare the illustration away from text and interactive controls.
+    clip = {
+        "x": box["x"] + box["width"] * 0.5,
+        "y": box["y"] + box["height"] * 0.12,
+        "width": box["width"] * 0.4,
+        "height": box["height"] * 0.76,
+    }
+    context = (width, page.url, selector)
+    page.mouse.move(1, 1)
+    idle = artwork_sample(page, clip)
+    assert max(idle[2::4]) > 100, (*context, "missing bright artwork at rest")
+    for button in section.locator(".actions .btn").all():
+        button.hover()
+        for state in ("during hover", "after hover"):
+            if state == "after hover":
+                page.mouse.move(1, 1)
+            sample = artwork_sample(page, clip)
+            delta = sum(abs(a - b) for a, b in zip(idle, sample)) / len(idle)
+            assert delta < 1, (*context, state, delta)
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Site, directory=OUT))
+Thread(target=server.serve_forever, daemon=True).start()
+origin = "http://127.0.0.1:" + str(server.server_port)
+cases = [
+    "/",
+    "/why-blit/",
+    "/docs/",
+    "/stdlib/",
+    "/examples/",
+    "/downloads/",
+    "/showcase/",
+    "/partners/",
+    LIB + "math/",
+    DOC + "graphics/window-and-drawing-surface/",
+    "/examples/platformer/",
+    "/performance/",
+    "/contributing/",
+]
+out = Path(os.getenv("CAPTURES") or tempfile.mkdtemp())
+out.mkdir(exist_ok=True, parents=True)
+failures = []
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+    ctx = browser.new_context(permissions=["clipboard-read", "clipboard-write"])
+    page = ctx.new_page()
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    page.on(
+        "response", lambda response: failures.append(response.url) if response.status >= 400 else None
+    )
+    page.add_init_script("""window.metrics={cls:0,lcp:0}
+        new PerformanceObserver(l=>l.getEntries().forEach(e=>{if(!e.hadRecentInput)metrics.cls+=e.value})).observe({type:'layout-shift',buffered:true})
+        new PerformanceObserver(l=>l.getEntries().forEach(e=>metrics.lcp=e.startTime)).observe({type:'largest-contentful-paint',buffered:true})""")
+    for width, height in [(2088, 1416), (1024, 900), (390, 900)]:
+        page.set_viewport_size({"width": width, "height": height})
+        for route in cases[:7]:
+            page.goto(origin + route)
+            page.evaluate("document.fonts.ready")
+            check_artwork(page, ".hero, .banner", width)
+            if route == "/":
+                check_artwork(page, ".outro", width)
+    for width in [1608, 1440, 1024, 820, 768, 390, 320]:
+        page.set_viewport_size({"width": width, "height": 900})
+        for route in cases:
+            page.goto(origin + route)
+            page.evaluate("document.fonts.ready")
+            if route == "/":
+                home_type = hero_typography(page)
+            elif route == "/why-blit/":
+                assert hero_typography(page) == home_type, (width, "Home and Why Blit typography")
+            overflow = page.evaluate("document.documentElement.scrollWidth-innerWidth")
+            if overflow > 0:
+                failures.append((width, route, "overflow", overflow))
+            if route == "/downloads/":
+                page.locator(".versions summary").click()
+                assert page.locator(".versions div").evaluate("""menu => {
+                    const bounds = menu.getBoundingClientRect();
+                    return bounds.left >= 0 && bounds.right <= innerWidth &&
+                        menu.scrollWidth <= menu.clientWidth &&
+                        [...menu.querySelectorAll('a')].every(a => a.scrollWidth <= a.clientWidth);
+                }"""), (width, "version menu overflow")
+                page.keyboard.press("Escape")
+            if width in [1440, 390]:
+                if route in cases[:6]:
+                    page.wait_for_timeout(110)
+                    print(width, route, page.evaluate("metrics"), flush=True)
+                    page.screenshot(path=out / f"{width}-{slug(route) or 'home'}.png", full_page=True)
+                if os.getenv("AXE") and route in cases[:10]:
+                    page.add_script_tag(path=os.environ["AXE"])
+                    errors = page.evaluate(
+                        """async () => (await axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}})).violations.map(v=>[v.id,v.nodes[0].target,v.nodes[0].failureSummary])"""
+                    )
+                    if errors:
+                        print(width, route, errors, flush=True)
+                        failures.append((width, route, "accessibility"))
+    page.goto(origin + "/")
+    page.locator(".mobile summary").click()
+    page.locator('.mobile a[href="/docs/"]').click()
+    page.locator(".contents > summary").click()
+    page.locator("summary").filter(has_text="Language").first.click()
+    page.get_by_role("link", name="Programs and bindings", exact=True).first.click()
+    page.locator(".contents > summary").click()
+    assert page.locator(".contents .selected").is_visible()
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto(origin + "/docs/")
+    page.locator(".copy").first.click()
+    assert "window.create" in page.evaluate("navigator.clipboard.readText()")
+    page.locator(".versions summary").click()
+    page.locator(".versions a").first.click()
+    page.wait_for_url(origin + DOC, wait_until="load")
+    for term, want in [
+        ("math.clamp", LIB + "math/#clamp"),
+        ("array sort", LIB + "array/#sort"),
+        ("free memory", LIB + "core/#free"),
+        ("load a map", LIB + "tilemap/#load"),
+        ("mode 7", LIB + "blit/#mode7"),
+        ("publishing profiles", DOC + "publishing/build-a-game/#publishing-profiles"),
+        ("BL5001", DOC + "tools/diagnostics/#bl5001"),
+    ]:
+        page.keyboard.press("/")
+        page.locator("dialog input").fill(term)
+        page.locator(".results a").first.wait_for()
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+        page.wait_for_url(origin + want)
+        page.goto(origin + "/docs/")
+    basic = browser.new_page(java_script_enabled=False)
+    basic.goto(origin + "/")
+    basic.get_by_role("link", name="Get Started", exact=True).click()
+    assert basic.locator(".chapter").is_visible()
+    basic.locator(".contents > summary").click()
+    basic.locator(".contents summary").filter(has_text="Graphics").first.click()
+    basic.locator(".contents a").filter(has_text="Canvases").first.click()
+    assert basic.url.endswith("graphics/canvases/")
+    # A cold mobile load must start with the same rail geometry before and after JS.
+    for tab in (page, basic):
+        tab.set_viewport_size({"width": 390, "height": 900})
+    for route in ("/docs/", "/stdlib/"):
+        offsets = []
+        for tab in (basic, page):
+            tab.goto(origin + route)
+            tab.evaluate("document.fonts.ready")
+            assert tab.locator(".manual > details[open]").count() == 0
+            offsets.append(tab.locator(".chapter").bounding_box()["y"])
+            tab.locator(".onpage > summary").click()
+            assert tab.locator(".onpage nav").is_visible()
+        assert abs(offsets[0] - offsets[1]) < 1, (route, offsets)
+    browser.close()
+server.shutdown()
+print("Browser checks", failures or "passed")
+assert not failures

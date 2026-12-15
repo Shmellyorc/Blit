@@ -1,0 +1,754 @@
+## Window and drawing surface
+
+### Draw the first frame
+
+Run this as `main.bl`. Blit clears the surface and draws the marker each frame until you close the window.
+
+```blit
+import window
+import draw
+
+window.create(320, 180, "Marker")
+
+fn draw()
+    draw.clear(#101113)
+    draw.circle(vec2(160, 90), 12, #ff6237)
+end
+```
+
+### Scale pixel art
+
+The window is twice the width and height of the logical surface. Draw using the smaller coordinate system.
+
+```blit
+import window
+import draw
+
+window.create(640, 360, "Pixel art", 320, 180)
+fn draw()
+    draw.clear(#101113)
+    draw.rect(rect(0, 0, 16, 16), #1488ff)
+end
+```
+
+## Window and drawing surface / Window modes
+
+### Check the current mode
+
+Request a regular window, check the result, then close it.
+
+```blit
+import window
+
+window.create(320, 180, "Modes")
+ok := window.set_mode(window.mode.WINDOWED)
+print(ok, window.get_mode())
+window.close()
+```
+
+## Window and drawing surface / Window events and close requests
+
+### Watch for resizes
+
+Drag a window edge to print the new size. Release each event batch before polling again.
+
+```blit
+import window
+
+window.create(320, 180, "Resize me")
+for window.poll() then
+    events := window.events()
+    for event in events then
+        if event.kind == window.event_kind.RESIZED then
+            print(event.size)
+        end
+    end
+    free(events)
+    window.present()
+end
+```
+
+## Monitors
+
+### Find the primary display
+
+Handle a missing primary monitor before asking for its size.
+
+```blit
+import monitor
+
+id := monitor.primary()
+if id != nil then print(monitor.size(id)) end
+```
+
+### List available screens
+
+Use the IDs returned by the system. The array belongs to the caller.
+
+```blit
+import monitor
+
+ids := monitor.list()
+for id in ids then
+    print(monitor.name(id), monitor.scale(id))
+end
+free(ids)
+```
+
+## Monitors / Monitor events
+
+### Refresh the display list
+
+Poll once and print the number of pending changes. An unchanged desktop can return zero.
+
+```blit
+import monitor
+
+monitor.poll()
+changes := monitor.events()
+print(count(changes))
+free(changes)
+```
+
+## Canvases
+
+### Resize a surface
+
+Resizing clears the old contents. Query the new size before redrawing.
+
+```blit
+import canvas
+
+layer := canvas.create(64, 64)
+canvas.resize(layer, 128, 64)
+print(canvas.size(layer))
+free(layer)
+```
+
+### Draw a badge once
+
+Restore the window target before sampling the badge. Each frame reuses the same offscreen drawing.
+
+```blit
+import window
+import draw
+import canvas
+
+window.create(320, 180, "Badge")
+badge := canvas.create(32, 32)
+draw.target(badge)
+draw.circle(vec2(16, 16), 13, #ff6237)
+draw.target(nil)
+
+fn draw()
+    draw.clear(#101113)
+    draw.blit(badge, vec2(30, 20))
+    draw.blit(badge, vec2(90, 20))
+end
+
+fn exit()
+    free(badge)
+end
+```
+
+### Read a pixel back
+
+Take a CPU snapshot of the blue surface. Release the snapshot and the original separately.
+
+```blit
+import canvas
+import draw
+import image
+
+layer := canvas.create(8, 8)
+draw.target(layer)
+draw.clear(#1488ff)
+draw.target(nil)
+copy_out := canvas.to_image(layer)
+print(image.get_pixel(copy_out, 0, 0))
+free(copy_out)
+free(layer)
+```
+
+## Cameras
+
+### Center the player
+
+A world point at the camera position maps to the middle of the view.
+
+```blit
+import camera
+
+player := vec2(400, 300)
+view := camera.create(player)
+size := vec2(320, 180)
+print(camera.world_to_screen(view, player, size))
+free(view)
+```
+
+### Convert a click to world space
+
+At double zoom, moving 20 screen pixels right moves 10 world units right.
+
+```blit
+import camera
+
+view := camera.create(vec2(0, 0), zoom = 2)
+size := vec2(320, 180)
+click := vec2(180, 90)
+print(camera.screen_to_world(view, click, size))
+free(view)
+```
+
+### Keep the HUD still
+
+Reset the camera before drawing the label. Change the camera position to move the dot independently.
+
+```blit
+import window
+import draw
+import camera
+
+window.create(320, 180, "HUD")
+view := camera.create(vec2(40, 0))
+
+fn draw()
+    draw.clear(#101113)
+    draw.camera(view)
+    draw.circle(vec2(40, 0), 8, #ff6237)
+    draw.camera(nil)
+    draw.text("Score 10", vec2(8, 8))
+end
+
+fn exit()
+    free(view)
+end
+```
+
+## Clips and masks
+
+### Crop a health bar
+
+The clip limits the long rectangle to 90 visible pixels. Pop it before drawing the border.
+
+```blit
+import window
+import draw
+import blit
+
+window.create(320, 180, "Health")
+
+fn draw()
+    draw.clear(#101113)
+    bar := rect(20, 20, 150, 16)
+    blit.push_rect(rect(20, 20, 90, 16))
+    draw.rect(bar, #ff6237)
+    blit.pop_clip()
+    draw.rect(bar, #ffffff, filled = false)
+end
+```
+
+### Feather a circular edge
+
+Increase the feather width to soften the edge of the blue disc.
+
+```blit
+import window
+import draw
+import blit
+
+window.create(320, 180, "Spotlight")
+
+fn draw()
+    draw.clear(#101113)
+    blit.push_circle(vec2(160, 90), 64, feather = 8)
+    draw.rect(rect(0, 0, 320, 180), #1488ff)
+    blit.pop_clip()
+end
+```
+
+### Use an image as a mask
+
+Only the opaque left half of the mask reveals the orange rectangle.
+
+```blit
+import window
+import draw
+import blit
+import image
+
+window.create(320, 180, "Mask")
+mask := image.create(2, 1, #00000000)
+image.set_pixel(mask, 0, 0, #ffffff)
+
+fn draw()
+    draw.clear(#101113)
+    blit.push_mask(mask, vec2(60, 40), scale = vec2(100, 100))
+    draw.rect(rect(60, 40, 200, 100), #ff6237)
+    blit.pop_clip()
+end
+
+fn exit()
+    free(mask)
+end
+```
+
+## Palette operations
+
+### Count distinct colors
+
+One changed pixel gives this otherwise solid image two colors.
+
+```blit
+import image
+import blit
+
+tile := image.create(4, 4, #1488ff)
+image.set_pixel(tile, 0, 0, #ffffff)
+colors := blit.palette(tile)
+print(count(colors))
+free(colors)
+free(tile)
+```
+
+### Recolor one team
+
+Replacement returns a new image. The pixel in the original stays blue.
+
+```blit
+import image
+import blit
+
+blue := image.create(8, 8, #1488ff)
+red := blit.palette_replace(blue, #1488ff, #ff6237)
+print(image.get_pixel(red, 0, 0))
+free(red)
+free(blue)
+```
+
+### Fade a palette
+
+Sample the midpoint between black and white. All three arrays have independent lifetimes.
+
+```blit
+import blit
+
+night := [#000000]
+day := [#ffffff]
+dawn := blit.palette_lerp(night, day, 0.5)
+print(dawn[0])
+free(dawn)
+free(day)
+free(night)
+```
+
+## Blend modes
+
+### Add colored light
+
+Red and blue overlap to produce magenta. Restore alpha blending for later draws.
+
+```blit
+import window
+import draw
+import blit
+
+window.create(320, 180, "Light")
+
+fn draw()
+    draw.clear(#101113)
+    blit.blend(blit.blend_mode.ADD)
+    draw.circle(vec2(120, 90), 55, #ff0000)
+    draw.circle(vec2(190, 90), 55, #0000ff)
+    blit.blend(blit.blend_mode.ALPHA)
+end
+```
+
+### Darken a region
+
+Multiply a gray rectangle over a bright circle to shade its right half.
+
+```blit
+import window
+import draw
+import blit
+
+window.create(320, 180, "Shade")
+
+fn draw()
+    draw.clear(#101113)
+    draw.circle(vec2(160, 90), 64, #1488ff)
+    blit.blend(blit.blend_mode.MULTIPLY)
+    draw.rect(rect(160, 0, 160, 180), #777777)
+    blit.blend(blit.blend_mode.ALPHA)
+end
+```
+
+### Tint with alpha
+
+The final two hex digits set opacity. The translucent blue circle lets the orange show through.
+
+```blit
+import window
+import draw
+import blit
+
+window.create(320, 180, "Tint")
+
+fn draw()
+    draw.clear(#101113)
+    blit.blend(blit.blend_mode.ALPHA)
+    draw.circle(vec2(120, 90), 55, #ff6237)
+    draw.circle(vec2(190, 90), 55, #1488ff80)
+end
+```
+
+## Texture mapping
+
+### Repeat a stripe
+
+The two source pixels become alternating eight-pixel stripes across the panel.
+
+```blit
+import window
+import draw
+import image
+import blit
+
+window.create(320, 180, "Repeat")
+tile := image.create(2, 1, #1488ff)
+image.set_pixel(tile, 0, 0, #ffe9c8)
+
+fn draw()
+    draw.clear(#101113)
+    panel := rect(20, 20, 280, 140)
+    blit.repeat(tile, panel, scale = vec2(8, 8))
+end
+
+fn exit()
+    free(tile)
+end
+```
+
+### Bend a pattern
+
+Vary the phase to shift the wave. The source is a row of alternating pixels.
+
+```blit
+import window
+import draw
+import image
+import blit
+
+window.create(320, 180, "Wave")
+tile := image.create(16, 1, #ff6237)
+for i in 0..16 step 2 then
+    image.set_pixel(tile, i, 0, #ffe9c8)
+end
+
+fn draw()
+    draw.clear(#101113)
+    area := rect(20, 20, 280, 140)
+    blit.wave(tile, area, vec2(10, 0), 48)
+end
+
+fn exit()
+    free(tile)
+end
+```
+
+## Image effects
+
+### Shift the hue
+
+Turn a red swatch green by rotating its hue by 120 degrees.
+
+```blit
+import window
+import draw
+import blit
+import image
+
+window.create(320, 180, "Shift the hue")
+sprite := image.create(32, 18, #ff0000)
+
+fn draw()
+    draw.clear(#101113)
+    area := rect(64, 36, 192, 108)
+    blit.hue(sprite, area, 120)
+end
+
+fn exit()
+    free(sprite)
+end
+```
+
+### Remove color
+
+A saturation of zero produces a gray swatch.
+
+```blit
+import window
+import draw
+import blit
+import image
+
+window.create(320, 180, "Remove color")
+sprite := image.create(32, 18, #ff0000)
+
+fn draw()
+    draw.clear(#101113)
+    area := rect(64, 36, 192, 108)
+    blit.saturation(sprite, area, 0)
+end
+
+fn exit()
+    free(sprite)
+end
+```
+
+### Reveal part of a sprite
+
+Lower the amount toward zero to bring back the missing pixels. The fixed seed keeps the pattern stable.
+
+```blit
+import window
+import draw
+import blit
+import image
+
+window.create(320, 180, "Reveal part of a sprite")
+sprite := image.create(32, 18, #ff0000)
+
+fn draw()
+    draw.clear(#101113)
+    area := rect(64, 36, 192, 108)
+    blit.dissolve(sprite, area, 0.5, seed = 7)
+end
+
+fn exit()
+    free(sprite)
+end
+```
+
+## CPU images
+
+### Paint a pixel
+
+Coordinates start at zero. Change the bottom-right pixel of a two-by-two icon.
+
+```blit
+import image
+
+icon := image.create(2, 2, #101113)
+image.set_pixel(icon, 1, 1, #ff6237)
+print(image.get_pixel(icon, 1, 1))
+free(icon)
+```
+
+### Crop a tile
+
+Extract a 16-pixel square from the right side of a 32-pixel sheet.
+
+```blit
+import image
+
+sheet := image.create(32, 16, #1488ff)
+tile := image.crop(sheet, 16, 0, 16, 16)
+free(sheet)
+print(image.size(tile))
+free(tile)
+```
+
+### Save and reload
+
+Run in a scratch project. This writes `badge.png` and reads it back.
+
+```blit
+import image
+
+badge := image.create(12, 12, #ff6237)
+image.save(badge, "badge.png")
+free(badge)
+saved := image.load("badge.png")
+print(image.size(saved))
+free(saved)
+```
+
+## Sprite animation
+
+### Slice a two-frame sheet
+
+The temporary sheet holds two 16-pixel cells. Replace it with a loaded sprite sheet when you have artwork.
+
+```blit
+import image
+import animation
+
+sheet := image.create(32, 16, #1488ff)
+hero := animation.create(sheet, 16, 16)
+free(sheet)
+cells := [0, 1]
+animation.add(hero, "walk", cells, fps = 4)
+free(cells)
+print(animation.has_clip(hero, "walk"))
+free(hero)
+```
+
+### Step to the next frame
+
+At four frames per second, a quarter second advances from frame 0 to frame 1.
+
+```blit
+import image
+import animation
+
+sheet := image.create(32, 16, #1488ff)
+hero := animation.create(sheet, 16, 16)
+free(sheet)
+cells := [0, 1]
+animation.add(hero, "walk", cells, fps = 4)
+free(cells)
+actor := animation.instance(hero, automatic = false)
+animation.play(actor, "walk")
+animation.update(actor, 0.25)
+print(animation.frame(actor))
+free(actor)
+free(hero)
+```
+
+### Pause one actor
+
+Two actors can share the walk clip. Pausing the first leaves the second playing.
+
+```blit
+import image
+import animation
+
+sheet := image.create(32, 16, #1488ff)
+hero := animation.create(sheet, 16, 16)
+free(sheet)
+cells := [0, 1]
+animation.add(hero, "walk", cells, fps = 4)
+free(cells)
+a := animation.instance(hero)
+b := animation.instance(hero)
+animation.play(a, "walk")
+animation.play(b, "walk")
+animation.pause(a)
+print(animation.is_paused(a), animation.is_playing(b))
+free(a)
+free(b)
+free(hero)
+```
+
+## Tween timelines
+
+### Move halfway
+
+With automatic updates off, a half-second step advances this one-second track to 50.
+
+```blit
+import tween
+
+item := { x := 0.0 }
+move := tween.property(item, "x", 100.0, 1,
+    automatic = false)
+tween.play(move)
+tween.update(move, 0.5)
+print(item.x)
+free(move)
+free(item)
+```
+
+### Ease into a slide
+
+A quadratic ease-in covers a quarter of the distance by halfway. Compare the result with the linear track above.
+
+```blit
+import tween
+import easing
+
+item := { x := 0.0 }
+move := tween.property(item, "x", 100.0, 1,
+    ease = easing.curve.IN_QUAD, automatic = false)
+tween.play(move)
+tween.update(move, 0.5)
+print(item.x)
+free(move)
+free(item)
+```
+
+### Wait before moving
+
+The first quarter second goes to the delay. The next quarter moves the item 20 units.
+
+```blit
+import tween
+
+item := { x := 0.0 }
+tracks := [tween.wait(0.25),
+    tween.property(item, "x", 80.0, 1)]
+line := tween.sequence(tracks, automatic = false)
+free(tracks)
+tween.play(line)
+tween.update(line, 0.5)
+print(item.x)
+free(line)
+free(item)
+```
+
+## Particles
+
+### Limit a burst
+
+The emitter only has room for eight particles. The return value tells you how many actually spawned.
+
+```blit
+import particles
+
+sparks := particles.create(8)
+print(particles.burst(sparks, 20))
+free(sparks)
+```
+
+### Expire particles manually
+
+Give every spark the same lifetime. After a full second the pool is empty.
+
+```blit
+import particles
+
+sparks := particles.create(16, automatic = false)
+particles.motion(sparks, lifetime = vec2(1, 1))
+particles.burst(sparks, 4)
+particles.update(sparks, 1.0)
+print(particles.count(sparks))
+free(sparks)
+```
+
+### Draw a fountain
+
+Start an automatically updated emitter at the center of the window. Close the window to release it.
+
+```blit
+import window
+import draw
+import particles
+
+window.create(320, 180, "Fountain")
+sparks := particles.create(128, vec2(160, 90))
+particles.rate(sparks, 40)
+particles.motion(sparks, direction = -90, spread = 40,
+    speed = vec2(35, 85))
+particles.start(sparks)
+
+fn draw()
+    draw.clear(#101113)
+    particles.draw(sparks)
+end
+
+fn exit()
+    free(sparks)
+end
+```

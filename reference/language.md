@@ -441,7 +441,71 @@ Captured allocations retain their original owners and are checked when used.
 
 ## Imports and exports
 
-`import math` selects the standard module. Quoted paths are relative to the importing file, or relative to the project root when they start with `/`. The `.bl` suffix is optional for imports. A bare project import looks beside the current file and at the project root. If both resolve to distinct files, use a quoted path to choose one. Use `as name` to override the filename alias.
+Use `export` to make a declaration available to other files. Use `import` to
+load a module and access its exports by name. Both belong at the top level
+of a file, outside functions and control flow.
+
+### Export a function and values
+
+Create `score.bl`. Put `export` directly before each declaration you want
+other files to use. Declarations are private by default.
+
+```blit score.bl
+export const coin_value := 10
+export multiplier := 1
+total := 0
+
+export fn collect(coins : int) -> int
+    total += coins * coin_value * multiplier
+    return total
+end
+```
+
+- `export const` lets other files read `coin_value`. They cannot reassign it.
+- `export multiplier := 1` creates a variable that other files can read and change.
+- `export fn` lets other files call `collect`. The function can update `total`
+  even though that variable is private to `score.bl`.
+
+### Use the exports
+
+Save `main.bl` beside `score.bl`. The alias `points` is the name this file
+uses for the module. Write `points.member` to access an export.
+
+```blit main.bl
+import "./score" as points
+
+print(points.coin_value)
+print(points.collect(2))
+points.multiplier = 2
+print(points.collect(1))
+```
+
+Run `blit main.bl` from that directory. You should see three lines of output.
+
+```text
+10
+20
+40
+```
+
+Each coin starts out worth 10 points. The first two coins bring the total
+to 20. Doubling the multiplier makes the next coin worth 20 more, so the
+same module now holds 40 points.
+
+### Private names and constants
+
+- Reading `points.total` gives `BL3001` because `total` is private. Use the
+  value returned by `points.collect` to display the new score.
+- Assigning `points.coin_value = 20` gives `BL2002` because `coin_value`
+  is a constant. Change `points.multiplier` to adjust the reward during play.
+
+### Import paths and aliases
+
+Omit `as points` to use the filename as the alias. For example,
+`import "./score"` lets you call `score.collect(2)`. The `.bl` suffix is optional.
+
+The following imports assume that `enemy.bl` is beside the importing file
+and `world/map.bl` is under the project root.
 
 ```blit
 import math
@@ -449,4 +513,15 @@ import "./enemy"
 import "/world/map" as world_map
 ```
 
-The project root defaults to the entry file’s directory. Pass `--root PROJECT` for entry files in subdirectories. The loader resolves canonical paths, executes each dependency once and rejects import cycles and imports outside the project root. Imports and exports appear at module scope. An alias qualifies access to exported members. Module-qualified assignment can update exported mutable variables. All declarations are private until prefixed with `export`.
+- `import math` selects the standard math module.
+- `import "./enemy"` resolves the quoted path relative to the importing file.
+- `import "/world/map" as world_map` starts at the project root and gives
+  the module the alias `world_map`.
+
+A bare project import looks beside the current file and at the project root.
+If those locations contain different matches, use a quoted path to choose one.
+
+The project root defaults to the entry file’s directory. Pass `--root PROJECT`
+for entry files in subdirectories. Blit resolves canonical paths and runs
+each dependency once, even when imported under different aliases. It rejects
+import cycles and imports outside the project root.

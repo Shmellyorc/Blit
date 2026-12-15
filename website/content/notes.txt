@@ -1,0 +1,195 @@
+core.vec2 Construct an inline vector from horizontal and vertical coordinates.
+core.rect Construct a rectangle from its position and dimensions.
+core.color Construct an RGBA color from byte channels. Omitted alpha is 255.
+color.from_hsv Build an RGBA value from hue in degrees, saturation and brightness in 0..1 and optional alpha in 0..255.
+text.upper Return a new string using Unicode uppercase mappings.
+text.lower Return a new string using Unicode lowercase mappings.
+grid.line Return the cells along a grid line in an owned array.
+spatial.create Allocate an empty spatial index. Free it when the world is unloaded.
+time.wait Await a nonnegative duration in seconds. Set unscaled to true to ignore game speed. Zero yields once.
+time.frame Await the next frame. A headless frame lasts about one sixtieth of a second.
+time.delta Read scaled seconds advanced in the last scheduler turn.
+time.unscaled_delta Read elapsed seconds for the last turn without time scaling.
+time.elapsed Read accumulated game seconds since VM startup.
+time.unscaled_elapsed Read seconds since VM startup independent of game speed.
+time.ticks Count scheduler turns since startup.
+time.fps Return the reciprocal of the last positive unscaled delta, initially zero.
+time.scale Read the rate of the game clock.
+time.set_scale Change game speed, including pending scaled waits. Zero pauses the game clock.
+time.timer Create an owned stopped timer. Repeat and unscaled both default to false.
+time.start Start or restart a timer, optionally replacing its duration in seconds.
+time.stop Cancel the current timer wait.
+time.repeat Enable or disable restarting on completion. Repeating timers need a positive duration.
+geometry.point_in_rect Test a point against rectangle bounds.
+geometry.point_in_circle Test whether the point lies inside the circle defined by center and radius.
+geometry.point_on_segment Test whether the point lies along the finite segment between the endpoints.
+geometry.point_in_polygon Test a point against a polygon described by a sequence of vertices.
+geometry.rects_intersect Test the bounds of two rectangles for overlap.
+geometry.circles_intersect Compare the two centers and radii for contact.
+geometry.circle_intersects_rect Test whether the circle reaches the given rectangle.
+geometry.segments_intersect Check the finite segments from a to b and c to d for intersection.
+geometry.polygons_intersect Check two sets of polygon vertices for intersection.
+noise.perlin Sample gradient noise at the supplied coordinates.
+noise.simplex Sample simplex noise at a position.
+noise.cellular Sample a cellular pattern useful for regions and stone textures.
+noise.value Sample noise interpolated from lattice values.
+noise.fractal Combine noise at several scales using the selected noise kind.
+fs.open Open a file stream using the requested mode. Release the owned handle with free.
+fs.read Read bytes from the current stream position into an owned packed array.
+fs.write Write packed bytes at the stream position and return the byte count.
+fs.seek Reposition the stream relative to the selected origin.
+fs.tell Return the current byte position in the stream.
+fs.flush Flush pending writes to the underlying file.
+binary.create Allocate an owned packed byte array with an optional initial size.
+binary.encode Serialize a supported value into an owned byte array for a native save.
+binary.decode Reconstruct a saved value from its binary representation. Free owned collections after use.
+binary.save Write a native save file with optional compression.
+binary.load Read a native save and restore its value. The caller owns any resulting collection.
+binary.checked Create an owned buffer that records the types and positions of written fields.
+json.parse Decode JSON text. Objects and arrays become owned collections. Duplicate keys and malformed values raise errors.
+json.encode Encode a supported value as JSON text.
+compress.encode Compress bytes using the specified format and return an owned byte array.
+compress.decode Decompress into an owned array. Invalid checksums and output beyond the size limit raise errors.
+archive.mount Make archive entries available through the virtual filesystem.
+archive.unmount Detach a mounted archive from the virtual filesystem.
+date.year Calendar year at this date’s display offset.
+date.month Calendar month at the selected offset.
+date.day Day of the month.
+date.hour Hour of the displayed time.
+date.minute Minutes past the hour.
+date.second Seconds past the minute.
+date.offset_seconds Display offset from UTC in seconds.
+system.notify Request the user’s attention for the game window.
+system.screenshot Capture the logical window surface as an owned image. Free it after saving.
+draw.camera Apply a camera to subsequent draws. Pass nil to return to screen coordinates.
+draw.text Render text at a logical position using the selected font, layout and color.
+canvas.create Allocate a transparent offscreen target. Sampling defaults to nearest. Free the canvas when finished.
+canvas.size Read the current width and height in pixels.
+canvas.resize Replace the surface with a transparent one of the requested dimensions.
+canvas.set_filter Choose linear sampling when true and nearest when false.
+canvas.to_image Copy the canvas into an owned CPU image. Free the result after use.
+camera.create Create an owned view transform. Enable pixel snapping for pixel art.
+font.from_image Build a bitmap font using the character order supplied for the image.
+blit.blend Select how subsequent draws combine with the destination.
+physics.joint Connect two bodies with a constraint. Choose the joint kind before specifying kind-specific anchors, limits and motor settings.
+physics.joint_force Query the constraint force as a vector.
+physics.joint_torque Read the torque exerted by the joint.
+physics.joint_length Read the length of a distance joint.
+physics.set_joint_length Change the target length of a distance joint.
+physics.contact_enter Obtain the signal for new contacts.
+physics.contact_exit Obtain the signal for contacts that end.
+physics.one_way Configure a platform to block motion on the side facing its normal.
+physics.move_and_slide Move a character, resolve contacts and return an owned dictionary describing the motion.
+input.action_down Check whether an action is currently active.
+input.action_pressed Test for the frame in which an action became active.
+input.action_released Test for the frame in which an action became inactive.
+input.action_value Read the mapped strength of an action.
+tilemap.load Load a map from an LDtk or Tiled project. The caller owns the map.
+tilemap.objects Read an object layer into an owned array.
+tilemap.info Return an owned snapshot of level metadata.
+tilemap.background_color Read the imported level’s background color when present.
+tilemap.background_image Return an owned background image or nil if absent.
+tilemap.entities Return imported entity records from the chosen layer in an owned array.
+tilemap.register_entity Associate an entity identifier with a factory in the supplied dictionary.
+tilemap.instantiate Look up a registered factory and invoke it with the entity record.
+tilemap.build_collision Generate collision geometry for a layer in the chosen physics world.
+tilemap.update_collision Rebuild generated collision after a map edit. Supply a cell to limit the update.
+tilemap.build_navigation Create a pathfinding grid from map layers, rules and movement options.
+tilemap.update_navigation Refresh a navigation grid from the edited map, optionally limiting work to a region.
+tilemap.draw_background Draw the imported level background.
+tilemap.load_world Open a multi-level project for subsequent level or room loading.
+ui.panel Overlay children in a shared content rectangle. The container adopts them.
+ui.stack Stack adopted children over one another in the same rectangle.
+ui.hbox Arrange adopted children horizontally with spacing between visible items.
+ui.vbox Arrange adopted children vertically with spacing between visible items.
+ui.grid Lay out adopted children in rows with a fixed column count.
+ui.anchor Position adopted children using fractions of the available space.
+ui.center Center adopted children within the available rectangle.
+ui.padding Reserve space around the adopted content.
+ui.scroll Create a vertical scrolling container that takes ownership of its children.
+ui.listview Place owned rows inside a scrollable viewport.
+scene.transition Composite two canvases at the supplied progress using a built-in transition or effect callback.
+net.connected Receive connection notifications through the host’s signal.
+net.disconnected Receive notifications when a peer leaves the host.
+net.received Receive incoming messages through the host’s signal.
+net.rejected Observe rejected messages on this host.
+steam.init Start the optional Steamworks bridge. Handle initialization failure if the bridge or client is unavailable.
+steam.shutdown Shut down the active Steamworks session.
+steam.poll Process pending callbacks before checking asynchronous results.
+locale.load Load a translation catalog from the project. Requires localization support.
+test.run Register a named callback without arguments for the headless test runner.
+monitor.poll Process display changes before querying current monitor information.
+monitor.events Read an owned array of monitor IDs and event kinds from the last poll.
+resource.valid Check whether a resource handle is still live.
+resource.info Return inspection data for a resource. Free owned snapshots after reading them.
+resource.preload Queue image or sound paths for background loading. Free the owned batch after taking the results.
+resource.take_preloaded Transfer a completed asset out of a preload batch by index.
+resource.watch Watch a loose image or decoded sound for changes when running from source.
+resource.unwatch Stop watching an asset for changes.
+runtime.measure Turn collection of runtime measurements on or off.
+runtime.stats Take an owned dictionary snapshot of runtime statistics.
+string.equals Compare strings, optionally ignoring case through Unicode case folding.
+array.reverse Reverse the elements in place.
+array.contains Check whether an element equals the supplied value.
+array.slice Copy a range into an owned array of the same element type.
+array.resize Change array length, dropping excess entries or filling new slots.
+array.sort Stably sort the array in place. An optional comparator takes two values and returns whether the first precedes the second.
+dict.keys Return the keys in an owned array.
+dict.values Return an owned array of values. Managed entries are borrowed.
+dict.contains Test for a key even when the stored value is nil.
+vec2.x Horizontal coordinate.
+vec2.y Vertical coordinate.
+vec2.length Compute the Euclidean length.
+vec2.normalized Return a unit vector in the same direction. Zero stays zero.
+vec2.angle Return the angle in degrees. The zero vector returns zero.
+vec2.dot Compute the scalar product with another vector.
+vec2.rotated Rotate the vector by an angle in degrees.
+vec2.length_squared Compute squared length without a square root.
+vec2.distance Measure the distance between two positions.
+vec2.distance_squared Return squared distance for comparing ranges.
+vec2.direction_to Return the unit direction to a position or zero for coincident points.
+vec2.angle_to Return the signed clockwise angle to another direction in degrees.
+vec2.lerp Interpolate between this position and the target.
+vec2.move_toward Approach the target by at most delta.
+vec2.cross Return the signed two-dimensional cross product.
+vec2.reflect Reflect the vector about a nonzero normal.
+rect.x Horizontal position of the rectangle.
+rect.y Vertical position of the rectangle.
+rect.width Horizontal extent.
+rect.height Vertical extent.
+rect.position Read both position components as a vector.
+rect.size Read the width and height as a vector.
+rect.center Return the midpoint of the rectangle.
+rect.contains Test a point including boundary contact.
+rect.intersects Test overlap including touching edges.
+rect.intersection Return the shared rectangle or nil for disjoint rectangles.
+rect.merge Return bounds containing both rectangles.
+rect.grow Expand each edge by the amount. Negative amounts shrink the rectangle.
+color.r Red channel in 0..255.
+color.g Green channel in 0..255.
+color.b Blue channel in 0..255.
+color.a Alpha channel, from transparent at 0 to opaque at 255.
+color.lerp Interpolate color channels toward the target.
+color.to_hsv Return an owned dictionary with hue, saturation, value and alpha.
+color.lighten Lighten by an amount in 0..1 while preserving alpha.
+color.darken Darken by an amount in 0..1 while preserving alpha.
+signal.connect Register a listener in the current host or scene. Duplicate connections in that context have no effect.
+signal.disconnect Remove the listener from the current context, including pending invocation during dispatch.
+signal.emit Dispatch arguments in declaration order. Managed arguments are borrowed.
+timer.finished Borrowed completion signal invalidated with the timer.
+timer.running Whether the timer is currently active.
+timer.duration Interval in seconds.
+timer.repeat Whether completion restarts the timer.
+timer.unscaled Whether the timer ignores game speed.
+enum.name Return the name of an enum member.
+enum.names Return an owned array of member names.
+enum.values Return an owned array of declared values.
+enum.contains Check membership in the enum.
+ui_node.pressed Signal for activation of the control.
+ui_node.changed Signal for a value change.
+ui_node.submitted Signal for a submitted value.
+ui_node.focused Signal for receiving focus.
+ui_node.blurred Signal for losing focus.
+tile_room.map Map for the loaded room. Keep the room loaded while using it.
+tile_room.data Per-room dictionary tied to the loaded room.
+tile_room.index Level index of the room.

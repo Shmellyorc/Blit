@@ -1,0 +1,11 @@
+import window
+import image
+import draw
+
+hill := image.load("hill.webp")
+window.create(300, 216, "Hilltop")
+for window.poll() then
+    draw.blit(hill, vec2(0, 0))
+    window.present()
+end
+free(hill)

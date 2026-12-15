@@ -1,0 +1,356 @@
+## Rigid-body physics
+
+### Drop a ball
+
+Step the world manually. Positive Y points down, so the ball finishes below the origin. Release bodies before their world.
+
+```blit
+import physics
+
+w := physics.world(automatic = false)
+ball := physics.create(physics.body.DYNAMIC, vec2(0, 0), w)
+physics.add_circle(ball, 5)
+for i in 10 then physics.update(world = w) end
+print(physics.position(ball))
+free(ball)
+free(w)
+```
+
+## Rigid-body physics / World queries
+
+### Find the floor
+
+Cast down and check for a hit. Release the result dictionary separately from the floor it references.
+
+```blit
+import physics
+
+w := physics.world(automatic = false)
+floor := physics.create(physics.body.STATIC, vec2(0, 80), w)
+physics.add_rect(floor, vec2(200, 10))
+hit := physics.raycast(vec2(0, 0), vec2(0, 120), w)
+if hit != nil then
+    print(hit.point)
+    free(hit)
+end
+free(floor)
+free(w)
+```
+
+## Rigid-body physics / Contact signals
+
+### Listen for a landing
+
+Connect before stepping. The callback runs when the ball first touches the floor.
+
+```blit
+import physics
+
+w := physics.world(automatic = false)
+floor := physics.create(physics.body.STATIC, vec2(0, 80), w)
+physics.add_rect(floor, vec2(200, 10))
+ball := physics.create(physics.body.DYNAMIC, vec2(0, 0), w)
+physics.add_circle(ball, 5)
+fn landed(other : physics_body, sensor : bool)
+    if other == ball then print("Landed") end
+end
+physics.contact_enter(floor).connect(landed)
+for i in 90 then physics.update(world = w) end
+free(ball)
+free(floor)
+free(w)
+```
+
+## Rigid-body physics / Joints
+
+### Shorten a tether
+
+Connect the ball to a fixed anchor, then request a 40-pixel length. The current distance changes as the simulation advances.
+
+```blit
+import physics
+
+w := physics.world(automatic = false)
+ball := physics.create(physics.body.DYNAMIC, vec2(0, 0), w)
+physics.add_circle(ball, 5)
+pin := physics.create(physics.body.STATIC, vec2(60, 0), w)
+rope := physics.joint(physics.joint.DISTANCE, pin, ball)
+physics.set_joint_length(rope, 40)
+for i in 30 then physics.update(world = w) end
+print(physics.joint_length(rope))
+free(rope)
+free(ball)
+free(pin)
+free(w)
+```
+
+## Rigid-body physics / Character motion
+
+### Stop at a platform
+
+Ask for more downward movement than the available space. The returned state tells you whether the character landed.
+
+```blit
+import physics
+
+w := physics.world(automatic = false)
+floor := physics.create(physics.body.STATIC, vec2(0, 80), w)
+physics.add_rect(floor, vec2(200, 10))
+hero := physics.create(physics.body.CHARACTER, vec2(0, 0), w)
+physics.add_capsule(hero, vec2(0, -6), vec2(0, 6), 5)
+result := physics.move_and_slide(hero, vec2(0, 120))
+print(result.on_floor)
+free(result)
+free(hero)
+free(floor)
+free(w)
+```
+
+## Tilemaps
+
+### Convert a cell to pixels
+
+A 16-pixel tile at column 3, row 2 starts at (48, 32). This map needs no asset files.
+
+```blit
+import tilemap
+
+map := tilemap.create(10, 6, 16, 16)
+cell := vec2(3, 2)
+print(tilemap.tile_to_world(map, cell))
+free(map)
+```
+
+## Tilemaps / Editing maps
+
+### Paint a cell
+
+Register an image before writing its tile ID. Read the cell back to confirm the change.
+
+```blit
+import tilemap
+import image
+
+map := tilemap.create(8, 8, 16, 16)
+tile := image.create(16, 16, #1488ff)
+id := tilemap.add_tileset(map, tile)
+tilemap.set(map, 2, 3, id)
+print(tilemap.get(map, 2, 3))
+free(map)
+free(tile)
+```
+
+## Tilemaps / Map imports
+
+### Inspect a level
+
+Extract the [Arena project](/source/actors.zip) and save the script beside its `maps` folder. Compare the dimensions in cells and pixels.
+
+```blit
+import tilemap
+
+map := tilemap.load("maps/game.ldtk", level = "Arena")
+print(tilemap.size(map))
+print(tilemap.pixel_size(map))
+free(map)
+```
+
+## Tilemaps / Level metadata
+
+Read the level identifier and its cell size from the Arena project. The returned snapshot belongs to the caller.
+
+```blit
+import tilemap
+
+map := tilemap.load("maps/game.ldtk", level = "Arena")
+info := tilemap.info(map)
+print(info.identifier, info.cell_size)
+free(info)
+free(map)
+```
+
+## Tilemaps / Level backgrounds
+
+### Read the background color
+
+Check the imported color before deciding whether to draw your own backdrop.
+
+```blit
+import tilemap
+
+map := tilemap.load("maps/game.ldtk", level = "Arena")
+print(tilemap.background_color(map))
+free(map)
+```
+
+## Tilemaps / Multi-level worlds
+
+### List the levels
+
+Read the world index without having to draw each map.
+
+```blit
+import tilemap
+
+world := tilemap.load_world("maps/game.ldtk")
+levels := tilemap.world_levels(world)
+for level in levels then print(level.id) end
+free(levels)
+free(world)
+```
+
+## Pathfinding
+
+### Walk around a wall
+
+The middle cell is blocked. Inspect the returned path to see which side the route takes.
+
+```blit
+import pathfinding
+
+board := pathfinding.grid(5, 3)
+pathfinding.block(board, vec2(2, 1))
+route := pathfinding.find(board, vec2(0, 1), vec2(4, 1))
+print(route)
+free(route)
+free(board)
+```
+
+### Make mud expensive
+
+A weight of 10 discourages crossing a cell while keeping it available if every other path closes.
+
+```blit
+import pathfinding
+
+board := pathfinding.grid(5, 3)
+pathfinding.set_weight(board, vec2(2, 1), 10)
+route := pathfinding.find(board, vec2(0, 1), vec2(4, 1))
+print(route)
+free(route)
+free(board)
+```
+
+## Geometry
+
+### Hit-test a button
+
+The pointer is inside the button, so the test returns true.
+
+```blit
+import geometry
+
+button := rect(20, 20, 80, 32)
+print(geometry.point_in_rect(vec2(24, 30), button))
+```
+
+### Check a pickup radius
+
+The point (3, 4) lies exactly five units from the origin. The boundary counts as a hit.
+
+```blit
+import geometry
+
+at := vec2(3, 4)
+print(geometry.point_in_circle(at, vec2(0, 0), 5))
+```
+
+### Compare two boxes
+
+Move the second box beyond x = 16 to separate the two shapes.
+
+```blit
+import geometry
+
+a := rect(0, 0, 16, 16)
+b := rect(12, 4, 16, 16)
+print(geometry.rects_intersect(a, b))
+```
+
+## Spatial indexing
+
+### Find nearby items
+
+Insert item 7 and search a region that covers it. The query returns an owned array of IDs.
+
+```blit
+import spatial
+
+index := spatial.create()
+spatial.insert(index, 7, rect(0, 0, 8, 8))
+near := spatial.query(index, rect(0, 0, 16, 16))
+print(near)
+free(near)
+free(index)
+```
+
+### Move an item
+
+Update its bounds before the next query. The old region is now empty.
+
+```blit
+import spatial
+
+index := spatial.create()
+spatial.insert(index, 7, rect(0, 0, 8, 8))
+spatial.update(index, 7, rect(90, 0, 8, 8))
+hits := spatial.query(index, rect(0, 0, 16, 16))
+print(count(hits))
+free(hits)
+free(index)
+```
+
+### Remove an item
+
+Removing an existing ID succeeds once. A second removal returns false.
+
+```blit
+import spatial
+
+index := spatial.create()
+spatial.insert(index, 7, rect(0, 0, 8, 8))
+print(spatial.remove(index, 7))
+print(spatial.remove(index, 7))
+free(index)
+```
+
+## Grid
+
+### Trace a row
+
+The returned line includes both endpoints, so this prints four cells.
+
+```blit
+import grid
+
+cells := grid.line(vec2(0, 2), vec2(3, 2))
+print(cells)
+free(cells)
+```
+
+### Include diagonals
+
+Choose all eight neighbors for a square grid that allows diagonal moves.
+
+```blit
+import grid
+
+cells := grid.neighbors(vec2(3, 3), grid.connectivity.ALL)
+print(count(cells))
+free(cells)
+```
+
+### Reuse a selection
+
+Pass the same output array to replace a circular selection with a ring.
+
+```blit
+import grid
+
+at := vec2(4, 4)
+cells := grid.circle(at, 2)
+print(count(cells))
+grid.ring(at, 1, 2, output = cells)
+print(count(cells))
+free(cells)
+```

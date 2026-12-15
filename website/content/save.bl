@@ -1,0 +1,10 @@
+import binary
+
+state := {level := 3, score := 150}
+binary.save("progress.bls", state)
+free(state)
+
+restored := binary.load("progress.bls")
+assert(restored.level == 3)
+print(restored.score)
+free(restored)

@@ -1,0 +1,19 @@
+import time
+
+signal scored(points : number)
+
+fn scoreboard() -> fn
+    total := 0
+    fn update(points : number)
+        total += points
+        print("Score {total}")
+    end
+    return update
+end
+
+display := scoreboard()
+scored.connect(display)
+scored.emit(10)
+await time.wait(0.1)
+scored.emit(5)
+scored.disconnect(display)

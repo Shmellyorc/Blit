@@ -1,0 +1,8 @@
+items := []
+coins := [5, 10, 20]
+add(items, coins)
+print("First coin {items[0][0]}")
+detached := remove(items, 0)
+free(items)
+print("Detached stack {detached}")
+free(detached)

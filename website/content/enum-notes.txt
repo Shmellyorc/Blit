@@ -1,0 +1,50 @@
+fs.mode READ opens an existing file. WRITE truncates it and APPEND writes at the end. The paired modes allow both reading and writing, with the first word deciding how to open the file.
+fs.origin Set the reference point for a signed seek offset. Use START for an absolute byte position, CURRENT for a relative move and END to count back from the file length.
+fs.kind Inspect the kind returned by a file or archive query before opening an entry. Only FILE identifies a regular file.
+binary.endian Select the order of bytes in a multi-byte field. LITTLE places the least significant byte first. BIG places it last. Match the write order on checked reads.
+compress.format AUTO identifies a stream during decoding. ZSTD and GZIP work for buffers and archives. ZIP wraps one payload. STORE keeps archive entries uncompressed.
+noise.kind Choose the underlying noise function for fractal sampling. Omit the kind for Perlin noise or choose SIMPLEX, CELLULAR or VALUE for a different spatial pattern.
+monitor.orientation Read the display orientation. Flipped orientations reverse the corresponding landscape or portrait orientation. Handle UNKNOWN when the platform supplies no orientation.
+monitor.event_kind Use the event kind to refresh the monitor list on connection changes or update cached display geometry, mode and scale.
+system.platform Compare the host OS with a platform member before choosing platform-specific behavior. Keep a fallback for UNKNOWN.
+system.architecture Identify the running process architecture independently of the operating system. An unrecognized architecture returns UNKNOWN.
+physics.body STATIC suits fixed terrain, DYNAMIC responds to simulated forces, KINEMATIC follows assigned motion and CHARACTER supports controlled character movement.
+physics.joint DISTANCE controls separation, HINGE permits rotation, SLIDER permits motion on an axis and WELD holds the transforms together.
+window.scale FIT keeps the whole surface visible. FILL can crop edges and also accepts the older name COVER. STRETCH scales axes separately. NONE uses one pixel per logical pixel and PIXEL_PERFECT uses a whole-number scale.
+window.mode Choose a regular window, a borderless window or fullscreen presentation. Check the result when requesting a mode change.
+window.filter NEAREST keeps pixel edges sharp. LINEAR blends neighboring samples when scaling the logical drawing surface.
+window.event_kind Distinguish logical resizes from drawable pixel changes. Use focus events to pause input and CLOSE_REQUESTED to handle a request to quit.
+image.format Select the codec for encoding an image in memory. PNG preserves transparency. JPEG suits opaque images. Saving to a file uses the filename extension.
+blit.blend_mode Choose how source pixels combine with the destination. ALPHA composites normally, REPLACE overwrites, ADD brightens and MULTIPLY darkens.
+blit.mask_mode ALPHA uses fractional opacity, INVERSE reverses it, STENCIL applies a 0.5 threshold and COLOR tests for an exact RGBA match.
+font.align Position text at the left, center or right of the available line width. This setting affects captions independently of control layout.
+font.direction AUTO derives the reading direction. LTR and RTL choose left-to-right or right-to-left layout explicitly.
+audio.filter LOWPASS attenuates higher frequencies, HIGHPASS attenuates lower ones and BANDPASS keeps a band around the selected frequency.
+audio.finish_reason Distinguish a voice that reached the end of its clip from one stopped explicitly or interrupted by an error.
+input.device_type Switch control hints between keyboard and mouse or gamepad according to the last meaningful input.
+input.gamepad_type Identify controller families for device-specific button labels. Fall back to standard controls when the family is unknown.
+input.cursor_shape Select a system pointer for the current interaction. Use TEXT over editable text, a resize shape on a draggable edge and DEFAULT when the interaction ends.
+input.touch_kind DOWN starts contact and MOVE updates its position. UP ends the gesture normally. CANCEL lets you discard an interrupted gesture.
+animation.direction Play frames forward or in reverse. PING_PONG alternates direction at the ends of the sequence.
+easing.curve LINEAR advances evenly. IN, OUT and IN_OUT apply a curve at the start, the end or both ends of a tween.
+tween.state Check whether a timeline is idle, running or paused. Distinguish natural completion from cancellation or an explicit stop.
+tilemap.projection ORTHOGONAL lays tiles out in rows and columns. ISOMETRIC projects the grid onto diagonal screen axes.
+tilemap.format AUTO detects the map format. Select LDTK or TILED to require the corresponding importer.
+tilemap.layer_kind Branch on the imported layer type before reading tiles, generated tiles, integer cells, entities, background images or grouped layers.
+tilemap.entity_kind Distinguish ordinary entities and tile objects from text and geometric shapes. A polygon closes its last edge while a polyline remains open.
+tilemap.navigation_block Select which cells block navigation. OCCUPIED blocks tiles, EMPTY blocks gaps, SOLID checks collision shapes and NEVER adds no blocked cells.
+pathfinding.corners For a diagonal move, STRICT requires both side cells to be open, ONE_OPEN requires at least one and ALLOW ignores both side cells.
+particles.shape_type Set the emission region. POINT starts particles at one location. RECT, CIRCLE and POLYGON spread them across the selected shape.
+particles.primitive Choose rectangles or circles for drawing particles. The primitive is independent of the emitter shape.
+particles.collision_mode Disable collision response, bounce a particle on contact or remove it on impact.
+ui.align Position a control at the start, center or end of a layout axis. STRETCH uses the available space along that axis.
+ui.control Scope a theme rule to one control type, such as BUTTON or LABEL. Use ALL for a shared default across controls.
+grid.connectivity CARDINAL visits north, east, south and west. ALL includes the four diagonal neighbors as well.
+scene.transition_type Select the visual effect between two scene canvases. CROSSFADE mixes them, WIPE reveals the next canvas and SLIDE moves the view.
+scene.direction Choose the axis and direction of a directional scene transition. For example, RIGHT moves a wipe toward the right edge.
+http.method Choose the HTTP request method. GET retrieves a resource, HEAD requests its headers and POST submits data for processing.
+tcp.state A new connection may still be CONNECTING. Check for CONNECTED before treating a pending connection as ready.
+ws.state Wait for OPEN before sending messages. CLOSING means shutdown has started, while CLOSED is the final state.
+ws.message_kind Branch on the received message type before interpreting the data as text, a binary payload or a close notification.
+net.state Track a peer through connection setup, active communication and disconnection. A disconnect in progress differs from a fully disconnected peer.
+locale.plural_form Select the translation variant for a quantity. The locale decides which numbers belong to each category, so the same count can select different forms in different languages.

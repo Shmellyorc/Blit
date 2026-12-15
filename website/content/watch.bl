@@ -1,0 +1,15 @@
+import resource
+import draw
+import window
+import image
+
+art := image.load("hill.webp")
+resource.watch(art, "hill.webp")
+window.create(300, 216, "Watch")
+fn draw()
+    draw.blit(art, vec2(0, 0))
+end
+fn exit()
+    resource.unwatch(art)
+    free(art)
+end

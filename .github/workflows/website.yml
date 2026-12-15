@@ -1,0 +1,32 @@
+name: Blit website validation
+
+on:
+  pull_request:
+    paths:
+      - 'website/**'
+      - 'wrangler.jsonc'
+      - 'reference/**'
+      - 'examples/**'
+      - 'src/**'
+      - 'CMakeLists.txt'
+      - 'editors/vscode/syntaxes/**'
+      - '.github/workflows/website.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static-site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Install website dependencies
+        run: |
+          python3 -m venv website/.venv
+          website/.venv/bin/python -m pip install -r website/requirements.txt
+      - name: Build and check the static website
+        run: |
+          website/.venv/bin/python website/build.py
+          website/.venv/bin/python website/validate.py
