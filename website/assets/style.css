@@ -2199,3 +2199,80 @@ body {
     border: 1px solid ButtonText;
   }
 }
+
+/* Release assets stay visible without client hints or JavaScript. */
+.platform:has([data-cpu]) {
+  position: relative;
+  padding-top: 1.95em;
+}
+.platform:has([data-cpu]) > p:not(.recommendation) {
+  display: grid;
+  align-items: center;
+  min-height: 2.75em;
+}
+.platform.recommended {
+  border-color: var(--blue);
+}
+.platform .recommendation {
+  position: absolute;
+  top: 0.56em;
+  inset-inline: 0.12em;
+  font-size: 0.78em;
+  color: #85caff;
+  line-height: 1.12;
+}
+.platform .btn.recommended {
+  outline: 2px solid var(--cream);
+  outline-offset: 2px;
+}
+.platform .btn small {
+  font-size: 0.72em;
+  font-weight: 580;
+}
+.platform a.btn {
+  margin: 0.17em 0;
+}
+.platforms .paper a {
+  margin-top: 0.62em;
+}
+.files {
+  margin-block: 0.85em;
+}
+.files summary {
+  color: #85caff;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  cursor: pointer;
+}
+.files p {
+  margin: 0.85em 0;
+}
+.files code {
+  font-size: 0.8em;
+}
+.changes {
+  display: grid;
+  gap: 1.2em 2em;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 29ch), 1fr));
+  margin-top: 1em;
+}
+.changes > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.changes > div {
+  border-left: 2px solid var(--coral);
+  padding-left: 1em;
+}
+.changes h3 {
+  font-size: 1.3em;
+  margin-bottom: 0.4em;
+}
+.changes ul {
+  margin: 0;
+  padding-left: 1em;
+  line-height: 1.35;
+}
+.changes li + li {
+  margin-top: 0.48em;
+}

@@ -177,7 +177,7 @@ with sync_playwright() as pw:
         page.goto(origin + "/docs/")
     basic = browser.new_page(java_script_enabled=False)
     basic.goto(origin + "/")
-    basic.get_by_role("link", name="Get Started", exact=True).click()
+    basic.get_by_role("link", name="Start Building with Blit", exact=True).click()
     assert basic.locator(".chapter").is_visible()
     basic.locator(".contents > summary").click()
     basic.locator(".contents summary").filter(has_text="Graphics").first.click()

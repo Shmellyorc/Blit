@@ -1,16 +1,15 @@
 """Build-time public release feed and project pages."""
 
 import json
-import urllib.request
 from html import escape as esc
 
+from releases import platforms, release_notes
 from ui import (
     DATA,
     DOC,
     GIT,
     LIB,
     ROOT,
-    VERSIONS,
     banner,
     button,
     icon,
@@ -20,111 +19,10 @@ from ui import (
 )
 
 
-def releases(refresh):
-    path = DATA / "releases.json"
-    if not refresh:
-        return json.loads(path.read_text())
-    items = []
-    num = 1
-    while True:
-        with urllib.request.urlopen(
-            f"https://api.github.com/repos/Shmellyorc/Blit/releases?per_page=100&page={num}", timeout=20
-        ) as res:
-            data = json.load(res)
-        for row in data:
-            if row["draft"]:
-                continue
-            info = {k: row[k] for k in ("published_at", "tag_name", "prerelease", "html_url", "body")}
-            info["assets"] = []
-            for a in row["assets"]:
-                if a["state"] != "uploaded":
-                    continue
-                if not a["browser_download_url"].startswith(GIT + "/releases/download/"):
-                    raise ValueError(a["name"])
-                req = urllib.request.Request(a["browser_download_url"], method="HEAD")
-                with urllib.request.urlopen(req, timeout=30) as check:
-                    if (
-                        check.headers.get("Content-Length")
-                        and int(check.headers["Content-Length"]) != a["size"]
-                    ):
-                        raise ValueError("Release size mismatch: " + a["name"])
-                info["assets"].append(
-                    {k: a.get(k) for k in ("name", "browser_download_url", "size", "digest")}
-                )
-            items.append(info)
-        if len(data) < 100:
-            break
-        num += 1
-    items.sort(key=lambda r: r["published_at"], reverse=True)
-    path.write_text(json.dumps(items, indent=2) + "\n")
-    return items
-
-
 def downloads(items):
     url = GIT + "/releases"
-    latest = next((r for r in items if not r["prerelease"]), None)
     hero = banner("Downloads", "Get Blit for your platform.", "headland")
-    cards = ""
-    for os, arch, w, h in [
-        ("Windows", "x64 · ARM64", 50, 43),
-        ("Linux", "x64 · ARM64", 48, 48),
-        ("macOS", "Universal · Intel + Apple silicon", 49, 50),
-    ]:
-        name = os.lower()
-        assets = (
-            [
-                a
-                for a in latest["assets"]
-                if name in a["name"].lower()
-                and "sdk" in a["name"].lower()
-                and a["name"].endswith((".tar.gz", ".zip", ".tar.xz", ".dmg"))
-            ]
-            if latest
-            else []
-        )
-        if assets:
-            arch = " · ".join(
-                dict.fromkeys(
-                    a.upper() if a == "arm64" else a
-                    for item in assets
-                    for a in ("x64", "arm64", "universal")
-                    if a in item["name"].lower()
-                )
-            )
-        guide = DOC + "publishing/runtime-targets/#" + name
-        actions = ""
-        for item in assets:
-            filename = item["name"]
-            cpu = next((a for a in ["x64", "arm64", "universal"] if a in filename.lower()), filename)
-            actions += link(item["browser_download_url"], esc(cpu) + " ↓", "btn")
-        if not actions:
-            actions = button("#source", "Build from source")
-        cards += f'''<section class="platform"><img src="/assets/{name}.webp" width="{w}" height="{h}" alt="">
-        <h2>{os}</h2><p>{arch}</p>{actions}{link(guide, "Platform guide")}</section>'''
-    tag = esc(latest["tag_name"]) if latest else "Source"
-    status = (
-        "Stable release<br>" + latest["published_at"][:10]
-        if latest
-        else "No stable SDK release on GitHub yet."
-    )
-    panel = f"""<aside class="paper"><h2>{tag}</h2><p>{status}</p>
-    {link(url, icon("github") + " GitHub Releases ↗")}{link("/docs/#installation", icon("file-text") + " Installation")}
-    {link("/changelog/", icon("folder") + " Version history")}</aside>"""
-    notes = ""
-    for r in items:
-        name = esc(r["tag_name"])
-        notes += f"""<section class="release ruled"><h2>{link(r["html_url"], name)} · {"Prerelease" if r["prerelease"] else "Stable"}</h2>
-        <time>{r["published_at"][:10]}</time><pre>{esc(r["body"] or "")}</pre>"""
-        ver = r["tag_name"].lstrip("v")
-        if ver in VERSIONS:
-            notes += link("/docs/" + ver + "/", "Documentation for " + name)
-        for a in r["assets"]:
-            notes += (
-                "<p>"
-                + link(a["browser_download_url"], esc(a["name"]))
-                + f" · {a['size']:,} bytes<br><code>{esc(a['digest'] or '')}</code></p>"
-            )
-        notes += "</section>"
+    notes = release_notes(items)
     build = """<section id="source" class="source ruled"><h2>Build from source</h2><div class="steps">"""
     for ic, t, d, u in [
         ("github", "Get the source", "Clone the Blit repository and open its root directory.", GIT),
@@ -153,7 +51,7 @@ def downloads(items):
         "/downloads/",
         "Blit downloads",
         "Find Windows, Linux and macOS SDK releases, platform requirements and source installation instructions.",
-        hero + '<div class="platforms">' + cards + panel + "</div>" + notes + build,
+        hero + platforms(items) + notes + build,
         picture="headland",
     )
     project_page(

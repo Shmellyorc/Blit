@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -13,6 +12,8 @@ import examples
 import manual
 import overview
 import project
+import releases
+import snapshot
 from ui import (
     BASE,
     CATALOG,
@@ -20,7 +21,6 @@ from ui import (
     OUT,
     PAGES,
     VERSION,
-    VERSIONS,
     render,
 )
 
@@ -57,7 +57,7 @@ def search(url, title, body):
 def build(refresh):
     subprocess.run([sys.executable, BASE / "catalog.py", "--verify-inputs"], check=True)
     # Fetch release information before replacing a working local build.
-    items = project.releases(refresh)
+    items = releases.releases(refresh)
     if OUT.exists():
         shutil.rmtree(OUT)
     shutil.copytree(BASE / "assets", OUT / "assets")
@@ -65,28 +65,13 @@ def build(refresh):
         shutil.copyfile(BASE / name, OUT / name)
     if (BASE / "_redirects").is_file():
         shutil.copyfile(BASE / "_redirects", OUT / "_redirects")
-    archived = BASE / ".snapshots"
-    if archived.exists():
-        for version in sorted(archived.iterdir(), reverse=True):
-            if not re.fullmatch(r"\d+\.\d+\.\d+", version.name) or version.name == VERSION:
-                continue
-            VERSIONS.append(version.name)
-            for kind in ["docs", "stdlib"]:
-                target = OUT / kind / version.name
-                shutil.copytree(version / kind, target)
-                for path in target.rglob("*.html"):
-                    # Older manuals retain permanent URLs but leave indexing to the current edition.
-                    path.write_text(
-                        path.read_text().replace(
-                            "<head>", '<head><meta name="robots" content="noindex">', 1
-                        )
-                    )
-            shutil.copyfile(version / "search.json", OUT / f"search-{version.name}.json")
+    snapshot.restore(items)
     examples.samples()
-    overview.home()
+    overview.home(releases.home_download(items))
     overview.why()
     manual.guide()
     project.project(items)
+    stable, _ = releases.packages(items)
     search_data = []
     sitemap = []
     for url, fields in PAGES.items():
@@ -94,7 +79,7 @@ def build(refresh):
         if url.endswith("/"):
             dest = dest / "index.html"
         dest.parent.mkdir(exist_ok=True, parents=True)
-        dest.write_text(render(url, *fields))
+        dest.write_text(render(url, *fields, stable=stable))
         if url in ["/404.html", "/search/"]:
             continue
         sitemap.append(f"<url><loc>{DOMAIN}{url}</loc></url>")

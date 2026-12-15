@@ -42,12 +42,12 @@ def feature(item, small=False):
     return link(target, icon(name) + f"<div><{heading}>{title}</{heading}><p>{desc}</p></div>", "feature")
 
 
-def home():
+def home(download):
     hero = f"""<section class="hero">
     <picture><source media="(min-width:1200px)" srcset="/assets/coast.webp">{art("lighthouse")}</picture>
     <h1>Blit</h1><p class="slash">A complete 2D game engine<br>and toolkit.</p>
     <p class="intro">Write your game in Blit, draw sprites with built-in effects and publish a standalone game with the native toolchain.</p>
-    <div class="actions">{button("/docs/", "Get Started")}{button("#features", "See the Features", True)}</div></section>"""
+    <div class="actions">{download}{button("#features", "See the Features", True)}</div></section>"""
     strip = (
         '<section class="strip ruled" aria-label="Engine highlights">'
         + "".join(feature(f) for f in FEATURES)

@@ -81,8 +81,23 @@ def check_deployment():
         assert not (OUT / name).exists(), name
 
 
+def check_downloads():
+    home = html.parse(OUT / "index.html")
+    downloads = html.parse(OUT / "downloads/index.html")
+    targets = json.loads(home.xpath("//a/@data-download")[0])
+    expected = {(os, cpu): url for os, files in targets.items() for cpu, url in files.items()}
+    buttons = downloads.xpath("//a[@data-cpu]")
+    actual = {(a.getparent().get("id"), a.get("data-cpu")): a.get("href") for a in buttons}
+    assert len(buttons) == len(expected) and actual == expected, "SDK selection mismatch"
+    listed = set(downloads.xpath('//details[@class="files"]//a/@href'))
+    assert set(expected.values()) <= listed, "Missing SDK checksum entry"
+    for url in expected.values():
+        assert url.startswith("https://github.com/Shmellyorc/Blit/releases/download/"), url
+
+
 def validate():
     check_deployment()
+    check_downloads()
     ids = {}
     links = defaultdict(set)
     counts = Counter()

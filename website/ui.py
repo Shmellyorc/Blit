@@ -12,6 +12,7 @@ BASE = Path(__file__).resolve().parent
 ROOT = BASE.parent
 DATA = BASE / "content"
 OUT = BASE / "dist"
+SCRIPT_HASH = sha256((BASE / "assets/site.js").read_bytes()).hexdigest()[:12]
 STYLE_HASH = sha256((BASE / "assets/style.css").read_bytes()).hexdigest()[:12]
 VERSION = re.search(r"project\(Blit VERSION ([\d.]+)", (ROOT / "CMakeLists.txt").read_text())[1]
 DOC = f"/docs/{VERSION}/"
@@ -183,7 +184,14 @@ def page(url, title, description, body, section=None, picture="lighthouse", cls=
     PAGES[url] = (title, description, body, section or url, picture, cls)
 
 
-def render(url, title, description, body, section, picture, cls):
+def version_links(section):
+    return "".join(
+        link(("/stdlib/" if section == "/stdlib/" else "/docs/") + v + "/", f"v{v} documentation")
+        for v in VERSIONS
+    )
+
+
+def render(url, title, description, body, section, picture, cls, stable=None):
     nav = "".join(
         f'<a href="{href}"' + (' aria-current="page"' if section == href else "") + ">" + label + "</a>"
         for href, label in NAV.items()
@@ -218,6 +226,9 @@ def render(url, title, description, body, section, picture, cls):
             "applicationCategory": "DeveloperApplication",
             "operatingSystem": "Windows, Linux, macOS",
         }
+        if stable:
+            schema["about"]["softwareVersion"] = stable["tag_name"].removeprefix("v")
+            schema["about"]["downloadUrl"] = DOMAIN + "/downloads/"
     if article and url != section:
         schema["headline"] = title
         schema["mainEntityOfPage"] = {"@type": "WebPage", "@id": canon}
@@ -228,10 +239,8 @@ def render(url, title, description, body, section, picture, cls):
                 for i, (n, u) in enumerate([("Blit", "/"), (NAV[section], section), (title, url)], 1)
             ],
         }
-    versions = "".join(
-        link(("/stdlib/" if section == "/stdlib/" else "/docs/") + v + "/", f"v{v} documentation")
-        for v in VERSIONS
-    )
+    versions = version_links(section)
+    selected = VERSION if section in ("/docs/", "/stdlib/") else VERSIONS[0]
     index = "" if url not in ["/404.html", "/search/"] else '<meta name="robots" content="noindex">'
     full = esc(title if re.search(r"\bBlit\b", title) else title + " · Blit")
     return f'''<!doctype html>
@@ -250,12 +259,12 @@ def render(url, title, description, body, section, picture, cls):
 <script type="application/ld+json">{json.dumps(schema)}</script>
 <link rel="icon" href="/assets/mark.svg"><link rel="preload" href="/assets/serif-italic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/serif.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/assets/style.css?v={STYLE_HASH}"><script src="/assets/site.js" defer></script></head>
+<link rel="stylesheet" href="/assets/style.css?v={STYLE_HASH}"><script src="/assets/site.js?v={SCRIPT_HASH}" defer></script></head>
 <body data-version="{VERSION}"><a class="skip" href="#main">Skip to content</a>
 <header><a class="brand" href="/" aria-label="Blit home">Blit</a>
 <nav aria-label="Primary">{nav}</nav>
 <details class="mobile"><summary>{icon("menu")} Menu</summary><nav aria-label="Mobile">{nav}{link("/search/", "Search")}</nav></details>
-<details class="versions"><summary>v{VERSION}</summary><div>{versions}{link("/changelog/", "Release history")}{link("/downloads/", "Downloads")}</div></details></header>
+<details class="versions"><summary>v{selected}</summary><div>{versions}{link("/changelog/", "Release history")}{link("/downloads/", "Downloads")}</div></details></header>
 <main id="main" class="{cls}">{body}</main>
 <footer><a class="brand" href="/">Blit</a><nav aria-label="Resources">{footer}</nav></footer>
 <dialog aria-label="Search Blit"><form method="dialog"><button aria-label="Close search">×</button></form>

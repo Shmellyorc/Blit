@@ -388,7 +388,7 @@ def getting_started():
     intro = f"""<p class="slash">Install Blit and build your first game.</p>{code((DATA / "first-game.bl").read_text())}"""
     steps = md(f"""## Installation
 
-[Check Downloads](/downloads/) for your platform. For an SDK archive, extract the entire directory and put its `bin` folder on your PATH. Keep `share/blit` with the tools. Check the installation in a fresh terminal.
+[Check Downloads](/downloads/) for your platform. Verify the archive against the release’s SHA-256 checksums, extract the entire directory and put its `bin` folder on your PATH. Keep `share/blit` with the tools. Check the installation in a fresh terminal.
 
 ```sh
 blit --help
@@ -499,6 +499,11 @@ def guide():
     chapters()
     getting_started()
     for url, (file, title, source) in CHAPTERS.items():
+        if file == "editors":
+            source = source.replace(
+                "from the `blit-vscode-extension` artifact in the\neditor extension workflow. The artifact also contains a SHA-256 manifest.",
+                "from [Downloads](/downloads/). Compare its SHA-256 hash with the release manifest.",
+            )
         if file == "migration":
             source = source.replace("to use compiled image format 3", "to use compiled image format 4")
         if title == "Retained UI":
