@@ -291,7 +291,8 @@ function(blit_c17 target)
 endfunction()
 
 add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c src/wire.c src/numeric_literal.c src/types.c src/value.c src/string_value.c src/heap.c src/closure.c src/signal.c
-    src/bytecode.c src/native.c src/value_display.c src/math_library.c src/game_value.c src/geometry.c src/grid.c src/random_state.c
+    src/bytecode.c src/native.c src/value_display.c src/math_library.c src/text_library.c src/game_value.c src/geometry.c
+    src/grid.c src/random_state.c
     src/noise.c src/easing.c src/file_system.c src/binary.c src/json.c src/save.c src/compression.c src/archive.c src/vfs.c src/date.c
     src/paths.c src/program_storage.c src/program_link.c src/runtime_clock.c src/game_clock.c src/platform.c src/viewport.c
     src/graphics.c src/gpu_draw.c src/draw_geometry.c src/debug_draw.c src/image.c src/image_codec.c

@@ -1924,11 +1924,24 @@ points. Strings also support `value.equals(other, ignore_case = false)`.
 With `ignore_case = true`, the comparison uses full Unicode case folding.
 Case folding preserves distinctions between different normalization forms.
 
+| Function | Behavior |
+| --- | --- |
+| `trim(value)` | Removes surrounding Unicode whitespace. |
+| `split(value, separator)` | Splits on a nonempty string and returns an owned `array[string]`. Adjacent separators and separators at the ends produce empty entries. |
+| `join(values, separator)` | Combines strings with a separator. An empty array produces an empty string. |
+| `replace(value, search, replacement)` | Replaces all nonoverlapping occurrences of a nonempty search string. |
+| `starts_with(value, prefix)`, `ends_with(value, suffix)` | Match an exact prefix or suffix. |
+| `substring(value, start, length)` | Takes a range measured in Unicode code points. The start is zero-based. A zero-length substring may start at the end. |
+| `repeat(value, count)` | Concatenates the value the requested number of times. A zero count returns an empty string. |
+| `pad_left(value, length, padding = " ")`, `pad_right(value, length, padding = " ")` | Pad to a minimum length in code points. The padding string must be one code point. |
+
 ```blit
 import text
 assert(text.upper("Straße") == "STRASSE")
 assert("Straße".equals("STRASSE", ignore_case = true))
 ```
+
+See [the text example](../examples/text.bl).
 
 ## Geometry
 

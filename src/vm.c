@@ -3,6 +3,7 @@
 #include "crash_report.h"
 #include "profiler.h"
 #include "string_value.h"
+#include "text_library.h"
 #include "value_display.h"
 #include "heap.h"
 #include "resource.h"
@@ -10257,9 +10258,16 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         }
         return check_heap(vm, frame, span, heap_array_slice(&vm->heap, *receiver, start, length, frame->id, site, result));
     }
-    if (id == NATIVE_TEXT_UPPER || id == NATIVE_TEXT_LOWER) {
-        const char *failure = string_change_case(args[0].value, id == NATIVE_TEXT_UPPER ? STRING_UPPER : STRING_LOWER,
-                                                 result);
+    if (id == NATIVE_TEXT_UPPER || id == NATIVE_TEXT_LOWER || (id >= NATIVE_TEXT_TRIM && id <= NATIVE_TEXT_PAD_RIGHT)) {
+        Value arguments[3] = {0};
+        for (uint32_t i = 0; i < natives[id].parameter_count; ++i) {
+            arguments[i] = args[i].value;
+        }
+        if ((id == NATIVE_TEXT_PAD_LEFT || id == NATIVE_TEXT_PAD_RIGHT) && !args[2].bound) {
+            arguments[2] = value_string(text_from_cstr(" "));
+        }
+        AllocationSite site = {&frame->fn->module->source, span};
+        const char *failure = text_apply(&vm->heap, id, arguments, frame->id, site, result);
         return !failure || runtime_error(vm, frame, failure);
     }
     if (id >= NATIVE_NOISE_PERLIN && id <= NATIVE_NOISE_FRACTAL) {

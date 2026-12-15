@@ -66,6 +66,33 @@ static const ParameterInfo string_equals_parameters[] = {
 };
 
 static const ParameterInfo text_case_parameters[] = {{.name = TEXT("value"), .type = TYPE_STRING}};
+static const ParameterInfo text_split_parameters[] = {
+    {.name = TEXT("value"), .type = TYPE_STRING}, {.name = TEXT("separator"), .type = TYPE_STRING},
+};
+static const ParameterInfo text_join_parameters[] = {
+    {.name = TEXT("values"), .type = TYPE_ARRAY}, {.name = TEXT("separator"), .type = TYPE_STRING},
+};
+static const ParameterInfo text_replace_parameters[] = {
+    {.name = TEXT("value"), .type = TYPE_STRING}, {.name = TEXT("search"), .type = TYPE_STRING},
+    {.name = TEXT("replacement"), .type = TYPE_STRING},
+};
+static const ParameterInfo text_prefix_parameters[] = {
+    {.name = TEXT("value"), .type = TYPE_STRING}, {.name = TEXT("prefix"), .type = TYPE_STRING},
+};
+static const ParameterInfo text_suffix_parameters[] = {
+    {.name = TEXT("value"), .type = TYPE_STRING}, {.name = TEXT("suffix"), .type = TYPE_STRING},
+};
+static const ParameterInfo text_substring_parameters[] = {
+    {.name = TEXT("value"), .type = TYPE_STRING}, {.name = TEXT("start"), .type = TYPE_INT},
+    {.name = TEXT("length"), .type = TYPE_INT},
+};
+static const ParameterInfo text_repeat_parameters[] = {
+    {.name = TEXT("value"), .type = TYPE_STRING}, {.name = TEXT("count"), .type = TYPE_INT},
+};
+static const ParameterInfo text_pad_parameters[] = {
+    {.name = TEXT("value"), .type = TYPE_STRING}, {.name = TEXT("length"), .type = TYPE_INT},
+    {.name = TEXT("padding"), .type = TYPE_STRING},
+};
 static const ParameterInfo array_contains_parameters[] = {{.name = TEXT("value"), .type = TYPE_ANY}};
 static const ParameterInfo array_slice_parameters[] = {
     {.name = TEXT("start"), .type = TYPE_NUMBER}, {.name = TEXT("length"), .type = TYPE_NUMBER},
@@ -1635,6 +1662,16 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_STRING_EQUALS] = {TEXT("equals"), string_equals_parameters, 1, 2, TYPE_BOOL},
     [NATIVE_TEXT_UPPER] = {TEXT("upper"), text_case_parameters, 1, 1, TYPE_STRING},
     [NATIVE_TEXT_LOWER] = {TEXT("lower"), text_case_parameters, 1, 1, TYPE_STRING},
+    [NATIVE_TEXT_TRIM] = {TEXT("trim"), text_case_parameters, 1, 1, TYPE_STRING},
+    [NATIVE_TEXT_SPLIT] = {TEXT("split"), text_split_parameters, 2, 2, TYPE_ARRAY},
+    [NATIVE_TEXT_JOIN] = {TEXT("join"), text_join_parameters, 2, 2, TYPE_STRING},
+    [NATIVE_TEXT_REPLACE] = {TEXT("replace"), text_replace_parameters, 3, 3, TYPE_STRING},
+    [NATIVE_TEXT_STARTS_WITH] = {TEXT("starts_with"), text_prefix_parameters, 2, 2, TYPE_BOOL},
+    [NATIVE_TEXT_ENDS_WITH] = {TEXT("ends_with"), text_suffix_parameters, 2, 2, TYPE_BOOL},
+    [NATIVE_TEXT_SUBSTRING] = {TEXT("substring"), text_substring_parameters, 3, 3, TYPE_STRING},
+    [NATIVE_TEXT_REPEAT] = {TEXT("repeat"), text_repeat_parameters, 2, 2, TYPE_STRING},
+    [NATIVE_TEXT_PAD_LEFT] = {TEXT("pad_left"), text_pad_parameters, 2, 3, TYPE_STRING},
+    [NATIVE_TEXT_PAD_RIGHT] = {TEXT("pad_right"), text_pad_parameters, 2, 3, TYPE_STRING},
     [NATIVE_ARRAY_REVERSE] = {TEXT("reverse"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_ARRAY_CONTAINS] = {TEXT("contains"), array_contains_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_ARRAY_SLICE] = {TEXT("slice"), array_slice_parameters, 2, 2, TYPE_ARRAY},
@@ -2275,6 +2312,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_MATH_DIV, NATIVE_MATH_MIN, NATIVE_MATH_MOVE_TOWARD_ANGLE},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
+        {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
     };
     size_t count = (size_t)(library->last - library->first) + 1;
     if (index < count) {
