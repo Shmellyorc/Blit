@@ -27,6 +27,19 @@ Leak warnings are emitted on normal shutdown. If a game aborts or the debugger
 terminates it, defers still unwind and a fatal error retains its location and
 stack trace. Fix leaks detected during normal exits and by `blit test`.
 
+Scene-launched coroutines pause with their scenes and unwind when a launching
+or active caller scene is removed. Signal connections belong to the host or
+scene that registered them. Call `disconnect` from that context. A cross-scene
+listener also disconnects when its bound scene is removed.
+
+## Native execution
+
+Existing projects keep the VM by default. Native modes use ordinary Blit
+syntax and the existing ownership rules. Select `--jit` in a MIR-capable SDK,
+or use `blit build --backend aot` on the local Linux target. Distribute the
+AOT module with its original game launcher and program image.
+[Execution backends](compiler.md#execution-backends), [publishing](publishing.md#build-a-game)
+
 ## Window requests
 
 `window.set_monitor`, `window.set_icon`, `window.set_fullscreen`,

@@ -51,6 +51,19 @@ directory has no manifest, the explicit script's directory becomes the project
 root and can provide its own manifest. `--target` overrides the configured
 target list. The default target is the host platform.
 
+VM publishing is the default. Select `--backend jit` to request MIR at launch
+with a JIT-capable runtime. `--backend aot` uses a local C17 compiler to build
+eligible functions ahead of time for the native Linux target. It invokes `cc`
+by default. Pass `--cc /path/to/cc` to select another compiler.
+
+Keep `blit-native.so` beside an AOT game launcher when distributing it. The game
+checks that the module and program image were built together. The existing
+asset archive, launcher, metadata, and VM fallback ship with the native module.
+Pass `--blit-vm` as the first launcher argument to run either native package in
+the VM. Keep `--` before game arguments that use that reserved spelling.
+Linux AOT publishing applies to the host architecture. Other target bundles and
+expansion packs continue to use portable compiled images.
+
 ```json
 {
   "name": "My Game",

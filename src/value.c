@@ -3,6 +3,7 @@
 #include "string_value.h"
 #include "closure.h"
 #include "game_value.h"
+#include "integer_math.h"
 #include "numeric_literal.h"
 
 #include <float.h>
@@ -391,14 +392,6 @@ const char *value_convert(Value value, Text target, Value *result)
     return "unknown or unsupported conversion type";
 }
 
-static int64_t signed_word(uint64_t bits)
-{
-    if (bits <= INT64_MAX) {
-        return (int64_t)bits;
-    }
-    return -1 - (int64_t)(UINT64_MAX - bits);
-}
-
 const char *value_unary(TokenKind op, Value operand, Value *result)
 {
     if (operand.kind == VALUE_PENDING) {
@@ -512,25 +505,25 @@ bool value_equal(Value left, Value right)
 
 static const char *integer_arithmetic(TokenKind op, int64_t a, int64_t b, Value *result)
 {
+    int64_t integer;
     switch (op) {
     case TOK_PLUS:
-        if ((b > 0 && a > INT64_MAX - b) || (b < 0 && a < INT64_MIN - b)) {
+        if (!integer_add(a, b, &integer)) {
             return "signed integer overflow";
         }
-        *result = value_integer(a + b);
+        *result = value_integer(integer);
         return NULL;
     case TOK_MINUS:
-        if ((b > 0 && a < INT64_MIN + b) || (b < 0 && a > INT64_MAX + b)) {
+        if (!integer_subtract(a, b, &integer)) {
             return "signed integer overflow";
         }
-        *result = value_integer(a - b);
+        *result = value_integer(integer);
         return NULL;
     case TOK_STAR:
-        if ((a > 0 && ((b > 0 && a > INT64_MAX / b) || (b < 0 && b < INT64_MIN / a))) ||
-            (a < 0 && ((b > 0 && a < INT64_MIN / b) || (b < 0 && a < INT64_MAX / b)))) {
+        if (!integer_multiply(a, b, &integer)) {
             return "signed integer overflow";
         }
-        *result = value_integer(a * b);
+        *result = value_integer(integer);
         return NULL;
     case TOK_PERCENT:
         if (!b) {

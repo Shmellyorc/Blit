@@ -1484,6 +1484,13 @@ static unsigned char *packed_record_row(const Heap *heap, const ManagedObject *r
     return parent->packed_fields + record->packed_index * record->shape->stride;
 }
 
+unsigned char *heap_packed_record_data(Heap *heap, Value value)
+{
+    ManagedObject *record;
+    return resolve_dict(heap, value, &record) == HEAP_OK && record->packed_parent.generation ?
+           packed_record_row(heap, record) : NULL;
+}
+
 static Value decode_field(const RecordField *field, const unsigned char *row)
 {
     const unsigned char *bytes = row + field->offset;

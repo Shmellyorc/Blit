@@ -8,5 +8,6 @@
 
 bool program_image_write(Program *program, FileBytes *image, Diagnostic *diag);
 bool program_image_read(Program *program, const FileBytes *image, const char *root, Diagnostic *diag);
+int program_image_read_file(const char *path, FileBytes *image);
 
 #endif

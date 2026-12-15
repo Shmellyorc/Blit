@@ -116,18 +116,28 @@ with `-DBLIT_ENABLE_MIR=ON` can opt into MIR machine code with `--jit` before th
 script or image argument. Use `--no-jit` to select the VM. The flag is accepted
 on VM-only SDKs, where execution stays interpreted.
 
-MIR compiles suitable functions on their first call. Native coverage includes
-exact integer arithmetic and comparisons, branches, ranges, and bounded
-reads from packed `array[int]` parameters. Blit uses the same argument binding,
-return path, and ownership checks in both modes. Unsupported functions use the
-VM. A failed native bounds, range, or arithmetic check retries in the VM so
-the original source diagnostic is preserved. Debug and crash-report sessions
-use the interpreter.
+MIR compiles suitable functions on their first call. Generated C compiles
+eligible functions at publish time and runs their operations directly. Both
+native backends use the same analysis and cover exact integers, binary64 and
+vector arithmetic, branches, ranges, packed integer array reads, and scalar
+and vector fields on borrowed packed records. Some small eligible leaf calls
+are inlined into their callers. Packed-record writes run natively when the
+function has no further checks that can fail after the first write.
+
+All modes share argument binding, returns, and ownership validation.
+Unsupported functions and a failed native guard enter the existing VM path,
+which preserves source diagnostics. Debug and crash-report sessions use the
+interpreter.
 
 Run `blitprof --jit --output profile.json game.bl` to see whether native
 execution was enabled, how many functions compiled, how many candidates
 remained in the VM, and how many calls completed or fell back. The report
 includes compilation wall time.
+
+Use `blitprof --bytecode game.blc --aot /path/to/blit-native.so --output profile.json`
+to measure generated C calls for a matching program image. Omit `--aot` and
+`--jit` to profile VM execution. Inlined calls are included in the caller's
+timing.
 
 ## Debugger and ownership
 

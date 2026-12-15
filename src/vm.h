@@ -4,6 +4,7 @@
 #include "program.h"
 #include "vm_debug.h"
 #include "archive.h"
+#include "native_abi.h"
 
 typedef struct Profiler Profiler;
 typedef bool (*VmSourceSceneLoader)(Program *stage, const Program *base, const Types *types, Text path,
@@ -34,6 +35,7 @@ typedef struct {
     bool debug_memory;
     bool crash_report;
     bool jit;
+    const NativeModule *aot;
     DiagnosticStyle diagnostics;
     const VmDebugger *debugger;
     Profiler *profile;

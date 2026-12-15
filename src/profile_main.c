@@ -1,4 +1,5 @@
 #include "profiler.h"
+#include "aot.h"
 #include "paths.h"
 #include "vm.h"
 
@@ -10,6 +11,7 @@ static int usage(FILE *out, int status)
 {
     fputs("Usage: blitprof [--gpu] [--jit|--no-jit] [--virtual-time] [--root PROJECT] [--warmup N] [--samples N]\n"
           "                [--output REPORT.json] FILE.bl [-- ARGS...]\n"
+          "       blitprof [OPTIONS] [--aot MODULE] --bytecode FILE.blc [-- ARGS...]\n"
           "\n"
           "Run a script and write measured timings and counters as JSON.\n"
           "Use --gpu to measure GPU submission completion through SDL fences.\n"
@@ -33,18 +35,45 @@ static bool parse_count(const char *text, size_t limit, size_t *count)
     return true;
 }
 
-static int run_profile(const char *entry, const char *root, const char *output,
+static bool load_program(Program *program, Diagnostic *diag, AotModule *aot, const char *entry, const char *root,
+                         bool bytecode, const char *native)
+{
+    if (!bytecode) {
+        return program_load(program, entry, root, diag) && program_compile(program, diag);
+    }
+    FileBytes image = {0};
+    char *directory = root ? NULL : path_directory(entry);
+    int failure = program_image_read_file(entry, &image);
+    if (failure) {
+        diagnostic_set(diag, NULL, (Span){0}, "BL4002", "cannot read '%s': %s", entry, strerror(failure));
+    }
+    bool loaded = !failure && program_image_read(program, &image, root ? root : directory, diag);
+    if (loaded && native) {
+        const char *error = aot_open(aot, native, program, &image);
+        if (error) {
+            diagnostic_set(diag, NULL, (Span){0}, "BL4101", "%s: %s", native, error);
+            loaded = false;
+        }
+    }
+    free(directory);
+    free(image.data);
+    return loaded;
+}
+
+static int run_profile(const char *entry, const char *root, const char *output, bool bytecode, const char *native,
                        size_t warmup, size_t samples, bool gpu, VmOptions options)
 {
     Program program = {0};
     Diagnostic diag = {0};
-    bool loaded = program_load(&program, entry, root, &diag) && program_compile(&program, &diag);
+    AotModule aot = {0};
+    bool loaded = load_program(&program, &diag, &aot, entry, root, bytecode, native);
     for (size_t i = 0; i < program.warnings.count; ++i) {
         diagnostic_print(stderr, &program.warnings.data[i]);
     }
     if (!loaded) {
         diagnostic_print(stderr, &diag);
         program_destroy(&program);
+        aot_close(&aot);
         return EXIT_FAILURE;
     }
 
@@ -52,12 +81,26 @@ static int run_profile(const char *entry, const char *root, const char *output,
     char *absolute = NULL;
     if (output) {
         absolute = path_real(output, false);
+        char *program_path = bytecode ? path_real(entry, false) : NULL;
+        char *native_path = native ? path_real(native, false) : NULL;
+        bool separate = !absolute || ((!program_path || strcmp(absolute, program_path) != 0) &&
+                                      (!native_path || strcmp(absolute, native_path) != 0));
+        free(program_path);
+        free(native_path);
+        if (!separate) {
+            fputs("profile output must be separate from the program image and native module\n", stderr);
+            free(absolute);
+            program_destroy(&program);
+            aot_close(&aot);
+            return EXIT_FAILURE;
+        }
         if (absolute) {
             for (const Module *module = program.modules; module; module = module->next) {
                 if (strcmp(module->source.path, absolute) == 0) {
                     fputs("profile output must be separate from the program source\n", stderr);
                     free(absolute);
                     program_destroy(&program);
+                    aot_close(&aot);
                     return EXIT_FAILURE;
                 }
             }
@@ -67,6 +110,7 @@ static int run_profile(const char *entry, const char *root, const char *output,
             fprintf(stderr, "cannot stage profile report '%s': %s\n", output, strerror(error));
             free(absolute);
             program_destroy(&program);
+            aot_close(&aot);
             return EXIT_FAILURE;
         }
     }
@@ -77,10 +121,12 @@ static int run_profile(const char *entry, const char *root, const char *output,
         fputs("cannot initialize profiling counters or the wall clock\n", stderr);
         file_discard(&staged);
         program_destroy(&program);
+        aot_close(&aot);
         return EXIT_FAILURE;
     }
     options.profile = &profile;
-    int status = vm_run_source(&program, stdout, stderr, &options);
+    options.aot = aot.module;
+    int status = bytecode ? vm_run(&program, stdout, stderr, &options) : vm_run_source(&program, stdout, stderr, &options);
     profiler_finish(&profile);
     if (fflush(stdout) != 0 && status == EXIT_SUCCESS) {
         status = EXIT_FAILURE;
@@ -96,6 +142,7 @@ static int run_profile(const char *entry, const char *root, const char *output,
     }
     profiler_destroy(&profile);
     program_destroy(&program);
+    aot_close(&aot);
     return status;
 }
 
@@ -104,8 +151,9 @@ int blit_cli(int argc, char **argv)
     const char *entry = NULL;
     const char *root = NULL;
     const char *output = NULL;
+    const char *native = NULL;
     size_t warmup = 0, samples = 4096;
-    bool gpu = false;
+    bool gpu = false, bytecode = false;
     bool parsing = true;
     VmOptions options = {0};
     for (int i = 1; i < argc; ++i) {
@@ -126,6 +174,13 @@ int blit_cli(int argc, char **argv)
             options.virtual_time = true;
         } else if (parsing && (strcmp(arg, "--jit") == 0 || strcmp(arg, "--no-jit") == 0)) {
             options.jit = strcmp(arg, "--jit") == 0;
+            native = NULL;
+        } else if (parsing && strcmp(arg, "--aot") == 0 && i + 1 < argc) {
+            native = argv[++i];
+            options.jit = false;
+        } else if (parsing && strcmp(arg, "--bytecode") == 0 && !entry && i + 1 < argc) {
+            entry = argv[++i];
+            bytecode = true;
         } else if (parsing && strcmp(arg, "--root") == 0 && !root && i + 1 < argc) {
             root = argv[++i];
         } else if (parsing && strcmp(arg, "--output") == 0 && !output && i + 1 < argc) {
@@ -144,5 +199,6 @@ int blit_cli(int argc, char **argv)
             return usage(stderr, 2);
         }
     }
-    return entry ? run_profile(entry, root, output, warmup, samples, gpu, options) : usage(stderr, 2);
+    return entry && (!native || bytecode) ? run_profile(entry, root, output, bytecode, native,
+                                                       warmup, samples, gpu, options) : usage(stderr, 2);
 }

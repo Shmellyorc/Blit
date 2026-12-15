@@ -305,7 +305,7 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/text_draw.c src/network.c src/socket_transport.c
     src/web_transport.c src/profiler.c src/program_image.c src/game_package.c
     src/publish_manifest.c src/semver.c src/xpack.c
-    src/native_function.c src/jit.c src/vm.c "${BLIT_EMBEDDED_FONT}")
+    src/native_function.c src/jit.c src/aot.c src/vm.c "${BLIT_EMBEDDED_FONT}")
 target_include_directories(blit_runtime PUBLIC src)
 target_include_directories(blit_runtime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(blit_runtime SYSTEM PRIVATE "${blit_stb_SOURCE_DIR}")
@@ -358,12 +358,18 @@ add_custom_command(OUTPUT "${BLIT_EMBEDDED_NOTICES}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_notices.cmake"
     DEPENDS LICENSE THIRD_PARTY.md ${BLIT_LICENSE_FILES} tools/embed_notices.cmake
     VERBATIM)
+set(BLIT_NATIVE_HEADERS "${CMAKE_CURRENT_BINARY_DIR}/generated/blit_native_headers.h")
+add_custom_command(OUTPUT "${BLIT_NATIVE_HEADERS}"
+    COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR} -DOUTPUT=${BLIT_NATIVE_HEADERS}
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_native_headers.cmake"
+    DEPENDS src/integer_math.h src/native_abi.h tools/embed_native_headers.cmake
+    VERBATIM)
 blit_console_tool(blit blit_language src/main.c src/test_runner.c src/project_init.c
     src/publish_build.c src/publish_files.c src/publish_target.c src/publish_platform.c src/publish_windows.c
-    "${BLIT_EMBEDDED_NOTICES}")
+    src/aot_build.c "${BLIT_NATIVE_HEADERS}" "${BLIT_EMBEDDED_NOTICES}")
 target_include_directories(blit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(blit PRIVATE BLIT_SDK_VERSION="${PROJECT_VERSION}")
-target_link_libraries(blit PRIVATE blit_crypto)
+target_link_libraries(blit PRIVATE blit_crypto SDL3::SDL3)
 blit_console_tool(blitfmt blit_language src/format_main.c)
 blit_console_tool(blitls blit_language src/language_server.c src/lsp_features.c src/editor.c)
 blit_console_tool(blitdbg blit_language src/debugger.c src/debug_expression.c)
@@ -634,6 +640,12 @@ if(BUILD_TESTING)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/native_backends.py" $<TARGET_FILE:blit>
                 $<TARGET_FILE:blitprof> $<TARGET_FILE:blit_image_emit> $<TARGET_FILE:blit-player>)
             set_tests_properties(backend.mir PROPERTIES TIMEOUT 30)
+        endif()
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND BLIT_RUNTIME_TARGET)
+            add_test(NAME backend.aot COMMAND ${Python3_EXECUTABLE} -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/native_backends.py" $<TARGET_FILE:blit>
+                $<TARGET_FILE:blitprof> $<TARGET_FILE:blit_image_emit> $<TARGET_FILE:blit-player> aot)
+            set_tests_properties(backend.aot PROPERTIES TIMEOUT 30)
         endif()
         add_test(NAME game_package COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/game_package.py" $<TARGET_FILE:blit>)

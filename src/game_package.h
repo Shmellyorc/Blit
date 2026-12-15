@@ -6,6 +6,8 @@
 #define BLIT_GAME_PROGRAM ".blit/program.blc"
 #define BLIT_GAME_MANIFEST ".blit/publish.json"
 #define BLIT_GAME_NOTICES ".blit/licenses.txt"
+#define BLIT_GAME_BACKEND ".blit/backend"
+#define BLIT_GAME_NATIVE "blit-native.so"
 #define BLIT_XPACK_MANIFEST ".blit/xpack.json"
 
 const char *game_package_key(uint8_t key[ARCHIVE_KEY_LENGTH]);

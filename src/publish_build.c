@@ -1,4 +1,5 @@
 #include "publish_build.h"
+#include "aot.h"
 #include "game_package.h"
 #include "paths.h"
 #include "platform.h"
@@ -15,9 +16,13 @@
 
 #include "blit_notices.h"
 
+typedef enum { BACKEND_VM, BACKEND_JIT, BACKEND_AOT } BuildBackend;
+
 typedef struct {
     const char *entry;
     PublishTarget target;
+    BuildBackend backend;
+    const char *c_compiler;
     bool xpack;
 } BuildOptions;
 
@@ -32,12 +37,14 @@ typedef struct {
     char *entry;
     char *config;
     char *output;
+    BuildBackend backend;
+    const char *c_compiler;
     Diagnostic diag;
 } Build;
 
 static int usage(FILE *out, int status)
 {
-    fputs("Usage: blit build [ENTRY.bl] [--target TARGET]\n"
+    fputs("Usage: blit build [ENTRY.bl] [--target TARGET] [--backend vm|jit|aot] [--cc COMPILER]\n"
           "       blit build --xpack\n", out);
     return status;
 }
@@ -212,6 +219,10 @@ static bool write_pack(Build *build, const char *path, PublishTarget target, boo
     crypto_wipe(key, sizeof key);
     if (!error && build->image.count) {
         error = archive_add(archive, text_from_cstr(BLIT_GAME_PROGRAM), build->image.data, build->image.count);
+    }
+    if (!error && build->backend != BACKEND_VM) {
+        const uint8_t *backend = (const uint8_t *)(build->backend == BACKEND_AOT ? "aot" : "jit");
+        error = archive_add(archive, text_from_cstr(BLIT_GAME_BACKEND), backend, 3);
     }
     if (!error) {
         error = archive_add(archive, text_from_cstr(BLIT_GAME_NOTICES),
@@ -418,8 +429,10 @@ static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *run
     char *win_template = windows ? path_combine(directory, text_from_cstr(".blit-resource-player.exe")) : NULL;
     char *pack = path_combine(directory, text_from_cstr(sidecar));
     char *notices = path_combine(directory, text_from_cstr("LICENSES.txt"));
+    char *native = build->backend == BACKEND_AOT ? path_combine(directory, text_from_cstr(BLIT_GAME_NATIVE)) : NULL;
     FileBytes combined = {0};
-    bool ok = launcher && pack && notices && (windows ? win_template != NULL : desktop && icon) &&
+    bool ok = launcher && pack && notices && (build->backend != BACKEND_AOT || native) &&
+              (windows ? win_template != NULL : desktop && icon) &&
               combine_notices(runtime, &combined);
     char *library_dir = NULL;
     if (!ok) {
@@ -428,6 +441,10 @@ static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *run
     if (ok) {
         ok = ship_libraries(build, runtime, directory, windows ? "" : "lib", &library_dir) &&
              write_pack(build, pack, target, false, combined.data, combined.count);
+    }
+    if (ok && native) {
+        const char *error = aot_build(&build->check, &build->image, build->c_compiler, native);
+        ok = !error || fail(build, native, error);
     }
     if (ok) {
         int error = file_replace_bytes(notices, combined.data, combined.count);
@@ -470,6 +487,9 @@ static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *run
         if (notices) {
             file_remove(notices);
         }
+        if (native) {
+            file_remove(native);
+        }
         if (desktop) {
             file_remove(desktop);
         }
@@ -487,6 +507,7 @@ static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *run
     free(launcher);
     free(pack);
     free(notices);
+    free(native);
     free(directory);
     return ok;
 }
@@ -568,6 +589,14 @@ static bool build_game(Build *build, BuildOptions options)
         }
         targets = 1u << host;
     }
+    if (options.backend == BACKEND_AOT) {
+        PublishTarget host = publish_host_target();
+        if ((host != PUBLISH_LINUX_X64 && host != PUBLISH_LINUX_ARM64) || targets != (1u << host)) {
+            return fail(build, build->root, "generated C publishing currently requires the local Linux target");
+        }
+    }
+    build->backend = options.backend;
+    build->c_compiler = options.c_compiler ? options.c_compiler : "cc";
     RuntimeBundle runtimes[PUBLISH_TARGET_COUNT] = {0};
     bool ok = true;
     for (PublishTarget target = 0; ok && target < PUBLISH_TARGET_COUNT; ++target) {
@@ -603,6 +632,19 @@ int publish_build(int argc, char **argv)
         }
         if (strcmp(arg, "--xpack") == 0 && !options.xpack) {
             options.xpack = true;
+        } else if (strcmp(arg, "--backend") == 0 && i + 1 < argc) {
+            const char *backend = argv[++i];
+            if (strcmp(backend, "vm") == 0) {
+                options.backend = BACKEND_VM;
+            } else if (strcmp(backend, "jit") == 0) {
+                options.backend = BACKEND_JIT;
+            } else if (strcmp(backend, "aot") == 0) {
+                options.backend = BACKEND_AOT;
+            } else {
+                return usage(stderr, 2);
+            }
+        } else if (strcmp(arg, "--cc") == 0 && !options.c_compiler && i + 1 < argc) {
+            options.c_compiler = argv[++i];
         } else if (strcmp(arg, "--target") == 0 && options.target == PUBLISH_TARGET_COUNT && i + 1 < argc) {
             options.target = publish_target_parse(text_from_cstr(argv[++i]));
             if (options.target == PUBLISH_TARGET_COUNT) {
@@ -615,9 +657,12 @@ int publish_build(int argc, char **argv)
             return usage(stderr, 2);
         }
     }
-    if (options.xpack && (options.entry || options.target != PUBLISH_TARGET_COUNT)) {
+    if (options.xpack && (options.entry || options.target != PUBLISH_TARGET_COUNT || options.backend != BACKEND_VM)) {
         fputs("error[BL4101]: XPack code uses the manifest entry and portable bytecode\n", stderr);
         return 2;
+    }
+    if (options.c_compiler && options.backend != BACKEND_AOT) {
+        return usage(stderr, 2);
     }
     Build build = {0};
     bool ok = options.xpack ? build_xpack(&build, options) : build_game(&build, options);

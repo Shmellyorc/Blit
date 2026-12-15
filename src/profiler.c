@@ -350,6 +350,8 @@ bool profiler_write(FILE *out, const Profiler *profile, int exit_status)
                  ",\"nativeCalls\":%" PRIu64 ",\"fallbackCalls\":%" PRIu64 ",\"compileWallNs\":%" PRIu64 "}",
             profile->jit_enabled ? "true" : "false", profile->jit_compiled, profile->jit_unsupported,
             profile->jit_calls, profile->jit_fallbacks, profile->jit_compile_ns);
+    fprintf(out, ",\"aot\":{\"enabled\":%s,\"nativeCalls\":%" PRIu64 ",\"fallbackCalls\":%" PRIu64 "}",
+            profile->aot_enabled ? "true" : "false", profile->aot_calls, profile->aot_fallbacks);
     if (!write_calls(out, profile)) {
         return false;
     }

@@ -1,0 +1,77 @@
+mover := dict {
+    index : int
+    position : vec2
+    velocity : vec2
+    age : float
+}
+
+fn displacement(velocity : vec2, seconds : float) -> vec2
+    return velocity * seconds
+end
+
+fn advance(body : mover, seconds : float) -> vec2
+    next_position : vec2 = body.position + displacement(body.velocity, seconds)
+    next_age : float = body.age + seconds
+    body.position = next_position
+    body.age = next_age
+    return next_position
+end
+
+fn advance_index(body : mover) -> int
+    next_index : int = body.index + 1
+    body.index = next_index
+    return next_index
+end
+
+fn fraction(elapsed : float, duration : float) -> float
+    return elapsed / duration
+end
+
+fn checked_after_write(body : mover, index : int) -> int
+    body.index += 1
+    return index + 1
+end
+
+objects : array[mover] = [mover(index = 0, position = vec2(140, 80), velocity = vec2(24, -16), age = 0.0)]
+body := objects[0]
+assert(advance(body, 0.25) == vec2(146, 76))
+assert(advance(body, 0.5) == vec2(158, 68))
+assert(body.position == vec2(158, 68) and body.age == 0.75)
+assert(advance_index(body) == 1 and objects[0].index == 1)
+assert(fraction(body.age, 1.5) == 0.5)
+
+standalone := mover(index = 0, position = vec2(2, 3), velocity = vec2(-2, 4), age = 0.0)
+assert(advance(standalone, 0.25) == vec2(1.5, 4))
+assert(standalone.age == 0.25)
+free(standalone)
+
+try
+    fraction(2.0, -0.0)
+    assert(false)
+catch message
+    assert(message == "division by zero")
+end
+try
+    checked_after_write(body, 9223372036854775807)
+    assert(false)
+catch message
+    assert(message == "signed integer overflow")
+end
+assert(body.index == 2)
+
+try
+    advance(body, 1e308)
+    assert(false)
+catch message
+    assert(message == "non-finite vector component")
+end
+assert(body.position == vec2(158, 68) and body.age == 0.75)
+
+free(objects)
+try
+    advance_index(body)
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+print("native motion and packed records verified")

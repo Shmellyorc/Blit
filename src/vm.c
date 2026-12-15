@@ -272,6 +272,7 @@ struct Vm {
     bool profile_timed;
     RuntimeStats stats;
     Jit jit;
+    const NativeModule *aot;
     bool jit_enabled;
     Heap heap;
     Vfs vfs;
@@ -10610,15 +10611,9 @@ static bool execute_return(Vm *vm, Frame frame, Value value)
     return true;
 }
 
-static bool execute_jit(Vm *vm, Frame *frame, Value *result)
+static bool prepare_native_arguments(Vm *vm, Frame *frame, NativeArgument *arguments)
 {
     const Function *fn = frame->fn;
-    Profiler *profile = vm->options->profile;
-    JitCode code = jit_function(&vm->jit, vm->program, fn, profile);
-    if (!code) {
-        return false;
-    }
-    NativeArgument arguments[NATIVE_REGISTER_LIMIT];
     for (uint32_t i = 0; i < fn->parameter_count; ++i) {
         Value input = read_value(vm, frame, i);
         arguments[i] = (NativeArgument){0};
@@ -10626,18 +10621,65 @@ static bool execute_jit(Vm *vm, Frame *frame, Value *result)
             if (heap_integer_data(&vm->heap, input, &arguments[i].elements, &arguments[i].count) != HEAP_OK) {
                 return false;
             }
+        } else if (input.kind == VALUE_DICT) {
+            arguments[i].record = heap_packed_record_data(&vm->heap, input);
+            if (!arguments[i].record) {
+                return false;
+            }
+        } else if (input.kind == VALUE_FLOAT) {
+            if (!isfinite(input.as.decimal)) {
+                return false;
+            }
+            arguments[i].x = input.as.decimal;
+        } else if (input.kind == VALUE_VEC2) {
+            if (!isfinite(input.as.vec2.x) || !isfinite(input.as.vec2.y)) {
+                return false;
+            }
+            arguments[i].x = input.as.vec2.x;
+            arguments[i].y = input.as.vec2.y;
+        } else if (input.kind == VALUE_BOOL) {
+            arguments[i].value = input.as.boolean;
         } else if (!native_integer(input, &arguments[i].value)) {
             return false;
         }
     }
-    int64_t value;
-    bool completed = code(arguments, &value) != 0;
+    return true;
+}
+
+static bool execute_native_function(Vm *vm, Frame *frame, Value *result)
+{
+    const Function *fn = frame->fn;
+    Profiler *profile = vm->options->profile;
+    NativeCode code = NULL;
+    if (vm->aot) {
+        if (fn->index < vm->aot->function_count) {
+            code = vm->aot->functions[fn->index];
+        }
+    } else if (vm->jit_enabled) {
+        code = jit_function(&vm->jit, vm->program, fn, profile);
+    }
+    if (!code || fn->parameter_count > NATIVE_REGISTER_LIMIT) {
+        return false;
+    }
+    NativeArgument arguments[NATIVE_REGISTER_LIMIT];
+    NativeResult value;
+    bool completed = prepare_native_arguments(vm, frame, arguments) && code(arguments, &value) != 0;
     if (profile) {
-        profile->jit_calls += completed;
-        profile->jit_fallbacks += !completed;
+        if (vm->aot) {
+            profile->aot_calls += completed;
+            profile->aot_fallbacks += !completed;
+        } else {
+            profile->jit_calls += completed;
+            profile->jit_fallbacks += !completed;
+        }
     }
     if (completed) {
-        *result = (Value){VALUE_INT, {.integer = value}};
+        switch (fn->result) {
+        case TYPE_FLOAT: *result = (Value){VALUE_FLOAT, {.decimal = value.x}}; break;
+        case TYPE_VEC2: *result = value_vec2(value.x, value.y); break;
+        case TYPE_BOOL: *result = value_bool(value.integer != 0); break;
+        default: *result = (Value){VALUE_INT, {.integer = value.integer}}; break;
+        }
     }
     return completed;
 }
@@ -10961,7 +11003,7 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
         }
         Frame *frame = &vm->fiber->frames.data[vm->fiber->frames.count - 1];
         Value result;
-        if (vm->jit_enabled && !block && !frame->ip && execute_jit(vm, frame, &result)) {
+        if ((vm->jit_enabled || vm->aot) && !block && !frame->ip && execute_native_function(vm, frame, &result)) {
             if (!execute_return(vm, *frame, result)) {
                 return false;
             }
@@ -12726,9 +12768,13 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
         vm.heap.metrics = &options->profile->heap;
         vm.physics.metrics = &options->profile->physics;
     }
-    vm.jit_enabled = options->jit && jit_available() && !options->debugger && !options->crash_report;
+    if (!options->debugger && !options->crash_report) {
+        vm.aot = options->aot;
+        vm.jit_enabled = !vm.aot && options->jit && jit_available();
+    }
     if (options->profile) {
         options->profile->jit_enabled = vm.jit_enabled;
+        options->profile->aot_enabled = vm.aot != NULL;
     }
     if (!types_clone(&vm.heap.types, &program->types)) {
         report_startup_error(&vm, "BL0001", "out of memory");

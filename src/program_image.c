@@ -8,6 +8,20 @@
 #include <string.h>
 #include <zlib.h>
 
+int program_image_read_file(const char *path, FileBytes *image)
+{
+    FileStream input;
+    int error = file_open(path, FILE_MODE_READ, &input);
+    if (!error) {
+        error = file_read(&input, BLIT_IMAGE_LIMIT, true, image);
+        int closed = file_close(&input);
+        if (!error) {
+            error = closed;
+        }
+    }
+    return error;
+}
+
 enum {
     IMAGE_VERSION = 3,
     TABLE_LIMIT = 1048576,

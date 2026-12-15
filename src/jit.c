@@ -7,6 +7,7 @@
 #include "profiler.h"
 #include "runtime_clock.h"
 
+#include <float.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,17 +40,19 @@ static struct MIR_code_alloc code_allocator = {map_code, unmap_code, protect_cod
 
 struct JitEntry {
     bool examined;
-    JitCode code;
+    NativeCode code;
 };
 
 typedef struct {
     MIR_context_t ctx;
     MIR_item_t item;
     MIR_op_t registers[NATIVE_REGISTER_COUNT];
+    MIR_op_t decimals[2 * NATIVE_REGISTER_COUNT];
     MIR_insn_t labels[NATIVE_FALLBACK + 1];
     MIR_op_t array;
     MIR_reg_t input;
     MIR_op_t output;
+    MIR_op_t output_x, output_y;
 } Generator;
 
 static MIR_op_t immediate(Generator *gen, int64_t value)
@@ -97,8 +100,12 @@ static void generate_instruction(Generator *gen, LoweredInstruction ins)
         [LOWER_GT] = MIR_GT, [LOWER_GE] = MIR_GE, [LOWER_BRANCH_EQ] = MIR_BEQ, [LOWER_BRANCH_NE] = MIR_BNE,
         [LOWER_BRANCH_LT] = MIR_BLT, [LOWER_BRANCH_LE] = MIR_BLE, [LOWER_BRANCH_GE] = MIR_BGE,
         [LOWER_BRANCH_UGT] = MIR_UBGT, [LOWER_BRANCH_UGE] = MIR_UBGE,
+        [LOWER_DADD] = MIR_DADD, [LOWER_DSUB] = MIR_DSUB, [LOWER_DMUL] = MIR_DMUL, [LOWER_DDIV] = MIR_DDIV,
+        [LOWER_DEQ] = MIR_DEQ, [LOWER_DNE] = MIR_DNE, [LOWER_DLT] = MIR_DLT, [LOWER_DLE] = MIR_DLE,
+        [LOWER_DGT] = MIR_DGT, [LOWER_DGE] = MIR_DGE,
     };
     MIR_op_t *regs = gen->registers;
+    MIR_op_t *decimals = gen->decimals;
     switch (ins.op) {
     case LOWER_LABEL: append(gen, gen->labels[ins.a]); break;
     case LOWER_CONSTANT: two(gen, MIR_MOV, regs[ins.a], immediate(gen, ins.literal)); break;
@@ -107,6 +114,37 @@ static void generate_instruction(Generator *gen, LoweredInstruction ins)
     case LOWER_RETURN:
         two(gen, MIR_MOV, gen->output, regs[ins.a]);
         one(gen, MIR_RET, immediate(gen, 1));
+        break;
+    case LOWER_DRETURN: case LOWER_VRETURN:
+        two(gen, MIR_DMOV, gen->output_x, decimals[ins.a]);
+        if (ins.op == LOWER_VRETURN) {
+            two(gen, MIR_DMOV, gen->output_y, decimals[ins.a + NATIVE_COMPONENT_OFFSET]);
+        }
+        one(gen, MIR_RET, immediate(gen, 1));
+        break;
+    case LOWER_DCONSTANT: {
+        double literal;
+        memcpy(&literal, &ins.literal, sizeof literal);
+        two(gen, MIR_DMOV, decimals[ins.a], MIR_new_double_op(gen->ctx, literal));
+        break;
+    }
+    case LOWER_DMOVE: two(gen, MIR_DMOV, decimals[ins.a], decimals[ins.b]); break;
+    case LOWER_DNEG: two(gen, MIR_DNEG, decimals[ins.a], decimals[ins.b]); break;
+    case LOWER_DADD: case LOWER_DSUB: case LOWER_DMUL: case LOWER_DDIV:
+        three(gen, codes[ins.op], decimals[ins.a], decimals[ins.b], decimals[ins.c]);
+        break;
+    case LOWER_DEQ: case LOWER_DNE: case LOWER_DLT: case LOWER_DLE: case LOWER_DGT: case LOWER_DGE:
+        three(gen, codes[ins.op], regs[ins.a], decimals[ins.b], decimals[ins.c]);
+        break;
+    case LOWER_DFINITE: {
+        MIR_op_t bailout = label(gen, gen->labels[NATIVE_FALLBACK]);
+        three(gen, MIR_DBNE, bailout, decimals[ins.a], decimals[ins.a]);
+        three(gen, MIR_DBGT, bailout, decimals[ins.a], MIR_new_double_op(gen->ctx, DBL_MAX));
+        three(gen, MIR_DBLT, bailout, decimals[ins.a], MIR_new_double_op(gen->ctx, -DBL_MAX));
+        break;
+    }
+    case LOWER_DNOT_ZERO:
+        three(gen, MIR_DBEQ, label(gen, gen->labels[NATIVE_FALLBACK]), decimals[ins.a], MIR_new_double_op(gen->ctx, 0));
         break;
     case LOWER_ARRAY_LENGTH: {
         size_t offset = ins.b * sizeof(NativeArgument) + offsetof(NativeArgument, count);
@@ -120,6 +158,17 @@ static void generate_instruction(Generator *gen, LoweredInstruction ins)
         two(gen, MIR_MOV, gen->array, elements);
         MIR_op_t value = MIR_new_mem_op(gen->ctx, MIR_T_I64, 0, gen->array.u.reg, regs[ins.c].u.reg, sizeof(int64_t));
         two(gen, MIR_MOV, regs[ins.a], value);
+        break;
+    }
+    case LOWER_RECORD_READ: case LOWER_RECORD_WRITE: case LOWER_RECORD_DREAD: case LOWER_RECORD_DWRITE: {
+        size_t offset = ins.b * sizeof(NativeArgument) + offsetof(NativeArgument, record);
+        MIR_op_t record = MIR_new_mem_op(gen->ctx, MIR_T_I64, (MIR_disp_t)offset, gen->input, 0, 1);
+        two(gen, MIR_MOV, gen->array, record);
+        bool decimal = ins.op == LOWER_RECORD_DREAD || ins.op == LOWER_RECORD_DWRITE;
+        bool writing = ins.op == LOWER_RECORD_WRITE || ins.op == LOWER_RECORD_DWRITE;
+        MIR_op_t member = MIR_new_mem_op(gen->ctx, decimal ? MIR_T_D : MIR_T_I64, ins.literal, gen->array.u.reg, 0, 1);
+        MIR_op_t value = decimal ? decimals[ins.a] : regs[ins.a];
+        two(gen, decimal ? MIR_DMOV : MIR_MOV, writing ? member : value, writing ? value : member);
         break;
     }
     case LOWER_BRANCH_EQ: case LOWER_BRANCH_NE: case LOWER_BRANCH_LT: case LOWER_BRANCH_LE:
@@ -137,7 +186,7 @@ static void generate_instruction(Generator *gen, LoweredInstruction ins)
     }
 }
 
-static JitCode generate(MIR_context_t ctx, const Function *fn, const NativeFunction *lowered)
+static NativeCode generate(MIR_context_t ctx, const Function *fn, const NativeFunction *lowered)
 {
     char name[32];
     snprintf(name, sizeof name, "blit_f%u", fn->index);
@@ -148,7 +197,9 @@ static JitCode generate(MIR_context_t ctx, const Function *fn, const NativeFunct
     MIR_reg_t input = MIR_reg(ctx, "args", function);
     MIR_reg_t output = MIR_reg(ctx, "out", function);
     Generator gen = {.ctx = ctx, .item = item, .input = input,
-        .output = MIR_new_mem_op(ctx, MIR_T_I64, 0, output, 0, 1)};
+        .output = MIR_new_mem_op(ctx, MIR_T_I64, offsetof(NativeResult, integer), output, 0, 1),
+        .output_x = MIR_new_mem_op(ctx, MIR_T_D, offsetof(NativeResult, x), output, 0, 1),
+        .output_y = MIR_new_mem_op(ctx, MIR_T_D, offsetof(NativeResult, y), output, 0, 1)};
     _Static_assert(sizeof(void *) == 8 && sizeof(size_t) == 8, "Blit MIR ABI requires a 64-bit platform");
     gen.array = MIR_new_reg_op(ctx, MIR_new_func_reg(ctx, function, MIR_T_I64, "elements"));
     for (uint32_t i = 0; i < NATIVE_REGISTER_COUNT; ++i) {
@@ -158,10 +209,24 @@ static JitCode generate(MIR_context_t ctx, const Function *fn, const NativeFunct
         char reg_name[16];
         snprintf(reg_name, sizeof reg_name, "slot%u", i);
         gen.registers[i] = MIR_new_reg_op(ctx, MIR_new_func_reg(ctx, function, MIR_T_I64, reg_name));
+        snprintf(reg_name, sizeof reg_name, "x%u", i);
+        gen.decimals[i] = MIR_new_reg_op(ctx, MIR_new_func_reg(ctx, function, MIR_T_D, reg_name));
+        snprintf(reg_name, sizeof reg_name, "y%u", i);
+        gen.decimals[i + NATIVE_COMPONENT_OFFSET] = MIR_new_reg_op(ctx, MIR_new_func_reg(ctx, function, MIR_T_D, reg_name));
         if (i < fn->parameter_count) {
-            MIR_op_t parameter = MIR_new_mem_op(ctx, MIR_T_I64,
-                (MIR_disp_t)(i * sizeof(NativeArgument) + offsetof(NativeArgument, value)), input, 0, 1);
-            two(&gen, MIR_MOV, gen.registers[i], parameter);
+            size_t offset = i * sizeof(NativeArgument);
+            Type type = fn->parameters[i].type;
+            if (type == TYPE_FLOAT || type == TYPE_VEC2) {
+                MIR_op_t x = MIR_new_mem_op(ctx, MIR_T_D, (MIR_disp_t)(offset + offsetof(NativeArgument, x)), input, 0, 1);
+                two(&gen, MIR_DMOV, gen.decimals[i], x);
+                if (type == TYPE_VEC2) {
+                    MIR_op_t y = MIR_new_mem_op(ctx, MIR_T_D, (MIR_disp_t)(offset + offsetof(NativeArgument, y)), input, 0, 1);
+                    two(&gen, MIR_DMOV, gen.decimals[i + NATIVE_COMPONENT_OFFSET], y);
+                }
+            } else {
+                MIR_op_t value = MIR_new_mem_op(ctx, MIR_T_I64, (MIR_disp_t)(offset + offsetof(NativeArgument, value)), input, 0, 1);
+                two(&gen, MIR_MOV, gen.registers[i], value);
+            }
         }
     }
     gen.labels[NATIVE_FALLBACK] = MIR_new_label(ctx);
@@ -181,7 +246,7 @@ static JitCode generate(MIR_context_t ctx, const Function *fn, const NativeFunct
     MIR_load_module(ctx, module);
     MIR_link(ctx, MIR_set_gen_interface, NULL);
     void *address = MIR_gen(ctx, item);
-    JitCode code;
+    NativeCode code;
     _Static_assert(sizeof code == sizeof address, "MIR code address must fit a function pointer");
     memcpy(&code, &address, sizeof code);
     return code;
@@ -200,9 +265,10 @@ bool jit_available(void)
     return available;
 }
 
-JitCode jit_function(Jit *jit, const Program *program, const Function *fn, Profiler *profile)
+NativeCode jit_function(Jit *jit, const Program *program, const Function *fn, Profiler *profile)
 {
-    if (fn->result != TYPE_INT || fn->may_await || fn->implicit_result) {
+    if ((fn->result != TYPE_INT && fn->result != TYPE_BOOL && fn->result != TYPE_VEC2 && fn->result != TYPE_FLOAT) ||
+        fn->may_await || fn->implicit_result) {
         return NULL;
     }
     size_t old_capacity = jit->capacity;
@@ -256,7 +322,7 @@ bool jit_available(void)
     return false;
 }
 
-JitCode jit_function(Jit *jit, const Program *program, const Function *fn, Profiler *profile)
+NativeCode jit_function(Jit *jit, const Program *program, const Function *fn, Profiler *profile)
 {
     (void)jit;
     (void)program;

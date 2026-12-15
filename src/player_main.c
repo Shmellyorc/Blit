@@ -1,4 +1,5 @@
 #include "vm.h"
+#include "aot.h"
 #include "crash_report.h"
 #include "game_package.h"
 #include "native_dialog.h"
@@ -12,17 +13,28 @@
 
 static int usage(FILE *out, int status)
 {
-    fputs("Usage: blit-player [--root PROJECT] [--jit|--no-jit] [--virtual-time] [--diagnostics=json]\n"
+    fputs("Usage: blit-player [--root PROJECT] [--jit|--no-jit|--aot MODULE] [--virtual-time] [--diagnostics=json]\n"
           "                   [--debug-memory] [--crash-report FILE] --bytecode FILE.blc [-- ARGS...]\n", out);
     return status;
 }
 
-static int play_image(const FileBytes *image, const char *root, const char *report, VmOptions options)
+static int play_image(const FileBytes *image, const char *root, const char *report, const char *native,
+                      VmOptions options)
 {
     Diagnostic diag = {0};
     Program program = {0};
     bool ready = program_image_read(&program, image, root, &diag);
     options.debug_memory |= program.debug_info;
+    AotModule aot = {0};
+    if (ready && native) {
+        const char *error = aot_open(&aot, native, &program, image);
+        if (error) {
+            diagnostic_set(&diag, NULL, (Span){0}, "BL4101", "%s: %s", native, error);
+            ready = false;
+        } else {
+            options.aot = aot.module;
+        }
+    }
     if (ready && report) {
         const char *error = crash_report_begin(report);
         if (error) {
@@ -45,31 +57,24 @@ static int play_image(const FileBytes *image, const char *root, const char *repo
         }
     }
     diagnostic_write(stderr, options.diagnostics, &diag, NULL, 0);
+    aot_close(&aot);
     program_destroy(&program);
     return status;
 }
 
-static int run_image(const char *path, const char *root, const char *report, VmOptions options)
+static int run_image(const char *path, const char *root, const char *report, const char *native, VmOptions options)
 {
     char *absolute = path_real(path, false);
     char *directory = absolute ? path_directory(absolute) : NULL;
-    FileStream input = {0};
     FileBytes image = {0};
-    int failure = absolute && directory ? file_open(absolute, FILE_MODE_READ, &input) : ENOENT;
-    if (!failure) {
-        failure = file_read(&input, BLIT_IMAGE_LIMIT, true, &image);
-        int close_failure = file_close(&input);
-        if (!failure) {
-            failure = close_failure;
-        }
-    }
+    int failure = absolute && directory ? program_image_read_file(absolute, &image) : ENOENT;
     int status = EXIT_FAILURE;
     if (failure) {
         Diagnostic diag = {0};
         diagnostic_set(&diag, NULL, (Span){0}, "BL4002", "cannot read '%s': %s", path, strerror(failure));
         diagnostic_write(stderr, options.diagnostics, &diag, NULL, 0);
     } else {
-        status = play_image(&image, root ? root : directory, report, options);
+        status = play_image(&image, root ? root : directory, report, native, options);
     }
     free(image.data);
     free(absolute);
@@ -86,6 +91,11 @@ static int package_failure(const char *error)
 static int run_package(Archive *archive, const char *root, size_t argc, char **argv)
 {
     bool notices = argc == 1 && strcmp(argv[0], "--blit-notices") == 0;
+    bool use_vm = argc && strcmp(argv[0], "--blit-vm") == 0;
+    if (use_vm) {
+        --argc;
+        ++argv;
+    }
     if (argc && strcmp(argv[0], "--") == 0) {
         --argc;
         ++argv;
@@ -107,7 +117,26 @@ static int run_package(Archive *archive, const char *root, size_t argc, char **a
     } else {
         VmOptions options = {.base_archive = archive, .argument_count = argc, .arguments = argv,
                              .diagnostics = {.color = diagnostic_terminal_color(stderr)}};
-        status = play_image(&bytes, root, NULL, options);
+        char *native = NULL;
+        Text member = text_from_cstr(BLIT_GAME_BACKEND);
+        if (!use_vm && archive_info(archive, member, &info)) {
+            FileBytes backend = {0};
+            error = info.kind == FILE_REGULAR && info.size == 3 ? archive_read(archive, member, 0, 3, false, &backend) :
+                    "invalid game backend selection";
+            if (!error && !memcmp(backend.data, "jit", 3)) {
+                options.jit = true;
+            } else if (!error && !memcmp(backend.data, "aot", 3)) {
+                native = path_combine(root, text_from_cstr(BLIT_GAME_NATIVE));
+                if (!native) {
+                    error = "cannot locate the native C module";
+                }
+            } else if (!error) {
+                error = "invalid game backend selection";
+            }
+            free(backend.data);
+        }
+        status = error ? package_failure(error) : play_image(&bytes, root, NULL, native, options);
+        free(native);
     }
     free(bytes.data);
     return status;
@@ -134,7 +163,7 @@ int blit_cli(int argc, char **argv)
         free(game_root);
         return status;
     }
-    const char *image = NULL, *root = NULL, *report = NULL;
+    const char *image = NULL, *root = NULL, *report = NULL, *native = NULL;
     VmOptions options = {.diagnostics = {.color = diagnostic_terminal_color(stderr)}};
     for (int i = 1; i < argc; ++i) {
         const char *arg = argv[i];
@@ -153,6 +182,10 @@ int blit_cli(int argc, char **argv)
             options.debug_memory = true;
         } else if (strcmp(arg, "--jit") == 0 || strcmp(arg, "--no-jit") == 0) {
             options.jit = strcmp(arg, "--jit") == 0;
+            native = NULL;
+        } else if (strcmp(arg, "--aot") == 0 && i + 1 < argc) {
+            native = argv[++i];
+            options.jit = false;
         } else if (strcmp(arg, "--diagnostics=json") == 0) {
             options.diagnostics.json = true;
         } else if (strcmp(arg, "--") == 0) {
@@ -163,5 +196,5 @@ int blit_cli(int argc, char **argv)
             return usage(stderr, 2);
         }
     }
-    return image ? run_image(image, root, report, options) : usage(stderr, 2);
+    return image ? run_image(image, root, report, native, options) : usage(stderr, 2);
 }
