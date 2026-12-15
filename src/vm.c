@@ -3694,7 +3694,7 @@ static bool native_font(Vm *vm, const Frame *frame, NativeId operation, const Sl
                 .line_spacing = args[3].bound ? args[3].value.as.decimal : 2,
                 .space_width = args[4].bound ? args[4].value.as.decimal : 4,
             };
-            failure = font_texture(sheet, value_string_text(args[1].value), options, &produced);
+            failure = font_texture(&vm->fonts, sheet, value_string_text(args[1].value), options, &produced);
         }
         if (owned_sheet) {
             image_destroy(sheet);

@@ -47,6 +47,8 @@ struct FontBacking {
     size_t cache_count;
     size_t cache_capacity;
     size_t cache_bytes;
+    ImageView bitmap_sheet;
+    Text bitmap_characters;
     BitmapGlyph *bitmap;
     size_t bitmap_count;
     double bitmap_height;

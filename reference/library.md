@@ -244,8 +244,11 @@ size, so the same camera can be applied to differently sized targets.
 `import font` · `import draw`
 
 Blit embeds DejaVu Sans as its default font. Font handles are explicitly owned.
-Copies and repeated loads share backing data and glyph caches. Load fonts
-through the project VFS, including from mounted archives.
+Copies and repeated loads share backing data and glyph caches. Texture fonts
+reuse a live face when they use the same sheet region, glyph order, and spacing.
+Each handle has its own fallback list. Editing an image used as a sheet
+leaves existing fonts intact. Load fonts through the project VFS, including
+from mounted archives.
 
 | Function | Behavior |
 | --- | --- |

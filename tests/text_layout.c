@@ -1,4 +1,4 @@
-#include "font.h"
+#include "font_internal.h"
 #include "text_layout.h"
 
 #include <stdio.h>
@@ -10,6 +10,50 @@
         goto done; \
     } \
 } while (0)
+
+static bool texture_font_reuse(void)
+{
+    bool ok = false;
+    FontStore store = {0};
+    Image *sheet = NULL;
+    Font *regular = NULL, *first = NULL, *same = NULL, *spaced = NULL, *reordered = NULL, *edited = NULL;
+    TextureFontOptions options = {.space_width = 3};
+    Text letters = text_from_cstr("AB");
+    uint32_t pixel;
+    CHECK(!image_create(5, 3, UINT32_C(0xff00ffff), &sheet));
+    CHECK(!image_set_pixel(sheet, 1, 1, UINT32_C(0x111111ff)));
+    CHECK(!image_set_pixel(sheet, 3, 1, UINT32_C(0x222222ff)));
+    CHECK(!font_default(&store, &regular));
+    CHECK(!font_texture(&store, sheet, letters, options, &first));
+    CHECK(!font_add_fallback(first, regular));
+    CHECK(!font_texture(&store, sheet, letters, options, &same));
+    CHECK(first != same && first->primary == same->primary && same->fallback_count == 0);
+    CHECK(!font_texture(&store, sheet, letters, (TextureFontOptions){.space_width = 4}, &spaced));
+    CHECK(spaced->primary != first->primary);
+    CHECK(!font_texture(&store, sheet, text_from_cstr("BA"), options, &reordered));
+    CHECK(reordered->primary != first->primary);
+    CHECK(!image_set_pixel(sheet, 1, 1, UINT32_C(0xffffffff)));
+    CHECK(!font_texture(&store, sheet, letters, options, &edited));
+    CHECK(edited->primary != first->primary);
+    image_destroy(sheet);
+    sheet = NULL;
+    font_destroy(first);
+    first = NULL;
+    CHECK(!image_get_pixel(same->primary->bitmap[0].image, 0, 0, &pixel) && pixel == UINT32_C(0x111111ff));
+    CHECK(!image_get_pixel(edited->primary->bitmap[0].image, 0, 0, &pixel) && pixel == UINT32_MAX);
+    ok = true;
+
+done:
+    font_destroy(edited);
+    font_destroy(reordered);
+    font_destroy(spaced);
+    font_destroy(same);
+    font_destroy(first);
+    font_destroy(regular);
+    image_destroy(sheet);
+    font_store_destroy(&store);
+    return ok;
+}
 
 int main(void)
 {
@@ -44,6 +88,7 @@ int main(void)
     CHECK(!text_layout(font, text_from_cstr("hello hello"), &options, &layout));
     CHECK(layout.count == 10 && fabs(layout.height - height * 2) < 0.001);
     CHECK(layout.glyphs[0].x == 3 && layout.glyphs[5].x == 3);
+    CHECK(texture_font_reuse());
     status = 0;
 
 done:

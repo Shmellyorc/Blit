@@ -22,7 +22,8 @@ typedef struct {
 
 const char *font_default(FontStore *store, Font **result);
 const char *font_load(FontStore *store, FileBytes bytes, unsigned index, Font **result);
-const char *font_texture(const Image *sheet, Text characters, TextureFontOptions options, Font **result);
+const char *font_texture(FontStore *store, const Image *sheet, Text characters,
+                         TextureFontOptions options, Font **result);
 const char *font_clone(const Font *font, Font **result);
 const char *font_add_fallback(Font *font, const Font *fallback);
 void font_destroy(Font *font);

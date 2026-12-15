@@ -473,7 +473,7 @@ if(BUILD_TESTING)
     add_test(NAME maxrects COMMAND blit_maxrects_tests)
 
     add_executable(blit_text_tests tests/text_layout.c)
-    target_link_libraries(blit_text_tests PRIVATE blit_language)
+    target_link_libraries(blit_text_tests PRIVATE blit_language ${BLIT_FREETYPE_TARGET} ${BLIT_HARFBUZZ_TARGET})
     blit_c17(blit_text_tests)
     add_test(NAME text_layout COMMAND blit_text_tests)
 

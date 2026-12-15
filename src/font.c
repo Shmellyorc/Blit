@@ -110,6 +110,16 @@ const char *font_add_fallback(Font *font, const Font *fallback)
     return NULL;
 }
 
+static void cache_face(FontStore *store, FontBacking *face)
+{
+    face->store = store;
+    face->next = store->faces;
+    if (store->faces) {
+        store->faces->previous = face;
+    }
+    store->faces = face;
+}
+
 static const char *load_face(FontStore *store, FileBytes bytes, unsigned index, bool owned, Font **result)
 {
     if (!bytes.count || bytes.count > FONT_FILE_LIMIT || index > 65535) {
@@ -131,7 +141,7 @@ static const char *load_face(FontStore *store, FileBytes bytes, unsigned index, 
     uint8_t digest[32];
     crypto_blake2b(digest, sizeof digest, bytes.data, bytes.count);
     for (FontBacking *face = store->faces; face; face = face->next) {
-        if (face->index == index && !memcmp(face->digest, digest, sizeof digest)) {
+        if (!face->bitmap && face->index == index && !memcmp(face->digest, digest, sizeof digest)) {
             if (owned) {
                 free(bytes.data);
             }
@@ -165,12 +175,7 @@ static const char *load_face(FontStore *store, FileBytes bytes, unsigned index, 
     }
     hb_ot_font_set_funcs(face->shaping);
     memcpy(face->digest, digest, sizeof digest);
-    face->store = store;
-    face->next = store->faces;
-    if (store->faces) {
-        store->faces->previous = face;
-    }
-    store->faces = face;
+    cache_face(store, face);
     const char *failure = font_clone(&(Font){.primary = face}, result);
     release_face(face);
     return failure;
@@ -285,13 +290,26 @@ static const char *texture_glyphs(FontBacking *face, const Image *image, Text ch
     return glyph == face->bitmap_count ? NULL : "texture font contains fewer glyph cells than characters";
 }
 
-const char *font_texture(const Image *sheet, Text characters, TextureFontOptions options, Font **result)
+const char *font_texture(FontStore *store, const Image *sheet, Text characters,
+                         TextureFontOptions options, Font **result)
 {
     if (!characters.length || characters.length > 4096 || !(options.spacing >= 0 && options.spacing <= 1024 &&
         options.line_spacing >= 0 && options.line_spacing <= 1024 && options.space_width > 0 && options.space_width <= 1024)) {
         return "invalid glyph order or texture font spacing";
     }
-    FontBacking *face = calloc(1, sizeof *face);
+    ImageView view = image_view(sheet);
+    for (FontBacking *face = store->faces; face; face = face->next) {
+        ImageView previous = face->bitmap_sheet;
+        if (previous.pixels == view.pixels && previous.width == view.width &&
+            previous.height == view.height && previous.stride == view.stride &&
+            options.spacing == face->bitmap_options.spacing &&
+            options.line_spacing == face->bitmap_options.line_spacing &&
+            options.space_width == face->bitmap_options.space_width &&
+            text_equal(face->bitmap_characters, characters)) {
+            return font_clone(&(Font){.primary = face}, result);
+        }
+    }
+    FontBacking *face = calloc(1, sizeof *face + characters.length);
     if (!face) {
         return "out of memory creating texture font";
     }
@@ -300,6 +318,12 @@ const char *font_texture(const Image *sheet, Text characters, TextureFontOptions
     face->bitmap = calloc(characters.length, sizeof *face->bitmap);
     const char *failure = face->bitmap ? texture_glyphs(face, sheet, characters) : "out of memory storing texture glyphs";
     if (!failure) {
+        char *order = (char *)(face + 1);
+        memcpy(order, characters.data, characters.length);
+        face->bitmap_characters = (Text){order, characters.length};
+        // The glyph slices keep this view alive and cause edits to detach the source image.
+        face->bitmap_sheet = view;
+        cache_face(store, face);
         failure = font_clone(&(Font){.primary = face}, result);
     }
     release_face(face);
