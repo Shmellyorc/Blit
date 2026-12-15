@@ -38,6 +38,7 @@ class Client(FramedProcess):
 
 source = """import time
 import physics
+import image
 phase := enum { READY = -5 }
 global_text := "world"
 fn bump(v : number) -> number
@@ -54,6 +55,7 @@ end
 fn game()
     products := [{ price := 7 }]
     alias := products
+    artwork := [image.create(2, 3)]
     obsolete := [0]
     marker := phase.READY
     references := []
@@ -73,6 +75,7 @@ fn game()
     print("done", watch)
     free(references)
     free(products)
+    free(artwork)
 end
 await game()
 """
@@ -123,8 +126,13 @@ with tempfile.TemporaryDirectory(prefix="blit debugger ") as directory:
         assert [item["value"] for item in items] == ["<freed allocation>", "physics.body.DYNAMIC"], items
         assert client.request("evaluate", {"frameId": frame, "expression": "marker"})["result"] == "phase.READY"
         [item] = client.request("variables", {"variablesReference": locals_list["products"]["variablesReference"]})["variables"]
+        assert item["value"] == "{price: 7} (owner)", item
         [price] = client.request("variables", {"variablesReference": item["variablesReference"]})["variables"]
         assert price["name"] == "price" and price["value"] == "7", price
+        [art] = client.request("variables", {"variablesReference": locals_list["artwork"]["variablesReference"]})["variables"]
+        assert art["type"] == "image" and art["value"].endswith("(owner)"), art
+        [size] = client.request("variables", {"variablesReference": art["variablesReference"]})["variables"]
+        assert size["name"] == "size" and size["value"] == "vec2(2, 3)", size
         assert client.request("evaluate", {"frameId": frame, "expression": "alias[0].price * 2"})["result"] == "14"
         client.request("evaluate", {"frameId": frame, "expression": "free(products)"}, success=False)
         globals_list = {entry["name"]: entry for entry in client.request(
@@ -133,6 +141,8 @@ with tempfile.TemporaryDirectory(prefix="blit debugger ") as directory:
 
         allocations = client.request("blit/ownership")
         assert any(item["owner"] and item["trackedBytes"] > 0 for item in allocations["live"]), allocations
+        assert allocations["resourceCount"] == 1 and allocations["trackedBytes"] > 0, allocations
+        assert any(item.get("collectionSize") == 2 for item in allocations["live"]), allocations
         [released] = allocations["released"]
         assert released["allocated"]["line"] == line("obsolete :="), released
         assert released["released"]["line"] == line("free(obsolete)") and allocations["historyComplete"], released
@@ -159,6 +169,64 @@ with tempfile.TemporaryDirectory(prefix="blit debugger ") as directory:
         output = "".join(event["body"]["output"] for event in client.inbox
                          if event.get("event") == "output" and event["body"]["category"] == "stdout")
         assert "task 9\n" in output and "done 3\n" in output, output
+        client.request("disconnect")
+        assert client.proc.wait(timeout=5) == 0
+
+    main = Path(directory) / "scenes.bl"
+    main.write_text('''import scene
+first := scene.add("room.bl", layer = -1)
+second := scene.add("room.bl", layer = 2)
+scene.flush()
+scene.remove(first)
+scene.remove(second)
+scene.flush()
+''', encoding="utf-8")
+    shared = Path(directory) / "state.bl"
+    shared.write_text("export next_value := 10\n", encoding="utf-8")
+    room = Path(directory) / "room.bl"
+    room.write_text('''import scene
+import "state.bl" as shared
+instance : any = nil
+value := shared.next_value
+fn enter()
+    instance = scene.current()
+    value += 1
+end
+''', encoding="utf-8")
+    with Client() as client:
+        client.launch(main, virtualTime=True)
+        [point] = client.request("setBreakpoints", {
+            "source": {"path": str(room)}, "breakpoints": [{"line": 7}]})["breakpoints"]
+        assert not point["verified"] and "id" in point, point
+        client.request("configurationDone")
+        changed = client.event("breakpoint")
+        assert changed["reason"] == "changed" and changed["breakpoint"] == {
+            "id": point["id"], "line": 7, "verified": True}, changed
+        names = set()
+        for layer in (-1, 2):
+            stopped = client.event("stopped")
+            assert stopped["hitBreakpointIds"] == [point["id"]], stopped
+            thread = stopped["threadId"]
+            top = client.frames(thread)[0]
+            assert top["name"].startswith("enter (scene #"), top
+            names.add(top["name"])
+            scopes = {scope["name"]: scope["variablesReference"]
+                      for scope in client.request("scopes", {"frameId": top["id"]})["scopes"]}
+            [imported] = client.request("variables", {"variablesReference": scopes["shared"]})["variables"]
+            assert imported["name"] == "next_value" and imported["value"] == "10", imported
+            scene_globals = {item["name"]: item for item in client.request(
+                "variables", {"variablesReference": scopes["Globals"]})["variables"]}
+            assert scene_globals["value"]["value"] == "10", scene_globals
+            [scene_layer] = client.request("variables", {
+                "variablesReference": scene_globals["instance"]["variablesReference"],
+                "start": 2, "count": 1})["variables"]
+            assert scene_layer["name"] == "layer" and scene_layer["value"] == str(layer), scene_layer
+            sources = {Path(source["path"]) for source in client.request("loadedSources")["sources"]}
+            assert {main, room, shared} <= sources, sources
+            client.request("continue", {"threadId": thread})
+        assert len(names) == 2, names
+        assert client.event("exited")["exitCode"] == 0
+        client.event("terminated")
         client.request("disconnect")
         assert client.proc.wait(timeout=5) == 0
 

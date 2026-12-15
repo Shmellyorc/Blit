@@ -28,11 +28,12 @@ typedef struct {
     size_t capacity;
 } Breakpoints;
 
-typedef enum { REF_LOCAL, REF_CAPTURED, REF_GLOBAL, REF_COLLECTION } ScopeKind;
+typedef enum { REF_LOCAL, REF_CAPTURED, REF_GLOBAL, REF_COLLECTION, REF_PROPERTIES } ScopeKind;
 
 typedef struct {
     ScopeKind kind;
     uint64_t frame;
+    const Module *module;
     Value value;
 } VariableRef;
 
@@ -188,6 +189,11 @@ static bool executable_line(const Program *program, const char *path, size_t lin
     return false;
 }
 
+static const Program *debug_program(const Debugger *debugger)
+{
+    return debugger->vm ? vm_debug_program(debugger->vm) : &debugger->program;
+}
+
 static void breakpoint_destroy(Breakpoint *breakpoint)
 {
     debug_expression_destroy(&breakpoint->condition);
@@ -221,6 +227,14 @@ static bool set_breakpoints(Debugger *debugger, const Request *request)
         return respond(debugger, request, "breakpoints require a local source path and at most 2048 entries");
     }
     clear_file_breakpoints(debugger, path);
+    const Program *program = debug_program(debugger);
+    bool loaded = false;
+    for (const Module *module = program->modules; module; module = module->next) {
+        if (strcmp(module->source.path, path) == 0) {
+            loaded = true;
+            break;
+        }
+    }
     WireOutput out = {0};
     begin_response(debugger, request, true, &out);
     wire_raw(&out, ",\"body\":{\"breakpoints\":[");
@@ -231,34 +245,39 @@ static bool set_breakpoints(Debugger *debugger, const Request *request)
         int64_t first = debugger->lines_zero_based ? 0 : 1;
         char error[512] = "no executable instruction on this line";
         Breakpoint breakpoint = {0};
+        bool stored = false;
         if (line >= first && line <= INT32_MAX &&
-            executable_line(&debugger->program, path, (size_t)(line + debugger->lines_zero_based))) {
+            (!loaded || executable_line(program, path, (size_t)(line + debugger->lines_zero_based)))) {
             Text condition = wire_text(wire_get(request->heap, fields, "condition"));
             if (!condition.length || debug_expression_parse(condition, &breakpoint.condition, error)) {
                 breakpoint.path = owned_text(text_from_cstr(path));
                 breakpoint.line = (size_t)(line + debugger->lines_zero_based);
                 breakpoint.id = ++debugger->breakpoint_id;
-                breakpoint.verified = breakpoint.path && debugger->breakpoints.count < BREAKPOINT_LIMIT;
-                if (breakpoint.verified) {
-                    breakpoint.verified = VECTOR_PUSH(&debugger->breakpoints, breakpoint);
-                }
-                if (!breakpoint.verified) {
+                breakpoint.verified = loaded;
+                stored = breakpoint.path && debugger->breakpoints.count < BREAKPOINT_LIMIT &&
+                         VECTOR_PUSH(&debugger->breakpoints, breakpoint);
+                if (!stored) {
                     snprintf(error, sizeof error, "could not store another breakpoint");
+                } else if (!loaded) {
+                    snprintf(error, sizeof error, "waiting for source to load");
                 }
             }
         }
         wire_raw(&out, i ? ",{\"verified\":" : "{\"verified\":");
-        wire_raw(&out, breakpoint.verified ? "true" : "false");
+        wire_raw(&out, stored && breakpoint.verified ? "true" : "false");
         if (line >= first && line <= INT32_MAX) {
             wire_raw(&out, ",\"line\":");
             wire_int(&out, line);
         }
-        if (breakpoint.verified) {
+        if (stored) {
             wire_raw(&out, ",\"id\":");
             wire_int(&out, breakpoint.id);
-        } else {
+        }
+        if (!stored || !breakpoint.verified) {
             wire_raw(&out, ",\"message\":");
             wire_cstr(&out, error);
+        }
+        if (!stored) {
             breakpoint_destroy(&breakpoint);
         }
         wire_raw(&out, "}");
@@ -356,7 +375,7 @@ static bool loaded_sources(Debugger *debugger, const Request *request)
     begin_response(debugger, request, true, &out);
     wire_raw(&out, ",\"body\":{\"sources\":[");
     bool first = true;
-    for (const Module *module = debugger->program.modules; module; module = module->next) {
+    for (const Module *module = debug_program(debugger)->modules; module; module = module->next) {
         wire_raw(&out, first ? "{\"path\":" : ",{\"path\":");
         wire_cstr(&out, module->source.path);
         wire_raw(&out, ",\"name\":");
@@ -415,7 +434,19 @@ static bool stack_trace(Debugger *debugger, const Request *request)
         wire_raw(&out, shown ? ",{\"id\":" : "{\"id\":");
         wire_int(&out, (int64_t)frame.id);
         wire_raw(&out, ",\"name\":");
-        wire_string(&out, frame.function->name.length ? frame.function->name : text_from_cstr("<closure>"));
+        Text name = frame.function->name.length ? frame.function->name : text_from_cstr("<closure>");
+        if (frame.scene) {
+            char suffix[40];
+            snprintf(suffix, sizeof suffix, " (scene #%" PRIu64 ")", frame.scene);
+            StringBuilder label = {0};
+            out.failed |= !string_builder_append(&label, name) ||
+                          !string_builder_append(&label, text_from_cstr(suffix));
+            Value text = string_builder_finish(&label);
+            wire_string(&out, value_string_text(text));
+            value_release(text);
+        } else {
+            wire_string(&out, name);
+        }
         wire_raw(&out, ",\"source\":{\"path\":");
         wire_cstr(&out, source->path);
         wire_raw(&out, ",\"name\":");
@@ -438,8 +469,8 @@ static size_t variable_reference(Debugger *debugger, VariableRef reference)
     for (size_t i = 0; i < debugger->variables.count; ++i) {
         const VariableRef *previous = &debugger->variables.data[i];
         if (previous->kind == reference.kind && previous->frame == reference.frame &&
-            (reference.kind != REF_COLLECTION ||
-             object_handle_equal(previous->value.as.object.handle, reference.value.as.object.handle))) {
+            previous->module == reference.module &&
+            (reference.kind < REF_COLLECTION || value_equal(previous->value, reference.value))) {
             return i + 1;
         }
     }
@@ -452,7 +483,8 @@ static size_t variable_reference(Debugger *debugger, VariableRef reference)
 static bool scopes(Debugger *debugger, const Request *request)
 {
     uint64_t frame = request_id(request, "frameId");
-    if (!frame) {
+    const Module *module = frame ? vm_debug_frame_module(debugger->vm, frame) : NULL;
+    if (!module) {
         return respond(debugger, request, "scopes require a frame ID from stackTrace");
     }
     static const char *const scope_names[] = {"Locals", "Captured", "Globals"};
@@ -465,6 +497,17 @@ static bool scopes(Debugger *debugger, const Request *request)
         wire_raw(&out, ",\"expensive\":false,\"variablesReference\":");
         wire_int(&out, (int64_t)variable_reference(debugger, (VariableRef){.kind = (ScopeKind)i, .frame = frame}));
         wire_raw(&out, "}");
+    }
+    for (const Import *import = module->imports; import; import = import->next) {
+        if (import->module && import->module->global_count) {
+            wire_raw(&out, ",{\"name\":");
+            wire_string(&out, import->alias);
+            wire_raw(&out, ",\"expensive\":false,\"variablesReference\":");
+            size_t reference = variable_reference(debugger, (VariableRef){.kind = REF_GLOBAL, .frame = frame,
+                                                                         .module = import->module});
+            wire_int(&out, (int64_t)reference);
+            wire_raw(&out, "}");
+        }
     }
     wire_raw(&out, "]}}");
     return wire_send(stdout, &out);
@@ -484,31 +527,40 @@ static void wire_value_display(WireOutput *out, Heap *heap, Value value, Text su
     value_release(text);
 }
 
-static void describe_value(Debugger *debugger, WireOutput *out, Value value, Type type, bool evaluation)
+static size_t property_count(const ResourceInfo *info)
+{
+    size_t count = 0;
+    while (count < sizeof info->fields / sizeof *info->fields && info->fields[count].name) {
+        ++count;
+    }
+    return count;
+}
+
+static void describe_value(Debugger *debugger, WireOutput *out, Value value, Type type,
+                           bool evaluation, bool owned_by_collection)
 {
     Heap *heap = vm_debug_heap(debugger->vm);
     HeapAllocation allocation;
     bool live = heap_reference_live(heap, value) &&
                 heap_live_allocation(heap, value.as.object.handle.index, &allocation);
     bool collection = value.kind == VALUE_ARRAY || value.kind == VALUE_DICT;
+    bool owned = live && (owned_by_collection || (value.as.object.claim && value.as.object.claim == allocation.claim));
     wire_raw(out, evaluation ? "\"result\":" : "\"value\":");
     if (value.kind == VALUE_VOID) {
         wire_cstr(out, "<uninitialized>");
     } else if (live && !collection) {
         char buffer[VALUE_FORMAT_CAPACITY];
-        const char *ownership = value.as.object.claim && value.as.object.claim == allocation.claim ?
-                                "owner" : "borrow";
         snprintf(buffer, sizeof buffer, "%s [%u:%u] (%s)", type_name(value_type(value)), allocation.handle.index,
-                 allocation.handle.generation, ownership);
+                 allocation.handle.generation, owned ? "owner" : "borrow");
         wire_cstr(out, buffer);
     } else {
-        Text suffix = live ? text_from_cstr(value.as.object.claim && value.as.object.claim == allocation.claim ?
-                                          " (owner)" : " (borrow)") : (Text){0};
+        Text suffix = live ? text_from_cstr(owned ? " (owner)" : " (borrow)") : (Text){0};
         wire_value_display(out, heap, value, suffix);
     }
     wire_raw(out, ",\"type\":");
     wire_cstr(out, types_name(&heap->types, type == TYPE_INFER ? value_type(value) : type));
     size_t reference = 0;
+    ResourceInfo info;
     if (live && collection) {
         reference = variable_reference(debugger, (VariableRef){.kind = REF_COLLECTION, .value = value});
         size_t count;
@@ -516,6 +568,10 @@ static void describe_value(Debugger *debugger, WireOutput *out, Value value, Typ
             wire_raw(out, value.kind == VALUE_ARRAY ? ",\"indexedVariables\":" : ",\"namedVariables\":");
             wire_int(out, (int64_t)count);
         }
+    } else if (vm_debug_properties(debugger->vm, value, &info)) {
+        reference = variable_reference(debugger, (VariableRef){.kind = REF_PROPERTIES, .value = value});
+        wire_raw(out, ",\"namedVariables\":");
+        wire_int(out, (int64_t)property_count(&info));
     }
     wire_raw(out, ",\"variablesReference\":");
     wire_int(out, (int64_t)reference);
@@ -549,22 +605,35 @@ static bool variables(Debugger *debugger, const Request *request)
                 wire_raw(&out, shown ? ",{\"name\":" : "{\"name\":");
                 wire_value_display(&out, heap, entry.key, (Text){0});
                 wire_raw(&out, ",");
-                describe_value(debugger, &out, entry.value, entry.field_type, false);
+                describe_value(debugger, &out, entry.value, entry.field_type, false, entry.owned);
                 wire_raw(&out, "}");
                 ++shown;
+            }
+        }
+    } else if (ref.kind == REF_PROPERTIES) {
+        ResourceInfo info;
+        if (vm_debug_properties(debugger->vm, ref.value, &info)) {
+            size_t count = property_count(&info);
+            for (uint64_t i = start; i < count && shown < limit; ++i) {
+                const ResourceField *field = &info.fields[i];
+                wire_raw(&out, shown++ ? ",{\"name\":" : "{\"name\":");
+                wire_cstr(&out, field->name);
+                wire_raw(&out, ",");
+                describe_value(debugger, &out, field->value, TYPE_INFER, false, false);
+                wire_raw(&out, "}");
             }
         }
     } else {
         DebugVariable variable;
         for (size_t seen = 0; shown < limit &&
-             vm_debug_variable(debugger->vm, ref.frame, (DebugScope)ref.kind, &index, &variable); ++seen) {
+             vm_debug_variable(debugger->vm, ref.frame, (DebugScope)ref.kind, ref.module, &index, &variable); ++seen) {
             if (seen < start) {
                 continue;
             }
             wire_raw(&out, shown ? ",{\"name\":" : "{\"name\":");
             wire_string(&out, variable.name);
             wire_raw(&out, ",");
-            describe_value(debugger, &out, variable.value, variable.type, false);
+            describe_value(debugger, &out, variable.value, variable.type, false, false);
             wire_raw(&out, "}");
             ++shown;
         }
@@ -591,7 +660,7 @@ static bool evaluate(Debugger *debugger, const Request *request)
         WireOutput out = {0};
         begin_response(debugger, request, true, &out);
         wire_raw(&out, ",\"body\":{");
-        describe_value(debugger, &out, value, value_type(value), true);
+        describe_value(debugger, &out, value, value_type(value), true, false);
         wire_raw(&out, "}}");
         ok = wire_send(stdout, &out);
     }
@@ -628,7 +697,7 @@ static void site_json(WireOutput *out, AllocationSite site)
     wire_raw(out, "}");
 }
 
-static void allocation_json(WireOutput *out, HeapAllocation allocation)
+static void allocation_json(WireOutput *out, Heap *live_heap, HeapAllocation allocation)
 {
     wire_raw(out, "{\"handle\":");
     handle_json(out, allocation.handle);
@@ -648,6 +717,12 @@ static void allocation_json(WireOutput *out, HeapAllocation allocation)
     wire_cstr(out, type_name(value_type((Value){.kind = allocation.kind})));
     wire_raw(out, ",\"trackedBytes\":");
     wire_int(out, (int64_t)allocation.tracked_bytes);
+    Value collection = {.kind = allocation.kind, .as.object.handle = allocation.handle};
+    size_t size;
+    if (live_heap && heap_count(live_heap, collection, &size) == HEAP_OK) {
+        wire_raw(out, ",\"collectionSize\":");
+        wire_int(out, (int64_t)size);
+    }
     wire_raw(out, ",\"allocated\":");
     site_json(out, allocation.allocated);
     wire_raw(out, ",\"released\":");
@@ -658,6 +733,7 @@ static void allocation_json(WireOutput *out, HeapAllocation allocation)
 static bool ownership(Debugger *debugger, const Request *request)
 {
     Heap *heap = vm_debug_heap(debugger->vm);
+    HeapUsage usage = heap_usage(heap);
     uint64_t start = request_id(request, "start");
     uint64_t history = request_id(request, "releasedStart");
     uint64_t limit = request_id(request, "count");
@@ -667,7 +743,11 @@ static bool ownership(Debugger *debugger, const Request *request)
     WireOutput out = {0};
     begin_response(debugger, request, true, &out);
     wire_raw(&out, ",\"body\":{\"liveCount\":");
-    wire_int(&out, (int64_t)heap->live);
+    wire_int(&out, (int64_t)usage.allocations);
+    wire_raw(&out, ",\"resourceCount\":");
+    wire_int(&out, (int64_t)usage.resources);
+    wire_raw(&out, ",\"trackedBytes\":");
+    wire_int(&out, usage.bytes > INT64_MAX ? INT64_MAX : (int64_t)usage.bytes);
     wire_raw(&out, ",\"releasedCount\":");
     wire_int(&out, (int64_t)heap->history_count);
     wire_raw(&out, heap->history_incomplete ? ",\"historyComplete\":false" : ",\"historyComplete\":true");
@@ -679,7 +759,7 @@ static bool ownership(Debugger *debugger, const Request *request)
             if (shown++) {
                 wire_raw(&out, ",");
             }
-            allocation_json(&out, allocation);
+            allocation_json(&out, heap, allocation);
         }
     }
     wire_raw(&out, "],\"released\":[");
@@ -689,7 +769,7 @@ static bool ownership(Debugger *debugger, const Request *request)
             if (i != history) {
                 wire_raw(&out, ",");
             }
-            allocation_json(&out, allocation);
+            allocation_json(&out, NULL, allocation);
         }
     }
     wire_raw(&out, "]}}");
@@ -874,9 +954,23 @@ static bool same_stop_line(StopLocation a, StopLocation b)
 static uint32_t hit_breakpoint(Debugger *debugger, StopLocation location)
 {
     for (size_t i = 0; i < debugger->breakpoints.count; ++i) {
-        const Breakpoint *breakpoint = &debugger->breakpoints.data[i];
+        Breakpoint *breakpoint = &debugger->breakpoints.data[i];
         if (breakpoint->line != location.line || strcmp(breakpoint->path, location.source->path) != 0) {
             continue;
+        }
+        if (!breakpoint->verified) {
+            breakpoint->verified = true;
+            WireOutput out = {0};
+            begin_event(debugger, &out, "breakpoint");
+            wire_raw(&out, ",\"body\":{\"reason\":\"changed\",\"breakpoint\":{\"verified\":true,\"id\":");
+            wire_int(&out, breakpoint->id);
+            wire_raw(&out, ",\"line\":");
+            wire_int(&out, (int64_t)(breakpoint->line - debugger->lines_zero_based));
+            wire_raw(&out, "}}}");
+            if (!wire_send(stdout, &out)) {
+                debugger->connection_open = false;
+                return 0;
+            }
         }
         if (!breakpoint->condition.expression) {
             return breakpoint->id;

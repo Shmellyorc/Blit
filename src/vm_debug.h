@@ -3,6 +3,7 @@
 
 #include "heap.h"
 #include "program.h"
+#include "resource.h"
 
 typedef struct Vm Vm;
 
@@ -24,6 +25,7 @@ typedef struct {
     Span span;
     uint64_t id;
     uint64_t thread;
+    uint64_t scene;
     size_t depth;
     uint32_t instruction;
     bool executable;
@@ -42,8 +44,12 @@ typedef struct {
 bool vm_debug_current(Vm *vm, bool idle, DebugFrame *view);
 bool vm_debug_thread(Vm *vm, size_t *index, DebugThread *thread);
 bool vm_debug_stack(Vm *vm, uint64_t thread, size_t level, DebugFrame *view);
-bool vm_debug_variable(Vm *vm, uint64_t frame, DebugScope scope, size_t *index, DebugVariable *variable);
+const Module *vm_debug_frame_module(Vm *vm, uint64_t frame);
+bool vm_debug_variable(Vm *vm, uint64_t frame, DebugScope scope, const Module *module,
+                       size_t *index, DebugVariable *variable);
 bool vm_debug_find(Vm *vm, uint64_t frame, Text name, DebugVariable *variable);
+bool vm_debug_properties(Vm *vm, Value value, ResourceInfo *info);
+const Program *vm_debug_program(const Vm *vm);
 Heap *vm_debug_heap(Vm *vm);
 
 #endif

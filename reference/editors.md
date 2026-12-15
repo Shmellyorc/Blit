@@ -24,6 +24,10 @@ With a Blit script open, **Debug current Blit script** starts the adapter. The
 debug configuration supports `program`, `cwd`, `args`, `stopOnEntry`,
 `virtualTime`, and `crashReport`.
 
+While stopped, expand a scene or resource handle in **Variables** to inspect
+its properties. Imported modules appear as scopes named for their aliases.
+Scene callback frames show the instance ID in **Call Stack**.
+
 After a dot, the language server completes fields and methods from the
 receiver's type. This includes native values such as `vec2` and `date`,
 resource properties such as `timer.finished`, and chains such as

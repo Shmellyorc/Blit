@@ -12882,7 +12882,8 @@ static DebugFrame debug_frame(const Fiber *fiber, size_t level, bool current)
     Opcode op = next ? (Opcode)fn->instructions.data[frame->ip].op : OP_SCOPE_ENTER;
     bool executable = next && span.start < span.end && op != OP_SCOPE_ENTER && op != OP_SCOPE_EXIT &&
                       op != OP_DEFER_END && op != OP_JUMP_UNWIND;
-    return (DebugFrame){fn, span, frame->id, fiber->debug_id, depth, frame->ip, executable};
+    return (DebugFrame){fn, span, frame->id, fiber->debug_id, frame->scene ? frame->scene->id : 0,
+                       depth, frame->ip, executable};
 }
 
 bool vm_debug_current(Vm *vm, bool idle, DebugFrame *view)
@@ -12938,7 +12939,15 @@ static bool debug_local(const Frame *frame, const Fiber *fiber, size_t index, De
     return true;
 }
 
-bool vm_debug_variable(Vm *vm, uint64_t id, DebugScope scope, size_t *index, DebugVariable *variable)
+const Module *vm_debug_frame_module(Vm *vm, uint64_t id)
+{
+    const Fiber *fiber = NULL;
+    const Frame *frame = debug_find_frame(vm, id, &fiber);
+    return frame ? frame->fn->module : NULL;
+}
+
+bool vm_debug_variable(Vm *vm, uint64_t id, DebugScope scope, const Module *module,
+                       size_t *index, DebugVariable *variable)
 {
     const Fiber *fiber = NULL;
     const Frame *frame = debug_find_frame(vm, id, &fiber);
@@ -12962,7 +12971,7 @@ bool vm_debug_variable(Vm *vm, uint64_t id, DebugScope scope, size_t *index, Deb
             return true;
         }
     } else if (scope == DEBUG_GLOBALS) {
-        const Module *module = frame->fn->module;
+        module = module ? module : frame->fn->module;
         if (*index < module->global_count) {
             uint32_t global = module->global_first + (uint32_t)(*index)++;
             const Symbol *symbol = vm->program->globals.data[global];
@@ -12979,13 +12988,40 @@ bool vm_debug_find(Vm *vm, uint64_t frame, Text name, DebugVariable *variable)
 {
     for (DebugScope scope = DEBUG_LOCALS; scope <= DEBUG_GLOBALS; ++scope) {
         size_t index = 0;
-        while (vm_debug_variable(vm, frame, scope, &index, variable)) {
+        while (vm_debug_variable(vm, frame, scope, NULL, &index, variable)) {
             if (text_equal(name, variable->name)) {
                 return true;
             }
         }
     }
     return false;
+}
+
+bool vm_debug_properties(Vm *vm, Value value, ResourceInfo *info)
+{
+    if (value.kind != VALUE_SCENE) {
+        return resource_info(&vm->heap, vm->audio, value, info);
+    }
+    const Scene *scene = find_scene(vm, value.as.scene);
+    if (!scene) {
+        return false;
+    }
+    *info = (ResourceInfo){{
+        {"id", value_integer((int64_t)scene->id)},
+        {"source", value_string(text_from_cstr(scene->module->source.path))},
+        {"layer", value_integer(scene->layer)},
+        {"active", value_bool(scene->active)},
+        {"visible", value_bool(scene->visible)},
+        {"input_enabled", value_bool(scene->input_enabled)},
+        {"entered", value_bool(scene->entered)},
+        {"retiring", value_bool(scene->retiring)},
+    }};
+    return true;
+}
+
+const Program *vm_debug_program(const Vm *vm)
+{
+    return vm->program;
 }
 
 Heap *vm_debug_heap(Vm *vm)

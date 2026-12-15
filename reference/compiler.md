@@ -115,7 +115,10 @@ Start `blitdbg --stdio` as a Debug Adapter Protocol subprocess. Launch takes
 and an optional `crashReport` path. The adapter supports source breakpoints,
 conditions, continue, pause, terminate, and step into, over, and out. It shows
 coroutines as threads, with each live stack and its locals, captures and globals.
-Expand collection values to inspect array entries and dictionary fields. The
+Imported modules with globals appear under their import aliases. Scene frames
+include the instance ID. Breakpoints in scene files become verified when an
+executable line is reached. Expand collections, scene handles, and supported
+native resources to inspect their fields and properties. The
 `unhandled` exception filter stops on uncaught VM errors before the active frames
 are unwound. Native operation names are available in exception details when known.
 
@@ -125,10 +128,11 @@ operators, and array or dictionary entries. Breakpoints stop before the line exe
 The `blit/ownership` request uses `start`, `releasedStart`, and `count` to page
 through live and released allocations, up to 256 of each per request. Each entry
 reports its generational handle, parent owner or root location, VM storage bytes,
-and allocation and release sites when known. The response includes live/released
-counts and marks incomplete release histories. Managed values in the variable
-view show whether the reference carries a root ownership claim. Tracked bytes
-cover heap slots and their Blit-owned backing storage.
+and allocation and release sites when known. Live collection entries include
+their sizes. The response includes allocation and native-resource counts, total
+tracked bytes, and whether the release history is complete. Managed values in
+the variable view show whether their binding or containing collection owns the
+reference. Tracked bytes cover heap slots and their Blit-owned backing storage.
 
 ## Crash reports
 
