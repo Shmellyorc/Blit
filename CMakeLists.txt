@@ -511,7 +511,7 @@ if(BUILD_TESTING)
             archive archive_encryption archive_layout archive_crc vfs vfs_readonly vfs_isolated vfs_escape
             date date_invalid date_pattern date_component game_clock time_scale time_paused
             timer timer_zero_repeat timer_manual_signal timer_callback_error
-            system system_exit system_exit_task system_exit_cleanup system_exit_range system_bad_url
+            system system_exit system_exit_task system_exit_cleanup system_exit_range system_bad_url monitor monitor_unavailable
             system_dialog_unawaited system_dialog_virtual system_dialog_headless
             window_headless window_bad_mode lifecycle_headless lifecycle_exit lifecycle_failure lifecycle_invalid switch defaults factories value_display
             image image_stale image_bad_data camera camera_bad_size font font_bad_sheet palette physics physics_queries

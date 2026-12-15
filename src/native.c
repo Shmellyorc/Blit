@@ -321,7 +321,7 @@ static const ParameterInfo window_viewport_parameters[] = {
 static const ParameterInfo window_position_parameters[] = {GAME_PARAMETER("position", TYPE_VEC2)};
 static const ParameterInfo window_title_parameters[] = {GAME_PARAMETER("title", TYPE_STRING)};
 static const ParameterInfo window_toggle_parameters[] = {GAME_PARAMETER("enabled", TYPE_BOOL)};
-static const ParameterInfo window_monitor_parameters[] = {GAME_PARAMETER("index", TYPE_INT)};
+static const ParameterInfo monitor_id_parameters[] = {GAME_PARAMETER("id", TYPE_INT)};
 static const ParameterInfo window_fps_parameters[] = {GAME_PARAMETER("fps", TYPE_FLOAT)};
 static const ParameterInfo draw_clear_parameters[] = {GAME_PARAMETER("color", TYPE_COLOR)};
 static const ParameterInfo draw_pixel_parameters[] = {
@@ -1392,8 +1392,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_WINDOW_SET_VSYNC] = {TEXT("set_vsync"), window_toggle_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_WINDOW_SET_MINIMUM_SIZE] = {TEXT("set_minimum_size"), window_size_parameters, 2, 2, TYPE_VOID},
     [NATIVE_WINDOW_SET_MAXIMUM_SIZE] = {TEXT("set_maximum_size"), window_size_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_WINDOW_MONITOR] = {TEXT("monitor"), NULL, 0, 0, TYPE_INT},
-    [NATIVE_WINDOW_SET_MONITOR] = {TEXT("set_monitor"), window_monitor_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_WINDOW_MONITOR] = {TEXT("monitor"), NULL, 0, 0, TYPE_ANY},
+    [NATIVE_WINDOW_SET_MONITOR] = {TEXT("set_monitor"), monitor_id_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_WINDOW_MOUSE] = {TEXT("mouse"), NULL, 0, 0, TYPE_VEC2},
     [NATIVE_WINDOW_SET_LETTERBOX] = {TEXT("set_letterbox"), draw_clear_parameters, 1, 1, TYPE_VOID},
     [NATIVE_WINDOW_SET_FPS_CAP] = {TEXT("set_fps_cap"), window_fps_parameters, 1, 1, TYPE_VOID},
@@ -1829,6 +1829,19 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_XPACK_MOUNT] = {TEXT("mount"), xpack_mount_parameters, 1, 4, TYPE_INT},
     [NATIVE_XPACK_UNMOUNT] = {TEXT("unmount"), xpack_id_parameters, 1, 1, TYPE_VOID},
     [NATIVE_XPACK_ADD_SCENE] = {TEXT("add_scene"), xpack_scene_parameters, 2, 6, TYPE_SCENE},
+    [NATIVE_MONITOR_COUNT] = {TEXT("count"), NULL, 0, 0, TYPE_INT},
+    [NATIVE_MONITOR_PRIMARY] = {TEXT("primary"), NULL, 0, 0, TYPE_ANY},
+    [NATIVE_MONITOR_LIST] = {TEXT("list"), NULL, 0, 0, TYPE_ARRAY},
+    [NATIVE_MONITOR_NAME] = {TEXT("name"), monitor_id_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_MONITOR_POSITION] = {TEXT("position"), monitor_id_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_MONITOR_SIZE] = {TEXT("size"), monitor_id_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_MONITOR_BOUNDS] = {TEXT("bounds"), monitor_id_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_MONITOR_USABLE_BOUNDS] = {TEXT("usable_bounds"), monitor_id_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_MONITOR_REFRESH_RATE] = {TEXT("refresh_rate"), monitor_id_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_MONITOR_SCALE] = {TEXT("scale"), monitor_id_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_MONITOR_MODES] = {TEXT("modes"), monitor_id_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_MONITOR_INFO] = {TEXT("info"), monitor_id_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_MONITOR_CONNECTED] = {TEXT("connected"), monitor_id_parameters, 1, 1, TYPE_BOOL},
 };
 
 static const NativeLibrary libraries[] = {
@@ -1874,6 +1887,7 @@ static const NativeLibrary libraries[] = {
 #endif
     {TEXT("test"), NATIVE_TEST_RUN, NATIVE_TEST_RUN},
     {TEXT("xpack"), NATIVE_XPACK_MOUNT, NATIVE_XPACK_ADD_SCENE},
+    {TEXT("monitor"), NATIVE_MONITOR_COUNT, NATIVE_MONITOR_CONNECTED},
 };
 
 const NativeLibrary *native_libraries(size_t *count)
@@ -2067,6 +2081,11 @@ const NativeEnum *native_enums(size_t *count)
         [NATIVE_NOISE_CELLULAR - NATIVE_NOISE_PERLIN] = TEXT("CELLULAR"),
         [NATIVE_NOISE_VALUE - NATIVE_NOISE_PERLIN] = TEXT("VALUE"),
     };
+    static const Text monitor_orientations[] = {
+        [SDL_ORIENTATION_UNKNOWN] = TEXT("UNKNOWN"), [SDL_ORIENTATION_LANDSCAPE] = TEXT("LANDSCAPE"),
+        [SDL_ORIENTATION_LANDSCAPE_FLIPPED] = TEXT("LANDSCAPE_FLIPPED"), [SDL_ORIENTATION_PORTRAIT] = TEXT("PORTRAIT"),
+        [SDL_ORIENTATION_PORTRAIT_FLIPPED] = TEXT("PORTRAIT_FLIPPED"),
+    };
     static const NativeEnum constants[] = {
         {NATIVE_FS_OPEN, TEXT("mode"), TYPE_FILE_MODE, modes, FILE_MODE_COUNT},
         {NATIVE_FS_OPEN, TEXT("origin"), TYPE_FILE_ORIGIN, file_origins, FILE_ORIGIN_COUNT},
@@ -2074,6 +2093,8 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_BINARY_CREATE, TEXT("endian"), TYPE_BINARY_ENDIAN, binary_endians, BINARY_ENDIAN_COUNT},
         {NATIVE_COMPRESS_ENCODE, TEXT("format"), TYPE_COMPRESSION_FORMAT, compression_formats, COMPRESSION_INVALID},
         {NATIVE_NOISE_PERLIN, TEXT("kind"), TYPE_NOISE_KIND, noise_kinds, sizeof noise_kinds / sizeof *noise_kinds},
+        {NATIVE_MONITOR_COUNT, TEXT("orientation"), TYPE_MONITOR_ORIENTATION, monitor_orientations,
+         sizeof monitor_orientations / sizeof *monitor_orientations},
         {NATIVE_SYSTEM_PLATFORM, TEXT("platform"), TYPE_PLATFORM_ID, platforms, HOST_PLATFORM_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("architecture"), TYPE_ARCHITECTURE_ID, architectures, HOST_ARCH_COUNT},
         {NATIVE_PHYSICS_WORLD, TEXT("body"), TYPE_PHYSICS_BODY_KIND, body_kinds, PHYSICS_BODY_KIND_COUNT},

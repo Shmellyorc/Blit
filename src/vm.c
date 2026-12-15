@@ -211,6 +211,7 @@ struct Vm {
     bool scene_shutdown;
     bool network_started;
     bool internet_started;
+    bool monitor_video_started;
     WebRuntime *web;
 #ifdef BLIT_ENABLE_LOCALE
     Localization localization;
@@ -2174,6 +2175,188 @@ static char *window_title_text(Slot arg)
     return valid_utf8(title) && !memchr(title.data, 0, title.length) ? path_combine("", title) : NULL;
 }
 
+static SDL_DisplayID monitor_id(Value value)
+{
+    int64_t id = value.as.integer;
+    return id > 0 && (uint64_t)id <= UINT32_MAX ? (SDL_DisplayID)id : 0;
+}
+
+static Value monitor_measurement(float value)
+{
+    return isfinite(value) && value > 0 ? (Value){VALUE_FLOAT, {.decimal = value}} : (Value){.kind = VALUE_NIL};
+}
+
+static Value monitor_rect(SDL_Rect bounds)
+{
+    return (Value){VALUE_RECT, {.rect = {bounds.x, bounds.y, bounds.w, bounds.h}}};
+}
+
+static Value monitor_resolution(const SDL_DisplayMode *mode)
+{
+    if (!mode || mode->w <= 0 || mode->h <= 0 || !isfinite(mode->pixel_density) || mode->pixel_density <= 0) {
+        return (Value){.kind = VALUE_NIL};
+    }
+    return value_vec2(round(mode->w * (double)mode->pixel_density), round(mode->h * (double)mode->pixel_density));
+}
+
+static bool monitor_list(Vm *vm, const Frame *frame, NativeId operation, Value *result)
+{
+    int count = 0;
+    SDL_DisplayID *ids = vm->monitor_video_started ? SDL_GetDisplays(&count) : NULL;
+    if (operation == NATIVE_MONITOR_COUNT) {
+        SDL_free(ids);
+        *result = value_integer(count);
+        return true;
+    }
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_INT, 0, frame->id, site, result);
+    if (status == HEAP_OK) {
+        status = heap_array_reserve(&vm->heap, *result, (size_t)count);
+        for (int i = 0; status == HEAP_OK && i < count; ++i) {
+            status = heap_array_add(&vm->heap, *result, value_integer(ids[i]), false);
+        }
+        if (status != HEAP_OK) {
+            heap_free(&vm->heap, *result);
+        }
+    }
+    SDL_free(ids);
+    return check_heap(vm, frame, span, status);
+}
+
+static bool monitor_modes(Vm *vm, const Frame *frame, SDL_DisplayID id, Value *result)
+{
+    int count;
+    SDL_DisplayMode **modes = SDL_GetFullscreenDisplayModes(id, &count);
+    if (!modes) {
+        return true;
+    }
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_DICT, 0, frame->id, site, result);
+    if (status != HEAP_OK) {
+        SDL_free(modes);
+        return check_heap(vm, frame, span, status);
+    }
+    status = heap_array_reserve(&vm->heap, *result, (size_t)count);
+    for (int i = 0; status == HEAP_OK && i < count; ++i) {
+        const SDL_DisplayMode *mode = modes[i];
+        const Value nil = {.kind = VALUE_NIL};
+        static const char *const keys[] = {
+            "width", "height", "size", "refresh_rate", "refresh_numerator", "refresh_denominator", "pixel_density",
+        };
+        Value values[] = {value_integer(mode->w), value_integer(mode->h), monitor_resolution(mode),
+                          monitor_measurement(mode->refresh_rate),
+                          mode->refresh_rate_numerator > 0 ? value_integer(mode->refresh_rate_numerator) : nil,
+                          mode->refresh_rate_denominator > 0 ? value_integer(mode->refresh_rate_denominator) : nil,
+                          monitor_measurement(mode->pixel_density)};
+        Value item;
+        if (!named_values(vm, frame, keys, values, sizeof values / sizeof *values, &item)) {
+            heap_free(&vm->heap, *result);
+            SDL_free(modes);
+            return false;
+        }
+        status = heap_array_add(&vm->heap, *result, item, true);
+        if (status != HEAP_OK) {
+            heap_free(&vm->heap, item);
+        }
+    }
+    SDL_free(modes);
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, *result);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool monitor_info(Vm *vm, const Frame *frame, SDL_DisplayID id, Value *result)
+{
+    const Value nil = {.kind = VALUE_NIL};
+    Value name = nil;
+    const char *label = SDL_GetDisplayName(id);
+    if (label && !owned_string(vm, frame, text_from_cstr(label), &name)) {
+        return false;
+    }
+    SDL_Rect bounds, usable;
+    bool has_bounds = SDL_GetDisplayBounds(id, &bounds);
+    bool has_usable = SDL_GetDisplayUsableBounds(id, &usable);
+    const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(id);
+    SDL_PropertiesID properties = SDL_GetDisplayProperties(id);
+    bool has_hdr = properties && SDL_HasProperty(properties, SDL_PROP_DISPLAY_HDR_ENABLED_BOOLEAN);
+    SDL_DisplayOrientation orientation = SDL_GetCurrentDisplayOrientation(id);
+    static const char *const keys[] = {
+        "id", "name", "primary", "position", "size", "desktop_size", "bounds", "usable_bounds",
+        "refresh_rate", "scale", "pixel_density", "orientation", "hdr", "manufacturer", "model", "physical_size_mm",
+    };
+    const Value values[] = {
+        value_integer(id), name, value_bool(id == SDL_GetPrimaryDisplay()),
+        has_bounds ? value_vec2(bounds.x, bounds.y) : nil, monitor_resolution(mode),
+        has_bounds ? value_vec2(bounds.w, bounds.h) : nil,
+        has_bounds ? monitor_rect(bounds) : nil, has_usable ? monitor_rect(usable) : nil,
+        mode ? monitor_measurement(mode->refresh_rate) : nil, monitor_measurement(SDL_GetDisplayContentScale(id)),
+        mode ? monitor_measurement(mode->pixel_density) : nil, {VALUE_ENUM, {.enumeration = {TYPE_MONITOR_ORIENTATION, orientation}}},
+        has_hdr ? value_bool(SDL_GetBooleanProperty(properties, SDL_PROP_DISPLAY_HDR_ENABLED_BOOLEAN, false)) : nil,
+        nil, nil, nil,
+    };
+    bool ok = named_values(vm, frame, keys, values, sizeof values / sizeof *values, result);
+    value_release(name);
+    return ok;
+}
+
+static bool native_monitor(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    if (!vm->monitor_video_started) {
+        vm->monitor_video_started = graphics_start_video();
+    }
+    if (operation == NATIVE_MONITOR_COUNT || operation == NATIVE_MONITOR_LIST) {
+        return monitor_list(vm, frame, operation, result);
+    }
+    *result = (Value){.kind = VALUE_NIL};
+    if (operation == NATIVE_MONITOR_PRIMARY) {
+        SDL_DisplayID primary = vm->monitor_video_started ? SDL_GetPrimaryDisplay() : 0;
+        if (primary) {
+            *result = value_integer(primary);
+        }
+        return true;
+    }
+    SDL_DisplayID id = monitor_id(args[0].value);
+    bool connected = vm->monitor_video_started && id && SDL_GetDesktopDisplayMode(id);
+    if (operation == NATIVE_MONITOR_CONNECTED) {
+        *result = value_bool(connected);
+    }
+    if (!connected || operation == NATIVE_MONITOR_CONNECTED) {
+        return true;
+    }
+    switch (operation) {
+    case NATIVE_MONITOR_NAME: {
+        const char *label = SDL_GetDisplayName(id);
+        return !label || owned_string(vm, frame, text_from_cstr(label), result);
+    }
+    case NATIVE_MONITOR_POSITION: case NATIVE_MONITOR_BOUNDS: case NATIVE_MONITOR_USABLE_BOUNDS: {
+        SDL_Rect bounds;
+        bool ok = operation == NATIVE_MONITOR_USABLE_BOUNDS ? SDL_GetDisplayUsableBounds(id, &bounds)
+                                                           : SDL_GetDisplayBounds(id, &bounds);
+        if (ok) {
+            *result = operation == NATIVE_MONITOR_POSITION ? value_vec2(bounds.x, bounds.y)
+                                                          : monitor_rect(bounds);
+        }
+        return true;
+    }
+    case NATIVE_MONITOR_SIZE: case NATIVE_MONITOR_REFRESH_RATE: {
+        const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(id);
+        if (mode) {
+            *result = operation == NATIVE_MONITOR_SIZE ? monitor_resolution(mode) : monitor_measurement(mode->refresh_rate);
+        }
+        return true;
+    }
+    case NATIVE_MONITOR_SCALE:
+        *result = monitor_measurement(SDL_GetDisplayContentScale(id));
+        return true;
+    case NATIVE_MONITOR_MODES: return monitor_modes(vm, frame, id, result);
+    case NATIVE_MONITOR_INFO: return monitor_info(vm, frame, id, result);
+    default: return runtime_error(vm, frame, "invalid monitor operation");
+    }
+}
+
 static bool window_create(Vm *vm, const Frame *frame, const Slot *args)
 {
     if (!input_create(&vm->input)) {
@@ -2350,17 +2533,13 @@ static bool native_window(Vm *vm, const Frame *frame, NativeId operation, const 
         *result = value_bool(!graphics_set_vsync(graphics, args[0].value.as.boolean));
         return true;
     case NATIVE_WINDOW_MONITOR: {
-        unsigned monitor;
-        failure = graphics_monitor(graphics, &monitor);
-        if (!failure) {
-            *result = value_integer(monitor);
-        }
-        break;
+        uint32_t id = graphics_monitor(graphics);
+        *result = id ? value_integer(id) : (Value){.kind = VALUE_NIL};
+        return true;
     }
     case NATIVE_WINDOW_SET_MONITOR: {
-        int64_t index = args[0].value.as.integer;
-        *result = value_bool(index >= 0 && (uint64_t)index <= UINT_MAX &&
-                             !graphics_set_monitor(graphics, (unsigned)index));
+        SDL_DisplayID id = monitor_id(args[0].value);
+        *result = value_bool(id && !graphics_set_monitor(graphics, id));
         return true;
     }
     case NATIVE_WINDOW_SET_LETTERBOX: failure = graphics_set_letterbox(graphics, args[0].value.as.color); break;
@@ -8078,6 +8257,9 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_WINDOW_CREATE && id <= NATIVE_WINDOW_SET_ICON) {
         return native_window(vm, frame, id, args, result);
     }
+    if (id >= NATIVE_MONITOR_COUNT && id <= NATIVE_MONITOR_CONNECTED) {
+        return native_monitor(vm, frame, id, args, result);
+    }
     if (id >= NATIVE_DRAW_CLEAR && id <= NATIVE_DRAW_TEXT) {
         return native_draw(vm, frame, id, args);
     }
@@ -10918,6 +11100,9 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
     font_store_destroy(&vm.fonts);
     input_destroy(vm.input);
     graphics_destroy(vm.graphics);
+    if (vm.monitor_video_started) {
+        graphics_stop_video();
+    }
     program_destroy(&vm.scene_program);
     return ok ? vm.exit_code : EXIT_FAILURE;
 }

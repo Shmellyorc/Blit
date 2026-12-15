@@ -53,8 +53,8 @@ is in use. [SDL video driver selection](https://wiki.libsdl.org/SDL3/SDL_HINT_VI
 | `window.set_title(title : string) -> void` | Sets the UTF-8 title. Embedded zero bytes are invalid. |
 | `window.set_icon(image : image) -> bool` | Requests a native window icon. Availability depends on the window system. A freed or invalid image still raises an error. |
 | `window.set_fullscreen(enabled : bool) -> bool`, `window.set_borderless(enabled : bool) -> bool` | Request desktop fullscreen or a change in window decorations. |
-| `window.monitor() -> int` | Reports the window's zero-based index in the current native display list. |
-| `window.set_monitor(index : int) -> bool` | Requests a move to a zero-based monitor. Returns `false` if the index is invalid, the window is closed or the system rejects positioning. Native Wayland rejects moving ordinary windows. An accepted request may take effect asynchronously. |
+| `window.monitor()` | Reports the current monitor ID, or nil if the window is closed or its display is unavailable. |
+| `window.set_monitor(id : int) -> bool` | Requests centering on the display with this [monitor ID](#monitors). Returns `false` if the display is unavailable, the window is closed or the system rejects positioning. Native Wayland rejects moving ordinary windows. An accepted request may take effect asynchronously. On XWayland a hidden window can report its previous monitor until it is shown. |
 | `window.set_vsync(enabled : bool) -> bool`, `window.set_fps_cap(fps : float) -> void` | Control display synchronization and the frame cap. Disable the cap with zero, or set it from 1 to 1,000. Disabling VSync requires a supported unsynchronized or mailbox mode. |
 | `window.set_letterbox(color : color) -> void` | Sets the color behind the logical drawing surface. Defaults to opaque black. |
 | `draw.clear(color : color) -> void` | Replaces the contents of the selected drawing target with the given color. |
@@ -83,6 +83,41 @@ than the logical surface. `NONE` and `COVER` can crop edges. `NONE` and
 `PIXEL_PERFECT` use nearest sampling. The other modes use linear sampling.
 
 See [the window example](../examples/window.bl) for the automatic loop.
+
+## Monitors
+
+`import monitor`
+
+Monitor queries can run before opening a window. They start SDL video on
+demand and can run without a GPU device. IDs are positive integers tied
+to the current connection and run. A display that reconnects may receive
+a new ID.
+
+| Function | Result |
+| --- | --- |
+| `monitor.count()`, `monitor.primary()` | Number of connected displays and ID of the primary display. When video is unavailable the count is zero and the primary is nil. |
+| `monitor.list()` | Owned array of connected monitor IDs. The array is empty when video is unavailable. |
+| `monitor.connected(id)`, `monitor.name(id)` | Connection status and the system-reported UTF-8 display name. |
+| `monitor.position(id)`, `monitor.bounds(id)` | Desktop origin and full bounds in desktop coordinate units. Origins can be negative. |
+| `monitor.usable_bounds(id)` | Area available to ordinary windows in desktop coordinates, as reported by the window system. |
+| `monitor.size(id)`, `monitor.refresh_rate(id)`, `monitor.scale(id)` | Current pixel resolution, refresh rate in hertz and recommended scale for content. |
+| `monitor.modes(id)` | Owned array of supported fullscreen mode dictionaries. Each contains `width` and `height` in display mode units, `size` in pixels, `pixel_density`, and `refresh_rate`, `refresh_numerator` and `refresh_denominator` where reported. |
+| `monitor.info(id)` | Owned dictionary with `id`, `name`, `primary`, `position`, `bounds`, `desktop_size`, `usable_bounds`, `size`, `refresh_rate`, `scale`, `pixel_density`, `orientation`, `hdr`, `manufacturer`, `model` and `physical_size_mm`. |
+
+Unavailable values return nil. Use `desktop_size` for the width and height
+of the display's desktop bounds, and `size` for its current pixel
+resolution. A display's pixel density converts mode units to pixels and
+can differ from the recommended content scale. The `hdr` field describes
+currently available HDR headroom where SDL reports it. Manufacturer,
+model and physical dimensions are nil through the portable SDL display API.
+Orientation uses `monitor.orientation.UNKNOWN`, `LANDSCAPE`,
+`LANDSCAPE_FLIPPED`, `PORTRAIT` or `PORTRAIT_FLIPPED`.
+
+Save a preferred display's name and optionally its resolution or desktop
+position. At startup, compare that information against the current
+displays and choose a unique match. Fall back to `monitor.primary()` when
+the preferred display is absent or the match is ambiguous. Store the
+selected ID only for the duration of the run.
 
 ## Canvases
 

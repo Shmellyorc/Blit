@@ -88,6 +88,8 @@ typedef struct {
     bool vsync;
 } WindowConfig;
 
+bool graphics_start_video(void);
+void graphics_stop_video(void);
 bool graphics_open(Graphics **graphics, const WindowConfig *config, char *error, size_t capacity);
 bool graphics_is_open(const Graphics *graphics);
 const char *graphics_close(Graphics *graphics);
@@ -139,8 +141,8 @@ const char *graphics_set_fullscreen(Graphics *graphics, bool enabled);
 const char *graphics_set_borderless(Graphics *graphics, bool enabled);
 const char *graphics_set_vsync(Graphics *graphics, bool enabled);
 const char *graphics_set_size_limit(Graphics *graphics, bool maximum, int width, int height);
-const char *graphics_monitor(Graphics *graphics, unsigned *index);
-const char *graphics_set_monitor(Graphics *graphics, unsigned index);
+uint32_t graphics_monitor(const Graphics *graphics);
+const char *graphics_set_monitor(Graphics *graphics, uint32_t id);
 const char *graphics_mouse(Graphics *graphics, Vec2 *position);
 const char *graphics_set_letterbox(Graphics *graphics, uint32_t color);
 const char *graphics_set_fps_cap(Graphics *graphics, double fps);

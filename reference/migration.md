@@ -34,12 +34,19 @@ stack trace. Fix leaks detected during normal exits and by `blit test`.
 discard the result still work. Replace any error handling for an unavailable
 operation with a check for `false`.
 
+`window.monitor()` and `window.set_monitor(id)` use connected display IDs
+from `monitor.list()` or `monitor.primary()`. Replace zero-based indices,
+including `window.set_monitor(0)` for the first display. Read a new ID
+at startup because display IDs are scoped to each run.
+
 ```blit
+import monitor
 import window
 
 fn enter()
     window.create(960, 540)
-    if not window.set_monitor(0) then
+    primary := monitor.primary()
+    if primary != nil and not window.set_monitor(primary) then
         print("Keeping the current display")
     end
 end

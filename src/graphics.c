@@ -178,6 +178,17 @@ static const char *submit(Graphics *graphics)
     return gpu_error(graphics);
 }
 
+bool graphics_start_video(void)
+{
+    SDL_SetMainReady();
+    return SDL_InitSubSystem(SDL_INIT_VIDEO);
+}
+
+void graphics_stop_video(void)
+{
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
 static bool initialize(Graphics **slot, char *error, size_t capacity)
 {
     if (*slot) {
@@ -188,8 +199,7 @@ static bool initialize(Graphics **slot, char *error, size_t capacity)
         snprintf(error, capacity, "out of memory creating graphics device");
         return false;
     }
-    SDL_SetMainReady();
-    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+    if (!graphics_start_video()) {
         snprintf(error, capacity, "%s", SDL_GetError());
         free(graphics);
         return false;
@@ -343,7 +353,7 @@ void graphics_destroy(Graphics *graphics)
             SDL_DestroyGPUDevice(graphics->device);
         }
         free(graphics->vertices);
-        SDL_QuitSubSystem(SDL_INIT_VIDEO);
+        graphics_stop_video();
         free(graphics);
     }
 }
@@ -1663,47 +1673,30 @@ const char *graphics_set_size_limit(Graphics *graphics, bool maximum, int width,
     return ok ? NULL : gpu_error(graphics);
 }
 
-const char *graphics_monitor(Graphics *graphics, unsigned *index)
+uint32_t graphics_monitor(const Graphics *graphics)
 {
-    if (!graphics_is_open(graphics)) {
-        return no_window;
-    }
-    SDL_DisplayID display = SDL_GetDisplayForWindow(graphics->window);
-    if (!display) {
-        return gpu_error(graphics);
-    }
-    int count;
-    SDL_DisplayID *displays = SDL_GetDisplays(&count);
-    if (!displays) {
-        return gpu_error(graphics);
-    }
-    int i = 0;
-    while (i < count && displays[i] != display) {
-        ++i;
-    }
-    SDL_free(displays);
-    *index = (unsigned)i;
-    return i < count ? NULL : "window display is unavailable";
+    return graphics_is_open(graphics) ? SDL_GetDisplayForWindow(graphics->window) : 0;
 }
 
-const char *graphics_set_monitor(Graphics *graphics, unsigned index)
+const char *graphics_set_monitor(Graphics *graphics, uint32_t id)
 {
     if (!graphics_is_open(graphics)) {
         return no_window;
     }
-    int count;
-    SDL_DisplayID *displays = SDL_GetDisplays(&count);
-    if (!displays) {
+    SDL_Rect bounds;
+    if (!SDL_GetDisplayUsableBounds(id, &bounds) && !SDL_GetDisplayBounds(id, &bounds)) {
         return gpu_error(graphics);
     }
-    bool valid = index < (unsigned)count;
-    SDL_DisplayID display = valid ? displays[index] : 0;
-    SDL_free(displays);
-    if (!valid) {
-        return "monitor index is out of bounds";
+    int width, height;
+    if (!SDL_GetWindowSize(graphics->window, &width, &height)) {
+        return gpu_error(graphics);
     }
-    int position = (int)SDL_WINDOWPOS_CENTERED_DISPLAY(display);
-    return SDL_SetWindowPosition(graphics->window, position, position) ? NULL : gpu_error(graphics);
+    int64_t x = (int64_t)bounds.x + ((int64_t)bounds.w - width) / 2;
+    int64_t y = (int64_t)bounds.y + ((int64_t)bounds.h - height) / 2;
+    if (x < INT_MIN || x > INT_MAX || y < INT_MIN || y > INT_MAX) {
+        return "monitor center exceeds the supported coordinate range";
+    }
+    return SDL_SetWindowPosition(graphics->window, (int)x, (int)y) ? NULL : gpu_error(graphics);
 }
 
 const char *graphics_mouse(Graphics *graphics, Vec2 *position)

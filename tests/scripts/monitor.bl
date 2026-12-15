@@ -1,0 +1,54 @@
+import monitor
+import system
+import window
+
+assert(not window.is_open() and window.monitor() == nil)
+assert(not monitor.connected(0) and not monitor.connected(-1) and not monitor.connected(4294967296))
+assert(monitor.info(0) == nil and monitor.modes(0) == nil and monitor.name(0) == nil)
+assert(monitor.position(0) == nil and monitor.bounds(0) == nil and monitor.usable_bounds(0) == nil)
+assert(monitor.size(0) == nil and monitor.refresh_rate(0) == nil and monitor.scale(0) == nil)
+
+args := system.arguments()
+has_displays := args[0] == "displays"
+free(args)
+
+ids := monitor.list()
+assert(count(ids) == monitor.count())
+primary := monitor.primary()
+if has_displays then
+    assert(primary != nil and count(ids) > 0 and find(ids, primary) != nil)
+    for id in ids then
+        assert(id > 0 and monitor.connected(id))
+        info := monitor.info(id)
+        bounds := monitor.bounds(id)
+        assert(bounds.width > 0 and bounds.height > 0)
+        assert(info.id == id and info.primary == (id == primary))
+        assert(info.name == monitor.name(id) and info.bounds == bounds)
+        assert(info.position == monitor.position(id) and info.position == vec2(bounds.x, bounds.y))
+        assert(info.desktop_size == vec2(bounds.width, bounds.height))
+        assert(info.usable_bounds == monitor.usable_bounds(id))
+        assert(info.size == monitor.size(id) and info.size.x > 0 and info.size.y > 0)
+        assert(info.refresh_rate == monitor.refresh_rate(id) and info.scale == monitor.scale(id))
+        assert(info.pixel_density > 0 and info.scale > 0)
+        orientation : monitor.orientation = info.orientation
+        assert(orientation == monitor.orientation.UNKNOWN or orientation == monitor.orientation.LANDSCAPE or
+               orientation == monitor.orientation.LANDSCAPE_FLIPPED or orientation == monitor.orientation.PORTRAIT or
+               orientation == monitor.orientation.PORTRAIT_FLIPPED)
+        assert(info.hdr == nil or type(info.hdr) == "bool")
+        assert(info.manufacturer == nil and info.model == nil and info.physical_size_mm == nil)
+        free(info)
+        modes := monitor.modes(id)
+        for mode in modes then
+            assert(mode.width > 0 and mode.height > 0 and mode.pixel_density > 0)
+            assert(mode.size.x > 0 and mode.size.y > 0)
+            assert(mode.refresh_rate == nil or mode.refresh_rate > 0)
+        end
+        free(modes)
+    end
+else
+    assert(primary == nil and count(ids) == 0 and not monitor.connected(1))
+    assert(monitor.info(1) == nil and monitor.modes(1) == nil)
+end
+free(ids)
+assert(not window.is_open())
+print("monitor verified")

@@ -348,9 +348,10 @@ int main(int argc, char **argv)
     OK(graphics_viewport(graphics, &viewport));
     CHECK(viewport.logical_width == 17 && viewport.logical_height == 11);
     CHECK(viewport.scale.x == viewport.scale.y && viewport.scale.x == floor(viewport.scale.x));
-    unsigned monitor;
-    OK(graphics_monitor(graphics, &monitor));
-    CHECK(graphics_set_monitor(graphics, UINT_MAX));
+    uint32_t monitor = graphics_monitor(graphics);
+    SDL_Rect monitor_bounds;
+    CHECK(monitor && SDL_GetDisplayBounds(monitor, &monitor_bounds));
+    CHECK(graphics_set_monitor(graphics, UINT32_MAX));
     OK(graphics_set_title(graphics, "Blit graphics resize test"));
     OK(graphics_set_size_limit(graphics, false, 64, 64));
     OK(graphics_set_size_limit(graphics, true, 512, 512));

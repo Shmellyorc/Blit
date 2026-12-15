@@ -585,6 +585,17 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
         "JOYCON_LEFT", "JOYCON_RIGHT", "JOYCON_PAIR", "GAMECUBE", "STEAM",
     }, choices
 
+    displays = 'import monitor\nimport window\nsize := monitor.size(id = 1)\nwindow.set_monitor(id = 1)\n'
+    assert replace(displays, version + 67) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, displays, 2, "id ="))
+    assert "id : int" in hints["signatures"][0]["label"], hints
+    unfinished = displays + "monitor.orientation.\n"
+    replace(unfinished, version + 68)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 4, "monitor.orientation.", True))
+    assert {item["label"] for item in choices} == {
+        "UNKNOWN", "LANDSCAPE", "LANDSCAPE_FLIPPED", "PORTRAIT", "PORTRAIT_FLIPPED",
+    }, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None
