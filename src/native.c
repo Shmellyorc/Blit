@@ -905,6 +905,13 @@ static const ParameterInfo tilemap_register_entity_parameters[] = {
 static const ParameterInfo tilemap_instantiate_parameters[] = {
     GAME_PARAMETER("registry", TYPE_DICT), GAME_PARAMETER("entity", TYPE_DICT),
 };
+static const ParameterInfo tilemap_build_collision_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("layer", TYPE_ANY), GAME_PARAMETER("world", TYPE_PHYSICS_WORLD),
+    GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("material", TYPE_ANY), GAME_PARAMETER("values", TYPE_ANY),
+};
+static const ParameterInfo tilemap_update_collision_parameters[] = {
+    GAME_PARAMETER("collision", TYPE_TILE_COLLISION), GAME_PARAMETER("cell", TYPE_ANY),
+};
 static const ParameterInfo tilemap_tileset_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("sheet", TYPE_IMAGE),
     GAME_PARAMETER("tile_width", TYPE_INT), GAME_PARAMETER("tile_height", TYPE_INT),
@@ -1722,6 +1729,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_LAYER_INDEX] = {TEXT("layer_index"), tilemap_layer_index_parameters, 2, 2, TYPE_ANY},
     [NATIVE_TILEMAP_ENTITIES] = {TEXT("entities"), tilemap_entities_parameters, 2, 3, TYPE_ARRAY},
     [NATIVE_TILEMAP_REGISTER_ENTITY] = {TEXT("register_entity"), tilemap_register_entity_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_TILEMAP_BUILD_COLLISION] = {TEXT("build_collision"), tilemap_build_collision_parameters, 3, 6, TYPE_TILE_COLLISION},
+    [NATIVE_TILEMAP_UPDATE_COLLISION] = {TEXT("update_collision"), tilemap_update_collision_parameters, 1, 2, TYPE_VOID},
     [NATIVE_TILEMAP_INSTANTIATE] = {TEXT("instantiate"), tilemap_instantiate_parameters, 2, 2, TYPE_ANY},
     [NATIVE_PATHFINDING_GRID] = {TEXT("grid"), path_grid_create_parameters, 2, 4, TYPE_PATH_GRID},
     [NATIVE_PATHFINDING_SIZE] = {TEXT("size"), path_grid_parameters, 1, 1, TYPE_VEC2},

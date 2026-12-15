@@ -6,9 +6,9 @@
 #include <string.h>
 
 enum {
-    CHUNK_SIDE = 32, CHUNK_AREA = CHUNK_SIDE * CHUNK_SIDE, TILEMAP_CHUNK_LIMIT = 16384,
-    TILEMAP_LAYER_LIMIT = 256, TILEMAP_TILE_LIMIT = 65535, TILEMAP_COORDINATE_LIMIT = 1048576,
-    TILEMAP_DRAW_LIMIT = 1048576, TILEMAP_COLLISION_LIMIT = 64, TILEMAP_COLLISION_POINTS = 128,
+    CHUNK_SIDE = TILEMAP_CHUNK_SIDE, CHUNK_AREA = CHUNK_SIDE * CHUNK_SIDE, TILEMAP_CHUNK_LIMIT = 16384,
+    TILEMAP_LAYER_LIMIT = 256, TILEMAP_TILE_LIMIT = 65535,
+    TILEMAP_DRAW_LIMIT = 1048576, TILEMAP_COLLISION_LIMIT = 64,
 };
 
 typedef struct {
@@ -282,11 +282,53 @@ const TileTilesetInfo *tilemap_tilesets(const Tilemap *map, size_t *count)
 
 const char *tilemap_record_tileset(Tilemap *map, TileTilesetInfo tileset)
 {
+    if (tileset.entries) {
+        size_t bytes = tileset.count * sizeof *tileset.entries;
+        TileTilesetEntry *entries = arena_alloc(&map->metadata, bytes);
+        if (!entries) {
+            return "out of memory retaining tileset tile IDs";
+        }
+        memcpy(entries, tileset.entries, bytes);
+        tileset.entries = entries;
+    }
     if (!retain_metadata_text(map, &tileset.name) || !retain_metadata_text(map, &tileset.source_path) ||
         !retain_metadata_text(map, &tileset.image_path) || !VECTOR_PUSH(&map->tilesets, tileset)) {
         return "out of memory retaining tileset information";
     }
     return NULL;
+}
+
+const TileTilesetInfo *tilemap_tileset_for_gid(const Tilemap *map, uint32_t gid)
+{
+    const TileTilesetInfo *found = NULL;
+    for (size_t i = 0; i < map->tilesets.count; ++i) {
+        const TileTilesetInfo *set = &map->tilesets.data[i];
+        if (set->first_gid > 0 && set->first_gid <= (int64_t)gid && (!found || set->first_gid > found->first_gid)) {
+            found = set;
+        }
+    }
+    return found;
+}
+
+uint32_t tilemap_tile_for_gid(const TileTilesetInfo *set, uint32_t gid)
+{
+    if (!set || gid < (uint32_t)set->first_gid) {
+        return 0;
+    }
+    uint32_t local = gid - (uint32_t)set->first_gid;
+    if (!set->entries) {
+        return local < set->count ? (uint32_t)set->first_tile + local : 0;
+    }
+    size_t first = 0, last = set->count;
+    while (first < last) {
+        size_t middle = first + (last - first) / 2;
+        if (set->entries[middle].local < local) {
+            first = middle + 1;
+        } else {
+            last = middle;
+        }
+    }
+    return first < set->count && set->entries[first].local == local ? set->entries[first].native : 0;
 }
 
 static bool supported_cell(int64_t x, int64_t y)
@@ -546,6 +588,27 @@ static TileChunk *match_chunk(const TileLayer *layer, size_t index, int x, int y
     return chunk && chunk->x == x && chunk->y == y ? chunk : NULL;
 }
 
+size_t tilemap_chunk_count(const Tilemap *map, int64_t layer)
+{
+    const TileLayer *item = get_layer(map, layer);
+    return item ? item->count : 0;
+}
+
+TileChunkView tilemap_chunk_at(const Tilemap *map, int64_t layer, size_t index)
+{
+    const TileLayer *item = get_layer(map, layer);
+    const TileChunk *chunk = item && index < item->count ? item->chunks[index] : NULL;
+    return chunk ? (TileChunkView){chunk->x * CHUNK_SIDE, chunk->y * CHUNK_SIDE, chunk->cells} : (TileChunkView){0};
+}
+
+TileChunkView tilemap_chunk_for_cell(const Tilemap *map, int64_t layer, int x, int y)
+{
+    int cx = chunk_coordinate(x), cy = chunk_coordinate(y);
+    const TileLayer *item = get_layer(map, layer);
+    const TileChunk *chunk = item ? match_chunk(item, find_chunk(item, cx, cy), cx, cy) : NULL;
+    return (TileChunkView){cx * CHUNK_SIDE, cy * CHUNK_SIDE, chunk ? chunk->cells : NULL};
+}
+
 static TileChunk *insert_chunk(Tilemap *map, TileLayer *layer, size_t index, int x, int y)
 {
     if (map->chunk_count == TILEMAP_CHUNK_LIMIT ||
@@ -767,6 +830,16 @@ const char *tilemap_add_collision_polygon(Tilemap *map, int64_t tile, const Vec2
         ++definition->collision_count;
     }
     return failure;
+}
+
+size_t tilemap_collision_polygon(const Tilemap *map, uint32_t cell, size_t index, const Vec2 **points)
+{
+    const TileDefinition *tile = get_tile(map, cell & TILEMAP_CELL_ID);
+    if (!tile || index >= tile->collision_count) {
+        return 0;
+    }
+    *points = tile->collisions[index].points;
+    return tile->collisions[index].count;
 }
 
 const char *tilemap_set_collision_polygon(Tilemap *map, int64_t tile, const Vec2 *points, size_t count)

@@ -8,12 +8,7 @@
 #include <zlib.h>
 
 typedef struct {
-    uint32_t local;
-    uint32_t native;
-} TiledTile;
-
-typedef struct {
-    TiledTile *tiles;
+    TileTilesetEntry *tiles;
     Vec2 image_size;
     uint32_t first_gid;
     uint32_t first_tile;
@@ -61,7 +56,7 @@ static const char *tiled_image(TileImport *io, const char *path, Value source, T
 
 static int compare_tiles(const void *left, const void *right)
 {
-    const TiledTile *a = left, *b = right;
+    const TileTilesetEntry *a = left, *b = right;
     return (a->local > b->local) - (a->local < b->local);
 }
 
@@ -73,19 +68,9 @@ static int compare_sets(const void *left, const void *right)
 
 static uint32_t lookup_tile(const TiledSet *set, uint32_t id)
 {
-    if (!set->tiles) {
-        return id < set->count ? set->first_tile + id : 0;
-    }
-    size_t first = 0, last = set->count;
-    while (first < last) {
-        size_t middle = first + (last - first) / 2;
-        if (set->tiles[middle].local < id) {
-            first = middle + 1;
-        } else {
-            last = middle;
-        }
-    }
-    return first < set->count && set->tiles[first].local == id ? set->tiles[first].native : 0;
+    TileTilesetInfo info = {.first_gid = set->first_gid, .first_tile = set->first_tile,
+                            .count = set->count, .entries = set->tiles};
+    return tilemap_tile_for_gid(&info, set->first_gid + id);
 }
 
 static uint32_t lookup_gid(const TiledMap *importer, uint32_t gid)
@@ -299,7 +284,7 @@ static const char *tiled_collection(TiledMap *context, const char *path, TiledSe
         if (failure) {
             return failure;
         }
-        set->tiles[i] = (TiledTile){(uint32_t)local, (uint32_t)tile};
+        set->tiles[i] = (TileTilesetEntry){(uint32_t)local, (uint32_t)tile};
     }
     qsort(set->tiles, count, sizeof *set->tiles, compare_tiles);
     for (size_t i = 1; i < count; ++i) {
@@ -351,7 +336,7 @@ static const char *tiled_tileset(TiledMap *context, const char *path, Text sourc
         TileTilesetInfo info = {.name = tile_json_text(io, source, "name"), .source_path = source_path,
             .image_path = image, .image_size = set->image_size, .layout = layout, .uid = -1,
             .object_pivot = tiled_object_pivot(context->map, tile_json_text(io, source, "objectalignment")),
-            .first_gid = set->first_gid, .first_tile = set->first_tile, .count = set->count};
+            .first_gid = set->first_gid, .first_tile = set->first_tile, .count = set->count, .entries = set->tiles};
         failure = tilemap_record_tileset(context->map, info);
     }
     return failure ? failure : tiled_tile_metadata(context, set, tiles, count, (Vec2){(double)width, (double)height});

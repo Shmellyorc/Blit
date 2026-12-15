@@ -6,6 +6,7 @@
 #include "image.h"
 
 typedef struct Tilemap Tilemap;
+enum { TILEMAP_CHUNK_SIDE = 32, TILEMAP_COLLISION_POINTS = 128, TILEMAP_COORDINATE_LIMIT = 1048576 };
 typedef enum { TILEMAP_ORTHOGONAL, TILEMAP_ISOMETRIC, TILEMAP_PROJECTION_COUNT } TilemapProjection;
 typedef enum { TILE_IMPORT_AUTO, TILE_IMPORT_LDTK, TILE_IMPORT_TILED, TILE_IMPORT_FORMAT_COUNT } TileImportFormat;
 
@@ -81,6 +82,10 @@ typedef struct {
 } TilesetLayout;
 
 typedef struct {
+    uint32_t local, native;
+} TileTilesetEntry;
+
+typedef struct {
     Text name;
     Text source_path;
     Text image_path;
@@ -89,6 +94,7 @@ typedef struct {
     TilesetLayout layout;
     int64_t uid, first_gid, first_tile;
     size_t count;
+    const TileTilesetEntry *entries;
 } TileTilesetInfo;
 
 typedef struct {
@@ -97,6 +103,11 @@ typedef struct {
     uint16_t offset_y;
     uint8_t alpha;
 } TilePlacement;
+
+typedef struct {
+    int x, y;
+    const uint32_t *cells;
+} TileChunkView;
 
 const char *tilemap_create(int64_t width, int64_t height, int64_t tile_width, int64_t tile_height,
                            TilemapProjection projection, bool automatic, bool unscaled, Tilemap **result);
@@ -112,6 +123,8 @@ const TileNeighbor *tilemap_neighbors(const Tilemap *map, size_t *count);
 const char *tilemap_add_neighbor(Tilemap *map, TileNeighbor neighbor);
 const TileTilesetInfo *tilemap_tilesets(const Tilemap *map, size_t *count);
 const char *tilemap_record_tileset(Tilemap *map, TileTilesetInfo tileset);
+const TileTilesetInfo *tilemap_tileset_for_gid(const Tilemap *map, uint32_t gid);
+uint32_t tilemap_tile_for_gid(const TileTilesetInfo *set, uint32_t gid);
 bool tilemap_in_bounds(const Tilemap *map, int64_t x, int64_t y);
 size_t tilemap_layer_count(const Tilemap *map);
 int64_t tilemap_layer_index(const Tilemap *map, Text name);
@@ -139,6 +152,10 @@ Vec2 tilemap_from_world(const Tilemap *map, Vec2 world);
 const char *tilemap_set_collision(Tilemap *map, int64_t tile, const Rect *bounds);
 const char *tilemap_set_collision_polygon(Tilemap *map, int64_t tile, const Vec2 *points, size_t count);
 const char *tilemap_add_collision_polygon(Tilemap *map, int64_t tile, const Vec2 *points, size_t count);
+size_t tilemap_chunk_count(const Tilemap *map, int64_t layer);
+TileChunkView tilemap_chunk_at(const Tilemap *map, int64_t layer, size_t index);
+TileChunkView tilemap_chunk_for_cell(const Tilemap *map, int64_t layer, int x, int y);
+size_t tilemap_collision_polygon(const Tilemap *map, uint32_t cell, size_t index, const Vec2 **points);
 const char *tilemap_solid(const Tilemap *map, int64_t layer, int64_t x, int64_t y, bool *result);
 const char *tilemap_hit(const Tilemap *map, int64_t layer, Vec2 world, bool *result);
 const char *tilemap_properties(const Tilemap *map, int64_t layer, int64_t tile, Text *json);

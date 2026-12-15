@@ -1,0 +1,42 @@
+{
+  "type": "map",
+  "orientation": "orthogonal",
+  "width": 4,
+  "height": 2,
+  "tilewidth": 16,
+  "tileheight": 16,
+  "tilesets": [
+    {"name": "Colors", "firstgid": 1, "tilewidth": 4, "tileheight": 4, "tilecount": 2, "columns": 2,
+     "image": "art/colors.png", "tiles": [{"id": 0,
+       "properties": [{"name": "collision_layer", "type": "int", "value": 4}],
+       "objectgroup": {"objects": [{"x": 0, "y": 0, "width": 2, "height": 4}]}
+     }]},
+    {"name": "Objects", "firstgid": 20, "tilewidth": 4, "tileheight": 4, "objectalignment": "center", "tiles": [
+      {"id": 8, "image": "art/blue.png", "imagewidth": 4, "imageheight": 4,
+       "objectgroup": {"objects": [{"x": 0, "y": 0, "width": 2, "height": 4}]}},
+      {"id": 3, "image": "art/blue.png", "imagewidth": 4, "imageheight": 4}
+    ]}
+  ],
+  "layers": [
+    {"type": "tilelayer", "name": "Tiles", "width": 4, "height": 2, "offsetx": 2, "offsety": 4,
+      "data": [2147483649, 2, 0, 0, 0, 0, 0, 0]},
+    {"type": "objectgroup", "name": "Objects", "offsetx": 5, "offsety": 3, "objects": [
+      {"id": 1, "x": 10, "y": 20, "width": 30, "height": 12, "rotation": 90},
+      {"id": 2, "x": 60, "y": 20, "polygon": [
+        {"x": 0, "y": 0}, {"x": 35, "y": 0}, {"x": 35, "y": 10},
+        {"x": 10, "y": 10}, {"x": 10, "y": 35}, {"x": 0, "y": 35}
+      ]},
+      {"id": 3, "x": 110, "y": 20, "width": 40, "height": 28, "ellipse": true},
+      {"id": 4, "x": 180, "y": 20, "polyline": [{"x": 0, "y": 0}, {"x": 20, "y": 0}]},
+      {"id": 5, "x": 200, "y": 80, "width": 20, "height": 12, "gid": 2147483676},
+      {"id": 6, "x": 250, "y": 20, "width": 24, "height": 12, "properties": [
+        {"name": "sensor", "type": "bool", "value": true},
+        {"name": "collision_layer", "type": "int", "value": 8},
+        {"name": "collision_mask", "type": "int", "value": 4}
+      ]},
+      {"id": 7, "x": 290, "y": 20, "width": 20, "height": 12, "properties": [
+        {"name": "collision", "type": "bool", "value": false}
+      ]}
+    ]}
+  ]
+}

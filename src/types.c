@@ -23,6 +23,7 @@ static const char *const builtin_names[] = {
     [TYPE_SOUND] = "sound", [TYPE_VOICE] = "voice", [TYPE_ANIMATION] = "animation", [TYPE_ANIMATOR] = "animator",
     [TYPE_TWEEN] = "tween",
     [TYPE_TILEMAP] = "tilemap",
+    [TYPE_TILE_COLLISION] = "tile_collision",
     [TYPE_PATH_GRID] = "path_grid",
     [TYPE_PARTICLE_EMITTER] = "particle_emitter",
     [TYPE_UI_NODE] = "ui_node",

@@ -991,6 +991,62 @@ that an instance needs to own independently. Manage update and draw timing
 in the game loop with ordinary functions or callbacks stored on the spawned
 values. Factory registration controls instantiation only.
 
+### Generated physics collision
+
+`tilemap.build_collision(map, layer, world, position = vec2(0, 0),
+material = nil, values = nil) -> tile_collision` creates an owned group of
+static Box2D bodies in the supplied physics world. Pass a layer name or
+index. `position` is the map's placement in the physics world. The layer
+offset and isometric projection also apply.
+
+- LDtk IntGrid layers generate collision from their nonempty cells. When an
+  IntGrid layer has auto art, select its `[IntGrid]` layer. Use `values` to
+  restrict collision to specific editor values in `1..255`.
+- Tile layers use the current tiles' collision definitions, including
+  Tiled tileset shapes and shapes set with `tilemap.set_collision`. Cell
+  flips and rotations apply. Full cells with matching materials merge into
+  rectangles within each 32-by-32-cell chunk. Each nonempty chunk uses one
+  static body.
+- Tiled object layers support rectangles, ellipses, polygons, polylines and
+  placed tiles with a tileset collision shape. Object position, dimensions,
+  rotation and tile alignment apply. Circles in orthogonal maps use native
+  circles. Other ellipses use polygonal outlines. Concave polygons use convex
+  parts and polylines create two-sided segments. Points and text carry no
+  collision geometry. Collision uses the objects present in the map export.
+  [Tiled object layers](https://doc.mapeditor.org/en/latest/manual/layers/#object-layers)
+
+The `material` dictionary supplies defaults. Layer, tile and object
+properties can override `collision_layer` (default `1`), `collision_mask`
+(default `-1`), `friction` (default `0.6`), `bounce` (default `0`), and
+`sensor` (default `false`). Layer and mask are 64-bit collision bitsets.
+Set `collision = false` to disable a layer, a tile or an object. Layer and
+object visibility are drawing settings.
+
+`tilemap.update_collision(collision, cell = nil)` synchronizes with the
+current map. Pass an integral `vec2` cell after a localized edit to rebuild
+only its chunk. Run it once per affected chunk for a group of edits. Omit
+`cell` to rebuild the entire group after changing a layer offset or making
+edits across the layer. A rebuild replaces the prior bodies only after the
+new geometry succeeds. Bodies in other chunks keep their identity during
+a localized update.
+
+Keep the map and world alive while updating. Physics queries and contacts
+return borrowed bodies from the group. These references expire when their
+bodies are replaced or the group is freed. Free the group to remove its
+bodies from the world.
+
+```blit
+import physics
+import tilemap
+
+world := physics.world()
+collision := tilemap.build_collision(map, "Terrain [IntGrid]", world)
+tilemap.set(map, 2, 2, 0, layer = "Terrain [IntGrid]")
+tilemap.update_collision(collision, cell = vec2(2, 2))
+free(collision)
+free(world)
+```
+
 ## Pathfinding
 
 `import pathfinding`

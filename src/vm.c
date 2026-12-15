@@ -37,6 +37,7 @@
 #include "audio.h"
 #include "tilemap.h"
 #include "tile_import.h"
+#include "tile_collision.h"
 #include "pathfinding.h"
 #include "particles.h"
 #include "ui.h"
@@ -6230,6 +6231,11 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
     if (operation == NATIVE_TILEMAP_REGISTER_ENTITY) {
         return tilemap_register_entity(vm, frame, args);
     }
+    if (operation == NATIVE_TILEMAP_UPDATE_COLLISION) {
+        TileImport io = {.heap = &vm->heap, .frame = frame->id, .site = {&frame->fn->module->source, active_span(frame)}};
+        Value cell = args[1].bound ? args[1].value : (Value){.kind = VALUE_NIL};
+        return tilemap_failure(vm, frame, operation, tile_collision_update(&io, args[0].value, cell));
+    }
     if (operation == NATIVE_TILEMAP_CREATE) {
         return native_tilemap_create(vm, frame, args, result);
     }
@@ -6249,6 +6255,18 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
     }
     switch (operation) {
     case NATIVE_TILEMAP_INFO: return native_tilemap_info(vm, frame, map, result);
+    case NATIVE_TILEMAP_BUILD_COLLISION: {
+        int64_t layer;
+        if (!tilemap_resolve_layer(vm, frame, operation, map, args + 1, 0, &layer)) {
+            return false;
+        }
+        TileImport io = {.heap = &vm->heap, .frame = frame->id, .site = {&frame->fn->module->source, active_span(frame)}};
+        Vec2 position = args[3].bound ? args[3].value.as.vec2 : (Vec2){0};
+        Value nil = {.kind = VALUE_NIL};
+        const char *failure = tile_collision_create(&io, args[0].value, args[2].value, layer, position,
+            args[4].bound ? args[4].value : nil, args[5].bound ? args[5].value : nil, result);
+        return tilemap_failure(vm, frame, operation, failure);
+    }
     case NATIVE_TILEMAP_LAYER_INDEX: {
         int64_t index = tilemap_layer_index(map, value_string_text(args[1].value));
         *result = index >= 0 ? value_integer(index) : (Value){.kind = VALUE_NIL};
@@ -8829,7 +8847,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
         return native_tween(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_REGISTER_ENTITY) {
+    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_UPDATE_COLLISION) {
         return native_tilemap(vm, frame, id, args, result);
     }
     if (id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_COST) {

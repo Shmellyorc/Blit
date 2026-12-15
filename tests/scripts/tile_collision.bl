@@ -1,0 +1,137 @@
+import image
+import physics
+import tile_import_assets
+import tilemap
+
+tile_import_assets.write()
+
+fn has_body(world : physics_world, x : number, y : number, mask : int, sensors : bool) -> bool
+    found := physics.overlap_rect(rect(x - 0.25, y - 0.25, 0.5, 0.5), world, mask = mask, sensors = sensors)
+    present := count(found) > 0
+    free(found)
+    return present
+end
+
+world := physics.world(gravity = vec2(0, 150), pixels_per_meter = 32, automatic = false)
+arena := tilemap.load("maps/game.ldtk", level = "Arena")
+included_values : array[int] = [7]
+filter := { collision_mask := 2 }
+selected := tilemap.build_collision(arena, "Terrain [IntGrid]", world,
+                                    position = vec2(20, 30), values = included_values, material = filter)
+free(filter)
+free(included_values)
+excluded_values : array[int] = [5]
+excluded := tilemap.build_collision(arena, "Terrain [IntGrid]", world, position = vec2(30, 30), values = excluded_values)
+free(excluded_values)
+assert(has_body(world, 25, 35, 1, false))
+assert(not has_body(world, 35, 35, 1, false))
+body := physics.create(physics.body.DYNAMIC, vec2(26, 20), world)
+physics.add_circle(body, 0.5, layer = 2)
+passer := physics.create(physics.body.DYNAMIC, vec2(25, 20), world)
+physics.add_circle(passer, 0.5)
+for i in 45 then physics.update(world = world) end
+assert(physics.position(body).y > 32 and physics.position(body).y < 34)
+assert(physics.position(passer).y > 36)
+free(body)
+free(passer)
+free(excluded)
+free(arena)
+assert(has_body(world, 25, 35, 1, false))
+free(selected)
+assert(not has_body(world, 25, 35, 1, false))
+
+map := tilemap.load("maps/collision.tmj")
+tiles := tilemap.build_collision(map, "Tiles", world, position = vec2(100, 20))
+objects := tilemap.build_collision(map, "Objects", world)
+assert(has_body(world, 114, 29, 4, false) and not has_body(world, 106, 29, 4, false))
+assert(not has_body(world, 114, 29, 1, false))
+assert(has_body(world, 8, 27, 1, false) and not has_body(world, 18, 26, 1, false))
+assert(has_body(world, 70, 50, 1, false) and not has_body(world, 90, 50, 1, false))
+assert(has_body(world, 135, 37, 1, false) and not has_body(world, 114, 22, 1, false))
+segment := physics.raycast(vec2(192, 15), vec2(192, 30), world)
+assert(segment.point == vec2(192, 23))
+free(segment)
+assert(has_body(world, 211, 82, 1, false) and not has_body(world, 200, 82, 1, false))
+assert(has_body(world, 261, 28, 8, true) and not has_body(world, 261, 28, 8, false))
+assert(not has_body(world, 299, 28, -1, true))
+free(tiles)
+free(objects)
+free(map)
+
+map = tilemap.load("maps/entities.tmj")
+objects = tilemap.build_collision(map, "Objects", world, position = vec2(100, 100))
+assert(has_body(world, 145, 130, 1, false) and not has_body(world, 149, 126, 1, false))
+free(map)
+free(objects)
+
+map = tilemap.create(0, 0, 8, 8)
+sheet := image.create(16, 8, #ffffff)
+first := tilemap.add_tileset(map, sheet)
+free(sheet)
+tilemap.set_collision(map, first)
+tilemap.set_collision(map, first + 1)
+for y in 2 then
+    for x in -33..35 then
+        tilemap.set(map, x, y, first + (x % 2 + 2) % 2)
+    end
+end
+material := { collision_layer := 32, collision_mask := 16, friction := 0.2 }
+ground := tilemap.build_collision(map, "Ground", world, material = material)
+free(material)
+far := physics.raycast(vec2(270, -8), vec2(270, 24), world, mask = 32)
+assert(far != nil)
+unchanged := far.body
+free(far)
+near := physics.raycast(vec2(1, -8), vec2(1, 24), world, mask = 32)
+assert(near != nil and near.body != unchanged)
+free(near)
+tilemap.set(map, 0, 0, 0)
+tilemap.update_collision(ground, cell = vec2(0, 0))
+hole := physics.raycast(vec2(1, -8), vec2(1, 24), world, mask = 32)
+assert(hole.point.y > 7.999 and hole.point.y < 8.001)
+free(hole)
+far = physics.raycast(vec2(270, -8), vec2(270, 24), world, mask = 32)
+assert(far.body == unchanged)
+free(far)
+
+tilemap.set(map, -33, 0, 0)
+tilemap.set(map, -33, 1, 0)
+tilemap.update_collision(ground, vec2(-33, 1))
+assert(not has_body(world, -260, 4, 32, false))
+tilemap.set(map, -33, 1, first)
+tilemap.update_collision(ground, vec2(-33, 1))
+assert(has_body(world, -260, 12, 32, false))
+
+tilemap.set_collision(map, first, rect(0, 0, 0.00001, 0.00001))
+try
+    tilemap.update_collision(ground, vec2(0, 0))
+    assert(false)
+catch message
+    assert(message == "tilemap.update_collision: polygon vertices must form a separated convex hull")
+end
+assert(has_body(world, 1, 12, 32, false))
+try
+    tilemap.update_collision(ground)
+    assert(false)
+catch message
+    assert(message == "tilemap.update_collision: polygon vertices must form a separated convex hull")
+end
+assert(has_body(world, 1, 12, 32, false))
+tilemap.set_collision(map, first)
+tilemap.set_layer(map, "Ground", offset = vec2(0, 25))
+try
+    tilemap.update_collision(ground, vec2(0, 0))
+    assert(false)
+catch message
+    assert(message == "tilemap.update_collision: update the whole collision after changing the layer offset")
+end
+tilemap.update_collision(ground)
+assert(not has_body(world, 1, 12, 32, false) and has_body(world, 1, 37, 32, false))
+free(ground)
+assert(not has_body(world, 1, 37, 32, false))
+ground = tilemap.build_collision(map, "Ground", world)
+free(world)
+free(ground)
+free(map)
+
+print("tile_collision verified")

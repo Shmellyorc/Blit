@@ -65,6 +65,7 @@ typedef struct {
     uint64_t mask;
     bool sensor;
     bool loop;
+    bool simplify_hull;
 } PhysicsShapeOptions;
 
 typedef enum {

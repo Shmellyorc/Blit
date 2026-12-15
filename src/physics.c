@@ -759,7 +759,7 @@ const char *physics_body_add_shape(PhysicsBody *body, const PhysicsShapeOptions 
             points[i] = scaled_vector(body->world, options->points[i]);
         }
         b2Hull hull = b2ComputeHull(points, (int)options->count);
-        if (hull.count != (int)options->count) {
+        if (hull.count < 3 || (!options->simplify_hull && hull.count != (int)options->count)) {
             return "polygon vertices must form a separated convex hull";
         }
         b2Polygon polygon = b2MakePolygon(&hull, 0);

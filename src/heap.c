@@ -8,6 +8,7 @@
 #include "physics.h"
 #include "audio.h"
 #include "tilemap.h"
+#include "tile_collision.h"
 #include "pathfinding.h"
 #include "particles.h"
 #include "ui.h"
@@ -75,6 +76,7 @@ struct ManagedObject {
         Animator *animator;
         Tween *tween;
         Tilemap *tilemap;
+        TileCollision *tile_collision;
         PathGrid *path_grid;
         ParticleEmitter *particles;
         UiNode *ui;
@@ -119,6 +121,7 @@ const char *heap_status_message(HeapStatus status)
     case HEAP_UNCOPYABLE_RESOURCE: return "cannot deep copy a collection that owns an open file";
     case HEAP_UNCOPYABLE_TWEEN: return "cannot deep copy a collection that owns a tween";
     case HEAP_UNCOPYABLE_TILEMAP: return "cannot deep copy a collection that owns a tilemap";
+    case HEAP_UNCOPYABLE_TILE_COLLISION: return "cannot deep copy a collection that owns tile collision";
     case HEAP_UNCOPYABLE_PATH_GRID: return "cannot deep copy a collection that owns a path grid";
     case HEAP_UNCOPYABLE_PARTICLE_EMITTER: return "cannot deep copy a collection that owns a particle emitter";
     case HEAP_UNCOPYABLE_UI: return "cannot deep copy a collection that owns a UI node";
@@ -410,6 +413,8 @@ static void retire_object(Heap *heap, uint32_t index)
         tween_destroy(object->tween);
     } else if (object->kind == VALUE_TILEMAP) {
         tilemap_destroy(object->tilemap);
+    } else if (object->kind == VALUE_TILE_COLLISION) {
+        tile_collision_destroy(object->tile_collision);
     } else if (object->kind == VALUE_PATH_GRID) {
         path_grid_destroy(object->path_grid);
     } else if (object->kind == VALUE_PARTICLE_EMITTER) {
@@ -1746,6 +1751,49 @@ HeapStatus heap_array_set(Heap *heap, Value value, size_t index, Value element)
     return replace_entry(heap, object, index, cast, true);
 }
 
+HeapStatus heap_make_tile_collision(Heap *heap, TileCollision *collision, Value bodies, uint64_t frame,
+                                    AllocationSite site, Value *result)
+{
+    Entry *entry = malloc(sizeof *entry);
+    if (!entry) {
+        return HEAP_NO_MEMORY;
+    }
+    HeapStatus status = create_object(heap, (ManagedObject){.kind = VALUE_TILE_COLLISION, .tile_collision = collision,
+        .array = {.data = entry, .capacity = 1, .element = TYPE_ARRAY}}, frame, site, result);
+    if (status != HEAP_OK) {
+        free(entry);
+        return status;
+    }
+    ManagedObject *owner = &heap->objects[result->as.object.handle.index];
+    *entry = make_entry(heap, owner, bodies, true);
+    owner->array.count = 1;
+    return HEAP_OK;
+}
+
+HeapStatus heap_get_tile_collision(Heap *heap, Value value, TileCollision **result, Value *bodies)
+{
+    ManagedObject *object;
+    HeapStatus status = resolve_managed(heap, value, &object);
+    if (status == HEAP_OK) {
+        if (object->kind != VALUE_TILE_COLLISION) {
+            return HEAP_ELEMENT_TYPE;
+        }
+        *result = object->tile_collision;
+        *bodies = ((const Entry *)object->array.data)[0].value;
+    }
+    return status;
+}
+
+HeapStatus heap_set_tile_collision_bodies(Heap *heap, Value value, Value bodies)
+{
+    ManagedObject *object;
+    HeapStatus status = resolve_managed(heap, value, &object);
+    if (status != HEAP_OK) {
+        return status;
+    }
+    return object->kind == VALUE_TILE_COLLISION ? replace_entry(heap, object, 0, bodies, true) : HEAP_ELEMENT_TYPE;
+}
+
 HeapStatus heap_array_swap(Heap *heap, Value value, size_t first, size_t second)
 {
     ManagedObject *object;
@@ -2409,6 +2457,9 @@ static HeapStatus clone_storage(Heap *heap, ObjectHandle handle, uint64_t frame,
     }
     if (source->kind == VALUE_TILEMAP) {
         return HEAP_UNCOPYABLE_TILEMAP;
+    }
+    if (source->kind == VALUE_TILE_COLLISION) {
+        return HEAP_UNCOPYABLE_TILE_COLLISION;
     }
     if (source->kind == VALUE_PATH_GRID) {
         return HEAP_UNCOPYABLE_PATH_GRID;

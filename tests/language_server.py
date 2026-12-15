@@ -667,6 +667,15 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 6, "tilemap.instant", True))
     assert any(item["label"] == "instantiate" for item in choices), choices
 
+    collision = ('import physics\nimport tilemap\nmap := tilemap.load("demo.ldtk")\nworld := physics.world()\n'
+                 'terrain : tile_collision = tilemap.build_collision(map, "Solid", world = world)\n'
+                 'tilemap.update_collision(terrain, cell = vec2(2, 3))\n')
+    assert replace(collision, version + 82) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, collision, 4, "world ="))
+    assert "world : physics_world" in hints["signatures"][0]["label"], hints
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, collision, 5, "cell ="))
+    assert "collision : tile_collision" in hints["signatures"][0]["label"], hints
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

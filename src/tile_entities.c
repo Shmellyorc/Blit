@@ -291,14 +291,7 @@ static Vec2 tiled_position(const Tilemap *map, Vec2 point)
 
 static Vec2 tiled_pivot(const Tilemap *map, uint32_t gid)
 {
-    size_t count;
-    const TileTilesetInfo *tilesets = tilemap_tilesets(map, &count);
-    const TileTilesetInfo *found = NULL;
-    for (size_t i = 0; i < count; ++i) {
-        if (tilesets[i].first_gid <= (int64_t)gid && (!found || tilesets[i].first_gid > found->first_gid)) {
-            found = &tilesets[i];
-        }
-    }
+    const TileTilesetInfo *found = tilemap_tileset_for_gid(map, gid);
     return found ? found->object_pivot : (Vec2){tilemap_projection(map) == TILEMAP_ISOMETRIC ? 0.5 : 0, 1};
 }
 
