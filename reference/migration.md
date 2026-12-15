@@ -34,10 +34,12 @@ listener also disconnects when its bound scene is removed.
 
 ## Native execution
 
-Existing projects keep the VM by default. Native modes use ordinary Blit
-syntax and the existing ownership rules. Select `--jit` in a MIR-capable SDK,
-or use `blit build --backend aot` on the local Linux target. Distribute the
-AOT module with its original game launcher and program image.
+Keep running and publishing existing projects with `blit` and `blit build`.
+Blit automatically chooses execution for the installed runtime and target.
+There are no syntax or ownership changes for native execution. Distribute
+the entire build output, including the native module when present. Use
+`--no-jit` when running a script or `--backend vm` when publishing to select
+the interpreter explicitly.
 [Execution backends](compiler.md#execution-backends), [publishing](publishing.md#build-a-game)
 
 ## Window requests

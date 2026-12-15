@@ -155,7 +155,7 @@ int blit_cli(int argc, char **argv)
     size_t warmup = 0, samples = 4096;
     bool gpu = false, bytecode = false;
     bool parsing = true;
-    VmOptions options = {0};
+    VmOptions options = {.jit = true};
     for (int i = 1; i < argc; ++i) {
         const char *arg = argv[i];
         if (parsing && strcmp(arg, "--help") == 0) {

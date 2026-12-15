@@ -26,7 +26,8 @@ See [editor integration](reference/editors.md) for language services, formatting
 and debugging in VS Code, VSCodium, Vim and Neovim.
 
 Use `blit new "My Game"` to start a project, `blit build` to make a runnable
-package, and `blit build --xpack` for expansions. The
+package, and `blit build --xpack` for expansions. Blit selects the execution
+backend automatically when running or publishing a project. The
 [publishing reference](reference/publishing.md) covers asset selection and player
 distribution.
 

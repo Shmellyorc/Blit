@@ -164,7 +164,7 @@ int blit_cli(int argc, char **argv)
         return status;
     }
     const char *image = NULL, *root = NULL, *report = NULL, *native = NULL;
-    VmOptions options = {.diagnostics = {.color = diagnostic_terminal_color(stderr)}};
+    VmOptions options = {.jit = true, .diagnostics = {.color = diagnostic_terminal_color(stderr)}};
     for (int i = 1; i < argc; ++i) {
         const char *arg = argv[i];
         if (strcmp(arg, "--help") == 0) {

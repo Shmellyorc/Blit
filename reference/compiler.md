@@ -110,11 +110,13 @@ installed under `share/blit/reference` for offline use.
 
 ## Execution backends
 
-Blit uses the register-based VM by default. It runs source and compiled images
-and provides full debugger support. On Linux x86-64 and ARM64, an SDK built
-with `-DBLIT_ENABLE_MIR=ON` can opt into MIR machine code with `--jit` before the
-script or image argument. Use `--no-jit` to select the VM. The flag is accepted
-on VM-only SDKs, where execution stays interpreted.
+Run `blit game.bl` or `blit-player --bytecode game.blc` to let Blit select the
+execution backend. Linux x86-64 and ARM64 SDKs built with `-DBLIT_ENABLE_MIR=ON`
+use MIR where executable memory is available and a function is suitable.
+The register-based VM handles all other execution. Pass `--no-jit` to run
+entirely in the VM. The optional `--jit` flag explicitly requests MIR when
+available. See the [publishing reference](publishing.md#build-a-game) for
+automatic selection when building a standalone game.
 
 MIR compiles suitable functions on their first call. Generated C compiles
 eligible functions at publish time and runs their operations directly. Both
@@ -129,14 +131,14 @@ Unsupported functions and a failed native guard enter the existing VM path,
 which preserves source diagnostics. Debug and crash-report sessions use the
 interpreter.
 
-Run `blitprof --jit --output profile.json game.bl` to see whether native
+Run `blitprof --output profile.json game.bl` to see whether native
 execution was enabled, how many functions compiled, how many candidates
 remained in the VM, and how many calls completed or fell back. The report
 includes compilation wall time.
 
 Use `blitprof --bytecode game.blc --aot /path/to/blit-native.so --output profile.json`
-to measure generated C calls for a matching program image. Omit `--aot` and
-`--jit` to profile VM execution. Inlined calls are included in the caller's
+to measure generated C calls for a matching program image. Pass `--no-jit`
+without `--aot` to profile VM execution. Inlined calls are included in the caller's
 timing.
 
 ## Debugger and ownership

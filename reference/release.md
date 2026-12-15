@@ -104,7 +104,8 @@ App ID for client verification. [Steamworks SDK](https://partner.steamgames.com/
 The three-backend simulation in `tests/benchmarks/native_simulation.bl`
 exercises a packed integer array, vector motion, and packed-record updates.
 Compare the same source-free program image under the VM, MIR, and its
-published generated C module. Use `blitprof --bytecode` for all three modes.
+published generated C module. Use `blitprof --bytecode` with `--no-jit`,
+`--jit`, and `--aot MODULE` respectively.
 Verify the simulation's checksum and final position on every run and retain
 the native-call and fallback counts with the timings.
 

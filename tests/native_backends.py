@@ -1,16 +1,57 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
 
-def run(*argv, cwd=None):
-    return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, encoding="utf-8", timeout=20)
+def run(*argv, cwd=None, env=None):
+    return subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", timeout=20)
 
 
 def outcome(result):
     return result.returncode, result.stdout, result.stderr
+
+
+def check_automatic_publish(blit, root, script, expected):
+    config = root / "publish.json"
+    config.write_text(json.dumps({"name": "Automatic backend", "id": "blit.auto", "version": "0.2.0",
+                                  "package": {"embedded": False}}), encoding="utf-8")
+    without_compiler = dict(os.environ, PATH=str(root))
+    cases = (((), None, "aot"), ((), without_compiler, "jit"),
+             (("--backend", "auto", "--cc", "/bin/sh"), None, "jit"),
+             (("--backend", "vm"), None, "vm"))
+    players = []
+    for flags, env, backend in cases:
+        published = run(blit, "build", *flags, script, cwd=root, env=env)
+        assert published.returncode == 0 and not published.stderr, published
+        launcher = Path(published.stdout.strip())
+        assert launcher.with_name("blit-native.so").exists() == (backend == "aot")
+        players.append((launcher, backend))
+    explicit = run(blit, "build", "--backend", "aot", script, cwd=root, env=without_compiler)
+    assert explicit.returncode == 1 and "cannot start the C compiler" in explicit.stderr, explicit
+    source = script.read_bytes()
+    script.unlink()
+    inspect = root / "inspect.bl"
+    inspect.write_text('''import archive
+import fs
+import system
+args := system.arguments()
+bundle := archive.open(args[0])
+free(args)
+mount := archive.mount(bundle, "package")
+marker := "package/.blit/backend"
+if fs.exists(marker) then print(fs.read_text(marker)) else print("vm") end
+archive.unmount(mount)
+free(bundle)
+''', encoding="utf-8")
+    for launcher, backend in players:
+        pack = launcher.with_name(launcher.name + ".blpk").relative_to(root)
+        assert outcome(run(blit, inspect, "--", pack, cwd=root)) == (0, backend + "\n", "")
+        assert outcome(run(launcher, cwd=root)) == expected
+    inspect.unlink()
+    script.write_bytes(source)
 
 
 def check_aot(blit, profiler, emit, player, root, script, expected, counts, motion=False):
@@ -59,6 +100,7 @@ def main():
         vm_result = run(blit, "--no-jit", "--debug-memory", script)
         assert outcome(vm_result) == expected, vm_result
         if mode == "aot":
+            check_automatic_publish(blit, root, script, expected)
             check_aot(blit, profiler, emit, player, root, script, expected, (6, 4))
         else:
             check_mir(blit, profiler, emit, player, root, script, expected)
@@ -82,11 +124,11 @@ def main():
 
 
 def check_mir(blit, profiler, emit, player, root, script, expected):
-    native_result = run(blit, "--jit", "--debug-memory", script)
+    native_result = run(blit, "--debug-memory", script)
     assert outcome(native_result) == expected, native_result
 
     report = root / "profile.json"
-    profiled = run(profiler, "--jit", "--output", report, script)
+    profiled = run(profiler, "--output", report, script)
     assert outcome(profiled) == expected, profiled
     jit = json.loads(report.read_text(encoding="utf-8"))["jit"]
     assert jit["enabled"] and jit["compiledFunctions"] == 4 and jit["unsupportedFunctions"] == 1, jit
@@ -98,6 +140,9 @@ def check_mir(blit, profiler, emit, player, root, script, expected):
     image = root / "kernel.blc"
     assert outcome(run(emit, "--debug", script, image)) == (0, "", "")
     script.unlink()
+    assert outcome(run(player, "--debug-memory", "--root", root, "--bytecode", image)) == expected
+    assert outcome(run(profiler, "--bytecode", image, "--output", report)) == expected
+    assert json.loads(report.read_text(encoding="utf-8"))["jit"]["nativeCalls"] == 6
     for mode in ("--jit", "--no-jit"):
         assert outcome(run(player, mode, "--debug-memory", "--root", root, "--bytecode", image)) == expected
 

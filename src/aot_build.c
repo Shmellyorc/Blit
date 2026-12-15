@@ -95,7 +95,7 @@ static void emit_instruction(FILE *out, LoweredInstruction ins)
     }
 }
 
-static const char *emit_c(FILE *out, const Program *program, const FileBytes *image)
+static const char *emit_c(FILE *out, const Program *program, const FileBytes *image, bool *eligible)
 {
     bool *enabled = calloc(program->functions.count, sizeof *enabled);
     if (!enabled) {
@@ -148,24 +148,45 @@ static const char *emit_c(FILE *out, const Program *program, const FileBytes *im
         fputs("}, functions};\n\nconst NativeModule *blit_native_module(void)\n{\n    return &module;\n}\n", out);
     }
     free(enabled);
-    if (!count) {
-        return "the program has no functions eligible for generated C";
-    }
+    *eligible = count != 0;
     return ferror(out) ? "cannot write generated C" : NULL;
 }
 
-const char *aot_build(const Program *program, const FileBytes *image, const char *compiler, const char *path)
+static SDL_Process *start_compiler(const char *const args[], bool automatic)
+{
+    if (!automatic) {
+        return SDL_CreateProcess(args, false);
+    }
+    SDL_PropertiesID properties = SDL_CreateProperties();
+    SDL_Process *process = NULL;
+    if (SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)args) &&
+        SDL_SetNumberProperty(properties, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_NULL) &&
+        SDL_SetNumberProperty(properties, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_NULL) &&
+        SDL_SetNumberProperty(properties, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL)) {
+        process = SDL_CreateProcessWithProperties(properties);
+    }
+    SDL_DestroyProperties(properties);
+    return process;
+}
+
+const char *aot_build(const Program *program, const FileBytes *image, const char *compiler, const char *path,
+                      bool automatic, bool *built)
 {
     StagedFile source = {0}, module = {0};
+    bool eligible = false;
+    *built = false;
     const char *error = file_stage(path, &source) || file_stage(path, &module) ? "cannot stage native C output" :
-                        emit_c(source.file.stream, program, image);
-    if (!error && (file_close(&source.file) || file_close(&module.file))) {
+                        emit_c(source.file.stream, program, image, &eligible);
+    if (!error && eligible && (file_close(&source.file) || file_close(&module.file))) {
         error = "cannot finish writing native C input";
     }
-    if (!error) {
+    if (!error && !eligible && !automatic) {
+        error = "the program has no functions eligible for generated C";
+    }
+    if (!error && eligible) {
         const char *args[] = {compiler, "-std=c17", "-O2", "-ffp-contract=off", "-fPIC", "-shared", "-x", "c",
                               source.name, "-o", module.name, NULL};
-        SDL_Process *process = SDL_CreateProcess(args, false);
+        SDL_Process *process = start_compiler(args, automatic);
         int status = 0;
         if (!process) {
             error = "cannot start the C compiler";
@@ -175,14 +196,20 @@ const char *aot_build(const Program *program, const FileBytes *image, const char
             }
             SDL_DestroyProcess(process);
         }
-    }
-    if (!error) {
-        AotModule check = {0};
-        error = aot_open(&check, module.name, program, image);
-        aot_close(&check);
-    }
-    if (!error && file_commit_new(&module, path)) {
-        error = "cannot deliver the native module";
+        if (!error) {
+            AotModule check = {0};
+            error = aot_open(&check, module.name, program, image);
+            aot_close(&check);
+        }
+        if (error && automatic) {
+            error = NULL;
+        } else if (!error) {
+            if (file_commit_new(&module, path)) {
+                error = "cannot deliver the native module";
+            } else {
+                *built = true;
+            }
+        }
     }
     file_discard(&module);
     file_discard(&source);

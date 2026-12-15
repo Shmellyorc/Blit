@@ -11,6 +11,7 @@ typedef struct {
 
 const char *aot_open(AotModule *result, const char *path, const Program *program, const FileBytes *image);
 void aot_close(AotModule *module);
-const char *aot_build(const Program *program, const FileBytes *image, const char *compiler, const char *path);
+const char *aot_build(const Program *program, const FileBytes *image, const char *compiler, const char *path,
+                      bool automatic, bool *built);
 
 #endif

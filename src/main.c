@@ -23,7 +23,7 @@ static void usage(FILE *stream)
           "  --check          Compile and validate the source without executing it.\n"
           "  --virtual-time   Advance the headless scheduler's clock without sleeping.\n"
           "  --debug-memory   Record allocation and free locations.\n"
-          "  --jit            Enable MIR for supported functions when available.\n"
+          "  --jit            Request MIR for supported functions (selected automatically by default).\n"
           "  --no-jit         Run using the bytecode interpreter.\n"
           "  --diagnostics=text|json  Select the format of diagnostics on stderr.\n"
           "  --crash-report PATH     Record abnormal termination in a new file.\n"
@@ -45,7 +45,7 @@ int blit_cli(int argc, char **argv)
         return publish_build(argc - 2, argv + 2);
     }
     bool check = false;
-    VmOptions vm = {0};
+    VmOptions vm = {.jit = true};
     vm.diagnostics.color = diagnostic_terminal_color(stderr);
     bool options = true;
     const char *entry = NULL;

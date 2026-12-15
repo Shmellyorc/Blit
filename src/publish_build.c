@@ -16,7 +16,7 @@
 
 #include "blit_notices.h"
 
-typedef enum { BACKEND_VM, BACKEND_JIT, BACKEND_AOT } BuildBackend;
+typedef enum { BACKEND_AUTO, BACKEND_VM, BACKEND_JIT, BACKEND_AOT } BuildBackend;
 
 typedef struct {
     const char *entry;
@@ -44,7 +44,7 @@ typedef struct {
 
 static int usage(FILE *out, int status)
 {
-    fputs("Usage: blit build [ENTRY.bl] [--target TARGET] [--backend vm|jit|aot] [--cc COMPILER]\n"
+    fputs("Usage: blit build [ENTRY.bl] [--target TARGET] [--backend auto|vm|jit|aot] [--cc COMPILER]\n"
           "       blit build --xpack\n", out);
     return status;
 }
@@ -220,7 +220,7 @@ static bool write_pack(Build *build, const char *path, PublishTarget target, boo
     if (!error && build->image.count) {
         error = archive_add(archive, text_from_cstr(BLIT_GAME_PROGRAM), build->image.data, build->image.count);
     }
-    if (!error && build->backend != BACKEND_VM) {
+    if (!error && (build->backend == BACKEND_JIT || build->backend == BACKEND_AOT)) {
         const uint8_t *backend = (const uint8_t *)(build->backend == BACKEND_AOT ? "aot" : "jit");
         error = archive_add(archive, text_from_cstr(BLIT_GAME_BACKEND), backend, 3);
     }
@@ -407,7 +407,7 @@ static bool deliver_macos(Build *build, const RuntimeBundle *runtime)
     return error == NULL;
 }
 
-static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *runtime)
+static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *runtime, bool automatic)
 {
     if (target == PUBLISH_MACOS_UNIVERSAL) {
         return deliver_macos(build, runtime);
@@ -438,13 +438,17 @@ static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *run
     if (!ok) {
         fail(build, directory, "cannot allocate artifact paths");
     }
+    if (ok && native) {
+        bool built;
+        const char *error = aot_build(&build->check, &build->image, build->c_compiler, native, automatic, &built);
+        ok = !error || fail(build, native, error);
+        if (ok && !built) {
+            build->backend = BACKEND_JIT;
+        }
+    }
     if (ok) {
         ok = ship_libraries(build, runtime, directory, windows ? "" : "lib", &library_dir) &&
              write_pack(build, pack, target, false, combined.data, combined.count);
-    }
-    if (ok && native) {
-        const char *error = aot_build(&build->check, &build->image, build->c_compiler, native);
-        ok = !error || fail(build, native, error);
     }
     if (ok) {
         int error = file_replace_bytes(notices, combined.data, combined.count);
@@ -573,6 +577,11 @@ static bool build_xpack(Build *build, BuildOptions options)
     return ok;
 }
 
+static bool linux_target(PublishTarget target)
+{
+    return target == PUBLISH_LINUX_X64 || target == PUBLISH_LINUX_ARM64;
+}
+
 static bool build_game(Build *build, BuildOptions options)
 {
     if (!project_open(build, options)) {
@@ -582,20 +591,16 @@ static bool build_game(Build *build, BuildOptions options)
     if (options.target != PUBLISH_TARGET_COUNT) {
         targets = 1u << options.target;
     }
+    PublishTarget host = publish_host_target();
     if (!targets) {
-        PublishTarget host = publish_host_target();
         if (host == PUBLISH_TARGET_COUNT) {
             return fail(build, build->root, "select a supported target with --target");
         }
         targets = 1u << host;
     }
-    if (options.backend == BACKEND_AOT) {
-        PublishTarget host = publish_host_target();
-        if ((host != PUBLISH_LINUX_X64 && host != PUBLISH_LINUX_ARM64) || targets != (1u << host)) {
-            return fail(build, build->root, "generated C publishing currently requires the local Linux target");
-        }
+    if (options.backend == BACKEND_AOT && (!linux_target(host) || targets != (1u << host))) {
+        return fail(build, build->root, "generated C publishing currently requires the local Linux target");
     }
-    build->backend = options.backend;
     build->c_compiler = options.c_compiler ? options.c_compiler : "cc";
     RuntimeBundle runtimes[PUBLISH_TARGET_COUNT] = {0};
     bool ok = true;
@@ -613,7 +618,15 @@ static bool build_game(Build *build, BuildOptions options)
     }
     for (PublishTarget target = 0; ok && target < PUBLISH_TARGET_COUNT; ++target) {
         if (runtimes[target].player) {
-            ok = deliver(build, target, &runtimes[target]);
+            bool automatic = options.backend == BACKEND_AUTO;
+            build->backend = options.backend;
+            if (automatic) {
+                build->backend = BACKEND_VM;
+                if (linux_target(target)) {
+                    build->backend = target == host ? BACKEND_AOT : BACKEND_JIT;
+                }
+            }
+            ok = deliver(build, target, &runtimes[target], automatic);
         }
     }
     for (size_t i = 0; i < PUBLISH_TARGET_COUNT; ++i) {
@@ -634,7 +647,9 @@ int publish_build(int argc, char **argv)
             options.xpack = true;
         } else if (strcmp(arg, "--backend") == 0 && i + 1 < argc) {
             const char *backend = argv[++i];
-            if (strcmp(backend, "vm") == 0) {
+            if (strcmp(backend, "auto") == 0) {
+                options.backend = BACKEND_AUTO;
+            } else if (strcmp(backend, "vm") == 0) {
                 options.backend = BACKEND_VM;
             } else if (strcmp(backend, "jit") == 0) {
                 options.backend = BACKEND_JIT;
@@ -657,11 +672,12 @@ int publish_build(int argc, char **argv)
             return usage(stderr, 2);
         }
     }
-    if (options.xpack && (options.entry || options.target != PUBLISH_TARGET_COUNT || options.backend != BACKEND_VM)) {
+    if (options.xpack && (options.entry || options.target != PUBLISH_TARGET_COUNT ||
+                          (options.backend != BACKEND_AUTO && options.backend != BACKEND_VM))) {
         fputs("error[BL4101]: XPack code uses the manifest entry and portable bytecode\n", stderr);
         return 2;
     }
-    if (options.c_compiler && options.backend != BACKEND_AOT) {
+    if (options.c_compiler && (options.xpack || (options.backend != BACKEND_AUTO && options.backend != BACKEND_AOT))) {
         return usage(stderr, 2);
     }
     Build build = {0};
