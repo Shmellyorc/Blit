@@ -1,6 +1,7 @@
 #include "resource.h"
 
 #include "camera.h"
+#include "checked_binary.h"
 #include "font_internal.h"
 #include "game_value.h"
 #include "particles.h"
@@ -23,7 +24,7 @@ bool resource_valid(Heap *heap, Audio *audio, Value value)
     case VALUE_IMAGE: case VALUE_CANVAS: case VALUE_FONT: case VALUE_SOUND:
     case VALUE_ANIMATION: case VALUE_ANIMATOR: case VALUE_TILEMAP: case VALUE_CAMERA:
     case VALUE_PHYSICS_WORLD: case VALUE_PARTICLE_EMITTER: case VALUE_PATH_GRID: case VALUE_UI_NODE:
-    case VALUE_UI_THEME:
+    case VALUE_UI_THEME: case VALUE_CHECKED_BINARY:
         return heap_reference_live(heap, value);
     default:
         return false;
@@ -52,6 +53,15 @@ bool resource_info(Heap *heap, Audio *audio, Value value, ResourceInfo *info)
     }
     const Value nil = {.kind = VALUE_NIL};
     switch (value.kind) {
+    case VALUE_CHECKED_BINARY: {
+        CheckedBinary *buffer;
+        heap_get_checked_binary(heap, value, &buffer);
+        *info = (ResourceInfo){{
+            {"size", value_integer((int64_t)checked_binary_size(buffer))},
+            {"runs", value_integer((int64_t)checked_binary_runs(buffer))},
+        }};
+        return true;
+    }
     case VALUE_IMAGE: {
         Image *image;
         heap_get_image(heap, value, &image);

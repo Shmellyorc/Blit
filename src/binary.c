@@ -16,6 +16,23 @@ typedef struct {
     BinaryKind kind;
 } Primitive;
 
+static const Primitive primitives[BINARY_PRIMITIVE_COUNT] = {
+    [BINARY_U8] = {1, BINARY_UNSIGNED}, [BINARY_U16] = {2, BINARY_UNSIGNED},
+    [BINARY_U32] = {4, BINARY_UNSIGNED}, [BINARY_U64] = {8, BINARY_UNSIGNED},
+    [BINARY_I8] = {1, BINARY_SIGNED}, [BINARY_I16] = {2, BINARY_SIGNED},
+    [BINARY_I32] = {4, BINARY_SIGNED}, [BINARY_I64] = {8, BINARY_SIGNED},
+    [BINARY_F32] = {4, BINARY_FLOAT}, [BINARY_F64] = {8, BINARY_FLOAT},
+};
+
+_Static_assert(NATIVE_BINARY_READ_F64 - NATIVE_BINARY_READ_U8 + 1 == BINARY_PRIMITIVE_COUNT &&
+               NATIVE_BINARY_WRITE_F64 - NATIVE_BINARY_WRITE_U8 + 1 == BINARY_PRIMITIVE_COUNT,
+               "raw binary operations must match the primitive codec");
+
+unsigned binary_primitive_width(BinaryPrimitive primitive)
+{
+    return (unsigned)primitive < BINARY_PRIMITIVE_COUNT ? primitives[primitive].bytes : 0;
+}
+
 uint64_t binary_load_word(const uint8_t *data, unsigned bytes, bool little)
 {
     uint64_t bits = 0;
@@ -109,14 +126,9 @@ static const char *encode_primitive(Primitive primitive, Value input, uint64_t *
 const char *binary_access(NativeId operation, uint8_t *data, size_t size, int64_t offset,
                           bool little, Value input, Value *result)
 {
-    static const Primitive primitives[] = {
-        {1, BINARY_UNSIGNED}, {2, BINARY_UNSIGNED}, {4, BINARY_UNSIGNED}, {8, BINARY_UNSIGNED},
-        {1, BINARY_SIGNED}, {2, BINARY_SIGNED}, {4, BINARY_SIGNED}, {8, BINARY_SIGNED},
-        {4, BINARY_FLOAT}, {8, BINARY_FLOAT},
-    };
     bool writing = operation >= NATIVE_BINARY_WRITE_U8;
     unsigned index = (unsigned)(operation - (writing ? NATIVE_BINARY_WRITE_U8 : NATIVE_BINARY_READ_U8));
-    if (index >= sizeof primitives / sizeof *primitives) {
+    if (index >= BINARY_PRIMITIVE_COUNT) {
         return "invalid binary operation";
     }
     Primitive primitive = primitives[index];

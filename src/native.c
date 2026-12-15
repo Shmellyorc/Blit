@@ -319,6 +319,29 @@ static const ParameterInfo binary_decode_parameters[] = {GAME_PARAMETER("bytes",
 static const ParameterInfo binary_save_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("value", TYPE_ANY),
 };
+static const ParameterInfo checked_offset_parameters[] = {GAME_PARAMETER("offset", TYPE_INT)};
+static const ParameterInfo checked_read_parameters[] = {
+    GAME_PARAMETER("offset", TYPE_INT), GAME_PARAMETER("endian", TYPE_BINARY_ENDIAN),
+};
+static const ParameterInfo checked_integer_parameters[] = {
+    GAME_PARAMETER("offset", TYPE_INT), GAME_PARAMETER("value", TYPE_INT), GAME_PARAMETER("endian", TYPE_BINARY_ENDIAN),
+};
+static const ParameterInfo checked_float_parameters[] = {
+    GAME_PARAMETER("offset", TYPE_INT), GAME_PARAMETER("value", TYPE_FLOAT), GAME_PARAMETER("endian", TYPE_BINARY_ENDIAN),
+};
+static const ParameterInfo checked_bytes_parameters[] = {
+    GAME_PARAMETER("offset", TYPE_INT), GAME_PARAMETER("bytes", TYPE_ARRAY),
+};
+static const ParameterInfo checked_text_parameters[] = {
+    GAME_PARAMETER("offset", TYPE_INT), GAME_PARAMETER("text", TYPE_STRING),
+};
+static const ParameterInfo checked_compare_parameters[] = {
+    GAME_PARAMETER("other", TYPE_CHECKED_BINARY), GAME_PARAMETER("offset", TYPE_INT),
+    GAME_PARAMETER("other_offset", TYPE_INT), GAME_PARAMETER("length", TYPE_INT),
+};
+static const ParameterInfo checked_save_parameters[] = {
+    GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("compress", TYPE_BOOL), GAME_PARAMETER("integrity", TYPE_BOOL),
+};
 static const ParameterInfo json_parse_parameters[] = {GAME_PARAMETER("text", TYPE_STRING)};
 static const ParameterInfo compress_encode_parameters[] = {
     GAME_PARAMETER("bytes", TYPE_ARRAY), GAME_PARAMETER("format", TYPE_COMPRESSION_FORMAT), GAME_PARAMETER("level", TYPE_INT),
@@ -1500,7 +1523,9 @@ static const ParameterInfo test_parameters[] = {
 
 #define BINARY_PRIMITIVE(name, suffix, kind) \
     [NATIVE_BINARY_READ_##suffix] = {TEXT("read_" name), binary_read_parameters, 2, 3, TYPE_NUMBER}, \
-    [NATIVE_BINARY_WRITE_##suffix] = {TEXT("write_" name), binary_##kind##_parameters, 3, 4, TYPE_VOID}
+    [NATIVE_BINARY_WRITE_##suffix] = {TEXT("write_" name), binary_##kind##_parameters, 3, 4, TYPE_VOID}, \
+    [NATIVE_CHECKED_READ_##suffix] = {TEXT("read_" name), checked_read_parameters, 1, 2, TYPE_NUMBER}, \
+    [NATIVE_CHECKED_WRITE_##suffix] = {TEXT("write_" name), checked_##kind##_parameters, 2, 3, TYPE_VOID}
 
 const Native natives[NATIVE_COUNT] = {
     [NATIVE_PRINT] = {TEXT("print"), NULL, 0, NO_INDEX, TYPE_VOID},
@@ -1626,6 +1651,18 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_BINARY_DECODE] = {TEXT("decode"), binary_decode_parameters, 1, 1, TYPE_ANY},
     [NATIVE_BINARY_SAVE] = {TEXT("save"), binary_save_parameters, 2, 2, TYPE_VOID},
     [NATIVE_BINARY_LOAD] = {TEXT("load"), path_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_BINARY_CHECKED] = {TEXT("checked"), binary_create_parameters, 0, 1, TYPE_CHECKED_BINARY},
+    [NATIVE_BINARY_LOAD_CHECKED] = {TEXT("load_checked"), path_parameters, 1, 1, TYPE_CHECKED_BINARY},
+    [NATIVE_CHECKED_READ_BYTES] = {TEXT("read_bytes"), checked_offset_parameters, 1, 1, TYPE_ARRAY},
+    [NATIVE_CHECKED_READ_TEXT] = {TEXT("read_text"), checked_offset_parameters, 1, 1, TYPE_STRING},
+    [NATIVE_CHECKED_WRITE_BYTES] = {TEXT("write_bytes"), checked_bytes_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_CHECKED_WRITE_TEXT] = {TEXT("write_text"), checked_text_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_CHECKED_SIZE] = {TEXT("size"), NULL, 0, 0, TYPE_INT},
+    [NATIVE_CHECKED_FIELD] = {TEXT("field"), checked_offset_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_CHECKED_LAYOUT] = {TEXT("layout"), NULL, 0, 0, TYPE_ARRAY},
+    [NATIVE_CHECKED_MATCHES_LAYOUT] = {TEXT("matches_layout"), checked_compare_parameters, 1, 4, TYPE_BOOL},
+    [NATIVE_CHECKED_RAW] = {TEXT("raw"), NULL, 0, 0, TYPE_ARRAY},
+    [NATIVE_CHECKED_SAVE] = {TEXT("save"), checked_save_parameters, 1, 3, TYPE_VOID},
     [NATIVE_JSON_PARSE] = {TEXT("parse"), json_parse_parameters, 1, 1, TYPE_ANY},
     [NATIVE_JSON_ENCODE] = {TEXT("encode"), count_parameters, 1, 1, TYPE_STRING},
     [NATIVE_COMPRESS_ENCODE] = {TEXT("encode"), compress_encode_parameters, 1, 3, TYPE_ARRAY},
@@ -2377,6 +2414,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_HAS_FEATURE, NATIVE_SYSTEM_FEATURES},
         {NATIVE_WINDOW_CREATE, NATIVE_WINDOW_GET_SCALE, NATIVE_WINDOW_GET_FPS_CAP},
         {NATIVE_FONT_DEFAULT, NATIVE_FONT_HAS_GLYPH, NATIVE_FONT_METRICS},
+        {NATIVE_BINARY_CREATE, NATIVE_BINARY_CHECKED, NATIVE_BINARY_LOAD_CHECKED},
 #ifdef BLIT_ENABLE_LOCALE
         {NATIVE_LOCALE_LOAD, NATIVE_LOCALE_LANGUAGES, NATIVE_LOCALE_HAS_TEXT},
 #endif
@@ -2852,6 +2890,7 @@ static const struct { Type receiver; NativeId first, last; } method_ranges[] = {
     {TYPE_VEC2, NATIVE_VEC2_LENGTH_SQUARED, NATIVE_VEC2_REFLECT},
     {TYPE_RECT, NATIVE_RECT_CENTER, NATIVE_RECT_GROW},
     {TYPE_COLOR, NATIVE_COLOR_LERP, NATIVE_COLOR_DARKEN},
+    {TYPE_CHECKED_BINARY, NATIVE_CHECKED_READ_U8, NATIVE_CHECKED_SAVE},
 };
 
 NativeMember native_member_at(Type type, size_t index)

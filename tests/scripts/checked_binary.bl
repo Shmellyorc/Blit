@@ -1,0 +1,180 @@
+import binary
+import fs
+import resource
+
+data : checked_binary = binary.checked(65536)
+data.write_u16(0, 1000)
+data.write_u16(4, 3000)
+data.write_u16(2, 2000)
+data.write_i16(8, -123, binary.endian.BIG)
+data.write_f64(10, 0.125)
+data.write_text(20, "世界")
+data.write_text(30, "")
+bytes := binary.create(2)
+binary.write_u8(bytes, 0, 200)
+data.write_bytes(40, bytes)
+free(bytes)
+
+layout := data.layout()
+assert(count(layout) == 6 and layout[0].offset == 0 and layout[0].size == 2 and layout[0].count == 3)
+assert(layout[0].type == "u16" and layout[1].endian == binary.endian.BIG and layout[2].type == "f64")
+free(layout)
+middle := data.field(3)
+assert(middle.offset == 2 and middle.size == 2 and data.field(6) == nil)
+free(middle)
+state := resource.info(data)
+assert(resource.valid(data) and state.size == data.size() and state.runs == 6)
+free(state)
+
+data.write_u16(2, 2500)
+assert(data.read_u16(2) == 2500 and data.read_f64(10) == 0.125)
+assert(data.read_text(20) == "世界" and data.read_text(30) == "")
+copied := data.read_bytes(40)
+assert(count(copied) == 2 and copied[0] == 200 and copied[1] == 0)
+free(copied)
+fn read_dynamic(buffer : any) -> number
+    return buffer.read_i16(8, endian = binary.endian.BIG)
+end
+assert(read_dynamic(data) == -123)
+read_u16 := data.read_u16
+assert(read_u16(offset = 4) == 3000)
+
+try
+    data.read_i16(8)
+    assert(false)
+catch reason
+    assert(reason == "checked binary read has the wrong field type or byte order")
+end
+try
+    data.read_u16(3)
+    assert(false)
+catch reason
+    assert(reason == "checked binary read must start at a field boundary")
+end
+try
+    data.read_u16(6)
+    assert(false)
+catch reason
+    assert(reason == "checked binary read requires a written field")
+end
+try
+    data.write_u32(6, 9)
+    assert(false)
+catch reason
+    assert(reason == "checked binary write overlaps a field")
+end
+try
+    data.write_i16(2, 5)
+    assert(false)
+catch reason
+    assert(reason == "checked binary overwrite must match the existing field")
+end
+try
+    data.write_text(20, "short")
+    assert(false)
+catch reason
+    assert(reason == "checked binary overwrite must match the existing field")
+end
+try
+    data.write_u8(7, 256)
+    assert(false)
+catch reason
+    assert(reason == "integer is outside the requested binary width" and data.field(7) == nil)
+end
+assert(data.read_u16(2) == 2500 and data.read_text(20) == "世界")
+
+shifted := binary.checked(12)
+shifted.write_u16(2, 77)
+shifted.write_u16(4, 88)
+shifted.write_u16(6, 99)
+assert(data.matches_layout(shifted, other_offset = 2, length = 8))
+assert(not data.matches_layout(shifted) and not data.matches_layout(shifted, other_offset = 2, length = 5))
+free(shifted)
+
+raw := data.raw()
+assert(count(raw) == 65536 and binary.read_u32(raw, 20) == 6)
+raw[0] = 0
+assert(data.read_u16(0) == 1000)
+free(raw)
+
+data.save("checked-compressed.blcb")
+stored := fs.read_bytes("checked-compressed.blcb")
+assert(stored[8] == 1 and stored[9] == 3 and count(stored) < 65536)
+restored := binary.load_checked("checked-compressed.blcb")
+assert(restored.matches_layout(data) and restored.read_text(20) == "世界" and read_dynamic(restored) == -123)
+free(restored)
+stored[20] = (stored[20] + 1) % 256
+fs.write_bytes("checked-compressed.blcb", stored)
+free(stored)
+try
+    bad := binary.load_checked("checked-compressed.blcb")
+    free(bad)
+    assert(false)
+catch reason
+    assert(reason == "checked binary checksum mismatch")
+end
+fs.remove("checked-compressed.blcb")
+
+data.save("checked-raw.blcb", compress = false, integrity = false)
+stored = fs.read_bytes("checked-raw.blcb")
+assert(stored[9] == 0 and stored[24] == 1 and stored[25] == 3)
+restored = binary.load_checked("checked-raw.blcb")
+assert(restored.matches_layout(data) and restored.read_u16(2) == 2500)
+free(restored)
+stored[25] = 0
+fs.write_bytes("checked-raw.blcb", stored)
+try
+    bad := binary.load_checked("checked-raw.blcb")
+    free(bad)
+    assert(false)
+catch reason
+    assert(reason == "invalid checked binary run count")
+end
+stored[25] = 3
+stored[24] = 63
+fs.write_bytes("checked-raw.blcb", stored)
+try
+    bad := binary.load_checked("checked-raw.blcb")
+    free(bad)
+    assert(false)
+catch reason
+    assert(reason == "unknown checked binary field type")
+end
+free(stored)
+fs.remove("checked-raw.blcb")
+
+empty := binary.checked()
+empty.save("checked-empty.blcb")
+stored = fs.read_bytes("checked-empty.blcb")
+assert(count(stored) == 24 and stored[9] == 2)
+free(stored)
+restored = binary.load_checked("checked-empty.blcb")
+assert(empty.matches_layout(restored))
+free(restored)
+free(empty)
+fs.remove("checked-empty.blcb")
+
+free(data)
+try
+    read_u16(4)
+    assert(false)
+catch reason
+    assert(reason == "collection reference refers to a freed allocation")
+end
+
+guarded := binary.checked(1)
+guarded.write_u8(0, 1)
+group := [guarded, binary.checked(1)]
+fn mutate(first : any, second : any) -> bool
+    guarded.write_u8(0, 2)
+    return false
+end
+try
+    group.sort(mutate)
+    assert(false)
+catch reason
+    assert(reason == "cannot mutate a collection or its owned values during a collection callback")
+    assert(group[0] == guarded and guarded.read_u8(0) == 1)
+end
+free(group)
+print("checked binary verified")

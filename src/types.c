@@ -64,6 +64,7 @@ static const char *const builtin_names[] = {
     [TYPE_TILEMAP_ENTITY_KIND] = "tilemap_entity_kind",
     [TYPE_TILEMAP_NAVIGATION_BLOCK] = "tilemap_navigation_block",
     [TYPE_GRID_CONNECTIVITY] = "grid_connectivity",
+    [TYPE_CHECKED_BINARY] = "checked_binary",
 };
 
 #define TYPE_ID_STRIDE UINT32_C(16777216)

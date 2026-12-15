@@ -2107,6 +2107,30 @@ assert(binary.read_u32(bytes, 0, binary.endian.BIG) == 65536)
 free(bytes)
 ```
 
+### Checked binary buffers
+
+Use `binary.checked(size = 0)` to create an owned, zero-initialized buffer
+with a fixed capacity in bytes. Checked writes register a field type at an
+exact byte offset. Gaps are allowed. A checked read requires a field at its
+start offset with the requested type and byte order. Overwrites require the
+same width, type and byte order as the existing field. The constructor and
+the file format limit decoded data to 64 MiB. A file's limit includes layout
+metadata.
+
+| Method | Behavior |
+| --- | --- |
+| `buffer.read_u16(offset, endian = binary.endian.LITTLE)`, `buffer.write_u16(offset, value, endian = binary.endian.LITTLE)` | Use the same `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32`, `i64`, `f32` and `f64` primitives as raw buffers. Byte order is immaterial for one-byte fields. |
+| `buffer.read_bytes(offset)`, `buffer.write_bytes(offset, bytes)` | Read an owned byte array or write a packed byte array. |
+| `buffer.read_text(offset)`, `buffer.write_text(offset, text)` | Read or write UTF-8. Text and byte fields store a four-byte little-endian length prefix followed by their data, including zero-length values. |
+| `buffer.size()`, `buffer.field(offset)` | Read the capacity or obtain an owned field descriptor for the field containing the offset. A gap returns nil. |
+| `buffer.layout()` | Returns an owned array of field runs with `offset`, `size` in bytes per field, `count`, `type` and `endian`. Consecutive fields with the same size and type share a run when their byte order matches. |
+| `buffer.matches_layout(other, offset = 0, other_offset = 0, length)` | Compares types, byte order, boundaries and gaps. Omit `length` to compare both remaining regions through their ends. A partial comparison accepts gaps and requires field boundaries at each edge of a typed region. |
+| `buffer.raw()` | Returns an owned byte array containing the complete payload, including gaps and length prefixes. Editing the returned array leaves the checked buffer intact. |
+| `buffer.save(path, compress = true, integrity = true)`, `binary.load_checked(path)` | Save atomically and load an owned buffer. Checked files store a versioned header, the layout and the payload. Zstandard is retained only when the complete stored file is smaller. The optional CRC checks the header and decoded body for corruption. |
+
+Call `free(buffer)` when finished. A bound method borrows its receiver.
+[Runnable checked binary example](../examples/checked_binary.bl)
+
 ### Native saves
 
 `binary.encode(value)` and `binary.decode(bytes)` operate on an owned packed byte array. `binary.save(path, value)` writes the same representation through a sibling temporary file and replaces the destination after a successful write. `binary.load(path)` reads it. Free a loaded collection when its owner finishes with it.

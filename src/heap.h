@@ -79,6 +79,7 @@ typedef struct {
     size_t bytes;
 } HeapUsage;
 typedef struct Archive Archive;
+typedef struct CheckedBinary CheckedBinary;
 typedef struct Image Image;
 typedef struct Canvas Canvas;
 typedef struct Camera Camera;
@@ -157,6 +158,8 @@ HeapStatus heap_make_file(Heap *heap, FileStream file, uint64_t frame, Allocatio
 HeapStatus heap_get_file(Heap *heap, Value value, FileStream **result);
 HeapStatus heap_make_archive(Heap *heap, Archive *archive, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_archive(Heap *heap, Value value, Archive **result);
+HeapStatus heap_make_checked_binary(Heap *heap, CheckedBinary *buffer, uint64_t frame, AllocationSite site, Value *result);
+HeapStatus heap_get_checked_binary(Heap *heap, Value value, CheckedBinary **result);
 HeapStatus heap_make_timer(Heap *heap, TimerState state, const SignalInfo *finished, uint64_t frame,
                            AllocationSite site, Value *result);
 TimerState *heap_timer(Heap *heap, ObjectHandle handle);

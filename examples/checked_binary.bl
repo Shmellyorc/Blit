@@ -1,0 +1,16 @@
+import binary
+
+packet := binary.checked(12)
+packet.write_u16(0, 7)
+packet.write_u16(2, 9)
+packet.write_text(4, "Blit")
+
+layout := packet.layout()
+assert(count(layout) == 2 and layout[0].count == 2 and layout[0].type == "u16")
+print(packet.read_u16(2), packet.read_text(4))
+free(layout)
+
+payload := packet.raw()
+assert(binary.read_u16(payload, 2) == 9)
+free(payload)
+free(packet)

@@ -7,6 +7,7 @@
 #include "value_display.h"
 #include "heap.h"
 #include "resource.h"
+#include "checked_binary.h"
 #include "closure.h"
 #include "runtime_clock.h"
 #include "input.h"
@@ -958,6 +959,18 @@ static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, co
         }
         return runtime_error(vm, frame, "unknown random generator method");
     }
+    if (value.kind == VALUE_CHECKED_BINARY) {
+        if (!check_heap(vm, frame, span, heap_check(&vm->heap, value))) {
+            return false;
+        }
+        NativeId method = value_type(index) == TYPE_STRING ? native_method(TYPE_CHECKED_BINARY, value_string_text(index)) :
+                          NATIVE_COUNT;
+        if (method == NATIVE_COUNT) {
+            return runtime_error(vm, frame, "unknown checked binary method");
+        }
+        *result = bind_object_method(value, method);
+        return true;
+    }
     if (game_value_type(value_type(value))) {
         if (value_type(index) != TYPE_STRING) {
             return runtime_error(vm, frame, "game value members require a string name");
@@ -1431,7 +1444,8 @@ static bool file_operation_error(Vm *vm, const Frame *frame, NativeId operation,
                           error == EROFS ? "mounted archive paths are read-only" :
                           error == EBADF ? "file mode does not allow this operation" : strerror(error);
     const char *module = operation <= NATIVE_FS_USERDATA ? "fs" :
-                         operation <= NATIVE_BINARY_LOAD ? "binary" :
+                         operation <= NATIVE_BINARY_LOAD || operation == NATIVE_BINARY_LOAD_CHECKED ||
+                         operation == NATIVE_CHECKED_SAVE ? "binary" :
                          operation == NATIVE_INPUT_SAVE_BINDINGS || operation == NATIVE_INPUT_LOAD_BINDINGS ? "input" :
                          operation >= NATIVE_IMAGE_CREATE && operation <= NATIVE_IMAGE_PALETTE ? "image" :
                          operation >= NATIVE_FONT_DEFAULT && operation <= NATIVE_FONT_MEASURE ? "font" : "archive";
@@ -1986,6 +2000,216 @@ static bool native_save(Vm *vm, const Frame *frame, NativeId operation, const Sl
     free(bytes.data);
     free(path);
     return ok;
+}
+
+static bool own_checked_binary(Vm *vm, const Frame *frame, CheckedBinary *buffer, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_checked_binary(&vm->heap, buffer, frame->id, site, result);
+    if (status != HEAP_OK) {
+        checked_binary_destroy(buffer);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_checked_file(Vm *vm, const Frame *frame, NativeId operation, CheckedBinary *buffer,
+                                const Slot *args, Value *result)
+{
+    char *path;
+    const char *error = path_project(vm->program->root, value_string_text(args[0].value), &path);
+    if (error) {
+        return runtime_error(vm, frame, error);
+    }
+    bool saving = operation == NATIVE_CHECKED_SAVE;
+    FileBytes bytes = {0};
+    int failure = 0;
+    if (saving) {
+        if (!vfs_writable(&vm->vfs, path)) {
+            failure = EROFS;
+        } else {
+            error = checked_binary_encode(buffer, !args[1].bound || args[1].value.as.boolean,
+                                          !args[2].bound || args[2].value.as.boolean, &bytes);
+            if (!error) {
+                failure = file_replace_bytes(path, bytes.data, bytes.count);
+            }
+        }
+    } else {
+        FileStream stream;
+        failure = vfs_open(&vm->vfs, path, FILE_MODE_READ, &stream);
+        if (!failure) {
+            failure = file_read(&stream, CHECKED_BINARY_FILE_LIMIT, true, &bytes);
+            int closed = file_close(&stream);
+            if (!failure) {
+                failure = closed;
+            }
+        }
+        if (!failure) {
+            error = checked_binary_decode(&bytes, &buffer);
+        }
+    }
+    free(bytes.data);
+    bool ok = failure ? file_operation_error(vm, frame, operation, path, failure) :
+              error ? runtime_error(vm, frame, error) : saving || own_checked_binary(vm, frame, buffer, result);
+    free(path);
+    return ok;
+}
+
+static bool checked_field_info(Vm *vm, const Frame *frame, CheckedField field, Value *result)
+{
+    const char *names[] = {"offset", "size", "count", "type", "endian"};
+    const Value values[] = {value_integer(field.offset), value_integer(field.size), value_integer(field.count),
+        value_string(checked_binary_field_type(field)),
+        {VALUE_ENUM, {.enumeration = {TYPE_BINARY_ENDIAN, checked_binary_field_endian(field)}}}};
+    return named_values(vm, frame, names, values, sizeof names / sizeof *names, result);
+}
+
+static bool checked_layout_info(Vm *vm, const Frame *frame, const CheckedBinary *buffer, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    size_t count = checked_binary_runs(buffer);
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_DICT, 0, frame->id, site, result);
+    if (status != HEAP_OK) {
+        return check_heap(vm, frame, span, status);
+    }
+    status = heap_array_reserve(&vm->heap, *result, count);
+    for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+        Value field;
+        if (!checked_field_info(vm, frame, *checked_binary_run(buffer, i), &field)) {
+            heap_free(&vm->heap, *result);
+            return false;
+        }
+        status = heap_array_add(&vm->heap, *result, field, true);
+        if (status != HEAP_OK) {
+            heap_free(&vm->heap, field);
+        }
+    }
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, *result);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool native_checked_match(Vm *vm, const Frame *frame, const CheckedBinary *buffer, const Slot *args, Value *result)
+{
+    CheckedBinary *other;
+    if (!check_heap(vm, frame, active_span(frame), heap_get_checked_binary(&vm->heap, args[0].value, &other))) {
+        return false;
+    }
+    size_t offset = 0, other_offset = 0, size = 0;
+    if ((args[1].bound && !array_index(args[1].value, &offset)) ||
+        (args[2].bound && !array_index(args[2].value, &other_offset)) ||
+        (args[3].bound && !array_index(args[3].value, &size))) {
+        return runtime_error(vm, frame, "checked binary layout offsets and length must be nonnegative integers");
+    }
+    if (!args[3].bound) {
+        if (offset > checked_binary_size(buffer) || other_offset > checked_binary_size(other) ||
+            checked_binary_size(buffer) - offset != checked_binary_size(other) - other_offset) {
+            *result = value_bool(false);
+            return true;
+        }
+        size = checked_binary_size(buffer) - offset;
+    }
+    *result = value_bool(checked_binary_layout(buffer, offset, other, other_offset, size));
+    return true;
+}
+
+static bool native_checked_variable(Vm *vm, const Frame *frame, NativeId id, CheckedBinary *buffer,
+                                    size_t offset, const Slot *args, Value *result)
+{
+    bool text = id == NATIVE_CHECKED_READ_TEXT || id == NATIVE_CHECKED_WRITE_TEXT;
+    CheckedVariable kind = text ? CHECKED_BINARY_TEXT : CHECKED_BINARY_BYTES;
+    if (id == NATIVE_CHECKED_WRITE_TEXT || id == NATIVE_CHECKED_WRITE_BYTES) {
+        Text value;
+        if (text) {
+            value = value_string_text(args[1].value);
+        } else {
+            uint8_t *bytes;
+            if (!check_heap(vm, frame, active_span(frame), heap_bytes(&vm->heap, args[1].value, &bytes, &value.length))) {
+                return false;
+            }
+            value.data = (const char *)bytes;
+        }
+        const char *error = checked_binary_write_variable(buffer, kind, offset, (const uint8_t *)value.data, value.length);
+        return !error || runtime_error(vm, frame, error);
+    }
+    const uint8_t *data;
+    size_t size;
+    const char *error = checked_binary_read_variable(buffer, kind, offset, &data, &size);
+    if (error) {
+        return runtime_error(vm, frame, error);
+    }
+    if (text) {
+        return owned_string(vm, frame, (Text){(const char *)data, size}, result);
+    }
+    uint8_t *copy = size ? malloc(size) : NULL;
+    if (size && !copy) {
+        return runtime_error(vm, frame, "out of memory copying checked binary bytes");
+    }
+    if (size) {
+        memcpy(copy, data, size);
+    }
+    return native_bytes(vm, frame, (FileBytes){copy, size, size}, result);
+}
+
+static bool native_checked_binary(Vm *vm, const Frame *frame, NativeId id, const Slot *args,
+                                  const Value *receiver, Value *result)
+{
+    CheckedBinary *buffer;
+    if (id == NATIVE_BINARY_CHECKED) {
+        size_t size = 0;
+        if (args[0].bound && !array_index(args[0].value, &size)) {
+            return runtime_error(vm, frame, "checked binary size out of range");
+        }
+        const char *error = checked_binary_create(size, &buffer);
+        return error ? runtime_error(vm, frame, error) : own_checked_binary(vm, frame, buffer, result);
+    }
+    if (id == NATIVE_BINARY_LOAD_CHECKED) {
+        return native_checked_file(vm, frame, id, NULL, args, result);
+    }
+    if (!receiver) {
+        return runtime_error(vm, frame, "checked binary method requires a receiver");
+    }
+    if (!check_heap(vm, frame, active_span(frame), heap_get_checked_binary(&vm->heap, *receiver, &buffer))) {
+        return false;
+    }
+    switch (id) {
+    case NATIVE_CHECKED_SIZE:
+        *result = value_integer((int64_t)checked_binary_size(buffer));
+        return true;
+    case NATIVE_CHECKED_LAYOUT: return checked_layout_info(vm, frame, buffer, result);
+    case NATIVE_CHECKED_MATCHES_LAYOUT: return native_checked_match(vm, frame, buffer, args, result);
+    case NATIVE_CHECKED_RAW: {
+        FileBytes bytes;
+        const char *error = checked_binary_raw(buffer, &bytes);
+        return error ? runtime_error(vm, frame, error) : native_bytes(vm, frame, bytes, result);
+    }
+    case NATIVE_CHECKED_SAVE: return native_checked_file(vm, frame, id, buffer, args, result);
+    default: break;
+    }
+    size_t offset;
+    if (!array_index(args[0].value, &offset)) {
+        return runtime_error(vm, frame, "checked binary offset must be a nonnegative integer");
+    }
+    if (id == NATIVE_CHECKED_FIELD) {
+        CheckedField field;
+        if (checked_binary_field(buffer, offset, &field)) {
+            return checked_field_info(vm, frame, field, result);
+        }
+        *result = (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    if (id >= NATIVE_CHECKED_READ_BYTES && id <= NATIVE_CHECKED_WRITE_TEXT) {
+        return native_checked_variable(vm, frame, id, buffer, offset, args, result);
+    }
+    bool write = id >= NATIVE_CHECKED_WRITE_U8;
+    BinaryPrimitive kind = (BinaryPrimitive)(id - (write ? NATIVE_CHECKED_WRITE_U8 : NATIVE_CHECKED_READ_U8));
+    const Slot *endian = &args[write ? 2 : 1];
+    bool little = !endian->bound || endian->value.as.enumeration.integer == BINARY_LITTLE;
+    Value input = write ? args[1].value : (Value){0};
+    const char *error = checked_binary_number(buffer, kind, offset, little, write ? &input : result, write);
+    return !error || runtime_error(vm, frame, error);
 }
 
 static bool native_compression(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
@@ -10562,6 +10786,9 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_BINARY_ENCODE && id <= NATIVE_BINARY_LOAD) {
         return native_save(vm, frame, id, args, result);
     }
+    if (id >= NATIVE_BINARY_CHECKED && id <= NATIVE_CHECKED_SAVE) {
+        return native_checked_binary(vm, frame, id, args, receiver, result);
+    }
     if (id == NATIVE_COMPRESS_ENCODE || id == NATIVE_COMPRESS_DECODE) {
         return native_compression(vm, frame, id, args, result);
     }
@@ -10987,7 +11214,10 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
     if (draws && heap_canvas_mutation_blocked(&vm->heap, graphics_active_canvas(vm->graphics))) {
         return check_heap(vm, frame, active_span(frame), HEAP_MUTATION_GUARDED);
     }
-    bool blocked = receiver && receiver->kind == VALUE_RANDOM_GENERATOR && heap_mutation_blocked(&vm->heap, *receiver);
+    bool checked_write = (operation >= NATIVE_CHECKED_WRITE_U8 && operation <= NATIVE_CHECKED_WRITE_F64) ||
+                         operation == NATIVE_CHECKED_WRITE_BYTES || operation == NATIVE_CHECKED_WRITE_TEXT;
+    bool blocked = receiver && (receiver->kind == VALUE_RANDOM_GENERATOR || checked_write) &&
+                   heap_mutation_blocked(&vm->heap, *receiver);
     unsigned mask = native_mutation_arguments(operation);
     for (size_t i = 0; mask && !blocked; ++i, mask >>= 1) {
         blocked = (mask & 1) && args[i].bound && heap_mutation_blocked(&vm->heap, args[i].value);

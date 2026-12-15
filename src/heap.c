@@ -1,5 +1,6 @@
 #include "heap.h"
 #include "archive.h"
+#include "checked_binary.h"
 #include "blit_signal.h"
 #include "image.h"
 #include "graphics.h"
@@ -64,6 +65,7 @@ struct ManagedObject {
         RandomState generator;
         FileStream file;
         Archive *archive;
+        CheckedBinary *checked;
         TimerState *timer;
         Image *image;
         Canvas *canvas;
@@ -398,6 +400,8 @@ static size_t managed_bytes(const ManagedObject *object)
                    object->key_capacity * sizeof *object->keys + object->packed_capacity * stride;
     if (object->kind == VALUE_TIMER && object->timer) {
         bytes += sizeof *object->timer;
+    } else if (object->kind == VALUE_CHECKED_BINARY) {
+        bytes += checked_binary_storage_size(object->checked);
     }
     return bytes;
 }
@@ -464,6 +468,8 @@ static void retire_object(Heap *heap, uint32_t index)
         file_close(&object->file);
     } else if (object->kind == VALUE_ARCHIVE) {
         archive_release(object->archive);
+    } else if (object->kind == VALUE_CHECKED_BINARY) {
+        checked_binary_destroy(object->checked);
     } else if (object->kind == VALUE_TIMER) {
         free(object->timer);
     } else if (object->kind == VALUE_IMAGE) {
@@ -824,6 +830,24 @@ void heap_update_cameras(Heap *heap, double seconds)
 HeapStatus heap_make_font(Heap *heap, Font *font, uint64_t frame, AllocationSite site, Value *result)
 {
     return create_object(heap, (ManagedObject){.kind = VALUE_FONT, .font = font}, frame, site, result);
+}
+
+HeapStatus heap_make_checked_binary(Heap *heap, CheckedBinary *buffer, uint64_t frame, AllocationSite site, Value *result)
+{
+    return create_object(heap, (ManagedObject){.kind = VALUE_CHECKED_BINARY, .checked = buffer}, frame, site, result);
+}
+
+HeapStatus heap_get_checked_binary(Heap *heap, Value value, CheckedBinary **result)
+{
+    ManagedObject *object;
+    HeapStatus status = resolve_managed(heap, value, &object);
+    if (status == HEAP_OK && object->kind != VALUE_CHECKED_BINARY) {
+        return HEAP_ELEMENT_TYPE;
+    }
+    if (status == HEAP_OK) {
+        *result = object->checked;
+    }
+    return status;
 }
 
 HeapStatus heap_get_font(Heap *heap, Value value, Font **result)

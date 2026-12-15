@@ -182,6 +182,7 @@ static Type resolve_type(Program *program, const Module *module, Diagnostic *dia
     Type key_kind = type_base(resolved_key);
     if (base == TYPE_DICT && (key_kind == TYPE_SIGNAL || key_kind == TYPE_FN || key_kind == TYPE_RANDOM_GENERATOR ||
                              key_kind == TYPE_FILE || key_kind == TYPE_ARCHIVE || key_kind == TYPE_TIMER ||
+                             key_kind == TYPE_CHECKED_BINARY ||
                              key_kind == TYPE_IMAGE || key_kind == TYPE_CANVAS || key_kind == TYPE_CAMERA ||
                              key_kind == TYPE_FONT || key_kind == TYPE_PHYSICS_WORLD || key_kind == TYPE_PHYSICS_BODY ||
                              key_kind == TYPE_PHYSICS_JOINT || key_kind == TYPE_SOUND || key_kind == TYPE_VOICE ||
@@ -771,6 +772,7 @@ static const char *native_member_error(Type base)
     case TYPE_UI_NODE: return "unknown UI signal";
     case TYPE_SIGNAL: return "unknown signal method";
     case TYPE_RANDOM_GENERATOR: return "unknown random generator method";
+    case TYPE_CHECKED_BINARY: return "unknown checked binary method";
     default: return NULL;
     }
 }
@@ -1208,7 +1210,7 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
             return expression_type(TYPE_INFER);
         }
         instruction(c, node->span, OP_METHOD, dst, dst, index);
-        if (base == TYPE_STRING || base == TYPE_ARRAY || game_value_type(base) ||
+        if (base == TYPE_STRING || base == TYPE_ARRAY || base == TYPE_CHECKED_BINARY || game_value_type(base) ||
             (base != TYPE_ANY && method == NATIVE_ENUM_NAME)) {
             Expr result = expression_type(TYPE_FN);
             result.native = true;
