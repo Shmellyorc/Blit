@@ -2349,6 +2349,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_XPACK_MOUNT] = {TEXT("mount"), xpack_mount_parameters, 1, 4, TYPE_INT},
     [NATIVE_XPACK_UNMOUNT] = {TEXT("unmount"), xpack_id_parameters, 1, 1, TYPE_VOID},
     [NATIVE_XPACK_ADD_SCENE] = {TEXT("add_scene"), xpack_scene_parameters, 2, 6, TYPE_SCENE},
+    [NATIVE_XPACK_INSPECT] = {TEXT("inspect"), archive_open_parameters, 1, 2, TYPE_DICT},
+    [NATIVE_XPACK_MOUNTED] = {TEXT("mounted"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_MONITOR_COUNT] = {TEXT("count"), NULL, 0, 0, TYPE_INT},
     [NATIVE_MONITOR_PRIMARY] = {TEXT("primary"), NULL, 0, 0, TYPE_ANY},
     [NATIVE_MONITOR_LIST] = {TEXT("list"), NULL, 0, 0, TYPE_ARRAY},
@@ -2463,6 +2465,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_BINARY_CREATE, NATIVE_BINARY_CHECKED, NATIVE_BINARY_LOAD_CHECKED},
         {NATIVE_RESOURCE_VALID, NATIVE_RESOURCE_PRELOAD, NATIVE_RESOURCE_TAKE_PRELOADED},
         {NATIVE_NET_SERVER, NATIVE_NET_PEERS, NATIVE_NET_PEERS},
+        {NATIVE_XPACK_MOUNT, NATIVE_XPACK_INSPECT, NATIVE_XPACK_MOUNTED},
 #ifdef BLIT_ENABLE_LOCALE
         {NATIVE_LOCALE_LOAD, NATIVE_LOCALE_LANGUAGES, NATIVE_LOCALE_HAS_TEXT},
 #endif

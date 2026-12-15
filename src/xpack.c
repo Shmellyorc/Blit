@@ -23,7 +23,7 @@ static const char *read_member(Archive *archive, const char *name, size_t limit,
     return archive_read(archive, member, 0, (size_t)info.size, false, output);
 }
 
-static void xpack_destroy(XPack *pack)
+void xpack_close(XPack *pack)
 {
     if (pack) {
         archive_release(pack->archive);
@@ -35,7 +35,7 @@ static void xpack_destroy(XPack *pack)
 void xpacks_destroy(XPacks *packs)
 {
     for (size_t i = 0; i < packs->count; ++i) {
-        xpack_destroy(packs->data[i]);
+        xpack_close(packs->data[i]);
     }
     free(packs->data);
     *packs = (XPacks){0};
@@ -130,11 +130,16 @@ static const char *verify_pack(const XPacks *packs, const Program *game, Archive
     return NULL;
 }
 
-static const char *open_pack(XPack *pack, const Vfs *vfs, const char *path, const uint8_t *key)
+const char *xpack_open(const Vfs *vfs, const char *path, const uint8_t *key, XPack **result)
 {
+    XPack *pack = calloc(1, sizeof *pack);
+    if (!pack) {
+        return "cannot allocate XPack metadata";
+    }
     FileStream handle;
     int status = vfs_open(vfs, path, FILE_MODE_READ, &handle);
     if (status) {
+        xpack_close(pack);
         return strerror(status);
     }
     const char *error = archive_open(&handle, key, &pack->archive);
@@ -148,6 +153,14 @@ static const char *open_pack(XPack *pack, const Vfs *vfs, const char *path, cons
             error = "invalid XPack manifest (check metadata and version ranges)";
         }
     }
+    if (error) {
+        xpack_close(pack);
+    } else {
+        FileInfo info;
+        pack->has_scripts = archive_info(pack->archive, text_from_cstr(BLIT_GAME_PROGRAM), &info) &&
+                            info.kind == FILE_REGULAR && info.size > 0;
+        *result = pack;
+    }
     return error;
 }
 
@@ -157,14 +170,12 @@ const char *xpack_mount(XPacks *packs, Vfs *vfs, const Program *game, Archive *b
     if (packs->count >= XPACK_LIMIT) {
         return "active XPack limit reached";
     }
-    XPack *pack = calloc(1, sizeof *pack);
-    if (!pack) {
-        return "cannot allocate XPack mount";
+    XPack *pack;
+    const char *error = xpack_open(vfs, path, key, &pack);
+    if (error) {
+        return error;
     }
-    const char *error = open_pack(pack, vfs, path, key);
-    if (!error) {
-        error = verify_pack(packs, game, base_archive, &pack->manifest);
-    }
+    error = verify_pack(packs, game, base_archive, &pack->manifest);
     if (!error && !overlay && text_equal(pack->manifest.mount, text_from_cstr("."))) {
         error = "an XPack at the project root requires an explicit overlay";
     }
@@ -175,7 +186,7 @@ const char *xpack_mount(XPacks *packs, Vfs *vfs, const Program *game, Archive *b
         error = vfs_mount(vfs, pack->archive, pack->manifest.mount, overlay, &pack->id);
     }
     if (error) {
-        xpack_destroy(pack);
+        xpack_close(pack);
     } else {
         pack->allow_scripts = allow_scripts;
         packs->data[packs->count++] = pack;
@@ -210,7 +221,7 @@ const char *xpack_unmount(XPacks *packs, Vfs *vfs, int64_t id)
         if (!vfs_unmount(vfs, id)) {
             return "XPack mount is unavailable";
         }
-        xpack_destroy(pack);
+        xpack_close(pack);
         --packs->count;
         memmove(packs->data + i, packs->data + i + 1, (packs->count - i) * sizeof *packs->data);
         return NULL;

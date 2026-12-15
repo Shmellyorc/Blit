@@ -11407,7 +11407,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_SCENE_ADD && id <= NATIVE_SCENE_TRANSITION) {
         return native_scene(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_XPACK_MOUNT && id <= NATIVE_XPACK_ADD_SCENE) {
+    if ((id >= NATIVE_XPACK_MOUNT && id <= NATIVE_XPACK_ADD_SCENE) ||
+        id == NATIVE_XPACK_INSPECT || id == NATIVE_XPACK_MOUNTED) {
         return native_xpack(vm, frame, id, args, result);
     }
 #ifdef BLIT_ENABLE_LOCALE
@@ -13276,6 +13277,83 @@ static bool scene_add(Vm *vm, const Frame *frame, const Slot *args, const Scene 
     return ok;
 }
 
+static bool xpack_metadata(Vm *vm, const Frame *frame, const XPack *pack, Value *result)
+{
+    const PublishManifest *manifest = &pack->manifest;
+    static const char *const fields[] = {"id", "name", "version", "author", "description", "game", "game_version",
+                                         "mount", "mount_id", "has_scripts", "scripts_allowed"};
+    const Text strings[] = {manifest->id, manifest->name, manifest->version, manifest->author, manifest->description,
+                            manifest->game, manifest->game_version, manifest->mount};
+    enum { TEXT_FIELDS = sizeof strings / sizeof *strings };
+    Value values[sizeof fields / sizeof *fields] = {
+        [TEXT_FIELDS] = pack->id ? value_integer(pack->id) : (Value){.kind = VALUE_NIL},
+        [TEXT_FIELDS + 1] = value_bool(pack->has_scripts),
+        [TEXT_FIELDS + 2] = value_bool(pack->allow_scripts),
+    };
+    bool ok = true;
+    for (size_t i = 0; ok && i < TEXT_FIELDS; ++i) {
+        ok = owned_string(vm, frame, strings[i], &values[i]);
+    }
+    if (ok) {
+        ok = named_values(vm, frame, fields, values, sizeof values / sizeof *values, result);
+    }
+    for (size_t i = 0; i < TEXT_FIELDS; ++i) {
+        value_release(values[i]);
+    }
+    if (!ok) {
+        return false;
+    }
+
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    Value dependencies = {0};
+    HeapStatus status = heap_make_dict(&vm->heap, TYPE_STRING, TYPE_STRING, false, frame->id, site, &dependencies);
+    for (size_t i = 0; ok && status == HEAP_OK && i < manifest->dependency_count; ++i) {
+        const PackDependency *dependency = &manifest->dependencies[i];
+        Value id = {0}, range = {0};
+        ok = owned_string(vm, frame, dependency->id, &id) && owned_string(vm, frame, dependency->range, &range);
+        if (ok) {
+            status = heap_dict_insert(&vm->heap, dependencies, id, range, TYPE_INFER, false);
+        }
+        value_release(id);
+        value_release(range);
+    }
+    if (ok && status == HEAP_OK) {
+        status = heap_dict_insert(&vm->heap, *result, value_string(text_from_cstr("dependencies")),
+                                  dependencies, TYPE_INFER, true);
+    }
+    if (!ok || status != HEAP_OK) {
+        if (dependencies.kind == VALUE_DICT) {
+            heap_free(&vm->heap, dependencies);
+        }
+        heap_free(&vm->heap, *result);
+        return ok && check_heap(vm, frame, span, status);
+    }
+    return true;
+}
+
+static bool xpack_list(Vm *vm, const Frame *frame, Value *result)
+{
+    if (!make_array(vm, frame, TYPE_DICT, 0, result)) {
+        return false;
+    }
+    Span span = active_span(frame);
+    for (size_t i = 0; i < vm->xpacks.count; ++i) {
+        Value metadata;
+        if (!xpack_metadata(vm, frame, vm->xpacks.data[i], &metadata)) {
+            heap_free(&vm->heap, *result);
+            return false;
+        }
+        HeapStatus status = heap_array_add(&vm->heap, *result, metadata, true);
+        if (status != HEAP_OK) {
+            heap_free(&vm->heap, metadata);
+            heap_free(&vm->heap, *result);
+            return check_heap(vm, frame, span, status);
+        }
+    }
+    return true;
+}
+
 static bool native_xpack(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     if (operation == NATIVE_XPACK_ADD_SCENE) {
@@ -13286,14 +13364,29 @@ static bool native_xpack(Vm *vm, const Frame *frame, NativeId operation, const S
         const char *error = xpack_unmount(&vm->xpacks, &vm->vfs, args[0].value.as.integer);
         return !error || runtime_error(vm, frame, error);
     }
+    if (operation == NATIVE_XPACK_MOUNTED) {
+        return xpack_list(vm, frame, result);
+    }
+    bool inspect = operation == NATIVE_XPACK_INSPECT;
     uint8_t *key;
-    if (!native_archive_key(vm, frame, &args[3], &key)) {
+    if (!native_archive_key(vm, frame, &args[inspect ? 1 : 3], &key)) {
         return false;
     }
     char *path = NULL;
     const char *error = path_project(vm->program->root, value_string_text(args[0].value), &path);
     if (error) {
         return runtime_error(vm, frame, error);
+    }
+    if (inspect) {
+        XPack *pack;
+        error = xpack_open(&vm->vfs, path, key, &pack);
+        free(path);
+        if (error) {
+            return runtime_error(vm, frame, error);
+        }
+        bool ok = xpack_metadata(vm, frame, pack, result);
+        xpack_close(pack);
+        return ok;
     }
     int64_t id;
     error = xpack_mount(&vm->xpacks, &vm->vfs, vm->program, vm->options->base_archive, path, key,

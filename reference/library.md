@@ -2324,6 +2324,8 @@ Pass a packed `array[byte]` containing exactly 32 bytes as `key` to create a pro
 
 | Function | Behavior |
 | --- | --- |
+| `xpack.inspect(path, key) -> dict` | Read an XPack's metadata through the VFS before mounting. Supply the 32-byte `key` when encrypted. |
+| `xpack.mounted() -> array` | Return an owned snapshot of mounted pack metadata in mount order. |
 | `xpack.mount(path, overlay = false, allow_scripts = false, key = omitted) -> int` | Mount an XPack from the VFS. Returns its mount ID. Checks the game identity and version, dependency versions, duplicate IDs, and mount conflicts. Supply `key` as an `array[byte]` of exactly 32 bytes for an encrypted pack. |
 | `xpack.add_scene(mount, path, layer = 0, active = true, visible = true, input_enabled = true) -> scene_instance` | Add a compiled scene relative to the pack's script root. Script access requires `allow_scripts = true` at mount. The scene participates in the normal `scene` lifecycle and layer order. |
 | `xpack.unmount(mount)` | Remove the asset mount and disable new scene loads from it. Remove dependent packs first. Use `scene.remove` for any active scenes you want to stop. |
@@ -2332,6 +2334,14 @@ An isolated mount shadows other files at its mount prefix. At a shared prefix,
 an explicit overlay replaces matching assets and falls back to earlier mounts
 for other paths. Overlay precedence follows the VFS rules in the archive
 reference. Mounting at `.` requires `overlay = true`.
+
+Metadata contains the pack's `id`, `name`, `version`, `author`,
+`description`, target `game` and `game_version` range, `mount` path, and a
+`dependencies` dictionary of package IDs to version ranges. `has_scripts`
+reports the presence of a compiled program. Mounted snapshots also report
+the `mount_id` and whether `scripts_allowed` was requested. Inspection
+opens and validates the archive directory and manifest. Mounting checks the
+running game, dependencies and conflicts before it exposes content to the VFS.
 
 Open files and resources keep their backing archive after unmount. Existing
 instances and callbacks keep their compiled code through VM shutdown. A scene

@@ -10,6 +10,7 @@ typedef struct {
     Archive *archive;
     int64_t id;
     size_t first_module, module_count;
+    bool has_scripts;
     bool allow_scripts;
 } XPack;
 
@@ -19,6 +20,8 @@ typedef struct {
     size_t capacity;
 } XPacks;
 
+const char *xpack_open(const Vfs *vfs, const char *path, const uint8_t *key, XPack **result);
+void xpack_close(XPack *pack);
 const char *xpack_mount(XPacks *packs, Vfs *vfs, const Program *game, Archive *base_archive,
                         const char *path, const uint8_t *key, bool overlay, bool allow_scripts, int64_t *id);
 const char *xpack_unmount(XPacks *packs, Vfs *vfs, int64_t id);
