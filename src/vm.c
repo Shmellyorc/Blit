@@ -6234,10 +6234,17 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
         return native_tilemap_collision(vm, frame, operation, map, args, result);
     case NATIVE_TILEMAP_PROPERTIES: case NATIVE_TILEMAP_SET_PROPERTIES:
         return native_tilemap_properties(vm, frame, operation, map, args, result);
-    case NATIVE_TILEMAP_OBJECTS: {
+    case NATIVE_TILEMAP_OBJECTS: case NATIVE_TILEMAP_ENTITIES: {
         int64_t layer;
         if (!tilemap_resolve_layer(vm, frame, operation, map, args + 1, 0, &layer)) {
             return false;
+        }
+        if (operation == NATIVE_TILEMAP_ENTITIES) {
+            TileImport importer = {.heap = &vm->heap, .frame = frame->id,
+                                   .site = {&frame->fn->module->source, active_span(frame)}};
+            const char *failure = tile_import_entities(&importer, map, layer,
+                args[2].bound && args[2].value.as.boolean, result);
+            return tilemap_failure(vm, frame, operation, failure);
         }
         Text source;
         const char *failure = tilemap_layer_data(map, layer, &source);
@@ -8759,7 +8766,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
         return native_tween(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_LAYER_INDEX) {
+    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_ENTITIES) {
         return native_tilemap(vm, frame, id, args, result);
     }
     if (id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_COST) {

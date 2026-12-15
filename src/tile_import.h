@@ -5,8 +5,6 @@
 #include "tilemap.h"
 #include "vfs.h"
 
-typedef enum { TILE_IMPORT_AUTO, TILE_IMPORT_LDTK, TILE_IMPORT_TILED, TILE_IMPORT_FORMAT_COUNT } TileImportFormat;
-
 typedef struct {
     Heap *heap;
     const Vfs *vfs;
@@ -18,5 +16,6 @@ typedef struct {
 
 const char *tile_import_load(TileImport *importer, Text source, TileImportFormat format, Text level,
                               bool automatic, bool unscaled, Tilemap **result);
+const char *tile_import_entities(TileImport *importer, const Tilemap *map, int64_t layer, bool include_raw, Value *result);
 
 #endif

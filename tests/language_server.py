@@ -643,6 +643,17 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     hints = client.query("textDocument/signatureHelp", choose(source_uri, named_layers, 2, "name ="))
     assert "name : string" in hints["signatures"][0]["label"], hints
 
+    entities = 'import tilemap\nmap := tilemap.load("demo.ldtk")\nentities := tilemap.entities(map, "Actors", include_raw = true)\n'
+    assert replace(entities, version + 78) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, entities, 2, "include_raw ="))
+    assert "include_raw : bool" in hints["signatures"][0]["label"], hints
+    unfinished = entities + "tilemap.entity_kind.\n"
+    replace(unfinished, version + 79)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 3, "tilemap.entity_kind.", True))
+    assert {item["label"] for item in choices} == {
+        "ENTITY", "RECTANGLE", "ELLIPSE", "POINT", "POLYGON", "POLYLINE", "TILE", "TEXT",
+    }, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

@@ -903,12 +903,52 @@ metadata snapshot once to release its nested arrays and dictionaries.
 The snapshot remains valid after freeing the source map.
 
 `tilemap.objects(map, layer) -> array` returns an owned copy of the
-raw Tiled objects or LDtk entity instances in a layer. Entity fields stay
-in their source schema so a game can instantiate its own objects. Layers
-without records return an empty array. For overlapping LDtk art, `get`
-and `cell` refer to the last tile placed in a cell. Editing the cell
-replaces all art anchored there. Imported positions outside the level
-can contribute visible art at the edges while logical bounds stay fixed.
+raw Tiled objects or LDtk entity instances in a layer. For overlapping
+LDtk art, `get` and `cell` refer to the last tile placed in a cell. Editing
+the cell replaces all art anchored there. Imported positions outside the
+level can contribute visible art at the edges while logical bounds stay fixed.
+
+### Imported entities
+
+`tilemap.entities(map, layer, include_raw = false) -> array[dict]` returns
+normalized LDtk entities or Tiled objects in their source order. Both
+entity queries return an empty array for a layer without records. The
+returned array owns its dictionaries and remains valid after the map is
+freed. Free the array once after use.
+
+| Field | Value |
+| --- | --- |
+| `identifier`, `name`, `id` | LDtk supplies the definition identifier as both strings and the instance IID as `id`. Tiled supplies the authored name and numeric object ID. Its `identifier` takes the first available value from class, type and name. Missing entries are `nil`. |
+| `position`, `size`, `pivot` | Native `vec2` values. Position is the map-local anchor with the current layer offset applied. Size uses the authored dimensions. LDtk exports the normalized pivot. Tiled tile objects use the tileset's object alignment and other shapes use `(0, 0)`. |
+| `layer`, `kind`, `rotation`, `visible` | The zero-based layer index, an enum from `tilemap.entity_kind`, clockwise rotation in degrees and the object's visibility. Kinds are `ENTITY`, `RECTANGLE`, `ELLIPSE`, `POINT`, `POLYGON`, `POLYLINE`, `TILE` and `TEXT`. |
+| `grid`, `color`, `tags` | LDtk grid coordinates as `vec2` and editor color as `color`, when provided. Tags form a string array from LDtk tags or a Tiled `tags` property containing a string or list of strings. |
+| `points`, `tile`, `text`, `template` | Polygon or polyline offsets as an array of `vec2`, a tile reference dictionary, a text object's string and a relative Tiled template path. These fields are `nil` when absent. An LDtk tile reference has `tileset_uid` and `region` (`rect`). A Tiled tile reference has `gid`, `flip_x`, `flip_y` and `diagonal`. Template fields use the data present in the map export. |
+| `fields`, `field_types`, `raw` | Custom fields and their declared types keyed by the authored field names. `raw` is present when `include_raw` is true and contains a copy of the original editor record. |
+
+Tiled isometric anchors and polyline or polygon offsets are projected
+into map-local pixels. Add the map's draw position to place entities beside
+the rendered map. [Tiled object layers](https://doc.mapeditor.org/en/latest/manual/layers/#object-layers)
+
+Custom fields preserve numbers, booleans, strings, nullable values and
+enum representations. Color fields become native `color` values and LDtk
+grid points become `vec2`. Arrays and lists apply the same conversions to
+their elements. File references keep their relative paths with normalized
+separators and segments. Entity references have an `id`, plus `layer_iid`,
+`level_iid` and `world_iid` for LDtk. The Tiled object reference `0` becomes
+`nil`. LDtk tile fields use the same tile reference dictionary as the
+entity's `tile`. Tiled class properties retain their exported dictionary.
+`field_types` stores the editor's declared type names, including custom
+enum or class names. [LDtk JSON format](https://ldtk.io/json/) · [Tiled custom properties](https://doc.mapeditor.org/en/stable/manual/custom-properties/)
+
+```blit
+entities := tilemap.entities(map, "Actors")
+for entity in entities then
+    if entity.identifier == "Spawn" then
+        print(entity.position, entity.fields.Team)
+    end
+end
+free(entities)
+```
 
 ## Pathfinding
 

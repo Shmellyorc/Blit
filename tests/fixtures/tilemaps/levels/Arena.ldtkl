@@ -15,8 +15,30 @@
       "iid": "test-actors",
       "layerDefUid": 15,
       "__gridSize": 4,
-      "entityInstances": [{"__identifier": "Spawn", "__grid": [1, 0], "px": [4, 0],
-        "fieldInstances": [{"__identifier": "Team", "__value": "blue"}]}]
+      "__pxTotalOffsetX": 3,
+      "__pxTotalOffsetY": -2,
+      "entityInstances": [
+        {"__identifier": "Spawn", "iid": "test-spawn", "__grid": [1, 0], "px": [4, 0], "width": 8, "height": 4,
+          "__pivot": [0.5, 1], "__tags": ["player", "entry"], "__smartColor": "#4488cc",
+          "__tile": {"tilesetUid": 1, "x": 4, "y": 0, "w": 4, "h": 4},
+          "fieldInstances": [
+            {"__identifier": "Team", "__type": "LocalEnum.Teams", "__value": "blue"},
+            {"__identifier": "Health", "__type": "Int", "__value": 80},
+            {"__identifier": "Damage", "__type": "Float", "__value": 2.5},
+            {"__identifier": "Invincible", "__type": "Bool", "__value": false},
+            {"__identifier": "Title", "__type": "String", "__value": "North entrance"},
+            {"__identifier": "Tint", "__type": "Color", "__value": "#1166bb"},
+            {"__identifier": "Destination", "__type": "Point", "__value": {"cx": 2, "cy": -1}},
+            {"__identifier": "Route", "__type": "Array<Point>", "__value": [{"cx": 0, "cy": 1}, null, {"cx": 2, "cy": 2}]},
+            {"__identifier": "Portrait", "__type": "FilePath", "__value": "./art/scenes/../blue.png"},
+            {"__identifier": "Target", "__type": "EntityRef",
+              "__value": {"entityIid": "test-target", "layerIid": "test-actors", "levelIid": "test-arena", "worldIid": "test-world"}},
+            {"__identifier": "Icon", "__type": "Tile", "__value": {"tilesetUid": 1, "x": 0, "y": 0, "w": 4, "h": 4}},
+            {"__identifier": "Optional", "__type": "EntityRef", "__value": null}
+          ]
+        },
+        {"__identifier": "Target", "iid": "test-target", "px": [8, 4], "fieldInstances": []}
+      ]
     },
     {
       "__identifier": "Decoration",

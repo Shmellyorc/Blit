@@ -1,0 +1,65 @@
+{
+  "type": "map",
+  "orientation": "isometric",
+  "infinite": false,
+  "width": 4,
+  "height": 3,
+  "tilewidth": 32,
+  "tileheight": 16,
+  "tilesets": [{
+    "name": "Colors",
+    "firstgid": 1,
+    "tilewidth": 4,
+    "tileheight": 4,
+    "tilecount": 2,
+    "columns": 2,
+    "image": "art/colors.png",
+    "objectalignment": "bottomright"
+  }],
+  "layers": [{
+    "type": "group",
+    "name": "Buildings",
+    "offsetx": 10,
+    "offsety": -3,
+    "layers": [{
+      "type": "objectgroup",
+      "name": "Objects",
+      "offsetx": 3,
+      "offsety": 5,
+      "objects": [
+        {
+          "id": 1,
+          "class": "Trigger",
+          "name": "North",
+          "x": 16,
+          "y": 32,
+          "rotation": 15,
+          "visible": false,
+          "polygon": [{"x": 0, "y": 0}, {"x": 16, "y": 0}, {"x": 0, "y": 16}],
+          "properties": [
+            {"name": "Health", "type": "int", "value": 20},
+            {"name": "Damage", "type": "float", "value": 1.5},
+            {"name": "Color", "type": "color", "value": "#80ff4400"},
+            {"name": "Asset", "type": "file", "value": "./art/scenes/../colors.png"},
+            {"name": "Target", "type": "object", "value": 2},
+            {"name": "Optional", "type": "object", "value": 0},
+            {"name": "Element", "type": "string", "propertytype": "Element", "value": "fire"},
+            {"name": "Settings", "type": "class", "propertytype": "TriggerSettings", "value": {"ready": true}},
+            {"name": "tags", "type": "list", "value": [
+              {"type": "string", "value": "door"}, {"type": "string", "value": "entry"}
+            ]},
+            {"name": "Sequence", "type": "list", "value": [
+              {"type": "color", "value": "#123456"}, {"type": "list", "value": [{"type": "object", "value": 2}]}
+            ]}
+          ]
+        },
+        {"id": 2, "type": "Texture", "x": 32, "y": 16, "width": 4, "height": 4, "gid": 2147483649,
+          "properties": [{"name": "Depth", "type": "int", "value": 2}]},
+        {"id": 3, "name": "Light", "x": 0, "y": 0, "width": 8, "height": 10, "ellipse": true},
+        {"id": 4, "point": true, "x": 1, "y": 2},
+        {"id": 5, "name": "Track", "x": 0, "y": 0, "polyline": [{"x": 0, "y": 0}, {"x": 16, "y": 16}]},
+        {"id": 6, "x": 0, "y": 0, "text": {"text": "Entry", "bold": true}}
+      ]
+    }]
+  }]
+}

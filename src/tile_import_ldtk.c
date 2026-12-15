@@ -177,7 +177,7 @@ static const char *ldtk_level_info(LdtkMap *context, Value root, Value level, Va
     TileImport *io = context->io;
     TileLevelInfo info = {
         .identifier = level_text(io, level, header, "identifier"), .iid = level_text(io, level, header, "iid"),
-        .external_path = external, .pixel_size = {(double)width, (double)height},
+        .external_path = external, .pixel_size = {(double)width, (double)height}, .format = TILE_IMPORT_LDTK,
     };
     info.name = info.identifier;
     int64_t x, y;

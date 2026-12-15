@@ -7,6 +7,7 @@
 
 typedef struct Tilemap Tilemap;
 typedef enum { TILEMAP_ORTHOGONAL, TILEMAP_ISOMETRIC, TILEMAP_PROJECTION_COUNT } TilemapProjection;
+typedef enum { TILE_IMPORT_AUTO, TILE_IMPORT_LDTK, TILE_IMPORT_TILED, TILE_IMPORT_FORMAT_COUNT } TileImportFormat;
 
 #define TILEMAP_CELL_ID UINT32_C(0x0fffffff)
 #define TILEMAP_CELL_FLIP_X UINT32_C(0x80000000)
@@ -24,6 +25,11 @@ typedef enum {
     TILE_LAYER_TILES, TILE_LAYER_AUTO_TILES, TILE_LAYER_INT_GRID, TILE_LAYER_ENTITIES, TILE_LAYER_IMAGE,
     TILE_LAYER_GROUP, TILE_LAYER_KIND_COUNT,
 } TileLayerKind;
+
+typedef enum {
+    TILE_ENTITY_ENTITY, TILE_ENTITY_RECTANGLE, TILE_ENTITY_ELLIPSE, TILE_ENTITY_POINT,
+    TILE_ENTITY_POLYGON, TILE_ENTITY_POLYLINE, TILE_ENTITY_TILE, TILE_ENTITY_TEXT, TILE_ENTITY_KIND_COUNT,
+} TileEntityKind;
 
 typedef struct {
     Text iid;
@@ -48,6 +54,7 @@ typedef struct {
     Vec2 background_scale;
     Rect background_crop;
     Image *background_image;
+    TileImportFormat format;
     int64_t uid;
     int64_t world_depth;
     uint32_t background_color;
@@ -78,6 +85,7 @@ typedef struct {
     Text source_path;
     Text image_path;
     Vec2 image_size;
+    Vec2 object_pivot;
     TilesetLayout layout;
     int64_t uid, first_gid, first_tile;
     size_t count;

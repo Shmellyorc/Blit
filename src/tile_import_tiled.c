@@ -310,6 +310,21 @@ static const char *tiled_collection(TiledMap *context, const char *path, TiledSe
     return NULL;
 }
 
+static Vec2 tiled_object_pivot(const Tilemap *map, Text alignment)
+{
+    static const struct { const char *name; Vec2 pivot; } alignments[] = {
+        {"topleft", {0, 0}}, {"top", {0.5, 0}}, {"topright", {1, 0}},
+        {"left", {0, 0.5}}, {"center", {0.5, 0.5}}, {"right", {1, 0.5}},
+        {"bottomleft", {0, 1}}, {"bottom", {0.5, 1}}, {"bottomright", {1, 1}},
+    };
+    for (size_t i = 0; i < sizeof alignments / sizeof *alignments; ++i) {
+        if (tile_text_is(alignment, alignments[i].name)) {
+            return alignments[i].pivot;
+        }
+    }
+    return (Vec2){tilemap_projection(map) == TILEMAP_ISOMETRIC ? 0.5 : 0, 1};
+}
+
 static const char *tiled_tileset(TiledMap *context, const char *path, Text source_path, TiledSet *set, Value source)
 {
     TileImport *io = context->io;
@@ -335,6 +350,7 @@ static const char *tiled_tileset(TiledMap *context, const char *path, Text sourc
     if (!failure) {
         TileTilesetInfo info = {.name = tile_json_text(io, source, "name"), .source_path = source_path,
             .image_path = image, .image_size = set->image_size, .layout = layout, .uid = -1,
+            .object_pivot = tiled_object_pivot(context->map, tile_json_text(io, source, "objectalignment")),
             .first_gid = set->first_gid, .first_tile = set->first_tile, .count = set->count};
         failure = tilemap_record_tileset(context->map, info);
     }
@@ -747,7 +763,7 @@ const char *tile_import_tiled(TileImport *io, const char *path, Value root,
         if (extension.length && extension.length < identifier.length) {
             identifier.length -= extension.length + 1;
         }
-        TileLevelInfo info = {.identifier = identifier, .name = identifier, .uid = -1};
+        TileLevelInfo info = {.identifier = identifier, .name = identifier, .uid = -1, .format = TILE_IMPORT_TILED};
         Text background = tile_json_text(io, root, "backgroundcolor");
         info.has_background_color = background.length != 0;
         failure = info.has_background_color && !tile_import_color(background, &info.background_color)
