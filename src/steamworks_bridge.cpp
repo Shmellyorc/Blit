@@ -27,7 +27,10 @@ uint32_t failure(BlitSteamReply &reply, const char *message)
 
 uint32_t answer(BlitSteamReply &reply, bool ok, const char *message)
 {
-    return ok ? BLIT_STEAM_OK : failure(reply, message);
+    if (ok) {
+        return BLIT_STEAM_OK;
+    }
+    return failure(reply, message);
 }
 
 uint32_t initialize(BlitSteamReply *reply)
@@ -181,7 +184,7 @@ uint32_t begin_call(const BlitSteamRequest &request, BlitSteamReply &reply)
         call = SteamMatchmaking()->RequestLobbyList();
         break;
     case BLIT_STEAM_LOBBY_JOIN:
-        call = SteamMatchmaking()->JoinLobby(CSteamID(request.id));
+        call = SteamMatchmaking()->JoinLobby(CSteamID(static_cast<uint64>(request.id)));
         break;
     default: break;
     }
@@ -281,10 +284,10 @@ uint32_t execute(const BlitSteamRequest *input, BlitSteamReply *output)
         reply.value = SteamApps()->BIsDlcInstalled(static_cast<AppId_t>(request.id));
         return BLIT_STEAM_OK;
     case BLIT_STEAM_LOBBY_LEAVE:
-        SteamMatchmaking()->LeaveLobby(CSteamID(request.id));
+        SteamMatchmaking()->LeaveLobby(CSteamID(static_cast<uint64>(request.id)));
         return BLIT_STEAM_OK;
     case BLIT_STEAM_LOBBY_MEMBERS: {
-        CSteamID lobby(request.id);
+        CSteamID lobby(static_cast<uint64>(request.id));
         int count = std::min(SteamMatchmaking()->GetNumLobbyMembers(lobby), static_cast<int>(BLIT_STEAM_ROWS));
         for (int i = 0; i < count; ++i) {
             reply.rows[reply.count++].id = SteamMatchmaking()->GetLobbyMemberByIndex(lobby, i).ConvertToUint64();
@@ -292,12 +295,12 @@ uint32_t execute(const BlitSteamRequest *input, BlitSteamReply *output)
         return BLIT_STEAM_OK;
     }
     case BLIT_STEAM_LOBBY_GET: {
-        const char *value = SteamMatchmaking()->GetLobbyData(CSteamID(request.id), request.name);
+        const char *value = SteamMatchmaking()->GetLobbyData(CSteamID(static_cast<uint64>(request.id)), request.name);
         std::snprintf(reply.text, sizeof reply.text, "%s", value);
         return BLIT_STEAM_OK;
     }
     case BLIT_STEAM_LOBBY_SET:
-        return answer(reply, SteamMatchmaking()->SetLobbyData(CSteamID(request.id), request.name, request.text),
+        return answer(reply, SteamMatchmaking()->SetLobbyData(CSteamID(static_cast<uint64>(request.id)), request.name, request.text),
                       "cannot set Steam lobby metadata");
     case BLIT_STEAM_PRESENCE:
         return answer(reply, SteamFriends()->SetRichPresence(request.name, request.text), "cannot set Steam Rich Presence");
