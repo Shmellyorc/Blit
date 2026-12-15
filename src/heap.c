@@ -165,16 +165,18 @@ bool heap_reference_live(const Heap *heap, Value value)
     return value_is_managed(value) && value_object(heap, value);
 }
 
+static const ManagedObject *checked_object(Heap *heap, Value value)
+{
+    const ManagedObject *object = value_object(heap, value);
+    if (!object) {
+        heap->last_stale = value.as.object.handle;
+    }
+    return object;
+}
+
 HeapStatus heap_check(Heap *heap, Value value)
 {
-    if (!value_is_managed(value)) {
-        return HEAP_OK;
-    }
-    if (value_object(heap, value)) {
-        return HEAP_OK;
-    }
-    heap->last_stale = value.as.object.handle;
-    return HEAP_STALE;
+    return !value_is_managed(value) || checked_object(heap, value) ? HEAP_OK : HEAP_STALE;
 }
 
 void heap_note_stale(const Heap *heap, Diagnostic *diag)
@@ -237,32 +239,34 @@ static void adjust_iterator_counts(Heap *heap, ObjectHandle handle, uint32_t cou
     }
 }
 
-static HeapStatus resolve_managed(Heap *heap, Value value, ManagedObject **object)
+static HeapStatus resolve_object(Heap *heap, Value value, ManagedObject **object)
 {
-    if (!value_is_managed(value)) {
-        return HEAP_NOT_COLLECTION;
-    }
-    if (heap_check(heap, value) != HEAP_OK) {
+    if (!checked_object(heap, value)) {
         return HEAP_STALE;
     }
     *object = &heap->objects[value.as.object.handle.index];
     return HEAP_OK;
 }
 
+static HeapStatus resolve_managed(Heap *heap, Value value, ManagedObject **object)
+{
+    return value_is_managed(value) ? resolve_object(heap, value, object) : HEAP_NOT_COLLECTION;
+}
+
 static HeapStatus resolve_collection(Heap *heap, Value value, ManagedObject **object)
 {
     return value.kind == VALUE_ARRAY || value.kind == VALUE_DICT ?
-        resolve_managed(heap, value, object) : HEAP_NOT_COLLECTION;
+        resolve_object(heap, value, object) : HEAP_NOT_COLLECTION;
 }
 
 static HeapStatus resolve_array(Heap *heap, Value array, ManagedObject **object)
 {
-    return array.kind == VALUE_ARRAY ? resolve_collection(heap, array, object) : HEAP_NOT_ARRAY;
+    return array.kind == VALUE_ARRAY ? resolve_object(heap, array, object) : HEAP_NOT_ARRAY;
 }
 
 static HeapStatus resolve_dict(Heap *heap, Value dict, ManagedObject **object)
 {
-    return dict.kind == VALUE_DICT ? resolve_collection(heap, dict, object) : HEAP_NOT_DICT;
+    return dict.kind == VALUE_DICT ? resolve_object(heap, dict, object) : HEAP_NOT_DICT;
 }
 
 HeapStatus heap_value_type(Heap *heap, Value value, Type *type)
@@ -285,12 +289,8 @@ HeapStatus heap_value_type(Heap *heap, Value value, Type *type)
     return *type == TYPE_INFER ? HEAP_NO_MEMORY : HEAP_OK;
 }
 
-const char *heap_coerce(Heap *heap, Value value, Type type, Value *result)
+static const char *coerce_live(Heap *heap, Value value, Type type, Value *result)
 {
-    HeapStatus status = heap_check(heap, value);
-    if (status != HEAP_OK) {
-        return heap_status_message(status);
-    }
     if (type < TYPE_BUILTIN_COUNT || type_base(type) == TYPE_ENUM) {
         return value_coerce(value, type, result);
     }
@@ -315,6 +315,12 @@ const char *heap_coerce(Heap *heap, Value value, Type type, Value *result)
     }
     *result = value;
     return NULL;
+}
+
+const char *heap_coerce(Heap *heap, Value value, Type type, Value *result)
+{
+    HeapStatus status = heap_check(heap, value);
+    return status == HEAP_OK ? coerce_live(heap, value, type, result) : heap_status_message(status);
 }
 
 static size_t element_size(Type type)
@@ -1712,7 +1718,7 @@ static Entry make_entry(Heap *heap, ManagedObject *owner, Value value, bool adop
 static HeapStatus check_element(Heap *heap, const Array *array, Value value, Value *cast)
 {
     HeapStatus status = heap_check(heap, value);
-    if (status == HEAP_OK && (value.kind == VALUE_VOID || heap_coerce(heap, value, array->element, cast))) {
+    if (status == HEAP_OK && (value.kind == VALUE_VOID || coerce_live(heap, value, array->element, cast))) {
         return HEAP_ELEMENT_TYPE;
     }
     return status;
@@ -2454,7 +2460,8 @@ HeapStatus heap_record_get(Heap *heap, Value record, size_t offset, Value *resul
         return HEAP_FIXED_FIELDS;
     }
     *result = collection_value(heap, object, offset);
-    return heap_check(heap, *result);
+    // Packed fields cannot contain managed references.
+    return object->packed_parent.generation ? HEAP_OK : heap_check(heap, *result);
 }
 
 HeapStatus heap_record_restore(Heap *heap, Value record, size_t offset, Value value, bool adopt)
@@ -2472,7 +2479,7 @@ HeapStatus heap_record_restore(Heap *heap, Value record, size_t offset, Value va
         return status;
     }
     Value cast;
-    if (heap_coerce(heap, value, object->shape->fields[offset].type, &cast)) {
+    if (coerce_live(heap, value, object->shape->fields[offset].type, &cast)) {
         return HEAP_ELEMENT_TYPE;
     }
     if (object->packed_parent.generation) {
