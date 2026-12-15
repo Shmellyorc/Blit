@@ -58,63 +58,69 @@ The pull-request workflow checks the offline production files. Run the native ch
 - Add diagnostics to the public compiler table and the cause and repair inventory in `manual.py`. Extend the compiler checks for executable examples.
 - Add runnable projects and explicit file lists to `examples.py`. Keep sample assets in the source archive. Use captures from the corresponding program. Only verified examples with images belong in the showcase.
 - Record approved partners in `content/partners.json` with `name`, `url` and `role`. Require owner approval of the description and link. Keep an empty array when none are announced.
-- Keep new links stable. If a chapter moves, add a permanent path redirect in `website/_redirects` and include the file in the build output. The version selector and search indexes use the CMake project version.
+- Keep new links stable. If a chapter moves, add a permanent path redirect in `website/_redirects` and test it with Wrangler. The version selector and search indexes use the CMake project version.
 - The fonts are Source Serif 4 from the Fontsource variable package (5.3.2). The symbol sheet uses Lucide Static 0.468.0. Retain the license texts in `assets/`. The illustrated plates and hilltop image are project artwork. The demo frame shows that artwork loaded by `content/first-blit/main.bl`. Keep it separate from game captures.
 
-## Preview the website on Cloudflare Pages
+## Cloudflare Workers Builds
 
-Use `main` as the production branch. Keep `website/initial` as a preview branch during review. Leave custom domains and production redirects unchanged. Deploy only the contents of `website/dist`.
+Connect the GitHub repository to [Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/). The root [Wrangler configuration](../wrangler.jsonc) publishes only `website/dist`. There is no server entry point, asset binding, database or paid add-on. Python generates the site during the build. Wrangler handles the upload. No Pages project or additional GitHub deployment workflow is needed.
 
-### Existing Git-integrated Pages project
+### Dashboard settings
 
-1. In **Workers & Pages**, open the project connected to the Blit repository. Under **Settings → Builds & deployments**, confirm that production tracks `main`. Keep automatic production deployments disabled during review. Under [branch controls](https://developers.cloudflare.com/pages/configuration/branch-build-controls/), allow preview builds for `website/initial`.
-2. Set the repository root, build command and output directory described below. Set `PYTHON_VERSION` to a supported 3.12 release in the preview environment. Use the **Preview** environment for these checks.
-3. Check **Deployments** for a preview of the website commit. If the branch was already pushed before configuration, use the manual preview procedure below. Check the commit SHA and open the unique deployment URL rather than the production alias.
+Under **Workers & Pages → blit-website → Settings → Build**, use these settings for GitHub builds.
 
-### Manual preview from a clean checkout
+| Setting | Value |
+| --- | --- |
+| Repository | `Shmellyorc/Blit` |
+| Worker name | `blit-website` |
+| Root directory | `/` (repository root) |
+| Build command | `python3 -m pip install -r website/requirements.txt && python3 website/build.py --refresh && python3 website/validate.py` |
+| Deploy command | `npx --yes wrangler@4.173.1 deploy` |
+| Preview command | `npx --yes wrangler@4.173.1 preview` |
+| Production branch | `main` |
+| Enable Preview Builds | On |
+| Build variables | `PYTHON_VERSION=3.12.14`, `NODE_VERSION=24.24.0`, `SKIP_DEPENDENCY_INSTALL=1` |
+| Runtime variables and secrets | None |
 
-A dedicated [Direct Upload project](https://developers.cloudflare.com/pages/get-started/direct-upload/) is useful when production is not yet configured. Direct Upload projects cannot later switch to Git integration. Choose a separate, available project name. With Node.js and Wrangler installed, sign in with `npx wrangler@4 login`. To create the preview project once, run `npx wrangler@4 pages project create YOUR_PROJECT --production-branch main`. For an existing project, verify that the production branch is `main` before uploading.
+Apply the [build variables](https://developers.cloudflare.com/workers/ci-cd/builds/build-image/) to both production and preview builds. The command installs the pinned Python dependencies and invokes a pinned Wrangler version through npx. Leave Python assertions enabled. Use Cloudflare's automatically generated build token. The release check uses public GitHub data. Keep credentials out of the repository and build output.
 
-[Preview links](https://developers.cloudflare.com/pages/configuration/preview-deployments/) are public by default. For private review, enable the preview access policy under **Settings → General** before the first upload and allow the reviewers. Restrict review to the preview URL.
+### Review and automatic deployments
 
-Run these commands from a new checkout of the repository. Replace `YOUR_PROJECT` with the chosen Pages project name. Compare the printed SHA to the intended review revision before deploying.
+Keep production on `main`. During initial review, only `website/initial` contains the website. If the Git import requires an immediate production deployment, defer that step until the website has been reviewed and merged. Never select the review branch as production. Leave DNS and custom domains unchanged during review.
 
-```sh
-set -eu
-git fetch origin website/initial
-git switch --detach origin/website/initial
-git rev-parse HEAD
-python3.12 -m venv website/.venv
-website/.venv/bin/python -m pip install -r website/requirements.txt
-website/.venv/bin/python website/build.py --refresh
-website/.venv/bin/python website/validate.py
-```
+For a first hosted [Preview](https://developers.cloudflare.com/workers/previews/get-started/) before production exists, check out the review branch, verify its commit, run the build command above, authenticate with `npx --yes wrangler@4.173.1 login` and run the **Preview command**. Preview URLs are public by default. Check the commit and the `X-Robots-Tag: noindex` header on the generated `workers.dev` URL. The canonical host should remain `https://blit-lang.com`.
 
-The refresh reads public releases and can update the local metadata cache. To reproduce the committed metadata exactly, omit `--refresh`. Use an unmodified checkout and check the refresh diff before upload.
+Once connected, check [Branch control](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/). Pushes to other branches run the build and Preview commands. Pushes to `main` run the build and deploy commands. Review Home, Why Blit, Docs, Stdlib, Examples and Downloads on desktop and mobile before merging. Check artwork at rest, search, navigation, copy, version switching and a source ZIP.
 
-```sh
-git diff --exit-code -- website/content/releases.json
-npx wrangler@4 pages deploy website/dist --project-name YOUR_PROJECT --branch website/initial --commit-hash "$(git rev-parse HEAD)"
-```
+### Test static routing locally
 
-Verify the printed URL is a **Preview** for the expected commit. Confirm the preview response has `X-Robots-Tag: noindex`, and check that a nonexistent route returns 404. With Access enabled, inspect responses in an authenticated browser. Verify the canonical URLs still use the primary domain. Review Home, Why Blit, Docs, Stdlib, Examples and Downloads on desktop and mobile. Test artwork at rest, section jumps, search, copy, version switching and a source ZIP. Leave the preview unmerged until visual review is complete.
-
-## Build for Cloudflare Pages
-
-Use repository root as the build root and `website/dist` as the output directory. Configure a Python 3.12 environment. No API token, external search service or client-side SDK is required. Use the following build command.
+After building, run these from the repository root. Restart the local server after rebuilding because the generator replaces the output directory.
 
 ```sh
-python3 -m pip install -r website/requirements.txt && python3 website/build.py --refresh && python3 website/validate.py
+npx --yes wrangler@4.173.1 deploy --dry-run
+npx --yes wrangler@4.173.1 dev --local --ip 127.0.0.1 --port 8787
 ```
 
-Keep Python assertions enabled. Refreshes query public GitHub Releases at build time, check uploaded assets and store metadata only. API, rate limit or asset failures stop the production build. Preserve the previous deployment until a refresh succeeds. After a new release, trigger a rebuild, verify every direct SDK button, digest, platform assignment and tag on a preview deployment, then promote it. All uploaded files appear in the release list. Update the SDK filename matcher in `project.py` if packaging conventions change.
+In a second terminal, check the redirect to `/docs/?from=test`, the security headers and one-day cache on the stylesheet, and a real 404 with the custom error page.
+
+```sh
+curl -sSI 'http://127.0.0.1:8787/docs?from=test'
+curl -sSI http://127.0.0.1:8787/assets/style.css
+curl -si http://127.0.0.1:8787/docs/missing-page-check/
+```
+
+Wrangler uses directory indexes for clean URLs and `404.html` for missing paths. The build copies [header rules](_headers) into the asset directory for [Cloudflare](https://developers.cloudflare.com/workers/static-assets/headers/). HTML revalidates on each request. The generator also copies `website/_redirects` when present for [path redirects](https://developers.cloudflare.com/workers/static-assets/redirects/). Keep host redirects separate.
+
+### Release metadata and archived manuals
+
+Refreshes query public GitHub Releases at build time, check uploaded assets and store metadata only. API, rate limit or asset failures stop the production build. Preserve the previous deployment until a refresh succeeds. After a new release, trigger a rebuild, verify every direct SDK button, digest, platform assignment and tag on a preview deployment, then promote it. All uploaded files appear in the release list. Update the SDK filename matcher in `project.py` if packaging conventions change.
 
 Build the production manual from the selected stable release revision once there is one. To retain an edition, use a clean checkout of its actual release tag with the matching generator, run the production build and validation and run `website/.venv/bin/python website/snapshot.py /path/to/editions`. Store immutable version directories in the deployment inputs. Restore them under `website/.snapshots/` before building newer editions. Each contains `docs/`, `stdlib/` and `search.json`. Keep prior asset names and links available. Archived pages use their own versioned search data and permanent canonical URLs, with noindex to prefer the current manual.
 
 ## Domains and verification
 
-1. Add `blit-lang.com` to the Pages project, configure the requested DNS records and verify HTTPS. Use `blit-lang.com` as the canonical host.
-2. Enable proxied DNS and active TLS for `blit-lang.org`. Import [cloudflare-redirects.csv](cloudflare-redirects.csv) into a [Cloudflare Bulk Redirect list](https://developers.cloudflare.com/rules/url-forwarding/bulk-redirects/reference/csv-file-format/), then enable a rule for that list. The 301 rule matches the alternate host over HTTP or HTTPS and preserves paths and query strings. It leaves subdomains alone. Enable HTTPS for the primary domain. [Pages redirects](https://developers.cloudflare.com/pages/configuration/redirects/) cannot configure a domain redirect. The CSV stays outside the public site.
+1. After approval, add `blit-lang.com` as a custom domain under **Settings → Domains & Routes** for the production Worker and verify HTTPS. Use `blit-lang.com` as the canonical host.
+2. Enable proxied DNS and active TLS for `blit-lang.org`. Import [cloudflare-redirects.csv](cloudflare-redirects.csv) into a [Cloudflare Bulk Redirect list](https://developers.cloudflare.com/rules/url-forwarding/bulk-redirects/reference/csv-file-format/), then enable a rule for that list. The 301 rule matches the alternate host over HTTP or HTTPS and preserves paths and query strings. It leaves subdomains alone. Enable HTTPS for the primary domain. The CSV stays outside the public site.
 3. Check the homepage, deep documentation URLs, static assets, a missing page returning HTTP 404, the 301 destination, response headers and GitHub downloads on the deployed origin. `_headers` provides cache and security directives for static responses.
 4. Verify the primary domain separately in Google Search Console and Bing Webmaster Tools using owner-supplied DNS records. Submit `https://blit-lang.com/sitemap.xml` to each. Confirm the selected canonical host after indexing.
 5. Validate live structured data and inspect real-user Web Vitals after traffic is available. Local timings do not measure visitor network conditions.

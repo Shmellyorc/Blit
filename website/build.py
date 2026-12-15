@@ -63,6 +63,8 @@ def build(refresh):
     shutil.copytree(BASE / "assets", OUT / "assets")
     for name in ["_headers", "robots.txt"]:
         shutil.copyfile(BASE / name, OUT / name)
+    if (BASE / "_redirects").is_file():
+        shutil.copyfile(BASE / "_redirects", OUT / "_redirects")
     archived = BASE / ".snapshots"
     if archived.exists():
         for version in sorted(archived.iterdir(), reverse=True):

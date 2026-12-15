@@ -66,7 +66,23 @@ def check_crawling(searchable):
         ], "Check the host redirect and path/query preservation"
 
 
+def check_deployment():
+    config = json.loads((ROOT / "wrangler.jsonc").read_text())
+    assert "main" not in config and config["previews"] == {}, "Expected static assets only"
+    assets = config["assets"]
+    assert (ROOT / assets["directory"]).resolve() == OUT
+    assert "binding" not in assets and not assets.get("run_worker_first")
+    assert assets["html_handling"] == "auto-trailing-slash"
+    assert assets["not_found_handling"] == "404-page" and (OUT / "404.html").is_file()
+    for name in ("_headers", "_redirects"):
+        if name == "_headers" or (BASE / name).exists() or (OUT / name).exists():
+            assert (BASE / name).read_bytes() == (OUT / name).read_bytes(), name
+    for name in ("wrangler.jsonc", "cloudflare-redirects.csv", "_worker.js"):
+        assert not (OUT / name).exists(), name
+
+
 def validate():
+    check_deployment()
     ids = {}
     links = defaultdict(set)
     counts = Counter()

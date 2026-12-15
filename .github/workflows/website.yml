@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'website/**'
+      - 'wrangler.jsonc'
       - 'reference/**'
       - 'examples/**'
       - 'src/**'
