@@ -1,0 +1,47 @@
+#ifndef BLIT_PRELOAD_H
+#define BLIT_PRELOAD_H
+
+#include "audio.h"
+#include "image.h"
+
+enum { PRELOAD_REQUEST_LIMIT = 256 };
+
+typedef struct PreloadBatch PreloadBatch;
+typedef struct PreloadService PreloadService;
+typedef enum { PRELOAD_IMAGE, PRELOAD_SOUND } PreloadKind;
+typedef enum { PRELOAD_PENDING, PRELOAD_READY, PRELOAD_FAILED, PRELOAD_TAKEN } PreloadState;
+
+typedef struct {
+    VfsSource file;
+    PreloadKind kind;
+    int error;
+} PreloadSource;
+
+typedef struct {
+    PreloadKind kind;
+    union {
+        Image *image;
+        Sound *sound;
+    };
+    uint8_t hash[32];
+    size_t bytes;
+} PreloadedAsset;
+
+typedef struct {
+    size_t total;
+    size_t completed;
+    size_t failed;
+} PreloadProgress;
+
+// Consumes pinned sources on success.
+const char *preload_create(PreloadSource *sources, size_t count, PreloadBatch **result);
+const char *preload_start(PreloadService **service, PreloadBatch *batch, bool synchronous);
+void preload_service_destroy(PreloadService *service);
+void preload_cancel(PreloadBatch *batch);
+PreloadProgress preload_progress(PreloadBatch *batch);
+size_t preload_storage_size(PreloadBatch *batch);
+// The main thread consumes a ready result only after creating its managed handle.
+const char *preload_result(PreloadBatch *batch, size_t index, PreloadState *state, PreloadedAsset *asset);
+void preload_consume(PreloadBatch *batch, size_t index);
+
+#endif

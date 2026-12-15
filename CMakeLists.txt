@@ -304,7 +304,7 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/particles.c src/particles_shape.c src/particles_motion.c src/polygon.c
     src/ui.c src/ui_theme.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/resource.c
     src/text_draw.c src/network.c src/socket_transport.c
-    src/web_transport.c src/profiler.c src/program_image.c src/game_package.c src/checked_binary.c src/spatial.c
+    src/web_transport.c src/profiler.c src/program_image.c src/game_package.c src/checked_binary.c src/spatial.c src/preload.c
     src/publish_manifest.c src/feature_tags.c src/semver.c src/xpack.c
     src/native_function.c src/jit.c src/aot.c src/vm.c "${BLIT_EMBEDDED_FONT}")
 target_include_directories(blit_runtime PUBLIC src)
@@ -567,6 +567,7 @@ if(BUILD_TESTING)
             binary binary_bounds binary_unsigned binary_nonfinite binary_buffer
             json json_duplicate json_bad_unicode json_bad_number json_cycle json_key json_depth
             checked_binary save_graph save_compact save_version save_signature save_truncated save_owner save_schema save_resource
+            preload preload_virtual
             compression compression_limit compression_crc compression_truncated
             archive archive_encryption archive_layout archive_crc vfs vfs_readonly vfs_isolated vfs_escape
             date date_invalid date_pattern date_component game_clock time_scale time_paused

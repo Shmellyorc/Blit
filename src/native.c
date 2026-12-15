@@ -80,6 +80,12 @@ static const ParameterInfo spatial_entry_parameters[] = {
 static const ParameterInfo spatial_query_parameters[] = {
     {.name = TEXT("index"), .type = TYPE_SPATIAL_INDEX}, {.name = TEXT("bounds"), .type = TYPE_RECT},
 };
+static const ParameterInfo preload_parameters[] = {
+    {.name = TEXT("images"), .type = TYPE_ARRAY}, {.name = TEXT("sounds"), .type = TYPE_ARRAY},
+};
+static const ParameterInfo preload_take_parameters[] = {
+    {.name = TEXT("batch"), .type = TYPE_PRELOAD_BATCH}, {.name = TEXT("index"), .type = TYPE_INT},
+};
 static const ParameterInfo color_lerp_parameters[] = {
     {.name = TEXT("target"), .type = TYPE_COLOR}, {.name = TEXT("amount"), .type = TYPE_FLOAT},
 };
@@ -2345,6 +2351,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_MONITOR_EVENTS] = {TEXT("events"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_RESOURCE_VALID] = {TEXT("valid"), resource_value_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_RESOURCE_INFO] = {TEXT("info"), resource_value_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_RESOURCE_PRELOAD] = {TEXT("preload"), preload_parameters, 0, 2, TYPE_PRELOAD_BATCH},
+    [NATIVE_RESOURCE_TAKE_PRELOADED] = {TEXT("take_preloaded"), preload_take_parameters, 2, 2, TYPE_ANY},
     [NATIVE_RUNTIME_MEASURE] = {TEXT("measure"), runtime_measure_parameters, 0, 1, TYPE_VOID},
     [NATIVE_RUNTIME_STATS] = {TEXT("stats"), NULL, 0, 0, TYPE_DICT},
     [NATIVE_DEBUG_DRAW_CAMERA] = {TEXT("draw_camera"), debug_camera_parameters, 1, 3, TYPE_VOID},
@@ -2432,6 +2440,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_WINDOW_CREATE, NATIVE_WINDOW_GET_SCALE, NATIVE_WINDOW_GET_FPS_CAP},
         {NATIVE_FONT_DEFAULT, NATIVE_FONT_HAS_GLYPH, NATIVE_FONT_METRICS},
         {NATIVE_BINARY_CREATE, NATIVE_BINARY_CHECKED, NATIVE_BINARY_LOAD_CHECKED},
+        {NATIVE_RESOURCE_VALID, NATIVE_RESOURCE_PRELOAD, NATIVE_RESOURCE_TAKE_PRELOADED},
 #ifdef BLIT_ENABLE_LOCALE
         {NATIVE_LOCALE_LOAD, NATIVE_LOCALE_LANGUAGES, NATIVE_LOCALE_HAS_TEXT},
 #endif

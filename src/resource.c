@@ -8,6 +8,7 @@
 #include "pathfinding.h"
 #include "physics.h"
 #include "spatial.h"
+#include "preload.h"
 #include "tilemap.h"
 
 bool resource_valid(Heap *heap, Audio *audio, Value value)
@@ -25,7 +26,7 @@ bool resource_valid(Heap *heap, Audio *audio, Value value)
     case VALUE_IMAGE: case VALUE_CANVAS: case VALUE_FONT: case VALUE_SOUND:
     case VALUE_ANIMATION: case VALUE_ANIMATOR: case VALUE_TILEMAP: case VALUE_CAMERA:
     case VALUE_PHYSICS_WORLD: case VALUE_PARTICLE_EMITTER: case VALUE_PATH_GRID: case VALUE_UI_NODE:
-    case VALUE_UI_THEME: case VALUE_CHECKED_BINARY: case VALUE_SPATIAL_INDEX:
+    case VALUE_UI_THEME: case VALUE_CHECKED_BINARY: case VALUE_SPATIAL_INDEX: case VALUE_PRELOAD_BATCH:
         return heap_reference_live(heap, value);
     default:
         return false;
@@ -54,6 +55,17 @@ bool resource_info(Heap *heap, Audio *audio, Value value, ResourceInfo *info)
     }
     const Value nil = {.kind = VALUE_NIL};
     switch (value.kind) {
+    case VALUE_PRELOAD_BATCH: {
+        PreloadBatch *batch;
+        heap_get_preload_batch(heap, value, &batch);
+        PreloadProgress progress = preload_progress(batch);
+        *info = (ResourceInfo){{
+            {"total", value_integer((int64_t)progress.total)},
+            {"completed", value_integer((int64_t)progress.completed)},
+            {"failed", value_integer((int64_t)progress.failed)},
+        }};
+        return true;
+    }
     case VALUE_SPATIAL_INDEX: {
         SpatialIndex *index;
         heap_get_spatial_index(heap, value, &index);
@@ -76,7 +88,10 @@ bool resource_info(Heap *heap, Audio *audio, Value value, ResourceInfo *info)
         Image *image;
         heap_get_image(heap, value, &image);
         ImageView view = image_view(image);
-        *info = (ResourceInfo){{{"size", value_vec2(view.width, view.height)}}};
+        *info = (ResourceInfo){{
+            {"size", value_vec2(view.width, view.height)},
+            {"backing_references", value_integer((int64_t)image_backing_references(image))},
+        }};
         return true;
     }
     case VALUE_CANVAS: {
@@ -103,6 +118,7 @@ bool resource_info(Heap *heap, Audio *audio, Value value, ResourceInfo *info)
         *info = (ResourceInfo){{
             {"duration", decimal(audio_sound_length(sound))},
             {"streaming", value_bool(audio_sound_streaming(sound))},
+            {"backing_references", value_integer((int64_t)audio_sound_backing_references(sound))},
         }};
         return true;
     }

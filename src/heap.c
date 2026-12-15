@@ -2,6 +2,7 @@
 #include "archive.h"
 #include "checked_binary.h"
 #include "spatial.h"
+#include "preload.h"
 #include "blit_signal.h"
 #include "image.h"
 #include "graphics.h"
@@ -68,6 +69,7 @@ struct ManagedObject {
         Archive *archive;
         CheckedBinary *checked;
         SpatialIndex *spatial;
+        PreloadBatch *preload;
         TimerState *timer;
         Image *image;
         Canvas *canvas;
@@ -406,6 +408,8 @@ static size_t managed_bytes(const ManagedObject *object)
         bytes += checked_binary_storage_size(object->checked);
     } else if (object->kind == VALUE_SPATIAL_INDEX) {
         bytes += spatial_storage_size(object->spatial);
+    } else if (object->kind == VALUE_PRELOAD_BATCH) {
+        bytes += preload_storage_size(object->preload);
     }
     return bytes;
 }
@@ -476,6 +480,8 @@ static void retire_object(Heap *heap, uint32_t index)
         checked_binary_destroy(object->checked);
     } else if (object->kind == VALUE_SPATIAL_INDEX) {
         spatial_destroy(object->spatial);
+    } else if (object->kind == VALUE_PRELOAD_BATCH) {
+        preload_cancel(object->preload);
     } else if (object->kind == VALUE_TIMER) {
         free(object->timer);
     } else if (object->kind == VALUE_IMAGE) {
@@ -882,6 +888,24 @@ HeapStatus heap_get_spatial_index(Heap *heap, Value value, SpatialIndex **result
     }
     if (status == HEAP_OK) {
         *result = object->spatial;
+    }
+    return status;
+}
+
+HeapStatus heap_make_preload_batch(Heap *heap, PreloadBatch *batch, uint64_t frame, AllocationSite site, Value *result)
+{
+    return create_object(heap, (ManagedObject){.kind = VALUE_PRELOAD_BATCH, .preload = batch}, frame, site, result);
+}
+
+HeapStatus heap_get_preload_batch(Heap *heap, Value value, PreloadBatch **result)
+{
+    ManagedObject *object;
+    HeapStatus status = resolve_managed(heap, value, &object);
+    if (status == HEAP_OK && object->kind != VALUE_PRELOAD_BATCH) {
+        return HEAP_ELEMENT_TYPE;
+    }
+    if (status == HEAP_OK) {
+        *result = object->preload;
     }
     return status;
 }

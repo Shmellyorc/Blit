@@ -8,6 +8,7 @@
 #include "heap.h"
 #include "resource.h"
 #include "checked_binary.h"
+#include "preload.h"
 #include "closure.h"
 #include "runtime_clock.h"
 #include "input.h"
@@ -261,6 +262,7 @@ struct Vm {
     bool monitor_video_started;
     VideoEvents video_events;
     WebRuntime *web;
+    PreloadService *preloads;
 #ifdef BLIT_ENABLE_LOCALE
     Localization localization;
     ObjectHandle *localized_nodes;
@@ -1717,6 +1719,112 @@ static bool native_resource_info(Vm *vm, const Frame *frame, Value value, Value 
         value_release(values[i]);
     }
     return ok;
+}
+
+static bool prepare_preload_sources(Vm *vm, const Frame *frame, PreloadSource *sources, Value paths,
+                                    size_t count, PreloadKind kind)
+{
+    for (size_t i = 0; i < count; ++i) {
+        Value name;
+        if (!check_heap(vm, frame, active_span(frame), heap_array_get(&vm->heap, paths, i, &name))) {
+            return false;
+        }
+        if (value_type(name) != TYPE_STRING) {
+            return runtime_error(vm, frame, "preload entries must be asset paths");
+        }
+        char *path;
+        const char *error = path_project(vm->program->root, value_string_text(name), &path);
+        if (error) {
+            return runtime_error(vm, frame, error);
+        }
+        sources[i].kind = kind;
+        sources[i].error = vfs_pin_file(&vm->vfs, path, &sources[i].file);
+        free(path);
+    }
+    return true;
+}
+
+static bool native_preload(Vm *vm, const Frame *frame, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    size_t images = 0, sounds = 0;
+    if ((args[0].bound && !check_heap(vm, frame, span, heap_count(&vm->heap, args[0].value, &images))) ||
+        (args[1].bound && !check_heap(vm, frame, span, heap_count(&vm->heap, args[1].value, &sounds)))) {
+        return false;
+    }
+    if (images > PRELOAD_REQUEST_LIMIT || sounds > PRELOAD_REQUEST_LIMIT - images) {
+        return runtime_error(vm, frame, "preload batch exceeds the request limit");
+    }
+    size_t total = images + sounds;
+    PreloadSource *sources = total ? calloc(total, sizeof *sources) : NULL;
+    if (total && !sources) {
+        return runtime_error(vm, frame, "out of memory allocating preload sources");
+    }
+    bool ok = (!images || prepare_preload_sources(vm, frame, sources, args[0].value, images, PRELOAD_IMAGE)) &&
+              (!sounds || prepare_preload_sources(vm, frame, sources + images, args[1].value, sounds, PRELOAD_SOUND));
+    PreloadBatch *batch = NULL;
+    const char *error = ok ? preload_create(sources, total, &batch) : NULL;
+    for (size_t i = 0; i < total; ++i) {
+        vfs_release_source(&sources[i].file);
+    }
+    free(sources);
+    if (!ok) {
+        return false;
+    }
+    if (error) {
+        return runtime_error(vm, frame, error);
+    }
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_preload_batch(&vm->heap, batch, frame->id, site, result);
+    if (status != HEAP_OK) {
+        preload_cancel(batch);
+        return check_heap(vm, frame, span, status);
+    }
+    error = preload_start(&vm->preloads, batch, vm->options->virtual_time);
+    if (error) {
+        heap_free(&vm->heap, *result);
+        return runtime_error(vm, frame, error);
+    }
+    return true;
+}
+
+static bool native_take_preloaded(Vm *vm, const Frame *frame, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    PreloadBatch *batch;
+    if (!check_heap(vm, frame, span, heap_get_preload_batch(&vm->heap, args[0].value, &batch))) {
+        return false;
+    }
+    size_t index;
+    if (!array_index(args[1].value, &index)) {
+        return runtime_error(vm, frame, "preload request index must be nonnegative");
+    }
+    PreloadState state;
+    PreloadedAsset asset;
+    const char *error = preload_result(batch, index, &state, &asset);
+    if (error) {
+        return vm_error(vm, frame, span, "BL5001", "resource.take_preloaded: %s", error);
+    }
+    if (state == PRELOAD_TAKEN) {
+        return runtime_error(vm, frame, "preload result has already been taken");
+    }
+    if (state == PRELOAD_PENDING) {
+        *result = (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = asset.kind == PRELOAD_SOUND ? heap_make_sound(&vm->heap, asset.sound, frame->id, site, result) :
+                        heap_make_image(&vm->heap, asset.image, frame->id, site, result);
+    if (status != HEAP_OK) {
+        return check_heap(vm, frame, span, status);
+    }
+    if (asset.kind == PRELOAD_SOUND) {
+        audio_publish_preloaded(&vm->sounds, asset.sound);
+    } else {
+        image_publish_preloaded(&vm->images, asset.image, asset.hash);
+    }
+    preload_consume(batch, index);
+    return true;
 }
 
 static bool fs_result_info(Vm *vm, const Frame *frame, const FileInfo *info, Value *result)
@@ -11015,6 +11123,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return true;
     case NATIVE_RESOURCE_INFO:
         return native_resource_info(vm, frame, args[0].value, result);
+    case NATIVE_RESOURCE_PRELOAD: return native_preload(vm, frame, args, result);
+    case NATIVE_RESOURCE_TAKE_PRELOADED: return native_take_preloaded(vm, frame, args, result);
     case NATIVE_RUNTIME_MEASURE:
         runtime_measure(vm, !args[0].bound || args[0].value.as.boolean);
         return true;
@@ -11201,6 +11311,7 @@ static unsigned native_mutation_arguments(NativeId id)
     }
     switch (id) {
     case NATIVE_SPATIAL_INSERT: case NATIVE_SPATIAL_UPDATE: case NATIVE_SPATIAL_REMOVE:
+    case NATIVE_RESOURCE_TAKE_PRELOADED:
     case NATIVE_TIME_START: case NATIVE_TIME_STOP: case NATIVE_TIME_REPEAT:
     case NATIVE_FS_READ: case NATIVE_FS_WRITE: case NATIVE_FS_SEEK: case NATIVE_FS_FLUSH:
     case NATIVE_ARCHIVE_ADD: case NATIVE_ARCHIVE_ADD_FILE: case NATIVE_ARCHIVE_FINISH:
@@ -14089,6 +14200,7 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
     if (options->profile) {
         profiler_before_teardown(options->profile, vm.graphics, &vm.heap);
     }
+    preload_service_destroy(vm.preloads);
     audio_destroy(vm.audio);
     xpacks_destroy(&vm.xpacks);
     vfs_destroy(&vm.vfs);

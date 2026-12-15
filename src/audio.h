@@ -72,6 +72,9 @@ bool audio_is_offline(const Audio *audio);
 const char *audio_render(Audio *audio, size_t frames, float **output);
 
 const char *audio_sound_decode(SoundCache *cache, FileBytes encoded, Sound **result);
+void audio_publish_preloaded(SoundCache *cache, Sound *sound);
+size_t audio_sound_decoded_bytes(const Sound *sound);
+size_t audio_sound_backing_references(const Sound *sound);
 const char *audio_sound_stream(SoundCache *cache, const Vfs *vfs, const char *path, Sound **result);
 const char *audio_sound_copy(Sound *source, Sound **result);
 void audio_sound_destroy(Sound *sound);

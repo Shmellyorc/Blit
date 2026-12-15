@@ -27,8 +27,10 @@ import audio
 import fs
 import image
 import path
+import resource
 import scene
 import system
+import time
 
 assert(fs.read_text("assets/greeting.txt") == "packed greeting\n")
 assert(not fs.exists("assets/draft.psd"))
@@ -71,6 +73,23 @@ free(stream)
 
 sprite := image.load("assets/pixel.png")
 assert(image.get_pixel(sprite, 0, 0) == #3c699cff)
+paths := ["assets/pixel.png"]
+batch := resource.preload(images = paths)
+free(paths)
+for attempt in 120 then
+    progress := resource.info(batch)
+    complete := progress.completed == progress.total
+    free(progress)
+    if complete then break end
+    await time.frame()
+end
+preloaded := resource.take_preloaded(batch, 0)
+assert(image.get_pixel(preloaded, 0, 0) == #3c699cff)
+shared := resource.info(sprite)
+assert(shared.backing_references == 2)
+free(shared)
+free(batch)
+free(preloaded)
 free(sprite)
 audio.start(offline = true)
 music := audio.stream("assets/music.wav")

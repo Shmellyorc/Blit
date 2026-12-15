@@ -1441,10 +1441,10 @@ usual runtime error before the call.
 
 | Resource | Snapshot fields |
 | --- | --- |
-| Image | `size` in pixels |
+| Image | `size` in pixels, `backing_references` from live image handles |
 | Canvas | `size` in pixels, `linear` filter flag |
 | Font | `bitmap`, `default_size` in pixels, `fallback_count` |
-| Sound | `duration` in seconds, `streaming` |
+| Sound | `duration` in seconds, `streaming`, `backing_references` from live handles and voices |
 | Voice | `playing`, `cursor` in seconds or nil if unavailable, `bus` name |
 | Animation definition | `sheet_size` in pixels, `clip_count` |
 | Animation instance | `clip`, `frame`, `progress`, `playing`, `paused`. The first three are nil when no clip is selected. |
@@ -1456,6 +1456,7 @@ usual runtime error before the call.
 | Navigation grid | `size` and `origin` in cells, `diagonals`, `corners` |
 | Spatial index | Entry `count` and allocated `bytes` |
 | Checked binary buffer | Payload `size` in bytes and layout `runs` |
+| Preload batch | Request counts `total`, `completed` and `failed` |
 | UI node | `control`, `name`, last laid-out `bounds`, `child_count`, `visible` and `enabled` flags set on the node |
 | UI theme | `rule_count` including any wildcard rule |
 
@@ -1464,6 +1465,30 @@ each snapshot when finished. Inspection does not open a window or an audio
 device, advance a simulation, or change resource ownership. A physics body
 becomes invalid when its world is freed. A voice becomes invalid when it ends
 or is stopped.
+
+### Asset preloading
+
+`resource.preload(images, sounds)` accepts optional arrays of project-relative
+paths and returns an owned `preload_batch`. Entries are indexed from zero,
+with images first and then decoded sounds. The batch pins the selected archive
+members at submission. An internal worker reads the sources and prepares their
+CPU data. The game thread publishes finished results to the usual image and
+sound caches. Image textures are uploaded on the first draw as usual.
+
+Read `resource.info(batch)` during normal frames for the total, completed and
+failed request counts. Failed requests count toward completion.
+`resource.take_preloaded(batch, index)` transfers an owned image or sound.
+It returns nil while the request is pending and raises an error if the request
+failed or has already been taken. Free the batch to cancel outstanding work
+and release results still held by it. Taken results have their own lifetimes.
+
+Each running program can process one batch at a time. A batch can hold up to
+256 requests and 256 MiB of prepared payload awaiting collection. Virtual-time
+runs prepare batches synchronously for repeatable test results.
+
+```sh
+blit --root . examples/preloading.bl -- tests/fixtures/audio/bands.flac
+```
 
 ## Retained UI
 

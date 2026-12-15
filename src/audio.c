@@ -345,13 +345,18 @@ static const char *sound_handle(SoundBacking *backing, Sound **result)
     return NULL;
 }
 
+static void remember_sound(SoundCache *cache, SoundBacking *backing)
+{
+    backing->cache = cache;
+    backing->next = cache->head;
+    cache->head = backing;
+}
+
 static const char *publish_sound(SoundCache *cache, SoundBacking *backing, Sound **result)
 {
     const char *failure = sound_handle(backing, result);
     if (!failure && cache) {
-        backing->cache = cache;
-        backing->next = cache->head;
-        cache->head = backing;
+        remember_sound(cache, backing);
     }
     return failure;
 }
@@ -419,6 +424,39 @@ static const char *decode_pcm(FileBytes encoded, SoundBacking *data)
     return failure ? failure : data->frames ? NULL : "audio stream contains no samples";
 }
 
+static SoundBacking *find_decoded_sound(SoundCache *cache, const uint8_t digest[32])
+{
+    for (SoundBacking *sound = cache->head; sound; sound = sound->next) {
+        if (sound->pcm && !memcmp(sound->digest, digest, sizeof sound->digest)) {
+            return sound;
+        }
+    }
+    return NULL;
+}
+
+void audio_publish_preloaded(SoundCache *cache, Sound *sound)
+{
+    SoundBacking *prepared = sound->data;
+    SoundBacking *shared = find_decoded_sound(cache, prepared->digest);
+    if (shared && shared->references < SIZE_MAX) {
+        ++shared->references;
+        sound->data = shared;
+        release_backing(prepared);
+    } else {
+        remember_sound(cache, prepared);
+    }
+}
+
+size_t audio_sound_decoded_bytes(const Sound *sound)
+{
+    return sound->data->pcm ? (size_t)sound->data->frames * AUDIO_CHANNELS * sizeof(float) : 0;
+}
+
+size_t audio_sound_backing_references(const Sound *sound)
+{
+    return sound->data->references;
+}
+
 const char *audio_sound_decode(SoundCache *cache, FileBytes encoded, Sound **result)
 {
     if (!encoded.count || encoded.count > AUDIO_INPUT_LIMIT) {
@@ -427,10 +465,9 @@ const char *audio_sound_decode(SoundCache *cache, FileBytes encoded, Sound **res
     uint8_t digest[32];
     crypto_blake2b(digest, sizeof digest, encoded.data, encoded.count);
     if (cache) {
-        for (SoundBacking *current = cache->head; current; current = current->next) {
-            if (current->pcm && !memcmp(current->digest, digest, sizeof digest)) {
-                return sound_handle(current, result);
-            }
+        SoundBacking *existing = find_decoded_sound(cache, digest);
+        if (existing) {
+            return sound_handle(existing, result);
         }
     }
     SoundBacking *data = calloc(1, sizeof *data);

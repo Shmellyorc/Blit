@@ -1,0 +1,86 @@
+import archive
+import audio
+import fs
+import image
+import resource
+import time
+
+pixels := image.create(3, 2, #336699)
+image.save(pixels, "preload.png")
+free(pixels)
+original_image := image.load("preload.png")
+original_sound := audio.load("bands.flac")
+
+pack := archive.create("preload.blpk")
+source := fs.open("preload.png")
+archive.add_file(pack, "image.png", source)
+free(source)
+sound_source := fs.open("bands.flac")
+archive.add_file(pack, "sound.flac", sound_source)
+free(sound_source)
+archive.finish(pack)
+mount := archive.mount(pack, "mounted")
+free(pack)
+
+images := ["mounted/image.png", "missing.png"]
+sounds := ["mounted/sound.flac"]
+batch : preload_batch = resource.preload(images, sounds)
+free(images)
+free(sounds)
+archive.unmount(mount)
+
+completed := false
+for attempt in 500 then
+    info := resource.info(batch)
+    assert(info.total == 3 and info.completed <= 3 and info.failed <= info.completed)
+    completed = info.completed == 3
+    free(info)
+    if completed then break end
+    await time.wait(0.002, unscaled = true)
+end
+assert(completed)
+finished := resource.info(batch)
+assert(finished.completed == 3 and finished.failed == 1)
+free(finished)
+
+loaded_image := resource.take_preloaded(batch, 0)
+loaded_sound := resource.take_preloaded(batch, 2)
+assert(type(loaded_image) == "image" and type(loaded_sound) == "sound")
+assert(image.get_pixel(loaded_image, 2, 1) == #336699 and audio.length(loaded_sound) == audio.length(original_sound))
+image_info := resource.info(loaded_image)
+sound_info := resource.info(loaded_sound)
+assert(image_info.backing_references == 2 and sound_info.backing_references == 2)
+free(image_info)
+free(sound_info)
+image.set_pixel(loaded_image, 2, 1, #ffffff)
+assert(image.get_pixel(original_image, 2, 1) == #336699 and image.get_pixel(loaded_image, 2, 1) == #ffffff)
+
+try
+    resource.take_preloaded(batch, 0)
+    assert(false)
+catch message
+    assert(message == "preload result has already been taken")
+end
+failed := false
+try
+    item := resource.take_preloaded(batch, 1)
+    free(item)
+catch message
+    failed = true
+end
+assert(failed)
+
+// Progress reporting and the worker can hand off to a second batch at completion.
+pending_paths := ["preload.png", "preload.png", "preload.png"]
+pending := resource.preload(images = pending_paths)
+free(pending_paths)
+free(pending)
+free(batch)
+assert(not resource.valid(batch))
+assert(image.get_pixel(loaded_image, 2, 1) == #ffffff and audio.length(loaded_sound) > 0)
+free(loaded_image)
+free(loaded_sound)
+free(original_image)
+free(original_sound)
+fs.remove("preload.blpk")
+print("asset preload verified")

@@ -1,0 +1,22 @@
+import audio
+import resource
+import system
+import time
+
+args := system.arguments()
+assert(count(args) == 1, "Pass one sound path after --")
+batch := resource.preload(sounds = args)
+free(args)
+
+ready := false
+for not ready then
+    progress := resource.info(batch)
+    ready = progress.completed == progress.total
+    free(progress)
+    if not ready then await time.frame() end
+end
+
+sound := resource.take_preloaded(batch, 0)
+print("Sound duration", audio.length(sound))
+free(sound)
+free(batch)

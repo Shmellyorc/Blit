@@ -81,6 +81,7 @@ typedef struct {
 typedef struct Archive Archive;
 typedef struct CheckedBinary CheckedBinary;
 typedef struct SpatialIndex SpatialIndex;
+typedef struct PreloadBatch PreloadBatch;
 typedef struct Image Image;
 typedef struct Canvas Canvas;
 typedef struct Camera Camera;
@@ -163,6 +164,8 @@ HeapStatus heap_make_checked_binary(Heap *heap, CheckedBinary *buffer, uint64_t 
 HeapStatus heap_get_checked_binary(Heap *heap, Value value, CheckedBinary **result);
 HeapStatus heap_make_spatial_index(Heap *heap, SpatialIndex *index, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_spatial_index(Heap *heap, Value value, SpatialIndex **result);
+HeapStatus heap_make_preload_batch(Heap *heap, PreloadBatch *batch, uint64_t frame, AllocationSite site, Value *result);
+HeapStatus heap_get_preload_batch(Heap *heap, Value value, PreloadBatch **result);
 HeapStatus heap_make_timer(Heap *heap, TimerState state, const SignalInfo *finished, uint64_t frame,
                            AllocationSite site, Value *result);
 TimerState *heap_timer(Heap *heap, ObjectHandle handle);

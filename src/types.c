@@ -66,6 +66,7 @@ static const char *const builtin_names[] = {
     [TYPE_GRID_CONNECTIVITY] = "grid_connectivity",
     [TYPE_CHECKED_BINARY] = "checked_binary",
     [TYPE_SPATIAL_INDEX] = "spatial_index",
+    [TYPE_PRELOAD_BATCH] = "preload_batch",
 };
 
 #define TYPE_ID_STRIDE UINT32_C(16777216)

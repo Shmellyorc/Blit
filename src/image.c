@@ -127,6 +127,11 @@ void image_destroy(Image *image)
     }
 }
 
+size_t image_backing_references(const Image *image)
+{
+    return image->backing->references;
+}
+
 const char *image_clone(const Image *image, Image **result)
 {
     if (image->backing->references == SIZE_MAX) {
@@ -283,6 +288,39 @@ const char *image_take_pixels(int width, int height, uint8_t *pixels, Image **re
     return new_image(width, height, pixels, result);
 }
 
+static ImageBacking *find_image(ImageCache *cache, const uint8_t hash[32])
+{
+    for (ImageBacking *backing = cache->head; backing; backing = backing->next) {
+        if (!memcmp(hash, backing->hash, sizeof backing->hash)) {
+            return backing;
+        }
+    }
+    return NULL;
+}
+
+static void remember_image(ImageCache *cache, ImageBacking *backing, const uint8_t hash[32])
+{
+    memcpy(backing->hash, hash, sizeof backing->hash);
+    backing->cache = cache;
+    backing->next = cache->head;
+    if (cache->head) {
+        cache->head->previous = backing;
+    }
+    cache->head = backing;
+}
+
+void image_publish_preloaded(ImageCache *cache, Image *image, const uint8_t hash[32])
+{
+    ImageBacking *shared = find_image(cache, hash);
+    if (shared && shared->references < SIZE_MAX) {
+        ++shared->references;
+        release_backing(image->backing);
+        image->backing = shared;
+    } else {
+        remember_image(cache, image->backing, hash);
+    }
+}
+
 const char *image_load(ImageCache *cache, FileBytes encoded, Image **result)
 {
     if (!encoded.count || encoded.count > IMAGE_FILE_LIMIT) {
@@ -291,11 +329,10 @@ const char *image_load(ImageCache *cache, FileBytes encoded, Image **result)
     uint8_t hash[32];
     if (cache) {
         crypto_blake2b(hash, sizeof hash, encoded.data, encoded.count);
-        for (ImageBacking *it = cache->head; it; it = it->next) {
-            if (!memcmp(hash, it->hash, sizeof hash)) {
-                const Image shared = {.backing = it, .width = it->width, .height = it->height};
-                return image_clone(&shared, result);
-            }
+        ImageBacking *backing = find_image(cache, hash);
+        if (backing) {
+            const Image shared = {.backing = backing, .width = backing->width, .height = backing->height};
+            return image_clone(&shared, result);
         }
     }
     int width, height;
@@ -305,14 +342,7 @@ const char *image_load(ImageCache *cache, FileBytes encoded, Image **result)
         failure = new_image(width, height, decoded, result);
     }
     if (!failure && cache) {
-        ImageBacking *backing = (*result)->backing;
-        memcpy(backing->hash, hash, sizeof hash);
-        backing->cache = cache;
-        backing->next = cache->head;
-        if (cache->head) {
-            cache->head->previous = backing;
-        }
-        cache->head = backing;
+        remember_image(cache, (*result)->backing, hash);
     }
     return failure;
 }

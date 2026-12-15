@@ -132,8 +132,9 @@ with tempfile.TemporaryDirectory(prefix="blit debugger ") as directory:
         assert price["name"] == "price" and price["value"] == "7", price
         [art] = client.request("variables", {"variablesReference": locals_list["artwork"]["variablesReference"]})["variables"]
         assert art["type"] == "image" and art["value"].endswith("(owner)"), art
-        [size] = client.request("variables", {"variablesReference": art["variablesReference"]})["variables"]
-        assert size["name"] == "size" and size["value"] == "vec2(2, 3)", size
+        image_state = {entry["name"]: entry["value"] for entry in client.request(
+            "variables", {"variablesReference": art["variablesReference"]})["variables"]}
+        assert image_state == {"size": "vec2(2, 3)", "backing_references": "1"}, image_state
         assert client.request("evaluate", {"frameId": frame, "expression": "alias[0].price * 2"})["result"] == "14"
         client.request("evaluate", {"frameId": frame, "expression": "free(products)"}, success=False)
         globals_list = {entry["name"]: entry for entry in client.request(
