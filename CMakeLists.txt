@@ -304,7 +304,7 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/particles.c src/particles_shape.c src/particles_motion.c src/polygon.c
     src/ui.c src/ui_theme.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/resource.c
     src/text_draw.c src/network.c src/socket_transport.c
-    src/web_transport.c src/profiler.c src/program_image.c src/game_package.c src/checked_binary.c
+    src/web_transport.c src/profiler.c src/program_image.c src/game_package.c src/checked_binary.c src/spatial.c
     src/publish_manifest.c src/feature_tags.c src/semver.c src/xpack.c
     src/native_function.c src/jit.c src/aot.c src/vm.c "${BLIT_EMBEDDED_FONT}")
 target_include_directories(blit_runtime PUBLIC src)
@@ -561,7 +561,7 @@ if(BUILD_TESTING)
 
     foreach(case IN ITEMS
             example execution numeric strings arrays dictionaries copy enums records packed_records errors defer closures
-            coroutines signals create static_leak host_clock math_library game_values geometry grid
+            coroutines signals create static_leak host_clock math_library game_values geometry grid spatial
             random random_bounds random_iteration random_stale noise noise_bounds noise_fractal easing
             path path_invalid file_system fs_invalid_mode fs_invalid_text fs_stale_file fs_copy_file
             binary binary_bounds binary_unsigned binary_nonfinite binary_buffer

@@ -7,6 +7,7 @@
 #include "particles.h"
 #include "pathfinding.h"
 #include "physics.h"
+#include "spatial.h"
 #include "tilemap.h"
 
 bool resource_valid(Heap *heap, Audio *audio, Value value)
@@ -24,7 +25,7 @@ bool resource_valid(Heap *heap, Audio *audio, Value value)
     case VALUE_IMAGE: case VALUE_CANVAS: case VALUE_FONT: case VALUE_SOUND:
     case VALUE_ANIMATION: case VALUE_ANIMATOR: case VALUE_TILEMAP: case VALUE_CAMERA:
     case VALUE_PHYSICS_WORLD: case VALUE_PARTICLE_EMITTER: case VALUE_PATH_GRID: case VALUE_UI_NODE:
-    case VALUE_UI_THEME: case VALUE_CHECKED_BINARY:
+    case VALUE_UI_THEME: case VALUE_CHECKED_BINARY: case VALUE_SPATIAL_INDEX:
         return heap_reference_live(heap, value);
     default:
         return false;
@@ -53,6 +54,15 @@ bool resource_info(Heap *heap, Audio *audio, Value value, ResourceInfo *info)
     }
     const Value nil = {.kind = VALUE_NIL};
     switch (value.kind) {
+    case VALUE_SPATIAL_INDEX: {
+        SpatialIndex *index;
+        heap_get_spatial_index(heap, value, &index);
+        *info = (ResourceInfo){{
+            {"count", value_integer((int64_t)spatial_count(index))},
+            {"bytes", value_integer((int64_t)spatial_storage_size(index))},
+        }};
+        return true;
+    }
     case VALUE_CHECKED_BINARY: {
         CheckedBinary *buffer;
         heap_get_checked_binary(heap, value, &buffer);

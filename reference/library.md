@@ -1454,6 +1454,8 @@ usual runtime error before the call.
 | Physics body | `body_type`, `position`, `velocity`, `rotation` in degrees, `mass` in kilograms |
 | Particle emitter | `position`, `emitting`, `count`, `capacity` |
 | Navigation grid | `size` and `origin` in cells, `diagonals`, `corners` |
+| Spatial index | Entry `count` and allocated `bytes` |
+| Checked binary buffer | Payload `size` in bytes and layout `runs` |
 | UI node | `control`, `name`, last laid-out `bounds`, `child_count`, `visible` and `enabled` flags set on the node |
 | UI theme | `rule_count` including any wildcard rule |
 
@@ -1966,6 +1968,30 @@ All queries return a boolean and include boundary contact. Segments are finite a
 | `circle_intersects_rect` | `center, radius, bounds` |
 | `segments_intersect` | `a, b, c, d` endpoints |
 | `polygons_intersect` | `a, b` vertex arrays |
+
+## Spatial indexing
+
+`import spatial`
+
+Use `spatial.create()` to create an owned index for game objects identified by
+integer IDs. Each entry stores its rectangle. The game keeps its entity data
+and chooses when to update indexed bounds. Free the index when finished.
+
+| Function | Behavior |
+| --- | --- |
+| `spatial.insert(index, id : int, bounds : rect) -> bool` | Adds a rectangle under an unused ID. Returns false for an existing ID. |
+| `spatial.update(index, id : int, bounds : rect) -> bool` | Changes the stored bounds. Returns false for an unknown ID. |
+| `spatial.remove(index, id : int) -> bool` | Removes the entry. Returns false for an unknown ID. |
+| `spatial.query(index, bounds : rect) -> array[int]` | Returns an owned packed array of matching IDs in ascending numeric order. Edge and corner contacts count. A zero-size rectangle queries a point. |
+
+The index uses the standalone Box2D tree to find candidates and tests overlaps
+with Blit's double-precision rectangle predicate. Use rectangle endpoints
+between −100,000 and 100,000 in the SDK's single-precision configuration.
+The width and height of an indexed box after outward conversion must also
+be below 100,000. An index holds up to
+1,048,576 entries. Free query results independently of the index.
+[Runnable spatial query example](../examples/spatial_queries.bl)
+[Box2D dynamic tree](https://box2d.org/documentation/group__tree.html)
 
 ## Grid
 

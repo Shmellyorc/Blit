@@ -18,6 +18,7 @@
 #include "game_value.h"
 #include "geometry.h"
 #include "grid.h"
+#include "spatial.h"
 #include "noise.h"
 #include "easing.h"
 #include "paths.h"
@@ -10517,6 +10518,51 @@ static bool native_grid(Vm *vm, const Frame *frame, NativeId operation, const Sl
     return check_heap(vm, frame, span, status);
 }
 
+static bool native_spatial(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    SpatialIndex *index;
+    if (operation == NATIVE_SPATIAL_CREATE) {
+        const char *error = spatial_create(&index);
+        if (error) {
+            return runtime_error(vm, frame, error);
+        }
+        HeapStatus status = heap_make_spatial_index(&vm->heap, index, frame->id, site, result);
+        if (status != HEAP_OK) {
+            spatial_destroy(index);
+        }
+        return check_heap(vm, frame, span, status);
+    }
+    if (!check_heap(vm, frame, span, heap_get_spatial_index(&vm->heap, args[0].value, &index))) {
+        return false;
+    }
+    if (operation == NATIVE_SPATIAL_QUERY) {
+        SpatialMatches matches;
+        const char *error = spatial_query(index, args[1].value.as.rect, &matches);
+        if (error) {
+            return runtime_error(vm, frame, error);
+        }
+        HeapStatus status = heap_take_integers(&vm->heap, matches.data, matches.count, matches.capacity,
+                                              frame->id, site, result);
+        if (status != HEAP_OK) {
+            free(matches.data);
+        }
+        return check_heap(vm, frame, span, status);
+    }
+    int64_t id = args[1].value.as.integer;
+    if (operation == NATIVE_SPATIAL_REMOVE) {
+        *result = value_bool(spatial_remove(index, id));
+        return true;
+    }
+    Rect bounds = args[2].value.as.rect;
+    bool changed;
+    const char *error = operation == NATIVE_SPATIAL_INSERT ? spatial_insert(index, id, bounds, &changed) :
+                         spatial_update(index, id, bounds, &changed);
+    *result = value_bool(changed);
+    return !error || runtime_error(vm, frame, error);
+}
+
 static bool native_enum_method(Vm *vm, const Frame *frame, NativeId operation, const Value *receiver,
                                const Slot *args, Value *result)
 {
@@ -10790,6 +10836,9 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     }
     if (id >= NATIVE_BINARY_CHECKED && id <= NATIVE_CHECKED_SAVE) {
         return native_checked_binary(vm, frame, id, args, receiver, result);
+    }
+    if (id >= NATIVE_SPATIAL_CREATE && id <= NATIVE_SPATIAL_QUERY) {
+        return native_spatial(vm, frame, id, args, result);
     }
     if (id == NATIVE_COMPRESS_ENCODE || id == NATIVE_COMPRESS_DECODE) {
         return native_compression(vm, frame, id, args, result);
@@ -11151,6 +11200,7 @@ static unsigned native_mutation_arguments(NativeId id)
         return 1;
     }
     switch (id) {
+    case NATIVE_SPATIAL_INSERT: case NATIVE_SPATIAL_UPDATE: case NATIVE_SPATIAL_REMOVE:
     case NATIVE_TIME_START: case NATIVE_TIME_STOP: case NATIVE_TIME_REPEAT:
     case NATIVE_FS_READ: case NATIVE_FS_WRITE: case NATIVE_FS_SEEK: case NATIVE_FS_FLUSH:
     case NATIVE_ARCHIVE_ADD: case NATIVE_ARCHIVE_ADD_FILE: case NATIVE_ARCHIVE_FINISH:

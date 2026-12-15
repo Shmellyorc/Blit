@@ -1,0 +1,73 @@
+import resource
+import spatial
+
+index : spatial_index = spatial.create()
+empty := spatial.query(index, rect(0, 0, 0, 0))
+assert(type(empty) == "array[int]" and count(empty) == 0)
+free(empty)
+
+assert(spatial.insert(index, 20, rect(-2, -2, 2, 2)))
+assert(spatial.insert(index, -3, rect(0, 0, 1, 1)))
+assert(spatial.insert(index, -9223372036854775808, rect(0, 0, 0, 0)))
+assert(spatial.insert(index, 23, rect(1, 1, 1, 1)))
+assert(not spatial.insert(index, 20, rect(10, 10, 1, 1)))
+hits := spatial.query(index, rect(0, 0, 0, 0))
+assert(count(hits) == 3 and hits[0] == -9223372036854775808 and hits[1] == -3 and hits[2] == 20)
+free(hits)
+assert(spatial.update(index, 20, rect(-5, -6, 1, 1)))
+assert(not spatial.update(index, 99, rect(0, 0, 1, 1)))
+assert(spatial.remove(index, -3) and not spatial.remove(index, -3))
+hits = spatial.query(index, rect(0, 0, 0, 0))
+assert(count(hits) == 1 and hits[0] == -9223372036854775808)
+free(hits)
+
+// The two exact world positions round to the same binary32 coordinate.
+assert(spatial.insert(index, 9, rect(65536.001, 8, 0, 0)))
+assert(spatial.insert(index, 7, rect(65536.002, 8, 0, 0)))
+hits = spatial.query(index, rect(65536.002, 8, 0, 0))
+assert(count(hits) == 1 and hits[0] == 7)
+free(hits)
+assert(spatial.update(index, 9, rect(65536.002, 8, 0, 0)))
+hits = spatial.query(index, rect(65536.002, 8, 0, 0))
+assert(count(hits) == 2 and hits[0] == 7 and hits[1] == 9)
+free(hits)
+try
+    spatial.update(index, 9, rect(1e25, 8, 0, 0))
+    assert(false)
+catch message
+    assert(message == "spatial bounds must have finite endpoints within the Box2D coordinate range")
+end
+hits = spatial.query(index, rect(65536.002, 8, 0, 0))
+assert(count(hits) == 2)
+free(hits)
+
+for i in 1024 then
+    assert(spatial.insert(index, 1000 + i, rect(i * 2, -10, 1, 1)))
+end
+for i in 512 then
+    assert(spatial.remove(index, 1000 + 2 * i))
+end
+hits = spatial.query(index, rect(0, -10, 2048, 1))
+assert(count(hits) == 512)
+for i, id in hits then
+    assert(id == 1001 + i * 2)
+end
+free(hits)
+info := resource.info(index)
+assert(info.count == 517 and info.bytes > 0)
+free(info)
+
+guard := [index, spatial.create()]
+fn mutate(first : any, second : any) -> bool
+    spatial.remove(index, 20)
+    return true
+end
+try
+    guard.sort(mutate)
+    assert(false)
+catch message
+    assert(message == "cannot mutate a collection or its owned values during a collection callback")
+end
+free(guard)
+assert(not resource.valid(index))
+print("spatial index verified")

@@ -182,7 +182,7 @@ static Type resolve_type(Program *program, const Module *module, Diagnostic *dia
     Type key_kind = type_base(resolved_key);
     if (base == TYPE_DICT && (key_kind == TYPE_SIGNAL || key_kind == TYPE_FN || key_kind == TYPE_RANDOM_GENERATOR ||
                              key_kind == TYPE_FILE || key_kind == TYPE_ARCHIVE || key_kind == TYPE_TIMER ||
-                             key_kind == TYPE_CHECKED_BINARY ||
+                             key_kind == TYPE_CHECKED_BINARY || key_kind == TYPE_SPATIAL_INDEX ||
                              key_kind == TYPE_IMAGE || key_kind == TYPE_CANVAS || key_kind == TYPE_CAMERA ||
                              key_kind == TYPE_FONT || key_kind == TYPE_PHYSICS_WORLD || key_kind == TYPE_PHYSICS_BODY ||
                              key_kind == TYPE_PHYSICS_JOINT || key_kind == TYPE_SOUND || key_kind == TYPE_VOICE ||

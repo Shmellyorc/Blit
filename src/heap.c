@@ -1,6 +1,7 @@
 #include "heap.h"
 #include "archive.h"
 #include "checked_binary.h"
+#include "spatial.h"
 #include "blit_signal.h"
 #include "image.h"
 #include "graphics.h"
@@ -66,6 +67,7 @@ struct ManagedObject {
         FileStream file;
         Archive *archive;
         CheckedBinary *checked;
+        SpatialIndex *spatial;
         TimerState *timer;
         Image *image;
         Canvas *canvas;
@@ -402,6 +404,8 @@ static size_t managed_bytes(const ManagedObject *object)
         bytes += sizeof *object->timer;
     } else if (object->kind == VALUE_CHECKED_BINARY) {
         bytes += checked_binary_storage_size(object->checked);
+    } else if (object->kind == VALUE_SPATIAL_INDEX) {
+        bytes += spatial_storage_size(object->spatial);
     }
     return bytes;
 }
@@ -470,6 +474,8 @@ static void retire_object(Heap *heap, uint32_t index)
         archive_release(object->archive);
     } else if (object->kind == VALUE_CHECKED_BINARY) {
         checked_binary_destroy(object->checked);
+    } else if (object->kind == VALUE_SPATIAL_INDEX) {
+        spatial_destroy(object->spatial);
     } else if (object->kind == VALUE_TIMER) {
         free(object->timer);
     } else if (object->kind == VALUE_IMAGE) {
@@ -642,15 +648,27 @@ HeapStatus heap_make_dict(Heap *heap, Type key, Type element, bool typed, uint64
     return create_object(heap, object, frame, site, result);
 }
 
-HeapStatus heap_take_bytes(Heap *heap, uint8_t *data, size_t size, size_t capacity,
-                           uint64_t frame, AllocationSite site, Value *result)
+static HeapStatus take_packed(Heap *heap, Type element, void *data, size_t size, size_t capacity,
+                              uint64_t frame, AllocationSite site, Value *result)
 {
     if (size > INT64_MAX) {
         return HEAP_TOO_LARGE;
     }
     ManagedObject object = {.kind = VALUE_ARRAY, .array = {
-        .data = data, .count = size, .capacity = capacity, .element = TYPE_BYTE}};
+        .data = data, .count = size, .capacity = capacity, .element = element}};
     return create_object(heap, object, frame, site, result);
+}
+
+HeapStatus heap_take_bytes(Heap *heap, uint8_t *data, size_t size, size_t capacity,
+                           uint64_t frame, AllocationSite site, Value *result)
+{
+    return take_packed(heap, TYPE_BYTE, data, size, capacity, frame, site, result);
+}
+
+HeapStatus heap_take_integers(Heap *heap, int64_t *data, size_t size, size_t capacity,
+                              uint64_t frame, AllocationSite site, Value *result)
+{
+    return take_packed(heap, TYPE_INT, data, size, capacity, frame, site, result);
 }
 
 HeapStatus heap_bytes(Heap *heap, Value array, uint8_t **data, size_t *size)
@@ -846,6 +864,24 @@ HeapStatus heap_get_checked_binary(Heap *heap, Value value, CheckedBinary **resu
     }
     if (status == HEAP_OK) {
         *result = object->checked;
+    }
+    return status;
+}
+
+HeapStatus heap_make_spatial_index(Heap *heap, SpatialIndex *index, uint64_t frame, AllocationSite site, Value *result)
+{
+    return create_object(heap, (ManagedObject){.kind = VALUE_SPATIAL_INDEX, .spatial = index}, frame, site, result);
+}
+
+HeapStatus heap_get_spatial_index(Heap *heap, Value value, SpatialIndex **result)
+{
+    ManagedObject *object;
+    HeapStatus status = resolve_managed(heap, value, &object);
+    if (status == HEAP_OK && object->kind != VALUE_SPATIAL_INDEX) {
+        return HEAP_ELEMENT_TYPE;
+    }
+    if (status == HEAP_OK) {
+        *result = object->spatial;
     }
     return status;
 }

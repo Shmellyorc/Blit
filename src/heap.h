@@ -80,6 +80,7 @@ typedef struct {
 } HeapUsage;
 typedef struct Archive Archive;
 typedef struct CheckedBinary CheckedBinary;
+typedef struct SpatialIndex SpatialIndex;
 typedef struct Image Image;
 typedef struct Canvas Canvas;
 typedef struct Camera Camera;
@@ -160,6 +161,8 @@ HeapStatus heap_make_archive(Heap *heap, Archive *archive, uint64_t frame, Alloc
 HeapStatus heap_get_archive(Heap *heap, Value value, Archive **result);
 HeapStatus heap_make_checked_binary(Heap *heap, CheckedBinary *buffer, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_checked_binary(Heap *heap, Value value, CheckedBinary **result);
+HeapStatus heap_make_spatial_index(Heap *heap, SpatialIndex *index, uint64_t frame, AllocationSite site, Value *result);
+HeapStatus heap_get_spatial_index(Heap *heap, Value value, SpatialIndex **result);
 HeapStatus heap_make_timer(Heap *heap, TimerState state, const SignalInfo *finished, uint64_t frame,
                            AllocationSite site, Value *result);
 TimerState *heap_timer(Heap *heap, ObjectHandle handle);
@@ -255,6 +258,8 @@ HeapStatus heap_make_array(Heap *heap, Type element, size_t length, uint64_t fra
 HeapStatus heap_take_bytes(Heap *heap, uint8_t *data, size_t size, size_t capacity,
                            uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_bytes(Heap *heap, Value array, uint8_t **data, size_t *size);
+HeapStatus heap_take_integers(Heap *heap, int64_t *data, size_t size, size_t capacity,
+                              uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_integer_data(Heap *heap, Value array, const int64_t **data, size_t *count);
 unsigned char *heap_packed_record_data(Heap *heap, Value value);
 HeapStatus heap_array_get(Heap *heap, Value array, size_t index, Value *result);

@@ -73,6 +73,13 @@ static const ParameterInfo vector_normal_parameters[] = {{.name = TEXT("normal")
 static const ParameterInfo rect_point_parameters[] = {{.name = TEXT("point"), .type = TYPE_VEC2}};
 static const ParameterInfo rect_other_parameters[] = {{.name = TEXT("other"), .type = TYPE_RECT}};
 static const ParameterInfo value_amount_parameters[] = {{.name = TEXT("amount"), .type = TYPE_FLOAT}};
+static const ParameterInfo spatial_entry_parameters[] = {
+    {.name = TEXT("index"), .type = TYPE_SPATIAL_INDEX}, {.name = TEXT("id"), .type = TYPE_INT},
+    {.name = TEXT("bounds"), .type = TYPE_RECT},
+};
+static const ParameterInfo spatial_query_parameters[] = {
+    {.name = TEXT("index"), .type = TYPE_SPATIAL_INDEX}, {.name = TEXT("bounds"), .type = TYPE_RECT},
+};
 static const ParameterInfo color_lerp_parameters[] = {
     {.name = TEXT("target"), .type = TYPE_COLOR}, {.name = TEXT("amount"), .type = TYPE_FLOAT},
 };
@@ -1667,6 +1674,11 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_CHECKED_MATCHES_LAYOUT] = {TEXT("matches_layout"), checked_compare_parameters, 1, 4, TYPE_BOOL},
     [NATIVE_CHECKED_RAW] = {TEXT("raw"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_CHECKED_SAVE] = {TEXT("save"), checked_save_parameters, 1, 3, TYPE_VOID},
+    [NATIVE_SPATIAL_CREATE] = {TEXT("create"), NULL, 0, 0, TYPE_SPATIAL_INDEX},
+    [NATIVE_SPATIAL_INSERT] = {TEXT("insert"), spatial_entry_parameters, 3, 3, TYPE_BOOL},
+    [NATIVE_SPATIAL_UPDATE] = {TEXT("update"), spatial_entry_parameters, 3, 3, TYPE_BOOL},
+    [NATIVE_SPATIAL_REMOVE] = {TEXT("remove"), spatial_entry_parameters, 2, 2, TYPE_BOOL},
+    [NATIVE_SPATIAL_QUERY] = {TEXT("query"), spatial_query_parameters, 2, 2, TYPE_ARRAY},
     [NATIVE_JSON_PARSE] = {TEXT("parse"), json_parse_parameters, 1, 1, TYPE_ANY},
     [NATIVE_JSON_ENCODE] = {TEXT("encode"), count_parameters, 1, 1, TYPE_STRING},
     [NATIVE_COMPRESS_ENCODE] = {TEXT("encode"), compress_encode_parameters, 1, 3, TYPE_ARRAY},
@@ -2345,6 +2357,7 @@ static const NativeLibrary libraries[] = {
     {TEXT("math"), NATIVE_MATH_DIV, NATIVE_MATH_ATAN2},
     {TEXT("text"), NATIVE_TEXT_UPPER, NATIVE_TEXT_LOWER},
     {TEXT("grid"), NATIVE_GRID_LINE, NATIVE_GRID_LINE},
+    {TEXT("spatial"), NATIVE_SPATIAL_CREATE, NATIVE_SPATIAL_QUERY},
     {TEXT("time"), NATIVE_TIME_WAIT, NATIVE_TIME_REPEAT},
     {TEXT("geometry"), NATIVE_GEOMETRY_POINT_RECT, NATIVE_GEOMETRY_POLYGON_POLYGON},
     {TEXT("random"), NATIVE_RANDOM_SEED, NATIVE_RANDOM_CREATE},

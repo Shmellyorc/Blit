@@ -1,0 +1,14 @@
+import spatial
+
+enemies := spatial.create()
+spatial.insert(enemies, 40, rect(2, 3, 1, 1))
+spatial.insert(enemies, 20, rect(8, 3, 1, 1))
+spatial.insert(enemies, 30, rect(50, 3, 1, 1))
+
+visible := spatial.query(enemies, rect(0, 0, 16, 9))
+assert(count(visible) == 2)
+for id in visible then
+    print("Visible enemy", id)
+end
+free(visible)
+free(enemies)
