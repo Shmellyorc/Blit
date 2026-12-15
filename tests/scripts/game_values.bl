@@ -1,5 +1,16 @@
 position := vec2(3, 4)
 assert(position.length() == 5)
+assert(position.length_squared() == 25 and position.distance_squared(vec2(0, 0)) == 25)
+assert(position.distance(vec2(0, 0)) == 5 and position.direction_to(position) == vec2(0, 0))
+assert(vec2(1, 2).direction_to(vec2(1, 5)) == vec2(0, 1))
+assert(vec2(1, 0).angle_to(vec2(0, 1)) == 90 and vec2(0, 1).angle_to(vec2(1, 0)) == -90)
+assert(vec2(1, 0).cross(vec2(0, 1)) == 1)
+diagonal := vec2(0.1, 0.3)
+assert(diagonal.cross(diagonal) == 0 and diagonal.angle_to(diagonal) == 0)
+assert(vec2(3, 4).reflect(vec2(0, -10)) == vec2(3, -4))
+assert(vec2(0, 2).lerp(vec2(4, 6), 0.5) == vec2(2, 4))
+assert(vec2(0, 0).move_toward(vec2(0, 3), 2) == vec2(0, 2))
+assert(vec2(0, 0).move_toward(vec2(0, 3), 4) == vec2(0, 3))
 unit := position.normalized()
 assert(unit.x > 0.59 and unit.x < 0.61 and unit.y > 0.79 and unit.y < 0.81)
 assert(position + vec2(1, 1) == vec2(4, 5))
@@ -16,6 +27,12 @@ position.x += 2
 assert(position == vec2(5, 4) and original == vec2(3, 4))
 bounds := rect(1, 2, 3, 4)
 assert(bounds.position == vec2(1, 2) and bounds.size == vec2(3, 4))
+assert(bounds.center() == vec2(2.5, 4) and bounds.contains(vec2(4, 6)))
+assert(bounds.intersects(rect(4, 3, 2, 2)) and not bounds.intersects(rect(5, 3, 2, 2)))
+assert(bounds.intersection(rect(4, 3, 2, 2)) == rect(4, 3, 0, 2))
+assert(bounds.intersection(rect(5, 3, 2, 2)) == nil)
+assert(bounds.merge(rect(0, 3, 2, 4)) == rect(0, 2, 4, 5))
+assert(bounds.grow(1) == rect(0, 1, 5, 6) and bounds.grow(-1) == rect(2, 3, 1, 2))
 bounds.position.x = 10
 assert(bounds.x == 10)
 try
@@ -30,6 +47,18 @@ paint := #ff8800
 assert(paint == color(255, 136, 0))
 paint.a = 128
 assert(paint == #ff880080 and paint.a == 128)
+assert(#000000.lerp(#ffffff, 0.5) == #808080)
+assert(#00000080.lighten(0.5) == #80808080 and #ffffff80.darken(0.5) == #80808080)
+hsv := #00ffff80.to_hsv()
+assert(hsv.hue == 180 and hsv.saturation == 1 and hsv.value == 1 and hsv.alpha == 128)
+assert(color.from_hsv(hsv.hue, hsv.saturation, hsv.value, hsv.alpha) == #00ffff80)
+assert(color.from_hsv(-180, 1, 1, alpha = 128) == #00ffff80)
+free(hsv)
+
+fn dynamic_contains(bounds : any) -> bool
+    return bounds.contains(vec2(2, 4))
+end
+assert(dynamic_contains(rect(1, 2, 3, 4)))
 
 scene := {
     actors := [{

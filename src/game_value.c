@@ -1,4 +1,6 @@
 #include "game_value.h"
+#include "geometry.h"
+#include "math_library.h"
 
 #include <math.h>
 
@@ -24,6 +26,45 @@ uint32_t color_multiply(uint32_t first, uint32_t second)
         color |= ((product + 127u) / 255u) << shift;
     }
     return color;
+}
+
+uint32_t color_from_hsv(double hue, double saturation, double brightness, uint8_t alpha)
+{
+    double angle = fmod(hue, 360.0);
+    if (angle < 0) {
+        angle += 360.0;
+    }
+    double chroma = brightness * saturation;
+    double secondary = chroma * (1 - fabs(fmod(angle / 60.0, 2.0) - 1.0));
+    double offset = brightness - chroma;
+    const double components[][3] = {
+        {chroma, secondary, 0}, {secondary, chroma, 0}, {0, chroma, secondary},
+        {0, secondary, chroma}, {secondary, 0, chroma}, {chroma, 0, secondary},
+    };
+    unsigned sector = (unsigned)(angle / 60.0) % 6;
+    uint32_t color = alpha;
+    for (unsigned channel = 0; channel < 3; ++channel) {
+        double amount = (offset + components[sector][channel]) * 255.0;
+        color |= (uint32_t)lround(fmax(0, fmin(amount, 255))) << (24 - 8 * channel);
+    }
+    return color;
+}
+
+Vec2 color_hue_saturation(uint32_t color, double *brightness)
+{
+    double red = (color >> 24) & 255u, green = (color >> 16) & 255u, blue = (color >> 8) & 255u;
+    double light = fmax(red, fmax(green, blue));
+    double chroma = light - fmin(red, fmin(green, blue));
+    double hue = 0.0;
+    if (chroma != 0.0) {
+        hue = light == red ? (green - blue) / chroma : light == green ?
+              (blue - red) / chroma + 2.0 : (red - green) / chroma + 4.0;
+        if (hue < 0) {
+            hue += 6.0;
+        }
+    }
+    *brightness = light / 255.0;
+    return (Vec2){60.0 * hue, light > 0.0 ? chroma / light : 0.0};
 }
 
 typedef struct {
@@ -93,6 +134,13 @@ NativeMember game_member_at(Type type, size_t index)
     return index < count ? (NativeMember){text_from_cstr(members[index].name), members[index].type,
                                          members[index].call_result} :
                            (NativeMember){0};
+}
+
+size_t game_member_count(Type type)
+{
+    size_t count;
+    game_members(type, &count);
+    return count;
 }
 
 static const Member *find_member(Type type, Text name, size_t *index)
@@ -201,6 +249,38 @@ static const char *checked_vector(double x, double y, Value *result)
     return NULL;
 }
 
+static Vec2 normalized(Vec2 vector)
+{
+    double scale = fmax(fabs(vector.x), fabs(vector.y));
+    if (!scale) {
+        return (Vec2){0, 0};
+    }
+    double x = vector.x / scale, y = vector.y / scale;
+    double length = hypot(x, y);
+    return (Vec2){x / length, y / length};
+}
+
+double vec2_distance(Vec2 first, Vec2 second)
+{
+    return hypot(first.x - second.x, first.y - second.y);
+}
+
+static Vec2 direction_to(Vec2 from, Vec2 to)
+{
+    Vec2 difference = {to.x - from.x, to.y - from.y};
+    if (!isfinite(difference.x) || !isfinite(difference.y)) {
+        difference = (Vec2){to.x * 0.5 - from.x * 0.5, to.y * 0.5 - from.y * 0.5};
+    }
+    return normalized(difference);
+}
+
+static double vector_cross(Vec2 first, Vec2 second)
+{
+    const double forward = first.x * second.y;
+    const double backward = first.y * second.x;
+    return forward - backward;
+}
+
 const char *vector_binary(TokenKind operation, Value left, Value right, Value *result)
 {
     bool a = left.kind == VALUE_VEC2;
@@ -234,14 +314,8 @@ const char *vector_method(BoundVectorMethod method, Value argument, Value *resul
     switch (method.method) {
     case VECTOR_LENGTH: number = hypot(vector.x, vector.y); break;
     case VECTOR_NORMALIZED: {
-        double scale = fmax(fabs(vector.x), fabs(vector.y));
-        if (scale == 0.0) {
-            *result = value_vec2(0.0, 0.0);
-        } else {
-            double x = vector.x / scale, y = vector.y / scale;
-            double length = hypot(x, y);
-            *result = value_vec2(x / length, y / length);
-        }
+        Vec2 unit = normalized(vector);
+        *result = value_vec2(unit.x, unit.y);
         return NULL;
     }
     case VECTOR_ANGLE:
@@ -267,5 +341,105 @@ const char *vector_method(BoundVectorMethod method, Value argument, Value *resul
         return "non-finite vector result";
     }
     *result = decimal(number);
+    return NULL;
+}
+
+const char *vector_method_with_args(VectorMethod method, Vec2 vector, const Value *args, Value *result)
+{
+    Vec2 other = args[0].kind == VALUE_VEC2 ? args[0].as.vec2 : (Vec2){0, 0};
+    double x = vector.x - other.x, y = vector.y - other.y;
+    double number;
+    switch (method) {
+    case VECTOR_LENGTH_SQUARED: case VECTOR_DISTANCE_SQUARED: number = fma(x, x, y * y); break;
+    case VECTOR_DISTANCE: number = vec2_distance(vector, other); break;
+    case VECTOR_DIRECTION_TO: {
+        Vec2 direction = direction_to(vector, other);
+        *result = value_vec2(direction.x, direction.y);
+        return NULL;
+    }
+    case VECTOR_ANGLE_TO: {
+        Vec2 a = normalized(vector), b = normalized(other);
+        double cross = vector_cross(a, b), dot = fma(a.x, b.x, a.y * b.y);
+        number = (cross == 0 && dot == 0) ? 0 : atan2(cross, dot) * degrees_per_radian;
+        break;
+    }
+    case VECTOR_LERP: {
+        double amount = args[1].as.decimal;
+        return checked_vector(math_lerp(vector.x, other.x, amount), math_lerp(vector.y, other.y, amount), result);
+    }
+    case VECTOR_MOVE_TOWARD: {
+        double amount = args[1].as.decimal;
+        if (amount < 0.0) {
+            return "move_toward requires a nonnegative delta";
+        }
+        if (vec2_distance(vector, other) <= amount) {
+            *result = value_vec2(other.x, other.y);
+            return NULL;
+        }
+        Vec2 direction = direction_to(vector, other);
+        return checked_vector(fma(amount, direction.x, vector.x), fma(amount, direction.y, vector.y), result);
+    }
+    case VECTOR_CROSS: number = vector_cross(vector, other); break;
+    case VECTOR_REFLECT: {
+        Vec2 normal = normalized(other);
+        if (normal.x == 0 && normal.y == 0) {
+            return "reflect requires a nonzero normal";
+        }
+        double scale = fmax(fabs(vector.x), fabs(vector.y));
+        if (!scale) {
+            *result = value_vec2(0, 0);
+            return NULL;
+        }
+        double a = vector.x / scale, b = vector.y / scale;
+        double product = 2 * fma(a, normal.x, b * normal.y);
+        return checked_vector(fma(-product, normal.x, a) * scale, fma(-product, normal.y, b) * scale, result);
+    }
+    default: return "unknown vector method";
+    }
+    if (!isfinite(number)) {
+        return "non-finite vector result";
+    }
+    *result = decimal(number);
+    return NULL;
+}
+
+const char *rect_method(ValueKind method, Rect rect, Value argument, Value *result)
+{
+    Rect changed;
+    switch (method) {
+    case VALUE_RECT_CENTER_METHOD:
+        return checked_vector(rect.x + rect.width * 0.5, rect.y + rect.height * 0.5, result);
+    case VALUE_RECT_CONTAINS_METHOD:
+        *result = value_bool(geometry_point_in_rect(argument.as.vec2, rect));
+        return NULL;
+    case VALUE_RECT_INTERSECTS_METHOD:
+        *result = value_bool(geometry_rects_intersect(rect, argument.as.rect));
+        return NULL;
+    case VALUE_RECT_INTERSECTION_METHOD:
+        if (!geometry_rects_intersect(rect, argument.as.rect)) {
+            *result = (Value){.kind = VALUE_NIL};
+            return NULL;
+        }
+        changed = geometry_rect_intersection(rect, argument.as.rect);
+        break;
+    case VALUE_RECT_MERGE_METHOD: {
+        Rect other = argument.as.rect;
+        double x = fmin(rect.x, other.x), y = fmin(rect.y, other.y);
+        changed = (Rect){x, y, fmax(rect.x - x + rect.width, other.x - x + other.width),
+                              fmax(rect.y - y + rect.height, other.y - y + other.height)};
+        break;
+    }
+    case VALUE_RECT_GROW_METHOD: {
+        double amount = argument.as.decimal;
+        changed = (Rect){rect.x - amount, rect.y - amount, fma(2, amount, rect.width), fma(2, amount, rect.height)};
+        break;
+    }
+    default: return "unknown rectangle method";
+    }
+    if (!isfinite(changed.x) || !isfinite(changed.y) || !isfinite(changed.width) || !isfinite(changed.height) ||
+        changed.width < 0 || changed.height < 0) {
+        return "rectangle result must have finite coordinates and nonnegative finite dimensions";
+    }
+    *result = (Value){VALUE_RECT, {.rect = changed}};
     return NULL;
 }

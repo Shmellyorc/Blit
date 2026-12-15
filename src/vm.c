@@ -1005,6 +1005,21 @@ static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, co
 static bool method_value(Vm *vm, const Frame *frame, Value value, Value index, Value *result)
 {
     Type type = value_type(value);
+    if (game_value_type(type) && value_type(index) == TYPE_STRING) {
+        NativeId method = native_method(type, value_string_text(index));
+        if (method != NATIVE_COUNT) {
+            if (type == TYPE_VEC2) {
+                VectorMethod vector = (VectorMethod)(VECTOR_LENGTH_SQUARED + method - NATIVE_VEC2_LENGTH_SQUARED);
+                *result = (Value){VALUE_VECTOR_METHOD, {.vector_method = {value.as.vec2, vector}}};
+            } else if (type == TYPE_RECT) {
+                ValueKind kind = (ValueKind)(VALUE_RECT_CENTER_METHOD + method - NATIVE_RECT_CENTER);
+                *result = (Value){kind, {.rect = value.as.rect}};
+            } else {
+                *result = (Value){VALUE_COLOR_METHOD, {.color_method = {value.as.color, method}}};
+            }
+            return true;
+        }
+    }
     if (value.kind == VALUE_ENUM && value_type(index) == TYPE_STRING &&
         native_method(type, value_string_text(index)) == NATIVE_ENUM_NAME) {
         *result = bind_enum_method(value.as.enumeration, NATIVE_ENUM_NAME);
@@ -10251,6 +10266,58 @@ static bool native_enum_method(Vm *vm, const Frame *frame, NativeId operation, c
     return check_heap(vm, frame, span, status);
 }
 
+static bool native_game_method(Vm *vm, const Frame *frame, NativeId operation, const Value *receiver,
+                               const Slot *args, Value *result)
+{
+    if (operation == NATIVE_COLOR_FROM_HSV) {
+        double hue = args[0].value.as.decimal, saturation = args[1].value.as.decimal, brightness = args[2].value.as.decimal;
+        if (!isfinite(hue) || saturation < 0 || saturation > 1 || brightness < 0 || brightness > 1) {
+            return runtime_error(vm, frame, "HSV requires a finite hue and saturation and value in 0..1");
+        }
+        uint8_t alpha = args[3].bound ? args[3].value.as.byte : UINT8_MAX;
+        *result = (Value){VALUE_COLOR, {.color = color_from_hsv(hue, saturation, brightness, alpha)}};
+        return true;
+    }
+    if (!receiver) {
+        return runtime_error(vm, frame, "game value method requires a receiver");
+    }
+    if (operation >= NATIVE_VEC2_LENGTH_SQUARED && operation <= NATIVE_VEC2_REFLECT) {
+        VectorMethod method = (VectorMethod)(VECTOR_LENGTH_SQUARED + operation - NATIVE_VEC2_LENGTH_SQUARED);
+        Value arguments[2] = {0};
+        for (uint32_t i = 0; i < natives[operation].parameter_count; ++i) {
+            arguments[i] = args[i].value;
+        }
+        const char *failure = vector_method_with_args(method, receiver->as.vec2, arguments, result);
+        return !failure || runtime_error(vm, frame, failure);
+    }
+    if (operation >= NATIVE_RECT_CENTER && operation <= NATIVE_RECT_GROW) {
+        ValueKind kind = (ValueKind)(VALUE_RECT_CENTER_METHOD + operation - NATIVE_RECT_CENTER);
+        Value argument = operation == NATIVE_RECT_CENTER ? (Value){0} : args[0].value;
+        const char *failure = rect_method(kind, receiver->as.rect, argument, result);
+        return !failure || runtime_error(vm, frame, failure);
+    }
+    uint32_t color = receiver->as.color;
+    if (operation == NATIVE_COLOR_TO_HSV) {
+        double brightness;
+        Vec2 components = color_hue_saturation(color, &brightness);
+        static const char *const keys[] = {"hue", "saturation", "value", "alpha"};
+        Value items[] = {{VALUE_FLOAT, {.decimal = components.x}}, {VALUE_FLOAT, {.decimal = components.y}},
+                         {VALUE_FLOAT, {.decimal = brightness}}, value_integer(color & UINT8_MAX)};
+        return named_values(vm, frame, keys, items, sizeof items / sizeof *items, result);
+    }
+    if (operation == NATIVE_COLOR_LERP) {
+        *result = (Value){VALUE_COLOR, {.color = color_lerp(color, args[0].value.as.color, args[1].value.as.decimal)}};
+        return true;
+    }
+    double amount = args[0].value.as.decimal;
+    if (amount < 0 || amount > 1) {
+        return runtime_error(vm, frame, "color amount must be in 0..1");
+    }
+    uint32_t target = (operation == NATIVE_COLOR_LIGHTEN ? UINT32_C(0xffffff00) : 0) | (color & UINT8_MAX);
+    *result = (Value){VALUE_COLOR, {.color = color_lerp(color, target, amount)}};
+    return true;
+}
+
 static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const Slot *args,
                                  Value *result, bool awaited, const Value *receiver)
 {
@@ -10312,6 +10379,9 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     }
     if (id >= NATIVE_ENUM_NAME && id <= NATIVE_ENUM_CONTAINS) {
         return native_enum_method(vm, frame, id, receiver, args, result);
+    }
+    if (id >= NATIVE_VEC2_LENGTH_SQUARED && id <= NATIVE_COLOR_FROM_HSV) {
+        return native_game_method(vm, frame, id, receiver, args, result);
     }
     if (id >= NATIVE_ARRAY_REVERSE && id <= NATIVE_ARRAY_SORT) {
         if (!receiver) {
@@ -10967,6 +11037,18 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
         return native_result(vm, native,
                              execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver));
     }
+    if (value.kind >= VALUE_RECT_CENTER_METHOD && value.kind <= VALUE_RECT_GROW_METHOD) {
+        NativeId native = (NativeId)(NATIVE_RECT_CENTER + value.kind - VALUE_RECT_CENTER_METHOD);
+        Value receiver = {VALUE_RECT, {.rect = value.as.rect}};
+        return native_result(vm, native,
+                             execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver));
+    }
+    if (value.kind == VALUE_COLOR_METHOD) {
+        NativeId native = (NativeId)value.as.color_method.native;
+        Value receiver = {VALUE_COLOR, {.color = value.as.color_method.color}};
+        return native_result(vm, native,
+                             execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver));
+    }
     if (value.kind == VALUE_SIGNAL_METHOD) {
         return invoke_signal(vm, caller, value.as.signal_method, site, destination, captured);
     }
@@ -10974,6 +11056,12 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
         static const ParameterInfo dot = {.name = {"other", 5}, .type = TYPE_VEC2};
         static const ParameterInfo rotated = {.name = {"angle", 5}, .type = TYPE_NUMBER};
         BoundVectorMethod method = value.as.vector_method;
+        if (method.method >= VECTOR_LENGTH_SQUARED) {
+            NativeId native = (NativeId)(NATIVE_VEC2_LENGTH_SQUARED + method.method - VECTOR_LENGTH_SQUARED);
+            Value receiver = value_vec2(method.vector.x, method.vector.y);
+            return native_result(vm, native,
+                                 execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver));
+        }
         const ParameterInfo *parameter = method.method == VECTOR_DOT ? &dot :
                                          method.method == VECTOR_ROTATED ? &rotated : NULL;
         uint32_t count = parameter ? 1 : 0;

@@ -354,6 +354,11 @@ static void complete_members(Completion *list, const Program *program, const Mod
     }
     const Symbol *symbol = owner ? module_symbol(owner, name) : NULL;
     const SemanticReference *ref = receiver_reference(program, list->source, receiver, qualified);
+    if (!qualified && text_equal(name, natives[NATIVE_COLOR].name) &&
+        ((!ref && !symbol) || (ref && ref->native && ref->callable == NATIVE_COLOR))) {
+        complete(list, natives[NATIVE_COLOR_FROM_HSV].name, 3, "color");
+        return;
+    }
     if (symbol && symbol->global == NO_INDEX && symbol->function == NO_INDEX &&
         (!ref || ref->kind == SEMANTIC_TYPE) && (!qualified || symbol->exported) && type_base(symbol->type) == TYPE_ENUM) {
         size_t count;

@@ -7,7 +7,7 @@ static bool position_between(double point, double low, double width)
     return point >= low && point - low <= width;
 }
 
-static bool point_in_rect(Vec2 point, Rect rect)
+bool geometry_point_in_rect(Vec2 point, Rect rect)
 {
     return position_between(point.x, rect.x, rect.width) && position_between(point.y, rect.y, rect.height);
 }
@@ -17,10 +17,18 @@ static bool axes_intersect(double a, double width_a, double b, double width_b)
     return a <= b ? b - a <= width_a : a - b <= width_b;
 }
 
-static bool rects_intersect(Rect a, Rect b)
+bool geometry_rects_intersect(Rect a, Rect b)
 {
     return axes_intersect(a.x, a.width, b.x, b.width) &&
            axes_intersect(a.y, a.height, b.y, b.height);
+}
+
+Rect geometry_rect_intersection(Rect first, Rect second)
+{
+    double x = fmax(first.x, second.x), y = fmax(first.y, second.y);
+    double width = fmin(first.width - (x - first.x), second.width - (x - second.x));
+    double height = fmin(first.height - (y - first.y), second.height - (y - second.y));
+    return (Rect){x, y, fmax(0, width), fmax(0, height)};
 }
 
 static const char *radius_value(Value value, double *radius)
@@ -157,7 +165,7 @@ const char *geometry_test(NativeId operation, Heap *heap, const Value *a, bool *
     const char *failure;
     switch (operation) {
     case NATIVE_GEOMETRY_POINT_RECT:
-        *result = point_in_rect(a[0].as.vec2, a[1].as.rect);
+        *result = geometry_point_in_rect(a[0].as.vec2, a[1].as.rect);
         return NULL;
     case NATIVE_GEOMETRY_POINT_CIRCLE: {
         double radius;
@@ -180,7 +188,7 @@ const char *geometry_test(NativeId operation, Heap *heap, const Value *a, bool *
         return failure;
     }
     case NATIVE_GEOMETRY_RECT_RECT:
-        *result = rects_intersect(a[0].as.rect, a[1].as.rect);
+        *result = geometry_rects_intersect(a[0].as.rect, a[1].as.rect);
         return NULL;
     case NATIVE_GEOMETRY_CIRCLE_CIRCLE: {
         double first, second;

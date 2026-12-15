@@ -1153,6 +1153,25 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
     }
     const Node *source = member ? node->as.member.object : node->as.index.object;
     Span index_span = member ? node->as.member.name_span : node->as.index.index->span;
+    if (member && source->kind == AST_NAME && text_equal(source->as.text, natives[NATIVE_COLOR].name) &&
+        text_equal(node->as.member.name, natives[NATIVE_COLOR_FROM_HSV].name)) {
+        Binding binding;
+        if (!resolve_binding(c, source, &binding, false)) {
+            return expression_type(TYPE_INFER);
+        }
+        if (binding.slot == NO_INDEX && binding.callable == NATIVE_COLOR) {
+            if (c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
+                .source = &c->fn->module->source, .span = index_span, .name = node->as.member.name, .type = TYPE_FN,
+                .kind = SEMANTIC_FUNCTION, .callable = NATIVE_COLOR_FROM_HSV, .native = true})) {
+                return expression_type(TYPE_INFER);
+            }
+            instruction(c, node->span, OP_NATIVE, dst, NATIVE_COLOR_FROM_HSV, 0);
+            Expr result = expression_type(TYPE_FN);
+            result.native = true;
+            result.callable = NATIVE_COLOR_FROM_HSV;
+            return result;
+        }
+    }
     uint32_t mark = c->next_reg;
     Expr object = compile_expression(c, source, dst);
     Type base = type_base(object.type);
@@ -1189,7 +1208,8 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
             return expression_type(TYPE_INFER);
         }
         instruction(c, node->span, OP_METHOD, dst, dst, index);
-        if (base == TYPE_STRING || base == TYPE_ARRAY || (base != TYPE_ANY && method == NATIVE_ENUM_NAME)) {
+        if (base == TYPE_STRING || base == TYPE_ARRAY || game_value_type(base) ||
+            (base != TYPE_ANY && method == NATIVE_ENUM_NAME)) {
             Expr result = expression_type(TYPE_FN);
             result.native = true;
             result.callable = method;

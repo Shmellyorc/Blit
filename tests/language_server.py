@@ -203,15 +203,17 @@ print(outer())
         "export location := vec2(2, 3)\nprivate_location := vec2(1, 2)\n"
         "export fn area() -> rect\n    return rect(1, 2, 3, 4)\nend\n",
         encoding="utf-8")
-    vector_fields = {"x", "y", "length", "normalized", "angle", "dot", "rotated"}
+    vector_fields = {"x", "y", "length", "normalized", "angle", "dot", "rotated", "length_squared",
+                     "distance", "distance_squared", "direction_to", "angle_to", "lerp", "move_toward", "cross", "reflect"}
     cases = [
         ("player := vec2(240, 135)\nplayer.\n", "player.", vector_fields),
         ("player : vec2 = vec2(2, 3)\nprint(player.y)\n", "player.y", {"y"}),
         ("hero := rect(1, 2, 3, 4)\nhero.\n", "hero.",
-         {"x", "y", "width", "height", "position", "size"}),
+         {"x", "y", "width", "height", "position", "size", "center", "contains", "intersects", "intersection", "merge", "grow"}),
         ("hero := rect(1, 2, 3, 4)\nhero.position.\n", "hero.position.", vector_fields),
         ("vec2(3, 4).normalized().\n", "normalized().", vector_fields),
-        ("tint : color = #123456\ntint.\n", "tint.", {"r", "g", "b", "a"}),
+        ("tint : color = #123456\ntint.\n", "tint.", {"r", "g", "b", "a", "lerp", "to_hsv", "lighten", "darken"}),
+        ("color.\n", "color.", {"from_hsv"}),
         ("import date\nnow := date.create(2026, 1, 2)\nnow.\n", "now.",
          {"year", "month", "day", "hour", "minute", "second", "offset_seconds", "timestamp"}),
         ("import time\nclock := time.timer(1)\nclock.\n", "clock.",

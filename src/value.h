@@ -14,6 +14,8 @@ typedef enum {
     VALUE_UI_NODE, VALUE_SCENE, VALUE_NET_HOST, VALUE_NET_PEER, VALUE_SOCKET, VALUE_HTTP_REQUEST, VALUE_WEBSOCKET,
     VALUE_TILE_COLLISION, VALUE_TILE_WORLD, VALUE_ROOM_STREAM, VALUE_TILE_ROOM,
     VALUE_UI_THEME, VALUE_STRING_METHOD, VALUE_ENUM_METHOD,
+    VALUE_RECT_CENTER_METHOD, VALUE_RECT_CONTAINS_METHOD, VALUE_RECT_INTERSECTS_METHOD,
+    VALUE_RECT_INTERSECTION_METHOD, VALUE_RECT_MERGE_METHOD, VALUE_RECT_GROW_METHOD, VALUE_COLOR_METHOD,
 } ValueKind;
 
 typedef struct String String;
@@ -85,12 +87,19 @@ typedef struct {
 
 typedef enum {
     VECTOR_LENGTH, VECTOR_NORMALIZED, VECTOR_ANGLE, VECTOR_DOT, VECTOR_ROTATED,
+    VECTOR_LENGTH_SQUARED, VECTOR_DISTANCE, VECTOR_DISTANCE_SQUARED, VECTOR_DIRECTION_TO,
+    VECTOR_ANGLE_TO, VECTOR_LERP, VECTOR_MOVE_TOWARD, VECTOR_CROSS, VECTOR_REFLECT,
 } VectorMethod;
 
 typedef struct {
     Vec2 vector;
     VectorMethod method;
 } BoundVectorMethod;
+
+typedef struct {
+    uint32_t color;
+    uint32_t native;
+} BoundColorMethod;
 
 enum { VALUE_FORMAT_CAPACITY = 128 };
 
@@ -113,6 +122,7 @@ typedef struct {
         DateValue date;
         uint32_t color;
         BoundVectorMethod vector_method;
+        BoundColorMethod color_method;
         uint32_t function;
         struct { uint32_t index; uint64_t scene; } script;
         uint64_t scene;
@@ -122,6 +132,8 @@ typedef struct {
         double decimal;
     } as;
 } Value;
+
+_Static_assert(sizeof(((Value *)0)->as) == sizeof(Rect), "Value payload must remain rectangle-sized");
 
 Value value_integer(int64_t integer);
 Value value_bool(bool boolean);

@@ -177,6 +177,25 @@ An integer destination requires an integral value within its range. A binary64 d
 
 `rect(x, y, width, height)` has writable components and `position` and `size` vector views. Dimensions must be nonnegative. `color(r, g, b, a)` accepts integer channels in `0..255`, with an optional alpha defaulting to 255. `#rrggbb` and `#rrggbbaa` are equivalent hexadecimal literals. The channels `r`, `g`, `b`, and `a` are writable.
 
+| Value | Methods |
+| --- | --- |
+| `vec2` | `length_squared()`, `distance(other)`, `distance_squared(other)`, `direction_to(other)`, `angle_to(other)`, `lerp(target, amount)`, `move_toward(target, delta)`, `cross(other)`, `reflect(normal)` |
+| `rect` | `center()`, `contains(point)`, `intersects(other)`, `intersection(other)`, `merge(other)`, `grow(amount)` |
+| `color` | `lerp(target, amount)`, `to_hsv()`, `lighten(amount)`, `darken(amount)` |
+
+`direction_to` returns the unit vector toward another position. `angle_to`
+returns the signed clockwise angle from one direction vector to another,
+in degrees. Coincident positions and zero directions produce zero. Use a
+nonzero normal with `reflect`. Rectangle queries include boundary contact.
+`intersection` returns `nil` for a disjoint rectangle and can return zero
+width or height for boundary contact. `grow` expands each edge by the given
+amount. Negative amounts shrink the rectangle.
+
+`to_hsv()` returns an owned dictionary with `hue` in degrees, `saturation`
+and `value` in `0..1`, and `alpha` in `0..255`. Pass those components to
+`color.from_hsv(hue, saturation, value, alpha = 255)` to construct a color.
+`lighten` and `darken` accept an amount in `0..1` and preserve alpha.
+
 All three types copy on assignment. A member assignment on a mutable binding or collection entry updates the containing value. For example, `actor.bounds.position.x += 1` writes a new rectangle to `actor.bounds`.
 
 ### Arrays and ownership

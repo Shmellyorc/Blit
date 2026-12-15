@@ -11,9 +11,15 @@ uint32_t color_multiply(uint32_t first, uint32_t second);
 Value color_literal(Text text);
 Type game_member_type(Type type, Text name);
 NativeMember game_member_at(Type type, size_t index);
+size_t game_member_count(Type type);
+double vec2_distance(Vec2 first, Vec2 second);
 const char *game_member(Value receiver, Text name, Value *result);
 const char *game_member_set(Value receiver, Text name, Value input, Value *result);
 const char *vector_binary(TokenKind operation, Value left, Value right, Value *result);
 const char *vector_method(BoundVectorMethod method, Value argument, Value *result);
+const char *vector_method_with_args(VectorMethod method, Vec2 vector, const Value *arguments, Value *result);
+const char *rect_method(ValueKind method, Rect rect, Value argument, Value *result);
+uint32_t color_from_hsv(double hue, double saturation, double brightness, uint8_t alpha);
+Vec2 color_hue_saturation(uint32_t color, double *brightness);
 
 #endif

@@ -142,6 +142,9 @@ Type value_type(Value value)
     case VALUE_STRING: case VALUE_DYNAMIC_STRING: return TYPE_STRING;
     case VALUE_FN: case VALUE_NATIVE: case VALUE_CLOSURE: case VALUE_SIGNAL_METHOD:
     case VALUE_VECTOR_METHOD: case VALUE_OBJECT_METHOD: case VALUE_STRING_METHOD: case VALUE_ENUM_METHOD: return TYPE_FN;
+    case VALUE_RECT_CENTER_METHOD: case VALUE_RECT_CONTAINS_METHOD: case VALUE_RECT_INTERSECTS_METHOD:
+    case VALUE_RECT_INTERSECTION_METHOD: case VALUE_RECT_MERGE_METHOD: case VALUE_RECT_GROW_METHOD:
+    case VALUE_COLOR_METHOD: return TYPE_FN;
     case VALUE_ARRAY: return TYPE_ARRAY;
     case VALUE_DICT: return TYPE_DICT;
     case VALUE_ENUM: return value.as.enumeration.type;
@@ -517,9 +520,13 @@ bool value_equal(Value left, Value right)
         return left.as.enumeration.type == right.as.enumeration.type &&
                left.as.enumeration.integer == right.as.enumeration.integer;
     case VALUE_VEC2: return left.as.vec2.x == right.as.vec2.x && left.as.vec2.y == right.as.vec2.y;
-    case VALUE_RECT:
+    case VALUE_RECT: case VALUE_RECT_CENTER_METHOD: case VALUE_RECT_CONTAINS_METHOD: case VALUE_RECT_INTERSECTS_METHOD:
+    case VALUE_RECT_INTERSECTION_METHOD: case VALUE_RECT_MERGE_METHOD: case VALUE_RECT_GROW_METHOD:
         return left.as.rect.x == right.as.rect.x && left.as.rect.y == right.as.rect.y &&
                left.as.rect.width == right.as.rect.width && left.as.rect.height == right.as.rect.height;
+    case VALUE_COLOR_METHOD:
+        return left.as.color_method.native == right.as.color_method.native &&
+               left.as.color_method.color == right.as.color_method.color;
     case VALUE_COLOR: return left.as.color == right.as.color;
     case VALUE_DATE: return left.as.date.timestamp == right.as.date.timestamp;
     case VALUE_VECTOR_METHOD:
@@ -688,6 +695,9 @@ Text value_format(Value value, char buffer[VALUE_FORMAT_CAPACITY])
     case VALUE_STRING: case VALUE_DYNAMIC_STRING: return value_string_text(value);
     case VALUE_FN: case VALUE_NATIVE: case VALUE_CLOSURE: case VALUE_SIGNAL_METHOD:
     case VALUE_VECTOR_METHOD: case VALUE_OBJECT_METHOD: case VALUE_STRING_METHOD: case VALUE_ENUM_METHOD:
+    case VALUE_RECT_CENTER_METHOD: case VALUE_RECT_CONTAINS_METHOD: case VALUE_RECT_INTERSECTS_METHOD:
+    case VALUE_RECT_INTERSECTION_METHOD: case VALUE_RECT_MERGE_METHOD: case VALUE_RECT_GROW_METHOD:
+    case VALUE_COLOR_METHOD:
         return text_from_cstr("<fn>");
     case VALUE_ARRAY: return text_from_cstr("<array>");
     case VALUE_DICT: return text_from_cstr("<dict>");

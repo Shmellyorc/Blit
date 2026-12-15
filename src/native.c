@@ -61,6 +61,24 @@ static const ParameterInfo dict_contains_parameters[] = {
     {.name = TEXT("key"), .type = TYPE_ANY},
 };
 static const ParameterInfo enum_contains_parameters[] = {{.name = TEXT("value"), .type = TYPE_ANY}};
+static const ParameterInfo vector_other_parameters[] = {{.name = TEXT("other"), .type = TYPE_VEC2}};
+static const ParameterInfo vector_lerp_parameters[] = {
+    {.name = TEXT("target"), .type = TYPE_VEC2}, {.name = TEXT("amount"), .type = TYPE_FLOAT},
+};
+static const ParameterInfo vector_move_parameters[] = {
+    {.name = TEXT("target"), .type = TYPE_VEC2}, {.name = TEXT("delta"), .type = TYPE_FLOAT},
+};
+static const ParameterInfo vector_normal_parameters[] = {{.name = TEXT("normal"), .type = TYPE_VEC2}};
+static const ParameterInfo rect_point_parameters[] = {{.name = TEXT("point"), .type = TYPE_VEC2}};
+static const ParameterInfo rect_other_parameters[] = {{.name = TEXT("other"), .type = TYPE_RECT}};
+static const ParameterInfo value_amount_parameters[] = {{.name = TEXT("amount"), .type = TYPE_FLOAT}};
+static const ParameterInfo color_lerp_parameters[] = {
+    {.name = TEXT("target"), .type = TYPE_COLOR}, {.name = TEXT("amount"), .type = TYPE_FLOAT},
+};
+static const ParameterInfo color_hsv_parameters[] = {
+    {.name = TEXT("hue"), .type = TYPE_FLOAT}, {.name = TEXT("saturation"), .type = TYPE_FLOAT},
+    {.name = TEXT("value"), .type = TYPE_FLOAT}, {.name = TEXT("alpha"), .type = TYPE_BYTE},
+};
 
 static const ParameterInfo string_equals_parameters[] = {
     {.name = TEXT("other"), .type = TYPE_STRING}, {.name = TEXT("ignore_case"), .type = TYPE_BOOL},
@@ -1664,6 +1682,26 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_ENUM_NAMES] = {TEXT("names"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_ENUM_VALUES] = {TEXT("values"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_ENUM_CONTAINS] = {TEXT("contains"), enum_contains_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_VEC2_LENGTH_SQUARED] = {TEXT("length_squared"), NULL, 0, 0, TYPE_NUMBER},
+    [NATIVE_VEC2_DISTANCE] = {TEXT("distance"), vector_other_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_VEC2_DISTANCE_SQUARED] = {TEXT("distance_squared"), vector_other_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_VEC2_DIRECTION_TO] = {TEXT("direction_to"), vector_other_parameters, 1, 1, TYPE_VEC2},
+    [NATIVE_VEC2_ANGLE_TO] = {TEXT("angle_to"), vector_other_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_VEC2_LERP] = {TEXT("lerp"), vector_lerp_parameters, 2, 2, TYPE_VEC2},
+    [NATIVE_VEC2_MOVE_TOWARD] = {TEXT("move_toward"), vector_move_parameters, 2, 2, TYPE_VEC2},
+    [NATIVE_VEC2_CROSS] = {TEXT("cross"), vector_other_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_VEC2_REFLECT] = {TEXT("reflect"), vector_normal_parameters, 1, 1, TYPE_VEC2},
+    [NATIVE_RECT_CENTER] = {TEXT("center"), NULL, 0, 0, TYPE_VEC2},
+    [NATIVE_RECT_CONTAINS] = {TEXT("contains"), rect_point_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_RECT_INTERSECTS] = {TEXT("intersects"), rect_other_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_RECT_INTERSECTION] = {TEXT("intersection"), rect_other_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_RECT_MERGE] = {TEXT("merge"), rect_other_parameters, 1, 1, TYPE_RECT},
+    [NATIVE_RECT_GROW] = {TEXT("grow"), value_amount_parameters, 1, 1, TYPE_RECT},
+    [NATIVE_COLOR_LERP] = {TEXT("lerp"), color_lerp_parameters, 2, 2, TYPE_COLOR},
+    [NATIVE_COLOR_TO_HSV] = {TEXT("to_hsv"), NULL, 0, 0, TYPE_DICT},
+    [NATIVE_COLOR_LIGHTEN] = {TEXT("lighten"), value_amount_parameters, 1, 1, TYPE_COLOR},
+    [NATIVE_COLOR_DARKEN] = {TEXT("darken"), value_amount_parameters, 1, 1, TYPE_COLOR},
+    [NATIVE_COLOR_FROM_HSV] = {TEXT("from_hsv"), color_hsv_parameters, 3, 4, TYPE_COLOR},
     [NATIVE_STRING_EQUALS] = {TEXT("equals"), string_equals_parameters, 1, 2, TYPE_BOOL},
     [NATIVE_TEXT_UPPER] = {TEXT("upper"), text_case_parameters, 1, 1, TYPE_STRING},
     [NATIVE_TEXT_LOWER] = {TEXT("lower"), text_case_parameters, 1, 1, TYPE_STRING},
@@ -2787,11 +2825,21 @@ static const struct { Type receiver; NativeId first, last; } method_ranges[] = {
     {TYPE_DICT, NATIVE_DICT_KEYS, NATIVE_DICT_CONTAINS},
     {TYPE_ARRAY, NATIVE_ARRAY_REVERSE, NATIVE_ARRAY_SORT},
     {TYPE_ENUM, NATIVE_ENUM_NAME, NATIVE_ENUM_NAME},
+    {TYPE_VEC2, NATIVE_VEC2_LENGTH_SQUARED, NATIVE_VEC2_REFLECT},
+    {TYPE_RECT, NATIVE_RECT_CENTER, NATIVE_RECT_GROW},
+    {TYPE_COLOR, NATIVE_COLOR_LERP, NATIVE_COLOR_DARKEN},
 };
 
 NativeMember native_member_at(Type type, size_t index)
 {
     Type base = native_enum(type) ? TYPE_ENUM : type_base(type);
+    if (game_value_type(base)) {
+        size_t count = game_member_count(base);
+        if (index < count) {
+            return game_member_at(base, index);
+        }
+        index -= count;
+    }
     for (size_t i = 0; i < sizeof method_ranges / sizeof *method_ranges; ++i) {
         if (base == method_ranges[i].receiver &&
             index <= (size_t)(method_ranges[i].last - method_ranges[i].first)) {
@@ -2816,7 +2864,7 @@ NativeMember native_member_at(Type type, size_t index)
             return (NativeMember){method->name, TYPE_FN, method->result};
         }
         return (NativeMember){0};
-    default: return game_member_at(type_base(type), index);
+    default: return (NativeMember){0};
     }
 }
 

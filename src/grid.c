@@ -240,7 +240,7 @@ const char *grid_query(NativeId operation, const Value *args, Value *result)
             return "grid distance requires whole-number cells within range";
         }
         double x = fabs(cell.x - other.x), y = fabs(cell.y - other.y);
-        *result = operation == NATIVE_GRID_EUCLIDEAN ? (Value){VALUE_FLOAT, {.decimal = hypot(x, y)}} :
+        *result = operation == NATIVE_GRID_EUCLIDEAN ? (Value){VALUE_FLOAT, {.decimal = vec2_distance(cell, other)}} :
             value_integer(operation == NATIVE_GRID_MANHATTAN ? (int64_t)x + (int64_t)y : (int64_t)fmax(x, y));
         return NULL;
     }

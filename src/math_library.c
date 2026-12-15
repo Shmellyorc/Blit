@@ -12,7 +12,7 @@ static bool greater(Value left, Value right)
     return result.as.boolean;
 }
 
-static double lerp(double start, double end, double amount)
+double math_lerp(double start, double end, double amount)
 {
     if (start == end || amount == 0.0) {
         return start;
@@ -84,7 +84,7 @@ const char *math_apply(NativeId operation, const Value *arguments, Value *result
     }
     double value;
     switch (operation) {
-    case NATIVE_MATH_LERP: value = lerp(a[0], a[1], a[2]); break;
+    case NATIVE_MATH_LERP: value = math_lerp(a[0], a[1], a[2]); break;
     case NATIVE_MATH_MOVE_TOWARD:
         if (a[2] < 0.0) {
             return "move_toward requires a nonnegative delta";
@@ -115,7 +115,7 @@ const char *math_apply(NativeId operation, const Value *arguments, Value *result
         if (width == 0.0 || !isfinite(width)) {
             return "remap requires distinct source bounds with a finite interval";
         }
-        value = lerp(a[3], a[4], (a[0] - a[1]) / width);
+        value = math_lerp(a[3], a[4], (a[0] - a[1]) / width);
         break;
     }
     case NATIVE_MATH_SNAP:
