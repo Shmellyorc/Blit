@@ -1,7 +1,48 @@
+import net
 import socket
 import tcp
 import time
 import udp
+
+fn reject_transport_copy(collection : any)
+    try
+        duplicate := copy(collection, deep = true)
+        free(duplicate)
+        assert(false, "deep copy accepted an owned transport")
+    catch message
+        assert(message == "cannot deep copy a collection that owns this native resource")
+    end
+end
+
+fn verify_transport_ownership()
+    roots := { members := [udp.bind(0, "127.0.0.1")] }
+    members := roots.members
+    original := members[0]
+    endpoint := socket.local_address(original)
+    port := endpoint.port
+    free(endpoint)
+    reject_transport_copy(roots)
+    shallow := copy(members)
+    assert(shallow[0] == original)
+    free(shallow)
+    detached := remove(members, 0)
+    assert(detached == original and count(members) == 0)
+    free(roots)
+    references := []
+    add(references, detached, false)
+    copied := copy(references, deep = true)
+    assert(copied[0] == detached)
+    free(copied)
+    free(references)
+    current := socket.local_address(detached)
+    assert(current.port == port)
+    free(current)
+    free(detached)
+
+    hosts := [net.client()]
+    reject_transport_copy(hosts)
+    free(hosts)
+end
 
 fn tcp_roundtrip(address : string)
     listener := tcp.listen(0, address)
@@ -101,6 +142,7 @@ fn udp_roundtrip(address : string)
     free(receiver)
 end
 
+verify_transport_ownership()
 await tcp_roundtrip("127.0.0.1")
 await udp_roundtrip("127.0.0.1")
 await tcp_roundtrip("::1")

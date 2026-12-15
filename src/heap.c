@@ -123,7 +123,8 @@ const char *heap_status_message(HeapStatus status)
     case HEAP_NOT_DICT: return "expected a dictionary";
     case HEAP_KEY_TYPE: return "key does not satisfy the dictionary key type";
     case HEAP_FIXED_FIELDS: return "cannot change the fields of a named dictionary";
-    case HEAP_UNCOPYABLE_RESOURCE: return "cannot deep copy a collection that owns an open file";
+    case HEAP_UNCOPYABLE_RESOURCE: return "cannot deep copy a collection that owns this native resource";
+    case HEAP_UNCOPYABLE_FILE: return "cannot deep copy a collection that owns an open file";
     case HEAP_UNCOPYABLE_TWEEN: return "cannot deep copy a collection that owns a tween";
     case HEAP_UNCOPYABLE_TILEMAP: return "cannot deep copy a collection that owns a tilemap";
     case HEAP_UNCOPYABLE_TILE_COLLISION: return "cannot deep copy a collection that owns tile collision";
@@ -2537,7 +2538,7 @@ static HeapStatus clone_storage(Heap *heap, ObjectHandle handle, uint64_t frame,
         return heap_make_generator(heap, source->generator, frame, site, result);
     }
     if (source->kind == VALUE_FILE) {
-        return HEAP_UNCOPYABLE_RESOURCE;
+        return HEAP_UNCOPYABLE_FILE;
     }
     if (source->kind == VALUE_ARCHIVE) {
         return HEAP_UNCOPYABLE_ARCHIVE;
@@ -2642,6 +2643,9 @@ static HeapStatus clone_storage(Heap *heap, ObjectHandle handle, uint64_t frame,
             image_destroy(copy);
         }
         return status;
+    }
+    if (source->kind != VALUE_DICT && source->kind != VALUE_ARRAY) {
+        return HEAP_UNCOPYABLE_RESOURCE;
     }
     bool dict = source->kind == VALUE_DICT;
     const Array original = source->array;

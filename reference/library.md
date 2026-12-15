@@ -1819,7 +1819,7 @@ Core functions are available without an import.
 | `remove(collection : array, value = target)` | Removes a matching value. Returns nil when no match exists. |
 | `remove(dictionary, key)` | Removes a dictionary entry by key. Returns nil if the key is absent. |
 | `find(collection, value)` | Returns the first matching array index or dictionary key, or nil when no entry matches. |
-| `copy(collection, deep : bool)` | Returns an owned copy. Defaults to a shallow copy. |
+| `copy(collection, deep : bool)` | Returns an owned copy. Defaults to a shallow copy. Deep copies clone owned descendants that support copying and reject owned handles such as sockets and network hosts that have no copy operation. Borrowed entries remain borrows. |
 | `type(value) -> string` | Returns the type name, including array element types, typed dictionary parameters and enum names. Numeric values report `number`. |
 | `create(kind : string, size : number)` | Creates an owned collection. The optional size defaults to zero. |
 | `convert(value, to : string)` | Explicitly converts a supported scalar value to the named type. |
