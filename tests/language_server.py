@@ -732,6 +732,17 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 7, "room.", True))
     assert {item["label"] for item in choices} == {"data", "index", "map"}, choices
 
+    edits = ('import tilemap\nmap := tilemap.create(128, 128, 8, 8)\n'
+             'tilemap.fill(map, rect(0, 0, 16, 16), 0)\n'
+             'dirty := tilemap.dirty_region(map, reset = true)\n')
+    assert replace(edits, version + 92) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, edits, 2, "rect("))
+    assert "region : rect" in hints["signatures"][0]["label"], hints
+    unfinished = edits + "tilemap.move_\n"
+    replace(unfinished, version + 93)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 4, "tilemap.move_", True))
+    assert [item["label"] for item in choices] == ["move_layer"], choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

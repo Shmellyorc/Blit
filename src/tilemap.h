@@ -134,6 +134,8 @@ uint32_t tilemap_tile_for_gid(const TileTilesetInfo *set, uint32_t gid);
 bool tilemap_in_bounds(const Tilemap *map, int64_t x, int64_t y);
 size_t tilemap_layer_count(const Tilemap *map);
 int64_t tilemap_layer_index(const Tilemap *map, Text name);
+uint64_t tilemap_layer_id(const Tilemap *map, int64_t layer);
+int64_t tilemap_layer_from_id(const Tilemap *map, uint64_t id);
 size_t tilemap_tile_count(const Tilemap *map);
 void tilemap_set_origin(Tilemap *map, Vec2 origin);
 void tilemap_set_orthogonal_order(Tilemap *map, bool leftward, bool upward);
@@ -142,6 +144,8 @@ const char *tilemap_get_layer(const Tilemap *map, int64_t layer, TileLayerInfo *
 const TileLayerSource *tilemap_layer_source(const Tilemap *map, int64_t layer);
 const char *tilemap_set_layer_source(Tilemap *map, int64_t layer, TileLayerSource source);
 const char *tilemap_set_layer(Tilemap *map, int64_t layer, TileLayerInfo info);
+const char *tilemap_remove_layer(Tilemap *map, int64_t layer);
+const char *tilemap_move_layer(Tilemap *map, int64_t layer, int64_t position);
 void tilemap_set_layer_tint(Tilemap *map, int64_t layer, uint32_t tint);
 const char *tilemap_set_layer_image(Tilemap *map, int64_t layer, const Image *image, bool repeat_x, bool repeat_y);
 const char *tilemap_add_tileset(Tilemap *map, const Image *sheet, TilesetLayout layout, int64_t *first);
@@ -149,6 +153,11 @@ const char *tilemap_add_tileset_count(Tilemap *map, const Image *sheet, TilesetL
                                       size_t requested, int64_t *first);
 const char *tilemap_add_tile(Tilemap *map, const Image *image, Vec2 offset, bool solid, int64_t *id);
 const char *tilemap_set_cell(Tilemap *map, int64_t layer, int64_t x, int64_t y, uint32_t cell);
+const char *tilemap_fill(Tilemap *map, int64_t layer, Rect area, uint32_t cell);
+const char *tilemap_clear(Tilemap *map, int64_t layer, const Rect *area);
+const char *tilemap_resize(Tilemap *map, int64_t width, int64_t height);
+const char *tilemap_dirty_region(Tilemap *map, int64_t layer, bool reset, Rect *result);
+void tilemap_reset_dirty(Tilemap *map);
 const char *tilemap_insert_visual_cell(Tilemap *map, int64_t layer, int64_t x, int64_t y, uint32_t cell,
                                        TilePlacement placement);
 const char *tilemap_get_cell(const Tilemap *map, int64_t layer, int64_t x, int64_t y, uint32_t *cell);

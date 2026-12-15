@@ -666,6 +666,7 @@ const char *tile_import_ldtk(TileImport *io, const char *path, Value root, Text 
     if (failure) {
         tilemap_destroy(context.map);
     } else {
+        tilemap_reset_dirty(context.map);
         *result = context.map;
     }
     return failure;

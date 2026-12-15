@@ -935,6 +935,23 @@ static const ParameterInfo tilemap_get_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("x", TYPE_INT), GAME_PARAMETER("y", TYPE_INT),
     GAME_PARAMETER("layer", TYPE_ANY),
 };
+static const ParameterInfo tilemap_fill_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("region", TYPE_RECT), GAME_PARAMETER("tile", TYPE_INT),
+    GAME_PARAMETER("layer", TYPE_ANY), GAME_PARAMETER("flip_x", TYPE_BOOL), GAME_PARAMETER("flip_y", TYPE_BOOL),
+    GAME_PARAMETER("rotation", TYPE_INT),
+};
+static const ParameterInfo tilemap_clear_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("layer", TYPE_ANY), GAME_PARAMETER("region", TYPE_ANY),
+};
+static const ParameterInfo tilemap_resize_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT),
+};
+static const ParameterInfo tilemap_move_layer_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("layer", TYPE_ANY), GAME_PARAMETER("position", TYPE_INT),
+};
+static const ParameterInfo tilemap_dirty_region_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("layer", TYPE_ANY), GAME_PARAMETER("reset", TYPE_BOOL),
+};
 static const ParameterInfo tilemap_to_world_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("tile", TYPE_VEC2), GAME_PARAMETER("center", TYPE_BOOL),
 };
@@ -1775,6 +1792,12 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_LOADED_ROOMS] = {TEXT("loaded_rooms"), tilemap_stream_parameters, 1, 1, TYPE_ARRAY},
     [NATIVE_TILEMAP_LOAD_ADJACENT] = {TEXT("load_adjacent"), tilemap_room_parameters, 1, 2, TYPE_ARRAY},
     [NATIVE_TILEMAP_UNLOAD_ROOM] = {TEXT("unload_room"), tilemap_room_parameters, 1, 2, TYPE_BOOL},
+    [NATIVE_TILEMAP_FILL] = {TEXT("fill"), tilemap_fill_parameters, 3, 7, TYPE_VOID},
+    [NATIVE_TILEMAP_CLEAR] = {TEXT("clear"), tilemap_clear_parameters, 1, 3, TYPE_VOID},
+    [NATIVE_TILEMAP_RESIZE] = {TEXT("resize"), tilemap_resize_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_TILEMAP_REMOVE_LAYER] = {TEXT("remove_layer"), tilemap_layer_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_TILEMAP_MOVE_LAYER] = {TEXT("move_layer"), tilemap_move_layer_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_TILEMAP_DIRTY_REGION] = {TEXT("dirty_region"), tilemap_dirty_region_parameters, 1, 3, TYPE_ANY},
     [NATIVE_TILEMAP_INSTANTIATE] = {TEXT("instantiate"), tilemap_instantiate_parameters, 2, 2, TYPE_ANY},
     [NATIVE_PATHFINDING_GRID] = {TEXT("grid"), path_grid_create_parameters, 2, 4, TYPE_PATH_GRID},
     [NATIVE_PATHFINDING_SIZE] = {TEXT("size"), path_grid_parameters, 1, 1, TYPE_VEC2},

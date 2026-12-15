@@ -1,0 +1,143 @@
+import image
+import pathfinding
+import physics
+import tilemap
+
+sheet := image.create(8, 4, #ffffff)
+map := tilemap.create(100, 96, 4, 4)
+first := tilemap.add_tileset(map, sheet)
+extra := tilemap.add_layer(map, "Overlay")
+assert(extra == 1 and tilemap.dirty_region(map) == nil)
+
+tilemap.set(map, 1, 1, first)
+tilemap.set(map, 98, 8, first)
+tilemap.set(map, 98, 36, first)
+tilemap.set(map, 1, 69, first)
+tilemap.fill(map, rect(31, 24, 36, 45), first + 1, flip_x = true, rotation = 90)
+for y in 96 then
+    for x in 100 then
+        expected := 0
+        if x >= 31 and x < 67 and y >= 24 and y < 69 then
+            expected = first + 1
+        end
+        if (x == 1 and (y == 1 or y == 69)) or (x == 98 and (y == 8 or y == 36)) then
+            expected = first
+        end
+        assert(tilemap.get(map, x, y) == expected)
+    end
+end
+flags := tilemap.cell(map, 32, 32)
+assert(flags.diagonal and flags.flip_x and flags.flip_y)
+free(flags)
+assert(tilemap.dirty_region(map, reset = true) == rect(1, 1, 98, 69))
+tilemap.fill(map, rect(31, 24, 36, 45), first + 1, flip_x = true, rotation = 90)
+assert(tilemap.dirty_region(map) == nil)
+tilemap.clear(map, region = rect(32, 0, 32, 96))
+assert(tilemap.dirty_region(map, reset = true) == rect(32, 0, 32, 96))
+assert(tilemap.get(map, 31, 32) == first + 1 and tilemap.get(map, 32, 32) == 0)
+assert(tilemap.get(map, 63, 64) == 0 and tilemap.get(map, 64, 64) == first + 1)
+assert(tilemap.get(map, 98, 8) == first and tilemap.get(map, 98, 36) == first)
+assert(tilemap.get(map, 1, 69) == first)
+
+try
+    tilemap.fill(map, rect(99, 90, 2, 2), first)
+    assert(false)
+catch message
+    assert(message == "tilemap.fill: tilemap edit needs a positive integral rectangle inside the map")
+end
+try
+    tilemap.clear(map, layer = nil, region = rect(0.5, 0, 2, 2))
+    assert(false)
+catch message
+    assert(message == "tilemap.clear: tilemap edit needs a positive integral rectangle inside the map")
+end
+try
+    tilemap.fill(map, rect(1, 1, 1, 1), 999)
+    assert(false)
+catch message
+    assert(message == "tilemap.fill: invalid tile identifier or cell flags")
+end
+assert(tilemap.get(map, 1, 1) == first and tilemap.dirty_region(map) == nil)
+
+tilemap.fill(map, rect(0, 0, 40, 40), first, "Overlay")
+tilemap.move_layer(map, "Overlay", 0)
+assert(tilemap.layer_index(map, "Ground") == 1)
+assert(tilemap.get(map, 32, 32) == first and tilemap.get(map, 32, 32, "Ground") == 0)
+assert(tilemap.dirty_region(map, 0, reset = true) == rect(0, 0, 40, 40))
+tilemap.resize(map, 35, 33)
+assert(tilemap.size(map) == vec2(35, 33) and tilemap.pixel_size(map) == vec2(140, 132))
+info := tilemap.layer_info(map, "Ground")
+assert(info.size == vec2(35, 33))
+free(info)
+assert(tilemap.get(map, 34, 32, "Overlay") == first and not tilemap.in_bounds(map, 35, 33))
+tilemap.resize(map, 100, 96)
+assert(tilemap.get(map, 35, 32, "Overlay") == 0 and tilemap.get(map, 0, 33, "Overlay") == 0)
+assert(tilemap.get(map, 98, 36, "Ground") == 0 and tilemap.get(map, 31, 32, "Ground") == first + 1)
+tilemap.clear(map, layer = "Overlay")
+assert(tilemap.get(map, 0, 0, "Overlay") == 0 and tilemap.get(map, 1, 1, "Ground") == first)
+tilemap.remove_layer(map, "Overlay")
+assert(tilemap.layer_index(map, "Overlay") == nil and tilemap.layer_index(map, "Ground") == 0)
+free(map)
+
+map = tilemap.create(0, 0, 4, 4)
+first = tilemap.add_tileset(map, sheet)
+tilemap.fill(map, rect(-33, -34, 66, 68), first)
+tilemap.set(map, -1048576, 1048575, first + 1)
+tilemap.set(map, 1048575, 1048575, first + 1)
+tilemap.clear(map, region = rect(-32, -32, 64, 64))
+assert(tilemap.get(map, -33, -32) == first and tilemap.get(map, -32, -32) == 0)
+assert(tilemap.get(map, 31, 31) == 0 and tilemap.get(map, 32, 31) == first)
+assert(tilemap.get(map, 1048575, 1048575) == first + 1)
+try
+    tilemap.fill(map, rect(-1048576, -1048576, 2097152, 2097152), first)
+    assert(false)
+catch message
+    assert(message == "tilemap.fill: tilemap chunk capacity exceeded")
+end
+try
+    tilemap.resize(map, 128, 128)
+    assert(false)
+catch message
+    assert(message == "tilemap.resize: tilemap resize requires a finite map and positive supported dimensions")
+end
+assert(tilemap.get(map, -1048576, 1048575) == first + 1 and tilemap.get(map, -32, -32) == 0)
+tilemap.clear(map, layer = nil, region = rect(-1048576, -1048576, 2097152, 2097152))
+assert(tilemap.get(map, -1048576, 1048575) == 0 and tilemap.get(map, 1048575, 1048575) == 0)
+free(map)
+
+map = tilemap.create(96, 64, 4, 4)
+first = tilemap.add_tileset(map, sheet)
+free(sheet)
+tilemap.set_collision(map, first)
+tilemap.fill(map, rect(0, 2, 80, 1), first)
+tilemap.add_layer(map, "Foreground")
+physics_world := physics.world(automatic = false)
+ground := tilemap.build_collision(map, "Ground", physics_world)
+rules := [{ layer := "Ground", block := tilemap.navigation_block.SOLID }]
+nav := tilemap.build_navigation(map, rules)
+tilemap.dirty_region(map, "Ground", reset = true)
+
+tilemap.move_layer(map, "Ground", 1)
+tilemap.clear(map, "Ground", rect(3, 2, 3, 1))
+dirty : rect = tilemap.dirty_region(map, "Ground", reset = true)
+tilemap.update_navigation(nav, map, rules, region = dirty)
+tilemap.update_collision(ground, cell = dirty.position)
+assert(not pathfinding.blocked(nav, vec2(4, 2)) and pathfinding.blocked(nav, vec2(6, 2)))
+assert(physics.raycast(vec2(17, 0), vec2(17, 20), physics_world) == nil)
+hit := physics.raycast(vec2(25, 0), vec2(25, 20), physics_world)
+assert(hit != nil)
+free(hit)
+tilemap.resize(map, 32, 32)
+tilemap.update_collision(ground)
+assert(physics.raycast(vec2(160, 0), vec2(160, 20), physics_world) == nil)
+tilemap.remove_layer(map, "Ground")
+tilemap.add_layer(map, "Ground")
+tilemap.fill(map, rect(0, 2, 10, 1), first, "Ground")
+tilemap.update_collision(ground)
+assert(physics.raycast(vec2(25, 0), vec2(25, 20), physics_world) == nil)
+free(nav)
+free(rules)
+free(ground)
+free(physics_world)
+free(map)
+print("tilemap edits verified")

@@ -28,7 +28,7 @@ typedef struct {
 
 struct TileCollision {
     Value map, world;
-    int64_t layer;
+    uint64_t layer_id;
     Vec2 position;
     Surface defaults;
     bool values[256];
@@ -46,6 +46,7 @@ typedef struct {
     const TileCollision *collision;
     Tilemap *map;
     PhysicsWorld *world;
+    int64_t layer_index;
     Surface layer;
     Vec2 offset;
     Vec2 tile_size;
@@ -105,15 +106,19 @@ static const char *build_context(TileImport *io, const TileCollision *collision,
     if (status != HEAP_OK) {
         return heap_error(status);
     }
+    build->layer_index = tilemap_layer_from_id(build->map, collision->layer_id);
+    if (build->layer_index < 0) {
+        return NULL;
+    }
     TileLayerInfo info;
-    const char *failure = tilemap_get_layer(build->map, collision->layer, &info);
+    const char *failure = tilemap_get_layer(build->map, build->layer_index, &info);
     if (failure) {
         return failure;
     }
     build->offset = plus(info.offset, collision->position);
     build->tile_size = tilemap_tile_size(build->map);
     Text source;
-    failure = tilemap_properties(build->map, collision->layer, 0, &source);
+    failure = tilemap_properties(build->map, build->layer_index, 0, &source);
     if (failure) {
         return failure;
     }
@@ -167,7 +172,7 @@ static const char *tile_material(CollisionBuild *build, uint32_t cell, const Til
         return failure;
     }
     int64_t grid_value = 0;
-    const TileLayerSource *layer = tilemap_layer_source(build->map, build->collision->layer);
+    const TileLayerSource *layer = tilemap_layer_source(build->map, build->layer_index);
     bool int_grid = layer->kind == TILE_LAYER_INT_GRID;
     bool valid = read_surface(io, properties, &surface) &&
         (!int_grid || tile_json_int(io, properties, "value", 0, 0, 255, &grid_value));
@@ -551,15 +556,14 @@ static const char *append_body(TileImport *io, Value group, Value body)
 
 static const char *build_objects(CollisionBuild *build, Value group)
 {
-    const TileCollision *collision = build->collision;
-    const TileLayerSource *layer = tilemap_layer_source(build->map, collision->layer);
-    if (tilemap_level_info(build->map)->format != TILE_IMPORT_TILED || layer->kind != TILE_LAYER_ENTITIES ||
+    const TileLayerSource *layer = tilemap_layer_source(build->map, build->layer_index);
+    if (!layer || tilemap_level_info(build->map)->format != TILE_IMPORT_TILED || layer->kind != TILE_LAYER_ENTITIES ||
         !build->layer.enabled) {
         return NULL;
     }
     TileImport *io = build->io;
     Value objects;
-    const char *failure = tile_import_entities(io, build->map, collision->layer, false, &objects);
+    const char *failure = tile_import_entities(io, build->map, build->layer_index, false, &objects);
     if (failure) {
         return failure;
     }
@@ -579,7 +583,7 @@ static const char *build_objects(CollisionBuild *build, Value group)
 static const char *build_collision(CollisionBuild *build, CollisionLayout *layout, Value *bodies)
 {
     TileImport *io = build->io;
-    size_t count = tilemap_chunk_count(build->map, build->collision->layer);
+    size_t count = tilemap_chunk_count(build->map, build->layer_index);
     const char *failure = heap_error(heap_make_array(io->heap, TYPE_PHYSICS_BODY, 0, io->frame, io->site, bodies));
     if (failure) {
         return failure;
@@ -591,7 +595,7 @@ static const char *build_collision(CollisionBuild *build, CollisionLayout *layou
     }
     failure = heap_error(heap_array_reserve(io->heap, *bodies, count));
     for (size_t i = 0; i < count && !failure; ++i) {
-        TileChunkView chunk = tilemap_chunk_at(build->map, build->collision->layer, i);
+        TileChunkView chunk = tilemap_chunk_at(build->map, build->layer_index, i);
         Value body;
         failure = build_chunk(build, chunk, &body);
         if (!failure && body.kind != VALUE_NIL) {
@@ -610,16 +614,19 @@ static const char *build_collision(CollisionBuild *build, CollisionLayout *layou
     return failure;
 }
 
-const char *tile_collision_create(TileImport *io, Value map, Value world, int64_t layer,
+const char *tile_collision_create(TileImport *io, Value map, Value world, uint64_t layer_id,
                                   Vec2 position, Value material, Value values, Value *result)
 {
+    if (!layer_id) {
+        return "tilemap layer does not exist";
+    }
     TileCollision *collision = calloc(1, sizeof *collision);
     if (!collision) {
         return "out of memory creating tile collision";
     }
     collision->map = heap_borrow(map);
     collision->world = heap_borrow(world);
-    collision->layer = layer;
+    collision->layer_id = layer_id;
     collision->position = position;
     collision->defaults = (Surface){.layer = 1, .mask = -1, .friction = 0.6, .enabled = true};
     if (!(fabs(position.x) <= 1e9 && fabs(position.y) <= 1e9)) {
@@ -651,7 +658,8 @@ const char *tile_collision_create(TileImport *io, Value map, Value world, int64_
     }
     CollisionBuild build = {0};
     const char *failure = build_context(io, collision, &build);
-    if (!failure && values.kind != VALUE_NIL && tilemap_layer_source(build.map, layer)->kind != TILE_LAYER_INT_GRID) {
+    if (!failure && values.kind != VALUE_NIL &&
+        tilemap_layer_source(build.map, build.layer_index)->kind != TILE_LAYER_INT_GRID) {
         failure = "collision values apply only to an LDtk IntGrid layer";
     }
     Value bodies;
@@ -748,7 +756,10 @@ const char *tile_collision_update(TileImport *io, Value owner, Value cell)
     if (failure) {
         return failure;
     }
-    if (cell.kind == VALUE_NIL) {
+    if (cell.kind != VALUE_NIL && cell.kind != VALUE_VEC2) {
+        return "collision update needs a tile coordinate or nil";
+    }
+    if (cell.kind == VALUE_NIL || build.layer_index < 0) {
         CollisionLayout layout = {0};
         Value replacement;
         failure = build_collision(&build, &layout, &replacement);
@@ -764,9 +775,6 @@ const char *tile_collision_update(TileImport *io, Value owner, Value cell)
         free(layout.origins);
         return failure;
     }
-    if (cell.kind != VALUE_VEC2) {
-        return "collision update needs a tile coordinate or nil";
-    }
     Vec2 tile = cell.as.vec2;
     if (!(tile.x >= -TILEMAP_COORDINATE_LIMIT && tile.x < TILEMAP_COORDINATE_LIMIT &&
           tile.y >= -TILEMAP_COORDINATE_LIMIT && tile.y < TILEMAP_COORDINATE_LIMIT) ||
@@ -776,6 +784,6 @@ const char *tile_collision_update(TileImport *io, Value owner, Value cell)
     if (!vector_equal(build.offset, collision->layout.layer_offset)) {
         return "update the whole collision after changing the layer offset";
     }
-    TileChunkView chunk = tilemap_chunk_for_cell(build.map, collision->layer, (int)tile.x, (int)tile.y);
+    TileChunkView chunk = tilemap_chunk_for_cell(build.map, build.layer_index, (int)tile.x, (int)tile.y);
     return replace_chunk(&build, &collision->layout, bodies, chunk);
 }

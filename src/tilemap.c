@@ -19,6 +19,10 @@ typedef struct {
 } TileOverlay;
 
 typedef struct {
+    int left, top, right, bottom;
+} CellRect;
+
+typedef struct {
     int x;
     int y;
     uint32_t cells[CHUNK_AREA];
@@ -34,16 +38,19 @@ typedef struct {
 typedef struct {
     TileLayerInfo info;
     TileLayerSource source;
+    CellRect dirty;
     TileChunk **chunks;
     size_t count;
     size_t capacity;
     Text properties;
     Text data;
     Image *image;
+    uint64_t id;
     uint32_t tint;
     bool repeat_x;
     bool repeat_y;
     bool ordered;
+    bool sourced;
 } TileLayer;
 
 typedef struct {
@@ -84,6 +91,7 @@ struct Tilemap {
     size_t tile_count;
     size_t tile_capacity;
     size_t chunk_count;
+    uint64_t last_layer_id;
     TileDraw *visible;
     size_t visible_count;
     size_t visible_capacity;
@@ -163,23 +171,32 @@ static void clear_collision(TileDefinition *tile)
     tile->collision_capacity = 0;
 }
 
+static void destroy_chunk(TileChunk *chunk)
+{
+    free(chunk->placements);
+    free(chunk->overlays);
+    free(chunk);
+}
+
+static void destroy_layer(TileLayer *layer)
+{
+    for (size_t i = 0; i < layer->count; ++i) {
+        destroy_chunk(layer->chunks[i]);
+    }
+    free(layer->chunks);
+    free((char *)layer->info.name.data);
+    free((char *)layer->properties.data);
+    free((char *)layer->data.data);
+    image_destroy(layer->image);
+}
+
 void tilemap_destroy(Tilemap *map)
 {
     if (!map) {
         return;
     }
     for (size_t i = 0; i < map->layer_count; ++i) {
-        TileLayer *layer = map->layers + i;
-        for (size_t j = 0; j < layer->count; ++j) {
-            free(layer->chunks[j]->placements);
-            free(layer->chunks[j]->overlays);
-            free(layer->chunks[j]);
-        }
-        free(layer->chunks);
-        free((char *)layer->info.name.data);
-        free((char *)layer->properties.data);
-        free((char *)layer->data.data);
-        image_destroy(layer->image);
+        destroy_layer(map->layers + i);
     }
     for (size_t i = 0; i < map->tile_count; ++i) {
         TileDefinition *tile = map->tiles + i;
@@ -391,6 +408,22 @@ static TileLayer *get_layer(const Tilemap *map, int64_t layer)
     return layer >= 0 && (uint64_t)layer < map->layer_count ? map->layers + layer : NULL;
 }
 
+uint64_t tilemap_layer_id(const Tilemap *map, int64_t layer)
+{
+    const TileLayer *item = get_layer(map, layer);
+    return item ? item->id : 0;
+}
+
+int64_t tilemap_layer_from_id(const Tilemap *map, uint64_t id)
+{
+    for (size_t i = 0; i < map->layer_count; ++i) {
+        if (map->layers[i].id == id) {
+            return (int64_t)i;
+        }
+    }
+    return -1;
+}
+
 static TileDefinition *get_tile(const Tilemap *map, int64_t tile)
 {
     return tile > 0 && (uint64_t)tile <= map->tile_count ? map->tiles + tile - 1 : NULL;
@@ -406,13 +439,13 @@ const char *tilemap_add_layer(Tilemap *map, TileLayerInfo info, int64_t *layer)
     if (!info.name.length || info.name.length > 128 || memchr(info.name.data, '\0', info.name.length) || !layer_style_valid(info)) {
         return "layer needs a name of up to 128 bytes, finite offset and opacity in 0..1";
     }
-    if (map->layer_count == TILEMAP_LAYER_LIMIT ||
+    if (map->layer_count == TILEMAP_LAYER_LIMIT || map->last_layer_id == UINT64_MAX ||
         !reserve(&map->layers, &map->layer_capacity, map->layer_count + 1, sizeof *map->layers) ||
         !copy_text(info.name, &info.name)) {
         return "tilemap layer capacity exceeded";
     }
     *layer = (int64_t)map->layer_count;
-    map->layers[map->layer_count++] = (TileLayer){.info = info, .tint = UINT32_MAX,
+    map->layers[map->layer_count++] = (TileLayer){.info = info, .id = ++map->last_layer_id, .tint = UINT32_MAX,
         .source = {.definition_uid = -1, .size = tilemap_size(map), .cell_size = tilemap_tile_size(map), .parallax = {1, 1}}};
     return NULL;
 }
@@ -443,6 +476,7 @@ const char *tilemap_set_layer_source(Tilemap *map, int64_t layer, TileLayerSourc
         return "out of memory retaining layer information";
     }
     item->source = source;
+    item->sourced = true;
     return NULL;
 }
 
@@ -457,6 +491,34 @@ const char *tilemap_set_layer(Tilemap *map, int64_t layer, TileLayerInfo info)
     return NULL;
 }
 
+const char *tilemap_remove_layer(Tilemap *map, int64_t layer)
+{
+    TileLayer *item = get_layer(map, layer);
+    if (!item) {
+        return "tilemap layer does not exist";
+    }
+    map->chunk_count -= item->count;
+    destroy_layer(item);
+    --map->layer_count;
+    memmove(item, item + 1, (map->layer_count - (size_t)layer) * sizeof *item);
+    return NULL;
+}
+
+const char *tilemap_move_layer(Tilemap *map, int64_t layer, int64_t position)
+{
+    TileLayer *item = get_layer(map, layer), *target = get_layer(map, position);
+    if (!item || !target) {
+        return "tilemap layer or destination does not exist";
+    }
+    TileLayer moving = *item;
+    if (layer < position) {
+        memmove(item, item + 1, (size_t)(position - layer) * sizeof *item);
+    } else if (layer > position) {
+        memmove(target + 1, target, (size_t)(layer - position) * sizeof *item);
+    }
+    *target = moving;
+    return NULL;
+}
 void tilemap_set_layer_tint(Tilemap *map, int64_t layer, uint32_t tint)
 {
     TileLayer *item = get_layer(map, layer);
@@ -580,9 +642,84 @@ static int chunk_coordinate(int x)
     return x >= 0 ? x / CHUNK_SIDE : (x - CHUNK_SIDE + 1) / CHUNK_SIDE;
 }
 
-static size_t find_chunk(const TileLayer *layer, int x, int y)
+static bool empty_rect(CellRect rect)
 {
-    size_t begin = 0, end = layer->count;
+    return rect.right <= rect.left || rect.bottom <= rect.top;
+}
+
+static CellRect intersect_cell_rect(CellRect a, CellRect b)
+{
+    return (CellRect){a.left > b.left ? a.left : b.left, a.top > b.top ? a.top : b.top,
+                      a.right < b.right ? a.right : b.right, a.bottom < b.bottom ? a.bottom : b.bottom};
+}
+
+static CellRect chunk_rect(const TileChunk *chunk)
+{
+    int left = chunk->x * CHUNK_SIDE, top = chunk->y * CHUNK_SIDE;
+    return (CellRect){left, top, left + CHUNK_SIDE, top + CHUNK_SIDE};
+}
+
+static void mark_dirty(TileLayer *layer, CellRect rect)
+{
+    if (empty_rect(rect)) {
+        return;
+    }
+    CellRect *dirty = &layer->dirty;
+    if (empty_rect(*dirty)) {
+        *dirty = rect;
+        return;
+    }
+    if (rect.left < dirty->left) {
+        dirty->left = rect.left;
+    }
+    if (rect.top < dirty->top) {
+        dirty->top = rect.top;
+    }
+    if (rect.right > dirty->right) {
+        dirty->right = rect.right;
+    }
+    if (rect.bottom > dirty->bottom) {
+        dirty->bottom = rect.bottom;
+    }
+}
+
+static bool cell_rect(const Tilemap *map, Rect area, CellRect *rect)
+{
+    const double limit = TILEMAP_COORDINATE_LIMIT;
+    if (!(area.x >= -limit && area.x < limit && area.y >= -limit && area.y < limit &&
+          area.width > 0 && area.width <= 2 * limit && area.height > 0 && area.height <= 2 * limit) ||
+        trunc(area.x) != area.x || trunc(area.y) != area.y ||
+        trunc(area.width) != area.width || trunc(area.height) != area.height) {
+        return false;
+    }
+    *rect = (CellRect){(int)area.x, (int)area.y, (int)area.x + (int)area.width, (int)area.y + (int)area.height};
+    return tilemap_in_bounds(map, rect->left, rect->top) && tilemap_in_bounds(map, rect->right - 1, rect->bottom - 1);
+}
+
+const char *tilemap_dirty_region(Tilemap *map, int64_t layer, bool reset, Rect *result)
+{
+    TileLayer *item = get_layer(map, layer);
+    if (!item) {
+        return "tilemap layer does not exist";
+    }
+    CellRect dirty = item->dirty;
+    *result = (Rect){dirty.left, dirty.top, dirty.right - dirty.left, dirty.bottom - dirty.top};
+    if (reset) {
+        item->dirty = (CellRect){0};
+    }
+    return NULL;
+}
+
+void tilemap_reset_dirty(Tilemap *map)
+{
+    for (size_t i = 0; i < map->layer_count; ++i) {
+        map->layers[i].dirty = (CellRect){0};
+    }
+}
+
+static size_t find_chunk_from(const TileLayer *layer, size_t begin, int x, int y)
+{
+    size_t end = layer->count;
     while (begin < end) {
         size_t midway = begin + (end - begin) / 2;
         const TileChunk *chunk = layer->chunks[midway];
@@ -593,6 +730,11 @@ static size_t find_chunk(const TileLayer *layer, int x, int y)
         }
     }
     return begin;
+}
+
+static size_t find_chunk(const TileLayer *layer, int x, int y)
+{
+    return find_chunk_from(layer, 0, x, y);
 }
 
 static TileChunk *match_chunk(const TileLayer *layer, size_t index, int x, int y)
@@ -622,18 +764,26 @@ TileChunkView tilemap_chunk_for_cell(const Tilemap *map, int64_t layer, int x, i
     return (TileChunkView){cx * CHUNK_SIDE, cy * CHUNK_SIDE, chunk ? chunk->cells : NULL};
 }
 
+static TileChunk *create_chunk(int x, int y)
+{
+    TileChunk *chunk = calloc(1, sizeof *chunk);
+    if (chunk) {
+        chunk->x = x;
+        chunk->y = y;
+    }
+    return chunk;
+}
+
 static TileChunk *insert_chunk(Tilemap *map, TileLayer *layer, size_t index, int x, int y)
 {
     if (map->chunk_count == TILEMAP_CHUNK_LIMIT ||
         !reserve(&layer->chunks, &layer->capacity, layer->count + 1, sizeof *layer->chunks)) {
         return NULL;
     }
-    TileChunk *chunk = calloc(1, sizeof *chunk);
+    TileChunk *chunk = create_chunk(x, y);
     if (!chunk) {
         return NULL;
     }
-    chunk->x = x;
-    chunk->y = y;
     memmove(layer->chunks + index + 1, layer->chunks + index, (layer->count - index) * sizeof *layer->chunks);
     layer->chunks[index] = chunk;
     ++layer->count;
@@ -648,10 +798,7 @@ static size_t cell_offset(const TileChunk *chunk, int x, int y)
 
 static void erase_chunk(Tilemap *map, TileLayer *layer, size_t index)
 {
-    TileChunk *chunk = layer->chunks[index];
-    free(chunk->placements);
-    free(chunk->overlays);
-    free(chunk);
+    destroy_chunk(layer->chunks[index]);
     --layer->count;
     --map->chunk_count;
     memmove(layer->chunks + index, layer->chunks + index + 1, (layer->count - index) * sizeof *layer->chunks);
@@ -683,6 +830,7 @@ static const char *write_cell(Tilemap *map, int64_t layer_id, int64_t x, int64_t
     }
     if (chunk) {
         size_t offset = cell_offset(chunk, (int)x, (int)y);
+        bool changed = visual || (chunk->placements && chunk->placements[offset].order);
         if (id && visual && !chunk->placements) {
             chunk->placements = calloc(CHUNK_AREA, sizeof *chunk->placements);
             if (!chunk->placements) {
@@ -706,6 +854,7 @@ static const char *write_cell(Tilemap *map, int64_t layer_id, int64_t x, int64_t
                     chunk->overlays[kept++] = overlay;
                 }
             }
+            changed |= kept != chunk->overlay_count;
             chunk->overlay_count = kept;
         }
         if (chunk->placements) {
@@ -720,6 +869,9 @@ static const char *write_cell(Tilemap *map, int64_t layer_id, int64_t x, int64_t
         }
         *entry = id ? cell : 0;
         chunk->dirty |= previous != *entry;
+        if (changed || previous != *entry) {
+            mark_dirty(layer, (CellRect){(int)x, (int)y, (int)x + 1, (int)y + 1});
+        }
         if (!chunk->count) {
             erase_chunk(map, layer, index);
         }
@@ -739,6 +891,243 @@ const char *tilemap_insert_visual_cell(Tilemap *map, int64_t layer, int64_t x, i
                                        TilePlacement placement)
 {
     return write_cell(map, layer, x, y, cell, &placement);
+}
+
+static bool set_chunk_rect(TileChunk *chunk, CellRect area, uint32_t cell)
+{
+    if (empty_rect(area)) {
+        return false;
+    }
+    unsigned count = chunk->count;
+    bool changed = false;
+    for (int y = area.top; y < area.bottom; ++y) {
+        size_t offset = cell_offset(chunk, area.left, y);
+        size_t end = offset + (size_t)(area.right - area.left);
+        for (; offset < end; ++offset) {
+            uint32_t previous = chunk->cells[offset];
+            if (previous != cell) {
+                count = count - (previous != 0) + (cell != 0);
+                chunk->cells[offset] = cell;
+                changed = true;
+            }
+            if (chunk->placements && chunk->placements[offset].order) {
+                chunk->placements[offset] = (TilePlacement){0};
+                changed = true;
+            }
+        }
+    }
+    CellRect bounds = chunk_rect(chunk);
+    size_t kept = 0;
+    for (size_t i = 0; i < chunk->overlay_count; ++i) {
+        TileOverlay item = chunk->overlays[i];
+        int x = bounds.left + item.offset % CHUNK_SIDE, y = bounds.top + item.offset / CHUNK_SIDE;
+        if (x < area.left || x >= area.right || y < area.top || y >= area.bottom) {
+            chunk->overlays[kept++] = item;
+        }
+    }
+    changed |= kept != chunk->overlay_count;
+    chunk->overlay_count = kept;
+    chunk->count = (uint16_t)count;
+    chunk->dirty |= changed;
+    return changed;
+}
+
+static void edit_layer_rect(Tilemap *map, TileLayer *layer, CellRect area, uint32_t cell)
+{
+    int left = chunk_coordinate(area.left), right = chunk_coordinate(area.right - 1);
+    size_t first = find_chunk(layer, left, chunk_coordinate(area.top));
+    size_t kept = first, i = first;
+    int last = chunk_coordinate(area.bottom - 1);
+    while (i < layer->count && layer->chunks[i]->y <= last) {
+        TileChunk *chunk = layer->chunks[i];
+        if (chunk->x < left || chunk->x > right) {
+            size_t next = find_chunk_from(layer, i, left, chunk->y + (chunk->x > right));
+            if (i != kept) {
+                memmove(layer->chunks + kept, layer->chunks + i, (next - i) * sizeof *layer->chunks);
+            }
+            kept += next - i;
+            i = next;
+            continue;
+        }
+        ++i;
+        CellRect bounds = chunk_rect(chunk);
+        CellRect edit = intersect_cell_rect(bounds, area);
+        CellRect dirty = map->width ? intersect_cell_rect(edit, (CellRect){0, 0, map->width, map->height}) : edit;
+        if (!cell && edit.right - edit.left == CHUNK_SIDE && edit.bottom - edit.top == CHUNK_SIDE) {
+            chunk->count = 0;
+            mark_dirty(layer, dirty);
+        } else if (set_chunk_rect(chunk, edit, cell)) {
+            mark_dirty(layer, dirty);
+        }
+        if (chunk->count) {
+            layer->chunks[kept++] = chunk;
+        } else {
+            destroy_chunk(chunk);
+        }
+    }
+    size_t removed = i - kept;
+    if (removed) {
+        memmove(layer->chunks + kept, layer->chunks + i, (layer->count - i) * sizeof *layer->chunks);
+        layer->count -= removed;
+        map->chunk_count -= removed;
+    }
+}
+
+static const char *reserve_fill_chunks(Tilemap *map, TileLayer *layer, CellRect area)
+{
+    int left = chunk_coordinate(area.left), right = chunk_coordinate(area.right - 1);
+    int top = chunk_coordinate(area.top), bottom = chunk_coordinate(area.bottom - 1);
+    if ((uint64_t)(right - left + 1) * (uint64_t)(bottom - top + 1) > TILEMAP_CHUNK_LIMIT) {
+        return "tilemap chunk capacity exceeded";
+    }
+    struct {
+        TileChunk **data;
+        size_t count, capacity;
+    } pending = {0};
+    bool ready = true;
+    for (int y = top; ready && y <= bottom; ++y) {
+        size_t index = find_chunk(layer, left, y);
+        for (int x = left; x <= right; ++x) {
+            if (match_chunk(layer, index, x, y)) {
+                ++index;
+                continue;
+            }
+            if (map->chunk_count + pending.count == TILEMAP_CHUNK_LIMIT ||
+                !reserve(&pending.data, &pending.capacity, pending.count + 1, sizeof *pending.data)) {
+                ready = false;
+                break;
+            }
+            TileChunk *chunk = create_chunk(x, y);
+            if (!chunk) {
+                ready = false;
+                break;
+            }
+            pending.data[pending.count++] = chunk;
+        }
+    }
+    if (ready && pending.count) {
+        ready = reserve(&layer->chunks, &layer->capacity, layer->count + pending.count, sizeof *layer->chunks);
+    }
+    if (!ready) {
+        for (size_t i = 0; i < pending.count; ++i) {
+            destroy_chunk(pending.data[i]);
+        }
+        free(pending.data);
+        return "tilemap chunk capacity exceeded";
+    }
+
+    // Merge the two sorted lists before changing any cells.
+    size_t old = layer->count, fresh = pending.count;
+    layer->count += fresh;
+    map->chunk_count += fresh;
+    size_t write = layer->count;
+    while (fresh) {
+        TileChunk *a = old ? layer->chunks[old - 1] : NULL;
+        TileChunk *b = pending.data[fresh - 1];
+        if (a && (a->y > b->y || (a->y == b->y && a->x > b->x))) {
+            layer->chunks[--write] = layer->chunks[--old];
+        } else {
+            layer->chunks[--write] = pending.data[--fresh];
+        }
+    }
+    free(pending.data);
+    return NULL;
+}
+
+const char *tilemap_fill(Tilemap *map, int64_t layer, Rect area, uint32_t cell)
+{
+    TileLayer *item = get_layer(map, layer);
+    if (!item) {
+        return "tilemap layer does not exist";
+    }
+    CellRect bounds;
+    if (!cell_rect(map, area, &bounds)) {
+        return "tilemap edit needs a positive integral rectangle inside the map";
+    }
+    uint32_t id = cell & TILEMAP_CELL_ID;
+    if (id > map->tile_count || cell & UINT32_C(0x10000000)) {
+        return "invalid tile identifier or cell flags";
+    }
+    const char *failure = id ? reserve_fill_chunks(map, item, bounds) : NULL;
+    if (!failure) {
+        edit_layer_rect(map, item, bounds, id ? cell : 0);
+    }
+    return failure;
+}
+
+const char *tilemap_clear(Tilemap *map, int64_t layer, const Rect *area)
+{
+    if (layer != -1 && !get_layer(map, layer)) {
+        return "tilemap layer does not exist";
+    }
+    const int limit = TILEMAP_COORDINATE_LIMIT;
+    CellRect bounds = {-limit, -limit, limit, limit};
+    if (area && !cell_rect(map, *area, &bounds)) {
+        return "tilemap edit needs a positive integral rectangle inside the map";
+    }
+    size_t begin = layer < 0 ? 0 : (size_t)layer;
+    size_t end = layer < 0 ? map->layer_count : begin + 1;
+    for (size_t i = begin; i < end; ++i) {
+        edit_layer_rect(map, map->layers + i, bounds, 0);
+    }
+    return NULL;
+}
+
+static void clip_layer(Tilemap *map, TileLayer *layer, CellRect bounds)
+{
+    size_t kept = 0;
+    for (size_t i = 0; i < layer->count; ++i) {
+        TileChunk *chunk = layer->chunks[i];
+        CellRect source = chunk_rect(chunk);
+        CellRect retain = intersect_cell_rect(source, bounds);
+        if (empty_rect(retain)) {
+            chunk->count = 0;
+            mark_dirty(layer, source);
+        } else {
+            const CellRect outside[] = {
+                {source.left, source.top, source.right, retain.top},
+                {source.left, retain.bottom, source.right, source.bottom},
+                {source.left, retain.top, retain.left, retain.bottom},
+                {retain.right, retain.top, source.right, retain.bottom},
+            };
+            for (size_t j = 0; j < sizeof outside / sizeof *outside; ++j) {
+                if (set_chunk_rect(chunk, outside[j], 0)) {
+                    mark_dirty(layer, outside[j]);
+                }
+            }
+        }
+        if (chunk->count) {
+            layer->chunks[kept++] = chunk;
+        } else {
+            destroy_chunk(chunk);
+        }
+    }
+    map->chunk_count -= layer->count - kept;
+    layer->count = kept;
+}
+
+const char *tilemap_resize(Tilemap *map, int64_t width, int64_t height)
+{
+    if (!map->width || width <= 0 || height <= 0 ||
+        width > TILEMAP_COORDINATE_LIMIT || height > TILEMAP_COORDINATE_LIMIT) {
+        return "tilemap resize requires a finite map and positive supported dimensions";
+    }
+    if (map->width == width && map->height == height) {
+        return NULL;
+    }
+    CellRect retained = intersect_cell_rect((CellRect){0, 0, map->width, map->height},
+                                           (CellRect){0, 0, (int)width, (int)height});
+    map->width = (int)width;
+    map->height = (int)height;
+    map->level.pixel_size = tilemap_extent_pixels(width, height, map->tile_width, map->tile_height, map->projection);
+    for (size_t i = 0; i < map->layer_count; ++i) {
+        TileLayer *layer = map->layers + i;
+        clip_layer(map, layer, retained);
+        if (!layer->sourced) {
+            layer->source.size = tilemap_size(map);
+        }
+    }
+    return NULL;
 }
 
 static uint32_t layer_cell(const TileLayer *layer, int x, int y)
@@ -1194,11 +1583,13 @@ static const char *gather_cells(Tilemap *map, const TileLayer *layer, const int 
     int left = chunk_coordinate(range[0]), top = chunk_coordinate(range[1]);
     int right = chunk_coordinate(range[2]), bottom = chunk_coordinate(range[3]);
     map->visible_count = 0;
-    for (size_t i = find_chunk(layer, INT32_MIN, top); i < layer->count && layer->chunks[i]->y <= bottom; ++i) {
+    for (size_t i = find_chunk(layer, left, top); i < layer->count && layer->chunks[i]->y <= bottom;) {
         TileChunk *chunk = layer->chunks[i];
         if (chunk->x < left || chunk->x > right) {
+            i = find_chunk(layer, left, chunk->y + (chunk->x > right));
             continue;
         }
+        ++i;
         refresh_chunk(chunk);
         for (size_t j = 0; j < chunk->count; ++j) {
             int offset = chunk->occupied[j];

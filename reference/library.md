@@ -797,7 +797,8 @@ orthogonal cell's upper-left corner or an isometric cell's top vertex.
 Set `center` to get the cell center. Artwork aligns to a cell's bottom
 edge, with horizontal centering in isometric maps. Orthogonal layers draw
 rows top to bottom. Isometric layers draw back to front by increasing
-`x + y`, then increasing `x`. Layers draw in creation order.
+`x + y`, then increasing `x`. Layers draw in index order, starting with
+the earliest created layer until you change the order.
 
 | Function | Behavior |
 | --- | --- |
@@ -834,6 +835,36 @@ A missing name raises an error when used in an operation. Resolve a name
 once with `tilemap.layer_index` and reuse the index for repeated cell
 queries. Drawing, collision and properties keep their numeric `-1`
 conventions as listed above.
+
+### Editing maps
+
+Rectangle coordinates are in logical cells. Use integral coordinates and
+positive dimensions entirely inside the map. Negative coordinates work
+in sparse maps. Bulk edits use the same tile IDs, flips, and clockwise
+rotation as individual cell edits.
+
+| Function | Behavior |
+| --- | --- |
+| `tilemap.fill(map, region, tile, layer = 0, flip_x = false, flip_y = false, rotation = 0)` | Sets every cell in the rectangle. Tile zero clears the rectangle. A fill that would exceed the chunk limit leaves the map unchanged. |
+| `tilemap.clear(map, layer = 0, region = nil)` | Clears tile cells in the selected layer. Omit the region to clear the whole layer. Pass `layer = nil` to clear cells across every layer. Image layers, entity records, and layer settings are kept. |
+| `tilemap.resize(map, width, height)` | Changes a finite map's logical and pixel extent. Cells within both the old and new bounds keep their positions. New cells start empty. Imported layer metadata keeps its authored dimensions. |
+| `tilemap.remove_layer(map, layer)` | Removes a layer, its cells, and its layer-specific data. Later layers shift down. |
+| `tilemap.move_layer(map, layer, position)` | Moves a layer to a zero-based index in the final draw order. Use `tilemap.layer_index` again if you cached the indices of affected layers. |
+| `tilemap.dirty_region(map, layer = 0, reset = false) -> any` | Returns an integral rectangle containing cell changes since the last reset, or `nil` when there are none. Pass `reset = true` to read and clear it in one call. Imported maps start with an empty dirty region. |
+
+Cell edits affecting imported artwork replace overlapping art anchored
+in those cells. A layer's dirty bounds can include unchanged cells between
+edits. Bounds can extend beyond the new map after shrinking it. Read the
+dirty region for local navigation updates and reset it after the update
+succeeds. Rebuild a generated navigation grid when its required dimensions
+change. Existing collision groups follow their original layer through
+reordering. Synchronize collision after edits and resize, or to clear the
+bodies after removing their layer.
+
+Clear operations visit allocated chunks and release empty chunks.
+Drawing visits the visible chunk range and refreshes occupancy only in
+changed chunks as they become visible. Tile edits reuse the tileset images
+and do not trigger a full-map texture upload.
 
 ### Map imports
 
@@ -1052,9 +1083,10 @@ object visibility are drawing settings.
 `tilemap.update_collision(collision, cell = nil)` synchronizes with the
 current map. Pass an integral `vec2` cell after a localized edit to rebuild
 only its chunk. Run it once per affected chunk for a group of edits. Omit
-`cell` to rebuild the entire group after changing a layer offset or making
-edits across the layer. A rebuild replaces the prior bodies only after the
-new geometry succeeds. Bodies in other chunks keep their identity during
+`cell` to rebuild the entire group after changing a layer offset, resizing
+the map, or making edits across the layer. Updating a group whose source
+layer was removed clears its bodies. A rebuild replaces the prior bodies
+only after the new geometry succeeds. Bodies in other chunks keep their identity during
 a localized update.
 
 Keep the map and world alive while updating. Physics queries and contacts

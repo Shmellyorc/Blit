@@ -5837,6 +5837,16 @@ static bool native_tilemap_tileset(Vm *vm, const Frame *frame, Tilemap *map, con
     return tilemap_failure(vm, frame, NATIVE_TILEMAP_ADD_TILESET, failure);
 }
 
+static bool pack_tilemap_cell(Vm *vm, const Frame *frame, NativeId operation, int64_t id, const Slot *options,
+                              uint32_t *result)
+{
+    bool flip_x = options[0].bound && options[0].value.as.boolean;
+    bool flip_y = options[1].bound && options[1].value.as.boolean;
+    int64_t rotation = options[2].bound ? options[2].value.as.integer : 0;
+    return tilemap_pack_cell(id, flip_x, flip_y, rotation, result) ||
+        tilemap_failure(vm, frame, operation, "expected a tile ID and a rotation in multiples of 90 degrees");
+}
+
 static bool native_tilemap_cells(Vm *vm, const Frame *frame, NativeId operation, Tilemap *map,
                                  const Slot *args, Value *result)
 {
@@ -5852,13 +5862,8 @@ static bool native_tilemap_cells(Vm *vm, const Frame *frame, NativeId operation,
     }
     uint32_t cell;
     if (operation == NATIVE_TILEMAP_SET) {
-        bool flip_x = args[5].bound && args[5].value.as.boolean;
-        bool flip_y = args[6].bound && args[6].value.as.boolean;
-        if (!tilemap_pack_cell(args[3].value.as.integer, flip_x, flip_y,
-                               args[7].bound ? args[7].value.as.integer : 0, &cell)) {
-            return tilemap_failure(vm, frame, operation, "expected a tile ID and a rotation in multiples of 90 degrees");
-        }
-        return tilemap_failure(vm, frame, operation, tilemap_set_cell(map, layer, x, y, cell));
+        return pack_tilemap_cell(vm, frame, operation, args[3].value.as.integer, args + 5, &cell) &&
+            tilemap_failure(vm, frame, operation, tilemap_set_cell(map, layer, x, y, cell));
     }
     const char *failure = tilemap_get_cell(map, layer, x, y, &cell);
     if (failure) {
@@ -5873,6 +5878,47 @@ static bool native_tilemap_cells(Vm *vm, const Frame *frame, NativeId operation,
     const Value values[] = {id, value_bool((cell & TILEMAP_CELL_FLIP_X) != 0),
         value_bool((cell & TILEMAP_CELL_FLIP_Y) != 0), value_bool((cell & TILEMAP_CELL_DIAGONAL) != 0)};
     return named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, result);
+}
+
+static bool native_tilemap_edit(Vm *vm, const Frame *frame, NativeId operation, Tilemap *map,
+                               const Slot *args, Value *result)
+{
+    if (operation == NATIVE_TILEMAP_RESIZE) {
+        return tilemap_failure(vm, frame, operation, tilemap_resize(map, args[1].value.as.integer, args[2].value.as.integer));
+    }
+    const Slot *selector = args + (operation == NATIVE_TILEMAP_FILL ? 3 : 1);
+    int64_t layer;
+    if (operation == NATIVE_TILEMAP_CLEAR && selector->bound && selector->value.kind == VALUE_NIL) {
+        layer = -1;
+    } else if (!tilemap_resolve_layer(vm, frame, operation, map, selector, 0, &layer)) {
+        return false;
+    }
+    switch (operation) {
+    case NATIVE_TILEMAP_FILL: {
+        uint32_t cell;
+        return pack_tilemap_cell(vm, frame, operation, args[2].value.as.integer, args + 4, &cell) &&
+            tilemap_failure(vm, frame, operation, tilemap_fill(map, layer, args[1].value.as.rect, cell));
+    }
+    case NATIVE_TILEMAP_CLEAR: {
+        Value region = args[2].bound ? args[2].value : (Value){.kind = VALUE_NIL};
+        const char *failure = region.kind == VALUE_NIL ? tilemap_clear(map, layer, NULL) :
+            region.kind == VALUE_RECT ? tilemap_clear(map, layer, &region.as.rect) : "expected a rectangle or nil";
+        return tilemap_failure(vm, frame, operation, failure);
+    }
+    case NATIVE_TILEMAP_REMOVE_LAYER:
+        return tilemap_failure(vm, frame, operation, tilemap_remove_layer(map, layer));
+    case NATIVE_TILEMAP_MOVE_LAYER:
+        return tilemap_failure(vm, frame, operation, tilemap_move_layer(map, layer, args[2].value.as.integer));
+    default: {
+        Rect area;
+        const char *failure = tilemap_dirty_region(map, layer, args[2].bound && args[2].value.as.boolean, &area);
+        if (failure) {
+            return tilemap_failure(vm, frame, operation, failure);
+        }
+        *result = area.width > 0 ? (Value){VALUE_RECT, {.rect = area}} : (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    }
 }
 
 static bool native_tilemap_point(Vm *vm, const Frame *frame, NativeId operation, const Tilemap *map,
@@ -6616,7 +6662,7 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
         TileImport io = {.heap = &vm->heap, .frame = frame->id, .site = {&frame->fn->module->source, active_span(frame)}};
         Vec2 position = args[3].bound ? args[3].value.as.vec2 : (Vec2){0};
         Value nil = {.kind = VALUE_NIL};
-        const char *failure = tile_collision_create(&io, args[0].value, args[2].value, layer, position,
+        const char *failure = tile_collision_create(&io, args[0].value, args[2].value, tilemap_layer_id(map, layer), position,
             args[4].bound ? args[4].value : nil, args[5].bound ? args[5].value : nil, result);
         return tilemap_failure(vm, frame, operation, failure);
     }
@@ -6666,6 +6712,9 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
     case NATIVE_TILEMAP_ADD_TILESET: return native_tilemap_tileset(vm, frame, map, args, result);
     case NATIVE_TILEMAP_IN_BOUNDS: case NATIVE_TILEMAP_SET: case NATIVE_TILEMAP_GET: case NATIVE_TILEMAP_CELL:
         return native_tilemap_cells(vm, frame, operation, map, args, result);
+    case NATIVE_TILEMAP_FILL: case NATIVE_TILEMAP_CLEAR: case NATIVE_TILEMAP_RESIZE:
+    case NATIVE_TILEMAP_REMOVE_LAYER: case NATIVE_TILEMAP_MOVE_LAYER: case NATIVE_TILEMAP_DIRTY_REGION:
+        return native_tilemap_edit(vm, frame, operation, map, args, result);
     case NATIVE_TILEMAP_TILE_TO_WORLD: case NATIVE_TILEMAP_WORLD_TO_TILE: case NATIVE_TILEMAP_PICK:
         return native_tilemap_point(vm, frame, operation, map, args, result);
     case NATIVE_TILEMAP_DRAW: case NATIVE_TILEMAP_DRAW_BACKGROUND:
@@ -9212,7 +9261,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
         return native_tween(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_UNLOAD_ROOM) {
+    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_DIRTY_REGION) {
         return native_tilemap(vm, frame, id, args, result);
     }
     if (id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_ORIGIN) {
