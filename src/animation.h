@@ -43,6 +43,7 @@ void animation_release(AnimationDef *definition);
 const char *animation_add(AnimationDef *definition, Text name, const AnimationFrameSpec *frames, size_t count, bool loop);
 bool animation_clip_index(const AnimationDef *definition, Text name, size_t *result);
 size_t animation_clip_count(const AnimationDef *definition);
+Vec2 animation_sheet_size(const AnimationDef *definition);
 Text animation_clip_name(const AnimationDef *definition, size_t clip);
 Image *animation_sample(const AnimationDef *definition, size_t clip, double seconds);
 const char *animation_instance(AnimationSystem *system, AnimationDef *definition, bool automatic, bool unscaled, Animator **result);

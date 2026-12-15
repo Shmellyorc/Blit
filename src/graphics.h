@@ -205,6 +205,7 @@ bool canvas_create(Graphics **graphics, int width, int height, bool linear, Canv
                    char *error, size_t capacity);
 void canvas_destroy(Canvas *canvas);
 Vec2 canvas_size(const Canvas *canvas);
+bool canvas_linear(const Canvas *canvas);
 const char *canvas_resize(Canvas *canvas, int width, int height);
 void canvas_set_filter(Canvas *canvas, bool linear);
 const char *canvas_to_image(Canvas *canvas, Image **result);

@@ -4,6 +4,7 @@
 #include "string_value.h"
 #include "value_display.h"
 #include "heap.h"
+#include "resource.h"
 #include "closure.h"
 #include "runtime_clock.h"
 #include "input.h"
@@ -719,8 +720,10 @@ static void pop_frame(Vm *vm, bool unwinding)
     --vm->fiber->frames.count;
 }
 
+typedef enum { ARGUMENT_SHARE, ARGUMENT_BORROW, ARGUMENT_INSPECT } ArgumentAccess;
+
 static bool bind_arguments(Vm *vm, const Frame *caller, CallSite site, const ParameterInfo *params,
-                           uint32_t minimum, uint32_t maximum, Slot *destination, bool borrow,
+                           uint32_t minimum, uint32_t maximum, Slot *destination, ArgumentAccess access,
                            const Value *captured)
 {
     if (site.count < minimum || site.count > maximum) {
@@ -748,8 +751,12 @@ static bool bind_arguments(Vm *vm, const Frame *caller, CallSite site, const Par
                             (int)params[index].name.length, params[index].name.data);
         }
         Value argument = captured ? captured[i] : read_value(vm, caller, arg.reg);
+        if (access == ARGUMENT_INSPECT && value_is_managed(argument)) {
+            destination[index] = (Slot){.value = heap_borrow(argument), .type = TYPE_ANY, .bound = true};
+            continue;
+        }
         if (!initialize_slot(vm, caller, arg.span, &destination[index], params[index].type,
-                             borrow ? heap_borrow(argument) : argument, NULL)) {
+                             access == ARGUMENT_BORROW ? heap_borrow(argument) : argument, NULL)) {
             return false;
         }
     }
@@ -1396,6 +1403,37 @@ static bool named_values(Vm *vm, const Frame *frame, const char *const *fields, 
         }
     }
     return true;
+}
+
+static bool native_resource_info(Vm *vm, const Frame *frame, Value value, Value *result)
+{
+    ResourceInfo info;
+    if (!resource_info(&vm->heap, vm->audio, value, &info)) {
+        *result = (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    enum { FIELD_LIMIT = 1 + sizeof info.fields / sizeof info.fields[0] };
+    const char *fields[FIELD_LIMIT] = {"kind"};
+    Value values[FIELD_LIMIT] = {value_string(text_from_cstr(type_name(value_type(value))))};
+    size_t count = 1;
+    bool ok = true;
+    for (size_t i = 0; i < FIELD_LIMIT - 1 && info.fields[i].name; ++i) {
+        Value field = info.fields[i].value;
+        if (field.kind == VALUE_STRING &&
+            !owned_string(vm, frame, value_string_text(field), &field)) {
+            ok = false;
+            break;
+        }
+        fields[count] = info.fields[i].name;
+        values[count++] = field;
+    }
+    if (ok) {
+        ok = named_values(vm, frame, fields, values, count, result);
+    }
+    for (size_t i = 0; i < count; ++i) {
+        value_release(values[i]);
+    }
+    return ok;
 }
 
 static bool fs_result_info(Vm *vm, const Frame *frame, const FileInfo *info, Value *result)
@@ -9711,6 +9749,11 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_web(vm, frame, id, args, result);
     }
     switch (id) {
+    case NATIVE_RESOURCE_VALID:
+        *result = value_bool(resource_valid(&vm->heap, vm->audio, args[0].value));
+        return true;
+    case NATIVE_RESOURCE_INFO:
+        return native_resource_info(vm, frame, args[0].value, result);
     case NATIVE_TEST_RUN: return register_test(vm, frame, args);
     case NATIVE_JSON_PARSE: {
         Text text = value_string_text(args[0].value);
@@ -9857,8 +9900,10 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
             return vm_error(vm, caller, active_span(caller), "BL0001", "cannot allocate native arguments");
         }
         bool instantiate = native_id == NATIVE_TILEMAP_INSTANTIATE;
+        ArgumentAccess access = native_id == NATIVE_RESOURCE_VALID || native_id == NATIVE_RESOURCE_INFO ?
+            ARGUMENT_INSPECT : ARGUMENT_SHARE;
         bool ok = bind_arguments(vm, caller, site, native->parameters, native->minimum_arguments,
-                                 native->parameter_count, args, false, captured);
+                                 native->parameter_count, args, access, captured);
         if (ok) {
             // A factory call uses the caller's destination and the normal script return path.
             ok = instantiate ? tilemap_instantiate(vm, *caller, args, destination) :
@@ -9928,7 +9973,7 @@ static bool invoke_function(Vm *vm, Frame caller, Value value, const Function *f
     callee->self = value;
     Slot *parameters = fn->parameter_count ? vm->fiber->registers + callee->base : NULL;
     if (!bind_arguments(vm, &caller, site, fn->parameters,
-                        fn->parameter_count, fn->parameter_count, parameters, true, captured)) {
+                        fn->parameter_count, fn->parameter_count, parameters, ARGUMENT_BORROW, captured)) {
         pop_frame(vm, true);
         return false;
     }
@@ -9969,7 +10014,7 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
                                          method.method == VECTOR_ROTATED ? &rotated : NULL;
         uint32_t count = parameter ? 1 : 0;
         Slot argument = {0};
-        if (!bind_arguments(vm, &caller, site, parameter, count, count, &argument, true, captured)) {
+        if (!bind_arguments(vm, &caller, site, parameter, count, count, &argument, ARGUMENT_BORROW, captured)) {
             return false;
         }
         Value result;
@@ -10036,7 +10081,7 @@ static bool dispatch_signal(Vm *vm, Frame caller, ObjectHandle handle, SignalSta
     }
     if (ok) {
         ok = bind_arguments(vm, &caller, site, signal->definition->parameters, count, count,
-                            slots, true, captured) && wake_signal_waiters(vm, &caller, handle);
+                            slots, ARGUMENT_BORROW, captured) && wake_signal_waiters(vm, &caller, handle);
     }
     if (ok) {
         for (uint32_t i = 0; i < count; ++i) {
@@ -10130,7 +10175,7 @@ static bool invoke_signal(Vm *vm, Frame caller, BoundSignalMethod method, CallSi
     } else {
         static const ParameterInfo parameter = {.name = {"listener", 8}, .type = TYPE_FN};
         Slot argument = {0};
-        ok = bind_arguments(vm, &caller, site, &parameter, 1, 1, &argument, true, captured);
+        ok = bind_arguments(vm, &caller, site, &parameter, 1, 1, &argument, ARGUMENT_BORROW, captured);
         if (ok) {
             uint64_t bound_scene = value_script_scene(argument.value);
             Scene *owner = bound_scene ? find_scene(vm, bound_scene) : caller.scene;
@@ -10611,7 +10656,7 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
                 return vm_error(vm, frame, span, "BL5001", "global '%.*s' used before initialization",
                                 (int)name.length, name.data);
             }
-            if (!check_heap(vm, frame, span, heap_check(&vm->heap, slot.value))) {
+            if (ins.c != LOAD_FOR_INSPECTION && !check_heap(vm, frame, span, heap_check(&vm->heap, slot.value))) {
                 return false;
             }
             write_value(vm, frame, ins.a, slot.value);
@@ -10836,7 +10881,7 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
                 return runtime_error(vm, frame, "invalid closure capture");
             }
             if (ins.op == OP_GET_CAPTURE) {
-                if (!check_heap(vm, frame, span, heap_check(&vm->heap, cell->value))) {
+                if (ins.c != LOAD_FOR_INSPECTION && !check_heap(vm, frame, span, heap_check(&vm->heap, cell->value))) {
                     return false;
                 }
                 write_value(vm, frame, ins.a, heap_borrow(cell->value));

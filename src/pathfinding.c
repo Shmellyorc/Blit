@@ -77,6 +77,12 @@ Vec2 path_grid_size(const PathGrid *grid)
     return (Vec2){grid->width, grid->height};
 }
 
+void path_grid_movement(const PathGrid *grid, bool *diagonals, PathCorners *corners)
+{
+    *diagonals = grid->diagonals;
+    *corners = grid->corners;
+}
+
 Vec2 path_grid_origin(const PathGrid *grid)
 {
     return grid->origin;

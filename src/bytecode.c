@@ -49,7 +49,7 @@ static bool valid_instruction(const Function *fn, BytecodeLimits limits, size_t 
     case OP_MOVE: case OP_SET_LOCAL: return ins.a < n && ins.b < n;
     case OP_FUNCTION: return ins.a < n && ins.b < limits.functions;
     case OP_NATIVE: return ins.a < n && ins.b < NATIVE_COUNT && natives[ins.b].name.length != 0;
-    case OP_GET_GLOBAL: return ins.a < n && ins.b < limits.globals;
+    case OP_GET_GLOBAL: return ins.a < n && ins.b < limits.globals && ins.c <= LOAD_FOR_INSPECTION;
     case OP_INIT_GLOBAL:
         return limits.initializer && ins.a < limits.globals && ins.b < n;
     case OP_SET_GLOBAL: return ins.a < limits.globals && ins.b < n;
@@ -108,7 +108,7 @@ static bool valid_instruction(const Function *fn, BytecodeLimits limits, size_t 
     case OP_DEFER_BLOCK: return ins.a < end;
     case OP_DEFER_END: return true;
     case OP_SELF: return ins.a < n && fn->local_name;
-    case OP_GET_CAPTURE: return ins.a < n && ins.b < fn->captures.count;
+    case OP_GET_CAPTURE: return ins.a < n && ins.b < fn->captures.count && ins.c <= LOAD_FOR_INSPECTION;
     case OP_SET_CAPTURE: return ins.a < fn->captures.count && ins.b < n;
     case OP_CLOSURE:
         if (ins.a >= n || ins.b >= limits.functions || !limits.function_data) {

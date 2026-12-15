@@ -337,6 +337,18 @@ const char *physics_world_gravity(PhysicsWorld *world, Vec2 *gravity, bool set)
     return NULL;
 }
 
+bool physics_world_info(const PhysicsWorld *world, PhysicsWorldInfo *info)
+{
+    if (B2_IS_NULL(world->id)) {
+        return false;
+    }
+    b2Counters counters = b2World_GetCounters(world->id);
+    *info = (PhysicsWorldInfo){.gravity = logical_vector(world, b2World_GetGravity(world->id)),
+                              .pixels_per_meter = world->pixels_per_meter, .body_count = counters.bodyCount,
+                              .automatic = world->automatic};
+    return true;
+}
+
 const char *physics_body_create(PhysicsWorld *world, PhysicsBodyKind kind, const PhysicsBodyOptions *options,
                                 PhysicsBody **result)
 {
@@ -425,6 +437,11 @@ void physics_body_bind(PhysicsBody *body, ObjectHandle handle)
 bool physics_body_is_live(const PhysicsBody *body)
 {
     return !B2_IS_NULL(body->world->id);
+}
+
+PhysicsBodyKind physics_body_kind(const PhysicsBody *body)
+{
+    return body->kind;
 }
 
 static void set_body_transform(PhysicsBody *body, b2Pos position, b2Rot rotation)

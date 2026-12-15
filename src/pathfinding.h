@@ -34,6 +34,7 @@ const char *path_grid_create(int64_t width, int64_t height, bool diagonals, Path
 void path_grid_destroy(PathGrid *grid);
 Vec2 path_grid_size(const PathGrid *grid);
 Vec2 path_grid_origin(const PathGrid *grid);
+void path_grid_movement(const PathGrid *grid, bool *diagonals, PathCorners *corners);
 void path_grid_set_origin(PathGrid *grid, Vec2 origin);
 bool path_grid_contains(const PathGrid *grid, Vec2 cell);
 bool path_weight_valid(double weight);

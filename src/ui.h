@@ -138,6 +138,7 @@ void ui_set_theme(UiNode *node, const UiTheme *theme);
 UiThemeResource *ui_theme_create(void);
 void ui_theme_retain(UiThemeResource *theme);
 void ui_theme_release(UiThemeResource *theme);
+size_t ui_theme_rule_count(const UiThemeResource *theme);
 void ui_set_theme_resource(UiNode *node, UiThemeResource *theme);
 const char *ui_theme_set_style(UiThemeResource *theme, UiKind kind, const UiThemeStyle *style);
 void ui_theme_set_colors(UiThemeResource *theme, UiKind kind, const UiTheme *colors);

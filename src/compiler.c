@@ -945,7 +945,16 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             }
         }
         uint32_t slot = reg(c, arg->value->span);
+        uint32_t first = next_ip(c);
         Expr value = compile_expected(c, arg->value, slot, expected);
+        // Direct resource queries can inspect the identity of a released binding.
+        if (target.native && (target.callable == NATIVE_RESOURCE_VALID || target.callable == NATIVE_RESOURCE_INFO) &&
+            next_ip(c) == first + 1) {
+            Instruction *load = c->fn->instructions.data + first;
+            if (load->op == OP_GET_GLOBAL || load->op == OP_GET_CAPTURE) {
+                load->c = LOAD_FOR_INSPECTION;
+            }
+        }
         if (!require_type(c, arg->value->span, expected, value)) {
             return expression_type(TYPE_INFER);
         }

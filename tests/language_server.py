@@ -791,6 +791,16 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, "ui.control.TEXT", True))
     assert {item["label"] for item in choices} == {"TEXTAREA", "TEXTBOX", "TEXTUREBUTTON"}, choices
 
+    resources = ('import image\nimport resource\npicture := image.create(4, 6, #ffffff)\n'
+                 'details := resource.info(value = picture)\nassert(resource.valid(picture))\n')
+    assert replace(resources, version + 102) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, resources, 3, "value ="))
+    assert "value : any" in hints["signatures"][0]["label"], hints
+    unfinished = resources + "resource.v\n"
+    replace(unfinished, version + 103)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, "resource.v", True))
+    assert [item["label"] for item in choices] == ["valid"], choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

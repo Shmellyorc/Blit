@@ -1205,6 +1205,7 @@ static const ParameterInfo ui_theme_skin_parameters[] = {
 static const ParameterInfo ui_set_theme_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("theme", TYPE_ANY),
 };
+static const ParameterInfo resource_value_parameters[] = {GAME_PARAMETER("value", TYPE_ANY)};
 static const ParameterInfo ui_typography_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("align", TYPE_FONT_ALIGN), GAME_PARAMETER("wrap", TYPE_FLOAT),
     GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FONT_DIRECTION),
@@ -2039,6 +2040,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_MONITOR_CONNECTED] = {TEXT("connected"), monitor_id_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_MONITOR_POLL] = {TEXT("poll"), NULL, 0, 0, TYPE_BOOL},
     [NATIVE_MONITOR_EVENTS] = {TEXT("events"), NULL, 0, 0, TYPE_ARRAY},
+    [NATIVE_RESOURCE_VALID] = {TEXT("valid"), resource_value_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_RESOURCE_INFO] = {TEXT("info"), resource_value_parameters, 1, 1, TYPE_ANY},
 };
 
 static const NativeLibrary libraries[] = {
@@ -2085,6 +2088,7 @@ static const NativeLibrary libraries[] = {
     {TEXT("test"), NATIVE_TEST_RUN, NATIVE_TEST_RUN},
     {TEXT("xpack"), NATIVE_XPACK_MOUNT, NATIVE_XPACK_ADD_SCENE},
     {TEXT("monitor"), NATIVE_MONITOR_COUNT, NATIVE_MONITOR_EVENTS},
+    {TEXT("resource"), NATIVE_RESOURCE_VALID, NATIVE_RESOURCE_INFO},
 };
 
 const NativeLibrary *native_libraries(size_t *count)

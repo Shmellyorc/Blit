@@ -2084,6 +2084,11 @@ Vec2 canvas_size(const Canvas *canvas)
     return (Vec2){canvas->surface.width, canvas->surface.height};
 }
 
+bool canvas_linear(const Canvas *canvas)
+{
+    return canvas->linear;
+}
+
 const char *canvas_resize(Canvas *canvas, int width, int height)
 {
     return image_dimensions(width, height) ? resize_surface(canvas->graphics, &canvas->surface, width, height)

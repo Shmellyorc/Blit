@@ -196,6 +196,12 @@ bool animation_clip_index(const AnimationDef *definition, Text name, size_t *res
     return *result < definition->count;
 }
 
+Vec2 animation_sheet_size(const AnimationDef *definition)
+{
+    ImageView image = image_view(definition->sheet);
+    return (Vec2){image.width, image.height};
+}
+
 size_t animation_clip_count(const AnimationDef *definition)
 {
     return definition->count;

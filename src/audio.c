@@ -369,6 +369,11 @@ void audio_sound_destroy(Sound *sound)
     }
 }
 
+bool audio_sound_streaming(const Sound *sound)
+{
+    return sound->data->source.name != NULL;
+}
+
 double audio_sound_length(const Sound *sound)
 {
     return (double)sound->data->frames / sound->data->rate;

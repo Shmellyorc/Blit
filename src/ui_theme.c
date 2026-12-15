@@ -180,6 +180,16 @@ void ui_theme_release(UiThemeResource *theme)
     }
 }
 
+size_t ui_theme_rule_count(const UiThemeResource *theme)
+{
+    size_t count = 0;
+    for (size_t i = 0; i < UI_CONTROL_COUNT; ++i) {
+        const UiThemeRule *rule = &theme->rules[i];
+        count += rule->fields || rule->font || rule->has_alignment || rule->colors.defined || rule->skin.defined;
+    }
+    return count;
+}
+
 void ui_unlink_theme(UiNode *node)
 {
     if (!node->theme_resource) {

@@ -1366,6 +1366,41 @@ constant velocity fold across any number of wall hits. For accelerated or
 damped trajectories, an axis that reaches 64 impacts in one update comes
 to rest at its wall for the remainder of that update.
 
+## Resource inspection
+
+`import resource`
+
+`resource.valid(value) -> bool` checks whether a supported resource is live.
+`resource.info(value)` returns an owned dictionary with a `kind` string,
+such as `"image"`, and the fields below. It returns nil for an unsupported or
+expired resource. Call either function directly on a binding to inspect it after
+release. Expressions that dereference a released allocation still raise the
+usual runtime error before the call.
+
+| Resource | Snapshot fields |
+| --- | --- |
+| Image | `size` in pixels |
+| Canvas | `size` in pixels, `linear` filter flag |
+| Font | `bitmap`, `default_size` in pixels, `fallback_count` |
+| Sound | `duration` in seconds, `streaming` |
+| Voice | `playing`, `cursor` in seconds or nil if unavailable, `bus` name |
+| Animation definition | `sheet_size` in pixels, `clip_count` |
+| Animation instance | `clip`, `frame`, `progress`, `playing`, `paused`. The first three are nil when no clip is selected. |
+| Tilemap | `size` in cells, `tile_size` and `pixel_size` in pixels, `projection`, `layer_count`, `tile_count` |
+| Camera | `position`, `target`, `offset`, `zoom`, `rotation` in degrees, `smoothing`, `pixel_snap`, `bounds` or nil |
+| Physics world | `gravity`, `pixels_per_meter`, `body_count`, `automatic` |
+| Physics body | `body_type`, `position`, `velocity`, `rotation` in degrees, `mass` in kilograms |
+| Particle emitter | `position`, `emitting`, `count`, `capacity` |
+| Navigation grid | `size` and `origin` in cells, `diagonals`, `corners` |
+| UI node | `control`, `name`, last laid-out `bounds`, `child_count`, `visible` and `enabled` flags set on the node |
+| UI theme | `rule_count` including any wildcard rule |
+
+Snapshots contain independent values and hold no resource references. Free
+each snapshot when finished. Inspection does not open a window or an audio
+device, advance a simulation, or change resource ownership. A physics body
+becomes invalid when its world is freed. A voice becomes invalid when it ends
+or is stopped.
+
 ## Retained UI
 
 `import ui`

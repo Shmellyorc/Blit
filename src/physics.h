@@ -33,6 +33,13 @@ typedef enum {
     PHYSICS_STATIC, PHYSICS_DYNAMIC, PHYSICS_KINEMATIC, PHYSICS_CHARACTER, PHYSICS_BODY_KIND_COUNT,
 } PhysicsBodyKind;
 
+typedef struct {
+    Vec2 gravity;
+    double pixels_per_meter;
+    int body_count;
+    bool automatic;
+} PhysicsWorldInfo;
+
 typedef enum {
     PHYSICS_RECT, PHYSICS_CIRCLE, PHYSICS_CAPSULE, PHYSICS_POLYGON, PHYSICS_LINE, PHYSICS_CHAIN,
 } PhysicsShapeKind;
@@ -133,12 +140,14 @@ void physics_simulation_destroy(PhysicsSimulation *simulation);
 const char *physics_auto_step(PhysicsSimulation *simulation, double seconds);
 const char *physics_world_step(PhysicsWorld *world, double seconds);
 const char *physics_world_gravity(PhysicsWorld *world, Vec2 *gravity, bool set);
+bool physics_world_info(const PhysicsWorld *world, PhysicsWorldInfo *info);
 
 const char *physics_body_create(PhysicsWorld *world, PhysicsBodyKind kind, const PhysicsBodyOptions *options,
                                 PhysicsBody **result);
 void physics_body_destroy(PhysicsBody *body);
 void physics_body_bind(PhysicsBody *body, ObjectHandle handle);
 bool physics_body_is_live(const PhysicsBody *body);
+PhysicsBodyKind physics_body_kind(const PhysicsBody *body);
 void physics_body_contact_signal(PhysicsBody *body, bool ending, ObjectHandle signal);
 const char *physics_body_vector(PhysicsBody *body, PhysicsBodyProperty property, Vec2 *value, bool set);
 const char *physics_body_scalar(PhysicsBody *body, PhysicsBodyProperty property, double *value, bool set);

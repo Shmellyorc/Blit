@@ -1,11 +1,15 @@
 import canvas
 import image
 import draw
+import resource
 import system
 import window
 
 first : canvas = canvas.create(12, 10, linear = true)
 assert(not window.is_open() and canvas.size(first) == vec2(12, 10))
+before := resource.info(first)
+assert(before.kind == "canvas" and before.size == vec2(12, 10) and before.linear)
+free(before)
 transparent := canvas.to_image(first)
 assert(image.get_pixel(transparent, 3, 4) == #00000000)
 free(transparent)
@@ -22,6 +26,9 @@ second := canvas.create(8, 6)
 draw.target(second)
 draw.clear(#0000ff)
 canvas.set_filter(first, false)
+after := resource.info(first)
+assert(not after.linear)
+free(after)
 draw.blit(first, vec2(1, 0))
 result := canvas.to_image(second)
 assert(image.get_pixel(result, 2, 2) == #ff0000)

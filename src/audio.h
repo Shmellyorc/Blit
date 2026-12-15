@@ -76,6 +76,7 @@ const char *audio_sound_stream(SoundCache *cache, const Vfs *vfs, const char *pa
 const char *audio_sound_copy(Sound *source, Sound **result);
 void audio_sound_destroy(Sound *sound);
 double audio_sound_length(const Sound *sound);
+bool audio_sound_streaming(const Sound *sound);
 const char *audio_play(Audio *audio, Sound *sound, const AudioPlay *options, ObjectHandle *handle);
 bool audio_take_completion(Audio *audio, size_t *index, AudioCompletion *completion);
 bool audio_has_finish_deadline(Audio *audio, bool allow_device);
