@@ -1,3 +1,4 @@
+import image
 import pathfinding
 import tilemap
 
@@ -66,9 +67,142 @@ pathfinding.block(allow, vec2(1, 0))
 assert(pathfinding.cost(strict, start, goal) == 2)
 assert(pathfinding.cost(one, start, goal) < 1.42)
 assert(pathfinding.cost(allow, start, goal) < 1.42)
+corner := pathfinding.find(strict, start, goal, smooth = true)
+assert(count(corner) == 3)
+free(corner)
+corner = pathfinding.find(allow, start, goal, smooth = true)
+assert(count(corner) == 2)
+free(corner)
 pathfinding.block(one, vec2(1, 0))
 assert(pathfinding.cost(one, start, goal) == nil)
 free(strict)
 free(one)
 free(allow)
+
+grid = pathfinding.grid(19, 5)
+pathfinding.block_many(grid, rect(3, 1, 13, 3))
+pathfinding.block_many(grid, rect(8, 2, 7, 1), blocked = false)
+for y in 5 then
+    for x in 19 then
+        wall := x >= 3 and x < 16 and y >= 1 and y < 4
+        gap := x >= 8 and x < 15 and y == 2
+        assert(pathfinding.blocked(grid, vec2(x, y)) == (wall and not gap))
+    end
+end
+edits := [vec2(3, 1), vec2(12, 2), vec2(3, 1)]
+weights := [0.25, 8, 0.5]
+pathfinding.set_weights(grid, rect(2, 1, 6, 2), 4)
+pathfinding.set_weights(grid, edits, weights)
+assert(pathfinding.weight(grid, vec2(2, 1)) == 4 and pathfinding.weight(grid, vec2(2, 0)) == 1)
+assert(pathfinding.weight(grid, vec2(3, 1)) == 0.5 and pathfinding.weight(grid, vec2(12, 2)) == 8)
+assert(pathfinding.blocked(grid, vec2(3, 1)))
+weights[2] = 0
+try
+    pathfinding.set_weights(grid, edits, weights)
+    assert(false)
+catch message
+    assert(message == "pathfinding.set_weights: path terrain weight must be in 0.000001..1000000")
+end
+assert(pathfinding.weight(grid, vec2(3, 1)) == 0.5)
+edits[2] = vec2(19, 0)
+try
+    pathfinding.block_many(grid, edits, blocked = false)
+    assert(false)
+catch message
+    assert(message == "pathfinding.block_many: expected an integral coordinate inside the path grid")
+end
+assert(pathfinding.blocked(grid, vec2(3, 1)))
+pathfinding.set_weights(grid, rect(0, 0, 19, 5), 1)
+pathfinding.block_many(grid, rect(0, 0, 19, 5), false)
+assert(pathfinding.weight(grid, vec2(12, 2)) == 1 and not pathfinding.blocked(grid, vec2(3, 1)))
+free(weights)
+free(edits)
+free(grid)
+
+grid = pathfinding.grid(8, 5, diagonals = true)
+start = vec2(0, 0)
+goal = vec2(7, 3)
+output : array[vec2] = []
+alias := output
+assert(pathfinding.find_into(grid, start, goal, output))
+assert(count(alias) == 8 and alias[0] == start and alias[7] == goal)
+assert(pathfinding.find_into(grid, start, goal, output, smooth = true))
+assert(count(alias) == 2 and alias[1] == goal)
+pathfinding.block(grid, vec2(3, 1))
+assert(pathfinding.find_into(grid, start, goal, output, smooth = true))
+assert(count(alias) > 2 and alias[count(alias) - 1] == goal)
+before := count(output)
+try
+    pathfinding.find_into(grid, start, vec2(7, 3.5), output)
+    assert(false)
+catch message
+    assert(message == "pathfinding.find_into: expected an integral coordinate inside the path grid")
+end
+assert(count(output) == before and output[before - 1] == goal)
+wrong : array[int] = [99]
+try
+    pathfinding.find_into(grid, start, goal, wrong)
+    assert(false)
+catch message
+    assert(message == "value does not satisfy the collection element or field type")
+end
+assert(count(wrong) == 1 and wrong[0] == 99)
+free(wrong)
+child := [21]
+mixed : array[any] = []
+add(mixed, child)
+for item in child then
+    try
+        pathfinding.find_into(grid, start, goal, mixed)
+        assert(false)
+    catch message
+        assert(message == "cannot free a collection with an active iterator")
+    end
+    assert(item == 21 and count(mixed) == 1)
+end
+assert(pathfinding.find_into(grid, start, goal, mixed) and mixed[0] == start)
+free(mixed)
+pathfinding.block_many(grid, rect(4, 0, 1, 5))
+assert(not pathfinding.find_into(grid, start, goal, output) and count(alias) == 0)
+assert(pathfinding.find_into(grid, start, start, output) and count(alias) == 1 and alias[0] == start)
+free(output)
+free(grid)
+
+grid = pathfinding.grid(3, 3)
+pathfinding.set_weight(grid, vec2(1, 0), 0.25)
+pathfinding.block(grid, vec2(0, 1))
+region := pathfinding.reachable(grid, vec2(0, 0), max_cost = 1.25)
+assert(count(region) == 4)
+assert(region[0] == vec2(0, 0) and region[1] == vec2(1, 0))
+assert(region[2] == vec2(2, 0) and region[3] == vec2(1, 1))
+free(region)
+region = pathfinding.reachable(grid, vec2(0, 1), 0)
+assert(count(region) == 0)
+free(region)
+try
+    failed := pathfinding.reachable(grid, vec2(0, 0), -1)
+    free(failed)
+    assert(false)
+catch message
+    assert(message == "pathfinding.reachable: reachable cost budget must be finite and nonnegative")
+end
+free(grid)
+
+map = tilemap.create(0, 0, 4, 4)
+sheet := image.create(8, 4, #ffffff)
+tile := tilemap.add_tileset(map, sheet)
+free(sheet)
+tilemap.set_collision(map, tile)
+tilemap.add_layer(map, "Objects")
+tilemap.set(map, -4, 0, tile, "Objects")
+tilemap.set(map, -2, 0, tile + 1)
+grid = tilemap.build_navigation(map, area = rect(-4, 0, 4, 4))
+assert(pathfinding.origin(grid) == vec2(-4, 0) and pathfinding.size(grid) == vec2(4, 4))
+assert(pathfinding.blocked(grid, vec2(0, 0)) and not pathfinding.blocked(grid, vec2(2, 0)))
+tilemap.set(map, -4, 0, 0, "Objects")
+pathfinding.block(grid, vec2(3, 3))
+tilemap.update_navigation(grid, map, region = rect(-4, 0, 1, 1))
+assert(not pathfinding.blocked(grid, vec2(0, 0)) and pathfinding.blocked(grid, vec2(3, 3)))
+free(map)
+free(grid)
 print("pathfinding verified")

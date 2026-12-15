@@ -5,6 +5,8 @@
 
 typedef struct PathGrid PathGrid;
 
+enum { PATH_GRID_LIMIT = 4 * 1024 * 1024 };
+
 typedef enum {
     PATH_CORNERS_STRICT, PATH_CORNERS_ONE_OPEN, PATH_CORNERS_ALLOW, PATH_CORNERS_COUNT,
 } PathCorners;
@@ -21,6 +23,13 @@ typedef struct {
     bool blocked;
 } PathTerrain;
 
+typedef enum { PATH_EDIT_OPEN, PATH_EDIT_BLOCK, PATH_EDIT_WEIGHT } PathEditKind;
+
+typedef struct {
+    Vec2 cell;
+    double weight;
+} PathEdit;
+
 const char *path_grid_create(int64_t width, int64_t height, bool diagonals, PathCorners corners, PathGrid **result);
 void path_grid_destroy(PathGrid *grid);
 Vec2 path_grid_size(const PathGrid *grid);
@@ -32,8 +41,12 @@ const char *path_grid_block(PathGrid *grid, Vec2 cell, bool blocked);
 const char *path_grid_is_blocked(const PathGrid *grid, Vec2 cell, bool *blocked);
 const char *path_grid_set_weight(PathGrid *grid, Vec2 cell, double weight);
 const char *path_grid_weight(const PathGrid *grid, Vec2 cell, double *weight);
+const char *path_grid_edit_rect(PathGrid *grid, Rect rect, PathEditKind kind, double weight);
+const char *path_grid_edit_cells(PathGrid *grid, const PathEdit *edits, size_t count, PathEditKind kind);
 const char *path_grid_apply_terrain(PathGrid *grid, Vec2 start, size_t width, size_t height, const PathTerrain *terrain);
 const char *path_grid_find(PathGrid *grid, Vec2 start, Vec2 end, bool collect, GridPath *result);
+const char *path_grid_reachable(PathGrid *grid, Vec2 start, double max_cost, GridPath *result);
+void path_grid_smooth(PathGrid *grid, GridPath *path);
 Vec2 path_grid_cell(const PathGrid *grid, uint32_t index);
 
 #endif

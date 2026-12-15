@@ -1207,9 +1207,13 @@ changes. Each query reads the current weights and obstacles.
 | `pathfinding.grid(width, height, diagonals = false, corners = pathfinding.corners.STRICT) -> path_grid` | Creates an owned grid with zero-based coordinates and at most 4,194,304 cells. For a diagonal move, `STRICT` requires both adjacent side cells to be open, `ONE_OPEN` requires one open side and `ALLOW` permits the move regardless of the adjacent sides. |
 | `pathfinding.size(grid)`, `pathfinding.origin(grid)`, `pathfinding.contains(grid, cell)` | Query dimensions, read the map cell corresponding to grid cell `(0, 0)`, and test whether a coordinate is an integral cell inside the grid. Grids created with `pathfinding.grid` have origin `(0, 0)`. |
 | `pathfinding.block(grid, cell, blocked = true)`, `pathfinding.blocked(grid, cell)` | Set or query an obstacle. All cells are initially open. |
+| `pathfinding.block_many(grid, cells, blocked = true)` | Set or clear obstacles in a cell array or an integral rectangle. Terrain weights are retained. |
 | `pathfinding.set_weight(grid, cell, weight)`, `pathfinding.weight(grid, cell)` | Set or read a destination cell's terrain cost. Default 1. Valid weights run from 0.000001 through 1,000,000. |
-| `pathfinding.find(grid, start, end) -> array[vec2]` | Runs A* and returns an owned array. A route includes both endpoints. A blocked or unreachable destination gives an empty array. |
+| `pathfinding.set_weights(grid, cells, weights)` | Apply one weight to a cell array or integral rectangle. For a cell array, pass a parallel weight array to give each cell its own cost. Obstacles are retained. |
+| `pathfinding.find(grid, start, end, smooth = false) -> array[vec2]` | Runs A* and returns an owned array. A route includes both endpoints. A blocked endpoint or unreachable destination gives an empty array. |
+| `pathfinding.find_into(grid, start, end, output, smooth = false) -> bool` | Reuse an existing array of `vec2` or `any`. Replace its contents with the path and return `true`, or clear it and return `false` if no route exists. Invalid input leaves the output intact. |
 | `pathfinding.cost(grid, start, end)` | Returns the total route cost, or `nil` if no route exists. |
+| `pathfinding.reachable(grid, start, max_cost) -> array[vec2]` | Returns every cell within a finite, nonnegative movement budget, in ascending route cost. The start is included at zero cost when open. A blocked start gives an empty array. |
 
 Cardinal moves cost the destination weight. Diagonal moves cost the
 destination weight times √2. Starting in an open cell and routing to the
@@ -1219,9 +1223,21 @@ Free the returned path after use. Existing paths remain valid after grid
 updates and after releasing the grid. Deep copies of owners containing
 a path grid are unsupported.
 
+Use positive integral rectangle extents for bulk edits. A rectangle must
+fit inside the grid, and every coordinate and weight in a list is checked
+before applying the edit. When a cell occurs several times in a weighted
+batch, its last weight wins.
+
+Use `smooth = true` to get waypoints for continuous movement. Cardinal
+and weighted routes combine consecutive steps in the same direction.
+Unweighted diagonal routes also take visible shortcuts where the grid's
+obstacles and corner rules permit them. Use the default for movement that
+needs every visited grid cell. `pathfinding.cost` always reports the
+weighted grid distance.
+
 ### Map-derived navigation
 
-`tilemap.build_navigation(map, rules, area = nil, diagonals = false,
+`tilemap.build_navigation(map, rules = nil, area = nil, diagonals = false,
 corners = pathfinding.corners.STRICT) -> path_grid` creates an ordinary
 path grid from the selected layers. The default area is the whole finite
 map. For a subregion or an infinite map, pass an integral `rect` in logical
@@ -1229,9 +1245,11 @@ map cells. Grid coordinates start at zero even when the area starts at a
 negative map cell. Add `pathfinding.origin(grid)` to a route cell to recover
 its map coordinate. Layer drawing offsets leave logical cell indices intact.
 
-Pass an array of rule dictionaries. Each rule names a `layer` by name or
-index. Omit rules for layers you want to ignore. An empty array produces an
-open grid with weight 1 everywhere.
+Omit `rules` to block cells with tile collision shapes on any layer. The
+default weight is 1. For custom costs and obstacles, pass an array of
+rule dictionaries. Each rule names a `layer` by name or index. Include
+only the layers you want to sample. An empty array produces an open grid
+with weight 1 everywhere.
 
 | Optional field | Effect |
 | --- | --- |
@@ -1246,13 +1264,13 @@ any rule blocks it. The last rule that supplies a weight sets its cost.
 Weights use the same valid range as `pathfinding.set_weight`. Generated grids
 own their data and remain usable after freeing the map and rules.
 
-`tilemap.update_navigation(grid, map, rules, region = nil)` reapplies
-the rules to an integral rectangle in map coordinates. Specify a small
+`tilemap.update_navigation(grid, map, rules = nil, region = nil)` reapplies
+the supplied rules or the default collision rule to an integral rectangle in map coordinates. Specify a small
 region to update an edited area. Omit `region` to refresh the full grid.
 Cells in the refreshed area start open with weight 1 before applying the
 rules. Cells outside the area retain their current values. An invalid rule
 or property leaves the grid unchanged. You can still edit the generated
-grid directly with `pathfinding.block` and `pathfinding.set_weight`.
+grid directly with the pathfinding edit functions.
 
 ```blit
 import pathfinding

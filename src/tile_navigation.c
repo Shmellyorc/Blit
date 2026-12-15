@@ -312,9 +312,10 @@ static const char *apply_rule(TileImport *io, const Tilemap *map, NavigationRule
 static const char *apply_navigation(TileImport *io, PathGrid *grid, const Tilemap *map, Value rules,
                                     NavigationRegion region)
 {
-    size_t count;
-    if (rules.kind != VALUE_ARRAY || heap_count(io->heap, rules, &count) != HEAP_OK) {
-        return "navigation rules must be an array";
+    bool automatic = rules.kind == VALUE_NIL;
+    size_t count = tilemap_layer_count(map);
+    if (!automatic && (rules.kind != VALUE_ARRAY || heap_count(io->heap, rules, &count) != HEAP_OK)) {
+        return "navigation rules must be an array or nil";
     }
     size_t cells = (size_t)region.width * (size_t)region.height;
     PathTerrain local[NAVIGATION_LOCAL_CELLS];
@@ -328,7 +329,12 @@ static const char *apply_navigation(TileImport *io, PathGrid *grid, const Tilema
     const char *failure = NULL;
     for (size_t i = 0; i < count && !failure; ++i) {
         NavigationRule rule = {0};
-        failure = read_rule(io, map, tile_json_at(io, rules, i), &rule);
+        if (automatic) {
+            rule = (NavigationRule){.layer = (int64_t)i, .block = TILE_NAVIGATION_SOLID,
+                .blocked_values = {.kind = VALUE_NIL}, .value_costs = {.kind = VALUE_NIL}};
+        } else {
+            failure = read_rule(io, map, tile_json_at(io, rules, i), &rule);
+        }
         if (!failure) {
             failure = apply_rule(io, map, rule, region, terrain);
         }

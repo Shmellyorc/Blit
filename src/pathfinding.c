@@ -4,10 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { PATH_GRID_LIMIT = 4 * 1024 * 1024 };
-
 static const double diagonal_cost = 1.4142135623730950488;
 static const char *const invalid_cell = "expected an integral coordinate inside the path grid";
+static const char *const invalid_weight = "path terrain weight must be in 0.000001..1000000";
 
 typedef struct {
     double cost;
@@ -16,6 +15,12 @@ typedef struct {
     uint32_t queue_index;
     uint32_t generation;
 } SearchNode;
+
+typedef struct {
+    uint32_t x, y;
+    double max_cost;
+    bool directed;
+} SearchTarget;
 
 struct PathGrid {
     double *weights;
@@ -26,6 +31,8 @@ struct PathGrid {
     size_t queue_count;
     size_t queue_capacity;
     size_t path_capacity;
+    size_t weighted_cells;
+    size_t light_cells;
     double heuristic_weight;
     Vec2 origin;
     uint32_t generation;
@@ -111,23 +118,21 @@ static void set_blocked(PathGrid *grid, uint32_t index, bool blocked)
     }
 }
 
-const char *path_grid_block(PathGrid *grid, Vec2 cell, bool blocked)
+static void set_blocked_span(PathGrid *grid, uint32_t index, uint32_t count, bool blocked)
 {
-    if (!path_grid_contains(grid, cell)) {
-        return invalid_cell;
+    while (count && index % 8) {
+        set_blocked(grid, index++, blocked);
+        --count;
     }
-    if (!grid->blocked) {
-        if (!blocked) {
-            return NULL;
-        }
-        size_t bytes = ((size_t)grid->width * grid->height + 7) / 8;
-        grid->blocked = calloc(bytes, 1);
-        if (!grid->blocked) {
-            return "out of memory storing path obstacles";
-        }
+    uint32_t bytes = count / 8;
+    if (bytes) {
+        memset(grid->blocked + index / 8, blocked ? UINT8_MAX : 0, bytes);
+        index += bytes * 8;
+        count %= 8;
     }
-    set_blocked(grid, cell_index(grid, cell), blocked);
-    return NULL;
+    while (count--) {
+        set_blocked(grid, index++, blocked);
+    }
 }
 
 const char *path_grid_is_blocked(const PathGrid *grid, Vec2 cell, bool *blocked)
@@ -149,46 +154,25 @@ bool path_weight_valid(double weight)
     return weight >= 0.000001 && weight <= 1000000;
 }
 
-const char *path_grid_set_weight(PathGrid *grid, Vec2 cell, double weight)
+static void store_weight(PathGrid *grid, uint32_t index, double weight)
 {
-    if (!path_grid_contains(grid, cell)) {
-        return invalid_cell;
+    double previous = grid->weights[index];
+    weight = weight == 1 ? 0 : weight;
+    if (previous != weight) {
+        grid->weighted_cells = grid->weighted_cells - (previous != 0) + (weight != 0);
+        grid->light_cells = grid->light_cells - (previous > 0 && previous < 1) + (weight > 0 && weight < 1);
+        grid->weights[index] = weight;
     }
-    if (!path_weight_valid(weight)) {
-        return "path terrain weight must be in 0.000001..1000000";
-    }
-    if (!grid->weights) {
-        if (weight == 1) {
-            return NULL;
-        }
-        grid->weights = calloc((size_t)grid->width * grid->height, sizeof *grid->weights);
-        if (!grid->weights) {
-            return "out of memory storing path terrain weights";
-        }
-    }
-    grid->weights[cell_index(grid, cell)] = weight;
-    grid->heuristic_weight = fmin(grid->heuristic_weight, weight);
-    return NULL;
 }
 
-const char *path_grid_apply_terrain(PathGrid *grid, Vec2 start, size_t width, size_t height, const PathTerrain *terrain)
+static void update_minimum(PathGrid *grid, double minimum, bool whole)
 {
-    if (!width || !height || !path_grid_contains(grid, start) ||
-        width > grid->width - (uint32_t)start.x || height > grid->height - (uint32_t)start.y) {
-        return "navigation terrain is outside the path grid";
-    }
-    bool needs_blocked = false, needs_weights = false;
-    double min_weight = 1;
-    for (size_t i = 0; i < width * height; ++i) {
-        if (terrain[i].weight != 0) {
-            if (!path_weight_valid(terrain[i].weight)) {
-                return "path terrain weight must be in 0.000001..1000000";
-            }
-            needs_weights |= terrain[i].weight != 1;
-            min_weight = fmin(min_weight, terrain[i].weight);
-        }
-        needs_blocked |= terrain[i].blocked;
-    }
+    grid->heuristic_weight = !grid->light_cells ? 1 :
+        whole ? minimum : fmin(grid->heuristic_weight, minimum);
+}
+
+static const char *reserve_terrain(PathGrid *grid, bool needs_blocked, bool needs_weights)
+{
     size_t cells = (size_t)grid->width * grid->height;
     uint8_t *blocked = grid->blocked;
     double *weights = grid->weights;
@@ -209,19 +193,131 @@ const char *path_grid_apply_terrain(PathGrid *grid, Vec2 start, size_t width, si
     }
     grid->blocked = blocked;
     grid->weights = weights;
+    return NULL;
+}
+
+const char *path_grid_edit_rect(PathGrid *grid, Rect rect, PathEditKind kind, double weight)
+{
+    Vec2 start = {rect.x, rect.y};
+    if (!path_grid_contains(grid, start) ||
+        !(rect.width > 0 && rect.height > 0 &&
+          rect.width <= grid->width - start.x && rect.height <= grid->height - start.y) ||
+        trunc(rect.width) != rect.width || trunc(rect.height) != rect.height) {
+        return "expected a positive integral rectangle inside the path grid";
+    }
+    bool changing_weights = kind == PATH_EDIT_WEIGHT;
+    if (changing_weights && !path_weight_valid(weight)) {
+        return invalid_weight;
+    }
+    const char *failure = reserve_terrain(grid, kind == PATH_EDIT_BLOCK, changing_weights && weight != 1);
+    if (failure) {
+        return failure;
+    }
+    uint32_t first = cell_index(grid, start), width = (uint32_t)rect.width, height = (uint32_t)rect.height;
+    if (changing_weights && grid->weights) {
+        for (uint32_t y = 0; y < height; ++y) {
+            uint32_t begin = first + y * grid->width;
+            for (uint32_t index = begin; index < begin + width; ++index) {
+                store_weight(grid, index, weight);
+            }
+        }
+        update_minimum(grid, fmin(weight, 1), width == grid->width && height == grid->height);
+    } else if (!changing_weights && grid->blocked) {
+        if (width == grid->width) {
+            set_blocked_span(grid, first, width * height, kind == PATH_EDIT_BLOCK);
+        } else {
+            for (uint32_t y = 0; y < height; ++y) {
+                set_blocked_span(grid, first + y * grid->width, width, kind == PATH_EDIT_BLOCK);
+            }
+        }
+    }
+    return NULL;
+}
+
+const char *path_grid_edit_cells(PathGrid *grid, const PathEdit *edits, size_t count, PathEditKind kind)
+{
+    bool changing_weights = kind == PATH_EDIT_WEIGHT;
+    double minimum = 1;
+    bool needs_weights = false;
+    for (size_t i = 0; i < count; ++i) {
+        if (!path_grid_contains(grid, edits[i].cell)) {
+            return invalid_cell;
+        }
+        if (changing_weights) {
+            double weight = edits[i].weight;
+            if (!path_weight_valid(weight)) {
+                return invalid_weight;
+            }
+            minimum = fmin(minimum, weight);
+            needs_weights |= weight != 1;
+        }
+    }
+    const char *failure = reserve_terrain(grid, count && kind == PATH_EDIT_BLOCK, needs_weights);
+    if (failure) {
+        return failure;
+    }
+    if (changing_weights && grid->weights) {
+        for (size_t i = 0; i < count; ++i) {
+            store_weight(grid, cell_index(grid, edits[i].cell), edits[i].weight);
+        }
+        update_minimum(grid, minimum, false);
+    } else if (!changing_weights && grid->blocked) {
+        for (size_t i = 0; i < count; ++i) {
+            set_blocked(grid, cell_index(grid, edits[i].cell), kind == PATH_EDIT_BLOCK);
+        }
+    }
+    return NULL;
+}
+
+const char *path_grid_block(PathGrid *grid, Vec2 cell, bool blocked)
+{
+    PathEdit edit = {.cell = cell};
+    return path_grid_edit_cells(grid, &edit, 1, blocked ? PATH_EDIT_BLOCK : PATH_EDIT_OPEN);
+}
+
+const char *path_grid_set_weight(PathGrid *grid, Vec2 cell, double weight)
+{
+    PathEdit edit = {.cell = cell, .weight = weight};
+    return path_grid_edit_cells(grid, &edit, 1, PATH_EDIT_WEIGHT);
+}
+
+const char *path_grid_apply_terrain(PathGrid *grid, Vec2 start, size_t width, size_t height, const PathTerrain *terrain)
+{
+    if (!width || !height || !path_grid_contains(grid, start) ||
+        width > grid->width - (uint32_t)start.x || height > grid->height - (uint32_t)start.y) {
+        return "navigation terrain is outside the path grid";
+    }
+    bool needs_blocked = false, needs_weights = false;
+    double min_weight = 1;
+    size_t count = width * height;
+    for (size_t i = 0; i < count; ++i) {
+        double weight = terrain[i].weight;
+        if (weight != 0) {
+            if (!path_weight_valid(weight)) {
+                return invalid_weight;
+            }
+            needs_weights |= weight != 1;
+            min_weight = fmin(min_weight, weight);
+        }
+        needs_blocked |= terrain[i].blocked;
+    }
+    const char *failure = reserve_terrain(grid, needs_blocked, needs_weights);
+    if (failure || (!grid->blocked && !grid->weights)) {
+        return failure;
+    }
     uint32_t index = cell_index(grid, start);
     for (size_t y = 0; y < height; ++y, index += grid->width) {
         for (size_t x = 0; x < width; ++x) {
             PathTerrain cell = terrain[y * width + x];
-            if (blocked) {
+            if (grid->blocked) {
                 set_blocked(grid, index + (uint32_t)x, cell.blocked);
             }
-            if (weights) {
-                weights[index + x] = cell.weight;
+            if (grid->weights) {
+                store_weight(grid, index + (uint32_t)x, cell.weight);
             }
         }
     }
-    grid->heuristic_weight = width * height == cells ? min_weight : fmin(grid->heuristic_weight, min_weight);
+    update_minimum(grid, min_weight, width == grid->width && height == grid->height);
     return NULL;
 }
 
@@ -332,12 +428,23 @@ static bool open_node(PathGrid *grid, uint32_t cell, uint32_t parent, double cos
     return queue_push(grid, cell);
 }
 
-static bool visit_neighbors(PathGrid *grid, uint32_t cell, uint32_t goal_x, uint32_t goal_y)
+static bool diagonal_open(const PathGrid *grid, uint32_t x, uint32_t y, uint32_t next_x, uint32_t next_y)
+{
+    if (grid->corners == PATH_CORNERS_ALLOW) {
+        return true;
+    }
+    bool across_x = is_blocked(grid, y * grid->width + next_x);
+    bool across_y = is_blocked(grid, next_y * grid->width + x);
+    return grid->corners == PATH_CORNERS_STRICT ? !across_x && !across_y : !across_x || !across_y;
+}
+
+static bool visit_neighbors(PathGrid *grid, uint32_t cell, SearchTarget target)
 {
     static const int8_t steps[][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1},
                                      {1, 1}, {-1, 1}, {-1, -1}, {1, -1}};
     int x = (int)(cell % grid->width), y = (int)(cell / grid->width);
     unsigned count = grid->diagonals ? 8 : 4;
+    double cost_here = grid->nodes[cell].cost;
     for (unsigned i = 0; i < count; ++i) {
         int next_x = x + steps[i][0], next_y = y + steps[i][1];
         if (next_x < 0 || next_y < 0 || (uint32_t)next_x >= grid->width || (uint32_t)next_y >= grid->height) {
@@ -348,15 +455,15 @@ static bool visit_neighbors(PathGrid *grid, uint32_t cell, uint32_t goal_x, uint
             continue;
         }
         bool diagonal = i >= 4;
-        if (diagonal && grid->corners != PATH_CORNERS_ALLOW) {
-            bool x_blocked = is_blocked(grid, (uint32_t)y * grid->width + (uint32_t)next_x);
-            bool y_blocked = is_blocked(grid, (uint32_t)next_y * grid->width + (uint32_t)x);
-            if (grid->corners == PATH_CORNERS_STRICT ? x_blocked || y_blocked : x_blocked && y_blocked) {
-                continue;
-            }
+        if (diagonal && !diagonal_open(grid, (uint32_t)x, (uint32_t)y, (uint32_t)next_x, (uint32_t)next_y)) {
+            continue;
         }
-        double cost = grid->nodes[cell].cost + cell_weight(grid, neighbor) * (diagonal ? diagonal_cost : 1);
-        if (!open_node(grid, neighbor, cell, cost, heuristic(grid, (uint32_t)next_x, (uint32_t)next_y, goal_x, goal_y))) {
+        double cost = cost_here + cell_weight(grid, neighbor) * (diagonal ? diagonal_cost : 1);
+        if (cost > target.max_cost) {
+            continue;
+        }
+        double remaining = target.directed ? heuristic(grid, (uint32_t)next_x, (uint32_t)next_y, target.x, target.y) : 0;
+        if (!open_node(grid, neighbor, cell, cost, remaining)) {
             return false;
         }
     }
@@ -384,28 +491,18 @@ static const char *finish_path(PathGrid *grid, uint32_t goal, bool collect, Grid
     return NULL;
 }
 
-const char *path_grid_find(PathGrid *grid, Vec2 start, Vec2 end, bool collect, GridPath *result)
+static const char *single_cell(PathGrid *grid, uint32_t cell, GridPath *result)
 {
-    *result = (GridPath){0};
-    if (!path_grid_contains(grid, start) || !path_grid_contains(grid, end)) {
-        return invalid_cell;
+    if (!reserve(&grid->path, &grid->path_capacity, 1, sizeof *grid->path)) {
+        return "out of memory collecting path cells";
     }
-    uint32_t first = cell_index(grid, start), goal = cell_index(grid, end);
-    if (is_blocked(grid, first) || is_blocked(grid, goal)) {
-        return NULL;
-    }
-    if (first == goal) {
-        if (collect) {
-            if (!reserve(&grid->path, &grid->path_capacity, 1, sizeof *grid->path)) {
-                return "out of memory collecting the path";
-            }
-            grid->path[0] = first;
-            *result = (GridPath){grid->path, 1, 0, true};
-        } else {
-            *result = (GridPath){.found = true};
-        }
-        return NULL;
-    }
+    grid->path[0] = cell;
+    *result = (GridPath){.cells = grid->path, .count = 1, .found = true};
+    return NULL;
+}
+
+static const char *start_search(PathGrid *grid, uint32_t first, double remaining)
+{
     size_t cells = (size_t)grid->width * grid->height;
     if (!grid->nodes) {
         grid->nodes = calloc(cells, sizeof *grid->nodes);
@@ -418,18 +515,149 @@ const char *path_grid_find(PathGrid *grid, Vec2 start, Vec2 end, bool collect, G
         ++grid->generation;
     }
     grid->queue_count = 0;
-    uint32_t goal_x = (uint32_t)end.x, goal_y = (uint32_t)end.y;
-    if (!open_node(grid, first, UINT32_MAX, 0, heuristic(grid, (uint32_t)start.x, (uint32_t)start.y, goal_x, goal_y))) {
-        return "out of memory opening the path search queue";
+    return open_node(grid, first, UINT32_MAX, 0, remaining) ? NULL :
+           "out of memory opening the path search queue";
+}
+
+const char *path_grid_find(PathGrid *grid, Vec2 start, Vec2 end, bool collect, GridPath *result)
+{
+    *result = (GridPath){0};
+    if (!path_grid_contains(grid, start) || !path_grid_contains(grid, end)) {
+        return invalid_cell;
+    }
+    uint32_t first = cell_index(grid, start), goal = cell_index(grid, end);
+    if (is_blocked(grid, first) || is_blocked(grid, goal)) {
+        return NULL;
+    }
+    if (first == goal) {
+        if (collect) {
+            return single_cell(grid, first, result);
+        }
+        *result = (GridPath){.found = true};
+        return NULL;
+    }
+    SearchTarget target = {(uint32_t)end.x, (uint32_t)end.y, INFINITY, true};
+    const char *failure = start_search(grid, first, heuristic(grid, (uint32_t)start.x, (uint32_t)start.y, target.x, target.y));
+    if (failure) {
+        return failure;
     }
     while (grid->queue_count) {
         uint32_t cell = queue_pop(grid);
         if (cell == goal) {
             return finish_path(grid, goal, collect, result);
         }
-        if (!visit_neighbors(grid, cell, goal_x, goal_y)) {
+        if (!visit_neighbors(grid, cell, target)) {
             return "out of memory growing the path search queue";
         }
     }
     return NULL;
+}
+
+const char *path_grid_reachable(PathGrid *grid, Vec2 start, double max_cost, GridPath *result)
+{
+    *result = (GridPath){0};
+    if (!path_grid_contains(grid, start)) {
+        return invalid_cell;
+    }
+    if (!(max_cost >= 0 && isfinite(max_cost))) {
+        return "reachable cost budget must be finite and nonnegative";
+    }
+    uint32_t first = cell_index(grid, start);
+    if (is_blocked(grid, first)) {
+        return NULL;
+    }
+    if (!max_cost) {
+        return single_cell(grid, first, result);
+    }
+    const char *failure = start_search(grid, first, 0);
+    if (failure) {
+        return failure;
+    }
+    SearchTarget target = {.max_cost = max_cost};
+    size_t count = 0;
+    while (grid->queue_count) {
+        uint32_t cell = queue_pop(grid);
+        if (!reserve(&grid->path, &grid->path_capacity, count + 1, sizeof *grid->path)) {
+            return "out of memory collecting reachable cells";
+        }
+        grid->path[count++] = cell;
+        if (!visit_neighbors(grid, cell, target)) {
+            return "out of memory growing the path search queue";
+        }
+    }
+    *result = (GridPath){.cells = grid->path, .count = count, .found = true};
+    return NULL;
+}
+
+static int cell_direction(const PathGrid *grid, uint32_t a, uint32_t b)
+{
+    int dx = (int)(b % grid->width) - (int)(a % grid->width);
+    int dy = (int)(b / grid->width) - (int)(a / grid->width);
+    return dy * 3 + dx;
+}
+
+static bool line_open(const PathGrid *grid, uint32_t start, uint32_t end)
+{
+    int x = (int)(start % grid->width), y = (int)(start / grid->width);
+    int dx = (int)(end % grid->width) - x, dy = (int)(end / grid->width) - y;
+    int step_x = dx < 0 ? -1 : 1, step_y = dy < 0 ? -1 : 1;
+    uint32_t width = (uint32_t)abs(dx), height = (uint32_t)abs(dy);
+    uint32_t i = 0, j = 0;
+    while (i < width || j < height) {
+        // Compare crossing times of the vertical and horizontal cell boundaries.
+        uint64_t vertical = (2 * (uint64_t)i + 1) * height;
+        uint64_t horizontal = (2 * (uint64_t)j + 1) * width;
+        int next_x = x, next_y = y;
+        if (vertical <= horizontal) {
+            next_x += step_x;
+            ++i;
+        }
+        if (horizontal <= vertical) {
+            next_y += step_y;
+            ++j;
+        }
+        if (is_blocked(grid, (uint32_t)next_y * grid->width + (uint32_t)next_x) ||
+            (vertical == horizontal &&
+             !diagonal_open(grid, (uint32_t)x, (uint32_t)y, (uint32_t)next_x, (uint32_t)next_y))) {
+            return false;
+        }
+        x = next_x;
+        y = next_y;
+    }
+    return true;
+}
+
+void path_grid_smooth(PathGrid *grid, GridPath *path)
+{
+    if (path->count < 3) {
+        return;
+    }
+    uint32_t *cells = grid->path;
+    size_t count = 1;
+    int previous = cell_direction(grid, cells[0], cells[1]);
+    for (size_t i = 1; i + 1 < path->count; ++i) {
+        int direction = cell_direction(grid, cells[i], cells[i + 1]);
+        if (direction != previous) {
+            cells[count++] = cells[i];
+            previous = direction;
+        }
+    }
+    cells[count++] = cells[path->count - 1];
+    if (!grid->diagonals || grid->weighted_cells || count < 3) {
+        path->count = count;
+        return;
+    }
+
+    // Bound visibility checks on long, winding routes.
+    enum { LOOKAHEAD = 8 };
+    size_t packed = 1;
+    for (size_t i = 0; i + 1 < count;) {
+        size_t next = i + LOOKAHEAD < count ? i + LOOKAHEAD : count - 1;
+        while (next > i + 1 && !line_open(grid, cells[i], cells[next])) {
+            --next;
+        }
+        cells[packed++] = cells[next];
+        i = next;
+    }
+    path->count = packed;
 }

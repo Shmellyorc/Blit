@@ -914,12 +914,12 @@ static const ParameterInfo tilemap_update_collision_parameters[] = {
     GAME_PARAMETER("collision", TYPE_TILE_COLLISION), GAME_PARAMETER("cell", TYPE_ANY),
 };
 static const ParameterInfo tilemap_build_navigation_parameters[] = {
-    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("rules", TYPE_ARRAY), GAME_PARAMETER("area", TYPE_ANY),
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("rules", TYPE_ANY), GAME_PARAMETER("area", TYPE_ANY),
     GAME_PARAMETER("diagonals", TYPE_BOOL), GAME_PARAMETER("corners", TYPE_PATH_CORNERS),
 };
 static const ParameterInfo tilemap_update_navigation_parameters[] = {
     GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("map", TYPE_TILEMAP),
-    GAME_PARAMETER("rules", TYPE_ARRAY), GAME_PARAMETER("region", TYPE_ANY),
+    GAME_PARAMETER("rules", TYPE_ANY), GAME_PARAMETER("region", TYPE_ANY),
 };
 static const ParameterInfo tilemap_tileset_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("sheet", TYPE_IMAGE),
@@ -1021,8 +1021,25 @@ static const ParameterInfo path_grid_block_parameters[] = {
 static const ParameterInfo path_grid_weight_parameters[] = {
     GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("cell", TYPE_VEC2), GAME_PARAMETER("weight", TYPE_FLOAT),
 };
+static const ParameterInfo path_grid_cost_parameters[] = {
+    GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("start", TYPE_VEC2), GAME_PARAMETER("end", TYPE_VEC2),
+};
 static const ParameterInfo path_grid_find_parameters[] = {
     GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("start", TYPE_VEC2), GAME_PARAMETER("end", TYPE_VEC2),
+    GAME_PARAMETER("smooth", TYPE_BOOL),
+};
+static const ParameterInfo path_grid_find_into_parameters[] = {
+    GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("start", TYPE_VEC2), GAME_PARAMETER("end", TYPE_VEC2),
+    GAME_PARAMETER("output", TYPE_ARRAY), GAME_PARAMETER("smooth", TYPE_BOOL),
+};
+static const ParameterInfo path_grid_reachable_parameters[] = {
+    GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("start", TYPE_VEC2), GAME_PARAMETER("max_cost", TYPE_FLOAT),
+};
+static const ParameterInfo path_grid_block_many_parameters[] = {
+    GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("cells", TYPE_ANY), GAME_PARAMETER("blocked", TYPE_BOOL),
+};
+static const ParameterInfo path_grid_set_weights_parameters[] = {
+    GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("cells", TYPE_ANY), GAME_PARAMETER("weights", TYPE_ANY),
 };
 static const ParameterInfo particles_create_parameters[] = {
     GAME_PARAMETER("capacity", TYPE_INT), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("seed", TYPE_INT),
@@ -1778,8 +1795,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_REGISTER_ENTITY] = {TEXT("register_entity"), tilemap_register_entity_parameters, 3, 3, TYPE_VOID},
     [NATIVE_TILEMAP_BUILD_COLLISION] = {TEXT("build_collision"), tilemap_build_collision_parameters, 3, 6, TYPE_TILE_COLLISION},
     [NATIVE_TILEMAP_UPDATE_COLLISION] = {TEXT("update_collision"), tilemap_update_collision_parameters, 1, 2, TYPE_VOID},
-    [NATIVE_TILEMAP_BUILD_NAVIGATION] = {TEXT("build_navigation"), tilemap_build_navigation_parameters, 2, 5, TYPE_PATH_GRID},
-    [NATIVE_TILEMAP_UPDATE_NAVIGATION] = {TEXT("update_navigation"), tilemap_update_navigation_parameters, 3, 4, TYPE_VOID},
+    [NATIVE_TILEMAP_BUILD_NAVIGATION] = {TEXT("build_navigation"), tilemap_build_navigation_parameters, 1, 5, TYPE_PATH_GRID},
+    [NATIVE_TILEMAP_UPDATE_NAVIGATION] = {TEXT("update_navigation"), tilemap_update_navigation_parameters, 2, 4, TYPE_VOID},
     [NATIVE_TILEMAP_DRAW_BACKGROUND] = {TEXT("draw_background"), tilemap_draw_background_parameters, 1, 2, TYPE_VOID},
     [NATIVE_TILEMAP_LOAD_WORLD] = {TEXT("load_world"), tilemap_load_world_parameters, 1, 1, TYPE_TILE_WORLD},
     [NATIVE_TILEMAP_WORLD_LEVELS] = {TEXT("world_levels"), tilemap_world_parameters, 1, 1, TYPE_ARRAY},
@@ -1806,9 +1823,13 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_PATHFINDING_BLOCKED] = {TEXT("blocked"), path_grid_cell_parameters, 2, 2, TYPE_BOOL},
     [NATIVE_PATHFINDING_SET_WEIGHT] = {TEXT("set_weight"), path_grid_weight_parameters, 3, 3, TYPE_VOID},
     [NATIVE_PATHFINDING_WEIGHT] = {TEXT("weight"), path_grid_cell_parameters, 2, 2, TYPE_FLOAT},
-    [NATIVE_PATHFINDING_FIND] = {TEXT("find"), path_grid_find_parameters, 3, 3, TYPE_ARRAY},
-    [NATIVE_PATHFINDING_COST] = {TEXT("cost"), path_grid_find_parameters, 3, 3, TYPE_ANY},
+    [NATIVE_PATHFINDING_FIND] = {TEXT("find"), path_grid_find_parameters, 3, 4, TYPE_ARRAY},
+    [NATIVE_PATHFINDING_COST] = {TEXT("cost"), path_grid_cost_parameters, 3, 3, TYPE_ANY},
     [NATIVE_PATHFINDING_ORIGIN] = {TEXT("origin"), path_grid_parameters, 1, 1, TYPE_VEC2},
+    [NATIVE_PATHFINDING_BLOCK_MANY] = {TEXT("block_many"), path_grid_block_many_parameters, 2, 3, TYPE_VOID},
+    [NATIVE_PATHFINDING_SET_WEIGHTS] = {TEXT("set_weights"), path_grid_set_weights_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_PATHFINDING_FIND_INTO] = {TEXT("find_into"), path_grid_find_into_parameters, 4, 5, TYPE_BOOL},
+    [NATIVE_PATHFINDING_REACHABLE] = {TEXT("reachable"), path_grid_reachable_parameters, 3, 3, TYPE_ARRAY},
     [NATIVE_PARTICLES_CREATE] = {TEXT("create"), particles_create_parameters, 0, 6, TYPE_PARTICLE_EMITTER},
     [NATIVE_PARTICLES_SHAPE] = {TEXT("shape"), particles_shape_parameters, 2, 3, TYPE_VOID},
     [NATIVE_PARTICLES_RATE] = {TEXT("rate"), particles_rate_parameters, 2, 2, TYPE_VOID},
@@ -1993,7 +2014,7 @@ static const NativeLibrary libraries[] = {
     {TEXT("animation"), NATIVE_ANIMATION_CREATE, NATIVE_ANIMATION_FINISHED},
     {TEXT("tween"), NATIVE_TWEEN_PROPERTY, NATIVE_TWEEN_FINISHED},
     {TEXT("tilemap"), NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_INSTANTIATE},
-    {TEXT("pathfinding"), NATIVE_PATHFINDING_GRID, NATIVE_PATHFINDING_ORIGIN},
+    {TEXT("pathfinding"), NATIVE_PATHFINDING_GRID, NATIVE_PATHFINDING_REACHABLE},
     {TEXT("particles"), NATIVE_PARTICLES_CREATE, NATIVE_PARTICLES_TRAIL},
     {TEXT("ui"), NATIVE_UI_PANEL, NATIVE_UI_ACTIVATE},
     {TEXT("scene"), NATIVE_SCENE_ADD, NATIVE_SCENE_TRANSITION},

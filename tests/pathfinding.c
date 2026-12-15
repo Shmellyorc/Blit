@@ -80,6 +80,41 @@ static void check_routes(PathGrid *grid, unsigned mask, const double weights[CEL
             }
             CHECK(fabs(travel - expected[source][target]) <= 1e-10);
             CHECK(fabs(path.cost - travel) <= 1e-10);
+            path_grid_smooth(grid, &path);
+            CHECK(path.cells[0] == source && path.cells[path.count - 1] == target);
+            double smoothed = 0;
+            for (size_t i = 1; i < path.count; ++i) {
+                unsigned from = path.cells[i - 1], to = path.cells[i];
+                int dx = (int)(to % WIDTH) - (int)(from % WIDTH);
+                int dy = (int)(to / WIDTH) - (int)(from / WIDTH);
+                CHECK(!dx || !dy || abs(dx) == abs(dy));
+                int step = (dx > 0) - (dx < 0) + WIDTH * ((dy > 0) - (dy < 0));
+                do {
+                    unsigned next = (unsigned)((int)from + step);
+                    CHECK(next < CELLS && step);
+                    smoothed += reference_edge(from, next, mask, weights, diagonals, corners);
+                    from = next;
+                } while (from != to);
+            }
+            CHECK(fabs(smoothed - travel) <= 1e-10);
+        }
+
+        Vec2 start = {source % WIDTH, source / WIDTH};
+        double budget = 0.019 + 0.23 * (double)(mask % 31);
+        GridPath reachable;
+        CHECK(path_grid_reachable(grid, start, budget, &reachable) == NULL);
+        unsigned seen = 0;
+        double minimum = 0;
+        for (size_t i = 0; i < reachable.count; ++i) {
+            unsigned index = reachable.cells[i];
+            CHECK(index < CELLS && !(seen & (1u << index)));
+            seen |= 1u << index;
+            double cost = expected[source][index];
+            CHECK(cost + 1e-10 >= minimum && cost <= budget);
+            minimum = cost;
+        }
+        for (unsigned target = 0; target < CELLS; ++target) {
+            CHECK(!!(seen & (1u << target)) == (expected[source][target] <= budget));
         }
     }
 }
@@ -113,6 +148,10 @@ static void check_large_grid(void)
     CHECK(path_grid_block(grid, (Vec2){240, 240}, true) == NULL);
     CHECK(path_grid_find(grid, start, goal, false, &path) == NULL);
     CHECK(path.found && !path.count);
+    CHECK(fabs(path.cost - (509 * sqrt(2) + 4)) < 1e-9);
+    CHECK(path_grid_set_weight(grid, (Vec2){10, 10}, 0.000001) == NULL);
+    CHECK(path_grid_set_weight(grid, (Vec2){10, 10}, 1) == NULL);
+    CHECK(path_grid_find(grid, start, goal, true, &path) == NULL);
     CHECK(fabs(path.cost - (509 * sqrt(2) + 4)) < 1e-9);
     path_grid_destroy(grid);
 }

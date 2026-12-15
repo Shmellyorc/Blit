@@ -743,6 +743,18 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 4, "tilemap.move_", True))
     assert [item["label"] for item in choices] == ["move_layer"], choices
 
+    paths = ('import pathfinding\nimport tilemap\nmap := tilemap.create(8, 8, 4, 4)\n'
+             'grid := tilemap.build_navigation(map, diagonals = true)\n'
+             'route : array[vec2] = []\n'
+             'found := pathfinding.find_into(grid, vec2(1, 1), vec2(3, 3), route, smooth = true)\n')
+    assert replace(paths, version + 94) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, paths, 5, "smooth ="))
+    assert "output : array" in hints["signatures"][0]["label"] and "smooth : bool" in hints["signatures"][0]["label"], hints
+    unfinished = paths + "pathfinding.set_\n"
+    replace(unfinished, version + 95)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 6, "pathfinding.set_", True))
+    assert {item["label"] for item in choices} == {"set_weight", "set_weights"}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

@@ -6632,8 +6632,9 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
             return false;
         }
         TileImport io = {.heap = &vm->heap, .frame = frame->id, .site = {&frame->fn->module->source, span}};
+        Value rules = args[2].bound ? args[2].value : (Value){.kind = VALUE_NIL};
         Value region = args[3].bound ? args[3].value : (Value){.kind = VALUE_NIL};
-        return tilemap_failure(vm, frame, operation, tile_navigation_update(&io, grid, map, args[2].value, region));
+        return tilemap_failure(vm, frame, operation, tile_navigation_update(&io, grid, map, rules, region));
     }
     if (operation == NATIVE_TILEMAP_CREATE) {
         return native_tilemap_create(vm, frame, args, result);
@@ -6668,11 +6669,12 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
     }
     case NATIVE_TILEMAP_BUILD_NAVIGATION: {
         TileImport io = {.heap = &vm->heap, .frame = frame->id, .site = {&frame->fn->module->source, active_span(frame)}};
+        Value rules = args[1].bound ? args[1].value : (Value){.kind = VALUE_NIL};
         Value area = args[2].bound ? args[2].value : (Value){.kind = VALUE_NIL};
         bool diagonals = args[3].bound && args[3].value.as.boolean;
         PathCorners corners = args[4].bound ? (PathCorners)args[4].value.as.enumeration.integer : PATH_CORNERS_STRICT;
         PathGrid *grid;
-        const char *failure = tile_navigation_build(&io, map, args[1].value, area, diagonals, corners, &grid);
+        const char *failure = tile_navigation_build(&io, map, rules, area, diagonals, corners, &grid);
         return tilemap_failure(vm, frame, operation, failure) && own_path_grid(vm, frame, grid, result);
     }
     case NATIVE_TILEMAP_LAYER_INDEX: {
@@ -6752,10 +6754,149 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
     }
 }
 
+static bool pathfinding_failure(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
+{
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "pathfinding.%s: %s",
+                               natives[operation].name.data, failure);
+}
+
+static const char *pathfinding_edit(Heap *heap, PathGrid *grid, Value cells, Value option, PathEditKind kind)
+{
+    bool weigh = kind == PATH_EDIT_WEIGHT;
+    bool individual = weigh && option.kind == VALUE_ARRAY;
+    Value weight = {.kind = VALUE_FLOAT, .as.decimal = 1};
+    if (weigh && !individual && (value_coerce(option, TYPE_FLOAT, &weight) || !path_weight_valid(weight.as.decimal))) {
+        return "path terrain weight must be in 0.000001..1000000";
+    }
+    if (cells.kind == VALUE_RECT) {
+        return individual ? "a rectangle needs a single terrain weight" :
+            path_grid_edit_rect(grid, cells.as.rect, kind, weight.as.decimal);
+    }
+    if (cells.kind != VALUE_ARRAY) {
+        return "expected a cell array or rectangle";
+    }
+    size_t count;
+    HeapStatus status = heap_count(heap, cells, &count);
+    if (status != HEAP_OK) {
+        return heap_status_message(status);
+    }
+    if (count > PATH_GRID_LIMIT) {
+        return "path cell edit exceeds 4194304 entries";
+    }
+    if (individual) {
+        size_t weights;
+        status = heap_count(heap, option, &weights);
+        if (status != HEAP_OK) {
+            return heap_status_message(status);
+        }
+        if (count != weights) {
+            return "expected one terrain weight for each cell";
+        }
+    }
+
+    PathEdit local[64];
+    PathEdit *edits = count <= sizeof local / sizeof *local ? local : malloc(count * sizeof *edits);
+    if (!edits) {
+        return "out of memory staging path cell edits";
+    }
+    const char *failure = NULL;
+    for (size_t i = 0; i < count && !failure; ++i) {
+        Value cell;
+        status = heap_array_get(heap, cells, i, &cell);
+        if (status != HEAP_OK) {
+            failure = heap_status_message(status);
+        } else if (cell.kind != VALUE_VEC2) {
+            failure = "path cell arrays must contain vec2 coordinates";
+        } else {
+            if (individual) {
+                Value entry;
+                status = heap_array_get(heap, option, i, &entry);
+                if (status != HEAP_OK) {
+                    failure = heap_status_message(status);
+                } else if (value_coerce(entry, TYPE_FLOAT, &weight)) {
+                    failure = "path terrain weights must be numbers";
+                }
+            }
+            if (!failure) {
+                edits[i] = (PathEdit){cell.as.vec2, weight.as.decimal};
+            }
+        }
+    }
+    if (!failure) {
+        failure = path_grid_edit_cells(grid, edits, count, kind);
+    }
+    if (edits != local) {
+        free(edits);
+    }
+    return failure;
+}
+
+static HeapStatus store_path_cells(Heap *heap, Value output, PathGrid *grid, GridPath path, bool replace)
+{
+    if (replace) {
+        Type type;
+        HeapStatus status = heap_value_type(heap, output, &type);
+        if (status != HEAP_OK) {
+            return status;
+        }
+        Type element = types_element(&heap->types, type);
+        if (element != TYPE_ANY && element != TYPE_VEC2) {
+            return HEAP_ELEMENT_TYPE;
+        }
+    }
+    HeapStatus status = heap_array_reserve(heap, output, path.count);
+    if (replace && status == HEAP_OK) {
+        status = heap_clear(heap, output);
+    }
+    for (size_t i = 0; i < path.count && status == HEAP_OK; ++i) {
+        Vec2 point = path_grid_cell(grid, path.cells[i]);
+        status = heap_array_add(heap, output, value_vec2(point.x, point.y), false);
+    }
+    return status;
+}
+
+static bool native_pathfinding_search(Vm *vm, const Frame *frame, NativeId operation, const Slot *args,
+                                      PathGrid *grid, Value *result)
+{
+    Vec2 start = args[1].value.as.vec2;
+    bool collect = operation != NATIVE_PATHFINDING_COST;
+    bool replace = operation == NATIVE_PATHFINDING_FIND_INTO;
+    GridPath path;
+    const char *failure = operation == NATIVE_PATHFINDING_REACHABLE ?
+        path_grid_reachable(grid, start, args[2].value.as.decimal, &path) :
+        path_grid_find(grid, start, args[2].value.as.vec2, collect, &path);
+    if (failure) {
+        return pathfinding_failure(vm, frame, operation, failure);
+    }
+    if (!collect) {
+        *result = path.found ? (Value){VALUE_FLOAT, {.decimal = path.cost}} : (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    if (operation == NATIVE_PATHFINDING_FIND || replace) {
+        const Slot *smooth = &args[replace ? 4 : 3];
+        if (smooth->bound && smooth->value.as.boolean) {
+            path_grid_smooth(grid, &path);
+        }
+    }
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    if (replace) {
+        *result = value_bool(path.found);
+        return check_heap(vm, frame, span, store_path_cells(&vm->heap, args[3].value, grid, path, true));
+    }
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_VEC2, 0, frame->id, site, result);
+    if (status == HEAP_OK) {
+        status = store_path_cells(&vm->heap, *result, grid, path, false);
+        if (status != HEAP_OK) {
+            heap_free(&vm->heap, *result);
+        }
+    }
+    return check_heap(vm, frame, span, status);
+}
+
 static bool native_pathfinding(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     Span span = active_span(frame);
-    AllocationSite site = {&frame->fn->module->source, span};
     PathGrid *grid;
     const char *failure = NULL;
     if (operation == NATIVE_PATHFINDING_GRID) {
@@ -6768,6 +6909,20 @@ static bool native_pathfinding(Vm *vm, const Frame *frame, NativeId operation, c
     } else {
         if (!check_heap(vm, frame, span, heap_get_path_grid(&vm->heap, args[0].value, &grid))) {
             return false;
+        }
+        if (operation == NATIVE_PATHFINDING_FIND || operation == NATIVE_PATHFINDING_COST ||
+            operation == NATIVE_PATHFINDING_FIND_INTO || operation == NATIVE_PATHFINDING_REACHABLE) {
+            return native_pathfinding_search(vm, frame, operation, args, grid, result);
+        }
+        if (operation == NATIVE_PATHFINDING_BLOCK_MANY || operation == NATIVE_PATHFINDING_SET_WEIGHTS) {
+            PathEditKind kind = PATH_EDIT_WEIGHT;
+            Value option = {.kind = VALUE_NIL};
+            if (operation == NATIVE_PATHFINDING_BLOCK_MANY) {
+                kind = !args[2].bound || args[2].value.as.boolean ? PATH_EDIT_BLOCK : PATH_EDIT_OPEN;
+            } else {
+                option = args[2].value;
+            }
+            return pathfinding_failure(vm, frame, operation, pathfinding_edit(&vm->heap, grid, args[1].value, option, kind));
         }
         Vec2 cell = operation == NATIVE_PATHFINDING_SIZE || operation == NATIVE_PATHFINDING_ORIGIN ?
                     (Vec2){0, 0} : args[1].value.as.vec2;
@@ -6805,40 +6960,10 @@ static bool native_pathfinding(Vm *vm, const Frame *frame, NativeId operation, c
             }
             break;
         }
-        case NATIVE_PATHFINDING_FIND: case NATIVE_PATHFINDING_COST: {
-            bool collect = operation == NATIVE_PATHFINDING_FIND;
-            GridPath path;
-            failure = path_grid_find(grid, cell, args[2].value.as.vec2, collect, &path);
-            if (failure) {
-                break;
-            }
-            if (!collect) {
-                *result = path.found ? (Value){VALUE_FLOAT, {.decimal = path.cost}} : (Value){.kind = VALUE_NIL};
-                break;
-            }
-            HeapStatus status = heap_make_array(&vm->heap, TYPE_VEC2, 0, frame->id, site, result);
-            if (status != HEAP_OK) {
-                return check_heap(vm, frame, span, status);
-            }
-            status = heap_array_reserve(&vm->heap, *result, path.count);
-            if (status != HEAP_OK) {
-                heap_free(&vm->heap, *result);
-                return check_heap(vm, frame, span, status);
-            }
-            for (size_t i = 0; i < path.count; ++i) {
-                Vec2 point = path_grid_cell(grid, path.cells[i]);
-                status = heap_array_add(&vm->heap, *result, value_vec2(point.x, point.y), false);
-                if (status != HEAP_OK) {
-                    heap_free(&vm->heap, *result);
-                    return check_heap(vm, frame, span, status);
-                }
-            }
-            break;
-        }
         default: return runtime_error(vm, frame, "invalid pathfinding operation");
         }
     }
-    return !failure || vm_error(vm, frame, span, "BL5001", "pathfinding.%s: %s", natives[operation].name.data, failure);
+    return pathfinding_failure(vm, frame, operation, failure);
 }
 
 static bool particles_failure(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
@@ -9264,7 +9389,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_DIRTY_REGION) {
         return native_tilemap(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_ORIGIN) {
+    if (id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_REACHABLE) {
         return native_pathfinding(vm, frame, id, args, result);
     }
     if (id >= NATIVE_PARTICLES_CREATE && id <= NATIVE_PARTICLES_TRAIL) {
