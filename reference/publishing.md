@@ -71,6 +71,8 @@ Distribute the whole build output. When present, `blit-native.so` ships beside
 its original launcher and game archive. The launcher validates the module
 against the compiled program. Pass `--blit-vm` before the game's arguments
 to force VM execution. Use `--` to pass that spelling through to your game.
+Pass `--blit-virtual-time` before the game's arguments to use controlled
+scheduler time in a source-free gameplay or backend test.
 Pass `--blit-crash-report FILE` before the game's arguments to write a local
 report with project-relative compiled source locations. The file must not
 already exist. The report uses VM execution to retain the last script and

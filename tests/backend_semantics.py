@@ -41,11 +41,11 @@ def main(blit):
             packages.append(Path(shipped.stdout.strip()))
         for path in root.rglob("*.bl"):
             path.unlink()
-        reference = run(packages[0], cwd=root)
+        reference = run(packages[0], "--blit-virtual-time", cwd=root)
         assert reference.returncode == 0 and not reference.stderr, reference
         assert reference.stdout.endswith("shared backend semantics verified\n"), reference
         for backend, player in zip(("MIR", "generated C"), packages[1:]):
-            result = run(player, cwd=root)
+            result = run(player, "--blit-virtual-time", cwd=root)
             assert outcome(result) == outcome(reference), (backend, result, reference)
     print(f"{len(SCRIPTS)} shared semantic fixtures verified in VM, MIR, and generated C packages")
 

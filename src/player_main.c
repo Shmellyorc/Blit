@@ -99,9 +99,15 @@ static int run_package(Archive *archive, const char *root, size_t argc, char **a
         ++argv;
     }
     const char *record = NULL, *replay = NULL, *report = NULL;
+    bool virtual_time = false;
     while (argc) {
         const char **choice = NULL;
-        if (!report && strcmp(argv[0], "--blit-crash-report") == 0) {
+        if (!virtual_time && strcmp(argv[0], "--blit-virtual-time") == 0) {
+            virtual_time = true;
+            --argc;
+            ++argv;
+            continue;
+        } else if (!report && strcmp(argv[0], "--blit-crash-report") == 0) {
             choice = &report;
         } else if (!record && !replay && strcmp(argv[0], "--blit-record-input") == 0) {
             choice = &record;
@@ -137,7 +143,7 @@ static int run_package(Archive *archive, const char *root, size_t argc, char **a
                  EXIT_SUCCESS : package_failure("cannot write game notices");
     } else {
         VmOptions options = {.base_archive = archive, .argument_count = argc, .arguments = argv,
-                             .record_input = record, .replay_input = replay, .virtual_time = replay != NULL,
+                             .record_input = record, .replay_input = replay, .virtual_time = virtual_time || replay != NULL,
                              .diagnostics = {.color = diagnostic_terminal_color(stderr)}};
         Arena feature_storage = {0};
         Heap metadata_heap = {0};
