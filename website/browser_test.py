@@ -179,9 +179,23 @@ with sync_playwright() as pw:
     basic.goto(origin + "/")
     basic.get_by_role("link", name="Get Started", exact=True).click()
     assert basic.locator(".chapter").is_visible()
+    basic.locator(".contents > summary").click()
     basic.locator(".contents summary").filter(has_text="Graphics").first.click()
     basic.locator(".contents a").filter(has_text="Canvases").first.click()
     assert basic.url.endswith("graphics/canvases/")
+    # A cold mobile load must start with the same rail geometry before and after JS.
+    for tab in (page, basic):
+        tab.set_viewport_size({"width": 390, "height": 900})
+    for route in ("/docs/", "/stdlib/"):
+        offsets = []
+        for tab in (basic, page):
+            tab.goto(origin + route)
+            tab.evaluate("document.fonts.ready")
+            assert tab.locator(".manual > details[open]").count() == 0
+            offsets.append(tab.locator(".chapter").bounding_box()["y"])
+            tab.locator(".onpage > summary").click()
+            assert tab.locator(".onpage nav").is_visible()
+        assert abs(offsets[0] - offsets[1]) < 1, (route, offsets)
     browser.close()
 server.shutdown()
 print("Browser checks", failures or "passed")

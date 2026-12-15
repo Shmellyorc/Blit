@@ -319,7 +319,7 @@ def side(url, lib):
         current = any(u == url for u, _ in items)
         children = "".join(link(u, esc(t), "selected" if u == url else "") for u, t in items)
         links += f'<details data-group="{root + slug(group)}" {"open" if current else ""}><summary>{icon(ic)}{group}</summary>{children}</details>'
-    return f"""<details class="contents" open><summary>Browse {NAV[root]}</summary>
+    return f"""<details class="contents"><summary>Browse {NAV[root]}</summary>
     <nav aria-label="Chapters">{links}<a class="find" href="/search/">{icon("search")} Search <kbd>/</kbd></a></nav></details>"""
 
 
@@ -358,7 +358,7 @@ def manual(url, title, body, description, lib=False, landing=False):
     toc = ""
     if len(jumps) > 1:
         toc = (
-            f'<details class="onpage paper" open><summary class="paint">{"math" if lib and landing else "In this section"}</summary><nav aria-label="On this page">'
+            f'<details class="onpage paper"><summary class="paint">{"math" if lib and landing else "In this section"}</summary><nav aria-label="On this page">'
             + "".join(jumps)
             + "</nav></details>"
         )

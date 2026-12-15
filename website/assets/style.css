@@ -1182,8 +1182,15 @@ footer nav {
   top: 1em;
   line-height: 1.2;
 }
-.contents > summary {
-  display: none;
+@media (min-width: 801px) {
+  .contents[open] > summary {
+    display: none;
+  }
+  .contents:not([open]) > summary {
+    padding: 0.75em;
+    border: var(--border);
+    border-radius: 0.5em;
+  }
 }
 .contents nav {
   max-height: calc(100dvh - 2em);
