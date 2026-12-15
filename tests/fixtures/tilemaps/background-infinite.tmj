@@ -1,0 +1,12 @@
+{
+  "type": "map",
+  "orientation": "orthogonal",
+  "width": 0,
+  "height": 0,
+  "tilewidth": 4,
+  "tileheight": 4,
+  "infinite": true,
+  "backgroundcolor": "#304080",
+  "tilesets": [],
+  "layers": []
+}

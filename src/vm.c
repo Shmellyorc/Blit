@@ -5748,6 +5748,7 @@ static bool tilemap_layer_record(Vm *vm, const Frame *frame, const Tilemap *map,
         {"id", source->id ? value_integer(source->id) : nil}, {"iid", tilemap_text(source->iid)},
         {"definition_uid", source->definition_uid >= 0 ? value_integer(source->definition_uid) : nil},
         {"size", value_vec2(source->size.x, source->size.y)}, {"cell_size", value_vec2(source->cell_size.x, source->cell_size.y)},
+        {"parallax", value_vec2(source->parallax.x, source->parallax.y)},
         {"image_path", tilemap_text(source->image_path)},
     };
     return tilemap_record(vm, frame, fields, sizeof fields / sizeof *fields, result);
@@ -5859,6 +5860,8 @@ static bool native_tilemap_point(Vm *vm, const Frame *frame, NativeId operation,
     Vec2 point = args[1].value.as.vec2;
     if (operation == NATIVE_TILEMAP_PICK) {
         const Camera *camera = heap_camera(&vm->heap, vm->active_camera);
+        Vec2 position = args[2].bound ? args[2].value.as.vec2 : (Vec2){0, 0};
+        Vec2 center = {0, 0};
         if (args[3].bound) {
             camera = NULL;
             if (args[3].value.kind != VALUE_NIL) {
@@ -5876,11 +5879,10 @@ static bool native_tilemap_point(Vm *vm, const Frame *frame, NativeId operation,
                 return tilemap_failure(vm, frame, operation, "camera picking requires an active drawing surface");
             }
             point = camera_screen_to_world(&transform, point);
+            center = camera_screen_to_world(&transform, (Vec2){size.x * 0.5, size.y * 0.5});
         }
-        if (args[2].bound) {
-            point.x -= args[2].value.as.vec2.x;
-            point.y -= args[2].value.as.vec2.y;
-        }
+        point.x -= position.x;
+        point.y -= position.y;
         if (args[4].bound) {
             TileLayerInfo info;
             int64_t layer;
@@ -5893,6 +5895,12 @@ static bool native_tilemap_point(Vm *vm, const Frame *frame, NativeId operation,
             }
             point.x -= info.offset.x;
             point.y -= info.offset.y;
+            if (camera) {
+                Vec2 factor = tilemap_layer_source(map, layer)->parallax;
+                Vec2 offset = tilemap_parallax_offset(map, factor, position, center);
+                point.x -= offset.x;
+                point.y -= offset.y;
+            }
         }
     }
     point = operation == NATIVE_TILEMAP_TILE_TO_WORLD ? tilemap_to_world(map, point, args[2].bound && args[2].value.as.boolean)
@@ -6024,10 +6032,10 @@ static bool native_tilemap_properties(Vm *vm, const Frame *frame, NativeId opera
     return tilemap_failure(vm, frame, operation, failure);
 }
 
-static bool native_tilemap_draw(Vm *vm, const Frame *frame, Tilemap *map, const Slot *args)
+static bool native_tilemap_draw(Vm *vm, const Frame *frame, NativeId operation, Tilemap *map, const Slot *args)
 {
-    int64_t layer;
-    if (!tilemap_resolve_layer(vm, frame, NATIVE_TILEMAP_DRAW, map, args + 2, -1, &layer) ||
+    int64_t layer = -1;
+    if ((operation == NATIVE_TILEMAP_DRAW && !tilemap_resolve_layer(vm, frame, operation, map, args + 2, -1, &layer)) ||
         !apply_draw_camera(vm, frame)) {
         return false;
     }
@@ -6035,17 +6043,20 @@ static bool native_tilemap_draw(Vm *vm, const Frame *frame, Tilemap *map, const 
     Vec2 size;
     CameraTransform transform;
     if (camera && (!graphics_target_size(vm->graphics, &size) || !camera_transform(camera, size, &transform))) {
-        return tilemap_failure(vm, frame, NATIVE_TILEMAP_DRAW, "drawing requires an active drawing surface");
+        return tilemap_failure(vm, frame, operation, "drawing requires an active drawing surface");
+    }
+    Vec2 position = args[1].bound ? args[1].value.as.vec2 : (Vec2){0, 0};
+    const CameraTransform *view = camera ? &transform : NULL;
+    if (operation == NATIVE_TILEMAP_DRAW_BACKGROUND) {
+        return tilemap_failure(vm, frame, operation, tilemap_draw_background(map, vm->graphics, view, position));
     }
     uint64_t now;
     if (!scheduler_now(vm, &now)) {
-        return tilemap_failure(vm, frame, NATIVE_TILEMAP_DRAW, "cannot read the animation clock");
+        return tilemap_failure(vm, frame, operation, "cannot read the animation clock");
     }
-    Vec2 position = args[1].bound ? args[1].value.as.vec2 : (Vec2){0, 0};
-    const char *failure = tilemap_draw(map, vm->graphics, camera ? &transform : NULL, position,
-        layer,
+    const char *failure = tilemap_draw(map, vm->graphics, view, position, layer, args[3].bound && args[3].value.as.boolean,
         game_clock_elapsed(&vm->game_clock, true), game_clock_elapsed(&vm->game_clock, false));
-    return tilemap_failure(vm, frame, NATIVE_TILEMAP_DRAW, failure);
+    return tilemap_failure(vm, frame, operation, failure);
 }
 
 typedef enum { TILEMAP_LIST_LAYERS, TILEMAP_LIST_TILESETS, TILEMAP_LIST_NEIGHBORS } TilemapInfoList;
@@ -6140,12 +6151,14 @@ static bool native_tilemap_info(Vm *vm, const Frame *frame, const Tilemap *map, 
         {"pixel_size", value_vec2(pixels.x, pixels.y)},
         {"world_position", value_vec2(level->world_position.x, level->world_position.y)},
         {"world_depth", value_integer(level->world_depth)},
+        {"parallax_origin", value_vec2(level->parallax_origin.x, level->parallax_origin.y)},
         {"projection", {VALUE_ENUM, {.enumeration = {TYPE_TILEMAP_PROJECTION, tilemap_projection(map)}}}},
         {"external_path", tilemap_text(level->external_path)}, {"background_path", tilemap_text(level->background_path)},
         {"background_mode", tilemap_text(level->background_mode)},
         {"background_color", level->has_background_color ? (Value){VALUE_COLOR, {.color = level->background_color}} : nil},
         {"background_position", level->background_image ?
             value_vec2(level->background_position.x, level->background_position.y) : nil},
+        {"background_pivot", level->background_image ? value_vec2(level->background_pivot.x, level->background_pivot.y) : nil},
         {"background_scale", level->background_image ? value_vec2(level->background_scale.x, level->background_scale.y) : nil},
         {"background_crop", level->background_image ? (Value){VALUE_RECT, {.rect = level->background_crop}} : nil},
     };
@@ -6339,7 +6352,8 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
         return native_tilemap_cells(vm, frame, operation, map, args, result);
     case NATIVE_TILEMAP_TILE_TO_WORLD: case NATIVE_TILEMAP_WORLD_TO_TILE: case NATIVE_TILEMAP_PICK:
         return native_tilemap_point(vm, frame, operation, map, args, result);
-    case NATIVE_TILEMAP_DRAW: return native_tilemap_draw(vm, frame, map, args);
+    case NATIVE_TILEMAP_DRAW: case NATIVE_TILEMAP_DRAW_BACKGROUND:
+        return native_tilemap_draw(vm, frame, operation, map, args);
     case NATIVE_TILEMAP_DRAWN: *result = value_integer((int64_t)tilemap_drawn(map)); return true;
     case NATIVE_TILEMAP_ANIMATE: return native_tilemap_animate(vm, frame, map, args);
     case NATIVE_TILEMAP_ADVANCE:
@@ -8882,7 +8896,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
         return native_tween(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_UPDATE_NAVIGATION) {
+    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_DRAW_BACKGROUND) {
         return native_tilemap(vm, frame, id, args, result);
     }
     if (id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_ORIGIN) {

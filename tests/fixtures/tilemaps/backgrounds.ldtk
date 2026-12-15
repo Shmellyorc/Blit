@@ -1,0 +1,25 @@
+{
+  "jsonVersion": "1.5.3",
+  "defaultGridSize": 1,
+  "defaultLevelBgColor": "#447799",
+  "defs": {"tilesets": []},
+  "levels": [
+    {"identifier": "Cropped", "pxWid": 10, "pxHei": 8, "bgRelPath": "art/pattern.png", "bgPos": "Cover",
+      "__bgPos": {"topLeftPx": [1, 1], "scale": [2.5, 2], "cropRect": [0.6, 0.25, 3.2, 2]},
+      "layerInstances": []},
+    {"identifier": "Contained", "pxWid": 12, "pxHei": 8, "bgRelPath": "art/pattern.png", "bgPos": "Contain",
+      "bgPivotX": 0.5, "layerInstances": []},
+    {"identifier": "Repeated", "pxWid": 11, "pxHei": 9, "bgRelPath": "art/pattern.png", "bgPos": "Repeat",
+      "bgPivotX": 0.25, "bgPivotY": 1,
+      "__bgPos": {"topLeftPx": [1, 5], "scale": [1, 1], "cropRect": [0, 0, 4, 4]},
+      "layerInstances": []},
+    {"identifier": "NarrowRepeat", "pxWid": 2, "pxHei": 9, "bgRelPath": "art/pattern.png", "bgPos": "Repeat",
+      "bgPivotX": 0.3, "bgPivotY": 1,
+      "__bgPos": {"topLeftPx": [0, 5], "scale": [1, 1], "cropRect": [0.6, 0, 2, 4]},
+      "layerInstances": []},
+    {"identifier": "RepeatedCrop", "pxWid": 7, "pxHei": 5, "bgRelPath": "art/pattern.png", "bgPos": "Repeat",
+      "bgPivotX": 0, "bgPivotY": 0,
+      "__bgPos": {"topLeftPx": [0, 0], "scale": [1, 1], "cropRect": [1, 0, 2, 2]},
+      "layerInstances": []}
+  ]
+}

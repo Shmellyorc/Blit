@@ -947,6 +947,10 @@ static const ParameterInfo tilemap_pick_parameters[] = {
 };
 static const ParameterInfo tilemap_draw_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("layer", TYPE_ANY),
+    GAME_PARAMETER("background", TYPE_BOOL),
+};
+static const ParameterInfo tilemap_draw_background_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("position", TYPE_VEC2),
 };
 static const ParameterInfo tilemap_animate_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("tile", TYPE_INT), GAME_PARAMETER("frames", TYPE_ARRAY),
@@ -1719,7 +1723,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_TILE_TO_WORLD] = {TEXT("tile_to_world"), tilemap_to_world_parameters, 2, 3, TYPE_VEC2},
     [NATIVE_TILEMAP_WORLD_TO_TILE] = {TEXT("world_to_tile"), tilemap_hit_parameters, 2, 2, TYPE_VEC2},
     [NATIVE_TILEMAP_PICK] = {TEXT("pick"), tilemap_pick_parameters, 2, 5, TYPE_VEC2},
-    [NATIVE_TILEMAP_DRAW] = {TEXT("draw"), tilemap_draw_parameters, 1, 3, TYPE_VOID},
+    [NATIVE_TILEMAP_DRAW] = {TEXT("draw"), tilemap_draw_parameters, 1, 4, TYPE_VOID},
     [NATIVE_TILEMAP_DRAWN] = {TEXT("drawn"), tilemap_parameters, 1, 1, TYPE_INT},
     [NATIVE_TILEMAP_ANIMATE] = {TEXT("animate"), tilemap_animate_parameters, 4, 4, TYPE_VOID},
     [NATIVE_TILEMAP_ADVANCE] = {TEXT("advance"), tilemap_advance_parameters, 2, 2, TYPE_VOID},
@@ -1742,6 +1746,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_UPDATE_COLLISION] = {TEXT("update_collision"), tilemap_update_collision_parameters, 1, 2, TYPE_VOID},
     [NATIVE_TILEMAP_BUILD_NAVIGATION] = {TEXT("build_navigation"), tilemap_build_navigation_parameters, 2, 5, TYPE_PATH_GRID},
     [NATIVE_TILEMAP_UPDATE_NAVIGATION] = {TEXT("update_navigation"), tilemap_update_navigation_parameters, 3, 4, TYPE_VOID},
+    [NATIVE_TILEMAP_DRAW_BACKGROUND] = {TEXT("draw_background"), tilemap_draw_background_parameters, 1, 2, TYPE_VOID},
     [NATIVE_TILEMAP_INSTANTIATE] = {TEXT("instantiate"), tilemap_instantiate_parameters, 2, 2, TYPE_ANY},
     [NATIVE_PATHFINDING_GRID] = {TEXT("grid"), path_grid_create_parameters, 2, 4, TYPE_PATH_GRID},
     [NATIVE_PATHFINDING_SIZE] = {TEXT("size"), path_grid_parameters, 1, 1, TYPE_VEC2},

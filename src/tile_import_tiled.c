@@ -624,8 +624,8 @@ static const char *tiled_image_layer(TiledMap *context, const char *path, int64_
     return failure;
 }
 
-static const char *tiled_layers(TiledMap *context, const char *path, Value list, TileLayerInfo parent, uint32_t parent_tint,
-                                unsigned depth)
+static const char *tiled_layers(TiledMap *context, const char *path, Value list, TileLayerInfo parent,
+                                uint32_t parent_tint, Vec2 parent_parallax, unsigned depth)
 {
     TileImport *io = context->io;
     size_t count;
@@ -646,6 +646,16 @@ static const char *tiled_layers(TiledMap *context, const char *path, Value list,
         info.offset.y += parent.offset.y;
         info.opacity *= parent.opacity;
         info.visible &= parent.visible;
+        Vec2 parallax;
+        if (!tile_json_number(io, source, "parallaxx", 1, &parallax.x) ||
+            !tile_json_number(io, source, "parallaxy", 1, &parallax.y)) {
+            return "invalid Tiled layer parallax";
+        }
+        parallax.x *= parent_parallax.x;
+        parallax.y *= parent_parallax.y;
+        if (!isfinite(parallax.x) || !isfinite(parallax.y)) {
+            return "inherited Tiled parallax exceeds the supported range";
+        }
         if (!info.name.length) {
             info.name = text_from_cstr("Layer");
         }
@@ -681,7 +691,7 @@ static const char *tiled_layers(TiledMap *context, const char *path, Value list,
             TileLayerKind kind = group ? TILE_LAYER_GROUP : objects ? TILE_LAYER_ENTITIES : image ? TILE_LAYER_IMAGE : TILE_LAYER_TILES;
             TileLayerSource metadata = {.image_path = image ? tile_json_text(io, source, "image") : (Text){0},
                 .id = id, .definition_uid = -1, .size = {(double)width, (double)height},
-                .cell_size = tilemap_tile_size(context->map), .kind = kind};
+                .cell_size = tilemap_tile_size(context->map), .parallax = parallax, .kind = kind};
             failure = tilemap_set_layer_source(context->map, layer, metadata);
         }
         if (!failure) {
@@ -689,7 +699,7 @@ static const char *tiled_layers(TiledMap *context, const char *path, Value list,
             failure = tile_import_properties(io, context->map, layer, 0, tile_json_get(io, source, "properties"), "name", "value");
         }
         if (!failure && group) {
-            failure = tiled_layers(context, path, tile_json_get(io, source, "layers"), info, tint, depth + 1);
+            failure = tiled_layers(context, path, tile_json_get(io, source, "layers"), info, tint, parallax, depth + 1);
         } else if (!failure && tiles) {
             failure = tiled_cells(context, layer, source);
         } else if (!failure && objects) {
@@ -751,8 +761,14 @@ const char *tile_import_tiled(TileImport *io, const char *path, Value root,
         TileLevelInfo info = {.identifier = identifier, .name = identifier, .uid = -1, .format = TILE_IMPORT_TILED};
         Text background = tile_json_text(io, root, "backgroundcolor");
         info.has_background_color = background.length != 0;
-        failure = info.has_background_color && !tile_import_color(background, &info.background_color)
-            ? "invalid Tiled map background color" : tilemap_set_level_info(context.map, info);
+        if (info.has_background_color && !tile_import_color(background, &info.background_color)) {
+            failure = "invalid Tiled map background color";
+        } else if (!tile_json_number(io, root, "parallaxoriginx", 0, &info.parallax_origin.x) ||
+                   !tile_json_number(io, root, "parallaxoriginy", 0, &info.parallax_origin.y)) {
+            failure = "invalid Tiled map parallax origin";
+        } else {
+            failure = tilemap_set_level_info(context.map, info);
+        }
     }
     if (!failure) {
         failure = tiled_sets(&context, path, tile_json_get(io, root, "tilesets"));
@@ -762,7 +778,7 @@ const char *tile_import_tiled(TileImport *io, const char *path, Value root,
     }
     if (!failure) {
         failure = tiled_layers(&context, path, tile_json_get(io, root, "layers"),
-                               (TileLayerInfo){.opacity = 1, .visible = true}, UINT32_MAX, 0);
+                               (TileLayerInfo){.opacity = 1, .visible = true}, UINT32_MAX, (Vec2){1, 1}, 0);
     }
     if (context.sets) {
         for (size_t i = 0; i < context.set_count; ++i) {

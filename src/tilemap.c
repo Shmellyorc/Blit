@@ -1,4 +1,5 @@
 #include "tilemap.h"
+#include "draw_geometry.h"
 #include "game_clock.h"
 
 #include <math.h>
@@ -400,7 +401,7 @@ const char *tilemap_add_layer(Tilemap *map, TileLayerInfo info, int64_t *layer)
     }
     *layer = (int64_t)map->layer_count;
     map->layers[map->layer_count++] = (TileLayer){.info = info, .tint = UINT32_MAX,
-        .source = {.definition_uid = -1, .size = tilemap_size(map), .cell_size = tilemap_tile_size(map)}};
+        .source = {.definition_uid = -1, .size = tilemap_size(map), .cell_size = tilemap_tile_size(map), .parallax = {1, 1}}};
     return NULL;
 }
 
@@ -786,6 +787,13 @@ Vec2 tilemap_from_world(const Tilemap *map, Vec2 world)
 {
     Vec2 position = fractional_cell(map, world);
     return (Vec2){floor(position.x), floor(position.y)};
+}
+
+Vec2 tilemap_parallax_offset(const Tilemap *map, Vec2 factor, Vec2 position, Vec2 center)
+{
+    Vec2 origin = map->level.parallax_origin;
+    return (Vec2){factor.x == 1 ? 0 : (center.x - position.x - origin.x) * (1 - factor.x),
+                  factor.y == 1 ? 0 : (center.y - position.y - origin.y) * (1 - factor.y)};
 }
 
 static const char *copy_polygon(const Vec2 *points, size_t count, TilePolygon *result)
@@ -1279,8 +1287,119 @@ static const char *draw_image_layer(const TileLayer *layer, Graphics *graphics, 
     return NULL;
 }
 
+static Rect intersect_rect(Rect a, Rect b)
+{
+    double x = fmax(a.x, b.x), y = fmax(a.y, b.y);
+    return (Rect){x, y, fmax(0, fmin(a.x + a.width, b.x + b.width) - x),
+                        fmax(0, fmin(a.y + a.height, b.y + b.height) - y)};
+}
+
+static const char *draw_background_piece(Graphics *graphics, Image *image, Vec2 image_size, Rect crop,
+                                         Vec2 scale, Vec2 origin, Rect visible)
+{
+    Rect display = {origin.x, origin.y, crop.width * scale.x, crop.height * scale.y};
+    Rect dst = intersect_rect(display, visible);
+    if (!dst.width || !dst.height) {
+        return NULL;
+    }
+    double u0 = (crop.x + (dst.x - display.x) / scale.x) / image_size.x;
+    double v0 = (crop.y + (dst.y - display.y) / scale.y) / image_size.y;
+    double u1 = u0 + dst.width / (scale.x * image_size.x);
+    double v1 = v0 + dst.height / (scale.y * image_size.y);
+    TexturePoint a = {{dst.x, dst.y}, {u0, v0}, 1};
+    TexturePoint b = {{dst.x + dst.width, dst.y}, {u1, v0}, 1};
+    TexturePoint c = {{dst.x + dst.width, dst.y + dst.height}, {u1, v1}, 1};
+    TexturePoint d = {{dst.x, dst.y + dst.height}, {u0, v1}, 1};
+    TexturePoint quad[] = {a, b, c, a, c, d};
+    TextureDraw options = {.mode = TEXTURE_PLAIN, .bounds = dst, .points = quad,
+                           .count = sizeof quad / sizeof *quad, .tint = UINT32_MAX};
+    return graphics_draw_texture(graphics, (TextureSource){.image = image}, (TextureSource){0}, &options);
+}
+
+static const char *draw_repeated_background(Graphics *graphics, const TileLevelInfo *level, Vec2 image_size,
+                                            Rect crop, Rect bounds, Rect visible)
+{
+    Vec2 scale = level->background_scale;
+    Vec2 step = {crop.width * scale.x, crop.height * scale.y};
+    if (!(step.x > 0 && step.y > 0 && isfinite(step.x) && isfinite(step.y))) {
+        return "invalid repeated background dimensions";
+    }
+    Vec2 start = {bounds.x + (bounds.width - step.x) * level->background_pivot.x,
+                  bounds.y + (bounds.height - step.y) * level->background_pivot.y};
+    bool full_x = crop.width == image_size.x, full_y = crop.height == image_size.y;
+    // A cropped axis that covers the level stays within one period of the original image.
+    if ((full_x || step.x >= bounds.width) && (full_y || step.y >= bounds.height)) {
+        double offset_x = (visible.x - start.x) / scale.x;
+        double offset_y = (visible.y - start.y) / scale.y;
+        TextureDraw options = {.mode = TEXTURE_REPEAT, .bounds = visible, .tint = UINT32_MAX,
+            .parameters = {{(float)scale.x, (float)scale.y, (float)fmod(offset_x + crop.x, image_size.x),
+                            (float)fmod(offset_y + crop.y, image_size.y)}}};
+        return graphics_draw_texture(graphics, (TextureSource){.image = level->background_image},
+                                     (TextureSource){0}, &options);
+    }
+    size_t columns, rows;
+    if (!image_layer_range(&start.x, step.x, visible.x, visible.x + visible.width, true, &columns) ||
+        !image_layer_range(&start.y, step.y, visible.y, visible.y + visible.height, true, &rows) ||
+        (columns && rows > TILEMAP_DRAW_LIMIT / columns)) {
+        return "visible background repetition limit exceeded";
+    }
+    for (size_t y = 0; y < rows; ++y) {
+        for (size_t x = 0; x < columns; ++x) {
+            Vec2 origin = {start.x + (double)x * step.x, start.y + (double)y * step.y};
+            const char *failure = draw_background_piece(graphics, level->background_image, image_size, crop, scale, origin, visible);
+            if (failure) {
+                return failure;
+            }
+        }
+    }
+    return NULL;
+}
+
+static const char *draw_level_background(const Tilemap *map, Graphics *graphics, Vec2 position, Rect visible)
+{
+    const TileLevelInfo *level = &map->level;
+    if (!level->has_background_color && !level->background_image) {
+        return NULL;
+    }
+    Vec2 size = tilemap_pixel_size(map);
+    Rect bounds = size.x > 0 && size.y > 0 ? (Rect){position.x, position.y, size.x, size.y} : visible;
+    Rect clip = intersect_rect(bounds, visible);
+    if (!clip.width || !clip.height) {
+        return NULL;
+    }
+    const char *failure = level->has_background_color ? draw_rect(graphics, clip, true, 0, level->background_color) : NULL;
+    if (failure || !level->background_image) {
+        return failure;
+    }
+    ImageView image = image_view(level->background_image);
+    Vec2 image_size = {image.width, image.height};
+    Rect crop = intersect_rect(level->background_crop, (Rect){0, 0, image_size.x, image_size.y});
+    if (!crop.width || !crop.height) {
+        return NULL;
+    }
+    if (text_equal(level->background_mode, text_from_cstr("Repeat"))) {
+        return draw_repeated_background(graphics, level, image_size, crop, bounds, clip);
+    }
+    Vec2 scale = level->background_scale;
+    Vec2 origin = {position.x + level->background_position.x + (crop.x - level->background_crop.x) * scale.x,
+                   position.y + level->background_position.y + (crop.y - level->background_crop.y) * scale.y};
+    return draw_background_piece(graphics, level->background_image, image_size, crop, scale, origin, clip);
+}
+
+const char *tilemap_draw_background(const Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position)
+{
+    Vec2 size;
+    if (!graphics_target_size(graphics, &size)) {
+        return "tilemap drawing requires a window or canvas target";
+    }
+    if (!isfinite(position.x) || !isfinite(position.y)) {
+        return "invalid tilemap drawing position";
+    }
+    return draw_level_background(map, graphics, position, camera_world_bounds(camera, size));
+}
+
 const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position, int64_t layer,
-                         long double scaled, long double unscaled)
+                         bool background, long double scaled, long double unscaled)
 {
     Vec2 size;
     size_t begin, end;
@@ -1291,6 +1410,13 @@ const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform
         return "invalid tilemap layer or drawing position";
     }
     Rect visible = camera_world_bounds(camera, size);
+    if (background) {
+        const char *failure = draw_level_background(map, graphics, position, visible);
+        if (failure) {
+            return failure;
+        }
+    }
+    Vec2 center = camera ? camera_screen_to_world(camera, (Vec2){size.x * 0.5, size.y * 0.5}) : (Vec2){0, 0};
     long double elapsed = map->automatic ? (map->unscaled ? unscaled : scaled) : map->elapsed;
     size_t drawn = 0;
     for (size_t i = begin; i < end; ++i) {
@@ -1299,6 +1425,14 @@ const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform
             continue;
         }
         Vec2 origin = {position.x + item->info.offset.x, position.y + item->info.offset.y};
+        if (camera) {
+            Vec2 offset = tilemap_parallax_offset(map, item->source.parallax, position, center);
+            origin.x += offset.x;
+            origin.y += offset.y;
+        }
+        if (!isfinite(origin.x) || !isfinite(origin.y)) {
+            return "tilemap layer drawing position is outside the supported range";
+        }
         uint32_t alpha = (uint32_t)lround(item->info.opacity * (item->tint & 255u));
         uint32_t tint = (item->tint & UINT32_C(0xffffff00)) | alpha;
         if (!alpha) {

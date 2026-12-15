@@ -108,6 +108,41 @@ static bool level_integer(TileImport *io, Value level, Value header, const char 
     return field.kind == VALUE_NIL || (value_as_integer(field, value) && *value >= INT32_MIN && *value <= INT32_MAX);
 }
 
+static bool level_number(TileImport *io, Value level, Value header, const char *name, double fallback, double *value)
+{
+    Value field = level_field(io, level, header, name), number;
+    if (field.kind == VALUE_NIL) {
+        *value = fallback;
+        return true;
+    }
+    if (value_coerce(field, TYPE_FLOAT, &number) || !isfinite(number.as.decimal)) {
+        return false;
+    }
+    *value = number.as.decimal;
+    return true;
+}
+
+static void ldtk_default_background_placement(TileLevelInfo *info)
+{
+    ImageView image = image_view(info->background_image);
+    Text mode = info->background_mode;
+    Vec2 pivot = mode.length ? info->background_pivot : (Vec2){0, 0};
+    Vec2 fit = {info->pixel_size.x / image.width, info->pixel_size.y / image.height};
+    Vec2 scale = {1, 1};
+    if (tile_text_is(mode, "Contain")) {
+        scale.x = scale.y = fmin(fit.x, fit.y);
+    } else if (tile_text_is(mode, "Cover")) {
+        scale.x = scale.y = fmax(fit.x, fit.y);
+    } else if (tile_text_is(mode, "CoverDirty")) {
+        scale = fit;
+    }
+    Vec2 crop = {fmin(image.width, info->pixel_size.x / scale.x), fmin(image.height, info->pixel_size.y / scale.y)};
+    info->background_scale = scale;
+    info->background_crop = (Rect){pivot.x * (image.width - crop.x), pivot.y * (image.height - crop.y), crop.x, crop.y};
+    info->background_position = (Vec2){trunc(pivot.x * (info->pixel_size.x - crop.x * scale.x)),
+                                       trunc(pivot.y * (info->pixel_size.y - crop.y * scale.y))};
+}
+
 static const char *ldtk_neighbors(TileImport *io, Tilemap *map, Value neighbors)
 {
     if (neighbors.kind == VALUE_NIL) {
@@ -153,6 +188,12 @@ static const char *ldtk_background(TileImport *io, const char *path, Value root,
     if (!info->background_path.length) {
         return NULL;
     }
+    Vec2 pivot;
+    if (!level_number(io, level, header, "bgPivotX", 0.5, &pivot.x) ||
+        !level_number(io, level, header, "bgPivotY", 0.5, &pivot.y)) {
+        return "invalid LDtk background pivot";
+    }
+    info->background_pivot = (Vec2){fmax(0, fmin(1, pivot.x)), fmax(0, fmin(1, pivot.y))};
     Value placement = level_field(io, level, header, "__bgPos");
     info->background_scale = (Vec2){1, 1};
     if (placement.kind != VALUE_NIL &&
@@ -165,8 +206,7 @@ static const char *ldtk_background(TileImport *io, const char *path, Value root,
     }
     const char *failure = tile_import_image(io, path, info->background_path, &info->background_image);
     if (!failure && placement.kind == VALUE_NIL) {
-        ImageView image = image_view(info->background_image);
-        info->background_crop = (Rect){0, 0, image.width, image.height};
+        ldtk_default_background_placement(info);
     }
     return failure;
 }
@@ -527,7 +567,7 @@ static const char *ldtk_layer(LdtkMap *context, Value source)
     TileLayerKind kind = tile_text_is(type, "IntGrid") ? TILE_LAYER_INT_GRID :
                          tile_text_is(type, "Entities") ? TILE_LAYER_ENTITIES :
                          tile_text_is(type, "AutoLayer") ? TILE_LAYER_AUTO_TILES : TILE_LAYER_TILES;
-    TileLayerSource metadata = {.iid = tile_json_text(io, source, "iid"), .definition_uid = uid,
+    TileLayerSource metadata = {.iid = tile_json_text(io, source, "iid"), .definition_uid = uid, .parallax = {1, 1},
         .size = {(double)width, (double)height}, .cell_size = {(double)grid_size, (double)grid_size}, .kind = kind};
     int64_t base;
     const char *failure = tilemap_add_layer(context->map, info, &base);

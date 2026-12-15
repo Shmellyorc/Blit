@@ -1,0 +1,17 @@
+{
+  "type": "map",
+  "orientation": "orthogonal",
+  "width": 8,
+  "height": 4,
+  "tilewidth": 4,
+  "tileheight": 4,
+  "backgroundcolor": "#8000ff00",
+  "parallaxoriginx": 2,
+  "parallaxoriginy": 0,
+  "tilesets": [],
+  "layers": [
+    {"type": "group", "name": "Depth", "offsetx": 2, "parallaxx": 0.5, "layers": [
+      {"type": "imagelayer", "name": "Parallax", "image": "art/blue.png", "offsetx": 1, "y": 3, "parallaxx": 0.5}
+    ]}
+  ]
+}

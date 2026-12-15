@@ -691,6 +691,15 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 7, "tilemap.navigation_block.", True))
     assert {item["label"] for item in choices} == {"NEVER", "OCCUPIED", "EMPTY", "SOLID"}, choices
 
+    background = ('import tilemap\nmap := tilemap.load("level.ldtk")\n'
+                  'tilemap.draw(map, background = true)\n'
+                  'tilemap.draw_background(map, position = vec2(10, 15))\n')
+    assert replace(background, version + 85) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, background, 2, "background ="))
+    assert "background : bool" in hints["signatures"][0]["label"], hints
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, background, 3, "position ="))
+    assert "position : vec2" in hints["signatures"][0]["label"], hints
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

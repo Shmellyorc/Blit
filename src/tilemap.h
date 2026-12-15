@@ -39,6 +39,7 @@ typedef struct {
     int64_t definition_uid;
     Vec2 size;
     Vec2 cell_size;
+    Vec2 parallax;
     TileLayerKind kind;
 } TileLayerSource;
 
@@ -51,8 +52,10 @@ typedef struct {
     Text background_mode;
     Vec2 pixel_size;
     Vec2 world_position;
+    Vec2 parallax_origin;
     Vec2 background_position;
     Vec2 background_scale;
+    Vec2 background_pivot;
     Rect background_crop;
     Image *background_image;
     TileImportFormat format;
@@ -149,6 +152,7 @@ const char *tilemap_get_cell(const Tilemap *map, int64_t layer, int64_t x, int64
 bool tilemap_pack_cell(int64_t tile, bool flip_x, bool flip_y, int64_t rotation, uint32_t *cell);
 Vec2 tilemap_to_world(const Tilemap *map, Vec2 tile, bool center);
 Vec2 tilemap_from_world(const Tilemap *map, Vec2 world);
+Vec2 tilemap_parallax_offset(const Tilemap *map, Vec2 factor, Vec2 position, Vec2 center);
 const char *tilemap_set_collision(Tilemap *map, int64_t tile, const Rect *bounds);
 const char *tilemap_set_collision_polygon(Tilemap *map, int64_t tile, const Vec2 *points, size_t count);
 const char *tilemap_add_collision_polygon(Tilemap *map, int64_t tile, const Vec2 *points, size_t count);
@@ -165,7 +169,8 @@ const char *tilemap_set_layer_data(Tilemap *map, int64_t layer, Text json);
 const char *tilemap_animate(Tilemap *map, int64_t tile, const TileFrame *frames, size_t count);
 const char *tilemap_advance(Tilemap *map, double seconds);
 const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position, int64_t layer,
-                         long double scaled, long double unscaled);
+                         bool background, long double scaled, long double unscaled);
+const char *tilemap_draw_background(const Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position);
 size_t tilemap_drawn(const Tilemap *map);
 
 #endif

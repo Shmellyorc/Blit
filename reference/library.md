@@ -813,7 +813,7 @@ rows top to bottom. Isometric layers draw back to front by increasing
 | `tilemap.get(map, x, y, layer = 0)`, `tilemap.cell(map, x, y, layer = 0)` | Return a tile ID or an owned dictionary with `tile`, `flip_x`, `flip_y`, and `diagonal`. For the packed transform, transpose first, then flip the indicated output axes. |
 | `tilemap.tile_to_world(map, tile, center = false)`, `tilemap.world_to_tile(map, world)` | Convert between local world pixels and logical cell coordinates. |
 | `tilemap.pick(map, screen, position = vec2(0, 0), camera, layer)` | Picks a cell from a logical screen position, accounting for the draw position and optional layer offset. An omitted camera uses the current draw camera. Pass `nil` for screen space. A camera uses the current target size. |
-| `tilemap.draw(map, position = vec2(0, 0), layer = -1)`, `tilemap.drawn(map)` | Draw to the active window or canvas, with culling and the current camera. Read the number of sprites submitted by the most recent successful draw. Layer `-1` draws every visible layer. |
+| `tilemap.draw(map, position = vec2(0, 0), layer = -1, background = false)`, `tilemap.drawn(map)` | Draw layers to the active window or canvas with culling and the current camera. Layer `-1` draws every visible layer. Pass `background = true` to draw the imported level background first. `drawn` counts the tile and image-layer sprites submitted by the most recent successful draw. |
 | `tilemap.animate(map, tile, frames, durations)`, `tilemap.advance(map, seconds)` | Copies parallel arrays of frame tile IDs and positive durations in seconds. Animation repeats on the game clock. Manual maps start at time zero and advance explicitly. Automatic maps use scaled time unless `unscaled` is enabled. |
 | `tilemap.set_collision(map, tile, bounds = rect(0, 0, 1, 1))` | Defines a rectangle or polygon of `vec2` points in normalized logical cell coordinates. Pass `nil` to clear it. |
 | `tilemap.solid(map, x, y, layer = -1)`, `tilemap.hit(map, world, layer = -1)` | Query whether a cell has a collision shape or whether a local world point intersects one. Point queries apply the cell transform and layer offset. Layer visibility and animation frames leave collision unchanged. |
@@ -848,7 +848,7 @@ The map retains its tileset pixels after the archive is unmounted.
   sheet or individual tile images, finite or chunked storage, and numeric
   arrays or base64 data with optional zlib, gzip or Zstandard compression.
   Orthogonal and diamond isometric maps preserve tile transforms, layer
-  order, group style, image layers and repetition, transparency keys,
+  order, group style, image layers and repetition, parallax, transparency keys,
   tile animations, custom properties and collision shapes. Ellipses
   are approximated by 24-sided polygons. Rectangles, ellipses, and
   polygons for tile collision must fit inside the source tile.
@@ -887,7 +887,7 @@ UID and IID are nil.
 | `layers` | Array of layer records in draw order, with the same fields as `tilemap.layer_info`. |
 | `tilesets` | Array of imported tileset records with `name`, `source_path`, `image_path`, `image_size`, `tile_size`, `offset`, `margin`, `spacing`, `uid`, `first_gid`, `first_tile` and `tile_count`. `first_tile` is the first Blit tile ID of a contiguous sheet. |
 
-Layer records include `index`, `name`, `offset`, `opacity`, `visible`,
+Layer records include `index`, `name`, `offset`, `opacity`, `visible`, `parallax`,
 `kind`, `id`, `iid`, `definition_uid`, `size`, `cell_size` and
 `image_path`. The `kind` field uses `tilemap.layer_kind.TILES`,
 `AUTO_TILES`, `INT_GRID`, `ENTITIES`, `IMAGE` or `GROUP`.
@@ -901,6 +901,33 @@ level has no background image. The returned image can be edited independently
 and remains usable after freeing the map. Free the image separately. Free the
 metadata snapshot once to release its nested arrays and dictionaries.
 The snapshot remains valid after freeing the source map.
+
+### Level backgrounds
+
+Use `tilemap.draw(map, background = true)` to render the imported level
+color and image behind the selected layers. Call
+`tilemap.draw_background(map, position = vec2(0, 0))` to draw just the
+background, for example when adding game art between the background and the
+map layers. Both calls use the active camera and draw blend mode. The map's
+finite pixel bounds contain the background. An infinite Tiled map's
+background color fills the camera view.
+
+LDtk rendering uses the exported placement, fractional crop, and axis
+scales. For exports without computed placement, Blit derives it from the
+level bounds and the editor's background mode and pivot. Repeat fills the
+level using the editor pivot to align the pattern. A transparent pixel in
+the art lets the background color show through with alpha blending. Use
+`tilemap.info(map)` to read `background_position`, `background_crop`,
+`background_scale`, `background_pivot`, and `background_mode` for custom
+drawing. The image from `tilemap.background_image(map)` is an owned copy of
+the full source image. [LDtk background fields](https://ldtk.io/json/#ldtk-LevelJson)
+
+Tiled image layers render in their authored order through `tilemap.draw`.
+They retain their offsets, repeat axes, tint and opacity. With a camera,
+the layer's effective parallax uses the view center and the map's
+`parallax_origin` from `tilemap.info`. Groups contribute their parallax
+factors to their descendants. Layer-aware `tilemap.pick` uses the same
+visual positions. [Tiled layer parallax and image layers](https://doc.mapeditor.org/en/latest/manual/layers/)
 
 `tilemap.objects(map, layer) -> array` returns an owned copy of the
 raw Tiled objects or LDtk entity instances in a layer. For overlapping
