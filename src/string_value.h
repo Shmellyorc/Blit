@@ -18,6 +18,7 @@ Value string_builder_finish(StringBuilder *builder);
 void string_builder_destroy(StringBuilder *builder);
 const char *string_index(Value string, Value index, const Value *fallback, Value *result, bool *allocation_failed);
 const char *string_count(Value string, Value *result);
+const char *string_length(Text text, int64_t *result);
 const char *string_change_case(Value string, StringCase map, Value *result);
 const char *string_equals(Value left, Value right, bool ignore_case, bool *equal);
 

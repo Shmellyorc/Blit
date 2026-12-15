@@ -133,20 +133,21 @@ static const char *pad_text(Value value, int64_t length, Text padding, bool left
     if (length < 0 || !padding.length || utf8_width(padding.data, padding.length) != padding.length) {
         return "padding requires a nonnegative length and one padding code point";
     }
-    Value count;
-    const char *failure = string_count(value, &count);
+    int64_t count;
+    Text text = value_string_text(value);
+    const char *failure = string_length(text, &count);
     if (failure) {
         return failure;
     }
-    if (length <= count.as.integer) {
+    if (length <= count) {
         *result = value;
         value_retain(value);
         return NULL;
     }
-    int64_t repetitions = length - count.as.integer;
+    int64_t repetitions = length - count;
     StringBuilder builder = {0};
     if ((left && !append_repeated(&builder, padding, repetitions)) ||
-        !string_builder_append(&builder, value_string_text(value)) ||
+        !string_builder_append(&builder, text) ||
         (!left && !append_repeated(&builder, padding, repetitions))) {
         string_builder_destroy(&builder);
         return "cannot allocate padded text";

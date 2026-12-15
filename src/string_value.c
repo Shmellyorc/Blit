@@ -186,9 +186,8 @@ const char *string_index(Value value, Value index, const Value *fallback, Value 
     return NULL;
 }
 
-const char *string_count(Value value, Value *result)
+const char *string_length(Text text, int64_t *result)
 {
-    Text text = value_string_text(value);
     int64_t count = 0;
     for (size_t offset = 0; offset < text.length;) {
         size_t width = utf8_width(text.data + offset, text.length - offset);
@@ -201,6 +200,16 @@ const char *string_count(Value value, Value *result)
         ++count;
         offset += width;
     }
-    *result = value_integer(count);
+    *result = count;
     return NULL;
+}
+
+const char *string_count(Value value, Value *result)
+{
+    int64_t count;
+    const char *error = string_length(value_string_text(value), &count);
+    if (!error) {
+        *result = value_integer(count);
+    }
+    return error;
 }
