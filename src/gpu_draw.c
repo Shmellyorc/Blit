@@ -339,42 +339,8 @@ static bool image_transfer(GpuDraw *draw, Uint32 size)
     return true;
 }
 
-static int clamp_pixel(int coordinate, int size)
-{
-    return coordinate < 0 ? 0 : coordinate >= size ? size - 1 : coordinate;
-}
-
-static void convert_pixel(uint8_t *output, const uint8_t *input, bool premultiply)
-{
-    unsigned alpha = input[3];
-    if (!premultiply || alpha == 255) {
-        memcpy(output, input, 4);
-    } else {
-        output[0] = (uint8_t)((input[0] * alpha + 127) / 255);
-        output[1] = (uint8_t)((input[1] * alpha + 127) / 255);
-        output[2] = (uint8_t)((input[2] * alpha + 127) / 255);
-        output[3] = (uint8_t)alpha;
-    }
-}
-
-void gpu_copy_pixels(uint8_t *destination, size_t pitch, ImageView image, int padding, bool rotated, bool premultiply)
-{
-    int width = rotated ? image.height : image.width;
-    int height = rotated ? image.width : image.height;
-    for (int y = -padding; y < height + padding; ++y) {
-        int v = clamp_pixel(y, height);
-        uint8_t *output = destination + (size_t)(y + padding) * pitch;
-        for (int x = -padding; x < width + padding; ++x, output += 4) {
-            int u = clamp_pixel(x, width);
-            int column = rotated ? v : u;
-            int row = rotated ? image.height - u - 1 : v;
-            const uint8_t *input = image.pixels + (size_t)row * image.stride + (size_t)column * 4;
-            convert_pixel(output, input, premultiply);
-        }
-    }
-}
-
-bool gpu_texture_upload(GpuDraw *draw, GpuTexture *texture, ImageView image, GpuUploadRegion region)
+bool gpu_texture_upload(GpuDraw *draw, GpuTexture *texture, ImageView image, GpuUploadRegion region,
+                        SDL_GPUCommandBuffer *commands)
 {
     Uint32 width = (Uint32)((region.rotated ? image.height : image.width) + 2 * region.padding);
     Uint32 height = (Uint32)((region.rotated ? image.width : image.height) + 2 * region.padding);
@@ -388,10 +354,13 @@ bool gpu_texture_upload(GpuDraw *draw, GpuTexture *texture, ImageView image, Gpu
     if (!mapped) {
         return false;
     }
-    gpu_copy_pixels(mapped, pitch, image, region.padding, region.rotated, true);
+    image_copy_premultiplied(mapped, pitch, image, region.padding, region.rotated);
     SDL_UnmapGPUTransferBuffer(draw->device, draw->image_upload);
 
-    SDL_GPUCommandBuffer *commands = SDL_AcquireGPUCommandBuffer(draw->device);
+    bool submit = !commands;
+    if (submit) {
+        commands = SDL_AcquireGPUCommandBuffer(draw->device);
+    }
     if (!commands) {
         return false;
     }
@@ -399,7 +368,9 @@ bool gpu_texture_upload(GpuDraw *draw, GpuTexture *texture, ImageView image, Gpu
     if (!pass) {
         char error[256];
         SDL_strlcpy(error, SDL_GetError(), sizeof error);
-        SDL_CancelGPUCommandBuffer(commands);
+        if (submit) {
+            SDL_CancelGPUCommandBuffer(commands);
+        }
         return SDL_SetError("%s", error);
     }
     SDL_GPUTextureTransferInfo from = {
@@ -409,7 +380,7 @@ bool gpu_texture_upload(GpuDraw *draw, GpuTexture *texture, ImageView image, Gpu
                                .w = width, .h = height, .d = 1};
     SDL_UploadToGPUTexture(pass, &from, &to, region.cycle);
     SDL_EndGPUCopyPass(pass);
-    bool submitted = SDL_SubmitGPUCommandBuffer(commands);
+    bool submitted = !submit || SDL_SubmitGPUCommandBuffer(commands);
     if (submitted && draw->metrics) {
         ++draw->metrics->texture_uploads;
         draw->metrics->upload_bytes += (uint64_t)width * height * 4;
@@ -437,7 +408,7 @@ bool gpu_image_prepare(GpuDraw *draw, GpuImage *image, ImageView view)
         }
         image->dirty = true;
     }
-    if (!gpu_texture_upload(draw, image->texture, view, (GpuUploadRegion){.cycle = true})) {
+    if (!gpu_texture_upload(draw, image->texture, view, (GpuUploadRegion){.cycle = true}, NULL)) {
         return false;
     }
     image->dirty = false;

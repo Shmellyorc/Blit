@@ -253,6 +253,8 @@ int main(int argc, char **argv)
     Image *art = NULL, *art_slice = NULL;
     Image *layers[5] = {0};
     Image *atlas_anchor = NULL, *atlas_pattern = NULL, *atlas_plug = NULL, *atlas_extra = NULL;
+    Image *atlas_replacement = NULL, *atlas_slice = NULL, *atlas_queued = NULL;
+    Image *atlas_growth[9] = {0};
     uint8_t *atlas_pixels = NULL;
     Canvas *offscreen = NULL;
     bool hidden = !(argc == 2 && !strcmp(argv[1], "--visible"));
@@ -402,6 +404,8 @@ int main(int argc, char **argv)
     CHECK(pixel(pixels, 16, 16, UINT32_C(0xb64900e0), 1));
 
     CHECK(graphics_atlas_pages(graphics) == 0);
+    RenderMetrics atlas_metrics = {0};
+    graphics_render_metrics(graphics, &atlas_metrics);
     OK(graphics_clear(graphics, 0));
     OK(image_create(1000, 900, UINT32_C(0xc02030ff), &atlas_anchor));
     size_t atlas_pixels_size = 1100 * 600 * 4;
@@ -412,9 +416,10 @@ int main(int argc, char **argv)
     OK(image_from_pixels(1100, 600, atlas_pixels, atlas_pixels_size, &atlas_pattern));
     free(atlas_pixels);
     atlas_pixels = NULL;
-    SpriteDraw crop = {.position = {22, 22}, .region = {0, 0, 2, 2}, .has_region = true,
+    SpriteDraw crop = {.position = {19, 18}, .region = {0, 0, 2, 2}, .has_region = true,
                        .scale = {1, 1}, .tint = UINT32_MAX};
     OK(graphics_blit_image(graphics, atlas_anchor, &crop));
+    crop.position = (Vec2){22, 22};
     OK(graphics_blit_image(graphics, atlas_pattern, &crop));
     OK(image_create(1024, 1024, UINT32_C(0x6b391aff), &atlas_plug));
     crop.position = (Vec2){50, 40};
@@ -425,21 +430,48 @@ int main(int argc, char **argv)
     OK(image_create(1024, 1024, UINT32_C(0x33ee22ff), &atlas_extra));
     crop.position = (Vec2){28, 32};
     OK(graphics_blit_image(graphics, atlas_extra, &crop));
+    OK(image_create(1000, 900, UINT32_C(0x4165d4ff), &atlas_queued));
+    crop.position = (Vec2){31, 32};
+    OK(graphics_blit_image(graphics, atlas_queued, &crop));
     CHECK(graphics_atlas_pages(graphics) == 2);
-    uint64_t repacks = graphics_atlas_repacks(graphics);
+    uint64_t reclaims = graphics_atlas_reclaims(graphics);
+    uint64_t uploads = atlas_metrics.texture_uploads;
     OK(graphics_capture(graphics, pixels, sizeof pixels));
-    CHECK(graphics_atlas_repacks(graphics) == repacks + 1);
+    CHECK(graphics_atlas_reclaims(graphics) == reclaims + 1);
+    CHECK(atlas_metrics.texture_uploads == uploads);
+    CHECK(pixel(pixels, 19, 18, UINT32_C(0xc02030ff), 0));
     CHECK(pixel(pixels, 22, 22, UINT32_C(0xff0000ff), 0));
     CHECK(pixel(pixels, 23, 22, UINT32_C(0x00ff00ff), 0));
     CHECK(pixel(pixels, 22, 23, UINT32_C(0x0000ffff), 0));
     CHECK(pixel(pixels, 23, 23, UINT32_MAX, 0));
     CHECK(pixel(pixels, 29, 33, UINT32_C(0x33ee22ff), 0));
+    CHECK(pixel(pixels, 32, 33, UINT32_C(0x4165d4ff), 0));
 
     OK(graphics_clear(graphics, 0));
+    crop.position = (Vec2){22, 22};
+    OK(graphics_blit_image(graphics, atlas_pattern, &crop));
+    OK(graphics_capture(graphics, pixels, sizeof pixels));
+    uint64_t switches = atlas_metrics.texture_switches;
+    OK(image_create(1000, 900, UINT32_C(0xd88240ff), &atlas_replacement));
+    crop.position = (Vec2){19, 18};
+    OK(graphics_blit_image(graphics, atlas_replacement, &crop));
+    OK(graphics_capture(graphics, pixels, sizeof pixels));
+    CHECK(graphics_atlas_pages(graphics) == 2);
+    CHECK(atlas_metrics.texture_uploads == uploads + 1);
+    CHECK(atlas_metrics.texture_switches == switches);
+    OK(image_slice(atlas_pattern, 0, 0, 2, 2, &atlas_slice));
+    SpriteDraw linear_slice = {.position = {24, 20}, .scale = {2, 2}, .tint = UINT32_MAX, .linear = true};
+    OK(graphics_blit_image(graphics, atlas_slice, &linear_slice));
+    CHECK(atlas_metrics.texture_uploads == uploads + 1);
+    image_destroy(atlas_slice);
+    atlas_slice = NULL;
     crop.position = (Vec2){31, 26};
     OK(graphics_blit_image(graphics, atlas_pattern, &crop));
     OK(image_set_pixel(atlas_pattern, 0, 0, UINT32_C(0xff00ffff)));
     crop.position = (Vec2){34, 26};
+    OK(graphics_blit_image(graphics, atlas_pattern, &crop));
+    OK(image_set_pixel(atlas_pattern, 1, 0, UINT32_C(0xcd7103ff)));
+    crop.position = (Vec2){37, 26};
     OK(graphics_blit_image(graphics, atlas_pattern, &crop));
     image_destroy(atlas_pattern);
     atlas_pattern = NULL;
@@ -447,11 +479,38 @@ int main(int argc, char **argv)
     atlas_extra = NULL;
     image_destroy(atlas_plug);
     atlas_plug = NULL;
+    image_destroy(atlas_replacement);
+    atlas_replacement = NULL;
+    image_destroy(atlas_queued);
+    atlas_queued = NULL;
     OK(graphics_capture(graphics, pixels, sizeof pixels));
+    CHECK(pixel(pixels, 19, 18, UINT32_C(0xd88240ff), 0));
+    CHECK(pixel(pixels, 24, 20, UINT32_C(0xff0000ff), 0));
+    CHECK(pixel(pixels, 27, 20, UINT32_C(0x00ff00ff), 0));
+    CHECK(pixel(pixels, 24, 23, UINT32_C(0x0000ffff), 0));
+    CHECK(pixel(pixels, 27, 23, UINT32_MAX, 0));
     CHECK(pixel(pixels, 31, 26, UINT32_C(0xff0000ff), 0));
     CHECK(pixel(pixels, 34, 26, UINT32_C(0xff00ffff), 0));
+    CHECK(pixel(pixels, 35, 26, UINT32_C(0x00ff00ff), 0));
+    CHECK(pixel(pixels, 38, 26, UINT32_C(0xcd7103ff), 0));
     CHECK(pixel(pixels, 32, 26, UINT32_C(0x00ff00ff), 0));
     CHECK(graphics_atlas_pages(graphics) == 0);
+
+    OK(graphics_clear(graphics, 0));
+    for (size_t i = 0; i < sizeof atlas_growth / sizeof *atlas_growth; ++i) {
+        OK(image_create(1024, 1024, UINT32_C(0x606baaff), &atlas_growth[i]));
+        crop.position = (Vec2){(double)(i * 2), 8};
+        OK(graphics_blit_image(graphics, atlas_growth[i], &crop));
+    }
+    CHECK(graphics_atlas_pages(graphics) == sizeof atlas_growth / sizeof *atlas_growth);
+    for (size_t i = 0; i < sizeof atlas_growth / sizeof *atlas_growth; ++i) {
+        image_destroy(atlas_growth[i]);
+        atlas_growth[i] = NULL;
+    }
+    OK(graphics_capture(graphics, pixels, sizeof pixels));
+    CHECK(pixel(pixels, 16, 8, UINT32_C(0x606baaff), 0));
+    CHECK(graphics_atlas_pages(graphics) == 0);
+    graphics_render_metrics(graphics, NULL);
     OK(graphics_set_viewport(graphics, 17, 11, VIEWPORT_PIXEL_PERFECT));
 
     Viewport viewport;
@@ -522,6 +581,12 @@ done:
     image_destroy(atlas_pattern);
     image_destroy(atlas_plug);
     image_destroy(atlas_extra);
+    image_destroy(atlas_slice);
+    image_destroy(atlas_replacement);
+    image_destroy(atlas_queued);
+    for (size_t i = 0; i < sizeof atlas_growth / sizeof *atlas_growth; ++i) {
+        image_destroy(atlas_growth[i]);
+    }
     for (size_t i = 0; i < 5; ++i) {
         image_destroy(layers[i]);
     }

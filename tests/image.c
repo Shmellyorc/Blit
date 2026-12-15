@@ -11,6 +11,32 @@
     } \
 } while (0)
 
+static bool rotated_upload_pixels(void)
+{
+    const uint8_t source[] = {
+        255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255,
+        255, 255, 0, 255, 255, 0, 255, 255, 0, 255, 255, 128,
+    };
+    const uint8_t column[][4] = {
+        {255, 255, 0, 255}, {255, 0, 255, 255}, {0, 128, 128, 128},
+    };
+    uint8_t output[5][24] = {{0}};
+    image_copy_premultiplied(output[0], sizeof output[0], (ImageView){source, 12, 3, 2}, 1, true);
+    for (size_t y = 0; y < 5; ++y) {
+        size_t row = y <= 1 ? 0 : y >= 3 ? 2 : 1;
+        for (size_t x = 0; x < 4; ++x) {
+            const uint8_t *expected = x < 2 ? column[row] : source + row * 4;
+            if (memcmp(output[y] + x * 4, expected, 4) != 0) {
+                return false;
+            }
+        }
+        if (memcmp(output[y] + 16, (const uint8_t[8]){0}, 8) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 int main(void)
 {
     int status = 1;
@@ -18,6 +44,7 @@ int main(void)
     Image *source = NULL, *first = NULL, *second = NULL, *slice = NULL, *third = NULL;
     FileBytes encoded = {0}, cropped = {0}, copied = {0};
     uint32_t color;
+    CHECK(rotated_upload_pixels());
     CHECK(!image_create(5, 4, UINT32_C(0x375bae89), &source));
     CHECK(!image_set_pixel(source, 1, 2, UINT32_C(0x11223300)));
     CHECK(!image_encode(source, IMAGE_WEBP, 90, true, &encoded));

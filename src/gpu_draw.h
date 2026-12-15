@@ -92,7 +92,7 @@ void gpu_image_destroy(GpuImage *image);
 GpuTexture *gpu_texture_create(SDL_GPUDevice *device, const SDL_GPUTextureCreateInfo *info);
 void gpu_texture_retain(GpuTexture *texture);
 void gpu_texture_release(GpuTexture *texture);
-void gpu_copy_pixels(uint8_t *destination, size_t pitch, ImageView image, int padding, bool rotated, bool premultiply);
-bool gpu_texture_upload(GpuDraw *draw, GpuTexture *texture, ImageView image, GpuUploadRegion region);
+bool gpu_texture_upload(GpuDraw *draw, GpuTexture *texture, ImageView image, GpuUploadRegion region,
+                        SDL_GPUCommandBuffer *commands);
 
 #endif

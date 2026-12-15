@@ -1,6 +1,5 @@
 #include "maxrects.h"
 
-#include <limits.h>
 #include <stdlib.h>
 
 bool maxrects_init(MaxRects *packing, int width, int height)
@@ -11,6 +10,8 @@ bool maxrects_init(MaxRects *packing, int width, int height)
     }
     packing->rectangles[0] = (PixelRect){0, 0, width, height};
     packing->count = 1;
+    packing->width = width;
+    packing->height = height;
     return true;
 }
 
@@ -101,7 +102,7 @@ bool maxrects_commit(MaxRects *packing, RectPlacement placement)
 {
     PixelRect used = placement.rectangle;
     if (used.width <= 0 || used.height <= 0 || used.x < 0 || used.y < 0 ||
-        used.x > INT_MAX - used.width || used.y > INT_MAX - used.height) {
+        used.x > packing->width - used.width || used.y > packing->height - used.height) {
         return false;
     }
     bool fits = false;
@@ -145,5 +146,47 @@ bool maxrects_commit(MaxRects *packing, RectPlacement placement)
     packing->capacity = packing->scratch_capacity;
     packing->scratch = prior;
     packing->scratch_capacity = prior_capacity;
+    return true;
+}
+
+static bool join(PixelRect *space, PixelRect other)
+{
+    int right = space->x + space->width, bottom = space->y + space->height;
+    int other_right = other.x + other.width, other_bottom = other.y + other.height;
+    if (space->y == other.y && space->height == other.height && space->x <= other_right && other.x <= right) {
+        space->x = space->x < other.x ? space->x : other.x;
+        space->width = (right > other_right ? right : other_right) - space->x;
+        return true;
+    }
+    if (space->x == other.x && space->width == other.width && space->y <= other_bottom && other.y <= bottom) {
+        space->y = space->y < other.y ? space->y : other.y;
+        space->height = (bottom > other_bottom ? bottom : other_bottom) - space->y;
+        return true;
+    }
+    return false;
+}
+
+bool maxrects_release(MaxRects *packing, PixelRect rectangle)
+{
+    if (rectangle.width <= 0 || rectangle.height <= 0 || rectangle.x < 0 || rectangle.y < 0 ||
+        rectangle.x > packing->width - rectangle.width || rectangle.y > packing->height - rectangle.height ||
+        packing->count == SIZE_MAX ||
+        !reserve(&packing->rectangles, &packing->capacity, packing->count + 1, sizeof *packing->rectangles)) {
+        return false;
+    }
+    for (size_t i = 0; i < packing->count;) {
+        PixelRect free = packing->rectangles[i];
+        if (contains(rectangle, free) || join(&rectangle, free)) {
+            packing->rectangles[i] = packing->rectangles[--packing->count];
+        } else {
+            ++i;
+        }
+    }
+    for (size_t i = 0; i < packing->count; ++i) {
+        if (contains(packing->rectangles[i], rectangle)) {
+            return true;
+        }
+    }
+    packing->rectangles[packing->count++] = rectangle;
     return true;
 }

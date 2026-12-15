@@ -216,7 +216,7 @@ uint64_t graphics_frame_interval(const Graphics *graphics);
 const char *graphics_driver(const Graphics *graphics);
 uint64_t graphics_draw_count(const Graphics *graphics);
 size_t graphics_atlas_pages(const Graphics *graphics);
-uint64_t graphics_atlas_repacks(const Graphics *graphics);
+uint64_t graphics_atlas_reclaims(const Graphics *graphics);
 bool canvas_create(Graphics **graphics, int width, int height, bool linear, Canvas **result,
                    char *error, size_t capacity);
 void canvas_destroy(Canvas *canvas);

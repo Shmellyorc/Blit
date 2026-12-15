@@ -1542,7 +1542,7 @@ static bool runtime_snapshot(Vm *vm, const Frame *frame, Value *result)
     static const char *const keys[] = {
         "measuring", "frames", "fps", "frame_time", "update_time", "fixed_update_time", "draw_submission_time", "gpu_time",
         "draw_calls", "batches", "texture_switches", "vertex_uploads", "texture_uploads", "gpu_upload_bytes",
-        "atlas_pages", "atlas_used_pixels", "atlas_capacity_pixels", "atlas_occupancy", "atlas_bytes",
+        "atlas_pages", "atlas_used_pixels", "atlas_capacity_pixels", "atlas_occupancy", "atlas_bytes", "atlas_reclaims",
         "active_resources", "active_voices", "managed_allocations", "managed_bytes", "allocations", "releases",
         "physics_steps", "physics_time", "tilemap_draws", "tilemap_backgrounds", "tilemap_items", "tilemap_time",
     };
@@ -1557,7 +1557,8 @@ static bool runtime_snapshot(Vm *vm, const Frame *frame, Value *result)
         stat_count(atlas.pages), stat_count(atlas.used_pixels), stat_count(atlas.capacity_pixels),
         stat_number(atlas.capacity_pixels ? (double)atlas.used_pixels / (double)atlas.capacity_pixels : 0,
                     atlas.capacity_pixels != 0),
-        stat_count(atlas.capacity_pixels * 4), stat_count(heap.resources + voices), stat_count(voices),
+        stat_count(atlas.capacity_pixels * 4), stat_count(graphics_atlas_reclaims(vm->graphics)),
+        stat_count(heap.resources + voices), stat_count(voices),
         stat_count(heap.allocations), stat_count(heap.bytes), stat_count(heap_metrics.allocations - stats->heap_start.allocations),
         stat_count(heap_metrics.releases - stats->heap_start.releases),
         stat_count(physics_steps), stat_number((double)(physics.cpu_ns - stats->physics_start.cpu_ns) / 1e9, physics_timed),

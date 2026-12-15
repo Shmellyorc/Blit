@@ -159,20 +159,25 @@ static const char *submit(Graphics *graphics)
     if (!commands) {
         return NULL;
     }
-    if (graphics->metrics && graphics->metrics->measure_gpu) {
+    bool track_atlas = graphics->atlas.recording;
+    bool measure_gpu = graphics->metrics && graphics->metrics->measure_gpu;
+    if (track_atlas || measure_gpu) {
         uint64_t started = 0;
-        bool timed = runtime_clock_now(&started);
+        bool timed = measure_gpu && runtime_clock_now(&started);
         SDL_GPUFence *fence = SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
-        bool completed = fence && SDL_WaitForGPUFences(graphics->device, true, &fence, 1);
-        record_completion(graphics, timed, started, completed);
-        if (!completed) {
+        bool ok = fence && (!measure_gpu || SDL_WaitForGPUFences(graphics->device, true, &fence, 1));
+        record_completion(graphics, timed, started, ok);
+        const char *failure = NULL;
+        if (!ok) {
             ++graphics->generation;
-            const char *error = gpu_error(graphics);
-            SDL_ReleaseGPUFence(graphics->device, fence);
-            return error;
+            failure = gpu_error(graphics);
         }
-        SDL_ReleaseGPUFence(graphics->device, fence);
-        return NULL;
+        if (track_atlas) {
+            atlas_submitted(&graphics->atlas, fence);
+        } else if (fence) {
+            SDL_ReleaseGPUFence(graphics->device, fence);
+        }
+        return failure;
     }
     if (SDL_SubmitGPUCommandBuffer(commands)) {
         return NULL;
@@ -344,6 +349,9 @@ const char *graphics_close(Graphics *graphics)
     }
     const char *failure = flush_batch(graphics);
     const char *submission = submit(graphics);
+    if (!failure && !submission) {
+        atlas_maintain(&graphics->atlas);
+    }
     drop_window(graphics);
     return submission ? submission : failure;
 }
@@ -434,6 +442,9 @@ const char *graphics_poll(Graphics *graphics, Input *input, VideoEvents *events,
         events->window.count = 0;
     }
     *open = graphics_is_open(graphics);
+    if (graphics) {
+        atlas_maintain(&graphics->atlas);
+    }
     if (!*open && !input_gamepads_started(input) && !changes) {
         return NULL;
     }
@@ -712,11 +723,8 @@ static const char *draw_sprite(Graphics *graphics, GpuTexture *texture, int text
     double inset_y = fmin(0.5, source.height * 0.5) / texture_height;
     float bounds[] = {(float)(start.x + inset_x), (float)(start.y + inset_y),
                       (float)(end.x - inset_x), (float)(end.y - inset_y)};
-    const char *failure = ensure_surface(graphics, surface);
     uint32_t slot;
-    if (!failure) {
-        failure = reserve_batch(graphics, 6, texture, options->linear, &slot);
-    }
+    const char *failure = reserve_batch(graphics, 6, texture, options->linear, &slot);
     if (failure) {
         return failure;
     }
@@ -759,9 +767,13 @@ const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDr
     ImageView backing;
     int x, y;
     GpuImage *gpu = image_gpu_view(image, &backing, &x, &y);
+    const char *failure = ensure_surface(graphics, surface);
+    if (failure) {
+        return failure;
+    }
     AtlasLocation placed;
-    if (atlas_place(&graphics->atlas, gpu, backing, (PixelRect){x, y, view.width, view.height},
-                    options->linear, &placed)) {
+    if (atlas_place(&graphics->atlas, graphics->commands, gpu, backing,
+                    (PixelRect){x, y, view.width, view.height}, &placed)) {
         Rect relative = region;
         int left = placed.rectangle.x, top = placed.rectangle.y;
         if (placed.rotated) {
@@ -776,7 +788,7 @@ const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDr
     if (gpu->texture && gpu->dirty) {
         for (size_t slot = 0; slot < graphics->source_count; ++slot) {
             if (graphics->sources[slot].texture == gpu->texture) {
-                const char *failure = flush_batch(graphics);
+                failure = flush_batch(graphics);
                 if (failure) {
                     return failure;
                 }
@@ -794,7 +806,7 @@ const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDr
 
 const char *graphics_blit_canvas(Graphics *graphics, Canvas *canvas, const SpriteDraw *options)
 {
-    const RenderSurface *destination = drawing_surface(graphics);
+    RenderSurface *destination = drawing_surface(graphics);
     if (!destination) {
         return no_window;
     }
@@ -814,6 +826,9 @@ const char *graphics_blit_canvas(Graphics *graphics, Canvas *canvas, const Sprit
         return NULL;
     }
     const char *failure = ensure_surface(graphics, source);
+    if (!failure) {
+        failure = ensure_surface(graphics, destination);
+    }
     if (failure) {
         return failure;
     }
@@ -1079,7 +1094,7 @@ const char *graphics_push_clip(Graphics *graphics, const ClipSpec *spec)
         };
         layer->texture = gpu_texture_create(graphics->device, &info);
         ImageView view = {layer->pixels, (size_t)surface->width * 4, surface->width, surface->height};
-        if (!layer->texture || !gpu_texture_upload(&graphics->drawing, layer->texture, view, (GpuUploadRegion){0})) {
+        if (!layer->texture || !gpu_texture_upload(&graphics->drawing, layer->texture, view, (GpuUploadRegion){0}, NULL)) {
             failure = gpu_error(graphics);
         }
     }
@@ -1388,7 +1403,9 @@ static const char *capture_surface(Graphics *graphics, RenderSurface *surface, u
                     straight_alpha(rgba_bytes, (size_t)width * height * 4);
                 }
             }
-            if (fence) {
+            if (graphics->atlas.recording) {
+                atlas_submitted(&graphics->atlas, fence);
+            } else if (fence) {
                 SDL_ReleaseGPUFence(graphics->device, fence);
             }
         }
@@ -2042,9 +2059,9 @@ size_t graphics_atlas_pages(const Graphics *graphics)
     return graphics ? graphics->atlas.page_count : 0;
 }
 
-uint64_t graphics_atlas_repacks(const Graphics *graphics)
+uint64_t graphics_atlas_reclaims(const Graphics *graphics)
 {
-    return graphics ? graphics->atlas.repacks : 0;
+    return graphics ? graphics->atlas.reclaims : 0;
 }
 
 bool canvas_create(Graphics **slot, int width, int height, bool linear, Canvas **result,

@@ -356,6 +356,14 @@ blend mode. Sources can be images or canvases. An active drawing target
 cannot also be a source. Source slices keep their own sampling boundaries.
 Texture mapping uses dedicated source textures outside the sprite atlas.
 
+Sprite drawing packs eligible images and slices automatically. Nearest and
+linear draws can use the same atlas placement, and a cached region can serve
+slices wholly inside it. Sprite sampling remains clamped to each requested
+region. Large or frequently edited images use dedicated textures. Atlas pages
+grow as needed within the device's texture allocation limits. Released space
+in a live page is reclaimed after its pending GPU draws complete, with a
+bounded amount of reclamation work per pass.
+
 | Function | Behavior |
 | --- | --- |
 | `blit.gradient(bounds, first, second, start = vec2(0, 0), finish = vec2(1, 0))` | Draws a linear gradient between two RGBA colors. Endpoints use normalized positions in the rectangle. |
@@ -1385,7 +1393,7 @@ measurement starts.
 | `gpu_time` | Nil. The SDL GPU integration currently has no GPU execution timestamps. |
 | `draw_calls`, `batches`, `texture_switches` | GPU draws, flushed Blit geometry batches, and changes to texture binding slots between consecutive draws since measurement started. Draw calls include the presentation pass. |
 | `vertex_uploads`, `texture_uploads`, `gpu_upload_bytes` | Vertex and texture upload counts and their combined payload bytes since measurement started. Texture row alignment is excluded from the byte count. |
-| `atlas_pages`, `atlas_used_pixels`, `atlas_capacity_pixels`, `atlas_occupancy`, `atlas_bytes` | Current atlas page count, live padded area, total area, ratio of live to total area, and nominal RGBA texture bytes. |
+| `atlas_pages`, `atlas_used_pixels`, `atlas_capacity_pixels`, `atlas_occupancy`, `atlas_bytes`, `atlas_reclaims` | Current atlas page count, live padded area, total area, ratio of live to total area, nominal RGBA texture bytes, and the number of regions returned to live pages since the device was created. |
 | `active_resources`, `active_voices`, `managed_allocations`, `managed_bytes` | Current managed resource handles plus live voices, live voices alone, live managed allocations, and tracked bytes. Tracked bytes cover managed entries, collection storage, and timer state. |
 | `allocations`, `releases` | Managed allocation and release counts since measurement started. |
 | `physics_steps`, `physics_time` | Step count and CPU seconds spent stepping physics worlds since measurement started. |

@@ -1,55 +1,48 @@
 #include "atlas.h"
 
 #include <stdlib.h>
+#include <string.h>
 
-enum { ATLAS_SIZE = 2048, ATLAS_MIN_SIZE = 256, ATLAS_PADDING = 1, ATLAS_PAGE_LIMIT = 8 };
+enum { ATLAS_SIZE = 2048, ATLAS_MIN_SIZE = 256, ATLAS_PADDING = 1, ATLAS_RECLAIM_BUDGET = 128 };
 
 struct AtlasEntry {
-    GpuImage *owner;
     AtlasPage *page;
     AtlasEntry *next_owner;
+    AtlasEntry **owner_link;
     AtlasEntry *previous_page;
     AtlasEntry *next_page;
-    ImageView pixels;
     PixelRect source;
-    RectPlacement placement;
-    uint64_t order;
+    PixelRect packed;
+    uint64_t retire_after;
+    bool rotated;
 };
 
 struct AtlasPage {
+    Atlas *atlas;
     AtlasPage *next;
     AtlasEntry *entries;
     GpuTexture *texture;
     MaxRects packing;
-    size_t count;
+    size_t live;
+    size_t retired;
+    uint64_t last_use;
     int used_area;
-    int reclaimed_area;
     int size;
-    bool linear;
-    bool fragmented;
 };
 
-static GpuTexture *page_texture(const Atlas *atlas, int size)
+static AtlasPage *new_page(Atlas *atlas, int minimum)
 {
-    SDL_GPUTextureCreateInfo info = {
-        .type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
-        .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = (Uint32)size, .height = (Uint32)size,
-        .layer_count_or_depth = 1, .num_levels = 1,
-    };
-    return gpu_texture_create(atlas->draw->device, &info);
-}
-
-static AtlasPage *new_page(Atlas *atlas, bool linear, int minimum)
-{
-    if (atlas->page_count >= ATLAS_PAGE_LIMIT) {
-        return NULL;
-    }
     AtlasPage *page = calloc(1, sizeof *page);
     if (!page) {
         return NULL;
     }
     for (int size = ATLAS_SIZE; size >= ATLAS_MIN_SIZE && size >= minimum; size /= 2) {
-        page->texture = page_texture(atlas, size);
+        SDL_GPUTextureCreateInfo info = {
+            .type = SDL_GPU_TEXTURETYPE_2D, .format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+            .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = (Uint32)size, .height = (Uint32)size,
+            .layer_count_or_depth = 1, .num_levels = 1,
+        };
+        page->texture = gpu_texture_create(atlas->draw->device, &info);
         if (page->texture) {
             page->size = size;
             break;
@@ -60,61 +53,63 @@ static AtlasPage *new_page(Atlas *atlas, bool linear, int minimum)
         free(page);
         return NULL;
     }
-    page->linear = linear;
+    page->atlas = atlas;
     page->next = atlas->pages;
     atlas->pages = page;
     ++atlas->page_count;
     return page;
 }
 
-static AtlasLocation entry_location(const AtlasEntry *entry)
+static bool contains(PixelRect outer, PixelRect inner)
 {
-    PixelRect padded = entry->placement.rectangle;
-    return (AtlasLocation){
-        .texture = entry->page->texture,
-        .rectangle = {padded.x + ATLAS_PADDING, padded.y + ATLAS_PADDING,
-                      padded.width - 2 * ATLAS_PADDING, padded.height - 2 * ATLAS_PADDING},
-        .page_size = entry->page->size, .rotated = entry->placement.rotated,
-    };
+    return inner.x >= outer.x && inner.y >= outer.y &&
+           inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
 }
 
-static bool same_region(PixelRect a, PixelRect b)
+static AtlasLocation use_entry(AtlasEntry *entry, PixelRect rectangle)
 {
-    return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+    AtlasPage *page = entry->page;
+    page->atlas->recording = true;
+    page->last_use = page->atlas->submitted + 1;
+    int x = rectangle.x - entry->source.x, y = rectangle.y - entry->source.y;
+    int left = entry->packed.x + ATLAS_PADDING, top = entry->packed.y + ATLAS_PADDING;
+    PixelRect region = entry->rotated ?
+        (PixelRect){left + entry->source.height - y - rectangle.height, top + x, rectangle.height, rectangle.width} :
+        (PixelRect){left + x, top + y, rectangle.width, rectangle.height};
+    return (AtlasLocation){page->texture, region, page->size, entry->rotated};
 }
 
-bool atlas_place(Atlas *atlas, GpuImage *image, ImageView backing, PixelRect rectangle, bool linear,
-                 AtlasLocation *location)
+bool atlas_place(Atlas *atlas, SDL_GPUCommandBuffer *commands, GpuImage *image, ImageView backing,
+                 PixelRect rectangle, AtlasLocation *location)
 {
-    if (image->dynamic || rectangle.width > ATLAS_SIZE - 2 * ATLAS_PADDING ||
-        rectangle.height > ATLAS_SIZE - 2 * ATLAS_PADDING ||
-        rectangle.width * rectangle.height > ATLAS_SIZE * ATLAS_SIZE / 4) {
-        return false;
-    }
     for (AtlasEntry *entry = image->placements; entry; entry = entry->next_owner) {
-        if (entry->page->linear == linear && same_region(entry->source, rectangle)) {
-            *location = entry_location(entry);
+        if (entry->page->atlas == atlas && contains(entry->source, rectangle)) {
+            *location = use_entry(entry, rectangle);
             return true;
         }
+    }
+    if (image->dynamic || (image->texture && image->texture->device == atlas->draw->device) ||
+        rectangle.width <= 0 || rectangle.height <= 0 ||
+        rectangle.width > ATLAS_SIZE - 2 * ATLAS_PADDING || rectangle.height > ATLAS_SIZE - 2 * ATLAS_PADDING ||
+        rectangle.width * rectangle.height > ATLAS_SIZE * ATLAS_SIZE / 4) {
+        return false;
     }
     int width = rectangle.width + 2 * ATLAS_PADDING;
     int height = rectangle.height + 2 * ATLAS_PADDING;
     AtlasPage *page = NULL;
     RectPlacement placement = {0};
     for (AtlasPage *candidate = atlas->pages; candidate; candidate = candidate->next) {
-        if (candidate->linear != linear) {
+        if (!candidate->live && candidate->retired) {
             continue;
         }
         RectPlacement fit;
-        if (!maxrects_find(&candidate->packing, width, height, &fit)) {
-            candidate->fragmented |= candidate->reclaimed_area > 0;
-        } else if (!page || maxrects_better(fit, placement)) {
+        if (maxrects_find(&candidate->packing, width, height, &fit) && (!page || maxrects_better(fit, placement))) {
             page = candidate;
             placement = fit;
         }
     }
     if (!page) {
-        page = new_page(atlas, linear, width > height ? width : height);
+        page = new_page(atlas, width > height ? width : height);
         if (!page || !maxrects_find(&page->packing, width, height, &placement)) {
             return false;
         }
@@ -127,33 +122,46 @@ bool atlas_place(Atlas *atlas, GpuImage *image, ImageView backing, PixelRect rec
         .pixels = backing.pixels + (size_t)rectangle.y * backing.stride + (size_t)rectangle.x * 4,
         .stride = backing.stride, .width = rectangle.width, .height = rectangle.height,
     };
-    GpuUploadRegion destination = {.x = placement.rectangle.x, .y = placement.rectangle.y,
-                                   .padding = ATLAS_PADDING, .rotated = placement.rotated};
-    if (!gpu_texture_upload(atlas->draw, page->texture, pixels, destination) ||
+    PixelRect packed = placement.rectangle;
+    GpuUploadRegion destination = {.x = packed.x, .y = packed.y, .padding = ATLAS_PADDING, .rotated = placement.rotated};
+    if (!gpu_texture_upload(atlas->draw, page->texture, pixels, destination, commands) ||
         !maxrects_commit(&page->packing, placement)) {
         free(entry);
         return false;
     }
-    *entry = (AtlasEntry){.owner = image, .page = page, .next_owner = image->placements, .next_page = page->entries,
-                          .pixels = pixels, .source = rectangle, .placement = placement, .order = ++atlas->last_order};
+    *entry = (AtlasEntry){.page = page, .next_owner = image->placements, .owner_link = &image->placements,
+                          .next_page = page->entries, .source = rectangle, .packed = packed, .rotated = placement.rotated};
+    if (entry->next_owner) {
+        entry->next_owner->owner_link = &entry->next_owner;
+    }
     if (page->entries) {
         page->entries->previous_page = entry;
     }
     page->entries = entry;
-    ++page->count;
-    page->used_area += placement.rectangle.width * placement.rectangle.height;
+    ++page->live;
+    page->used_area += packed.width * packed.height;
     image->placements = entry;
-    *location = entry_location(entry);
+    *location = use_entry(entry, rectangle);
     return true;
+}
+
+static void unlink_owner(AtlasEntry *entry)
+{
+    *entry->owner_link = entry->next_owner;
+    if (entry->next_owner) {
+        entry->next_owner->owner_link = entry->owner_link;
+    }
+    entry->owner_link = NULL;
+    entry->next_owner = NULL;
 }
 
 void atlas_forget(GpuImage *image)
 {
-    AtlasEntry *entry = image->placements;
-    image->placements = NULL;
-    while (entry) {
-        AtlasEntry *next = entry->next_owner;
+    while (image->placements) {
+        AtlasEntry *entry = image->placements;
+        unlink_owner(entry);
         AtlasPage *page = entry->page;
+        Atlas *atlas = page->atlas;
         if (entry->previous_page) {
             entry->previous_page->next_page = entry->next_page;
         } else {
@@ -162,13 +170,17 @@ void atlas_forget(GpuImage *image)
         if (entry->next_page) {
             entry->next_page->previous_page = entry->previous_page;
         }
-        --page->count;
-        int area = entry->placement.rectangle.width * entry->placement.rectangle.height;
-        page->used_area -= area;
-        page->reclaimed_area += area;
-        page->fragmented |= page->reclaimed_area >= page->size * page->size / 4;
-        free(entry);
-        entry = next;
+        --page->live;
+        ++page->retired;
+        page->used_area -= entry->packed.width * entry->packed.height;
+        entry->previous_page = entry->next_page = NULL;
+        entry->retire_after = page->last_use;
+        if (atlas->last_retired) {
+            atlas->last_retired->next_page = entry;
+        } else {
+            atlas->retired = entry;
+        }
+        atlas->last_retired = entry;
     }
 }
 
@@ -177,11 +189,7 @@ static void destroy_page(AtlasPage *page)
     AtlasEntry *entry = page->entries;
     while (entry) {
         AtlasEntry *next = entry->next_page;
-        AtlasEntry **owner = &entry->owner->placements;
-        while (*owner != entry) {
-            owner = &(*owner)->next_owner;
-        }
-        *owner = entry->next_owner;
+        unlink_owner(entry);
         free(entry);
         entry = next;
     }
@@ -192,6 +200,15 @@ static void destroy_page(AtlasPage *page)
 
 void atlas_destroy(Atlas *atlas)
 {
+    for (size_t i = 0; i < atlas->submission_count; ++i) {
+        SDL_ReleaseGPUFence(atlas->draw->device, atlas->submissions[i]);
+    }
+    free(atlas->submissions);
+    while (atlas->retired) {
+        AtlasEntry *entry = atlas->retired;
+        atlas->retired = entry->next_page;
+        free(entry);
+    }
     while (atlas->pages) {
         AtlasPage *page = atlas->pages;
         atlas->pages = page->next;
@@ -200,97 +217,66 @@ void atlas_destroy(Atlas *atlas)
     *atlas = (Atlas){0};
 }
 
-typedef struct {
-    AtlasEntry *entry;
-    RectPlacement to;
-} AtlasMove;
-
-static int compare_size(const void *left, const void *right)
+void atlas_submitted(Atlas *atlas, SDL_GPUFence *fence)
 {
-    const AtlasEntry *a = ((const AtlasMove *)left)->entry, *b = ((const AtlasMove *)right)->entry;
-    int longest_a = a->source.width > a->source.height ? a->source.width : a->source.height;
-    int longest_b = b->source.width > b->source.height ? b->source.width : b->source.height;
-    if (longest_a != longest_b) {
-        return longest_b - longest_a;
-    }
-    int area = b->source.width * b->source.height - a->source.width * a->source.height;
-    if (area) {
-        return area;
-    }
-    return (a->order > b->order) - (a->order < b->order);
-}
-
-static void repack_page(Atlas *atlas, AtlasPage *page)
-{
-    AtlasMove *moves = malloc(page->count * sizeof *moves);
-    MaxRects packing = {0};
-    GpuTexture *texture = NULL;
-    uint8_t *rgba = NULL;
-    if (!moves || !maxrects_init(&packing, page->size, page->size)) {
-        goto done;
-    }
-    size_t count = 0;
-    for (AtlasEntry *entry = page->entries; entry; entry = entry->next_page) {
-        moves[count++] = (AtlasMove){.entry = entry};
-    }
-    qsort(moves, count, sizeof *moves, compare_size);
-    for (size_t i = 0; i < count; ++i) {
-        ImageView image = moves[i].entry->pixels;
-        if (!maxrects_find(&packing, image.width + 2 * ATLAS_PADDING, image.height + 2 * ATLAS_PADDING, &moves[i].to) ||
-            !maxrects_commit(&packing, moves[i].to)) {
-            goto done;
+    if (!fence || atlas->submission_count == SIZE_MAX ||
+        !reserve(&atlas->submissions, &atlas->submission_capacity, atlas->submission_count + 1,
+                 sizeof *atlas->submissions)) {
+        if (fence) {
+            SDL_ReleaseGPUFence(atlas->draw->device, fence);
         }
+        GpuDraw *draw = atlas->draw;
+        uint64_t reclaims = atlas->reclaims;
+        atlas_destroy(atlas);
+        atlas->draw = draw;
+        atlas->reclaims = reclaims;
+        return;
     }
-    texture = page_texture(atlas, page->size);
-    size_t pitch = (size_t)page->size * 4;
-    rgba = calloc((size_t)page->size, pitch);
-    if (!texture || !rgba) {
-        goto done;
-    }
-    for (size_t i = 0; i < count; ++i) {
-        RectPlacement to = moves[i].to;
-        uint8_t *destination = rgba + (size_t)to.rectangle.y * pitch + (size_t)to.rectangle.x * 4;
-        gpu_copy_pixels(destination, pitch, moves[i].entry->pixels, ATLAS_PADDING, to.rotated, false);
-    }
-    ImageView view = {rgba, pitch, page->size, page->size};
-    if (!gpu_texture_upload(atlas->draw, texture, view, (GpuUploadRegion){0})) {
-        goto done;
-    }
-    for (size_t i = 0; i < count; ++i) {
-        moves[i].entry->placement = moves[i].to;
-    }
-    gpu_texture_release(page->texture);
-    page->texture = texture;
-    texture = NULL;
-    maxrects_destroy(&page->packing);
-    page->packing = packing;
-    packing = (MaxRects){0};
-    page->reclaimed_area = 0;
-    ++atlas->repacks;
-
-done:
-    gpu_texture_release(texture);
-    maxrects_destroy(&packing);
-    free(rgba);
-    free(moves);
+    atlas->submissions[atlas->submission_count++] = fence;
+    ++atlas->submitted;
+    atlas->recording = false;
 }
 
 void atlas_maintain(Atlas *atlas)
 {
+    size_t completed = 0;
+    while (completed < atlas->submission_count && completed < ATLAS_RECLAIM_BUDGET &&
+           SDL_QueryGPUFence(atlas->draw->device, atlas->submissions[completed])) {
+        SDL_ReleaseGPUFence(atlas->draw->device, atlas->submissions[completed++]);
+    }
+    if (completed) {
+        atlas->completed += completed;
+        atlas->submission_count -= completed;
+        if (atlas->submission_count) {
+            memmove(atlas->submissions, atlas->submissions + completed, atlas->submission_count * sizeof *atlas->submissions);
+        }
+    }
+    // Retired texels can be written again only after earlier draws have finished.
+    for (unsigned budget = ATLAS_RECLAIM_BUDGET; budget && atlas->retired; --budget) {
+        AtlasEntry *entry = atlas->retired;
+        AtlasPage *page = entry->page;
+        if (entry->retire_after > atlas->completed ||
+            (page->live && !maxrects_release(&page->packing, entry->packed))) {
+            break;
+        }
+        atlas->retired = entry->next_page;
+        if (!atlas->retired) {
+            atlas->last_retired = NULL;
+        }
+        --page->retired;
+        atlas->reclaims += page->live != 0;
+        free(entry);
+    }
     AtlasPage **link = &atlas->pages;
     while (*link) {
         AtlasPage *page = *link;
-        if (!page->count) {
+        if (!page->live && !page->retired) {
             *link = page->next;
             --atlas->page_count;
             destroy_page(page);
-            continue;
+        } else {
+            link = &page->next;
         }
-        if (page->fragmented) {
-            repack_page(atlas, page);
-            page->fragmented = false;
-        }
-        link = &page->next;
     }
 }
 

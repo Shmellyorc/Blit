@@ -149,6 +149,41 @@ ImageView image_view(const Image *image)
                        stride, image->width, image->height};
 }
 
+static int clamp_pixel(int coordinate, int size)
+{
+    return coordinate < 0 ? 0 : coordinate < size ? coordinate : size - 1;
+}
+
+static void premultiply_pixel(uint8_t *output, const uint8_t *input)
+{
+    unsigned alpha = input[3];
+    if (alpha == 255) {
+        memcpy(output, input, 4);
+    } else {
+        output[0] = (uint8_t)((input[0] * alpha + 127) / 255);
+        output[1] = (uint8_t)((input[1] * alpha + 127) / 255);
+        output[2] = (uint8_t)((input[2] * alpha + 127) / 255);
+        output[3] = (uint8_t)alpha;
+    }
+}
+
+void image_copy_premultiplied(uint8_t *destination, size_t pitch, ImageView view, int padding, bool rotated)
+{
+    int width = rotated ? view.height : view.width;
+    int height = rotated ? view.width : view.height;
+    for (int y = -padding; y < height + padding; ++y) {
+        int v = clamp_pixel(y, height);
+        uint8_t *output = destination + (size_t)(y + padding) * pitch;
+        for (int x = -padding; x < width + padding; ++x, output += 4) {
+            int u = clamp_pixel(x, width);
+            int column = rotated ? v : u;
+            int row = rotated ? view.height - u - 1 : v;
+            const uint8_t *input = view.pixels + (size_t)row * view.stride + (size_t)column * 4;
+            premultiply_pixel(output, input);
+        }
+    }
+}
+
 GpuImage *image_gpu_view(Image *image, ImageView *backing, int *x, int *y)
 {
     ImageBacking *storage = image->backing;
