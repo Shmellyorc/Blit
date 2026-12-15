@@ -1,0 +1,12 @@
+import "shared.bl"
+
+items : array[number] = [42]
+
+fn enter()
+    callback := shared.last_callback()
+    callback(items)
+end
+
+fn exit()
+    shared.record("sender_exit")
+end

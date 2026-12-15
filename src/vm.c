@@ -160,6 +160,12 @@ typedef struct {
 } ProfileCall;
 
 typedef struct {
+    const Scene **data;
+    size_t count;
+    size_t capacity;
+} SceneContexts;
+
+typedef struct {
     Slot *registers;
     size_t register_count;
     size_t register_capacity;
@@ -174,6 +180,7 @@ typedef struct {
     Values captures;
     Trace trace;
     Trace origin;
+    SceneContexts launch_scenes;
     Value exception;
     Value result;
     uint64_t result_frame;
@@ -243,6 +250,7 @@ struct Vm {
     bool scene_dispatch;
     bool scene_sort;
     bool scene_shutdown;
+    bool dispatching_tasks;
     bool network_started;
     bool internet_started;
     bool monitor_video_started;
@@ -11352,6 +11360,7 @@ static Failure dispose_fiber(Vm *vm, Fiber *fiber)
     free(fiber->defers.data);
     free(fiber->captures.data);
     free(fiber->origin.data);
+    free(fiber->launch_scenes.data);
     *fiber = (Fiber){0};
     return failure;
 }
@@ -11678,6 +11687,11 @@ static bool enter_scene(Vm *vm, Frame caller, Scene *scene)
 
 static bool fiber_uses_scene(const Fiber *fiber, const Scene *scene)
 {
+    for (size_t i = 0; i < fiber->launch_scenes.count; ++i) {
+        if (fiber->launch_scenes.data[i] == scene) {
+            return true;
+        }
+    }
     for (size_t i = 0; i < fiber->frames.count; ++i) {
         if (fiber->frames.data[i].scene == scene) {
             return true;
@@ -11696,6 +11710,17 @@ static void keep_scene_failure(Failure *first, Failure next)
     }
 }
 
+static void compact_pending(Fibers *pending)
+{
+    size_t remaining = 0;
+    for (size_t i = 0; i < pending->count; ++i) {
+        if (pending->data[i]) {
+            pending->data[remaining++] = pending->data[i];
+        }
+    }
+    pending->count = remaining;
+}
+
 static void cancel_scene_tasks(Vm *vm, const Scene *scene)
 {
     Fiber *origin = vm->fiber;
@@ -11708,13 +11733,9 @@ static void cancel_scene_tasks(Vm *vm, const Scene *scene)
             free(task);
         }
     }
-    size_t remaining = 0;
-    for (size_t i = 0; i < vm->pending.count; ++i) {
-        if (vm->pending.data[i]) {
-            vm->pending.data[remaining++] = vm->pending.data[i];
-        }
+    if (!vm->dispatching_tasks) {
+        compact_pending(&vm->pending);
     }
-    vm->pending.count = remaining;
     vm->fiber = origin;
     restore_failure(vm, first);
 }
@@ -12020,6 +12041,37 @@ static void record_fiber_origin(Fiber *child, const Fiber *parent)
     child->origin.count = outer + inner;
 }
 
+static bool inherit_scene(SceneContexts *scenes, const Scene *scene)
+{
+    if (!scene) {
+        return true;
+    }
+    for (size_t i = 0; i < scenes->count; ++i) {
+        if (scenes->data[i] == scene) {
+            return true;
+        }
+    }
+    return VECTOR_PUSH(scenes, scene);
+}
+
+static bool inherit_launch_scenes(Fiber *child, const Fiber *parent, const Scene *caller)
+{
+    SceneContexts *scenes = &child->launch_scenes;
+    if (parent->launch_scenes.count) {
+        if (!reserve(&scenes->data, &scenes->capacity, parent->launch_scenes.count, sizeof *scenes->data)) {
+            return false;
+        }
+        scenes->count = parent->launch_scenes.count;
+        memcpy(scenes->data, parent->launch_scenes.data, scenes->count * sizeof *scenes->data);
+    }
+    for (size_t i = 0; i < parent->frames.count; ++i) {
+        if (!inherit_scene(scenes, parent->frames.data[i].scene)) {
+            return false;
+        }
+    }
+    return inherit_scene(scenes, caller);
+}
+
 static bool spawn_function(Vm *vm, Frame caller, Value value, const Function *fn,
                            CallSite site, uint32_t destination, const Value *captured)
 {
@@ -12030,17 +12082,20 @@ static bool spawn_function(Vm *vm, Frame caller, Value value, const Function *fn
     Value *arguments = site.count <= sizeof local / sizeof *local ? local :
         malloc((size_t)site.count * sizeof *arguments);
     Fiber *child = calloc(1, sizeof *child);
-    if (!arguments || !child) {
+    Fiber *parent = vm->fiber;
+    if (!arguments || !child || (vm->scene_count && !inherit_launch_scenes(child, parent, caller.scene))) {
         if (arguments != local) {
             free(arguments);
         }
-        free(child);
+        if (child) {
+            free(child->launch_scenes.data);
+            free(child);
+        }
         return vm_error(vm, &caller, active_span(&caller), "BL0001", "cannot allocate coroutine");
     }
     for (uint32_t i = 0; i < site.count; ++i) {
         arguments[i] = captured ? captured[i] : read_value(vm, &caller, site.arguments[i].reg);
     }
-    Fiber *parent = vm->fiber;
     record_fiber_origin(child, parent);
     vm->fiber = child;
     ++vm->startup_depth;
@@ -12163,11 +12218,20 @@ static bool resume_due(Vm *vm, Fiber *fiber, uint64_t now)
     return execute_guarded(vm, 0, 0, false);
 }
 
+static bool scene_allows_tasks(const Scene *scene)
+{
+    return !scene || (scene->active && (!scene->entered || scene->was_active) && !scene->retiring);
+}
+
 static bool scene_task_running(const Fiber *fiber)
 {
+    for (size_t i = 0; i < fiber->launch_scenes.count; ++i) {
+        if (!scene_allows_tasks(fiber->launch_scenes.data[i])) {
+            return false;
+        }
+    }
     for (size_t i = 0; i < fiber->frames.count; ++i) {
-        const Scene *scene = fiber->frames.data[i].scene;
-        if (scene && (!scene->active || (scene->entered && !scene->was_active) || scene->retiring)) {
+        if (!scene_allows_tasks(fiber->frames.data[i].scene)) {
             return false;
         }
     }
@@ -12309,34 +12373,29 @@ static bool scheduler_step(Vm *vm, Fiber *foreground, uint64_t now, Fiber *origi
     if (vm->exit_requested) {
         return true;
     }
+    // Resuming the foreground can cancel pending tasks before their turn.
     size_t ready = vm->pending.count;
-    if (!resume_due(vm, foreground, now)) {
-        return false;
-    }
-    for (size_t i = 0; i < ready && !vm->exit_requested; ++i) {
+    vm->dispatching_tasks = true;
+    bool ok = resume_due(vm, foreground, now);
+    for (size_t i = 0; ok && i < ready && !vm->exit_requested; ++i) {
         Fiber *task = vm->pending.data[i];
-        if (vm->scene_count && !scene_task_running(task)) {
+        if (!task || (vm->scene_count && !scene_task_running(task))) {
             continue;
         }
-        if (!resume_due(vm, task, now)) {
-            return false;
-        }
-        if (!task->frames.count) {
+        ok = resume_due(vm, task, now);
+        if (ok && !task->frames.count) {
             discard_failure(dispose_fiber(vm, task));
             free(task);
             vm->pending.data[i] = NULL;
             vm->fiber = foreground;
         }
     }
-    size_t active = 0;
-    for (size_t i = 0; i < vm->pending.count; ++i) {
-        if (vm->pending.data[i]) {
-            vm->pending.data[active++] = vm->pending.data[i];
-        }
+    vm->dispatching_tasks = false;
+    compact_pending(&vm->pending);
+    if (ok) {
+        vm->fiber = foreground;
     }
-    vm->pending.count = active;
-    vm->fiber = foreground;
-    return true;
+    return ok;
 }
 
 static bool drive_scheduler(Vm *vm, Fiber *foreground, bool drain)

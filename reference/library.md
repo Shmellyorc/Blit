@@ -1626,8 +1626,11 @@ events, text, action values, pointer readings and UI interaction in that
 instance. Input device management and binding configuration remain
 program-wide. Adding an instance leaves other layers active.
 
-On removal, pending scene coroutines unwind defers before `exit()`. The scene's
-signal connections are then removed and its owned globals are released.
+Coroutines retain their launching scene contexts even when they invoke a
+function bound to a different instance. Pausing a participating scene pauses
+those tasks, and removing one cancels them. On removal, their defers unwind
+before `exit()`. The runtime then removes the scene's signal connections
+and releases its owned globals.
 An outstanding iterator on a borrowed scene collection can delay resource
 release until the iterator closes. Scene callbacks and closures carry an
 instance identity, so an exported callback saved past removal raises a clear

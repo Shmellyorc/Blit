@@ -1,0 +1,30 @@
+import scene
+import time
+import "shared.bl"
+
+fn child(items : array[number])
+    defer then
+        shared.record("child{items[0]}")
+    end
+    await time.wait(0.05, unscaled = true)
+    shared.record("child_resumed")
+end
+
+fn receive(items : array[number])
+    defer then
+        shared.record("parent{items[0]}")
+    end
+    child(items)
+    await time.wait(0.08, unscaled = true)
+    shared.record("parent_resumed")
+end
+
+fn independent()
+    await time.wait(0.05, unscaled = true)
+    shared.record("independent")
+end
+
+fn enter()
+    shared.remember(scene.current(), receive)
+    independent()
+end
