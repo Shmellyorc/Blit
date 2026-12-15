@@ -300,7 +300,7 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/graphics.c src/gpu_draw.c src/draw_geometry.c src/debug_draw.c src/image.c src/image_codec.c
     src/camera.c src/maxrects.c src/atlas.c src/font.c src/text_layout.c src/clipping.c src/palette.c src/texture_mapping.c
     src/native_dialog.c src/physics.c src/audio.c src/audio_bus.c src/audio_effects.c
-    src/input.c src/input_config.c src/animation.c src/tween.c src/tilemap.c
+    src/input.c src/input_config.c src/input_trace.c src/animation.c src/tween.c src/tilemap.c
     src/tile_import.c src/tile_import_tiled.c src/tile_import_ldtk.c src/tile_entities.c src/tile_collision.c src/tile_navigation.c
     src/tile_world.c src/pathfinding.c
     src/particles.c src/particles_shape.c src/particles_motion.c src/polygon.c
@@ -660,6 +660,10 @@ if(BUILD_TESTING)
         add_test(NAME asset_reload COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/asset_reload.py" $<TARGET_FILE:blit>)
         set_tests_properties(asset_reload PROPERTIES TIMEOUT 35)
+        add_test(NAME input.trace COMMAND ${Python3_EXECUTABLE} -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/input_trace.py" $<TARGET_FILE:blit>
+            $<TARGET_FILE:blit_image_emit> $<TARGET_FILE:blit-player>)
+        set_tests_properties(input.trace PROPERTIES TIMEOUT 35)
         add_test(NAME diagnostics COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics.py" $<TARGET_FILE:blit>)
         add_test(NAME formatter COMMAND ${Python3_EXECUTABLE} -B

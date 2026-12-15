@@ -12,7 +12,7 @@
 static void usage(FILE *stream)
 {
     fputs("Usage: blit [OPTIONS] [--] FILE.bl [-- ARGS...]\n"
-          "       blit test [--filter TEXT] [--json] [--root PROJECT] [FILE.bl|DIRECTORY]\n"
+          "       blit test [--filter TEXT] [--json] [--root PROJECT] [--replay-input FILE] [FILE.bl|DIRECTORY]\n"
           "       blit new DIRECTORY\n"
           "       blit init [DIRECTORY]\n"
           "       blit build [ENTRY.bl] [--target TARGET | --profile NAME]\n"
@@ -22,6 +22,8 @@ static void usage(FILE *stream)
           "  --root PROJECT   Set the project root for imports.\n"
           "  --check          Compile and validate the source without executing it.\n"
           "  --virtual-time   Advance the headless scheduler's clock without sleeping.\n"
+          "  --record-input FILE   Capture keyboard, pointer and committed text by input frame.\n"
+          "  --replay-input FILE   Apply a recorded input trace in place of live game input.\n"
           "  --debug-memory   Record allocation and free locations.\n"
           "  --jit            Request MIR for supported functions (selected automatically by default).\n"
           "  --no-jit         Run using the bytecode interpreter.\n"
@@ -68,6 +70,10 @@ int blit_cli(int argc, char **argv)
             check = true;
         } else if (options && strcmp(arg, "--virtual-time") == 0) {
             vm.virtual_time = true;
+        } else if (options && !vm.record_input && !vm.replay_input && i + 1 < argc && strcmp(arg, "--record-input") == 0) {
+            vm.record_input = argv[++i];
+        } else if (options && !vm.record_input && !vm.replay_input && i + 1 < argc && strcmp(arg, "--replay-input") == 0) {
+            vm.replay_input = argv[++i];
         } else if (options && strcmp(arg, "--debug-memory") == 0) {
             vm.debug_memory = true;
         } else if (options && (strcmp(arg, "--jit") == 0 || strcmp(arg, "--no-jit") == 0)) {

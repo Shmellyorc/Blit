@@ -667,7 +667,30 @@ consume pending edges and relative motion once, so an event survives frames
 without a fixed update and does not repeat during catch-up steps. A tap between
 two polls exposes both edges. Window focus loss releases held keyboard and
 mouse buttons. Without a window, key and mouse-button queries report an idle
-state.
+state unless replay is supplying input.
+
+### Input recording and replay
+
+`blit --record-input session.inp main.bl` records normalized physical keys,
+mouse buttons, logical pointer position and movement, scroll, committed
+UTF-8 text and focus loss. It stores input frame boundaries and elapsed
+nanoseconds in a bounded, versioned file. The file is written atomically
+when the game exits successfully.
+
+Use `blit --virtual-time --replay-input session.inp main.bl` or
+`blit test --replay-input session.inp input.test.bl` to replay a trace.
+Automatic virtual frames use recorded durations. In manual or headless
+tests, each `input.poll()` advances one recorded input frame and your test
+controls time. The existing keyboard and mouse queries, binding rules, UI
+and fixed-update edge handling receive the replayed events. Live gameplay
+input is suspended during playback. Window management remains active.
+
+The packaged player accepts `--blit-record-input FILE` and
+`--blit-replay-input FILE` before the game's arguments. Packaged replay
+uses virtual time. A trace supports up to 16 MiB and 4,096 events per frame.
+Gamepads, touch, IME composition, network traffic and external state are
+outside the captured input. Reproduce the game version and its fixtures
+when comparing results.
 
 ### Gamepads
 

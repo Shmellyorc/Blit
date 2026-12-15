@@ -234,7 +234,7 @@ static void report_warnings(const Program *program, FILE *errors)
     }
 }
 
-static void run_file(const char *entry, const char *root, const char *filter, TestReport *report)
+static void run_file(const char *entry, const char *root, const char *filter, const char *replay, TestReport *report)
 {
     Program program = {0};
     BlitTests tests = {0};
@@ -251,7 +251,7 @@ static void run_file(const char *entry, const char *root, const char *filter, Te
         diagnostic_print(capture.err, &diag);
     }
     VmTest registration = {.discovered = &tests};
-    VmOptions options = {.virtual_time = true, .test = &registration};
+    VmOptions options = {.virtual_time = true, .replay_input = replay, .test = &registration};
     if (loaded) {
         loaded = vm_run_source(&program, capture.out, capture.err, &options) == EXIT_SUCCESS;
     }
@@ -289,7 +289,7 @@ static void run_file(const char *entry, const char *root, const char *filter, Te
 
 static int test_usage(FILE *out, int status)
 {
-    fputs("Usage: blit test [--filter TEXT] [--json] [--root PROJECT] [FILE.bl|DIRECTORY]\n", out);
+    fputs("Usage: blit test [--filter TEXT] [--json] [--root PROJECT] [--replay-input FILE] [FILE.bl|DIRECTORY]\n", out);
     return status;
 }
 
@@ -339,7 +339,7 @@ static int finish_report(TestReport *report)
 
 int run_tests(int argc, char **argv)
 {
-    const char *target = NULL, *filter = NULL, *project = NULL;
+    const char *target = NULL, *filter = NULL, *project = NULL, *replay = NULL;
     bool options = true;
     TestReport report = {0};
     for (int i = 0; i < argc; ++i) {
@@ -354,6 +354,8 @@ int run_tests(int argc, char **argv)
             filter = argv[++i];
         } else if (options && i + 1 < argc && strcmp(argument, "--root") == 0) {
             project = argv[++i];
+        } else if (options && !replay && i + 1 < argc && strcmp(argument, "--replay-input") == 0) {
+            replay = argv[++i];
         } else if ((options && argument[0] == '-') || target) {
             return test_usage(stderr, 2);
         } else {
@@ -384,10 +386,10 @@ int run_tests(int argc, char **argv)
         path_error(&report, target, "cannot discover tests under", error);
     } else if (directory) {
         for (size_t i = 0; i < files.count; ++i) {
-            run_file(files.data[i], root, filter, &report);
+            run_file(files.data[i], root, filter, replay, &report);
         }
     } else {
-        run_file(entry, root, filter, &report);
+        run_file(entry, root, filter, replay, &report);
     }
     file_names_destroy(&files);
     free(root);

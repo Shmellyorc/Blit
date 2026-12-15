@@ -13,6 +13,7 @@
 #include "closure.h"
 #include "runtime_clock.h"
 #include "input.h"
+#include "input_trace.h"
 #include "input_config.h"
 #include "game_clock.h"
 #include "blit_signal.h"
@@ -311,6 +312,7 @@ struct Vm {
     HostProcesses host_processes;
     Graphics *graphics;
     Input *input;
+    InputTrace input_trace;
     ImageCache images;
     FontStore fonts;
     ObjectHandle active_camera;
@@ -2954,7 +2956,24 @@ static const char *poll_platform(Vm *vm, bool *open)
         vm->video_events.monitors.count = 0;
         vm->video_events.window.count = 0;
     }
-    return graphics_poll(vm->graphics, vm->input, video ? &vm->video_events : NULL, open);
+    VideoEvents *events = video ? &vm->video_events : NULL;
+    if (vm->input_trace.mode == INPUT_TRACE_OFF) {
+        return graphics_poll(vm->graphics, vm->input, events, open);
+    }
+    uint64_t now = 0;
+    if (vm->input_trace.mode == INPUT_TRACE_RECORD && !scheduler_now(vm, &now)) {
+        return "cannot read input recording clock";
+    }
+    return graphics_poll_traced(vm->graphics, vm->input, events, open, &vm->input_trace, now);
+}
+
+static const char *vm_mouse(Vm *vm, Vec2 *point)
+{
+    if (vm->input_trace.mode == INPUT_TRACE_REPLAY) {
+        *point = vm->input_trace.has_position ? vm->input_trace.position : (Vec2){0};
+        return NULL;
+    }
+    return graphics_mouse(vm->graphics, point);
 }
 
 static Value monitor_measurement(float value)
@@ -3365,7 +3384,7 @@ static bool native_window(Vm *vm, const Frame *frame, NativeId operation, const 
             return true;
         }
         Vec2 point;
-        failure = operation == NATIVE_WINDOW_MOUSE ? graphics_mouse(graphics, &point)
+        failure = operation == NATIVE_WINDOW_MOUSE ? vm_mouse(vm, &point)
             : graphics_window_size(graphics, operation == NATIVE_WINDOW_PIXEL_SIZE, &point);
         if (!failure) {
             *result = value_vec2(point.x, point.y);
@@ -3919,7 +3938,7 @@ static bool native_camera_map(Vm *vm, const Frame *frame, NativeId operation,
         Viewport viewport;
         const char *failure = graphics_viewport(vm->graphics, &viewport);
         if (!failure) {
-            failure = graphics_mouse(vm->graphics, &point);
+            failure = vm_mouse(vm, &point);
         }
         if (failure) {
             return runtime_error(vm, frame, failure);
@@ -6106,7 +6125,7 @@ static bool native_input(Vm *vm, const Frame *frame, NativeId operation, const S
     }
     case NATIVE_INPUT_MOUSE_POSITION: {
         Vec2 point;
-        if (!input_failure(vm, frame, operation, graphics_mouse(vm->graphics, &point))) {
+        if (!input_failure(vm, frame, operation, vm_mouse(vm, &point))) {
             return false;
         }
         *result = value_vec2(point.x, point.y);
@@ -6114,17 +6133,11 @@ static bool native_input(Vm *vm, const Frame *frame, NativeId operation, const S
     }
     case NATIVE_INPUT_MOUSE_DELTA: {
         Vec2 delta = input_mouse_delta(vm->input);
-        if (graphics_is_open(vm->graphics)) {
-            Vec2 pixels;
-            Viewport viewport;
-            const char *failure = graphics_window_to_pixels(vm->graphics, delta, &pixels);
-            if (!failure) {
-                failure = graphics_viewport(vm->graphics, &viewport);
-            }
+        if (vm->input_trace.mode != INPUT_TRACE_REPLAY && graphics_is_open(vm->graphics)) {
+            const char *failure = graphics_mouse_delta(vm->graphics, delta, &delta);
             if (!input_failure(vm, frame, operation, failure)) {
                 return false;
             }
-            delta = (Vec2){pixels.x / viewport.scale.x, pixels.y / viewport.scale.y};
         }
         *result = value_vec2(delta.x, delta.y);
         return true;
@@ -8954,8 +8967,10 @@ static bool ui_pad(const Input *input, int64_t pad, const char *name)
 
 static void ui_pointer(Vm *vm, UiInputFrame *frame)
 {
-    if (graphics_is_open(vm->graphics)) {
-        frame->pointer_present = !graphics_mouse(vm->graphics, &frame->pointer);
+    if (graphics_is_open(vm->graphics) || vm->input_trace.has_position) {
+        frame->pointer_present = vm->input_trace.mode == INPUT_TRACE_REPLAY ?
+                                 vm->input_trace.has_position : graphics_is_open(vm->graphics);
+        frame->pointer_present = frame->pointer_present && !vm_mouse(vm, &frame->pointer);
         Text left = text_from_cstr("left");
         input_mouse_button(vm->input, left, INPUT_DOWN, &frame->pointer_down);
         input_mouse_button(vm->input, left, INPUT_PRESSED, &frame->pointer_pressed);
@@ -13671,12 +13686,17 @@ static bool steam_input_bind(Vm *vm, const Frame *frame, const Slot *args)
         ++vm->steam_action_count;
     }
     vm->steam_actions[index] = map;
-    input_external_action(vm->input, key, reply.value != 0);
+    if (vm->input_trace.mode != INPUT_TRACE_REPLAY) {
+        input_external_action(vm->input, key, reply.value != 0);
+    }
     return true;
 }
 
 static bool steam_poll_input(Vm *vm, const Frame *frame)
 {
+    if (vm->input_trace.mode == INPUT_TRACE_REPLAY) {
+        return true;
+    }
     for (size_t i = 0; vm->steam_input_active && i < vm->steam_action_count; ++i) {
         SteamInputMap *map = vm->steam_actions + i;
         BlitSteamRequest request = {.operation = BLIT_STEAM_INPUT_DIGITAL, .name = map->steam_action, .first = map->controller};
@@ -14907,6 +14927,9 @@ static bool run_frames(Vm *vm)
         if (vm->virtual_time) {
             uint64_t interval = graphics_frame_interval(vm->graphics);
             interval = interval ? interval : FRAME_NANOSECONDS;
+            if (vm->input_trace.mode == INPUT_TRACE_REPLAY && vm->input_trace.started) {
+                interval = vm->input_trace.duration;
+            }
             if (interval > UINT64_MAX - vm->clock) {
                 return runtime_error(vm, &caller, "frame clock range exceeded");
             }
@@ -14914,6 +14937,9 @@ static bool run_frames(Vm *vm)
         }
         if (!scheduler_now(vm, &now)) {
             return runtime_error(vm, &caller, "cannot read frame clock");
+        }
+        if (vm->input_trace.mode == INPUT_TRACE_RECORD) {
+            input_trace_duration(&vm->input_trace, now - vm->game_clock.frame_now);
         }
         game_clock_frame(&vm->game_clock);
         service_asset_watches(vm, now);
@@ -15047,6 +15073,16 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
         heap_destroy(&vm.heap);
         return EXIT_FAILURE;
     }
+    const char *trace_error = input_trace_open(&vm.input_trace, options->record_input, options->replay_input);
+    if (trace_error) {
+        report_startup_error(&vm, "BL5001", trace_error);
+        input_trace_close(&vm.input_trace);
+        free(vm.globals);
+        free(vm.module_states);
+        vfs_destroy(&vm.vfs);
+        heap_destroy(&vm.heap);
+        return EXIT_FAILURE;
+    }
     for (size_t i = 0; i < program->order.count; ++i) {
         bind_module_functions(&vm, program->order.data[i], NULL);
     }
@@ -15155,6 +15191,14 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
     if (options->profile) {
         profiler_before_teardown(options->profile, vm.graphics, &vm.heap);
     }
+    if (ok && options->record_input) {
+        trace_error = input_trace_save(&vm.input_trace, options->record_input);
+        if (trace_error) {
+            report_startup_error(&vm, "BL5001", trace_error);
+            ok = false;
+        }
+    }
+    input_trace_close(&vm.input_trace);
     asset_watches_destroy(&vm.watches);
     preload_service_destroy(vm.preloads);
     steam_unload(&vm.steam);

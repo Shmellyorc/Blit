@@ -15,7 +15,8 @@
 static int usage(FILE *out, int status)
 {
     fputs("Usage: blit-player [--root PROJECT] [--jit|--no-jit|--aot MODULE] [--virtual-time] [--diagnostics=json]\n"
-          "                   [--debug-memory] [--crash-report FILE] --bytecode FILE.blc [-- ARGS...]\n", out);
+          "                   [--debug-memory] [--crash-report FILE] [--record-input FILE | --replay-input FILE]\n"
+          "                   --bytecode FILE.blc [-- ARGS...]\n", out);
     return status;
 }
 
@@ -97,6 +98,19 @@ static int run_package(Archive *archive, const char *root, size_t argc, char **a
         --argc;
         ++argv;
     }
+    const char *record = NULL, *replay = NULL;
+    if (argc && (strcmp(argv[0], "--blit-record-input") == 0 || strcmp(argv[0], "--blit-replay-input") == 0)) {
+        if (argc < 2) {
+            return package_failure("input trace option requires a file path");
+        }
+        if (strcmp(argv[0], "--blit-record-input") == 0) {
+            record = argv[1];
+        } else {
+            replay = argv[1];
+        }
+        argc -= 2;
+        argv += 2;
+    }
     if (argc && strcmp(argv[0], "--") == 0) {
         --argc;
         ++argv;
@@ -117,6 +131,7 @@ static int run_package(Archive *archive, const char *root, size_t argc, char **a
                  EXIT_SUCCESS : package_failure("cannot write game notices");
     } else {
         VmOptions options = {.base_archive = archive, .argument_count = argc, .arguments = argv,
+                             .record_input = record, .replay_input = replay, .virtual_time = replay != NULL,
                              .diagnostics = {.color = diagnostic_terminal_color(stderr)}};
         Arena feature_storage = {0};
         Heap metadata_heap = {0};
@@ -191,6 +206,10 @@ int blit_cli(int argc, char **argv)
             report = argv[++i];
         } else if (strcmp(arg, "--virtual-time") == 0) {
             options.virtual_time = true;
+        } else if (!options.record_input && !options.replay_input && i + 1 < argc && strcmp(arg, "--record-input") == 0) {
+            options.record_input = argv[++i];
+        } else if (!options.record_input && !options.replay_input && i + 1 < argc && strcmp(arg, "--replay-input") == 0) {
+            options.replay_input = argv[++i];
         } else if (strcmp(arg, "--debug-memory") == 0) {
             options.debug_memory = true;
         } else if (strcmp(arg, "--jit") == 0 || strcmp(arg, "--no-jit") == 0) {

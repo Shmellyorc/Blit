@@ -247,6 +247,21 @@ uint64_t input_epoch(const Input *input)
     return input ? input->epoch : 0;
 }
 
+void input_replay_pointer(Input *input, Vec2 movement, Vec2 wheel)
+{
+    if (input) {
+        input->frame.movement = movement;
+        input->frame.wheel = wheel;
+        input->pending.movement.x += movement.x;
+        input->pending.movement.y += movement.y;
+        input->pending.wheel.x += wheel.x;
+        input->pending.wheel.y += wheel.y;
+        if (fabs(movement.x) + fabs(movement.y) >= 1 || wheel.x || wheel.y) {
+            input->prompt_pad = 0;
+        }
+    }
+}
+
 void input_begin_fixed(Input *input)
 {
     if (input) {

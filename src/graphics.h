@@ -5,6 +5,7 @@
 #include "clipping.h"
 
 typedef struct Graphics Graphics;
+typedef struct InputTrace InputTrace;
 
 /* Values at BLEND_REPLACE and above are also used by the fragment shader. */
 typedef enum {
@@ -155,6 +156,8 @@ bool graphics_is_open(const Graphics *graphics);
 const char *graphics_close(Graphics *graphics);
 void graphics_destroy(Graphics *graphics);
 const char *graphics_poll(Graphics *graphics, Input *input, VideoEvents *events, bool *open);
+const char *graphics_poll_traced(Graphics *graphics, Input *input, VideoEvents *events, bool *open,
+                                 InputTrace *trace, uint64_t now);
 const char *graphics_clear(Graphics *graphics, uint32_t color);
 const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t count, uint32_t color);
 const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDraw *options);
@@ -217,6 +220,7 @@ const char *graphics_set_size_limit(Graphics *graphics, bool maximum, int width,
 uint32_t graphics_monitor(const Graphics *graphics);
 const char *graphics_set_monitor(Graphics *graphics, uint32_t id);
 const char *graphics_mouse(Graphics *graphics, Vec2 *position);
+const char *graphics_mouse_delta(Graphics *graphics, Vec2 movement, Vec2 *logical);
 const char *graphics_set_letterbox(Graphics *graphics, uint32_t color);
 const char *graphics_set_fps_cap(Graphics *graphics, double fps);
 uint64_t graphics_frame_interval(const Graphics *graphics);

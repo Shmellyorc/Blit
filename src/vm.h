@@ -39,6 +39,8 @@ typedef struct {
     const NativeModule *aot;
     DiagnosticStyle diagnostics;
     const VmDebugger *debugger;
+    const char *record_input;
+    const char *replay_input;
     Profiler *profile;
     Archive *base_archive;
     FeatureTags features;

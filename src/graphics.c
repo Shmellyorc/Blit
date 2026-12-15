@@ -9,6 +9,7 @@
 #include "camera.h"
 #include "atlas.h"
 #include "input.h"
+#include "input_trace.h"
 
 #include <limits.h>
 #include <math.h>
@@ -434,9 +435,8 @@ static bool window_change(VideoEvents *events, const SDL_WindowEvent *event)
     return VECTOR_PUSH(&events->window, change);
 }
 
-const char *graphics_poll(Graphics *graphics, Input *input, VideoEvents *events, bool *open)
+static const char *poll_events(Graphics *graphics, Input *input, VideoEvents *events, bool *open, InputTrace *trace)
 {
-    input_begin_frame(input);
     MonitorChanges *changes = events ? &events->monitors : NULL;
     if (events) {
         events->monitors.count = 0;
@@ -487,6 +487,15 @@ const char *graphics_poll(Graphics *graphics, Input *input, VideoEvents *events,
             event.window.windowID == id && !window_change(events, &event.window)) {
             return "out of memory recording window changes";
         }
+        if (trace && trace->mode == INPUT_TRACE_REPLAY) {
+            continue;
+        }
+        if (trace && trace->mode == INPUT_TRACE_RECORD) {
+            const char *record_error = input_trace_event(trace, id, &event);
+            if (record_error) {
+                return record_error;
+            }
+        }
         const char *failure = NULL;
         if (input && *open && event.type >= SDL_EVENT_FINGER_DOWN && event.type <= SDL_EVENT_FINGER_CANCELED &&
             (!event.tfinger.windowID || event.tfinger.windowID == id)) {
@@ -503,6 +512,41 @@ const char *graphics_poll(Graphics *graphics, Input *input, VideoEvents *events,
         }
     }
     return NULL;
+}
+
+const char *graphics_poll_traced(Graphics *graphics, Input *input, VideoEvents *events, bool *open,
+                                 InputTrace *trace, uint64_t now)
+{
+    input_begin_frame(input);
+    bool recording = trace && trace->mode == INPUT_TRACE_RECORD;
+    const char *error = recording ? input_trace_begin(trace, now) : NULL;
+    if (!error) {
+        error = poll_events(graphics, input, events, open, trace);
+    }
+    if (error || !trace) {
+        return error;
+    }
+    if (trace->mode == INPUT_TRACE_REPLAY) {
+        return input_trace_replay(trace, input);
+    }
+    if (recording) {
+        Vec2 position = {0};
+        Vec2 movement = input ? input_mouse_delta(input) : (Vec2){0};
+        Vec2 wheel = input ? input_mouse_wheel(input) : (Vec2){0};
+        if (*open) {
+            error = graphics_mouse(graphics, &position);
+            if (!error) {
+                error = graphics_mouse_delta(graphics, movement, &movement);
+            }
+        }
+        return error ? error : input_trace_end(trace, *open, position, movement, wheel);
+    }
+    return NULL;
+}
+
+const char *graphics_poll(Graphics *graphics, Input *input, VideoEvents *events, bool *open)
+{
+    return graphics_poll_traced(graphics, input, events, open, NULL, 0);
 }
 
 static const char *clear_surface(Graphics *graphics, RenderSurface *surface, uint32_t color)
@@ -2014,6 +2058,20 @@ const char *graphics_mouse(Graphics *graphics, Vec2 *position)
         *position = viewport_from_pixels(&viewport, pixels);
     }
     return failure;
+}
+
+const char *graphics_mouse_delta(Graphics *graphics, Vec2 movement, Vec2 *logical)
+{
+    Vec2 pixels;
+    Viewport viewport;
+    const char *error = graphics_window_to_pixels(graphics, movement, &pixels);
+    if (!error) {
+        error = graphics_viewport(graphics, &viewport);
+    }
+    if (!error) {
+        *logical = (Vec2){pixels.x / viewport.scale.x, pixels.y / viewport.scale.y};
+    }
+    return error;
 }
 
 const char *graphics_set_letterbox(Graphics *graphics, uint32_t color)

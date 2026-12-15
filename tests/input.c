@@ -3,6 +3,7 @@
 #include <SDL3/SDL_main.h>
 
 #include "input.h"
+#include "input_trace.h"
 
 #define CHECK(expression) do { \
     if (!(expression)) { \
@@ -38,6 +39,46 @@ static bool read_action(Input *input, InputActionKey key, InputQuery query, doub
 {
     double actual;
     return !input_action(input, key, query, &actual) && actual == expected;
+}
+
+static int trace_roundtrip(void)
+{
+    InputTrace trace = {0};
+    CHECK(!input_trace_open(&trace, "record.inp", NULL));
+    CHECK(!input_trace_begin(&trace, 50));
+    SDL_Event key = {.key = {.type = SDL_EVENT_KEY_DOWN, .windowID = window_id, .scancode = SDL_SCANCODE_A}};
+    SDL_Event button = {.button = {.type = SDL_EVENT_MOUSE_BUTTON_DOWN, .windowID = window_id, .button = SDL_BUTTON_LEFT}};
+    SDL_Event text = {.text = {.type = SDL_EVENT_TEXT_INPUT, .windowID = window_id, .text = "caf\xc3\xa9"}};
+    CHECK(!input_trace_event(&trace, window_id, &key));
+    CHECK(!input_trace_event(&trace, window_id, &button));
+    CHECK(!input_trace_event(&trace, window_id, &text));
+    CHECK(!input_trace_end(&trace, true, (Vec2){71.5, 24}, (Vec2){2, -5}, (Vec2){0.25, 1}));
+    input_trace_duration(&trace, 4000000);
+    CHECK(!input_trace_begin(&trace, 20000050));
+    SDL_Event focus = {.window = {.type = SDL_EVENT_WINDOW_FOCUS_LOST, .windowID = window_id}};
+    CHECK(!input_trace_event(&trace, window_id, &focus));
+    CHECK(!input_trace_end(&trace, true, (Vec2){71.5, 24}, (Vec2){0}, (Vec2){0}));
+
+    Input *input = NULL;
+    CHECK(input_create(&input));
+    trace.mode = INPUT_TRACE_REPLAY;
+    trace.offset = 12;
+    CHECK(!input_trace_replay(&trace, input) && trace.duration == 4000000);
+    CHECK(trace.has_position && trace.position.x == 71.5 && trace.position.y == 24);
+    CHECK(read_key(input, INPUT_PRESSED, true) && read_mouse(input, INPUT_PRESSED, true));
+    CHECK(input_mouse_delta(input).x == 2 && input_mouse_delta(input).y == -5);
+    CHECK(input_mouse_wheel(input).x == 0.25 && text_equal(input_text(input), text_from_cstr("caf\xc3\xa9")));
+    input_begin_frame(input);
+    CHECK(!input_trace_replay(&trace, input) && trace.duration == 20000000);
+    CHECK(read_key(input, INPUT_RELEASED, true) && read_mouse(input, INPUT_RELEASED, true));
+    input_begin_fixed(input);
+    CHECK(read_key(input, INPUT_PRESSED, true) && read_key(input, INPUT_RELEASED, true));
+    CHECK(input_mouse_delta(input).y == -5);
+    input_end_fixed(input);
+    CHECK(!input_trace_replay(&trace, input) && trace.finished);
+    input_destroy(input);
+    input_trace_close(&trace);
+    return 0;
 }
 
 int main(void)
@@ -252,6 +293,7 @@ int main(void)
     }
     CHECK(SDL_WasInit(SDL_INIT_VIDEO) == 0);
     input_destroy(input);
+    CHECK(!trace_roundtrip());
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
     return 0;
 }

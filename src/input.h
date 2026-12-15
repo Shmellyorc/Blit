@@ -58,6 +58,7 @@ enum { INPUT_BINDING_LIMIT = 32, INPUT_ACTION_LIMIT = 512, INPUT_GAMEPAD_TYPE_CO
 bool input_create(Input **input);
 void input_destroy(Input *input);
 void input_begin_frame(Input *input);
+void input_replay_pointer(Input *input, Vec2 movement, Vec2 wheel);
 uint64_t input_epoch(const Input *input);
 void input_begin_fixed(Input *input);
 void input_end_fixed(Input *input);
