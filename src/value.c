@@ -122,7 +122,7 @@ Type value_type(Value value)
     case VALUE_BOOL: return TYPE_BOOL;
     case VALUE_STRING: case VALUE_DYNAMIC_STRING: return TYPE_STRING;
     case VALUE_FN: case VALUE_NATIVE: case VALUE_CLOSURE: case VALUE_SIGNAL_METHOD:
-    case VALUE_VECTOR_METHOD: case VALUE_RANDOM_METHOD: return TYPE_FN;
+    case VALUE_VECTOR_METHOD: case VALUE_OBJECT_METHOD: return TYPE_FN;
     case VALUE_ARRAY: return TYPE_ARRAY;
     case VALUE_DICT: return TYPE_DICT;
     case VALUE_ENUM: return value.as.enumeration.type;
@@ -483,9 +483,10 @@ bool value_equal(Value left, Value right)
     case VALUE_SIGNAL_METHOD:
         return left.as.signal_method.method == right.as.signal_method.method &&
                object_handle_equal(left.as.signal_method.handle, right.as.signal_method.handle);
-    case VALUE_RANDOM_METHOD:
-        return left.as.random_method.native == right.as.random_method.native &&
-               object_handle_equal(left.as.random_method.handle, right.as.random_method.handle);
+    case VALUE_OBJECT_METHOD:
+        return left.as.object_method.native == right.as.object_method.native &&
+               left.as.object_method.receiver == right.as.object_method.receiver &&
+               object_handle_equal(left.as.object_method.handle, right.as.object_method.handle);
     case VALUE_ENUM:
         return left.as.enumeration.type == right.as.enumeration.type &&
                left.as.enumeration.integer == right.as.enumeration.integer;
@@ -660,7 +661,7 @@ Text value_format(Value value, char buffer[VALUE_FORMAT_CAPACITY])
     case VALUE_BOOL: return text_from_cstr(value.as.boolean ? "true" : "false");
     case VALUE_STRING: case VALUE_DYNAMIC_STRING: return value_string_text(value);
     case VALUE_FN: case VALUE_NATIVE: case VALUE_CLOSURE: case VALUE_SIGNAL_METHOD:
-    case VALUE_VECTOR_METHOD: case VALUE_RANDOM_METHOD:
+    case VALUE_VECTOR_METHOD: case VALUE_OBJECT_METHOD:
         return text_from_cstr("<fn>");
     case VALUE_ARRAY: return text_from_cstr("<array>");
     case VALUE_DICT: return text_from_cstr("<dict>");

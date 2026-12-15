@@ -123,6 +123,7 @@ const char *heap_status_message(HeapStatus status)
     case HEAP_NOT_DICT: return "expected a dictionary";
     case HEAP_KEY_TYPE: return "key does not satisfy the dictionary key type";
     case HEAP_FIXED_FIELDS: return "cannot change the fields of a named dictionary";
+    case HEAP_UNKNOWN_FIELD: return "unknown named dictionary field";
     case HEAP_UNCOPYABLE_RESOURCE: return "cannot deep copy a collection that owns this native resource";
     case HEAP_UNCOPYABLE_FILE: return "cannot deep copy a collection that owns an open file";
     case HEAP_UNCOPYABLE_TWEEN: return "cannot deep copy a collection that owns a tween";
@@ -1768,7 +1769,19 @@ HeapStatus heap_array_reserve(Heap *heap, Value value, size_t capacity)
     return HEAP_OK;
 }
 
-HeapStatus heap_array_add(Heap *heap, Value value, Value element, bool adopt)
+static void move_packed_rows(Heap *heap, ManagedObject *object, size_t to, size_t from, size_t count)
+{
+    size_t stride = object->shape->stride;
+    memmove(object->packed_fields + to * stride, object->packed_fields + from * stride, count * stride);
+    const Entry *entries = object->array.data;
+    for (size_t i = to; i < to + count; ++i) {
+        if (entries[i].owned) {
+            heap->objects[entries[i].value.as.object.handle.index].packed_index = i;
+        }
+    }
+}
+
+static HeapStatus array_insert(Heap *heap, Value value, const size_t *position, Value element, bool adopt)
 {
     ManagedObject *object;
     HeapStatus status = resolve_array(heap, value, &object);
@@ -1776,6 +1789,10 @@ HeapStatus heap_array_add(Heap *heap, Value value, Value element, bool adopt)
         return status;
     }
     Array *array = &object->array;
+    size_t index = position ? *position : array->count;
+    if (index > array->count) {
+        return HEAP_BOUNDS;
+    }
     Value cast;
     status = check_element(heap, array, element, &cast);
     if (status != HEAP_OK) {
@@ -1788,15 +1805,47 @@ HeapStatus heap_array_add(Heap *heap, Value value, Value element, bool adopt)
     if (status != HEAP_OK) {
         return status;
     }
+    if (index < array->count) {
+        size_t width = element_size(array->element);
+        size_t count = array->count - index;
+        unsigned char *start = (unsigned char *)array->data + index * width;
+        memmove(start + width, start, count * width);
+        if (object->shape) {
+            move_packed_rows(heap, object, index + 1, index, count);
+        }
+        for (uint32_t token = array->iterator_head; token;) {
+            ArrayIterator *iterator = &heap->iterators[token - 1];
+            if (index < iterator->end) {
+                ++iterator->end;
+            }
+            if (index < iterator->next) {
+                ++iterator->next;
+            }
+            if (iterator->has_current && index <= iterator->current) {
+                ++iterator->current;
+            }
+            token = iterator->next_token;
+        }
+    }
     if (is_packed(array->element)) {
-        write_packed(array, array->count, cast);
+        write_packed(array, index, cast);
     } else {
         Entry entry = make_entry(heap, object, cast, adopt);
-        ((Entry *)array->data)[array->count] = entry;
-        pack_record(heap, object, array->count, entry);
+        ((Entry *)array->data)[index] = entry;
+        pack_record(heap, object, index, entry);
     }
     ++array->count;
     return HEAP_OK;
+}
+
+HeapStatus heap_array_add(Heap *heap, Value value, Value element, bool adopt)
+{
+    return array_insert(heap, value, NULL, element, adopt);
+}
+
+HeapStatus heap_array_insert(Heap *heap, Value value, size_t index, Value element, bool adopt)
+{
+    return array_insert(heap, value, &index, element, adopt);
 }
 
 static HeapStatus replace_entry(Heap *heap, ManagedObject *object, size_t index, Value cast, bool adopt)
@@ -2035,15 +2084,7 @@ static HeapStatus remove_entry(Heap *heap, ManagedObject *object, size_t index,
         value_release(key->value);
         memmove(key, key + 1, (array->count - index) * sizeof *key);
     } else if (object->shape) {
-        size_t stride = object->shape->stride;
-        unsigned char *row = object->packed_fields + index * stride;
-        memmove(row, row + stride, (array->count - index) * stride);
-        const Entry *entries = array->data;
-        for (size_t i = index; i < array->count; ++i) {
-            if (entries[i].owned) {
-                heap->objects[entries[i].value.as.object.handle.index].packed_index = i;
-            }
-        }
+        move_packed_rows(heap, object, index, index + 1, array->count - index);
     }
     for (uint32_t token = array->iterator_head; token;) {
         ArrayIterator *iterator = &heap->iterators[token - 1];
@@ -2277,22 +2318,77 @@ static size_t find_key(const ManagedObject *object, Value key)
     return SIZE_MAX;
 }
 
+static HeapStatus lookup_dict_key(Heap *heap, Value dictionary, Value key, ManagedObject **object, size_t *index)
+{
+    HeapStatus status = resolve_dict(heap, dictionary, object);
+    if (status != HEAP_OK) {
+        return status;
+    }
+    if (!normalize_key(key, (*object)->key_type, &key)) {
+        return HEAP_KEY_TYPE;
+    }
+    *index = find_key(*object, key);
+    return HEAP_OK;
+}
+
 HeapStatus heap_dict_get(Heap *heap, Value dictionary, Value key, Value *result)
+{
+    return heap_dict_get_or(heap, dictionary, key, NULL, result);
+}
+
+HeapStatus heap_dict_get_or(Heap *heap, Value dictionary, Value key, const Value *fallback, Value *result)
+{
+    ManagedObject *object;
+    size_t index;
+    HeapStatus status = lookup_dict_key(heap, dictionary, key, &object, &index);
+    if (status != HEAP_OK) {
+        return status;
+    }
+    if (index == SIZE_MAX) {
+        if (!fallback && object->nominal) {
+            return HEAP_UNKNOWN_FIELD;
+        }
+        *result = fallback ? *fallback : (Value){.kind = VALUE_NIL};
+    } else {
+        *result = collection_value(heap, object, index);
+    }
+    return heap_check(heap, *result);
+}
+
+HeapStatus heap_dict_contains(Heap *heap, Value dictionary, Value key, bool *present)
+{
+    ManagedObject *object;
+    size_t index;
+    HeapStatus status = lookup_dict_key(heap, dictionary, key, &object, &index);
+    if (status == HEAP_OK) {
+        *present = index != SIZE_MAX;
+    }
+    return status;
+}
+
+HeapStatus heap_dict_entries(Heap *heap, Value dictionary, bool keys, uint64_t frame, AllocationSite site, Value *result)
 {
     ManagedObject *object;
     HeapStatus status = resolve_dict(heap, dictionary, &object);
     if (status != HEAP_OK) {
         return status;
     }
-    if (!normalize_key(key, object->key_type, &key)) {
-        return HEAP_KEY_TYPE;
+    Type element = keys ? object->key_type : object->array.element;
+    size_t count = object->array.count;
+    status = heap_make_array(heap, element, 0, frame, site, result);
+    if (status != HEAP_OK) {
+        return status;
     }
-    size_t index = find_key(object, key);
-    if (index == SIZE_MAX && object->nominal) {
-        return HEAP_FIXED_FIELDS;
+    status = heap_array_reserve(heap, *result, count);
+    object = &heap->objects[dictionary.as.object.handle.index];
+    for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+        Value entry = keys ? collection_key(object, i) : collection_value(heap, object, i);
+        status = heap_array_add(heap, *result, entry, false);
     }
-    *result = index == SIZE_MAX ? (Value){.kind = VALUE_NIL} : collection_value(heap, object, index);
-    return heap_check(heap, *result);
+    if (status != HEAP_OK) {
+        heap_free(heap, *result);
+    }
+    return status;
 }
 
 HeapStatus heap_dict_reserve(Heap *heap, Value dictionary, size_t capacity)

@@ -85,6 +85,7 @@ scene.clear()
     command(EMITTER, "--debug", entry, alternate, "stages/first.bl", "stages/second.bl")
     raw = image.read_bytes()
     assert raw == alternate.read_bytes() and raw.startswith(b"BLITBC\r\n")
+    assert struct.unpack_from("<I", raw, 8)[0] == 4
     assert b"This source-only comment" not in raw and str(sources).encode() not in raw
     shutil.rmtree(sources)
     assert not list(assetless.rglob("*.bl"))
@@ -123,8 +124,11 @@ scene.clear()
     struct.pack_into("<I", previous, 8, 2)
     unsupported = bytearray(raw)
     struct.pack_into("<I", unsupported, 8, 1000)
+    wrong_engine_table = bytearray(raw)
+    struct.pack_into("<II", wrong_engine_table, 8, 3, 740)
     for broken, fragment in ((raw[:-2], "checksum"), (check_crc(legacy), "version"), (check_crc(previous), "version"),
                              (check_crc(unsupported), "version"),
+                             (check_crc(wrong_engine_table), "version"),
                              (check_crc(raw[:50] + raw[-4:]), "table cannot fit"),
                              (check_crc(raw[:-5] + raw[-4:]), "truncated"),
                              (check_crc(raw[:-4] + b"extra" + raw[-4:]), "trailing")):
@@ -133,6 +137,16 @@ scene.clear()
         assert not result.stdout, result
         diagnostic = json.loads(result.stderr)
         assert diagnostic["code"] == "BL4002" and fragment in diagnostic["message"], result
+
+    method_source = temporary / "method.bl"
+    method_source.write_text('data := {}\nassert(not data.contains("missing"))\nfree(data)\n', encoding="utf-8")
+    command(EMITTER, method_source, corrupt)
+    wrong_operation = bytearray(corrupt.read_bytes())
+    struct.pack_into("<IIII", wrong_operation, 8, 3, 739, 48, 100)
+    corrupt.write_bytes(check_crc(wrong_operation))
+    result = command(PLAYER, "--diagnostics=json", "--bytecode", corrupt, status=1)
+    diagnostic = json.loads(result.stderr)
+    assert diagnostic["code"] == "BL4002" and "identifier is unavailable" in diagnostic["message"], result
 
     failing = temporary / "fault.bl"
     failing.write_text('fn worker()\n\tprint("😀") assert(false, "image trace")\nend\nworker()\n',

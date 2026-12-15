@@ -23,6 +23,10 @@ assert(item == 5 and remove(values_list, value = 99) == nil)
 values_list[0] += 1
 set(values_list, 1, 7)
 assert(get(values_list, 0) == 5 and values_list[1] == 7)
+assert(get(values_list, 2, 42) == 42)
+assert(get(values_list, 1, 42) == 7)
+add(values_list, 6, index = 1)
+assert(count(values_list) == 3 and values_list[0] == 5 and values_list[1] == 6 and values_list[2] == 7)
 values_list = []
 assert(count(values_list) == 0)
 free(values_list)
@@ -45,6 +49,10 @@ free(detached)
 
 bytes : array[byte] = array[byte](4)
 assert(bytes[0] == 0 and bytes[3] == 0)
+assert(get(bytes, 4, "outside") == "outside")
+add(bytes, 3, index = 0)
+assert(bytes[0] == 3 and bytes[4] == 0)
+assert(remove(bytes, 0) == 3)
 bytes[1] = 255
 add(bytes, 17)
 assert(remove(bytes, 1) == 255 and bytes[3] == 17)
@@ -61,8 +69,32 @@ other := []
 add(other, root, false)
 alias := borrowed(root)
 assert(alias == other[0])
+assert(get(other, 1, root) == root)
 free(other)
 free(root)
+
+fn insert(store : fn, collection : any)
+    store(collection, false, index = 0)
+end
+
+mixed : array[any] = []
+add(mixed, 0, false)
+insert(add, mixed)
+assert(count(mixed) == 2 and mixed[0] == false and mixed[1] == 0)
+free(mixed)
+
+cursor := [1, 2, 3]
+seen := 0
+for value in cursor then
+    seen = seen * 10 + value
+    if value == 1 then
+        add(cursor, 0, index = 0)
+        add(cursor, 4, index = 3)
+        add(cursor, 5, index = count(cursor))
+    end
+end
+assert(seen == 1243 and count(cursor) == 6)
+free(cursor)
 
 cycle := []
 child_cycle := []

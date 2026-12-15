@@ -12,7 +12,7 @@ typedef enum {
     OP_SCOPE_ENTER, OP_SCOPE_EXIT, OP_JUMP_UNWIND, OP_TRY, OP_THROW,
     OP_DEFER_CALL, OP_DEFER_BLOCK, OP_DEFER_END,
     OP_CLOSURE, OP_GET_CAPTURE, OP_SET_CAPTURE, OP_SELF, OP_AWAIT_CALL, OP_AWAIT, OP_SIGNAL,
-    OP_WRITE_PATH, OP_SWITCH, OP_COUNT,
+    OP_WRITE_PATH, OP_SWITCH, OP_METHOD, OP_COUNT,
 } Opcode;
 
 #define NO_INDEX UINT32_MAX
@@ -422,6 +422,8 @@ typedef enum {
     NATIVE_RESOURCE_VALID, NATIVE_RESOURCE_INFO,
     NATIVE_RUNTIME_MEASURE, NATIVE_RUNTIME_STATS,
     NATIVE_DEBUG_DRAW_CAMERA, NATIVE_DEBUG_DRAW_NAVIGATION, NATIVE_DEBUG_DRAW_TILE_COLLISION, NATIVE_DEBUG_DRAW_ENTITIES,
+    NATIVE_V3_WINDOW_CREATE, NATIVE_V3_WINDOW_SET_VIEWPORT,
+    NATIVE_DICT_KEYS, NATIVE_DICT_VALUES, NATIVE_DICT_CONTAINS,
     NATIVE_COUNT,
 } NativeId;
 
@@ -434,6 +436,7 @@ typedef struct {
 } Native;
 
 extern const Native natives[NATIVE_COUNT];
+extern const Native native_dict_add;
 
 typedef struct {
     Text name;
@@ -463,6 +466,7 @@ typedef enum { TILE_ROOM_MAP, TILE_ROOM_DATA, TILE_ROOM_INDEX } TileRoomMember;
 Type native_timer_member(Text name, TimerMember *result);
 bool native_signal_method(Text name, SignalMethod *result);
 NativeMember native_member_at(Type type, size_t index);
+NativeId native_method(Type receiver, Text name);
 
 typedef struct {
     uint32_t functions;

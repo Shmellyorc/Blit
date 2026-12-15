@@ -6,7 +6,7 @@ bool viewport_set(Viewport *viewport, int logical_width, int logical_height, int
                   ViewportMode mode)
 {
     if (logical_width <= 0 || logical_height <= 0 || pixel_width <= 0 || pixel_height <= 0 ||
-        (unsigned)mode >= VIEWPORT_MODE_COUNT) {
+        (unsigned)mode > VIEWPORT_V3_PIXEL_PERFECT) {
         return false;
     }
     Vec2 scale = {(double)pixel_width / logical_width, (double)pixel_height / logical_height};
@@ -15,9 +15,9 @@ bool viewport_set(Viewport *viewport, int logical_width, int logical_height, int
         scale = (Vec2){1, 1};
         snap = true;
     } else if (mode != VIEWPORT_STRETCH) {
-        double uniform = mode == VIEWPORT_COVER ? fmax(scale.x, scale.y) : fmin(scale.x, scale.y);
-        if (mode == VIEWPORT_PIXEL_PERFECT && uniform >= 1) {
-            uniform = floor(uniform);
+        double uniform = mode == VIEWPORT_FILL ? fmax(scale.x, scale.y) : fmin(scale.x, scale.y);
+        if (mode == VIEWPORT_PIXEL_PERFECT || (mode == VIEWPORT_V3_PIXEL_PERFECT && uniform >= 1)) {
+            uniform = fmax(1, floor(uniform));
             snap = true;
         }
         scale = (Vec2){uniform, uniform};

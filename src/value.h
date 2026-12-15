@@ -6,7 +6,7 @@
 typedef enum {
     VALUE_VOID, VALUE_PENDING, VALUE_NIL, VALUE_BOOL, VALUE_STRING, VALUE_DYNAMIC_STRING, VALUE_FN, VALUE_NATIVE,
     VALUE_ARRAY, VALUE_DICT, VALUE_ENUM, VALUE_CLOSURE, VALUE_SIGNAL, VALUE_SIGNAL_METHOD,
-    VALUE_VEC2, VALUE_RECT, VALUE_COLOR, VALUE_VECTOR_METHOD, VALUE_RANDOM_GENERATOR, VALUE_RANDOM_METHOD,
+    VALUE_VEC2, VALUE_RECT, VALUE_COLOR, VALUE_VECTOR_METHOD, VALUE_RANDOM_GENERATOR, VALUE_OBJECT_METHOD,
     VALUE_FILE, VALUE_ARCHIVE, VALUE_DATE, VALUE_TIMER,
     VALUE_BYTE, VALUE_SHORT, VALUE_INT, VALUE_FLOAT, VALUE_IMAGE, VALUE_CANVAS, VALUE_CAMERA, VALUE_FONT,
     VALUE_PHYSICS_WORLD, VALUE_PHYSICS_BODY, VALUE_PHYSICS_JOINT,
@@ -51,7 +51,8 @@ typedef struct {
 typedef struct {
     ObjectHandle handle;
     uint32_t native;
-} BoundRandomMethod;
+    ValueKind receiver;
+} BoundObjectMethod;
 
 typedef struct {
     double x;
@@ -93,7 +94,7 @@ typedef struct {
         NetPeerRef peer;
         EnumValue enumeration;
         BoundSignalMethod signal_method;
-        BoundRandomMethod random_method;
+        BoundObjectMethod object_method;
         Vec2 vec2;
         Rect rect;
         DateValue date;

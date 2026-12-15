@@ -60,7 +60,7 @@ static bool valid_instruction(const Function *fn, BytecodeLimits limits, size_t 
     case OP_BINARY_INT:
         return ins.a < n && ins.b < n && ins.c < n &&
             (ins.operation == TOK_PLUS || ins.operation == TOK_MINUS || ins.operation == TOK_STAR);
-    case OP_INDEX: case OP_SET_INDEX: return ins.a < n && ins.b < n && ins.c < n;
+    case OP_INDEX: case OP_SET_INDEX: case OP_METHOD: return ins.a < n && ins.b < n && ins.c < n;
     case OP_RECORD_GET: return ins.a < n && ins.b < n;
     case OP_RECORD_SET: return ins.a < n && ins.c < n;
     case OP_INTERPOLATE: return ins.a < n && ins.b <= n && ins.c && ins.c <= n - ins.b;
@@ -146,7 +146,7 @@ static bool initialized_reads(const Function *fn, BytecodeLimits limits, Instruc
     case OP_NEW_ARRAY: case OP_RECORD_GET: case OP_SET_CAPTURE:
         return bit(bits, ins.b);
     case OP_SET_LOCAL: return bit(bits, ins.a) && bit(bits, ins.b);
-    case OP_BINARY: case OP_BINARY_INT: case OP_INDEX:
+    case OP_BINARY: case OP_BINARY_INT: case OP_INDEX: case OP_METHOD:
         return bit(bits, ins.b) && bit(bits, ins.c);
     case OP_SET_INDEX: return bit(bits, ins.a) && bit(bits, ins.b) && bit(bits, ins.c);
     case OP_RECORD_SET: return bit(bits, ins.a) && bit(bits, ins.c);
@@ -214,7 +214,7 @@ static void mark_write(const Function *fn, Instruction ins, uint64_t *bits)
     switch ((Opcode)ins.op) {
     case OP_CONST: case OP_MOVE: case OP_FUNCTION: case OP_NATIVE: case OP_GET_GLOBAL:
     case OP_BIND: case OP_UNARY: case OP_BINARY: case OP_BINARY_INT: case OP_CALL: case OP_AWAIT_CALL:
-    case OP_INTERPOLATE: case OP_INDEX: case OP_ARRAY: case OP_NEW_ARRAY: case OP_DICT:
+    case OP_INTERPOLATE: case OP_INDEX: case OP_METHOD: case OP_ARRAY: case OP_NEW_ARRAY: case OP_DICT:
     case OP_RECORD_GET: case OP_CLOSURE: case OP_GET_CAPTURE: case OP_SELF: case OP_SIGNAL:
         set_bit(bits, ins.a);
         break;

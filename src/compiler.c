@@ -79,6 +79,7 @@ typedef enum {
 } CallMode;
 
 static Expr compile_expression(Compiler *c, const Node *node, uint32_t result);
+static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool called);
 static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Type expected);
 static bool compile_statements(Compiler *c, const Node *node, bool module_scope);
 static const Symbol *nominal_receiver(Compiler *c, const Node *node);
@@ -876,7 +877,9 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     }
     uint32_t mark = c->next_reg;
     uint32_t callee = reg(c, node->as.call.callee->span);
-    Expr target = compile_expression(c, node->as.call.callee, callee);
+    const Node *callee_node = node->as.call.callee;
+    Expr target = callee_node->kind == AST_MEMBER ? compile_access(c, callee_node, callee, true) :
+                                                   compile_expression(c, callee_node, callee);
     if (!require_type(c, node->as.call.callee->span, TYPE_FN, target) ||
         !check_argument_names(c, node->as.call.arguments)) {
         return expression_type(TYPE_INFER);
@@ -889,7 +892,8 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             const Native *native = &natives[target.callable];
             required = native->minimum_arguments;
             maximum = native->parameter_count;
-            parameters = native->parameters;
+            // The runtime selects the add signature from the evaluated receiver.
+            parameters = target.callable == NATIVE_ADD ? NULL : native->parameters;
             result = native->result;
         } else {
             const Function *fn = c->program->functions.data[target.callable];
@@ -1051,7 +1055,7 @@ static Expr compile_factory_access(Compiler *c, const Node *node, const Symbol *
     return result;
 }
 
-static Expr compile_access(Compiler *c, const Node *node, uint32_t dst)
+static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool called)
 {
     bool member = node->kind == AST_MEMBER;
     if (member && imported_member(c, node)) {
@@ -1113,10 +1117,21 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst)
     Span index_span = member ? node->as.member.name_span : node->as.index.index->span;
     uint32_t mark = c->next_reg;
     Expr object = compile_expression(c, source, dst);
+    Type base = type_base(object.type);
+    NativeId method = member && called ? native_method(base, node->as.member.name) : NATIVE_COUNT;
     const RecordShape *shape = member ? types_shape(&c->program->types, object.type) : NULL;
     if (shape) {
         size_t offset = record_field(shape, node->as.member.name);
-        if (offset == SIZE_MAX) {
+        if (offset != SIZE_MAX) {
+            if (c->program->analyze &&
+                !record_reference(c, record_symbol(c->program, object.type), offset, index_span)) {
+                return expression_type(TYPE_INFER);
+            }
+            instruction(c, node->span, OP_RECORD_GET, dst, dst, (uint32_t)offset);
+            Type type = shape->fields[offset].type;
+            return expression_type(type == TYPE_INFER ? TYPE_ANY : type);
+        }
+        if (method == NATIVE_COUNT) {
             if (!member_reference(c, node, object, TYPE_INFER)) {
                 return expression_type(TYPE_INFER);
             }
@@ -1124,19 +1139,20 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst)
                   (int)node->as.member.name.length, node->as.member.name.data);
             return expression_type(TYPE_INFER);
         }
-        if (c->program->analyze &&
-            !record_reference(c, record_symbol(c->program, object.type), offset, index_span)) {
-            return expression_type(TYPE_INFER);
-        }
-        instruction(c, node->span, OP_RECORD_GET, dst, dst, (uint32_t)offset);
-        Type type = shape->fields[offset].type;
-        return expression_type(type == TYPE_INFER ? TYPE_ANY : type);
     }
     uint32_t index = reg(c, index_span);
     Expr position = member ? emit_constant(c, index_span, index, value_string(node->as.member.name)) :
                              compile_expression(c, node->as.index.index, index);
     c->next_reg = mark;
-    Type base = type_base(object.type);
+    if (method != NATIVE_COUNT) {
+        if (base != TYPE_ANY && c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
+            .source = &c->fn->module->source, .span = index_span, .name = node->as.member.name,
+            .type = TYPE_FN, .receiver_type = object.type, .kind = SEMANTIC_MEMBER, .native = true, .callable = method})) {
+            return expression_type(TYPE_INFER);
+        }
+        instruction(c, node->span, OP_METHOD, dst, dst, index);
+        return expression_type(TYPE_ANY);
+    }
     const char *unknown = native_member_error(base);
     if (!c->diag->code && base != TYPE_DICT && base != TYPE_ANY && !unknown &&
         (member || (base != TYPE_STRING && base != TYPE_ARRAY))) {
@@ -1457,7 +1473,7 @@ static Expr compile_expression(Compiler *c, const Node *node, uint32_t dst)
     case AST_BOOL: return emit_constant(c, node->span, dst, value_bool(node->as.boolean));
     case AST_NIL: return emit_constant(c, node->span, dst, (Value){.kind = VALUE_NIL});
     case AST_NAME: return compile_name(c, node, dst);
-    case AST_MEMBER: case AST_INDEX: return compile_access(c, node, dst);
+    case AST_MEMBER: case AST_INDEX: return compile_access(c, node, dst, false);
     case AST_UNARY: return compile_unary(c, node, dst);
     case AST_BINARY: return compile_binary(c, node, dst);
     case AST_CALL: return compile_call(c, node, dst, CALL_PLAIN);

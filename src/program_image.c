@@ -23,7 +23,11 @@ int program_image_read_file(const char *path, FileBytes *image)
 }
 
 enum {
-    IMAGE_VERSION = 3,
+    IMAGE_VERSION = 4,
+    VERSION_3_IMAGE_VERSION = 3,
+    VERSION_3_NATIVE_COUNT = 739,
+    VERSION_3_OPCODE_COUNT = 48,
+    VERSION_3_BUILTIN_TYPE_COUNT = 100,
     TABLE_LIMIT = 1048576,
     MODULE_LIMIT = 16384,
     TEXT_LIMIT = 16 * 1024 * 1024,
@@ -38,6 +42,9 @@ typedef struct {
     FileBytes output;
     size_t cursor;
     const char *error;
+    uint32_t native_count;
+    uint32_t opcode_count;
+    bool version_3;
 } ImageCodec;
 
 typedef struct {
@@ -578,6 +585,17 @@ static bool instruction_image(ImageCodec *codec, Function *fn, size_t length)
         instruction->b = u32(codec, instruction->b);
         instruction->c = u32(codec, instruction->c);
         fn->spans.data[i] = span(codec, fn->spans.data[i], length);
+        if (codec->input && (instruction->op >= codec->opcode_count ||
+            (instruction->op == OP_NATIVE && instruction->b >= codec->native_count))) {
+            return fail(codec, "instruction or native identifier is unavailable in this compiled image version");
+        }
+        if (codec->version_3 && instruction->op == OP_NATIVE) {
+            if (instruction->b == NATIVE_WINDOW_CREATE) {
+                instruction->b = NATIVE_V3_WINDOW_CREATE;
+            } else if (instruction->b == NATIVE_WINDOW_SET_VIEWPORT) {
+                instruction->b = NATIVE_V3_WINDOW_SET_VIEWPORT;
+            }
+        }
     }
     return !codec->error;
 }
@@ -931,10 +949,16 @@ static bool image_body(ImageCodec *codec)
     uint32_t opcode_count = u32(codec, OP_COUNT);
     uint32_t type_count = u32(codec, TYPE_BUILTIN_COUNT);
     uint32_t flags = u32(codec, program->debug_info ? IMAGE_DEBUG : 0);
-    if (version != IMAGE_VERSION || native_count != NATIVE_COUNT ||
-        opcode_count != OP_COUNT || type_count != TYPE_BUILTIN_COUNT || flags > IMAGE_DEBUG) {
+    bool version_3 = version == VERSION_3_IMAGE_VERSION;
+    if ((!version_3 && version != IMAGE_VERSION) ||
+        native_count != (version_3 ? VERSION_3_NATIVE_COUNT : NATIVE_COUNT) ||
+        opcode_count != (version_3 ? VERSION_3_OPCODE_COUNT : OP_COUNT) ||
+        type_count != (version_3 ? VERSION_3_BUILTIN_TYPE_COUNT : TYPE_BUILTIN_COUNT) || flags > IMAGE_DEBUG) {
         return fail(codec, "compiled image version or VM instruction set does not match this player");
     }
+    codec->native_count = native_count;
+    codec->opcode_count = opcode_count;
+    codec->version_3 = version_3;
     program->debug_info = (flags & IMAGE_DEBUG) != 0;
     if (!IMAGE_VECTOR(codec, program->order, 60) || program->order.count > MODULE_LIMIT ||
         !IMAGE_VECTOR(codec, program->types, 17) || !IMAGE_VECTOR(codec, program->constants, 4) ||

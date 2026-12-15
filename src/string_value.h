@@ -14,7 +14,7 @@ void string_release(String *string);
 bool string_builder_append(StringBuilder *builder, Text part);
 Value string_builder_finish(StringBuilder *builder);
 void string_builder_destroy(StringBuilder *builder);
-const char *string_index(Value string, Value index, Value *result, bool *allocation_failed);
+const char *string_index(Value string, Value index, const Value *fallback, Value *result, bool *allocation_failed);
 const char *string_count(Value string, Value *result);
 
 #endif

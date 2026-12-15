@@ -1,0 +1,16 @@
+scores : array[number] = [10, 30]
+add(scores, 20, index = 1)
+assert(scores[1] == 20 and scores[2] == 30)
+print("Scores", scores)
+free(scores)
+
+player := {}
+add(player, "name", "Scout")
+add(player, "checkpoint", nil)
+assert(player.contains("checkpoint"))
+assert(get(player, "checkpoint", "start") == nil)
+assert(get(player, "health", 100) == 100)
+keys := player.keys()
+print("Player fields", keys)
+free(keys)
+free(player)

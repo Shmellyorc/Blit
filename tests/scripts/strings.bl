@@ -29,3 +29,6 @@ for i in 5000 then
     assert(count(message) > 64)
     assert(message[0] == "l")
 end
+
+assert(get("é💡", 1, "missing") == "💡")
+assert(get("é💡", 2, "missing {1}") == "missing 1")

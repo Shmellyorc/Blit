@@ -105,6 +105,42 @@ with tempfile.TemporaryDirectory() as folder:
     _, [event] = run(entry, "--check")
     assert event["code"] == "BL2002" and "no visible factory" in event["message"], event
 
+    for lookup, message in (
+        ('get([1], -1, 0)', 'array index must be a nonnegative exact integer'),
+        ('get("text", 0.5, "")', 'string index must be a nonnegative exact integer'),
+        ('get(data, true, 0)', 'key does not satisfy the dictionary key type'),
+        ('get(row, "missing")', "unknown named dictionary field 'missing'"),
+        ('print(row["missing"])', "unknown named dictionary field 'missing'"),
+        ('set(row, "missing", 0)', 'cannot change the fields of a named dictionary'),
+        ('add(data, "key", 0)', 'key does not satisfy the dictionary key type'),
+        ('add([1], 5, index = 2)', 'array index out of bounds'),
+        ('add([1], 5, false, 0)', 'array insertion requires a named index argument'),
+    ):
+        entry = fixture(root, "lookup.bl", f'''model := dict {{ present := 1 }}
+fn examine()
+    row := model()
+    data : dict[int, number] = {{}}
+    assert(get(row, "missing", 42) == 42)
+    {lookup}
+end
+examine()
+''')
+        _, [event] = run(entry)
+        assert event["code"] == "BL5001" and event["message"] == message, event
+
+    entry = fixture(root, "stale_lookup.bl", '''fn examine()
+    owner := [1]
+    items := []
+    add(items, owner, false)
+    free(owner)
+    print(get(items, 0, 42))
+end
+examine()
+''')
+    _, [event] = run(entry)
+    assert event["code"] == "BL5001" and event["message"] == \
+        "collection reference refers to a freed allocation", event
+
     entry = fixture(root, "async.bl", '''import time
 fn crash()
     assert(false, "bad \\"ζ\\"")

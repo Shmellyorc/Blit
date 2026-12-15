@@ -865,7 +865,12 @@ static bool array_index(Value value, size_t *result)
     return true;
 }
 
-static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, Value *result)
+static Value bind_object_method(Value receiver, NativeId method)
+{
+    return (Value){VALUE_OBJECT_METHOD, {.object_method = {receiver.as.object.handle, method, receiver.kind}}};
+}
+
+static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, const Value *fallback, Value *result)
 {
     Span span = active_span(frame);
     if (value.kind == VALUE_ARRAY) {
@@ -873,14 +878,23 @@ static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, Va
         if (!array_index(index, &position)) {
             return runtime_error(vm, frame, "array index must be a nonnegative exact integer");
         }
-        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, value, position, result))) {
+        HeapStatus status = heap_array_get(&vm->heap, value, position, result);
+        if (fallback && status == HEAP_BOUNDS) {
+            *result = *fallback;
+        } else if (!check_heap(vm, frame, span, status)) {
             return false;
         }
         value_retain(*result);
         return true;
     }
     if (value.kind == VALUE_DICT) {
-        if (!check_heap(vm, frame, span, heap_dict_get(&vm->heap, value, index, result))) {
+        HeapStatus status = heap_dict_get_or(&vm->heap, value, index, fallback, result);
+        if (status == HEAP_UNKNOWN_FIELD && value_type(index) == TYPE_STRING) {
+            Text name = value_string_text(index);
+            return vm_error(vm, frame, span, "BL5001", "unknown named dictionary field '%.*s'",
+                            (int)(name.length > 160 ? 160 : name.length), name.data);
+        }
+        if (!check_heap(vm, frame, span, status)) {
             return false;
         }
         value_retain(*result);
@@ -930,7 +944,7 @@ static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, Va
         Text name = value_string_text(index);
         for (uint32_t id = NATIVE_RANDOM_SEED; id <= NATIVE_RANDOM_SHUFFLE; ++id) {
             if (text_equal(name, natives[id].name)) {
-                *result = (Value){VALUE_RANDOM_METHOD, {.random_method = {value.as.object.handle, id}}};
+                *result = bind_object_method(value, (NativeId)id);
                 return true;
             }
         }
@@ -976,8 +990,28 @@ static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, Va
         return runtime_error(vm, frame, "indexing requires a collection or string");
     }
     bool allocation_failed;
-    const char *failure = string_index(value, index, result, &allocation_failed);
+    const char *failure = string_index(value, index, fallback, result, &allocation_failed);
     return !failure || vm_error(vm, frame, span, allocation_failed ? "BL0001" : "BL5001", "%s", failure);
+}
+
+static bool method_value(Vm *vm, const Frame *frame, Value value, Value index, Value *result)
+{
+    if (value.kind == VALUE_DICT && value_type(index) == TYPE_STRING) {
+        NativeId method = native_method(TYPE_DICT, value_string_text(index));
+        if (method != NATIVE_COUNT) {
+            Value fallback = bind_object_method(value, method);
+            HeapStatus status = heap_dict_get_or(&vm->heap, value, index, &fallback, result);
+            if (status == HEAP_KEY_TYPE) {
+                // A dictionary with non-string keys cannot shadow this name.
+                *result = fallback;
+            } else if (!check_heap(vm, frame, active_span(frame), status)) {
+                return false;
+            }
+            value_retain(*result);
+            return true;
+        }
+    }
+    return index_value(vm, frame, value, index, NULL, result);
 }
 
 static bool set_index(Vm *vm, const Frame *frame, Value collection, Value index, Value value)
@@ -2661,13 +2695,19 @@ static bool native_monitor(Vm *vm, const Frame *frame, NativeId operation, const
     }
 }
 
-static bool window_create(Vm *vm, const Frame *frame, const Slot *args)
+static ViewportMode window_scale(const Slot *scale, bool version_3)
+{
+    ViewportMode mode = scale->bound ? (ViewportMode)scale->value.as.enumeration.integer : VIEWPORT_FIT;
+    return version_3 && mode == VIEWPORT_PIXEL_PERFECT ? VIEWPORT_V3_PIXEL_PERFECT : mode;
+}
+
+static bool window_create(Vm *vm, const Frame *frame, const Slot *args, bool version_3)
 {
     if (!input_create(&vm->input)) {
         return runtime_error(vm, frame, "out of memory initializing window input");
     }
     WindowConfig config = {
-        .mode = args[5].bound ? (ViewportMode)args[5].value.as.enumeration.integer : VIEWPORT_FIT,
+        .mode = window_scale(&args[5], version_3),
         .hidden = args[6].bound && args[6].value.as.boolean,
         .resizable = !args[7].bound || args[7].value.as.boolean,
         .high_dpi = !args[8].bound || args[8].value.as.boolean,
@@ -2675,6 +2715,10 @@ static bool window_create(Vm *vm, const Frame *frame, const Slot *args)
         .has_filter = args[10].bound,
         .filter = args[10].bound ? (ViewportFilter)args[10].value.as.enumeration.integer : VIEWPORT_FILTER_NEAREST,
     };
+    if (version_3 && !config.has_filter && config.mode != VIEWPORT_V3_PIXEL_PERFECT && config.mode != VIEWPORT_NONE) {
+        config.has_filter = true;
+        config.filter = VIEWPORT_FILTER_LINEAR;
+    }
     if (!nonnegative_int_pair(args, &config.width, &config.height) ||
         !nonnegative_int_pair((Slot[]){args[3].bound ? args[3] : args[0], args[4].bound ? args[4] : args[1]},
                           &config.logical_width, &config.logical_height)) {
@@ -2806,11 +2850,11 @@ static bool native_window(Vm *vm, const Frame *frame, NativeId operation, const 
     Graphics *graphics = vm->graphics;
     const char *failure = NULL;
     switch (operation) {
-    case NATIVE_WINDOW_CREATE:
+    case NATIVE_WINDOW_CREATE: case NATIVE_V3_WINDOW_CREATE:
         if (vm->options->test) {
             return runtime_error(vm, frame, "window.create is unavailable during headless blit test");
         }
-        return window_create(vm, frame, args);
+        return window_create(vm, frame, args, operation == NATIVE_V3_WINDOW_CREATE);
     case NATIVE_WINDOW_CLOSE: {
         failure = graphics_close(graphics);
         const char *close_input = input_window_closed(vm->input);
@@ -2869,14 +2913,14 @@ static bool native_window(Vm *vm, const Frame *frame, NativeId operation, const 
         }
         break;
     }
-    case NATIVE_WINDOW_SET_VIEWPORT: case NATIVE_WINDOW_RESIZE:
+    case NATIVE_WINDOW_SET_VIEWPORT: case NATIVE_V3_WINDOW_SET_VIEWPORT: case NATIVE_WINDOW_RESIZE:
     case NATIVE_WINDOW_SET_MINIMUM_SIZE: case NATIVE_WINDOW_SET_MAXIMUM_SIZE: {
         int width, height;
         if (!nonnegative_int_pair(args, &width, &height)) {
             return runtime_error(vm, frame, "window dimensions exceed the supported range");
         }
-        if (operation == NATIVE_WINDOW_SET_VIEWPORT) {
-            ViewportMode mode = args[2].bound ? (ViewportMode)args[2].value.as.enumeration.integer : VIEWPORT_FIT;
+        if (operation == NATIVE_WINDOW_SET_VIEWPORT || operation == NATIVE_V3_WINDOW_SET_VIEWPORT) {
+            ViewportMode mode = window_scale(&args[2], operation == NATIVE_V3_WINDOW_SET_VIEWPORT);
             failure = graphics_set_viewport(graphics, width, height, mode);
             if (!failure && args[3].bound &&
                 !graphics_set_viewport_filter(graphics, (ViewportFilter)args[3].value.as.enumeration.integer)) {
@@ -5865,7 +5909,7 @@ static bool tween_host_alive(void *context, Value target)
 static bool tween_host_read(void *context, const TweenSpec *track, Value *result)
 {
     TweenVm *runtime = context;
-    if (!index_value(runtime->vm, &runtime->caller, track->target, track->key, result)) {
+    if (!index_value(runtime->vm, &runtime->caller, track->target, track->key, NULL, result)) {
         return false;
     }
     if (!tween_values_compatible(*result, track->to)) {
@@ -5999,7 +6043,7 @@ static bool native_tween_leaf(Vm *vm, const Frame *frame, NativeId operation, co
         if (spec.target.kind != VALUE_ARRAY && spec.target.kind != VALUE_DICT) {
             return tween_failure(vm, frame, operation, "tween property target must be a dictionary, record or array");
         }
-        if (!index_value(vm, frame, spec.target, spec.key, &spec.from)) {
+        if (!index_value(vm, frame, spec.target, spec.key, NULL, &spec.from)) {
             return false;
         }
     } else if (operation == NATIVE_TWEEN_CALLBACK) {
@@ -9802,7 +9846,7 @@ static bool native_web(Vm *vm, const Frame *frame, NativeId operation, const Slo
 }
 
 static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const Slot *args,
-                                 Value *result, bool awaited, RandomState *generator)
+                                 Value *result, bool awaited, const Value *receiver)
 {
     Span span = active_span(frame);
     if (id >= NATIVE_MATH_DIV && id <= NATIVE_MATH_ATAN2) {
@@ -9827,7 +9871,25 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return true;
     }
     if (id >= NATIVE_RANDOM_SEED && id <= NATIVE_RANDOM_CREATE) {
-        return native_random(vm, frame, id, args, generator ? generator : &vm->random, result);
+        RandomState *generator = receiver ? heap_generator(&vm->heap, receiver->as.object.handle) : &vm->random;
+        return generator ? native_random(vm, frame, id, args, generator, result) :
+                           runtime_error(vm, frame, "random generator was destroyed");
+    }
+    if (id >= NATIVE_DICT_KEYS && id <= NATIVE_DICT_CONTAINS) {
+        if (!receiver) {
+            return runtime_error(vm, frame, "dictionary methods require a receiver");
+        }
+        if (id == NATIVE_DICT_CONTAINS) {
+            bool present;
+            if (!check_heap(vm, frame, span, heap_dict_contains(&vm->heap, *receiver, args[0].value, &present))) {
+                return false;
+            }
+            *result = value_bool(present);
+            return true;
+        }
+        AllocationSite site = {&frame->fn->module->source, span};
+        return check_heap(vm, frame, span, heap_dict_entries(&vm->heap, *receiver, id == NATIVE_DICT_KEYS,
+                                                           frame->id, site, result));
     }
     if (id >= NATIVE_NOISE_PERLIN && id <= NATIVE_NOISE_FRACTAL) {
         double x = args[0].value.as.decimal, y = args[1].value.as.decimal;
@@ -9888,7 +9950,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_SYSTEM_OPEN_FILE && id <= NATIVE_SYSTEM_CONFIRM) {
         return native_dialog(vm, frame, id, args, awaited);
     }
-    if (id >= NATIVE_WINDOW_CREATE && id <= NATIVE_WINDOW_SET_FILTER) {
+    if ((id >= NATIVE_WINDOW_CREATE && id <= NATIVE_WINDOW_SET_FILTER) ||
+        id == NATIVE_V3_WINDOW_CREATE || id == NATIVE_V3_WINDOW_SET_VIEWPORT) {
         return native_window(vm, frame, id, args, result);
     }
     if (id >= NATIVE_MONITOR_COUNT && id <= NATIVE_MONITOR_EVENTS) {
@@ -10073,11 +10136,24 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
             return !failure || runtime_error(vm, frame, failure);
         }
         return runtime_error(vm, frame, "count requires a collection or string");
-    case NATIVE_GET: return index_value(vm, frame, args[0].value, args[1].value, result);
+    case NATIVE_GET:
+        return index_value(vm, frame, args[0].value, args[1].value,
+                           args[2].bound ? &args[2].value : NULL, result);
     case NATIVE_SET: return set_index(vm, frame, args[0].value, args[1].value, args[2].value);
-    case NATIVE_ADD:
-        return check_heap(vm, frame, span, heap_array_add(&vm->heap, args[0].value, args[1].value,
-                                                         !args[2].bound || args[2].value.as.boolean));
+    case NATIVE_ADD: {
+        if (args[0].value.kind == VALUE_DICT) {
+            return set_index(vm, frame, args[0].value, args[1].value, args[2].value);
+        }
+        bool adopt = !args[2].bound || args[2].value.as.boolean;
+        size_t position;
+        if (!args[3].bound) {
+            return check_heap(vm, frame, span, heap_array_add(&vm->heap, args[0].value, args[1].value, adopt));
+        }
+        if (!array_index(args[3].value, &position)) {
+            return runtime_error(vm, frame, "array index must be a nonnegative exact integer");
+        }
+        return check_heap(vm, frame, span, heap_array_insert(&vm->heap, args[0].value, position, args[1].value, adopt));
+    }
     case NATIVE_REMOVE: return native_remove(vm, frame, args, result);
     case NATIVE_CLEAR:
         return check_heap(vm, frame, span, heap_clear(&vm->heap, args[0].value));
@@ -10163,9 +10239,31 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     }
 }
 
+static const Native *add_signature(Vm *vm, const Frame *caller, CallSite site, const Value *captured)
+{
+    Value collection = {0};
+    uint32_t positional = 0;
+    Text receiver = natives[NATIVE_ADD].parameters[0].name;
+    for (uint32_t i = 0; i < site.count; ++i) {
+        CallArgument arg = site.arguments[i];
+        bool first = !arg.name.length && positional++ == 0;
+        if (first || text_equal(arg.name, receiver)) {
+            collection = captured ? captured[i] : read_value(vm, caller, arg.reg);
+        }
+    }
+    if (collection.kind == VALUE_DICT) {
+        return &native_dict_add;
+    }
+    if (positional > 3) {
+        runtime_error(vm, caller, "array insertion requires a named index argument");
+        return NULL;
+    }
+    return &natives[NATIVE_ADD];
+}
+
 static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
                            CallSite site, uint32_t destination, const Value *captured, bool awaited,
-                           RandomState *generator)
+                           const Value *receiver)
 {
     if (vm->options->crash_report) {
         crash_report_context(&caller->fn->module->source, active_span(caller), caller->fn->name,
@@ -10177,7 +10275,10 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
             return false;
         }
     } else {
-        const Native *native = &natives[native_id];
+        const Native *native = native_id == NATIVE_ADD ? add_signature(vm, caller, site, captured) : &natives[native_id];
+        if (!native) {
+            return false;
+        }
         Slot local[16];
         Slot *args = native->parameter_count <= sizeof local / sizeof *local ?
             memset(local, 0, native->parameter_count * sizeof *local) :
@@ -10193,7 +10294,7 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         if (ok) {
             // A factory call uses the caller's destination and the normal script return path.
             ok = instantiate ? tilemap_instantiate(vm, *caller, args, destination) :
-                execute_fixed_native(vm, caller, (NativeId)native_id, args, &result, awaited, generator);
+                execute_fixed_native(vm, caller, (NativeId)native_id, args, &result, awaited, receiver);
         }
         for (uint32_t i = 0; i < native->parameter_count; ++i) {
             value_release(args[i].value);
@@ -10219,15 +10320,15 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
 
 static bool execute_native(Vm *vm, const Frame *caller, uint32_t native_id,
                            CallSite site, uint32_t destination, const Value *captured, bool awaited,
-                           RandomState *generator)
+                           const Value *receiver)
 {
     Profiler *profile = vm->options->profile;
     if (!profile) {
-        return execute_native_body(vm, caller, native_id, site, destination, captured, awaited, generator);
+        return execute_native_body(vm, caller, native_id, site, destination, captured, awaited, receiver);
     }
     uint64_t begin = 0;
     bool timed = profiler_cpu(profile, &begin);
-    bool ok = execute_native_body(vm, caller, native_id, site, destination, captured, awaited, generator);
+    bool ok = execute_native_body(vm, caller, native_id, site, destination, captured, awaited, receiver);
     profiler_native(profile, native_id, begin, timed);
     return ok;
 }
@@ -10280,14 +10381,12 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
         return native_result(vm, native,
                              execute_native(vm, &caller, native, site, destination, captured, awaited, NULL));
     }
-    if (value.kind == VALUE_RANDOM_METHOD) {
-        RandomState *state = heap_generator(&vm->heap, value.as.random_method.handle);
-        if (!state) {
-            return runtime_error(vm, &caller, "random generator was destroyed");
-        }
-        NativeId native = (NativeId)value.as.random_method.native;
+    if (value.kind == VALUE_OBJECT_METHOD) {
+        BoundObjectMethod method = value.as.object_method;
+        Value receiver = {method.receiver, {.object = {.handle = method.handle}}};
+        NativeId native = (NativeId)method.native;
         return native_result(vm, native,
-                             execute_native(vm, &caller, native, site, destination, captured, awaited, state));
+                             execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver));
     }
     if (value.kind == VALUE_SIGNAL_METHOD) {
         return invoke_signal(vm, caller, value.as.signal_method, site, destination, captured);
@@ -11119,7 +11218,14 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
             break;
         case OP_INDEX:
             if (!index_value(vm, frame, read_value(vm, frame, ins.b), read_value(vm, frame, ins.c),
-                             &result)) {
+                             NULL, &result)) {
+                return false;
+            }
+            write_value(vm, frame, ins.a, result);
+            value_release(result);
+            break;
+        case OP_METHOD:
+            if (!method_value(vm, frame, read_value(vm, frame, ins.b), read_value(vm, frame, ins.c), &result)) {
                 return false;
             }
             write_value(vm, frame, ins.a, result);

@@ -528,8 +528,8 @@ int main(int argc, char **argv)
     OK(graphics_set_size_limit(graphics, false, 64, 64));
     OK(graphics_set_size_limit(graphics, true, 512, 512));
     OK(graphics_resize(graphics, 180, 128));
-    CHECK(graphics_set_viewport(graphics, 0, 32, VIEWPORT_COVER));
-    OK(graphics_set_viewport(graphics, 35, 8, VIEWPORT_COVER));
+    CHECK(graphics_set_viewport(graphics, 0, 32, VIEWPORT_FILL));
+    OK(graphics_set_viewport(graphics, 35, 8, VIEWPORT_FILL));
     OK(graphics_set_fps_cap(graphics, 60));
     CHECK(graphics_frame_interval(graphics) == UINT64_C(16666667));
     CHECK(graphics_set_fps_cap(graphics, 1001));

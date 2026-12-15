@@ -81,16 +81,15 @@ their pixel data. Linear filtering clamps within the selected source region.
 
 The five viewport scaling choices are `window.scale.FIT` (uniform scale with
 the full surface visible), `window.scale.STRETCH` (independent axis scales),
-`window.scale.PIXEL_PERFECT` (largest whole-number scale that fits),
+`window.scale.PIXEL_PERFECT` (largest fitting whole-number scale, at least 1×),
 `window.scale.NONE` (one drawable pixel per logical pixel), and
-`window.scale.COVER` (uniform scale with the window filled).
-`PIXEL_PERFECT` uses fractional fit if either drawable dimension is smaller
-than the logical surface. `NONE` and `COVER` can crop edges.
+`window.scale.FILL` (uniform scale with the window filled).
+`PIXEL_PERFECT` crops the logical surface when the window is too small for
+1×. `NONE` and `FILL` can also crop edges. `COVER` is an older spelling of `FILL`.
 
 Choose `window.filter.NEAREST` or `window.filter.LINEAR` with any scale.
-When creating a window, omitting the filter selects nearest for
-`PIXEL_PERFECT` and `NONE`, or linear for the other scales. The filter stays
-selected when the viewport or window size changes until a call explicitly
+When creating a window, omitting the filter selects nearest for any scale.
+The filter stays selected when the viewport or window size changes until a call explicitly
 sets another filter. The filter affects how the logical surface is presented.
 Pointer conversion, viewport bounds and sprite filters use their own settings.
 
@@ -206,7 +205,9 @@ provides an SDL GPU device. Canvases survive window closure.
 
 `canvas.to_image(canvas) -> image` synchronizes queued drawing and returns an
 owned straight RGBA snapshot. `system.screenshot() -> image` captures the
-logical window surface at the point of the call. `system.notify(until_focused =
+logical window surface at the point of the call. Pass the result to
+`image.save(snapshot, "screenshot.png")` to save a PNG, then free the snapshot.
+`system.notify(until_focused =
 false) -> void` requests attention for the native window and reports any
 unsupported window-system operation as a runtime error.
 
@@ -1818,9 +1819,10 @@ Core functions are available without an import.
 | `print(values...) -> void` | Writes positional values separated by spaces, followed by a newline. Accepts zero or more values. |
 | `assert(condition : bool, message : string) -> void` | Raises a runtime error when the condition is false. The message is optional and defaults to `"assertion failed"`. |
 | `count(value) -> number` | Returns the number of collection entries or string code points. |
-| `get(collection, index)` | Looks up a collection entry or one string code point. Managed entries are borrowed. |
+| `get(collection, index, fallback)` | Looks up a collection entry or one string code point. Managed entries are borrowed. An optional fallback is returned for an absent dictionary key or a nonnegative exact integer index beyond an array or string's end. A present `nil` entry returns `nil`. |
 | `set(collection, index, value) -> void` | Sets an array element or a dictionary entry. An owned allocation replaced by the write is freed. |
-| `add(collection : array, value, adopt : bool) -> void` | Appends a value. Adoption defaults to true. |
+| `add(collection : array, value, adopt : bool, index = i) -> void` | Appends by default. The optional index must be named and allows insertion from zero through the current length. Adoption defaults to true. |
+| `add(collection : dict, key, value) -> void` | Sets the entry using the same rules as `set` and indexed or dot assignment. |
 | `remove(collection : array, index)` | Removes at an index or removes a managed object by identity. Ownership of a removed owned entry transfers to the caller. |
 | `remove(collection : array, value = target)` | Removes a matching value. Returns nil when no match exists. |
 | `remove(dictionary, key)` | Removes a dictionary entry by key. Returns nil if the key is absent. |
@@ -1835,6 +1837,7 @@ Core functions are available without an import.
 ```blit
 assert(2 + 2 == 4)
 assert(true, message = "expected the flag to be set")
+assert(get("Blit", 4, "?") == "?")
 print("score", 10)
 ```
 
@@ -1865,6 +1868,11 @@ An ellipsis marks a shortened preview.
 When removing by value or identity, Blit first checks the current element of active iterators on that array, starting with the most recently opened iterator. If none matches, it removes the first matching entry in array order.
 
 A shallow copy creates an independent outer collection and borrows nested collections. A deep copy creates a copy of every owned descendant. Borrowed references inside the copied ownership tree are redirected to the corresponding copies, preserving aliases and cycles. External borrows remain references to their original allocations. Copying a collection that contains a stale reference raises an error.
+
+Dictionary `keys()` and `values()` return owned arrays in storage order.
+`values()` borrows managed entries. Dictionary `contains(key)` checks presence
+even when the stored value is `nil`. These methods are available in direct
+dot calls when the dictionary has no field with that method's name.
 
 Numeric conversion targets are `number`, `byte`, `short`, `int` and `float`. They accept numeric values, booleans as 0 or 1, enum member integers and strings holding a complete optional-sign numeric literal. The target’s range and precision checks apply. `bool` accepts booleans, the numeric values 0 and 1, or the exact strings `"true"` and `"false"`. `string` formats scalar values as displayed by `print`, including an enum value’s integer.
 

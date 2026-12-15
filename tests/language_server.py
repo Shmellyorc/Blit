@@ -305,7 +305,7 @@ fn spare.at_position() -> spare return spare() end
     unfinished = own + "fn demo()\n    model : model\n    model.\nend\n"
     replace(unfinished, version + 9)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 4, "model.", True))
-    assert {item["label"] for item in choices} == {"position"}, choices
+    assert {item["label"] for item in choices} == {"position", "keys", "values", "contains"}, choices
 
     options = """import blit
 import window as screen
@@ -321,7 +321,7 @@ screen.create(640, 480, scale = scale)
     unfinished = options + "screen.scale.\n"
     replace(unfinished, version + 11)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, "screen.scale.", True))
-    assert {item["label"] for item in choices} == {"FIT", "STRETCH", "PIXEL_PERFECT", "NONE", "COVER"}, choices
+    assert {item["label"] for item in choices} == {"FIT", "STRETCH", "PIXEL_PERFECT", "NONE", "FILL"}, choices
     unfinished = options + "image.format.\n"
     replace(unfinished, version + 12)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, "image.format.", True))
@@ -811,6 +811,15 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     replace(unfinished, version + 105)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 7, "runtime.st", True))
     assert [item["label"] for item in choices] == ["stats"], choices
+
+    collections = ('items := [1, 3]\nadd(items, 2, index = 1)\n'
+                   'data := {}\nadd(data, "checkpoint", nil)\nassert(data.contains("checkpoint"))\n')
+    assert replace(collections, version + 106) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, collections, 1, "index ="))
+    assert "index : number" in hints["signatures"][0]["label"], hints
+    assert "collection : dict, key : any" in hints["signatures"][1]["label"], hints
+    hover = client.query("textDocument/hover", choose(source_uri, collections, 4, "contains"))
+    assert "fn contains(key : any) -> bool" in hover["contents"]["value"], hover
 
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []

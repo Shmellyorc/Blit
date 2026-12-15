@@ -8,10 +8,19 @@ assert(profile["power"] == 15)
 add(profile.inventory, "coin")
 assert(profile.inventory[0] == "coin")
 assert(profile.missing == nil)
+assert(get(profile, "missing", 100) == 100)
 profile.optional = nil
+assert(get(profile, "optional", 100) == nil)
 profile.optional = "set later"
 set(profile, "extra", true)
 assert(get(profile, "extra") and count(profile) == 5)
+add(profile, "extra", false)
+assert(not profile.extra)
+fn put(store : fn, collection : any, key : string, value : any)
+    store(collection, key, value)
+end
+put(add, profile, "extra", true)
+assert(profile.extra)
 
 child := { label := "child" }
 profile.child = child
@@ -56,7 +65,70 @@ free(mixed)
 numeric : dict[int, string] = {}
 numeric[123] = "number key"
 assert(numeric[123] == "number key")
+assert(get(numeric, 124, fallback = "absent") == "absent")
 free(numeric)
+
+fn inspect_fields(data : any)
+    assert(data.contains("unset") and not data.contains("absent"))
+    keys := data.keys()
+    values := data.values()
+    assert(count(keys) == 2 and keys[0] == "unset" and keys[1] == "owned")
+    assert(count(values) == 2 and values[0] == nil and values[1] == data.owned)
+    free(keys)
+    free(values)
+    assert(data.owned[0] == 17)
+    assert(data.keys == nil and data["values"] == nil)
+end
+
+fn shadowed(data : any)
+    assert(data.keys() == 21 and data["keys"]() == 21)
+    assert(data.values == nil and data.contains == true)
+    try
+        data.values()
+        assert(false, "nil field must shadow the method")
+    catch message
+        assert(message == "expected fn, got nil")
+    end
+    try
+        data.contains("contains")
+        assert(false, "non-callable field must shadow the method")
+    catch message
+        assert(message == "expected fn, got bool")
+    end
+end
+
+fn answer() -> number return 21 end
+
+named := dict { keys : fn = answer, values := nil, contains := true }
+with_data := dict { unset := nil, owned : array[number] = [17] }
+fields := { unset := nil, owned : array[number] = [17] }
+inspect_fields(fields)
+free(fields)
+fields = { keys := answer, values := nil, contains := true }
+assert(fields.keys() == 21)
+shadowed(fields)
+free(fields)
+
+record := named()
+assert(record.keys() == 21)
+shadowed(record)
+free(record)
+
+record_data := with_data()
+record_keys := record_data.keys()
+assert(count(record_keys) == 2 and record_keys[0] == "unset" and record_data.contains("unset"))
+free(record_keys)
+free(record_data)
+
+typed : dict[int, string] = {}
+typed[42] = "typed key"
+typed_keys := typed.keys()
+typed_values := typed.values()
+assert(typed.contains(42) and not typed.contains(7))
+assert(type(typed_keys) == "array[int]" and typed_keys[0] == 42 and typed_values[0] == "typed key")
+free(typed_keys)
+free(typed_values)
+free(typed)
 
 cross := []
 nested := { outer := cross }

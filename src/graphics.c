@@ -249,7 +249,7 @@ bool graphics_open(Graphics **slot, const WindowConfig *config, char *error, siz
         return false;
     }
     if (config->width <= 0 || config->height <= 0 || !valid_screen(config->logical_width, config->logical_height) ||
-        (unsigned)config->mode >= VIEWPORT_MODE_COUNT ||
+        (unsigned)config->mode > VIEWPORT_V3_PIXEL_PERFECT ||
         (config->has_filter && (unsigned)config->filter >= VIEWPORT_FILTER_COUNT) || !config->title) {
         snprintf(error, capacity, "invalid window size, logical viewport, mode, filter, or title");
         return false;
@@ -301,9 +301,7 @@ bool graphics_open(Graphics **slot, const WindowConfig *config, char *error, siz
     graphics->screen.width = config->logical_width;
     graphics->screen.height = config->logical_height;
     graphics->mode = config->mode;
-    bool nearest_default = config->mode == VIEWPORT_PIXEL_PERFECT || config->mode == VIEWPORT_NONE;
-    ViewportFilter default_filter = nearest_default ? VIEWPORT_FILTER_NEAREST : VIEWPORT_FILTER_LINEAR;
-    graphics->viewport_filter = config->has_filter ? config->filter : default_filter;
+    graphics->viewport_filter = config->has_filter ? config->filter : VIEWPORT_FILTER_NEAREST;
     graphics->display = SDL_GetDisplayForWindow(window);
     graphics->defer_close = false;
     graphics->letterbox = rgba(UINT32_C(0x000000ff));
@@ -1520,7 +1518,7 @@ const char *graphics_set_viewport(Graphics *graphics, int width, int height, Vie
     if (!graphics_is_open(graphics)) {
         return no_window;
     }
-    if (!valid_screen(width, height) || (unsigned)mode >= VIEWPORT_MODE_COUNT) {
+    if (!valid_screen(width, height) || (unsigned)mode > VIEWPORT_V3_PIXEL_PERFECT) {
         return "invalid logical viewport size or mode";
     }
     const char *failure = resize_surface(graphics, &graphics->screen, width, height);

@@ -69,7 +69,7 @@ void string_builder_destroy(StringBuilder *builder)
     *builder = (StringBuilder){0};
 }
 
-const char *string_index(Value value, Value index, Value *result, bool *allocation_failed)
+const char *string_index(Value value, Value index, const Value *fallback, Value *result, bool *allocation_failed)
 {
     *allocation_failed = false;
     if (value_type(value) != TYPE_STRING) {
@@ -102,7 +102,12 @@ const char *string_index(Value value, Value index, Value *result, bool *allocati
         --position;
         offset += width;
     }
-    return "string index out of bounds";
+    if (!fallback) {
+        return "string index out of bounds";
+    }
+    *result = *fallback;
+    value_retain(*result);
+    return NULL;
 }
 
 const char *string_count(Value value, Value *result)

@@ -22,6 +22,7 @@ typedef enum {
     HEAP_UNCOPYABLE_PARTICLE_EMITTER, HEAP_UNCOPYABLE_UI, HEAP_UI_CHILDREN, HEAP_UI_TREE, HEAP_DUPLICATE_KEY,
     HEAP_UNCOPYABLE_TILE_COLLISION,
     HEAP_UNCOPYABLE_TILE_WORLD, HEAP_UNCOPYABLE_ROOM_STREAM, HEAP_UNCOPYABLE_TILE_ROOM,
+    HEAP_UNKNOWN_FIELD,
 } HeapStatus;
 
 typedef struct {
@@ -245,6 +246,7 @@ HeapStatus heap_array_get(Heap *heap, Value array, size_t index, Value *result);
 HeapStatus heap_array_find(Heap *heap, Value array, Value target, bool prefer_current, size_t *index);
 HeapStatus heap_array_reserve(Heap *heap, Value array, size_t capacity);
 HeapStatus heap_array_add(Heap *heap, Value array, Value value, bool adopt);
+HeapStatus heap_array_insert(Heap *heap, Value array, size_t index, Value value, bool adopt);
 HeapStatus heap_array_set(Heap *heap, Value array, size_t index, Value value);
 HeapStatus heap_array_swap(Heap *heap, Value array, size_t first, size_t second);
 HeapStatus heap_array_remove(Heap *heap, Value array, size_t index, uint64_t frame, Value *result);
@@ -259,6 +261,9 @@ HeapStatus heap_record_set(Heap *heap, Value record, size_t offset, Value value)
 HeapStatus heap_record_restore(Heap *heap, Value record, size_t offset, Value value, bool adopt);
 HeapStatus heap_dict_reserve(Heap *heap, Value dict, size_t capacity);
 HeapStatus heap_dict_get(Heap *heap, Value dict, Value key, Value *result);
+HeapStatus heap_dict_get_or(Heap *heap, Value dict, Value key, const Value *fallback, Value *result);
+HeapStatus heap_dict_contains(Heap *heap, Value dict, Value key, bool *present);
+HeapStatus heap_dict_entries(Heap *heap, Value dict, bool keys, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_dict_set(Heap *heap, Value dict, Value key, Value value, Type field_type);
 HeapStatus heap_dict_insert(Heap *heap, Value dict, Value key, Value value, Type field_type, bool adopt);
 HeapStatus heap_dict_remove(Heap *heap, Value dict, Value key, uint64_t frame, Value *result);

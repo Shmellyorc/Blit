@@ -47,6 +47,7 @@ static const ParameterInfo count_parameters[] = {
 static const ParameterInfo get_parameters[] = {
     {.name = TEXT("collection"), .type = TYPE_ANY},
     {.name = TEXT("index"), .type = TYPE_ANY},
+    {.name = TEXT("fallback"), .type = TYPE_ANY},
 };
 
 static const ParameterInfo set_parameters[] = {
@@ -55,11 +56,24 @@ static const ParameterInfo set_parameters[] = {
     {.name = TEXT("value"), .type = TYPE_ANY},
 };
 
+static const ParameterInfo dict_contains_parameters[] = {
+    {.name = TEXT("key"), .type = TYPE_ANY},
+};
+
 static const ParameterInfo add_parameters[] = {
     {.name = TEXT("collection"), .type = TYPE_ARRAY},
     {.name = TEXT("value"), .type = TYPE_ANY},
     {.name = TEXT("adopt"), .type = TYPE_BOOL},
+    {.name = TEXT("index"), .type = TYPE_NUMBER},
 };
+
+static const ParameterInfo dict_add_parameters[] = {
+    {.name = TEXT("collection"), .type = TYPE_DICT},
+    {.name = TEXT("key"), .type = TYPE_ANY},
+    {.name = TEXT("value"), .type = TYPE_ANY},
+};
+
+const Native native_dict_add = {TEXT("add"), dict_add_parameters, 3, 3, TYPE_VOID};
 
 static const ParameterInfo remove_parameters[] = {
     {.name = TEXT("collection"), .type = TYPE_ANY},
@@ -1370,9 +1384,9 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_PRINT] = {TEXT("print"), NULL, 0, NO_INDEX, TYPE_VOID},
     [NATIVE_ASSERT] = {TEXT("assert"), assert_parameters, 1, 2, TYPE_VOID},
     [NATIVE_VALUE_COUNT] = {TEXT("count"), count_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_GET] = {TEXT("get"), get_parameters, 2, 2, TYPE_ANY},
+    [NATIVE_GET] = {TEXT("get"), get_parameters, 2, 3, TYPE_ANY},
     [NATIVE_SET] = {TEXT("set"), set_parameters, 3, 3, TYPE_VOID},
-    [NATIVE_ADD] = {TEXT("add"), add_parameters, 2, 3, TYPE_VOID},
+    [NATIVE_ADD] = {TEXT("add"), add_parameters, 2, 4, TYPE_VOID},
     [NATIVE_REMOVE] = {TEXT("remove"), remove_parameters, 1, 3, TYPE_ANY},
     [NATIVE_CLEAR] = {TEXT("clear"), collection_parameters, 1, 1, TYPE_VOID},
     [NATIVE_FREE] = {TEXT("free"), collection_parameters, 1, 1, TYPE_VOID},
@@ -1517,6 +1531,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_SYSTEM_MESSAGE] = {TEXT("message"), message_dialog_parameters, 1, 2, TYPE_ANY},
     [NATIVE_SYSTEM_CONFIRM] = {TEXT("confirm"), message_dialog_parameters, 1, 2, TYPE_ANY},
     [NATIVE_WINDOW_CREATE] = {TEXT("create"), window_create_parameters, 2, 11, TYPE_VOID},
+    [NATIVE_V3_WINDOW_CREATE] = {TEXT("create"), window_create_parameters, 2, 11, TYPE_VOID},
     [NATIVE_WINDOW_CLOSE] = {TEXT("close"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_WINDOW_IS_OPEN] = {TEXT("is_open"), NULL, 0, 0, TYPE_BOOL},
     [NATIVE_WINDOW_POLL] = {TEXT("poll"), NULL, 0, 0, TYPE_BOOL},
@@ -1526,6 +1541,10 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_WINDOW_LOGICAL_SIZE] = {TEXT("logical_size"), NULL, 0, 0, TYPE_VEC2},
     [NATIVE_WINDOW_VIEWPORT] = {TEXT("viewport"), NULL, 0, 0, TYPE_RECT},
     [NATIVE_WINDOW_SET_VIEWPORT] = {TEXT("set_viewport"), window_viewport_parameters, 2, 4, TYPE_VOID},
+    [NATIVE_V3_WINDOW_SET_VIEWPORT] = {TEXT("set_viewport"), window_viewport_parameters, 2, 4, TYPE_VOID},
+    [NATIVE_DICT_KEYS] = {TEXT("keys"), NULL, 0, 0, TYPE_ARRAY},
+    [NATIVE_DICT_VALUES] = {TEXT("values"), NULL, 0, 0, TYPE_ARRAY},
+    [NATIVE_DICT_CONTAINS] = {TEXT("contains"), dict_contains_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_WINDOW_TO_LOGICAL] = {TEXT("to_logical"), window_position_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_WINDOW_TO_PIXELS] = {TEXT("to_pixels"), window_position_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_WINDOW_CONTAINS] = {TEXT("contains"), window_position_parameters, 1, 1, TYPE_BOOL},
@@ -2157,7 +2176,7 @@ const NativeEnum *native_enums(size_t *count)
     static const Text scales[VIEWPORT_MODE_COUNT] = {
         [VIEWPORT_FIT] = TEXT("FIT"), [VIEWPORT_STRETCH] = TEXT("STRETCH"),
         [VIEWPORT_PIXEL_PERFECT] = TEXT("PIXEL_PERFECT"), [VIEWPORT_NONE] = TEXT("NONE"),
-        [VIEWPORT_COVER] = TEXT("COVER"),
+        [VIEWPORT_FILL] = TEXT("FILL"),
     };
     static const Text image_formats[IMAGE_FORMAT_COUNT] = {
         [IMAGE_PNG] = TEXT("PNG"), [IMAGE_JPEG] = TEXT("JPEG"),
@@ -2472,6 +2491,9 @@ Type native_constant(const NativeLibrary *library, Text group, Text name, Value 
     if (!enumeration) {
         return TYPE_INFER;
     }
+    if (enumeration->type == TYPE_WINDOW_SCALE && text_equal(name, text_from_cstr("COVER"))) {
+        name = enumeration->names[VIEWPORT_FILL];
+    }
     for (size_t i = 0; i < enumeration->count; ++i) {
         if (text_equal(enumeration->names[i], name)) {
             *result = (Value){VALUE_ENUM, {.enumeration = {enumeration->type, (int64_t)i}}};
@@ -2524,6 +2546,12 @@ bool native_signal_method(Text name, SignalMethod *result)
 NativeMember native_member_at(Type type, size_t index)
 {
     switch (type_base(type)) {
+    case TYPE_DICT:
+        if (index <= NATIVE_DICT_CONTAINS - NATIVE_DICT_KEYS) {
+            const Native *method = &natives[NATIVE_DICT_KEYS + index];
+            return (NativeMember){method->name, TYPE_FN, method->result};
+        }
+        return (NativeMember){0};
     case TYPE_DATE: return (NativeMember){.name = date_component_name(index), .type = TYPE_NUMBER};
     case TYPE_TIMER:
         return index < sizeof timer_members / sizeof *timer_members ? timer_members[index] : (NativeMember){0};
@@ -2542,4 +2570,16 @@ NativeMember native_member_at(Type type, size_t index)
         return (NativeMember){0};
     default: return game_member_at(type_base(type), index);
     }
+}
+
+NativeId native_method(Type receiver, Text name)
+{
+    if (type_base(receiver) == TYPE_DICT || receiver == TYPE_ANY) {
+        for (NativeId id = NATIVE_DICT_KEYS; id <= NATIVE_DICT_CONTAINS; ++id) {
+            if (text_equal(natives[id].name, name)) {
+                return id;
+            }
+        }
+    }
+    return NATIVE_COUNT;
 }

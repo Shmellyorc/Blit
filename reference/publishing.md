@@ -27,7 +27,9 @@ accepts `--virtual-time`, `--debug-memory`, `--diagnostics=json`, and
 
 Images contain indexed bytecode and VM metadata in little-endian encoding. The
 loader checks the format version, engine tables, checksum, operand references and
-register dataflow. Package with a player from the same SDK release. Updates to
+register dataflow. The player reads Blit 0.2 compiled images (version 3) as
+well as version 4. The compiler writes version 4. Older players reject
+version 4. Package with a player from the same SDK release. Updates to
 the encoded tables or the meaning of a native or bytecode operand require a
 format compatibility review and version bump when incompatible. Rebuild images
 from project source when moving to an incompatible SDK. Treat images as

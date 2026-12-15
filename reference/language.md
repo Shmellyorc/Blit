@@ -196,7 +196,12 @@ free(pixels)
 
 Arrays use zero-based indexing. Their lengths grow with `add` and shrink with `remove`. A literal without a specific element type infers the common type of its elements. Empty or mixed literals infer `array[any]`. A literal in a typed binding, argument or return context uses the expected element type. Assigning or adding elements must satisfy the array’s element type. `array[byte](length)`, `array[short](length)`, `array[int](length)` and `array[float](length)` allocate zero-initialized packed numeric arrays.
 
-Arrays require explicit `free`. Inserting an unowned array normally transfers ownership to the receiving array. Existing owners and cycle prevention can make an entry borrow instead. Pass `false` as the third argument to `add` to insert an explicit borrow. An array can have one collection owner. Freeing or clearing a collection destroys its owned children and releases its borrowed entries.
+`add(items, value, index = i)` inserts before index `i` and shifts the existing
+elements. An index equal to the length appends. During iteration, additions
+before the next position are skipped and additions inside the unvisited range
+are visited. Appending is outside the current iteration.
+
+Arrays require explicit `free`. Inserting an unowned array normally transfers ownership to the receiving array. Existing owners and cycle prevention can make an entry borrow instead. Pass `adopt = false` or a third positional `false` to `add` to insert an explicit borrow. An array can have one collection owner. Freeing or clearing a collection destroys its owned children and releases its borrowed entries.
 
 Removing an owned entry returns responsibility for the detached array. Removing a borrow leaves the original owner responsible. Access by index, aliases made from another binding, and ordinary function parameters yield borrows. A function can return responsibility for an array it allocated or detached. An owning binding releases its previous array on reassignment. A replacement that depends on an array it would destroy raises an error. Uncaught errors release abandoned frame-local roots. Remaining root allocations produce source-located warnings at shutdown. Stale references and attempts to free borrowed references raise errors.
 
@@ -221,6 +226,12 @@ Dictionary literals use identifiers for their field names. Fields may be separat
 
 Ordinary literal fields retain their declared or inferred value types. A field added later to an ordinary dictionary accepts values of any type. A field explicitly declared as `any` can change type. Dictionary entries use the same allocation ownership rules as array elements. Dictionary loops use insertion order. Two bindings receive the key and value.
 
+Use `data.keys()` or `data.values()` to obtain an owned array in dictionary
+order. The values array borrows any managed entries. Use `data.contains(key)`
+to check whether the key is present, including when its value is `nil`.
+An existing field with a method's name takes precedence in a direct dot call.
+Plain dot reads and bracket access continue to look up fields.
+
 ### Named dictionaries
 
 ```blit
@@ -236,6 +247,9 @@ free(second)
 ```
 
 Declare named dictionaries at module scope. Each declaration defines a distinct type with fixed fields and field types. Construction evaluates supplied field expressions in their written order and evaluates omitted defaults in declaration order in the defining module. Every invocation independently evaluates its defaults. The resulting dictionary owns eligible allocations stored in its fields. A typed array can constrain its entries to one named dictionary type.
+
+Reading an unknown field raises an error. Use `get(record, key, fallback)` to
+supply a value for an absent field.
 
 Arrays of named dictionaries containing fixed-size scalar fields store owned record fields in contiguous rows. Access by index or iteration borrows the record. Insertion moves owned fields into a row while retaining the record’s identity. A borrowed entry continues to refer to the original record. An array can grow or shift rows without changing which live record a borrow refers to. Removing an owned packed entry detaches the record into independent storage and returns ownership. Replacing or freeing an owned entry invalidates aliases to it.
 

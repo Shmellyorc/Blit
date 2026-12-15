@@ -163,7 +163,7 @@ static void record_shape(void)
     Value unknown = value_string(text_from_cstr("unknown"));
     REQUIRE(heap_dict_set(&heap, first, score, value_integer(256), TYPE_ANY) == HEAP_ELEMENT_TYPE);
     REQUIRE(heap_dict_set(&heap, first, unknown, value_integer(1), TYPE_ANY) == HEAP_FIXED_FIELDS);
-    REQUIRE(heap_dict_get(&heap, first, unknown, &converted) == HEAP_FIXED_FIELDS);
+    REQUIRE(heap_dict_get(&heap, first, unknown, &converted) == HEAP_UNKNOWN_FIELD);
     REQUIRE(heap_dict_remove(&heap, first, score, 1, &converted) == HEAP_FIXED_FIELDS);
     REQUIRE(heap_clear(&heap, first) == HEAP_FIXED_FIELDS);
     OK(heap_copy(&heap, first, true, 1, (AllocationSite){0}, &copied));

@@ -277,7 +277,6 @@ static void complete_typed_members(Completion *list, const Program *program, Typ
         for (size_t i = 0; i < shape->count; ++i) {
             complete(list, shape->fields[i].name, 5, types_name(&program->types, shape->fields[i].type));
         }
-        return;
     }
     for (size_t i = 0;; ++i) {
         NativeMember member = native_member_at(type, i);
@@ -662,22 +661,11 @@ static bool complete_input_control(Completion *list, const Program *program, con
     return true;
 }
 
-static void signature_help(const Program *program, const Source *source, size_t offset, WireOutput *out)
+static void write_signature(WireOutput *out, const Program *program, Text name, Signature sig)
 {
-    CallContext call = enclosing_call(source, offset);
-    if (call.open.kind != TOK_LPAREN) {
-        wire_raw(out, "null");
-        return;
-    }
-    Span word = call_word(source, call);
-    Signature sig = call_signature(program, source, find_module(program, source->path), word);
-    if (sig.result == TYPE_INFER) {
-        wire_raw(out, "null");
-        return;
-    }
     WireOutput label = {0};
-    signature_label(&label, program, slice(source, word), sig);
-    wire_raw(out, "{\"signatures\":[{\"label\":");
+    signature_label(&label, program, name, sig);
+    wire_raw(out, "{\"label\":");
     if (label.failed) {
         out->failed = true;
     } else {
@@ -695,7 +683,33 @@ static void signature_help(const Program *program, const Source *source, size_t 
             wire_raw(out, "}");
         }
     }
-    wire_raw(out, "]}],\"activeSignature\":0");
+    wire_raw(out, "]}");
+}
+
+static void signature_help(const Program *program, const Source *source, size_t offset, WireOutput *out)
+{
+    CallContext call = enclosing_call(source, offset);
+    if (call.open.kind != TOK_LPAREN) {
+        wire_raw(out, "null");
+        return;
+    }
+    Span word = call_word(source, call);
+    Signature sig = call_signature(program, source, find_module(program, source->path), word);
+    if (sig.result == TYPE_INFER) {
+        wire_raw(out, "null");
+        return;
+    }
+    Text name = slice(source, word);
+    wire_raw(out, "{\"signatures\":[");
+    write_signature(out, program, name, sig);
+    if (sig.native == &natives[NATIVE_ADD]) {
+        const Native *dictionary = &native_dict_add;
+        Signature alternate = {dictionary->parameters, dictionary->parameter_count, dictionary->minimum_arguments,
+                               dictionary->result, dictionary};
+        wire_raw(out, ",");
+        write_signature(out, program, name, alternate);
+    }
+    wire_raw(out, "],\"activeSignature\":0");
     if (sig.count && sig.count != NO_INDEX) {
         wire_raw(out, ",\"activeParameter\":");
         wire_int(out, (int64_t)active_parameter(source, call, sig, offset));
