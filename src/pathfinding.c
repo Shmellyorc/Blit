@@ -27,6 +27,7 @@ struct PathGrid {
     size_t queue_capacity;
     size_t path_capacity;
     double heuristic_weight;
+    Vec2 origin;
     uint32_t generation;
     uint32_t width;
     uint32_t height;
@@ -69,6 +70,16 @@ Vec2 path_grid_size(const PathGrid *grid)
     return (Vec2){grid->width, grid->height};
 }
 
+Vec2 path_grid_origin(const PathGrid *grid)
+{
+    return grid->origin;
+}
+
+void path_grid_set_origin(PathGrid *grid, Vec2 origin)
+{
+    grid->origin = origin;
+}
+
 bool path_grid_contains(const PathGrid *grid, Vec2 cell)
 {
     return cell.x >= 0 && cell.y >= 0 && cell.x < grid->width && cell.y < grid->height &&
@@ -90,6 +101,16 @@ static bool is_blocked(const PathGrid *grid, uint32_t cell)
     return grid->blocked && (grid->blocked[cell / 8] & (1u << (cell % 8))) != 0;
 }
 
+static void set_blocked(PathGrid *grid, uint32_t index, bool blocked)
+{
+    uint8_t bit = (uint8_t)(1u << (index % 8));
+    if (blocked) {
+        grid->blocked[index / 8] |= bit;
+    } else {
+        grid->blocked[index / 8] &= (uint8_t)~bit;
+    }
+}
+
 const char *path_grid_block(PathGrid *grid, Vec2 cell, bool blocked)
 {
     if (!path_grid_contains(grid, cell)) {
@@ -105,13 +126,7 @@ const char *path_grid_block(PathGrid *grid, Vec2 cell, bool blocked)
             return "out of memory storing path obstacles";
         }
     }
-    uint32_t index = cell_index(grid, cell);
-    uint8_t bit = (uint8_t)(1u << (index % 8));
-    if (blocked) {
-        grid->blocked[index / 8] |= bit;
-    } else {
-        grid->blocked[index / 8] &= (uint8_t)~bit;
-    }
+    set_blocked(grid, cell_index(grid, cell), blocked);
     return NULL;
 }
 
@@ -129,12 +144,17 @@ static double cell_weight(const PathGrid *grid, uint32_t cell)
     return grid->weights && grid->weights[cell] != 0 ? grid->weights[cell] : 1;
 }
 
+bool path_weight_valid(double weight)
+{
+    return weight >= 0.000001 && weight <= 1000000;
+}
+
 const char *path_grid_set_weight(PathGrid *grid, Vec2 cell, double weight)
 {
     if (!path_grid_contains(grid, cell)) {
         return invalid_cell;
     }
-    if (!(weight >= 0.000001 && weight <= 1000000)) {
+    if (!path_weight_valid(weight)) {
         return "path terrain weight must be in 0.000001..1000000";
     }
     if (!grid->weights) {
@@ -148,6 +168,60 @@ const char *path_grid_set_weight(PathGrid *grid, Vec2 cell, double weight)
     }
     grid->weights[cell_index(grid, cell)] = weight;
     grid->heuristic_weight = fmin(grid->heuristic_weight, weight);
+    return NULL;
+}
+
+const char *path_grid_apply_terrain(PathGrid *grid, Vec2 start, size_t width, size_t height, const PathTerrain *terrain)
+{
+    if (!width || !height || !path_grid_contains(grid, start) ||
+        width > grid->width - (uint32_t)start.x || height > grid->height - (uint32_t)start.y) {
+        return "navigation terrain is outside the path grid";
+    }
+    bool needs_blocked = false, needs_weights = false;
+    double min_weight = 1;
+    for (size_t i = 0; i < width * height; ++i) {
+        if (terrain[i].weight != 0) {
+            if (!path_weight_valid(terrain[i].weight)) {
+                return "path terrain weight must be in 0.000001..1000000";
+            }
+            needs_weights |= terrain[i].weight != 1;
+            min_weight = fmin(min_weight, terrain[i].weight);
+        }
+        needs_blocked |= terrain[i].blocked;
+    }
+    size_t cells = (size_t)grid->width * grid->height;
+    uint8_t *blocked = grid->blocked;
+    double *weights = grid->weights;
+    if (!blocked && needs_blocked) {
+        blocked = calloc((cells + 7) / 8, 1);
+        if (!blocked) {
+            return "out of memory storing path obstacles";
+        }
+    }
+    if (!weights && needs_weights) {
+        weights = calloc(cells, sizeof *weights);
+        if (!weights) {
+            if (blocked != grid->blocked) {
+                free(blocked);
+            }
+            return "out of memory storing path terrain weights";
+        }
+    }
+    grid->blocked = blocked;
+    grid->weights = weights;
+    uint32_t index = cell_index(grid, start);
+    for (size_t y = 0; y < height; ++y, index += grid->width) {
+        for (size_t x = 0; x < width; ++x) {
+            PathTerrain cell = terrain[y * width + x];
+            if (blocked) {
+                set_blocked(grid, index + (uint32_t)x, cell.blocked);
+            }
+            if (weights) {
+                weights[index + x] = cell.weight;
+            }
+        }
+    }
+    grid->heuristic_weight = width * height == cells ? min_weight : fmin(grid->heuristic_weight, min_weight);
     return NULL;
 }
 

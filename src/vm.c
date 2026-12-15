@@ -38,6 +38,7 @@
 #include "tilemap.h"
 #include "tile_import.h"
 #include "tile_collision.h"
+#include "tile_navigation.h"
 #include "pathfinding.h"
 #include "particles.h"
 #include "ui.h"
@@ -5671,6 +5672,17 @@ static bool own_tilemap(Vm *vm, const Frame *frame, Tilemap *map, Value *result)
     return check_heap(vm, frame, span, status);
 }
 
+static bool own_path_grid(Vm *vm, const Frame *frame, PathGrid *grid, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_path_grid(&vm->heap, grid, frame->id, site, result);
+    if (status != HEAP_OK) {
+        path_grid_destroy(grid);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
 static bool native_tilemap_create(Vm *vm, const Frame *frame, const Slot *args, Value *result)
 {
     TilemapProjection projection = args[4].bound ? (TilemapProjection)args[4].value.as.enumeration.integer : TILEMAP_ORTHOGONAL;
@@ -6236,6 +6248,18 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
         Value cell = args[1].bound ? args[1].value : (Value){.kind = VALUE_NIL};
         return tilemap_failure(vm, frame, operation, tile_collision_update(&io, args[0].value, cell));
     }
+    if (operation == NATIVE_TILEMAP_UPDATE_NAVIGATION) {
+        Span span = active_span(frame);
+        PathGrid *grid;
+        Tilemap *map;
+        if (!check_heap(vm, frame, span, heap_get_path_grid(&vm->heap, args[0].value, &grid)) ||
+            !check_heap(vm, frame, span, heap_get_tilemap(&vm->heap, args[1].value, &map))) {
+            return false;
+        }
+        TileImport io = {.heap = &vm->heap, .frame = frame->id, .site = {&frame->fn->module->source, span}};
+        Value region = args[3].bound ? args[3].value : (Value){.kind = VALUE_NIL};
+        return tilemap_failure(vm, frame, operation, tile_navigation_update(&io, grid, map, args[2].value, region));
+    }
     if (operation == NATIVE_TILEMAP_CREATE) {
         return native_tilemap_create(vm, frame, args, result);
     }
@@ -6266,6 +6290,15 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
         const char *failure = tile_collision_create(&io, args[0].value, args[2].value, layer, position,
             args[4].bound ? args[4].value : nil, args[5].bound ? args[5].value : nil, result);
         return tilemap_failure(vm, frame, operation, failure);
+    }
+    case NATIVE_TILEMAP_BUILD_NAVIGATION: {
+        TileImport io = {.heap = &vm->heap, .frame = frame->id, .site = {&frame->fn->module->source, active_span(frame)}};
+        Value area = args[2].bound ? args[2].value : (Value){.kind = VALUE_NIL};
+        bool diagonals = args[3].bound && args[3].value.as.boolean;
+        PathCorners corners = args[4].bound ? (PathCorners)args[4].value.as.enumeration.integer : PATH_CORNERS_STRICT;
+        PathGrid *grid;
+        const char *failure = tile_navigation_build(&io, map, args[1].value, area, diagonals, corners, &grid);
+        return tilemap_failure(vm, frame, operation, failure) && own_path_grid(vm, frame, grid, result);
     }
     case NATIVE_TILEMAP_LAYER_INDEX: {
         int64_t index = tilemap_layer_index(map, value_string_text(args[1].value));
@@ -6351,18 +6384,20 @@ static bool native_pathfinding(Vm *vm, const Frame *frame, NativeId operation, c
         failure = path_grid_create(args[0].value.as.integer, args[1].value.as.integer,
             args[2].bound && args[2].value.as.boolean, corners, &grid);
         if (!failure) {
-            HeapStatus status = heap_make_path_grid(&vm->heap, grid, frame->id, site, result);
-            if (status != HEAP_OK) {
-                path_grid_destroy(grid);
-            }
-            return check_heap(vm, frame, span, status);
+            return own_path_grid(vm, frame, grid, result);
         }
     } else {
         if (!check_heap(vm, frame, span, heap_get_path_grid(&vm->heap, args[0].value, &grid))) {
             return false;
         }
-        Vec2 cell = operation == NATIVE_PATHFINDING_SIZE ? (Vec2){0, 0} : args[1].value.as.vec2;
+        Vec2 cell = operation == NATIVE_PATHFINDING_SIZE || operation == NATIVE_PATHFINDING_ORIGIN ?
+                    (Vec2){0, 0} : args[1].value.as.vec2;
         switch (operation) {
+        case NATIVE_PATHFINDING_ORIGIN: {
+            Vec2 origin = path_grid_origin(grid);
+            *result = value_vec2(origin.x, origin.y);
+            break;
+        }
         case NATIVE_PATHFINDING_SIZE: {
             Vec2 size = path_grid_size(grid);
             *result = value_vec2(size.x, size.y);
@@ -8847,10 +8882,10 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
         return native_tween(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_UPDATE_COLLISION) {
+    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_UPDATE_NAVIGATION) {
         return native_tilemap(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_COST) {
+    if (id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_ORIGIN) {
         return native_pathfinding(vm, frame, id, args, result);
     }
     if (id >= NATIVE_PARTICLES_CREATE && id <= NATIVE_PARTICLES_TRAIL) {

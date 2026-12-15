@@ -1,0 +1,132 @@
+import image
+import pathfinding
+import tile_import_assets
+import tilemap
+
+tile_import_assets.write()
+map := tilemap.load("maps/navigation.tmj")
+costs : dict[string, number] = {}
+costs["swamp"] = 12
+rules := [
+    { layer := "Terrain", block := tilemap.navigation_block.EMPTY,
+      cost_field := "move_cost", value_field := "terrain", value_costs := costs },
+    { layer := "Gates", blocked_field := "barrier", walkable_field := "walkable" },
+    { layer := 2, block := tilemap.navigation_block.SOLID }
+]
+grid : path_grid = tilemap.build_navigation(map, rules)
+assert(pathfinding.size(grid) == vec2(5, 3) and pathfinding.origin(grid) == vec2(0, 0))
+assert(pathfinding.blocked(grid, vec2(4, 0)) and pathfinding.blocked(grid, vec2(0, 2)))
+assert(pathfinding.blocked(grid, vec2(1, 0)) and not pathfinding.blocked(grid, vec2(2, 0)))
+assert(pathfinding.weight(grid, vec2(2, 1)) == 12 and pathfinding.weight(grid, vec2(1, 1)) == 1)
+start := vec2(0, 1)
+goal := vec2(4, 1)
+assert(pathfinding.cost(grid, start, goal) == 6)
+detour := pathfinding.find(grid, start, goal)
+assert(count(detour) == 7 and detour[0] == start and detour[6] == goal)
+assert(tilemap.pick(map, tilemap.tile_to_world(map, detour[2], center = true)) == detour[2])
+
+add(rules, { layer := "Terrain", cost_field := "discount" })
+pathfinding.set_weight(grid, start, 5)
+tilemap.update_navigation(grid, map, rules, region = rect(2, 1, 1, 1))
+assert(pathfinding.weight(grid, start) == 5 and pathfinding.weight(grid, vec2(2, 1)) == 0.25)
+assert(pathfinding.cost(grid, start, goal) == 3.25)
+
+swamp := tilemap.get(map, 2, 1, "Terrain")
+bad := { move_cost := "heavy" }
+tilemap.set_properties(map, bad, tile = swamp)
+free(bad)
+try
+    tilemap.update_navigation(grid, map, rules, region = rect(0, 1, 3, 1))
+    assert(false)
+catch message
+    assert(message == "tilemap.update_navigation: navigation cost field must have a weight in 0.000001..1000000")
+end
+assert(pathfinding.weight(grid, start) == 5 and pathfinding.weight(grid, vec2(2, 1)) == 0.25)
+tilemap.set(map, 2, 1, 0, layer = "Terrain")
+tilemap.update_navigation(grid, map, rules, region = rect(2, 1, 1, 1))
+assert(pathfinding.blocked(grid, vec2(2, 1)) and pathfinding.weight(grid, vec2(2, 1)) == 1)
+assert(pathfinding.cost(grid, start, goal) == 6)
+tilemap.set(map, 2, 1, 1, layer = "Terrain")
+tilemap.update_navigation(grid, map, rules)
+assert(not pathfinding.blocked(grid, vec2(2, 1)) and pathfinding.weight(grid, start) == 1)
+free(rules)
+free(map)
+assert(pathfinding.cost(grid, start, goal) == 4 and detour[6] == goal)
+free(detour)
+free(grid)
+
+arena := tilemap.load("maps/game.ldtk", level = "Arena")
+weights : dict[int, number] = {}
+weights[5] = 0.25
+rules = [
+    { layer := "Terrain [IntGrid]", blocked_values := [7] },
+    { layer := "FineGrid", value_costs := weights }
+]
+grid = tilemap.build_navigation(arena, rules)
+assert(pathfinding.blocked(grid, vec2(2, 2)) and pathfinding.blocked(grid, vec2(3, 3)))
+assert(not pathfinding.blocked(grid, vec2(4, 3)) and pathfinding.weight(grid, vec2(0, 0)) == 0.25)
+assert(pathfinding.cost(grid, vec2(1, 0), vec2(0, 0)) == 0.25)
+free(grid)
+free(rules)
+rules = [{ layer := "Terrain [IntGrid]", blocked_values := [0] }]
+grid = tilemap.build_navigation(arena, rules, area = rect(1, 2, 4, 2))
+assert(pathfinding.origin(grid) == vec2(1, 2) and pathfinding.size(grid) == vec2(4, 2))
+assert(pathfinding.blocked(grid, vec2(0, 0)) and not pathfinding.blocked(grid, vec2(1, 0)))
+assert(pathfinding.cost(grid, vec2(1, 0), vec2(2, 1)) == 2)
+free(grid)
+free(rules)
+free(arena)
+
+map = tilemap.create(0, 0, 8, 8)
+sheet := image.create(8, 8, #ffffff)
+id := tilemap.add_tileset(map, sheet)
+free(sheet)
+tilemap.set(map, -33, -1, id)
+tilemap.set(map, -32, -1, id)
+tilemap.set(map, 31, 0, id)
+tilemap.set(map, 32, 0, id)
+rules = [{ layer := "Ground", block := tilemap.navigation_block.OCCUPIED }]
+try
+    failed := tilemap.build_navigation(map, rules)
+    free(failed)
+    assert(false)
+catch message
+    assert(message == "tilemap.build_navigation: an infinite tilemap needs an explicit navigation area")
+end
+
+grid = tilemap.build_navigation(map, rules, area = rect(-33, -2, 67, 3))
+assert(pathfinding.origin(grid) == vec2(-33, -2) and pathfinding.size(grid) == vec2(67, 3))
+assert(pathfinding.blocked(grid, vec2(0, 1)) and pathfinding.blocked(grid, vec2(1, 1)))
+assert(pathfinding.blocked(grid, vec2(64, 2)) and pathfinding.blocked(grid, vec2(65, 2)))
+tilemap.set(map, -33, -1, 0)
+tilemap.update_navigation(grid, map, rules, region = rect(-33, -1, 2, 1))
+assert(not pathfinding.blocked(grid, vec2(0, 1)) and pathfinding.blocked(grid, vec2(1, 1)))
+assert(pathfinding.blocked(grid, vec2(65, 2)))
+try
+    tilemap.update_navigation(grid, map, rules, region = rect(-34, -1, 2, 1))
+    assert(false)
+catch message
+    assert(message == "tilemap.update_navigation: navigation update region must be an integral rectangle inside the grid and the tilemap")
+end
+free(grid)
+
+strict := tilemap.build_navigation(map, rules, area = rect(-33, -2, 2, 2), diagonals = true)
+one_open := tilemap.build_navigation(map, rules, area = rect(-33, -2, 2, 2),
+                                    diagonals = true, corners = pathfinding.corners.ONE_OPEN)
+allow := tilemap.build_navigation(map, rules, area = rect(-33, -2, 2, 2),
+                                 diagonals = true, corners = pathfinding.corners.ALLOW)
+start = vec2(1, 0)
+goal = vec2(0, 1)
+assert(pathfinding.cost(strict, start, goal) == 2)
+assert(pathfinding.cost(one_open, start, goal) < 1.42)
+tilemap.set(map, -33, -2, id)
+tilemap.update_navigation(one_open, map, rules, region = rect(-33, -2, 1, 1))
+tilemap.update_navigation(allow, map, rules, region = rect(-33, -2, 1, 1))
+assert(pathfinding.cost(one_open, start, goal) == nil)
+assert(pathfinding.cost(allow, start, goal) < 1.42)
+free(strict)
+free(one_open)
+free(allow)
+free(rules)
+free(map)
+print("tile_navigation verified")

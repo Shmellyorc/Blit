@@ -1,0 +1,32 @@
+{
+  "type": "map",
+  "orientation": "isometric",
+  "width": 5,
+  "height": 3,
+  "tilewidth": 32,
+  "tileheight": 16,
+  "tilesets": [
+    {"name": "Terrain", "firstgid": 1, "tilewidth": 4, "tileheight": 4, "tilecount": 2, "columns": 2, "image": "art/colors.png",
+      "tiles": [{"id": 1, "properties": [
+        {"name": "move_cost", "type": "float", "value": 10},
+        {"name": "terrain", "type": "string", "value": "swamp"},
+        {"name": "discount", "type": "float", "value": 0.25}
+      ]}]},
+    {"name": "Markers", "firstgid": 3, "tilewidth": 4, "tileheight": 4, "tiles": [
+      {"id": 0, "image": "art/blue.png", "imagewidth": 4, "imageheight": 4, "properties": [
+        {"name": "barrier", "type": "bool", "value": true}
+      ]},
+      {"id": 1, "image": "art/blue.png", "imagewidth": 4, "imageheight": 4, "properties": [
+        {"name": "walkable", "type": "bool", "value": false}
+      ], "objectgroup": {"objects": [{"x": 0, "y": 0, "width": 2, "height": 2}]}}
+    ]}
+  ],
+  "layers": [
+    {"type": "tilelayer", "name": "Terrain", "width": 5, "height": 3, "offsetx": 16, "offsety": 8,
+      "data": [1, 1, 1, 1, 1, 1, 1, 2147483650, 1, 1, 1, 1, 1, 1, 1]},
+    {"type": "tilelayer", "name": "Gates", "width": 5, "height": 3, "visible": false,
+      "data": [0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0]},
+    {"type": "tilelayer", "name": "Solid", "width": 5, "height": 3,
+      "data": [0, 4, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}
+  ]
+}

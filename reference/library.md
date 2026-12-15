@@ -1060,7 +1060,7 @@ changes. Each query reads the current weights and obstacles.
 | Function | Behavior |
 | --- | --- |
 | `pathfinding.grid(width, height, diagonals = false, corners = pathfinding.corners.STRICT) -> path_grid` | Creates an owned grid with zero-based coordinates and at most 4,194,304 cells. For a diagonal move, `STRICT` requires both adjacent side cells to be open, `ONE_OPEN` requires one open side and `ALLOW` permits the move regardless of the adjacent sides. |
-| `pathfinding.size(grid)`, `pathfinding.contains(grid, cell)` | Query dimensions and test whether a coordinate is an integral cell inside the grid. |
+| `pathfinding.size(grid)`, `pathfinding.origin(grid)`, `pathfinding.contains(grid, cell)` | Query dimensions, read the map cell corresponding to grid cell `(0, 0)`, and test whether a coordinate is an integral cell inside the grid. Grids created with `pathfinding.grid` have origin `(0, 0)`. |
 | `pathfinding.block(grid, cell, blocked = true)`, `pathfinding.blocked(grid, cell)` | Set or query an obstacle. All cells are initially open. |
 | `pathfinding.set_weight(grid, cell, weight)`, `pathfinding.weight(grid, cell)` | Set or read a destination cell's terrain cost. Default 1. Valid weights run from 0.000001 through 1,000,000. |
 | `pathfinding.find(grid, start, end) -> array[vec2]` | Runs A* and returns an owned array. A route includes both endpoints. A blocked or unreachable destination gives an empty array. |
@@ -1073,6 +1073,58 @@ same cell costs zero. Invalid or fractional cells raise errors outside
 Free the returned path after use. Existing paths remain valid after grid
 updates and after releasing the grid. Deep copies of owners containing
 a path grid are unsupported.
+
+### Map-derived navigation
+
+`tilemap.build_navigation(map, rules, area = nil, diagonals = false,
+corners = pathfinding.corners.STRICT) -> path_grid` creates an ordinary
+path grid from the selected layers. The default area is the whole finite
+map. For a subregion or an infinite map, pass an integral `rect` in logical
+map cells. Grid coordinates start at zero even when the area starts at a
+negative map cell. Add `pathfinding.origin(grid)` to a route cell to recover
+its map coordinate. Layer drawing offsets leave logical cell indices intact.
+
+Pass an array of rule dictionaries. Each rule names a `layer` by name or
+index. Omit rules for layers you want to ignore. An empty array produces an
+open grid with weight 1 everywhere.
+
+| Optional field | Effect |
+| --- | --- |
+| `block` | Use `tilemap.navigation_block.OCCUPIED` for any tile, `EMPTY` for gaps, or `SOLID` for tiles with a collision shape. `NEVER` is the default. |
+| `blocked_field`, `walkable_field` | Read named boolean tile properties. A true blocked value or a false walkable value blocks the cell. |
+| `cost_field` | Read a named numeric tile property as the destination weight. |
+| `value_field` | Choose a tile property to use as the key for `blocked_values` and `value_costs`. The default key is the LDtk IntGrid value on IntGrid layers and the Blit tile ID on other layers. Empty cells use `0` with these defaults. |
+| `blocked_values`, `value_costs` | An array of values to block and a dictionary mapping values to weights. A mapped weight takes precedence over `cost_field` within that rule. |
+
+Missing properties leave the cell's settings alone. A cell is blocked if
+any rule blocks it. The last rule that supplies a weight sets its cost.
+Weights use the same valid range as `pathfinding.set_weight`. Generated grids
+own their data and remain usable after freeing the map and rules.
+
+`tilemap.update_navigation(grid, map, rules, region = nil)` reapplies
+the rules to an integral rectangle in map coordinates. Specify a small
+region to update an edited area. Omit `region` to refresh the full grid.
+Cells in the refreshed area start open with weight 1 before applying the
+rules. Cells outside the area retain their current values. An invalid rule
+or property leaves the grid unchanged. You can still edit the generated
+grid directly with `pathfinding.block` and `pathfinding.set_weight`.
+
+```blit
+import pathfinding
+import tilemap
+
+rules := [{ layer := "Terrain [IntGrid]", block := tilemap.navigation_block.OCCUPIED }]
+grid := tilemap.build_navigation(map, rules, diagonals = true)
+tilemap.set(map, 2, 2, 0, layer = "Terrain [IntGrid]")
+tilemap.update_navigation(grid, map, rules, region = rect(2, 2, 1, 1))
+route := pathfinding.find(grid, vec2(0, 0), vec2(5, 3))
+for cell in route then
+    print(tilemap.tile_to_world(map, cell + pathfinding.origin(grid), center = true))
+end
+free(route)
+free(grid)
+free(rules)
+```
 
 ## Particles
 

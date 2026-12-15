@@ -676,6 +676,21 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     hints = client.query("textDocument/signatureHelp", choose(source_uri, collision, 5, "cell ="))
     assert "collision : tile_collision" in hints["signatures"][0]["label"], hints
 
+    navigation = ('import pathfinding\nimport tilemap\nmap := tilemap.load("demo.ldtk")\n'
+                  'rules := [{layer := "Solid", block := tilemap.navigation_block.SOLID}]\n'
+                  'grid : path_grid = tilemap.build_navigation(map, rules, diagonals = true)\n'
+                  'tilemap.update_navigation(grid, map, rules, region = rect(1, 2, 3, 4))\n'
+                  'origin := pathfinding.origin(grid)\n')
+    assert replace(navigation, version + 83) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, navigation, 4, "diagonals ="))
+    assert "diagonals : bool" in hints["signatures"][0]["label"] and "-> path_grid" in hints["signatures"][0]["label"], hints
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, navigation, 5, "region ="))
+    assert "grid : path_grid" in hints["signatures"][0]["label"], hints
+    unfinished = navigation + "tilemap.navigation_block.\n"
+    replace(unfinished, version + 84)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 7, "tilemap.navigation_block.", True))
+    assert {item["label"] for item in choices} == {"NEVER", "OCCUPIED", "EMPTY", "SOLID"}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

@@ -58,6 +58,7 @@ static const char *const builtin_names[] = {
     [TYPE_WINDOW_FILTER] = "window_filter",
     [TYPE_TILEMAP_LAYER_KIND] = "tilemap_layer_kind",
     [TYPE_TILEMAP_ENTITY_KIND] = "tilemap_entity_kind",
+    [TYPE_TILEMAP_NAVIGATION_BLOCK] = "tilemap_navigation_block",
 };
 
 #define TYPE_ID_STRIDE UINT32_C(16777216)
