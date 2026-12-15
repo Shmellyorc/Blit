@@ -690,6 +690,10 @@ if(BUILD_TESTING)
                             "${CMAKE_CURRENT_SOURCE_DIR}/tests/starter_x11.py" $<TARGET_FILE:blit>
                             "${BLIT_XVFB_EXECUTABLE}" "${BLIT_XDOTOOL_EXECUTABLE}" "${BLIT_SETXKBMAP_EXECUTABLE}")
                         set_tests_properties(desktop.starter PROPERTIES LABELS desktop TIMEOUT 35)
+                        add_test(NAME desktop.viewport_filter COMMAND ${Python3_EXECUTABLE} -B
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tests/viewport_x11.py" "$<TARGET_FILE:blit>"
+                            "${BLIT_XVFB_EXECUTABLE}" "${BLIT_XDOTOOL_EXECUTABLE}" "${BLIT_SETXKBMAP_EXECUTABLE}")
+                        set_tests_properties(desktop.viewport_filter PROPERTIES LABELS desktop TIMEOUT 35)
                         add_test(NAME desktop.packaged_starter COMMAND ${Python3_EXECUTABLE} -B
                             "${CMAKE_CURRENT_SOURCE_DIR}/tests/starter_x11.py" $<TARGET_FILE:blit>
                             "${BLIT_XVFB_EXECUTABLE}" "${BLIT_XDOTOOL_EXECUTABLE}" "${BLIT_SETXKBMAP_EXECUTABLE}" --packed)

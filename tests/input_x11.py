@@ -138,7 +138,7 @@ def exercise(binary, xvfb, xdotool, setxkbmap, directory, source=PROGRAM,
             raise RuntimeError("Xvfb returned an invalid display")
         runtime = directory / "runtime"
         runtime.mkdir(mode=0o700)
-        env = {**os.environ, "DISPLAY": f":{display}", "SDL_VIDEODRIVER": "x11", "LC_ALL": "C.UTF-8",
+        env = {**os.environ, "DISPLAY": f":{display}", "SDL_VIDEO_DRIVER": "x11", "SDL_VIDEODRIVER": "x11", "LC_ALL": "C.UTF-8",
                "XDG_RUNTIME_DIR": str(runtime)}
         env.pop("WAYLAND_DISPLAY", None)
         driver = {**clean, "DISPLAY": env["DISPLAY"], "LC_ALL": env["LC_ALL"]}

@@ -617,6 +617,15 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
         choices = client.query("textDocument/completion", choose(source_uri, unfinished, 2, f"window.{group}.", True))
         assert {item["label"] for item in choices} == expected, choices
 
+    viewport = 'import window\nwindow.set_viewport(320, 180, window.scale.FIT, filter = window.filter.NEAREST)\n'
+    assert replace(viewport, version + 73) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, viewport, 1, "filter ="))
+    assert "filter : window_filter" in hints["signatures"][0]["label"], hints
+    unfinished = viewport + "window.filter.\n"
+    replace(unfinished, version + 74)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 2, "window.filter.", True))
+    assert {item["label"] for item in choices} == {"LINEAR", "NEAREST"}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

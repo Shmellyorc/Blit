@@ -61,6 +61,7 @@ struct Graphics {
     size_t source_count;
     uint64_t generation;
     ViewportMode mode;
+    ViewportFilter viewport_filter;
     SDL_FColor letterbox;
     uint64_t frame_interval;
     char error[256];
@@ -243,8 +244,9 @@ bool graphics_open(Graphics **slot, const WindowConfig *config, char *error, siz
         return false;
     }
     if (config->width <= 0 || config->height <= 0 || !valid_screen(config->logical_width, config->logical_height) ||
-        (unsigned)config->mode >= VIEWPORT_MODE_COUNT || !config->title) {
-        snprintf(error, capacity, "invalid window size, logical viewport, mode, or title");
+        (unsigned)config->mode >= VIEWPORT_MODE_COUNT ||
+        (config->has_filter && (unsigned)config->filter >= VIEWPORT_FILTER_COUNT) || !config->title) {
+        snprintf(error, capacity, "invalid window size, logical viewport, mode, filter, or title");
         return false;
     }
     bool created = graphics == NULL;
@@ -294,6 +296,9 @@ bool graphics_open(Graphics **slot, const WindowConfig *config, char *error, siz
     graphics->screen.width = config->logical_width;
     graphics->screen.height = config->logical_height;
     graphics->mode = config->mode;
+    bool nearest_default = config->mode == VIEWPORT_PIXEL_PERFECT || config->mode == VIEWPORT_NONE;
+    ViewportFilter default_filter = nearest_default ? VIEWPORT_FILTER_NEAREST : VIEWPORT_FILTER_LINEAR;
+    graphics->viewport_filter = config->has_filter ? config->filter : default_filter;
     graphics->display = SDL_GetDisplayForWindow(window);
     graphics->defer_close = false;
     graphics->letterbox = rgba(UINT32_C(0x000000ff));
@@ -1274,8 +1279,7 @@ static bool present_viewport(Graphics *graphics, SDL_GPUTexture *swapchain, cons
         .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE,
     };
     SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(graphics->device, graphics->window);
-    bool linear = graphics->mode != VIEWPORT_PIXEL_PERFECT && graphics->mode != VIEWPORT_NONE;
-    GpuDrawSource source = {graphics->screen.texture, linear};
+    GpuDrawSource source = {graphics->screen.texture, graphics->viewport_filter == VIEWPORT_FILTER_LINEAR};
     return gpu_draw_triangles(&graphics->drawing, graphics->commands, target, format, &source, 1, true,
                               NULL, quad, sizeof quad / sizeof quad[0]);
 }
@@ -1504,6 +1508,24 @@ const char *graphics_set_viewport(Graphics *graphics, int width, int height, Vie
         graphics->mode = mode;
     }
     return failure;
+}
+
+bool graphics_viewport_filter(const Graphics *graphics, ViewportFilter *filter)
+{
+    if (!graphics_is_open(graphics)) {
+        return false;
+    }
+    *filter = graphics->viewport_filter;
+    return true;
+}
+
+bool graphics_set_viewport_filter(Graphics *graphics, ViewportFilter filter)
+{
+    if (!graphics_is_open(graphics) || (unsigned)filter >= VIEWPORT_FILTER_COUNT) {
+        return false;
+    }
+    graphics->viewport_filter = filter;
+    return true;
 }
 
 static const char *window_pixel_ratio(Graphics *graphics, Vec2 *ratio)

@@ -62,6 +62,11 @@ Pass a `window.scale` enum to `window.create` and `window.set_viewport`.
 For example, replace `mode = "pixel_perfect"` with
 `scale = window.scale.PIXEL_PERFECT`.
 
+When changing the viewport scale, pass `filter = window.filter.NEAREST`
+or `filter = window.filter.LINEAR` if the game also needs to change
+sampling. An omitted filter in `window.set_viewport` keeps the current
+setting. The initial defaults in `window.create` follow the selected scale.
+
 Pass an `image.format` enum to `image.encode`, for example
 `image.encode(texture, image.format.PNG)`. `image.save` continues to select
 the codec from the filename extension.

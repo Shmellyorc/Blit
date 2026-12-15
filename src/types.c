@@ -54,6 +54,7 @@ static const char *const builtin_names[] = {
     [TYPE_MONITOR_ORIENTATION] = "monitor_orientation",
     [TYPE_MONITOR_EVENT_KIND] = "monitor_event_kind",
     [TYPE_WINDOW_MODE] = "window_mode", [TYPE_WINDOW_EVENT_KIND] = "window_event_kind",
+    [TYPE_WINDOW_FILTER] = "window_filter",
 };
 
 #define TYPE_ID_STRIDE UINT32_C(16777216)

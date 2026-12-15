@@ -2423,6 +2423,8 @@ static bool window_create(Vm *vm, const Frame *frame, const Slot *args)
         .resizable = !args[7].bound || args[7].value.as.boolean,
         .high_dpi = !args[8].bound || args[8].value.as.boolean,
         .vsync = !args[9].bound || args[9].value.as.boolean,
+        .has_filter = args[10].bound,
+        .filter = args[10].bound ? (ViewportFilter)args[10].value.as.enumeration.integer : VIEWPORT_FILTER_NEAREST,
     };
     if (!nonnegative_int_pair(args, &config.width, &config.height) ||
         !nonnegative_int_pair((Slot[]){args[3].bound ? args[3] : args[0], args[4].bound ? args[4] : args[1]},
@@ -2619,6 +2621,10 @@ static bool native_window(Vm *vm, const Frame *frame, NativeId operation, const 
         if (operation == NATIVE_WINDOW_SET_VIEWPORT) {
             ViewportMode mode = args[2].bound ? (ViewportMode)args[2].value.as.enumeration.integer : VIEWPORT_FIT;
             failure = graphics_set_viewport(graphics, width, height, mode);
+            if (!failure && args[3].bound &&
+                !graphics_set_viewport_filter(graphics, (ViewportFilter)args[3].value.as.enumeration.integer)) {
+                failure = "invalid viewport filter";
+            }
         } else if (operation == NATIVE_WINDOW_RESIZE) {
             failure = graphics_resize(graphics, width, height);
         } else {
@@ -2694,6 +2700,15 @@ static bool native_window(Vm *vm, const Frame *frame, NativeId operation, const 
         *result = value_bool(graphics_defer_close(graphics, args[0].value.as.boolean));
         return true;
     case NATIVE_WINDOW_EVENTS: return window_events(vm, frame, result);
+    case NATIVE_WINDOW_GET_FILTER: {
+        ViewportFilter filter;
+        *result = graphics_viewport_filter(graphics, &filter) ? (Value){VALUE_ENUM, {.enumeration = {TYPE_WINDOW_FILTER, filter}}}
+                                                              : (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    case NATIVE_WINDOW_SET_FILTER:
+        *result = value_bool(graphics_set_viewport_filter(graphics, (ViewportFilter)args[0].value.as.enumeration.integer));
+        return true;
     default: return runtime_error(vm, frame, "invalid window operation");
     }
     return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "window.%s: %s",
@@ -8396,7 +8411,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_SYSTEM_OPEN_FILE && id <= NATIVE_SYSTEM_CONFIRM) {
         return native_dialog(vm, frame, id, args, awaited);
     }
-    if (id >= NATIVE_WINDOW_CREATE && id <= NATIVE_WINDOW_EVENTS) {
+    if (id >= NATIVE_WINDOW_CREATE && id <= NATIVE_WINDOW_SET_FILTER) {
         return native_window(vm, frame, id, args, result);
     }
     if (id >= NATIVE_MONITOR_COUNT && id <= NATIVE_MONITOR_EVENTS) {

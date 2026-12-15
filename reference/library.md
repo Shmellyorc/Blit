@@ -38,13 +38,14 @@ is in use. [SDL video driver selection](https://wiki.libsdl.org/SDL3/SDL_HINT_VI
 
 | Function | Behavior |
 | --- | --- |
-| `window.create(width : int, height : int, title = "Blit", logical_width = width, logical_height = height, scale = window.scale.FIT, hidden = false, resizable = true, high_dpi = true, vsync = true) -> void` | Opens the window and creates its logical surface. Logical dimensions are positive and limited to 16,384 per axis, subject to the GPU's limits. |
+| `window.create(width : int, height : int, title = "Blit", logical_width = width, logical_height = height, scale = window.scale.FIT, hidden = false, resizable = true, high_dpi = true, vsync = true, filter) -> void` | Opens the window and creates its logical surface. Logical dimensions are positive and limited to 16,384 per axis, subject to the GPU's limits. |
 | `window.is_open() -> bool`, `window.close() -> void` | Query or close the window. Closing an absent window is allowed. |
 | `window.poll() -> bool` | Processes native events in a manual loop and returns whether the window is open. During automatic frames it returns the current window state. |
 | `window.present() -> void` | Submits and displays the logical surface in a manual loop. The automatic loop presents after `draw()`. |
 | `window.size() -> vec2`, `window.pixel_size() -> vec2`, `window.logical_size() -> vec2` | Report OS window units, physical drawable pixels and logical surface pixels, respectively. |
 | `window.viewport() -> rect` | Returns the logical surface rectangle in drawable pixels, including any area clipped by the OS window. |
-| `window.set_viewport(width : int, height : int, scale = window.scale.FIT) -> void` | Sets the logical dimensions and scaling. A size change creates a new transparent logical surface. |
+| `window.set_viewport(width : int, height : int, scale = window.scale.FIT, filter) -> void` | Sets the logical dimensions and scaling. A size change creates a new transparent logical surface. Omit `filter` to keep the current sampling setting. |
+| `window.get_filter()`, `window.set_filter(filter) -> bool` | Read or change the sampling used when presenting the logical surface. The query returns nil and the setter returns false while the window is closed. |
 | `window.to_logical(position : vec2) -> vec2`, `window.to_pixels(position : vec2) -> vec2` | Convert between drawable pixels and logical units. Positions outside the logical surface are preserved. |
 | `window.contains(position : vec2) -> bool` | Tests whether a drawable pixel position lies in the visible logical surface. The right and bottom edges are excluded. |
 | `window.mouse() -> vec2` | Converts the native pointer position from OS units to logical units using the current window and viewport. |
@@ -84,8 +85,14 @@ the full surface visible), `window.scale.STRETCH` (independent axis scales),
 `window.scale.NONE` (one drawable pixel per logical pixel), and
 `window.scale.COVER` (uniform scale with the window filled).
 `PIXEL_PERFECT` uses fractional fit if either drawable dimension is smaller
-than the logical surface. `NONE` and `COVER` can crop edges. `NONE` and
-`PIXEL_PERFECT` use nearest sampling. The other modes use linear sampling.
+than the logical surface. `NONE` and `COVER` can crop edges.
+
+Choose `window.filter.NEAREST` or `window.filter.LINEAR` with any scale.
+When creating a window, omitting the filter selects nearest for
+`PIXEL_PERFECT` and `NONE`, or linear for the other scales. The filter stays
+selected when the viewport or window size changes until a call explicitly
+sets another filter. The filter affects how the logical surface is presented.
+Pointer conversion, viewport bounds and sprite filters use their own settings.
 
 See [the window example](../examples/window.bl) for the automatic loop.
 

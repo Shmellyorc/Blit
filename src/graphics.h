@@ -75,6 +75,8 @@ typedef struct {
     bool has_region;
 } SpriteDraw;
 
+typedef enum { VIEWPORT_FILTER_NEAREST, VIEWPORT_FILTER_LINEAR, VIEWPORT_FILTER_COUNT } ViewportFilter;
+
 typedef struct {
     const char *title;
     int width;
@@ -82,6 +84,8 @@ typedef struct {
     int logical_width;
     int logical_height;
     ViewportMode mode;
+    ViewportFilter filter;
+    bool has_filter;
     bool hidden;
     bool resizable;
     bool high_dpi;
@@ -162,6 +166,8 @@ const char *graphics_notify(Graphics *graphics, bool until_focused);
 const char *graphics_window_size(Graphics *graphics, bool pixels, Vec2 *size);
 const char *graphics_viewport(Graphics *graphics, Viewport *viewport);
 const char *graphics_set_viewport(Graphics *graphics, int width, int height, ViewportMode mode);
+bool graphics_viewport_filter(const Graphics *graphics, ViewportFilter *filter);
+bool graphics_set_viewport_filter(Graphics *graphics, ViewportFilter filter);
 const char *graphics_window_to_pixels(Graphics *graphics, Vec2 point, Vec2 *pixels);
 const char *graphics_mouse_capture(Graphics *graphics, bool enabled);
 const char *graphics_mouse_confine(Graphics *graphics, bool enabled, const Rect *area);

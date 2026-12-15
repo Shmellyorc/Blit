@@ -311,16 +311,19 @@ static const ParameterInfo window_create_parameters[] = {
     GAME_PARAMETER("logical_height", TYPE_INT), GAME_PARAMETER("scale", TYPE_WINDOW_SCALE),
     GAME_PARAMETER("hidden", TYPE_BOOL), GAME_PARAMETER("resizable", TYPE_BOOL),
     GAME_PARAMETER("high_dpi", TYPE_BOOL), GAME_PARAMETER("vsync", TYPE_BOOL),
+    GAME_PARAMETER("filter", TYPE_WINDOW_FILTER),
 };
 static const ParameterInfo window_size_parameters[] = {
     GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT),
 };
 static const ParameterInfo window_viewport_parameters[] = {
     GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT), GAME_PARAMETER("scale", TYPE_WINDOW_SCALE),
+    GAME_PARAMETER("filter", TYPE_WINDOW_FILTER),
 };
 static const ParameterInfo window_position_parameters[] = {GAME_PARAMETER("position", TYPE_VEC2)};
 static const ParameterInfo window_title_parameters[] = {GAME_PARAMETER("title", TYPE_STRING)};
 static const ParameterInfo window_toggle_parameters[] = {GAME_PARAMETER("enabled", TYPE_BOOL)};
+static const ParameterInfo window_filter_parameters[] = {GAME_PARAMETER("filter", TYPE_WINDOW_FILTER)};
 static const ParameterInfo monitor_id_parameters[] = {GAME_PARAMETER("id", TYPE_INT)};
 static const ParameterInfo window_mode_parameters[] = {
     GAME_PARAMETER("mode", TYPE_WINDOW_MODE), GAME_PARAMETER("id", TYPE_INT),
@@ -1376,7 +1379,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_SYSTEM_OPEN_FOLDER_DIALOG] = {TEXT("choose_folder"), folder_dialog_parameters, 0, 2, TYPE_ANY},
     [NATIVE_SYSTEM_MESSAGE] = {TEXT("message"), message_dialog_parameters, 1, 2, TYPE_ANY},
     [NATIVE_SYSTEM_CONFIRM] = {TEXT("confirm"), message_dialog_parameters, 1, 2, TYPE_ANY},
-    [NATIVE_WINDOW_CREATE] = {TEXT("create"), window_create_parameters, 2, 10, TYPE_VOID},
+    [NATIVE_WINDOW_CREATE] = {TEXT("create"), window_create_parameters, 2, 11, TYPE_VOID},
     [NATIVE_WINDOW_CLOSE] = {TEXT("close"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_WINDOW_IS_OPEN] = {TEXT("is_open"), NULL, 0, 0, TYPE_BOOL},
     [NATIVE_WINDOW_POLL] = {TEXT("poll"), NULL, 0, 0, TYPE_BOOL},
@@ -1385,7 +1388,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_WINDOW_PIXEL_SIZE] = {TEXT("pixel_size"), NULL, 0, 0, TYPE_VEC2},
     [NATIVE_WINDOW_LOGICAL_SIZE] = {TEXT("logical_size"), NULL, 0, 0, TYPE_VEC2},
     [NATIVE_WINDOW_VIEWPORT] = {TEXT("viewport"), NULL, 0, 0, TYPE_RECT},
-    [NATIVE_WINDOW_SET_VIEWPORT] = {TEXT("set_viewport"), window_viewport_parameters, 2, 3, TYPE_VOID},
+    [NATIVE_WINDOW_SET_VIEWPORT] = {TEXT("set_viewport"), window_viewport_parameters, 2, 4, TYPE_VOID},
     [NATIVE_WINDOW_TO_LOGICAL] = {TEXT("to_logical"), window_position_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_WINDOW_TO_PIXELS] = {TEXT("to_pixels"), window_position_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_WINDOW_CONTAINS] = {TEXT("contains"), window_position_parameters, 1, 1, TYPE_BOOL},
@@ -1414,6 +1417,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_WINDOW_SET_MODE] = {TEXT("set_mode"), window_mode_parameters, 1, 5, TYPE_BOOL},
     [NATIVE_WINDOW_DEFER_CLOSE] = {TEXT("defer_close"), window_toggle_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_WINDOW_EVENTS] = {TEXT("events"), NULL, 0, 0, TYPE_ARRAY},
+    [NATIVE_WINDOW_GET_FILTER] = {TEXT("get_filter"), NULL, 0, 0, TYPE_ANY},
+    [NATIVE_WINDOW_SET_FILTER] = {TEXT("set_filter"), window_filter_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_DRAW_CLEAR] = {TEXT("clear"), draw_clear_parameters, 1, 1, TYPE_VOID},
     [NATIVE_DRAW_PIXEL] = {TEXT("pixel"), draw_pixel_parameters, 2, 2, TYPE_VOID},
     [NATIVE_DRAW_LINE] = {TEXT("line"), draw_line_parameters, 3, 4, TYPE_VOID},
@@ -1877,7 +1882,7 @@ static const NativeLibrary libraries[] = {
     {TEXT("archive"), NATIVE_ARCHIVE_CREATE, NATIVE_ARCHIVE_UNMOUNT},
     {TEXT("date"), NATIVE_DATE_NOW, NATIVE_DATE_MONTH_DAYS},
     {TEXT("system"), NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_CONFIRM},
-    {TEXT("window"), NATIVE_WINDOW_CREATE, NATIVE_WINDOW_EVENTS},
+    {TEXT("window"), NATIVE_WINDOW_CREATE, NATIVE_WINDOW_SET_FILTER},
     {TEXT("draw"), NATIVE_DRAW_CLEAR, NATIVE_DRAW_TEXT},
     {TEXT("image"), NATIVE_IMAGE_CREATE, NATIVE_IMAGE_PALETTE},
     {TEXT("canvas"), NATIVE_CANVAS_CREATE, NATIVE_CANVAS_TO_IMAGE},
@@ -2115,6 +2120,9 @@ const NativeEnum *native_enums(size_t *count)
         [WINDOW_MODE_WINDOWED] = TEXT("WINDOWED"), [WINDOW_MODE_BORDERLESS] = TEXT("BORDERLESS"),
         [WINDOW_MODE_FULLSCREEN] = TEXT("FULLSCREEN"),
     };
+    static const Text window_filters[VIEWPORT_FILTER_COUNT] = {
+        [VIEWPORT_FILTER_NEAREST] = TEXT("NEAREST"), [VIEWPORT_FILTER_LINEAR] = TEXT("LINEAR"),
+    };
     static const Text window_events[WINDOW_CHANGE_COUNT] = {
         [WINDOW_FOCUS_GAINED] = TEXT("FOCUS_GAINED"), [WINDOW_FOCUS_LOST] = TEXT("FOCUS_LOST"),
         [WINDOW_RESIZED] = TEXT("RESIZED"), [WINDOW_PIXEL_SIZE_CHANGED] = TEXT("PIXEL_SIZE_CHANGED"),
@@ -2136,6 +2144,7 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_PHYSICS_WORLD, TEXT("joint"), TYPE_PHYSICS_JOINT_KIND, joint_kinds, PHYSICS_JOINT_KIND_COUNT},
         {NATIVE_WINDOW_CREATE, TEXT("scale"), TYPE_WINDOW_SCALE, scales, VIEWPORT_MODE_COUNT},
         {NATIVE_WINDOW_CREATE, TEXT("mode"), TYPE_WINDOW_MODE, window_modes, WINDOW_MODE_COUNT},
+        {NATIVE_WINDOW_CREATE, TEXT("filter"), TYPE_WINDOW_FILTER, window_filters, VIEWPORT_FILTER_COUNT},
         {NATIVE_WINDOW_CREATE, TEXT("event_kind"), TYPE_WINDOW_EVENT_KIND, window_events, WINDOW_CHANGE_COUNT},
         {NATIVE_IMAGE_CREATE, TEXT("format"), TYPE_IMAGE_FORMAT, image_formats, IMAGE_FORMAT_COUNT},
         {NATIVE_BLIT_PUSH_RECT, TEXT("blend_mode"), TYPE_BLEND_MODE, blend_modes, BLEND_MODE_COUNT},
