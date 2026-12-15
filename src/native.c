@@ -65,6 +65,12 @@ static const ParameterInfo string_equals_parameters[] = {
 };
 
 static const ParameterInfo text_case_parameters[] = {{.name = TEXT("value"), .type = TYPE_STRING}};
+static const ParameterInfo array_contains_parameters[] = {{.name = TEXT("value"), .type = TYPE_ANY}};
+static const ParameterInfo array_slice_parameters[] = {
+    {.name = TEXT("start"), .type = TYPE_NUMBER}, {.name = TEXT("length"), .type = TYPE_NUMBER},
+};
+static const ParameterInfo array_resize_parameters[] = {{.name = TEXT("size"), .type = TYPE_NUMBER}};
+static const ParameterInfo array_sort_parameters[] = {{.name = TEXT("comparator"), .type = TYPE_FN}};
 
 static const ParameterInfo add_parameters[] = {
     {.name = TEXT("collection"), .type = TYPE_ARRAY},
@@ -94,6 +100,7 @@ static const ParameterInfo collection_parameters[] = {
 static const ParameterInfo find_parameters[] = {
     {.name = TEXT("collection"), .type = TYPE_ANY},
     {.name = TEXT("value"), .type = TYPE_ANY},
+    {.name = TEXT("predicate"), .type = TYPE_FN},
 };
 
 static const ParameterInfo copy_parameters[] = {
@@ -1400,7 +1407,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_REMOVE] = {TEXT("remove"), remove_parameters, 1, 3, TYPE_ANY},
     [NATIVE_CLEAR] = {TEXT("clear"), collection_parameters, 1, 1, TYPE_VOID},
     [NATIVE_FREE] = {TEXT("free"), collection_parameters, 1, 1, TYPE_VOID},
-    [NATIVE_FIND] = {TEXT("find"), find_parameters, 2, 2, TYPE_ANY},
+    [NATIVE_FIND] = {TEXT("find"), find_parameters, 1, 3, TYPE_ANY},
     [NATIVE_COPY] = {TEXT("copy"), copy_parameters, 1, 2, TYPE_ANY},
     [NATIVE_TYPE] = {TEXT("type"), count_parameters, 1, 1, TYPE_STRING},
     [NATIVE_CONVERT] = {TEXT("convert"), convert_parameters, 2, 2, TYPE_ANY},
@@ -1577,6 +1584,11 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_STRING_EQUALS] = {TEXT("equals"), string_equals_parameters, 1, 2, TYPE_BOOL},
     [NATIVE_TEXT_UPPER] = {TEXT("upper"), text_case_parameters, 1, 1, TYPE_STRING},
     [NATIVE_TEXT_LOWER] = {TEXT("lower"), text_case_parameters, 1, 1, TYPE_STRING},
+    [NATIVE_ARRAY_REVERSE] = {TEXT("reverse"), NULL, 0, 0, TYPE_VOID},
+    [NATIVE_ARRAY_CONTAINS] = {TEXT("contains"), array_contains_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_ARRAY_SLICE] = {TEXT("slice"), array_slice_parameters, 2, 2, TYPE_ARRAY},
+    [NATIVE_ARRAY_RESIZE] = {TEXT("resize"), array_resize_parameters, 1, 1, TYPE_VOID},
+    [NATIVE_ARRAY_SORT] = {TEXT("sort"), array_sort_parameters, 0, 1, TYPE_VOID},
     [NATIVE_WINDOW_TO_LOGICAL] = {TEXT("to_logical"), window_position_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_WINDOW_TO_PIXELS] = {TEXT("to_pixels"), window_position_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_WINDOW_CONTAINS] = {TEXT("contains"), window_position_parameters, 1, 1, TYPE_BOOL},
@@ -2623,17 +2635,22 @@ bool native_signal_method(Text name, SignalMethod *result)
     return false;
 }
 
+static const struct { Type receiver; NativeId first, last; } method_ranges[] = {
+    {TYPE_STRING, NATIVE_STRING_EQUALS, NATIVE_STRING_EQUALS},
+    {TYPE_DICT, NATIVE_DICT_KEYS, NATIVE_DICT_CONTAINS},
+    {TYPE_ARRAY, NATIVE_ARRAY_REVERSE, NATIVE_ARRAY_SORT},
+};
+
 NativeMember native_member_at(Type type, size_t index)
 {
-    switch (type_base(type)) {
-    case TYPE_STRING:
-        return index == 0 ? (NativeMember){natives[NATIVE_STRING_EQUALS].name, TYPE_FN, TYPE_BOOL} : (NativeMember){0};
-    case TYPE_DICT:
-        if (index <= NATIVE_DICT_CONTAINS - NATIVE_DICT_KEYS) {
-            const Native *method = &natives[NATIVE_DICT_KEYS + index];
+    for (size_t i = 0; i < sizeof method_ranges / sizeof *method_ranges; ++i) {
+        if (type_base(type) == method_ranges[i].receiver &&
+            index <= (size_t)(method_ranges[i].last - method_ranges[i].first)) {
+            const Native *method = &natives[method_ranges[i].first + index];
             return (NativeMember){method->name, TYPE_FN, method->result};
         }
-        return (NativeMember){0};
+    }
+    switch (type_base(type)) {
     case TYPE_DATE: return (NativeMember){.name = date_component_name(index), .type = TYPE_NUMBER};
     case TYPE_TIMER:
         return index < sizeof timer_members / sizeof *timer_members ? timer_members[index] : (NativeMember){0};
@@ -2656,11 +2673,12 @@ NativeMember native_member_at(Type type, size_t index)
 
 NativeId native_method(Type receiver, Text name)
 {
-    if ((receiver == TYPE_STRING || receiver == TYPE_ANY) && text_equal(natives[NATIVE_STRING_EQUALS].name, name)) {
-        return NATIVE_STRING_EQUALS;
-    }
-    if (type_base(receiver) == TYPE_DICT || receiver == TYPE_ANY) {
-        for (NativeId id = NATIVE_DICT_KEYS; id <= NATIVE_DICT_CONTAINS; ++id) {
+    Type base = type_base(receiver);
+    for (size_t i = 0; i < sizeof method_ranges / sizeof *method_ranges; ++i) {
+        if (base != TYPE_ANY && base != method_ranges[i].receiver) {
+            continue;
+        }
+        for (NativeId id = method_ranges[i].first; id <= method_ranges[i].last; ++id) {
             if (text_equal(natives[id].name, name)) {
                 return id;
             }

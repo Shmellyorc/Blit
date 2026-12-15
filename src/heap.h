@@ -23,6 +23,8 @@ typedef enum {
     HEAP_UNCOPYABLE_TILE_COLLISION,
     HEAP_UNCOPYABLE_TILE_WORLD, HEAP_UNCOPYABLE_ROOM_STREAM, HEAP_UNCOPYABLE_TILE_ROOM,
     HEAP_UNKNOWN_FIELD,
+    HEAP_NO_DEFAULT,
+    HEAP_MUTATION_GUARDED,
 } HeapStatus;
 
 typedef struct {
@@ -101,6 +103,11 @@ typedef struct {
     bool queued;
 } TimerState;
 
+typedef struct HeapMutationGuard {
+    ObjectHandle object;
+    struct HeapMutationGuard *previous;
+} HeapMutationGuard;
+
 typedef struct {
     Types types;
     ManagedObject *objects;
@@ -113,6 +120,7 @@ typedef struct {
     size_t iterator_count;
     size_t iterator_capacity;
     uint32_t iterator_free;
+    HeapMutationGuard *mutation_guards;
     AllocationHistory *history;
     Camera *cameras;
     size_t history_count;
@@ -126,6 +134,10 @@ typedef struct {
 
 const char *heap_status_message(HeapStatus status);
 HeapStatus heap_check(Heap *heap, Value value);
+bool heap_mutation_blocked(const Heap *heap, Value value);
+bool heap_canvas_mutation_blocked(const Heap *heap, const Canvas *canvas);
+HeapStatus heap_guard_collection(Heap *heap, Value collection, HeapMutationGuard *guard);
+void heap_unguard_collection(Heap *heap, HeapMutationGuard *guard);
 bool heap_reference_live(const Heap *heap, Value value);
 void heap_note_stale(const Heap *heap, Diagnostic *diag);
 HeapStatus heap_value_type(Heap *heap, Value value, Type *type);
@@ -249,6 +261,11 @@ HeapStatus heap_array_add(Heap *heap, Value array, Value value, bool adopt);
 HeapStatus heap_array_insert(Heap *heap, Value array, size_t index, Value value, bool adopt);
 HeapStatus heap_array_set(Heap *heap, Value array, size_t index, Value value);
 HeapStatus heap_array_swap(Heap *heap, Value array, size_t first, size_t second);
+HeapStatus heap_array_reverse(Heap *heap, Value array);
+HeapStatus heap_array_reorder(Heap *heap, Value array, size_t *order, size_t count);
+HeapStatus heap_array_slice(Heap *heap, Value array, size_t start, size_t length, uint64_t frame,
+                            AllocationSite site, Value *result);
+HeapStatus heap_array_resize(Heap *heap, Value array, size_t count, uint64_t frame, AllocationSite site);
 HeapStatus heap_array_remove(Heap *heap, Value array, size_t index, uint64_t frame, Value *result);
 HeapStatus heap_make_dict(Heap *heap, Type key, Type element, bool typed, uint64_t frame,
                           AllocationSite site, Value *result);

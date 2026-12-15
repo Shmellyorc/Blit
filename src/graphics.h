@@ -158,6 +158,7 @@ const char *graphics_set_target(Graphics *graphics, Canvas *canvas);
 const char *graphics_set_camera(Graphics *graphics, const Camera *camera);
 bool graphics_target_size(Graphics *graphics, Vec2 *size);
 bool graphics_target_is(const Graphics *graphics, const Canvas *canvas);
+const Canvas *graphics_active_canvas(const Graphics *graphics);
 const char *graphics_push_clip(Graphics *graphics, const ClipSpec *spec);
 const char *graphics_pop_clip(Graphics *graphics);
 const char *graphics_clear_clips(Graphics *graphics);

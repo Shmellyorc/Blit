@@ -5,6 +5,20 @@ import resource
 import system
 import window
 
+protected_targets := [canvas.create(2, 2)]
+draw.target(protected_targets[0])
+try
+    find(protected_targets, predicate = fn(target : canvas) -> bool
+        draw.clear(#ff0000)
+        return true
+    end)
+    assert(false, "drawing cannot mutate an active protected canvas")
+catch message
+    assert(message == "cannot mutate a collection or its owned values during a collection callback")
+end
+draw.target(nil)
+free(protected_targets)
+
 first : canvas = canvas.create(12, 10, linear = true)
 assert(not window.is_open() and canvas.size(first) == vec2(12, 10))
 before := resource.info(first)

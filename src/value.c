@@ -74,6 +74,21 @@ Value value_scene_function(uint32_t function, uint64_t scene)
     return (Value){VALUE_FN, {.script = {function, scene}}};
 }
 
+bool value_scalar_default(Type type, Value *result)
+{
+    switch (type) {
+    case TYPE_ANY: case TYPE_NIL: *result = (Value){.kind = VALUE_NIL}; return true;
+    case TYPE_BOOL: *result = value_bool(false); return true;
+    case TYPE_STRING: *result = value_string(text_from_cstr("")); return true;
+    case TYPE_NUMBER: case TYPE_BYTE: case TYPE_SHORT: case TYPE_INT: *result = value_integer(0); return true;
+    case TYPE_FLOAT: *result = (Value){.kind = VALUE_FLOAT}; return true;
+    case TYPE_VEC2: *result = (Value){.kind = VALUE_VEC2}; return true;
+    case TYPE_RECT: *result = (Value){.kind = VALUE_RECT}; return true;
+    case TYPE_COLOR: *result = (Value){.kind = VALUE_COLOR}; return true;
+    default: return false;
+    }
+}
+
 uint32_t value_script_function(Value value)
 {
     return value.kind == VALUE_CLOSURE ? value.as.closure->function : value.as.script.index;

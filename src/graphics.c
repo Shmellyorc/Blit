@@ -1072,6 +1072,11 @@ bool graphics_target_is(const Graphics *graphics, const Canvas *canvas)
     return graphics && canvas && graphics->canvas == canvas;
 }
 
+const Canvas *graphics_active_canvas(const Graphics *graphics)
+{
+    return graphics ? graphics->canvas : NULL;
+}
+
 const char *graphics_push_clip(Graphics *graphics, const ClipSpec *spec)
 {
     RenderSurface *surface = drawing_surface(graphics);

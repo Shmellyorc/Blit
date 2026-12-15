@@ -124,6 +124,8 @@ const char *heap_status_message(HeapStatus status)
     case HEAP_KEY_TYPE: return "key does not satisfy the dictionary key type";
     case HEAP_FIXED_FIELDS: return "cannot change the fields of a named dictionary";
     case HEAP_UNKNOWN_FIELD: return "unknown named dictionary field";
+    case HEAP_NO_DEFAULT: return "resizing this array requires explicit initializers for new elements";
+    case HEAP_MUTATION_GUARDED: return "cannot mutate a collection or its owned values during a collection callback";
     case HEAP_UNCOPYABLE_RESOURCE: return "cannot deep copy a collection that owns this native resource";
     case HEAP_UNCOPYABLE_FILE: return "cannot deep copy a collection that owns an open file";
     case HEAP_UNCOPYABLE_TWEEN: return "cannot deep copy a collection that owns a tween";
@@ -227,6 +229,35 @@ static bool owned_by(const Heap *heap, ObjectHandle candidate, ObjectHandle ance
     return false;
 }
 
+bool heap_mutation_blocked(const Heap *heap, Value value)
+{
+    if (!heap->mutation_guards || (!value_is_managed(value) && value.kind != VALUE_NET_PEER)) {
+        return false;
+    }
+    ObjectHandle handle = value.kind == VALUE_NET_PEER ? value.as.peer.host : value.as.object.handle;
+    for (const HeapMutationGuard *guard = heap->mutation_guards; guard; guard = guard->previous) {
+        if (owned_by(heap, handle, guard->object)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool heap_canvas_mutation_blocked(const Heap *heap, const Canvas *canvas)
+{
+    if (!canvas || !heap->mutation_guards) {
+        return false;
+    }
+    for (size_t i = 0; i < heap->count; ++i) {
+        const ManagedObject *object = &heap->objects[i];
+        if (object->live && object->kind == VALUE_CANVAS && object->canvas == canvas) {
+            Value value = {VALUE_CANVAS, {.object = {.handle = handle_of(heap, object)}}};
+            return heap_mutation_blocked(heap, value);
+        }
+    }
+    return false;
+}
+
 static void adjust_iterator_counts(Heap *heap, ObjectHandle handle, uint32_t count, bool add)
 {
     while (handle.generation) {
@@ -268,6 +299,25 @@ static HeapStatus resolve_array(Heap *heap, Value array, ManagedObject **object)
 static HeapStatus resolve_dict(Heap *heap, Value dict, ManagedObject **object)
 {
     return dict.kind == VALUE_DICT ? resolve_object(heap, dict, object) : HEAP_NOT_DICT;
+}
+
+HeapStatus heap_guard_collection(Heap *heap, Value value, HeapMutationGuard *guard)
+{
+    ManagedObject *object;
+    HeapStatus status = resolve_collection(heap, value, &object);
+    if (status != HEAP_OK) {
+        return status;
+    }
+    *guard = (HeapMutationGuard){value.as.object.handle, heap->mutation_guards};
+    heap->mutation_guards = guard;
+    adjust_iterator_counts(heap, guard->object, 1, true);
+    return HEAP_OK;
+}
+
+void heap_unguard_collection(Heap *heap, HeapMutationGuard *guard)
+{
+    adjust_iterator_counts(heap, guard->object, 1, false);
+    heap->mutation_guards = guard->previous;
 }
 
 HeapStatus heap_value_type(Heap *heap, Value value, Type *type)
@@ -1345,6 +1395,9 @@ void heap_root_scope(Heap *heap, Value value, uint64_t scope)
 
 HeapStatus heap_free(Heap *heap, Value value)
 {
+    if (heap_mutation_blocked(heap, value)) {
+        return HEAP_MUTATION_GUARDED;
+    }
     ManagedObject *object;
     HeapStatus status = resolve_managed(heap, value, &object);
     if (status != HEAP_OK) {
@@ -1488,7 +1541,8 @@ static unsigned char *packed_record_row(const Heap *heap, const ManagedObject *r
 unsigned char *heap_packed_record_data(Heap *heap, Value value)
 {
     ManagedObject *record;
-    return resolve_dict(heap, value, &record) == HEAP_OK && record->packed_parent.generation ?
+    return !heap_mutation_blocked(heap, value) && resolve_dict(heap, value, &record) == HEAP_OK &&
+           record->packed_parent.generation ?
            packed_record_row(heap, record) : NULL;
 }
 
@@ -1738,6 +1792,12 @@ static Entry make_entry(Heap *heap, ManagedObject *owner, Value value, bool adop
     return entry;
 }
 
+static bool guarded_adoption(const Heap *heap, Value value, bool adopt)
+{
+    return adopt && value_is_managed(value) && heap_mutation_blocked(heap, value) &&
+           !heap->objects[value.as.object.handle.index].owner.generation;
+}
+
 static HeapStatus check_element(Heap *heap, const Array *array, Value value, Value *cast)
 {
     HeapStatus status = heap_check(heap, value);
@@ -1783,6 +1843,9 @@ static void move_packed_rows(Heap *heap, ManagedObject *object, size_t to, size_
 
 static HeapStatus array_insert(Heap *heap, Value value, const size_t *position, Value element, bool adopt)
 {
+    if (heap_mutation_blocked(heap, value)) {
+        return HEAP_MUTATION_GUARDED;
+    }
     ManagedObject *object;
     HeapStatus status = resolve_array(heap, value, &object);
     if (status != HEAP_OK) {
@@ -1797,6 +1860,9 @@ static HeapStatus array_insert(Heap *heap, Value value, const size_t *position, 
     status = check_element(heap, array, element, &cast);
     if (status != HEAP_OK) {
         return status;
+    }
+    if (guarded_adoption(heap, cast, adopt)) {
+        return HEAP_MUTATION_GUARDED;
     }
     if (array->count >= INT64_MAX) {
         return HEAP_TOO_LARGE;
@@ -1850,6 +1916,9 @@ HeapStatus heap_array_insert(Heap *heap, Value value, size_t index, Value elemen
 
 static HeapStatus replace_entry(Heap *heap, ManagedObject *object, size_t index, Value cast, bool adopt)
 {
+    if (guarded_adoption(heap, cast, adopt)) {
+        return HEAP_MUTATION_GUARDED;
+    }
     Entry *entries = object->array.data;
     Entry previous = entries[index];
     if (previous.owned && value_is_managed(cast)) {
@@ -1876,6 +1945,9 @@ static HeapStatus replace_entry(Heap *heap, ManagedObject *object, size_t index,
 
 HeapStatus heap_array_set(Heap *heap, Value value, size_t index, Value element)
 {
+    if (heap_mutation_blocked(heap, value)) {
+        return HEAP_MUTATION_GUARDED;
+    }
     ManagedObject *object;
     HeapStatus status = resolve_array(heap, value, &object);
     if (status != HEAP_OK) {
@@ -1996,23 +2068,9 @@ HeapStatus heap_set_tile_collision_bodies(Heap *heap, Value value, Value bodies)
     return object->kind == VALUE_TILE_COLLISION ? replace_entry(heap, object, 0, bodies, true) : HEAP_ELEMENT_TYPE;
 }
 
-HeapStatus heap_array_swap(Heap *heap, Value value, size_t first, size_t second)
+static void swap_array_entries(Heap *heap, ManagedObject *object, size_t first, size_t second)
 {
-    ManagedObject *object;
-    HeapStatus status = resolve_array(heap, value, &object);
-    if (status != HEAP_OK) {
-        return status;
-    }
     Array *array = &object->array;
-    if (array->iterator_head) {
-        return HEAP_ITERATING;
-    }
-    if (first >= array->count || second >= array->count) {
-        return HEAP_BOUNDS;
-    }
-    if (first == second) {
-        return HEAP_OK;
-    }
     size_t width = element_size(array->element);
     unsigned char *a = (unsigned char *)array->data + first * width;
     unsigned char *b = (unsigned char *)array->data + second * width;
@@ -2043,7 +2101,118 @@ HeapStatus heap_array_swap(Heap *heap, Value value, size_t first, size_t second)
             heap->objects[entries[second].value.as.object.handle.index].packed_index = second;
         }
     }
+}
+
+HeapStatus heap_array_swap(Heap *heap, Value value, size_t first, size_t second)
+{
+    if (heap_mutation_blocked(heap, value)) {
+        return HEAP_MUTATION_GUARDED;
+    }
+    ManagedObject *object;
+    HeapStatus status = resolve_array(heap, value, &object);
+    if (status != HEAP_OK) {
+        return status;
+    }
+    if (object->array.iterator_head) {
+        return HEAP_ITERATING;
+    }
+    if (first >= object->array.count || second >= object->array.count) {
+        return HEAP_BOUNDS;
+    }
+    if (first != second) {
+        swap_array_entries(heap, object, first, second);
+    }
     return HEAP_OK;
+}
+
+HeapStatus heap_array_reverse(Heap *heap, Value value)
+{
+    if (heap_mutation_blocked(heap, value)) {
+        return HEAP_MUTATION_GUARDED;
+    }
+    ManagedObject *object;
+    HeapStatus status = resolve_array(heap, value, &object);
+    if (status != HEAP_OK || object->array.count < 2) {
+        return status;
+    }
+    if (object->array.iterator_head) {
+        return HEAP_ITERATING;
+    }
+    size_t count = object->array.count;
+    for (size_t i = 0; i < count / 2; ++i) {
+        swap_array_entries(heap, object, i, count - 1 - i);
+    }
+    return HEAP_OK;
+}
+
+HeapStatus heap_array_reorder(Heap *heap, Value value, size_t *order, size_t count)
+{
+    if (heap_mutation_blocked(heap, value)) {
+        return HEAP_MUTATION_GUARDED;
+    }
+    ManagedObject *object;
+    HeapStatus status = resolve_array(heap, value, &object);
+    if (status != HEAP_OK) {
+        return status;
+    }
+    if (count != object->array.count) {
+        return HEAP_BOUNDS;
+    }
+    if (object->array.iterator_head) {
+        return HEAP_ITERATING;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        status = heap_check(heap, array_value(&object->array, i));
+        if (status != HEAP_OK) {
+            return status;
+        }
+    }
+    // Every index is consumed once. The permutation is built by the sorter.
+    for (size_t i = 0; i < count; ++i) {
+        size_t current = i;
+        while (order[current] != i) {
+            size_t source = order[current];
+            swap_array_entries(heap, object, current, source);
+            order[current] = current;
+            current = source;
+        }
+        order[current] = current;
+    }
+    return HEAP_OK;
+}
+
+HeapStatus heap_array_slice(Heap *heap, Value value, size_t start, size_t length, uint64_t frame,
+                            AllocationSite site, Value *result)
+{
+    ManagedObject *object;
+    HeapStatus status = resolve_array(heap, value, &object);
+    if (status != HEAP_OK) {
+        return status;
+    }
+    if (start > object->array.count || length > object->array.count - start) {
+        return HEAP_BOUNDS;
+    }
+    Type element = object->array.element;
+    bool packed = is_packed(element);
+    status = heap_make_array(heap, element, packed ? length : 0, frame, site, result);
+    if (status != HEAP_OK || length == 0) {
+        return status;
+    }
+    const Array *source = &heap->objects[value.as.object.handle.index].array;
+    if (packed) {
+        size_t width = element_size(element);
+        void *data = heap->objects[result->as.object.handle.index].array.data;
+        memcpy(data, (const unsigned char *)source->data + start * width, length * width);
+        return HEAP_OK;
+    }
+    status = heap_array_reserve(heap, *result, length);
+    for (size_t i = 0; status == HEAP_OK && i < length; ++i) {
+        status = heap_array_add(heap, *result, array_value(source, start + i), false);
+    }
+    if (status != HEAP_OK) {
+        heap_free(heap, *result);
+    }
+    return status;
 }
 
 static HeapStatus remove_entry(Heap *heap, ManagedObject *object, size_t index,
@@ -2056,6 +2225,9 @@ static HeapStatus remove_entry(Heap *heap, ManagedObject *object, size_t index,
         Entry *entries = array->data;
         Entry entry = entries[index];
         if (entry.owned) {
+            if (heap_mutation_blocked(heap, entry.value)) {
+                return HEAP_MUTATION_GUARDED;
+            }
             uint64_t claim = new_claim(heap);
             if (!claim) {
                 return HEAP_TOO_LARGE;
@@ -2108,6 +2280,9 @@ static HeapStatus remove_entry(Heap *heap, ManagedObject *object, size_t index,
 
 HeapStatus heap_array_remove(Heap *heap, Value value, size_t index, uint64_t frame, Value *result)
 {
+    if (heap_mutation_blocked(heap, value)) {
+        return HEAP_MUTATION_GUARDED;
+    }
     ManagedObject *object;
     HeapStatus status = resolve_array(heap, value, &object);
     if (status != HEAP_OK) {
@@ -2255,28 +2430,20 @@ HeapStatus heap_ui_detach(Heap *heap, Value parent_value, Value child_value, uin
     return status;
 }
 
-HeapStatus heap_clear(Heap *heap, Value value)
+static HeapStatus truncate_collection(Heap *heap, ManagedObject *object, size_t count)
 {
-    ManagedObject *object;
-    HeapStatus status = resolve_collection(heap, value, &object);
-    if (status != HEAP_OK) {
-        return status;
-    }
-    if (object->nominal) {
-        return HEAP_FIXED_FIELDS;
-    }
     Array *array = &object->array;
     if (object->kind == VALUE_DICT || !is_packed(array->element)) {
         Entry *entries = array->data;
         if (object->active_iterators) {
-            for (size_t i = 0; i < array->count; ++i) {
+            for (size_t i = count; i < array->count; ++i) {
                 Entry entry = entries[i];
                 if (entry.owned && heap->objects[entry.value.as.object.handle.index].active_iterators) {
                     return HEAP_ITERATING;
                 }
             }
         }
-        while (array->count) {
+        while (array->count > count) {
             Entry entry = entries[--array->count];
             if (object->kind == VALUE_DICT) {
                 value_release(object->keys[array->count].value);
@@ -2288,12 +2455,82 @@ HeapStatus heap_clear(Heap *heap, Value value)
             }
         }
     }
-    array->count = 0;
+    array->count = count;
     for (uint32_t token = array->iterator_head; token;) {
         ArrayIterator *iterator = &heap->iterators[token - 1];
-        iterator->next = iterator->end = 0;
-        iterator->has_current = false;
+        if (iterator->end > count) {
+            iterator->end = count;
+        }
+        if (iterator->next > count) {
+            iterator->next = count;
+        }
+        if (iterator->current >= count) {
+            iterator->has_current = false;
+        }
         token = iterator->next_token;
+    }
+    return HEAP_OK;
+}
+
+HeapStatus heap_clear(Heap *heap, Value value)
+{
+    if (heap_mutation_blocked(heap, value)) {
+        return HEAP_MUTATION_GUARDED;
+    }
+    ManagedObject *object;
+    HeapStatus status = resolve_collection(heap, value, &object);
+    if (status != HEAP_OK) {
+        return status;
+    }
+    return object->nominal ? HEAP_FIXED_FIELDS : truncate_collection(heap, object, 0);
+}
+
+HeapStatus heap_array_resize(Heap *heap, Value value, size_t count, uint64_t frame, AllocationSite site)
+{
+    if (heap_mutation_blocked(heap, value)) {
+        return HEAP_MUTATION_GUARDED;
+    }
+    ManagedObject *object;
+    HeapStatus status = resolve_array(heap, value, &object);
+    if (status != HEAP_OK || object->array.count == count) {
+        return status;
+    }
+    size_t previous = object->array.count;
+    if (count < previous) {
+        return truncate_collection(heap, object, count);
+    }
+    Type element = object->array.element;
+    Type base = type_base(element);
+    Value initial = {0};
+    bool scalar = value_scalar_default(element, &initial);
+    if (!scalar && (base != TYPE_ARRAY && (base != TYPE_DICT || types_shape(&heap->types, element)))) {
+        return HEAP_NO_DEFAULT;
+    }
+    status = heap_array_reserve(heap, value, count);
+    if (status != HEAP_OK) {
+        return status;
+    }
+    Array *array = &object->array;
+    if (is_packed(element)) {
+        size_t width = element_size(element);
+        memset((unsigned char *)array->data + previous * width, 0, (count - previous) * width);
+        array->count = count;
+        return HEAP_OK;
+    }
+    Type nested = scalar ? TYPE_ANY : types_element(&heap->types, element);
+    Type key = base == TYPE_DICT ? types_key(&heap->types, element) : TYPE_ANY;
+    while (array->count < count) {
+        if (!scalar) {
+            status = base == TYPE_ARRAY ? heap_make_array(heap, nested, 0, frame, site, &initial) :
+                heap_make_dict(heap, key, nested, element != TYPE_DICT, frame, site, &initial);
+            object = &heap->objects[value.as.object.handle.index];
+            array = &object->array;
+            if (status != HEAP_OK) {
+                truncate_collection(heap, object, previous);
+                return status;
+            }
+        }
+        ((Entry *)array->data)[array->count++] = make_entry(heap, object, initial, true);
     }
     return HEAP_OK;
 }
@@ -2411,6 +2648,9 @@ HeapStatus heap_dict_reserve(Heap *heap, Value dictionary, size_t capacity)
 static HeapStatus store_dict_field(Heap *heap, Value dictionary, Value key, Value value,
                                   Type field_type, bool unique, bool adopt)
 {
+    if (heap_mutation_blocked(heap, dictionary)) {
+        return HEAP_MUTATION_GUARDED;
+    }
     ManagedObject *object;
     HeapStatus status = resolve_dict(heap, dictionary, &object);
     if (status != HEAP_OK) {
@@ -2456,6 +2696,9 @@ static HeapStatus store_dict_field(Heap *heap, Value dictionary, Value key, Valu
     if (heap_coerce(heap, cast, array->element, &cast)) {
         return HEAP_ELEMENT_TYPE;
     }
+    if (guarded_adoption(heap, cast, adopt)) {
+        return HEAP_MUTATION_GUARDED;
+    }
     status = heap_dict_reserve(heap, dictionary, array->count + 1);
     if (status != HEAP_OK) {
         return status;
@@ -2478,6 +2721,9 @@ HeapStatus heap_dict_insert(Heap *heap, Value dictionary, Value key, Value value
 
 HeapStatus heap_dict_remove(Heap *heap, Value dictionary, Value key, uint64_t frame, Value *result)
 {
+    if (heap_mutation_blocked(heap, dictionary)) {
+        return HEAP_MUTATION_GUARDED;
+    }
     ManagedObject *object;
     HeapStatus status = resolve_dict(heap, dictionary, &object);
     if (status != HEAP_OK) {
@@ -2584,6 +2830,9 @@ HeapStatus heap_record_get(Heap *heap, Value record, size_t offset, Value *resul
 
 HeapStatus heap_record_restore(Heap *heap, Value record, size_t offset, Value value, bool adopt)
 {
+    if (heap_mutation_blocked(heap, record)) {
+        return HEAP_MUTATION_GUARDED;
+    }
     ManagedObject *object;
     HeapStatus status = resolve_dict(heap, record, &object);
     if (status != HEAP_OK) {

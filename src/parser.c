@@ -630,7 +630,8 @@ static Node *expression_body(Parser *parser, unsigned precedence)
             continue;
         }
         if (match(parser, TOK_DOT)) {
-            if (!expect(parser, TOK_NAME)) {
+            bool reverse_call = parser->next.kind == TOK_LPAREN && match(parser, TOK_REVERSE);
+            if (!reverse_call && !expect(parser, TOK_NAME)) {
                 return NULL;
             }
             Token name = parser->previous;

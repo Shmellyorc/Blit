@@ -46,6 +46,42 @@ free(inserted)
 add(particles, outside, adopt = false)
 outside.layer = 22
 assert(particles[100].layer == 22)
+particles.reverse()
+assert(particles[0] == outside and particles[100] == shifted and shifted.id == 2)
+particles.reverse()
+borrowed_records := particles.slice(0, 2)
+assert(type(borrowed_records) == "array[particle]" and borrowed_records[0] == shifted)
+free(borrowed_records)
+assert(shifted.id == 2)
+try
+    particles.resize(102)
+    assert(false, "named records require explicit initialization when growing an array")
+catch message
+    assert(message == "resizing this array requires explicit initializers for new elements")
+end
+assert(count(particles) == 101 and particles[0] == shifted)
+fn by_layer(a : particle, b : particle) -> bool
+    return a.layer < b.layer
+end
+
+particles.sort(by_layer)
+assert(particles[0] == outside and particles[1] == shifted and shifted.id == 2)
+fn change_id(record : particle) -> bool
+    record.id = 0
+    return true
+end
+
+try
+    particles.sort(fn(a : particle, b : particle) -> bool
+        return change_id(a)
+    end)
+    assert(false, "packed owned descendants must be protected")
+catch message
+    assert(message == "cannot mutate a collection or its owned values during a collection callback")
+end
+assert(particles[1] == shifted and shifted.id == 2 and shifted.layer == 65535)
+particles.sort(fn(a : particle, b : particle) -> bool return a.id < b.id end)
+assert(particles[0] == shifted and particles[100] == outside)
 snapshot := copy(particles, deep = true)
 assert(snapshot[0] != shifted and snapshot[0].id == 2)
 assert(snapshot[100] == outside)

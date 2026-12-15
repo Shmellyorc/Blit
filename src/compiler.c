@@ -1164,7 +1164,7 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
             return expression_type(TYPE_INFER);
         }
         instruction(c, node->span, OP_METHOD, dst, dst, index);
-        if (base == TYPE_STRING) {
+        if (base == TYPE_STRING || base == TYPE_ARRAY) {
             Expr result = expression_type(TYPE_FN);
             result.native = true;
             result.callable = method;
@@ -1361,16 +1361,11 @@ static Expr compile_default(Compiler *c, const Node *node, uint32_t dst, Type ty
         return expression_type(TYPE_INFER);
     }
     Span span = node->span;
+    Value value;
+    if (value_scalar_default(type, &value)) {
+        return emit_constant(c, span, dst, value);
+    }
     switch (type_base(type)) {
-    case TYPE_ANY: case TYPE_NIL: return emit_constant(c, span, dst, (Value){.kind = VALUE_NIL});
-    case TYPE_BOOL: return emit_constant(c, span, dst, value_bool(false));
-    case TYPE_STRING: return emit_constant(c, span, dst, value_string(text_from_cstr("")));
-    case TYPE_NUMBER: case TYPE_BYTE: case TYPE_SHORT: case TYPE_INT:
-        return emit_constant(c, span, dst, value_integer(0));
-    case TYPE_FLOAT: return emit_constant(c, span, dst, (Value){.kind = VALUE_FLOAT, .as.decimal = 0.0});
-    case TYPE_VEC2: return emit_constant(c, span, dst, (Value){.kind = VALUE_VEC2});
-    case TYPE_RECT: return emit_constant(c, span, dst, (Value){.kind = VALUE_RECT});
-    case TYPE_COLOR: return emit_constant(c, span, dst, (Value){.kind = VALUE_COLOR});
     case TYPE_ARRAY: case TYPE_DICT: {
         const Symbol *record = default_record(c->program, c->fn->module, node->as.default_type);
         if (record) {

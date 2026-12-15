@@ -1,3 +1,7 @@
+import binary
+import image
+import time
+
 fn values() -> array[number]
     items : array[number] = [4, 5, 6,]
     return items
@@ -95,6 +99,161 @@ for value in cursor then
 end
 assert(seen == 1243 and count(cursor) == 6)
 free(cursor)
+
+ordered : array[int] = [10, 20, 30]
+assert(ordered.contains(20.0) and not ordered.contains(40))
+ordered.reverse()
+assert(ordered[0] == 30 and ordered[2] == 10)
+middle := ordered.slice(1, 2)
+assert(type(middle) == "array[int]" and middle[0] == 20 and middle[1] == 10)
+empty := ordered.slice(3, 0)
+assert(type(empty) == "array[int]" and count(empty) == 0)
+free(empty)
+ordered.resize(5)
+assert(count(ordered) == 5 and ordered[3] == 0 and ordered[4] == 0)
+ordered.resize(1)
+assert(ordered[0] == 30 and count(ordered) == 1 and middle[0] == 20)
+free(middle)
+free(ordered)
+
+nested : array[array[byte]] = []
+nested.resize(2)
+assert(type(nested[0]) == "array[byte]" and nested[0] != nested[1])
+add(nested[0], 42)
+snapshot := nested.slice(0, 1)
+assert(snapshot[0] == nested[0])
+free(snapshot)
+assert(nested[0][0] == 42)
+nested.resize(0)
+assert(count(nested) == 0)
+free(nested)
+
+text_items : array[string] = ["first"]
+text_items.resize(2)
+assert(text_items[1] == "")
+free(text_items)
+
+fn reverse_dynamic(items : any)
+    items.reverse()
+    assert(items.contains(3))
+end
+
+values_again := [1, 2, 3]
+reverse_dynamic(values_again)
+assert(values_again[0] == 3)
+free(values_again)
+
+unordered := [4, 1, 3, 2]
+unordered.sort()
+assert(unordered[0] == 1 and unordered[1] == 2 and unordered[2] == 3 and unordered[3] == 4)
+unordered.sort(fn(a : number, b : number) -> bool return a > b end)
+assert(unordered[0] == 4 and unordered[3] == 1)
+assert(find(unordered, predicate = fn(value : number) -> bool return value % 2 == 0 end) == 0)
+assert(find(unordered, predicate = fn(value : number) -> bool return value > 10 end) == nil)
+free(unordered)
+
+words := ["é", "a", "aa", "b"]
+words.sort()
+assert(words[0] == "a" and words[1] == "aa" and words[2] == "b" and words[3] == "é")
+free(words)
+
+guarded := [3, 1, 2]
+other_values := [4, 7]
+try
+    guarded.sort(fn(a : number, b : number) -> bool
+        add(other_values, 9)
+        add(guarded, 42)
+        return a < b
+    end)
+    assert(false, "alias mutations must fail")
+catch message
+    assert(message == "cannot mutate a collection or its owned values during a collection callback")
+end
+assert(guarded[0] == 3 and count(guarded) == 3 and other_values.contains(9))
+try
+    guarded.sort(fn(a : number, b : number) -> bool
+        if a == 2 then throw "comparison failed" end
+        return a < b
+    end)
+    assert(false, "comparator failure must propagate")
+catch message
+    assert(message == "comparison failed")
+end
+assert(guarded[0] == 3 and guarded[1] == 1 and guarded[2] == 2)
+
+guarded.sort(fn(a : number, b : number) -> bool
+    assert(find(other_values, predicate = fn(value : number) -> bool return value == 9 end) == 2)
+    return a < b
+end)
+assert(guarded[0] == 1 and guarded[2] == 3)
+
+fn background()
+    await time.frame
+end
+
+try
+    guarded.sort(fn(a : number, b : number) -> bool
+        background()
+        return a < b
+    end)
+    assert(false, "collection callbacks must not launch coroutines")
+catch message
+    assert(message == "collection callbacks cannot launch coroutines")
+end
+assert(guarded[0] == 1 and guarded[2] == 3)
+
+try
+    find(guarded, predicate = fn(value : number) -> bool
+        await time.frame
+        return value > 1
+    end)
+    assert(false, "collection callbacks must not suspend")
+catch message
+    assert(message == "collection callback must be synchronous, take one argument and return bool")
+end
+free(other_values)
+free(guarded)
+
+external_owner := [[99]]
+borrowed_values : array[any] = [external_owner[0], 7]
+try
+    borrowed_values.sort(fn(a : any, b : any) -> bool
+        clear(external_owner)
+        return true
+    end)
+    assert(false, "sort must check borrows before modifying order")
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+assert(count(external_owner) == 0 and borrowed_values[1] == 7)
+free(borrowed_values)
+free(external_owner)
+
+buffers : array[array[byte]] = [[0], [1]]
+try
+    buffers.sort(fn(a : array[byte], b : array[byte]) -> bool
+        binary.write_u8(a, 0, 42)
+        return a[0] < b[0]
+    end)
+    assert(false, "native buffer writes must respect the collection guard")
+catch message
+    assert(message == "cannot mutate a collection or its owned values during a collection callback")
+end
+assert(buffers[0][0] == 0 and buffers[1][0] == 1)
+free(buffers)
+
+images := [image.create(1, 1, #ff0000), image.create(1, 1, #0000ff)]
+try
+    images.sort(fn(a : image, b : image) -> bool
+        image.fill(a, #000000)
+        return false
+    end)
+    assert(false, "native resources owned by the array must be protected")
+catch message
+    assert(message == "cannot mutate a collection or its owned values during a collection callback")
+end
+assert(image.get_pixel(images[0], 0, 0) == #ff0000 and image.get_pixel(images[1], 0, 0) == #0000ff)
+free(images)
 
 cycle := []
 child_cycle := []

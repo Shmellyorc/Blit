@@ -125,6 +125,7 @@ typed[42] = "typed key"
 typed_keys := typed.keys()
 typed_values := typed.values()
 assert(typed.contains(42) and not typed.contains(7))
+assert(find(typed, predicate = fn(value : string) -> bool return value.equals("typed key") end) == 42)
 assert(type(typed_keys) == "array[int]" and typed_keys[0] == 42 and typed_values[0] == "typed key")
 free(typed_keys)
 free(typed_values)

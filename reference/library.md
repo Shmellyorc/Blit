@@ -1827,6 +1827,7 @@ Core functions are available without an import.
 | `remove(collection : array, value = target)` | Removes a matching value. Returns nil when no match exists. |
 | `remove(dictionary, key)` | Removes a dictionary entry by key. Returns nil if the key is absent. |
 | `find(collection, value)` | Returns the first matching array index or dictionary key, or nil when no entry matches. |
+| `find(collection, predicate = callback)` | Calls a synchronous boolean function with each value in collection order and returns the first matching index or key, or nil. The collection and its owned values are protected during the search. |
 | `copy(collection, deep : bool)` | Returns an owned copy. Defaults to a shallow copy. Deep copies clone owned descendants that support copying and reject owned handles such as sockets and network hosts that have no copy operation. Borrowed entries remain borrows. |
 | `type(value) -> string` | Returns the type name, including array element types, typed dictionary parameters and enum names. Numeric values report `number`. |
 | `create(kind : string, size : number)` | Creates an owned collection. The optional size defaults to zero. |
@@ -1873,6 +1874,10 @@ Dictionary `keys()` and `values()` return owned arrays in storage order.
 `values()` borrows managed entries. Dictionary `contains(key)` checks presence
 even when the stored value is `nil`. These methods are available in direct
 dot calls when the dictionary has no field with that method's name.
+
+Array methods `sort(comparator)`, `contains(value)`, `reverse()`, `slice(start, length)`, and
+`resize(size)` preserve the array's element type. See the language reference
+for array lifetimes and bounds.
 
 Numeric conversion targets are `number`, `byte`, `short`, `int` and `float`. They accept numeric values, booleans as 0 or 1, enum member integers and strings holding a complete optional-sign numeric literal. The target’s range and precision checks apply. `bool` accepts booleans, the numeric values 0 and 1, or the exact strings `"true"` and `"false"`. `string` formats scalar values as displayed by `print`, including an enum value’s integer.
 

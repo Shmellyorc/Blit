@@ -289,6 +289,7 @@ struct Vm {
     ActiveTimers timers;
     unsigned startup_depth;
     unsigned cleanup_depth;
+    unsigned collection_callback_depth;
     unsigned dispatch_depth;
     bool virtual_time;
     bool exit_requested;
@@ -997,6 +998,16 @@ static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, co
 static bool method_value(Vm *vm, const Frame *frame, Value value, Value index, Value *result)
 {
     Type type = value_type(value);
+    if (type == TYPE_ARRAY && value_type(index) == TYPE_STRING) {
+        NativeId method = native_method(type, value_string_text(index));
+        if (method != NATIVE_COUNT) {
+            if (!check_heap(vm, frame, active_span(frame), heap_check(&vm->heap, value))) {
+                return false;
+            }
+            *result = bind_object_method(value, method);
+            return true;
+        }
+    }
     if (type == TYPE_STRING && value_type(index) == TYPE_STRING) {
         NativeId method = native_method(type, value_string_text(index));
         if (method != NATIVE_COUNT) {
@@ -9856,6 +9867,199 @@ static bool native_web(Vm *vm, const Frame *frame, NativeId operation, const Slo
     return web_error_at(vm, frame, operation, failure);
 }
 
+static bool check_collection_callback(Vm *vm, const Frame *frame, Value callable, uint32_t count)
+{
+    if (callable.kind == VALUE_FN || callable.kind == VALUE_CLOSURE) {
+        const Function *fn = vm->program->functions.data[value_script_function(callable)];
+        if (!fn->may_await && fn->parameter_count == count &&
+            (fn->result == TYPE_BOOL || fn->result == TYPE_ANY || fn->implicit_result)) {
+            return true;
+        }
+    }
+    return vm_error(vm, frame, active_span(frame), "BL5001",
+                    "collection callback must be synchronous, take %s and return bool",
+                    count == 1 ? "one argument" : "two arguments");
+}
+
+static bool call_collection_callback(Vm *vm, const Frame *frame, Fiber *fiber, Value callable,
+                                     const Value *values, uint32_t count, bool *matched)
+{
+    if (vm->collection_callback_depth >= 256) {
+        return runtime_error(vm, frame, "collection callback depth exceeds 256");
+    }
+    Fiber *origin = vm->fiber;
+    vm->fiber = fiber;
+    ++vm->collection_callback_depth;
+    CallArgument arguments[2] = {{.span = active_span(frame)}, {.span = active_span(frame)}};
+    CallSite call = {.arguments = arguments, .count = count};
+    bool ok = invoke(vm, *frame, callable, call, NO_INDEX, values, false) && execute_guarded(vm, 0, 0, false);
+    if (ok && !vm->exit_requested) {
+        if (fiber->result.kind != VALUE_BOOL) {
+            if (fiber->result_frame) {
+                heap_unwind(&vm->heap, fiber->result_frame);
+            }
+            ok = runtime_error(vm, frame, "collection callback must return bool");
+        } else {
+            *matched = fiber->result.as.boolean;
+        }
+    }
+    --vm->collection_callback_depth;
+    vm->fiber = origin;
+    return ok;
+}
+
+static bool finish_collection_callback(Vm *vm, Fiber *fiber, bool ok)
+{
+    Fiber *origin = vm->fiber;
+    ++vm->collection_callback_depth;
+    Failure failure = dispose_fiber(vm, fiber);
+    --vm->collection_callback_depth;
+    vm->fiber = origin;
+    if (failure.diag.code) {
+        restore_failure(vm, failure);
+        return false;
+    }
+    discard_failure(failure);
+    return ok;
+}
+
+static bool find_with_predicate(Vm *vm, const Frame *frame, Value collection, Value predicate, Value *result)
+{
+    if (!check_collection_callback(vm, frame, predicate, 1)) {
+        return false;
+    }
+    Span span = active_span(frame);
+    HeapMutationGuard guard;
+    if (!check_heap(vm, frame, span, heap_guard_collection(&vm->heap, collection, &guard))) {
+        return false;
+    }
+    uint32_t token;
+    bool ok = check_heap(vm, frame, span, heap_iterator_open(&vm->heap, collection, &token));
+    if (ok) {
+        Fiber callback = {0};
+        record_fiber_origin(&callback, vm->fiber);
+        *result = (Value){.kind = VALUE_NIL};
+        while (!vm->exit_requested) {
+            bool available, matched = false;
+            Value key, value;
+            ok = check_heap(vm, frame, span, heap_iterator_next(&vm->heap, token, &available, &key, &value));
+            if (!ok || !available) {
+                break;
+            }
+            ok = call_collection_callback(vm, frame, &callback, predicate, &value, 1, &matched);
+            if (ok && matched) {
+                ok = check_heap(vm, frame, span, heap_check(&vm->heap, value));
+            }
+            if (!ok || matched) {
+                if (ok && matched) {
+                    *result = key;
+                    value_retain(key);
+                }
+                break;
+            }
+        }
+        ok = finish_collection_callback(vm, &callback, ok);
+        heap_iterator_close(&vm->heap, token);
+    }
+    heap_unguard_collection(&vm->heap, &guard);
+    return ok;
+}
+
+static bool sort_before(Vm *vm, const Frame *frame, Value array, size_t first, size_t second,
+                        Fiber *fiber, const Slot *comparator, bool *before)
+{
+    Span span = active_span(frame);
+    Value pair[2];
+    if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, array, first, &pair[0])) ||
+        !check_heap(vm, frame, span, heap_array_get(&vm->heap, array, second, &pair[1]))) {
+        return false;
+    }
+    if (comparator->bound) {
+        return call_collection_callback(vm, frame, fiber, comparator->value, pair, 2, before);
+    }
+    if (value_type(pair[0]) == TYPE_STRING && value_type(pair[1]) == TYPE_STRING) {
+        Text left = value_string_text(pair[0]), right = value_string_text(pair[1]);
+        int order = memcmp(left.data, right.data, left.length < right.length ? left.length : right.length);
+        *before = order < 0 || (!order && left.length < right.length);
+        return true;
+    }
+    if (type_is_number(value_type(pair[0])) && type_is_number(value_type(pair[1]))) {
+        Value result;
+        const char *failure = value_binary(TOK_LT, pair[0], pair[1], &result);
+        if (failure) {
+            return runtime_error(vm, frame, failure);
+        }
+        *before = result.as.boolean;
+        return true;
+    }
+    return runtime_error(vm, frame, "sort requires numbers, strings, or an explicit comparator");
+}
+
+static bool sort_array(Vm *vm, const Frame *frame, Value array, const Slot *comparator)
+{
+    Span span = active_span(frame);
+    if (heap_mutation_blocked(&vm->heap, array)) {
+        return check_heap(vm, frame, span, HEAP_MUTATION_GUARDED);
+    }
+    if (comparator->bound && !check_collection_callback(vm, frame, comparator->value, 2)) {
+        return false;
+    }
+    size_t count;
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, array, &count))) {
+        return false;
+    }
+    if (!count) {
+        return true;
+    }
+    size_t *buffer = count <= SIZE_MAX / (2 * sizeof *buffer) ? malloc(2 * count * sizeof *buffer) : NULL;
+    if (!buffer) {
+        return vm_error(vm, frame, span, "BL0001", "cannot allocate array sort permutation");
+    }
+    HeapMutationGuard guard;
+    if (!check_heap(vm, frame, span, heap_guard_collection(&vm->heap, array, &guard))) {
+        free(buffer);
+        return false;
+    }
+    Fiber callback = {0};
+    if (comparator->bound) {
+        record_fiber_origin(&callback, vm->fiber);
+    }
+    size_t *order = buffer, *scratch = buffer + count;
+    for (size_t i = 0; i < count; ++i) {
+        order[i] = i;
+    }
+    bool ok = true;
+    for (size_t width = 1; width < count && ok && !vm->exit_requested; width *= 2) {
+        for (size_t start = 0; start < count && ok && !vm->exit_requested;) {
+            size_t middle = start + (width < count - start ? width : count - start);
+            size_t end = middle + (width < count - middle ? width : count - middle);
+            size_t left = start, right = middle;
+            for (size_t output = start; output < end && ok && !vm->exit_requested; ++output) {
+                bool before = left == middle;
+                if (left < middle && right < end) {
+                    ok = sort_before(vm, frame, array, order[right], order[left], &callback, comparator, &before);
+                }
+                if (ok) {
+                    scratch[output] = before ? order[right++] : order[left++];
+                }
+            }
+            start = end;
+        }
+        size_t *previous = order;
+        order = scratch;
+        scratch = previous;
+    }
+    if (comparator->bound) {
+        ok = finish_collection_callback(vm, &callback, ok);
+    }
+    heap_unguard_collection(&vm->heap, &guard);
+    if (ok && !vm->exit_requested) {
+        ok = check_heap(vm, frame, span, heap_array_reorder(&vm->heap, array, order, count));
+    }
+    free(buffer);
+    return ok;
+}
+
 static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const Slot *args,
                                  Value *result, bool awaited, const Value *receiver)
 {
@@ -9914,6 +10118,37 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         const char *failure = string_equals(*receiver, args[0].value, args[1].bound && args[1].value.as.boolean, &equal);
         *result = value_bool(equal);
         return !failure || runtime_error(vm, frame, failure);
+    }
+    if (id >= NATIVE_ARRAY_REVERSE && id <= NATIVE_ARRAY_SORT) {
+        if (!receiver) {
+            return runtime_error(vm, frame, "array methods require a receiver");
+        }
+        if (id == NATIVE_ARRAY_SORT) {
+            return sort_array(vm, frame, *receiver, args);
+        }
+        if (id == NATIVE_ARRAY_REVERSE) {
+            return check_heap(vm, frame, span, heap_array_reverse(&vm->heap, *receiver));
+        }
+        if (id == NATIVE_ARRAY_CONTAINS) {
+            size_t position;
+            if (!check_heap(vm, frame, span, heap_array_find(&vm->heap, *receiver, args[0].value, false, &position))) {
+                return false;
+            }
+            *result = value_bool(position != SIZE_MAX);
+            return true;
+        }
+        size_t start, length;
+        AllocationSite site = {&frame->fn->module->source, span};
+        if (id == NATIVE_ARRAY_RESIZE) {
+            if (!array_index(args[0].value, &length)) {
+                return runtime_error(vm, frame, "array size must be a nonnegative exact integer");
+            }
+            return check_heap(vm, frame, span, heap_array_resize(&vm->heap, *receiver, length, frame->id, site));
+        }
+        if (!array_index(args[0].value, &start) || !array_index(args[1].value, &length)) {
+            return runtime_error(vm, frame, "array slice start and length must be nonnegative exact integers");
+        }
+        return check_heap(vm, frame, span, heap_array_slice(&vm->heap, *receiver, start, length, frame->id, site, result));
     }
     if (id == NATIVE_TEXT_UPPER || id == NATIVE_TEXT_LOWER) {
         const char *failure = string_change_case(args[0].value, id == NATIVE_TEXT_UPPER ? STRING_UPPER : STRING_LOWER,
@@ -10198,6 +10433,12 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         }
         return true;
     case NATIVE_FIND:
+        if (args[1].bound == args[2].bound) {
+            return runtime_error(vm, frame, "find requires a value or a predicate");
+        }
+        if (args[2].bound) {
+            return find_with_predicate(vm, frame, args[0].value, args[2].value, result);
+        }
         if (!check_heap(vm, frame, span, heap_find(&vm->heap, args[0].value, args[1].value, result))) {
             return false;
         }
@@ -10290,6 +10531,92 @@ static const Native *add_signature(Vm *vm, const Frame *caller, CallSite site, c
     return &natives[NATIVE_ADD];
 }
 
+static unsigned native_mutation_arguments(NativeId id)
+{
+    if ((id >= NATIVE_BINARY_WRITE_U8 && id <= NATIVE_BINARY_WRITE_F64) ||
+        (id >= NATIVE_IMAGE_SET_PIXEL && id <= NATIVE_IMAGE_REPLACE_COLOR) ||
+        (id >= NATIVE_CAMERA_SET_POSITION && id <= NATIVE_CAMERA_UPDATE) ||
+        (id >= NATIVE_PHYSICS_APPLY_FORCE && id <= NATIVE_PHYSICS_ADD_CHAIN) ||
+        (id >= NATIVE_AUDIO_PAUSE && id <= NATIVE_AUDIO_SEEK) ||
+        (id >= NATIVE_ANIMATION_PLAY && id <= NATIVE_ANIMATION_SET_FRAME) ||
+        (id >= NATIVE_TWEEN_PLAY && id <= NATIVE_TWEEN_UPDATE) ||
+        (id >= NATIVE_TILEMAP_FILL && id <= NATIVE_TILEMAP_MOVE_LAYER)) {
+        return 1;
+    }
+    switch (id) {
+    case NATIVE_TIME_START: case NATIVE_TIME_STOP: case NATIVE_TIME_REPEAT:
+    case NATIVE_FS_READ: case NATIVE_FS_WRITE: case NATIVE_FS_SEEK: case NATIVE_FS_FLUSH:
+    case NATIVE_ARCHIVE_ADD: case NATIVE_ARCHIVE_ADD_FILE: case NATIVE_ARCHIVE_FINISH:
+    case NATIVE_ARCHIVE_MOUNT: case NATIVE_ARCHIVE_UNMOUNT: case NATIVE_XPACK_UNMOUNT:
+    case NATIVE_CANVAS_RESIZE: case NATIVE_CANVAS_SET_FILTER: case NATIVE_DRAW_TARGET:
+    case NATIVE_FONT_ADD_FALLBACK:
+    case NATIVE_PHYSICS_STEP: case NATIVE_PHYSICS_SET_GRAVITY: case NATIVE_PHYSICS_CREATE:
+    case NATIVE_PHYSICS_SET_POSITION: case NATIVE_PHYSICS_SET_VELOCITY: case NATIVE_PHYSICS_SET_ROTATION:
+    case NATIVE_PHYSICS_SET_ANGULAR_VELOCITY: case NATIVE_PHYSICS_SET_MASS: case NATIVE_PHYSICS_SET_GRAVITY_SCALE:
+    case NATIVE_PHYSICS_JOINT: case NATIVE_PHYSICS_SET_JOINT_LENGTH: case NATIVE_PHYSICS_ONE_WAY:
+    case NATIVE_PHYSICS_MOVE_AND_SLIDE: case NATIVE_PHYSICS_CONTACT_ENTER: case NATIVE_PHYSICS_CONTACT_EXIT:
+    case NATIVE_AUDIO_LOOP: case NATIVE_AUDIO_FADE: case NATIVE_AUDIO_SPATIAL: case NATIVE_AUDIO_ROUTE:
+    case NATIVE_AUDIO_FINISHED:
+    case NATIVE_ANIMATION_ADD: case NATIVE_ANIMATION_UPDATE: case NATIVE_ANIMATION_SET_PROGRESS:
+    case NATIVE_ANIMATION_EVENT: case NATIVE_ANIMATION_FINISHED: case NATIVE_TWEEN_FINISHED:
+    case NATIVE_TILEMAP_ADD_LAYER: case NATIVE_TILEMAP_SET_LAYER: case NATIVE_TILEMAP_ADD_TILESET: case NATIVE_TILEMAP_SET:
+    case NATIVE_TILEMAP_ANIMATE: case NATIVE_TILEMAP_ADVANCE: case NATIVE_TILEMAP_SET_COLLISION:
+    case NATIVE_TILEMAP_SET_PROPERTIES: case NATIVE_TILEMAP_REGISTER_ENTITY: case NATIVE_TILEMAP_UPDATE_COLLISION:
+    case NATIVE_TILEMAP_UPDATE_NAVIGATION: case NATIVE_TILEMAP_LOAD_ROOM: case NATIVE_TILEMAP_LOAD_ADJACENT:
+    case NATIVE_TILEMAP_UNLOAD_ROOM:
+    case NATIVE_PATHFINDING_BLOCK: case NATIVE_PATHFINDING_SET_WEIGHT: case NATIVE_PATHFINDING_BLOCK_MANY:
+    case NATIVE_PATHFINDING_SET_WEIGHTS:
+    case NATIVE_PARTICLES_SHAPE: case NATIVE_PARTICLES_RATE: case NATIVE_PARTICLES_MOTION:
+    case NATIVE_PARTICLES_SET_POSITION: case NATIVE_PARTICLES_SEED: case NATIVE_PARTICLES_START:
+    case NATIVE_PARTICLES_STOP: case NATIVE_PARTICLES_CLEAR: case NATIVE_PARTICLES_BURST: case NATIVE_PARTICLES_UPDATE:
+    case NATIVE_PARTICLES_STYLE: case NATIVE_PARTICLES_SPRITES: case NATIVE_PARTICLES_CURVE:
+    case NATIVE_PARTICLES_COLLISION: case NATIVE_PARTICLES_TRAIL:
+    case NATIVE_UI_DETACH: case NATIVE_UI_SET_TEXT: case NATIVE_UI_SET_FONT: case NATIVE_UI_STYLE:
+    case NATIVE_UI_LAYOUT: case NATIVE_UI_SET_SCROLL: case NATIVE_UI_THEME: case NATIVE_UI_PAINT:
+    case NATIVE_UI_SKIN: case NATIVE_UI_TYPOGRAPHY: case NATIVE_UI_SET_VALUE: case NATIVE_UI_DRAW:
+    case NATIVE_UI_UPDATE: case NATIVE_UI_FOCUS: case NATIVE_UI_ACTIVATE: case NATIVE_UI_THEME_STYLE:
+    case NATIVE_UI_THEME_COLORS: case NATIVE_UI_THEME_SKIN: case NATIVE_UI_SET_THEME:
+    case NATIVE_NET_CONNECT: case NATIVE_NET_SEND: case NATIVE_NET_DISCONNECT: case NATIVE_NET_TIMEOUT:
+    case NATIVE_NET_POLL: case NATIVE_NET_FLUSH: case NATIVE_NET_CONNECTED: case NATIVE_NET_DISCONNECTED:
+    case NATIVE_NET_RECEIVED: case NATIVE_NET_REJECTED:
+    case NATIVE_TCP_ACCEPT: case NATIVE_TCP_SEND: case NATIVE_TCP_RECEIVE: case NATIVE_TCP_SHUTDOWN:
+    case NATIVE_UDP_SEND: case NATIVE_UDP_RECEIVE: case NATIVE_HTTP_POLL: case NATIVE_HTTP_CANCEL:
+    case NATIVE_WS_SEND: case NATIVE_WS_RECEIVE: case NATIVE_WS_CLOSE:
+        return 1;
+    case NATIVE_AUDIO_CROSSFADE: case NATIVE_UI_ADD: case NATIVE_UI_REPARENT:
+        return 3;
+    case NATIVE_PATHFINDING_FIND_INTO:
+        return 1u << 3;
+    default:
+        return 0;
+    }
+}
+
+static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation, const Slot *args,
+                                  const Value *receiver)
+{
+    if (!vm->heap.mutation_guards) {
+        return true;
+    }
+    bool draws = (operation >= NATIVE_DRAW_CLEAR && operation <= NATIVE_DRAW_BLIT) ||
+                 operation == NATIVE_DRAW_TEXT ||
+                 (operation >= NATIVE_BLIT_PUSH_RECT && operation <= NATIVE_BLIT_CLEAR_CLIPS) ||
+                 (operation >= NATIVE_BLIT_BLEND && operation <= NATIVE_BLIT_TRAIL) ||
+                 operation == NATIVE_TILEMAP_DRAW || operation == NATIVE_TILEMAP_DRAW_BACKGROUND ||
+                 operation == NATIVE_PHYSICS_DEBUG_DRAW || operation == NATIVE_PARTICLES_DRAW ||
+                 operation == NATIVE_UI_DRAW ||
+                 (operation >= NATIVE_DEBUG_DRAW_CAMERA && operation <= NATIVE_DEBUG_DRAW_ENTITIES);
+    if (draws && heap_canvas_mutation_blocked(&vm->heap, graphics_active_canvas(vm->graphics))) {
+        return check_heap(vm, frame, active_span(frame), HEAP_MUTATION_GUARDED);
+    }
+    bool blocked = receiver && receiver->kind == VALUE_RANDOM_GENERATOR && heap_mutation_blocked(&vm->heap, *receiver);
+    unsigned mask = native_mutation_arguments(operation);
+    for (size_t i = 0; mask && !blocked; ++i, mask >>= 1) {
+        blocked = (mask & 1) && args[i].bound && heap_mutation_blocked(&vm->heap, args[i].value);
+    }
+    return !blocked || check_heap(vm, frame, active_span(frame), HEAP_MUTATION_GUARDED);
+}
+
 static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
                            CallSite site, uint32_t destination, const Value *captured, bool awaited,
                            const Value *receiver)
@@ -10319,7 +10646,8 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         ArgumentAccess access = native_id == NATIVE_RESOURCE_VALID || native_id == NATIVE_RESOURCE_INFO ?
             ARGUMENT_INSPECT : ARGUMENT_SHARE;
         bool ok = bind_arguments(vm, caller, site, native->parameters, native->minimum_arguments,
-                                 native->parameter_count, args, access, captured);
+                                 native->parameter_count, args, access, captured) &&
+                  check_native_mutation(vm, caller, (NativeId)native_id, args, receiver);
         if (ok) {
             // A factory call uses the caller's destination and the normal script return path.
             ok = instantiate ? tilemap_instantiate(vm, *caller, args, destination) :
@@ -10405,6 +10733,9 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
     if (awaited && vm->cleanup_depth) {
         return runtime_error(vm, &caller, "deferred code cannot await");
     }
+    if (awaited && vm->collection_callback_depth) {
+        return runtime_error(vm, &caller, "collection callbacks cannot await");
+    }
     if (value.kind == VALUE_NATIVE) {
         NativeId native = (NativeId)value.as.function;
         return native_result(vm, native,
@@ -10455,6 +10786,9 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
     }
     uint32_t function = value_script_function(value);
     const Function *fn = vm->program->functions.data[function];
+    if (fn->may_await && vm->collection_callback_depth) {
+        return runtime_error(vm, &caller, "collection callbacks cannot launch coroutines");
+    }
     if (fn->may_await && !awaited && !vm->cleanup_depth) {
         return spawn_function(vm, caller, value, fn, site, destination, captured);
     }
@@ -10599,6 +10933,10 @@ static bool track_scene_signal(Vm *vm, Scene *scene, ObjectHandle handle)
 static bool invoke_signal(Vm *vm, Frame caller, BoundSignalMethod method, CallSite site,
                           uint32_t destination, const Value *captured)
 {
+    Value receiver = {VALUE_SIGNAL, {.object = {.handle = method.handle}}};
+    if (heap_mutation_blocked(&vm->heap, receiver)) {
+        return check_heap(vm, &caller, active_span(&caller), HEAP_MUTATION_GUARDED);
+    }
     SignalState *state = heap_signal(&vm->heap, method.handle);
     if (!state) {
         return runtime_error(vm, &caller, "signal was destroyed");
@@ -11443,6 +11781,9 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
             Value value = read_value(vm, frame, ins.a);
             if (vm->cleanup_depth) {
                 return runtime_error(vm, frame, "deferred code cannot await");
+            }
+            if (vm->collection_callback_depth) {
+                return runtime_error(vm, frame, "collection callbacks cannot await");
             }
             if (value.kind == VALUE_BOOL) {
                 if (!value.as.boolean) {

@@ -120,6 +120,7 @@ typedef struct {
 Value value_integer(int64_t integer);
 Value value_bool(bool boolean);
 Value value_string(Text string);
+bool value_scalar_default(Type type, Value *result);
 Value value_function(uint32_t function);
 Value value_scene_function(uint32_t function, uint64_t scene);
 uint32_t value_script_function(Value value);

@@ -1,6 +1,8 @@
 scores : array[number] = [10, 30]
 add(scores, 20, index = 1)
 assert(scores[1] == 20 and scores[2] == 30)
+scores.sort(fn(a : number, b : number) -> bool return a > b end)
+assert(find(scores, predicate = fn(score : number) -> bool return score < 30 end) == 1)
 print("Scores", scores)
 free(scores)
 
