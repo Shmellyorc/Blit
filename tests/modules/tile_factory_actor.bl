@@ -1,0 +1,19 @@
+export actor := dict {
+    id : string
+    position : vec2
+    health : number
+    details : dict
+}
+
+export fn actor.create(entity : dict) -> actor
+    return actor {
+        id = entity.id,
+        position = entity.position,
+        health = entity.fields.Health,
+        details = copy(entity.fields, deep = true)
+    }
+end
+
+export fn move(instance : actor, delta : number) -> void
+    instance.position.x += delta
+end

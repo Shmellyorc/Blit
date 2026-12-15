@@ -10,11 +10,20 @@
   },
   "levels": [{"identifier": "Start", "iid": "test-start", "pxWid": 4, "pxHei": 4, "layerInstances": []}],
   "worlds": [
-    {"identifier": "Outside", "levels": [
+    {"identifier": "Outside", "iid": "test-world", "levels": [
       {"identifier": "Arena", "iid": "test-arena", "pxWid": 12, "pxHei": 8,
         "uid": 21, "worldX": -320, "worldY": 96, "worldDepth": 1,
         "__neighbours": [{"dir": "w", "levelIid": "test-start"}, {"dir": "se", "levelUid": 23}],
         "layerInstances": null, "externalRelPath": "levels/Arena.ldtkl"}
+    ]},
+    {"identifier": "Inside", "iid": "test-world-inside", "levels": [
+      {"identifier": "Hall", "iid": "test-hall", "pxWid": 8, "pxHei": 4, "layerInstances": [
+        {"__identifier": "Actors", "__type": "Entities", "iid": "test-hall-actors", "__gridSize": 4,
+          "entityInstances": [{"__identifier": "Spawn", "iid": "test-hall-spawn", "px": [6, 2],
+            "width": 2, "height": 2, "fieldInstances": [
+              {"__identifier": "Health", "__type": "Int", "__value": 30}
+            ]}]}
+      ]}
     ]}
   ]
 }

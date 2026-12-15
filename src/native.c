@@ -899,6 +899,12 @@ static const ParameterInfo tilemap_layer_index_parameters[] = {
 static const ParameterInfo tilemap_entities_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("layer", TYPE_ANY), GAME_PARAMETER("include_raw", TYPE_BOOL),
 };
+static const ParameterInfo tilemap_register_entity_parameters[] = {
+    GAME_PARAMETER("registry", TYPE_DICT), GAME_PARAMETER("identifier", TYPE_STRING), GAME_PARAMETER("factory", TYPE_FN),
+};
+static const ParameterInfo tilemap_instantiate_parameters[] = {
+    GAME_PARAMETER("registry", TYPE_DICT), GAME_PARAMETER("entity", TYPE_DICT),
+};
 static const ParameterInfo tilemap_tileset_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("sheet", TYPE_IMAGE),
     GAME_PARAMETER("tile_width", TYPE_INT), GAME_PARAMETER("tile_height", TYPE_INT),
@@ -1715,6 +1721,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_BACKGROUND_IMAGE] = {TEXT("background_image"), tilemap_parameters, 1, 1, TYPE_ANY},
     [NATIVE_TILEMAP_LAYER_INDEX] = {TEXT("layer_index"), tilemap_layer_index_parameters, 2, 2, TYPE_ANY},
     [NATIVE_TILEMAP_ENTITIES] = {TEXT("entities"), tilemap_entities_parameters, 2, 3, TYPE_ARRAY},
+    [NATIVE_TILEMAP_REGISTER_ENTITY] = {TEXT("register_entity"), tilemap_register_entity_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_TILEMAP_INSTANTIATE] = {TEXT("instantiate"), tilemap_instantiate_parameters, 2, 2, TYPE_ANY},
     [NATIVE_PATHFINDING_GRID] = {TEXT("grid"), path_grid_create_parameters, 2, 4, TYPE_PATH_GRID},
     [NATIVE_PATHFINDING_SIZE] = {TEXT("size"), path_grid_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_PATHFINDING_CONTAINS] = {TEXT("contains"), path_grid_cell_parameters, 2, 2, TYPE_BOOL},
@@ -1907,7 +1915,7 @@ static const NativeLibrary libraries[] = {
     {TEXT("input"), NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_TOUCH_CHANGES},
     {TEXT("animation"), NATIVE_ANIMATION_CREATE, NATIVE_ANIMATION_FINISHED},
     {TEXT("tween"), NATIVE_TWEEN_PROPERTY, NATIVE_TWEEN_FINISHED},
-    {TEXT("tilemap"), NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_ENTITIES},
+    {TEXT("tilemap"), NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_INSTANTIATE},
     {TEXT("pathfinding"), NATIVE_PATHFINDING_GRID, NATIVE_PATHFINDING_COST},
     {TEXT("particles"), NATIVE_PARTICLES_CREATE, NATIVE_PARTICLES_TRAIL},
     {TEXT("ui"), NATIVE_UI_PANEL, NATIVE_UI_ACTIVATE},

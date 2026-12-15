@@ -950,6 +950,47 @@ end
 free(entities)
 ```
 
+### Entity factories
+
+Use `tilemap.register_entity(registry, identifier, factory)` to associate
+an LDtk or Tiled identifier with a Blit function. Start with an empty
+`dict[string, fn]` for each registry you want to manage. You can share a
+registry across maps and worlds. Identifiers are case-sensitive. Registering
+an existing identifier replaces its factory. Use `remove(registry,
+identifier)` to remove a registration.
+
+`tilemap.instantiate(registry, entity) -> any` calls the matching factory
+with the normalized dictionary from `tilemap.entities`. An absent or
+unregistered identifier returns `nil`. A factory takes one `dict` or `any`
+parameter and returns a value synchronously. It can be a closure or a
+function from an imported module, including a named dictionary factory.
+Factory errors propagate to the caller.
+
+```blit
+import tilemap
+import player
+
+registry : dict[string, fn] = {}
+tilemap.register_entity(registry, "Spawn", player.actor.create)
+entities := tilemap.entities(map, "Actors")
+actors := []
+for entity in entities then
+    actor := tilemap.instantiate(registry, entity)
+    if actor != nil then add(actors, actor) end
+end
+
+// Use actors in the game's update and draw code.
+free(actors)
+free(entities)
+free(registry)
+```
+
+Newly owned results transfer to the caller. Keep the source entity array
+alive while using any references borrowed from it. Copy any source fields
+that an instance needs to own independently. Manage update and draw timing
+in the game loop with ordinary functions or callbacks stored on the spawned
+values. Factory registration controls instantiation only.
+
 ## Pathfinding
 
 `import pathfinding`

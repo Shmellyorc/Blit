@@ -521,7 +521,7 @@ if(BUILD_TESTING)
             system_dialog_unawaited system_dialog_virtual system_dialog_headless
             window_headless window_bad_mode lifecycle_headless lifecycle_exit lifecycle_failure lifecycle_invalid switch defaults factories value_display
             image image_stale image_bad_data camera camera_bad_size font font_bad_sheet palette physics physics_queries
-            physics_joints physics_contacts physics_one_way physics_character input_headless animation tween tilemap tile_import tile_entities pathfinding particles
+            physics_joints physics_contacts physics_one_way physics_character input_headless animation tween tilemap tile_import tile_entities tile_factories pathfinding particles
             ui_layout ui_signals scene_layers scene_mutation scene_tasks net_roundtrip socket_transport
             test_registration
             convert iteration imports root check empty syntax type

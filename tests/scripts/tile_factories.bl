@@ -1,0 +1,123 @@
+import pathfinding
+import tile_factory_actor
+import tile_import_assets
+import tilemap
+import time
+
+tile_import_assets.write()
+arena := tilemap.load("maps/game.ldtk", level = "Arena")
+hall := tilemap.load("maps/game.ldtk", level = "Hall")
+tiled := tilemap.load("maps/entities.tmj")
+outside := tilemap.entities(arena, "Actors", include_raw = true)
+inside := tilemap.entities(hall, "Actors")
+objects := tilemap.entities(tiled, "Objects")
+free(arena)
+free(hall)
+free(tiled)
+
+shared : dict[string, fn] = {}
+isolated : dict[string, fn] = {}
+tilemap.register_entity(shared, "Spawn", factory = tile_factory_actor.actor.create)
+tilemap.register_entity(shared, "Trigger", fn(entity) return entity.position end)
+assert(tilemap.instantiate(shared, objects[0]) == vec2(45, 26))
+assert(tilemap.instantiate(shared, objects[3]) == nil and tilemap.instantiate(shared, outside[1]) == nil)
+assert(tilemap.instantiate(isolated, outside[0]) == nil)
+
+fn alternate(prefix : string) -> fn
+    return fn(entity : dict) -> string
+        return "{prefix}/{entity.id}"
+    end
+end
+
+tilemap.register_entity(isolated, "Spawn", alternate("alt"))
+instantiate := tilemap.instantiate
+assert(instantiate(isolated, outside[0]) == "alt/test-spawn")
+assert(instantiate(isolated, inside[0]) == "alt/test-hall-spawn")
+
+first : tile_factory_actor.actor = instantiate(shared, outside[0])
+second : tile_factory_actor.actor = instantiate(shared, inside[0])
+assert(first.health == 80 and second.health == 30 and second.position == vec2(6, 2))
+
+tilemap.register_entity(shared, "Target", fn(entity : dict) return entity.id end)
+tilemap.register_entity(isolated, "Spawn", fn(entity : dict) -> string
+    assert(entity.raw.px[0] == 4)
+    return instantiate(shared, outside[1])
+end)
+assert(instantiate(isolated, outside[0]) == "test-target")
+
+tilemap.register_entity(isolated, "Spawn", fn(entity : dict) -> dict return entity.fields end)
+borrowed := instantiate(isolated, outside[0])
+assert(borrowed == outside[0].fields)
+try
+    free(borrowed)
+    assert(false)
+catch message
+    assert(message == "cannot free a borrowed collection reference")
+end
+
+tilemap.register_entity(shared, "Texture", fn(entity : dict) -> path_grid
+    return pathfinding.grid(entity.size.x, entity.size.y)
+end)
+grid : path_grid = instantiate(shared, objects[1])
+assert(pathfinding.size(grid) == vec2(4, 4))
+free(grid)
+
+fn async_factory(entity : dict) -> vec2
+    await time.frame
+    return entity.position
+end
+
+fn reject(registry : dict, factory : fn, error : string) -> void
+    try
+        tilemap.register_entity(registry, "Spawn", factory)
+        assert(false)
+    catch message
+        assert(message == error)
+    end
+end
+
+reject(shared, async_factory, "tilemap.register_entity: entity factory must accept one entity and return a value synchronously")
+reject(shared, fn() return 2 end, "tilemap.register_entity: entity factory must accept one entity and return a value synchronously")
+reject(shared, fn(n : int) return n end, "tilemap.register_entity: entity factory parameter must accept a dictionary")
+reject(shared, count, "tilemap.register_entity: entity factory must be a Blit function")
+assert(shared["Spawn"] == tile_factory_actor.actor.create)
+
+tilemap.register_entity(isolated, "Spawn", fn(entity)
+    assert(entity.identifier == "Spawn")
+end)
+try
+    instantiate(isolated, outside[0])
+    assert(false)
+catch message
+    assert(message == "tilemap.instantiate: entity factory must return a value")
+end
+
+cleaned := false
+tilemap.register_entity(isolated, "Spawn", fn(entity)
+    defer then
+        cleaned = true
+    end
+    temporary := { position := entity.position }
+    assert(temporary.position == vec2(7, -2))
+    throw "factory failed"
+end)
+try
+    instantiate(isolated, outside[0])
+    assert(false)
+catch message
+    assert(message == "factory failed" and cleaned)
+end
+remove(isolated, "Spawn")
+assert(instantiate(isolated, outside[0]) == nil)
+
+free(objects)
+free(inside)
+free(outside)
+free(isolated)
+free(shared)
+tile_factory_actor.move(first, 2)
+assert(first.id == "test-spawn" and first.position == vec2(9, -2))
+assert(first.details.Team == "blue" and second.id == "test-hall-spawn" and second.details.Health == 30)
+free(first)
+free(second)
+print("tile_factories verified")

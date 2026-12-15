@@ -89,6 +89,7 @@ typedef struct {
     uint32_t ip;
     uint32_t destination;
     Value self;
+    bool requires_result;
 } Frame;
 
 typedef struct {
@@ -6165,8 +6166,70 @@ static bool native_tilemap_info(Vm *vm, const Frame *frame, const Tilemap *map, 
     return true;
 }
 
+static const char *tilemap_factory_error(const Vm *vm, Value factory)
+{
+    if (factory.kind != VALUE_FN && factory.kind != VALUE_CLOSURE) {
+        return "entity factory must be a Blit function";
+    }
+    const Function *fn = vm->program->functions.data[value_script_function(factory)];
+    if (fn->may_await || fn->parameter_count != 1 || fn->result == TYPE_VOID) {
+        return "entity factory must accept one entity and return a value synchronously";
+    }
+    if (fn->parameters[0].type != TYPE_ANY && fn->parameters[0].type != TYPE_DICT) {
+        return "entity factory parameter must accept a dictionary";
+    }
+    return NULL;
+}
+
+static bool tilemap_register_entity(Vm *vm, const Frame *frame, const Slot *args)
+{
+    if (!value_string_text(args[1].value).length) {
+        return tilemap_failure(vm, frame, NATIVE_TILEMAP_REGISTER_ENTITY, "entity identifier must be nonempty");
+    }
+    const char *failure = tilemap_factory_error(vm, args[2].value);
+    return tilemap_failure(vm, frame, NATIVE_TILEMAP_REGISTER_ENTITY, failure) &&
+        check_heap(vm, frame, active_span(frame),
+                   heap_dict_set(&vm->heap, args[0].value, args[1].value, args[2].value, TYPE_FN));
+}
+
+static bool tilemap_instantiate(Vm *vm, Frame caller, const Slot *args, uint32_t destination)
+{
+    Span span = active_span(&caller);
+    Value identifier, factory = {.kind = VALUE_NIL};
+    Value key = value_string(text_from_cstr("identifier"));
+    if (!check_heap(vm, &caller, span, heap_dict_get(&vm->heap, args[1].value, key, &identifier))) {
+        return false;
+    }
+    if (identifier.kind != VALUE_NIL) {
+        if (value_type(identifier) != TYPE_STRING) {
+            return tilemap_failure(vm, &caller, NATIVE_TILEMAP_INSTANTIATE, "entity identifier must be a string or nil");
+        }
+        if (!check_heap(vm, &caller, span, heap_dict_get(&vm->heap, args[0].value, identifier, &factory))) {
+            return false;
+        }
+    }
+    if (factory.kind == VALUE_NIL) {
+        if (destination != NO_INDEX) {
+            write_value(vm, &caller, destination, factory);
+        }
+        return true;
+    }
+    const char *failure = tilemap_factory_error(vm, factory);
+    CallArgument argument = {.span = span};
+    CallSite site = {.arguments = &argument, .count = 1};
+    if (!tilemap_failure(vm, &caller, NATIVE_TILEMAP_INSTANTIATE, failure) ||
+        !invoke(vm, caller, factory, site, destination, &args[1].value, false)) {
+        return false;
+    }
+    vm->fiber->frames.data[vm->fiber->frames.count - 1].requires_result = true;
+    return true;
+}
+
 static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
+    if (operation == NATIVE_TILEMAP_REGISTER_ENTITY) {
+        return tilemap_register_entity(vm, frame, args);
+    }
     if (operation == NATIVE_TILEMAP_CREATE) {
         return native_tilemap_create(vm, frame, args, result);
     }
@@ -8766,7 +8829,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
         return native_tween(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_ENTITIES) {
+    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_REGISTER_ENTITY) {
         return native_tilemap(vm, frame, id, args, result);
     }
     if (id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_COST) {
@@ -8944,17 +9007,22 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         if (!args) {
             return vm_error(vm, caller, active_span(caller), "BL0001", "cannot allocate native arguments");
         }
+        bool instantiate = native_id == NATIVE_TILEMAP_INSTANTIATE;
         bool ok = bind_arguments(vm, caller, site, native->parameters, native->minimum_arguments,
-                                 native->parameter_count, args, false, captured) &&
-            execute_fixed_native(vm, caller, (NativeId)native_id, args, &result, awaited, generator);
+                                 native->parameter_count, args, false, captured);
+        if (ok) {
+            // A factory call uses the caller's destination and the normal script return path.
+            ok = instantiate ? tilemap_instantiate(vm, *caller, args, destination) :
+                execute_fixed_native(vm, caller, (NativeId)native_id, args, &result, awaited, generator);
+        }
         for (uint32_t i = 0; i < native->parameter_count; ++i) {
             value_release(args[i].value);
         }
         if (args != local) {
             free(args);
         }
-        if (!ok) {
-            return false;
+        if (!ok || instantiate) {
+            return ok;
         }
     }
     if (vm->fiber->dialog) {
@@ -9301,6 +9369,9 @@ static bool execute_closure(Vm *vm, const Frame *frame, Instruction ins)
 static bool execute_return(Vm *vm, Frame frame, Instruction ins)
 {
     Value value = ins.a == NO_INDEX ? (Value){.kind = VALUE_VOID} : read_value(vm, &frame, ins.a);
+    if (value.kind == VALUE_VOID && frame.requires_result) {
+        return tilemap_failure(vm, &frame, NATIVE_TILEMAP_INSTANTIATE, "entity factory must return a value");
+    }
     Value result = value;
     if (!frame.fn->implicit_result) {
         const char *failure = heap_coerce(&vm->heap, value, frame.fn->result, &result);

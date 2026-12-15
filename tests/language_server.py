@@ -654,6 +654,19 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
         "ENTITY", "RECTANGLE", "ELLIPSE", "POINT", "POLYGON", "POLYLINE", "TILE", "TEXT",
     }, choices
 
+    factories = (entities + 'registry : dict[string, fn] = {}\n'
+                 'tilemap.register_entity(registry, "Spawn", factory = fn(entity : dict) return entity.position end)\n'
+                 'actor := tilemap.instantiate(registry, entity = entities[0])\n')
+    assert replace(factories, version + 80) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, factories, 4, "factory ="))
+    assert "factory : fn" in hints["signatures"][0]["label"], hints
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, factories, 5, "entity ="))
+    assert "entity : dict" in hints["signatures"][0]["label"], hints
+    unfinished = factories + "tilemap.instant\n"
+    replace(unfinished, version + 81)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 6, "tilemap.instant", True))
+    assert any(item["label"] == "instantiate" for item in choices), choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None
