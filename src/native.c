@@ -60,6 +60,7 @@ static const ParameterInfo set_parameters[] = {
 static const ParameterInfo dict_contains_parameters[] = {
     {.name = TEXT("key"), .type = TYPE_ANY},
 };
+static const ParameterInfo enum_contains_parameters[] = {{.name = TEXT("value"), .type = TYPE_ANY}};
 
 static const ParameterInfo string_equals_parameters[] = {
     {.name = TEXT("other"), .type = TYPE_STRING}, {.name = TEXT("ignore_case"), .type = TYPE_BOOL},
@@ -1659,6 +1660,10 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_DICT_KEYS] = {TEXT("keys"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_DICT_VALUES] = {TEXT("values"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_DICT_CONTAINS] = {TEXT("contains"), dict_contains_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_ENUM_NAME] = {TEXT("name"), NULL, 0, 0, TYPE_STRING},
+    [NATIVE_ENUM_NAMES] = {TEXT("names"), NULL, 0, 0, TYPE_ARRAY},
+    [NATIVE_ENUM_VALUES] = {TEXT("values"), NULL, 0, 0, TYPE_ARRAY},
+    [NATIVE_ENUM_CONTAINS] = {TEXT("contains"), enum_contains_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_STRING_EQUALS] = {TEXT("equals"), string_equals_parameters, 1, 2, TYPE_BOOL},
     [NATIVE_TEXT_UPPER] = {TEXT("upper"), text_case_parameters, 1, 1, TYPE_STRING},
     [NATIVE_TEXT_LOWER] = {TEXT("lower"), text_case_parameters, 1, 1, TYPE_STRING},
@@ -2695,22 +2700,46 @@ const NativeEnum *native_enum_group(const NativeLibrary *library, Text group)
     return NULL;
 }
 
+Text native_enum_member_name(const NativeEnum *enumeration, int64_t value)
+{
+    return value >= 0 && (uint64_t)value < enumeration->count ? enumeration->names[value] : (Text){0};
+}
+
+bool native_enum_member_value(const NativeEnum *enumeration, Text name, int64_t *value)
+{
+    if (enumeration->type == TYPE_WINDOW_SCALE && text_equal(name, text_from_cstr("COVER"))) {
+        name = enumeration->names[VIEWPORT_FILL];
+    }
+    for (size_t i = 0; i < enumeration->count; ++i) {
+        if (enumeration->names[i].length && text_equal(enumeration->names[i], name)) {
+            *value = (int64_t)i;
+            return true;
+        }
+    }
+    return false;
+}
+
 Type native_constant(const NativeLibrary *library, Text group, Text name, Value *result)
 {
     const NativeEnum *enumeration = native_enum_group(library, group);
     if (!enumeration) {
         return TYPE_INFER;
     }
-    if (enumeration->type == TYPE_WINDOW_SCALE && text_equal(name, text_from_cstr("COVER"))) {
-        name = enumeration->names[VIEWPORT_FILL];
-    }
-    for (size_t i = 0; i < enumeration->count; ++i) {
-        if (text_equal(enumeration->names[i], name)) {
-            *result = (Value){VALUE_ENUM, {.enumeration = {enumeration->type, (int64_t)i}}};
-            break;
-        }
+    int64_t value;
+    if (native_enum_member_value(enumeration, name, &value)) {
+        *result = (Value){VALUE_ENUM, {.enumeration = {enumeration->type, value}}};
     }
     return enumeration->type;
+}
+
+NativeId native_enum_type_method(Text name)
+{
+    for (NativeId id = NATIVE_ENUM_NAMES; id <= NATIVE_ENUM_CONTAINS; ++id) {
+        if (text_equal(natives[id].name, name)) {
+            return id;
+        }
+    }
+    return NATIVE_COUNT;
 }
 
 static const NativeMember timer_members[] = {
@@ -2757,12 +2786,14 @@ static const struct { Type receiver; NativeId first, last; } method_ranges[] = {
     {TYPE_STRING, NATIVE_STRING_EQUALS, NATIVE_STRING_EQUALS},
     {TYPE_DICT, NATIVE_DICT_KEYS, NATIVE_DICT_CONTAINS},
     {TYPE_ARRAY, NATIVE_ARRAY_REVERSE, NATIVE_ARRAY_SORT},
+    {TYPE_ENUM, NATIVE_ENUM_NAME, NATIVE_ENUM_NAME},
 };
 
 NativeMember native_member_at(Type type, size_t index)
 {
+    Type base = native_enum(type) ? TYPE_ENUM : type_base(type);
     for (size_t i = 0; i < sizeof method_ranges / sizeof *method_ranges; ++i) {
-        if (type_base(type) == method_ranges[i].receiver &&
+        if (base == method_ranges[i].receiver &&
             index <= (size_t)(method_ranges[i].last - method_ranges[i].first)) {
             const Native *method = &natives[method_ranges[i].first + index];
             return (NativeMember){method->name, TYPE_FN, method->result};
@@ -2791,7 +2822,7 @@ NativeMember native_member_at(Type type, size_t index)
 
 NativeId native_method(Type receiver, Text name)
 {
-    Type base = type_base(receiver);
+    Type base = native_enum(receiver) ? TYPE_ENUM : type_base(receiver);
     for (size_t i = 0; i < sizeof method_ranges / sizeof *method_ranges; ++i) {
         if (base != TYPE_ANY && base != method_ranges[i].receiver) {
             continue;

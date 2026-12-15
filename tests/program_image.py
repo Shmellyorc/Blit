@@ -140,7 +140,8 @@ scene.clear()
 
     for contents in ('data := {}\nassert(not data.contains("missing"))\nfree(data)\n',
                      'import math\nassert(math.sqrt(4) == 2)\n',
-                     'import grid\nassert(grid.connectivity.ALL == grid.connectivity.ALL)\n'):
+                     'import grid\nassert(grid.connectivity.ALL == grid.connectivity.ALL)\n',
+                     'state := enum { READY }\nassert(state.contains(state.READY))\n'):
         newer_source = temporary / "version_4.bl"
         newer_source.write_text(contents, encoding="utf-8")
         command(EMITTER, newer_source, corrupt)

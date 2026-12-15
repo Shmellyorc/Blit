@@ -89,18 +89,19 @@ static bool enum_name(Display *display, Value value, bool nested)
     Type type = value.as.enumeration.type;
     int64_t number = value.as.enumeration.integer;
     const NativeEnum *native = native_enum(type);
-    if (native && number >= 0 && (uint64_t)number < native->count && native->names[number].length) {
+    Text name = native ? native_enum_member_name(native, number) : (Text){0};
+    if (name.length) {
         const NativeLibrary *library = native_enum_library(native);
         if (library) {
             return emit(display, library->name) && literal(display, ".") &&
                    emit(display, native->group) && literal(display, ".") &&
-                   emit(display, native->names[number]);
+                   emit(display, name);
         }
     }
     if (!identifier(display, text_from_cstr(types_name(&display->heap->types, type)), nested)) {
         return false;
     }
-    Text name = types_enum_member_name(&display->heap->types, type, number);
+    name = types_enum_member_name(&display->heap->types, type, number);
     if (name.length) {
         return literal(display, ".") && identifier(display, name, nested);
     }

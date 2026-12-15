@@ -129,6 +129,12 @@ end
 
 fn enter()
     assert(state.bump(2) == 2)
+    names := mode.names()
+    members := mode.values()
+    assert(names[0] == "ENABLED" and members[3] == mode.DISABLED and mode.contains("DISABLED"))
+    assert(members[3].name() == "DISABLED")
+    free(names)
+    free(members)
     records : array[particle] = [particle.create()]
     assert(records[0].position == 3 and records[0].active == mode.ENABLED)
     assert("{records[0].active}" == "mode.ENABLED")

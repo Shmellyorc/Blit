@@ -292,6 +292,13 @@ such as `physics.body.DYNAMIC`. If multiple members share a value, display
 uses the first declared member. Explicit conversion retains the numeric
 representation.
 
+`member.name()` returns the same unqualified member name used for display.
+An enum type exposes `names()` and `values()` as owned arrays in declaration
+order. Duplicate numeric values remain represented in both arrays. `values()`
+contains typed enum members. Use `enum_type.contains(value)` to check a member
+name, exact numeric value, or member of that enum. Standard library enum types
+provide the same methods.
+
 ## Expressions and evaluation
 
 Precedence from strongest to weakest is shown below. Binary operators at the same level associate left to right.

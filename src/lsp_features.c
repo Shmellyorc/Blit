@@ -292,6 +292,13 @@ static void complete_typed_members(Completion *list, const Program *program, Typ
     }
 }
 
+static void complete_enum_type_methods(Completion *list, const Program *program)
+{
+    for (NativeId id = NATIVE_ENUM_NAMES; id <= NATIVE_ENUM_CONTAINS; ++id) {
+        complete(list, natives[id].name, 2, types_name(&program->types, natives[id].result));
+    }
+}
+
 static void complete_members(Completion *list, const Program *program, const Module *module)
 {
     const SemanticReference *access = member_receiver(program, list->source, list->prefix.start);
@@ -340,19 +347,23 @@ static void complete_members(Completion *list, const Program *program, const Mod
                 for (size_t field = 0; field < entry->count; ++field) {
                     complete(list, entry->names[field], 20, types_name(&program->types, entry->type));
                 }
+                complete_enum_type_methods(list, program);
                 return;
             }
         }
     }
     const Symbol *symbol = owner ? module_symbol(owner, name) : NULL;
-    if (symbol && (!qualified || symbol->exported) && type_base(symbol->type) == TYPE_ENUM) {
+    const SemanticReference *ref = receiver_reference(program, list->source, receiver, qualified);
+    if (symbol && symbol->global == NO_INDEX && symbol->function == NO_INDEX &&
+        (!ref || ref->kind == SEMANTIC_TYPE) && (!qualified || symbol->exported) && type_base(symbol->type) == TYPE_ENUM) {
         size_t count;
         const EnumMember *members = types_enum_members(&program->types, symbol->type, &count);
         for (size_t i = 0; i < count; ++i) {
             complete(list, members[i].name, 20, types_name(&program->types, symbol->type));
         }
+        complete_enum_type_methods(list, program);
+        return;
     }
-    const SemanticReference *ref = receiver_reference(program, list->source, receiver, qualified);
     if (symbol && symbol->record && (!ref || ref->kind == SEMANTIC_TYPE)) {
         if (!qualified || symbol->exported) {
             for (const RecordFactory *factory = symbol->record->factories; factory; factory = factory->next) {

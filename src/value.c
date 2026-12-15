@@ -141,7 +141,7 @@ Type value_type(Value value)
     case VALUE_BOOL: return TYPE_BOOL;
     case VALUE_STRING: case VALUE_DYNAMIC_STRING: return TYPE_STRING;
     case VALUE_FN: case VALUE_NATIVE: case VALUE_CLOSURE: case VALUE_SIGNAL_METHOD:
-    case VALUE_VECTOR_METHOD: case VALUE_OBJECT_METHOD: case VALUE_STRING_METHOD: return TYPE_FN;
+    case VALUE_VECTOR_METHOD: case VALUE_OBJECT_METHOD: case VALUE_STRING_METHOD: case VALUE_ENUM_METHOD: return TYPE_FN;
     case VALUE_ARRAY: return TYPE_ARRAY;
     case VALUE_DICT: return TYPE_DICT;
     case VALUE_ENUM: return value.as.enumeration.type;
@@ -509,6 +509,10 @@ bool value_equal(Value left, Value right)
     case VALUE_STRING_METHOD:
         return left.as.string_method.native == right.as.string_method.native &&
                text_equal(left.as.string_method.text, right.as.string_method.text);
+    case VALUE_ENUM_METHOD:
+        return left.as.enum_method.native == right.as.enum_method.native &&
+               left.as.enum_method.enumeration.type == right.as.enum_method.enumeration.type &&
+               left.as.enum_method.enumeration.integer == right.as.enum_method.enumeration.integer;
     case VALUE_ENUM:
         return left.as.enumeration.type == right.as.enumeration.type &&
                left.as.enumeration.integer == right.as.enumeration.integer;
@@ -683,7 +687,7 @@ Text value_format(Value value, char buffer[VALUE_FORMAT_CAPACITY])
     case VALUE_BOOL: return text_from_cstr(value.as.boolean ? "true" : "false");
     case VALUE_STRING: case VALUE_DYNAMIC_STRING: return value_string_text(value);
     case VALUE_FN: case VALUE_NATIVE: case VALUE_CLOSURE: case VALUE_SIGNAL_METHOD:
-    case VALUE_VECTOR_METHOD: case VALUE_OBJECT_METHOD: case VALUE_STRING_METHOD:
+    case VALUE_VECTOR_METHOD: case VALUE_OBJECT_METHOD: case VALUE_STRING_METHOD: case VALUE_ENUM_METHOD:
         return text_from_cstr("<fn>");
     case VALUE_ARRAY: return text_from_cstr("<array>");
     case VALUE_DICT: return text_from_cstr("<dict>");

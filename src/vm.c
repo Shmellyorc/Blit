@@ -873,6 +873,11 @@ static Value bind_object_method(Value receiver, NativeId method)
     return (Value){VALUE_OBJECT_METHOD, {.object_method = {receiver.as.object.handle, method, receiver.kind}}};
 }
 
+static Value bind_enum_method(EnumValue enumeration, NativeId method)
+{
+    return (Value){VALUE_ENUM_METHOD, {.enum_method = {enumeration, method}}};
+}
+
 static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, const Value *fallback, Value *result)
 {
     Span span = active_span(frame);
@@ -1000,6 +1005,11 @@ static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, co
 static bool method_value(Vm *vm, const Frame *frame, Value value, Value index, Value *result)
 {
     Type type = value_type(value);
+    if (value.kind == VALUE_ENUM && value_type(index) == TYPE_STRING &&
+        native_method(type, value_string_text(index)) == NATIVE_ENUM_NAME) {
+        *result = bind_enum_method(value.as.enumeration, NATIVE_ENUM_NAME);
+        return true;
+    }
     if (type == TYPE_ARRAY && value_type(index) == TYPE_STRING) {
         NativeId method = native_method(type, value_string_text(index));
         if (method != NATIVE_COUNT) {
@@ -10168,6 +10178,79 @@ static bool native_grid(Vm *vm, const Frame *frame, NativeId operation, const Sl
     return check_heap(vm, frame, span, status);
 }
 
+static bool native_enum_method(Vm *vm, const Frame *frame, NativeId operation, const Value *receiver,
+                               const Slot *args, Value *result)
+{
+    if (!receiver || receiver->kind != VALUE_ENUM) {
+        return runtime_error(vm, frame, "enum methods require an enum receiver");
+    }
+    Type type = receiver->as.enumeration.type;
+    const Types *types = &vm->heap.types;
+    const NativeEnum *native = native_enum(type);
+    if (operation == NATIVE_ENUM_NAME) {
+        int64_t integer = receiver->as.enumeration.integer;
+        Text name = native ? native_enum_member_name(native, integer) : types_enum_member_name(types, type, integer);
+        if (!name.length) {
+            return runtime_error(vm, frame, "enum value has no declared member name");
+        }
+        *result = value_string(name);
+        return true;
+    }
+    size_t count = native ? native->count : 0;
+    const EnumMember *members = native ? NULL : types_enum_members(types, type, &count);
+    if (operation == NATIVE_ENUM_CONTAINS) {
+        Value target = args[0].value;
+        if (value_type(target) == TYPE_STRING) {
+            Text name = value_string_text(target);
+            int64_t unused;
+            if (native) {
+                *result = value_bool(native_enum_member_value(native, name, &unused));
+                return true;
+            }
+            for (size_t i = 0; i < count; ++i) {
+                if (text_equal(members[i].name, name)) {
+                    *result = value_bool(true);
+                    return true;
+                }
+            }
+        } else {
+            int64_t integer;
+            bool numeric = value_as_integer(target, &integer);
+            if (target.kind == VALUE_ENUM && target.as.enumeration.type == type) {
+                numeric = true;
+                integer = target.as.enumeration.integer;
+            }
+            if (numeric) {
+                Text name = native ? native_enum_member_name(native, integer) : types_enum_member_name(types, type, integer);
+                *result = value_bool(name.length != 0);
+                return true;
+            }
+        }
+        *result = value_bool(false);
+        return true;
+    }
+    Span span = active_span(frame);
+    bool names = operation == NATIVE_ENUM_NAMES;
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_array(&vm->heap, names ? TYPE_STRING : type, 0, frame->id, site, result);
+    if (status != HEAP_OK) {
+        return check_heap(vm, frame, span, status);
+    }
+    status = heap_array_reserve(&vm->heap, *result, count);
+    for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+        Text name = native ? native->names[i] : members[i].name;
+        if (name.length) {
+            Value item = names ? value_string(name) :
+                (Value){VALUE_ENUM, {.enumeration = {type, native ? (int64_t)i : members[i].value}}};
+            status = heap_array_add(&vm->heap, *result, item, false);
+        }
+    }
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, *result);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
 static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const Slot *args,
                                  Value *result, bool awaited, const Value *receiver)
 {
@@ -10226,6 +10309,9 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         const char *failure = string_equals(*receiver, args[0].value, args[1].bound && args[1].value.as.boolean, &equal);
         *result = value_bool(equal);
         return !failure || runtime_error(vm, frame, failure);
+    }
+    if (id >= NATIVE_ENUM_NAME && id <= NATIVE_ENUM_CONTAINS) {
+        return native_enum_method(vm, frame, id, receiver, args, result);
     }
     if (id >= NATIVE_ARRAY_REVERSE && id <= NATIVE_ARRAY_SORT) {
         if (!receiver) {
@@ -10870,6 +10956,13 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
         BoundStringMethod method = value.as.string_method;
         Value receiver = method.storage ? (Value){VALUE_DYNAMIC_STRING, {.dynamic_string = method.storage}} :
                                           value_string(method.text);
+        NativeId native = (NativeId)method.native;
+        return native_result(vm, native,
+                             execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver));
+    }
+    if (value.kind == VALUE_ENUM_METHOD) {
+        BoundEnumMethod method = value.as.enum_method;
+        Value receiver = {VALUE_ENUM, {.enumeration = method.enumeration}};
         NativeId native = (NativeId)method.native;
         return native_result(vm, native,
                              execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver));
@@ -11723,6 +11816,9 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
             }
             write_value(vm, frame, ins.a, result);
             value_release(result);
+            break;
+        case OP_ENUM_METHOD:
+            write_value(vm, frame, ins.a, bind_enum_method((EnumValue){.type = ins.b}, (NativeId)ins.c));
             break;
         case OP_SET_INDEX:
             if (!set_index(vm, frame, read_value(vm, frame, ins.a), read_value(vm, frame, ins.b),

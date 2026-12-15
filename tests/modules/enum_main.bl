@@ -1,4 +1,5 @@
 import "./enum_data" as states
+import window
 
 phase_value : states.phase = states.phase.STARTING
 assert(not states.running(phase_value))
@@ -7,6 +8,24 @@ assert(states.running(phase_value))
 assert(phase_value == states.phase.RUNNING_ALIAS)
 assert(phase_value != 7)
 assert(type(phase_value) == "phase")
+assert(phase_value.name() == "RUNNING" and states.phase.RUNNING_ALIAS.name() == "RUNNING")
+assert(states.phase.contains("RUNNING_ALIAS") and states.phase.contains(7.0) and states.phase.contains(phase_value))
+assert(not states.phase.contains("running") and not states.phase.contains(7.1) and not states.phase.contains(true))
+assert(not states.phase.contains(window.scale.FILL))
+names := states.phase.names()
+members := states.phase.values()
+assert(type(names) == "array[string]" and count(names) == 4 and names[3] == "RUNNING_ALIAS")
+assert(type(members) == "array[phase]" and members[1] == members[3] and members[2] == states.phase.PAUSED)
+free(names)
+free(members)
+names = window.scale.names()
+assert(count(names) == 5 and names[4] == "FILL" and window.scale.COVER.name() == "FILL")
+assert(window.scale.contains("COVER") and window.scale.contains(window.scale.FILL))
+assert(not window.scale.contains(phase_value) and not window.scale.contains(-1))
+window_scales := window.scale.values()
+assert(type(window_scales) == "array[window_scale]" and window_scales[0] == window.scale.FIT)
+free(window_scales)
+free(names)
 
 values : array[states.phase] = [phase_value, states.phase.PAUSED]
 assert(type(values) == "array[phase]")
@@ -24,4 +43,6 @@ fn factory() -> lifecycle
     return lifecycle.NEXT
 end
 assert(factory() == lifecycle.NEXT)
+assert(lifecycle.contains(-3) and not lifecycle.contains(states.phase.STARTING))
+assert(factory().name() == "NEXT")
 print(lifecycle.BELOW, factory(), lifecycle.AFTER)

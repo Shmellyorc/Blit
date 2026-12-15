@@ -1068,6 +1068,20 @@ static Expr compile_factory_access(Compiler *c, const Node *node, const Symbol *
     return result;
 }
 
+static Expr compile_enum_method(Compiler *c, const Node *node, uint32_t dst, Type type, NativeId method)
+{
+    if (c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
+        .source = &c->fn->module->source, .span = node->as.member.name_span, .name = node->as.member.name,
+        .type = TYPE_FN, .kind = SEMANTIC_MEMBER, .callable = method, .native = true})) {
+        return expression_type(TYPE_INFER);
+    }
+    instruction(c, node->span, OP_ENUM_METHOD, dst, type, method);
+    Expr result = expression_type(TYPE_FN);
+    result.callable = method;
+    result.native = true;
+    return result;
+}
+
 static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool called)
 {
     bool member = node->kind == AST_MEMBER;
@@ -1084,6 +1098,13 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
                 Text name = node->as.member.name;
                 Type type = native_constant(import->library, group->as.member.name, name, &value);
                 if (type != TYPE_INFER) {
+                    NativeId method = called ? native_enum_type_method(name) : NATIVE_COUNT;
+                    if (method != NATIVE_COUNT) {
+                        if (c->program->analyze && !module_use(c, import, receiver)) {
+                            return expression_type(TYPE_INFER);
+                        }
+                        return compile_enum_method(c, node, dst, type, method);
+                    }
                     if (value.kind == VALUE_ENUM) {
                         if (c->program->analyze && (!module_use(c, import, receiver) ||
                             !program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
@@ -1106,6 +1127,10 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
     }
     if (nominal && type_base(nominal->type) == TYPE_ENUM) {
         Text name = node->as.member.name;
+        NativeId method = called ? native_enum_type_method(name) : NATIVE_COUNT;
+        if (method != NATIVE_COUNT) {
+            return compile_enum_method(c, node, dst, nominal->type, method);
+        }
         size_t count;
         const EnumMember *members = types_enum_members(&c->program->types, nominal->type, &count);
         for (size_t i = 0; i < count; ++i) {
@@ -1164,7 +1189,7 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
             return expression_type(TYPE_INFER);
         }
         instruction(c, node->span, OP_METHOD, dst, dst, index);
-        if (base == TYPE_STRING || base == TYPE_ARRAY) {
+        if (base == TYPE_STRING || base == TYPE_ARRAY || (base != TYPE_ANY && method == NATIVE_ENUM_NAME)) {
             Expr result = expression_type(TYPE_FN);
             result.native = true;
             result.callable = method;

@@ -601,11 +601,12 @@ static bool instruction_image(ImageCodec *codec, Function *fn, size_t length)
         instruction->op = (uint8_t)word(codec, 1, instruction->op);
         instruction->operation = (uint8_t)word(codec, 1, instruction->operation);
         instruction->a = u32(codec, instruction->a);
-        instruction->b = u32(codec, instruction->b);
+        instruction->b = instruction->op == OP_ENUM_METHOD ? type_id(codec, instruction->b) : u32(codec, instruction->b);
         instruction->c = instruction->op == OP_BIND ? type_id(codec, instruction->c) : u32(codec, instruction->c);
         fn->spans.data[i] = span(codec, fn->spans.data[i], length);
         if (codec->input && (instruction->op >= codec->opcode_count ||
-            (instruction->op == OP_NATIVE && instruction->b >= codec->native_count))) {
+            (instruction->op == OP_NATIVE && instruction->b >= codec->native_count) ||
+            (instruction->op == OP_ENUM_METHOD && instruction->c >= codec->native_count))) {
             return fail(codec, "instruction or native identifier is unavailable in this compiled image version");
         }
         if (codec->version_3 && instruction->op == OP_NATIVE) {

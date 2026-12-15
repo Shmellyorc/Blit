@@ -12,7 +12,7 @@ typedef enum {
     OP_SCOPE_ENTER, OP_SCOPE_EXIT, OP_JUMP_UNWIND, OP_TRY, OP_THROW,
     OP_DEFER_CALL, OP_DEFER_BLOCK, OP_DEFER_END,
     OP_CLOSURE, OP_GET_CAPTURE, OP_SET_CAPTURE, OP_SELF, OP_AWAIT_CALL, OP_AWAIT, OP_SIGNAL,
-    OP_WRITE_PATH, OP_SWITCH, OP_METHOD, OP_COUNT,
+    OP_WRITE_PATH, OP_SWITCH, OP_METHOD, OP_ENUM_METHOD, OP_COUNT,
 } Opcode;
 
 #define NO_INDEX UINT32_MAX
@@ -441,6 +441,7 @@ typedef enum {
     NATIVE_TEXT_TRIM, NATIVE_TEXT_SPLIT, NATIVE_TEXT_JOIN, NATIVE_TEXT_REPLACE,
     NATIVE_TEXT_STARTS_WITH, NATIVE_TEXT_ENDS_WITH, NATIVE_TEXT_SUBSTRING, NATIVE_TEXT_REPEAT,
     NATIVE_TEXT_PAD_LEFT, NATIVE_TEXT_PAD_RIGHT,
+    NATIVE_ENUM_NAME, NATIVE_ENUM_NAMES, NATIVE_ENUM_VALUES, NATIVE_ENUM_CONTAINS,
     NATIVE_COUNT,
 } NativeId;
 
@@ -483,6 +484,9 @@ const NativeEnum *native_enums(size_t *count);
 Text native_input_option(NativeId id, size_t parameter, size_t index);
 const NativeEnum *native_enum(Type type);
 const NativeEnum *native_enum_group(const NativeLibrary *library, Text group);
+Text native_enum_member_name(const NativeEnum *enumeration, int64_t value);
+bool native_enum_member_value(const NativeEnum *enumeration, Text name, int64_t *value);
+NativeId native_enum_type_method(Text name);
 const NativeLibrary *native_enum_library(const NativeEnum *enumeration);
 Type native_constant(const NativeLibrary *library, Text group, Text name, Value *result);
 

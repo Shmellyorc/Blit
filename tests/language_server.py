@@ -8,6 +8,7 @@ from framed_process import FramedProcess
 
 
 BINARY = Path(sys.argv[1]).resolve()
+ENUM_TYPE_METHODS = {"names", "values", "contains"}
 
 
 class Client(FramedProcess):
@@ -155,7 +156,7 @@ assert(api.update(1, 2) == 3)
     broken = 'import "/lib/Rules.bl" as api\nimport fs\nprint(api.state.)\n'
     assert replace(broken, 3)
     result = client.query("textDocument/completion", choose(source_uri, broken, 2, "state.", True))
-    assert {item["label"] for item in result} == {"READY", "DONE"}, result
+    assert {item["label"] for item in result} == {"READY", "DONE"} | ENUM_TYPE_METHODS, result
     native = 'import fs\nprint(fs.mode.)\n'
     assert replace(native, 4)
     result = client.query("textDocument/completion", choose(source_uri, native, 1, "mode.", True))
@@ -260,7 +261,7 @@ end
     incomplete = selection.replace("case phase.READY", "case phase.")
     replace(incomplete, version + 3)
     items = client.query("textDocument/completion", choose(source_uri, incomplete, 3, "phase.", True))
-    assert {item["label"] for item in items} == {"READY", "DONE"}, items
+    assert {item["label"] for item in items} == {"READY", "DONE"} | ENUM_TYPE_METHODS, items
 
     defaults = "model := dict { position : vec2 }\nhero : model\nprint(hero.position.x)\nfree(hero)\n"
     assert replace(defaults, version + 4) == []
@@ -321,11 +322,11 @@ screen.create(640, 480, scale = scale)
     unfinished = options + "screen.scale.\n"
     replace(unfinished, version + 11)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, "screen.scale.", True))
-    assert {item["label"] for item in choices} == {"FIT", "STRETCH", "PIXEL_PERFECT", "NONE", "FILL"}, choices
+    assert {item["label"] for item in choices} == {"FIT", "STRETCH", "PIXEL_PERFECT", "NONE", "FILL"} | ENUM_TYPE_METHODS, choices
     unfinished = options + "image.format.\n"
     replace(unfinished, version + 12)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, "image.format.", True))
-    assert {item["label"] for item in choices} == {"PNG", "JPEG", "BMP", "WEBP"}, choices
+    assert {item["label"] for item in choices} == {"PNG", "JPEG", "BMP", "WEBP"} | ENUM_TYPE_METHODS, choices
     mistakes = options.replace("scale = scale", "scale = image.format.JPG")
     [diagnostic] = replace(mistakes, version + 13)
     assert "unknown" in diagnostic["message"] and "JPG" in diagnostic["message"], diagnostic
@@ -335,11 +336,11 @@ screen.create(640, 480, scale = scale)
     replace(unfinished, version + 15)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, "blit.blend_mode.", True))
     assert {item["label"] for item in choices} == {"ALPHA", "SCREEN", "ERASE", "REPLACE", "MULTIPLY", "ADD",
-                                                  "SUBTRACT", "DARKEN", "LIGHTEN", "DIFFERENCE", "OVERLAY"}, choices
+                                                  "SUBTRACT", "DARKEN", "LIGHTEN", "DIFFERENCE", "OVERLAY"} | ENUM_TYPE_METHODS, choices
     unfinished = options + "blit.mask_mode.\n"
     replace(unfinished, version + 16)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, "blit.mask_mode.", True))
-    assert {item["label"] for item in choices} == {"ALPHA", "INVERSE", "STENCIL", "COLOR"}, choices
+    assert {item["label"] for item in choices} == {"ALPHA", "INVERSE", "STENCIL", "COLOR"} | ENUM_TYPE_METHODS, choices
 
     typography = """import font
 direction : font.direction = font.direction.AUTO
@@ -355,7 +356,7 @@ font.measure("Blit", direction = direction)
         replace(unfinished, version + 18 + index)
         params = choose(source_uri, unfinished, 3, f"font.{group}.", True)
         choices = client.query("textDocument/completion", params)
-        assert {item["label"] for item in choices} == expected, choices
+        assert {item["label"] for item in choices} == expected | ENUM_TYPE_METHODS, choices
 
     audio = 'import audio\naudio.bus_filter("Master", audio.filter.LOWPASS, 500)\n'
     assert replace(audio, version + 20) == []
@@ -367,7 +368,7 @@ font.measure("Blit", direction = direction)
         replace(unfinished, version + 21 + index)
         params = choose(source_uri, unfinished, 2, f"audio.{group}.", True)
         choices = client.query("textDocument/completion", params)
-        assert {item["label"] for item in choices} == expected, choices
+        assert {item["label"] for item in choices} == expected | ENUM_TYPE_METHODS, choices
     mismatched = audio.replace("audio.filter.LOWPASS", "audio.finish_reason.FINISHED")
     [diagnostic] = replace(mismatched, version + 23)
     assert diagnostic["message"] == "expected audio_filter, got audio_finish_reason", diagnostic
@@ -403,7 +404,7 @@ controls.cursor(controls.cursor_shape.TEXT)
         replace(unfinished, version + 26 + index)
         choices = client.query("textDocument/completion",
                                choose(source_uri, unfinished, 6, f"controls.{group}.", True))
-        assert {item["label"] for item in choices} == expected, choices
+        assert {item["label"] for item in choices} == expected | ENUM_TYPE_METHODS, choices
 
     timeline = """import animation
 import easing
@@ -426,7 +427,7 @@ motion := tween.property(target, "x", 1.0, 1, ease = easing.curve.IN_QUAD)
         unfinished = timeline + f"{group}.\n"
         replace(unfinished, version + 30 + index)
         choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, f"{group}.", True))
-        assert {item["label"] for item in choices} == expected, choices
+        assert {item["label"] for item in choices} == expected | ENUM_TYPE_METHODS, choices
 
     map_source = """import tilemap
 import pathfinding
@@ -444,7 +445,7 @@ grid := pathfinding.grid(16, 12, corners = pathfinding.corners.STRICT)
         unfinished = map_source + f"{group}.\n"
         replace(unfinished, version + 34 + index)
         choices = client.query("textDocument/completion", choose(source_uri, unfinished, 4, f"{group}.", True))
-        assert {item["label"] for item in choices} == expected, choices
+        assert {item["label"] for item in choices} == expected | ENUM_TYPE_METHODS, choices
 
     emitter = """import particles
 cloud := particles.create()
@@ -464,7 +465,7 @@ particles.style(cloud, primitive = particles.primitive.CIRCLE)
         replace(unfinished, version + 39 + index)
         choices = client.query("textDocument/completion",
                                choose(source_uri, unfinished, 3, f"particles.{group}.", True))
-        assert {item["label"] for item in choices} == expected, choices
+        assert {item["label"] for item in choices} == expected | ENUM_TYPE_METHODS, choices
 
     layout = """import font
 import ui
@@ -481,7 +482,7 @@ ui.style(panel, horizontal = ui.align.STRETCH, vertical = ui.align.CENTER)
     unfinished = layout + "ui.align.\n"
     replace(unfinished, version + 44)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 4, "ui.align.", True))
-    assert {item["label"] for item in choices} == {"START", "CENTER", "END", "STRETCH"}, choices
+    assert {item["label"] for item in choices} == {"START", "CENTER", "END", "STRETCH"} | ENUM_TYPE_METHODS, choices
 
     transition = """import canvas
 import scene
@@ -500,7 +501,7 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
         unfinished = transition + f"scene.{group}.\n"
         replace(unfinished, version + 46 + index)
         choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, f"scene.{group}.", True))
-        assert {item["label"] for item in choices} == expected, choices
+        assert {item["label"] for item in choices} == expected | ENUM_TYPE_METHODS, choices
 
     if "--without-locale" in sys.argv[2:]:
         prefix = "import lo"
@@ -515,7 +516,7 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
         unfinished = localized + "locale.plural_form.\n"
         replace(unfinished, version + 49)
         choices = client.query("textDocument/completion", choose(source_uri, unfinished, 2, "plural_form.", True))
-        assert {item["label"] for item in choices} == {"ZERO", "ONE", "TWO", "FEW", "MANY", "OTHER"}, choices
+        assert {item["label"] for item in choices} == {"ZERO", "ONE", "TWO", "FEW", "MANY", "OTHER"} | ENUM_TYPE_METHODS, choices
 
     transport = ('import http\nimport tcp\nimport ws\nimport net\n'
                  'request := http.start("http://127.0.0.1", method = http.method.GET)\n')
@@ -532,7 +533,7 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
         unfinished = transport + f"{group}.\n"
         replace(unfinished, version + 51 + index)
         choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, f"{group}.", True))
-        assert {item["label"] for item in choices} == expected, choices
+        assert {item["label"] for item in choices} == expected | ENUM_TYPE_METHODS, choices
 
     streams = 'import fs\nhandle := fs.open("data")\nfs.seek(handle, -1, origin = fs.origin.END)\n'
     assert replace(streams, version + 56) == []
@@ -545,7 +546,7 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
         unfinished = streams + f"{group}.\n"
         replace(unfinished, version + 57 + index)
         choices = client.query("textDocument/completion", choose(source_uri, unfinished, 3, f"{group}.", True))
-        assert {item["label"] for item in choices} == expected, choices
+        assert {item["label"] for item in choices} == expected | ENUM_TYPE_METHODS, choices
 
     byte_order = 'import binary\ndata := binary.create(4)\nbinary.write_u32(data, 0, 100, endian = binary.endian.BIG)\n'
     assert replace(byte_order, version + 59) == []
@@ -554,7 +555,7 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     unfinished = byte_order + "binary.endian.\n"
     replace(unfinished, version + 60)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 3, "binary.endian.", True))
-    assert {item["label"] for item in choices} == {"LITTLE", "BIG"}, choices
+    assert {item["label"] for item in choices} == {"LITTLE", "BIG"} | ENUM_TYPE_METHODS, choices
 
     codecs = ('import archive\nimport compress\n'
               'builder := archive.create("data.pack", format = compress.format.GZIP)\n')
@@ -564,7 +565,7 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     unfinished = codecs + "compress.format.\n"
     replace(unfinished, version + 62)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 3, "compress.format.", True))
-    assert {item["label"] for item in choices} == {"AUTO", "ZSTD", "GZIP", "ZIP", "STORE"}, choices
+    assert {item["label"] for item in choices} == {"AUTO", "ZSTD", "GZIP", "ZIP", "STORE"} | ENUM_TYPE_METHODS, choices
 
     noise_basis = 'import noise\nsample := noise.fractal(0.5, 0.5, kind = noise.kind.CELLULAR)\n'
     assert replace(noise_basis, version + 63) == []
@@ -573,7 +574,7 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     unfinished = noise_basis + "noise.kind.\n"
     replace(unfinished, version + 64)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 2, "noise.kind.", True))
-    assert {item["label"] for item in choices} == {"PERLIN", "SIMPLEX", "CELLULAR", "VALUE"}, choices
+    assert {item["label"] for item in choices} == {"PERLIN", "SIMPLEX", "CELLULAR", "VALUE"} | ENUM_TYPE_METHODS, choices
 
     controllers = 'import input\nfamily : input.gamepad_type = input.gamepad_info(1).type\n'
     assert replace(controllers, version + 65) == []
@@ -583,7 +584,7 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     assert {item["label"] for item in choices} == {
         "UNKNOWN", "STANDARD", "XBOX360", "XBOXONE", "PS3", "PS4", "PS5", "SWITCH_PRO",
         "JOYCON_LEFT", "JOYCON_RIGHT", "JOYCON_PAIR", "GAMECUBE", "STEAM",
-    }, choices
+    } | ENUM_TYPE_METHODS, choices
 
     displays = 'import monitor\nimport window\nsize := monitor.size(id = 1)\nwindow.set_monitor(id = 1)\n'
     assert replace(displays, version + 67) == []
@@ -594,7 +595,7 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 4, "monitor.orientation.", True))
     assert {item["label"] for item in choices} == {
         "UNKNOWN", "LANDSCAPE", "LANDSCAPE_FLIPPED", "PORTRAIT", "PORTRAIT_FLIPPED",
-    }, choices
+    } | ENUM_TYPE_METHODS, choices
 
     unfinished = displays + "monitor.event_kind.\n"
     replace(unfinished, version + 69)
@@ -602,7 +603,7 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     assert {item["label"] for item in choices} == {
         "CONNECTED", "DISCONNECTED", "MOVED", "ORIENTATION_CHANGED", "DESKTOP_MODE_CHANGED",
         "MODE_CHANGED", "SCALE_CHANGED", "USABLE_BOUNDS_CHANGED", "WINDOW_CHANGED",
-    }, choices
+    } | ENUM_TYPE_METHODS, choices
 
     display_mode = 'import window\nwindow.set_mode(window.mode.FULLSCREEN, width = 1280, height = 720)\n'
     assert replace(display_mode, version + 70) == []
@@ -615,7 +616,7 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
         unfinished = display_mode + f"window.{group}.\n"
         replace(unfinished, version + 71 + index)
         choices = client.query("textDocument/completion", choose(source_uri, unfinished, 2, f"window.{group}.", True))
-        assert {item["label"] for item in choices} == expected, choices
+        assert {item["label"] for item in choices} == expected | ENUM_TYPE_METHODS, choices
 
     viewport = 'import window\nwindow.set_viewport(320, 180, window.scale.FIT, filter = window.filter.NEAREST)\n'
     assert replace(viewport, version + 73) == []
@@ -624,7 +625,7 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     unfinished = viewport + "window.filter.\n"
     replace(unfinished, version + 74)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 2, "window.filter.", True))
-    assert {item["label"] for item in choices} == {"LINEAR", "NEAREST"}, choices
+    assert {item["label"] for item in choices} == {"LINEAR", "NEAREST"} | ENUM_TYPE_METHODS, choices
 
     level = 'import tilemap\nmap := tilemap.load("demo.ldtk")\nmetadata := tilemap.info(map = map)\n'
     assert replace(level, version + 75) == []
@@ -633,7 +634,7 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     unfinished = level + "tilemap.layer_kind.\n"
     replace(unfinished, version + 76)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 3, "tilemap.layer_kind.", True))
-    assert {item["label"] for item in choices} == {"TILES", "AUTO_TILES", "INT_GRID", "ENTITIES", "IMAGE", "GROUP"}, choices
+    assert {item["label"] for item in choices} == {"TILES", "AUTO_TILES", "INT_GRID", "ENTITIES", "IMAGE", "GROUP"} | ENUM_TYPE_METHODS, choices
 
     named_layers = (
         'import tilemap\nmap := tilemap.load("demo.ldtk")\n'
@@ -652,7 +653,7 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 3, "tilemap.entity_kind.", True))
     assert {item["label"] for item in choices} == {
         "ENTITY", "RECTANGLE", "ELLIPSE", "POINT", "POLYGON", "POLYLINE", "TILE", "TEXT",
-    }, choices
+    } | ENUM_TYPE_METHODS, choices
 
     factories = (entities + 'registry : dict[string, fn] = {}\n'
                  'tilemap.register_entity(registry, "Spawn", factory = fn(entity : dict) return entity.position end)\n'
@@ -689,7 +690,7 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     unfinished = navigation + "tilemap.navigation_block.\n"
     replace(unfinished, version + 84)
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 7, "tilemap.navigation_block.", True))
-    assert {item["label"] for item in choices} == {"NEVER", "OCCUPIED", "EMPTY", "SOLID"}, choices
+    assert {item["label"] for item in choices} == {"NEVER", "OCCUPIED", "EMPTY", "SOLID"} | ENUM_TYPE_METHODS, choices
 
     background = ('import tilemap\nmap := tilemap.load("level.ldtk")\n'
                   'tilemap.draw(map, background = true)\n'
@@ -836,6 +837,17 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     assert "ignore_case : bool" in hints["signatures"][0]["label"], hints
     choices = client.query("textDocument/completion", choose(source_uri, unicode, 3, "name.", True))
     assert {item["label"] for item in choices} == {"equals"}, choices
+
+    enums = ('state := enum { START STOP }\ncurrent := state.START\n'
+             'assert(state.contains(current))\nassert(current.name() == "START")\n'
+             'state.\ncurrent.\n')
+    replace(enums, version + 109)
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, enums, 2, "contains(", True))
+    assert "fn contains(value : any) -> bool" == hints["signatures"][0]["label"], hints
+    for line, prefix, expected in ((4, "state.", {"START", "STOP"} | ENUM_TYPE_METHODS),
+                                   (5, "current.", {"name"})):
+        choices = client.query("textDocument/completion", choose(source_uri, enums, line, prefix, True))
+        assert {item["label"] for item in choices} == expected, choices
 
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []

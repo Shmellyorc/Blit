@@ -13,7 +13,7 @@ typedef enum {
     VALUE_SOUND, VALUE_VOICE, VALUE_ANIMATION, VALUE_ANIMATOR, VALUE_TWEEN, VALUE_TILEMAP, VALUE_PATH_GRID, VALUE_PARTICLE_EMITTER,
     VALUE_UI_NODE, VALUE_SCENE, VALUE_NET_HOST, VALUE_NET_PEER, VALUE_SOCKET, VALUE_HTTP_REQUEST, VALUE_WEBSOCKET,
     VALUE_TILE_COLLISION, VALUE_TILE_WORLD, VALUE_ROOM_STREAM, VALUE_TILE_ROOM,
-    VALUE_UI_THEME, VALUE_STRING_METHOD,
+    VALUE_UI_THEME, VALUE_STRING_METHOD, VALUE_ENUM_METHOD,
 } ValueKind;
 
 typedef struct String String;
@@ -38,6 +38,11 @@ typedef struct {
     Type type;
     int64_t integer;
 } EnumValue;
+
+typedef struct {
+    EnumValue enumeration;
+    uint32_t native;
+} BoundEnumMethod;
 
 typedef enum {
     SIGNAL_CONNECT, SIGNAL_DISCONNECT, SIGNAL_EMIT,
@@ -99,6 +104,7 @@ typedef struct {
         ObjectRef object;
         NetPeerRef peer;
         EnumValue enumeration;
+        BoundEnumMethod enum_method;
         BoundSignalMethod signal_method;
         BoundObjectMethod object_method;
         BoundStringMethod string_method;

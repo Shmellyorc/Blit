@@ -31,6 +31,7 @@ static void offset_instruction(Instruction *ins, IndexOffset offset)
     case OP_GET_GLOBAL: ins->b += offset.globals; break;
     case OP_INIT_GLOBAL: case OP_SET_GLOBAL: ins->a += offset.globals; break;
     case OP_BIND: ins->c = types_offset(ins->c, offset.types); break;
+    case OP_ENUM_METHOD: ins->b = types_offset(ins->b, offset.types); break;
     default: break;
     }
 }
