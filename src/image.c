@@ -127,6 +127,13 @@ void image_destroy(Image *image)
     }
 }
 
+void image_swap_backing(Image *image, Image *replacement)
+{
+    Image previous = *image;
+    *image = *replacement;
+    *replacement = previous;
+}
+
 size_t image_backing_references(const Image *image)
 {
     return image->backing->references;

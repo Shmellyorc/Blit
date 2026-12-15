@@ -78,6 +78,7 @@ size_t audio_sound_backing_references(const Sound *sound);
 const char *audio_sound_stream(SoundCache *cache, const Vfs *vfs, const char *path, Sound **result);
 const char *audio_sound_copy(Sound *source, Sound **result);
 void audio_sound_destroy(Sound *sound);
+void audio_sound_swap_backing(Sound *sound, Sound *replacement);
 double audio_sound_length(const Sound *sound);
 bool audio_sound_streaming(const Sound *sound);
 const char *audio_play(Audio *audio, Sound *sound, const AudioPlay *options, ObjectHandle *handle);

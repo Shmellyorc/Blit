@@ -1,0 +1,91 @@
+import audio
+import fs
+import image
+import input
+import resource
+import time
+
+fn wait_for(asset : any, state : string, reloads : int)
+    deadline := time.unscaled_elapsed() + 4
+    for time.unscaled_elapsed() < deadline then
+        input.poll()
+        status := resource.info(asset)
+        ready := status.reload_state == state and status.reloads == reloads
+        if ready and state == "failed" then assert(status.reload_error != nil) end
+        free(status)
+        if ready then return end
+        await time.wait(0.015, unscaled = true)
+    end
+    assert(false, "asset watch did not reach {state} after {reloads} reloads")
+end
+
+start := image.create(2, 2, #112233)
+image.save(start, "watched.png")
+asset := image.load("watched.png")
+alias : any = asset
+copy_handle := image.copy(asset)
+slice := image.slice(asset, 0, 0, 1, 1)
+resource.watch(asset, "watched.png")
+
+fs.write_text("watched.png", "invalid image")
+await wait_for(asset, "failed", 0)
+assert(image.get_pixel(alias, 0, 0) == #112233)
+fs.remove("watched.png")
+await wait_for(asset, "failed", 0)
+next := image.create(3, 4, #445566)
+image.save(next, "watched.png")
+await wait_for(asset, "ready", 1)
+assert(image.get_pixel(alias, 2, 3) == #445566)
+assert(image.get_pixel(copy_handle, 0, 0) == #112233)
+assert(image.get_pixel(slice, 0, 0) == #112233)
+assert(resource.unwatch(asset) and not resource.unwatch(asset))
+image.save(start, "watched.png")
+await time.wait(0.27, unscaled = true)
+input.poll()
+assert(image.get_pixel(asset, 2, 3) == #445566)
+free(slice)
+free(copy_handle)
+free(asset)
+
+image.save(start, "same-size.bmp")
+same_size := image.load("same-size.bmp")
+resource.watch(same_size, "same-size.bmp")
+image.fill(start, #778899)
+image.save(start, "same-size.bmp")
+await wait_for(same_size, "ready", 1)
+assert(image.get_pixel(same_size, 0, 0) == #778899)
+free(same_size)
+free(start)
+free(next)
+
+fs.copy("first.wav", "watched.wav")
+sound := audio.load("watched.wav")
+streamed := audio.stream("watched.wav")
+try
+    resource.watch(streamed, "watched.wav")
+    assert(false)
+catch message
+    assert(message == "watch requires a live image or decoded sound")
+end
+free(streamed)
+old_sound := audio.load("watched.wav")
+audio.start(offline = true)
+old_voice := audio.play(sound)
+resource.watch(sound, "watched.wav")
+fs.copy("second.wav", "watched.wav")
+await wait_for(sound, "ready", 1)
+assert(audio.length(sound) > audio.length(old_sound))
+previous_mix := audio.render(32)
+assert(previous_mix[62] > 0)
+free(previous_mix)
+audio.stop(old_voice)
+new_voice := audio.play(sound)
+next_mix := audio.render(32)
+assert(next_mix[62] < 0)
+free(next_mix)
+audio.stop(new_voice)
+free(old_sound)
+free(sound)
+await time.wait(0.27, unscaled = true)
+input.poll()
+print("Asset watch replacement verified")

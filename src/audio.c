@@ -452,6 +452,13 @@ size_t audio_sound_decoded_bytes(const Sound *sound)
     return sound->data->pcm ? (size_t)sound->data->frames * AUDIO_CHANNELS * sizeof(float) : 0;
 }
 
+void audio_sound_swap_backing(Sound *sound, Sound *replacement)
+{
+    SoundBacking *previous = sound->data;
+    sound->data = replacement->data;
+    replacement->data = previous;
+}
+
 size_t audio_sound_backing_references(const Sound *sound)
 {
     return sound->data->references;

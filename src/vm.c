@@ -9,6 +9,7 @@
 #include "resource.h"
 #include "checked_binary.h"
 #include "preload.h"
+#include "asset_watch.h"
 #include "closure.h"
 #include "runtime_clock.h"
 #include "input.h"
@@ -287,6 +288,7 @@ struct Vm {
     VideoEvents video_events;
     WebRuntime *web;
     PreloadService *preloads;
+    AssetWatches watches;
 #ifdef BLIT_ENABLE_LOCALE
     Localization localization;
     ObjectHandle *localized_nodes;
@@ -1203,6 +1205,13 @@ static bool scheduler_now(Vm *vm, uint64_t *now)
     return game_clock_observe(&vm->game_clock, *now);
 }
 
+static void service_asset_watches(Vm *vm, uint64_t now)
+{
+    if (vm->watches.count) {
+        asset_watch_poll(&vm->watches, &vm->vfs, &vm->heap, &vm->images, &vm->sounds, &vm->preloads, now, vm->virtual_time);
+    }
+}
+
 static bool schedule_wait(Vm *vm, const Frame *frame, uint64_t duration, bool scaled)
 {
     if (vm->cleanup_depth) {
@@ -1725,12 +1734,12 @@ static bool native_resource_info(Vm *vm, const Frame *frame, Value value, Value 
         *result = (Value){.kind = VALUE_NIL};
         return true;
     }
-    enum { FIELD_LIMIT = 1 + sizeof info.fields / sizeof info.fields[0] };
+    enum { RESOURCE_FIELDS = sizeof info.fields / sizeof info.fields[0], FIELD_LIMIT = 4 + RESOURCE_FIELDS };
     const char *fields[FIELD_LIMIT] = {"kind"};
     Value values[FIELD_LIMIT] = {value_string(text_from_cstr(type_name(value_type(value))))};
     size_t count = 1;
     bool ok = true;
-    for (size_t i = 0; i < FIELD_LIMIT - 1 && info.fields[i].name; ++i) {
+    for (size_t i = 0; i < RESOURCE_FIELDS && info.fields[i].name; ++i) {
         Value field = info.fields[i].value;
         if (field.kind == VALUE_STRING &&
             !owned_string(vm, frame, value_string_text(field), &field)) {
@@ -1740,6 +1749,17 @@ static bool native_resource_info(Vm *vm, const Frame *frame, Value value, Value 
         fields[count] = info.fields[i].name;
         values[count++] = field;
     }
+    AssetWatchInfo watch;
+    if (ok && asset_watch_info(&vm->watches, value, &watch)) {
+        fields[count] = "reload_state";
+        values[count++] = value_string(text_from_cstr(watch.pending ? "pending" : watch.error[0] ? "failed" : "ready"));
+        fields[count] = "reloads";
+        values[count++] = stat_count(watch.reloads);
+        Value error = {.kind = VALUE_NIL};
+        ok = !watch.error[0] || owned_string(vm, frame, text_from_cstr(watch.error), &error);
+        fields[count] = "reload_error";
+        values[count++] = error;
+    }
     if (ok) {
         ok = named_values(vm, frame, fields, values, count, result);
     }
@@ -1747,6 +1767,22 @@ static bool native_resource_info(Vm *vm, const Frame *frame, Value value, Value 
         value_release(values[i]);
     }
     return ok;
+}
+
+static bool native_resource_watch(Vm *vm, const Frame *frame, const Slot *args)
+{
+    if (vm->program->from_image) {
+        return runtime_error(vm, frame, "asset watches require development execution from source");
+    }
+    char *path;
+    const char *error = path_project(vm->program->root, value_string_text(args[1].value), &path);
+    if (!error) {
+        error = asset_watch_add(&vm->watches, &vm->vfs, &vm->heap, args[0].value, path);
+        if (error) {
+            free(path);
+        }
+    }
+    return !error || runtime_error(vm, frame, error);
 }
 
 static bool prepare_preload_sources(Vm *vm, const Frame *frame, PreloadSource *sources, Value paths,
@@ -3229,6 +3265,7 @@ static bool window_present(Vm *vm, const Frame *frame, bool manual)
             return runtime_error(vm, frame, "cannot read frame clock");
         }
         game_clock_frame(&vm->game_clock);
+        service_asset_watches(vm, now);
     }
     return true;
 }
@@ -6057,7 +6094,15 @@ static bool native_input(Vm *vm, const Frame *frame, NativeId operation, const S
             return input_failure(vm, frame, operation, "manual polling is unavailable during automatic frames");
         }
         bool open;
-        return input_failure(vm, frame, operation, poll_platform(vm, &open));
+        const char *failure = poll_platform(vm, &open);
+        if (!failure && vm->watches.count && !graphics_is_open(vm->graphics)) {
+            uint64_t now;
+            if (!scheduler_now(vm, &now)) {
+                return runtime_error(vm, frame, "cannot read asset watch clock");
+            }
+            service_asset_watches(vm, now);
+        }
+        return input_failure(vm, frame, operation, failure);
     }
     case NATIVE_INPUT_MOUSE_POSITION: {
         Vec2 point;
@@ -11455,6 +11500,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_resource_info(vm, frame, args[0].value, result);
     case NATIVE_RESOURCE_PRELOAD: return native_preload(vm, frame, args, result);
     case NATIVE_RESOURCE_TAKE_PRELOADED: return native_take_preloaded(vm, frame, args, result);
+    case NATIVE_RESOURCE_WATCH: return native_resource_watch(vm, frame, args);
+    case NATIVE_RESOURCE_UNWATCH: *result = value_bool(asset_watch_remove(&vm->watches, args[0].value)); return true;
     case NATIVE_RUNTIME_MEASURE:
         runtime_measure(vm, !args[0].bound || args[0].value.as.boolean);
         return true;
@@ -14869,6 +14916,7 @@ static bool run_frames(Vm *vm)
             return runtime_error(vm, &caller, "cannot read frame clock");
         }
         game_clock_frame(&vm->game_clock);
+        service_asset_watches(vm, now);
         uint64_t ignore_deadline = UINT64_MAX;
         bool ignore_scaled = false;
         heap_update_cameras(&vm->heap, (double)(vm->game_clock.delta / 1e9L));
@@ -15107,6 +15155,7 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
     if (options->profile) {
         profiler_before_teardown(options->profile, vm.graphics, &vm.heap);
     }
+    asset_watches_destroy(&vm.watches);
     preload_service_destroy(vm.preloads);
     steam_unload(&vm.steam);
     free(vm.steam_actions);

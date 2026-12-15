@@ -1449,6 +1449,10 @@ static const ParameterInfo steam_input_parameters[] = {
     GAME_PARAMETER("action", TYPE_STRING), GAME_PARAMETER("steam_action", TYPE_STRING), GAME_PARAMETER("context", TYPE_STRING),
     GAME_PARAMETER("player", TYPE_INT), GAME_PARAMETER("controller", TYPE_INT),
 };
+static const ParameterInfo asset_watch_parameters[] = {
+    GAME_PARAMETER("asset", TYPE_ANY), GAME_PARAMETER("path", TYPE_STRING),
+};
+static const ParameterInfo asset_unwatch_parameters[] = {GAME_PARAMETER("asset", TYPE_ANY)};
 static const ParameterInfo xpack_scene_parameters[] = {
     GAME_PARAMETER("mount", TYPE_INT), GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("layer", TYPE_INT),
     GAME_PARAMETER("active", TYPE_BOOL), GAME_PARAMETER("visible", TYPE_BOOL),
@@ -2435,6 +2439,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_RESOURCE_INFO] = {TEXT("info"), resource_value_parameters, 1, 1, TYPE_ANY},
     [NATIVE_RESOURCE_PRELOAD] = {TEXT("preload"), preload_parameters, 0, 2, TYPE_PRELOAD_BATCH},
     [NATIVE_RESOURCE_TAKE_PRELOADED] = {TEXT("take_preloaded"), preload_take_parameters, 2, 2, TYPE_ANY},
+    [NATIVE_RESOURCE_WATCH] = {TEXT("watch"), asset_watch_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_RESOURCE_UNWATCH] = {TEXT("unwatch"), asset_unwatch_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_NET_PEERS] = {TEXT("peers"), net_host_parameters, 1, 1, TYPE_ARRAY},
     [NATIVE_RPC_REGISTER] = {TEXT("register"), rpc_register_parameters, 3, 3, TYPE_VOID},
     [NATIVE_RPC_CALL] = {TEXT("call"), rpc_call_parameters, 2, 5, TYPE_ANY},
@@ -2530,6 +2536,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_FONT_DEFAULT, NATIVE_FONT_HAS_GLYPH, NATIVE_FONT_METRICS},
         {NATIVE_BINARY_CREATE, NATIVE_BINARY_CHECKED, NATIVE_BINARY_LOAD_CHECKED},
         {NATIVE_RESOURCE_VALID, NATIVE_RESOURCE_PRELOAD, NATIVE_RESOURCE_TAKE_PRELOADED},
+        {NATIVE_RESOURCE_VALID, NATIVE_RESOURCE_WATCH, NATIVE_RESOURCE_UNWATCH},
         {NATIVE_NET_SERVER, NATIVE_NET_PEERS, NATIVE_NET_PEERS},
         {NATIVE_XPACK_MOUNT, NATIVE_XPACK_INSPECT, NATIVE_XPACK_MOUNTED},
 #ifdef BLIT_ENABLE_LOCALE

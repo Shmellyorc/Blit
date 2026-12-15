@@ -33,6 +33,7 @@ void image_publish_preloaded(ImageCache *cache, Image *image, const uint8_t hash
 const char *image_encode(const Image *image, ImageFormat format, int quality, bool lossless, FileBytes *result);
 const char *image_clone(const Image *image, Image **result);
 void image_destroy(Image *image);
+void image_swap_backing(Image *image, Image *replacement);
 size_t image_backing_references(const Image *image);
 ImageView image_view(const Image *image);
 void image_copy_premultiplied(uint8_t *destination, size_t pitch, ImageView view, int padding, bool rotated);

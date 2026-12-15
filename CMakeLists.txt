@@ -306,7 +306,8 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/particles.c src/particles_shape.c src/particles_motion.c src/polygon.c
     src/ui.c src/ui_theme.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/resource.c
     src/text_draw.c src/network.c src/rpc.c src/socket_transport.c
-    src/web_transport.c src/profiler.c src/program_image.c src/game_package.c src/checked_binary.c src/spatial.c src/preload.c
+    src/web_transport.c src/profiler.c src/program_image.c src/game_package.c src/checked_binary.c src/spatial.c
+    src/preload.c src/asset_watch.c
     src/publish_manifest.c src/feature_tags.c src/semver.c src/xpack.c src/steam.c
     src/native_function.c src/jit.c src/aot.c src/vm.c "${BLIT_EMBEDDED_FONT}")
 target_include_directories(blit_runtime PUBLIC src)
@@ -656,6 +657,9 @@ if(BUILD_TESTING)
         add_test(NAME steam.bridge COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/steam_bridge.py" $<TARGET_FILE:blit> $<TARGET_FILE:blit_steam_fixture>)
         set_tests_properties(steam.bridge PROPERTIES TIMEOUT 35)
+        add_test(NAME asset_reload COMMAND ${Python3_EXECUTABLE} -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/asset_reload.py" $<TARGET_FILE:blit>)
+        set_tests_properties(asset_reload PROPERTIES TIMEOUT 35)
         add_test(NAME diagnostics COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics.py" $<TARGET_FILE:blit>)
         add_test(NAME formatter COMMAND ${Python3_EXECUTABLE} -B
