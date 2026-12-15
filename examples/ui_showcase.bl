@@ -2,6 +2,7 @@ import draw
 import image
 import input
 import math
+import monitor as display
 import system
 import time
 import ui
@@ -9,7 +10,13 @@ import window
 
 bands := ["Hydrogen", "Continuum", "Pulsar"]
 dashboard := ui.vbox([
-    ui.label("OBSERVATORY CONSOLE", size = 26),
+    ui.hbox([
+        ui.label("OBSERVATORY CONSOLE", size = 26),
+        ui.button("Monitor", name = "next_monitor"),
+        ui.button("Resolution", name = "resolution"),
+        ui.button("Mode", name = "presentation"),
+        ui.button("Rebind scan", name = "rebind")
+    ], spacing = 8),
     ui.label("North array  /  Receiver configuration", size = 14, name = "subtitle"),
     ui.hbox([
         ui.vbox([
@@ -57,6 +64,7 @@ phase := 0.0
 smoke := false
 updates := 0
 desktop := vec2(920, 540)
+capturing := false
 
 fn panel_skin(border : color, inner : color, field : color) -> image
     skin := image.create(12, 12, field)
@@ -78,7 +86,7 @@ fn panel_skin(border : color, inner : color, field : color) -> image
     return skin
 end
 
-fn skin_controls()
+fn skin_controls(theme : ui_theme)
     frame := panel_skin(#456660ff, #243c3aff, #132624ff)
     cold := panel_skin(#4a6d65ff, #2c4843ff, #1c3832ff)
     warm := panel_skin(#9bba85ff, #527356ff, #315c4bff)
@@ -87,7 +95,7 @@ fn skin_controls()
     ui.skin(receiver, frame, borders = 5)
     ui.skin(monitor, frame, borders = 5)
     ui.skin(scope, cold, borders = 5)
-    ui.skin(begin, warm, hover = down, pressed = cold, disabled = muted, borders = 5)
+    ui.theme_skin(theme, ui.control.BUTTON, warm, hover = down, pressed = cold, disabled = muted, borders = 5)
     ui.skin(tracking, cold, hover = warm, pressed = down, disabled = muted, borders = 5)
     ui.skin(band, cold, hover = warm, pressed = down, disabled = muted, borders = 5)
     ui.skin(target, cold, hover = warm, pressed = down, disabled = muted, borders = 5)
@@ -125,15 +133,65 @@ fn submit_target(value : string)
     start_scan()
 end
 
-fn enter()
+fn next_monitor()
+    ids := display.list()
+    if count(ids) > 0 then
+        index := find(ids, window.monitor())
+        if index == nil then index = -1 end
+        id := ids[(index + 1) % count(ids)]
+        if window.set_monitor(id) then ui.set_text(status, display.name(id)) end
+    end
+    free(ids)
+end
+
+fn resolution()
+    if window.get_mode() == window.mode.WINDOWED then
+        if desktop.x > 800 then window.resize(790, 520) else window.resize(920, 540) end
+    else
+        id := window.monitor()
+        if id == nil then return end
+        modes := display.modes(id)
+        if count(modes) > 0 then
+            selected := modes[count(modes) - 1]
+            if window.set_mode(window.mode.FULLSCREEN, id, selected.width, selected.height, selected.refresh_rate) then
+                ui.set_text(status, "Display mode {selected.width} × {selected.height}")
+            end
+        end
+        free(modes)
+    end
+end
+
+fn presentation()
+    if window.get_mode() == window.mode.WINDOWED then
+        window.set_mode(window.mode.BORDERLESS)
+    else
+        window.set_mode(window.mode.WINDOWED)
+    end
+end
+
+fn rebind()
+    input.capture_control()
+    capturing = true
+    ui.set_text(status, "Press a key or gamepad control for Scan")
+end
+
+export fn scan_button() -> ui_node
+    return begin
+end
+
+export fn enter()
     args := system.arguments()
     smoke = find(args, "--smoke") != nil
     free(args)
     window.create(920, 540, "Blit Observatory Console", hidden = smoke)
     window.set_minimum_size(748, 510)
     window.set_fps_cap(60)
-    ui.theme(dashboard, text = #e0eedaff, surface = #193833ff, hover = #345850ff, pressed = #487565ff,
-             disabled = #223633ff, accent = #9dd99cff, focus = #f1cf89ff)
+    theme := ui.theme_create()
+    ui.theme_colors(theme, ui.control.ALL, text = #e0eedaff, surface = #193833ff, hover = #345850ff,
+        pressed = #487565ff, disabled = #223633ff, accent = #9dd99cff, focus = #f1cf89ff)
+    skin_controls(theme)
+    ui.set_theme(dashboard, theme)
+    free(theme)
     ui.paint(ui.find(dashboard, "subtitle"), tint = #b2cfb6ff)
     ui.paint(ui.find(dashboard, "receiver_heading"), tint = #a1dda9ff)
     ui.paint(ui.find(dashboard, "monitor_heading"), tint = #a1dda9ff)
@@ -148,14 +206,24 @@ fn enter()
     ui.style(notes, size = vec2(-1, 64), horizontal = ui.align.STRETCH)
     ui.style(begin, size = vec2(-1, 34), horizontal = ui.align.STRETCH)
     ui.style(progress, size = vec2(-1, 18), horizontal = ui.align.STRETCH)
-    skin_controls()
+    display_button := ui.find(dashboard, "next_monitor")
+    resolution_button := ui.find(dashboard, "resolution")
+    mode_button := ui.find(dashboard, "presentation")
+    rebind_button := ui.find(dashboard, "rebind")
+    display_button.pressed.connect(next_monitor)
+    resolution_button.pressed.connect(resolution)
+    mode_button.pressed.connect(presentation)
+    rebind_button.pressed.connect(rebind)
+    bindings := ["key:F5"]
+    input.bind("scan", bindings, context = "ui")
+    free(bindings)
     gain.changed.connect(select_gain)
     begin.pressed.connect(start_scan)
     target.submitted.connect(submit_target)
     select_gain(28)
 end
 
-fn update(delta : float)
+export fn update(delta : float)
     if input.key_pressed("Escape") then
         window.close()
         return
@@ -166,6 +234,16 @@ fn update(delta : float)
         window.set_viewport(convert(desktop.x, "int"), convert(desktop.y, "int"))
     end
     ui.update(dashboard)
+    if capturing then
+        control := input.next_control()
+        if control != nil then
+            input.rebind("scan", 0, control, context = "ui")
+            capturing = false
+            ui.set_text(status, "Scan bound to {control}")
+        end
+    else if input.action_pressed("scan", context = "ui") then
+        start_scan()
+    end
     if sweeping then
         scan = math.clamp(scan + delta * (32 + gain_strength * 0.65), 0, 100)
         ui.set_value(progress, scan)
@@ -193,7 +271,7 @@ fn update(delta : float)
     end
 end
 
-fn draw()
+export fn draw()
     draw.clear(#0c1817ff)
     ui.draw(dashboard)
     bounds := ui.bounds(scope)
@@ -229,6 +307,6 @@ fn draw()
     end
 end
 
-fn exit()
+export fn exit()
     free(dashboard)
 end

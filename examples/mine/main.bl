@@ -1,0 +1,147 @@
+import camera
+import draw
+import input
+import physics
+import resource
+import system
+import tilemap
+import ui
+import window
+import "miner.bl" as actor
+
+world := tilemap.load_world("assets/mine.ldtk")
+stream := tilemap.room_stream(world)
+space := physics.world(gravity = vec2(0, 0))
+view := camera.create(vec2(128, 80), pixel_snap = true)
+hud := ui.label("", name = "hud")
+factories : dict[string, fn] = {}
+room : any = nil
+miner : any = nil
+current := 0
+ore := 0
+smoke := false
+frames := 0
+
+fn load_room(index : int)
+    if room != nil then
+        assert(tilemap.unload_room(stream, current))
+    end
+    current = index
+    room = tilemap.load_room(stream, index)
+    room.data.collision = tilemap.build_collision(room.map, "Rock", space)
+    room.data.entities = tilemap.entities(room.map, "Actors")
+    for entity in room.data.entities then
+        if entity.identifier == "Miner" then
+            if miner == nil then
+                miner = tilemap.instantiate(factories, entity)
+            else
+                miner.position = entity.position
+            end
+        else if entity.identifier == "Lift" then
+            room.data.lift = entity.position
+        end
+    end
+    assert(miner != nil)
+end
+
+fn move_tile(direction : vec2, dig : bool)
+    map : tilemap = room.map
+    cell := tilemap.world_to_tile(map, miner.position) + direction
+    if not tilemap.in_bounds(map, cell.x, cell.y) then return end
+    tiles := tilemap.size(map)
+    if cell.x == 0 or cell.y == 0 or cell.x == tiles.x - 1 or cell.y == tiles.y - 1 then return end
+    if tilemap.get(map, cell.x, cell.y, layer = "Rock") != 0 then
+        if not dig then return end
+        tilemap.set(map, cell.x, cell.y, 0, layer = "Rock")
+        tilemap.update_collision(room.data.collision, cell = cell)
+        ore += 1
+    end
+    actor.update(miner, tilemap.tile_to_world(map, cell, center = true))
+end
+
+fn occupied(point : vec2) -> bool
+    hits := physics.overlap_rect(rect(point.x - 1, point.y - 1, 2, 2), space)
+    blocked := count(hits) > 0
+    free(hits)
+    return blocked
+end
+
+fn enter()
+    tilemap.register_entity(factories, "Miner", actor.miner.create)
+    load_room(0)
+    ui.style(hud, size = vec2(240, 20))
+    window.create(768, 480, "Switchback Mine", logical_width = 256, logical_height = 160,
+                  scale = window.scale.PIXEL_PERFECT, filter = window.filter.NEAREST)
+    arguments := system.arguments()
+    smoke = count(arguments) > 0 and arguments[0] == "--smoke"
+    free(arguments)
+end
+
+fn update(seconds : float)
+    if input.key_pressed("Escape") then window.close() end
+    dig := input.key_down("Space")
+    if input.key_pressed("Left") then move_tile(vec2(-1, 0), dig) end
+    if input.key_pressed("Right") then move_tile(vec2(1, 0), dig) end
+    if input.key_pressed("Up") then move_tile(vec2(0, -1), dig) end
+    if input.key_pressed("Down") then move_tile(vec2(0, 1), dig) end
+    if input.key_pressed("E") and miner.position == room.data.lift then load_room(1 - current) end
+
+    if smoke then
+        frames += 1
+        if frames == 1 then
+            original := miner
+            destination := miner.position + vec2(16, 0)
+            assert(occupied(destination))
+            move_tile(vec2(1, 0), false)
+            assert(miner.steps == 0)
+            move_tile(vec2(1, 0), true)
+            assert(miner.position == destination and miner.steps == 1 and ore == 1 and not occupied(destination))
+            previous := room.map
+            load_room(1)
+            assert(miner == original and miner.steps == 1 and tilemap.loaded_room(stream, 0) == nil)
+            assert(not resource.valid(previous) and resource.valid(view) and resource.valid(hud))
+        else if frames == 3 then
+            print("mine digging and room streaming verified")
+            window.close()
+        end
+    end
+    camera.follow(view, miner.position)
+    ui.set_text(hud, "Switchback Mine   |   Level {current + 1}   Ore {ore}")
+end
+
+fn draw()
+    draw.clear(#21191f)
+    draw.camera(view)
+    map : tilemap = room.map
+    size := tilemap.size(map)
+    for y in size.y then
+        for x in size.x then
+            cell := tilemap.get(map, x, y, layer = "Rock")
+            if cell != 0 then
+                draw.rect(rect(x * 16, y * 16, 16, 16), #553444)
+                draw.rect(rect(x * 16 + 1, y * 16 + 1, 13, 3), #7b4650)
+                if (x * 5 + y * 3) % 7 == 0 then
+                    draw.rect(rect(x * 16 + 7, y * 16 + 8, 3, 2), #e0a555)
+                end
+            end
+        end
+    end
+    lift : vec2 = room.data.lift
+    draw.rect(rect(lift.x - 6, lift.y - 6, 12, 12), #6bc9ac)
+    draw.text("E", lift - vec2(2, 4), #21191f, size = 8)
+    actor.draw(miner)
+    draw.camera(nil)
+    draw.rect(rect(0, 0, 256, 20), #251820ee)
+    ui.draw(hud)
+    draw.text("Arrows to move  /  Hold Space to dig  /  E at the lift", vec2(4, 145), #ffe5cb, size = 8)
+end
+
+fn exit()
+    free(hud)
+    free(miner)
+    free(factories)
+    free(view)
+    free(stream)
+    free(space)
+    free(world)
+end

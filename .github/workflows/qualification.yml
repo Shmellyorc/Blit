@@ -124,7 +124,7 @@ jobs:
           elif [[ "$RUNNER_OS" == macOS ]]; then
             options+=("-DCMAKE_OSX_ARCHITECTURES=$BLIT_ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0)
           else
-            options+=(-G Ninja -DBLIT_DESKTOP_TESTS=ON)
+            options+=(-G Ninja -DBLIT_DESKTOP_TESTS=ON -DBLIT_ENABLE_MIR=ON)
           fi
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBLIT_GPU_TESTS=ON -DBLIT_REQUIRE_INTEROP_TESTS=ON \
             "-DCMAKE_TOOLCHAIN_FILE=$PWD/external-vcpkg/scripts/buildsystems/vcpkg.cmake" \

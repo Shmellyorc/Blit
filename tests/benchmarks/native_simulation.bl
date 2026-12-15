@@ -1,0 +1,44 @@
+body_state := dict { position : vec2, velocity : vec2, age : float }
+
+fn delta(velocity : vec2, seconds : float) -> vec2
+    return velocity * seconds
+end
+
+fn integrate(body : body_state, seconds : float, frames : int) -> vec2
+    position : vec2 = body.position
+    age : float = body.age
+    velocity : vec2 = body.velocity
+    for i in 0..frames then
+        position += delta(velocity, seconds)
+        age += seconds
+    end
+    body.position = position
+    body.age = age
+    return position
+end
+
+fn interactions(masses : array[int], limit : int, salt : int) -> int
+    total : int = 0
+    for i in 0..limit then
+        weighted : int = (masses[i] + salt) * (i % 13 + 1)
+        if weighted % 7 != 0 then total += weighted end
+    end
+    return total
+end
+
+bodies : array[body_state] = []
+for i in 1200 then
+    add(bodies, body_state(position = vec2(i, -i), velocity = vec2(4 + i % 8, -2), age = 0.0))
+end
+masses := array[int](50000)
+for i in 50000 then masses[i] = i % 97 end
+
+checksum : int = 0
+for cycle in 80 then checksum += interactions(masses, count(masses), cycle) end
+for body in bodies then integrate(body, 0.015625, 180) end
+
+assert(checksum == 1938039632 and bodies[0].position == vec2(11.25, -5.625) and bodies[0].age == 2.8125,
+       "{checksum} {bodies[0].position} {bodies[0].age}")
+print("native simulation", checksum, bodies[0].position, bodies[0].age)
+free(masses)
+free(bodies)

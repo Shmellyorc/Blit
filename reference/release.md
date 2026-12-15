@@ -81,7 +81,7 @@ to qualify only that platform. The Apple Silicon build and universal replay use 
 standard `macos-26` runner by default. The `apple_silicon_runner` input also
 accepts `macos-15`.
 
-## Platform evidence
+## Blit 0.1.0 platform evidence
 
 Blit uses SDL3 for windows and input and SDL GPU for rendering. Device tests
 exercise Blit's rendering, presentation and resource lifetime through those
@@ -100,6 +100,13 @@ listed adapters. Steamworks is optional and requires Valve's SDK and a licensed
 App ID for client verification. [Steamworks SDK](https://partner.steamgames.com/doc/sdk)
 
 ## Performance workload
+
+The three-backend simulation in `tests/benchmarks/native_simulation.bl`
+exercises a packed integer array, vector motion, and packed-record updates.
+Compare the same source-free program image under the VM, MIR, and its
+published generated C module. Use `blitprof --bytecode` for all three modes.
+Verify the simulation's checksum and final position on every run and retain
+the native-call and fallback counts with the timings.
 
 ```sh
 python3 -B tools/benchmark_release.py --profiler /path/to/blit-sdk/bin/blitprof \

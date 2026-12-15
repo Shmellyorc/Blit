@@ -1,0 +1,37 @@
+import input
+import locale
+import system
+import ui
+import "ui_showcase.bl" as console
+
+export fn enter()
+    console.enter()
+    locale.load("assets/observatory-en.json")
+    locale.load("assets/observatory-fr.json")
+    locale.use("en")
+    button := console.scan_button()
+    locale.bind(button, "scan")
+    args := system.arguments()
+    if find(args, "--smoke") != nil then
+        locale.use("fr")
+        assert(ui.text(button) == "Lancer le balayage")
+        locale.use("en")
+        assert(ui.text(button) == "Begin scan")
+    end
+    free(args)
+end
+
+export fn update(seconds : float)
+    if input.key_pressed("F6") then
+        if locale.language() == "en" then locale.use("fr") else locale.use("en") end
+    end
+    console.update(seconds)
+end
+
+export fn draw()
+    console.draw()
+end
+
+export fn exit()
+    console.exit()
+end

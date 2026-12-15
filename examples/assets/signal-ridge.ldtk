@@ -1,0 +1,178 @@
+{
+  "jsonVersion": "1.5.3",
+  "defaultGridSize": 16,
+  "defs": {
+    "tilesets": []
+  },
+  "levels": [
+    {
+      "identifier": "Ridge",
+      "iid": "signal-ridge",
+      "pxWid": 896,
+      "pxHei": 208,
+      "layerInstances": [
+        {
+          "__identifier": "Course",
+          "__type": "Entities",
+          "__gridSize": 16,
+          "entityInstances": [
+            {
+              "__identifier": "Ground",
+              "iid": "platform-0",
+              "px": [
+                0,
+                0
+              ],
+              "fieldInstances": [
+                {
+                  "__identifier": "Start",
+                  "__type": "Int",
+                  "__value": 0
+                },
+                {
+                  "__identifier": "Stop",
+                  "__type": "Int",
+                  "__value": 9
+                }
+              ]
+            },
+            {
+              "__identifier": "Ground",
+              "iid": "platform-1",
+              "px": [
+                176,
+                0
+              ],
+              "fieldInstances": [
+                {
+                  "__identifier": "Start",
+                  "__type": "Int",
+                  "__value": 11
+                },
+                {
+                  "__identifier": "Stop",
+                  "__type": "Int",
+                  "__value": 23
+                }
+              ]
+            },
+            {
+              "__identifier": "Ground",
+              "iid": "platform-2",
+              "px": [
+                400,
+                0
+              ],
+              "fieldInstances": [
+                {
+                  "__identifier": "Start",
+                  "__type": "Int",
+                  "__value": 25
+                },
+                {
+                  "__identifier": "Stop",
+                  "__type": "Int",
+                  "__value": 36
+                }
+              ]
+            },
+            {
+              "__identifier": "Ground",
+              "iid": "platform-3",
+              "px": [
+                624,
+                0
+              ],
+              "fieldInstances": [
+                {
+                  "__identifier": "Start",
+                  "__type": "Int",
+                  "__value": 39
+                },
+                {
+                  "__identifier": "Stop",
+                  "__type": "Int",
+                  "__value": 56
+                }
+              ]
+            },
+            {
+              "__identifier": "Ledge",
+              "iid": "platform-4",
+              "px": [
+                256,
+                0
+              ],
+              "fieldInstances": [
+                {
+                  "__identifier": "Start",
+                  "__type": "Int",
+                  "__value": 16
+                },
+                {
+                  "__identifier": "Stop",
+                  "__type": "Int",
+                  "__value": 19
+                },
+                {
+                  "__identifier": "Row",
+                  "__type": "Int",
+                  "__value": 7
+                }
+              ]
+            },
+            {
+              "__identifier": "Ledge",
+              "iid": "platform-5",
+              "px": [
+                512,
+                0
+              ],
+              "fieldInstances": [
+                {
+                  "__identifier": "Start",
+                  "__type": "Int",
+                  "__value": 32
+                },
+                {
+                  "__identifier": "Stop",
+                  "__type": "Int",
+                  "__value": 35
+                },
+                {
+                  "__identifier": "Row",
+                  "__type": "Int",
+                  "__value": 6
+                }
+              ]
+            },
+            {
+              "__identifier": "Beacon",
+              "iid": "beacon-0",
+              "px": [
+                224,
+                150
+              ]
+            },
+            {
+              "__identifier": "Beacon",
+              "iid": "beacon-1",
+              "px": [
+                464,
+                150
+              ]
+            },
+            {
+              "__identifier": "Beacon",
+              "iid": "beacon-2",
+              "px": [
+                740,
+                150
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

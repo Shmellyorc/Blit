@@ -1,0 +1,54 @@
+"""Replay identical source-free projects under all three backend selections."""
+
+import json
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+
+from native_backends import outcome, run
+
+
+SCRIPTS = (
+    "numeric", "strings", "arrays", "dictionaries", "packed_records", "value_display", "switch",
+    "defaults", "closures", "errors", "defer", "coroutines", "signals", "camera",
+    "signal_lifetime", "native_integer", "native_motion",
+)
+SCENES = ("shared", "signal_receiver", "signal_registrar")
+
+
+def main(blit):
+    sources = Path(__file__).resolve().parent / "scripts"
+    with tempfile.TemporaryDirectory(prefix="blit-backend-semantics-") as directory:
+        root = Path(directory)
+        imports = []
+        for index, name in enumerate(SCRIPTS):
+            shutil.copyfile(sources / f"{name}.bl", root / f"{name}.bl")
+            imports.append(f'import "{name}.bl" as module_{index}\n')
+        scenes = root / "scenes"
+        scenes.mkdir()
+        for name in SCENES:
+            shutil.copyfile(sources / "scenes" / f"{name}.bl", scenes / f"{name}.bl")
+        entry = root / "main.bl"
+        entry.write_text("".join(imports) + 'print("shared backend semantics verified")\n', encoding="utf-8")
+        manifest = {"name": "Backend regression", "id": "blit.regression", "version": "0.2.0",
+                    "scripts": [f"scenes/{name}.bl" for name in SCENES]}
+        (root / "publish.json").write_text(json.dumps(manifest), encoding="utf-8")
+        packages = []
+        for backend in ("vm", "jit", "aot"):
+            shipped = run(blit, "build", "--backend", backend, entry, cwd=root)
+            assert shipped.returncode == 0 and not shipped.stderr, shipped
+            packages.append(Path(shipped.stdout.strip()))
+        for path in root.rglob("*.bl"):
+            path.unlink()
+        reference = run(packages[0], cwd=root)
+        assert reference.returncode == 0 and not reference.stderr, reference
+        assert reference.stdout.endswith("shared backend semantics verified\n"), reference
+        for backend, player in zip(("MIR", "generated C"), packages[1:]):
+            result = run(player, cwd=root)
+            assert outcome(result) == outcome(reference), (backend, result, reference)
+    print(f"{len(SCRIPTS)} shared semantic fixtures verified in VM, MIR, and generated C packages")
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]).resolve())

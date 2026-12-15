@@ -527,7 +527,7 @@ if(BUILD_TESTING)
             set_tests_properties(cli.${case} PROPERTIES LABELS gpu)
         endforeach()
         foreach(case IN ITEMS physics_frames physics_debug physics_sandbox animation_draw tilemap_draw tile_import_draw tile_background_draw
-                              particles_draw platformer isometric particle_stress ui_draw ui_showcase runtime_overlay scene_frames
+                              particles_draw platformer isometric mine particle_stress ui_draw ui_showcase runtime_overlay scene_frames
                               scene_transitions scene_showcase)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
@@ -548,6 +548,10 @@ if(BUILD_TESTING)
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=locale_rtl_draw -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tests/locale_rtl_draw -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.cmake")
             set_tests_properties(cli.locale_rtl_draw PROPERTIES LABELS gpu)
+            add_test(NAME cli.observatory COMMAND ${CMAKE_COMMAND}
+                -DBLIT=$<TARGET_FILE:blit> -DCASE=observatory -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
+                -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tests/observatory -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.cmake")
+            set_tests_properties(cli.observatory PROPERTIES LABELS gpu)
         endif()
     endif()
 
@@ -640,6 +644,11 @@ if(BUILD_TESTING)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/native_backends.py" $<TARGET_FILE:blit>
                 $<TARGET_FILE:blitprof> $<TARGET_FILE:blit_image_emit> $<TARGET_FILE:blit-player>)
             set_tests_properties(backend.mir PROPERTIES TIMEOUT 30)
+            if(NOT CMAKE_CROSSCOMPILING)
+                add_test(NAME backend.semantics COMMAND ${Python3_EXECUTABLE} -B
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend_semantics.py" $<TARGET_FILE:blit>)
+                set_tests_properties(backend.semantics PROPERTIES TIMEOUT 45)
+            endif()
         endif()
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING AND BLIT_RUNTIME_TARGET)
             add_test(NAME backend.aot COMMAND ${Python3_EXECUTABLE} -B

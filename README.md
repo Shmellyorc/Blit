@@ -52,21 +52,26 @@ crossfade. Pass `-- --offline` to run the same mixer without a sound device.
 
 ## Games and examples
 
-- [Signal Ridge](examples/platformer.bl) is a platformer. Cross the gaps,
+- [Signal Ridge](examples/platformer.bl) is a platformer with an imported course
+  and an animated runner. Cross the gaps,
   collect three beacons and reach the relay. Move with the arrows, A/D or
   the left stick. Jump with Space or the south gamepad button.
 - [Lantern Courier](examples/isometric.bl) uses isometric tilemaps and
   weighted A* routing. Click streets and three lit markers to deliver the
   parcels. Press R to restart either game and Escape to exit.
+- [Switchback Mine](examples/mine/main.bl) streams two LDtk levels. Use the
+  arrows to move, hold Space to dig, and press E at the lift to change rooms.
 - [Particle stress](examples/particle_stress.bl) renders 100,000 moving
   particles from shared images and animations. Space triggers a burst
   with trails. Pass `-- --benchmark` to print 60 measured frame intervals
   in milliseconds after warmup, with the FPS cap and vertical sync disabled.
 - [Physics sandbox](examples/physics_sandbox.bl) shows contact geometry,
   moving platforms and a capsule controlled by the pointer.
-- [Observatory Console](examples/ui_showcase.bl) is a resizable receiver
-  dashboard with ninepatch skins. Choose a band, edit the target and begin
-  a scan. Use the pointer, Tab and Shift+Tab, or a gamepad D-pad and south button.
+- [Observatory Console](examples/observatory.bl) is a resizable receiver
+  dashboard with reusable themes and ninepatch skins. Choose a band, edit the
+  target, and start a scan. Use F6 to change the caption language and the top
+  controls to select display settings or rebind the scan shortcut.
+  [Dashboard without localization](examples/ui_showcase.bl)
 - [Scene transitions](examples/scene_transitions.bl) blends two original
   landscapes through seven native effects and a script-drawn shutter. Use Left
   and Right to choose an effect or Space to reverse its direction.

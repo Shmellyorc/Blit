@@ -1,3 +1,4 @@
+import animation
 import blit
 import camera
 import draw
@@ -16,7 +17,8 @@ eye := camera.create(vec2(160, 96), pixel_snap = true)
 runner := physics.create(physics.body.CHARACTER, vec2(36, 157), world)
 platforms : array[physics_body] = []
 sparks := particles.create(384, seed = 8929)
-beacons := [vec2(224, 150), vec2(464, 150), vec2(740, 150)]
+beacons : array[vec2] = []
+runner_art : any = nil
 collected := [false, false, false]
 score := 0
 y_velocity := 0.0
@@ -68,12 +70,44 @@ fn build_tiles()
     end
     assert(tilemap.add_tileset(terrain, sheet) == 1)
     free(sheet)
-    strip(0, 9)
-    strip(11, 23)
-    strip(25, 36)
-    strip(39, 56)
-    ledge(16, 19, 7)
-    ledge(32, 35, 6)
+    layout := tilemap.load("assets/signal-ridge.ldtk")
+    objects := tilemap.entities(layout, "Course")
+    for object in objects then
+        if object.identifier == "Ground" then
+            strip(object.fields.Start, object.fields.Stop)
+        else if object.identifier == "Ledge" then
+            ledge(object.fields.Start, object.fields.Stop, object.fields.Row)
+        else if object.identifier == "Beacon" then
+            add(beacons, object.position)
+        end
+    end
+    assert(count(beacons) == count(collected))
+    free(objects)
+    free(layout)
+end
+
+fn build_runner()
+    sheet := image.create(24, 16)
+    for frame in 2 then
+        for y in 1..13 then
+            for x in 2..10 then
+                color := #eceee2
+                if y < 6 then color = #d9edcc end
+                if x == 8 and y == 5 then color = #203954 end
+                image.set_pixel(sheet, frame * 12 + x, y, color)
+            end
+        end
+        image.set_pixel(sheet, frame * 12 + 3 + frame * 4, 13, #f7a65a)
+        image.set_pixel(sheet, frame * 12 + 4 + frame * 4, 14, #f7a65a)
+    end
+    definition := animation.create(sheet, 12, 16)
+    frames : array[int] = [0, 1]
+    animation.add(definition, "run", frames, fps = 8)
+    runner_art = animation.instance(definition)
+    animation.play(runner_art, "run")
+    free(frames)
+    free(definition)
+    free(sheet)
 end
 
 fn controls()
@@ -93,6 +127,7 @@ fn enter()
     smoke = count(arguments) > 0 and arguments[0] == "--smoke"
     free(arguments)
     build_tiles()
+    build_runner()
     controls()
     physics.set_position(runner, vec2(36, 145))
     physics.add_capsule(runner, vec2(0, -5), vec2(0, 5), 4)
@@ -207,10 +242,7 @@ fn draw()
         end
     end
     particles.draw(sparks)
-    draw.rect(rect(at.x - 5, at.y - 7, 10, 14), #eceee2)
-    draw.rect(rect(at.x - 4, at.y - 9, 8, 7), #d9edcc)
-    draw.rect(rect(at.x + facing * 2, at.y - 6, 2, 2), #203954)
-    draw.rect(rect(at.x - 6 - facing * 2, at.y - 1, 5, 3), #f7a65a)
+    draw.blit(runner_art, at, scale = vec2(facing, 1), origin = vec2(6, 8))
     draw.camera(nil)
     draw.text("Signal Ridge", vec2(12, 8), #fff3d7, size = 15)
     draw.text("Beacons {score}/3", vec2(238, 10), #fff3d7, size = 10)
@@ -225,6 +257,7 @@ fn draw()
 end
 
 fn exit()
+    free(runner_art)
     free(collected)
     free(beacons)
     free(sparks)

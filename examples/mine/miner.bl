@@ -1,0 +1,23 @@
+import draw
+
+export miner := dict { position : vec2, steps : int }
+
+export fn miner.create(entity : dict) -> miner
+    return miner(position = entity.position)
+end
+
+export fn enter()
+    assert(false, "the imported miner must not receive the game's enter callback")
+end
+
+export fn update(player : miner, destination : vec2)
+    player.position = destination
+    player.steps += 1
+end
+
+export fn draw(player : miner)
+    p := player.position
+    draw.rect(rect(p.x - 5, p.y - 4, 10, 10), #e59a44)
+    draw.rect(rect(p.x - 6, p.y - 7, 12, 4), #ffe27b)
+    draw.rect(rect(p.x + 1, p.y - 3, 3, 2), #2e1a20)
+end

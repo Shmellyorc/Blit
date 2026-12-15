@@ -20,7 +20,8 @@ GAMES = {
     "particle-stress": ("particle_stress", "100000 particles and trails verified"),
     "advanced-blit": ("blit_showcase", "animated blit showcase verified"),
     "scene-transitions": ("scene_transitions", "transition showcase exercised all eight effects"),
-    "observatory-console": ("ui_showcase", "observatory scan complete"),
+    "observatory-console": ("observatory", "observatory scan complete"),
+    "switchback-mine": ("mine", "mine digging and room streaming verified"),
 }
 
 
@@ -41,7 +42,7 @@ def copy_project(project, source_files):
 
 def publish(blit, project, name, source_files, artifact_dir, *, console=False):
     copy_project(project, source_files)
-    data = {"name": name.replace("-", " ").title(), "id": f"org.blit.{name}", "version": "0.1.0"}
+    data = {"name": name.replace("-", " ").title(), "id": f"org.blit.{name}", "version": "0.2.0"}
     if console:
         data["windows"] = {"console": True}
     (project / "publish.json").write_text(json.dumps(data), encoding="utf-8")
@@ -54,7 +55,17 @@ def build_examples(blit, root, output):
     with tempfile.TemporaryDirectory(prefix="blit-release-examples-") as temporary:
         work = Path(temporary)
         for name, (source, _) in GAMES.items():
-            publish(blit, work / name, name, [(root / "examples" / f"{source}.bl", "main.bl")], output)
+            directory = root / "examples" / source
+            files = [(path, path.relative_to(directory)) for path in sorted(directory.rglob("*")) if path.is_file()]
+            if not files:
+                files = [(root / "examples" / f"{source}.bl", "main.bl")]
+            if source == "platformer":
+                files.append((root / "examples/assets/signal-ridge.ldtk", "assets/signal-ridge.ldtk"))
+            if source == "observatory":
+                files.append((root / "examples/ui_showcase.bl", "ui_showcase.bl"))
+                files.extend((root / "examples" / asset, asset)
+                             for asset in ("assets/observatory-en.json", "assets/observatory-fr.json"))
+            publish(blit, work / name, name, files, output)
         rules = root / "examples/multiplayer/rules.bl"
         publish(blit, work / "server", "relay-server",
                 [(root / "examples/multiplayer/server.bl", "main.bl"), (rules, "rules.bl")],
