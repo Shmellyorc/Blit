@@ -1862,8 +1862,10 @@ bool graphics_set_position(Graphics *graphics, Vec2 position)
         return false;
     }
     int x = (int)position.x, y = (int)position.y;
-    if (SDL_WINDOWPOS_ISUNDEFINED(x) || SDL_WINDOWPOS_ISUNDEFINED(y) ||
-        SDL_WINDOWPOS_ISCENTERED(x) || SDL_WINDOWPOS_ISCENTERED(y)) {
+    // SDL reserves high bits in the unsigned representation of a window coordinate.
+    uint32_t x_flags = (uint32_t)x, y_flags = (uint32_t)y;
+    if (SDL_WINDOWPOS_ISUNDEFINED(x_flags) || SDL_WINDOWPOS_ISUNDEFINED(y_flags) ||
+        SDL_WINDOWPOS_ISCENTERED(x_flags) || SDL_WINDOWPOS_ISCENTERED(y_flags)) {
         return false;
     }
     return SDL_SetWindowPosition(graphics->window, x, y);
