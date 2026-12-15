@@ -1,0 +1,48 @@
+import monitor
+import window
+
+assert(window.position() == nil and window.get_mode() == nil)
+assert(not window.is_focused() and not window.is_minimized() and not window.is_maximized())
+assert(not window.set_position(vec2(0, 0)) and not window.maximize() and not window.minimize() and not window.restore())
+assert(not window.defer_close(true) and not window.set_mode(window.mode.WINDOWED))
+window.create(120, 90, hidden = true)
+assert(window.get_mode() == window.mode.WINDOWED)
+assert(not window.set_mode(window.mode.FULLSCREEN, width = 10))
+assert(not window.set_mode(window.mode.FULLSCREEN, width = 1, height = 1, refresh_rate = 9999.0))
+assert(not window.set_mode(window.mode.FULLSCREEN, refresh_rate = 0.0))
+assert(not window.set_mode(window.mode.BORDERLESS, id = 0))
+assert(not window.set_mode(window.mode.WINDOWED, id = monitor.primary()))
+assert(not window.set_mode(window.mode.BORDERLESS, width = 100, height = 100))
+assert(not window.set_position(vec2(14.5, 18)) and window.get_mode() == window.mode.WINDOWED)
+assert(window.defer_close(true))
+assert(window.poll())
+
+events := window.events()
+close_requests := 0
+focus_gained := false
+focus_lost := false
+resized := false
+pixels_changed := false
+monitor_changed := false
+for event in events then
+    switch event.kind
+        case window.event_kind.CLOSE_REQUESTED then close_requests += 1
+        case window.event_kind.FOCUS_GAINED then focus_gained = true
+        case window.event_kind.FOCUS_LOST then focus_lost = true
+        case window.event_kind.RESIZED then resized = resized or event.size == vec2(117, 83)
+        case window.event_kind.PIXEL_SIZE_CHANGED then pixels_changed = pixels_changed or event.size == vec2(234, 166)
+        case window.event_kind.MONITOR_CHANGED then monitor_changed = monitor_changed or event.id == window.monitor()
+    end
+end
+assert(close_requests == 1 and focus_gained and focus_lost and resized and pixels_changed and monitor_changed)
+window.close()
+assert(not window.is_open() and count(events) >= 6)
+free(events)
+
+window.create(120, 90, hidden = true)
+assert(not window.poll())
+assert(not window.is_open() and window.get_mode() == nil)
+last := window.events()
+assert(last[count(last) - 1].kind == window.event_kind.CLOSE_REQUESTED)
+free(last)
+print("window events verified")

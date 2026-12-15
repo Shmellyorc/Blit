@@ -104,13 +104,34 @@ typedef struct {
     size_t count, capacity;
 } MonitorChanges;
 
+typedef enum { WINDOW_MODE_WINDOWED, WINDOW_MODE_BORDERLESS, WINDOW_MODE_FULLSCREEN, WINDOW_MODE_COUNT } WindowMode;
+typedef enum { WINDOW_MINIMIZE, WINDOW_MAXIMIZE, WINDOW_RESTORE } WindowRequest;
+typedef enum {
+    WINDOW_FOCUS_GAINED, WINDOW_FOCUS_LOST, WINDOW_RESIZED, WINDOW_PIXEL_SIZE_CHANGED,
+    WINDOW_MONITOR_CHANGED, WINDOW_CLOSE_REQUESTED, WINDOW_CHANGE_COUNT,
+} WindowChangeKind;
+
+typedef struct {
+    WindowChangeKind kind;
+    int width, height;
+    uint32_t id;
+} WindowChange;
+
+typedef struct {
+    MonitorChanges monitors;
+    struct {
+        WindowChange *data;
+        size_t count, capacity;
+    } window;
+} VideoEvents;
+
 bool graphics_start_video(void);
 void graphics_stop_video(void);
 bool graphics_open(Graphics **graphics, const WindowConfig *config, char *error, size_t capacity);
 bool graphics_is_open(const Graphics *graphics);
 const char *graphics_close(Graphics *graphics);
 void graphics_destroy(Graphics *graphics);
-const char *graphics_poll(Graphics *graphics, Input *input, MonitorChanges *changes, bool *open);
+const char *graphics_poll(Graphics *graphics, Input *input, VideoEvents *events, bool *open);
 const char *graphics_clear(Graphics *graphics, uint32_t color);
 const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t count, uint32_t color);
 const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDraw *options);
@@ -153,6 +174,13 @@ const char *graphics_text_input(Graphics *graphics, bool enabled, const Rect *ar
 bool graphics_text_active(const Graphics *graphics);
 const char *graphics_resize(Graphics *graphics, int width, int height);
 const char *graphics_set_title(Graphics *graphics, const char *title);
+uint64_t graphics_window_flags(const Graphics *graphics);
+bool graphics_window_position(const Graphics *graphics, Vec2 *position);
+bool graphics_set_position(Graphics *graphics, Vec2 position);
+bool graphics_window_request(Graphics *graphics, WindowRequest request);
+bool graphics_window_mode(const Graphics *graphics, WindowMode *mode);
+bool graphics_set_mode(Graphics *graphics, WindowMode mode, uint32_t display, int width, int height, float refresh_rate);
+bool graphics_defer_close(Graphics *graphics, bool enabled);
 const char *graphics_set_fullscreen(Graphics *graphics, bool enabled);
 const char *graphics_set_borderless(Graphics *graphics, bool enabled);
 const char *graphics_set_vsync(Graphics *graphics, bool enabled);

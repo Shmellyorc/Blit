@@ -604,6 +604,19 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
         "MODE_CHANGED", "SCALE_CHANGED", "USABLE_BOUNDS_CHANGED", "WINDOW_CHANGED",
     }, choices
 
+    display_mode = 'import window\nwindow.set_mode(window.mode.FULLSCREEN, width = 1280, height = 720)\n'
+    assert replace(display_mode, version + 70) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, display_mode, 1, "width ="))
+    assert "mode : window_mode" in hints["signatures"][0]["label"], hints
+    for index, (group, expected) in enumerate((
+        ("mode", {"WINDOWED", "BORDERLESS", "FULLSCREEN"}),
+        ("event_kind", {"FOCUS_GAINED", "FOCUS_LOST", "RESIZED", "PIXEL_SIZE_CHANGED", "MONITOR_CHANGED", "CLOSE_REQUESTED"}),
+    )):
+        unfinished = display_mode + f"window.{group}.\n"
+        replace(unfinished, version + 71 + index)
+        choices = client.query("textDocument/completion", choose(source_uri, unfinished, 2, f"window.{group}.", True))
+        assert {item["label"] for item in choices} == expected, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

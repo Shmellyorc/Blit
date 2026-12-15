@@ -44,6 +44,7 @@ struct Graphics {
     GraphicsMetrics *metrics;
     SDL_Window *window;
     SDL_DisplayID display;
+    bool defer_close;
     SDL_Cursor *cursor;
     SDL_GPUDevice *device;
     RenderSurface screen;
@@ -294,6 +295,7 @@ bool graphics_open(Graphics **slot, const WindowConfig *config, char *error, siz
     graphics->screen.height = config->logical_height;
     graphics->mode = config->mode;
     graphics->display = SDL_GetDisplayForWindow(window);
+    graphics->defer_close = false;
     graphics->letterbox = rgba(UINT32_C(0x000000ff));
     graphics->frame_interval = 0;
     *slot = graphics;
@@ -395,17 +397,43 @@ static void recover_display(Graphics *graphics, SDL_DisplayID removed)
     graphics->display = target;
 }
 
-const char *graphics_poll(Graphics *graphics, Input *input, MonitorChanges *changes, bool *open)
+static bool window_change(VideoEvents *events, const SDL_WindowEvent *event)
+{
+    if (!events) {
+        return true;
+    }
+    WindowChange change = {0};
+    switch (event->type) {
+    case SDL_EVENT_WINDOW_FOCUS_GAINED: change.kind = WINDOW_FOCUS_GAINED; break;
+    case SDL_EVENT_WINDOW_FOCUS_LOST: change.kind = WINDOW_FOCUS_LOST; break;
+    case SDL_EVENT_WINDOW_RESIZED: case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+        change.kind = event->type == SDL_EVENT_WINDOW_RESIZED ? WINDOW_RESIZED : WINDOW_PIXEL_SIZE_CHANGED;
+        change.width = event->data1;
+        change.height = event->data2;
+        break;
+    case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+        change.kind = WINDOW_MONITOR_CHANGED;
+        change.id = (uint32_t)event->data1;
+        break;
+    default: return true;
+    }
+    return VECTOR_PUSH(&events->window, change);
+}
+
+const char *graphics_poll(Graphics *graphics, Input *input, VideoEvents *events, bool *open)
 {
     input_begin_frame(input);
-    if (changes) {
-        changes->count = 0;
+    MonitorChanges *changes = events ? &events->monitors : NULL;
+    if (events) {
+        events->monitors.count = 0;
+        events->window.count = 0;
     }
     *open = graphics_is_open(graphics);
     if (!*open && !input_gamepads_started(input) && !changes) {
         return NULL;
     }
     SDL_WindowID id = *open ? SDL_GetWindowID(graphics->window) : 0;
+    bool close_requested = false;
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         if (event.type >= SDL_EVENT_DISPLAY_FIRST && event.type <= SDL_EVENT_DISPLAY_LAST) {
@@ -425,10 +453,22 @@ const char *graphics_poll(Graphics *graphics, Input *input, MonitorChanges *chan
         }
         if (*open && (event.type == SDL_EVENT_QUIT ||
             (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == id))) {
+            if (!close_requested && events &&
+                !VECTOR_PUSH(&events->window, ((WindowChange){.kind = WINDOW_CLOSE_REQUESTED}))) {
+                return "out of memory recording window changes";
+            }
+            close_requested = true;
+            if (graphics->defer_close) {
+                continue;
+            }
             *open = false;
             const char *failure = input_window_closed(input);
             const char *close = graphics_close(graphics);
             return close ? close : failure;
+        }
+        if (*open && event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST &&
+            event.window.windowID == id && !window_change(events, &event.window)) {
+            return "out of memory recording window changes";
         }
         const char *failure = NULL;
         if (input && *open && event.type >= SDL_EVENT_FINGER_DOWN && event.type <= SDL_EVENT_FINGER_CANCELED &&
@@ -1694,12 +1734,155 @@ const char *graphics_set_title(Graphics *graphics, const char *title)
     return SDL_SetWindowTitle(graphics->window, title) ? NULL : gpu_error(graphics);
 }
 
+uint64_t graphics_window_flags(const Graphics *graphics)
+{
+    return graphics_is_open(graphics) ? SDL_GetWindowFlags(graphics->window) : 0;
+}
+
+bool graphics_window_position(const Graphics *graphics, Vec2 *position)
+{
+    int x, y;
+    if (!graphics_is_open(graphics) || !strcmp(SDL_GetCurrentVideoDriver(), "wayland") ||
+        !SDL_GetWindowPosition(graphics->window, &x, &y)) {
+        return false;
+    }
+    *position = (Vec2){x, y};
+    return true;
+}
+
+bool graphics_set_position(Graphics *graphics, Vec2 position)
+{
+    if (!graphics_is_open(graphics) ||
+        !(position.x >= INT_MIN && position.x <= INT_MAX && position.y >= INT_MIN && position.y <= INT_MAX) ||
+        trunc(position.x) != position.x || trunc(position.y) != position.y) {
+        return false;
+    }
+    int x = (int)position.x, y = (int)position.y;
+    if (SDL_WINDOWPOS_ISUNDEFINED(x) || SDL_WINDOWPOS_ISUNDEFINED(y) ||
+        SDL_WINDOWPOS_ISCENTERED(x) || SDL_WINDOWPOS_ISCENTERED(y)) {
+        return false;
+    }
+    return SDL_SetWindowPosition(graphics->window, x, y);
+}
+
+bool graphics_window_request(Graphics *graphics, WindowRequest request)
+{
+    if (!graphics_is_open(graphics)) {
+        return false;
+    }
+    switch (request) {
+    case WINDOW_MINIMIZE: return SDL_MinimizeWindow(graphics->window);
+    case WINDOW_MAXIMIZE: return SDL_MaximizeWindow(graphics->window);
+    case WINDOW_RESTORE: return SDL_RestoreWindow(graphics->window);
+    default: return false;
+    }
+}
+
+bool graphics_window_mode(const Graphics *graphics, WindowMode *mode)
+{
+    if (!graphics_is_open(graphics)) {
+        return false;
+    }
+    if (!(graphics_window_flags(graphics) & SDL_WINDOW_FULLSCREEN)) {
+        *mode = WINDOW_MODE_WINDOWED;
+    } else {
+        *mode = SDL_GetWindowFullscreenMode(graphics->window) ? WINDOW_MODE_FULLSCREEN : WINDOW_MODE_BORDERLESS;
+    }
+    return true;
+}
+
+static bool fullscreen_mode(SDL_DisplayID display, const SDL_DisplayMode *desktop,
+                            int width, int height, float rate, SDL_DisplayMode *result)
+{
+    if (!width && !height) {
+        width = desktop->w;
+        height = desktop->h;
+    }
+    int count;
+    SDL_DisplayMode **modes = SDL_GetFullscreenDisplayModes(display, &count);
+    const SDL_DisplayMode *best = NULL;
+    float target = rate > 0 ? rate : desktop->refresh_rate;
+    float distance = INFINITY;
+    for (int i = 0; modes && i < count; ++i) {
+        const SDL_DisplayMode *mode = modes[i];
+        if (mode->w == width && mode->h == height) {
+            float difference = fabsf(mode->refresh_rate - target);
+            if (difference < distance) {
+                best = mode;
+                distance = difference;
+            }
+        }
+    }
+    bool found = best && (rate <= 0 || distance <= 0.005f);
+    if (found) {
+        *result = *best;
+    }
+    SDL_free(modes);
+    return found;
+}
+
+bool graphics_set_mode(Graphics *graphics, WindowMode mode, uint32_t display, int width, int height, float refresh_rate)
+{
+    if (!graphics_is_open(graphics) || (unsigned)mode >= WINDOW_MODE_COUNT) {
+        return false;
+    }
+    SDL_Window *window = graphics->window;
+    if (mode == WINDOW_MODE_WINDOWED) {
+        return SDL_SetWindowFullscreen(window, false) && SDL_SetWindowFullscreenMode(window, NULL);
+    }
+    SDL_DisplayID current = graphics_monitor(graphics);
+    if (!display) {
+        display = current ? current : SDL_GetPrimaryDisplay();
+    }
+    const SDL_DisplayMode *desktop = SDL_GetDesktopDisplayMode(display);
+    SDL_DisplayMode selected;
+    if (!desktop || (mode == WINDOW_MODE_FULLSCREEN &&
+        !fullscreen_mode(display, desktop, width, height, refresh_rate, &selected))) {
+        return false;
+    }
+
+    const SDL_DisplayMode *prior = SDL_GetWindowFullscreenMode(window);
+    SDL_DisplayMode previous = prior ? *prior : (SDL_DisplayMode){0};
+    bool was_fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
+    bool move = mode == WINDOW_MODE_BORDERLESS && display != current;
+    Vec2 position;
+    if (move && !graphics_window_position(graphics, &position)) {
+        return false;
+    }
+    bool ready = true;
+    if (move) {
+        ready = !was_fullscreen || (SDL_SetWindowFullscreen(window, false) && SDL_SyncWindow(window));
+        ready = ready && !graphics_set_monitor(graphics, display) && SDL_SyncWindow(window);
+    }
+    if (ready && SDL_SetWindowFullscreenMode(window, mode == WINDOW_MODE_FULLSCREEN ? &selected : NULL) &&
+        SDL_SetWindowFullscreen(window, true)) {
+        return true;
+    }
+
+    if (move) {
+        graphics_set_position(graphics, position);
+    }
+    SDL_SetWindowFullscreenMode(window, previous.w ? &previous : NULL);
+    SDL_SetWindowFullscreen(window, was_fullscreen);
+    return false;
+}
+
+bool graphics_defer_close(Graphics *graphics, bool enabled)
+{
+    if (!graphics_is_open(graphics)) {
+        return false;
+    }
+    graphics->defer_close = enabled;
+    return true;
+}
+
 const char *graphics_set_fullscreen(Graphics *graphics, bool enabled)
 {
     if (!graphics_is_open(graphics)) {
         return no_window;
     }
-    return SDL_SetWindowFullscreen(graphics->window, enabled) ? NULL : gpu_error(graphics);
+    return graphics_set_mode(graphics, enabled ? WINDOW_MODE_BORDERLESS : WINDOW_MODE_WINDOWED, 0, 0, 0, 0.0f)
+        ? NULL : gpu_error(graphics);
 }
 
 const char *graphics_set_borderless(Graphics *graphics, bool enabled)

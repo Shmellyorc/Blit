@@ -46,6 +46,7 @@
 #endif
 
 #include <errno.h>
+#include <float.h>
 #include <limits.h>
 #include <math.h>
 
@@ -212,7 +213,7 @@ struct Vm {
     bool network_started;
     bool internet_started;
     bool monitor_video_started;
-    MonitorChanges monitor_changes;
+    VideoEvents video_events;
     WebRuntime *web;
 #ifdef BLIT_ENABLE_LOCALE
     Localization localization;
@@ -2186,9 +2187,10 @@ static const char *poll_platform(Vm *vm, bool *open)
 {
     bool video = vm->monitor_video_started || graphics_is_open(vm->graphics);
     if (!video) {
-        vm->monitor_changes.count = 0;
+        vm->video_events.monitors.count = 0;
+        vm->video_events.window.count = 0;
     }
-    return graphics_poll(vm->graphics, vm->input, video ? &vm->monitor_changes : NULL, open);
+    return graphics_poll(vm->graphics, vm->input, video ? &vm->video_events : NULL, open);
 }
 
 static Value monitor_measurement(float value)
@@ -2316,7 +2318,7 @@ static bool monitor_events(Vm *vm, const Frame *frame, Value *result)
 {
     Span span = active_span(frame);
     AllocationSite site = {&frame->fn->module->source, span};
-    const MonitorChanges *changes = &vm->monitor_changes;
+    const MonitorChanges *changes = &vm->video_events.monitors;
     HeapStatus status = heap_make_array(&vm->heap, TYPE_DICT, 0, frame->id, site, result);
     if (status != HEAP_OK) {
         return check_heap(vm, frame, span, status);
@@ -2483,6 +2485,63 @@ static bool window_present(Vm *vm, const Frame *frame, bool manual)
     return true;
 }
 
+static bool window_mode_request(Graphics *graphics, const Slot *args)
+{
+    WindowMode mode = (WindowMode)args[0].value.as.enumeration.integer;
+    SDL_DisplayID display = args[1].bound ? monitor_id(args[1].value) : 0;
+    if ((args[1].bound && (!display || mode == WINDOW_MODE_WINDOWED)) ||
+        (mode != WINDOW_MODE_FULLSCREEN && (args[2].bound || args[3].bound || args[4].bound))) {
+        return false;
+    }
+    int width = 0, height = 0;
+    if (args[2].bound || args[3].bound) {
+        if (!args[2].bound || !args[3].bound || !nonnegative_int_pair(args + 2, &width, &height) || !width || !height) {
+            return false;
+        }
+    }
+    double rate = args[4].bound ? args[4].value.as.decimal : 0.0;
+    if (args[4].bound && !(rate >= FLT_TRUE_MIN && rate <= FLT_MAX)) {
+        return false;
+    }
+    return graphics_set_mode(graphics, mode, display, width, height, (float)rate);
+}
+
+static bool window_events(Vm *vm, const Frame *frame, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    size_t count = vm->video_events.window.count;
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_DICT, 0, frame->id, site, result);
+    if (status != HEAP_OK) {
+        return check_heap(vm, frame, span, status);
+    }
+    status = heap_array_reserve(&vm->heap, *result, count);
+    for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+        const WindowChange *change = &vm->video_events.window.data[i];
+        const Value nil = {.kind = VALUE_NIL};
+        bool resized = change->kind == WINDOW_RESIZED || change->kind == WINDOW_PIXEL_SIZE_CHANGED;
+        static const char *const keys[] = {"kind", "size", "id"};
+        const Value values[] = {
+            {VALUE_ENUM, {.enumeration = {TYPE_WINDOW_EVENT_KIND, change->kind}}},
+            resized ? value_vec2(change->width, change->height) : nil,
+            change->id ? value_integer(change->id) : nil,
+        };
+        Value item;
+        if (!named_values(vm, frame, keys, values, sizeof values / sizeof *values, &item)) {
+            heap_free(&vm->heap, *result);
+            return false;
+        }
+        status = heap_array_add(&vm->heap, *result, item, true);
+        if (status != HEAP_OK) {
+            heap_free(&vm->heap, item);
+        }
+    }
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, *result);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
 static bool native_window(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     Graphics *graphics = vm->graphics;
@@ -2605,6 +2664,36 @@ static bool native_window(Vm *vm, const Frame *frame, NativeId operation, const 
         *result = value_bool(!graphics_icon(graphics, image));
         return true;
     }
+    case NATIVE_WINDOW_FOCUSED: case NATIVE_WINDOW_MINIMIZED: case NATIVE_WINDOW_MAXIMIZED: {
+        SDL_WindowFlags flag = operation == NATIVE_WINDOW_FOCUSED ? SDL_WINDOW_INPUT_FOCUS :
+                               operation == NATIVE_WINDOW_MINIMIZED ? SDL_WINDOW_MINIMIZED : SDL_WINDOW_MAXIMIZED;
+        *result = value_bool((graphics_window_flags(graphics) & flag) != 0);
+        return true;
+    }
+    case NATIVE_WINDOW_POSITION: {
+        Vec2 point;
+        *result = graphics_window_position(graphics, &point) ? value_vec2(point.x, point.y) : (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    case NATIVE_WINDOW_SET_POSITION:
+        *result = value_bool(graphics_set_position(graphics, args[0].value.as.vec2));
+        return true;
+    case NATIVE_WINDOW_MINIMIZE: case NATIVE_WINDOW_MAXIMIZE: case NATIVE_WINDOW_RESTORE:
+        *result = value_bool(graphics_window_request(graphics, (WindowRequest)(operation - NATIVE_WINDOW_MINIMIZE)));
+        return true;
+    case NATIVE_WINDOW_GET_MODE: {
+        WindowMode mode;
+        *result = graphics_window_mode(graphics, &mode) ? (Value){VALUE_ENUM, {.enumeration = {TYPE_WINDOW_MODE, mode}}}
+                                                       : (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    case NATIVE_WINDOW_SET_MODE:
+        *result = value_bool(window_mode_request(graphics, args));
+        return true;
+    case NATIVE_WINDOW_DEFER_CLOSE:
+        *result = value_bool(graphics_defer_close(graphics, args[0].value.as.boolean));
+        return true;
+    case NATIVE_WINDOW_EVENTS: return window_events(vm, frame, result);
     default: return runtime_error(vm, frame, "invalid window operation");
     }
     return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "window.%s: %s",
@@ -8307,7 +8396,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_SYSTEM_OPEN_FILE && id <= NATIVE_SYSTEM_CONFIRM) {
         return native_dialog(vm, frame, id, args, awaited);
     }
-    if (id >= NATIVE_WINDOW_CREATE && id <= NATIVE_WINDOW_SET_ICON) {
+    if (id >= NATIVE_WINDOW_CREATE && id <= NATIVE_WINDOW_EVENTS) {
         return native_window(vm, frame, id, args, result);
     }
     if (id >= NATIVE_MONITOR_COUNT && id <= NATIVE_MONITOR_EVENTS) {
@@ -11156,7 +11245,8 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
     if (vm.monitor_video_started) {
         graphics_stop_video();
     }
-    free(vm.monitor_changes.data);
+    free(vm.video_events.monitors.data);
+    free(vm.video_events.window.data);
     program_destroy(&vm.scene_program);
     return ok ? vm.exit_code : EXIT_FAILURE;
 }

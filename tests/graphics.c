@@ -158,6 +158,67 @@ done:
     return status;
 }
 
+typedef struct {
+    SDL_WindowID window;
+    unsigned sent;
+} WindowEventFixture;
+
+static bool send_window_events(void *context, Vm *vm, bool idle)
+{
+    (void)vm;
+    (void)idle;
+    WindowEventFixture *fixture = context;
+    if (fixture->sent == 2 || !SDL_WasInit(SDL_INIT_VIDEO)) {
+        return true;
+    }
+    int count;
+    SDL_Window **windows = SDL_GetWindows(&count);
+    if (!windows) {
+        return false;
+    }
+    SDL_WindowID id = count == 1 ? SDL_GetWindowID(windows[0]) : 0;
+    SDL_DisplayID display = count == 1 ? SDL_GetDisplayForWindow(windows[0]) : 0;
+    SDL_free(windows);
+    if (!id || id == fixture->window) {
+        return true;
+    }
+    SDL_Event events[] = {
+        {.window = {.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED, .windowID = id}},
+        {.quit = {.type = SDL_EVENT_QUIT}},
+        {.window = {.type = SDL_EVENT_WINDOW_FOCUS_GAINED, .windowID = id}},
+        {.window = {.type = SDL_EVENT_WINDOW_FOCUS_LOST, .windowID = id}},
+        {.window = {.type = SDL_EVENT_WINDOW_RESIZED, .windowID = id, .data1 = 117, .data2 = 83}},
+        {.window = {.type = SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, .windowID = id, .data1 = 234, .data2 = 166}},
+        {.window = {.type = SDL_EVENT_WINDOW_DISPLAY_CHANGED, .windowID = id, .data1 = (Sint32)display}},
+    };
+    size_t length = fixture->sent ? 1 : sizeof events / sizeof *events;
+    for (size_t i = 0; i < length; ++i) {
+        if (!SDL_PushEvent(&events[i])) {
+            return false;
+        }
+    }
+    fixture->window = id;
+    ++fixture->sent;
+    return true;
+}
+
+static int run_window_events(const char *entry)
+{
+    Program program = {0};
+    Diagnostic diagnostic = {0};
+    WindowEventFixture fixture = {0};
+    bool ok = program_load(&program, entry, NULL, &diagnostic) && program_compile(&program, &diagnostic);
+    if (ok) {
+        VmDebugger debugger = {.checkpoint = send_window_events, .context = &fixture};
+        VmOptions options = {.virtual_time = true, .debugger = &debugger};
+        ok = vm_run(&program, stdout, stderr, &options) == 0 && fixture.sent == 2;
+    } else {
+        diagnostic_print(stderr, &diagnostic);
+    }
+    program_destroy(&program);
+    return ok ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 2 && strcmp(argv[1], "--probe-device") == 0) {
@@ -168,6 +229,9 @@ int main(int argc, char **argv)
     }
     if (argc == 3 && strcmp(argv[1], "--monitor-events") == 0) {
         return run_monitor_events(argv[2]);
+    }
+    if (argc == 3 && strcmp(argv[1], "--window-events") == 0) {
+        return run_window_events(argv[2]);
     }
     int status = 1;
     Graphics *graphics = NULL;

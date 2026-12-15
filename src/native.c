@@ -322,6 +322,10 @@ static const ParameterInfo window_position_parameters[] = {GAME_PARAMETER("posit
 static const ParameterInfo window_title_parameters[] = {GAME_PARAMETER("title", TYPE_STRING)};
 static const ParameterInfo window_toggle_parameters[] = {GAME_PARAMETER("enabled", TYPE_BOOL)};
 static const ParameterInfo monitor_id_parameters[] = {GAME_PARAMETER("id", TYPE_INT)};
+static const ParameterInfo window_mode_parameters[] = {
+    GAME_PARAMETER("mode", TYPE_WINDOW_MODE), GAME_PARAMETER("id", TYPE_INT),
+    GAME_PARAMETER("width", TYPE_INT), GAME_PARAMETER("height", TYPE_INT), GAME_PARAMETER("refresh_rate", TYPE_FLOAT),
+};
 static const ParameterInfo window_fps_parameters[] = {GAME_PARAMETER("fps", TYPE_FLOAT)};
 static const ParameterInfo draw_clear_parameters[] = {GAME_PARAMETER("color", TYPE_COLOR)};
 static const ParameterInfo draw_pixel_parameters[] = {
@@ -1398,6 +1402,18 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_WINDOW_SET_LETTERBOX] = {TEXT("set_letterbox"), draw_clear_parameters, 1, 1, TYPE_VOID},
     [NATIVE_WINDOW_SET_FPS_CAP] = {TEXT("set_fps_cap"), window_fps_parameters, 1, 1, TYPE_VOID},
     [NATIVE_WINDOW_SET_ICON] = {TEXT("set_icon"), image_object_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_WINDOW_FOCUSED] = {TEXT("is_focused"), NULL, 0, 0, TYPE_BOOL},
+    [NATIVE_WINDOW_POSITION] = {TEXT("position"), NULL, 0, 0, TYPE_ANY},
+    [NATIVE_WINDOW_SET_POSITION] = {TEXT("set_position"), window_position_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_WINDOW_MINIMIZE] = {TEXT("minimize"), NULL, 0, 0, TYPE_BOOL},
+    [NATIVE_WINDOW_MAXIMIZE] = {TEXT("maximize"), NULL, 0, 0, TYPE_BOOL},
+    [NATIVE_WINDOW_RESTORE] = {TEXT("restore"), NULL, 0, 0, TYPE_BOOL},
+    [NATIVE_WINDOW_MINIMIZED] = {TEXT("is_minimized"), NULL, 0, 0, TYPE_BOOL},
+    [NATIVE_WINDOW_MAXIMIZED] = {TEXT("is_maximized"), NULL, 0, 0, TYPE_BOOL},
+    [NATIVE_WINDOW_GET_MODE] = {TEXT("get_mode"), NULL, 0, 0, TYPE_ANY},
+    [NATIVE_WINDOW_SET_MODE] = {TEXT("set_mode"), window_mode_parameters, 1, 5, TYPE_BOOL},
+    [NATIVE_WINDOW_DEFER_CLOSE] = {TEXT("defer_close"), window_toggle_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_WINDOW_EVENTS] = {TEXT("events"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_DRAW_CLEAR] = {TEXT("clear"), draw_clear_parameters, 1, 1, TYPE_VOID},
     [NATIVE_DRAW_PIXEL] = {TEXT("pixel"), draw_pixel_parameters, 2, 2, TYPE_VOID},
     [NATIVE_DRAW_LINE] = {TEXT("line"), draw_line_parameters, 3, 4, TYPE_VOID},
@@ -1861,7 +1877,7 @@ static const NativeLibrary libraries[] = {
     {TEXT("archive"), NATIVE_ARCHIVE_CREATE, NATIVE_ARCHIVE_UNMOUNT},
     {TEXT("date"), NATIVE_DATE_NOW, NATIVE_DATE_MONTH_DAYS},
     {TEXT("system"), NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_CONFIRM},
-    {TEXT("window"), NATIVE_WINDOW_CREATE, NATIVE_WINDOW_SET_ICON},
+    {TEXT("window"), NATIVE_WINDOW_CREATE, NATIVE_WINDOW_EVENTS},
     {TEXT("draw"), NATIVE_DRAW_CLEAR, NATIVE_DRAW_TEXT},
     {TEXT("image"), NATIVE_IMAGE_CREATE, NATIVE_IMAGE_PALETTE},
     {TEXT("canvas"), NATIVE_CANVAS_CREATE, NATIVE_CANVAS_TO_IMAGE},
@@ -2095,6 +2111,15 @@ const NativeEnum *native_enums(size_t *count)
         [MONITOR_SCALE_CHANGED] = TEXT("SCALE_CHANGED"), [MONITOR_USABLE_BOUNDS_CHANGED] = TEXT("USABLE_BOUNDS_CHANGED"),
         [MONITOR_WINDOW_CHANGED] = TEXT("WINDOW_CHANGED"),
     };
+    static const Text window_modes[WINDOW_MODE_COUNT] = {
+        [WINDOW_MODE_WINDOWED] = TEXT("WINDOWED"), [WINDOW_MODE_BORDERLESS] = TEXT("BORDERLESS"),
+        [WINDOW_MODE_FULLSCREEN] = TEXT("FULLSCREEN"),
+    };
+    static const Text window_events[WINDOW_CHANGE_COUNT] = {
+        [WINDOW_FOCUS_GAINED] = TEXT("FOCUS_GAINED"), [WINDOW_FOCUS_LOST] = TEXT("FOCUS_LOST"),
+        [WINDOW_RESIZED] = TEXT("RESIZED"), [WINDOW_PIXEL_SIZE_CHANGED] = TEXT("PIXEL_SIZE_CHANGED"),
+        [WINDOW_MONITOR_CHANGED] = TEXT("MONITOR_CHANGED"), [WINDOW_CLOSE_REQUESTED] = TEXT("CLOSE_REQUESTED"),
+    };
     static const NativeEnum constants[] = {
         {NATIVE_FS_OPEN, TEXT("mode"), TYPE_FILE_MODE, modes, FILE_MODE_COUNT},
         {NATIVE_FS_OPEN, TEXT("origin"), TYPE_FILE_ORIGIN, file_origins, FILE_ORIGIN_COUNT},
@@ -2110,6 +2135,8 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_PHYSICS_WORLD, TEXT("body"), TYPE_PHYSICS_BODY_KIND, body_kinds, PHYSICS_BODY_KIND_COUNT},
         {NATIVE_PHYSICS_WORLD, TEXT("joint"), TYPE_PHYSICS_JOINT_KIND, joint_kinds, PHYSICS_JOINT_KIND_COUNT},
         {NATIVE_WINDOW_CREATE, TEXT("scale"), TYPE_WINDOW_SCALE, scales, VIEWPORT_MODE_COUNT},
+        {NATIVE_WINDOW_CREATE, TEXT("mode"), TYPE_WINDOW_MODE, window_modes, WINDOW_MODE_COUNT},
+        {NATIVE_WINDOW_CREATE, TEXT("event_kind"), TYPE_WINDOW_EVENT_KIND, window_events, WINDOW_CHANGE_COUNT},
         {NATIVE_IMAGE_CREATE, TEXT("format"), TYPE_IMAGE_FORMAT, image_formats, IMAGE_FORMAT_COUNT},
         {NATIVE_BLIT_PUSH_RECT, TEXT("blend_mode"), TYPE_BLEND_MODE, blend_modes, BLEND_MODE_COUNT},
         {NATIVE_BLIT_PUSH_RECT, TEXT("mask_mode"), TYPE_MASK_MODE, mask_modes, MASK_MODE_COUNT},

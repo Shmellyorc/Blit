@@ -51,12 +51,17 @@ is in use. [SDL video driver selection](https://wiki.libsdl.org/SDL3/SDL_HINT_VI
 | `window.resize(width : int, height : int) -> void` | Requests a new client size in OS units. Some window managers apply it asynchronously. |
 | `window.set_minimum_size(width : int, height : int) -> void`, `window.set_maximum_size(width : int, height : int) -> void` | Set client size constraints in OS units. Zero clears the limit on that axis. |
 | `window.set_title(title : string) -> void` | Sets the UTF-8 title. Embedded zero bytes are invalid. |
+| `window.position()`, `window.set_position(position : vec2) -> bool` | Read or request a desktop position in whole desktop units. Coordinates can be negative. The query returns nil when unavailable, including on native Wayland. |
+| `window.is_focused()`, `window.is_minimized()`, `window.is_maximized()` | Report the last state observed by SDL. All three return false when the window is closed. |
+| `window.minimize()`, `window.maximize()`, `window.restore()` | Request a state change. Return false if the window is closed or the window system rejects the request. |
+| `window.get_mode()`, `window.set_mode(mode, id, width, height, refresh_rate) -> bool` | Query or request a window mode. The query returns nil for a closed window. |
 | `window.set_icon(image : image) -> bool` | Requests a native window icon. Availability depends on the window system. A freed or invalid image still raises an error. |
 | `window.set_fullscreen(enabled : bool) -> bool`, `window.set_borderless(enabled : bool) -> bool` | Request desktop fullscreen or a change in window decorations. |
 | `window.monitor()` | Reports the current monitor ID, or nil if the window is closed or its display is unavailable. |
 | `window.set_monitor(id : int) -> bool` | Requests centering on the display with this [monitor ID](#monitors). Returns `false` if the display is unavailable, the window is closed or the system rejects positioning. Native Wayland rejects moving ordinary windows. An accepted request may take effect asynchronously. On XWayland a hidden window can report its previous monitor until it is shown. |
 | `window.set_vsync(enabled : bool) -> bool`, `window.set_fps_cap(fps : float) -> void` | Control display synchronization and the frame cap. Disable the cap with zero, or set it from 1 to 1,000. Disabling VSync requires a supported unsynchronized or mailbox mode. |
 | `window.set_letterbox(color : color) -> void` | Sets the color behind the logical drawing surface. Defaults to opaque black. |
+| `window.defer_close(enabled : bool) -> bool`, `window.events()` | Control whether native close requests wait for a decision, and read the window events from the most recent poll. |
 | `draw.clear(color : color) -> void` | Replaces the contents of the selected drawing target with the given color. |
 | `draw.pixel(position : vec2, color : color) -> void` | Fills the logical pixel containing the position. |
 | `draw.line(start : vec2, finish : vec2, color : color, width = 1) -> void` | Draws a centered line of the given logical width with flat ends. Coincident endpoints draw a square. |
@@ -83,6 +88,42 @@ than the logical surface. `NONE` and `COVER` can crop edges. `NONE` and
 `PIXEL_PERFECT` use nearest sampling. The other modes use linear sampling.
 
 See [the window example](../examples/window.bl) for the automatic loop.
+
+### Window modes
+
+`window.mode.WINDOWED` restores ordinary windowed mode.
+`window.mode.BORDERLESS` fills the selected display at its desktop mode.
+`window.mode.FULLSCREEN` requests an exclusive mode from the display's
+fullscreen list. Omitting `id` uses the current display, or the primary
+display when SDL cannot find the window's display.
+
+For exclusive fullscreen, choose `width`, `height` and `refresh_rate`
+from a `monitor.modes(id)` entry. Supply both dimensions or omit both to
+use the desktop dimensions. Omit the refresh rate to select the supported
+rate nearest the desktop rate. An unavailable requested mode returns
+false. SDL and the window manager may apply accepted requests asynchronously.
+Poll events before reading the applied state. The logical drawing surface
+keeps its dimensions through a window mode change.
+
+`window.set_fullscreen(true)` requests borderless fullscreen.
+`window.set_borderless(true)` removes the decorations of an ordinary
+window.
+
+### Window events and close requests
+
+`window.events()` returns an owned array. Each record has a `kind` from
+`window.event_kind`, a `size` for `RESIZED` or `PIXEL_SIZE_CHANGED`, and
+an `id` for `MONITOR_CHANGED`. `RESIZED` uses desktop units and
+`PIXEL_SIZE_CHANGED` uses physical pixels. The other event kinds are
+`FOCUS_GAINED`, `FOCUS_LOST` and `CLOSE_REQUESTED`.
+
+Native close requests close the window by default. Call
+`window.defer_close(true)` after creating a window to receive those
+requests while keeping the window open. During an update or after a
+manual poll, inspect `window.events()`, finish any confirmation or save
+work, and call `window.close()` if the game should close. Programmatic
+close remains immediate. Each new window starts with the default native
+close behavior.
 
 ## Monitors
 
