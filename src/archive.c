@@ -21,6 +21,8 @@ enum {
     ARCHIVE_ENTRY_LIMIT = 16384, ARCHIVE_CHUNK_LIMIT = 1048576, ARCHIVE_CHUNK_SIZE = 65536,
 };
 #define ARCHIVE_DIRECTORY_LIMIT ((size_t)64 * 1024 * 1024)
+#define ARCHIVE_CACHE_BYTES ((size_t)16 * 1024 * 1024)
+enum { ARCHIVE_CACHE_SLOTS = 1024 };
 
 static const uint8_t archive_magic[] = {'B', 'L', 'I', 'T', 'P', 'A', 'C', 'K'};
 
@@ -54,6 +56,22 @@ typedef struct {
 
 typedef enum { ARCHIVE_BUILDING, ARCHIVE_READY, ARCHIVE_FAILED } ArchiveState;
 
+typedef struct {
+    uint8_t *data;
+    uint32_t checksum;
+    uint32_t raw_size;
+    uint32_t stored_size;
+    CompressionFormat format;
+    CompressionFormat stored_format;
+    int level;
+} CachedChunk;
+
+struct ArchiveCompressionCache {
+    CachedChunk entries[ARCHIVE_CACHE_SLOTS];
+    size_t bytes;
+    size_t count;
+};
+
 struct Archive {
     StagedFile staged;
     FileStream backing;
@@ -67,11 +85,75 @@ struct Archive {
     uint8_t key[ARCHIVE_KEY_LENGTH];
     uint8_t nonce_prefix[ARCHIVE_NONCE_PREFIX];
     SDL_AtomicInt references;
+    ArchiveCompressionCache *cache;
     ArchiveState state;
     CompressionFormat format;
     int level;
     bool encrypted;
 };
+
+ArchiveCompressionCache *archive_compression_cache_create(void)
+{
+    return calloc(1, sizeof(ArchiveCompressionCache));
+}
+
+void archive_compression_cache_destroy(ArchiveCompressionCache *cache)
+{
+    if (cache) {
+        for (size_t i = 0; i < ARCHIVE_CACHE_SLOTS; ++i) {
+            free(cache->entries[i].data);
+        }
+        free(cache);
+    }
+}
+
+void archive_use_compression_cache(Archive *archive, ArchiveCompressionCache *cache)
+{
+    if (archive->state == ARCHIVE_BUILDING && !archive->encrypted && archive->format != COMPRESSION_STORE) {
+        archive->cache = cache;
+    }
+}
+
+static CachedChunk *find_cached_chunk(Archive *archive, const uint8_t *data, size_t size, uint32_t checksum)
+{
+    ArchiveCompressionCache *cache = archive->cache;
+    if (!cache) {
+        return NULL;
+    }
+    size_t index = checksum % ARCHIVE_CACHE_SLOTS;
+    while (cache->entries[index].data) {
+        CachedChunk *entry = &cache->entries[index];
+        if (entry->checksum == checksum && entry->format == archive->format && entry->level == archive->level &&
+            entry->raw_size == size && memcmp(entry->data, data, size) == 0) {
+            return entry;
+        }
+        index = (index + 1) % ARCHIVE_CACHE_SLOTS;
+    }
+    return &cache->entries[index];
+}
+
+static void remember_chunk(Archive *archive, CachedChunk *entry, uint32_t checksum, const uint8_t *data,
+                           size_t size, FileBytes stored, CompressionFormat format)
+{
+    ArchiveCompressionCache *cache = archive->cache;
+    size_t bytes = size + stored.count;
+    if (cache->count >= ARCHIVE_CACHE_SLOTS / 2 || bytes > ARCHIVE_CACHE_BYTES - cache->bytes) {
+        return;
+    }
+    uint8_t *copy = malloc(bytes);
+    if (!copy) {
+        return;
+    }
+    memcpy(copy, data, size);
+    if (stored.count) {
+        memcpy(copy + size, stored.data, stored.count);
+    }
+    *entry = (CachedChunk){.data = copy, .checksum = checksum, .raw_size = (uint32_t)size,
+                           .stored_size = (uint32_t)stored.count, .format = archive->format,
+                           .stored_format = format, .level = archive->level};
+    cache->bytes += bytes;
+    ++cache->count;
+}
 
 struct ArchiveStream {
     Archive *archive;
@@ -313,34 +395,55 @@ static const char *append_chunk(Archive *archive, const uint8_t *data, size_t si
     }
     FileBytes stored = {0};
     CompressionFormat format = archive->format;
-    const char *failure = compression_encode(format, data, size, archive->level, false,
-                                              ARCHIVE_CHUNK_SIZE + 1024, &stored);
-    if (failure) {
-        return failure;
-    }
-    if (stored.count >= size && format != COMPRESSION_STORE) {
-        free(stored.data);
-        stored = (FileBytes){0};
-        format = COMPRESSION_STORE;
-        failure = compression_encode(format, data, size, 0, false, ARCHIVE_CHUNK_SIZE, &stored);
+    uint32_t checksum = (uint32_t)crc32(0, data, (uInt)size);
+    CachedChunk *cached = find_cached_chunk(archive, data, size, checksum);
+    const uint8_t *payload = data;
+    size_t stored_size = size;
+    if (cached && cached->data) {
+        format = cached->stored_format;
+        if (cached->stored_size) {
+            payload = cached->data + size;
+            stored_size = cached->stored_size;
+        }
+    } else if (format != COMPRESSION_STORE) {
+        const char *failure = compression_encode(format, data, size, archive->level, false,
+                                                  ARCHIVE_CHUNK_SIZE + 1024, &stored);
         if (failure) {
             return failure;
         }
+        if (stored.count >= size) {
+            free(stored.data);
+            stored = (FileBytes){0};
+            format = COMPRESSION_STORE;
+        } else {
+            payload = stored.data;
+            stored_size = stored.count;
+        }
+        if (cached) {
+            remember_chunk(archive, cached, checksum, data, size, stored, format);
+        }
     }
     ArchiveChunk chunk = {.offset = archive->data_end, .raw_size = (uint32_t)size,
-                          .stored_size = (uint32_t)stored.count, .format = format,
-                          .checksum = (uint32_t)crc32(0, data, (uInt)size)};
+                          .stored_size = (uint32_t)stored_size, .format = format,
+                          .checksum = checksum};
     if (!reserve(&archive->chunks.data, &archive->chunks.capacity, archive->chunks.count + 1,
                  sizeof *archive->chunks.data)) {
         free(stored.data);
         return "out of memory recording archive chunk";
     }
     if (archive->encrypted) {
+        if (!stored.data) {
+            const char *failure = compression_encode(COMPRESSION_STORE, data, size, 0, false, ARCHIVE_CHUNK_SIZE, &stored);
+            if (failure) {
+                return failure;
+            }
+        }
         uint8_t nonce[24];
         archive_nonce(archive, chunk.offset, nonce);
-        crypto_aead_lock(stored.data, chunk.tag, archive->key, nonce, NULL, 0, stored.data, stored.count);
+        crypto_aead_lock(stored.data, chunk.tag, archive->key, nonce, NULL, 0, stored.data, stored_size);
+        payload = stored.data;
     }
-    int error = file_write(&archive->staged.file, stored.data, stored.count);
+    int error = file_write(&archive->staged.file, payload, stored_size);
     free(stored.data);
     if (error) {
         archive->state = ARCHIVE_FAILED;

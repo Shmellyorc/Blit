@@ -275,6 +275,13 @@ print("single file")
     (profiles / "editions").mkdir()
     for name in ("shared", "full", "hidden"):
         (profiles / "assets" / f"{name}.txt").write_text(name, encoding="utf-8")
+    # Equal CRCs must still resolve to separate compressed chunks.
+    tail = bytes(65536 - 8)
+    collision_a = bytes.fromhex("9a47cbf6fabdd628") + tail
+    collision_b = bytes.fromhex("03ce4de3fde87e06") + tail
+    assert collision_a != collision_b and zlib.crc32(collision_a) == zlib.crc32(collision_b)
+    (profiles / "assets/collision-a.bin").write_bytes(collision_a)
+    (profiles / "assets/collision-b.bin").write_bytes(collision_b)
     host_os = {"darwin": "macos", "win32": "windows", "linux": "linux"}[sys.platform]
     arch = "arm64" if platform.machine().lower() in {"arm64", "aarch64"} else "x64"
     host_target = "macos-universal" if host_os == "macos" else f"{host_os}-{arch}"
@@ -289,6 +296,12 @@ if system.has_feature("demo") then
     assert(count(tags) == 3 and tags[1] == "demo" and tags[2] == "store.steam")
 else
     assert(count(tags) == 1)
+    first := fs.read_bytes("assets/collision-a.bin")
+    second := fs.read_bytes("assets/collision-b.bin")
+    assert(count(first) == 65536 and first[0] == 154)
+    assert(count(second) == 65536 and second[0] == 3)
+    free(first)
+    free(second)
 end
 tags[0] = "changed"
 assert(system.has_feature("{host_os}") and not system.has_feature("changed"))

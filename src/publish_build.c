@@ -29,6 +29,7 @@ typedef struct {
 
 typedef struct {
     PublishManifest manifest;
+    ArchiveCompressionCache *compression_cache;
     const PublishSettings *settings;
     const PublishProfile *profile;
     PublishFiles files;
@@ -234,6 +235,9 @@ static bool write_pack(Build *build, const char *path, PublishTarget target, boo
                                settings->encryption ? key : NULL, &archive);
     }
     crypto_wipe(key, sizeof key);
+    if (!error && build->compression_cache) {
+        archive_use_compression_cache(archive, build->compression_cache);
+    }
     if (!error && build->image.count) {
         error = archive_add(archive, text_from_cstr(BLIT_GAME_PROGRAM), build->image.data, build->image.count);
     }
@@ -551,6 +555,7 @@ static void clear_compilation(Build *build)
 static void build_destroy(Build *build)
 {
     clear_compilation(build);
+    archive_compression_cache_destroy(build->compression_cache);
     publish_manifest_destroy(&build->manifest);
     free(build->output);
     free(build->explicit_entry);
@@ -738,7 +743,7 @@ int publish_build(int argc, char **argv)
     if (options.c_compiler && (options.xpack || (options.backend != BACKEND_AUTO && options.backend != BACKEND_AOT))) {
         return usage(stderr, 2);
     }
-    Build build = {0};
+    Build build = {.compression_cache = archive_compression_cache_create()};
     bool ok = options.xpack ? build_xpack(&build, options) : build_game(&build, options);
     diagnostic_print(stderr, &build.diag);
     build_destroy(&build);

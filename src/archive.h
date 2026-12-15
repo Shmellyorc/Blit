@@ -4,6 +4,7 @@
 #include "compression.h"
 
 typedef struct Archive Archive;
+typedef struct ArchiveCompressionCache ArchiveCompressionCache;
 
 #define ARCHIVE_KEY_LENGTH 32
 #define ARCHIVE_NAME_LIMIT 4096
@@ -11,6 +12,9 @@ typedef struct Archive Archive;
 bool archive_path_valid(Text name);
 const char *archive_create(const char *path, CompressionFormat format, int64_t level, bool default_level,
                            const uint8_t *key, Archive **result);
+ArchiveCompressionCache *archive_compression_cache_create(void);
+void archive_compression_cache_destroy(ArchiveCompressionCache *cache);
+void archive_use_compression_cache(Archive *archive, ArchiveCompressionCache *cache);
 const char *archive_open(FileStream *source, const uint8_t *key, Archive **result);
 const char *archive_open_region(FileStream *source, uint64_t start, uint64_t length,
                                 const uint8_t *key, Archive **result);

@@ -166,7 +166,10 @@ streaming. Packaged assets are read-only. Use `fs.userdata` for writable saves.
 The game automatically resolves paths from the installed executable directory.
 
 Compression defaults to Zstandard. Set `compression` to false to store assets
-without compression. For authenticated encryption set `encryption` to true
+without compression. For ordinary compressed games and XPacks, a bounded
+in-memory cache can reuse matching chunks across profiles and within the same
+build command. Reuse checks the current bytes and compression settings.
+For authenticated encryption set `encryption` to true
 and supply the same 32-byte key in the `BLIT_PACKAGE_KEY` environment variable
 at build and launch, encoded as 64 hexadecimal digits. Keep keys outside source
 and publishing files. Game pack encryption protects archived bytes and checks
