@@ -98,16 +98,22 @@ static int run_package(Archive *archive, const char *root, size_t argc, char **a
         --argc;
         ++argv;
     }
-    const char *record = NULL, *replay = NULL;
-    if (argc && (strcmp(argv[0], "--blit-record-input") == 0 || strcmp(argv[0], "--blit-replay-input") == 0)) {
-        if (argc < 2) {
-            return package_failure("input trace option requires a file path");
-        }
-        if (strcmp(argv[0], "--blit-record-input") == 0) {
-            record = argv[1];
+    const char *record = NULL, *replay = NULL, *report = NULL;
+    while (argc) {
+        const char **choice = NULL;
+        if (!report && strcmp(argv[0], "--blit-crash-report") == 0) {
+            choice = &report;
+        } else if (!record && !replay && strcmp(argv[0], "--blit-record-input") == 0) {
+            choice = &record;
+        } else if (!record && !replay && strcmp(argv[0], "--blit-replay-input") == 0) {
+            choice = &replay;
         } else {
-            replay = argv[1];
+            break;
         }
+        if (argc < 2) {
+            return package_failure("player option requires a file path");
+        }
+        *choice = argv[1];
         argc -= 2;
         argv += 2;
     }
@@ -145,7 +151,7 @@ static int run_package(Archive *archive, const char *root, size_t argc, char **a
         }
         char *native = NULL;
         Text member = text_from_cstr(BLIT_GAME_BACKEND);
-        if (!error && !use_vm && archive_info(archive, member, &info)) {
+        if (!error && !use_vm && !report && archive_info(archive, member, &info)) {
             FileBytes backend = {0};
             error = info.kind == FILE_REGULAR && info.size == 3 ? archive_read(archive, member, 0, 3, false, &backend) :
                     "invalid game backend selection";
@@ -161,7 +167,7 @@ static int run_package(Archive *archive, const char *root, size_t argc, char **a
             }
             free(backend.data);
         }
-        status = error ? package_failure(error) : play_image(&bytes, root, NULL, native, options);
+        status = error ? package_failure(error) : play_image(&bytes, root, report, native, options);
         free(native);
         heap_destroy(&metadata_heap);
         arena_destroy(&feature_storage);

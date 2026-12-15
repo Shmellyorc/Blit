@@ -126,6 +126,7 @@ void ui_destroy(UiNode *node)
     }
     free((char *)node->name.data);
     free((char *)node->text.data);
+    free(node->text_colors);
     free((char *)node->composition.data);
     free(node->children);
     free(node->choices);
@@ -342,7 +343,7 @@ Text ui_text(const UiNode *node)
     return node->text;
 }
 
-const char *ui_set_text(UiNode *node, Text text)
+const char *ui_set_styled_text(UiNode *node, Text text, TextColorRun *runs, size_t count)
 {
     if (text.length > 65536) {
         return "UI text exceeds 65536 bytes";
@@ -358,7 +359,15 @@ const char *ui_set_text(UiNode *node, Text text)
         node->selection = text.length;
         ui_dirty(node, true);
     }
+    free(node->text_colors);
+    node->text_colors = runs;
+    node->text_color_count = count;
     return NULL;
+}
+
+const char *ui_set_text(UiNode *node, Text text)
+{
+    return ui_set_styled_text(node, text, NULL, 0);
 }
 
 const char *ui_set_font(UiNode *node, const Font *font)

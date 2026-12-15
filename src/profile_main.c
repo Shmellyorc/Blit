@@ -10,7 +10,7 @@
 static int usage(FILE *out, int status)
 {
     fputs("Usage: blitprof [--gpu] [--jit|--no-jit] [--virtual-time] [--root PROJECT] [--warmup N] [--samples N]\n"
-          "                [--output REPORT.json] FILE.bl [-- ARGS...]\n"
+          "                [--output REPORT.json] [--replay-input FILE] FILE.bl [-- ARGS...]\n"
           "       blitprof [OPTIONS] [--aot MODULE] --bytecode FILE.blc [-- ARGS...]\n"
           "\n"
           "Run a script and write measured timings and counters as JSON.\n"
@@ -172,6 +172,8 @@ int blit_cli(int argc, char **argv)
             gpu = true;
         } else if (parsing && strcmp(arg, "--virtual-time") == 0) {
             options.virtual_time = true;
+        } else if (parsing && !options.replay_input && i + 1 < argc && strcmp(arg, "--replay-input") == 0) {
+            options.replay_input = argv[++i];
         } else if (parsing && (strcmp(arg, "--jit") == 0 || strcmp(arg, "--no-jit") == 0)) {
             options.jit = strcmp(arg, "--jit") == 0;
             native = NULL;

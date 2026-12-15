@@ -125,6 +125,8 @@ UiNode *ui_find(UiNode *node, Text name);
 Text ui_name(const UiNode *node);
 Text ui_text(const UiNode *node);
 const char *ui_set_text(UiNode *node, Text text);
+// Takes ownership of runs on success.
+const char *ui_set_styled_text(UiNode *node, Text text, TextColorRun *runs, size_t count);
 const char *ui_set_font(UiNode *node, const Font *font);
 UiStyle ui_style(const UiNode *node);
 UiStyle ui_authored_style(const UiNode *node);

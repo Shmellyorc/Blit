@@ -119,5 +119,33 @@ assert(image.get_pixel(themed_pixels, 90, 9) == #76a4b2)
 free(themed_pixels)
 ui.focus(nil)
 free(themed_root)
+
+runs : array[any] = [{text := "W", color := #ff0000}, "W"]
+styled := ui.label(runs, size = 32)
+free(runs)
+ui.theme(styled, text = #00ff00)
+draw.clear(#000000)
+ui.draw(styled)
+glyphs := canvas.to_image(surface)
+red := false
+green := false
+for y in 42 then
+    for x in 80 then
+        paint := image.get_pixel(glyphs, x, y)
+        if paint == #ff0000 then red = true end
+        if paint == #00ff00 then green = true end
+    end
+end
+assert(red and green)
+free(glyphs)
+ui.set_text(styled, "WW")
+draw.clear(#000000)
+ui.draw(styled)
+glyphs = canvas.to_image(surface)
+for y in 42 then
+    for x in 80 then assert(image.get_pixel(glyphs, x, y) != #ff0000) end
+end
+free(glyphs)
+free(styled)
 free(surface)
 print("UI themed controls and clipping verified")

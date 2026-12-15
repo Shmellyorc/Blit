@@ -4022,11 +4022,6 @@ static bool native_camera(Vm *vm, const Frame *frame, NativeId operation, const 
 }
 
 typedef struct {
-    uint32_t start;
-    uint32_t color;
-} TextColorRun;
-
-typedef struct {
     Text text;
     Value flattened;
     TextColorRun *data;
@@ -4041,9 +4036,9 @@ static void destroy_styled_text(StyledText *styled)
 }
 
 static bool append_style(Vm *vm, const Frame *frame, StyledText *styled, StringBuilder *builder,
-                         Value part, uint32_t base, uint32_t *characters, size_t *bytes, bool *previous_cr)
+                         Value part, uint32_t *characters, size_t *bytes, bool *previous_cr)
 {
-    uint32_t color = base;
+    TextColorRun run = {.start = *characters, .inherited = true};
     Value text = part;
     Span span = active_span(frame);
     if (part.kind == VALUE_DICT) {
@@ -4056,7 +4051,8 @@ static bool append_style(Vm *vm, const Frame *frame, StyledText *styled, StringB
             return false;
         }
         if (provided.kind == VALUE_COLOR) {
-            color = provided.as.color;
+            run.color = provided.as.color;
+            run.inherited = false;
         } else if (provided.kind != VALUE_NIL) {
             return runtime_error(vm, frame, "text run color requires a color value");
         }
@@ -4068,7 +4064,6 @@ static bool append_style(Vm *vm, const Frame *frame, StyledText *styled, StringB
     if (chunk.length > 4 * 1024 * 1024 - *bytes) {
         return runtime_error(vm, frame, "text input exceeds the layout limit");
     }
-    uint32_t before = *characters;
     for (size_t i = 0; i < chunk.length;) {
         size_t width = utf8_width(chunk.data + i, chunk.length - i);
         if (!width) {
@@ -4080,8 +4075,8 @@ static bool append_style(Vm *vm, const Frame *frame, StyledText *styled, StringB
         *previous_cr = chunk.data[i] == '\r';
         i += width;
     }
-    if (*characters != before && (!styled->count || styled->data[styled->count - 1].color != color)) {
-        TextColorRun run = {before, color};
+    TextColorRun previous = styled->count ? styled->data[styled->count - 1] : (TextColorRun){.inherited = true};
+    if (*characters != run.start && (previous.color != run.color || previous.inherited != run.inherited)) {
         if (!VECTOR_PUSH(styled, run)) {
             return runtime_error(vm, frame, "out of memory storing text styles");
         }
@@ -4090,7 +4085,7 @@ static bool append_style(Vm *vm, const Frame *frame, StyledText *styled, StringB
     return string_builder_append(builder, chunk) || runtime_error(vm, frame, "out of memory joining text runs");
 }
 
-static bool styled_text(Vm *vm, const Frame *frame, Value input, uint32_t color, StyledText *result)
+static bool styled_text(Vm *vm, const Frame *frame, Value input, StyledText *result)
 {
     if (value_type(input) == TYPE_STRING) {
         result->text = value_string_text(input);
@@ -4111,7 +4106,7 @@ static bool styled_text(Vm *vm, const Frame *frame, Value input, uint32_t color,
     for (size_t i = 0; i < count; ++i) {
         Value part;
         if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, input, i, &part)) ||
-            !append_style(vm, frame, result, &builder, part, color, &characters, &bytes, &previous_cr)) {
+            !append_style(vm, frame, result, &builder, part, &characters, &bytes, &previous_cr)) {
             string_builder_destroy(&builder);
             return false;
         }
@@ -4119,40 +4114,6 @@ static bool styled_text(Vm *vm, const Frame *frame, Value input, uint32_t color,
     result->flattened = string_builder_finish(&builder);
     result->text = value_string_text(result->flattened);
     return true;
-}
-
-static uint32_t styled_color(const StyledText *styled, uint32_t cluster, uint32_t color)
-{
-    size_t first = 0, end = styled->count;
-    while (first < end) {
-        size_t middle = first + (end - first) / 2;
-        if (styled->data[middle].start <= cluster) {
-            first = middle + 1;
-        } else {
-            end = middle;
-        }
-    }
-    return first ? styled->data[first - 1].color : color;
-}
-
-static const char *draw_text_pass(Graphics *graphics, const TextLayout *layout, const StyledText *styled,
-                                  Vec2 origin, uint32_t color, uint64_t visible, double stroke, bool use_styles, bool sdf)
-{
-    if (!(color & 255) && !use_styles) {
-        return NULL;
-    }
-    for (size_t i = 0; i < layout->count; ++i) {
-        TextGlyph placement = layout->glyphs[i];
-        if (placement.through > visible) {
-            continue;
-        }
-        uint32_t tint = use_styles ? styled_color(styled, placement.cluster, color) : color;
-        const char *failure = text_draw_glyph(graphics, &placement, layout->size, origin, tint, stroke, sdf);
-        if (failure) {
-            return failure;
-        }
-    }
-    return NULL;
 }
 
 static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
@@ -4179,7 +4140,7 @@ static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Sl
     };
     uint32_t color = drawing && args[2].bound ? args[2].value.as.color : UINT32_MAX;
     StyledText styled = {0};
-    if (!failure && !styled_text(vm, frame, args[0].value, color, &styled)) {
+    if (!failure && !styled_text(vm, frame, args[0].value, &styled)) {
         destroy_styled_text(&styled);
         return false;
     }
@@ -4202,15 +4163,16 @@ static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Sl
         } else {
             if (shadow.x != 0 || shadow.y != 0) {
                 Vec2 position = {origin.x + shadow.x, origin.y + shadow.y};
-                failure = draw_text_pass(vm->graphics, &layout, &styled, position, shadow_color, (uint64_t)visible,
-                                         0, false, sdf);
+                failure = text_draw_styled(vm->graphics, &layout, position, shadow_color, NULL, 0,
+                                           UINT32_MAX, (uint64_t)visible, 0, sdf);
             }
             if (!failure && outline > 0) {
-                failure = draw_text_pass(vm->graphics, &layout, &styled, origin, outline_color, (uint64_t)visible,
-                                         outline, false, false);
+                failure = text_draw_styled(vm->graphics, &layout, origin, outline_color, NULL, 0,
+                                           UINT32_MAX, (uint64_t)visible, outline, false);
             }
             if (!failure) {
-                failure = draw_text_pass(vm->graphics, &layout, &styled, origin, color, (uint64_t)visible, 0, true, sdf);
+                failure = text_draw_styled(vm->graphics, &layout, origin, color, styled.data, styled.count,
+                                           UINT32_MAX, (uint64_t)visible, 0, sdf);
             }
         }
     } else if (!failure) {
@@ -6688,6 +6650,50 @@ static bool debug_draw_failure(Vm *vm, const Frame *frame, NativeId operation, c
                                natives[operation].name.data, failure);
 }
 
+static bool draw_performance(Vm *vm, const Frame *frame, Vec2 position)
+{
+    const RuntimeStats *stats = &vm->stats;
+    const NativeId operation = NATIVE_DEBUG_DRAW_PERFORMANCE;
+    if (!stats->enabled) {
+        return true;
+    }
+    Vec2 size;
+    if (!graphics_target_size(vm->graphics, &size)) {
+        return debug_draw_failure(vm, frame, operation, "a window or canvas drawing target is required");
+    }
+    const RenderMetrics *render = vm->options->profile ? &vm->options->profile->render : &stats->render;
+    HeapUsage heap = heap_usage(&vm->heap);
+    char timing[64] = "Frame timing pending";
+    if (stats->frame_ns) {
+        double seconds = (double)stats->frame_ns / 1e9;
+        snprintf(timing, sizeof timing, "%.1f FPS   %.2f ms", 1 / seconds, seconds * 1000);
+    }
+    char buffer[192];
+    snprintf(buffer, sizeof buffer, "%s\nDraw calls  %" PRIu64 "\nManaged  %.1f KiB (%zu allocations)",
+             timing, render->draw_calls - stats->render_start.draw_calls, (double)heap.bytes / 1024, heap.allocations);
+    Font *font;
+    const char *failure = font_builtin(&vm->fonts, &font);
+    TextLayout layout = {0};
+    if (!failure) {
+        TextLayoutOptions options = {.size = 12};
+        failure = text_layout(font, text_from_cstr(buffer), &options, &layout);
+    }
+    if (!failure) {
+        failure = graphics_set_camera(vm->graphics, NULL);
+        if (!failure) {
+            Rect panel = {position.x, position.y, layout.width + 12, layout.height + 10};
+            failure = draw_rect(vm->graphics, panel, true, 1, UINT32_C(0x131922ec));
+            if (!failure) {
+                failure = text_draw_layout(vm->graphics, &layout, (Vec2){position.x + 6, position.y + 5}, UINT32_MAX);
+            }
+        }
+        const char *restore = graphics_set_camera(vm->graphics, heap_camera(&vm->heap, vm->active_camera));
+        failure = failure ? failure : restore;
+    }
+    text_layout_destroy(&layout);
+    return debug_draw_failure(vm, frame, operation, failure);
+}
+
 static bool native_debug_draw(Vm *vm, const Frame *frame, NativeId operation, const Slot *args)
 {
     Vec2 size;
@@ -8444,17 +8450,32 @@ static bool read_insets(Value value, UiInsets *insets)
     return true;
 }
 
+static bool set_label_text(Vm *vm, const Frame *frame, NativeId operation, UiNode *node, Value input)
+{
+    StyledText styled = {0};
+    bool ok = styled_text(vm, frame, input, &styled);
+    if (ok) {
+        const char *failure = valid_utf8(styled.text) ? ui_set_styled_text(node, styled.text, styled.data, styled.count) :
+                              "UI text must be valid UTF-8";
+        if (!failure) {
+            styled.data = NULL;
+        }
+        ok = ui_failure(vm, frame, operation, failure);
+    }
+    destroy_styled_text(&styled);
+    return ok;
+}
+
 static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     UiKind kind = (UiKind)(operation - NATIVE_UI_PANEL);
     UiStyle style = ui_default_style(kind);
     unsigned fields = 0;
-    Text name = {0}, text = {0};
+    Text name = {0};
     Value children = {.kind = VALUE_NIL};
     Font *font = NULL;
     Span span = active_span(frame);
     if (kind == UI_LABEL) {
-        text = value_string_text(args[0].value);
         style.font_size = args[1].bound ? args[1].value.as.decimal : 0;
         fields = args[1].bound ? UI_STYLE_FONT_SIZE : 0;
         if (args[2].bound) {
@@ -8496,17 +8517,21 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
             style.anchor = args[6].value.as.vec2;
         }
     }
-    if (!valid_utf8(name) || !valid_utf8(text)) {
+    if (!valid_utf8(name)) {
         return ui_failure(vm, frame, operation, "UI names and text must be valid UTF-8");
     }
     UiNode *node = NULL;
-    const char *failure = ui_create(kind, name, text, style, fields, &node);
+    const char *failure = ui_create(kind, name, (Text){0}, style, fields, &node);
     if (!failure && font) {
         failure = ui_set_font(node, font);
     }
     if (failure) {
         ui_destroy(node);
         return ui_failure(vm, frame, operation, failure);
+    }
+    if (kind == UI_LABEL && !set_label_text(vm, frame, operation, node, args[0].value)) {
+        ui_destroy(node);
+        return false;
     }
     AllocationSite site = {&frame->fn->module->source, span};
     HeapStatus status = heap_make_ui(&vm->heap, node, frame->id, site, result);
@@ -9166,6 +9191,7 @@ static bool native_ui_focus(Vm *vm, const Frame *frame, const Slot *args)
     vm->ui.scene = frame->scene ? frame->scene->id : 0;
     const char *failure = ui_change_focus(&vm->ui, node, resolve_ui_node, &vm->heap, &notices);
     if (!failure) {
+        ui_reveal_focus(node);
         failure = update_ui_ime(vm);
     }
     if (failure) {
@@ -9217,6 +9243,12 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
     case NATIVE_UI_NAME: case NATIVE_UI_TEXT:
         return owned_string(vm, frame, operation == NATIVE_UI_NAME ? ui_name(node) : ui_text(node), result);
     case NATIVE_UI_SET_TEXT: {
+        if (ui_kind(node) == UI_LABEL) {
+            return set_label_text(vm, frame, operation, node, args[1].value);
+        }
+        if (value_type(args[1].value) != TYPE_STRING) {
+            return ui_failure(vm, frame, operation, "this control requires plain text");
+        }
         if (ui_editable(node)) {
             return native_ui_value(vm, frame, NATIVE_UI_SET_VALUE, node, args, result);
         }
@@ -11479,6 +11511,9 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_UI_PANEL && id <= NATIVE_UI_SET_THEME) {
         return native_ui(vm, frame, id, args, result);
     }
+    if (id == NATIVE_V3_UI_LABEL || id == NATIVE_V3_UI_SET_TEXT) {
+        return native_ui(vm, frame, id == NATIVE_V3_UI_LABEL ? NATIVE_UI_LABEL : NATIVE_UI_SET_TEXT, args, result);
+    }
     if (id >= NATIVE_SCENE_ADD && id <= NATIVE_SCENE_TRANSITION) {
         return native_scene(vm, frame, id, args, result);
     }
@@ -11525,6 +11560,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     case NATIVE_DEBUG_DRAW_CAMERA: case NATIVE_DEBUG_DRAW_NAVIGATION:
     case NATIVE_DEBUG_DRAW_TILE_COLLISION: case NATIVE_DEBUG_DRAW_ENTITIES:
         return native_debug_draw(vm, frame, id, args);
+    case NATIVE_DEBUG_DRAW_PERFORMANCE:
+        return draw_performance(vm, frame, args[0].bound ? args[0].value.as.vec2 : (Vec2){8, 8});
     case NATIVE_TEST_RUN: return register_test(vm, frame, args);
     case NATIVE_JSON_PARSE: {
         Text text = value_string_text(args[0].value);
@@ -11732,7 +11769,7 @@ static unsigned native_mutation_arguments(NativeId id)
     case NATIVE_PARTICLES_STOP: case NATIVE_PARTICLES_CLEAR: case NATIVE_PARTICLES_BURST: case NATIVE_PARTICLES_UPDATE:
     case NATIVE_PARTICLES_STYLE: case NATIVE_PARTICLES_SPRITES: case NATIVE_PARTICLES_CURVE:
     case NATIVE_PARTICLES_COLLISION: case NATIVE_PARTICLES_TRAIL:
-    case NATIVE_UI_DETACH: case NATIVE_UI_SET_TEXT: case NATIVE_UI_SET_FONT: case NATIVE_UI_STYLE:
+    case NATIVE_UI_DETACH: case NATIVE_UI_SET_TEXT: case NATIVE_V3_UI_SET_TEXT: case NATIVE_UI_SET_FONT: case NATIVE_UI_STYLE:
     case NATIVE_UI_LAYOUT: case NATIVE_UI_SET_SCROLL: case NATIVE_UI_THEME: case NATIVE_UI_PAINT:
     case NATIVE_UI_SKIN: case NATIVE_UI_TYPOGRAPHY: case NATIVE_UI_SET_VALUE: case NATIVE_UI_DRAW:
     case NATIVE_UI_UPDATE: case NATIVE_UI_FOCUS: case NATIVE_UI_ACTIVATE: case NATIVE_UI_THEME_STYLE:
@@ -11766,7 +11803,8 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
                  operation == NATIVE_TILEMAP_DRAW || operation == NATIVE_TILEMAP_DRAW_BACKGROUND ||
                  operation == NATIVE_PHYSICS_DEBUG_DRAW || operation == NATIVE_PARTICLES_DRAW ||
                  operation == NATIVE_UI_DRAW ||
-                 (operation >= NATIVE_DEBUG_DRAW_CAMERA && operation <= NATIVE_DEBUG_DRAW_ENTITIES);
+                 (operation >= NATIVE_DEBUG_DRAW_CAMERA && operation <= NATIVE_DEBUG_DRAW_ENTITIES) ||
+                 operation == NATIVE_DEBUG_DRAW_PERFORMANCE;
     if (draws && heap_canvas_mutation_blocked(&vm->heap, graphics_active_canvas(vm->graphics))) {
         return check_heap(vm, frame, active_span(frame), HEAP_MUTATION_GUARDED);
     }
@@ -11786,7 +11824,7 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
                            const Value *receiver)
 {
     if (vm->options->crash_report) {
-        crash_report_context(&caller->fn->module->source, active_span(caller), caller->fn->name,
+        crash_report_context(&caller->fn->module->source, caller->fn->module->image_path, active_span(caller), caller->fn->name,
                              natives[native_id].name);
     }
     Value result = {.kind = VALUE_VOID};
@@ -12685,7 +12723,7 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
         Instruction ins = frame->fn->instructions.data[frame->ip++];
         Span span = active_span(frame);
         if (vm->options->crash_report) {
-            crash_report_context(&frame->fn->module->source, span, frame->fn->name, (Text){0});
+            crash_report_context(&frame->fn->module->source, frame->fn->module->image_path, span, frame->fn->name, (Text){0});
         }
         if (vm->heap.debug) {
             vm->heap.current_site = (AllocationSite){&frame->fn->module->source, span};

@@ -1288,6 +1288,10 @@ static const ParameterInfo ui_container_parameters[] = {
     GAME_PARAMETER("anchor", TYPE_VEC2),
 };
 static const ParameterInfo ui_label_parameters[] = {
+    GAME_PARAMETER("text", TYPE_ANY), GAME_PARAMETER("size", TYPE_FLOAT), GAME_PARAMETER("name", TYPE_STRING),
+    GAME_PARAMETER("font", TYPE_FONT),
+};
+static const ParameterInfo ui_v3_label_parameters[] = {
     GAME_PARAMETER("text", TYPE_STRING), GAME_PARAMETER("size", TYPE_FLOAT), GAME_PARAMETER("name", TYPE_STRING),
     GAME_PARAMETER("font", TYPE_FONT),
 };
@@ -1302,6 +1306,9 @@ static const ParameterInfo ui_child_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("index", TYPE_INT),
 };
 static const ParameterInfo ui_text_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("text", TYPE_ANY),
+};
+static const ParameterInfo ui_v3_text_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("text", TYPE_STRING),
 };
 static const ParameterInfo ui_font_parameters[] = {
@@ -1397,6 +1404,7 @@ static const ParameterInfo debug_collision_parameters[] = {
 static const ParameterInfo debug_entities_parameters[] = {
     GAME_PARAMETER("entities", TYPE_ARRAY), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("color", TYPE_COLOR),
 };
+static const ParameterInfo debug_performance_parameters[] = {GAME_PARAMETER("position", TYPE_VEC2)};
 static const ParameterInfo ui_typography_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("align", TYPE_FONT_ALIGN), GAME_PARAMETER("wrap", TYPE_FLOAT),
     GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FONT_DIRECTION),
@@ -2277,6 +2285,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_SCROLL] = {TEXT("scroll"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
     [NATIVE_UI_LISTVIEW] = {TEXT("listview"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
     [NATIVE_UI_LABEL] = {TEXT("label"), ui_label_parameters, 1, 4, TYPE_UI_NODE},
+    [NATIVE_V3_UI_LABEL] = {TEXT("label"), ui_v3_label_parameters, 1, 4, TYPE_UI_NODE},
     [NATIVE_UI_IMAGE] = {TEXT("image"), ui_image_control_parameters, 1, 2, TYPE_UI_NODE},
     [NATIVE_UI_BUTTON] = {TEXT("button"), ui_caption_parameters, 1, 2, TYPE_UI_NODE},
     [NATIVE_UI_TEXTUREBUTTON] = {TEXT("texturebutton"), ui_texturebutton_parameters, 0, 7, TYPE_UI_NODE},
@@ -2298,6 +2307,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_NAME] = {TEXT("name"), ui_node_parameters, 1, 1, TYPE_STRING},
     [NATIVE_UI_TEXT] = {TEXT("text"), ui_node_parameters, 1, 1, TYPE_STRING},
     [NATIVE_UI_SET_TEXT] = {TEXT("set_text"), ui_text_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_V3_UI_SET_TEXT] = {TEXT("set_text"), ui_v3_text_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_SET_FONT] = {TEXT("set_font"), ui_font_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_STYLE] = {TEXT("style"), ui_style_parameters, 1, 16, TYPE_VOID},
     [NATIVE_UI_LAYOUT] = {TEXT("layout"), ui_layout_parameters, 1, 3, TYPE_RECT},
@@ -2452,6 +2462,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_DEBUG_DRAW_NAVIGATION] = {TEXT("draw_navigation"), debug_navigation_parameters, 2, 7, TYPE_VOID},
     [NATIVE_DEBUG_DRAW_TILE_COLLISION] = {TEXT("draw_tile_collision"), debug_collision_parameters, 1, 4, TYPE_VOID},
     [NATIVE_DEBUG_DRAW_ENTITIES] = {TEXT("draw_entities"), debug_entities_parameters, 1, 3, TYPE_VOID},
+    [NATIVE_DEBUG_DRAW_PERFORMANCE] = {TEXT("draw_performance"), debug_performance_parameters, 0, 1, TYPE_VOID},
 };
 
 static const NativeLibrary libraries[] = {
@@ -2537,6 +2548,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_BINARY_CREATE, NATIVE_BINARY_CHECKED, NATIVE_BINARY_LOAD_CHECKED},
         {NATIVE_RESOURCE_VALID, NATIVE_RESOURCE_PRELOAD, NATIVE_RESOURCE_TAKE_PRELOADED},
         {NATIVE_RESOURCE_VALID, NATIVE_RESOURCE_WATCH, NATIVE_RESOURCE_UNWATCH},
+        {NATIVE_DEBUG_DRAW_CAMERA, NATIVE_DEBUG_DRAW_PERFORMANCE, NATIVE_DEBUG_DRAW_PERFORMANCE},
         {NATIVE_NET_SERVER, NATIVE_NET_PEERS, NATIVE_NET_PEERS},
         {NATIVE_XPACK_MOUNT, NATIVE_XPACK_INSPECT, NATIVE_XPACK_MOUNTED},
 #ifdef BLIT_ENABLE_LOCALE

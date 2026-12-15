@@ -492,8 +492,11 @@ static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiNode **result
     return failure;
 }
 
-static void scroll_to_node(const UiNode *node)
+void ui_reveal_focus(const UiNode *node)
 {
+    if (!node || node->bounds.width <= 0 || node->bounds.height <= 0) {
+        return;
+    }
     Rect area = node->bounds;
     for (UiNode *parent = node->parent; parent; parent = parent->parent) {
         if (parent->kind == UI_SCROLL || parent->kind == UI_LISTVIEW) {
@@ -597,7 +600,7 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
         UiNode *next = next_focus(root, focused, input.previous || input.up || input.left);
         failure = ui_change_focus(interaction, next, resolve, context, notices);
         if (!failure && next) {
-            scroll_to_node(next);
+            ui_reveal_focus(next);
             *consumed = true;
         }
         return failure;

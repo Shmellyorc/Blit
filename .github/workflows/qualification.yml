@@ -353,6 +353,10 @@ jobs:
           python -B tests/game_package.py "$sdk/bin/blit"
           python -B tests/xpack.py "$sdk/bin/blit"
           python -B tests/language_server.py "$sdk/bin/blitls"
+          python -B tests/input_trace.py "$sdk/bin/blit"
+          python -B tests/crash_report.py "$sdk/bin/blit"
+          cc -std=c17 -dynamiclib -Isrc tests/steam_bridge.c -o "$RUNNER_TEMP/blit-steam-fixture.dylib"
+          python -B tests/steam_bridge.py "$sdk/bin/blit" "$RUNNER_TEMP/blit-steam-fixture.dylib"
           options=()
           if [[ "$BLIT_GRAPHICS_AVAILABLE" != true ]]; then
             options+=(--headless)

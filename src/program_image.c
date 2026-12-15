@@ -610,10 +610,17 @@ static bool instruction_image(ImageCodec *codec, Function *fn, size_t length)
             return fail(codec, "instruction or native identifier is unavailable in this compiled image version");
         }
         if (codec->version_3 && instruction->op == OP_NATIVE) {
-            if (instruction->b == NATIVE_WINDOW_CREATE) {
-                instruction->b = NATIVE_V3_WINDOW_CREATE;
-            } else if (instruction->b == NATIVE_WINDOW_SET_VIEWPORT) {
-                instruction->b = NATIVE_V3_WINDOW_SET_VIEWPORT;
+            static const struct { NativeId previous, current; } native_aliases[] = {
+                {NATIVE_WINDOW_CREATE, NATIVE_V3_WINDOW_CREATE},
+                {NATIVE_WINDOW_SET_VIEWPORT, NATIVE_V3_WINDOW_SET_VIEWPORT},
+                {NATIVE_UI_LABEL, NATIVE_V3_UI_LABEL},
+                {NATIVE_UI_SET_TEXT, NATIVE_V3_UI_SET_TEXT},
+            };
+            for (size_t alias = 0; alias < sizeof native_aliases / sizeof *native_aliases; ++alias) {
+                if (instruction->b == native_aliases[alias].previous) {
+                    instruction->b = native_aliases[alias].current;
+                    break;
+                }
             }
         }
     }

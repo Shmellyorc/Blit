@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 
+from publish_support import executable
 
 blit, fixture = (Path(name).resolve() for name in sys.argv[1:3])
 env = {**os.environ, "SDL_VIDEODRIVER": "blit_headless"}
@@ -46,7 +47,8 @@ with tempfile.TemporaryDirectory(prefix="blit-steam-") as temporary:
     entry.write_text((Path(__file__).parent / "scripts" / "steam_bridge.bl").read_text(encoding="utf-8"), encoding="utf-8")
     tested = run(blit, entry, cwd=game, settings=configured)
     assert tested.stdout == "Steam bridge integration verified\n" and not tested.stderr, tested
-    package = Path(run(blit, "build", "--backend", "vm", cwd=game).stdout.strip())
-    entry.unlink()
-    tested = run(package, cwd=package.parent, settings=configured)
-    assert tested.stdout == "Steam bridge integration verified\n" and not tested.stderr, tested
+    if "--no-package" not in sys.argv:
+        package = Path(run(blit, "build", "--backend", "vm", cwd=game).stdout.strip())
+        entry.unlink()
+        tested = run(executable(package), cwd=package.parent, settings=configured)
+        assert tested.stdout == "Steam bridge integration verified\n" and not tested.stderr, tested

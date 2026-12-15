@@ -8,8 +8,11 @@ import subprocess
 import sys
 import tempfile
 
+from publish_support import executable
 
-blit, emit, player = (Path(argument).resolve() for argument in sys.argv[1:4])
+
+tools = [Path(argument).resolve() for argument in sys.argv[1:] if argument != "--no-package"]
+blit = tools[0]
 env = {**os.environ, "SDL_VIDEODRIVER": "blit_headless"}
 magic = b"BLITINPT\x01\0\0\0"
 frame = struct.Struct("<QHBBdddddd")
@@ -67,13 +70,20 @@ with tempfile.TemporaryDirectory(prefix="blit-input-trace-") as temporary:
     report = json.loads(run(blit, "test", "--json", "--replay-input", trace, test).stdout)
     assert report["passed"] == 1 and report["failed"] == 0, report
 
-    image = project / "main.blc"
-    run(emit, entry, image)
-    assert run(player, "--virtual-time", "--replay-input", trace, "--bytecode", image).stdout == expected
-    (project / "publish.json").write_text('{"name":"Input trace","id":"org.blit.input-trace","version":"1.0.0"}')
-    game = Path(run(blit, "build", "--backend", "vm", entry).stdout.strip())
-    entry.unlink()
-    assert run(game, "--blit-replay-input", trace).stdout == expected
+    if len(tools) >= 3:
+        image = project / "main.blc"
+        emit, player = tools[1:3]
+        run(emit, entry, image)
+        assert run(player, "--virtual-time", "--replay-input", trace, "--bytecode", image).stdout == expected
+    if len(tools) == 4:
+        report = project / "profile.json"
+        assert run(tools[3], "--virtual-time", "--replay-input", trace, "--output", report, entry).stdout == expected
+        assert json.loads(report.read_text())["complete"]
+    if "--no-package" not in sys.argv:
+        (project / "publish.json").write_text('{"name":"Input trace","id":"org.blit.input-trace","version":"1.0.0"}')
+        game = executable(run(blit, "build", "--backend", "vm", entry).stdout.strip())
+        entry.unlink()
+        assert run(game, "--blit-replay-input", trace).stdout == expected
 
     entry.write_text("import input\nimport time\ninput.poll()\nawait time.wait(0.025)\ninput.poll()\n")
     recorded = project / "recorded.inp"

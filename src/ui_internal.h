@@ -23,6 +23,8 @@ struct UiNode {
     size_t paint_capacity;
     Text name;
     Text text;
+    TextColorRun *text_colors;
+    size_t text_color_count;
     Text composition;
     Font *font;
 #ifdef BLIT_ENABLE_LOCALE

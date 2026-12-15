@@ -191,7 +191,7 @@ const char *crash_report_begin(const char *path)
     return NULL;
 }
 
-void crash_report_context(const Source *source, Span span, Text function, Text operation)
+void crash_report_context(const Source *source, Text logical_path, Span span, Text function, Text operation)
 {
     if (source == last_source && span.start == last_span.start &&
         text_equal(function, last_function) && text_equal(operation, last_operation)) {
@@ -204,7 +204,7 @@ void crash_report_context(const Source *source, Span span, Text function, Text o
     SourcePosition position = source_position(source, span.start);
     WireOutput out = {0};
     wire_raw(&out, "{\"file\":");
-    wire_cstr(&out, source->path);
+    wire_string(&out, logical_path.length ? logical_path : text_from_cstr(source->path));
     wire_raw(&out, ",\"function\":");
     wire_string(&out, function);
     wire_raw(&out, ",\"line\":");

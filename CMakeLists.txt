@@ -651,18 +651,23 @@ if(BUILD_TESTING)
         find_package(Python3 QUIET COMPONENTS Interpreter)
     endif()
     if(Python3_Interpreter_FOUND)
+        set(blit_package_test_option)
+        if(NOT BLIT_RUNTIME_TARGET)
+            set(blit_package_test_option --no-package)
+        endif()
         add_library(blit_steam_fixture SHARED tests/steam_bridge.c)
         target_include_directories(blit_steam_fixture PRIVATE src)
         blit_c17(blit_steam_fixture)
         add_test(NAME steam.bridge COMMAND ${Python3_EXECUTABLE} -B
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/steam_bridge.py" $<TARGET_FILE:blit> $<TARGET_FILE:blit_steam_fixture>)
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/steam_bridge.py" $<TARGET_FILE:blit> $<TARGET_FILE:blit_steam_fixture>
+            ${blit_package_test_option})
         set_tests_properties(steam.bridge PROPERTIES TIMEOUT 35)
         add_test(NAME asset_reload COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/asset_reload.py" $<TARGET_FILE:blit>)
         set_tests_properties(asset_reload PROPERTIES TIMEOUT 35)
         add_test(NAME input.trace COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/input_trace.py" $<TARGET_FILE:blit>
-            $<TARGET_FILE:blit_image_emit> $<TARGET_FILE:blit-player>)
+            $<TARGET_FILE:blit_image_emit> $<TARGET_FILE:blit-player> $<TARGET_FILE:blitprof> ${blit_package_test_option})
         set_tests_properties(input.trace PROPERTIES TIMEOUT 35)
         add_test(NAME diagnostics COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostics.py" $<TARGET_FILE:blit>)
@@ -677,7 +682,7 @@ if(BUILD_TESTING)
         add_test(NAME debugger COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/debugger.py" $<TARGET_FILE:blitdbg>)
         add_test(NAME crash_report COMMAND ${Python3_EXECUTABLE} -B
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/crash_report.py" $<TARGET_FILE:blit>)
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/crash_report.py" $<TARGET_FILE:blit> ${blit_package_test_option})
         set_tests_properties(debugger crash_report PROPERTIES TIMEOUT 25)
         add_test(NAME profiler.cpu COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/profiler.py" $<TARGET_FILE:blitprof> cpu "${CMAKE_CURRENT_SOURCE_DIR}")

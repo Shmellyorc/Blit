@@ -679,6 +679,7 @@ when the game exits successfully.
 
 Use `blit --virtual-time --replay-input session.inp main.bl` or
 `blit test --replay-input session.inp input.test.bl` to replay a trace.
+Use `blitprof --replay-input session.inp main.bl` to profile the same input.
 Automatic virtual frames use recorded durations. In manual or headless
 tests, each `input.poll()` advances one recorded input frame and your test
 controls time. The existing keyboard and mouse queries, binding rules, UI
@@ -1449,6 +1450,7 @@ world coordinates and respects draw clipping and blend state.
 | `debug.draw_navigation(grid, cell_size, position, projection, lines, blocked, weighted)` | Shows grid lines, blocked cells, and non-default weights. Cell size is a positive `vec2`. Position is the world position of grid coordinate zero, with the grid's stored origin applied relative to it. Projection defaults to `tilemap.projection.ORTHOGONAL`. Supply transparent colors to hide line or fill layers. |
 | `debug.draw_tile_collision(map, position, layer, color)` | Outlines the per-cell shapes used by tilemap collision queries, including flips, layer offsets, and map projection. Omit layer for all layers or specify a zero-based index or name. Position defaults to the origin. |
 | `debug.draw_entities(entities, position, color)` | Draws entity position markers and bounds from records returned by `tilemap.entities`. Position adds a world-space offset. |
+| `debug.draw_performance(position = vec2(8, 8))` | Draws FPS, frame time, accumulated draw calls and tracked managed memory in screen coordinates on the active target. Enable with `runtime.measure()`. With measurement disabled, it does no layout, snapshot or drawing work. |
 | `physics.debug_draw(world, color, contacts, bounds)` | Draws physics collision shapes. Optional flags add contact and bounding-box overlays. |
 
 ## Resource inspection
@@ -1553,11 +1555,11 @@ Omit children for an empty node. Supply columns to grids and anchor to anchor co
 
 | Function | Behavior |
 | --- | --- |
-| `ui.label(text, size, name = "", font) -> ui_node` | Creates a shaped text label. Omit font and size to use the applicable theme or inherit from an ancestor. The default font is 16 pixels. |
+| `ui.label(text, size, name = "", font) -> ui_node` | Creates a shaped label from a string or the same color runs accepted by `draw.text`. Omit font and size to use the applicable theme or inherit from an ancestor. The default font is 16 pixels. |
 | `ui.add(parent, child)`, `ui.reparent(parent, child)`, `ui.detach(parent, child)` | Attach an owned child, move a child within or between UI trees, or return ownership of an immediate child. Detach a child from an ordinary array or dictionary before attaching it to a UI node. |
 | `ui.find(node, name)`, `ui.parent(node)`, `ui.child(node, index)` | Return borrowed nodes or nil. Find searches the subtree in insertion order, including the starting node. Child indices are zero-based. |
 | `ui.child_count(node)`, `ui.name(node)`, `ui.text(node)` | Read child count, name or text. |
-| `ui.set_text(node, text)`, `ui.set_font(node, font)` | Replace a text control's contents or retain a font for this subtree. Pass nil to inherit a font again. |
+| `ui.set_text(node, text)`, `ui.set_font(node, font)` | Replace a text control's contents or retain a font for this subtree. Labels accept color runs. Other text controls accept strings. Pass nil to inherit a font again. |
 | `ui.style(node, size, minimum, offset, padding, margin, horizontal : ui.align, vertical : ui.align, spacing, visible, enabled, clip, columns, anchor, layer, font_size)` | Changes supplied values only. Use `ui.align.START`, `CENTER`, `END` or `STRETCH` on either axis. Use `-1` on either size axis for automatic sizing, and font size zero to inherit. An explicit size takes precedence over stretch. |
 | `ui.layout(root, position = vec2(0, 0), size = vec2(-1, -1)) -> rect` | Measures and arranges the tree. Supply available size per axis or let the root use its natural or explicit size. Can run without a display. |
 | `ui.bounds(node)`, `ui.position(node)`, `ui.scroll_offset(node)`, `ui.set_scroll(node, offset)` | Read the last laid-out bounds in root coordinates or the position relative to the parent. Scroll offsets are in pixels and are clamped to the content during layout. |
@@ -1567,6 +1569,12 @@ Padding and margin accept one number, a `vec2(horizontal, vertical)`, or
 layout. Each node can have up to 4,096 direct children and a tree may be
 64 nodes deep. Cycles raise an error. Release the owner with `free(root)`
 to release its subtree. Deep copies of UI owners are unsupported.
+
+For a styled label, pass an array of plain strings or dictionaries containing
+`text` and an optional `color`. Labels copy the runs, shape and wrap the
+combined string, and inherit theme color for plain runs. `ui.text(label)`
+returns the combined plain text. Setting text to a string or applying a
+localization replaces the spans.
 
 ### UI visuals and values
 
@@ -1639,7 +1647,7 @@ copies of collections retain the same theme resource through a separate handle.
 | Function | Behavior |
 | --- | --- |
 | `ui.update(root, position = vec2(0, 0), size) -> bool` | Lays out the tree, handles the current input batch, updates hover and focus, and emits signals. It returns true if the UI consumed input. Supply the same position and size to update and draw. |
-| `ui.focus(node = nil)`, `ui.focused() -> ui_node` | Focus an enabled, visible control, clear focus with nil, or read a borrow of the currently focused control. Invisible and disabled ancestors exclude their descendants. |
+| `ui.focus(node = nil)`, `ui.focused() -> ui_node` | Focus an enabled, visible control, clear focus with nil, or read a borrow of the currently focused control. Invisible and disabled ancestors exclude their descendants. Focusing a laid-out control scrolls it into view. |
 | `ui.activate(node)` | Activates a visible, enabled button, custom node, checkbox or option button. |
 
 Call `ui.update` once per input poll, ordinarily in `update(delta)` before

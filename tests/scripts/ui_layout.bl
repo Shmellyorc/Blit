@@ -111,6 +111,30 @@ ui.layout(wrapper)
 assert(ui.bounds(wrapper) == before)
 free(wrapper)
 
+runs : array[any] = [{text := "caf", color := #ff0000}, "é", {text := " שלום", color := #11cc33}]
+styled := ui.label(runs, size = 20)
+free(runs)
+plain := ui.label("café שלום", size = 20)
+ui.typography(styled, wrap = 75)
+ui.typography(plain, wrap = 75)
+assert(ui.layout(styled) == ui.layout(plain))
+assert(ui.text(styled) == "café שלום")
+invalid_text : array[any] = [{text := "missing style", color := 7}]
+try
+    ui.set_text(styled, invalid_text)
+    assert(false)
+catch message
+    assert(message == "text run color requires a color value")
+end
+assert(ui.text(styled) == "café שלום")
+free(invalid_text)
+replacement : array[any] = ["A", {text := "B", color := #4040ff}]
+ui.set_text(styled, replacement)
+assert(ui.text(styled) == "AB")
+free(replacement)
+free(styled)
+free(plain)
+
 stack := ui.stack()
 fresh := ui.panel(name = "fresh", size = vec2(12, 8))
 ui.add(stack, fresh)

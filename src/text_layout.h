@@ -3,6 +3,12 @@
 
 #include "font.h"
 
+typedef struct {
+    uint32_t start;
+    uint32_t color;
+    bool inherited;
+} TextColorRun;
+
 typedef enum { TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, TEXT_ALIGN_RIGHT, TEXT_ALIGN_COUNT } TextAlign;
 typedef enum { TEXT_DIRECTION_AUTO, TEXT_DIRECTION_LTR, TEXT_DIRECTION_RTL, TEXT_DIRECTION_COUNT } TextDirection;
 

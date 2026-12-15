@@ -851,6 +851,28 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
         choices = client.query("textDocument/completion", choose(source_uri, enums, line, prefix, True))
         assert {item["label"] for item in choices} == expected, choices
 
+    services = ('import rpc\nimport net\nimport steam\nimport xpack\nimport resource\nimport debug\nimport ui\n'
+                'fn query(peer : net_peer) -> any\n'
+                '    return await rpc.call(peer, "score", timeout = 2)\nend\n'
+                'metadata := xpack.inspect("levels.xpack")\n'
+                'label := ui.label([{text := "score", color := #123456}])\n')
+    assert replace(services, version + 110) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, services, 8, "timeout ="))
+    assert "timeout : float" in hints["signatures"][0]["label"], hints
+    hover = client.query("textDocument/hover", choose(source_uri, services, 10, "inspect"))
+    assert "fn inspect(path : string, key : array = optional) -> dict" == hover["contents"]["value"], hover
+    hover = client.query("textDocument/hover", choose(source_uri, services, 11, "label("))
+    assert "text : any" in hover["contents"]["value"], hover
+    for shift, (snippet, expected) in enumerate((
+            ("rpc.broad", {"broadcast"}),
+            ("steam.lobby_", {"lobby_create", "lobby_find", "lobby_join", "lobby_leave", "lobby_members", "lobby_get", "lobby_set"}),
+            ("resource.wa", {"watch"}),
+            ("debug.draw_perf", {"draw_performance"})), start=111):
+        unfinished = services + snippet + "\n"
+        replace(unfinished, version + shift)
+        choices = client.query("textDocument/completion", choose(source_uri, unfinished, 12, snippet, True))
+        assert {item["label"] for item in choices} == expected, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

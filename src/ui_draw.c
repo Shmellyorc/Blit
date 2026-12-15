@@ -182,7 +182,10 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
             failure = draw_selection(draw, node, origin, accent);
         }
         if (!failure) {
-            failure = text_draw_layout(draw->graphics, &node->glyphs, origin, text);
+            failure = node->text_color_count ?
+                text_draw_styled(draw->graphics, &node->glyphs, origin, theme->colors[UI_TEXT_COLOR],
+                                 node->text_colors, node->text_color_count, tint, UINT64_MAX, 0, false) :
+                text_draw_layout(draw->graphics, &node->glyphs, origin, text);
         }
         if (!failure && editing) {
             failure = draw_edit_marker(draw, node, origin, accent, text);

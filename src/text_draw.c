@@ -1,5 +1,6 @@
 #include "text_draw.h"
 #include "font_internal.h"
+#include "game_value.h"
 
 const char *text_draw_glyph(Graphics *graphics, const TextGlyph *placement, double size,
                             Vec2 origin, uint32_t color, double stroke, bool sdf)
@@ -27,4 +28,41 @@ const char *text_draw_layout(Graphics *graphics, const TextLayout *layout, Vec2 
         }
     }
     return failure;
+}
+
+static uint32_t span_color(const TextColorRun *runs, size_t count, uint32_t cluster, uint32_t fallback)
+{
+    size_t first = 0, end = count;
+    while (first < end) {
+        size_t middle = first + (end - first) / 2;
+        if (runs[middle].start <= cluster) {
+            first = middle + 1;
+        } else {
+            end = middle;
+        }
+    }
+    return first && !runs[first - 1].inherited ? runs[first - 1].color : fallback;
+}
+
+const char *text_draw_styled(Graphics *graphics, const TextLayout *layout, Vec2 origin, uint32_t color,
+                            const TextColorRun *runs, size_t count, uint32_t tint, uint64_t visible, double stroke, bool sdf)
+{
+    if (!(color & 255u) && !count) {
+        return NULL;
+    }
+    for (size_t i = 0; i < layout->count; ++i) {
+        const TextGlyph *glyph = layout->glyphs + i;
+        if (glyph->through > visible) {
+            continue;
+        }
+        uint32_t paint = span_color(runs, count, glyph->cluster, color);
+        if (tint != UINT32_MAX) {
+            paint = color_multiply(tint, paint);
+        }
+        const char *failure = text_draw_glyph(graphics, glyph, layout->size, origin, paint, stroke, sdf);
+        if (failure) {
+            return failure;
+        }
+    }
+    return NULL;
 }
