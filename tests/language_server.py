@@ -711,6 +711,27 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 4, "tilemap.world_", True))
     assert {"world_level", "world_levels", "world_neighbors"} <= {item["label"] for item in choices}, choices
 
+    rooms = ('import tilemap\nworld := tilemap.load_world("rooms.world")\n'
+             'stream := tilemap.room_stream(world)\n'
+             'room := tilemap.load_room(stream, level = "entry")\n'
+             'room.data.enemies = []\ntilemap.draw(room.map)\nprint(room.index)\n')
+    assert replace(rooms, version + 88) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, rooms, 3, "level ="))
+    assert "stream : room_stream" in hints["signatures"][0]["label"], hints
+    for line, word, expected in ((4, "data", "data : dict"), (5, "map)", "map : tilemap"), (6, "index", "index : int")):
+        hover = client.query("textDocument/hover", choose(source_uri, rooms, line, word))
+        assert hover["contents"]["value"] == expected, hover
+    invalid = rooms + "room.map = room.map\n"
+    [diagnostic] = replace(invalid, version + 89)
+    assert diagnostic["code"] == "BL2002" and diagnostic["message"] == "tile room properties are read-only", diagnostic
+    invalid = rooms.replace("print(room.index)", "print(room.width)")
+    [diagnostic] = replace(invalid, version + 90)
+    assert diagnostic["code"] == "BL2002" and diagnostic["message"] == "unknown tile room property", diagnostic
+    unfinished = rooms + "room.\n"
+    replace(unfinished, version + 91)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 7, "room.", True))
+    assert {item["label"] for item in choices} == {"data", "index", "map"}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

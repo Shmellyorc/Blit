@@ -1,0 +1,171 @@
+import audio
+import camera
+import fs
+import image
+import json
+import pathfinding
+import physics
+import tile_import_assets
+import tilemap
+import ui
+
+fn occupied(space : physics_world) -> bool
+    hits := physics.overlap_rect(rect(24.75, 34.75, 0.5, 0.5), space)
+    present := count(hits) > 0
+    free(hits)
+    return present
+end
+
+tile_import_assets.write()
+world := tilemap.load_world("maps/game.ldtk")
+stream : room_stream = tilemap.room_stream(world, automatic = false)
+snapshot : array[tile_room] = tilemap.loaded_rooms(stream)
+assert(count(snapshot) == 0 and tilemap.loaded_room(stream) == nil)
+free(snapshot)
+
+player := { position := vec2(4, 5), health := 100 }
+lens := camera.create(player.position)
+hud := ui.label("100")
+globals := { score := 12 }
+space := physics.world(automatic = false)
+audio.start(offline = true)
+audio.bus_create("Music")
+audio.bus_create("Ambience", parent = "Music")
+
+arena : tile_room = tilemap.load_room(stream, "Arena")
+assert(arena.index == 1 and arena == tilemap.load_room(stream, "test-arena"))
+map : tilemap = arena.map
+assert(tilemap.world_position(map) == vec2(-320, 96))
+rules := [{ layer := "Terrain [IntGrid]", blocked_values := [7] }]
+arena.data.navigation = tilemap.build_navigation(map, rules)
+free(rules)
+arena.data.collision = tilemap.build_collision(map, "Terrain [IntGrid]", space, position = vec2(20, 30))
+arena.data.background = tilemap.background_image(map)
+arena.data.actors = tilemap.entities(map, "Actors")
+arena.data.visitors = []
+add(arena.data.visitors, player, adopt = false)
+assert(arena.data.visitors[0] == player)
+assert(occupied(space) and image.size(arena.data.background) == vec2(4, 4))
+
+other_stream := tilemap.room_stream(world)
+second := tilemap.load_room(other_stream, "Arena")
+assert(second != arena and second.map != arena.map and count(second.data) == 0)
+free(other_stream)
+assert(tilemap.loaded_room(stream, 1) == arena)
+
+adjacent : array[tile_room] = tilemap.load_adjacent(stream, "Arena")
+assert(count(adjacent) == 1 and adjacent[0].index == 0 and adjacent[0] == tilemap.load_room(stream))
+snapshot = tilemap.loaded_rooms(stream)
+assert(count(snapshot) == 2 and snapshot[0] == arena and snapshot[1] == adjacent[0])
+free(adjacent)
+assert(tilemap.loaded_room(stream) == snapshot[1])
+
+try
+    free(map)
+    assert(false)
+catch message
+    assert(message == "cannot free a borrowed collection reference")
+end
+actor := remove(arena.data.actors, 0)
+remaining := arena.data.actors[0]
+grid : path_grid = arena.data.navigation
+art : image = arena.data.background
+data := arena.data
+for key, value in data then
+    try
+        tilemap.unload_room(stream, "Arena")
+        assert(false)
+    catch message
+        assert(message == "cannot free a collection with an active iterator")
+    end
+    assert(tilemap.loaded_room(stream, "Arena") == arena and occupied(space))
+    break
+end
+assert(tilemap.unload_room(stream, "test-arena"))
+assert(not tilemap.unload_room(stream, 1) and tilemap.loaded_room(stream, "Arena") == nil)
+assert(not occupied(space) and actor.fields.Health == 80)
+try
+    print(tilemap.size(map))
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+try
+    print(pathfinding.size(grid))
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+try
+    print(image.size(art))
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+try
+    print(remaining.fields)
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+try
+    print(count(data))
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+fresh := tilemap.load_room(stream, "Arena")
+assert(fresh.index == 1 and count(fresh.data) == 0)
+try
+    print(snapshot[0].index)
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+free(snapshot)
+free(world)
+snapshot = tilemap.loaded_rooms(stream)
+assert(count(snapshot) == 2 and snapshot[1] == fresh and tilemap.layer_count(fresh.map) == 5)
+free(snapshot)
+free(stream)
+assert(player.health == 100 and globals.score == 12 and camera.position(lens) == player.position)
+assert(ui.text(hud) == "100" and audio.bus_parent("Ambience") == "Music")
+free(space)
+free(actor)
+free(globals)
+free(hud)
+free(lens)
+free(player)
+audio.bus_remove("Ambience")
+audio.bus_remove("Music")
+
+manifest := { type := "world", maps := [
+    { fileName := "background.tmj", x := 0, y := 0, width := 32, height := 16 },
+    { fileName := "tiled.tmj", x := -16, y := 0, width := 16, height := 12 },
+    { fileName := "room-4-3.tmj", x := 0, y := -12, width := 16, height := 12 },
+    { fileName := "retry.tmj", x := 32, y := 0, width := 16, height := 12 }
+] }
+fs.write_text("maps/streaming.world", json.encode(manifest))
+free(manifest)
+fs.write_text("maps/retry.tmj", "[]")
+world = tilemap.load_world("maps/streaming.world")
+stream = tilemap.room_stream(world, unscaled = true)
+west := tilemap.load_room(stream, "tiled")
+west.data.marker = 9
+try
+    failed := tilemap.load_adjacent(stream, "background")
+    free(failed)
+    assert(false)
+catch message
+    assert(message == "tilemap.load_adjacent: tilemap file needs a JSON object at its root")
+end
+assert(tilemap.loaded_room(stream, 2) == nil and tilemap.loaded_room(stream, 3) == nil)
+assert(tilemap.loaded_room(stream, "tiled.tmj") == west and west.data.marker == 9)
+fs.copy("maps/room-3-2.tmj", "maps/retry.tmj")
+adjacent = tilemap.load_adjacent(stream)
+assert(count(adjacent) == 3 and adjacent[0] == west and adjacent[1].index == 2 and adjacent[2].index == 3)
+assert(tilemap.loaded_room(stream) == nil and tilemap.world_position(adjacent[2].map) == vec2(32, 0))
+free(adjacent)
+free(stream)
+free(world)
+print("tile_rooms verified")

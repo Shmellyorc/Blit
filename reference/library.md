@@ -1112,6 +1112,54 @@ tilemap.draw(map, position = tilemap.world_position(map), background = true)
 free(map)
 ```
 
+### Room streaming
+
+Create a stream to keep a selected set of rooms loaded. The stream borrows
+its world catalog and owns each loaded room. Keep the catalog open while
+selecting rooms. Multiple streams can share one catalog and maintain
+independent sets of rooms.
+
+| Function | Result |
+| --- | --- |
+| `tilemap.room_stream(world, automatic = true, unscaled = false) -> room_stream` | Creates an empty stream. Its time options apply to every map it loads. |
+| `tilemap.load_room(stream, level = 0) -> tile_room` | Loads one level and returns a borrowed room. Repeated calls for the same level return the same room and its current state. |
+| `tilemap.loaded_room(stream, level = 0) -> any` | Returns a borrowed room if it is loaded, or `nil`. |
+| `tilemap.loaded_rooms(stream) -> array[tile_room]` | Returns an owned snapshot of borrowed rooms in load order. Free the snapshot when finished. |
+| `tilemap.load_adjacent(stream, level = 0) -> array[tile_room]` | Loads distinct, resolved neighbors in link order and returns an owned snapshot of borrowed rooms. The source level can remain unloaded. If any neighbor fails to load, the previously loaded set is preserved. |
+| `tilemap.unload_room(stream, level = 0) -> bool` | Frees one room and returns whether it was loaded. An active iterator over owned room data prevents unloading until iteration ends. |
+
+A room has read-only properties `map` (its tilemap), `data` (its mutable
+dictionary), and `index` (its zero-based catalog index). Store owned
+entities, collision, navigation grids, images, and other room resources in
+`data`. Unloading the room frees the dictionary, its owned contents, and
+the map. References into the released room, including entries in earlier
+snapshots, become stale. Freeing the stream unloads its remaining rooms.
+
+Keep persistent players, cameras, HUDs, global data, and audio under
+separate ownership. Use `remove` to transfer a selected entity or other
+owned value out of room data before unloading. When a room needs a
+reference to persistent state, use `add(array, value, adopt = false)` to
+store a borrowed value in a room-owned array. Games decide when to load rooms,
+initialize their data, and move from one room to another.
+
+```blit
+import tilemap
+
+world := tilemap.load_world("maps/game.ldtk")
+stream := tilemap.room_stream(world)
+room := tilemap.load_room(stream, "Arena")
+room.data.entities = tilemap.entities(room.map, "Actors")
+neighbors := tilemap.load_adjacent(stream, room.index)
+free(neighbors)
+
+companion := remove(room.data.entities, 0)
+tilemap.unload_room(stream, room.index)
+print(companion.identifier)
+free(companion)
+free(stream)
+free(world)
+```
+
 ## Pathfinding
 
 `import pathfinding`

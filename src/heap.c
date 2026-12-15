@@ -79,6 +79,8 @@ struct ManagedObject {
         Tilemap *tilemap;
         TileCollision *tile_collision;
         TileWorld *tile_world;
+        RoomStreamSource room_source;
+        size_t room_index;
         PathGrid *path_grid;
         ParticleEmitter *particles;
         UiNode *ui;
@@ -125,6 +127,8 @@ const char *heap_status_message(HeapStatus status)
     case HEAP_UNCOPYABLE_TILEMAP: return "cannot deep copy a collection that owns a tilemap";
     case HEAP_UNCOPYABLE_TILE_COLLISION: return "cannot deep copy a collection that owns tile collision";
     case HEAP_UNCOPYABLE_TILE_WORLD: return "cannot deep copy a collection that owns a tile world";
+    case HEAP_UNCOPYABLE_ROOM_STREAM: return "cannot deep copy a collection that owns a room stream";
+    case HEAP_UNCOPYABLE_TILE_ROOM: return "cannot deep copy a collection that owns a tile room";
     case HEAP_UNCOPYABLE_PATH_GRID: return "cannot deep copy a collection that owns a path grid";
     case HEAP_UNCOPYABLE_PARTICLE_EMITTER: return "cannot deep copy a collection that owns a particle emitter";
     case HEAP_UNCOPYABLE_UI: return "cannot deep copy a collection that owns a UI node";
@@ -1774,23 +1778,79 @@ HeapStatus heap_array_set(Heap *heap, Value value, size_t index, Value element)
     return replace_entry(heap, object, index, cast, true);
 }
 
-HeapStatus heap_make_tile_collision(Heap *heap, TileCollision *collision, Value bodies, uint64_t frame,
-                                    AllocationSite site, Value *result)
+static HeapStatus create_owner(Heap *heap, ManagedObject object, const Value *children, size_t count,
+                               uint64_t frame, AllocationSite site, Value *result)
 {
-    Entry *entry = malloc(sizeof *entry);
-    if (!entry) {
+    Entry *entries = malloc(count * sizeof *entries);
+    if (!entries) {
         return HEAP_NO_MEMORY;
     }
-    HeapStatus status = create_object(heap, (ManagedObject){.kind = VALUE_TILE_COLLISION, .tile_collision = collision,
-        .array = {.data = entry, .capacity = 1, .element = TYPE_ARRAY}}, frame, site, result);
+    object.array = (Array){.data = entries, .capacity = count, .element = TYPE_ANY};
+    HeapStatus status = create_object(heap, object, frame, site, result);
     if (status != HEAP_OK) {
-        free(entry);
+        free(entries);
         return status;
     }
     ManagedObject *owner = &heap->objects[result->as.object.handle.index];
-    *entry = make_entry(heap, owner, bodies, true);
-    owner->array.count = 1;
+    for (size_t i = 0; i < count; ++i) {
+        entries[i] = make_entry(heap, owner, children[i], true);
+    }
+    owner->array.count = count;
     return HEAP_OK;
+}
+
+HeapStatus heap_make_room_stream(Heap *heap, RoomStreamSource source, Value rooms, uint64_t frame,
+                                 AllocationSite site, Value *result)
+{
+    return create_owner(heap, (ManagedObject){.kind = VALUE_ROOM_STREAM, .room_source = source},
+                        &rooms, 1, frame, site, result);
+}
+
+HeapStatus heap_get_room_stream(Heap *heap, Value value, RoomStreamSource *source, Value *rooms)
+{
+    ManagedObject *object;
+    HeapStatus status = resolve_managed(heap, value, &object);
+    if (status != HEAP_OK) {
+        return status;
+    }
+    if (object->kind != VALUE_ROOM_STREAM) {
+        return HEAP_ELEMENT_TYPE;
+    }
+    *source = object->room_source;
+    *rooms = ((const Entry *)object->array.data)[0].value;
+    return HEAP_OK;
+}
+
+HeapStatus heap_make_tile_room(Heap *heap, size_t index, Value map, Value data, uint64_t frame,
+                                AllocationSite site, Value *result)
+{
+    const Value children[] = {map, data};
+    return create_owner(heap, (ManagedObject){.kind = VALUE_TILE_ROOM, .room_index = index},
+                        children, sizeof children / sizeof *children, frame, site, result);
+}
+
+HeapStatus heap_get_tile_room(Heap *heap, Value value, size_t *index, Value *map, Value *data)
+{
+    ManagedObject *object;
+    HeapStatus status = resolve_managed(heap, value, &object);
+    if (status != HEAP_OK) {
+        return status;
+    }
+    if (object->kind != VALUE_TILE_ROOM) {
+        return HEAP_ELEMENT_TYPE;
+    }
+    const Entry *entries = object->array.data;
+    *index = object->room_index;
+    *map = entries[0].value;
+    *data = entries[1].value;
+    return HEAP_OK;
+}
+
+HeapStatus heap_make_tile_collision(Heap *heap, TileCollision *collision, Value bodies, uint64_t frame,
+                                    AllocationSite site, Value *result)
+{
+    return create_owner(heap, (ManagedObject){.kind = VALUE_TILE_COLLISION, .tile_collision = collision},
+                        &bodies, 1, frame, site, result);
 }
 
 HeapStatus heap_get_tile_collision(Heap *heap, Value value, TileCollision **result, Value *bodies)
@@ -2486,6 +2546,12 @@ static HeapStatus clone_storage(Heap *heap, ObjectHandle handle, uint64_t frame,
     }
     if (source->kind == VALUE_TILE_WORLD) {
         return HEAP_UNCOPYABLE_TILE_WORLD;
+    }
+    if (source->kind == VALUE_ROOM_STREAM) {
+        return HEAP_UNCOPYABLE_ROOM_STREAM;
+    }
+    if (source->kind == VALUE_TILE_ROOM) {
+        return HEAP_UNCOPYABLE_TILE_ROOM;
     }
     if (source->kind == VALUE_PATH_GRID) {
         return HEAP_UNCOPYABLE_PATH_GRID;

@@ -186,6 +186,7 @@ static Type resolve_type(Program *program, const Module *module, Diagnostic *dia
                              key_kind == TYPE_PHYSICS_JOINT || key_kind == TYPE_SOUND || key_kind == TYPE_VOICE ||
                              key_kind == TYPE_ANIMATION || key_kind == TYPE_ANIMATOR || key_kind == TYPE_TWEEN ||
                              key_kind == TYPE_TILEMAP || key_kind == TYPE_TILE_COLLISION || key_kind == TYPE_TILE_WORLD ||
+                             key_kind == TYPE_ROOM_STREAM || key_kind == TYPE_TILE_ROOM ||
                              key_kind == TYPE_PATH_GRID || key_kind == TYPE_PARTICLE_EMITTER ||
                              key_kind == TYPE_UI_NODE || key_kind == TYPE_SCENE ||
                              key_kind == TYPE_NET_HOST || key_kind == TYPE_NET_PEER || key_kind == TYPE_SOCKET ||
@@ -752,6 +753,7 @@ static const char *native_member_error(Type base)
     case TYPE_VEC2: case TYPE_RECT: case TYPE_COLOR: return "unknown game value member";
     case TYPE_DATE: return "unknown date component";
     case TYPE_TIMER: return "unknown timer property";
+    case TYPE_TILE_ROOM: return "unknown tile room property";
     case TYPE_UI_NODE: return "unknown UI signal";
     case TYPE_SIGNAL: return "unknown signal method";
     case TYPE_RANDOM_GENERATOR: return "unknown random generator method";
@@ -1126,16 +1128,14 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst)
                              compile_expression(c, node->as.index.index, index);
     c->next_reg = mark;
     Type base = type_base(object.type);
-    if (!c->diag->code && base != TYPE_DICT && base != TYPE_ANY && base != TYPE_SIGNAL &&
-        base != TYPE_RANDOM_GENERATOR && base != TYPE_DATE && base != TYPE_TIMER && base != TYPE_UI_NODE &&
-        !game_value_type(base) &&
+    const char *unknown = native_member_error(base);
+    if (!c->diag->code && base != TYPE_DICT && base != TYPE_ANY && !unknown &&
         (member || (base != TYPE_STRING && base != TYPE_ARRAY))) {
         error(c, source->span, "BL2001", member ? "member access requires a dictionary" :
                                                 "indexing requires a collection or string");
         return expression_type(TYPE_INFER);
     }
-    Type key = base == TYPE_SIGNAL || base == TYPE_RANDOM_GENERATOR || base == TYPE_DATE || base == TYPE_TIMER || base == TYPE_UI_NODE ||
-               game_value_type(base) ? TYPE_STRING :
+    Type key = unknown ? TYPE_STRING :
                base == TYPE_DICT ? types_key(&c->program->types, object.type) :
                                    base == TYPE_ANY ? TYPE_ANY : TYPE_NUMBER;
     if (!require_type(c, index_span, key, position)) {
@@ -1144,8 +1144,7 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst)
     instruction(c, node->span, OP_INDEX, dst, dst, index);
     Type element = base == TYPE_ARRAY ? types_element(&c->program->types, object.type) :
         base == TYPE_DICT ? TYPE_ANY : base == TYPE_SIGNAL || base == TYPE_RANDOM_GENERATOR ? TYPE_FN : base;
-    const char *unknown = member ? native_member_error(base) : NULL;
-    if (unknown) {
+    if (member && unknown) {
         NativeMember field = find_native_member(base, node->as.member.name);
         element = field.type;
         if (!member_reference(c, node, object, element)) {
@@ -1157,7 +1156,7 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst)
         Expr result = expression_type(type_is_number(element) ? TYPE_NUMBER : element);
         result.call_result = field.call_result;
         return result;
-    } else if (game_value_type(base) || base == TYPE_TIMER) {
+    } else if (game_value_type(base) || base == TYPE_TIMER || base == TYPE_TILE_ROOM) {
         element = TYPE_ANY;
     } else if (base == TYPE_DATE) {
         element = TYPE_NUMBER;
@@ -1607,8 +1606,12 @@ static bool compile_index_assignment(Compiler *c, const Node *node)
         bool member = link->kind == AST_MEMBER;
         Span key_span = member ? link->as.member.name_span : link->as.index.index->span;
         receiver_type = type_base(object.type);
+        if (receiver_type == TYPE_TILE_ROOM && i + 1 == count) {
+            return error(c, key_span, "BL2002", "tile room properties are read-only");
+        }
         if (receiver_type != TYPE_ANY && receiver_type != TYPE_DICT &&
-            (member || receiver_type != TYPE_ARRAY) && !game_value_type(receiver_type)) {
+            receiver_type != TYPE_TILE_ROOM && (member || receiver_type != TYPE_ARRAY) &&
+            !game_value_type(receiver_type)) {
             return error(c, path_receiver(link)->span, "BL2001",
                          "assignment requires a collection or game value");
         }
@@ -1628,7 +1631,7 @@ static bool compile_index_assignment(Compiler *c, const Node *node)
             key = (uint32_t)offset;
             element = shape->fields[offset].type;
         } else {
-            Type key_type = game_value_type(receiver_type) ? TYPE_STRING :
+            Type key_type = game_value_type(receiver_type) || receiver_type == TYPE_TILE_ROOM ? TYPE_STRING :
                 receiver_type == TYPE_DICT ? types_key(&c->program->types, object.type) :
                 receiver_type == TYPE_ARRAY ? TYPE_NUMBER : TYPE_ANY;
             key = reg(c, key_span);
@@ -1646,6 +1649,15 @@ static bool compile_index_assignment(Compiler *c, const Node *node)
                 }
                 if (!member_reference(c, link, object, element)) {
                     return false;
+                }
+            }
+            if (member && receiver_type == TYPE_TILE_ROOM) {
+                element = find_native_member(receiver_type, link->as.member.name).type;
+                if (!member_reference(c, link, object, element)) {
+                    return false;
+                }
+                if (element == TYPE_INFER) {
+                    return error(c, key_span, "BL2002", "%s", native_member_error(receiver_type));
                 }
             }
         }

@@ -838,6 +838,26 @@ static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, Va
         value_retain(*result);
         return true;
     }
+    if (value.kind == VALUE_TILE_ROOM) {
+        size_t number;
+        Value map, data;
+        if (!check_heap(vm, frame, span, heap_get_tile_room(&vm->heap, value, &number, &map, &data))) {
+            return false;
+        }
+        if (value_type(index) == TYPE_STRING) {
+            const Value members[] = {
+                [TILE_ROOM_MAP] = map, [TILE_ROOM_DATA] = data, [TILE_ROOM_INDEX] = value_integer((int64_t)number),
+            };
+            Text name = value_string_text(index);
+            for (size_t i = 0; i < sizeof members / sizeof *members; ++i) {
+                if (text_equal(name, native_member_at(TYPE_TILE_ROOM, i).name)) {
+                    *result = members[i];
+                    return true;
+                }
+            }
+        }
+        return runtime_error(vm, frame, "unknown tile room property");
+    }
     if (value.kind == VALUE_SIGNAL) {
         if (!heap_signal(&vm->heap, value.as.object.handle)) {
             return runtime_error(vm, frame, "signal was destroyed");
@@ -6312,6 +6332,176 @@ static bool native_tile_world(Vm *vm, const Frame *frame, NativeId operation, co
     return ok;
 }
 
+static bool tilemap_add_room(Vm *vm, const Frame *frame, NativeId operation, TileImport *io,
+                             const TileWorld *world, RoomStreamSource source, Value rooms, size_t index, Value *result)
+{
+    Tilemap *loaded;
+    const char *failure = tile_world_load_level(io, world, index, source.automatic, source.unscaled, &loaded);
+    Value map;
+    if (!tilemap_failure(vm, frame, operation, failure) || !own_tilemap(vm, frame, loaded, &map)) {
+        return false;
+    }
+    Value data;
+    HeapStatus status = heap_make_dict(io->heap, TYPE_ANY, TYPE_ANY, false, io->frame, io->site, &data);
+    if (status != HEAP_OK) {
+        heap_free(io->heap, map);
+        return check_heap(vm, frame, io->site.span, status);
+    }
+    Value room;
+    status = heap_make_tile_room(io->heap, index, map, data, io->frame, io->site, &room);
+    if (status != HEAP_OK) {
+        heap_free(io->heap, data);
+        heap_free(io->heap, map);
+        return check_heap(vm, frame, io->site.span, status);
+    }
+    status = heap_dict_insert(io->heap, rooms, value_integer((int64_t)index), room, TYPE_ANY, true);
+    if (status != HEAP_OK) {
+        heap_free(io->heap, room);
+        return check_heap(vm, frame, io->site.span, status);
+    }
+    *result = heap_borrow(room);
+    return true;
+}
+
+static HeapStatus tilemap_remove_room(TileImport *io, Value rooms, Value key)
+{
+    Value nil = {.kind = VALUE_NIL};
+    // Replacing the entry checks for active iterators before destroying the room.
+    HeapStatus status = heap_dict_set(io->heap, rooms, key, nil, TYPE_ANY);
+    return status == HEAP_OK ? heap_dict_remove(io->heap, rooms, key, io->frame, &nil) : status;
+}
+
+static bool tilemap_loaded_rooms(Vm *vm, const Frame *frame, TileImport *io, Value rooms, Value *result)
+{
+    size_t count = 0;
+    HeapStatus status = heap_count(io->heap, rooms, &count);
+    if (status == HEAP_OK) {
+        status = heap_make_array(io->heap, TYPE_TILE_ROOM, 0, io->frame, io->site, result);
+    }
+    if (status != HEAP_OK) {
+        return check_heap(vm, frame, io->site.span, status);
+    }
+    status = heap_array_reserve(io->heap, *result, count);
+    for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+        HeapEntry entry;
+        status = heap_entry(io->heap, rooms, i, &entry);
+        if (status == HEAP_OK) {
+            status = heap_array_add(io->heap, *result, entry.value, false);
+        }
+    }
+    if (status != HEAP_OK) {
+        heap_free(io->heap, *result);
+    }
+    return check_heap(vm, frame, io->site.span, status);
+}
+
+static bool tilemap_load_adjacent(Vm *vm, const Frame *frame, TileImport *io, const TileWorld *world,
+                                  RoomStreamSource source, Value rooms, size_t index, Value *result)
+{
+    NativeId operation = NATIVE_TILEMAP_LOAD_ADJACENT;
+    TileWorldLink *links;
+    size_t count;
+    if (!tilemap_failure(vm, frame, operation, tile_world_neighbors(world, index, &links, &count))) {
+        return false;
+    }
+    enum { UNSEEN, RESIDENT, ADDED };
+    size_t total;
+    tile_world_levels(world, &total);
+    unsigned char *seen = count ? calloc(total, sizeof *seen) : NULL;
+    HeapStatus status = count && !seen ? HEAP_NO_MEMORY :
+        heap_make_array(io->heap, TYPE_TILE_ROOM, 0, io->frame, io->site, result);
+    if (status != HEAP_OK) {
+        free(seen);
+        free(links);
+        return check_heap(vm, frame, io->site.span, status);
+    }
+    bool ok = check_heap(vm, frame, io->site.span, heap_array_reserve(io->heap, *result, count));
+    for (size_t i = 0; ok && i < count; ++i) {
+        size_t next = links[i].index;
+        if (next == SIZE_MAX || next == index || seen[next] != UNSEEN) {
+            continue;
+        }
+        Value room;
+        ok = check_heap(vm, frame, io->site.span, heap_dict_get(io->heap, rooms, value_integer((int64_t)next), &room));
+        if (ok && room.kind == VALUE_NIL) {
+            ok = tilemap_add_room(vm, frame, operation, io, world, source, rooms, next, &room);
+            if (ok) {
+                seen[next] = ADDED;
+            }
+        } else if (ok) {
+            seen[next] = RESIDENT;
+        }
+        if (ok) {
+            ok = check_heap(vm, frame, io->site.span, heap_array_add(io->heap, *result, room, false));
+        }
+    }
+    if (!ok) {
+        heap_free(io->heap, *result);
+        for (size_t i = count; i > 0; --i) {
+            size_t next = links[i - 1].index;
+            if (next != SIZE_MAX && seen[next] == ADDED) {
+                tilemap_remove_room(io, rooms, value_integer((int64_t)next));
+                seen[next] = RESIDENT;
+            }
+        }
+    }
+    free(seen);
+    free(links);
+    return ok;
+}
+
+static bool native_tile_room(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    TileImport io = {.heap = &vm->heap, .vfs = &vm->vfs, .images = &vm->images, .frame = frame->id,
+                     .site = {&frame->fn->module->source, span}};
+    RoomStreamSource source;
+    Value rooms;
+    TileWorld *world;
+    if (operation == NATIVE_TILEMAP_ROOM_STREAM) {
+        if (!check_heap(vm, frame, span, heap_get_tile_world(io.heap, args[0].value, &world))) {
+            return false;
+        }
+        source = (RoomStreamSource){args[0].value.as.object.handle,
+            !args[1].bound || args[1].value.as.boolean, args[2].bound && args[2].value.as.boolean};
+        HeapStatus status = heap_make_dict(io.heap, TYPE_INT, TYPE_ANY, true, io.frame, io.site, &rooms);
+        if (status == HEAP_OK) {
+            status = heap_make_room_stream(io.heap, source, rooms, io.frame, io.site, result);
+            if (status != HEAP_OK) {
+                heap_free(io.heap, rooms);
+            }
+        }
+        return check_heap(vm, frame, span, status);
+    }
+    if (!check_heap(vm, frame, span, heap_get_room_stream(io.heap, args[0].value, &source, &rooms))) {
+        return false;
+    }
+    if (operation == NATIVE_TILEMAP_LOADED_ROOMS) {
+        return tilemap_loaded_rooms(vm, frame, &io, rooms, result);
+    }
+    Value catalog = {VALUE_TILE_WORLD, {.object.handle = source.world}};
+    Value selector = args[1].bound ? args[1].value : value_integer(0);
+    size_t index;
+    if (!check_heap(vm, frame, span, heap_get_tile_world(io.heap, catalog, &world)) ||
+        !tilemap_failure(vm, frame, operation, tile_world_select(world, selector, &index))) {
+        return false;
+    }
+    if (operation == NATIVE_TILEMAP_LOAD_ADJACENT) {
+        return tilemap_load_adjacent(vm, frame, &io, world, source, rooms, index, result);
+    }
+    Value key = value_integer((int64_t)index);
+    if (!check_heap(vm, frame, span, heap_dict_get(io.heap, rooms, key, result))) {
+        return false;
+    }
+    bool resident = result->kind != VALUE_NIL;
+    if (operation == NATIVE_TILEMAP_UNLOAD_ROOM) {
+        *result = (Value){VALUE_BOOL, {.boolean = resident}};
+        return !resident || check_heap(vm, frame, span, tilemap_remove_room(&io, rooms, key));
+    }
+    return resident || operation == NATIVE_TILEMAP_LOADED_ROOM ||
+        tilemap_add_room(vm, frame, operation, &io, world, source, rooms, index, result);
+}
+
 static const char *tilemap_factory_error(const Vm *vm, Value factory)
 {
     if (factory.kind != VALUE_FN && factory.kind != VALUE_CLOSURE) {
@@ -6375,6 +6565,9 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
 {
     if (operation >= NATIVE_TILEMAP_LOAD_WORLD && operation <= NATIVE_TILEMAP_LOAD_LEVEL) {
         return native_tile_world(vm, frame, operation, args, result);
+    }
+    if (operation >= NATIVE_TILEMAP_ROOM_STREAM && operation <= NATIVE_TILEMAP_UNLOAD_ROOM) {
+        return native_tile_room(vm, frame, operation, args, result);
     }
     if (operation == NATIVE_TILEMAP_REGISTER_ENTITY) {
         return tilemap_register_entity(vm, frame, args);
@@ -9019,7 +9212,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
         return native_tween(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_LOAD_LEVEL) {
+    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_UNLOAD_ROOM) {
         return native_tilemap(vm, frame, id, args, result);
     }
     if (id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_ORIGIN) {

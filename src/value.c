@@ -149,6 +149,8 @@ Type value_type(Value value)
     case VALUE_TILEMAP: return TYPE_TILEMAP;
     case VALUE_TILE_COLLISION: return TYPE_TILE_COLLISION;
     case VALUE_TILE_WORLD: return TYPE_TILE_WORLD;
+    case VALUE_ROOM_STREAM: return TYPE_ROOM_STREAM;
+    case VALUE_TILE_ROOM: return TYPE_TILE_ROOM;
     case VALUE_PATH_GRID: return TYPE_PATH_GRID;
     case VALUE_PARTICLE_EMITTER: return TYPE_PARTICLE_EMITTER;
     case VALUE_UI_NODE: return TYPE_UI_NODE;
@@ -177,7 +179,8 @@ bool value_is_managed(Value value)
            value.kind == VALUE_PHYSICS_WORLD || value.kind == VALUE_PHYSICS_BODY || value.kind == VALUE_PHYSICS_JOINT ||
            value.kind == VALUE_SOUND || value.kind == VALUE_ANIMATION || value.kind == VALUE_ANIMATOR ||
            value.kind == VALUE_TWEEN || value.kind == VALUE_TILEMAP || value.kind == VALUE_TILE_COLLISION ||
-           value.kind == VALUE_TILE_WORLD || value.kind == VALUE_PATH_GRID ||
+           value.kind == VALUE_TILE_WORLD || value.kind == VALUE_ROOM_STREAM || value.kind == VALUE_TILE_ROOM ||
+           value.kind == VALUE_PATH_GRID ||
            value.kind == VALUE_PARTICLE_EMITTER || value.kind == VALUE_UI_NODE || value.kind == VALUE_NET_HOST ||
            value.kind == VALUE_SOCKET || value.kind == VALUE_HTTP_REQUEST || value.kind == VALUE_WEBSOCKET;
 }
@@ -480,6 +483,7 @@ bool value_equal(Value left, Value right)
     case VALUE_SOUND: case VALUE_VOICE: case VALUE_ANIMATION: case VALUE_ANIMATOR: case VALUE_TWEEN: case VALUE_TILEMAP:
     case VALUE_PATH_GRID: case VALUE_PARTICLE_EMITTER: case VALUE_UI_NODE: case VALUE_NET_HOST: case VALUE_SOCKET:
     case VALUE_HTTP_REQUEST: case VALUE_WEBSOCKET: case VALUE_TILE_COLLISION: case VALUE_TILE_WORLD:
+    case VALUE_ROOM_STREAM: case VALUE_TILE_ROOM:
         return object_handle_equal(left.as.object.handle, right.as.object.handle);
     case VALUE_SIGNAL_METHOD:
         return left.as.signal_method.method == right.as.signal_method.method &&
@@ -686,6 +690,8 @@ Text value_format(Value value, char buffer[VALUE_FORMAT_CAPACITY])
     case VALUE_TILEMAP: return text_from_cstr("<tilemap>");
     case VALUE_TILE_COLLISION: return text_from_cstr("<tile_collision>");
     case VALUE_TILE_WORLD: return text_from_cstr("<tile_world>");
+    case VALUE_ROOM_STREAM: return text_from_cstr("<room_stream>");
+    case VALUE_TILE_ROOM: return text_from_cstr("<tile_room>");
     case VALUE_PATH_GRID: return text_from_cstr("<path_grid>");
     case VALUE_PARTICLE_EMITTER: return text_from_cstr("<particle_emitter>");
     case VALUE_UI_NODE: return text_from_cstr("<ui_node>");

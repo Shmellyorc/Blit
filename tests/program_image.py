@@ -101,6 +101,21 @@ scene.clear()
         played = command(PLAYER, "--virtual-time", "--bytecode", local)
         assert played.stdout == expected.stdout and not played.stderr, played
 
+    room_sources = temporary / "room-source"
+    room_sources.mkdir()
+    room_entry = room_sources / "tile_rooms.bl"
+    shutil.copyfile(PROJECT / "tests/scripts/tile_rooms.bl", room_entry)
+    shutil.copyfile(PROJECT / "tests/modules/tile_import_assets.bl", room_sources / "tile_import_assets.bl")
+    room_player = temporary / "room-player"
+    shutil.copytree(PROJECT / "tests/fixtures/tilemaps", room_player / "maps")
+    (room_player / "maps/art").mkdir()
+    room_image = room_player / "rooms.blc"
+    command(EMITTER, "--debug", room_entry, room_image)
+    shutil.rmtree(room_sources)
+    assert not list(room_player.rglob("*.bl"))
+    played = command(PLAYER, "--bytecode", room_image)
+    assert played.stdout == b"tile_rooms verified\n" and not played.stderr, played
+
     corrupt = assetless / "bad.blc"
     legacy = bytearray(raw)
     struct.pack_into("<I", legacy, 8, 1)

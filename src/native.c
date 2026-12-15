@@ -961,6 +961,14 @@ static const ParameterInfo tilemap_load_level_parameters[] = {
     GAME_PARAMETER("world", TYPE_TILE_WORLD), GAME_PARAMETER("level", TYPE_ANY),
     GAME_PARAMETER("automatic", TYPE_BOOL), GAME_PARAMETER("unscaled", TYPE_BOOL),
 };
+static const ParameterInfo tilemap_room_stream_parameters[] = {
+    GAME_PARAMETER("world", TYPE_TILE_WORLD), GAME_PARAMETER("automatic", TYPE_BOOL),
+    GAME_PARAMETER("unscaled", TYPE_BOOL),
+};
+static const ParameterInfo tilemap_stream_parameters[] = {GAME_PARAMETER("stream", TYPE_ROOM_STREAM)};
+static const ParameterInfo tilemap_room_parameters[] = {
+    GAME_PARAMETER("stream", TYPE_ROOM_STREAM), GAME_PARAMETER("level", TYPE_ANY),
+};
 static const ParameterInfo tilemap_animate_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("tile", TYPE_INT), GAME_PARAMETER("frames", TYPE_ARRAY),
     GAME_PARAMETER("durations", TYPE_ARRAY),
@@ -1761,6 +1769,12 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_WORLD_LEVEL] = {TEXT("world_level"), tilemap_world_level_parameters, 1, 2, TYPE_DICT},
     [NATIVE_TILEMAP_WORLD_NEIGHBORS] = {TEXT("world_neighbors"), tilemap_world_level_parameters, 1, 2, TYPE_ARRAY},
     [NATIVE_TILEMAP_LOAD_LEVEL] = {TEXT("load_level"), tilemap_load_level_parameters, 1, 4, TYPE_TILEMAP},
+    [NATIVE_TILEMAP_ROOM_STREAM] = {TEXT("room_stream"), tilemap_room_stream_parameters, 1, 3, TYPE_ROOM_STREAM},
+    [NATIVE_TILEMAP_LOAD_ROOM] = {TEXT("load_room"), tilemap_room_parameters, 1, 2, TYPE_TILE_ROOM},
+    [NATIVE_TILEMAP_LOADED_ROOM] = {TEXT("loaded_room"), tilemap_room_parameters, 1, 2, TYPE_ANY},
+    [NATIVE_TILEMAP_LOADED_ROOMS] = {TEXT("loaded_rooms"), tilemap_stream_parameters, 1, 1, TYPE_ARRAY},
+    [NATIVE_TILEMAP_LOAD_ADJACENT] = {TEXT("load_adjacent"), tilemap_room_parameters, 1, 2, TYPE_ARRAY},
+    [NATIVE_TILEMAP_UNLOAD_ROOM] = {TEXT("unload_room"), tilemap_room_parameters, 1, 2, TYPE_BOOL},
     [NATIVE_TILEMAP_INSTANTIATE] = {TEXT("instantiate"), tilemap_instantiate_parameters, 2, 2, TYPE_ANY},
     [NATIVE_PATHFINDING_GRID] = {TEXT("grid"), path_grid_create_parameters, 2, 4, TYPE_PATH_GRID},
     [NATIVE_PATHFINDING_SIZE] = {TEXT("size"), path_grid_parameters, 1, 1, TYPE_VEC2},
@@ -2341,6 +2355,12 @@ static const Text signal_methods[] = {
     [SIGNAL_CONNECT] = TEXT("connect"), [SIGNAL_DISCONNECT] = TEXT("disconnect"), [SIGNAL_EMIT] = TEXT("emit"),
 };
 
+static const NativeMember tile_room_members[] = {
+    [TILE_ROOM_MAP] = {.name = TEXT("map"), .type = TYPE_TILEMAP},
+    [TILE_ROOM_DATA] = {.name = TEXT("data"), .type = TYPE_DICT},
+    [TILE_ROOM_INDEX] = {.name = TEXT("index"), .type = TYPE_INT},
+};
+
 Type native_timer_member(Text name, TimerMember *result)
 {
     for (size_t i = 0; i < sizeof timer_members / sizeof *timer_members; ++i) {
@@ -2369,6 +2389,9 @@ NativeMember native_member_at(Type type, size_t index)
     case TYPE_DATE: return (NativeMember){.name = date_component_name(index), .type = TYPE_NUMBER};
     case TYPE_TIMER:
         return index < sizeof timer_members / sizeof *timer_members ? timer_members[index] : (NativeMember){0};
+    case TYPE_TILE_ROOM:
+        return index < sizeof tile_room_members / sizeof *tile_room_members ? tile_room_members[index] :
+               (NativeMember){0};
     case TYPE_UI_NODE: return (NativeMember){.name = ui_event_name(index), .type = TYPE_SIGNAL};
     case TYPE_SIGNAL:
         return index < sizeof signal_methods / sizeof *signal_methods ?
