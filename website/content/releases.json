@@ -1,1 +1,59 @@
-[]
+[
+  {
+    "tag_name": "v0.2.0",
+    "published_at": "2026-12-15T17:59:30Z",
+    "prerelease": false,
+    "html_url": "https://github.com/Shmellyorc/Blit/releases/tag/v0.2.0",
+    "body": "Blit 0.2.0 is the first stable SDK. It includes the compiler, player, language server, formatter, debugger, profiler, a publishing runtime and editor integrations for building 2D games.\n\n## Installation\n\n- Choose Windows or Linux x64 or ARM64, or macOS Universal for Intel and Apple Silicon. Use the SDK for the machine running the tools.\n- Download INSTALL.md and SHA256SUMS below. Verify the archive, extract the entire sdk directory, add sdk/bin to PATH and run `blit --help`. Create a project with `blit new Hello`.\n- Install blit-vscode.vsix in VS Code or VSCodium. Vim and Neovim support is included in the SDK.\n- Read the [manual](https://blit-lang.com/docs/0.2.0/), [standard library](https://blit-lang.com/stdlib/0.2.0/) and [migration guide](https://blit-lang.com/docs/0.2.0/migration/).\n\n## Added\n\n- Write game loops or use lifecycle callbacks. Use typed defaults, named arguments, switch statements, closures, scene coroutines and explicit module exports.\n- Draw sprites, build tilemaps, animate characters and combine masks, canvases and Mode 7. Use Box2D, audio buses, gamepad actions and text shaping in the same project.\n- Query a spatial index, preload images and sounds, watch loose assets for changes and replay keyboard, pointer and text input.\n- Save object graphs, validate binary data, inspect expansion packs and publish with named profiles and feature tags.\n- Exchange messages and requests over ENet. An optional Steamworks bridge supports lobbies, achievements and other platform services.\n- Inspect scripts with the debugger, profile frames and capture crash reports with source locations.\n\n## Improved\n\n- Blit chooses execution automatically. Supported Linux systems can use MIR at runtime or compile eligible functions through generated C when publishing. The VM handles remaining code.\n- Collection operations support typed and packed values, stable sorting and fallback lookups. ICU provides Unicode casing and folding even with localization disabled.\n- Save compression is optional and only used when it reduces file size. Packaging reuses matching chunks within each build.\n- Rich labels reuse text shaping and color spans. Keyboard focus can reveal controls in scrolling views.\n\n## Fixed\n\n- Removing a scene unwinds its suspended coroutines and releases signal connections associated with that scene.\n- Imported functions with lifecycle names now use ordinary module signatures. Entry scripts still receive callback checks.\n- Reloaded images and audio preserve active slices, independent handles and playing voices.\n- Grid and tilemap traversal now resolve simultaneous contacts in a consistent order.\n\n## Changed\n\n- Developers moving from 0.1.0 sources should rename identifiers called `switch` or `case`. Several string options now use typed enums. Window requests return success flags and monitor selection uses display IDs.\n- New builds write compiled image format 4. The player can still read format 3. The installed migration reference mentions format 3 as the output format in error. Use matching tools and players when rebuilding games and expansion packs.\n- New saves use BLITSAVE v2. The reader still accepts v1. Older players cannot read the new images or saves.\n\n## Removed\n\n- Legacy string spellings for options such as window scaling and image encoding have been replaced by enum values. Use `window.scale.PIXEL_PERFECT` and `image.format.PNG`.\n- Zero-based monitor indices are no longer valid display selectors. Obtain an ID from `monitor.list()` or `monitor.primary()`.\n\n## Known issues\n\n- The packages have no publisher signature or Apple notarization. Linux packages were tested on Ubuntu 24.04.\n- Both Mac architectures passed Universal package replay. Intel Metal rendering could not be tested. Graphics tests used virtual Metal on Apple Silicon, software Direct3D 12 on Windows and software Vulkan on Linux. Linux x64 also passed on a Radeon RX 6600.\n- On Linux, Vulkan device discovery can produce small leak reports with Mesa. The driver and loader cause remains unresolved. See [SDL issue 16968](https://github.com/libsdl-org/SDL/issues/16968).\n- The optional Steamworks bridge requires a separate SDK and app configuration. Intermittent startup crashes were observed with the Steam client. Title-specific writes, overlay rendering and Steam Input hardware remain unverified.\n- File watching uses timestamps and sizes. Same-size edits that preserve timestamps can be missed. Input replay excludes gamepad hotplug and IME composition.\n",
+    "assets": [
+      {
+        "name": "blit-linux-arm64-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.2.0/blit-linux-arm64-sdk.tar.gz",
+        "size": 193359905,
+        "digest": "sha256:338949769c6a89bea9a90c6cd8f84f03a351cdef4183659f78a44cf2d92bc731"
+      },
+      {
+        "name": "blit-linux-x64-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.2.0/blit-linux-x64-sdk.tar.gz",
+        "size": 193924038,
+        "digest": "sha256:b1ff2d3f0faa91a0be57c2aa9d9cb40efc71a72d3e00e85be52a72ff14a202d6"
+      },
+      {
+        "name": "blit-macos-universal-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.2.0/blit-macos-universal-sdk.tar.gz",
+        "size": 306416438,
+        "digest": "sha256:96697cfe8c1fa363423873a80ed39555cd216a4d295d293165532de100a0c031"
+      },
+      {
+        "name": "blit-vscode.vsix",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.2.0/blit-vscode.vsix",
+        "size": 481472,
+        "digest": "sha256:43ab6a17c499b2ca7ca9a2660dc07b9f6b3e61e12e479636a9948ed477f2fd58"
+      },
+      {
+        "name": "blit-windows-arm64-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.2.0/blit-windows-arm64-sdk.tar.gz",
+        "size": 218041469,
+        "digest": "sha256:0439c689a5438553fd8f4dd294b3d2b1f7098e99c2042b1c3ca23a954e5798c9"
+      },
+      {
+        "name": "blit-windows-x64-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.2.0/blit-windows-x64-sdk.tar.gz",
+        "size": 219582947,
+        "digest": "sha256:82897feb059b10994e55f40ef95f16f9d9f4b8d157896ed8592f5ad29eb8e0c6"
+      },
+      {
+        "name": "INSTALL.md",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.2.0/INSTALL.md",
+        "size": 2317,
+        "digest": "sha256:e6cbcd7e1ce9717692bab5d4cceb4920c2656bbd50a3882c80f04648bd58f932"
+      },
+      {
+        "name": "SHA256SUMS",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.2.0/SHA256SUMS",
+        "size": 634,
+        "digest": "sha256:60b51c08b1fcab8a69da01c99137dd07691437ca445950de0ea59d55e97ac5d4"
+      }
+    ]
+  }
+]
