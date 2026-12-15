@@ -859,6 +859,12 @@ static const ParameterInfo animation_frame_parameters[] = {
 static const ParameterInfo animation_update_parameters[] = {
     GAME_PARAMETER("instance", TYPE_ANIMATOR), GAME_PARAMETER("seconds", TYPE_FLOAT),
 };
+static const ParameterInfo animation_clip_parameters[] = {
+    GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("clip", TYPE_STRING),
+};
+static const ParameterInfo animation_progress_parameters[] = {
+    GAME_PARAMETER("instance", TYPE_ANIMATOR), GAME_PARAMETER("progress", TYPE_FLOAT),
+};
 static const ParameterInfo tween_property_parameters[] = {
     GAME_PARAMETER("target", TYPE_ANY), GAME_PARAMETER("key", TYPE_ANY), GAME_PARAMETER("to", TYPE_ANY),
     GAME_PARAMETER("seconds", TYPE_FLOAT), GAME_PARAMETER("ease", TYPE_EASING_CURVE), GAME_PARAMETER("automatic", TYPE_BOOL),
@@ -1730,7 +1736,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_INPUT_TEXT_EDITING] = {TEXT("text_editing"), NULL, 0, 0, TYPE_DICT},
     [NATIVE_INPUT_TOUCHES] = {TEXT("touches"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_INPUT_TOUCH_CHANGES] = {TEXT("touch_changes"), NULL, 0, 0, TYPE_ARRAY},
-    [NATIVE_ANIMATION_CREATE] = {TEXT("create"), animation_create_parameters, 3, 3, TYPE_ANIMATION},
+    [NATIVE_ANIMATION_CREATE] = {TEXT("create"), animation_create_parameters, 1, 3, TYPE_ANIMATION},
     [NATIVE_ANIMATION_ADD] = {TEXT("add"), animation_add_parameters, 3, 7, TYPE_VOID},
     [NATIVE_ANIMATION_INSTANCE] = {TEXT("instance"), animation_instance_parameters, 1, 3, TYPE_ANIMATOR},
     [NATIVE_ANIMATION_PLAY] = {TEXT("play"), animation_play_parameters, 2, 5, TYPE_VOID},
@@ -1740,12 +1746,17 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_ANIMATION_SET_SPEED] = {TEXT("set_speed"), animation_speed_parameters, 2, 2, TYPE_VOID},
     [NATIVE_ANIMATION_SET_FRAME] = {TEXT("set_frame"), animation_frame_parameters, 2, 2, TYPE_VOID},
     [NATIVE_ANIMATION_FRAME] = {TEXT("frame"), animator_parameters, 1, 1, TYPE_INT},
-    [NATIVE_ANIMATION_CELL] = {TEXT("cell"), animator_parameters, 1, 1, TYPE_INT},
+    [NATIVE_ANIMATION_CELL] = {TEXT("cell"), animator_parameters, 1, 1, TYPE_ANY},
     [NATIVE_ANIMATION_IS_PLAYING] = {TEXT("is_playing"), animator_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_ANIMATION_IS_PAUSED] = {TEXT("is_paused"), animator_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_ANIMATION_UPDATE] = {TEXT("update"), animation_update_parameters, 2, 2, TYPE_VOID},
     [NATIVE_ANIMATION_EVENT] = {TEXT("event"), animator_parameters, 1, 1, TYPE_SIGNAL},
     [NATIVE_ANIMATION_FINISHED] = {TEXT("finished"), animator_parameters, 1, 1, TYPE_SIGNAL},
+    [NATIVE_ANIMATION_CURRENT_CLIP] = {TEXT("current_clip"), animator_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_ANIMATION_HAS_CLIP] = {TEXT("has_clip"), animation_clip_parameters, 2, 2, TYPE_BOOL},
+    [NATIVE_ANIMATION_CLIPS] = {TEXT("clips"), animation_clip_parameters, 1, 1, TYPE_ARRAY},
+    [NATIVE_ANIMATION_PROGRESS] = {TEXT("progress"), animator_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_ANIMATION_SET_PROGRESS] = {TEXT("set_progress"), animation_progress_parameters, 2, 2, TYPE_VOID},
     [NATIVE_TWEEN_PROPERTY] = {TEXT("property"), tween_property_parameters, 4, 7, TYPE_TWEEN},
     [NATIVE_TWEEN_CALLBACK] = {TEXT("callback"), tween_callback_parameters, 4, 7, TYPE_TWEEN},
     [NATIVE_TWEEN_WAIT] = {TEXT("wait"), tween_wait_parameters, 1, 3, TYPE_TWEEN},
@@ -2011,7 +2022,7 @@ static const NativeLibrary libraries[] = {
     {TEXT("physics"), NATIVE_PHYSICS_WORLD, NATIVE_PHYSICS_MOVE_AND_SLIDE},
     {TEXT("audio"), NATIVE_AUDIO_START, NATIVE_AUDIO_RENDER},
     {TEXT("input"), NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_TOUCH_CHANGES},
-    {TEXT("animation"), NATIVE_ANIMATION_CREATE, NATIVE_ANIMATION_FINISHED},
+    {TEXT("animation"), NATIVE_ANIMATION_CREATE, NATIVE_ANIMATION_SET_PROGRESS},
     {TEXT("tween"), NATIVE_TWEEN_PROPERTY, NATIVE_TWEEN_FINISHED},
     {TEXT("tilemap"), NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_INSTANTIATE},
     {TEXT("pathfinding"), NATIVE_PATHFINDING_GRID, NATIVE_PATHFINDING_REACHABLE},

@@ -130,4 +130,124 @@ assert(not animation.is_playing(scaled))
 free(scaled)
 free(unscaled)
 assert(last_tag == "last")
+
+sheet = image.create(8, 6, #3399ff)
+try
+    incomplete := animation.create(sheet, width = 2)
+    free(incomplete)
+    assert(false)
+catch message
+    assert(message == "animation.create: provide both animation cell dimensions")
+end
+regions := animation.create(sheet)
+empty := animation.instance(regions, automatic = false)
+assert(animation.current_clip(empty) == nil and animation.progress(empty) == nil)
+assert(not animation.has_clip(empty, "anything"))
+empty_names := animation.clips(regions)
+assert(count(empty_names) == 0)
+free(empty_names)
+try
+    animation.set_progress(empty, 0.5)
+    assert(false)
+catch message
+    assert(message == "animation.set_progress: animation instance has no selected clip")
+end
+rectangles := [rect(0, 0, 3, 5), rect(3, 0, 2, 2)]
+animation.add(regions, "rectangles", rectangles)
+free(rectangles)
+animation.play(empty, "rectangles")
+assert(animation.current_clip(empty) == "rectangles" and animation.cell(empty) == nil)
+free(regions)
+free(empty)
+
+definition = animation.create(sheet, 2, 2)
+free(sheet)
+mixed : array[any] = [rect(0, 0, 3, 5), 3, rect(3, 0, 2, 2)]
+times := [0.125, 0.25, 0.625]
+tags := ["first", "second", "third"]
+animation.add(definition, "irregular", mixed, durations = times, events = tags, loop = false)
+invalid_regions := [rect(0, 0, 1, 1), rect(7.5, 0, 2, 1)]
+try
+    animation.add(definition, "bad", invalid_regions)
+    assert(false)
+catch message
+    assert(message == "animation.add: clip frame rectangle must be integral and inside the sheet")
+end
+free(invalid_regions)
+assert(not animation.has_clip(definition, "bad") and not animation.has_clip(definition, ""))
+assert(animation.has_clip(definition, "irregular"))
+animation.add(definition, "again", mixed, durations = times)
+free(mixed)
+free(times)
+free(tags)
+names := animation.clips(definition)
+manual := animation.instance(definition, automatic = false)
+automatic := animation.instance(definition, unscaled = true)
+free(definition)
+assert(animation.has_clip(manual, "again") and animation.current_clip(manual) == "irregular")
+owned_names := animation.clips(manual)
+seek_events := 0
+seek_finishes := 0
+fn on_seek_event(tag : string, frame : int)
+    assert(count(tag) > 0 and frame >= 0)
+    seek_events += 1
+end
+fn on_seek_finish()
+    seek_finishes += 1
+end
+animation.event(manual).connect(on_seek_event)
+animation.finished(manual).connect(on_seek_finish)
+animation.play(manual, "irregular")
+assert(seek_events == 1 and animation.cell(manual) == nil and animation.progress(manual) == 0)
+animation.set_progress(manual, 0.125)
+assert(animation.frame(manual) == 1 and animation.cell(manual) == 3 and seek_events == 1)
+animation.set_speed(manual, 2)
+animation.set_progress(manual, 0.5)
+animation.update(manual, 0.125)
+assert(animation.progress(manual) == 0.75 and animation.frame(manual) == 2 and animation.cell(manual) == nil)
+animation.pause(manual)
+animation.set_progress(manual, 1)
+assert(animation.is_paused(manual) and animation.progress(manual) == 1 and seek_finishes == 0)
+animation.resume(manual)
+animation.update(manual, 0.001)
+assert(animation.progress(manual) == 1 and seek_events == 1 and seek_finishes == 1)
+assert(not animation.is_playing(manual))
+animation.stop(manual)
+assert(animation.progress(manual) == 0)
+
+animation.play(manual, "irregular", direction = animation.direction.REVERSE)
+assert(animation.frame(manual) == 2 and animation.progress(manual) == 0)
+animation.set_progress(manual, 0.625)
+assert(animation.frame(manual) == 1 and animation.progress(manual) == 0.625)
+try
+    animation.set_progress(manual, 1.25)
+    assert(false)
+catch message
+    assert(message == "animation.set_progress: animation progress must be in 0..1")
+end
+assert(animation.progress(manual) == 0.625)
+animation.play(manual, "again", direction = animation.direction.PING_PONG)
+animation.set_speed(manual, 1)
+animation.set_progress(manual, 0.875)
+assert(animation.frame(manual) == 1 and animation.current_clip(manual) == "again")
+animation.update(manual, 0.15625)
+assert(animation.progress(manual) == 0 and animation.frame(manual) == 0)
+animation.play(manual, "irregular", direction = animation.direction.PING_PONG)
+animation.set_progress(manual, 1)
+assert(animation.frame(manual) == 0 and animation.progress(manual) == 1)
+free(manual)
+
+animation.play(automatic, "irregular")
+animation.set_progress(automatic, 0.5)
+await time.wait(0.125, unscaled = true)
+assert(animation.progress(automatic) == 0.625 and animation.frame(automatic) == 2)
+automatic_done := animation.finished(automatic)
+animation.set_progress(automatic, 1)
+await automatic_done
+assert(animation.progress(automatic) == 1 and not animation.is_playing(automatic))
+free(automatic)
+assert(count(names) == 2 and names[0] == "irregular" and names[1] == "again")
+assert(count(owned_names) == 2 and owned_names[1] == "again")
+free(names)
+free(owned_names)
 print("animation timing and ownership verified")

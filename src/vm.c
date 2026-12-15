@@ -5263,8 +5263,11 @@ static bool read_animation_frame(Vm *vm, const Frame *frame, const Slot *args, s
     if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, args[2].value, index, &cell))) {
         return false;
     }
-    if (!value_as_integer(cell, &result->cell)) {
-        return animation_failure(vm, frame, NATIVE_ANIMATION_ADD, "frame array must contain sheet cell integers");
+    if (cell.kind == VALUE_RECT) {
+        result->irregular = true;
+        result->region = cell.as.rect;
+    } else if (!value_as_integer(cell, &result->cell)) {
+        return animation_failure(vm, frame, NATIVE_ANIMATION_ADD, "frames must be sheet cell integers or rectangles");
     }
     if (args[4].bound) {
         Value duration, coerced;
@@ -5346,7 +5349,15 @@ static bool native_animation_definition(Vm *vm, const Frame *frame, NativeId ope
         if (!check_heap(vm, frame, span, heap_get_image(&vm->heap, args[0].value, &sheet))) {
             return false;
         }
-        const char *failure = animation_create(sheet, args[1].value.as.integer, args[2].value.as.integer, &definition);
+        if (args[1].bound != args[2].bound) {
+            return animation_failure(vm, frame, operation, "provide both animation cell dimensions");
+        }
+        int64_t width = args[1].bound ? args[1].value.as.integer : 0;
+        int64_t height = args[2].bound ? args[2].value.as.integer : 0;
+        if (args[1].bound && (!width || !height)) {
+            return animation_failure(vm, frame, operation, "animation frame must fit inside the sheet");
+        }
+        const char *failure = animation_create(sheet, width, height, &definition);
         if (!animation_failure(vm, frame, operation, failure)) {
             return false;
         }
@@ -5375,10 +5386,61 @@ static bool native_animation_definition(Vm *vm, const Frame *frame, NativeId ope
     return check_heap(vm, frame, span, status);
 }
 
+static bool native_animation_clips(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    const AnimationDef *definition;
+    Value source = args[0].value;
+    if (source.kind == VALUE_ANIMATOR) {
+        Animator *player;
+        if (!check_heap(vm, frame, span, heap_get_animator(&vm->heap, source, &player))) {
+            return false;
+        }
+        definition = animation_definition(player);
+    } else if (source.kind == VALUE_ANIMATION) {
+        AnimationDef *owned;
+        if (!check_heap(vm, frame, span, heap_get_animation(&vm->heap, source, &owned))) {
+            return false;
+        }
+        definition = owned;
+    } else {
+        return animation_failure(vm, frame, operation, "expected an animation definition or playback instance");
+    }
+    if (operation == NATIVE_ANIMATION_HAS_CLIP) {
+        Text name = value_string_text(args[1].value);
+        size_t index;
+        *result = value_bool(name.length && animation_clip_index(definition, name, &index));
+        return true;
+    }
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_STRING, 0, frame->id, site, result);
+    if (status != HEAP_OK) {
+        return check_heap(vm, frame, span, status);
+    }
+    size_t count = animation_clip_count(definition);
+    status = heap_array_reserve(&vm->heap, *result, count);
+    for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+        Value item;
+        if (!owned_string(vm, frame, animation_clip_name(definition, i), &item)) {
+            heap_free(&vm->heap, *result);
+            return false;
+        }
+        status = heap_array_add(&vm->heap, *result, item, false);
+        value_release(item);
+    }
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, *result);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
 static bool native_animation(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     if (operation <= NATIVE_ANIMATION_INSTANCE) {
         return native_animation_definition(vm, frame, operation, args, result);
+    }
+    if (operation == NATIVE_ANIMATION_HAS_CLIP || operation == NATIVE_ANIMATION_CLIPS) {
+        return native_animation_clips(vm, frame, operation, args, result);
     }
     Span span = active_span(frame);
     Animator *player;
@@ -5416,12 +5478,27 @@ static bool native_animation(Vm *vm, const Frame *frame, NativeId operation, con
         failure = animation_speed(player, args[1].value.as.decimal, &vm->game_clock);
         break;
     case NATIVE_ANIMATION_SET_FRAME: failure = animation_set_frame(player, args[1].value.as.integer); break;
+    case NATIVE_ANIMATION_SET_PROGRESS: failure = animation_set_progress(player, args[1].value.as.decimal); break;
+    case NATIVE_ANIMATION_PROGRESS: {
+        double progress;
+        *result = animation_progress(player, &progress) ? (Value){VALUE_FLOAT, {.decimal = progress}} :
+                                                        (Value){.kind = VALUE_NIL};
+        break;
+    }
+    case NATIVE_ANIMATION_CURRENT_CLIP: {
+        Text name = animation_current_clip(player);
+        *result = (Value){.kind = VALUE_NIL};
+        if (name.length && !owned_string(vm, frame, name, result)) {
+            return false;
+        }
+        break;
+    }
     case NATIVE_ANIMATION_FRAME: case NATIVE_ANIMATION_CELL: {
         int64_t selected;
         if (!animation_frame(player, operation == NATIVE_ANIMATION_CELL, &selected)) {
             return animation_failure(vm, frame, operation, "animation instance has no selected clip");
         }
-        *result = value_integer(selected);
+        *result = selected >= 0 ? value_integer(selected) : (Value){.kind = VALUE_NIL};
         break;
     }
     case NATIVE_ANIMATION_IS_PLAYING: case NATIVE_ANIMATION_IS_PAUSED:
@@ -9380,7 +9457,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_INPUT_KEY_DOWN && id <= NATIVE_INPUT_TOUCH_CHANGES) {
         return native_input(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_ANIMATION_CREATE && id <= NATIVE_ANIMATION_FINISHED) {
+    if (id >= NATIVE_ANIMATION_CREATE && id <= NATIVE_ANIMATION_SET_PROGRESS) {
         return native_animation(vm, frame, id, args, result);
     }
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {

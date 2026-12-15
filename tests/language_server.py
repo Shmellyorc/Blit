@@ -755,6 +755,19 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 6, "pathfinding.set_", True))
     assert {item["label"] for item in choices} == {"set_weight", "set_weights"}, choices
 
+    clips = ('import animation\nimport image\nsheet := image.create(8, 8, #ffffff)\n'
+             'definition := animation.create(sheet)\nframes := [rect(1, 2, 3, 4)]\n'
+             'animation.add(definition, "idle", frames)\n'
+             'player := animation.instance(definition)\nanimation.set_progress(player, progress = 0.5)\n')
+    assert replace(clips, version + 96) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, clips, 7, "progress ="))
+    assert "instance : animator" in hints["signatures"][0]["label"], hints
+    assert "progress : float" in hints["signatures"][0]["label"], hints
+    unfinished = clips + "animation.current_\n"
+    replace(unfinished, version + 97)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 8, "animation.current_", True))
+    assert [item["label"] for item in choices] == ["current_clip"], choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

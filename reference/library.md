@@ -743,19 +743,31 @@ handle when finished with it. Existing instances retain their data.
 
 | Function | Behavior |
 | --- | --- |
-| `animation.create(sheet, width, height) -> animation` | Creates a definition for the given cell size in pixels. |
-| `animation.add(definition, clip, frames, fps = 12, durations, loop = true, events)` | Adds a named clip with 1 through 4,096 cell indices. Optional durations in seconds override FPS, and optional event strings or nil attach one entry per frame. Blit copies the arrays. |
+| `animation.create(sheet, width, height) -> animation` | Creates a definition with the given cell dimensions. Omit both dimensions to define frames with rectangles alone. |
+| `animation.add(definition, clip, frames, fps = 12, durations, loop = true, events)` | Adds a named clip with 1 through 4,096 frames. A frame can be a sheet cell index or an integral source rectangle. Durations in seconds override FPS. Optional event strings or nil attach one entry per frame. Blit copies the arrays. |
 | `animation.instance(definition, automatic = true, unscaled = false) -> animator` | Creates an owned playback instance. Automatic instances advance on the runtime clock. |
+| `animation.has_clip(source, clip)`, `animation.clips(source) -> array[string]` | Check an exact clip name or get an owned snapshot of clip names in insertion order. Either an animation definition or a playback instance can supply the clips. |
+| `animation.current_clip(instance)`, `animation.progress(instance)` | Return the selected clip name and normalized playback position, respectively. Each returns nil when the instance has no selected clip. |
 | `animation.play(instance, clip, direction = animation.direction.FORWARD, loop, restart = true)` | Plays a clip using `animation.direction.FORWARD`, `REVERSE` or `PING_PONG`. Omit `loop` to use the clip setting. Pass `restart = false` to continue a paused or playing instance when the clip and settings match. |
 | `animation.pause(instance)`, `animation.resume(instance)`, `animation.stop(instance)` | Control playback. Stop resets to the first frame in the current direction. A completed one-shot stays on its last frame. |
 | `animation.set_speed(instance, speed)`, `animation.set_frame(instance, frame)` | Set a 0.01 through 32 speed multiplier, or seek to a zero-based position within the clip. Frame seeks do not emit events. |
-| `animation.frame(instance)`, `animation.cell(instance)`, `animation.is_playing(instance)`, `animation.is_paused(instance)` | Read the clip position, sheet cell index, or playback state. |
+| `animation.set_progress(instance, progress)` | Seek within the current playback sequence using a fraction from 0 to 1. The seek preserves playback state and does not emit frame or completion events. |
+| `animation.frame(instance)`, `animation.cell(instance)`, `animation.is_playing(instance)`, `animation.is_paused(instance)` | Read the clip frame index, sheet cell index, or playback state. The cell index is nil for a rectangular frame. |
 | `animation.update(instance, seconds)` | Advance a manual instance. |
 | `animation.event(instance)`, `animation.finished(instance)` | Return borrowed signals. An event listener receives `tag` and zero-based `frame`. A completion listener takes no arguments. Bind a signal to a variable to await its next emission. |
 
-Draw the current frame with `draw.blit(instance, position)`. Optional regions
-are relative to the frame. Ping-pong loops visit each endpoint once per cycle.
-A nonlooping ping-pong clip returns to its first frame before finishing.
+An irregular frame rectangle uses sheet pixel coordinates and must fit
+inside the image. Draw the current frame with `draw.blit(instance, position)`.
+Draw regions and origins use frame coordinates, and the renderer uses the
+same automatic atlas for all frame shapes.
+
+Progress uses frame durations and the current playback direction. A reverse
+clip starts at progress 0 on its last source frame. A ping-pong sequence
+includes the return leg, visiting each endpoint once in a loop. A
+nonlooping ping-pong clip returns to its first frame before finishing. A
+completed clip reports progress 1. After a seek to 1, the next positive
+advance wraps a loop or completes a one-shot.
+
 Deep-copying an owner containing an instance creates independent playback state
 with fresh signals. Copied definition handles share the clip data.
 

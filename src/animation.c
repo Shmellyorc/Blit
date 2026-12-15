@@ -8,15 +8,16 @@ enum { ANIMATION_CLIP_LIMIT = 128, ANIMATION_NOTICE_LIMIT = 8192, ANIMATION_TRAN
 
 typedef struct {
     Image *image;
-    AnimationFrameSpec spec;
-    long double end;
+    int64_t cell;
+    uint64_t duration, end;
+    Value event;
 } AnimationFrame;
 
 typedef struct {
     Text name;
     AnimationFrame *frames;
     size_t count;
-    long double forward_duration;
+    uint64_t forward_duration;
     bool loop;
     bool tagged;
 } AnimationClip;
@@ -59,7 +60,7 @@ static const AnimationClip *selected_clip(const Animator *player)
 const char *animation_create(const Image *sheet, int64_t width, int64_t height, AnimationDef **result)
 {
     ImageView size = image_view(sheet);
-    if (width < 1 || height < 1 || width > size.width || height > size.height) {
+    if ((width || height) && (width < 1 || height < 1 || width > size.width || height > size.height)) {
         return "animation frame must fit inside the sheet";
     }
     AnimationDef *definition = calloc(1, sizeof *definition);
@@ -73,8 +74,8 @@ const char *animation_create(const Image *sheet, int64_t width, int64_t height, 
     }
     definition->width = (int)width;
     definition->height = (int)height;
-    definition->columns = size.width / definition->width;
-    definition->rows = size.height / definition->height;
+    definition->columns = width ? size.width / definition->width : 0;
+    definition->rows = height ? size.height / definition->height : 0;
     definition->references = 1;
     *result = definition;
     return NULL;
@@ -89,7 +90,7 @@ static void destroy_clip(AnimationClip *clip)
 {
     for (size_t i = 0; i < clip->count; ++i) {
         image_destroy(clip->frames[i].image);
-        value_release(clip->frames[i].spec.event);
+        value_release(clip->frames[i].event);
     }
     free(clip->frames);
     free((char *)clip->name.data);
@@ -117,6 +118,14 @@ static size_t find_clip(const AnimationDef *definition, Text name)
     return definition->count;
 }
 
+static bool valid_frame_region(Rect region, ImageView size)
+{
+    return region.x >= 0 && region.y >= 0 && region.width > 0 && region.height > 0 &&
+           region.width <= size.width - region.x && region.height <= size.height - region.y &&
+           trunc(region.x) == region.x && trunc(region.y) == region.y &&
+           trunc(region.width) == region.width && trunc(region.height) == region.height;
+}
+
 const char *animation_add(AnimationDef *definition, Text name, const AnimationFrameSpec *frames, size_t count, bool loop)
 {
     if (!name.length || name.length > 128 || memchr(name.data, '\0', name.length)) {
@@ -140,24 +149,37 @@ const char *animation_add(AnimationDef *definition, Text name, const AnimationFr
     }
     memcpy(copy, name.data, name.length);
     int64_t cells = (int64_t)definition->columns * definition->rows;
+    ImageView size = image_view(definition->sheet);
     const char *failure = NULL;
     for (size_t i = 0; i < count; ++i) {
         AnimationFrameSpec spec = frames[i];
-        if (spec.cell < 0 || spec.cell >= cells || !spec.duration || spec.duration >= UINT64_C(3600000000000) ||
+        if ((!spec.irregular && (spec.cell < 0 || spec.cell >= cells)) ||
+            !spec.duration || spec.duration >= UINT64_C(3600000000000) ||
             (spec.event.kind != VALUE_VOID && value_type(spec.event) != TYPE_STRING)) {
             failure = "clip frames need a valid sheet cell, a positive duration below one hour and an optional string event";
             break;
         }
-        int x = (int)(spec.cell % definition->columns) * definition->width;
-        int y = (int)(spec.cell / definition->columns) * definition->height;
+        Rect region;
+        if (spec.irregular) {
+            region = spec.region;
+            if (!valid_frame_region(region, size)) {
+                failure = "clip frame rectangle must be integral and inside the sheet";
+                break;
+            }
+        } else {
+            int x = (int)(spec.cell % definition->columns) * definition->width;
+            int y = (int)(spec.cell / definition->columns) * definition->height;
+            region = (Rect){x, y, definition->width, definition->height};
+        }
         Image *slice;
-        failure = image_slice(definition->sheet, x, y, definition->width, definition->height, &slice);
+        failure = image_slice(definition->sheet, (int)region.x, (int)region.y, (int)region.width, (int)region.height, &slice);
         if (failure) {
             break;
         }
         value_retain(spec.event);
-        clip.forward_duration += (long double)spec.duration;
-        clip.frames[clip.count++] = (AnimationFrame){slice, spec, clip.forward_duration};
+        clip.forward_duration += spec.duration;
+        clip.frames[clip.count++] = (AnimationFrame){slice, spec.irregular ? -1 : spec.cell, spec.duration,
+                                                    clip.forward_duration, spec.event};
         clip.tagged |= spec.event.kind != VALUE_VOID && value_string_text(spec.event).length != 0;
     }
     if (failure) {
@@ -174,20 +196,30 @@ bool animation_clip_index(const AnimationDef *definition, Text name, size_t *res
     return *result < definition->count;
 }
 
+size_t animation_clip_count(const AnimationDef *definition)
+{
+    return definition->count;
+}
+
+Text animation_clip_name(const AnimationDef *definition, size_t clip)
+{
+    return clip < definition->count ? definition->clips[clip].name : (Text){0};
+}
+
 Image *animation_sample(const AnimationDef *definition, size_t index, double seconds)
 {
     const AnimationClip *clip = definition->clips + index;
     long double time = (long double)seconds * 1e9L;
-    if (time >= clip->forward_duration) {
+    if (time >= (long double)clip->forward_duration) {
         if (!clip->loop) {
             return clip->frames[clip->count - 1].image;
         }
-        time = fmodl(time, clip->forward_duration);
+        time = fmodl(time, (long double)clip->forward_duration);
     }
     size_t first = 0, last = clip->count - 1;
     while (first < last) {
         size_t middle = first + (last - first) / 2;
-        if (time < clip->frames[middle].end) {
+        if (time < (long double)clip->frames[middle].end) {
             last = middle;
         } else {
             first = middle + 1;
@@ -269,6 +301,24 @@ static size_t phase_count(const AnimationClip *clip, const Animator *player)
     return clip->count;
 }
 
+static uint64_t phase_start(const AnimationClip *clip, AnimationDirection direction, size_t phase)
+{
+    if (direction == ANIMATION_REVERSE) {
+        return clip->forward_duration - clip->frames[clip->count - 1 - phase].end;
+    }
+    if (phase >= clip->count) {
+        size_t frame = frame_index(clip, direction, phase);
+        return clip->forward_duration + (clip->frames[clip->count - 2].end - clip->frames[frame].end);
+    }
+    return phase ? clip->frames[phase - 1].end : 0;
+}
+
+static uint64_t phase_end(const AnimationClip *clip, AnimationDirection direction, size_t phase)
+{
+    size_t frame = frame_index(clip, direction, phase);
+    return phase_start(clip, direction, phase) + clip->frames[frame].duration;
+}
+
 static const char *queue_notice(AnimationSystem *system, ObjectHandle signal, Value tag, size_t frame)
 {
     if (!signal.generation) {
@@ -286,7 +336,7 @@ static const char *queue_notice(AnimationSystem *system, ObjectHandle signal, Va
 static const char *queue_frame(Animator *player, const AnimationClip *clip, AnimationDirection direction, size_t phase)
 {
     size_t index = frame_index(clip, direction, phase);
-    Value tag = clip->frames[index].spec.event;
+    Value tag = clip->frames[index].event;
     if (tag.kind != VALUE_VOID && value_string_text(tag).length) {
         return queue_notice(player->system, player->signals[ANIMATION_EVENT], tag, index);
     }
@@ -326,15 +376,6 @@ static void discard_notices(AnimationSystem *system, size_t start)
     system->notice_count = start;
 }
 
-static long double cycle_duration(const AnimationClip *clip, AnimationDirection direction)
-{
-    if (direction != ANIMATION_PING_PONG || clip->count == 1) {
-        return clip->forward_duration;
-    }
-    return clip->forward_duration * 2 - (long double)clip->frames[0].spec.duration -
-           (long double)clip->frames[clip->count - 1].spec.duration;
-}
-
 static const char *advance(Animator *player, long double elapsed)
 {
     if (player->state != ANIMATION_PLAYING || elapsed <= 0) {
@@ -345,17 +386,18 @@ static const char *advance(Animator *player, long double elapsed)
     if (!isfinite(amount)) {
         return "animation update interval exceeds the clock range";
     }
+    size_t phases = phase_count(clip, player);
     if (player->loop && (!clip->tagged || !player->signals[ANIMATION_EVENT].generation)) {
-        amount = fmodl(amount, cycle_duration(clip, player->direction));
+        amount = fmodl(amount, (long double)phase_end(clip, player->direction, phases - 1));
     }
     size_t phase = player->phase;
-    size_t phases = phase_count(clip, player);
     size_t begin = player->system->notice_count;
     size_t transitions = 0;
     long double position = player->position;
     for (;;) {
         size_t frame = frame_index(clip, player->direction, phase);
-        long double remaining = (long double)clip->frames[frame].spec.duration - position;
+        long double duration = (long double)clip->frames[frame].duration;
+        long double remaining = duration - position;
         if (amount < remaining) {
             player->phase = phase;
             player->position = position + amount;
@@ -372,7 +414,7 @@ static const char *advance(Animator *player, long double elapsed)
                 return failure;
             }
             player->phase = phase;
-            player->position = 0;
+            player->position = duration;
             player->state = ANIMATION_STOPPED;
             return NULL;
         }
@@ -439,6 +481,44 @@ const char *animation_set_frame(Animator *player, int64_t frame)
     return NULL;
 }
 
+const char *animation_set_progress(Animator *player, double progress)
+{
+    if (!(progress >= 0 && progress <= 1)) {
+        return "animation progress must be in 0..1";
+    }
+    const AnimationClip *clip = selected_clip(player);
+    if (!clip) {
+        return "animation instance has no selected clip";
+    }
+    size_t first = 0, last = phase_count(clip, player) - 1;
+    long double target = (long double)progress * (long double)phase_end(clip, player->direction, last);
+    while (first < last) {
+        size_t middle = first + (last - first) / 2;
+        if (target < (long double)phase_end(clip, player->direction, middle)) {
+            last = middle;
+        } else {
+            first = middle + 1;
+        }
+    }
+    size_t frame = frame_index(clip, player->direction, first);
+    player->phase = first;
+    player->position = fmaxl(0, fminl((long double)clip->frames[frame].duration,
+                                    target - (long double)phase_start(clip, player->direction, first)));
+    return NULL;
+}
+
+bool animation_progress(const Animator *player, double *result)
+{
+    const AnimationClip *clip = selected_clip(player);
+    if (!clip) {
+        return false;
+    }
+    size_t last = phase_count(clip, player) - 1;
+    long double elapsed = (long double)phase_start(clip, player->direction, player->phase) + player->position;
+    *result = (double)(elapsed / (long double)phase_end(clip, player->direction, last));
+    return true;
+}
+
 const char *animation_update(Animator *player, double seconds)
 {
     if (player->automatic) {
@@ -472,11 +552,21 @@ bool animation_deadlines(const AnimationSystem *system, const GameClock *clock, 
         if (!events && !finishes) {
             continue;
         }
-        *scaled |= !player->unscaled;
+        bool scaled_clock = !player->unscaled;
+        *scaled |= scaled_clock;
         size_t frame = frame_index(clip, player->direction, player->phase);
-        long double remaining = (long double)clip->frames[frame].spec.duration - player->position;
+        long double remaining = (long double)clip->frames[frame].duration - player->position;
+        if (scaled_clock && clock->scale == 0) {
+            continue;
+        }
         uint64_t when;
-        if (game_clock_deadline(clock, !player->unscaled, player->synced + remaining / player->speed, &when)) {
+        if (game_clock_deadline(clock, scaled_clock, player->synced + remaining / player->speed, &when)) {
+            if (when == clock->now && game_clock_elapsed(clock, scaled_clock) <= player->synced) {
+                if (when == UINT64_MAX) {
+                    continue;
+                }
+                ++when;
+            }
             scheduled = true;
             if (when < *deadline) {
                 *deadline = when;
@@ -489,6 +579,16 @@ bool animation_deadlines(const AnimationSystem *system, const GameClock *clock, 
 AnimationState animation_state(const Animator *player)
 {
     return player->state;
+}
+
+const AnimationDef *animation_definition(const Animator *player)
+{
+    return player->definition;
+}
+
+Text animation_current_clip(const Animator *player)
+{
+    return animation_clip_name(player->definition, player->clip);
 }
 
 Image *animation_image(const Animator *player)
@@ -504,7 +604,7 @@ bool animation_frame(const Animator *player, bool cell, int64_t *result)
         return false;
     }
     size_t index = frame_index(clip, player->direction, player->phase);
-    *result = cell ? clip->frames[index].spec.cell : (int64_t)index;
+    *result = cell ? clip->frames[index].cell : (int64_t)index;
     return true;
 }
 

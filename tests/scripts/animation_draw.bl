@@ -3,6 +3,42 @@ import canvas
 import draw
 import image
 
+// Seed a gap that fits the wide sheet region best when it is packed clockwise.
+anchor := image.create(1000, 900, #372d35)
+atlas_sheet := image.create(1112, 610, #000000)
+image.set_pixel(atlas_sheet, 5, 5, #ff0000)
+image.set_pixel(atlas_sheet, 6, 5, #00ff00)
+image.set_pixel(atlas_sheet, 5, 6, #0000ff)
+image.set_pixel(atlas_sheet, 6, 6, #ffffff)
+atlas_clip := animation.create(atlas_sheet)
+rectangles := [rect(4, 3, 1100, 600), rect(5, 5, 2, 1)]
+animation.add(atlas_clip, "regions", rectangles)
+free(rectangles)
+image.fill(atlas_sheet, #ffff00)
+free(atlas_sheet)
+atlas_sprite := animation.instance(atlas_clip, automatic = false)
+free(atlas_clip)
+animation.play(atlas_sprite, "regions")
+target := canvas.create(18, 8)
+draw.target(target)
+draw.clear(#00000000)
+draw.blit(anchor, vec2(0, 0), region = rect(0, 0, 1, 1))
+draw.blit(atlas_sprite, vec2(6, 4), region = rect(1, 2, 2, 2), origin = vec2(1, 1), scale = vec2(2, 2))
+animation.set_frame(atlas_sprite, 1)
+draw.blit(atlas_sprite, vec2(12, 2), scale = vec2(2, 2))
+free(anchor)
+free(atlas_sprite)
+atlas_pixels := canvas.to_image(target)
+assert(image.get_pixel(atlas_pixels, 3, 2) == #00000000)
+assert(image.get_pixel(atlas_pixels, 4, 2) == #ff0000)
+assert(image.get_pixel(atlas_pixels, 6, 2) == #00ff00)
+assert(image.get_pixel(atlas_pixels, 4, 4) == #0000ff)
+assert(image.get_pixel(atlas_pixels, 6, 4) == #ffffff)
+assert(image.get_pixel(atlas_pixels, 12, 2) == #ff0000 and image.get_pixel(atlas_pixels, 14, 2) == #00ff00)
+assert(image.get_pixel(atlas_pixels, 12, 4) == #00000000)
+free(atlas_pixels)
+free(target)
+
 sheet := image.create(6, 2, #ff0000)
 for y in 2 then
     for x in 2..4 then

@@ -15,9 +15,13 @@ typedef enum { ANIMATION_PLAYING, ANIMATION_PAUSED, ANIMATION_STOPPED } Animatio
 enum { ANIMATION_FRAME_LIMIT = 4096 };
 
 typedef struct {
-    int64_t cell;
+    union {
+        int64_t cell;
+        Rect region;
+    };
     uint64_t duration;
     Value event;
+    bool irregular;
 } AnimationFrameSpec;
 
 typedef struct {
@@ -38,6 +42,8 @@ void animation_retain(AnimationDef *definition);
 void animation_release(AnimationDef *definition);
 const char *animation_add(AnimationDef *definition, Text name, const AnimationFrameSpec *frames, size_t count, bool loop);
 bool animation_clip_index(const AnimationDef *definition, Text name, size_t *result);
+size_t animation_clip_count(const AnimationDef *definition);
+Text animation_clip_name(const AnimationDef *definition, size_t clip);
 Image *animation_sample(const AnimationDef *definition, size_t clip, double seconds);
 const char *animation_instance(AnimationSystem *system, AnimationDef *definition, bool automatic, bool unscaled, Animator **result);
 const char *animation_clone_player(const Animator *source, Animator **result);
@@ -48,11 +54,15 @@ const char *animation_pause(Animator *player, bool pause, const GameClock *clock
 void animation_stop(Animator *player);
 const char *animation_speed(Animator *player, double speed, const GameClock *clock);
 const char *animation_set_frame(Animator *player, int64_t frame);
+const char *animation_set_progress(Animator *player, double progress);
+bool animation_progress(const Animator *player, double *result);
 const char *animation_update(Animator *player, double seconds);
 const char *animation_sync(Animator *player, const GameClock *clock);
 const char *animation_tick(AnimationSystem *system, const GameClock *clock);
 bool animation_deadlines(const AnimationSystem *system, const GameClock *clock, uint64_t *deadline, bool *scaled);
 AnimationState animation_state(const Animator *player);
+const AnimationDef *animation_definition(const Animator *player);
+Text animation_current_clip(const Animator *player);
 Image *animation_image(const Animator *player);
 bool animation_frame(const Animator *player, bool cell, int64_t *result);
 void animation_set_signal(Animator *player, AnimationSignal kind, ObjectHandle handle);
