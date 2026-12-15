@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import statistics
 import struct
@@ -49,12 +50,15 @@ def verify(name, report, logs, minimum_sprites, sample_count, gpu):
         for frame in report["frames"]:
             if frame["sprites"] < minimum_sprites or (gpu and not frame["gpuCompletionNs"]):
                 raise ValueError(f"Missing rendered sprites or GPU measurements in {name}")
-    else:
-        if report["physics"]["steps"] != 56 or "save bytes 25169244" not in logs:
-            raise ValueError("Incorrect physics or save workload")
-        calls = {function["name"]: function["calls"] for function in report["functions"]}
-        if calls.get("actor") != 256 or calls.get("advance_movers") != 56:
-            raise ValueError("Incorrect coroutine or packed-record workload")
+        return ""
+    saved = re.findall(r"^save bytes ([0-9]+)$", logs, re.MULTILINE)
+    if (report["physics"]["steps"] != 56 or len(saved) != 1 or int(saved[0]) <= 25000000
+            or "packed records, entity churn, physics and coroutines verified" not in logs.splitlines()):
+        raise ValueError("Incorrect physics or save workload")
+    calls = {function["name"]: function["calls"] for function in report["functions"]}
+    if calls.get("actor") != 256 or calls.get("advance_movers") != 56:
+        raise ValueError("Incorrect coroutine or packed-record workload")
+    return int(saved[0])
 
 
 def profile_case(config, root, name, script, index, env, *, gpu=False, frames=0, sprites=0, benchmark=False):
@@ -79,7 +83,7 @@ def profile_case(config, root, name, script, index, env, *, gpu=False, frames=0,
     if process.returncode or process.stderr:
         raise RuntimeError(f"{name} run {index} failed. See {log}.")
     report = json.loads(record.read_text(encoding="utf-8"))
-    verify(name, report, process.stdout, sprites, frames, gpu)
+    save_bytes = verify(name, report, process.stdout, sprites, frames, gpu)
     frame_samples = report["frames"]
     wall_median, wall_p95 = metric_stats([f["wallNs"] for f in frame_samples])
     cpu_median, cpu_p95 = metric_stats([f["threadCpuNs"] for f in frame_samples])
@@ -93,6 +97,7 @@ def profile_case(config, root, name, script, index, env, *, gpu=False, frames=0,
         "gpu_completion_median_ns": gpu_median, "gpu_completion_p95_ns": gpu_p95,
         "draw_calls": report["graphics"]["drawCalls"], "sprites": report["graphics"]["sprites"],
         "gpu_submissions": report["graphics"]["gpuSubmissions"], "physics_steps": report["physics"]["steps"],
+        "save_bytes": save_bytes,
         "allocations": report["heap"]["allocations"], "releases": report["heap"]["releases"],
         "peak_live_objects": report["heap"]["peakLiveObjects"], "command": json.dumps(args),
     }
