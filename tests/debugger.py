@@ -86,7 +86,8 @@ def line(fragment):
 
 
 with tempfile.TemporaryDirectory(prefix="blit debugger ") as directory:
-    path = Path(directory).resolve() / "Session ζ.bl"
+    root = Path(directory).resolve()
+    path = root / "Session ζ.bl"
     path.write_text(source, encoding="utf-8")
     with Client() as client:
         client.launch(path, stopOnEntry=True, virtualTime=True)
@@ -172,7 +173,7 @@ with tempfile.TemporaryDirectory(prefix="blit debugger ") as directory:
         client.request("disconnect")
         assert client.proc.wait(timeout=5) == 0
 
-    main = Path(directory) / "scenes.bl"
+    main = root / "scenes.bl"
     main.write_text('''import scene
 first := scene.add("room.bl", layer = -1)
 second := scene.add("room.bl", layer = 2)
@@ -181,9 +182,9 @@ scene.remove(first)
 scene.remove(second)
 scene.flush()
 ''', encoding="utf-8")
-    shared = Path(directory) / "state.bl"
+    shared = root / "state.bl"
     shared.write_text("export next_value := 10\n", encoding="utf-8")
-    room = Path(directory) / "room.bl"
+    room = root / "room.bl"
     room.write_text('''import scene
 import "state.bl" as shared
 instance : any = nil
@@ -230,7 +231,7 @@ end
         client.request("disconnect")
         assert client.proc.wait(timeout=5) == 0
 
-    normal = Path(directory) / "normal-shutdown.bl"
+    normal = root / "normal-shutdown.bl"
     normal.write_text('state := { live := true }\nprint("normal shutdown")\n', encoding="utf-8")
     with Client() as client:
         client.launch(normal)
@@ -242,7 +243,7 @@ end
         client.request("disconnect")
         assert client.proc.wait(timeout=5) == 0
 
-    slow = Path(directory) / "waiting.bl"
+    slow = root / "waiting.bl"
     slow.write_text('''import time
 import fs
 state := { live := true }
@@ -274,7 +275,7 @@ await start()
         client.request("disconnect")
         assert client.proc.wait(timeout=5) == 0
 
-    failing = Path(directory) / "failure.bl"
+    failing = root / "failure.bl"
     failing.write_text('''fn outer()
     label := "debug failure"
     abandoned := { value := 1 }
