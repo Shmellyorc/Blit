@@ -861,6 +861,7 @@ the earliest created layer until you change the order.
 | `tilemap.animate(map, tile, frames, durations)`, `tilemap.advance(map, seconds)` | Copies parallel arrays of frame tile IDs and positive durations in seconds. Animation repeats on the game clock. Manual maps start at time zero and advance explicitly. Automatic maps use scaled time unless `unscaled` is enabled. |
 | `tilemap.set_collision(map, tile, bounds = rect(0, 0, 1, 1))` | Defines a rectangle or polygon of `vec2` points in normalized logical cell coordinates. Pass `nil` to clear it. |
 | `tilemap.solid(map, x, y, layer = -1)`, `tilemap.hit(map, world, layer = -1)` | Query whether a cell has a collision shape or whether a local world point intersects one. Point queries apply the cell transform and layer offset. Layer visibility and animation frames leave collision unchanged. |
+| `tilemap.raycast(map, start, finish, layer = 0)` | Finds the first occupied cell in the selected layer, including corner and boundary contacts. Uses map-world coordinates with the layer offset. Returns an owned dictionary with `cell`, `tile`, `layer`, `position` and segment `fraction`, or `nil`. |
 | `tilemap.properties(map, tile = 0, layer = -1)`, `tilemap.set_properties(map, properties, tile = 0, layer = -1)` | Read an owned dictionary snapshot or replace metadata. Use the defaults for map data, or select a tile or layer. Values must be JSON-compatible. |
 
 A map can own up to 256 layers, 65,535 tile definitions, and 16,384
@@ -1946,6 +1947,36 @@ All queries return a boolean and include boundary contact. Segments are finite a
 | `circle_intersects_rect` | `center, radius, bounds` |
 | `segments_intersect` | `a, b, c, d` endpoints |
 | `polygons_intersect` | `a, b` vertex arrays |
+
+## Grid
+
+`import grid`
+
+`grid.line(start, finish, output)` traces the segment between the centers of
+two whole-number cells and returns an owned `array[vec2]`. Cells touched only
+at a corner are included. Simultaneous steps visit the X neighbor, then the
+Y neighbor, then the diagonal. Each cell appears once, and a zero-length
+line returns its starting cell. The output is limited to 4,194,304 cells.
+Pass an optional `output` array of `vec2` or `any` to replace its entries
+and receive a borrow of the reused array.
+
+| Function | Behavior |
+| --- | --- |
+| `cell_to_world(cell, cell_size)`, `world_to_cell(position, cell_size)` | Convert between world coordinates and whole cells. Cell-to-world returns the top-left position. World-to-cell floors both coordinates, including negatives. |
+| `to_1d(cell, width)`, `to_2d(index, width)` | Convert to and from zero-based row-major indexing. Width must be a positive integer. |
+| `neighbors(cell, connectivity = grid.connectivity.CARDINAL, output)` | Returns the four cardinal neighbors, or eight when given `grid.connectivity.ALL`. Starts with north, east, south and west. |
+| `rectangle(cell, size, centered = true, output)` | Lists a rectangle in row-major order. Centered rectangles start at `cell - floor(size / 2)` component by component. An uncentered rectangle starts at `cell`. |
+| `circle(cell, radius, output)`, `ring(cell, inner_radius, outer_radius, output)`, `ellipse(cell, radius, output)` | Return cells by inclusive center distance. Radii may be fractional. An ellipse with a zero radius on an axis occupies only the center coordinate on that axis. |
+| `in_bounds(cell, size)`, `in_region(cell, origin, size)` | Test a region with inclusive starts and exclusive ends. Bounds start at `(0, 0)`. |
+| `in_circle(cell, center, radius)`, `in_ring(cell, center, inner_radius, outer_radius)`, `in_ellipse(cell, center, radius)` | Test membership with the same rules as shape generation. |
+| `clamp(cell, size)`, `wrap(cell, size)` | Bring coordinates into a grid of positive whole dimensions. Wrap repeats across both edges, including for negative coordinates. |
+| `manhattan(a, b)`, `chebyshev(a, b)`, `euclidean(a, b)` | Measure the sum of axial distances, the larger axial distance, or straight-line distance. |
+| `occupied_cells(bounds, cell_size, output)` | Lists cells overlapped by a world-space rectangle. Contacts solely along the right or bottom edge of the bounds are excluded. |
+
+Generators use row-major order unless their operation specifies a traversal
+order. Generators accept the same optional reusable array as `line`. Regions
+that require scanning more than 4,194,304 candidate cells raise an error.
+See [the grid query example](../examples/grid_queries.bl).
 
 ## Random
 

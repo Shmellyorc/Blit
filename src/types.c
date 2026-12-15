@@ -63,6 +63,7 @@ static const char *const builtin_names[] = {
     [TYPE_TILEMAP_LAYER_KIND] = "tilemap_layer_kind",
     [TYPE_TILEMAP_ENTITY_KIND] = "tilemap_entity_kind",
     [TYPE_TILEMAP_NAVIGATION_BLOCK] = "tilemap_navigation_block",
+    [TYPE_GRID_CONNECTIVITY] = "grid_connectivity",
 };
 
 #define TYPE_ID_STRIDE UINT32_C(16777216)
@@ -81,6 +82,11 @@ Type type_base(Type type)
 Type types_offset(Type type, uint32_t offset)
 {
     return type < TYPE_ID_STRIDE ? type : type + offset;
+}
+
+Type types_rebase(Type type, Type base)
+{
+    return base * TYPE_ID_STRIDE + type % TYPE_ID_STRIDE;
 }
 
 static const CompoundType *compound_type(const Types *types, Type type)

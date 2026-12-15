@@ -162,6 +162,13 @@ const char *tilemap_insert_visual_cell(Tilemap *map, int64_t layer, int64_t x, i
                                        TilePlacement placement);
 const char *tilemap_get_cell(const Tilemap *map, int64_t layer, int64_t x, int64_t y, uint32_t *cell);
 bool tilemap_pack_cell(int64_t tile, bool flip_x, bool flip_y, int64_t rotation, uint32_t *cell);
+typedef struct {
+    Vec2 cell;
+    uint32_t tile;
+    double fraction;
+} TileRayHit;
+
+const char *tilemap_raycast(const Tilemap *map, int64_t layer, Vec2 start, Vec2 finish, TileRayHit *hit);
 Vec2 tilemap_transform_cell_point(uint32_t cell, Vec2 point);
 Vec2 tilemap_to_world(const Tilemap *map, Vec2 tile, bool center);
 Vec2 tilemap_from_world(const Tilemap *map, Vec2 world);

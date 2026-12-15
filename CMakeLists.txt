@@ -291,7 +291,7 @@ function(blit_c17 target)
 endfunction()
 
 add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c src/wire.c src/numeric_literal.c src/types.c src/value.c src/string_value.c src/heap.c src/closure.c src/signal.c
-    src/bytecode.c src/native.c src/value_display.c src/math_library.c src/game_value.c src/geometry.c src/random_state.c
+    src/bytecode.c src/native.c src/value_display.c src/math_library.c src/game_value.c src/geometry.c src/grid.c src/random_state.c
     src/noise.c src/easing.c src/file_system.c src/binary.c src/json.c src/save.c src/compression.c src/archive.c src/vfs.c src/date.c
     src/paths.c src/program_storage.c src/program_link.c src/runtime_clock.c src/game_clock.c src/platform.c src/viewport.c
     src/graphics.c src/gpu_draw.c src/draw_geometry.c src/debug_draw.c src/image.c src/image_codec.c
@@ -560,7 +560,7 @@ if(BUILD_TESTING)
 
     foreach(case IN ITEMS
             example execution numeric strings arrays dictionaries copy enums records packed_records errors defer closures
-            coroutines signals create static_leak host_clock math_library game_values geometry
+            coroutines signals create static_leak host_clock math_library game_values geometry grid
             random random_bounds random_iteration random_stale noise noise_bounds noise_fractal easing
             path path_invalid file_system fs_invalid_mode fs_invalid_text fs_stale_file fs_copy_file
             binary binary_bounds binary_unsigned binary_nonfinite binary_buffer

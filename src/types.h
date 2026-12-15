@@ -36,7 +36,7 @@ enum {
     TYPE_COMPRESSION_FORMAT, TYPE_NOISE_KIND, TYPE_GAMEPAD_TYPE, TYPE_MONITOR_ORIENTATION, TYPE_MONITOR_EVENT_KIND,
     TYPE_WINDOW_MODE, TYPE_WINDOW_EVENT_KIND, TYPE_WINDOW_FILTER, TYPE_TILEMAP_LAYER_KIND, TYPE_TILEMAP_ENTITY_KIND,
     TYPE_TILE_COLLISION, TYPE_TILEMAP_NAVIGATION_BLOCK, TYPE_TILE_WORLD, TYPE_ROOM_STREAM, TYPE_TILE_ROOM,
-    TYPE_UI_THEME, TYPE_UI_CONTROL,
+    TYPE_UI_THEME, TYPE_UI_CONTROL, TYPE_GRID_CONNECTIVITY,
     TYPE_BUILTIN_COUNT, TYPE_REFERENCE = TYPE_BUILTIN_COUNT,
 };
 
@@ -88,6 +88,7 @@ const char *type_name(Type type);
 const char *types_name(const Types *types, Type type);
 Type type_base(Type type);
 Type types_offset(Type type, uint32_t offset);
+Type types_rebase(Type type, Type base);
 bool types_known(const Types *types, Type type);
 bool types_valid(const Types *types, Type type);
 Type types_key(const Types *types, Type type);

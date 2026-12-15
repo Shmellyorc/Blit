@@ -7,6 +7,7 @@
 #include "file_system.h"
 #include "game_value.h"
 #include "graphics.h"
+#include "grid.h"
 #include "image.h"
 #include "input.h"
 #include "network.h"
@@ -1007,6 +1008,56 @@ static const ParameterInfo tilemap_pick_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("screen", TYPE_VEC2), GAME_PARAMETER("position", TYPE_VEC2),
     GAME_PARAMETER("camera", TYPE_ANY), GAME_PARAMETER("layer", TYPE_ANY),
 };
+static const ParameterInfo tilemap_raycast_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("start", TYPE_VEC2), GAME_PARAMETER("finish", TYPE_VEC2),
+    GAME_PARAMETER("layer", TYPE_ANY),
+};
+static const ParameterInfo grid_line_parameters[] = {
+    GAME_PARAMETER("start", TYPE_VEC2), GAME_PARAMETER("finish", TYPE_VEC2), GAME_PARAMETER("output", TYPE_ARRAY),
+};
+static const ParameterInfo grid_world_parameters[] = {
+    GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("cell_size", TYPE_VEC2),
+};
+static const ParameterInfo grid_cell_world_parameters[] = {
+    GAME_PARAMETER("cell", TYPE_VEC2), GAME_PARAMETER("cell_size", TYPE_VEC2),
+};
+static const ParameterInfo grid_to_1d_parameters[] = {GAME_PARAMETER("cell", TYPE_VEC2), GAME_PARAMETER("width", TYPE_INT)};
+static const ParameterInfo grid_to_2d_parameters[] = {GAME_PARAMETER("index", TYPE_INT), GAME_PARAMETER("width", TYPE_INT)};
+static const ParameterInfo grid_size_parameters[] = {GAME_PARAMETER("cell", TYPE_VEC2), GAME_PARAMETER("size", TYPE_VEC2)};
+static const ParameterInfo grid_region_parameters[] = {
+    GAME_PARAMETER("cell", TYPE_VEC2), GAME_PARAMETER("origin", TYPE_VEC2), GAME_PARAMETER("size", TYPE_VEC2),
+};
+static const ParameterInfo grid_in_circle_parameters[] = {
+    GAME_PARAMETER("cell", TYPE_VEC2), GAME_PARAMETER("center", TYPE_VEC2), GAME_PARAMETER("radius", TYPE_FLOAT),
+};
+static const ParameterInfo grid_in_ring_parameters[] = {
+    GAME_PARAMETER("cell", TYPE_VEC2), GAME_PARAMETER("center", TYPE_VEC2),
+    GAME_PARAMETER("inner_radius", TYPE_FLOAT), GAME_PARAMETER("outer_radius", TYPE_FLOAT),
+};
+static const ParameterInfo grid_in_ellipse_parameters[] = {
+    GAME_PARAMETER("cell", TYPE_VEC2), GAME_PARAMETER("center", TYPE_VEC2), GAME_PARAMETER("radius", TYPE_VEC2),
+};
+static const ParameterInfo grid_distance_parameters[] = {GAME_PARAMETER("a", TYPE_VEC2), GAME_PARAMETER("b", TYPE_VEC2)};
+static const ParameterInfo grid_neighbors_parameters[] = {
+    GAME_PARAMETER("cell", TYPE_VEC2), GAME_PARAMETER("connectivity", TYPE_GRID_CONNECTIVITY), GAME_PARAMETER("output", TYPE_ARRAY),
+};
+static const ParameterInfo grid_rectangle_parameters[] = {
+    GAME_PARAMETER("cell", TYPE_VEC2), GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("centered", TYPE_BOOL),
+    GAME_PARAMETER("output", TYPE_ARRAY),
+};
+static const ParameterInfo grid_circle_parameters[] = {
+    GAME_PARAMETER("cell", TYPE_VEC2), GAME_PARAMETER("radius", TYPE_FLOAT), GAME_PARAMETER("output", TYPE_ARRAY),
+};
+static const ParameterInfo grid_ring_parameters[] = {
+    GAME_PARAMETER("cell", TYPE_VEC2), GAME_PARAMETER("inner_radius", TYPE_FLOAT),
+    GAME_PARAMETER("outer_radius", TYPE_FLOAT), GAME_PARAMETER("output", TYPE_ARRAY),
+};
+static const ParameterInfo grid_ellipse_parameters[] = {
+    GAME_PARAMETER("cell", TYPE_VEC2), GAME_PARAMETER("radius", TYPE_VEC2), GAME_PARAMETER("output", TYPE_ARRAY),
+};
+static const ParameterInfo grid_occupied_parameters[] = {
+    GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("cell_size", TYPE_VEC2), GAME_PARAMETER("output", TYPE_ARRAY),
+};
 static const ParameterInfo tilemap_draw_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("layer", TYPE_ANY),
     GAME_PARAMETER("background", TYPE_BOOL),
@@ -1904,6 +1955,28 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_TILE_TO_WORLD] = {TEXT("tile_to_world"), tilemap_to_world_parameters, 2, 3, TYPE_VEC2},
     [NATIVE_TILEMAP_WORLD_TO_TILE] = {TEXT("world_to_tile"), tilemap_hit_parameters, 2, 2, TYPE_VEC2},
     [NATIVE_TILEMAP_PICK] = {TEXT("pick"), tilemap_pick_parameters, 2, 5, TYPE_VEC2},
+    [NATIVE_TILEMAP_RAYCAST] = {TEXT("raycast"), tilemap_raycast_parameters, 3, 4, TYPE_ANY},
+    [NATIVE_GRID_LINE] = {TEXT("line"), grid_line_parameters, 2, 3, TYPE_ARRAY},
+    [NATIVE_GRID_CELL_TO_WORLD] = {TEXT("cell_to_world"), grid_cell_world_parameters, 2, 2, TYPE_VEC2},
+    [NATIVE_GRID_WORLD_TO_CELL] = {TEXT("world_to_cell"), grid_world_parameters, 2, 2, TYPE_VEC2},
+    [NATIVE_GRID_TO_1D] = {TEXT("to_1d"), grid_to_1d_parameters, 2, 2, TYPE_INT},
+    [NATIVE_GRID_TO_2D] = {TEXT("to_2d"), grid_to_2d_parameters, 2, 2, TYPE_VEC2},
+    [NATIVE_GRID_IN_BOUNDS] = {TEXT("in_bounds"), grid_size_parameters, 2, 2, TYPE_BOOL},
+    [NATIVE_GRID_IN_REGION] = {TEXT("in_region"), grid_region_parameters, 3, 3, TYPE_BOOL},
+    [NATIVE_GRID_IN_CIRCLE] = {TEXT("in_circle"), grid_in_circle_parameters, 3, 3, TYPE_BOOL},
+    [NATIVE_GRID_IN_RING] = {TEXT("in_ring"), grid_in_ring_parameters, 4, 4, TYPE_BOOL},
+    [NATIVE_GRID_IN_ELLIPSE] = {TEXT("in_ellipse"), grid_in_ellipse_parameters, 3, 3, TYPE_BOOL},
+    [NATIVE_GRID_CLAMP] = {TEXT("clamp"), grid_size_parameters, 2, 2, TYPE_VEC2},
+    [NATIVE_GRID_WRAP] = {TEXT("wrap"), grid_size_parameters, 2, 2, TYPE_VEC2},
+    [NATIVE_GRID_MANHATTAN] = {TEXT("manhattan"), grid_distance_parameters, 2, 2, TYPE_NUMBER},
+    [NATIVE_GRID_CHEBYSHEV] = {TEXT("chebyshev"), grid_distance_parameters, 2, 2, TYPE_NUMBER},
+    [NATIVE_GRID_EUCLIDEAN] = {TEXT("euclidean"), grid_distance_parameters, 2, 2, TYPE_NUMBER},
+    [NATIVE_GRID_NEIGHBORS] = {TEXT("neighbors"), grid_neighbors_parameters, 1, 3, TYPE_ARRAY},
+    [NATIVE_GRID_RECTANGLE] = {TEXT("rectangle"), grid_rectangle_parameters, 2, 4, TYPE_ARRAY},
+    [NATIVE_GRID_CIRCLE] = {TEXT("circle"), grid_circle_parameters, 2, 3, TYPE_ARRAY},
+    [NATIVE_GRID_RING] = {TEXT("ring"), grid_ring_parameters, 3, 4, TYPE_ARRAY},
+    [NATIVE_GRID_ELLIPSE] = {TEXT("ellipse"), grid_ellipse_parameters, 2, 3, TYPE_ARRAY},
+    [NATIVE_GRID_OCCUPIED_CELLS] = {TEXT("occupied_cells"), grid_occupied_parameters, 2, 3, TYPE_ARRAY},
     [NATIVE_TILEMAP_DRAW] = {TEXT("draw"), tilemap_draw_parameters, 1, 4, TYPE_VOID},
     [NATIVE_TILEMAP_DRAWN] = {TEXT("drawn"), tilemap_parameters, 1, 1, TYPE_INT},
     [NATIVE_TILEMAP_ANIMATE] = {TEXT("animate"), tilemap_animate_parameters, 4, 4, TYPE_VOID},
@@ -2132,6 +2205,7 @@ const Native natives[NATIVE_COUNT] = {
 static const NativeLibrary libraries[] = {
     {TEXT("math"), NATIVE_MATH_DIV, NATIVE_MATH_ATAN2},
     {TEXT("text"), NATIVE_TEXT_UPPER, NATIVE_TEXT_LOWER},
+    {TEXT("grid"), NATIVE_GRID_LINE, NATIVE_GRID_LINE},
     {TEXT("time"), NATIVE_TIME_WAIT, NATIVE_TIME_REPEAT},
     {TEXT("geometry"), NATIVE_GEOMETRY_POINT_RECT, NATIVE_GEOMETRY_POLYGON_POLYGON},
     {TEXT("random"), NATIVE_RANDOM_SEED, NATIVE_RANDOM_CREATE},
@@ -2199,6 +2273,8 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
 {
     static const struct { NativeId library, first, last; } additions[] = {
         {NATIVE_MATH_DIV, NATIVE_MATH_MIN, NATIVE_MATH_MOVE_TOWARD_ANGLE},
+        {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
+        {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
     };
     size_t count = (size_t)(library->last - library->first) + 1;
     if (index < count) {
@@ -2244,6 +2320,9 @@ const NativeConstant *native_library_constants(const NativeLibrary *library, siz
 
 const NativeEnum *native_enums(size_t *count)
 {
+    static const Text grid_connectivity[GRID_CONNECTIVITY_COUNT] = {
+        [GRID_CARDINAL] = TEXT("CARDINAL"), [GRID_ALL] = TEXT("ALL"),
+    };
     static const Text modes[FILE_MODE_COUNT] = {
         [FILE_MODE_READ] = TEXT("READ"), [FILE_MODE_WRITE] = TEXT("WRITE"),
         [FILE_MODE_APPEND] = TEXT("APPEND"), [FILE_MODE_READ_WRITE] = TEXT("READ_WRITE"),
@@ -2510,6 +2589,7 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_PARTICLES_CREATE, TEXT("collision_mode"), TYPE_PARTICLE_COLLISION_MODE, particle_collision_modes, PARTICLE_COLLISION_COUNT},
         {NATIVE_UI_PANEL, TEXT("align"), TYPE_UI_ALIGN, ui_alignments, UI_ALIGN_COUNT},
         {NATIVE_UI_PANEL, TEXT("control"), TYPE_UI_CONTROL, ui_controls, UI_CONTROL_COUNT},
+        {NATIVE_GRID_LINE, TEXT("connectivity"), TYPE_GRID_CONNECTIVITY, grid_connectivity, GRID_CONNECTIVITY_COUNT},
         {NATIVE_SCENE_ADD, TEXT("transition_type"), TYPE_SCENE_TRANSITION, scene_transitions, SCENE_TRANSITION_COUNT},
         {NATIVE_SCENE_ADD, TEXT("direction"), TYPE_SCENE_DIRECTION, scene_directions, SCENE_DIRECTION_COUNT},
         {NATIVE_HTTP_START, TEXT("method"), TYPE_HTTP_METHOD, http_methods, HTTP_METHOD_COUNT},

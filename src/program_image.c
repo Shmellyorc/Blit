@@ -105,6 +105,22 @@ static uint32_t u32(ImageCodec *codec, uint32_t value)
     return (uint32_t)word(codec, 4, value);
 }
 
+static Type type_id(ImageCodec *codec, Type value)
+{
+    Type stored = u32(codec, value);
+    if (codec->version_3) {
+        Type base = type_base(stored);
+        if (base == VERSION_3_BUILTIN_TYPE_COUNT && stored != base) {
+            return types_rebase(stored, TYPE_REFERENCE);
+        }
+        if (base >= VERSION_3_BUILTIN_TYPE_COUNT) {
+            fail(codec, "type identifier is unavailable in this compiled image version");
+            return TYPE_INFER;
+        }
+    }
+    return stored;
+}
+
 static bool flag(ImageCodec *codec, bool value)
 {
     uint64_t stored = word(codec, 1, value);
@@ -403,10 +419,13 @@ static bool type_image(ImageCodec *codec, CompoundType *type)
 {
     Arena *arena = &codec->program->types.arena;
     type->kind = u32(codec, type->kind);
+    if (codec->version_3 && type->kind == VERSION_3_BUILTIN_TYPE_COUNT) {
+        type->kind = TYPE_REFERENCE;
+    }
     Text name = name_text(codec, type->name ? text_from_cstr(type->name) : (Text){0}, arena);
     type->name = name.data;
-    type->key = u32(codec, type->key);
-    type->element = u32(codec, type->element);
+    type->key = type_id(codec, type->key);
+    type->element = type_id(codec, type->element);
     bool shaped = flag(codec, type->shape != NULL);
     if (!name.length || (type->kind != TYPE_ARRAY && type->kind != TYPE_DICT &&
                          type->kind != TYPE_ENUM && type->kind != TYPE_REFERENCE) ||
@@ -452,7 +471,7 @@ static bool type_image(ImageCodec *codec, CompoundType *type)
         for (size_t i = 0; i < fields && !codec->error; ++i) {
             RecordField *field = &type->shape->fields[i];
             field->name = name_text(codec, field->name, arena);
-            field->type = u32(codec, field->type);
+            field->type = type_id(codec, field->type);
             if (!field->name.length) {
                 return fail(codec, "compiled record field is unnamed");
             }
@@ -486,7 +505,7 @@ static bool constant_image(ImageCodec *codec, Value *value)
         value->as.decimal = real(codec, value->as.decimal);
         break;
     case VALUE_ENUM:
-        value->as.enumeration.type = u32(codec, value->as.enumeration.type);
+        value->as.enumeration.type = type_id(codec, value->as.enumeration.type);
         value->as.enumeration.integer = integer(codec, value->as.enumeration.integer);
         break;
     case VALUE_COLOR:
@@ -523,7 +542,7 @@ static bool symbol_image(ImageCodec *codec, Symbol *symbol, size_t index)
     symbol->global = (uint32_t)index;
     symbol->name = name_text(codec, symbol->name, &program->arena);
     symbol->span = span(codec, symbol->span, owner->source.length);
-    symbol->type = u32(codec, symbol->type);
+    symbol->type = type_id(codec, symbol->type);
     symbol->constant = flag(codec, symbol->constant);
     symbol->exported = flag(codec, symbol->exported);
     symbol->function = u32(codec, symbol->function);
@@ -559,7 +578,7 @@ static bool parameters(ImageCodec *codec, ParameterInfo *parameters, size_t entr
     for (size_t i = 0; i < entries && !codec->error; ++i) {
         ParameterInfo *parameter = &parameters[i];
         parameter->name = name_text(codec, parameter->name, arena);
-        parameter->type = u32(codec, parameter->type);
+        parameter->type = type_id(codec, parameter->type);
         parameter->span = span(codec, parameter->span, length);
         if (!parameter->name.length) {
             return fail(codec, "compiled parameter is unnamed");
@@ -583,7 +602,7 @@ static bool instruction_image(ImageCodec *codec, Function *fn, size_t length)
         instruction->operation = (uint8_t)word(codec, 1, instruction->operation);
         instruction->a = u32(codec, instruction->a);
         instruction->b = u32(codec, instruction->b);
-        instruction->c = u32(codec, instruction->c);
+        instruction->c = instruction->op == OP_BIND ? type_id(codec, instruction->c) : u32(codec, instruction->c);
         fn->spans.data[i] = span(codec, fn->spans.data[i], length);
         if (codec->input && (instruction->op >= codec->opcode_count ||
             (instruction->op == OP_NATIVE && instruction->b >= codec->native_count))) {
@@ -640,7 +659,7 @@ static bool collection_image(ImageCodec *codec, Function *fn)
     }
     for (size_t i = 0; i < fn->arrays.count && !codec->error; ++i) {
         ArraySite *array = &fn->arrays.data[i];
-        array->element = u32(codec, array->element);
+        array->element = type_id(codec, array->element);
         array->count = u32(codec, array->count);
     }
     if (!IMAGE_VECTOR(codec, fn->dictionaries, 8)) {
@@ -649,7 +668,7 @@ static bool collection_image(ImageCodec *codec, Function *fn)
     Arena *arena = &codec->program->arena;
     for (size_t i = 0; i < fn->dictionaries.count && !codec->error; ++i) {
         DictSite *dict = &fn->dictionaries.data[i];
-        dict->type = u32(codec, dict->type);
+        dict->type = type_id(codec, dict->type);
         dict->count = (uint32_t)count(codec, dict->count, TABLE_LIMIT);
         if (codec->input) {
             dict->fields = allocate(codec, arena, dict->count, sizeof *dict->fields, 8);
@@ -657,7 +676,7 @@ static bool collection_image(ImageCodec *codec, Function *fn)
         for (uint32_t j = 0; j < dict->count && !codec->error; ++j) {
             DictFieldInfo *field = &dict->fields[j];
             field->name = name_text(codec, field->name, arena);
-            field->type = u32(codec, field->type);
+            field->type = type_id(codec, field->type);
         }
     }
     if (!IMAGE_VECTOR(codec, fn->iterations, 12)) {
@@ -681,7 +700,7 @@ static bool capture_image(ImageCodec *codec, Function *fn, size_t length)
     for (size_t i = 0; i < fn->captures.count && !codec->error; ++i) {
         CaptureInfo *capture = &fn->captures.data[i];
         capture->name = name_text(codec, capture->name, arena);
-        capture->type = u32(codec, capture->type);
+        capture->type = type_id(codec, capture->type);
         capture->index = u32(codec, capture->index);
         capture->enclosing_capture = flag(codec, capture->enclosing_capture);
         capture->constant = flag(codec, capture->constant);
@@ -747,7 +766,7 @@ static bool debug_image(ImageCodec *codec, Function *fn, size_t length)
         DebugLocal *local = &fn->debug_locals.data[i];
         local->name = name_text(codec, local->name, &codec->program->arena);
         local->declaration = span(codec, local->declaration, length);
-        local->type = u32(codec, local->type);
+        local->type = type_id(codec, local->type);
         local->slot = u32(codec, local->slot);
         local->first = u32(codec, local->first);
         local->past_last = u32(codec, local->past_last);
@@ -771,7 +790,7 @@ static bool function_image(ImageCodec *codec, Function *fn, size_t index)
     fn->index = (uint32_t)index;
     fn->register_count = u32(codec, fn->register_count);
     fn->scope_depth = u32(codec, fn->scope_depth);
-    fn->result = u32(codec, fn->result);
+    fn->result = type_id(codec, fn->result);
     fn->implicit_result = flag(codec, fn->implicit_result);
     fn->local_name = flag(codec, fn->local_name);
     fn->may_await = flag(codec, fn->may_await);

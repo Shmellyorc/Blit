@@ -1,0 +1,19 @@
+import grid
+import image
+import tilemap
+
+cells := grid.line(vec2(0, 0), vec2(2, 2))
+print("Touched cells", cells)
+free(cells)
+
+map := tilemap.create(4, 4, 16, 16)
+tile := image.create(16, 16, #3080c0)
+id := tilemap.add_tileset(map, tile)
+free(tile)
+tilemap.set(map, 1, 0, id)
+hit := tilemap.raycast(map, vec2(8, 8), vec2(40, 40))
+if hit != nil then
+    print("Hit tile", hit.tile, "at", hit.cell)
+    free(hit)
+end
+free(map)

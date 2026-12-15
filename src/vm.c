@@ -15,6 +15,7 @@
 #include "math_library.h"
 #include "game_value.h"
 #include "geometry.h"
+#include "grid.h"
 #include "noise.h"
 #include "easing.h"
 #include "paths.h"
@@ -7287,6 +7288,27 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
         return native_tilemap_edit(vm, frame, operation, map, args, result);
     case NATIVE_TILEMAP_TILE_TO_WORLD: case NATIVE_TILEMAP_WORLD_TO_TILE: case NATIVE_TILEMAP_PICK:
         return native_tilemap_point(vm, frame, operation, map, args, result);
+    case NATIVE_TILEMAP_RAYCAST: {
+        int64_t layer;
+        if (!tilemap_resolve_layer(vm, frame, operation, map, args + 3, 0, &layer)) {
+            return false;
+        }
+        Vec2 start = args[1].value.as.vec2, finish = args[2].value.as.vec2;
+        TileRayHit hit;
+        const char *failure = tilemap_raycast(map, layer, start, finish, &hit);
+        if (failure) {
+            return tilemap_failure(vm, frame, operation, failure);
+        }
+        if (!hit.tile) {
+            *result = (Value){.kind = VALUE_NIL};
+            return true;
+        }
+        static const char *const fields[] = {"cell", "tile", "layer", "position", "fraction"};
+        Value items[] = {value_vec2(hit.cell.x, hit.cell.y), value_integer(hit.tile), value_integer(layer),
+            value_vec2(fma(hit.fraction, finish.x - start.x, start.x), fma(hit.fraction, finish.y - start.y, start.y)),
+            {VALUE_FLOAT, {.decimal = hit.fraction}}};
+        return named_values(vm, frame, fields, items, sizeof items / sizeof *items, result);
+    }
     case NATIVE_TILEMAP_DRAW: case NATIVE_TILEMAP_DRAW_BACKGROUND:
         return native_tilemap_draw(vm, frame, operation, map, args);
     case NATIVE_TILEMAP_DRAWN: *result = value_integer((int64_t)tilemap_drawn(map)); return true;
@@ -10060,6 +10082,91 @@ static bool sort_array(Vm *vm, const Frame *frame, Value array, const Slot *comp
     return ok;
 }
 
+typedef struct {
+    Heap *heap;
+    Value output;
+    HeapStatus status;
+    size_t count;
+} GridOutput;
+
+static bool grid_output_cell(void *context, int64_t x, int64_t y, double fraction)
+{
+    (void)fraction;
+    GridOutput *output = context;
+    if (output->count == GRID_GENERATION_LIMIT) {
+        output->status = HEAP_TOO_LARGE;
+        return false;
+    }
+    ++output->count;
+    if (output->output.kind == VALUE_ARRAY) {
+        output->status = heap_array_add(output->heap, output->output, value_vec2((double)x, (double)y), false);
+    }
+    return output->status == HEAP_OK;
+}
+
+static bool native_grid(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Value arguments[4];
+    uint32_t parameter_count = natives[operation].parameter_count;
+    for (uint32_t i = 0; i < parameter_count; ++i) {
+        arguments[i] = args[i].value;
+    }
+    if (operation >= NATIVE_GRID_CELL_TO_WORLD && operation <= NATIVE_GRID_EUCLIDEAN) {
+        const char *failure = grid_query(operation, arguments, result);
+        return !failure || runtime_error(vm, frame, failure);
+    }
+    if (operation == NATIVE_GRID_RECTANGLE && !args[2].bound) {
+        arguments[2] = value_bool(true);
+    }
+    if (operation == NATIVE_GRID_NEIGHBORS && !args[1].bound) {
+        arguments[1] = (Value){VALUE_ENUM, {.enumeration = {TYPE_GRID_CONNECTIVITY, GRID_CARDINAL}}};
+    }
+    Span span = active_span(frame);
+    const Slot *destination = &args[parameter_count - 1];
+    bool fresh = !destination->bound;
+    if (!fresh) {
+        Type type;
+        if (!check_heap(vm, frame, span, heap_value_type(&vm->heap, destination->value, &type))) {
+            return false;
+        }
+        Type element = types_element(&vm->heap.types, type);
+        if (element != TYPE_VEC2 && element != TYPE_ANY) {
+            return runtime_error(vm, frame, "grid output must be an array of vec2 or any");
+        }
+        if (heap_mutation_blocked(&vm->heap, destination->value)) {
+            return check_heap(vm, frame, span, HEAP_MUTATION_GUARDED);
+        }
+    }
+    GridOutput count = {0};
+    const char *failure = grid_generate(operation, arguments, grid_output_cell, &count);
+    if (failure) {
+        return runtime_error(vm, frame, failure);
+    }
+    if (!check_heap(vm, frame, span, count.status)) {
+        return false;
+    }
+    Value output = fresh ? (Value){0} : destination->value;
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = fresh ? heap_make_array(&vm->heap, TYPE_VEC2, 0, frame->id, site, &output) : HEAP_OK;
+    if (!check_heap(vm, frame, span, status)) {
+        return false;
+    }
+    status = heap_array_reserve(&vm->heap, output, count.count);
+    if (status == HEAP_OK && !fresh) {
+        status = heap_clear(&vm->heap, output);
+    }
+    GridOutput write = {.heap = &vm->heap, .output = output};
+    if (status == HEAP_OK) {
+        grid_generate(operation, arguments, grid_output_cell, &write);
+        status = write.status;
+    }
+    if (status != HEAP_OK && fresh) {
+        heap_free(&vm->heap, output);
+    }
+    *result = fresh ? output : heap_borrow(output);
+    return check_heap(vm, frame, span, status);
+}
+
 static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const Slot *args,
                                  Value *result, bool awaited, const Value *receiver)
 {
@@ -10321,8 +10428,11 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
         return native_tween(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_DIRTY_REGION) {
+    if ((id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_DIRTY_REGION) || id == NATIVE_TILEMAP_RAYCAST) {
         return native_tilemap(vm, frame, id, args, result);
+    }
+    if (id == NATIVE_GRID_LINE || (id >= NATIVE_GRID_CELL_TO_WORLD && id <= NATIVE_GRID_OCCUPIED_CELLS)) {
+        return native_grid(vm, frame, id, args, result);
     }
     if (id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_REACHABLE) {
         return native_pathfinding(vm, frame, id, args, result);

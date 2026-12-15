@@ -1,6 +1,7 @@
 #include "tilemap.h"
 #include "draw_geometry.h"
 #include "game_clock.h"
+#include "grid.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -1313,6 +1314,47 @@ static bool layer_selection(const Tilemap *map, int64_t layer, size_t *begin, si
     *begin = layer == -1 ? 0 : (size_t)layer;
     *end = layer == -1 ? map->layer_count : (size_t)layer + 1;
     return true;
+}
+
+typedef struct {
+    const Tilemap *map;
+    const TileLayer *layer;
+    TileRayHit *hit;
+    size_t remaining;
+    bool exhausted;
+} TileRay;
+
+static bool ray_cell(void *context, int64_t x, int64_t y, double fraction)
+{
+    TileRay *ray = context;
+    if (!ray->remaining) {
+        ray->exhausted = true;
+        return false;
+    }
+    --ray->remaining;
+    if (!tilemap_in_bounds(ray->map, x, y)) {
+        return true;
+    }
+    uint32_t tile = layer_cell(ray->layer, (int)x, (int)y) & TILEMAP_CELL_ID;
+    if (!tile) {
+        return true;
+    }
+    *ray->hit = (TileRayHit){{(double)x, (double)y}, tile, fraction};
+    return false;
+}
+
+const char *tilemap_raycast(const Tilemap *map, int64_t layer, Vec2 start, Vec2 finish, TileRayHit *hit)
+{
+    if (layer < 0 || (uint64_t)layer >= map->layer_count) {
+        return "tilemap layer does not exist";
+    }
+    const TileLayer *item = &map->layers[layer];
+    Vec2 offset = item->info.offset;
+    *hit = (TileRayHit){0};
+    TileRay ray = {map, item, hit, 8 * TILEMAP_COORDINATE_LIMIT, false};
+    const char *failure = grid_traverse(fractional_cell(map, (Vec2){start.x - offset.x, start.y - offset.y}),
+        fractional_cell(map, (Vec2){finish.x - offset.x, finish.y - offset.y}), ray_cell, &ray);
+    return ray.exhausted ? "tilemap ray exceeds the number of cells that can be traversed" : failure;
 }
 
 const char *tilemap_solid(const Tilemap *map, int64_t layer, int64_t x, int64_t y, bool *result)

@@ -139,7 +139,8 @@ scene.clear()
         assert diagnostic["code"] == "BL4002" and fragment in diagnostic["message"], result
 
     for contents in ('data := {}\nassert(not data.contains("missing"))\nfree(data)\n',
-                     'import math\nassert(math.sqrt(4) == 2)\n'):
+                     'import math\nassert(math.sqrt(4) == 2)\n',
+                     'import grid\nassert(grid.connectivity.ALL == grid.connectivity.ALL)\n'):
         newer_source = temporary / "version_4.bl"
         newer_source.write_text(contents, encoding="utf-8")
         command(EMITTER, newer_source, corrupt)
