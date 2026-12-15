@@ -44,7 +44,7 @@ typedef struct {
     InputTouchKind kind;
 } InputTouch;
 
-enum { INPUT_BINDING_LIMIT = 32 };
+enum { INPUT_BINDING_LIMIT = 32, INPUT_GAMEPAD_TYPE_COUNT = SDL_GAMEPAD_TYPE_STEAM + 1 };
 
 bool input_create(Input **input);
 void input_destroy(Input *input);
@@ -70,7 +70,8 @@ SDL_JoystickID input_prompt_gamepad(const Input *input);
 const char *input_gamepad_button(const Input *input, int64_t id, Text name, InputQuery query, bool *result);
 const char *input_gamepad_axis(const Input *input, int64_t id, Text name, double deadzone, double *value);
 const char *input_gamepad_stick(const Input *input, int64_t id, Text name, double deadzone, Vec2 *value);
-const char *input_gamepad_info(const Input *input, int64_t id, Text *name, Text *type, int64_t *player, bool *rumble);
+const char *input_gamepad_info(const Input *input, int64_t id, Text *name, SDL_GamepadType *type,
+                               int64_t *player, bool *rumble);
 const char *input_gamepad_label(const Input *input, int64_t id, Text button, Text *label);
 const char *input_gamepad_assign(Input *input, int64_t id, int64_t player);
 const char *input_gamepad_rumble(Input *input, int64_t id, double low, double high, double seconds);

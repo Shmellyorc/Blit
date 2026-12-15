@@ -125,11 +125,14 @@ int main(int argc, char **argv)
     CHECK(!input_bind(input, first_jump, &jump_control, 1, 0.5, 0.2));
     CHECK(!input_bind(input, second_jump, &jump_control, 1, 0.5, 0.2));
     CHECK(!input_bind(input, steer, &steer_control, 1, 0.5, 0.2));
-    Text name, type, label;
+    Text name, label;
+    SDL_GamepadType type;
     int64_t player;
     bool supported;
     CHECK(!input_gamepad_info(input, first, &name, &type, &player, &supported));
-    CHECK(text_equal(name, text_from_cstr(device.name)) && type.length && player == 1 && supported);
+    CHECK(text_equal(name, text_from_cstr(device.name)) && player == 1 && supported);
+    SDL_Gamepad *pad = SDL_GetGamepadFromID(first);
+    CHECK(pad && type == SDL_GetGamepadType(pad));
     CHECK(!input_gamepad_info(input, second, &name, &type, &player, &supported) && player == 2);
     Text south = text_from_cstr("south");
     CHECK(!input_gamepad_label(input, first, south, &label) && label.length);

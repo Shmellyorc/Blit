@@ -575,6 +575,16 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 2, "noise.kind.", True))
     assert {item["label"] for item in choices} == {"PERLIN", "SIMPLEX", "CELLULAR", "VALUE"}, choices
 
+    controllers = 'import input\nfamily : input.gamepad_type = input.gamepad_info(1).type\n'
+    assert replace(controllers, version + 65) == []
+    unfinished = controllers + "input.gamepad_type.\n"
+    replace(unfinished, version + 66)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 2, "input.gamepad_type.", True))
+    assert {item["label"] for item in choices} == {
+        "UNKNOWN", "STANDARD", "XBOX360", "XBOXONE", "PS3", "PS4", "PS5", "SWITCH_PRO",
+        "JOYCON_LEFT", "JOYCON_RIGHT", "JOYCON_PAIR", "GAMECUBE", "STEAM",
+    }, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

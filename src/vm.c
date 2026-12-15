@@ -4464,7 +4464,8 @@ static bool input_gamepad_list(Vm *vm, const Frame *frame, bool changed, Value *
 
 static bool native_input_gamepad_info(Vm *vm, const Frame *frame, int64_t id, Value *result)
 {
-    Text name, type;
+    Text name;
+    SDL_GamepadType type;
     int64_t player;
     bool rumble;
     const char *failure = input_gamepad_info(vm->input, id, &name, &type, &player, &rumble);
@@ -4472,11 +4473,11 @@ static bool native_input_gamepad_info(Vm *vm, const Frame *frame, int64_t id, Va
         return false;
     }
     static const char *const keys[] = {"name", "type", "player", "rumble"};
-    Value fields[4] = {{0}, {0}, value_integer(player), value_bool(rumble)};
-    bool ok = owned_string(vm, frame, name, &fields[0]) && owned_string(vm, frame, type, &fields[1]) &&
+    Value fields[] = {{0}, {VALUE_ENUM, {.enumeration = {TYPE_GAMEPAD_TYPE, type}}},
+                      value_integer(player), value_bool(rumble)};
+    bool ok = owned_string(vm, frame, name, &fields[0]) &&
               named_values(vm, frame, keys, fields, sizeof fields / sizeof *fields, result);
     value_release(fields[0]);
-    value_release(fields[1]);
     return ok;
 }
 

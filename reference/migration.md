@@ -87,6 +87,9 @@ Replace cursor strings such as `"crosshair"` with
 `input.cursor_shape.CROSSHAIR`. Key, mouse button, gamepad control and
 action names are still strings.
 
+Compare the `type` field from `input.gamepad_info` to an
+`input.gamepad_type` member such as `input.gamepad_type.XBOXONE`.
+
 ## Animation and tween enum options
 
 Replace playback direction strings with `animation.direction` members, for

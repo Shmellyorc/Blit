@@ -970,16 +970,17 @@ const char *input_gamepad_stick(const Input *input, int64_t id, Text name, doubl
     return NULL;
 }
 
-const char *input_gamepad_info(const Input *input, int64_t id, Text *name, Text *type, int64_t *player, bool *rumble)
+const char *input_gamepad_info(const Input *input, int64_t id, Text *name, SDL_GamepadType *type,
+                               int64_t *player, bool *rumble)
 {
     const InputPad *pad = pad_by_id(input, id);
     if (!pad) {
         return missing_gamepad;
     }
     const char *device_name = SDL_GetGamepadName(pad->handle);
-    const char *device_type = SDL_GetGamepadStringForType(SDL_GetGamepadType(pad->handle));
+    SDL_GamepadType device_type = SDL_GetGamepadType(pad->handle);
     *name = text_from_cstr(device_name ? device_name : "Gamepad");
-    *type = text_from_cstr(device_type ? device_type : "unknown");
+    *type = (unsigned)device_type < INPUT_GAMEPAD_TYPE_COUNT ? device_type : SDL_GAMEPAD_TYPE_UNKNOWN;
     *player = pad->player;
     *rumble = SDL_GetBooleanProperty(SDL_GetGamepadProperties(pad->handle), SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
     return NULL;

@@ -1,5 +1,25 @@
 # Blit library reference
 
+## Resource conventions
+
+Use `create` to allocate a new resource, `load` to read an asset into
+memory, and `open` to access a stream, archive or connection. Constructors
+named for their result include `physics.world`, `pathfinding.grid` and
+`animation.instance`. Use `net.server` and `net.client` to create ENet
+hosts with their respective roles.
+
+Pass the resource as the first argument to queries and setters that act
+on it. Inspection functions such as `fs.info` and `net.stats` return
+dictionary snapshots. Release owned snapshots and handles with `free`.
+Each library documents borrowed handles, including physics bodies
+returned by queries and children attached to a UI tree.
+
+Check for nil when a query can miss, such as `fs.info` or
+`physics.raycast`. Check the result of a boolean request such as
+`window.set_monitor` before assuming it took effect. Invalid values,
+expired handles and other runtime errors can be handled with `try` and
+`catch`.
+
 ## Window and drawing surface
 
 `import window` · `import draw`
@@ -536,6 +556,10 @@ state.
 Gamepad calls start the SDL gamepad subsystem on demand and can run without a
 window. Use `input.poll()` in a headless or manual loop to receive updates.
 IDs remain stable for one connection and become invalid on disconnect.
+Controller families include `STANDARD`, `XBOX360`, `XBOXONE`, `PS3`,
+`PS4`, `PS5`, `SWITCH_PRO`, `JOYCON_LEFT`, `JOYCON_RIGHT`, `JOYCON_PAIR`,
+`GAMECUBE` and `STEAM`. Use `input.gamepad_type.UNKNOWN` for devices
+whose family is unavailable.
 
 | Function | Behavior |
 | --- | --- |
@@ -544,7 +568,7 @@ IDs remain stable for one connection and become invalid on disconnect.
 | `input.gamepad_down(gamepad, button)`, `input.gamepad_pressed(gamepad, button)`, `input.gamepad_released(gamepad, button)` | Read held state or an edge. Face buttons use physical position names `"south"`, `"east"`, `"west"` and `"north"`. SDL names such as `"start"` and `"dpup"` also work. |
 | `input.gamepad_axis(gamepad, axis, deadzone = 0.2)` | Reads an axis such as `"leftx"` or `"lefttrigger"`. Stick axes use −1 through 1, triggers use 0 through 1, and the interval outside the deadzone is scaled to the full range. |
 | `input.gamepad_stick(gamepad, stick, deadzone = 0.2)` | Returns a left or right stick `vec2` with radial deadzone and length at most one. |
-| `input.gamepad_assign(gamepad, player)`, `input.gamepad_info(gamepad)` | Assign a device to player 1 through 32 or pass zero to unassign it. The owned info dictionary contains `name`, `type`, `player` and `rumble`. |
+| `input.gamepad_assign(gamepad, player)`, `input.gamepad_info(gamepad)` | Assign a device to player 1 through 32 or pass zero to unassign it. The owned info dictionary contains `name`, `type` (an `input.gamepad_type`), `player` and `rumble`. |
 | `input.gamepad_label(gamepad, button)` | Returns a button prompt label, such as `"A"` or `"Cross"`, for the controller. |
 | `input.device()`, `input.device_gamepad()` | Report the latest meaningful input device as `input.device_type.KEYBOARD_MOUSE` or `input.device_type.GAMEPAD`, and its gamepad ID or nil. Small stick fluctuations leave prompts unchanged. |
 | `input.gamepad_rumble(gamepad, low, high, seconds = 0.2)` | Drives supported low- and high-frequency motors at strengths from 0 through 1. Duration is at most 60 seconds. |

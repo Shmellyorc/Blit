@@ -19,6 +19,8 @@ free(changes)
 input.gamepad_assign(gamepad, 3)
 info := input.gamepad_info(gamepad)
 assert(info.name == "Blit virtual gamepad" and info.player == 3 and info.rumble)
+family : input.gamepad_type = info.type
+assert(family == input.gamepad_type.STANDARD or family == input.gamepad_type.UNKNOWN)
 free(info)
 assert(input.gamepad_axis(gamepad, "leftx", deadzone = 0) == -1)
 controls := ["axis:leftx-"]
