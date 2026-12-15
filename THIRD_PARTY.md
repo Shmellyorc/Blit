@@ -27,5 +27,6 @@ and Steven Worley's [A Cellular Texture Basis Function](https://raytracing-bg.ne
 - Blit uses libcurl by Daniel Stenberg and contributors for HTTP, HTTPS and WebSocket clients. [curl license](licenses/curl.txt), [libcurl documentation](https://curl.se/libcurl/)
 - Blit embeds DejaVu Sans 2.37 as its default font. [Font license and authors](licenses/dejavu.txt), [DejaVu project](https://dejavu-fonts.github.io/)
 - Blit uses Box2D by Erin Catto and contributors for 2D physics. [MIT license](licenses/box2d.txt), [Box2D project](https://box2d.org/)
+- Blit uses PCRE2 for Tiled world filename patterns. [PCRE2 license](licenses/pcre2.txt), [PCRE2 project](https://www.pcre2.org/)
 - Blit uses miniaudio by David Reid and contributors for audio decoding, mixing and playback. [miniaudio license](licenses/miniaudio.txt), [miniaudio project](https://miniaud.io/)
 - The miniaudio reverb node uses verblib by Philip Bennefall. [verblib license](licenses/verblib.txt)

@@ -14,6 +14,13 @@ typedef struct {
     size_t remaining;
     uint64_t frame;
     AllocationSite site;
+    FileStream *stream;
+    char *buffer;
+    size_t base;
+    bool finished;
+    int read_error;
+    JsonProjection project;
+    void *context;
 } Reader;
 
 typedef struct {
@@ -25,9 +32,35 @@ typedef struct {
     size_t limit;
 } Writer;
 
-static unsigned char peek(const Reader *reader)
+enum { JSON_BLOCK = 16384 };
+
+static size_t available(const Reader *reader)
 {
-    return reader->offset < reader->text.length ? (unsigned char)reader->text.data[reader->offset] : 0;
+    return reader->text.length - (reader->offset - reader->base);
+}
+
+static const char *current_text(const Reader *reader)
+{
+    return reader->text.data + (reader->offset - reader->base);
+}
+
+static bool ensure_input(Reader *reader, size_t count)
+{
+    while (available(reader) < count && reader->stream && !reader->finished) {
+        size_t tail = available(reader);
+        memmove(reader->buffer, current_text(reader), tail);
+        reader->base = reader->offset;
+        size_t read = 0;
+        reader->read_error = file_read_into(reader->stream, (uint8_t *)reader->buffer + tail, JSON_BLOCK - tail, &read);
+        reader->text.length = tail + read;
+        reader->finished = !read || reader->read_error || reader->base + reader->text.length > FILE_READ_LIMIT;
+    }
+    return available(reader) >= count;
+}
+
+static unsigned char peek(Reader *reader)
+{
+    return ensure_input(reader, 1) ? (unsigned char)*current_text(reader) : 0;
 }
 
 static bool consume(Reader *reader, unsigned char token)
@@ -50,8 +83,7 @@ static void whitespace(Reader *reader)
 
 static bool match_word(Reader *reader, Text word)
 {
-    if (word.length > reader->text.length - reader->offset ||
-        memcmp(reader->text.data + reader->offset, word.data, word.length) != 0) {
+    if (!ensure_input(reader, word.length) || memcmp(current_text(reader), word.data, word.length) != 0) {
         return false;
     }
     reader->offset += word.length;
@@ -63,43 +95,88 @@ static bool digit(unsigned char c)
     return c >= '0' && c <= '9';
 }
 
-static const char *read_number(Reader *reader, Value *result)
+typedef struct {
+    char local[64];
+    size_t length;
+    StringBuilder excess;
+    bool failed;
+} NumberToken;
+
+static void take_number_character(Reader *reader, NumberToken *token)
 {
-    size_t initial = reader->offset;
-    consume(reader, '-');
+    if (token && !token->failed) {
+        if (token->length < sizeof token->local) {
+            token->local[token->length] = *current_text(reader);
+        } else {
+            if (token->length == sizeof token->local) {
+                token->failed = !string_builder_append(&token->excess, (Text){token->local, token->length});
+            }
+            if (!token->failed) {
+                token->failed = !string_builder_append(&token->excess, (Text){current_text(reader), 1});
+            }
+        }
+        ++token->length;
+    }
+    ++reader->offset;
+}
+
+static const char *scan_number(Reader *reader, NumberToken *token)
+{
+    if (peek(reader) == '-') {
+        take_number_character(reader, token);
+    }
     if (!digit(peek(reader))) {
         return "expected a digit after the sign";
     }
-    if (consume(reader, '0')) {
+    if (peek(reader) == '0') {
+        take_number_character(reader, token);
         if (digit(peek(reader))) {
             return "leading zero in JSON number";
         }
     } else {
         while (digit(peek(reader))) {
-            ++reader->offset;
+            take_number_character(reader, token);
         }
     }
-    if (consume(reader, '.')) {
+    if (peek(reader) == '.') {
+        take_number_character(reader, token);
         if (!digit(peek(reader))) {
             return "expected a digit after the decimal point";
         }
         while (digit(peek(reader))) {
-            ++reader->offset;
+            take_number_character(reader, token);
         }
     }
-    if (consume(reader, 'e') || consume(reader, 'E')) {
-        if (!consume(reader, '+')) {
-            consume(reader, '-');
+    if (peek(reader) == 'e' || peek(reader) == 'E') {
+        take_number_character(reader, token);
+        if (peek(reader) == '+' || peek(reader) == '-') {
+            take_number_character(reader, token);
         }
         if (!digit(peek(reader))) {
             return "expected an exponent digit";
         }
         while (digit(peek(reader))) {
-            ++reader->offset;
+            take_number_character(reader, token);
         }
     }
-    Text text = {reader->text.data + initial, reader->offset - initial};
-    return value_convert(value_string(text), text_from_cstr("number"), result);
+    return token && token->failed ? "out of memory" : NULL;
+}
+
+static const char *read_number(Reader *reader, Value *result)
+{
+    const char *initial = current_text(reader);
+    size_t start = reader->offset;
+    NumberToken token = {0};
+    const char *failure = scan_number(reader, reader->stream && result ? &token : NULL);
+    if (!failure && result) {
+        Text source = {initial, reader->offset - start};
+        if (reader->stream) {
+            source = token.length <= sizeof token.local ? (Text){token.local, token.length} : string_text(token.excess.string);
+        }
+        failure = value_convert(value_string(source), text_from_cstr("number"), result);
+    }
+    string_builder_destroy(&token.excess);
+    return failure;
 }
 
 static bool hex_word(Reader *reader, uint32_t *result)
@@ -137,7 +214,7 @@ static size_t utf8_write(uint32_t code, unsigned char bytes[4])
 
 static const char *read_escape(Reader *reader, StringBuilder *text)
 {
-    if (reader->offset == reader->text.length) {
+    if (!ensure_input(reader, 1)) {
         return "incomplete JSON escape";
     }
     unsigned char escape = peek(reader);
@@ -171,7 +248,7 @@ static const char *read_escape(Reader *reader, StringBuilder *text)
     }
     default: return "invalid JSON escape";
     }
-    return string_builder_append(text, (Text){(const char *)bytes, length}) ? NULL : "out of memory";
+    return !text || string_builder_append(text, (Text){(const char *)bytes, length}) ? NULL : "out of memory";
 }
 
 static const char *read_string(Reader *reader, Value *result)
@@ -181,36 +258,54 @@ static const char *read_string(Reader *reader, Value *result)
     }
     StringBuilder text = {0};
     const char *failure = "unterminated JSON string";
-    size_t initial = reader->offset;
-    while (reader->offset < reader->text.length) {
-        unsigned char c = peek(reader);
-        if (c == '"' || c == '\\') {
-            Text chunk = {reader->text.data + initial, reader->offset - initial};
-            if (!string_builder_append(&text, chunk)) {
-                failure = "out of memory";
+    while (ensure_input(reader, 1)) {
+        const char *start = current_text(reader);
+        size_t length = 0, count = available(reader);
+        while (length < count) {
+            unsigned char next = (unsigned char)start[length];
+            if (next == '"' || next == '\\' || next < 0x20) {
                 break;
             }
+            size_t width = utf8_width(start + length, count - length);
+            if (!width) {
+                break;
+            }
+            length += width;
+        }
+        if (result && !string_builder_append(&text, (Text){start, length})) {
+            failure = "out of memory";
+            break;
+        }
+        reader->offset += length;
+        if (length == count) {
+            continue;
+        }
+        unsigned char c = (unsigned char)*current_text(reader);
+        if (c == '"' || c == '\\') {
             ++reader->offset;
             if (c == '"') {
-                *result = string_builder_finish(&text);
+                if (result) {
+                    *result = string_builder_finish(&text);
+                }
                 return NULL;
             }
-            const char *escape_error = read_escape(reader, &text);
+            const char *escape_error = read_escape(reader, result ? &text : NULL);
             if (escape_error) {
                 failure = escape_error;
                 break;
             }
-            initial = reader->offset;
         } else if (c < 0x20) {
             failure = "unescaped control character in JSON string";
             break;
         } else {
-            size_t width = utf8_width(reader->text.data + reader->offset, reader->text.length - reader->offset);
-            if (!width) {
-                failure = "invalid UTF-8 in JSON string";
-                break;
+            if (available(reader) < 4 && reader->stream && !reader->finished) {
+                ensure_input(reader, 4);
+                if (utf8_width(current_text(reader), available(reader))) {
+                    continue;
+                }
             }
-            reader->offset += width;
+            failure = "invalid UTF-8 in JSON string";
+            break;
         }
     }
     string_builder_destroy(&text);
@@ -226,13 +321,14 @@ static void release_decoded(Heap *heap, Value result)
     }
 }
 
-static const char *read_value(Reader *reader, unsigned depth, Value *result);
+static const char *read_value(Reader *reader, unsigned depth, int projection, Value *result);
 
-static const char *read_entry(Reader *reader, unsigned depth, bool object, Value collection)
+static const char *read_entry(Reader *reader, unsigned depth, int projection, bool object, size_t index, Value collection)
 {
+    bool keep = projection != JSON_PROJECT_SKIP;
     Value key = {0};
     if (object) {
-        const char *failure = read_string(reader, &key);
+        const char *failure = read_string(reader, keep ? &key : NULL);
         if (failure) {
             return failure;
         }
@@ -242,9 +338,13 @@ static const char *read_entry(Reader *reader, unsigned depth, bool object, Value
             return "expected ':' after JSON object name";
         }
     }
+    if (reader->project && projection >= 0) {
+        projection = reader->project(reader->context, projection, object, object ? value_string_text(key) : (Text){0}, index);
+        keep = projection != JSON_PROJECT_SKIP;
+    }
     Value value;
-    const char *failure = read_value(reader, depth, &value);
-    if (!failure) {
+    const char *failure = read_value(reader, depth, projection, keep ? &value : NULL);
+    if (!failure && keep) {
         HeapStatus status = object ? heap_dict_insert(reader->heap, collection, key, value, TYPE_ANY, true) :
                                      heap_array_add(reader->heap, collection, value, true);
         if (status == HEAP_OK) {
@@ -258,7 +358,7 @@ static const char *read_entry(Reader *reader, unsigned depth, bool object, Value
     return failure;
 }
 
-static const char *read_collection(Reader *reader, unsigned depth, Value *result)
+static const char *read_collection(Reader *reader, unsigned depth, int projection, Value *result)
 {
     if (depth >= JSON_DEPTH) {
         return "JSON nesting limit exceeded";
@@ -268,16 +368,20 @@ static const char *read_collection(Reader *reader, unsigned depth, Value *result
         consume(reader, '[');
     }
     unsigned char close = object ? '}' : ']';
-    Value collection;
-    HeapStatus status = object ? heap_make_dict(reader->heap, TYPE_STRING, TYPE_ANY, true,
-                                               reader->frame, reader->site, &collection) :
-        heap_make_array(reader->heap, TYPE_ANY, 0, reader->frame, reader->site, &collection);
-    if (status != HEAP_OK) {
-        return heap_status_message(status);
+    Value collection = {0};
+    if (result) {
+        HeapStatus status = object ? heap_make_dict(reader->heap, TYPE_STRING, TYPE_ANY, true,
+                                                   reader->frame, reader->site, &collection) :
+            heap_make_array(reader->heap, TYPE_ANY, 0, reader->frame, reader->site, &collection);
+        if (status != HEAP_OK) {
+            return heap_status_message(status);
+        }
     }
     whitespace(reader);
     if (consume(reader, close)) {
-        *result = collection;
+        if (result) {
+            *result = collection;
+        }
         return NULL;
     }
     const char *failure = NULL;
@@ -286,13 +390,15 @@ static const char *read_collection(Reader *reader, unsigned depth, Value *result
             failure = "JSON object member limit exceeded";
             break;
         }
-        failure = read_entry(reader, depth + 1, object, collection);
+        failure = read_entry(reader, depth + 1, projection, object, members, collection);
         if (failure) {
             break;
         }
         whitespace(reader);
         if (consume(reader, close)) {
-            *result = collection;
+            if (result) {
+                *result = collection;
+            }
             return NULL;
         }
         if (!consume(reader, ',')) {
@@ -301,20 +407,24 @@ static const char *read_collection(Reader *reader, unsigned depth, Value *result
         }
         whitespace(reader);
     }
-    heap_free(reader->heap, collection);
+    if (result) {
+        heap_free(reader->heap, collection);
+    }
     return failure;
 }
 
-static const char *read_value(Reader *reader, unsigned depth, Value *result)
+static const char *read_value(Reader *reader, unsigned depth, int projection, Value *result)
 {
-    if (!reader->remaining) {
-        return "JSON value limit exceeded";
+    if (result) {
+        if (!reader->remaining) {
+            return "JSON value limit exceeded";
+        }
+        --reader->remaining;
     }
-    --reader->remaining;
     whitespace(reader);
     unsigned char c = peek(reader);
     if (c == '[' || c == '{') {
-        return read_collection(reader, depth, result);
+        return read_collection(reader, depth, projection, result);
     }
     if (c == '"') {
         return read_string(reader, result);
@@ -323,38 +433,67 @@ static const char *read_value(Reader *reader, unsigned depth, Value *result)
         return read_number(reader, result);
     }
     if (match_word(reader, text_from_cstr("null"))) {
-        *result = (Value){.kind = VALUE_NIL};
+        if (result) {
+            *result = (Value){.kind = VALUE_NIL};
+        }
         return NULL;
     }
     if (match_word(reader, text_from_cstr("true"))) {
-        *result = value_bool(true);
+        if (result) {
+            *result = value_bool(true);
+        }
         return NULL;
     }
     if (match_word(reader, text_from_cstr("false"))) {
-        *result = value_bool(false);
+        if (result) {
+            *result = value_bool(false);
+        }
         return NULL;
     }
     return "expected a JSON value";
 }
 
+static const char *read_document(Reader *reader, int projection, Value *result, size_t *error_position)
+{
+    const char *failure = read_value(reader, 0, projection, result);
+    bool loaded = !failure;
+    if (loaded) {
+        whitespace(reader);
+        if (ensure_input(reader, 1)) {
+            failure = "unexpected data after JSON value";
+        }
+    }
+    if (reader->read_error) {
+        failure = strerror(reader->read_error);
+    } else if (reader->stream && reader->base + reader->text.length > FILE_READ_LIMIT) {
+        failure = "JSON input size limit exceeded";
+    }
+    if (loaded && failure) {
+        release_decoded(reader->heap, *result);
+    }
+    *error_position = reader->offset;
+    return failure;
+}
+
 const char *json_parse(Heap *heap, Text input, uint64_t frame, AllocationSite site,
                        Value *result, size_t *error_position)
 {
-    Reader reader = {.heap = heap, .text = input, .frame = frame, .site = site, .remaining = JSON_VALUES};
     if (input.length > JSON_SIZE) {
         *error_position = 0;
         return "JSON input size limit exceeded";
     }
-    const char *failure = read_value(&reader, 0, result);
-    if (!failure) {
-        whitespace(&reader);
-        if (reader.offset < input.length) {
-            release_decoded(heap, *result);
-            failure = "unexpected data after JSON value";
-        }
-    }
-    *error_position = reader.offset;
-    return failure;
+    Reader reader = {.heap = heap, .text = input, .frame = frame, .site = site, .remaining = JSON_VALUES};
+    return read_document(&reader, JSON_PROJECT_KEEP, result, error_position);
+}
+
+const char *json_read_projected(Heap *heap, FileStream *stream, uint64_t frame, AllocationSite site,
+                                JsonProjection project, void *context, Value *result, size_t *error_position)
+{
+    char buffer[JSON_BLOCK];
+    Reader reader = {.heap = heap, .text = {buffer, 0}, .frame = frame, .site = site, .remaining = JSON_VALUES,
+                     .stream = stream, .buffer = buffer, .project = project, .context = context};
+    match_word(&reader, text_from_cstr("\xef\xbb\xbf"));
+    return read_document(&reader, 0, result, error_position);
 }
 
 static const char *write_text(Writer *writer, Text text)

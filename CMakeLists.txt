@@ -76,6 +76,20 @@ else()
 endif()
 
 include(FetchContent)
+FetchContent_Declare(blit_pcre2
+    URL https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.tar.gz
+    URL_HASH SHA256=929f0b20e62879252a15886b06c89f1edef61a363cbd5826fb041080a5e557ae
+    SOURCE_SUBDIR src)
+FetchContent_MakeAvailable(blit_pcre2)
+function(blit_add_pcre2)
+    set(BUILD_SHARED_LIBS OFF)
+    set(BUILD_STATIC_LIBS ON)
+    set(PCRE2_BUILD_PCRE2GREP OFF)
+    set(PCRE2_BUILD_TESTS OFF)
+    set(PCRE2_SUPPORT_JIT OFF)
+    add_subdirectory("${blit_pcre2_SOURCE_DIR}" "${blit_pcre2_BINARY_DIR}" EXCLUDE_FROM_ALL)
+endfunction()
+blit_add_pcre2()
 FetchContent_Declare(blit_enet
     URL https://codeload.github.com/lsalzman/enet/tar.gz/refs/tags/v1.3.18
     URL_HASH SHA256=28603c895f9ed24a846478180ee72c7376b39b4bb1287b73877e5eae7d96b0dd
@@ -267,7 +281,7 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/camera.c src/maxrects.c src/atlas.c src/font.c src/text_layout.c src/clipping.c src/palette.c src/texture_mapping.c
     src/native_dialog.c src/physics.c src/audio.c src/audio_bus.c src/audio_effects.c src/input.c src/animation.c src/tween.c src/tilemap.c
     src/tile_import.c src/tile_import_tiled.c src/tile_import_ldtk.c src/tile_entities.c src/tile_collision.c src/tile_navigation.c
-    src/pathfinding.c
+    src/tile_world.c src/pathfinding.c
     src/particles.c src/particles_shape.c src/particles_motion.c src/polygon.c
     src/ui.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/text_draw.c src/network.c src/socket_transport.c
     src/web_transport.c src/profiler.c src/program_image.c src/game_package.c
@@ -278,7 +292,7 @@ target_include_directories(blit_runtime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen
 target_include_directories(blit_runtime SYSTEM PRIVATE "${blit_stb_SOURCE_DIR}")
 target_link_libraries(blit_runtime PRIVATE ZLIB::ZLIB ${BLIT_ZSTD_TARGET} libzip::zip blit_crypto SDL3::SDL3
     ${BLIT_WEBP_TARGET} ${BLIT_FREETYPE_TARGET} ${BLIT_HARFBUZZ_TARGET} SheenBidi::SheenBidi box2d::box2d blit_miniaudio)
-target_link_libraries(blit_runtime PRIVATE enet CURL::libcurl)
+target_link_libraries(blit_runtime PRIVATE enet CURL::libcurl pcre2-8-static)
 if(BLIT_ENABLE_LOCALE)
     find_package(ICU 68 REQUIRED COMPONENTS uc i18n)
     target_sources(blit_runtime PRIVATE src/localization.c)
@@ -522,7 +536,7 @@ if(BUILD_TESTING)
             system_dialog_unawaited system_dialog_virtual system_dialog_headless
             window_headless window_bad_mode lifecycle_headless lifecycle_exit lifecycle_failure lifecycle_invalid switch defaults factories value_display
             image image_stale image_bad_data camera camera_bad_size font font_bad_sheet palette physics physics_queries
-            physics_joints physics_contacts physics_one_way physics_character input_headless animation tween tilemap tile_import tile_entities tile_factories tile_collision tile_navigation pathfinding particles
+            physics_joints physics_contacts physics_one_way physics_character input_headless animation tween tilemap tile_import tile_entities tile_factories tile_collision tile_navigation tile_world pathfinding particles
             ui_layout ui_signals scene_layers scene_mutation scene_tasks net_roundtrip socket_transport
             test_registration
             convert iteration imports root check empty syntax type

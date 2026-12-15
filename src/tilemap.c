@@ -214,11 +214,23 @@ Vec2 tilemap_pixel_size(const Tilemap *map)
     if (map->level.pixel_size.x > 0 && map->level.pixel_size.y > 0) {
         return map->level.pixel_size;
     }
-    if (map->projection == TILEMAP_ISOMETRIC) {
-        double span = (map->width + map->height) * 0.5;
-        return (Vec2){span * map->tile_width, span * map->tile_height};
+    return tilemap_extent_pixels(map->width, map->height, map->tile_width, map->tile_height, map->projection);
+}
+
+Vec2 tilemap_extent_pixels(int64_t width, int64_t height, int64_t tile_width, int64_t tile_height,
+                           TilemapProjection projection)
+{
+    if (projection == TILEMAP_ISOMETRIC) {
+        double span = ((double)width + (double)height) * 0.5;
+        return (Vec2){span * (double)tile_width, span * (double)tile_height};
     }
-    return (Vec2){(double)map->width * map->tile_width, (double)map->height * map->tile_height};
+    return (Vec2){(double)width * (double)tile_width, (double)height * (double)tile_height};
+}
+
+void tilemap_place_level(Tilemap *map, Vec2 position, int64_t depth)
+{
+    map->level.world_position = position;
+    map->level.world_depth = depth;
 }
 
 TilemapProjection tilemap_projection(const Tilemap *map)

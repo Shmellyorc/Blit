@@ -700,6 +700,17 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     hints = client.query("textDocument/signatureHelp", choose(source_uri, background, 3, "position ="))
     assert "position : vec2" in hints["signatures"][0]["label"], hints
 
+    world = ('import tilemap\nworld : tile_world = tilemap.load_world("rooms.world")\n'
+             'levels := tilemap.world_levels(world)\n'
+             'room := tilemap.load_level(world, level = levels[0].id)\n')
+    assert replace(world, version + 86) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, world, 3, "level ="))
+    assert "world : tile_world" in hints["signatures"][0]["label"], hints
+    unfinished = world + "tilemap.world_\n"
+    replace(unfinished, version + 87)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 4, "tilemap.world_", True))
+    assert {"world_level", "world_levels", "world_neighbors"} <= {item["label"] for item in choices}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

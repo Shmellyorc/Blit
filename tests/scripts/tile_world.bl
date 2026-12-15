@@ -1,0 +1,145 @@
+import archive
+import fs
+import image
+import tile_import_assets
+import tilemap
+
+fn verify_ldtk(world : tile_world) -> void
+    entries := tilemap.world_levels(world)
+    assert(count(entries) == 3 and entries[0].identifier == "Start")
+    assert(entries[1].identifier == "Arena" and entries[1].id == "test-arena")
+    assert(entries[1].external_path == "levels/Arena.ldtkl" and entries[1].world_iid == "test-world")
+    assert(entries[1].world_position == vec2(-320, 96) and entries[1].pixel_size == vec2(12, 8))
+    assert(entries[1].format == tilemap.format.LDTK and entries[1].world_depth == 1)
+    assert(entries[2].world_identifier == "Inside")
+    free(entries)
+    details := tilemap.world_level(world, "Arena")
+    assert(details.background_color == #305070 and details.background_path == "art/blue.png")
+    assert(details.fields.LevelName == "Arena" and details.fields.Danger == 2)
+    free(details)
+    links := tilemap.world_neighbors(world, "test-arena")
+    assert(count(links) == 2 and links[0].index == 0 and links[0].id == "test-start" and links[0].direction == "w")
+    assert(links[1].index == nil and links[1].uid == 23 and links[1].direction == "se")
+    free(links)
+end
+
+assert(not fs.exists("maps/art/blue.png"))
+world := tilemap.load_world("maps/game.ldtk")
+verify_ldtk(world)
+empty_map := tilemap.load_level(world)
+assert(tilemap.layer_count(empty_map) == 0)
+free(empty_map)
+try
+    missing_art := tilemap.load_level(world, "Arena")
+    free(missing_art)
+    assert(false)
+catch message
+    assert(count(message) > 26)
+end
+
+tiled := tilemap.load_world("maps/rooms.world")
+levels := tilemap.world_levels(tiled)
+assert(count(levels) == 5 and levels[0].id == "tiled.tmj" and levels[4].id == "room-3-2.tmj")
+assert(levels[2].world_position == vec2(80, 80) and levels[3].pixel_size == nil)
+assert(levels[4].world_position == vec2(32, 0) and levels[4].pixel_size == vec2(16, 12))
+assert(levels[4].format == tilemap.format.TILED)
+free(levels)
+links := tilemap.world_neighbors(tiled, "background")
+assert(count(links) == 2 and links[0].id == "tiled.tmj" and links[0].direction == "w")
+assert(links[1].id == "room-3-2.tmj" and links[1].direction == "e")
+free(links)
+details := tilemap.world_level(tiled, "navigation")
+assert(details.pixel_size == vec2(128, 64) and details.world_position == vec2(500, -100))
+free(details)
+detail := tilemap.world_level(tiled, "background.tmj")
+assert(detail.background_color == #00ff0080 and detail.pixel_size == vec2(32, 16))
+free(detail)
+
+linear := tilemap.load_world("maps/linear.ldtk")
+levels = tilemap.world_levels(linear)
+assert(count(levels) == 4 and levels[0].world_position == vec2(0, 0))
+assert(levels[1].world_position == vec2(8, 0) and levels[3].world_position == vec2(0, 12))
+free(levels)
+links = tilemap.world_neighbors(linear, "main-first")
+assert(count(links) == 1 and links[0].id == "main-second" and links[0].direction == "e")
+free(links)
+try
+    ambiguous := tilemap.load_level(linear, "Room")
+    free(ambiguous)
+    assert(false)
+catch message
+    assert(message == "tilemap.load_level: ambiguous world level name; select its ID or index")
+end
+map := tilemap.load_level(linear, 3)
+assert(tilemap.world_position(map) == vec2(0, 12))
+free(map)
+free(linear)
+
+large := tilemap.load_world("maps/projected.ldtk")
+levels = tilemap.world_levels(large)
+assert(count(levels) == 2 and levels[1].id == "chosen")
+free(levels)
+map = tilemap.load_level(large, "chosen")
+assert(tilemap.pixel_size(map) == vec2(4, 4) and tilemap.layer_count(map) == 0)
+free(map)
+free(large)
+try
+    broken := tilemap.load_world("maps/broken-world.ldtk")
+    free(broken)
+    assert(false)
+catch message
+    assert(count(message) > 26)
+end
+try
+    broken := tilemap.load_world("maps/broken-pattern.world")
+    free(broken)
+    assert(false)
+catch message
+    assert(message == "tilemap.load_world: Tiled world filename patterns need two coordinate captures")
+end
+
+tile_import_assets.write()
+map = tilemap.load_level(world, "Arena", automatic = false)
+assert(tilemap.world_position(map) == vec2(-320, 96))
+level_image := tilemap.background_image(map)
+assert(image.size(level_image) == vec2(4, 4))
+free(level_image)
+free(world)
+assert(tilemap.layer_count(map) == 5 and tilemap.solid(map, 3, 3))
+free(map)
+
+map = tilemap.load_level(tiled, "tiled.tmj")
+assert(tilemap.world_position(map) == vec2(-16, 0) and tilemap.layer_count(map) == 8)
+free(map)
+details = tilemap.world_level(tiled, "room-3-2")
+map = tilemap.load_level(tiled, details.index)
+free(tiled)
+assert(details.fields.Lighting.brightness == 0.5 and tilemap.world_position(map) == vec2(32, 0))
+free(details)
+free(map)
+
+if fs.exists("world.pack") then fs.remove("world.pack") end
+bundle := archive.create("world.pack")
+members := ["game.ldtk", "levels/Arena.ldtkl", "art/colors.png", "art/blue.png"]
+for name in members then
+    file := fs.open("maps/{name}")
+    archive.add_file(bundle, name, file)
+    free(file)
+end
+free(members)
+archive.finish(bundle)
+free(bundle)
+bundle = archive.open("world.pack")
+mount := archive.mount(bundle, "packed-world")
+free(bundle)
+world = tilemap.load_world("packed-world/game.ldtk")
+verify_ldtk(world)
+map = tilemap.load_level(world, "test-arena")
+archive.unmount(mount)
+levels = tilemap.world_levels(world)
+free(world)
+assert(levels[1].identifier == "Arena" and tilemap.world_position(map) == vec2(-320, 96))
+free(levels)
+free(map)
+fs.remove("world.pack")
+print("tile_world verified")

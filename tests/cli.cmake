@@ -290,12 +290,25 @@ elseif(CASE STREQUAL "tilemap_draw")
     set(entry "${ROOT}/tests/scripts/tilemap_draw.bl")
     set(args --virtual-time)
     set(expected "tilemap drawing and picking verified\n")
-elseif(CASE MATCHES "^(tile_import|tile_import_draw|tile_background_draw|tile_entities|tile_factories|tile_collision|tile_navigation)$")
+elseif(CASE MATCHES "^(tile_import|tile_import_draw|tile_background_draw|tile_entities|tile_factories|tile_collision|tile_navigation|tile_world)$")
     file(MAKE_DIRECTORY "${WORK}/maps/art")
     file(COPY "${ROOT}/tests/fixtures/tilemaps/" DESTINATION "${WORK}/maps")
     file(COPY "${ROOT}/tests/modules/tile_import_assets.bl" DESTINATION "${WORK}")
     if(CASE STREQUAL "tile_factories")
         file(COPY "${ROOT}/tests/modules/tile_factory_actor.bl" DESTINATION "${WORK}")
+    endif()
+    if(CASE STREQUAL "tile_world")
+        file(REMOVE "${WORK}/maps/art/blue.png" "${WORK}/maps/art/colors.png")
+        string(REPEAT "a" 16371 padding)
+        string(REPEAT "0," 1048580 ignored)
+        file(WRITE "${WORK}/maps/projected.ldtk"
+            "{\"padding\":\"${padding}é\",\"defaultGridSize\":4,\"defs\":{},\"levels\":["
+            "{\"identifier\":\"Unselected\",\"iid\":\"large\",\"pxWid\":4,\"pxHei\":4,\"layerInstances\":[${ignored}0]},"
+            "{\"identifier\":\"Chosen\",\"iid\":\"chosen\",\"pxWid\":4,\"pxHei\":4,\"layerInstances\":[]}]}")
+        file(WRITE "${WORK}/maps/broken-world.ldtk"
+            "{\"levels\":[{\"identifier\":\"Broken\",\"pxWid\":4,\"pxHei\":4,\"layerInstances\":[1,]}]}")
+        file(WRITE "${WORK}/maps/broken-pattern.world"
+            "{\"type\":\"world\",\"patterns\":[{\"regexp\":\"room-(.*)\"}]}")
     endif()
     set(entry "${WORK}/${CASE}.bl")
     file(COPY_FILE "${ROOT}/tests/scripts/${CASE}.bl" "${entry}")

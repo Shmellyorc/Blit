@@ -156,6 +156,35 @@ const char *tile_import_json(TileImport *importer, const char *path, Value *resu
     return failure;
 }
 
+const char *tile_import_projected_json(TileImport *importer, const char *path, JsonProjection project,
+                                       void *context, Value *result)
+{
+    FileStream stream;
+    int status = vfs_open(importer->vfs, path, FILE_MODE_READ, &stream);
+    if (status) {
+        snprintf(importer->error, sizeof importer->error, "cannot read %s: %s", path, strerror(status));
+        return importer->error;
+    }
+    size_t offset = 0;
+    const char *failure = json_read_projected(importer->heap, &stream, importer->frame, importer->site,
+                                              project, context, result, &offset);
+    status = file_close(&stream);
+    if (failure) {
+        snprintf(importer->error, sizeof importer->error, "%s at byte %zu: %s", path, offset, failure);
+        return importer->error;
+    }
+    if (status || result->kind != VALUE_DICT) {
+        if (value_is_managed(*result)) {
+            heap_free(importer->heap, *result);
+        } else {
+            value_release(*result);
+        }
+        *result = (Value){0};
+        return status ? strerror(status) : "tilemap file needs a JSON object at its root";
+    }
+    return NULL;
+}
+
 const char *tile_import_path(const char *referrer, Text relative, char **result)
 {
     if (!relative.length) {
@@ -192,14 +221,11 @@ const char *tile_import_image(TileImport *importer, const char *referrer, Text r
     return failure;
 }
 
-const char *tile_import_properties(TileImport *importer, Tilemap *map, int64_t layer, int64_t tile,
-                                   Value fields, const char *key_field, const char *value_field)
+const char *tile_import_property_values(TileImport *importer, Value fields, const char *key_field,
+                                        const char *value_field, Value *result)
 {
-    if (fields.kind == VALUE_NIL) {
-        return NULL;
-    }
-    size_t count;
-    if (!tile_json_count(importer, fields, 65535, &count)) {
+    size_t count = 0;
+    if (fields.kind != VALUE_NIL && !tile_json_count(importer, fields, 65535, &count)) {
         return "invalid tilemap properties array";
     }
     Value dictionary;
@@ -222,13 +248,30 @@ const char *tile_import_properties(TileImport *importer, Tilemap *map, int64_t l
             }
         }
     }
+    if (failure) {
+        heap_free(importer->heap, dictionary);
+    } else {
+        *result = dictionary;
+    }
+    return failure;
+}
+
+const char *tile_import_properties(TileImport *importer, Tilemap *map, int64_t layer, int64_t tile,
+                                   Value fields, const char *key_field, const char *value_field)
+{
+    if (fields.kind == VALUE_NIL) {
+        return NULL;
+    }
+    Value dictionary;
+    const char *failure = tile_import_property_values(importer, fields, key_field, value_field, &dictionary);
+    if (failure) {
+        return failure;
+    }
+    Value encoded;
+    failure = json_encode(importer->heap, dictionary, &encoded);
     if (!failure) {
-        Value encoded;
-        failure = json_encode(importer->heap, dictionary, &encoded);
-        if (!failure) {
-            failure = tilemap_set_properties(map, layer, tile, value_string_text(encoded));
-            value_release(encoded);
-        }
+        failure = tilemap_set_properties(map, layer, tile, value_string_text(encoded));
+        value_release(encoded);
     }
     heap_free(importer->heap, dictionary);
     return failure;

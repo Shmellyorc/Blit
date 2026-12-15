@@ -1,0 +1,6 @@
+{
+  "type": "map", "orientation": "orthogonal",
+  "width": 4, "height": 3, "tilewidth": 4, "tileheight": 4,
+  "properties": [{"name": "Lighting", "type": "class", "value": {"brightness": 0.5}}],
+  "tilesets": [], "layers": []
+}

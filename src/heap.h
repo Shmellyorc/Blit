@@ -21,6 +21,7 @@ typedef enum {
     HEAP_UNCOPYABLE_PHYSICS, HEAP_UNCOPYABLE_TWEEN, HEAP_UNCOPYABLE_TILEMAP, HEAP_UNCOPYABLE_PATH_GRID,
     HEAP_UNCOPYABLE_PARTICLE_EMITTER, HEAP_UNCOPYABLE_UI, HEAP_UI_CHILDREN, HEAP_UI_TREE, HEAP_DUPLICATE_KEY,
     HEAP_UNCOPYABLE_TILE_COLLISION,
+    HEAP_UNCOPYABLE_TILE_WORLD,
 } HeapStatus;
 
 typedef struct {
@@ -74,6 +75,7 @@ typedef struct PhysicsJoint PhysicsJoint;
 typedef struct Sound Sound;
 typedef struct Tilemap Tilemap;
 typedef struct TileCollision TileCollision;
+typedef struct TileWorld TileWorld;
 typedef struct PathGrid PathGrid;
 typedef struct ParticleEmitter ParticleEmitter;
 
@@ -166,6 +168,8 @@ HeapStatus heap_tween_signal(Heap *heap, Value value, const SignalInfo *definiti
                              uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_make_tilemap(Heap *heap, Tilemap *map, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_tilemap(Heap *heap, Value value, Tilemap **result);
+HeapStatus heap_make_tile_world(Heap *heap, TileWorld *world, uint64_t frame, AllocationSite site, Value *result);
+HeapStatus heap_get_tile_world(Heap *heap, Value value, TileWorld **result);
 HeapStatus heap_make_tile_collision(Heap *heap, TileCollision *collision, Value bodies, uint64_t frame,
                                     AllocationSite site, Value *result);
 HeapStatus heap_get_tile_collision(Heap *heap, Value value, TileCollision **result, Value *bodies);

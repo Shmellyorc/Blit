@@ -1074,6 +1074,44 @@ free(collision)
 free(world)
 ```
 
+### Multi-level worlds
+
+`tilemap.load_world(path) -> tile_world` opens an owned catalog for an
+LDtk project or a Tiled `.world` file. This reads metadata without loading
+tilesets, background images, or tilemaps. The LDtk catalog reads inline
+headers and the headers of referenced levels from the project file. It
+computes positions for linear worlds from the level dimensions. The Tiled
+catalog resolves map paths relative to the world file and expands filename
+patterns against that directory through the project filesystem, including
+mounted archives. Patterns use two integer captures for the coordinates.
+Maps referenced by a Tiled world must be exported as JSON for level loading.
+[LDtk JSON format](https://ldtk.io/json/) · [Tiled world format](https://doc.mapeditor.org/en/stable/manual/worlds/)
+
+| Function | Result |
+| --- | --- |
+| `tilemap.world_levels(world) -> array[dict]` | Copies level headers in catalog order. Each includes `index`, `id`, `identifier`, `iid`, `uid`, `world_identifier`, `world_iid`, `source_path`, `external_path`, `format`, `world_position`, `pixel_size`, `world_depth`, `background_color`, and `background_path`. Optional fields can be `nil`. |
+| `tilemap.world_level(world, level = 0) -> dict` | Copies metadata for one level and adds its `fields` dictionary. This reads the selected external level or Tiled map header when applicable and leaves its graphics unloaded. |
+| `tilemap.world_neighbors(world, level = 0) -> array[dict]` | Copies links with `index`, `id`, `iid`, `uid`, and `direction`. Authored LDtk links retain their identifiers even when a destination is absent from the catalog. Linear LDtk layouts and Tiled world entries with declared bounds derive links from levels that touch or overlap. |
+| `tilemap.load_level(world, level = 0, automatic = true, unscaled = false) -> tilemap` | Loads just the selected map and its assets. Its `tilemap.world_position` is the position from the catalog. |
+
+Select a level by zero-based index, ID, or an unambiguous identifier.
+An LDtk level's ID is its IID when available. A Tiled level's ID is its
+normalized filename relative to the world file. Metadata snapshots and
+loaded maps retain their data after you free the catalog. Keep the world
+source and its dependencies accessible while loading additional levels.
+
+```blit
+import tilemap
+
+world := tilemap.load_world("maps/game.ldtk")
+levels := tilemap.world_levels(world)
+map := tilemap.load_level(world, levels[0].id)
+free(levels)
+free(world)
+tilemap.draw(map, position = tilemap.world_position(map), background = true)
+free(map)
+```
+
 ## Pathfinding
 
 `import pathfinding`

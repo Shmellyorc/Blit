@@ -185,7 +185,7 @@ static Type resolve_type(Program *program, const Module *module, Diagnostic *dia
                              key_kind == TYPE_FONT || key_kind == TYPE_PHYSICS_WORLD || key_kind == TYPE_PHYSICS_BODY ||
                              key_kind == TYPE_PHYSICS_JOINT || key_kind == TYPE_SOUND || key_kind == TYPE_VOICE ||
                              key_kind == TYPE_ANIMATION || key_kind == TYPE_ANIMATOR || key_kind == TYPE_TWEEN ||
-                             key_kind == TYPE_TILEMAP || key_kind == TYPE_TILE_COLLISION ||
+                             key_kind == TYPE_TILEMAP || key_kind == TYPE_TILE_COLLISION || key_kind == TYPE_TILE_WORLD ||
                              key_kind == TYPE_PATH_GRID || key_kind == TYPE_PARTICLE_EMITTER ||
                              key_kind == TYPE_UI_NODE || key_kind == TYPE_SCENE ||
                              key_kind == TYPE_NET_HOST || key_kind == TYPE_NET_PEER || key_kind == TYPE_SOCKET ||

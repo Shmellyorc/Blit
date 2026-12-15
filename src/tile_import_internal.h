@@ -2,6 +2,7 @@
 #define BLIT_TILE_IMPORT_INTERNAL_H
 
 #include "tile_import.h"
+#include "json.h"
 
 enum { TILE_IMPORT_LIMIT = 64 * 1024 * 1024, TILE_IMPORT_CELL_LIMIT = 16 * 1024 * 1024 };
 
@@ -18,10 +19,14 @@ Text tile_json_text(TileImport *importer, Value object, const char *name);
 bool tile_text_is(Text text, const char *expected);
 bool tile_import_color(Text text, uint32_t *color);
 const char *tile_import_json(TileImport *importer, const char *path, Value *result);
+const char *tile_import_projected_json(TileImport *importer, const char *path, JsonProjection project,
+                                       void *context, Value *result);
 const char *tile_import_path(const char *referrer, Text relative, char **result);
 const char *tile_import_image(TileImport *importer, const char *referrer, Text relative, Image **result);
 const char *tile_import_properties(TileImport *importer, Tilemap *map, int64_t layer, int64_t tile,
                                    Value fields, const char *key_field, const char *value_field);
+const char *tile_import_property_values(TileImport *importer, Value fields, const char *key_field,
+                                        const char *value_field, Value *result);
 const char *tile_import_layer_data(TileImport *importer, Tilemap *map, int64_t layer, Value entries);
 const char *tile_import_tiled(TileImport *importer, const char *path, Value root,
                               bool automatic, bool unscaled, Tilemap **result);

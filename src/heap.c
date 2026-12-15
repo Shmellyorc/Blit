@@ -9,6 +9,7 @@
 #include "audio.h"
 #include "tilemap.h"
 #include "tile_collision.h"
+#include "tile_world.h"
 #include "pathfinding.h"
 #include "particles.h"
 #include "ui.h"
@@ -77,6 +78,7 @@ struct ManagedObject {
         Tween *tween;
         Tilemap *tilemap;
         TileCollision *tile_collision;
+        TileWorld *tile_world;
         PathGrid *path_grid;
         ParticleEmitter *particles;
         UiNode *ui;
@@ -122,6 +124,7 @@ const char *heap_status_message(HeapStatus status)
     case HEAP_UNCOPYABLE_TWEEN: return "cannot deep copy a collection that owns a tween";
     case HEAP_UNCOPYABLE_TILEMAP: return "cannot deep copy a collection that owns a tilemap";
     case HEAP_UNCOPYABLE_TILE_COLLISION: return "cannot deep copy a collection that owns tile collision";
+    case HEAP_UNCOPYABLE_TILE_WORLD: return "cannot deep copy a collection that owns a tile world";
     case HEAP_UNCOPYABLE_PATH_GRID: return "cannot deep copy a collection that owns a path grid";
     case HEAP_UNCOPYABLE_PARTICLE_EMITTER: return "cannot deep copy a collection that owns a particle emitter";
     case HEAP_UNCOPYABLE_UI: return "cannot deep copy a collection that owns a UI node";
@@ -415,6 +418,8 @@ static void retire_object(Heap *heap, uint32_t index)
         tilemap_destroy(object->tilemap);
     } else if (object->kind == VALUE_TILE_COLLISION) {
         tile_collision_destroy(object->tile_collision);
+    } else if (object->kind == VALUE_TILE_WORLD) {
+        tile_world_destroy(object->tile_world);
     } else if (object->kind == VALUE_PATH_GRID) {
         path_grid_destroy(object->path_grid);
     } else if (object->kind == VALUE_PARTICLE_EMITTER) {
@@ -950,6 +955,24 @@ HeapStatus heap_get_tilemap(Heap *heap, Value value, Tilemap **result)
             return HEAP_ELEMENT_TYPE;
         }
         *result = object->tilemap;
+    }
+    return status;
+}
+
+HeapStatus heap_make_tile_world(Heap *heap, TileWorld *world, uint64_t frame, AllocationSite site, Value *result)
+{
+    return create_object(heap, (ManagedObject){.kind = VALUE_TILE_WORLD, .tile_world = world}, frame, site, result);
+}
+
+HeapStatus heap_get_tile_world(Heap *heap, Value value, TileWorld **result)
+{
+    ManagedObject *object;
+    HeapStatus status = resolve_managed(heap, value, &object);
+    if (status == HEAP_OK) {
+        if (object->kind != VALUE_TILE_WORLD) {
+            return HEAP_ELEMENT_TYPE;
+        }
+        *result = object->tile_world;
     }
     return status;
 }
@@ -2460,6 +2483,9 @@ static HeapStatus clone_storage(Heap *heap, ObjectHandle handle, uint64_t frame,
     }
     if (source->kind == VALUE_TILE_COLLISION) {
         return HEAP_UNCOPYABLE_TILE_COLLISION;
+    }
+    if (source->kind == VALUE_TILE_WORLD) {
+        return HEAP_UNCOPYABLE_TILE_WORLD;
     }
     if (source->kind == VALUE_PATH_GRID) {
         return HEAP_UNCOPYABLE_PATH_GRID;

@@ -1,0 +1,20 @@
+{
+  "jsonVersion": "1.5.3",
+  "defaultGridSize": 4,
+  "defs": {"tilesets": []},
+  "levels": [],
+  "worlds": [
+    {"identifier": "Main", "iid": "main", "worldLayout": "LinearHorizontal", "levels": [
+      {"identifier": "Room", "iid": "main-first", "uid": 10, "worldX": -1, "worldY": -1, "pxWid": 8, "pxHei": 8,
+       "__neighbours": [], "layerInstances": []},
+      {"identifier": "Room", "iid": "main-second", "uid": 11, "worldX": -1, "worldY": -1, "pxWid": 16, "pxHei": 8,
+       "__neighbours": [], "layerInstances": []}
+    ]},
+    {"identifier": "Basement", "iid": "basement", "worldLayout": "LinearVertical", "levels": [
+      {"identifier": "Room", "iid": "basement-first", "uid": 20, "worldX": -1, "worldY": -1, "pxWid": 8, "pxHei": 12,
+       "__neighbours": [], "layerInstances": []},
+      {"identifier": "Deep", "iid": "basement-second", "uid": 21, "worldX": -1, "worldY": -1, "pxWid": 8, "pxHei": 8,
+       "__neighbours": [], "layerInstances": []}
+    ]}
+  ]
+}

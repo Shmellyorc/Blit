@@ -118,10 +118,13 @@ void tilemap_destroy(Tilemap *map);
 Vec2 tilemap_size(const Tilemap *map);
 Vec2 tilemap_tile_size(const Tilemap *map);
 Vec2 tilemap_pixel_size(const Tilemap *map);
+Vec2 tilemap_extent_pixels(int64_t width, int64_t height, int64_t tile_width, int64_t tile_height,
+                           TilemapProjection projection);
 TilemapProjection tilemap_projection(const Tilemap *map);
 const TileLevelInfo *tilemap_level_info(const Tilemap *map);
 /* The map takes ownership of the background image on success. */
 const char *tilemap_set_level_info(Tilemap *map, TileLevelInfo info);
+void tilemap_place_level(Tilemap *map, Vec2 position, int64_t depth);
 const TileNeighbor *tilemap_neighbors(const Tilemap *map, size_t *count);
 const char *tilemap_add_neighbor(Tilemap *map, TileNeighbor neighbor);
 const TileTilesetInfo *tilemap_tilesets(const Tilemap *map, size_t *count);

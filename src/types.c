@@ -24,6 +24,7 @@ static const char *const builtin_names[] = {
     [TYPE_TWEEN] = "tween",
     [TYPE_TILEMAP] = "tilemap",
     [TYPE_TILE_COLLISION] = "tile_collision",
+    [TYPE_TILE_WORLD] = "tile_world",
     [TYPE_PATH_GRID] = "path_grid",
     [TYPE_PARTICLE_EMITTER] = "particle_emitter",
     [TYPE_UI_NODE] = "ui_node",

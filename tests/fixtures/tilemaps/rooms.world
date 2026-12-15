@@ -1,0 +1,14 @@
+{
+  "type": "world",
+  "onlyShowAdjacentMaps": true,
+  "maps": [
+    {"fileName": "tiled.tmj", "x": -16, "y": 0, "width": 16, "height": 12},
+    {"fileName": "background.tmj", "x": 0, "y": 0, "width": 32, "height": 16},
+    {"fileName": "room-4-3.tmj", "x": 80, "y": 80, "width": 16, "height": 12},
+    {"fileName": "navigation.tmj", "x": 500, "y": -100}
+  ],
+  "patterns": [
+    {"regexp": "^room-(\\d+)-(\\d+)\\.tmj$", "multiplierX": 16, "multiplierY": 12,
+     "offsetX": -16, "offsetY": -24}
+  ]
+}

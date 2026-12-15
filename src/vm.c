@@ -39,6 +39,7 @@
 #include "tile_import.h"
 #include "tile_collision.h"
 #include "tile_navigation.h"
+#include "tile_world.h"
 #include "pathfinding.h"
 #include "particles.h"
 #include "ui.h"
@@ -6192,6 +6193,125 @@ static bool native_tilemap_info(Vm *vm, const Frame *frame, const Tilemap *map, 
     return true;
 }
 
+static bool tilemap_world_record(Vm *vm, const Frame *frame, const TileWorldLevel *level, size_t index,
+                                 TileImportFormat format, Value *result)
+{
+    Value nil = {.kind = VALUE_NIL};
+    const TilemapField fields[] = {
+        {"index", value_integer((int64_t)index)}, {"id", tilemap_text(level->id)},
+        {"identifier", tilemap_text(level->identifier)}, {"iid", tilemap_text(level->iid)},
+        {"uid", level->uid >= 0 ? value_integer(level->uid) : nil},
+        {"world_identifier", tilemap_text(level->world_identifier)}, {"world_iid", tilemap_text(level->world_iid)},
+        {"source_path", tilemap_text(level->file)}, {"external_path", tilemap_text(level->external)},
+        {"format", {VALUE_ENUM, {.enumeration = {TYPE_TILEMAP_FORMAT, format}}}},
+        {"world_position", value_vec2(level->position.x, level->position.y)},
+        {"pixel_size", level->size.x > 0 && level->size.y > 0 ? value_vec2(level->size.x, level->size.y) : nil},
+        {"world_depth", value_integer(level->depth)}, {"background_path", tilemap_text(level->background_path)},
+        {"background_color", level->has_background_color ? (Value){VALUE_COLOR, {.color = level->background_color}} : nil},
+    };
+    return tilemap_record(vm, frame, fields, sizeof fields / sizeof *fields, result);
+}
+
+static bool tilemap_world_link(Vm *vm, const Frame *frame, TileWorldLink link, Value *result)
+{
+    Value nil = {.kind = VALUE_NIL};
+    const TilemapField fields[] = {
+        {"index", link.index == SIZE_MAX ? nil : value_integer((int64_t)link.index)},
+        {"id", tilemap_text(link.id)}, {"iid", tilemap_text(link.iid)}, {"direction", tilemap_text(link.direction)},
+        {"uid", link.uid >= 0 ? value_integer(link.uid) : nil},
+    };
+    return tilemap_record(vm, frame, fields, sizeof fields / sizeof *fields, result);
+}
+
+static bool tilemap_world_list(Vm *vm, const Frame *frame, NativeId operation, const TileWorld *world,
+                               size_t index, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    size_t count;
+    const TileWorldLevel *levels = NULL;
+    TileWorldLink *links = NULL;
+    if (operation == NATIVE_TILEMAP_WORLD_LEVELS) {
+        levels = tile_world_levels(world, &count);
+    } else if (!tilemap_failure(vm, frame, operation, tile_world_neighbors(world, index, &links, &count))) {
+        return false;
+    }
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_DICT, 0, frame->id, site, result);
+    if (status != HEAP_OK) {
+        free(links);
+        return check_heap(vm, frame, span, status);
+    }
+    bool ok = check_heap(vm, frame, span, heap_array_reserve(&vm->heap, *result, count));
+    for (size_t i = 0; ok && i < count; ++i) {
+        Value item;
+        ok = levels ? tilemap_world_record(vm, frame, levels + i, i, tile_world_format(world), &item) :
+            tilemap_world_link(vm, frame, links[i], &item);
+        if (ok && !check_heap(vm, frame, span, heap_array_add(&vm->heap, *result, item, true))) {
+            heap_free(&vm->heap, item);
+            ok = false;
+        }
+    }
+    free(links);
+    if (!ok) {
+        heap_free(&vm->heap, *result);
+    }
+    return ok;
+}
+
+static bool native_tile_world(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    TileImport io = {.heap = &vm->heap, .vfs = &vm->vfs, .images = &vm->images, .frame = frame->id,
+                     .site = {&frame->fn->module->source, span}};
+    TileWorld *world;
+    if (operation == NATIVE_TILEMAP_LOAD_WORLD) {
+        if (!tilemap_failure(vm, frame, operation, tile_world_open(&io, value_string_text(args[0].value), &world))) {
+            return false;
+        }
+        HeapStatus status = heap_make_tile_world(&vm->heap, world, frame->id, io.site, result);
+        if (status != HEAP_OK) {
+            tile_world_destroy(world);
+        }
+        return check_heap(vm, frame, span, status);
+    }
+    if (!check_heap(vm, frame, span, heap_get_tile_world(&vm->heap, args[0].value, &world))) {
+        return false;
+    }
+    if (operation == NATIVE_TILEMAP_WORLD_LEVELS) {
+        return tilemap_world_list(vm, frame, operation, world, 0, result);
+    }
+    size_t index;
+    Value selector = args[1].bound ? args[1].value : value_integer(0);
+    if (!tilemap_failure(vm, frame, operation, tile_world_select(world, selector, &index))) {
+        return false;
+    }
+    if (operation == NATIVE_TILEMAP_WORLD_NEIGHBORS) {
+        return tilemap_world_list(vm, frame, operation, world, index, result);
+    }
+    if (operation == NATIVE_TILEMAP_LOAD_LEVEL) {
+        Tilemap *map;
+        const char *failure = tile_world_load_level(&io, world, index, !args[2].bound || args[2].value.as.boolean,
+                                                   args[3].bound && args[3].value.as.boolean, &map);
+        return tilemap_failure(vm, frame, operation, failure) && own_tilemap(vm, frame, map, result);
+    }
+    TileWorldLevel level;
+    Value source, properties;
+    if (!tilemap_failure(vm, frame, operation, tile_world_details(&io, world, index, &level, &source, &properties))) {
+        return false;
+    }
+    bool ok = tilemap_world_record(vm, frame, &level, index, tile_world_format(world), result);
+    if (!ok) {
+        heap_free(&vm->heap, properties);
+    } else if (!tilemap_attach_info(vm, frame, *result, "fields", properties)) {
+        heap_free(&vm->heap, *result);
+        ok = false;
+    }
+    if (source.kind == VALUE_DICT) {
+        heap_free(&vm->heap, source);
+    }
+    return ok;
+}
+
 static const char *tilemap_factory_error(const Vm *vm, Value factory)
 {
     if (factory.kind != VALUE_FN && factory.kind != VALUE_CLOSURE) {
@@ -6253,6 +6373,9 @@ static bool tilemap_instantiate(Vm *vm, Frame caller, const Slot *args, uint32_t
 
 static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
+    if (operation >= NATIVE_TILEMAP_LOAD_WORLD && operation <= NATIVE_TILEMAP_LOAD_LEVEL) {
+        return native_tile_world(vm, frame, operation, args, result);
+    }
     if (operation == NATIVE_TILEMAP_REGISTER_ENTITY) {
         return tilemap_register_entity(vm, frame, args);
     }
@@ -8896,7 +9019,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
         return native_tween(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_DRAW_BACKGROUND) {
+    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_LOAD_LEVEL) {
         return native_tilemap(vm, frame, id, args, result);
     }
     if (id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_ORIGIN) {
