@@ -10,7 +10,7 @@ from native_backends import outcome, run
 
 
 SCRIPTS = (
-    "numeric", "strings", "arrays", "dictionaries", "packed_records", "value_display", "switch",
+    "numeric", "math", "strings", "arrays", "dictionaries", "packed_records", "value_display", "switch",
     "defaults", "closures", "errors", "defer", "coroutines", "signals", "camera",
     "signal_lifetime", "native_integer", "native_motion",
 )

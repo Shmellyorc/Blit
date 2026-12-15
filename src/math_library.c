@@ -26,6 +26,12 @@ static double lerp(double start, double end, double amount)
     return fma(amount, end - start, start);
 }
 
+static double angle_difference(double start, double target)
+{
+    double delta = remainder(target, 360.0) - remainder(start, 360.0);
+    return delta >= 180.0 ? delta - 360.0 : delta < -180.0 ? delta + 360.0 : delta;
+}
+
 const char *math_apply(NativeId operation, const Value *arguments, Value *result)
 {
     if (operation == NATIVE_MATH_DIV) {
@@ -38,6 +44,34 @@ const char *math_apply(NativeId operation, const Value *arguments, Value *result
         }
         *result = greater(minimum, value) ? minimum : greater(value, maximum) ? maximum : value;
         return NULL;
+    }
+    Value first = arguments[0];
+    switch (operation) {
+    case NATIVE_MATH_MIN:
+        *result = greater(first, arguments[1]) ? arguments[1] : first;
+        return NULL;
+    case NATIVE_MATH_MAX:
+        *result = greater(arguments[1], first) ? arguments[1] : first;
+        return NULL;
+    case NATIVE_MATH_ABS:
+        if (first.kind == VALUE_FLOAT) {
+            *result = (Value){VALUE_FLOAT, {.decimal = fabs(first.as.decimal)}};
+            return NULL;
+        }
+        return value_unary(greater(value_integer(0), first) ? TOK_MINUS : TOK_PLUS, first, result);
+    case NATIVE_MATH_SIGN: {
+        Value zero = value_integer(0);
+        *result = value_integer(greater(first, zero) - greater(zero, first));
+        return NULL;
+    }
+    case NATIVE_MATH_FLOOR: case NATIVE_MATH_CEIL: case NATIVE_MATH_ROUND: case NATIVE_MATH_TRUNC:
+        if (first.kind != VALUE_FLOAT) {
+            *result = first;
+            return NULL;
+        }
+        break;
+    default:
+        break;
     }
     double a[5] = {0};
     for (uint32_t i = 0; i < natives[operation].parameter_count; ++i) {
@@ -108,6 +142,48 @@ const char *math_apply(NativeId operation, const Value *arguments, Value *result
         break;
     case NATIVE_MATH_ATAN: value = atan(a[0]) * degrees_per_radian; break;
     case NATIVE_MATH_ATAN2: value = atan2(a[0], a[1]) * degrees_per_radian; break;
+    case NATIVE_MATH_FLOOR: value = floor(a[0]); break;
+    case NATIVE_MATH_CEIL: value = ceil(a[0]); break;
+    case NATIVE_MATH_ROUND: value = round(a[0]); break;
+    case NATIVE_MATH_TRUNC: value = trunc(a[0]); break;
+    case NATIVE_MATH_SQRT:
+        if (a[0] < 0.0) {
+            return "sqrt requires a nonnegative value";
+        }
+        value = sqrt(a[0]);
+        break;
+    case NATIVE_MATH_POW:
+        if ((a[0] < 0.0 && trunc(a[1]) != a[1]) || (a[0] == 0.0 && a[1] < 0.0)) {
+            return "pow is undefined for this base and exponent";
+        }
+        value = pow(a[0], a[1]);
+        break;
+    case NATIVE_MATH_EXP: value = exp(a[0]); break;
+    case NATIVE_MATH_LOG: case NATIVE_MATH_LOG2: case NATIVE_MATH_LOG10:
+        if (a[0] <= 0.0) {
+            return "logarithms require a positive value";
+        }
+        value = operation == NATIVE_MATH_LOG ? log(a[0]) : operation == NATIVE_MATH_LOG2 ? log2(a[0]) : log10(a[0]);
+        break;
+    case NATIVE_MATH_APPROXIMATELY: {
+        if (a[2] < 0.0) {
+            return "approximately requires a nonnegative epsilon";
+        }
+        double scale = fmax(1.0, fmax(fabs(a[0]), fabs(a[1])));
+        double difference = a[0] - a[1];
+        double relative = isfinite(difference) ? difference / scale : a[0] / scale - a[1] / scale;
+        *result = value_bool(a[2] == 0.0 ? a[0] == a[1] : fabs(relative) <= a[2]);
+        return NULL;
+    }
+    case NATIVE_MATH_DEG_TO_RAD: value = a[0] * radians_per_degree; break;
+    case NATIVE_MATH_RAD_TO_DEG: value = a[0] * degrees_per_radian; break;
+    case NATIVE_MATH_LERP_ANGLE: value = fma(a[2], angle_difference(a[0], a[1]), a[0]); break;
+    case NATIVE_MATH_MOVE_TOWARD_ANGLE:
+        if (a[2] < 0.0) {
+            return "move_toward_angle requires a nonnegative delta";
+        }
+        value = a[0] + fmax(-a[2], fmin(a[2], angle_difference(a[0], a[1])));
+        break;
     default: return "invalid math operation";
     }
     if (!isfinite(value)) {

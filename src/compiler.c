@@ -535,20 +535,33 @@ static Expr compile_name(Compiler *c, const Node *node, uint32_t dst)
                 return expression_type(TYPE_INFER);
             }
             const NativeLibrary *library = import->library;
-            for (uint32_t id = library->first; id <= library->last; ++id) {
-                if (text_equal(member_name(node), natives[id].name)) {
-                    if (c->program->analyze &&
-                        !program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
-                            .span = node->as.member.name_span, .name = natives[id].name, .type = TYPE_FN,
-                            .kind = SEMANTIC_FUNCTION, .callable = id, .native = true})) {
-                        return expression_type(TYPE_INFER);
-                    }
-                    instruction(c, node->span, OP_NATIVE, dst, id, 0);
-                    Expr result = expression_type(TYPE_FN);
-                    result.callable = id;
-                    result.native = true;
-                    return result;
+            NativeId id = native_library_function(library, member_name(node));
+            if (id != NATIVE_COUNT) {
+                if (c->program->analyze &&
+                    !program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
+                        .span = node->as.member.name_span, .name = natives[id].name, .type = TYPE_FN,
+                        .kind = SEMANTIC_FUNCTION, .callable = id, .native = true})) {
+                    return expression_type(TYPE_INFER);
                 }
+                instruction(c, node->span, OP_NATIVE, dst, id, 0);
+                Expr result = expression_type(TYPE_FN);
+                result.callable = id;
+                result.native = true;
+                return result;
+            }
+            size_t count;
+            const NativeConstant *constants = native_library_constants(library, &count);
+            Text name = node->as.member.name;
+            for (size_t i = 0; i < count; ++i) {
+                if (!text_equal(constants[i].name, name)) {
+                    continue;
+                }
+                if (c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
+                    .source = &c->fn->module->source, .span = node->as.member.name_span,
+                    .name = name, .type = TYPE_NUMBER, .kind = SEMANTIC_MEMBER, .callable = NO_INDEX, .native = true})) {
+                    return expression_type(TYPE_INFER);
+                }
+                return emit_constant(c, node->span, dst, constants[i].value);
             }
         }
     }

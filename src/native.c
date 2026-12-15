@@ -146,8 +146,12 @@ static const ParameterInfo snap_parameters[] = {
 };
 
 static const ParameterInfo angle_parameters[] = {NUMBER_PARAMETER("angle")};
-static const ParameterInfo ratio_parameters[] = {NUMBER_PARAMETER("value")};
+static const ParameterInfo math_value_parameters[] = {NUMBER_PARAMETER("value")};
 static const ParameterInfo atan2_parameters[] = {NUMBER_PARAMETER("y"), NUMBER_PARAMETER("x")};
+static const ParameterInfo pow_parameters[] = {NUMBER_PARAMETER("base"), NUMBER_PARAMETER("exponent")};
+static const ParameterInfo approximately_parameters[] = {
+    NUMBER_PARAMETER("left"), NUMBER_PARAMETER("right"), NUMBER_PARAMETER("epsilon"),
+};
 
 static const ParameterInfo vec2_parameters[] = {NUMBER_PARAMETER("x"), NUMBER_PARAMETER("y")};
 static const ParameterInfo rect_parameters[] = {
@@ -1408,10 +1412,29 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_MATH_SIN] = {TEXT("sin"), angle_parameters, 1, 1, TYPE_NUMBER},
     [NATIVE_MATH_COS] = {TEXT("cos"), angle_parameters, 1, 1, TYPE_NUMBER},
     [NATIVE_MATH_TAN] = {TEXT("tan"), angle_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_MATH_ASIN] = {TEXT("asin"), ratio_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_MATH_ACOS] = {TEXT("acos"), ratio_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_MATH_ATAN] = {TEXT("atan"), ratio_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_ASIN] = {TEXT("asin"), math_value_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_ACOS] = {TEXT("acos"), math_value_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_ATAN] = {TEXT("atan"), math_value_parameters, 1, 1, TYPE_NUMBER},
     [NATIVE_MATH_ATAN2] = {TEXT("atan2"), atan2_parameters, 2, 2, TYPE_NUMBER},
+    [NATIVE_MATH_MIN] = {TEXT("min"), div_parameters, 2, 2, TYPE_NUMBER},
+    [NATIVE_MATH_MAX] = {TEXT("max"), div_parameters, 2, 2, TYPE_NUMBER},
+    [NATIVE_MATH_ABS] = {TEXT("abs"), math_value_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_SIGN] = {TEXT("sign"), math_value_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_FLOOR] = {TEXT("floor"), math_value_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_CEIL] = {TEXT("ceil"), math_value_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_ROUND] = {TEXT("round"), math_value_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_TRUNC] = {TEXT("trunc"), math_value_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_SQRT] = {TEXT("sqrt"), math_value_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_POW] = {TEXT("pow"), pow_parameters, 2, 2, TYPE_NUMBER},
+    [NATIVE_MATH_EXP] = {TEXT("exp"), math_value_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_LOG] = {TEXT("log"), math_value_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_LOG2] = {TEXT("log2"), math_value_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_LOG10] = {TEXT("log10"), math_value_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_APPROXIMATELY] = {TEXT("approximately"), approximately_parameters, 2, 3, TYPE_BOOL},
+    [NATIVE_MATH_DEG_TO_RAD] = {TEXT("deg_to_rad"), angle_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_RAD_TO_DEG] = {TEXT("rad_to_deg"), angle_parameters, 1, 1, TYPE_NUMBER},
+    [NATIVE_MATH_LERP_ANGLE] = {TEXT("lerp_angle"), lerp_parameters, 3, 3, TYPE_NUMBER},
+    [NATIVE_MATH_MOVE_TOWARD_ANGLE] = {TEXT("move_toward_angle"), move_parameters, 3, 3, TYPE_NUMBER},
     [NATIVE_TIME_WAIT] = {TEXT("wait"), wait_parameters, 1, 2, TYPE_VOID},
     [NATIVE_TIME_FRAME] = {TEXT("frame"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_TIME_DELTA] = {TEXT("delta"), NULL, 0, 0, TYPE_NUMBER},
@@ -2147,6 +2170,53 @@ const NativeLibrary *native_library(Text name)
             return &libraries[i];
         }
     }
+    return NULL;
+}
+
+NativeId native_library_function_at(const NativeLibrary *library, size_t index)
+{
+    static const struct { NativeId library, first, last; } additions[] = {
+        {NATIVE_MATH_DIV, NATIVE_MATH_MIN, NATIVE_MATH_MOVE_TOWARD_ANGLE},
+    };
+    size_t count = (size_t)(library->last - library->first) + 1;
+    if (index < count) {
+        return (NativeId)(library->first + index);
+    }
+    index -= count;
+    for (size_t i = 0; i < sizeof additions / sizeof *additions; ++i) {
+        if (additions[i].library == library->first) {
+            count = (size_t)(additions[i].last - additions[i].first) + 1;
+            if (index < count) {
+                return (NativeId)(additions[i].first + index);
+            }
+            index -= count;
+        }
+    }
+    return NATIVE_COUNT;
+}
+
+NativeId native_library_function(const NativeLibrary *library, Text name)
+{
+    for (size_t i = 0;; ++i) {
+        NativeId id = native_library_function_at(library, i);
+        if (id == NATIVE_COUNT || text_equal(natives[id].name, name)) {
+            return id;
+        }
+    }
+}
+
+const NativeConstant *native_library_constants(const NativeLibrary *library, size_t *count)
+{
+    static const NativeConstant math[] = {
+        {TEXT("PI"), {VALUE_FLOAT, {.decimal = 3.14159265358979323846}}},
+        {TEXT("TAU"), {VALUE_FLOAT, {.decimal = 6.28318530717958647693}}},
+        {TEXT("E"), {VALUE_FLOAT, {.decimal = 2.71828182845904523536}}},
+    };
+    if (library->first == NATIVE_MATH_DIV) {
+        *count = sizeof math / sizeof *math;
+        return math;
+    }
+    *count = 0;
     return NULL;
 }
 

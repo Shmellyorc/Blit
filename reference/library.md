@@ -1891,8 +1891,17 @@ Numeric conversion targets are `number`, `byte`, `short`, `int` and `float`. The
 | `snap(value, increment)` | Rounds to the nearest multiple of a positive increment, with ties away from zero. |
 | `sin(angle)`, `cos(angle)`, `tan(angle)` | Take degrees. Tangent rejects odd multiples of 90 degrees. |
 | `asin(value)`, `acos(value)`, `atan(value)`, `atan2(y, x)` | Return degrees. `asin` and `acos` accept `[-1, 1]`. |
+| `min(left, right)`, `max(left, right)` | Compare numeric values exactly and return the selected original value. Equal arguments select the first. |
+| `abs(value)`, `sign(value)` | Return the absolute value or the sign as −1, 0, or 1. The absolute value of the minimum signed integer raises an overflow error. |
+| `floor(value)`, `ceil(value)`, `round(value)`, `trunc(value)` | Round down, up, to the nearest whole number with ties away from zero, or toward zero. Preserve integer arguments. |
+| `sqrt(value)`, `pow(base, exponent)`, `exp(value)` | Compute square roots, powers, and the natural exponential. Invalid real domains and nonfinite results raise errors. |
+| `log(value)`, `log2(value)`, `log10(value)` | Compute logarithms of positive inputs in bases e, 2, or 10. |
+| `approximately(left, right, epsilon = 1e-9)` | Compare the absolute difference to the tolerance scaled by the greater of 1 and the operands' magnitudes. A zero tolerance uses exact float equality. |
+| `deg_to_rad(angle)`, `rad_to_deg(angle)` | Convert between degrees and radians. |
+| `lerp_angle(start, finish, amount)`, `move_toward_angle(value, target, delta)` | Follow the shortest arc in degrees. A half-turn follows the negative direction. The result remains relative to the starting angle and can lie outside `[0, 360)`. |
 
-Arguments and results are numeric. Operations that use binary64 require exact conversion of integer arguments and reject nonfinite results.
+Operations that use binary64 require exact conversion of integer arguments and reject nonfinite results.
+`math.PI`, `math.TAU` and `math.E` are binary64 constants.
 
 ```blit
 import math

@@ -305,10 +305,18 @@ static void complete_members(Completion *list, const Program *program, const Mod
     bool qualified = receiver.start && list->source->data[receiver.start - 1] == '.';
     const Import *import = module && !qualified ? module_import(module, name) : NULL;
     if (import && import->library) {
-        for (uint32_t id = import->library->first; id <= import->library->last; ++id) {
+        for (size_t i = 0;; ++i) {
+            NativeId id = native_library_function_at(import->library, i);
+            if (id == NATIVE_COUNT) {
+                break;
+            }
             complete(list, natives[id].name, 3, types_name(&program->types, natives[id].result));
         }
         size_t count;
+        const NativeConstant *constants = native_library_constants(import->library, &count);
+        for (size_t i = 0; i < count; ++i) {
+            complete(list, constants[i].name, 21, types_name(&program->types, value_type(constants[i].value)));
+        }
         const NativeEnum *enums = native_enums(&count);
         for (size_t i = 0; i < count; ++i) {
             if (enums[i].start == import->library->first) {
@@ -605,12 +613,18 @@ static Signature call_signature(const Program *program, const Source *source, co
         if (callable == NO_INDEX && symbol && (!import || symbol->exported)) {
             callable = symbol->function;
         }
-        uint32_t first = import && import->library ? import->library->first : 0;
-        uint32_t end = import && import->library ? (uint32_t)import->library->last + 1 : NATIVE_MATH_DIV;
-        for (uint32_t id = first; callable == NO_INDEX && id < end; ++id) {
-            if (text_equal(natives[id].name, name)) {
-                callable = id;
-                native = true;
+        if (callable == NO_INDEX && import && import->library) {
+            callable = native_library_function(import->library, name);
+            native = callable != NATIVE_COUNT;
+            if (!native) {
+                callable = NO_INDEX;
+            }
+        } else {
+            for (uint32_t id = 0; callable == NO_INDEX && id < NATIVE_MATH_DIV; ++id) {
+                if (text_equal(natives[id].name, name)) {
+                    callable = id;
+                    native = true;
+                }
             }
         }
     }

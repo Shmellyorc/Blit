@@ -9849,10 +9849,14 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
                                  Value *result, bool awaited, const Value *receiver)
 {
     Span span = active_span(frame);
-    if (id >= NATIVE_MATH_DIV && id <= NATIVE_MATH_ATAN2) {
+    if ((id >= NATIVE_MATH_DIV && id <= NATIVE_MATH_ATAN2) ||
+        (id >= NATIVE_MATH_MIN && id <= NATIVE_MATH_MOVE_TOWARD_ANGLE)) {
         Value arguments[5];
         for (uint32_t i = 0; i < natives[id].parameter_count; ++i) {
             arguments[i] = args[i].value;
+        }
+        if (id == NATIVE_MATH_APPROXIMATELY && !args[2].bound) {
+            arguments[2] = (Value){VALUE_FLOAT, {.decimal = 1.0e-9}};
         }
         const char *failure = math_apply(id, arguments, result);
         return !failure || runtime_error(vm, frame, failure);

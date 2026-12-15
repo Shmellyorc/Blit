@@ -424,6 +424,11 @@ typedef enum {
     NATIVE_DEBUG_DRAW_CAMERA, NATIVE_DEBUG_DRAW_NAVIGATION, NATIVE_DEBUG_DRAW_TILE_COLLISION, NATIVE_DEBUG_DRAW_ENTITIES,
     NATIVE_V3_WINDOW_CREATE, NATIVE_V3_WINDOW_SET_VIEWPORT,
     NATIVE_DICT_KEYS, NATIVE_DICT_VALUES, NATIVE_DICT_CONTAINS,
+    NATIVE_MATH_MIN, NATIVE_MATH_MAX, NATIVE_MATH_ABS, NATIVE_MATH_SIGN,
+    NATIVE_MATH_FLOOR, NATIVE_MATH_CEIL, NATIVE_MATH_ROUND, NATIVE_MATH_TRUNC, NATIVE_MATH_SQRT,
+    NATIVE_MATH_POW, NATIVE_MATH_EXP, NATIVE_MATH_LOG, NATIVE_MATH_LOG2, NATIVE_MATH_LOG10,
+    NATIVE_MATH_APPROXIMATELY, NATIVE_MATH_DEG_TO_RAD, NATIVE_MATH_RAD_TO_DEG,
+    NATIVE_MATH_LERP_ANGLE, NATIVE_MATH_MOVE_TOWARD_ANGLE,
     NATIVE_COUNT,
 } NativeId;
 
@@ -445,6 +450,11 @@ typedef struct {
 } NativeLibrary;
 
 typedef struct {
+    Text name;
+    Value value;
+} NativeConstant;
+
+typedef struct {
     NativeId start;
     Text group;
     Type type;
@@ -454,6 +464,9 @@ typedef struct {
 
 const NativeLibrary *native_library(Text name);
 const NativeLibrary *native_libraries(size_t *count);
+NativeId native_library_function_at(const NativeLibrary *library, size_t index);
+NativeId native_library_function(const NativeLibrary *library, Text name);
+const NativeConstant *native_library_constants(const NativeLibrary *library, size_t *count);
 const NativeEnum *native_enums(size_t *count);
 Text native_input_option(NativeId id, size_t parameter, size_t index);
 const NativeEnum *native_enum(Type type);

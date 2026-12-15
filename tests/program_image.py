@@ -138,15 +138,17 @@ scene.clear()
         diagnostic = json.loads(result.stderr)
         assert diagnostic["code"] == "BL4002" and fragment in diagnostic["message"], result
 
-    method_source = temporary / "method.bl"
-    method_source.write_text('data := {}\nassert(not data.contains("missing"))\nfree(data)\n', encoding="utf-8")
-    command(EMITTER, method_source, corrupt)
-    wrong_operation = bytearray(corrupt.read_bytes())
-    struct.pack_into("<IIII", wrong_operation, 8, 3, 739, 48, 100)
-    corrupt.write_bytes(check_crc(wrong_operation))
-    result = command(PLAYER, "--diagnostics=json", "--bytecode", corrupt, status=1)
-    diagnostic = json.loads(result.stderr)
-    assert diagnostic["code"] == "BL4002" and "identifier is unavailable" in diagnostic["message"], result
+    for contents in ('data := {}\nassert(not data.contains("missing"))\nfree(data)\n',
+                     'import math\nassert(math.sqrt(4) == 2)\n'):
+        newer_source = temporary / "version_4.bl"
+        newer_source.write_text(contents, encoding="utf-8")
+        command(EMITTER, newer_source, corrupt)
+        wrong_operation = bytearray(corrupt.read_bytes())
+        struct.pack_into("<IIII", wrong_operation, 8, 3, 739, 48, 100)
+        corrupt.write_bytes(check_crc(wrong_operation))
+        result = command(PLAYER, "--diagnostics=json", "--bytecode", corrupt, status=1)
+        diagnostic = json.loads(result.stderr)
+        assert diagnostic["code"] == "BL4002" and "identifier is unavailable" in diagnostic["message"], result
 
     failing = temporary / "fault.bl"
     failing.write_text('fn worker()\n\tprint("😀") assert(false, "image trace")\nend\nworker()\n',

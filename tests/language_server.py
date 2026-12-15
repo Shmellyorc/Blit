@@ -821,6 +821,14 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     hover = client.query("textDocument/hover", choose(source_uri, collections, 4, "contains"))
     assert "fn contains(key : any) -> bool" in hover["contents"]["value"], hover
 
+    mathematics = ('import math\nassert(math.approximately(math.deg_to_rad(180), math.PI))\n'
+                   'math.P\n')
+    replace(mathematics, version + 107)
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, mathematics, 1, "approximately(", True))
+    assert "epsilon : number" in hints["signatures"][0]["label"], hints
+    choices = client.query("textDocument/completion", choose(source_uri, mathematics, 2, "math.P", True))
+    assert {item["label"] for item in choices} == {"PI"}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None
