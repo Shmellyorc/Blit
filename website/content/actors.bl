@@ -1,0 +1,18 @@
+import tilemap
+import player
+
+map := tilemap.load("maps/game.ldtk", level = "Arena")
+registry : dict[string, fn] = {}
+tilemap.register_entity(registry, "Spawn", player.actor.create)
+entities := tilemap.entities(map, "Actors")
+actors := []
+for entity in entities then
+    actor := tilemap.instantiate(registry, entity)
+    if actor != nil then add(actors, actor) end
+end
+
+print("Actors {count(actors)}")
+free(actors)
+free(entities)
+free(registry)
+free(map)

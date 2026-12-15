@@ -1,0 +1,315 @@
+## Core
+
+### Read a missing value
+
+Supply a fallback to `get` when a new player has no entry for a setting.
+
+```blit
+settings := { music := true }
+print(get(settings, "volume", 80))
+free(settings)
+```
+
+### Remove a collected item
+
+Removing index zero returns the first item. The next item moves into its place.
+
+```blit
+bag := ["key", "map"]
+print(remove(bag, 0))
+print(bag[0])
+free(bag)
+```
+
+## Math
+
+### Cap health after healing
+
+Keep the result between zero and the maximum. This prints 100.
+
+```blit
+import math
+
+health := 85
+print(math.clamp(health + 30, 0, 100))
+```
+
+### Slide between two points
+
+An amount of 0.25 moves a quarter of the way from 20 to 100, giving 40.
+
+```blit
+import math
+
+print(math.lerp(20, 100, 0.25))
+```
+
+### Wrap a menu selection
+
+Advance past the final slot of a four-item menu. The next index is zero.
+
+```blit
+import math
+
+index := 3
+print(math.wrap(index + 1, 0, 4))
+```
+
+## Random
+
+### Reproduce a roll
+
+Both bounds are inclusive. Resetting the seed reproduces the first roll.
+
+```blit
+import random
+
+random.seed(42)
+roll := random.int(1, 6)
+random.seed(42)
+assert(roll == random.int(1, 6))
+print(roll)
+```
+
+### Pick a reward
+
+Use the result while the source list is alive.
+
+```blit
+import random
+
+rewards := ["coin", "gem", "heart"]
+print(random.choose(rewards))
+free(rewards)
+```
+
+### Isolate level generation
+
+Independent generators with the same seed produce matching sequences, even if the global stream advances.
+
+```blit
+import random
+
+a := random.create(84)
+b := random.create(84)
+random.int(1, 10)
+print(a.int(1, 6), b.int(1, 6))
+free(a)
+free(b)
+```
+
+## Noise
+
+### Sample a ridge
+
+Use fractional steps to get a changing height profile between integer lattice points.
+
+```blit
+import noise
+
+for x in 6 then
+    print(noise.perlin(x * 0.15, 0.5))
+end
+```
+
+### Rebuild the same terrain
+
+Reuse the seed and coordinates to reproduce a sample. Change the seed to generate a different map.
+
+```blit
+import noise
+
+height := noise.value(0.3, 0.7, 42)
+assert(height == noise.value(0.3, 0.7, 42))
+print(height, noise.value(0.3, 0.7, 43))
+```
+
+### Add smaller details
+
+Compare one octave with four. The additional layers sample progressively higher frequencies.
+
+```blit
+import noise
+
+for n in 1..5 then
+    print(noise.fractal(0.3, 0.7,
+        kind = noise.kind.SIMPLEX, octaves = n))
+end
+```
+
+## Easing
+
+### Compare the halfway point
+
+At 50 percent of the duration the three curves have covered 25, 50 and 75 percent of the distance.
+
+```blit
+import easing
+
+print(easing.in_quad(0.5))
+print(easing.linear(0.5))
+print(easing.out_quad(0.5))
+```
+
+### Slide a panel
+
+Convert eased progress to a pixel position. The last sample reaches x = 0.
+
+```blit
+import easing
+import math
+
+for frame in 5 then
+    t := frame / 4
+    x := math.lerp(-160, 0, easing.out_cubic(t))
+    print(x)
+end
+```
+
+### Check the endpoints
+
+Out-of-range input clamps to the endpoints. The bounce curve still changes direction in between.
+
+```blit
+import easing
+
+print(easing.out_bounce(-1))
+print(easing.out_bounce(0.6))
+print(easing.out_bounce(2))
+```
+
+## Dates
+
+### Format a save date
+
+Parse the stored ISO date and display the month as a word.
+
+```blit
+import date
+
+saved := date.parse("2024-02-29")
+print(date.format(saved, "MMMM DD, YYYY"))
+```
+
+### Advance one month
+
+January 31 lands on the last day of February. In 2024 that is February 29.
+
+```blit
+import date
+
+start := date.create(2024, 1, 31)
+print(date.format(date.add(start, months = 1)))
+```
+
+### Display a local offset
+
+Changing the offset changes the clock display while preserving the timestamp.
+
+```blit
+import date
+
+epoch := date.from_timestamp(0)
+local := date.timezone(epoch, "+05:30")
+print(date.format(local, "HH:mm ZZ"))
+print(date.timestamp(local))
+```
+
+## System
+
+### Identify the host
+
+Use the platform and architecture values in a support report.
+
+```blit
+import system
+
+print(system.platform(), system.architecture())
+print(system.cpu_count())
+```
+
+### Pass a level name
+
+Run `blit main.bl -- forest` to select a level. Without arguments this uses `tutorial`.
+
+```blit
+import system
+
+args := system.arguments()
+if count(args) > 0 then
+    print(args[0])
+else
+    print("tutorial")
+end
+free(args)
+```
+
+### Check a build tag
+
+A publishing profile can add the `demo` tag. A normal development run uses the full-game branch.
+
+```blit
+import system
+
+if system.has_feature("demo") then
+    print("First level only")
+else
+    print("All levels")
+end
+```
+
+## System / Native dialogs
+
+### Handle cancellation
+
+Pass a selected path or nil into a helper. Calling it with nil exercises cancellation without opening a dialog. In a desktop game, pass the result of `await system.open_file()`.
+
+```blit
+fn selected(path : any)
+    if path == nil then print("Cancelled")
+    else print(path) end
+end
+selected(nil)
+selected("level.json")
+```
+
+## Time
+
+### Pause for a moment
+
+The second message appears after the delay. Use `blit --virtual-time main.bl` for a quick headless run.
+
+```blit
+import time
+
+print("Ready")
+await time.wait(0.1)
+print("Go")
+```
+
+### Wait for a timer
+
+Start the timer before awaiting its completion signal. Release the timer after the wait.
+
+```blit
+import time
+
+clock := time.timer(0.1)
+time.start(clock)
+await clock.finished
+print("Turn over")
+free(clock)
+```
+
+### Keep menus responsive
+
+An unscaled delay still finishes when game time is paused. Restore the scale before continuing.
+
+```blit
+import time
+
+time.set_scale(0)
+await time.wait(0.05, unscaled = true)
+print(time.scale())
+time.set_scale(1)
+```

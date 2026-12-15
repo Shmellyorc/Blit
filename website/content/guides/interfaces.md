@@ -1,0 +1,245 @@
+## Fonts and text
+
+### Measure a label
+
+Compare two sizes before reserving space on a button. This works without opening a window.
+
+```blit
+import font
+
+print(font.measure("Play", size = 16))
+print(font.measure("Play", size = 32))
+```
+
+### Check character coverage
+
+Test the embedded font before adding a fallback. A handle from `font.default()` belongs to you.
+
+```blit
+import font
+
+face := font.default()
+print(font.has_glyph(face, "A"))
+print(font.has_glyph(face, "ß"))
+free(face)
+```
+
+### Center a title
+
+Measure and draw with the same size. Subtract half the measured width from the screen center.
+
+```blit
+import window
+import draw
+import font
+
+window.create(320, 180, "Title")
+size := font.measure("Ready", size = 28)
+
+fn draw()
+    draw.clear(#101113)
+    x := 160 - size.x / 2
+    draw.text("Ready", vec2(x, 60), #ffe9c8, size = 28)
+end
+```
+
+## Retained UI
+
+### Build a menu
+
+A container owns its attached controls. Free the root once after inspecting its children.
+
+```blit
+import ui
+
+menu := ui.vbox()
+ui.add(menu, ui.label("Paused"))
+ui.add(menu, ui.button("Continue"))
+print(ui.child_count(menu))
+free(menu)
+```
+
+## Retained UI / UI visuals and values
+
+### Update a slider
+
+Read the value back after changing the volume from 20 to 75.
+
+```blit
+import ui
+
+volume := ui.slider(0, 100, value = 20)
+ui.set_value(volume, 75)
+print(ui.value(volume))
+free(volume)
+```
+
+### Display a score
+
+Create the label once. Change its text as the score increases.
+
+```blit
+import window
+import draw
+import ui
+
+window.create(320, 180, "Score")
+label := ui.label("Score 0")
+ui.set_text(label, "Score 25")
+
+fn draw()
+    draw.clear(#101113)
+    ui.draw(label, vec2(12, 12))
+end
+
+fn exit()
+    free(label)
+end
+```
+
+## Retained UI / UI interaction
+
+### Respond to a button
+
+Connect the signal before activating the button. This prints `Ready` without a mouse click.
+
+```blit
+import ui
+
+play := ui.button("Start")
+fn begin()
+    print("Ready")
+end
+play.pressed.connect(begin)
+ui.activate(play)
+free(play)
+```
+
+## Layered scenes
+
+### Give a scene its own file
+
+Save this first block as `menu.bl` beside `main.bl`. The layer prints a message when it enters or leaves the stack.
+
+```blit menu.bl
+fn enter()
+    print("Open menu")
+end
+
+fn exit()
+    print("Close menu")
+end
+```
+
+### Add and remove the menu
+
+Run this file with `blit main.bl`. Each flush applies the queued change before the next line.
+
+```blit main.bl
+import scene
+
+menu := scene.add("menu.bl", layer = 10)
+scene.flush()
+print(scene.alive(menu))
+scene.remove(menu)
+scene.flush()
+print(scene.alive(menu))
+```
+
+## Layered scenes / Canvas transitions
+
+### Preview a wipe
+
+Run this block on its own. Change the progress from 0.5 to 0.8 to reveal more of the second canvas.
+
+```blit
+import window
+import draw
+import canvas
+import scene
+
+window.create(320, 180, "Wipe")
+a := canvas.create(320, 180)
+b := canvas.create(320, 180)
+draw.target(a)
+draw.clear(#1488ff)
+draw.target(b)
+draw.clear(#ff6237)
+draw.target(nil)
+
+fn draw()
+    draw.clear(#101113)
+    scene.transition(a, b, 0.5,
+        style = scene.transition_type.WIPE)
+end
+
+fn exit()
+    free(a)
+    free(b)
+end
+```
+
+## Localization
+
+### Choose a plural form
+
+Compare the English categories for one item and several items. This works without a translation file.
+
+```blit
+import locale
+
+print(locale.plural(1, language = "en"))
+print(locale.plural(3, language = "en"))
+```
+
+### Insert a player name
+
+Save the JSON catalog below as `en.json` beside your script. This prints `Welcome, Ada.`
+
+```blit
+import locale
+
+locale.load("en.json")
+locale.use("en")
+values := { player := "Ada" }
+print(locale.text("greeting", values))
+free(values)
+```
+
+### Count crates
+
+Use the same `en.json`. Passing a count selects the message form and fills the count placeholder.
+
+```blit
+import locale
+
+locale.load("en.json")
+locale.use("en")
+print(locale.text("crates", count = 1))
+print(locale.text("crates", count = 4))
+```
+
+## Text
+
+### Clean a player name
+
+Trim outside whitespace before converting to uppercase.
+
+```blit
+import text
+
+name := text.trim("  scout  ")
+print(text.upper(name))
+```
+
+### Edit a menu list
+
+Split the labels into an owned array and join them again with a different separator.
+
+```blit
+import text
+
+items := text.split("Play,Options,Quit", ",")
+print(text.join(items, " / "))
+free(items)
+```

@@ -1,0 +1,22 @@
+import canvas
+import draw
+import image
+
+target := canvas.create(128, 32)
+sheet := image.create(32, 16, #ff6237)
+for y in 16 then
+    for x in 16..32 then image.set_pixel(sheet, x, y, #188bff) end
+end
+tile := image.slice(sheet, 16, 0, 16, 16)
+draw.target(target)
+draw.clear(#101113)
+for x in 8 then
+    draw.blit(tile, vec2(x * 16, 8))
+end
+draw.target(nil)
+snapshot := canvas.to_image(target)
+image.save(snapshot, "tiles.png")
+free(snapshot)
+free(tile)
+free(sheet)
+free(target)

@@ -1,0 +1,431 @@
+## Resource conventions
+
+### Create and release
+
+The script owns the image returned by `create`. Query it while it is alive and release it after the last use.
+
+```blit
+import image
+
+tile := image.create(16, 16, #1488ff)
+print(image.size(tile))
+free(tile)
+```
+
+### Handle a missing file
+
+A missing path returns nil. Only a successful query produces a dictionary to release.
+
+```blit
+import fs
+
+info := fs.info("save.bls")
+if info == nil then
+    print("New game")
+else
+    print(info.size)
+    free(info)
+end
+```
+
+### Borrow a child
+
+The panel owns its attached label. Use the borrowed child while the panel is alive, then release the panel once.
+
+```blit
+import ui
+
+panel := ui.panel()
+ui.add(panel, ui.label("Ready", name = "status"))
+label := ui.find(panel, "status")
+print(ui.text(label))
+free(panel)
+```
+
+## Resource inspection
+
+### Check the dimensions
+
+An inspection snapshot can be released without destroying the original image.
+
+```blit
+import image
+import resource
+
+art := image.create(32, 16, #ff6237)
+info := resource.info(art)
+print(info.kind, info.size)
+free(info)
+print(resource.valid(art))
+free(art)
+```
+
+## Resource inspection / Asset preloading
+
+### Load a sound in advance
+
+Save [coin.wav](/assets/coin.wav) beside the script. Check the batch between frames and take ownership of the first sound when ready.
+
+```blit
+import resource
+import audio
+import time
+
+paths := ["coin.wav"]
+batch := resource.preload(sounds = paths)
+free(paths)
+for then
+    info := resource.info(batch)
+    ready := info.completed == info.total
+    free(info)
+    if ready then break end
+    await time.frame()
+end
+coin := resource.take_preloaded(batch, 0)
+print(audio.length(coin))
+free(coin)
+free(batch)
+```
+
+## Resource inspection / Asset watches
+
+### Watch a sprite
+
+This creates `tile.png` in a scratch directory. Edit that file while the window is open to see the sprite reload.
+
+```blit
+import image
+import resource
+import window
+import draw
+
+tile := image.create(64, 64, #ff6237)
+image.save(tile, "tile.png")
+resource.watch(tile, "tile.png")
+window.create(320, 180, "Watch")
+
+fn draw()
+    draw.clear(#101113)
+    draw.blit(tile, vec2(128, 58))
+end
+
+fn exit()
+    resource.unwatch(tile)
+    free(tile)
+end
+```
+
+## Paths
+
+### Build an asset path
+
+Join handles the separator. The result is `assets/sprites/hero.png`.
+
+```blit
+import path
+
+folder := path.join("assets", "sprites")
+print(path.join(folder, "hero.png"))
+```
+
+### Split a filename
+
+The extension excludes the dot. Use it to choose an asset loader.
+
+```blit
+import path
+
+file := "maps/arena.ldtk"
+print(path.dirname(file))
+print(path.basename(file))
+print(path.extension(file))
+```
+
+### Resolve the project root
+
+Compare a cleaned relative path with its absolute location. Neither call creates a file.
+
+```blit
+import path
+
+name := "assets/../levels/start.json"
+print(path.normalize(name))
+print(path.resolve(name))
+```
+
+## Files and streams
+
+### Write a log
+
+Run the examples in a scratch folder. Writing replaces the file, then appending adds a second line.
+
+```blit
+import fs
+
+fs.write_text("run.txt", "Start\n")
+fs.append_text("run.txt", "Finish\n")
+print(fs.read_text("run.txt"))
+```
+
+### Read a byte range
+
+Skip the first two bytes of a four-byte file. The returned bytes are the letters C and D in ASCII.
+
+```blit
+import fs
+
+fs.write_text("letters.txt", "ABCD")
+file := fs.open("letters.txt")
+fs.seek(file, 2)
+data := fs.read(file, 2)
+print(data[0], data[1])
+free(data)
+free(file)
+```
+
+### List a directory
+
+Create a folder and inspect its entries. The caller owns the list.
+
+```blit
+import fs
+
+fs.mkdir("levels", parents = true)
+fs.write_text("levels/start.txt", "Spawn")
+names := fs.list("levels")
+print(names)
+free(names)
+```
+
+## Binary primitives / Checked binary buffers
+
+### Store two fields
+
+Start the second 16-bit value two bytes after the first. Read it back using the same type and offset.
+
+```blit
+import binary
+
+packet := binary.checked(4)
+packet.write_u16(0, 7)
+packet.write_u16(2, 9)
+print(packet.read_u16(2))
+free(packet)
+```
+
+## Binary primitives / Native saves
+
+### Resume a run
+
+Write a save in a scratch project, release the original state and read the score from the restored object.
+
+```blit
+import binary
+
+run := {level := 3, score := 150}
+binary.save("run.bls", run)
+free(run)
+saved := binary.load("run.bls")
+print(saved.score)
+free(saved)
+```
+
+## JSON
+
+### Parse an array
+
+The first element has index zero. Reading index 1 prints 20.
+
+```blit
+import json
+
+coins := json.parse("[10, 20, 30]")
+print(coins[1])
+free(coins)
+```
+
+### Encode a record
+
+Pass a dictionary to the encoder so you do not have to build quoted keys by hand.
+
+```blit
+import json
+
+player := { name := "Ada", level := 4 }
+print(json.encode(player))
+free(player)
+```
+
+### Save a setting
+
+Use a scratch folder for `settings.json`. Load the written file and check that the boolean survived the round trip.
+
+```blit
+import fs
+import json
+
+options := { music := true }
+fs.write_text("settings.json", json.encode(options))
+free(options)
+saved := json.parse(fs.read_text("settings.json"))
+print(saved.music)
+free(saved)
+```
+
+## Compression
+
+### Compress repeated bytes
+
+A new byte buffer contains zeros. Compare its size with the compressed result.
+
+```blit
+import binary
+import compress
+
+raw := binary.create(4096)
+small := compress.encode(raw)
+print(count(raw), count(small))
+free(small)
+free(raw)
+```
+
+### Decode gzip
+
+Limit the decoded result to the known size. The first byte should still be 42.
+
+```blit
+import binary
+import compress
+
+raw := binary.create(128)
+raw[0] = 42
+data := compress.encode(raw, compress.format.GZIP)
+copy_out := compress.decode(data, limit = 128)
+print(copy_out[0])
+free(copy_out)
+free(data)
+free(raw)
+```
+
+### Handle a size limit
+
+The original data needs 128 bytes. Reject it when only 32 bytes are allowed.
+
+```blit
+import binary
+import compress
+
+raw := binary.create(128)
+data := compress.encode(raw)
+try
+    result := compress.decode(data, limit = 32)
+    free(result)
+catch reason
+    print(reason)
+end
+free(data)
+free(raw)
+```
+
+## Asset archives
+
+### Pack a level
+
+Run in a scratch directory. Finish the archive before listing its entries. This writes `level.pack`.
+
+```blit
+import archive
+import binary
+
+pack := archive.create("level.pack")
+data := binary.create(2)
+data[0] = 7
+archive.add(pack, "tiles.bin", data)
+free(data)
+archive.finish(pack)
+names := archive.list(pack)
+print(names)
+free(names)
+free(pack)
+```
+
+### Read an entry
+
+This self-contained example builds a tiny archive, closes it and reopens it to read the first byte.
+
+```blit
+import archive
+import binary
+
+pack := archive.create("level.pack")
+data := binary.create(2)
+data[0] = 7
+archive.add(pack, "tiles.bin", data)
+free(data)
+archive.finish(pack)
+free(pack)
+reader := archive.open("level.pack")
+bytes := archive.read(reader, "tiles.bin")
+print(bytes[0])
+free(bytes)
+free(reader)
+```
+
+## Asset archives / Virtual mounts
+
+### Read through the file API
+
+Mount a tiny archive under `level`. The mount keeps the data available after the original handle is released.
+
+```blit
+import archive
+import binary
+import fs
+
+pack := archive.create("level.pack")
+data := binary.create(2)
+data[0] = 7
+archive.add(pack, "tiles.bin", data)
+free(data)
+archive.finish(pack)
+id := archive.mount(pack, "level")
+free(pack)
+print(fs.exists("level/tiles.bin"))
+archive.unmount(id)
+```
+
+## Expansion packs
+
+### Build a sample pack
+
+Extract the [bonus level project](/source/expansion.zip). Run these commands from its root and copy the printed output file back to the project root as `bonus.xpack`.
+
+```sh
+cd bonus
+blit build --xpack
+```
+
+### Inspect without mounting
+
+Run this from the project root. Compare the game ID with the intended game before loading the pack.
+
+```blit
+import xpack
+
+info := xpack.inspect("bonus.xpack")
+print(info.id, info.game)
+print(info.has_scripts)
+free(info)
+```
+
+### List active packs
+
+This standalone script prints zero when no expansions have been mounted. Inspection alone leaves the list unchanged.
+
+```blit
+import xpack
+
+packs := xpack.mounted()
+print(count(packs))
+free(packs)
+```

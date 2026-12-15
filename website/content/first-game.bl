@@ -1,0 +1,9 @@
+import window
+import draw
+
+window.create(640, 360, "Blit Demo")
+
+fn draw()
+    draw.clear(#101113)
+    draw.rect(rect(64, 64, 128, 128), #ff6038)
+end

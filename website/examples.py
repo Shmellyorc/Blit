@@ -1,0 +1,341 @@
+import re
+from collections import defaultdict
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+from ui import (
+    DATA,
+    DOC,
+    LIB,
+    OUT,
+    ROOT,
+    banner,
+    button,
+    code,
+    link,
+    modules,
+    page,
+    slug,
+)
+
+# Each project is packaged from its own allowlist, including its imported modules.
+PROJECTS = {
+    "Getting started": [
+        (
+            "first-blit",
+            "Draw an illustration",
+            "Load the supplied hilltop artwork as a WebP image and blit it at its original size. Close the window to release the image.",
+            "hilltop",
+            300,
+            216,
+        ),
+        (
+            "foundation",
+            "Scoring a round",
+            "Call a function with named arguments and print the total and whole points per turn.",
+        ),
+        (
+            "first-game",
+            "Your first window",
+            "Clear the window each frame and draw a coral square at (64, 64).",
+        ),
+        (
+            "limits",
+            "Clamp and interpolate",
+            "Cap health at 100 and print the halfway point between 0 and 64.",
+        ),
+        (
+            "window",
+            "Logical pixels",
+            "Watch a circle move across the window for three seconds. The drawing surface keeps its logical size.",
+            "window",
+            640,
+            480,
+        ),
+    ],
+    "Language and data": [
+        (
+            "ownership",
+            "Move an owned array",
+            "Adopt a stack of coins, detach it, then release the parent. The stack remains available until you free it.",
+        ),
+        (
+            "expansion",
+            "Build an expansion",
+            "Package a bonus level with Blit and inspect the resulting XPack to check its metadata before loading it into a game.",
+        ),
+        (
+            "collections",
+            "Sort and search",
+            "Sort scores with a comparison function, find a score by predicate and inspect the keys in a player dictionary.",
+        ),
+        (
+            "events",
+            "Signals and closures",
+            "Keep a running score in a closure. A coroutine pauses between two signals. The listener prints 10 and 15.",
+        ),
+        (
+            "checked_binary",
+            "Checked packets",
+            "Write two integers and text into a buffer. Inspect their layout and read back 9 and Blit.",
+        ),
+        (
+            "save",
+            "Save a checkpoint",
+            "Write progress.bls in the project folder, read it back and print the restored score. Each run replaces this demo save.",
+        ),
+        (
+            "text",
+            "Unicode and font metrics",
+            "Trim and join labels, compare Straße with STRASSE and check the default font’s metrics.",
+        ),
+        (
+            "headless.test",
+            "Headless tests",
+            "Check a paused timer and independent random streams without opening a window.",
+        ),
+    ],
+    "Graphics and sound": [
+        (
+            "atlas",
+            "Draw a sprite slice",
+            "Draw one eligible image slice eight times on a canvas. Open the exported tiles.png to see the row. Atlas placement is automatic and depends on the device.",
+        ),
+        (
+            "blit_showcase",
+            "Texture effects",
+            "See Mode 7, masks, palette changes and texture deformation in one animated scene.",
+            "blit_showcase",
+            800,
+            450,
+        ),
+        (
+            "scene_transitions",
+            "Scene transitions",
+            "Use Left and Right to choose one of eight transitions between canvases. Press Space to reverse direction.",
+            "scene_transitions",
+            864,
+            500,
+        ),
+        (
+            "particle_stress",
+            "Particle stress",
+            "Render 100,000 particles from shared images and animations. Press Space for a burst with trails.",
+            "particle_stress",
+            960,
+            540,
+        ),
+        (
+            "audio_routing",
+            "Audio routing",
+            "Route a crossfade through audio buses and effects. The offline command runs the mixer without a sound device.",
+        ),
+        (
+            "preloading",
+            "Preload a sound",
+            "Enqueue the included FLAC clip, wait for completion and print its duration.",
+        ),
+        (
+            "watch",
+            "Reload a texture",
+            "Run from source. Replace hill.webp with a different 300 × 216 WebP file while the window is open to see the new image.",
+        ),
+    ],
+    "Worlds and interfaces": [
+        (
+            "actors",
+            "Load a map and create actors",
+            "Import the Arena level, register a factory for Spawn entities and count the actors created from the map.",
+        ),
+        (
+            "grid_queries",
+            "Trace a grid",
+            "List the cells along a line and report where the ray hits a tile.",
+        ),
+        ("spatial_queries", "Spatial queries", "Find visible enemy IDs by querying a spatial index."),
+        (
+            "physics_sandbox",
+            "Physics sandbox",
+            "Move the capsule with the pointer. Inspect contact geometry and moving platforms.",
+            "physics_sandbox",
+            800,
+            450,
+        ),
+        (
+            "ui_showcase",
+            "Receiver controls",
+            "Choose a band and run a scan on a resizable console without localization.",
+        ),
+        (
+            "observatory",
+            "Observatory Console",
+            "Edit the target and start a scan. Press F6 to change languages. This version requires a locale-enabled SDK.",
+            "observatory",
+            920,
+            540,
+        ),
+    ],
+    "Complete games": [
+        (
+            "platformer",
+            "Signal Ridge",
+            "Move with the arrows or A and D. Jump with Space, collect three beacons and reach the relay on an imported course.",
+            "signal",
+            960,
+            576,
+        ),
+        (
+            "isometric",
+            "Lantern Courier",
+            "Click streets and lit markers to route the courier using weighted A*. Deliver three parcels. Press R to restart.",
+            "isometric",
+            960,
+            600,
+        ),
+        (
+            "mine/main",
+            "Switchback Mine",
+            "Walk with the arrow keys, hold Space to dig and press E at the lift to stream the next LDtk room.",
+            "switchback-mine",
+            768,
+            480,
+        ),
+    ],
+    "Networking": [
+        (
+            "multiplayer/rpc",
+            "Loopback RPC",
+            "Send a request to a local ENet peer and print the reply. Local networking must be available.",
+        ),
+        (
+            "multiplayer/server",
+            "Relay Circuit server",
+            "Start the local game server first. Keep it running while two clients connect on loopback port 47018.",
+        ),
+        (
+            "multiplayer/client",
+            "Relay Circuit client",
+            "Start the included server in a separate terminal. Launch two clients and use the arrow keys to carry three charges to the gold relay.",
+        ),
+        (
+            "multiplayer/steam_lobbies",
+            "Steam lobby search",
+            "Search up to eight lobbies with the Steamworks bridge, a running client and an authorized app. Without the bridge, the example prints an initialization error.",
+        ),
+    ],
+}
+EXTRA = {
+    "mine/main": ["miner.bl", "assets/mine.ldtk"],
+    "observatory": ["ui_showcase.bl", "assets/observatory-en.json", "assets/observatory-fr.json"],
+    "platformer": ["assets/signal-ridge.ldtk"],
+    "first-blit": ["hill.webp"],
+    "multiplayer/server": ["rules.bl", "client.bl"],
+    "multiplayer/client": ["rules.bl", "server.bl"],
+}
+ARGS = {"preloading": " -- bands.flac", "audio_routing": " -- --offline"}
+EXAMPLES = {}
+USES = defaultdict(list)
+
+
+def files(key):
+    source = ROOT / "examples" / f"{key}.bl"
+    if key == "first-blit":
+        source = DATA / "first-blit/main.bl"
+    elif not source.exists():
+        source = DATA / f"{key}.bl"
+    paths = {source.name: source}
+    paths.update({name: source.parent / name for name in EXTRA.get(key, [])})
+    if key == "preloading":
+        paths["bands.flac"] = ROOT / "tests/fixtures/audio/bands.flac"
+    if key == "watch":
+        paths["hill.webp"] = DATA / "first-blit/hill.webp"
+    if key == "actors":
+        paths["player.bl"] = DATA / "player.bl"
+        for level in ("game.ldtk", "levels/Arena.ldtkl"):
+            paths["maps/" + level] = ROOT / "tests/fixtures/tilemaps" / level
+        for image in ("colors.png", "blue.png"):
+            paths["maps/art/" + image] = DATA / image
+    if key == "expansion":
+        for asset in ("bonus/xpack.json", "bonus/assets/summit.json"):
+            paths[asset] = DATA / asset
+    paths["LICENSE"] = ROOT / "LICENSE"
+    return paths
+
+
+def samples():
+    index = banner("Examples", "Start with a sprite or explore a complete game.", "gamepad")
+    showcase = banner("Showcase", "Games and demos from the Blit project.", "ridge")
+    (OUT / "source").mkdir()
+    for group, projects in PROJECTS.items():
+        index += f'<h2 id="{slug(group)}">{group}</h2><div class="samples">'
+        for key, title, desc, *shot in projects:
+            name = slug(key)
+            url = "/examples/" + name + "/"
+            EXAMPLES[key] = url
+            pack = files(key)
+            filename = next(iter(pack))
+            source = pack[filename].read_text()
+            for module in re.findall(r"^import (\w+)", source, re.M):
+                if module in modules:
+                    USES[module].append((url, title, source))
+            path = f"/source/{name}.zip"
+            with ZipFile(OUT / path[1:], "w") as archive:
+                for file, src in pack.items():
+                    archive.writestr(ZipInfo(file), src.read_bytes(), compress_type=ZIP_DEFLATED)
+            image = ""
+            if shot:
+                image = f'<img width="{shot[1]}" height="{shot[2]}" loading="lazy" src="/assets/{shot[0]}.webp" alt="{title} running in Blit">'
+            card = f"<h3>{title}</h3><p>{desc}</p>"
+            index += link(url, image + card)
+            if shot and key not in ["first-blit", "window"]:
+                showcase += f'<article class="showcase ruled">{image}<div><h2>{title}</h2><p>{desc}</p><p>Blit project · Source included</p>{button(url, "View source")}</div></article>'
+            run = "blit " + ("test " if key == "headless.test" else "") + filename + ARGS.get(key, "")
+            setup = ""
+            if key == "expansion":
+                setup = (
+                    "<p>Run <code>blit build --xpack</code> in the <code>bonus</code> directory. "
+                    "Copy the file at the printed path beside <code>expansion.bl</code> as "
+                    "<code>bonus.xpack</code>, then return to the extracted folder.</p>"
+                )
+            level = (
+                "Beginner"
+                if group == "Getting started"
+                else "Advanced"
+                if group in ("Networking", "Complete games")
+                else "Intermediate"
+            )
+            content = (
+                banner("Examples", group, "gamepad")
+                + f"""<article class="reading">
+            {link("/examples/#" + slug(group), group)} · {level}<h2>{title}</h2><p>{desc}</p>
+            {image}{button(path, "Download source")}<h3>Run the example</h3>
+            <p>{link("/docs/", "Set up Blit")}, extract the archive and open a terminal in the extracted folder.
+            Keep these files together.</p><p><code>{", ".join(pack)}</code></p>
+            {setup}{code(run, "Terminal", "sh")}<h3>Source</h3>"""
+            )
+            for file, p in pack.items():
+                if file.endswith(".bl"):
+                    content += code(p.read_text(), file)
+            content += "<h3>Related reading</h3><nav>" + link(
+                DOC + "language/entry-lifecycle/", "Entry lifecycle"
+            )
+            for m in dict.fromkeys(re.findall(r"^import (\w+)", source, re.M)):
+                if m in modules:
+                    content += link(LIB + m + "/", m)
+            content += "</nav></article>"
+            page(url, title + " example", desc, content, "/examples/", "gamepad", "example")
+        index += "</div>"
+    page(
+        "/examples/",
+        "Blit examples",
+        "Download complete Blit programs with assets, source, controls and run commands. Explore rendering, audio, UI and multiplayer.",
+        index,
+        picture="gamepad",
+        cls="examples",
+    )
+    page(
+        "/showcase/",
+        "Made with Blit",
+        "See Signal Ridge, Lantern Courier, Switchback Mine and more real games and demonstrations from the Blit project.",
+        showcase,
+        picture="ridge",
+    )

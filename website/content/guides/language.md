@@ -1,0 +1,365 @@
+## Entry lifecycle
+
+### Trace startup and shutdown
+
+Save a block as `main.bl` and run `blit main.bl`. With no window, this prints `load`, `enter`, then `exit`.
+
+```blit
+print("load")
+
+fn enter()
+    print("enter")
+end
+
+fn exit()
+    print("exit")
+end
+```
+
+### Animate a marker
+
+Blit calls `update` before drawing. Multiply speed by elapsed seconds to move at 60 pixels per second. Close the window to finish.
+
+```blit
+import window
+import draw
+
+window.create(320, 180, "Running")
+x := 0.0
+
+fn update(dt : float)
+    x += 60 * dt
+    if x > 320 then x = 0 end
+end
+
+fn draw()
+    draw.clear(#101113)
+    draw.circle(vec2(x, 90), 8, #ff6237)
+end
+```
+
+### Run a manual loop
+
+Without frame callbacks you control when to poll and present. This loop keeps a blue square on screen.
+
+```blit
+import window
+import draw
+
+window.create(320, 180, "Manual")
+for window.poll() then
+    draw.clear(#101113)
+    draw.rect(rect(20, 30, 40, 40), #1488ff)
+    window.present()
+end
+```
+
+## Switch statements
+
+### Group matching cases
+
+A comma lets two tiles share a branch. Change `tile` to 4 to try the fallback.
+
+```blit
+tile := 2
+switch tile
+    case 1, 2 then print("grass")
+    case 3 then print("stone")
+    else print("water")
+end
+```
+
+### Choose a menu action
+
+Use a typed state when a raw number would be hard to read.
+
+```blit
+mode := enum { MENU PLAY }
+state := mode.MENU
+switch state
+    case mode.MENU then print("Start")
+    case mode.PLAY then print("Resume")
+end
+```
+
+## Programs and bindings
+
+### Update a counter
+
+Use `:=` to introduce a binding and `=` to replace its value. The last line prints 15.
+
+```blit
+const bonus := 5
+score := 0
+score = 10
+score += bonus
+print(score)
+```
+
+## Types and numbers
+
+### Divide a stack
+
+Division keeps the fractional part. The remainder tells you how many items are left after making full pairs.
+
+```blit
+coins : int = 7
+print(coins / 2)  // 3.5
+print(coins % 2)  // 1
+```
+
+### Store a color channel
+
+A byte holds values from 0 through 255. Clamp a wider calculation before storing it.
+
+```blit
+import math
+
+light := 220 + 60
+red : byte = math.clamp(light, 0, 255)
+print(red)
+```
+
+## Types and numbers / Game values
+
+### Move a copy
+
+Changing a vector component on the copy leaves the spawn point intact.
+
+```blit
+spawn := vec2(20, 12)
+player := spawn
+player.x += 4
+print(spawn.x, player.x)  // 20 and 24
+```
+
+### Place a hitbox
+
+Moving a rectangle changes its position without changing its width.
+
+```blit
+box := rect(10, 8, 24, 16)
+box.position.x += 5
+print(box.position, box.size)
+```
+
+## Expressions and evaluation
+
+### Group a calculation
+
+Compare a bonus on each coin with a bonus on the whole score.
+
+```blit
+coins := 3
+print(10 + coins * 2)    // 16
+print((10 + coins) * 2)  // 26
+```
+
+### Guard a division
+
+When the first condition is false, `and` skips the division. Try setting `rounds` to 2.
+
+```blit
+rounds := 0
+score := 50
+if rounds > 0 and score / rounds >= 20 then
+    print("Qualified")
+else
+    print("Keep playing")
+end
+```
+
+### Check a flag
+
+Bit 2 represents a collected key. Set the bit and test it independently of the other flags.
+
+```blit
+const key := 1 << 2
+flags := 1
+flags = flags | key
+print((flags & key) != 0)  // true
+```
+
+## Types and numbers / Arrays and ownership
+
+### Borrow a row
+
+The row and `board[0]` refer to the same array. Editing the row changes the board, so this prints `7`. Free the board once when you finish using both.
+
+```blit
+board := [[0, 0], [0, 0]]
+row := board[0]
+row[1] = 7
+print(board[0][1])
+free(board)
+```
+
+### Create and fill arrays
+
+## Types and numbers / Dictionaries
+
+### Supply a missing score
+
+Give a new player a default score of zero. The first lookup returns `0`, then the second returns `50`.
+
+```blit
+scores : dict[string, int] = {}
+print(get(scores, "Ada", 0))
+scores["Ada"] = 50
+print(scores["Ada"])
+free(scores)
+```
+
+### Mix fields and keys
+
+## Types and numbers / Named dictionaries
+
+### Set a default per instance
+
+Each hero gets a separate bag. Adding a key to one bag leaves the other empty.
+
+```blit
+hero := dict { bag : array[string] }
+a := hero()
+b := hero()
+add(a.bag, "key")
+print(count(a.bag), count(b.bag))
+free(a)
+free(b)
+```
+
+### Override selected fields
+
+## Types and numbers / Enums
+
+### Choose a state
+
+A paused game skips the update. Change `PAUSED` to `PLAYING` to see the other branch.
+
+```blit
+mode := enum { PLAYING, PAUSED }
+current := mode.PAUSED
+if current == mode.PLAYING then
+    print("Update")
+else
+    print("Show menu")
+end
+```
+
+### Assign numeric values
+
+## Functions and control flow
+
+### Sum selected items
+
+Skip empty slots with `continue`. The loop adds 3 and 5, so the function returns 8.
+
+```blit
+fn total(items : array[int]) -> int
+    sum := 0
+    for item in items then
+        if item == 0 then continue end
+        sum += item
+    end
+    return sum
+end
+
+bag : array[int] = [3, 0, 5]
+print(total(bag))
+free(bag)
+```
+
+### Remember a value
+
+The returned function keeps its own counter. These calls print 1 and 2.
+
+```blit
+fn counter() -> fn
+    value := 0
+    fn next() -> int
+        value += 1
+        return value
+    end
+    return next
+end
+
+advance := counter()
+print(advance())
+print(advance())
+```
+
+### Call with a named argument
+
+## Errors / Deferred cleanup
+
+### Release on an early return
+
+The deferred block prints `Leaving` before the caller prints `10`. The array is released on both return paths.
+
+```blit
+fn first_score()
+    scores := [10, 20]
+    defer free(scores)
+    defer then print("Leaving") end
+    if count(scores) > 0 then return scores[0] end
+    return 0
+end
+
+print(first_score())
+```
+
+### Register cleanup in reverse order
+
+## Errors / Cooperative execution
+
+### Wait for a result
+
+The first message appears immediately. The next line waits for `bonus` and prints `25`.
+
+```blit
+import time
+
+fn bonus() -> int
+    await time.wait(0.1)
+    return 5
+end
+
+print("Scoring")
+extra := await bonus()
+print(20 + extra)
+```
+
+### Store a delayed score
+
+## Errors / Signals
+
+### Listen once
+
+Both calls emit the signal, but the listener disconnects after the first call. You should see just `Level 2`.
+
+```blit
+signal level_up(level : int)
+
+fn announce(level : int)
+    print("Level {level}")
+end
+
+level_up.connect(announce)
+level_up.emit(2)
+level_up.disconnect(announce)
+level_up.emit(3)
+```
+
+### Send a damage value
+
+## Imports and exports / Private names and constants
+
+Save this as `bonus.bl` next to `score.bl` and run `blit bonus.bl`. Read the constant, change the multiplier and ask the module to collect a single coin. It prints `10` and then `30`.
+
+```blit bonus.bl
+import "./score" as points
+
+print(points.coin_value)
+points.multiplier = 3
+print(points.collect(1))
+```

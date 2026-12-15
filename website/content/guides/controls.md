@@ -1,0 +1,204 @@
+## Audio playback
+
+### Play a chime
+
+Save [coin.wav](/assets/coin.wav) beside `main.bl`. This plays it once on the default device. Wait for the clip before ending the script.
+
+```blit
+import audio
+import time
+
+coin := audio.load("coin.wav")
+audio.play(coin, volume = 0.5)
+await time.wait(audio.length(coin) + 0.1)
+free(coin)
+```
+
+### Mix without speakers
+
+Use the same sound in offline mode. Rendering 480 stereo frames produces 960 interleaved samples.
+
+```blit
+import audio
+
+audio.start(offline = true)
+coin := audio.load("coin.wav")
+voice := audio.play(coin, pan = -0.5)
+samples := audio.render(480)
+print(count(samples))
+free(samples)
+audio.stop(voice)
+free(coin)
+```
+
+## Audio playback / Audio buses
+
+### Route a sound
+
+Make a bus for effects so one gain control can adjust every sound routed through it.
+
+```blit
+import audio
+
+audio.start(offline = true)
+audio.bus_create("Effects")
+audio.bus_volume("Effects", 0.4)
+coin := audio.load("coin.wav")
+voice := audio.play(coin, bus = "Effects")
+print(audio.voice_bus(voice))
+audio.stop(voice)
+free(coin)
+```
+
+### Toggle an effect
+
+Keep the returned effect ID so you can remove the echo without removing the bus.
+
+```blit
+import audio
+
+audio.start(offline = true)
+audio.bus_create("Cave")
+echo := audio.bus_echo("Cave", seconds = 0.2)
+print(audio.bus_parent("Cave"))
+audio.bus_effect_remove("Cave", echo)
+audio.bus_remove("Cave")
+```
+
+## Input
+
+### Read a key press
+
+Save this as `main.bl`. Tap Space to print once per press. Hold the right arrow to move the dot.
+
+```blit
+import window
+import draw
+import input
+
+window.create(320, 180, "Keys")
+x := 16.0
+
+fn update(dt : float)
+    if input.key_pressed("Space") then
+        print("Jump")
+    end
+    if input.key_down("Right") then x += 80 * dt end
+end
+
+fn draw()
+    draw.clear(#101113)
+    draw.circle(vec2(x, 90), 8, #1488ff)
+end
+```
+
+## Input / Input recording and replay
+
+### Record a short session
+
+Run the keyboard example, press Space and close the window to finish the recording.
+
+```sh
+blit --record-input session.inp main.bl
+```
+
+### Repeat the input
+
+Keep the script unchanged. Replay supplies the recorded inputs to the program.
+
+```sh
+blit --virtual-time --replay-input session.inp main.bl
+```
+
+## Input / Gamepads
+
+### Detect controllers
+
+This also works with no controller plugged in. A count of zero lets you offer keyboard controls.
+
+```blit
+import input
+
+input.poll()
+pads := input.gamepads()
+print(count(pads))
+free(pads)
+```
+
+## Input / Actions and contexts
+
+### Share an action
+
+Map a key and a gamepad button to one action. Inspect the stored bindings after releasing the original list.
+
+```blit
+import input
+
+keys := ["key:Space", "pad:south"]
+input.bind("jump", keys)
+free(keys)
+saved := input.bindings("jump")
+print(saved)
+free(saved)
+```
+
+### Pause gameplay controls
+
+Disable one context while leaving another active.
+
+```blit
+import input
+
+input.context_enable("game", false)
+input.context_enable("menu", true)
+print(input.context_enabled("game"))
+print(input.context_enabled("menu"))
+```
+
+## Input / Saving and rebinding controls
+
+Change the first binding to J and save it in the project directory.
+
+```blit
+import input
+
+keys := ["key:Space"]
+input.bind("jump", keys)
+free(keys)
+input.capture_defaults()
+input.rebind("jump", 0, "key:J")
+input.save_bindings("controls.json")
+input.restore_defaults()
+print(input.load_bindings("controls.json"))
+```
+
+## Input / Pointer controls, text and touch
+
+### Follow the pointer
+
+Use logical window coordinates so the marker follows the pointer even after resizing.
+
+```blit
+import window
+import draw
+
+window.create(320, 180, "Pointer")
+
+fn draw()
+    draw.clear(#101113)
+    draw.circle(window.mouse(), 6, #ffe9c8)
+end
+```
+
+### Count active touches
+
+Poll before reading a snapshot. A desktop with no touch contacts prints zero.
+
+```blit
+import input
+
+input.poll()
+contacts := input.touches()
+print(count(contacts))
+free(contacts)
+```

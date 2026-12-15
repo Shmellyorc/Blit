@@ -1,0 +1,1246 @@
+core	print	function	void	...
+core	assert	function	void	condition : bool	?message : string
+core	count	function	number	value : any
+core	get	function	any	collection : any	index : any	?fallback : any
+core	set	function	void	collection : any	index : any	value : any
+core	add	function	void	collection : array	value : any	?adopt : bool	?index : number
+core	remove	function	any	collection : any	?index : any	?value : any
+core	clear	function	void	collection : any
+core	free	function	void	collection : any
+core	find	function	any	collection : any	?value : any	?predicate : fn
+core	copy	function	any	collection : any	?deep : bool
+core	type	function	string	value : any
+core	convert	function	any	value : any	to : string
+core	create	function	any	kind : string	?size : number
+core	vec2	function	vec2	x : number	y : number
+core	rect	function	rect	x : number	y : number	width : number	height : number
+core	color	function	color	r : byte	g : byte	b : byte	?a : byte
+core	add	function	void	collection : dict	key : any	value : any
+color	from_hsv	method	color	hue : float	saturation : float	value : float	?alpha : byte
+math	div	function	number	left : number	right : number
+math	clamp	function	number	value : number	minimum : number	maximum : number
+math	lerp	function	number	start : number	finish : number	amount : number
+math	move_toward	function	number	value : number	target : number	delta : number
+math	wrap	function	number	value : number	minimum : number	maximum : number
+math	remap	function	number	value : number	from_minimum : number	from_maximum : number	to_minimum : number	to_maximum : number
+math	snap	function	number	value : number	increment : number
+math	sin	function	number	angle : number
+math	cos	function	number	angle : number
+math	tan	function	number	angle : number
+math	asin	function	number	value : number
+math	acos	function	number	value : number
+math	atan	function	number	value : number
+math	atan2	function	number	y : number	x : number
+math	min	function	number	left : number	right : number
+math	max	function	number	left : number	right : number
+math	abs	function	number	value : number
+math	sign	function	number	value : number
+math	floor	function	number	value : number
+math	ceil	function	number	value : number
+math	round	function	number	value : number
+math	trunc	function	number	value : number
+math	sqrt	function	number	value : number
+math	pow	function	number	base : number	exponent : number
+math	exp	function	number	value : number
+math	log	function	number	value : number
+math	log2	function	number	value : number
+math	log10	function	number	value : number
+math	approximately	function	bool	left : number	right : number	?epsilon : number
+math	deg_to_rad	function	number	angle : number
+math	rad_to_deg	function	number	angle : number
+math	lerp_angle	function	number	start : number	finish : number	amount : number
+math	move_toward_angle	function	number	value : number	target : number	delta : number
+math	PI	constant	3.1415926535897931
+math	TAU	constant	6.2831853071795862
+math	E	constant	2.7182818284590451
+text	upper	function	string	value : string
+text	lower	function	string	value : string
+text	trim	function	string	value : string
+text	split	function	array	value : string	separator : string
+text	join	function	string	values : array	separator : string
+text	replace	function	string	value : string	search : string	replacement : string
+text	starts_with	function	bool	value : string	prefix : string
+text	ends_with	function	bool	value : string	suffix : string
+text	substring	function	string	value : string	start : int	length : int
+text	repeat	function	string	value : string	count : int
+text	pad_left	function	string	value : string	length : int	?padding : string
+text	pad_right	function	string	value : string	length : int	?padding : string
+grid	line	function	array	start : vec2	finish : vec2	?output : array
+grid	cell_to_world	function	vec2	cell : vec2	cell_size : vec2
+grid	world_to_cell	function	vec2	position : vec2	cell_size : vec2
+grid	to_1d	function	int	cell : vec2	width : int
+grid	to_2d	function	vec2	index : int	width : int
+grid	in_bounds	function	bool	cell : vec2	size : vec2
+grid	in_region	function	bool	cell : vec2	origin : vec2	size : vec2
+grid	in_circle	function	bool	cell : vec2	center : vec2	radius : float
+grid	in_ring	function	bool	cell : vec2	center : vec2	inner_radius : float	outer_radius : float
+grid	in_ellipse	function	bool	cell : vec2	center : vec2	radius : vec2
+grid	clamp	function	vec2	cell : vec2	size : vec2
+grid	wrap	function	vec2	cell : vec2	size : vec2
+grid	manhattan	function	number	a : vec2	b : vec2
+grid	chebyshev	function	number	a : vec2	b : vec2
+grid	euclidean	function	number	a : vec2	b : vec2
+grid	neighbors	function	array	cell : vec2	?connectivity : grid_connectivity	?output : array
+grid	rectangle	function	array	cell : vec2	size : vec2	?centered : bool	?output : array
+grid	circle	function	array	cell : vec2	radius : float	?output : array
+grid	ring	function	array	cell : vec2	inner_radius : float	outer_radius : float	?output : array
+grid	ellipse	function	array	cell : vec2	radius : vec2	?output : array
+grid	occupied_cells	function	array	bounds : rect	cell_size : vec2	?output : array
+spatial	create	function	spatial_index
+spatial	insert	function	bool	index : spatial_index	id : int	bounds : rect
+spatial	update	function	bool	index : spatial_index	id : int	bounds : rect
+spatial	remove	function	bool	index : spatial_index	id : int
+spatial	query	function	array	index : spatial_index	bounds : rect
+time	wait	function	void	seconds : number	?unscaled : bool
+time	frame	function	void
+time	delta	function	number
+time	unscaled_delta	function	number
+time	elapsed	function	number
+time	unscaled_elapsed	function	number
+time	ticks	function	number
+time	fps	function	number
+time	scale	function	number
+time	set_scale	function	void	scale : float
+time	timer	function	timer	seconds : float	?repeat : bool	?unscaled : bool
+time	start	function	void	timer : timer	?seconds : float
+time	stop	function	void	timer : timer
+time	repeat	function	void	timer : timer	enabled : bool
+geometry	point_in_rect	function	bool	point : vec2	bounds : rect
+geometry	point_in_circle	function	bool	point : vec2	center : vec2	radius : number
+geometry	point_on_segment	function	bool	point : vec2	start : vec2	finish : vec2
+geometry	point_in_polygon	function	bool	point : vec2	vertices : array
+geometry	rects_intersect	function	bool	a : rect	b : rect
+geometry	circles_intersect	function	bool	a : vec2	radius_a : number	b : vec2	radius_b : number
+geometry	circle_intersects_rect	function	bool	center : vec2	radius : number	bounds : rect
+geometry	segments_intersect	function	bool	a : vec2	b : vec2	c : vec2	d : vec2
+geometry	polygons_intersect	function	bool	a : array	b : array
+random	seed	function	void	seed : int
+random	int	function	number	minimum : int	maximum : int
+random	float	function	number	?minimum : float	?maximum : float
+random	choose	function	any	collection : array
+random	shuffle	function	void	collection : array
+random	create	function	random_generator	?seed : int
+noise	perlin	function	number	x : float	y : float	?seed : int
+noise	simplex	function	number	x : float	y : float	?seed : int
+noise	cellular	function	number	x : float	y : float	?seed : int
+noise	value	function	number	x : float	y : float	?seed : int
+noise	fractal	function	number	x : float	y : float	?kind : noise_kind	?seed : int	?octaves : int	?lacunarity : float	?gain : float
+easing	linear	function	number	amount : float
+easing	in_sine	function	number	amount : float
+easing	out_sine	function	number	amount : float
+easing	in_out_sine	function	number	amount : float
+easing	in_quad	function	number	amount : float
+easing	out_quad	function	number	amount : float
+easing	in_out_quad	function	number	amount : float
+easing	in_cubic	function	number	amount : float
+easing	out_cubic	function	number	amount : float
+easing	in_out_cubic	function	number	amount : float
+easing	in_quart	function	number	amount : float
+easing	out_quart	function	number	amount : float
+easing	in_out_quart	function	number	amount : float
+easing	in_quint	function	number	amount : float
+easing	out_quint	function	number	amount : float
+easing	in_out_quint	function	number	amount : float
+easing	in_expo	function	number	amount : float
+easing	out_expo	function	number	amount : float
+easing	in_out_expo	function	number	amount : float
+easing	in_circ	function	number	amount : float
+easing	out_circ	function	number	amount : float
+easing	in_out_circ	function	number	amount : float
+easing	in_back	function	number	amount : float
+easing	out_back	function	number	amount : float
+easing	in_out_back	function	number	amount : float
+easing	in_bounce	function	number	amount : float
+easing	out_bounce	function	number	amount : float
+easing	in_out_bounce	function	number	amount : float
+easing	in_elastic	function	number	amount : float
+easing	out_elastic	function	number	amount : float
+easing	in_out_elastic	function	number	amount : float
+path	normalize	function	string	path : string
+path	join	function	string	base : string	tail : string
+path	basename	function	string	path : string
+path	dirname	function	string	path : string
+path	extension	function	string	path : string
+path	is_absolute	function	bool	path : string
+path	resolve	function	string	path : string
+fs	open	function	file	path : string	?mode : file_mode
+fs	read	function	array	file : file	?size : int
+fs	write	function	number	file : file	bytes : array
+fs	seek	function	void	file : file	offset : int	?origin : file_origin
+fs	tell	function	number	file : file
+fs	flush	function	void	file : file
+fs	read_text	function	string	path : string
+fs	write_text	function	void	path : string	text : string
+fs	append_text	function	void	path : string	text : string
+fs	read_bytes	function	array	path : string
+fs	write_bytes	function	void	path : string	bytes : array
+fs	append_bytes	function	void	path : string	bytes : array
+fs	exists	function	bool	path : string
+fs	list	function	array	path : string
+fs	mkdir	function	void	path : string	?parents : bool
+fs	remove	function	void	path : string
+fs	copy	function	void	from : string	to : string
+fs	move	function	void	from : string	to : string
+fs	info	function	any	path : string
+fs	userdata	function	string	game_id : string
+binary	create	function	array	?size : int
+binary	read_u8	function	number	bytes : array	offset : int	?endian : binary_endian
+binary	read_u16	function	number	bytes : array	offset : int	?endian : binary_endian
+binary	read_u32	function	number	bytes : array	offset : int	?endian : binary_endian
+binary	read_u64	function	number	bytes : array	offset : int	?endian : binary_endian
+binary	read_i8	function	number	bytes : array	offset : int	?endian : binary_endian
+binary	read_i16	function	number	bytes : array	offset : int	?endian : binary_endian
+binary	read_i32	function	number	bytes : array	offset : int	?endian : binary_endian
+binary	read_i64	function	number	bytes : array	offset : int	?endian : binary_endian
+binary	read_f32	function	number	bytes : array	offset : int	?endian : binary_endian
+binary	read_f64	function	number	bytes : array	offset : int	?endian : binary_endian
+binary	write_u8	function	void	bytes : array	offset : int	value : int	?endian : binary_endian
+binary	write_u16	function	void	bytes : array	offset : int	value : int	?endian : binary_endian
+binary	write_u32	function	void	bytes : array	offset : int	value : int	?endian : binary_endian
+binary	write_u64	function	void	bytes : array	offset : int	value : int	?endian : binary_endian
+binary	write_i8	function	void	bytes : array	offset : int	value : int	?endian : binary_endian
+binary	write_i16	function	void	bytes : array	offset : int	value : int	?endian : binary_endian
+binary	write_i32	function	void	bytes : array	offset : int	value : int	?endian : binary_endian
+binary	write_i64	function	void	bytes : array	offset : int	value : int	?endian : binary_endian
+binary	write_f32	function	void	bytes : array	offset : int	value : float	?endian : binary_endian
+binary	write_f64	function	void	bytes : array	offset : int	value : float	?endian : binary_endian
+binary	encode	function	array	value : any	?compress : bool
+binary	decode	function	any	bytes : array
+binary	save	function	void	path : string	value : any	?compress : bool
+binary	load	function	any	path : string
+binary	checked	function	checked_binary	?size : int
+binary	load_checked	function	checked_binary	path : string
+json	parse	function	any	text : string
+json	encode	function	string	value : any
+compress	encode	function	array	bytes : array	?format : compression_format	?level : int
+compress	decode	function	array	bytes : array	?format : compression_format	?limit : int
+archive	create	function	archive	path : string	?format : compression_format	?level : int	?key : array
+archive	open	function	archive	path : string	?key : array
+archive	add	function	void	archive : archive	name : string	bytes : array
+archive	add_file	function	void	archive : archive	name : string	file : file
+archive	finish	function	void	archive : archive
+archive	list	function	array	archive : archive
+archive	info	function	any	archive : archive	name : string
+archive	read	function	array	archive : archive	name : string	?offset : int	?size : int
+archive	stream	function	file	archive : archive	name : string
+archive	mount	function	number	archive : archive	location : string	?overlay : bool
+archive	unmount	function	void	id : int
+date	now	function	date	?zone : string
+date	from_timestamp	function	date	timestamp : int	?zone : string
+date	timestamp	function	number	value : date
+date	create	function	date	year : int	month : int	day : int	?hour : int	?minute : int	?second : int	?zone : string
+date	parse	function	date	text : string	?format : string	?zone : string
+date	format	function	string	value : date	?format : string
+date	timezone	function	date	value : date	zone : string
+date	add	function	date	value : date	?seconds : int	?days : int	?months : int	?years : int
+date	diff	function	number	value : date	other : date
+date	is_leap_year	function	bool	year : int
+date	days_in_month	function	number	year : int	month : int
+system	platform	function	platform_id
+system	architecture	function	architecture_id
+system	cpu_count	function	number
+system	memory	function	dict
+system	language	function	string
+system	arguments	function	array
+system	battery	function	any
+system	get_clipboard	function	any
+system	set_clipboard	function	void	text : string
+system	open_url	function	void	url : string
+system	open_folder	function	void	path : string
+system	exit	function	void	?code : int
+system	notify	function	void	?until_focused : bool
+system	screenshot	function	image
+system	open_file	function	any	?title : string	?location : string	?filter : string	?pattern : string
+system	save_file	function	any	?title : string	?location : string	?filter : string	?pattern : string
+system	choose_folder	function	any	?title : string	?location : string
+system	message	function	any	message : string	?title : string
+system	confirm	function	any	message : string	?title : string
+system	has_feature	function	bool	tag : string
+system	features	function	array
+window	create	function	void	width : int	height : int	?title : string	?logical_width : int	?logical_height : int	?scale : window_scale	?hidden : bool	?resizable : bool	?high_dpi : bool	?vsync : bool	?filter : window_filter
+window	close	function	void
+window	is_open	function	bool
+window	poll	function	bool
+window	present	function	void
+window	size	function	vec2
+window	pixel_size	function	vec2
+window	logical_size	function	vec2
+window	viewport	function	rect
+window	set_viewport	function	void	width : int	height : int	?scale : window_scale	?filter : window_filter
+window	to_logical	function	vec2	position : vec2
+window	to_pixels	function	vec2	position : vec2
+window	contains	function	bool	position : vec2
+window	resize	function	void	width : int	height : int
+window	set_title	function	void	title : string
+window	set_fullscreen	function	bool	enabled : bool
+window	set_borderless	function	bool	enabled : bool
+window	set_vsync	function	bool	enabled : bool
+window	set_minimum_size	function	void	width : int	height : int
+window	set_maximum_size	function	void	width : int	height : int
+window	monitor	function	any
+window	set_monitor	function	bool	id : int
+window	mouse	function	vec2
+window	set_letterbox	function	void	color : color
+window	set_fps_cap	function	void	fps : float
+window	set_icon	function	bool	image : image
+window	is_focused	function	bool
+window	position	function	any
+window	set_position	function	bool	position : vec2
+window	minimize	function	bool
+window	maximize	function	bool
+window	restore	function	bool
+window	is_minimized	function	bool
+window	is_maximized	function	bool
+window	get_mode	function	any
+window	set_mode	function	bool	mode : window_mode	?id : int	?width : int	?height : int	?refresh_rate : float
+window	defer_close	function	bool	enabled : bool
+window	events	function	array
+window	get_filter	function	any
+window	set_filter	function	bool	filter : window_filter
+window	get_scale	function	any
+window	viewport_scale	function	any
+window	get_vsync	function	any
+window	get_fps_cap	function	any
+draw	clear	function	void	color : color
+draw	pixel	function	void	position : vec2	color : color
+draw	line	function	void	start : vec2	finish : vec2	color : color	?width : float
+draw	rect	function	void	bounds : rect	color : color	?filled : bool	?thickness : float
+draw	triangle	function	void	a : vec2	b : vec2	c : vec2	color : color	?filled : bool	?thickness : float
+draw	circle	function	void	center : vec2	radius : float	color : color	?filled : bool	?thickness : float
+draw	blit	function	void	source : any	position : vec2	?region : rect	?scale : vec2	?rotation : float	?origin : vec2	?tint : color	?linear : bool
+draw	target	function	void	target : any
+draw	camera	function	void	camera : any
+draw	text	function	void	text : any	position : vec2	?color : color	?font : any	?size : float	?wrap : float	?align : font_align	?spacing : float	?line_spacing : float	?direction : font_direction	?outline : float	?outline_color : color	?shadow : vec2	?shadow_color : color	?visible : int	?sdf : bool
+image	create	function	image	width : int	height : int	?color : color
+image	load	function	image	path : string
+image	decode	function	image	bytes : array
+image	from_pixels	function	image	width : int	height : int	pixels : array
+image	save	function	void	image : image	path : string	?quality : int	?lossless : bool
+image	encode	function	array	image : image	format : image_format	?quality : int	?lossless : bool
+image	copy	function	image	image : image
+image	size	function	vec2	image : image
+image	pixels	function	array	image : image
+image	get_pixel	function	color	image : image	x : int	y : int
+image	set_pixel	function	void	image : image	x : int	y : int	color : color
+image	fill	function	void	image : image	color : color
+image	flood_fill	function	int	image : image	x : int	y : int	color : color
+image	replace_color	function	int	image : image	from : color	to : color
+image	slice	function	image	image : image	x : int	y : int	width : int	height : int
+image	crop	function	image	image : image	x : int	y : int	width : int	height : int
+image	resize	function	image	image : image	width : int	height : int	?linear : bool
+image	rotate	function	image	image : image	degrees : float	?linear : bool
+image	flip	function	image	image : image	?horizontal : bool	?vertical : bool
+image	palette	function	array	image : image	?limit : int
+canvas	create	function	canvas	width : int	height : int	?linear : bool
+canvas	size	function	vec2	canvas : canvas
+canvas	resize	function	void	canvas : canvas	width : int	height : int
+canvas	set_filter	function	void	canvas : canvas	linear : bool
+canvas	to_image	function	image	canvas : canvas
+camera	create	function	camera	?position : vec2	?zoom : float	?rotation : float	?offset : vec2	?pixel_snap : bool	?smoothing : float
+camera	position	function	vec2	camera : camera
+camera	offset	function	vec2	camera : camera
+camera	zoom	function	float	camera : camera
+camera	rotation	function	float	camera : camera
+camera	set_position	function	void	camera : camera	position : vec2
+camera	set_offset	function	void	camera : camera	offset : vec2
+camera	set_zoom	function	void	camera : camera	zoom : float
+camera	set_rotation	function	void	camera : camera	degrees : float
+camera	set_bounds	function	void	camera : camera	?bounds : any
+camera	set_smoothing	function	void	camera : camera	rate : float
+camera	set_pixel_snap	function	void	camera : camera	enabled : bool
+camera	follow	function	void	camera : camera	position : vec2
+camera	shake	function	void	camera : camera	strength : float	seconds : float	?frequency : float
+camera	update	function	void	camera : camera	seconds : float
+camera	world_to_screen	function	vec2	camera : camera	position : vec2	?size : vec2
+camera	screen_to_world	function	vec2	camera : camera	position : vec2	?size : vec2
+camera	mouse	function	vec2	camera : camera
+font	default	function	font
+font	load	function	font	path : string	?index : int
+font	create	function	font	path : string	chars : string	?spacing : float	?line_spacing : float	?space_width : float
+font	from_image	function	font	image : image	chars : string	?spacing : float	?line_spacing : float	?space_width : float
+font	copy	function	font	font : font
+font	add_fallback	function	void	font : font	fallback : font
+font	measure	function	vec2	text : any	?font : any	?size : float	?wrap : float	?align : font_align	?spacing : float	?line_spacing : float	?direction : font_direction
+font	has_glyph	function	bool	font : font	character : string
+font	metrics	function	dict	font : font	?size : float
+blit	push_rect	function	void	bounds : rect	?feather : float	?subtract : bool
+blit	push_circle	function	void	center : vec2	radius : float	?feather : float	?subtract : bool
+blit	push_polygon	function	void	points : array	?feather : float	?subtract : bool
+blit	push_mask	function	void	source : any	position : vec2	?scale : vec2	?rotation : float	?mode : mask_mode	?opacity : float	?key : color	?subtract : bool	?linear : bool
+blit	pop_clip	function	void
+blit	clear_clips	function	void
+blit	palette	function	array	image : image	?limit : int
+blit	palette_replace	function	image	image : image	from : color	to : color
+blit	palette_swap	function	image	image : image	from : array	to : array
+blit	palette_cycle	function	image	image : image	colors : array	?steps : int
+blit	palette_lerp	function	array	first : array	second : array	amount : float
+blit	quantize	function	image	image : image	palette : any	?dither : bool
+blit	blend	function	void	mode : blend_mode
+blit	gradient	function	void	bounds : rect	first : color	second : color	?start : vec2	?finish : vec2
+blit	repeat	function	void	source : any	bounds : rect	?scale : vec2	?offset : vec2	?linear : bool
+blit	ninepatch	function	void	source : any	bounds : rect	left : int	top : int	right : int	bottom : int	?linear : bool
+blit	wave	function	void	source : any	bounds : rect	amplitude : vec2	wavelength : float	?phase : float	?linear : bool
+blit	distort	function	void	source : any	bounds : rect	strength : vec2	?linear : bool
+blit	displace	function	void	source : any	map : any	bounds : rect	strength : vec2	?linear : bool	?map_linear : bool
+blit	mode7	function	void	source : any	bounds : rect	origin : vec2	height : float	?angle : float	?horizon : float	?focal : float	?linear : bool
+blit	quad	function	void	source : any	corners : array	?linear : bool	?tint : color
+blit	perspective	function	void	source : any	corners : array	?linear : bool	?tint : color
+blit	mesh	function	void	source : any	positions : array	uv : array	?linear : bool	?tint : color
+blit	pixelate	function	void	source : any	bounds : rect	?block : vec2	?linear : bool
+blit	dissolve	function	void	source : any	bounds : rect	amount : float	?seed : int	?edge : float	?edge_color : color
+blit	dither	function	void	source : any	bounds : rect	?levels : int	?strength : float
+blit	brightness	function	void	source : any	bounds : rect	amount : float
+blit	contrast	function	void	source : any	bounds : rect	amount : float
+blit	saturation	function	void	source : any	bounds : rect	amount : float
+blit	hue	function	void	source : any	bounds : rect	degrees : float
+blit	channel_mask	function	void	source : any	bounds : rect	mask : color
+blit	outline	function	void	source : any	bounds : rect	color : color	?radius : int	?inner : bool
+blit	blur	function	void	source : any	bounds : rect	?radius : int
+blit	shadow	function	void	source : any	bounds : rect	?offset : vec2	?radius : int	?color : color
+blit	trail	function	void	?retention : float
+physics	world	function	physics_world	?gravity : vec2	?pixels_per_meter : float	?automatic : bool
+physics	update	function	void	?seconds : float	?world : any
+physics	gravity	function	vec2	?world : any
+physics	set_gravity	function	void	gravity : vec2	?world : any
+physics	create	function	physics_body	kind : physics_body_kind	position : vec2	?world : any	?rotation : float	?velocity : vec2	?fixed_rotation : bool	?continuous : bool
+physics	position	function	vec2	body : physics_body
+physics	set_position	function	void	body : physics_body	position : vec2
+physics	velocity	function	vec2	body : physics_body
+physics	set_velocity	function	void	body : physics_body	velocity : vec2
+physics	rotation	function	float	body : physics_body
+physics	set_rotation	function	void	body : physics_body	degrees : float
+physics	angular_velocity	function	float	body : physics_body
+physics	set_angular_velocity	function	void	body : physics_body	degrees_per_second : float
+physics	mass	function	float	body : physics_body
+physics	set_mass	function	void	body : physics_body	kilograms : float
+physics	gravity_scale	function	float	body : physics_body
+physics	set_gravity_scale	function	void	body : physics_body	scale : float
+physics	apply_force	function	void	body : physics_body	amount : vec2	?point : vec2
+physics	apply_impulse	function	void	body : physics_body	amount : vec2	?point : vec2
+physics	add_rect	function	void	body : physics_body	size : vec2	?offset : vec2	?rotation : float	?density : float	?friction : float	?bounce : float	?layer : int	?mask : int	?sensor : bool
+physics	add_circle	function	void	body : physics_body	radius : float	?offset : vec2	?density : float	?friction : float	?bounce : float	?layer : int	?mask : int	?sensor : bool
+physics	add_capsule	function	void	body : physics_body	first : vec2	second : vec2	radius : float	?density : float	?friction : float	?bounce : float	?layer : int	?mask : int	?sensor : bool
+physics	add_polygon	function	void	body : physics_body	vertices : array	?density : float	?friction : float	?bounce : float	?layer : int	?mask : int	?sensor : bool
+physics	add_line	function	void	body : physics_body	first : vec2	second : vec2	?density : float	?friction : float	?bounce : float	?layer : int	?mask : int	?sensor : bool
+physics	add_chain	function	void	body : physics_body	vertices : array	?loop : bool	?friction : float	?bounce : float	?layer : int	?mask : int
+physics	raycast	function	any	start : vec2	finish : vec2	?world : any	?mask : int	?sensors : bool	?ignore : any
+physics	cast_rect	function	any	bounds : rect	motion : vec2	?world : any	?mask : int	?sensors : bool	?ignore : any
+physics	cast_circle	function	any	center : vec2	radius : float	motion : vec2	?world : any	?mask : int	?sensors : bool	?ignore : any
+physics	cast_capsule	function	any	first : vec2	second : vec2	radius : float	motion : vec2	?world : any	?mask : int	?sensors : bool	?ignore : any
+physics	overlap_rect	function	array	bounds : rect	?world : any	?mask : int	?sensors : bool	?ignore : any
+physics	overlap_circle	function	array	center : vec2	radius : float	?world : any	?mask : int	?sensors : bool	?ignore : any
+physics	overlap_capsule	function	array	first : vec2	second : vec2	radius : float	?world : any	?mask : int	?sensors : bool	?ignore : any
+physics	debug_draw	function	void	?world : any	?color : any	?contacts : bool	?bounds : bool
+physics	joint	function	physics_joint	kind : physics_joint_kind	first : physics_body	second : physics_body	?anchor : vec2	?second_anchor : vec2	?axis : vec2	?limits : vec2	?length : float	?frequency : float	?damping : float	?motor_speed : float	?motor_effort : float	?collide : bool
+physics	joint_force	function	vec2	joint : physics_joint
+physics	joint_torque	function	float	joint : physics_joint
+physics	joint_length	function	float	joint : physics_joint
+physics	set_joint_length	function	void	joint : physics_joint	length : float
+physics	contact_enter	function	signal	body : physics_body
+physics	contact_exit	function	signal	body : physics_body
+physics	one_way	function	void	body : physics_body	?normal : vec2	?enabled : bool
+physics	move_and_slide	function	dict	body : physics_body	motion : vec2	?up : vec2	?floor_angle : float	?snap : float	?slides : int
+audio	start	function	void	?offline : bool
+audio	backend	function	any
+audio	load	function	sound	path : string
+audio	decode	function	sound	bytes : array
+audio	stream	function	sound	path : string
+audio	length	function	float	sound : sound
+audio	play	function	voice	sound : sound	?volume : float	?pitch : float	?pan : float	?loop : bool	?loop_start : float	?loop_end : float	?bus : string
+audio	is_alive	function	bool	voice : voice
+audio	is_playing	function	bool	voice : voice
+audio	pause	function	void	voice : voice
+audio	resume	function	void	voice : voice
+audio	stop	function	void	voice : voice
+audio	set_volume	function	void	voice : voice	volume : float
+audio	set_pitch	function	void	voice : voice	pitch : float
+audio	set_pan	function	void	voice : voice	pan : float
+audio	seek	function	void	voice : voice	seconds : float
+audio	cursor	function	float	voice : voice
+audio	set_loop	function	void	voice : voice	loop : bool
+audio	fade	function	void	voice : voice	volume : float	seconds : float
+audio	spatial	function	void	voice : voice	position : vec2	?near : float	?far : float
+audio	listener	function	void	position : vec2
+audio	finished	function	signal	voice : voice
+audio	crossfade	function	void	from : voice	to : voice	seconds : float
+audio	bus_create	function	void	bus : string	?parent : string
+audio	bus_remove	function	void	bus : string
+audio	bus_rename	function	void	bus : string	name : string
+audio	bus_route	function	void	bus : string	parent : string
+audio	bus_parent	function	any	bus : string
+audio	bus_volume	function	void	bus : string	volume : float
+audio	bus_mute	function	void	bus : string	enabled : bool
+audio	bus_solo	function	void	bus : string	enabled : bool
+audio	route	function	void	voice : voice	bus : string
+audio	voice_bus	function	string	voice : voice
+audio	bus_delay	function	int	bus : string	?seconds : float	?wet : float	?dry : float
+audio	bus_echo	function	int	bus : string	?seconds : float	?feedback : float	?wet : float	?dry : float
+audio	bus_reverb	function	int	bus : string	?room : float	?damping : float	?width : float	?wet : float	?dry : float
+audio	bus_filter	function	int	bus : string	kind : audio_filter	hertz : float	?order : int
+audio	bus_eq	function	int	bus : string	hertz : float	gain_db : float	?q : float
+audio	bus_compressor	function	int	bus : string	?threshold_db : float	?ratio : float	?attack : float	?release : float	?makeup_db : float
+audio	bus_limiter	function	int	bus : string	?ceiling_db : float	?release : float
+audio	bus_effect_remove	function	void	bus : string	effect : int
+audio	bus_effect_move	function	void	bus : string	effect : int	position : int
+audio	bus_effect_clear	function	void	bus : string
+audio	render	function	array	frames : int
+input	key_down	function	bool	key : string
+input	key_pressed	function	bool	key : string
+input	key_released	function	bool	key : string
+input	mouse_down	function	bool	button : string
+input	mouse_pressed	function	bool	button : string
+input	mouse_released	function	bool	button : string
+input	mouse_position	function	vec2
+input	mouse_delta	function	vec2
+input	mouse_wheel	function	vec2
+input	poll	function	void
+input	gamepads	function	array
+input	gamepad_changes	function	array
+input	device	function	input_device_type
+input	device_gamepad	function	any
+input	gamepad_down	function	bool	gamepad : int	button : string
+input	gamepad_pressed	function	bool	gamepad : int	button : string
+input	gamepad_released	function	bool	gamepad : int	button : string
+input	gamepad_axis	function	float	gamepad : int	axis : string	?deadzone : float
+input	gamepad_stick	function	vec2	gamepad : int	stick : string	?deadzone : float
+input	gamepad_info	function	dict	gamepad : int
+input	gamepad_label	function	string	gamepad : int	button : string
+input	gamepad_assign	function	void	gamepad : int	player : int
+input	gamepad_rumble	function	void	gamepad : int	low : float	high : float	?seconds : float
+input	bind	function	void	action : string	bindings : array	?context : string	?player : int	?threshold : float	?deadzone : float
+input	unbind	function	void	action : string	?context : string	?player : int
+input	bindings	function	array	action : string	?context : string	?player : int
+input	action_down	function	bool	action : string	?context : string	?player : int
+input	action_pressed	function	bool	action : string	?context : string	?player : int
+input	action_released	function	bool	action : string	?context : string	?player : int
+input	action_value	function	float	action : string	?context : string	?player : int
+input	action_vector	function	vec2	left : string	right : string	up : string	down : string	?context : string	?player : int
+input	context_enable	function	void	context : string	enabled : bool
+input	context_enabled	function	bool	context : string
+input	mouse_capture	function	void	enabled : bool
+input	mouse_confine	function	void	enabled : bool	?area : any
+input	mouse_relative	function	void	enabled : bool
+input	mouse_warp	function	void	position : vec2
+input	cursor	function	void	shape : cursor_shape
+input	cursor_image	function	void	image : image	?hotspot : vec2
+input	cursor_visible	function	void	visible : bool
+input	text_start	function	void	?area : any	?caret : float
+input	text_stop	function	void
+input	text_active	function	bool
+input	text	function	string
+input	text_editing	function	dict
+input	touches	function	array
+input	touch_changes	function	array
+input	save_bindings	function	void	path : string
+input	load_bindings	function	bool	path : string
+input	capture_defaults	function	void
+input	restore_defaults	function	void
+input	rebind	function	void	action : string	slot : int	binding : string	?context : string	?player : int
+input	capture_control	function	void	?player : int	?axis_threshold : float
+input	next_control	function	any
+input	cancel_capture	function	void
+animation	create	function	animation	sheet : image	?width : int	?height : int
+animation	add	function	void	definition : animation	clip : string	frames : array	?fps : float	?durations : array	?loop : bool	?events : array
+animation	instance	function	animator	definition : animation	?automatic : bool	?unscaled : bool
+animation	play	function	void	instance : animator	clip : string	?direction : animation_direction	?loop : bool	?restart : bool
+animation	pause	function	void	instance : animator
+animation	resume	function	void	instance : animator
+animation	stop	function	void	instance : animator
+animation	set_speed	function	void	instance : animator	speed : float
+animation	set_frame	function	void	instance : animator	frame : int
+animation	frame	function	int	instance : animator
+animation	cell	function	any	instance : animator
+animation	is_playing	function	bool	instance : animator
+animation	is_paused	function	bool	instance : animator
+animation	update	function	void	instance : animator	seconds : float
+animation	event	function	signal	instance : animator
+animation	finished	function	signal	instance : animator
+animation	current_clip	function	any	instance : animator
+animation	has_clip	function	bool	source : any	clip : string
+animation	clips	function	array	source : any
+animation	progress	function	any	instance : animator
+animation	set_progress	function	void	instance : animator	progress : float
+tween	property	function	tween	target : any	key : any	to : any	seconds : float	?ease : easing_curve	?automatic : bool	?unscaled : bool
+tween	callback	function	tween	from : any	to : any	seconds : float	callback : fn	?ease : easing_curve	?automatic : bool	?unscaled : bool
+tween	wait	function	tween	seconds : float	?automatic : bool	?unscaled : bool
+tween	sequence	function	tween	children : array	?automatic : bool	?unscaled : bool
+tween	parallel	function	tween	children : array	?automatic : bool	?unscaled : bool
+tween	play	function	void	tween : tween
+tween	pause	function	void	tween : tween
+tween	resume	function	void	tween : tween
+tween	stop	function	void	tween : tween
+tween	update	function	void	tween : tween	seconds : float
+tween	status	function	tween_state	tween : tween
+tween	is_playing	function	bool	tween : tween
+tween	finished	function	signal	tween : tween
+tilemap	create	function	tilemap	width : int	height : int	tile_width : int	tile_height : int	?projection : tilemap_projection	?automatic : bool	?unscaled : bool
+tilemap	size	function	vec2	map : tilemap
+tilemap	tile_size	function	vec2	map : tilemap
+tilemap	in_bounds	function	bool	map : tilemap	x : int	y : int
+tilemap	add_layer	function	int	map : tilemap	name : string	?opacity : float	?offset : vec2	?visible : bool
+tilemap	layer_count	function	int	map : tilemap
+tilemap	layer_info	function	dict	map : tilemap	layer : any
+tilemap	set_layer	function	void	map : tilemap	layer : any	?visible : bool	?opacity : float	?offset : vec2
+tilemap	add_tileset	function	int	map : tilemap	sheet : image	?tile_width : int	?tile_height : int	?margin : int	?spacing : int	?offset : vec2
+tilemap	set	function	void	map : tilemap	x : int	y : int	tile : int	?layer : any	?flip_x : bool	?flip_y : bool	?rotation : int
+tilemap	get	function	int	map : tilemap	x : int	y : int	?layer : any
+tilemap	cell	function	dict	map : tilemap	x : int	y : int	?layer : any
+tilemap	tile_to_world	function	vec2	map : tilemap	tile : vec2	?center : bool
+tilemap	world_to_tile	function	vec2	map : tilemap	world : vec2
+tilemap	pick	function	vec2	map : tilemap	screen : vec2	?position : vec2	?camera : any	?layer : any
+tilemap	draw	function	void	map : tilemap	?position : vec2	?layer : any	?background : bool
+tilemap	drawn	function	int	map : tilemap
+tilemap	animate	function	void	map : tilemap	tile : int	frames : array	durations : array
+tilemap	advance	function	void	map : tilemap	seconds : float
+tilemap	set_collision	function	void	map : tilemap	tile : int	?bounds : any
+tilemap	solid	function	bool	map : tilemap	x : int	y : int	?layer : any
+tilemap	hit	function	bool	map : tilemap	world : vec2	?layer : any
+tilemap	properties	function	dict	map : tilemap	?tile : int	?layer : any
+tilemap	set_properties	function	void	map : tilemap	properties : dict	?tile : int	?layer : any
+tilemap	load	function	tilemap	path : string	?format : tilemap_format	?level : string	?automatic : bool	?unscaled : bool
+tilemap	objects	function	array	map : tilemap	layer : any
+tilemap	info	function	dict	map : tilemap
+tilemap	pixel_size	function	vec2	map : tilemap
+tilemap	world_position	function	vec2	map : tilemap
+tilemap	background_color	function	any	map : tilemap
+tilemap	background_image	function	any	map : tilemap
+tilemap	layer_index	function	any	map : tilemap	name : string
+tilemap	entities	function	array	map : tilemap	layer : any	?include_raw : bool
+tilemap	register_entity	function	void	registry : dict	identifier : string	factory : fn
+tilemap	build_collision	function	tile_collision	map : tilemap	layer : any	world : physics_world	?position : vec2	?material : any	?values : any
+tilemap	update_collision	function	void	collision : tile_collision	?cell : any
+tilemap	build_navigation	function	path_grid	map : tilemap	?rules : any	?area : any	?diagonals : bool	?corners : path_corners
+tilemap	update_navigation	function	void	grid : path_grid	map : tilemap	?rules : any	?region : any
+tilemap	draw_background	function	void	map : tilemap	?position : vec2
+tilemap	load_world	function	tile_world	path : string
+tilemap	world_levels	function	array	world : tile_world
+tilemap	world_level	function	dict	world : tile_world	?level : any
+tilemap	world_neighbors	function	array	world : tile_world	?level : any
+tilemap	load_level	function	tilemap	world : tile_world	?level : any	?automatic : bool	?unscaled : bool
+tilemap	room_stream	function	room_stream	world : tile_world	?automatic : bool	?unscaled : bool
+tilemap	load_room	function	tile_room	stream : room_stream	?level : any
+tilemap	loaded_room	function	any	stream : room_stream	?level : any
+tilemap	loaded_rooms	function	array	stream : room_stream
+tilemap	load_adjacent	function	array	stream : room_stream	?level : any
+tilemap	unload_room	function	bool	stream : room_stream	?level : any
+tilemap	fill	function	void	map : tilemap	region : rect	tile : int	?layer : any	?flip_x : bool	?flip_y : bool	?rotation : int
+tilemap	clear	function	void	map : tilemap	?layer : any	?region : any
+tilemap	resize	function	void	map : tilemap	width : int	height : int
+tilemap	remove_layer	function	void	map : tilemap	layer : any
+tilemap	move_layer	function	void	map : tilemap	layer : any	position : int
+tilemap	dirty_region	function	any	map : tilemap	?layer : any	?reset : bool
+tilemap	instantiate	function	any	registry : dict	entity : dict
+tilemap	raycast	function	any	map : tilemap	start : vec2	finish : vec2	?layer : any
+pathfinding	grid	function	path_grid	width : int	height : int	?diagonals : bool	?corners : path_corners
+pathfinding	size	function	vec2	grid : path_grid
+pathfinding	contains	function	bool	grid : path_grid	cell : vec2
+pathfinding	block	function	void	grid : path_grid	cell : vec2	?blocked : bool
+pathfinding	blocked	function	bool	grid : path_grid	cell : vec2
+pathfinding	set_weight	function	void	grid : path_grid	cell : vec2	weight : float
+pathfinding	weight	function	float	grid : path_grid	cell : vec2
+pathfinding	find	function	array	grid : path_grid	start : vec2	end : vec2	?smooth : bool
+pathfinding	cost	function	any	grid : path_grid	start : vec2	end : vec2
+pathfinding	origin	function	vec2	grid : path_grid
+pathfinding	block_many	function	void	grid : path_grid	cells : any	?blocked : bool
+pathfinding	set_weights	function	void	grid : path_grid	cells : any	weights : any
+pathfinding	find_into	function	bool	grid : path_grid	start : vec2	end : vec2	output : array	?smooth : bool
+pathfinding	reachable	function	array	grid : path_grid	start : vec2	max_cost : float
+particles	create	function	particle_emitter	?capacity : int	?position : vec2	?seed : int	?automatic : bool	?unscaled : bool	?local : bool
+particles	shape	function	void	emitter : particle_emitter	shape : particle_shape	?area : any
+particles	rate	function	void	emitter : particle_emitter	rate : float
+particles	motion	function	void	emitter : particle_emitter	?lifetime : vec2	?speed : vec2	?direction : float	?spread : float	?acceleration : vec2	?drag : float	?rotation : vec2	?spin : vec2
+particles	position	function	vec2	emitter : particle_emitter
+particles	set_position	function	void	emitter : particle_emitter	position : vec2
+particles	seed	function	void	emitter : particle_emitter	seed : int
+particles	start	function	void	emitter : particle_emitter	?seconds : float
+particles	stop	function	void	emitter : particle_emitter
+particles	clear	function	void	emitter : particle_emitter
+particles	emitting	function	bool	emitter : particle_emitter
+particles	count	function	int	emitter : particle_emitter
+particles	capacity	function	int	emitter : particle_emitter
+particles	burst	function	int	emitter : particle_emitter	count : int
+particles	peek	function	dict	emitter : particle_emitter	index : int
+particles	update	function	void	emitter : particle_emitter	seconds : float
+particles	style	function	void	emitter : particle_emitter	?primitive : particle_primitive	?size : vec2	?color : color	?blend : blend_mode
+particles	sprites	function	void	emitter : particle_emitter	sources : array	?clip : string
+particles	curve	function	void	emitter : particle_emitter	?sizes : array	?colors : array	?positions : array
+particles	draw	function	void	emitter : particle_emitter
+particles	drawn	function	int	emitter : particle_emitter
+particles	collision	function	void	emitter : particle_emitter	?bounds : any	?mode : particle_collision_mode	?restitution : float
+particles	trail	function	void	emitter : particle_emitter	samples : int	?interval : float	?width : float
+ui	panel	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?columns : int	?anchor : vec2
+ui	stack	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?columns : int	?anchor : vec2
+ui	hbox	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?columns : int	?anchor : vec2
+ui	vbox	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?columns : int	?anchor : vec2
+ui	grid	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?columns : int	?anchor : vec2
+ui	anchor	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?columns : int	?anchor : vec2
+ui	center	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?columns : int	?anchor : vec2
+ui	padding	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?columns : int	?anchor : vec2
+ui	scroll	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?columns : int	?anchor : vec2
+ui	listview	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?columns : int	?anchor : vec2
+ui	label	function	ui_node	text : any	?size : float	?name : string	?font : font
+ui	image	function	ui_node	image : image	?name : string
+ui	button	function	ui_node	text : string	?name : string
+ui	texturebutton	function	ui_node	?image : image	?name : string	?hover : any	?pressed : any	?disabled : any	?borders : any	?focused : any
+ui	checkbox	function	ui_node	text : string	?checked : bool	?name : string
+ui	slider	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string
+ui	progressbar	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string
+ui	textbox	function	ui_node	?text : string	?name : string
+ui	textarea	function	ui_node	?text : string	?name : string
+ui	optionbutton	function	ui_node	options : array	?selected : int	?name : string
+ui	ninepatch	function	ui_node	image : image	borders : any	?name : string
+ui	custom	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?columns : int	?anchor : vec2
+ui	add	function	void	parent : ui_node	child : ui_node
+ui	reparent	function	void	parent : ui_node	child : ui_node
+ui	detach	function	ui_node	parent : ui_node	child : ui_node
+ui	find	function	any	node : ui_node	name : string
+ui	parent	function	any	node : ui_node
+ui	child	function	any	node : ui_node	index : int
+ui	child_count	function	int	node : ui_node
+ui	name	function	string	node : ui_node
+ui	text	function	string	node : ui_node
+ui	set_text	function	void	node : ui_node	text : any
+ui	set_font	function	void	node : ui_node	font : any
+ui	style	function	void	node : ui_node	?size : vec2	?minimum : vec2	?offset : vec2	?padding : any	?margin : any	?horizontal : ui_align	?vertical : ui_align	?spacing : float	?visible : bool	?enabled : bool	?clip : bool	?columns : int	?anchor : vec2	?layer : int	?font_size : float
+ui	layout	function	rect	node : ui_node	?position : vec2	?size : vec2
+ui	bounds	function	rect	node : ui_node
+ui	position	function	vec2	node : ui_node
+ui	scroll_offset	function	vec2	node : ui_node
+ui	set_scroll	function	void	node : ui_node	offset : vec2
+ui	theme	function	void	node : ui_node	?text : color	?surface : color	?hover : color	?pressed : color	?disabled : color	?accent : color	?focus : color
+ui	paint	function	void	node : ui_node	?tint : color	?background : color
+ui	skin	function	void	node : ui_node	?normal : any	?hover : any	?pressed : any	?disabled : any	?borders : any	?focused : any
+ui	typography	function	void	node : ui_node	?align : font_align	?wrap : float	?spacing : float	?line_spacing : float	?direction : font_direction
+ui	value	function	any	node : ui_node
+ui	set_value	function	void	node : ui_node	value : any
+ui	draw	function	void	node : ui_node	?position : vec2	?size : vec2
+ui	update	function	bool	node : ui_node	?position : vec2	?size : vec2
+ui	focus	function	void	?node : any
+ui	focused	function	any
+ui	activate	function	void	node : ui_node
+ui	theme_create	function	ui_theme
+ui	theme_style	function	void	theme : ui_theme	control : ui_control	?size : vec2	?minimum : vec2	?padding : any	?margin : any	?spacing : float	?horizontal : ui_align	?vertical : ui_align	?font : any	?font_size : float	?text_align : font_align
+ui	theme_colors	function	void	theme : ui_theme	control : ui_control	?text : color	?surface : color	?hover : color	?pressed : color	?disabled : color	?accent : color	?focus : color	?background : color
+ui	theme_skin	function	void	theme : ui_theme	control : ui_control	?normal : any	?hover : any	?pressed : any	?disabled : any	?borders : any	?focused : any
+ui	set_theme	function	void	node : ui_node	theme : any
+scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
+scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
+scene	remove	function	bool	instance : scene_instance
+scene	clear	function	void
+scene	configure	function	void	instance : scene_instance	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
+scene	current	function	any
+scene	alive	function	bool	instance : scene_instance
+scene	flush	function	void
+scene	fixed_update	function	void	delta : float
+scene	update	function	void	delta : float
+scene	draw	function	void
+scene	transition	function	void	from : canvas	to : canvas	progress : float	?style : scene_transition_type	?bounds : rect	?direction : scene_direction	?fade_color : color	?block_size : float	?seed : int	?linear : bool	?effect : fn
+net	server	function	net_host	?port : int	?address : string	?peers : int	?channels : int
+net	client	function	net_host	?peers : int	?channels : int
+net	port	function	int	host : net_host
+net	connect	function	net_peer	host : net_host	address : string	port : int	?channels : int	?data : int
+net	alive	function	bool	peer : net_peer
+net	stats	function	dict	peer : net_peer
+net	send	function	void	peer : net_peer	value : any	?channel : int	?reliable : bool	?ordered : bool
+net	disconnect	function	void	peer : net_peer	?reason : int	?immediate : bool
+net	timeout	function	void	peer : net_peer	minimum : float	maximum : float	?retries : int
+net	poll	function	int	host : net_host	?timeout : float	?limit : int
+net	flush	function	void	host : net_host
+net	connected	function	signal	host : net_host
+net	disconnected	function	signal	host : net_host
+net	received	function	signal	host : net_host
+net	rejected	function	signal	host : net_host
+net	peers	function	array	host : net_host
+rpc	register	function	void	host : net_host	name : string	handler : fn
+rpc	call	function	any	peer : net_peer	name : string	?arguments : array	?timeout : float	?channel : int
+rpc	notify	function	void	peer : net_peer	name : string	?arguments : array	?channel : int
+rpc	broadcast	function	int	host : net_host	name : string	?arguments : array	?channel : int
+steam	init	function	void
+steam	shutdown	function	void
+steam	poll	function	void
+steam	result	function	any	ticket : int
+steam	cancel	function	void	ticket : int
+steam	achieved	function	bool	name : string
+steam	unlock	function	void	name : string
+steam	store_stats	function	void
+steam	leaderboard	function	int	name : string
+steam	upload_score	function	int	leaderboard : string	score : int	?keep_best : bool
+steam	leaderboard_entries	function	int	leaderboard : string	first : int	last : int
+steam	cloud_read	function	any	name : string
+steam	cloud_write	function	void	name : string	bytes : array
+steam	workshop_items	function	array
+steam	mount_workshop	function	any	item : string	file : string	?overlay : bool	?allow_scripts : bool	?key : array
+steam	dlc_installed	function	bool	app_id : int
+steam	lobby_create	function	int	members : int	?public : bool
+steam	lobby_find	function	int	?limit : int	?key : string	?value : string
+steam	lobby_join	function	int	id : string
+steam	lobby_leave	function	void	id : string
+steam	lobby_members	function	array	id : string
+steam	lobby_get	function	string	lobby : string	key : string
+steam	lobby_set	function	void	lobby : string	key : string	value : string
+steam	set_presence	function	void	key : string	?value : string
+steam	overlay	function	void	name : string
+steam	overlay_ready	function	bool
+steam	input_start	function	void	name : string
+steam	input_bind	function	void	action : string	steam_action : string	?context : string	?player : int	?controller : int
+steam	input_stop	function	void
+tcp	listen	function	socket_handle	?port : int	?address : string	?backlog : int
+tcp	connect	function	socket_handle	address : string	port : int	?timeout : float
+tcp	accept	function	any	socket : socket_handle
+tcp	status	function	tcp_state	socket : socket_handle
+tcp	send	function	int	socket : socket_handle	data : any
+tcp	receive	function	any	socket : socket_handle	?limit : int
+tcp	shutdown	function	void	socket : socket_handle	?reading : bool	?writing : bool
+udp	bind	function	socket_handle	?port : int	?address : string
+udp	send	function	bool	socket : socket_handle	address : string	port : int	data : any
+udp	receive	function	any	socket : socket_handle	?limit : int
+socket	local_address	function	dict	socket : socket_handle
+socket	peer_address	function	dict	socket : socket_handle
+http	start	function	http_request	url : string	?method : http_method	?body : any	?headers : dict	?timeout : float	?max_bytes : int	?redirects : int	?ca_file : string
+http	poll	function	any	request : http_request
+http	cancel	function	void	request : http_request
+ws	open	function	websocket	url : string	?headers : dict	?timeout : float	?max_bytes : int	?ca_file : string
+ws	status	function	ws_state	connection : websocket
+ws	send	function	bool	connection : websocket	data : any
+ws	receive	function	any	connection : websocket
+ws	close	function	void	connection : websocket	?code : int	?reason : string
+locale	load	function	string	path : string
+locale	use	function	void	language : string
+locale	language	function	string
+locale	system_language	function	string
+locale	fallback	function	string	?language : string
+locale	text	function	string	key : string	?parameters : dict	?count : number
+locale	number	function	string	value : number	?digits : int	?grouping : bool
+locale	plural	function	locale_plural_form	count : number	?language : string
+locale	direction	function	font_direction	?language : string
+locale	font	function	any	?language : string
+locale	set_font	function	void	language : string	?font : any
+locale	bind	function	void	node : ui_node	key : string	?parameters : dict	?count : number
+locale	unbind	function	void	node : ui_node
+locale	languages	function	array
+locale	has_text	function	bool	key : string
+test	run	function	void	name : string	callback : fn
+xpack	mount	function	int	path : string	?overlay : bool	?allow_scripts : bool	?key : array
+xpack	unmount	function	void	mount : int
+xpack	add_scene	function	scene_instance	mount : int	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
+xpack	inspect	function	dict	path : string	?key : array
+xpack	mounted	function	array
+monitor	count	function	int
+monitor	primary	function	any
+monitor	list	function	array
+monitor	name	function	any	id : int
+monitor	position	function	any	id : int
+monitor	size	function	any	id : int
+monitor	bounds	function	any	id : int
+monitor	usable_bounds	function	any	id : int
+monitor	refresh_rate	function	any	id : int
+monitor	scale	function	any	id : int
+monitor	modes	function	any	id : int
+monitor	info	function	any	id : int
+monitor	connected	function	bool	id : int
+monitor	poll	function	bool
+monitor	events	function	array
+resource	valid	function	bool	value : any
+resource	info	function	any	value : any
+resource	preload	function	preload_batch	?images : array	?sounds : array
+resource	take_preloaded	function	any	batch : preload_batch	index : int
+resource	watch	function	void	asset : any	path : string
+resource	unwatch	function	bool	asset : any
+runtime	measure	function	void	?enabled : bool
+runtime	stats	function	dict
+debug	draw_camera	function	void	camera : camera	?size : vec2	?color : color
+debug	draw_navigation	function	void	grid : path_grid	cell_size : vec2	?position : vec2	?projection : tilemap_projection	?lines : color	?blocked : color	?weighted : color
+debug	draw_tile_collision	function	void	map : tilemap	?position : vec2	?layer : any	?color : color
+debug	draw_entities	function	void	entities : array	?position : vec2	?color : color
+debug	draw_performance	function	void	?position : vec2
+fs	mode.READ	enum	0
+fs	mode.WRITE	enum	1
+fs	mode.APPEND	enum	2
+fs	mode.READ_WRITE	enum	3
+fs	mode.WRITE_READ	enum	4
+fs	mode.APPEND_READ	enum	5
+fs	origin.START	enum	0
+fs	origin.CURRENT	enum	1
+fs	origin.END	enum	2
+fs	kind.FILE	enum	0
+fs	kind.DIRECTORY	enum	1
+fs	kind.OTHER	enum	2
+binary	endian.LITTLE	enum	0
+binary	endian.BIG	enum	1
+compress	format.AUTO	enum	0
+compress	format.ZSTD	enum	1
+compress	format.GZIP	enum	2
+compress	format.ZIP	enum	3
+compress	format.STORE	enum	4
+noise	kind.PERLIN	enum	0
+noise	kind.SIMPLEX	enum	1
+noise	kind.CELLULAR	enum	2
+noise	kind.VALUE	enum	3
+monitor	orientation.UNKNOWN	enum	0
+monitor	orientation.LANDSCAPE	enum	1
+monitor	orientation.LANDSCAPE_FLIPPED	enum	2
+monitor	orientation.PORTRAIT	enum	3
+monitor	orientation.PORTRAIT_FLIPPED	enum	4
+monitor	event_kind.CONNECTED	enum	0
+monitor	event_kind.DISCONNECTED	enum	1
+monitor	event_kind.MOVED	enum	2
+monitor	event_kind.ORIENTATION_CHANGED	enum	3
+monitor	event_kind.DESKTOP_MODE_CHANGED	enum	4
+monitor	event_kind.MODE_CHANGED	enum	5
+monitor	event_kind.SCALE_CHANGED	enum	6
+monitor	event_kind.USABLE_BOUNDS_CHANGED	enum	7
+monitor	event_kind.WINDOW_CHANGED	enum	8
+system	platform.UNKNOWN	enum	0
+system	platform.LINUX	enum	1
+system	platform.WINDOWS	enum	2
+system	platform.MACOS	enum	3
+system	architecture.UNKNOWN	enum	0
+system	architecture.X64	enum	1
+system	architecture.ARM64	enum	2
+system	architecture.X86	enum	3
+system	architecture.ARM32	enum	4
+system	architecture.RISCV64	enum	5
+physics	body.STATIC	enum	0
+physics	body.DYNAMIC	enum	1
+physics	body.KINEMATIC	enum	2
+physics	body.CHARACTER	enum	3
+physics	joint.DISTANCE	enum	0
+physics	joint.HINGE	enum	1
+physics	joint.SLIDER	enum	2
+physics	joint.WELD	enum	3
+window	scale.FIT	enum	0
+window	scale.STRETCH	enum	1
+window	scale.PIXEL_PERFECT	enum	2
+window	scale.NONE	enum	3
+window	scale.FILL	enum	4
+window	scale.COVER	enum	4
+window	mode.WINDOWED	enum	0
+window	mode.BORDERLESS	enum	1
+window	mode.FULLSCREEN	enum	2
+window	filter.NEAREST	enum	0
+window	filter.LINEAR	enum	1
+window	event_kind.FOCUS_GAINED	enum	0
+window	event_kind.FOCUS_LOST	enum	1
+window	event_kind.RESIZED	enum	2
+window	event_kind.PIXEL_SIZE_CHANGED	enum	3
+window	event_kind.MONITOR_CHANGED	enum	4
+window	event_kind.CLOSE_REQUESTED	enum	5
+image	format.PNG	enum	0
+image	format.JPEG	enum	1
+image	format.BMP	enum	2
+image	format.WEBP	enum	3
+blit	blend_mode.ALPHA	enum	0
+blit	blend_mode.SCREEN	enum	1
+blit	blend_mode.ERASE	enum	2
+blit	blend_mode.REPLACE	enum	3
+blit	blend_mode.MULTIPLY	enum	4
+blit	blend_mode.ADD	enum	5
+blit	blend_mode.SUBTRACT	enum	6
+blit	blend_mode.DARKEN	enum	7
+blit	blend_mode.LIGHTEN	enum	8
+blit	blend_mode.DIFFERENCE	enum	9
+blit	blend_mode.OVERLAY	enum	10
+blit	mask_mode.ALPHA	enum	0
+blit	mask_mode.INVERSE	enum	1
+blit	mask_mode.STENCIL	enum	2
+blit	mask_mode.COLOR	enum	3
+font	align.LEFT	enum	0
+font	align.CENTER	enum	1
+font	align.RIGHT	enum	2
+font	direction.AUTO	enum	0
+font	direction.LTR	enum	1
+font	direction.RTL	enum	2
+audio	filter.LOWPASS	enum	0
+audio	filter.HIGHPASS	enum	1
+audio	filter.BANDPASS	enum	2
+audio	finish_reason.FINISHED	enum	0
+audio	finish_reason.STOPPED	enum	1
+audio	finish_reason.ERROR	enum	2
+input	device_type.KEYBOARD_MOUSE	enum	0
+input	device_type.GAMEPAD	enum	1
+input	gamepad_type.UNKNOWN	enum	0
+input	gamepad_type.STANDARD	enum	1
+input	gamepad_type.XBOX360	enum	2
+input	gamepad_type.XBOXONE	enum	3
+input	gamepad_type.PS3	enum	4
+input	gamepad_type.PS4	enum	5
+input	gamepad_type.PS5	enum	6
+input	gamepad_type.SWITCH_PRO	enum	7
+input	gamepad_type.JOYCON_LEFT	enum	8
+input	gamepad_type.JOYCON_RIGHT	enum	9
+input	gamepad_type.JOYCON_PAIR	enum	10
+input	gamepad_type.GAMECUBE	enum	11
+input	gamepad_type.STEAM	enum	12
+input	cursor_shape.DEFAULT	enum	0
+input	cursor_shape.TEXT	enum	1
+input	cursor_shape.WAIT	enum	2
+input	cursor_shape.CROSSHAIR	enum	3
+input	cursor_shape.PROGRESS	enum	4
+input	cursor_shape.NWSE_RESIZE	enum	5
+input	cursor_shape.NESW_RESIZE	enum	6
+input	cursor_shape.EW_RESIZE	enum	7
+input	cursor_shape.NS_RESIZE	enum	8
+input	cursor_shape.MOVE	enum	9
+input	cursor_shape.NOT_ALLOWED	enum	10
+input	cursor_shape.POINTER	enum	11
+input	cursor_shape.NW_RESIZE	enum	12
+input	cursor_shape.N_RESIZE	enum	13
+input	cursor_shape.NE_RESIZE	enum	14
+input	cursor_shape.E_RESIZE	enum	15
+input	cursor_shape.SE_RESIZE	enum	16
+input	cursor_shape.S_RESIZE	enum	17
+input	cursor_shape.SW_RESIZE	enum	18
+input	cursor_shape.W_RESIZE	enum	19
+input	touch_kind.DOWN	enum	0
+input	touch_kind.MOVE	enum	1
+input	touch_kind.UP	enum	2
+input	touch_kind.CANCEL	enum	3
+animation	direction.FORWARD	enum	0
+animation	direction.REVERSE	enum	1
+animation	direction.PING_PONG	enum	2
+easing	curve.LINEAR	enum	0
+easing	curve.IN_SINE	enum	1
+easing	curve.OUT_SINE	enum	2
+easing	curve.IN_OUT_SINE	enum	3
+easing	curve.IN_QUAD	enum	4
+easing	curve.OUT_QUAD	enum	5
+easing	curve.IN_OUT_QUAD	enum	6
+easing	curve.IN_CUBIC	enum	7
+easing	curve.OUT_CUBIC	enum	8
+easing	curve.IN_OUT_CUBIC	enum	9
+easing	curve.IN_QUART	enum	10
+easing	curve.OUT_QUART	enum	11
+easing	curve.IN_OUT_QUART	enum	12
+easing	curve.IN_QUINT	enum	13
+easing	curve.OUT_QUINT	enum	14
+easing	curve.IN_OUT_QUINT	enum	15
+easing	curve.IN_EXPO	enum	16
+easing	curve.OUT_EXPO	enum	17
+easing	curve.IN_OUT_EXPO	enum	18
+easing	curve.IN_CIRC	enum	19
+easing	curve.OUT_CIRC	enum	20
+easing	curve.IN_OUT_CIRC	enum	21
+easing	curve.IN_BACK	enum	22
+easing	curve.OUT_BACK	enum	23
+easing	curve.IN_OUT_BACK	enum	24
+easing	curve.IN_BOUNCE	enum	25
+easing	curve.OUT_BOUNCE	enum	26
+easing	curve.IN_OUT_BOUNCE	enum	27
+easing	curve.IN_ELASTIC	enum	28
+easing	curve.OUT_ELASTIC	enum	29
+easing	curve.IN_OUT_ELASTIC	enum	30
+tween	state.IDLE	enum	0
+tween	state.PLAYING	enum	1
+tween	state.PAUSED	enum	2
+tween	state.FINISHED	enum	3
+tween	state.CANCELED	enum	4
+tween	state.STOPPED	enum	5
+tilemap	projection.ORTHOGONAL	enum	0
+tilemap	projection.ISOMETRIC	enum	1
+tilemap	format.AUTO	enum	0
+tilemap	format.LDTK	enum	1
+tilemap	format.TILED	enum	2
+tilemap	layer_kind.TILES	enum	0
+tilemap	layer_kind.AUTO_TILES	enum	1
+tilemap	layer_kind.INT_GRID	enum	2
+tilemap	layer_kind.ENTITIES	enum	3
+tilemap	layer_kind.IMAGE	enum	4
+tilemap	layer_kind.GROUP	enum	5
+tilemap	entity_kind.ENTITY	enum	0
+tilemap	entity_kind.RECTANGLE	enum	1
+tilemap	entity_kind.ELLIPSE	enum	2
+tilemap	entity_kind.POINT	enum	3
+tilemap	entity_kind.POLYGON	enum	4
+tilemap	entity_kind.POLYLINE	enum	5
+tilemap	entity_kind.TILE	enum	6
+tilemap	entity_kind.TEXT	enum	7
+tilemap	navigation_block.NEVER	enum	0
+tilemap	navigation_block.OCCUPIED	enum	1
+tilemap	navigation_block.EMPTY	enum	2
+tilemap	navigation_block.SOLID	enum	3
+pathfinding	corners.STRICT	enum	0
+pathfinding	corners.ONE_OPEN	enum	1
+pathfinding	corners.ALLOW	enum	2
+particles	shape_type.POINT	enum	0
+particles	shape_type.RECT	enum	1
+particles	shape_type.CIRCLE	enum	2
+particles	shape_type.POLYGON	enum	3
+particles	primitive.RECT	enum	0
+particles	primitive.CIRCLE	enum	1
+particles	collision_mode.OFF	enum	0
+particles	collision_mode.BOUNCE	enum	1
+particles	collision_mode.KILL	enum	2
+ui	align.START	enum	0
+ui	align.CENTER	enum	1
+ui	align.END	enum	2
+ui	align.STRETCH	enum	3
+ui	control.PANEL	enum	0
+ui	control.STACK	enum	1
+ui	control.HBOX	enum	2
+ui	control.VBOX	enum	3
+ui	control.GRID	enum	4
+ui	control.ANCHOR	enum	5
+ui	control.CENTER	enum	6
+ui	control.PADDING	enum	7
+ui	control.SCROLL	enum	8
+ui	control.LISTVIEW	enum	9
+ui	control.LABEL	enum	10
+ui	control.IMAGE	enum	11
+ui	control.BUTTON	enum	12
+ui	control.TEXTUREBUTTON	enum	13
+ui	control.CHECKBOX	enum	14
+ui	control.SLIDER	enum	15
+ui	control.PROGRESSBAR	enum	16
+ui	control.TEXTBOX	enum	17
+ui	control.TEXTAREA	enum	18
+ui	control.OPTIONBUTTON	enum	19
+ui	control.NINEPATCH	enum	20
+ui	control.CUSTOM	enum	21
+ui	control.ALL	enum	22
+grid	connectivity.CARDINAL	enum	0
+grid	connectivity.ALL	enum	1
+scene	transition_type.CROSSFADE	enum	0
+scene	transition_type.FADE	enum	1
+scene	transition_type.CIRCLE	enum	2
+scene	transition_type.WIPE	enum	3
+scene	transition_type.SLIDE	enum	4
+scene	transition_type.PIXELATE	enum	5
+scene	transition_type.DISSOLVE	enum	6
+scene	direction.LEFT	enum	0
+scene	direction.RIGHT	enum	1
+scene	direction.UP	enum	2
+scene	direction.DOWN	enum	3
+http	method.GET	enum	0
+http	method.HEAD	enum	1
+http	method.POST	enum	2
+http	method.PUT	enum	3
+http	method.PATCH	enum	4
+http	method.DELETE	enum	5
+http	method.OPTIONS	enum	6
+tcp	state.CONNECTING	enum	0
+tcp	state.CONNECTED	enum	1
+ws	state.CONNECTING	enum	0
+ws	state.OPEN	enum	1
+ws	state.CLOSING	enum	2
+ws	state.CLOSED	enum	3
+ws	message_kind.TEXT	enum	0
+ws	message_kind.BINARY	enum	1
+ws	message_kind.CLOSE	enum	2
+net	state.CONNECTING	enum	0
+net	state.CONNECTED	enum	1
+net	state.DISCONNECTING	enum	2
+net	state.DISCONNECTED	enum	3
+locale	plural_form.ZERO	enum	0
+locale	plural_form.ONE	enum	1
+locale	plural_form.TWO	enum	2
+locale	plural_form.FEW	enum	3
+locale	plural_form.MANY	enum	4
+locale	plural_form.OTHER	enum	5
+string	equals	method	bool	other : string	?ignore_case : bool
+array	reverse	method	void
+array	contains	method	bool	value : any
+array	slice	method	array	start : number	length : number
+array	resize	method	void	size : number
+array	sort	method	void	?comparator : fn
+dict	keys	method	array
+dict	values	method	array
+dict	contains	method	bool	key : any
+vec2	x	field	number
+vec2	y	field	number
+vec2	length	method	number
+vec2	normalized	method	vec2
+vec2	angle	method	number
+vec2	dot	method	number	other : vec2
+vec2	rotated	method	vec2	angle : number
+vec2	length_squared	method	number
+vec2	distance	method	number	other : vec2
+vec2	distance_squared	method	number	other : vec2
+vec2	direction_to	method	vec2	other : vec2
+vec2	angle_to	method	number	other : vec2
+vec2	lerp	method	vec2	target : vec2	amount : float
+vec2	move_toward	method	vec2	target : vec2	delta : float
+vec2	cross	method	number	other : vec2
+vec2	reflect	method	vec2	normal : vec2
+rect	x	field	number
+rect	y	field	number
+rect	width	field	number
+rect	height	field	number
+rect	position	field	vec2
+rect	size	field	vec2
+rect	center	method	vec2
+rect	contains	method	bool	point : vec2
+rect	intersects	method	bool	other : rect
+rect	intersection	method	any	other : rect
+rect	merge	method	rect	other : rect
+rect	grow	method	rect	amount : float
+color	r	field	number
+color	g	field	number
+color	b	field	number
+color	a	field	number
+color	lerp	method	color	target : color	amount : float
+color	to_hsv	method	dict
+color	lighten	method	color	amount : float
+color	darken	method	color	amount : float
+signal	connect	method	void	callback : fn
+signal	disconnect	method	void	callback : fn
+signal	emit	method	void	...
+random_generator	seed	method	void	seed : int
+random_generator	int	method	number	minimum : int	maximum : int
+random_generator	float	method	number	?minimum : float	?maximum : float
+random_generator	choose	method	any	collection : array
+random_generator	shuffle	method	void	collection : array
+date	year	field	number
+date	month	field	number
+date	day	field	number
+date	hour	field	number
+date	minute	field	number
+date	second	field	number
+date	offset_seconds	field	number
+date	timestamp	field	number
+timer	finished	field	signal
+timer	running	field	bool
+timer	duration	field	number
+timer	repeat	field	bool
+timer	unscaled	field	bool
+enum	name	method	string
+ui_node	pressed	field	signal
+ui_node	changed	field	signal
+ui_node	submitted	field	signal
+ui_node	focused	field	signal
+ui_node	blurred	field	signal
+tile_room	map	field	tilemap
+tile_room	data	field	dict
+tile_room	index	field	int
+checked_binary	read_u8	method	number	offset : int	?endian : binary_endian
+checked_binary	read_u16	method	number	offset : int	?endian : binary_endian
+checked_binary	read_u32	method	number	offset : int	?endian : binary_endian
+checked_binary	read_u64	method	number	offset : int	?endian : binary_endian
+checked_binary	read_i8	method	number	offset : int	?endian : binary_endian
+checked_binary	read_i16	method	number	offset : int	?endian : binary_endian
+checked_binary	read_i32	method	number	offset : int	?endian : binary_endian
+checked_binary	read_i64	method	number	offset : int	?endian : binary_endian
+checked_binary	read_f32	method	number	offset : int	?endian : binary_endian
+checked_binary	read_f64	method	number	offset : int	?endian : binary_endian
+checked_binary	write_u8	method	void	offset : int	value : int	?endian : binary_endian
+checked_binary	write_u16	method	void	offset : int	value : int	?endian : binary_endian
+checked_binary	write_u32	method	void	offset : int	value : int	?endian : binary_endian
+checked_binary	write_u64	method	void	offset : int	value : int	?endian : binary_endian
+checked_binary	write_i8	method	void	offset : int	value : int	?endian : binary_endian
+checked_binary	write_i16	method	void	offset : int	value : int	?endian : binary_endian
+checked_binary	write_i32	method	void	offset : int	value : int	?endian : binary_endian
+checked_binary	write_i64	method	void	offset : int	value : int	?endian : binary_endian
+checked_binary	write_f32	method	void	offset : int	value : float	?endian : binary_endian
+checked_binary	write_f64	method	void	offset : int	value : float	?endian : binary_endian
+checked_binary	read_bytes	method	array	offset : int
+checked_binary	read_text	method	string	offset : int
+checked_binary	write_bytes	method	void	offset : int	bytes : array
+checked_binary	write_text	method	void	offset : int	text : string
+checked_binary	size	method	int
+checked_binary	field	method	any	offset : int
+checked_binary	layout	method	array
+checked_binary	matches_layout	method	bool	other : checked_binary	?offset : int	?other_offset : int	?length : int
+checked_binary	raw	method	array
+checked_binary	save	method	void	path : string	?compress : bool	?integrity : bool
+enum	names	method	array
+enum	values	method	array
+enum	contains	method	bool	value : any
