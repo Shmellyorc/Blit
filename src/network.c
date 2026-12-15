@@ -6,7 +6,7 @@
 #include <string.h>
 
 static const uint8_t protocol_magic[] = {'B', 'N', 1};
-enum { WIRE_HEADER = sizeof protocol_magic + 1, WIRE_BYTES = 1, WIRE_JSON = 2 };
+enum { WIRE_HEADER = sizeof protocol_magic + 1 };
 #define PEER_QUEUE_LIMIT ((size_t)1024 * 1024)
 
 typedef struct {
@@ -19,6 +19,7 @@ struct NetworkHost {
     ENetHost *transport;
     PeerSlot *peers;
     ObjectHandle signals[NET_EVENT_COUNT];
+    RpcRegistry rpc;
     uint16_t port;
     bool polling;
 };
@@ -83,9 +84,26 @@ void network_host_destroy(NetworkHost *host)
         if (host->transport) {
             enet_host_destroy(host->transport);
         }
+        rpc_registry_destroy(&host->rpc);
         free(host->peers);
         free(host);
     }
+}
+
+RpcRegistry *network_rpc_registry(NetworkHost *host)
+{
+    return &host->rpc;
+}
+
+size_t network_connected_peers(const NetworkHost *host, ObjectHandle *result)
+{
+    size_t count = 0;
+    for (size_t i = 0; i < host->transport->peerCount; ++i) {
+        if (host->peers[i].active && host->transport->peers[i].state == ENET_PEER_STATE_CONNECTED) {
+            result[count++] = (ObjectHandle){(uint32_t)i, host->peers[i].generation};
+        }
+    }
+    return count;
 }
 
 unsigned network_host_port(const NetworkHost *host)
@@ -213,8 +231,8 @@ static void ENET_CALLBACK release_packet(ENetPacket *packet)
     slot->queued -= packet->dataLength;
 }
 
-const char *network_send(NetworkHost *host, ObjectHandle id, unsigned channel, const uint8_t *bytes, size_t size,
-                         bool raw, bool reliable, bool ordered)
+static const char *send_packet(NetworkHost *host, ObjectHandle id, unsigned channel, const uint8_t *bytes, size_t size,
+                                NetworkPacketKind kind, bool reliable, bool ordered)
 {
     ENetPeer *peer = resolve_peer(host, id);
     if (!peer || peer->state != ENET_PEER_STATE_CONNECTED) {
@@ -244,7 +262,7 @@ const char *network_send(NetworkHost *host, ObjectHandle id, unsigned channel, c
         return "out of memory allocating ENet packet";
     }
     memcpy(packet->data, protocol_magic, sizeof protocol_magic);
-    packet->data[sizeof protocol_magic] = raw ? WIRE_BYTES : WIRE_JSON;
+    packet->data[sizeof protocol_magic] = (uint8_t)kind;
     if (size) {
         memcpy(packet->data + WIRE_HEADER, bytes, size);
     }
@@ -258,17 +276,29 @@ const char *network_send(NetworkHost *host, ObjectHandle id, unsigned channel, c
     return NULL;
 }
 
-const char *network_payload(const NetworkEvent *event, bool *raw, const uint8_t **bytes, size_t *size)
+const char *network_send(NetworkHost *host, ObjectHandle id, unsigned channel, const uint8_t *bytes, size_t size,
+                         bool raw, bool reliable, bool ordered)
+{
+    return send_packet(host, id, channel, bytes, size, raw ? NETWORK_PACKET_BYTES : NETWORK_PACKET_JSON,
+                       reliable, ordered);
+}
+
+const char *network_send_rpc(NetworkHost *host, ObjectHandle id, unsigned channel, const FileBytes *bytes)
+{
+    return send_packet(host, id, channel, bytes->data, bytes->count, NETWORK_PACKET_RPC, true, true);
+}
+
+const char *network_packet(const NetworkEvent *event, NetworkPacketKind *kind, const uint8_t **bytes, size_t *size)
 {
     if (event->size < WIRE_HEADER || event->size > NETWORK_PAYLOAD_LIMIT + WIRE_HEADER ||
         memcmp(event->bytes, protocol_magic, sizeof protocol_magic) != 0) {
         return "invalid Blit packet header";
     }
     uint8_t type = event->bytes[sizeof protocol_magic];
-    if (type != WIRE_BYTES && type != WIRE_JSON) {
+    if (type != NETWORK_PACKET_BYTES && type != NETWORK_PACKET_JSON && type != NETWORK_PACKET_RPC) {
         return "unknown Blit packet encoding";
     }
-    *raw = type == WIRE_BYTES;
+    *kind = (NetworkPacketKind)type;
     *bytes = event->bytes + WIRE_HEADER;
     *size = event->size - WIRE_HEADER;
     return NULL;

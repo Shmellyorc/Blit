@@ -26,6 +26,50 @@ static bool raw_send(ENetPeer *peer, const void *data, size_t size)
     return true;
 }
 
+static int rpc_wire(void)
+{
+    static const uint8_t request[] = {1, 1, 0x78, 0x56, 0x34, 0x12, 4, 3,
+                                      'e', 'c', 'h', 'o', 3, 254, 255, 255, 255, 255, 255, 255, 255,
+                                      5, 3, 'x', 0xc3, 0xa9, 6, 2, 0, 255};
+    RpcMessage message = {.kind = RPC_REQUEST, .id = 0x12345678, .name = {"echo", 4}, .count = 3,
+                          .fields = {{.value = {VALUE_INT, {.integer = -2}}},
+                                     {.value = {VALUE_STRING, {.string = {"x\xc3\xa9", 3}}}},
+                                     {.value = {VALUE_STRING, {.string = {"\0\xff", 2}}}, .bytes = true}}};
+    FileBytes bytes;
+    CHECK(!rpc_encode(&message, &bytes));
+    CHECK(bytes.count == sizeof request && memcmp(bytes.data, request, sizeof request) == 0);
+    free(bytes.data);
+    RpcMessage parsed;
+    CHECK(!rpc_decode(request, sizeof request, &parsed));
+    CHECK(parsed.kind == message.kind && parsed.id == message.id && text_equal(parsed.name, message.name));
+    CHECK(parsed.count == 3 && parsed.fields[0].value.as.integer == -2);
+    CHECK(!parsed.fields[1].bytes && text_equal(value_string_text(parsed.fields[1].value), (Text){"x\xc3\xa9", 3}));
+    CHECK(parsed.fields[2].bytes && text_equal(value_string_text(parsed.fields[2].value), (Text){"\0\xff", 2}));
+    for (size_t size = 0; size < sizeof request; ++size) {
+        CHECK(rpc_decode(request, size, &parsed));
+    }
+
+    static const struct {size_t offset; uint8_t byte;} corruptions[] = {
+        {0, 2}, {1, 0}, {6, 65}, {7, RPC_ARGUMENT_LIMIT + 1}, {8, '/'}, {12, 99}, {22, 255}, {24, 0x00}, {27, 10},
+    };
+    uint8_t invalid[sizeof request + 1];
+    for (size_t i = 0; i < sizeof corruptions / sizeof *corruptions; ++i) {
+        memcpy(invalid, request, sizeof request);
+        invalid[corruptions[i].offset] = corruptions[i].byte;
+        CHECK(rpc_decode(invalid, sizeof request, &parsed));
+    }
+    memcpy(invalid, request, sizeof request);
+    CHECK(rpc_decode(invalid, sizeof invalid, &parsed));
+    CHECK(rpc_decode(invalid, RPC_MESSAGE_LIMIT + 1, &parsed));
+    static const uint8_t no_request_id[] = {1, 1, 0, 0, 0, 0, 1, 0, 'f'};
+    static const uint8_t nonfinite[] = {1, 3, 1, 0, 0, 0, 0, 1, 4, 0, 0, 0, 0, 0, 0, 0xf0, 0x7f};
+    static const uint8_t error_without_text[] = {1, 4, 1, 0, 0, 0, 0, 1, 0};
+    CHECK(rpc_decode(no_request_id, sizeof no_request_id, &parsed));
+    CHECK(rpc_decode(nonfinite, sizeof nonfinite, &parsed));
+    CHECK(rpc_decode(error_without_text, sizeof error_without_text, &parsed));
+    return 0;
+}
+
 static int interoperate(void)
 {
     NetworkHost *server;
@@ -55,6 +99,8 @@ static int interoperate(void)
         }
     }
     CHECK(network_peer_alive(server, peer));
+    ObjectHandle peers[NETWORK_PEER_LIMIT];
+    CHECK(network_connected_peers(server, peers) == 1 && object_handle_equal(peers[0], peer));
     CHECK(!network_timeout(server, peer, 32, 1000, 5000));
     NetworkPeerInfo info;
     CHECK(!network_peer_info(server, peer, &info) && info.connected && info.channels == 2);
@@ -74,16 +120,16 @@ static int interoperate(void)
             CHECK(!network_poll(server, 1, &event));
         } while (!event.available);
         CHECK(event.kind == NET_RECEIVED && event.reliable && event.channel == 0);
-        bool raw;
+        NetworkPacketKind kind;
         const uint8_t *payload;
         size_t size;
-        const char *failure = network_payload(&event, &raw, &payload, &size);
+        const char *failure = network_packet(&event, &kind, &payload, &size);
         if (i == 0) {
             CHECK(failure && strcmp(failure, "invalid Blit packet header") == 0);
         } else if (i == 1) {
             CHECK(failure && strcmp(failure, "unknown Blit packet encoding") == 0);
         } else {
-            CHECK(!failure && raw && size == 3 && memcmp(payload, message + 4, 3) == 0);
+            CHECK(!failure && kind == NETWORK_PACKET_BYTES && size == 3 && memcmp(payload, message + 4, 3) == 0);
         }
         network_release_event(&event);
     }
@@ -120,6 +166,7 @@ static int interoperate(void)
     free(payload);
     CHECK(!network_disconnect(server, peer, 3, true));
     CHECK(!network_peer_alive(server, peer));
+    CHECK(!network_connected_peers(server, peers));
     enet_host_destroy(client);
     network_host_destroy(server);
     return 0;
@@ -155,7 +202,10 @@ static int time_out(void)
 int main(void)
 {
     CHECK(network_start());
-    int rc = interoperate();
+    int rc = rpc_wire();
+    if (!rc) {
+        rc = interoperate();
+    }
     if (!rc) {
         rc = time_out();
     }

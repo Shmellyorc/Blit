@@ -1750,6 +1750,7 @@ After loading replacement content or selecting a font, call
 | `net.connect(host, address, port, channels = 2, data = 0) -> net_peer` | Begins an asynchronous connection. Address resolution can block. The server's connected event includes the unsigned 32-bit connection data. |
 | `net.poll(host, timeout = 0, limit = 128)`, `net.flush(host)` | Services and delivers events, returning the count processed. The optional initial wait is at most 0.25 seconds. Flush submits queued outbound traffic without dispatching events. |
 | `net.send(peer, value, channel = 0, reliable = true, ordered = true)` | Queues a message on a negotiated channel. Packed byte arrays are binary messages. Other values must be encodable as JSON. |
+| `net.peers(host)` | Returns an owned `array[net_peer]` snapshot of connected peers in host slot order. Each peer handle expires with its connection. |
 | `net.alive(peer)`, `net.stats(peer)` | Tests the peer handle or returns an owned dictionary with `state` (`net.state`), `connected` (boolean), address, port, channels, smoothed reliable-packet latency in seconds, and loss as a fraction. A connecting peer is alive before it can send. |
 | `net.timeout(peer, minimum, maximum, retries = 32)` | Sets ENet's minimum and maximum reliable-packet timeouts in seconds. |
 | `net.disconnect(peer, reason = 0, immediate = false)` | Begins a graceful disconnect after queued traffic or retires the peer immediately. The remote side receives the unsigned 32-bit reason when delivered. |
@@ -1780,6 +1781,61 @@ The `net.state` members are `CONNECTING`, `CONNECTED`, `DISCONNECTING`
 and `DISCONNECTED`. The state groups the native handshake and teardown
 steps. A disconnected handle expires when its disconnect event is delivered.
 Application disconnect data remains an unsigned 32-bit integer.
+
+For local development, run `python3 tools/network_sim.py 7000 --links 2
+--latency-ms 35 --jitter-ms 15 --loss 0.1 --seed 7` from the source checkout
+with the server listening on `127.0.0.1:7000`. The tool prints one loopback
+address per client. Connect each client to its own address. The relay
+applies one-way delay, uniform jitter and loss in both directions, including
+to ENet control and retransmission traffic. Queue limits bound its memory.
+Restart the relay to assign its endpoints to new clients. The seed repeats
+sampling for a given arrival order. OS scheduling can change that order.
+
+## Remote procedure calls
+
+`import rpc` · [Runnable loopback example](../examples/multiplayer/rpc.bl)
+
+| Function | Behavior |
+| --- | --- |
+| `rpc.register(host, name, handler)` | Exposes a synchronous Blit function on the host. Registering the same name replaces its handler. The first parameter receives the sending `net_peer`. |
+| `await rpc.call(peer, name, arguments, timeout = 5, channel = 0)` | Queues a request and waits for its result. The timeout uses unscaled seconds, from 0.001 to 60. Disconnects, timeouts and remote errors raise runtime errors. |
+| `rpc.notify(peer, name, arguments, channel = 0)` | Queues a call to one peer with no reply. |
+| `rpc.broadcast(host, name, arguments, channel = 0)` | Queues a notification for each connected peer and returns the number queued. Peers whose channel or send queue cannot accept it are skipped. |
+
+Omit `arguments` to send zero arguments. Otherwise supply an array of up to
+16 positional arguments. Each argument and return value can be nil, a bool,
+an integer, a finite float, a UTF-8 string, a packed `array[byte]`, a `vec2`,
+a `rect` or a color. Integers are transmitted as `int`. A void handler returns
+nil. Handlers borrow byte arguments during their call. Use `copy` to keep
+them. Byte results are owned by the requesting coroutine.
+
+Keep calling `net.poll` on each host from an update callback or a separate
+coroutine while a request is pending. A handler runs on the polling thread
+and cannot suspend or launch a coroutine. Blit checks the number and types
+of arguments before it runs the handler. Missing handlers, handler failures
+and unsupported return values produce errors for requests. Notification
+failures and malformed RPC packets reach `net.rejected`. Only registered
+names can dispatch. Use game-specific authorization inside registered handlers
+as needed.
+
+RPC version 1 uses ENet's reliable ordered channels and Blit's existing
+`BN` version 1 envelope with encoding kind 3. The RPC payload starts with a
+version byte, message kind (request 1, notification 2, reply 3, error 4), a
+little-endian `u32` request ID, an unsigned name length and an unsigned field
+count. Request and notification names contain 1–64 ASCII letters, digits,
+dots, hyphens or underscores. Replies and errors omit the name and carry one
+field. Only notifications use ID zero. A response matches one connection,
+channel and request ID. The payload limit is 64 KiB, with up to 128
+registered names per host and 128 pending requests per game.
+
+Value tags 0–9 encode nil, false, true, a little-endian signed 64-bit integer,
+an IEEE binary64 float, UTF-8, bytes, a vector, a rectangle and a packed color.
+Strings and bytes use an unsigned LEB128 length. Vectors contain two binary64
+coordinates and rectangles contain four binary64 components in `x`, `y`,
+`width`, `height` order. Colors contain the packed RGBA value as a little-endian
+`u32`. Error messages carry a UTF-8 string of at most 256 bytes. RPC versions
+and unknown encodings are rejected. Earlier players still exchange the
+original raw and JSON packet kinds.
 
 ## TCP and UDP
 

@@ -172,6 +172,15 @@ typedef struct {
 } SceneContexts;
 
 typedef struct {
+    NetPeerRef peer;
+    FileBytes reply;
+    uint32_t id;
+    uint32_t destination;
+    unsigned channel;
+    const char *failure;
+} RpcWait;
+
+typedef struct {
     Slot *registers;
     size_t register_count;
     size_t register_capacity;
@@ -198,6 +207,7 @@ typedef struct {
     DialogProcess *dialog;
     NativeId dialog_operation;
     uint32_t dialog_destination;
+    RpcWait rpc;
     Diagnostic diag;
     bool waiting;
     bool scaled_wait;
@@ -296,6 +306,9 @@ struct Vm {
     unsigned startup_depth;
     unsigned cleanup_depth;
     unsigned collection_callback_depth;
+    unsigned rpc_callback_depth;
+    unsigned rpc_waiting;
+    uint32_t last_rpc_id;
     unsigned dispatch_depth;
     bool virtual_time;
     bool exit_requested;
@@ -9608,6 +9621,14 @@ static const SignalInfo network_notices[] = {
     [NET_REJECTED] = {.name = {"rejected", 8}, .parameters = reject_notice_parameters, .count = 3},
 };
 
+enum { RPC_WAIT_LIMIT = 128, RPC_CALLBACK_DEPTH = 32 };
+
+static bool rpc_error(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
+{
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "rpc.%s: %s",
+                                natives[operation].name.data, failure);
+}
+
 static bool net_error(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
 {
     return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "net.%s: %s",
@@ -9675,18 +9696,168 @@ static bool native_net_send(Vm *vm, const Frame *frame, NetworkHost *host, const
     return net_error(vm, frame, NATIVE_NET_SEND, failure);
 }
 
-static const char *interpret_network_packet(Vm *vm, const Frame *frame, const NetworkEvent *event, Value *value)
+static bool rpc_live_peer(Vm *vm, NetPeerRef peer)
 {
-    bool raw;
-    size_t size;
-    const uint8_t *bytes;
-    const char *failure = network_payload(event, &raw, &bytes, &size);
+    return network_peer_alive(heap_network_host(&vm->heap, peer.host), peer.peer);
+}
+
+static void clear_rpc_wait(Vm *vm, Fiber *fiber)
+{
+    if (fiber->rpc.id) {
+        --vm->rpc_waiting;
+        free(fiber->rpc.reply.data);
+        fiber->rpc = (RpcWait){0};
+    }
+}
+
+static bool rpc_value(Vm *vm, const Frame *frame, RpcField field, Value *result)
+{
+    if (field.bytes) {
+        Text raw = value_string_text(field.value);
+        uint8_t *copy = raw.length ? malloc(raw.length) : NULL;
+        if (raw.length && !copy) {
+            return runtime_error(vm, frame, "out of memory copying RPC bytes");
+        }
+        if (raw.length) {
+            memcpy(copy, raw.data, raw.length);
+        }
+        return native_bytes(vm, frame, (FileBytes){copy, raw.length, raw.length}, result);
+    }
+    if (field.value.kind == VALUE_STRING) {
+        return owned_string(vm, frame, value_string_text(field.value), result);
+    }
+    *result = field.value;
+    return true;
+}
+
+static const char *rpc_field(Vm *vm, Value value, RpcField *field)
+{
+    if (value.kind == VALUE_ARRAY) {
+        uint8_t *raw;
+        size_t length;
+        if (heap_bytes(&vm->heap, value, &raw, &length) != HEAP_OK) {
+            return "RPC arrays must contain packed bytes";
+        }
+        *field = (RpcField){value_string((Text){(const char *)raw, length}), true};
+    } else {
+        *field = (RpcField){.value = value.kind == VALUE_VOID ? (Value){.kind = VALUE_NIL} : value};
+    }
+    return NULL;
+}
+
+static bool accept_rpc_reply(Fiber *fiber, NetPeerRef peer, unsigned channel, uint32_t id, uint64_t now,
+                             const uint8_t *bytes, size_t size)
+{
+    RpcWait *wait = &fiber->rpc;
+    if (wait->id != id || wait->channel != channel || fiber->wake <= now ||
+        !object_handle_equal(wait->peer.host, peer.host) || !object_handle_equal(wait->peer.peer, peer.peer)) {
+        return false;
+    }
+    uint8_t *copy = malloc(size);
+    if (copy) {
+        memcpy(copy, bytes, size);
+        wait->reply = (FileBytes){copy, size, size};
+    } else {
+        wait->failure = "out of memory queuing RPC reply";
+    }
+    fiber->wake = now;
+    return true;
+}
+
+static const char *dispatch_rpc_packet(Vm *vm, Frame caller, NetworkHost *host, Value peer,
+                                       NetworkEvent *event, const uint8_t *bytes, size_t size)
+{
+    RpcMessage message;
+    const char *failure = event->reliable ? rpc_decode(bytes, size, &message) : "RPC requires a reliable channel";
     if (failure) {
+        network_release_event(event);
         return failure;
     }
+    unsigned channel = event->channel;
+    NetPeerRef reference = peer.as.peer;
+    if (message.kind == RPC_REPLY || message.kind == RPC_ERROR) {
+        uint64_t now;
+        if (vm->rpc_waiting && scheduler_now(vm, &now) &&
+            !accept_rpc_reply(vm->foreground, reference, channel, message.id, now, bytes, size)) {
+            for (size_t i = 0; i < vm->pending.count; ++i) {
+                if (accept_rpc_reply(vm->pending.data[i], reference, channel, message.id, now, bytes, size)) {
+                    break;
+                }
+            }
+        }
+        network_release_event(event);
+        return NULL;
+    }
+
+    Value handler;
+    bool registered = rpc_lookup(network_rpc_registry(host), message.name, &handler);
+    FileBytes encoded = {0};
+    if (!registered || vm->rpc_callback_depth >= RPC_CALLBACK_DEPTH) {
+        network_release_event(event);
+        failure = registered ? "RPC callback depth limit exceeded" : "RPC handler is not registered";
+    } else {
+        Fiber callback = {0};
+        Fiber *origin = vm->fiber;
+        vm->fiber = &callback;
+        ++vm->rpc_callback_depth;
+        Value arguments[RPC_ARGUMENT_LIMIT + 1] = {peer};
+        CallArgument positions[RPC_ARGUMENT_LIMIT + 1] = {0};
+        positions[0].span = active_span(&caller);
+        bool ok = true;
+        for (size_t i = 0; ok && i < message.count; ++i) {
+            positions[i + 1].span = positions[0].span;
+            ok = rpc_value(vm, &caller, message.fields[i], &arguments[i + 1]);
+        }
+        network_release_event(event);
+        if (ok) {
+            CallSite site = {positions, (uint32_t)message.count + 1};
+            ok = invoke(vm, caller, handler, site, NO_INDEX, arguments, false) && execute_guarded(vm, 0, 0, false);
+        }
+        if (!ok) {
+            failure = "RPC handler failed or received incompatible arguments";
+        } else if (message.kind == RPC_REQUEST) {
+            RpcMessage reply = {.kind = RPC_REPLY, .id = message.id, .count = 1};
+            failure = rpc_field(vm, callback.result, &reply.fields[0]);
+            if (!failure) {
+                failure = rpc_encode(&reply, &encoded);
+            }
+        }
+        if (callback.result_frame) {
+            heap_unwind(&vm->heap, callback.result_frame);
+        }
+        discard_failure(dispose_fiber(vm, &callback));
+        --vm->rpc_callback_depth;
+        vm->fiber = origin;
+        for (size_t i = 1; i <= message.count; ++i) {
+            if (value_is_managed(arguments[i])) {
+                heap_free(&vm->heap, arguments[i]);
+            } else {
+                value_release(arguments[i]);
+            }
+        }
+    }
+    if (message.kind == RPC_NOTICE) {
+        return failure;
+    }
+    if (failure) {
+        RpcMessage rejected = {.kind = RPC_ERROR, .id = message.id, .count = 1,
+                               .fields = {{.value = value_string(text_from_cstr(failure))}}};
+        failure = rpc_encode(&rejected, &encoded);
+    }
+    host = heap_network_host(&vm->heap, reference.host);
+    if (host && !failure && !vm->exit_requested) {
+        failure = network_send_rpc(host, reference.peer, channel, &encoded);
+    }
+    free(encoded.data);
+    return failure;
+}
+
+static const char *interpret_network_packet(Vm *vm, const Frame *frame, NetworkPacketKind kind,
+                                             const uint8_t *bytes, size_t size, Value *value)
+{
     Span span = active_span(frame);
     AllocationSite site = {&frame->fn->module->source, span};
-    if (!raw) {
+    if (kind == NETWORK_PACKET_JSON) {
         size_t position;
         return json_parse(&vm->heap, (Text){(const char *)bytes, size}, frame->id, site, value, &position);
     }
@@ -9711,13 +9882,28 @@ static bool emit_network_event(Vm *vm, Frame caller, ObjectHandle host, NetworkH
     Value payload = {0};
     Value arguments[4] = {peer, value_integer(event->data)};
     NetworkEventKind kind = event->kind;
+    bool released = false;
     if (kind == NET_RECEIVED) {
-        if (!network_signal(network, NET_RECEIVED).generation && !network_signal(network, NET_REJECTED).generation) {
+        NetworkPacketKind packet_kind;
+        size_t size;
+        const uint8_t *bytes;
+        const char *failure = network_packet(event, &packet_kind, &bytes, &size);
+        bool rpc = !failure && packet_kind == NETWORK_PACKET_RPC;
+        arguments[1] = value_integer(event->channel);
+        if (rpc) {
+            failure = dispatch_rpc_packet(vm, caller, network, peer, event, bytes, size);
+            released = true;
+            network = heap_network_host(&vm->heap, host);
+            if (!failure || !network) {
+                return true;
+            }
+        } else if (!network_signal(network, NET_RECEIVED).generation && !network_signal(network, NET_REJECTED).generation) {
             network_release_event(event);
             return true;
         }
-        arguments[1] = value_integer(event->channel);
-        const char *failure = interpret_network_packet(vm, &caller, event, &payload);
+        if (!failure) {
+            failure = interpret_network_packet(vm, &caller, packet_kind, bytes, size, &payload);
+        }
         if (failure) {
             kind = NET_REJECTED;
             arguments[2] = value_string(text_from_cstr(failure));
@@ -9726,7 +9912,9 @@ static bool emit_network_event(Vm *vm, Frame caller, ObjectHandle host, NetworkH
             arguments[3] = value_bool(event->reliable);
         }
     }
-    network_release_event(event);
+    if (!released) {
+        network_release_event(event);
+    }
     ObjectHandle signal = network_signal(network, kind);
     CallArgument positions[4] = {0};
     for (size_t i = 0; i < sizeof positions / sizeof *positions; ++i) {
@@ -9782,6 +9970,111 @@ static bool native_net_poll(Vm *vm, Frame frame, NetworkHost *host, const Slot *
     return ok;
 }
 
+static bool native_rpc(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result, bool awaited)
+{
+    Span span = active_span(frame);
+    NetworkHost *host;
+    NetPeerRef peer = {0};
+    if (args[0].value.kind == VALUE_NET_HOST) {
+        if (!check_heap(vm, frame, span, heap_get_network_host(&vm->heap, args[0].value, &host))) {
+            return false;
+        }
+    } else {
+        peer = args[0].value.as.peer;
+        host = heap_network_host(&vm->heap, peer.host);
+        if (!host) {
+            return rpc_error(vm, frame, operation, "peer host has been released");
+        }
+    }
+    Text name = value_string_text(args[1].value);
+    if (operation == NATIVE_RPC_REGISTER) {
+        Value handler = args[2].value;
+        if (handler.kind != VALUE_FN && handler.kind != VALUE_CLOSURE) {
+            return rpc_error(vm, frame, operation, "RPC registration requires a Blit function");
+        }
+        const Function *fn = vm->program->functions.data[value_script_function(handler)];
+        if (fn->may_await || !fn->parameter_count || fn->parameter_count > RPC_ARGUMENT_LIMIT + 1 ||
+            (fn->parameters[0].type != TYPE_NET_PEER && fn->parameters[0].type != TYPE_ANY)) {
+            return rpc_error(vm, frame, operation, "handler must be synchronous and accept a peer first and up to 16 arguments");
+        }
+        return rpc_error(vm, frame, operation, rpc_register(network_rpc_registry(host), name, handler));
+    }
+    bool request = operation == NATIVE_RPC_CALL;
+    size_t channel_slot = request ? 4 : 3;
+    int64_t channel = args[channel_slot].bound ? args[channel_slot].value.as.integer : 0;
+    if (channel < 0 || channel >= NETWORK_CHANNEL_LIMIT) {
+        return rpc_error(vm, frame, operation, "invalid channel index");
+    }
+    uint64_t duration = 0;
+    if (request) {
+        double timeout = args[3].bound ? args[3].value.as.decimal : 5;
+        if (!awaited) {
+            return rpc_error(vm, frame, operation, "use await with rpc.call");
+        }
+        if (!(timeout >= 0.001 && timeout <= 60) || !game_clock_duration(timeout, &duration)) {
+            return rpc_error(vm, frame, operation, "timeout must be 0.001..60 seconds");
+        }
+        if (vm->rpc_waiting >= RPC_WAIT_LIMIT || vm->last_rpc_id == UINT32_MAX) {
+            return rpc_error(vm, frame, operation, "pending RPC or request identifier limit exceeded");
+        }
+    }
+    if (!rpc_name_valid(name)) {
+        return rpc_error(vm, frame, operation, "RPC name must use up to 64 ASCII letters, digits, dots, hyphens or underscores");
+    }
+    RpcMessage message = {.kind = request ? RPC_REQUEST : RPC_NOTICE, .name = name,
+                          .id = request ? vm->last_rpc_id + 1 : 0};
+    if (args[2].bound && !check_heap(vm, frame, span, heap_count(&vm->heap, args[2].value, &message.count))) {
+        return false;
+    }
+    if (message.count > RPC_ARGUMENT_LIMIT) {
+        return rpc_error(vm, frame, operation, "RPC argument count exceeds 16");
+    }
+    for (size_t i = 0; i < message.count; ++i) {
+        Value argument;
+        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, args[2].value, i, &argument))) {
+            return false;
+        }
+        const char *failure = rpc_field(vm, argument, &message.fields[i]);
+        if (failure) {
+            return rpc_error(vm, frame, operation, failure);
+        }
+    }
+    FileBytes encoded;
+    const char *failure = rpc_encode(&message, &encoded);
+    if (failure) {
+        return rpc_error(vm, frame, operation, failure);
+    }
+    if (operation == NATIVE_RPC_BROADCAST) {
+        ObjectHandle peers[NETWORK_PEER_LIMIT];
+        size_t count = network_connected_peers(host, peers);
+        int64_t queued = 0;
+        for (size_t i = 0; i < count; ++i) {
+            if (!network_send_rpc(host, peers[i], (unsigned)channel, &encoded)) {
+                ++queued;
+            }
+        }
+        free(encoded.data);
+        *result = value_integer(queued);
+        return true;
+    }
+    if (request && !schedule_wait(vm, frame, duration, false)) {
+        free(encoded.data);
+        return false;
+    }
+    failure = network_send_rpc(host, peer.peer, (unsigned)channel, &encoded);
+    free(encoded.data);
+    if (request) {
+        if (failure) {
+            vm->fiber->waiting = false;
+        } else {
+            vm->last_rpc_id = message.id;
+            ++vm->rpc_waiting;
+            vm->fiber->rpc = (RpcWait){.id = message.id, .peer = peer, .channel = (unsigned)channel};
+        }
+    }
+    return rpc_error(vm, frame, operation, failure);
+}
+
 static bool native_net(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     if (operation == NATIVE_NET_SERVER || operation == NATIVE_NET_CLIENT) {
@@ -9805,6 +10098,21 @@ static bool native_net(Vm *vm, const Frame *frame, NativeId operation, const Slo
     }
     switch (operation) {
     case NATIVE_NET_PORT: *result = value_integer(network_host_port(host)); return true;
+    case NATIVE_NET_PEERS: {
+        ObjectHandle peers[NETWORK_PEER_LIMIT];
+        size_t count = network_connected_peers(host, peers);
+        Span span = active_span(frame);
+        AllocationSite site = {&frame->fn->module->source, span};
+        HeapStatus status = heap_make_array(&vm->heap, TYPE_NET_PEER, 0, frame->id, site, result);
+        for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+            Value peer = {VALUE_NET_PEER, {.peer = {target.as.object.handle, peers[i]}}};
+            status = heap_array_add(&vm->heap, *result, peer, false);
+        }
+        if (status != HEAP_OK && result->kind == VALUE_ARRAY) {
+            heap_free(&vm->heap, *result);
+        }
+        return check_heap(vm, frame, span, status);
+    }
     case NATIVE_NET_FLUSH: network_flush(host); return true;
     case NATIVE_NET_POLL: return native_net_poll(vm, *frame, host, args, result);
     case NATIVE_NET_CONNECT: {
@@ -11108,8 +11416,11 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_locale(vm, frame, id, args, result);
     }
 #endif
-    if (id >= NATIVE_NET_SERVER && id <= NATIVE_NET_REJECTED) {
+    if ((id >= NATIVE_NET_SERVER && id <= NATIVE_NET_REJECTED) || id == NATIVE_NET_PEERS) {
         return native_net(vm, frame, id, args, result);
+    }
+    if (id >= NATIVE_RPC_REGISTER && id <= NATIVE_RPC_BROADCAST) {
+        return native_rpc(vm, frame, id, args, result, awaited);
     }
     if (id >= NATIVE_TCP_LISTEN && id <= NATIVE_SOCKET_PEER) {
         return native_socket(vm, frame, id, args, result);
@@ -11312,6 +11623,7 @@ static unsigned native_mutation_arguments(NativeId id)
     switch (id) {
     case NATIVE_SPATIAL_INSERT: case NATIVE_SPATIAL_UPDATE: case NATIVE_SPATIAL_REMOVE:
     case NATIVE_RESOURCE_TAKE_PRELOADED:
+    case NATIVE_RPC_REGISTER:
     case NATIVE_TIME_START: case NATIVE_TIME_STOP: case NATIVE_TIME_REPEAT:
     case NATIVE_FS_READ: case NATIVE_FS_WRITE: case NATIVE_FS_SEEK: case NATIVE_FS_FLUSH:
     case NATIVE_ARCHIVE_ADD: case NATIVE_ARCHIVE_ADD_FILE: case NATIVE_ARCHIVE_FINISH:
@@ -11438,6 +11750,10 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         vm->fiber->dialog_destination = destination;
         return true;
     }
+    if (native_id == NATIVE_RPC_CALL) {
+        vm->fiber->rpc.destination = destination;
+        return true;
+    }
     heap_root_scope(&vm->heap, result, active_scope(vm)->id);
     if (destination != NO_INDEX) {
         write_value(vm, caller, destination, result);
@@ -11506,6 +11822,9 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
     }
     if (awaited && vm->collection_callback_depth) {
         return runtime_error(vm, &caller, "collection callbacks cannot await");
+    }
+    if (awaited && vm->rpc_callback_depth) {
+        return runtime_error(vm, &caller, "RPC handlers cannot await");
     }
     if (value.kind == VALUE_NATIVE) {
         NativeId native = (NativeId)value.as.function;
@@ -11584,6 +11903,9 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
     const Function *fn = vm->program->functions.data[function];
     if (fn->may_await && vm->collection_callback_depth) {
         return runtime_error(vm, &caller, "collection callbacks cannot launch coroutines");
+    }
+    if (fn->may_await && vm->rpc_callback_depth) {
+        return runtime_error(vm, &caller, "RPC handlers cannot launch coroutines");
     }
     if (fn->may_await && !awaited && !vm->cleanup_depth) {
         return spawn_function(vm, caller, value, fn, site, destination, captured);
@@ -12584,6 +12906,9 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
             if (vm->collection_callback_depth) {
                 return runtime_error(vm, frame, "collection callbacks cannot await");
             }
+            if (vm->rpc_callback_depth) {
+                return runtime_error(vm, frame, "RPC handlers cannot await");
+            }
             if (value.kind == VALUE_BOOL) {
                 if (!value.as.boolean) {
                     if (!schedule_frame(vm, frame)) {
@@ -12745,6 +13070,7 @@ static Failure dispose_fiber(Vm *vm, Fiber *fiber)
     vm->fiber = fiber;
     dialog_destroy(fiber->dialog);
     fiber->dialog = NULL;
+    clear_rpc_wait(vm, fiber);
     while (fiber->frames.count) {
         pop_frame(vm, true);
     }
@@ -13588,14 +13914,56 @@ static bool complete_dialog(Vm *vm, Fiber *fiber, uint64_t now)
     return true;
 }
 
+static bool rpc_disconnected(Vm *vm, const Fiber *fiber)
+{
+    const RpcWait *wait = &fiber->rpc;
+    return wait->id && !wait->reply.data && !wait->failure && !rpc_live_peer(vm, wait->peer);
+}
+
+static bool complete_rpc(Vm *vm, Fiber *fiber, bool disconnected)
+{
+    Frame *frame = &fiber->frames.data[fiber->frames.count - 1];
+    RpcWait *wait = &fiber->rpc;
+    const char *failure = wait->failure;
+    RpcMessage message;
+    Value result = {0};
+    if (!failure) {
+        failure = wait->reply.data ? rpc_decode(wait->reply.data, wait->reply.count, &message) :
+                  disconnected ? "peer disconnected before replying" : "request timed out";
+    }
+    bool ok;
+    if (failure) {
+        ok = rpc_error(vm, frame, NATIVE_RPC_CALL, failure);
+    } else if (message.kind == RPC_ERROR) {
+        Text error = value_string_text(message.fields[0].value);
+        ok = vm_error(vm, frame, active_span(frame), "BL5001", "rpc.call: remote error: %.*s", (int)error.length, error.data);
+    } else {
+        ok = rpc_value(vm, frame, message.fields[0], &result);
+        if (ok && wait->destination != NO_INDEX) {
+            heap_root_scope(&vm->heap, result, active_scope(vm)->id);
+            write_value(vm, frame, wait->destination, result);
+        } else if (value_is_managed(result)) {
+            heap_free(&vm->heap, result);
+        }
+        value_release(result);
+    }
+    clear_rpc_wait(vm, fiber);
+    if (!ok) {
+        save_trace(vm);
+        return recover_error(vm, 0);
+    }
+    return true;
+}
+
 static bool resume_due(Vm *vm, Fiber *fiber, uint64_t now)
 {
     if (!fiber->waiting) {
         return true;
     }
-    if (fiber->wait_signal.generation ? heap_signal(&vm->heap, fiber->wait_signal) != NULL
+    bool disconnected = rpc_disconnected(vm, fiber);
+    if (!disconnected && (fiber->wait_signal.generation ? heap_signal(&vm->heap, fiber->wait_signal) != NULL
         : (fiber->wait_tick > vm->game_clock.ticks ||
-           (fiber->scaled_wait ? fiber->scaled_deadline > vm->game_clock.elapsed : fiber->wake > now))) {
+           (fiber->scaled_wait ? fiber->scaled_deadline > vm->game_clock.elapsed : fiber->wake > now)))) {
         return true;
     }
     vm->fiber = fiber;
@@ -13607,6 +13975,9 @@ static bool resume_due(Vm *vm, Fiber *fiber, uint64_t now)
     }
     fiber->waiting = false;
     fiber->wait_tick = 0;
+    if (fiber->rpc.id && !complete_rpc(vm, fiber, disconnected)) {
+        return false;
+    }
     if (fiber->wait_signal.generation) {
         fiber->wait_signal = (ObjectHandle){0};
         const Frame *frame = &fiber->frames.data[fiber->frames.count - 1];
@@ -13650,7 +14021,7 @@ static bool available_deadline(Vm *vm, Fiber *fiber, uint64_t now, uint64_t *dea
         }
         fiber->wake = now;
     }
-    uint64_t wake = fiber->wake;
+    uint64_t wake = rpc_disconnected(vm, fiber) ? now : fiber->wake;
     if (fiber->scaled_wait && !game_clock_deadline(&vm->game_clock, true, fiber->scaled_deadline, &wake)) {
         return false;
     }

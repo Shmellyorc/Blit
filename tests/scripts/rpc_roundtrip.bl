@@ -1,0 +1,214 @@
+import net
+import rpc
+import time
+
+server := net.server(peers = 2)
+east := net.client()
+west := net.client()
+east_peer := net.connect(east, "127.0.0.1", net.port(server), data = 1)
+west_peer := net.connect(west, "127.0.0.1", net.port(server), data = 2)
+server_east : any = nil
+servicing := true
+service_server := true
+noticed := 0
+called := 0
+parallel_done := false
+disconnect_done := false
+
+fn connected(peer : net_peer, data : int)
+    if data == 1 then server_east = peer end
+end
+
+fn pump()
+    for servicing then
+        if service_server then net.poll(server) end
+        net.poll(east)
+        net.poll(west)
+        await time.wait(0.002, unscaled = true)
+    end
+end
+
+fn reflect(peer : net_peer, which : int, value : any) -> any
+    assert(net.alive(peer))
+    called += which
+    return value
+end
+
+fn received(peer : net_peer, amount : int)
+    assert(peer == east_peer or peer == west_peer)
+    noticed += amount
+end
+
+fn background()
+    await time.frame
+end
+
+fn launch(peer : net_peer)
+    background()
+    called += 1000
+end
+
+fn reject(peer : net_peer) -> int
+    throw "handler-specific diagnostic"
+end
+
+fn reply_bytes(peer : net_peer, bytes : array[byte]) -> array[byte]
+    assert(bytes[0] == 0 and bytes[1] == 255 and bytes[2] == 10)
+    return copy(bytes)
+end
+
+fn void_reply(peer : net_peer)
+    assert(net.alive(peer))
+end
+
+fn parallel_request()
+    arguments := [1, 202]
+    assert((await rpc.call(west_peer, "reflect", arguments, channel = 1)) == 202)
+    free(arguments)
+    parallel_done = true
+end
+
+fn disconnected_request()
+    try
+        await rpc.call(west_peer, "void", timeout = 3)
+        assert(false)
+    catch error
+        assert(error == "rpc.call: peer disconnected before replying")
+        disconnect_done = true
+    end
+end
+
+connected_signal := net.connected(server)
+connected_signal.connect(connected)
+rpc.register(server, "reflect", reflect)
+rpc.register(server, "launch", launch)
+rpc.register(server, "reject", reject)
+rpc.register(server, "bytes", reply_bytes)
+rpc.register(server, "void", void_reply)
+rpc.register(east, "score", received)
+rpc.register(west, "score", received)
+
+waiting_peers := net.peers(server)
+assert(count(waiting_peers) == 0)
+free(waiting_peers)
+pump()
+for server_east == nil then
+    assert(time.unscaled_elapsed() < 3)
+    await time.wait(0.002, unscaled = true)
+end
+fn ready(peer : net_peer) -> bool
+    stats := net.stats(peer)
+    connected := stats.connected
+    free(stats)
+    return connected
+end
+
+for not (ready(east_peer) and ready(west_peer)) then
+    assert(time.unscaled_elapsed() < 3)
+    await time.wait(0.002, unscaled = true)
+end
+live_peers := net.peers(server)
+for count(live_peers) != 2 then
+    assert(time.unscaled_elapsed() < 3)
+    free(live_peers)
+    await time.wait(0.002, unscaled = true)
+    live_peers = net.peers(server)
+end
+assert(type(live_peers) == "array[net_peer]" and live_peers[0] != live_peers[1])
+assert(live_peers[0] == server_east or live_peers[1] == server_east)
+free(live_peers)
+
+try
+    rpc.register(server, "bad", background)
+    assert(false)
+catch error
+    assert(error == "rpc.register: handler must be synchronous and accept a peer first and up to 16 arguments")
+end
+try
+    rpc.call(east_peer, "void")
+    assert(false)
+catch error
+    assert(error == "rpc.call: use await with rpc.call")
+end
+
+parallel_request()
+mixed : array[any] = [1, "héllo"]
+assert((await rpc.call(east_peer, "reflect", mixed)) == "héllo")
+await parallel_done
+set(mixed, 1, rect(-3, 1, 4, 7))
+assert((await rpc.call(east_peer, "reflect", mixed)) == rect(-3, 1, 4, 7))
+set(mixed, 1, vec2(0.25, -4))
+assert((await rpc.call(east_peer, "reflect", mixed)) == vec2(0.25, -4))
+set(mixed, 1, color(11, 20, 31))
+assert((await rpc.call(east_peer, "reflect", mixed)) == color(11, 20, 31))
+set(mixed, 1, nil)
+assert((await rpc.call(east_peer, "reflect", mixed)) == nil)
+assert((await rpc.call(east_peer, "void")) == nil)
+free(mixed)
+
+packed := create("array[byte]", 3)
+set(packed, 1, 255)
+set(packed, 2, 10)
+byte_args : array[any] = []
+add(byte_args, packed, false)
+echo := await rpc.call(east_peer, "bytes", byte_args)
+assert(type(echo) == "array[byte]" and echo[1] == 255 and echo[2] == 10)
+set(echo, 0, 17)
+assert(packed[0] == 0)
+free(echo)
+free(byte_args)
+free(packed)
+
+points := [2]
+rpc.notify(server_east, "score", points)
+set(points, 0, 3)
+assert(rpc.broadcast(server, "score", points, channel = 1) == 2)
+free(points)
+for noticed != 8 then
+    assert(time.unscaled_elapsed() < 3)
+    await time.wait(0.002, unscaled = true)
+end
+
+try
+    await rpc.call(east_peer, "unregistered")
+    assert(false)
+catch error
+    assert(error == "rpc.call: remote error: RPC handler is not registered")
+end
+wrong := ["wrong", "also wrong"]
+try
+    await rpc.call(east_peer, "reflect", wrong)
+    assert(false)
+catch error
+    assert(error == "rpc.call: remote error: RPC handler failed or received incompatible arguments")
+end
+free(wrong)
+failures := ["launch", "reject"]
+for name in failures then
+    try
+        await rpc.call(east_peer, name)
+        assert(false)
+    catch error
+        assert(error == "rpc.call: remote error: RPC handler failed or received incompatible arguments")
+    end
+end
+free(failures)
+assert(called == 6)
+
+time.set_scale(0)
+service_server = false
+try
+    await rpc.call(east_peer, "void", timeout = 0.02)
+    assert(false)
+catch error
+    assert(error == "rpc.call: request timed out")
+end
+disconnected_request()
+net.disconnect(west_peer, immediate = true)
+await disconnect_done
+servicing = false
+await time.wait(0.003, unscaled = true)
+free(west)
+free(east)
+free(server)
+print("RPC calls, notices and failures verified")

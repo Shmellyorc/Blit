@@ -1455,6 +1455,21 @@ static const ParameterInfo net_timeout_parameters[] = {
 static const ParameterInfo net_poll_parameters[] = {
     GAME_PARAMETER("host", TYPE_NET_HOST), GAME_PARAMETER("timeout", TYPE_FLOAT), GAME_PARAMETER("limit", TYPE_INT),
 };
+static const ParameterInfo rpc_register_parameters[] = {
+    GAME_PARAMETER("host", TYPE_NET_HOST), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("handler", TYPE_FN),
+};
+static const ParameterInfo rpc_call_parameters[] = {
+    GAME_PARAMETER("peer", TYPE_NET_PEER), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("arguments", TYPE_ARRAY),
+    GAME_PARAMETER("timeout", TYPE_FLOAT), GAME_PARAMETER("channel", TYPE_INT),
+};
+static const ParameterInfo rpc_notify_parameters[] = {
+    GAME_PARAMETER("peer", TYPE_NET_PEER), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("arguments", TYPE_ARRAY),
+    GAME_PARAMETER("channel", TYPE_INT),
+};
+static const ParameterInfo rpc_broadcast_parameters[] = {
+    GAME_PARAMETER("host", TYPE_NET_HOST), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("arguments", TYPE_ARRAY),
+    GAME_PARAMETER("channel", TYPE_INT),
+};
 static const ParameterInfo tcp_listen_parameters[] = {
     GAME_PARAMETER("port", TYPE_INT), GAME_PARAMETER("address", TYPE_STRING), GAME_PARAMETER("backlog", TYPE_INT),
 };
@@ -2353,6 +2368,11 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_RESOURCE_INFO] = {TEXT("info"), resource_value_parameters, 1, 1, TYPE_ANY},
     [NATIVE_RESOURCE_PRELOAD] = {TEXT("preload"), preload_parameters, 0, 2, TYPE_PRELOAD_BATCH},
     [NATIVE_RESOURCE_TAKE_PRELOADED] = {TEXT("take_preloaded"), preload_take_parameters, 2, 2, TYPE_ANY},
+    [NATIVE_NET_PEERS] = {TEXT("peers"), net_host_parameters, 1, 1, TYPE_ARRAY},
+    [NATIVE_RPC_REGISTER] = {TEXT("register"), rpc_register_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_RPC_CALL] = {TEXT("call"), rpc_call_parameters, 2, 5, TYPE_ANY},
+    [NATIVE_RPC_NOTIFY] = {TEXT("notify"), rpc_notify_parameters, 2, 4, TYPE_VOID},
+    [NATIVE_RPC_BROADCAST] = {TEXT("broadcast"), rpc_broadcast_parameters, 2, 4, TYPE_INT},
     [NATIVE_RUNTIME_MEASURE] = {TEXT("measure"), runtime_measure_parameters, 0, 1, TYPE_VOID},
     [NATIVE_RUNTIME_STATS] = {TEXT("stats"), NULL, 0, 0, TYPE_DICT},
     [NATIVE_DEBUG_DRAW_CAMERA] = {TEXT("draw_camera"), debug_camera_parameters, 1, 3, TYPE_VOID},
@@ -2397,6 +2417,7 @@ static const NativeLibrary libraries[] = {
     {TEXT("ui"), NATIVE_UI_PANEL, NATIVE_UI_SET_THEME},
     {TEXT("scene"), NATIVE_SCENE_ADD, NATIVE_SCENE_TRANSITION},
     {TEXT("net"), NATIVE_NET_SERVER, NATIVE_NET_REJECTED},
+    {TEXT("rpc"), NATIVE_RPC_REGISTER, NATIVE_RPC_BROADCAST},
     {TEXT("tcp"), NATIVE_TCP_LISTEN, NATIVE_TCP_SHUTDOWN},
     {TEXT("udp"), NATIVE_UDP_BIND, NATIVE_UDP_RECEIVE},
     {TEXT("socket"), NATIVE_SOCKET_LOCAL, NATIVE_SOCKET_PEER},
@@ -2441,6 +2462,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_FONT_DEFAULT, NATIVE_FONT_HAS_GLYPH, NATIVE_FONT_METRICS},
         {NATIVE_BINARY_CREATE, NATIVE_BINARY_CHECKED, NATIVE_BINARY_LOAD_CHECKED},
         {NATIVE_RESOURCE_VALID, NATIVE_RESOURCE_PRELOAD, NATIVE_RESOURCE_TAKE_PRELOADED},
+        {NATIVE_NET_SERVER, NATIVE_NET_PEERS, NATIVE_NET_PEERS},
 #ifdef BLIT_ENABLE_LOCALE
         {NATIVE_LOCALE_LOAD, NATIVE_LOCALE_LANGUAGES, NATIVE_LOCALE_HAS_TEXT},
 #endif

@@ -1,0 +1,42 @@
+import net
+import rpc
+import time
+
+server := net.server()
+client := net.client()
+peer := net.connect(client, "127.0.0.1", net.port(server))
+connected := false
+running := true
+
+fn greet(sender : net_peer, name : string) -> string
+    return "Hello, {name}!"
+end
+
+fn opened(sender : net_peer, data : int)
+    connected = true
+end
+
+fn service_hosts()
+    for running then
+        net.poll(server)
+        net.poll(client)
+        await time.wait(0.005, unscaled = true)
+    end
+end
+
+rpc.register(server, "greet", greet)
+event := net.connected(client)
+event.connect(opened)
+service_hosts()
+for not connected then
+    assert(time.unscaled_elapsed() < 3)
+    await time.wait(0.005, unscaled = true)
+end
+
+arguments := ["Blit"]
+reply := await rpc.call(peer, "greet", arguments)
+print(reply)
+free(arguments)
+running = false
+free(client)
+free(server)

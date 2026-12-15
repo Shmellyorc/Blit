@@ -303,7 +303,7 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/tile_world.c src/pathfinding.c
     src/particles.c src/particles_shape.c src/particles_motion.c src/polygon.c
     src/ui.c src/ui_theme.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/resource.c
-    src/text_draw.c src/network.c src/socket_transport.c
+    src/text_draw.c src/network.c src/rpc.c src/socket_transport.c
     src/web_transport.c src/profiler.c src/program_image.c src/game_package.c src/checked_binary.c src/spatial.c src/preload.c
     src/publish_manifest.c src/feature_tags.c src/semver.c src/xpack.c
     src/native_function.c src/jit.c src/aot.c src/vm.c "${BLIT_EMBEDDED_FONT}")
@@ -578,7 +578,7 @@ if(BUILD_TESTING)
             image image_stale image_bad_data camera camera_bad_size font font_bad_sheet palette physics physics_queries
             physics_joints physics_contacts physics_one_way physics_character input_headless input_bindings animation tween tilemap tile_import tile_entities tile_factories tile_collision tile_navigation tile_world tile_rooms tilemap_edit pathfinding particles
             ui_layout ui_themes ui_signals resource_info runtime_stats scene_layers scene_mutation scene_tasks
-            net_roundtrip socket_transport
+            net_roundtrip rpc_roundtrip socket_transport
             test_registration
             convert iteration imports root check empty syntax type
             undeclared const assertion dynamic_type early_global range overflow divide_zero
@@ -700,6 +700,9 @@ if(BUILD_TESTING)
         add_test(NAME network.relay COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/network_relay.py" $<TARGET_FILE:blit> "${CMAKE_CURRENT_SOURCE_DIR}")
         set_tests_properties(network.relay PROPERTIES TIMEOUT 22)
+        add_test(NAME network.relay_simulated COMMAND ${Python3_EXECUTABLE} -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/network_relay.py" $<TARGET_FILE:blit> "${CMAKE_CURRENT_SOURCE_DIR}" --simulate)
+        set_tests_properties(network.relay_simulated PROPERTIES TIMEOUT 22)
         add_test(NAME compression_interop COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/compression_interop.py" $<TARGET_FILE:blit>)
         add_test(NAME date_oracle COMMAND ${Python3_EXECUTABLE}

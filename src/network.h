@@ -2,6 +2,7 @@
 #define BLIT_NETWORK_H
 
 #include "value.h"
+#include "rpc.h"
 
 typedef struct NetworkHost NetworkHost;
 
@@ -12,6 +13,8 @@ typedef enum {
 typedef enum {
     NET_STATE_CONNECTING, NET_STATE_CONNECTED, NET_STATE_DISCONNECTING, NET_STATE_DISCONNECTED, NET_STATE_COUNT,
 } NetworkState;
+
+typedef enum { NETWORK_PACKET_BYTES = 1, NETWORK_PACKET_JSON = 2, NETWORK_PACKET_RPC = 3 } NetworkPacketKind;
 
 typedef struct {
     NetworkEventKind kind;
@@ -57,7 +60,10 @@ const char *network_poll(NetworkHost *host, unsigned wait_ms, NetworkEvent *even
 void network_release_event(NetworkEvent *event);
 const char *network_send(NetworkHost *host, ObjectHandle id, unsigned channel, const uint8_t *bytes, size_t size,
                          bool raw, bool reliable, bool ordered);
-const char *network_payload(const NetworkEvent *event, bool *raw, const uint8_t **bytes, size_t *size);
+const char *network_packet(const NetworkEvent *event, NetworkPacketKind *kind, const uint8_t **bytes, size_t *size);
+const char *network_send_rpc(NetworkHost *host, ObjectHandle id, unsigned channel, const FileBytes *bytes);
+RpcRegistry *network_rpc_registry(NetworkHost *host);
+size_t network_connected_peers(const NetworkHost *host, ObjectHandle *result);
 bool network_peer_alive(const NetworkHost *host, ObjectHandle id);
 const char *network_peer_info(const NetworkHost *host, ObjectHandle id, NetworkPeerInfo *result);
 const char *network_disconnect(NetworkHost *host, ObjectHandle id, uint32_t reason, bool immediate);
