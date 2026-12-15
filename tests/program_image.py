@@ -114,7 +114,7 @@ scene.clear()
     shutil.rmtree(room_sources)
     assert not list(room_player.rglob("*.bl"))
     played = command(PLAYER, "--bytecode", room_image)
-    assert played.stdout == b"tile_rooms verified\n" and not played.stderr, played
+    assert played.stdout.replace(b"\r\n", b"\n") == b"tile_rooms verified\n" and not played.stderr, played
 
     corrupt = assetless / "bad.blc"
     legacy = bytearray(raw)
