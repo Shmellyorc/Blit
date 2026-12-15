@@ -284,7 +284,7 @@ bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, SDL_GPUCo
     if (clip || backdrop) {
         clip_options[0] = 1.0f / (float)composition->width;
         clip_options[1] = 1.0f / (float)composition->height;
-        clip_options[2] = clip != NULL;
+        clip_options[2] = clip ? 1.0f : 0.0f;
         clip_options[3] = (float)blend;
     }
     if (composition && composition->effect) {

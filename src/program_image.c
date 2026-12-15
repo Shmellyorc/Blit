@@ -610,7 +610,7 @@ static bool instruction_image(ImageCodec *codec, Function *fn, size_t length)
             return fail(codec, "instruction or native identifier is unavailable in this compiled image version");
         }
         if (codec->version_3 && instruction->op == OP_NATIVE) {
-            static const struct { NativeId previous, current; } native_aliases[] = {
+            static const struct { uint32_t previous, current; } native_aliases[] = {
                 {NATIVE_WINDOW_CREATE, NATIVE_V3_WINDOW_CREATE},
                 {NATIVE_WINDOW_SET_VIEWPORT, NATIVE_V3_WINDOW_SET_VIEWPORT},
                 {NATIVE_UI_LABEL, NATIVE_V3_UI_LABEL},
@@ -977,10 +977,12 @@ static bool image_body(ImageCodec *codec)
     uint32_t type_count = u32(codec, TYPE_BUILTIN_COUNT);
     uint32_t flags = u32(codec, program->debug_info ? IMAGE_DEBUG : 0);
     bool version_3 = version == VERSION_3_IMAGE_VERSION;
+    uint32_t expected_natives = version_3 ? VERSION_3_NATIVE_COUNT : NATIVE_COUNT;
+    uint32_t expected_opcodes = version_3 ? VERSION_3_OPCODE_COUNT : OP_COUNT;
+    uint32_t expected_types = version_3 ? VERSION_3_BUILTIN_TYPE_COUNT : TYPE_BUILTIN_COUNT;
     if ((!version_3 && version != IMAGE_VERSION) ||
-        native_count != (version_3 ? VERSION_3_NATIVE_COUNT : NATIVE_COUNT) ||
-        opcode_count != (version_3 ? VERSION_3_OPCODE_COUNT : OP_COUNT) ||
-        type_count != (version_3 ? VERSION_3_BUILTIN_TYPE_COUNT : TYPE_BUILTIN_COUNT) || flags > IMAGE_DEBUG) {
+        native_count != expected_natives || opcode_count != expected_opcodes ||
+        type_count != expected_types || flags > IMAGE_DEBUG) {
         return fail(codec, "compiled image version or VM instruction set does not match this player");
     }
     codec->native_count = native_count;

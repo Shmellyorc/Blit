@@ -1519,9 +1519,11 @@ blit --root . examples/preloading.bl -- tests/fixtures/audio/bands.flac
 
 Use `resource.watch(asset, path)` during development from source. Pass an
 image or decoded sound and an existing loose file in the project. Blit checks
-up to 64 watches on unscaled quarter-second intervals and decodes changes
-using the preload worker. It publishes a successful replacement at the next
-safe frame boundary. Existing aliases see the replacement. Independent
+up to 64 watches on unscaled quarter-second intervals using file size and
+timestamps. A same-size edit must change a timestamp reported by the file
+system. Blit decodes detected changes using the preload worker and publishes
+a successful replacement at the next safe frame boundary. Existing aliases
+see the replacement. Independent
 image copies and slices, other sound handles and active voices retain their
 backing data. Streamed sounds use their existing streaming lifecycle.
 

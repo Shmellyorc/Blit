@@ -193,9 +193,10 @@ const char *geometry_test(NativeId operation, Heap *heap, const Value *a, bool *
     case NATIVE_GEOMETRY_CIRCLE_CIRCLE: {
         double first, second;
         failure = radius_value(a[1], &first);
-        if (!failure) {
-            failure = radius_value(a[3], &second);
+        if (failure) {
+            return failure;
         }
+        failure = radius_value(a[3], &second);
         if (!failure) {
             *result = within_combined_radii(a[0].as.vec2, a[2].as.vec2, first, second);
         }
@@ -219,9 +220,10 @@ const char *geometry_test(NativeId operation, Heap *heap, const Value *a, bool *
     case NATIVE_GEOMETRY_POLYGON_POLYGON: {
         size_t left, right;
         failure = polygon_size(heap, a[0], &left);
-        if (!failure) {
-            failure = polygon_size(heap, a[1], &right);
+        if (failure) {
+            return failure;
         }
+        failure = polygon_size(heap, a[1], &right);
         if (!failure) {
             *result = polygons_intersect(heap, a[0], left, a[1], right);
         }

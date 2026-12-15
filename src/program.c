@@ -410,7 +410,9 @@ bool program_stage_scene(Program *stage, const Program *base, const Types *live_
         .borrowed_types = live_types->count, .borrowed_root = true,
         .debug_info = base->debug_info,
     };
-    memcpy(stage->lifecycle, base->lifecycle, sizeof stage->lifecycle);
+    for (size_t i = 0; i < LIFECYCLE_COUNT; ++i) {
+        stage->lifecycle[i] = base->lifecycle[i];
+    }
     if (!COPY_INDICES(order) || !COPY_INDICES(functions) || !COPY_INDICES(globals) ||
         !COPY_INDICES(constants) || !COPY_INDICES(warnings) || !types_clone(&stage->types, live_types)) {
         free(resolved);

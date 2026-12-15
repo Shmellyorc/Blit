@@ -178,7 +178,9 @@ bool program_link_pack(Program *stage, const Program *base, const Types *live, P
         .borrowed_modules = base->modules, .borrowed_order = base->order.count,
         .borrowed_functions = base->functions.count, .borrowed_types = live->count,
     };
-    memcpy(stage->lifecycle, base->lifecycle, sizeof stage->lifecycle);
+    for (size_t i = 0; i < LIFECYCLE_COUNT; ++i) {
+        stage->lifecycle[i] = base->lifecycle[i];
+    }
     if (!JOIN(stage, base, pack, order) || !JOIN(stage, base, pack, functions) ||
         !JOIN(stage, base, pack, globals) || !JOIN(stage, base, pack, constants) ||
         !join_table(&stage->types.data, &stage->types.count, &stage->types.capacity,

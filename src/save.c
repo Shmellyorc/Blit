@@ -193,7 +193,8 @@ static SavePacking integer_packing(int64_t minimum, int64_t maximum)
 static bool write_integer(SaveWriter *writer, int64_t value)
 {
     SavePacking packing = integer_packing(value, value);
-    unsigned tag = packing == SAVE_I64 ? ITEM_INT : (unsigned)(ITEM_INT_U8 + packing - SAVE_U8);
+    unsigned packing_offset = (unsigned)(packing - SAVE_U8);
+    unsigned tag = packing == SAVE_I64 ? ITEM_INT : ITEM_INT_U8 + packing_offset;
     return write_word(writer, 1, tag) && write_word(writer, packed_widths[packing], (uint64_t)value);
 }
 

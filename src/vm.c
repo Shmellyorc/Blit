@@ -1057,10 +1057,12 @@ static bool method_value(Vm *vm, const Frame *frame, Value value, Value index, V
         NativeId method = native_method(type, value_string_text(index));
         if (method != NATIVE_COUNT) {
             if (type == TYPE_VEC2) {
-                VectorMethod vector = (VectorMethod)(VECTOR_LENGTH_SQUARED + method - NATIVE_VEC2_LENGTH_SQUARED);
+                unsigned offset = (unsigned)(method - NATIVE_VEC2_LENGTH_SQUARED);
+                VectorMethod vector = (VectorMethod)(VECTOR_LENGTH_SQUARED + offset);
                 *result = (Value){VALUE_VECTOR_METHOD, {.vector_method = {value.as.vec2, vector}}};
             } else if (type == TYPE_RECT) {
-                ValueKind kind = (ValueKind)(VALUE_RECT_CENTER_METHOD + method - NATIVE_RECT_CENTER);
+                unsigned offset = (unsigned)(method - NATIVE_RECT_CENTER);
+                ValueKind kind = (ValueKind)(VALUE_RECT_CENTER_METHOD + offset);
                 *result = (Value){kind, {.rect = value.as.rect}};
             } else {
                 *result = (Value){VALUE_COLOR_METHOD, {.color_method = {value.as.color, method}}};
@@ -11175,7 +11177,8 @@ static bool native_game_method(Vm *vm, const Frame *frame, NativeId operation, c
         return runtime_error(vm, frame, "game value method requires a receiver");
     }
     if (operation >= NATIVE_VEC2_LENGTH_SQUARED && operation <= NATIVE_VEC2_REFLECT) {
-        VectorMethod method = (VectorMethod)(VECTOR_LENGTH_SQUARED + operation - NATIVE_VEC2_LENGTH_SQUARED);
+        unsigned offset = (unsigned)(operation - NATIVE_VEC2_LENGTH_SQUARED);
+        VectorMethod method = (VectorMethod)(VECTOR_LENGTH_SQUARED + offset);
         Value arguments[2] = {0};
         for (uint32_t i = 0; i < natives[operation].parameter_count; ++i) {
             arguments[i] = args[i].value;
@@ -11184,7 +11187,8 @@ static bool native_game_method(Vm *vm, const Frame *frame, NativeId operation, c
         return !failure || runtime_error(vm, frame, failure);
     }
     if (operation >= NATIVE_RECT_CENTER && operation <= NATIVE_RECT_GROW) {
-        ValueKind kind = (ValueKind)(VALUE_RECT_CENTER_METHOD + operation - NATIVE_RECT_CENTER);
+        unsigned offset = (unsigned)(operation - NATIVE_RECT_CENTER);
+        ValueKind kind = (ValueKind)(VALUE_RECT_CENTER_METHOD + offset);
         Value argument = operation == NATIVE_RECT_CENTER ? (Value){0} : args[0].value;
         const char *failure = rect_method(kind, receiver->as.rect, argument, result);
         return !failure || runtime_error(vm, frame, failure);
@@ -11973,7 +11977,8 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
                              execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver));
     }
     if (value.kind >= VALUE_RECT_CENTER_METHOD && value.kind <= VALUE_RECT_GROW_METHOD) {
-        NativeId native = (NativeId)(NATIVE_RECT_CENTER + value.kind - VALUE_RECT_CENTER_METHOD);
+        unsigned offset = (unsigned)(value.kind - VALUE_RECT_CENTER_METHOD);
+        NativeId native = (NativeId)(NATIVE_RECT_CENTER + offset);
         Value receiver = {VALUE_RECT, {.rect = value.as.rect}};
         return native_result(vm, native,
                              execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver));
@@ -11992,7 +11997,8 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
         static const ParameterInfo rotated = {.name = {"angle", 5}, .type = TYPE_NUMBER};
         BoundVectorMethod method = value.as.vector_method;
         if (method.method >= VECTOR_LENGTH_SQUARED) {
-            NativeId native = (NativeId)(NATIVE_VEC2_LENGTH_SQUARED + method.method - VECTOR_LENGTH_SQUARED);
+            unsigned offset = (unsigned)(method.method - VECTOR_LENGTH_SQUARED);
+            NativeId native = (NativeId)(NATIVE_VEC2_LENGTH_SQUARED + offset);
             Value receiver = value_vec2(method.vector.x, method.vector.y);
             return native_result(vm, native,
                                  execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver));
@@ -13311,7 +13317,9 @@ static bool scene_attach(Vm *vm, const Frame *frame, const Slot *args, const Sce
         return false;
     }
     scene->module = module;
-    memcpy(scene->callbacks, callbacks, sizeof callbacks);
+    for (size_t i = 0; i < SCENE_CALLBACK_COUNT; ++i) {
+        scene->callbacks[i] = callbacks[i];
+    }
     scene->id = ++vm->last_frame;
     scene->layer = args[1].bound ? args[1].value.as.integer : previous ? previous->layer : 0;
     scene->active = args[2].bound ? args[2].value.as.boolean : !previous || previous->active;
@@ -13850,12 +13858,14 @@ static bool native_steam(Vm *vm, const Frame *frame, NativeId op, const Slot *ar
         async = true;
         break;
     case NATIVE_STEAM_LOBBY_JOIN: case NATIVE_STEAM_LOBBY_LEAVE: case NATIVE_STEAM_LOBBY_MEMBERS:
-    case NATIVE_STEAM_LOBBY_GET: case NATIVE_STEAM_LOBBY_SET:
-        request.operation = (uint32_t)(BLIT_STEAM_LOBBY_JOIN + op - NATIVE_STEAM_LOBBY_JOIN);
+    case NATIVE_STEAM_LOBBY_GET: case NATIVE_STEAM_LOBBY_SET: {
+        uint32_t offset = (uint32_t)(op - NATIVE_STEAM_LOBBY_JOIN);
+        request.operation = BLIT_STEAM_LOBBY_JOIN + offset;
         async = op == NATIVE_STEAM_LOBBY_JOIN;
         steam_id = true;
         name_arg = op == NATIVE_STEAM_LOBBY_GET || op == NATIVE_STEAM_LOBBY_SET ? 1 : -1;
         break;
+    }
     case NATIVE_STEAM_PRESENCE:
         request.operation = BLIT_STEAM_PRESENCE;
         name_arg = 0;
@@ -14939,10 +14949,11 @@ static bool run_frames(Vm *vm)
 {
     const Module *entry = vm->program->entry;
     Frame caller = {.fn = vm->program->functions.data[entry->initializer]};
-    enum { FIXED_HZ = 60, MAX_FIXED_STEPS = 8 };
-    // Use FIXED_HZ units per nanosecond so each full step is exactly representable.
+    const double fixed_hz = 60.0;
+    const unsigned max_fixed_steps = 8;
+    // Use fixed_hz units per nanosecond so each full step is exactly representable.
     const long double step_units = 1e9L;
-    const double step_seconds = 1.0 / FIXED_HZ;
+    const double step_seconds = 1.0 / fixed_hz;
     long double accumulator = 0.0L;
     uint64_t now;
     vm->automatic_frames = true;
@@ -14988,7 +14999,7 @@ static bool run_frames(Vm *vm)
         if (!scheduler_step(vm, vm->foreground, now, vm->foreground, caller)) {
             return false;
         }
-        accumulator = fminl(accumulator + vm->game_clock.delta * FIXED_HZ, step_units * MAX_FIXED_STEPS);
+        accumulator = fminl(accumulator + vm->game_clock.delta * fixed_hz, step_units * max_fixed_steps);
         CpuMark fixed = {0};
         if (frame_running(vm) && accumulator >= step_units) {
             fixed = begin_measurement(&vm->stats);
