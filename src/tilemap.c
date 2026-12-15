@@ -305,6 +305,16 @@ size_t tilemap_layer_count(const Tilemap *map)
     return map->layer_count;
 }
 
+int64_t tilemap_layer_index(const Tilemap *map, Text name)
+{
+    for (size_t i = 0; i < map->layer_count; ++i) {
+        if (text_equal(map->layers[i].info.name, name)) {
+            return (int64_t)i;
+        }
+    }
+    return -1;
+}
+
 size_t tilemap_tile_count(const Tilemap *map)
 {
     return map->tile_count;

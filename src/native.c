@@ -890,8 +890,11 @@ static const ParameterInfo tilemap_add_layer_parameters[] = {
     GAME_PARAMETER("offset", TYPE_VEC2), GAME_PARAMETER("visible", TYPE_BOOL),
 };
 static const ParameterInfo tilemap_layer_parameters[] = {
-    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("layer", TYPE_INT),
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("layer", TYPE_ANY),
     GAME_PARAMETER("visible", TYPE_BOOL), GAME_PARAMETER("opacity", TYPE_FLOAT), GAME_PARAMETER("offset", TYPE_VEC2),
+};
+static const ParameterInfo tilemap_layer_index_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("name", TYPE_STRING),
 };
 static const ParameterInfo tilemap_tileset_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("sheet", TYPE_IMAGE),
@@ -900,25 +903,25 @@ static const ParameterInfo tilemap_tileset_parameters[] = {
 };
 static const ParameterInfo tilemap_set_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("x", TYPE_INT), GAME_PARAMETER("y", TYPE_INT),
-    GAME_PARAMETER("tile", TYPE_INT), GAME_PARAMETER("layer", TYPE_INT), GAME_PARAMETER("flip_x", TYPE_BOOL),
+    GAME_PARAMETER("tile", TYPE_INT), GAME_PARAMETER("layer", TYPE_ANY), GAME_PARAMETER("flip_x", TYPE_BOOL),
     GAME_PARAMETER("flip_y", TYPE_BOOL), GAME_PARAMETER("rotation", TYPE_INT),
 };
 static const ParameterInfo tilemap_get_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("x", TYPE_INT), GAME_PARAMETER("y", TYPE_INT),
-    GAME_PARAMETER("layer", TYPE_INT),
+    GAME_PARAMETER("layer", TYPE_ANY),
 };
 static const ParameterInfo tilemap_to_world_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("tile", TYPE_VEC2), GAME_PARAMETER("center", TYPE_BOOL),
 };
 static const ParameterInfo tilemap_hit_parameters[] = {
-    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("world", TYPE_VEC2), GAME_PARAMETER("layer", TYPE_INT),
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("world", TYPE_VEC2), GAME_PARAMETER("layer", TYPE_ANY),
 };
 static const ParameterInfo tilemap_pick_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("screen", TYPE_VEC2), GAME_PARAMETER("position", TYPE_VEC2),
-    GAME_PARAMETER("camera", TYPE_ANY), GAME_PARAMETER("layer", TYPE_INT),
+    GAME_PARAMETER("camera", TYPE_ANY), GAME_PARAMETER("layer", TYPE_ANY),
 };
 static const ParameterInfo tilemap_draw_parameters[] = {
-    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("layer", TYPE_INT),
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("layer", TYPE_ANY),
 };
 static const ParameterInfo tilemap_animate_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("tile", TYPE_INT), GAME_PARAMETER("frames", TYPE_ARRAY),
@@ -931,11 +934,11 @@ static const ParameterInfo tilemap_collision_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("tile", TYPE_INT), GAME_PARAMETER("bounds", TYPE_ANY),
 };
 static const ParameterInfo tilemap_properties_parameters[] = {
-    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("tile", TYPE_INT), GAME_PARAMETER("layer", TYPE_INT),
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("tile", TYPE_INT), GAME_PARAMETER("layer", TYPE_ANY),
 };
 static const ParameterInfo tilemap_set_properties_parameters[] = {
     GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("properties", TYPE_DICT),
-    GAME_PARAMETER("tile", TYPE_INT), GAME_PARAMETER("layer", TYPE_INT),
+    GAME_PARAMETER("tile", TYPE_INT), GAME_PARAMETER("layer", TYPE_ANY),
 };
 static const ParameterInfo tilemap_load_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("format", TYPE_TILEMAP_FORMAT), GAME_PARAMETER("level", TYPE_STRING),
@@ -1707,6 +1710,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_WORLD_POSITION] = {TEXT("world_position"), tilemap_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_TILEMAP_BACKGROUND_COLOR] = {TEXT("background_color"), tilemap_parameters, 1, 1, TYPE_ANY},
     [NATIVE_TILEMAP_BACKGROUND_IMAGE] = {TEXT("background_image"), tilemap_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_TILEMAP_LAYER_INDEX] = {TEXT("layer_index"), tilemap_layer_index_parameters, 2, 2, TYPE_ANY},
     [NATIVE_PATHFINDING_GRID] = {TEXT("grid"), path_grid_create_parameters, 2, 4, TYPE_PATH_GRID},
     [NATIVE_PATHFINDING_SIZE] = {TEXT("size"), path_grid_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_PATHFINDING_CONTAINS] = {TEXT("contains"), path_grid_cell_parameters, 2, 2, TYPE_BOOL},
@@ -1899,7 +1903,7 @@ static const NativeLibrary libraries[] = {
     {TEXT("input"), NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_TOUCH_CHANGES},
     {TEXT("animation"), NATIVE_ANIMATION_CREATE, NATIVE_ANIMATION_FINISHED},
     {TEXT("tween"), NATIVE_TWEEN_PROPERTY, NATIVE_TWEEN_FINISHED},
-    {TEXT("tilemap"), NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_BACKGROUND_IMAGE},
+    {TEXT("tilemap"), NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_LAYER_INDEX},
     {TEXT("pathfinding"), NATIVE_PATHFINDING_GRID, NATIVE_PATHFINDING_COST},
     {TEXT("particles"), NATIVE_PARTICLES_CREATE, NATIVE_PARTICLES_TRAIL},
     {TEXT("ui"), NATIVE_UI_PANEL, NATIVE_UI_ACTIVATE},

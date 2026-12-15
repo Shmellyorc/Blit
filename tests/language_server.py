@@ -635,6 +635,14 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 3, "tilemap.layer_kind.", True))
     assert {item["label"] for item in choices} == {"TILES", "AUTO_TILES", "INT_GRID", "ENTITIES", "IMAGE", "GROUP"}, choices
 
+    named_layers = (
+        'import tilemap\nmap := tilemap.load("demo.ldtk")\n'
+        'layer := tilemap.layer_index(map, name = "Terrain")\ncell := tilemap.get(map, 0, 0, layer = "Terrain")\n'
+    )
+    assert replace(named_layers, version + 77) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, named_layers, 2, "name ="))
+    assert "name : string" in hints["signatures"][0]["label"], hints
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

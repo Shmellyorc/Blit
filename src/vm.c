@@ -5641,6 +5641,23 @@ static bool tilemap_failure(Vm *vm, const Frame *frame, NativeId operation, cons
                                natives[operation].name.data, failure);
 }
 
+static bool tilemap_resolve_layer(Vm *vm, const Frame *frame, NativeId operation, const Tilemap *map,
+                                  const Slot *argument, int64_t fallback, int64_t *index)
+{
+    if (!argument->bound) {
+        *index = fallback;
+        return true;
+    }
+    if (value_as_integer(argument->value, index)) {
+        return true;
+    }
+    if (value_type(argument->value) == TYPE_STRING) {
+        *index = tilemap_layer_index(map, value_string_text(argument->value));
+        return tilemap_failure(vm, frame, operation, *index >= 0 ? NULL : "tilemap layer name was not found");
+    }
+    return tilemap_failure(vm, frame, operation, "layer must be an integer index or a string name");
+}
+
 static bool own_tilemap(Vm *vm, const Frame *frame, Tilemap *map, Value *result)
 {
     Span span = active_span(frame);
@@ -5737,7 +5754,9 @@ static bool native_tilemap_layer(Vm *vm, const Frame *frame, NativeId operation,
         }
         return tilemap_failure(vm, frame, operation, failure);
     }
-    index = args[1].value.as.integer;
+    if (!tilemap_resolve_layer(vm, frame, operation, map, args + 1, 0, &index)) {
+        return false;
+    }
     failure = tilemap_get_layer(map, index, &info);
     if (failure) {
         return tilemap_failure(vm, frame, operation, failure);
@@ -5786,6 +5805,15 @@ static bool native_tilemap_cells(Vm *vm, const Frame *frame, NativeId operation,
                                  const Slot *args, Value *result)
 {
     int64_t x = args[1].value.as.integer, y = args[2].value.as.integer;
+    if (operation == NATIVE_TILEMAP_IN_BOUNDS) {
+        *result = value_bool(tilemap_in_bounds(map, x, y));
+        return true;
+    }
+    int64_t layer;
+    const Slot *selector = args + (operation == NATIVE_TILEMAP_SET ? 4 : 3);
+    if (!tilemap_resolve_layer(vm, frame, operation, map, selector, 0, &layer)) {
+        return false;
+    }
     uint32_t cell;
     if (operation == NATIVE_TILEMAP_SET) {
         bool flip_x = args[5].bound && args[5].value.as.boolean;
@@ -5794,13 +5822,9 @@ static bool native_tilemap_cells(Vm *vm, const Frame *frame, NativeId operation,
                                args[7].bound ? args[7].value.as.integer : 0, &cell)) {
             return tilemap_failure(vm, frame, operation, "expected a tile ID and a rotation in multiples of 90 degrees");
         }
-        return tilemap_failure(vm, frame, operation, tilemap_set_cell(map, args[4].bound ? args[4].value.as.integer : 0, x, y, cell));
+        return tilemap_failure(vm, frame, operation, tilemap_set_cell(map, layer, x, y, cell));
     }
-    if (operation == NATIVE_TILEMAP_IN_BOUNDS) {
-        *result = value_bool(tilemap_in_bounds(map, x, y));
-        return true;
-    }
-    const char *failure = tilemap_get_cell(map, args[3].bound ? args[3].value.as.integer : 0, x, y, &cell);
+    const char *failure = tilemap_get_cell(map, layer, x, y, &cell);
     if (failure) {
         return tilemap_failure(vm, frame, operation, failure);
     }
@@ -5845,7 +5869,11 @@ static bool native_tilemap_point(Vm *vm, const Frame *frame, NativeId operation,
         }
         if (args[4].bound) {
             TileLayerInfo info;
-            const char *failure = tilemap_get_layer(map, args[4].value.as.integer, &info);
+            int64_t layer;
+            if (!tilemap_resolve_layer(vm, frame, operation, map, args + 4, 0, &layer)) {
+                return false;
+            }
+            const char *failure = tilemap_get_layer(map, layer, &info);
             if (failure) {
                 return tilemap_failure(vm, frame, operation, failure);
             }
@@ -5937,11 +5965,15 @@ static bool native_tilemap_collision(Vm *vm, const Frame *frame, NativeId operat
         return tilemap_failure(vm, frame, operation, failure);
     }
     bool hit;
+    int64_t layer;
+    const Slot *selector = args + (operation == NATIVE_TILEMAP_SOLID ? 3 : 2);
+    if (!tilemap_resolve_layer(vm, frame, operation, map, selector, -1, &layer)) {
+        return false;
+    }
     if (operation == NATIVE_TILEMAP_SOLID) {
-        failure = tilemap_solid(map, args[3].bound ? args[3].value.as.integer : -1,
-                                args[1].value.as.integer, args[2].value.as.integer, &hit);
+        failure = tilemap_solid(map, layer, args[1].value.as.integer, args[2].value.as.integer, &hit);
     } else {
-        failure = tilemap_hit(map, args[2].bound ? args[2].value.as.integer : -1, args[1].value.as.vec2, &hit);
+        failure = tilemap_hit(map, layer, args[1].value.as.vec2, &hit);
     }
     if (!failure) {
         *result = value_bool(hit);
@@ -5954,7 +5986,10 @@ static bool native_tilemap_properties(Vm *vm, const Frame *frame, NativeId opera
 {
     size_t index = operation == NATIVE_TILEMAP_PROPERTIES ? 1 : 2;
     int64_t tile = args[index].bound ? args[index].value.as.integer : 0;
-    int64_t layer = args[index + 1].bound ? args[index + 1].value.as.integer : -1;
+    int64_t layer;
+    if (!tilemap_resolve_layer(vm, frame, operation, map, args + index + 1, -1, &layer)) {
+        return false;
+    }
     const char *failure;
     if (operation == NATIVE_TILEMAP_SET_PROPERTIES) {
         Value encoded;
@@ -5977,7 +6012,9 @@ static bool native_tilemap_properties(Vm *vm, const Frame *frame, NativeId opera
 
 static bool native_tilemap_draw(Vm *vm, const Frame *frame, Tilemap *map, const Slot *args)
 {
-    if (!apply_draw_camera(vm, frame)) {
+    int64_t layer;
+    if (!tilemap_resolve_layer(vm, frame, NATIVE_TILEMAP_DRAW, map, args + 2, -1, &layer) ||
+        !apply_draw_camera(vm, frame)) {
         return false;
     }
     const Camera *camera = heap_camera(&vm->heap, vm->active_camera);
@@ -5992,7 +6029,7 @@ static bool native_tilemap_draw(Vm *vm, const Frame *frame, Tilemap *map, const 
     }
     Vec2 position = args[1].bound ? args[1].value.as.vec2 : (Vec2){0, 0};
     const char *failure = tilemap_draw(map, vm->graphics, camera ? &transform : NULL, position,
-        args[2].bound ? args[2].value.as.integer : -1,
+        layer,
         game_clock_elapsed(&vm->game_clock, true), game_clock_elapsed(&vm->game_clock, false));
     return tilemap_failure(vm, frame, NATIVE_TILEMAP_DRAW, failure);
 }
@@ -6149,6 +6186,11 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
     }
     switch (operation) {
     case NATIVE_TILEMAP_INFO: return native_tilemap_info(vm, frame, map, result);
+    case NATIVE_TILEMAP_LAYER_INDEX: {
+        int64_t index = tilemap_layer_index(map, value_string_text(args[1].value));
+        *result = index >= 0 ? value_integer(index) : (Value){.kind = VALUE_NIL};
+        return true;
+    }
     case NATIVE_TILEMAP_SIZE: case NATIVE_TILEMAP_TILE_SIZE: case NATIVE_TILEMAP_PIXEL_SIZE: {
         Vec2 size = operation == NATIVE_TILEMAP_SIZE ? tilemap_size(map) :
                     operation == NATIVE_TILEMAP_TILE_SIZE ? tilemap_tile_size(map) : tilemap_pixel_size(map);
@@ -6193,8 +6235,12 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
     case NATIVE_TILEMAP_PROPERTIES: case NATIVE_TILEMAP_SET_PROPERTIES:
         return native_tilemap_properties(vm, frame, operation, map, args, result);
     case NATIVE_TILEMAP_OBJECTS: {
+        int64_t layer;
+        if (!tilemap_resolve_layer(vm, frame, operation, map, args + 1, 0, &layer)) {
+            return false;
+        }
         Text source;
-        const char *failure = tilemap_layer_data(map, args[1].value.as.integer, &source);
+        const char *failure = tilemap_layer_data(map, layer, &source);
         if (!failure) {
             AllocationSite site = {&frame->fn->module->source, active_span(frame)};
             size_t offset;
@@ -8713,7 +8759,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
         return native_tween(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_BACKGROUND_IMAGE) {
+    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_LAYER_INDEX) {
         return native_tilemap(vm, frame, id, args, result);
     }
     if (id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_COST) {

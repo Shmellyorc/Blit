@@ -106,6 +106,7 @@ const TileTilesetInfo *tilemap_tilesets(const Tilemap *map, size_t *count);
 const char *tilemap_record_tileset(Tilemap *map, TileTilesetInfo tileset);
 bool tilemap_in_bounds(const Tilemap *map, int64_t x, int64_t y);
 size_t tilemap_layer_count(const Tilemap *map);
+int64_t tilemap_layer_index(const Tilemap *map, Text name);
 size_t tilemap_tile_count(const Tilemap *map);
 void tilemap_set_origin(Tilemap *map, Vec2 origin);
 void tilemap_set_orthogonal_order(Tilemap *map, bool leftward, bool upward);

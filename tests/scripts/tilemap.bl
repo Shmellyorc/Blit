@@ -12,6 +12,10 @@ free(sheet)
 
 layer := tilemap.add_layer(map, "Obstacles", opacity = 0.5, offset = vec2(8, 2))
 assert(layer == 1 and tilemap.layer_count(map) == 2)
+duplicate := tilemap.add_layer(map, "Obstacles")
+accented := tilemap.add_layer(map, "Forêt")
+assert(tilemap.layer_index(map, "Ground") == 0 and tilemap.layer_index(map, "Obstacles") == layer)
+assert(tilemap.layer_index(map, "Forêt") == accented and tilemap.layer_index(map, "obstacles") == nil)
 for x in -33..34 then
     tilemap.set(map, x, -x, 1, layer)
 end
@@ -21,25 +25,27 @@ for x in -33..34 then
 end
 tilemap.set(map, -33, 33, 0, layer)
 assert(tilemap.get(map, -33, 33, layer) == 0)
-tilemap.set(map, -33, 33, 4, layer, rotation = -90)
-cell := tilemap.cell(map, -33, 33, layer)
+tilemap.set(map, -33, 33, 4, "Obstacles", rotation = -90)
+assert(tilemap.get(map, -33, 33, "Obstacles") == 4 and tilemap.get(map, -33, 33, 1.0) == 4)
+assert(tilemap.get(map, -33, 33, duplicate) == 0)
+cell := tilemap.cell(map, -33, 33, "Obstacles")
 assert(cell.tile == 4 and cell.diagonal and not cell.flip_x and cell.flip_y)
 free(cell)
 assert(tilemap.in_bounds(map, -1048576, 1048575))
 assert(not tilemap.in_bounds(map, 1048576, 0))
 assert(tilemap.tile_to_world(map, vec2(3, -1), center = true) == vec2(32, 12))
 assert(tilemap.world_to_tile(map, vec2(32, 12)) == vec2(3, -1))
-assert(tilemap.pick(map, vec2(50, 24), vec2(10, 10), layer = layer) == vec2(3, -1))
+assert(tilemap.pick(map, vec2(50, 24), vec2(10, 10), layer = "Obstacles") == vec2(3, -1))
 
 props := {terrain := "stone", cost := 5}
 tilemap.set_properties(map, props, tile = 4)
 props.cost = 7
-tilemap.set_properties(map, props, layer = layer)
+tilemap.set_properties(map, props, layer = "Obstacles")
 props.cost = 11
 tilemap.set_properties(map, props)
 free(props)
 tile_meta := tilemap.properties(map, tile = 4)
-layer_meta := tilemap.properties(map, layer = layer)
+layer_meta := tilemap.properties(map, layer = "Obstacles")
 map_meta := tilemap.properties(map)
 assert(tile_meta.cost == 5 and tile_meta.terrain == "stone")
 assert(layer_meta.cost == 7 and map_meta.cost == 11)
@@ -50,18 +56,33 @@ empty := tilemap.properties(map, tile = 3)
 assert(count(empty) == 0)
 free(empty)
 
-tilemap.set_layer(map, layer, visible = false, opacity = 0.75)
-description := tilemap.layer_info(map, layer)
+tilemap.set_layer(map, "Obstacles", visible = false, opacity = 0.75)
+description := tilemap.layer_info(map, "Obstacles")
 assert(description.name == "Obstacles" and description.opacity == 0.75)
 assert(not description.visible and description.offset == vec2(8, 2))
 tilemap.set_collision(map, 1)
 tilemap.set(map, 1, 1, 1, layer)
 assert(tilemap.solid(map, 1, 1))
+assert(tilemap.solid(map, 1, 1, "Obstacles") and not tilemap.solid(map, 1, 1, "Ground"))
 assert(not tilemap.solid(map, 1, 1, 0))
 assert(tilemap.hit(map, vec2(8, 14)))
+assert(tilemap.hit(map, vec2(8, 14), "Obstacles") and not tilemap.hit(map, vec2(8, 14), "Ground"))
 assert(not tilemap.hit(map, vec2(8, 14), 0))
 tilemap.set_collision(map, 1, nil)
 assert(not tilemap.solid(map, 1, 1))
+try
+    tilemap.set(map, -33, 33, 0, "Missing")
+    assert(false)
+catch message
+    assert(message == "tilemap.set: tilemap layer name was not found")
+end
+try
+    tilemap.get(map, -33, 33, 1.5)
+    assert(false)
+catch message
+    assert(message == "tilemap.get: layer must be an integer index or a string name")
+end
+assert(tilemap.get(map, -33, 33, "Obstacles") == 4)
 frames := [1, 4]
 durations := [0.25, 0.75]
 tilemap.animate(map, 1, frames, durations)

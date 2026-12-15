@@ -806,6 +806,7 @@ rows top to bottom. Isometric layers draw back to front by increasing
 | `tilemap.pixel_size(map)`, `tilemap.world_position(map)` | Query the level's pixel size and its authored placement in the world. |
 | `tilemap.add_layer(map, name, opacity = 1, offset = vec2(0, 0), visible = true) -> int` | Returns a zero-based layer index. `offset` is in world pixels. |
 | `tilemap.layer_count(map)`, `tilemap.layer_info(map, layer)` | Query the count or get an owned layer dictionary with its index, name, kind, offset, opacity, visibility and available editor metadata. |
+| `tilemap.layer_index(map, name)` | Return the zero-based index for an exact, case-sensitive layer name, or nil for a missing name. If names repeat, the first layer in draw order matches. |
 | `tilemap.set_layer(map, layer, visible, opacity, offset)` | Changes only supplied options. |
 | `tilemap.add_tileset(map, sheet, tile_width, tile_height, margin = 0, spacing = 0, offset = vec2(0, 0)) -> int` | Returns the first new tile ID. Omitted tile dimensions take the map's cell size. Complete sheet cells are assigned consecutively in row-major order. The map keeps the original sheet pixels after edits to or release of the source image. |
 | `tilemap.set(map, x, y, tile, layer = 0, flip_x = false, flip_y = false, rotation = 0)` | Sets a cell. Tile zero erases it. Rotation is clockwise in multiples of 90 degrees, applied after flips. |
@@ -826,6 +827,13 @@ edits, missing layers, invalid tile IDs, and invalid shapes raise errors.
 Outside cells are empty for collision queries. A returned pick may be
 outside the map. Free the map and any owned dictionaries with `free`.
 Deep copies of owners containing a map are unsupported.
+
+Functions with a `layer` argument accept a name or a zero-based index.
+For example, `tilemap.get(map, 4, 2, layer = "Terrain")` reads a named layer.
+A missing name raises an error when used in an operation. Resolve a name
+once with `tilemap.layer_index` and reuse the index for repeated cell
+queries. Drawing, collision and properties keep their numeric `-1`
+conventions as listed above.
 
 ### Map imports
 
