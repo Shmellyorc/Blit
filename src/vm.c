@@ -5670,8 +5670,60 @@ static bool native_tilemap_create(Vm *vm, const Frame *frame, const Slot *args, 
     return own_tilemap(vm, frame, map, result);
 }
 
+typedef struct {
+    const char *name;
+    Value value;
+} TilemapField;
+
+static Value tilemap_text(Text text)
+{
+    return text.length ? value_string(text) : (Value){.kind = VALUE_NIL};
+}
+
+static bool tilemap_record(Vm *vm, const Frame *frame, const TilemapField *fields, size_t count, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_dict(&vm->heap, TYPE_STRING, TYPE_ANY, false, frame->id, site, result);
+    if (status != HEAP_OK) {
+        return check_heap(vm, frame, span, status);
+    }
+    status = heap_dict_reserve(&vm->heap, *result, count);
+    for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+        Value value = fields[i].value;
+        if (value.kind == VALUE_STRING && !owned_string(vm, frame, value_string_text(value), &value)) {
+            heap_free(&vm->heap, *result);
+            return false;
+        }
+        Value name = value_string(text_from_cstr(fields[i].name));
+        status = heap_dict_insert(&vm->heap, *result, name, value, TYPE_INFER, false);
+        value_release(value);
+    }
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, *result);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool tilemap_layer_record(Vm *vm, const Frame *frame, const Tilemap *map, int64_t index,
+                                TileLayerInfo info, Value *result)
+{
+    const TileLayerSource *source = tilemap_layer_source(map, index);
+    Value nil = {.kind = VALUE_NIL};
+    const TilemapField fields[] = {
+        {"name", tilemap_text(info.name)}, {"index", value_integer(index)},
+        {"offset", value_vec2(info.offset.x, info.offset.y)}, {"opacity", {VALUE_FLOAT, {.decimal = info.opacity}}},
+        {"visible", value_bool(info.visible)}, {"kind", {VALUE_ENUM, {.enumeration = {TYPE_TILEMAP_LAYER_KIND, source->kind}}}},
+        {"id", source->id ? value_integer(source->id) : nil}, {"iid", tilemap_text(source->iid)},
+        {"definition_uid", source->definition_uid >= 0 ? value_integer(source->definition_uid) : nil},
+        {"size", value_vec2(source->size.x, source->size.y)}, {"cell_size", value_vec2(source->cell_size.x, source->cell_size.y)},
+        {"image_path", tilemap_text(source->image_path)},
+    };
+    return tilemap_record(vm, frame, fields, sizeof fields / sizeof *fields, result);
+}
+
 static bool native_tilemap_layer(Vm *vm, const Frame *frame, NativeId operation, Tilemap *map,
-                                 const Slot *args, Value *result)
+                                const Slot *args, Value *result)
 {
     const char *failure;
     int64_t index;
@@ -5702,16 +5754,7 @@ static bool native_tilemap_layer(Vm *vm, const Frame *frame, NativeId operation,
         }
         return tilemap_failure(vm, frame, operation, tilemap_set_layer(map, index, info));
     }
-    Value name;
-    if (!owned_string(vm, frame, info.name, &name)) {
-        return false;
-    }
-    const char *fields[] = {"name", "offset", "opacity", "visible"};
-    const Value values[] = {name, value_vec2(info.offset.x, info.offset.y),
-        (Value){VALUE_FLOAT, {.decimal = info.opacity}}, value_bool(info.visible)};
-    bool ok = named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, result);
-    value_release(name);
-    return ok;
+    return tilemap_layer_record(vm, frame, map, index, info, result);
 }
 
 static bool native_tilemap_tileset(Vm *vm, const Frame *frame, Tilemap *map, const Slot *args, Value *result)
@@ -5954,6 +5997,137 @@ static bool native_tilemap_draw(Vm *vm, const Frame *frame, Tilemap *map, const 
     return tilemap_failure(vm, frame, NATIVE_TILEMAP_DRAW, failure);
 }
 
+typedef enum { TILEMAP_LIST_LAYERS, TILEMAP_LIST_TILESETS, TILEMAP_LIST_NEIGHBORS } TilemapInfoList;
+
+static bool tilemap_tileset_record(Vm *vm, const Frame *frame, const TileTilesetInfo *info, Value *result)
+{
+    Value nil = {.kind = VALUE_NIL};
+    const TilesetLayout *layout = &info->layout;
+    const TilemapField fields[] = {
+        {"name", tilemap_text(info->name)}, {"source_path", tilemap_text(info->source_path)},
+        {"image_path", tilemap_text(info->image_path)},
+        {"image_size", info->image_path.length ? value_vec2(info->image_size.x, info->image_size.y) : nil},
+        {"tile_size", value_vec2(layout->width, layout->height)}, {"offset", value_vec2(layout->offset.x, layout->offset.y)},
+        {"margin", value_integer(layout->margin)}, {"spacing", value_integer(layout->spacing)},
+        {"uid", info->uid >= 0 ? value_integer(info->uid) : nil},
+        {"first_gid", info->first_gid ? value_integer(info->first_gid) : nil},
+        {"first_tile", info->first_tile ? value_integer(info->first_tile) : nil},
+        {"tile_count", value_integer((int64_t)info->count)},
+    };
+    return tilemap_record(vm, frame, fields, sizeof fields / sizeof *fields, result);
+}
+
+static bool tilemap_info_list(Vm *vm, const Frame *frame, const Tilemap *map, TilemapInfoList list, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    size_t count;
+    const TileTilesetInfo *tilesets = NULL;
+    const TileNeighbor *neighbors = NULL;
+    switch (list) {
+    case TILEMAP_LIST_LAYERS: count = tilemap_layer_count(map); break;
+    case TILEMAP_LIST_TILESETS: tilesets = tilemap_tilesets(map, &count); break;
+    case TILEMAP_LIST_NEIGHBORS: neighbors = tilemap_neighbors(map, &count); break;
+    default: return runtime_error(vm, frame, "invalid tilemap metadata list");
+    }
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_DICT, 0, frame->id, site, result);
+    if (status != HEAP_OK) {
+        return check_heap(vm, frame, span, status);
+    }
+    status = heap_array_reserve(&vm->heap, *result, count);
+    for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+        Value item;
+        bool ok;
+        if (list == TILEMAP_LIST_LAYERS) {
+            TileLayerInfo info;
+            const char *failure = tilemap_get_layer(map, (int64_t)i, &info);
+            ok = tilemap_failure(vm, frame, NATIVE_TILEMAP_INFO, failure) &&
+                tilemap_layer_record(vm, frame, map, (int64_t)i, info, &item);
+        } else if (list == TILEMAP_LIST_TILESETS) {
+            ok = tilemap_tileset_record(vm, frame, tilesets + i, &item);
+        } else {
+            TileNeighbor neighbor = neighbors[i];
+            const TilemapField fields[] = {
+                {"iid", tilemap_text(neighbor.iid)}, {"direction", tilemap_text(neighbor.direction)},
+                {"uid", neighbor.uid >= 0 ? value_integer(neighbor.uid) : (Value){.kind = VALUE_NIL}},
+            };
+            ok = tilemap_record(vm, frame, fields, sizeof fields / sizeof *fields, &item);
+        }
+        if (!ok) {
+            heap_free(&vm->heap, *result);
+            return false;
+        }
+        status = heap_array_add(&vm->heap, *result, item, true);
+        if (status != HEAP_OK) {
+            heap_free(&vm->heap, item);
+        }
+    }
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, *result);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool tilemap_attach_info(Vm *vm, const Frame *frame, Value record, const char *field, Value value)
+{
+    HeapStatus status = heap_dict_insert(&vm->heap, record, value_string(text_from_cstr(field)), value, TYPE_INFER, true);
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, value);
+    }
+    return check_heap(vm, frame, active_span(frame), status);
+}
+
+static bool native_tilemap_info(Vm *vm, const Frame *frame, const Tilemap *map, Value *result)
+{
+    const TileLevelInfo *level = tilemap_level_info(map);
+    Vec2 size = tilemap_size(map), grid = tilemap_tile_size(map), pixels = tilemap_pixel_size(map);
+    Value nil = {.kind = VALUE_NIL};
+    const TilemapField fields[] = {
+        {"identifier", tilemap_text(level->identifier)}, {"iid", tilemap_text(level->iid)}, {"name", tilemap_text(level->name)},
+        {"uid", level->uid >= 0 ? value_integer(level->uid) : nil},
+        {"size", value_vec2(size.x, size.y)}, {"cell_size", value_vec2(grid.x, grid.y)},
+        {"pixel_size", value_vec2(pixels.x, pixels.y)},
+        {"world_position", value_vec2(level->world_position.x, level->world_position.y)},
+        {"world_depth", value_integer(level->world_depth)},
+        {"projection", {VALUE_ENUM, {.enumeration = {TYPE_TILEMAP_PROJECTION, tilemap_projection(map)}}}},
+        {"external_path", tilemap_text(level->external_path)}, {"background_path", tilemap_text(level->background_path)},
+        {"background_mode", tilemap_text(level->background_mode)},
+        {"background_color", level->has_background_color ? (Value){VALUE_COLOR, {.color = level->background_color}} : nil},
+        {"background_position", level->background_image ?
+            value_vec2(level->background_position.x, level->background_position.y) : nil},
+        {"background_scale", level->background_image ? value_vec2(level->background_scale.x, level->background_scale.y) : nil},
+        {"background_crop", level->background_image ? (Value){VALUE_RECT, {.rect = level->background_crop}} : nil},
+    };
+    if (!tilemap_record(vm, frame, fields, sizeof fields / sizeof *fields, result)) {
+        return false;
+    }
+    static const char *const names[] = {
+        [TILEMAP_LIST_LAYERS] = "layers", [TILEMAP_LIST_TILESETS] = "tilesets", [TILEMAP_LIST_NEIGHBORS] = "neighbors",
+    };
+    for (size_t i = 0; i < sizeof names / sizeof *names; ++i) {
+        Value collection;
+        if (!tilemap_info_list(vm, frame, map, (TilemapInfoList)i, &collection) ||
+            !tilemap_attach_info(vm, frame, *result, names[i], collection)) {
+            heap_free(&vm->heap, *result);
+            return false;
+        }
+    }
+    Text properties;
+    Value custom;
+    const char *failure = tilemap_properties(map, -1, 0, &properties);
+    if (!failure) {
+        size_t offset;
+        AllocationSite site = {&frame->fn->module->source, active_span(frame)};
+        failure = json_parse(&vm->heap, properties, frame->id, site, &custom, &offset);
+    }
+    if (!tilemap_failure(vm, frame, NATIVE_TILEMAP_INFO, failure) ||
+        !tilemap_attach_info(vm, frame, *result, "fields", custom)) {
+        heap_free(&vm->heap, *result);
+        return false;
+    }
+    return true;
+}
+
 static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     if (operation == NATIVE_TILEMAP_CREATE) {
@@ -5974,10 +6148,32 @@ static bool native_tilemap(Vm *vm, const Frame *frame, NativeId operation, const
         return false;
     }
     switch (operation) {
-    case NATIVE_TILEMAP_SIZE: case NATIVE_TILEMAP_TILE_SIZE: {
-        Vec2 size = operation == NATIVE_TILEMAP_SIZE ? tilemap_size(map) : tilemap_tile_size(map);
+    case NATIVE_TILEMAP_INFO: return native_tilemap_info(vm, frame, map, result);
+    case NATIVE_TILEMAP_SIZE: case NATIVE_TILEMAP_TILE_SIZE: case NATIVE_TILEMAP_PIXEL_SIZE: {
+        Vec2 size = operation == NATIVE_TILEMAP_SIZE ? tilemap_size(map) :
+                    operation == NATIVE_TILEMAP_TILE_SIZE ? tilemap_tile_size(map) : tilemap_pixel_size(map);
         *result = value_vec2(size.x, size.y);
         return true;
+    }
+    case NATIVE_TILEMAP_WORLD_POSITION: {
+        Vec2 position = tilemap_level_info(map)->world_position;
+        *result = value_vec2(position.x, position.y);
+        return true;
+    }
+    case NATIVE_TILEMAP_BACKGROUND_COLOR: {
+        const TileLevelInfo *level = tilemap_level_info(map);
+        *result = level->has_background_color ? (Value){VALUE_COLOR, {.color = level->background_color}} : (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    case NATIVE_TILEMAP_BACKGROUND_IMAGE: {
+        const Image *background = tilemap_level_info(map)->background_image;
+        if (!background) {
+            *result = (Value){.kind = VALUE_NIL};
+            return true;
+        }
+        Image *copy;
+        const char *failure = image_clone(background, &copy);
+        return tilemap_failure(vm, frame, operation, failure) && own_image(vm, frame, copy, result);
     }
     case NATIVE_TILEMAP_LAYER_COUNT: *result = value_integer((int64_t)tilemap_layer_count(map)); return true;
     case NATIVE_TILEMAP_ADD_LAYER: case NATIVE_TILEMAP_LAYER_INFO: case NATIVE_TILEMAP_SET_LAYER:
@@ -8517,7 +8713,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_TWEEN_PROPERTY && id <= NATIVE_TWEEN_FINISHED) {
         return native_tween(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_OBJECTS) {
+    if (id >= NATIVE_TILEMAP_CREATE && id <= NATIVE_TILEMAP_BACKGROUND_IMAGE) {
         return native_tilemap(vm, frame, id, args, result);
     }
     if (id >= NATIVE_PATHFINDING_GRID && id <= NATIVE_PATHFINDING_COST) {

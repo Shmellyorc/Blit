@@ -7,10 +7,11 @@
   "height": 2,
   "tilewidth": 4,
   "tileheight": 4,
+  "backgroundcolor": "#80402010",
   "properties": [{"name": "title", "type": "string", "value": "Test map"}],
   "tilesets": [{"firstgid": 1, "source": "tiles/colors.tsj"}],
   "layers": [
-    {"type": "imagelayer", "name": "Backdrop", "image": "art/blue.png", "repeatx": true, "transparentcolor": "#ff00ff"},
+    {"type": "imagelayer", "id": 17, "name": "Backdrop", "image": "art/blue.png", "repeatx": true, "transparentcolor": "#ff00ff"},
     {"type": "tilelayer", "name": "Grid", "width": 3, "height": 2, "data": [1, 2, 0, 0, 2147483650, 0]},
     {"type": "group", "name": "Group", "offsetx": 2, "offsety": 1, "opacity": 0.5, "visible": false, "tintcolor": "#ff80ff",
       "layers": [

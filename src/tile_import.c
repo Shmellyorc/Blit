@@ -62,6 +62,14 @@ bool tile_json_pair(TileImport *importer, Value array, Vec2 *result)
            number(tile_json_at(importer, array, 0), &result->x) && number(tile_json_at(importer, array, 1), &result->y);
 }
 
+bool tile_json_rect(TileImport *importer, Value array, Rect *result)
+{
+    size_t count;
+    return tile_json_count(importer, array, 4, &count) && count == 4 &&
+           number(tile_json_at(importer, array, 0), &result->x) && number(tile_json_at(importer, array, 1), &result->y) &&
+           number(tile_json_at(importer, array, 2), &result->width) && number(tile_json_at(importer, array, 3), &result->height);
+}
+
 bool tile_json_bool(TileImport *importer, Value object, const char *name, bool fallback, bool *result)
 {
     Value value = tile_json_get(importer, object, name);
@@ -78,6 +86,30 @@ Text tile_json_text(TileImport *importer, Value object, const char *name)
 bool tile_text_is(Text text, const char *expected)
 {
     return text_equal(text, text_from_cstr(expected));
+}
+
+bool tile_import_color(Text text, uint32_t *color)
+{
+    if ((text.length != 7 && text.length != 9) || text.data[0] != '#') {
+        return false;
+    }
+    uint32_t packed = 0;
+    for (size_t i = 1; i < text.length; ++i) {
+        unsigned char ch = (unsigned char)text.data[i];
+        unsigned digit;
+        if (ch >= '0' && ch <= '9') {
+            digit = ch - '0';
+        } else if (ch >= 'A' && ch <= 'F') {
+            digit = ch - 'A' + 10u;
+        } else if (ch >= 'a' && ch <= 'f') {
+            digit = ch - 'a' + 10u;
+        } else {
+            return false;
+        }
+        packed = (packed << 4) | digit;
+    }
+    *color = (packed << 8) | (text.length == 9 ? packed >> 24 : 255u);
+    return true;
 }
 
 static const char *read_bytes(TileImport *importer, const char *path, size_t limit, FileBytes *bytes)

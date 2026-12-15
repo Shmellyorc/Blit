@@ -1702,6 +1702,11 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_SET_PROPERTIES] = {TEXT("set_properties"), tilemap_set_properties_parameters, 2, 4, TYPE_VOID},
     [NATIVE_TILEMAP_LOAD] = {TEXT("load"), tilemap_load_parameters, 1, 5, TYPE_TILEMAP},
     [NATIVE_TILEMAP_OBJECTS] = {TEXT("objects"), tilemap_layer_parameters, 2, 2, TYPE_ARRAY},
+    [NATIVE_TILEMAP_INFO] = {TEXT("info"), tilemap_parameters, 1, 1, TYPE_DICT},
+    [NATIVE_TILEMAP_PIXEL_SIZE] = {TEXT("pixel_size"), tilemap_parameters, 1, 1, TYPE_VEC2},
+    [NATIVE_TILEMAP_WORLD_POSITION] = {TEXT("world_position"), tilemap_parameters, 1, 1, TYPE_VEC2},
+    [NATIVE_TILEMAP_BACKGROUND_COLOR] = {TEXT("background_color"), tilemap_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_TILEMAP_BACKGROUND_IMAGE] = {TEXT("background_image"), tilemap_parameters, 1, 1, TYPE_ANY},
     [NATIVE_PATHFINDING_GRID] = {TEXT("grid"), path_grid_create_parameters, 2, 4, TYPE_PATH_GRID},
     [NATIVE_PATHFINDING_SIZE] = {TEXT("size"), path_grid_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_PATHFINDING_CONTAINS] = {TEXT("contains"), path_grid_cell_parameters, 2, 2, TYPE_BOOL},
@@ -1894,7 +1899,7 @@ static const NativeLibrary libraries[] = {
     {TEXT("input"), NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_TOUCH_CHANGES},
     {TEXT("animation"), NATIVE_ANIMATION_CREATE, NATIVE_ANIMATION_FINISHED},
     {TEXT("tween"), NATIVE_TWEEN_PROPERTY, NATIVE_TWEEN_FINISHED},
-    {TEXT("tilemap"), NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_OBJECTS},
+    {TEXT("tilemap"), NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_BACKGROUND_IMAGE},
     {TEXT("pathfinding"), NATIVE_PATHFINDING_GRID, NATIVE_PATHFINDING_COST},
     {TEXT("particles"), NATIVE_PARTICLES_CREATE, NATIVE_PARTICLES_TRAIL},
     {TEXT("ui"), NATIVE_UI_PANEL, NATIVE_UI_ACTIVATE},
@@ -2120,6 +2125,11 @@ const NativeEnum *native_enums(size_t *count)
         [WINDOW_MODE_WINDOWED] = TEXT("WINDOWED"), [WINDOW_MODE_BORDERLESS] = TEXT("BORDERLESS"),
         [WINDOW_MODE_FULLSCREEN] = TEXT("FULLSCREEN"),
     };
+    static const Text tilemap_layer_kinds[TILE_LAYER_KIND_COUNT] = {
+        [TILE_LAYER_TILES] = TEXT("TILES"), [TILE_LAYER_AUTO_TILES] = TEXT("AUTO_TILES"),
+        [TILE_LAYER_INT_GRID] = TEXT("INT_GRID"), [TILE_LAYER_ENTITIES] = TEXT("ENTITIES"),
+        [TILE_LAYER_IMAGE] = TEXT("IMAGE"), [TILE_LAYER_GROUP] = TEXT("GROUP"),
+    };
     static const Text window_filters[VIEWPORT_FILTER_COUNT] = {
         [VIEWPORT_FILTER_NEAREST] = TEXT("NEAREST"), [VIEWPORT_FILTER_LINEAR] = TEXT("LINEAR"),
     };
@@ -2162,6 +2172,7 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_TWEEN_PROPERTY, TEXT("state"), TYPE_TWEEN_STATE, tween_states, TWEEN_STATE_COUNT},
         {NATIVE_TILEMAP_CREATE, TEXT("projection"), TYPE_TILEMAP_PROJECTION, tilemap_projections, TILEMAP_PROJECTION_COUNT},
         {NATIVE_TILEMAP_CREATE, TEXT("format"), TYPE_TILEMAP_FORMAT, tilemap_formats, TILE_IMPORT_FORMAT_COUNT},
+        {NATIVE_TILEMAP_CREATE, TEXT("layer_kind"), TYPE_TILEMAP_LAYER_KIND, tilemap_layer_kinds, TILE_LAYER_KIND_COUNT},
         {NATIVE_PATHFINDING_GRID, TEXT("corners"), TYPE_PATH_CORNERS, path_corners, PATH_CORNERS_COUNT},
         {NATIVE_PARTICLES_CREATE, TEXT("shape_type"), TYPE_PARTICLE_SHAPE, particle_shapes, PARTICLE_SHAPE_COUNT},
         {NATIVE_PARTICLES_CREATE, TEXT("primitive"), TYPE_PARTICLE_PRIMITIVE, particle_primitives, PARTICLE_PRIMITIVE_COUNT},

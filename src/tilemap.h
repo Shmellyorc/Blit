@@ -20,6 +20,46 @@ typedef struct {
     bool visible;
 } TileLayerInfo;
 
+typedef enum {
+    TILE_LAYER_TILES, TILE_LAYER_AUTO_TILES, TILE_LAYER_INT_GRID, TILE_LAYER_ENTITIES, TILE_LAYER_IMAGE,
+    TILE_LAYER_GROUP, TILE_LAYER_KIND_COUNT,
+} TileLayerKind;
+
+typedef struct {
+    Text iid;
+    Text image_path;
+    int64_t id;
+    int64_t definition_uid;
+    Vec2 size;
+    Vec2 cell_size;
+    TileLayerKind kind;
+} TileLayerSource;
+
+typedef struct {
+    Text identifier;
+    Text iid;
+    Text name;
+    Text external_path;
+    Text background_path;
+    Text background_mode;
+    Vec2 pixel_size;
+    Vec2 world_position;
+    Vec2 background_position;
+    Vec2 background_scale;
+    Rect background_crop;
+    Image *background_image;
+    int64_t uid;
+    int64_t world_depth;
+    uint32_t background_color;
+    bool has_background_color;
+} TileLevelInfo;
+
+typedef struct {
+    Text iid;
+    Text direction;
+    int64_t uid;
+} TileNeighbor;
+
 typedef struct {
     uint32_t tile;
     uint64_t duration;
@@ -34,6 +74,16 @@ typedef struct {
 } TilesetLayout;
 
 typedef struct {
+    Text name;
+    Text source_path;
+    Text image_path;
+    Vec2 image_size;
+    TilesetLayout layout;
+    int64_t uid, first_gid, first_tile;
+    size_t count;
+} TileTilesetInfo;
+
+typedef struct {
     uint32_t order;
     uint16_t offset_x;
     uint16_t offset_y;
@@ -45,6 +95,15 @@ const char *tilemap_create(int64_t width, int64_t height, int64_t tile_width, in
 void tilemap_destroy(Tilemap *map);
 Vec2 tilemap_size(const Tilemap *map);
 Vec2 tilemap_tile_size(const Tilemap *map);
+Vec2 tilemap_pixel_size(const Tilemap *map);
+TilemapProjection tilemap_projection(const Tilemap *map);
+const TileLevelInfo *tilemap_level_info(const Tilemap *map);
+/* The map takes ownership of the background image on success. */
+const char *tilemap_set_level_info(Tilemap *map, TileLevelInfo info);
+const TileNeighbor *tilemap_neighbors(const Tilemap *map, size_t *count);
+const char *tilemap_add_neighbor(Tilemap *map, TileNeighbor neighbor);
+const TileTilesetInfo *tilemap_tilesets(const Tilemap *map, size_t *count);
+const char *tilemap_record_tileset(Tilemap *map, TileTilesetInfo tileset);
 bool tilemap_in_bounds(const Tilemap *map, int64_t x, int64_t y);
 size_t tilemap_layer_count(const Tilemap *map);
 size_t tilemap_tile_count(const Tilemap *map);
@@ -52,6 +111,8 @@ void tilemap_set_origin(Tilemap *map, Vec2 origin);
 void tilemap_set_orthogonal_order(Tilemap *map, bool leftward, bool upward);
 const char *tilemap_add_layer(Tilemap *map, TileLayerInfo info, int64_t *layer);
 const char *tilemap_get_layer(const Tilemap *map, int64_t layer, TileLayerInfo *info);
+const TileLayerSource *tilemap_layer_source(const Tilemap *map, int64_t layer);
+const char *tilemap_set_layer_source(Tilemap *map, int64_t layer, TileLayerSource source);
 const char *tilemap_set_layer(Tilemap *map, int64_t layer, TileLayerInfo info);
 void tilemap_set_layer_tint(Tilemap *map, int64_t layer, uint32_t tint);
 const char *tilemap_set_layer_image(Tilemap *map, int64_t layer, const Image *image, bool repeat_x, bool repeat_y);

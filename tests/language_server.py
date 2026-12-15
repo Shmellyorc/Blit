@@ -626,6 +626,15 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 2, "window.filter.", True))
     assert {item["label"] for item in choices} == {"LINEAR", "NEAREST"}, choices
 
+    level = 'import tilemap\nmap := tilemap.load("demo.ldtk")\nmetadata := tilemap.info(map = map)\n'
+    assert replace(level, version + 75) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, level, 2, "map ="))
+    assert "map : tilemap" in hints["signatures"][0]["label"] and "-> dict" in hints["signatures"][0]["label"], hints
+    unfinished = level + "tilemap.layer_kind.\n"
+    replace(unfinished, version + 76)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 3, "tilemap.layer_kind.", True))
+    assert {item["label"] for item in choices} == {"TILES", "AUTO_TILES", "INT_GRID", "ENTITIES", "IMAGE", "GROUP"}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

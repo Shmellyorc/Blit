@@ -1,6 +1,7 @@
 {
   "jsonVersion": "1.5.3",
   "defaultGridSize": 4,
+  "defaultLevelBgColor": "#113355",
   "defs": {
     "tilesets": [
       {"uid": 1, "identifier": "Colors", "relPath": "art/colors.png", "tileGridSize": 4,
@@ -11,6 +12,8 @@
   "worlds": [
     {"identifier": "Outside", "levels": [
       {"identifier": "Arena", "iid": "test-arena", "pxWid": 12, "pxHei": 8,
+        "uid": 21, "worldX": -320, "worldY": 96, "worldDepth": 1,
+        "__neighbours": [{"dir": "w", "levelIid": "test-start"}, {"dir": "se", "levelUid": 23}],
         "layerInstances": null, "externalRelPath": "levels/Arena.ldtkl"}
     ]}
   ]

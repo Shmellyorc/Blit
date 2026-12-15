@@ -803,8 +803,9 @@ rows top to bottom. Isometric layers draw back to front by increasing
 | --- | --- |
 | `tilemap.create(width, height, tile_width, tile_height, projection = tilemap.projection.ORTHOGONAL, automatic = true, unscaled = false) -> tilemap` | Creates an owned orthogonal or `tilemap.projection.ISOMETRIC` map with an initial layer named Ground. Give two zero map dimensions for a sparse map with signed cell coordinates. |
 | `tilemap.size(map)`, `tilemap.tile_size(map)`, `tilemap.in_bounds(map, x, y)` | Query map size in cells, cell size in pixels, and supported coordinates. |
+| `tilemap.pixel_size(map)`, `tilemap.world_position(map)` | Query the level's pixel size and its authored placement in the world. |
 | `tilemap.add_layer(map, name, opacity = 1, offset = vec2(0, 0), visible = true) -> int` | Returns a zero-based layer index. `offset` is in world pixels. |
-| `tilemap.layer_count(map)`, `tilemap.layer_info(map, layer)` | Query the count or get an owned dictionary with `name`, `offset`, `opacity`, and `visible`. |
+| `tilemap.layer_count(map)`, `tilemap.layer_info(map, layer)` | Query the count or get an owned layer dictionary with its index, name, kind, offset, opacity, visibility and available editor metadata. |
 | `tilemap.set_layer(map, layer, visible, opacity, offset)` | Changes only supplied options. |
 | `tilemap.add_tileset(map, sheet, tile_width, tile_height, margin = 0, spacing = 0, offset = vec2(0, 0)) -> int` | Returns the first new tile ID. Omitted tile dimensions take the map's cell size. Complete sheet cells are assigned consecutively in row-major order. The map keeps the original sheet pixels after edits to or release of the source image. |
 | `tilemap.set(map, x, y, tile, layer = 0, flip_x = false, flip_y = false, rotation = 0)` | Sets a cell. Tile zero erases it. Rotation is clockwise in multiples of 90 degrees, applied after flips. |
@@ -858,6 +859,40 @@ The map retains its tileset pixels after the archive is unmounted.
   and level fields appear as map properties. Use an external PNG,
   JPEG, BMP or WebP for each referenced tileset image.
   [LDtk JSON documentation](https://ldtk.io/json/)
+
+#### Level metadata
+
+`tilemap.info(map)` returns an owned snapshot. It contains the level
+`identifier`, `iid`, `uid` and `name` where available. An LDtk level uses
+its editor identifier and can include an `external_path`. A standalone
+Tiled map uses its filename stem as the identifier and name. Its numeric
+UID and IID are nil.
+
+| Fields | Meaning |
+| --- | --- |
+| `size`, `cell_size`, `pixel_size`, `projection` | Logical dimensions in cells, cell dimensions in pixels, pixel extent and render projection. An LDtk level can end partway through its last cell. The pixel extent of a finite isometric map is its projected grid rectangle. Unbounded maps report a zero extent. |
+| `world_position`, `world_depth` | Authored world placement in pixels and LDtk depth. Standalone maps with no authored placement use the origin. |
+| `background_color` | Color from the editor, or nil when unspecified. The resolved LDtk level color uses the project's default when appropriate. |
+| `background_path`, `background_mode`, `background_position`, `background_scale`, `background_crop` | LDtk background asset reference, editor placement mode, destination offset, per-axis scale and source rectangle. The position is relative to the level. Crop coordinates are in the source image's pixels. Tiled image backgrounds are exposed through image layers. |
+| `fields` | Copy of the current map properties, including imported custom level fields. |
+| `neighbors` | Array of LDtk neighbor records with `direction`, `iid` and, where present in older files, `uid`. The direction retains the editor's code. |
+| `layers` | Array of layer records in draw order, with the same fields as `tilemap.layer_info`. |
+| `tilesets` | Array of imported tileset records with `name`, `source_path`, `image_path`, `image_size`, `tile_size`, `offset`, `margin`, `spacing`, `uid`, `first_gid`, `first_tile` and `tile_count`. `first_tile` is the first Blit tile ID of a contiguous sheet. |
+
+Layer records include `index`, `name`, `offset`, `opacity`, `visible`,
+`kind`, `id`, `iid`, `definition_uid`, `size`, `cell_size` and
+`image_path`. The `kind` field uses `tilemap.layer_kind.TILES`,
+`AUTO_TILES`, `INT_GRID`, `ENTITIES`, `IMAGE` or `GROUP`.
+Asset paths retain the editor's relative references.
+
+Use `tilemap.background_color(map)`, `tilemap.pixel_size(map)` and
+`tilemap.world_position(map)` for individual values. The built-in
+background color is separate from custom properties. Use
+`tilemap.background_image(map)` to get an owned image handle, or nil if the
+level has no background image. The returned image can be edited independently
+and remains usable after freeing the map. Free the image separately. Free the
+metadata snapshot once to release its nested arrays and dictionaries.
+The snapshot remains valid after freeing the source map.
 
 `tilemap.objects(map, layer) -> array` returns an owned copy of the
 raw Tiled objects or LDtk entity instances in a layer. Entity fields stay

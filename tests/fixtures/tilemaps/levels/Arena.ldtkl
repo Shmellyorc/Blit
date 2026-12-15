@@ -3,11 +3,17 @@
   "iid": "test-arena",
   "pxWid": 12,
   "pxHei": 8,
+  "__bgColor": "#305070",
+  "bgRelPath": "art/blue.png",
+  "bgPos": "Cover",
+  "__bgPos": {"topLeftPx": [0, 0], "scale": [3, 3], "cropRect": [0, 0.6666666666666666, 4, 2.6666666666666665]},
   "fieldInstances": [{"__identifier": "LevelName", "__value": "Arena"}, {"__identifier": "Danger", "__value": 2}],
   "layerInstances": [
     {
       "__identifier": "Actors",
       "__type": "Entities",
+      "iid": "test-actors",
+      "layerDefUid": 15,
       "__gridSize": 4,
       "entityInstances": [{"__identifier": "Spawn", "__grid": [1, 0], "px": [4, 0],
         "fieldInstances": [{"__identifier": "Team", "__value": "blue"}]}]

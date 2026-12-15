@@ -13,8 +13,10 @@ bool tile_json_int(TileImport *importer, Value object, const char *name, int64_t
 bool tile_json_number(TileImport *importer, Value object, const char *name, double fallback, double *result);
 bool tile_json_bool(TileImport *importer, Value object, const char *name, bool fallback, bool *result);
 bool tile_json_pair(TileImport *importer, Value array, Vec2 *result);
+bool tile_json_rect(TileImport *importer, Value array, Rect *result);
 Text tile_json_text(TileImport *importer, Value object, const char *name);
 bool tile_text_is(Text text, const char *expected);
+bool tile_import_color(Text text, uint32_t *color);
 const char *tile_import_json(TileImport *importer, const char *path, Value *result);
 const char *tile_import_path(const char *referrer, Text relative, char **result);
 const char *tile_import_image(TileImport *importer, const char *referrer, Text relative, Image **result);

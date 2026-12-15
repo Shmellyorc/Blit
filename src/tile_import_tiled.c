@@ -1,6 +1,7 @@
 #include "tile_import_internal.h"
 #include "compression.h"
 #include "game_value.h"
+#include "paths.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -13,6 +14,7 @@ typedef struct {
 
 typedef struct {
     TiledTile *tiles;
+    Vec2 image_size;
     uint32_t first_gid;
     uint32_t first_tile;
     size_t count;
@@ -33,35 +35,11 @@ typedef struct {
     int64_t height;
 } TiledRegion;
 
-static bool tiled_color(Text text, uint32_t *color)
-{
-    if ((text.length != 7 && text.length != 9) || text.data[0] != '#') {
-        return false;
-    }
-    uint32_t packed = 0;
-    for (size_t i = 1; i < text.length; ++i) {
-        unsigned char ch = (unsigned char)text.data[i];
-        unsigned digit;
-        if (ch >= '0' && ch <= '9') {
-            digit = ch - '0';
-        } else if (ch >= 'A' && ch <= 'F') {
-            digit = ch - 'A' + 10u;
-        } else if (ch >= 'a' && ch <= 'f') {
-            digit = ch - 'a' + 10u;
-        } else {
-            return false;
-        }
-        packed = (packed << 4) | digit;
-    }
-    *color = (packed << 8) | (text.length == 9 ? packed >> 24 : 255u);
-    return true;
-}
-
 static const char *tiled_image(TileImport *io, const char *path, Value source, Text filename, Image **result)
 {
     Text transparent = tile_json_text(io, source, "transparentcolor");
     uint32_t key;
-    if (transparent.length && !tiled_color(transparent, &key)) {
+    if (transparent.length && !tile_import_color(transparent, &key)) {
         return "invalid Tiled image transparency key";
     }
     Image *image;
@@ -273,6 +251,7 @@ static const char *tiled_sheet(TiledMap *context, const char *path, TiledSet *se
     const char *failure = tiled_image(io, path, source, image_path, &image);
     if (!failure) {
         ImageView size = image_view(image);
+        set->image_size = (Vec2){size.width, size.height};
         int expected = (size.width - 2 * layout.margin + layout.spacing) / (layout.width + layout.spacing);
         if (columns && columns != expected) {
             failure = "Tiled tileset columns disagree with the image";
@@ -331,7 +310,7 @@ static const char *tiled_collection(TiledMap *context, const char *path, TiledSe
     return NULL;
 }
 
-static const char *tiled_tileset(TiledMap *context, const char *path, TiledSet *set, Value source)
+static const char *tiled_tileset(TiledMap *context, const char *path, Text source_path, TiledSet *set, Value source)
 {
     TileImport *io = context->io;
     int64_t width, height, margin, spacing;
@@ -353,6 +332,12 @@ static const char *tiled_tileset(TiledMap *context, const char *path, TiledSet *
     TilesetLayout layout = {(int)width, (int)height, (int)margin, (int)spacing, offset};
     const char *failure = image.length ? tiled_sheet(context, path, set, source, image, layout) :
         tiled_collection(context, path, set, tiles, count, offset);
+    if (!failure) {
+        TileTilesetInfo info = {.name = tile_json_text(io, source, "name"), .source_path = source_path,
+            .image_path = image, .image_size = set->image_size, .layout = layout, .uid = -1,
+            .first_gid = set->first_gid, .first_tile = set->first_tile, .count = set->count};
+        failure = tilemap_record_tileset(context->map, info);
+    }
     return failure ? failure : tiled_tile_metadata(context, set, tiles, count, (Vec2){(double)width, (double)height});
 }
 
@@ -383,7 +368,7 @@ static const char *tiled_sets(TiledMap *context, const char *path, Value list)
         Text source = tile_json_text(io, entry, "source");
         const char *failure;
         if (!source.length) {
-            failure = tiled_tileset(context, path, set, entry);
+            failure = tiled_tileset(context, path, source, set, entry);
         } else {
             char *external;
             failure = tile_import_path(path, source, &external);
@@ -391,7 +376,7 @@ static const char *tiled_sets(TiledMap *context, const char *path, Value list)
                 Value root;
                 failure = tile_import_json(io, external, &root);
                 if (!failure) {
-                    failure = tiled_tileset(context, external, set, root);
+                    failure = tiled_tileset(context, external, source, set, root);
                     heap_free(io->heap, root);
                 }
                 free(external);
@@ -678,12 +663,26 @@ static const char *tiled_layers(TiledMap *context, const char *path, Value list,
         }
         uint32_t tint = UINT32_MAX;
         Text color = tile_json_text(io, source, "tintcolor");
-        if (color.length && !tiled_color(color, &tint)) {
+        if (color.length && !tile_import_color(color, &tint)) {
             return "invalid Tiled layer tint color";
         }
         tint = color_multiply(parent_tint, tint);
         int64_t layer;
         const char *failure = tilemap_add_layer(context->map, info, &layer);
+        if (!failure) {
+            Vec2 size = tilemap_size(context->map);
+            int64_t id, width, height;
+            if (!tile_json_int(io, source, "id", 0, 0, INT32_MAX, &id) ||
+                !tile_json_int(io, source, "width", (int64_t)size.x, 0, INT32_MAX, &width) ||
+                !tile_json_int(io, source, "height", (int64_t)size.y, 0, INT32_MAX, &height)) {
+                return "invalid Tiled layer ID or dimensions";
+            }
+            TileLayerKind kind = group ? TILE_LAYER_GROUP : objects ? TILE_LAYER_ENTITIES : image ? TILE_LAYER_IMAGE : TILE_LAYER_TILES;
+            TileLayerSource metadata = {.image_path = image ? tile_json_text(io, source, "image") : (Text){0},
+                .id = id, .definition_uid = -1, .size = {(double)width, (double)height},
+                .cell_size = tilemap_tile_size(context->map), .kind = kind};
+            failure = tilemap_set_layer_source(context->map, layer, metadata);
+        }
         if (!failure) {
             tilemap_set_layer_tint(context->map, layer, tint);
             failure = tile_import_properties(io, context->map, layer, 0, tile_json_get(io, source, "properties"), "name", "value");
@@ -741,6 +740,18 @@ const char *tile_import_tiled(TileImport *io, const char *path, Value root,
             failure = "invalid Tiled orthogonal render order";
         }
         tilemap_set_orthogonal_order(context.map, left, up);
+    }
+    if (!failure) {
+        Text identifier = path_basename(path);
+        Text extension = path_extension(path);
+        if (extension.length && extension.length < identifier.length) {
+            identifier.length -= extension.length + 1;
+        }
+        TileLevelInfo info = {.identifier = identifier, .name = identifier, .uid = -1};
+        Text background = tile_json_text(io, root, "backgroundcolor");
+        info.has_background_color = background.length != 0;
+        failure = info.has_background_color && !tile_import_color(background, &info.background_color)
+            ? "invalid Tiled map background color" : tilemap_set_level_info(context.map, info);
     }
     if (!failure) {
         failure = tiled_sets(&context, path, tile_json_get(io, root, "tilesets"));

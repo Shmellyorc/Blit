@@ -32,6 +32,7 @@ typedef struct {
 
 typedef struct {
     TileLayerInfo info;
+    TileLayerSource source;
     TileChunk **chunks;
     size_t count;
     size_t capacity;
@@ -87,6 +88,16 @@ struct Tilemap {
     size_t visible_capacity;
     size_t drawn;
     Text properties;
+    Arena metadata;
+    TileLevelInfo level;
+    struct {
+        TileNeighbor *data;
+        size_t count, capacity;
+    } neighbors;
+    struct {
+        TileTilesetInfo *data;
+        size_t count, capacity;
+    } tilesets;
     Vec2 overhang;
     Vec2 origin;
     long double elapsed;
@@ -132,6 +143,7 @@ const char *tilemap_create(int64_t width, int64_t height, int64_t tile_width, in
     map->tile_width = (int)tile_width;
     map->tile_height = (int)tile_height;
     map->projection = projection;
+    map->level.uid = -1;
     map->automatic = automatic;
     map->unscaled = unscaled;
     map->overhang = (Vec2){(double)tile_width, (double)tile_height};
@@ -176,6 +188,10 @@ void tilemap_destroy(Tilemap *map)
         free((char *)tile->properties.data);
     }
     free((char *)map->properties.data);
+    image_destroy(map->level.background_image);
+    arena_destroy(&map->metadata);
+    free(map->neighbors.data);
+    free(map->tilesets.data);
     free(map->layers);
     free(map->tiles);
     free(map->visible);
@@ -190,6 +206,87 @@ Vec2 tilemap_size(const Tilemap *map)
 Vec2 tilemap_tile_size(const Tilemap *map)
 {
     return (Vec2){map->tile_width, map->tile_height};
+}
+
+Vec2 tilemap_pixel_size(const Tilemap *map)
+{
+    if (map->level.pixel_size.x > 0 && map->level.pixel_size.y > 0) {
+        return map->level.pixel_size;
+    }
+    if (map->projection == TILEMAP_ISOMETRIC) {
+        double span = (map->width + map->height) * 0.5;
+        return (Vec2){span * map->tile_width, span * map->tile_height};
+    }
+    return (Vec2){(double)map->width * map->tile_width, (double)map->height * map->tile_height};
+}
+
+TilemapProjection tilemap_projection(const Tilemap *map)
+{
+    return map->projection;
+}
+
+static bool retain_metadata_text(Tilemap *map, Text *text)
+{
+    if (!text->length) {
+        *text = (Text){0};
+        return true;
+    }
+    char *data = arena_alloc(&map->metadata, text->length);
+    if (!data) {
+        return false;
+    }
+    memcpy(data, text->data, text->length);
+    text->data = data;
+    return true;
+}
+
+const TileLevelInfo *tilemap_level_info(const Tilemap *map)
+{
+    return &map->level;
+}
+
+const char *tilemap_set_level_info(Tilemap *map, TileLevelInfo info)
+{
+    if (!retain_metadata_text(map, &info.identifier) || !retain_metadata_text(map, &info.iid) ||
+        !retain_metadata_text(map, &info.name) || !retain_metadata_text(map, &info.external_path) ||
+        !retain_metadata_text(map, &info.background_path) || !retain_metadata_text(map, &info.background_mode)) {
+        return "out of memory retaining imported level information";
+    }
+    if (info.background_image != map->level.background_image) {
+        image_destroy(map->level.background_image);
+    }
+    map->level = info;
+    return NULL;
+}
+
+const TileNeighbor *tilemap_neighbors(const Tilemap *map, size_t *count)
+{
+    *count = map->neighbors.count;
+    return map->neighbors.data;
+}
+
+const char *tilemap_add_neighbor(Tilemap *map, TileNeighbor neighbor)
+{
+    if (!retain_metadata_text(map, &neighbor.iid) || !retain_metadata_text(map, &neighbor.direction) ||
+        !VECTOR_PUSH(&map->neighbors, neighbor)) {
+        return "out of memory retaining level neighbors";
+    }
+    return NULL;
+}
+
+const TileTilesetInfo *tilemap_tilesets(const Tilemap *map, size_t *count)
+{
+    *count = map->tilesets.count;
+    return map->tilesets.data;
+}
+
+const char *tilemap_record_tileset(Tilemap *map, TileTilesetInfo tileset)
+{
+    if (!retain_metadata_text(map, &tileset.name) || !retain_metadata_text(map, &tileset.source_path) ||
+        !retain_metadata_text(map, &tileset.image_path) || !VECTOR_PUSH(&map->tilesets, tileset)) {
+        return "out of memory retaining tileset information";
+    }
+    return NULL;
 }
 
 static bool supported_cell(int64_t x, int64_t y)
@@ -250,7 +347,8 @@ const char *tilemap_add_layer(Tilemap *map, TileLayerInfo info, int64_t *layer)
         return "tilemap layer capacity exceeded";
     }
     *layer = (int64_t)map->layer_count;
-    map->layers[map->layer_count++] = (TileLayer){.info = info, .tint = UINT32_MAX};
+    map->layers[map->layer_count++] = (TileLayer){.info = info, .tint = UINT32_MAX,
+        .source = {.definition_uid = -1, .size = tilemap_size(map), .cell_size = tilemap_tile_size(map)}};
     return NULL;
 }
 
@@ -261,6 +359,25 @@ const char *tilemap_get_layer(const Tilemap *map, int64_t layer, TileLayerInfo *
         return "tilemap layer does not exist";
     }
     *info = item->info;
+    return NULL;
+}
+
+const TileLayerSource *tilemap_layer_source(const Tilemap *map, int64_t layer)
+{
+    const TileLayer *item = get_layer(map, layer);
+    return item ? &item->source : NULL;
+}
+
+const char *tilemap_set_layer_source(Tilemap *map, int64_t layer, TileLayerSource source)
+{
+    TileLayer *item = get_layer(map, layer);
+    if (!item) {
+        return "tilemap layer does not exist";
+    }
+    if (!retain_metadata_text(map, &source.iid) || !retain_metadata_text(map, &source.image_path)) {
+        return "out of memory retaining layer information";
+    }
+    item->source = source;
     return NULL;
 }
 
