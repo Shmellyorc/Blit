@@ -316,8 +316,12 @@ static const ParameterInfo binary_float_parameters[] = {
     GAME_PARAMETER("value", TYPE_FLOAT), GAME_PARAMETER("endian", TYPE_BINARY_ENDIAN),
 };
 static const ParameterInfo binary_decode_parameters[] = {GAME_PARAMETER("bytes", TYPE_ARRAY)};
+static const ParameterInfo binary_encode_parameters[] = {
+    GAME_PARAMETER("value", TYPE_ANY), GAME_PARAMETER("compress", TYPE_BOOL),
+};
 static const ParameterInfo binary_save_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("value", TYPE_ANY),
+    GAME_PARAMETER("compress", TYPE_BOOL),
 };
 static const ParameterInfo checked_offset_parameters[] = {GAME_PARAMETER("offset", TYPE_INT)};
 static const ParameterInfo checked_read_parameters[] = {
@@ -1647,9 +1651,9 @@ const Native natives[NATIVE_COUNT] = {
     BINARY_PRIMITIVE("i8", I8, integer), BINARY_PRIMITIVE("i16", I16, integer),
     BINARY_PRIMITIVE("i32", I32, integer), BINARY_PRIMITIVE("i64", I64, integer),
     BINARY_PRIMITIVE("f32", F32, float), BINARY_PRIMITIVE("f64", F64, float),
-    [NATIVE_BINARY_ENCODE] = {TEXT("encode"), count_parameters, 1, 1, TYPE_ARRAY},
+    [NATIVE_BINARY_ENCODE] = {TEXT("encode"), binary_encode_parameters, 1, 2, TYPE_ARRAY},
     [NATIVE_BINARY_DECODE] = {TEXT("decode"), binary_decode_parameters, 1, 1, TYPE_ANY},
-    [NATIVE_BINARY_SAVE] = {TEXT("save"), binary_save_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_BINARY_SAVE] = {TEXT("save"), binary_save_parameters, 2, 3, TYPE_VOID},
     [NATIVE_BINARY_LOAD] = {TEXT("load"), path_parameters, 1, 1, TYPE_ANY},
     [NATIVE_BINARY_CHECKED] = {TEXT("checked"), binary_create_parameters, 0, 1, TYPE_CHECKED_BINARY},
     [NATIVE_BINARY_LOAD_CHECKED] = {TEXT("load_checked"), path_parameters, 1, 1, TYPE_CHECKED_BINARY},

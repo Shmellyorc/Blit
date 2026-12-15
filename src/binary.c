@@ -51,6 +51,42 @@ void binary_store_word(uint8_t *data, unsigned bytes, bool little, uint64_t valu
     }
 }
 
+int64_t binary_signed_word(uint64_t bits, unsigned bytes)
+{
+    unsigned width = bytes * 8;
+    uint64_t sign = UINT64_C(1) << (width - 1);
+    uint64_t mask = UINT64_MAX >> (64 - width);
+    return (bits & sign) ? -1 - (int64_t)(mask - bits) : (int64_t)bits;
+}
+
+size_t binary_store_var_u32(uint8_t *data, uint32_t number)
+{
+    size_t length = 0;
+    while (number >= 128) {
+        data[length++] = (uint8_t)((number & 127) | 128);
+        number >>= 7;
+    }
+    data[length++] = (uint8_t)number;
+    return length;
+}
+
+bool binary_load_var_u32(const uint8_t *data, size_t limit, size_t *offset, uint32_t *result)
+{
+    uint32_t number = 0;
+    for (unsigned shift = 0; shift <= 28 && *offset < limit; shift += 7) {
+        uint8_t byte = data[(*offset)++];
+        if (shift == 28 && byte > 15) {
+            return false;
+        }
+        number |= (uint32_t)(byte & 127) << shift;
+        if (!(byte & 128)) {
+            *result = number;
+            return shift == 0 || byte != 0;
+        }
+    }
+    return false;
+}
+
 static const char *read_primitive(Primitive primitive, uint64_t word, Value *result)
 {
     switch (primitive.kind) {
@@ -60,14 +96,9 @@ static const char *read_primitive(Primitive primitive, uint64_t word, Value *res
         }
         *result = value_integer((int64_t)word);
         return NULL;
-    case BINARY_SIGNED: {
-        unsigned width = primitive.bytes * 8;
-        uint64_t sign = UINT64_C(1) << (width - 1);
-        uint64_t mask = UINT64_MAX >> (64 - width);
-        int64_t number = (word & sign) ? -1 - (int64_t)(mask - word) : (int64_t)word;
-        *result = value_integer(number);
+    case BINARY_SIGNED:
+        *result = value_integer(binary_signed_word(word, primitive.bytes));
         return NULL;
-    }
     case BINARY_FLOAT: {
         double number;
         if (primitive.bytes == 4) {

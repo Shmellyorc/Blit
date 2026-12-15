@@ -12,7 +12,7 @@ from native_backends import outcome, run
 SCRIPTS = (
     "numeric", "math", "strings", "arrays", "dictionaries", "packed_records", "value_display", "switch",
     "defaults", "closures", "errors", "defer", "coroutines", "signals", "camera", "game_values",
-    "signal_lifetime", "native_integer", "native_motion", "grid", "checked_binary",
+    "signal_lifetime", "native_integer", "native_motion", "grid", "checked_binary", "save_compact",
 )
 SCENES = ("shared", "signal_receiver", "signal_registrar")
 

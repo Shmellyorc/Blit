@@ -1,0 +1,96 @@
+import binary
+import text
+
+// Version-1 BLITSAVE with a typed array of three booleans.
+legacy : array[byte] = [66, 76, 73, 84, 83, 65, 86, 69, 1, 0, 0, 0, 1, 0, 0, 0,
+                        9, 0, 0, 0, 15, 3, 3, 0, 0, 0, 3, 2, 3]
+legacy_result := binary.decode(legacy)
+assert(type(legacy_result) == "array[bool]" and count(legacy_result) == 3)
+assert(legacy_result[0] and not legacy_result[1] and legacy_result[2])
+free(legacy_result)
+free(legacy)
+
+small : array[int] = []
+for i in 256 then
+    add(small, i - 128)
+end
+raw := binary.encode(small)
+assert(binary.read_u32(raw, 8) == 2 and count(raw) < 300)
+small_result := binary.decode(raw)
+assert(type(small_result) == "array[int]")
+for i, expected in small then
+    assert(small_result[i] == expected)
+end
+free(small_result)
+free(raw)
+free(small)
+
+wide : array[int] = [-9223372036854775808, 9223372036854775807, 4294967295]
+raw = binary.encode(wide)
+wide_result := binary.decode(raw)
+assert(wide_result[0] == wide[0] and wide_result[1] == wide[1] and wide_result[2] == wide[2])
+free(wide_result)
+free(raw)
+free(wide)
+
+raw = binary.encode(-0.0)
+assert(binary.read_u8(raw, 14) == 21 and binary.read_u32(raw, 15) == 2147483648)
+encoded_again := binary.encode(binary.decode(raw))
+assert(binary.read_u32(encoded_again, 15) == 2147483648)
+free(encoded_again)
+free(raw)
+raw = binary.encode(0.1)
+assert(binary.read_u8(raw, 14) == 8 and binary.decode(raw) == 0.1)
+free(raw)
+ratios : array[float] = [0.125, 0.1, -1.0000000000000002, 1.5]
+raw = binary.encode(ratios)
+ratio_result := binary.decode(raw)
+assert(type(ratio_result) == "array[float]")
+for i, expected in ratios then
+    assert(ratio_result[i] == expected)
+end
+free(ratio_result)
+free(raw)
+free(ratios)
+
+flags : array[bool] = []
+for i in 4097 then
+    add(flags, i % 11 == 0)
+end
+raw = binary.encode(flags)
+packed := binary.encode(flags, compress = true)
+assert(binary.read_u8(raw, 12) == 0 and count(raw) < 550)
+assert(binary.read_u8(packed, 12) == 1 and count(packed) < count(raw))
+flag_result := binary.decode(packed)
+assert(type(flag_result) == "array[bool]" and count(flag_result) == 4097)
+for i, expected in flags then
+    assert(flag_result[i] == expected)
+end
+free(flag_result)
+free(flags)
+remove(packed, count(packed) - 1)
+accepted := true
+try
+    unexpected := binary.decode(packed)
+    free(unexpected)
+catch reason
+    accepted = false
+end
+assert(not accepted)
+free(packed)
+
+binary.write_u8(raw, count(raw) - 1, 128)
+try
+    unexpected := binary.decode(raw)
+    free(unexpected)
+    assert(false)
+catch reason
+    assert(text.starts_with(reason, "binary.decode at byte") and
+           text.ends_with(reason, "invalid padding bits in native save boolean array"))
+end
+free(raw)
+
+raw = binary.encode(42, compress = true)
+assert(binary.read_u8(raw, 12) == 0 and binary.decode(raw) == 42)
+free(raw)
+print("compact native save verified")

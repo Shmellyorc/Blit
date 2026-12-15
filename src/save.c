@@ -1,16 +1,18 @@
 #include "save.h"
 #include "binary.h"
+#include "compression.h"
 #include "game_value.h"
 #include "paths.h"
 #include "string_value.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
 static const uint8_t magic[] = {'B', 'L', 'I', 'T', 'S', 'A', 'V', 'E'};
-enum { SAVE_VERSION = 1, SAVE_TYPE_DEPTH = 64, SAVE_NODES = 262144,
-       SAVE_ENTRIES = 1048576, SAVE_DICT_ENTRIES = 4096 };
+enum { SAVE_LEGACY_VERSION = 1, SAVE_VERSION = 2, SAVE_ZSTD = 1, SAVE_HEADER = 13,
+       SAVE_TYPE_DEPTH = 64, SAVE_NODES = 262144, SAVE_ENTRIES = 1048576, SAVE_DICT_ENTRIES = 4096 };
 
 typedef enum {
     FIELD_ANY = 1, FIELD_NIL, FIELD_BOOL, FIELD_STRING, FIELD_NUMBER, FIELD_BYTE, FIELD_SHORT,
@@ -22,7 +24,18 @@ typedef enum {
 typedef enum {
     ITEM_NIL = 1, ITEM_FALSE, ITEM_TRUE, ITEM_STRING, ITEM_BYTE, ITEM_SHORT, ITEM_INT, ITEM_FLOAT,
     ITEM_VEC2, ITEM_RECT, ITEM_COLOR, ITEM_ENUM, ITEM_BORROW, ITEM_OWNED,
+    ITEM_INT_U8, ITEM_INT_I8, ITEM_INT_U16, ITEM_INT_I16, ITEM_INT_U32, ITEM_INT_I32, ITEM_FLOAT32,
 } ItemTag;
+
+typedef enum {
+    SAVE_TAGGED, SAVE_U8, SAVE_I8, SAVE_U16, SAVE_I16, SAVE_U32, SAVE_I32, SAVE_I64,
+    SAVE_F32, SAVE_F64, SAVE_BITS, SAVE_PACKING_COUNT,
+} SavePacking;
+
+static const unsigned packed_widths[SAVE_PACKING_COUNT] = {
+    [SAVE_U8] = 1, [SAVE_I8] = 1, [SAVE_U16] = 2, [SAVE_I16] = 2, [SAVE_U32] = 4,
+    [SAVE_I32] = 4, [SAVE_I64] = 8, [SAVE_F32] = 4, [SAVE_F64] = 8,
+};
 
 static const Type plain_types[] = {
     [FIELD_ANY] = TYPE_ANY, [FIELD_NIL] = TYPE_NIL, [FIELD_BOOL] = TYPE_BOOL,
@@ -67,6 +80,7 @@ typedef struct {
     size_t count;
     size_t start;
     size_t end;
+    SavePacking packing;
     bool owned;
 } LoadedNode;
 
@@ -79,6 +93,7 @@ typedef struct {
     const char *error;
     LoadedNode *nodes;
     uint32_t count;
+    unsigned version;
     uint64_t frame;
     AllocationSite site;
 } SaveReader;
@@ -122,12 +137,19 @@ static bool write_word(SaveWriter *writer, unsigned size, uint64_t word)
     return write_bytes(writer, bytes, size);
 }
 
+static bool write_size(SaveWriter *writer, uint32_t count)
+{
+    uint8_t bytes[5];
+    size_t length = binary_store_var_u32(bytes, count);
+    return write_bytes(writer, bytes, length);
+}
+
 static bool write_text(SaveWriter *writer, Text text)
 {
     if (text.length > SAVE_SIZE_LIMIT) {
         return save_error(writer, "native save string size limit exceeded");
     }
-    return write_word(writer, 4, text.length) && write_bytes(writer, (const uint8_t *)text.data, text.length);
+    return write_size(writer, (uint32_t)text.length) && write_bytes(writer, (const uint8_t *)text.data, text.length);
 }
 
 static bool write_double(SaveWriter *writer, double number)
@@ -138,6 +160,50 @@ static bool write_double(SaveWriter *writer, double number)
     uint64_t bits;
     memcpy(&bits, &number, sizeof bits);
     return write_word(writer, 8, bits);
+}
+
+static bool save_float32(double number)
+{
+    if (!(fabs(number) <= FLT_MAX)) {
+        return false;
+    }
+    double round_trip = (double)(float)number;
+    return number == round_trip && signbit(number) == signbit(round_trip);
+}
+
+static bool write_float32(SaveWriter *writer, double number)
+{
+    float small = (float)number;
+    uint32_t bits;
+    memcpy(&bits, &small, sizeof bits);
+    return write_word(writer, sizeof bits, bits);
+}
+
+static SavePacking integer_packing(int64_t minimum, int64_t maximum)
+{
+    if (minimum >= 0) {
+        return maximum <= UINT8_MAX ? SAVE_U8 : maximum <= UINT16_MAX ? SAVE_U16 :
+               maximum <= UINT32_MAX ? SAVE_U32 : SAVE_I64;
+    }
+    return minimum >= INT8_MIN && maximum <= INT8_MAX ? SAVE_I8 :
+           minimum >= INT16_MIN && maximum <= INT16_MAX ? SAVE_I16 :
+           minimum >= INT32_MIN && maximum <= INT32_MAX ? SAVE_I32 : SAVE_I64;
+}
+
+static bool write_integer(SaveWriter *writer, int64_t value)
+{
+    SavePacking packing = integer_packing(value, value);
+    unsigned tag = packing == SAVE_I64 ? ITEM_INT : (unsigned)(ITEM_INT_U8 + packing - SAVE_U8);
+    return write_word(writer, 1, tag) && write_word(writer, packed_widths[packing], (uint64_t)value);
+}
+
+static Type primitive_array_element(const SaveWriter *writer, SavedNode node)
+{
+    if (node.value.kind != VALUE_ARRAY) {
+        return TYPE_INFER;
+    }
+    Type element = types_element(&writer->heap->types, node.type);
+    return element == TYPE_BOOL || (element >= TYPE_BYTE && element <= TYPE_FLOAT) ? element : TYPE_INFER;
 }
 
 static bool write_nominal(SaveWriter *writer, Type type)
@@ -224,6 +290,9 @@ static bool index_save_graph(SaveWriter *writer, Value root)
     }
     for (size_t i = 0; i < writer->nodes.count; ++i) {
         SavedNode node = writer->nodes.data[i];
+        if (primitive_array_element(writer, node) != TYPE_INFER) {
+            continue;
+        }
         for (size_t j = 0; j < node.count; ++j) {
             HeapEntry entry;
             HeapStatus status = heap_entry(writer->heap, node.value, j, &entry);
@@ -254,7 +323,7 @@ static bool write_reference(SaveWriter *writer, Value value, bool owned)
     if (!found || !object_handle_equal(lookup.handle, found->handle)) {
         return save_error(writer, "cannot save a borrowed collection outside the saved ownership tree");
     }
-    return write_word(writer, 1, owned ? ITEM_OWNED : ITEM_BORROW) && write_word(writer, 4, found->id);
+    return write_word(writer, 1, owned ? ITEM_OWNED : ITEM_BORROW) && write_size(writer, found->id);
 }
 
 static bool write_value(SaveWriter *writer, Value value, bool owned)
@@ -266,8 +335,10 @@ static bool write_value(SaveWriter *writer, Value value, bool owned)
         return write_word(writer, 1, ITEM_STRING) && write_text(writer, value_string_text(value));
     case VALUE_BYTE: return write_word(writer, 1, ITEM_BYTE) && write_word(writer, 1, value.as.byte);
     case VALUE_SHORT: return write_word(writer, 1, ITEM_SHORT) && write_word(writer, 2, value.as.short_int);
-    case VALUE_INT: return write_word(writer, 1, ITEM_INT) && write_word(writer, 8, (uint64_t)value.as.integer);
-    case VALUE_FLOAT: return write_word(writer, 1, ITEM_FLOAT) && write_double(writer, value.as.decimal);
+    case VALUE_INT: return write_integer(writer, value.as.integer);
+    case VALUE_FLOAT:
+        return save_float32(value.as.decimal) ? write_word(writer, 1, ITEM_FLOAT32) && write_float32(writer, value.as.decimal) :
+               write_word(writer, 1, ITEM_FLOAT) && write_double(writer, value.as.decimal);
     case VALUE_VEC2:
         return write_word(writer, 1, ITEM_VEC2) && write_double(writer, value.as.vec2.x) &&
                write_double(writer, value.as.vec2.y);
@@ -284,13 +355,99 @@ static bool write_value(SaveWriter *writer, Value value, bool owned)
     }
 }
 
+static bool save_array_value(SaveWriter *writer, Value array, size_t index, Value *result)
+{
+    HeapStatus status = heap_array_get(writer->heap, array, index, result);
+    return status == HEAP_OK || save_error(writer, heap_status_message(status));
+}
+
+static SavePacking array_packing(SaveWriter *writer, SavedNode node)
+{
+    switch (primitive_array_element(writer, node)) {
+    case TYPE_BOOL: return SAVE_BITS;
+    case TYPE_BYTE: return SAVE_U8;
+    case TYPE_SHORT: return SAVE_U16;
+    case TYPE_INT: {
+        int64_t minimum = 0, maximum = 0;
+        for (size_t i = 0; i < node.count; ++i) {
+            Value value;
+            int64_t number;
+            if (!save_array_value(writer, node.value, i, &value) || !value_as_integer(value, &number)) {
+                save_error(writer, "native save integer array contains an invalid element");
+                return SAVE_TAGGED;
+            }
+            if (number < minimum) {
+                minimum = number;
+            }
+            if (number > maximum) {
+                maximum = number;
+            }
+        }
+        return integer_packing(minimum, maximum);
+    }
+    case TYPE_FLOAT: {
+        size_t exact = 0;
+        for (size_t i = 0; i < node.count; ++i) {
+            Value value;
+            if (!save_array_value(writer, node.value, i, &value)) {
+                return SAVE_TAGGED;
+            }
+            exact += save_float32(value.as.decimal);
+        }
+        if (exact == node.count) {
+            return SAVE_F32;
+        }
+        return exact * 4 <= node.count ? SAVE_F64 : SAVE_TAGGED;
+    }
+    default: return SAVE_TAGGED;
+    }
+}
+
+static bool write_packed(SaveWriter *writer, SavedNode node, SavePacking packing)
+{
+    uint8_t flags = 0;
+    for (size_t i = 0; i < node.count; ++i) {
+        Value value;
+        if (!save_array_value(writer, node.value, i, &value)) {
+            return false;
+        }
+        if (packing == SAVE_BITS) {
+            flags |= (uint8_t)((uint8_t)value.as.boolean << (i % 8));
+            if (i % 8 == 7 || i + 1 == node.count) {
+                if (!write_word(writer, 1, flags)) {
+                    return false;
+                }
+                flags = 0;
+            }
+        } else if (packing == SAVE_F32 || packing == SAVE_F64) {
+            if (!(packing == SAVE_F32 ? write_float32(writer, value.as.decimal) : write_double(writer, value.as.decimal))) {
+                return false;
+            }
+        } else {
+            int64_t number;
+            if (!value_as_integer(value, &number)) {
+                return save_error(writer, "native save integer array contains an invalid element");
+            }
+            if (!write_word(writer, packed_widths[packing], (uint64_t)number)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 static bool write_node(SaveWriter *writer, SavedNode node)
 {
     size_t start = writer->output.count;
-    if (!write_word(writer, 4, 0) || !write_type(writer, node.type, 0) || !write_word(writer, 4, node.count)) {
+    SavePacking packing = array_packing(writer, node);
+    if (writer->error || !write_word(writer, 4, 0) || !write_type(writer, node.type, 0) ||
+        !write_size(writer, (uint32_t)node.count) || !write_word(writer, 1, packing)) {
         return false;
     }
-    for (size_t i = 0; i < node.count; ++i) {
+    if (packing != SAVE_TAGGED && !write_packed(writer, node, packing)) {
+        return false;
+    }
+    for (size_t i = 0; packing == SAVE_TAGGED && i < node.count; ++i) {
         HeapEntry entry;
         HeapStatus status = heap_entry(writer->heap, node.value, i, &entry);
         if (status != HEAP_OK) {
@@ -308,12 +465,30 @@ static bool write_node(SaveWriter *writer, SavedNode node)
     return true;
 }
 
-const char *save_encode(const Program *program, Heap *heap, Value root, FileBytes *bytes)
+static void compress_save(SaveWriter *writer)
+{
+    FileBytes *output = &writer->output;
+    size_t size = output->count - SAVE_HEADER;
+    FileBytes packed = {0};
+    const char *error = compression_encode(COMPRESSION_ZSTD, output->data + SAVE_HEADER, size, 0, true,
+                                           COMPRESSION_LIMIT, &packed);
+    if (error) {
+        save_error(writer, error);
+    } else if (packed.count + 4 < size) {
+        output->data[SAVE_HEADER - 1] = SAVE_ZSTD;
+        binary_store_word(output->data + SAVE_HEADER, 4, true, size);
+        memcpy(output->data + SAVE_HEADER + 4, packed.data, packed.count);
+        output->count = SAVE_HEADER + 4 + packed.count;
+    }
+    free(packed.data);
+}
+
+const char *save_encode(const Program *program, Heap *heap, Value root, bool compress, FileBytes *bytes)
 {
     SaveWriter writer = {.program = program, .heap = heap};
     bool indexed = !value_is_managed(root) || index_save_graph(&writer, root);
     if (indexed && write_bytes(&writer, magic, sizeof magic) && write_word(&writer, 4, SAVE_VERSION) &&
-        write_word(&writer, 4, writer.nodes.count)) {
+        write_word(&writer, 1, 0) && write_size(&writer, (uint32_t)writer.nodes.count)) {
         if (!writer.nodes.count) {
             write_value(&writer, root, false);
         }
@@ -325,6 +500,9 @@ const char *save_encode(const Program *program, Heap *heap, Value root, FileByte
     }
     free(writer.nodes.data);
     free(writer.ids);
+    if (!writer.error && compress) {
+        compress_save(&writer);
+    }
     if (writer.error) {
         free(writer.output.data);
     } else {
@@ -359,11 +537,24 @@ static bool load_word(SaveReader *reader, unsigned size, uint64_t *result)
     return true;
 }
 
+static bool load_size(SaveReader *reader, uint64_t *result)
+{
+    if (reader->version == SAVE_LEGACY_VERSION) {
+        return load_word(reader, 4, result);
+    }
+    uint32_t count;
+    if (!binary_load_var_u32(reader->source, reader->limit, &reader->offset, &count)) {
+        return load_error(reader, "invalid compact count in native save");
+    }
+    *result = count;
+    return true;
+}
+
 static bool load_text(SaveReader *reader, Text *result)
 {
     uint64_t length;
     const uint8_t *bytes;
-    if (!load_word(reader, 4, &length) || !load_bytes(reader, (size_t)length, &bytes)) {
+    if (!load_size(reader, &length) || !load_bytes(reader, (size_t)length, &bytes)) {
         return false;
     }
     const char *text = (const char *)bytes;
@@ -380,7 +571,35 @@ static bool load_text(SaveReader *reader, Text *result)
 
 static int64_t decode_signed(uint64_t bits)
 {
-    return bits <= INT64_MAX ? (int64_t)bits : -1 - (int64_t)(UINT64_MAX - bits);
+    return binary_signed_word(bits, 8);
+}
+
+static bool load_float32(SaveReader *reader, double *number)
+{
+    uint64_t word;
+    if (!load_word(reader, 4, &word)) {
+        return false;
+    }
+    uint32_t bits = (uint32_t)word;
+    if ((bits & UINT32_C(0x7f800000)) == UINT32_C(0x7f800000)) {
+        return load_error(reader, "native save contains a nonfinite number");
+    }
+    float value;
+    memcpy(&value, &bits, sizeof value);
+    *number = value;
+    return true;
+}
+
+static bool load_packed_integer(SaveReader *reader, SavePacking packing, int64_t *result)
+{
+    uint64_t bits;
+    unsigned width = packed_widths[packing];
+    if (!load_word(reader, width, &bits)) {
+        return false;
+    }
+    bool is_signed = packing == SAVE_I8 || packing == SAVE_I16 || packing == SAVE_I32 || packing == SAVE_I64;
+    *result = is_signed ? binary_signed_word(bits, width) : (int64_t)bits;
+    return true;
 }
 
 static bool load_double(SaveReader *reader, double *number)
@@ -484,7 +703,7 @@ static bool enum_member_exists(const Program *program, Type type, int64_t number
 static bool load_reference(SaveReader *reader, uint32_t parent, bool owned, uint32_t *adoption, Value *result)
 {
     uint64_t target;
-    if (!load_word(reader, 4, &target)) {
+    if (!load_size(reader, &target)) {
         return false;
     }
     if (parent == NO_INDEX || target >= reader->count || (owned && (target <= parent || reader->nodes[target].owned))) {
@@ -502,6 +721,9 @@ static bool load_value(SaveReader *reader, uint32_t parent, uint32_t *adoption, 
     uint64_t tag, bits;
     if (!load_word(reader, 1, &tag)) {
         return false;
+    }
+    if (tag >= ITEM_INT_U8 && reader->version == SAVE_LEGACY_VERSION) {
+        return load_error(reader, "unknown value tag in native save");
     }
     *adoption = NO_INDEX;
     switch (tag) {
@@ -535,9 +757,17 @@ static bool load_value(SaveReader *reader, uint32_t parent, uint32_t *adoption, 
         }
         return true;
     }
-    case ITEM_FLOAT: {
+    case ITEM_INT_U8: case ITEM_INT_I8: case ITEM_INT_U16: case ITEM_INT_I16: case ITEM_INT_U32: case ITEM_INT_I32: {
+        int64_t integer;
+        if (!load_packed_integer(reader, (SavePacking)(SAVE_U8 + tag - ITEM_INT_U8), &integer)) {
+            return false;
+        }
+        *result = (Value){VALUE_INT, {.integer = integer}};
+        return true;
+    }
+    case ITEM_FLOAT: case ITEM_FLOAT32: {
         double number;
-        if (!load_double(reader, &number)) {
+        if (!(tag == ITEM_FLOAT32 ? load_float32(reader, &number) : load_double(reader, &number))) {
             return false;
         }
         *result = (Value){VALUE_FLOAT, {.decimal = number}};
@@ -579,6 +809,21 @@ static bool load_value(SaveReader *reader, uint32_t parent, uint32_t *adoption, 
     }
 }
 
+static bool valid_packing(Type element, SavePacking packing)
+{
+    if (packing == SAVE_TAGGED) {
+        return true;
+    }
+    switch (element) {
+    case TYPE_BOOL: return packing == SAVE_BITS;
+    case TYPE_BYTE: return packing == SAVE_U8;
+    case TYPE_SHORT: return packing == SAVE_U16;
+    case TYPE_INT: return packing >= SAVE_U8 && packing <= SAVE_I64;
+    case TYPE_FLOAT: return packing == SAVE_F32 || packing == SAVE_F64;
+    default: return false;
+    }
+}
+
 static bool load_collection(SaveReader *reader, uint32_t id, size_t *remaining)
 {
     uint64_t block;
@@ -592,24 +837,39 @@ static bool load_collection(SaveReader *reader, uint32_t id, size_t *remaining)
     reader->limit = reader->offset + (size_t)block;
     Type type = load_type(reader, 0);
     uint64_t count;
-    if (type == TYPE_INFER || !load_word(reader, 4, &count)) {
+    if (type == TYPE_INFER || !load_size(reader, &count)) {
         return false;
     }
     Type base = type_base(type);
     if (base != TYPE_ARRAY && base != TYPE_DICT) {
         return load_error(reader, "expected collection type in native save");
     }
-    if (count > *remaining || (base == TYPE_DICT && count > SAVE_DICT_ENTRIES) ||
-        count > (reader->limit - reader->offset) / (base == TYPE_DICT ? 3u : 1u)) {
+    uint64_t mode = SAVE_TAGGED;
+    if (reader->version != SAVE_LEGACY_VERSION && !load_word(reader, 1, &mode)) {
+        return false;
+    }
+    const Types *types = &reader->heap->types;
+    Type element = base == TYPE_ARRAY ? types_element(types, type) : TYPE_INFER;
+    if (mode >= SAVE_PACKING_COUNT || !valid_packing(element, (SavePacking)mode)) {
+        return load_error(reader, "invalid array packing in native save");
+    }
+    if (count > *remaining || (base == TYPE_DICT && count > SAVE_DICT_ENTRIES)) {
         return load_error(reader, "invalid collection entry count in native save");
     }
     size_t length = (size_t)count;
-    LoadedNode node = {.type = type, .count = length, .start = reader->offset, .end = reader->limit};
-    const Types *types = &reader->heap->types;
+    size_t stored = reader->limit - reader->offset;
+    if (mode == SAVE_TAGGED) {
+        if (length > stored / (base == TYPE_DICT ? 3u : 1u)) {
+            return load_error(reader, "invalid collection entry count in native save");
+        }
+    } else if (stored != (mode == SAVE_BITS ? (length + 7) / 8 : length * packed_widths[mode])) {
+        return load_error(reader, "invalid packed array length in native save");
+    }
+    LoadedNode node = {.type = type, .count = length, .start = reader->offset, .end = reader->limit,
+                       .packing = (SavePacking)mode};
     const RecordShape *shape = types_shape(types, type);
     HeapStatus status;
     if (base == TYPE_ARRAY) {
-        Type element = types_element(types, type);
         if (element == TYPE_INFER) {
             return load_error(reader, "native save array lacks an element type");
         }
@@ -619,8 +879,8 @@ static bool load_collection(SaveReader *reader, uint32_t id, size_t *remaining)
     } else {
         bool typed = type != TYPE_DICT;
         Type key = typed ? types_key(types, type) : TYPE_ANY;
-        Type element = typed ? types_element(types, type) : TYPE_ANY;
-        status = heap_make_dict(reader->heap, key, element, typed, reader->frame, reader->site, &node.value);
+        Type dict_element = typed ? types_element(types, type) : TYPE_ANY;
+        status = heap_make_dict(reader->heap, key, dict_element, typed, reader->frame, reader->site, &node.value);
     }
     if (status != HEAP_OK) {
         return load_error(reader, heap_status_message(status));
@@ -682,11 +942,50 @@ static bool restore_entry(SaveReader *reader, uint32_t id, size_t index, const R
     return true;
 }
 
+static bool restore_packed(SaveReader *reader, const LoadedNode *node)
+{
+    HeapStatus status = heap_array_reserve(reader->heap, node->value, node->count);
+    if (status != HEAP_OK) {
+        return load_error(reader, heap_status_message(status));
+    }
+    uint64_t flags = 0;
+    for (size_t i = 0; i < node->count; ++i) {
+        Value value;
+        if (node->packing == SAVE_BITS) {
+            if (i % 8 == 0 && !load_word(reader, 1, &flags)) {
+                return false;
+            }
+            value = value_bool((flags & 1) != 0);
+            flags >>= 1;
+        } else if (node->packing == SAVE_F32 || node->packing == SAVE_F64) {
+            double number;
+            if (!(node->packing == SAVE_F32 ? load_float32(reader, &number) : load_double(reader, &number))) {
+                return false;
+            }
+            value = (Value){VALUE_FLOAT, {.decimal = number}};
+        } else {
+            int64_t integer;
+            if (!load_packed_integer(reader, node->packing, &integer)) {
+                return false;
+            }
+            value = value_integer(integer);
+        }
+        status = heap_array_add(reader->heap, node->value, value, false);
+        if (status != HEAP_OK) {
+            return load_error(reader, heap_status_message(status));
+        }
+    }
+    return !flags || load_error(reader, "invalid padding bits in native save boolean array");
+}
+
 static bool restore_collection(SaveReader *reader, uint32_t id)
 {
     const LoadedNode *node = &reader->nodes[id];
     reader->offset = node->start;
     reader->limit = node->end;
+    if (node->packing != SAVE_TAGGED) {
+        return restore_packed(reader, node);
+    }
     const RecordShape *shape = types_shape(&reader->heap->types, node->type);
     for (size_t i = 0; i < node->count; ++i) {
         if (!restore_entry(reader, id, i, shape)) {
@@ -694,6 +993,48 @@ static bool restore_collection(SaveReader *reader, uint32_t id)
         }
     }
     return reader->offset == reader->limit || load_error(reader, "unexpected data in native save collection");
+}
+
+static bool read_save_header(SaveReader *reader, FileBytes *decoded)
+{
+    uint64_t version;
+    if (!load_word(reader, 4, &version)) {
+        return false;
+    }
+    if (version != SAVE_LEGACY_VERSION && version != SAVE_VERSION) {
+        return load_error(reader, "unsupported native save version");
+    }
+    reader->version = (unsigned)version;
+    if (version == SAVE_LEGACY_VERSION) {
+        return true;
+    }
+    uint64_t flags;
+    if (!load_word(reader, 1, &flags)) {
+        return false;
+    }
+    if (!flags) {
+        return true;
+    }
+    if (flags != SAVE_ZSTD) {
+        return load_error(reader, "invalid native save compression flags");
+    }
+    uint64_t original;
+    if (!load_word(reader, 4, &original)) {
+        return false;
+    }
+    size_t stored = reader->limit - reader->offset;
+    if (original > SAVE_SIZE_LIMIT - SAVE_HEADER || stored + 4 >= original) {
+        return load_error(reader, "invalid compressed native save length");
+    }
+    const char *error = compression_decode(COMPRESSION_ZSTD, reader->source + reader->offset, stored,
+                                           (size_t)original, decoded);
+    if (error || decoded->count != original) {
+        return load_error(reader, error ? error : "incorrect decoded native save length");
+    }
+    reader->source = decoded->data;
+    reader->offset = 0;
+    reader->limit = decoded->count;
+    return true;
 }
 
 const char *save_decode(const Program *program, Heap *heap, const uint8_t *data, size_t count,
@@ -708,18 +1049,19 @@ const char *save_decode(const Program *program, Heap *heap, const uint8_t *data,
     }
     SaveReader reader = {.program = program, .heap = heap, .source = data, .offset = sizeof magic,
                          .limit = count, .frame = frame, .site = site};
-    uint64_t version = 0, nodes = 0;
-    if (load_word(&reader, 4, &version) && load_word(&reader, 4, &nodes)) {
-        if (version != SAVE_VERSION) {
-            load_error(&reader, "unsupported native save version");
-        } else if (nodes > SAVE_NODES || nodes > (count - reader.offset) / 9) {
+    FileBytes decoded = {0};
+    uint64_t nodes = 0;
+    if (read_save_header(&reader, &decoded) && load_size(&reader, &nodes)) {
+        unsigned minimum_node = reader.version == SAVE_LEGACY_VERSION ? 9u : 7u;
+        if (nodes > SAVE_NODES || nodes > (reader.limit - reader.offset) / minimum_node) {
             load_error(&reader, "invalid collection count in native save");
         }
     }
+    size_t end = reader.limit;
     uint32_t allocated = 0;
     if (!reader.error && nodes == 0) {
         uint32_t reference;
-        if (load_value(&reader, NO_INDEX, &reference, result) && reader.offset != count) {
+        if (load_value(&reader, NO_INDEX, &reference, result) && reader.offset != end) {
             value_release(*result);
             load_error(&reader, "unexpected data after native save value");
         }
@@ -733,7 +1075,7 @@ const char *save_decode(const Program *program, Heap *heap, const uint8_t *data,
         while (!reader.error && allocated < reader.count && load_collection(&reader, allocated, &remaining)) {
             ++allocated;
         }
-        if (!reader.error && reader.offset != count) {
+        if (!reader.error && reader.offset != end) {
             load_error(&reader, "unexpected data after native save collections");
         }
         for (uint32_t i = allocated; !reader.error && i > 0; --i) {
@@ -755,6 +1097,7 @@ const char *save_decode(const Program *program, Heap *heap, const uint8_t *data,
         }
     }
     free(reader.nodes);
-    *error_offset = reader.offset;
+    *error_offset = reader.offset + (reader.source == decoded.data ? SAVE_HEADER + 4 : 0);
+    free(decoded.data);
     return reader.error;
 }

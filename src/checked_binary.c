@@ -307,34 +307,6 @@ const char *checked_binary_raw(const CheckedBinary *buffer, FileBytes *bytes)
     return NULL;
 }
 
-static size_t write_count(uint8_t *data, uint32_t count)
-{
-    size_t length = 0;
-    while (count >= 128) {
-        data[length++] = (uint8_t)((count & 127) | 128);
-        count >>= 7;
-    }
-    data[length++] = (uint8_t)count;
-    return length;
-}
-
-static bool read_count(const uint8_t *data, size_t limit, size_t *offset, uint32_t *result)
-{
-    uint32_t count = 0;
-    for (unsigned shift = 0; shift <= 28 && *offset < limit; shift += 7) {
-        uint8_t byte = data[(*offset)++];
-        if (shift == 28 && byte > 15) {
-            return false;
-        }
-        count |= (uint32_t)(byte & 127) << shift;
-        if (!(byte & 128)) {
-            *result = count;
-            return byte != 0;
-        }
-    }
-    return false;
-}
-
 static bool append_body(FileBytes *body, const uint8_t *data, size_t size)
 {
     if (!size) {
@@ -352,9 +324,9 @@ static bool append_body(FileBytes *body, const uint8_t *data, size_t size)
 static bool write_record(FileBytes *body, uint8_t tag, uint32_t count, uint32_t width)
 {
     uint8_t record[11] = {tag};
-    size_t length = 1 + write_count(record + 1, count);
+    size_t length = 1 + binary_store_var_u32(record + 1, count);
     if (tag == CHECKED_BINARY_BYTES || tag == CHECKED_BINARY_TEXT) {
-        length += write_count(record + length, width);
+        length += binary_store_var_u32(record + length, width);
     }
     return append_body(body, record, length);
 }
@@ -435,7 +407,7 @@ static const char *decode_layout(CheckedBinary *buffer, const uint8_t *body, siz
     while (position < layout_size) {
         uint8_t tag = body[position++];
         uint32_t count;
-        if (!read_count(body, layout_size, &position, &count)) {
+        if (!binary_load_var_u32(body, layout_size, &position, &count) || !count) {
             return "invalid checked binary run count";
         }
         if (tag == FIELD_GAP) {
@@ -448,7 +420,7 @@ static const char *decode_layout(CheckedBinary *buffer, const uint8_t *body, siz
         bool variable = tag == CHECKED_BINARY_BYTES || tag == CHECKED_BINARY_TEXT;
         uint32_t width;
         if (variable) {
-            if (!read_count(body, layout_size, &position, &width) || width < FIELD_LENGTH) {
+            if (!binary_load_var_u32(body, layout_size, &position, &width) || width < FIELD_LENGTH) {
                 return "invalid checked binary variable field width";
             }
         } else {

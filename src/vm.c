@@ -1958,7 +1958,8 @@ static bool native_save(Vm *vm, const Frame *frame, NativeId operation, const Sl
     }
     if (operation == NATIVE_BINARY_ENCODE) {
         FileBytes bytes;
-        const char *failure = save_encode(vm->program, &vm->heap, args[0].value, &bytes);
+        const char *failure = save_encode(vm->program, &vm->heap, args[0].value,
+                                          args[1].bound && args[1].value.as.boolean, &bytes);
         return failure ? runtime_error(vm, frame, failure) : native_bytes(vm, frame, bytes, result);
     }
     char *path = NULL;
@@ -1973,7 +1974,8 @@ static bool native_save(Vm *vm, const Frame *frame, NativeId operation, const Sl
         if (!vfs_writable(&vm->vfs, path)) {
             file_error = EROFS;
         } else {
-            failure = save_encode(vm->program, &vm->heap, args[1].value, &bytes);
+            failure = save_encode(vm->program, &vm->heap, args[1].value,
+                                  args[2].bound && args[2].value.as.boolean, &bytes);
             if (failure) {
                 ok = runtime_error(vm, frame, failure);
             } else {

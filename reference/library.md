@@ -2133,11 +2133,32 @@ Call `free(buffer)` when finished. A bound method borrows its receiver.
 
 ### Native saves
 
-`binary.encode(value)` and `binary.decode(bytes)` operate on an owned packed byte array. `binary.save(path, value)` writes the same representation through a sibling temporary file and replaces the destination after a successful write. `binary.load(path)` reads it. Free a loaded collection when its owner finishes with it.
+`binary.encode(value, compress = false)` returns an owned packed byte array.
+`binary.decode(bytes)` reads that representation. `binary.save(path, value,
+compress = false)` writes it through a sibling temporary file and replaces the
+destination after a successful write. `binary.load(path)` reads it. Free a
+loaded collection when its owner finishes with it. With `compress = true`, the
+writer retains Zstandard compression when the complete stored file is smaller.
 
-The native save format begins with `BLITSAVE` and a little-endian version word. Version 1 preserves scalar numeric representations, UTF-8 strings, vectors, rectangles, colors, enums, typed arrays, dictionaries and named dictionary definitions. Nominal identities are based on the defining module's project-relative path and the declaration name. A named dictionary loads against its current field names, order and types. The loader uses saved fields directly and does not evaluate defaults.
+The native save format begins with `BLITSAVE` and a little-endian version word.
+Current SDKs write version 2 and read versions 1 and 2. Older SDKs report an
+unsupported version for version-2 files. Version 2 uses compact counts,
+adaptive integer encodings and binary32 for decimals that round-trip exactly.
+Typed boolean and numeric arrays can use packed representations.
 
-The save contains the root and its owned descendants. Borrowed references to objects inside that tree preserve shared identity and cycles. A borrow outside that tree raises an error. Functions and active native resources cannot appear in a save. Loads check lengths, tags, collection and ownership references, schemas and the size limit. Version 1 is limited to 64 MiB, 262,144 collections, 1,048,576 collection entries, and 4,096 entries in any one dictionary. Unknown format versions and schemas are errors.
+Both versions preserve scalar numeric representations, UTF-8 strings, vectors,
+rectangles, colors, enums, typed arrays, dictionaries and named dictionary
+definitions. Nominal identities use the defining module's project-relative
+path and declaration name. A named dictionary loads against its current field
+names, order and types, using the saved values in place of its defaults.
+
+The save contains the root and its owned descendants. Borrowed references to
+objects inside that tree preserve shared identity and cycles. A borrow outside
+that tree raises an error. Functions and active native resources cannot appear
+in a save. Loads check lengths, tags, collection and ownership references,
+schemas and the size limit. Saves are limited to 64 MiB decoded, 262,144
+collections, 1,048,576 collection entries, and 4,096 entries in any dictionary.
+Unknown format versions and schemas are errors.
 
 ## JSON
 

@@ -566,7 +566,7 @@ if(BUILD_TESTING)
             path path_invalid file_system fs_invalid_mode fs_invalid_text fs_stale_file fs_copy_file
             binary binary_bounds binary_unsigned binary_nonfinite binary_buffer
             json json_duplicate json_bad_unicode json_bad_number json_cycle json_key json_depth
-            checked_binary save_graph save_version save_signature save_truncated save_owner save_schema save_resource
+            checked_binary save_graph save_compact save_version save_signature save_truncated save_owner save_schema save_resource
             compression compression_limit compression_crc compression_truncated
             archive archive_encryption archive_layout archive_crc vfs vfs_readonly vfs_isolated vfs_escape
             date date_invalid date_pattern date_component game_clock time_scale time_paused
