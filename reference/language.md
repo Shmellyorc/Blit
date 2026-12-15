@@ -372,7 +372,14 @@ damaged.emit(10)
 damaged.disconnect(show_damage)
 ```
 
-A signal accepts typed positional or named arguments. Listeners receive arguments in the declaration’s parameter order, and managed arguments are borrowed. Connections are kept in registration order and a repeated connection to the same callable has no effect. Disconnecting a listener prevents its pending invocation in a dispatch. A listener connected during dispatch participates in a later emission.
+A signal accepts typed positional or named arguments. Listeners receive arguments in the declaration’s parameter order, and managed arguments are borrowed. Connections are kept in registration order. Disconnecting a listener prevents its pending invocation in a dispatch. A listener connected during dispatch participates in a later emission.
+
+Connections are scoped to the host or the scene that calls `connect`. Repeating
+`connect` with the same callable in that context has no effect. Use `disconnect`
+in that same context. If a listener is bound to another scene, both scenes must
+be active for the connection to receive an emission. Removing either scene
+disconnects it. The connection keeps the callback alive.
+Captured allocations retain their original owners and are checked when used.
 
 `await damaged` resumes after an emission and yields no value. If an awaited signal is destroyed, the coroutine receives a runtime error. Module declarations are released at shutdown. Local signals follow explicit allocation ownership, so free a local signal or give it an owner. Declaring a signal as a named dictionary field creates an independent signal for each dictionary instance. Freeing the owner disconnects listeners and invalidates the signal. Deep copies create independent signals with the same signatures and empty listener lists.
 

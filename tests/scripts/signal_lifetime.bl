@@ -1,0 +1,107 @@
+import scene
+import time
+import "scenes/shared.bl"
+
+receiver := scene.add("scenes/signal_receiver.bl")
+first := scene.add("scenes/signal_registrar.bl")
+second := scene.add("scenes/signal_registrar.bl")
+scene.flush()
+pulse := shared.events()
+pulse.disconnect(shared.last_callback())
+pulse.emit(1)
+assert(shared.history() == "received1 received1 ")
+scene.configure(first, active = false)
+pulse.emit(2)
+assert(shared.history() == "received1 received1 received2 ")
+scene.configure(receiver, active = false)
+pulse.emit(3)
+assert(shared.history() == "received1 received1 received2 ")
+scene.configure(receiver, active = true)
+scene.configure(first, active = true)
+scene.flush()
+scene.remove(first)
+scene.flush()
+pulse.emit(4)
+assert(shared.history() == "received1 received1 received2 received4 ")
+pulse.connect(shared.last_callback())
+pulse.emit(5)
+assert(shared.history() == "received1 received1 received2 received4 received5 received5 ")
+scene.remove(receiver)
+scene.flush()
+assert(scene.alive(second))
+pulse.emit(6)
+assert(shared.history() == "received1 received1 received2 received4 received5 received5 ")
+try
+    pulse.connect(shared.last_callback())
+    assert(false)
+catch message
+    assert(message == "listener belongs to a removed scene")
+end
+scene.remove(second)
+scene.flush()
+shared.reset_history()
+
+fn record_values(values : array[int]) -> fn
+    return fn(value : int)
+        shared.record("captured{values[0] + value}")
+    end
+end
+
+values : array[int] = [12]
+listener := record_values(values)
+pulse.connect(listener)
+pulse.emit(1)
+assert(shared.history() == "captured13 ")
+free(values)
+try
+    pulse.emit(2)
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+pulse.disconnect(listener)
+pulse.emit(3)
+assert(shared.history() == "captured13 ")
+
+fn make_event() -> signal
+    signal local_event(value : int)
+    return local_event
+end
+
+active := make_event()
+fn replacement(value : int)
+    shared.record("replacement{value}")
+end
+fn replace_during_dispatch(value : int)
+    shared.record("replace{value}")
+    free(active)
+    active = make_event()
+    active.connect(replacement)
+end
+
+active.connect(replace_during_dispatch)
+active.connect(replacement)
+shared.reset_history()
+active.emit(6)
+assert(shared.history() == "replace6 ")
+active.emit(7)
+assert(shared.history() == "replace6 replacement7 ")
+free(active)
+
+fn wait_for_destroyed(signal_to_wait : signal)
+    defer shared.record("cleanup")
+    try
+        await signal_to_wait
+        assert(false)
+    catch message
+        assert(message == "awaited signal was destroyed")
+        shared.record("destroyed")
+    end
+end
+
+remaining := make_event()
+wait_for_destroyed(remaining)
+free(remaining)
+await time.wait(0.05, unscaled = true)
+assert(shared.history() == "replace6 replacement7 destroyed cleanup ")
+print("signal connection and waiter lifetimes verified")

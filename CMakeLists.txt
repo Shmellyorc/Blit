@@ -552,7 +552,8 @@ if(BUILD_TESTING)
             dict_duplicate dict_key dict_value dict_iter_free copy_stale enum_overflow enum_type enum_member unknown_type
             convert_rounding convert_trailing record_unknown_field record_distinct_type record_fixed packed_stale packed_borrowed
             throw_type throw_trace defer_trace defer_return closure_free_borrow closure_const task_cancel pending_result
-            defer_await signal_type signal_deadlock allocation_history math_domain math_precision bad_color constant_vector geometry_invalid)
+            defer_await signal_type signal_deadlock signal_lifetime allocation_history math_domain math_precision
+            bad_color constant_vector geometry_invalid)
         add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
             -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tests/${case}

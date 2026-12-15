@@ -1,0 +1,7 @@
+import "shared.bl"
+
+fn enter()
+    callback := shared.last_callback()
+    shared.events().connect(callback)
+    shared.events().connect(callback)
+end

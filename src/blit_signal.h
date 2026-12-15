@@ -5,7 +5,7 @@
 
 typedef struct {
     Value callback;
-    uint64_t scene;
+    uint64_t registrar;
 } SignalListener;
 
 typedef struct SignalState {
@@ -21,6 +21,7 @@ void signal_destroy(SignalState *signal);
 bool signal_connect(SignalState *signal, Value listener, uint64_t scene);
 void signal_disconnect(SignalState *signal, Value listener, uint64_t scene);
 void signal_disconnect_scene(SignalState *signal, uint64_t scene);
+bool signal_has_scene(const SignalState *signal, uint64_t scene);
 size_t signal_begin(SignalState *signal);
 void signal_end(SignalState *signal);
 

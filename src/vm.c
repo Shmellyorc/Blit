@@ -10331,6 +10331,11 @@ static bool wake_signal_waiters(Vm *vm, const Frame *frame, ObjectHandle signal)
     return true;
 }
 
+static bool signal_scene_active(uint64_t id, const Scene *scene)
+{
+    return !id || (scene && !scene->retiring && scene->active && (!scene->entered || scene->was_active));
+}
+
 static bool dispatch_signal(Vm *vm, Frame caller, ObjectHandle handle, SignalState *signal,
                             CallSite site, const Value *captured)
 {
@@ -10370,12 +10375,14 @@ static bool dispatch_signal(Vm *vm, Frame caller, ObjectHandle handle, SignalSta
             if (listener.kind == VALUE_VOID) {
                 continue;
             }
-            Frame dispatch = caller;
-            dispatch.scene = find_scene(vm, entry.scene);
-            if (entry.scene && (!dispatch.scene || dispatch.scene->retiring ||
-                                !dispatch.scene->active || (dispatch.scene->entered && !dispatch.scene->was_active))) {
+            Scene *registrar = find_scene(vm, entry.registrar);
+            uint64_t bound_scene = value_script_scene(listener);
+            Scene *bound = bound_scene == entry.registrar ? registrar : find_scene(vm, bound_scene);
+            if (!signal_scene_active(entry.registrar, registrar) || !signal_scene_active(bound_scene, bound)) {
                 continue;
             }
+            Frame dispatch = caller;
+            dispatch.scene = registrar;
             value_retain(listener);
             size_t frames = vm->fiber->frames.count;
             size_t scopes = vm->fiber->scopes.count;
@@ -10408,18 +10415,31 @@ static bool dispatch_signal(Vm *vm, Frame caller, ObjectHandle handle, SignalSta
     return ok;
 }
 
-static bool track_scene_signal(Scene *scene, ObjectHandle signal)
+static bool track_scene_signal(Vm *vm, Scene *scene, ObjectHandle handle)
 {
+    if (!scene) {
+        return true;
+    }
+    size_t count = 0;
+    bool found = false;
     for (size_t i = 0; i < scene->connection_count; ++i) {
-        if (object_handle_equal(scene->connections[i], signal)) {
-            return true;
+        ObjectHandle previous = scene->connections[i];
+        SignalState *signal = heap_signal(&vm->heap, previous);
+        bool matching = object_handle_equal(previous, handle);
+        if (matching || (signal && signal_has_scene(signal, scene->id))) {
+            scene->connections[count++] = previous;
+            found |= matching;
         }
+    }
+    scene->connection_count = count;
+    if (found) {
+        return true;
     }
     if (!reserve(&scene->connections, &scene->connection_capacity, scene->connection_count + 1,
                  sizeof *scene->connections)) {
         return false;
     }
-    scene->connections[scene->connection_count++] = signal;
+    scene->connections[scene->connection_count++] = handle;
     return true;
 }
 
@@ -10447,12 +10467,14 @@ static bool invoke_signal(Vm *vm, Frame caller, BoundSignalMethod method, CallSi
         ok = bind_arguments(vm, &caller, site, &parameter, 1, 1, &argument, ARGUMENT_BORROW, captured);
         if (ok) {
             uint64_t bound_scene = value_script_scene(argument.value);
-            Scene *owner = bound_scene ? find_scene(vm, bound_scene) : caller.scene;
-            uint64_t id = owner ? owner->id : 0;
+            Scene *registrar = caller.scene;
+            uint64_t id = registrar ? registrar->id : 0;
             if (method.method == SIGNAL_CONNECT) {
+                Scene *owner = bound_scene == id ? registrar : find_scene(vm, bound_scene);
                 if (bound_scene && !owner) {
                     ok = runtime_error(vm, &caller, "listener belongs to a removed scene");
-                } else if ((owner && !track_scene_signal(owner, method.handle)) ||
+                } else if (!track_scene_signal(vm, registrar, method.handle) ||
+                           (owner != registrar && !track_scene_signal(vm, owner, method.handle)) ||
                            !signal_connect(state, argument.value, id)) {
                     ok = vm_error(vm, &caller, active_span(&caller), "BL0001", "cannot connect signal listener");
                 }

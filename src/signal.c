@@ -27,7 +27,7 @@ bool signal_connect(SignalState *signal, Value listener, uint64_t scene)
 {
     for (size_t i = 0; i < signal->count; ++i) {
         SignalListener entry = signal->listeners[i];
-        if (entry.scene == scene && value_equal(entry.callback, listener)) {
+        if (entry.registrar == scene && value_equal(entry.callback, listener)) {
             return true;
         }
     }
@@ -55,7 +55,7 @@ void signal_disconnect(SignalState *signal, Value listener, uint64_t scene)
 {
     for (size_t i = 0; i < signal->count; ++i) {
         SignalListener *entry = &signal->listeners[i];
-        if (entry->scene == scene && value_equal(entry->callback, listener)) {
+        if (entry->registrar == scene && value_equal(entry->callback, listener)) {
             value_release(entry->callback);
             *entry = (SignalListener){0};
             if (!signal->emitting) {
@@ -66,11 +66,27 @@ void signal_disconnect(SignalState *signal, Value listener, uint64_t scene)
     }
 }
 
+static bool listener_uses_scene(SignalListener listener, uint64_t scene)
+{
+    return listener.callback.kind != VALUE_VOID &&
+        (listener.registrar == scene || value_script_scene(listener.callback) == scene);
+}
+
+bool signal_has_scene(const SignalState *signal, uint64_t scene)
+{
+    for (size_t i = 0; i < signal->count; ++i) {
+        if (listener_uses_scene(signal->listeners[i], scene)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void signal_disconnect_scene(SignalState *signal, uint64_t scene)
 {
     for (size_t i = 0; i < signal->count; ++i) {
         SignalListener *entry = &signal->listeners[i];
-        if (entry->scene == scene) {
+        if (listener_uses_scene(*entry, scene)) {
             value_release(entry->callback);
             *entry = (SignalListener){0};
         }

@@ -1,0 +1,11 @@
+import scene
+import "shared.bl"
+
+fn receive(value : int)
+    assert(scene.current() != nil)
+    shared.record("received{value}")
+end
+
+fn enter()
+    shared.remember(scene.current(), receive)
+end
