@@ -1,4 +1,5 @@
 #include "vm.h"
+#include "jit.h"
 #include "crash_report.h"
 #include "profiler.h"
 #include "string_value.h"
@@ -270,6 +271,8 @@ struct Vm {
     uint64_t profile_started;
     bool profile_timed;
     RuntimeStats stats;
+    Jit jit;
+    bool jit_enabled;
     Heap heap;
     Vfs vfs;
     HostProcesses host_processes;
@@ -10564,9 +10567,8 @@ static bool execute_closure(Vm *vm, const Frame *frame, Instruction ins)
     return true;
 }
 
-static bool execute_return(Vm *vm, Frame frame, Instruction ins)
+static bool execute_return(Vm *vm, Frame frame, Value value)
 {
-    Value value = ins.a == NO_INDEX ? (Value){.kind = VALUE_VOID} : read_value(vm, &frame, ins.a);
     if (value.kind == VALUE_VOID && frame.requires_result) {
         return tilemap_failure(vm, &frame, NATIVE_TILEMAP_INSTANTIATE, "entity factory must return a value");
     }
@@ -10606,6 +10608,38 @@ static bool execute_return(Vm *vm, Frame frame, Instruction ins)
     value_release(result);
     pop_frame(vm, false);
     return true;
+}
+
+static bool execute_jit(Vm *vm, Frame *frame, Value *result)
+{
+    const Function *fn = frame->fn;
+    Profiler *profile = vm->options->profile;
+    JitCode code = jit_function(&vm->jit, vm->program, fn, profile);
+    if (!code) {
+        return false;
+    }
+    NativeArgument arguments[NATIVE_REGISTER_LIMIT];
+    for (uint32_t i = 0; i < fn->parameter_count; ++i) {
+        Value input = read_value(vm, frame, i);
+        arguments[i] = (NativeArgument){0};
+        if (input.kind == VALUE_ARRAY) {
+            if (heap_integer_data(&vm->heap, input, &arguments[i].elements, &arguments[i].count) != HEAP_OK) {
+                return false;
+            }
+        } else if (!native_integer(input, &arguments[i].value)) {
+            return false;
+        }
+    }
+    int64_t value;
+    bool completed = code(arguments, &value) != 0;
+    if (profile) {
+        profile->jit_calls += completed;
+        profile->jit_fallbacks += !completed;
+    }
+    if (completed) {
+        *result = (Value){VALUE_INT, {.integer = value}};
+    }
+    return completed;
 }
 
 static bool execute_range_start(Vm *vm, Frame *frame, Instruction ins)
@@ -10926,6 +10960,13 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
             profile_switch(vm, vm->fiber, vm->fiber->frames.count);
         }
         Frame *frame = &vm->fiber->frames.data[vm->fiber->frames.count - 1];
+        Value result;
+        if (vm->jit_enabled && !block && !frame->ip && execute_jit(vm, frame, &result)) {
+            if (!execute_return(vm, *frame, result)) {
+                return false;
+            }
+            continue;
+        }
         Instruction ins = frame->fn->instructions.data[frame->ip++];
         Span span = active_span(frame);
         if (vm->options->crash_report) {
@@ -10934,7 +10975,6 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
         if (vm->heap.debug) {
             vm->heap.current_site = (AllocationSite){&frame->fn->module->source, span};
         }
-        Value result;
         const char *failure;
         switch ((Opcode)ins.op) {
         case OP_CONST:
@@ -11248,7 +11288,8 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
             if (block && vm->fiber->frames.count == minimum_frames + 1) {
                 return runtime_error(vm, frame, "return inside deferred block");
             }
-            if (!execute_return(vm, *frame, ins)) {
+            Value returned = ins.a == NO_INDEX ? (Value){.kind = VALUE_VOID} : read_value(vm, frame, ins.a);
+            if (!execute_return(vm, *frame, returned)) {
                 return false;
             }
             break;
@@ -12685,6 +12726,10 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
         vm.heap.metrics = &options->profile->heap;
         vm.physics.metrics = &options->profile->physics;
     }
+    vm.jit_enabled = options->jit && jit_available() && !options->debugger && !options->crash_report;
+    if (options->profile) {
+        options->profile->jit_enabled = vm.jit_enabled;
+    }
     if (!types_clone(&vm.heap.types, &program->types)) {
         report_startup_error(&vm, "BL0001", "out of memory");
         return EXIT_FAILURE;
@@ -12853,6 +12898,7 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
     free(vm.video_events.monitors.data);
     free(vm.video_events.window.data);
     program_destroy(&vm.scene_program);
+    jit_destroy(&vm.jit);
     return ok ? vm.exit_code : EXIT_FAILURE;
 }
 

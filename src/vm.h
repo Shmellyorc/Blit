@@ -33,6 +33,7 @@ typedef struct {
     bool virtual_time;
     bool debug_memory;
     bool crash_report;
+    bool jit;
     DiagnosticStyle diagnostics;
     const VmDebugger *debugger;
     Profiler *profile;

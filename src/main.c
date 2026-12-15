@@ -23,6 +23,8 @@ static void usage(FILE *stream)
           "  --check          Compile and validate the source without executing it.\n"
           "  --virtual-time   Advance the headless scheduler's clock without sleeping.\n"
           "  --debug-memory   Record allocation and free locations.\n"
+          "  --jit            Enable MIR for supported functions when available.\n"
+          "  --no-jit         Run using the bytecode interpreter.\n"
           "  --diagnostics=text|json  Select the format of diagnostics on stderr.\n"
           "  --crash-report PATH     Record abnormal termination in a new file.\n"
           "  --color=auto|never|always  Set the color policy for text diagnostics.\n", stream);
@@ -68,6 +70,8 @@ int blit_cli(int argc, char **argv)
             vm.virtual_time = true;
         } else if (options && strcmp(arg, "--debug-memory") == 0) {
             vm.debug_memory = true;
+        } else if (options && (strcmp(arg, "--jit") == 0 || strcmp(arg, "--no-jit") == 0)) {
+            vm.jit = strcmp(arg, "--jit") == 0;
         } else if (options && strcmp(arg, "--diagnostics=json") == 0) {
             vm.diagnostics.json = true;
         } else if (options && strcmp(arg, "--diagnostics=text") == 0) {

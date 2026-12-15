@@ -239,6 +239,7 @@ HeapStatus heap_make_array(Heap *heap, Type element, size_t length, uint64_t fra
 HeapStatus heap_take_bytes(Heap *heap, uint8_t *data, size_t size, size_t capacity,
                            uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_bytes(Heap *heap, Value array, uint8_t **data, size_t *size);
+HeapStatus heap_integer_data(Heap *heap, Value array, const int64_t **data, size_t *count);
 HeapStatus heap_array_get(Heap *heap, Value array, size_t index, Value *result);
 HeapStatus heap_array_find(Heap *heap, Value array, Value target, bool prefer_current, size_t *index);
 HeapStatus heap_array_reserve(Heap *heap, Value array, size_t capacity);

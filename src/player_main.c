@@ -12,7 +12,7 @@
 
 static int usage(FILE *out, int status)
 {
-    fputs("Usage: blit-player [--root PROJECT] [--virtual-time] [--diagnostics=json]\n"
+    fputs("Usage: blit-player [--root PROJECT] [--jit|--no-jit] [--virtual-time] [--diagnostics=json]\n"
           "                   [--debug-memory] [--crash-report FILE] --bytecode FILE.blc [-- ARGS...]\n", out);
     return status;
 }
@@ -151,6 +151,8 @@ int blit_cli(int argc, char **argv)
             options.virtual_time = true;
         } else if (strcmp(arg, "--debug-memory") == 0) {
             options.debug_memory = true;
+        } else if (strcmp(arg, "--jit") == 0 || strcmp(arg, "--no-jit") == 0) {
+            options.jit = strcmp(arg, "--jit") == 0;
         } else if (strcmp(arg, "--diagnostics=json") == 0) {
             options.diagnostics.json = true;
         } else if (strcmp(arg, "--") == 0) {

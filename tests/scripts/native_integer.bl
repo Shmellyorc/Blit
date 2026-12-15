@@ -1,0 +1,61 @@
+fn sum_values(values : array[int], limit : int) -> int
+    total : int = 0
+    for i in 0..limit then
+        if i % 2 == 0 then
+            total += values[i] * 2
+        else
+            total -= values[i]
+        end
+    end
+    return total
+end
+
+fn first_index(first : int, last : int, stride : int) -> int
+    for i in reverse first..last step stride then
+        return i
+    end
+    return first
+end
+
+fn arithmetic(a : int, b : int) -> int
+    return a + b
+end
+
+fn modulo(a : int, b : int) -> int
+    return a % b
+end
+
+fn wrapped(value : int) -> int
+    defer print("wrapper cleanup")
+    return arithmetic(value, -2)
+end
+
+values : array[int] = [8, 3, -2, 5]
+assert(sum_values(values, 4) == 4)
+assert(sum_values(values, 0) == 0)
+assert(first_index(-9223372036854775808, 9223372036854775807, 2) == 9223372036854775806)
+assert(first_index(1, 1, 1) == 1)
+assert(modulo(-17, 5) == -2)
+assert(wrapped(22) == 20)
+
+try
+    sum_values(values, 5)
+    assert(false)
+catch message
+    assert(message == "array index out of bounds")
+end
+try
+    arithmetic(9223372036854775807, 1)
+    assert(false)
+catch message
+    assert(message == "signed integer overflow")
+end
+try
+    first_index(0, 8, 0)
+    assert(false)
+catch message
+    assert(message == "range step must be a positive signed integer")
+end
+assert(modulo(-9223372036854775808, -1) == 0)
+free(values)
+print("native integer functions verified")

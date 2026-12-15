@@ -108,6 +108,27 @@ target statically bound identifier spans. Runtime strings and dynamic collection
 keys may require corresponding edits. Library and language references are
 installed under `share/blit/reference` for offline use.
 
+## Execution backends
+
+Blit uses the register-based VM by default. It runs source and compiled images
+and provides full debugger support. On Linux x86-64 and ARM64, an SDK built
+with `-DBLIT_ENABLE_MIR=ON` can opt into MIR machine code with `--jit` before the
+script or image argument. Use `--no-jit` to select the VM. The flag is accepted
+on VM-only SDKs, where execution stays interpreted.
+
+MIR compiles suitable functions on their first call. Native coverage includes
+exact integer arithmetic and comparisons, branches, ranges, and bounded
+reads from packed `array[int]` parameters. Blit uses the same argument binding,
+return path, and ownership checks in both modes. Unsupported functions use the
+VM. A failed native bounds, range, or arithmetic check retries in the VM so
+the original source diagnostic is preserved. Debug and crash-report sessions
+use the interpreter.
+
+Run `blitprof --jit --output profile.json game.bl` to see whether native
+execution was enabled, how many functions compiled, how many candidates
+remained in the VM, and how many calls completed or fell back. The report
+includes compilation wall time.
+
 ## Debugger and ownership
 
 Start `blitdbg --stdio` as a Debug Adapter Protocol subprocess. Launch takes

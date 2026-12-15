@@ -33,6 +33,7 @@ include(CTest)
 option(BLIT_SANITIZERS "Enable address and undefined behavior sanitizers" OFF)
 option(BLIT_GPU_TESTS "Register integration tests that require a display and SDL GPU device" OFF)
 option(BLIT_ENABLE_LOCALE "Build the ICU-backed localization library" ON)
+option(BLIT_ENABLE_MIR "Build the optional MIR JIT compiler" OFF)
 option(BLIT_DESKTOP_TESTS "Register Linux desktop dialog integration tests using Xvfb and Zenity" OFF)
 option(BLIT_AUDIO_DEVICE_TESTS "Register Linux PulseAudio playback and monitor capture tests" OFF)
 option(BLIT_REQUIRE_INTEROP_TESTS "Require Python, Pillow WebP and OpenSSL for release tests" OFF)
@@ -76,6 +77,22 @@ else()
 endif()
 
 include(FetchContent)
+if(BLIT_ENABLE_MIR)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR
+       NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|aarch64|arm64)$")
+        message(FATAL_ERROR "The Blit MIR backend currently supports Linux x86-64 and ARM64 builds")
+    endif()
+    FetchContent_Declare(blit_mir
+        URL https://codeload.github.com/vnmakarov/mir/tar.gz/b1360f38e4e041b3f79a34e4ddee965214b5eace
+        URL_HASH SHA256=0c033c0f972254fe8ad419f4be1fd29aa5b565fdec02b54fda400b06e61741fc
+        SOURCE_SUBDIR blit-unused)
+    FetchContent_MakeAvailable(blit_mir)
+    add_library(blit_mir STATIC "${blit_mir_SOURCE_DIR}/mir.c" "${blit_mir_SOURCE_DIR}/mir-gen.c")
+    target_include_directories(blit_mir SYSTEM PUBLIC "${blit_mir_SOURCE_DIR}")
+    set_target_properties(blit_mir PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS ON)
+    target_compile_options(blit_mir PRIVATE -fsigned-char)
+endif()
+
 FetchContent_Declare(blit_pcre2
     URL https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.tar.gz
     URL_HASH SHA256=929f0b20e62879252a15886b06c89f1edef61a363cbd5826fb041080a5e557ae
@@ -288,13 +305,17 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/text_draw.c src/network.c src/socket_transport.c
     src/web_transport.c src/profiler.c src/program_image.c src/game_package.c
     src/publish_manifest.c src/semver.c src/xpack.c
-    src/vm.c "${BLIT_EMBEDDED_FONT}")
+    src/native_function.c src/jit.c src/vm.c "${BLIT_EMBEDDED_FONT}")
 target_include_directories(blit_runtime PUBLIC src)
 target_include_directories(blit_runtime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(blit_runtime SYSTEM PRIVATE "${blit_stb_SOURCE_DIR}")
 target_link_libraries(blit_runtime PRIVATE ZLIB::ZLIB ${BLIT_ZSTD_TARGET} libzip::zip blit_crypto SDL3::SDL3
     ${BLIT_WEBP_TARGET} ${BLIT_FREETYPE_TARGET} ${BLIT_HARFBUZZ_TARGET} SheenBidi::SheenBidi box2d::box2d blit_miniaudio)
 target_link_libraries(blit_runtime PRIVATE enet CURL::libcurl pcre2-8-static)
+if(BLIT_ENABLE_MIR)
+    target_compile_definitions(blit_runtime PRIVATE BLIT_ENABLE_MIR=1)
+    target_link_libraries(blit_runtime PRIVATE blit_mir)
+endif()
 if(BLIT_ENABLE_LOCALE)
     find_package(ICU 68 REQUIRED COMPONENTS uc i18n)
     target_sources(blit_runtime PRIVATE src/localization.c)
@@ -608,6 +629,12 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/program_image.py" $<TARGET_FILE:blit>
             $<TARGET_FILE:blit_image_emit> $<TARGET_FILE:blit-player> "${CMAKE_CURRENT_SOURCE_DIR}")
         set_tests_properties(program_image PROPERTIES TIMEOUT 30)
+        if(BLIT_ENABLE_MIR)
+            add_test(NAME backend.mir COMMAND ${Python3_EXECUTABLE} -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/native_backends.py" $<TARGET_FILE:blit>
+                $<TARGET_FILE:blitprof> $<TARGET_FILE:blit_image_emit> $<TARGET_FILE:blit-player>)
+            set_tests_properties(backend.mir PROPERTIES TIMEOUT 30)
+        endif()
         add_test(NAME game_package COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/game_package.py" $<TARGET_FILE:blit>)
         set_tests_properties(game_package PROPERTIES TIMEOUT 35)

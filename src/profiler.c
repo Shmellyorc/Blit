@@ -346,6 +346,10 @@ bool profiler_write(FILE *out, const Profiler *profile, int exit_status)
             profile->audio_counter ? "true" : "false",
             atomic_load_explicit(&profile->audio.frames, memory_order_relaxed),
             atomic_load_explicit(&profile->audio.callbacks, memory_order_relaxed));
+    fprintf(out, ",\"jit\":{\"enabled\":%s,\"compiledFunctions\":%" PRIu64 ",\"unsupportedFunctions\":%" PRIu64
+                 ",\"nativeCalls\":%" PRIu64 ",\"fallbackCalls\":%" PRIu64 ",\"compileWallNs\":%" PRIu64 "}",
+            profile->jit_enabled ? "true" : "false", profile->jit_compiled, profile->jit_unsupported,
+            profile->jit_calls, profile->jit_fallbacks, profile->jit_compile_ns);
     if (!write_calls(out, profile)) {
         return false;
     }

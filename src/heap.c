@@ -611,6 +611,21 @@ HeapStatus heap_bytes(Heap *heap, Value array, uint8_t **data, size_t *size)
     return HEAP_OK;
 }
 
+HeapStatus heap_integer_data(Heap *heap, Value array, const int64_t **data, size_t *count)
+{
+    ManagedObject *object;
+    HeapStatus status = resolve_array(heap, array, &object);
+    if (status != HEAP_OK) {
+        return status;
+    }
+    if (object->array.element != TYPE_INT) {
+        return HEAP_ELEMENT_TYPE;
+    }
+    *data = object->array.data;
+    *count = object->array.count;
+    return HEAP_OK;
+}
+
 HeapStatus heap_make_signal(Heap *heap, const SignalInfo *definition, uint64_t frame,
                             AllocationSite site, Value *result)
 {

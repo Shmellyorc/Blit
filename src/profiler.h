@@ -67,6 +67,12 @@ typedef struct Profiler {
     CallMetrics animation_ticks;
     CallMetrics particle_ticks;
     uint64_t tilemap_items;
+    uint64_t jit_compiled;
+    uint64_t jit_unsupported;
+    uint64_t jit_calls;
+    uint64_t jit_fallbacks;
+    uint64_t jit_compile_ns;
+    bool jit_enabled;
     char renderer[64];
     bool complete;
     bool cpu_clock;

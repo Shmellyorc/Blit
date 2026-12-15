@@ -30,3 +30,4 @@ and Steven Worley's [A Cellular Texture Basis Function](https://raytracing-bg.ne
 - Blit uses PCRE2 for Tiled world filename patterns. [PCRE2 license](licenses/pcre2.txt), [PCRE2 project](https://www.pcre2.org/)
 - Blit uses miniaudio by David Reid and contributors for audio decoding, mixing and playback. [miniaudio license](licenses/miniaudio.txt), [miniaudio project](https://miniaud.io/)
 - The miniaudio reverb node uses verblib by Philip Bennefall. [verblib license](licenses/verblib.txt)
+- The optional native compiler uses MIR by Vladimir Makarov. [MIR MIT license](licenses/mir.txt), [MIR project](https://github.com/vnmakarov/mir)
