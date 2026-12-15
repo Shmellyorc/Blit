@@ -11,4 +11,8 @@ Open the entry script and run **Debug current Blit script**. A launch
 configuration can supply a project root, arguments, virtual time, or a path
 for a crash report.
 
+Run **Blit: Profile Current Script** to collect a JSON report from the open
+script. Choose the destination when prompted. Set `blit.profiler.path` to use
+a profiler executable outside `PATH`.
+
 This extension is built and distributed with the local Blit release tooling.

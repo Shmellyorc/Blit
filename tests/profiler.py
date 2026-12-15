@@ -30,6 +30,9 @@ with tempfile.TemporaryDirectory(prefix="blit profiles ") as temporary:
 import audio
 import fs
 import physics
+import image
+import animation
+import particles
 
 staged := fs.list("reports")
 staged_count := count(staged)
@@ -50,6 +53,21 @@ end
 
 worker_done := false
 
+sheet := image.create(2, 1, #ffffffff)
+image.save(sheet, "profile-sprite.bmp")
+loaded := image.load("profile-sprite.bmp")
+free(sheet)
+definition := animation.create(loaded, 1, 1)
+free(loaded)
+frames : array[int] = [0, 1]
+animation.add(definition, "loop", frames, fps = 10)
+free(frames)
+player := animation.instance(definition)
+animation.play(player, "loop")
+free(definition)
+emitter := particles.create(8)
+particles.burst(emitter, 2)
+
 fn worker()
     await time.wait(0.035)
     assert(wrapped(20000) == 199990000)
@@ -61,6 +79,8 @@ worker()
 assert(wrapped(1000000) == 499999500000)
 await time.wait(0.15)
 await worker_done
+free(player)
+free(emitter)
 for i in 32 then
     item := [i]
     free(item)
@@ -92,9 +112,13 @@ print("profile workload complete")
         assert report["heap"]["liveBeforeTeardown"] == 0 and report["heap"]["peakLiveObjects"] >= 1, report
         assert report["audio"]["mixedFrames"] == 8192 and report["audio"]["callbacks"] > 0, report
         assert report["physics"]["steps"] == report["physics"]["timedSteps"] == 5, report
+        for section in ("animation", "particles"):
+            assert report[section]["schedulerTicks"] > 0 and report[section]["threadCpuNs"] >= 0, report
         assert report["graphics"]["gpuCompletionNs"] is None and report["frames"] == [], report
+        assert report["graphics"]["batches"] == report["graphics"]["tilemapItems"] == 0, report
         calls = {f'{fn.get("library", "")}.{fn["name"]}': fn for fn in report["native"]}
         assert calls["physics.update"]["calls"] == 5 and calls["audio.render"]["calls"] == 1, calls
+        assert calls["image.load"]["calls"] == 1, calls
 
         _, scenes = execute(root, ROOT / "tests/scripts/scene_layers.bl", "--virtual-time")
         assert any("/scenes/" in fn["file"].replace("\\", "/") for fn in scenes["functions"]), scenes
@@ -131,6 +155,7 @@ print("profile graphics complete")
         assert report["graphics"]["gpuRequested"] and report["graphics"]["driver"] in {
             "vulkan", "metal", "direct3d12"}, report
         assert report["graphics"]["sprites"] == 240 and report["graphics"]["drawCalls"] >= 6, report
+        assert report["graphics"]["batches"] >= 6 and report["graphics"]["vertexUploads"] >= 6, report
         assert report["graphics"]["gpuTimedSubmissions"] == report["graphics"]["gpuSubmissions"] >= 6, report
         assert report["graphics"]["gpuCompletionNs"] > 0, report
         assert [frame["frame"] for frame in report["frames"]] == [3, 4], report

@@ -96,13 +96,18 @@ void profiler_leave(Profiler *profile, uint32_t index, uint64_t self, uint64_t c
     profile->functions[index].count.children_ns += children;
 }
 
-void profiler_native(Profiler *profile, uint32_t id, uint64_t start, bool timed)
+void profiler_call(Profiler *profile, CallMetrics *metrics, uint64_t start, bool timed)
 {
-    ++profile->native[id].calls;
+    ++metrics->calls;
     uint64_t end;
     if (timed && profiler_cpu(profile, &end) && end >= start) {
-        profile->native[id].self_ns += end - start;
+        metrics->self_ns += end - start;
     }
+}
+
+void profiler_native(Profiler *profile, uint32_t id, uint64_t start, bool timed)
+{
+    profiler_call(profile, &profile->native[id], start, timed);
 }
 
 static FrameMetrics sample(Profiler *profile, const Graphics *graphics)
@@ -325,9 +330,18 @@ bool profiler_write(FILE *out, const Profiler *profile, int exit_status)
             profile->graphics.sprites, profile->last.atlas_pages, profile->graphics.gpu_submissions,
             profile->graphics.gpu_timed);
     nullable_time(out, profile->graphics.gpu_timed != 0, profile->graphics.gpu_completion_ns);
+    const RenderMetrics *render = &profile->render;
+    fprintf(out, ",\"batches\":%" PRIu64 ",\"textureSwitches\":%" PRIu64 ",\"vertexUploads\":%" PRIu64
+                 ",\"textureUploads\":%" PRIu64 ",\"uploadBytes\":%" PRIu64 ",\"tilemapItems\":%" PRIu64,
+            render->batches, render->texture_switches, render->vertex_uploads,
+            render->texture_uploads, render->upload_bytes, profile->tilemap_items);
     fprintf(out, "},\"physics\":{\"steps\":%" PRIu64 ",\"timedSteps\":%" PRIu64 ",\"threadCpuNs\":",
             profile->physics.steps, profile->physics.timed_steps);
     nullable_time(out, profile->physics.timed_steps != 0, profile->physics.cpu_ns);
+    fprintf(out, "},\"animation\":{\"schedulerTicks\":%" PRIu64 ",\"threadCpuNs\":", profile->animation_ticks.calls);
+    nullable_time(out, profile->cpu_clock && profile->animation_ticks.calls, profile->animation_ticks.self_ns);
+    fprintf(out, "},\"particles\":{\"schedulerTicks\":%" PRIu64 ",\"threadCpuNs\":", profile->particle_ticks.calls);
+    nullable_time(out, profile->cpu_clock && profile->particle_ticks.calls, profile->particle_ticks.self_ns);
     fprintf(out, "},\"audio\":{\"countersAvailable\":%s,\"mixedFrames\":%" PRIu64 ",\"callbacks\":%" PRIu64 "}",
             profile->audio_counter ? "true" : "false",
             atomic_load_explicit(&profile->audio.frames, memory_order_relaxed),

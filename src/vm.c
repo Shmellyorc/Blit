@@ -220,7 +220,7 @@ typedef struct {
 typedef struct {
     HeapMetrics heap, heap_start;
     PhysicsMetrics physics, physics_start;
-    RenderMetrics render;
+    RenderMetrics render, render_start;
     PhaseTimes current, last;
     uint64_t epoch;
     uint64_t last_present_ns, frame_ns, frames;
@@ -1516,8 +1516,11 @@ static void runtime_measure(Vm *vm, bool enabled)
     if (enabled) {
         stats->heap_start = *vm->heap.metrics;
         stats->physics_start = *vm->physics.metrics;
+        if (profile) {
+            stats->render_start = profile->render;
+        }
     }
-    graphics_render_metrics(vm->graphics, enabled ? &stats->render : NULL);
+    graphics_render_metrics(vm->graphics, profile ? &profile->render : enabled ? &stats->render : NULL);
 }
 
 static Value stat_count(uint64_t count)
@@ -1546,7 +1549,10 @@ static bool runtime_snapshot(Vm *vm, const Frame *frame, Value *result)
     uint64_t physics_steps = physics.steps - stats->physics_start.steps;
     bool physics_timed = physics.timed_steps > stats->physics_start.timed_steps &&
                          physics.timed_steps - stats->physics_start.timed_steps == physics_steps;
-    const RenderMetrics *render = &stats->render;
+    const Profiler *profile = vm->options->profile;
+    RenderMetrics empty = {0};
+    const RenderMetrics *render = !stats->enabled ? &empty : profile ? &profile->render : &stats->render;
+    const RenderMetrics *start = &stats->render_start;
     static const char *const keys[] = {
         "measuring", "frames", "fps", "frame_time", "update_time", "fixed_update_time", "draw_submission_time", "gpu_time",
         "draw_calls", "batches", "texture_switches", "vertex_uploads", "texture_uploads", "gpu_upload_bytes",
@@ -1560,8 +1566,10 @@ static bool runtime_snapshot(Vm *vm, const Frame *frame, Value *result)
         stat_number((double)stats->frame_ns / 1e9, stats->frame_ns != 0),
         phase_time(&stats->last, PHASE_UPDATE), phase_time(&stats->last, PHASE_FIXED), phase_time(&stats->last, PHASE_DRAW),
         {.kind = VALUE_NIL},
-        stat_count(render->draw_calls), stat_count(render->batches), stat_count(render->texture_switches),
-        stat_count(render->vertex_uploads), stat_count(render->texture_uploads), stat_count(render->upload_bytes),
+        stat_count(render->draw_calls - start->draw_calls), stat_count(render->batches - start->batches),
+        stat_count(render->texture_switches - start->texture_switches),
+        stat_count(render->vertex_uploads - start->vertex_uploads), stat_count(render->texture_uploads - start->texture_uploads),
+        stat_count(render->upload_bytes - start->upload_bytes),
         stat_count(atlas.pages), stat_count(atlas.used_pixels), stat_count(atlas.capacity_pixels),
         stat_number(atlas.capacity_pixels ? (double)atlas.used_pixels / (double)atlas.capacity_pixels : 0,
                     atlas.capacity_pixels != 0),
@@ -2683,10 +2691,11 @@ static bool window_create(Vm *vm, const Frame *frame, const Slot *args)
     vm->stats.has_present = false;
     vm->stats.frame_ns = 0;
     vm->stats.current = vm->stats.last = (PhaseTimes){0};
-    graphics_render_metrics(vm->graphics, vm->stats.enabled ? &vm->stats.render : NULL);
-    if (vm->options->profile) {
-        graphics_metrics(vm->graphics, &vm->options->profile->graphics);
-        profiler_begin_window(vm->options->profile, vm->graphics);
+    Profiler *profile = vm->options->profile;
+    graphics_render_metrics(vm->graphics, profile ? &profile->render : vm->stats.enabled ? &vm->stats.render : NULL);
+    if (profile) {
+        graphics_metrics(vm->graphics, &profile->graphics);
+        profiler_begin_window(profile, vm->graphics);
     }
     return true;
 }
@@ -6605,8 +6614,12 @@ static bool native_tilemap_draw(Vm *vm, const Frame *frame, NativeId operation, 
     CpuMark mark = begin_measurement(&vm->stats);
     const char *failure = tilemap_draw(map, vm->graphics, view, position, layer, args[3].bound && args[3].value.as.boolean,
         game_clock_elapsed(&vm->game_clock, true), game_clock_elapsed(&vm->game_clock, false));
-    if (!failure && vm->stats.enabled) {
-        measure_tilemap(&vm->stats, mark, false, tilemap_drawn(map));
+    if (!failure && (vm->stats.enabled || vm->options->profile)) {
+        size_t items = tilemap_drawn(map);
+        measure_tilemap(&vm->stats, mark, false, items);
+        if (vm->options->profile) {
+            vm->options->profile->tilemap_items += items;
+        }
     }
     return tilemap_failure(vm, frame, operation, failure);
 }
@@ -12375,14 +12388,26 @@ static bool scheduler_step(Vm *vm, Fiber *foreground, uint64_t now, Fiber *origi
             return runtime_error(vm, &caller, failure);
         }
     }
+    Profiler *profile = vm->options->profile;
+    uint64_t start = 0;
+    bool profile_particles = profile && vm->particles.emitters;
+    bool timed = profile_particles && profiler_cpu(profile, &start);
     const char *particle_error = particles_tick(&vm->particles, &vm->game_clock);
+    if (profile_particles) {
+        profiler_call(profile, &profile->particle_ticks, start, timed);
+    }
     if (particle_error) {
         return runtime_error(vm, &caller, particle_error);
     }
     if (!dispatch_audio_finishes(vm, origin, caller) || !fire_timers(vm, origin, caller)) {
         return false;
     }
+    bool profile_animation = profile && vm->animations.players;
+    timed = profile_animation && profiler_cpu(profile, &start);
     const char *animation_error = animation_tick(&vm->animations, &vm->game_clock);
+    if (profile_animation) {
+        profiler_call(profile, &profile->animation_ticks, start, timed);
+    }
     if (animation_error || !dispatch_animation_notices(vm, origin, caller)) {
         return animation_error ? runtime_error(vm, &caller, animation_error) : false;
     }

@@ -63,6 +63,10 @@ typedef struct Profiler {
     AudioMetrics audio;
     PhysicsMetrics physics;
     GraphicsMetrics graphics;
+    RenderMetrics render;
+    CallMetrics animation_ticks;
+    CallMetrics particle_ticks;
+    uint64_t tilemap_items;
     char renderer[64];
     bool complete;
     bool cpu_clock;
@@ -74,6 +78,7 @@ void profiler_destroy(Profiler *profile);
 bool profiler_cpu(Profiler *profile, uint64_t *sample);
 bool profiler_enter(Profiler *profile, const Function *fn);
 void profiler_leave(Profiler *profile, uint32_t index, uint64_t self, uint64_t children);
+void profiler_call(Profiler *profile, CallMetrics *metrics, uint64_t start, bool timed);
 void profiler_native(Profiler *profile, uint32_t id, uint64_t start, bool timed);
 void profiler_begin_window(Profiler *profile, const Graphics *graphics);
 void profiler_frame(Profiler *profile, const Graphics *graphics, const Heap *heap);

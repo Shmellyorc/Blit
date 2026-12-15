@@ -31,6 +31,9 @@
       }
     ],
     "breakpoints": [{"language": "blit"}],
+    "commands": [
+      {"command": "blit.profileScript", "title": "Blit: Profile Current Script", "enablement": "editorLangId == blit"}
+    ],
     "debuggers": [
       {
         "type": "blit",
@@ -106,6 +109,12 @@
           "type": "string",
           "default": "blitdbg",
           "description": "Executable path for the Blit debugger.",
+          "scope": "machine"
+        },
+        "blit.profiler.path": {
+          "type": "string",
+          "default": "blitprof",
+          "description": "Executable path for the Blit profiler.",
           "scope": "machine"
         }
       }

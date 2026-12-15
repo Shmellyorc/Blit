@@ -30,9 +30,31 @@ function defaultDebugConfiguration(folder, configuration) {
     return configuration;
 }
 
+async function profileScript() {
+    const document = vscode.window.activeTextEditor?.document;
+    if (!document || document.uri.scheme !== "file" || document.languageId !== "blit") {
+        return;
+    }
+    const folder = vscode.workspace.getWorkspaceFolder(document.uri);
+    const root = folder?.uri.fsPath ?? path.dirname(document.uri.fsPath);
+    const report = await vscode.window.showSaveDialog({
+        defaultUri: vscode.Uri.file(path.join(root, "blit-profile.json")),
+        filters: { "JSON reports": ["json"] },
+    });
+    if (!report || (document.isDirty && !(await document.save()))) {
+        return;
+    }
+    const command = settings(document.uri).get("profiler.path", "blitprof");
+    const args = ["--root", root, "--output", report.fsPath, "--", document.uri.fsPath];
+    await vscode.tasks.executeTask(new vscode.Task({ type: "blit", task: "profile" },
+        folder ?? vscode.TaskScope.Global, "Profile current script", "Blit",
+        new vscode.ProcessExecution(command, args, { cwd: root })));
+}
+
 async function activate(context) {
     const output = vscode.window.createOutputChannel("Blit");
     context.subscriptions.push(output);
+    context.subscriptions.push(vscode.commands.registerCommand("blit.profileScript", profileScript));
     context.subscriptions.push(vscode.debug.registerDebugConfigurationProvider("blit", {
         resolveDebugConfiguration: defaultDebugConfiguration,
     }));

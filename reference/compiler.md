@@ -161,6 +161,10 @@ objects, sampled live storage, and live allocations before forced teardown.
 Each presented frame reports draw calls, textured sprite quads, atlas pages,
 physics steps, and mixed PCM frames. Aggregate physics timings measure CPU time
 inside Box2D steps. Audio counts include the miniaudio engine's output callbacks.
+The graphics totals include batches, texture switches, uploads, and submitted
+tilemap items. Animation and particle totals report automatic scheduler ticks and
+their CPU time. Look for the corresponding library and function names in the
+native-call report to inspect manual updates, tilemap drawing, and asset loading.
 
 With `--gpu`, Blit waits for SDL GPU submission fences and records elapsed time
 from submission through observed completion. Those durations include driver,

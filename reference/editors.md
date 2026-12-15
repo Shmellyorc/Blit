@@ -28,6 +28,10 @@ While stopped, expand a scene or resource handle in **Variables** to inspect
 its properties. Imported modules appear as scopes named for their aliases.
 Scene callback frames show the instance ID in **Call Stack**.
 
+**Blit: Profile Current Script** runs the open script as a task and writes the
+profiler's JSON report to the selected destination. Set `blit.profiler.path`
+when using a profiler outside `PATH`.
+
 After a dot, the language server completes fields and methods from the
 receiver's type. This includes native values such as `vec2` and `date`,
 resource properties such as `timer.finished`, and chains such as
