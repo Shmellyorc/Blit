@@ -44,14 +44,16 @@ runtime must have its compiled module and dependencies included at build time.
 
 ```sh
 blit build
+blit build --profile windows-demo
 blit build main.bl --target linux-x64
 ```
 
 `blit build` reads `publish.json` in the project directory when it exists. It
 uses `main.bl` by default. You can pass an entry explicitly. If the working
 directory has no manifest, the explicit script's directory becomes the project
-root and can provide its own manifest. `--target` overrides the configured
-target list. The default target is the host platform.
+root and can provide its own manifest. `--target` uses only root publishing
+settings for the requested platform. Without a target or a configured profile,
+the publisher uses the `targets` array or defaults to the host platform.
 
 `blit build` selects a backend for each target. For the local Linux target,
 it uses `cc` to build native code for eligible functions when a working C17
@@ -69,6 +71,51 @@ Distribute the whole build output. When present, `blit-native.so` ships beside
 its original launcher and game archive. The launcher validates the module
 against the compiled program. Pass `--blit-vm` before the game's arguments
 to force VM execution. Use `--` to pass that spelling through to your game.
+
+### Publishing profiles
+
+Set `targets` to an object to define named profiles. Each profile requires a
+`target` and can supply `tags`.
+
+```json
+{
+  "entry": "main.bl",
+  "mode": "release",
+  "assets": {"include": ["assets/**"], "exclude": ["**/*.psd"]},
+  "targets": {
+    "windows-full": {"target": "windows-x64"},
+    "windows-demo": {
+      "target": "windows-x64",
+      "tags": ["demo"],
+      "assets": {"include": ["assets/demo/**", "assets/shared/**"]}
+    }
+  }
+}
+```
+
+`blit build` builds all profiles. `blit build --profile windows-demo` builds
+only that profile. An unknown profile is an error. `--profile` and `--target`
+are mutually exclusive. A `targets` array such as `["windows-x64", "linux-x64"]`
+continues to select platforms using root settings.
+
+The supported overrides are `entry`, `mode`, `scripts`, `assets.include`,
+`assets.exclude`, `package.embedded`, `package.compression` and
+`package.encryption`. Each omitted field inherits its root value. An explicit
+array replaces the inherited array, including an empty array. An entry passed
+on the command line takes precedence over the manifest entry. Profile names
+start with a lowercase letter or digit and can include hyphens and underscores.
+Each profile adds its name to the artifact directory so editions targeting
+the same platform have separate outputs. Profiles share the root game ID.
+
+The game embeds its feature tags. The first tag identifies the target OS
+(`windows`, `linux` or `macos`), followed by custom tags in their declared
+order with duplicates removed. Custom tags use lowercase ASCII letters,
+digits, dots, underscores and hyphens. Platform tags for other operating
+systems are rejected. Source runs and standalone bytecode use the host OS tag.
+Use `system.has_feature("demo")` to choose game behavior and the asset rules
+to select shipped files.
+
+### Root publishing settings
 
 ```json
 {

@@ -23,6 +23,7 @@ typedef struct {
 } HostBattery;
 
 HostPlatform platform_id(void);
+Text platform_tag(HostPlatform platform);
 HostArchitecture platform_architecture(void);
 char *platform_executable(void);
 int64_t platform_cpu_count(void);

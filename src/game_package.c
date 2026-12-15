@@ -1,6 +1,7 @@
 #include "game_package.h"
 #include "binary.h"
 #include "paths.h"
+#include "wire.h"
 
 #include <errno.h>
 #include <monocypher.h>
@@ -13,6 +14,30 @@ enum {
     ARCHIVE_ID_BYTES = 72,
 };
 static const uint8_t magic[] = {'B', 'L', 'I', 'T', 'G', 'A', 'M', 'E'};
+
+const char *game_package_manifest(Archive *archive, Heap *heap, Value *metadata)
+{
+    FileInfo info;
+    Text name = text_from_cstr(BLIT_GAME_MANIFEST);
+    if (!archive_info(archive, name, &info) || info.kind != FILE_REGULAR) {
+        return "required archive member is missing";
+    }
+    if (info.size <= 0 || info.size > 1024 * 1024) {
+        return "archive member exceeds size limit or is empty";
+    }
+    FileBytes bytes = {0};
+    const char *error = archive_read(archive, name, 0, (size_t)info.size, false, &bytes);
+    if (!error) {
+        size_t offset;
+        error = json_parse(heap, (Text){(const char *)bytes.data, bytes.count}, 0, (AllocationSite){0},
+                           metadata, &offset);
+        if (!error && metadata->kind != VALUE_DICT) {
+            error = "game metadata must be a JSON object";
+        }
+    }
+    free(bytes.data);
+    return error;
+}
 
 static int hex_digit(char code)
 {

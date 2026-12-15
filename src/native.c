@@ -61,6 +61,7 @@ static const ParameterInfo dict_contains_parameters[] = {
     {.name = TEXT("key"), .type = TYPE_ANY},
 };
 static const ParameterInfo enum_contains_parameters[] = {{.name = TEXT("value"), .type = TYPE_ANY}};
+static const ParameterInfo feature_parameters[] = {{.name = TEXT("tag"), .type = TYPE_STRING}};
 static const ParameterInfo vector_other_parameters[] = {{.name = TEXT("other"), .type = TYPE_VEC2}};
 static const ParameterInfo vector_lerp_parameters[] = {
     {.name = TEXT("target"), .type = TYPE_VEC2}, {.name = TEXT("amount"), .type = TYPE_FLOAT},
@@ -1663,6 +1664,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_SYSTEM_OPEN_FOLDER_DIALOG] = {TEXT("choose_folder"), folder_dialog_parameters, 0, 2, TYPE_ANY},
     [NATIVE_SYSTEM_MESSAGE] = {TEXT("message"), message_dialog_parameters, 1, 2, TYPE_ANY},
     [NATIVE_SYSTEM_CONFIRM] = {TEXT("confirm"), message_dialog_parameters, 1, 2, TYPE_ANY},
+    [NATIVE_SYSTEM_HAS_FEATURE] = {TEXT("has_feature"), feature_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_SYSTEM_FEATURES] = {TEXT("features"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_WINDOW_CREATE] = {TEXT("create"), window_create_parameters, 2, 11, TYPE_VOID},
     [NATIVE_V3_WINDOW_CREATE] = {TEXT("create"), window_create_parameters, 2, 11, TYPE_VOID},
     [NATIVE_WINDOW_CLOSE] = {TEXT("close"), NULL, 0, 0, TYPE_VOID},
@@ -2356,6 +2359,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
+        {NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_HAS_FEATURE, NATIVE_SYSTEM_FEATURES},
     };
     size_t count = (size_t)(library->last - library->first) + 1;
     if (index < count) {

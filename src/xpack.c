@@ -76,21 +76,14 @@ static const char *check_identity(Text id, Text version, const PublishManifest *
 
 static const char *check_bundled_game(Archive *base, const PublishManifest *manifest)
 {
-    FileBytes bytes = {0};
     Heap heap = {0};
-    const char *error = read_member(base, BLIT_GAME_MANIFEST, XPACK_MANIFEST_LIMIT, &bytes);
+    Value game;
+    const char *error = game_package_manifest(base, &heap, &game);
     if (!error) {
-        Value game;
-        size_t offset;
-        error = json_parse(&heap, (Text){(const char *)bytes.data, bytes.count}, 0, (AllocationSite){0},
-                           &game, &offset);
-        if (!error) {
-            error = check_identity(wire_text(wire_get(&heap, game, "id")),
-                                   wire_text(wire_get(&heap, game, "version")), manifest);
-        }
+        error = check_identity(wire_text(wire_get(&heap, game, "id")),
+                               wire_text(wire_get(&heap, game, "version")), manifest);
     }
     heap_destroy(&heap);
-    free(bytes.data);
     return error;
 }
 

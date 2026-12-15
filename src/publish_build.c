@@ -20,6 +20,7 @@ typedef enum { BACKEND_AUTO, BACKEND_VM, BACKEND_JIT, BACKEND_AOT } BuildBackend
 
 typedef struct {
     const char *entry;
+    const char *profile;
     PublishTarget target;
     BuildBackend backend;
     const char *c_compiler;
@@ -28,13 +29,16 @@ typedef struct {
 
 typedef struct {
     PublishManifest manifest;
+    const PublishSettings *settings;
+    const PublishProfile *profile;
     PublishFiles files;
     Program program;
     Program stage;
     Program check;
     FileBytes image;
     char *root;
-    char *entry;
+    char *explicit_entry;
+    char *resolved_entry;
     char *config;
     char *output;
     BuildBackend backend;
@@ -44,7 +48,7 @@ typedef struct {
 
 static int usage(FILE *out, int status)
 {
-    fputs("Usage: blit build [ENTRY.bl] [--target TARGET] [--backend auto|vm|jit|aot] [--cc COMPILER]\n"
+    fputs("Usage: blit build [ENTRY.bl] [--target TARGET | --profile NAME] [--backend auto|vm|jit|aot] [--cc COMPILER]\n"
           "       blit build --xpack\n", out);
     return status;
 }
@@ -80,14 +84,14 @@ static bool project_open(Build *build, BuildOptions options)
         return fail(build, build->config, strerror(error));
     }
     if (options.entry) {
-        build->entry = path_real(options.entry, false);
-        if (!build->entry) {
+        build->explicit_entry = path_real(options.entry, false);
+        if (!build->explicit_entry) {
             return fail(build, options.entry, strerror(errno));
         }
         if (error == ENOENT) {
-            char *entry_root = path_directory(build->entry);
+            char *entry_root = path_directory(build->explicit_entry);
             if (!entry_root) {
-                return fail(build, build->entry, "cannot determine project directory");
+                return fail(build, build->explicit_entry, "cannot determine project directory");
             }
             free(build->root);
             free(build->config);
@@ -101,21 +105,21 @@ static bool project_open(Build *build, BuildOptions options)
                 return fail(build, build->config, "cannot read a regular manifest file");
             }
         }
-        if (!path_contains(build->root, build->entry)) {
-            return fail(build, build->entry, "entry must stay inside the configured project");
+        if (!path_contains(build->root, build->explicit_entry)) {
+            return fail(build, build->explicit_entry, "entry must stay inside the configured project");
         }
     }
-    if (!publish_manifest_load(&build->manifest, build->config, path_basename(build->root), options.xpack,
-                               &build->diag)) {
-        return false;
+    return publish_manifest_load(&build->manifest, build->config, path_basename(build->root), options.xpack,
+                                 &build->diag);
+}
+
+static bool resolve_entry(Build *build, Text entry)
+{
+    if (build->explicit_entry || !entry.length) {
+        return true;
     }
-    if (!build->entry && build->manifest.entry.length) {
-        build->entry = publish_regular_path(build->root, build->manifest.entry);
-        if (!build->entry) {
-            return fail_path(build, build->manifest.entry, strerror(errno));
-        }
-    }
-    return true;
+    build->resolved_entry = publish_regular_path(build->root, entry);
+    return build->resolved_entry || fail_path(build, entry, strerror(errno));
 }
 
 static bool compile_scene(Build *build, Text scene)
@@ -139,9 +143,10 @@ static bool compile_scene(Build *build, Text scene)
 static bool compile_project(Build *build)
 {
     Program *program = &build->program;
-    PublishManifest *m = &build->manifest;
-    program->debug_info = m->debug;
-    if (!program_load(program, build->entry, build->root, &build->diag) ||
+    const PublishSettings *settings = build->settings;
+    const char *entry = build->explicit_entry ? build->explicit_entry : build->resolved_entry;
+    program->debug_info = settings->debug;
+    if (!program_load(program, entry, build->root, &build->diag) ||
         !program_compile(program, &build->diag)) {
         return false;
     }
@@ -150,8 +155,8 @@ static bool compile_project(Build *build)
             return false;
         }
     }
-    for (size_t i = 0; i < m->scripts.count; ++i) {
-        if (!compile_scene(build, m->scripts.data[i])) {
+    for (size_t i = 0; i < settings->scripts.count; ++i) {
+        if (!compile_scene(build, settings->scripts.data[i])) {
             return false;
         }
     }
@@ -176,8 +181,9 @@ static const char *add_asset(Archive *archive, const char *root, Text name, Text
     return error ? error : status ? strerror(status) : NULL;
 }
 
-static const char *write_manifest(Archive *archive, const PublishManifest *m, PublishTarget target)
+static const char *write_manifest(Archive *archive, const Build *build, PublishTarget target)
 {
+    const PublishManifest *m = &build->manifest;
     WireOutput metadata = {0};
     wire_raw(&metadata, "{\"name\":");
     wire_string(&metadata, m->name);
@@ -192,7 +198,17 @@ static const char *write_manifest(Archive *archive, const PublishManifest *m, Pu
     wire_raw(&metadata, ",\"target\":");
     wire_cstr(&metadata, publish_target_name(target));
     wire_raw(&metadata, ",\"mode\":");
-    wire_cstr(&metadata, m->debug ? "debug" : "release");
+    wire_cstr(&metadata, build->settings->debug ? "debug" : "release");
+    Text os = platform_tag(publish_target_platform(target));
+    FeatureTags tags = build->profile ? build->profile->tags : (FeatureTags){&os, 1};
+    wire_raw(&metadata, ",\"tags\":[");
+    for (size_t i = 0; i < tags.count; ++i) {
+        if (i) {
+            wire_raw(&metadata, ",");
+        }
+        wire_string(&metadata, tags.data[i]);
+    }
+    wire_raw(&metadata, "]");
     if (m->icon.length) {
         wire_raw(&metadata, ",\"icon\":\".blit/icon\"");
     }
@@ -210,11 +226,12 @@ static bool write_pack(Build *build, const char *path, PublishTarget target, boo
 {
     Archive *archive = NULL;
     PublishManifest *m = &build->manifest;
+    const PublishSettings *settings = build->settings;
     uint8_t key[ARCHIVE_KEY_LENGTH] = {0};
-    const char *error = m->encryption ? game_package_key(key) : NULL;
+    const char *error = settings->encryption ? game_package_key(key) : NULL;
     if (!error) {
-        error = archive_create(path, m->compression ? COMPRESSION_ZSTD : COMPRESSION_STORE, 0, true,
-                               m->encryption ? key : NULL, &archive);
+        error = archive_create(path, settings->compression ? COMPRESSION_ZSTD : COMPRESSION_STORE, 0, true,
+                               settings->encryption ? key : NULL, &archive);
     }
     crypto_wipe(key, sizeof key);
     if (!error && build->image.count) {
@@ -230,7 +247,7 @@ static bool write_pack(Build *build, const char *path, PublishTarget target, boo
     }
     if (!error) {
         error = xpack ? archive_add(archive, text_from_cstr(BLIT_XPACK_MANIFEST), m->bytes.data, m->bytes.count) :
-                write_manifest(archive, m, target);
+                write_manifest(archive, build, target);
     }
     if (!error && m->icon.length) {
         error = add_asset(archive, build->root, m->icon, text_from_cstr(".blit/icon"));
@@ -252,10 +269,12 @@ static bool write_pack(Build *build, const char *path, PublishTarget target, boo
 static char *reserve_output(Build *build, const char *format)
 {
     Text id = build->manifest.id, version = build->manifest.version;
+    Text profile = build->profile ? build->profile->name : (Text){"", 0};
     char basename[360];
-    int written = snprintf(basename, sizeof basename, "%.*s-%.*s-%s-%s",
+    int written = snprintf(basename, sizeof basename, "%.*s-%.*s-%s-%s%s%.*s",
                            (int)id.length, id.data, (int)version.length, version.data,
-                           format, build->manifest.debug ? "debug" : "release");
+                           format, build->settings->debug ? "debug" : "release",
+                           profile.length ? "-profile-" : "", (int)profile.length, profile.data);
     if (written < 0 || (size_t)written >= sizeof basename) {
         fail(build, build->output, "artifact directory name is too long");
         return NULL;
@@ -265,7 +284,7 @@ static char *reserve_output(Build *build, const char *format)
         if (attempt == 1) {
             snprintf(name, sizeof name, "%s", basename);
         } else {
-            snprintf(name, sizeof name, "%s-%u", basename, attempt);
+            snprintf(name, sizeof name, "%s%c%u", basename, profile.length ? '.' : '-', attempt);
         }
         char *path = path_combine(build->output, text_from_cstr(name));
         int error = path ? file_mkdir_new(path) : ENOMEM;
@@ -351,10 +370,11 @@ static bool deliver_macos(Build *build, const RuntimeBundle *runtime)
     snprintf(sidecar, sizeof sidecar, "%s.blpk", app);
     enum { APP, CONTENTS, MACOS, RESOURCES, PLAYER, PLIST, ICON, DESCRIPTOR, NOTICES, PACK, PATHS };
     char *paths[PATHS] = {0};
+    const PublishSettings *settings = build->settings;
     const char *names[] = {app, "Contents", "MacOS", "Resources", exe, "Info.plist",
-                           "AppIcon.icns", "BlitGame", "LICENSES.txt", m->embedded ? "game.blpk" : sidecar};
+                           "AppIcon.icns", "BlitGame", "LICENSES.txt", settings->embedded ? "game.blpk" : sidecar};
     int parents[] = {-1, APP, CONTENTS, CONTENTS, MACOS, CONTENTS, RESOURCES, RESOURCES, RESOURCES,
-                     m->embedded ? RESOURCES : -1};
+                     settings->embedded ? RESOURCES : -1};
     const char *error = NULL;
     for (size_t i = 0; !error && i < PATHS; ++i) {
         int parent = parents[i];
@@ -381,7 +401,7 @@ static bool deliver_macos(Build *build, const RuntimeBundle *runtime)
         error = publish_macos_metadata(m, exe, paths[PLIST], paths[ICON], build->root);
     }
     if (!error) {
-        error = game_package_bundle_info(paths[PACK], paths[DESCRIPTOR], m->embedded, m->encryption);
+        error = game_package_bundle_info(paths[PACK], paths[DESCRIPTOR], settings->embedded, settings->encryption);
     }
     if (!error) {
         error = publish_copy_executable(runtime->player, paths[PLAYER]);
@@ -465,8 +485,7 @@ static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *run
     }
     if (ok) {
         const char *error = game_package_launch(windows ? win_template : runtime->player, pack, launcher,
-                                                build->manifest.embedded,
-                                                build->manifest.encryption);
+                                                build->settings->embedded, build->settings->encryption);
         ok = !error || fail(build, launcher, error);
     }
     if (win_template) {
@@ -475,7 +494,7 @@ static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *run
             ok = fail(build, win_template, strerror(error));
         }
     }
-    if (ok && build->manifest.embedded) {
+    if (ok && build->settings->embedded) {
         int error = file_remove(pack);
         ok = !error || fail(build, pack, strerror(error));
     }
@@ -516,43 +535,54 @@ static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *run
     return ok;
 }
 
-static void build_destroy(Build *build)
+static void clear_compilation(Build *build)
 {
     program_destroy(&build->check);
     program_destroy(&build->stage);
     program_destroy(&build->program);
     file_names_destroy(&build->files.assets);
     file_names_destroy(&build->files.scripts);
-    publish_manifest_destroy(&build->manifest);
     free(build->image.data);
+    build->image = (FileBytes){0};
+    free(build->resolved_entry);
+    build->resolved_entry = NULL;
+}
+
+static void build_destroy(Build *build)
+{
+    clear_compilation(build);
+    publish_manifest_destroy(&build->manifest);
     free(build->output);
-    free(build->entry);
+    free(build->explicit_entry);
     free(build->config);
     free(build->root);
 }
 
 static bool output_directory(Build *build)
 {
-    int error = publish_output_path(build->root, build->manifest.output, &build->output);
-    return !error || fail_path(build, build->manifest.output, strerror(error));
+    int error = build->output ? 0 : publish_output_path(build->root, build->settings->output, &build->output);
+    return !error || fail_path(build, build->settings->output, strerror(error));
 }
 
 static bool build_xpack(Build *build, BuildOptions options)
 {
-    if (!project_open(build, options) ||
-        !publish_files_collect(build->root, &build->manifest, &build->files, &build->diag)) {
+    if (!project_open(build, options)) {
         return false;
     }
     PublishManifest *manifest = &build->manifest;
-    if (!build->entry && (manifest->scripts.count || build->files.scripts.count)) {
-        Text entry = manifest->scripts.count ? manifest->scripts.data[0] :
+    const PublishSettings *settings = build->settings = &manifest->settings;
+    if (!resolve_entry(build, settings->entry) ||
+        !publish_files_collect(build->root, settings, &build->files, &build->diag)) {
+        return false;
+    }
+    if (!build->resolved_entry && (settings->scripts.count || build->files.scripts.count)) {
+        Text entry = settings->scripts.count ? settings->scripts.data[0] :
                      text_from_cstr(build->files.scripts.data[0]);
-        build->entry = publish_regular_path(build->root, entry);
-        if (!build->entry) {
-            return fail_path(build, entry, strerror(errno));
+        if (!resolve_entry(build, entry)) {
+            return false;
         }
     }
-    if ((build->entry && !compile_project(build)) || !output_directory(build)) {
+    if ((build->resolved_entry && !compile_project(build)) || !output_directory(build)) {
         return false;
     }
     char *directory = reserve_output(build, "xpack");
@@ -582,21 +612,10 @@ static bool linux_target(PublishTarget target)
     return target == PUBLISH_LINUX_X64 || target == PUBLISH_LINUX_ARM64;
 }
 
-static bool build_game(Build *build, BuildOptions options)
+static bool build_game_targets(Build *build, BuildOptions options, unsigned targets, PublishTarget host)
 {
-    if (!project_open(build, options)) {
+    if (!resolve_entry(build, build->settings->entry)) {
         return false;
-    }
-    unsigned targets = build->manifest.targets;
-    if (options.target != PUBLISH_TARGET_COUNT) {
-        targets = 1u << options.target;
-    }
-    PublishTarget host = publish_host_target();
-    if (!targets) {
-        if (host == PUBLISH_TARGET_COUNT) {
-            return fail(build, build->root, "select a supported target with --target");
-        }
-        targets = 1u << host;
     }
     if (options.backend == BACKEND_AOT && (!linux_target(host) || targets != (1u << host))) {
         return fail(build, build->root, "generated C publishing currently requires the local Linux target");
@@ -610,7 +629,7 @@ static bool build_game(Build *build, BuildOptions options)
         }
     }
     if (ok) {
-        ok = publish_files_collect(build->root, &build->manifest, &build->files, &build->diag) &&
+        ok = publish_files_collect(build->root, build->settings, &build->files, &build->diag) &&
              compile_project(build);
     }
     if (ok) {
@@ -633,6 +652,39 @@ static bool build_game(Build *build, BuildOptions options)
         runtime_bundle_destroy(&runtimes[i]);
     }
     return ok;
+}
+
+static bool build_game(Build *build, BuildOptions options)
+{
+    if (!project_open(build, options)) {
+        return false;
+    }
+    PublishTarget host = publish_host_target();
+    const PublishManifest *manifest = &build->manifest;
+    if (options.target == PUBLISH_TARGET_COUNT && (options.profile || manifest->profile_count)) {
+        Text name = options.profile ? text_from_cstr(options.profile) : (Text){0};
+        bool found = false;
+        for (size_t i = 0; i < manifest->profile_count; ++i) {
+            const PublishProfile *profile = &manifest->profiles[i];
+            if (options.profile && !text_equal(name, profile->name)) {
+                continue;
+            }
+            found = true;
+            build->profile = profile;
+            build->settings = &profile->settings;
+            if (!build_game_targets(build, options, 1u << profile->target, host)) {
+                return false;
+            }
+            clear_compilation(build);
+        }
+        return found || fail(build, options.profile, "publishing profile not found");
+    }
+    unsigned targets = options.target != PUBLISH_TARGET_COUNT ? 1u << options.target : manifest->targets;
+    if (!targets && host == PUBLISH_TARGET_COUNT) {
+        return fail(build, build->root, "select a supported target with --target");
+    }
+    build->settings = &manifest->settings;
+    return build_game_targets(build, options, targets ? targets : 1u << host, host);
 }
 
 int publish_build(int argc, char **argv)
@@ -660,6 +712,8 @@ int publish_build(int argc, char **argv)
             }
         } else if (strcmp(arg, "--cc") == 0 && !options.c_compiler && i + 1 < argc) {
             options.c_compiler = argv[++i];
+        } else if (strcmp(arg, "--profile") == 0 && !options.profile && i + 1 < argc) {
+            options.profile = argv[++i];
         } else if (strcmp(arg, "--target") == 0 && options.target == PUBLISH_TARGET_COUNT && i + 1 < argc) {
             options.target = publish_target_parse(text_from_cstr(argv[++i]));
             if (options.target == PUBLISH_TARGET_COUNT) {
@@ -672,8 +726,12 @@ int publish_build(int argc, char **argv)
             return usage(stderr, 2);
         }
     }
+    if (options.profile && options.target != PUBLISH_TARGET_COUNT) {
+        fputs("error[BL4101]: --profile and --target are mutually exclusive\n", stderr);
+        return 2;
+    }
     if (options.xpack && (options.entry || options.target != PUBLISH_TARGET_COUNT ||
-                          (options.backend != BACKEND_AUTO && options.backend != BACKEND_VM))) {
+                          options.profile || (options.backend != BACKEND_AUTO && options.backend != BACKEND_VM))) {
         fputs("error[BL4101]: XPack code uses the manifest entry and portable bytecode\n", stderr);
         return 2;
     }

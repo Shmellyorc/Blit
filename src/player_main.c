@@ -6,6 +6,7 @@
 #include "paths.h"
 #include "platform.h"
 #include "program_image.h"
+#include "wire.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -117,9 +118,19 @@ static int run_package(Archive *archive, const char *root, size_t argc, char **a
     } else {
         VmOptions options = {.base_archive = archive, .argument_count = argc, .arguments = argv,
                              .diagnostics = {.color = diagnostic_terminal_color(stderr)}};
+        Arena feature_storage = {0};
+        Heap metadata_heap = {0};
+        if (archive_info(archive, text_from_cstr(BLIT_GAME_MANIFEST), &info)) {
+            Value metadata;
+            error = game_package_manifest(archive, &metadata_heap, &metadata);
+            if (!error) {
+                error = feature_tags_read(&metadata_heap, &feature_storage, wire_get(&metadata_heap, metadata, "tags"),
+                                          platform_id(), true, &options.features);
+            }
+        }
         char *native = NULL;
         Text member = text_from_cstr(BLIT_GAME_BACKEND);
-        if (!use_vm && archive_info(archive, member, &info)) {
+        if (!error && !use_vm && archive_info(archive, member, &info)) {
             FileBytes backend = {0};
             error = info.kind == FILE_REGULAR && info.size == 3 ? archive_read(archive, member, 0, 3, false, &backend) :
                     "invalid game backend selection";
@@ -137,6 +148,8 @@ static int run_package(Archive *archive, const char *root, size_t argc, char **a
         }
         status = error ? package_failure(error) : play_image(&bytes, root, NULL, native, options);
         free(native);
+        heap_destroy(&metadata_heap);
+        arena_destroy(&feature_storage);
     }
     free(bytes.data);
     return status;

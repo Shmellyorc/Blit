@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { MANIFEST_LIMIT = 1024 * 1024, PATH_COUNT_LIMIT = 512, DEPENDENCY_LIMIT = 64 };
+enum { MANIFEST_LIMIT = 1024 * 1024, PATH_COUNT_LIMIT = 512, DEPENDENCY_LIMIT = 64, PROFILE_LIMIT = 128 };
 
 static const char *const target_names[] = {
     [PUBLISH_LINUX_X64] = "linux-x64",
@@ -45,6 +45,16 @@ PublishTarget publish_host_target(void)
     case HOST_WINDOWS: return arch == ARCH_X64 ? PUBLISH_WINDOWS_X64 : PUBLISH_WINDOWS_ARM64;
     case HOST_MACOS: return PUBLISH_MACOS_UNIVERSAL;
     default: return PUBLISH_TARGET_COUNT;
+    }
+}
+
+HostPlatform publish_target_platform(PublishTarget target)
+{
+    switch (target) {
+    case PUBLISH_LINUX_X64: case PUBLISH_LINUX_ARM64: return HOST_LINUX;
+    case PUBLISH_WINDOWS_X64: case PUBLISH_WINDOWS_ARM64: return HOST_WINDOWS;
+    case PUBLISH_MACOS_UNIVERSAL: return HOST_MACOS;
+    default: return HOST_UNKNOWN;
     }
 }
 
@@ -155,7 +165,8 @@ static bool validate_object(PublishManifest *manifest, Value object, const char 
                            "unknown publishing field '%.*s' in %s", (int)key.length, key.data, parent);
             return false;
         }
-        if (schema_kind(property.value) != fields[field].kind) {
+        ValueKind kind = schema_kind(property.value);
+        if (kind != fields[field].kind && !(kind == VALUE_DICT && strcmp(fields[field].name, "targets") == 0)) {
             return invalid(manifest, diag, fields[field].name, "has the wrong JSON type");
         }
     }
@@ -236,10 +247,113 @@ static bool bool_option(Heap *heap, Value object, const char *key, bool fallback
     return value.kind == VALUE_NIL ? fallback : value.as.boolean;
 }
 
+static bool read_settings(PublishManifest *m, Value object, bool xpack, PublishSettings *settings, Diagnostic *diag)
+{
+    static const ManifestField asset_fields[] = {{"include", VALUE_ARRAY}, {"exclude", VALUE_ARRAY}};
+    static const ManifestField package_fields[] = {
+        {"embedded", VALUE_BOOL}, {"compression", VALUE_BOOL}, {"encryption", VALUE_BOOL},
+    };
+    static const ManifestField pack_options[] = {{"compression", VALUE_BOOL}, {"encryption", VALUE_BOOL}};
+    Heap *heap = &m->heap;
+    Value assets = wire_get(heap, object, "assets"), package = wire_get(heap, object, "package");
+    if ((assets.kind != VALUE_NIL && !VALID_OBJECT(m, assets, "assets", asset_fields, diag)) ||
+        (package.kind != VALUE_NIL && (xpack ? !VALID_OBJECT(m, package, "package", pack_options, diag) :
+                                      !VALID_OBJECT(m, package, "package", package_fields, diag)))) {
+        return false;
+    }
+    settings->entry = string_option(heap, object, "entry", settings->entry);
+    if ((!xpack || settings->entry.length || wire_get(heap, object, "entry").kind != VALUE_NIL) &&
+        (!script_path(settings->entry) || !package_path(settings->entry))) {
+        return invalid(m, diag, "entry", "must name a relative .bl file");
+    }
+    Text mode = string_option(heap, object, "mode", settings->debug ? text_from_cstr("debug") : text_from_cstr("release"));
+    settings->debug = text_equal(mode, text_from_cstr("debug"));
+    if (!settings->debug && !text_equal(mode, text_from_cstr("release"))) {
+        return invalid(m, diag, "mode", "must be debug or release");
+    }
+    settings->embedded = bool_option(heap, package, "embedded", settings->embedded);
+    settings->compression = bool_option(heap, package, "compression", settings->compression);
+    settings->encryption = bool_option(heap, package, "encryption", settings->encryption);
+    Value include = wire_get(heap, assets, "include");
+    settings->has_includes |= include.kind != VALUE_NIL;
+    return read_paths(m, include, false, "assets.include", &settings->includes, diag) &&
+           read_paths(m, wire_get(heap, assets, "exclude"), false, "assets.exclude", &settings->excludes, diag) &&
+           read_paths(m, wire_get(heap, object, "scripts"), true, "scripts", &settings->scripts, diag);
+}
+
+static bool profile_name_valid(Text name)
+{
+    if (!name.length || name.length > 64 || !id_part(name.data[0])) {
+        return false;
+    }
+    for (size_t i = 1; i < name.length; ++i) {
+        char code = name.data[i];
+        if (!id_part(code) && code != '-' && code != '_') {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool read_profiles(PublishManifest *m, Value object, Diagnostic *diag)
+{
+    static const ManifestField fields[] = {
+        {"target", VALUE_STRING}, {"tags", VALUE_ARRAY}, {"entry", VALUE_STRING}, {"mode", VALUE_STRING},
+        {"assets", VALUE_DICT}, {"package", VALUE_DICT}, {"scripts", VALUE_ARRAY},
+    };
+    Heap *heap = &m->heap;
+    size_t count = wire_count(heap, object);
+    if (count > PROFILE_LIMIT) {
+        return invalid(m, diag, "targets", "contains too many profiles");
+    }
+    if (!count) {
+        return true;
+    }
+    PublishProfile *profiles = arena_alloc(&m->arena, count * sizeof *profiles);
+    if (!profiles) {
+        return invalid(m, diag, "targets", "could not allocate profiles");
+    }
+    for (size_t i = 0; i < count; ++i) {
+        HeapEntry entry;
+        if (heap_entry(heap, object, i, &entry) != HEAP_OK) {
+            return invalid(m, diag, "targets", "could not read a profile");
+        }
+        Text name = wire_text(entry.key);
+        if (!profile_name_valid(name)) {
+            return invalid(m, diag, "targets", "profile names require lowercase letters, digits, hyphens or underscores");
+        }
+        char field[80];
+        snprintf(field, sizeof field, "targets.%.*s", (int)name.length, name.data);
+        if (!VALID_OBJECT(m, entry.value, field, fields, diag)) {
+            return false;
+        }
+        PublishTarget target = publish_target_parse(wire_text(wire_get(heap, entry.value, "target")));
+        if (target == PUBLISH_TARGET_COUNT) {
+            return invalid(m, diag, field, "must specify a supported publishing target");
+        }
+        PublishProfile *profile = &profiles[i];
+        *profile = (PublishProfile){.name = name, .target = target, .settings = m->settings};
+        const char *error = feature_tags_read(heap, &m->arena, wire_get(heap, entry.value, "tags"),
+                                              publish_target_platform(target), false, &profile->tags);
+        if (error) {
+            return invalid(m, diag, field, error);
+        }
+        if (!read_settings(m, entry.value, false, &profile->settings, diag)) {
+            return false;
+        }
+    }
+    m->profiles = profiles;
+    m->profile_count = count;
+    return true;
+}
+
 static bool read_targets(PublishManifest *manifest, Value value, Diagnostic *diag)
 {
     if (value.kind == VALUE_NIL) {
         return true;
+    }
+    if (value.kind == VALUE_DICT) {
+        return read_profiles(manifest, value, diag);
     }
     size_t count = wire_count(&manifest->heap, value);
     if (!count || count > PUBLISH_TARGET_COUNT) {
@@ -330,11 +444,6 @@ static bool read_manifest(PublishManifest *m, Value object, bool xpack, Diagnost
         {"game", VALUE_STRING}, {"game_version", VALUE_STRING}, {"mount", VALUE_STRING},
         {"dependencies", VALUE_DICT},
     };
-    static const ManifestField asset_fields[] = {{"include", VALUE_ARRAY}, {"exclude", VALUE_ARRAY}};
-    static const ManifestField package_fields[] = {
-        {"embedded", VALUE_BOOL}, {"compression", VALUE_BOOL}, {"encryption", VALUE_BOOL},
-    };
-    static const ManifestField pack_options[] = {{"compression", VALUE_BOOL}, {"encryption", VALUE_BOOL}};
     static const ManifestField windows_fields[] = {{"console", VALUE_BOOL}};
     static const ManifestField mac_fields[] = {{"category", VALUE_STRING}};
     if (xpack ? !VALID_OBJECT(m, object, "xpack.json", pack_fields, diag) :
@@ -342,12 +451,8 @@ static bool read_manifest(PublishManifest *m, Value object, bool xpack, Diagnost
         return false;
     }
     Heap *heap = &m->heap;
-    Value assets = wire_get(heap, object, "assets"), package = wire_get(heap, object, "package");
     Value windows = wire_get(heap, object, "windows"), macos = wire_get(heap, object, "macos");
-    if ((assets.kind != VALUE_NIL && !VALID_OBJECT(m, assets, "assets", asset_fields, diag)) ||
-        (package.kind != VALUE_NIL && (xpack ? !VALID_OBJECT(m, package, "package", pack_options, diag) :
-                                      !VALID_OBJECT(m, package, "package", package_fields, diag))) ||
-        (windows.kind != VALUE_NIL && !VALID_OBJECT(m, windows, "windows", windows_fields, diag)) ||
+    if ((windows.kind != VALUE_NIL && !VALID_OBJECT(m, windows, "windows", windows_fields, diag)) ||
         (macos.kind != VALUE_NIL && !VALID_OBJECT(m, macos, "macos", mac_fields, diag))) {
         return false;
     }
@@ -357,16 +462,10 @@ static bool read_manifest(PublishManifest *m, Value object, bool xpack, Diagnost
     m->version = string_option(heap, object, "version", m->version);
     m->author = string_option(heap, object, "author", (Text){0});
     m->description = string_option(heap, object, "description", (Text){0});
-    m->entry = string_option(heap, object, "entry", m->entry);
-    m->output = string_option(heap, object, "output", m->output);
+    m->settings.output = string_option(heap, object, "output", m->settings.output);
     m->icon = string_option(heap, object, "icon", (Text){0});
     m->category = string_option(heap, macos, "category", m->category);
-    m->embedded = bool_option(heap, package, "embedded", true);
-    m->compression = bool_option(heap, package, "compression", true);
-    m->encryption = bool_option(heap, package, "encryption", false);
     m->console = bool_option(heap, windows, "console", false);
-    Text mode = string_option(heap, object, "mode", text_from_cstr("release"));
-    m->debug = text_equal(mode, text_from_cstr("debug"));
     Semver version;
     if (!safe_text(m->name, 1, 180) || !safe_text(m->author, 0, 256) ||
         !safe_text(m->description, 0, 4096)) {
@@ -378,11 +477,7 @@ static bool read_manifest(PublishManifest *m, Value object, bool xpack, Diagnost
     if (!semver_parse(m->version, &version)) {
         return invalid(m, diag, "version", "must be a semantic version");
     }
-    if ((!xpack || wire_get(heap, object, "entry").kind != VALUE_NIL) &&
-        (!script_path(m->entry) || !package_path(m->entry))) {
-        return invalid(m, diag, "entry", "must name a relative .bl file");
-    }
-    if (!package_path(m->output) || m->output.data[0] == '.') {
+    if (!package_path(m->settings.output) || m->settings.output.data[0] == '.') {
         return invalid(m, diag, "output", "must name an ordinary relative directory inside the project");
     }
     if (wire_get(heap, object, "icon").kind != VALUE_NIL && !package_path(m->icon)) {
@@ -397,15 +492,8 @@ static bool read_manifest(PublishManifest *m, Value object, bool xpack, Diagnost
             return invalid(m, diag, "macos.category", "must use lowercase letters, digits, dots or hyphens");
         }
     }
-    if (!m->debug && !text_equal(mode, text_from_cstr("release"))) {
-        return invalid(m, diag, "mode", "must be debug or release");
-    }
-    Value include = wire_get(heap, assets, "include");
-    m->has_includes = include.kind != VALUE_NIL;
-    return (xpack ? read_pack_fields(m, object, diag) : read_targets(m, wire_get(heap, object, "targets"), diag)) &&
-           read_paths(m, include, false, "assets.include", &m->includes, diag) &&
-           read_paths(m, wire_get(heap, assets, "exclude"), false, "assets.exclude", &m->excludes, diag) &&
-           read_paths(m, wire_get(heap, object, "scripts"), true, "scripts", &m->scripts, diag);
+    return read_settings(m, object, xpack, &m->settings, diag) &&
+           (xpack ? read_pack_fields(m, object, diag) : read_targets(m, wire_get(heap, object, "targets"), diag));
 }
 
 static void manifest_defaults(PublishManifest *m, const char *path, Text default_name, bool xpack)
@@ -418,11 +506,11 @@ static void manifest_defaults(PublishManifest *m, const char *path, Text default
     publish_default_id(default_name, m->fallback_id);
     m->id = text_from_cstr(m->fallback_id);
     m->version = text_from_cstr("1.0.0");
-    m->entry = xpack ? (Text){0} : text_from_cstr("main.bl");
-    m->output = text_from_cstr("build");
+    m->settings.entry = xpack ? (Text){0} : text_from_cstr("main.bl");
+    m->settings.output = text_from_cstr("build");
     m->category = text_from_cstr("games");
-    m->embedded = true;
-    m->compression = true;
+    m->settings.embedded = true;
+    m->settings.compression = true;
 }
 
 bool publish_manifest_load(PublishManifest *m, const char *path, Text default_name, bool xpack, Diagnostic *diag)

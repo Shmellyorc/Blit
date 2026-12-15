@@ -2,6 +2,7 @@
 #define BLIT_GAME_PACKAGE_H
 
 #include "archive.h"
+#include "heap.h"
 
 #define BLIT_GAME_PROGRAM ".blit/program.blc"
 #define BLIT_GAME_MANIFEST ".blit/publish.json"
@@ -15,5 +16,6 @@ const char *game_package_launch(const char *player, const char *pack, const char
                                 bool embedded, bool encrypted);
 const char *game_package_bundle_info(const char *pack, const char *descriptor, bool embedded, bool encrypted);
 const char *game_package_open(const char *executable, Archive **archive, char **root);
+const char *game_package_manifest(Archive *archive, Heap *heap, Value *metadata);
 
 #endif

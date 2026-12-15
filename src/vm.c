@@ -2365,6 +2365,39 @@ static bool platform_error(Vm *vm, const Frame *frame, NativeId operation, int e
     return vm_error(vm, frame, active_span(frame), "BL5001", "system.%s: %s", natives[operation].name.data, message);
 }
 
+static bool native_system_features(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    FeatureTags tags = vm->options->features;
+    Text host;
+    if (!tags.count) {
+        host = platform_tag(platform_id());
+        tags = (FeatureTags){&host, 1};
+    }
+    if (operation == NATIVE_SYSTEM_HAS_FEATURE) {
+        Text query = value_string_text(args[0].value);
+        size_t i = 0;
+        while (i < tags.count && !text_equal(query, tags.data[i])) {
+            ++i;
+        }
+        *result = value_bool(i < tags.count);
+        return true;
+    }
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_STRING, 0, frame->id, site, result);
+    if (status != HEAP_OK) {
+        return check_heap(vm, frame, span, status);
+    }
+    status = heap_array_reserve(&vm->heap, *result, tags.count);
+    for (size_t i = 0; status == HEAP_OK && i < tags.count; ++i) {
+        status = heap_array_add(&vm->heap, *result, value_string(tags.data[i]), false);
+    }
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, *result);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
 static bool native_system(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     switch (operation) {
@@ -10481,6 +10514,9 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     }
     if (id >= NATIVE_SYSTEM_PLATFORM && id <= NATIVE_SYSTEM_SCREENSHOT) {
         return native_system(vm, frame, id, args, result);
+    }
+    if (id == NATIVE_SYSTEM_HAS_FEATURE || id == NATIVE_SYSTEM_FEATURES) {
+        return native_system_features(vm, frame, id, args, result);
     }
     if (id >= NATIVE_SYSTEM_OPEN_FILE && id <= NATIVE_SYSTEM_CONFIRM) {
         return native_dialog(vm, frame, id, args, awaited);

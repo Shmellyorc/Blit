@@ -305,7 +305,7 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/ui.c src/ui_theme.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/resource.c
     src/text_draw.c src/network.c src/socket_transport.c
     src/web_transport.c src/profiler.c src/program_image.c src/game_package.c
-    src/publish_manifest.c src/semver.c src/xpack.c
+    src/publish_manifest.c src/feature_tags.c src/semver.c src/xpack.c
     src/native_function.c src/jit.c src/aot.c src/vm.c "${BLIT_EMBEDDED_FONT}")
 target_include_directories(blit_runtime PUBLIC src)
 target_include_directories(blit_runtime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")

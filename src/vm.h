@@ -5,6 +5,7 @@
 #include "vm_debug.h"
 #include "archive.h"
 #include "native_abi.h"
+#include "feature_tags.h"
 
 typedef struct Profiler Profiler;
 typedef bool (*VmSourceSceneLoader)(Program *stage, const Program *base, const Types *types, Text path,
@@ -40,6 +41,7 @@ typedef struct {
     const VmDebugger *debugger;
     Profiler *profile;
     Archive *base_archive;
+    FeatureTags features;
     VmSourceSceneLoader source_scene_loader;
     size_t argument_count;
     char **arguments;

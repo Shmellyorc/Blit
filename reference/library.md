@@ -2211,6 +2211,8 @@ Use `utc`, `local` or a signed offset such as `+05:30` as a zone. UTC and fixed 
 | Function | Behavior |
 | --- | --- |
 | `platform()`, `architecture()` | Return typed identifiers. Compare against `system.platform.LINUX`, `WINDOWS`, `MACOS`, or `UNKNOWN`, and `system.architecture.X64`, `ARM64`, `X86`, `ARM32`, `RISCV64`, or `UNKNOWN`. |
+| `has_feature(tag)` | Tests a case-sensitive feature tag without allocating. Missing tags return `false`. |
+| `features()` | Returns an owned string array with the OS tag first, followed by the build profile's custom tags. Changes to the returned array leave the active tags intact. |
 | `cpu_count()` | Returns the number of logical processors reported by the host. |
 | `memory()` | Returns an owned dictionary with `total` and `available` physical memory in bytes. |
 | `language()` | Returns the preferred host language tag, or `und` when no language is selected. |
@@ -2221,6 +2223,9 @@ Use `utc`, `local` or a signed offset such as `+05:30` as a zone. UTC and fixed 
 | `exit(code = 0)` | Ends execution, runs pending defers, and returns a process status in `0..255`. A cleanup error yields a failure status. |
 
 Desktop operations report errors when a required service is unavailable.
+
+Configure feature tags in the game's publishing profile.
+[Publishing profiles](publishing.md#publishing-profiles)
 
 ### Native dialogs
 

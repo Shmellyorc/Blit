@@ -15,7 +15,7 @@ static void usage(FILE *stream)
           "       blit test [--filter TEXT] [--json] [--root PROJECT] [FILE.bl|DIRECTORY]\n"
           "       blit new DIRECTORY\n"
           "       blit init [DIRECTORY]\n"
-          "       blit build [ENTRY.bl] [--target TARGET]\n"
+          "       blit build [ENTRY.bl] [--target TARGET | --profile NAME]\n"
           "       blit build --xpack\n"
           "       blit --help\n"
           "\n"

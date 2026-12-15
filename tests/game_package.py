@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import platform
 import shutil
 import struct
 import subprocess
@@ -268,5 +269,74 @@ print("single file")
                                "assets": {"include": ["**/manual.md", "assets/docs/**", "game.*"]}})
     with_manual = game_path(run(BLIT, "build", cwd=singleton))
     assert run(with_manual, cwd=area).stdout.decode().splitlines() == ["guide scene", "single file"]
+
+    profiles = area / "profiles"
+    (profiles / "assets").mkdir(parents=True)
+    (profiles / "editions").mkdir()
+    for name in ("shared", "full", "hidden"):
+        (profiles / "assets" / f"{name}.txt").write_text(name, encoding="utf-8")
+    host_os = {"darwin": "macos", "win32": "windows", "linux": "linux"}[sys.platform]
+    arch = "arm64" if platform.machine().lower() in {"arm64", "aarch64"} else "x64"
+    host_target = "macos-universal" if host_os == "macos" else f"{host_os}-{arch}"
+    other_os = "windows" if host_os != "windows" else "linux"
+    feature_probe = f'''import fs
+import system
+tags := system.features()
+assert(tags[0] == "{host_os}" and system.has_feature(tag = "{host_os}"))
+assert(not system.has_feature("{other_os}") and not system.has_feature("DEMO"))
+assert(not system.has_feature("missing"))
+if system.has_feature("demo") then
+    assert(count(tags) == 3 and tags[1] == "demo" and tags[2] == "store.steam")
+else
+    assert(count(tags) == 1)
+end
+tags[0] = "changed"
+assert(system.has_feature("{host_os}") and not system.has_feature("changed"))
+free(tags)
+assert(fs.exists("assets/shared.txt"))
+print(system.has_feature("demo"), fs.exists("assets/full.txt"), fs.exists("assets/hidden.txt"))
+'''
+    (profiles / "main.bl").write_text(feature_probe + 'print("main entry")\n', encoding="utf-8")
+    (profiles / "editions/demo.bl").write_text(feature_probe + 'print("demo entry")\n', encoding="utf-8")
+    base = {"id": "org.blit.profiles", "windows": {"console": True},
+            "assets": {"include": ["assets/**"], "exclude": ["assets/hidden.txt"]}}
+    demo_settings = {"target": host_target, "tags": ["demo", "store.steam", host_os, "demo"],
+                     "entry": "editions/demo.bl", "mode": "debug",
+                     "assets": {"include": ["assets/shared.txt", "assets/hidden.txt"]},
+                     "package": {"embedded": False, "compression": False}}
+    for name, bad_profile, expected in (("demo", {"tags": ["DEMO"]}, b"lowercase"),
+                                        ("demo", {"tags": [other_os]}, b"different platform"),
+                                        ("demo", {"target": "unknown"}, b"supported publishing target"),
+                                        ("demo", {"id": "org.blit.other"}, b"unknown publishing field"),
+                                        ("../demo", {}, b"profile names")):
+        write_manifest(profiles, {**base, "targets": {name: {**demo_settings, **bad_profile}}})
+        assert expected in run(BLIT, "build", cwd=profiles, status=1).stderr
+    write_manifest(profiles, {**base, "targets": [host_target]})
+    legacy_list = game_path(run(BLIT, "build", "--backend", "vm", cwd=profiles))
+    assert "-profile-" not in legacy_list.parent.name
+    write_manifest(profiles, {**base, "targets": {"full": {"target": host_target}, "demo": demo_settings}})
+    assert run(BLIT, "main.bl", cwd=profiles).stdout.decode().splitlines() == ["false true true", "main entry"]
+    assert b"mutually exclusive" in run(BLIT, "build", "--target", host_target, "--profile", "demo",
+                                        cwd=profiles, status=2).stderr
+    assert b"profile not found" in run(BLIT, "build", "--profile", "missing", cwd=profiles, status=1).stderr
+    both = run(BLIT, "build", "--backend", "vm", cwd=profiles).stdout.decode().splitlines()
+    assert len(both) == 2 and both[0] != both[1]
+    full, demo = map(Path, both)
+    assert full.parent.name.endswith("-release-profile-full")
+    assert demo.parent.name.endswith("-debug-profile-demo")
+    assert not list(full.parent.glob("*.blpk")) and len(list(demo.parent.glob("*.blpk"))) == 1
+    selected = game_path(run(BLIT, "build", "--profile", "demo", "--backend", "vm", cwd=profiles))
+    assert selected.parent.name.endswith("-debug-profile-demo.2")
+    direct = game_path(run(BLIT, "build", "--target", host_target, "--backend", "vm", cwd=profiles))
+    assert "-profile-" not in direct.parent.name and not list(direct.parent.glob("*.blpk"))
+    replay = [(install(artifact, area / f"edition-{i}"), expected) for i, (artifact, expected) in enumerate([
+        (full, ["false true false", "main entry"]), (demo, ["true false false", "demo entry"]),
+        (selected, ["true false false", "demo entry"]), (direct, ["false true false", "main entry"]),
+        (legacy_list, ["false true false", "main entry"]),
+    ])]
+    shutil.rmtree(profiles)
+    for artifact, expected in replay:
+        result = run(artifact, cwd=area)
+        assert result.stdout.decode().splitlines() == expected and not result.stderr, result
 
 print("Embedded, separate and encrypted game packs ran without project source")

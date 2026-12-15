@@ -126,11 +126,11 @@ static bool selects_documentation(PublishPaths includes)
     return false;
 }
 
-static bool skip_directory(const char *name, Text path, const PublishManifest *manifest)
+static bool skip_directory(const char *name, Text path, const PublishSettings *settings)
 {
     static const char *const names[] = {"build", "dist", "out", "tests", "node_modules", "__pycache__", "CMakeFiles"};
-    if ((text_equal(path, text_from_cstr("docs")) && !selects_documentation(manifest->includes)) ||
-        text_equal(path, manifest->output) || strncmp(name, "build-", 6) == 0 ||
+    if ((text_equal(path, text_from_cstr("docs")) && !selects_documentation(settings->includes)) ||
+        text_equal(path, settings->output) || strncmp(name, "build-", 6) == 0 ||
         strncmp(name, "cmake-build-", 12) == 0) {
         return true;
     }
@@ -165,22 +165,22 @@ static bool skip_file(Text local)
     return false;
 }
 
-static bool select_asset(Text name, Text local, const PublishManifest *manifest)
+static bool select_asset(Text name, Text local, const PublishSettings *settings)
 {
     if (skip_file(local)) {
         return false;
     }
     Text relative = name;
-    bool included = manifest->has_includes ? matches_any(manifest->includes, name) :
+    bool included = settings->has_includes ? matches_any(settings->includes, name) :
                     !artifact_extension(local, ".md") ||
                     (text_equal(next_part(&relative), text_from_cstr("assets")) && relative.length);
-    return included && !matches_any(manifest->excludes, name);
+    return included && !matches_any(settings->excludes, name);
 }
 
-static int visit(const char *absolute, const char *relative, const PublishManifest *m, PublishFiles *files,
+static int visit(const char *absolute, const char *relative, const PublishSettings *m, PublishFiles *files,
                  size_t depth, Diagnostic *diag);
 
-static int file_candidate(char *relative, const char *local, const PublishManifest *m, PublishFiles *files)
+static int file_candidate(char *relative, const char *local, const PublishSettings *m, PublishFiles *files)
 {
     Text name = text_from_cstr(relative);
     FileNames *list = NULL;
@@ -194,7 +194,7 @@ static int file_candidate(char *relative, const char *local, const PublishManife
     return !list ? 0 : VECTOR_PUSH(list, relative) ? 1 : -1;
 }
 
-static int visit_item(const char *directory, const char *relative, const char *local, const PublishManifest *m,
+static int visit_item(const char *directory, const char *relative, const char *local, const PublishSettings *m,
                       PublishFiles *files, size_t depth, Diagnostic *diag)
 {
     if (local[0] == '.') {
@@ -229,7 +229,7 @@ static int visit_item(const char *directory, const char *relative, const char *l
     return error;
 }
 
-static int visit(const char *absolute, const char *relative, const PublishManifest *m, PublishFiles *files,
+static int visit(const char *absolute, const char *relative, const PublishSettings *m, PublishFiles *files,
                  size_t depth, Diagnostic *diag)
 {
     if (depth >= PATH_DEPTH_LIMIT) {
@@ -244,9 +244,9 @@ static int visit(const char *absolute, const char *relative, const PublishManife
     return error;
 }
 
-bool publish_files_collect(const char *root, const PublishManifest *manifest, PublishFiles *files, Diagnostic *diag)
+bool publish_files_collect(const char *root, const PublishSettings *settings, PublishFiles *files, Diagnostic *diag)
 {
-    int error = visit(root, "", manifest, files, 0, diag);
+    int error = visit(root, "", settings, files, 0, diag);
     if (error) {
         diagnostic_set(diag, NULL, (Span){0}, "BL4101", "cannot scan project '%s': %s", root, strerror(error));
     }
