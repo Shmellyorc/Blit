@@ -2,6 +2,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <unicode/ucasemap.h>
 
 struct String {
     size_t references;
@@ -67,6 +68,81 @@ void string_builder_destroy(StringBuilder *builder)
 {
     free(builder->string);
     *builder = (StringBuilder){0};
+}
+
+static const char *map_case(UCaseMap *mapping, Text text, StringCase which, Value *result)
+{
+    if (text.length > INT32_MAX) {
+        return "string exceeds the Unicode casing length limit";
+    }
+    static int32_t (*const operations[])(const UCaseMap *, char *, int32_t, const char *, int32_t, UErrorCode *) = {
+        [STRING_UPPER] = ucasemap_utf8ToUpper,
+        [STRING_LOWER] = ucasemap_utf8ToLower,
+        [STRING_FOLD] = ucasemap_utf8FoldCase,
+    };
+    UErrorCode error = U_ZERO_ERROR;
+    int32_t length = operations[which](mapping, NULL, 0, text.data, (int32_t)text.length, &error);
+    if ((U_FAILURE(error) && error != U_BUFFER_OVERFLOW_ERROR) || length < 0) {
+        return "Unicode casing failed";
+    }
+    if (!length) {
+        *result = value_string(text_from_cstr(""));
+        return NULL;
+    }
+    String *output = malloc(sizeof *output + (size_t)length);
+    if (!output) {
+        return "cannot allocate Unicode casing result";
+    }
+    error = U_ZERO_ERROR;
+    int32_t written = operations[which](mapping, output->data, length, text.data, (int32_t)text.length, &error);
+    if (U_FAILURE(error) || written != length) {
+        free(output);
+        return "Unicode casing failed";
+    }
+    output->length = (size_t)length;
+    output->references = 1;
+    *result = (Value){VALUE_DYNAMIC_STRING, {.dynamic_string = output}};
+    return NULL;
+}
+
+const char *string_change_case(Value string, StringCase map, Value *result)
+{
+    UErrorCode error = U_ZERO_ERROR;
+    UCaseMap *mapping = ucasemap_open("", U_FOLD_CASE_DEFAULT, &error);
+    if (U_FAILURE(error) || !mapping) {
+        return "cannot initialize Unicode casing";
+    }
+    const char *failure = map_case(mapping, value_string_text(string), map, result);
+    ucasemap_close(mapping);
+    return failure;
+}
+
+const char *string_equals(Value left, Value right, bool ignore_case, bool *equal)
+{
+    Text a = value_string_text(left);
+    Text b = value_string_text(right);
+    *equal = text_equal(a, b);
+    if (*equal || !ignore_case) {
+        return NULL;
+    }
+    UErrorCode error = U_ZERO_ERROR;
+    UCaseMap *mapping = ucasemap_open("", U_FOLD_CASE_DEFAULT, &error);
+    if (U_FAILURE(error) || !mapping) {
+        return "cannot initialize Unicode casing";
+    }
+    Value folded_a = {0};
+    Value folded_b = {0};
+    const char *failure = map_case(mapping, a, STRING_FOLD, &folded_a);
+    if (!failure) {
+        failure = map_case(mapping, b, STRING_FOLD, &folded_b);
+    }
+    if (!failure) {
+        *equal = text_equal(value_string_text(folded_a), value_string_text(folded_b));
+    }
+    value_release(folded_a);
+    value_release(folded_b);
+    ucasemap_close(mapping);
+    return failure;
 }
 
 const char *string_index(Value value, Value index, const Value *fallback, Value *result, bool *allocation_failed)

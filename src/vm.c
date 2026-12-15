@@ -996,8 +996,19 @@ static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, co
 
 static bool method_value(Vm *vm, const Frame *frame, Value value, Value index, Value *result)
 {
-    if (value.kind == VALUE_DICT && value_type(index) == TYPE_STRING) {
-        NativeId method = native_method(TYPE_DICT, value_string_text(index));
+    Type type = value_type(value);
+    if (type == TYPE_STRING && value_type(index) == TYPE_STRING) {
+        NativeId method = native_method(type, value_string_text(index));
+        if (method != NATIVE_COUNT) {
+            BoundStringMethod bound = {value_string_text(value),
+                value.kind == VALUE_DYNAMIC_STRING ? value.as.dynamic_string : NULL, method};
+            *result = (Value){VALUE_STRING_METHOD, {.string_method = bound}};
+            value_retain(*result);
+            return true;
+        }
+    }
+    if (type == TYPE_DICT && value_type(index) == TYPE_STRING) {
+        NativeId method = native_method(type, value_string_text(index));
         if (method != NATIVE_COUNT) {
             Value fallback = bind_object_method(value, method);
             HeapStatus status = heap_dict_get_or(&vm->heap, value, index, &fallback, result);
@@ -9895,6 +9906,20 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return check_heap(vm, frame, span, heap_dict_entries(&vm->heap, *receiver, id == NATIVE_DICT_KEYS,
                                                            frame->id, site, result));
     }
+    if (id == NATIVE_STRING_EQUALS) {
+        if (!receiver) {
+            return runtime_error(vm, frame, "string equals requires a receiver");
+        }
+        bool equal;
+        const char *failure = string_equals(*receiver, args[0].value, args[1].bound && args[1].value.as.boolean, &equal);
+        *result = value_bool(equal);
+        return !failure || runtime_error(vm, frame, failure);
+    }
+    if (id == NATIVE_TEXT_UPPER || id == NATIVE_TEXT_LOWER) {
+        const char *failure = string_change_case(args[0].value, id == NATIVE_TEXT_UPPER ? STRING_UPPER : STRING_LOWER,
+                                                 result);
+        return !failure || runtime_error(vm, frame, failure);
+    }
     if (id >= NATIVE_NOISE_PERLIN && id <= NATIVE_NOISE_FRACTAL) {
         double x = args[0].value.as.decimal, y = args[1].value.as.decimal;
         double sample;
@@ -10388,6 +10413,14 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
     if (value.kind == VALUE_OBJECT_METHOD) {
         BoundObjectMethod method = value.as.object_method;
         Value receiver = {method.receiver, {.object = {.handle = method.handle}}};
+        NativeId native = (NativeId)method.native;
+        return native_result(vm, native,
+                             execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver));
+    }
+    if (value.kind == VALUE_STRING_METHOD) {
+        BoundStringMethod method = value.as.string_method;
+        Value receiver = method.storage ? (Value){VALUE_DYNAMIC_STRING, {.dynamic_string = method.storage}} :
+                                          value_string(method.text);
         NativeId native = (NativeId)method.native;
         return native_result(vm, native,
                              execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver));

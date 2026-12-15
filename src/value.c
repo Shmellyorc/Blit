@@ -48,6 +48,8 @@ void value_retain(Value value)
         string_retain(value.as.dynamic_string);
     } else if (value.kind == VALUE_CLOSURE) {
         closure_retain(value.as.closure);
+    } else if (value.kind == VALUE_STRING_METHOD && value.as.string_method.storage) {
+        string_retain(value.as.string_method.storage);
     }
 }
 
@@ -57,6 +59,8 @@ void value_release(Value value)
         string_release(value.as.dynamic_string);
     } else if (value.kind == VALUE_CLOSURE) {
         closure_release(value.as.closure);
+    } else if (value.kind == VALUE_STRING_METHOD && value.as.string_method.storage) {
+        string_release(value.as.string_method.storage);
     }
 }
 
@@ -122,7 +126,7 @@ Type value_type(Value value)
     case VALUE_BOOL: return TYPE_BOOL;
     case VALUE_STRING: case VALUE_DYNAMIC_STRING: return TYPE_STRING;
     case VALUE_FN: case VALUE_NATIVE: case VALUE_CLOSURE: case VALUE_SIGNAL_METHOD:
-    case VALUE_VECTOR_METHOD: case VALUE_OBJECT_METHOD: return TYPE_FN;
+    case VALUE_VECTOR_METHOD: case VALUE_OBJECT_METHOD: case VALUE_STRING_METHOD: return TYPE_FN;
     case VALUE_ARRAY: return TYPE_ARRAY;
     case VALUE_DICT: return TYPE_DICT;
     case VALUE_ENUM: return value.as.enumeration.type;
@@ -487,6 +491,9 @@ bool value_equal(Value left, Value right)
         return left.as.object_method.native == right.as.object_method.native &&
                left.as.object_method.receiver == right.as.object_method.receiver &&
                object_handle_equal(left.as.object_method.handle, right.as.object_method.handle);
+    case VALUE_STRING_METHOD:
+        return left.as.string_method.native == right.as.string_method.native &&
+               text_equal(left.as.string_method.text, right.as.string_method.text);
     case VALUE_ENUM:
         return left.as.enumeration.type == right.as.enumeration.type &&
                left.as.enumeration.integer == right.as.enumeration.integer;
@@ -661,7 +668,7 @@ Text value_format(Value value, char buffer[VALUE_FORMAT_CAPACITY])
     case VALUE_BOOL: return text_from_cstr(value.as.boolean ? "true" : "false");
     case VALUE_STRING: case VALUE_DYNAMIC_STRING: return value_string_text(value);
     case VALUE_FN: case VALUE_NATIVE: case VALUE_CLOSURE: case VALUE_SIGNAL_METHOD:
-    case VALUE_VECTOR_METHOD: case VALUE_OBJECT_METHOD:
+    case VALUE_VECTOR_METHOD: case VALUE_OBJECT_METHOD: case VALUE_STRING_METHOD:
         return text_from_cstr("<fn>");
     case VALUE_ARRAY: return text_from_cstr("<array>");
     case VALUE_DICT: return text_from_cstr("<dict>");

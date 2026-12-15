@@ -8,7 +8,7 @@ headless programs, debugs games and builds standalone packages with expansions.
 
 A C17 toolchain, CMake 3.22 or later, and development packages for zlib and Zstandard build Blit from source. CMake uses installed SDL3 3.4 or later, libzip 1.12 or later, libwebp, FreeType, HarfBuzz and Box2D 3.2.0 packages when available. It fetches checksum-pinned releases for missing packages and for Monocypher, stb, SheenBidi and miniaudio. Third-party source builds may also need a C++ toolchain and the platform's window-system development packages.
 
-The default build uses ICU4C 68 or later for localization. Install its development package or point CMake at an ICU SDK with `ICU_ROOT`. To build without the locale library, configure with `-DBLIT_ENABLE_LOCALE=OFF`.
+Blit uses the ICU4C common library (68 or later) for Unicode casing and case folding. Install the ICU development package or point CMake at an ICU SDK with `ICU_ROOT`. The default build also uses ICU's internationalization library. Configure with `-DBLIT_ENABLE_LOCALE=OFF` to build without localization while retaining Unicode string behavior.
 
 The HTTP and WebSocket libraries use libcurl 8.16 or later. For WebSocket
 clients, choose a libcurl build with `ws` and `wss` protocol support.

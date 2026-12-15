@@ -829,6 +829,14 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, mathematics, 2, "math.P", True))
     assert {item["label"] for item in choices} == {"PI"}, choices
 
+    unicode = ('import text\nname := text.lower("Player")\n'
+               'assert(name.equals("Player", ignore_case = true))\nname.\n')
+    replace(unicode, version + 108)
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, unicode, 2, "ignore_case ="))
+    assert "ignore_case : bool" in hints["signatures"][0]["label"], hints
+    choices = client.query("textDocument/completion", choose(source_uri, unicode, 3, "name.", True))
+    assert {item["label"] for item in choices} == {"equals"}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

@@ -15,6 +15,11 @@ address and undefined-behavior checks in a GCC or Clang build. Use separate
 build directories for different profiles. On Linux the desktop and live-audio
 checks require Xvfb and a PulseAudio-compatible server respectively.
 
+Provide ICU4C 68 or later for every runtime build. The common library supports
+Unicode string operations. Builds with `BLIT_ENABLE_LOCALE=ON` also use
+ICU's internationalization library. The release dependency manifest supplies
+ICU for the static runtime bundles.
+
 MSVC builds require a compiler with C11 atomics support. The build enables
 `/experimental:c11atomics` for MSVC C sources. [Microsoft C conformance](https://learn.microsoft.com/en-us/cpp/overview/visual-cpp-language-conformance)
 

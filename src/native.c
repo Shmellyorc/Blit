@@ -60,6 +60,12 @@ static const ParameterInfo dict_contains_parameters[] = {
     {.name = TEXT("key"), .type = TYPE_ANY},
 };
 
+static const ParameterInfo string_equals_parameters[] = {
+    {.name = TEXT("other"), .type = TYPE_STRING}, {.name = TEXT("ignore_case"), .type = TYPE_BOOL},
+};
+
+static const ParameterInfo text_case_parameters[] = {{.name = TEXT("value"), .type = TYPE_STRING}};
+
 static const ParameterInfo add_parameters[] = {
     {.name = TEXT("collection"), .type = TYPE_ARRAY},
     {.name = TEXT("value"), .type = TYPE_ANY},
@@ -1568,6 +1574,9 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_DICT_KEYS] = {TEXT("keys"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_DICT_VALUES] = {TEXT("values"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_DICT_CONTAINS] = {TEXT("contains"), dict_contains_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_STRING_EQUALS] = {TEXT("equals"), string_equals_parameters, 1, 2, TYPE_BOOL},
+    [NATIVE_TEXT_UPPER] = {TEXT("upper"), text_case_parameters, 1, 1, TYPE_STRING},
+    [NATIVE_TEXT_LOWER] = {TEXT("lower"), text_case_parameters, 1, 1, TYPE_STRING},
     [NATIVE_WINDOW_TO_LOGICAL] = {TEXT("to_logical"), window_position_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_WINDOW_TO_PIXELS] = {TEXT("to_pixels"), window_position_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_WINDOW_CONTAINS] = {TEXT("contains"), window_position_parameters, 1, 1, TYPE_BOOL},
@@ -2110,6 +2119,7 @@ const Native natives[NATIVE_COUNT] = {
 
 static const NativeLibrary libraries[] = {
     {TEXT("math"), NATIVE_MATH_DIV, NATIVE_MATH_ATAN2},
+    {TEXT("text"), NATIVE_TEXT_UPPER, NATIVE_TEXT_LOWER},
     {TEXT("time"), NATIVE_TIME_WAIT, NATIVE_TIME_REPEAT},
     {TEXT("geometry"), NATIVE_GEOMETRY_POINT_RECT, NATIVE_GEOMETRY_POLYGON_POLYGON},
     {TEXT("random"), NATIVE_RANDOM_SEED, NATIVE_RANDOM_CREATE},
@@ -2616,6 +2626,8 @@ bool native_signal_method(Text name, SignalMethod *result)
 NativeMember native_member_at(Type type, size_t index)
 {
     switch (type_base(type)) {
+    case TYPE_STRING:
+        return index == 0 ? (NativeMember){natives[NATIVE_STRING_EQUALS].name, TYPE_FN, TYPE_BOOL} : (NativeMember){0};
     case TYPE_DICT:
         if (index <= NATIVE_DICT_CONTAINS - NATIVE_DICT_KEYS) {
             const Native *method = &natives[NATIVE_DICT_KEYS + index];
@@ -2644,6 +2656,9 @@ NativeMember native_member_at(Type type, size_t index)
 
 NativeId native_method(Type receiver, Text name)
 {
+    if ((receiver == TYPE_STRING || receiver == TYPE_ANY) && text_equal(natives[NATIVE_STRING_EQUALS].name, name)) {
+        return NATIVE_STRING_EQUALS;
+    }
     if (type_base(receiver) == TYPE_DICT || receiver == TYPE_ANY) {
         for (NativeId id = NATIVE_DICT_KEYS; id <= NATIVE_DICT_CONTAINS; ++id) {
             if (text_equal(natives[id].name, name)) {

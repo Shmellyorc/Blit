@@ -1908,6 +1908,22 @@ import math
 assert(math.div(-10, 4) == -2)
 ```
 
+## Text
+
+`import text`
+
+`text.upper(value)` and `text.lower(value)` return Unicode uppercase and
+lowercase strings using the root locale. Casing can change the number of code
+points. Strings also support `value.equals(other, ignore_case = false)`.
+With `ignore_case = true`, the comparison uses full Unicode case folding.
+Case folding preserves distinctions between different normalization forms.
+
+```blit
+import text
+assert(text.upper("Straße") == "STRASSE")
+assert("Straße".equals("STRASSE", ignore_case = true))
+```
+
 ## Geometry
 
 `import geometry`

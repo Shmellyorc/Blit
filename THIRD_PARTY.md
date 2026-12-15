@@ -22,7 +22,7 @@ and Steven Worley's [A Cellular Texture Basis Function](https://raytracing-bg.ne
 - Blit uses libwebp by Google and contributors for WebP. [libwebp license](licenses/webp.txt), [patent grant](licenses/webp-patents.txt), [WebP project](https://developers.google.com/speed/webp)
 - Blit uses FreeType for glyph rasterization. [FreeType license](licenses/freetype.txt), [FreeType project](https://freetype.org/)
 - Blit uses HarfBuzz for OpenType shaping and SheenBidi for Unicode bidirectional text. [HarfBuzz license](licenses/harfbuzz.txt), [SheenBidi license](licenses/sheenbidi.txt)
-- Blit's locale library uses ICU4C and its Unicode CLDR data for language identifiers, plural rules and number formatting. [ICU license and notices](licenses/icu.txt), [ICU documentation](https://unicode-org.github.io/icu/)
+- Blit uses ICU4C for Unicode casing and case folding. The locale library also uses ICU and its Unicode CLDR data for language identifiers, plural rules and number formatting. [ICU license and notices](licenses/icu.txt), [ICU documentation](https://unicode-org.github.io/icu/)
 - Blit uses ENet by Lee Salzman and contributors for reliable and unreliable UDP channels. [ENet MIT license](licenses/enet.txt), [ENet project](https://github.com/lsalzman/enet)
 - Blit uses libcurl by Daniel Stenberg and contributors for HTTP, HTTPS and WebSocket clients. [curl license](licenses/curl.txt), [libcurl documentation](https://curl.se/libcurl/)
 - Blit embeds DejaVu Sans 2.37 as its default font. [Font license and authors](licenses/dejavu.txt), [DejaVu project](https://dejavu-fonts.github.io/)

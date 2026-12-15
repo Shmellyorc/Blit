@@ -8,6 +8,8 @@ typedef struct {
     size_t capacity;
 } StringBuilder;
 
+typedef enum { STRING_UPPER, STRING_LOWER, STRING_FOLD } StringCase;
+
 Text string_text(const String *string);
 void string_retain(String *string);
 void string_release(String *string);
@@ -16,5 +18,7 @@ Value string_builder_finish(StringBuilder *builder);
 void string_builder_destroy(StringBuilder *builder);
 const char *string_index(Value string, Value index, const Value *fallback, Value *result, bool *allocation_failed);
 const char *string_count(Value string, Value *result);
+const char *string_change_case(Value string, StringCase map, Value *result);
+const char *string_equals(Value left, Value right, bool ignore_case, bool *equal);
 
 #endif

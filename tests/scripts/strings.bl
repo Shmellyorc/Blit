@@ -1,3 +1,5 @@
+import text
+
 fn number_at(value : number) -> number
     print("evaluated", value)
     return value
@@ -32,3 +34,16 @@ end
 
 assert(get("é💡", 1, "missing") == "💡")
 assert(get("é💡", 2, "missing {1}") == "missing 1")
+
+assert("Player".equals("Player") and not "Player".equals("player"))
+assert("Straße".equals("STRASSE", ignore_case = true))
+assert("Σ".equals("ς", ignore_case = true) and not "I".equals("ı", ignore_case = true))
+assert(not "é".equals("é", ignore_case = true))
+assert(text.upper("Straße") == "STRASSE" and text.lower("ΟΣ") == "ος")
+assert(text.upper("") == "" and text.lower("I") == "i")
+
+fn equal_folded(left : any, right : string) -> bool
+    return left.equals(right, ignore_case = true)
+end
+
+assert(equal_folded("Straße {1}", "STRASSE 1"))

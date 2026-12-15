@@ -1164,6 +1164,12 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
             return expression_type(TYPE_INFER);
         }
         instruction(c, node->span, OP_METHOD, dst, dst, index);
+        if (base == TYPE_STRING) {
+            Expr result = expression_type(TYPE_FN);
+            result.native = true;
+            result.callable = method;
+            return result;
+        }
         return expression_type(TYPE_ANY);
     }
     const char *unknown = native_member_error(base);
