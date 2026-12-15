@@ -57,6 +57,7 @@ typedef struct {
     double deadzone;
     double value;
     uint8_t button;
+    bool external_down;
 } InputAction;
 
 struct InputProfile {
@@ -1269,12 +1270,37 @@ static void refresh_action(const Input *input, InputAction *action)
 {
     double value = 0;
     if (input->bindings.contexts[action->context].enabled) {
+        value = action->external_down ? 1 : 0;
         for (size_t i = 0; i < action->count && value < 1; ++i) {
             value = fmax(value, binding_value(input, action->controls[i], action->player, action->deadzone));
         }
     }
     action->value = value;
     set_button(&action->button, value >= action->threshold);
+}
+
+void input_external_action(Input *input, InputActionKey key, bool down)
+{
+    InputProfile *profile = &input->bindings;
+    size_t index = action_index(profile, key, context_index(profile, key.context));
+    if (index < profile->action_count && profile->actions[index].external_down != down) {
+        profile->actions[index].external_down = down;
+        refresh_action(input, profile->actions + index);
+    }
+}
+
+void input_clear_external_actions(Input *input)
+{
+    if (input) {
+        InputProfile *profile = &input->bindings;
+        for (size_t i = 0; i < profile->action_count; ++i) {
+            InputAction *action = profile->actions + i;
+            if (action->external_down) {
+                action->external_down = false;
+                refresh_action(input, action);
+            }
+        }
+    }
 }
 
 static bool action_uses_control(const InputAction *action, const Control *changed)
@@ -1361,6 +1387,7 @@ static const char *store_binding(InputProfile *profile, InputBinding binding, In
     action.context = context;
     if (replacing) {
         action.button = profile->actions[index].button;
+        action.external_down = profile->actions[index].external_down;
         destroy_action(profile->actions + index);
     } else {
         ++profile->action_count;
@@ -1455,6 +1482,7 @@ const char *input_profile_apply(Input *input, InputProfile *profile)
         const InputAction *previous = find_action(&input->bindings, binding_at(profile, i).key);
         if (previous) {
             profile->actions[i].button = previous->button;
+            profile->actions[i].external_down = previous->external_down;
         }
     }
     clear_profile(&input->bindings);

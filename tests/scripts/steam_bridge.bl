@@ -1,0 +1,92 @@
+import fs
+import input
+import steam
+import xpack
+
+steam.init()
+steam.init()
+assert(steam.overlay_ready())
+assert(not steam.achieved("LEVEL"))
+steam.unlock("LEVEL")
+steam.store_stats()
+assert(steam.achieved("LEVEL"))
+assert(steam.dlc_installed(12) and not steam.dlc_installed(11))
+
+board := steam.leaderboard("fastest")
+find := steam.lobby_find(key = "mode", value = "relay")
+assert(steam.result(board) == nil and steam.result(find) == nil)
+steam.poll()
+leaderboard := steam.result(board)
+assert(leaderboard.found and leaderboard.id == "18446744073709551615")
+lobbies := steam.result(find)
+assert(count(lobbies) == 1 and lobbies[0] == leaderboard.id)
+free(lobbies)
+tickets := steam.leaderboard_entries(leaderboard.id, 7, 8)
+steam.poll()
+rows := steam.result(tickets)
+assert(rows[0].user == leaderboard.id and rows[0].rank == 7 and rows[0].score == 42)
+free(rows)
+lobby := steam.lobby_create(4, public = false)
+steam.poll()
+created := steam.result(lobby)
+assert(created.found and created.id == leaderboard.id)
+steam.lobby_set(created.id, "mode", "relay")
+assert(steam.lobby_get(created.id, "mode") == "relay")
+members := steam.lobby_members(created.id)
+assert(members[0] == created.id)
+free(members)
+joining := steam.lobby_join(created.id)
+steam.cancel(joining)
+try
+    steam.result(joining)
+    assert(false)
+catch message
+    assert(message == "steam.result: unknown Steam request ticket")
+end
+steam.lobby_leave(created.id)
+free(created)
+
+assert(steam.cloud_read("missing.blitsave") == nil)
+bytes := array[byte](3)
+bytes[1] = 255
+bytes[2] = 29
+steam.cloud_write("slot.blitsave", bytes)
+free(bytes)
+loaded := steam.cloud_read("slot.blitsave")
+assert(count(loaded) == 3 and loaded[0] == 0 and loaded[1] == 255 and loaded[2] == 29)
+free(loaded)
+items := steam.workshop_items()
+assert(count(items) == 1 and items[0] == leaderboard.id)
+assert(steam.mount_workshop("1", "content.xpack") == nil)
+mount := steam.mount_workshop(items[0], "content.xpack")
+assert(fs.read_text("xpacks/org.blit.workshop/proof.txt") == "Valve transport fixture")
+xpack.unmount(mount)
+try
+    steam.mount_workshop(items[0], "../content.xpack")
+    assert(false)
+catch message
+    assert(message == "steam.mount_workshop: expected an XPack filename in the Workshop item directory")
+end
+free(items)
+free(leaderboard)
+
+controls := ["key:Space"]
+input.bind("jump", controls)
+steam.input_start("game")
+steam.input_bind("jump", "steam_jump")
+assert(input.action_down("jump") and input.action_pressed("jump"))
+input.poll()
+steam.poll()
+assert(not input.action_down("jump") and input.action_released("jump"))
+steam.poll()
+assert(input.action_down("jump"))
+steam.input_stop()
+assert(not input.action_down("jump"))
+free(controls)
+steam.set_presence("status", "in game")
+steam.set_presence("status")
+steam.shutdown()
+steam.init()
+assert(steam.leaderboard("new") > joining)
+steam.shutdown()
+print("Steam bridge integration verified")

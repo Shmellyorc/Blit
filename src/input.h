@@ -102,6 +102,8 @@ const char *input_capture_control(Input *input, int64_t player, double axis_thre
 void input_cancel_capture(Input *input);
 Text input_captured_control(const Input *input);
 const char *input_action(const Input *input, InputActionKey key, InputQuery query, double *value);
+void input_external_action(Input *input, InputActionKey key, bool down);
+void input_clear_external_actions(Input *input);
 const char *input_context_enable(Input *input, Text name, bool enabled);
 const char *input_context_enabled(const Input *input, Text name, bool *enabled);
 Text input_text(const Input *input);

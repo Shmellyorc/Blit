@@ -301,3 +301,32 @@ library access as the game. Games can offer asset-only mounting with the
 default setting. Set `overlay = true` to opt into replacing asset paths at a
 shared mount. For an encrypted pack, pass its 32-byte key to `xpack.mount`.
 See the [expansion library reference](library.md#expansion-packs).
+
+## Optional Steamworks bridge
+
+Build the bridge with an authorized current Steamworks SDK. The SDK path is
+the directory containing `public/steam/steam_api.h` and `redistributable_bin`.
+
+```sh
+cmake -S . -B build-steam -DBLIT_STEAM_SDK=/path/to/steamworks/sdk
+cmake --build build-steam --target blit_steam_bridge
+```
+
+The bridge uses C++17 against Valve's headers and exports a small versioned
+C interface to Blit. To use it, place `blit-steam.so`, `blit-steam.dll` or
+`blit-steam.dylib` alongside the launcher. For a macOS app bundle, place
+the bridge in `Contents/Resources`. Supply the matching Valve redistributable
+so the system loader can resolve it from the bridge directory. For local
+testing, `BLIT_STEAM_BRIDGE` can select a trusted bridge at a separate
+filesystem path. Set `BLIT_STEAM_LIBRARY` at CMake configuration time when
+the platform's SDK library uses a non-default location.
+
+The normal Blit publisher and player have no link-time Steamworks dependency.
+Distribute only the Valve redistributables permitted by your Steamworks
+agreement. Use the App ID and development launch setup authorized for your
+game. Keep development `steam_appid.txt` files out of distributed builds.
+For Workshop or DLC content, distribute ordinary XPacks and mount them with
+Blit's existing validation and script permissions.
+
+See the [Steamworks SDK terms and resources](https://partner.steamgames.com/doc/sdk)
+and the [Valve API overview](https://partner.steamgames.com/doc/sdk/api).

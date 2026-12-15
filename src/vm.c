@@ -30,6 +30,7 @@
 #include "archive.h"
 #include "vfs.h"
 #include "xpack.h"
+#include "steam.h"
 #include "date.h"
 #include "platform.h"
 #include "graphics.h"
@@ -59,6 +60,7 @@
 
 #include <errno.h>
 #include <float.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <math.h>
 
@@ -251,10 +253,22 @@ typedef struct {
     bool valid;
 } CpuMark;
 
+typedef struct {
+    char action[65];
+    char context[65];
+    char steam_action[65];
+    int64_t player;
+    int64_t controller;
+} SteamInputMap;
+
 struct Vm {
     const Program *program;
     Program scene_program;
     XPacks xpacks;
+    SteamRuntime steam;
+    SteamInputMap *steam_actions;
+    size_t steam_action_count, steam_action_capacity;
+    bool steam_input_active;
     const VmOptions *options;
     Slot *globals;
     size_t globals_capacity;
@@ -383,6 +397,7 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
                    const Value *captured, bool awaited);
 static bool native_scene(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result);
 static bool native_xpack(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result);
+static bool native_steam(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result);
 static bool scene_phase(Vm *vm, Frame caller, Lifecycle role, double seconds);
 
 static Scene *find_scene(const Vm *vm, uint64_t id)
@@ -11411,6 +11426,9 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         id == NATIVE_XPACK_INSPECT || id == NATIVE_XPACK_MOUNTED) {
         return native_xpack(vm, frame, id, args, result);
     }
+    if (id >= NATIVE_STEAM_INIT && id <= NATIVE_STEAM_INPUT_STOP) {
+        return native_steam(vm, frame, id, args, result);
+    }
 #ifdef BLIT_ENABLE_LOCALE
     if ((id >= NATIVE_LOCALE_LOAD && id <= NATIVE_LOCALE_UNBIND) ||
         id == NATIVE_LOCALE_LANGUAGES || id == NATIVE_LOCALE_HAS_TEXT) {
@@ -13400,6 +13418,431 @@ static bool native_xpack(Vm *vm, const Frame *frame, NativeId operation, const S
     return true;
 }
 
+static bool steam_error(Vm *vm, const Frame *frame, NativeId op, const char *error)
+{
+    return !error || vm_error(vm, frame, active_span(frame), "BL5001", "steam.%s: %s", natives[op].name.data, error);
+}
+
+static bool steam_text_arg(Text text, char *buffer, size_t capacity, bool empty)
+{
+    if (!text.length) {
+        buffer[0] = '\0';
+        return empty;
+    }
+    if (text.length >= capacity || memchr(text.data, 0, text.length) || !valid_utf8(text)) {
+        return false;
+    }
+    memcpy(buffer, text.data, text.length);
+    buffer[text.length] = '\0';
+    return true;
+}
+
+static bool steam_id_arg(Value value, uint64_t *id)
+{
+    Text text = value_string_text(value);
+    uint64_t number = 0;
+    if (!text.length || text.length > 20) {
+        return false;
+    }
+    for (size_t i = 0; i < text.length; ++i) {
+        char code = text.data[i];
+        if (code < '0' || code > '9' || number > (UINT64_MAX - (unsigned)(code - '0')) / 10) {
+            return false;
+        }
+        number = number * 10 + (unsigned)(code - '0');
+    }
+    *id = number;
+    return number != 0;
+}
+
+static bool steam_id_value(Vm *vm, const Frame *frame, uint64_t id, Value *result)
+{
+    char text[21];
+    snprintf(text, sizeof text, "%" PRIu64, id);
+    return owned_string(vm, frame, text_from_cstr(text), result);
+}
+
+static bool steam_rows(Vm *vm, const Frame *frame, const BlitSteamReply *reply, bool ranks, Value *result)
+{
+    if (!make_array(vm, frame, ranks ? TYPE_DICT : TYPE_STRING, 0, result)) {
+        return false;
+    }
+    Span span = active_span(frame);
+    for (size_t i = 0; i < reply->count; ++i) {
+        Value id;
+        if (!steam_id_value(vm, frame, reply->rows[i].id, &id)) {
+            heap_free(&vm->heap, *result);
+            return false;
+        }
+        Value item = id;
+        if (ranks) {
+            const char *const fields[] = {"user", "rank", "score"};
+            Value values[] = {id, value_integer(reply->rows[i].rank), value_integer(reply->rows[i].score)};
+            bool ok = named_values(vm, frame, fields, values, 3, &item);
+            value_release(id);
+            if (!ok) {
+                heap_free(&vm->heap, *result);
+                return false;
+            }
+        }
+        HeapStatus status = heap_array_add(&vm->heap, *result, item, true);
+        if (status != HEAP_OK) {
+            if (ranks) {
+                heap_free(&vm->heap, item);
+            }
+            heap_free(&vm->heap, *result);
+        }
+        value_release(item);
+        if (!check_heap(vm, frame, span, status)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool steam_result_value(Vm *vm, const Frame *frame, unsigned status, const BlitSteamReply *reply, Value *result)
+{
+    if (status == BLIT_STEAM_PENDING) {
+        *result = (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    switch (reply->operation) {
+    case BLIT_STEAM_LEADERBOARD: case BLIT_STEAM_LOBBY_CREATE: case BLIT_STEAM_LOBBY_JOIN: {
+        Value fields[] = {value_bool(status != BLIT_STEAM_MISSING), {.kind = VALUE_NIL}};
+        const char *const names[] = {"found", "id"};
+        bool ok = (status == BLIT_STEAM_MISSING || steam_id_value(vm, frame, reply->id, fields + 1)) &&
+                  named_values(vm, frame, names, fields, 2, result);
+        value_release(fields[1]);
+        return ok;
+    }
+    case BLIT_STEAM_UPLOAD_SCORE: {
+        Value fields[] = {value_bool(reply->value != 0), value_integer(reply->rows[0].rank), value_integer(reply->rows[0].score)};
+        const char *const names[] = {"changed", "rank", "score"};
+        return named_values(vm, frame, names, fields, 3, result);
+    }
+    case BLIT_STEAM_LOBBY_FIND: case BLIT_STEAM_LEADERBOARD_ENTRIES:
+        return steam_rows(vm, frame, reply, reply->operation == BLIT_STEAM_LEADERBOARD_ENTRIES, result);
+    default: return steam_error(vm, frame, NATIVE_STEAM_RESULT, "unknown Steam reply type");
+    }
+}
+
+static bool steam_cloud_read(Vm *vm, const Frame *frame, BlitSteamRequest request, Value *result)
+{
+    BlitSteamReply reply;
+    uint32_t status = steam_execute(&vm->steam, &request, &reply);
+    if (status == BLIT_STEAM_MISSING) {
+        *result = (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    if (status != BLIT_STEAM_OK || reply.value < 0 || reply.value > BLIT_STEAM_CLOUD_LIMIT) {
+        return steam_error(vm, frame, NATIVE_STEAM_CLOUD_READ, reply.error[0] ? reply.error : "invalid Cloud file size");
+    }
+    size_t size = (size_t)reply.value;
+    uint8_t *data = size ? malloc(size) : NULL;
+    if (size && !data) {
+        return steam_error(vm, frame, NATIVE_STEAM_CLOUD_READ, "cannot allocate Cloud file bytes");
+    }
+    request.operation = BLIT_STEAM_CLOUD_READ;
+    request.output = data;
+    request.size = size;
+    status = steam_execute(&vm->steam, &request, &reply);
+    if (status != BLIT_STEAM_OK || reply.value != (int64_t)size) {
+        free(data);
+        return steam_error(vm, frame, NATIVE_STEAM_CLOUD_READ, reply.error[0] ? reply.error : "Cloud file changed while reading");
+    }
+    return native_bytes(vm, frame, (FileBytes){data, size, size}, result);
+}
+
+static bool steam_mount_workshop(Vm *vm, const Frame *frame, const Slot *args, const char *directory, Value *result)
+{
+    const NativeId op = NATIVE_STEAM_WORKSHOP_MOUNT;
+    Text name = value_string_text(args[1].value);
+    char member[256];
+    if (!steam_text_arg(name, member, sizeof member, false) || strpbrk(member, "/\\:") ||
+        !text_equal(path_extension(member), text_from_cstr("xpack"))) {
+        return steam_error(vm, frame, op, "expected an XPack filename in the Workshop item directory");
+    }
+    uint8_t *key;
+    if (!native_archive_key(vm, frame, args + 4, &key)) {
+        return false;
+    }
+    char *base = valid_utf8(text_from_cstr(directory)) ? path_real(directory, true) : NULL;
+    char *joined = base ? path_combine(base, name) : NULL;
+    char *path = joined ? path_real(joined, false) : NULL;
+    int64_t mounted;
+    const char *failure = !path || !path_contains(base, path) ? "XPack is unavailable inside the Workshop item directory" :
+        xpack_mount(&vm->xpacks, &vm->vfs, vm->program, vm->options->base_archive, path, key,
+                    args[2].bound && args[2].value.as.boolean, args[3].bound && args[3].value.as.boolean, &mounted);
+    free(path);
+    free(joined);
+    free(base);
+    if (failure) {
+        return steam_error(vm, frame, op, failure);
+    }
+    *result = value_integer(mounted);
+    return true;
+}
+
+static InputActionKey steam_input_key(const SteamInputMap *map)
+{
+    return (InputActionKey){text_from_cstr(map->action), text_from_cstr(map->context), map->player};
+}
+
+static bool steam_input_bind(Vm *vm, const Frame *frame, const Slot *args)
+{
+    InputActionKey key = input_action_key(args[0], args[2], args[3]);
+    SteamInputMap map = {.player = key.player, .controller = args[4].bound ? args[4].value.as.integer : 0};
+    if (!vm->steam_input_active || !vm->input) {
+        return steam_error(vm, frame, NATIVE_STEAM_INPUT_BIND, "start Steam Input and bind a Blit action first");
+    }
+    const Text *controls;
+    size_t count;
+    const char *failure = input_bindings(vm->input, key, &controls, &count);
+    if (failure || !count || map.controller < 0 || map.controller >= 32 ||
+        !steam_text_arg(key.action, map.action, sizeof map.action, false) ||
+        !steam_text_arg(key.context, map.context, sizeof map.context, false) ||
+        !steam_text_arg(value_string_text(args[1].value), map.steam_action, sizeof map.steam_action, false)) {
+        return steam_error(vm, frame, NATIVE_STEAM_INPUT_BIND,
+                           failure ? failure : "expected a bound Blit action, Steam action name and controller in 0..31");
+    }
+    BlitSteamRequest request = {.operation = BLIT_STEAM_INPUT_DIGITAL, .name = map.steam_action, .first = map.controller};
+    BlitSteamReply reply;
+    if (steam_execute(&vm->steam, &request, &reply) != BLIT_STEAM_OK) {
+        return steam_error(vm, frame, NATIVE_STEAM_INPUT_BIND, reply.error);
+    }
+    size_t index = 0;
+    for (; index < vm->steam_action_count; ++index) {
+        InputActionKey previous = steam_input_key(vm->steam_actions + index);
+        if (key.player == previous.player && text_equal(key.action, previous.action) && text_equal(key.context, previous.context)) {
+            break;
+        }
+    }
+    if (index == vm->steam_action_count) {
+        if (index == BLIT_STEAM_ROWS || !reserve(&vm->steam_actions, &vm->steam_action_capacity, index + 1, sizeof map)) {
+            return steam_error(vm, frame, NATIVE_STEAM_INPUT_BIND, "cannot add another Steam Input action mapping");
+        }
+        ++vm->steam_action_count;
+    }
+    vm->steam_actions[index] = map;
+    input_external_action(vm->input, key, reply.value != 0);
+    return true;
+}
+
+static bool steam_poll_input(Vm *vm, const Frame *frame)
+{
+    for (size_t i = 0; vm->steam_input_active && i < vm->steam_action_count; ++i) {
+        SteamInputMap *map = vm->steam_actions + i;
+        BlitSteamRequest request = {.operation = BLIT_STEAM_INPUT_DIGITAL, .name = map->steam_action, .first = map->controller};
+        BlitSteamReply reply;
+        if (steam_execute(&vm->steam, &request, &reply) != BLIT_STEAM_OK) {
+            input_clear_external_actions(vm->input);
+            return steam_error(vm, frame, NATIVE_STEAM_POLL, reply.error);
+        }
+        input_external_action(vm->input, steam_input_key(map), reply.value != 0);
+    }
+    return true;
+}
+
+static bool native_steam(Vm *vm, const Frame *frame, NativeId op, const Slot *args, Value *result)
+{
+    BlitSteamReply reply;
+    if (op == NATIVE_STEAM_INIT) {
+        return steam_error(vm, frame, op, steam_initialize(&vm->steam, &reply));
+    }
+    if (op == NATIVE_STEAM_SHUTDOWN) {
+        input_clear_external_actions(vm->input);
+        vm->steam_input_active = false;
+        vm->steam_action_count = 0;
+        steam_shutdown(&vm->steam);
+        return true;
+    }
+    if (!vm->steam.initialized) {
+        return steam_error(vm, frame, op, "Steamworks is not initialized");
+    }
+    if (op == NATIVE_STEAM_INPUT_BIND) {
+        return steam_input_bind(vm, frame, args);
+    }
+
+    BlitSteamRequest request = {0};
+    char name[256], text[BLIT_STEAM_TEXT];
+    int name_arg = -1, text_arg = -1;
+    bool async = false, steam_id = false;
+    switch (op) {
+    case NATIVE_STEAM_POLL: request.operation = BLIT_STEAM_POLL; break;
+    case NATIVE_STEAM_RESULT: case NATIVE_STEAM_CANCEL:
+        if (args[0].value.as.integer <= 0) {
+            return steam_error(vm, frame, op, "expected a positive request ticket");
+        }
+        request.operation = op == NATIVE_STEAM_RESULT ? BLIT_STEAM_RESULT : BLIT_STEAM_CANCEL;
+        request.ticket = (uint64_t)args[0].value.as.integer;
+        break;
+    case NATIVE_STEAM_ACHIEVED: case NATIVE_STEAM_UNLOCK: case NATIVE_STEAM_LEADERBOARD:
+        request.operation = op == NATIVE_STEAM_ACHIEVED ? BLIT_STEAM_ACHIEVED :
+                            op == NATIVE_STEAM_UNLOCK ? BLIT_STEAM_UNLOCK : BLIT_STEAM_LEADERBOARD;
+        name_arg = 0;
+        async = op == NATIVE_STEAM_LEADERBOARD;
+        break;
+    case NATIVE_STEAM_STORE_STATS: request.operation = BLIT_STEAM_STORE_STATS; break;
+    case NATIVE_STEAM_UPLOAD_SCORE:
+        request.operation = BLIT_STEAM_UPLOAD_SCORE;
+        request.first = args[1].value.as.integer;
+        request.flags = !args[2].bound || args[2].value.as.boolean;
+        if (request.first < INT32_MIN || request.first > INT32_MAX) {
+            return steam_error(vm, frame, op, "score must fit a signed 32-bit integer");
+        }
+        steam_id = async = true;
+        break;
+    case NATIVE_STEAM_LEADERBOARD_ENTRIES:
+        request.operation = BLIT_STEAM_LEADERBOARD_ENTRIES;
+        request.first = args[1].value.as.integer;
+        request.last = args[2].value.as.integer;
+        if (request.first < 1 || request.last < request.first || request.last > INT32_MAX ||
+            request.last - request.first >= BLIT_STEAM_ROWS) {
+            return steam_error(vm, frame, op, "expected 1..64 consecutive positive ranks");
+        }
+        steam_id = async = true;
+        break;
+    case NATIVE_STEAM_CLOUD_READ: case NATIVE_STEAM_CLOUD_WRITE:
+        request.operation = op == NATIVE_STEAM_CLOUD_READ ? BLIT_STEAM_CLOUD_SIZE : BLIT_STEAM_CLOUD_WRITE;
+        name_arg = 0;
+        if (op == NATIVE_STEAM_CLOUD_WRITE) {
+            uint8_t *bytes;
+            if (!check_heap(vm, frame, active_span(frame), heap_bytes(&vm->heap, args[1].value, &bytes, &request.size))) {
+                return false;
+            }
+            if (request.size > BLIT_STEAM_CLOUD_LIMIT) {
+                return steam_error(vm, frame, op, "Cloud file exceeds 16 MiB");
+            }
+            request.data = bytes;
+        }
+        break;
+    case NATIVE_STEAM_WORKSHOP_ITEMS: request.operation = BLIT_STEAM_WORKSHOP_ITEMS; break;
+    case NATIVE_STEAM_WORKSHOP_MOUNT:
+        request.operation = BLIT_STEAM_WORKSHOP_PATH;
+        steam_id = true;
+        break;
+    case NATIVE_STEAM_DLC_INSTALLED:
+        request.operation = BLIT_STEAM_DLC;
+        if (args[0].value.as.integer < 1 || args[0].value.as.integer > UINT32_MAX) {
+            return steam_error(vm, frame, op, "expected a positive 32-bit Steam app ID");
+        }
+        request.id = (uint64_t)args[0].value.as.integer;
+        break;
+    case NATIVE_STEAM_LOBBY_CREATE: case NATIVE_STEAM_LOBBY_FIND:
+        request.operation = op == NATIVE_STEAM_LOBBY_CREATE ? BLIT_STEAM_LOBBY_CREATE : BLIT_STEAM_LOBBY_FIND;
+        request.first = args[0].bound ? args[0].value.as.integer : BLIT_STEAM_ROWS;
+        if (request.first < 1 || request.first > BLIT_STEAM_ROWS) {
+            return steam_error(vm, frame, op, "lobby count must be 1..64");
+        }
+        if (op == NATIVE_STEAM_LOBBY_FIND) {
+            if (args[1].bound != args[2].bound) {
+                return steam_error(vm, frame, op, "supply both a filter key and value");
+            }
+            name_arg = args[1].bound ? 1 : -1;
+        } else {
+            request.flags = !args[1].bound || args[1].value.as.boolean;
+        }
+        async = true;
+        break;
+    case NATIVE_STEAM_LOBBY_JOIN: case NATIVE_STEAM_LOBBY_LEAVE: case NATIVE_STEAM_LOBBY_MEMBERS:
+    case NATIVE_STEAM_LOBBY_GET: case NATIVE_STEAM_LOBBY_SET:
+        request.operation = (uint32_t)(BLIT_STEAM_LOBBY_JOIN + op - NATIVE_STEAM_LOBBY_JOIN);
+        async = op == NATIVE_STEAM_LOBBY_JOIN;
+        steam_id = true;
+        name_arg = op == NATIVE_STEAM_LOBBY_GET || op == NATIVE_STEAM_LOBBY_SET ? 1 : -1;
+        break;
+    case NATIVE_STEAM_PRESENCE:
+        request.operation = BLIT_STEAM_PRESENCE;
+        name_arg = 0;
+        text_arg = args[1].bound ? 1 : -1;
+        break;
+    case NATIVE_STEAM_OVERLAY:
+        request.operation = BLIT_STEAM_OVERLAY;
+        name_arg = 0;
+        break;
+    case NATIVE_STEAM_OVERLAY_READY: request.operation = BLIT_STEAM_OVERLAY_READY; break;
+    case NATIVE_STEAM_INPUT_START: case NATIVE_STEAM_INPUT_STOP:
+        request.operation = op == NATIVE_STEAM_INPUT_START ? BLIT_STEAM_INPUT_START : BLIT_STEAM_INPUT_STOP;
+        name_arg = op == NATIVE_STEAM_INPUT_START ? 0 : -1;
+        break;
+    default: return steam_error(vm, frame, op, "invalid Steam operation");
+    }
+    if (steam_id && !steam_id_arg(args[0].value, &request.id)) {
+        return steam_error(vm, frame, op, "expected a positive Steam ID as a decimal string");
+    }
+    if (name_arg >= 0) {
+        size_t capacity = op == NATIVE_STEAM_PRESENCE ? 64 : sizeof name;
+        if (!steam_text_arg(value_string_text(args[name_arg].value), name, capacity, false)) {
+            return steam_error(vm, frame, op, "name is empty, invalid UTF-8 or exceeds the Steam limit");
+        }
+        request.name = name;
+    }
+    if (name_arg == 1 && (op == NATIVE_STEAM_LOBBY_FIND || op == NATIVE_STEAM_LOBBY_SET)) {
+        text_arg = 2;
+    }
+    if (text_arg >= 0) {
+        size_t capacity = op == NATIVE_STEAM_PRESENCE ? 256 : sizeof text;
+        if (!steam_text_arg(value_string_text(args[text_arg].value), text, capacity, true)) {
+            return steam_error(vm, frame, op, "value is invalid UTF-8 or exceeds the Steam limit");
+        }
+        request.text = text;
+    }
+    if (request.operation == BLIT_STEAM_CLOUD_SIZE || request.operation == BLIT_STEAM_CLOUD_WRITE) {
+        if (strpbrk(name, "/\\:") || strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
+            return steam_error(vm, frame, op, "expected a Cloud filename");
+        }
+        if (op == NATIVE_STEAM_CLOUD_READ) {
+            return steam_cloud_read(vm, frame, request, result);
+        }
+    }
+    if (async) {
+        if (vm->steam.last_ticket >= INT64_MAX) {
+            return steam_error(vm, frame, op, "Steam request ticket limit exceeded");
+        }
+        request.ticket = ++vm->steam.last_ticket;
+    }
+    if (op == NATIVE_STEAM_INPUT_START || op == NATIVE_STEAM_INPUT_STOP) {
+        vm->steam_input_active = false;
+        vm->steam_action_count = 0;
+        input_clear_external_actions(vm->input);
+    }
+    uint32_t status = steam_execute(&vm->steam, &request, &reply);
+    if (status == BLIT_STEAM_FAILED) {
+        return steam_error(vm, frame, op, reply.error[0] ? reply.error : "Steam operation failed");
+    }
+    if (op == NATIVE_STEAM_RESULT) {
+        return steam_result_value(vm, frame, status, &reply, result);
+    }
+    if (op == NATIVE_STEAM_WORKSHOP_MOUNT && status == BLIT_STEAM_MISSING) {
+        *result = (Value){.kind = VALUE_NIL};
+        return true;
+    }
+    if (status != BLIT_STEAM_OK) {
+        return steam_error(vm, frame, op, "unexpected Steam response status");
+    }
+    if (async) {
+        *result = value_integer((int64_t)request.ticket);
+        return true;
+    }
+    switch (op) {
+    case NATIVE_STEAM_POLL: return steam_poll_input(vm, frame);
+    case NATIVE_STEAM_INPUT_START: vm->steam_input_active = true; return true;
+    case NATIVE_STEAM_ACHIEVED: case NATIVE_STEAM_DLC_INSTALLED: case NATIVE_STEAM_OVERLAY_READY:
+        *result = value_bool(reply.value != 0);
+        return true;
+    case NATIVE_STEAM_WORKSHOP_ITEMS: case NATIVE_STEAM_LOBBY_MEMBERS:
+        return steam_rows(vm, frame, &reply, false, result);
+    case NATIVE_STEAM_WORKSHOP_MOUNT:
+        return steam_mount_workshop(vm, frame, args, reply.text, result);
+    case NATIVE_STEAM_LOBBY_GET: {
+        Text metadata = text_from_cstr(reply.text);
+        return valid_utf8(metadata) ? owned_string(vm, frame, metadata, result) :
+                                      steam_error(vm, frame, op, "lobby metadata is invalid UTF-8");
+    }
+    default: return true;
+    }
+}
+
 static bool run_scene_code(Vm *vm, Frame caller, Scene *scene, uint32_t index, bool delta, double seconds)
 {
     const Function *fn = vm->program->functions.data[index];
@@ -14665,6 +15108,8 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
         profiler_before_teardown(options->profile, vm.graphics, &vm.heap);
     }
     preload_service_destroy(vm.preloads);
+    steam_unload(&vm.steam);
+    free(vm.steam_actions);
     audio_destroy(vm.audio);
     xpacks_destroy(&vm.xpacks);
     vfs_destroy(&vm.vfs);

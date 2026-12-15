@@ -1413,6 +1413,42 @@ static const ParameterInfo xpack_mount_parameters[] = {
     GAME_PARAMETER("allow_scripts", TYPE_BOOL), GAME_PARAMETER("key", TYPE_ARRAY),
 };
 static const ParameterInfo xpack_id_parameters[] = {GAME_PARAMETER("mount", TYPE_INT)};
+static const ParameterInfo steam_name_parameters[] = {GAME_PARAMETER("name", TYPE_STRING)};
+static const ParameterInfo steam_id_parameters[] = {GAME_PARAMETER("id", TYPE_STRING)};
+static const ParameterInfo steam_ticket_parameters[] = {GAME_PARAMETER("ticket", TYPE_INT)};
+static const ParameterInfo steam_score_parameters[] = {
+    GAME_PARAMETER("leaderboard", TYPE_STRING), GAME_PARAMETER("score", TYPE_INT), GAME_PARAMETER("keep_best", TYPE_BOOL),
+};
+static const ParameterInfo steam_entries_parameters[] = {
+    GAME_PARAMETER("leaderboard", TYPE_STRING), GAME_PARAMETER("first", TYPE_INT), GAME_PARAMETER("last", TYPE_INT),
+};
+static const ParameterInfo steam_cloud_write_parameters[] = {
+    GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("bytes", TYPE_ARRAY),
+};
+static const ParameterInfo steam_workshop_parameters[] = {
+    GAME_PARAMETER("item", TYPE_STRING), GAME_PARAMETER("file", TYPE_STRING), GAME_PARAMETER("overlay", TYPE_BOOL),
+    GAME_PARAMETER("allow_scripts", TYPE_BOOL), GAME_PARAMETER("key", TYPE_ARRAY),
+};
+static const ParameterInfo steam_dlc_parameters[] = {GAME_PARAMETER("app_id", TYPE_INT)};
+static const ParameterInfo steam_lobby_create_parameters[] = {
+    GAME_PARAMETER("members", TYPE_INT), GAME_PARAMETER("public", TYPE_BOOL),
+};
+static const ParameterInfo steam_lobby_find_parameters[] = {
+    GAME_PARAMETER("limit", TYPE_INT), GAME_PARAMETER("key", TYPE_STRING), GAME_PARAMETER("value", TYPE_STRING),
+};
+static const ParameterInfo steam_lobby_get_parameters[] = {
+    GAME_PARAMETER("lobby", TYPE_STRING), GAME_PARAMETER("key", TYPE_STRING),
+};
+static const ParameterInfo steam_lobby_set_parameters[] = {
+    GAME_PARAMETER("lobby", TYPE_STRING), GAME_PARAMETER("key", TYPE_STRING), GAME_PARAMETER("value", TYPE_STRING),
+};
+static const ParameterInfo steam_presence_parameters[] = {
+    GAME_PARAMETER("key", TYPE_STRING), GAME_PARAMETER("value", TYPE_STRING),
+};
+static const ParameterInfo steam_input_parameters[] = {
+    GAME_PARAMETER("action", TYPE_STRING), GAME_PARAMETER("steam_action", TYPE_STRING), GAME_PARAMETER("context", TYPE_STRING),
+    GAME_PARAMETER("player", TYPE_INT), GAME_PARAMETER("controller", TYPE_INT),
+};
 static const ParameterInfo xpack_scene_parameters[] = {
     GAME_PARAMETER("mount", TYPE_INT), GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("layer", TYPE_INT),
     GAME_PARAMETER("active", TYPE_BOOL), GAME_PARAMETER("visible", TYPE_BOOL),
@@ -2351,6 +2387,35 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_XPACK_ADD_SCENE] = {TEXT("add_scene"), xpack_scene_parameters, 2, 6, TYPE_SCENE},
     [NATIVE_XPACK_INSPECT] = {TEXT("inspect"), archive_open_parameters, 1, 2, TYPE_DICT},
     [NATIVE_XPACK_MOUNTED] = {TEXT("mounted"), NULL, 0, 0, TYPE_ARRAY},
+    [NATIVE_STEAM_INIT] = {TEXT("init"), NULL, 0, 0, TYPE_VOID},
+    [NATIVE_STEAM_SHUTDOWN] = {TEXT("shutdown"), NULL, 0, 0, TYPE_VOID},
+    [NATIVE_STEAM_POLL] = {TEXT("poll"), NULL, 0, 0, TYPE_VOID},
+    [NATIVE_STEAM_RESULT] = {TEXT("result"), steam_ticket_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_STEAM_CANCEL] = {TEXT("cancel"), steam_ticket_parameters, 1, 1, TYPE_VOID},
+    [NATIVE_STEAM_ACHIEVED] = {TEXT("achieved"), steam_name_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_STEAM_UNLOCK] = {TEXT("unlock"), steam_name_parameters, 1, 1, TYPE_VOID},
+    [NATIVE_STEAM_STORE_STATS] = {TEXT("store_stats"), NULL, 0, 0, TYPE_VOID},
+    [NATIVE_STEAM_LEADERBOARD] = {TEXT("leaderboard"), steam_name_parameters, 1, 1, TYPE_INT},
+    [NATIVE_STEAM_UPLOAD_SCORE] = {TEXT("upload_score"), steam_score_parameters, 2, 3, TYPE_INT},
+    [NATIVE_STEAM_LEADERBOARD_ENTRIES] = {TEXT("leaderboard_entries"), steam_entries_parameters, 3, 3, TYPE_INT},
+    [NATIVE_STEAM_CLOUD_READ] = {TEXT("cloud_read"), steam_name_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_STEAM_CLOUD_WRITE] = {TEXT("cloud_write"), steam_cloud_write_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_STEAM_WORKSHOP_ITEMS] = {TEXT("workshop_items"), NULL, 0, 0, TYPE_ARRAY},
+    [NATIVE_STEAM_WORKSHOP_MOUNT] = {TEXT("mount_workshop"), steam_workshop_parameters, 2, 5, TYPE_ANY},
+    [NATIVE_STEAM_DLC_INSTALLED] = {TEXT("dlc_installed"), steam_dlc_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_STEAM_LOBBY_CREATE] = {TEXT("lobby_create"), steam_lobby_create_parameters, 1, 2, TYPE_INT},
+    [NATIVE_STEAM_LOBBY_FIND] = {TEXT("lobby_find"), steam_lobby_find_parameters, 0, 3, TYPE_INT},
+    [NATIVE_STEAM_LOBBY_JOIN] = {TEXT("lobby_join"), steam_id_parameters, 1, 1, TYPE_INT},
+    [NATIVE_STEAM_LOBBY_LEAVE] = {TEXT("lobby_leave"), steam_id_parameters, 1, 1, TYPE_VOID},
+    [NATIVE_STEAM_LOBBY_MEMBERS] = {TEXT("lobby_members"), steam_id_parameters, 1, 1, TYPE_ARRAY},
+    [NATIVE_STEAM_LOBBY_GET] = {TEXT("lobby_get"), steam_lobby_get_parameters, 2, 2, TYPE_STRING},
+    [NATIVE_STEAM_LOBBY_SET] = {TEXT("lobby_set"), steam_lobby_set_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_STEAM_PRESENCE] = {TEXT("set_presence"), steam_presence_parameters, 1, 2, TYPE_VOID},
+    [NATIVE_STEAM_OVERLAY] = {TEXT("overlay"), steam_name_parameters, 1, 1, TYPE_VOID},
+    [NATIVE_STEAM_OVERLAY_READY] = {TEXT("overlay_ready"), NULL, 0, 0, TYPE_BOOL},
+    [NATIVE_STEAM_INPUT_START] = {TEXT("input_start"), steam_name_parameters, 1, 1, TYPE_VOID},
+    [NATIVE_STEAM_INPUT_BIND] = {TEXT("input_bind"), steam_input_parameters, 2, 5, TYPE_VOID},
+    [NATIVE_STEAM_INPUT_STOP] = {TEXT("input_stop"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_MONITOR_COUNT] = {TEXT("count"), NULL, 0, 0, TYPE_INT},
     [NATIVE_MONITOR_PRIMARY] = {TEXT("primary"), NULL, 0, 0, TYPE_ANY},
     [NATIVE_MONITOR_LIST] = {TEXT("list"), NULL, 0, 0, TYPE_ARRAY},
@@ -2420,6 +2485,7 @@ static const NativeLibrary libraries[] = {
     {TEXT("scene"), NATIVE_SCENE_ADD, NATIVE_SCENE_TRANSITION},
     {TEXT("net"), NATIVE_NET_SERVER, NATIVE_NET_REJECTED},
     {TEXT("rpc"), NATIVE_RPC_REGISTER, NATIVE_RPC_BROADCAST},
+    {TEXT("steam"), NATIVE_STEAM_INIT, NATIVE_STEAM_INPUT_STOP},
     {TEXT("tcp"), NATIVE_TCP_LISTEN, NATIVE_TCP_SHUTDOWN},
     {TEXT("udp"), NATIVE_UDP_BIND, NATIVE_UDP_RECEIVE},
     {TEXT("socket"), NATIVE_SOCKET_LOCAL, NATIVE_SOCKET_PEER},

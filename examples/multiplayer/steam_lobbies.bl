@@ -1,0 +1,29 @@
+import steam
+import time
+
+fn list_lobbies()
+    try
+        steam.init()
+    catch message
+        print(message)
+        return
+    end
+    defer steam.shutdown()
+    ticket := steam.lobby_find(limit = 8)
+    deadline := time.unscaled_elapsed() + 8
+    lobbies : any = nil
+    for lobbies == nil and time.unscaled_elapsed() < deadline then
+        steam.poll()
+        lobbies = steam.result(ticket)
+        if lobbies == nil then await time.wait(0.01, unscaled = true) end
+    end
+    if lobbies == nil then
+        steam.cancel(ticket)
+        print("Steam lobby search timed out")
+        return
+    end
+    for lobby in lobbies then print(lobby) end
+    free(lobbies)
+end
+
+await list_lobbies()

@@ -1892,11 +1892,50 @@ runtime reassembles incoming WebSocket fragments and validates text before
 delivery. libcurl handles automatic responses to ping frames.
 [libcurl WebSocket interface](https://curl.se/libcurl/c/libcurl-ws.html).
 
-### Steamworks availability
+## Steamworks
 
-Steamworks is an optional SDK integration. The current build uses the
-independent multiplayer and web libraries. Native Steamworks qualification
-requires Valve's SDK, a running Steam client and a licensed App ID.
+`import steam`
+
+Steamworks uses an optional shared bridge built separately from the ordinary
+Blit SDK. See [building and packaging the bridge](publishing.md#optional-steamworks-bridge).
+Call `steam.init()` to initialize it explicitly. Initialize before creating
+a window if the game uses the Steam Overlay. Call `steam.poll()` from the
+game thread, typically once per update. It services up to 64 callbacks per
+poll and updates mapped Steam Input actions. `steam.shutdown()` releases
+the session and retires its tickets. Blit also shuts it down when the game
+exits. Bridge, initialization and operation failures raise runtime errors.
+
+| Function | Behavior |
+| --- | --- |
+| `steam.achieved(name)`, `steam.unlock(name)`, `steam.store_stats()` | Read or set an achievement by its App Admin name. Store stats after an unlock or at a gameplay boundary to persist changes. |
+| `steam.leaderboard(name)` | Request the Steam handle of an existing leaderboard. The result has `found` and `id` fields. |
+| `steam.upload_score(leaderboard, score, keep_best = true)` | Submit a signed 32-bit score. The result contains `changed`, `rank` and `score`. |
+| `steam.leaderboard_entries(leaderboard, first, last)` | Request up to 64 consecutive global ranks, inclusive. The result is an owned array of `{user, rank, score}` dictionaries. |
+| `steam.result(ticket)`, `steam.cancel(ticket)` | Collect a completed result once, or return nil while pending. Cancel retires the local ticket. Steam may still carry out the operation. |
+| `steam.cloud_read(name)`, `steam.cloud_write(name, bytes)` | Read owned packed bytes or nil if missing. Write packed bytes with a simple filename and up to 16 MiB per file. |
+| `steam.workshop_items()` | Return an owned array of up to 64 subscribed item IDs. |
+| `steam.mount_workshop(item, file, overlay = false, allow_scripts = false, key)` | Mount a named XPack in an installed item's directory using normal XPack checks. Returns the mount ID, or nil while the item is unavailable. Manage downloads and subscriptions through Steam. |
+| `steam.dlc_installed(app_id)` | Check whether the DLC is owned and installed. Mount any bundled DLC XPacks with `xpack.mount`. |
+| `steam.lobby_create(members, public = true)`, `steam.lobby_join(id)` | Request lobby creation or membership. The result includes the lobby ID. |
+| `steam.lobby_find(limit = 64, key, value)` | Request an owned array of lobby IDs. Pass an optional metadata key and value together for exact filtering. |
+| `steam.lobby_members(id)`, `steam.lobby_leave(id)` | List members as an owned array of Steam IDs or leave the lobby. |
+| `steam.lobby_get(lobby, key)`, `steam.lobby_set(lobby, key, value)` | Read or set lobby metadata. Use it to advertise information your game needs to connect through its existing transport. |
+| `steam.set_presence(key, value)` | Publish a Rich Presence value. Omit `value` to clear the key. |
+| `steam.overlay_ready()`, `steam.overlay(name)` | Check overlay availability or open a supported Steam dialog. |
+| `steam.input_start(name)`, `steam.input_bind(action, steam_action, context = "gameplay", player = 0, controller = 0)`, `steam.input_stop()` | Activate a configured action set and map a Steam digital action to an existing Blit action. The controller index is zero-based. Poll once per input frame. Stopping releases the Steam contribution to action state. |
+
+Steam object IDs use decimal strings to preserve all 64 bits. Async requests
+return integer tickets. A session can hold up to 64 tickets at once. Free
+owned dictionaries, arrays and Cloud byte buffers when done. A missing
+leaderboard produces `found = false` with a nil ID. Keep calling `steam.poll`
+while waiting for a ticket, and use a game deadline to detect stalled requests.
+
+Use `binary.encode` and `binary.decode` for Cloud saves, or transfer the
+bytes of a local save with the filesystem package. The same save formats
+are used on disk and in Cloud. Lobby metadata leaves peer connections and
+traffic to the existing networking libraries. Workshop script permission is
+explicit, as with other [XPacks](#expansion-packs). Live Steamworks features
+require a running Steam client and a licensed App ID.
 [Steamworks SDK](https://partner.steamgames.com/doc/sdk),
 [Steamworks initialization](https://partner.steamgames.com/doc/sdk/api#initialization_and_shutdown).
 
