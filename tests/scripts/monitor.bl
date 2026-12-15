@@ -9,7 +9,8 @@ assert(monitor.position(0) == nil and monitor.bounds(0) == nil and monitor.usabl
 assert(monitor.size(0) == nil and monitor.refresh_rate(0) == nil and monitor.scale(0) == nil)
 
 args := system.arguments()
-has_displays := args[0] == "displays"
+injected := args[0] == "events"
+has_displays := injected or args[0] == "displays"
 free(args)
 
 ids := monitor.list()
@@ -50,5 +51,30 @@ else
     assert(monitor.info(1) == nil and monitor.modes(1) == nil)
 end
 free(ids)
+
+before_poll := monitor.events()
+assert(count(before_poll) == 0)
+free(before_poll)
+assert(monitor.poll() == has_displays)
+events := monitor.events()
+if injected then
+    expected := [monitor.event_kind.CONNECTED, monitor.event_kind.ORIENTATION_CHANGED,
+                 monitor.event_kind.DESKTOP_MODE_CHANGED, monitor.event_kind.SCALE_CHANGED,
+                 monitor.event_kind.MOVED, monitor.event_kind.USABLE_BOUNDS_CHANGED,
+                 monitor.event_kind.MODE_CHANGED, monitor.event_kind.DISCONNECTED]
+    assert(count(events) == count(expected))
+    for index in count(events) then
+        assert(events[index].id == 4294967294 and events[index].kind == expected[index])
+    end
+    free(expected)
+    assert(monitor.poll())
+    next := monitor.events()
+    assert(count(next) == 0 and count(events) == 8)
+    free(next)
+end
+if not has_displays then
+    assert(count(events) == 0)
+end
+free(events)
 assert(not window.is_open())
 print("monitor verified")

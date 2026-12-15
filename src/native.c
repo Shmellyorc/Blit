@@ -1842,6 +1842,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_MONITOR_MODES] = {TEXT("modes"), monitor_id_parameters, 1, 1, TYPE_ANY},
     [NATIVE_MONITOR_INFO] = {TEXT("info"), monitor_id_parameters, 1, 1, TYPE_ANY},
     [NATIVE_MONITOR_CONNECTED] = {TEXT("connected"), monitor_id_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_MONITOR_POLL] = {TEXT("poll"), NULL, 0, 0, TYPE_BOOL},
+    [NATIVE_MONITOR_EVENTS] = {TEXT("events"), NULL, 0, 0, TYPE_ARRAY},
 };
 
 static const NativeLibrary libraries[] = {
@@ -1887,7 +1889,7 @@ static const NativeLibrary libraries[] = {
 #endif
     {TEXT("test"), NATIVE_TEST_RUN, NATIVE_TEST_RUN},
     {TEXT("xpack"), NATIVE_XPACK_MOUNT, NATIVE_XPACK_ADD_SCENE},
-    {TEXT("monitor"), NATIVE_MONITOR_COUNT, NATIVE_MONITOR_CONNECTED},
+    {TEXT("monitor"), NATIVE_MONITOR_COUNT, NATIVE_MONITOR_EVENTS},
 };
 
 const NativeLibrary *native_libraries(size_t *count)
@@ -2086,6 +2088,13 @@ const NativeEnum *native_enums(size_t *count)
         [SDL_ORIENTATION_LANDSCAPE_FLIPPED] = TEXT("LANDSCAPE_FLIPPED"), [SDL_ORIENTATION_PORTRAIT] = TEXT("PORTRAIT"),
         [SDL_ORIENTATION_PORTRAIT_FLIPPED] = TEXT("PORTRAIT_FLIPPED"),
     };
+    static const Text monitor_events[MONITOR_CHANGE_COUNT] = {
+        [MONITOR_CONNECTED] = TEXT("CONNECTED"), [MONITOR_DISCONNECTED] = TEXT("DISCONNECTED"),
+        [MONITOR_MOVED] = TEXT("MOVED"), [MONITOR_ORIENTATION_CHANGED] = TEXT("ORIENTATION_CHANGED"),
+        [MONITOR_DESKTOP_MODE_CHANGED] = TEXT("DESKTOP_MODE_CHANGED"), [MONITOR_MODE_CHANGED] = TEXT("MODE_CHANGED"),
+        [MONITOR_SCALE_CHANGED] = TEXT("SCALE_CHANGED"), [MONITOR_USABLE_BOUNDS_CHANGED] = TEXT("USABLE_BOUNDS_CHANGED"),
+        [MONITOR_WINDOW_CHANGED] = TEXT("WINDOW_CHANGED"),
+    };
     static const NativeEnum constants[] = {
         {NATIVE_FS_OPEN, TEXT("mode"), TYPE_FILE_MODE, modes, FILE_MODE_COUNT},
         {NATIVE_FS_OPEN, TEXT("origin"), TYPE_FILE_ORIGIN, file_origins, FILE_ORIGIN_COUNT},
@@ -2095,6 +2104,7 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_NOISE_PERLIN, TEXT("kind"), TYPE_NOISE_KIND, noise_kinds, sizeof noise_kinds / sizeof *noise_kinds},
         {NATIVE_MONITOR_COUNT, TEXT("orientation"), TYPE_MONITOR_ORIENTATION, monitor_orientations,
          sizeof monitor_orientations / sizeof *monitor_orientations},
+        {NATIVE_MONITOR_COUNT, TEXT("event_kind"), TYPE_MONITOR_EVENT_KIND, monitor_events, MONITOR_CHANGE_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("platform"), TYPE_PLATFORM_ID, platforms, HOST_PLATFORM_COUNT},
         {NATIVE_SYSTEM_PLATFORM, TEXT("architecture"), TYPE_ARCHITECTURE_ID, architectures, HOST_ARCH_COUNT},
         {NATIVE_PHYSICS_WORLD, TEXT("body"), TYPE_PHYSICS_BODY_KIND, body_kinds, PHYSICS_BODY_KIND_COUNT},

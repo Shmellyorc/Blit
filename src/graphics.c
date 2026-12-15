@@ -43,6 +43,7 @@ struct Canvas {
 struct Graphics {
     GraphicsMetrics *metrics;
     SDL_Window *window;
+    SDL_DisplayID display;
     SDL_Cursor *cursor;
     SDL_GPUDevice *device;
     RenderSurface screen;
@@ -292,6 +293,7 @@ bool graphics_open(Graphics **slot, const WindowConfig *config, char *error, siz
     graphics->screen.width = config->logical_width;
     graphics->screen.height = config->logical_height;
     graphics->mode = config->mode;
+    graphics->display = SDL_GetDisplayForWindow(window);
     graphics->letterbox = rgba(UINT32_C(0x000000ff));
     graphics->frame_interval = 0;
     *slot = graphics;
@@ -322,6 +324,7 @@ static void drop_window(Graphics *graphics)
     SDL_ReleaseWindowFromGPUDevice(graphics->device, graphics->window);
     SDL_DestroyWindow(graphics->window);
     graphics->window = NULL;
+    graphics->display = 0;
     if (!graphics->canvas) {
         discard_batch(graphics);
     }
@@ -358,16 +361,68 @@ void graphics_destroy(Graphics *graphics)
     }
 }
 
-const char *graphics_poll(Graphics *graphics, Input *input, bool *open)
+static bool monitor_change(MonitorChanges *changes, const SDL_DisplayEvent *event)
+{
+    static const MonitorChangeKind kinds[] = {
+        [SDL_EVENT_DISPLAY_ADDED - SDL_EVENT_DISPLAY_FIRST] = MONITOR_CONNECTED,
+        [SDL_EVENT_DISPLAY_REMOVED - SDL_EVENT_DISPLAY_FIRST] = MONITOR_DISCONNECTED,
+        [SDL_EVENT_DISPLAY_MOVED - SDL_EVENT_DISPLAY_FIRST] = MONITOR_MOVED,
+        [SDL_EVENT_DISPLAY_ORIENTATION - SDL_EVENT_DISPLAY_FIRST] = MONITOR_ORIENTATION_CHANGED,
+        [SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED - SDL_EVENT_DISPLAY_FIRST] = MONITOR_DESKTOP_MODE_CHANGED,
+        [SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED - SDL_EVENT_DISPLAY_FIRST] = MONITOR_MODE_CHANGED,
+        [SDL_EVENT_DISPLAY_CONTENT_SCALE_CHANGED - SDL_EVENT_DISPLAY_FIRST] = MONITOR_SCALE_CHANGED,
+        [SDL_EVENT_DISPLAY_USABLE_BOUNDS_CHANGED - SDL_EVENT_DISPLAY_FIRST] = MONITOR_USABLE_BOUNDS_CHANGED,
+    };
+    unsigned index = event->type - SDL_EVENT_DISPLAY_FIRST;
+    if (!changes || index >= sizeof kinds / sizeof *kinds) {
+        return true;
+    }
+    return VECTOR_PUSH(changes, ((MonitorChange){kinds[index], event->displayID}));
+}
+
+static void recover_display(Graphics *graphics, SDL_DisplayID removed)
+{
+    if (removed != graphics->display || SDL_GetDesktopDisplayMode(removed)) {
+        return;
+    }
+    SDL_DisplayID target = SDL_GetDisplayForWindow(graphics->window);
+    if (!target || target == removed) {
+        target = SDL_GetPrimaryDisplay();
+    }
+    if (target) {
+        graphics_set_monitor(graphics, target);
+    }
+    graphics->display = target;
+}
+
+const char *graphics_poll(Graphics *graphics, Input *input, MonitorChanges *changes, bool *open)
 {
     input_begin_frame(input);
+    if (changes) {
+        changes->count = 0;
+    }
     *open = graphics_is_open(graphics);
-    if (!*open && !input_gamepads_started(input)) {
+    if (!*open && !input_gamepads_started(input) && !changes) {
         return NULL;
     }
     SDL_WindowID id = *open ? SDL_GetWindowID(graphics->window) : 0;
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
+        if (event.type >= SDL_EVENT_DISPLAY_FIRST && event.type <= SDL_EVENT_DISPLAY_LAST) {
+            if (event.type == SDL_EVENT_DISPLAY_REMOVED && *open) {
+                recover_display(graphics, event.display.displayID);
+            }
+            if (!monitor_change(changes, &event.display)) {
+                return "out of memory recording monitor changes";
+            }
+            continue;
+        }
+        if (*open && event.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED && event.window.windowID == id) {
+            graphics->display = (SDL_DisplayID)event.window.data1;
+            if (changes && !VECTOR_PUSH(changes, ((MonitorChange){MONITOR_WINDOW_CHANGED, graphics->display}))) {
+                return "out of memory recording monitor changes";
+            }
+        }
         if (*open && (event.type == SDL_EVENT_QUIT ||
             (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == id))) {
             *open = false;

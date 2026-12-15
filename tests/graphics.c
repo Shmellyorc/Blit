@@ -126,6 +126,38 @@ static int run_touch_input(const char *entry)
     return ok ? 0 : 1;
 }
 
+static int run_monitor_events(const char *entry)
+{
+    if (!graphics_start_video()) {
+        fprintf(stderr, "monitor event video initialization: %s\n", SDL_GetError());
+        return 1;
+    }
+    Program program = {0};
+    Diagnostic diagnostic = {0};
+    int status = 1;
+    SDL_FlushEvents(SDL_EVENT_DISPLAY_FIRST, SDL_EVENT_DISPLAY_LAST);
+    static const SDL_EventType events[] = {
+        SDL_EVENT_DISPLAY_ADDED, SDL_EVENT_DISPLAY_ORIENTATION, SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED,
+        SDL_EVENT_DISPLAY_CONTENT_SCALE_CHANGED, SDL_EVENT_DISPLAY_MOVED, SDL_EVENT_DISPLAY_USABLE_BOUNDS_CHANGED,
+        SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED, SDL_EVENT_DISPLAY_REMOVED,
+    };
+    for (size_t i = 0; i < sizeof events / sizeof *events; ++i) {
+        SDL_Event event = {.display = {.type = events[i], .displayID = UINT32_MAX - 1}};
+        CHECK(SDL_PushEvent(&event));
+    }
+    if (!program_load(&program, entry, NULL, &diagnostic) || !program_compile(&program, &diagnostic)) {
+        diagnostic_print(stderr, &diagnostic);
+        goto done;
+    }
+    char *arguments[] = {"events"};
+    VmOptions options = {.argument_count = 1, .arguments = arguments, .virtual_time = true};
+    status = vm_run(&program, stdout, stderr, &options);
+done:
+    program_destroy(&program);
+    graphics_stop_video();
+    return status;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 2 && strcmp(argv[1], "--probe-device") == 0) {
@@ -133,6 +165,9 @@ int main(int argc, char **argv)
     }
     if (argc == 3 && strcmp(argv[1], "--touch-input") == 0) {
         return run_touch_input(argv[2]);
+    }
+    if (argc == 3 && strcmp(argv[1], "--monitor-events") == 0) {
+        return run_monitor_events(argv[2]);
     }
     int status = 1;
     Graphics *graphics = NULL;
@@ -161,7 +196,7 @@ int main(int argc, char **argv)
     }
     printf("SDL %s video, %s GPU\n", SDL_GetCurrentVideoDriver(), graphics_driver(graphics));
     OK(graphics_set_target(graphics, NULL));
-    OK(graphics_poll(graphics, NULL, &open));
+    OK(graphics_poll(graphics, NULL, NULL, &open));
     CHECK(open);
     CHECK(!graphics_open(&graphics, &config, error, sizeof error));
     CHECK(strstr(error, "already open"));
@@ -367,7 +402,7 @@ int main(int argc, char **argv)
     unsigned char second[35 * 8 * 4];
     for (unsigned i = 0; i < 8; ++i) {
         uint32_t color = UINT32_C(0x892d70ff) + (i << 16);
-        OK(graphics_poll(graphics, NULL, &open));
+        OK(graphics_poll(graphics, NULL, NULL, &open));
         CHECK(open);
         OK(graphics_clear(graphics, color));
         OK(graphics_present(graphics));
@@ -384,13 +419,13 @@ int main(int argc, char **argv)
     SDL_Event finger = {.tfinger = {.type = SDL_EVENT_FINGER_DOWN, .touchID = 11, .fingerID = 23, .windowID = id,
                                     .x = 0.5f, .y = 0.5f, .pressure = 0.75f}};
     CHECK(SDL_PushEvent(&finger));
-    OK(graphics_poll(graphics, input, &open));
+    OK(graphics_poll(graphics, input, NULL, &open));
     CHECK(open && input_touch_count(input) == 1);
     InputTouch touch = input_touch_at(input, 0);
     CHECK(touch.kind == INPUT_TOUCH_DOWN && fabs(touch.position.x - 17.5) < 0.001 && fabs(touch.position.y - 4) < 0.001);
     SDL_Event close = {.window = {.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED, .windowID = id}};
     CHECK(SDL_PushEvent(&close));
-    OK(graphics_poll(graphics, input, &open));
+    OK(graphics_poll(graphics, input, NULL, &open));
     CHECK(!open && !graphics_is_open(graphics));
     size_t changes;
     const InputTouch *touch_events = input_touch_changes(input, &changes);

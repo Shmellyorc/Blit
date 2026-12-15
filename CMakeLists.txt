@@ -463,6 +463,10 @@ if(BUILD_TESTING)
     add_executable(blit_graphics_tests tests/graphics.c)
     target_link_libraries(blit_graphics_tests PRIVATE blit_language SDL3::SDL3)
     blit_c17(blit_graphics_tests)
+    add_test(NAME monitor.events COMMAND blit_graphics_tests --monitor-events
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/monitor.bl")
+    set_tests_properties(monitor.events PROPERTIES ENVIRONMENT
+        "SDL_VIDEO_DRIVER=dummy;SDL_VIDEODRIVER=dummy;SDL_GPU_DRIVER=blit_unavailable_gpu_driver")
     if(BLIT_GPU_TESTS)
         add_test(NAME graphics.window COMMAND blit_graphics_tests --visible)
         add_test(NAME graphics.touch_input COMMAND blit_graphics_tests --touch-input

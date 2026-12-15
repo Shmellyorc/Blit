@@ -212,6 +212,7 @@ struct Vm {
     bool network_started;
     bool internet_started;
     bool monitor_video_started;
+    MonitorChanges monitor_changes;
     WebRuntime *web;
 #ifdef BLIT_ENABLE_LOCALE
     Localization localization;
@@ -2181,6 +2182,15 @@ static SDL_DisplayID monitor_id(Value value)
     return id > 0 && (uint64_t)id <= UINT32_MAX ? (SDL_DisplayID)id : 0;
 }
 
+static const char *poll_platform(Vm *vm, bool *open)
+{
+    bool video = vm->monitor_video_started || graphics_is_open(vm->graphics);
+    if (!video) {
+        vm->monitor_changes.count = 0;
+    }
+    return graphics_poll(vm->graphics, vm->input, video ? &vm->monitor_changes : NULL, open);
+}
+
 static Value monitor_measurement(float value)
 {
     return isfinite(value) && value > 0 ? (Value){VALUE_FLOAT, {.decimal = value}} : (Value){.kind = VALUE_NIL};
@@ -2302,6 +2312,37 @@ static bool monitor_info(Vm *vm, const Frame *frame, SDL_DisplayID id, Value *re
     return ok;
 }
 
+static bool monitor_events(Vm *vm, const Frame *frame, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    const MonitorChanges *changes = &vm->monitor_changes;
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_DICT, 0, frame->id, site, result);
+    if (status != HEAP_OK) {
+        return check_heap(vm, frame, span, status);
+    }
+    status = heap_array_reserve(&vm->heap, *result, changes->count);
+    for (size_t i = 0; status == HEAP_OK && i < changes->count; ++i) {
+        const MonitorChange change = changes->data[i];
+        static const char *const keys[] = {"kind", "id"};
+        Value values[] = {{VALUE_ENUM, {.enumeration = {TYPE_MONITOR_EVENT_KIND, change.kind}}},
+                          value_integer(change.id)};
+        Value item;
+        if (!named_values(vm, frame, keys, values, sizeof values / sizeof *values, &item)) {
+            heap_free(&vm->heap, *result);
+            return false;
+        }
+        status = heap_array_add(&vm->heap, *result, item, true);
+        if (status != HEAP_OK) {
+            heap_free(&vm->heap, item);
+        }
+    }
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, *result);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
 static bool native_monitor(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     if (!vm->monitor_video_started) {
@@ -2309,6 +2350,18 @@ static bool native_monitor(Vm *vm, const Frame *frame, NativeId operation, const
     }
     if (operation == NATIVE_MONITOR_COUNT || operation == NATIVE_MONITOR_LIST) {
         return monitor_list(vm, frame, operation, result);
+    }
+    if (operation == NATIVE_MONITOR_POLL) {
+        *result = value_bool(vm->monitor_video_started);
+        if (vm->monitor_video_started && !vm->automatic_frames) {
+            bool open;
+            const char *failure = poll_platform(vm, &open);
+            return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "monitor.poll: %s", failure);
+        }
+        return true;
+    }
+    if (operation == NATIVE_MONITOR_EVENTS) {
+        return monitor_events(vm, frame, result);
     }
     *result = (Value){.kind = VALUE_NIL};
     if (operation == NATIVE_MONITOR_PRIMARY) {
@@ -2452,7 +2505,7 @@ static bool native_window(Vm *vm, const Frame *frame, NativeId operation, const 
     case NATIVE_WINDOW_POLL: {
         bool open = graphics_is_open(graphics);
         if (!vm->automatic_frames) {
-            failure = graphics_poll(graphics, vm->input, &open);
+            failure = poll_platform(vm, &open);
         }
         *result = value_bool(open);
         break;
@@ -5011,7 +5064,7 @@ static bool native_input(Vm *vm, const Frame *frame, NativeId operation, const S
             return input_failure(vm, frame, operation, "manual polling is unavailable during automatic frames");
         }
         bool open;
-        return input_failure(vm, frame, operation, graphics_poll(vm->graphics, vm->input, &open));
+        return input_failure(vm, frame, operation, poll_platform(vm, &open));
     }
     case NATIVE_INPUT_MOUSE_POSITION: {
         Vec2 point;
@@ -8257,7 +8310,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_WINDOW_CREATE && id <= NATIVE_WINDOW_SET_ICON) {
         return native_window(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_MONITOR_COUNT && id <= NATIVE_MONITOR_CONNECTED) {
+    if (id >= NATIVE_MONITOR_COUNT && id <= NATIVE_MONITOR_EVENTS) {
         return native_monitor(vm, frame, id, args, result);
     }
     if (id >= NATIVE_DRAW_CLEAR && id <= NATIVE_DRAW_TEXT) {
@@ -10838,7 +10891,7 @@ static bool run_frames(Vm *vm)
     vm->game_clock.frame_elapsed = vm->game_clock.elapsed;
     while (frame_running(vm)) {
         bool open;
-        const char *poll_failure = graphics_poll(vm->graphics, vm->input, &open);
+        const char *poll_failure = poll_platform(vm, &open);
         if (poll_failure) {
             return runtime_error(vm, &caller, poll_failure);
         }
@@ -11103,6 +11156,7 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
     if (vm.monitor_video_started) {
         graphics_stop_video();
     }
+    free(vm.monitor_changes.data);
     program_destroy(&vm.scene_program);
     return ok ? vm.exit_code : EXIT_FAILURE;
 }

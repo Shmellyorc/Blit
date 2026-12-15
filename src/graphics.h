@@ -88,13 +88,29 @@ typedef struct {
     bool vsync;
 } WindowConfig;
 
+typedef enum {
+    MONITOR_CONNECTED, MONITOR_DISCONNECTED, MONITOR_MOVED, MONITOR_ORIENTATION_CHANGED,
+    MONITOR_DESKTOP_MODE_CHANGED, MONITOR_MODE_CHANGED, MONITOR_SCALE_CHANGED, MONITOR_USABLE_BOUNDS_CHANGED,
+    MONITOR_WINDOW_CHANGED, MONITOR_CHANGE_COUNT,
+} MonitorChangeKind;
+
+typedef struct {
+    MonitorChangeKind kind;
+    uint32_t id;
+} MonitorChange;
+
+typedef struct {
+    MonitorChange *data;
+    size_t count, capacity;
+} MonitorChanges;
+
 bool graphics_start_video(void);
 void graphics_stop_video(void);
 bool graphics_open(Graphics **graphics, const WindowConfig *config, char *error, size_t capacity);
 bool graphics_is_open(const Graphics *graphics);
 const char *graphics_close(Graphics *graphics);
 void graphics_destroy(Graphics *graphics);
-const char *graphics_poll(Graphics *graphics, Input *input, bool *open);
+const char *graphics_poll(Graphics *graphics, Input *input, MonitorChanges *changes, bool *open);
 const char *graphics_clear(Graphics *graphics, uint32_t color);
 const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t count, uint32_t color);
 const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDraw *options);

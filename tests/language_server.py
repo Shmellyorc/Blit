@@ -596,6 +596,14 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
         "UNKNOWN", "LANDSCAPE", "LANDSCAPE_FLIPPED", "PORTRAIT", "PORTRAIT_FLIPPED",
     }, choices
 
+    unfinished = displays + "monitor.event_kind.\n"
+    replace(unfinished, version + 69)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 4, "monitor.event_kind.", True))
+    assert {item["label"] for item in choices} == {
+        "CONNECTED", "DISCONNECTED", "MOVED", "ORIENTATION_CHANGED", "DESKTOP_MODE_CHANGED",
+        "MODE_CHANGED", "SCALE_CHANGED", "USABLE_BOUNDS_CHANGED", "WINDOW_CHANGED",
+    }, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

@@ -112,7 +112,7 @@ int main(int argc, char **argv)
     SDL_JoystickID second = SDL_AttachVirtualJoystick(&device);
     CHECK(first && second && first != second);
     bool open;
-    CHECK(!graphics_poll(NULL, input, &open) && !open);
+    CHECK(!graphics_poll(NULL, input, NULL, &open) && !open);
     CHECK(pad_present(input, first) && pad_present(input, second));
     CHECK(has_change(input, first, true) && has_change(input, second, true));
     CHECK(!input_gamepad_assign(input, first, 1) && !input_gamepad_assign(input, second, 2));
@@ -142,7 +142,7 @@ int main(int argc, char **argv)
     SDL_Joystick *joystick = SDL_OpenJoystick(first);
     CHECK(joystick && SDL_SetJoystickVirtualButton(joystick, 0, true));
     CHECK(SDL_SetJoystickVirtualAxis(joystick, 0, 16384));
-    CHECK(!graphics_poll(NULL, input, &open));
+    CHECK(!graphics_poll(NULL, input, NULL, &open));
     bool pressed;
     CHECK(!input_gamepad_button(input, first, south, INPUT_PRESSED, &pressed) && pressed);
     CHECK(!input_gamepad_button(input, second, south, INPUT_PRESSED, &pressed) && !pressed);
@@ -158,7 +158,7 @@ int main(int argc, char **argv)
     CHECK(!input_gamepad_axis(input, first, text_from_cstr("leftx"), 0.2, &axis) && fabs(axis - 0.375) < 0.001);
     CHECK(!input_gamepad_axis(input, first, text_from_cstr("leftx"), 0.6, &axis) && axis == 0);
 
-    CHECK(!graphics_poll(NULL, input, &open));
+    CHECK(!graphics_poll(NULL, input, NULL, &open));
     CHECK(!input_gamepad_button(input, first, south, INPUT_PRESSED, &pressed) && !pressed);
     input_begin_fixed(input);
     CHECK(has_change(input, second, true));
@@ -174,7 +174,7 @@ int main(int argc, char **argv)
     CHECK(SDL_SetJoystickVirtualButton(joystick, 0, false));
     CHECK(SDL_SetJoystickVirtualAxis(joystick, 0, -32768));
     CHECK(SDL_SetJoystickVirtualAxis(joystick, 1, 32767));
-    CHECK(!graphics_poll(NULL, input, &open));
+    CHECK(!graphics_poll(NULL, input, NULL, &open));
     CHECK(!input_gamepad_button(input, first, south, INPUT_RELEASED, &pressed) && pressed);
     CHECK(!input_gamepad_axis(input, first, text_from_cstr("leftx"), 0, &axis) && axis == -1);
     Vec2 stick;
@@ -192,12 +192,12 @@ int main(int argc, char **argv)
 
     SDL_CloseJoystick(joystick);
     CHECK(SDL_DetachVirtualJoystick(first));
-    CHECK(!graphics_poll(NULL, input, &open));
+    CHECK(!graphics_poll(NULL, input, NULL, &open));
     CHECK(!pad_present(input, first) && pad_present(input, second) && has_change(input, first, false));
     CHECK(input_prompt_gamepad(input) == 0 && input_gamepad_button(input, first, south, INPUT_DOWN, &pressed));
     CHECK(!input_action(input, steer, INPUT_RELEASED, &action) && action == 1);
     CHECK(SDL_DetachVirtualJoystick(second));
-    CHECK(!graphics_poll(NULL, input, &open) && has_change(input, second, false));
+    CHECK(!graphics_poll(NULL, input, NULL, &open) && has_change(input, second, false));
     input_destroy(input);
     CHECK(SDL_WasInit(SDL_INIT_GAMEPAD | SDL_INIT_VIDEO) == 0);
     return 0;

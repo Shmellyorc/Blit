@@ -119,6 +119,25 @@ displays and choose a unique match. Fall back to `monitor.primary()` when
 the preferred display is absent or the match is ambiguous. Store the
 selected ID only for the duration of the run.
 
+### Monitor events
+
+`monitor.events()` returns an owned array of dictionaries with `id` and
+`kind` for the most recent event poll. `monitor.event_kind` includes
+`CONNECTED`, `DISCONNECTED`, `MOVED`, `ORIENTATION_CHANGED`,
+`DESKTOP_MODE_CHANGED`, `MODE_CHANGED`, `SCALE_CHANGED` and
+`USABLE_BOUNDS_CHANGED`. `WINDOW_CHANGED` reports the display a window
+moved to. Query the current display information after a change. A
+disconnected ID remains in the event even after its information becomes
+unavailable.
+
+The automatic frame loop polls before calling game code. Use
+`monitor.poll()` to poll manually when no window is open. It returns
+`false` when SDL video is unavailable. Manual `window.poll()` and
+`input.poll()` process the same events. Reading an event snapshot
+leaves it available until the next poll. On removal of the active
+display, Blit asks the window system to center the window on an available
+display when SDL and the window system permit positioning.
+
 ## Canvases
 
 `import canvas`

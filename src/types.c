@@ -52,6 +52,7 @@ static const char *const builtin_names[] = {
     [TYPE_NOISE_KIND] = "noise_kind",
     [TYPE_GAMEPAD_TYPE] = "gamepad_type",
     [TYPE_MONITOR_ORIENTATION] = "monitor_orientation",
+    [TYPE_MONITOR_EVENT_KIND] = "monitor_event_kind",
 };
 
 #define TYPE_ID_STRIDE UINT32_C(16777216)
