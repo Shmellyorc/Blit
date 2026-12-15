@@ -139,7 +139,7 @@ static bool shape_at(NativeId operation, const Value *arguments, GridShape *shap
 
 static double ellipse_axis(double distance, double radius)
 {
-    return radius ? distance / radius : distance == 0 ? 0 : INFINITY;
+    return radius != 0.0 ? distance / radius : distance == 0 ? 0 : INFINITY;
 }
 
 static bool in_shape(Vec2 cell, Vec2 center, GridShape shape)

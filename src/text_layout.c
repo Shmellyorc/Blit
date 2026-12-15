@@ -332,7 +332,7 @@ static const char *layout_paragraph(LayoutState *state, size_t first, size_t end
 const char *text_layout(const Font *font, Text input, const TextLayoutOptions *options, TextLayout *result)
 {
     *result = (TextLayout){0};
-    if (!(options->size >= 0 && options->size <= 512 && options->wrap >= 0 && options->wrap <= 1e6 &&
+    if (!(options->size >= 0 && options->size <= FONT_MAX_TEXT_SIZE && options->wrap >= 0 && options->wrap <= 1e6 &&
           options->spacing >= 0 && options->spacing <= 1024 && options->line_spacing >= 0 && options->line_spacing <= 1024)) {
         return "text size, wrapping or spacing is outside the supported range";
     }

@@ -1,3 +1,4 @@
+import font
 import text
 
 labels := text.split(" Scout , Straße , Guide ", ",")
@@ -7,3 +8,10 @@ end
 print(text.join(labels, " · "))
 assert(labels[1].equals("STRASSE", ignore_case = true))
 free(labels)
+
+face := font.default()
+assert(font.has_glyph(face, "ß"))
+metrics := font.metrics(face, size = 16)
+assert(metrics.line_height >= metrics.ascent + metrics.descent)
+free(metrics)
+free(face)

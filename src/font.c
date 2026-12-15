@@ -346,7 +346,7 @@ static bool has_codepoint(FontBacking *face, uint32_t codepoint)
                         codepoint == 32 || font_bitmap_index(face, codepoint) != 0;
 }
 
-FontBacking *font_pick(const Font *font, uint32_t codepoint, FontBacking *previous)
+static FontBacking *find_glyph(const Font *font, uint32_t codepoint, FontBacking *previous)
 {
     if (previous && has_codepoint(previous, codepoint)) {
         return previous;
@@ -359,7 +359,26 @@ FontBacking *font_pick(const Font *font, uint32_t codepoint, FontBacking *previo
             return font->fallbacks[i];
         }
     }
-    return previous ? previous : font->primary;
+    return NULL;
+}
+
+FontBacking *font_pick(const Font *font, uint32_t codepoint, FontBacking *previous)
+{
+    FontBacking *face = find_glyph(font, codepoint, previous);
+    return face ? face : previous ? previous : font->primary;
+}
+
+const char *font_has_glyph(const Font *font, Text character, bool *result)
+{
+    size_t width = utf8_width(character.data, character.length);
+    if (!width || width != character.length) {
+        return "expected one Unicode scalar";
+    }
+    SBCodepointSequence sequence = {SBStringEncodingUTF8, character.data, character.length};
+    SBUInteger index = 0;
+    SBCodepoint codepoint = SBCodepointSequenceGetCodepointAt(&sequence, &index);
+    *result = find_glyph(font, codepoint, NULL) != NULL;
+    return NULL;
 }
 
 double font_size(const Font *font, double requested_size)
@@ -415,6 +434,19 @@ FontMetrics font_metrics(const FontBacking *face, double size)
     double scale = face->raster_scale / 64.0;
     double ascent = (double)metrics.ascender * scale, descent = -(double)metrics.descender * scale;
     return (FontMetrics){ascent, descent, fmax(ascent + descent, (double)metrics.height * scale)};
+}
+
+const char *font_query_metrics(const Font *font, double size, FontMetrics *result)
+{
+    if (size != 0 && !(size >= 1 && size <= FONT_MAX_TEXT_SIZE)) {
+        return "font size must be zero or within 1..512 pixels";
+    }
+    size = font_size(font, size);
+    const char *failure = font_prepare(font->primary, size);
+    if (!failure) {
+        *result = font_metrics(font->primary, size);
+    }
+    return failure;
 }
 
 static uint8_t straight_channel(uint8_t value, unsigned alpha)

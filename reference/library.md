@@ -44,6 +44,7 @@ is in use. [SDL video driver selection](https://wiki.libsdl.org/SDL3/SDL_HINT_VI
 | `window.present() -> void` | Submits and displays the logical surface in a manual loop. The automatic loop presents after `draw()`. |
 | `window.size() -> vec2`, `window.pixel_size() -> vec2`, `window.logical_size() -> vec2` | Report OS window units, physical drawable pixels and logical surface pixels, respectively. |
 | `window.viewport() -> rect` | Returns the logical surface rectangle in drawable pixels, including any area clipped by the OS window. |
+| `window.get_scale()`, `window.viewport_scale()` | Return the selected `window.scale` mode and the effective pixels per logical unit on each axis. Both return nil while the window is closed. |
 | `window.set_viewport(width : int, height : int, scale = window.scale.FIT, filter) -> void` | Sets the logical dimensions and scaling. A size change creates a new transparent logical surface. Omit `filter` to keep the current sampling setting. |
 | `window.get_filter()`, `window.set_filter(filter) -> bool` | Read or change the sampling used when presenting the logical surface. The query returns nil and the setter returns false while the window is closed. |
 | `window.to_logical(position : vec2) -> vec2`, `window.to_pixels(position : vec2) -> vec2` | Convert between drawable pixels and logical units. Positions outside the logical surface are preserved. |
@@ -61,6 +62,7 @@ is in use. [SDL video driver selection](https://wiki.libsdl.org/SDL3/SDL_HINT_VI
 | `window.monitor()` | Reports the current monitor ID, or nil if the window is closed or its display is unavailable. |
 | `window.set_monitor(id : int) -> bool` | Requests centering on the display with this [monitor ID](#monitors). Returns `false` if the display is unavailable, the window is closed or the system rejects positioning. Native Wayland rejects moving ordinary windows. An accepted request may take effect asynchronously. On XWayland a hidden window can report its previous monitor until it is shown. |
 | `window.set_vsync(enabled : bool) -> bool`, `window.set_fps_cap(fps : float) -> void` | Control display synchronization and the frame cap. Disable the cap with zero, or set it from 1 to 1,000. Disabling VSync requires a supported unsynchronized or mailbox mode. |
+| `window.get_vsync()`, `window.get_fps_cap()` | Return the applied VSync setting and requested frame cap. A cap of zero allows uncapped rendering. Both queries return nil while the window is closed. |
 | `window.set_letterbox(color : color) -> void` | Sets the color behind the logical drawing surface. Defaults to opaque black. |
 | `window.defer_close(enabled : bool) -> bool`, `window.events()` | Control whether native close requests wait for a decision, and read the window events from the most recent poll. |
 | `draw.clear(color : color) -> void` | Replaces the contents of the selected drawing target with the given color. |
@@ -258,6 +260,8 @@ from mounted archives.
 | `font.create(path : string, chars : string, spacing = 1, line_spacing = 2, space_width = 4) -> font` | Uses a texture sheet as a font. `font.from_image(image, chars, spacing, line_spacing, space_width)` accepts an existing image with the same defaults. |
 | `font.copy(font) -> font` | Returns an independent font handle with the same fallbacks. |
 | `font.add_fallback(font, fallback) -> void` | Appends a fallback face. The font retains that face. A font can hold up to eight fallbacks. |
+| `font.has_glyph(font, character : string) -> bool` | Checks the primary face and its fallbacks for one Unicode scalar. |
+| `font.metrics(font, size = 0) -> dict` | Returns the primary face's `ascent`, `descent` and `line_height` in an owned dictionary. Size zero uses the face's default measurement size. |
 | `font.measure(text, font = nil, size = 0, wrap = 0, align = font.align.LEFT, spacing = 0, line_spacing = 0, direction = font.direction.AUTO) -> vec2` | Measures the same layout that `draw.text` uses. Measurement needs no window or GPU. A positive wrap width defines the minimum layout width. |
 
 `draw.text(text, position, color = #ffffffff, font = nil, size = 0, wrap = 0,
@@ -1684,6 +1688,8 @@ catalog for the same tag replaces its messages.
 | `locale.use(language)`, `locale.language()`, `locale.system_language()` | Select a language, get the active tag or get the host's preferred tag. The host tag is active initially. |
 | `locale.fallback(language)` | Set and return the fallback tag. Omit language to query it. The initial fallback is `"en"`. |
 | `locale.text(key, parameters, count)` | Resolves a message and substitutes named values. Parameters are strings, booleans or finite numbers. Supply count to select a plural form and provide `{count}`. |
+| `locale.has_text(key) -> bool` | Tests the active language, its parents and the fallback chain without formatting a message or issuing a missing-key warning. |
+| `locale.languages() -> array[string]` | Returns an owned array of loaded catalog tags in load order. Replacing a catalog keeps its position. |
 | `locale.number(value, digits, grouping = true)` | Formats a number for the active language. By default it displays up to three fractional digits. Supply an integer from 0 through 12 to fix the number of fractional digits. |
 | `locale.plural(count, language) -> locale.plural_form` | Reads the CLDR cardinal category as `ZERO`, `ONE`, `TWO`, `FEW`, `MANY` or `OTHER`. Omitted language uses the active tag. |
 | `locale.direction(language) -> font.direction` | Returns the resolved text direction, either `font.direction.LTR` or `font.direction.RTL`. Omitted language uses the active tag. |

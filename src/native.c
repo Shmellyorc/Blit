@@ -539,6 +539,12 @@ static const ParameterInfo font_image_parameters[] = {
     GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("space_width", TYPE_FLOAT),
 };
 static const ParameterInfo font_object_parameters[] = {GAME_PARAMETER("font", TYPE_FONT)};
+static const ParameterInfo font_glyph_parameters[] = {
+    GAME_PARAMETER("font", TYPE_FONT), GAME_PARAMETER("character", TYPE_STRING),
+};
+static const ParameterInfo font_metrics_parameters[] = {
+    GAME_PARAMETER("font", TYPE_FONT), GAME_PARAMETER("size", TYPE_FLOAT),
+};
 static const ParameterInfo font_fallback_parameters[] = {
     GAME_PARAMETER("font", TYPE_FONT), GAME_PARAMETER("fallback", TYPE_FONT),
 };
@@ -1459,6 +1465,7 @@ static const ParameterInfo scene_transition_parameters[] = {
 #ifdef BLIT_ENABLE_LOCALE
 static const ParameterInfo locale_path_parameters[] = {GAME_PARAMETER("path", TYPE_STRING)};
 static const ParameterInfo locale_language_parameters[] = {GAME_PARAMETER("language", TYPE_STRING)};
+static const ParameterInfo locale_key_parameters[] = {GAME_PARAMETER("key", TYPE_STRING)};
 static const ParameterInfo locale_text_parameters[] = {
     GAME_PARAMETER("key", TYPE_STRING), GAME_PARAMETER("parameters", TYPE_DICT), GAME_PARAMETER("count", TYPE_NUMBER),
 };
@@ -1753,6 +1760,10 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_WINDOW_EVENTS] = {TEXT("events"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_WINDOW_GET_FILTER] = {TEXT("get_filter"), NULL, 0, 0, TYPE_ANY},
     [NATIVE_WINDOW_SET_FILTER] = {TEXT("set_filter"), window_filter_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_WINDOW_GET_SCALE] = {TEXT("get_scale"), NULL, 0, 0, TYPE_ANY},
+    [NATIVE_WINDOW_VIEWPORT_SCALE] = {TEXT("viewport_scale"), NULL, 0, 0, TYPE_ANY},
+    [NATIVE_WINDOW_GET_VSYNC] = {TEXT("get_vsync"), NULL, 0, 0, TYPE_ANY},
+    [NATIVE_WINDOW_GET_FPS_CAP] = {TEXT("get_fps_cap"), NULL, 0, 0, TYPE_ANY},
     [NATIVE_DRAW_CLEAR] = {TEXT("clear"), draw_clear_parameters, 1, 1, TYPE_VOID},
     [NATIVE_DRAW_PIXEL] = {TEXT("pixel"), draw_pixel_parameters, 2, 2, TYPE_VOID},
     [NATIVE_DRAW_LINE] = {TEXT("line"), draw_line_parameters, 3, 4, TYPE_VOID},
@@ -1813,6 +1824,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_FONT_COPY] = {TEXT("copy"), font_object_parameters, 1, 1, TYPE_FONT},
     [NATIVE_FONT_ADD_FALLBACK] = {TEXT("add_fallback"), font_fallback_parameters, 2, 2, TYPE_VOID},
     [NATIVE_FONT_MEASURE] = {TEXT("measure"), font_measure_parameters, 1, 8, TYPE_VEC2},
+    [NATIVE_FONT_HAS_GLYPH] = {TEXT("has_glyph"), font_glyph_parameters, 2, 2, TYPE_BOOL},
+    [NATIVE_FONT_METRICS] = {TEXT("metrics"), font_metrics_parameters, 1, 2, TYPE_DICT},
     [NATIVE_BLIT_PUSH_RECT] = {TEXT("push_rect"), clip_rect_parameters, 1, 3, TYPE_VOID},
     [NATIVE_BLIT_PUSH_CIRCLE] = {TEXT("push_circle"), clip_circle_parameters, 2, 4, TYPE_VOID},
     [NATIVE_BLIT_PUSH_POLYGON] = {TEXT("push_polygon"), clip_polygon_parameters, 1, 3, TYPE_VOID},
@@ -2255,6 +2268,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_LOCALE_SET_FONT] = {TEXT("set_font"), locale_font_parameters, 1, 2, TYPE_VOID},
     [NATIVE_LOCALE_BIND] = {TEXT("bind"), locale_binding_parameters, 2, 4, TYPE_VOID},
     [NATIVE_LOCALE_UNBIND] = {TEXT("unbind"), ui_node_parameters, 1, 1, TYPE_VOID},
+    [NATIVE_LOCALE_LANGUAGES] = {TEXT("languages"), NULL, 0, 0, TYPE_ARRAY},
+    [NATIVE_LOCALE_HAS_TEXT] = {TEXT("has_text"), locale_key_parameters, 1, 1, TYPE_BOOL},
 #endif
     [NATIVE_TEST_RUN] = {TEXT("run"), test_parameters, 2, 2, TYPE_VOID},
     [NATIVE_XPACK_MOUNT] = {TEXT("mount"), xpack_mount_parameters, 1, 4, TYPE_INT},
@@ -2360,6 +2375,11 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
         {NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_HAS_FEATURE, NATIVE_SYSTEM_FEATURES},
+        {NATIVE_WINDOW_CREATE, NATIVE_WINDOW_GET_SCALE, NATIVE_WINDOW_GET_FPS_CAP},
+        {NATIVE_FONT_DEFAULT, NATIVE_FONT_HAS_GLYPH, NATIVE_FONT_METRICS},
+#ifdef BLIT_ENABLE_LOCALE
+        {NATIVE_LOCALE_LOAD, NATIVE_LOCALE_LANGUAGES, NATIVE_LOCALE_HAS_TEXT},
+#endif
     };
     size_t count = (size_t)(library->last - library->first) + 1;
     if (index < count) {

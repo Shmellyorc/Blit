@@ -252,7 +252,7 @@ static const char *checked_vector(double x, double y, Value *result)
 static Vec2 normalized(Vec2 vector)
 {
     double scale = fmax(fabs(vector.x), fabs(vector.y));
-    if (!scale) {
+    if (scale == 0.0) {
         return (Vec2){0, 0};
     }
     double x = vector.x / scale, y = vector.y / scale;
@@ -386,7 +386,7 @@ const char *vector_method_with_args(VectorMethod method, Vec2 vector, const Valu
             return "reflect requires a nonzero normal";
         }
         double scale = fmax(fabs(vector.x), fabs(vector.y));
-        if (!scale) {
+        if (scale == 0.0) {
             *result = value_vec2(0, 0);
             return NULL;
         }

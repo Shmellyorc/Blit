@@ -3092,6 +3092,25 @@ static bool native_window(Vm *vm, const Frame *frame, NativeId operation, const 
     case NATIVE_WINDOW_SET_FILTER:
         *result = value_bool(graphics_set_viewport_filter(graphics, (ViewportFilter)args[0].value.as.enumeration.integer));
         return true;
+    case NATIVE_WINDOW_GET_SCALE: case NATIVE_WINDOW_GET_VSYNC: case NATIVE_WINDOW_GET_FPS_CAP: {
+        WindowPresentation presentation;
+        if (!graphics_window_presentation(graphics, &presentation)) {
+            *result = (Value){.kind = VALUE_NIL};
+        } else if (operation == NATIVE_WINDOW_GET_SCALE) {
+            *result = (Value){VALUE_ENUM, {.enumeration = {TYPE_WINDOW_SCALE, presentation.scale}}};
+        } else if (operation == NATIVE_WINDOW_GET_VSYNC) {
+            *result = value_bool(presentation.vsync);
+        } else {
+            *result = (Value){VALUE_FLOAT, {.decimal = presentation.fps_cap}};
+        }
+        return true;
+    }
+    case NATIVE_WINDOW_VIEWPORT_SCALE: {
+        Viewport viewport;
+        *result = graphics_is_open(graphics) && !graphics_viewport(graphics, &viewport) ?
+                  value_vec2(viewport.scale.x, viewport.scale.y) : (Value){.kind = VALUE_NIL};
+        return true;
+    }
     default: return runtime_error(vm, frame, "invalid window operation");
     }
     return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "window.%s: %s",
@@ -3845,6 +3864,22 @@ static bool native_font(Vm *vm, const Frame *frame, NativeId operation, const Sl
         }
         if (operation == NATIVE_FONT_COPY) {
             failure = font_clone(font, &produced);
+        } else if (operation == NATIVE_FONT_HAS_GLYPH) {
+            bool available;
+            failure = font_has_glyph(font, value_string_text(args[1].value), &available);
+            if (!failure) {
+                *result = value_bool(available);
+            }
+        } else if (operation == NATIVE_FONT_METRICS) {
+            FontMetrics metrics;
+            failure = font_query_metrics(font, args[1].bound ? args[1].value.as.decimal : 0, &metrics);
+            if (!failure) {
+                const char *names[] = {"ascent", "descent", "line_height"};
+                const Value values[] = {{VALUE_FLOAT, {.decimal = metrics.ascent}},
+                                        {VALUE_FLOAT, {.decimal = metrics.descent}},
+                                        {VALUE_FLOAT, {.decimal = metrics.advance}}};
+                return named_values(vm, frame, names, values, 3, result);
+            }
         } else {
             Font *fallback;
             if (!check_heap(vm, frame, span, heap_get_font(&vm->heap, args[1].value, &fallback))) {
@@ -9058,6 +9093,31 @@ static bool bind_localized_node(Vm *vm, const Frame *frame, const Slot *args)
     return true;
 }
 
+static bool native_locale_languages(Vm *vm, const Frame *frame, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    size_t count = vm->localization.catalog_count;
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_STRING, 0, frame->id, site, result);
+    if (status != HEAP_OK) {
+        return check_heap(vm, frame, span, status);
+    }
+    status = heap_array_reserve(&vm->heap, *result, count);
+    for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+        Value language;
+        if (!owned_string(vm, frame, localization_language_at(&vm->localization, i), &language)) {
+            heap_free(&vm->heap, *result);
+            return false;
+        }
+        status = heap_array_add(&vm->heap, *result, language, false);
+        value_release(language);
+    }
+    if (status != HEAP_OK) {
+        heap_free(&vm->heap, *result);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
 static bool native_locale(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     Localization *store = vm_localization(vm);
@@ -9069,6 +9129,11 @@ static bool native_locale(Vm *vm, const Frame *frame, NativeId operation, const 
         return owned_string(vm, frame, text_from_cstr(store->current.tag), result);
     case NATIVE_LOCALE_SYSTEM_LANGUAGE:
         return owned_string(vm, frame, text_from_cstr(store->system.tag), result);
+    case NATIVE_LOCALE_LANGUAGES:
+        return native_locale_languages(vm, frame, result);
+    case NATIVE_LOCALE_HAS_TEXT:
+        *result = value_bool(localization_has_text(store, value_string_text(args[0].value)));
+        return true;
     case NATIVE_LOCALE_USE: case NATIVE_LOCALE_FALLBACK: {
         bool current = operation == NATIVE_LOCALE_USE;
         LocaleTag *target = current ? &store->current : &store->fallback;
@@ -10522,6 +10587,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_dialog(vm, frame, id, args, awaited);
     }
     if ((id >= NATIVE_WINDOW_CREATE && id <= NATIVE_WINDOW_SET_FILTER) ||
+        (id >= NATIVE_WINDOW_GET_SCALE && id <= NATIVE_WINDOW_GET_FPS_CAP) ||
         id == NATIVE_V3_WINDOW_CREATE || id == NATIVE_V3_WINDOW_SET_VIEWPORT) {
         return native_window(vm, frame, id, args, result);
     }
@@ -10540,7 +10606,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_CAMERA_CREATE && id <= NATIVE_CAMERA_MOUSE) {
         return native_camera(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_FONT_DEFAULT && id <= NATIVE_FONT_MEASURE) {
+    if ((id >= NATIVE_FONT_DEFAULT && id <= NATIVE_FONT_MEASURE) ||
+        id == NATIVE_FONT_HAS_GLYPH || id == NATIVE_FONT_METRICS) {
         return native_font(vm, frame, id, args, result);
     }
     if (id >= NATIVE_BLIT_PUSH_RECT && id <= NATIVE_BLIT_CLEAR_CLIPS) {
@@ -10650,7 +10717,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_xpack(vm, frame, id, args, result);
     }
 #ifdef BLIT_ENABLE_LOCALE
-    if (id >= NATIVE_LOCALE_LOAD && id <= NATIVE_LOCALE_UNBIND) {
+    if ((id >= NATIVE_LOCALE_LOAD && id <= NATIVE_LOCALE_UNBIND) ||
+        id == NATIVE_LOCALE_LANGUAGES || id == NATIVE_LOCALE_HAS_TEXT) {
         return native_locale(vm, frame, id, args, result);
     }
 #endif

@@ -60,7 +60,7 @@ struct Graphics {
     GpuDrawSource sources[GPU_DRAW_SOURCES];
     size_t source_count;
     uint64_t generation;
-    ViewportMode mode;
+    WindowPresentation presentation;
     ViewportFilter viewport_filter;
     SDL_FColor letterbox;
     uint64_t frame_interval;
@@ -237,8 +237,11 @@ static const char *present_mode(Graphics *graphics, bool vsync)
             }
         }
     }
-    return SDL_SetGPUSwapchainParameters(graphics->device, graphics->window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode)
-        ? NULL : gpu_error(graphics);
+    if (!SDL_SetGPUSwapchainParameters(graphics->device, graphics->window, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode)) {
+        return gpu_error(graphics);
+    }
+    graphics->presentation.vsync = vsync;
+    return NULL;
 }
 
 bool graphics_open(Graphics **slot, const WindowConfig *config, char *error, size_t capacity)
@@ -300,7 +303,7 @@ bool graphics_open(Graphics **slot, const WindowConfig *config, char *error, siz
     }
     graphics->screen.width = config->logical_width;
     graphics->screen.height = config->logical_height;
-    graphics->mode = config->mode;
+    graphics->presentation = (WindowPresentation){.scale = config->mode, .vsync = config->vsync};
     graphics->viewport_filter = config->has_filter ? config->filter : VIEWPORT_FILTER_NEAREST;
     graphics->display = SDL_GetDisplayForWindow(window);
     graphics->defer_close = false;
@@ -1327,7 +1330,7 @@ const char *graphics_present(Graphics *graphics)
     if (swapchain) {
         Viewport viewport;
         if (!viewport_set(&viewport, graphics->screen.width, graphics->screen.height,
-                          (int)width, (int)height, graphics->mode)) {
+                          (int)width, (int)height, graphics->presentation.scale)) {
             failure = submit(graphics);
             return failure ? failure : "invalid drawable dimensions";
         }
@@ -1496,7 +1499,7 @@ const char *graphics_viewport(Graphics *graphics, Viewport *viewport)
         return failure;
     }
     return viewport_set(viewport, graphics->screen.width, graphics->screen.height, (int)pixels.x, (int)pixels.y,
-                        graphics->mode) ? NULL : "invalid drawable dimensions";
+                        graphics->presentation.scale) ? NULL : "invalid drawable dimensions";
 }
 
 static const char *resize_surface(Graphics *graphics, RenderSurface *surface, int width, int height)
@@ -1528,7 +1531,7 @@ const char *graphics_set_viewport(Graphics *graphics, int width, int height, Vie
     }
     const char *failure = resize_surface(graphics, &graphics->screen, width, height);
     if (!failure) {
-        graphics->mode = mode;
+        graphics->presentation.scale = mode;
     }
     return failure;
 }
@@ -1539,6 +1542,18 @@ bool graphics_viewport_filter(const Graphics *graphics, ViewportFilter *filter)
         return false;
     }
     *filter = graphics->viewport_filter;
+    return true;
+}
+
+bool graphics_window_presentation(const Graphics *graphics, WindowPresentation *result)
+{
+    if (!graphics_is_open(graphics)) {
+        return false;
+    }
+    *result = graphics->presentation;
+    if (result->scale == VIEWPORT_V3_PIXEL_PERFECT) {
+        result->scale = VIEWPORT_PIXEL_PERFECT;
+    }
     return true;
 }
 
@@ -2019,6 +2034,7 @@ const char *graphics_set_fps_cap(Graphics *graphics, double fps)
         return "FPS cap must be zero or between 1 and 1000";
     }
     graphics->frame_interval = fps == 0 ? 0 : (uint64_t)ceil(1e9 / fps);
+    graphics->presentation.fps_cap = fps;
     return NULL;
 }
 

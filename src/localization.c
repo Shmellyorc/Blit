@@ -690,12 +690,32 @@ static const Translation *find_translation(const Localization *store, const Loca
             } else if (order > 0) {
                 high = middle;
             } else {
-                *catalog = candidate;
+                if (catalog) {
+                    *catalog = candidate;
+                }
                 return translation;
             }
         }
     } while (locale_parent(id));
     return NULL;
+}
+
+static const Translation *lookup_translation(const Localization *store, const LocaleTag *language,
+                                             const LocaleTag *fallback, Text key, const LocaleCatalog **catalog)
+{
+    const Translation *translation = find_translation(store, language, key, catalog);
+    return translation || strcmp(language->id, fallback->id) == 0 ? translation :
+           find_translation(store, fallback, key, catalog);
+}
+
+Text localization_language_at(const Localization *store, size_t index)
+{
+    return index < store->catalog_count ? text_from_cstr(store->catalogs[index].language.tag) : (Text){0};
+}
+
+bool localization_has_text(const Localization *store, Text key)
+{
+    return has_key(key) && lookup_translation(store, &store->current, &store->fallback, key, NULL) != NULL;
 }
 
 static Value find_parameter(const LocaleParameters *parameters, Text name, Value count)
@@ -763,10 +783,7 @@ const char *localization_text(const Localization *store, const LocaleTag *langua
         return "translation key must have 1..256 bytes without control characters";
     }
     const LocaleCatalog *catalog = NULL;
-    const Translation *translation = find_translation(store, language, key, &catalog);
-    if (!translation && strcmp(language->id, fallback->id) != 0) {
-        translation = find_translation(store, fallback, key, &catalog);
-    }
+    const Translation *translation = lookup_translation(store, language, fallback, key, &catalog);
     *missing = !translation;
     if (resolved) {
         *resolved = catalog ? &catalog->language : language;

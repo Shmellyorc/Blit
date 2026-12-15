@@ -25,7 +25,17 @@ fn sample(stage : string)
     end
 end
 
+assert(window.get_scale() == nil and window.viewport_scale() == nil)
+assert(window.get_vsync() == nil and window.get_fps_cap() == nil)
 window.create(96, 64, "Blit filter sample", 2, 2, window.scale.FIT, filter = window.filter.NEAREST)
+assert(window.get_scale() == window.scale.FIT and window.viewport_scale() == vec2(32, 32))
+assert(window.get_vsync() and window.get_fps_cap() == 0)
+changed_vsync := window.set_vsync(false)
+assert(window.get_vsync() == not changed_vsync)
+assert(window.set_vsync(true) and window.get_vsync())
+window.set_fps_cap(59.94)
+assert(window.get_fps_cap() == 59.94)
+window.set_fps_cap(0)
 assert(window.set_position(vec2(24, 24)))
 window.set_letterbox(#00ff00)
 assert(window.get_filter() == window.filter.NEAREST)
@@ -37,6 +47,7 @@ assert(window.viewport() == rect(16, 0, 64, 64))
 await sample("fit-linear")
 
 window.set_viewport(2, 2, window.scale.STRETCH)
+assert(window.get_scale() == window.scale.STRETCH and window.viewport_scale() == vec2(48, 32))
 assert(window.get_filter() == window.filter.LINEAR)
 assert(window.viewport() == rect(0, 0, 96, 64))
 assert(window.to_logical(vec2(48, 32)) == vec2(1, 1))
@@ -50,6 +61,7 @@ assert(window.get_filter() == window.filter.NEAREST)
 assert(window.to_logical(vec2(48, 32)) == vec2(1, 1))
 await sample("pixel-perfect-nearest")
 window.close()
+assert(window.get_scale() == nil and window.get_vsync() == nil and window.get_fps_cap() == nil)
 print("viewport filters verified")
 """
 

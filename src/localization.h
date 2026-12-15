@@ -50,6 +50,8 @@ void localization_init(Localization *store, Text system);
 void localization_destroy(Localization *store);
 const char *localization_tag(Text input, LocaleTag *result);
 const char *localization_load(Localization *store, Heap *heap, Value json, LocaleTag *language);
+Text localization_language_at(const Localization *store, size_t index);
+bool localization_has_text(const Localization *store, Text key);
 TextDirection localization_direction(const Localization *store, const LocaleTag *language);
 const Font *localization_font(const Localization *store, const LocaleTag *language, const LocaleTag *fallback);
 const char *localization_set_font(Localization *store, const LocaleTag *language, const Font *font);

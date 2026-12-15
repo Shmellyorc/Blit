@@ -6,7 +6,13 @@
 typedef struct Font Font;
 typedef struct FontBacking FontBacking;
 
-enum { FONT_FILE_LIMIT = 64 * 1024 * 1024 };
+enum { FONT_FILE_LIMIT = 64 * 1024 * 1024, FONT_MAX_TEXT_SIZE = 512 };
+
+typedef struct {
+    double ascent;
+    double descent;
+    double advance;
+} FontMetrics;
 
 typedef struct {
     void *freetype;
@@ -26,6 +32,8 @@ const char *font_texture(FontStore *store, const Image *sheet, Text characters,
                          TextureFontOptions options, Font **result);
 const char *font_clone(const Font *font, Font **result);
 const char *font_add_fallback(Font *font, const Font *fallback);
+const char *font_has_glyph(const Font *font, Text character, bool *result);
+const char *font_query_metrics(const Font *font, double size, FontMetrics *result);
 void font_destroy(Font *font);
 void font_store_destroy(FontStore *store);
 

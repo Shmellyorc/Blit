@@ -90,6 +90,11 @@ typedef struct {
 } SpriteDraw;
 
 typedef enum { VIEWPORT_FILTER_NEAREST, VIEWPORT_FILTER_LINEAR, VIEWPORT_FILTER_COUNT } ViewportFilter;
+typedef struct {
+    ViewportMode scale;
+    double fps_cap;
+    bool vsync;
+} WindowPresentation;
 
 typedef struct {
     const char *title;
@@ -184,6 +189,7 @@ const char *graphics_window_size(Graphics *graphics, bool pixels, Vec2 *size);
 const char *graphics_viewport(Graphics *graphics, Viewport *viewport);
 const char *graphics_set_viewport(Graphics *graphics, int width, int height, ViewportMode mode);
 bool graphics_viewport_filter(const Graphics *graphics, ViewportFilter *filter);
+bool graphics_window_presentation(const Graphics *graphics, WindowPresentation *result);
 bool graphics_set_viewport_filter(Graphics *graphics, ViewportFilter filter);
 const char *graphics_window_to_pixels(Graphics *graphics, Vec2 point, Vec2 *pixels);
 const char *graphics_mouse_capture(Graphics *graphics, bool enabled);

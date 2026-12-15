@@ -61,12 +61,6 @@ struct Font {
     size_t fallback_count;
 };
 
-typedef struct {
-    double ascent;
-    double descent;
-    double advance;
-} FontMetrics;
-
 const char *font_builtin(FontStore *store, Font **result);
 const char *font_prepare(FontBacking *face, double size);
 double font_size(const Font *font, double requested_size);
