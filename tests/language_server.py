@@ -779,6 +779,18 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 6, "input.capture_", True))
     assert {item["label"] for item in choices} == {"capture_defaults", "capture_control"}, choices
 
+    themes = ('import ui\nroot := ui.panel()\ntheme : ui_theme = ui.theme_create()\n'
+              'ui.theme_skin(theme, ui.control.BUTTON, focused = nil)\nui.set_theme(root, theme)\n')
+    assert replace(themes, version + 100) == []
+    hover = client.query("textDocument/hover", choose(source_uri, themes, 2, "theme_create"))
+    assert "ui_theme" in hover["contents"]["value"], hover
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, themes, 3, "focused ="))
+    assert "control : ui_control" in hints["signatures"][0]["label"], hints
+    unfinished = themes + "ui.control.TEXT\n"
+    replace(unfinished, version + 101)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, "ui.control.TEXT", True))
+    assert {item["label"] for item in choices} == {"TEXTAREA", "TEXTBOX", "TEXTUREBUTTON"}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

@@ -46,6 +46,7 @@ static const char *const builtin_names[] = {
     [TYPE_PARTICLE_SHAPE] = "particle_shape", [TYPE_PARTICLE_PRIMITIVE] = "particle_primitive",
     [TYPE_PARTICLE_COLLISION_MODE] = "particle_collision_mode",
     [TYPE_UI_ALIGN] = "ui_align",
+    [TYPE_UI_THEME] = "ui_theme", [TYPE_UI_CONTROL] = "ui_control",
     [TYPE_SCENE_TRANSITION] = "scene_transition_type", [TYPE_SCENE_DIRECTION] = "scene_direction",
     [TYPE_LOCALE_PLURAL_FORM] = "locale_plural_form",
     [TYPE_HTTP_METHOD] = "http_method", [TYPE_TCP_STATE] = "tcp_state", [TYPE_WS_STATE] = "ws_state",

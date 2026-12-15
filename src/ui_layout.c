@@ -60,16 +60,17 @@ static const char *measure_grid(UiNode *node, Vec2 *content)
 
 static const char *measure(UiNode *node, const Font *font, double size)
 {
-    if (node->font) {
-        font = node->font;
-    }
+    const Font *local_font = node->font;
 #ifdef BLIT_ENABLE_LOCALE
     if (node->locale_font) {
-        font = node->locale_font;
+        local_font = node->locale_font;
     }
 #endif
-    if (node->style.font_size > 0) {
-        size = node->style.font_size;
+    if (local_font) {
+        font = local_font;
+    }
+    if (node->authored_style.font_size > 0) {
+        size = node->authored_style.font_size;
     }
     if (!node->measure_dirty && node->measured_font == font && node->measured_size == size) {
         return NULL;
@@ -103,16 +104,18 @@ static const char *measure(UiNode *node, const Font *font, double size)
     if (ui_is_text_control(node)) {
         TextLayout replacement;
         TextLayoutOptions options = node->text_style;
+        const Font *text_font = !local_font && node->themed_font ? node->themed_font : font;
+        options.align = ui_text_alignment(node);
 #ifdef BLIT_ENABLE_LOCALE
         if (node->localization) {
             options.direction = node->locale_direction;
         }
 #endif
-        options.size = size;
+        options.size = node->style.font_size > 0 ? node->style.font_size : size;
         if (node->kind == UI_TEXTAREA && options.wrap == 0 && node->style.size.x > 0) {
             options.wrap = fmax(0, node->style.size.x - node->style.padding.left - node->style.padding.right);
         }
-        const char *failure = text_layout(font, node->text, &options, &replacement);
+        const char *failure = text_layout(text_font, node->text, &options, &replacement);
         if (failure) {
             return failure;
         }
@@ -122,7 +125,7 @@ static const char *measure(UiNode *node, const Font *font, double size)
         if (node->composition.length) {
             options.wrap = 0;
             options.align = TEXT_ALIGN_LEFT;
-            failure = text_layout(font, node->composition, &options, &replacement);
+            failure = text_layout(text_font, node->composition, &options, &replacement);
             if (failure) {
                 return failure;
             }
@@ -132,11 +135,14 @@ static const char *measure(UiNode *node, const Font *font, double size)
         text_layout_destroy(&node->composition_glyphs);
         node->composition_glyphs = replacement;
     }
-    for (size_t i = 0; i < UI_SKIN_COUNT; ++i) {
-        if (node->skin[i]) {
-            ImageView image = image_view(node->skin[i]);
-            content.x = fmax(content.x, image.width);
-            content.y = fmax(content.y, image.height);
+    const UiSkin *skin = ui_effective_skin(node);
+    if (skin) {
+        for (size_t i = 0; i < UI_SKIN_COUNT; ++i) {
+            if (skin->images[i]) {
+                ImageView image = image_view(skin->images[i]);
+                content.x = fmax(content.x, image.width);
+                content.y = fmax(content.y, image.height);
+            }
         }
     }
     UiInsets padding = node->style.padding;
@@ -167,9 +173,11 @@ Vec2 ui_text_origin(const UiNode *node)
     Rect area = ui_content_bounds(node);
     double x = area.x, y = area.y;
     double space = fmax(0, area.width - node->glyphs.width);
-    if (node->text_style.align == TEXT_ALIGN_RIGHT) {
+    TextAlign alignment = ui_text_alignment(node);
+    if (alignment == TEXT_ALIGN_RIGHT) {
         x += space;
-    } else if (node->kind == UI_BUTTON || node->text_style.align == TEXT_ALIGN_CENTER) {
+    } else if (alignment == TEXT_ALIGN_CENTER ||
+               (node->kind == UI_BUTTON && !node->has_text_alignment && !node->has_themed_alignment)) {
         x += space / 2;
     }
     if (node->kind != UI_LABEL && node->kind != UI_TEXTAREA) {

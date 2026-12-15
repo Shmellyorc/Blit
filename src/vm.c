@@ -7529,6 +7529,7 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
 {
     UiKind kind = (UiKind)(operation - NATIVE_UI_PANEL);
     UiStyle style = ui_default_style(kind);
+    unsigned fields = 0;
     Text name = {0}, text = {0};
     Value children = {.kind = VALUE_NIL};
     Font *font = NULL;
@@ -7536,6 +7537,7 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
     if (kind == UI_LABEL) {
         text = value_string_text(args[0].value);
         style.font_size = args[1].bound ? args[1].value.as.decimal : 0;
+        fields = args[1].bound ? UI_STYLE_FONT_SIZE : 0;
         if (args[2].bound) {
             name = value_string_text(args[2].value);
         }
@@ -7556,6 +7558,8 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
         if (args[3].bound) {
             style.size = args[3].value.as.vec2;
         }
+        fields = (args[1].bound ? UI_STYLE_SPACING : 0) | (args[2].bound ? UI_STYLE_PADDING : 0) |
+                 (args[3].bound ? UI_STYLE_SIZE : 0);
         if (args[4].bound) {
             name = value_string_text(args[4].value);
         }
@@ -7577,7 +7581,7 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
         return ui_failure(vm, frame, operation, "UI names and text must be valid UTF-8");
     }
     UiNode *node = NULL;
-    const char *failure = ui_create(kind, name, text, style, &node);
+    const char *failure = ui_create(kind, name, text, style, fields, &node);
     if (!failure && font) {
         failure = ui_set_font(node, font);
     }
@@ -7604,7 +7608,7 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
 
 static const char *native_ui_style(UiNode *node, const Slot *args)
 {
-    UiStyle style = ui_style(node);
+    UiStyle style = ui_authored_style(node);
     if (args[1].bound) { style.size = args[1].value.as.vec2; }
     if (args[2].bound) { style.minimum = args[2].value.as.vec2; }
     if (args[3].bound) { style.offset = args[3].value.as.vec2; }
@@ -7639,7 +7643,11 @@ static const char *native_ui_style(UiNode *node, const Slot *args)
         style.layer = (int)layer;
     }
     if (args[15].bound) { style.font_size = args[15].value.as.decimal; }
-    return ui_set_style(node, style);
+    unsigned fields = (args[1].bound ? UI_STYLE_SIZE : 0) | (args[2].bound ? UI_STYLE_MINIMUM : 0) |
+                      (args[4].bound ? UI_STYLE_PADDING : 0) | (args[5].bound ? UI_STYLE_MARGIN : 0) |
+                      (args[6].bound ? UI_STYLE_HORIZONTAL : 0) | (args[7].bound ? UI_STYLE_VERTICAL : 0) |
+                      (args[8].bound ? UI_STYLE_SPACING : 0) | (args[15].bound ? UI_STYLE_FONT_SIZE : 0);
+    return ui_set_style(node, style, fields);
 }
 
 static bool read_ui_image(Vm *vm, const Frame *frame, const Slot *slot, const Image **result)
@@ -7673,10 +7681,13 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
             return false;
         }
         if (kind == UI_TEXTUREBUTTON) {
-            for (size_t i = 1; i < UI_SKIN_COUNT; ++i) {
+            for (size_t i = UI_HOVERED; i < UI_FOCUSED; ++i) {
                 if (!read_ui_image(vm, frame, args + i + 1, skin.images + i)) {
                     return false;
                 }
+            }
+            if (!read_ui_image(vm, frame, args + 6, skin.images + UI_FOCUSED)) {
+                return false;
             }
             if (args[5].bound && !read_insets(args[5].value, &skin.borders)) {
                 failure = "invalid texturebutton skin borders";
@@ -7726,9 +7737,9 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
     }
     UiNode *node = NULL;
     if (!failure) {
-        failure = ui_create(kind, name, text, ui_default_style(kind), &node);
+        failure = ui_create(kind, name, text, ui_default_style(kind), 0, &node);
     }
-    if (!failure && skin.images[UI_NORMAL]) {
+    if (!failure && (kind == UI_IMAGE || kind == UI_TEXTUREBUTTON || kind == UI_NINEPATCH)) {
         failure = ui_set_skin(node, &skin);
     }
     if (!failure) {
@@ -7752,18 +7763,17 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
     return check_heap(vm, frame, span, status);
 }
 
-static bool native_ui_skin(Vm *vm, const Frame *frame, UiNode *node, const Slot *args)
+static bool read_ui_skin(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, UiSkinSpec *skin)
 {
-    UiSkinSpec skin = {0};
-    for (size_t i = 0; i < UI_SKIN_COUNT; ++i) {
-        if (!read_ui_image(vm, frame, args + i + 1, skin.images + i)) {
+    for (size_t i = 0; i < UI_FOCUSED; ++i) {
+        if (!read_ui_image(vm, frame, args + i, skin->images + i)) {
             return false;
         }
     }
-    if (args[5].bound && !read_insets(args[5].value, &skin.borders)) {
-        return ui_failure(vm, frame, NATIVE_UI_SKIN, "skin borders require a number, vec2 or rect");
+    if (args[4].bound && !read_insets(args[4].value, &skin->borders)) {
+        return ui_failure(vm, frame, operation, "skin borders require a number, vec2 or rect");
     }
-    return ui_failure(vm, frame, NATIVE_UI_SKIN, ui_set_skin(node, &skin));
+    return read_ui_image(vm, frame, args + 5, skin->images + UI_FOCUSED);
 }
 
 static const char *native_ui_typography(UiNode *node, const Slot *args)
@@ -7778,8 +7788,94 @@ static const char *native_ui_typography(UiNode *node, const Slot *args)
           options.line_spacing >= 0 && options.line_spacing <= 1024)) {
         return "UI wrap and spacing exceed the supported range";
     }
-    ui_set_text_layout(node, options);
+    ui_set_text_layout(node, options, args[1].bound);
     return NULL;
+}
+
+static UiTheme read_ui_colors(const Slot *args, unsigned count)
+{
+    UiTheme palette = {0};
+    for (unsigned i = 0; i < count; ++i) {
+        if (args[i].bound) {
+            palette.colors[i] = args[i].value.as.color;
+            palette.defined |= 1u << i;
+        }
+    }
+    return palette;
+}
+
+static bool native_ui_theme_style(Vm *vm, const Frame *frame, UiThemeResource *theme, UiKind kind, const Slot *args)
+{
+    UiThemeStyle style = {.style = ui_default_style(UI_ALL)};
+    if (args[2].bound) { style.style.size = args[2].value.as.vec2; style.fields |= UI_STYLE_SIZE; }
+    if (args[3].bound) { style.style.minimum = args[3].value.as.vec2; style.fields |= UI_STYLE_MINIMUM; }
+    if ((args[4].bound && !read_insets(args[4].value, &style.style.padding)) ||
+        (args[5].bound && !read_insets(args[5].value, &style.style.margin))) {
+        return ui_failure(vm, frame, NATIVE_UI_THEME_STYLE, "padding and margin require a number, vec2 or rect");
+    }
+    if (args[4].bound) { style.fields |= UI_STYLE_PADDING; }
+    if (args[5].bound) { style.fields |= UI_STYLE_MARGIN; }
+    if (args[6].bound) { style.style.spacing = args[6].value.as.decimal; style.fields |= UI_STYLE_SPACING; }
+    if (args[7].bound) {
+        style.style.horizontal = (UiAlign)args[7].value.as.enumeration.integer;
+        style.fields |= UI_STYLE_HORIZONTAL;
+    }
+    if (args[8].bound) {
+        style.style.vertical = (UiAlign)args[8].value.as.enumeration.integer;
+        style.fields |= UI_STYLE_VERTICAL;
+    }
+    if (args[9].bound) {
+        Font *font = NULL;
+        if (args[9].value.kind != VALUE_NIL &&
+            !check_heap(vm, frame, active_span(frame), heap_get_font(&vm->heap, args[9].value, &font))) {
+            return false;
+        }
+        style.set_font = true;
+        style.font = font;
+    }
+    if (args[10].bound) { style.style.font_size = args[10].value.as.decimal; style.fields |= UI_STYLE_FONT_SIZE; }
+    if (args[11].bound) {
+        style.set_alignment = true;
+        style.alignment = (TextAlign)args[11].value.as.enumeration.integer;
+    }
+    return ui_failure(vm, frame, NATIVE_UI_THEME_STYLE, ui_theme_set_style(theme, kind, &style));
+}
+
+static bool native_ui_theme_resource(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    if (operation == NATIVE_UI_THEME_CREATE) {
+        UiThemeResource *theme = ui_theme_create();
+        if (!theme) {
+            return check_heap(vm, frame, span, HEAP_NO_MEMORY);
+        }
+        AllocationSite site = {&frame->fn->module->source, span};
+        HeapStatus status = heap_make_ui_theme(&vm->heap, theme, frame->id, site, result);
+        if (status != HEAP_OK) {
+            ui_theme_release(theme);
+        }
+        return check_heap(vm, frame, span, status);
+    }
+    UiThemeResource *theme;
+    if (!check_heap(vm, frame, span, heap_get_ui_theme(&vm->heap, args[0].value, &theme))) {
+        return false;
+    }
+    int64_t control = args[1].value.as.enumeration.integer;
+    if (control < 0 || control >= UI_CONTROL_COUNT) {
+        return ui_failure(vm, frame, operation, "invalid UI theme control");
+    }
+    UiKind kind = (UiKind)control;
+    if (operation == NATIVE_UI_THEME_STYLE) {
+        return native_ui_theme_style(vm, frame, theme, kind, args);
+    }
+    if (operation == NATIVE_UI_THEME_COLORS) {
+        UiTheme colors = read_ui_colors(args + 2, UI_COLOR_COUNT);
+        ui_theme_set_colors(theme, kind, &colors);
+        return true;
+    }
+    UiSkinSpec skin = {0};
+    return read_ui_skin(vm, frame, operation, args + 2, &skin) &&
+           ui_failure(vm, frame, operation, ui_theme_set_skin(theme, kind, &skin));
 }
 
 static bool native_ui_value(Vm *vm, const Frame *frame, NativeId operation, UiNode *node, const Slot *args, Value *result)
@@ -8174,6 +8270,9 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
         *result = heap_ui_ref(ui_focusable(focused) ? focused : NULL);
         return true;
     }
+    if (operation >= NATIVE_UI_THEME_CREATE && operation <= NATIVE_UI_THEME_SKIN) {
+        return native_ui_theme_resource(vm, frame, operation, args, result);
+    }
     Span span = active_span(frame);
     UiNode *node;
     if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) {
@@ -8230,20 +8329,27 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
     }
     case NATIVE_UI_SET_SCROLL: failure = ui_set_scroll(node, args[1].value.as.vec2); break;
     case NATIVE_UI_THEME: {
-        UiTheme theme = {0};
-        for (unsigned i = 0; i < UI_COLOR_COUNT; ++i) {
-            if (args[i + 1].bound) {
-                theme.colors[i] = args[i + 1].value.as.color;
-                theme.defined |= 1u << i;
-            }
-        }
+        UiTheme theme = read_ui_colors(args + 1, UI_BACKGROUND_COLOR);
         ui_set_theme(node, &theme);
+        break;
+    }
+    case NATIVE_UI_SET_THEME: {
+        UiThemeResource *theme = NULL;
+        if (args[1].value.kind != VALUE_NIL &&
+            !check_heap(vm, frame, span, heap_get_ui_theme(&vm->heap, args[1].value, &theme))) {
+            return false;
+        }
+        ui_set_theme_resource(node, theme);
         break;
     }
     case NATIVE_UI_PAINT:
         ui_set_paint(node, args[1].bound ? &args[1].value.as.color : NULL, args[2].bound ? &args[2].value.as.color : NULL);
         break;
-    case NATIVE_UI_SKIN: return native_ui_skin(vm, frame, node, args);
+    case NATIVE_UI_SKIN: {
+        UiSkinSpec skin = {0};
+        return read_ui_skin(vm, frame, operation, args + 1, &skin) &&
+               ui_failure(vm, frame, operation, ui_set_skin(node, &skin));
+    }
     case NATIVE_UI_TYPOGRAPHY: failure = native_ui_typography(node, args); break;
     case NATIVE_UI_VALUE: case NATIVE_UI_SET_VALUE: return native_ui_value(vm, frame, operation, node, args, result);
     case NATIVE_UI_DRAW: return native_ui_draw(vm, frame, node, args);
@@ -9581,7 +9687,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_PARTICLES_CREATE && id <= NATIVE_PARTICLES_TRAIL) {
         return native_particles(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_UI_PANEL && id <= NATIVE_UI_ACTIVATE) {
+    if (id >= NATIVE_UI_PANEL && id <= NATIVE_UI_SET_THEME) {
         return native_ui(vm, frame, id, args, result);
     }
     if (id >= NATIVE_SCENE_ADD && id <= NATIVE_SCENE_TRANSITION) {

@@ -188,7 +188,7 @@ static Type resolve_type(Program *program, const Module *module, Diagnostic *dia
                              key_kind == TYPE_TILEMAP || key_kind == TYPE_TILE_COLLISION || key_kind == TYPE_TILE_WORLD ||
                              key_kind == TYPE_ROOM_STREAM || key_kind == TYPE_TILE_ROOM ||
                              key_kind == TYPE_PATH_GRID || key_kind == TYPE_PARTICLE_EMITTER ||
-                             key_kind == TYPE_UI_NODE || key_kind == TYPE_SCENE ||
+                             key_kind == TYPE_UI_NODE || key_kind == TYPE_UI_THEME || key_kind == TYPE_SCENE ||
                              key_kind == TYPE_NET_HOST || key_kind == TYPE_NET_PEER || key_kind == TYPE_SOCKET ||
                              key_kind == TYPE_HTTP_REQUEST || key_kind == TYPE_WEBSOCKET ||
                              key_kind == TYPE_ARRAY || key_kind == TYPE_DICT)) {

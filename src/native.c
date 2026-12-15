@@ -1166,6 +1166,7 @@ static const ParameterInfo ui_image_control_parameters[] = {
 static const ParameterInfo ui_texturebutton_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("hover", TYPE_ANY),
     GAME_PARAMETER("pressed", TYPE_ANY), GAME_PARAMETER("disabled", TYPE_ANY), GAME_PARAMETER("borders", TYPE_ANY),
+    GAME_PARAMETER("focused", TYPE_ANY),
 };
 static const ParameterInfo ui_ninepatch_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("borders", TYPE_ANY), GAME_PARAMETER("name", TYPE_STRING),
@@ -1181,6 +1182,28 @@ static const ParameterInfo ui_paint_parameters[] = {
 static const ParameterInfo ui_skin_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("normal", TYPE_ANY), GAME_PARAMETER("hover", TYPE_ANY),
     GAME_PARAMETER("pressed", TYPE_ANY), GAME_PARAMETER("disabled", TYPE_ANY), GAME_PARAMETER("borders", TYPE_ANY),
+    GAME_PARAMETER("focused", TYPE_ANY),
+};
+static const ParameterInfo ui_theme_style_parameters[] = {
+    GAME_PARAMETER("theme", TYPE_UI_THEME), GAME_PARAMETER("control", TYPE_UI_CONTROL),
+    GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("minimum", TYPE_VEC2),
+    GAME_PARAMETER("padding", TYPE_ANY), GAME_PARAMETER("margin", TYPE_ANY), GAME_PARAMETER("spacing", TYPE_FLOAT),
+    GAME_PARAMETER("horizontal", TYPE_UI_ALIGN), GAME_PARAMETER("vertical", TYPE_UI_ALIGN),
+    GAME_PARAMETER("font", TYPE_ANY), GAME_PARAMETER("font_size", TYPE_FLOAT), GAME_PARAMETER("text_align", TYPE_FONT_ALIGN),
+};
+static const ParameterInfo ui_theme_colors_parameters[] = {
+    GAME_PARAMETER("theme", TYPE_UI_THEME), GAME_PARAMETER("control", TYPE_UI_CONTROL),
+    GAME_PARAMETER("text", TYPE_COLOR), GAME_PARAMETER("surface", TYPE_COLOR),
+    GAME_PARAMETER("hover", TYPE_COLOR), GAME_PARAMETER("pressed", TYPE_COLOR), GAME_PARAMETER("disabled", TYPE_COLOR),
+    GAME_PARAMETER("accent", TYPE_COLOR), GAME_PARAMETER("focus", TYPE_COLOR), GAME_PARAMETER("background", TYPE_COLOR),
+};
+static const ParameterInfo ui_theme_skin_parameters[] = {
+    GAME_PARAMETER("theme", TYPE_UI_THEME), GAME_PARAMETER("control", TYPE_UI_CONTROL),
+    GAME_PARAMETER("normal", TYPE_ANY), GAME_PARAMETER("hover", TYPE_ANY), GAME_PARAMETER("pressed", TYPE_ANY),
+    GAME_PARAMETER("disabled", TYPE_ANY), GAME_PARAMETER("borders", TYPE_ANY), GAME_PARAMETER("focused", TYPE_ANY),
+};
+static const ParameterInfo ui_set_theme_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("theme", TYPE_ANY),
 };
 static const ParameterInfo ui_typography_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("align", TYPE_FONT_ALIGN), GAME_PARAMETER("wrap", TYPE_FLOAT),
@@ -1893,7 +1916,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_LABEL] = {TEXT("label"), ui_label_parameters, 1, 4, TYPE_UI_NODE},
     [NATIVE_UI_IMAGE] = {TEXT("image"), ui_image_control_parameters, 1, 2, TYPE_UI_NODE},
     [NATIVE_UI_BUTTON] = {TEXT("button"), ui_caption_parameters, 1, 2, TYPE_UI_NODE},
-    [NATIVE_UI_TEXTUREBUTTON] = {TEXT("texturebutton"), ui_texturebutton_parameters, 1, 6, TYPE_UI_NODE},
+    [NATIVE_UI_TEXTUREBUTTON] = {TEXT("texturebutton"), ui_texturebutton_parameters, 0, 7, TYPE_UI_NODE},
     [NATIVE_UI_CHECKBOX] = {TEXT("checkbox"), ui_checkbox_parameters, 1, 3, TYPE_UI_NODE},
     [NATIVE_UI_SLIDER] = {TEXT("slider"), ui_range_parameters, 2, 5, TYPE_UI_NODE},
     [NATIVE_UI_PROGRESSBAR] = {TEXT("progressbar"), ui_range_parameters, 2, 5, TYPE_UI_NODE},
@@ -1921,7 +1944,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_SET_SCROLL] = {TEXT("set_scroll"), ui_scroll_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_THEME] = {TEXT("theme"), ui_theme_parameters, 1, 8, TYPE_VOID},
     [NATIVE_UI_PAINT] = {TEXT("paint"), ui_paint_parameters, 1, 3, TYPE_VOID},
-    [NATIVE_UI_SKIN] = {TEXT("skin"), ui_skin_parameters, 2, 6, TYPE_VOID},
+    [NATIVE_UI_SKIN] = {TEXT("skin"), ui_skin_parameters, 1, 7, TYPE_VOID},
     [NATIVE_UI_TYPOGRAPHY] = {TEXT("typography"), ui_typography_parameters, 1, 6, TYPE_VOID},
     [NATIVE_UI_VALUE] = {TEXT("value"), ui_node_parameters, 1, 1, TYPE_ANY},
     [NATIVE_UI_SET_VALUE] = {TEXT("set_value"), ui_value_parameters, 2, 2, TYPE_VOID},
@@ -1930,6 +1953,11 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_FOCUS] = {TEXT("focus"), ui_focus_parameters, 0, 1, TYPE_VOID},
     [NATIVE_UI_FOCUSED] = {TEXT("focused"), NULL, 0, 0, TYPE_ANY},
     [NATIVE_UI_ACTIVATE] = {TEXT("activate"), ui_node_parameters, 1, 1, TYPE_VOID},
+    [NATIVE_UI_THEME_CREATE] = {TEXT("theme_create"), NULL, 0, 0, TYPE_UI_THEME},
+    [NATIVE_UI_THEME_STYLE] = {TEXT("theme_style"), ui_theme_style_parameters, 2, 12, TYPE_VOID},
+    [NATIVE_UI_THEME_COLORS] = {TEXT("theme_colors"), ui_theme_colors_parameters, 2, 10, TYPE_VOID},
+    [NATIVE_UI_THEME_SKIN] = {TEXT("theme_skin"), ui_theme_skin_parameters, 2, 8, TYPE_VOID},
+    [NATIVE_UI_SET_THEME] = {TEXT("set_theme"), ui_set_theme_parameters, 2, 2, TYPE_VOID},
     [NATIVE_SCENE_ADD] = {TEXT("add"), scene_add_parameters, 1, 5, TYPE_SCENE},
     [NATIVE_SCENE_REPLACE] = {TEXT("replace"), scene_replace_parameters, 2, 6, TYPE_SCENE},
     [NATIVE_SCENE_REMOVE] = {TEXT("remove"), scene_handle_parameters, 1, 1, TYPE_BOOL},
@@ -2043,7 +2071,7 @@ static const NativeLibrary libraries[] = {
     {TEXT("tilemap"), NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_INSTANTIATE},
     {TEXT("pathfinding"), NATIVE_PATHFINDING_GRID, NATIVE_PATHFINDING_REACHABLE},
     {TEXT("particles"), NATIVE_PARTICLES_CREATE, NATIVE_PARTICLES_TRAIL},
-    {TEXT("ui"), NATIVE_UI_PANEL, NATIVE_UI_ACTIVATE},
+    {TEXT("ui"), NATIVE_UI_PANEL, NATIVE_UI_SET_THEME},
     {TEXT("scene"), NATIVE_SCENE_ADD, NATIVE_SCENE_TRANSITION},
     {TEXT("net"), NATIVE_NET_SERVER, NATIVE_NET_REJECTED},
     {TEXT("tcp"), NATIVE_TCP_LISTEN, NATIVE_TCP_SHUTDOWN},
@@ -2199,6 +2227,16 @@ const NativeEnum *native_enums(size_t *count)
     static const Text ui_alignments[UI_ALIGN_COUNT] = {
         [UI_START] = TEXT("START"), [UI_MIDDLE] = TEXT("CENTER"), [UI_END] = TEXT("END"), [UI_STRETCH] = TEXT("STRETCH"),
     };
+    static const Text ui_controls[UI_CONTROL_COUNT] = {
+        [UI_ALL] = TEXT("ALL"), [UI_PANEL] = TEXT("PANEL"), [UI_STACK] = TEXT("STACK"),
+        [UI_HBOX] = TEXT("HBOX"), [UI_VBOX] = TEXT("VBOX"), [UI_GRID] = TEXT("GRID"),
+        [UI_ANCHOR] = TEXT("ANCHOR"), [UI_CENTER] = TEXT("CENTER"), [UI_PADDING] = TEXT("PADDING"),
+        [UI_SCROLL] = TEXT("SCROLL"), [UI_LISTVIEW] = TEXT("LISTVIEW"), [UI_LABEL] = TEXT("LABEL"),
+        [UI_IMAGE] = TEXT("IMAGE"), [UI_BUTTON] = TEXT("BUTTON"), [UI_TEXTUREBUTTON] = TEXT("TEXTUREBUTTON"),
+        [UI_CHECKBOX] = TEXT("CHECKBOX"), [UI_SLIDER] = TEXT("SLIDER"), [UI_PROGRESSBAR] = TEXT("PROGRESSBAR"),
+        [UI_TEXTBOX] = TEXT("TEXTBOX"), [UI_TEXTAREA] = TEXT("TEXTAREA"), [UI_OPTIONBUTTON] = TEXT("OPTIONBUTTON"),
+        [UI_NINEPATCH] = TEXT("NINEPATCH"), [UI_CUSTOM] = TEXT("CUSTOM"),
+    };
     static const Text scene_transitions[SCENE_TRANSITION_COUNT] = {
         [SCENE_CROSSFADE] = TEXT("CROSSFADE"), [SCENE_FADE] = TEXT("FADE"), [SCENE_CIRCLE] = TEXT("CIRCLE"),
         [SCENE_WIPE] = TEXT("WIPE"), [SCENE_SLIDE] = TEXT("SLIDE"), [SCENE_PIXELATE] = TEXT("PIXELATE"),
@@ -2332,6 +2370,7 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_PARTICLES_CREATE, TEXT("primitive"), TYPE_PARTICLE_PRIMITIVE, particle_primitives, PARTICLE_PRIMITIVE_COUNT},
         {NATIVE_PARTICLES_CREATE, TEXT("collision_mode"), TYPE_PARTICLE_COLLISION_MODE, particle_collision_modes, PARTICLE_COLLISION_COUNT},
         {NATIVE_UI_PANEL, TEXT("align"), TYPE_UI_ALIGN, ui_alignments, UI_ALIGN_COUNT},
+        {NATIVE_UI_PANEL, TEXT("control"), TYPE_UI_CONTROL, ui_controls, UI_CONTROL_COUNT},
         {NATIVE_SCENE_ADD, TEXT("transition_type"), TYPE_SCENE_TRANSITION, scene_transitions, SCENE_TRANSITION_COUNT},
         {NATIVE_SCENE_ADD, TEXT("direction"), TYPE_SCENE_DIRECTION, scene_directions, SCENE_DIRECTION_COUNT},
         {NATIVE_HTTP_START, TEXT("method"), TYPE_HTTP_METHOD, http_methods, HTTP_METHOD_COUNT},

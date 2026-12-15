@@ -12,19 +12,19 @@ static bool finite_vector(Vec2 value, double limit)
     return fabs(value.x) <= limit && fabs(value.y) <= limit;
 }
 
-static bool valid_insets(UiInsets insets)
+bool ui_valid_insets(UiInsets insets)
 {
     return insets.left >= 0 && insets.left <= 1e6 && insets.top >= 0 && insets.top <= 1e6 &&
            insets.right >= 0 && insets.right <= 1e6 && insets.bottom >= 0 && insets.bottom <= 1e6;
 }
 
-static bool valid_style(UiStyle style)
+bool ui_valid_style(UiStyle style)
 {
     return (style.size.x == -1 || (style.size.x >= 0 && style.size.x <= 1e6)) &&
            (style.size.y == -1 || (style.size.y >= 0 && style.size.y <= 1e6)) &&
            style.minimum.x >= 0 && style.minimum.y >= 0 && finite_vector(style.minimum, 1e6) &&
            finite_vector(style.offset, 1e6) && style.anchor.x >= 0 && style.anchor.x <= 1 &&
-           style.anchor.y >= 0 && style.anchor.y <= 1 && valid_insets(style.padding) && valid_insets(style.margin) &&
+           style.anchor.y >= 0 && style.anchor.y <= 1 && ui_valid_insets(style.padding) && ui_valid_insets(style.margin) &&
            style.spacing >= 0 && style.spacing <= 1e6 &&
            (style.font_size == 0 || (style.font_size >= 1 && style.font_size <= 512)) &&
            style.columns > 0 && style.columns <= 256;
@@ -75,9 +75,9 @@ UiStyle ui_default_style(UiKind kind)
     return style;
 }
 
-const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, UiNode **result)
+const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, unsigned fields, UiNode **result)
 {
-    if (!valid_style(style) || name.length > 128 || text.length > 65536) {
+    if (!ui_valid_style(style) || name.length > 128 || text.length > 65536) {
         return "invalid UI style, name or text length";
     }
     UiNode *node = calloc(1, sizeof *node);
@@ -89,7 +89,8 @@ const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, UiNode *
         return "out of memory copying UI node text";
     }
     node->kind = kind;
-    node->style = style;
+    node->authored_style = node->style = style;
+    node->style_overrides = fields;
     node->range.maximum = 1;
     node->tint = UINT32_MAX;
     node->caret = text.length;
@@ -108,7 +109,10 @@ void ui_destroy(UiNode *node)
     ui_detach(node);
     for (size_t i = 0; i < node->child_count; ++i) {
         node->children[i]->parent = NULL;
+        ui_refresh_theme_tree(node->children[i]);
     }
+    ui_unlink_theme(node);
+    ui_theme_release(node->theme_resource);
     text_layout_destroy(&node->glyphs);
     text_layout_destroy(&node->composition_glyphs);
     font_destroy(node->font);
@@ -116,9 +120,7 @@ void ui_destroy(UiNode *node)
     font_destroy(node->locale_font);
     localization_destroy_binding(node->localization);
 #endif
-    for (size_t i = 0; i < UI_SKIN_COUNT; ++i) {
-        image_destroy(node->skin[i]);
-    }
+    ui_destroy_skin(&node->skin);
     for (size_t i = 0; i < node->choice_count; ++i) {
         free((char *)node->choices[i].data);
     }
@@ -270,6 +272,16 @@ void ui_dirty(UiNode *node, bool measure)
     }
 }
 
+static bool inherits_theme(const UiNode *parent)
+{
+    for (; parent; parent = parent->parent) {
+        if (parent->theme_resource) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void ui_detach(UiNode *child)
 {
     UiNode *parent = child->parent;
@@ -285,7 +297,11 @@ void ui_detach(UiNode *child)
     child->parent = NULL;
     parent->paint_dirty = true;
     ui_dirty(parent, true);
-    ui_dirty(child, true);
+    if (inherits_theme(parent)) {
+        ui_refresh_theme_tree(child);
+    } else {
+        ui_dirty(child, true);
+    }
 }
 
 void ui_attach(UiNode *parent, UiNode *child)
@@ -296,6 +312,9 @@ void ui_attach(UiNode *parent, UiNode *child)
         parent->children[parent->child_count++] = child;
         parent->paint_dirty = true;
         ui_dirty(parent, true);
+        if (inherits_theme(parent)) {
+            ui_refresh_theme_tree(child);
+        }
     }
 }
 
@@ -418,6 +437,11 @@ UiStyle ui_style(const UiNode *node)
     return node->style;
 }
 
+UiStyle ui_authored_style(const UiNode *node)
+{
+    return node->authored_style;
+}
+
 static bool same_size(Vec2 a, Vec2 b)
 {
     return a.x == b.x && a.y == b.y;
@@ -428,19 +452,24 @@ static bool same_insets(UiInsets a, UiInsets b)
     return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
 }
 
-const char *ui_set_style(UiNode *node, UiStyle style)
+const char *ui_set_style(UiNode *node, UiStyle style, unsigned fields)
 {
-    if (!valid_style(style)) {
+    if (!ui_valid_style(style)) {
         return "UI style received a value outside the supported range";
     }
     UiStyle previous = node->style;
-    bool measure = !same_size(previous.size, style.size) || !same_size(previous.minimum, style.minimum) ||
+    bool inherited_size_changed = node->authored_style.font_size != style.font_size;
+    node->authored_style = style;
+    node->style_overrides |= fields;
+    ui_refresh_appearance(node);
+    style = node->style;
+    bool measure = inherited_size_changed ||
+                   !same_size(previous.size, style.size) || !same_size(previous.minimum, style.minimum) ||
                    !same_insets(previous.padding, style.padding) || !same_insets(previous.margin, style.margin) ||
                    previous.spacing != style.spacing || previous.columns != style.columns ||
                    previous.visible != style.visible || previous.font_size != style.font_size;
     bool arrange = !same_size(previous.offset, style.offset) || !same_size(previous.anchor, style.anchor) ||
                    previous.horizontal != style.horizontal || previous.vertical != style.vertical;
-    node->style = style;
     if (previous.layer != style.layer && node->parent) {
         node->parent->paint_dirty = true;
     }
@@ -506,12 +535,7 @@ bool ui_paint_order(UiNode *node)
 
 void ui_set_theme(UiNode *node, const UiTheme *theme)
 {
-    for (unsigned i = 0; i < UI_COLOR_COUNT; ++i) {
-        if (theme->defined & (1u << i)) {
-            node->theme.colors[i] = theme->colors[i];
-        }
-    }
-    node->theme.defined |= theme->defined;
+    ui_merge_colors(&node->theme, theme, theme->defined);
 }
 
 void ui_set_paint(UiNode *node, const uint32_t *tint, const uint32_t *background)
@@ -521,42 +545,26 @@ void ui_set_paint(UiNode *node, const uint32_t *tint, const uint32_t *background
     }
     if (background) {
         node->background = *background;
+        if (!node->has_background && !node->skin.defined && node->themed_skin) {
+            ui_dirty(node, true);
+        }
         node->has_background = true;
     }
 }
 
 const char *ui_set_skin(UiNode *node, const UiSkinSpec *skin)
 {
-    Image *replacement[UI_SKIN_COUNT] = {0};
-    UiInsets b = skin->borders;
-    if (!valid_insets(b)) {
-        return "invalid UI skin borders";
+    const char *failure = ui_replace_skin(&node->skin, skin);
+    if (!failure) {
+        ui_dirty(node, true);
     }
-    for (size_t i = 0; i < UI_SKIN_COUNT; ++i) {
-        if (skin->images[i]) {
-            ImageView view = image_view(skin->images[i]);
-            const char *failure = b.left + b.right > view.width || b.top + b.bottom > view.height ?
-                "UI skin borders exceed the image dimensions" : image_clone(skin->images[i], &replacement[i]);
-            if (failure) {
-                for (size_t j = 0; j < i; ++j) {
-                    image_destroy(replacement[j]);
-                }
-                return failure;
-            }
-        }
-    }
-    for (size_t i = 0; i < UI_SKIN_COUNT; ++i) {
-        image_destroy(node->skin[i]);
-        node->skin[i] = replacement[i];
-    }
-    node->borders = b;
-    ui_dirty(node, true);
-    return NULL;
+    return failure;
 }
 
-void ui_set_text_layout(UiNode *node, TextLayoutOptions options)
+void ui_set_text_layout(UiNode *node, TextLayoutOptions options, bool align)
 {
     node->text_style = options;
+    node->has_text_alignment |= align;
     ui_dirty(node, true);
 }
 

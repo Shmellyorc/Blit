@@ -164,6 +164,8 @@ HeapStatus heap_make_sound(Heap *heap, Sound *sound, uint64_t frame, AllocationS
 HeapStatus heap_get_sound(Heap *heap, Value value, Sound **result);
 HeapStatus heap_make_animation(Heap *heap, AnimationDef *definition, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_animation(Heap *heap, Value value, AnimationDef **result);
+HeapStatus heap_make_ui_theme(Heap *heap, UiThemeResource *theme, uint64_t frame, AllocationSite site, Value *result);
+HeapStatus heap_get_ui_theme(Heap *heap, Value value, UiThemeResource **result);
 HeapStatus heap_make_animator(Heap *heap, Animator *player, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_animator(Heap *heap, Value value, Animator **result);
 HeapStatus heap_animator_signal(Heap *heap, Value value, AnimationSignal kind, const SignalInfo *definition,

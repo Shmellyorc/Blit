@@ -8,6 +8,12 @@ typedef struct {
     size_t index;
 } UiPaintChild;
 
+typedef struct {
+    Image *images[UI_SKIN_COUNT];
+    UiInsets borders;
+    bool defined;
+} UiSkin;
+
 struct UiNode {
     UiNode *parent;
     UiNode **children;
@@ -33,10 +39,18 @@ struct UiNode {
     size_t columns_capacity;
     size_t rows_capacity;
     size_t visible_children;
+    UiStyle authored_style;
     UiStyle style;
+    unsigned style_overrides;
     UiTheme theme;
-    Image *skin[UI_SKIN_COUNT];
-    UiInsets borders;
+    UiTheme themed_colors;
+    UiThemeResource *theme_resource;
+    UiNode *theme_previous;
+    UiNode *theme_next;
+    const Font *themed_font;
+    const UiSkin *themed_skin;
+    UiSkin skin;
+    TextAlign themed_alignment;
     TextLayoutOptions text_style;
     UiRange range;
     Text *choices;
@@ -57,9 +71,21 @@ struct UiNode {
     bool arrange_dirty;
     bool paint_dirty;
     bool has_background;
+    bool has_themed_alignment;
+    bool has_text_alignment;
 };
 
+bool ui_valid_style(UiStyle style);
+bool ui_valid_insets(UiInsets insets);
 void ui_dirty(UiNode *node, bool measure);
+void ui_refresh_appearance(UiNode *node);
+void ui_refresh_theme_tree(UiNode *node);
+void ui_unlink_theme(UiNode *node);
+void ui_merge_colors(UiTheme *target, const UiTheme *source, unsigned fields);
+void ui_destroy_skin(UiSkin *skin);
+const char *ui_replace_skin(UiSkin *skin, const UiSkinSpec *spec);
+const UiSkin *ui_effective_skin(const UiNode *node);
+TextAlign ui_text_alignment(const UiNode *node);
 bool ui_paint_order(UiNode *node);
 Rect ui_content_bounds(const UiNode *node);
 Vec2 ui_text_origin(const UiNode *node);

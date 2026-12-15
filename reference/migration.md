@@ -130,12 +130,17 @@ to emit over a circle and `particles.style(emitter, particles.primitive.CIRCLE)`
 to draw circles. Pass a `particles.collision_mode` member when overriding
 the default collision behavior.
 
-## UI alignment
+## UI alignment and themes
 
 Pass `ui.align` members for horizontal and vertical layout. For example,
 `ui.style(panel, horizontal = ui.align.STRETCH, vertical = ui.align.CENTER)`
 stretches the panel horizontally and centers it vertically. Caption alignment
 in `ui.typography` uses `font.align`.
+
+Use `ui.theme_create()` and `ui.set_theme(root, theme)` to share appearance
+settings across a UI tree. Existing `ui.theme(node, ...)` calls still set a
+subtree palette and can override shared theme colors. Buttons center captions
+by default. An explicit `font.align.LEFT` now left-aligns button captions.
 
 ## Scene transition options
 

@@ -6,6 +6,7 @@
 #include "value.h"
 
 typedef struct UiNode UiNode;
+typedef struct UiThemeResource UiThemeResource;
 #ifdef BLIT_ENABLE_LOCALE
 typedef struct LocaleBinding LocaleBinding;
 
@@ -26,7 +27,7 @@ void ui_discard_locale(UiLocaleUpdate *update);
 typedef enum {
     UI_PANEL, UI_STACK, UI_HBOX, UI_VBOX, UI_GRID, UI_ANCHOR, UI_CENTER, UI_PADDING, UI_SCROLL, UI_LISTVIEW,
     UI_LABEL, UI_IMAGE, UI_BUTTON, UI_TEXTUREBUTTON, UI_CHECKBOX, UI_SLIDER, UI_PROGRESSBAR,
-    UI_TEXTBOX, UI_TEXTAREA, UI_OPTIONBUTTON, UI_NINEPATCH, UI_CUSTOM,
+    UI_TEXTBOX, UI_TEXTAREA, UI_OPTIONBUTTON, UI_NINEPATCH, UI_CUSTOM, UI_ALL, UI_CONTROL_COUNT,
 } UiKind;
 
 typedef enum { UI_START, UI_MIDDLE, UI_END, UI_STRETCH } UiAlign;
@@ -57,11 +58,17 @@ typedef struct {
     bool clip;
 } UiStyle;
 
+enum {
+    UI_STYLE_SIZE = 1u << 0, UI_STYLE_MINIMUM = 1u << 1, UI_STYLE_PADDING = 1u << 2,
+    UI_STYLE_MARGIN = 1u << 3, UI_STYLE_SPACING = 1u << 4, UI_STYLE_HORIZONTAL = 1u << 5,
+    UI_STYLE_VERTICAL = 1u << 6, UI_STYLE_FONT_SIZE = 1u << 7,
+};
+
 enum { UI_CHILD_LIMIT = 4096, UI_DEPTH_LIMIT = 64 };
 
 typedef enum {
     UI_TEXT_COLOR, UI_SURFACE_COLOR, UI_HOVER_COLOR, UI_PRESSED_COLOR,
-    UI_DISABLED_COLOR, UI_ACCENT_COLOR, UI_FOCUS_COLOR, UI_COLOR_COUNT,
+    UI_DISABLED_COLOR, UI_ACCENT_COLOR, UI_FOCUS_COLOR, UI_BACKGROUND_COLOR, UI_COLOR_COUNT,
 } UiThemeColor;
 
 typedef struct {
@@ -69,13 +76,22 @@ typedef struct {
     unsigned defined;
 } UiTheme;
 
-typedef enum { UI_NORMAL, UI_HOVERED, UI_PRESSED, UI_DISABLED, UI_SKIN_COUNT } UiSkinState;
+typedef enum { UI_NORMAL, UI_HOVERED, UI_PRESSED, UI_DISABLED, UI_FOCUSED, UI_SKIN_COUNT } UiSkinState;
 typedef enum { UI_EVENT_PRESSED, UI_EVENT_CHANGED, UI_EVENT_SUBMITTED, UI_EVENT_FOCUSED, UI_EVENT_BLURRED, UI_EVENT_COUNT } UiEvent;
 
 typedef struct {
     const Image *images[UI_SKIN_COUNT];
     UiInsets borders;
 } UiSkinSpec;
+
+typedef struct {
+    UiStyle style;
+    unsigned fields;
+    const Font *font;
+    TextAlign alignment;
+    bool set_font;
+    bool set_alignment;
+} UiThemeStyle;
 
 typedef struct {
     double minimum;
@@ -85,7 +101,7 @@ typedef struct {
 } UiRange;
 
 UiStyle ui_default_style(UiKind kind);
-const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, UiNode **result);
+const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, unsigned fields, UiNode **result);
 void ui_destroy(UiNode *node);
 void ui_set_handle(UiNode *node, ObjectHandle handle);
 ObjectHandle ui_handle(const UiNode *node);
@@ -111,16 +127,24 @@ Text ui_text(const UiNode *node);
 const char *ui_set_text(UiNode *node, Text text);
 const char *ui_set_font(UiNode *node, const Font *font);
 UiStyle ui_style(const UiNode *node);
-const char *ui_set_style(UiNode *node, UiStyle style);
+UiStyle ui_authored_style(const UiNode *node);
+const char *ui_set_style(UiNode *node, UiStyle style, unsigned fields);
 Rect ui_bounds(const UiNode *node);
 Vec2 ui_local_position(const UiNode *node);
 Vec2 ui_scroll(const UiNode *node);
 const char *ui_set_scroll(UiNode *node, Vec2 scroll);
 const char *ui_layout(UiNode *root, const Font *font, Vec2 position, Vec2 size);
 void ui_set_theme(UiNode *node, const UiTheme *theme);
+UiThemeResource *ui_theme_create(void);
+void ui_theme_retain(UiThemeResource *theme);
+void ui_theme_release(UiThemeResource *theme);
+void ui_set_theme_resource(UiNode *node, UiThemeResource *theme);
+const char *ui_theme_set_style(UiThemeResource *theme, UiKind kind, const UiThemeStyle *style);
+void ui_theme_set_colors(UiThemeResource *theme, UiKind kind, const UiTheme *colors);
+const char *ui_theme_set_skin(UiThemeResource *theme, UiKind kind, const UiSkinSpec *skin);
 void ui_set_paint(UiNode *node, const uint32_t *tint, const uint32_t *background);
 const char *ui_set_skin(UiNode *node, const UiSkinSpec *skin);
-void ui_set_text_layout(UiNode *node, TextLayoutOptions options);
+void ui_set_text_layout(UiNode *node, TextLayoutOptions options, bool align);
 TextLayoutOptions ui_text_style(const UiNode *node);
 const char *ui_set_range(UiNode *node, UiRange range);
 UiRange ui_range(const UiNode *node);

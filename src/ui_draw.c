@@ -38,7 +38,10 @@ static UiSkinState skin_state(const UiDraw *draw, const UiNode *node, bool enabl
     if (object_handle_equal(node->handle, draw->pressed)) {
         return UI_PRESSED;
     }
-    return object_handle_equal(node->handle, draw->hovered) ? UI_HOVERED : UI_NORMAL;
+    if (object_handle_equal(node->handle, draw->hovered)) {
+        return UI_HOVERED;
+    }
+    return object_handle_equal(node->handle, draw->focused) ? UI_FOCUSED : UI_NORMAL;
 }
 
 static const char *fill(Graphics *graphics, Rect rect, uint32_t color)
@@ -46,11 +49,10 @@ static const char *fill(Graphics *graphics, Rect rect, uint32_t color)
     return drawable(rect) && (color & 255u) ? draw_rect(graphics, rect, true, 1, color) : NULL;
 }
 
-static const char *skin_image(Graphics *graphics, const UiNode *node, Image *image, uint32_t tint)
+static const char *skin_image(Graphics *graphics, Rect box, Image *image, UiInsets b, uint32_t tint)
 {
-    UiInsets b = node->borders;
     if (b.left + b.top + b.right + b.bottom > 0) {
-        TextureDraw options = {.mode = TEXTURE_NINEPATCH, .bounds = node->bounds, .tint = tint};
+        TextureDraw options = {.mode = TEXTURE_NINEPATCH, .bounds = box, .tint = tint};
         options.parameters[0][0] = (float)b.left;
         options.parameters[0][1] = (float)b.top;
         options.parameters[0][2] = (float)b.right;
@@ -58,29 +60,35 @@ static const char *skin_image(Graphics *graphics, const UiNode *node, Image *ima
         return graphics_draw_texture(graphics, (TextureSource){.image = image}, (TextureSource){0}, &options);
     }
     ImageView size = image_view(image);
-    Rect box = node->bounds;
     SpriteDraw options = {.position = {box.x, box.y}, .scale = {box.width / size.width, box.height / size.height},
                           .tint = tint};
     return graphics_blit_image(graphics, image, &options);
 }
 
 static const char *draw_background(const UiDraw *draw, const UiNode *node, const UiTheme *theme,
-                                   uint32_t tint, UiSkinState state)
+                                   uint32_t tint, UiSkinState state, Image *image, UiInsets borders)
 {
     uint32_t color = node->background;
-    Image *image = node->skin[state] ? node->skin[state] : node->skin[UI_NORMAL];
     if (image) {
-        return skin_image(draw->graphics, node, image, tint);
+        return skin_image(draw->graphics, node->bounds, image, borders, tint);
     }
-    if (!node->has_background && (node->kind == UI_BUTTON || node->kind == UI_TEXTUREBUTTON ||
-        node->kind == UI_CHECKBOX || node->kind == UI_TEXTBOX || node->kind == UI_TEXTAREA || node->kind == UI_OPTIONBUTTON)) {
-        static const UiThemeColor select[] = {UI_SURFACE_COLOR, UI_HOVER_COLOR, UI_PRESSED_COLOR, UI_DISABLED_COLOR};
-        color = theme->colors[select[state]];
+    if (!node->has_background) {
+        if (theme->defined & (1u << UI_BACKGROUND_COLOR)) {
+            color = theme->colors[UI_BACKGROUND_COLOR];
+        } else if (node->kind == UI_BUTTON || node->kind == UI_TEXTUREBUTTON ||
+                   node->kind == UI_CHECKBOX || node->kind == UI_TEXTBOX ||
+                   node->kind == UI_TEXTAREA || node->kind == UI_OPTIONBUTTON) {
+            static const UiThemeColor select[UI_SKIN_COUNT] = {
+                [UI_NORMAL] = UI_SURFACE_COLOR, [UI_HOVERED] = UI_HOVER_COLOR, [UI_PRESSED] = UI_PRESSED_COLOR,
+                [UI_DISABLED] = UI_DISABLED_COLOR, [UI_FOCUSED] = UI_SURFACE_COLOR,
+            };
+            color = theme->colors[select[state]];
+        }
     }
     return fill(draw->graphics, node->bounds, color_multiply(tint, color));
 }
 
-static const char *draw_range(const UiDraw *draw, const UiNode *node, const UiTheme *theme, uint32_t tint)
+static const char *draw_range(const UiDraw *draw, const UiNode *node, const UiTheme *theme, uint32_t tint, bool skinned)
 {
     Rect area = ui_content_bounds(node);
     if (!drawable(area)) {
@@ -90,7 +98,7 @@ static const char *draw_range(const UiDraw *draw, const UiNode *node, const UiTh
     uint32_t accent = color_multiply(tint, theme->colors[UI_ACCENT_COLOR]);
     double height = node->kind == UI_SLIDER ? fmin(area.height, 5) : area.height;
     Rect track = {area.x, area.y + (area.height - height) * 0.5, area.width, height};
-    const char *failure = fill(draw->graphics, track, color_multiply(tint, theme->colors[UI_SURFACE_COLOR]));
+    const char *failure = skinned ? NULL : fill(draw->graphics, track, color_multiply(tint, theme->colors[UI_SURFACE_COLOR]));
     if (!failure) {
         track.width *= ratio;
         failure = fill(draw->graphics, track, accent);
@@ -150,7 +158,7 @@ static const char *draw_edit_marker(const UiDraw *draw, const UiNode *node, Vec2
     return failure;
 }
 
-static const char *draw_control(const UiDraw *draw, const UiNode *node, const UiTheme *theme, uint32_t tint)
+static const char *draw_control(const UiDraw *draw, const UiNode *node, const UiTheme *theme, uint32_t tint, bool skinned)
 {
     Rect box = node->bounds;
     uint32_t text = color_multiply(tint, theme->colors[UI_TEXT_COLOR]);
@@ -160,7 +168,7 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
         Rect mark = {box.x + 7, box.y + (box.height - 12) * 0.5, 12, 12};
         failure = draw_rect(draw->graphics, mark, ui_checked(node), 1, accent);
     } else if (node->kind == UI_SLIDER || node->kind == UI_PROGRESSBAR) {
-        failure = draw_range(draw, node, theme, tint);
+        failure = draw_range(draw, node, theme, tint, skinned);
     } else if (node->kind == UI_OPTIONBUTTON) {
         double mid = box.y + box.height * 0.5;
         double right = box.x + box.width;
@@ -183,33 +191,39 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
     return failure;
 }
 
-static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme theme, uint32_t tint, Rect clip, bool enabled)
+static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides, uint32_t tint, Rect clip, bool enabled)
 {
     if (!node->style.visible || !drawable(clip)) {
         return NULL;
     }
     tint = color_multiply(tint, node->tint);
     enabled &= node->style.enabled;
-    for (unsigned i = 0; i < UI_COLOR_COUNT; ++i) {
-        if (node->theme.defined & (1u << i)) {
-            theme.colors[i] = node->theme.colors[i];
-        }
+    ui_merge_colors(&overrides, &node->theme, node->theme.defined);
+    UiTheme theme = default_theme;
+    ui_merge_colors(&theme, &node->themed_colors, node->themed_colors.defined);
+    ui_merge_colors(&theme, &overrides, overrides.defined);
+    UiSkinState state = skin_state(draw, node, enabled);
+    const UiSkin *skin = ui_effective_skin(node);
+    Image *image = NULL;
+    if (skin) {
+        image = skin->images[state] ? skin->images[state] : skin->images[UI_NORMAL];
     }
     bool own_visible = drawable(ui_intersection(node->bounds, clip));
-    const char *failure = own_visible ? draw_background(draw, node, &theme, tint, skin_state(draw, node, enabled)) : NULL;
+    const char *failure = own_visible ?
+        draw_background(draw, node, &theme, tint, state, image, skin ? skin->borders : (UiInsets){0}) : NULL;
     Rect content_clip = node->style.clip ? ui_intersection(ui_content_bounds(node), clip) : clip;
     if (!failure && node->style.clip) {
         failure = graphics_set_scissor(draw->graphics, &content_clip);
     }
     if (!failure && own_visible && drawable(content_clip)) {
-        failure = draw_control(draw, node, &theme, tint);
+        failure = draw_control(draw, node, &theme, tint, image != NULL);
     }
     if (!failure && drawable(content_clip)) {
         if (!ui_paint_order(node)) {
             failure = "out of memory ordering UI layers";
         }
         for (size_t i = 0; i < node->child_count && !failure; ++i) {
-            failure = draw_node(draw, node->paint[i].node, theme, tint, content_clip, enabled);
+            failure = draw_node(draw, node->paint[i].node, overrides, tint, content_clip, enabled);
         }
     }
     if (node->style.clip) {
@@ -232,7 +246,7 @@ const char *ui_draw(UiNode *root, Graphics *graphics, ObjectHandle focused, Obje
     bool clipped = graphics_scissor(graphics, &previous);
     Rect clip = clipped ? previous : (Rect){0, 0, size.x, size.y};
     UiDraw draw = {graphics, focused, hovered, pressed};
-    const char *failure = draw_node(&draw, root, default_theme, UINT32_MAX, clip, true);
+    const char *failure = draw_node(&draw, root, (UiTheme){0}, UINT32_MAX, clip, true);
     const char *restored = graphics_set_scissor(graphics, clipped ? &previous : NULL);
     return failure ? failure : restored;
 }

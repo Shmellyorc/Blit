@@ -284,7 +284,7 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/tile_import.c src/tile_import_tiled.c src/tile_import_ldtk.c src/tile_entities.c src/tile_collision.c src/tile_navigation.c
     src/tile_world.c src/pathfinding.c
     src/particles.c src/particles_shape.c src/particles_motion.c src/polygon.c
-    src/ui.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/text_draw.c src/network.c src/socket_transport.c
+    src/ui.c src/ui_theme.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/text_draw.c src/network.c src/socket_transport.c
     src/web_transport.c src/profiler.c src/program_image.c src/game_package.c
     src/publish_manifest.c src/semver.c src/xpack.c
     src/vm.c "${BLIT_EMBEDDED_FONT}")
@@ -540,7 +540,7 @@ if(BUILD_TESTING)
             window_headless window_bad_mode lifecycle_headless lifecycle_exit lifecycle_failure lifecycle_invalid switch defaults factories value_display
             image image_stale image_bad_data camera camera_bad_size font font_bad_sheet palette physics physics_queries
             physics_joints physics_contacts physics_one_way physics_character input_headless input_bindings animation tween tilemap tile_import tile_entities tile_factories tile_collision tile_navigation tile_world tile_rooms tilemap_edit pathfinding particles
-            ui_layout ui_signals scene_layers scene_mutation scene_tasks net_roundtrip socket_transport
+            ui_layout ui_themes ui_signals scene_layers scene_mutation scene_tasks net_roundtrip socket_transport
             test_registration
             convert iteration imports root check empty syntax type
             undeclared const assertion dynamic_type early_global range overflow divide_zero

@@ -74,6 +74,7 @@ struct ManagedObject {
         PhysicsJoint *physics_joint;
         Sound *sound;
         AnimationDef *animation;
+        UiThemeResource *ui_theme;
         Animator *animator;
         Tween *tween;
         Tilemap *tilemap;
@@ -428,6 +429,8 @@ static void retire_object(Heap *heap, uint32_t index)
         path_grid_destroy(object->path_grid);
     } else if (object->kind == VALUE_PARTICLE_EMITTER) {
         particles_destroy(object->particles);
+    } else if (object->kind == VALUE_UI_THEME) {
+        ui_theme_release(object->ui_theme);
     } else if (object->kind == VALUE_UI_NODE) {
         ui_destroy(object->ui);
     } else if (object->kind == VALUE_NET_HOST) {
@@ -859,6 +862,24 @@ HeapStatus heap_get_sound(Heap *heap, Value value, Sound **result)
     }
     if (status == HEAP_OK) {
         *result = object->sound;
+    }
+    return status;
+}
+
+HeapStatus heap_make_ui_theme(Heap *heap, UiThemeResource *theme, uint64_t frame, AllocationSite site, Value *result)
+{
+    return create_object(heap, (ManagedObject){.kind = VALUE_UI_THEME, .ui_theme = theme}, frame, site, result);
+}
+
+HeapStatus heap_get_ui_theme(Heap *heap, Value value, UiThemeResource **result)
+{
+    ManagedObject *object;
+    HeapStatus status = resolve_managed(heap, value, &object);
+    if (status == HEAP_OK) {
+        if (object->kind != VALUE_UI_THEME) {
+            return HEAP_ELEMENT_TYPE;
+        }
+        *result = object->ui_theme;
     }
     return status;
 }
@@ -2561,6 +2582,15 @@ static HeapStatus clone_storage(Heap *heap, ObjectHandle handle, uint64_t frame,
     }
     if (source->kind == VALUE_UI_NODE) {
         return HEAP_UNCOPYABLE_UI;
+    }
+    if (source->kind == VALUE_UI_THEME) {
+        UiThemeResource *theme = source->ui_theme;
+        ui_theme_retain(theme);
+        HeapStatus status = heap_make_ui_theme(heap, theme, frame, site, result);
+        if (status != HEAP_OK) {
+            ui_theme_release(theme);
+        }
+        return status;
     }
     if (source->kind == VALUE_ANIMATION) {
         AnimationDef *definition = source->animation;

@@ -1389,7 +1389,7 @@ Omit children for an empty node. Supply columns to grids and anchor to anchor co
 
 | Function | Behavior |
 | --- | --- |
-| `ui.label(text, size, name = "", font) -> ui_node` | Creates a shaped text label. Omit font and size to inherit both from an ancestor. The root uses the default font and a size of 16 pixels. |
+| `ui.label(text, size, name = "", font) -> ui_node` | Creates a shaped text label. Omit font and size to use the applicable theme or inherit from an ancestor. The default font is 16 pixels. |
 | `ui.add(parent, child)`, `ui.reparent(parent, child)`, `ui.detach(parent, child)` | Attach an owned child, move a child within or between UI trees, or return ownership of an immediate child. Detach a child from an ordinary array or dictionary before attaching it to a UI node. |
 | `ui.find(node, name)`, `ui.parent(node)`, `ui.child(node, index)` | Return borrowed nodes or nil. Find searches the subtree in insertion order, including the starting node. Child indices are zero-based. |
 | `ui.child_count(node)`, `ui.name(node)`, `ui.text(node)` | Read child count, name or text. |
@@ -1409,7 +1409,7 @@ to release its subtree. Deep copies of UI owners are unsupported.
 | Function | Behavior |
 | --- | --- |
 | `ui.image(image, name = "")`, `ui.ninepatch(image, borders, name = "")` | Retain an image for display. Ninepatch borders use the same inset notation as padding and keep the corners at their original pixel size. |
-| `ui.button(text, name = "")`, `ui.texturebutton(image, name = "", hover, pressed, disabled, borders)` | Create caption or image buttons. Missing texture states use the normal image. |
+| `ui.button(text, name = "")`, `ui.texturebutton(image, name = "", hover, pressed, disabled, borders, focused)` | Create caption or image buttons. Omit the texture button image to use a theme skin. Missing states use the normal image. |
 | `ui.checkbox(text, checked = false, name = "")` | Creates a checkbox with a boolean value. |
 | `ui.slider(minimum, maximum, value = minimum, increment = 0, name = "")`, `ui.progressbar(minimum, maximum, value = minimum, increment = 0, name = "")` | Create controls with a numeric value. A positive increment snaps the value. |
 | `ui.textbox(text = "", name = "")`, `ui.textarea(text = "", name = "")` | Create single-line or multiline text controls. |
@@ -1418,13 +1418,57 @@ to release its subtree. Deep copies of UI owners are unsupported.
 | `ui.value(node)`, `ui.set_value(node, value)` | Read or replace a checkbox, slider, progressbar, text input or option value. |
 | `ui.theme(node, text, surface, hover, pressed, disabled, accent, focus)` | Changes supplied palette colors for a subtree. Descendants inherit those styles and can override them. |
 | `ui.paint(node, tint, background)` | Changes the supplied tint or a single node's background. Tints multiply through the tree. |
-| `ui.skin(node, normal, hover, pressed, disabled, borders)` | Retains replacement skin images for any node. Pass nil as the normal image to clear an existing skin. Borders are optional. |
+| `ui.skin(node, normal, hover, pressed, disabled, borders, focused)` | Retains replacement skin images for any node. Omit all images to clear the local skin. Borders are optional. |
 | `ui.typography(node, align : font.align, wrap, spacing, line_spacing, direction : font.direction)` | Changes supplied shaping and arrangement options for a caption. |
 | `ui.draw(root, position = vec2(0, 0), size)` | Lays out and paints a retained tree in logical pixels on the active window or canvas. Omitted dimensions use the root's fixed sizes or the target dimensions. Children paint in ascending layer order with insertion order breaking ties. Scroll, list, and clipped containers restrict rendering to their content bounds. |
 
 Images, skin states and custom fonts retain their source data independently
 of the source owners. UI drawing uses screen space and restores the draw
 camera. Layout and typography queries can be exercised before opening a GPU.
+
+### Reusable themes
+
+| Function | Behavior |
+| --- | --- |
+| `ui.theme_create() -> ui_theme` | Creates a theme that can be shared by several UI trees. |
+| `ui.theme_style(theme, control, size, minimum, padding, margin, spacing, horizontal, vertical, font, font_size, text_align)` | Sets supplied layout and typography defaults. Use `ui.align` for placement, `font.align` for text, and nil to clear the rule's font. |
+| `ui.theme_colors(theme, control, text, surface, hover, pressed, disabled, accent, focus, background)` | Sets supplied palette colors. Surface and interaction colors apply to built-in controls. Accent colors apply to indicators and focus colors apply to the focus outline. Use background for a flat fill on any node. |
+| `ui.theme_skin(theme, control, normal, hover, pressed, disabled, borders, focused)` | Replaces the rule's complete skin. Missing states use normal. Omit all images to clear the rule's skin. Optional borders apply ninepatch to every supplied image and must fit each one. |
+| `ui.set_theme(node, theme)` | Applies the theme to a subtree, including the node itself. Pass nil to remove the attachment and use the remaining ancestor themes. |
+
+Select `ui.control.ALL` for common defaults or one of `PANEL`, `STACK`,
+`HBOX`, `VBOX`, `GRID`, `ANCHOR`, `CENTER`, `PADDING`, `SCROLL`,
+`LISTVIEW`, `LABEL`, `IMAGE`, `BUTTON`, `TEXTUREBUTTON`, `CHECKBOX`,
+`SLIDER`, `PROGRESSBAR`, `TEXTBOX`, `TEXTAREA`, `OPTIONBUTTON`,
+`NINEPATCH`, or `CUSTOM` for individual control kinds.
+
+```blit
+import font
+import ui
+
+theme := ui.theme_create()
+ui.theme_style(theme, ui.control.ALL, font_size = 18)
+ui.theme_style(theme, ui.control.BUTTON, padding = vec2(12, 8), text_align = font.align.CENTER)
+ui.theme_colors(theme, ui.control.BUTTON, surface = #304561, hover = #456481, text = #f0f4fa)
+root := ui.vbox([ui.button("Continue"), ui.button("Options")], spacing = 6)
+ui.set_theme(root, theme)
+free(theme)
+```
+
+Each setting resolves from the nearest attached theme, using its
+control-specific rule before its `ALL` rule. Missing settings fall back
+through ancestor themes. An explicit constructor argument, `ui.style`,
+`ui.set_font`, or `ui.typography` overrides the corresponding theme setting
+on the node. The inherited palette from `ui.theme(node, ...)` can override
+theme colors. A local skin takes precedence over a local painted background,
+which in turn takes precedence over the theme skin. Skin selection checks
+disabled, pressed, hover, focused, and normal in that order. A skin can supply
+the track background for sliders and progress bars. Locale font and direction
+settings keep their priority on localized controls.
+
+Nodes retain attached themes. Themes retain images and fonts independently of
+their source handles. Edits to a theme update every attached subtree. Deep
+copies of collections retain the same theme resource through a separate handle.
 
 ### UI interaction
 
