@@ -78,12 +78,17 @@ static int probe_device(void)
     return 0;
 }
 
-static bool send_touch_events(void *context, Vm *vm, bool idle)
+typedef struct {
+    bool fixed;
+    bool sent;
+} InputEventFixture;
+
+static bool send_input_events(void *context, Vm *vm, bool idle)
 {
     (void)vm;
     (void)idle;
-    bool *sent = context;
-    if (*sent || !SDL_WasInit(SDL_INIT_VIDEO)) {
+    InputEventFixture *fixture = context;
+    if (fixture->sent || !SDL_WasInit(SDL_INIT_VIDEO)) {
         return true;
     }
     int count;
@@ -96,6 +101,15 @@ static bool send_touch_events(void *context, Vm *vm, bool idle)
     if (!id) {
         return true;
     }
+    if (fixture->fixed) {
+        SDL_Event tap = {.key = {.type = SDL_EVENT_KEY_DOWN, .windowID = id, .scancode = SDL_SCANCODE_F8}};
+        if (!SDL_PushEvent(&tap)) {
+            return false;
+        }
+        tap.type = SDL_EVENT_KEY_UP;
+        fixture->sent = SDL_PushEvent(&tap);
+        return fixture->sent;
+    }
     const SDL_EventType phases[] = {SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_UP,
                                    SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_CANCELED};
     for (size_t i = 0; i < sizeof phases / sizeof *phases; ++i) {
@@ -105,20 +119,20 @@ static bool send_touch_events(void *context, Vm *vm, bool idle)
             return false;
         }
     }
-    *sent = true;
+    fixture->sent = true;
     return true;
 }
 
-static int run_touch_input(const char *entry)
+static int run_input_events(const char *entry, bool fixed)
 {
     Program program = {0};
     Diagnostic diagnostic = {0};
-    bool sent = false;
+    InputEventFixture fixture = {.fixed = fixed};
     bool ok = program_load(&program, entry, NULL, &diagnostic) && program_compile(&program, &diagnostic);
     if (ok) {
-        VmDebugger debugger = {.checkpoint = send_touch_events, .context = &sent};
+        VmDebugger debugger = {.checkpoint = send_input_events, .context = &fixture};
         VmOptions options = {.virtual_time = true, .debugger = &debugger};
-        ok = vm_run(&program, stdout, stderr, &options) == 0 && sent;
+        ok = vm_run(&program, stdout, stderr, &options) == 0 && fixture.sent;
     } else {
         diagnostic_print(stderr, &diagnostic);
     }
@@ -224,8 +238,8 @@ int main(int argc, char **argv)
     if (argc == 2 && strcmp(argv[1], "--probe-device") == 0) {
         return probe_device();
     }
-    if (argc == 3 && strcmp(argv[1], "--touch-input") == 0) {
-        return run_touch_input(argv[2]);
+    if (argc == 3 && (strcmp(argv[1], "--touch-input") == 0 || strcmp(argv[1], "--fixed-input") == 0)) {
+        return run_input_events(argv[2], strcmp(argv[1], "--fixed-input") == 0);
     }
     if (argc == 3 && strcmp(argv[1], "--monitor-events") == 0) {
         return run_monitor_events(argv[2]);

@@ -820,6 +820,14 @@ static const ParameterInfo input_vector_parameters[] = {
 static const ParameterInfo input_context_parameters[] = {
     GAME_PARAMETER("context", TYPE_STRING), GAME_PARAMETER("enabled", TYPE_BOOL),
 };
+static const ParameterInfo input_binding_path_parameters[] = {GAME_PARAMETER("path", TYPE_STRING)};
+static const ParameterInfo input_rebind_parameters[] = {
+    GAME_PARAMETER("action", TYPE_STRING), GAME_PARAMETER("slot", TYPE_INT), GAME_PARAMETER("binding", TYPE_STRING),
+    GAME_PARAMETER("context", TYPE_STRING), GAME_PARAMETER("player", TYPE_INT),
+};
+static const ParameterInfo input_capture_parameters[] = {
+    GAME_PARAMETER("player", TYPE_INT), GAME_PARAMETER("axis_threshold", TYPE_FLOAT),
+};
 static const ParameterInfo input_toggle_parameters[] = {GAME_PARAMETER("enabled", TYPE_BOOL)};
 static const ParameterInfo input_confine_parameters[] = {
     GAME_PARAMETER("enabled", TYPE_BOOL), GAME_PARAMETER("area", TYPE_ANY),
@@ -1736,6 +1744,14 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_INPUT_TEXT_EDITING] = {TEXT("text_editing"), NULL, 0, 0, TYPE_DICT},
     [NATIVE_INPUT_TOUCHES] = {TEXT("touches"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_INPUT_TOUCH_CHANGES] = {TEXT("touch_changes"), NULL, 0, 0, TYPE_ARRAY},
+    [NATIVE_INPUT_SAVE_BINDINGS] = {TEXT("save_bindings"), input_binding_path_parameters, 1, 1, TYPE_VOID},
+    [NATIVE_INPUT_LOAD_BINDINGS] = {TEXT("load_bindings"), input_binding_path_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_INPUT_CAPTURE_DEFAULTS] = {TEXT("capture_defaults"), NULL, 0, 0, TYPE_VOID},
+    [NATIVE_INPUT_RESTORE_DEFAULTS] = {TEXT("restore_defaults"), NULL, 0, 0, TYPE_VOID},
+    [NATIVE_INPUT_REBIND] = {TEXT("rebind"), input_rebind_parameters, 3, 5, TYPE_VOID},
+    [NATIVE_INPUT_CAPTURE_CONTROL] = {TEXT("capture_control"), input_capture_parameters, 0, 2, TYPE_VOID},
+    [NATIVE_INPUT_NEXT_CONTROL] = {TEXT("next_control"), NULL, 0, 0, TYPE_ANY},
+    [NATIVE_INPUT_CANCEL_CAPTURE] = {TEXT("cancel_capture"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_ANIMATION_CREATE] = {TEXT("create"), animation_create_parameters, 1, 3, TYPE_ANIMATION},
     [NATIVE_ANIMATION_ADD] = {TEXT("add"), animation_add_parameters, 3, 7, TYPE_VOID},
     [NATIVE_ANIMATION_INSTANCE] = {TEXT("instance"), animation_instance_parameters, 1, 3, TYPE_ANIMATOR},
@@ -2021,7 +2037,7 @@ static const NativeLibrary libraries[] = {
     {TEXT("blit"), NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_TRAIL},
     {TEXT("physics"), NATIVE_PHYSICS_WORLD, NATIVE_PHYSICS_MOVE_AND_SLIDE},
     {TEXT("audio"), NATIVE_AUDIO_START, NATIVE_AUDIO_RENDER},
-    {TEXT("input"), NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_TOUCH_CHANGES},
+    {TEXT("input"), NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_CANCEL_CAPTURE},
     {TEXT("animation"), NATIVE_ANIMATION_CREATE, NATIVE_ANIMATION_SET_PROGRESS},
     {TEXT("tween"), NATIVE_TWEEN_PROPERTY, NATIVE_TWEEN_FINISHED},
     {TEXT("tilemap"), NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_INSTANTIATE},

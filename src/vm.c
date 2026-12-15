@@ -7,6 +7,7 @@
 #include "closure.h"
 #include "runtime_clock.h"
 #include "input.h"
+#include "input_config.h"
 #include "game_clock.h"
 #include "blit_signal.h"
 #include "math_library.h"
@@ -1301,6 +1302,7 @@ static bool file_operation_error(Vm *vm, const Frame *frame, NativeId operation,
                           error == EBADF ? "file mode does not allow this operation" : strerror(error);
     const char *module = operation <= NATIVE_FS_USERDATA ? "fs" :
                          operation <= NATIVE_BINARY_LOAD ? "binary" :
+                         operation == NATIVE_INPUT_SAVE_BINDINGS || operation == NATIVE_INPUT_LOAD_BINDINGS ? "input" :
                          operation >= NATIVE_IMAGE_CREATE && operation <= NATIVE_IMAGE_PALETTE ? "image" :
                          operation >= NATIVE_FONT_DEFAULT && operation <= NATIVE_FONT_MEASURE ? "font" : "archive";
     if (path) {
@@ -4942,6 +4944,106 @@ static bool native_input_bind(Vm *vm, const Frame *frame, const Slot *args)
     return input_failure(vm, frame, NATIVE_INPUT_BIND, failure);
 }
 
+static bool save_input_profile(Vm *vm, const Frame *frame, const char *path)
+{
+    if (!vfs_writable(&vm->vfs, path)) {
+        return file_operation_error(vm, frame, NATIVE_INPUT_SAVE_BINDINGS, path, EROFS);
+    }
+    AllocationSite site = {&frame->fn->module->source, active_span(frame)};
+    Value encoded;
+    const char *failure = input_config_encode(vm->input, &vm->heap, frame->id, site, &encoded);
+    if (failure) {
+        return input_failure(vm, frame, NATIVE_INPUT_SAVE_BINDINGS, failure);
+    }
+    Text json = value_string_text(encoded);
+    int status = file_replace_bytes(path, (const uint8_t *)json.data, json.length);
+    value_release(encoded);
+    return !status || file_operation_error(vm, frame, NATIVE_INPUT_SAVE_BINDINGS, path, status);
+}
+
+static bool load_input_profile(Vm *vm, const Frame *frame, const char *path, Value *result)
+{
+    FileStream file;
+    int status = vfs_open(&vm->vfs, path, FILE_MODE_READ, &file);
+    if (status == ENOENT || status == ENOTDIR) {
+        *result = value_bool(false);
+        return true;
+    }
+    if (status) {
+        return file_operation_error(vm, frame, NATIVE_INPUT_LOAD_BINDINGS, path, status);
+    }
+    FileBytes bytes = {0};
+    status = file_read(&file, INPUT_CONFIG_LIMIT, true, &bytes);
+    int closed = file_close(&file);
+    if (status || closed) {
+        free(bytes.data);
+        return file_operation_error(vm, frame, NATIVE_INPUT_LOAD_BINDINGS, path, status ? status : closed);
+    }
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    size_t offset;
+    Value document;
+    Text json = {(const char *)bytes.data, bytes.count};
+    const char *failure = json_parse(&vm->heap, json, frame->id, site, &document, &offset);
+    free(bytes.data);
+    if (failure) {
+        return vm_error(vm, frame, span, "BL5001", "input.load_bindings: JSON byte %zu: %s", offset, failure);
+    }
+    failure = input_config_apply(vm->input, &vm->heap, document);
+    if (value_is_managed(document)) {
+        heap_free(&vm->heap, document);
+    } else {
+        value_release(document);
+    }
+    *result = value_bool(true);
+    return input_failure(vm, frame, NATIVE_INPUT_LOAD_BINDINGS, failure);
+}
+
+static bool native_input_profile(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    switch (operation) {
+    case NATIVE_INPUT_SAVE_BINDINGS: case NATIVE_INPUT_LOAD_BINDINGS: {
+        char *path;
+        const char *failure = path_project(vm->program->root, value_string_text(args[0].value), &path);
+        if (failure) {
+            return input_failure(vm, frame, operation, failure);
+        }
+        bool ok = operation == NATIVE_INPUT_SAVE_BINDINGS ? save_input_profile(vm, frame, path) :
+                                                           load_input_profile(vm, frame, path, result);
+        free(path);
+        return ok;
+    }
+    case NATIVE_INPUT_CAPTURE_DEFAULTS:
+        return input_failure(vm, frame, operation, input_capture_defaults(vm->input));
+    case NATIVE_INPUT_RESTORE_DEFAULTS:
+        return input_failure(vm, frame, operation, input_restore_defaults(vm->input));
+    case NATIVE_INPUT_REBIND: {
+        InputActionKey key = input_action_key(args[0], args[3], args[4]);
+        return input_failure(vm, frame, operation,
+            input_rebind(vm->input, key, args[1].value.as.integer, value_string_text(args[2].value)));
+    }
+    case NATIVE_INPUT_CAPTURE_CONTROL:
+        return input_failure(vm, frame, operation, input_capture_control(vm->input,
+            args[0].bound ? args[0].value.as.integer : 0, args[1].bound ? args[1].value.as.decimal : 0.6));
+    case NATIVE_INPUT_NEXT_CONTROL: {
+        Text picked = input_captured_control(vm->input);
+        *result = (Value){.kind = VALUE_NIL};
+        if (picked.length) {
+            if (!owned_string(vm, frame, picked, result)) {
+                return false;
+            }
+            input_cancel_capture(vm->input);
+        }
+        return true;
+    }
+    case NATIVE_INPUT_CANCEL_CAPTURE:
+        input_cancel_capture(vm->input);
+        return true;
+    default:
+        return runtime_error(vm, frame, "invalid input profile operation");
+    }
+}
+
 static bool native_input_bindings(Vm *vm, const Frame *frame, InputActionKey key, Value *result)
 {
     const Text *names;
@@ -5157,6 +5259,10 @@ static bool native_input(Vm *vm, const Frame *frame, NativeId operation, const S
             return check_heap(vm, frame, span, heap_make_array(&vm->heap, TYPE_DICT, 0, frame->id, site, result));
         }
         case NATIVE_INPUT_TEXT_START: case NATIVE_INPUT_TEXT_STOP:
+        case NATIVE_INPUT_CAPTURE_CONTROL: case NATIVE_INPUT_CANCEL_CAPTURE:
+            return true;
+        case NATIVE_INPUT_NEXT_CONTROL:
+            *result = (Value){.kind = VALUE_NIL};
             return true;
         default:
             break;
@@ -5170,6 +5276,9 @@ static bool native_input(Vm *vm, const Frame *frame, NativeId operation, const S
     }
     if (operation >= NATIVE_INPUT_BIND && operation <= NATIVE_INPUT_CONTEXT_ENABLED) {
         return native_input_action(vm, frame, operation, args, result);
+    }
+    if (operation >= NATIVE_INPUT_SAVE_BINDINGS && operation <= NATIVE_INPUT_CANCEL_CAPTURE) {
+        return native_input_profile(vm, frame, operation, args, result);
     }
     if (operation >= NATIVE_INPUT_MOUSE_CAPTURE && operation <= NATIVE_INPUT_TOUCH_CHANGES) {
         return native_input_window(vm, frame, operation, args, result);
@@ -9454,7 +9563,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_AUDIO_START && id <= NATIVE_AUDIO_RENDER) {
         return native_audio(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_INPUT_KEY_DOWN && id <= NATIVE_INPUT_TOUCH_CHANGES) {
+    if (id >= NATIVE_INPUT_KEY_DOWN && id <= NATIVE_INPUT_CANCEL_CAPTURE) {
         return native_input(vm, frame, id, args, result);
     }
     if (id >= NATIVE_ANIMATION_CREATE && id <= NATIVE_ANIMATION_SET_PROGRESS) {

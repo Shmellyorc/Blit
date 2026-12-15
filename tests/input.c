@@ -199,6 +199,58 @@ int main(void)
     CHECK(changes == 0);
     input_end_fixed(input);
 
+    CHECK(!input_capture_control(input, 1, 0.6));
+    key.type = SDL_EVENT_KEY_DOWN;
+    key.key.scancode = SDL_SCANCODE_D;
+    key.key.repeat = true;
+    CHECK(!input_handle_event(input, window_id, &key));
+    CHECK(!input_captured_control(input).length);
+    key.key.repeat = false;
+    CHECK(!input_handle_event(input, window_id, &key));
+    CHECK(text_equal(input_captured_control(input), text_from_cstr("key:D")));
+    key.key.scancode = SDL_SCANCODE_E;
+    CHECK(!input_handle_event(input, window_id, &key));
+    CHECK(text_equal(input_captured_control(input), text_from_cstr("key:D")));
+    input_cancel_capture(input);
+    CHECK(!input_captured_control(input).length);
+
+    CHECK(!input_capture_control(input, 1, 0.6));
+    button.button.button = SDL_BUTTON_RIGHT;
+    button.button.which = SDL_TOUCH_MOUSEID;
+    CHECK(!input_handle_event(input, window_id, &button) && !input_captured_control(input).length);
+    button.button.which = 0;
+    CHECK(!input_handle_event(input, window_id, &button));
+    CHECK(text_equal(input_captured_control(input), text_from_cstr("mouse:right")));
+    input_cancel_capture(input);
+
+    Text tap_control = text_from_cstr("key:F8");
+    CHECK(!input_bind(input, jump, &tap_control, 1, 0.8, 0.4));
+    CHECK(!input_capture_defaults(input));
+    key.key.scancode = SDL_SCANCODE_F8;
+    CHECK(SDL_PushEvent(&key));
+    key.type = SDL_EVENT_KEY_UP;
+    CHECK(SDL_PushEvent(&key));
+    poll_input(input);
+    CHECK(read_action(input, jump, INPUT_PRESSED, 1) && read_action(input, jump, INPUT_RELEASED, 1));
+    poll_input(input);
+    CHECK(read_action(input, jump, INPUT_PRESSED, 0) && read_action(input, jump, INPUT_RELEASED, 0));
+    CHECK(!input_rebind(input, jump, 1, text_from_cstr("key:F9")));
+    CHECK(!input_restore_defaults(input));
+    input_begin_fixed(input);
+    CHECK(read_action(input, jump, INPUT_DOWN, 0));
+    CHECK(read_action(input, jump, INPUT_PRESSED, 1) && read_action(input, jump, INPUT_RELEASED, 1));
+    input_end_fixed(input);
+    input_begin_fixed(input);
+    CHECK(read_action(input, jump, INPUT_PRESSED, 0) && read_action(input, jump, INPUT_RELEASED, 0));
+    input_end_fixed(input);
+    CHECK(!input_bindings(input, jump, &names, &binding_count) && binding_count == 1 && text_equal(names[0], tap_control));
+    for (size_t i = 0; i < input_binding_count(input); ++i) {
+        InputBinding binding = input_binding_at(input, i);
+        if (text_equal(binding.key.action, jump.action)) {
+            CHECK(binding.threshold == 0.8 && binding.deadzone == 0.4);
+        }
+    }
+    CHECK(SDL_WasInit(SDL_INIT_VIDEO) == 0);
     input_destroy(input);
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
     return 0;

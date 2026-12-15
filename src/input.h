@@ -6,6 +6,7 @@
 #include <SDL3/SDL_events.h>
 
 typedef struct Input Input;
+typedef struct InputProfile InputProfile;
 
 typedef enum { INPUT_DOWN, INPUT_PRESSED, INPUT_RELEASED, INPUT_VALUE } InputQuery;
 typedef enum { CONTROL_KEY, CONTROL_MOUSE, CONTROL_PAD_BUTTON, CONTROL_PAD_AXIS } ControlKind;
@@ -33,6 +34,14 @@ typedef struct {
     int64_t player;
 } InputActionKey;
 
+typedef struct {
+    InputActionKey key;
+    const Text *controls;
+    size_t count;
+    double threshold;
+    double deadzone;
+} InputBinding;
+
 typedef enum { INPUT_KEYBOARD_MOUSE, INPUT_GAMEPAD, INPUT_DEVICE_COUNT } InputDevice;
 typedef enum { INPUT_TOUCH_DOWN, INPUT_TOUCH_MOVE, INPUT_TOUCH_UP, INPUT_TOUCH_CANCEL, INPUT_TOUCH_COUNT } InputTouchKind;
 
@@ -44,7 +53,7 @@ typedef struct {
     InputTouchKind kind;
 } InputTouch;
 
-enum { INPUT_BINDING_LIMIT = 32, INPUT_GAMEPAD_TYPE_COUNT = SDL_GAMEPAD_TYPE_STEAM + 1 };
+enum { INPUT_BINDING_LIMIT = 32, INPUT_ACTION_LIMIT = 512, INPUT_GAMEPAD_TYPE_COUNT = SDL_GAMEPAD_TYPE_STEAM + 1 };
 
 bool input_create(Input **input);
 void input_destroy(Input *input);
@@ -76,8 +85,22 @@ const char *input_gamepad_label(const Input *input, int64_t id, Text button, Tex
 const char *input_gamepad_assign(Input *input, int64_t id, int64_t player);
 const char *input_gamepad_rumble(Input *input, int64_t id, double low, double high, double seconds);
 const char *input_bind(Input *input, InputActionKey key, const Text *bindings, size_t count, double threshold, double deadzone);
+const char *input_rebind(Input *input, InputActionKey key, int64_t slot, Text control);
 const char *input_unbind(Input *input, InputActionKey key);
 const char *input_bindings(const Input *input, InputActionKey key, const Text **names, size_t *count);
+size_t input_binding_count(const Input *input);
+// The binding view borrows strings until the next profile change.
+InputBinding input_binding_at(const Input *input, size_t index);
+const char *input_profile_prepare(const Input *input, InputProfile **result);
+const char *input_profile_bind(InputProfile *profile, InputBinding binding);
+// On success, ownership of the staged profile's contents transfers to input.
+const char *input_profile_apply(Input *input, InputProfile *profile);
+void input_profile_destroy(InputProfile *profile);
+const char *input_capture_defaults(Input *input);
+const char *input_restore_defaults(Input *input);
+const char *input_capture_control(Input *input, int64_t player, double axis_threshold);
+void input_cancel_capture(Input *input);
+Text input_captured_control(const Input *input);
 const char *input_action(const Input *input, InputActionKey key, InputQuery query, double *value);
 const char *input_context_enable(Input *input, Text name, bool enabled);
 const char *input_context_enabled(const Input *input, Text name, bool *enabled);

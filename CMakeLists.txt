@@ -279,7 +279,8 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/paths.c src/program_storage.c src/program_link.c src/runtime_clock.c src/game_clock.c src/platform.c src/viewport.c
     src/graphics.c src/gpu_draw.c src/draw_geometry.c src/image.c src/image_codec.c
     src/camera.c src/maxrects.c src/atlas.c src/font.c src/text_layout.c src/clipping.c src/palette.c src/texture_mapping.c
-    src/native_dialog.c src/physics.c src/audio.c src/audio_bus.c src/audio_effects.c src/input.c src/animation.c src/tween.c src/tilemap.c
+    src/native_dialog.c src/physics.c src/audio.c src/audio_bus.c src/audio_effects.c
+    src/input.c src/input_config.c src/animation.c src/tween.c src/tilemap.c
     src/tile_import.c src/tile_import_tiled.c src/tile_import_ldtk.c src/tile_entities.c src/tile_collision.c src/tile_navigation.c
     src/tile_world.c src/pathfinding.c
     src/particles.c src/particles_shape.c src/particles_motion.c src/polygon.c
@@ -486,6 +487,8 @@ if(BUILD_TESTING)
         add_test(NAME graphics.window COMMAND blit_graphics_tests --visible)
         add_test(NAME graphics.touch_input COMMAND blit_graphics_tests --touch-input
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/input_touch.bl")
+        add_test(NAME graphics.fixed_input COMMAND blit_graphics_tests --fixed-input
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/input_fixed.bl")
         add_test(NAME graphics.window_events COMMAND blit_graphics_tests --window-events
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/window_events.bl")
         foreach(case IN ITEMS graphics_lifecycle graphics_manual graphics_canvases graphics_cameras graphics_text
@@ -503,7 +506,7 @@ if(BUILD_TESTING)
                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tests/${case} -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.cmake")
             set_tests_properties(cli.${case} PROPERTIES LABELS gpu)
         endforeach()
-        set_tests_properties(graphics.window graphics.touch_input graphics.window_events PROPERTIES LABELS gpu)
+        set_tests_properties(graphics.window graphics.touch_input graphics.fixed_input graphics.window_events PROPERTIES LABELS gpu)
     endif()
 
     if(BLIT_ENABLE_LOCALE)
@@ -536,7 +539,7 @@ if(BUILD_TESTING)
             system_dialog_unawaited system_dialog_virtual system_dialog_headless
             window_headless window_bad_mode lifecycle_headless lifecycle_exit lifecycle_failure lifecycle_invalid switch defaults factories value_display
             image image_stale image_bad_data camera camera_bad_size font font_bad_sheet palette physics physics_queries
-            physics_joints physics_contacts physics_one_way physics_character input_headless animation tween tilemap tile_import tile_entities tile_factories tile_collision tile_navigation tile_world tile_rooms tilemap_edit pathfinding particles
+            physics_joints physics_contacts physics_one_way physics_character input_headless input_bindings animation tween tilemap tile_import tile_entities tile_factories tile_collision tile_navigation tile_world tile_rooms tilemap_edit pathfinding particles
             ui_layout ui_signals scene_layers scene_mutation scene_tasks net_roundtrip socket_transport
             test_registration
             convert iteration imports root check empty syntax type

@@ -139,6 +139,36 @@ int main(int argc, char **argv)
     CHECK(!input_gamepad_rumble(input, first, 0.5, 0.25, 0.15));
     CHECK(motor.calls && motor.low == 32768 && motor.high == 16384);
 
+    SDL_Event motion = {.gaxis = {.type = SDL_EVENT_GAMEPAD_AXIS_MOTION, .which = second,
+                                   .axis = SDL_GAMEPAD_AXIS_LEFTY, .value = 26000}};
+    CHECK(!input_handle_event(input, 0, &motion));
+    CHECK(!input_capture_control(input, 2, 0.6));
+    motion.gaxis.value = 25000;
+    CHECK(!input_handle_event(input, 0, &motion) && !input_captured_control(input).length);
+    motion.gaxis.which = first;
+    motion.gaxis.value = -27000;
+    CHECK(!input_handle_event(input, 0, &motion) && !input_captured_control(input).length);
+    motion.gaxis.value = 0;
+    CHECK(!input_handle_event(input, 0, &motion));
+    motion.gaxis.which = second;
+    motion.gaxis.value = 10000;
+    CHECK(!input_handle_event(input, 0, &motion) && !input_captured_control(input).length);
+    motion.gaxis.value = -27000;
+    CHECK(!input_handle_event(input, 0, &motion));
+    CHECK(text_equal(input_captured_control(input), text_from_cstr("axis:lefty-")));
+    input_cancel_capture(input);
+    motion.gaxis.value = 0;
+    CHECK(!input_handle_event(input, 0, &motion));
+
+    CHECK(!input_capture_control(input, 2, 0.6));
+    SDL_Event menu = {.gbutton = {.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN, .which = second,
+                                  .button = SDL_GAMEPAD_BUTTON_DPAD_UP}};
+    CHECK(!input_handle_event(input, 0, &menu));
+    CHECK(text_equal(input_captured_control(input), text_from_cstr("pad:dpup")));
+    input_cancel_capture(input);
+    menu.type = SDL_EVENT_GAMEPAD_BUTTON_UP;
+    CHECK(!input_handle_event(input, 0, &menu));
+
     SDL_Joystick *joystick = SDL_OpenJoystick(first);
     CHECK(joystick && SDL_SetJoystickVirtualButton(joystick, 0, true));
     CHECK(SDL_SetJoystickVirtualAxis(joystick, 0, 16384));

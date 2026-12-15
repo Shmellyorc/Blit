@@ -1,0 +1,101 @@
+import fs
+import input
+import json
+
+fn expect_dash(first : string, second : string, entries : int)
+    names := input.bindings("dash")
+    assert(count(names) == entries and names[0] == first and names[1] == second)
+    free(names)
+end
+
+empty_file := "absent-input-profile.json"
+if fs.exists(empty_file) then fs.remove(empty_file) end
+assert(not input.load_bindings(empty_file))
+try
+    input.restore_defaults()
+    assert(false)
+catch message
+    assert(message == "input.restore_defaults: capture default bindings before restoring them")
+end
+
+controls := ["key:Space", "mouse:left"]
+input.bind("dash", controls, threshold = 0.7, deadzone = 0.3)
+free(controls)
+controls = ["axis:leftx-", "pad:east"]
+input.bind("look", controls, context = "ui", player = 2, threshold = 0.65, deadzone = 0.4)
+free(controls)
+input.capture_defaults()
+input.context_enable("ui", false)
+input.rebind("dash", 1, "mouse:back")
+input.rebind("dash", 2, "key:D")
+expect_dash("key:Space", "mouse:back", 3)
+try
+    input.rebind("dash", 0, "axis:unknown+")
+    assert(false)
+catch message
+    assert(message == "input.rebind: unknown gamepad axis name in binding")
+end
+expect_dash("key:Space", "mouse:back", 3)
+
+input.save_bindings("controls.json")
+profile := json.parse(fs.read_text("controls.json"))
+assert(profile.version == 1 and count(profile.actions) == 2)
+assert(profile.actions[0].threshold == 0.7 and profile.actions[0].deadzone == 0.3)
+assert(profile.actions[1].context == "ui" and profile.actions[1].player == 2)
+assert(profile.actions[1].threshold == 0.65 and profile.actions[1].deadzone == 0.4)
+assert(profile.actions[1].bindings[0] == "axis:leftx-")
+input.restore_defaults()
+expect_dash("key:Space", "mouse:left", 2)
+assert(not input.context_enabled("ui"))
+input.unbind("look", context = "ui", player = 2)
+assert(input.load_bindings("controls.json"))
+expect_dash("key:Space", "mouse:back", 3)
+names := input.bindings("look", context = "ui", player = 2)
+assert(count(names) == 2 and names[0] == "axis:leftx-" and names[1] == "pad:east")
+free(names)
+assert(not input.context_enabled("ui"))
+
+profile.actions[0].bindings[0] = "key:W"
+profile.actions[1].bindings[1] = "axis:leftx"
+fs.write_text("invalid-controls.json", json.encode(profile))
+try
+    input.load_bindings("invalid-controls.json")
+    assert(false)
+catch message
+    assert(message == "input.load_bindings: axis binding must end in + or -")
+end
+expect_dash("key:Space", "mouse:back", 3)
+profile.actions[1].bindings[1] = "pad:east"
+add(profile.actions, copy(profile.actions[0], deep = true))
+fs.write_text("invalid-controls.json", json.encode(profile))
+try
+    input.load_bindings("invalid-controls.json")
+    assert(false)
+catch message
+    assert(message == "input.load_bindings: duplicate action, context and player in input profile")
+end
+expect_dash("key:Space", "mouse:back", 3)
+free(profile)
+unsupported := { version := 2, actions := [] }
+fs.write_text("invalid-controls.json", json.encode(unsupported))
+free(unsupported)
+try
+    input.load_bindings("invalid-controls.json")
+    assert(false)
+catch message
+    assert(message == "input.load_bindings: expected a version 1 input binding profile")
+end
+expect_dash("key:Space", "mouse:back", 3)
+
+input.restore_defaults()
+expect_dash("key:Space", "mouse:left", 2)
+input.unbind("dash")
+assert(input.load_bindings("controls.json"))
+expect_dash("key:Space", "mouse:back", 3)
+input.capture_control(player = 1, axis_threshold = 0.7)
+assert(input.next_control() == nil)
+input.cancel_capture()
+assert(input.next_control() == nil)
+fs.remove("controls.json")
+fs.remove("invalid-controls.json")
+print("input binding profiles verified")

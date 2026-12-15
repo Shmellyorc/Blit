@@ -768,6 +768,17 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 8, "animation.current_", True))
     assert [item["label"] for item in choices] == ["current_clip"], choices
 
+    bindings = ('import input\ninput.capture_defaults()\ninput.capture_control(axis_threshold = 0.7)\n'
+                'control := input.next_control()\nloaded := input.load_bindings("controls.json")\n'
+                'input.rebind("jump", 0, "key:J", player = 1)\n')
+    assert replace(bindings, version + 98) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, bindings, 5, "player ="))
+    assert "binding : string" in hints["signatures"][0]["label"], hints
+    unfinished = bindings + "input.capture_\n"
+    replace(unfinished, version + 99)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 6, "input.capture_", True))
+    assert {item["label"] for item in choices} == {"capture_defaults", "capture_control"}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

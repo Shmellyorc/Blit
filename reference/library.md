@@ -693,6 +693,7 @@ leaves the action held if another binding still meets the threshold.
 | Function | Behavior |
 | --- | --- |
 | `input.bind(action, bindings, context = "gameplay", player = 0, threshold = 0.5, deadzone = 0.2)` | Set one through 32 bindings. Threshold is above zero and at most one. Deadzone is at least zero and below one. |
+| `input.rebind(action, slot, binding, context = "gameplay", player = 0)` | Replace a zero-based binding slot of an existing action. Use the current binding count as the slot to append another binding. The threshold and deadzone stay with the action. |
 | `input.unbind(action, context = "gameplay", player = 0)` | Remove the action's bindings. An unbound action reads as idle. |
 | `input.bindings(action, context = "gameplay", player = 0)` | Returns an owned array of the current binding strings, or an empty array. |
 | `input.action_down`, `input.action_pressed`, `input.action_released`, `input.action_value` | Read an action by name with optional `context` and `player`. |
@@ -703,6 +704,24 @@ Player zero accepts any gamepad and the keyboard and mouse. Player one accepts
 the keyboard and mouse plus gamepads assigned to player one. Other player
 numbers use their assigned gamepads. Bind UI actions in the `"ui"` context
 and enable or disable `"gameplay"` as appropriate for a menu.
+
+#### Saving and rebinding controls
+
+| Function | Behavior |
+| --- | --- |
+| `input.capture_defaults()`, `input.restore_defaults()` | Snapshot the bindings defined by the game, usually at startup, and restore that snapshot later. |
+| `input.save_bindings(path)`, `input.load_bindings(path) -> bool` | Atomically write or load a versioned JSON binding profile. Loading returns false for a missing file. A malformed profile raises an error and leaves the active bindings intact. |
+| `input.capture_control(player = 0, axis_threshold = 0.6)` | Arm capture for the first new physical key, mouse button, gamepad button, or signed analog axis that meets the threshold. Held controls, repeated key events and small axis movement leave capture waiting. |
+| `input.next_control()`, `input.cancel_capture()` | Read and consume the captured binding string, or receive nil while no control is ready. Canceling drops an unread capture. |
+
+Profiles include action names, context names, player numbers, the full
+binding lists, thresholds, and deadzones. Loading replaces the previous
+profile. Context enablement and controller assignment are live game state.
+Use a writable path from `fs.userdata` for player settings in a published game.
+For a menu, arm capture once and poll `input.next_control()` during updates.
+Pass the returned string to `input.rebind`. Capture leaves normal input
+handling active, so disable gameplay contexts while the rebind menu has focus
+if desired.
 
 ### Pointer controls, text and touch
 
