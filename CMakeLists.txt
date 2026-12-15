@@ -277,7 +277,7 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/bytecode.c src/native.c src/value_display.c src/math_library.c src/game_value.c src/geometry.c src/random_state.c
     src/noise.c src/easing.c src/file_system.c src/binary.c src/json.c src/save.c src/compression.c src/archive.c src/vfs.c src/date.c
     src/paths.c src/program_storage.c src/program_link.c src/runtime_clock.c src/game_clock.c src/platform.c src/viewport.c
-    src/graphics.c src/gpu_draw.c src/draw_geometry.c src/image.c src/image_codec.c
+    src/graphics.c src/gpu_draw.c src/draw_geometry.c src/debug_draw.c src/image.c src/image_codec.c
     src/camera.c src/maxrects.c src/atlas.c src/font.c src/text_layout.c src/clipping.c src/palette.c src/texture_mapping.c
     src/native_dialog.c src/physics.c src/audio.c src/audio_bus.c src/audio_effects.c
     src/input.c src/input_config.c src/animation.c src/tween.c src/tilemap.c
@@ -500,7 +500,7 @@ if(BUILD_TESTING)
             set_tests_properties(cli.${case} PROPERTIES LABELS gpu)
         endforeach()
         foreach(case IN ITEMS physics_frames physics_debug physics_sandbox animation_draw tilemap_draw tile_import_draw tile_background_draw
-                              particles_draw platformer isometric particle_stress ui_draw ui_showcase scene_frames
+                              particles_draw platformer isometric particle_stress ui_draw ui_showcase runtime_overlay scene_frames
                               scene_transitions scene_showcase)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
@@ -541,7 +541,8 @@ if(BUILD_TESTING)
             window_headless window_bad_mode lifecycle_headless lifecycle_exit lifecycle_failure lifecycle_invalid switch defaults factories value_display
             image image_stale image_bad_data camera camera_bad_size font font_bad_sheet palette physics physics_queries
             physics_joints physics_contacts physics_one_way physics_character input_headless input_bindings animation tween tilemap tile_import tile_entities tile_factories tile_collision tile_navigation tile_world tile_rooms tilemap_edit pathfinding particles
-            ui_layout ui_themes ui_signals resource_info scene_layers scene_mutation scene_tasks net_roundtrip socket_transport
+            ui_layout ui_themes ui_signals resource_info runtime_stats scene_layers scene_mutation scene_tasks
+            net_roundtrip socket_transport
             test_registration
             convert iteration imports root check empty syntax type
             undeclared const assertion dynamic_type early_global range overflow divide_zero

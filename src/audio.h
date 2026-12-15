@@ -83,6 +83,7 @@ bool audio_has_finish_deadline(Audio *audio, bool allow_device);
 bool audio_voice_finished(const Audio *audio, ObjectHandle voice, Value *signal);
 void audio_voice_bind_finished(Audio *audio, ObjectHandle voice, Value signal);
 bool audio_voice_alive(const Audio *audio, ObjectHandle handle);
+size_t audio_voice_count(const Audio *audio);
 bool audio_voice_playing(const Audio *audio, ObjectHandle handle);
 const char *audio_voice_pause(Audio *audio, ObjectHandle handle, bool pause);
 const char *audio_voice_stop(Audio *audio, ObjectHandle handle);

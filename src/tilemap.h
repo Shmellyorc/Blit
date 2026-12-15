@@ -162,6 +162,7 @@ const char *tilemap_insert_visual_cell(Tilemap *map, int64_t layer, int64_t x, i
                                        TilePlacement placement);
 const char *tilemap_get_cell(const Tilemap *map, int64_t layer, int64_t x, int64_t y, uint32_t *cell);
 bool tilemap_pack_cell(int64_t tile, bool flip_x, bool flip_y, int64_t rotation, uint32_t *cell);
+Vec2 tilemap_transform_cell_point(uint32_t cell, Vec2 point);
 Vec2 tilemap_to_world(const Tilemap *map, Vec2 tile, bool center);
 Vec2 tilemap_from_world(const Tilemap *map, Vec2 world);
 Vec2 tilemap_parallax_offset(const Tilemap *map, Vec2 factor, Vec2 position, Vec2 center);
@@ -183,6 +184,8 @@ const char *tilemap_advance(Tilemap *map, double seconds);
 const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position, int64_t layer,
                          bool background, long double scaled, long double unscaled);
 const char *tilemap_draw_background(const Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position);
+const char *tilemap_draw_collision(Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position,
+                                   int64_t layer, uint32_t color);
 size_t tilemap_drawn(const Tilemap *map);
 
 #endif

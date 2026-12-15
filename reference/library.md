@@ -1366,6 +1366,51 @@ constant velocity fold across any number of wall hits. For accelerated or
 damped trajectories, an axis that reaches 64 impacts in one update comes
 to rest at its wall for the remainder of that update.
 
+## Runtime statistics
+
+`import runtime`
+
+Call `runtime.measure(enabled = true)` to start recording counters and
+timings. Call `runtime.measure(false)` to stop and clear the measurements.
+Calling with the current setting preserves the accumulated counters.
+`runtime.stats() -> dict` returns an owned snapshot. Free it after use.
+The snapshot excludes its own allocation and can also be taken before
+measurement starts.
+
+| Fields | Meaning |
+| --- | --- |
+| `measuring`, `frames` | Measurement state and successful window presents since measurement started. |
+| `fps`, `frame_time` | Rate and elapsed wall seconds between the two most recent presents. |
+| `update_time`, `fixed_update_time`, `draw_submission_time` | CPU seconds in the last presented frame. The fixed interval includes fixed callbacks, automatic physics steps, and contact dispatch. The draw interval includes draw callbacks and the CPU work at presentation. Manual loops record presentation work. |
+| `gpu_time` | Nil. The SDL GPU integration currently has no GPU execution timestamps. |
+| `draw_calls`, `batches`, `texture_switches` | GPU draws, flushed Blit geometry batches, and changes to texture binding slots between consecutive draws since measurement started. Draw calls include the presentation pass. |
+| `vertex_uploads`, `texture_uploads`, `gpu_upload_bytes` | Vertex and texture upload counts and their combined payload bytes since measurement started. Texture row alignment is excluded from the byte count. |
+| `atlas_pages`, `atlas_used_pixels`, `atlas_capacity_pixels`, `atlas_occupancy`, `atlas_bytes` | Current atlas page count, live padded area, total area, ratio of live to total area, and nominal RGBA texture bytes. |
+| `active_resources`, `active_voices`, `managed_allocations`, `managed_bytes` | Current managed resource handles plus live voices, live voices alone, live managed allocations, and tracked bytes. Tracked bytes cover managed entries, collection storage, and timer state. |
+| `allocations`, `releases` | Managed allocation and release counts since measurement started. |
+| `physics_steps`, `physics_time` | Step count and CPU seconds spent stepping physics worlds since measurement started. |
+| `tilemap_draws`, `tilemap_backgrounds`, `tilemap_items`, `tilemap_time` | Layer draw calls, separate background draw calls, submitted tiles and layer images, and CPU seconds spent in these drawing calls since measurement started. |
+
+Timings are nil until a corresponding sample is available. Atlas occupancy is
+nil before a page is allocated. Managed counts and atlas usage can be read with
+measurement disabled. Render counts reflect work recorded by the GPU command
+encoder. They can lag draw requests while geometry remains queued in a batch.
+
+### Debug overlays
+
+`import debug`
+
+These functions use the active drawing target and draw camera. Geometry is in
+world coordinates and respects draw clipping and blend state.
+
+| Function | Behavior |
+| --- | --- |
+| `debug.draw_camera(camera, size, color)` | Outlines the rotated view and any configured movement bounds. Omit size to use the active target dimensions. |
+| `debug.draw_navigation(grid, cell_size, position, projection, lines, blocked, weighted)` | Shows grid lines, blocked cells, and non-default weights. Cell size is a positive `vec2`. Position is the world position of grid coordinate zero, with the grid's stored origin applied relative to it. Projection defaults to `tilemap.projection.ORTHOGONAL`. Supply transparent colors to hide line or fill layers. |
+| `debug.draw_tile_collision(map, position, layer, color)` | Outlines the per-cell shapes used by tilemap collision queries, including flips, layer offsets, and map projection. Omit layer for all layers or specify a zero-based index or name. Position defaults to the origin. |
+| `debug.draw_entities(entities, position, color)` | Draws entity position markers and bounds from records returned by `tilemap.entities`. Position adds a world-space offset. |
+| `physics.debug_draw(world, color, contacts, bounds)` | Draws physics collision shapes. Optional flags add contact and bounding-box overlays. |
+
 ## Resource inspection
 
 `import resource`

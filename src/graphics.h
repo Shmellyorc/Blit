@@ -20,6 +20,20 @@ typedef struct {
     uint64_t gpu_completion_ns;
     bool measure_gpu;
 } GraphicsMetrics;
+typedef struct {
+    uint64_t draw_calls;
+    uint64_t batches;
+    uint64_t texture_switches;
+    uint64_t vertex_uploads;
+    uint64_t texture_uploads;
+    uint64_t upload_bytes;
+} RenderMetrics;
+
+typedef struct {
+    size_t pages;
+    uint64_t used_pixels;
+    uint64_t capacity_pixels;
+} AtlasUsage;
 typedef struct Input Input;
 typedef struct Image Image;
 typedef struct Canvas Canvas;
@@ -159,6 +173,8 @@ const char *graphics_trail(Graphics *graphics, double retention);
 const char *texture_quad(const Vec2 corners[4], bool perspective, TexturePoint points[6]);
 const char *graphics_present(Graphics *graphics);
 void graphics_metrics(Graphics *graphics, GraphicsMetrics *metrics);
+void graphics_render_metrics(Graphics *graphics, RenderMetrics *metrics);
+AtlasUsage graphics_atlas_usage(const Graphics *graphics);
 const char *graphics_capture(Graphics *graphics, unsigned char *rgba, size_t capacity);
 const char *graphics_screenshot(Graphics *graphics, Image **result);
 const char *graphics_icon(Graphics *graphics, const Image *image);

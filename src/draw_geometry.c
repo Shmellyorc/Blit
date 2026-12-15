@@ -98,6 +98,17 @@ const char *draw_rect(Graphics *graphics, Rect bounds, bool filled, double thick
     return ring(graphics, outer, inner, 4, color);
 }
 
+const char *draw_outline(Graphics *graphics, const Vec2 *points, size_t count, uint32_t color)
+{
+    for (size_t i = 0; i < count; ++i) {
+        const char *failure = draw_line(graphics, points[i], points[(i + 1) % count], 1, color);
+        if (failure) {
+            return failure;
+        }
+    }
+    return NULL;
+}
+
 const char *draw_triangle(Graphics *graphics, Vec2 a, Vec2 b, Vec2 c, bool filled, double thickness, uint32_t color)
 {
     Vec2 outer[] = {a, b, c};

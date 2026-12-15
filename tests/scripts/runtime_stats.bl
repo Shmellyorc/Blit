@@ -1,0 +1,85 @@
+import camera
+import debug
+import image
+import pathfinding
+import physics
+import runtime
+import tilemap
+
+initial := runtime.stats()
+assert(not initial.measuring and initial.frames == 0 and initial.fps == nil)
+assert(initial.gpu_time == nil and initial.atlas_occupancy == nil and initial.managed_bytes == 0)
+free(initial)
+
+world := physics.world(vec2(0, 0), automatic = false)
+physics.update(world = world)
+runtime.measure()
+baseline := runtime.stats()
+assert(baseline.measuring and baseline.physics_steps == 0 and baseline.active_resources == 1)
+assert(baseline.allocations == 0 and baseline.releases == 0 and baseline.managed_allocations == 1)
+sprite := image.create(4, 8, #ffffff)
+positions := [vec2(1, 2), vec2(3, 4)]
+physics.update(world = world)
+physics.update(world = world)
+sample := runtime.stats()
+assert(sample.physics_steps == 2 and (sample.physics_time == nil or sample.physics_time >= 0))
+assert(sample.active_resources == 2 and sample.active_voices == 0)
+assert(sample.managed_allocations == 4 and sample.managed_bytes > baseline.managed_bytes)
+assert(sample.allocations == 3 and sample.releases == 0)
+assert(sample.gpu_time == nil and sample.draw_calls == 0 and sample.batches == 0)
+assert(sample.frames == 0 and sample.frame_time == nil and sample.draw_submission_time == nil)
+assert(sample.tilemap_draws == 0 and sample.tilemap_items == 0 and sample.tilemap_time == nil)
+sample.active_resources = 100
+free(sample)
+free(positions)
+free(sprite)
+runtime.measure()
+after := runtime.stats()
+assert(after.active_resources == 1 and after.physics_steps == 2)
+assert(after.allocations == 4 and after.releases == 3)
+free(after)
+free(baseline)
+runtime.measure(enabled = false)
+off := runtime.stats()
+assert(not off.measuring and off.allocations == 0 and off.releases == 0)
+assert(off.active_resources == 1 and off.managed_allocations == 1 and off.physics_steps == 0)
+free(off)
+runtime.measure()
+reset := runtime.stats()
+assert(reset.measuring and reset.allocations == 0 and reset.physics_steps == 0)
+free(reset)
+free(world)
+
+lens := camera.create(vec2(0, 0))
+grid := pathfinding.grid(2, 2)
+map := tilemap.create(2, 2, 8, 8)
+entities := []
+try
+    debug.draw_camera(lens)
+    assert(false)
+catch message
+    assert(message == "debug.draw_camera: a window or canvas drawing target is required")
+end
+try
+    debug.draw_navigation(grid, vec2(8, 8))
+    assert(false)
+catch message
+    assert(message == "debug.draw_navigation: a window or canvas drawing target is required")
+end
+try
+    debug.draw_tile_collision(map)
+    assert(false)
+catch message
+    assert(message == "debug.draw_tile_collision: a window or canvas drawing target is required")
+end
+try
+    debug.draw_entities(entities)
+    assert(false)
+catch message
+    assert(message == "debug.draw_entities: a window or canvas drawing target is required")
+end
+free(entities)
+free(map)
+free(grid)
+free(lens)
+print("runtime measurements and unavailable targets verified")

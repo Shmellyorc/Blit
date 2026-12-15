@@ -1177,6 +1177,20 @@ Vec2 tilemap_to_world(const Tilemap *map, Vec2 tile, bool center)
                   map->origin.y + (tile.y + offset) * map->tile_height};
 }
 
+Vec2 tilemap_transform_cell_point(uint32_t cell, Vec2 point)
+{
+    if (cell & TILEMAP_CELL_DIAGONAL) {
+        point = (Vec2){point.y, point.x};
+    }
+    if (cell & TILEMAP_CELL_FLIP_X) {
+        point.x = 1 - point.x;
+    }
+    if (cell & TILEMAP_CELL_FLIP_Y) {
+        point.y = 1 - point.y;
+    }
+    return point;
+}
+
 static Vec2 fractional_cell(const Tilemap *map, Vec2 world)
 {
     double x = (world.x - map->origin.x) / map->tile_width;
@@ -1578,7 +1592,7 @@ static bool append_draw(Tilemap *map, const TileLayer *layer, const TileChunk *c
     return true;
 }
 
-static const char *gather_cells(Tilemap *map, const TileLayer *layer, const int range[4])
+static const char *gather_cells(Tilemap *map, const TileLayer *layer, const int range[4], bool visual)
 {
     int left = chunk_coordinate(range[0]), top = chunk_coordinate(range[1]);
     int right = chunk_coordinate(range[2]), bottom = chunk_coordinate(range[3]);
@@ -1593,19 +1607,19 @@ static const char *gather_cells(Tilemap *map, const TileLayer *layer, const int 
         refresh_chunk(chunk);
         for (size_t j = 0; j < chunk->count; ++j) {
             int offset = chunk->occupied[j];
-            TilePlacement placement = chunk->placements ? chunk->placements[offset] : (TilePlacement){0};
+            TilePlacement placement = visual && chunk->placements ? chunk->placements[offset] : (TilePlacement){0};
             if (!append_draw(map, layer, chunk, range, offset, chunk->cells[offset], placement)) {
                 return "visible tile capacity exceeded";
             }
         }
-        for (size_t j = 0; j < chunk->overlay_count; ++j) {
+        for (size_t j = 0; visual && j < chunk->overlay_count; ++j) {
             const TileOverlay *overlay = chunk->overlays + j;
             if (!append_draw(map, layer, chunk, range, overlay->offset, overlay->cell, overlay->placement)) {
                 return "visible overlapping tile capacity exceeded";
             }
         }
     }
-    if (map->visible_count > 1) {
+    if (visual && map->visible_count > 1) {
         qsort(map->visible, map->visible_count, sizeof *map->visible, compare_draw_cells);
     }
     return NULL;
@@ -1849,7 +1863,7 @@ const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform
         }
         int range[4];
         cell_range(map, visible, origin, range);
-        const char *failure = gather_cells(map, item, range);
+        const char *failure = gather_cells(map, item, range, true);
         if (failure) {
             return failure;
         }
@@ -1869,4 +1883,49 @@ const char *tilemap_draw(Tilemap *map, Graphics *graphics, const CameraTransform
 size_t tilemap_drawn(const Tilemap *map)
 {
     return map->drawn;
+}
+
+const char *tilemap_draw_collision(Tilemap *map, Graphics *graphics, const CameraTransform *camera, Vec2 position,
+                                   int64_t layer, uint32_t color)
+{
+    Vec2 size;
+    if (!graphics_target_size(graphics, &size)) {
+        return "collision drawing requires a window or canvas target";
+    }
+    size_t begin, end;
+    if (!layer_selection(map, layer, &begin, &end) || !isfinite(position.x) || !isfinite(position.y)) {
+        return "invalid tilemap layer or drawing position";
+    }
+    Rect visible = camera_world_bounds(camera, size);
+    for (size_t i = begin; i < end; ++i) {
+        const TileLayer *item = map->layers + i;
+        Vec2 origin = {position.x + item->info.offset.x, position.y + item->info.offset.y};
+        if (!isfinite(origin.x) || !isfinite(origin.y)) {
+            return "tilemap layer drawing position is outside the supported range";
+        }
+        int range[4];
+        cell_range(map, visible, origin, range);
+        const char *failure = gather_cells(map, item, range, false);
+        if (failure) {
+            return failure;
+        }
+        for (size_t j = 0; j < map->visible_count; ++j) {
+            const TileDraw *cell = map->visible + j;
+            const Vec2 *polygon;
+            size_t count;
+            for (size_t k = 0; (count = tilemap_collision_polygon(map, cell->cell, k, &polygon)) != 0; ++k) {
+                Vec2 points[TILEMAP_COLLISION_POINTS];
+                for (size_t p = 0; p < count; ++p) {
+                    Vec2 point = tilemap_transform_cell_point(cell->cell, polygon[p]);
+                    Vec2 world = tilemap_to_world(map, (Vec2){cell->x + point.x, cell->y + point.y}, false);
+                    points[p] = (Vec2){world.x + origin.x, world.y + origin.y};
+                }
+                failure = draw_outline(graphics, points, count, color);
+                if (failure) {
+                    return failure;
+                }
+            }
+        }
+    }
+    return NULL;
 }

@@ -22,6 +22,7 @@ struct AtlasPage {
     GpuTexture *texture;
     MaxRects packing;
     size_t count;
+    int used_area;
     int reclaimed_area;
     int size;
     bool linear;
@@ -140,6 +141,7 @@ bool atlas_place(Atlas *atlas, GpuImage *image, ImageView backing, PixelRect rec
     }
     page->entries = entry;
     ++page->count;
+    page->used_area += placement.rectangle.width * placement.rectangle.height;
     image->placements = entry;
     *location = entry_location(entry);
     return true;
@@ -161,7 +163,9 @@ void atlas_forget(GpuImage *image)
             entry->next_page->previous_page = entry->previous_page;
         }
         --page->count;
-        page->reclaimed_area += entry->placement.rectangle.width * entry->placement.rectangle.height;
+        int area = entry->placement.rectangle.width * entry->placement.rectangle.height;
+        page->used_area -= area;
+        page->reclaimed_area += area;
         page->fragmented |= page->reclaimed_area >= page->size * page->size / 4;
         free(entry);
         entry = next;
@@ -288,4 +292,14 @@ void atlas_maintain(Atlas *atlas)
         }
         link = &page->next;
     }
+}
+
+AtlasUsage atlas_usage(const Atlas *atlas)
+{
+    AtlasUsage usage = {.pages = atlas->page_count};
+    for (const AtlasPage *page = atlas->pages; page; page = page->next) {
+        usage.used_pixels += (uint64_t)page->used_area;
+        usage.capacity_pixels += (uint64_t)page->size * (uint64_t)page->size;
+    }
+    return usage;
 }

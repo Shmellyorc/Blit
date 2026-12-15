@@ -3,6 +3,7 @@
 #include "shaders/drawing_embedded.h"
 
 #include <stddef.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -253,6 +254,10 @@ bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, SDL_GPUCo
     SDL_GPUBufferRegion to = {.buffer = draw->vertices, .size = size};
     SDL_UploadToGPUBuffer(copy, &from, &to, true);
     SDL_EndGPUCopyPass(copy);
+    if (draw->metrics) {
+        ++draw->metrics->vertex_uploads;
+        draw->metrics->upload_bytes += size;
+    }
     SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(commands, &target, 1, NULL);
     if (!pass) {
         return false;
@@ -295,6 +300,24 @@ bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, SDL_GPUCo
     SDL_DrawGPUPrimitives(pass, count, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
     ++draw->draw_calls;
+    if (draw->metrics) {
+        ++draw->metrics->draw_calls;
+        uint64_t identities[GPU_DRAW_SOURCES + 2] = {0};
+        for (size_t i = 0; i < source_count; ++i) {
+            if (sources[i].texture) {
+                identities[i] = sources[i].texture->identity;
+            }
+        }
+        identities[GPU_DRAW_SOURCES] = clip ? clip->identity : 0;
+        identities[GPU_DRAW_SOURCES + 1] = backdrop ? backdrop->identity : 0;
+        if (draw->has_material) {
+            for (size_t i = 0; i < GPU_DRAW_SOURCES + 2; ++i) {
+                draw->metrics->texture_switches += identities[i] != draw->last_material[i];
+            }
+        }
+        memcpy(draw->last_material, identities, sizeof identities);
+        draw->has_material = true;
+    }
     return true;
 }
 
@@ -386,7 +409,12 @@ bool gpu_texture_upload(GpuDraw *draw, GpuTexture *texture, ImageView image, Gpu
                                .w = width, .h = height, .d = 1};
     SDL_UploadToGPUTexture(pass, &from, &to, region.cycle);
     SDL_EndGPUCopyPass(pass);
-    return SDL_SubmitGPUCommandBuffer(commands);
+    bool submitted = SDL_SubmitGPUCommandBuffer(commands);
+    if (submitted && draw->metrics) {
+        ++draw->metrics->texture_uploads;
+        draw->metrics->upload_bytes += (uint64_t)width * height * 4;
+    }
+    return submitted;
 }
 
 bool gpu_image_prepare(GpuDraw *draw, GpuImage *image, ImageView view)
@@ -433,7 +461,9 @@ GpuTexture *gpu_texture_create(SDL_GPUDevice *device, const SDL_GPUTextureCreate
         free(texture);
         return NULL;
     }
-    *texture = (GpuTexture){.device = device, .handle = handle, .references = 1};
+    static _Atomic uint64_t last_identity;
+    uint64_t identity = atomic_fetch_add_explicit(&last_identity, 1, memory_order_relaxed) + 1;
+    *texture = (GpuTexture){.device = device, .handle = handle, .references = 1, .identity = identity};
     return texture;
 }
 

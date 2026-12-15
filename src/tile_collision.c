@@ -251,20 +251,6 @@ static Vec2 cell_delta(const CollisionBuild *build, Vec2 local)
     return (Vec2){local.x * size.x, local.y * size.y};
 }
 
-static Vec2 transform_tile_point(uint32_t cell, Vec2 point)
-{
-    if (cell & TILEMAP_CELL_DIAGONAL) {
-        point = (Vec2){point.y, point.x};
-    }
-    if (cell & TILEMAP_CELL_FLIP_X) {
-        point.x = 1 - point.x;
-    }
-    if (cell & TILEMAP_CELL_FLIP_Y) {
-        point.y = 1 - point.y;
-    }
-    return point;
-}
-
 static const char *tile_polygons(CollisionBuild *build, StaticBody *body, Surface surface, uint32_t cell, Vec2 local)
 {
     const Vec2 *vertices;
@@ -272,7 +258,7 @@ static const char *tile_polygons(CollisionBuild *build, StaticBody *body, Surfac
     for (size_t i = 0; (count = tilemap_collision_polygon(build->map, cell, i, &vertices)) != 0; ++i) {
         Vec2 points[TILEMAP_COLLISION_POINTS];
         for (size_t j = 0; j < count; ++j) {
-            points[j] = cell_delta(build, plus(local, transform_tile_point(cell, vertices[j])));
+            points[j] = cell_delta(build, plus(local, tilemap_transform_cell_point(cell, vertices[j])));
         }
         const char *failure = static_polygon(body, surface, points, count);
         if (failure) {
@@ -501,7 +487,7 @@ static const char *object_tile(CollisionBuild *build, StaticBody *body, Value ob
     for (size_t i = 0; (count = tilemap_collision_polygon(build->map, cell, i, &vertices)) != 0; ++i) {
         Vec2 points[TILEMAP_COLLISION_POINTS];
         for (size_t j = 0; j < count; ++j) {
-            Vec2 point = transform_tile_point(cell, vertices[j]);
+            Vec2 point = tilemap_transform_cell_point(cell, vertices[j]);
             points[j] = rotate((Vec2){(point.x - pivot.x) * size.x, (point.y - pivot.y) * size.y}, rotation);
         }
         failure = static_polygon(body, surface, points, count);

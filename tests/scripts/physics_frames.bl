@@ -1,5 +1,6 @@
 import draw
 import physics
+import runtime
 import window
 
 ball := physics.create(physics.body.DYNAMIC, vec2(0, 0))
@@ -15,6 +16,7 @@ fn checkpoint_enter(other : physics_body, sensor : bool)
 end
 
 fn enter()
+    runtime.measure()
     physics.add_circle(ball, 6)
     physics.add_rect(checkpoint, vec2(24, 4), sensor = true)
     physics.contact_enter(checkpoint).connect(checkpoint_enter)
@@ -36,6 +38,12 @@ fn update(seconds : float)
     if steps >= 20 then
         assert(steps == 20 and passed and physics.position(ball).y > 52 and physics.position(ball).y < 58)
         assert(physics.position(manual) == vec2(0, 0))
+        measurements := runtime.stats()
+        assert(measurements.measuring and measurements.frames >= 2)
+        assert(measurements.fps > 0 and measurements.frame_time > 0 and measurements.gpu_time == nil)
+        assert(measurements.update_time >= 0 and measurements.fixed_update_time >= 0 and measurements.draw_submission_time >= 0)
+        assert(measurements.physics_steps >= steps and measurements.batches > 0 and measurements.draw_calls >= measurements.batches)
+        free(measurements)
         window.close()
         print("physics fixed updates verified")
     end

@@ -885,6 +885,16 @@ bool audio_voice_alive(const Audio *audio, ObjectHandle handle)
     return find_voice(audio, handle) != NULL;
 }
 
+size_t audio_voice_count(const Audio *audio)
+{
+    size_t count = 0;
+    for (size_t i = 0; audio && i < audio->count; ++i) {
+        const Voice *voice = audio->slots[i].voice;
+        count += voice && voice_end(audio, voice) == AUDIO_FINISH_NONE;
+    }
+    return count;
+}
+
 bool audio_voice_playing(const Audio *audio, ObjectHandle handle)
 {
     Voice *voice = find_voice(audio, handle);

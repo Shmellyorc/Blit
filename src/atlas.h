@@ -26,5 +26,6 @@ bool atlas_place(Atlas *atlas, GpuImage *image, ImageView backing, PixelRect rec
 void atlas_forget(GpuImage *image);
 void atlas_maintain(Atlas *atlas);
 void atlas_destroy(Atlas *atlas);
+AtlasUsage atlas_usage(const Atlas *atlas);
 
 #endif

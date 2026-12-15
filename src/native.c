@@ -1206,6 +1206,22 @@ static const ParameterInfo ui_set_theme_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("theme", TYPE_ANY),
 };
 static const ParameterInfo resource_value_parameters[] = {GAME_PARAMETER("value", TYPE_ANY)};
+static const ParameterInfo runtime_measure_parameters[] = {GAME_PARAMETER("enabled", TYPE_BOOL)};
+static const ParameterInfo debug_camera_parameters[] = {
+    GAME_PARAMETER("camera", TYPE_CAMERA), GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("color", TYPE_COLOR),
+};
+static const ParameterInfo debug_navigation_parameters[] = {
+    GAME_PARAMETER("grid", TYPE_PATH_GRID), GAME_PARAMETER("cell_size", TYPE_VEC2),
+    GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("projection", TYPE_TILEMAP_PROJECTION),
+    GAME_PARAMETER("lines", TYPE_COLOR), GAME_PARAMETER("blocked", TYPE_COLOR), GAME_PARAMETER("weighted", TYPE_COLOR),
+};
+static const ParameterInfo debug_collision_parameters[] = {
+    GAME_PARAMETER("map", TYPE_TILEMAP), GAME_PARAMETER("position", TYPE_VEC2),
+    GAME_PARAMETER("layer", TYPE_ANY), GAME_PARAMETER("color", TYPE_COLOR),
+};
+static const ParameterInfo debug_entities_parameters[] = {
+    GAME_PARAMETER("entities", TYPE_ARRAY), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("color", TYPE_COLOR),
+};
 static const ParameterInfo ui_typography_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("align", TYPE_FONT_ALIGN), GAME_PARAMETER("wrap", TYPE_FLOAT),
     GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FONT_DIRECTION),
@@ -2042,6 +2058,12 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_MONITOR_EVENTS] = {TEXT("events"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_RESOURCE_VALID] = {TEXT("valid"), resource_value_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_RESOURCE_INFO] = {TEXT("info"), resource_value_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_RUNTIME_MEASURE] = {TEXT("measure"), runtime_measure_parameters, 0, 1, TYPE_VOID},
+    [NATIVE_RUNTIME_STATS] = {TEXT("stats"), NULL, 0, 0, TYPE_DICT},
+    [NATIVE_DEBUG_DRAW_CAMERA] = {TEXT("draw_camera"), debug_camera_parameters, 1, 3, TYPE_VOID},
+    [NATIVE_DEBUG_DRAW_NAVIGATION] = {TEXT("draw_navigation"), debug_navigation_parameters, 2, 7, TYPE_VOID},
+    [NATIVE_DEBUG_DRAW_TILE_COLLISION] = {TEXT("draw_tile_collision"), debug_collision_parameters, 1, 4, TYPE_VOID},
+    [NATIVE_DEBUG_DRAW_ENTITIES] = {TEXT("draw_entities"), debug_entities_parameters, 1, 3, TYPE_VOID},
 };
 
 static const NativeLibrary libraries[] = {
@@ -2089,6 +2111,8 @@ static const NativeLibrary libraries[] = {
     {TEXT("xpack"), NATIVE_XPACK_MOUNT, NATIVE_XPACK_ADD_SCENE},
     {TEXT("monitor"), NATIVE_MONITOR_COUNT, NATIVE_MONITOR_EVENTS},
     {TEXT("resource"), NATIVE_RESOURCE_VALID, NATIVE_RESOURCE_INFO},
+    {TEXT("runtime"), NATIVE_RUNTIME_MEASURE, NATIVE_RUNTIME_STATS},
+    {TEXT("debug"), NATIVE_DEBUG_DRAW_CAMERA, NATIVE_DEBUG_DRAW_ENTITIES},
 };
 
 const NativeLibrary *native_libraries(size_t *count)

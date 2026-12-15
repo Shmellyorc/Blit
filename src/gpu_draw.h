@@ -23,6 +23,7 @@ typedef struct {
     SDL_GPUDevice *device;
     SDL_GPUTexture *handle;
     size_t references;
+    uint64_t identity;
 } GpuTexture;
 
 typedef struct {
@@ -75,6 +76,9 @@ typedef struct {
     GpuDrawPipeline targets[BLEND_REPLACE + 1];
     GpuDrawPipeline presentation;
     uint64_t draw_calls;
+    RenderMetrics *metrics;
+    uint64_t last_material[GPU_DRAW_SOURCES + 2];
+    bool has_material;
 } GpuDraw;
 
 bool gpu_draw_init(GpuDraw *draw, SDL_GPUDevice *device);

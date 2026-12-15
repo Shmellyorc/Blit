@@ -127,18 +127,6 @@ static FrameMetrics sample(Profiler *profile, const Graphics *graphics)
     return frame;
 }
 
-static size_t live_bytes(const Heap *heap)
-{
-    size_t bytes = 0;
-    for (size_t i = 0; i < heap->count; ++i) {
-        HeapAllocation entry;
-        if (heap_live_allocation(heap, i, &entry)) {
-            bytes = entry.tracked_bytes > SIZE_MAX - bytes ? SIZE_MAX : bytes + entry.tracked_bytes;
-        }
-    }
-    return bytes;
-}
-
 void profiler_begin_window(Profiler *profile, const Graphics *graphics)
 {
     const char *driver = graphics_driver(graphics);
@@ -178,7 +166,7 @@ void profiler_frame(Profiler *profile, const Graphics *graphics, const Heap *hea
         .audio_frames = difference(after.audio_frames, before.audio_frames),
         .atlas_pages = after.atlas_pages,
         .live_objects = heap->live,
-        .heap_bytes = live_bytes(heap),
+        .heap_bytes = heap_usage(heap).bytes,
     };
     if (!reserve(&profile->frames, &profile->frame_capacity, profile->sample_count + 1, sizeof *profile->frames)) {
         profile->complete = false;
@@ -195,7 +183,7 @@ void profiler_before_teardown(Profiler *profile, const Graphics *graphics, const
     profile->last = sample(profile, graphics);
     profile->live_before_teardown = heap->live;
     profile->released_before_teardown = profile->heap.releases;
-    size_t bytes = live_bytes(heap);
+    size_t bytes = heap_usage(heap).bytes;
     if (bytes > profile->peak_sampled_bytes) {
         profile->peak_sampled_bytes = bytes;
     }

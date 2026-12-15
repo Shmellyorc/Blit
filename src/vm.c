@@ -28,6 +28,7 @@
 #include "platform.h"
 #include "graphics.h"
 #include "draw_geometry.h"
+#include "debug_draw.h"
 #include "image.h"
 #include "camera.h"
 #include "font_internal.h"
@@ -201,6 +202,32 @@ typedef struct {
     size_t capacity;
 } ActiveTimers;
 
+typedef enum { PHASE_UPDATE, PHASE_FIXED, PHASE_DRAW, PHASE_COUNT } TimedPhase;
+
+typedef struct {
+    uint64_t elapsed[PHASE_COUNT];
+    unsigned measured;
+    unsigned unavailable;
+} PhaseTimes;
+
+typedef struct {
+    HeapMetrics heap, heap_start;
+    PhysicsMetrics physics, physics_start;
+    RenderMetrics render;
+    PhaseTimes current, last;
+    uint64_t epoch;
+    uint64_t last_present_ns, frame_ns, frames;
+    uint64_t tilemap_draws, tilemap_backgrounds, tilemap_items, tilemap_cpu_ns, tilemap_timed;
+    bool enabled;
+    bool has_present;
+} RuntimeStats;
+
+typedef struct {
+    uint64_t started;
+    uint64_t epoch;
+    bool valid;
+} CpuMark;
+
 struct Vm {
     const Program *program;
     Program scene_program;
@@ -234,6 +261,7 @@ struct Vm {
     size_t profile_depth;
     uint64_t profile_started;
     bool profile_timed;
+    RuntimeStats stats;
     Heap heap;
     Vfs vfs;
     HostProcesses host_processes;
@@ -1405,6 +1433,142 @@ static bool named_values(Vm *vm, const Frame *frame, const char *const *fields, 
     return true;
 }
 
+static CpuMark begin_measurement(const RuntimeStats *stats)
+{
+    CpuMark mark = {0};
+    if (stats->enabled) {
+        mark.epoch = stats->epoch;
+        mark.valid = runtime_clock_thread_cpu(&mark.started);
+    }
+    return mark;
+}
+
+static bool end_measurement(const RuntimeStats *stats, CpuMark mark, uint64_t *elapsed)
+{
+    uint64_t now;
+    if (!mark.valid || mark.epoch != stats->epoch || !runtime_clock_thread_cpu(&now) || now < mark.started) {
+        return false;
+    }
+    *elapsed = now - mark.started;
+    return true;
+}
+
+static void measure_phase(RuntimeStats *stats, CpuMark mark, TimedPhase phase)
+{
+    uint64_t elapsed;
+    if (end_measurement(stats, mark, &elapsed)) {
+        stats->current.elapsed[phase] += elapsed;
+        stats->current.measured |= 1u << phase;
+    } else if (mark.epoch && mark.epoch == stats->epoch) {
+        stats->current.unavailable |= 1u << phase;
+    }
+}
+
+static void measure_tilemap(RuntimeStats *stats, CpuMark mark, bool background, size_t items)
+{
+    if (!stats->enabled) {
+        return;
+    }
+    stats->tilemap_draws += !background;
+    stats->tilemap_backgrounds += background;
+    stats->tilemap_items += items;
+    uint64_t elapsed;
+    if (end_measurement(stats, mark, &elapsed)) {
+        stats->tilemap_cpu_ns += elapsed;
+        ++stats->tilemap_timed;
+    }
+}
+
+static void measure_present(RuntimeStats *stats)
+{
+    if (!stats->enabled) {
+        return;
+    }
+    uint64_t now;
+    bool valid = runtime_clock_now(&now);
+    stats->frame_ns = valid && stats->has_present && now > stats->last_present_ns ? now - stats->last_present_ns : 0;
+    stats->has_present = valid;
+    stats->last_present_ns = valid ? now : 0;
+    stats->last = stats->current;
+    stats->current = (PhaseTimes){0};
+    ++stats->frames;
+}
+
+static void runtime_measure(Vm *vm, bool enabled)
+{
+    RuntimeStats *stats = &vm->stats;
+    if (stats->enabled == enabled) {
+        return;
+    }
+    uint64_t epoch = stats->epoch + 1;
+    *stats = (RuntimeStats){.enabled = enabled, .epoch = epoch};
+    Profiler *profile = vm->options->profile;
+    vm->heap.metrics = profile ? &profile->heap : enabled ? &stats->heap : NULL;
+    vm->physics.metrics = profile ? &profile->physics : enabled ? &stats->physics : NULL;
+    if (enabled) {
+        stats->heap_start = *vm->heap.metrics;
+        stats->physics_start = *vm->physics.metrics;
+    }
+    graphics_render_metrics(vm->graphics, enabled ? &stats->render : NULL);
+}
+
+static Value stat_count(uint64_t count)
+{
+    return value_integer(count > INT64_MAX ? INT64_MAX : (int64_t)count);
+}
+
+static Value stat_number(double value, bool available)
+{
+    return available ? (Value){VALUE_FLOAT, {.decimal = value}} : (Value){.kind = VALUE_NIL};
+}
+
+static Value phase_time(const PhaseTimes *times, TimedPhase phase)
+{
+    return stat_number((double)times->elapsed[phase] / 1e9, ((times->measured & ~times->unavailable) & (1u << phase)) != 0);
+}
+
+static bool runtime_snapshot(Vm *vm, const Frame *frame, Value *result)
+{
+    const RuntimeStats *stats = &vm->stats;
+    HeapUsage heap = heap_usage(&vm->heap);
+    AtlasUsage atlas = graphics_atlas_usage(vm->graphics);
+    size_t voices = audio_voice_count(vm->audio);
+    HeapMetrics heap_metrics = stats->enabled ? *vm->heap.metrics : (HeapMetrics){0};
+    PhysicsMetrics physics = stats->enabled ? *vm->physics.metrics : (PhysicsMetrics){0};
+    uint64_t physics_steps = physics.steps - stats->physics_start.steps;
+    bool physics_timed = physics.timed_steps > stats->physics_start.timed_steps &&
+                         physics.timed_steps - stats->physics_start.timed_steps == physics_steps;
+    const RenderMetrics *render = &stats->render;
+    static const char *const keys[] = {
+        "measuring", "frames", "fps", "frame_time", "update_time", "fixed_update_time", "draw_submission_time", "gpu_time",
+        "draw_calls", "batches", "texture_switches", "vertex_uploads", "texture_uploads", "gpu_upload_bytes",
+        "atlas_pages", "atlas_used_pixels", "atlas_capacity_pixels", "atlas_occupancy", "atlas_bytes",
+        "active_resources", "active_voices", "managed_allocations", "managed_bytes", "allocations", "releases",
+        "physics_steps", "physics_time", "tilemap_draws", "tilemap_backgrounds", "tilemap_items", "tilemap_time",
+    };
+    const Value values[] = {
+        value_bool(stats->enabled), stat_count(stats->frames),
+        stat_number(stats->frame_ns ? 1e9 / (double)stats->frame_ns : 0, stats->frame_ns != 0),
+        stat_number((double)stats->frame_ns / 1e9, stats->frame_ns != 0),
+        phase_time(&stats->last, PHASE_UPDATE), phase_time(&stats->last, PHASE_FIXED), phase_time(&stats->last, PHASE_DRAW),
+        {.kind = VALUE_NIL},
+        stat_count(render->draw_calls), stat_count(render->batches), stat_count(render->texture_switches),
+        stat_count(render->vertex_uploads), stat_count(render->texture_uploads), stat_count(render->upload_bytes),
+        stat_count(atlas.pages), stat_count(atlas.used_pixels), stat_count(atlas.capacity_pixels),
+        stat_number(atlas.capacity_pixels ? (double)atlas.used_pixels / (double)atlas.capacity_pixels : 0,
+                    atlas.capacity_pixels != 0),
+        stat_count(atlas.capacity_pixels * 4), stat_count(heap.resources + voices), stat_count(voices),
+        stat_count(heap.allocations), stat_count(heap.bytes), stat_count(heap_metrics.allocations - stats->heap_start.allocations),
+        stat_count(heap_metrics.releases - stats->heap_start.releases),
+        stat_count(physics_steps), stat_number((double)(physics.cpu_ns - stats->physics_start.cpu_ns) / 1e9, physics_timed),
+        stat_count(stats->tilemap_draws), stat_count(stats->tilemap_backgrounds), stat_count(stats->tilemap_items),
+        stat_number((double)stats->tilemap_cpu_ns / 1e9,
+                    stats->tilemap_timed && stats->tilemap_timed == stats->tilemap_draws + stats->tilemap_backgrounds),
+    };
+    _Static_assert(sizeof keys / sizeof keys[0] == sizeof values / sizeof values[0], "runtime statistics fields");
+    return named_values(vm, frame, keys, values, sizeof keys / sizeof keys[0], result);
+}
+
 static bool native_resource_info(Vm *vm, const Frame *frame, Value value, Value *result)
 {
     ResourceInfo info;
@@ -2507,6 +2671,10 @@ static bool window_create(Vm *vm, const Frame *frame, const Slot *args)
         return vm_error(vm, frame, active_span(frame), "BL5001", "window.create: %s", failure);
     }
     vm->last_present = 0;
+    vm->stats.has_present = false;
+    vm->stats.frame_ns = 0;
+    vm->stats.current = vm->stats.last = (PhaseTimes){0};
+    graphics_render_metrics(vm->graphics, vm->stats.enabled ? &vm->stats.render : NULL);
     if (vm->options->profile) {
         graphics_metrics(vm->graphics, &vm->options->profile->graphics);
         profiler_begin_window(vm->options->profile, vm->graphics);
@@ -2527,11 +2695,14 @@ static bool window_present(Vm *vm, const Frame *frame, bool manual)
             return runtime_error(vm, frame, "cannot wait on frame clock");
         }
     }
+    CpuMark mark = begin_measurement(&vm->stats);
     const char *failure = graphics_present(vm->graphics);
     if (failure) {
         return vm_error(vm, frame, active_span(frame), "BL5001", "window.present: %s", failure);
     }
     vm->last_present = now;
+    measure_phase(&vm->stats, mark, PHASE_DRAW);
+    measure_present(&vm->stats);
     if (vm->options->profile) {
         profiler_frame(vm->options->profile, vm->graphics, &vm->heap);
     }
@@ -3127,6 +3298,7 @@ static bool native_canvas(Vm *vm, const Frame *frame, NativeId operation, const 
                            &canvas, error, sizeof error)) {
             return vm_error(vm, frame, span, "BL5001", "canvas.create: %s", error);
         }
+        graphics_render_metrics(vm->graphics, vm->stats.enabled ? &vm->stats.render : NULL);
         AllocationSite site = {&frame->fn->module->source, span};
         HeapStatus status = heap_make_canvas(&vm->heap, canvas, frame->id, site, result);
         if (status != HEAP_OK) {
@@ -5906,6 +6078,77 @@ static bool tilemap_resolve_layer(Vm *vm, const Frame *frame, NativeId operation
     return tilemap_failure(vm, frame, operation, "layer must be an integer index or a string name");
 }
 
+static bool debug_draw_failure(Vm *vm, const Frame *frame, NativeId operation, const char *failure)
+{
+    return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "debug.%s: %s",
+                               natives[operation].name.data, failure);
+}
+
+static bool native_debug_draw(Vm *vm, const Frame *frame, NativeId operation, const Slot *args)
+{
+    Vec2 size;
+    if (!graphics_target_size(vm->graphics, &size)) {
+        return debug_draw_failure(vm, frame, operation, "a window or canvas drawing target is required");
+    }
+    if (!apply_draw_camera(vm, frame)) {
+        return false;
+    }
+    Span span = active_span(frame);
+    const char *failure = NULL;
+    if (operation == NATIVE_DEBUG_DRAW_CAMERA) {
+        Camera *camera;
+        if (!check_heap(vm, frame, span, heap_get_camera(&vm->heap, args[0].value, &camera))) {
+            return false;
+        }
+        failure = debug_draw_camera(vm->graphics, camera, args[1].bound ? args[1].value.as.vec2 : size,
+            args[2].bound ? args[2].value.as.color : UINT32_C(0x77d9ffff));
+    } else if (operation == NATIVE_DEBUG_DRAW_ENTITIES) {
+        failure = debug_draw_entities(&vm->heap, vm->graphics, args[0].value,
+            args[1].bound ? args[1].value.as.vec2 : (Vec2){0},
+            args[2].bound ? args[2].value.as.color : UINT32_C(0xffd75fff));
+    } else {
+        CameraTransform view;
+        const Camera *camera = heap_camera(&vm->heap, vm->active_camera);
+        if (!camera_transform(camera, size, &view)) {
+            return debug_draw_failure(vm, frame, operation, "invalid drawing target dimensions");
+        }
+        if (operation == NATIVE_DEBUG_DRAW_NAVIGATION) {
+            PathGrid *grid;
+            if (!check_heap(vm, frame, span, heap_get_path_grid(&vm->heap, args[0].value, &grid))) {
+                return false;
+            }
+            NavigationOverlay overlay = {
+                .position = args[2].bound ? args[2].value.as.vec2 : (Vec2){0},
+                .cell_size = args[1].value.as.vec2,
+                .projection = args[3].bound ? (TilemapProjection)args[3].value.as.enumeration.integer : TILEMAP_ORTHOGONAL,
+                .lines = args[4].bound ? args[4].value.as.color : UINT32_C(0x64e1a080),
+                .blocked = args[5].bound ? args[5].value.as.color : UINT32_C(0xf0475480),
+                .weighted = args[6].bound ? args[6].value.as.color : UINT32_C(0xffcf5680),
+            };
+            failure = debug_draw_navigation(vm->graphics, &view, grid, &overlay);
+        } else {
+            Tilemap *map;
+            if (!check_heap(vm, frame, span, heap_get_tilemap(&vm->heap, args[0].value, &map))) {
+                return false;
+            }
+            int64_t layer = -1;
+            if (args[2].bound && !value_as_integer(args[2].value, &layer)) {
+                if (value_type(args[2].value) != TYPE_STRING) {
+                    return debug_draw_failure(vm, frame, operation, "layer must be an integer index or a string name");
+                }
+                layer = tilemap_layer_index(map, value_string_text(args[2].value));
+                if (layer < 0) {
+                    return debug_draw_failure(vm, frame, operation, "tilemap layer name was not found");
+                }
+            }
+            failure = tilemap_draw_collision(map, vm->graphics, &view,
+                args[1].bound ? args[1].value.as.vec2 : (Vec2){0}, layer,
+                args[3].bound ? args[3].value.as.color : UINT32_C(0xff8578ff));
+        }
+    }
+    return debug_draw_failure(vm, frame, operation, failure);
+}
+
 static bool own_tilemap(Vm *vm, const Frame *frame, Tilemap *map, Value *result)
 {
     Span span = active_span(frame);
@@ -6339,14 +6582,23 @@ static bool native_tilemap_draw(Vm *vm, const Frame *frame, NativeId operation, 
     Vec2 position = args[1].bound ? args[1].value.as.vec2 : (Vec2){0, 0};
     const CameraTransform *view = camera ? &transform : NULL;
     if (operation == NATIVE_TILEMAP_DRAW_BACKGROUND) {
-        return tilemap_failure(vm, frame, operation, tilemap_draw_background(map, vm->graphics, view, position));
+        CpuMark mark = begin_measurement(&vm->stats);
+        const char *failure = tilemap_draw_background(map, vm->graphics, view, position);
+        if (!failure) {
+            measure_tilemap(&vm->stats, mark, true, 0);
+        }
+        return tilemap_failure(vm, frame, operation, failure);
     }
     uint64_t now;
     if (!scheduler_now(vm, &now)) {
         return tilemap_failure(vm, frame, operation, "cannot read the animation clock");
     }
+    CpuMark mark = begin_measurement(&vm->stats);
     const char *failure = tilemap_draw(map, vm->graphics, view, position, layer, args[3].bound && args[3].value.as.boolean,
         game_clock_elapsed(&vm->game_clock, true), game_clock_elapsed(&vm->game_clock, false));
+    if (!failure && vm->stats.enabled) {
+        measure_tilemap(&vm->stats, mark, false, tilemap_drawn(map));
+    }
     return tilemap_failure(vm, frame, operation, failure);
 }
 
@@ -9754,6 +10006,14 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return true;
     case NATIVE_RESOURCE_INFO:
         return native_resource_info(vm, frame, args[0].value, result);
+    case NATIVE_RUNTIME_MEASURE:
+        runtime_measure(vm, !args[0].bound || args[0].value.as.boolean);
+        return true;
+    case NATIVE_RUNTIME_STATS:
+        return runtime_snapshot(vm, frame, result);
+    case NATIVE_DEBUG_DRAW_CAMERA: case NATIVE_DEBUG_DRAW_NAVIGATION:
+    case NATIVE_DEBUG_DRAW_TILE_COLLISION: case NATIVE_DEBUG_DRAW_ENTITIES:
+        return native_debug_draw(vm, frame, id, args);
     case NATIVE_TEST_RUN: return register_test(vm, frame, args);
     case NATIVE_JSON_PARSE: {
         Text text = value_string_text(args[0].value);
@@ -12237,6 +12497,10 @@ static bool run_frames(Vm *vm)
             return false;
         }
         accumulator = fminl(accumulator + vm->game_clock.delta * FIXED_HZ, step_units * MAX_FIXED_STEPS);
+        CpuMark fixed = {0};
+        if (frame_running(vm) && accumulator >= step_units) {
+            fixed = begin_measurement(&vm->stats);
+        }
         while (frame_running(vm) && accumulator >= step_units) {
             input_begin_fixed(vm->input);
             bool stepped = call_lifecycle(vm, LIFECYCLE_FIXED_UPDATE, step_seconds);
@@ -12253,19 +12517,24 @@ static bool run_frames(Vm *vm)
             }
             accumulator -= step_units;
         }
+        measure_phase(&vm->stats, fixed, PHASE_FIXED);
         double delta = (double)(vm->game_clock.delta / 1e9L);
+        CpuMark update = begin_measurement(&vm->stats);
         if (frame_running(vm) && !call_lifecycle(vm, LIFECYCLE_UPDATE, delta)) {
             return false;
         }
         if (frame_running(vm) && !scene_phase(vm, caller, LIFECYCLE_UPDATE, delta)) {
             return false;
         }
+        measure_phase(&vm->stats, update, PHASE_UPDATE);
+        CpuMark draw = begin_measurement(&vm->stats);
         if (frame_running(vm) && !call_lifecycle(vm, LIFECYCLE_DRAW, 0)) {
             return false;
         }
         if (frame_running(vm) && !scene_phase(vm, caller, LIFECYCLE_DRAW, 0)) {
             return false;
         }
+        measure_phase(&vm->stats, draw, PHASE_DRAW);
         if (frame_running(vm) && !window_present(vm, &caller, false)) {
             return false;
         }

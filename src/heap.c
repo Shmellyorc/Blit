@@ -332,7 +332,7 @@ static bool is_packed(Type type)
     return type >= TYPE_BYTE && type <= TYPE_FLOAT;
 }
 
-static HeapAllocation allocation_info(const ManagedObject *object, uint32_t index)
+static size_t managed_bytes(const ManagedObject *object)
 {
     size_t width = object->kind == VALUE_DICT ? sizeof(Entry) : element_size(object->array.element);
     size_t stride = object->shape && object->packed_fields ? object->shape->stride : 0;
@@ -341,8 +341,28 @@ static HeapAllocation allocation_info(const ManagedObject *object, uint32_t inde
     if (object->kind == VALUE_TIMER && object->timer) {
         bytes += sizeof *object->timer;
     }
+    return bytes;
+}
+
+static HeapAllocation allocation_info(const ManagedObject *object, uint32_t index)
+{
     return (HeapAllocation){.handle = {index, object->generation}, .owner = object->owner, .root = object->root,
-        .claim = object->claim, .tracked_bytes = bytes, .kind = object->kind, .allocated = object->allocated};
+        .claim = object->claim, .tracked_bytes = managed_bytes(object), .kind = object->kind, .allocated = object->allocated};
+}
+
+HeapUsage heap_usage(const Heap *heap)
+{
+    HeapUsage result = {.allocations = heap->live};
+    for (size_t i = 0; i < heap->count; ++i) {
+        const ManagedObject *object = heap->objects + i;
+        if (!object->live) {
+            continue;
+        }
+        result.resources += object->kind != VALUE_ARRAY && object->kind != VALUE_DICT && object->kind != VALUE_SIGNAL;
+        size_t bytes = managed_bytes(object);
+        result.bytes += bytes > SIZE_MAX - result.bytes ? SIZE_MAX - result.bytes : bytes;
+    }
+    return result;
 }
 
 bool heap_live_allocation(const Heap *heap, size_t index, HeapAllocation *result)

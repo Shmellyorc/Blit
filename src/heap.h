@@ -70,6 +70,11 @@ typedef struct {
     uint64_t releases;
     size_t peak_live;
 } HeapMetrics;
+typedef struct {
+    size_t allocations;
+    size_t resources;
+    size_t bytes;
+} HeapUsage;
 typedef struct Archive Archive;
 typedef struct Image Image;
 typedef struct Canvas Canvas;
@@ -225,6 +230,7 @@ void heap_unwind_globals(Heap *heap, uint32_t first, uint32_t count);
 void heap_unwind_scope(Heap *heap, uint64_t scope);
 size_t heap_report_leaks(const Heap *heap, FILE *out, DiagnosticStyle style);
 bool heap_live_allocation(const Heap *heap, size_t index, HeapAllocation *result);
+HeapUsage heap_usage(const Heap *heap);
 bool heap_released_allocation(const Heap *heap, size_t index, HeapAllocation *result);
 void heap_destroy(Heap *heap);
 

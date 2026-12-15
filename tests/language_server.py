@@ -801,6 +801,17 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, "resource.v", True))
     assert [item["label"] for item in choices] == ["valid"], choices
 
+    measurements = ('import debug\nimport pathfinding\nimport runtime\n'
+                    'grid := pathfinding.grid(4, 6)\nruntime.measure()\nreport := runtime.stats()\n'
+                    'debug.draw_navigation(grid, cell_size = vec2(8, 8))\n')
+    assert replace(measurements, version + 104) == []
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, measurements, 6, "cell_size ="))
+    assert "cell_size : vec2" in hints["signatures"][0]["label"], hints
+    unfinished = measurements + "runtime.st\n"
+    replace(unfinished, version + 105)
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 7, "runtime.st", True))
+    assert [item["label"] for item in choices] == ["stats"], choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

@@ -609,6 +609,9 @@ static const char *flush_effect(Graphics *graphics, const float *effect)
                             (Uint32)graphics->vertex_count)) {
         return gpu_error(graphics);
     }
+    if (graphics->drawing.metrics) {
+        ++graphics->drawing.metrics->batches;
+    }
     discard_batch(graphics);
     return NULL;
 }
@@ -2019,6 +2022,19 @@ void graphics_metrics(Graphics *graphics, GraphicsMetrics *metrics)
     if (graphics) {
         graphics->metrics = metrics;
     }
+}
+
+void graphics_render_metrics(Graphics *graphics, RenderMetrics *metrics)
+{
+    if (graphics && graphics->drawing.metrics != metrics) {
+        graphics->drawing.metrics = metrics;
+        graphics->drawing.has_material = false;
+    }
+}
+
+AtlasUsage graphics_atlas_usage(const Graphics *graphics)
+{
+    return graphics ? atlas_usage(&graphics->atlas) : (AtlasUsage){0};
 }
 
 size_t graphics_atlas_pages(const Graphics *graphics)

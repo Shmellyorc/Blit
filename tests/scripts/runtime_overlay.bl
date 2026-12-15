@@ -1,0 +1,68 @@
+import camera
+import canvas
+import debug
+import draw
+import image
+import pathfinding
+import runtime
+import tilemap
+
+runtime.measure()
+surface := canvas.create(96, 64)
+draw.target(surface)
+draw.clear(#000000)
+lens := camera.create(vec2(13.5, 11.5), rotation = 90)
+camera.set_bounds(lens, rect(3, 3, 27, 23))
+debug.draw_camera(lens, size = vec2(10, 8), color = #77d9ff)
+free(lens)
+
+grid := pathfinding.grid(2, 2)
+pathfinding.block(grid, vec2(1, 0))
+pathfinding.set_weight(grid, vec2(0, 1), 3)
+debug.draw_navigation(grid, vec2(6, 6), position = vec2(30, 6),
+    lines = #00000000, blocked = #ff0000, weighted = #ffff00)
+debug.draw_navigation(grid, vec2(10, 8), position = vec2(52, 5), projection = tilemap.projection.ISOMETRIC,
+    lines = #00000000, blocked = #00ff00, weighted = #00000000)
+free(grid)
+
+sheet := image.create(8, 8, #4488cc)
+map := tilemap.create(4, 4, 8, 8)
+tilemap.add_tileset(map, sheet)
+free(sheet)
+tilemap.set_collision(map, 1, rect(0.125, 0.25, 0.25, 0.5))
+tilemap.set(map, 0, 0, 1, flip_x = true)
+debug.draw_tile_collision(map, position = vec2(15.5, 34.5), color = #eeb0ff)
+tilemap.draw(map, position = vec2(46, 34))
+
+entities := [{position := vec2(80.5, 43.5), size := vec2(10, 6), pivot := vec2(0.5, 0.5), rotation := 90}]
+debug.draw_entities(entities, color = #ffffff)
+free(entities)
+
+pixels := canvas.to_image(surface)
+assert(image.get_pixel(pixels, 13, 6) == #77d9ff)
+assert(image.get_pixel(pixels, 10, 3) == #77d9ff)
+assert(image.get_pixel(pixels, 38, 8) == #ff0000 and image.get_pixel(pixels, 32, 14) == #ffff00)
+assert(image.get_pixel(pixels, 57, 13) == #00ff00)
+assert(image.get_pixel(pixels, 20, 38) == #eeb0ff and image.get_pixel(pixels, 16, 38) == #000000)
+assert(image.get_pixel(pixels, 48, 38) == #4488cc)
+assert(image.get_pixel(pixels, 80, 43) == #ffffff and image.get_pixel(pixels, 77, 40) == #ffffff)
+free(pixels)
+
+draw.rect(rect(1, 1, 2, 2), #ffffff)
+pixels = canvas.to_image(surface)
+free(pixels)
+stats := runtime.stats()
+assert(stats.batches >= 2 and stats.draw_calls >= stats.batches and stats.texture_switches > 0)
+assert(stats.vertex_uploads >= 2 and stats.texture_uploads >= 1 and stats.gpu_upload_bytes > 0)
+assert(stats.tilemap_draws == 1 and stats.tilemap_items == 1)
+assert(stats.gpu_time == nil and stats.frames == 0)
+assert(stats.atlas_pages >= 1 and stats.atlas_used_pixels > 0)
+assert(stats.atlas_occupancy > 0 and stats.atlas_occupancy <= 1)
+assert(stats.atlas_bytes == stats.atlas_capacity_pixels * 4)
+free(stats)
+free(map)
+stats = runtime.stats()
+assert(stats.atlas_used_pixels == 0)
+free(stats)
+free(surface)
+print("runtime drawing statistics and debug overlays verified")
