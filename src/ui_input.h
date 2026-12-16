@@ -9,6 +9,7 @@ typedef struct {
     ObjectHandle restore_layer;
     ObjectHandle last_focus;
     bool reveal_focus;
+    bool transient;
 } UiOverlayEntry;
 
 typedef struct {
@@ -26,11 +27,17 @@ typedef struct {
 } UiTooltipHover;
 
 typedef struct {
+    size_t first;
+    size_t active;
+    size_t hovered;
+    size_t pressed;
+} UiChoicePopup;
+
+typedef struct {
     ObjectHandle root;
     ObjectHandle focused;
     ObjectHandle hovered;
     ObjectHandle pressed;
-    ObjectHandle popup;
     UiChoicePopup choices;
     UiOverlayEntry *overlays;
     size_t overlay_count;
@@ -110,6 +117,8 @@ typedef UiNode *(*UiResolve)(void *context, ObjectHandle handle);
 
 void ui_dispose_interaction(UiInteraction *interaction);
 bool ui_overlay_visible(const UiNode *node, const UiNode *root);
+bool ui_overlay_entry_visible(const UiInteraction *interaction, const UiOverlayEntry *entry, const UiNode *node,
+                              const UiNode *root, UiResolve resolve, void *context);
 UiNode *ui_shown_tooltip(const UiInteraction *interaction, const UiNode *root, UiResolve resolve, void *context);
 bool ui_focus_allowed(const UiInteraction *interaction, const UiNode *node, UiResolve resolve, void *context);
 const char *ui_prune_overlays(UiInteraction *interaction, UiNode *root, UiResolve resolve, void *context, UiNotices *notices);

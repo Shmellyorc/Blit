@@ -418,9 +418,28 @@ const char *ui_apply_edit(UiNode *node, const UiEditInput *input, UiNotices *not
     return failure;
 }
 
+static const UiOverlayEntry *transient_overlay(const UiInteraction *interaction)
+{
+    // A control popup occupies the top layer while its owner keeps keyboard focus.
+    if (!interaction->overlay_count) return NULL;
+    const UiOverlayEntry *top = &interaction->overlays[interaction->overlay_count - 1];
+    return top->transient ? top : NULL;
+}
+
+static size_t retained_layer_count(const UiInteraction *interaction)
+{
+    return interaction->overlay_count - (transient_overlay(interaction) != NULL);
+}
+
+static void close_transient(UiInteraction *interaction)
+{
+    if (transient_overlay(interaction)) --interaction->overlay_count;
+    interaction->color_capture = 0;
+}
+
 static size_t focus_layer(const UiInteraction *interaction, const UiNode *node, UiResolve resolve, void *context)
 {
-    for (size_t i = interaction->overlay_count; i > 0; --i) {
+    for (size_t i = retained_layer_count(interaction); i > 0; --i) {
         UiNode *layer = resolve(context, interaction->overlays[i - 1].node);
         if (ui_inside_tree(node, layer)) return i - 1;
     }
@@ -441,8 +460,7 @@ const char *ui_change_focus(UiInteraction *interaction, UiNode *node, UiResolve 
     if (ui_editable(previous)) {
         ui_set_composition(previous, (Text){0});
     }
-    interaction->popup = (ObjectHandle){0};
-    interaction->color_capture = 0;
+    close_transient(interaction);
     interaction->focused = handle;
     size_t layer = focus_layer(interaction, node, resolve, context);
     if (layer != SIZE_MAX) interaction->overlays[layer].last_focus = handle;
@@ -657,9 +675,17 @@ bool ui_overlay_visible(const UiNode *node, const UiNode *root)
     return ui_overlay_open(node) && visible_overlay_path(node, root);
 }
 
+bool ui_overlay_entry_visible(const UiInteraction *interaction, const UiOverlayEntry *entry, const UiNode *node,
+                              const UiNode *root, UiResolve resolve, void *context)
+{
+    if (!entry->transient) return ui_overlay_visible(node, root);
+    return ui_has_popup(node) && ui_focusable(node) && ui_inside_tree(node, root) &&
+           ui_focus_allowed(interaction, node, resolve, context);
+}
+
 static UiNode *top_modal(const UiInteraction *interaction, const UiNode *root, UiResolve resolve, void *context)
 {
-    for (size_t i = interaction->overlay_count; i > 0; --i) {
+    for (size_t i = retained_layer_count(interaction); i > 0; --i) {
         UiNode *node = resolve(context, interaction->overlays[i - 1].node);
         if (ui_overlay_visible(node, root) && ui_overlay_modal(node)) return node;
     }
@@ -668,7 +694,8 @@ static UiNode *top_modal(const UiInteraction *interaction, const UiNode *root, U
 
 static UiNode *top_layer(const UiInteraction *interaction, UiResolve resolve, void *context)
 {
-    return interaction->overlay_count ? resolve(context, interaction->overlays[interaction->overlay_count - 1].node) : NULL;
+    size_t count = retained_layer_count(interaction);
+    return count ? resolve(context, interaction->overlays[count - 1].node) : NULL;
 }
 
 static UiNode *menu_group(const UiNode *menu)
@@ -694,7 +721,7 @@ bool ui_focus_allowed(const UiInteraction *interaction, const UiNode *node, UiRe
     const UiNode *root = resolve(context, interaction->root);
     const UiNode *modal = top_modal(interaction, root, resolve, context);
     if (!modal) return true;
-    for (size_t i = interaction->overlay_count; i > 0; --i) {
+    for (size_t i = retained_layer_count(interaction); i > 0; --i) {
         UiNode *layer = resolve(context, interaction->overlays[i - 1].node);
         if (ui_overlay_visible(layer, root) && ui_inside_tree(node, layer)) return true;
         if (layer == modal) break;
@@ -704,7 +731,7 @@ bool ui_focus_allowed(const UiInteraction *interaction, const UiNode *node, UiRe
 
 UiNode *ui_shown_tooltip(const UiInteraction *interaction, const UiNode *root, UiResolve resolve, void *context)
 {
-    if (!interaction->tooltip.shown || !interaction->pointer_present || interaction->popup.generation ||
+    if (!interaction->tooltip.shown || !interaction->pointer_present || transient_overlay(interaction) ||
         !object_handle_equal(interaction->root, root->handle)) return NULL;
     UiNode *tip = resolve(context, interaction->tooltip.node);
     if (!tip || !tip->parent || ui_tooltip(tip->parent) != tip || !visible_overlay_path(tip, root) ||
@@ -728,9 +755,9 @@ static void clear_tooltip(UiInteraction *interaction)
 
 static void reset_pointer_capture(UiInteraction *interaction)
 {
-    interaction->hovered = interaction->pressed = interaction->popup = interaction->overlay_hover = (ObjectHandle){0};
+    interaction->hovered = interaction->pressed = interaction->overlay_hover = (ObjectHandle){0};
     interaction->overlay_capture = (UiOverlayCapture){0};
-    interaction->color_capture = 0;
+    close_transient(interaction);
     clear_tooltip(interaction);
 }
 
@@ -753,7 +780,8 @@ static const char *close_layers(UiInteraction *interaction, size_t cut, UiOverla
         UiOverlayEntry *entry = &interaction->overlays[i - 1];
         UiNode *layer = resolve(context, entry->node);
         if (removal == UI_CLOSE_BRANCH && i - 1 != cut && !ui_inside_tree(layer, closed)) continue;
-        if (removal == UI_CLOSE_INVALID && ui_overlay_visible(layer, root)) continue;
+        if (removal == UI_CLOSE_INVALID && ui_overlay_entry_visible(interaction, entry, layer, root, resolve, context)) continue;
+        if (entry->transient) interaction->color_capture = 0;
         if (ui_overlay_open(layer)) {
             layer->node_overrides->overlay_open = false;
             if (!failure) failure = ui_emit_value(layer, UI_EVENT_CHANGED, notices);
@@ -782,17 +810,19 @@ static const char *close_layers(UiInteraction *interaction, size_t cut, UiOverla
         if (!ui_overlay_visible(capture, root)) interaction->overlay_capture = (UiOverlayCapture){0};
         if (!ui_overlay_visible(resolve(context, interaction->overlay_hover), root)) interaction->overlay_hover = (ObjectHandle){0};
         if (!ui_focusable(resolve(context, interaction->pressed))) interaction->pressed = (ObjectHandle){0};
-        if (!ui_focusable(resolve(context, interaction->popup))) {
-            interaction->popup = (ObjectHandle){0};
-            interaction->color_capture = 0;
+        const UiOverlayEntry *transient = transient_overlay(interaction);
+        if (transient && !ui_overlay_entry_visible(interaction, transient, resolve(context, transient->node),
+                                                   root, resolve, context)) {
+            close_transient(interaction);
         }
         UiNode *focus = resolve(context, interaction->focused);
         if (ui_focusable(focus) && ui_inside_tree(focus, root) && ui_focus_allowed(interaction, focus, resolve, context))
             return failure;
     }
     bool can_restore = ui_focusable(restore) && ui_inside_tree(restore, root) && ui_focus_allowed(interaction, restore, resolve, context);
-    if (retained) {
-        const UiOverlayEntry *top = &interaction->overlays[retained - 1];
+    size_t layers = retained_layer_count(interaction);
+    if (layers) {
+        const UiOverlayEntry *top = &interaction->overlays[layers - 1];
         UiNode *layer = resolve(context, top->node);
         bool prefer_window = removal == UI_CLOSE_BRANCH && closed && closed->kind == UI_WINDOW && !ui_inside_tree(restore, layer);
         if (ui_overlay_visible(layer, root) && (!can_restore || prefer_window)) {
@@ -808,9 +838,13 @@ static const char *close_layers(UiInteraction *interaction, size_t cut, UiOverla
 
 const char *ui_prune_overlays(UiInteraction *interaction, UiNode *root, UiResolve resolve, void *context, UiNotices *notices)
 {
-    for (size_t i = 0; i < interaction->overlay_count; ++i) {
+    for (size_t i = 0; i < retained_layer_count(interaction); ++i) {
         UiNode *node = resolve(context, interaction->overlays[i].node);
         if (!ui_overlay_visible(node, root)) return close_layers(interaction, i, UI_CLOSE_INVALID, root, resolve, context, notices);
+    }
+    const UiOverlayEntry *entry = transient_overlay(interaction);
+    if (entry && !ui_overlay_entry_visible(interaction, entry, resolve(context, entry->node), root, resolve, context)) {
+        close_transient(interaction);
     }
     return NULL;
 }
@@ -841,7 +875,8 @@ const char *ui_open_overlay(UiInteraction *interaction, UiNode *node, UiResolve 
             if (failure) return failure;
         }
     }
-    if (!reserve(&interaction->overlays, &interaction->overlay_capacity, interaction->overlay_count + 1, sizeof *interaction->overlays))
+    if (!reserve(&interaction->overlays, &interaction->overlay_capacity, retained_layer_count(interaction) + 1,
+                 sizeof *interaction->overlays))
         return "out of memory opening UI overlay";
     bool files = node->kind == UI_FILEDIALOG;
     if (files) {
@@ -852,6 +887,7 @@ const char *ui_open_overlay(UiInteraction *interaction, UiNode *node, UiResolve 
         failure = ui_change_focus(interaction, node->parent, resolve, context, notices);
         if (failure) return failure;
     }
+    close_transient(interaction);
     UiOverlayEntry entry = {.node = node->handle, .restore_focus = interaction->focused, .reveal_focus = menu};
     size_t previous_layer = focus_layer(interaction, resolve(context, entry.restore_focus), resolve, context);
     if (previous_layer != SIZE_MAX) entry.restore_layer = interaction->overlays[previous_layer].node;
@@ -872,7 +908,7 @@ const char *ui_close_overlay(UiInteraction *interaction, UiNode *node, UiResolve
     UiNode *root = resolve(context, interaction->root);
     bool independent = node->kind == UI_POPUPMENU || (node->kind == UI_WINDOW && !ui_overlay_modal(node));
     UiOverlayRemoval removal = independent ? UI_CLOSE_BRANCH : UI_CLOSE_STACK;
-    for (size_t i = 0; i < interaction->overlay_count; ++i) {
+    for (size_t i = 0; i < retained_layer_count(interaction); ++i) {
         if (object_handle_equal(interaction->overlays[i].node, node->handle))
             return close_layers(interaction, i, removal, root, resolve, context, notices);
     }
@@ -1053,15 +1089,23 @@ const char *ui_trigger(UiInteraction *interaction, UiNode *node, UiResolve resol
         return ui_close_overlay(interaction, menu_branch(node->parent, NULL), resolve, context, notices);
     }
     if (!ui_has_popup(node)) return ui_activate(node, notices);
-    interaction->color_capture = 0;
-    clear_tooltip(interaction);
-    if (object_handle_equal(interaction->popup, node->handle)) {
-        interaction->popup = (ObjectHandle){0};
-    } else {
-        interaction->popup = node->handle;
-        size_t active = node->kind == UI_OPTIONBUTTON ? (size_t)ui_selected(node) : 0;
-        interaction->choices = (UiChoicePopup){.first = active, .active = active, .hovered = SIZE_MAX, .pressed = SIZE_MAX};
+    UiNode *root = (UiNode *)ui_root(node);
+    if (!object_handle_equal(interaction->root, root->handle)) {
+        const char *failure = ui_prune_overlays(interaction, root, resolve, context, notices);
+        if (failure) return failure;
+        reset_pointer_capture(interaction);
+        interaction->root = root->handle;
     }
+    clear_tooltip(interaction);
+    const UiOverlayEntry *current = transient_overlay(interaction);
+    bool was_open = current && object_handle_equal(current->node, node->handle);
+    close_transient(interaction);
+    if (was_open) return NULL;
+    if (!reserve(&interaction->overlays, &interaction->overlay_capacity, interaction->overlay_count + 1,
+                 sizeof *interaction->overlays)) return "out of memory opening UI overlay";
+    interaction->overlays[interaction->overlay_count++] = (UiOverlayEntry){.node = node->handle, .transient = true};
+    size_t active = node->kind == UI_OPTIONBUTTON ? (size_t)ui_selected(node) : 0;
+    interaction->choices = (UiChoicePopup){.first = active, .active = active, .hovered = SIZE_MAX, .pressed = SIZE_MAX};
     return NULL;
 }
 
@@ -1093,7 +1137,7 @@ static const char *choice_input(UiInteraction *interaction, UiNode *node, const 
     if (choices->hovered >= choices->first + geometry.count) choices->hovered = SIZE_MAX;
     if (input->pointer_pressed) {
         choices->pressed = choices->hovered;
-        if (choices->pressed == SIZE_MAX) interaction->popup = (ObjectHandle){0};
+        if (choices->pressed == SIZE_MAX) close_transient(interaction);
     }
     size_t chosen = SIZE_MAX;
     if (input->pointer_released) {
@@ -1102,7 +1146,7 @@ static const char *choice_input(UiInteraction *interaction, UiNode *node, const 
     }
     if (input->activate) chosen = choices->active;
     if (chosen >= node->choice_count) return NULL;
-    interaction->popup = (ObjectHandle){0};
+    close_transient(interaction);
     if (node->kind == UI_OPTIONBUTTON && (int64_t)chosen == ui_selected(node)) return NULL;
     const char *failure = ui_select(node, (int64_t)chosen);
     return failure ? failure : ui_emit_value(node, UI_EVENT_CHANGED, notices);
@@ -1118,15 +1162,13 @@ static const char *popup_input(UiInteraction *interaction, UiNode *node, const U
                 input->up || input->down || input->left || input->right || input->activate || input->cancel ||
                 (picker && (input->home || input->end)));
     if (tab || input->cancel || input->pointer_canceled || (picker && input->activate)) {
-        interaction->popup = (ObjectHandle){0};
-        interaction->color_capture = 0;
+        close_transient(interaction);
         return NULL;
     }
     if (!picker) return choice_input(interaction, node, input, notices);
     Rect bounds = ui_picker_popup_bounds(node, input->viewport);
     if (input->pointer_pressed && (!input->pointer_present || !ui_contains_point(bounds, input->pointer))) {
-        interaction->popup = (ObjectHandle){0};
-        interaction->color_capture = 0;
+        close_transient(interaction);
         return NULL;
     }
     const char *failure = picker_pointer(interaction, node, bounds, input, notices);
@@ -1270,7 +1312,7 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
 static size_t overlay_at(const UiInteraction *interaction, const UiInputFrame *input, UiResolve resolve, void *context)
 {
     if (!input->pointer_present || !ui_contains_point(input->viewport, input->pointer)) return SIZE_MAX;
-    for (size_t i = interaction->overlay_count; i > 0; --i) {
+    for (size_t i = retained_layer_count(interaction); i > 0; --i) {
         UiNode *node = resolve(context, interaction->overlays[i - 1].node);
         if (ui_contains_point(node->bounds, input->pointer)) return i - 1;
         if (ui_overlay_modal(node)) break;
@@ -1376,7 +1418,7 @@ static const char *menu_input(UiInteraction *interaction, UiNode *root, UiNode *
 static void raise_window(UiInteraction *interaction, size_t index, UiResolve resolve, void *context)
 {
     UiNode *window = resolve(context, interaction->overlays[index].node);
-    size_t destination = interaction->overlay_count;
+    size_t destination = retained_layer_count(interaction);
     for (size_t i = destination; i > index; --i) {
         UiOverlayEntry *entry = &interaction->overlays[i - 1];
         if (!ui_inside_tree(resolve(context, entry->node), window)) continue;
@@ -1468,20 +1510,16 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
     UiNode *modal = top_modal(interaction, root, resolve, context);
     UiNode *focused = resolve(context, interaction->focused);
     if (!ui_inside_tree(focused, root) || !ui_focusable(focused) || !ui_focus_allowed(interaction, focused, resolve, context)) {
-        UiNode *focus = layer ? layer_focus(&interaction->overlays[interaction->overlay_count - 1], layer, resolve, context) : NULL;
+        UiNode *focus = layer ? layer_focus(&interaction->overlays[retained_layer_count(interaction) - 1], layer,
+                                            resolve, context) : NULL;
         failure = ui_change_focus(interaction, focus, resolve, context, notices);
         if (failure) return failure;
     }
-    if (interaction->popup.generation) {
-        UiNode *popup = resolve(context, interaction->popup);
-        if (ui_inside_tree(popup, root) && ui_focusable(popup) && ui_has_popup(popup)) {
-            clear_tooltip(interaction);
-            failure = popup_input(interaction, popup, &input, notices, consumed);
-            if (failure || !(input.next || input.previous)) return failure;
-        } else {
-            interaction->popup = (ObjectHandle){0};
-            interaction->color_capture = 0;
-        }
+    const UiOverlayEntry *transient = transient_overlay(interaction);
+    if (transient) {
+        clear_tooltip(interaction);
+        failure = popup_input(interaction, resolve(context, transient->node), &input, notices, consumed);
+        if (failure || !(input.next || input.previous)) return failure;
     }
     if (layer && layer->kind == UI_POPUPMENU) {
         clear_tooltip(interaction);

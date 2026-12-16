@@ -306,15 +306,6 @@ const char *ui_enable_dropdown(UiNode *node);
 const char *ui_set_options(UiNode *node, const Text *options, size_t count, int64_t selected);
 const char *ui_select(UiNode *node, int64_t selected);
 int64_t ui_selected(const UiNode *node);
-typedef struct {
-    size_t first;
-    size_t active;
-    size_t hovered;
-    size_t pressed;
-} UiChoicePopup;
-
-const char *ui_draw_with_popup(UiNode *root, Graphics *graphics, ObjectHandle focused, ObjectHandle hovered,
-                               ObjectHandle pressed, UiNode *popup, UiChoicePopup choices, unsigned color_capture);
 const char *ui_draw(UiNode *root, Graphics *graphics, ObjectHandle focused, ObjectHandle hovered, ObjectHandle pressed);
 
 #endif

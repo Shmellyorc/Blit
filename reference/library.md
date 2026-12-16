@@ -1892,9 +1892,9 @@ the focused button also closes its open popup.
 Attach the overlay to the UI tree before opening it. It stays out of its
 parent's layout and draws over the ordinary UI. Use `-1` on either size axis
 to measure it from its content. Overlay bounds are constrained to the viewport.
-Escape or the gamepad east button closes the top layer after any open dropdown
-or color editor has been dismissed. A press outside closes the top layer when
-`dismiss_outside` is true.
+Dropdowns and button-opened color editors join the same layer order. Escape or
+the gamepad east button dismisses the top layer first. A press outside closes
+the top layer when `dismiss_outside` is true.
 
 A modal overlay blocks input to the underlying controls and confines focus to
 its own content. Closing it restores the previous focus when that control

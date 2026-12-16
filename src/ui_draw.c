@@ -806,8 +806,7 @@ static const char *draw_retained_overlay(const UiDraw *draw, UiNode *node, Rect 
 }
 
 static const char *draw_ui_frame(UiNode *root, Graphics *graphics, ObjectHandle focused, ObjectHandle hovered,
-                                 ObjectHandle pressed, UiNode *popup, UiChoicePopup choices, unsigned color_capture,
-                                 const UiInteraction *interaction, UiResolve resolve, void *context)
+                                 ObjectHandle pressed, const UiInteraction *interaction, UiResolve resolve, void *context)
 {
     Vec2 size;
     if (!graphics_target_size(graphics, &size)) {
@@ -821,34 +820,27 @@ static const char *draw_ui_frame(UiNode *root, Graphics *graphics, ObjectHandle 
     const char *failure = ui_in_flow(root) ? draw_node(&draw, root, (UiTheme){0}, UINT32_MAX, clip, true) : NULL;
     if (interaction && object_handle_equal(root->handle, interaction->root)) {
         for (size_t i = 0; i < interaction->overlay_count && !failure; ++i) {
-            UiNode *layer = resolve(context, interaction->overlays[i].node);
-            if (!ui_overlay_visible(layer, root)) continue;
-            failure = draw_retained_overlay(&draw, layer, clip);
+            const UiOverlayEntry *entry = &interaction->overlays[i];
+            UiNode *layer = resolve(context, entry->node);
+            if (!ui_overlay_entry_visible(interaction, entry, layer, root, resolve, context)) continue;
+            failure = entry->transient ? draw_popup(&draw, layer, interaction->choices, interaction->color_capture,
+                                                     viewport, clip) : draw_retained_overlay(&draw, layer, clip);
         }
     }
-    if (!failure && popup) failure = draw_popup(&draw, popup, choices, color_capture, viewport, clip);
     UiNode *tip = interaction ? ui_shown_tooltip(interaction, root, resolve, context) : NULL;
     if (!failure && tip) failure = draw_retained_overlay(&draw, tip, clip);
     const char *restored = graphics_set_scissor(graphics, clipped ? &previous : NULL);
     return failure ? failure : restored;
 }
 
-const char *ui_draw_with_popup(UiNode *root, Graphics *graphics, ObjectHandle focused, ObjectHandle hovered,
-                               ObjectHandle pressed, UiNode *popup, UiChoicePopup choices, unsigned color_capture)
-{
-    return draw_ui_frame(root, graphics, focused, hovered, pressed, popup, choices, color_capture, NULL, NULL, NULL);
-}
-
 const char *ui_draw_interaction(UiNode *root, Graphics *graphics, const UiInteraction *interaction,
                                 UiResolve resolve, void *context)
 {
-    UiNode *popup = resolve(context, interaction->popup);
-    if (!ui_inside_tree(popup, root) || !ui_focusable(popup) || !ui_has_popup(popup)) popup = NULL;
-    return draw_ui_frame(root, graphics, interaction->focused, interaction->hovered, interaction->pressed, popup,
-                         interaction->choices, interaction->color_capture, interaction, resolve, context);
+    return draw_ui_frame(root, graphics, interaction->focused, interaction->hovered, interaction->pressed,
+                         interaction, resolve, context);
 }
 
 const char *ui_draw(UiNode *root, Graphics *graphics, ObjectHandle focused, ObjectHandle hovered, ObjectHandle pressed)
 {
-    return ui_draw_with_popup(root, graphics, focused, hovered, pressed, NULL, (UiChoicePopup){0}, 0);
+    return draw_ui_frame(root, graphics, focused, hovered, pressed, NULL, NULL, NULL);
 }

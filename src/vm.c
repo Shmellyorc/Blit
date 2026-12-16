@@ -9970,7 +9970,6 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
         UiNotices notices = {0};
         if (affects_focus) vm->ui.scene = frame->scene ? frame->scene->id : 0;
         if (ui_has_popup(node) && ui_focusable(node)) {
-            vm->ui.root = ui_handle(ui_root(node));
             failure = ui_change_focus(&vm->ui, node, resolve_ui_node, &vm->heap, &notices);
         }
         if (!failure) failure = ui_trigger(&vm->ui, node, resolve_ui_node, &vm->heap, &notices);
