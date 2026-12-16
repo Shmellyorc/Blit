@@ -1,0 +1,738 @@
+#include "ui_workspace.h"
+#include "archive.h"
+#include "json.h"
+#include "paths.h"
+#include "ui_blueprint_author.h"
+
+#include <errno.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <zlib.h>
+
+#define MANIFEST_LIMIT ((size_t)1024 * 1024)
+#define WORKSPACE_ENTRY_LIMIT ((size_t)100000)
+
+static const char *const locations[] = {"assets", "blueprints", "components", "themes"};
+
+static bool workspace_suffix(Text path, const char *suffix)
+{
+    size_t length = strlen(suffix);
+    return path.length > length && memcmp(path.data + path.length - length, suffix, length) == 0;
+}
+
+static bool relative_location(Text path)
+{
+    return text_equal(path, text_from_cstr(".")) || archive_path_valid(path);
+}
+
+static Value field(Heap *heap, Value object, const char *key)
+{
+    Value value = {0};
+    if (object.kind == VALUE_DICT) heap_dict_get(heap, object, value_string(text_from_cstr(key)), &value);
+    return value;
+}
+
+static Text string_field(Value value)
+{
+    return value_type(value) == TYPE_STRING ? value_string_text(value) : (Text){0};
+}
+
+static HeapStatus make_dict(UiWorkspaceContext context, Value *value)
+{
+    return heap_make_dict(context.heap, TYPE_ANY, TYPE_ANY, false, context.frame, context.site, value);
+}
+
+static HeapStatus make_array(UiWorkspaceContext context, Value *value)
+{
+    return heap_make_array(context.heap, TYPE_ANY, 0, context.frame, context.site, value);
+}
+
+static HeapStatus put(Heap *heap, Value collection, const char *key, Value value)
+{
+    return key ? heap_dict_insert(heap, collection, value_string(text_from_cstr(key)), value, TYPE_ANY, true) :
+                 heap_array_add(heap, collection, value, true);
+}
+
+static HeapStatus put_text(Heap *heap, Value collection, const char *key, Text text)
+{
+    StringBuilder builder = {0};
+    if (!string_builder_append(&builder, text)) {
+        string_builder_destroy(&builder);
+        return HEAP_NO_MEMORY;
+    }
+    Value value = string_builder_finish(&builder);
+    HeapStatus status = put(heap, collection, key, value);
+    value_release(value);
+    return status;
+}
+
+static const char *validate_locations(Heap *heap, Value settings, const char *key, StringBuilder *detail)
+{
+    Value list = field(heap, settings, key);
+    if (list.kind == VALUE_NIL) return NULL;
+    size_t count;
+    if (list.kind != VALUE_ARRAY || heap_count(heap, list, &count) != HEAP_OK)
+        return "project asset locations must be arrays of project-relative paths";
+    if (count > WORKSPACE_ENTRY_LIMIT) return "too many project asset locations";
+    for (size_t i = 0; i < count; ++i) {
+        Value entry = {0};
+        heap_array_get(heap, list, i, &entry);
+        Text path = string_field(entry);
+        if (!relative_location(path)) {
+            string_builder_append(detail, text_from_cstr(key));
+            if (path.length) {
+                string_builder_append(detail, text_from_cstr(" -> "));
+                string_builder_append(detail, path);
+            }
+            return "invalid project-relative asset location";
+        }
+    }
+    return NULL;
+}
+
+static bool in_range(Value value, double minimum, double maximum)
+{
+    int64_t integer;
+    double number;
+    if (value.kind == VALUE_FLOAT) number = value.as.decimal;
+    else if (value_as_integer(value, &integer)) number = (double)integer;
+    else return false;
+    return isfinite(number) && number >= minimum && number <= maximum;
+}
+
+static const char *validate_settings(Heap *heap, Value settings, StringBuilder *detail)
+{
+    if (settings.kind != VALUE_DICT) return "expected a UI project settings object";
+    Value version = field(heap, settings, "version");
+    int64_t number;
+    if (!value_as_integer(version, &number) || number != 1) return "expected UI project version 1";
+    if (!string_field(field(heap, settings, "name")).length) return "a UI project requires a nonempty name";
+    Value id = field(heap, settings, "id");
+    if (id.kind != VALUE_NIL && !string_field(id).length) return "project ID must be a nonempty string";
+    for (size_t i = 0; i < sizeof locations / sizeof *locations; ++i) {
+        const char *failure = validate_locations(heap, settings, locations[i], detail);
+        if (failure) return failure;
+    }
+    Value preview = field(heap, settings, "preview");
+    if (preview.kind != VALUE_NIL && (preview.kind != VALUE_DICT ||
+        !in_range(field(heap, preview, "width"), 1, 65536) ||
+        !in_range(field(heap, preview, "height"), 1, 65536) ||
+        !in_range(field(heap, preview, "scale"), 0.01, 64)))
+        return "preview requires positive width, height and scale";
+    Value snap = field(heap, settings, "snap");
+    if (snap.kind != VALUE_NIL && (snap.kind != VALUE_DICT ||
+        field(heap, snap, "enabled").kind != VALUE_BOOL || field(heap, snap, "alignment").kind != VALUE_BOOL ||
+        !in_range(field(heap, snap, "grid"), 1, 65536)))
+        return "snap requires enabled, alignment and a positive grid size";
+    Value editor = field(heap, settings, "editor");
+    if (editor.kind != VALUE_NIL && editor.kind != VALUE_DICT) return "editor preferences must be an object";
+    Value associations = field(heap, settings, "resources");
+    if (associations.kind == VALUE_NIL) return NULL;
+    uint32_t iterator;
+    if (associations.kind != VALUE_DICT || heap_iterator_open(heap, associations, &iterator) != HEAP_OK)
+        return "resource associations must be an object of project-relative paths";
+    const char *failure = NULL;
+    for (;;) {
+        bool available;
+        Value key, entry;
+        HeapStatus status = heap_iterator_next(heap, iterator, &available, &key, &entry);
+        if (status != HEAP_OK) failure = heap_status_message(status);
+        if (failure || !available) break;
+        Text path = string_field(entry);
+        if (!string_field(key).length || !archive_path_valid(path)) {
+            string_builder_append(detail, path.length ? path : string_field(key));
+            failure = "invalid project-relative resource association";
+            break;
+        }
+    }
+    heap_iterator_close(heap, iterator);
+    return failure;
+}
+
+static const char *find_manifest(const char *root, char **manifest)
+{
+    FileNames entries = {0};
+    int status = file_list(root, &entries);
+    const char *failure = status ? strerror(status) : NULL;
+    for (size_t i = 0; !failure && i < entries.count; ++i) {
+        Text entry = text_from_cstr(entries.data[i]);
+        if (!workspace_suffix(entry, ".uiproject")) continue;
+        char *file = file_project_asset_path(root, entry);
+        if (!file) failure = "UI project manifest must be a project-relative regular file";
+        else if (*manifest) {
+            free(file);
+            failure = "multiple UI project manifests found; open a specific .uiproject file";
+        } else *manifest = file;
+    }
+    file_names_destroy(&entries);
+    return failure;
+}
+
+static const char *manifest_destination(const char *normalized, char **root, char **manifest)
+{
+    Text name = path_basename(normalized);
+    if (!workspace_suffix(name, ".uiproject") || !archive_path_valid(name))
+        return "expected a .uiproject manifest path";
+    char *directory = path_directory(normalized);
+    *root = directory ? path_real(directory, true) : NULL;
+    free(directory);
+    if (!*root) return "cannot resolve UI project directory";
+    *manifest = path_combine(*root, name);
+    if (!*manifest) return "out of memory resolving UI project manifest";
+    return NULL;
+}
+
+static const char *read_manifest(UiWorkspaceContext context, const char *manifest, Value *settings)
+{
+    FileStream stream;
+    FileBytes bytes = {0};
+    int status = file_open(manifest, FILE_MODE_READ, &stream);
+    if (!status) {
+        status = file_read(&stream, MANIFEST_LIMIT, true, &bytes);
+        int closed = file_close(&stream);
+        if (!status) status = closed;
+    }
+    size_t position;
+    Value decoded = {0};
+    const char *data = bytes.count ? (const char *)bytes.data : "";
+    size_t bom = bytes.count >= 3 && memcmp(data, "\xef\xbb\xbf", 3) == 0 ? 3 : 0;
+    const char *failure = status == EFBIG ? "UI project manifest exceeds its size limit" :
+        status ? "cannot read UI project manifest" :
+        json_parse(context.heap, (Text){data + bom, bytes.count - bom}, context.frame, context.site, &decoded, &position);
+    if (failure && !status) {
+        char location[48];
+        snprintf(location, sizeof location, " byte %zu", bom + position + 1);
+        string_builder_append(context.detail, path_basename(manifest));
+        string_builder_append(context.detail, text_from_cstr(location));
+    }
+    if (!failure) *settings = decoded;
+    free(bytes.data);
+    return failure;
+}
+
+const char *ui_workspace_open(UiWorkspaceContext context, Text path, Value *result)
+{
+    char *normalized = NULL, *root = NULL, *manifest = NULL, *blueprint = NULL;
+    const char *failure = path_normalize(path, &normalized);
+    bool exists = true;
+    if (!failure) {
+        root = path_real(normalized, true);
+        if (root) {
+            failure = find_manifest(root, &manifest);
+            exists = manifest != NULL;
+            if (!failure && !exists) manifest = path_combine(root, text_from_cstr("ui.uiproject"));
+            if (!failure && !manifest) failure = "out of memory resolving UI project manifest";
+        } else if (ui_blueprint_path(text_from_cstr(normalized))) {
+            blueprint = path_real(normalized, false);
+            root = blueprint ? path_directory(blueprint) : NULL;
+            if (!root) failure = "cannot resolve selected UI blueprint";
+            while (!failure && !manifest) {
+                failure = find_manifest(root, &manifest);
+                if (failure || manifest) break;
+                char *parent = path_directory(root);
+                if (!parent || strcmp(root, parent) == 0 || strlen(parent) >= strlen(root)) {
+                    failure = "no .uiproject manifest found for selected blueprint";
+                    free(parent);
+                    break;
+                }
+                free(root);
+                root = parent;
+            }
+        } else {
+            failure = manifest_destination(normalized, &root, &manifest);
+        }
+    }
+
+    Text selected = {0};
+    if (!failure && blueprint) {
+        size_t length = strlen(root);
+        selected = text_from_cstr(blueprint + length + (root[length - 1] != '/'));
+        if (!ui_blueprint_path(selected) || !archive_path_valid(selected)) failure = "invalid selected blueprint path";
+    }
+    Value settings = {0}, project = {0};
+    Heap *heap = context.heap;
+    HeapStatus status = HEAP_OK;
+    if (!failure && exists) {
+        char *file = file_project_asset_path(root, path_basename(manifest));
+        failure = file ? read_manifest(context, file, &settings) : "cannot resolve UI project manifest";
+        if (!failure) failure = validate_settings(heap, settings, context.detail);
+        free(file);
+    } else if (!failure) {
+        status = make_dict(context, &settings);
+        if (status == HEAP_OK) status = put(heap, settings, "version", value_integer(1));
+        if (status == HEAP_OK) status = put_text(heap, settings, "name", path_basename(root));
+    }
+    if (!failure && status == HEAP_OK) status = make_dict(context, &project);
+    if (!failure && status == HEAP_OK) status = put_text(heap, project, "root", text_from_cstr(root));
+    if (!failure && status == HEAP_OK) status = put_text(heap, project, "manifest", text_from_cstr(manifest));
+    if (!failure && status == HEAP_OK) status = put(heap, project, "exists", value_bool(exists));
+    if (!failure && status == HEAP_OK && selected.length) status = put_text(heap, project, "selected", selected);
+    if (!failure && status == HEAP_OK) status = put(heap, project, "settings", settings);
+    if (!failure && status != HEAP_OK) failure = heap_status_message(status);
+    if (failure) {
+        if (value_is_managed(settings)) heap_free(heap, settings);
+        else value_release(settings);
+        if (value_is_managed(project)) heap_free(heap, project);
+    } else *result = project;
+    free(blueprint);
+    free(manifest);
+    free(root);
+    free(normalized);
+    return failure;
+}
+
+const char *ui_workspace_save(UiWorkspaceContext context, Text path, Value settings)
+{
+    const char *failure = validate_settings(context.heap, settings, context.detail);
+    char *normalized = NULL, *root = NULL, *manifest = NULL;
+    Value encoded = {0};
+    if (!failure) failure = path_normalize(path, &normalized);
+    if (!failure) failure = manifest_destination(normalized, &root, &manifest);
+    if (!failure) failure = json_encode_pretty(context.heap, settings, MANIFEST_LIMIT, &encoded);
+    if (!failure) {
+        FileInfo info;
+        int status = file_info_nofollow(manifest, &info);
+        if (status != ENOENT && (status || info.kind != FILE_REGULAR)) failure = "manifest must be a regular file";
+        else {
+            Text text = value_string_text(encoded);
+            status = file_replace_bytes(manifest, (const uint8_t *)text.data, text.length);
+            if (status) failure = strerror(status);
+        }
+    }
+    value_release(encoded);
+    free(manifest);
+    free(root);
+    free(normalized);
+    return failure;
+}
+
+typedef struct {
+    UiWorkspaceContext context;
+    const char *root;
+    Value settings, issues;
+    Heap visited;
+    Value seen;
+    FileNames files;
+} WorkspaceScan;
+
+static const char *asset_kind(Text path)
+{
+    static const char *const images[] = {".png", ".jpg", ".jpeg", ".bmp", ".webp"};
+    static const char *const fonts[] = {".ttf", ".otf", ".ttc", ".woff", ".woff2"};
+    if (ui_blueprint_path(path)) return "blueprint";
+    if (workspace_suffix(path, ".uitheme")) return "theme";
+    for (size_t i = 0; i < sizeof images / sizeof *images; ++i) {
+        if (workspace_suffix(path, images[i])) return "image";
+    }
+    for (size_t i = 0; i < sizeof fonts / sizeof *fonts; ++i) {
+        if (workspace_suffix(path, fonts[i])) return "font";
+    }
+    return NULL;
+}
+
+static HeapStatus add_issue(WorkspaceScan *scan, Text path, Text related, const char *message)
+{
+    if (scan->issues.kind != VALUE_ARRAY) return HEAP_OK;
+    Heap *heap = scan->context.heap;
+    Value issue = {0};
+    HeapStatus status = make_dict(scan->context, &issue);
+    if (status == HEAP_OK) status = put_text(heap, issue, "path", path);
+    if (status == HEAP_OK && related.length) status = put_text(heap, issue, "related", related);
+    if (status == HEAP_OK) status = put_text(heap, issue, "message", text_from_cstr(message));
+    if (status == HEAP_OK) status = put(heap, scan->issues, NULL, issue);
+    if (status != HEAP_OK && value_is_managed(issue)) heap_free(heap, issue);
+    return status;
+}
+
+static HeapStatus add_asset(WorkspaceScan *scan, Text path)
+{
+    if (scan->files.count >= WORKSPACE_ENTRY_LIMIT) return HEAP_TOO_LARGE;
+    char *copy = path_combine("", path);
+    if (copy && VECTOR_PUSH(&scan->files, copy)) return HEAP_OK;
+    free(copy);
+    return HEAP_NO_MEMORY;
+}
+
+static HeapStatus scan_location(WorkspaceScan *scan, Text location)
+{
+    FileNames pending = {0};
+    char *entry = path_combine("", location);
+    if (!entry || !VECTOR_PUSH(&pending, entry)) {
+        free(entry);
+        return HEAP_NO_MEMORY;
+    }
+    HeapStatus status = HEAP_OK;
+    size_t visited;
+    while (!status && pending.count) {
+        entry = pending.data[--pending.count];
+        Text relative = text_from_cstr(entry);
+        Value key = value_string(relative);
+        bool seen = false;
+        status = heap_dict_contains(&scan->visited, scan->seen, key, &seen);
+        if (!status && !seen) {
+            status = heap_count(&scan->visited, scan->seen, &visited);
+            if (!status && visited >= WORKSPACE_ENTRY_LIMIT) status = HEAP_TOO_LARGE;
+            if (!status) {
+                StringBuilder name = {0};
+                if (!string_builder_append(&name, relative)) status = HEAP_NO_MEMORY;
+                else {
+                    Value stored = string_builder_finish(&name);
+                    status = heap_dict_set(&scan->visited, scan->seen, stored, value_bool(true), TYPE_BOOL);
+                    value_release(stored);
+                }
+                string_builder_destroy(&name);
+            }
+        }
+        if (seen || status) {
+            free(entry);
+            continue;
+        }
+        bool root = text_equal(relative, text_from_cstr("."));
+        char *file = path_combine(scan->root, root ? (Text){0} : relative);
+        if (!file) {
+            free(entry);
+            status = HEAP_NO_MEMORY;
+            break;
+        }
+        FileInfo info;
+        int code = file_info_nofollow(file, &info);
+        char *actual = !code && (info.kind == FILE_DIRECTORY || info.kind == FILE_REGULAR) ?
+                       path_real(file, info.kind == FILE_DIRECTORY) : NULL;
+        if (!actual || strcmp(actual, file) != 0) {
+            // Links discovered during traversal never enter the workspace index.
+            if (!actual && !code && info.kind == FILE_OTHER && !text_equal(relative, location)) {
+                free(file);
+                free(entry);
+                continue;
+            }
+            status = add_issue(scan, relative, (Text){0}, "cannot resolve project location as a local file or directory");
+        } else if (info.kind == FILE_REGULAR) {
+            if (asset_kind(relative)) status = add_asset(scan, relative);
+        } else {
+            FileNames names = {0};
+            code = file_list(actual, &names);
+            if (code) status = add_issue(scan, relative, (Text){0}, strerror(code));
+            for (size_t i = 0; !status && i < names.count; ++i) {
+                if (names.data[i][0] == '.') continue;
+                char *child = path_combine(root ? "" : entry, text_from_cstr(names.data[i]));
+                if (!child) status = HEAP_NO_MEMORY;
+                else if (archive_path_valid(text_from_cstr(child))) {
+                    if (pending.count >= WORKSPACE_ENTRY_LIMIT) status = HEAP_TOO_LARGE;
+                    else if (!VECTOR_PUSH(&pending, child)) status = HEAP_NO_MEMORY;
+                    else child = NULL;
+                }
+                free(child);
+            }
+            file_names_destroy(&names);
+        }
+        free(actual);
+        free(file);
+        free(entry);
+    }
+    file_names_destroy(&pending);
+    return status;
+}
+
+static int order_files(const void *left, const void *right)
+{
+    return strcmp(*(char *const *)left, *(char *const *)right);
+}
+
+static HeapStatus scan_associations(WorkspaceScan *scan)
+{
+    Heap *heap = scan->context.heap;
+    Value associations = field(heap, scan->settings, "resources");
+    if (associations.kind != VALUE_DICT) return HEAP_OK;
+    uint32_t iterator;
+    HeapStatus status = heap_iterator_open(heap, associations, &iterator);
+    if (status) return status;
+    for (;;) {
+        bool available;
+        Value key, entry;
+        status = heap_iterator_next(heap, iterator, &available, &key, &entry);
+        if (status || !available) break;
+        Text path = string_field(entry);
+        char *file = file_project_asset_path(scan->root, path);
+        status = file ? scan_location(scan, path) : add_issue(scan, path, string_field(key), "missing associated resource");
+        free(file);
+        if (status) break;
+    }
+    heap_iterator_close(heap, iterator);
+    return status;
+}
+
+static const char *scan_project(WorkspaceScan *scan, Value project, char **root)
+{
+    Heap *heap = scan->context.heap;
+    Text input = string_field(field(heap, project, "root"));
+    if (!input.length || memchr(input.data, '\0', input.length)) return "expected an open UI project";
+    char *path = path_combine("", input);
+    *root = path ? path_real(path, true) : NULL;
+    free(path);
+    if (!*root) return "cannot resolve UI project directory";
+    scan->root = *root;
+    scan->settings = field(heap, project, "settings");
+    const char *failure = validate_settings(heap, scan->settings, scan->context.detail);
+    if (failure) return failure;
+    HeapStatus status = heap_make_dict(&scan->visited, TYPE_ANY, TYPE_ANY, false, 0, (AllocationSite){0}, &scan->seen);
+    for (size_t i = 0; !status && i < sizeof locations / sizeof *locations; ++i) {
+        Value paths = field(heap, scan->settings, locations[i]);
+        if (paths.kind == VALUE_NIL) {
+            if (i == 0) status = scan_location(scan, text_from_cstr("."));
+            continue;
+        }
+        size_t count = 0;
+        status = heap_count(heap, paths, &count);
+        for (size_t j = 0; !status && j < count; ++j) {
+            Value entry;
+            status = heap_array_get(heap, paths, j, &entry);
+            if (!status) status = scan_location(scan, string_field(entry));
+        }
+    }
+    if (!status) status = scan_associations(scan);
+    if (!status && scan->files.count > 1)
+        qsort(scan->files.data, scan->files.count, sizeof *scan->files.data, order_files);
+    return status ? heap_status_message(status) : NULL;
+}
+
+static bool is_component(WorkspaceScan *scan, const char *file)
+{
+    Heap *heap = scan->context.heap;
+    Value paths = field(heap, scan->settings, "components");
+    size_t count = 0;
+    if (paths.kind == VALUE_ARRAY) heap_count(heap, paths, &count);
+    for (size_t i = 0; i < count; ++i) {
+        Value entry;
+        if (heap_array_get(heap, paths, i, &entry) != HEAP_OK) break;
+        Text path = string_field(entry);
+        if (text_equal(path, text_from_cstr(".")) ||
+            (strncmp(file, path.data, path.length) == 0 && (file[path.length] == '/' || !file[path.length])))
+            return true;
+    }
+    return false;
+}
+
+static HeapStatus add_blueprint_paths(WorkspaceScan *scan, Value asset, Text path, bool resources,
+                                      const UiBlueprint *definition)
+{
+    Heap *heap = scan->context.heap;
+    Value paths = {0}, seen = {0};
+    HeapStatus status = make_array(scan->context, &paths);
+    if (!status) status = make_dict(scan->context, &seen);
+    uint32_t count = resources ? definition->resource_count : definition->component_count;
+    for (uint32_t i = 0; !status && i < count; ++i) {
+        uint32_t index = resources ? definition->resources[i].path : definition->components[i].path;
+        Value key = value_integer(index);
+        bool listed;
+        status = heap_dict_contains(heap, seen, key, &listed);
+        if (status || listed) continue;
+        status = heap_dict_set(heap, seen, key, value_bool(true), TYPE_BOOL);
+        Text related = definition->strings[index];
+        if (!status) status = put_text(heap, paths, NULL, related);
+        if (!status) {
+            char *file = file_project_asset_path(scan->root, related);
+            if (!file) status = add_issue(scan, path, related,
+                resources ? "missing blueprint resource" : "missing linked blueprint");
+            free(file);
+        }
+    }
+    if (!status) status = put(heap, asset, resources ? "resources" : "components", paths);
+    if (status && value_is_managed(paths)) heap_free(heap, paths);
+    if (value_is_managed(seen)) heap_free(heap, seen);
+    return status;
+}
+
+static HeapStatus add_asset_record(WorkspaceScan *scan, Value assets, const char *file)
+{
+    Heap *heap = scan->context.heap;
+    Value asset = {0};
+    Text path = text_from_cstr(file);
+    const char *kind = ui_blueprint_path(path) && is_component(scan, file) ? "component" : asset_kind(path);
+    HeapStatus status = make_dict(scan->context, &asset);
+    if (!status) status = put_text(heap, asset, "path", path);
+    if (!status) status = put_text(heap, asset, "kind", text_from_cstr(kind));
+    if (!status && ui_blueprint_path(path)) {
+        UiBlueprint definition = {0};
+        const char *failure = ui_blueprint_read_project(scan->root, path, &definition);
+        if (failure) status = add_issue(scan, path, (Text){0}, failure);
+        else {
+            status = add_blueprint_paths(scan, asset, path, false, &definition);
+            if (!status) status = add_blueprint_paths(scan, asset, path, true, &definition);
+        }
+        ui_blueprint_destroy(&definition);
+    }
+    if (!status) status = put(heap, assets, NULL, asset);
+    if (status && value_is_managed(asset)) heap_free(heap, asset);
+    return status;
+}
+
+const char *ui_workspace_assets(UiWorkspaceContext context, Value project, Value *result)
+{
+    WorkspaceScan scan = {.context = context};
+    char *root = NULL;
+    Value catalog = {0}, assets = {0};
+    Heap *heap = context.heap;
+    HeapStatus status = make_array(context, &scan.issues);
+    const char *failure = status ? heap_status_message(status) : scan_project(&scan, project, &root);
+    if (!failure) {
+        status = make_dict(context, &catalog);
+        if (!status) status = put(heap, catalog, "issues", scan.issues);
+        if (!status) status = make_array(context, &assets);
+        if (!status) status = put(heap, catalog, "assets", assets);
+        for (size_t i = 0; !status && i < scan.files.count; ++i)
+            status = add_asset_record(&scan, assets, scan.files.data[i]);
+        if (status) failure = heap_status_message(status);
+    }
+    if (failure) {
+        if (value_is_managed(assets)) heap_free(heap, assets);
+        if (value_is_managed(scan.issues)) heap_free(heap, scan.issues);
+        if (value_is_managed(catalog)) heap_free(heap, catalog);
+    } else *result = catalog;
+    file_names_destroy(&scan.files);
+    heap_destroy(&scan.visited);
+    free(root);
+    return failure;
+}
+
+typedef struct {
+    char *destination;
+    StagedFile staged;
+    size_t original_size;
+    uLong original_crc;
+} RebuiltAsset;
+
+typedef struct {
+    const char *root;
+    Heap index;
+    Value files;
+    RebuiltAsset *assets;
+} Rebuild;
+
+static const char *read_rebuilt(void *context, Text path, UiBlueprint *definition)
+{
+    Rebuild *rebuild = context;
+    Value index;
+    HeapStatus status = heap_dict_get(&rebuild->index, rebuild->files, value_string(path), &index);
+    if (status) return heap_status_message(status);
+    if (index.kind != VALUE_INT) return ui_blueprint_read_project(rebuild->root, path, definition);
+    FileBytes bytes = {0};
+    const char *failure = ui_blueprint_read_file(rebuild->assets[index.as.integer].staged.name, &bytes);
+    if (!failure) failure = ui_blueprint_decode(&bytes, definition);
+    free(bytes.data);
+    return failure;
+}
+
+static const char *stage_rebuild(Rebuild *rebuild, Text path, size_t index, StringBuilder *detail)
+{
+    RebuiltAsset *asset = &rebuild->assets[index];
+    asset->destination = file_project_asset_path(rebuild->root, path);
+    if (!asset->destination) return "cannot resolve dependent blueprint";
+    FileBytes original = {0}, compiled = {0};
+    const char *failure = ui_blueprint_read_file(asset->destination, &original);
+    if (!failure) failure = ui_blueprint_recompile(rebuild->root, path, &original, read_rebuilt, rebuild, &compiled, detail);
+    if (!failure && (original.count != compiled.count || memcmp(original.data, compiled.data, original.count) != 0)) {
+        asset->original_size = original.count;
+        asset->original_crc = crc32(0, original.data, (uInt)original.count);
+        int code = file_stage(asset->destination, &asset->staged);
+        if (!code) {
+            code = file_write(&asset->staged.file, compiled.data, compiled.count);
+            int closed = file_close(&asset->staged.file);
+            if (!code) code = closed;
+        }
+        if (code) failure = strerror(code);
+        else {
+            HeapStatus status = heap_dict_set(&rebuild->index, rebuild->files, value_string(path),
+                                              value_integer((int64_t)index), TYPE_INT);
+            if (status) failure = heap_status_message(status);
+        }
+    }
+    free(compiled.data);
+    free(original.data);
+    return failure;
+}
+
+static const char *check_rebuild(const Rebuild *rebuild, Text path, const RebuiltAsset *asset)
+{
+    char *current = file_project_asset_path(rebuild->root, path);
+    if (!current) return "cannot resolve dependent blueprint before replacement";
+    FileBytes bytes = {0};
+    const char *failure = ui_blueprint_read_file(current, &bytes);
+    if (!failure && (bytes.count != asset->original_size ||
+        crc32(0, bytes.data, (uInt)bytes.count) != asset->original_crc))
+        failure = "dependent blueprint changed during rebuild";
+    free(bytes.data);
+    free(current);
+    return failure;
+}
+
+const char *ui_workspace_rebuild(UiWorkspaceContext context, Value project, Text changed, Value *result)
+{
+    WorkspaceScan scan = {.context = context};
+    char *root = NULL;
+    FileNames ordered = {0};
+    const char *failure = scan_project(&scan, project, &root);
+    if (!failure) failure = ui_blueprint_dependents(root, &scan.files, changed, &ordered, context.detail);
+    Rebuild rebuild = {.root = root};
+    if (!failure) {
+        rebuild.assets = ordered.count ? calloc(ordered.count, sizeof *rebuild.assets) : NULL;
+        if (ordered.count && !rebuild.assets) failure = "out of memory staging UI blueprint rebuild";
+    }
+    if (!failure) {
+        HeapStatus status = heap_make_dict(&rebuild.index, TYPE_ANY, TYPE_ANY, false, 0, (AllocationSite){0}, &rebuild.files);
+        if (status) failure = heap_status_message(status);
+    }
+    Text failed_path = {0};
+    Value updated = {0};
+    if (!failure) {
+        HeapStatus status = make_array(context, &updated);
+        if (status) failure = heap_status_message(status);
+    }
+    for (size_t i = 0; !failure && i < ordered.count; ++i) {
+        Text path = text_from_cstr(ordered.data[i]);
+        StringBuilder reason = {0};
+        failure = stage_rebuild(&rebuild, path, i, &reason);
+        if (failure && reason.string) {
+            string_builder_append(context.detail, path);
+            string_builder_append(context.detail, text_from_cstr(" -> "));
+            string_builder_append(context.detail, string_text(reason.string));
+        }
+        string_builder_destroy(&reason);
+        if (!failure && rebuild.assets[i].staged.name) {
+            HeapStatus status = put_text(context.heap, updated, NULL, path);
+            if (status) failure = heap_status_message(status);
+        }
+        if (failure) failed_path = path;
+    }
+    for (size_t i = 0; !failure && i < ordered.count; ++i) {
+        RebuiltAsset *asset = &rebuild.assets[i];
+        if (!asset->staged.name) continue;
+        Text path = text_from_cstr(ordered.data[i]);
+        failure = check_rebuild(&rebuild, path, asset);
+        if (failure) failed_path = path;
+    }
+    for (size_t i = 0; !failure && i < ordered.count; ++i) {
+        RebuiltAsset *asset = &rebuild.assets[i];
+        if (!asset->staged.name) continue;
+        int code = file_commit(&asset->staged, asset->destination);
+        if (code) {
+            failure = strerror(code);
+            failed_path = text_from_cstr(ordered.data[i]);
+        }
+    }
+    if (failure) {
+        if (failed_path.length && !context.detail->string) string_builder_append(context.detail, failed_path);
+        if (value_is_managed(updated)) heap_free(context.heap, updated);
+    } else *result = updated;
+    for (size_t i = 0; rebuild.assets && i < ordered.count; ++i) {
+        file_discard(&rebuild.assets[i].staged);
+        free(rebuild.assets[i].destination);
+    }
+    heap_destroy(&rebuild.index);
+    free(rebuild.assets);
+    file_names_destroy(&ordered);
+    file_names_destroy(&scan.files);
+    heap_destroy(&scan.visited);
+    free(root);
+    return failure;
+}

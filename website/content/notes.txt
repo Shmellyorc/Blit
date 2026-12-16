@@ -285,3 +285,7 @@ ui_node.refs Read-only names of nodes exposed by an instantiated blueprint.
 ui.read_blueprint Read the editable tree of a local binary UI blueprint.
 ui.save_blueprint Compile, validate, and save a data-only UI blueprint tree.
 ui.preview_blueprint Instantiate an unsaved draft through the blueprint runtime.
+ui.open_project Resolve a local project folder, manifest or selected blueprint.
+ui.save_project Write a portable versioned UI project manifest.
+ui.project_assets Discover authoring assets and report missing links and resources.
+ui.rebuild_project Recompile the transitive dependents of a changed blueprint.

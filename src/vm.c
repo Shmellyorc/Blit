@@ -57,6 +57,7 @@
 #include "ui_registry.h"
 #include "ui_blueprint_runtime.h"
 #include "ui_blueprint_author.h"
+#include "ui_workspace.h"
 #include "ui_file_dialog.h"
 #include "ui_input.h"
 #ifdef BLIT_ENABLE_LOCALE
@@ -8407,6 +8408,27 @@ static bool ui_failure(Vm *vm, const Frame *frame, NativeId operation, const cha
     return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "ui.%s: %s", natives[operation].name.data, failure);
 }
 
+static bool ui_author_failure(Vm *vm, const Frame *frame, NativeId operation, const char *failure, Text context)
+{
+    if (!failure) return true;
+    StringBuilder message = {0};
+    bool complete = string_builder_append(&message, text_from_cstr("ui.")) &&
+                    string_builder_append(&message, natives[operation].name) &&
+                    string_builder_append(&message, text_from_cstr(": ")) &&
+                    string_builder_append(&message, text_from_cstr(failure)) &&
+                    string_builder_append(&message, text_from_cstr(" [")) &&
+                    string_builder_append(&message, context) &&
+                    string_builder_append(&message, text_from_cstr("]"));
+    if (!complete) {
+        string_builder_destroy(&message);
+        return vm_error(vm, frame, active_span(frame), "BL0001", "out of memory reporting UI authoring error");
+    }
+    Value text = string_builder_finish(&message);
+    bool ok = raise_string(vm, frame, text);
+    value_release(text);
+    return ok;
+}
+
 static bool native_ui_author_blueprint(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     Span span = active_span(frame);
@@ -8453,26 +8475,38 @@ static bool native_ui_author_blueprint(Vm *vm, const Frame *frame, NativeId oper
         free(compiled.data);
     }
     free(resolved);
-    bool ok = true;
-    if (failure) {
-        Text context = detail.string ? string_text(detail.string) : path;
-        StringBuilder message = {0};
-        bool complete = string_builder_append(&message, text_from_cstr("ui.")) &&
-                        string_builder_append(&message, natives[operation].name) &&
-                        string_builder_append(&message, text_from_cstr(": ")) &&
-                        string_builder_append(&message, text_from_cstr(failure)) &&
-                        string_builder_append(&message, text_from_cstr(" [")) &&
-                        string_builder_append(&message, context) &&
-                        string_builder_append(&message, text_from_cstr("]"));
-        if (complete) {
-            Value text = string_builder_finish(&message);
-            ok = raise_string(vm, frame, text);
-            value_release(text);
-        } else {
-            string_builder_destroy(&message);
-            ok = vm_error(vm, frame, span, "BL0001", "out of memory reporting blueprint authoring error");
-        }
+    bool ok = ui_author_failure(vm, frame, operation, failure, detail.string ? string_text(detail.string) : path);
+    string_builder_destroy(&detail);
+    return ok;
+}
+
+static bool native_ui_workspace(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    StringBuilder detail = {0};
+    UiWorkspaceContext context = {&vm->heap, frame->id, {&frame->fn->module->source, active_span(frame)}, &detail};
+    Text path = text_from_cstr(".");
+    const char *failure;
+    switch (operation) {
+    case NATIVE_UI_OPEN_PROJECT:
+        if (args[0].bound) path = value_string_text(args[0].value);
+        failure = ui_workspace_open(context, path, result);
+        break;
+    case NATIVE_UI_SAVE_PROJECT:
+        path = value_string_text(args[0].value);
+        failure = ui_workspace_save(context, path, args[1].value);
+        break;
+    case NATIVE_UI_PROJECT_ASSETS:
+        failure = ui_workspace_assets(context, args[0].value, result);
+        break;
+    case NATIVE_UI_REBUILD_PROJECT:
+        path = value_string_text(args[1].value);
+        failure = ui_workspace_rebuild(context, args[0].value, path, result);
+        break;
+    default:
+        failure = "invalid UI workspace operation";
+        break;
     }
+    bool ok = ui_author_failure(vm, frame, operation, failure, detail.string ? string_text(detail.string) : path);
     string_builder_destroy(&detail);
     return ok;
 }
@@ -12928,6 +12962,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_ui_blueprint(vm, frame, id, args, result);
     case NATIVE_UI_READ_BLUEPRINT: case NATIVE_UI_SAVE_BLUEPRINT: case NATIVE_UI_PREVIEW_BLUEPRINT:
         return native_ui_author_blueprint(vm, frame, id, args, result);
+    case NATIVE_UI_OPEN_PROJECT: case NATIVE_UI_SAVE_PROJECT: case NATIVE_UI_PROJECT_ASSETS: case NATIVE_UI_REBUILD_PROJECT:
+        return native_ui_workspace(vm, frame, id, args, result);
     case NATIVE_UI_CONTROL_ACCEPTS: {
         int64_t parent = args[0].value.as.enumeration.integer, child = args[1].value.as.enumeration.integer;
         *result = value_bool(parent >= 0 && parent < UI_CONTROL_COUNT && child >= 0 && child < UI_CONTROL_COUNT &&

@@ -109,6 +109,29 @@ free(preview)
 free(draft)
 ```
 
+### Discover a UI workspace
+
+Open a project directory, a `.uiproject` file or an individual `.ui` asset.
+Use the catalog to find local blueprints, reusable components, images, fonts
+and theme files. The catalog reports missing assets alongside the results.
+
+```blit
+import ui
+
+fn list_workspace(path : string)
+    project := ui.open_project(path)
+    catalog := ui.project_assets(project)
+    for asset in catalog.assets then
+        print(asset.path)
+    end
+    for issue in catalog.issues then
+        print(issue.path, issue.message)
+    end
+    free(catalog)
+    free(project)
+end
+```
+
 ## Retained UI / UI visuals and values
 
 ### Update a slider

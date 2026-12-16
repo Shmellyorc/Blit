@@ -1,0 +1,92 @@
+import fs
+import ui
+
+project := ui.open_project("workspace")
+assert(not project.exists)
+assert(project.settings.name == "workspace")
+project.settings.id = "blit.workspace.test"
+project.settings.preview = {width := 800, height := 480, scale := 1.5}
+project.settings.snap = {enabled := true, grid := 8, alignment := false}
+project.settings.editor = {last_panel := "assets"}
+project.settings.blueprints = ["assets/ui"]
+project.settings.components = ["assets/ui/components"]
+project.settings.themes = ["assets/skins"]
+project.settings.resources = {unavailable := "assets/renamed.png"}
+ui.save_project(project.manifest, project.settings)
+root := project.root
+free(project)
+
+card := "assets/ui/components/card.ui"
+left := "assets/ui/a-left.ui"
+right := "assets/ui/b-right.ui"
+hud := "assets/ui/hud.ui"
+unrelated := "assets/ui/unrelated.ui"
+
+old := {control := ui.control.LABEL, refs := ["caption"], properties := {text := "Old", font := "assets/face.ttf"}}
+ui.save_blueprint(card, old, root = root)
+free(old)
+branch := {control := ui.control.VBOX, children := [{component := card, refs := ["detail"]}]}
+ui.save_blueprint(left, branch, root = root)
+branch.children = [
+    {component := card, refs := ["detail"]},
+    {control := ui.control.IMAGE, properties := {image := "assets/atlas.bmp"}}
+]
+ui.save_blueprint(right, branch, root = root)
+free(branch)
+screen := {control := ui.control.VBOX, children := [
+    {component := left, refs := ["left"]}, {component := right, refs := ["right"]}
+]}
+ui.save_blueprint(hud, screen, root = root)
+free(screen)
+other := {control := ui.control.LABEL, properties := {text := "Unrelated"}}
+ui.save_blueprint(unrelated, other, root = root)
+free(other)
+
+opened := ui.open_project("workspace/assets/ui/hud.ui")
+assert(opened.selected == hud)
+assert(opened.exists)
+assert(opened.root == root)
+assert(opened.settings.preview.scale == 1.5)
+assert(opened.settings.editor.last_panel == "assets")
+catalog := ui.project_assets(opened)
+assert(count(catalog.assets) == 8)
+assert(count(catalog.issues) == 1 and catalog.issues[0].path == "assets/renamed.png")
+assert(catalog.assets[0].path == "assets/atlas.bmp" and catalog.assets[0].kind == "image")
+assert(catalog.assets[2].kind == "theme")
+assert(catalog.assets[4].path == right)
+assert(catalog.assets[4].components[0] == card)
+assert(count(catalog.assets[4].resources) == 2)
+assert(catalog.assets[5].path == card and catalog.assets[5].kind == "component")
+assert(catalog.assets[6].path == hud and count(catalog.assets[6].components) == 2)
+free(catalog)
+
+updated := {control := ui.control.LABEL, refs := ["caption"], properties := {text := "New"}}
+ui.save_blueprint(card, updated, root = root)
+free(updated)
+before := fs.read_bytes("workspace/assets/ui/a-left.ui")
+fs.move("workspace/assets/face.ttf", "workspace/assets/moved.ttf")
+fs.move("workspace/assets/atlas.bmp", "workspace/assets/moved.bmp")
+try
+    unreachable := ui.rebuild_project(opened, card)
+    free(unreachable)
+    assert(false)
+catch message
+    assert(message == "ui.rebuild_project: cannot resolve UI blueprint resource [assets/ui/b-right.ui -> assets/atlas.bmp]")
+end
+after := fs.read_bytes("workspace/assets/ui/a-left.ui")
+assert(count(after) == count(before))
+for index in 0..count(before) - 1 then
+    assert(before[index] == after[index])
+end
+free(before)
+free(after)
+fs.move("workspace/assets/moved.bmp", "workspace/assets/atlas.bmp")
+changes := ui.rebuild_project(opened, card)
+assert(count(changes) == 3)
+assert(changes[0] == left and changes[1] == right and changes[2] == hud)
+free(changes)
+nothing := ui.rebuild_project(opened, card)
+assert(count(nothing) == 0)
+free(nothing)
+free(opened)
+print("UI workspace saved, discovered and rebuilt")

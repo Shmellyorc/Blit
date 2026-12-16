@@ -4,10 +4,15 @@
 #include "ui_blueprint_project.h"
 #include "heap.h"
 
+typedef const char *(*UiBlueprintLookup)(void *context, Text path, UiBlueprint *definition);
+
 const char *ui_blueprint_compile_tree(Heap *heap, Value tree, const char *root, Text path,
                                       FileBytes *compiled, StringBuilder *detail);
 const char *ui_blueprint_write_project(const char *root, Text path, const FileBytes *compiled);
 const char *ui_blueprint_open_tree(Heap *heap, uint64_t frame, AllocationSite site, const char *root,
                                    Text path, Value *tree);
+const char *ui_blueprint_recompile(const char *root, Text path, const FileBytes *original,
+                                   UiBlueprintLookup lookup, void *context, FileBytes *compiled,
+                                   StringBuilder *detail);
 
 #endif

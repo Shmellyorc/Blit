@@ -1766,6 +1766,23 @@ another local project. A control record has a `control` enum and optional
 linked components again. The SDK's blueprint format reference describes
 resource descriptors and property value types.
 
+### UI authoring workspaces
+
+| Function | Behavior |
+| --- | --- |
+| `ui.open_project(path : string = ".") -> dict` | Open a directory or a `.uiproject` file. When given a `.ui` file, find the closest ancestor directory with a manifest and record the selected blueprint. |
+| `ui.save_project(path : string, settings : dict)` | Validate and write a human-readable version 1 `.uiproject` manifest. |
+| `ui.project_assets(project : dict) -> dict` | Discover project assets, authored dependency links and resource paths. Return an `assets` array and an `issues` array. |
+| `ui.rebuild_project(project : dict, changed : string) -> array` | Recompile dependents of a saved blueprint in dependency order. Return the project-relative paths whose compiled bytes changed. |
+
+Workspace launch paths resolve from the process working directory. The owned
+project record contains `root`, `manifest`, `settings`, `exists` and, when
+opening a blueprint, `selected`. Opening a directory without a manifest gives
+an editable project with its directory name and a suggested manifest path.
+Save its `settings` to its `manifest` path to create the file. Use the project's
+`root` with blueprint authoring calls. Free the project, catalog and rebuild
+results after use.
+
 ### UI visuals and values
 
 | Function | Behavior |

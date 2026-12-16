@@ -1,5 +1,6 @@
 #include "ui_blueprint_project.h"
 #include "heap.h"
+#include "paths.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -15,6 +16,8 @@ typedef struct {
     const char *root;
     Text draft_path;
     const UiBlueprint *draft;
+    Text changed;
+    FileNames *dependents;
     Heap heap;
     Value visited;
     Arena paths;
@@ -29,24 +32,41 @@ bool ui_blueprint_path(Text path)
     return path.length > 3 && memcmp(path.data + path.length - 3, ".ui", 3) == 0;
 }
 
+const char *ui_blueprint_read_file(const char *file, FileBytes *bytes)
+{
+    FileStream input;
+    int status = file_open(file, FILE_MODE_READ, &input);
+    if (!status) {
+        status = file_read(&input, UI_BLUEPRINT_SIZE_LIMIT, true, bytes);
+        int closed = file_close(&input);
+        if (!status) status = closed;
+    }
+    return status == EFBIG ? "UI blueprint exceeds its file size limit" :
+           status ? "cannot read UI blueprint asset" : NULL;
+}
+
 const char *ui_blueprint_read_project(const char *root, Text path, UiBlueprint *definition)
 {
     if (!ui_blueprint_path(path)) return "expected a project-relative .ui asset";
     char *file = file_project_asset_path(root, path);
     if (!file) return "cannot resolve blueprint as a project-relative regular file";
     FileBytes bytes = {0};
-    FileStream input;
-    int status = file_open(file, FILE_MODE_READ, &input);
-    free(file);
-    if (!status) {
-        status = file_read(&input, UI_BLUEPRINT_SIZE_LIMIT, true, &bytes);
-        int closed = file_close(&input);
-        if (!status) status = closed;
-    }
-    const char *error = status == EFBIG ? "UI blueprint exceeds its file size limit" :
-                        status ? "cannot read UI blueprint asset" : ui_blueprint_decode(&bytes, definition);
+    const char *error = ui_blueprint_read_file(file, &bytes);
+    if (!error) error = ui_blueprint_decode(&bytes, definition);
     free(bytes.data);
+    free(file);
     return error;
+}
+
+Text ui_blueprint_missing_resource(const char *root, const UiBlueprint *definition)
+{
+    for (uint32_t i = 0; i < definition->resource_count; ++i) {
+        Text asset = definition->strings[definition->resources[i].path];
+        char *file = file_project_asset_path(root, asset);
+        if (!file) return asset;
+        free(file);
+    }
+    return (Text){0};
 }
 
 static bool append_chain(StringBuilder *detail, const DependencyGraph *graph, size_t first, Text last)
@@ -79,17 +99,12 @@ static const char *visit_dependency(DependencyGraph *graph, Text path, StringBui
         if (!append_chain(detail, graph, 0, path)) return "out of memory reporting UI blueprint path";
         return error;
     }
-    for (uint32_t i = 0; i < definition->resource_count; ++i) {
-        Text asset = definition->strings[definition->resources[i].path];
-        char *file = file_project_asset_path(graph->root, asset);
-        if (!file) {
-            bool described = append_chain(detail, graph, 0, path) &&
-                             string_builder_append(detail, text_from_cstr(" -> ")) &&
-                             string_builder_append(detail, asset);
-            ui_blueprint_destroy(&loaded);
-            return described ? "cannot resolve UI blueprint resource" : "out of memory reporting UI blueprint resource";
-        }
-        free(file);
+    Text missing = graph->dependents ? (Text){0} : ui_blueprint_missing_resource(graph->root, definition);
+    if (missing.length) {
+        bool described = append_chain(detail, graph, 0, path) &&
+                         string_builder_append(detail, text_from_cstr(" -> ")) && string_builder_append(detail, missing);
+        ui_blueprint_destroy(&loaded);
+        return described ? "cannot resolve UI blueprint resource" : "out of memory reporting UI blueprint resource";
     }
     size_t count = definition->component_count;
     Text *children = count ? malloc(count * sizeof *children) : NULL;
@@ -114,6 +129,28 @@ static const char *visit_dependency(DependencyGraph *graph, Text path, StringBui
     return error;
 }
 
+static const char *complete_dependency(DependencyGraph *graph, const DependencyFrame *frame)
+{
+    bool changed = graph->dependents && text_equal(frame->path, graph->changed);
+    bool affected = changed;
+    for (size_t i = 0; graph->dependents && !affected && i < frame->count; ++i) {
+        Value child;
+        if (heap_dict_get(&graph->heap, graph->visited, value_string(frame->children[i]), &child) != HEAP_OK)
+            return "cannot look up UI blueprint dependency";
+        affected = child.kind == VALUE_INT && child.as.integer == -2;
+    }
+    if (affected && !changed) {
+        char *copy = path_combine("", frame->path);
+        if (!copy || !VECTOR_PUSH(graph->dependents, copy)) {
+            free(copy);
+            return "out of memory ordering dependent UI blueprints";
+        }
+    }
+    Value complete = {.kind = VALUE_INT, .as.integer = affected ? -2 : -1};
+    return heap_dict_set(&graph->heap, graph->visited, value_string(frame->path), complete, TYPE_INT) == HEAP_OK ?
+           NULL : "cannot record qualified UI blueprint dependency";
+}
+
 static const char *walk_dependencies(DependencyGraph *graph, Text path, StringBuilder *detail)
 {
     if (graph->visited.kind != VALUE_DICT &&
@@ -125,9 +162,7 @@ static const char *walk_dependencies(DependencyGraph *graph, Text path, StringBu
         if (frame->next < frame->count) {
             error = visit_dependency(graph, frame->children[frame->next++], detail);
         } else {
-            Value complete = {.kind = VALUE_INT, .as.integer = -1};
-            if (heap_dict_set(&graph->heap, graph->visited, value_string(frame->path), complete, TYPE_INT) != HEAP_OK)
-                error = "cannot record qualified UI blueprint dependency";
+            error = complete_dependency(graph, frame);
             free(frame->children);
             --graph->stack.count;
         }
@@ -159,6 +194,19 @@ const char *ui_blueprint_check_project(const char *root, const FileNames *assets
         Text path = text_from_cstr(assets->data[i]);
         if (!ui_blueprint_path(path)) continue;
         error = walk_dependencies(&graph, path, detail);
+    }
+    destroy_graph(&graph);
+    return error;
+}
+
+const char *ui_blueprint_dependents(const char *root, const FileNames *assets, Text changed,
+                                   FileNames *ordered, StringBuilder *detail)
+{
+    DependencyGraph graph = {.root = root, .changed = changed, .dependents = ordered};
+    const char *error = walk_dependencies(&graph, changed, detail);
+    for (size_t i = 0; !error && i < assets->count; ++i) {
+        Text path = text_from_cstr(assets->data[i]);
+        if (ui_blueprint_path(path)) error = walk_dependencies(&graph, path, detail);
     }
     destroy_graph(&graph);
     return error;

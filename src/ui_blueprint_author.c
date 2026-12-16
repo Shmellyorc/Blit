@@ -20,6 +20,8 @@ typedef struct {
     Arena storage;
     const char *root;
     Text path;
+    UiBlueprintLookup lookup;
+    void *lookup_context;
     StringBuilder *detail;
     const char *error;
     size_t string_bytes, storage_bytes;
@@ -433,7 +435,8 @@ static const LinkedBlueprint *linked_blueprint(BlueprintAuthor *author, uint32_t
         author_error(author, "circular UI blueprint dependency");
         return NULL;
     }
-    const char *error = ui_blueprint_read_project(author->root, name, &link.definition);
+    const char *error = author->lookup ? author->lookup(author->lookup_context, name, &link.definition) :
+                                       ui_blueprint_read_project(author->root, name, &link.definition);
     if (error) {
         string_builder_append(author->detail, name);
         author_error(author, error);
@@ -654,11 +657,12 @@ static void destroy_author(BlueprintAuthor *author)
     arena_destroy(&author->storage);
 }
 
-const char *ui_blueprint_compile_tree(Heap *heap, Value tree, const char *root, Text path,
-                                      FileBytes *compiled, StringBuilder *detail)
+static const char *compile_tree(Heap *heap, Value tree, const char *root, Text path, UiBlueprintLookup lookup,
+                                void *context, FileBytes *compiled, StringBuilder *detail)
 {
     if (!archive_path_valid(path) || !ui_blueprint_path(path)) return "expected a project-relative .ui asset path";
-    BlueprintAuthor author = {.heap = heap, .root = root, .path = path, .detail = detail};
+    BlueprintAuthor author = {.heap = heap, .root = root, .path = path, .detail = detail,
+                              .lookup = lookup, .lookup_context = context};
     const char *error = NULL;
     bool ready = checked_heap(&author, heap_make_dict(&author.indices, TYPE_ANY, TYPE_ANY, false, 0,
                                                      (AllocationSite){0}, &author.string_index)) &&
@@ -676,11 +680,26 @@ const char *ui_blueprint_compile_tree(Heap *heap, Value tree, const char *root, 
             .refs = author.refs.data, .ref_count = (uint32_t)author.refs.count,
             .components = author.components.data, .component_count = (uint32_t)author.components.count,
         };
-        error = ui_blueprint_check_draft(root, path, &definition, detail);
+        if (lookup) {
+            // Workspace rebuilds have already qualified the authoring graph.
+            Text missing = ui_blueprint_missing_resource(root, &definition);
+            if (missing.length) {
+                string_builder_append(detail, missing);
+                error = "cannot resolve UI blueprint resource";
+            }
+        } else {
+            error = ui_blueprint_check_draft(root, path, &definition, detail);
+        }
         if (!error) error = ui_blueprint_encode(&definition, compiled);
     } else error = author.error;
     destroy_author(&author);
     return error;
+}
+
+const char *ui_blueprint_compile_tree(Heap *heap, Value tree, const char *root, Text path,
+                                      FileBytes *compiled, StringBuilder *detail)
+{
+    return compile_tree(heap, tree, root, path, NULL, NULL, compiled, detail);
 }
 
 const char *ui_blueprint_write_project(const char *root, Text path, const FileBytes *compiled)
@@ -898,29 +917,50 @@ static bool decode_document_node(BlueprintReader *reader, Value *result)
     return ok;
 }
 
-const char *ui_blueprint_open_tree(Heap *heap, uint64_t frame, AllocationSite site, const char *root,
-                                   Text path, Value *tree)
+static const char *open_tree(Heap *heap, uint64_t frame, AllocationSite site, const UiBlueprint *definition, Value *tree)
 {
-    UiBlueprint definition = {0};
-    const char *error = ui_blueprint_read_project(root, path, &definition);
-    if (error) return error;
-    uint32_t *first = malloc(definition.node_count * sizeof *first);
-    uint32_t *next = definition.ref_count ? malloc(definition.ref_count * sizeof *next) : NULL;
-    if (!first || (definition.ref_count && !next)) error = "out of memory reading blueprint reference names";
+    const char *error = NULL;
+    uint32_t *first = malloc(definition->node_count * sizeof *first);
+    uint32_t *next = definition->ref_count ? malloc(definition->ref_count * sizeof *next) : NULL;
+    if (!first || (definition->ref_count && !next)) error = "out of memory reading blueprint reference names";
     if (!error) {
-        for (uint32_t i = 0; i < definition.node_count; ++i) first[i] = UI_BLUEPRINT_NONE;
-        for (uint32_t i = definition.ref_count; i-- > 0;) {
-            const UiBlueprintReference *ref = &definition.refs[i];
+        for (uint32_t i = 0; i < definition->node_count; ++i) first[i] = UI_BLUEPRINT_NONE;
+        for (uint32_t i = definition->ref_count; i-- > 0;) {
+            const UiBlueprintReference *ref = &definition->refs[i];
             if (ref->inherited) continue;
             next[i] = first[ref->node];
             first[ref->node] = i;
         }
-        BlueprintReader reader = {.heap = heap, .frame = frame, .site = site, .definition = &definition,
+        BlueprintReader reader = {.heap = heap, .frame = frame, .site = site, .definition = definition,
                                   .first_ref = first, .next_ref = next};
         if (!decode_document_node(&reader, tree)) error = heap_status_message(reader.status);
     }
     free(next);
     free(first);
+    return error;
+}
+
+const char *ui_blueprint_open_tree(Heap *heap, uint64_t frame, AllocationSite site, const char *root,
+                                   Text path, Value *tree)
+{
+    UiBlueprint definition = {0};
+    const char *error = ui_blueprint_read_project(root, path, &definition);
+    if (!error) error = open_tree(heap, frame, site, &definition, tree);
     ui_blueprint_destroy(&definition);
+    return error;
+}
+
+const char *ui_blueprint_recompile(const char *root, Text path, const FileBytes *original,
+                                   UiBlueprintLookup lookup, void *context, FileBytes *compiled,
+                                   StringBuilder *detail)
+{
+    UiBlueprint definition = {0};
+    const char *error = ui_blueprint_decode(original, &definition);
+    Heap heap = {0};
+    Value tree;
+    if (!error) error = open_tree(&heap, 0, (AllocationSite){0}, &definition, &tree);
+    ui_blueprint_destroy(&definition);
+    if (!error) error = compile_tree(&heap, tree, root, path, lookup, context, compiled, detail);
+    heap_destroy(&heap);
     return error;
 }

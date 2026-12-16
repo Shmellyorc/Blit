@@ -338,7 +338,7 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/tile_world.c src/pathfinding.c
     src/particles.c src/particles_shape.c src/particles_motion.c src/polygon.c
     src/ui.c src/ui_registry.c src/ui_blueprint.c src/ui_blueprint_runtime.c
-    src/ui_blueprint_project.c src/ui_blueprint_author.c
+    src/ui_blueprint_project.c src/ui_blueprint_author.c src/ui_workspace.c
     src/ui_collection.c src/ui_file_dialog.c src/ui_theme.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/resource.c
     src/text_draw.c src/network.c src/rpc.c src/socket_transport.c
     src/web_transport.c src/profiler.c src/program_image.c src/game_package.c src/checked_binary.c src/spatial.c
@@ -752,6 +752,10 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_blueprint_author.py" $<TARGET_FILE:blit>
             $<TARGET_FILE:blit_ui_blueprint_tests> "${CMAKE_CURRENT_SOURCE_DIR}" ${blit_package_test_option})
         set_tests_properties(ui.blueprint_author PROPERTIES TIMEOUT 90)
+        add_test(NAME ui.workspace COMMAND ${Python3_EXECUTABLE} -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_workspace.py" $<TARGET_FILE:blit>
+            $<TARGET_FILE:blit_ui_blueprint_tests> "${CMAKE_CURRENT_SOURCE_DIR}" ${blit_package_test_option})
+        set_tests_properties(ui.workspace PROPERTIES TIMEOUT 90)
         if(BLIT_GPU_TESTS)
             add_test(NAME ui.blueprint_author_draw COMMAND ${Python3_EXECUTABLE} -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_blueprint_author.py" $<TARGET_FILE:blit>

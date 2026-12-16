@@ -802,6 +802,10 @@ ui	load	function	ui_node	path : string
 ui	read_blueprint	function	dict	path : string	?root : string
 ui	save_blueprint	function	void	path : string	tree : dict	?root : string
 ui	preview_blueprint	function	ui_node	path : string	tree : dict	?root : string
+ui	open_project	function	dict	?path : string
+ui	save_project	function	void	path : string	settings : dict
+ui	project_assets	function	dict	project : dict
+ui	rebuild_project	function	array	project : dict	changed : string
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance

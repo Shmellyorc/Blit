@@ -42,3 +42,48 @@ Counts, string lengths, IDs and indices use unsigned LEB128 unless a fixed width
 Each node property stores its registry ID followed by the value in the registry's type. Strings, resources and ninepatches use indices into their tables. Booleans occupy one byte, integers and RGBA colors use four bytes, and enums use their unsigned ordinal. Vectors and rectangles contain two and four binary64 components. Choice lists contain a count followed by string indices. An item list contains a count followed by nonnegative signed 64-bit IDs, caption indices, encoded parent indices and a state byte whose low bits hold disabled and expanded. Captions are limited to 4,096 bytes. Version 1 TreeView items require parents to appear first. Version 2 allows forward parent indices and rejects cycles.
 
 The codec checks the file length, checksum, supported version, decoded storage, value types, property ranges, child policies and table references. It enforces the runtime tree depth limit, a 65,536-node limit and a 32 MiB file limit. Asset paths use forward slashes and project-relative components.
+
+## Designer workspace
+
+A local `.uiproject` manifest contains versioned JSON. A version 1 manifest
+requires `version` and `name`. The optional `id` can identify the project
+across directory moves and renames.
+
+```json
+{
+  "version": 1,
+  "name": "Sensor Station",
+  "id": "station.sensors",
+  "assets": ["assets"],
+  "blueprints": ["assets/ui"],
+  "components": ["assets/ui/components"],
+  "themes": ["assets/ui/themes"],
+  "resources": {"interface_font": "assets/fonts/interface.ttf"},
+  "preview": {"width": 1280, "height": 720, "scale": 1},
+  "snap": {"enabled": true, "grid": 8, "alignment": true},
+  "editor": {"last_panel": "hierarchy"}
+}
+```
+
+Each location array accepts individual files and directories. Discovery
+scans directories recursively, deduplicates overlapping locations and skips
+hidden entries and filesystem links. Omitting `assets` scans the project
+directory. Use an explicit list to limit discovery in a larger project.
+All paths in the manifest are project-relative. A recognized blueprint in
+`components` is listed as a reusable component. The index includes each
+blueprint's direct component paths and flattened runtime resource paths.
+Catalog issues identify unreadable blueprints and unresolved locations and
+resources. Set the path of a moved resource in the manifest association or
+blueprint that references it.
+
+After saving a changed blueprint, pass its path to `ui.rebuild_project`.
+The rebuild checks component links and stages every changed dependent before
+replacing files. It uses new component snapshots throughout a transitive
+rebuild and skips files whose bytes are unchanged. Replacements take place
+one file at a time. If an operating-system error interrupts replacement,
+rerun the rebuild with the same changed path. A compilation or validation
+error during staging leaves the existing dependents intact.
+
+Games load the compiled `.ui` assets directly. Publishing omits
+`.uiproject` files and includes the runtime resources from selected
+blueprints independently of designer discovery settings.
