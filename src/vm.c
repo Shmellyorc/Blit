@@ -56,6 +56,7 @@
 #include "particles.h"
 #include "ui_registry.h"
 #include "ui_blueprint_runtime.h"
+#include "ui_blueprint_author.h"
 #include "ui_file_dialog.h"
 #include "ui_input.h"
 #ifdef BLIT_ENABLE_LOCALE
@@ -8406,6 +8407,76 @@ static bool ui_failure(Vm *vm, const Frame *frame, NativeId operation, const cha
     return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "ui.%s: %s", natives[operation].name.data, failure);
 }
 
+static bool native_ui_author_blueprint(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    Text path = value_string_text(args[0].value);
+    bool open = operation == NATIVE_UI_READ_BLUEPRINT;
+    const Slot *root_arg = &args[open ? 1 : 2];
+    const char *root = vm->program->root;
+    char *directory = NULL, *resolved = NULL;
+    const char *failure = NULL;
+    if (root_arg->bound) {
+        failure = path_project(root, value_string_text(root_arg->value), &directory);
+        if (!failure) {
+            resolved = path_real(directory, true);
+            if (!resolved) failure = "cannot resolve blueprint project directory";
+            else root = resolved;
+        }
+    }
+    free(directory);
+
+    StringBuilder detail = {0};
+    char issue[UI_BLUEPRINT_ERROR_BYTES];
+    if (!failure && open) failure = ui_blueprint_open_tree(&vm->heap, frame->id, site, root, path, result);
+    if (!failure && !open) {
+        FileBytes compiled = {0};
+        failure = ui_blueprint_compile_tree(&vm->heap, args[1].value, root, path, &compiled, &detail);
+        if (!failure && operation == NATIVE_UI_SAVE_BLUEPRINT) {
+            failure = ui_blueprint_write_project(root, path, &compiled);
+        } else if (!failure) {
+            Vfs workspace = {0};
+            failure = vfs_init(&workspace, root);
+            if (!failure) {
+                UiBlueprintAssets assets = {&workspace, &vm->images, &vm->fonts};
+                UiPreparedBlueprint *prepared;
+                failure = ui_blueprint_prepare_bytes(assets, &compiled, &prepared, issue);
+                if (!failure) {
+                    UiBlueprintInstanceContext context = {&vm->heap, frame->id, site};
+                    failure = ui_blueprint_instantiate(prepared, context, result, issue);
+                    ui_blueprint_release(prepared);
+                }
+            }
+            vfs_destroy(&workspace);
+        }
+        free(compiled.data);
+    }
+    free(resolved);
+    bool ok = true;
+    if (failure) {
+        Text context = detail.string ? string_text(detail.string) : path;
+        StringBuilder message = {0};
+        bool complete = string_builder_append(&message, text_from_cstr("ui.")) &&
+                        string_builder_append(&message, natives[operation].name) &&
+                        string_builder_append(&message, text_from_cstr(": ")) &&
+                        string_builder_append(&message, text_from_cstr(failure)) &&
+                        string_builder_append(&message, text_from_cstr(" [")) &&
+                        string_builder_append(&message, context) &&
+                        string_builder_append(&message, text_from_cstr("]"));
+        if (complete) {
+            Value text = string_builder_finish(&message);
+            ok = raise_string(vm, frame, text);
+            value_release(text);
+        } else {
+            string_builder_destroy(&message);
+            ok = vm_error(vm, frame, span, "BL0001", "out of memory reporting blueprint authoring error");
+        }
+    }
+    string_builder_destroy(&detail);
+    return ok;
+}
+
 static bool native_ui_blueprint(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     Span span = active_span(frame);
@@ -12855,6 +12926,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     case NATIVE_UI_CONTROL_INFO: return native_ui_control_info(vm, frame, args, result);
     case NATIVE_UI_BLUEPRINT: case NATIVE_UI_INSTANTIATE: case NATIVE_UI_LOAD:
         return native_ui_blueprint(vm, frame, id, args, result);
+    case NATIVE_UI_READ_BLUEPRINT: case NATIVE_UI_SAVE_BLUEPRINT: case NATIVE_UI_PREVIEW_BLUEPRINT:
+        return native_ui_author_blueprint(vm, frame, id, args, result);
     case NATIVE_UI_CONTROL_ACCEPTS: {
         int64_t parent = args[0].value.as.enumeration.integer, child = args[1].value.as.enumeration.integer;
         *result = value_bool(parent >= 0 && parent < UI_CONTROL_COUNT && child >= 0 && child < UI_CONTROL_COUNT &&

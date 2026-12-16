@@ -799,6 +799,9 @@ ui	control_accepts	function	bool	parent : ui_control	child : ui_control
 ui	blueprint	function	ui_blueprint	path : string
 ui	instantiate	function	ui_node	definition : ui_blueprint
 ui	load	function	ui_node	path : string
+ui	read_blueprint	function	dict	path : string	?root : string
+ui	save_blueprint	function	void	path : string	tree : dict	?root : string
+ui	preview_blueprint	function	ui_node	path : string	tree : dict	?root : string
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance

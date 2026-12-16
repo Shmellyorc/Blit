@@ -63,9 +63,9 @@ static void test_corruption(void)
         CHECK(ui_blueprint_decode(&damaged, &result));
     }
     damaged = file;
-    damaged.data[8] = 2;
+    damaged.data[8] = UI_BLUEPRINT_VERSION + 1;
     check_error(ui_blueprint_decode(&damaged, &result), "unsupported UI blueprint version");
-    damaged.data[8] = 1;
+    damaged.data[8] = UI_BLUEPRINT_VERSION;
     damaged.data[10] = 1;
     check_error(ui_blueprint_decode(&damaged, &result), "unsupported UI blueprint flags");
     damaged.data[10] = 0;
@@ -90,6 +90,29 @@ static void test_corruption(void)
     seal(&damaged);
     CHECK(ui_blueprint_decode(&damaged, &result));
     free(file.data);
+}
+
+static void test_legacy_scope(void)
+{
+    uint8_t legacy[] = {
+        'B', 'L', 'I', 'T', 'U', 'I', 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        1, 4, 'n', 'o', 'd', 'e', 0, 0, 1, 0, UI_PANEL, UI_BLUEPRINT_CHILD, 0, 0, 1, 0, 0, 0,
+    };
+    FileBytes input = {.data = legacy, .count = sizeof legacy};
+    FileBytes converted;
+    UiBlueprint definition = {0}, current = {0};
+    seal(&input);
+    CHECK(!ui_blueprint_decode(&input, &definition));
+    const UiBlueprintReference *ref = ui_blueprint_reference(&definition, 0, text_from_cstr("node"));
+    CHECK(ref && ref->node == 0 && !ref->inherited);
+    CHECK(!ui_blueprint_encode(&definition, &converted));
+    CHECK(converted.data[8] == UI_BLUEPRINT_VERSION);
+    CHECK(!ui_blueprint_decode(&converted, &current));
+    ref = ui_blueprint_reference(&current, 0, text_from_cstr("node"));
+    CHECK(ref && ref->node == 0 && !ref->inherited);
+    ui_blueprint_destroy(&current);
+    ui_blueprint_destroy(&definition);
+    free(converted.data);
 }
 
 static void test_round_trip(void)
@@ -132,7 +155,7 @@ static void test_round_trip(void)
         {.id = UI_PROP_ITEMS, .as.list = {2, {.items = items}}},
         {.id = UI_PROP_ITEM_SIZE, .as.value = {.kind = VALUE_VEC2, .as.vec2 = {0, 28}}},
     };
-    UiBlueprintReference refs[] = {{0, 8}, {5, 1}};
+    UiBlueprintReference refs[] = {{.name = 0, .node = 8}, {.name = 5, .node = 1}, {.name = 5, .node = 6, .scope = 5}};
     UiBlueprintComponent components[] = {{1, 1}};
     UiBlueprint definition = {
         .strings = strings, .string_count = 8,
@@ -140,7 +163,7 @@ static void test_round_trip(void)
         .patches = patches, .patch_count = 1,
         .nodes = nodes, .node_count = 9,
         .properties = properties, .property_count = 10,
-        .refs = refs, .ref_count = 2,
+        .refs = refs, .ref_count = 3,
         .components = components, .component_count = 1,
     };
     FileBytes file, second;
@@ -159,16 +182,18 @@ static void test_round_trip(void)
     CHECK(loaded.properties[8].as.list.items[1].id == INT64_MAX);
     CHECK(text_equal(loaded.strings[7], text_from_cstr("日本語")));
     CHECK(text_equal(loaded.strings[loaded.components[0].path], text_from_cstr("assets/card.ui")));
-    const UiBlueprintReference *alpha = ui_blueprint_reference(&loaded, text_from_cstr("alpha"));
-    const UiBlueprintReference *credits = ui_blueprint_reference(&loaded, text_from_cstr("credits"));
+    const UiBlueprintReference *alpha = ui_blueprint_reference(&loaded, 0, text_from_cstr("alpha"));
+    const UiBlueprintReference *credits = ui_blueprint_reference(&loaded, 0, text_from_cstr("credits"));
+    const UiBlueprintReference *template = ui_blueprint_reference(&loaded, 5, text_from_cstr("credits"));
     CHECK(alpha && alpha->node == 8);
     CHECK(credits && credits->node == 1);
-    CHECK(!ui_blueprint_reference(&loaded, text_from_cstr("credit")));
+    CHECK(template && template->node == 6);
+    CHECK(!ui_blueprint_reference(&loaded, 0, text_from_cstr("credit")));
     ui_blueprint_destroy(&loaded);
     CHECK(!loaded.nodes && !loaded.node_count);
 
     refs[0].node = 6;
-    check_error(ui_blueprint_encode(&definition, &file), "UI blueprint exposed reference must identify a concrete node");
+    check_error(ui_blueprint_encode(&definition, &file), "UI blueprint exposed reference must identify a concrete node in its scope");
     refs[0].node = 8;
     strings[0] = text_from_cstr("and");
     check_error(ui_blueprint_encode(&definition, &file),
@@ -190,6 +215,9 @@ static void test_round_trip(void)
     nodes[0].kind = UI_PANEL;
     items[1].parent = 1;
     check_error(ui_blueprint_encode(&definition, &file), "invalid UI blueprint item parent or state");
+    items[1].parent = 0;
+    items[0].parent = 1;
+    check_error(ui_blueprint_encode(&definition, &file), "UI blueprint item hierarchy contains a parent cycle");
 }
 
 static void write_fixture(const UiBlueprint *definition, const char *path)
@@ -210,7 +238,7 @@ static void write_row_fixture(const char *path)
     Text caption = {"caption", 7};
     UiBlueprintNode node = {UI_LABEL, UI_BLUEPRINT_CHILD, UI_BLUEPRINT_NONE, 0, 1};
     UiBlueprintProperty name = {.id = UI_PROP_NAME, .as.index = 0};
-    UiBlueprintReference ref = {0, 0};
+    UiBlueprintReference ref = {.name = 0, .node = 0};
     UiBlueprint definition = {
         .strings = &caption, .string_count = 1, .nodes = &node, .node_count = 1, .properties = &name, .property_count = 1,
         .refs = &ref, .ref_count = 1,
@@ -276,7 +304,10 @@ static void write_runtime_fixture(const char *path, bool invalid)
         {.id = UI_PROP_RANGE_MAXIMUM, .as.value = {.kind = VALUE_FLOAT, .as.decimal = invalid ? -20 : 30}},
         {.id = UI_PROP_RANGE_VALUE, .as.value = {.kind = VALUE_FLOAT, .as.decimal = 7}},
     };
-    UiBlueprintReference refs[] = {{3, 3}, {5, 2}, {7, 6}, {9, 5}, {10, 7}, {11, 10}};
+    UiBlueprintReference refs[] = {
+        {.name = 3, .node = 3}, {.name = 5, .node = 2}, {.name = 7, .node = 6},
+        {.name = 9, .node = 5}, {.name = 10, .node = 7}, {.name = 11, .node = 10},
+    };
     UiBlueprintComponent component = {1, 1};
     UiBlueprint definition = {
         .strings = strings, .string_count = sizeof strings / sizeof *strings,
@@ -299,6 +330,7 @@ int main(int argc, char **argv)
         return 0;
     }
     test_corruption();
+    test_legacy_scope();
     test_round_trip();
     return 0;
 }

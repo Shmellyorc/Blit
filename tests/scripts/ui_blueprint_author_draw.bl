@@ -1,0 +1,80 @@
+import canvas
+import draw
+import fs
+import image
+import ui
+
+path := "assets/preview.ui"
+tree := {control := ui.control.VBOX, properties := {padding := 4, spacing := 2}, children := [
+    {control := ui.control.NINEPATCH, properties := {size := vec2(35, 16), patch := {
+        image := {path := "assets/atlas.bmp", region := rect(1, 1, 6, 6)},
+        value := ninepatch(rect(0, 0, 6, 6), rect(2, 2, 2, 2))
+    }}},
+    {control := ui.control.LABEL, properties := {font := "assets/face.ttf", text := "Preview"}}
+]}
+preview := ui.preview_blueprint(path, tree)
+assert(not fs.exists(path))
+ui.save_blueprint(path, tree)
+free(tree)
+game := ui.load(path)
+target := canvas.create(96, 64)
+draw.target(target)
+draw.clear(#071625)
+ui.draw(preview, size = vec2(96, 64))
+a := canvas.to_image(target)
+draw.clear(#071625)
+ui.draw(game, size = vec2(96, 64))
+b := canvas.to_image(target)
+assert(image.get_pixel(a, 8, 8) == #dca050)
+for y in 0..63 then
+    for x in 0..95 then
+        assert(image.get_pixel(a, x, y) == image.get_pixel(b, x, y))
+    end
+end
+free(a)
+free(b)
+free(preview)
+free(game)
+
+drag_tree := {control := ui.control.PANEL, properties := {size := vec2(24, 16), background := #31ad77}}
+ui.save_blueprint("assets/drag.ui", drag_tree)
+free(drag_tree)
+definition := ui.blueprint("assets/drag.ui")
+source := ui.button("Drag")
+ui.style(source, size = vec2(32, 24), offset = vec2(4, 4))
+drag_root := ui.panel([source])
+
+fn payload(node : ui_node, item : any) -> int
+    return 17
+end
+
+fn drag_preview(node : ui_node, data : any) -> ui_node
+    assert(data == 17)
+    return ui.instantiate(definition)
+end
+
+fn preview_visible() -> bool
+    draw.clear(#071625)
+    ui.draw(drag_root, size = vec2(96, 64))
+    pixels := canvas.to_image(target)
+    found := false
+    for y in 0..63 then
+        for x in 0..95 then
+            pixel := image.get_pixel(pixels, x, y)
+            if pixel.g > 110 and pixel.g > pixel.r + 40 and pixel.g > pixel.b + 20 then found = true end
+        end
+    end
+    free(pixels)
+    return found
+end
+
+ui.layout(drag_root, size = vec2(96, 64))
+ui.drag_source(source, payload, preview = drag_preview)
+assert(ui.start_drag(source))
+assert(preview_visible())
+ui.cancel_drag()
+assert(not preview_visible())
+free(drag_root)
+free(definition)
+free(target)
+print("blueprint preview pixels and drag rendering verified")

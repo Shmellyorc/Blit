@@ -34,7 +34,7 @@ const char *publish_copy_executable(const char *source, const char *destination)
 
 const char *publish_icon(const char *root, Text path, int size, FileBytes *png)
 {
-    char *absolute = publish_regular_path(root, path);
+    char *absolute = file_project_asset_path(root, path);
     if (!absolute) {
         return strerror(errno);
     }

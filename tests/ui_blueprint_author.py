@@ -1,0 +1,91 @@
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from ui_blueprint_runtime import BLIT, ENV, PACKAGE, SOURCE, blueprint, command, make_assets
+
+
+def check_long_cycle(project, workspace):
+    paths = [f"assets/ui/link-{i}-{'a' * 69}.ui" for i in range(8)]
+    for i, path in enumerate(paths):
+        parent = paths[(i + 1) % len(paths)] if i else None
+        (workspace / path).write_bytes(blueprint(parent))
+    chain = " -> ".join([*paths, paths[0]])
+    expected = f"ui.save_blueprint: circular UI blueprint dependency [{chain}]"
+    assert len(expected) > 512
+    (project / "cycle.bl").write_text(f"""import ui
+draft := {{component := {json.dumps(paths[1])}}}
+try
+    ui.save_blueprint({json.dumps(paths[0])}, draft, root = "workspace")
+    assert(false)
+catch message
+    assert(message == {json.dumps(expected)})
+end
+free(draft)
+print("full blueprint cycle verified")
+""", encoding="utf-8")
+    assert command(BLIT, project, "cycle.bl") == "full blueprint cycle verified"
+    assert (workspace / paths[0]).read_bytes() == blueprint()
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="blit blueprint author ") as temporary:
+        project = Path(temporary)
+        if "--gpu" in sys.argv[4:]:
+            make_assets(project)
+            shutil.copyfile(SOURCE / "tests/scripts/ui_blueprint_author_draw.bl", project / "draw.bl")
+            assert command(BLIT, project, "draw.bl") == "blueprint preview pixels and drag rendering verified"
+            return
+        workspace = project / "workspace"
+        make_assets(workspace)
+        assets = workspace / "assets/ui"
+        assets.mkdir()
+        shutil.copyfile(SOURCE / "tests/scripts/ui_blueprint_author.bl", project / "author.bl")
+        assert command(BLIT, project, "author.bl") == "blueprint authoring verified"
+        check_long_cycle(project, workspace)
+        command(BLIT, workspace, "ui", "check", "assets/ui/hud.ui")
+        authored = assets.joinpath("hud.ui").read_bytes()
+        assert int.from_bytes(authored[8:10], "little") == 2
+        assert authored != assets.joinpath("copy.ui").read_bytes()
+        (workspace / "main.bl").write_text("""import ui
+old := ui.load("assets/ui/copy.ui")
+root := ui.load("assets/ui/hud.ui")
+assert(ui.text(old.refs.left.refs.caption) == "Quest")
+assert(ui.text(root.refs.left.refs.caption) == "Updated")
+assert(ui.text(root.refs.right.refs.caption) == "Updated")
+assert(root.refs.left.refs.caption != root.refs.right.refs.caption)
+ui.set_text(root.refs.left.refs.caption, "Changed")
+ui.layout(root, size = vec2(160, 140))
+assert(ui.text(root.refs.right.refs.caption) == "Updated")
+opened := ui.read_blueprint("assets/ui/hud.ui")
+ui.save_blueprint("assets/ui/reopened.ui", opened)
+free(opened)
+free(old)
+free(root)
+print("rebuilt blueprint loaded")
+""", encoding="utf-8")
+        assert command(BLIT, workspace, "main.bl") == "rebuilt blueprint loaded"
+        assert assets.joinpath("reopened.ui").read_bytes() == authored
+        if PACKAGE:
+            program = (workspace / "main.bl").read_text(encoding="utf-8")
+            package_script = program[:program.index("opened :=")] + program[program.index("free(old)"):]
+            (workspace / "main.bl").write_text(package_script, encoding="utf-8")
+            publish = {"name": "Authored Blueprint", "id": "blit.blueprint-author-fixture", "version": "1.0.0",
+                       "assets": {"include": ["assets/ui/hud.ui", "assets/ui/copy.ui"]}}
+            manifest = workspace / "publish.json"
+            manifest.write_text(json.dumps(publish), encoding="utf-8")
+            player = Path(command(BLIT, workspace, "build", "--backend", "vm", "main.bl").splitlines()[-1])
+            assert not list(player.parent.rglob("*.bl"))
+            assert command(player, player.parent) == "rebuilt blueprint loaded"
+            publish["assets"]["exclude"] = ["assets/face.ttf"]
+            manifest.write_text(json.dumps(publish), encoding="utf-8")
+            rejected = subprocess.run([str(BLIT), "build", "--backend", "vm", "main.bl"], cwd=workspace,
+                                      env=ENV, capture_output=True, text=True, encoding="utf-8", timeout=40)
+            assert rejected.returncode != 0 and "required blueprint resource is excluded" in rejected.stderr
+
+
+if __name__ == "__main__":
+    main()

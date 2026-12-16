@@ -282,3 +282,6 @@ ui.blueprint Prepare an owned binary UI definition and its assets.
 ui.instantiate Build an independent retained UI tree from a prepared blueprint.
 ui.load Prepare and instantiate a binary UI blueprint in one call.
 ui_node.refs Read-only names of nodes exposed by an instantiated blueprint.
+ui.read_blueprint Read the editable tree of a local binary UI blueprint.
+ui.save_blueprint Compile, validate, and save a data-only UI blueprint tree.
+ui.preview_blueprint Instantiate an unsaved draft through the blueprint runtime.

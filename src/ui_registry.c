@@ -150,6 +150,24 @@ UiRange ui_default_range(UiKind kind, double minimum, double maximum)
                      .step = kind == UI_SPINBOX ? fmin(1, maximum - minimum) : 0};
 }
 
+const char *ui_validate_range(UiRange range)
+{
+    if (!ui_property_number_valid(UI_PROP_RANGE_MINIMUM, range.minimum) ||
+        !ui_property_number_valid(UI_PROP_RANGE_MAXIMUM, range.maximum) || range.maximum <= range.minimum ||
+        !ui_property_number_valid(UI_PROP_RANGE_STEP, range.step) || range.step > range.maximum - range.minimum ||
+        !isfinite(range.value)) return "invalid UI value range, step or value";
+    return NULL;
+}
+
+const char *ui_validate_choices(UiKind kind, size_t count, int64_t selected)
+{
+    bool menu = kind == UI_MENUBUTTON;
+    if ((!menu && kind != UI_OPTIONBUTTON) || !count || count > UI_CHOICE_LIMIT ||
+        (menu ? selected != -1 : selected < 0 || (uint64_t)selected >= count))
+        return menu ? "menubutton needs 1..256 choices" : "optionbutton needs 1..256 choices and a valid selection";
+    return NULL;
+}
+
 Text ui_default_title(UiKind kind, Text name, bool directories)
 {
     if (kind == UI_FILEDIALOG) return text_from_cstr(directories ? "Choose folder" : "Open file");

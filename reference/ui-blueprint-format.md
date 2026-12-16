@@ -1,12 +1,30 @@
 # Binary UI blueprint format
 
-A version 1 `.ui` file describes one retained control tree. It can represent a menu, a HUD or a reusable component. It stores values, resource paths and direct reference indices. Code and event handlers belong in Blit source.
+A `.ui` file describes one retained control tree. It can represent a menu, a HUD or a reusable component. It stores values, resource paths and direct reference indices. Code and event handlers belong in Blit source. Saves use format version 2. The loader also reads version 1 files.
 
 Run `blit ui check assets/ui/hud.ui` from the project root to validate the file and its nested blueprint dependencies. Use `--root PROJECT` to select a different project directory. The command takes a path relative to that directory. It reports a missing dependency with the path from the starting blueprint. For a cycle it reports the path through the cycle, including the repeated file. `blit build` applies the same checks to selected blueprint assets before packaging.
 
+## Editable trees
+
+Use `ui.read_blueprint` and `ui.save_blueprint` to edit a tree. Use
+`ui.preview_blueprint` to instantiate a draft in memory through the runtime
+loader. The optional `root` is the local project directory for the blueprint
+and its resource paths.
+
+A control record contains `control` and can contain `properties`, an array of
+`refs` names, a `children` array, a `tooltip` and an `item_template`. A linked
+record contains a project-relative `component` path and optional `refs` that
+expose the linked root. A save flattens each link and retains its source path.
+
+Property names and types come from `ui.control_info`. An image is a path or a
+record with `path` and `region`. A patch record holds `image` and a native
+ninepatch `value`. Font and theme properties use asset paths. Logical items
+use `id`, `text` and optional `disabled`, `expanded` and `parent` fields.
+Identify a tree item's parent by ID. A parent can appear anywhere in the list.
+
 ## File structure
 
-The 20-byte header starts with the eight bytes `42 4c 49 54 55 49 00 00`. The next fields are the little-endian version (u16), flags (u16, zero for version 1), body length (u32) and CRC-32 of the body (u32, IEEE). The file ends at the declared body length. Fixed-width fields are little-endian. Variable unsigned integers use canonical unsigned LEB128, limited to 32 bits. Floating-point fields use finite IEEE 754 binary64. Indices are zero-based except for optional parent indices. The file can be compressed by the game asset pack.
+The 20-byte header starts with the eight bytes `42 4c 49 54 55 49 00 00`. The next fields are the little-endian version (u16), flags (u16, currently zero), body length (u32) and CRC-32 of the body (u32, IEEE). The file ends at the declared body length. Fixed-width fields are little-endian. Variable unsigned integers use canonical unsigned LEB128, limited to 32 bits. Floating-point fields use finite IEEE 754 binary64. Indices are zero-based except for optional parent indices. The file can be compressed by the game asset pack.
 
 The body contains these tables in order.
 
@@ -16,11 +34,11 @@ The body contains these tables in order.
 | Resources | Count followed by kind byte (image 0, font 1, theme 2), project-relative path string index and region flag. An image region uses four binary64 fields for x, y, width and height. |
 | Ninepatches | Count followed by image resource index, four u16 source fields, four u16 border fields and one byte each for mode, edge fill and center fill. |
 | Nodes and properties | Node count and total property count followed by the nodes in depth-first order. A node contains its control ID, relationship byte, encoded parent and property count. Its properties follow in ascending property ID order. |
-| Exposed references | Count followed by reference name string index and node index, sorted by name. Names must be unique Blit identifiers of up to 128 bytes. |
+| Exposed references | Count followed by scope root index, a flag byte, name string index and target node index, sorted by scope and name. The flag byte is 1 for an inherited reference from a linked asset and 0 for a local reference. Version 1 records contain just the name and target indices and implicitly use the root scope. |
 | Nested components | Count followed by flattened component root index and source `.ui` path string index, sorted by root index. This table preserves the authoring relationship. The flattened nodes and properties contain the corresponding runtime data. |
 
-Counts, string lengths, IDs and indices use unsigned LEB128 unless a fixed width is listed. The optional parent field stores zero for no parent and the parent index plus one otherwise. Relationship codes are child 0, tooltip 1 and collection item template 2. Nodes within templates can become separate instances. An exposed reference in the enclosing definition points to a concrete node.
+Counts, string lengths, IDs and indices use unsigned LEB128 unless a fixed width is listed. The optional parent field stores zero for no parent and the parent index plus one otherwise. Relationship codes are child 0, tooltip 1 and collection item template 2. Reference names are unique Blit identifiers of up to 128 bytes within their scope. A reference targets a node within its scope and within the same item-template instance.
 
-Each node property stores its registry ID followed by the value in the registry's type. Strings, resources and ninepatches use indices into their tables. Booleans occupy one byte, integers and RGBA colors use four bytes, and enums use their unsigned ordinal. Vectors and rectangles contain two and four binary64 components. Choice lists contain a count followed by string indices. An item list contains a count followed by nonnegative signed 64-bit IDs, caption indices, encoded parent indices and a state byte whose low bits hold disabled and expanded. Captions are limited to 4,096 bytes. A TreeView item can refer to an earlier item as its parent.
+Each node property stores its registry ID followed by the value in the registry's type. Strings, resources and ninepatches use indices into their tables. Booleans occupy one byte, integers and RGBA colors use four bytes, and enums use their unsigned ordinal. Vectors and rectangles contain two and four binary64 components. Choice lists contain a count followed by string indices. An item list contains a count followed by nonnegative signed 64-bit IDs, caption indices, encoded parent indices and a state byte whose low bits hold disabled and expanded. Captions are limited to 4,096 bytes. Version 1 TreeView items require parents to appear first. Version 2 allows forward parent indices and rejects cycles.
 
 The codec checks the file length, checksum, supported version, decoded storage, value types, property ranges, child policies and table references. It enforces the runtime tree depth limit, a 65,536-node limit and a 32 MiB file limit. Asset paths use forward slashes and project-relative components.

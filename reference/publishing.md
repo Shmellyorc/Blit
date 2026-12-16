@@ -156,6 +156,13 @@ path segment, `?` matches one Unicode character, and a full `**` segment spans
 zero or more segments. The compiled program and notices are included
 independently of those lists.
 
+Selected UI blueprints bring their referenced images, fonts and theme files
+into the package, including assets outside the include patterns. An explicit
+exclude that matches a required resource raises an error naming the blueprint
+and resource. Publishing validates nested blueprint dependencies before it
+packs the flattened asset. Designer `.uiproject` files are kept in the
+authoring project.
+
 Reachable imports compile with the entry. The build also compiles the `.bl`
 scripts found by the scan, excluding `.test.bl` files and snippets under
 top-level `docs/`. To package a scene outside automatic discovery, add its

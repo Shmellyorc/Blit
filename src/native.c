@@ -1441,6 +1441,12 @@ static const ParameterInfo ui_set_tooltip_parameters[] = {
 };
 static const ParameterInfo ui_popup_node_parameters[] = {GAME_PARAMETER("node", TYPE_UI_NODE)};
 static const ParameterInfo ui_blueprint_path_parameters[] = {GAME_PARAMETER("path", TYPE_STRING)};
+static const ParameterInfo ui_read_blueprint_parameters[] = {
+    GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("root", TYPE_STRING),
+};
+static const ParameterInfo ui_author_blueprint_parameters[] = {
+    GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("tree", TYPE_DICT), GAME_PARAMETER("root", TYPE_STRING),
+};
 static const ParameterInfo ui_instantiate_parameters[] = {GAME_PARAMETER("definition", TYPE_UI_BLUEPRINT)};
 static const ParameterInfo ui_control_info_parameters[] = {GAME_PARAMETER("control", TYPE_UI_CONTROL)};
 static const ParameterInfo ui_control_accepts_parameters[] = {
@@ -2500,6 +2506,9 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_BLUEPRINT] = {TEXT("blueprint"), ui_blueprint_path_parameters, 1, 1, TYPE_UI_BLUEPRINT},
     [NATIVE_UI_INSTANTIATE] = {TEXT("instantiate"), ui_instantiate_parameters, 1, 1, TYPE_UI_NODE},
     [NATIVE_UI_LOAD] = {TEXT("load"), ui_blueprint_path_parameters, 1, 1, TYPE_UI_NODE},
+    [NATIVE_UI_READ_BLUEPRINT] = {TEXT("read_blueprint"), ui_read_blueprint_parameters, 1, 2, TYPE_DICT},
+    [NATIVE_UI_SAVE_BLUEPRINT] = {TEXT("save_blueprint"), ui_author_blueprint_parameters, 2, 3, TYPE_VOID},
+    [NATIVE_UI_PREVIEW_BLUEPRINT] = {TEXT("preview_blueprint"), ui_author_blueprint_parameters, 2, 3, TYPE_UI_NODE},
     [NATIVE_UI_INVALIDATE_ITEM] = {TEXT("invalidate_item"), ui_item_expanded_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_SET_ITEM_TEMPLATE] = {TEXT("set_item_template"), ui_item_template_parameters, 2, 4, TYPE_VOID},
     [NATIVE_UI_TREE_DROP_TARGET] = {TEXT("tree_drop_target"), ui_tree_drop_target_parameters, 2, 2, TYPE_ANY},
@@ -2787,7 +2796,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_UI_PANEL, NATIVE_UI_SKIN_PART, NATIVE_UI_SET_VARIATION},
         {NATIVE_UI_PANEL, NATIVE_UI_STACKPANEL, NATIVE_UI_SET_SPLIT_POSITION},
         {NATIVE_UI_PANEL, NATIVE_UI_TABPANEL, NATIVE_UI_SET_CANVAS},
-        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_LOAD},
+        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_PREVIEW_BLUEPRINT},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},

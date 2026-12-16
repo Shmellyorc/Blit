@@ -119,13 +119,13 @@ static bool resolve_entry(Build *build, Text entry)
     if (build->explicit_entry || !entry.length) {
         return true;
     }
-    build->resolved_entry = publish_regular_path(build->root, entry);
+    build->resolved_entry = file_project_asset_path(build->root, entry);
     return build->resolved_entry || fail_path(build, entry, strerror(errno));
 }
 
 static bool compile_scene(Build *build, Text scene)
 {
-    char *file = publish_regular_path(build->root, scene);
+    char *file = file_project_asset_path(build->root, scene);
     if (!file) {
         return fail_path(build, scene, strerror(errno));
     }
@@ -170,7 +170,7 @@ static bool compile_project(Build *build)
 
 static const char *add_asset(Archive *archive, const char *root, Text name, Text member)
 {
-    char *path = publish_regular_path(root, name);
+    char *path = file_project_asset_path(root, name);
     if (!path) {
         return strerror(errno);
     }

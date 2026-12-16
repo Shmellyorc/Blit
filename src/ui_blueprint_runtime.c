@@ -37,6 +37,7 @@ struct UiPreparedBlueprint {
 
 struct UiBlueprintRefs {
     UiPreparedBlueprint *prepared;
+    uint32_t scope, first;
     ObjectHandle handles[];
 };
 
@@ -205,23 +206,39 @@ static const char *prepare_nodes(UiPreparedBlueprint *prepared, const char *proj
     return NULL;
 }
 
-const char *ui_blueprint_prepare(UiBlueprintAssets assets, Text path, UiPreparedBlueprint **result,
-                                 char detail[UI_BLUEPRINT_ERROR_BYTES])
+static const char *finish_preparation(UiPreparedBlueprint *prepared, UiBlueprintAssets assets, const char *asset_root,
+                                       const char *failure, UiPreparedBlueprint **result, char detail[UI_BLUEPRINT_ERROR_BYTES])
 {
-    UiPreparedBlueprint *prepared = calloc(1, sizeof *prepared);
-    if (!prepared) return "out of memory preparing UI blueprint";
     prepared->references = 1;
-    char *asset_root = NULL;
-    const char *failure = read_definition(assets.vfs, path, &prepared->definition, &asset_root);
     if (!failure) failure = prepare_nodes(prepared, assets.vfs->root);
     if (!failure) failure = prepare_resources(prepared, assets, asset_root ? asset_root : assets.vfs->root, detail);
-    free(asset_root);
     if (failure) {
         ui_blueprint_release(prepared);
         return failure;
     }
     *result = prepared;
     return NULL;
+}
+
+const char *ui_blueprint_prepare(UiBlueprintAssets assets, Text path, UiPreparedBlueprint **result,
+                                 char detail[UI_BLUEPRINT_ERROR_BYTES])
+{
+    UiPreparedBlueprint *prepared = calloc(1, sizeof *prepared);
+    if (!prepared) return "out of memory preparing UI blueprint";
+    char *asset_root = NULL;
+    const char *failure = read_definition(assets.vfs, path, &prepared->definition, &asset_root);
+    failure = finish_preparation(prepared, assets, asset_root, failure, result, detail);
+    free(asset_root);
+    return failure;
+}
+
+const char *ui_blueprint_prepare_bytes(UiBlueprintAssets assets, const FileBytes *bytes,
+                                       UiPreparedBlueprint **result, char detail[UI_BLUEPRINT_ERROR_BYTES])
+{
+    UiPreparedBlueprint *prepared = calloc(1, sizeof *prepared);
+    if (!prepared) return "out of memory preparing UI blueprint";
+    const char *failure = ui_blueprint_decode(bytes, &prepared->definition);
+    return finish_preparation(prepared, assets, NULL, failure, result, detail);
 }
 
 void ui_blueprint_release(UiPreparedBlueprint *prepared)
@@ -258,9 +275,9 @@ bool ui_blueprint_node_ref(const UiNode *node, Text name, ObjectHandle *handle)
     const UiBlueprintRefs *refs = node->node_overrides ? node->node_overrides->blueprint_refs : NULL;
     if (!refs) return false;
     const UiBlueprint *def = &refs->prepared->definition;
-    const UiBlueprintReference *ref = ui_blueprint_reference(def, name);
+    const UiBlueprintReference *ref = ui_blueprint_reference(def, refs->scope, name);
     if (!ref) return false;
-    *handle = refs->handles[ref - def->refs];
+    *handle = refs->handles[ref - def->refs - refs->first];
     return true;
 }
 
@@ -492,18 +509,32 @@ static const char *make_node(const NodeProperties *properties, UiBlueprintInstan
     return failure;
 }
 
-static const char *store_refs(UiPreparedBlueprint *prepared, UiNode *root, const Value *handles)
+static const char *store_refs(UiPreparedBlueprint *prepared, Heap *heap, uint32_t root, const Value *handles)
 {
     const UiBlueprint *def = &prepared->definition;
-    if (!def->ref_count) return NULL;
-    if (!ui_make_node_overrides(root)) return "out of memory creating UI blueprint references";
-    UiBlueprintRefs *refs = malloc(sizeof *refs + def->ref_count * sizeof *refs->handles);
-    if (!refs) return "out of memory creating UI blueprint references";
-    refs->prepared = prepared;
-    ui_blueprint_retain(prepared);
-    for (uint32_t i = 0; i < def->ref_count; ++i)
-        refs->handles[i] = handles[def->refs[i].node].as.object.handle;
-    root->node_overrides->blueprint_refs = refs;
+    uint32_t end = prepared->nodes[root].end;
+    uint32_t first = ui_blueprint_scope_begin(def, root);
+    uint32_t after = ui_blueprint_scope_begin(def, end);
+    while (first < after) {
+        uint32_t scope = def->refs[first].scope;
+        uint32_t next = first + 1;
+        while (next < after && def->refs[next].scope == scope) ++next;
+        Value owner = handles[scope - root];
+        if (owner.kind == VALUE_UI_NODE) {
+            UiNode *node = heap_ui_node(heap, owner.as.object.handle);
+            if (!ui_make_node_overrides(node)) return "out of memory creating UI blueprint references";
+            UiBlueprintRefs *refs = malloc(sizeof *refs + (next - first) * sizeof *refs->handles);
+            if (!refs) return "out of memory creating UI blueprint references";
+            refs->prepared = prepared;
+            refs->scope = scope;
+            refs->first = first;
+            ui_blueprint_retain(prepared);
+            for (uint32_t i = first; i < next; ++i)
+                refs->handles[i - first] = handles[def->refs[i].node - root].as.object.handle;
+            node->node_overrides->blueprint_refs = refs;
+        }
+        first = next;
+    }
     return NULL;
 }
 
@@ -619,7 +650,7 @@ static const char *instantiate_tree(UiPreparedBlueprint *prepared, UiBlueprintIn
     if (!failure) failure = activate_tabs(prepared, context, handles, root, &index);
     if (!failure) {
         UiNode *node = heap_ui_node(context.heap, handles[0].as.object.handle);
-        if (root == 0) failure = store_refs(prepared, node, handles);
+        failure = store_refs(prepared, context.heap, root, handles);
         if (!failure && row_caption != UI_BLUEPRINT_NONE) {
             if (!ui_make_node_overrides(node)) failure = "out of memory storing blueprint row caption";
             else node->node_overrides->binding_caption = heap_ui_node(context.heap, handles[row_caption - root].as.object.handle);

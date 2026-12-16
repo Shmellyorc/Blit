@@ -93,6 +93,22 @@ fn status_panel(definition : ui_blueprint, message : string) -> ui_node
 end
 ```
 
+### Preview an editable blueprint
+
+Build a preview with the same retained controls used by the saved game.
+Pass the intended filename so the preview checks the same component
+dependencies as a save.
+
+```blit
+import ui
+
+draft := {control := ui.control.LABEL, properties := {text := "Ready"}}
+preview := ui.preview_blueprint("status.ui", draft)
+print(ui.text(preview))
+free(preview)
+free(draft)
+```
+
 ## Retained UI / UI visuals and values
 
 ### Update a slider

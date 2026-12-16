@@ -5,8 +5,12 @@
 #include "ui_registry.h"
 
 #define UI_BLUEPRINT_SIZE_LIMIT ((size_t)32 * 1024 * 1024)
+#define UI_BLUEPRINT_STORAGE_LIMIT ((size_t)96 * 1024 * 1024)
 #define UI_BLUEPRINT_NONE UINT32_MAX
-enum { UI_BLUEPRINT_VERSION = 1, UI_BLUEPRINT_NODE_LIMIT = 65536, UI_BLUEPRINT_STRING_LIMIT = 65536 };
+enum {
+    UI_BLUEPRINT_VERSION = 2, UI_BLUEPRINT_NODE_LIMIT = 65536, UI_BLUEPRINT_STRING_LIMIT = 65536,
+    UI_BLUEPRINT_PROPERTY_LIMIT = 524288,
+};
 
 typedef enum { UI_BLUEPRINT_IMAGE, UI_BLUEPRINT_FONT, UI_BLUEPRINT_THEME } UiBlueprintResourceKind;
 typedef enum { UI_BLUEPRINT_CHILD, UI_BLUEPRINT_TOOLTIP, UI_BLUEPRINT_ITEM_TEMPLATE } UiBlueprintRelation;
@@ -51,7 +55,8 @@ typedef struct {
 } UiBlueprintNode;
 
 typedef struct {
-    uint32_t name, node;
+    uint32_t name, node, scope;
+    bool inherited;
 } UiBlueprintReference;
 
 typedef struct {
@@ -73,6 +78,7 @@ typedef struct {
 const char *ui_blueprint_encode(const UiBlueprint *definition, FileBytes *file);
 const char *ui_blueprint_decode(const FileBytes *file, UiBlueprint *definition);
 void ui_blueprint_destroy(UiBlueprint *definition);
-const UiBlueprintReference *ui_blueprint_reference(const UiBlueprint *definition, Text name);
+uint32_t ui_blueprint_scope_begin(const UiBlueprint *definition, uint32_t scope);
+const UiBlueprintReference *ui_blueprint_reference(const UiBlueprint *definition, uint32_t scope, Text name);
 
 #endif

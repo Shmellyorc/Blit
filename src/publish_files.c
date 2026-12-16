@@ -127,16 +127,22 @@ static bool selects_documentation(PublishPaths includes)
     return false;
 }
 
-static bool skip_directory(const char *name, Text path, const PublishSettings *settings)
+static bool starts_with(Text name, const char *prefix)
+{
+    size_t length = strlen(prefix);
+    return name.length >= length && memcmp(name.data, prefix, length) == 0;
+}
+
+static bool skip_directory(Text name, Text path, const PublishSettings *settings)
 {
     static const char *const names[] = {"build", "dist", "out", "tests", "node_modules", "__pycache__", "CMakeFiles"};
     if ((text_equal(path, text_from_cstr("docs")) && !selects_documentation(settings->includes)) ||
-        text_equal(path, settings->output) || strncmp(name, "build-", 6) == 0 ||
-        strncmp(name, "cmake-build-", 12) == 0) {
+        text_equal(path, settings->output) || starts_with(name, "build-") ||
+        starts_with(name, "cmake-build-")) {
         return true;
     }
     for (size_t i = 0; i < sizeof names / sizeof *names; ++i) {
-        if (strcmp(name, names[i]) == 0) {
+        if (text_equal(name, text_from_cstr(names[i]))) {
             return true;
         }
     }
@@ -149,7 +155,7 @@ static bool skip_file(Text local)
                                            "CMakePresets.json", "CMakeUserPresets.json",
                                            "Makefile", "compile_commands.json"};
     static const char *const extensions[] = {
-        ".bl", ".blc", ".blpk", ".xpack", ".o", ".obj", ".a", ".lib", ".exe", ".dll",
+        ".bl", ".blc", ".blpk", ".xpack", ".uiproject", ".o", ".obj", ".a", ".lib", ".exe", ".dll",
         ".so", ".dylib", ".pdb", ".swp", ".tmp", ".pyc", ".ninja",
         ".sln", ".slnx", ".vcxproj", ".vcxproj.filters", ".vcxproj.user",
     };
@@ -208,7 +214,7 @@ static int visit_item(const char *directory, const char *relative, const char *l
     if (!error && !archive_path_valid(text_from_cstr(name))) {
         error = EINVAL;
     }
-    if (!error && info.kind == FILE_DIRECTORY && !skip_directory(local, text_from_cstr(name), m)) {
+    if (!error && info.kind == FILE_DIRECTORY && !skip_directory(text_from_cstr(local), text_from_cstr(name), m)) {
         error = visit(path, name, m, files, depth + 1, diag);
     } else if (!error && info.kind == FILE_REGULAR) {
         int candidate = file_candidate(name, local, m, files);
@@ -245,6 +251,56 @@ static int visit(const char *absolute, const char *relative, const PublishSettin
     return error;
 }
 
+static bool allowed_dependency(Text name, const PublishSettings *settings)
+{
+    if (matches_any(settings->excludes, name)) return false;
+    Text remaining = name;
+    while (remaining.length) {
+        Text part = next_part(&remaining);
+        if (part.data[0] == '.') return false;
+        if (!remaining.length) return !skip_file(part);
+        size_t prefix = (size_t)(remaining.data - name.data) - 1;
+        if (skip_directory(part, (Text){name.data, prefix}, settings)) return false;
+    }
+    return false;
+}
+
+static const char *include_blueprint_assets(const char *root, const PublishSettings *settings,
+                                            FileNames *assets, StringBuilder *detail)
+{
+    size_t selected = assets->count;
+    for (size_t i = 0; i < selected; ++i) {
+        Text blueprint = text_from_cstr(assets->data[i]);
+        if (!ui_blueprint_path(blueprint)) continue;
+        UiBlueprint definition = {0};
+        const char *failure = ui_blueprint_read_project(root, blueprint, &definition);
+        for (uint32_t r = 0; !failure && r < definition.resource_count; ++r) {
+            Text asset = definition.strings[definition.resources[r].path];
+            if (!allowed_dependency(asset, settings)) {
+                failure = "required blueprint resource is excluded from publishing";
+            } else {
+                size_t j = 0;
+                while (j < assets->count && !text_equal(asset, text_from_cstr(assets->data[j]))) ++j;
+                if (j == assets->count) {
+                    char *name = path_combine("", asset);
+                    if (!name || !VECTOR_PUSH(assets, name)) {
+                        free(name);
+                        failure = "out of memory including blueprint resource";
+                    }
+                }
+            }
+            if (failure) {
+                string_builder_append(detail, blueprint);
+                string_builder_append(detail, text_from_cstr(" -> "));
+                string_builder_append(detail, asset);
+            }
+        }
+        ui_blueprint_destroy(&definition);
+        if (failure) return failure;
+    }
+    return NULL;
+}
+
 bool publish_files_collect(const char *root, const PublishSettings *settings, PublishFiles *files, Diagnostic *diag)
 {
     int error = visit(root, "", settings, files, 0, diag);
@@ -254,6 +310,7 @@ bool publish_files_collect(const char *root, const PublishSettings *settings, Pu
     }
     StringBuilder detail = {0};
     const char *failure = ui_blueprint_check_project(root, &files->assets, &detail);
+    if (!failure) failure = include_blueprint_assets(root, settings, &files->assets, &detail);
     if (failure) {
         Text chain = detail.string ? string_text(detail.string) : (Text){0};
         diagnostic_set(diag, NULL, (Span){0}, "BL4101", "%s%s%.*s", failure, chain.length ? ": " : "",
@@ -262,35 +319,6 @@ bool publish_files_collect(const char *root, const PublishSettings *settings, Pu
     }
     string_builder_destroy(&detail);
     return !failure;
-}
-
-char *publish_regular_path(const char *root, Text name)
-{
-    if (!archive_path_valid(name)) {
-        errno = EINVAL;
-        return NULL;
-    }
-    char *joined = path_combine(root, name);
-    if (!joined) {
-        errno = ENOMEM;
-        return NULL;
-    }
-    FileInfo info;
-    int error = file_info_nofollow(joined, &info);
-    if (!error && info.kind != FILE_REGULAR) {
-        error = EINVAL;
-    }
-    char *actual = error ? NULL : path_real(joined, false);
-    if (actual && strcmp(joined, actual) != 0) {
-        free(actual);
-        actual = NULL;
-        error = EINVAL;
-    }
-    free(joined);
-    if (error) {
-        errno = error;
-    }
-    return actual;
 }
 
 int publish_output_path(const char *root, Text relative, char **absolute)

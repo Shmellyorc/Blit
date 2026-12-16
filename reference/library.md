@@ -1731,6 +1731,9 @@ theme selector and its skin parts.
 | `ui.blueprint(path : string) -> ui_blueprint` | Read a binary blueprint and prepare its assets. Free the owned definition when finished. |
 | `ui.instantiate(definition : ui_blueprint) -> ui_node` | Build an independent retained tree from a prepared definition. Free the returned root or transfer it to a UI owner. |
 | `ui.load(path : string) -> ui_node` | Prepare and instantiate a binary blueprint in one call. |
+| `ui.read_blueprint(path : string, root : string = project) -> dict` | Read the editable tree of a local blueprint. Free the owned result after editing. |
+| `ui.save_blueprint(path : string, tree : dict, root : string = project)` | Compile a data-only tree, check dependencies and replace the local blueprint file on success. |
+| `ui.preview_blueprint(path : string, tree : dict, root : string = project) -> ui_node` | Compile a draft and instantiate it through the runtime. Use its intended save path for dependency validation. |
 
 An instance root exposes a read-only `refs` view. Use `root.refs.caption`
 or `root.refs["caption"]` to borrow the actual node named in the asset.
@@ -1738,6 +1741,11 @@ References follow the node through detach and reparent operations. Access
 raises an error after the referenced node is destroyed. Freeing the root
 invalidates its `refs` view. A node moved to a different owner remains live
 until its new owner releases it.
+
+Each linked component and embedded row template has its own reference scope.
+Expose a linked component's root in the surrounding blueprint to reach names
+inside it, for example `root.refs.left.refs.caption`. Two instances can expose
+the same internal names independently.
 
 Each instance keeps its own values, selection, signals and node handles.
 Instances retain the resources they need after you free the definition.
@@ -1749,6 +1757,14 @@ A collection can use `ui.set_item_template(view, definition, bind = bind_row)`
 with a prepared blueprint. The collection retains the definition and creates
 only the rows needed by its viewport. An embedded item template uses its
 label named `caption` for the logical item text when that label exists.
+
+Authoring functions take a project-relative `path`. Supply `root` to edit
+another local project. A control record has a `control` enum and optional
+`properties`, `refs`, `children`, `tooltip`, and `item_template` fields.
+`refs` is an array of names that expose that node. A linked record has a
+`component` asset path and optional `refs`. Saving an opened tree resolves its
+linked components again. The SDK's blueprint format reference describes
+resource descriptors and property value types.
 
 ### UI visuals and values
 

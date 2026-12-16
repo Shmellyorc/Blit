@@ -1,0 +1,926 @@
+#include "ui_blueprint_author.h"
+#include "archive.h"
+#include "paths.h"
+
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define AUTHOR_TABLE(type) struct { type *data; size_t count, capacity; }
+
+typedef struct {
+    UiBlueprint definition;
+    uint32_t *strings, *resources, *patches;
+} LinkedBlueprint;
+
+typedef struct {
+    Heap *heap;
+    Heap indices;
+    Value string_index, link_index;
+    Arena storage;
+    const char *root;
+    Text path;
+    StringBuilder *detail;
+    const char *error;
+    size_t string_bytes, storage_bytes;
+    AUTHOR_TABLE(Text) strings;
+    AUTHOR_TABLE(UiBlueprintResource) resources;
+    AUTHOR_TABLE(UiBlueprintPatch) patches;
+    AUTHOR_TABLE(UiBlueprintNode) nodes;
+    AUTHOR_TABLE(UiBlueprintProperty) properties;
+    AUTHOR_TABLE(UiBlueprintReference) refs;
+    AUTHOR_TABLE(UiBlueprintComponent) components;
+    AUTHOR_TABLE(LinkedBlueprint) links;
+} BlueprintAuthor;
+
+static bool author_error(BlueprintAuthor *author, const char *message)
+{
+    if (!author->error) author->error = message;
+    return false;
+}
+
+static bool checked_heap(BlueprintAuthor *author, HeapStatus status)
+{
+    return status == HEAP_OK || author_error(author, heap_status_message(status));
+}
+
+static void *author_storage(BlueprintAuthor *author, size_t size)
+{
+    if (size > UI_BLUEPRINT_STORAGE_LIMIT - author->storage_bytes) {
+        author_error(author, "UI blueprint exceeds its authoring storage limit");
+        return NULL;
+    }
+    void *result = arena_alloc(&author->storage, size);
+    if (result) author->storage_bytes += size;
+    return result;
+}
+
+static bool string_field(BlueprintAuthor *author, Value value, Text *text, const char *message)
+{
+    if (value_type(value) != TYPE_STRING) return author_error(author, message);
+    *text = value_string_text(value);
+    return true;
+}
+
+static bool same_key(Text text, const char *key)
+{
+    return text_equal(text, text_from_cstr(key));
+}
+
+static bool intern_string(BlueprintAuthor *author, Text text, uint32_t *result)
+{
+    Value key = value_string(text), found;
+    if (!checked_heap(author, heap_dict_get(&author->indices, author->string_index, key, &found))) return false;
+    if (found.kind == VALUE_INT) {
+        *result = (uint32_t)found.as.integer;
+        return true;
+    }
+    if (author->strings.count >= UI_BLUEPRINT_STRING_LIMIT || text.length > 65536 ||
+        text.length > UI_BLUEPRINT_SIZE_LIMIT - author->string_bytes)
+        return author_error(author, "UI blueprint exceeds its authored string limits");
+    char *copy = author_storage(author, text.length + 1);
+    if (!copy) return author_error(author, "out of memory interning UI blueprint string");
+    if (text.length) memcpy(copy, text.data, text.length);
+    Text retained = {copy, text.length};
+    Value index = {.kind = VALUE_INT, .as.integer = (int64_t)author->strings.count};
+    *result = (uint32_t)index.as.integer;
+    author->string_bytes += text.length;
+    if (!VECTOR_PUSH(&author->strings, retained)) return author_error(author, "out of memory indexing UI blueprint strings");
+    return checked_heap(author, heap_dict_set(&author->indices, author->string_index, value_string(retained), index, TYPE_INT));
+}
+
+static bool intern_asset(BlueprintAuthor *author, Text text, uint32_t *result)
+{
+    return (archive_path_valid(text) || author_error(author, "blueprint asset paths must be project-relative")) &&
+           intern_string(author, text, result);
+}
+
+static bool array_count(BlueprintAuthor *author, Value value, size_t limit, size_t *count)
+{
+    if (value.kind != VALUE_ARRAY) return author_error(author, "blueprint field requires an array");
+    return checked_heap(author, heap_count(author->heap, value, count)) &&
+           (*count <= limit || author_error(author, "blueprint array exceeds its entry limit"));
+}
+
+static bool each_field(BlueprintAuthor *author, Value dictionary, HeapEntry *entry, size_t index)
+{
+    return checked_heap(author, heap_entry(author->heap, dictionary, index, entry)) &&
+           (value_type(entry->key) == TYPE_STRING || author_error(author, "blueprint field names must be strings"));
+}
+
+static bool table_size(BlueprintAuthor *author, Value dictionary, size_t *size)
+{
+    return (dictionary.kind == VALUE_DICT || author_error(author, "blueprint record requires a dictionary")) &&
+           checked_heap(author, heap_count(author->heap, dictionary, size));
+}
+
+static bool resource_record(BlueprintAuthor *author, UiBlueprintResource resource, uint32_t *result)
+{
+    for (size_t i = 0; i < author->resources.count; ++i) {
+        UiBlueprintResource old = author->resources.data[i];
+        if (old.kind == resource.kind && old.path == resource.path && old.has_region == resource.has_region &&
+            (!old.has_region || (old.region.x == resource.region.x && old.region.y == resource.region.y &&
+                                 old.region.width == resource.region.width && old.region.height == resource.region.height))) {
+            *result = (uint32_t)i;
+            return true;
+        }
+    }
+    if (author->resources.count >= UI_BLUEPRINT_STRING_LIMIT)
+        return author_error(author, "UI blueprint exceeds its resource limit");
+    Text path = author->strings.data[resource.path];
+    char *file = file_project_asset_path(author->root, path);
+    if (!file) {
+        string_builder_append(author->detail, path);
+        return author_error(author, "cannot resolve UI blueprint resource");
+    }
+    free(file);
+    *result = (uint32_t)author->resources.count;
+    return VECTOR_PUSH(&author->resources, resource) || author_error(author, "out of memory storing blueprint resource");
+}
+
+static bool read_resource(BlueprintAuthor *author, Value value, UiBlueprintResourceKind kind, uint32_t *result)
+{
+    UiBlueprintResource resource = {.kind = kind};
+    Value path = value;
+    if (kind == UI_BLUEPRINT_IMAGE && value.kind == VALUE_DICT) {
+        size_t count;
+        path = (Value){.kind = VALUE_NIL};
+        if (!table_size(author, value, &count)) return false;
+        for (size_t i = 0; i < count; ++i) {
+            HeapEntry entry;
+            if (!each_field(author, value, &entry, i)) return false;
+            Text name = value_string_text(entry.key);
+            if (same_key(name, "path")) path = entry.value;
+            else if (same_key(name, "region") && entry.value.kind == VALUE_RECT) {
+                resource.has_region = true;
+                resource.region = entry.value.as.rect;
+            } else return author_error(author, "image descriptor requires path and an optional rect region");
+        }
+    }
+    Text location;
+    return string_field(author, path, &location, "blueprint resource requires an asset path") &&
+           intern_asset(author, location, &resource.path) && resource_record(author, resource, result);
+}
+
+static bool patch_record(BlueprintAuthor *author, UiBlueprintPatch patch, uint32_t *result)
+{
+    for (size_t i = 0; i < author->patches.count; ++i) {
+        UiBlueprintPatch *old = &author->patches.data[i];
+        if (old->image == patch.image && old->patch.mode == patch.patch.mode && old->patch.edges == patch.patch.edges &&
+            old->patch.center == patch.patch.center &&
+            memcmp(old->patch.source, patch.patch.source, sizeof old->patch.source) == 0 &&
+            memcmp(old->patch.borders, patch.patch.borders, sizeof old->patch.borders) == 0) {
+            *result = (uint32_t)i;
+            return true;
+        }
+    }
+    if (author->patches.count >= UI_BLUEPRINT_STRING_LIMIT)
+        return author_error(author, "UI blueprint exceeds its ninepatch limit");
+    *result = (uint32_t)author->patches.count;
+    return VECTOR_PUSH(&author->patches, patch) || author_error(author, "out of memory storing blueprint ninepatch");
+}
+
+static bool read_patch(BlueprintAuthor *author, Value value, uint32_t *result)
+{
+    size_t count;
+    if (!table_size(author, value, &count)) return false;
+    Value image = {.kind = VALUE_NIL}, patch = {.kind = VALUE_NIL};
+    for (size_t i = 0; i < count; ++i) {
+        HeapEntry entry;
+        if (!each_field(author, value, &entry, i)) return false;
+        Text name = value_string_text(entry.key);
+        if (same_key(name, "image")) image = entry.value;
+        else if (same_key(name, "value")) patch = entry.value;
+        else return author_error(author, "blueprint ninepatch descriptor requires image and value");
+    }
+    if (patch.kind != VALUE_NINEPATCH) return author_error(author, "blueprint patch value must be a native ninepatch");
+    UiBlueprintPatch record = {.patch = patch.as.ninepatch};
+    return read_resource(author, image, UI_BLUEPRINT_IMAGE, &record.image) && patch_record(author, record, result);
+}
+
+static bool read_items(BlueprintAuthor *author, Value list, UiBlueprintProperty *property)
+{
+    size_t count;
+    if (!array_count(author, list, UI_ITEM_LIMIT, &count)) return false;
+    property->as.list.count = (uint32_t)count;
+    if (!count) return true;
+    UiBlueprintItem *items = author_storage(author, count * sizeof *items);
+    int64_t *parents = author_storage(author, count * sizeof *parents);
+    if (!items || !parents) return author_error(author, "out of memory storing blueprint items");
+    property->as.list.items = items;
+    Value index;
+    if (!checked_heap(author, heap_make_dict(&author->indices, TYPE_ANY, TYPE_ANY, false, 0, (AllocationSite){0}, &index)))
+        return false;
+    bool ok = true;
+    for (size_t i = 0; i < count && ok; ++i) {
+        Value value;
+        size_t fields;
+        if (!checked_heap(author, heap_array_get(author->heap, list, i, &value)) || !table_size(author, value, &fields)) {
+            ok = false;
+            break;
+        }
+        UiBlueprintItem item = {.id = -1, .text = UI_BLUEPRINT_NONE, .parent = UI_BLUEPRINT_NONE};
+        parents[i] = -1;
+        for (size_t field = 0; field < fields && ok; ++field) {
+            HeapEntry entry;
+            if (!each_field(author, value, &entry, field)) {
+                ok = false;
+                break;
+            }
+            Text name = value_string_text(entry.key);
+            if (same_key(name, "id")) {
+                ok = value_as_integer(entry.value, &item.id) || author_error(author, "blueprint item ID must be an integer");
+            } else if (same_key(name, "text")) {
+                Text caption;
+                ok = string_field(author, entry.value, &caption, "blueprint item text must be a string") &&
+                     intern_string(author, caption, &item.text);
+            } else if (same_key(name, "parent")) {
+                if (entry.value.kind == VALUE_NIL) continue;
+                ok = (value_as_integer(entry.value, &parents[i]) && parents[i] >= 0) ||
+                     author_error(author, "blueprint item parent must be a nonnegative integer ID");
+            } else if (same_key(name, "disabled") && entry.value.kind == VALUE_BOOL) item.disabled = entry.value.as.boolean;
+            else if (same_key(name, "expanded") && entry.value.kind == VALUE_BOOL) item.expanded = entry.value.as.boolean;
+            else ok = author_error(author, "unknown or invalid blueprint item field");
+        }
+        if (!ok) break;
+        Value seen;
+        Value id = value_integer(item.id);
+        Value position = {.kind = VALUE_INT, .as.integer = (int64_t)i};
+        ok = ((item.id >= 0 && item.text != UI_BLUEPRINT_NONE) ||
+              author_error(author, "blueprint items require a nonnegative ID and text")) &&
+             checked_heap(author, heap_dict_get(&author->indices, index, id, &seen)) &&
+             (seen.kind == VALUE_NIL || author_error(author, "blueprint items require unique IDs")) &&
+             checked_heap(author, heap_dict_set(&author->indices, index, id, position, TYPE_INT));
+        items[i] = item;
+    }
+    for (size_t i = 0; i < count && ok; ++i) {
+        if (parents[i] < 0) continue;
+        Value position;
+        ok = checked_heap(author, heap_dict_get(&author->indices, index, value_integer(parents[i]), &position)) &&
+             (position.kind == VALUE_INT || author_error(author, "blueprint item parent ID does not exist"));
+        if (ok) items[i].parent = (uint32_t)position.as.integer;
+    }
+    heap_free(&author->indices, index);
+    return ok;
+}
+
+static bool read_choices(BlueprintAuthor *author, Value list, UiBlueprintProperty *property)
+{
+    size_t count;
+    if (!array_count(author, list, UI_CHOICE_LIMIT, &count)) return false;
+    property->as.list.count = (uint32_t)count;
+    if (!count) return true;
+    uint32_t *choices = author_storage(author, count * sizeof *choices);
+    if (!choices) return author_error(author, "out of memory storing blueprint choices");
+    property->as.list.choices = choices;
+    for (size_t i = 0; i < count; ++i) {
+        Value value;
+        Text text;
+        if (!checked_heap(author, heap_array_get(author->heap, list, i, &value)) ||
+            !string_field(author, value, &text, "blueprint choice must be a string") || !intern_string(author, text, &choices[i]))
+            return false;
+    }
+    return true;
+}
+
+static bool authored_property(BlueprintAuthor *author, Value value, UiBlueprintProperty *property)
+{
+    switch (ui_property_specs[property->id].type) {
+    case TYPE_STRING: {
+        Text text;
+        return string_field(author, value, &text, "blueprint property must be a string") &&
+               intern_string(author, text, &property->as.index);
+    }
+    case TYPE_IMAGE: return read_resource(author, value, UI_BLUEPRINT_IMAGE, &property->as.index);
+    case TYPE_FONT: return read_resource(author, value, UI_BLUEPRINT_FONT, &property->as.index);
+    case TYPE_UI_THEME: return read_resource(author, value, UI_BLUEPRINT_THEME, &property->as.index);
+    case TYPE_NINEPATCH: return read_patch(author, value, &property->as.index);
+    case TYPE_ARRAY:
+        return property->id == UI_PROP_ITEMS ? read_items(author, value, property) : read_choices(author, value, property);
+    case TYPE_RECT: {
+        UiInsets insets;
+        if (!ui_read_insets(value, &insets)) return author_error(author, "blueprint insets require a number, vec2 or rect");
+        property->as.value = (Value){.kind = VALUE_RECT, .as.rect = {insets.left, insets.top, insets.right, insets.bottom}};
+        return true;
+    }
+    default: {
+        const char *error = value_coerce(value, ui_property_specs[property->id].type, &property->as.value);
+        return !error || author_error(author, error);
+    }
+    }
+}
+
+static bool push_property(BlueprintAuthor *author, UiBlueprintProperty property)
+{
+    return (author->properties.count < UI_BLUEPRINT_PROPERTY_LIMIT ||
+            author_error(author, "UI blueprint exceeds its property limit")) &&
+           (VECTOR_PUSH(&author->properties, property) || author_error(author, "out of memory storing blueprint property"));
+}
+
+static bool read_properties(BlueprintAuthor *author, UiBlueprintNode *node, Value dictionary)
+{
+    if (dictionary.kind == VALUE_NIL) return true;
+    size_t count;
+    if (!table_size(author, dictionary, &count)) return false;
+    Value values[UI_PROPERTY_COUNT] = {0};
+    for (size_t i = 0; i < count; ++i) {
+        HeapEntry entry;
+        if (!each_field(author, dictionary, &entry, i)) return false;
+        Text name = value_string_text(entry.key);
+        UiPropertyId id = ui_property_lookup(name);
+        if (!ui_property_applies(node->kind, id) || ui_property_specs[id].runtime_only) {
+            string_builder_append(author->detail, name);
+            return author_error(author, "property cannot be authored for this UI control");
+        }
+        values[id] = entry.value;
+    }
+    uint32_t choices = 0;
+    for (UiPropertyId id = 0; id < UI_PROPERTY_COUNT; ++id) {
+        if (values[id].kind == VALUE_VOID) continue;
+        UiBlueprintProperty property = {.id = id};
+        if (!authored_property(author, values[id], &property) || !push_property(author, property)) {
+            if (!author->detail->string) string_builder_append(author->detail, ui_property_specs[id].name);
+            return false;
+        }
+        if (id == UI_PROP_CHOICES) choices = property.as.list.count;
+        if ((id >= UI_PROP_RANGE_MINIMUM && id <= UI_PROP_RANGE_STEP) || id == UI_PROP_SELECTED)
+            values[id] = property.as.value;
+        ++node->property_count;
+    }
+    const char *error = NULL;
+    if (ui_range_kind(node->kind)) {
+        double minimum = values[UI_PROP_RANGE_MINIMUM].kind == VALUE_VOID ? 0 : values[UI_PROP_RANGE_MINIMUM].as.decimal;
+        double maximum = values[UI_PROP_RANGE_MAXIMUM].kind == VALUE_VOID ? 1 : values[UI_PROP_RANGE_MAXIMUM].as.decimal;
+        UiRange range = ui_default_range(node->kind, minimum, maximum);
+        if (values[UI_PROP_RANGE_VALUE].kind != VALUE_VOID) range.value = values[UI_PROP_RANGE_VALUE].as.decimal;
+        if (values[UI_PROP_RANGE_STEP].kind != VALUE_VOID) range.step = values[UI_PROP_RANGE_STEP].as.decimal;
+        error = ui_validate_range(range);
+    } else if (values[UI_PROP_CHOICES].kind != VALUE_VOID || values[UI_PROP_SELECTED].kind != VALUE_VOID ||
+               (values[UI_PROP_DROPDOWN].kind == VALUE_BOOL && values[UI_PROP_DROPDOWN].as.boolean)) {
+        int64_t selected = node->kind == UI_MENUBUTTON ? -1 :
+                           values[UI_PROP_SELECTED].kind == VALUE_VOID ? 0 : values[UI_PROP_SELECTED].as.integer;
+        error = ui_validate_choices(node->kind, choices, selected);
+    }
+    if (error) return author_error(author, error);
+    return true;
+}
+
+static bool push_node(BlueprintAuthor *author, UiBlueprintNode node)
+{
+    return (author->nodes.count < UI_BLUEPRINT_NODE_LIMIT ||
+            author_error(author, "UI blueprint exceeds its node limit")) &&
+           (VECTOR_PUSH(&author->nodes, node) || author_error(author, "out of memory storing blueprint control"));
+}
+
+static bool push_reference(BlueprintAuthor *author, UiBlueprintReference reference)
+{
+    return (author->refs.count < UI_BLUEPRINT_NODE_LIMIT ||
+            author_error(author, "UI blueprint exceeds its reference limit")) &&
+           (VECTOR_PUSH(&author->refs, reference) || author_error(author, "out of memory storing blueprint reference"));
+}
+
+static bool read_references(BlueprintAuthor *author, Value refs, uint32_t node, uint32_t scope)
+{
+    if (refs.kind == VALUE_NIL) return true;
+    size_t count;
+    if (!array_count(author, refs, UI_BLUEPRINT_NODE_LIMIT, &count)) return false;
+    for (size_t i = 0; i < count; ++i) {
+        Value value;
+        Text name;
+        UiBlueprintReference reference = {.node = node, .scope = scope};
+        if (!checked_heap(author, heap_array_get(author->heap, refs, i, &value)) ||
+            !string_field(author, value, &name, "blueprint reference name must be a string") ||
+            !intern_string(author, name, &reference.name) || !push_reference(author, reference)) return false;
+    }
+    return true;
+}
+
+static bool remap_link(BlueprintAuthor *author, LinkedBlueprint *link)
+{
+    const UiBlueprint *def = &link->definition;
+    link->strings = def->string_count ? author_storage(author, def->string_count * sizeof *link->strings) : NULL;
+    link->resources = def->resource_count ? author_storage(author, def->resource_count * sizeof *link->resources) : NULL;
+    link->patches = def->patch_count ? author_storage(author, def->patch_count * sizeof *link->patches) : NULL;
+    if ((def->string_count && !link->strings) || (def->resource_count && !link->resources) ||
+        (def->patch_count && !link->patches)) return author_error(author, "out of memory indexing linked blueprint data");
+    for (uint32_t i = 0; i < def->string_count; ++i) {
+        if (!intern_string(author, def->strings[i], &link->strings[i])) return false;
+    }
+    for (uint32_t i = 0; i < def->resource_count; ++i) {
+        UiBlueprintResource resource = def->resources[i];
+        resource.path = link->strings[resource.path];
+        if (!resource_record(author, resource, &link->resources[i])) return false;
+    }
+    for (uint32_t i = 0; i < def->patch_count; ++i) {
+        UiBlueprintPatch patch = def->patches[i];
+        patch.image = link->resources[patch.image];
+        if (!patch_record(author, patch, &link->patches[i])) return false;
+    }
+    return true;
+}
+
+static const LinkedBlueprint *linked_blueprint(BlueprintAuthor *author, uint32_t path)
+{
+    Value key = value_integer(path), found;
+    if (!checked_heap(author, heap_dict_get(&author->indices, author->link_index, key, &found))) return NULL;
+    if (found.kind == VALUE_INT) return &author->links.data[found.as.integer];
+    LinkedBlueprint link = {0};
+    Text name = author->strings.data[path];
+    if (text_equal(name, author->path)) {
+        string_builder_append(author->detail, name);
+        string_builder_append(author->detail, text_from_cstr(" -> "));
+        string_builder_append(author->detail, name);
+        author_error(author, "circular UI blueprint dependency");
+        return NULL;
+    }
+    const char *error = ui_blueprint_read_project(author->root, name, &link.definition);
+    if (error) {
+        string_builder_append(author->detail, name);
+        author_error(author, error);
+        return NULL;
+    }
+    Value position = {.kind = VALUE_INT, .as.integer = (int64_t)author->links.count};
+    if (!remap_link(author, &link)) {
+        ui_blueprint_destroy(&link.definition);
+        return NULL;
+    }
+    if (!VECTOR_PUSH(&author->links, link)) {
+        ui_blueprint_destroy(&link.definition);
+        author_error(author, "out of memory retaining linked blueprint");
+        return NULL;
+    }
+    if (!checked_heap(author, heap_dict_set(&author->indices, author->link_index, key, position, TYPE_INT))) return NULL;
+    return &author->links.data[position.as.integer];
+}
+
+static void remap_property_strings(UiBlueprintProperty *property, const uint32_t *mapping)
+{
+    Type type = ui_property_specs[property->id].type;
+    if (type == TYPE_STRING) property->as.index = mapping[property->as.index];
+    else if (type == TYPE_ARRAY && property->id == UI_PROP_CHOICES) {
+        for (uint32_t i = 0; i < property->as.list.count; ++i)
+            property->as.list.choices[i] = mapping[property->as.list.choices[i]];
+    } else if (type == TYPE_ARRAY && property->id == UI_PROP_ITEMS) {
+        for (uint32_t i = 0; i < property->as.list.count; ++i)
+            property->as.list.items[i].text = mapping[property->as.list.items[i].text];
+    }
+}
+
+static bool copy_linked_property(BlueprintAuthor *author, const LinkedBlueprint *link, UiBlueprintProperty property)
+{
+    Type type = ui_property_specs[property.id].type;
+    if (type == TYPE_IMAGE || type == TYPE_FONT || type == TYPE_UI_THEME) property.as.index = link->resources[property.as.index];
+    else if (type == TYPE_NINEPATCH) property.as.index = link->patches[property.as.index];
+    else if (type == TYPE_ARRAY && property.as.list.count) {
+        size_t count = property.as.list.count;
+        if (property.id == UI_PROP_CHOICES) {
+            uint32_t *choices = author_storage(author, count * sizeof *choices);
+            if (!choices) return author_error(author, "out of memory copying linked blueprint choices");
+            memcpy(choices, property.as.list.choices, count * sizeof *choices);
+            property.as.list.choices = choices;
+        } else {
+            UiBlueprintItem *items = author_storage(author, count * sizeof *items);
+            if (!items) return author_error(author, "out of memory copying linked blueprint items");
+            memcpy(items, property.as.list.items, count * sizeof *items);
+            property.as.list.items = items;
+        }
+    }
+    remap_property_strings(&property, link->strings);
+    return push_property(author, property);
+}
+
+static bool append_component(BlueprintAuthor *author, Text path, uint32_t parent, UiBlueprintRelation relation)
+{
+    uint32_t string;
+    if (!intern_asset(author, path, &string)) return false;
+    const LinkedBlueprint *link = linked_blueprint(author, string);
+    if (!link) return false;
+    uint32_t start = (uint32_t)author->nodes.count;
+    const UiBlueprint *def = &link->definition;
+    if (def->node_count > UI_BLUEPRINT_NODE_LIMIT - start)
+        return author_error(author, "linked blueprint exceeds the remaining node limit");
+    UiBlueprintComponent component = {.node = start, .path = string};
+    if (!VECTOR_PUSH(&author->components, component)) return author_error(author, "out of memory recording blueprint component");
+
+    for (uint32_t i = 0; i < def->node_count; ++i) {
+        UiBlueprintNode node = def->nodes[i];
+        uint32_t property_start = node.first_property;
+        node.parent = i ? node.parent + start : parent;
+        if (!i) node.relation = relation;
+        node.first_property = (uint32_t)author->properties.count;
+        if (!push_node(author, node)) return false;
+        for (uint32_t j = 0; j < node.property_count; ++j) {
+            if (!copy_linked_property(author, link, def->properties[property_start + j])) return false;
+        }
+    }
+    for (uint32_t i = 0; i < def->ref_count; ++i) {
+        UiBlueprintReference ref = def->refs[i];
+        ref.name = link->strings[ref.name];
+        ref.node += start;
+        ref.scope += start;
+        ref.inherited = true;
+        if (!push_reference(author, ref)) return false;
+    }
+    return true;
+}
+
+typedef struct {
+    Value control, properties, refs, children, tooltip, item_template, component;
+} AuthoredNode;
+
+static bool node_fields(BlueprintAuthor *author, Value record, AuthoredNode *fields)
+{
+    size_t count;
+    if (!table_size(author, record, &count)) return false;
+    *fields = (AuthoredNode){
+        .control.kind = VALUE_NIL, .properties.kind = VALUE_NIL, .refs.kind = VALUE_NIL,
+        .children.kind = VALUE_NIL, .tooltip.kind = VALUE_NIL, .item_template.kind = VALUE_NIL, .component.kind = VALUE_NIL,
+    };
+    for (size_t i = 0; i < count; ++i) {
+        HeapEntry entry;
+        if (!each_field(author, record, &entry, i)) return false;
+        Text name = value_string_text(entry.key);
+        if (same_key(name, "control")) fields->control = entry.value;
+        else if (same_key(name, "properties")) fields->properties = entry.value;
+        else if (same_key(name, "refs")) fields->refs = entry.value;
+        else if (same_key(name, "children")) fields->children = entry.value;
+        else if (same_key(name, "tooltip")) fields->tooltip = entry.value;
+        else if (same_key(name, "item_template")) fields->item_template = entry.value;
+        else if (same_key(name, "component")) fields->component = entry.value;
+        else {
+            string_builder_append(author->detail, name);
+            return author_error(author, "unknown blueprint node field");
+        }
+    }
+    return true;
+}
+
+static bool compile_node(BlueprintAuthor *author, Value record, uint32_t parent, UiBlueprintRelation relation,
+                         uint32_t scope, unsigned depth)
+{
+    if (depth >= UI_DEPTH_LIMIT) return author_error(author, "UI blueprint exceeds its control depth limit");
+    uint32_t index = (uint32_t)author->nodes.count;
+    if (relation == UI_BLUEPRINT_ITEM_TEMPLATE) scope = index;
+    AuthoredNode fields;
+    if (!node_fields(author, record, &fields) || !read_references(author, fields.refs, index, scope)) return false;
+    if (fields.component.kind != VALUE_NIL) {
+        if (fields.control.kind != VALUE_NIL || fields.properties.kind != VALUE_NIL || fields.children.kind != VALUE_NIL ||
+            fields.tooltip.kind != VALUE_NIL || fields.item_template.kind != VALUE_NIL)
+            return author_error(author, "linked blueprint instances use component and refs fields");
+        Text path;
+        return string_field(author, fields.component, &path, "blueprint component must be a .ui asset path") &&
+               append_component(author, path, parent, relation);
+    }
+    if (value_type(fields.control) != TYPE_UI_CONTROL || fields.control.as.enumeration.integer < 0 ||
+        fields.control.as.enumeration.integer >= UI_CONTROL_COUNT || fields.control.as.enumeration.integer == UI_ALL)
+        return author_error(author, "blueprint node requires a concrete ui.control value");
+    UiBlueprintNode node = {
+        .kind = (UiKind)fields.control.as.enumeration.integer, .relation = relation,
+        .parent = parent, .first_property = (uint32_t)author->properties.count,
+    };
+    if (!read_properties(author, &node, fields.properties) || !push_node(author, node)) return false;
+    if (fields.children.kind != VALUE_NIL) {
+        size_t count;
+        if (!array_count(author, fields.children, UI_CHILD_LIMIT, &count)) return false;
+        for (size_t i = 0; i < count; ++i) {
+            Value child;
+            if (!checked_heap(author, heap_array_get(author->heap, fields.children, i, &child)) ||
+                !compile_node(author, child, index, UI_BLUEPRINT_CHILD, scope, depth + 1)) return false;
+        }
+    }
+    if (fields.tooltip.kind != VALUE_NIL &&
+        !compile_node(author, fields.tooltip, index, UI_BLUEPRINT_TOOLTIP, scope, depth + 1)) return false;
+    return fields.item_template.kind == VALUE_NIL ||
+           compile_node(author, fields.item_template, index, UI_BLUEPRINT_ITEM_TEMPLATE, scope, depth + 1);
+}
+
+typedef struct {
+    Text text;
+    uint32_t index;
+} SortedString;
+
+static int order_strings(const void *left, const void *right)
+{
+    const SortedString *a = left, *b = right;
+    size_t count = a->text.length < b->text.length ? a->text.length : b->text.length;
+    int order = count ? memcmp(a->text.data, b->text.data, count) : 0;
+    return order ? order : (a->text.length > b->text.length) - (a->text.length < b->text.length);
+}
+
+static int order_references(const void *left, const void *right)
+{
+    const UiBlueprintReference *a = left, *b = right;
+    if (a->scope != b->scope) return a->scope < b->scope ? -1 : 1;
+    return (a->name > b->name) - (a->name < b->name);
+}
+
+static bool normalize_strings(BlueprintAuthor *author)
+{
+    if (!author->strings.count) return true;
+    size_t count = author->strings.count;
+    SortedString *sorted = author_storage(author, count * sizeof *sorted);
+    uint32_t *mapping = author_storage(author, count * sizeof *mapping);
+    if (!sorted || !mapping) return author_error(author, "out of memory sorting blueprint strings");
+    for (uint32_t i = 0; i < count; ++i) sorted[i] = (SortedString){author->strings.data[i], i};
+    qsort(sorted, count, sizeof *sorted, order_strings);
+    for (uint32_t i = 0; i < count; ++i) {
+        mapping[sorted[i].index] = i;
+        author->strings.data[i] = sorted[i].text;
+    }
+    for (size_t i = 0; i < author->resources.count; ++i)
+        author->resources.data[i].path = mapping[author->resources.data[i].path];
+    for (size_t i = 0; i < author->components.count; ++i)
+        author->components.data[i].path = mapping[author->components.data[i].path];
+    for (size_t i = 0; i < author->properties.count; ++i)
+        remap_property_strings(&author->properties.data[i], mapping);
+    for (size_t i = 0; i < author->refs.count; ++i)
+        author->refs.data[i].name = mapping[author->refs.data[i].name];
+    if (author->refs.count) qsort(author->refs.data, author->refs.count, sizeof *author->refs.data, order_references);
+    return true;
+}
+
+static void destroy_author(BlueprintAuthor *author)
+{
+    for (size_t i = 0; i < author->links.count; ++i) ui_blueprint_destroy(&author->links.data[i].definition);
+    free(author->links.data);
+    free(author->strings.data);
+    free(author->resources.data);
+    free(author->patches.data);
+    free(author->nodes.data);
+    free(author->properties.data);
+    free(author->refs.data);
+    free(author->components.data);
+    heap_destroy(&author->indices);
+    arena_destroy(&author->storage);
+}
+
+const char *ui_blueprint_compile_tree(Heap *heap, Value tree, const char *root, Text path,
+                                      FileBytes *compiled, StringBuilder *detail)
+{
+    if (!archive_path_valid(path) || !ui_blueprint_path(path)) return "expected a project-relative .ui asset path";
+    BlueprintAuthor author = {.heap = heap, .root = root, .path = path, .detail = detail};
+    const char *error = NULL;
+    bool ready = checked_heap(&author, heap_make_dict(&author.indices, TYPE_ANY, TYPE_ANY, false, 0,
+                                                     (AllocationSite){0}, &author.string_index)) &&
+                 checked_heap(&author, heap_make_dict(&author.indices, TYPE_ANY, TYPE_ANY, false, 0,
+                                                     (AllocationSite){0}, &author.link_index)) &&
+                 compile_node(&author, tree, UI_BLUEPRINT_NONE, UI_BLUEPRINT_CHILD, 0, 0) &&
+                 normalize_strings(&author);
+    if (ready) {
+        UiBlueprint definition = {
+            .strings = author.strings.data, .string_count = (uint32_t)author.strings.count,
+            .resources = author.resources.data, .resource_count = (uint32_t)author.resources.count,
+            .patches = author.patches.data, .patch_count = (uint32_t)author.patches.count,
+            .nodes = author.nodes.data, .node_count = (uint32_t)author.nodes.count,
+            .properties = author.properties.data, .property_count = (uint32_t)author.properties.count,
+            .refs = author.refs.data, .ref_count = (uint32_t)author.refs.count,
+            .components = author.components.data, .component_count = (uint32_t)author.components.count,
+        };
+        error = ui_blueprint_check_draft(root, path, &definition, detail);
+        if (!error) error = ui_blueprint_encode(&definition, compiled);
+    } else error = author.error;
+    destroy_author(&author);
+    return error;
+}
+
+const char *ui_blueprint_write_project(const char *root, Text path, const FileBytes *compiled)
+{
+    if (!archive_path_valid(path) || !ui_blueprint_path(path)) return "expected a project-relative .ui asset path";
+    char *destination = path_combine(root, path);
+    if (!destination) return "out of memory resolving blueprint destination";
+    char *directory = path_directory(destination);
+    char *actual = directory ? path_real(directory, true) : NULL;
+    const char *failure = NULL;
+    if (!actual || strcmp(actual, directory) != 0) failure = "blueprint destination must be in a regular project directory";
+    if (!failure) {
+        FileInfo info;
+        int status = file_info_nofollow(destination, &info);
+        if (status != ENOENT && (status || info.kind != FILE_REGULAR))
+            failure = "blueprint destination must be a regular file";
+    }
+    if (!failure) {
+        int status = file_replace_bytes(destination, compiled->data, compiled->count);
+        if (status) failure = strerror(status);
+    }
+    free(actual);
+    free(directory);
+    free(destination);
+    return failure;
+}
+
+typedef struct {
+    Heap *heap;
+    uint64_t frame;
+    AllocationSite site;
+    const UiBlueprint *definition;
+    uint32_t node, component;
+    const uint32_t *first_ref, *next_ref;
+    HeapStatus status;
+} BlueprintReader;
+
+static bool make_document_dict(BlueprintReader *reader, Value *value)
+{
+    reader->status = heap_make_dict(reader->heap, TYPE_ANY, TYPE_ANY, false, reader->frame, reader->site, value);
+    return reader->status == HEAP_OK;
+}
+
+static bool make_document_array(BlueprintReader *reader, Value *value)
+{
+    reader->status = heap_make_array(reader->heap, TYPE_ANY, 0, reader->frame, reader->site, value);
+    return reader->status == HEAP_OK;
+}
+
+static bool put_field(BlueprintReader *reader, Value collection, const char *key, Value value)
+{
+    reader->status = key ? heap_dict_insert(reader->heap, collection, value_string(text_from_cstr(key)), value, TYPE_ANY, true) :
+                           heap_array_add(reader->heap, collection, value, true);
+    if (reader->status != HEAP_OK && value_is_managed(value)) heap_free(reader->heap, value);
+    value_release(value);
+    return reader->status == HEAP_OK;
+}
+
+static bool put_text(BlueprintReader *reader, Value collection, const char *key, uint32_t index)
+{
+    StringBuilder builder = {0};
+    if (!string_builder_append(&builder, reader->definition->strings[index])) {
+        reader->status = HEAP_NO_MEMORY;
+        string_builder_destroy(&builder);
+        return false;
+    }
+    return put_field(reader, collection, key, string_builder_finish(&builder));
+}
+
+static bool document_resource(BlueprintReader *reader, Value properties, const char *name, uint32_t index)
+{
+    UiBlueprintResource resource = reader->definition->resources[index];
+    if (!resource.has_region) return put_text(reader, properties, name, resource.path);
+    Value value;
+    if (!make_document_dict(reader, &value)) return false;
+    if (!put_text(reader, value, "path", resource.path) ||
+        !put_field(reader, value, "region", (Value){.kind = VALUE_RECT, .as.rect = resource.region})) {
+        heap_free(reader->heap, value);
+        return false;
+    }
+    return put_field(reader, properties, name, value);
+}
+
+static bool document_patch(BlueprintReader *reader, Value properties, const char *name, uint32_t index)
+{
+    UiBlueprintPatch patch = reader->definition->patches[index];
+    Value value;
+    if (!make_document_dict(reader, &value)) return false;
+    if (!document_resource(reader, value, "image", patch.image) ||
+        !put_field(reader, value, "value", (Value){.kind = VALUE_NINEPATCH, .as.ninepatch = patch.patch})) {
+        heap_free(reader->heap, value);
+        return false;
+    }
+    return put_field(reader, properties, name, value);
+}
+
+static bool document_item(BlueprintReader *reader, Value array, const UiBlueprintItem *items, uint32_t index)
+{
+    const UiBlueprintItem *item = &items[index];
+    Value value;
+    if (!make_document_dict(reader, &value)) return false;
+    if (!put_field(reader, value, "id", value_integer(item->id)) || !put_text(reader, value, "text", item->text) ||
+        (item->disabled && !put_field(reader, value, "disabled", value_bool(true))) ||
+        (item->expanded && !put_field(reader, value, "expanded", value_bool(true))) ||
+        (item->parent != UI_BLUEPRINT_NONE && !put_field(reader, value, "parent", value_integer(items[item->parent].id)))) {
+        heap_free(reader->heap, value);
+        return false;
+    }
+    return put_field(reader, array, NULL, value);
+}
+
+static bool document_property_list(BlueprintReader *reader, Value properties, const UiBlueprintProperty *property, const char *name)
+{
+    Value array;
+    if (!make_document_array(reader, &array)) return false;
+    for (uint32_t i = 0; i < property->as.list.count; ++i) {
+        bool ok = property->id == UI_PROP_ITEMS ? document_item(reader, array, property->as.list.items, i) :
+                                                put_text(reader, array, NULL, property->as.list.choices[i]);
+        if (!ok) {
+            heap_free(reader->heap, array);
+            return false;
+        }
+    }
+    return put_field(reader, properties, name, array);
+}
+
+static bool document_properties(BlueprintReader *reader, Value owner, UiBlueprintNode node)
+{
+    if (!node.property_count) return true;
+    Value properties;
+    if (!make_document_dict(reader, &properties)) return false;
+    for (uint32_t i = 0; i < node.property_count; ++i) {
+        const UiBlueprintProperty *property = &reader->definition->properties[node.first_property + i];
+        const UiPropertySpec *spec = &ui_property_specs[property->id];
+        const char *name = spec->name.data;
+        bool ok;
+        switch (spec->type) {
+        case TYPE_STRING: ok = put_text(reader, properties, name, property->as.index); break;
+        case TYPE_IMAGE: case TYPE_FONT: case TYPE_UI_THEME:
+            ok = document_resource(reader, properties, name, property->as.index);
+            break;
+        case TYPE_NINEPATCH: ok = document_patch(reader, properties, name, property->as.index); break;
+        case TYPE_ARRAY: ok = document_property_list(reader, properties, property, name); break;
+        default: ok = put_field(reader, properties, name, property->as.value); break;
+        }
+        if (!ok) {
+            heap_free(reader->heap, properties);
+            return false;
+        }
+    }
+    return put_field(reader, owner, "properties", properties);
+}
+
+static bool document_references(BlueprintReader *reader, Value owner, uint32_t node)
+{
+    if (reader->first_ref[node] == UI_BLUEPRINT_NONE) return true;
+    Value refs;
+    if (!make_document_array(reader, &refs)) return false;
+    for (uint32_t ref = reader->first_ref[node]; ref != UI_BLUEPRINT_NONE; ref = reader->next_ref[ref]) {
+        if (!put_text(reader, refs, NULL, reader->definition->refs[ref].name)) {
+            heap_free(reader->heap, refs);
+            return false;
+        }
+    }
+    return put_field(reader, owner, "refs", refs);
+}
+
+static bool decode_document_node(BlueprintReader *reader, Value *result);
+
+static bool document_children(BlueprintReader *reader, Value owner, uint32_t index)
+{
+    const UiBlueprint *def = reader->definition;
+    Value children = {.kind = VALUE_NIL};
+    bool ok = true;
+    while (reader->node < def->node_count && def->nodes[reader->node].parent == index) {
+        UiBlueprintRelation relation = def->nodes[reader->node].relation;
+        const char *name = relation == UI_BLUEPRINT_TOOLTIP ? "tooltip" :
+                           relation == UI_BLUEPRINT_ITEM_TEMPLATE ? "item_template" : NULL;
+        if (!name && children.kind == VALUE_NIL && !make_document_array(reader, &children)) {
+            ok = false;
+            break;
+        }
+        Value child;
+        if (!decode_document_node(reader, &child) || !put_field(reader, name ? owner : children, name, child)) {
+            ok = false;
+            break;
+        }
+    }
+    if (children.kind == VALUE_ARRAY) {
+        if (ok) return put_field(reader, owner, "children", children);
+        heap_free(reader->heap, children);
+    }
+    return ok;
+}
+
+static bool decode_document_node(BlueprintReader *reader, Value *result)
+{
+    const UiBlueprint *def = reader->definition;
+    uint32_t index = reader->node++;
+    Value value;
+    if (!make_document_dict(reader, &value)) return false;
+    while (reader->component < def->component_count && def->components[reader->component].node < index) ++reader->component;
+    bool ok = document_references(reader, value, index);
+    if (ok && reader->component < def->component_count && def->components[reader->component].node == index) {
+        ok = put_text(reader, value, "component", def->components[reader->component++].path);
+        while (reader->node < def->node_count && def->nodes[reader->node].parent >= index) ++reader->node;
+    } else if (ok) {
+        UiBlueprintNode node = def->nodes[index];
+        Value control = {.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_CONTROL, node.kind}};
+        ok = put_field(reader, value, "control", control) && document_properties(reader, value, node) &&
+             document_children(reader, value, index);
+    }
+    if (ok) *result = value;
+    else heap_free(reader->heap, value);
+    return ok;
+}
+
+const char *ui_blueprint_open_tree(Heap *heap, uint64_t frame, AllocationSite site, const char *root,
+                                   Text path, Value *tree)
+{
+    UiBlueprint definition = {0};
+    const char *error = ui_blueprint_read_project(root, path, &definition);
+    if (error) return error;
+    uint32_t *first = malloc(definition.node_count * sizeof *first);
+    uint32_t *next = definition.ref_count ? malloc(definition.ref_count * sizeof *next) : NULL;
+    if (!first || (definition.ref_count && !next)) error = "out of memory reading blueprint reference names";
+    if (!error) {
+        for (uint32_t i = 0; i < definition.node_count; ++i) first[i] = UI_BLUEPRINT_NONE;
+        for (uint32_t i = definition.ref_count; i-- > 0;) {
+            const UiBlueprintReference *ref = &definition.refs[i];
+            if (ref->inherited) continue;
+            next[i] = first[ref->node];
+            first[ref->node] = i;
+        }
+        BlueprintReader reader = {.heap = heap, .frame = frame, .site = site, .definition = &definition,
+                                  .first_ref = first, .next_ref = next};
+        if (!decode_document_node(&reader, tree)) error = heap_status_message(reader.status);
+    }
+    free(next);
+    free(first);
+    ui_blueprint_destroy(&definition);
+    return error;
+}

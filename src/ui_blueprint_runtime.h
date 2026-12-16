@@ -24,6 +24,8 @@ enum { UI_BLUEPRINT_ERROR_BYTES = 512 };
 
 const char *ui_blueprint_prepare(UiBlueprintAssets assets, Text path, UiPreparedBlueprint **result,
                                  char detail[UI_BLUEPRINT_ERROR_BYTES]);
+const char *ui_blueprint_prepare_bytes(UiBlueprintAssets assets, const FileBytes *bytes,
+                                       UiPreparedBlueprint **result, char detail[UI_BLUEPRINT_ERROR_BYTES]);
 void ui_blueprint_release(UiPreparedBlueprint *prepared);
 void ui_blueprint_retain(UiPreparedBlueprint *prepared);
 const char *ui_blueprint_instantiate(UiPreparedBlueprint *prepared, UiBlueprintInstanceContext context,

@@ -943,12 +943,8 @@ const char *ui_set_range(UiNode *node, UiRange range)
     if (!ui_range_kind(node->kind)) {
         return "numeric range requires a range control";
     }
-    if (!ui_property_number_valid(UI_PROP_RANGE_MINIMUM, range.minimum) ||
-        !ui_property_number_valid(UI_PROP_RANGE_MAXIMUM, range.maximum) || range.maximum <= range.minimum ||
-        !ui_property_number_valid(UI_PROP_RANGE_STEP, range.step) || range.step > range.maximum - range.minimum ||
-        !isfinite(range.value)) {
-        return "invalid UI value range, step or value";
-    }
+    const char *failure = ui_validate_range(range);
+    if (failure) return failure;
     range.value = fmax(range.minimum, fmin(range.maximum, range.value));
     if (range.step > 0 && range.value != range.maximum) {
         range.value = fmin(range.maximum, range.minimum + round((range.value - range.minimum) / range.step) * range.step);
@@ -956,7 +952,7 @@ const char *ui_set_range(UiNode *node, UiRange range)
     if (node->kind == UI_SPINBOX) {
         char buffer[VALUE_FORMAT_CAPACITY];
         Text text = value_format((Value){VALUE_FLOAT, {.decimal = range.value}}, buffer);
-        const char *failure = ui_set_text(node, text);
+        failure = ui_set_text(node, text);
         if (failure) return failure;
     }
     node->range = range;
@@ -1201,17 +1197,14 @@ const char *ui_enable_dropdown(UiNode *node)
 const char *ui_set_options(UiNode *node, const Text *options, size_t count, int64_t selected)
 {
     bool menu = node->kind == UI_MENUBUTTON;
-    if ((!menu && node->kind != UI_OPTIONBUTTON) || !count || count > UI_CHOICE_LIMIT ||
-        (menu ? selected != -1 : selected < 0 || (uint64_t)selected >= count)) {
-        return menu ? "menubutton needs 1..256 choices" : "optionbutton needs 1..256 choices and a valid selection";
-    }
+    const char *failure = ui_validate_choices(node->kind, count, selected);
+    if (failure) return failure;
     Text *replacement = calloc(count, sizeof *replacement);
     if (!replacement) {
         return "out of memory allocating UI choices";
     }
-    const char *failure = NULL;
     for (size_t i = 0; i < count && !failure; ++i) {
-        if (options[i].length > 4096) {
+        if (options[i].length > UI_CHOICE_CAPTION_BYTES) {
             failure = "UI choice captions are limited to 4096 bytes";
         } else if (!copy_text(options[i], replacement + i)) {
             failure = "out of memory copying UI choices";

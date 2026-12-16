@@ -1,6 +1,5 @@
 #include "ui_blueprint_project.h"
 #include "heap.h"
-#include "publish_files.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -14,6 +13,8 @@ typedef struct {
 
 typedef struct {
     const char *root;
+    Text draft_path;
+    const UiBlueprint *draft;
     Heap heap;
     Value visited;
     Arena paths;
@@ -28,9 +29,10 @@ bool ui_blueprint_path(Text path)
     return path.length > 3 && memcmp(path.data + path.length - 3, ".ui", 3) == 0;
 }
 
-static const char *read_definition(const char *root, Text path, UiBlueprint *definition)
+const char *ui_blueprint_read_project(const char *root, Text path, UiBlueprint *definition)
 {
-    char *file = publish_regular_path(root, path);
+    if (!ui_blueprint_path(path)) return "expected a project-relative .ui asset";
+    char *file = file_project_asset_path(root, path);
     if (!file) return "cannot resolve blueprint as a project-relative regular file";
     FileBytes bytes = {0};
     FileStream input;
@@ -68,17 +70,32 @@ static const char *visit_dependency(DependencyGraph *graph, Text path, StringBui
         if (!append_chain(detail, graph, (size_t)active, path)) return "out of memory reporting UI blueprint cycle";
         return "circular UI blueprint dependency";
     }
-    UiBlueprint definition = {0};
-    const char *error = read_definition(graph->root, path, &definition);
+    UiBlueprint loaded = {0};
+    const UiBlueprint *definition = &loaded;
+    const char *error = NULL;
+    if (graph->draft && text_equal(path, graph->draft_path)) definition = graph->draft;
+    else error = ui_blueprint_read_project(graph->root, path, &loaded);
     if (error) {
         if (!append_chain(detail, graph, 0, path)) return "out of memory reporting UI blueprint path";
         return error;
     }
-    size_t count = definition.component_count;
+    for (uint32_t i = 0; i < definition->resource_count; ++i) {
+        Text asset = definition->strings[definition->resources[i].path];
+        char *file = file_project_asset_path(graph->root, asset);
+        if (!file) {
+            bool described = append_chain(detail, graph, 0, path) &&
+                             string_builder_append(detail, text_from_cstr(" -> ")) &&
+                             string_builder_append(detail, asset);
+            ui_blueprint_destroy(&loaded);
+            return described ? "cannot resolve UI blueprint resource" : "out of memory reporting UI blueprint resource";
+        }
+        free(file);
+    }
+    size_t count = definition->component_count;
     Text *children = count ? malloc(count * sizeof *children) : NULL;
     if (count && !children) error = "out of memory reading UI blueprint dependencies";
     for (size_t i = 0; !error && i < count; ++i) {
-        Text name = definition.strings[definition.components[i].path];
+        Text name = definition->strings[definition->components[i].path];
         char *copy = arena_alloc(&graph->paths, name.length + 1);
         if (!copy) {
             error = "out of memory retaining UI blueprint dependency path";
@@ -87,7 +104,7 @@ static const char *visit_dependency(DependencyGraph *graph, Text path, StringBui
         memcpy(copy, name.data, name.length);
         children[i] = (Text){copy, name.length};
     }
-    ui_blueprint_destroy(&definition);
+    ui_blueprint_destroy(&loaded);
     Value depth = {.kind = VALUE_INT, .as.integer = (int64_t)graph->stack.count};
     if (!error && heap_dict_set(&graph->heap, graph->visited, value_string(path), depth, TYPE_INT) != HEAP_OK)
         error = "out of memory indexing UI blueprint dependencies";
@@ -99,6 +116,9 @@ static const char *visit_dependency(DependencyGraph *graph, Text path, StringBui
 
 static const char *walk_dependencies(DependencyGraph *graph, Text path, StringBuilder *detail)
 {
+    if (graph->visited.kind != VALUE_DICT &&
+        heap_make_dict(&graph->heap, TYPE_ANY, TYPE_ANY, false, 0, (AllocationSite){0}, &graph->visited) != HEAP_OK)
+        return "out of memory indexing UI blueprint dependencies";
     const char *error = visit_dependency(graph, path, detail);
     while (!error && graph->stack.count) {
         DependencyFrame *frame = &graph->stack.data[graph->stack.count - 1];
@@ -115,6 +135,22 @@ static const char *walk_dependencies(DependencyGraph *graph, Text path, StringBu
     return error;
 }
 
+static void destroy_graph(DependencyGraph *graph)
+{
+    for (size_t i = 0; i < graph->stack.count; ++i) free(graph->stack.data[i].children);
+    free(graph->stack.data);
+    heap_destroy(&graph->heap);
+    arena_destroy(&graph->paths);
+}
+
+const char *ui_blueprint_check_draft(const char *root, Text path, const UiBlueprint *draft, StringBuilder *detail)
+{
+    DependencyGraph graph = {.root = root, .draft_path = path, .draft = draft};
+    const char *error = walk_dependencies(&graph, path, detail);
+    destroy_graph(&graph);
+    return error;
+}
+
 const char *ui_blueprint_check_project(const char *root, const FileNames *assets, StringBuilder *detail)
 {
     DependencyGraph graph = {.root = root};
@@ -122,16 +158,8 @@ const char *ui_blueprint_check_project(const char *root, const FileNames *assets
     for (size_t i = 0; !error && i < assets->count; ++i) {
         Text path = text_from_cstr(assets->data[i]);
         if (!ui_blueprint_path(path)) continue;
-        if (graph.visited.kind != VALUE_DICT &&
-            heap_make_dict(&graph.heap, TYPE_ANY, TYPE_ANY, false, 0, (AllocationSite){0}, &graph.visited) != HEAP_OK) {
-            error = "out of memory indexing UI blueprint dependencies";
-            break;
-        }
         error = walk_dependencies(&graph, path, detail);
     }
-    for (size_t i = 0; i < graph.stack.count; ++i) free(graph.stack.data[i].children);
-    free(graph.stack.data);
-    heap_destroy(&graph.heap);
-    arena_destroy(&graph.paths);
+    destroy_graph(&graph);
     return error;
 }

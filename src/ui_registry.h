@@ -44,9 +44,11 @@ unsigned ui_part_states(UiPart part);
 UiLayoutOptions ui_default_layout_options(void);
 UiRangeStyle ui_default_range_style(UiKind kind);
 UiRange ui_default_range(UiKind kind, double minimum, double maximum);
+const char *ui_validate_range(UiRange range);
 Text ui_default_title(UiKind kind, Text name, bool directories);
 
-enum { UI_CHOICE_LIMIT = 256 };
+enum { UI_CHOICE_LIMIT = 256, UI_CHOICE_CAPTION_BYTES = 4096 };
+const char *ui_validate_choices(UiKind kind, size_t count, int64_t selected);
 
 /* Property IDs are persisted by blueprint assets. Add new entries at the end. */
 typedef enum {
