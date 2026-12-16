@@ -405,6 +405,7 @@ jobs:
   macos-universal-tests:
     name: macOS universal replay on ${{ matrix.architecture }}
     needs: [macos-universal, targets]
+    if: always() && needs.macos-universal.result == 'success' && needs.targets.result == 'success'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     defaults:
