@@ -998,7 +998,8 @@ static bool image_body(ImageCodec *codec)
     bool version_3 = version == VERSION_3_IMAGE_VERSION;
     bool valid_tables = version_3 ? native_count == VERSION_3_NATIVE_COUNT && type_count == VERSION_3_BUILTIN_TYPE_COUNT :
         (native_count == NATIVE_COUNT && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_NINEPATCH && type_count == TYPE_NINEPATCH);
+        (native_count == NATIVE_NINEPATCH && type_count == TYPE_NINEPATCH) ||
+        (native_count == NATIVE_UI_SKIN_PART && type_count == TYPE_UI_PART);
     bool valid_opcodes = version_3 ? opcode_count == VERSION_3_OPCODE_COUNT :
         opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_COUNT;
     if ((!version_3 && version != IMAGE_VERSION) ||

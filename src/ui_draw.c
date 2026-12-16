@@ -49,6 +49,39 @@ static const char *fill(Graphics *graphics, Rect rect, uint32_t color)
     return drawable(rect) && (color & 255u) ? draw_rect(graphics, rect, true, 1, color) : NULL;
 }
 
+static const UiPartRule *part_rule(const UiNode *node, UiPart part, UiPartState state, UiPartState fallback)
+{
+    return (node->part_style && node->part_style->rules) || node->has_themed_parts ?
+        ui_part_rule(node, part, state, fallback) : NULL;
+}
+
+static const char *paint_part(Graphics *graphics, Rect box, const UiPartRule *rule, uint32_t tint)
+{
+    if (!drawable(box)) {
+        return NULL;
+    }
+    uint32_t color = color_multiply(tint, rule->color);
+    if (!rule->image) {
+        return fill(graphics, box, color);
+    }
+    TextureSource source = {.image = rule->image};
+    if (rule->patch.source[2]) {
+        PatchDraw options = {.bounds = box, .tint = color};
+        return graphics_draw_ninepatch(graphics, source, ninepatch_geometry(rule->patch), &options);
+    }
+    ImageView view = image_view(rule->image);
+    SpriteDraw options = {.position = {box.x, box.y}, .scale = {box.width / view.width, box.height / view.height},
+                          .tint = color};
+    return graphics_blit_image(graphics, rule->image, &options);
+}
+
+static const char *part_box(const UiDraw *draw, const UiNode *node, Rect box, UiPart part,
+                            UiPartState state, uint32_t tint, uint32_t fallback)
+{
+    const UiPartRule *rule = part_rule(node, part, state, UI_PART_NORMAL);
+    return rule ? paint_part(draw->graphics, box, rule, tint) : fill(draw->graphics, box, fallback);
+}
+
 static const char *skin_image(Graphics *graphics, Rect box, Image *image, const UiSkin *skin, uint32_t tint)
 {
     if (!drawable(box)) {
@@ -72,8 +105,11 @@ static const char *skin_image(Graphics *graphics, Rect box, Image *image, const 
 }
 
 static const char *draw_background(const UiDraw *draw, const UiNode *node, const UiTheme *theme,
-                                   uint32_t tint, UiSkinState state, Image *image, const UiSkin *skin)
+                                   uint32_t tint, UiSkinState state, Image *image, const UiSkin *skin, const UiPartRule *part)
 {
+    if (part) {
+        return paint_part(draw->graphics, node->bounds, part, tint);
+    }
     uint32_t color = node->background;
     if (image) {
         return skin_image(draw->graphics, node->bounds, image, skin, tint);
@@ -94,7 +130,8 @@ static const char *draw_background(const UiDraw *draw, const UiNode *node, const
     return fill(draw->graphics, node->bounds, color_multiply(tint, color));
 }
 
-static const char *draw_range(const UiDraw *draw, const UiNode *node, const UiTheme *theme, uint32_t tint, bool skinned)
+static const char *draw_range(const UiDraw *draw, const UiNode *node, const UiTheme *theme, uint32_t tint,
+                              UiPartState state, bool skinned)
 {
     Rect area = ui_content_bounds(node);
     if (!drawable(area)) {
@@ -104,15 +141,19 @@ static const char *draw_range(const UiDraw *draw, const UiNode *node, const UiTh
     uint32_t accent = color_multiply(tint, theme->colors[UI_ACCENT_COLOR]);
     double height = node->kind == UI_SLIDER ? fmin(area.height, 5) : area.height;
     Rect track = {area.x, area.y + (area.height - height) * 0.5, area.width, height};
-    const char *failure = skinned ? NULL : fill(draw->graphics, track, color_multiply(tint, theme->colors[UI_SURFACE_COLOR]));
+    const char *failure = part_box(draw, node, track, UI_PART_TRACK, state, tint,
+                                    skinned ? 0 : color_multiply(tint, theme->colors[UI_SURFACE_COLOR]));
     if (!failure) {
         track.width *= ratio;
-        failure = fill(draw->graphics, track, accent);
+        failure = part_box(draw, node, track, UI_PART_FILL, state, tint, accent);
     }
     if (!failure && node->kind == UI_SLIDER) {
         double radius = fmin(5, fmin(area.height, area.width) * 0.5);
         double x = area.x + radius + ratio * (area.width - 2 * radius);
-        failure = draw_circle(draw->graphics, (Vec2){x, area.y + area.height * 0.5}, radius, true, 1, accent);
+        double y = area.y + area.height * 0.5;
+        const UiPartRule *thumb = part_rule(node, UI_PART_THUMB, state, UI_PART_NORMAL);
+        failure = thumb ? paint_part(draw->graphics, (Rect){x - radius, y - radius, radius * 2, radius * 2}, thumb, tint) :
+                          draw_circle(draw->graphics, (Vec2){x, y}, radius, true, 1, accent);
     }
     return failure;
 }
@@ -126,7 +167,7 @@ static uint32_t character_count(Text text)
     return count;
 }
 
-static const char *draw_selection(const UiDraw *draw, const UiNode *node, Vec2 origin, uint32_t accent)
+static const char *draw_selection(const UiDraw *draw, const UiNode *node, Vec2 origin, uint32_t tint, uint32_t accent)
 {
     Text selection = ui_selection(node);
     if (!selection.length) {
@@ -135,36 +176,41 @@ static const char *draw_selection(const UiDraw *draw, const UiNode *node, Vec2 o
     size_t offset = (size_t)(selection.data - node->text.data);
     uint32_t first = character_count((Text){node->text.data, offset});
     uint32_t end = first + character_count(selection);
+    const UiPartRule *part = part_rule(node, UI_PART_SELECTION, UI_PART_SELECTED, UI_PART_FOCUSED);
     const char *failure = NULL;
     for (size_t i = 0; i < node->glyphs.count && !failure; ++i) {
         const TextGlyph *glyph = node->glyphs.glyphs + i;
         if (glyph->through > first && glyph->cluster < end && glyph->advance > 0) {
             Rect box = {origin.x + glyph->x, origin.y + glyph->y - node->glyphs.size,
                         glyph->advance, node->glyphs.size * 1.2};
-            failure = fill(draw->graphics, box, color_multiply(accent, UINT32_C(0xffffff70)));
+            failure = part ? paint_part(draw->graphics, box, part, tint) :
+                             fill(draw->graphics, box, color_multiply(accent, UINT32_C(0xffffff70)));
         }
     }
     return failure;
 }
 
-static const char *draw_edit_marker(const UiDraw *draw, const UiNode *node, Vec2 origin, uint32_t accent, uint32_t text)
+static const char *draw_edit_marker(const UiDraw *draw, const UiNode *node, Vec2 origin, uint32_t tint,
+                                    uint32_t accent, uint32_t text)
 {
     double baseline;
     double x = origin.x + ui_caret_x(node, node->caret, &baseline);
     double height = fmax(node->glyphs.size, 1);
     double y = origin.y + baseline - height;
-    const char *failure = fill(draw->graphics, (Rect){x, y, 1, height}, accent);
+    const char *failure = part_box(draw, node, (Rect){x, y, 1, height}, UI_PART_CARET, UI_PART_FOCUSED, tint, accent);
     if (!failure && node->composition_glyphs.count) {
         Vec2 at = {x + 1, y};
         failure = text_draw_layout(draw->graphics, &node->composition_glyphs, at, text);
         if (!failure) {
-            failure = fill(draw->graphics, (Rect){at.x, origin.y + baseline + 1, node->composition_glyphs.width, 1}, accent);
+            failure = part_box(draw, node, (Rect){at.x, origin.y + baseline + 1, node->composition_glyphs.width, 1},
+                               UI_PART_COMPOSITION, UI_PART_FOCUSED, tint, accent);
         }
     }
     return failure;
 }
 
-static const char *draw_control(const UiDraw *draw, const UiNode *node, const UiTheme *theme, uint32_t tint, bool skinned)
+static const char *draw_control(const UiDraw *draw, const UiNode *node, const UiTheme *theme, uint32_t tint,
+                                UiPartState state, bool skinned)
 {
     Rect box = node->bounds;
     uint32_t text = color_multiply(tint, theme->colors[UI_TEXT_COLOR]);
@@ -172,20 +218,26 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
     const char *failure = NULL;
     if (node->kind == UI_CHECKBOX) {
         Rect mark = {box.x + 7, box.y + (box.height - 12) * 0.5, 12, 12};
-        failure = draw_rect(draw->graphics, mark, ui_checked(node), 1, accent);
+        bool checked = ui_checked(node);
+        UiPartState value = checked ? UI_PART_CHECKED : UI_PART_UNCHECKED;
+        const UiPartRule *indicator = part_rule(node, UI_PART_INDICATOR, state == UI_PART_NORMAL ? value : state, value);
+        failure = indicator ? paint_part(draw->graphics, mark, indicator, tint) :
+                              draw_rect(draw->graphics, mark, checked, 1, accent);
     } else if (node->kind == UI_SLIDER || node->kind == UI_PROGRESSBAR) {
-        failure = draw_range(draw, node, theme, tint, skinned);
+        failure = draw_range(draw, node, theme, tint, state, skinned);
     } else if (node->kind == UI_OPTIONBUTTON) {
         double mid = box.y + box.height * 0.5;
         double right = box.x + box.width;
-        failure = draw_triangle(draw->graphics, (Vec2){right - 16, mid - 2}, (Vec2){right - 8, mid - 2},
+        const UiPartRule *arrow = part_rule(node, UI_PART_ARROW, state, UI_PART_NORMAL);
+        failure = arrow ? paint_part(draw->graphics, (Rect){right - 16, mid - 2, 8, 5}, arrow, tint) :
+                          draw_triangle(draw->graphics, (Vec2){right - 16, mid - 2}, (Vec2){right - 8, mid - 2},
                                 (Vec2){right - 12, mid + 3}, true, 1, accent);
     }
     if (!failure && ui_is_text_control(node)) {
         Vec2 origin = ui_text_origin(node);
         bool editing = ui_editable(node) && object_handle_equal(draw->focused, node->handle);
         if (editing) {
-            failure = draw_selection(draw, node, origin, accent);
+            failure = draw_selection(draw, node, origin, tint, accent);
         }
         if (!failure) {
             failure = node->text_color_count ?
@@ -194,7 +246,7 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
                 text_draw_layout(draw->graphics, &node->glyphs, origin, text);
         }
         if (!failure && editing) {
-            failure = draw_edit_marker(draw, node, origin, accent, text);
+            failure = draw_edit_marker(draw, node, origin, tint, accent, text);
         }
     }
     return failure;
@@ -218,14 +270,20 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
         image = skin->images[state] ? skin->images[state] : skin->images[UI_NORMAL];
     }
     bool own_visible = drawable(ui_intersection(node->bounds, clip));
+    const UiPartRule *background = NULL;
+    if (own_visible && (node->has_themed_parts || node->part_style)) {
+        UiPartState fallback = UI_PART_NORMAL;
+        if (node->kind == UI_CHECKBOX) fallback = ui_checked(node) ? UI_PART_CHECKED : UI_PART_UNCHECKED;
+        background = part_rule(node, UI_PART_BACKGROUND, state == UI_NORMAL ? fallback : (UiPartState)state, fallback);
+    }
     const char *failure = own_visible ?
-        draw_background(draw, node, &theme, tint, state, image, skin) : NULL;
+        draw_background(draw, node, &theme, tint, state, image, skin, background) : NULL;
     Rect content_clip = node->style.clip ? ui_intersection(ui_content_bounds(node), clip) : clip;
     if (!failure && node->style.clip) {
         failure = graphics_set_scissor(draw->graphics, &content_clip);
     }
     if (!failure && own_visible && drawable(content_clip)) {
-        failure = draw_control(draw, node, &theme, tint, image != NULL);
+        failure = draw_control(draw, node, &theme, tint, (UiPartState)state, image && !background);
     }
     if (!failure && drawable(content_clip)) {
         if (!ui_paint_order(node)) {
@@ -240,7 +298,9 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
         failure = failure ? failure : restored;
     }
     if (!failure && own_visible && enabled && object_handle_equal(node->handle, draw->focused)) {
-        failure = draw_rect(draw->graphics, node->bounds, false, 1, color_multiply(tint, theme.colors[UI_FOCUS_COLOR]));
+        const UiPartRule *focus = part_rule(node, UI_PART_FOCUS, UI_PART_FOCUSED, UI_PART_NORMAL);
+        failure = focus ? paint_part(draw->graphics, node->bounds, focus, tint) :
+                          draw_rect(draw->graphics, node->bounds, false, 1, color_multiply(tint, theme.colors[UI_FOCUS_COLOR]));
     }
     return failure;
 }

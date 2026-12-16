@@ -1607,6 +1607,8 @@ localization replaces the spans.
 | `ui.theme(node, text, surface, hover, pressed, disabled, accent, focus)` | Changes supplied palette colors for a subtree. Descendants inherit those styles and can override them. |
 | `ui.paint(node, tint, background)` | Changes the supplied tint or a single node's background. Tints multiply through the tree. |
 | `ui.skin(node, normal, hover, pressed, disabled, borders, focused)` | Retains replacement skin images for any node. Omit all images to clear the local skin. Borders are optional. |
+| `ui.skin_part(node, part, paint, state = ui.state.NORMAL, patch)` | Sets a local component paint. Use a color or image. An optional `ninepatch` defines the image region and fill behavior. Pass `nil` to clear this part and state override. |
+| `ui.set_variation(node, variation)` | Selects a named theme variation for the node. Pass an empty string to use the base settings. |
 | `ui.typography(node, align : font.align, wrap, spacing, line_spacing, direction : font.direction)` | Changes supplied shaping and arrangement options for a caption. |
 | `ui.draw(root, position = vec2(0, 0), size)` | Lays out and paints a retained tree in logical pixels on the active window or canvas. Omitted dimensions use the root's fixed sizes or the target dimensions. Children paint in ascending layer order with insertion order breaking ties. Scroll, list, and clipped containers restrict rendering to their content bounds. |
 
@@ -1619,9 +1621,10 @@ camera. Layout and typography queries can be exercised before opening a GPU.
 | Function | Behavior |
 | --- | --- |
 | `ui.theme_create() -> ui_theme` | Creates a theme that can be shared by several UI trees. |
-| `ui.theme_style(theme, control, size, minimum, padding, margin, spacing, horizontal, vertical, font, font_size, text_align)` | Sets supplied layout and typography defaults. Use `ui.align` for placement, `font.align` for text, and nil to clear the rule's font. |
-| `ui.theme_colors(theme, control, text, surface, hover, pressed, disabled, accent, focus, background)` | Sets supplied palette colors. Surface and interaction colors apply to built-in controls. Accent colors apply to indicators and focus colors apply to the focus outline. Use background for a flat fill on any node. |
+| `ui.theme_style(theme, control, size, minimum, padding, margin, spacing, horizontal, vertical, font, font_size, text_align, variation = "")` | Sets supplied layout and typography defaults. Use `ui.align` for placement, `font.align` for text, and nil to clear the rule's font. |
+| `ui.theme_colors(theme, control, text, surface, hover, pressed, disabled, accent, focus, background, variation = "")` | Sets supplied palette colors. Surface and interaction colors apply to built-in controls. Accent colors apply to indicators and focus colors apply to the focus outline. Use background for a flat fill on any node. |
 | `ui.theme_skin(theme, control, normal, hover, pressed, disabled, borders, focused)` | Replaces the rule's complete skin. Missing states use normal. Omit all images to clear the rule's skin. Optional borders apply ninepatch to every supplied image and must fit each one. |
+| `ui.theme_skin_part(theme, control, part, paint, state = ui.state.NORMAL, patch, variation = "")` | Sets or clears a component paint for a control and state. Use `ui.control.ALL` for a general rule or supply a variation name for a named rule. |
 | `ui.set_theme(node, theme)` | Applies the theme to a subtree, including the node itself. Pass nil to remove the attachment and use the remaining ancestor themes. |
 
 Select `ui.control.ALL` for common defaults or one of `PANEL`, `STACK`,
@@ -1653,6 +1656,26 @@ which in turn takes precedence over the theme skin. Skin selection checks
 disabled, pressed, hover, focused, and normal in that order. A skin can supply
 the track background for sliders and progress bars. Locale font and direction
 settings keep their priority on localized controls.
+
+`ui.theme_style` and `ui.theme_colors` also accept a final `variation` argument.
+Within each theme, the matching named control and `ALL` style and color
+settings take precedence over base settings. Local overrides still apply.
+
+The `ui.part` enum names the independently painted regions. Existing controls
+use `BACKGROUND` and `FOCUS`, checkbox uses `INDICATOR`, slider and progress
+bar use `TRACK` and `FILL`, slider also uses `THUMB`, and option button uses
+`ARROW`. Text entry uses `SELECTION`, `CARET`, and `COMPOSITION` for the
+selection, insertion caret, and composition underline respectively.
+Component paint takes precedence over legacy background skins and built-in
+geometry. Use a transparent color to omit a component or `nil` to restore
+fallback behavior. Images are retained by the skin. Use a zero-border
+`ninepatch` to select an image region without fixed edges.
+
+Each component first checks the node's local rules, then the nearest attached
+theme's control and `ALL` rules. Within a rule, a matching named variation
+precedes the base rule. The active interaction state precedes the checkbox's
+checked or unchecked fallback, then `NORMAL`. Focus outlines and editing markers
+use their own focused or selected states.
 
 Nodes retain attached themes. Themes retain images and fonts independently of
 their source handles. Edits to a theme update every attached subtree. Deep

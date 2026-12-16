@@ -243,3 +243,32 @@ items := text.split("Play,Options,Quit", ",")
 print(text.join(items, " / "))
 free(items)
 ```
+
+### Give a progress bar a warning theme
+
+The variation switches just this bar to a warning track and fill. Other bars sharing the theme still use their base rules.
+
+```blit
+import canvas
+import draw
+import image
+import ui
+
+theme := ui.theme_create()
+ui.theme_skin_part(theme, ui.control.PROGRESSBAR, ui.part.TRACK, #402b20, variation = "warning")
+ui.theme_skin_part(theme, ui.control.PROGRESSBAR, ui.part.FILL, #f5a342, variation = "warning")
+meter := ui.progressbar(0, 1, value = 0.5)
+ui.set_theme(meter, theme)
+ui.set_variation(meter, "warning")
+free(theme)
+
+target := canvas.create(96, 16)
+draw.target(target)
+ui.draw(meter)
+pixels := canvas.to_image(target)
+assert(image.get_pixel(pixels, 10, 8) == #f5a342)
+assert(image.get_pixel(pixels, 80, 8) == #402b20)
+free(pixels)
+free(target)
+free(meter)
+```

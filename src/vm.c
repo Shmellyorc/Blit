@@ -8799,7 +8799,58 @@ static bool native_ui_theme_style(Vm *vm, const Frame *frame, UiThemeResource *t
         style.set_alignment = true;
         style.alignment = (TextAlign)args[11].value.as.enumeration.integer;
     }
-    return ui_failure(vm, frame, NATIVE_UI_THEME_STYLE, ui_theme_set_style(theme, kind, &style));
+    Text variation = args[12].bound ? value_string_text(args[12].value) : (Text){0};
+    return ui_failure(vm, frame, NATIVE_UI_THEME_STYLE,
+                      valid_utf8(variation) ? ui_theme_set_style(theme, kind, variation, &style) : "UI variation must be UTF-8");
+}
+
+static bool native_ui_component_skin(Vm *vm, const Frame *frame, NativeId id, const Slot *args)
+{
+    Span span = active_span(frame);
+    if (id == NATIVE_UI_SET_VARIATION) {
+        UiNode *node;
+        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) {
+            return false;
+        }
+        Text name = value_string_text(args[1].value);
+        return ui_failure(vm, frame, id, valid_utf8(name) ? ui_set_variation(node, name) : "UI variation must be UTF-8");
+    }
+    bool themed = id == NATIVE_UI_THEME_SKIN_PART;
+    const Slot *options = args + (themed ? 2 : 1);
+    UiPart part = (UiPart)options[0].value.as.enumeration.integer;
+    UiPartState state = options[2].bound ? (UiPartState)options[2].value.as.enumeration.integer : UI_PART_NORMAL;
+    Value value = options[1].value;
+    UiPartPaint paint = {.color = UINT32_MAX};
+    if (value.kind == VALUE_COLOR) {
+        paint.color = value.as.color;
+    } else if (!read_ui_image(vm, frame, options + 1, &paint.image)) {
+        return false;
+    }
+    if (options[3].bound) {
+        if (!paint.image) {
+            return ui_failure(vm, frame, id, "a UI component ninepatch requires an image");
+        }
+        paint.patch = &options[3].value.as.ninepatch;
+    }
+    const UiPartPaint *replacement = value.kind == VALUE_NIL ? NULL : &paint;
+    const char *failure;
+    if (themed) {
+        UiThemeResource *theme;
+        if (!check_heap(vm, frame, span, heap_get_ui_theme(&vm->heap, args[0].value, &theme))) {
+            return false;
+        }
+        Text variation = options[4].bound ? value_string_text(options[4].value) : (Text){0};
+        UiKind kind = (UiKind)args[1].value.as.enumeration.integer;
+        failure = valid_utf8(variation) ? ui_theme_set_part(theme, kind, part, state, variation, replacement) :
+                                        "UI variation must be UTF-8";
+    } else {
+        UiNode *node;
+        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) {
+            return false;
+        }
+        failure = ui_set_part(node, part, state, replacement);
+    }
+    return ui_failure(vm, frame, id, failure);
 }
 
 static bool native_ui_theme_resource(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
@@ -8831,8 +8882,9 @@ static bool native_ui_theme_resource(Vm *vm, const Frame *frame, NativeId operat
     }
     if (operation == NATIVE_UI_THEME_COLORS) {
         UiTheme colors = read_ui_colors(args + 2, UI_COLOR_COUNT);
-        ui_theme_set_colors(theme, kind, &colors);
-        return true;
+        Text variation = args[10].bound ? value_string_text(args[10].value) : (Text){0};
+        return ui_failure(vm, frame, operation,
+                          valid_utf8(variation) ? ui_theme_set_colors(theme, kind, variation, &colors) : "UI variation must be UTF-8");
     }
     UiSkinSpec skin = {0};
     return read_ui_skin(vm, frame, operation, args + 2, &skin) &&
@@ -11685,6 +11737,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         *result = value_color(args[0].value.as.byte, args[1].value.as.byte, args[2].value.as.byte,
                               args[3].bound ? args[3].value.as.byte : UINT8_MAX);
         return true;
+    case NATIVE_UI_SKIN_PART: case NATIVE_UI_THEME_SKIN_PART: case NATIVE_UI_SET_VARIATION:
+        return native_ui_component_skin(vm, frame, id, args);
     case NATIVE_NINEPATCH: {
         Ninepatch patch = {
             .source = args[0].value.as.rect, .borders = args[1].value.as.rect,

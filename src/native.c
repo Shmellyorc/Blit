@@ -1377,18 +1377,32 @@ static const ParameterInfo ui_skin_parameters[] = {
     GAME_PARAMETER("pressed", TYPE_ANY), GAME_PARAMETER("disabled", TYPE_ANY), GAME_PARAMETER("borders", TYPE_ANY),
     GAME_PARAMETER("focused", TYPE_ANY),
 };
+static const ParameterInfo ui_skin_part_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("part", TYPE_UI_PART), GAME_PARAMETER("paint", TYPE_ANY),
+    GAME_PARAMETER("state", TYPE_UI_PART_STATE), GAME_PARAMETER("patch", TYPE_NINEPATCH),
+};
+static const ParameterInfo ui_theme_skin_part_parameters[] = {
+    GAME_PARAMETER("theme", TYPE_UI_THEME), GAME_PARAMETER("control", TYPE_UI_CONTROL), GAME_PARAMETER("part", TYPE_UI_PART),
+    GAME_PARAMETER("paint", TYPE_ANY), GAME_PARAMETER("state", TYPE_UI_PART_STATE), GAME_PARAMETER("patch", TYPE_NINEPATCH),
+    GAME_PARAMETER("variation", TYPE_STRING),
+};
+static const ParameterInfo ui_variation_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("variation", TYPE_STRING),
+};
 static const ParameterInfo ui_theme_style_parameters[] = {
     GAME_PARAMETER("theme", TYPE_UI_THEME), GAME_PARAMETER("control", TYPE_UI_CONTROL),
     GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("minimum", TYPE_VEC2),
     GAME_PARAMETER("padding", TYPE_ANY), GAME_PARAMETER("margin", TYPE_ANY), GAME_PARAMETER("spacing", TYPE_FLOAT),
     GAME_PARAMETER("horizontal", TYPE_UI_ALIGN), GAME_PARAMETER("vertical", TYPE_UI_ALIGN),
     GAME_PARAMETER("font", TYPE_ANY), GAME_PARAMETER("font_size", TYPE_FLOAT), GAME_PARAMETER("text_align", TYPE_FONT_ALIGN),
+    GAME_PARAMETER("variation", TYPE_STRING),
 };
 static const ParameterInfo ui_theme_colors_parameters[] = {
     GAME_PARAMETER("theme", TYPE_UI_THEME), GAME_PARAMETER("control", TYPE_UI_CONTROL),
     GAME_PARAMETER("text", TYPE_COLOR), GAME_PARAMETER("surface", TYPE_COLOR),
     GAME_PARAMETER("hover", TYPE_COLOR), GAME_PARAMETER("pressed", TYPE_COLOR), GAME_PARAMETER("disabled", TYPE_COLOR),
     GAME_PARAMETER("accent", TYPE_COLOR), GAME_PARAMETER("focus", TYPE_COLOR), GAME_PARAMETER("background", TYPE_COLOR),
+    GAME_PARAMETER("variation", TYPE_STRING),
 };
 static const ParameterInfo ui_theme_skin_parameters[] = {
     GAME_PARAMETER("theme", TYPE_UI_THEME), GAME_PARAMETER("control", TYPE_UI_CONTROL),
@@ -2331,6 +2345,9 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_THEME] = {TEXT("theme"), ui_theme_parameters, 1, 8, TYPE_VOID},
     [NATIVE_UI_PAINT] = {TEXT("paint"), ui_paint_parameters, 1, 3, TYPE_VOID},
     [NATIVE_UI_SKIN] = {TEXT("skin"), ui_skin_parameters, 1, 7, TYPE_VOID},
+    [NATIVE_UI_SKIN_PART] = {TEXT("skin_part"), ui_skin_part_parameters, 3, 5, TYPE_VOID},
+    [NATIVE_UI_THEME_SKIN_PART] = {TEXT("theme_skin_part"), ui_theme_skin_part_parameters, 4, 7, TYPE_VOID},
+    [NATIVE_UI_SET_VARIATION] = {TEXT("set_variation"), ui_variation_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_TYPOGRAPHY] = {TEXT("typography"), ui_typography_parameters, 1, 6, TYPE_VOID},
     [NATIVE_UI_VALUE] = {TEXT("value"), ui_node_parameters, 1, 1, TYPE_ANY},
     [NATIVE_UI_SET_VALUE] = {TEXT("set_value"), ui_value_parameters, 2, 2, TYPE_VOID},
@@ -2340,8 +2357,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_FOCUSED] = {TEXT("focused"), NULL, 0, 0, TYPE_ANY},
     [NATIVE_UI_ACTIVATE] = {TEXT("activate"), ui_node_parameters, 1, 1, TYPE_VOID},
     [NATIVE_UI_THEME_CREATE] = {TEXT("theme_create"), NULL, 0, 0, TYPE_UI_THEME},
-    [NATIVE_UI_THEME_STYLE] = {TEXT("theme_style"), ui_theme_style_parameters, 2, 12, TYPE_VOID},
-    [NATIVE_UI_THEME_COLORS] = {TEXT("theme_colors"), ui_theme_colors_parameters, 2, 10, TYPE_VOID},
+    [NATIVE_UI_THEME_STYLE] = {TEXT("theme_style"), ui_theme_style_parameters, 2, 13, TYPE_VOID},
+    [NATIVE_UI_THEME_COLORS] = {TEXT("theme_colors"), ui_theme_colors_parameters, 2, 11, TYPE_VOID},
     [NATIVE_UI_THEME_SKIN] = {TEXT("theme_skin"), ui_theme_skin_parameters, 2, 8, TYPE_VOID},
     [NATIVE_UI_SET_THEME] = {TEXT("set_theme"), ui_set_theme_parameters, 2, 2, TYPE_VOID},
     [NATIVE_SCENE_ADD] = {TEXT("add"), scene_add_parameters, 1, 5, TYPE_SCENE},
@@ -2562,6 +2579,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
     static const struct { NativeId library, first, last; } additions[] = {
         {NATIVE_MATH_DIV, NATIVE_MATH_MIN, NATIVE_MATH_MOVE_TOWARD_ANGLE},
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_PATCH, NATIVE_BLIT_PATCH},
+        {NATIVE_UI_PANEL, NATIVE_UI_SKIN_PART, NATIVE_UI_SET_VARIATION},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
@@ -2746,6 +2764,14 @@ const NativeEnum *native_enums(size_t *count)
     };
     static const Text patch_modes[PATCH_MODE_COUNT] = {TEXT("NINE"), TEXT("HORIZONTAL"), TEXT("VERTICAL")};
     static const Text patch_fills[PATCH_FILL_COUNT] = {TEXT("STRETCH"), TEXT("TILE"), TEXT("NONE")};
+    static const Text ui_parts[UI_PART_COUNT] = {
+        TEXT("BACKGROUND"), TEXT("FOCUS"), TEXT("INDICATOR"), TEXT("TRACK"), TEXT("FILL"), TEXT("THUMB"),
+        TEXT("ARROW"), TEXT("SELECTION"), TEXT("CARET"), TEXT("COMPOSITION"),
+    };
+    static const Text ui_part_states[UI_PART_STATE_COUNT] = {
+        TEXT("NORMAL"), TEXT("HOVERED"), TEXT("PRESSED"), TEXT("DISABLED"), TEXT("FOCUSED"),
+        TEXT("SELECTED"), TEXT("CHECKED"), TEXT("UNCHECKED"), TEXT("DRAG_ACCEPTED"), TEXT("DRAG_REJECTED"),
+    };
     static const Text ui_alignments[UI_ALIGN_COUNT] = {
         [UI_START] = TEXT("START"), [UI_MIDDLE] = TEXT("CENTER"), [UI_END] = TEXT("END"), [UI_STRETCH] = TEXT("STRETCH"),
     };
@@ -2893,6 +2919,8 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_PARTICLES_CREATE, TEXT("collision_mode"), TYPE_PARTICLE_COLLISION_MODE, particle_collision_modes, PARTICLE_COLLISION_COUNT},
         {NATIVE_NINEPATCH, TEXT("mode"), TYPE_PATCH_MODE, patch_modes, PATCH_MODE_COUNT},
         {NATIVE_NINEPATCH, TEXT("fill"), TYPE_PATCH_FILL, patch_fills, PATCH_FILL_COUNT},
+        {NATIVE_UI_PANEL, TEXT("part"), TYPE_UI_PART, ui_parts, UI_PART_COUNT},
+        {NATIVE_UI_PANEL, TEXT("state"), TYPE_UI_PART_STATE, ui_part_states, UI_PART_STATE_COUNT},
         {NATIVE_UI_PANEL, TEXT("align"), TYPE_UI_ALIGN, ui_alignments, UI_ALIGN_COUNT},
         {NATIVE_UI_PANEL, TEXT("control"), TYPE_UI_CONTROL, ui_controls, UI_CONTROL_COUNT},
         {NATIVE_GRID_LINE, TEXT("connectivity"), TYPE_GRID_CONNECTIVITY, grid_connectivity, GRID_CONNECTIVITY_COUNT},

@@ -50,3 +50,5 @@ net.state Track a peer through connection setup, active communication and discon
 locale.plural_form Select the translation variant for a quantity. The locale decides which numbers belong to each category, so the same count can select different forms in different languages.
 patch.mode Use NINE for four corners and four edges. HORIZONTAL and VERTICAL use two caps on the selected axis and disregard the perpendicular borders.
 patch.fill Choose STRETCH to resize a region, TILE to repeat original source pixels with a cropped final tile or NONE to omit the region.
+ui.part Select a retained UI component such as a control background, slider track or text caret.
+ui.state Select the interaction or value state for a component rule. Omitted states fall back to applicable value and normal rules.

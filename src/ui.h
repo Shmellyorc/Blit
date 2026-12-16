@@ -77,6 +77,21 @@ typedef struct {
 } UiTheme;
 
 typedef enum { UI_NORMAL, UI_HOVERED, UI_PRESSED, UI_DISABLED, UI_FOCUSED, UI_SKIN_COUNT } UiSkinState;
+typedef enum {
+    UI_PART_BACKGROUND, UI_PART_FOCUS, UI_PART_INDICATOR, UI_PART_TRACK, UI_PART_FILL, UI_PART_THUMB,
+    UI_PART_ARROW, UI_PART_SELECTION, UI_PART_CARET, UI_PART_COMPOSITION, UI_PART_COUNT,
+} UiPart;
+typedef enum {
+    UI_PART_NORMAL, UI_PART_HOVERED, UI_PART_PRESSED, UI_PART_DISABLED, UI_PART_FOCUSED,
+    UI_PART_SELECTED, UI_PART_CHECKED, UI_PART_UNCHECKED, UI_PART_DRAG_ACCEPTED, UI_PART_DRAG_REJECTED,
+    UI_PART_STATE_COUNT,
+} UiPartState;
+
+typedef struct {
+    const Image *image;
+    const NinepatchValue *patch;
+    uint32_t color;
+} UiPartPaint;
 typedef enum { UI_EVENT_PRESSED, UI_EVENT_CHANGED, UI_EVENT_SUBMITTED, UI_EVENT_FOCUSED, UI_EVENT_BLURRED, UI_EVENT_COUNT } UiEvent;
 
 typedef struct {
@@ -143,11 +158,15 @@ void ui_theme_retain(UiThemeResource *theme);
 void ui_theme_release(UiThemeResource *theme);
 size_t ui_theme_rule_count(const UiThemeResource *theme);
 void ui_set_theme_resource(UiNode *node, UiThemeResource *theme);
-const char *ui_theme_set_style(UiThemeResource *theme, UiKind kind, const UiThemeStyle *style);
-void ui_theme_set_colors(UiThemeResource *theme, UiKind kind, const UiTheme *colors);
+const char *ui_theme_set_style(UiThemeResource *theme, UiKind kind, Text variation, const UiThemeStyle *style);
+const char *ui_theme_set_colors(UiThemeResource *theme, UiKind kind, Text variation, const UiTheme *colors);
 const char *ui_theme_set_skin(UiThemeResource *theme, UiKind kind, const UiSkinSpec *skin);
 void ui_set_paint(UiNode *node, const uint32_t *tint, const uint32_t *background);
 const char *ui_set_skin(UiNode *node, const UiSkinSpec *skin);
+const char *ui_set_part(UiNode *node, UiPart part, UiPartState state, const UiPartPaint *paint);
+const char *ui_theme_set_part(UiThemeResource *theme, UiKind kind, UiPart part, UiPartState state, Text variation,
+                              const UiPartPaint *paint);
+const char *ui_set_variation(UiNode *node, Text variation);
 void ui_set_text_layout(UiNode *node, TextLayoutOptions options, bool align);
 TextLayoutOptions ui_text_style(const UiNode *node);
 const char *ui_set_range(UiNode *node, UiRange range);

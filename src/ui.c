@@ -121,6 +121,7 @@ void ui_destroy(UiNode *node)
     localization_destroy_binding(node->localization);
 #endif
     ui_destroy_skin(&node->skin);
+    ui_destroy_part_style(node->part_style);
     for (size_t i = 0; i < node->choice_count; ++i) {
         free((char *)node->choices[i].data);
     }

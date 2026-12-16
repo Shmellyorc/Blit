@@ -201,3 +201,6 @@ ninepatch.borders Read or replace the left, top, right and bottom border widths 
 ninepatch.mode Read or replace the patch layout.
 ninepatch.edges Read or replace the fill used by the four nine-patch edge strips.
 ninepatch.center Read or replace the fill used by the middle region.
+ui.skin_part Set a color or image for one component and state. Pass nil to restore fallback behavior or a transparent color to omit the component. An optional ninepatch controls image sampling.
+ui.theme_skin_part Set the component paint for a theme control, state and optional named variation. Attach the theme and select the variation on the node.
+ui.set_variation Select the named style, color and component rules for a node. Pass an empty string to use the base theme.

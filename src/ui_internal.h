@@ -18,6 +18,21 @@ typedef struct {
     bool has_patch;
 } UiSkin;
 
+typedef struct UiPartRule {
+    struct UiPartRule *next;
+    Image *image;
+    NinepatchValue patch;
+    uint32_t color;
+    UiPart part;
+    UiPartState state;
+    Text variation;
+} UiPartRule;
+
+typedef struct UiPartStyle {
+    UiPartRule *rules;
+    Text variation;
+} UiPartStyle;
+
 struct UiNode {
     UiNode *parent;
     UiNode **children;
@@ -55,6 +70,7 @@ struct UiNode {
     UiNode *theme_next;
     const Font *themed_font;
     const UiSkin *themed_skin;
+    UiPartStyle *part_style;
     UiSkin skin;
     TextAlign themed_alignment;
     TextLayoutOptions text_style;
@@ -79,6 +95,7 @@ struct UiNode {
     bool has_background;
     bool has_themed_alignment;
     bool has_text_alignment;
+    bool has_themed_parts;
 };
 
 bool ui_valid_style(UiStyle style);
@@ -91,6 +108,8 @@ void ui_merge_colors(UiTheme *target, const UiTheme *source, unsigned fields);
 void ui_destroy_skin(UiSkin *skin);
 const char *ui_replace_skin(UiSkin *skin, const UiSkinSpec *spec);
 const UiSkin *ui_effective_skin(const UiNode *node);
+const UiPartRule *ui_part_rule(const UiNode *node, UiPart part, UiPartState state, UiPartState fallback);
+void ui_destroy_part_style(UiPartStyle *style);
 TextAlign ui_text_alignment(const UiNode *node);
 bool ui_paint_order(UiNode *node);
 Rect ui_content_bounds(const UiNode *node);

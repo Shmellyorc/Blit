@@ -2,6 +2,7 @@ import camera
 import canvas
 import draw
 import image
+import patch
 import ui
 
 skin := image.create(6, 6, #f3b562)
@@ -131,6 +132,59 @@ assert(image.get_pixel(themed_pixels, 90, 9) == #76a4b2)
 free(themed_pixels)
 ui.focus(nil)
 free(themed_root)
+
+parts := ui.theme_create()
+themed_meter := ui.progressbar(0, 1, value = 0.5)
+ui.style(themed_meter, size = vec2(40, 10), minimum = vec2(0, 0), offset = vec2(2, 2))
+switcher := ui.checkbox("")
+ui.style(switcher, size = vec2(40, 24), offset = vec2(2, 20))
+parts_root := ui.panel([themed_meter, switcher], size = vec2(100, 80))
+ui.set_theme(parts_root, parts)
+ui.theme_skin_part(parts, ui.control.PROGRESSBAR, ui.part.TRACK, #224466)
+ui.theme_skin_part(parts, ui.control.PROGRESSBAR, ui.part.TRACK, #553377, variation = "warning")
+ui.theme_skin_part(parts, ui.control.PROGRESSBAR, ui.part.TRACK, #4b4d60,
+    state = ui.state.DISABLED, variation = "warning")
+texture_fill := image.create(3, 3, #e6a94b)
+fill_patch := ninepatch(rect(0, 0, 3, 3), rect(1, 1, 1, 1), center = patch.fill.TILE)
+ui.skin_part(themed_meter, ui.part.FILL, texture_fill, patch = fill_patch)
+try
+    ui.skin_part(themed_meter, ui.part.FILL, texture_fill, patch = ninepatch(rect(2, 2, 3, 3), rect(1, 1, 1, 1)))
+    assert(false)
+catch message
+    assert(message == "ui.skin_part: UI component ninepatch lies outside the image")
+end
+free(texture_fill)
+ui.theme_skin_part(parts, ui.control.CHECKBOX, ui.part.INDICATOR, #386ab3, state = ui.state.UNCHECKED)
+ui.skin_part(switcher, ui.part.INDICATOR, #39bb7c, state = ui.state.CHECKED)
+ui.skin_part(switcher, ui.part.FOCUS, #00000000)
+ui.theme_colors(parts, ui.control.CHECKBOX, background = #18263a, variation = "quiet")
+ui.set_variation(switcher, "quiet")
+ui.set_variation(themed_meter, "warning")
+ui.focus(switcher)
+draw.clear(#000000)
+ui.draw(parts_root)
+part_pixels := canvas.to_image(surface)
+assert(image.get_pixel(part_pixels, 8, 6) == #e6a94b)
+assert(image.get_pixel(part_pixels, 36, 6) == #553377)
+assert(image.get_pixel(part_pixels, 12, 30) == #386ab3)
+assert(image.get_pixel(part_pixels, 2, 20) == #18263a)
+free(part_pixels)
+ui.set_value(switcher, true)
+ui.style(themed_meter, enabled = false)
+ui.draw(parts_root)
+part_pixels = canvas.to_image(surface)
+assert(image.get_pixel(part_pixels, 12, 30) == #39bb7c)
+assert(image.get_pixel(part_pixels, 36, 6) == #4b4d60)
+free(part_pixels)
+ui.theme_skin_part(parts, ui.control.PROGRESSBAR, ui.part.TRACK, nil, state = ui.state.DISABLED, variation = "warning")
+ui.theme_skin_part(parts, ui.control.PROGRESSBAR, ui.part.TRACK, nil, variation = "warning")
+free(parts)
+ui.draw(parts_root)
+part_pixels = canvas.to_image(surface)
+assert(image.get_pixel(part_pixels, 36, 6) == #224466)
+free(part_pixels)
+ui.focus(nil)
+free(parts_root)
 
 runs : array[any] = [{text := "W", color := #ff0000}, "W"]
 styled := ui.label(runs, size = 32)

@@ -1,6 +1,7 @@
 #include "ui_internal.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 typedef struct {
     UiStyle style;
@@ -10,13 +11,61 @@ typedef struct {
     bool has_alignment;
     UiTheme colors;
     UiSkin skin;
+    UiPartRule *parts;
 } UiThemeRule;
+
+typedef struct UiThemeVariation {
+    struct UiThemeVariation *next;
+    Text name;
+    UiKind kind;
+    UiThemeRule rule;
+} UiThemeVariation;
 
 struct UiThemeResource {
     size_t references;
     UiNode *attached;
+    UiThemeVariation *variations;
     UiThemeRule rules[UI_CONTROL_COUNT];
 };
+
+static UiThemeRule *find_variation(const UiThemeResource *theme, UiKind kind, Text name)
+{
+    for (UiThemeVariation *item = theme->variations; item; item = item->next) {
+        if (item->kind == kind && text_equal(item->name, name)) return &item->rule;
+    }
+    return NULL;
+}
+
+static UiThemeRule *theme_rule(UiThemeResource *theme, UiKind kind, Text name)
+{
+    if (!name.length) return &theme->rules[kind];
+    UiThemeRule *rule = find_variation(theme, kind, name);
+    if (rule) return rule;
+    UiThemeVariation *item = calloc(1, sizeof *item + name.length);
+    if (!item) return NULL;
+    char *buffer = (char *)(item + 1);
+    memcpy(buffer, name.data, name.length);
+    item->name = (Text){buffer, name.length};
+    item->kind = kind;
+    item->next = theme->variations;
+    theme->variations = item;
+    return &item->rule;
+}
+
+static bool variation_changes_layout(const UiNode *node, Text name)
+{
+    if (!name.length) return false;
+    for (const UiNode *ancestor = node; ancestor; ancestor = ancestor->parent) {
+        const UiThemeResource *theme = ancestor->theme_resource;
+        if (theme) {
+            const UiThemeRule *specific = find_variation(theme, node->kind, name);
+            const UiThemeRule *all = find_variation(theme, UI_ALL, name);
+            if ((specific && (specific->fields || specific->font || specific->has_alignment)) ||
+                (all && (all->fields || all->font || all->has_alignment))) return true;
+        }
+    }
+    return false;
+}
 
 static void copy_style(UiStyle *target, const UiStyle *source, unsigned fields)
 {
@@ -99,6 +148,168 @@ const UiSkin *ui_effective_skin(const UiNode *node)
     return node->skin.defined ? &node->skin : node->has_background ? NULL : node->themed_skin;
 }
 
+static void destroy_part(UiPartRule *rule)
+{
+    image_destroy(rule->image);
+    free(rule);
+}
+
+static void destroy_parts(UiPartRule *rule)
+{
+    while (rule) {
+        UiPartRule *next = rule->next;
+        destroy_part(rule);
+        rule = next;
+    }
+}
+
+void ui_destroy_part_style(UiPartStyle *style)
+{
+    if (style) {
+        destroy_parts(style->rules);
+        free((char *)style->variation.data);
+        free(style);
+    }
+}
+
+static const char *set_part(UiPartRule **head, UiPart part, UiPartState state, Text variation,
+                            const UiPartPaint *paint)
+{
+    if ((unsigned)part >= UI_PART_COUNT || (unsigned)state >= UI_PART_STATE_COUNT || variation.length > 128) {
+        return "invalid UI skin component, state or variation";
+    }
+    UiPartRule **slot = head;
+    while (*slot && ((*slot)->part != part || (*slot)->state != state || !text_equal((*slot)->variation, variation))) {
+        slot = &(*slot)->next;
+    }
+    UiPartRule *old = *slot;
+    if (!paint) {
+        if (old) {
+            *slot = old->next;
+            destroy_part(old);
+        }
+        return NULL;
+    }
+    if (paint->patch) {
+        if (!paint->image) {
+            return "a UI component ninepatch requires an image";
+        }
+        ImageView image = image_view(paint->image);
+        const uint16_t *region = paint->patch->source;
+        if (region[0] + region[2] > image.width || region[1] + region[3] > image.height) {
+            return "UI component ninepatch lies outside the image";
+        }
+    }
+    UiPartRule *rule = calloc(1, sizeof *rule + variation.length);
+    if (!rule) {
+        return "out of memory creating UI skin component";
+    }
+    if (paint->image) {
+        const char *failure = image_clone(paint->image, &rule->image);
+        if (failure) {
+            free(rule);
+            return failure;
+        }
+    }
+    if (paint->patch) rule->patch = *paint->patch;
+    if (variation.length) {
+        char *name = (char *)(rule + 1);
+        memcpy(name, variation.data, variation.length);
+        rule->variation = (Text){name, variation.length};
+    }
+    rule->part = part;
+    rule->state = state;
+    rule->color = paint->color;
+    rule->next = old ? old->next : NULL;
+    *slot = rule;
+    if (old) {
+        destroy_part(old);
+    }
+    return NULL;
+}
+
+static const UiPartRule *find_part(const UiPartRule *rules, UiPart part, UiPartState state, UiPartState fallback, Text variation)
+{
+    const UiPartRule *best = NULL;
+    int priority = 0;
+    for (; rules; rules = rules->next) {
+        if (rules->part != part || (rules->variation.length && !text_equal(rules->variation, variation))) {
+            continue;
+        }
+        int match = rules->state == state ? 3 : rules->state == fallback ? 2 : rules->state == UI_PART_NORMAL ? 1 : 0;
+        if (match && rules->variation.length) match += 3;
+        if (match > priority) {
+            best = rules;
+            priority = match;
+        }
+    }
+    return best;
+}
+
+const UiPartRule *ui_part_rule(const UiNode *node, UiPart part, UiPartState state, UiPartState fallback)
+{
+    const UiPartStyle *style = node->part_style;
+    const UiPartRule *rule = style ? find_part(style->rules, part, state, fallback, (Text){0}) : NULL;
+    if (rule || !node->has_themed_parts) {
+        return rule;
+    }
+    Text variation = style ? style->variation : (Text){0};
+    for (const UiNode *ancestor = node; ancestor; ancestor = ancestor->parent) {
+        const UiThemeResource *theme = ancestor->theme_resource;
+        if (theme) {
+            rule = find_part(theme->rules[node->kind].parts, part, state, fallback, variation);
+            if (!rule) rule = find_part(theme->rules[UI_ALL].parts, part, state, fallback, variation);
+            if (rule) return rule;
+        }
+    }
+    return NULL;
+}
+
+const char *ui_set_part(UiNode *node, UiPart part, UiPartState state, const UiPartPaint *paint)
+{
+    UiPartStyle *style = node->part_style;
+    UiPartRule *empty = NULL;
+    const char *failure = set_part(style ? &style->rules : &empty, part, state, (Text){0}, paint);
+    if (!failure && empty) {
+        style = calloc(1, sizeof *style);
+        if (!style) {
+            destroy_parts(empty);
+            return "out of memory creating UI skin overrides";
+        }
+        style->rules = empty;
+        node->part_style = style;
+    }
+    return failure;
+}
+
+const char *ui_set_variation(UiNode *node, Text variation)
+{
+    if (variation.length > 128) return "UI theme variation names are limited to 128 bytes";
+    UiPartStyle *style = node->part_style;
+    if (style && text_equal(style->variation, variation)) return NULL;
+    char *name = variation.length ? malloc(variation.length) : NULL;
+    if (variation.length && !name) return "out of memory copying UI theme variation";
+    if (name) {
+        memcpy(name, variation.data, variation.length);
+        if (!style) {
+            style = calloc(1, sizeof *style);
+            if (!style) {
+                free(name);
+                return "out of memory creating UI skin overrides";
+            }
+            node->part_style = style;
+        }
+    }
+    if (style) {
+        bool layout = variation_changes_layout(node, style->variation) || variation_changes_layout(node, variation);
+        free((char *)style->variation.data);
+        style->variation = (Text){name, variation.length};
+        ui_refresh_appearance(node);
+        if (layout) ui_dirty(node, true);
+    }
+    return NULL;
+}
+
 TextAlign ui_text_alignment(const UiNode *node)
 {
     if (node->has_text_alignment || !node->has_themed_alignment) {
@@ -130,11 +341,20 @@ void ui_refresh_appearance(UiNode *node)
     node->themed_colors.defined = 0;
     node->themed_font = NULL;
     node->themed_skin = NULL;
+    node->has_themed_parts = false;
     node->has_themed_alignment = false;
     unsigned fields = node->style_overrides;
+    Text variation = node->part_style ? node->part_style->variation : (Text){0};
     for (const UiNode *ancestor = node; ancestor; ancestor = ancestor->parent) {
         const UiThemeResource *theme = ancestor->theme_resource;
         if (theme) {
+            node->has_themed_parts |= theme->rules[node->kind].parts != NULL || theme->rules[UI_ALL].parts != NULL;
+            if (variation.length) {
+                const UiThemeRule *specific = find_variation(theme, node->kind, variation);
+                const UiThemeRule *all = find_variation(theme, UI_ALL, variation);
+                if (specific) apply_rule(node, specific, &fields);
+                if (all) apply_rule(node, all, &fields);
+            }
             apply_rule(node, &theme->rules[node->kind], &fields);
             apply_rule(node, &theme->rules[UI_ALL], &fields);
         }
@@ -175,6 +395,19 @@ static void refresh_attached(UiThemeResource *theme, bool layout)
     }
 }
 
+const char *ui_theme_set_part(UiThemeResource *theme, UiKind kind, UiPart part, UiPartState state, Text variation,
+                              const UiPartPaint *paint)
+{
+    if ((unsigned)kind >= UI_CONTROL_COUNT) return "invalid UI skin control";
+    UiPartRule **rules = &theme->rules[kind].parts;
+    bool previously_used = *rules != NULL;
+    const char *failure = set_part(rules, part, state, variation, paint);
+    if (!failure && previously_used != (*rules != NULL)) {
+        refresh_attached(theme, false);
+    }
+    return failure;
+}
+
 UiThemeResource *ui_theme_create(void)
 {
     UiThemeResource *theme = calloc(1, sizeof *theme);
@@ -195,6 +428,13 @@ void ui_theme_release(UiThemeResource *theme)
         for (size_t i = 0; i < UI_CONTROL_COUNT; ++i) {
             font_destroy(theme->rules[i].font);
             ui_destroy_skin(&theme->rules[i].skin);
+            destroy_parts(theme->rules[i].parts);
+        }
+        while (theme->variations) {
+            UiThemeVariation *item = theme->variations;
+            theme->variations = item->next;
+            font_destroy(item->rule.font);
+            free(item);
         }
         free(theme);
     }
@@ -205,8 +445,9 @@ size_t ui_theme_rule_count(const UiThemeResource *theme)
     size_t count = 0;
     for (size_t i = 0; i < UI_CONTROL_COUNT; ++i) {
         const UiThemeRule *rule = &theme->rules[i];
-        count += rule->fields || rule->font || rule->has_alignment || rule->colors.defined || rule->skin.defined;
+        count += rule->fields || rule->font || rule->has_alignment || rule->colors.defined || rule->skin.defined || rule->parts;
     }
+    for (const UiThemeVariation *item = theme->variations; item; item = item->next) ++count;
     return count;
 }
 
@@ -246,8 +487,9 @@ void ui_set_theme_resource(UiNode *node, UiThemeResource *theme)
     ui_theme_release(old);
 }
 
-const char *ui_theme_set_style(UiThemeResource *theme, UiKind kind, const UiThemeStyle *style)
+const char *ui_theme_set_style(UiThemeResource *theme, UiKind kind, Text variation, const UiThemeStyle *style)
 {
+    if (variation.length > 128) return "UI theme variation names are limited to 128 bytes";
     if (!ui_valid_style(style->style)) {
         return "UI theme style received a value outside the supported range";
     }
@@ -258,7 +500,11 @@ const char *ui_theme_set_style(UiThemeResource *theme, UiKind kind, const UiThem
             return failure;
         }
     }
-    UiThemeRule *rule = &theme->rules[kind];
+    UiThemeRule *rule = theme_rule(theme, kind, variation);
+    if (!rule) {
+        font_destroy(font);
+        return "out of memory creating UI theme variation";
+    }
     Font *old = rule->font;
     if (style->set_font) {
         rule->font = font;
@@ -276,10 +522,14 @@ const char *ui_theme_set_style(UiThemeResource *theme, UiKind kind, const UiThem
     return NULL;
 }
 
-void ui_theme_set_colors(UiThemeResource *theme, UiKind kind, const UiTheme *colors)
+const char *ui_theme_set_colors(UiThemeResource *theme, UiKind kind, Text variation, const UiTheme *colors)
 {
-    ui_merge_colors(&theme->rules[kind].colors, colors, colors->defined);
+    if (variation.length > 128) return "UI theme variation names are limited to 128 bytes";
+    UiThemeRule *rule = theme_rule(theme, kind, variation);
+    if (!rule) return "out of memory creating UI theme variation";
+    ui_merge_colors(&rule->colors, colors, colors->defined);
     refresh_attached(theme, false);
+    return NULL;
 }
 
 const char *ui_theme_set_skin(UiThemeResource *theme, UiKind kind, const UiSkinSpec *spec)
