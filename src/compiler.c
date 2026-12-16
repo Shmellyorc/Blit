@@ -1084,6 +1084,8 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     Expr expression = expression_type(result);
     if (target.native && target.callable >= NATIVE_UI_PANEL && target.callable <= NATIVE_UI_CUSTOM) {
         expression.ui_kind = target.callable - NATIVE_UI_PANEL + 1;
+    } else if (target.native && target.callable == NATIVE_UI_MENUBUTTON) {
+        expression.ui_kind = UI_MENUBUTTON + 1;
     }
     expression.allocates_root = target.native &&
         (target.callable == NATIVE_COPY || target.callable == NATIVE_CREATE);

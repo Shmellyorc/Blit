@@ -8409,7 +8409,7 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
         case UI_FOLDPANEL: definition = &ui_toggle_info; break;
         case UI_SLIDER: case UI_HSLIDER: case UI_VSLIDER: case UI_PROGRESSBAR:
         case UI_SCROLLBAR: case UI_HSCROLLBAR: case UI_VSCROLLBAR: case UI_SPINBOX: definition = &ui_range_info; break;
-        case UI_OPTIONBUTTON: case UI_TABPANEL: definition = &ui_option_info; break;
+        case UI_OPTIONBUTTON: case UI_MENUBUTTON: case UI_TABPANEL: definition = &ui_option_info; break;
         case UI_TEXTBOX: case UI_TEXTAREA: definition = &ui_edit_info; break;
         default: break;
         }
@@ -8666,8 +8666,16 @@ static bool read_skin_borders(const Slot *slot, UiSkinSpec *skin)
 
 static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
-    UiKind kind = operation == NATIVE_UI_SPINBOX ? UI_SPINBOX : operation >= NATIVE_UI_TOGGLESWITCH ?
-        (UiKind)(UI_TOGGLESWITCH + operation - NATIVE_UI_TOGGLESWITCH) : (UiKind)(operation - NATIVE_UI_PANEL);
+    UiKind kind;
+    if (operation == NATIVE_UI_MENUBUTTON) {
+        kind = UI_MENUBUTTON;
+    } else if (operation == NATIVE_UI_SPINBOX) {
+        kind = UI_SPINBOX;
+    } else if (operation >= NATIVE_UI_TOGGLESWITCH) {
+        kind = (UiKind)(UI_TOGGLESWITCH + operation - NATIVE_UI_TOGGLESWITCH);
+    } else {
+        kind = (UiKind)(operation - NATIVE_UI_PANEL);
+    }
     UiStyle style = ui_default_style(kind);
     Text name = {0}, text = {0};
     UiSkinSpec skin = {0};
@@ -8712,10 +8720,13 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
                            args[3].bound ? args[3].value.as.decimal :
                                kind == UI_SPINBOX ? fmin(1, args[1].value.as.decimal - args[0].value.as.decimal) : 0,
                            args[2].bound ? args[2].value.as.decimal : args[0].value.as.decimal};
-    } else if (kind == UI_OPTIONBUTTON) {
+    } else if (kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON) {
         name_slot = 2;
-        selected = args[1].bound ? args[1].value.as.integer : 0;
-        if (!check_heap(vm, frame, span, heap_count(&vm->heap, args[0].value, &count))) {
+        bool menu = kind == UI_MENUBUTTON;
+        if (menu) text = value_string_text(args[0].value);
+        selected = menu ? -1 : args[1].bound ? args[1].value.as.integer : 0;
+        Value options = args[menu ? 1 : 0].value;
+        if (!check_heap(vm, frame, span, heap_count(&vm->heap, options, &count))) {
             return false;
         }
         if (count > sizeof choices / sizeof *choices) {
@@ -8723,7 +8734,7 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
         }
         for (size_t i = 0; i < count && !failure; ++i) {
             Value item;
-            if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, args[0].value, i, &item))) {
+            if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, options, i, &item))) {
                 return false;
             }
             if (value_type(item) != TYPE_STRING || !valid_utf8(value_string_text(item))) {
@@ -8775,8 +8786,10 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
             failure = ui_set_range_style(node, range_style);
         } else if (ui_boolean_kind(kind)) {
             failure = ui_set_checked(node, args[1].bound && args[1].value.as.boolean);
-        } else if (kind == UI_OPTIONBUTTON) {
+        } else if (kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON) {
             failure = ui_set_options(node, choices, count, selected);
+            if (!failure && kind == UI_OPTIONBUTTON && args[3].bound && args[3].value.as.boolean)
+                failure = ui_enable_dropdown(node);
         }
     }
     if (failure) {
@@ -9023,7 +9036,7 @@ static bool native_ui_value(Vm *vm, const Frame *frame, NativeId operation, UiNo
         }
         break;
     }
-    case UI_OPTIONBUTTON:
+    case UI_OPTIONBUTTON: case UI_MENUBUTTON:
         if (set) {
             int64_t selected = -1;
             int64_t previous = ui_selected(node);
@@ -9091,7 +9104,9 @@ static bool native_ui_draw(Vm *vm, const Frame *frame, UiNode *node, const Slot 
         failure = graphics_set_camera(vm->graphics, NULL);
     }
     if (!failure) {
-        failure = ui_draw(node, vm->graphics, vm->ui.focused, vm->ui.hovered, vm->ui.pressed);
+        UiNode *popup = heap_ui_node(&vm->heap, vm->ui.popup);
+        if (!ui_inside_tree(popup, node) || !ui_focusable(popup) || !ui_has_choice_popup(popup)) popup = NULL;
+        failure = ui_draw_with_popup(node, vm->graphics, vm->ui.focused, vm->ui.hovered, vm->ui.pressed, popup, vm->ui.choices);
         const char *restore = graphics_set_camera(vm->graphics, heap_camera(&vm->heap, vm->active_camera));
         failure = failure ? failure : restore;
     }
@@ -9224,6 +9239,7 @@ static void read_ui_input(Vm *vm, UiInputFrame *frame)
     frame->right = ui_key(input, "Right", INPUT_PRESSED);
     frame->up = ui_key(input, "Up", INPUT_PRESSED);
     frame->down = ui_key(input, "Down", INPUT_PRESSED);
+    frame->cancel = ui_key(input, "Escape", INPUT_PRESSED);
     frame->activate = !editing && (ui_key(input, "Return", INPUT_PRESSED) ||
                       ui_key(input, "Keypad Enter", INPUT_PRESSED) || ui_key(input, "Space", INPUT_PRESSED));
     for (size_t i = 0; i < input_gamepad_count(input); ++i) {
@@ -9232,6 +9248,7 @@ static void read_ui_input(Vm *vm, UiInputFrame *frame)
         frame->right |= ui_pad(input, pad, "dpright");
         frame->up |= ui_pad(input, pad, "dpup");
         frame->down |= ui_pad(input, pad, "dpdown");
+        frame->cancel |= ui_pad(input, pad, "east");
         frame->activate |= !editing && ui_pad(input, pad, "south");
     }
 }
@@ -9475,7 +9492,16 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
     case NATIVE_UI_UPDATE: return native_ui_update(vm, frame, node, args, result);
     case NATIVE_UI_ACTIVATE: {
         UiNotices notices = {0};
-        failure = ui_activate(node, &notices);
+        if (ui_has_choice_popup(node) && ui_focusable(node)) {
+            vm->ui.root = ui_handle(ui_root(node));
+            vm->ui.scene = frame->scene ? frame->scene->id : 0;
+            failure = ui_change_focus(&vm->ui, node, resolve_ui_node, &vm->heap, &notices);
+        }
+        if (!failure) failure = ui_trigger(&vm->ui, node, &notices);
+        if (!failure && ui_has_choice_popup(node)) {
+            ui_reveal_focus(node);
+            failure = update_ui_ime(vm);
+        }
         if (!failure) {
             return dispatch_ui_notices(vm, frame, &notices);
         }
@@ -11840,7 +11866,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_ui_create(vm, frame, id, args, result);
     case NATIVE_UI_TOGGLESWITCH: case NATIVE_UI_HSLIDER: case NATIVE_UI_VSLIDER:
     case NATIVE_UI_SCROLLBAR: case NATIVE_UI_HSCROLLBAR: case NATIVE_UI_VSCROLLBAR:
-    case NATIVE_UI_SEPARATOR: case NATIVE_UI_HSEPARATOR: case NATIVE_UI_VSEPARATOR: case NATIVE_UI_SPINBOX:
+    case NATIVE_UI_SEPARATOR: case NATIVE_UI_HSEPARATOR: case NATIVE_UI_VSEPARATOR: case NATIVE_UI_SPINBOX: case NATIVE_UI_MENUBUTTON:
         return native_ui_control(vm, frame, id, args, result);
     case NATIVE_UI_RANGE_STYLE: case NATIVE_UI_TOGGLE: case NATIVE_UI_SET_IMAGE_MODE: {
         UiNode *node;
@@ -12069,7 +12095,9 @@ static unsigned native_temporary_collections(NativeId operation)
     switch (operation) {
     case NATIVE_VALUE_COUNT: case NATIVE_JSON_ENCODE: case NATIVE_ARRAY_CONTAINS: case NATIVE_TEXT_JOIN:
         return 1;
-    case NATIVE_INPUT_BIND:
+    case NATIVE_UI_OPTIONBUTTON:
+        return 1;
+    case NATIVE_INPUT_BIND: case NATIVE_UI_MENUBUTTON:
         return 1u << 1;
     case NATIVE_RESOURCE_PRELOAD:
         return 3; // image and sound paths

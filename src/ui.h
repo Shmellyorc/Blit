@@ -31,7 +31,7 @@ typedef enum {
     UI_STACKPANEL, UI_FLOWPANEL, UI_HFLOW, UI_VFLOW, UI_ASPECTRATIOPANEL,
     UI_SPLITPANEL, UI_HSPLIT, UI_VSPLIT, UI_TABPANEL, UI_FOLDPANEL, UI_CANVASVIEW,
     UI_TOGGLESWITCH, UI_HSLIDER, UI_VSLIDER, UI_SCROLLBAR, UI_HSCROLLBAR, UI_VSCROLLBAR,
-    UI_SEPARATOR, UI_HSEPARATOR, UI_VSEPARATOR, UI_SPINBOX, UI_CONTROL_COUNT,
+    UI_SEPARATOR, UI_HSEPARATOR, UI_VSEPARATOR, UI_SPINBOX, UI_MENUBUTTON, UI_CONTROL_COUNT,
 } UiKind;
 
 typedef enum { UI_START, UI_MIDDLE, UI_END, UI_STRETCH } UiAlign;
@@ -127,7 +127,7 @@ typedef enum { UI_NORMAL, UI_HOVERED, UI_PRESSED, UI_DISABLED, UI_FOCUSED, UI_SK
 typedef enum {
     UI_PART_BACKGROUND, UI_PART_FOCUS, UI_PART_INDICATOR, UI_PART_TRACK, UI_PART_FILL, UI_PART_THUMB,
     UI_PART_ARROW, UI_PART_SELECTION, UI_PART_CARET, UI_PART_COMPOSITION, UI_PART_DIVIDER,
-    UI_PART_TAB, UI_PART_PAGE, UI_PART_FOLD_HEADER, UI_PART_CANVAS, UI_PART_INCREMENT, UI_PART_DECREMENT, UI_PART_COUNT,
+    UI_PART_TAB, UI_PART_PAGE, UI_PART_FOLD_HEADER, UI_PART_CANVAS, UI_PART_INCREMENT, UI_PART_DECREMENT, UI_PART_POPUP, UI_PART_ITEM, UI_PART_COUNT,
 } UiPart;
 typedef enum {
     UI_PART_NORMAL, UI_PART_HOVERED, UI_PART_PRESSED, UI_PART_DISABLED, UI_PART_FOCUSED,
@@ -237,9 +237,20 @@ const char *ui_configure_toggle(UiNode *node, bool enabled, Text group);
 const char *ui_set_checked(UiNode *node, bool checked);
 const char *ui_change_checked(UiNode *node, bool checked, UiNode **cleared);
 bool ui_checked(const UiNode *node);
+bool ui_has_choice_popup(const UiNode *node);
+const char *ui_enable_dropdown(UiNode *node);
 const char *ui_set_options(UiNode *node, const Text *options, size_t count, int64_t selected);
 const char *ui_select(UiNode *node, int64_t selected);
 int64_t ui_selected(const UiNode *node);
+typedef struct {
+    size_t first;
+    size_t active;
+    size_t hovered;
+    size_t pressed;
+} UiChoicePopup;
+
+const char *ui_draw_with_popup(UiNode *root, Graphics *graphics, ObjectHandle focused, ObjectHandle hovered,
+                               ObjectHandle pressed, UiNode *popup, UiChoicePopup choices);
 const char *ui_draw(UiNode *root, Graphics *graphics, ObjectHandle focused, ObjectHandle hovered, ObjectHandle pressed);
 
 #endif

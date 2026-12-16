@@ -14,6 +14,16 @@ static void destroy_headers(UiPageLayout *pages)
     free(pages);
 }
 
+static void clear_choice_labels(UiNode *node)
+{
+    if (node->node_overrides && node->node_overrides->choice_labels) {
+        TextLayout *labels = node->node_overrides->choice_labels;
+        for (size_t i = 0; i < node->choice_count; ++i) text_layout_destroy(&labels[i]);
+        free(labels);
+        node->node_overrides->choice_labels = NULL;
+    }
+}
+
 static bool allocate_overrides(UiNode *node)
 {
     if (!node->node_overrides) node->node_overrides = calloc(1, sizeof *node->node_overrides);
@@ -210,7 +220,7 @@ UiStyle ui_default_style(UiKind kind)
         style.padding = (UiInsets){6, 4, 22, 4};
         style.clip = true;
         break;
-    case UI_OPTIONBUTTON:
+    case UI_OPTIONBUTTON: case UI_MENUBUTTON:
         style.minimum = (Vec2){76, 24};
         style.padding = (UiInsets){8, 4, 22, 4};
         break;
@@ -286,6 +296,7 @@ void ui_destroy(UiNode *node)
         }
         if (node->node_overrides->pages) destroy_headers(node->node_overrides->pages);
     }
+    clear_choice_labels(node);
     ui_destroy_node_overrides(node->node_overrides);
     for (size_t i = 0; i < node->choice_count; ++i) {
         free((char *)node->choices[i].data);
@@ -347,13 +358,13 @@ bool ui_is_text_control(const UiNode *node)
 {
     UiKind kind = node->kind;
     return kind == UI_LABEL || kind == UI_BUTTON || ui_boolean_kind(kind) || kind == UI_TEXTBOX ||
-           kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_SPINBOX;
+           kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON || kind == UI_SPINBOX;
 }
 
 static bool kind_can_focus(UiKind kind)
 {
     return kind == UI_BUTTON || kind == UI_TEXTUREBUTTON || ui_boolean_kind(kind) || ui_slider_kind(kind) || ui_scrollbar_kind(kind) ||
-           kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_CUSTOM ||
+           kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON || kind == UI_CUSTOM ||
            kind == UI_SPINBOX || ui_has_header(kind);
 }
 
@@ -370,7 +381,7 @@ bool ui_event_supported(UiKind kind, UiEvent event)
     case UI_EVENT_SUBMITTED: return kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_SPINBOX;
     case UI_EVENT_CHANGED:
         return ui_boolean_kind(kind) || ui_range_kind(kind) || kind == UI_BUTTON || kind == UI_TEXTUREBUTTON ||
-               kind == UI_OPTIONBUTTON || kind == UI_TEXTBOX || kind == UI_TEXTAREA || ui_has_header(kind);
+               kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON || kind == UI_TEXTBOX || kind == UI_TEXTAREA || ui_has_header(kind);
     default: return false;
     }
 }
@@ -975,10 +986,26 @@ static void free_choices(Text *choices, size_t count)
     free(choices);
 }
 
+bool ui_has_choice_popup(const UiNode *node)
+{
+    return node && node->choice_count && (node->kind == UI_MENUBUTTON ||
+        (node->kind == UI_OPTIONBUTTON && node->node_overrides && node->node_overrides->dropdown));
+}
+
+const char *ui_enable_dropdown(UiNode *node)
+{
+    if (node->kind != UI_OPTIONBUTTON) return "dropdown mode requires an optionbutton";
+    if (!allocate_overrides(node)) return "out of memory configuring optionbutton dropdown";
+    node->node_overrides->dropdown = true;
+    return NULL;
+}
+
 const char *ui_set_options(UiNode *node, const Text *options, size_t count, int64_t selected)
 {
-    if (node->kind != UI_OPTIONBUTTON || !count || count > 256 || selected < 0 || (uint64_t)selected >= count) {
-        return "optionbutton needs 1..256 choices and a valid selection";
+    bool menu = node->kind == UI_MENUBUTTON;
+    if ((!menu && node->kind != UI_OPTIONBUTTON) || !count || count > 256 ||
+        (menu ? selected != -1 : selected < 0 || (uint64_t)selected >= count)) {
+        return menu ? "menubutton needs 1..256 choices" : "optionbutton needs 1..256 choices and a valid selection";
     }
     Text *replacement = calloc(count, sizeof *replacement);
     if (!replacement) {
@@ -992,12 +1019,15 @@ const char *ui_set_options(UiNode *node, const Text *options, size_t count, int6
             failure = "out of memory copying UI choices";
         }
     }
-    if (!failure) {
+    if (!failure && menu && !allocate_overrides(node))
+        failure = "out of memory configuring menu button";
+    if (!failure && !menu) {
         failure = ui_set_text(node, replacement[selected]);
     }
     if (failure) {
         free_choices(replacement, count);
     } else {
+        clear_choice_labels(node);
         free_choices(node->choices, node->choice_count);
         node->choices = replacement;
         node->choice_count = count;
@@ -1006,12 +1036,46 @@ const char *ui_set_options(UiNode *node, const Text *options, size_t count, int6
     return failure;
 }
 
+void ui_set_choice_typography(UiNode *node, const Font *font, TextLayoutOptions options)
+{
+    UiNodeOverrides *overrides = node->node_overrides;
+    TextLayoutOptions previous = overrides->choice_style;
+    if (overrides->choice_font == font && previous.size == options.size && previous.align == options.align &&
+        previous.spacing == options.spacing && previous.line_spacing == options.line_spacing &&
+        previous.direction == options.direction) return;
+    clear_choice_labels(node);
+    overrides->choice_font = font;
+    options.wrap = 0;
+    overrides->choice_style = options;
+}
+
+const char *ui_choice_label(UiNode *node, size_t index, const TextLayout **label)
+{
+    *label = NULL;
+    UiNodeOverrides *overrides = node->node_overrides;
+    if (!overrides || !overrides->choice_font) return NULL;
+    if (!overrides->choice_labels) {
+        overrides->choice_labels = calloc(node->choice_count, sizeof *overrides->choice_labels);
+        if (!overrides->choice_labels) return "out of memory caching popup captions";
+    }
+    TextLayout *caption = &overrides->choice_labels[index];
+    if (!caption->size) {
+        const char *failure = text_layout(overrides->choice_font, node->choices[index], &overrides->choice_style, caption);
+        if (failure) {
+            text_layout_destroy(caption);
+            return failure;
+        }
+    }
+    *label = caption;
+    return NULL;
+}
+
 const char *ui_select(UiNode *node, int64_t selected)
 {
-    if (node->kind != UI_OPTIONBUTTON || selected < 0 || (uint64_t)selected >= node->choice_count) {
+    if ((node->kind != UI_OPTIONBUTTON && node->kind != UI_MENUBUTTON) || selected < 0 || (uint64_t)selected >= node->choice_count) {
         return "selection is outside the optionbutton choices";
     }
-    const char *failure = ui_set_text(node, node->choices[selected]);
+    const char *failure = node->kind == UI_OPTIONBUTTON ? ui_set_text(node, node->choices[selected]) : NULL;
     if (!failure) {
         node->range.value = (double)selected;
     }

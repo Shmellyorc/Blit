@@ -326,3 +326,19 @@ assert(ui.value(night) == true)
 assert(ui.value(day) == false)
 free(root)
 ```
+
+
+### Choose a caption from a dropdown
+
+Set `dropdown = true` to open a list. Use the selected index to read the
+current choice and connect `changed` to respond to user selection.
+
+```blit
+import ui
+
+palette := ui.optionbutton(["Slate", "Fern", "Amber"], selected = 1, dropdown = true)
+assert(ui.text(palette) == "Fern")
+ui.set_value(palette, 2)
+assert(ui.text(palette) == "Amber")
+free(palette)
+```

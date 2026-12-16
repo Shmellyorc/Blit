@@ -231,3 +231,5 @@ ui.spinbox Edit a number in a text field or adjust it with the step buttons.
 ui.range_style Update the axis, direction or scrollbar page size of a range control.
 ui.toggle Enable boolean button values or assign a toggle to a named sibling group.
 ui.set_image_mode Set how an Image fits or repeats within its bounds.
+ui.optionbutton Choose a caption by cycling or set dropdown to true to open a list. Read the selected zero-based index with ui.value.
+ui.menubutton Open a menu and emit the zero-based command index through changed.

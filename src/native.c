@@ -1392,6 +1392,10 @@ static const ParameterInfo ui_toggle_parameters[] = {
 };
 static const ParameterInfo ui_option_parameters[] = {
     GAME_PARAMETER("options", TYPE_ARRAY), GAME_PARAMETER("selected", TYPE_INT), GAME_PARAMETER("name", TYPE_STRING),
+    GAME_PARAMETER("dropdown", TYPE_BOOL),
+};
+static const ParameterInfo ui_menu_parameters[] = {
+    GAME_PARAMETER("text", TYPE_STRING), GAME_PARAMETER("options", TYPE_ARRAY), GAME_PARAMETER("name", TYPE_STRING),
 };
 static const ParameterInfo ui_image_control_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("mode", TYPE_UI_IMAGE_MODE),
@@ -2377,7 +2381,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_TOGGLE] = {TEXT("toggle"), ui_toggle_parameters, 1, 3, TYPE_VOID},
     [NATIVE_UI_TEXTBOX] = {TEXT("textbox"), ui_caption_parameters, 0, 2, TYPE_UI_NODE},
     [NATIVE_UI_TEXTAREA] = {TEXT("textarea"), ui_caption_parameters, 0, 2, TYPE_UI_NODE},
-    [NATIVE_UI_OPTIONBUTTON] = {TEXT("optionbutton"), ui_option_parameters, 1, 3, TYPE_UI_NODE},
+    [NATIVE_UI_MENUBUTTON] = {TEXT("menubutton"), ui_menu_parameters, 2, 3, TYPE_UI_NODE},
+    [NATIVE_UI_OPTIONBUTTON] = {TEXT("optionbutton"), ui_option_parameters, 1, 4, TYPE_UI_NODE},
     [NATIVE_UI_NINEPATCH] = {TEXT("ninepatch"), ui_ninepatch_parameters, 2, 3, TYPE_UI_NODE},
     [NATIVE_UI_CUSTOM] = {TEXT("custom"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
     [NATIVE_UI_ADD] = {TEXT("add"), ui_add_parameters, 2, 2, TYPE_VOID},
@@ -2652,7 +2657,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_UI_PANEL, NATIVE_UI_SKIN_PART, NATIVE_UI_SET_VARIATION},
         {NATIVE_UI_PANEL, NATIVE_UI_STACKPANEL, NATIVE_UI_SET_SPLIT_POSITION},
         {NATIVE_UI_PANEL, NATIVE_UI_TABPANEL, NATIVE_UI_SET_CANVAS},
-        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_SPINBOX},
+        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_MENUBUTTON},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
@@ -2841,6 +2846,7 @@ const NativeEnum *native_enums(size_t *count)
         TEXT("BACKGROUND"), TEXT("FOCUS"), TEXT("INDICATOR"), TEXT("TRACK"), TEXT("FILL"), TEXT("THUMB"),
         TEXT("ARROW"), TEXT("SELECTION"), TEXT("CARET"), TEXT("COMPOSITION"), TEXT("DIVIDER"),
         TEXT("TAB"), TEXT("PAGE"), TEXT("FOLD_HEADER"), TEXT("CANVAS"), TEXT("INCREMENT"), TEXT("DECREMENT"),
+        TEXT("POPUP"), TEXT("ITEM"),
     };
     static const Text ui_part_states[UI_PART_STATE_COUNT] = {
         TEXT("NORMAL"), TEXT("HOVERED"), TEXT("PRESSED"), TEXT("DISABLED"), TEXT("FOCUSED"),
@@ -2861,7 +2867,7 @@ const NativeEnum *native_enums(size_t *count)
         [UI_TOGGLESWITCH] = TEXT("TOGGLESWITCH"), [UI_HSLIDER] = TEXT("HSLIDER"), [UI_VSLIDER] = TEXT("VSLIDER"),
         [UI_SCROLLBAR] = TEXT("SCROLLBAR"), [UI_HSCROLLBAR] = TEXT("HSCROLLBAR"), [UI_VSCROLLBAR] = TEXT("VSCROLLBAR"),
         [UI_SEPARATOR] = TEXT("SEPARATOR"), [UI_HSEPARATOR] = TEXT("HSEPARATOR"), [UI_VSEPARATOR] = TEXT("VSEPARATOR"),
-        [UI_SPINBOX] = TEXT("SPINBOX"),
+        [UI_SPINBOX] = TEXT("SPINBOX"), [UI_MENUBUTTON] = TEXT("MENUBUTTON"),
         [UI_ALL] = TEXT("ALL"), [UI_PANEL] = TEXT("PANEL"), [UI_STACK] = TEXT("STACK"),
         [UI_HBOX] = TEXT("HBOX"), [UI_VBOX] = TEXT("VBOX"), [UI_GRID] = TEXT("GRID"),
         [UI_ANCHOR] = TEXT("ANCHOR"), [UI_CENTER] = TEXT("CENTER"), [UI_PADDING] = TEXT("PADDING"),

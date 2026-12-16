@@ -1641,7 +1641,8 @@ localization replaces the spans.
 | `ui.separator(axis = ui.axis.HORIZONTAL, name = "")`, `ui.hseparator(name = "")`, `ui.vseparator(name = "")` | Create a divider along the chosen axis. |
 | `ui.set_image_mode(node, mode)` | Change the display mode of an Image. |
 | `ui.textbox(text = "", name = "")`, `ui.textarea(text = "", name = "")` | Create single-line or multiline text controls. |
-| `ui.optionbutton(options, selected = 0, name = "")` | Copies 1 to 256 captions and stores the selected zero-based index. |
+| `ui.optionbutton(options, selected = 0, name = "", dropdown = false)` | Copies 1 to 256 captions and stores the selected zero-based index. Set `dropdown = true` to open a choice list on activation. |
+| `ui.menubutton(text, options, name = "")` | Opens a menu of 1 to 256 commands. Each choice emits its zero-based index through `changed` and keeps the button caption. |
 | `ui.custom(children, ...)` | Creates an overlay container for custom controls. Container layout options apply. |
 | `ui.value(node)`, `ui.set_value(node, value)` | Read or replace a toggle, numeric range, text input, option, tab or fold value. |
 | `ui.theme(node, text, surface, hover, pressed, disabled, accent, focus)` | Changes supplied palette colors for a subtree. Descendants inherit those styles and can override them. |
@@ -1692,7 +1693,7 @@ Select `ui.control.ALL` for common defaults or one of `PANEL`, `STACK`,
 `SLIDER`, `PROGRESSBAR`, `TEXTBOX`, `TEXTAREA`, `OPTIONBUTTON`,
 `NINEPATCH`, `CUSTOM`, `TOGGLESWITCH`, `HSLIDER`, `VSLIDER`,
 `SCROLLBAR`, `HSCROLLBAR`, `VSCROLLBAR`, `SEPARATOR`, `HSEPARATOR`,
-`VSEPARATOR`, or `SPINBOX` for individual control kinds.
+`VSEPARATOR`, `SPINBOX`, or `MENUBUTTON` for individual control kinds.
 
 ```blit
 import font
@@ -1726,8 +1727,10 @@ The `ui.part` enum names the independently painted regions. Existing controls
 use `BACKGROUND` and `FOCUS`, checkbox uses `INDICATOR`, slider and progress
 bar use `TRACK` and `FILL`, sliders and scrollbars use `THUMB`, and option
 button uses `ARROW`. Toggle switches use `TRACK` and `THUMB`, separators use
-`DIVIDER`, and SpinBox uses `INCREMENT` and `DECREMENT`. Text entry uses `SELECTION`, `CARET`, and `COMPOSITION` for the
-selection, insertion caret, and composition underline respectively.
+`DIVIDER`, and SpinBox uses `INCREMENT` and `DECREMENT`. Menus and dropdowns
+use `POPUP` for the overlay surface and `ITEM` for rows. Text entry uses
+`SELECTION`, `CARET`, and `COMPOSITION` for the selection, insertion caret,
+and composition underline respectively.
 Component paint takes precedence over legacy background skins and built-in
 geometry. Use a transparent color to omit a component or `nil` to restore
 fallback behavior. Images are retained by the skin. Use a zero-border
@@ -1749,7 +1752,7 @@ copies of collections retain the same theme resource through a separate handle.
 | --- | --- |
 | `ui.update(root, position = vec2(0, 0), size) -> bool` | Lays out the tree, handles the current input batch, updates hover and focus, and emits signals. It returns true if the UI consumed input. Supply the same position and size to update and draw. |
 | `ui.focus(node = nil)`, `ui.focused() -> ui_node` | Focus an enabled, visible control, clear focus with nil, or read a borrow of the currently focused control. Invisible and disabled ancestors exclude their descendants. Focusing a laid-out control scrolls it into view. |
-| `ui.activate(node)` | Activates a visible, enabled button, custom node, checkbox or option button. |
+| `ui.activate(node)` | Activates a visible, enabled control. For menu and dropdown buttons, focuses the button and opens or closes its popup. |
 
 Call `ui.update` once per input poll, ordinarily in `update(delta)` before
 `ui.draw` in `draw()`. Repeated calls in the same input batch skip input
@@ -1771,7 +1774,20 @@ accept native Unicode composition and edit in UTF-8 code points. Shift extends
 selection, and Ctrl or Command with A, C, X or V selects all, copies, cuts or
 pastes. Return submits a textbox. In a textarea Return inserts a newline and
 Ctrl+Return or Command+Return submits. The editor scrolls to keep the caret
-in view. An option button cycles through the validated caption list.
+in view.
+
+By default an OptionButton cycles through its choices. In dropdown mode,
+activation or Down opens the list above or below the button, whichever has
+room. Up and Down move the active row. Enter, Space, the gamepad south button,
+or a press and release in the same row selects it. The mouse wheel scrolls a
+list that exceeds the viewport. Escape, the gamepad east button, or a press
+outside dismisses it. Tab dismisses the list and moves focus. The overlay
+draws above its UI tree and is constrained to the draw target.
+
+MenuButton uses the same navigation. Its `ui.value` is -1 before any
+selection and records the last chosen index afterward. Choosing a command
+again emits the index again. OptionButton emits `changed` when the selected
+index changes.
 
 Connect a node's signal with `node.pressed.connect(callback)`. Buttons,
 texture buttons and custom nodes expose `.pressed`. Focusable controls

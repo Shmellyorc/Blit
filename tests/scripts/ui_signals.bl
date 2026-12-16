@@ -176,4 +176,18 @@ ui.set_text(spin, "40")
 ui.focus(nil)
 assert(ui.value(spin) == 10 and ui.text(spin) == "10.0" and number_received == 10)
 free(spin)
+
+commands := ui.menubutton("Tools", ["Build", "Inspect"])
+command_received := -1
+fn receive_command(index : int)
+    command_received = index
+end
+commands.changed.connect(receive_command)
+assert(ui.value(commands) == -1)
+assert(ui.text(commands) == "Tools")
+ui.activate(commands)
+assert(ui.value(commands) == -1)
+ui.set_value(commands, 1)
+assert(ui.value(commands) == 1 and ui.text(commands) == "Tools" and command_received == 1)
+free(commands)
 print("UI signals and focused lifetimes verified")

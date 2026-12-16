@@ -8,6 +8,8 @@ typedef struct {
     ObjectHandle focused;
     ObjectHandle hovered;
     ObjectHandle pressed;
+    ObjectHandle popup;
+    UiChoicePopup choices;
     uint64_t epoch;
     uint64_t scene;
     int64_t touch;
@@ -32,6 +34,7 @@ typedef struct {
     bool up;
     bool down;
     bool activate;
+    bool cancel;
 } UiInputFrame;
 
 typedef struct {
@@ -75,6 +78,7 @@ double ui_caret_x(const UiNode *node, size_t offset, double *baseline);
 Rect ui_editing_area(UiNode *node, double *caret);
 const char *ui_emit_value(UiNode *node, UiEvent event, UiNotices *notices);
 const char *ui_set_toggle_value(UiNode *node, bool checked, UiNotices *notices);
+const char *ui_trigger(UiInteraction *interaction, UiNode *node, UiNotices *notices);
 const char *ui_activate(UiNode *node, UiNotices *notices);
 const char *ui_apply_edit(UiNode *node, const UiEditInput *input, UiNotices *notices, bool *consumed);
 const char *ui_set_composition(UiNode *node, Text text);

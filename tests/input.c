@@ -151,6 +151,108 @@ static int range_input(void)
     return 0;
 }
 
+static int choice_popup_input(void)
+{
+    FontStore fonts = {0};
+    Font *font;
+    CHECK(!font_default(&fonts, &font));
+    UiNode *nodes[3] = {0};
+    CHECK(!ui_create(UI_PANEL, (Text){0}, (Text){0}, ui_default_style(UI_PANEL), 0, &nodes[0]));
+    CHECK(!ui_create(UI_OPTIONBUTTON, (Text){0}, (Text){0}, ui_default_style(UI_OPTIONBUTTON), 0, &nodes[1]));
+    CHECK(!ui_create(UI_MENUBUTTON, (Text){0}, text_from_cstr("Tools"), ui_default_style(UI_MENUBUTTON), 0, &nodes[2]));
+    Text choices[] = {text_from_cstr("One"), text_from_cstr("Two"), text_from_cstr("Three"), text_from_cstr("Four")};
+    CHECK(!ui_set_options(nodes[1], choices, 4, 0));
+    CHECK(!ui_enable_dropdown(nodes[1]));
+    CHECK(!ui_set_options(nodes[2], choices, 4, -1));
+    for (size_t i = 0; i < 3; ++i) ui_set_handle(nodes[i], (ObjectHandle){(uint32_t)i + 1, 1});
+    ObjectHandle change = {4, 1};
+    ui_set_signal(nodes[1], UI_EVENT_CHANGED, change);
+    ui_set_signal(nodes[2], UI_EVENT_CHANGED, change);
+    CHECK(ui_reserve_children(nodes[0], 2));
+    ui_attach(nodes[0], nodes[1]);
+    ui_attach(nodes[0], nodes[2]);
+    UiStyle style = ui_style(nodes[2]);
+    style.offset.x = 100;
+    CHECK(!ui_set_style(nodes[2], style, 0));
+    CHECK(!ui_layout(nodes[0], font, (Vec2){0, 0}, (Vec2){200, 74}));
+
+    UiInteraction interaction = {0};
+    UiNotices notices = {0};
+    Rect viewport = {0, 0, 200, 74};
+    bool consumed;
+    UiInputFrame frame = {.viewport = viewport, .pointer = {10, 10}, .pointer_present = true,
+                          .pointer_down = true, .pointer_pressed = true};
+    CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(!interaction.popup.generation);
+    frame.pointer_down = frame.pointer_pressed = false;
+    frame.pointer_released = true;
+    CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(object_handle_equal(interaction.popup, ui_handle(nodes[1])) && ui_selected(nodes[1]) == 0);
+    frame = (UiInputFrame){.viewport = viewport, .down = true};
+    CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(interaction.choices.active == 1 && notices.count == 0);
+    frame.down = false;
+    frame.activate = true;
+    CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(!interaction.popup.generation && ui_selected(nodes[1]) == 1 && notices.count == 1);
+    CHECK(ui_notice_items(&notices)[0].argument.as.integer == 1);
+    ui_discard_notices(&notices);
+
+    CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+    frame = (UiInputFrame){.viewport = viewport, .pointer = {150, 10}, .pointer_present = true,
+                          .pointer_down = true, .pointer_pressed = true};
+    CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(!interaction.popup.generation && object_handle_equal(interaction.focused, ui_handle(nodes[1])));
+
+    CHECK(!ui_change_focus(&interaction, nodes[2], page_lookup, nodes, &notices));
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK(!ui_trigger(&interaction, nodes[2], &notices));
+        frame = (UiInputFrame){.viewport = viewport, .pointer = {160, 32}, .wheel = {0, -3},
+                              .pointer_present = true};
+        CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+        size_t selected = interaction.choices.first;
+        CHECK(selected > 0);
+        frame.wheel.y = 0;
+        frame.pointer_down = frame.pointer_pressed = true;
+        CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+        frame.pointer_down = frame.pointer_pressed = false;
+        frame.pointer_released = true;
+        CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+        CHECK(!interaction.popup.generation && ui_selected(nodes[2]) == (int64_t)selected && notices.count == i + 1);
+        CHECK(ui_notice_items(&notices)[i].argument.as.integer == (int64_t)selected);
+        CHECK(text_equal(ui_text(nodes[2]), text_from_cstr("Tools")));
+    }
+    CHECK(!ui_trigger(&interaction, nodes[2], &notices));
+    frame = (UiInputFrame){.viewport = viewport, .cancel = true};
+    CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(!interaction.popup.generation && notices.count == 2);
+    CHECK(!ui_trigger(&interaction, nodes[2], &notices));
+    frame = (UiInputFrame){.viewport = viewport, .next = true};
+    CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(!interaction.popup.generation && object_handle_equal(interaction.focused, ui_handle(nodes[1])));
+
+    style.offset.y = 48;
+    CHECK(!ui_set_style(nodes[2], style, 0));
+    CHECK(!ui_layout(nodes[0], font, (Vec2){0, 0}, (Vec2){200, 74}));
+    CHECK(!ui_change_focus(&interaction, nodes[2], page_lookup, nodes, &notices));
+    CHECK(!ui_trigger(&interaction, nodes[2], &notices));
+    frame = (UiInputFrame){.viewport = viewport, .pointer = {160, 44}, .pointer_present = true,
+                          .pointer_down = true, .pointer_pressed = true};
+    CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(interaction.choices.pressed < 4);
+    frame.pointer = (Vec2){160, 70};
+    frame.pointer_down = frame.pointer_pressed = false;
+    frame.pointer_released = true;
+    CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(interaction.popup.generation && notices.count == 2);
+
+    ui_discard_notices(&notices);
+    for (size_t i = 3; i-- > 0;) ui_destroy(nodes[i]);
+    font_destroy(font);
+    font_store_destroy(&fonts);
+    return 0;
+}
+
 static void poll_input(Input *input)
 {
     input_begin_frame(input);
@@ -434,6 +536,7 @@ int main(void)
     CHECK(!split_drag());
     CHECK(!tab_input());
     CHECK(!range_input());
+    CHECK(!choice_popup_input());
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
     return 0;
 }

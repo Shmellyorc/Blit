@@ -248,7 +248,7 @@ const char *ui_emit_value(UiNode *node, UiEvent event, UiNotices *notices)
             argument = value_bool(ui_checked(node));
         } else if (ui_range_kind(node->kind)) {
             argument = (Value){VALUE_FLOAT, {.decimal = node->range.value}};
-        } else if (node->kind == UI_OPTIONBUTTON) {
+        } else if (node->kind == UI_OPTIONBUTTON || node->kind == UI_MENUBUTTON) {
             argument = value_integer(ui_selected(node));
         } else if (node->kind == UI_TABPANEL) {
             argument = value_integer(ui_tab_index(node));
@@ -426,6 +426,7 @@ const char *ui_change_focus(UiInteraction *interaction, UiNode *node, UiResolve 
     if (ui_editable(previous)) {
         ui_set_composition(previous, (Text){0});
     }
+    interaction->popup = (ObjectHandle){0};
     interaction->focused = handle;
     const char *failure = notice(previous, UI_EVENT_BLURRED, (Value){0}, notices);
     return failure ? failure : notice(node, UI_EVENT_FOCUSED, (Value){0}, notices);
@@ -610,6 +611,74 @@ void ui_reveal_focus(const UiNode *node)
     }
 }
 
+const char *ui_trigger(UiInteraction *interaction, UiNode *node, UiNotices *notices)
+{
+    if (!ui_focusable(node) || !ui_has_choice_popup(node)) return ui_activate(node, notices);
+    if (object_handle_equal(interaction->popup, node->handle)) {
+        interaction->popup = (ObjectHandle){0};
+    } else {
+        interaction->popup = node->handle;
+        size_t active = node->kind == UI_OPTIONBUTTON ? (size_t)ui_selected(node) : 0;
+        interaction->choices = (UiChoicePopup){.first = active, .active = active, .hovered = SIZE_MAX, .pressed = SIZE_MAX};
+    }
+    return NULL;
+}
+
+static const char *choice_input(UiInteraction *interaction, UiNode *node, const UiInputFrame *input,
+                                UiNotices *notices, bool *consumed)
+{
+    *consumed = input->pointer_pressed || input->pointer_down || input->pointer_released ||
+                input->pointer_canceled || input->wheel.x != 0 || input->wheel.y != 0 ||
+                input->up || input->down || input->left || input->right || input->activate || input->cancel;
+    if (input->next || input->previous) {
+        *consumed = false;
+        interaction->popup = (ObjectHandle){0};
+        return NULL;
+    }
+    if (input->cancel || input->pointer_canceled) {
+        interaction->popup = (ObjectHandle){0};
+        return NULL;
+    }
+    UiChoiceGeometry geometry = ui_choice_geometry(node, input->viewport);
+    UiChoicePopup *choices = &interaction->choices;
+    size_t limit = node->choice_count - geometry.count;
+    if (choices->first > limit) choices->first = limit;
+    if (choices->active >= node->choice_count) choices->active = 0;
+    if (input->up || input->down) {
+        choices->active = input->up ? (choices->active + node->choice_count - 1) % node->choice_count :
+                                     (choices->active + 1) % node->choice_count;
+        if (choices->active < choices->first) choices->first = choices->active;
+        if (geometry.count && choices->active >= choices->first + geometry.count)
+            choices->first = choices->active - geometry.count + 1;
+    }
+    bool inside = input->pointer_present && geometry.count && ui_contains_point(geometry.bounds, input->pointer);
+    if (inside && input->wheel.y != 0) {
+        double offset = fmin(3, ceil(fabs(input->wheel.y)));
+        choices->first = (size_t)fmax(0, fmin((double)limit, (double)choices->first + (input->wheel.y > 0 ? -offset : offset)));
+        if (choices->active < choices->first) choices->active = choices->first;
+        if (choices->active >= choices->first + geometry.count) choices->active = choices->first + geometry.count - 1;
+        choices->pressed = SIZE_MAX;
+    }
+    choices->hovered = inside ? choices->first + (size_t)((input->pointer.y - geometry.bounds.y) / geometry.row_height) :
+                                SIZE_MAX;
+    if (choices->hovered >= choices->first + geometry.count) choices->hovered = SIZE_MAX;
+    if (input->pointer_pressed) {
+        choices->pressed = choices->hovered;
+        if (choices->pressed == SIZE_MAX) interaction->popup = (ObjectHandle){0};
+    }
+    size_t chosen = SIZE_MAX;
+    if (input->pointer_released) {
+        if (choices->pressed == choices->hovered) chosen = choices->pressed;
+        choices->pressed = SIZE_MAX;
+    }
+    if (input->activate) chosen = choices->active;
+    if (chosen >= node->choice_count) return NULL;
+    interaction->popup = (ObjectHandle){0};
+    if (node->kind == UI_OPTIONBUTTON && (int64_t)chosen == ui_selected(node)) return NULL;
+    const char *failure = ui_select(node, (int64_t)chosen);
+    return failure ? failure : ui_emit_value(node, UI_EVENT_CHANGED, notices);
+}
+
 static const char *pointer_input(UiInteraction *interaction, UiNode *root, const UiInputFrame *input,
                                  UiResolve resolve, void *context, UiNotices *notices, bool *consumed)
 {
@@ -696,7 +765,7 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
                     if (pressed->children[child]->style.enabled) failure = select_tab(pressed, (int64_t)child, notices);
                 }
             } else {
-                failure = ui_activate(pressed, notices);
+                failure = ui_trigger(interaction, pressed, notices);
             }
             *consumed = true;
         }
@@ -714,12 +783,21 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
     UiNode *focused = resolve(context, interaction->focused);
     if (!object_handle_equal(interaction->root, root->handle)) {
         interaction->root = root->handle;
-        interaction->hovered = interaction->pressed = (ObjectHandle){0};
+        interaction->hovered = interaction->pressed = interaction->popup = (ObjectHandle){0};
     }
     if (!ui_inside_tree(focused, root) || !ui_focusable(focused)) {
         const char *failure = ui_change_focus(interaction, NULL, resolve, context, notices);
         if (failure) {
             return failure;
+        }
+    }
+    if (interaction->popup.generation) {
+        UiNode *popup = resolve(context, interaction->popup);
+        if (ui_inside_tree(popup, root) && ui_focusable(popup) && ui_has_choice_popup(popup)) {
+            const char *failure = choice_input(interaction, popup, &input, notices, consumed);
+            if (failure || !(input.next || input.previous)) return failure;
+        } else {
+            interaction->popup = (ObjectHandle){0};
         }
     }
     const char *failure = pointer_input(interaction, root, &input, resolve, context, notices, consumed);
@@ -729,7 +807,12 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
     focused = resolve(context, interaction->focused);
     bool horizontal = input.left || input.right;
     bool vertical = input.up || input.down;
-    bool options = focused && focused->kind == UI_OPTIONBUTTON;
+    bool dropdown = ui_has_choice_popup(focused);
+    bool options = focused && focused->kind == UI_OPTIONBUTTON && !dropdown;
+    if (dropdown && input.down && !input.next && !input.previous) {
+        *consumed = true;
+        return ui_trigger(interaction, focused, notices);
+    }
     bool multiline = focused && focused->kind == UI_TEXTAREA;
     if (focused && focused->kind == UI_SPINBOX && vertical && !input.next && !input.previous) {
         *consumed = true;
@@ -777,7 +860,7 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
     }
     if (focused && input.activate) {
         *consumed = true;
-        return ui_activate(focused, notices);
+        return ui_trigger(interaction, focused, notices);
     }
     return NULL;
 }

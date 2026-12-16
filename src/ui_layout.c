@@ -301,6 +301,7 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
         }
         text_layout_destroy(&node->glyphs);
         node->glyphs = replacement;
+        if (ui_has_choice_popup(node)) ui_set_choice_typography(node, text_font, options);
         content = (Vec2){replacement.width, replacement.height};
         if (node->composition.length) {
             options.wrap = 0;
@@ -350,6 +351,40 @@ static Rect inset_rect(Rect rect, UiInsets inset)
 Rect ui_content_bounds(const UiNode *node)
 {
     return inset_rect(node->bounds, node->style.padding);
+}
+
+UiPopupPlacement ui_popup_placement(Rect anchor, Rect viewport, Vec2 size, double minimum_height)
+{
+    double right = viewport.x + viewport.width, bottom = viewport.y + viewport.height;
+    double lower = fmax(viewport.y, anchor.y + anchor.height);
+    double upper = fmin(bottom, anchor.y);
+    double below = fmax(0, bottom - lower);
+    double above = fmax(0, upper - viewport.y);
+    bool opens_above = below < size.y && above > below;
+    double height = fmin(size.y, opens_above ? above : below);
+    double y = opens_above ? upper - height : lower;
+    if (height < minimum_height) {
+        height = fmin(size.y, viewport.height);
+        y = viewport.y;
+        opens_above = false;
+    }
+    double width = fmin(viewport.width, size.x);
+    return (UiPopupPlacement){{fmax(viewport.x, fmin(anchor.x, right - width)), y, width, height}, opens_above};
+}
+
+UiChoiceGeometry ui_choice_geometry(const UiNode *node, Rect viewport)
+{
+    double row = fmax(24, node->glyphs.line_height + 8);
+    Vec2 size = {fmax(120, node->bounds.width), row * (double)node->choice_count};
+    UiPopupPlacement placement = ui_popup_placement(node->bounds, viewport, size, row);
+    Rect bounds = placement.bounds;
+    if (bounds.height <= 0) return (UiChoiceGeometry){0};
+    row = fmin(row, bounds.height);
+    size_t count = (size_t)fmin((double)node->choice_count, floor(bounds.height / row));
+    double height = row * (double)count;
+    if (placement.above) bounds.y += bounds.height - height;
+    bounds.height = height;
+    return (UiChoiceGeometry){bounds, count, row};
 }
 
 static Rect range_rect(Rect area, bool horizontal, double start, double length, double cross, double thickness)

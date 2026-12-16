@@ -147,7 +147,7 @@ static const char *draw_background(const UiDraw *draw, const UiNode *node, const
             color = theme->colors[UI_BACKGROUND_COLOR];
         } else if (node->kind == UI_BUTTON || node->kind == UI_TEXTUREBUTTON ||
                    ui_boolean_kind(node->kind) || node->kind == UI_TEXTBOX ||
-                   node->kind == UI_TEXTAREA || node->kind == UI_OPTIONBUTTON || node->kind == UI_SPINBOX) {
+                   node->kind == UI_TEXTAREA || node->kind == UI_OPTIONBUTTON || node->kind == UI_MENUBUTTON || node->kind == UI_SPINBOX) {
             static const UiThemeColor select[UI_SKIN_COUNT] = {
                 [UI_NORMAL] = UI_SURFACE_COLOR, [UI_HOVERED] = UI_HOVER_COLOR, [UI_PRESSED] = UI_PRESSED_COLOR,
                 [UI_DISABLED] = UI_DISABLED_COLOR, [UI_FOCUSED] = UI_SURFACE_COLOR,
@@ -297,7 +297,7 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
             };
             failure = graphics_blit_canvas(draw->graphics, binding->canvas, &options);
         }
-    } else if (node->kind == UI_OPTIONBUTTON) {
+    } else if (node->kind == UI_OPTIONBUTTON || node->kind == UI_MENUBUTTON) {
         double mid = box.y + box.height * 0.5;
         double right = box.x + box.width;
         const UiPartRule *arrow = part_rule(node, UI_PART_ARROW, state, UI_PART_NORMAL);
@@ -478,7 +478,66 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
     return failure;
 }
 
-const char *ui_draw(UiNode *root, Graphics *graphics, ObjectHandle focused, ObjectHandle hovered, ObjectHandle pressed)
+static const char *draw_choice_popup(const UiDraw *draw, UiNode *node, UiChoicePopup choices, Rect viewport, Rect clip)
+{
+    UiChoiceGeometry geometry = ui_choice_geometry(node, viewport);
+    Rect bounds = geometry.bounds;
+    Rect visible = ui_intersection(bounds, clip);
+    if (!drawable(visible)) return NULL;
+    UiTheme theme = default_theme;
+    ui_merge_colors(&theme, &node->themed_colors, node->themed_colors.defined);
+    const UiNode *ancestors[UI_DEPTH_LIMIT];
+    size_t depth = 0;
+    for (const UiNode *item = node; item && depth < UI_DEPTH_LIMIT; item = item->parent)
+        ancestors[depth++] = item;
+    uint32_t tint = UINT32_MAX;
+    while (depth) {
+        const UiNode *item = ancestors[--depth];
+        ui_merge_colors(&theme, &item->theme, item->theme.defined);
+        tint = color_multiply(tint, item->tint);
+    }
+    const char *failure = graphics_set_scissor(draw->graphics, &visible);
+    if (!failure) failure = part_box(draw, node, bounds, UI_PART_POPUP, UI_PART_NORMAL, tint,
+                                     color_multiply(tint, theme.colors[UI_SURFACE_COLOR]));
+    size_t first = choices.first;
+    if (first > node->choice_count - geometry.count) first = node->choice_count - geometry.count;
+    for (size_t i = 0; i < geometry.count && !failure; ++i) {
+        size_t index = first + i;
+        Rect row = {bounds.x, bounds.y + (double)i * geometry.row_height, bounds.width, geometry.row_height};
+        UiPartState selected = node->kind == UI_OPTIONBUTTON && index == (size_t)ui_selected(node) ?
+                               UI_PART_SELECTED : UI_PART_NORMAL;
+        UiPartState state = index == choices.pressed && index == choices.hovered ? UI_PART_PRESSED :
+                            index == choices.hovered ? UI_PART_HOVERED :
+                            index == choices.active ? UI_PART_FOCUSED : selected;
+        UiThemeColor color = state == UI_PART_PRESSED ? UI_PRESSED_COLOR : UI_HOVER_COLOR;
+        const UiPartRule *rule = part_rule(node, UI_PART_ITEM, state, selected);
+        if (rule) {
+            failure = paint_part(draw->graphics, row, rule, tint);
+        } else if (state != UI_PART_NORMAL) {
+            failure = fill(draw->graphics, row, color_multiply(tint, theme.colors[color]));
+        }
+        Rect row_clip = ui_intersection(row, visible);
+        if (!failure && drawable(row_clip)) {
+            const TextLayout *label;
+            failure = ui_choice_label(node, index, &label);
+            if (!failure && label && label->count) {
+                double spare = fmax(0, row.width - 16 - label->width);
+                TextAlign align = node->node_overrides->choice_style.align;
+                double x = row.x + 8 + (align == TEXT_ALIGN_RIGHT ? spare : align == TEXT_ALIGN_CENTER ? spare * 0.5 : 0);
+                failure = graphics_set_scissor(draw->graphics, &row_clip);
+                if (!failure) failure = text_draw_layout(draw->graphics, label,
+                    (Vec2){x, row.y + (row.height - label->height) * 0.5},
+                    color_multiply(tint, theme.colors[UI_TEXT_COLOR]));
+                const char *restored = graphics_set_scissor(draw->graphics, &visible);
+                if (!failure) failure = restored;
+            }
+        }
+    }
+    return failure;
+}
+
+const char *ui_draw_with_popup(UiNode *root, Graphics *graphics, ObjectHandle focused, ObjectHandle hovered,
+                               ObjectHandle pressed, UiNode *popup, UiChoicePopup choices)
 {
     Vec2 size;
     if (!graphics_target_size(graphics, &size)) {
@@ -486,9 +545,16 @@ const char *ui_draw(UiNode *root, Graphics *graphics, ObjectHandle focused, Obje
     }
     Rect previous;
     bool clipped = graphics_scissor(graphics, &previous);
-    Rect clip = clipped ? previous : (Rect){0, 0, size.x, size.y};
+    Rect viewport = {0, 0, size.x, size.y};
+    Rect clip = clipped ? ui_intersection(previous, viewport) : viewport;
     UiDraw draw = {graphics, focused, hovered, pressed};
     const char *failure = ui_participates(root) ? draw_node(&draw, root, (UiTheme){0}, UINT32_MAX, clip, true) : NULL;
+    if (!failure && popup) failure = draw_choice_popup(&draw, popup, choices, viewport, clip);
     const char *restored = graphics_set_scissor(graphics, clipped ? &previous : NULL);
     return failure ? failure : restored;
+}
+
+const char *ui_draw(UiNode *root, Graphics *graphics, ObjectHandle focused, ObjectHandle hovered, ObjectHandle pressed)
+{
+    return ui_draw_with_popup(root, graphics, focused, hovered, pressed, NULL, (UiChoicePopup){0});
 }

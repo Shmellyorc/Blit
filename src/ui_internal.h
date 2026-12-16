@@ -65,10 +65,31 @@ typedef struct UiNodeOverrides {
     UiRangeStyle range_style;
     Text toggle_group;
     UiImageMode image_mode;
+    const Font *choice_font;
+    TextLayoutOptions choice_style;
+    TextLayout *choice_labels;
     bool has_layout;
     bool has_range_style;
     bool toggle_button;
+    bool dropdown;
 } UiNodeOverrides;
+
+typedef struct {
+    Rect bounds;
+    bool above;
+} UiPopupPlacement;
+
+typedef struct {
+    Rect bounds;
+    size_t count;
+    double row_height;
+} UiChoiceGeometry;
+
+UiPopupPlacement ui_popup_placement(Rect anchor, Rect viewport, Vec2 size, double minimum_height);
+
+void ui_set_choice_typography(UiNode *node, const Font *font, TextLayoutOptions options);
+const char *ui_choice_label(UiNode *node, size_t index, const TextLayout **label);
+UiChoiceGeometry ui_choice_geometry(const UiNode *node, Rect viewport);
 
 struct UiNode {
     UiNode *parent;
