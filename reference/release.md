@@ -60,7 +60,12 @@ session with the target driver. Set `SDL_GPU_DRIVER` to `vulkan` on Linux,
 the actual SDL video and GPU drivers. Replay the packaged examples in the same
 session and retain both logs.
 
-The repository's platform workflow configures native build and test lanes for
+Pull requests run a Linux x64 headless check. The separate platform qualification
+workflow runs graphics, SDK staging and standalone package replay on demand. An
+SDL compatibility check can also invoke it with a verified release archive while
+the production dependency remains pinned in source.
+
+The platform workflow configures native build and test lanes for
 Linux x64 and ARM64, Windows x64 and ARM64, and Intel and Apple Silicon Macs.
 Each Linux and Windows lane builds the examples from its extracted SDK and
 runtime archives. It extracts the example archive to a fresh directory,

@@ -17,7 +17,7 @@ and Steven Worley's [A Cellular Texture Basis Function](https://raytracing-bg.ne
 - Blit uses zlib by Jean-loup Gailly and Mark Adler for gzip. [zlib license](licenses/zlib.txt), [zlib project](https://www.zlib.net/)
 - Blit uses libzip by Dieter Baron, Thomas Klausner, and contributors for ZIP. [libzip BSD license](licenses/libzip.txt), [libzip project](https://libzip.org/)
 - Blit uses Monocypher by Loup Vaillant and contributors for authenticated archive encryption. [Monocypher BSD 2-Clause and CC0 terms](licenses/monocypher.txt), [Monocypher project](https://monocypher.org/)
-- Blit uses SDL3 by Sam Lantinga and contributors for graphics and window management. [SDL zlib license](licenses/sdl3.txt), [SDL project](https://libsdl.org/)
+- Blit uses SDL3 by Sam Lantinga and contributors for graphics and window management. The default dependency is the qualified Blit profile of the [blit-sdl3 distribution](https://github.com/Shmellyorc/blit-sdl3). [SDL zlib license](licenses/sdl3.txt), [SDL project](https://libsdl.org/)
 - Blit uses stb_image and stb_image_write by Sean Barrett and contributors for PNG, JPEG and BMP. [stb license](licenses/stb.txt), [stb project](https://github.com/nothings/stb)
 - Blit uses libwebp by Google and contributors for WebP. [libwebp license](licenses/webp.txt), [patent grant](licenses/webp-patents.txt), [WebP project](https://developers.google.com/speed/webp)
 - Blit uses FreeType for glyph rasterization. [FreeType license](licenses/freetype.txt), [FreeType project](https://freetype.org/)

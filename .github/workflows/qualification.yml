@@ -2,8 +2,25 @@ name: Blit platform qualification
 
 on:
   pull_request:
+    paths-ignore:
+      - 'website/**'
+      - 'reference/**'
+      - '**.md'
+  workflow_call:
+    inputs:
+      sdl_release:
+        type: string
+        required: true
+      sdl_profile:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
+      sdl_profile:
+        description: SDL dependency
+        type: choice
+        options: [Blit, Full, Official]
+        default: Blit
       platforms:
         description: Targets to qualify
         type: choice
@@ -19,6 +36,7 @@ permissions:
   contents: read
 
 env:
+  BLIT_QUICK_CHECK: ${{ github.event_name == 'pull_request' }}
   VCPKG_REVISION: d07e37a8b507a250a09696253b41e1a82df0240e
   CTEST_OUTPUT_ON_FAILURE: '1'
 
@@ -33,13 +51,15 @@ jobs:
       - id: select
         shell: bash
         env:
-          PLATFORMS: ${{ inputs.platforms || 'all' }}
+          PLATFORMS: ${{ github.event_name == 'pull_request' && 'linux' || inputs.platforms || 'all' }}
           APPLE_RUNNER: ${{ inputs.apple_silicon_runner || 'macos-26' }}
         run: |
           case "$PLATFORMS" in all|linux|windows|macos) ;; *) exit 2 ;; esac
           case "$APPLE_RUNNER" in macos-15|macos-26) ;; *) exit 2 ;; esac
           native=()
-          if [[ "$PLATFORMS" == all || "$PLATFORMS" == linux ]]; then
+          if [[ "$BLIT_QUICK_CHECK" == true ]]; then
+            native+=('{"target":"linux-x64","runner":"ubuntu-24.04","triplet":"x64-linux"}')
+          elif [[ "$PLATFORMS" == all || "$PLATFORMS" == linux ]]; then
             native+=(
               '{"target":"linux-x64","runner":"ubuntu-24.04","triplet":"x64-linux"}'
               '{"target":"linux-arm64","runner":"ubuntu-24.04-arm","triplet":"arm64-linux"}'
@@ -82,6 +102,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install image test dependency
+        if: env.BLIT_QUICK_CHECK != 'true'
         run: >-
           python -m pip install --only-binary=:all: Pillow==13.0.0
       - name: Install Linux test dependencies
@@ -93,7 +114,9 @@ jobs:
             libxi-dev libxinerama-dev libxrender-dev libxtst-dev libxkbcommon-dev \
             libwayland-dev wayland-protocols libegl-dev libasound2-dev linux-libc-dev \
             mesa-vulkan-drivers xvfb xauth xdotool x11-xkb-utils zenity xclip
-          python -c "from PIL import features; assert features.check_feature('xcb'), 'Pillow requires X11 support for desktop tests'"
+          if [[ "$BLIT_QUICK_CHECK" != true ]]; then
+            python -c "from PIL import features; assert features.check_feature('xcb'), 'Pillow requires X11 support for desktop tests'"
+          fi
       - name: Prepare release dependencies
         run: |
           git init external-vcpkg
@@ -110,10 +133,15 @@ jobs:
         with:
           path: ${{ runner.temp }}/blit-vcpkg
           key: blit-vcpkg-${{ matrix.runner }}-${{ matrix.triplet }}-${{ env.VCPKG_REVISION }}-${{ hashFiles('tools/ci/vcpkg.json') }}
+          restore-keys: blit-vcpkg-${{ matrix.runner }}-${{ matrix.triplet }}-${{ env.VCPKG_REVISION }}-
       - name: Configure release
         env:
           BLIT_TRIPLET: ${{ matrix.triplet }}
           BLIT_ARCH: ${{ matrix.architecture }}
+          BLIT_TARGET: ${{ matrix.target }}
+          SDL_PROFILE: ${{ inputs.sdl_profile || 'Blit' }}
+          SDL_RELEASE: ${{ inputs.sdl_release }}
+          GH_TOKEN: ${{ github.token }}
           VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/blit-vcpkg
           VCPKG_BINARY_SOURCES: clear;default,readwrite
         run: |
@@ -124,9 +152,24 @@ jobs:
           elif [[ "$RUNNER_OS" == macOS ]]; then
             options+=("-DCMAKE_OSX_ARCHITECTURES=$BLIT_ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0)
           else
-            options+=(-G Ninja -DBLIT_DESKTOP_TESTS=ON -DBLIT_ENABLE_MIR=ON)
+            options+=(-G Ninja)
+            if [[ "$BLIT_QUICK_CHECK" != true ]]; then
+              options+=(-DBLIT_DESKTOP_TESTS=ON -DBLIT_ENABLE_MIR=ON)
+            fi
           fi
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBLIT_GPU_TESTS=ON -DBLIT_REQUIRE_INTEROP_TESTS=ON \
+          if [[ "$BLIT_QUICK_CHECK" != true ]]; then
+            options+=(-DBLIT_GPU_TESTS=ON -DBLIT_REQUIRE_INTEROP_TESTS=ON)
+          fi
+          if [[ -n "$SDL_RELEASE" ]]; then
+            case "$BLIT_TARGET" in macos-*) sdk_target=macos-universal ;; *) sdk_target="$BLIT_TARGET" ;; esac
+            python tools/ci/sdl_release.py "$SDL_RELEASE" "$sdk_target" "$SDL_PROFILE" "$RUNNER_TEMP/sdl-release"
+            config=$(find "$RUNNER_TEMP/sdl-release" -name SDL3Config.cmake -print -quit)
+            version=$(cat "$RUNNER_TEMP/sdl-release/version.txt")
+            options+=("-DBLIT_SDL3_CONFIG_DIR=$(dirname "$config")" "-DBLIT_SDL3_VERSION=$version")
+          elif [[ "$SDL_PROFILE" == Official ]]; then
+            options+=(-DCMAKE_DISABLE_FIND_PACKAGE_SDL3=TRUE)
+          fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DBLIT_SDL3_RELEASE_PROFILE=$SDL_PROFILE" \
             "-DCMAKE_TOOLCHAIN_FILE=$PWD/external-vcpkg/scripts/buildsystems/vcpkg.cmake" \
             "-DVCPKG_MANIFEST_DIR=$PWD/tools/ci" "-DVCPKG_TARGET_TRIPLET=$BLIT_TRIPLET" "${options[@]}"
       - name: Save release dependency cache
@@ -144,10 +187,13 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then
             exclude=(-E '^(game_package|xpack)$')
           fi
+          if [[ "$BLIT_QUICK_CHECK" == true ]]; then
+            exclude=(-R '^(frontend|bytecode|cli[.](temporary_collections|dictionary_literal_keys))$')
+          fi
           ctest --test-dir build -C Release -LE 'gpu|desktop|audio-device' --timeout 55 --no-tests=error \
             --output-junit "$PWD/native-test-results.xml" "${exclude[@]}"
       - name: Qualify Linux graphics and desktop
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && env.BLIT_QUICK_CHECK != 'true'
         run: |
           SDL_VIDEODRIVER=offscreen SDL_GPU_DRIVER=vulkan build/blit_graphics_tests --probe-device \
             2>&1 | tee graphics-device.log
@@ -176,11 +222,13 @@ jobs:
           ctest --test-dir build -C Release -L gpu --verbose \
             --timeout 55 --no-tests=error --output-junit "$PWD/graphics-test-results.xml"
       - name: Stage SDK and runtime
+        if: env.BLIT_QUICK_CHECK != 'true'
         env:
           BLIT_TRIPLET: ${{ matrix.triplet }}
           BLIT_TARGET: ${{ matrix.target }}
         run: |
           cmake --install build --config Release --prefix "$PWD/sdk"
+          python tools/ci/check_sdk.py "$PWD/sdk"
           python tools/ci/dependency_notices.py "build/vcpkg_installed/$BLIT_TRIPLET" sdk/DEPENDENCIES.txt
           if [[ "$RUNNER_OS" != macOS ]]; then
             cp sdk/DEPENDENCIES.txt "sdk/share/blit/targets/$BLIT_TARGET/DEPENDENCIES.txt"
@@ -192,7 +240,7 @@ jobs:
           fi
           cmake -E tar czf "blit-$BLIT_TARGET-sdk.tar.gz" --format=gnutar sdk
       - name: Archive the runtime and replay packaged examples
-        if: runner.os != 'macOS'
+        if: runner.os != 'macOS' && env.BLIT_QUICK_CHECK != 'true'
         env:
           BLIT_TARGET: ${{ matrix.target }}
           BLIT_GRAPHICS_AVAILABLE: ${{ steps.graphics.outputs.available }}
@@ -228,6 +276,7 @@ jobs:
           cmake -E sha256sum \
             "$archive-sdk.tar.gz" "$archive-runtime.tar.gz" "$archive-examples.tar.gz" | diff - SHA256SUMS
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: env.BLIT_QUICK_CHECK != 'true'
         with:
           name: blit-${{ matrix.target }}-sdk
           path: |
@@ -239,7 +288,7 @@ jobs:
             desktop-test-results.xml
           if-no-files-found: error
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: runner.os != 'macOS'
+        if: runner.os != 'macOS' && env.BLIT_QUICK_CHECK != 'true'
         with:
           name: blit-${{ matrix.target }}-release
           path: |
@@ -328,6 +377,19 @@ jobs:
         run: |
           tar -xzf "native-sdk/blit-$BLIT_TARGET-device-check.tar.gz" -C native-sdk
           bash tools/ci/check_graphics_device.sh native-sdk/blit_graphics_tests graphics-device.log
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: matrix.architecture == 'arm64'
+        with:
+          name: blit-macos-x64-sdk
+          path: rosetta-sdk
+      - name: Verify Metal rendering under Rosetta
+        if: matrix.architecture == 'arm64'
+        env:
+          SDL_GPU_DRIVER: metal
+        run: |
+          tar -xzf rosetta-sdk/blit-macos-x64-device-check.tar.gz -C rosetta-sdk
+          arch -x86_64 rosetta-sdk/blit_graphics_tests --probe-device
+          arch -x86_64 rosetta-sdk/blit_graphics_tests --visible
       - name: Qualify the installed SDK and universal games
         env:
           BLIT_ARCH: ${{ matrix.architecture }}

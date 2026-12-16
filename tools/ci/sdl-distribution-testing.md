@@ -1,14 +1,29 @@
-# Testing an alternate SDL3 package
+# SDL dependency configurations
 
-Select the pinned blit-sdl3 3.4.22-r1 release with `BLIT_SDL3_RELEASE_PROFILE=Blit` or `Full`. CMake downloads the SDK for the configured target, checks the archive's SHA-256, and links the exact SDL 3.4.22 static library. SDKs are available for Linux and Windows x64 and ARM64, and Universal macOS.
+Blit defaults to the pinned, SHA-256-verified `Blit` SDK profile. CMake
+selects the release archive for Linux or Windows x64 or ARM64, or macOS
+Universal, and links SDL statically. Use a separate build directory for
+each profile.
 
 ```sh
-cmake -S . -B build-sdl-blit -DCMAKE_BUILD_TYPE=Release \
-  -DBLIT_SDL3_RELEASE_PROFILE=Blit -DBLIT_GPU_TESTS=ON
-cmake --build build-sdl-blit --config Release
-ctest --test-dir build-sdl-blit -C Release --output-on-failure
+cmake -S . -B build-blit -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build-full -DCMAKE_BUILD_TYPE=Release -DBLIT_SDL3_RELEASE_PROFILE=Full
+cmake -S . -B build-official -DCMAKE_BUILD_TYPE=Release -DBLIT_SDL3_RELEASE_PROFILE=Official
 ```
 
-To test a local package, supply the exact SDL3 CMake package directory and version in a fresh build directory with `BLIT_SDL3_CONFIG_DIR` and `BLIT_SDL3_VERSION`. The package must include the SDL static library. With both package selectors empty, Blit uses normal package discovery and its pinned upstream source fallback.
+`Official` uses an installed SDL3 3.4 package when available, with a
+checksum-pinned official SDL source archive as the fallback. Add
+`-DCMAKE_DISABLE_FIND_PACKAGE_SDL3=TRUE` to exercise that source build.
+For a specific local package, pass its CMake package directory through
+`BLIT_SDL3_CONFIG_DIR` and its exact version through `BLIT_SDL3_VERSION`.
+The local package must include the static library.
 
-Use separate build directories for comparisons and retain the archive checksum and downstream commit with the results.
+For Windows release builds using vcpkg, select the matching
+`x64-windows-static` or `arm64-windows-static` triplet. The published
+blit-sdl3 libraries use the static release MSVC runtime. The Universal
+library targets macOS 13 and later.
+
+The daily release check qualifies newer immutable blit-sdl3 releases in a
+separate platform workflow. It downloads and verifies the prospective SDK
+for the test run. A pin update requires an explicit source change and release
+qualification.

@@ -1,0 +1,85 @@
+name: Check released SDL compatibility
+
+on:
+  schedule:
+    - cron: '23 11 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Qualified blit-sdl3 tag (empty selects the latest stable release)
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: blit-sdl-release-check
+  cancel-in-progress: false
+
+jobs:
+  select:
+    runs-on: ubuntu-slim
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      run: ${{ steps.release.outputs.tag != '' && (github.event_name == 'workflow_dispatch' || steps.previous.outputs.cache-hit != 'true') }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Select a published SDL release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+          EVENT: ${{ github.event_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint=releases/latest
+          if [[ -n "$REQUESTED_TAG" ]]; then
+            [[ "$REQUESTED_TAG" =~ ^blit-sdl3-v3\.[0-9]+\.[0-9]+-r[0-9]+$ ]]
+            endpoint="releases/tags/$REQUESTED_TAG"
+          fi
+          release=$(gh api "repos/Shmellyorc/blit-sdl3/$endpoint")
+          jq -e '.immutable and (.draft or .prerelease | not)' <<< "$release" >/dev/null
+          tag=$(jq -r .tag_name <<< "$release")
+          [[ "$tag" =~ ^blit-sdl3-v3\.[0-9]+\.[0-9]+-r[0-9]+$ ]]
+          jq -e 'any(.assets[]; .name == "release-qualification.json")' <<< "$release" >/dev/null
+          if [[ "$EVENT" == schedule ]]; then
+            pin=$(sed -n 's/^set(blit_sdl3_release_tag "\(.*\)")$/\1/p' tools/BlitSDL3Release.cmake)
+            [[ "$pin" =~ ^blit-sdl3-v3\.[0-9]+\.[0-9]+-r[0-9]+$ ]]
+            newest=$(printf '%s\n' "$pin" "$tag" | sort -V | tail -1)
+            if [[ "$pin" == "$newest" ]]; then
+              exit 0
+            fi
+          fi
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+      - id: previous
+        if: steps.release.outputs.tag != '' && github.event_name == 'schedule'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: sdl-release-tested
+          key: sdl-compatibility-${{ steps.release.outputs.tag }}
+          lookup-only: true
+
+  qualify:
+    if: needs.select.outputs.run == 'true'
+    needs: select
+    uses: ./.github/workflows/qualification.yml
+    with:
+      sdl_release: ${{ needs.select.outputs.tag }}
+      sdl_profile: Blit
+
+  record:
+    if: always() && needs.select.outputs.run == 'true' && (needs.qualify.result == 'success' || needs.qualify.result == 'failure')
+    needs: [select, qualify]
+    runs-on: ubuntu-slim
+    steps:
+      - name: Record compatibility result
+        env:
+          TAG: ${{ needs.select.outputs.tag }}
+          RESULT: ${{ needs.qualify.result }}
+        run: printf '%s %s\n' "$TAG" "$RESULT" | tee sdl-release-tested >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: sdl-release-tested
+          key: sdl-compatibility-${{ needs.select.outputs.tag }}
