@@ -558,6 +558,10 @@ elseif(CASE STREQUAL "enum_defaults")
 elseif(CASE STREQUAL "enum_conversion")
     set(entry "${ROOT}/tests/modules/enum_conversion.bl")
     set(expected "enum conversion verified\n")
+elseif(CASE STREQUAL "enum_dictionary_keys")
+    set(entry "${ROOT}/tests/modules/enum_dictionary_keys.bl")
+    set(args --debug-memory)
+    set(expected "enum dictionary keys verified\n")
 elseif(CASE STREQUAL "copy")
     set(entry "${ROOT}/tests/scripts/copy.bl")
     set(expected "copy verified\n")
@@ -686,6 +690,27 @@ stale()]=])
     elseif(CASE STREQUAL "dict_duplicate")
         set(src "x := { value := 1, value := 2 }")
         set(error_fragment "duplicate dictionary field 'value'")
+    elseif(CASE STREQUAL "enum_dict_duplicate")
+        set(src [=[ore := enum { Original = 10 Alias = 10 }
+textures := { ore.Original := 1, ore.Alias := 2 }]=])
+        set(error_fragment "error[BL2002]: duplicate dictionary key 'ore.Alias'")
+    elseif(CASE STREQUAL "enum_dict_key_type")
+        set(src [=[ore := enum { Copper = 12 }
+rock := enum { Copper = 12 }
+textures : dict[ore, int] = { rock.Copper := 12 }]=])
+        set(error_fragment "error[BL2001]: expected ore, got rock")
+    elseif(CASE STREQUAL "enum_dict_value_type")
+        set(src [=[ore := enum { Copper }
+textures : dict[ore, rect] = { ore.Copper := "not a rectangle" }]=])
+        set(error_fragment "error[BL2001]: expected rect, got string")
+    elseif(CASE STREQUAL "enum_dict_member")
+        set(src [=[ore := enum { Copper }
+textures := { ore.Gold := 12 }]=])
+        set(error_fragment "case.bl:2:19: error[BL2002]: unknown enum member 'Gold'")
+    elseif(CASE STREQUAL "enum_dict_non_enum")
+        set(src [=[ore := { Copper := 12 }
+textures := { ore.Copper := 12 }]=])
+        set(error_fragment "error[BL2001]: dictionary literal key must name an enum member")
     elseif(CASE STREQUAL "dict_key")
         set(src [=[fn configure()
     settings : dict[string, number] = {}

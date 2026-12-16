@@ -28,6 +28,7 @@ enum {
     VERSION_3_NATIVE_COUNT = 739,
     VERSION_3_OPCODE_COUNT = 48,
     VERSION_3_BUILTIN_TYPE_COUNT = 100,
+    VERSION_4_INITIAL_OPCODE_COUNT = 50,
     TABLE_LIMIT = 1048576,
     MODULE_LIMIT = 16384,
     TEXT_LIMIT = 16 * 1024 * 1024,
@@ -978,10 +979,11 @@ static bool image_body(ImageCodec *codec)
     uint32_t flags = u32(codec, program->debug_info ? IMAGE_DEBUG : 0);
     bool version_3 = version == VERSION_3_IMAGE_VERSION;
     uint32_t expected_natives = version_3 ? VERSION_3_NATIVE_COUNT : NATIVE_COUNT;
-    uint32_t expected_opcodes = version_3 ? VERSION_3_OPCODE_COUNT : OP_COUNT;
+    bool valid_opcodes = version_3 ? opcode_count == VERSION_3_OPCODE_COUNT :
+        opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_COUNT;
     uint32_t expected_types = version_3 ? VERSION_3_BUILTIN_TYPE_COUNT : TYPE_BUILTIN_COUNT;
     if ((!version_3 && version != IMAGE_VERSION) ||
-        native_count != expected_natives || opcode_count != expected_opcodes ||
+        native_count != expected_natives || !valid_opcodes ||
         type_count != expected_types || flags > IMAGE_DEBUG) {
         return fail(codec, "compiled image version or VM instruction set does not match this player");
     }

@@ -922,6 +922,39 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, incomplete_type, 1, "api.st", True))
     assert [item["label"] for item in choices] == ["state"], choices
 
+    enum_keys = ('import "/lib/Rules.bl" as api\n'
+                 'levels : dict[api.state, int] = {\n'
+                 '    api.state.READY := 1\n'
+                 '}\n'
+                 'assert(levels[api.state.READY] == 1)\nfree(levels)\n')
+    assert replace(enum_keys, version + 121) == []
+    ready = choose(source_uri, enum_keys, 2, "READY")
+    hover = client.query("textDocument/hover", ready)
+    assert hover["contents"]["value"] == "READY : state", hover
+    definition = client.query("textDocument/definition", ready)
+    assert definition["uri"] == rules_uri and definition["range"]["start"]["line"] == 0, definition
+    edits = client.query("textDocument/rename", dict(ready, newName="QUEUED"))["changes"]
+    assert set(edits) == {source_uri, rules_uri}, edits
+    assert [edit["range"]["start"]["line"] for edit in edits[source_uri]] == [2, 4], edits
+    assert all(edit["newText"] == "QUEUED" for file_edits in edits.values() for edit in file_edits), edits
+    client.query("textDocument/rename", dict(ready, newName="DONE"), error=-32602)
+
+    for shift, (prefix, expected) in enumerate((("RE", ["READY"]), ("", ["READY", "DONE"])), start=122):
+        partial = enum_keys.replace("READY :=", prefix + " :=")
+        assert replace(partial, version + shift)
+        choices = client.query("textDocument/completion", choose(source_uri, partial, 2, "api.state." + prefix, True))
+        assert {item["label"] for item in choices} == set(expected), choices
+
+    invalid_key = enum_keys.replace("api.state.READY :=", "api.state.MISSING :=")
+    [diagnostic] = replace(invalid_key, version + 124)
+    assert diagnostic["code"] == "BL2002" and "unknown enum member 'MISSING'" in diagnostic["message"], diagnostic
+    assert diagnostic["range"]["start"] == position(invalid_key, 2, "MISSING"), diagnostic
+
+    incomplete_key = enum_keys.replace("api.state.READY := 1", "api.state.")
+    assert replace(incomplete_key, version + 125)
+    choices = client.query("textDocument/completion", choose(source_uri, incomplete_key, 2, "api.state.", True))
+    assert {"READY", "DONE"} <= {item["label"] for item in choices}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

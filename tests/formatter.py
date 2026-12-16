@@ -80,6 +80,10 @@ with tempfile.TemporaryDirectory() as folder:
     formatted_enum_calls = b'record := dict { type : ores.ore_type }\nore := convert(to = ores.ore_type, value = "Dirt")\n'
     assert format_run("-", data=enum_calls).stdout == formatted_enum_calls
     assert format_run("-", data=formatted_enum_calls).stdout == formatted_enum_calls
+    enum_keys = b'map:dict[ores .ore_type,int]={\nores . ore_type . Copper:=10,\n}\n'
+    formatted_enum_keys = b'map : dict[ores.ore_type, int] = {\n    ores.ore_type.Copper := 10,\n}\n'
+    assert format_run("-", data=enum_keys).stdout == formatted_enum_keys
+    assert format_run("-", data=formatted_enum_keys).stdout == formatted_enum_keys
     factory = b"fn model .create(x:number)->model\nreturn model{x=x}\nend\n"
     assert format_run("-", data=factory).stdout == b"fn model.create(x : number) -> model\n    return model { x = x }\nend\n"
     assert b"needs formatting" in format_run("--check", original, status=1).stderr

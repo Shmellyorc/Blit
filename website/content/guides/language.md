@@ -212,6 +212,23 @@ free(scores)
 
 ### Mix fields and keys
 
+An ordinary dictionary can combine identifier fields with enum keys.
+Here the two enum members both have value 7. Each has its own key because
+the members belong to different enums.
+
+```blit
+terrain := enum { Dirt = 7 }
+ore := enum { Copper = 7 }
+labels := {
+    title := "Materials"
+    terrain.Dirt := "Soft"
+    ore.Copper := "Metal"
+}
+assert(labels.title == "Materials")
+assert(labels[terrain.Dirt] == "Soft" and labels[ore.Copper] == "Metal")
+free(labels)
+```
+
 ## Types and numbers / Named dictionaries
 
 ### Set a default per instance

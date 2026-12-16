@@ -2003,7 +2003,7 @@ Core functions are available without an import.
 | `print(values...) -> void` | Writes positional values separated by spaces, followed by a newline. Accepts zero or more values. |
 | `assert(condition : bool, message : string) -> void` | Raises a runtime error when the condition is false. The message is optional and defaults to `"assertion failed"`. |
 | `count(value) -> number` | Returns the number of collection entries or string code points. |
-| `get(collection, index, fallback)` | Looks up a collection entry or one string code point. Managed entries are borrowed. An optional fallback is returned for an absent dictionary key or a nonnegative exact integer index beyond an array or string's end. A present `nil` entry returns `nil`. |
+| `get(collection, index, fallback)` | Looks up a collection entry or one string code point. Pass a typed enum value to look up an enum key. Managed entries are borrowed. An optional fallback is returned for an absent dictionary key or a nonnegative exact integer index beyond an array or string's end. A present `nil` entry returns `nil`. |
 | `set(collection, index, value) -> void` | Sets an array element or a dictionary entry. An owned allocation replaced by the write is freed. |
 | `add(collection : array, value, adopt : bool, index = i) -> void` | Appends by default. The optional index must be named and allows insertion from zero through the current length. Adoption defaults to true. |
 | `add(collection : dict, key, value) -> void` | Sets the entry using the same rules as `set` and indexed or dot assignment. |
@@ -2035,6 +2035,10 @@ numbers, undeclared numbers and other input types are errors. An invalid
 constant is diagnosed during compilation. A failed conversion of a runtime
 value raises an error that `try` and `catch` can handle.
 [Enum examples](language.md#enums)
+
+Use `get(textures, ore_type.Copper)` or `textures[ore_type.Copper]` to read
+an [enum-keyed dictionary](language.md#dictionaries). Both use the enum
+member's identity, including its declaring enum.
 
 Printing a collection shows its entries, including typed and packed arrays
 and named dictionaries. The same representation is available in string

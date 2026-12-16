@@ -1,0 +1,94 @@
+import "./enum_dictionary_ores" as ores
+import "./enum_conversion_other" as other
+import "./enum_defaults_data" as jobs
+import window
+
+ore_type := enum { Copper = 12 }
+lookup := dict {
+    regions : dict[ores.ore_type, rect] = { ores.ore_type.Copper := rect(0, 0, 12, 12) }
+}
+
+fn check_lookup()
+    textures : dict[ores.ore_type, rect] = {
+        ores.ore_type.Gold := rect(24, 0, 12, 12), ores.ore_type.Copper := rect(12, 0, 12, 12)
+    }
+    region := { type : ores.ore_type = ores.ore_type.Copper }
+    copy_of_lookup : lookup
+    keys := textures.keys()
+    defer free(textures)
+    defer free(region)
+    defer free(copy_of_lookup)
+    defer free(keys)
+    assert(keys[0] == ores.ore_type.Gold and keys[1] == ores.ore_type.Copper)
+    assert(ores.ore_textures[region.type] == textures[ores.ore_type.CopperAlias])
+    assert(textures[convert("Gold", ores.ore_type)] == rect(24, 0, 12, 12))
+    assert(textures[ores.ore_type.Dirt] == nil)
+    assert(copy_of_lookup.regions[region.type] == rect(0, 0, 12, 12))
+end
+
+fn check_mixed()
+    Copper := 12
+    values := {
+        Copper := "string key"
+        ore_type.Copper := "local enum"
+        ores.ore_type.Copper := "imported enum"
+        jobs.stage.MINING := "first stage"
+        other.stage.MINING := "second stage"
+        window.scale.FIT := "native enum"
+    }
+    defer free(values)
+    assert(count(values) == 6 and values["Copper"] == "string key" and values[Copper] == nil)
+    assert(values[ore_type.Copper] == "local enum" and values[ores.ore_type.CopperAlias] == "imported enum")
+    assert(values[jobs.stage.MINING] == "first stage" and values[other.stage.MINING] == "second stage")
+    assert(values[window.scale.FIT] == "native enum")
+    updated : any = 13
+    try
+        values[ore_type.Copper] = updated
+        assert(false, "changing the inferred enum-keyed field type should fail")
+    catch message
+        assert(message == "value does not satisfy the collection element or field type")
+    end
+end
+
+fn check_ownership()
+    order : array[int]
+    fn track(value : int) -> array[int]
+        add(order, value)
+        return [value]
+    end
+    values : dict[ores.ore_type, array[int]] = {
+        ores.ore_type.Gold := track(1)
+        ores.ore_type.Copper := track(2)
+    }
+    assert(order[0] == 1 and order[1] == 2)
+    free(order)
+    borrowed := values[ores.ore_type.Gold]
+    detached := remove(values, ores.ore_type.Gold)
+    assert(borrowed == detached and values[ores.ore_type.Copper][0] == 2)
+    free(values)
+    assert(detached[0] == 1)
+    free(detached)
+end
+
+fn check_rejected_value(input : any)
+    existing : array[int] = [7]
+    failed := false
+    try
+        values : dict[ores.ore_type, array[int]] = {
+            ores.ore_type.Gold := existing
+            ores.ore_type.Copper := input
+        }
+        free(values)
+    catch message
+        failed = true
+    end
+    assert(failed and existing[0] == 7)
+    free(existing)
+end
+
+check_lookup()
+check_mixed()
+check_ownership()
+check_rejected_value("text")
+free(ores.ore_textures)
+print("enum dictionary keys verified")

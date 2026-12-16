@@ -371,6 +371,22 @@ static Node *typed_default(Parser *parser, Type type)
     return result;
 }
 
+static Node *member_access(Parser *parser, Node *object, bool reverse_call)
+{
+    if (!reverse_call && !expect(parser, TOK_NAME)) {
+        return NULL;
+    }
+    Token name = parser->previous;
+    Node *result = node(parser, AST_MEMBER, (Span){object->span.start, name.span.end});
+    if (!result || !expression_height(parser, result, object)) {
+        return NULL;
+    }
+    result->as.member.object = object;
+    result->as.member.name = spelling(parser, name);
+    result->as.member.name_span = name.span;
+    return result;
+}
+
 static Node *dictionary_literal(Parser *parser, Token start, NodeKind kind)
 {
     Node *result = node(parser, kind, start.span);
@@ -391,10 +407,29 @@ static Node *dictionary_literal(Parser *parser, Token start, NodeKind kind)
         }
         field->name = spelling(parser, name);
         field->span = name.span;
+        if (!signal && kind == AST_DICT && match(parser, TOK_DOT)) {
+            Node *key = node(parser, AST_NAME, name.span);
+            if (!key) {
+                return NULL;
+            }
+            key->as.text = field->name;
+            do {
+                key = member_access(parser, key, false);
+                if (!key) {
+                    return NULL;
+                }
+            } while (match(parser, TOK_DOT));
+            if (!expression_height(parser, result, key)) {
+                return NULL;
+            }
+            field->key = key;
+            field->name = key->as.member.name;
+            field->span = key->span;
+        }
         if (signal) {
             field->type = TYPE_SIGNAL;
             field->value = signal_value(parser, field_start, name);
-        } else if (match(parser, TOK_COLON)) {
+        } else if (!field->key && match(parser, TOK_COLON)) {
             field->type = parse_type(parser, false);
             if (field->type == TYPE_INFER) {
                 return NULL;
@@ -631,18 +666,7 @@ static Node *expression_body(Parser *parser, unsigned precedence)
         }
         if (match(parser, TOK_DOT)) {
             bool reverse_call = parser->next.kind == TOK_LPAREN && match(parser, TOK_REVERSE);
-            if (!reverse_call && !expect(parser, TOK_NAME)) {
-                return NULL;
-            }
-            Token name = parser->previous;
-            Node *result = node(parser, AST_MEMBER, (Span){left->span.start, name.span.end});
-            if (!result || !expression_height(parser, result, left)) {
-                return NULL;
-            }
-            result->as.member.object = left;
-            result->as.member.name = spelling(parser, name);
-            result->as.member.name_span = name.span;
-            left = result;
+            left = member_access(parser, left, reverse_call);
             continue;
         }
         if (match(parser, TOK_LBRACKET)) {

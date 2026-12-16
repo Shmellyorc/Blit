@@ -164,8 +164,10 @@ with sync_playwright() as pw:
         page.goto(origin + DOC + enum_chapter)
         assert page.get_by_text("Development documentation for the unreleased SDK.", exact=False).is_visible()
         assert page.get_by_text('convert("Copper", ore_type)', exact=False).first.is_visible()
+        assert page.get_by_text("ore_type.Copper := rect", exact=False).first.is_visible()
         page.goto(origin + f"/docs/{SDK_VERSION}/" + enum_chapter)
         assert page.get_by_text('convert("Copper", ore_type)', exact=False).count() == 0
+        assert page.get_by_text("ore_type.Copper := rect", exact=False).count() == 0
         page.goto(origin + DOC)
     for term, want in [
         ("math.clamp", LIB + "math/#clamp"),

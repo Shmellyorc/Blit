@@ -1539,8 +1539,12 @@ static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Typ
     Type element = types_element(&c->program->types, type);
     Type key = types_key(&c->program->types, type);
     uint32_t start = c->next_reg;
+    bool keyed = false;
     for (const Field *field = node->as.fields; field; field = field->next) {
-        reg(c, field->span);
+        if (reg(c, field->span) == NO_INDEX) {
+            return expression_type(TYPE_INFER);
+        }
+        keyed |= field->key != NULL;
     }
     uint32_t count = c->next_reg - start;
     DictSite site = {.type = type, .count = count};
@@ -1554,16 +1558,51 @@ static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Typ
             return expression_type(TYPE_INFER);
         }
     }
+    Value *keys = NULL;
+    if (keyed) {
+        if (SIZE_MAX / count < sizeof *keys) {
+            error(c, node->span, "BL0001", "too many dictionary keys");
+            return expression_type(TYPE_INFER);
+        }
+        keys = allocate(c, node->span, (size_t)count * sizeof *keys);
+        if (!keys) {
+            return expression_type(TYPE_INFER);
+        }
+        // Keep all key operands after the existing contiguous value operands.
+        for (const Field *field = node->as.fields; field; field = field->next) {
+            if (reg(c, field->span) == NO_INDEX) {
+                return expression_type(TYPE_INFER);
+            }
+        }
+    }
     uint32_t slot = 0;
     for (const Field *field = node->as.fields; field; field = field->next, ++slot) {
-        if (!static_compatible(key, TYPE_STRING)) {
+        if (!field->key && !static_compatible(key, TYPE_STRING)) {
             error(c, field->span, "BL2001", "dictionary literal fields require string keys");
             return expression_type(TYPE_INFER);
         }
+        if (keys) {
+            uint32_t key_register = start + count + slot;
+            Expr entry = field->key ? compile_expression(c, field->key, key_register) :
+                emit_constant(c, field->span, key_register, value_string(field->name));
+            if (c->diag->code) {
+                return expression_type(TYPE_INFER);
+            }
+            if (field->key && (!entry.constant || entry.value.kind != VALUE_ENUM)) {
+                error(c, field->span, "BL2001", "dictionary literal key must name an enum member");
+                return expression_type(TYPE_INFER);
+            }
+            if (!require_type(c, field->span, key, entry)) {
+                return expression_type(TYPE_INFER);
+            }
+            keys[slot] = entry.value;
+        }
         for (uint32_t i = 0; i < slot; ++i) {
-            if (text_equal(site.fields[i].name, field->name)) {
-                error(c, field->span, "BL2002", "duplicate dictionary field '%.*s'",
-                      (int)field->name.length, field->name.data);
+            if (keys ? value_equal(keys[i], keys[slot]) : text_equal(site.fields[i].name, field->name)) {
+                const Source *source = &c->fn->module->source;
+                error(c, field->span, "BL2002", field->key ? "duplicate dictionary key '%.*s'" :
+                      "duplicate dictionary field '%.*s'", (int)(field->span.end - field->span.start),
+                      source->data + field->span.start);
                 return expression_type(TYPE_INFER);
             }
         }
@@ -1582,7 +1621,7 @@ static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Typ
         error(c, node->span, "BL0001", "cannot allocate dictionary metadata");
         return expression_type(TYPE_INFER);
     }
-    instruction(c, node->span, OP_DICT, result, start, index);
+    instruction(c, node->span, keyed ? OP_DICT_KEYS : OP_DICT, result, start, index);
     c->next_reg = start;
     return expression_type(type);
 }

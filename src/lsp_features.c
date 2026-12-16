@@ -312,6 +312,13 @@ static void complete_enum_type_methods(Completion *list, const Program *program)
     }
 }
 
+static bool followed_by_declaration(const Source *source, size_t offset)
+{
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag, .cursor = offset};
+    return lexer_next(&lexer).kind == TOK_DECLARE;
+}
+
 static void complete_members(Completion *list, const Program *program, const Module *module)
 {
     const SemanticReference *access = member_receiver(program, list->source, list->prefix.start);
@@ -360,7 +367,9 @@ static void complete_members(Completion *list, const Program *program, const Mod
                 for (size_t field = 0; field < entry->count; ++field) {
                     complete(list, entry->names[field], 20, types_name(&program->types, entry->type));
                 }
-                complete_enum_type_methods(list, program);
+                if (!followed_by_declaration(list->source, list->prefix.end)) {
+                    complete_enum_type_methods(list, program);
+                }
                 return;
             }
         }
@@ -379,7 +388,9 @@ static void complete_members(Completion *list, const Program *program, const Mod
         for (size_t i = 0; i < count; ++i) {
             complete(list, members[i].name, 20, types_name(&program->types, symbol->type));
         }
-        complete_enum_type_methods(list, program);
+        if (!followed_by_declaration(list->source, list->prefix.end)) {
+            complete_enum_type_methods(list, program);
+        }
         return;
     }
     if (symbol && symbol->record && (!ref || ref->kind == SEMANTIC_TYPE)) {
@@ -1112,8 +1123,13 @@ static bool repair_member(LanguageServer *server, const Source *source, size_t o
     if (member_receiver(program, source, prefix.start)) {
         return true;
     }
-    /* A call is valid syntax even when the member appears alone on a line. */
-    Text suffix = text_from_cstr(prefix.start == prefix.end ? "_()" : "()");
+    bool missing_name = prefix.start == prefix.end;
+    bool dictionary_key = followed_by_declaration(source, prefix.end);
+    if (dictionary_key && !missing_name) {
+        return false;
+    }
+    // A standalone member can be repaired as a call. A dictionary key only needs its name.
+    Text suffix = text_from_cstr(dictionary_key ? "_" : missing_name ? "_()" : "()");
     if (source->length > SIZE_MAX - suffix.length) {
         return false;
     }

@@ -74,6 +74,10 @@ static bool valid_instruction(const Function *fn, BytecodeLimits limits, size_t 
     case OP_DICT:
         return ins.a < n && ins.b <= n && ins.c < fn->dictionaries.count &&
             fn->dictionaries.data[ins.c].count <= n - ins.b;
+    case OP_DICT_KEYS:
+        return ins.a < n && ins.b <= n && ins.c < fn->dictionaries.count &&
+            !types_shape(limits.types, fn->dictionaries.data[ins.c].type) &&
+            fn->dictionaries.data[ins.c].count <= (n - ins.b) / 2;
     case OP_NEW_ARRAY:
         return ins.a < n && ins.b < n && ins.c >= TYPE_BYTE && ins.c <= TYPE_FLOAT;
     case OP_BOOL: return ins.a < n;
@@ -154,9 +158,12 @@ static bool initialized_reads(const Function *fn, BytecodeLimits limits, Instruc
         return bit(bits, ins.b) && bit(bits, ins.c);
     case OP_SET_INDEX: return bit(bits, ins.a) && bit(bits, ins.b) && bit(bits, ins.c);
     case OP_RECORD_SET: return bit(bits, ins.a) && bit(bits, ins.c);
-    case OP_INTERPOLATE: case OP_ARRAY: case OP_DICT: {
+    case OP_INTERPOLATE: case OP_ARRAY: case OP_DICT: case OP_DICT_KEYS: {
         uint32_t count = ins.op == OP_ARRAY ? fn->arrays.data[ins.c].count :
-            ins.op == OP_DICT ? fn->dictionaries.data[ins.c].count : ins.c;
+            ins.op == OP_INTERPOLATE ? ins.c : fn->dictionaries.data[ins.c].count;
+        if (ins.op == OP_DICT_KEYS) {
+            count *= 2;
+        }
         for (uint32_t i = 0; i < count; ++i) {
             if (!bit(bits, ins.b + i)) {
                 return false;
@@ -218,7 +225,8 @@ static void mark_write(const Function *fn, Instruction ins, uint64_t *bits)
     switch ((Opcode)ins.op) {
     case OP_CONST: case OP_MOVE: case OP_FUNCTION: case OP_NATIVE: case OP_GET_GLOBAL:
     case OP_BIND: case OP_UNARY: case OP_BINARY: case OP_BINARY_INT: case OP_CALL: case OP_AWAIT_CALL:
-    case OP_INTERPOLATE: case OP_INDEX: case OP_METHOD: case OP_ENUM_METHOD: case OP_ARRAY: case OP_NEW_ARRAY: case OP_DICT:
+    case OP_INTERPOLATE: case OP_INDEX: case OP_METHOD: case OP_ENUM_METHOD: case OP_ARRAY: case OP_NEW_ARRAY:
+    case OP_DICT: case OP_DICT_KEYS:
     case OP_RECORD_GET: case OP_CLOSURE: case OP_GET_CAPTURE: case OP_SELF: case OP_SIGNAL:
         set_bit(bits, ins.a);
         break;

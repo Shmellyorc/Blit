@@ -258,7 +258,33 @@ free(scores)
 free(player)
 ```
 
-Dictionary literals use identifiers for their field names. Fields may be separated by commas or whitespace. Dot access uses a string key and bracket access evaluates the key expression. Keys can be strings, numbers, enum values, booleans or nil. Use a typed dictionary to constrain keys and values. Reading a missing key returns nil. Assignment adds a missing key, and removal returns the detached entry or nil.
+Dictionary literals accept bare identifiers as string keys and qualified
+enum members as enum keys. Separate entries with commas or whitespace.
+Both typed and untyped literals accept enum keys. Use a typed dictionary
+to constrain its key and value types.
+
+```blit
+ore_type := enum { Dirt = 43 Copper = 2 Gold = -8 }
+ore_textures : dict[ore_type, rect] = {
+    ore_type.Dirt := rect(0, 0, 12, 12)
+    ore_type.Copper := rect(12, 0, 12, 12)
+    ore_type.Gold := rect(24, 0, 12, 12)
+}
+selected := convert("Copper", ore_type)
+region := ore_textures[selected]
+assert(region == rect(12, 0, 12, 12))
+free(ore_textures)
+```
+
+Dot access looks up a string key. Brackets evaluate the key expression,
+so use them to read enum keys and to assign keys computed at runtime.
+Keys can be strings, numbers, enum values, booleans or nil. Reading a
+missing key returns nil. Assignment adds a missing key, and removal
+returns the detached entry or nil.
+
+Literal keys must be unique. Two members of the same enum with the same
+numeric value count as one key. Members of different enums are distinct
+keys, even if their names and numbers coincide.
 
 Ordinary literal fields retain their declared or inferred value types. A field added later to an ordinary dictionary accepts values of any type. A field explicitly declared as `any` can change type. Dictionary entries use the same allocation ownership rules as array elements. Dictionary loops use insertion order. Two bindings receive the key and value.
 
@@ -282,7 +308,7 @@ free(first)
 free(second)
 ```
 
-Declare named dictionaries at module scope. Each declaration defines a distinct type with fixed fields and field types. Construction evaluates supplied field expressions in their written order and evaluates omitted defaults in declaration order in the defining module. Every invocation independently evaluates its defaults. The resulting dictionary owns eligible allocations stored in its fields. A typed array can constrain its entries to one named dictionary type.
+Declare named dictionaries at module scope. Each declaration defines a distinct type with fixed identifier fields and field types. Construction evaluates supplied field expressions in their written order and evaluates omitted defaults in declaration order in the defining module. Every invocation independently evaluates its defaults. The resulting dictionary owns eligible allocations stored in its fields. A typed array can constrain its entries to one named dictionary type.
 
 Reading an unknown field raises an error. Use `get(record, key, fallback)` to
 supply a value for an absent field.
@@ -327,6 +353,10 @@ order. Duplicate numeric values remain represented in both arrays. `values()`
 contains typed enum members. Use `enum_type.contains(value)` to check a member
 name, exact numeric value, or member of that enum. Standard library enum types
 provide the same methods.
+
+Use a qualified enum member such as `ore_type.Copper` as a
+[dictionary literal key](#dictionaries). The dictionary retains the member's
+enum type and numeric value.
 
 Pass the enum type to [`convert()`](library.md#core) when a member name or
 numeric value comes from data. The resulting value has that enum's type.
@@ -532,8 +562,8 @@ from another file.
 export ore_type := enum { Dirt = 43 Copper = 2 Gold = -8 }
 ```
 
-Save `survey.bl` beside it. The type can be used in a declaration or
-passed directly to `convert()`.
+Save `survey.bl` beside it. Use the type in annotations and
+`convert()`, then use its members as dictionary keys.
 
 ```blit survey.bl
 import "./ores" as ores
@@ -541,6 +571,13 @@ import "./ores" as ores
 fallback : ores.ore_type
 selected := convert("Copper", ores.ore_type)
 assert(fallback == ores.ore_type.Dirt and selected == ores.ore_type.Copper)
+
+prices : dict[ores.ore_type, int] = {
+    ores.ore_type.Dirt := 1
+    ores.ore_type.Copper := 4
+}
+assert(prices[fallback] == 1 and prices[selected] == 4)
+free(prices)
 ```
 
 ### Import paths and aliases

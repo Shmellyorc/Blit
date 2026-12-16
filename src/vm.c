@@ -12608,9 +12608,10 @@ static bool execute_dictionary(Vm *vm, const Frame *frame, Instruction ins)
     }
     for (uint32_t i = 0; i < metadata.count; ++i) {
         Value value = read_value(vm, frame, ins.b + i);
-        Value field_key = value_string(metadata.fields[i].name);
-        if (!check_heap(vm, frame, span, heap_dict_set(&vm->heap, dictionary, field_key,
-                                                      value, metadata.fields[i].type))) {
+        Value field_key = ins.op == OP_DICT_KEYS ? read_value(vm, frame, ins.b + metadata.count + i) :
+            value_string(metadata.fields[i].name);
+        if (!check_heap(vm, frame, span, heap_dict_insert(&vm->heap, dictionary, field_key,
+                                                         value, metadata.fields[i].type, true))) {
             heap_free(&vm->heap, dictionary);
             return false;
         }
@@ -12890,7 +12891,7 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
                 return false;
             }
             break;
-        case OP_DICT:
+        case OP_DICT: case OP_DICT_KEYS:
             if (!execute_dictionary(vm, frame, ins)) {
                 return false;
             }
