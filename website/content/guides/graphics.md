@@ -579,7 +579,7 @@ free(saved)
 
 ### Slice a two-frame sheet
 
-The temporary sheet holds two 16-pixel cells. Replace it with a loaded sprite sheet when you have artwork.
+The sheet holds two 16-pixel cells. Pass the frame array directly to `animation.add()`. Blit releases the temporary array after the clip has read it.
 
 ```blit
 import image
@@ -588,16 +588,14 @@ import animation
 sheet := image.create(32, 16, #1488ff)
 hero := animation.create(sheet, 16, 16)
 free(sheet)
-cells := [0, 1]
-animation.add(hero, "walk", cells, fps = 4)
-free(cells)
+animation.add(hero, "walk", [0, 1], fps = 4)
 print(animation.has_clip(hero, "walk"))
 free(hero)
 ```
 
 ### Step to the next frame
 
-At four frames per second, a quarter second advances from frame 0 to frame 1.
+The first duration sets the time spent on frame 0. Stepping a quarter second moves to frame 1 and emits its `step` event.
 
 ```blit
 import image
@@ -606,20 +604,21 @@ import animation
 sheet := image.create(32, 16, #1488ff)
 hero := animation.create(sheet, 16, 16)
 free(sheet)
-cells := [0, 1]
-animation.add(hero, "walk", cells, fps = 4)
-free(cells)
+animation.add(hero, "walk", [0, 1], durations = [0.25, 0.5], events = [nil, "step"])
+fn on_frame(tag : string, frame : int)
+    print(tag, frame)
+end
 actor := animation.instance(hero, automatic = false)
+animation.event(actor).connect(on_frame)
 animation.play(actor, "walk")
 animation.update(actor, 0.25)
-print(animation.frame(actor))
 free(actor)
 free(hero)
 ```
 
 ### Pause one actor
 
-Two actors can share the walk clip. Pausing the first leaves the second playing.
+Two actors can share the walk clip. The clip keeps its own frame data, so free the named `cells` array when you finish using it. Pausing the first actor leaves the second playing.
 
 ```blit
 import image

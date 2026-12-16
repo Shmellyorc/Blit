@@ -11829,6 +11829,25 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
     return !blocked || check_heap(vm, frame, active_span(frame), HEAP_MUTATION_GUARDED);
 }
 
+static unsigned native_temporary_collections(NativeId operation)
+{
+    // Only parameters whose collections and managed children cannot escape the call.
+    switch (operation) {
+    case NATIVE_VALUE_COUNT: case NATIVE_JSON_ENCODE:
+        return 1;
+    case NATIVE_INPUT_BIND:
+        return 1u << 1;
+    case NATIVE_ANIMATION_ADD:
+        return (1u << 2) | (1u << 4) | (1u << 6); // frames, durations, events
+    case NATIVE_TILEMAP_ANIMATE:
+        return (1u << 2) | (1u << 3); // frames, durations
+    case NATIVE_PARTICLES_CURVE:
+        return (1u << 1) | (1u << 2) | (1u << 3); // positions, colors, sizes
+    default:
+        return 0;
+    }
+}
+
 static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
                            CallSite site, uint32_t destination, const Value *captured, bool awaited,
                            const Value *receiver)
@@ -11839,7 +11858,12 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
     }
     Value result = {.kind = VALUE_VOID};
     if (native_id == NATIVE_PRINT) {
-        if (!native_print(vm, caller, site, captured)) {
+        bool ok = native_print(vm, caller, site, captured);
+        for (uint32_t i = 0; i < site.count; ++i) {
+            Value value = captured ? captured[i] : read_value(vm, caller, site.arguments[i].reg);
+            heap_release_temporary_collection(&vm->heap, caller->id, value);
+        }
+        if (!ok) {
             return false;
         }
     } else {
@@ -11868,7 +11892,11 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
             ok = instantiate ? tilemap_instantiate(vm, *caller, args, destination) :
                 execute_fixed_native(vm, caller, (NativeId)native_id, args, &result, awaited, receiver);
         }
-        for (uint32_t i = 0; i < count; ++i) {
+        unsigned temporaries = native_temporary_collections((NativeId)native_id);
+        for (uint32_t i = 0; i < count; ++i, temporaries >>= 1) {
+            if (temporaries & 1) {
+                heap_release_temporary_collection(&vm->heap, caller->id, args[i].value);
+            }
             value_release(args[i].value);
         }
         if (args != local) {

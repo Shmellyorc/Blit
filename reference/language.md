@@ -237,9 +237,16 @@ used for comparisons can affect that order. During comparison, the array and
 its owned values are protected from mutation. If comparison fails, the array
 keeps its original order.
 
-Arrays require explicit `free`. Inserting an unowned array normally transfers ownership to the receiving array. Existing owners and cycle prevention can make an entry borrow instead. Pass `adopt = false` or a third positional `false` to `add` to insert an explicit borrow. An array can have one collection owner. Freeing or clearing a collection destroys its owned children and releases its borrowed entries.
+Named owning arrays require explicit `free`. Inserting an unowned array normally transfers ownership to the receiving array. Existing owners and cycle prevention can make an entry borrow instead. Pass `adopt = false` or a third positional `false` to `add` to insert an explicit borrow. An array can have one collection owner. Freeing or clearing a collection destroys its owned children and releases its borrowed entries.
 
 Removing an owned entry returns responsibility for the detached array. Removing a borrow leaves the original owner responsible. Access by index, aliases made from another binding, and ordinary function parameters yield borrows. A function can return responsibility for an array it allocated or detached. An owning binding releases its previous array on reassignment. A replacement that depends on an array it would destroy raises an error. Uncaught errors release abandoned frame-local roots. Remaining root allocations produce source-located warnings at shutdown. Stale references and attempts to free borrowed references raise errors.
+
+Some built-in functions accept temporary arrays or dictionaries, such as
+`count([1, 2, 3])` and `animation.add(hero, "walk", [0, 1])`. Blit releases
+these caller-owned temporaries after the call reads their contents. The
+library reference identifies the supported parameters. For these calls,
+a collection held by an owning binding or borrowed from another owner
+keeps its original lifetime.
 
 ### Dictionaries
 

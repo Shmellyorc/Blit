@@ -13,6 +13,7 @@ SCRIPTS = (
     "numeric", "math", "strings", "arrays", "dictionaries", "packed_records", "value_display", "switch",
     "defaults", "closures", "errors", "defer", "coroutines", "signals", "camera", "game_values",
     "signal_lifetime", "native_integer", "native_motion", "grid", "checked_binary", "save_compact", "spatial",
+    "temporary_collections",
 )
 SCENES = ("shared", "signal_receiver", "signal_registrar")
 
@@ -53,6 +54,7 @@ def main(blit):
         assert "enum defaults verified\n" in reference.stdout, reference
         assert "enum conversion verified\n" in reference.stdout, reference
         assert "enum dictionary keys verified\n" in reference.stdout, reference
+        assert "temporary collection lifetimes verified\n" in reference.stdout, reference
         assert reference.stdout.endswith("shared backend semantics verified\n"), reference
         for backend, player in zip(("MIR", "generated C"), packages[1:]):
             result = run(player, "--blit-virtual-time", cwd=root)

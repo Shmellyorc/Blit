@@ -732,7 +732,7 @@ leaves the action held if another binding still meets the threshold.
 
 | Function | Behavior |
 | --- | --- |
-| `input.bind(action, bindings, context = "gameplay", player = 0, threshold = 0.5, deadzone = 0.2)` | Set one through 32 bindings. Threshold is above zero and at most one. Deadzone is at least zero and below one. |
+| `input.bind(action, bindings, context = "gameplay", player = 0, threshold = 0.5, deadzone = 0.2)` | Set one through 32 bindings and store their control names. Accepts a temporary `bindings` array. Threshold is above zero and at most one. Deadzone is at least zero and below one. |
 | `input.rebind(action, slot, binding, context = "gameplay", player = 0)` | Replace a zero-based binding slot of an existing action. Use the current binding count as the slot to append another binding. The threshold and deadzone stay with the action. |
 | `input.unbind(action, context = "gameplay", player = 0)` | Remove the action's bindings. An unbound action reads as idle. |
 | `input.bindings(action, context = "gameplay", player = 0)` | Returns an owned array of the current binding strings, or an empty array. |
@@ -803,7 +803,7 @@ handle when finished with it. Existing instances retain their data.
 | Function | Behavior |
 | --- | --- |
 | `animation.create(sheet, width, height) -> animation` | Creates a definition with the given cell dimensions. Omit both dimensions to define frames with rectangles alone. |
-| `animation.add(definition, clip, frames, fps = 12, durations, loop = true, events)` | Adds a named clip with 1 through 4,096 frames. A frame can be a sheet cell index or an integral source rectangle. Durations in seconds override FPS. Optional event strings or nil attach one entry per frame. Blit copies the arrays. |
+| `animation.add(definition, clip, frames, fps = 12, durations, loop = true, events)` | Adds a named clip with 1 through 4,096 frames. A frame can be a sheet cell index or an integral source rectangle. Durations in seconds override FPS. Optional event strings or nil attach one entry per frame. All three array parameters accept temporaries. |
 | `animation.instance(definition, automatic = true, unscaled = false) -> animator` | Creates an owned playback instance. Automatic instances advance on the runtime clock. |
 | `animation.has_clip(source, clip)`, `animation.clips(source) -> array[string]` | Check an exact clip name or get an owned snapshot of clip names in insertion order. Either an animation definition or a playback instance can supply the clips. |
 | `animation.current_clip(instance)`, `animation.progress(instance)` | Return the selected clip name and normalized playback position, respectively. Each returns nil when the instance has no selected clip. |
@@ -814,6 +814,11 @@ handle when finished with it. Existing instances retain their data.
 | `animation.frame(instance)`, `animation.cell(instance)`, `animation.is_playing(instance)`, `animation.is_paused(instance)` | Read the clip frame index, sheet cell index, or playback state. The cell index is nil for a rectangular frame. |
 | `animation.update(instance, seconds)` | Advance a manual instance. |
 | `animation.event(instance)`, `animation.finished(instance)` | Return borrowed signals. An event listener receives `tag` and zero-based `frame`. A completion listener takes no arguments. Bind a signal to a variable to await its next emission. |
+
+The clip stores its own frame locations and durations and retains each event
+string. Pass arrays directly, as in `animation.add(hero, "walk", [0, 1], fps = 4)`.
+Blit releases temporary arrays when the call finishes. You can reuse, edit or
+free named arrays after the call without changing the clip.
 
 An irregular frame rectangle uses sheet pixel coordinates and must fit
 inside the image. Draw the current frame with `draw.blit(instance, position)`.
@@ -886,7 +891,7 @@ the earliest created layer until you change the order.
 | `tilemap.tile_to_world(map, tile, center = false)`, `tilemap.world_to_tile(map, world)` | Convert between local world pixels and logical cell coordinates. |
 | `tilemap.pick(map, screen, position = vec2(0, 0), camera, layer)` | Picks a cell from a logical screen position, accounting for the draw position and optional layer offset. An omitted camera uses the current draw camera. Pass `nil` for screen space. A camera uses the current target size. |
 | `tilemap.draw(map, position = vec2(0, 0), layer = -1, background = false)`, `tilemap.drawn(map)` | Draw layers to the active window or canvas with culling and the current camera. Layer `-1` draws every visible layer. Pass `background = true` to draw the imported level background first. `drawn` counts the tile and image-layer sprites submitted by the most recent successful draw. |
-| `tilemap.animate(map, tile, frames, durations)`, `tilemap.advance(map, seconds)` | Copies parallel arrays of frame tile IDs and positive durations in seconds. Animation repeats on the game clock. Manual maps start at time zero and advance explicitly. Automatic maps use scaled time unless `unscaled` is enabled. |
+| `tilemap.animate(map, tile, frames, durations)`, `tilemap.advance(map, seconds)` | Copies parallel arrays of frame tile IDs and positive durations in seconds. Both arrays may be temporaries. Animation repeats on the game clock. Manual maps start at time zero and advance explicitly. Automatic maps use scaled time unless `unscaled` is enabled. |
 | `tilemap.set_collision(map, tile, bounds = rect(0, 0, 1, 1))` | Defines a rectangle or polygon of `vec2` points in normalized logical cell coordinates. Pass `nil` to clear it. |
 | `tilemap.solid(map, x, y, layer = -1)`, `tilemap.hit(map, world, layer = -1)` | Query whether a cell has a collision shape or whether a local world point intersects one. Point queries apply the cell transform and layer offset. Layer visibility and animation frames leave collision unchanged. |
 | `tilemap.raycast(map, start, finish, layer = 0)` | Finds the first occupied cell in the selected layer, including corner and boundary contacts. Uses map-world coordinates with the layer offset. Returns an owned dictionary with `cell`, `tile`, `layer`, `position` and segment `fraction`, or `nil`. |
@@ -1398,7 +1403,7 @@ and emitters. Deep copies of owners containing an emitter are unsupported.
 | --- | --- |
 | `particles.style(emitter, primitive : particles.primitive, size, color, blend : blit.blend_mode)` | Sets supplied options only. Primitives are `RECT` and `CIRCLE`. Size gives primitive dimensions in pixels, or scale multipliers for sprites. Circle dimensions must match. Defaults are a 1-by-1 white rectangle and alpha blending. |
 | `particles.sprites(emitter, sources, clip = "")` | Sets up to 256 randomly selected visual choices. Supply full images, image slices, or animation definitions. Each animated particle samples its clip using its own age. An empty clip name selects each definition's first clip. Pass an empty source array to return to primitives. |
-| `particles.curve(emitter, sizes, colors, positions)` | Copies optional parallel arrays of up to 64 stops. Sizes multiply the style size, colors multiply the style tint and stops interpolate linearly. Omit positions for evenly spaced stops, otherwise provide increasing values from zero to one. With one stop, use position zero. Call with only the emitter to clear the curve. |
+| `particles.curve(emitter, sizes, colors, positions)` | Copies optional parallel arrays of up to 64 stops. All three arrays may be temporaries. Sizes multiply the style size, colors multiply the style tint and stops interpolate linearly. Omit positions for evenly spaced stops, otherwise provide increasing values from zero to one. With one stop, use position zero. Call with only the emitter to clear the curve. |
 | `particles.collision(emitter, bounds = nil, mode : particles.collision_mode, restitution = 1)` | Optionally contains particles inside a rectangle. With a rectangle the default mode is `BOUNCE`. Use `KILL` to remove a particle that exits, including a trajectory that crosses and returns within one update. Bounds for local emitters are relative to the emitter. Pass nil bounds or use `OFF` to disable collisions. Restitution is in 0..1. |
 | `particles.trail(emitter, samples, interval = 1 / 60.0, width = 1)` | Reserves a ring of 2 to 32 history positions per particle, drawn with increasing opacity toward the particle. Interval is in seconds and width in pixels. Pass zero samples to disable it. Each emitter supports at most 8,388,608 reserved trail positions. |
 | `particles.draw(emitter)`, `particles.drawn(emitter)` | Draw on the current window or canvas through the current camera and clip. The previous target blend is restored afterward. Query how many particles the most recent successful draw submitted. |
@@ -2000,9 +2005,9 @@ Core functions are available without an import.
 
 | Function | Behavior |
 | --- | --- |
-| `print(values...) -> void` | Writes positional values separated by spaces, followed by a newline. Accepts zero or more values. |
+| `print(values...) -> void` | Writes positional values separated by spaces, followed by a newline. Accepts zero or more values, including temporary collections. |
 | `assert(condition : bool, message : string) -> void` | Raises a runtime error when the condition is false. The message is optional and defaults to `"assertion failed"`. |
-| `count(value) -> number` | Returns the number of collection entries or string code points. |
+| `count(value) -> number` | Returns the number of collection entries or string code points. Accepts temporary collections. |
 | `get(collection, index, fallback)` | Looks up a collection entry or one string code point. Pass a typed enum value to look up an enum key. Managed entries are borrowed. An optional fallback is returned for an absent dictionary key or a nonnegative exact integer index beyond an array or string's end. A present `nil` entry returns `nil`. |
 | `set(collection, index, value) -> void` | Sets an array element or a dictionary entry. An owned allocation replaced by the write is freed. |
 | `add(collection : array, value, adopt : bool, index = i) -> void` | Appends by default. The optional index must be named and allows insertion from zero through the current length. Adoption defaults to true. |
@@ -2381,7 +2386,7 @@ Unknown format versions and schemas are errors.
 
 `parse(text)` accepts UTF-8 JSON text and returns the corresponding Blit value. `null` becomes nil, arrays become `array[any]`, and objects become `dict[string, any]`. Call `free` on the owner of a decoded collection. Booleans, signed 64-bit integers, finite binary64 decimal values, UTF-8 strings and paired Unicode escapes are supported. Duplicate names, unpaired surrogates and trailing data are errors. A parse error reports a zero-based byte position. [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259)
 
-`encode(value)` emits compact JSON with object names in insertion order. Dictionary keys must be strings. Named dictionaries encode as ordinary JSON objects. A repeated reference to the same collection encodes its contents at each occurrence. Cycles, functions and native resources raise an error. Both operations limit documents to 64 MiB, 128 levels of collections, 1,048,576 values and 4,096 members in one object.
+`encode(value)` emits compact JSON with object names in insertion order. It accepts a temporary array or dictionary. Dictionary keys must be strings. Named dictionaries encode as ordinary JSON objects. A repeated reference to the same collection encodes its contents at each occurrence. Cycles, functions and native resources raise an error. Both operations limit documents to 64 MiB, 128 levels of collections, 1,048,576 values and 4,096 members in one object.
 
 ## Compression
 

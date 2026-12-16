@@ -194,6 +194,14 @@ print(board[0][1])
 free(board)
 ```
 
+### Count entries in a temporary array
+
+`count()` reads the array length and releases the temporary before returning. An array assigned to a variable keeps its owner and can be used again after `count()`.
+
+```blit
+print(count([4, 8, 12]))
+```
+
 ### Create and fill arrays
 
 ## Types and numbers / Dictionaries
