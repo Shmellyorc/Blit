@@ -192,6 +192,30 @@ assert(selected and ui.focused() == file)
 free(bar)
 ```
 
+### Choose a local folder
+
+Register a `.submitted` callback to receive the folder path. In folder mode,
+activating the dialog with no selected row accepts the folder currently shown.
+
+```blit
+import path
+import ui
+
+picker := ui.filedialog(directories = true)
+root := ui.panel(picker)
+destination := ""
+
+fn store_folder(location : string)
+    destination = location
+end
+
+picker.submitted.connect(store_folder)
+ui.open_popup(picker)
+ui.activate(picker)
+assert(destination == path.resolve("."))
+free(root)
+```
+
 ## Layered scenes
 
 ### Give a scene its own file

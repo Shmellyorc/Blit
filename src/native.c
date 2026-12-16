@@ -1431,6 +1431,13 @@ static const ParameterInfo ui_menuitem_parameters[] = {
     GAME_PARAMETER("text", TYPE_STRING), GAME_PARAMETER("submenu", TYPE_UI_NODE),
     GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("enabled", TYPE_BOOL),
 };
+static const ParameterInfo ui_filedialog_parameters[] = {
+    GAME_PARAMETER("location", TYPE_STRING), GAME_PARAMETER("directories", TYPE_BOOL), GAME_PARAMETER("extension", TYPE_STRING),
+    GAME_PARAMETER("title", TYPE_STRING), GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("name", TYPE_STRING),
+};
+static const ParameterInfo ui_set_file_dialog_location_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("location", TYPE_STRING),
+};
 static const ParameterInfo ui_popup_node_parameters[] = {GAME_PARAMETER("node", TYPE_UI_NODE)};
 static const ParameterInfo ui_item_template_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("factory", TYPE_ANY), GAME_PARAMETER("caption", TYPE_STRING),
@@ -2449,6 +2456,9 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_POPUPMENU] = {TEXT("popupmenu"), ui_popupmenu_parameters, 0, 3, TYPE_UI_NODE},
     [NATIVE_UI_MENUBAR] = {TEXT("menubar"), ui_container_parameters, 0, 5, TYPE_UI_NODE},
     [NATIVE_UI_MENUITEM] = {TEXT("menuitem"), ui_menuitem_parameters, 1, 4, TYPE_UI_NODE},
+    [NATIVE_UI_FILEDIALOG] = {TEXT("filedialog"), ui_filedialog_parameters, 0, 6, TYPE_UI_NODE},
+    [NATIVE_UI_FILE_DIALOG_LOCATION] = {TEXT("file_dialog_location"), ui_popup_node_parameters, 1, 1, TYPE_STRING},
+    [NATIVE_UI_SET_FILE_DIALOG_LOCATION] = {TEXT("set_file_dialog_location"), ui_set_file_dialog_location_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_INVALIDATE_ITEM] = {TEXT("invalidate_item"), ui_item_expanded_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_SET_ITEM_TEMPLATE] = {TEXT("set_item_template"), ui_item_template_parameters, 2, 4, TYPE_VOID},
     [NATIVE_UI_TREE_DROP_TARGET] = {TEXT("tree_drop_target"), ui_tree_drop_target_parameters, 2, 2, TYPE_ANY},
@@ -2736,7 +2746,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_UI_PANEL, NATIVE_UI_SKIN_PART, NATIVE_UI_SET_VARIATION},
         {NATIVE_UI_PANEL, NATIVE_UI_STACKPANEL, NATIVE_UI_SET_SPLIT_POSITION},
         {NATIVE_UI_PANEL, NATIVE_UI_TABPANEL, NATIVE_UI_SET_CANVAS},
-        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_MENUITEM},
+        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_SET_FILE_DIALOG_LOCATION},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
@@ -2950,6 +2960,7 @@ const NativeEnum *native_enums(size_t *count)
         [UI_COLORPICKER] = TEXT("COLORPICKER"), [UI_COLORPICKERBUTTON] = TEXT("COLORPICKERBUTTON"), [UI_GRIDVIEW] = TEXT("GRIDVIEW"), [UI_TREEVIEW] = TEXT("TREEVIEW"),
         [UI_POPUP] = TEXT("POPUP"), [UI_DIALOG] = TEXT("DIALOG"), [UI_WINDOW] = TEXT("UIWINDOW"),
         [UI_POPUPMENU] = TEXT("POPUPMENU"), [UI_MENUBAR] = TEXT("MENUBAR"), [UI_MENUITEM] = TEXT("MENUITEM"),
+        [UI_FILEDIALOG] = TEXT("FILEDIALOG"),
         [UI_ALL] = TEXT("ALL"), [UI_PANEL] = TEXT("PANEL"), [UI_STACK] = TEXT("STACK"),
         [UI_HBOX] = TEXT("HBOX"), [UI_VBOX] = TEXT("VBOX"), [UI_GRID] = TEXT("GRID"),
         [UI_ANCHOR] = TEXT("ANCHOR"), [UI_CENTER] = TEXT("CENTER"), [UI_PADDING] = TEXT("PADDING"),

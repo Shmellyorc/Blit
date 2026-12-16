@@ -1,0 +1,79 @@
+import draw
+import input
+import path
+import system
+import ui
+import window
+
+open_file := ui.button("Open JSON file")
+choose_folder := ui.button("Choose folder")
+status := ui.label("Select a file or folder")
+files := ui.filedialog(extension = "json", title = "Open JSON file")
+folders := ui.filedialog(directories = true)
+root := ui.vbox([ui.hbox([open_file, choose_folder], spacing = 10), status, files, folders], padding = 20, spacing = 14)
+selected := ""
+smoke := false
+frames := 0
+
+fn open_browser()
+    ui.open_popup(files)
+end
+
+fn open_folder_browser()
+    ui.open_popup(folders)
+end
+
+fn show_path(location : string)
+    selected = location
+    ui.set_text(status, location)
+end
+
+export fn enter()
+    args := system.arguments()
+    smoke = find(args, "--smoke") != nil
+    free(args)
+    window.create(740, 500, "Blit Local File Picker", hidden = smoke)
+    theme := ui.theme_create()
+    ui.theme_skin_part(theme, ui.control.FILEDIALOG, ui.part.TITLE_BAR, #364e75)
+    ui.theme_skin_part(theme, ui.control.LISTVIEW, ui.part.ITEM, #426387, state = ui.state.SELECTED,
+        variation = "file_dialog.entries")
+    ui.set_theme(root, theme)
+    free(theme)
+    open_file.pressed.connect(open_browser)
+    choose_folder.pressed.connect(open_folder_browser)
+    files.submitted.connect(show_path)
+    folders.submitted.connect(show_path)
+end
+
+export fn update(delta : float)
+    consumed := ui.update(root)
+    if not consumed and input.key_pressed("Escape") then window.close() end
+    if smoke then
+        frames += 1
+        if frames == 1 then
+            ui.focus(choose_folder)
+            ui.activate(choose_folder)
+        else if frames == 2 then
+            assert(ui.popup_open(folders) and ui.focused() == folders)
+            ui.activate(folders)
+            assert(selected == path.resolve(".") and ui.focused() == choose_folder)
+            ui.focus(open_file)
+            ui.activate(open_file)
+        else if frames == 3 then
+            assert(ui.popup_open(files) and ui.value(files) == nil)
+            ui.close_popup(files)
+            assert(not ui.popup_open(files) and ui.focused() == open_file)
+            print("local file picker verified")
+            window.close()
+        end
+    end
+end
+
+export fn draw()
+    draw.clear(#182434)
+    ui.draw(root)
+end
+
+export fn exit()
+    free(root)
+end

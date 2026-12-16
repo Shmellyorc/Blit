@@ -194,6 +194,11 @@ UiStyle ui_default_style(UiKind kind)
         style.minimum = (Vec2){100, 44};
         style.padding = (UiInsets){8, 5, 8, 8};
         break;
+    case UI_FILEDIALOG:
+        style.size = (Vec2){540, 380};
+        style.minimum = (Vec2){300, 180};
+        style.padding = (UiInsets){10, 6, 10, 10};
+        break;
     case UI_POPUPMENU:
         style.minimum = (Vec2){120, 0};
         style.padding = (UiInsets){4, 4, 4, 4};
@@ -300,7 +305,8 @@ const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, unsigned
     node->paint_dirty = true;
     ui_dirty(node, true);
     if (ui_overlay_kind(kind)) {
-        const char *failure = ui_configure_overlay(node, kind == UI_DIALOG, kind == UI_POPUP || kind == UI_POPUPMENU);
+        const char *failure = ui_configure_overlay(node, kind == UI_DIALOG || kind == UI_FILEDIALOG,
+                                                    kind == UI_POPUP || kind == UI_POPUPMENU);
         if (failure) {
             ui_destroy(node);
             return failure;
@@ -354,6 +360,7 @@ void ui_destroy(UiNode *node)
     }
     clear_choice_labels(node);
     if (node->node_overrides) ui_free_collection(node->node_overrides->collection);
+    if (node->node_overrides) ui_free_file_dialog(node->node_overrides->file_dialog);
     if (node->node_overrides && node->node_overrides->item_template) {
         UiItemTemplate *item_template = node->node_overrides->item_template;
         value_release(item_template->factory);
@@ -407,6 +414,11 @@ size_t ui_child_count(const UiNode *node)
     return node->child_count;
 }
 
+size_t ui_public_child_count(const UiNode *node)
+{
+    return node->kind == UI_FILEDIALOG || ui_has_items(node) ? 0 : node->child_count;
+}
+
 bool ui_item_content(const UiNode *node)
 {
     for (; node && node->parent; node = node->parent)
@@ -455,7 +467,7 @@ bool ui_event_supported(UiKind kind, UiEvent event)
         return kind_can_focus(kind) || ui_is_collection_kind(kind);
     case UI_EVENT_ACTIVATED: return ui_is_collection_kind(kind);
     case UI_EVENT_EXPANSION_CHANGED: return kind == UI_TREEVIEW;
-    case UI_EVENT_SUBMITTED: return kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_SPINBOX;
+    case UI_EVENT_SUBMITTED: return kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_SPINBOX || kind == UI_FILEDIALOG;
     case UI_EVENT_CHANGED:
         return ui_overlay_kind(kind) || ui_is_collection_kind(kind) || ui_boolean_kind(kind) || ui_range_kind(kind) ||
                kind == UI_BUTTON || kind == UI_TEXTUREBUTTON ||
@@ -539,7 +551,7 @@ bool ui_accepts_item_content(const UiNode *view, const UiNode *child)
 
 size_t ui_child_limit(const UiNode *node)
 {
-    if (node->kind == UI_MENUITEM) return 1;
+    if (node->kind == UI_MENUITEM || node->kind == UI_FILEDIALOG) return 1;
     return ui_has_items(node) ? UI_ITEM_LIMIT : ui_is_split(node) ? 2 : UI_CHILD_LIMIT;
 }
 
@@ -667,8 +679,8 @@ UiNode *ui_find(UiNode *node, Text name)
     if (name.length && text_equal(node->name, name)) {
         return node;
     }
-    if (ui_has_items(node)) return NULL;
-    for (size_t i = 0; i < node->child_count; ++i) {
+    size_t count = ui_public_child_count(node);
+    for (size_t i = 0; i < count; ++i) {
         UiNode *match = ui_find(node->children[i], name);
         if (match) {
             return match;
@@ -1126,7 +1138,7 @@ bool ui_overlay_dismiss_outside(const UiNode *node)
 
 const char *ui_configure_overlay(UiNode *node, bool modal, bool dismiss_outside)
 {
-    if (!ui_overlay_kind(node->kind)) return "expected a popup, popup menu, dialog or window";
+    if (!ui_overlay_kind(node->kind)) return "expected a retained UI overlay";
     if (!ui_make_node_overrides(node)) return "out of memory configuring a UI overlay";
     node->node_overrides->overlay_modal = modal;
     node->node_overrides->dismiss_outside = dismiss_outside;

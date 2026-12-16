@@ -1774,7 +1774,7 @@ Select `ui.control.ALL` for common defaults or one of `PANEL`, `STACK`,
 `SCROLLBAR`, `HSCROLLBAR`, `VSCROLLBAR`, `SEPARATOR`, `HSEPARATOR`,
 `VSEPARATOR`, `SPINBOX`, `MENUBUTTON`, `COLORPICKER`, `COLORPICKERBUTTON`,
 `GRIDVIEW`, `TREEVIEW`, `POPUP`, `DIALOG`, `UIWINDOW`, `POPUPMENU`, `MENUBAR`,
-or `MENUITEM` for individual control kinds.
+`MENUITEM`, or `FILEDIALOG` for individual control kinds.
 
 ```blit
 import font
@@ -1851,7 +1851,7 @@ continues tracking outside its original bounds. Touch uses the first finger
 for pointer interaction. Wheel input scrolls the nearest scroll container
 under the pointer.
 
-Tab and Shift+Tab cycle focus in tree order. Arrows and the gamepad D-pad
+Tab, Shift+Tab, and the gamepad shoulder buttons cycle focus in tree order. Arrows and the gamepad D-pad
 navigate or change the focused slider or choice, and Enter, Space, or the
 gamepad south button activate a focused control as appropriate. Text editors
 accept native Unicode composition and edit in UTF-8 code points. Shift extends
@@ -1887,7 +1887,7 @@ the focused button also closes its open popup.
 | `ui.popup(children = nil, size = vec2(-1, -1), name = "", modal = false, dismiss_outside = true)` | Owns floating content anchored to the parent's content origin plus its style offset. |
 | `ui.dialog(children = nil, title = "", size = vec2(-1, -1), name = "", dismiss_outside = false)` | Owns a centered modal surface with a title bar and a close control. |
 | `ui.window(children = nil, title = "", size = vec2(-1, -1), name = "", modal = false, resizable = true)` | Owns an in-game floating window with a draggable title bar, close control and optional resize handle. |
-| `ui.open_popup(node)`, `ui.close_popup(node)`, `ui.popup_open(node) -> bool` | Open a Popup, PopupMenu, Dialog or UIWindow, close it, or query whether it is visible and open. |
+| `ui.open_popup(node)`, `ui.close_popup(node)`, `ui.popup_open(node) -> bool` | Open a Popup, PopupMenu, Dialog, UIWindow or FileDialog, close it, or query whether it is visible and open. |
 
 Attach the overlay to the UI tree before opening it. It stays out of its
 parent's layout and draws over the ordinary UI. Use `-1` on either size axis
@@ -1941,6 +1941,38 @@ Skin the bar with `ui.part.BACKGROUND`, the popup with `ui.part.POPUP`, its
 rows with `ui.part.ITEM`, submenu indicators with `ui.part.SUBMENU`, and
 HSeparator lines with `ui.part.DIVIDER`. The open submenu's item uses the
 `SELECTED` paint as its fallback.
+
+#### Local file and folder selection
+
+| Function | Behavior |
+| --- | --- |
+| `ui.filedialog(location = ".", directories = false, extension = "", title, size, name = "") -> ui_node` | Creates a retained modal picker for an existing local file or folder. The initial location is resolved from the project root. |
+| `ui.file_dialog_location(node) -> string` | Returns the picker's current absolute folder. |
+| `ui.set_file_dialog_location(node, location)` | Navigates to a folder. Relative paths are resolved from the folder currently shown. An unavailable folder raises an error and preserves the current listing. |
+
+Attach the picker to the UI tree and open it with `ui.open_popup`. The picker
+refreshes its current folder on each open. File mode lists folders and
+matching regular files. `extension` accepts a single suffix with or without
+a leading dot and compares ASCII letters case-insensitively. Folder mode
+lists folders. Listings come from the local filesystem and use the
+virtualized ListView.
+
+Use Up to navigate to the parent folder. Enter or Go in the location field
+opens a typed folder or accepts an existing matching file. Enter on a list
+row opens a folder or accepts a file. The confirmation button selects the
+highlighted file or folder. In folder mode it chooses the current folder
+when no row is selected. Escape, Cancel, and the title-bar close control
+dismiss the picker without submitting a selection.
+
+`.submitted` emits the selected absolute path. `ui.value` returns that path
+until the picker reopens, when it resets to nil. `.changed` reports whether
+the picker opened or closed. The composed parts are private, and
+`ui.focused` reports the picker when an internal field or button has focus.
+Style the frame with `ui.control.FILEDIALOG` and the same parts as Dialog.
+Internal controls use theme variations such as `file_dialog.location`,
+`file_dialog.entries`, `file_dialog.cancel`, and `file_dialog.confirm`.
+
+Run `blit examples/ui_file_dialog.bl` for a local JSON-file and folder picker.
 
 Connect a node's signal with `node.pressed.connect(callback)`. Buttons,
 texture buttons and custom nodes expose `.pressed`. Focusable controls

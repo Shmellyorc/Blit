@@ -55,6 +55,7 @@
 #include "pathfinding.h"
 #include "particles.h"
 #include "ui.h"
+#include "ui_file_dialog.h"
 #include "ui_input.h"
 #ifdef BLIT_ENABLE_LOCALE
 #include "localization.h"
@@ -8416,7 +8417,9 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
     case UI_EVENT_CHANGED:
         switch (ui_kind(node)) {
         case UI_CHECKBOX: case UI_TOGGLESWITCH: case UI_BUTTON: case UI_TEXTUREBUTTON:
-        case UI_FOLDPANEL: case UI_POPUP: case UI_DIALOG: case UI_WINDOW: case UI_POPUPMENU: definition = &ui_toggle_info; break;
+        case UI_FOLDPANEL: case UI_POPUP: case UI_DIALOG: case UI_WINDOW: case UI_POPUPMENU: case UI_FILEDIALOG:
+            definition = &ui_toggle_info;
+            break;
         case UI_SLIDER: case UI_HSLIDER: case UI_VSLIDER: case UI_PROGRESSBAR:
         case UI_SCROLLBAR: case UI_HSCROLLBAR: case UI_VSCROLLBAR: case UI_SPINBOX: definition = &ui_range_info; break;
         case UI_COLORPICKER: case UI_COLORPICKERBUTTON: definition = &ui_color_info; break;
@@ -8486,6 +8489,25 @@ static bool set_label_text(Vm *vm, const Frame *frame, NativeId operation, UiNod
     }
     destroy_styled_text(&styled);
     return ok;
+}
+
+static bool native_ui_filedialog(Vm *vm, const Frame *frame, const Slot *args, Value *result)
+{
+    bool directories = args[1].bound && args[1].value.as.boolean;
+    UiFileDialogOptions options = {
+        .root = vm->program->root,
+        .location = args[0].bound ? value_string_text(args[0].value) : text_from_cstr("."),
+        .directories = directories,
+        .extension = args[2].bound ? value_string_text(args[2].value) : (Text){0},
+        .title = args[3].bound ? value_string_text(args[3].value) : text_from_cstr(directories ? "Choose folder" : "Open file"),
+        .size = args[4].bound ? args[4].value.as.vec2 : (Vec2){0},
+        .has_size = args[4].bound,
+        .name = args[5].bound ? value_string_text(args[5].value) : (Text){0},
+    };
+    if (!valid_utf8(options.title) || !valid_utf8(options.name))
+        return ui_failure(vm, frame, NATIVE_UI_FILEDIALOG, "UI names and text must be valid UTF-8");
+    AllocationSite site = {&frame->fn->module->source, active_span(frame)};
+    return ui_failure(vm, frame, NATIVE_UI_FILEDIALOG, ui_make_file_dialog(&vm->heap, frame->id, site, options, result));
 }
 
 static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
@@ -9139,6 +9161,13 @@ static bool native_ui_value(Vm *vm, const Frame *frame, NativeId operation, UiNo
             failure = "text control needs valid UTF-8 text";
         }
         break;
+    case UI_FILEDIALOG: {
+        if (set) return ui_failure(vm, frame, operation, "file dialog selection is read-only");
+        Text path = ui_file_dialog_result(node);
+        if (path.length) return owned_string(vm, frame, path, result);
+        *result = (Value){.kind = VALUE_NIL};
+        return true;
+    }
     default:
         if (set) {
             failure = "this UI node has no editable value";
@@ -9480,12 +9509,15 @@ static bool ui_scene_accepts_input(const Vm *vm)
 static const char *update_ui_ime(Vm *vm)
 {
     UiNode *focused = heap_ui_node(&vm->heap, vm->ui.focused);
+    bool editable = ui_editable(focused) && ui_focusable(focused) && ui_scene_accepts_input(vm);
     if (!graphics_is_open(vm->graphics)) {
-        vm->ui.editing = false;
-        input_track_edits(vm->input, false);
+        bool replay_edit = editable && vm->input_trace.mode == INPUT_TRACE_REPLAY;
+        if (!replay_edit && vm->ui.editing) input_clear_editing(vm->input);
+        vm->ui.editing = replay_edit;
+        input_track_edits(vm->input, replay_edit);
         return NULL;
     }
-    if (!ui_editable(focused) || !ui_focusable(focused) || !ui_scene_accepts_input(vm)) {
+    if (!editable) {
         if (!vm->ui.editing) {
             return NULL;
         }
@@ -9604,6 +9636,8 @@ static void read_ui_input(Vm *vm, UiInputFrame *frame)
                       ui_key(input, "Keypad Enter", INPUT_PRESSED) || (!collection && space));
     for (size_t i = 0; i < input_gamepad_count(input); ++i) {
         int64_t pad = input_gamepad_id(input, i);
+        frame->previous |= ui_pad(input, pad, "leftshoulder");
+        frame->next |= ui_pad(input, pad, "rightshoulder");
         frame->left |= ui_pad(input, pad, "dpleft");
         frame->right |= ui_pad(input, pad, "dpright");
         frame->up |= ui_pad(input, pad, "dpup");
@@ -9616,6 +9650,7 @@ static void read_ui_input(Vm *vm, UiInputFrame *frame)
 
 static const char *apply_ui_edit_batch(Vm *vm, UiNode *editor, UiNotices *notices, bool *consumed)
 {
+    bool file_path = ui_file_dialog_owner(editor) != NULL;
     Text committed;
     size_t count;
     const InputEditEvent *events = input_edit_events(vm->input, &count, &committed);
@@ -9656,6 +9691,10 @@ static const char *apply_ui_edit_batch(Vm *vm, UiNode *editor, UiNotices *notice
         free(paste.data);
         if (failure) {
             return failure;
+        }
+        if (file_path && enter) {
+            failure = ui_trigger(&vm->ui, editor, resolve_ui_node, &vm->heap, notices);
+            if (failure || !ui_focusable(editor)) return failure;
         }
     }
     int64_t start, length;
@@ -9755,7 +9794,7 @@ static bool native_ui_overlay(Vm *vm, const Frame *frame, NativeId operation, co
 {
     UiNode *node;
     if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) return false;
-    if (!ui_overlay_kind(ui_kind(node))) return ui_failure(vm, frame, operation, "expected a popup, popup menu, dialog or window");
+    if (!ui_overlay_kind(ui_kind(node))) return ui_failure(vm, frame, operation, "expected a retained UI overlay");
     if (operation == NATIVE_UI_POPUP_OPEN) {
         *result = value_bool(ui_overlay_visible(node, ui_root(node)));
         return true;
@@ -9789,7 +9828,8 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
     }
     if (operation == NATIVE_UI_FOCUSED) {
         UiNode *focused = heap_ui_node(&vm->heap, vm->ui.focused);
-        *result = heap_ui_ref(ui_focusable(focused) ? focused : NULL);
+        UiNode *dialog = ui_file_dialog_owner(focused);
+        *result = heap_ui_ref(ui_focusable(focused) ? (dialog ? dialog : focused) : NULL);
         return true;
     }
     if (operation >= NATIVE_UI_THEME_CREATE && operation <= NATIVE_UI_THEME_SKIN) {
@@ -9814,13 +9854,18 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
     case NATIVE_UI_PARENT: *result = heap_ui_ref(ui_parent(node)); return true;
     case NATIVE_UI_CHILD: {
         int64_t index = args[1].value.as.integer;
-        *result = heap_ui_ref(!ui_has_items(node) && index >= 0 && (uint64_t)index < ui_child_count(node) ?
+        *result = heap_ui_ref(index >= 0 && (uint64_t)index < ui_public_child_count(node) ?
                               ui_child(node, (size_t)index) : NULL);
         return true;
     }
     case NATIVE_UI_CHILD_COUNT:
-        *result = value_integer(ui_has_items(node) ? 0 : (int64_t)ui_child_count(node));
+        *result = value_integer((int64_t)ui_public_child_count(node));
         return true;
+    case NATIVE_UI_FILE_DIALOG_LOCATION:
+    case NATIVE_UI_SET_FILE_DIALOG_LOCATION:
+        if (ui_kind(node) != UI_FILEDIALOG) return ui_failure(vm, frame, operation, "expected a FileDialog");
+        if (operation == NATIVE_UI_FILE_DIALOG_LOCATION) return owned_string(vm, frame, ui_file_dialog_location(node), result);
+        return ui_failure(vm, frame, operation, ui_set_file_dialog_location(node, value_string_text(args[1].value)));
     case NATIVE_UI_NAME: case NATIVE_UI_TEXT:
         return owned_string(vm, frame, operation == NATIVE_UI_NAME ? ui_name(node) : ui_text(node), result);
     case NATIVE_UI_SET_TEXT: {
@@ -9893,7 +9938,7 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
     case NATIVE_UI_ACTIVATE: {
         if (!ui_focus_allowed(&vm->ui, node, resolve_ui_node, &vm->heap))
             return ui_failure(vm, frame, operation, "activation is restricted to the active modal overlay");
-        bool affects_focus = ui_has_popup(node) || ui_kind(node) == UI_MENUITEM;
+        bool affects_focus = ui_has_popup(node) || ui_kind(node) == UI_MENUITEM || ui_kind(node) == UI_FILEDIALOG;
         if (vm->ui_row_building && affects_focus)
             return ui_failure(vm, frame, operation, "a row factory cannot activate a menu or popup control");
         UiNotices notices = {0};
@@ -12271,6 +12316,10 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     case NATIVE_UI_POPUP: case NATIVE_UI_DIALOG: case NATIVE_UI_WINDOW:
     case NATIVE_UI_POPUPMENU: case NATIVE_UI_MENUBAR: case NATIVE_UI_MENUITEM:
         return native_ui_create(vm, frame, id, args, result);
+    case NATIVE_UI_FILEDIALOG:
+        return native_ui_filedialog(vm, frame, args, result);
+    case NATIVE_UI_FILE_DIALOG_LOCATION: case NATIVE_UI_SET_FILE_DIALOG_LOCATION:
+        return native_ui(vm, frame, id, args, result);
     case NATIVE_UI_TOGGLESWITCH: case NATIVE_UI_HSLIDER: case NATIVE_UI_VSLIDER:
     case NATIVE_UI_SCROLLBAR: case NATIVE_UI_HSCROLLBAR: case NATIVE_UI_VSCROLLBAR:
     case NATIVE_UI_SEPARATOR: case NATIVE_UI_HSEPARATOR: case NATIVE_UI_VSEPARATOR: case NATIVE_UI_SPINBOX: case NATIVE_UI_MENUBUTTON:

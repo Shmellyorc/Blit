@@ -780,6 +780,9 @@ ui	window	function	ui_node	?children : any	?title : string	?size : vec2	?name : 
 ui	popupmenu	function	ui_node	?children : any	?size : vec2	?name : string
 ui	menubar	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string
 ui	menuitem	function	ui_node	text : string	?submenu : ui_node	?name : string	?enabled : bool
+ui	filedialog	function	ui_node	?location : string	?directories : bool	?extension : string	?title : string	?size : vec2	?name : string
+ui	file_dialog_location	function	string	node : ui_node
+ui	set_file_dialog_location	function	void	node : ui_node	location : string
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance
@@ -1235,6 +1238,7 @@ ui	control.UIWINDOW	enum	51
 ui	control.POPUPMENU	enum	52
 ui	control.MENUBAR	enum	53
 ui	control.MENUITEM	enum	54
+ui	control.FILEDIALOG	enum	55
 grid	connectivity.CARDINAL	enum	0
 grid	connectivity.ALL	enum	1
 scene	transition_type.CROSSFADE	enum	0

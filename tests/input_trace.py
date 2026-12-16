@@ -40,6 +40,107 @@ input.poll()
 assert(not input.key_down("Space") and input.key_released("Space"))
 """
 
+file_dialog_checks = """
+import fs
+import input
+import path
+import ui
+
+assets := path.resolve("assets")
+opener := ui.button("Browse")
+files := ui.filedialog("assets", extension = ".json")
+folders := ui.filedialog("assets", directories = true)
+root := ui.panel([opener, files, folders])
+file_result := ""
+file_events := 0
+folder_result := ""
+fn selected_file(location : string)
+    assert(not ui.popup_open(files) and ui.value(files) == location)
+    file_result = location
+    file_events += 1
+end
+fn selected_folder(location : string)
+    assert(not ui.popup_open(folders) and ui.value(folders) == location)
+    folder_result = location
+end
+files.submitted.connect(selected_file)
+folders.submitted.connect(selected_folder)
+
+fn poll_dialog()
+    input.poll()
+    assert(ui.update(root, size = vec2(640, 480)))
+end
+
+ui.focus(opener)
+ui.open_popup(files)
+assert(ui.focused() == files and ui.child_count(files) == 0 and ui.child(files, 0) == nil)
+assert(ui.file_dialog_location(files) == assets and ui.value(files) == nil)
+poll_dialog() // Down selects the first folder before files.
+poll_dialog() // Return opens the selected folder.
+assert(ui.file_dialog_location(files) == path.join(assets, "sub"))
+poll_dialog() // Down selects its JSON file.
+poll_dialog() // Return accepts the file and restores focus.
+assert(file_events == 1 and file_result == path.join(assets, "sub/nested.json"))
+assert(ui.focused() == opener)
+
+ui.open_popup(files)
+assert(ui.value(files) == nil)
+ui.set_file_dialog_location(files, "..")
+try
+    ui.set_file_dialog_location(files, "missing")
+    assert(false)
+catch problem
+    assert(problem == "ui.set_file_dialog_location: Could not read that folder.")
+end
+assert(ui.file_dialog_location(files) == assets)
+poll_dialog() // Shift+Tab from the list to Go.
+poll_dialog() // Shift+Tab from Go to the location field.
+poll_dialog() // Replace the location text with a relative UTF-8 filename.
+poll_dialog() // Return accepts the typed file.
+assert(file_events == 2 and file_result == path.join(assets, "café.JSON"))
+
+ui.open_popup(files)
+poll_dialog() // End selects the last matching file. A later .txt entry is filtered out.
+fs.remove("assets/vanish.json")
+poll_dialog() // Return sees the file has gone and keeps the dialog open.
+assert(ui.popup_open(files) and ui.value(files) == nil and file_events == 2)
+poll_dialog() // Clicking outside the modal is consumed.
+assert(ui.popup_open(files) and ui.focused() == files)
+poll_dialog() // Escape cancels without issuing a result.
+assert(not ui.popup_open(files) and ui.value(files) == nil and ui.focused() == opener)
+
+ui.open_popup(folders)
+ui.activate(folders) // Choose the current folder with no selected row.
+assert(folder_result == assets)
+ui.open_popup(folders)
+poll_dialog()
+ui.activate(folders) // Choose the selected folder without entering it.
+assert(folder_result == path.join(assets, "sub"))
+assert(ui.focused() == opener)
+
+ui.set_file_dialog_location(files, "sub")
+ui.open_popup(files)
+poll_dialog() // Click the first file row in this folder.
+assert(ui.popup_open(files) and ui.value(files) == nil)
+ui.activate(files)
+assert(file_events == 3 and file_result == path.join(assets, "sub/nested.json"))
+assert(ui.focused() == opener)
+free(root)
+try
+    ui.filedialog("absent")
+    assert(false)
+catch problem
+    assert(problem == "ui.filedialog: starting location must be an existing local directory")
+end
+try
+    ui.filedialog(extension = "../json")
+    assert(false)
+catch problem
+    assert(problem == "ui.filedialog: expected a single file extension")
+end
+print("FileDialog replay verified")
+"""
+
 
 def run(*args, expected=0):
     result = subprocess.run(args, cwd=project, env=env, capture_output=True, text=True, timeout=15)
@@ -85,7 +186,8 @@ with tempfile.TemporaryDirectory(prefix="blit-input-trace-") as temporary:
         entry.unlink()
         assert run(game, "--blit-replay-input", trace).stdout == expected
 
-    entry.write_text("import input\nimport time\ninput.poll()\nawait time.wait(0.025)\ninput.poll()\n")
+    recorded_check = "import input\nimport time\ninput.poll()\nawait time.wait(0.025)\ninput.poll()\n"
+    entry.write_text(recorded_check)
     recorded = project / "recorded.inp"
     run(blit, "--virtual-time", "--record-input", recorded, entry)
     output = recorded.read_bytes()
@@ -94,7 +196,36 @@ with tempfile.TemporaryDirectory(prefix="blit-input-trace-") as temporary:
     assert frame.unpack_from(output, 12 + frame.size) == (25000000,) + (0,) * 9
     run(blit, "--virtual-time", "--replay-input", recorded, entry)
 
+    assets = project / "assets"
+    (assets / "sub").mkdir(parents=True)
+    for name in ["café.JSON", "sub/nested.json", "vanish.json", "zz-ignore.txt"]:
+        (assets / name).write_text("{}\n", encoding="utf-8")
+    file_trace = project / "file-dialog.inp"
+
+    def events(*items, position=None):
+        x, y = position or (0, 0)
+        return frame.pack(16666667, len(items), int(position is not None), 0, x, y, 0, 0, 0, 0) + b"".join(items)
+
+    def key_event(code, modifiers=0, extra=b""):
+        press = struct.pack("<BHHB", 1, code, modifiers, 0)
+        release = struct.pack("<BHHB", 2, code, modifiers, 0)
+        return events(press, extra, release) if extra else events(press, release)
+
+    filename = "café.JSON".encode()
+    text_event = struct.pack("<BH", 5, len(filename)) + filename
+    down, enter, end, escape = (key_event(code) for code in (81, 40, 77, 41))
+    back_tab = key_event(43, 1)
+    select_all_and_type = key_event(4, 64, text_event)
+    backdrop = events(b"\x03\x01", b"\x04\x01", position=(1, 1))
+    first_file = events(b"\x03\x01", b"\x04\x01", position=(92, 130))
+    file_trace.write_bytes(magic + down + enter + down + enter + back_tab + back_tab + select_all_and_type + enter
+                           + end + enter + backdrop + escape + down + first_file)
+    entry.write_text(file_dialog_checks, encoding="utf-8")
+    result = run(blit, "--virtual-time", "--debug-memory", "--replay-input", file_trace, entry)
+    assert result.stdout == "FileDialog replay verified\n" and not result.stderr, result
+
     bad = project / "invalid.inp"
+    entry.write_text(recorded_check, encoding="utf-8")
     invalid = (exact[:-1], b"BLITNOPE" + exact[8:],
                magic + frame.pack(0, 1, 0, 0, float("inf"), 0, 0, 0, 0, 0),
                magic + frame.pack(0, 1, 0, 0, 0, 0, 0, 0, 0, 0) + b"\x05\x01\0\xff")

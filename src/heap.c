@@ -2577,7 +2577,7 @@ HeapStatus heap_ui_add(Heap *heap, Value parent_value, Value child_value, bool r
         return status;
     }
     const UiNode *old_node = ui_parent(child->ui);
-    if (ui_item_content(child->ui)) return HEAP_UI_TREE;
+    if (ui_item_content(child->ui) || ui_file_dialog_owner(child->ui)) return HEAP_UI_TREE;
     if (old_node == parent->ui) {
         return HEAP_OK;
     }
@@ -2622,7 +2622,7 @@ HeapStatus heap_ui_detach(Heap *heap, Value parent_value, Value child_value, uin
         return status;
     }
     size_t slot = ui_child_slot(parent, child_value.as.object.handle);
-    if (slot == SIZE_MAX || ui_parent(child->ui) != parent->ui || ui_item_content(child->ui)) {
+    if (slot == SIZE_MAX || ui_parent(child->ui) != parent->ui || ui_item_content(child->ui) || ui_file_dialog_owner(child->ui)) {
         return HEAP_UI_TREE;
     }
     status = remove_entry(heap, parent, slot, frame, result);

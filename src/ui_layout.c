@@ -899,7 +899,7 @@ Rect ui_window_grip(const UiNode *node)
 
 static Vec2 overlay_origin(const UiNode *node, Rect viewport, Vec2 size)
 {
-    if (node->kind == UI_DIALOG) {
+    if (node->kind == UI_DIALOG || node->kind == UI_FILEDIALOG) {
         return (Vec2){viewport.x + (viewport.width - size.x) * 0.5, viewport.y + (viewport.height - size.y) * 0.5};
     }
     Rect parent = node->parent ? ui_content_bounds(node->parent) : viewport;

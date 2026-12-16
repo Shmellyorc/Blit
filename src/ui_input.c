@@ -8,7 +8,7 @@
 
 bool ui_editable(const UiNode *node)
 {
-    return node && ui_event_supported(node->kind, UI_EVENT_SUBMITTED);
+    return node && (node->kind == UI_TEXTBOX || node->kind == UI_TEXTAREA || node->kind == UI_SPINBOX);
 }
 
 bool ui_pressable(const UiNode *node)
@@ -200,10 +200,10 @@ static size_t pick_caret(const UiNode *node, double x, double y)
     return offset;
 }
 
-static const char *text_notice(UiNode *node, Value *argument)
+static const char *text_notice(Text text, Value *argument)
 {
     StringBuilder builder = {0};
-    if (!string_builder_append(&builder, node->text)) {
+    if (!string_builder_append(&builder, text)) {
         string_builder_destroy(&builder);
         return "out of memory copying UI event text";
     }
@@ -229,9 +229,9 @@ static const char *notice(UiNode *node, UiEvent kind, Value value, UiNotices *no
             memcpy(notices->overflow, notices->local, sizeof notices->local);
         }
     }
-    if (ui_editable(node) && (kind == UI_EVENT_SUBMITTED ||
-        (kind == UI_EVENT_CHANGED && node->kind != UI_SPINBOX))) {
-        const char *failure = text_notice(node, &value);
+    if (kind == UI_EVENT_SUBMITTED || (ui_editable(node) && kind == UI_EVENT_CHANGED && node->kind != UI_SPINBOX)) {
+        Text text = node->kind == UI_FILEDIALOG ? ui_file_dialog_result(node) : node->text;
+        const char *failure = text_notice(text, &value);
         if (failure) {
             return failure;
         }
@@ -786,7 +786,7 @@ const char *ui_prune_overlays(UiInteraction *interaction, UiNode *root, UiResolv
 
 const char *ui_open_overlay(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices)
 {
-    if (!node || !ui_overlay_kind(node->kind)) return "expected a popup, popup menu, dialog or window";
+    if (!node || !ui_overlay_kind(node->kind)) return "expected a retained UI overlay";
     UiNode *root = (UiNode *)ui_root(node);
     UiNode *prior_root = resolve(context, interaction->root);
     if (!ui_focus_allowed(interaction, node, resolve, context) && prior_root != root)
@@ -811,6 +811,11 @@ const char *ui_open_overlay(UiInteraction *interaction, UiNode *node, UiResolve 
     }
     if (!reserve(&interaction->overlays, &interaction->overlay_capacity, interaction->overlay_count + 1, sizeof *interaction->overlays))
         return "out of memory opening UI overlay";
+    bool files = node->kind == UI_FILEDIALOG;
+    if (files) {
+        failure = ui_refresh_file_dialog(node);
+        if (failure) return failure;
+    }
     if (menu && node->parent && node->parent->kind == UI_MENUITEM) {
         failure = ui_change_focus(interaction, node->parent, resolve, context, notices);
         if (failure) return failure;
@@ -823,14 +828,14 @@ const char *ui_open_overlay(UiInteraction *interaction, UiNode *node, UiResolve 
     node->node_overrides->overlay_open = true;
     if (menu) ui_set_scroll(node, (Vec2){0});
     reset_pointer_capture(interaction);
-    UiNode *focus = next_focus(node, NULL, false);
+    UiNode *focus = files ? ui_file_dialog_initial_focus(node) : next_focus(node, NULL, false);
     failure = ui_change_focus(interaction, focus ? focus : node, resolve, context, notices);
     return failure ? failure : ui_emit_value(node, UI_EVENT_CHANGED, notices);
 }
 
 const char *ui_close_overlay(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices)
 {
-    if (!node || !ui_overlay_kind(node->kind)) return "expected a popup, popup menu, dialog or window";
+    if (!node || !ui_overlay_kind(node->kind)) return "expected a retained UI overlay";
     UiNode *root = resolve(context, interaction->root);
     bool independent = node->kind == UI_POPUPMENU || (node->kind == UI_WINDOW && !ui_overlay_modal(node));
     UiOverlayRemoval removal = independent ? UI_CLOSE_BRANCH : UI_CLOSE_STACK;
@@ -982,7 +987,17 @@ static UiNode *available_submenu(const UiNode *item)
 
 const char *ui_trigger(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices)
 {
-    if (ui_focusable(node) && node->kind == UI_MENUITEM) {
+    if (!ui_focusable(node)) return NULL;
+    UiNode *file_dialog = node->kind == UI_FILEDIALOG ? node : ui_file_dialog_owner(node);
+    if (file_dialog) {
+        bool close;
+        const char *failure = ui_file_dialog_action(file_dialog, node, &close);
+        if (failure || !close) return failure;
+        if (ui_file_dialog_result(file_dialog).length) failure = ui_emit_value(file_dialog, UI_EVENT_SUBMITTED, notices);
+        const char *close_error = ui_close_overlay(interaction, file_dialog, resolve, context, notices);
+        return failure ? failure : close_error;
+    }
+    if (node->kind == UI_MENUITEM) {
         UiNode *submenu = ui_submenu(node);
         if (ui_overlay_open(submenu)) return ui_close_overlay(interaction, submenu, resolve, context, notices);
         if (submenu) return available_submenu(node) ?
@@ -991,7 +1006,7 @@ const char *ui_trigger(UiInteraction *interaction, UiNode *node, UiResolve resol
         if (failure || !node->parent || node->parent->kind != UI_POPUPMENU) return failure;
         return ui_close_overlay(interaction, menu_branch(node->parent, NULL), resolve, context, notices);
     }
-    if (!ui_focusable(node) || !ui_has_popup(node)) return ui_activate(node, notices);
+    if (!ui_has_popup(node)) return ui_activate(node, notices);
     interaction->color_capture = 0;
     if (object_handle_equal(interaction->popup, node->handle)) {
         interaction->popup = (ObjectHandle){0};

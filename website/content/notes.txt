@@ -251,10 +251,13 @@ ui.set_item_template Build viewport-sized custom row hierarchies with a synchron
 ui.invalidate_item Rebind a custom row on its next visible layout after application data changes.
 ui.popup Create retained floating content anchored to its parent. Attach it to a UI tree before opening it.
 ui.dialog Create a centered modal overlay with a title bar, close control and retained children.
-ui.open_popup Open an attached Popup, PopupMenu, Dialog or UIWindow and move focus into it.
+ui.open_popup Open an attached Popup, PopupMenu, Dialog, UIWindow or FileDialog and move focus into it.
 ui.close_popup Close a retained overlay. Closing a nonmodal UIWindow keeps unrelated windows open.
-ui.popup_open Return whether a Popup, PopupMenu, Dialog or UIWindow is currently open and visible.
+ui.popup_open Return whether a Popup, PopupMenu, Dialog, UIWindow or FileDialog is currently open and visible.
 ui.window Create an in-game window with a draggable title bar, close control, optional resizing and optional modality.
 ui.popupmenu Create a scrollable retained menu from MenuItem and HSeparator rows.
 ui.menuitem Create an enabled or disabled command or attach a nested PopupMenu to the item.
 ui.menubar Arrange top-level menu items in a horizontal menu bar.
+ui.filedialog Create a retained modal picker for an existing local file or folder. Open it with ui.open_popup and receive the absolute path through submitted.
+ui.file_dialog_location Return the absolute folder currently shown by a FileDialog.
+ui.set_file_dialog_location Navigate to a local folder. Resolve relative paths from the folder currently shown.

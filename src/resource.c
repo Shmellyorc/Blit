@@ -245,7 +245,7 @@ bool resource_info(Heap *heap, Audio *audio, Value value, ResourceInfo *info)
         *info = (ResourceInfo){{
             {"control", enumeration(TYPE_UI_CONTROL, ui_kind(node))}, {"name", value_string(ui_name(node))},
             {"bounds", {VALUE_RECT, {.rect = ui_bounds(node)}}},
-            {"child_count", value_integer((int64_t)ui_child_count(node))},
+            {"child_count", value_integer((int64_t)(ui_kind(node) == UI_FILEDIALOG ? ui_public_child_count(node) : ui_child_count(node)))},
             {"visible", value_bool(style.visible)}, {"enabled", value_bool(style.enabled)},
         }};
         return true;

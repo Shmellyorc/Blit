@@ -138,6 +138,8 @@ typedef struct {
     size_t columns;
 } UiItemTemplate;
 
+typedef struct UiFileDialog UiFileDialog;
+
 typedef struct UiNodeOverrides {
     UiPartRule *rules;
     Text variation;
@@ -147,6 +149,7 @@ typedef struct UiNodeOverrides {
     UiColorPicker *color_picker;
     UiCollection *collection;
     UiItemTemplate *item_template;
+    UiFileDialog *file_dialog;
     bool overlay_open;
     bool overlay_modal;
     bool dismiss_outside;
@@ -269,7 +272,7 @@ static inline bool ui_in_flow(const UiNode *node)
 
 static inline bool ui_titled_overlay(UiKind kind)
 {
-    return kind == UI_DIALOG || kind == UI_WINDOW;
+    return kind == UI_DIALOG || kind == UI_WINDOW || kind == UI_FILEDIALOG;
 }
 
 static inline bool ui_scroll_viewport(UiKind kind)
@@ -334,6 +337,10 @@ const char *ui_resize_window(UiNode *node, Vec2 size, Rect viewport);
 bool ui_make_node_overrides(UiNode *node);
 void ui_refresh_item_templates(UiNode *node);
 void ui_free_collection(UiCollection *collection);
+void ui_free_file_dialog(UiFileDialog *dialog);
+const char *ui_refresh_file_dialog(UiNode *node);
+UiNode *ui_file_dialog_initial_focus(const UiNode *node);
+const char *ui_file_dialog_action(UiNode *dialog, UiNode *part, bool *close);
 void ui_collection_typography(UiNode *node, const Font *font, TextLayoutOptions options);
 void ui_collection_arrange(UiNode *node, Rect content);
 size_t ui_collection_visible_count(const UiCollection *collection);

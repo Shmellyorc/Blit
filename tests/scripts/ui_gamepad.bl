@@ -1,25 +1,33 @@
 import input
+import path
 import time
 import ui
 
 pads := input.gamepads()
 assert(count(pads) == 2)
 free(pads)
+folders := ui.filedialog(directories = true)
 root := ui.vbox([
     ui.button("Begin", name = "begin"),
     ui.checkbox("Automatic", name = "automatic"),
-    ui.slider(0, 8, value = 2, increment = 1, name = "level")
+    ui.slider(0, 8, value = 2, increment = 1, name = "level"),
+    folders
 ])
 first := ui.find(root, "begin")
 check := ui.find(root, "automatic")
 level := ui.find(root, "level")
+chosen := ""
+fn store_folder(location : string)
+    chosen = location
+end
+folders.submitted.connect(store_folder)
 ui.focus(first)
 fn verify_gamepad()
     phase := 0
-    for phase < 5 then
+    for phase < 6 then
         assert(time.unscaled_elapsed() < 4, "gamepad UI stopped at phase {phase}")
         input.poll()
-        ui.update(root, size = vec2(240, 140))
+        ui.update(root, size = vec2(660, 460))
         if phase == 0 and ui.focused() == check then
             assert(input.device() == input.device_type.GAMEPAD)
             assert(input.device_gamepad() != nil)
@@ -31,7 +39,11 @@ fn verify_gamepad()
         else if phase == 3 and ui.value(level) == 3 then
             phase = 4
         else if phase == 4 and ui.focused() == check then
+            ui.open_popup(folders)
             phase = 5
+        else if phase == 5 and not ui.popup_open(folders) then
+            assert(chosen == path.resolve(".") and ui.focused() == check)
+            phase = 6
         end
         await time.wait(0.01, unscaled = true)
     end

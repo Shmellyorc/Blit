@@ -70,10 +70,17 @@ static bool run_gamepad_script(const char *entry, SDL_JoystickID id)
     return ok;
 }
 
+enum VirtualButton {
+    PAD_SOUTH, PAD_EAST, PAD_LEFT_SHOULDER, PAD_RIGHT_SHOULDER, PAD_UP, PAD_DOWN, PAD_RIGHT, PAD_BUTTON_COUNT,
+};
+
 static int SDLCALL exercise_ui_controls(void *userdata)
 {
     SDL_Joystick *joystick = userdata;
-    static const int buttons[] = {3, 0, 3, 4, 2};
+    static const enum VirtualButton buttons[] = {
+        PAD_DOWN, PAD_SOUTH, PAD_DOWN, PAD_RIGHT, PAD_UP,
+        PAD_RIGHT_SHOULDER, PAD_LEFT_SHOULDER, PAD_RIGHT_SHOULDER, PAD_RIGHT_SHOULDER, PAD_SOUTH,
+    };
     SDL_Delay(250);
     for (size_t i = 0; i < sizeof buttons / sizeof *buttons; ++i) {
         if (!SDL_SetJoystickVirtualButton(joystick, buttons[i], true)) {
@@ -100,9 +107,10 @@ int main(int argc, char **argv)
     SDL_INIT_INTERFACE(&device);
     device.type = SDL_JOYSTICK_TYPE_GAMEPAD;
     device.naxes = 2;
-    device.nbuttons = 5;
+    device.nbuttons = PAD_BUTTON_COUNT;
     device.axis_mask = (1u << SDL_GAMEPAD_AXIS_LEFTX) | (1u << SDL_GAMEPAD_AXIS_LEFTY);
     device.button_mask = (1u << SDL_GAMEPAD_BUTTON_SOUTH) | (1u << SDL_GAMEPAD_BUTTON_EAST) |
+                         (1u << SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) | (1u << SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) |
                          (1u << SDL_GAMEPAD_BUTTON_DPAD_UP) | (1u << SDL_GAMEPAD_BUTTON_DPAD_DOWN) |
                          (1u << SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
     device.name = "Blit virtual gamepad";
@@ -170,7 +178,7 @@ int main(int argc, char **argv)
     CHECK(!input_handle_event(input, 0, &menu));
 
     SDL_Joystick *joystick = SDL_OpenJoystick(first);
-    CHECK(joystick && SDL_SetJoystickVirtualButton(joystick, 0, true));
+    CHECK(joystick && SDL_SetJoystickVirtualButton(joystick, PAD_SOUTH, true));
     CHECK(SDL_SetJoystickVirtualAxis(joystick, 0, 16384));
     CHECK(!graphics_poll(NULL, input, NULL, &open));
     bool pressed;
@@ -201,7 +209,7 @@ int main(int argc, char **argv)
 
     SDL_Event key = {.key = {.type = SDL_EVENT_KEY_DOWN, .windowID = 34, .scancode = SDL_SCANCODE_Z}};
     CHECK(!input_handle_event(input, 34, &key) && input_prompt_gamepad(input) == 0);
-    CHECK(SDL_SetJoystickVirtualButton(joystick, 0, false));
+    CHECK(SDL_SetJoystickVirtualButton(joystick, PAD_SOUTH, false));
     CHECK(SDL_SetJoystickVirtualAxis(joystick, 0, -32768));
     CHECK(SDL_SetJoystickVirtualAxis(joystick, 1, 32767));
     CHECK(!graphics_poll(NULL, input, NULL, &open));
