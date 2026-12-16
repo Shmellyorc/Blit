@@ -16,6 +16,9 @@ on:
         required: true
   workflow_dispatch:
     inputs:
+      staged_sdl_runs:
+        description: Optional JSON map of targets to completed SDL SDK build runs
+        type: string
       sdl_profile:
         description: SDL dependency
         type: choice
@@ -33,6 +36,7 @@ on:
         default: macos-26
 
 permissions:
+  actions: read
   contents: read
 
 env:
@@ -149,6 +153,7 @@ jobs:
           BLIT_TARGET: ${{ matrix.target }}
           SDL_PROFILE: ${{ inputs.sdl_profile || 'Blit' }}
           SDL_RELEASE: ${{ inputs.sdl_release }}
+          SDL_STAGED_RUNS: ${{ inputs.staged_sdl_runs }}
           GH_TOKEN: ${{ github.token }}
           VCPKG_DEFAULT_BINARY_CACHE: ${{ runner.temp }}/blit-vcpkg
           VCPKG_BINARY_SOURCES: clear;default,readwrite
@@ -168,8 +173,26 @@ jobs:
           if [[ "$BLIT_QUICK_CHECK" != true ]]; then
             options+=(-DBLIT_GPU_TESTS=ON -DBLIT_REQUIRE_INTEROP_TESTS=ON)
           fi
-          if [[ -n "$SDL_RELEASE" ]]; then
-            case "$BLIT_TARGET" in macos-*) sdk_target=macos-universal ;; *) sdk_target="$BLIT_TARGET" ;; esac
+          case "$BLIT_TARGET" in macos-*) sdk_target=macos-universal ;; *) sdk_target="$BLIT_TARGET" ;; esac
+          if [[ -n "$SDL_STAGED_RUNS" ]]; then
+            case "$SDL_PROFILE" in Blit|Full) ;; *) exit 2 ;; esac
+            run=$(jq -er --arg target "$sdk_target" '.[$target] | tostring | select(test("^[1-9][0-9]*$"))' <<<"$SDL_STAGED_RUNS")
+            gh api "repos/Shmellyorc/blit-sdl3/actions/runs/$run" | jq -e '
+              .status == "completed" and .conclusion == "success" and
+              .head_branch == "main" and .path == ".github/workflows/blit-sdl-sync.yml" and
+              .head_repository.full_name == "Shmellyorc/blit-sdl3"
+            ' >/dev/null
+            artifact="qualification-$sdk_target-$SDL_PROFILE"
+            archive="blit-sdl3-candidate-$sdk_target-$SDL_PROFILE.tar.gz"
+            stage="$RUNNER_TEMP/staged-sdl"
+            gh run download "$run" --repo Shmellyorc/blit-sdl3 --name "$artifact" --dir "$stage"
+            expected=$(sed -n "s/^set(blit_sdl3_hash_$sdk_target-$SDL_PROFILE \"\([0-9a-f]*\)\")$/\1/p" tools/BlitSDL3Release.cmake)
+            [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+            actual=$(cmake -E sha256sum "$stage/$archive")
+            [[ "${actual%% *}" == "$expected" ]]
+            cmake -E chdir "$stage" cmake -E tar xzf "$archive"
+            options+=("-DFETCHCONTENT_SOURCE_DIR_BLIT_SDL3_RELEASE=$stage/qualification")
+          elif [[ -n "$SDL_RELEASE" ]]; then
             python tools/ci/sdl_release.py "$SDL_RELEASE" "$sdk_target" "$SDL_PROFILE" "$RUNNER_TEMP/sdl-release"
             config=$(find "$RUNNER_TEMP/sdl-release" -name SDL3Config.cmake -print -quit)
             version=$(cat "$RUNNER_TEMP/sdl-release/version.txt")
