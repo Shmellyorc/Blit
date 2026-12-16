@@ -22,6 +22,9 @@ on:
       reuse_macos_run:
         description: Completed Mac native build run for assembly and replay
         type: string
+      reuse_macos_bundle:
+        description: Mac packaging run whose Universal SDK passed Intel replay
+        type: string
       sdl_profile:
         description: SDL dependency
         type: choice
@@ -54,6 +57,7 @@ jobs:
     outputs:
       native: ${{ steps.select.outputs.native }}
       apple_runner: ${{ steps.select.outputs.apple_runner }}
+      replay: ${{ steps.select.outputs.replay }}
     steps:
       - id: select
         shell: bash
@@ -61,13 +65,18 @@ jobs:
           PLATFORMS: ${{ github.event_name == 'pull_request' && 'linux' || inputs.platforms || 'all' }}
           APPLE_RUNNER: ${{ inputs.apple_silicon_runner || 'macos-26' }}
           MACOS_SOURCE_RUN: ${{ inputs.reuse_macos_run }}
+          MACOS_BUNDLE_RUN: ${{ inputs.reuse_macos_bundle }}
         run: |
           case "$PLATFORMS" in all|linux|windows|macos) ;; *) exit 2 ;; esac
           case "$APPLE_RUNNER" in macos-15|macos-26|xcode-27) ;; *) exit 2 ;; esac
           if [[ -n "$MACOS_SOURCE_RUN" ]]; then
             [[ "$PLATFORMS" == macos && "$MACOS_SOURCE_RUN" =~ ^[1-9][0-9]*$ ]]
           fi
+          if [[ -n "$MACOS_BUNDLE_RUN" ]]; then
+            [[ -n "$MACOS_SOURCE_RUN" && "$MACOS_BUNDLE_RUN" =~ ^[1-9][0-9]*$ ]]
+          fi
           native=()
+          replay=()
           if [[ "$BLIT_QUICK_CHECK" == true ]]; then
             native+=('{"target":"linux-x64","runner":"ubuntu-24.04","triplet":"x64-linux"}')
           elif [[ "$PLATFORMS" == all || "$PLATFORMS" == linux ]]; then
@@ -89,10 +98,14 @@ jobs:
               "$(printf '{"target":"macos-arm64","runner":"%s","triplet":"arm64-osx","architecture":"arm64"}' "$APPLE_RUNNER")"
             )
             apple_runner="$APPLE_RUNNER"
+            if [[ -z "$MACOS_BUNDLE_RUN" ]]; then
+              replay+=('{"target":"macos-x64","runner":"macos-15-intel","architecture":"x86_64"}')
+            fi
+            replay+=("$(printf '{"target":"macos-arm64","runner":"%s","architecture":"arm64"}' "$APPLE_RUNNER")")
           fi
           {
             IFS=,
-            printf 'native=[%s]\napple_runner=%s\n' "${native[*]}" "$apple_runner"
+            printf 'native=[%s]\napple_runner=%s\nreplay=[%s]\n' "${native[*]}" "$apple_runner" "${replay[*]}"
           } >> "$GITHUB_OUTPUT"
 
   native:
@@ -342,6 +355,7 @@ jobs:
     needs: [native, targets]
     if: >-
       always() && needs.targets.result == 'success' && needs.targets.outputs.apple_runner != ''
+      && inputs.reuse_macos_bundle == ''
       && (needs.native.result == 'success' || (needs.native.result == 'skipped' && inputs.reuse_macos_run != ''))
     runs-on: macos-15-intel
     timeout-minutes: 20
@@ -405,7 +419,10 @@ jobs:
   macos-universal-tests:
     name: macOS universal replay on ${{ matrix.architecture }}
     needs: [macos-universal, targets]
-    if: always() && needs.macos-universal.result == 'success' && needs.targets.result == 'success'
+    if: >-
+      always() && needs.targets.result == 'success' &&
+      (needs.macos-universal.result == 'success' ||
+       (needs.macos-universal.result == 'skipped' && inputs.reuse_macos_bundle != ''))
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     defaults:
@@ -414,18 +431,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: macos-x64
-            runner: macos-15-intel
-            architecture: x86_64
-          - target: macos-arm64
-            runner: ${{ needs.targets.outputs.apple_runner }}
-            architecture: arm64
+        include: ${{ fromJSON(needs.targets.outputs.replay) }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.12'
+      - name: Verify the reusable Universal package
+        if: inputs.reuse_macos_bundle != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE_RUN: ${{ inputs.reuse_macos_bundle }}
+        run: |
+          set -euo pipefail
+          [[ "$BUNDLE_RUN" =~ ^[1-9][0-9]*$ ]]
+          source=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUNDLE_RUN")
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .status == "completed" and .path == ".github/workflows/qualification.yml"
+            and .head_repository.full_name == $repo
+          ' <<< "$source" >/dev/null
+          head=$(jq -r '.head_sha' <<< "$source")
+          [[ "$head" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags --depth=1 origin "$head"
+          git diff --exit-code "$head" HEAD -- . ':(exclude).github/workflows/qualification.yml'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUNDLE_RUN/jobs" --jq '
+            [.jobs[] | select(.conclusion == "success") | .name]
+            | index("macOS universal packaging") != null and index("macOS universal replay on x86_64") != null
+          ' | grep -Fx true
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: blit-${{ matrix.target }}-sdk
@@ -436,6 +468,8 @@ jobs:
         with:
           name: blit-macos-universal-release
           path: universal
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_macos_bundle || github.run_id }}
       - name: Check Metal availability for the universal replay
         id: graphics
         env:
