@@ -1086,6 +1086,10 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         expression.ui_kind = target.callable - NATIVE_UI_PANEL + 1;
     } else if (target.native && target.callable == NATIVE_UI_MENUBUTTON) {
         expression.ui_kind = UI_MENUBUTTON + 1;
+    } else if (target.native && target.callable == NATIVE_UI_COLORPICKER) {
+        expression.ui_kind = UI_COLORPICKER + 1;
+    } else if (target.native && target.callable == NATIVE_UI_COLORPICKERBUTTON) {
+        expression.ui_kind = UI_COLORPICKERBUTTON + 1;
     }
     expression.allocates_root = target.native &&
         (target.callable == NATIVE_COPY || target.callable == NATIVE_CREATE);

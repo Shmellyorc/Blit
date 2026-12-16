@@ -281,6 +281,11 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
             content.y = content.x / ratio;
         }
     }
+    if (ui_color_kind(node->kind)) {
+        TextLayoutOptions options = node->text_style;
+        options.size = node->style.font_size > 0 ? node->style.font_size : size;
+        ui_picker_typography(node, !local_font && node->themed_font ? node->themed_font : font, options);
+    }
     if (ui_is_text_control(node)) {
         TextLayout replacement;
         TextLayoutOptions options = node->text_style;
@@ -393,19 +398,17 @@ static Rect range_rect(Rect area, bool horizontal, double start, double length, 
                         (Rect){area.x + cross, area.y + start, thickness, length};
 }
 
-UiRangeGeometry ui_range_geometry(const UiNode *node)
+UiRangeGeometry ui_range_box(Rect area, UiRange range, UiRangeStyle style, UiKind kind)
 {
-    Rect area = ui_content_bounds(node);
-    UiRangeStyle style = ui_range_style(node);
     bool horizontal = style.axis == UI_AXIS_HORIZONTAL;
-    bool scrollbar = ui_scrollbar_kind(node->kind);
-    bool slider = ui_slider_kind(node->kind);
+    bool scrollbar = ui_scrollbar_kind(kind);
+    bool slider = ui_slider_kind(kind);
     double length = horizontal ? area.width : area.height;
     double cross = horizontal ? area.height : area.width;
     double track_size = slider ? fmin(cross, 5) : cross;
     double center = (cross - track_size) * 0.5;
-    double extent = node->range.maximum - node->range.minimum;
-    double amount = (node->range.value - node->range.minimum) / extent;
+    double extent = range.maximum - range.minimum;
+    double amount = (range.value - range.minimum) / extent;
     bool reverse = style.reversed != (!horizontal && !scrollbar);
     UiRangeGeometry geometry = {
         .track = range_rect(area, horizontal, 0, length, center, track_size),
@@ -421,6 +424,34 @@ UiRangeGeometry ui_range_geometry(const UiNode *node)
                                     thumb, (cross - thickness) * 0.5, thickness);
     }
     return geometry;
+}
+
+UiRangeGeometry ui_range_geometry(const UiNode *node)
+{
+    return ui_range_box(ui_content_bounds(node), node->range, ui_range_style(node), node->kind);
+}
+
+Rect ui_picker_popup_bounds(const UiNode *node, Rect viewport)
+{
+    Vec2 size = {fmax(node->bounds.width, 184), 144};
+    return ui_popup_placement(node->bounds, viewport, size, size.y).bounds;
+}
+
+Rect ui_picker_content(const UiNode *node, Rect bounds)
+{
+    return inset_rect(bounds, node->kind == UI_COLORPICKER ? node->style.padding : (UiInsets){6, 6, 6, 6});
+}
+
+Rect ui_picker_row(Rect content, unsigned row)
+{
+    double height = content.height / (UI_COLOR_CHANNELS + 1);
+    return (Rect){content.x, content.y + row * height, content.width, height};
+}
+
+Rect ui_picker_track_area(Rect row)
+{
+    double prefix = fmin(row.width * 0.45, 58);
+    return (Rect){row.x + prefix, row.y, row.width - prefix, row.height};
 }
 
 Rect ui_spin_button(const UiNode *node, bool increment)

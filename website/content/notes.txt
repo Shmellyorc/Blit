@@ -233,3 +233,5 @@ ui.toggle Enable boolean button values or assign a toggle to a named sibling gro
 ui.set_image_mode Set how an Image fits or repeats within its bounds.
 ui.optionbutton Choose a caption by cycling or set dropdown to true to open a list. Read the selected zero-based index with ui.value.
 ui.menubutton Open a menu and emit the zero-based command index through changed.
+ui.colorpicker Edit the red, green, blue and alpha channels and read the current color with ui.value.
+ui.colorpickerbutton Open a color editor and show its current value in the button swatch.

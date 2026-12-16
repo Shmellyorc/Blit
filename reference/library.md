@@ -1643,8 +1643,10 @@ localization replaces the spans.
 | `ui.textbox(text = "", name = "")`, `ui.textarea(text = "", name = "")` | Create single-line or multiline text controls. |
 | `ui.optionbutton(options, selected = 0, name = "", dropdown = false)` | Copies 1 to 256 captions and stores the selected zero-based index. Set `dropdown = true` to open a choice list on activation. |
 | `ui.menubutton(text, options, name = "")` | Opens a menu of 1 to 256 commands. Each choice emits its zero-based index through `changed` and keeps the button caption. |
+| `ui.colorpicker(value = #ffffff, name = "")` | Edit the red, green, blue and alpha channels of a color. |
+| `ui.colorpickerbutton(text = "", value = #ffffff, name = "")` | Display a swatch and open the same color editor in a popup. |
 | `ui.custom(children, ...)` | Creates an overlay container for custom controls. Container layout options apply. |
-| `ui.value(node)`, `ui.set_value(node, value)` | Read or replace a toggle, numeric range, text input, option, tab or fold value. |
+| `ui.value(node)`, `ui.set_value(node, value)` | Read or replace a toggle, numeric range, color, text input, option, tab or fold value. |
 | `ui.theme(node, text, surface, hover, pressed, disabled, accent, focus)` | Changes supplied palette colors for a subtree. Descendants inherit those styles and can override them. |
 | `ui.paint(node, tint, background)` | Changes the supplied tint or a single node's background. Tints multiply through the tree. |
 | `ui.skin(node, normal, hover, pressed, disabled, borders, focused)` | Retains replacement skin images for any node. Omit all images to clear the local skin. Borders are optional. |
@@ -1693,7 +1695,8 @@ Select `ui.control.ALL` for common defaults or one of `PANEL`, `STACK`,
 `SLIDER`, `PROGRESSBAR`, `TEXTBOX`, `TEXTAREA`, `OPTIONBUTTON`,
 `NINEPATCH`, `CUSTOM`, `TOGGLESWITCH`, `HSLIDER`, `VSLIDER`,
 `SCROLLBAR`, `HSCROLLBAR`, `VSCROLLBAR`, `SEPARATOR`, `HSEPARATOR`,
-`VSEPARATOR`, `SPINBOX`, or `MENUBUTTON` for individual control kinds.
+`VSEPARATOR`, `SPINBOX`, `MENUBUTTON`, `COLORPICKER`, or
+`COLORPICKERBUTTON` for individual control kinds.
 
 ```blit
 import font
@@ -1727,8 +1730,11 @@ The `ui.part` enum names the independently painted regions. Existing controls
 use `BACKGROUND` and `FOCUS`, checkbox uses `INDICATOR`, slider and progress
 bar use `TRACK` and `FILL`, sliders and scrollbars use `THUMB`, and option
 button uses `ARROW`. Toggle switches use `TRACK` and `THUMB`, separators use
-`DIVIDER`, and SpinBox uses `INCREMENT` and `DECREMENT`. Menus and dropdowns
-use `POPUP` for the overlay surface and `ITEM` for rows. Text entry uses
+`DIVIDER`, and SpinBox uses `INCREMENT` and `DECREMENT`. Popup buttons use
+`POPUP` for the overlay surface. Menus and
+color editors use `ITEM` for rows. Color editors use `TRACK`, `FILL` and
+`THUMB` for channel sliders. `SWATCH` paints beneath the chosen color in the
+button and editor, where it shows through according to alpha. Text entry uses
 `SELECTION`, `CARET`, and `COMPOSITION` for the selection, insertion caret,
 and composition underline respectively.
 Component paint takes precedence over legacy background skins and built-in
@@ -1752,7 +1758,7 @@ copies of collections retain the same theme resource through a separate handle.
 | --- | --- |
 | `ui.update(root, position = vec2(0, 0), size) -> bool` | Lays out the tree, handles the current input batch, updates hover and focus, and emits signals. It returns true if the UI consumed input. Supply the same position and size to update and draw. |
 | `ui.focus(node = nil)`, `ui.focused() -> ui_node` | Focus an enabled, visible control, clear focus with nil, or read a borrow of the currently focused control. Invisible and disabled ancestors exclude their descendants. Focusing a laid-out control scrolls it into view. |
-| `ui.activate(node)` | Activates a visible, enabled control. For menu and dropdown buttons, focuses the button and opens or closes its popup. |
+| `ui.activate(node)` | Activates a visible, enabled control. For popup buttons, focuses the button and opens or closes its popup. |
 
 Call `ui.update` once per input poll, ordinarily in `update(delta)` before
 `ui.draw` in `draw()`. Repeated calls in the same input batch skip input
@@ -1789,10 +1795,17 @@ selection and records the last chosen index afterward. Choosing a command
 again emits the index again. OptionButton emits `changed` when the selected
 index changes.
 
+ColorPicker and ColorPickerButton expose a `color` value and emit it through
+`changed` as the user edits. Drag a channel slider, or focus the editor and
+use Up and Down to choose a channel. Left and Right change the selected
+channel by one. Home and End set it to 0 or 255. The color popup keeps the
+current value when dismissed with Escape, Tab, or a press outside. Activating
+the focused button also closes its open popup.
+
 Connect a node's signal with `node.pressed.connect(callback)`. Buttons,
 texture buttons and custom nodes expose `.pressed`. Focusable controls
 expose `.focused` and `.blurred`. The `.changed` signal passes the new
-checkbox boolean, slider/progress float, option index or text string. Assigning
+checkbox boolean, slider/progress float, option index, color or text string. Assigning
 the same value emits no change. Text controls expose `.submitted`, which
 passes the current string. All signals belong to the node and are released
 with it.

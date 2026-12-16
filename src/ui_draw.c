@@ -147,7 +147,8 @@ static const char *draw_background(const UiDraw *draw, const UiNode *node, const
             color = theme->colors[UI_BACKGROUND_COLOR];
         } else if (node->kind == UI_BUTTON || node->kind == UI_TEXTUREBUTTON ||
                    ui_boolean_kind(node->kind) || node->kind == UI_TEXTBOX ||
-                   node->kind == UI_TEXTAREA || node->kind == UI_OPTIONBUTTON || node->kind == UI_MENUBUTTON || node->kind == UI_SPINBOX) {
+                   node->kind == UI_TEXTAREA || node->kind == UI_OPTIONBUTTON || node->kind == UI_MENUBUTTON ||
+                   node->kind == UI_SPINBOX || ui_color_kind(node->kind)) {
             static const UiThemeColor select[UI_SKIN_COUNT] = {
                 [UI_NORMAL] = UI_SURFACE_COLOR, [UI_HOVERED] = UI_HOVER_COLOR, [UI_PRESSED] = UI_PRESSED_COLOR,
                 [UI_DISABLED] = UI_DISABLED_COLOR, [UI_FOCUSED] = UI_SURFACE_COLOR,
@@ -158,18 +159,10 @@ static const char *draw_background(const UiDraw *draw, const UiNode *node, const
     return fill(draw->graphics, node->bounds, color_multiply(tint, color));
 }
 
-static const char *draw_range(const UiDraw *draw, const UiNode *node, const UiTheme *theme, uint32_t tint,
-                              UiPartState state, bool skinned)
+static const char *draw_range_parts(const UiDraw *draw, const UiNode *node, UiRangeGeometry geometry, UiPartState state,
+                                    uint32_t tint, uint32_t track, uint32_t accent, bool slider, bool scrollbar)
 {
-    Rect area = ui_content_bounds(node);
-    if (!drawable(area)) {
-        return NULL;
-    }
-    UiRangeGeometry geometry = ui_range_geometry(node);
-    bool slider = ui_slider_kind(node->kind), scrollbar = ui_scrollbar_kind(node->kind);
-    uint32_t accent = color_multiply(tint, theme->colors[UI_ACCENT_COLOR]);
-    const char *failure = part_box(draw, node, geometry.track, UI_PART_TRACK, state, tint,
-                                    skinned ? 0 : color_multiply(tint, theme->colors[UI_SURFACE_COLOR]));
+    const char *failure = part_box(draw, node, geometry.track, UI_PART_TRACK, state, tint, track);
     if (!failure) {
         failure = part_box(draw, node, geometry.fill, UI_PART_FILL, state, tint, scrollbar ? 0 : accent);
     }
@@ -183,6 +176,80 @@ static const char *draw_range(const UiDraw *draw, const UiNode *node, const UiTh
             failure = draw_circle(draw->graphics, (Vec2){box.x + radius, box.y + radius}, radius, true, 1, accent);
         } else {
             failure = fill(draw->graphics, box, accent);
+        }
+    }
+    return failure;
+}
+
+static const char *draw_range(const UiDraw *draw, const UiNode *node, const UiTheme *theme, uint32_t tint,
+                              UiPartState state, bool skinned)
+{
+    if (!drawable(ui_content_bounds(node))) return NULL;
+    return draw_range_parts(draw, node, ui_range_geometry(node), state, tint,
+                            skinned ? 0 : color_multiply(tint, theme->colors[UI_SURFACE_COLOR]),
+                            color_multiply(tint, theme->colors[UI_ACCENT_COLOR]),
+                            ui_slider_kind(node->kind), ui_scrollbar_kind(node->kind));
+}
+
+static const char *draw_swatch(const UiDraw *draw, const UiNode *node, Rect bounds, UiPartState state, uint32_t tint)
+{
+    if (!drawable(bounds)) return NULL;
+    uint32_t color = ui_color(node);
+    const UiPartRule *rule = part_rule(node, UI_PART_SWATCH, state, UI_PART_NORMAL);
+    const char *failure = rule ? paint_part(draw->graphics, bounds, rule, tint) : NULL;
+    if (!rule && (color & 255u) < 255) {
+        failure = fill(draw->graphics, bounds, color_multiply(tint, 0x999999ff));
+        double width = bounds.width * 0.5, height = bounds.height * 0.5;
+        for (unsigned i = 0; i < 2 && !failure; ++i) {
+            Rect cell = {bounds.x + i * width, bounds.y + i * height, width, height};
+            failure = fill(draw->graphics, cell, color_multiply(tint, 0xddddddff));
+        }
+    }
+    return failure ? failure : fill(draw->graphics, bounds, color_multiply(tint, color));
+}
+
+static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect bounds, const UiTheme *theme,
+                               uint32_t tint, UiPartState state)
+{
+    Rect content = ui_picker_content(node, bounds);
+    if (!drawable(content)) return NULL;
+    Rect swatch = ui_picker_row(content, 0);
+    swatch.height *= 0.75;
+    const char *failure = draw_swatch(draw, node, swatch, state, tint);
+    const UiColorPicker *picker = node->node_overrides->color_picker;
+    bool focused = object_handle_equal(node->handle, draw->focused);
+    const uint32_t channels[] = {0xff6b68ff, 0x63d994ff, 0x78aaffff, 0xe8ebf4ff};
+    Rect prior;
+    bool has_clip = graphics_scissor(draw->graphics, &prior);
+    for (unsigned i = 0; i < UI_COLOR_CHANNELS && !failure; ++i) {
+        Rect row = ui_picker_row(content, i + 1);
+        Rect area = ui_picker_track_area(row);
+        bool active = focused && i == picker->active && state != UI_PART_DISABLED;
+        UiPartState row_state = active ? state == UI_PART_PRESSED ? state : UI_PART_FOCUSED :
+                                       state == UI_PART_DISABLED ? state : UI_PART_NORMAL;
+        failure = part_box(draw, node, row, UI_PART_ITEM, row_state, tint,
+                           active ? color_multiply(tint, theme->colors[UI_HOVER_COLOR]) : 0);
+        UiRange range = {.maximum = 255, .value = ui_picker_channel(picker->color, i)};
+        if (!failure && drawable(area)) {
+            UiRangeGeometry geometry = ui_range_box(area, range, (UiRangeStyle){0}, UI_SLIDER);
+            uint32_t accent = row_state == UI_PART_DISABLED ? theme->colors[UI_DISABLED_COLOR] : channels[i];
+            failure = draw_range_parts(draw, node, geometry, row_state, tint,
+                                       color_multiply(tint, theme->colors[UI_PRESSED_COLOR]),
+                                       color_multiply(tint, accent), true, false);
+        }
+        Rect label_clip = {row.x, row.y, area.x - row.x, row.height};
+        if (has_clip) label_clip = ui_intersection(label_clip, prior);
+        if (!failure && drawable(label_clip)) {
+            const TextLayout *label;
+            failure = ui_picker_label(node, i, &label);
+            if (!failure && label && label->count) {
+                failure = graphics_set_scissor(draw->graphics, &label_clip);
+                if (!failure) failure = text_draw_layout(draw->graphics, label,
+                    (Vec2){row.x + 4, row.y + (row.height - label->height) * 0.5},
+                    color_multiply(tint, theme->colors[UI_TEXT_COLOR]));
+                const char *restored = graphics_set_scissor(draw->graphics, has_clip ? &prior : NULL);
+                if (!failure) failure = restored;
+            }
         }
     }
     return failure;
@@ -246,7 +313,12 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
     uint32_t text = color_multiply(tint, theme->colors[UI_TEXT_COLOR]);
     uint32_t accent = color_multiply(tint, theme->colors[UI_ACCENT_COLOR]);
     const char *failure = NULL;
-    if (node->kind == UI_CHECKBOX) {
+    if (node->kind == UI_COLORPICKER) {
+        return draw_picker(draw, node, box, theme, tint, state);
+    }
+    if (node->kind == UI_COLORPICKERBUTTON) {
+        failure = draw_swatch(draw, node, (Rect){box.x + 6, box.y + 4, fmin(22, box.width - 12), box.height - 8}, state, tint);
+    } else if (node->kind == UI_CHECKBOX) {
         Rect mark = {box.x + 7, box.y + (box.height - 12) * 0.5, 12, 12};
         bool checked = ui_checked(node);
         UiPartState value = checked ? UI_PART_CHECKED : UI_PART_UNCHECKED;
@@ -478,12 +550,8 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
     return failure;
 }
 
-static const char *draw_choice_popup(const UiDraw *draw, UiNode *node, UiChoicePopup choices, Rect viewport, Rect clip)
+static UiTheme popup_theme(const UiNode *node, uint32_t *color)
 {
-    UiChoiceGeometry geometry = ui_choice_geometry(node, viewport);
-    Rect bounds = geometry.bounds;
-    Rect visible = ui_intersection(bounds, clip);
-    if (!drawable(visible)) return NULL;
     UiTheme theme = default_theme;
     ui_merge_colors(&theme, &node->themed_colors, node->themed_colors.defined);
     const UiNode *ancestors[UI_DEPTH_LIMIT];
@@ -496,9 +564,27 @@ static const char *draw_choice_popup(const UiDraw *draw, UiNode *node, UiChoiceP
         ui_merge_colors(&theme, &item->theme, item->theme.defined);
         tint = color_multiply(tint, item->tint);
     }
+    *color = tint;
+    return theme;
+}
+
+static const char *draw_popup(const UiDraw *draw, UiNode *node, UiChoicePopup choices, unsigned color_capture,
+                              Rect viewport, Rect clip)
+{
+    bool picker = node->kind == UI_COLORPICKERBUTTON;
+    UiChoiceGeometry geometry = picker ? (UiChoiceGeometry){0} : ui_choice_geometry(node, viewport);
+    Rect bounds = picker ? ui_picker_popup_bounds(node, viewport) : geometry.bounds;
+    Rect visible = ui_intersection(bounds, clip);
+    if (!drawable(visible)) return NULL;
+    uint32_t tint;
+    UiTheme theme = popup_theme(node, &tint);
     const char *failure = graphics_set_scissor(draw->graphics, &visible);
     if (!failure) failure = part_box(draw, node, bounds, UI_PART_POPUP, UI_PART_NORMAL, tint,
                                      color_multiply(tint, theme.colors[UI_SURFACE_COLOR]));
+    if (picker) {
+        UiPartState state = color_capture ? UI_PART_PRESSED : UI_PART_FOCUSED;
+        return failure ? failure : draw_picker(draw, node, bounds, &theme, tint, state);
+    }
     size_t first = choices.first;
     if (first > node->choice_count - geometry.count) first = node->choice_count - geometry.count;
     for (size_t i = 0; i < geometry.count && !failure; ++i) {
@@ -537,7 +623,7 @@ static const char *draw_choice_popup(const UiDraw *draw, UiNode *node, UiChoiceP
 }
 
 const char *ui_draw_with_popup(UiNode *root, Graphics *graphics, ObjectHandle focused, ObjectHandle hovered,
-                               ObjectHandle pressed, UiNode *popup, UiChoicePopup choices)
+                               ObjectHandle pressed, UiNode *popup, UiChoicePopup choices, unsigned color_capture)
 {
     Vec2 size;
     if (!graphics_target_size(graphics, &size)) {
@@ -549,12 +635,12 @@ const char *ui_draw_with_popup(UiNode *root, Graphics *graphics, ObjectHandle fo
     Rect clip = clipped ? ui_intersection(previous, viewport) : viewport;
     UiDraw draw = {graphics, focused, hovered, pressed};
     const char *failure = ui_participates(root) ? draw_node(&draw, root, (UiTheme){0}, UINT32_MAX, clip, true) : NULL;
-    if (!failure && popup) failure = draw_choice_popup(&draw, popup, choices, viewport, clip);
+    if (!failure && popup) failure = draw_popup(&draw, popup, choices, color_capture, viewport, clip);
     const char *restored = graphics_set_scissor(graphics, clipped ? &previous : NULL);
     return failure ? failure : restored;
 }
 
 const char *ui_draw(UiNode *root, Graphics *graphics, ObjectHandle focused, ObjectHandle hovered, ObjectHandle pressed)
 {
-    return ui_draw_with_popup(root, graphics, focused, hovered, pressed, NULL, (UiChoicePopup){0});
+    return ui_draw_with_popup(root, graphics, focused, hovered, pressed, NULL, (UiChoicePopup){0}, 0);
 }

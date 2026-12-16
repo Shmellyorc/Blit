@@ -757,6 +757,8 @@ ui	toggle	function	void	node : ui_node	?enabled : bool	?group : string
 ui	set_image_mode	function	void	node : ui_node	mode : ui_image_mode
 ui	spinbox	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string
 ui	menubutton	function	ui_node	text : string	options : array	?name : string
+ui	colorpicker	function	ui_node	?value : color	?name : string
+ui	colorpickerbutton	function	ui_node	?text : string	?value : color	?name : string
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance
@@ -1129,6 +1131,7 @@ ui	part.INCREMENT	enum	15
 ui	part.DECREMENT	enum	16
 ui	part.POPUP	enum	17
 ui	part.ITEM	enum	18
+ui	part.SWATCH	enum	19
 ui	state.NORMAL	enum	0
 ui	state.HOVERED	enum	1
 ui	state.PRESSED	enum	2
@@ -1195,6 +1198,8 @@ ui	control.HSEPARATOR	enum	41
 ui	control.VSEPARATOR	enum	42
 ui	control.SPINBOX	enum	43
 ui	control.MENUBUTTON	enum	44
+ui	control.COLORPICKER	enum	45
+ui	control.COLORPICKERBUTTON	enum	46
 grid	connectivity.CARDINAL	enum	0
 grid	connectivity.ALL	enum	1
 scene	transition_type.CROSSFADE	enum	0

@@ -14,6 +14,7 @@ typedef struct {
     uint64_t scene;
     int64_t touch;
     double pointer_grab;
+    unsigned color_capture;
     bool processed;
     bool editing;
 } UiInteraction;
@@ -35,6 +36,8 @@ typedef struct {
     bool down;
     bool activate;
     bool cancel;
+    bool home;
+    bool end;
 } UiInputFrame;
 
 typedef struct {

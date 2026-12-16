@@ -4,6 +4,7 @@
 #endif
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -185,6 +186,14 @@ UiStyle ui_default_style(UiKind kind)
         style.minimum = (Vec2){32, 24};
         style.padding = (UiInsets){8, 4, 8, 4};
         break;
+    case UI_COLORPICKER:
+        style.minimum = (Vec2){184, 144};
+        style.padding = (UiInsets){6, 6, 6, 6};
+        break;
+    case UI_COLORPICKERBUTTON:
+        style.minimum = (Vec2){50, 24};
+        style.padding = (UiInsets){34, 4, 8, 4};
+        break;
     case UI_CHECKBOX:
         style.minimum = (Vec2){26, 23};
         style.padding = (UiInsets){25, 4, 6, 4};
@@ -263,6 +272,13 @@ const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, unsigned
     node->selection = text.length;
     node->paint_dirty = true;
     ui_dirty(node, true);
+    if (ui_color_kind(kind)) {
+        const char *failure = ui_set_color(node, UINT32_MAX);
+        if (failure) {
+            ui_destroy(node);
+            return failure;
+        }
+    }
     *result = node;
     return NULL;
 }
@@ -295,6 +311,11 @@ void ui_destroy(UiNode *node)
             free(binding);
         }
         if (node->node_overrides->pages) destroy_headers(node->node_overrides->pages);
+        UiColorPicker *picker = node->node_overrides->color_picker;
+        if (picker) {
+            for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) text_layout_destroy(&picker->labels[i]);
+            free(picker);
+        }
     }
     clear_choice_labels(node);
     ui_destroy_node_overrides(node->node_overrides);
@@ -358,14 +379,14 @@ bool ui_is_text_control(const UiNode *node)
 {
     UiKind kind = node->kind;
     return kind == UI_LABEL || kind == UI_BUTTON || ui_boolean_kind(kind) || kind == UI_TEXTBOX ||
-           kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON || kind == UI_SPINBOX;
+           kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON || kind == UI_COLORPICKERBUTTON || kind == UI_SPINBOX;
 }
 
 static bool kind_can_focus(UiKind kind)
 {
     return kind == UI_BUTTON || kind == UI_TEXTUREBUTTON || ui_boolean_kind(kind) || ui_slider_kind(kind) || ui_scrollbar_kind(kind) ||
            kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON || kind == UI_CUSTOM ||
-           kind == UI_SPINBOX || ui_has_header(kind);
+           kind == UI_SPINBOX || ui_color_kind(kind) || ui_has_header(kind);
 }
 
 bool ui_can_focus(const UiNode *node)
@@ -381,7 +402,7 @@ bool ui_event_supported(UiKind kind, UiEvent event)
     case UI_EVENT_SUBMITTED: return kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_SPINBOX;
     case UI_EVENT_CHANGED:
         return ui_boolean_kind(kind) || ui_range_kind(kind) || kind == UI_BUTTON || kind == UI_TEXTUREBUTTON ||
-               kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON || kind == UI_TEXTBOX || kind == UI_TEXTAREA || ui_has_header(kind);
+               kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON || ui_color_kind(kind) || kind == UI_TEXTBOX || kind == UI_TEXTAREA || ui_has_header(kind);
     default: return false;
     }
 }
@@ -984,6 +1005,69 @@ static void free_choices(Text *choices, size_t count)
         free((char *)choices[i].data);
     }
     free(choices);
+}
+
+bool ui_has_popup(const UiNode *node)
+{
+    return node && (node->kind == UI_COLORPICKERBUTTON || ui_has_choice_popup(node));
+}
+
+unsigned ui_picker_channel(uint32_t color, unsigned channel)
+{
+    return (color >> (8 * (UI_COLOR_CHANNELS - 1 - channel))) & 255u;
+}
+
+const char *ui_set_color(UiNode *node, uint32_t color)
+{
+    if (!ui_color_kind(node->kind)) return "color value requires a color picker";
+    if (!allocate_overrides(node)) return "out of memory allocating color picker";
+    UiColorPicker *picker = node->node_overrides->color_picker;
+    if (!picker) {
+        picker = calloc(1, sizeof *picker);
+        if (!picker) return "out of memory allocating color picker";
+        node->node_overrides->color_picker = picker;
+    }
+    for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) {
+        if (ui_picker_channel(color ^ picker->color, i)) text_layout_destroy(&picker->labels[i]);
+    }
+    picker->color = color;
+    return NULL;
+}
+
+uint32_t ui_color(const UiNode *node)
+{
+    const UiColorPicker *picker = node->node_overrides ? node->node_overrides->color_picker : NULL;
+    return picker ? picker->color : UINT32_MAX;
+}
+
+void ui_picker_typography(UiNode *node, const Font *font, TextLayoutOptions options)
+{
+    if (!node->node_overrides || !node->node_overrides->color_picker) return;
+    UiColorPicker *picker = node->node_overrides->color_picker;
+    if (picker->font == font && picker->typography.size == options.size &&
+        picker->typography.spacing == options.spacing) return;
+    for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) text_layout_destroy(&picker->labels[i]);
+    picker->font = font;
+    picker->typography = (TextLayoutOptions){.size = options.size, .spacing = options.spacing, .direction = TEXT_DIRECTION_LTR};
+}
+
+const char *ui_picker_label(const UiNode *node, unsigned channel, const TextLayout **result)
+{
+    *result = NULL;
+    UiColorPicker *picker = node->node_overrides ? node->node_overrides->color_picker : NULL;
+    if (!picker || !picker->font) return NULL;
+    TextLayout *label = &picker->labels[channel];
+    if (!label->size) {
+        char caption[6];
+        int length = snprintf(caption, sizeof caption, "%c %u", "RGBA"[channel], ui_picker_channel(picker->color, channel));
+        const char *failure = text_layout(picker->font, (Text){caption, (size_t)length}, &picker->typography, label);
+        if (failure) {
+            text_layout_destroy(label);
+            return failure;
+        }
+    }
+    *result = label;
+    return NULL;
 }
 
 bool ui_has_choice_popup(const UiNode *node)

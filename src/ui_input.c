@@ -248,6 +248,8 @@ const char *ui_emit_value(UiNode *node, UiEvent event, UiNotices *notices)
             argument = value_bool(ui_checked(node));
         } else if (ui_range_kind(node->kind)) {
             argument = (Value){VALUE_FLOAT, {.decimal = node->range.value}};
+        } else if (ui_color_kind(node->kind)) {
+            argument = (Value){VALUE_COLOR, {.color = ui_color(node)}};
         } else if (node->kind == UI_OPTIONBUTTON || node->kind == UI_MENUBUTTON) {
             argument = value_integer(ui_selected(node));
         } else if (node->kind == UI_TABPANEL) {
@@ -427,6 +429,7 @@ const char *ui_change_focus(UiInteraction *interaction, UiNode *node, UiResolve 
         ui_set_composition(previous, (Text){0});
     }
     interaction->popup = (ObjectHandle){0};
+    interaction->color_capture = 0;
     interaction->focused = handle;
     const char *failure = notice(previous, UI_EVENT_BLURRED, (Value){0}, notices);
     return failure ? failure : notice(node, UI_EVENT_FOCUSED, (Value){0}, notices);
@@ -611,9 +614,72 @@ void ui_reveal_focus(const UiNode *node)
     }
 }
 
+static double range_pointer_value(UiRangeGeometry geometry, Rect content, UiRange range, Vec2 pointer, double grab)
+{
+    if (geometry.travel <= 0) return range.value;
+    double center = (geometry.horizontal ? geometry.thumb.width : geometry.thumb.height) * 0.5;
+    double point = geometry.horizontal ? pointer.x - content.x : pointer.y - content.y;
+    double fraction = (point - center - grab) / geometry.travel;
+    if (geometry.reverse) fraction = 1 - fraction;
+    return range.minimum + fraction * (range.maximum - range.minimum);
+}
+
+static const char *picker_value(UiNode *node, unsigned channel, double value, UiNotices *notices)
+{
+    unsigned shift = 8 * (UI_COLOR_CHANNELS - 1 - channel);
+    uint32_t color = ui_color(node);
+    uint32_t channel_value = (uint32_t)round(fmax(0, fmin(255, value)));
+    uint32_t updated = (color & ~(UINT32_C(255) << shift)) | (channel_value << shift);
+    if (color == updated) return NULL;
+    const char *failure = ui_set_color(node, updated);
+    return failure ? failure : ui_emit_value(node, UI_EVENT_CHANGED, notices);
+}
+
+static const char *picker_pointer(UiInteraction *interaction, UiNode *node, Rect bounds, const UiInputFrame *input,
+                                  UiNotices *notices)
+{
+    Rect content = ui_picker_content(node, bounds);
+    if (input->pointer_pressed) {
+        interaction->color_capture = 0;
+        for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) {
+            Rect row = ui_picker_row(content, i + 1);
+            if (!input->pointer_present || !ui_contains_point(row, input->pointer)) continue;
+            node->node_overrides->color_picker->active = i;
+            if (ui_contains_point(ui_picker_track_area(row), input->pointer)) interaction->color_capture = i + 1;
+            break;
+        }
+    }
+    unsigned capture = interaction->color_capture;
+    if (input->pointer_canceled || input->pointer_released || !input->pointer_down) interaction->color_capture = 0;
+    if (!capture || !input->pointer_present || input->pointer_canceled ||
+        !(input->pointer_pressed || input->pointer_down || input->pointer_released)) return NULL;
+    unsigned channel = capture - 1;
+    Rect area = ui_picker_track_area(ui_picker_row(content, capture));
+    UiRange range = {.maximum = 255, .value = ui_picker_channel(ui_color(node), channel)};
+    UiRangeGeometry geometry = ui_range_box(area, range, (UiRangeStyle){0}, UI_SLIDER);
+    return picker_value(node, channel, range_pointer_value(geometry, area, range, input->pointer, 0), notices);
+}
+
+static const char *picker_keys(UiNode *node, const UiInputFrame *input, UiNotices *notices)
+{
+    UiColorPicker *picker = node->node_overrides->color_picker;
+    if (input->up || input->down) {
+        unsigned direction = input->up ? UI_COLOR_CHANNELS - 1 : 1;
+        picker->active = (picker->active + direction) % UI_COLOR_CHANNELS;
+    }
+    unsigned channel = picker->active;
+    double value = ui_picker_channel(picker->color, channel);
+    if (input->left) value -= 1;
+    if (input->right) value += 1;
+    if (input->home) value = 0;
+    if (input->end) value = 255;
+    return picker_value(node, channel, value, notices);
+}
+
 const char *ui_trigger(UiInteraction *interaction, UiNode *node, UiNotices *notices)
 {
-    if (!ui_focusable(node) || !ui_has_choice_popup(node)) return ui_activate(node, notices);
+    if (!ui_focusable(node) || !ui_has_popup(node)) return ui_activate(node, notices);
+    interaction->color_capture = 0;
     if (object_handle_equal(interaction->popup, node->handle)) {
         interaction->popup = (ObjectHandle){0};
     } else {
@@ -625,20 +691,8 @@ const char *ui_trigger(UiInteraction *interaction, UiNode *node, UiNotices *noti
 }
 
 static const char *choice_input(UiInteraction *interaction, UiNode *node, const UiInputFrame *input,
-                                UiNotices *notices, bool *consumed)
+                                UiNotices *notices)
 {
-    *consumed = input->pointer_pressed || input->pointer_down || input->pointer_released ||
-                input->pointer_canceled || input->wheel.x != 0 || input->wheel.y != 0 ||
-                input->up || input->down || input->left || input->right || input->activate || input->cancel;
-    if (input->next || input->previous) {
-        *consumed = false;
-        interaction->popup = (ObjectHandle){0};
-        return NULL;
-    }
-    if (input->cancel || input->pointer_canceled) {
-        interaction->popup = (ObjectHandle){0};
-        return NULL;
-    }
     UiChoiceGeometry geometry = ui_choice_geometry(node, input->viewport);
     UiChoicePopup *choices = &interaction->choices;
     size_t limit = node->choice_count - geometry.count;
@@ -679,6 +733,33 @@ static const char *choice_input(UiInteraction *interaction, UiNode *node, const 
     return failure ? failure : ui_emit_value(node, UI_EVENT_CHANGED, notices);
 }
 
+static const char *popup_input(UiInteraction *interaction, UiNode *node, const UiInputFrame *input,
+                               UiNotices *notices, bool *consumed)
+{
+    bool picker = node->kind == UI_COLORPICKERBUTTON;
+    bool tab = input->next || input->previous;
+    *consumed = !tab && (input->pointer_pressed || input->pointer_down || input->pointer_released ||
+                input->pointer_canceled || input->wheel.x != 0 || input->wheel.y != 0 ||
+                input->up || input->down || input->left || input->right || input->activate || input->cancel ||
+                (picker && (input->home || input->end)));
+    if (tab || input->cancel || input->pointer_canceled || (picker && input->activate)) {
+        interaction->popup = (ObjectHandle){0};
+        interaction->color_capture = 0;
+        return NULL;
+    }
+    if (!picker) return choice_input(interaction, node, input, notices);
+    Rect bounds = ui_picker_popup_bounds(node, input->viewport);
+    if (input->pointer_pressed && (!input->pointer_present || !ui_contains_point(bounds, input->pointer))) {
+        interaction->popup = (ObjectHandle){0};
+        interaction->color_capture = 0;
+        return NULL;
+    }
+    const char *failure = picker_pointer(interaction, node, bounds, input, notices);
+    if (!failure && (input->up || input->down || input->left || input->right || input->home || input->end))
+        failure = picker_keys(node, input, notices);
+    return failure;
+}
+
 static const char *pointer_input(UiInteraction *interaction, UiNode *root, const UiInputFrame *input,
                                  UiResolve resolve, void *context, UiNotices *notices, bool *consumed)
 {
@@ -704,6 +785,7 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
         failure = ui_change_focus(interaction, focus, resolve, context, notices);
         interaction->pressed = focus ? focus->handle : (ObjectHandle){0};
         interaction->pointer_grab = 0;
+        interaction->color_capture = 0;
         *consumed |= focus != NULL;
         if (!failure && focus && focus->kind == UI_SPINBOX &&
             ui_contains_point(ui_spin_button(focus, input->pointer.y < focus->bounds.y + focus->bounds.height * 0.5), input->pointer)) {
@@ -733,7 +815,10 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
     }
     UiNode *pressed = resolve(context, interaction->pressed);
     if (!failure && ui_focusable(pressed) && ui_inside_tree(pressed, root)) {
-        if (ui_is_split(pressed) && !input->pointer_canceled && input->pointer_present &&
+        if (pressed->kind == UI_COLORPICKER) {
+            if (input->pointer_down || input->pointer_released || input->pointer_canceled) *consumed = true;
+            failure = picker_pointer(interaction, pressed, pressed->bounds, input, notices);
+        } else if (ui_is_split(pressed) && !input->pointer_canceled && input->pointer_present &&
             (input->pointer_down || input->pointer_released) && !input->pointer_pressed) {
             Rect content = ui_content_bounds(pressed), gap = ui_split_divider(pressed);
             bool horizontal = ui_split_horizontal(pressed);
@@ -749,13 +834,8 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
                    input->pointer_present && (input->pointer_down || input->pointer_pressed)) {
             Rect content = ui_content_bounds(pressed);
             UiRangeGeometry geometry = ui_range_geometry(pressed);
-            double center = (geometry.horizontal ? geometry.thumb.width : geometry.thumb.height) * 0.5;
-            double point = geometry.horizontal ? input->pointer.x - content.x : input->pointer.y - content.y;
-            if (geometry.travel > 0) {
-                double ratio = (point - center - interaction->pointer_grab) / geometry.travel;
-                if (geometry.reverse) ratio = 1 - ratio;
-                failure = set_range_value(pressed, pressed->range.minimum + ratio * (pressed->range.maximum - pressed->range.minimum), notices);
-            }
+            double value = range_pointer_value(geometry, content, pressed->range, input->pointer, interaction->pointer_grab);
+            if (geometry.travel > 0) failure = set_range_value(pressed, value, notices);
             *consumed = true;
         } else if (!input->pointer_canceled && input->pointer_released && pressed == hit && pressed->kind != UI_SPINBOX) {
             if (pressed->kind == UI_TABPANEL) {
@@ -784,6 +864,7 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
     if (!object_handle_equal(interaction->root, root->handle)) {
         interaction->root = root->handle;
         interaction->hovered = interaction->pressed = interaction->popup = (ObjectHandle){0};
+        interaction->color_capture = 0;
     }
     if (!ui_inside_tree(focused, root) || !ui_focusable(focused)) {
         const char *failure = ui_change_focus(interaction, NULL, resolve, context, notices);
@@ -793,11 +874,12 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
     }
     if (interaction->popup.generation) {
         UiNode *popup = resolve(context, interaction->popup);
-        if (ui_inside_tree(popup, root) && ui_focusable(popup) && ui_has_choice_popup(popup)) {
-            const char *failure = choice_input(interaction, popup, &input, notices, consumed);
+        if (ui_inside_tree(popup, root) && ui_focusable(popup) && ui_has_popup(popup)) {
+            const char *failure = popup_input(interaction, popup, &input, notices, consumed);
             if (failure || !(input.next || input.previous)) return failure;
         } else {
             interaction->popup = (ObjectHandle){0};
+            interaction->color_capture = 0;
         }
     }
     const char *failure = pointer_input(interaction, root, &input, resolve, context, notices, consumed);
@@ -807,8 +889,13 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
     focused = resolve(context, interaction->focused);
     bool horizontal = input.left || input.right;
     bool vertical = input.up || input.down;
-    bool dropdown = ui_has_choice_popup(focused);
+    bool dropdown = ui_has_popup(focused);
     bool options = focused && focused->kind == UI_OPTIONBUTTON && !dropdown;
+    if (focused && focused->kind == UI_COLORPICKER && !input.next && !input.previous &&
+        (horizontal || vertical || input.home || input.end)) {
+        *consumed = true;
+        return picker_keys(focused, &input, notices);
+    }
     if (dropdown && input.down && !input.next && !input.previous) {
         *consumed = true;
         return ui_trigger(interaction, focused, notices);

@@ -56,12 +56,28 @@ typedef struct {
     bool stretch;
 } UiCanvasBinding;
 
+enum { UI_COLOR_CHANNELS = 4 };
+
+typedef struct {
+    TextLayout labels[UI_COLOR_CHANNELS];
+    TextLayoutOptions typography;
+    const Font *font;
+    uint32_t color;
+    unsigned active;
+} UiColorPicker;
+
+static inline bool ui_color_kind(UiKind kind)
+{
+    return kind == UI_COLORPICKER || kind == UI_COLORPICKERBUTTON;
+}
+
 typedef struct UiNodeOverrides {
     UiPartRule *rules;
     Text variation;
     UiLayoutOptions layout;
     UiPageLayout *pages;
     UiCanvasBinding *canvas;
+    UiColorPicker *color_picker;
     UiRangeStyle range_style;
     Text toggle_group;
     UiImageMode image_mode;
@@ -217,6 +233,14 @@ typedef struct {
     bool reverse;
 } UiRangeGeometry;
 UiRangeGeometry ui_range_geometry(const UiNode *node);
+UiRangeGeometry ui_range_box(Rect area, UiRange range, UiRangeStyle style, UiKind kind);
+Rect ui_picker_popup_bounds(const UiNode *node, Rect viewport);
+Rect ui_picker_content(const UiNode *node, Rect bounds);
+Rect ui_picker_row(Rect content, unsigned row);
+Rect ui_picker_track_area(Rect row);
+unsigned ui_picker_channel(uint32_t color, unsigned channel);
+void ui_picker_typography(UiNode *node, const Font *font, TextLayoutOptions options);
+const char *ui_picker_label(const UiNode *node, unsigned channel, const TextLayout **result);
 Rect ui_spin_button(const UiNode *node, bool increment);
 Rect ui_page_body(const UiNode *node);
 Rect ui_header_bounds(const UiNode *node, size_t index, double offset);

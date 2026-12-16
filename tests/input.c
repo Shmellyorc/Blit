@@ -253,6 +253,85 @@ static int choice_popup_input(void)
     return 0;
 }
 
+static int color_picker_input(void)
+{
+    FontStore fonts = {0};
+    Font *font;
+    CHECK(!font_default(&fonts, &font));
+    UiNode *picker = NULL;
+    CHECK(!ui_create(UI_COLORPICKER, (Text){0}, (Text){0}, ui_default_style(UI_COLORPICKER), 0, &picker));
+    ui_set_handle(picker, (ObjectHandle){1, 1});
+    ui_set_signal(picker, UI_EVENT_CHANGED, (ObjectHandle){3, 1});
+    CHECK(!ui_set_color(picker, 0x00402080u));
+    CHECK(!ui_layout(picker, font, (Vec2){0, 0}, (Vec2){184, 144}));
+
+    UiInteraction interaction = {0};
+    UiNotices notices = {0};
+    Rect viewport = {0, 0, 224, 200};
+    bool consumed;
+    UiInputFrame frame = {.viewport = viewport, .pointer = {100, 45}, .pointer_present = true,
+                          .pointer_down = true, .pointer_pressed = true};
+    CHECK(!ui_update(&interaction, picker, frame, split_lookup, picker, &notices, &consumed) && consumed);
+    CHECK(interaction.color_capture == 1 && notices.count == 1);
+    frame.pointer = (Vec2){216, 130};
+    frame.pointer_pressed = false;
+    CHECK(!ui_update(&interaction, picker, frame, split_lookup, picker, &notices, &consumed) && consumed);
+    CHECK(ui_color(picker) == 0xff402080u);
+    frame.pointer_released = true;
+    frame.pointer_down = false;
+    CHECK(!ui_update(&interaction, picker, frame, split_lookup, picker, &notices, &consumed) && consumed);
+    CHECK(interaction.color_capture == 0 && notices.count == 2);
+    CHECK(ui_notice_items(&notices)[1].argument.kind == VALUE_COLOR &&
+          ui_notice_items(&notices)[1].argument.as.color == 0xff402080u);
+    frame = (UiInputFrame){.viewport = viewport, .down = true, .right = true};
+    CHECK(!ui_update(&interaction, picker, frame, split_lookup, picker, &notices, &consumed) && consumed);
+    CHECK(ui_color(picker) == 0xff412080u);
+    frame = (UiInputFrame){.viewport = viewport, .up = true, .home = true};
+    CHECK(!ui_update(&interaction, picker, frame, split_lookup, picker, &notices, &consumed) && consumed);
+    CHECK(ui_color(picker) == 0x00412080u);
+    ui_discard_notices(&notices);
+    ui_destroy(picker);
+
+    UiNode *button = NULL;
+    CHECK(!ui_create(UI_COLORPICKERBUTTON, (Text){0}, text_from_cstr("Paint"),
+                     ui_default_style(UI_COLORPICKERBUTTON), 0, &button));
+    ui_set_handle(button, (ObjectHandle){2, 1});
+    CHECK(!ui_set_color(button, 0x6f886380u));
+    CHECK(!ui_layout(button, font, (Vec2){0, 0}, (Vec2){88, 24}));
+    interaction = (UiInteraction){0};
+    frame = (UiInputFrame){.viewport = viewport, .pointer = {10, 10}, .pointer_present = true,
+                           .pointer_down = true, .pointer_pressed = true};
+    CHECK(!ui_update(&interaction, button, frame, split_lookup, button, &notices, &consumed) && consumed);
+    CHECK(!interaction.popup.generation);
+    frame.pointer_pressed = frame.pointer_down = false;
+    frame.pointer_released = true;
+    CHECK(!ui_update(&interaction, button, frame, split_lookup, button, &notices, &consumed) && consumed);
+    CHECK(object_handle_equal(interaction.popup, ui_handle(button)));
+    frame = (UiInputFrame){.viewport = viewport, .pointer = {100, 65}, .pointer_present = true,
+                          .pointer_down = true, .pointer_pressed = true};
+    CHECK(!ui_update(&interaction, button, frame, split_lookup, button, &notices, &consumed) && consumed);
+    CHECK(interaction.color_capture == 1);
+    frame.pointer = (Vec2){220, 195};
+    frame.pointer_pressed = false;
+    CHECK(!ui_update(&interaction, button, frame, split_lookup, button, &notices, &consumed) && consumed);
+    CHECK(ui_color(button) == 0xff886380u);
+    frame.pointer_down = false;
+    frame.pointer_released = true;
+    CHECK(!ui_update(&interaction, button, frame, split_lookup, button, &notices, &consumed) && consumed);
+    CHECK(interaction.popup.generation && !interaction.color_capture);
+    frame = (UiInputFrame){.viewport = viewport, .up = true, .end = true};
+    CHECK(!ui_update(&interaction, button, frame, split_lookup, button, &notices, &consumed) && consumed);
+    CHECK(ui_color(button) == 0xff8863ffu);
+    frame = (UiInputFrame){.viewport = viewport, .cancel = true};
+    CHECK(!ui_update(&interaction, button, frame, split_lookup, button, &notices, &consumed) && consumed);
+    CHECK(!interaction.popup.generation && ui_color(button) == 0xff8863ffu);
+    ui_discard_notices(&notices);
+    ui_destroy(button);
+    font_destroy(font);
+    font_store_destroy(&fonts);
+    return 0;
+}
+
 static void poll_input(Input *input)
 {
     input_begin_frame(input);
@@ -537,6 +616,7 @@ int main(void)
     CHECK(!tab_input());
     CHECK(!range_input());
     CHECK(!choice_popup_input());
+    CHECK(!color_picker_input());
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
     return 0;
 }

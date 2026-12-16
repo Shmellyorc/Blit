@@ -342,3 +342,27 @@ ui.set_value(palette, 2)
 assert(ui.text(palette) == "Amber")
 free(palette)
 ```
+
+
+### Bind a color picker to a preview
+
+Use the `color` from `changed` to repaint a preview. A ColorPickerButton
+opens the same RGBA editor in a popup.
+
+```blit
+import ui
+
+brush := ui.colorpickerbutton("Brush", value = #407abd)
+sample := ui.panel(size = vec2(88, 32))
+controls := ui.hbox([brush, sample], spacing = 8)
+
+fn paint_sample(value : color)
+    ui.paint(sample, background = value)
+end
+
+paint_sample(ui.value(brush))
+brush.changed.connect(paint_sample)
+ui.set_value(brush, #ffc366)
+assert(ui.value(brush) == #ffc366)
+free(controls)
+```

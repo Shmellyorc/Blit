@@ -371,6 +371,7 @@ static const SignalInfo animation_finished_info = {.name = {"finished", 8}};
 static const ParameterInfo ui_event_bool = {.name = {"value", 5}, .type = TYPE_BOOL};
 static const ParameterInfo ui_event_float = {.name = {"value", 5}, .type = TYPE_FLOAT};
 static const ParameterInfo ui_event_int = {.name = {"value", 5}, .type = TYPE_INT};
+static const ParameterInfo ui_event_color = {.name = {"value", 5}, .type = TYPE_COLOR};
 static const ParameterInfo ui_event_text = {.name = {"text", 4}, .type = TYPE_STRING};
 static const SignalInfo ui_pressed_info = {.name = {"pressed", 7}};
 static const SignalInfo ui_focused_info = {.name = {"focused", 7}};
@@ -378,6 +379,7 @@ static const SignalInfo ui_blurred_info = {.name = {"blurred", 7}};
 static const SignalInfo ui_toggle_info = {.name = {"changed", 7}, .parameters = &ui_event_bool, .count = 1};
 static const SignalInfo ui_range_info = {.name = {"changed", 7}, .parameters = &ui_event_float, .count = 1};
 static const SignalInfo ui_option_info = {.name = {"changed", 7}, .parameters = &ui_event_int, .count = 1};
+static const SignalInfo ui_color_info = {.name = {"changed", 7}, .parameters = &ui_event_color, .count = 1};
 static const SignalInfo ui_edit_info = {.name = {"changed", 7}, .parameters = &ui_event_text, .count = 1};
 static const SignalInfo ui_submit_info = {.name = {"submitted", 9}, .parameters = &ui_event_text, .count = 1};
 
@@ -8409,6 +8411,7 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
         case UI_FOLDPANEL: definition = &ui_toggle_info; break;
         case UI_SLIDER: case UI_HSLIDER: case UI_VSLIDER: case UI_PROGRESSBAR:
         case UI_SCROLLBAR: case UI_HSCROLLBAR: case UI_VSCROLLBAR: case UI_SPINBOX: definition = &ui_range_info; break;
+        case UI_COLORPICKER: case UI_COLORPICKERBUTTON: definition = &ui_color_info; break;
         case UI_OPTIONBUTTON: case UI_MENUBUTTON: case UI_TABPANEL: definition = &ui_option_info; break;
         case UI_TEXTBOX: case UI_TEXTAREA: definition = &ui_edit_info; break;
         default: break;
@@ -8667,7 +8670,9 @@ static bool read_skin_borders(const Slot *slot, UiSkinSpec *skin)
 static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     UiKind kind;
-    if (operation == NATIVE_UI_MENUBUTTON) {
+    if (operation == NATIVE_UI_COLORPICKER || operation == NATIVE_UI_COLORPICKERBUTTON) {
+        kind = operation == NATIVE_UI_COLORPICKER ? UI_COLORPICKER : UI_COLORPICKERBUTTON;
+    } else if (operation == NATIVE_UI_MENUBUTTON) {
         kind = UI_MENUBUTTON;
     } else if (operation == NATIVE_UI_SPINBOX) {
         kind = UI_SPINBOX;
@@ -8720,6 +8725,11 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
                            args[3].bound ? args[3].value.as.decimal :
                                kind == UI_SPINBOX ? fmin(1, args[1].value.as.decimal - args[0].value.as.decimal) : 0,
                            args[2].bound ? args[2].value.as.decimal : args[0].value.as.decimal};
+    } else if (kind == UI_COLORPICKER || kind == UI_COLORPICKERBUTTON) {
+        if (kind == UI_COLORPICKERBUTTON) {
+            text = args[0].bound ? value_string_text(args[0].value) : (Text){0};
+            name_slot = 2;
+        }
     } else if (kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON) {
         name_slot = 2;
         bool menu = kind == UI_MENUBUTTON;
@@ -8786,6 +8796,9 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
             failure = ui_set_range_style(node, range_style);
         } else if (ui_boolean_kind(kind)) {
             failure = ui_set_checked(node, args[1].bound && args[1].value.as.boolean);
+        } else if (kind == UI_COLORPICKER || kind == UI_COLORPICKERBUTTON) {
+            size_t slot = kind == UI_COLORPICKER ? 0 : 1;
+            if (args[slot].bound) failure = ui_set_color(node, args[slot].value.as.color);
         } else if (kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON) {
             failure = ui_set_options(node, choices, count, selected);
             if (!failure && kind == UI_OPTIONBUTTON && args[3].bound && args[3].value.as.boolean)
@@ -9036,6 +9049,17 @@ static bool native_ui_value(Vm *vm, const Frame *frame, NativeId operation, UiNo
         }
         break;
     }
+    case UI_COLORPICKER: case UI_COLORPICKERBUTTON:
+        if (!set) {
+            *result = (Value){VALUE_COLOR, {.color = ui_color(node)}};
+        } else if (args[1].value.kind != VALUE_COLOR) {
+            failure = "color picker needs a color value";
+        } else {
+            uint32_t color = args[1].value.as.color;
+            changed = ui_color(node) != color;
+            failure = ui_set_color(node, color);
+        }
+        break;
     case UI_OPTIONBUTTON: case UI_MENUBUTTON:
         if (set) {
             int64_t selected = -1;
@@ -9105,8 +9129,9 @@ static bool native_ui_draw(Vm *vm, const Frame *frame, UiNode *node, const Slot 
     }
     if (!failure) {
         UiNode *popup = heap_ui_node(&vm->heap, vm->ui.popup);
-        if (!ui_inside_tree(popup, node) || !ui_focusable(popup) || !ui_has_choice_popup(popup)) popup = NULL;
-        failure = ui_draw_with_popup(node, vm->graphics, vm->ui.focused, vm->ui.hovered, vm->ui.pressed, popup, vm->ui.choices);
+        if (!ui_inside_tree(popup, node) || !ui_focusable(popup) || !ui_has_popup(popup)) popup = NULL;
+        failure = ui_draw_with_popup(node, vm->graphics, vm->ui.focused, vm->ui.hovered, vm->ui.pressed,
+                                     popup, vm->ui.choices, vm->ui.color_capture);
         const char *restore = graphics_set_camera(vm->graphics, heap_camera(&vm->heap, vm->active_camera));
         failure = failure ? failure : restore;
     }
@@ -9240,6 +9265,8 @@ static void read_ui_input(Vm *vm, UiInputFrame *frame)
     frame->up = ui_key(input, "Up", INPUT_PRESSED);
     frame->down = ui_key(input, "Down", INPUT_PRESSED);
     frame->cancel = ui_key(input, "Escape", INPUT_PRESSED);
+    frame->home = ui_key(input, "Home", INPUT_PRESSED);
+    frame->end = ui_key(input, "End", INPUT_PRESSED);
     frame->activate = !editing && (ui_key(input, "Return", INPUT_PRESSED) ||
                       ui_key(input, "Keypad Enter", INPUT_PRESSED) || ui_key(input, "Space", INPUT_PRESSED));
     for (size_t i = 0; i < input_gamepad_count(input); ++i) {
@@ -9492,13 +9519,13 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
     case NATIVE_UI_UPDATE: return native_ui_update(vm, frame, node, args, result);
     case NATIVE_UI_ACTIVATE: {
         UiNotices notices = {0};
-        if (ui_has_choice_popup(node) && ui_focusable(node)) {
+        if (ui_has_popup(node) && ui_focusable(node)) {
             vm->ui.root = ui_handle(ui_root(node));
             vm->ui.scene = frame->scene ? frame->scene->id : 0;
             failure = ui_change_focus(&vm->ui, node, resolve_ui_node, &vm->heap, &notices);
         }
         if (!failure) failure = ui_trigger(&vm->ui, node, &notices);
-        if (!failure && ui_has_choice_popup(node)) {
+        if (!failure && ui_has_popup(node)) {
             ui_reveal_focus(node);
             failure = update_ui_ime(vm);
         }
@@ -11867,6 +11894,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     case NATIVE_UI_TOGGLESWITCH: case NATIVE_UI_HSLIDER: case NATIVE_UI_VSLIDER:
     case NATIVE_UI_SCROLLBAR: case NATIVE_UI_HSCROLLBAR: case NATIVE_UI_VSCROLLBAR:
     case NATIVE_UI_SEPARATOR: case NATIVE_UI_HSEPARATOR: case NATIVE_UI_VSEPARATOR: case NATIVE_UI_SPINBOX: case NATIVE_UI_MENUBUTTON:
+    case NATIVE_UI_COLORPICKER: case NATIVE_UI_COLORPICKERBUTTON:
         return native_ui_control(vm, frame, id, args, result);
     case NATIVE_UI_RANGE_STYLE: case NATIVE_UI_TOGGLE: case NATIVE_UI_SET_IMAGE_MODE: {
         UiNode *node;

@@ -1,0 +1,43 @@
+import draw
+import input
+import ui
+import window
+
+preview := ui.panel(size = vec2(144, 76))
+foreground := ui.colorpickerbutton("Preview", value = #50ae9d)
+background := ui.colorpicker(value = #252f49)
+controls := ui.vbox([
+    ui.hbox([foreground, preview], spacing = 12),
+    ui.label("Window background"),
+    background
+], padding = 16, spacing = 12)
+window_color := #252f49
+
+fn update_preview(value : color)
+    ui.paint(preview, background = value)
+end
+
+fn update_background(value : color)
+    window_color = value
+end
+
+export fn enter()
+    window.create(430, 340, "Blit Color Controls")
+    update_preview(ui.value(foreground))
+    foreground.changed.connect(update_preview)
+    background.changed.connect(update_background)
+end
+
+export fn update(delta : float)
+    consumed := ui.update(controls)
+    if not consumed and input.key_pressed("Escape") then window.close() end
+end
+
+export fn draw()
+    draw.clear(window_color)
+    ui.draw(controls)
+end
+
+export fn exit()
+    free(controls)
+end
