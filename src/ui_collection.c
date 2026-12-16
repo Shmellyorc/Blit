@@ -333,6 +333,13 @@ int64_t ui_item_id(const UiNode *node, size_t index)
     return index < ui_item_count(node) ? node->node_overrides->collection->items[index].id : -1;
 }
 
+bool ui_item_enabled(const UiNode *node, int64_t id)
+{
+    const UiCollection *collection = ui_has_items(node) ? node->node_overrides->collection : NULL;
+    size_t index = find_id(collection, id);
+    return index != SIZE_MAX && !collection->items[index].disabled;
+}
+
 bool ui_item_selected(const UiNode *node, size_t index)
 {
     return index < ui_item_count(node) && node->node_overrides->collection->items[index].selected;

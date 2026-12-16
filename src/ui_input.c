@@ -729,6 +729,44 @@ bool ui_focus_allowed(const UiInteraction *interaction, const UiNode *node, UiRe
     return false;
 }
 
+bool ui_drag_allowed(const UiInteraction *interaction, const UiNode *node, UiResolve resolve, void *context)
+{
+    const UiNode *root = resolve(context, interaction->drag.root);
+    const UiNode *layer = top_layer(interaction, resolve, context);
+    if (!root || !visible_overlay_path(node, root) || transient_overlay(interaction) ||
+        (layer && layer->kind == UI_POPUPMENU) || !ui_focus_allowed(interaction, node, resolve, context)) return false;
+    for (const UiNode *parent = node; parent; parent = parent->parent) {
+        if (parent->kind == UI_TOOLTIP || (ui_overlay_kind(parent->kind) && !ui_overlay_open(parent))) return false;
+        if (parent == root) break;
+    }
+    return true;
+}
+
+bool ui_drag_source_available(const UiInteraction *interaction, const UiNode *node, UiResolve resolve, void *context)
+{
+    return ui_drag_registered(node, true) && ui_drag_allowed(interaction, node, resolve, context) &&
+           (!interaction->drag.has_item || ui_item_enabled(node, interaction->drag.item));
+}
+
+bool ui_drag_drop_point(const UiNode *node, Vec2 *position, bool supplied)
+{
+    Rect bounds = node->bounds;
+    if (!ui_overlay_kind(node->kind)) {
+        for (const UiNode *parent = node->parent; parent; parent = parent->parent) {
+            bounds = ui_child_viewport(parent, bounds);
+            if (ui_overlay_kind(parent->kind)) break;
+        }
+    }
+    if (!(bounds.width > 0 && bounds.height > 0)) return false;
+    if (!supplied) *position = (Vec2){bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5};
+    return ui_contains_point(bounds, *position);
+}
+
+const char *ui_drag_notice(UiNode *node, UiEvent event, bool success, UiNotices *notices)
+{
+    return notice(node, event, event == UI_EVENT_DRAG_ENDED ? value_bool(success) : (Value){0}, notices);
+}
+
 UiNode *ui_shown_tooltip(const UiInteraction *interaction, const UiNode *root, UiResolve resolve, void *context)
 {
     if (!interaction->tooltip.shown || !interaction->pointer_present || transient_overlay(interaction) ||
@@ -915,12 +953,25 @@ const char *ui_close_overlay(UiInteraction *interaction, UiNode *node, UiResolve
     return NULL;
 }
 
-static void hit_tooltip(const UiNode *node, Vec2 point, UiNode **tip)
+typedef struct {
+    UiNode *node;
+    UiNode *tooltip;
+    UiNode *drag;
+    bool track_tooltip;
+    bool find_source;
+    bool find_target;
+} UiHit;
+
+static void hit_attachments(UiNode *node, Vec2 point, UiHit *hit)
 {
-    if (tip && !*tip && ui_contains_point(node->bounds, point)) *tip = ui_tooltip(node);
+    bool tooltip = hit->track_tooltip && !hit->tooltip;
+    bool drag = !hit->drag && (hit->find_source || hit->find_target);
+    if ((!tooltip && !drag) || !ui_contains_point(node->bounds, point)) return;
+    if (tooltip) hit->tooltip = ui_tooltip(node);
+    if (drag && ui_drag_registered(node, hit->find_source)) hit->drag = node;
 }
 
-static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiNode **result, UiNode **tip)
+static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiHit *hit)
 {
     if (!node->style.visible || !node->style.enabled || !ui_contains_point(clip, point)) return NULL;
     Rect content = node->style.clip ? ui_intersection(
@@ -931,43 +982,43 @@ static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiNode **result
             size_t index = ui_header_at(node, point);
             if (index != SIZE_MAX) {
                 ui_pages(node)->hovered = index;
-                *result = node;
-                hit_tooltip(node, point, tip);
+                hit->node = node;
+                hit_attachments(node, point, hit);
                 return NULL;
             }
         }
         if (node->style.clip) content = ui_intersection(ui_page_body(node), content);
         if (node->kind == UI_TABPANEL) {
             UiNode *active = ui_pages(node)->active;
-            const char *failure = active ? hit_node(active, content, point, result, tip) : NULL;
-            hit_tooltip(node, point, tip);
+            const char *failure = active ? hit_node(active, content, point, hit) : NULL;
+            hit_attachments(node, point, hit);
             return failure;
         }
         if (!ui_expanded(node)) {
-            hit_tooltip(node, point, tip);
+            hit_attachments(node, point, hit);
             return NULL;
         }
     }
     bool split = ui_split_kind(node->kind);
     bool divider = split && node->visible_children == 2;
     if (divider && ui_contains_point(content, point) && ui_contains_point(ui_split_divider(node), point)) {
-        *result = node;
-        hit_tooltip(node, point, tip);
+        hit->node = node;
+        hit_attachments(node, point, hit);
         return NULL;
     }
     const char *failure = NULL;
     if (node->child_count && !ui_has_items(node) && ui_contains_point(content, point)) {
         if (!ui_paint_order(node)) return "out of memory ordering UI hit targets";
-        for (size_t i = node->child_count; i > 0 && !*result && !failure; --i) {
+        for (size_t i = node->child_count; i > 0 && !hit->node && !failure; --i) {
             UiNode *child = node->paint[i - 1].node;
-            if (ui_in_flow(child)) failure = hit_node(child, content, point, result, tip);
+            if (ui_in_flow(child)) failure = hit_node(child, content, point, hit);
         }
     }
-    if (!failure && !*result && ui_contains_point(node->bounds, point) &&
+    if (!failure && !hit->node && ui_contains_point(node->bounds, point) &&
         ((!split && !page_panel && ui_can_focus(node)) || node->kind == UI_SCROLL || node->kind == UI_LISTVIEW)) {
-        *result = node;
+        hit->node = node;
     }
-    hit_tooltip(node, point, tip);
+    hit_attachments(node, point, hit);
     return failure;
 }
 
@@ -1177,10 +1228,10 @@ static const char *popup_input(UiInteraction *interaction, UiNode *node, const U
     return failure;
 }
 
-static const char *pointer_hit(UiNode *root, const UiInputFrame *input, UiNode **hit, UiNode **tip)
+static const char *pointer_hit(UiNode *root, const UiInputFrame *input, UiHit *hit)
 {
     bool available = root && ui_participates(root) && (!ui_overlay_kind(root->kind) || ui_overlay_open(root));
-    return input->pointer_present && available ? hit_node(root, input->viewport, input->pointer, hit, tip) : NULL;
+    return input->pointer_present && available ? hit_node(root, input->viewport, input->pointer, hit) : NULL;
 }
 
 static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNode *hit, const UiInputFrame *input,
@@ -1379,21 +1430,22 @@ static const char *menu_input(UiInteraction *interaction, UiNode *root, UiNode *
     UiNode *outer = menu_branch(menu, NULL);
     UiNode *surface = menu;
     while (surface && (!input.pointer_present || !ui_contains_point(surface->bounds, input.pointer))) surface = parent_menu(surface);
-    UiNode *hit = NULL;
+    UiHit picked = {0};
     const char *failure = NULL;
     if (surface) {
-        failure = pointer_hit(surface, &input, &hit, NULL);
+        failure = pointer_hit(surface, &input, &picked);
     } else {
         UiNode *bar = menu_group(outer);
         if (bar && bar->kind == UI_MENUBAR && input.pointer_present && ui_contains_point(bar->bounds, input.pointer)) {
             size_t index = overlay_at(interaction, &input, resolve, context);
             UiNode *scope = index == SIZE_MAX ? root : resolve(context, interaction->overlays[index].node);
             if (ui_inside_tree(bar, scope) && ui_focus_allowed(interaction, bar, resolve, context))
-                failure = pointer_hit(scope, &input, &hit, NULL);
-            if (hit && hit->parent == bar) surface = bar;
-            else hit = NULL;
+                failure = pointer_hit(scope, &input, &picked);
+            if (picked.node && picked.node->parent == bar) surface = bar;
+            else picked.node = NULL;
         }
     }
+    UiNode *hit = picked.node;
     if (failure) return failure;
     if (!surface) {
         interaction->hovered = (ObjectHandle){0};
@@ -1481,6 +1533,20 @@ static const char *overlay_chrome_input(UiInteraction *interaction, UiNode *node
     return failure;
 }
 
+static void arm_drag(UiDrag *drag, UiNode *source, const UiNode *root, Vec2 position)
+{
+    if (!source) return;
+    size_t item = SIZE_MAX;
+    if (ui_has_items(source)) {
+        item = ui_collection_at(source, position);
+        UiCollection *collection = source->node_overrides->collection;
+        if (item >= collection->count || collection->items[item].disabled || ui_tree_hit_marker(source, item, position)) return;
+    }
+    *drag = (UiDrag){.source = source->handle, .root = root->handle, .origin = position,
+                     .armed = true, .from_pointer = true, .has_item = item != SIZE_MAX};
+    if (drag->has_item) drag->item = ui_item_id(source, item);
+}
+
 const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame input, UiResolve resolve, void *context,
                      UiNotices *notices, bool *consumed)
 {
@@ -1492,6 +1558,33 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
         reset_pointer_capture(interaction);
         interaction->pointer_present = false;
     }
+    UiDrag *drag = &interaction->drag;
+    bool live_drag = drag->active || drag->armed;
+    bool source_available = live_drag && object_handle_equal(drag->root, root->handle) &&
+                            ui_drag_source_available(interaction, resolve(context, drag->source), resolve, context);
+    if (drag->active && (!source_available || input.cancel || input.pointer_canceled)) {
+        drag->cancel = true;
+        *consumed = true;
+        return NULL;
+    }
+    if (drag->active && !drag->from_pointer && input.pointer_pressed && input.pointer_present) {
+        drag->from_pointer = true;
+        drag->origin = input.pointer;
+    }
+    if (drag->armed) {
+        if (!source_available || input.cancel || input.pointer_canceled || (!input.pointer_down && !input.pointer_released)) {
+            drag->armed = false;
+        } else if (input.pointer_present) {
+            Vec2 delta = {input.pointer.x - drag->origin.x, input.pointer.y - drag->origin.y};
+            if (delta.x * delta.x + delta.y * delta.y >= 36) {
+                drag->armed = false;
+                drag->begin = true;
+                interaction->pressed = (ObjectHandle){0};
+                interaction->hovered = (ObjectHandle){0};
+                interaction->color_capture = 0;
+            }
+        }
+    }
     bool moved = input.pointer_present && !input.pointer_touch && interaction->pointer_present &&
                  (input.pointer.x != interaction->pointer.x || input.pointer.y != interaction->pointer.y);
     bool hover_motion = moved || !interaction->pointer_present;
@@ -1502,10 +1595,11 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
                  input.up || input.down || input.activate || input.cancel || input.toggle_item || input.home || input.end;
     if (hover_motion) interaction->tooltip.blocked = false;
     bool hover_present = interaction->pointer_present && !input.pointer_outside;
-    if (acted || !hover_present) {
+    if (acted || !hover_present || drag->active || drag->begin) {
         interaction->tooltip.blocked = acted;
         clear_tooltip(interaction);
     }
+    bool dragging_pointer = drag->from_pointer && (drag->active || drag->begin);
     UiNode *layer = top_layer(interaction, resolve, context);
     UiNode *modal = top_modal(interaction, root, resolve, context);
     UiNode *focused = resolve(context, interaction->focused);
@@ -1533,12 +1627,12 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
     UiNode *pointer_root = root;
     if (layer) {
         bool inside = input.pointer_present && ui_contains_point(layer->bounds, input.pointer);
-        if (input.cancel || (input.pointer_pressed && !inside && ui_overlay_dismiss_outside(layer))) {
+        if (!dragging_pointer && (input.cancel || (input.pointer_pressed && !inside && ui_overlay_dismiss_outside(layer)))) {
             *consumed = true;
             return ui_close_overlay(interaction, layer, resolve, context, notices);
         }
         UiNode *capture = resolve(context, interaction->overlay_capture.node);
-        UiNode *pressed = resolve(context, interaction->pressed);
+        UiNode *pressed = dragging_pointer ? NULL : resolve(context, interaction->pressed);
         size_t hit = pressed && !input.pointer_pressed ? focus_layer(interaction, pressed, resolve, context) :
                      overlay_at(interaction, &input, resolve, context);
         UiNode *pointer_layer = capture ? capture : hit != SIZE_MAX ? resolve(context, interaction->overlays[hit].node) : NULL;
@@ -1546,7 +1640,7 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
             raise_window(interaction, hit, resolve, context);
         }
         bool handled = false;
-        failure = overlay_chrome_input(interaction, pointer_layer, &input, resolve, context, notices, &handled);
+        if (!dragging_pointer) failure = overlay_chrome_input(interaction, pointer_layer, &input, resolve, context, notices, &handled);
         if (handled) *consumed = true;
         if (failure || handled) return failure;
         pointer_root = pointer_layer ? pointer_layer : modal ? NULL : root;
@@ -1557,11 +1651,28 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
     }
     if (modal) *consumed |= input.next || input.previous || input.activate || input.toggle_item ||
                           input.left || input.right || input.up || input.down || input.home || input.end;
+    UiHit hit = {.track_tooltip = hover_present && !interaction->tooltip.blocked && !dragging_pointer,
+                 .find_source = input.pointer_pressed && !drag->active,
+                 .find_target = dragging_pointer && !input.pointer_outside};
+    failure = pointer_hit(pointer_root, &input, &hit);
+    if (failure) return failure;
+    if (dragging_pointer) {
+        drag->candidate = hit.drag ? hit.drag->handle : (ObjectHandle){0};
+        if (input.pointer_present) drag->position = input.pointer;
+        drag->release = input.pointer_released;
+        drag->cancel = !input.pointer_down && !input.pointer_released;
+        *consumed = true;
+        return NULL;
+    }
+    if (drag->active && input.activate) {
+        bool target = ui_drag_registered(focused, false) && ui_drag_drop_point(focused, &drag->position, false);
+        drag->candidate = target ? focused->handle : (ObjectHandle){0};
+        drag->release = true;
+        *consumed = true;
+        return NULL;
+    }
     if (pointer_root) {
-        UiNode *hit = NULL;
-        UiNode *tip = NULL;
-        bool track_tip = hover_present && !interaction->tooltip.blocked;
-        failure = pointer_hit(pointer_root, &input, &hit, track_tip ? &tip : NULL);
+        UiNode *tip = hit.tooltip;
         if (tip && visible_overlay_path(tip, root)) {
             if (!object_handle_equal(interaction->tooltip.node, tip->handle) || input.now < interaction->tooltip.since) {
                 interaction->tooltip.node = tip->handle;
@@ -1571,7 +1682,13 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
         } else {
             clear_tooltip(interaction);
         }
-        if (!failure) failure = pointer_input(interaction, pointer_root, hit, &input, resolve, context, notices, consumed);
+        if (input.pointer_pressed && !drag->active) {
+            drag->armed = false;
+            arm_drag(drag, hit.drag, root, input.pointer);
+            *consumed |= drag->armed;
+        }
+        if (input.pointer_released) drag->armed = false;
+        failure = pointer_input(interaction, pointer_root, hit.node, &input, resolve, context, notices, consumed);
         if (failure) return failure;
     } else {
         interaction->hovered = (ObjectHandle){0};

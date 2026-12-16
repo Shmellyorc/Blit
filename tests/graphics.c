@@ -261,8 +261,11 @@ static int probe_device(void)
     return 0;
 }
 
+typedef enum { TEST_TOUCH_EVENTS, TEST_FIXED_INPUT, TEST_TOUCH_DRAG } InputEventMode;
+
 typedef struct {
-    bool fixed;
+    InputEventMode mode;
+    size_t next_contact;
     bool sent;
 } InputEventFixture;
 
@@ -284,7 +287,7 @@ static bool send_input_events(void *context, Vm *vm, bool idle)
     if (!id) {
         return true;
     }
-    if (fixture->fixed) {
+    if (fixture->mode == TEST_FIXED_INPUT) {
         SDL_Event tap = {.key = {.type = SDL_EVENT_KEY_DOWN, .windowID = id, .scancode = SDL_SCANCODE_F8}};
         if (!SDL_PushEvent(&tap)) {
             return false;
@@ -292,6 +295,17 @@ static bool send_input_events(void *context, Vm *vm, bool idle)
         tap.type = SDL_EVENT_KEY_UP;
         fixture->sent = SDL_PushEvent(&tap);
         return fixture->sent;
+    }
+    if (fixture->mode == TEST_TOUCH_DRAG) {
+        static const SDL_EventType phases[] = {SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_UP,
+            SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_CANCELED};
+        if (SDL_HasEvents(SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_CANCELED)) return true;
+        size_t step = fixture->next_contact;
+        SDL_Event finger = {.tfinger = {.type = phases[step], .touchID = 11, .fingerID = step < 3 ? 23 : 24,
+            .windowID = id, .x = step % 3 == 0 ? 0.1f : 0.75f, .y = 0.2f, .pressure = 0.75f}};
+        if (!SDL_PushEvent(&finger)) return false;
+        fixture->sent = ++fixture->next_contact == sizeof phases / sizeof *phases;
+        return true;
     }
     const SDL_EventType phases[] = {SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_UP,
                                    SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_CANCELED};
@@ -306,11 +320,11 @@ static bool send_input_events(void *context, Vm *vm, bool idle)
     return true;
 }
 
-static int run_input_events(const char *entry, bool fixed)
+static int run_input_events(const char *entry, InputEventMode mode)
 {
     Program program = {0};
     Diagnostic diagnostic = {0};
-    InputEventFixture fixture = {.fixed = fixed};
+    InputEventFixture fixture = {.mode = mode};
     bool ok = program_load(&program, entry, NULL, &diagnostic) && program_compile(&program, &diagnostic);
     if (ok) {
         VmDebugger debugger = {.checkpoint = send_input_events, .context = &fixture};
@@ -421,9 +435,9 @@ int main(int argc, char **argv)
     if (argc == 2 && strcmp(argv[1], "--probe-device") == 0) {
         return probe_device();
     }
-    if (argc == 3 && (strcmp(argv[1], "--touch-input") == 0 || strcmp(argv[1], "--fixed-input") == 0)) {
-        return run_input_events(argv[2], strcmp(argv[1], "--fixed-input") == 0);
-    }
+    if (argc == 3 && strcmp(argv[1], "--touch-input") == 0) return run_input_events(argv[2], TEST_TOUCH_EVENTS);
+    if (argc == 3 && strcmp(argv[1], "--fixed-input") == 0) return run_input_events(argv[2], TEST_FIXED_INPUT);
+    if (argc == 3 && strcmp(argv[1], "--touch-drag") == 0) return run_input_events(argv[2], TEST_TOUCH_DRAG);
     if (argc == 3 && strcmp(argv[1], "--monitor-events") == 0) {
         return run_monitor_events(argv[2]);
     }

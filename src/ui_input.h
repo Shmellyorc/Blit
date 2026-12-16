@@ -34,6 +34,27 @@ typedef struct {
 } UiChoicePopup;
 
 typedef struct {
+    ObjectHandle source;
+    ObjectHandle target;
+    ObjectHandle candidate;
+    ObjectHandle root;
+    Value payload;
+    Value preview;
+    Vec2 origin;
+    Vec2 position;
+    int64_t item;
+    bool armed;
+    bool active;
+    bool begin;
+    bool release;
+    bool cancel;
+    bool from_pointer;
+    bool has_item;
+    bool accepted;
+    bool hide_preview;
+} UiDrag;
+
+typedef struct {
     ObjectHandle root;
     ObjectHandle focused;
     ObjectHandle hovered;
@@ -46,6 +67,7 @@ typedef struct {
     ObjectHandle overlay_hover;
     UiPart overlay_hover_part;
     UiTooltipHover tooltip;
+    UiDrag drag;
     uint64_t epoch;
     uint64_t scene;
     int64_t touch;
@@ -121,6 +143,10 @@ bool ui_overlay_entry_visible(const UiInteraction *interaction, const UiOverlayE
                               const UiNode *root, UiResolve resolve, void *context);
 UiNode *ui_shown_tooltip(const UiInteraction *interaction, const UiNode *root, UiResolve resolve, void *context);
 bool ui_focus_allowed(const UiInteraction *interaction, const UiNode *node, UiResolve resolve, void *context);
+bool ui_drag_allowed(const UiInteraction *interaction, const UiNode *node, UiResolve resolve, void *context);
+bool ui_drag_source_available(const UiInteraction *interaction, const UiNode *node, UiResolve resolve, void *context);
+bool ui_drag_drop_point(const UiNode *node, Vec2 *position, bool supplied);
+const char *ui_drag_notice(UiNode *node, UiEvent event, bool success, UiNotices *notices);
 const char *ui_prune_overlays(UiInteraction *interaction, UiNode *root, UiResolve resolve, void *context, UiNotices *notices);
 const char *ui_open_overlay(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices);
 const char *ui_close_overlay(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices);

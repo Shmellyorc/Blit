@@ -590,6 +590,8 @@ if(BUILD_TESTING)
         add_test(NAME graphics.window COMMAND blit_graphics_tests --visible)
         add_test(NAME graphics.touch_input COMMAND blit_graphics_tests --touch-input
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/input_touch.bl")
+        add_test(NAME graphics.touch_drag COMMAND blit_graphics_tests --touch-drag
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/ui_touch_drag.bl")
         add_test(NAME graphics.fixed_input COMMAND blit_graphics_tests --fixed-input
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/input_fixed.bl")
         add_test(NAME graphics.window_events COMMAND blit_graphics_tests --window-events
@@ -602,14 +604,14 @@ if(BUILD_TESTING)
             set_tests_properties(cli.${case} PROPERTIES LABELS gpu)
         endforeach()
         foreach(case IN ITEMS physics_frames physics_debug physics_sandbox animation_draw tilemap_draw tile_import_draw tile_background_draw
-                              particles_draw platformer isometric mine particle_stress ui_draw ui_showcase ui_windows ui_file_dialog runtime_overlay scene_frames
+                              particles_draw platformer isometric mine particle_stress ui_draw ui_showcase ui_windows ui_file_dialog ui_drag_drop runtime_overlay scene_frames
                               scene_transitions scene_showcase)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tests/${case} -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli.cmake")
             set_tests_properties(cli.${case} PROPERTIES LABELS gpu)
         endforeach()
-        set_tests_properties(graphics.window graphics.touch_input graphics.fixed_input graphics.window_events PROPERTIES LABELS gpu)
+        set_tests_properties(graphics.window graphics.touch_input graphics.touch_drag graphics.fixed_input graphics.window_events PROPERTIES LABELS gpu)
     endif()
 
     if(BLIT_ENABLE_LOCALE)

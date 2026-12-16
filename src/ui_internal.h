@@ -140,6 +140,11 @@ typedef struct {
 
 typedef struct UiFileDialog UiFileDialog;
 
+typedef struct {
+    UiDragCallbacks callbacks;
+    ObjectHandle signals[UI_EVENT_COUNT - UI_EVENT_DRAG_STARTED];
+} UiDragBinding;
+
 typedef struct UiNodeOverrides {
     UiPartRule *rules;
     Text variation;
@@ -149,6 +154,7 @@ typedef struct UiNodeOverrides {
     UiColorPicker *color_picker;
     UiCollection *collection;
     UiItemTemplate *item_template;
+    UiDragBinding *drag;
     UiFileDialog *file_dialog;
     UiNode *tooltip;
     uint64_t tooltip_delay;
@@ -160,7 +166,7 @@ typedef struct UiNodeOverrides {
     uint64_t binding_revision;
     int64_t binding_id;
     unsigned binding_flags;
-    ObjectHandle collection_signals[UI_EVENT_COUNT - UI_EVENT_ACTIVATED];
+    ObjectHandle collection_signals[UI_EVENT_DRAG_STARTED - UI_EVENT_ACTIVATED];
     UiRangeStyle range_style;
     Text toggle_group;
     UiImageMode image_mode;

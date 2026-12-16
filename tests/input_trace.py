@@ -226,6 +226,170 @@ export fn update(delta : float)
 end
 """
 
+drag_checks = """
+import input
+import ui
+
+source := ui.button("Asset")
+ui.style(source, size = vec2(80, 32))
+target := ui.button("")
+ui.style(target, size = vec2(96, 32), offset = vec2(110, 0))
+hidden_target := ui.panel(size = vec2(90, 24))
+clip := ui.scroll(hidden_target, size = vec2(32, 24))
+ui.style(clip, offset = vec2(108, 52))
+root := ui.panel([source, target, clip])
+ui.layout(root, size = vec2(240, 88))
+events := ""
+clicks := 0
+data_calls := 0
+drop_count := 0
+destroy_destination := false
+shared := [12, 24]
+
+fn make_payload(node : ui_node, item : any) -> any
+    assert(node == source and item == nil)
+    data_calls += 1
+    return [12, 24]
+end
+
+fn make_preview(node : ui_node, payload : any) -> ui_node
+    assert(node == source and payload[1] == 24)
+    return ui.label("Asset preview")
+end
+
+fn accept(node : ui_node, payload : any, position : vec2) -> bool
+    assert(node == target and payload[0] == 12)
+    if destroy_destination then free(ui.detach(root, target)) end
+    return position.x < 170
+end
+
+fn drop(node : ui_node, payload : any, position : vec2)
+    assert(node == target and payload[1] == 24)
+    try
+        free(payload)
+        assert(false)
+    catch problem
+        assert(problem == "cannot free a borrowed collection reference")
+    end
+    drop_count += 1
+end
+
+fn started()
+    events = "{events}S"
+end
+
+fn entered()
+    events = "{events}T"
+end
+
+fn exited()
+    events = "{events}X"
+end
+
+fn ended(success : bool)
+    if success then events = "{events}Y" else events = "{events}N" end
+end
+
+fn clicked()
+    clicks += 1
+end
+
+fn frame() -> bool
+    input.poll()
+    return ui.update(root, size = vec2(240, 88))
+end
+
+source.drag_started.connect(started)
+source.drag_ended.connect(ended)
+source.pressed.connect(clicked)
+target.drag_entered.connect(entered)
+target.drag_exited.connect(exited)
+ui.drag_source(source, make_payload, preview = make_preview)
+ui.drop_target(target, accept, drop)
+ui.drop_target(hidden_target, on_drop = drop)
+
+assert(frame() and not ui.dragging())
+frame()
+assert(data_calls == 0)
+assert(frame() and ui.dragging() and events == "ST")
+assert(frame() and ui.dragging() and events == "STX")
+assert(frame() and ui.dragging() and events == "STXT")
+assert(frame() and not ui.dragging() and events == "STXTXY" and drop_count == 1 and clicks == 0)
+assert(frame() and clicks == 1)
+assert(frame() and not ui.dragging())
+assert(frame() and ui.dragging())
+assert(frame() and not ui.dragging() and events == "STXTXYSTXN")
+frame()
+assert(clicks == 1 and data_calls == 2)
+
+assert(ui.start_drag(source))
+assert(not ui.drop_at(hidden_target, position = vec2(155, 60)))
+assert(events == "STXTXYSTXNSN")
+assert(ui.start_drag(source) and not ui.drop_at(target, position = vec2(185, 12)))
+assert(events == "STXTXYSTXNSNSTXN")
+assert(ui.start_drag(source))
+ui.focus(target)
+assert(frame() and not ui.dragging() and drop_count == 2)
+assert(ui.start_drag(source))
+ui.cancel_drag()
+assert(not ui.dragging())
+
+destroy_destination = true
+assert(ui.start_drag(source) and not ui.drop_at(target, position = vec2(130, 12)))
+assert(not ui.dragging() and drop_count == 2)
+fn get_borrowed(node : ui_node, item : any) -> any
+    return shared
+end
+ui.drag_source(source, get_borrowed, show_preview = false)
+try
+    ui.start_drag(source)
+    assert(false)
+catch problem
+    assert(problem == "ui.start_drag: a managed drag payload must be owned by the source callback")
+end
+assert(not ui.dragging() and shared[0] == 12)
+free(shared)
+spare := ui.panel(size = vec2(80, 30))
+ui.style(spare, offset = vec2(110, 0))
+ui.add(root, spare)
+fn destroy_source(node : ui_node, payload : any, position : vec2) -> bool
+    free(ui.detach(root, source))
+    return true
+end
+ui.drag_source(source, make_payload, preview = make_preview)
+ui.drop_target(spare, destroy_source, drop)
+ui.layout(root, size = vec2(240, 88))
+assert(ui.start_drag(source) and not ui.drop_at(spare))
+assert(not ui.dragging() and drop_count == 2)
+free(root)
+
+collection := ui.listview()
+ui.style(collection, size = vec2(110, 64))
+receptacle := ui.label("Receipt")
+ui.style(receptacle, size = vec2(90, 40), offset = vec2(120, 0))
+table := ui.panel([collection, receptacle])
+ui.set_items(collection, [{id := 11, text := "First"}, {id := 36, text := "Second"}], item_size = vec2(100, 22))
+received := 0
+fn collection_payload(node : ui_node, item : any) -> any
+    return item
+end
+fn accept_item(node : ui_node, payload : int, position : vec2)
+    received = payload
+end
+ui.drag_source(collection, collection_payload, show_preview = false)
+ui.drop_target(receptacle, on_drop = accept_item)
+ui.layout(table, size = vec2(220, 64))
+assert(ui.start_drag(collection, item = 36))
+ui.set_items(collection, [{id := 36, text := "Second"}, {id := 11, text := "First"}], item_size = vec2(100, 22))
+assert(ui.drop_at(receptacle) and received == 36)
+assert(ui.start_drag(collection, item = 11))
+ui.set_items(collection, [{id := 36, text := "Second"}], item_size = vec2(100, 22))
+assert(not ui.drop_at(receptacle) and received == 36)
+assert(not ui.start_drag(collection, item = 11))
+free(table)
+print("Drag replay verified")
+"""
+
 
 def run(*args, expected=0):
     result = subprocess.run(args, cwd=project, env=env, capture_output=True, text=True, timeout=15)
@@ -337,6 +501,20 @@ print("Tooltip scene verified")
 """, encoding="utf-8")
     result = run(blit, "--virtual-time", "--debug-memory", "--replay-input", tip_trace, entry)
     assert result.stdout == "Tooltip scene verified\n" and not result.stderr, result
+
+    drag_trace = project / "drag.inp"
+    source_press = events(b"\x03\x01", position=(9, 10))
+    source_release = events(b"\x04\x01", position=(9, 10))
+    target_hover = events(position=(125, 12))
+    clipped_hover = events(position=(155, 60))
+    target_release = events(b"\x04\x01", position=(125, 12))
+    source_click = events(b"\x03\x01", b"\x04\x01", position=(9, 10))
+    drag_trace.write_bytes(magic + source_press + events(position=(12, 10)) + target_hover + clipped_hover
+                           + target_hover + target_release + source_click + source_press + target_hover + escape
+                           + source_release + enter)
+    entry.write_text(drag_checks, encoding="utf-8")
+    result = run(blit, "--virtual-time", "--debug-memory", "--replay-input", drag_trace, entry)
+    assert result.stdout == "Drag replay verified\n" and not result.stderr, result
 
     bad = project / "invalid.inp"
     entry.write_text(recorded_check, encoding="utf-8")

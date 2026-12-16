@@ -1442,6 +1442,19 @@ static const ParameterInfo ui_set_tooltip_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("tooltip", TYPE_UI_NODE), GAME_PARAMETER("delay", TYPE_FLOAT),
 };
 static const ParameterInfo ui_popup_node_parameters[] = {GAME_PARAMETER("node", TYPE_UI_NODE)};
+static const ParameterInfo ui_drag_source_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("get_data", TYPE_ANY),
+    GAME_PARAMETER("preview", TYPE_ANY), GAME_PARAMETER("show_preview", TYPE_BOOL),
+};
+static const ParameterInfo ui_drop_target_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("can_drop", TYPE_ANY), GAME_PARAMETER("on_drop", TYPE_ANY),
+};
+static const ParameterInfo ui_start_drag_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("item", TYPE_ANY),
+};
+static const ParameterInfo ui_drop_at_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("position", TYPE_VEC2),
+};
 static const ParameterInfo ui_item_template_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("factory", TYPE_ANY), GAME_PARAMETER("caption", TYPE_STRING),
     GAME_PARAMETER("bind", TYPE_FN),
@@ -2464,6 +2477,12 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_SET_FILE_DIALOG_LOCATION] = {TEXT("set_file_dialog_location"), ui_set_file_dialog_location_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_TOOLTIP] = {TEXT("tooltip"), ui_popupmenu_parameters, 0, 3, TYPE_UI_NODE},
     [NATIVE_UI_SET_TOOLTIP] = {TEXT("set_tooltip"), ui_set_tooltip_parameters, 1, 3, TYPE_VOID},
+    [NATIVE_UI_DRAG_SOURCE] = {TEXT("drag_source"), ui_drag_source_parameters, 1, 4, TYPE_VOID},
+    [NATIVE_UI_DROP_TARGET] = {TEXT("drop_target"), ui_drop_target_parameters, 1, 3, TYPE_VOID},
+    [NATIVE_UI_START_DRAG] = {TEXT("start_drag"), ui_start_drag_parameters, 1, 2, TYPE_BOOL},
+    [NATIVE_UI_DROP_AT] = {TEXT("drop_at"), ui_drop_at_parameters, 1, 2, TYPE_BOOL},
+    [NATIVE_UI_CANCEL_DRAG] = {TEXT("cancel_drag"), NULL, 0, 0, TYPE_VOID},
+    [NATIVE_UI_DRAGGING] = {TEXT("dragging"), NULL, 0, 0, TYPE_BOOL},
     [NATIVE_UI_INVALIDATE_ITEM] = {TEXT("invalidate_item"), ui_item_expanded_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_SET_ITEM_TEMPLATE] = {TEXT("set_item_template"), ui_item_template_parameters, 2, 4, TYPE_VOID},
     [NATIVE_UI_TREE_DROP_TARGET] = {TEXT("tree_drop_target"), ui_tree_drop_target_parameters, 2, 2, TYPE_ANY},
@@ -2751,7 +2770,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_UI_PANEL, NATIVE_UI_SKIN_PART, NATIVE_UI_SET_VARIATION},
         {NATIVE_UI_PANEL, NATIVE_UI_STACKPANEL, NATIVE_UI_SET_SPLIT_POSITION},
         {NATIVE_UI_PANEL, NATIVE_UI_TABPANEL, NATIVE_UI_SET_CANVAS},
-        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_SET_TOOLTIP},
+        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_DRAGGING},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
@@ -2940,7 +2959,8 @@ const NativeEnum *native_enums(size_t *count)
         TEXT("BACKGROUND"), TEXT("FOCUS"), TEXT("INDICATOR"), TEXT("TRACK"), TEXT("FILL"), TEXT("THUMB"),
         TEXT("ARROW"), TEXT("SELECTION"), TEXT("CARET"), TEXT("COMPOSITION"), TEXT("DIVIDER"),
         TEXT("TAB"), TEXT("PAGE"), TEXT("FOLD_HEADER"), TEXT("CANVAS"), TEXT("INCREMENT"), TEXT("DECREMENT"),
-        TEXT("POPUP"), TEXT("ITEM"), TEXT("SWATCH"), TEXT("EXPANDER"), TEXT("BACKDROP"), TEXT("TITLE_BAR"), TEXT("CLOSE"), TEXT("RESIZE"), TEXT("SUBMENU"),
+        TEXT("POPUP"), TEXT("ITEM"), TEXT("SWATCH"), TEXT("EXPANDER"), TEXT("BACKDROP"), TEXT("TITLE_BAR"), TEXT("CLOSE"),
+        TEXT("RESIZE"), TEXT("SUBMENU"), TEXT("DROP_INDICATOR"),
     };
     static const Text ui_part_states[UI_PART_STATE_COUNT] = {
         TEXT("NORMAL"), TEXT("HOVERED"), TEXT("PRESSED"), TEXT("DISABLED"), TEXT("FOCUSED"),

@@ -1,0 +1,85 @@
+import draw
+import input
+import system
+import ui
+import window
+
+sensor := ui.button("Sensor")
+ui.style(sensor, size = vec2(132, 42), offset = vec2(16, 66))
+workbench := ui.button("Workbench")
+storage := ui.button("Storage")
+ui.style(workbench, size = vec2(236, 40), offset = vec2(16, 14))
+ui.style(storage, size = vec2(236, 40), offset = vec2(16, 14))
+bench_dock := ui.panel([workbench, sensor], size = vec2(268, 130))
+store_dock := ui.panel(storage, size = vec2(268, 130))
+status := ui.label("Drag the sensor to a dock label. With keys, pick it up with Enter, then Tab to a dock.")
+root := ui.vbox([ui.hbox([bench_dock, store_dock], spacing = 16), status], padding = 20, spacing = 14)
+smoke := false
+frames := 0
+
+fn get_sensor(source : ui_node, item : any) -> string
+    return ui.text(source)
+end
+
+fn sensor_preview(source : ui_node, payload : string) -> ui_node
+    preview := ui.panel(ui.label(payload), size = vec2(132, 42))
+    ui.style(preview, padding = vec2(12, 8))
+    ui.paint(preview, background = #385f6d)
+    return preview
+end
+
+fn can_move(target : ui_node, payload : string, position : vec2) -> bool
+    return payload == ui.text(sensor) and ui.parent(sensor) != ui.parent(target)
+end
+
+fn move_sensor(target : ui_node, payload : string, position : vec2)
+    ui.reparent(ui.parent(target), sensor)
+    ui.set_text(status, "{payload} moved to {ui.text(target)}")
+end
+
+fn pick_up()
+    if ui.start_drag(sensor) then ui.set_text(status, "Choose a dock with Tab and press Enter. Escape cancels.") end
+end
+
+export fn enter()
+    args := system.arguments()
+    smoke = find(args, "--smoke") != nil
+    free(args)
+    window.create(640, 220, "Sensor Docks", hidden = smoke)
+    ui.paint(bench_dock, background = #233754)
+    ui.paint(store_dock, background = #263d4d)
+    theme := ui.theme_create()
+    ui.theme_skin_part(theme, ui.control.BUTTON, ui.part.DROP_INDICATOR, #267359, state = ui.state.DRAG_ACCEPTED)
+    ui.theme_skin_part(theme, ui.control.BUTTON, ui.part.DROP_INDICATOR, #863e49, state = ui.state.DRAG_REJECTED)
+    ui.set_theme(root, theme)
+    free(theme)
+    ui.drag_source(sensor, get_sensor, preview = sensor_preview)
+    ui.drop_target(workbench, can_move, move_sensor)
+    ui.drop_target(storage, can_move, move_sensor)
+    sensor.pressed.connect(pick_up)
+end
+
+export fn update(delta : float)
+    consumed := ui.update(root)
+    if not consumed and input.key_pressed("Escape") then window.close() end
+    if smoke then
+        frames += 1
+        if frames == 1 then
+            assert(ui.start_drag(sensor))
+            ui.focus(storage)
+        else if frames == 2 then
+            assert(ui.drop_at(storage) and ui.parent(sensor) == store_dock)
+            print("sensor drag verified")
+            window.close()
+        end
+    end
+end
+
+export fn draw()
+    draw.clear(#182435)
+    ui.draw(root)
+end
+
+export fn exit()
+    free(root)
+end

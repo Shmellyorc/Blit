@@ -785,6 +785,12 @@ ui	file_dialog_location	function	string	node : ui_node
 ui	set_file_dialog_location	function	void	node : ui_node	location : string
 ui	tooltip	function	ui_node	?children : any	?size : vec2	?name : string
 ui	set_tooltip	function	void	node : ui_node	?tooltip : ui_node	?delay : float
+ui	drag_source	function	void	node : ui_node	?get_data : any	?preview : any	?show_preview : bool
+ui	drop_target	function	void	node : ui_node	?can_drop : any	?on_drop : any
+ui	start_drag	function	bool	node : ui_node	?item : any
+ui	drop_at	function	bool	node : ui_node	?position : vec2
+ui	cancel_drag	function	void
+ui	dragging	function	bool
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance
@@ -1164,6 +1170,7 @@ ui	part.TITLE_BAR	enum	22
 ui	part.CLOSE	enum	23
 ui	part.RESIZE	enum	24
 ui	part.SUBMENU	enum	25
+ui	part.DROP_INDICATOR	enum	26
 ui	state.NORMAL	enum	0
 ui	state.HOVERED	enum	1
 ui	state.PRESSED	enum	2
@@ -1355,6 +1362,10 @@ ui_node	focused	field	signal
 ui_node	blurred	field	signal
 ui_node	activated	field	signal
 ui_node	expansion_changed	field	signal
+ui_node	drag_started	field	signal
+ui_node	drag_entered	field	signal
+ui_node	drag_exited	field	signal
+ui_node	drag_ended	field	signal
 tile_room	map	field	tilemap
 tile_room	data	field	dict
 tile_room	index	field	int

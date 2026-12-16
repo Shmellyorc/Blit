@@ -167,6 +167,14 @@ void ui_destroy_node_overrides(UiNodeOverrides *style)
 {
     if (style) {
         destroy_parts(style->rules);
+        if (style->drag) {
+            UiDragCallbacks callbacks = style->drag->callbacks;
+            value_release(callbacks.get_data);
+            value_release(callbacks.can_drop);
+            value_release(callbacks.on_drop);
+            value_release(callbacks.preview);
+            free(style->drag);
+        }
         free((char *)style->variation.data);
         free((char *)style->toggle_group.data);
         free(style);

@@ -1297,6 +1297,7 @@ HeapStatus heap_ui_signal(Heap *heap, Value parent, UiEvent event, const SignalI
         *result = (Value){VALUE_SIGNAL, {.object = {.handle = existing}}};
         return HEAP_OK;
     }
+    if (!ui_prepare_signal(owner->ui, event)) return HEAP_NO_MEMORY;
     Array *array = &owner->array;
     if (!reserve(&array->data, &array->capacity, array->count + 1, sizeof(Entry))) {
         return HEAP_NO_MEMORY;

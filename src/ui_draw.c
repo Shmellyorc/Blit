@@ -1,5 +1,6 @@
 #include "ui_internal.h"
 #include "ui_input.h"
+#include "camera.h"
 #include "draw_geometry.h"
 #include "game_value.h"
 #include "text_draw.h"
@@ -12,7 +13,25 @@ typedef struct {
     ObjectHandle hovered;
     ObjectHandle pressed;
     const UiInteraction *interaction;
+    Vec2 offset;
 } UiDraw;
+
+static bool draw_scissor(const UiDraw *draw, Rect *rect)
+{
+    if (!graphics_scissor(draw->graphics, rect)) return false;
+    rect->x -= draw->offset.x;
+    rect->y -= draw->offset.y;
+    return true;
+}
+
+static const char *set_draw_scissor(const UiDraw *draw, const Rect *rect)
+{
+    if (!rect) return graphics_set_scissor(draw->graphics, NULL);
+    Rect screen = *rect;
+    screen.x += draw->offset.x;
+    screen.y += draw->offset.y;
+    return graphics_set_scissor(draw->graphics, &screen);
+}
 
 static const UiTheme default_theme = {
     .colors = {
@@ -252,7 +271,7 @@ static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect boun
     bool focused = object_handle_equal(node->handle, draw->focused);
     const uint32_t channels[] = {0xff6b68ff, 0x63d994ff, 0x78aaffff, 0xe8ebf4ff};
     Rect prior;
-    bool has_clip = graphics_scissor(draw->graphics, &prior);
+    bool has_clip = draw_scissor(draw, &prior);
     for (unsigned i = 0; i < UI_COLOR_CHANNELS && !failure; ++i) {
         Rect row = ui_picker_row(content, i + 1);
         Rect area = ui_picker_track_area(row);
@@ -275,11 +294,11 @@ static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect boun
             const TextLayout *label;
             failure = ui_picker_label(node, i, &label);
             if (!failure && label && label->count) {
-                failure = graphics_set_scissor(draw->graphics, &label_clip);
+                failure = set_draw_scissor(draw, &label_clip);
                 if (!failure) failure = text_draw_layout(draw->graphics, label,
                     (Vec2){row.x + 4, row.y + (row.height - label->height) * 0.5},
                     color_multiply(tint, theme->colors[UI_TEXT_COLOR]));
-                const char *restored = graphics_set_scissor(draw->graphics, has_clip ? &prior : NULL);
+                const char *restored = set_draw_scissor(draw, has_clip ? &prior : NULL);
                 if (!failure) failure = restored;
             }
         }
@@ -366,8 +385,8 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
     bool hovered = object_handle_equal(draw->hovered, node->handle);
     bool pressed = object_handle_equal(draw->pressed, node->handle);
     Rect prior;
-    bool has_clip = graphics_scissor(draw->graphics, &prior);
-    const char *failure = graphics_set_scissor(draw->graphics, &visible);
+    bool has_clip = draw_scissor(draw, &prior);
+    const char *failure = set_draw_scissor(draw, &visible);
     bool custom = ui_item_factory(node).kind != VALUE_NIL;
     size_t position = custom ? ui_next_item_row(node, SIZE_MAX) : first;
     for (; position < end && !failure; position = custom ? ui_next_item_row(node, position) : position + 1) {
@@ -399,9 +418,9 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
         if (!failure && content) {
             Rect row_clip = ui_intersection(ui_collection_item_area(node, position), item_clip);
             if (drawable(row_clip)) {
-                failure = graphics_set_scissor(draw->graphics, &row_clip);
+                failure = set_draw_scissor(draw, &row_clip);
                 if (!failure) failure = draw_node(draw, content, overrides, tint, row_clip, enabled && !item->disabled);
-                const char *restored = graphics_set_scissor(draw->graphics, &visible);
+                const char *restored = set_draw_scissor(draw, &visible);
                 if (!failure) failure = restored;
             }
             continue;
@@ -417,7 +436,7 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
                 color_multiply(tint, theme->colors[UI_TEXT_COLOR]), &item_clip);
         }
     }
-    const char *restored = graphics_set_scissor(draw->graphics, has_clip ? &prior : NULL);
+    const char *restored = set_draw_scissor(draw, has_clip ? &prior : NULL);
     return failure ? failure : restored;
 }
 
@@ -617,10 +636,10 @@ static const char *draw_headers(const UiDraw *draw, const UiNode *node, const Ui
             double x = box.x + (fold ? 22 : fmax(4, (box.width - header->caption.width) * 0.5));
             Vec2 at = {x, box.y + (box.height - header->caption.height) * 0.5};
             bool clip_text = x + header->caption.width > box.x + box.width || header->caption.height > box.height;
-            if (clip_text) failure = graphics_set_scissor(draw->graphics, &header_clip);
+            if (clip_text) failure = set_draw_scissor(draw, &header_clip);
             if (!failure) failure = text_draw_layout(draw->graphics, &header->caption, at, text);
             if (clip_text) {
-                const char *restored = graphics_set_scissor(draw->graphics, &clip);
+                const char *restored = set_draw_scissor(draw, &clip);
                 if (!failure) failure = restored;
             }
         }
@@ -670,7 +689,7 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
     }
     Rect content_clip = node->style.clip ? ui_intersection(ui_content_bounds(node), clip) : clip;
     if (!failure && node->style.clip) {
-        failure = graphics_set_scissor(draw->graphics, &content_clip);
+        failure = set_draw_scissor(draw, &content_clip);
     }
     if (!failure && own_visible && drawable(content_clip)) {
         if (ui_has_header(node->kind)) {
@@ -681,7 +700,7 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
             }
             if (!failure && node->style.clip) {
                 content_clip = ui_intersection(body, content_clip);
-                failure = graphics_set_scissor(draw->graphics, &content_clip);
+                failure = set_draw_scissor(draw, &content_clip);
             }
         } else if (ui_has_items(node)) {
             failure = draw_collection(draw, node, &theme, overrides, content_clip, tint, enabled);
@@ -691,7 +710,7 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
     }
     if (!failure && ui_titled_overlay(node->kind) && node->style.clip) {
         content_clip = ui_intersection(content_clip, ui_overlay_body(node));
-        failure = graphics_set_scissor(draw->graphics, &content_clip);
+        failure = set_draw_scissor(draw, &content_clip);
     }
     if (!failure && drawable(content_clip) && !ui_has_items(node)) {
         if (node->kind == UI_TABPANEL) {
@@ -708,11 +727,20 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
         }
     }
     if (node->style.clip) {
-        const char *restored = graphics_set_scissor(draw->graphics, &clip);
+        const char *restored = set_draw_scissor(draw, &clip);
         failure = failure ? failure : restored;
     }
     if (!failure && own_visible && node->kind == UI_WINDOW)
         failure = draw_window_grip(draw, node, tint, color_multiply(tint, theme.colors[UI_TEXT_COLOR]));
+    if (!failure && own_visible && enabled && draw->interaction && draw->interaction->drag.active &&
+        object_handle_equal(draw->interaction->drag.target, node->handle)) {
+        bool accepted = draw->interaction->drag.accepted;
+        UiPartState drag_state = accepted ? UI_PART_DRAG_ACCEPTED : UI_PART_DRAG_REJECTED;
+        const UiPartRule *rule = part_rule(node, UI_PART_DROP_INDICATOR, drag_state, UI_PART_NORMAL);
+        Rect bounds = ui_intersection(node->bounds, clip);
+        failure = rule ? paint_part(draw->graphics, bounds, rule, tint) :
+            draw_rect(draw->graphics, bounds, false, 2, color_multiply(tint, accepted ? 0x46c08affu : 0xdb6464ffu));
+    }
     if (!failure && own_visible && enabled && object_handle_equal(node->handle, draw->focused)) {
         const UiPartRule *focus = part_rule(node, UI_PART_FOCUS, UI_PART_FOCUSED, UI_PART_NORMAL);
         failure = focus ? paint_part(draw->graphics, node->bounds, focus, tint) :
@@ -750,7 +778,7 @@ static const char *draw_popup(const UiDraw *draw, UiNode *node, UiChoicePopup ch
     UiTheme inherited = overlay_inheritance(node, &tint), theme = default_theme;
     ui_merge_colors(&theme, &node->themed_colors, node->themed_colors.defined);
     ui_merge_colors(&theme, &inherited, inherited.defined);
-    const char *failure = graphics_set_scissor(draw->graphics, &visible);
+    const char *failure = set_draw_scissor(draw, &visible);
     if (!failure) failure = part_box(draw, node, bounds, UI_PART_POPUP, UI_PART_NORMAL, tint,
                                      color_multiply(tint, theme.colors[UI_SURFACE_COLOR]));
     if (picker) {
@@ -782,11 +810,11 @@ static const char *draw_popup(const UiDraw *draw, UiNode *node, UiChoicePopup ch
                 double spare = fmax(0, row.width - 16 - label->width);
                 TextAlign align = node->node_overrides->choice_style.align;
                 double x = row.x + 8 + (align == TEXT_ALIGN_RIGHT ? spare : align == TEXT_ALIGN_CENTER ? spare * 0.5 : 0);
-                failure = graphics_set_scissor(draw->graphics, &row_clip);
+                failure = set_draw_scissor(draw, &row_clip);
                 if (!failure) failure = text_draw_layout(draw->graphics, label,
                     (Vec2){x, row.y + (row.height - label->height) * 0.5},
                     color_multiply(tint, theme.colors[UI_TEXT_COLOR]));
-                const char *restored = graphics_set_scissor(draw->graphics, &visible);
+                const char *restored = set_draw_scissor(draw, &visible);
                 if (!failure) failure = restored;
             }
         }
@@ -798,11 +826,40 @@ static const char *draw_retained_overlay(const UiDraw *draw, UiNode *node, Rect 
 {
     uint32_t tint;
     UiTheme overrides = overlay_inheritance(node->parent, &tint);
-    const char *failure = graphics_set_scissor(draw->graphics, &clip);
+    const char *failure = set_draw_scissor(draw, &clip);
     if (!failure && ui_overlay_modal(node))
         failure = part_box(draw, node, clip, UI_PART_BACKDROP, UI_PART_NORMAL,
                            color_multiply(tint, node->tint), 0x00000068u);
     return failure ? failure : draw_node(draw, node, overrides, tint, clip, true);
+}
+
+static const char *draw_drag_preview(Graphics *graphics, const UiInteraction *interaction, Rect viewport, Rect clip,
+                                     UiResolve resolve, void *context)
+{
+    const UiDrag *drag = &interaction->drag;
+    if (!drag->active || drag->hide_preview) return NULL;
+    UiNode *source = resolve(context, drag->source);
+    if (!ui_drag_source_available(interaction, source, resolve, context)) return NULL;
+    bool custom = drag->preview.kind == VALUE_UI_NODE;
+    UiNode *preview = custom ? resolve(context, drag->preview.as.object.handle) : source;
+    if (!preview) return NULL;
+    Vec2 offset = custom || !drag->from_pointer ?
+        (Vec2){drag->position.x + 12 - preview->bounds.x, drag->position.y + 14 - preview->bounds.y} :
+        (Vec2){drag->position.x - drag->origin.x, drag->position.y - drag->origin.y};
+    Camera camera;
+    camera_init(&camera);
+    camera.position = (Vec2){viewport.width * 0.5, viewport.height * 0.5};
+    camera.offset = offset;
+    const char *failure = graphics_set_camera(graphics, &camera);
+    clip.x -= offset.x;
+    clip.y -= offset.y;
+    uint32_t tint;
+    UiTheme theme = overlay_inheritance(preview->parent, &tint);
+    UiDraw draw = {.graphics = graphics, .offset = offset};
+    if (!failure) failure = set_draw_scissor(&draw, &clip);
+    if (!failure) failure = draw_node(&draw, preview, theme, color_multiply(tint, 0xffffffbfu), clip, true);
+    const char *restore = graphics_set_camera(graphics, NULL);
+    return failure ? failure : restore;
 }
 
 static const char *draw_ui_frame(UiNode *root, Graphics *graphics, ObjectHandle focused, ObjectHandle hovered,
@@ -816,7 +873,7 @@ static const char *draw_ui_frame(UiNode *root, Graphics *graphics, ObjectHandle 
     bool clipped = graphics_scissor(graphics, &previous);
     Rect viewport = {0, 0, size.x, size.y};
     Rect clip = clipped ? ui_intersection(previous, viewport) : viewport;
-    UiDraw draw = {graphics, focused, hovered, pressed, interaction};
+    UiDraw draw = {.graphics = graphics, .focused = focused, .hovered = hovered, .pressed = pressed, .interaction = interaction};
     const char *failure = ui_in_flow(root) ? draw_node(&draw, root, (UiTheme){0}, UINT32_MAX, clip, true) : NULL;
     if (interaction && object_handle_equal(root->handle, interaction->root)) {
         for (size_t i = 0; i < interaction->overlay_count && !failure; ++i) {
@@ -829,6 +886,9 @@ static const char *draw_ui_frame(UiNode *root, Graphics *graphics, ObjectHandle 
     }
     UiNode *tip = interaction ? ui_shown_tooltip(interaction, root, resolve, context) : NULL;
     if (!failure && tip) failure = draw_retained_overlay(&draw, tip, clip);
+    if (!failure && interaction && object_handle_equal(interaction->drag.root, root->handle)) {
+        failure = draw_drag_preview(graphics, interaction, viewport, clip, resolve, context);
+    }
     const char *restored = graphics_set_scissor(graphics, clipped ? &previous : NULL);
     return failure ? failure : restored;
 }

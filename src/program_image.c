@@ -1012,7 +1012,8 @@ static bool image_body(ImageCodec *codec)
         (native_count == NATIVE_UI_WINDOW && type_count == TYPE_UI_IMAGE_MODE + 1) ||
         (native_count == NATIVE_UI_POPUPMENU && type_count == TYPE_UI_IMAGE_MODE + 1) ||
         (native_count == NATIVE_UI_FILEDIALOG && type_count == TYPE_UI_IMAGE_MODE + 1) ||
-        (native_count == NATIVE_UI_TOOLTIP && type_count == TYPE_UI_IMAGE_MODE + 1);
+        (native_count == NATIVE_UI_TOOLTIP && type_count == TYPE_UI_IMAGE_MODE + 1) ||
+        (native_count == NATIVE_UI_DRAG_SOURCE && type_count == TYPE_UI_IMAGE_MODE + 1);
     bool valid_opcodes = version_3 ? opcode_count == VERSION_3_OPCODE_COUNT :
         opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_COUNT;
     if ((!version_3 && version != IMAGE_VERSION) ||

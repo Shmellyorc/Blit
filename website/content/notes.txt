@@ -256,6 +256,16 @@ ui.close_popup Close a retained overlay. Closing a nonmodal UIWindow keeps unrel
 ui.popup_open Return whether a Popup, PopupMenu, Dialog, UIWindow, FileDialog or Tooltip is currently visible.
 ui.tooltip Create a passive floating surface containing retained UI nodes. Attach it with ui.set_tooltip.
 ui.set_tooltip Transfer a Tooltip to a retained node for delayed mouse hover. Pass nil to remove the current Tooltip.
+ui.drag_source Register synchronous payload and preview callbacks on a retained node. The drag owns returned managed payloads and custom previews.
+ui.drop_target Register synchronous acceptance and drop callbacks on a retained node. Callback positions use logical UI coordinates.
+ui.start_drag Start a programmatic drag from a source or a stable collection item ID.
+ui.drop_at Attempt to drop the current payload at a registered destination and end the drag.
+ui.cancel_drag Cancel the current drag and release its payload and preview.
+ui.dragging Check whether a drag payload is active.
+ui_node.drag_started Signal emitted when a source supplies a drag payload.
+ui_node.drag_entered Signal emitted when a drop target comes under consideration.
+ui_node.drag_exited Signal emitted when a target loses the drag.
+ui_node.drag_ended Signal carrying whether the drag ended with a successful drop.
 ui.window Create an in-game window with a draggable title bar, close control, optional resizing and optional modality.
 ui.popupmenu Create a scrollable retained menu from MenuItem and HSeparator rows.
 ui.menuitem Create an enabled or disabled command or attach a nested PopupMenu to the item.

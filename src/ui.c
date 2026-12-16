@@ -473,6 +473,8 @@ bool ui_event_supported(UiKind kind, UiEvent event)
         return kind_can_focus(kind) || ui_is_collection_kind(kind);
     case UI_EVENT_ACTIVATED: return ui_is_collection_kind(kind);
     case UI_EVENT_EXPANSION_CHANGED: return kind == UI_TREEVIEW;
+    case UI_EVENT_DRAG_STARTED: case UI_EVENT_DRAG_ENTERED: case UI_EVENT_DRAG_EXITED: case UI_EVENT_DRAG_ENDED:
+        return kind != UI_TOOLTIP;
     case UI_EVENT_SUBMITTED: return kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_SPINBOX || kind == UI_FILEDIALOG;
     case UI_EVENT_CHANGED:
         return (ui_overlay_kind(kind) && kind != UI_TOOLTIP) || ui_is_collection_kind(kind) || ui_boolean_kind(kind) || ui_range_kind(kind) ||
@@ -484,7 +486,8 @@ bool ui_event_supported(UiKind kind, UiEvent event)
 
 Text ui_event_name(size_t index)
 {
-    static const char *const names[UI_EVENT_COUNT] = {"pressed", "changed", "submitted", "focused", "blurred", "activated", "expansion_changed"};
+    static const char *const names[UI_EVENT_COUNT] = {"pressed", "changed", "submitted", "focused", "blurred",
+        "activated", "expansion_changed", "drag_started", "drag_entered", "drag_exited", "drag_ended"};
     return index < UI_EVENT_COUNT ? text_from_cstr(names[index]) : (Text){0};
 }
 
@@ -499,20 +502,86 @@ bool ui_event(Text name, UiEvent *result)
     return false;
 }
 
+static const UiDragCallbacks no_drag = {.get_data = {.kind = VALUE_NIL}, .can_drop = {.kind = VALUE_NIL},
+                                       .on_drop = {.kind = VALUE_NIL}, .preview = {.kind = VALUE_NIL}};
+
+static UiDragBinding *drag_binding(const UiNode *node)
+{
+    return node && node->node_overrides ? node->node_overrides->drag : NULL;
+}
+
+static UiDragBinding *prepare_drag_binding(UiNode *node)
+{
+    UiDragBinding *binding = drag_binding(node);
+    if (binding || !ui_make_node_overrides(node)) return binding;
+    binding = calloc(1, sizeof *binding);
+    if (binding) {
+        binding->callbacks = no_drag;
+        node->node_overrides->drag = binding;
+    }
+    return binding;
+}
+
 void ui_set_signal(UiNode *node, UiEvent event, ObjectHandle handle)
 {
-    if (event >= UI_EVENT_ACTIVATED) {
+    if (event >= UI_EVENT_DRAG_STARTED) {
+        UiDragBinding *binding = drag_binding(node);
+        if (binding) binding->signals[event - UI_EVENT_DRAG_STARTED] = handle;
+    } else if (event >= UI_EVENT_ACTIVATED) {
         if (node->node_overrides) node->node_overrides->collection_signals[event - UI_EVENT_ACTIVATED] = handle;
     } else {
         node->signals[event] = handle;
     }
 }
 
+bool ui_prepare_signal(UiNode *node, UiEvent event)
+{
+    if (event >= UI_EVENT_DRAG_STARTED) return prepare_drag_binding(node) != NULL;
+    return event < UI_EVENT_ACTIVATED || ui_make_node_overrides(node);
+}
+
 ObjectHandle ui_signal(const UiNode *node, UiEvent event)
 {
+    if (event >= UI_EVENT_DRAG_STARTED) {
+        const UiDragBinding *binding = drag_binding(node);
+        return binding ? binding->signals[event - UI_EVENT_DRAG_STARTED] : (ObjectHandle){0};
+    }
     if (event >= UI_EVENT_ACTIVATED)
         return node->node_overrides ? node->node_overrides->collection_signals[event - UI_EVENT_ACTIVATED] : (ObjectHandle){0};
     return node->signals[event];
+}
+
+UiDragCallbacks ui_drag_callbacks(const UiNode *node)
+{
+    const UiDragBinding *binding = drag_binding(node);
+    return binding ? binding->callbacks : no_drag;
+}
+
+bool ui_drag_registered(const UiNode *node, bool source)
+{
+    const UiDragBinding *binding = drag_binding(node);
+    return binding && (source ? binding->callbacks.get_data.kind : binding->callbacks.on_drop.kind) != VALUE_NIL;
+}
+
+const char *ui_set_drag_callbacks(UiNode *node, UiDragCallbacks callbacks)
+{
+    UiDragBinding *binding = drag_binding(node);
+    if (!binding) {
+        if (callbacks.get_data.kind == VALUE_NIL && callbacks.on_drop.kind == VALUE_NIL) return NULL;
+        binding = prepare_drag_binding(node);
+        if (!binding) return "out of memory storing drag callbacks";
+    }
+    UiDragCallbacks *stored = &binding->callbacks;
+    value_retain(callbacks.get_data);
+    value_retain(callbacks.can_drop);
+    value_retain(callbacks.on_drop);
+    value_retain(callbacks.preview);
+    value_release(stored->get_data);
+    value_release(stored->can_drop);
+    value_release(stored->on_drop);
+    value_release(stored->preview);
+    *stored = callbacks;
+    return NULL;
 }
 
 static unsigned subtree_height(const UiNode *node)

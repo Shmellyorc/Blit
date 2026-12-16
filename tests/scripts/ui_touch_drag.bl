@@ -1,0 +1,52 @@
+import ui
+import window
+
+window.create(160, 80, hidden = true)
+tile := ui.button("Tile")
+ui.style(tile, size = vec2(60, 32))
+slot := ui.label("Slot")
+ui.style(slot, size = vec2(60, 32), offset = vec2(90, 0))
+root := ui.panel([tile, slot])
+dropped := 0
+cancelled := 0
+clicked := 0
+
+fn payload(source : ui_node, item : any) -> int
+    return 42
+end
+
+fn place(target : ui_node, value : int, position : vec2)
+    assert(target == slot and value == 42 and position.x > 90)
+    dropped += 1
+end
+
+fn ended(success : bool)
+    if not success then cancelled += 1 end
+end
+
+fn pressed()
+    clicked += 1
+end
+
+fn poll()
+    assert(window.poll())
+    assert(ui.update(root))
+end
+
+tile.drag_ended.connect(ended)
+tile.pressed.connect(pressed)
+ui.drag_source(tile, payload, show_preview = false)
+ui.drop_target(slot, on_drop = place)
+poll()
+assert(not ui.dragging())
+poll()
+assert(ui.dragging())
+poll()
+assert(dropped == 1 and not ui.dragging())
+poll()
+poll()
+assert(ui.dragging())
+poll()
+assert(dropped == 1 and cancelled == 1 and clicked == 0 and not ui.dragging())
+free(root)
+window.close()

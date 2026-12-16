@@ -142,6 +142,7 @@ typedef struct {
 typedef struct {
     DiagnosticFrame *data;
     size_t count;
+    size_t capacity;
 } Trace;
 
 typedef struct {
@@ -342,6 +343,8 @@ struct Vm {
     TweenSystem tweens;
     ParticleSystem particles;
     UiInteraction ui;
+    Fiber ui_drag_fiber;
+    bool ui_drag_callback;
     bool ui_row_building;
     ObjectHandle ui_binding_row;
     SoundCache sounds;
@@ -382,6 +385,10 @@ static const SignalInfo ui_blurred_info = {.name = {"blurred", 7}};
 static const SignalInfo ui_toggle_info = {.name = {"changed", 7}, .parameters = &ui_event_bool, .count = 1};
 static const SignalInfo ui_range_info = {.name = {"changed", 7}, .parameters = &ui_event_float, .count = 1};
 static const SignalInfo ui_expansion_info = {.name = {"expansion_changed", 17}, .parameters = &ui_event_int, .count = 1};
+static const SignalInfo ui_drag_started_info = {.name = {"drag_started", 12}};
+static const SignalInfo ui_drag_entered_info = {.name = {"drag_entered", 12}};
+static const SignalInfo ui_drag_exited_info = {.name = {"drag_exited", 11}};
+static const SignalInfo ui_drag_ended_info = {.name = {"drag_ended", 10}, .parameters = &ui_event_bool, .count = 1};
 static const SignalInfo ui_item_activate_info = {.name = {"activated", 9}, .parameters = &ui_event_int, .count = 1};
 static const SignalInfo ui_option_info = {.name = {"changed", 7}, .parameters = &ui_event_int, .count = 1};
 static const SignalInfo ui_color_info = {.name = {"changed", 7}, .parameters = &ui_event_color, .count = 1};
@@ -8402,7 +8409,7 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
         return runtime_error(vm, frame, "unknown UI signal");
     }
     bool available = ui_event_supported(ui_kind(node), event);
-    if (ui_is_collection_kind(ui_kind(node))) available &= ui_has_items(node);
+    if (event < UI_EVENT_DRAG_STARTED && ui_is_collection_kind(ui_kind(node))) available &= ui_has_items(node);
     if (!available) {
         return runtime_error(vm, frame, "this UI node does not expose that signal");
     }
@@ -8413,6 +8420,10 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
     case UI_EVENT_BLURRED: definition = &ui_blurred_info; break;
     case UI_EVENT_ACTIVATED: definition = &ui_item_activate_info; break;
     case UI_EVENT_EXPANSION_CHANGED: definition = &ui_expansion_info; break;
+    case UI_EVENT_DRAG_STARTED: definition = &ui_drag_started_info; break;
+    case UI_EVENT_DRAG_ENTERED: definition = &ui_drag_entered_info; break;
+    case UI_EVENT_DRAG_EXITED: definition = &ui_drag_exited_info; break;
+    case UI_EVENT_DRAG_ENDED: definition = &ui_drag_ended_info; break;
     case UI_EVENT_SUBMITTED: definition = &ui_submit_info; break;
     case UI_EVENT_CHANGED:
         switch (ui_kind(node)) {
@@ -9193,6 +9204,13 @@ static UiNode *resolve_ui_node(void *context, ObjectHandle handle)
     return heap_ui_node(context, handle);
 }
 
+static UiNode *ui_custom_drag_preview(Vm *vm, const UiNode *root)
+{
+    const UiDrag *drag = &vm->ui.drag;
+    if (!drag->active || drag->preview.kind != VALUE_UI_NODE || !object_handle_equal(drag->root, ui_handle(root))) return NULL;
+    return heap_ui_node(&vm->heap, drag->preview.as.object.handle);
+}
+
 static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawing)
 {
     Font *font;
@@ -9228,6 +9246,8 @@ static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawin
         UiNode *tip = ui_shown_tooltip(&vm->ui, node, resolve_ui_node, &vm->heap);
         if (!failure && tip) failure = ui_layout_tooltip(tip, font, viewport, vm->ui.pointer);
     }
+    UiNode *preview = ui_custom_drag_preview(vm, node);
+    if (!failure && preview) failure = ui_layout(preview, font, (Vec2){0}, (Vec2){-1, -1});
     return failure;
 }
 
@@ -9328,7 +9348,13 @@ static bool sync_ui_templates(Vm *vm, const Frame *frame, UiNode *root, Rect cli
         }
     }
     UiNode *tip = ui_shown_tooltip(&vm->ui, root, resolve_ui_node, &vm->heap);
-    return !tip || !ui_has_item_templates(tip) || sync_ui_item_rows(vm, frame, owner, tip, clip, operation);
+    if (tip && !sync_ui_item_rows(vm, frame, owner, tip, clip, operation)) return false;
+    UiNode *preview = ui_custom_drag_preview(vm, root);
+    if (!preview || !ui_has_item_templates(preview)) return true;
+    Rect bounds = ui_bounds(preview);
+    bounds.width = fmin(bounds.width, clip.width);
+    bounds.height = fmin(bounds.height, clip.height);
+    return sync_ui_item_rows(vm, frame, heap_ui_ref(preview), preview, bounds, operation);
 }
 
 static const char *const tree_placements[] = {
@@ -9491,13 +9517,200 @@ static bool ui_scene_accepts_input(const Vm *vm)
     return !vm->ui.scene || (scene && scene->input_enabled && !scene->retiring);
 }
 
+static bool ui_drag_callback_type(const Vm *vm, Value callback, size_t parameters, Type result)
+{
+    if (callback.kind != VALUE_FN && callback.kind != VALUE_CLOSURE) return false;
+    const Function *fn = vm->program->functions.data[value_script_function(callback)];
+    if (fn->may_await || fn->parameter_count != parameters) return false;
+    if (fn->implicit_result || fn->result == TYPE_ANY) return true;
+    return result == TYPE_ANY ? fn->result != TYPE_VOID : fn->result == result;
+}
+
+static bool call_ui_drag(Vm *vm, const Frame *frame, NativeId operation, Value callback, const Value *arguments,
+                         uint32_t count, Type expected, Value *result)
+{
+    Fiber *fiber = &vm->ui_drag_fiber;
+    Fiber *origin = vm->fiber;
+    record_fiber_origin(fiber, origin);
+    HeapRootJournal journal;
+    heap_begin_root_journal(&vm->heap, &journal, vm->last_frame, vm->last_scope);
+    vm->fiber = fiber;
+    vm->ui_drag_callback = true;
+    value_retain(callback);
+    Span span = active_span(frame);
+    CallArgument positions[] = {{.span = span}, {.span = span}, {.span = span}};
+    CallSite site = {.arguments = positions, .count = count};
+    bool ok = invoke(vm, *frame, callback, site, NO_INDEX, arguments, false) && execute_guarded(vm, 0, 0, false);
+    ok = ok && !vm->exit_requested;
+    Value value = fiber->result;
+    bool capture = expected == TYPE_ANY || expected == TYPE_UI_NODE;
+    if (ok && capture) {
+        if (expected == TYPE_UI_NODE && value.kind != VALUE_UI_NODE && value.kind != VALUE_NIL) {
+            ok = ui_failure(vm, frame, operation, "drag preview must return a new UI node or nil");
+        } else if (value.kind == VALUE_VOID) {
+            ok = ui_failure(vm, frame, operation, "drag source must return a payload or nil");
+        } else if (value_is_managed(value)) {
+            if (vm->last_frame == UINT64_MAX) ok = ui_failure(vm, frame, operation, "frame identity limit exceeded");
+            else ok = check_heap(vm, frame, span, heap_return(&vm->heap, fiber->result_frame, ++vm->last_frame, value, &value));
+            if (ok && !value.as.object.claim)
+                ok = ui_failure(vm, frame, operation, expected == TYPE_UI_NODE ? "a drag preview must be owned by its callback" :
+                                "a managed drag payload must be owned by the source callback");
+        }
+    } else if (ok && value_type(value) != expected) {
+        ok = ui_failure(vm, frame, operation, expected == TYPE_BOOL ? "can_drop must return bool" : "on_drop must return void");
+    }
+    if (fiber->result_frame) heap_unwind(&vm->heap, fiber->result_frame);
+    if (ok && result) {
+        value_retain(value);
+        *result = value;
+    }
+    Failure failure = {0};
+    if (ok) {
+        value_release(fiber->result);
+        fiber->result = (Value){0};
+        fiber->result_frame = 0;
+    } else {
+        failure = dispose_fiber(vm, fiber);
+    }
+    value_release(callback);
+    vm->ui_drag_callback = false;
+    vm->fiber = origin;
+    heap_end_root_journal(&vm->heap, &journal);
+    if (!ok) restore_failure(vm, failure);
+    return ok;
+}
+
+static void release_ui_drag(Vm *vm)
+{
+    UiDrag *drag = &vm->ui.drag;
+    if (value_is_managed(drag->payload)) heap_free(&vm->heap, drag->payload);
+    if (value_is_managed(drag->preview)) heap_free(&vm->heap, drag->preview);
+    value_release(drag->payload);
+    value_release(drag->preview);
+    *drag = (UiDrag){0};
+}
+
+static bool finish_ui_drag(Vm *vm, const Frame *frame, NativeId operation, bool success, UiNotices *notices)
+{
+    UiDrag *drag = &vm->ui.drag;
+    const char *failure = NULL;
+    if (drag->active) {
+        failure = ui_drag_notice(heap_ui_node(&vm->heap, drag->target), UI_EVENT_DRAG_EXITED, false, notices);
+        if (!failure) failure = ui_drag_notice(heap_ui_node(&vm->heap, drag->source), UI_EVENT_DRAG_ENDED, success, notices);
+    }
+    release_ui_drag(vm);
+    return ui_failure(vm, frame, operation, failure);
+}
+
+static bool begin_ui_drag(Vm *vm, const Frame *frame, NativeId operation, UiNotices *notices)
+{
+    UiDrag *drag = &vm->ui.drag;
+    UiNode *source = heap_ui_node(&vm->heap, drag->source);
+    drag->begin = false;
+    if (!ui_drag_source_available(&vm->ui, source, resolve_ui_node, &vm->heap)) {
+        release_ui_drag(vm);
+        return true;
+    }
+    Value arguments[] = {heap_ui_ref(source), drag->has_item ? value_integer(drag->item) : (Value){.kind = VALUE_NIL}};
+    if (!call_ui_drag(vm, frame, operation, ui_drag_callbacks(source).get_data, arguments, 2, TYPE_ANY, &drag->payload)) {
+        release_ui_drag(vm);
+        return false;
+    }
+    source = heap_ui_node(&vm->heap, drag->source);
+    if (drag->payload.kind == VALUE_NIL || !ui_drag_source_available(&vm->ui, source, resolve_ui_node, &vm->heap)) {
+        release_ui_drag(vm);
+        return true;
+    }
+    UiDragCallbacks callbacks = ui_drag_callbacks(source);
+    drag->hide_preview = callbacks.hide_preview;
+    if (!drag->hide_preview && callbacks.preview.kind != VALUE_NIL) {
+        Value preview_arguments[] = {heap_ui_ref(source), heap_borrow(drag->payload)};
+        if (!call_ui_drag(vm, frame, operation, callbacks.preview, preview_arguments, 2, TYPE_UI_NODE, &drag->preview)) return false;
+        if (drag->preview.kind == VALUE_NIL) drag->hide_preview = true;
+        else {
+            UiNode *preview = heap_ui_node(&vm->heap, drag->preview.as.object.handle);
+            if (!preview || ui_parent(preview) || ui_overlay_kind(ui_kind(preview)))
+                return ui_failure(vm, frame, operation, "drag preview requires a standalone UI subtree");
+        }
+        source = heap_ui_node(&vm->heap, drag->source);
+        if (!ui_drag_source_available(&vm->ui, source, resolve_ui_node, &vm->heap)) {
+            release_ui_drag(vm);
+            return true;
+        }
+    }
+    drag->active = true;
+    return ui_failure(vm, frame, operation, ui_drag_notice(source, UI_EVENT_DRAG_STARTED, false, notices));
+}
+
+static bool update_ui_drag(Vm *vm, const Frame *frame, NativeId operation, UiNotices *notices, bool *dropped)
+{
+    UiDrag *drag = &vm->ui.drag;
+    *dropped = false;
+    if (drag->begin && !begin_ui_drag(vm, frame, operation, notices)) {
+        release_ui_drag(vm);
+        return false;
+    }
+    if (!drag->active) return true;
+    if (drag->cancel || !ui_scene_accepts_input(vm) ||
+        !ui_drag_source_available(&vm->ui, heap_ui_node(&vm->heap, drag->source), resolve_ui_node, &vm->heap)) {
+        return finish_ui_drag(vm, frame, operation, false, notices);
+    }
+    if (!drag->from_pointer && !drag->release) {
+        UiNode *focus = heap_ui_node(&vm->heap, vm->ui.focused);
+        bool target = ui_drag_registered(focus, false) && ui_drag_drop_point(focus, &drag->position, false);
+        drag->candidate = target ? ui_handle(focus) : (ObjectHandle){0};
+    }
+    UiNode *target = heap_ui_node(&vm->heap, drag->candidate);
+    Vec2 position = drag->position;
+    bool eligible = ui_drag_registered(target, false) && ui_drag_allowed(&vm->ui, target, resolve_ui_node, &vm->heap) &&
+                    ui_drag_drop_point(target, &position, true);
+    Value accepted = value_bool(false);
+    if (eligible) {
+        Value can_drop = ui_drag_callbacks(target).can_drop;
+        Value arguments[] = {heap_ui_ref(target), heap_borrow(drag->payload), {.kind = VALUE_VEC2, .as.vec2 = position}};
+        if (can_drop.kind == VALUE_NIL) accepted = value_bool(true);
+        else if (!call_ui_drag(vm, frame, operation, can_drop, arguments, 3, TYPE_BOOL, &accepted)) {
+            release_ui_drag(vm);
+            return false;
+        }
+        target = heap_ui_node(&vm->heap, drag->candidate);
+        eligible = ui_drag_registered(target, false) && ui_drag_allowed(&vm->ui, target, resolve_ui_node, &vm->heap) &&
+                   ui_drag_drop_point(target, &position, true);
+    }
+    if (!ui_drag_source_available(&vm->ui, heap_ui_node(&vm->heap, drag->source), resolve_ui_node, &vm->heap)) {
+        return finish_ui_drag(vm, frame, operation, false, notices);
+    }
+    ObjectHandle next = eligible ? drag->candidate : (ObjectHandle){0};
+    const char *failure = NULL;
+    if (!object_handle_equal(next, drag->target)) {
+        failure = ui_drag_notice(heap_ui_node(&vm->heap, drag->target), UI_EVENT_DRAG_EXITED, false, notices);
+        if (!failure && eligible) failure = ui_drag_notice(target, UI_EVENT_DRAG_ENTERED, false, notices);
+        drag->target = next;
+    }
+    if (failure) {
+        release_ui_drag(vm);
+        return ui_failure(vm, frame, operation, failure);
+    }
+    drag->accepted = eligible && accepted.as.boolean;
+    if (!drag->release) return true;
+    if (drag->accepted) {
+        Value arguments[] = {heap_ui_ref(target), heap_borrow(drag->payload), {.kind = VALUE_VEC2, .as.vec2 = position}};
+        if (!call_ui_drag(vm, frame, operation, ui_drag_callbacks(target).on_drop, arguments, 3, TYPE_VOID, NULL)) {
+            release_ui_drag(vm);
+            return false;
+        }
+        *dropped = true;
+    }
+    return finish_ui_drag(vm, frame, operation, *dropped, notices);
+}
+
 static bool native_ui_draw(Vm *vm, const Frame *frame, UiNode *node, const Slot *args)
 {
     if (vm->ui.tooltip.node.generation && !ui_scene_accepts_input(vm)) {
         vm->ui.tooltip = (UiTooltipHover){0};
     }
     const char *failure = layout_ui(vm, node, args, true);
-    if (!failure && (ui_has_item_templates(node) || vm->ui.tooltip.shown)) {
+    if (!failure && (ui_has_item_templates(node) || vm->ui.tooltip.shown || ui_custom_drag_preview(vm, node))) {
         Vec2 target;
         Rect clip = graphics_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
         if (!sync_ui_templates(vm, frame, node, clip, NATIVE_UI_DRAW)) return false;
@@ -9616,6 +9829,7 @@ static void ui_pointer(Vm *vm, UiInputFrame *frame)
     }
     if (touch_active) {
         frame->pointer_down = touch != 0;
+        frame->pointer_outside = false;
     }
     frame->pointer_touch = touch_active;
     vm->ui.touch = touch;
@@ -9721,6 +9935,14 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
             vm->ui.tooltip = (UiTooltipHover){0};
         }
         *result = value_bool(false);
+        if (object_handle_equal(vm->ui.drag.root, ui_handle(node))) {
+            UiNotices notices = {0};
+            if (!finish_ui_drag(vm, frame, NATIVE_UI_UPDATE, false, &notices)) {
+                ui_discard_notices(&notices);
+                return false;
+            }
+            return dispatch_ui_notices(vm, frame, &notices);
+        }
         return true;
     }
     if (!input_create(&vm->input)) {
@@ -9747,11 +9969,20 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
     }
     UiNotices notices = {0};
     bool consumed = false;
+    ObjectHandle root = ui_handle(node);
     if (!failure) {
         vm->ui.epoch = epoch;
         vm->ui.processed = true;
         vm->ui.scene = frame->scene ? frame->scene->id : 0;
         failure = ui_update(&vm->ui, node, input, resolve_ui_node, &vm->heap, &notices, &consumed);
+    }
+    if (!failure && (vm->ui.drag.active || vm->ui.drag.begin)) {
+        bool dropped;
+        if (!update_ui_drag(vm, frame, NATIVE_UI_UPDATE, &notices, &dropped)) {
+            ui_discard_notices(&notices);
+            return false;
+        }
+        node = heap_ui_node(&vm->heap, root);
     }
     if (!failure && object_handle_equal(focused, vm->ui.focused)) {
         UiNode *editor = heap_ui_node(&vm->heap, focused);
@@ -9759,10 +9990,10 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
             failure = apply_ui_edit_batch(vm, editor, &notices, &consumed);
         }
     }
-    if (!failure) {
+    if (!failure && node) {
         failure = layout_ui(vm, node, args, true);
     }
-    if (!failure && !sync_ui_templates(vm, frame, node, input.viewport, NATIVE_UI_UPDATE)) {
+    if (!failure && node && !sync_ui_templates(vm, frame, node, input.viewport, NATIVE_UI_UPDATE)) {
         ui_discard_notices(&notices);
         return false;
     }
@@ -9775,6 +10006,91 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
     }
     *result = value_bool(consumed);
     return dispatch_ui_notices(vm, frame, &notices);
+}
+
+static bool native_ui_drag(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    UiDrag *drag = &vm->ui.drag;
+    if (operation == NATIVE_UI_DRAGGING) {
+        *result = value_bool(drag->active);
+        return true;
+    }
+    if (vm->ui_drag_callback || vm->ui_row_building)
+        return ui_failure(vm, frame, operation, "cannot change drag state during a UI callback");
+    UiNode *node = NULL;
+    if (operation != NATIVE_UI_CANCEL_DRAG &&
+        !check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) return false;
+    if (operation == NATIVE_UI_DRAG_SOURCE || operation == NATIVE_UI_DROP_TARGET) {
+        UiDragCallbacks callbacks = ui_drag_callbacks(node);
+        Value first = args[1].bound ? args[1].value : (Value){.kind = VALUE_NIL};
+        if (operation == NATIVE_UI_DRAG_SOURCE) {
+            if (first.kind != VALUE_NIL && !ui_drag_callback_type(vm, first, 2, TYPE_ANY)) {
+                return ui_failure(vm, frame, operation, "get_data must be synchronous, take the source and item ID, and return a payload");
+            }
+            callbacks.get_data = first;
+            Value preview = args[2].bound ? args[2].value : (Value){.kind = VALUE_NIL};
+            if (preview.kind != VALUE_NIL && (first.kind == VALUE_NIL || !ui_drag_callback_type(vm, preview, 2, TYPE_UI_NODE)))
+                return ui_failure(vm, frame, operation, "preview requires get_data and must synchronously take the source and payload and return a UI node");
+            callbacks.preview = preview;
+            callbacks.hide_preview = args[3].bound && !args[3].value.as.boolean;
+        } else {
+            Value drop = args[2].bound ? args[2].value : (Value){.kind = VALUE_NIL};
+            if (first.kind != VALUE_NIL && (!ui_drag_callback_type(vm, first, 3, TYPE_BOOL) || drop.kind == VALUE_NIL)) {
+                return ui_failure(vm, frame, operation, "can_drop requires on_drop and must synchronously take the target, payload and position and return bool");
+            }
+            if (drop.kind != VALUE_NIL && !ui_drag_callback_type(vm, drop, 3, TYPE_VOID)) {
+                return ui_failure(vm, frame, operation, "on_drop must be synchronous, take the target, payload and position, and return void");
+            }
+            callbacks.can_drop = first;
+            callbacks.on_drop = drop;
+        }
+        return ui_failure(vm, frame, operation, ui_set_drag_callbacks(node, callbacks));
+    }
+    UiNotices notices = {0};
+    bool ok = true;
+    if (operation == NATIVE_UI_START_DRAG) {
+        if (drag->active || !scene_input_enabled(frame) || !ui_drag_registered(node, true)) {
+            *result = value_bool(false);
+            return true;
+        }
+        int64_t item = 0;
+        bool has_item = args[1].bound && args[1].value.kind != VALUE_NIL;
+        if (has_item && !value_as_integer(args[1].value, &item))
+            return ui_failure(vm, frame, operation, "item must be an integer ID or nil");
+        if (!ui_focus_allowed(&vm->ui, node, resolve_ui_node, &vm->heap)) {
+            *result = value_bool(false);
+            return true;
+        }
+        ObjectHandle root = ui_handle(ui_root(node));
+        Vec2 position = {0};
+        ui_drag_drop_point(node, &position, false);
+        *drag = (UiDrag){.root = root, .source = ui_handle(node), .has_item = has_item, .item = item,
+                        .origin = position, .position = position};
+        vm->ui.scene = frame->scene ? frame->scene->id : 0;
+        vm->ui.tooltip = (UiTooltipHover){0};
+        vm->ui.pressed = (ObjectHandle){0};
+        ok = begin_ui_drag(vm, frame, operation, &notices);
+        if (!ok) release_ui_drag(vm);
+        if (ok && drag->active) vm->ui.root = root;
+        *result = value_bool(drag->active);
+    } else if (operation == NATIVE_UI_DROP_AT) {
+        *result = value_bool(false);
+        if (!drag->active) return true;
+        Vec2 position = args[1].bound ? args[1].value.as.vec2 : (Vec2){0};
+        bool inside = ui_drag_drop_point(node, &position, args[1].bound);
+        drag->candidate = inside ? ui_handle(node) : (ObjectHandle){0};
+        drag->position = position;
+        drag->release = true;
+        bool dropped;
+        ok = update_ui_drag(vm, frame, operation, &notices, &dropped);
+        *result = value_bool(dropped);
+    } else {
+        if (drag->armed) vm->ui.pressed = (ObjectHandle){0};
+        ok = finish_ui_drag(vm, frame, operation, false, &notices);
+    }
+    if (ok) return dispatch_ui_notices(vm, frame, &notices);
+    ui_discard_notices(&notices);
+    return false;
 }
 
 static bool native_ui_focus(Vm *vm, const Frame *frame, const Slot *args)
@@ -9833,6 +10149,8 @@ static bool native_ui_overlay(Vm *vm, const Frame *frame, NativeId operation, co
 
 static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
+    if (vm->ui_drag_callback && (operation == NATIVE_UI_UPDATE || operation == NATIVE_UI_DRAW))
+        return ui_failure(vm, frame, operation, "cannot update or draw UI during a drag callback");
     if (operation <= NATIVE_UI_LABEL || operation == NATIVE_UI_CUSTOM) {
         return native_ui_create(vm, frame, operation, args, result);
     }
@@ -12346,6 +12664,9 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_ui_filedialog(vm, frame, args, result);
     case NATIVE_UI_FILE_DIALOG_LOCATION: case NATIVE_UI_SET_FILE_DIALOG_LOCATION: case NATIVE_UI_SET_TOOLTIP:
         return native_ui(vm, frame, id, args, result);
+    case NATIVE_UI_DRAG_SOURCE: case NATIVE_UI_DROP_TARGET: case NATIVE_UI_START_DRAG:
+    case NATIVE_UI_DROP_AT: case NATIVE_UI_CANCEL_DRAG: case NATIVE_UI_DRAGGING:
+        return native_ui_drag(vm, frame, id, args, result);
     case NATIVE_UI_TOGGLESWITCH: case NATIVE_UI_HSLIDER: case NATIVE_UI_VSLIDER:
     case NATIVE_UI_SCROLLBAR: case NATIVE_UI_HSCROLLBAR: case NATIVE_UI_VSCROLLBAR:
     case NATIVE_UI_SEPARATOR: case NATIVE_UI_HSEPARATOR: case NATIVE_UI_VSEPARATOR: case NATIVE_UI_SPINBOX: case NATIVE_UI_MENUBUTTON:
@@ -12748,6 +13069,7 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
     if (awaited && vm->collection_callback_depth) {
         return runtime_error(vm, &caller, "collection callbacks cannot await");
     }
+    if (awaited && vm->ui_drag_callback) return runtime_error(vm, &caller, "drag callbacks cannot await");
     if (awaited && vm->rpc_callback_depth) {
         return runtime_error(vm, &caller, "RPC handlers cannot await");
     }
@@ -12834,6 +13156,7 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
     }
     uint32_t function = value_script_function(value);
     const Function *fn = vm->program->functions.data[function];
+    if (fn->may_await && vm->ui_drag_callback) return runtime_error(vm, &caller, "drag callbacks cannot launch coroutines");
     if (fn->may_await && vm->collection_callback_depth) {
         return runtime_error(vm, &caller, "collection callbacks cannot launch coroutines");
     }
@@ -15226,13 +15549,9 @@ static void record_fiber_origin(Fiber *child, const Fiber *parent)
     if (outer + inner > MAX_CALL_DEPTH) {
         outer = MAX_CALL_DEPTH - inner;
     }
-    if (!outer && !inner) {
-        return;
-    }
-    child->origin.data = malloc((outer + inner) * sizeof *child->origin.data);
-    if (!child->origin.data) {
-        return;
-    }
+    child->origin.count = 0;
+    if (!outer && !inner) return;
+    if (!reserve(&child->origin.data, &child->origin.capacity, outer + inner, sizeof *child->origin.data)) return;
     if (outer) {
         memcpy(child->origin.data, parent->origin.data + parent->origin.count - outer,
                outer * sizeof *child->origin.data);
@@ -16054,6 +16373,10 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
     free(vm.globals);
     free(vm.module_states);
     value_release(vm.test_callback);
+    release_ui_drag(&vm);
+    Fiber *previous_fiber = vm.fiber;
+    discard_failure(dispose_fiber(&vm, &vm.ui_drag_fiber));
+    vm.fiber = previous_fiber;
     if (ok && !vm.debugger_stopped && (!options->test || !options->test->discovered)) {
         size_t leaks = heap_report_leaks(&vm.heap, errors, options->diagnostics);
         if (options->test) {

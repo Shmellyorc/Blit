@@ -182,6 +182,35 @@ assert(ui.parent(help) == scan)
 free(scan)
 ```
 
+### Move a payload between controls
+
+A source supplies data and a destination decides what to do with it. This
+example calls the same callbacks as pointer drag and drop. In a window, call
+`ui.update` and `ui.draw` each frame to let the user drag the Asset button.
+
+```blit
+import ui
+
+asset := ui.button("Asset")
+slot := ui.button("Empty")
+root := ui.hbox([asset, slot], spacing = 12)
+
+fn get_data(source : ui_node, item : any) -> string
+    return ui.text(source)
+end
+
+fn put_data(target : ui_node, payload : string, position : vec2)
+    ui.set_text(target, payload)
+end
+
+ui.drag_source(asset, get_data)
+ui.drop_target(slot, on_drop = put_data)
+ui.layout(root, size = vec2(210, 44))
+assert(ui.start_drag(asset))
+assert(ui.drop_at(slot) and ui.text(slot) == "Asset")
+free(root)
+```
+
 ### Open a nested menu
 
 Commands are ordinary nodes. Connect the command's `.pressed` signal while

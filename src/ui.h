@@ -130,7 +130,7 @@ typedef enum {
     UI_PART_ARROW, UI_PART_SELECTION, UI_PART_CARET, UI_PART_COMPOSITION, UI_PART_DIVIDER,
     UI_PART_TAB, UI_PART_PAGE, UI_PART_FOLD_HEADER, UI_PART_CANVAS, UI_PART_INCREMENT, UI_PART_DECREMENT,
     UI_PART_POPUP, UI_PART_ITEM, UI_PART_SWATCH, UI_PART_EXPANDER, UI_PART_BACKDROP, UI_PART_TITLE_BAR, UI_PART_CLOSE,
-    UI_PART_RESIZE, UI_PART_SUBMENU, UI_PART_COUNT,
+    UI_PART_RESIZE, UI_PART_SUBMENU, UI_PART_DROP_INDICATOR, UI_PART_COUNT,
 } UiPart;
 typedef enum {
     UI_PART_NORMAL, UI_PART_HOVERED, UI_PART_PRESSED, UI_PART_DISABLED, UI_PART_FOCUSED,
@@ -143,7 +143,19 @@ typedef struct {
     const NinepatchValue *patch;
     uint32_t color;
 } UiPartPaint;
-typedef enum { UI_EVENT_PRESSED, UI_EVENT_CHANGED, UI_EVENT_SUBMITTED, UI_EVENT_FOCUSED, UI_EVENT_BLURRED, UI_EVENT_ACTIVATED, UI_EVENT_EXPANSION_CHANGED, UI_EVENT_COUNT } UiEvent;
+typedef enum {
+    UI_EVENT_PRESSED, UI_EVENT_CHANGED, UI_EVENT_SUBMITTED, UI_EVENT_FOCUSED, UI_EVENT_BLURRED,
+    UI_EVENT_ACTIVATED, UI_EVENT_EXPANSION_CHANGED, UI_EVENT_DRAG_STARTED, UI_EVENT_DRAG_ENTERED,
+    UI_EVENT_DRAG_EXITED, UI_EVENT_DRAG_ENDED, UI_EVENT_COUNT,
+} UiEvent;
+
+typedef struct {
+    Value get_data;
+    Value can_drop;
+    Value on_drop;
+    Value preview;
+    bool hide_preview;
+} UiDragCallbacks;
 
 typedef struct {
     const Image *images[UI_SKIN_COUNT];
@@ -184,6 +196,7 @@ bool ui_event_supported(UiKind kind, UiEvent event);
 bool ui_event(Text name, UiEvent *result);
 Text ui_event_name(size_t index);
 void ui_set_signal(UiNode *node, UiEvent event, ObjectHandle handle);
+bool ui_prepare_signal(UiNode *node, UiEvent event);
 ObjectHandle ui_signal(const UiNode *node, UiEvent event);
 bool ui_accepts_child(const UiNode *parent, const UiNode *child);
 size_t ui_child_limit(const UiNode *node);
@@ -280,6 +293,7 @@ bool ui_tree_drop_target(const UiNode *node, Vec2 point, int64_t *id, UiTreePlac
 size_t ui_item_count(const UiNode *node);
 size_t ui_next_item(const UiNode *node, size_t index);
 int64_t ui_item_id(const UiNode *node, size_t index);
+bool ui_item_enabled(const UiNode *node, int64_t id);
 bool ui_item_selected(const UiNode *node, size_t index);
 const char *ui_select_item(UiNode *node, int64_t id, bool selected, bool *changed);
 bool ui_overlay_kind(UiKind kind);
@@ -299,6 +313,9 @@ void ui_set_window_resizable(UiNode *node, bool enabled);
 const char *ui_layout_overlay(UiNode *node, const Font *font, Rect viewport);
 const char *ui_layout_tooltip(UiNode *node, const Font *font, Rect viewport, Vec2 pointer);
 bool ui_has_popup(const UiNode *node);
+UiDragCallbacks ui_drag_callbacks(const UiNode *node);
+bool ui_drag_registered(const UiNode *node, bool source);
+const char *ui_set_drag_callbacks(UiNode *node, UiDragCallbacks callbacks);
 bool ui_has_choice_popup(const UiNode *node);
 const char *ui_set_color(UiNode *node, uint32_t color);
 uint32_t ui_color(const UiNode *node);
