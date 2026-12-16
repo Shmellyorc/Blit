@@ -1,13 +1,14 @@
 # Testing an alternate SDL3 package
 
-This integration branch can use a local official SDL3 package or a blit-sdl3 candidate. Provide the exact CMake package directory and upstream version. The selected package must include the static SDL library.
+Select the pinned blit-sdl3 3.4.22-r1 release with `BLIT_SDL3_RELEASE_PROFILE=Blit` or `Full`. CMake downloads the SDK for the configured target, checks the archive's SHA-256, and links the exact SDL 3.4.22 static library. SDKs are available for Linux and Windows x64 and ARM64, and Universal macOS.
 
 ```sh
-cmake -S . -B build-sdl-check -DCMAKE_BUILD_TYPE=Release \
-  -DBLIT_SDL3_CONFIG_DIR=/path/to/sdk/lib/cmake/SDL3 \
-  -DBLIT_SDL3_VERSION=3.4.18 -DBLIT_GPU_TESTS=ON
-cmake --build build-sdl-check --config Release
-ctest --test-dir build-sdl-check -C Release --output-on-failure
+cmake -S . -B build-sdl-blit -DCMAKE_BUILD_TYPE=Release \
+  -DBLIT_SDL3_RELEASE_PROFILE=Blit -DBLIT_GPU_TESTS=ON
+cmake --build build-sdl-blit --config Release
+ctest --test-dir build-sdl-blit -C Release --output-on-failure
 ```
 
-Use a separate build directory for each package, and retain the archive checksum and downstream commit with the results. Omitting the selector retains regular package discovery and the pinned upstream source fallback.
+To test a local package, supply the exact SDL3 CMake package directory and version in a fresh build directory with `BLIT_SDL3_CONFIG_DIR` and `BLIT_SDL3_VERSION`. The package must include the SDL static library. With both package selectors empty, Blit uses normal package discovery and its pinned upstream source fallback.
+
+Use separate build directories for comparisons and retain the archive checksum and downstream commit with the results.
