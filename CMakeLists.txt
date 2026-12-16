@@ -337,7 +337,7 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/tile_import.c src/tile_import_tiled.c src/tile_import_ldtk.c src/tile_entities.c src/tile_collision.c src/tile_navigation.c
     src/tile_world.c src/pathfinding.c
     src/particles.c src/particles_shape.c src/particles_motion.c src/polygon.c
-    src/ui.c src/ui_registry.c src/ui_collection.c src/ui_file_dialog.c src/ui_theme.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/resource.c
+    src/ui.c src/ui_registry.c src/ui_blueprint.c src/ui_collection.c src/ui_file_dialog.c src/ui_theme.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/resource.c
     src/text_draw.c src/network.c src/rpc.c src/socket_transport.c
     src/web_transport.c src/profiler.c src/program_image.c src/game_package.c src/checked_binary.c src/spatial.c
     src/preload.c src/asset_watch.c
@@ -448,6 +448,7 @@ add_custom_command(OUTPUT "${BLIT_NATIVE_HEADERS}"
     VERBATIM)
 blit_console_tool(blit blit_language src/main.c src/test_runner.c src/project_init.c
     src/publish_build.c src/publish_files.c src/publish_target.c src/publish_platform.c src/publish_windows.c
+    src/ui_blueprint_project.c
     src/aot_build.c "${BLIT_NATIVE_HEADERS}" "${BLIT_EMBEDDED_NOTICES}")
 target_include_directories(blit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_compile_definitions(blit PRIVATE BLIT_SDK_VERSION="${PROJECT_VERSION}")
@@ -531,6 +532,11 @@ if(BUILD_TESTING)
     target_link_libraries(blit_heap_tests PRIVATE blit_language)
     blit_c17(blit_heap_tests)
     add_test(NAME heap COMMAND blit_heap_tests)
+
+    add_executable(blit_ui_blueprint_tests tests/ui_blueprint.c)
+    target_link_libraries(blit_ui_blueprint_tests PRIVATE blit_runtime ZLIB::ZLIB)
+    blit_c17(blit_ui_blueprint_tests)
+    add_test(NAME ui.blueprint_codec COMMAND blit_ui_blueprint_tests)
 
     add_executable(blit_viewport_tests tests/viewport.c)
     target_link_libraries(blit_viewport_tests PRIVATE blit_language)
@@ -735,6 +741,8 @@ if(BUILD_TESTING)
         set_tests_properties(profiler.cpu PROPERTIES TIMEOUT 30)
         add_test(NAME project_init COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/project_init.py" $<TARGET_FILE:blit>)
+        add_test(NAME ui.blueprint_project COMMAND ${Python3_EXECUTABLE} -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_blueprint_project.py" $<TARGET_FILE:blit> ${blit_package_test_option})
         add_test(NAME program_image COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/program_image.py" $<TARGET_FILE:blit>
             $<TARGET_FILE:blit_image_emit> $<TARGET_FILE:blit-player> "${CMAKE_CURRENT_SOURCE_DIR}")

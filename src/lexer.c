@@ -7,15 +7,9 @@ static const char *const token_names[] = {
     [TOK_COLOR_LITERAL] = "color",
     [TOK_STRING_START] = "interpolated string", [TOK_STRING_MIDDLE] = "string interpolation",
     [TOK_STRING_END] = "end of interpolated string",
-    [TOK_CONST] = "const", [TOK_FN] = "fn", [TOK_IF] = "if", [TOK_THEN] = "then",
-    [TOK_ELSE] = "else", [TOK_END] = "end", [TOK_FOR] = "for", [TOK_IN] = "in",
-    [TOK_REVERSE] = "reverse", [TOK_STEP] = "step", [TOK_BREAK] = "break",
-    [TOK_CONTINUE] = "continue", [TOK_RETURN] = "return", [TOK_IMPORT] = "import",
-    [TOK_AS] = "as", [TOK_EXPORT] = "export", [TOK_TRUE] = "true",
-    [TOK_FALSE] = "false", [TOK_NIL] = "nil", [TOK_AND] = "and", [TOK_OR] = "or",
-    [TOK_NOT] = "not", [TOK_TRY] = "try", [TOK_CATCH] = "catch", [TOK_THROW] = "throw",
-    [TOK_DEFER] = "defer", [TOK_AWAIT] = "await", [TOK_SIGNAL] = "signal",
-    [TOK_SWITCH] = "switch", [TOK_CASE] = "case",
+#define KEYWORD(token, name) [TOK_##token] = name,
+#include "source_keywords.def"
+#undef KEYWORD
     [TOK_LPAREN] = "(", [TOK_RPAREN] = ")",
     [TOK_LBRACKET] = "[", [TOK_RBRACKET] = "]", [TOK_LBRACE] = "{",
     [TOK_RBRACE] = "}", [TOK_COMMA] = ",", [TOK_DOT] = ".", [TOK_RANGE] = "..",

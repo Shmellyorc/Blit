@@ -1,0 +1,78 @@
+#ifndef BLIT_UI_BLUEPRINT_H
+#define BLIT_UI_BLUEPRINT_H
+
+#include "file_system.h"
+#include "ui_registry.h"
+
+#define UI_BLUEPRINT_SIZE_LIMIT ((size_t)32 * 1024 * 1024)
+#define UI_BLUEPRINT_NONE UINT32_MAX
+enum { UI_BLUEPRINT_VERSION = 1, UI_BLUEPRINT_NODE_LIMIT = 65536, UI_BLUEPRINT_STRING_LIMIT = 65536 };
+
+typedef enum { UI_BLUEPRINT_IMAGE, UI_BLUEPRINT_FONT, UI_BLUEPRINT_THEME } UiBlueprintResourceKind;
+typedef enum { UI_BLUEPRINT_CHILD, UI_BLUEPRINT_TOOLTIP, UI_BLUEPRINT_ITEM_TEMPLATE } UiBlueprintRelation;
+
+typedef struct {
+    UiBlueprintResourceKind kind;
+    uint32_t path;
+    Rect region;
+    bool has_region;
+} UiBlueprintResource;
+
+typedef struct {
+    uint32_t image;
+    NinepatchValue patch;
+} UiBlueprintPatch;
+
+typedef struct {
+    int64_t id;
+    uint32_t text, parent;
+    bool disabled, expanded;
+} UiBlueprintItem;
+
+typedef struct {
+    UiPropertyId id;
+    union {
+        Value value;
+        uint32_t index;
+        struct {
+            uint32_t count;
+            union {
+                uint32_t *choices;
+                UiBlueprintItem *items;
+            };
+        } list;
+    } as;
+} UiBlueprintProperty;
+
+typedef struct {
+    UiKind kind;
+    UiBlueprintRelation relation;
+    uint32_t parent, first_property, property_count;
+} UiBlueprintNode;
+
+typedef struct {
+    uint32_t name, node;
+} UiBlueprintReference;
+
+typedef struct {
+    uint32_t node, path;
+} UiBlueprintComponent;
+
+typedef struct {
+    Arena storage;
+    Text *strings;
+    UiBlueprintResource *resources;
+    UiBlueprintPatch *patches;
+    UiBlueprintNode *nodes;
+    UiBlueprintProperty *properties;
+    UiBlueprintReference *refs;
+    UiBlueprintComponent *components;
+    uint32_t string_count, resource_count, patch_count, node_count, property_count, ref_count, component_count;
+} UiBlueprint;
+
+const char *ui_blueprint_encode(const UiBlueprint *definition, FileBytes *file);
+const char *ui_blueprint_decode(const FileBytes *file, UiBlueprint *definition);
+void ui_blueprint_destroy(UiBlueprint *definition);
+uint32_t ui_blueprint_reference(const UiBlueprint *definition, Text name);
+
+#endif

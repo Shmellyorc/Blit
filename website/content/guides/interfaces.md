@@ -73,6 +73,10 @@ assert(ui.control_accepts(ui.control.MENUITEM, ui.control.POPUPMENU))
 free(info)
 ```
 
+### Check a blueprint asset
+
+Run `blit ui check assets/ui/hud.ui` from the project root to validate a binary UI blueprint and its nested blueprint dependencies. The command reports the dependency chain when a file is missing or part of a cycle. Publishing also validates selected blueprint assets.
+
 ## Retained UI / UI visuals and values
 
 ### Update a slider

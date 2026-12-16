@@ -80,6 +80,7 @@ size_t utf8_width(const char *text, size_t length);
 
 bool text_equal(Text a, Text b);
 Text text_from_cstr(const char *str);
+bool source_identifier(Text text);
 
 bool reserve(void *data, size_t *capacity, size_t needed, size_t element_size);
 #define VECTOR_PUSH(vector, value) \

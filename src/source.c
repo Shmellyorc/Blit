@@ -107,6 +107,24 @@ bool text_equal(Text a, Text b)
     return a.length == b.length && (a.length == 0 || memcmp(a.data, b.data, a.length) == 0);
 }
 
+bool source_identifier(Text text)
+{
+    if (!text.length) return false;
+    for (size_t i = 0; i < text.length; ++i) {
+        char c = text.data[i];
+        if (c != '_' && !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') &&
+            !(i && c >= '0' && c <= '9')) return false;
+    }
+    static const Text keywords[] = {
+#define KEYWORD(token, name) {name, sizeof name - 1},
+#include "source_keywords.def"
+#undef KEYWORD
+    };
+    for (size_t i = 0; i < sizeof keywords / sizeof *keywords; ++i)
+        if (text_equal(text, keywords[i])) return false;
+    return true;
+}
+
 void diagnostic_set(Diagnostic *diag, const Source *source, Span span, const char *code,
                     const char *format, ...)
 {

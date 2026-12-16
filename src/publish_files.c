@@ -1,6 +1,7 @@
 #include "publish_files.h"
 #include "archive.h"
 #include "paths.h"
+#include "ui_blueprint_project.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -249,8 +250,18 @@ bool publish_files_collect(const char *root, const PublishSettings *settings, Pu
     int error = visit(root, "", settings, files, 0, diag);
     if (error) {
         diagnostic_set(diag, NULL, (Span){0}, "BL4101", "cannot scan project '%s': %s", root, strerror(error));
+        return false;
     }
-    return !error;
+    StringBuilder detail = {0};
+    const char *failure = ui_blueprint_check_project(root, &files->assets, &detail);
+    if (failure) {
+        Text chain = detail.string ? string_text(detail.string) : (Text){0};
+        diagnostic_set(diag, NULL, (Span){0}, "BL4101", "%s%s%.*s", failure, chain.length ? ": " : "",
+                       (int)(chain.length < sizeof diag->message ? chain.length : sizeof diag->message),
+                       chain.data ? chain.data : "");
+    }
+    string_builder_destroy(&detail);
+    return !failure;
 }
 
 char *publish_regular_path(const char *root, Text name)
