@@ -4,8 +4,16 @@ import system
 import ui
 import window
 
-open_mixer := ui.button("Mixer")
-reset_settings := ui.button("Reset settings")
+open_mixer := ui.menuitem("Mixer")
+reset_settings := ui.menuitem("Reset settings")
+quiet_preset := ui.menuitem("Night")
+studio_preset := ui.menuitem("Studio")
+presets := ui.popupmenu([quiet_preset, studio_preset])
+preset_item := ui.menuitem("Presets", presets)
+audio_menu := ui.popupmenu([preset_item, ui.hseparator(), reset_settings])
+audio_item := ui.menuitem("Audio", audio_menu)
+view_item := ui.menuitem("View", ui.popupmenu(open_mixer))
+menu_bar := ui.menubar([audio_item, view_item])
 volume := ui.hslider(0, 100, value = 65, increment = 1)
 muted := ui.checkbox("Mute output")
 ui.style(volume, horizontal = ui.align.STRETCH)
@@ -17,7 +25,8 @@ ui.style(mixer, offset = vec2(40, 58), minimum = vec2(210, 148), maximum = vec2(
 confirm := ui.button("Restore defaults")
 reset_dialog := ui.dialog(ui.vbox([ui.label("Restore the default volume and mute settings?"), confirm], spacing = 10),
     title = "Reset audio settings", size = vec2(390, 122))
-desktop := ui.vbox([ui.hbox([open_mixer, reset_settings], spacing = 12), mixer, reset_dialog], padding = 18)
+ui.style(menu_bar, horizontal = ui.align.STRETCH)
+desktop := ui.vbox([menu_bar, mixer, reset_dialog], padding = 18)
 smoke := false
 updates := 0
 
@@ -27,6 +36,16 @@ end
 
 fn confirm_reset()
     ui.open_popup(reset_dialog)
+end
+
+fn apply_quiet_preset()
+    ui.set_value(volume, 25)
+    ui.set_value(muted, false)
+end
+
+fn apply_studio_preset()
+    ui.set_value(volume, 80)
+    ui.set_value(muted, false)
 end
 
 fn restore_defaults()
@@ -43,10 +62,13 @@ export fn enter()
     theme := ui.theme_create()
     ui.theme_skin_part(theme, ui.control.UIWINDOW, ui.part.TITLE_BAR, #354c75)
     ui.theme_skin_part(theme, ui.control.UIWINDOW, ui.part.RESIZE, #5b81a8)
+    ui.theme_skin_part(theme, ui.control.MENUITEM, ui.part.ITEM, #354c75, state = ui.state.SELECTED)
     ui.set_theme(desktop, theme)
     free(theme)
     open_mixer.pressed.connect(show_mixer)
     reset_settings.pressed.connect(confirm_reset)
+    quiet_preset.pressed.connect(apply_quiet_preset)
+    studio_preset.pressed.connect(apply_studio_preset)
     confirm.pressed.connect(restore_defaults)
 end
 
@@ -56,17 +78,24 @@ export fn update(delta : float)
     if smoke then
         updates += 1
         if updates == 1 then
+            ui.activate(audio_item)
+            ui.activate(preset_item)
+        else if updates == 2 then
+            assert(ui.popup_open(audio_menu) and ui.popup_open(presets))
+            ui.activate(quiet_preset)
+            assert(ui.value(volume) == 25 and not ui.popup_open(audio_menu))
+            ui.activate(view_item)
             ui.activate(open_mixer)
             ui.set_value(volume, 90)
             ui.set_value(muted, true)
-            ui.focus(reset_settings)
+            ui.activate(audio_item)
             ui.activate(reset_settings)
-        else if updates == 2 then
+        else if updates == 3 then
             assert(ui.popup_open(mixer) and ui.popup_open(reset_dialog))
             ui.activate(confirm)
             assert(ui.value(volume) == 65 and not ui.value(muted))
             assert(ui.popup_open(mixer) and not ui.popup_open(reset_dialog))
-            assert(ui.focused() == reset_settings)
+            assert(ui.focused() == audio_item)
             print("audio settings windows verified")
             window.close()
         end

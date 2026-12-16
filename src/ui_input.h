@@ -8,6 +8,7 @@ typedef struct {
     ObjectHandle restore_focus;
     ObjectHandle restore_layer;
     ObjectHandle last_focus;
+    bool reveal_focus;
 } UiOverlayEntry;
 
 typedef struct {
@@ -35,6 +36,8 @@ typedef struct {
     int64_t touch;
     double pointer_grab;
     unsigned color_capture;
+    Vec2 pointer;
+    bool pointer_present;
     int64_t pressed_item;
     bool pressed_item_marker;
     bool processed;
@@ -50,6 +53,7 @@ typedef struct {
     bool pointer_pressed;
     bool pointer_released;
     bool pointer_canceled;
+    bool pointer_touch;
     bool next;
     bool previous;
     bool left;
@@ -115,7 +119,7 @@ const char *ui_emit_item_change(UiNode *node, int64_t id, UiNotices *notices);
 const char *ui_change_item_selection(UiNode *node, int64_t id, bool selected, UiNotices *notices);
 const char *ui_emit_value(UiNode *node, UiEvent event, UiNotices *notices);
 const char *ui_set_toggle_value(UiNode *node, bool checked, UiNotices *notices);
-const char *ui_trigger(UiInteraction *interaction, UiNode *node, UiNotices *notices);
+const char *ui_trigger(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices);
 const char *ui_activate(UiNode *node, UiNotices *notices);
 const char *ui_apply_edit(UiNode *node, const UiEditInput *input, UiNotices *notices, bool *consumed);
 const char *ui_set_composition(UiNode *node, Text text);

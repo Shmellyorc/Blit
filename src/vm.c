@@ -8416,7 +8416,7 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
     case UI_EVENT_CHANGED:
         switch (ui_kind(node)) {
         case UI_CHECKBOX: case UI_TOGGLESWITCH: case UI_BUTTON: case UI_TEXTUREBUTTON:
-        case UI_FOLDPANEL: case UI_POPUP: case UI_DIALOG: case UI_WINDOW: definition = &ui_toggle_info; break;
+        case UI_FOLDPANEL: case UI_POPUP: case UI_DIALOG: case UI_WINDOW: case UI_POPUPMENU: definition = &ui_toggle_info; break;
         case UI_SLIDER: case UI_HSLIDER: case UI_VSLIDER: case UI_PROGRESSBAR:
         case UI_SCROLLBAR: case UI_HSCROLLBAR: case UI_VSCROLLBAR: case UI_SPINBOX: definition = &ui_range_info; break;
         case UI_COLORPICKER: case UI_COLORPICKERBUTTON: definition = &ui_color_info; break;
@@ -8492,13 +8492,22 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
 {
     bool pages_or_canvas = operation >= NATIVE_UI_TABPANEL && operation <= NATIVE_UI_CANVASVIEW;
     bool new_container = pages_or_canvas || (operation >= NATIVE_UI_STACKPANEL && operation <= NATIVE_UI_VSPLIT);
-    UiKind overlay_kind = operation == NATIVE_UI_POPUP ? UI_POPUP : operation == NATIVE_UI_DIALOG ? UI_DIALOG :
-                          operation == NATIVE_UI_WINDOW ? UI_WINDOW : UI_CONTROL_COUNT;
-    bool overlay = overlay_kind != UI_CONTROL_COUNT;
-    UiKind kind = overlay ? overlay_kind :
-                  pages_or_canvas ? (UiKind)(UI_TABPANEL + (operation - NATIVE_UI_TABPANEL)) :
-                  new_container ? (UiKind)(UI_STACKPANEL + (operation - NATIVE_UI_STACKPANEL)) :
-                                  (UiKind)(operation - NATIVE_UI_PANEL);
+    UiKind kind;
+    switch (operation) {
+    case NATIVE_UI_POPUP: kind = UI_POPUP; break;
+    case NATIVE_UI_DIALOG: kind = UI_DIALOG; break;
+    case NATIVE_UI_WINDOW: kind = UI_WINDOW; break;
+    case NATIVE_UI_POPUPMENU: kind = UI_POPUPMENU; break;
+    case NATIVE_UI_MENUBAR: kind = UI_MENUBAR; break;
+    case NATIVE_UI_MENUITEM: kind = UI_MENUITEM; break;
+    default:
+        kind = pages_or_canvas ? (UiKind)(UI_TABPANEL + (operation - NATIVE_UI_TABPANEL)) :
+               new_container ? (UiKind)(UI_STACKPANEL + (operation - NATIVE_UI_STACKPANEL)) :
+                               (UiKind)(operation - NATIVE_UI_PANEL);
+        break;
+    }
+    bool overlay = ui_overlay_kind(kind);
+    new_container |= kind == UI_MENUBAR;
     UiStyle style = ui_default_style(kind);
     unsigned fields = 0;
     Text name = {0}, title = {0};
@@ -8507,7 +8516,7 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
     Canvas *canvas = NULL;
     Span span = active_span(frame);
     if (overlay) {
-        bool titled = kind != UI_POPUP;
+        bool titled = kind == UI_DIALOG || kind == UI_WINDOW;
         size_t size_arg = titled ? 2 : 1;
         size_t name_arg = size_arg + 1;
         if (args[0].bound) children = args[0].value;
@@ -8517,6 +8526,16 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
             fields |= UI_STYLE_SIZE;
         }
         if (args[name_arg].bound) name = value_string_text(args[name_arg].value);
+    } else if (kind == UI_MENUITEM) {
+        title = value_string_text(args[0].value);
+        if (args[1].bound && args[1].value.kind != VALUE_NIL) {
+            UiNode *submenu;
+            if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[1].value, &submenu))) return false;
+            if (ui_kind(submenu) != UI_POPUPMENU) return ui_failure(vm, frame, operation, "submenu must be a PopupMenu");
+            children = args[1].value;
+        }
+        if (args[2].bound) name = value_string_text(args[2].value);
+        style.enabled = !args[3].bound || args[3].value.as.boolean;
     } else if (kind == UI_CANVASVIEW) {
         if (!check_heap(vm, frame, span, heap_get_canvas(&vm->heap, args[0].value, &canvas))) return false;
         if (args[1].bound) children = args[1].value;
@@ -8574,7 +8593,7 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
     }
     UiNode *node = NULL;
     const char *failure = ui_create(kind, name, title, style, fields, &node);
-    if (!failure && overlay) {
+    if (!failure && overlay && kind != UI_POPUPMENU) {
         if (kind == UI_WINDOW) {
             failure = ui_configure_overlay(node, args[4].bound && args[4].value.as.boolean, false);
             ui_set_window_resizable(node, !args[5].bound || args[5].value.as.boolean);
@@ -9161,9 +9180,15 @@ static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawin
         Vec2 target;
         Rect viewport = graphics_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
         for (size_t i = 0; i < vm->ui.overlay_count && !failure; ++i) {
-            UiNode *layer = heap_ui_node(&vm->heap, vm->ui.overlays[i].node);
+            UiOverlayEntry *entry = &vm->ui.overlays[i];
+            UiNode *layer = heap_ui_node(&vm->heap, entry->node);
             if (!ui_overlay_visible(layer, node)) continue;
             failure = ui_layout_overlay(layer, font, viewport);
+            if (!failure && entry->reveal_focus) {
+                ui_reveal_focus(heap_ui_node(&vm->heap, entry->last_focus));
+                failure = ui_layout_overlay(layer, font, viewport);
+                if (!failure) entry->reveal_focus = false;
+            }
         }
     }
     return failure;
@@ -9552,6 +9577,7 @@ static void ui_pointer(Vm *vm, UiInputFrame *frame)
     if (touch_active) {
         frame->pointer_down = touch != 0;
     }
+    frame->pointer_touch = touch_active;
     vm->ui.touch = touch;
 }
 
@@ -9729,7 +9755,7 @@ static bool native_ui_overlay(Vm *vm, const Frame *frame, NativeId operation, co
 {
     UiNode *node;
     if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) return false;
-    if (!ui_overlay_kind(ui_kind(node))) return ui_failure(vm, frame, operation, "expected a popup, dialog or window");
+    if (!ui_overlay_kind(ui_kind(node))) return ui_failure(vm, frame, operation, "expected a popup, popup menu, dialog or window");
     if (operation == NATIVE_UI_POPUP_OPEN) {
         *result = value_bool(ui_overlay_visible(node, ui_root(node)));
         return true;
@@ -9867,15 +9893,18 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
     case NATIVE_UI_ACTIVATE: {
         if (!ui_focus_allowed(&vm->ui, node, resolve_ui_node, &vm->heap))
             return ui_failure(vm, frame, operation, "activation is restricted to the active modal overlay");
+        bool affects_focus = ui_has_popup(node) || ui_kind(node) == UI_MENUITEM;
+        if (vm->ui_row_building && affects_focus)
+            return ui_failure(vm, frame, operation, "a row factory cannot activate a menu or popup control");
         UiNotices notices = {0};
+        if (affects_focus) vm->ui.scene = frame->scene ? frame->scene->id : 0;
         if (ui_has_popup(node) && ui_focusable(node)) {
             vm->ui.root = ui_handle(ui_root(node));
-            vm->ui.scene = frame->scene ? frame->scene->id : 0;
             failure = ui_change_focus(&vm->ui, node, resolve_ui_node, &vm->heap, &notices);
         }
-        if (!failure) failure = ui_trigger(&vm->ui, node, &notices);
-        if (!failure && ui_has_popup(node)) {
-            ui_reveal_focus(node);
+        if (!failure) failure = ui_trigger(&vm->ui, node, resolve_ui_node, &vm->heap, &notices);
+        if (!failure && affects_focus) {
+            if (ui_has_popup(node)) ui_reveal_focus(node);
             failure = update_ui_ime(vm);
         }
         if (!failure) {
@@ -12240,6 +12269,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     case NATIVE_UI_ASPECTRATIOPANEL: case NATIVE_UI_SPLITPANEL: case NATIVE_UI_HSPLIT: case NATIVE_UI_VSPLIT:
     case NATIVE_UI_TABPANEL: case NATIVE_UI_FOLDPANEL: case NATIVE_UI_CANVASVIEW:
     case NATIVE_UI_POPUP: case NATIVE_UI_DIALOG: case NATIVE_UI_WINDOW:
+    case NATIVE_UI_POPUPMENU: case NATIVE_UI_MENUBAR: case NATIVE_UI_MENUITEM:
         return native_ui_create(vm, frame, id, args, result);
     case NATIVE_UI_TOGGLESWITCH: case NATIVE_UI_HSLIDER: case NATIVE_UI_VSLIDER:
     case NATIVE_UI_SCROLLBAR: case NATIVE_UI_HSCROLLBAR: case NATIVE_UI_VSCROLLBAR:

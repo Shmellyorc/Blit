@@ -171,6 +171,12 @@ static const char *draw_background(const UiDraw *draw, const UiNode *node, const
     if (!node->has_background) {
         if (theme->defined & (1u << UI_BACKGROUND_COLOR)) {
             color = theme->colors[UI_BACKGROUND_COLOR];
+        } else if (node->kind == UI_MENUBAR) {
+            color = theme->colors[UI_SURFACE_COLOR];
+        } else if (node->kind == UI_MENUITEM) {
+            if (state == UI_PRESSED) color = theme->colors[UI_PRESSED_COLOR];
+            else if (state == UI_HOVERED || state == UI_FOCUSED || ui_overlay_open(ui_submenu(node)))
+                color = theme->colors[UI_HOVER_COLOR];
         } else if (node->kind == UI_BUTTON || node->kind == UI_TEXTUREBUTTON ||
                    ui_boolean_kind(node->kind) || node->kind == UI_TEXTBOX ||
                    node->kind == UI_TEXTAREA || node->kind == UI_OPTIONBUTTON || node->kind == UI_MENUBUTTON ||
@@ -422,6 +428,20 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
     uint32_t text = color_multiply(tint, theme->colors[UI_TEXT_COLOR]);
     uint32_t accent = color_multiply(tint, theme->colors[UI_ACCENT_COLOR]);
     const char *failure = NULL;
+    if (node->kind == UI_MENUITEM) {
+        uint32_t ink = state == UI_PART_DISABLED ? color_multiply(text, 0xffffff80u) : text;
+        Rect label = ui_menu_caption(node);
+        failure = text_draw_layout_clipped(draw->graphics, &node->glyphs, ui_text_origin(node), ink, &label);
+        if (failure || !ui_submenu(node)) return failure;
+        Rect arrow = ui_submenu_indicator(node);
+        if (!drawable(arrow)) return NULL;
+        UiPartState fallback = ui_overlay_open(ui_submenu(node)) ? UI_PART_SELECTED : UI_PART_NORMAL;
+        const UiPartRule *rule = part_rule(node, UI_PART_SUBMENU, state == UI_PART_NORMAL ? fallback : state, fallback);
+        if (rule) return paint_part(draw->graphics, arrow, rule, tint);
+        return draw_triangle(draw->graphics, (Vec2){arrow.x + 1, arrow.y},
+            (Vec2){arrow.x + arrow.width - 1, arrow.y + arrow.height * 0.5},
+            (Vec2){arrow.x + 1, arrow.y + arrow.height}, true, 1, ink);
+    }
     if (ui_titled_overlay(node->kind)) {
         Rect title = ui_overlay_title(node);
         Rect close = ui_overlay_close(node);
@@ -630,9 +650,10 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
     if (own_visible && (node->has_themed_parts || node->node_overrides)) {
         UiPartState fallback = UI_PART_NORMAL;
         if (ui_toggleable(node)) fallback = ui_checked(node) ? UI_PART_CHECKED : UI_PART_UNCHECKED;
-        UiPart part = ui_overlay_kind(node->kind) ? UI_PART_POPUP : UI_PART_BACKGROUND;
+        if (node->kind == UI_MENUITEM && ui_overlay_open(ui_submenu(node))) fallback = UI_PART_SELECTED;
+        UiPart part = ui_overlay_kind(node->kind) ? UI_PART_POPUP : node->kind == UI_MENUITEM ? UI_PART_ITEM : UI_PART_BACKGROUND;
         background = part_rule(node, part, state == UI_NORMAL ? fallback : (UiPartState)state, fallback);
-        if (!background && part == UI_PART_POPUP)
+        if (!background && part != UI_PART_BACKGROUND)
             background = part_rule(node, UI_PART_BACKGROUND, (UiPartState)state, UI_PART_NORMAL);
     }
     const char *failure = NULL;

@@ -1773,7 +1773,8 @@ Select `ui.control.ALL` for common defaults or one of `PANEL`, `STACK`,
 `NINEPATCH`, `CUSTOM`, `TOGGLESWITCH`, `HSLIDER`, `VSLIDER`,
 `SCROLLBAR`, `HSCROLLBAR`, `VSCROLLBAR`, `SEPARATOR`, `HSEPARATOR`,
 `VSEPARATOR`, `SPINBOX`, `MENUBUTTON`, `COLORPICKER`, `COLORPICKERBUTTON`,
-`GRIDVIEW`, `TREEVIEW`, `POPUP`, `DIALOG`, or `UIWINDOW` for individual control kinds.
+`GRIDVIEW`, `TREEVIEW`, `POPUP`, `DIALOG`, `UIWINDOW`, `POPUPMENU`, `MENUBAR`,
+or `MENUITEM` for individual control kinds.
 
 ```blit
 import font
@@ -1886,7 +1887,7 @@ the focused button also closes its open popup.
 | `ui.popup(children = nil, size = vec2(-1, -1), name = "", modal = false, dismiss_outside = true)` | Owns floating content anchored to the parent's content origin plus its style offset. |
 | `ui.dialog(children = nil, title = "", size = vec2(-1, -1), name = "", dismiss_outside = false)` | Owns a centered modal surface with a title bar and a close control. |
 | `ui.window(children = nil, title = "", size = vec2(-1, -1), name = "", modal = false, resizable = true)` | Owns an in-game floating window with a draggable title bar, close control and optional resize handle. |
-| `ui.open_popup(node)`, `ui.close_popup(node)`, `ui.popup_open(node) -> bool` | Open a Popup, Dialog or UIWindow, close it, or query whether it is visible and open. |
+| `ui.open_popup(node)`, `ui.close_popup(node)`, `ui.popup_open(node) -> bool` | Open a Popup, PopupMenu, Dialog or UIWindow, close it, or query whether it is visible and open. |
 
 Attach the overlay to the UI tree before opening it. It stays out of its
 parent's layout and draws over the ordinary UI. Use `-1` on either size axis
@@ -1910,7 +1911,36 @@ Theme the overlay surface with `ui.part.POPUP` and the backdrop with
 and UIWindow, and `ui.part.RESIZE` on resizable UIWindow controls.
 
 Run `blit examples/ui_windows.bl` from the source checkout for an audio mixer
-window and a modal reset dialog.
+window, nested preset menus, and a modal reset dialog.
+
+#### Menus and commands
+
+| Function | Behavior |
+| --- | --- |
+| `ui.popupmenu(children = nil, size = vec2(-1, -1), name = "") -> ui_node` | Owns MenuItem and HSeparator rows. The popup scrolls when its rows exceed the viewport. |
+| `ui.menuitem(text, submenu = nil, name = "", enabled = true) -> ui_node` | Creates a command, or owns a PopupMenu that opens when the item is activated. A command emits `.pressed` and closes its menu branch. |
+| `ui.menubar(children = nil, spacing, padding, size, name = "") -> ui_node` | Arranges MenuItem controls on a horizontal bar. |
+
+A PopupMenu owned by an item in a MenuBar opens above or below that item.
+Nested submenus open to the right or left of their parent menu. A standalone
+PopupMenu uses its parent's content origin and style offset, so it can serve
+as a context menu opened with `ui.open_popup`. Menus share the retained
+overlay stack and emit `.changed(bool)` when opened and closed.
+
+Up, Down, Home, and End move between enabled commands. Right opens a
+submenu, and Left or Escape closes it and returns focus to its opener.
+Left and Right also navigate the MenuBar. Enter, Space, or the gamepad south
+button activates the current item. Use the equivalent D-pad directions to
+navigate. A mouse can open submenus and switch MenuBar menus by moving over
+their items once the first menu is open. Touch can tap to open and select.
+A press outside the menu chain dismisses it. Closing a PopupMenu also closes
+its nested submenus. Tab dismisses the chain and moves focus through the
+containing tree.
+
+Skin the bar with `ui.part.BACKGROUND`, the popup with `ui.part.POPUP`, its
+rows with `ui.part.ITEM`, submenu indicators with `ui.part.SUBMENU`, and
+HSeparator lines with `ui.part.DIVIDER`. The open submenu's item uses the
+`SELECTED` paint as its fallback.
 
 Connect a node's signal with `node.pressed.connect(callback)`. Buttons,
 texture buttons and custom nodes expose `.pressed`. Focusable controls

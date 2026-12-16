@@ -272,6 +272,16 @@ static inline bool ui_titled_overlay(UiKind kind)
     return kind == UI_DIALOG || kind == UI_WINDOW;
 }
 
+static inline bool ui_scroll_viewport(UiKind kind)
+{
+    return kind == UI_SCROLL || kind == UI_LISTVIEW || kind == UI_POPUPMENU;
+}
+
+static inline UiNode *ui_submenu(const UiNode *node)
+{
+    return node && node->kind == UI_MENUITEM && node->child_count ? node->children[0] : NULL;
+}
+
 static inline bool ui_has_header(UiKind kind)
 {
     return kind == UI_TABPANEL || kind == UI_FOLDPANEL;
@@ -316,6 +326,8 @@ Rect ui_content_bounds(const UiNode *node);
 Rect ui_overlay_body(const UiNode *node);
 Rect ui_overlay_title(const UiNode *node);
 Rect ui_overlay_close(const UiNode *node);
+Rect ui_menu_caption(const UiNode *node);
+Rect ui_submenu_indicator(const UiNode *node);
 Rect ui_window_grip(const UiNode *node);
 const char *ui_move_window(UiNode *node, Vec2 position, Rect viewport);
 const char *ui_resize_window(UiNode *node, Vec2 size, Rect viewport);

@@ -23,7 +23,7 @@ static bool horizontal_flow(const UiNode *node)
         const UiLayoutOptions *layout = ui_layout_override(node);
         return !layout || layout->axis == UI_AXIS_HORIZONTAL;
     }
-    return node->kind == UI_HBOX || node->kind == UI_HFLOW || ui_split_horizontal(node);
+    return node->kind == UI_HBOX || node->kind == UI_HFLOW || node->kind == UI_MENUBAR || ui_split_horizontal(node);
 }
 
 static bool vertical_flow(const UiNode *node)
@@ -32,7 +32,7 @@ static bool vertical_flow(const UiNode *node)
         const UiLayoutOptions *layout = ui_layout_override(node);
         return layout && layout->axis == UI_AXIS_VERTICAL;
     }
-    return node->kind == UI_VBOX || node->kind == UI_VFLOW || node->kind == UI_SCROLL || node->kind == UI_LISTVIEW ||
+    return node->kind == UI_VBOX || node->kind == UI_VFLOW || ui_scroll_viewport(node->kind) ||
            (ui_split_kind(node->kind) && !ui_split_horizontal(node));
 }
 
@@ -186,14 +186,17 @@ static const char *measure_headers(UiNode *node, const Font *font, double size)
 
 static const char *measure_uncached(UiNode *node, const Font *font, const Font *local_font, double size, Vec2 offered);
 
+static const Font *layout_font(const UiNode *node)
+{
+#ifdef BLIT_ENABLE_LOCALE
+    if (node->locale_font) return node->locale_font;
+#endif
+    return node->font;
+}
+
 static const char *measure(UiNode *node, const Font *font, double size, Vec2 offered)
 {
-    const Font *local_font = node->font;
-#ifdef BLIT_ENABLE_LOCALE
-    if (node->locale_font) {
-        local_font = node->locale_font;
-    }
-#endif
+    const Font *local_font = layout_font(node);
     if (local_font) {
         font = local_font;
     }
@@ -320,7 +323,8 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
             content.x = fmax(content.x, replacement.width + 32);
             content.y += fmax(26, replacement.line_height + 6);
         } else {
-            content = (Vec2){replacement.width, replacement.height};
+            double indicator = ui_submenu(node) ? 16 : 0;
+            content = (Vec2){replacement.width + indicator, replacement.height};
         }
         if (node->composition.length) {
             options.wrap = 0;
@@ -511,9 +515,23 @@ size_t ui_header_at(const UiNode *node, Vec2 point)
     return SIZE_MAX;
 }
 
-Vec2 ui_text_origin(const UiNode *node)
+Rect ui_menu_caption(const UiNode *node)
 {
     Rect area = ui_content_bounds(node);
+    if (ui_submenu(node)) area.width = fmax(0, area.width - 16);
+    return area;
+}
+
+Rect ui_submenu_indicator(const UiNode *node)
+{
+    Rect area = ui_content_bounds(node);
+    double size = fmin(8, fmin(area.width, area.height));
+    return (Rect){area.x + area.width - size, area.y + (area.height - size) * 0.5, size, size};
+}
+
+Vec2 ui_text_origin(const UiNode *node)
+{
+    Rect area = node->kind == UI_MENUITEM ? ui_menu_caption(node) : ui_content_bounds(node);
     double x = area.x, y = area.y;
     double space = fmax(0, area.width - node->glyphs.width);
     TextAlign alignment = ui_text_alignment(node);
@@ -656,6 +674,7 @@ static void arrange_line(UiNode *node, Rect area, bool horizontal, size_t first,
         double share = weight > 0 ? weight * extra : 0;
         if (ui_layout_override(child) && share > 0) share = fmin(stretch_room(child, horizontal), share);
         UiAlign x = child->style.horizontal, y = child->style.vertical;
+        if (node->kind == UI_POPUPMENU) x = UI_STRETCH;
         if (horizontal) {
             slot.width = outer.x + share;
             area.x += slot.width + node->style.spacing;
@@ -811,15 +830,19 @@ static void arrange(UiNode *node, Rect box)
         ui_collection_arrange(node, ui_content_bounds(node));
         return;
     }
-    if (!node->child_count && node->kind != UI_SCROLL && node->kind != UI_LISTVIEW) return;
+    if (!node->child_count && !ui_scroll_viewport(node->kind)) return;
     Rect area = inset_rect(box, node->style.padding);
-    if (node->kind == UI_SCROLL || node->kind == UI_LISTVIEW) {
+    if (ui_scroll_viewport(node->kind)) {
         node->scroll = (Vec2){fmin(node->scroll.x, fmax(0, node->content.x - area.width)),
                               fmin(node->scroll.y, fmax(0, node->content.y - area.height))};
-        area.x -= node->scroll.x;
         area.y -= node->scroll.y;
-        area.width = fmax(area.width, node->content.x);
         area.height = fmax(area.height, node->content.y);
+        if (node->kind == UI_POPUPMENU) {
+            node->scroll.x = 0;
+        } else {
+            area.x -= node->scroll.x;
+            area.width = fmax(area.width, node->content.x);
+        }
     }
     if (node->kind == UI_GRID) {
         arrange_grid(node, area);
@@ -889,6 +912,22 @@ static Vec2 constrain_overlay(Vec2 position, Rect viewport, Vec2 size)
                   fmax(viewport.y, fmin(viewport.y + viewport.height - size.y, position.y))};
 }
 
+static Rect menu_placement(const UiNode *item, Rect viewport, Vec2 size)
+{
+    Rect anchor = item->bounds;
+    if (!item->parent || item->parent->kind != UI_POPUPMENU) {
+        size.x = fmax(anchor.width, size.x);
+        return ui_popup_placement(anchor, viewport, size, 28).bounds;
+    }
+    Rect parent = item->parent->bounds;
+    Rect vertical_anchor = {anchor.y, parent.x, anchor.height, parent.width};
+    Rect vertical_viewport = {viewport.y, viewport.x, viewport.height, viewport.width};
+    Rect placed = ui_popup_placement(vertical_anchor, vertical_viewport, (Vec2){size.y, size.x}, size.x).bounds;
+    double left = parent.x - viewport.x, right = viewport.x + viewport.width - parent.x - parent.width;
+    if (left < size.x && right < size.x && right >= left) placed.y = viewport.x + viewport.width - size.x;
+    return (Rect){placed.y, placed.x, placed.height, placed.width};
+}
+
 const char *ui_move_window(UiNode *node, Vec2 position, Rect viewport)
 {
     Vec2 size = {node->bounds.width, node->bounds.height};
@@ -911,11 +950,25 @@ const char *ui_resize_window(UiNode *node, Vec2 size, Rect viewport)
 
 const char *ui_layout_overlay(UiNode *node, const Font *font, Rect viewport)
 {
-    const char *failure = measure(node, font, 16, (Vec2){viewport.width, viewport.height});
+    const Font *inherited_font = NULL;
+    double inherited_size = 0;
+    for (const UiNode *parent = node->parent; parent && (!inherited_font || inherited_size == 0); parent = parent->parent) {
+        if (!inherited_font) inherited_font = layout_font(parent);
+        if (inherited_size == 0) inherited_size = parent->authored_style.font_size;
+    }
+    const char *failure = measure(node, inherited_font ? inherited_font : font,
+                                  inherited_size > 0 ? inherited_size : 16, (Vec2){viewport.width, viewport.height});
     if (failure) return failure;
     Vec2 size = {fmin(viewport.width, node->measured.x), fmin(viewport.height, node->measured.y)};
-    Vec2 origin = overlay_origin(node, viewport, size);
-    Vec2 position = constrain_overlay((Vec2){origin.x + node->style.offset.x, origin.y + node->style.offset.y}, viewport, size);
+    Vec2 position;
+    if (node->kind == UI_POPUPMENU && node->parent && node->parent->kind == UI_MENUITEM) {
+        Rect box = menu_placement(node->parent, viewport, size);
+        position = (Vec2){box.x, box.y};
+        size = (Vec2){box.width, box.height};
+    } else {
+        position = overlay_origin(node, viewport, size);
+    }
+    position = constrain_overlay((Vec2){position.x + node->style.offset.x, position.y + node->style.offset.y}, viewport, size);
     arrange(node, (Rect){position.x, position.y, size.x, size.y});
     return NULL;
 }

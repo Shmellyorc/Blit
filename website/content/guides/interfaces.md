@@ -165,6 +165,33 @@ assert(ui.bounds(tools) == rect(20, 16, 160, 100))
 free(desktop)
 ```
 
+### Open a nested menu
+
+Commands are ordinary nodes. Connect the command's `.pressed` signal while
+the containing menu owns its lifetime. A disabled command stays in the menu
+and is skipped during navigation.
+
+```blit
+import ui
+
+forest := ui.menuitem("Forest")
+recent := ui.menuitem("Recent", ui.popupmenu(forest))
+file := ui.menuitem("File", ui.popupmenu([recent, ui.hseparator(), ui.menuitem("Save", enabled = false)]))
+bar := ui.menubar(file)
+selected := false
+
+fn open_forest()
+    selected = true
+end
+
+forest.pressed.connect(open_forest)
+ui.activate(file)
+ui.activate(recent)
+ui.activate(forest)
+assert(selected and ui.focused() == file)
+free(bar)
+```
+
 ## Layered scenes
 
 ### Give a scene its own file
