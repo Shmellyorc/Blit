@@ -1,5 +1,62 @@
 [
   {
+    "tag_name": "v0.2.1",
+    "published_at": "2026-12-16T15:12:09Z",
+    "prerelease": false,
+    "html_url": "https://github.com/Shmellyorc/Blit/releases/tag/v0.2.1",
+    "body": "Blit 0.2.1 is a stability release for the compiler, player, publishing tools and editor integration.\n\n## Installation\n\n- Choose the SDK for Windows or Linux x64 or ARM64, or macOS Universal. macOS packages target macOS 13 or later.\n- Verify the archive with SHA256SUMS before extracting the entire SDK. See INSTALL.md for setup and standalone publishing.\n- Install blit-vscode.vsix in VS Code or VSCodium. Vim and Neovim support is included in the SDK.\n- Read the [manual](https://blit-lang.com/docs/0.2.1/), [standard library](https://blit-lang.com/stdlib/0.2.1/) and [migration guide](https://blit-lang.com/docs/0.2.1/migration/).\n\n## Improved\n\n- The source build defaults to the checksum-pinned Blit profile of blit-sdl3 3.4.22-r2. Full and official SDL3 remain selectable for comparison and rollback.\n- Enum-typed defaults and explicit enum conversions work in bindings and dictionary fields. Dictionary literals accept enum, scalar and computed keys.\n- The release workflow tests standalone packages from an extracted SDK and checks the tools and player for accidental SDL dynamic linkage.\n\n## Fixed\n\n- Array and dictionary lookups, text joining and resource preloading release anonymous owning collections where the result has an independent lifetime. Borrowing operations continue to depend on their owners.\n\n## Compatibility\n\n- The player reads existing compiled image formats 3 and 4. Rebuild and ship matching 0.2.1 tools and players when using computed dictionary keys.\n- The packages have no publisher signature or Apple notarization. Linux qualification ran on Ubuntu 24.04. Graphics checks used software Vulkan, Direct3D 12 WARP and virtual Metal. The x64 Metal check ran under Rosetta. The Linux x64 standalone examples also passed on Radeon Vulkan.\n",
+    "assets": [
+      {
+        "name": "blit-linux-arm64-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.2.1/blit-linux-arm64-sdk.tar.gz",
+        "size": 192210395,
+        "digest": "sha256:b0ea48a752e3bdb6fe84a313c53384cbfa47191f1a03ea8c444d939f2700abaa"
+      },
+      {
+        "name": "blit-linux-x64-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.2.1/blit-linux-x64-sdk.tar.gz",
+        "size": 192769921,
+        "digest": "sha256:a434f3c9e51a7ceb9372dcfb29c29befbfee2f2b29972f342fe87f8eadf74eff"
+      },
+      {
+        "name": "blit-macos-universal-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.2.1/blit-macos-universal-sdk.tar.gz",
+        "size": 305221854,
+        "digest": "sha256:097779f4134637db90152f8ca3e953d3b45a2106ea8f61e50e46a679346dca56"
+      },
+      {
+        "name": "blit-vscode.vsix",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.2.1/blit-vscode.vsix",
+        "size": 481473,
+        "digest": "sha256:01e23d2da265474bb5db44e0c589f6e2f16f88772c168534673676f252b8b8b6"
+      },
+      {
+        "name": "blit-windows-arm64-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.2.1/blit-windows-arm64-sdk.tar.gz",
+        "size": 215387032,
+        "digest": "sha256:532b98f802780377da7440717dd0cb7453d045ab8a636319be0e373874e99d3e"
+      },
+      {
+        "name": "blit-windows-x64-sdk.tar.gz",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.2.1/blit-windows-x64-sdk.tar.gz",
+        "size": 216834557,
+        "digest": "sha256:3a5c40bd65f6cec40d3445ffefda3dd8717cd03ae551289d99f6628172e58dfc"
+      },
+      {
+        "name": "INSTALL.md",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.2.1/INSTALL.md",
+        "size": 2349,
+        "digest": "sha256:eaf3e1437736fad4e32fbdbbee8ec9fd1fb782a51a2a6abfd8a9af029597d308"
+      },
+      {
+        "name": "SHA256SUMS",
+        "browser_download_url": "https://github.com/Shmellyorc/Blit/releases/download/v0.2.1/SHA256SUMS",
+        "size": 634,
+        "digest": "sha256:f64b35e7a887da33c3ef958fbf47a294000675a9c788dff2908ba44991a07ddd"
+      }
+    ]
+  },
+  {
     "tag_name": "v0.2.0",
     "published_at": "2026-12-15T17:59:30Z",
     "prerelease": false,
