@@ -507,7 +507,8 @@ jobs:
           sdk="$PWD/native-sdk/sdk"
           player=universal/macos-universal/bin/blit-player
           for tool in "$sdk/bin/"*; do
-            lipo "$tool" -verify_arch x86_64 arm64
+            lipo "$tool" -verify_arch x86_64
+            lipo "$tool" -verify_arch arm64
           done
           cmp "$player" "$sdk/bin/blit-player"
           cmp "$player" "$sdk/share/blit/targets/macos-universal/bin/blit-player"
