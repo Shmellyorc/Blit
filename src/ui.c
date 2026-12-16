@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "ui_blueprint_runtime.h"
 #ifdef BLIT_ENABLE_LOCALE
 #include "localization.h"
 #endif
@@ -98,6 +99,11 @@ static void canvas_view_resized(CanvasObserver *observer)
 {
     UiCanvasBinding *binding = (UiCanvasBinding *)observer;
     ui_dirty(binding->node, true);
+}
+
+bool ui_canvas_stretch_default(const UiNode *node)
+{
+    return node->node_overrides && node->node_overrides->authored_canvas_stretch;
 }
 
 const char *ui_set_canvas(UiNode *node, Canvas *canvas, bool stretch)
@@ -246,13 +252,8 @@ void ui_destroy(UiNode *node)
     clear_choice_labels(node);
     if (node->node_overrides) ui_free_collection(node->node_overrides->collection);
     if (node->node_overrides) ui_free_file_dialog(node->node_overrides->file_dialog);
-    if (node->node_overrides && node->node_overrides->item_template) {
-        UiItemTemplate *item_template = node->node_overrides->item_template;
-        value_release(item_template->factory);
-        value_release(item_template->binder);
-        free((char *)item_template->caption.data);
-        free(item_template);
-    }
+    if (node->node_overrides) ui_blueprint_free_refs(node->node_overrides->blueprint_refs);
+    if (node->node_overrides) ui_destroy_item_template(node->node_overrides->item_template);
     ui_destroy_node_overrides(node->node_overrides);
     for (size_t i = 0; i < node->choice_count; ++i) {
         free((char *)node->choices[i].data);
@@ -489,7 +490,7 @@ bool ui_accepts_child(const UiNode *parent, const UiNode *child)
 
 bool ui_accepts_item_content(const UiNode *view, const UiNode *child)
 {
-    return ui_has_items(view) && ui_item_factory(view).kind != VALUE_NIL &&
+    return ui_has_items(view) && ui_item_template(view) &&
            view->child_count < ui_child_limit(view) && fits_child(view, child);
 }
 

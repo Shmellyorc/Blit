@@ -77,6 +77,22 @@ free(info)
 
 Run `blit ui check assets/ui/hud.ui` from the project root to validate a binary UI blueprint and its nested blueprint dependencies. The command reports the dependency chain when a file is missing or part of a cycle. Publishing also validates selected blueprint assets.
 
+### Instantiate a blueprint
+
+Prepare a definition once to create several independent copies. An exposed
+reference returns the retained node, so you can use it with the same
+functions and signals as a node you created in Blit.
+
+```blit
+import ui
+
+fn status_panel(definition : ui_blueprint, message : string) -> ui_node
+    panel := ui.instantiate(definition)
+    ui.set_text(panel.refs.status, message)
+    return panel
+end
+```
+
 ## Retained UI / UI visuals and values
 
 ### Update a slider

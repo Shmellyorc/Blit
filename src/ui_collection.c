@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "ui_blueprint_runtime.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -170,7 +171,7 @@ static const char *build_items(const UiNode *node, const UiItemSpec *items, size
     const char *failure = count && (!next->items || !next->by_id) ? "out of memory allocating UI items" : NULL;
     const UiCollection *old = ui_has_items(node) ? node->node_overrides->collection : NULL;
     for (size_t i = 0; i < count && !failure; ++i) {
-        if (items[i].id < 0 || items[i].text.length > 4096) {
+        if (items[i].id < 0 || items[i].text.length > UI_ITEM_CAPTION_BYTES) {
             failure = "collection items need nonnegative IDs and captions up to 4096 bytes";
             break;
         }
@@ -246,7 +247,7 @@ const char *ui_set_item(UiNode *node, int64_t id, const Text *caption, const boo
     if (index == SIZE_MAX) return "unknown collection item ID";
     UiItem *item = &collection->items[index];
     if (caption && !text_equal(*caption, item->text)) {
-        if (caption->length > 4096) return "collection captions are limited to 4096 bytes";
+        if (caption->length > UI_ITEM_CAPTION_BYTES) return "collection captions are limited to 4096 bytes";
         char *copy = caption->length ? malloc(caption->length) : NULL;
         if (caption->length && !copy) return "out of memory updating UI item caption";
         if (copy) memcpy(copy, caption->data, caption->length);
@@ -624,23 +625,39 @@ size_t ui_prepare_item_rows(UiNode *view, Rect clip)
 
 Value ui_item_factory(const UiNode *view)
 {
-    const UiItemTemplate *template = view->node_overrides ? view->node_overrides->item_template : NULL;
+    const UiItemTemplate *template = ui_item_template(view);
     return template ? template->factory : (Value){.kind = VALUE_NIL};
 }
 
 Value ui_item_binder(const UiNode *view)
 {
-    const UiItemTemplate *template = view->node_overrides ? view->node_overrides->item_template : NULL;
+    const UiItemTemplate *template = ui_item_template(view);
     return template ? template->binder : (Value){.kind = VALUE_NIL};
 }
 
-const char *ui_set_item_template(UiNode *view, Value factory, Value binder, Text caption)
+const UiItemTemplate *ui_item_template(const UiNode *view)
+{
+    return view->node_overrides ? view->node_overrides->item_template : NULL;
+}
+
+void ui_destroy_item_template(UiItemTemplate *template)
+{
+    if (!template) return;
+    ui_blueprint_release(template->blueprint);
+    value_release(template->factory);
+    value_release(template->binder);
+    free((char *)template->caption.data);
+    free(template);
+}
+
+const char *ui_install_item_template(UiNode *view, const UiItemTemplate *source)
 {
     if (!ui_has_items(view)) return "a row template requires a configured collection";
-    if (caption.length > 128) return "row caption node names are limited to 128 bytes";
     UiItemTemplate *template = NULL;
-    if (factory.kind != VALUE_NIL) {
-        template = calloc(1, sizeof *template);
+    if (source) {
+        Text caption = source->caption;
+        if (caption.length > 128) return "row caption node names are limited to 128 bytes";
+        template = malloc(sizeof *template);
         char *name = caption.length ? malloc(caption.length) : NULL;
         if (!template || (caption.length && !name)) {
             free(template);
@@ -648,23 +665,23 @@ const char *ui_set_item_template(UiNode *view, Value factory, Value binder, Text
             return "out of memory configuring collection row template";
         }
         if (name) memcpy(name, caption.data, caption.length);
+        *template = *source;
         template->caption = (Text){name, caption.length};
-        template->factory = factory;
-        template->binder = binder;
         template->generation = 1;
-        value_retain(factory);
-        value_retain(binder);
+        ui_blueprint_retain(template->blueprint);
+        value_retain(template->factory);
+        value_retain(template->binder);
     }
-    UiItemTemplate *old = view->node_overrides->item_template;
-    if (old) {
-        value_release(old->factory);
-        value_release(old->binder);
-        free((char *)old->caption.data);
-        free(old);
-    }
+    ui_destroy_item_template(view->node_overrides->item_template);
     view->node_overrides->item_template = template;
     ui_refresh_item_templates(view);
     return NULL;
+}
+
+const char *ui_set_item_template(UiNode *view, Value factory, Value binder, Text caption)
+{
+    UiItemTemplate options = {.factory = factory, .binder = binder, .caption = caption};
+    return ui_install_item_template(view, factory.kind == VALUE_NIL ? NULL : &options);
 }
 
 size_t ui_next_item_row(const UiNode *view, size_t position)

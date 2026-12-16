@@ -70,6 +70,7 @@ static const char *const builtin_names[] = {
     [TYPE_NINEPATCH] = "ninepatch", [TYPE_PATCH_MODE] = "patch_mode", [TYPE_PATCH_FILL] = "patch_fill",
     [TYPE_UI_PART] = "ui_part", [TYPE_UI_PART_STATE] = "ui_part_state", [TYPE_UI_AXIS] = "ui_axis",
     [TYPE_UI_IMAGE_MODE] = "ui_image_mode",
+    [TYPE_UI_BLUEPRINT] = "ui_blueprint", [TYPE_UI_REFS] = "ui_refs",
 };
 
 #define TYPE_ID_STRIDE UINT32_C(16777216)

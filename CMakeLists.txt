@@ -337,7 +337,8 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/tile_import.c src/tile_import_tiled.c src/tile_import_ldtk.c src/tile_entities.c src/tile_collision.c src/tile_navigation.c
     src/tile_world.c src/pathfinding.c
     src/particles.c src/particles_shape.c src/particles_motion.c src/polygon.c
-    src/ui.c src/ui_registry.c src/ui_blueprint.c src/ui_collection.c src/ui_file_dialog.c src/ui_theme.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/resource.c
+    src/ui.c src/ui_registry.c src/ui_blueprint.c src/ui_blueprint_runtime.c
+    src/ui_collection.c src/ui_file_dialog.c src/ui_theme.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/resource.c
     src/text_draw.c src/network.c src/rpc.c src/socket_transport.c
     src/web_transport.c src/profiler.c src/program_image.c src/game_package.c src/checked_binary.c src/spatial.c
     src/preload.c src/asset_watch.c
@@ -743,6 +744,16 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/project_init.py" $<TARGET_FILE:blit>)
         add_test(NAME ui.blueprint_project COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_blueprint_project.py" $<TARGET_FILE:blit> ${blit_package_test_option})
+        add_test(NAME ui.blueprint_runtime COMMAND ${Python3_EXECUTABLE} -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_blueprint_runtime.py" $<TARGET_FILE:blit>
+            $<TARGET_FILE:blit_ui_blueprint_tests> "${CMAKE_CURRENT_SOURCE_DIR}" ${blit_package_test_option})
+        set_tests_properties(ui.blueprint_runtime PROPERTIES TIMEOUT 90)
+        if(BLIT_GPU_TESTS)
+            add_test(NAME ui.blueprint_draw COMMAND ${Python3_EXECUTABLE} -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_blueprint_runtime.py" $<TARGET_FILE:blit>
+                $<TARGET_FILE:blit_ui_blueprint_tests> "${CMAKE_CURRENT_SOURCE_DIR}" --gpu)
+            set_tests_properties(ui.blueprint_draw PROPERTIES TIMEOUT 30 LABELS gpu)
+        endif()
         add_test(NAME program_image COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/program_image.py" $<TARGET_FILE:blit>
             $<TARGET_FILE:blit_image_emit> $<TARGET_FILE:blit-player> "${CMAKE_CURRENT_SOURCE_DIR}")

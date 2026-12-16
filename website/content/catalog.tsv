@@ -796,6 +796,9 @@ ui	can_move_item	function	bool	source : ui_node	id : int	destination : ui_node	?
 ui	move_item	function	void	source : ui_node	id : int	destination : ui_node	?target : any	?position : string
 ui	control_info	function	dict	control : ui_control
 ui	control_accepts	function	bool	parent : ui_control	child : ui_control
+ui	blueprint	function	ui_blueprint	path : string
+ui	instantiate	function	ui_node	definition : ui_blueprint
+ui	load	function	ui_node	path : string
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance
@@ -1371,6 +1374,7 @@ ui_node	drag_started	field	signal
 ui_node	drag_entered	field	signal
 ui_node	drag_exited	field	signal
 ui_node	drag_ended	field	signal
+ui_node	refs	field	ui_refs
 tile_room	map	field	tilemap
 tile_room	data	field	dict
 tile_room	index	field	int

@@ -333,6 +333,20 @@ static const char *make_part(Heap *heap, uint64_t frame, AllocationSite site, Va
     return NULL;
 }
 
+const char *ui_prepare_file_dialog_location(const char *root, Text location, char **result)
+{
+    char *path;
+    const char *failure = resolve_location(root, location, &path);
+    if (failure) return failure;
+    FileInfo info;
+    if (file_info(path, &info) || info.kind != FILE_DIRECTORY) {
+        free(path);
+        return "starting location must be an existing local directory";
+    }
+    *result = path;
+    return NULL;
+}
+
 const char *ui_make_file_dialog(Heap *heap, uint64_t frame, AllocationSite site,
                                UiFileDialogOptions options, Value *result)
 {
@@ -346,12 +360,13 @@ const char *ui_make_file_dialog(Heap *heap, uint64_t frame, AllocationSite site,
                               memchr(extension.data, '\\', extension.length)))) return "expected a single file extension";
 
     char *location;
-    const char *failure = resolve_location(options.root, options.location, &location);
-    if (failure) return failure;
-    FileInfo info;
-    if (file_info(location, &info) || info.kind != FILE_DIRECTORY) {
-        free(location);
-        return "starting location must be an existing local directory";
+    const char *failure = NULL;
+    if (options.prepared_location) {
+        location = path_combine("", text_from_cstr(options.prepared_location));
+        if (!location) return "out of memory copying the file dialog location";
+    } else {
+        failure = ui_prepare_file_dialog_location(options.root, options.location, &location);
+        if (failure) return failure;
     }
     UiFileDialog *dialog = calloc(1, sizeof *dialog);
     if (!dialog) {

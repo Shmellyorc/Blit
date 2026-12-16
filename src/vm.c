@@ -55,6 +55,7 @@
 #include "pathfinding.h"
 #include "particles.h"
 #include "ui_registry.h"
+#include "ui_blueprint_runtime.h"
 #include "ui_file_dialog.h"
 #include "ui_input.h"
 #ifdef BLIT_ENABLE_LOCALE
@@ -1055,7 +1056,23 @@ static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, co
         return true;
     }
     if (value.kind == VALUE_UI_NODE) {
+        if (value_type(index) == TYPE_STRING && text_equal(value_string_text(index), text_from_cstr("refs"))) {
+            if (!check_heap(vm, frame, span, heap_check(&vm->heap, value))) return false;
+            *result = (Value){.kind = VALUE_UI_REFS, .as.object.handle = value.as.object.handle};
+            return true;
+        }
         return native_ui_signal_member(vm, frame, value, index, result);
+    }
+    if (value.kind == VALUE_UI_REFS) {
+        if (!check_heap(vm, frame, span, heap_check(&vm->heap, value))) return false;
+        if (value_type(index) != TYPE_STRING) return runtime_error(vm, frame, "UI reference names must be strings");
+        UiNode *node = heap_ui_node(&vm->heap, value.as.object.handle);
+        ObjectHandle handle;
+        Text name = value_string_text(index);
+        if (!ui_blueprint_node_ref(node, name, &handle))
+            return vm_error(vm, frame, span, "BL5001", "unknown UI reference '%.*s'", (int)name.length, name.data);
+        *result = (Value){.kind = VALUE_UI_NODE, .as.object.handle = handle};
+        return check_heap(vm, frame, span, heap_check(&vm->heap, *result));
     }
     if (value_type(value) != TYPE_STRING) {
         return runtime_error(vm, frame, "indexing requires a collection or string");
@@ -3677,15 +3694,7 @@ static bool own_image(Vm *vm, const Frame *frame, Image *image, Value *result)
 
 static bool read_resource(Vm *vm, const Frame *frame, NativeId operation, const char *path, size_t limit, FileBytes *bytes)
 {
-    FileStream stream;
-    int failure = vfs_open(&vm->vfs, path, FILE_MODE_READ, &stream);
-    if (!failure) {
-        failure = file_read(&stream, limit, true, bytes);
-        int close_error = file_close(&stream);
-        if (!failure) {
-            failure = close_error;
-        }
-    }
+    int failure = vfs_read_file(&vm->vfs, path, limit, bytes);
     return !failure || file_operation_error(vm, frame, operation, path, failure);
 }
 
@@ -8397,6 +8406,34 @@ static bool ui_failure(Vm *vm, const Frame *frame, NativeId operation, const cha
     return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "ui.%s: %s", natives[operation].name.data, failure);
 }
 
+static bool native_ui_blueprint(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    UiBlueprintInstanceContext context = {&vm->heap, frame->id, site};
+    UiPreparedBlueprint *prepared;
+    char detail[UI_BLUEPRINT_ERROR_BYTES];
+    if (operation == NATIVE_UI_INSTANTIATE) {
+        if (!check_heap(vm, frame, span, heap_get_ui_blueprint(&vm->heap, args[0].value, &prepared))) return false;
+        return ui_failure(vm, frame, operation, ui_blueprint_instantiate(prepared, context, result, detail));
+    }
+
+    Text path = value_string_text(args[0].value);
+    UiBlueprintAssets assets = {&vm->vfs, &vm->images, &vm->fonts};
+    const char *failure = ui_blueprint_prepare(assets, path, &prepared, detail);
+    if (failure)
+        return vm_error(vm, frame, span, "BL5001", "ui.%s: %.*s: %s",
+                        natives[operation].name.data, (int)path.length, path.data, failure);
+    if (operation == NATIVE_UI_BLUEPRINT) {
+        HeapStatus status = heap_make_ui_blueprint(&vm->heap, prepared, frame->id, site, result);
+        if (status != HEAP_OK) ui_blueprint_release(prepared);
+        return check_heap(vm, frame, span, status);
+    }
+    failure = ui_blueprint_instantiate(prepared, context, result, detail);
+    ui_blueprint_release(prepared);
+    return ui_failure(vm, frame, operation, failure);
+}
+
 static bool ui_info_array(Vm *vm, const Frame *frame, Value owner, const char *field, Type element, Value *array)
 {
     Span span = active_span(frame);
@@ -9340,20 +9377,36 @@ static bool call_ui_row(Vm *vm, const Frame *frame, Value owner, Value view, Val
     return ok && !failure.diag.code && !vm->exit_requested;
 }
 
+static bool make_blueprint_row(Vm *vm, const Frame *frame, Value view, const UiItemTemplate *template, NativeId operation)
+{
+    Span span = active_span(frame);
+    UiBlueprintInstanceContext context = {&vm->heap, frame->id, {&frame->fn->module->source, span}};
+    Value row;
+    char detail[UI_BLUEPRINT_ERROR_BYTES];
+    const char *failure = ui_blueprint_create_row(template, context, &row, detail);
+    if (failure) return ui_failure(vm, frame, operation, failure);
+    HeapStatus status = heap_ui_adopt_row(&vm->heap, view, row, frame->id);
+    if (status != HEAP_OK) heap_free(&vm->heap, row);
+    return check_heap(vm, frame, span, status);
+}
+
 static bool sync_ui_item_rows(Vm *vm, const Frame *frame, Value owner, UiNode *node, Rect clip, NativeId operation)
 {
     if (!ui_has_item_templates(node)) return true;
     clip = ui_child_viewport(node, clip);
     Value factory = ui_item_factory(node);
     bool collection = ui_has_items(node);
-    if (factory.kind != VALUE_NIL) {
+    const UiItemTemplate *template = ui_item_template(node);
+    if (template) {
         size_t capacity = ui_prepare_item_rows(node, clip);
         Value view = heap_ui_ref(node);
         while (ui_child_count(node) > capacity) {
             if (!check_heap(vm, frame, active_span(frame), heap_ui_discard_row(&vm->heap, view, frame->id))) return false;
         }
         while (ui_child_count(node) < capacity) {
-            if (!call_ui_row(vm, frame, owner, view, factory, NULL, 0, operation)) return false;
+            bool ok = factory.kind == VALUE_NIL ? make_blueprint_row(vm, frame, view, template, operation) :
+                                                call_ui_row(vm, frame, owner, view, factory, NULL, 0, operation);
+            if (!ok) return false;
         }
         Value binder = ui_item_binder(node);
         if (capacity && binder.kind != VALUE_NIL) {
@@ -9434,7 +9487,10 @@ static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, cons
         Value factory = args[1].value;
         Value binder = args[3].bound ? args[3].value : (Value){.kind = VALUE_NIL};
         if (!ui_has_items(node)) return ui_failure(vm, frame, operation, "a row template requires a configured collection");
-        if (factory.kind != VALUE_NIL) {
+        UiPreparedBlueprint *blueprint = NULL;
+        if (factory.kind == VALUE_UI_BLUEPRINT) {
+            if (!check_heap(vm, frame, span, heap_get_ui_blueprint(&vm->heap, factory, &blueprint))) return false;
+        } else if (factory.kind != VALUE_NIL) {
             if (factory.kind != VALUE_FN && factory.kind != VALUE_CLOSURE)
                 return ui_failure(vm, frame, operation, "row factory must be a synchronous function with no parameters");
             const Function *fn = vm->program->functions.data[value_script_function(factory)];
@@ -9457,7 +9513,8 @@ static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, cons
             HeapStatus status = heap_ui_discard_row(&vm->heap, args[0].value, frame->id);
             if (status != HEAP_OK) return check_heap(vm, frame, span, status);
         }
-        const char *failure = ui_set_item_template(node, factory, binder, caption);
+        const char *failure = blueprint ? ui_use_blueprint_item_template(node, blueprint, binder, caption) :
+                                          ui_set_item_template(node, factory, binder, caption);
         return ui_failure(vm, frame, operation, failure);
     }
     if (operation == NATIVE_UI_ITEM_SELECTION) {
@@ -12796,6 +12853,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
                               args[3].bound ? args[3].value.as.byte : UINT8_MAX);
         return true;
     case NATIVE_UI_CONTROL_INFO: return native_ui_control_info(vm, frame, args, result);
+    case NATIVE_UI_BLUEPRINT: case NATIVE_UI_INSTANTIATE: case NATIVE_UI_LOAD:
+        return native_ui_blueprint(vm, frame, id, args, result);
     case NATIVE_UI_CONTROL_ACCEPTS: {
         int64_t parent = args[0].value.as.enumeration.integer, child = args[1].value.as.enumeration.integer;
         *result = value_bool(parent >= 0 && parent < UI_CONTROL_COUNT && child >= 0 && child < UI_CONTROL_COUNT &&
@@ -12837,7 +12896,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
         if (args[1].value.kind != VALUE_NIL &&
             !check_heap(vm, frame, span, heap_get_canvas(&vm->heap, args[1].value, &canvas))) return false;
-        return ui_failure(vm, frame, id, ui_set_canvas(node, canvas, args[2].bound && args[2].value.as.boolean));
+        bool stretch = args[2].bound ? args[2].value.as.boolean : ui_canvas_stretch_default(node);
+        return ui_failure(vm, frame, id, ui_set_canvas(node, canvas, stretch));
     }
     case NATIVE_UI_SPLIT_POSITION: case NATIVE_UI_SET_SPLIT_POSITION: {
         UiNode *node;

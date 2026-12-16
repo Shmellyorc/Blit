@@ -296,10 +296,10 @@ static void complete_typed_members(Completion *list, const Program *program, Typ
         if (!member.name.length) {
             break;
         }
-        if (ui_kind && !ui_event_supported((UiKind)(ui_kind - 1), (UiEvent)i)) {
+        if (member.type == TYPE_SIGNAL && ui_kind && !ui_event_supported((UiKind)(ui_kind - 1), (UiEvent)i)) {
             continue;
         }
-        const char *detail = type_base(type) == TYPE_UI_NODE && !ui_kind ? "signal (depends on control)" :
+        const char *detail = type_base(type) == TYPE_UI_NODE && member.type == TYPE_SIGNAL && !ui_kind ? "signal (depends on control)" :
                              types_name(&program->types, member.type);
         complete(list, member.name, member.type == TYPE_FN ? 2 : 5, detail);
     }

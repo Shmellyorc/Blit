@@ -1,0 +1,27 @@
+import canvas
+import draw
+import image
+import math
+import ui
+
+root := ui.load("assets/hud.ui")
+target := canvas.create(230, 190)
+draw.target(target)
+draw.clear(#000000)
+ui.draw(root, size = vec2(225, 185))
+patch := ui.bounds(root.refs.patch)
+tree := ui.bounds(root.refs.tree)
+pixels := canvas.to_image(target)
+assert(image.get_pixel(pixels, math.floor(patch.x + 3), math.floor(patch.y + 4)) == #dca050)
+assert(image.get_pixel(pixels, math.floor(patch.x + 22), math.floor(patch.y + 10)) == #dca050)
+found := false
+for y in math.floor(tree.y)..math.floor(tree.y + 17) then
+    for x in math.floor(tree.x + 18)..math.floor(tree.x + 38) then
+        if image.get_pixel(pixels, x, y) == #206040 then found = true end
+    end
+end
+assert(found)
+free(pixels)
+free(root)
+free(target)
+print("blueprint patch and virtual row rendered")

@@ -190,7 +190,8 @@ static Type resolve_type(Program *program, const Module *module, Diagnostic *dia
                              key_kind == TYPE_TILEMAP || key_kind == TYPE_TILE_COLLISION || key_kind == TYPE_TILE_WORLD ||
                              key_kind == TYPE_ROOM_STREAM || key_kind == TYPE_TILE_ROOM ||
                              key_kind == TYPE_PATH_GRID || key_kind == TYPE_PARTICLE_EMITTER ||
-                             key_kind == TYPE_UI_NODE || key_kind == TYPE_UI_THEME || key_kind == TYPE_SCENE ||
+                             key_kind == TYPE_UI_NODE || key_kind == TYPE_UI_THEME || key_kind == TYPE_UI_BLUEPRINT ||
+                             key_kind == TYPE_UI_REFS || key_kind == TYPE_SCENE ||
                              key_kind == TYPE_NET_HOST || key_kind == TYPE_NET_PEER || key_kind == TYPE_SOCKET ||
                              key_kind == TYPE_HTTP_REQUEST || key_kind == TYPE_WEBSOCKET ||
                              key_kind == TYPE_ARRAY || key_kind == TYPE_DICT)) {
@@ -1289,6 +1290,13 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
     Expr position = member ? emit_constant(c, index_span, index, value_string(node->as.member.name)) :
                              compile_expression(c, node->as.index.index, index);
     c->next_reg = mark;
+    if (base == TYPE_UI_REFS) {
+        if (!require_type(c, index_span, TYPE_STRING, position) ||
+            (member && !member_reference(c, node, object, TYPE_UI_NODE)))
+            return expression_type(TYPE_INFER);
+        instruction(c, node->span, OP_INDEX, dst, dst, index);
+        return expression_type(TYPE_UI_NODE);
+    }
     if (method != NATIVE_COUNT) {
         if (base != TYPE_ANY && c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
             .source = &c->fn->module->source, .span = index_span, .name = node->as.member.name,
@@ -1338,7 +1346,7 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
     } else if (base == TYPE_DATE) {
         element = TYPE_NUMBER;
     } else if (base == TYPE_UI_NODE) {
-        element = TYPE_SIGNAL;
+        element = TYPE_ANY;
     }
     return expression_type(type_is_number(element) ? TYPE_NUMBER : element);
 }

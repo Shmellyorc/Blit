@@ -206,6 +206,9 @@ HeapStatus heap_make_animation(Heap *heap, AnimationDef *definition, uint64_t fr
 HeapStatus heap_get_animation(Heap *heap, Value value, AnimationDef **result);
 HeapStatus heap_make_ui_theme(Heap *heap, UiThemeResource *theme, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_ui_theme(Heap *heap, Value value, UiThemeResource **result);
+HeapStatus heap_make_ui_blueprint(Heap *heap, UiPreparedBlueprint *blueprint, uint64_t frame,
+                                  AllocationSite site, Value *result);
+HeapStatus heap_get_ui_blueprint(Heap *heap, Value value, UiPreparedBlueprint **result);
 HeapStatus heap_make_animator(Heap *heap, Animator *player, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_get_animator(Heap *heap, Value value, Animator **result);
 HeapStatus heap_animator_signal(Heap *heap, Value value, AnimationSignal kind, const SignalInfo *definition,
@@ -240,6 +243,7 @@ HeapStatus heap_ui_signal(Heap *heap, Value node, UiEvent event, const SignalInf
                           uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_ui_adopt_children(Heap *heap, Value parent, Value children);
 HeapStatus heap_ui_add(Heap *heap, Value parent, Value child, bool reparent);
+HeapStatus heap_ui_reserve(Heap *heap, Value parent, size_t children);
 HeapStatus heap_ui_set_tooltip(Heap *heap, Value owner, Value tooltip, uint64_t delay);
 HeapStatus heap_ui_adopt_row(Heap *heap, Value view, Value row, uint64_t factory_frame);
 HeapStatus heap_ui_discard_row(Heap *heap, Value view, uint64_t frame);

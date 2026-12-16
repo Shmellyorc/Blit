@@ -73,6 +73,6 @@ typedef struct {
 const char *ui_blueprint_encode(const UiBlueprint *definition, FileBytes *file);
 const char *ui_blueprint_decode(const FileBytes *file, UiBlueprint *definition);
 void ui_blueprint_destroy(UiBlueprint *definition);
-uint32_t ui_blueprint_reference(const UiBlueprint *definition, Text name);
+const UiBlueprintReference *ui_blueprint_reference(const UiBlueprint *definition, Text name);
 
 #endif

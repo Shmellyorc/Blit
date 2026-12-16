@@ -117,7 +117,7 @@ static void test_round_trip(void)
     };
     uint32_t choices[] = {0, 6};
     UiBlueprintItem items[] = {
-        {INT64_MIN, 0, UI_BLUEPRINT_NONE, false, true},
+        {0, 0, UI_BLUEPRINT_NONE, false, true},
         {INT64_MAX, 7, 0, true, false},
     };
     UiBlueprintProperty properties[] = {
@@ -155,13 +155,15 @@ static void test_round_trip(void)
     CHECK(loaded.node_count == 9 && loaded.property_count == 10 && loaded.nodes[5].parent == 4);
     CHECK(loaded.resources[0].region.width == 32 && loaded.patches[0].patch.borders[1] == 4);
     CHECK(loaded.properties[6].as.list.choices[1] == 6);
-    CHECK(loaded.properties[8].as.list.items[0].id == INT64_MIN);
+    CHECK(loaded.properties[8].as.list.items[0].id == 0);
     CHECK(loaded.properties[8].as.list.items[1].id == INT64_MAX);
     CHECK(text_equal(loaded.strings[7], text_from_cstr("日本語")));
     CHECK(text_equal(loaded.strings[loaded.components[0].path], text_from_cstr("assets/card.ui")));
-    CHECK(ui_blueprint_reference(&loaded, text_from_cstr("alpha")) == 8);
-    CHECK(ui_blueprint_reference(&loaded, text_from_cstr("credits")) == 1);
-    CHECK(ui_blueprint_reference(&loaded, text_from_cstr("credit")) == UI_BLUEPRINT_NONE);
+    const UiBlueprintReference *alpha = ui_blueprint_reference(&loaded, text_from_cstr("alpha"));
+    const UiBlueprintReference *credits = ui_blueprint_reference(&loaded, text_from_cstr("credits"));
+    CHECK(alpha && alpha->node == 8);
+    CHECK(credits && credits->node == 1);
+    CHECK(!ui_blueprint_reference(&loaded, text_from_cstr("credit")));
     ui_blueprint_destroy(&loaded);
     CHECK(!loaded.nodes && !loaded.node_count);
 
@@ -190,8 +192,112 @@ static void test_round_trip(void)
     check_error(ui_blueprint_encode(&definition, &file), "invalid UI blueprint item parent or state");
 }
 
-int main(void)
+static void write_fixture(const UiBlueprint *definition, const char *path)
 {
+    FileBytes file;
+    const char *failure = ui_blueprint_encode(definition, &file);
+    if (failure) fprintf(stderr, "%s\n", failure);
+    CHECK(!failure);
+    FileStream stream;
+    CHECK(file_open(path, FILE_MODE_WRITE, &stream) == 0);
+    CHECK(file_write(&stream, file.data, file.count) == 0);
+    CHECK(file_close(&stream) == 0);
+    free(file.data);
+}
+
+static void write_row_fixture(const char *path)
+{
+    Text caption = {"caption", 7};
+    UiBlueprintNode node = {UI_LABEL, UI_BLUEPRINT_CHILD, UI_BLUEPRINT_NONE, 0, 1};
+    UiBlueprintProperty name = {.id = UI_PROP_NAME, .as.index = 0};
+    UiBlueprintReference ref = {0, 0};
+    UiBlueprint definition = {
+        .strings = &caption, .string_count = 1, .nodes = &node, .node_count = 1, .properties = &name, .property_count = 1,
+        .refs = &ref, .ref_count = 1,
+    };
+    write_fixture(&definition, path);
+}
+
+static void write_dialog_fixture(const char *path)
+{
+    Text location = {"transient", 9};
+    UiBlueprintNode node = {UI_FILEDIALOG, UI_BLUEPRINT_CHILD, UI_BLUEPRINT_NONE, 0, 1};
+    UiBlueprintProperty starting_folder = {.id = UI_PROP_LOCATION, .as.index = 0};
+    UiBlueprint definition = {
+        .strings = &location, .string_count = 1, .nodes = &node, .node_count = 1,
+        .properties = &starting_folder, .property_count = 1,
+    };
+    write_fixture(&definition, path);
+}
+
+static void write_runtime_fixture(const char *path, bool invalid)
+{
+    const char *labels[] = {"assets/atlas.bmp", "assets/component.ui", "assets/face.ttf", "button", "caption",
+                            "coins", "entry", "patch", "source", "tip", "tree", "value"};
+    Text strings[sizeof labels / sizeof *labels];
+    for (size_t i = 0; i < sizeof strings / sizeof *strings; ++i) strings[i] = text_from_cstr(labels[i]);
+    UiBlueprintResource resources[] = {
+        {.kind = UI_BLUEPRINT_IMAGE, .path = 0, .region = {1, 1, 6, 6}, .has_region = true},
+        {.kind = UI_BLUEPRINT_FONT, .path = 2},
+    };
+    UiBlueprintPatch patch = {0, {{0, 0, 6, 6}, {2, 2, 2, 2}, PATCH_NINE, PATCH_TILE, PATCH_STRETCH}};
+    UiBlueprintNode nodes[] = {
+        {UI_VBOX, UI_BLUEPRINT_CHILD, UI_BLUEPRINT_NONE, 0, 1},
+        {UI_HBOX, UI_BLUEPRINT_CHILD, 0, 1, 0},
+        {UI_LABEL, UI_BLUEPRINT_CHILD, 1, 1, 3},
+        {UI_BUTTON, UI_BLUEPRINT_CHILD, 0, 4, 2},
+        {UI_TOOLTIP, UI_BLUEPRINT_TOOLTIP, 3, 6, 0},
+        {UI_LABEL, UI_BLUEPRINT_CHILD, 4, 6, 1},
+        {UI_NINEPATCH, UI_BLUEPRINT_CHILD, 0, 7, 3},
+        {UI_TREEVIEW, UI_BLUEPRINT_CHILD, 0, 10, 2},
+        {UI_HBOX, UI_BLUEPRINT_ITEM_TEMPLATE, 7, 12, 0},
+        {UI_LABEL, UI_BLUEPRINT_CHILD, 8, 12, 2},
+        {UI_HSLIDER, UI_BLUEPRINT_CHILD, 0, 14, 3},
+    };
+    UiBlueprintItem items[] = {
+        {7, 6, UI_BLUEPRINT_NONE, false, true}, {8, 6, 0, false, false},
+    };
+    UiBlueprintProperty properties[] = {
+        {.id = UI_PROP_SPACING, .as.value = {.kind = VALUE_FLOAT, .as.decimal = 3}},
+        {.id = UI_PROP_NAME, .as.index = 5},
+        {.id = UI_PROP_TEXT, .as.index = 8},
+        {.id = UI_PROP_FONT, .as.index = 1},
+        {.id = UI_PROP_TEXT, .as.index = 3},
+        {.id = UI_PROP_TOOLTIP_DELAY, .as.value = {.kind = VALUE_FLOAT, .as.decimal = 0}},
+        {.id = UI_PROP_TEXT, .as.index = 9},
+        {.id = UI_PROP_SIZE, .as.value = {.kind = VALUE_VEC2, .as.vec2 = {45, 20}}},
+        {.id = UI_PROP_NAME, .as.index = 7},
+        {.id = UI_PROP_PATCH, .as.index = 0},
+        {.id = UI_PROP_ITEMS, .as.list = {2, {.items = items}}},
+        {.id = UI_PROP_ITEM_SIZE, .as.value = {.kind = VALUE_VEC2, .as.vec2 = {96, 18}}},
+        {.id = UI_PROP_NAME, .as.index = 4},
+        {.id = UI_PROP_BACKGROUND, .as.value = {.kind = VALUE_COLOR, .as.color = 0x206040ff}},
+        {.id = UI_PROP_RANGE_MINIMUM, .as.value = {.kind = VALUE_FLOAT, .as.decimal = -10}},
+        {.id = UI_PROP_RANGE_MAXIMUM, .as.value = {.kind = VALUE_FLOAT, .as.decimal = invalid ? -20 : 30}},
+        {.id = UI_PROP_RANGE_VALUE, .as.value = {.kind = VALUE_FLOAT, .as.decimal = 7}},
+    };
+    UiBlueprintReference refs[] = {{3, 3}, {5, 2}, {7, 6}, {9, 5}, {10, 7}, {11, 10}};
+    UiBlueprintComponent component = {1, 1};
+    UiBlueprint definition = {
+        .strings = strings, .string_count = sizeof strings / sizeof *strings,
+        .resources = resources, .resource_count = sizeof resources / sizeof *resources,
+        .patches = &patch, .patch_count = 1,
+        .nodes = nodes, .node_count = sizeof nodes / sizeof *nodes,
+        .properties = properties, .property_count = sizeof properties / sizeof *properties,
+        .refs = refs, .ref_count = sizeof refs / sizeof *refs,
+        .components = &component, .component_count = 1,
+    };
+    write_fixture(&definition, path);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc > 1) {
+        if (argc > 2 && strcmp(argv[2], "--row") == 0) write_row_fixture(argv[1]);
+        else if (argc > 2 && strcmp(argv[2], "--dialog") == 0) write_dialog_fixture(argv[1]);
+        else write_runtime_fixture(argv[1], argc > 2);
+        return 0;
+    }
     test_corruption();
     test_round_trip();
     return 0;

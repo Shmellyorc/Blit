@@ -1,0 +1,104 @@
+import ui
+
+definition : ui_blueprint = ui.blueprint("assets/hud.ui")
+first := ui.instantiate(definition)
+second := ui.instantiate(definition)
+free(definition)
+
+coin := first.refs.coins
+assert(coin == first.refs["coins"])
+assert(coin == ui.find(first, "coins"))
+assert(coin != second.refs.coins and ui.text(coin) == "source")
+assert(ui.text(first.refs.tip) == "tip")
+assert(ui.parent(ui.parent(first.refs.tip)) == first.refs.button)
+assert(ui.value(first.refs.value) == 7)
+assert(ui.item_expanded(first.refs.tree, 7))
+
+pressed_count := 0
+fn pressed()
+    pressed_count += 1
+end
+first.refs.button.pressed.connect(pressed)
+first.refs.button.pressed.emit()
+assert(pressed_count == 1)
+
+ui.layout(first, size = vec2(200, 150))
+assert(ui.bounds(first.refs.patch).width == 45)
+assert(ui.bounds(first.refs.coins).width > 0)
+
+references := first.refs
+try
+    print(references.missing)
+    assert(false)
+catch message
+    assert(message == "unknown UI reference 'missing'")
+end
+try
+    free(references)
+    assert(false)
+catch message
+    assert(message == "cannot free a borrowed collection reference")
+end
+
+moved := ui.detach(ui.parent(coin), coin)
+assert(first.refs.coins == moved)
+ui.add(second, moved)
+ui.set_text(coin, "1250")
+assert(ui.text(first.refs.coins) == "1250")
+assert(ui.text(second.refs.coins) == "source")
+free(first)
+try
+    print(references.coins)
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+assert(ui.parent(coin) == second and ui.text(coin) == "1250")
+free(second)
+try
+    print(ui.text(coin))
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+
+root := ui.load("assets/hud.ui")
+child := ui.detach(ui.parent(root.refs.coins), root.refs.coins)
+free(child)
+replacement := ui.label("replacement")
+try
+    print(root.refs.coins)
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+free(replacement)
+free(root)
+
+row_definition := ui.blueprint("assets/row.ui")
+list := ui.listview()
+items := []
+for id in 0..9999 then
+    add(items, {id := id, text := "Row {id}"})
+end
+ui.set_items(list, items, item_size = vec2(192, 20))
+free(items)
+tracking := {rows := [], last_id := -1}
+fn bind(row : ui_node, id : int)
+    assert(row.refs.caption == row)
+    if find(tracking.rows, row) == nil then add(tracking.rows, row) end
+    tracking.last_id = id
+end
+ui.set_item_template(list, row_definition, bind = bind)
+free(row_definition)
+ui.layout(list, size = vec2(192, 101))
+pool := count(tracking.rows)
+assert(pool > 1 and pool <= 9 and tracking.last_id < 10)
+assert(ui.text(tracking.rows[0]) == "Row 0")
+ui.set_scroll(list, vec2(0, 140000))
+ui.layout(list, size = vec2(192, 101))
+assert(count(tracking.rows) == pool and tracking.last_id >= 7000)
+assert(ui.text(tracking.rows[0]) != "Row 0")
+free(list)
+free(tracking)
+print("blueprint instances and references verified")

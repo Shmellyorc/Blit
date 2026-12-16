@@ -16,6 +16,7 @@
 #include "pathfinding.h"
 #include "particles.h"
 #include "ui.h"
+#include "ui_blueprint_runtime.h"
 
 #include <inttypes.h>
 #include <stdlib.h>
@@ -81,6 +82,7 @@ struct ManagedObject {
         Sound *sound;
         AnimationDef *animation;
         UiThemeResource *ui_theme;
+        UiPreparedBlueprint *ui_blueprint;
         Animator *animator;
         Tween *tween;
         Tilemap *tilemap;
@@ -166,7 +168,8 @@ static const ManagedObject *get_object(const Heap *heap, ObjectHandle handle)
 static const ManagedObject *value_object(const Heap *heap, Value value)
 {
     const ManagedObject *object = get_object(heap, value.as.object.handle);
-    return object && object->kind == value.kind ? object : NULL;
+    return object && (object->kind == value.kind || (value.kind == VALUE_UI_REFS && object->kind == VALUE_UI_NODE)) ?
+           object : NULL;
 }
 
 bool heap_reference_live(const Heap *heap, Value value)
@@ -527,6 +530,8 @@ static void retire_object(Heap *heap, uint32_t index)
         particles_destroy(object->particles);
     } else if (object->kind == VALUE_UI_THEME) {
         ui_theme_release(object->ui_theme);
+    } else if (object->kind == VALUE_UI_BLUEPRINT) {
+        ui_blueprint_release(object->ui_blueprint);
     } else if (object->kind == VALUE_UI_NODE) {
         ui_destroy(object->ui);
     } else if (object->kind == VALUE_NET_HOST) {
@@ -1270,6 +1275,21 @@ HeapStatus heap_get_ui(Heap *heap, Value value, UiNode **result)
     if (status == HEAP_OK) {
         *result = object->ui;
     }
+    return status;
+}
+
+HeapStatus heap_make_ui_blueprint(Heap *heap, UiPreparedBlueprint *blueprint, uint64_t frame,
+                                  AllocationSite site, Value *result)
+{
+    return create_object(heap, (ManagedObject){.kind = VALUE_UI_BLUEPRINT, .ui_blueprint = blueprint}, frame, site, result);
+}
+
+HeapStatus heap_get_ui_blueprint(Heap *heap, Value value, UiPreparedBlueprint **result)
+{
+    if (value.kind != VALUE_UI_BLUEPRINT) return HEAP_ELEMENT_TYPE;
+    ManagedObject *object;
+    HeapStatus status = resolve_managed(heap, value, &object);
+    if (status == HEAP_OK) *result = object->ui_blueprint;
     return status;
 }
 
@@ -2613,6 +2633,14 @@ HeapStatus heap_ui_discard_row(Heap *heap, Value parent_value, uint64_t frame)
     if (status != HEAP_OK) return status;
     ui_detach(child);
     return heap_free(heap, value);
+}
+
+HeapStatus heap_ui_reserve(Heap *heap, Value value, size_t children)
+{
+    ManagedObject *parent;
+    HeapStatus status = resolve_ui(heap, value, &parent);
+    if (status != HEAP_OK) return status;
+    return reserve_ui_children(parent, children) ? HEAP_OK : HEAP_NO_MEMORY;
 }
 
 HeapStatus heap_ui_add(Heap *heap, Value parent_value, Value child_value, bool reparent)

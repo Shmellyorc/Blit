@@ -1634,7 +1634,7 @@ localization replaces the spans.
 | `ui.set_item(node, id, text, disabled)` | Update supplied fields on an existing item. Disabling a selected item removes it from the selection. |
 | `ui.item_selection(node) -> array` | Return an owned array of selected IDs in display order. |
 | `ui.select_item(node, id, selected = true)` | Change an enabled item's selection. Selecting a visible item reveals it. |
-| `ui.set_item_template(node, factory, caption = "caption", bind)` | Use a custom UI hierarchy for rows or tiles in a configured collection. Pass nil as the factory to restore caption-only rendering. |
+| `ui.set_item_template(node, factory, caption = "caption", bind)` | Use a synchronous factory function or a prepared UI blueprint for rows or tiles. Pass nil to restore caption-only rendering. |
 | `ui.invalidate_item(node, id)` | Run the item's binder again the next time the item is visible. Use this after changing application data that the binder reads. |
 
 Configure an empty ListView, GridView, or TreeView with up to 1,000,000 logical
@@ -1723,6 +1723,32 @@ Skin `parts` carry typed `ui.part` values and lists of `ui.state` values. The
 `signals` list describes the control kind. Collection signals also require
 logical items configured with `ui.set_items`. `ui.control.ALL` describes the
 theme selector and its skin parts.
+
+### Binary UI blueprints
+
+| Function | Behavior |
+| --- | --- |
+| `ui.blueprint(path : string) -> ui_blueprint` | Read a binary blueprint and prepare its assets. Free the owned definition when finished. |
+| `ui.instantiate(definition : ui_blueprint) -> ui_node` | Build an independent retained tree from a prepared definition. Free the returned root or transfer it to a UI owner. |
+| `ui.load(path : string) -> ui_node` | Prepare and instantiate a binary blueprint in one call. |
+
+An instance root exposes a read-only `refs` view. Use `root.refs.caption`
+or `root.refs["caption"]` to borrow the actual node named in the asset.
+References follow the node through detach and reparent operations. Access
+raises an error after the referenced node is destroyed. Freeing the root
+invalidates its `refs` view. A node moved to a different owner remains live
+until its new owner releases it.
+
+Each instance keeps its own values, selection, signals and node handles.
+Instances retain the resources they need after you free the definition.
+Prepare a definition once when creating many instances. Blueprint asset paths
+also work in bundled games and mounted expansions. Resource paths within a
+mounted blueprint resolve in that expansion's virtual project.
+
+A collection can use `ui.set_item_template(view, definition, bind = bind_row)`
+with a prepared blueprint. The collection retains the definition and creates
+only the rows needed by its viewport. An embedded item template uses its
+label named `caption` for the logical item text when that label exists.
 
 ### UI visuals and values
 

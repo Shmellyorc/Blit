@@ -1008,7 +1008,9 @@ const char *ui_layout_item_rows(UiNode *view)
         UiNode *row = ui_item_row_node(view, i);
         row->suppressed = false;
         if (template->caption.length) {
-            UiNode *caption = ui_find(row, template->caption);
+            UiNode *caption = template->blueprint ?
+                              (row->node_overrides ? row->node_overrides->binding_caption : NULL) :
+                              ui_find(row, template->caption);
             if (!caption || caption->kind != UI_LABEL) return "row factory must contain the named caption label";
             size_t index = ui_collection_index(collection, i);
             Text text = collection->items[index].text;

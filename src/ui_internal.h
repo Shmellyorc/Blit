@@ -130,17 +130,20 @@ typedef struct {
     bool multiple;
 } UiCollection;
 
-typedef struct {
+struct UiItemTemplate {
     Value factory;
     Value binder;
     Text caption;
+    UiPreparedBlueprint *blueprint;
+    uint32_t blueprint_root, blueprint_caption;
     uint64_t generation;
     size_t first;
     size_t end;
     size_t columns;
-} UiItemTemplate;
+};
 
 typedef struct UiFileDialog UiFileDialog;
+typedef struct UiBlueprintRefs UiBlueprintRefs;
 
 typedef struct {
     UiDragCallbacks callbacks;
@@ -158,6 +161,8 @@ typedef struct UiNodeOverrides {
     UiItemTemplate *item_template;
     UiDragBinding *drag;
     UiFileDialog *file_dialog;
+    UiBlueprintRefs *blueprint_refs;
+    UiNode *binding_caption;
     UiNode *tooltip;
     uint64_t tooltip_delay;
     bool overlay_open;
@@ -179,6 +184,7 @@ typedef struct UiNodeOverrides {
     bool has_range_style;
     bool toggle_button;
     bool dropdown;
+    bool authored_canvas_stretch;
 } UiNodeOverrides;
 
 typedef struct {
@@ -346,6 +352,8 @@ const char *ui_move_window(UiNode *node, Vec2 position, Rect viewport);
 const char *ui_resize_window(UiNode *node, Vec2 size, Rect viewport);
 bool ui_make_node_overrides(UiNode *node);
 void ui_refresh_item_templates(UiNode *node);
+const char *ui_install_item_template(UiNode *view, const UiItemTemplate *source);
+void ui_destroy_item_template(UiItemTemplate *template);
 void ui_free_collection(UiCollection *collection);
 void ui_free_file_dialog(UiFileDialog *dialog);
 const char *ui_refresh_file_dialog(UiNode *node);

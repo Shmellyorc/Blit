@@ -1440,6 +1440,8 @@ static const ParameterInfo ui_set_tooltip_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("tooltip", TYPE_UI_NODE), GAME_PARAMETER("delay", TYPE_FLOAT),
 };
 static const ParameterInfo ui_popup_node_parameters[] = {GAME_PARAMETER("node", TYPE_UI_NODE)};
+static const ParameterInfo ui_blueprint_path_parameters[] = {GAME_PARAMETER("path", TYPE_STRING)};
+static const ParameterInfo ui_instantiate_parameters[] = {GAME_PARAMETER("definition", TYPE_UI_BLUEPRINT)};
 static const ParameterInfo ui_control_info_parameters[] = {GAME_PARAMETER("control", TYPE_UI_CONTROL)};
 static const ParameterInfo ui_control_accepts_parameters[] = {
     GAME_PARAMETER("parent", TYPE_UI_CONTROL), GAME_PARAMETER("child", TYPE_UI_CONTROL),
@@ -2495,6 +2497,9 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_MOVE_ITEM] = {TEXT("move_item"), ui_move_item_parameters, 3, 5, TYPE_VOID},
     [NATIVE_UI_CONTROL_INFO] = {TEXT("control_info"), ui_control_info_parameters, 1, 1, TYPE_DICT},
     [NATIVE_UI_CONTROL_ACCEPTS] = {TEXT("control_accepts"), ui_control_accepts_parameters, 2, 2, TYPE_BOOL},
+    [NATIVE_UI_BLUEPRINT] = {TEXT("blueprint"), ui_blueprint_path_parameters, 1, 1, TYPE_UI_BLUEPRINT},
+    [NATIVE_UI_INSTANTIATE] = {TEXT("instantiate"), ui_instantiate_parameters, 1, 1, TYPE_UI_NODE},
+    [NATIVE_UI_LOAD] = {TEXT("load"), ui_blueprint_path_parameters, 1, 1, TYPE_UI_NODE},
     [NATIVE_UI_INVALIDATE_ITEM] = {TEXT("invalidate_item"), ui_item_expanded_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_SET_ITEM_TEMPLATE] = {TEXT("set_item_template"), ui_item_template_parameters, 2, 4, TYPE_VOID},
     [NATIVE_UI_TREE_DROP_TARGET] = {TEXT("tree_drop_target"), ui_tree_drop_target_parameters, 2, 2, TYPE_ANY},
@@ -2782,7 +2787,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_UI_PANEL, NATIVE_UI_SKIN_PART, NATIVE_UI_SET_VARIATION},
         {NATIVE_UI_PANEL, NATIVE_UI_STACKPANEL, NATIVE_UI_SET_SPLIT_POSITION},
         {NATIVE_UI_PANEL, NATIVE_UI_TABPANEL, NATIVE_UI_SET_CANVAS},
-        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_CONTROL_ACCEPTS},
+        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_LOAD},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
@@ -3326,7 +3331,9 @@ NativeMember native_member_at(Type type, size_t index)
     case TYPE_TILE_ROOM:
         return index < sizeof tile_room_members / sizeof *tile_room_members ? tile_room_members[index] :
                (NativeMember){0};
-    case TYPE_UI_NODE: return (NativeMember){.name = ui_event_name(index), .type = TYPE_SIGNAL};
+    case TYPE_UI_NODE:
+        return index == UI_EVENT_COUNT ? (NativeMember){.name = TEXT("refs"), .type = TYPE_UI_REFS} :
+                                       (NativeMember){.name = ui_event_name(index), .type = TYPE_SIGNAL};
     case TYPE_SIGNAL:
         return index < sizeof signal_methods / sizeof *signal_methods ?
                (NativeMember){.name = signal_methods[index], .type = TYPE_FN} : (NativeMember){0};

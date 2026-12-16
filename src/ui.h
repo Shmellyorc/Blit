@@ -7,6 +7,8 @@
 
 typedef struct UiNode UiNode;
 typedef struct UiThemeResource UiThemeResource;
+typedef struct UiPreparedBlueprint UiPreparedBlueprint;
+typedef struct UiItemTemplate UiItemTemplate;
 #ifdef BLIT_ENABLE_LOCALE
 typedef struct LocaleBinding LocaleBinding;
 
@@ -224,6 +226,7 @@ const char *ui_select_tab(UiNode *node, int64_t index);
 bool ui_expanded(const UiNode *node);
 void ui_set_expanded(UiNode *node, bool expanded);
 const char *ui_set_canvas(UiNode *node, Canvas *canvas, bool stretch);
+bool ui_canvas_stretch_default(const UiNode *node);
 const char *ui_set_image_mode(UiNode *node, UiImageMode mode);
 Rect ui_bounds(const UiNode *node);
 Vec2 ui_local_position(const UiNode *node);
@@ -268,7 +271,7 @@ typedef struct {
 
 typedef enum { UI_TREE_BEFORE, UI_TREE_AFTER, UI_TREE_INSIDE } UiTreePlacement;
 
-enum { UI_ITEM_LIMIT = 1000000 };
+enum { UI_ITEM_LIMIT = 1000000, UI_ITEM_CAPTION_BYTES = 4096 };
 
 const char *ui_set_items(UiNode *node, const UiItemSpec *items, size_t count, Vec2 item_size, bool multiple);
 const char *ui_set_item(UiNode *node, int64_t id, const Text *caption, const bool *disabled, bool *changed);
@@ -279,6 +282,7 @@ bool ui_has_item_templates(const UiNode *node);
 bool ui_accepts_item_content(const UiNode *view, const UiNode *child);
 const char *ui_set_item_template(UiNode *view, Value factory, Value binder, Text caption);
 Value ui_item_binder(const UiNode *view);
+const UiItemTemplate *ui_item_template(const UiNode *view);
 size_t ui_next_item_row(const UiNode *view, size_t position);
 UiNode *ui_item_row_node(const UiNode *view, size_t position);
 bool ui_needs_item_binding(const UiNode *view, size_t position, int64_t *id);

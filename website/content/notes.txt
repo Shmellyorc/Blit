@@ -278,3 +278,7 @@ ui.menubar Arrange top-level menu items in a horizontal menu bar.
 ui.filedialog Create a retained modal picker for an existing local file or folder. Open it with ui.open_popup and receive the absolute path through submitted.
 ui.file_dialog_location Return the absolute folder currently shown by a FileDialog.
 ui.set_file_dialog_location Navigate to a local folder. Resolve relative paths from the folder currently shown.
+ui.blueprint Prepare an owned binary UI definition and its assets.
+ui.instantiate Build an independent retained UI tree from a prepared blueprint.
+ui.load Prepare and instantiate a binary UI blueprint in one call.
+ui_node.refs Read-only names of nodes exposed by an instantiated blueprint.

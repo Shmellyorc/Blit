@@ -1,0 +1,652 @@
+#include "ui_blueprint_runtime.h"
+#include "game_clock.h"
+#include "paths.h"
+#include "ui_file_dialog.h"
+#include "ui_internal.h"
+
+#include <limits.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef union {
+    Image *image;
+    Font *font;
+    UiThemeResource *theme;
+} BlueprintResource;
+
+typedef struct {
+    Image *image;
+    Font *font;
+} BlueprintSourceAsset;
+
+typedef struct {
+    uint32_t children, end, item_template;
+    uint64_t tooltip_delay;
+    UiItemSpec *items;
+    size_t item_count;
+    const char *file_location;
+} PreparedNode;
+
+struct UiPreparedBlueprint {
+    UiBlueprint definition;
+    BlueprintResource *resources;
+    PreparedNode *nodes;
+    size_t references;
+};
+
+struct UiBlueprintRefs {
+    UiPreparedBlueprint *prepared;
+    ObjectHandle handles[];
+};
+
+static const char *read_asset(const Vfs *vfs, const char *root, Text name, size_t limit, FileBytes *bytes)
+{
+    char *path;
+    const char *failure = path_project(root, name, &path);
+    if (failure) return failure;
+    int status = vfs_read_file(vfs, path, limit, bytes);
+    free(path);
+    return status ? strerror(status) : NULL;
+}
+
+static const char *read_definition(const Vfs *vfs, Text name, UiBlueprint *definition, char **asset_root)
+{
+    char *path;
+    const char *failure = path_project(vfs->root, name, &path);
+    if (failure) return failure;
+    VfsSource source = {0};
+    FileStream stream;
+    FileBytes bytes = {0};
+    int status = vfs_pin_file(vfs, path, &source);
+    if (!status) status = vfs_open_source(&source, &stream);
+    if (!status) {
+        status = file_read(&stream, UI_BLUEPRINT_SIZE_LIMIT, true, &bytes);
+        int closed = file_close(&stream);
+        if (!status) status = closed;
+    }
+    failure = status ? strerror(status) : ui_blueprint_decode(&bytes, definition);
+    free(bytes.data);
+    if (!failure && source.archive) {
+        /* Resolve resources in the same virtual project where this member was mounted. */
+        size_t length = strlen(path), member = strlen(source.name);
+        if (length <= member || path[length - member - 1] != '/' || strcmp(path + length - member, source.name) != 0) {
+            failure = "UI blueprint path does not match its mounted asset";
+        } else {
+            size_t prefix = length - member - 1, root = path_root_length(path);
+            path[prefix > root ? prefix : root] = '\0';
+            *asset_root = path;
+            path = NULL;
+        }
+    }
+    vfs_release_source(&source);
+    free(path);
+    return failure;
+}
+
+static bool exact_pixel(double value)
+{
+    return value >= 0 && value <= INT_MAX && value == floor(value);
+}
+
+static const char *prepare_image(const Image *image, const UiBlueprintResource *record, Image **result)
+{
+    if (!record->has_region) return image_clone(image, result);
+    Rect box = record->region;
+    if (!exact_pixel(box.x) || !exact_pixel(box.y) || !exact_pixel(box.width) || !exact_pixel(box.height))
+        return "image region must have whole-pixel coordinates";
+    return image_slice(image, (int)box.x, (int)box.y, (int)box.width, (int)box.height, result);
+}
+
+static const char *prepare_resources(UiPreparedBlueprint *prepared, UiBlueprintAssets assets, const char *asset_root,
+                                      char detail[UI_BLUEPRINT_ERROR_BYTES])
+{
+    const UiBlueprint *def = &prepared->definition;
+    if (!def->resource_count) return NULL;
+    prepared->resources = calloc(def->resource_count, sizeof *prepared->resources);
+    BlueprintSourceAsset *sources = calloc(def->string_count, sizeof *sources);
+    if (!prepared->resources || !sources) {
+        free(sources);
+        return "out of memory preparing UI blueprint resources";
+    }
+    const char *failure = NULL;
+    for (uint32_t i = 0; i < def->resource_count && !failure; ++i) {
+        const UiBlueprintResource *record = &def->resources[i];
+        BlueprintSourceAsset *source = &sources[record->path];
+        BlueprintResource *target = &prepared->resources[i];
+        Text path = def->strings[record->path];
+        FileBytes bytes = {0};
+        switch (record->kind) {
+        case UI_BLUEPRINT_IMAGE:
+            if (!source->image) {
+                failure = read_asset(assets.vfs, asset_root, path, IMAGE_FILE_LIMIT, &bytes);
+                if (!failure) failure = image_load(assets.images, bytes, &source->image);
+                free(bytes.data);
+            }
+            if (!failure) failure = prepare_image(source->image, record, &target->image);
+            break;
+        case UI_BLUEPRINT_FONT:
+            if (!source->font) {
+                failure = read_asset(assets.vfs, asset_root, path, FONT_FILE_LIMIT, &bytes);
+                if (!failure) failure = font_load(assets.fonts, bytes, 0, &source->font);
+                else free(bytes.data);
+            }
+            if (!failure) failure = font_clone(source->font, &target->font);
+            break;
+        case UI_BLUEPRINT_THEME:
+            failure = "theme assets require the UI theme loader";
+            break;
+        }
+        if (failure) {
+            snprintf(detail, UI_BLUEPRINT_ERROR_BYTES, "%.*s: %s", (int)path.length, path.data, failure);
+            failure = detail;
+        }
+    }
+    for (uint32_t i = 0; i < def->string_count; ++i) {
+        image_destroy(sources[i].image);
+        font_destroy(sources[i].font);
+    }
+    free(sources);
+    return failure;
+}
+
+static const char *prepare_nodes(UiPreparedBlueprint *prepared, const char *project_root)
+{
+    UiBlueprint *def = &prepared->definition;
+    prepared->nodes = calloc(def->node_count, sizeof *prepared->nodes);
+    if (!prepared->nodes) return "out of memory preparing UI blueprint nodes";
+    for (uint32_t i = 0; i < def->node_count; ++i) {
+        const UiBlueprintNode *node = &def->nodes[i];
+        PreparedNode *plan = &prepared->nodes[i];
+        plan->end = i + 1;
+        if (node->relation == UI_BLUEPRINT_ITEM_TEMPLATE) prepared->nodes[node->parent].item_template = i;
+        if (i && node->relation == UI_BLUEPRINT_CHILD) ++prepared->nodes[node->parent].children;
+        Value delay = ui_property_default(node->kind, UI_PROP_TOOLTIP_DELAY);
+        Text location = text_from_cstr(".");
+        for (uint32_t j = 0; j < node->property_count; ++j) {
+            const UiBlueprintProperty *property = &def->properties[node->first_property + j];
+            if (property->id == UI_PROP_TOOLTIP_DELAY) delay = property->as.value;
+            if (property->id == UI_PROP_LOCATION) location = def->strings[property->as.index];
+            if (property->id == UI_PROP_ITEMS && property->as.list.count) {
+                plan->item_count = property->as.list.count;
+                plan->items = arena_alloc(&def->storage, plan->item_count * sizeof *plan->items);
+                if (!plan->items) return "out of memory preparing UI blueprint items";
+                const UiBlueprintItem *items = property->as.list.items;
+                for (size_t item_index = 0; item_index < plan->item_count; ++item_index) {
+                    const UiBlueprintItem *item = &items[item_index];
+                    bool child = item->parent != UI_BLUEPRINT_NONE;
+                    plan->items[item_index] = (UiItemSpec){
+                        .id = item->id, .text = def->strings[item->text], .disabled = item->disabled,
+                        .parent = child ? items[item->parent].id : 0, .has_parent = child,
+                        .expanded = item->expanded, .has_expanded = node->kind == UI_TREEVIEW,
+                    };
+                }
+            }
+        }
+        if (!game_clock_duration(delay.as.decimal, &plan->tooltip_delay))
+            return "tooltip delay must be finite, nonnegative and representable";
+        if (node->kind == UI_FILEDIALOG) {
+            char *path;
+            const char *failure = ui_prepare_file_dialog_location(project_root, location, &path);
+            if (failure) return failure;
+            size_t size = strlen(path) + 1;
+            char *copy = arena_alloc(&def->storage, size);
+            if (copy) memcpy(copy, path, size);
+            free(path);
+            if (!copy) return "out of memory preparing the file dialog location";
+            plan->file_location = copy;
+        }
+    }
+    for (uint32_t i = def->node_count; --i > 0;) {
+        PreparedNode *parent = &prepared->nodes[def->nodes[i].parent];
+        uint32_t end = prepared->nodes[i].end;
+        if (end > parent->end) parent->end = end;
+    }
+    return NULL;
+}
+
+const char *ui_blueprint_prepare(UiBlueprintAssets assets, Text path, UiPreparedBlueprint **result,
+                                 char detail[UI_BLUEPRINT_ERROR_BYTES])
+{
+    UiPreparedBlueprint *prepared = calloc(1, sizeof *prepared);
+    if (!prepared) return "out of memory preparing UI blueprint";
+    prepared->references = 1;
+    char *asset_root = NULL;
+    const char *failure = read_definition(assets.vfs, path, &prepared->definition, &asset_root);
+    if (!failure) failure = prepare_nodes(prepared, assets.vfs->root);
+    if (!failure) failure = prepare_resources(prepared, assets, asset_root ? asset_root : assets.vfs->root, detail);
+    free(asset_root);
+    if (failure) {
+        ui_blueprint_release(prepared);
+        return failure;
+    }
+    *result = prepared;
+    return NULL;
+}
+
+void ui_blueprint_release(UiPreparedBlueprint *prepared)
+{
+    if (!prepared || --prepared->references) return;
+    for (uint32_t i = 0; prepared->resources && i < prepared->definition.resource_count; ++i) {
+        BlueprintResource resource = prepared->resources[i];
+        switch (prepared->definition.resources[i].kind) {
+        case UI_BLUEPRINT_IMAGE: image_destroy(resource.image); break;
+        case UI_BLUEPRINT_FONT: font_destroy(resource.font); break;
+        case UI_BLUEPRINT_THEME: ui_theme_release(resource.theme); break;
+        }
+    }
+    free(prepared->resources);
+    free(prepared->nodes);
+    ui_blueprint_destroy(&prepared->definition);
+    free(prepared);
+}
+
+void ui_blueprint_retain(UiPreparedBlueprint *prepared)
+{
+    if (prepared) ++prepared->references;
+}
+
+void ui_blueprint_free_refs(UiBlueprintRefs *refs)
+{
+    if (!refs) return;
+    ui_blueprint_release(refs->prepared);
+    free(refs);
+}
+
+bool ui_blueprint_node_ref(const UiNode *node, Text name, ObjectHandle *handle)
+{
+    const UiBlueprintRefs *refs = node->node_overrides ? node->node_overrides->blueprint_refs : NULL;
+    if (!refs) return false;
+    const UiBlueprint *def = &refs->prepared->definition;
+    const UiBlueprintReference *ref = ui_blueprint_reference(def, name);
+    if (!ref) return false;
+    *handle = refs->handles[ref - def->refs];
+    return true;
+}
+
+typedef struct {
+    UiPreparedBlueprint *prepared;
+    const UiBlueprintNode *node;
+    const PreparedNode *plan;
+    const UiBlueprintProperty *by_id[UI_PROPERTY_COUNT];
+} NodeProperties;
+
+static Value property_value(const NodeProperties *properties, UiPropertyId id)
+{
+    const UiBlueprintProperty *property = properties->by_id[id];
+    return property ? property->as.value : ui_property_default(properties->node->kind, id);
+}
+
+static Text property_text(const NodeProperties *properties, UiPropertyId id, Text fallback)
+{
+    const UiBlueprintProperty *property = properties->by_id[id];
+    return property ? properties->prepared->definition.strings[property->as.index] : fallback;
+}
+
+static const char *node_layout(const NodeProperties *properties, UiStyle *style, UiLayoutOptions *layout, unsigned *fields)
+{
+    UiKind kind = properties->node->kind;
+    *style = ui_default_style(kind);
+    *layout = ui_default_layout_options();
+    *fields = 0;
+    if (properties->by_id[UI_PROP_RANGE_AXIS]) {
+        bool vertical = property_value(properties, UI_PROP_RANGE_AXIS).as.enumeration.integer == UI_AXIS_VERTICAL;
+        if (ui_range_kind(kind)) {
+            double along = fmax(style->minimum.x, style->minimum.y);
+            double across = fmin(style->minimum.x, style->minimum.y);
+            style->minimum = vertical ? (Vec2){across, along} : (Vec2){along, across};
+        } else if (kind == UI_SEPARATOR && vertical) {
+            style->horizontal = UI_START;
+            style->vertical = UI_STRETCH;
+        }
+    }
+    for (unsigned i = 0; i <= UI_PROP_WEIGHT; ++i) {
+        const UiBlueprintProperty *property = properties->by_id[i];
+        if (!property) continue;
+        const char *failure = ui_style_property(kind, property->id, property->as.value, style, layout, fields);
+        if (failure) return failure;
+    }
+    if (properties->by_id[UI_PROP_LAYOUT_AXIS])
+        layout->axis = (UiAxis)property_value(properties, UI_PROP_LAYOUT_AXIS).as.enumeration.integer;
+    if (properties->by_id[UI_PROP_RATIO]) layout->ratio = property_value(properties, UI_PROP_RATIO).as.decimal;
+    if (properties->by_id[UI_PROP_SPLIT]) layout->split = property_value(properties, UI_PROP_SPLIT).as.decimal;
+    return NULL;
+}
+
+static const char *apply_typography(const NodeProperties *properties, UiNode *node)
+{
+    const UiBlueprintProperty *font = properties->by_id[UI_PROP_FONT];
+    const char *failure = font ? ui_set_font(node, properties->prepared->resources[font->as.index].font) : NULL;
+    if (failure) return failure;
+    bool has_align = properties->by_id[UI_PROP_TEXT_ALIGN] != NULL;
+    if (has_align || properties->by_id[UI_PROP_TEXT_WRAP] || properties->by_id[UI_PROP_LETTER_SPACING] ||
+        properties->by_id[UI_PROP_LINE_SPACING] || properties->by_id[UI_PROP_DIRECTION]) {
+        TextLayoutOptions options = ui_text_style(node);
+        if (has_align) options.align = (TextAlign)property_value(properties, UI_PROP_TEXT_ALIGN).as.enumeration.integer;
+        if (properties->by_id[UI_PROP_TEXT_WRAP]) options.wrap = property_value(properties, UI_PROP_TEXT_WRAP).as.decimal;
+        if (properties->by_id[UI_PROP_LETTER_SPACING]) options.spacing = property_value(properties, UI_PROP_LETTER_SPACING).as.decimal;
+        if (properties->by_id[UI_PROP_LINE_SPACING]) options.line_spacing = property_value(properties, UI_PROP_LINE_SPACING).as.decimal;
+        if (properties->by_id[UI_PROP_DIRECTION])
+            options.direction = (TextDirection)property_value(properties, UI_PROP_DIRECTION).as.enumeration.integer;
+        ui_set_text_layout(node, options, has_align);
+    }
+    return NULL;
+}
+
+static const char *apply_appearance(const NodeProperties *properties, UiNode *node)
+{
+    const UiPreparedBlueprint *prepared = properties->prepared;
+    const UiBlueprintProperty *theme = properties->by_id[UI_PROP_THEME];
+    if (theme) ui_set_theme_resource(node, prepared->resources[theme->as.index].theme);
+    const UiBlueprintProperty *variation = properties->by_id[UI_PROP_VARIATION];
+    if (variation) {
+        const char *failure = ui_set_variation(node, prepared->definition.strings[variation->as.index]);
+        if (failure) return failure;
+    }
+    const UiBlueprintProperty *tint = properties->by_id[UI_PROP_TINT], *background = properties->by_id[UI_PROP_BACKGROUND];
+    if (tint || background)
+        ui_set_paint(node, tint ? &tint->as.value.as.color : NULL, background ? &background->as.value.as.color : NULL);
+    static const UiPropertyId images[UI_SKIN_COUNT] = {
+        UI_PROP_IMAGE, UI_PROP_HOVER_IMAGE, UI_PROP_PRESSED_IMAGE, UI_PROP_DISABLED_IMAGE, UI_PROP_FOCUSED_IMAGE,
+    };
+    UiSkinSpec skin = {0};
+    bool has_skin = false;
+    for (size_t i = 0; i < UI_SKIN_COUNT; ++i) {
+        const UiBlueprintProperty *image = properties->by_id[images[i]];
+        if (!image) continue;
+        skin.images[i] = prepared->resources[image->as.index].image;
+        has_skin = true;
+    }
+    const UiBlueprintProperty *patch = properties->by_id[UI_PROP_PATCH];
+    if (patch) {
+        const UiBlueprintPatch *record = &prepared->definition.patches[patch->as.index];
+        skin.patch = &record->patch;
+        skin.images[UI_NORMAL] = prepared->resources[record->image].image;
+        has_skin = true;
+    }
+    const char *failure = has_skin ? ui_set_skin(node, &skin) : NULL;
+    if (!failure && properties->by_id[UI_PROP_IMAGE_MODE])
+        failure = ui_set_image_mode(node, (UiImageMode)property_value(properties, UI_PROP_IMAGE_MODE).as.enumeration.integer);
+    return failure ? failure : apply_typography(properties, node);
+}
+
+static const char *apply_range(const NodeProperties *properties, UiNode *node)
+{
+    UiKind kind = properties->node->kind;
+    const char *failure = NULL;
+    if (ui_range_kind(kind)) {
+        double minimum = properties->by_id[UI_PROP_RANGE_MINIMUM] ? property_value(properties, UI_PROP_RANGE_MINIMUM).as.decimal : 0;
+        double maximum = properties->by_id[UI_PROP_RANGE_MAXIMUM] ? property_value(properties, UI_PROP_RANGE_MAXIMUM).as.decimal : 1;
+        UiRange range = ui_default_range(kind, minimum, maximum);
+        if (properties->by_id[UI_PROP_RANGE_VALUE]) range.value = property_value(properties, UI_PROP_RANGE_VALUE).as.decimal;
+        if (properties->by_id[UI_PROP_RANGE_STEP]) range.step = property_value(properties, UI_PROP_RANGE_STEP).as.decimal;
+        failure = ui_set_range(node, range);
+    }
+    if (!failure && (properties->by_id[UI_PROP_RANGE_AXIS] || properties->by_id[UI_PROP_RANGE_REVERSED] ||
+                     properties->by_id[UI_PROP_PAGE_SIZE])) {
+        UiRangeStyle style = ui_range_style(node);
+        if (properties->by_id[UI_PROP_RANGE_AXIS])
+            style.axis = (UiAxis)property_value(properties, UI_PROP_RANGE_AXIS).as.enumeration.integer;
+        if (properties->by_id[UI_PROP_RANGE_REVERSED]) style.reversed = property_value(properties, UI_PROP_RANGE_REVERSED).as.boolean;
+        if (properties->by_id[UI_PROP_PAGE_SIZE]) style.page = property_value(properties, UI_PROP_PAGE_SIZE).as.decimal;
+        failure = ui_set_range_style(node, style);
+    }
+    return failure;
+}
+
+static const char *apply_choices(const NodeProperties *properties, UiNode *node)
+{
+    const UiBlueprintProperty *choices = properties->by_id[UI_PROP_CHOICES];
+    bool dropdown = property_value(properties, UI_PROP_DROPDOWN).as.boolean;
+    if (!choices) return properties->by_id[UI_PROP_SELECTED] || dropdown ? "selection and dropdown require choices" : NULL;
+    size_t count = choices->as.list.count;
+    Text captions[UI_CHOICE_LIMIT];
+    for (size_t i = 0; i < count; ++i)
+        captions[i] = properties->prepared->definition.strings[choices->as.list.choices[i]];
+    int64_t selected = properties->node->kind == UI_MENUBUTTON ? -1 : property_value(properties, UI_PROP_SELECTED).as.integer;
+    const char *failure = ui_set_options(node, captions, count, selected);
+    if (!failure && dropdown) failure = ui_enable_dropdown(node);
+    return failure;
+}
+
+static const char *apply_items(const NodeProperties *properties, UiNode *node)
+{
+    const PreparedNode *plan = properties->plan;
+    if (!plan->item_template && !properties->by_id[UI_PROP_ITEMS] &&
+        !properties->by_id[UI_PROP_ITEM_SIZE] && !properties->by_id[UI_PROP_MULTIPLE]) return NULL;
+    return ui_set_items(node, plan->items, plan->item_count, property_value(properties, UI_PROP_ITEM_SIZE).as.vec2,
+                        property_value(properties, UI_PROP_MULTIPLE).as.boolean);
+}
+
+static const char *apply_behavior(const NodeProperties *properties, UiNode *node)
+{
+    const char *failure = apply_range(properties, node);
+    if (!failure && (properties->by_id[UI_PROP_TOGGLE_GROUP] || properties->by_id[UI_PROP_TOGGLE])) {
+        bool enabled = ui_boolean_kind(properties->node->kind) || property_value(properties, UI_PROP_TOGGLE).as.boolean;
+        failure = ui_configure_toggle(node, enabled, property_text(properties, UI_PROP_TOGGLE_GROUP, (Text){0}));
+    }
+    if (!failure && properties->by_id[UI_PROP_CHECKED])
+        failure = ui_set_checked(node, property_value(properties, UI_PROP_CHECKED).as.boolean);
+    if (!failure && properties->by_id[UI_PROP_COLOR])
+        failure = ui_set_color(node, property_value(properties, UI_PROP_COLOR).as.color);
+    if (!failure) failure = apply_choices(properties, node);
+    if (!failure) failure = apply_items(properties, node);
+    if (!failure && (properties->by_id[UI_PROP_MODAL] || properties->by_id[UI_PROP_DISMISS_OUTSIDE])) {
+        bool modal = properties->by_id[UI_PROP_MODAL] ? property_value(properties, UI_PROP_MODAL).as.boolean : ui_overlay_modal(node);
+        bool dismiss = properties->by_id[UI_PROP_DISMISS_OUTSIDE] ?
+                       property_value(properties, UI_PROP_DISMISS_OUTSIDE).as.boolean : ui_overlay_dismiss_outside(node);
+        failure = ui_configure_overlay(node, modal, dismiss);
+    }
+    if (!failure && properties->by_id[UI_PROP_RESIZABLE])
+        ui_set_window_resizable(node, property_value(properties, UI_PROP_RESIZABLE).as.boolean);
+    if (!failure && properties->by_id[UI_PROP_EXPANDED])
+        ui_set_expanded(node, property_value(properties, UI_PROP_EXPANDED).as.boolean);
+    if (!failure && properties->by_id[UI_PROP_STRETCH] && property_value(properties, UI_PROP_STRETCH).as.boolean) {
+        if (!ui_make_node_overrides(node)) failure = "out of memory configuring canvas stretch";
+        else node->node_overrides->authored_canvas_stretch = true;
+    }
+    return failure;
+}
+
+static const char *make_node(const NodeProperties *properties, UiBlueprintInstanceContext context, Value *handle)
+{
+    UiKind kind = properties->node->kind;
+    UiStyle style;
+    UiLayoutOptions layout;
+    unsigned fields;
+    const char *failure = node_layout(properties, &style, &layout, &fields);
+    if (failure) return failure;
+
+    UiNode *node;
+    Text name = property_text(properties, UI_PROP_NAME, (Text){0});
+    bool directories = property_value(properties, UI_PROP_DIRECTORIES).as.boolean;
+    Text caption = property_text(properties, UI_PROP_TEXT, ui_default_title(kind, name, directories));
+    caption = property_text(properties, UI_PROP_TITLE, caption);
+    if (kind == UI_FILEDIALOG) {
+        UiFileDialogOptions options = {
+            .prepared_location = properties->plan->file_location,
+            .directories = directories, .extension = property_text(properties, UI_PROP_EXTENSION, (Text){0}),
+            .title = caption, .size = style.size, .has_size = (fields & UI_STYLE_SIZE) != 0, .name = name,
+        };
+        failure = ui_make_file_dialog(context.heap, context.frame, context.site, options, handle);
+        if (failure) return failure;
+        node = heap_ui_node(context.heap, handle->as.object.handle);
+        failure = ui_configure_layout(node, style, fields, layout);
+    } else {
+        failure = ui_create(kind, name, caption, style, fields, &node);
+        if (failure) return failure;
+        if (properties->by_id[UI_PROP_MAXIMUM] || properties->by_id[UI_PROP_WEIGHT] ||
+            properties->by_id[UI_PROP_LAYOUT_AXIS] || properties->by_id[UI_PROP_RATIO] || properties->by_id[UI_PROP_SPLIT])
+            failure = ui_configure_layout(node, style, fields, layout);
+    }
+    if (!failure) failure = apply_appearance(properties, node);
+    if (!failure) failure = apply_behavior(properties, node);
+    if (!failure && kind != UI_FILEDIALOG) {
+        HeapStatus status = heap_make_ui(context.heap, node, context.frame, context.site, handle);
+        if (status != HEAP_OK) failure = heap_status_message(status);
+    }
+    if (failure) {
+        if (kind == UI_FILEDIALOG) heap_free(context.heap, *handle);
+        else ui_destroy(node);
+    }
+    return failure;
+}
+
+static const char *store_refs(UiPreparedBlueprint *prepared, UiNode *root, const Value *handles)
+{
+    const UiBlueprint *def = &prepared->definition;
+    if (!def->ref_count) return NULL;
+    if (!ui_make_node_overrides(root)) return "out of memory creating UI blueprint references";
+    UiBlueprintRefs *refs = malloc(sizeof *refs + def->ref_count * sizeof *refs->handles);
+    if (!refs) return "out of memory creating UI blueprint references";
+    refs->prepared = prepared;
+    ui_blueprint_retain(prepared);
+    for (uint32_t i = 0; i < def->ref_count; ++i)
+        refs->handles[i] = handles[def->refs[i].node].as.object.handle;
+    root->node_overrides->blueprint_refs = refs;
+    return NULL;
+}
+
+static uint32_t find_caption(const UiPreparedBlueprint *prepared, uint32_t root, Text name)
+{
+    const UiBlueprint *def = &prepared->definition;
+    uint32_t end = prepared->nodes[root].end;
+    for (uint32_t i = root; i < end;) {
+        const UiBlueprintNode *node = &def->nodes[i];
+        if (i != root && node->relation == UI_BLUEPRINT_ITEM_TEMPLATE) {
+            i = prepared->nodes[i].end;
+            continue;
+        }
+        for (uint32_t j = 0; j < node->property_count; ++j) {
+            const UiBlueprintProperty *property = &def->properties[node->first_property + j];
+            if (property->id == UI_PROP_NAME && text_equal(def->strings[property->as.index], name))
+                return node->kind == UI_LABEL ? i : UI_BLUEPRINT_NONE;
+        }
+        ++i;
+    }
+    return UI_BLUEPRINT_NONE;
+}
+
+static const char *install_row_template(UiNode *view, UiPreparedBlueprint *prepared, uint32_t root,
+                                        Value binder, Text caption, bool implicit_caption)
+{
+    if (ui_overlay_kind(prepared->definition.nodes[root].kind)) return "a blueprint row must have an inline root";
+    uint32_t label = caption.length ? find_caption(prepared, root, caption) : UI_BLUEPRINT_NONE;
+    if (caption.length && label == UI_BLUEPRINT_NONE) {
+        if (!implicit_caption) return "row blueprint must contain the named caption label";
+        caption = (Text){0};
+    }
+    UiItemTemplate template = {
+        .factory = {.kind = VALUE_NIL}, .binder = binder, .caption = caption,
+        .blueprint = prepared, .blueprint_root = root, .blueprint_caption = label,
+    };
+    return ui_install_item_template(view, &template);
+}
+
+const char *ui_use_blueprint_item_template(UiNode *view, UiPreparedBlueprint *prepared,
+                                           Value binder, Text caption)
+{
+    return install_row_template(view, prepared, 0, binder, caption, false);
+}
+
+static const char *activate_tabs(const UiPreparedBlueprint *prepared, UiBlueprintInstanceContext context,
+                                 const Value *handles, uint32_t root, uint32_t *index)
+{
+    const UiBlueprint *def = &prepared->definition;
+    uint32_t end = prepared->nodes[root].end;
+    for (*index = root; *index < end; ++*index) {
+        Value handle = handles[*index - root];
+        if (handle.kind != VALUE_UI_NODE) continue;
+        const UiBlueprintNode *record = &def->nodes[*index];
+        if (record->kind != UI_TABPANEL) continue;
+        for (uint32_t i = 0; i < record->property_count; ++i) {
+            const UiBlueprintProperty *property = &def->properties[record->first_property + i];
+            if (property->id == UI_PROP_ACTIVE_TAB) {
+                UiNode *node = heap_ui_node(context.heap, handle.as.object.handle);
+                const char *failure = ui_select_tab(node, property->as.value.as.integer);
+                if (failure) return failure;
+                break;
+            }
+        }
+    }
+    return NULL;
+}
+
+static const char *instantiate_tree(UiPreparedBlueprint *prepared, UiBlueprintInstanceContext context, uint32_t root,
+                                    uint32_t row_caption, Value *result, char detail[UI_BLUEPRINT_ERROR_BYTES])
+{
+    const UiBlueprint *def = &prepared->definition;
+    uint32_t end = prepared->nodes[root].end;
+    Value *handles = calloc(end - root, sizeof *handles);
+    if (!handles) return "out of memory allocating UI blueprint instance handles";
+    const char *failure = NULL;
+    uint32_t index = root;
+    while (index < end) {
+        const UiBlueprintNode *record = &def->nodes[index];
+        const PreparedNode *plan = &prepared->nodes[index];
+        if (index != root && record->relation == UI_BLUEPRINT_ITEM_TEMPLATE) {
+            index = plan->end;
+            continue;
+        }
+        NodeProperties properties = {.prepared = prepared, .node = record, .plan = plan};
+        for (uint32_t j = 0; j < record->property_count; ++j) {
+            const UiBlueprintProperty *property = &def->properties[record->first_property + j];
+            properties.by_id[property->id] = property;
+        }
+        Value node;
+        failure = make_node(&properties, context, &node);
+        if (failure) break;
+        if (plan->item_template) {
+            UiNode *view = heap_ui_node(context.heap, node.as.object.handle);
+            failure = install_row_template(view, prepared, plan->item_template, (Value){.kind = VALUE_NIL},
+                                           text_from_cstr("caption"), true);
+        }
+        HeapStatus status = !failure && plan->children ? heap_ui_reserve(context.heap, node, plan->children) : HEAP_OK;
+        if (!failure && status == HEAP_OK && index != root) {
+            Value parent = handles[record->parent - root];
+            status = record->relation == UI_BLUEPRINT_TOOLTIP ?
+                     heap_ui_set_tooltip(context.heap, parent, node, prepared->nodes[record->parent].tooltip_delay) :
+                     heap_ui_add(context.heap, parent, node, false);
+        }
+        if (failure || status != HEAP_OK) {
+            heap_free(context.heap, node);
+            if (!failure) failure = heap_status_message(status);
+            break;
+        }
+        handles[index - root] = index == root ? node : heap_borrow(node);
+        ++index;
+    }
+    if (!failure) failure = activate_tabs(prepared, context, handles, root, &index);
+    if (!failure) {
+        UiNode *node = heap_ui_node(context.heap, handles[0].as.object.handle);
+        if (root == 0) failure = store_refs(prepared, node, handles);
+        if (!failure && row_caption != UI_BLUEPRINT_NONE) {
+            if (!ui_make_node_overrides(node)) failure = "out of memory storing blueprint row caption";
+            else node->node_overrides->binding_caption = heap_ui_node(context.heap, handles[row_caption - root].as.object.handle);
+        }
+    }
+    if (failure) {
+        if (handles[0].kind == VALUE_UI_NODE) heap_free(context.heap, handles[0]);
+        if (index < end) {
+            snprintf(detail, UI_BLUEPRINT_ERROR_BYTES, "node %u (%.*s): %s", index,
+                     (int)ui_control_names[def->nodes[index].kind].length, ui_control_names[def->nodes[index].kind].data, failure);
+            failure = detail;
+        }
+    } else {
+        *result = handles[0];
+    }
+    free(handles);
+    return failure;
+}
+
+const char *ui_blueprint_instantiate(UiPreparedBlueprint *prepared, UiBlueprintInstanceContext context,
+                                     Value *result, char detail[UI_BLUEPRINT_ERROR_BYTES])
+{
+    return instantiate_tree(prepared, context, 0, UI_BLUEPRINT_NONE, result, detail);
+}
+
+const char *ui_blueprint_create_row(const UiItemTemplate *template, UiBlueprintInstanceContext context,
+                                    Value *result, char detail[UI_BLUEPRINT_ERROR_BYTES])
+{
+    return instantiate_tree(template->blueprint, context, template->blueprint_root, template->blueprint_caption, result, detail);
+}

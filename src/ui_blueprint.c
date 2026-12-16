@@ -263,6 +263,8 @@ static bool codec_items(BlueprintCodec *codec, UiKind kind, UiBlueprintProperty 
         uint32_t parent = item.parent == UI_BLUEPRINT_NONE ? 0 : item.parent + 1;
         if (!signed_word(codec, 8, &item.id) || !text_index(codec, &item.text) ||
             !index_word(codec, &parent) || !byte_word(codec, &flags)) return false;
+        if (item.id < 0 || codec->definition.strings[item.text].length > UI_ITEM_CAPTION_BYTES)
+            return invalid(codec, "UI blueprint items need nonnegative IDs and captions up to 4096 bytes");
         if (flags > 3 || parent > i || (kind != UI_TREEVIEW && (parent || (flags & 2))))
             return invalid(codec, "invalid UI blueprint item parent or state");
         if (codec->input) {
@@ -599,16 +601,16 @@ void ui_blueprint_destroy(UiBlueprint *definition)
     *definition = (UiBlueprint){0};
 }
 
-uint32_t ui_blueprint_reference(const UiBlueprint *definition, Text name)
+const UiBlueprintReference *ui_blueprint_reference(const UiBlueprint *definition, Text name)
 {
     uint32_t start = 0, end = definition->ref_count;
     while (start < end) {
         uint32_t middle = start + (end - start) / 2;
         UiBlueprintReference ref = definition->refs[middle];
         int order = compare_text(name, definition->strings[ref.name]);
-        if (!order) return ref.node;
+        if (!order) return &definition->refs[middle];
         if (order < 0) end = middle;
         else start = middle + 1;
     }
-    return UI_BLUEPRINT_NONE;
+    return NULL;
 }
