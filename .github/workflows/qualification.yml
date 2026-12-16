@@ -449,6 +449,8 @@ jobs:
         with:
           name: blit-macos-x64-sdk
           path: rosetta-sdk
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_macos_run || github.run_id }}
       - name: Verify Metal rendering under Rosetta
         if: matrix.architecture == 'arm64'
         env:
