@@ -337,7 +337,7 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/tile_import.c src/tile_import_tiled.c src/tile_import_ldtk.c src/tile_entities.c src/tile_collision.c src/tile_navigation.c
     src/tile_world.c src/pathfinding.c
     src/particles.c src/particles_shape.c src/particles_motion.c src/polygon.c
-    src/ui.c src/ui_theme.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/resource.c
+    src/ui.c src/ui_collection.c src/ui_theme.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/resource.c
     src/text_draw.c src/network.c src/rpc.c src/socket_transport.c
     src/web_transport.c src/profiler.c src/program_image.c src/game_package.c src/checked_binary.c src/spatial.c
     src/preload.c src/asset_watch.c

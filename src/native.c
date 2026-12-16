@@ -1394,6 +1394,19 @@ static const ParameterInfo ui_option_parameters[] = {
     GAME_PARAMETER("options", TYPE_ARRAY), GAME_PARAMETER("selected", TYPE_INT), GAME_PARAMETER("name", TYPE_STRING),
     GAME_PARAMETER("dropdown", TYPE_BOOL),
 };
+static const ParameterInfo ui_items_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("items", TYPE_ARRAY),
+    GAME_PARAMETER("item_size", TYPE_VEC2), GAME_PARAMETER("multiple", TYPE_BOOL),
+};
+static const ParameterInfo ui_item_selection_parameters[] = {GAME_PARAMETER("node", TYPE_UI_NODE)};
+static const ParameterInfo ui_set_item_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("id", TYPE_INT),
+    GAME_PARAMETER("text", TYPE_STRING), GAME_PARAMETER("disabled", TYPE_BOOL),
+};
+static const ParameterInfo ui_select_item_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("id", TYPE_INT), GAME_PARAMETER("selected", TYPE_BOOL),
+};
+static const ParameterInfo ui_grid_view_parameters[] = {GAME_PARAMETER("name", TYPE_STRING)};
 static const ParameterInfo ui_color_picker_parameters[] = {
     GAME_PARAMETER("value", TYPE_COLOR), GAME_PARAMETER("name", TYPE_STRING),
 };
@@ -2387,6 +2400,11 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_TOGGLE] = {TEXT("toggle"), ui_toggle_parameters, 1, 3, TYPE_VOID},
     [NATIVE_UI_TEXTBOX] = {TEXT("textbox"), ui_caption_parameters, 0, 2, TYPE_UI_NODE},
     [NATIVE_UI_TEXTAREA] = {TEXT("textarea"), ui_caption_parameters, 0, 2, TYPE_UI_NODE},
+    [NATIVE_UI_GRIDVIEW] = {TEXT("gridview"), ui_grid_view_parameters, 0, 1, TYPE_UI_NODE},
+    [NATIVE_UI_SET_ITEMS] = {TEXT("set_items"), ui_items_parameters, 2, 4, TYPE_VOID},
+    [NATIVE_UI_ITEM_SELECTION] = {TEXT("item_selection"), ui_item_selection_parameters, 1, 1, TYPE_ARRAY},
+    [NATIVE_UI_SET_ITEM] = {TEXT("set_item"), ui_set_item_parameters, 2, 4, TYPE_VOID},
+    [NATIVE_UI_SELECT_ITEM] = {TEXT("select_item"), ui_select_item_parameters, 2, 3, TYPE_VOID},
     [NATIVE_UI_COLORPICKER] = {TEXT("colorpicker"), ui_color_picker_parameters, 0, 2, TYPE_UI_NODE},
     [NATIVE_UI_COLORPICKERBUTTON] = {TEXT("colorpickerbutton"), ui_color_picker_button_parameters, 0, 3, TYPE_UI_NODE},
     [NATIVE_UI_MENUBUTTON] = {TEXT("menubutton"), ui_menu_parameters, 2, 3, TYPE_UI_NODE},
@@ -2665,7 +2683,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_UI_PANEL, NATIVE_UI_SKIN_PART, NATIVE_UI_SET_VARIATION},
         {NATIVE_UI_PANEL, NATIVE_UI_STACKPANEL, NATIVE_UI_SET_SPLIT_POSITION},
         {NATIVE_UI_PANEL, NATIVE_UI_TABPANEL, NATIVE_UI_SET_CANVAS},
-        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_COLORPICKERBUTTON},
+        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_SET_ITEM},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
@@ -2876,7 +2894,7 @@ const NativeEnum *native_enums(size_t *count)
         [UI_SCROLLBAR] = TEXT("SCROLLBAR"), [UI_HSCROLLBAR] = TEXT("HSCROLLBAR"), [UI_VSCROLLBAR] = TEXT("VSCROLLBAR"),
         [UI_SEPARATOR] = TEXT("SEPARATOR"), [UI_HSEPARATOR] = TEXT("HSEPARATOR"), [UI_VSEPARATOR] = TEXT("VSEPARATOR"),
         [UI_SPINBOX] = TEXT("SPINBOX"), [UI_MENUBUTTON] = TEXT("MENUBUTTON"),
-        [UI_COLORPICKER] = TEXT("COLORPICKER"), [UI_COLORPICKERBUTTON] = TEXT("COLORPICKERBUTTON"),
+        [UI_COLORPICKER] = TEXT("COLORPICKER"), [UI_COLORPICKERBUTTON] = TEXT("COLORPICKERBUTTON"), [UI_GRIDVIEW] = TEXT("GRIDVIEW"),
         [UI_ALL] = TEXT("ALL"), [UI_PANEL] = TEXT("PANEL"), [UI_STACK] = TEXT("STACK"),
         [UI_HBOX] = TEXT("HBOX"), [UI_VBOX] = TEXT("VBOX"), [UI_GRID] = TEXT("GRID"),
         [UI_ANCHOR] = TEXT("ANCHOR"), [UI_CENTER] = TEXT("CENTER"), [UI_PADDING] = TEXT("PADDING"),

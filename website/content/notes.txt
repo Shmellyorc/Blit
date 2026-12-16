@@ -190,6 +190,7 @@ ui_node.changed Signal for a value change.
 ui_node.submitted Signal for a submitted value.
 ui_node.focused Signal for receiving focus.
 ui_node.blurred Signal for losing focus.
+ui_node.activated Signal carrying the stable ID of an activated collection item.
 tile_room.map Map for the loaded room. Keep the room loaded while using it.
 tile_room.data Per-room dictionary tied to the loaded room.
 tile_room.index Level index of the room.
@@ -235,3 +236,8 @@ ui.optionbutton Choose a caption by cycling or set dropdown to true to open a li
 ui.menubutton Open a menu and emit the zero-based command index through changed.
 ui.colorpicker Edit the red, green, blue and alpha channels and read the current color with ui.value.
 ui.colorpickerbutton Open a color editor and show its current value in the button swatch.
+ui.gridview Display fixed-size items in columns calculated from the viewport.
+ui.set_items Load fixed-size collection items with stable IDs and optional disabled states.
+ui.set_item Update one collection caption or disabled state by ID.
+ui.item_selection Return an owned array of selected IDs in display order.
+ui.select_item Change an enabled collection item's selection by ID.

@@ -25,7 +25,7 @@ static void clear_choice_labels(UiNode *node)
     }
 }
 
-static bool allocate_overrides(UiNode *node)
+bool ui_make_node_overrides(UiNode *node)
 {
     if (!node->node_overrides) node->node_overrides = calloc(1, sizeof *node->node_overrides);
     return node->node_overrides != NULL;
@@ -106,7 +106,7 @@ const char *ui_set_canvas(UiNode *node, Canvas *canvas, bool stretch)
     UiCanvasBinding *binding = node->node_overrides ? node->node_overrides->canvas : NULL;
     if (!binding) {
         if (!canvas) return NULL;
-        if (!allocate_overrides(node)) return "out of memory configuring canvas view";
+        if (!ui_make_node_overrides(node)) return "out of memory configuring canvas view";
         binding = calloc(1, sizeof *binding);
         if (!binding) return "out of memory binding canvas view";
         binding->observer.resized = canvas_view_resized;
@@ -127,7 +127,7 @@ const char *ui_set_image_mode(UiNode *node, UiImageMode mode)
 {
     if (node->kind != UI_IMAGE || (unsigned)mode >= UI_IMAGE_MODE_COUNT) return "invalid image display mode";
     if (!node->node_overrides && mode == UI_IMAGE_STRETCH) return NULL;
-    if (!allocate_overrides(node)) return "out of memory configuring UI image";
+    if (!ui_make_node_overrides(node)) return "out of memory configuring UI image";
     node->node_overrides->image_mode = mode;
     return NULL;
 }
@@ -173,7 +173,7 @@ static bool copy_text(Text before, Text *result)
 UiStyle ui_default_style(UiKind kind)
 {
     UiStyle style = {.size = {-1, -1}, .anchor = {0.5, 0.5}, .columns = 1, .visible = true, .enabled = true,
-                     .clip = kind == UI_SCROLL || kind == UI_LISTVIEW};
+                     .clip = kind == UI_SCROLL || kind == UI_LISTVIEW || kind == UI_GRIDVIEW};
     switch (kind) {
     case UI_TABPANEL: case UI_FOLDPANEL: case UI_CANVASVIEW:
         style.clip = true;
@@ -185,6 +185,9 @@ UiStyle ui_default_style(UiKind kind)
     case UI_BUTTON:
         style.minimum = (Vec2){32, 24};
         style.padding = (UiInsets){8, 4, 8, 4};
+        break;
+    case UI_GRIDVIEW:
+        style.minimum = (Vec2){80, 48};
         break;
     case UI_COLORPICKER:
         style.minimum = (Vec2){184, 144};
@@ -255,7 +258,7 @@ const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, unsigned
     node->kind = kind;
     node->responsive_layout = ui_wraps(kind);
     if (ui_has_header(kind)) {
-        if (!allocate_overrides(node) || !(node->node_overrides->pages = calloc(1, sizeof(UiPageLayout)))) {
+        if (!ui_make_node_overrides(node) || !(node->node_overrides->pages = calloc(1, sizeof(UiPageLayout)))) {
             ui_destroy(node);
             return "out of memory creating UI page layout";
         }
@@ -318,6 +321,7 @@ void ui_destroy(UiNode *node)
         }
     }
     clear_choice_labels(node);
+    if (node->node_overrides) ui_free_collection(node->node_overrides->collection);
     ui_destroy_node_overrides(node->node_overrides);
     for (size_t i = 0; i < node->choice_count; ++i) {
         free((char *)node->choices[i].data);
@@ -366,6 +370,7 @@ size_t ui_child_count(const UiNode *node)
 
 bool ui_is_container(const UiNode *node)
 {
+    if (ui_has_items(node)) return false;
     return node->kind <= UI_LISTVIEW || node->kind == UI_CUSTOM ||
            (node->kind >= UI_STACKPANEL && node->kind <= UI_CANVASVIEW);
 }
@@ -391,17 +396,20 @@ static bool kind_can_focus(UiKind kind)
 
 bool ui_can_focus(const UiNode *node)
 {
-    return kind_can_focus(node->kind) || (ui_split_kind(node->kind) && node->visible_children == 2);
+    return ui_has_items(node) || kind_can_focus(node->kind) || (ui_split_kind(node->kind) && node->visible_children == 2);
 }
 
 bool ui_event_supported(UiKind kind, UiEvent event)
 {
     switch (event) {
     case UI_EVENT_PRESSED: return kind == UI_BUTTON || kind == UI_TEXTUREBUTTON || kind == UI_CUSTOM;
-    case UI_EVENT_FOCUSED: case UI_EVENT_BLURRED: return kind_can_focus(kind);
+    case UI_EVENT_FOCUSED: case UI_EVENT_BLURRED:
+        return kind_can_focus(kind) || kind == UI_LISTVIEW || kind == UI_GRIDVIEW;
+    case UI_EVENT_ACTIVATED: return kind == UI_LISTVIEW || kind == UI_GRIDVIEW;
     case UI_EVENT_SUBMITTED: return kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_SPINBOX;
     case UI_EVENT_CHANGED:
-        return ui_boolean_kind(kind) || ui_range_kind(kind) || kind == UI_BUTTON || kind == UI_TEXTUREBUTTON ||
+        return kind == UI_LISTVIEW || kind == UI_GRIDVIEW || ui_boolean_kind(kind) || ui_range_kind(kind) ||
+               kind == UI_BUTTON || kind == UI_TEXTUREBUTTON ||
                kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON || ui_color_kind(kind) || kind == UI_TEXTBOX || kind == UI_TEXTAREA || ui_has_header(kind);
     default: return false;
     }
@@ -409,7 +417,7 @@ bool ui_event_supported(UiKind kind, UiEvent event)
 
 Text ui_event_name(size_t index)
 {
-    static const char *const names[UI_EVENT_COUNT] = {"pressed", "changed", "submitted", "focused", "blurred"};
+    static const char *const names[UI_EVENT_COUNT] = {"pressed", "changed", "submitted", "focused", "blurred", "activated"};
     return index < UI_EVENT_COUNT ? text_from_cstr(names[index]) : (Text){0};
 }
 
@@ -426,11 +434,17 @@ bool ui_event(Text name, UiEvent *result)
 
 void ui_set_signal(UiNode *node, UiEvent event, ObjectHandle handle)
 {
-    node->signals[event] = handle;
+    if (event == UI_EVENT_ACTIVATED) {
+        if (node->node_overrides) node->node_overrides->activated = handle;
+    } else {
+        node->signals[event] = handle;
+    }
 }
 
 ObjectHandle ui_signal(const UiNode *node, UiEvent event)
 {
+    if (event == UI_EVENT_ACTIVATED)
+        return node->node_overrides ? node->node_overrides->activated : (ObjectHandle){0};
     return node->signals[event];
 }
 
@@ -736,7 +750,7 @@ const char *ui_configure_layout(UiNode *node, UiStyle style, unsigned fields, Ui
     bool measure = !same_size(old.maximum, options.maximum) || old.axis != options.axis || old.ratio != options.ratio;
     bool arrange = !same_size(old.weight, options.weight) || old.split != options.split;
     if (measure || arrange) {
-        if (!allocate_overrides(node)) return "out of memory configuring UI layout";
+        if (!ui_make_node_overrides(node)) return "out of memory configuring UI layout";
         node->node_overrides->layout = options;
         node->node_overrides->has_layout = true;
         ui_dirty(node, measure);
@@ -812,8 +826,9 @@ Vec2 ui_scroll(const UiNode *node)
 
 const char *ui_set_scroll(UiNode *node, Vec2 scroll)
 {
-    if ((node->kind != UI_SCROLL && node->kind != UI_LISTVIEW) ||
-        !(scroll.x >= 0 && scroll.y >= 0 && finite_vector(scroll, 1e9))) {
+    double limit = ui_has_items(node) ? UI_ITEM_LIMIT * (1e6 + 10000) : 1e9;
+    if ((node->kind != UI_SCROLL && node->kind != UI_LISTVIEW && node->kind != UI_GRIDVIEW) ||
+        !(scroll.x >= 0 && scroll.y >= 0 && finite_vector(scroll, limit))) {
         return "scrolling needs a scroll or listview node and a nonnegative pixel offset";
     }
     if (!same_size(node->scroll, scroll)) {
@@ -933,7 +948,7 @@ const char *ui_set_range_style(UiNode *node, UiRangeStyle style)
     }
     UiRangeStyle old = ui_range_style(node);
     if (old.axis == style.axis && old.reversed == style.reversed && old.page == style.page) return NULL;
-    if (!allocate_overrides(node)) return "out of memory configuring UI range appearance";
+    if (!ui_make_node_overrides(node)) return "out of memory configuring UI range appearance";
     node->node_overrides->range_style = style;
     node->node_overrides->has_range_style = true;
     return NULL;
@@ -954,7 +969,7 @@ const char *ui_configure_toggle(UiNode *node, bool enabled, Text group)
     if (!node->node_overrides && !group.length && (!enabled || !button)) return NULL;
     char *name = group.length ? malloc(group.length) : NULL;
     if (group.length && !name) return "out of memory copying UI toggle group";
-    if (!allocate_overrides(node)) {
+    if (!ui_make_node_overrides(node)) {
         free(name);
         return "out of memory configuring UI toggle";
     }
@@ -1020,7 +1035,7 @@ unsigned ui_picker_channel(uint32_t color, unsigned channel)
 const char *ui_set_color(UiNode *node, uint32_t color)
 {
     if (!ui_color_kind(node->kind)) return "color value requires a color picker";
-    if (!allocate_overrides(node)) return "out of memory allocating color picker";
+    if (!ui_make_node_overrides(node)) return "out of memory allocating color picker";
     UiColorPicker *picker = node->node_overrides->color_picker;
     if (!picker) {
         picker = calloc(1, sizeof *picker);
@@ -1079,7 +1094,7 @@ bool ui_has_choice_popup(const UiNode *node)
 const char *ui_enable_dropdown(UiNode *node)
 {
     if (node->kind != UI_OPTIONBUTTON) return "dropdown mode requires an optionbutton";
-    if (!allocate_overrides(node)) return "out of memory configuring optionbutton dropdown";
+    if (!ui_make_node_overrides(node)) return "out of memory configuring optionbutton dropdown";
     node->node_overrides->dropdown = true;
     return NULL;
 }
@@ -1103,7 +1118,7 @@ const char *ui_set_options(UiNode *node, const Text *options, size_t count, int6
             failure = "out of memory copying UI choices";
         }
     }
-    if (!failure && menu && !allocate_overrides(node))
+    if (!failure && menu && !ui_make_node_overrides(node))
         failure = "out of memory configuring menu button";
     if (!failure && !menu) {
         failure = ui_set_text(node, replacement[selected]);

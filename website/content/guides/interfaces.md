@@ -366,3 +366,22 @@ ui.set_value(brush, #ffc366)
 assert(ui.value(brush) == #ffc366)
 free(controls)
 ```
+
+
+### Keep inventory selection when the display order changes
+
+Each tile has a stable ID that the collection uses for selection. Replace
+the displayed items to reorder them.
+
+```blit
+import ui
+
+inventory := ui.gridview()
+ui.set_items(inventory, [{id := 8, text := "Map"}, {id := 42, text := "Lantern"}])
+ui.select_item(inventory, 42)
+ui.set_items(inventory, [{id := 42, text := "Lantern"}, {id := 8, text := "Map"}])
+chosen := ui.item_selection(inventory)
+assert(count(chosen) == 1 and chosen[0] == 42)
+free(chosen)
+free(inventory)
+```

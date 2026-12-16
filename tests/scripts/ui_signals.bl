@@ -208,4 +208,32 @@ assert(ui.value(paint_button) == #224466 and color_received == #224466)
 ui.focus(nil)
 free(paint_button)
 free(paint)
+list := ui.listview()
+ui.set_items(list, [{id := 40, text := "Sword"}, {id := 10, text := "Map", disabled := true},
+    {id := 90, text := "Boots"}], multiple = true)
+last_item := -1
+last_activated := -1
+fn selection_changed(id : int)
+    last_item = id
+end
+fn item_opened(id : int)
+    last_activated = id
+end
+list.changed.connect(selection_changed)
+list.activated.connect(item_opened)
+ui.select_item(list, 90)
+assert(last_item == 90)
+ui.select_item(list, 40)
+assert(last_item == 40)
+ui.activate(list)
+assert(last_activated == 40)
+chosen_items := ui.item_selection(list)
+assert(count(chosen_items) == 2 and chosen_items[0] == 40 and chosen_items[1] == 90)
+free(chosen_items)
+ui.set_items(list, [{id := 90, text := "Boots"}, {id := 40, text := "Sword"}], multiple = true)
+ui.set_item(list, 40, text = "Steel sword", disabled = true)
+chosen_items = ui.item_selection(list)
+assert(count(chosen_items) == 1 and chosen_items[0] == 90 and last_item == 40)
+free(chosen_items)
+free(list)
 print("UI signals and focused lifetimes verified")

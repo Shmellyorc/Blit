@@ -71,6 +71,41 @@ static inline bool ui_color_kind(UiKind kind)
     return kind == UI_COLORPICKER || kind == UI_COLORPICKERBUTTON;
 }
 
+typedef struct {
+    UiItemSpec spec;
+    bool selected;
+} UiItem;
+
+typedef struct {
+    int64_t id;
+    size_t index;
+} UiItemIndex;
+
+typedef struct {
+    size_t index;
+    TextLayout label;
+} UiItemSlot;
+
+typedef struct {
+    UiItem *items;
+    UiItemIndex *by_id;
+    UiItemSlot *slots;
+    size_t count;
+    size_t slot_count;
+    size_t columns;
+    size_t active;
+    size_t hovered;
+    size_t single;
+    size_t pending_reveal;
+    Vec2 item_size;
+    double pitch_y;
+    double pitch_x;
+    double width;
+    const Font *font;
+    TextLayoutOptions typography;
+    bool multiple;
+} UiCollection;
+
 typedef struct UiNodeOverrides {
     UiPartRule *rules;
     Text variation;
@@ -78,6 +113,8 @@ typedef struct UiNodeOverrides {
     UiPageLayout *pages;
     UiCanvasBinding *canvas;
     UiColorPicker *color_picker;
+    UiCollection *collection;
+    ObjectHandle activated;
     UiRangeStyle range_style;
     Text toggle_group;
     UiImageMode image_mode;
@@ -164,7 +201,7 @@ struct UiNode {
     Vec2 scroll;
     Vec2 text_scroll;
     ObjectHandle handle;
-    ObjectHandle signals[UI_EVENT_COUNT];
+    ObjectHandle signals[UI_EVENT_ACTIVATED];
     UiKind kind;
     uint16_t responsive_children;
     bool measure_dirty;
@@ -224,6 +261,16 @@ void ui_destroy_node_overrides(UiNodeOverrides *style);
 TextAlign ui_text_alignment(const UiNode *node);
 bool ui_paint_order(UiNode *node);
 Rect ui_content_bounds(const UiNode *node);
+bool ui_make_node_overrides(UiNode *node);
+void ui_free_collection(UiCollection *collection);
+void ui_collection_typography(UiNode *node, const Font *font, TextLayoutOptions options);
+void ui_collection_arrange(UiNode *node, Rect content);
+Rect ui_collection_rect(const UiNode *node, size_t index);
+void ui_collection_range(const UiNode *node, Rect clip, size_t *first, size_t *end);
+size_t ui_collection_at(const UiNode *node, Vec2 point);
+const char *ui_collection_label(UiNode *node, size_t index, const TextLayout **label);
+void ui_collection_reveal(UiNode *node, size_t index);
+
 typedef struct {
     Rect track;
     Rect fill;

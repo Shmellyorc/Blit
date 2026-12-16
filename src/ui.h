@@ -31,7 +31,7 @@ typedef enum {
     UI_STACKPANEL, UI_FLOWPANEL, UI_HFLOW, UI_VFLOW, UI_ASPECTRATIOPANEL,
     UI_SPLITPANEL, UI_HSPLIT, UI_VSPLIT, UI_TABPANEL, UI_FOLDPANEL, UI_CANVASVIEW,
     UI_TOGGLESWITCH, UI_HSLIDER, UI_VSLIDER, UI_SCROLLBAR, UI_HSCROLLBAR, UI_VSCROLLBAR,
-    UI_SEPARATOR, UI_HSEPARATOR, UI_VSEPARATOR, UI_SPINBOX, UI_MENUBUTTON, UI_COLORPICKER, UI_COLORPICKERBUTTON, UI_CONTROL_COUNT,
+    UI_SEPARATOR, UI_HSEPARATOR, UI_VSEPARATOR, UI_SPINBOX, UI_MENUBUTTON, UI_COLORPICKER, UI_COLORPICKERBUTTON, UI_GRIDVIEW, UI_CONTROL_COUNT,
 } UiKind;
 
 typedef enum { UI_START, UI_MIDDLE, UI_END, UI_STRETCH } UiAlign;
@@ -141,7 +141,7 @@ typedef struct {
     const NinepatchValue *patch;
     uint32_t color;
 } UiPartPaint;
-typedef enum { UI_EVENT_PRESSED, UI_EVENT_CHANGED, UI_EVENT_SUBMITTED, UI_EVENT_FOCUSED, UI_EVENT_BLURRED, UI_EVENT_COUNT } UiEvent;
+typedef enum { UI_EVENT_PRESSED, UI_EVENT_CHANGED, UI_EVENT_SUBMITTED, UI_EVENT_FOCUSED, UI_EVENT_BLURRED, UI_EVENT_ACTIVATED, UI_EVENT_COUNT } UiEvent;
 
 typedef struct {
     const Image *images[UI_SKIN_COUNT];
@@ -238,6 +238,21 @@ const char *ui_configure_toggle(UiNode *node, bool enabled, Text group);
 const char *ui_set_checked(UiNode *node, bool checked);
 const char *ui_change_checked(UiNode *node, bool checked, UiNode **cleared);
 bool ui_checked(const UiNode *node);
+typedef struct {
+    int64_t id;
+    Text text;
+    bool disabled;
+} UiItemSpec;
+
+enum { UI_ITEM_LIMIT = 1000000 };
+
+const char *ui_set_items(UiNode *node, const UiItemSpec *items, size_t count, Vec2 item_size, bool multiple);
+const char *ui_set_item(UiNode *node, int64_t id, const Text *caption, const bool *disabled, bool *changed);
+bool ui_has_items(const UiNode *node);
+size_t ui_item_count(const UiNode *node);
+int64_t ui_item_id(const UiNode *node, size_t index);
+bool ui_item_selected(const UiNode *node, size_t index);
+const char *ui_select_item(UiNode *node, int64_t id, bool selected, bool *changed);
 bool ui_has_popup(const UiNode *node);
 bool ui_has_choice_popup(const UiNode *node);
 const char *ui_set_color(UiNode *node, uint32_t color);

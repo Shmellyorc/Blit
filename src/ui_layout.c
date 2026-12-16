@@ -281,6 +281,14 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
             content.y = content.x / ratio;
         }
     }
+    if (ui_has_items(node)) {
+        TextLayoutOptions options = node->text_style;
+        options.size = node->style.font_size > 0 ? node->style.font_size : size;
+        options.align = ui_text_alignment(node);
+        ui_collection_typography(node, !local_font && node->themed_font ? node->themed_font : font, options);
+        const UiCollection *collection = node->node_overrides->collection;
+        content = collection->item_size;
+    }
     if (ui_color_kind(node->kind)) {
         TextLayoutOptions options = node->text_style;
         options.size = node->style.font_size > 0 ? node->style.font_size : size;
@@ -793,6 +801,10 @@ static void arrange(UiNode *node, Rect box)
     }
     node->bounds = box;
     node->arrange_dirty = false;
+    if (ui_has_items(node)) {
+        ui_collection_arrange(node, ui_content_bounds(node));
+        return;
+    }
     if (!node->child_count && node->kind != UI_SCROLL && node->kind != UI_LISTVIEW) return;
     Rect area = inset_rect(box, node->style.padding);
     if (node->kind == UI_SCROLL || node->kind == UI_LISTVIEW) {

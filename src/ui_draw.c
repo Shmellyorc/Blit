@@ -306,6 +306,50 @@ static const char *draw_edit_marker(const UiDraw *draw, const UiNode *node, Vec2
     return failure;
 }
 
+static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiTheme *theme,
+                                   Rect clip, uint32_t tint, bool enabled)
+{
+    Rect visible = ui_intersection(ui_content_bounds(node), clip);
+    size_t first, end;
+    ui_collection_range(node, visible, &first, &end);
+    if (first == end) return NULL;
+    UiCollection *collection = node->node_overrides->collection;
+    bool focused = object_handle_equal(draw->focused, node->handle);
+    bool hovered = object_handle_equal(draw->hovered, node->handle);
+    bool pressed = object_handle_equal(draw->pressed, node->handle);
+    Rect prior;
+    bool has_clip = graphics_scissor(draw->graphics, &prior);
+    const char *failure = graphics_set_scissor(draw->graphics, &visible);
+    for (size_t i = first; i < end && !failure; ++i) {
+        Rect row = ui_collection_rect(node, i);
+        Rect item_clip = ui_intersection(row, visible);
+        if (!drawable(item_clip)) continue;
+        UiItem *item = &collection->items[i];
+        UiPartState value = item->selected ? UI_PART_SELECTED : UI_PART_NORMAL;
+        UiPartState state = !enabled || item->spec.disabled ? UI_PART_DISABLED :
+                            hovered && i == collection->hovered ? pressed && i == collection->active ? UI_PART_PRESSED : UI_PART_HOVERED :
+                            focused && i == collection->active ? UI_PART_FOCUSED : value;
+        UiThemeColor color = state == UI_PART_DISABLED ? UI_DISABLED_COLOR :
+                             state == UI_PART_PRESSED ? UI_PRESSED_COLOR :
+                             state == UI_PART_NORMAL ? UI_SURFACE_COLOR : UI_HOVER_COLOR;
+        const UiPartRule *rule = part_rule(node, UI_PART_ITEM, state, value);
+        failure = rule ? paint_part(draw->graphics, row, rule, tint) :
+                         fill(draw->graphics, row, color_multiply(tint, theme->colors[color]));
+        const TextLayout *label = NULL;
+        if (!failure) failure = ui_collection_label(node, i, &label);
+        if (!failure && label) {
+            double spare = fmax(0, row.width - label->width - 12);
+            TextAlign align = collection->typography.align;
+            double x = row.x + 6 + (align == TEXT_ALIGN_CENTER ? spare * 0.5 : align == TEXT_ALIGN_RIGHT ? spare : 0);
+            failure = text_draw_layout_clipped(draw->graphics, label,
+                (Vec2){x, row.y + (row.height - label->height) * 0.5},
+                color_multiply(tint, theme->colors[UI_TEXT_COLOR]), &item_clip);
+        }
+    }
+    const char *restored = graphics_set_scissor(draw->graphics, has_clip ? &prior : NULL);
+    return failure ? failure : restored;
+}
+
 static const char *draw_control(const UiDraw *draw, const UiNode *node, const UiTheme *theme, uint32_t tint,
                                 UiPartState state, bool skinned)
 {
@@ -521,6 +565,8 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
                 content_clip = ui_intersection(body, content_clip);
                 failure = graphics_set_scissor(draw->graphics, &content_clip);
             }
+        } else if (ui_has_items(node)) {
+            failure = draw_collection(draw, node, &theme, content_clip, tint, enabled);
         } else {
             failure = draw_control(draw, node, &theme, tint, (UiPartState)state, image && !background);
         }

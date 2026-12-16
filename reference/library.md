@@ -1570,7 +1570,7 @@ ownership. After a successful call, the child array has been released.
 | `ui.canvasview(canvas, children, size, padding, name, stretch = false)` | Displays a live canvas behind optional overlay children. The view retains the canvas, fits it proportionally by default, and updates intrinsic size when the canvas is resized. |
 | `ui.grid` | Fills rows using the requested number of columns. Each track holds its largest child and can share surplus space. |
 | `ui.center`, `ui.anchor` | Position children within the content rectangle. The anchor is a fraction of the available space on each axis, with `vec2(0.5, 0.5)` centering the child. |
-| `ui.scroll`, `ui.listview` | Vertical sequences with a scrollable content rectangle. |
+| `ui.scroll`, `ui.listview` | Vertical sequences with a scrollable content rectangle. ListView can also display fixed-height logical items through `ui.set_items`. |
 
 Container arguments are `(children, spacing = 0, padding = 0, size = vec2(-1, -1), name = "", columns = 1, anchor = vec2(0.5, 0.5))`.
 Omit children for an empty node. Supply columns to grids and anchor to anchor containers.
@@ -1624,6 +1624,37 @@ For a styled label, pass an array of plain strings or dictionaries containing
 combined string, and inherit theme color for plain runs. `ui.text(label)`
 returns the combined plain text. Setting text to a string or applying a
 localization replaces the spans.
+
+### Fixed-size collections
+
+| Function | Behavior |
+| --- | --- |
+| `ui.listview(...)`, `ui.gridview(name = "")` | Create a list or an automatically flowing grid. Use `ui.set_items` to supply logical items. |
+| `ui.set_items(node, items, item_size = vec2(96, 24), multiple = false)` | Replace the logical items. Each dictionary needs a unique nonnegative integer `id`, UTF-8 `text`, and may include `disabled = true`. |
+| `ui.set_item(node, id, text, disabled)` | Update supplied fields on an existing item. Disabling a selected item removes it from the selection. |
+| `ui.item_selection(node) -> array` | Return an owned array of selected IDs in display order. |
+| `ui.select_item(node, id, selected = true)` | Change an enabled item's selection. Selecting an item reveals it. |
+
+Configure an empty ListView or GridView with up to 1,000,000 logical items.
+ListView fills the available row width and uses the height from `item_size`.
+GridView uses both dimensions and computes the number of columns from its
+viewport. Use `ui.style` to set the viewport size and spacing, and
+`ui.scroll_offset` and `ui.set_scroll` to read and change the pixel offset.
+
+The view clips partial rows and retains caption layouts for a viewport-sized
+pool. The logical items can outlive any cached caption. Replacing items
+preserves the selection and keyboard position of enabled IDs that still exist.
+ListView also supports its ordinary child-container constructor for variable
+layouts. Use the child array or the logical item API for each view.
+
+Click to select an enabled item. A multiple-selection view toggles the clicked
+item and preserves the rest. Arrow keys and the gamepad D-pad move the active
+item. Home and End move to the first and last enabled item. Space and the
+gamepad west button select or toggle the active item. Enter and the gamepad
+south button activate it. The `changed` signal passes the ID involved in the
+selection change. Query `ui.item_selection` for the current selection.
+The `activated` signal passes the ID of the activated item. Use `ui.part.ITEM`
+with state-specific theme rules to paint rows and tiles.
 
 ### UI visuals and values
 
@@ -1696,7 +1727,7 @@ Select `ui.control.ALL` for common defaults or one of `PANEL`, `STACK`,
 `NINEPATCH`, `CUSTOM`, `TOGGLESWITCH`, `HSLIDER`, `VSLIDER`,
 `SCROLLBAR`, `HSCROLLBAR`, `VSCROLLBAR`, `SEPARATOR`, `HSEPARATOR`,
 `VSEPARATOR`, `SPINBOX`, `MENUBUTTON`, `COLORPICKER`, or
-`COLORPICKERBUTTON` for individual control kinds.
+`COLORPICKERBUTTON` or `GRIDVIEW` for individual control kinds.
 
 ```blit
 import font

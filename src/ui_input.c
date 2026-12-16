@@ -484,11 +484,54 @@ static const char *move_tab(UiNode *node, int direction, UiNotices *notices)
     return NULL;
 }
 
+const char *ui_emit_item_change(UiNode *node, int64_t id, UiNotices *notices)
+{
+    return notice(node, UI_EVENT_CHANGED, value_integer(id), notices);
+}
+
+const char *ui_change_item_selection(UiNode *node, int64_t id, bool selected, UiNotices *notices)
+{
+    bool changed;
+    const char *failure = ui_select_item(node, id, selected, &changed);
+    return !failure && changed ? ui_emit_item_change(node, id, notices) : failure;
+}
+
+static const char *activate_item(UiNode *node, UiCollection *collection, UiNotices *notices)
+{
+    size_t index = collection->active;
+    if (index >= collection->count || collection->items[index].spec.disabled) return NULL;
+    int64_t id = collection->items[index].spec.id;
+    const char *failure = ui_change_item_selection(node, id, true, notices);
+    return failure ? failure : notice(node, UI_EVENT_ACTIVATED, value_integer(id), notices);
+}
+
+static const char *move_collection(UiNode *node, const UiInputFrame *input, UiNotices *notices)
+{
+    UiCollection *collection = node->node_overrides->collection;
+    size_t count = collection->count;
+    if (!count) return NULL;
+    int64_t step = input->up || input->down ? (int64_t)collection->columns : 1;
+    if (input->home || input->end) step = 1;
+    if (input->up || input->left || input->end) step = -step;
+    int64_t index = collection->active < count ? (int64_t)collection->active + step : step > 0 ? 0 : (int64_t)count - 1;
+    if (input->home || input->end) index = input->home ? 0 : (int64_t)count - 1;
+    for (; index >= 0 && (uint64_t)index < count; index += step) {
+        UiItem *item = &collection->items[index];
+        if (item->spec.disabled) continue;
+        collection->active = (size_t)index;
+        if (!collection->multiple) return ui_change_item_selection(node, item->spec.id, true, notices);
+        ui_collection_reveal(node, (size_t)index);
+        return NULL;
+    }
+    return NULL;
+}
+
 const char *ui_activate(UiNode *node, UiNotices *notices)
 {
     if (!ui_focusable(node)) {
         return NULL;
     }
+    if (ui_has_items(node)) return activate_item(node, node->node_overrides->collection, notices);
     if (ui_toggleable(node)) {
         const char *failure = ui_set_toggle_value(node, !ui_checked(node), notices);
         if (failure || !ui_pressable(node)) return failure;
@@ -594,7 +637,7 @@ void ui_reveal_focus(const UiNode *node)
     }
     Rect area = node->bounds;
     for (UiNode *parent = node->parent; parent; parent = parent->parent) {
-        if (parent->kind == UI_SCROLL || parent->kind == UI_LISTVIEW) {
+        if (parent->kind == UI_SCROLL || parent->kind == UI_LISTVIEW || parent->kind == UI_GRIDVIEW) {
             Rect clip = ui_content_bounds(parent);
             Vec2 scroll = parent->scroll;
             if (area.x < clip.x) {
@@ -770,9 +813,10 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
         return failure;
     }
     interaction->hovered = hit ? hit->handle : (ObjectHandle){0};
+    if (ui_has_items(hit)) hit->node_overrides->collection->hovered = ui_collection_at(hit, input->pointer);
     if (hit && (input->wheel.x != 0 || input->wheel.y != 0)) {
         for (UiNode *target = hit; target; target = target->parent) {
-            if (target->kind == UI_SCROLL || target->kind == UI_LISTVIEW) {
+            if (target->kind == UI_SCROLL || target->kind == UI_LISTVIEW || target->kind == UI_GRIDVIEW) {
                 Vec2 offset = {fmax(0, target->scroll.x - input->wheel.x * 32),
                                fmax(0, target->scroll.y - input->wheel.y * 32)};
                 *consumed = true;
@@ -786,6 +830,15 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
         interaction->pressed = focus ? focus->handle : (ObjectHandle){0};
         interaction->pointer_grab = 0;
         interaction->color_capture = 0;
+        interaction->pressed_item = -1;
+        if (ui_has_items(focus)) {
+            UiCollection *collection = focus->node_overrides->collection;
+            size_t index = collection->hovered;
+            if (index < collection->count && !collection->items[index].spec.disabled) {
+                collection->active = index;
+                interaction->pressed_item = collection->items[index].spec.id;
+            }
+        }
         *consumed |= focus != NULL;
         if (!failure && focus && focus->kind == UI_SPINBOX &&
             ui_contains_point(ui_spin_button(focus, input->pointer.y < focus->bounds.y + focus->bounds.height * 0.5), input->pointer)) {
@@ -838,7 +891,16 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
             if (geometry.travel > 0) failure = set_range_value(pressed, value, notices);
             *consumed = true;
         } else if (!input->pointer_canceled && input->pointer_released && pressed == hit && pressed->kind != UI_SPINBOX) {
-            if (pressed->kind == UI_TABPANEL) {
+            if (ui_has_items(pressed)) {
+                UiCollection *collection = pressed->node_overrides->collection;
+                size_t index = collection->hovered;
+                if (index < collection->count && interaction->pressed_item == collection->items[index].spec.id &&
+                    !collection->items[index].spec.disabled) {
+                    collection->active = index;
+                    failure = ui_change_item_selection(pressed, interaction->pressed_item,
+                        !collection->multiple || !collection->items[index].selected, notices);
+                }
+            } else if (pressed->kind == UI_TABPANEL) {
                 const UiPageLayout *pages = ui_pages(pressed);
                 if (pages->pressed == pages->hovered && pages->hovered < pages->count) {
                     size_t child = pages->headers[pages->hovered].child_index;
@@ -889,6 +951,21 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
     focused = resolve(context, interaction->focused);
     bool horizontal = input.left || input.right;
     bool vertical = input.up || input.down;
+    if (ui_has_items(focused) && !input.next && !input.previous) {
+        if (horizontal || vertical || input.home || input.end) {
+            *consumed = true;
+            return move_collection(focused, &input, notices);
+        }
+        if (input.toggle_item) {
+            UiCollection *collection = focused->node_overrides->collection;
+            size_t index = collection->active;
+            *consumed = true;
+            if (index >= collection->count) return move_collection(focused, &input, notices);
+            if (collection->items[index].spec.disabled) return NULL;
+            return ui_change_item_selection(focused, collection->items[index].spec.id,
+                                           !collection->multiple || !collection->items[index].selected, notices);
+        }
+    }
     bool dropdown = ui_has_popup(focused);
     bool options = focused && focused->kind == UI_OPTIONBUTTON && !dropdown;
     if (focused && focused->kind == UI_COLORPICKER && !input.next && !input.previous &&

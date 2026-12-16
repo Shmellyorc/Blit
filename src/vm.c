@@ -378,6 +378,7 @@ static const SignalInfo ui_focused_info = {.name = {"focused", 7}};
 static const SignalInfo ui_blurred_info = {.name = {"blurred", 7}};
 static const SignalInfo ui_toggle_info = {.name = {"changed", 7}, .parameters = &ui_event_bool, .count = 1};
 static const SignalInfo ui_range_info = {.name = {"changed", 7}, .parameters = &ui_event_float, .count = 1};
+static const SignalInfo ui_item_activate_info = {.name = {"activated", 9}, .parameters = &ui_event_int, .count = 1};
 static const SignalInfo ui_option_info = {.name = {"changed", 7}, .parameters = &ui_event_int, .count = 1};
 static const SignalInfo ui_color_info = {.name = {"changed", 7}, .parameters = &ui_event_color, .count = 1};
 static const SignalInfo ui_edit_info = {.name = {"changed", 7}, .parameters = &ui_event_text, .count = 1};
@@ -8396,7 +8397,9 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
     if (value_type(member) != TYPE_STRING || !ui_event(value_string_text(member), &event)) {
         return runtime_error(vm, frame, "unknown UI signal");
     }
-    if (!ui_event_supported(ui_kind(node), event)) {
+    bool available = ui_event_supported(ui_kind(node), event);
+    if (ui_kind(node) == UI_LISTVIEW || ui_kind(node) == UI_GRIDVIEW) available &= ui_has_items(node);
+    if (!available) {
         return runtime_error(vm, frame, "this UI node does not expose that signal");
     }
     const SignalInfo *definition = NULL;
@@ -8404,6 +8407,7 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
     case UI_EVENT_PRESSED: definition = &ui_pressed_info; break;
     case UI_EVENT_FOCUSED: definition = &ui_focused_info; break;
     case UI_EVENT_BLURRED: definition = &ui_blurred_info; break;
+    case UI_EVENT_ACTIVATED: definition = &ui_item_activate_info; break;
     case UI_EVENT_SUBMITTED: definition = &ui_submit_info; break;
     case UI_EVENT_CHANGED:
         switch (ui_kind(node)) {
@@ -8412,6 +8416,7 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
         case UI_SLIDER: case UI_HSLIDER: case UI_VSLIDER: case UI_PROGRESSBAR:
         case UI_SCROLLBAR: case UI_HSCROLLBAR: case UI_VSCROLLBAR: case UI_SPINBOX: definition = &ui_range_info; break;
         case UI_COLORPICKER: case UI_COLORPICKERBUTTON: definition = &ui_color_info; break;
+        case UI_LISTVIEW: case UI_GRIDVIEW:
         case UI_OPTIONBUTTON: case UI_MENUBUTTON: case UI_TABPANEL: definition = &ui_option_info; break;
         case UI_TEXTBOX: case UI_TEXTAREA: definition = &ui_edit_info; break;
         default: break;
@@ -8670,7 +8675,9 @@ static bool read_skin_borders(const Slot *slot, UiSkinSpec *skin)
 static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     UiKind kind;
-    if (operation == NATIVE_UI_COLORPICKER || operation == NATIVE_UI_COLORPICKERBUTTON) {
+    if (operation == NATIVE_UI_GRIDVIEW) {
+        kind = UI_GRIDVIEW;
+    } else if (operation == NATIVE_UI_COLORPICKER || operation == NATIVE_UI_COLORPICKERBUTTON) {
         kind = operation == NATIVE_UI_COLORPICKER ? UI_COLORPICKER : UI_COLORPICKERBUTTON;
     } else if (operation == NATIVE_UI_MENUBUTTON) {
         kind = UI_MENUBUTTON;
@@ -8725,6 +8732,8 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
                            args[3].bound ? args[3].value.as.decimal :
                                kind == UI_SPINBOX ? fmin(1, args[1].value.as.decimal - args[0].value.as.decimal) : 0,
                            args[2].bound ? args[2].value.as.decimal : args[0].value.as.decimal};
+    } else if (kind == UI_GRIDVIEW) {
+        name_slot = 0;
     } else if (kind == UI_COLORPICKER || kind == UI_COLORPICKERBUTTON) {
         if (kind == UI_COLORPICKERBUTTON) {
             text = args[0].bound ? value_string_text(args[0].value) : (Text){0};
@@ -9121,6 +9130,80 @@ static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawin
     return ui_layout(node, font, pos, size);
 }
 
+static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    UiNode *node;
+    if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
+    if (operation == NATIVE_UI_ITEM_SELECTION) {
+        if (!ui_has_items(node)) return ui_failure(vm, frame, operation, "expected a configured collection");
+        AllocationSite site = {&frame->fn->module->source, span};
+        HeapStatus status = heap_make_array(&vm->heap, TYPE_INT, 0, frame->id, site, result);
+        if (status != HEAP_OK) return check_heap(vm, frame, span, status);
+        size_t count = ui_item_count(node);
+        for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+            if (ui_item_selected(node, i)) status = heap_array_add(&vm->heap, *result, value_integer(ui_item_id(node, i)), false);
+        }
+        if (status != HEAP_OK) heap_free(&vm->heap, *result);
+        return check_heap(vm, frame, span, status);
+    }
+    if (operation == NATIVE_UI_SELECT_ITEM || operation == NATIVE_UI_SET_ITEM) {
+        UiNotices notices = {0};
+        int64_t id = args[1].value.as.integer;
+        const char *failure;
+        if (operation == NATIVE_UI_SELECT_ITEM) {
+            failure = ui_change_item_selection(node, id, !args[2].bound || args[2].value.as.boolean, &notices);
+        } else {
+            Text caption = args[2].bound ? value_string_text(args[2].value) : (Text){0};
+            bool disabled = args[3].bound && args[3].value.as.boolean;
+            bool changed;
+            if (args[2].bound && !valid_utf8(caption)) return ui_failure(vm, frame, operation, "collection caption must be UTF-8");
+            failure = ui_set_item(node, id, args[2].bound ? &caption : NULL, args[3].bound ? &disabled : NULL, &changed);
+            if (!failure && changed) failure = ui_emit_item_change(node, id, &notices);
+        }
+        if (!failure) return dispatch_ui_notices(vm, frame, &notices);
+        ui_discard_notices(&notices);
+        return ui_failure(vm, frame, operation, failure);
+    }
+
+    size_t count;
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, args[1].value, &count))) return false;
+    if (count > UI_ITEM_LIMIT) return ui_failure(vm, frame, operation, "collection exceeds the item limit");
+    UiItemSpec *items = count ? calloc(count, sizeof *items) : NULL;
+    if (count && !items) return ui_failure(vm, frame, operation, "out of memory reading collection items");
+    Value id_key = value_string(text_from_cstr("id")), text_key = value_string(text_from_cstr("text"));
+    Value disabled_key = value_string(text_from_cstr("disabled"));
+    Value enabled = value_bool(false);
+    const char *failure = NULL;
+    HeapStatus status = HEAP_OK;
+    for (size_t i = 0; i < count && !failure; ++i) {
+        Value row, id, text, disabled;
+        status = heap_array_get(&vm->heap, args[1].value, i, &row);
+        if (status != HEAP_OK) break;
+        if (value_type(row) != TYPE_DICT) {
+            failure = "collection items must be dictionaries";
+            break;
+        }
+        status = heap_dict_get(&vm->heap, row, id_key, &id);
+        if (status == HEAP_OK) status = heap_dict_get(&vm->heap, row, text_key, &text);
+        if (status == HEAP_OK) status = heap_dict_get_or(&vm->heap, row, disabled_key, &enabled, &disabled);
+        if (status != HEAP_OK) break;
+        int64_t identity;
+        if (id.kind < VALUE_BYTE || id.kind > VALUE_INT || !value_as_integer(id, &identity) ||
+            value_type(text) != TYPE_STRING || !valid_utf8(value_string_text(text)) || disabled.kind != VALUE_BOOL) {
+            failure = "collection items need an integer id, UTF-8 text, and optional boolean disabled";
+        } else {
+            items[i] = (UiItemSpec){identity, value_string_text(text), disabled.as.boolean};
+        }
+    }
+    if (!failure && status == HEAP_OK) {
+        Vec2 size = args[2].bound ? args[2].value.as.vec2 : (Vec2){96, 24};
+        failure = ui_set_items(node, items, count, size, args[3].bound && args[3].value.as.boolean);
+    }
+    free(items);
+    return check_heap(vm, frame, span, status) && ui_failure(vm, frame, operation, failure);
+}
+
 static bool native_ui_draw(Vm *vm, const Frame *frame, UiNode *node, const Slot *args)
 {
     const char *failure = layout_ui(vm, node, args, true);
@@ -9256,7 +9339,9 @@ static void read_ui_input(Vm *vm, UiInputFrame *frame)
 {
     const Input *input = vm->input;
     ui_pointer(vm, frame);
-    bool editing = ui_editable(heap_ui_node(&vm->heap, vm->ui.focused));
+    UiNode *focused = heap_ui_node(&vm->heap, vm->ui.focused);
+    bool editing = ui_editable(focused);
+    bool collection = ui_has_items(focused);
     bool tab = ui_key(input, "Tab", INPUT_PRESSED);
     frame->previous = input_key_chord(input, text_from_cstr("Tab"), SDL_KMOD_SHIFT);
     frame->next = tab && !frame->previous;
@@ -9267,8 +9352,10 @@ static void read_ui_input(Vm *vm, UiInputFrame *frame)
     frame->cancel = ui_key(input, "Escape", INPUT_PRESSED);
     frame->home = ui_key(input, "Home", INPUT_PRESSED);
     frame->end = ui_key(input, "End", INPUT_PRESSED);
+    bool space = !editing && ui_key(input, "Space", INPUT_PRESSED);
+    frame->toggle_item = collection && space;
     frame->activate = !editing && (ui_key(input, "Return", INPUT_PRESSED) ||
-                      ui_key(input, "Keypad Enter", INPUT_PRESSED) || ui_key(input, "Space", INPUT_PRESSED));
+                      ui_key(input, "Keypad Enter", INPUT_PRESSED) || (!collection && space));
     for (size_t i = 0; i < input_gamepad_count(input); ++i) {
         int64_t pad = input_gamepad_id(input, i);
         frame->left |= ui_pad(input, pad, "dpleft");
@@ -9277,6 +9364,7 @@ static void read_ui_input(Vm *vm, UiInputFrame *frame)
         frame->down |= ui_pad(input, pad, "dpdown");
         frame->cancel |= ui_pad(input, pad, "east");
         frame->activate |= !editing && ui_pad(input, pad, "south");
+        frame->toggle_item |= collection && ui_pad(input, pad, "west");
     }
 }
 
@@ -11894,8 +11982,10 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     case NATIVE_UI_TOGGLESWITCH: case NATIVE_UI_HSLIDER: case NATIVE_UI_VSLIDER:
     case NATIVE_UI_SCROLLBAR: case NATIVE_UI_HSCROLLBAR: case NATIVE_UI_VSCROLLBAR:
     case NATIVE_UI_SEPARATOR: case NATIVE_UI_HSEPARATOR: case NATIVE_UI_VSEPARATOR: case NATIVE_UI_SPINBOX: case NATIVE_UI_MENUBUTTON:
-    case NATIVE_UI_COLORPICKER: case NATIVE_UI_COLORPICKERBUTTON:
+    case NATIVE_UI_COLORPICKER: case NATIVE_UI_COLORPICKERBUTTON: case NATIVE_UI_GRIDVIEW:
         return native_ui_control(vm, frame, id, args, result);
+    case NATIVE_UI_SET_ITEMS: case NATIVE_UI_ITEM_SELECTION: case NATIVE_UI_SELECT_ITEM: case NATIVE_UI_SET_ITEM:
+        return native_ui_items(vm, frame, id, args, result);
     case NATIVE_UI_RANGE_STYLE: case NATIVE_UI_TOGGLE: case NATIVE_UI_SET_IMAGE_MODE: {
         UiNode *node;
         if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
@@ -12125,7 +12215,7 @@ static unsigned native_temporary_collections(NativeId operation)
         return 1;
     case NATIVE_UI_OPTIONBUTTON:
         return 1;
-    case NATIVE_INPUT_BIND: case NATIVE_UI_MENUBUTTON:
+    case NATIVE_INPUT_BIND: case NATIVE_UI_MENUBUTTON: case NATIVE_UI_SET_ITEMS:
         return 1u << 1;
     case NATIVE_RESOURCE_PRELOAD:
         return 3; // image and sound paths

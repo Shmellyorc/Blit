@@ -332,6 +332,64 @@ static int color_picker_input(void)
     return 0;
 }
 
+static int collection_input(void)
+{
+    UiNode *grid = NULL;
+    CHECK(!ui_create(UI_GRIDVIEW, (Text){0}, (Text){0}, ui_default_style(UI_GRIDVIEW), 0, &grid));
+    ui_set_handle(grid, (ObjectHandle){1, 1});
+    UiItemSpec items[120];
+    for (size_t i = 0; i < 120; ++i) items[i] = (UiItemSpec){(int64_t)i + 100, text_from_cstr("Item"), i == 1};
+    CHECK(!ui_set_items(grid, items, 120, (Vec2){32, 22}, true));
+    ui_set_signal(grid, UI_EVENT_CHANGED, (ObjectHandle){2, 1});
+    ui_set_signal(grid, UI_EVENT_ACTIVATED, (ObjectHandle){3, 1});
+    CHECK(!ui_layout(grid, NULL, (Vec2){0, 0}, (Vec2){96, 48}));
+    UiInteraction interaction = {0};
+    UiNotices notices = {0};
+    Rect viewport = {0, 0, 96, 48};
+    bool consumed;
+    UiInputFrame frame = {.viewport = viewport, .pointer = {8, 10}, .pointer_present = true,
+                          .pointer_pressed = true, .pointer_down = true};
+    CHECK(!ui_update(&interaction, grid, frame, split_lookup, grid, &notices, &consumed) && consumed);
+    CHECK(!ui_item_selected(grid, 0));
+    CHECK(!ui_set_scroll(grid, (Vec2){0, 44}));
+    CHECK(!ui_layout(grid, NULL, (Vec2){0, 0}, (Vec2){96, 48}));
+    frame.pointer_pressed = frame.pointer_down = false;
+    frame.pointer_released = true;
+    CHECK(!ui_update(&interaction, grid, frame, split_lookup, grid, &notices, &consumed) && consumed);
+    CHECK(!ui_item_selected(grid, 0) && !ui_item_selected(grid, 6) && notices.count == 0);
+    frame = (UiInputFrame){.viewport = viewport, .right = true};
+    CHECK(!ui_update(&interaction, grid, frame, split_lookup, grid, &notices, &consumed) && consumed);
+    frame = (UiInputFrame){.viewport = viewport, .toggle_item = true};
+    CHECK(!ui_update(&interaction, grid, frame, split_lookup, grid, &notices, &consumed) && consumed);
+    CHECK(ui_item_selected(grid, 2) && notices.count == 1);
+    const UiNotice *events = ui_notice_items(&notices);
+    int64_t id;
+    CHECK(value_as_integer(events[0].argument, &id) && id == 102);
+    frame = (UiInputFrame){.viewport = viewport, .activate = true};
+    CHECK(!ui_update(&interaction, grid, frame, split_lookup, grid, &notices, &consumed) && consumed);
+    events = ui_notice_items(&notices);
+    CHECK(ui_item_selected(grid, 2) && notices.count == 2 && value_as_integer(events[1].argument, &id) && id == 102 &&
+          object_handle_equal(events[1].signal, (ObjectHandle){3, 1}));
+
+    UiItemSpec temp = items[2];
+    items[2] = items[110];
+    items[110] = temp;
+    CHECK(!ui_set_items(grid, items, 120, (Vec2){32, 22}, true));
+    CHECK(!ui_item_selected(grid, 2) && ui_item_selected(grid, 110) && ui_item_id(grid, 110) == 102);
+    UiItemSpec duplicate = items[2];
+    items[110] = duplicate;
+    CHECK(ui_set_items(grid, items, 120, (Vec2){32, 22}, true));
+    CHECK(ui_item_count(grid) == 120 && ui_item_selected(grid, 110));
+    frame = (UiInputFrame){.viewport = viewport, .end = true};
+    CHECK(!ui_layout(grid, NULL, (Vec2){0, 0}, (Vec2){96, 48}));
+    CHECK(!ui_update(&interaction, grid, frame, split_lookup, grid, &notices, &consumed) && consumed);
+    CHECK(!ui_layout(grid, NULL, (Vec2){0, 0}, (Vec2){96, 48}));
+    CHECK(ui_scroll(grid).y == 832);
+    ui_discard_notices(&notices);
+    ui_destroy(grid);
+    return 0;
+}
+
 static void poll_input(Input *input)
 {
     input_begin_frame(input);
@@ -617,6 +675,7 @@ int main(void)
     CHECK(!range_input());
     CHECK(!choice_popup_input());
     CHECK(!color_picker_input());
+    CHECK(!collection_input());
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
     return 0;
 }

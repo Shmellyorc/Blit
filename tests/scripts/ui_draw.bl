@@ -414,5 +414,34 @@ assert(image.get_pixel(paint_pixels, 178, 27) == #58356d)
 free(paint_pixels)
 ui.focus(nil)
 free(paint_button)
+tiles := ui.gridview()
+ui.set_items(tiles, [{id := 30, text := " "}, {id := 40, text := "", disabled := true}, {id := 50, text := ""},
+    {id := 60, text := ""}, {id := 70, text := ""}, {id := 80, text := ""}],
+    item_size = vec2(26, 20))
+ui.style(tiles, spacing = 3, minimum = vec2(0, 0))
+ui.skin_part(tiles, ui.part.ITEM, #284969)
+ui.skin_part(tiles, ui.part.ITEM, #113355, state = ui.state.DISABLED)
+ui.skin_part(tiles, ui.part.ITEM, #318f6e, state = ui.state.SELECTED)
+ui.select_item(tiles, 30)
+draw.clear(#000000)
+ui.draw(tiles, size = vec2(80, 30), position = vec2(5, 5))
+tile_pixels := canvas.to_image(paint_surface)
+assert(image.get_pixel(tile_pixels, 8, 8) == #318f6e)
+assert(image.get_pixel(tile_pixels, 38, 8) == #113355)
+assert(image.get_pixel(tile_pixels, 8, 33) == #284969)
+assert(image.get_pixel(tile_pixels, 8, 36) == #000000)
+free(tile_pixels)
+ui.set_item(tiles, 30, text = "MMMMMMMM")
+ui.draw(tiles, size = vec2(80, 30), position = vec2(5, 5))
+tile_pixels = canvas.to_image(paint_surface)
+caption_visible := false
+for y in 6 .. 24 then
+    for x in 7 .. 29 then
+        if image.get_pixel(tile_pixels, x, y) != #318f6e then caption_visible = true end
+    end
+end
+assert(caption_visible and image.get_pixel(tile_pixels, 32, 13) == #000000)
+free(tile_pixels)
+free(tiles)
 free(paint_surface)
 print("UI themed controls and clipping verified")
