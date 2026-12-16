@@ -71,9 +71,21 @@ static bool valid_instruction(const Function *fn, BytecodeLimits limits, size_t 
     case OP_ARRAY:
         return ins.a < n && ins.b <= n && ins.c < fn->arrays.count &&
             fn->arrays.data[ins.c].count <= n - ins.b;
-    case OP_DICT:
-        return ins.a < n && ins.b <= n && ins.c < fn->dictionaries.count &&
-            fn->dictionaries.data[ins.c].count <= n - ins.b;
+    case OP_DICT: {
+        if (ins.a >= n || ins.b > n || ins.c >= fn->dictionaries.count) {
+            return false;
+        }
+        DictSite site = fn->dictionaries.data[ins.c];
+        if (site.count > n - ins.b) {
+            return false;
+        }
+        for (uint32_t i = 0; i < site.count; ++i) {
+            if (!site.fields[i].name.length) {
+                return false;
+            }
+        }
+        return true;
+    }
     case OP_DICT_KEYS:
         return ins.a < n && ins.b <= n && ins.c < fn->dictionaries.count &&
             !types_shape(limits.types, fn->dictionaries.data[ins.c].type) &&
@@ -408,7 +420,7 @@ bool bytecode_validate(const Function *fn, BytecodeLimits limits, Diagnostic *di
             return reject(fn, 0, diag, "invalid dictionary type or field metadata");
         }
         for (uint32_t field = 0; field < site.count; ++field) {
-            if (!site.fields[field].name.length || !site.fields[field].name.data ||
+            if ((site.fields[field].name.length && !site.fields[field].name.data) ||
                 !valid_value_type(limits, site.fields[field].type)) {
                 return reject(fn, 0, diag, "invalid dictionary field metadata");
             }

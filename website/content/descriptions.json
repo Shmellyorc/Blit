@@ -2,7 +2,7 @@
   "Entry lifecycle": "Follow a Blit game from startup to shutdown. Compare the built-in update and draw callbacks with a manual window loop.",
   "Switch statements": "Choose a menu action or a tile material with switch. Group matching cases and handle unexpected values with a fallback.",
   "Programs and bindings": "Declare variables and constants in Blit, use typed defaults, construct named dictionaries and insert values into strings.",
-  "Types and numbers": "Initialize enum-keyed dictionaries, choose defaults and convert values. Learn how Blit handles numbers, vectors and collection ownership.",
+  "Types and numbers": "Initialize dictionaries with literal and computed keys, choose enum defaults and convert values. Learn how Blit handles numbers, vectors and collection ownership.",
   "Expressions and evaluation": "Control the order of a calculation, guard a division with short-circuit logic and use bitwise operators to test game flags.",
   "Functions and control flow": "Write Blit functions with typed parameters, named arguments and return values. Loop over items, skip empty slots and capture a counter in a closure.",
   "Errors": "Catch Blit runtime errors, release resources on early returns with defer, wait for asynchronous work and connect or disconnect signal listeners.",

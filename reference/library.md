@@ -2041,9 +2041,10 @@ constant is diagnosed during compilation. A failed conversion of a runtime
 value raises an error that `try` and `catch` can handle.
 [Enum examples](language.md#enums)
 
-Use `get(textures, ore_type.Copper)` or `textures[ore_type.Copper]` to read
-an [enum-keyed dictionary](language.md#dictionaries). Both use the enum
-member's identity, including its declaring enum.
+The same keys work in [dictionary literals](language.md#dictionaries), in
+brackets and with `get()` and `set()`. For example,
+`get(textures, ore_type.Copper)` and `textures[ore_type.Copper]` both use the
+enum member's identity, including its declaring enum.
 
 Printing a collection shows its entries, including typed and packed arrays
 and named dictionaries. The same representation is available in string

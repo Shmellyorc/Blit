@@ -318,6 +318,17 @@ const char *value_coerce(Value value, Type type, Value *result)
     return value.kind == VALUE_VOID ? "void has no value" : "incompatible value type";
 }
 
+bool type_is_primitive_dictionary_key(Type type)
+{
+    return type == TYPE_NIL || type == TYPE_BOOL || type == TYPE_STRING || type_is_number(type);
+}
+
+bool value_dictionary_key(Value value, Type type, Value *result)
+{
+    return (value.kind == VALUE_ENUM || type_is_primitive_dictionary_key(value_type(value))) &&
+        !value_coerce(value, type, result);
+}
+
 static const char *parse_number_text(Text text, Value *result)
 {
     if (!text.length) {

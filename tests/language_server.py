@@ -955,6 +955,25 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     choices = client.query("textDocument/completion", choose(source_uri, incomplete_key, 2, "api.state.", True))
     assert {"READY", "DONE"} <= {item["label"] for item in choices}, choices
 
+    literal_keys = ('offset : int = 2\n'
+                    'levels : dict[number, string] = {\n'
+                    '    -1 := "negative"\n'
+                    '    (offset) := "computed"\n'
+                    '}\nfree(levels)\n'
+                    'original := { offset := "literal" }\nfree(original)\n')
+    assert replace(literal_keys, version + 126) == []
+    key_variable = choose(source_uri, literal_keys, 3, "offset")
+    hover = client.query("textDocument/hover", key_variable)
+    assert hover["contents"]["value"] == "offset : int", hover
+    edits = client.query("textDocument/rename", dict(key_variable, newName="shift"))["changes"]
+    assert [edit["range"]["start"]["line"] for edit in edits[source_uri]] == [0, 3], edits
+    assert edits[source_uri][1]["range"] == {"start": {"line": 3, "character": 5},
+                                             "end": {"line": 3, "character": 11}}, edits
+    mistyped = literal_keys.replace('-1 := "negative"', 'false := "negative"')
+    [diagnostic] = replace(mistyped, version + 127)
+    assert diagnostic["code"] == "BL2001" and "expected number, got bool" in diagnostic["message"], diagnostic
+    assert diagnostic["range"]["start"] == position(mistyped, 2, "false"), diagnostic
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

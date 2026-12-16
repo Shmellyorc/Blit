@@ -2631,16 +2631,6 @@ HeapStatus heap_array_resize(Heap *heap, Value value, size_t count, uint64_t fra
     return HEAP_OK;
 }
 
-static bool normalize_key(Value input, Type type, Value *key)
-{
-    Type actual = value_type(input);
-    if (actual != TYPE_NIL && actual != TYPE_BOOL && actual != TYPE_STRING &&
-        input.kind != VALUE_ENUM && !type_is_number(actual)) {
-        return false;
-    }
-    return value_coerce(input, type, key) == NULL;
-}
-
 static size_t find_key(const ManagedObject *object, Value key)
 {
     for (size_t i = 0; i < object->array.count; ++i) {
@@ -2657,7 +2647,7 @@ static HeapStatus lookup_dict_key(Heap *heap, Value dictionary, Value key, Manag
     if (status != HEAP_OK) {
         return status;
     }
-    if (!normalize_key(key, (*object)->key_type, &key)) {
+    if (!value_dictionary_key(key, (*object)->key_type, &key)) {
         return HEAP_KEY_TYPE;
     }
     *index = find_key(*object, key);
@@ -2752,7 +2742,7 @@ static HeapStatus store_dict_field(Heap *heap, Value dictionary, Value key, Valu
     if (status != HEAP_OK) {
         return status;
     }
-    if (!normalize_key(key, object->key_type, &key)) {
+    if (!value_dictionary_key(key, object->key_type, &key)) {
         return HEAP_KEY_TYPE;
     }
     size_t index = find_key(object, key);
@@ -2828,7 +2818,7 @@ HeapStatus heap_dict_remove(Heap *heap, Value dictionary, Value key, uint64_t fr
     if (object->nominal) {
         return HEAP_FIXED_FIELDS;
     }
-    if (!normalize_key(key, object->key_type, &key)) {
+    if (!value_dictionary_key(key, object->key_type, &key)) {
         return HEAP_KEY_TYPE;
     }
     size_t index = find_key(object, key);

@@ -12602,6 +12602,21 @@ static bool execute_dictionary(Vm *vm, const Frame *frame, Instruction ins)
         write_value(vm, frame, ins.a, result);
         return true;
     }
+    if (ins.op == OP_DICT_KEYS) {
+        // Validate every evaluated key before the dictionary can adopt an entry's value.
+        uint32_t start = ins.b + metadata.count;
+        for (uint32_t i = 0; i < metadata.count; ++i) {
+            Value field_key;
+            if (!value_dictionary_key(read_value(vm, frame, start + i), key, &field_key)) {
+                return check_heap(vm, frame, span, HEAP_KEY_TYPE);
+            }
+            for (uint32_t j = 0; j < i; ++j) {
+                if (value_equal(field_key, read_value(vm, frame, start + j))) {
+                    return check_heap(vm, frame, span, HEAP_DUPLICATE_KEY);
+                }
+            }
+        }
+    }
     for (uint32_t i = 0; i < metadata.count; ++i) {
         Value value = read_value(vm, frame, ins.b + i);
         Value cast;

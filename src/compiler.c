@@ -427,9 +427,20 @@ static bool lexical_binding(Compiler *c, Text name, Span span, Binding *binding)
     return true;
 }
 
+static Span identifier_span(const Source *source, const Node *node)
+{
+    if (node->kind == AST_MEMBER) {
+        return node->as.member.name_span;
+    }
+    // A grouped name's expression span includes its parentheses. Its spelling still points at the token.
+    size_t start = (size_t)(node->as.text.data - source->data);
+    return (Span){start, start + node->as.text.length};
+}
+
 static bool module_use(Compiler *c, const Import *import, const Node *node)
 {
-    return import_reference(c->program, c->diag, &c->fn->module->source, import, node->span);
+    const Source *source = &c->fn->module->source;
+    return import_reference(c->program, c->diag, source, import, identifier_span(source, node));
 }
 
 static bool resolve_binding(Compiler *c, const Node *node, Binding *binding, bool writing)
@@ -498,7 +509,7 @@ static bool find_binding(Compiler *c, const Node *node, Binding *binding, bool w
     if (!c->program->analyze) {
         return true;
     }
-    Span span = node->kind == AST_MEMBER ? node->as.member.name_span : node->span;
+    Span span = identifier_span(&c->fn->module->source, node);
     return program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
         .span = span, .target = binding->source, .target_span = binding->declaration, .name = binding->name,
         .type = binding->type, .kind = binding->type == TYPE_FN ? SEMANTIC_FUNCTION : SEMANTIC_VALUE,
@@ -1588,14 +1599,16 @@ static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Typ
             if (c->diag->code) {
                 return expression_type(TYPE_INFER);
             }
-            if (field->key && (!entry.constant || entry.value.kind != VALUE_ENUM)) {
-                error(c, field->span, "BL2001", "dictionary literal key must name an enum member");
+            if (entry.type != TYPE_ANY && !type_is_primitive_dictionary_key(entry.type) &&
+                type_base(entry.type) != TYPE_ENUM && !native_enum(entry.type)) {
+                error(c, field->span, "BL2001", "dictionary keys must be strings, numbers, booleans, enums or nil, got %s",
+                      types_name(&c->program->types, entry.type));
                 return expression_type(TYPE_INFER);
             }
             if (!require_type(c, field->span, key, entry)) {
                 return expression_type(TYPE_INFER);
             }
-            keys[slot] = entry.value;
+            keys[slot] = entry.constant ? entry.value : (Value){.kind = VALUE_VOID};
         }
         for (uint32_t i = 0; i < slot; ++i) {
             if (keys ? value_equal(keys[i], keys[slot]) : text_equal(site.fields[i].name, field->name)) {

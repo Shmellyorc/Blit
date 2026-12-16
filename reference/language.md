@@ -265,10 +265,30 @@ free(scores)
 free(player)
 ```
 
-Dictionary literals accept bare identifiers as string keys and qualified
-enum members as enum keys. Separate entries with commas or whitespace.
-Both typed and untyped literals accept enum keys. Use a typed dictionary
-to constrain its key and value types.
+Dictionary literals and bracket notation accept strings, numbers, booleans,
+enum values and `nil` as keys. The expression before `:=` supplies the key.
+A bare identifier such as `health` keeps its meaning as the literal string
+`"health"`. A quoted string can contain spaces or other characters. A
+parenthesized variable such as `(health)` uses the variable's value. Other
+expressions, including qualified enum members, evaluate normally.
+
+Use a typed dictionary to constrain its keys and values. Separate entries
+with commas or whitespace. Use a comma before a key on the same line when it
+could continue the previous value. Use a comma before a multiline key
+expression if the expression could also continue the previous value.
+
+```blit
+values : dict[number, string] = {
+    0 := "Zero"
+    1 := "One"
+    -1 := "Negative"
+    1.5 := "Fractional"
+}
+assert(values[1.0] == "One")
+values[-1] = "Below zero"
+assert(values[-1] == "Below zero")
+free(values)
+```
 
 ```blit
 ore_type := enum { Dirt = 43 Copper = 2 Gold = -8 }
@@ -283,15 +303,17 @@ assert(region == rect(12, 0, 12, 12))
 free(ore_textures)
 ```
 
-Dot access looks up a string key. Brackets evaluate the key expression,
-so use them to read enum keys and to assign keys computed at runtime.
-Keys can be strings, numbers, enum values, booleans or nil. Reading a
-missing key returns nil. Assignment adds a missing key, and removal
-returns the detached entry or nil.
+Dot access looks up a string key. Brackets evaluate the key expression when
+reading or assigning an entry. Reading a missing key returns `nil`. Assignment
+adds a missing key, and removal returns the detached entry or `nil`. See
+[imported enum keys](#import-an-enum-type) for a dictionary whose enum type
+comes from another module.
 
-Literal keys must be unique. Two members of the same enum with the same
-numeric value count as one key. Members of different enums are distinct
-keys, even if their names and numbers coincide.
+Literal keys must be unique. For example, `1` and `1.0` are the same key,
+as are `health` and `"health"`. Two members of the same enum with the same
+numeric value count as one key. Members of different enums are distinct keys,
+even if their names and numbers coincide. When a key is computed at runtime,
+an unsupported key or a duplicate raises a runtime error.
 
 Ordinary literal fields retain their declared or inferred value types. A field added later to an ordinary dictionary accepts values of any type. A field explicitly declared as `any` can change type. Dictionary entries use the same allocation ownership rules as array elements. Dictionary loops use insertion order. Two bindings receive the key and value.
 

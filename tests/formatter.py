@@ -84,6 +84,11 @@ with tempfile.TemporaryDirectory() as folder:
     formatted_enum_keys = b'map : dict[ores.ore_type, int] = {\n    ores.ore_type.Copper := 10,\n}\n'
     assert format_run("-", data=enum_keys).stdout == formatted_enum_keys
     assert format_run("-", data=formatted_enum_keys).stdout == formatted_enum_keys
+    literal_keys = b'map:dict[number,int]={\n0:=1\n-1:=2\n(0+1.5):=3\n}\na:={"ore type":=1,true:=2,nil:=3}\n'
+    formatted_literal_keys = (b'map : dict[number, int] = {\n    0 := 1\n    -1 := 2\n'
+                              b'    (0 + 1.5) := 3\n}\na := { "ore type" := 1, true := 2, nil := 3 }\n')
+    assert format_run("-", data=literal_keys).stdout == formatted_literal_keys
+    assert format_run("-", data=formatted_literal_keys).stdout == formatted_literal_keys
     factory = b"fn model .create(x:number)->model\nreturn model{x=x}\nend\n"
     assert format_run("-", data=factory).stdout == b"fn model.create(x : number) -> model\n    return model { x = x }\nend\n"
     assert b"needs formatting" in format_run("--check", original, status=1).stderr
