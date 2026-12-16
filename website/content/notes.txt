@@ -257,11 +257,14 @@ ui.popup_open Return whether a Popup, PopupMenu, Dialog, UIWindow, FileDialog or
 ui.tooltip Create a passive floating surface containing retained UI nodes. Attach it with ui.set_tooltip.
 ui.set_tooltip Transfer a Tooltip to a retained node for delayed mouse hover. Pass nil to remove the current Tooltip.
 ui.drag_source Register synchronous payload and preview callbacks on a retained node. The drag owns returned managed payloads and custom previews.
-ui.drop_target Register synchronous acceptance and drop callbacks on a retained node. Callback positions use logical UI coordinates.
+ui.drop_target Register synchronous acceptance and drop callbacks. Five-argument callbacks also receive a collection item ID and placement. A TreeView can expand an accepted branch after an optional hover delay.
 ui.start_drag Start a programmatic drag from a source or a stable collection item ID.
 ui.drop_at Attempt to drop the current payload at a registered destination and end the drag.
 ui.cancel_drag Cancel the current drag and release its payload and preview.
 ui.dragging Check whether a drag payload is active.
+ui.collection_drop_target Find a stable item ID and placement at a point on a laid-out collection. Free the returned record after use.
+ui.can_move_item Check placement, identity conflicts, and tree cycles for a move within or between collections.
+ui.move_item Reorder or transfer an item or a tree branch while preserving stable IDs.
 ui_node.drag_started Signal emitted when a source supplies a drag payload.
 ui_node.drag_entered Signal emitted when a drop target comes under consideration.
 ui_node.drag_exited Signal emitted when a target loses the drag.

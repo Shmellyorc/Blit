@@ -111,6 +111,7 @@ typedef struct {
     UiItem *items;
     UiItemIndex *by_id;
     UiItemSlot *slots;
+    UiItemSlot *preview_caption;
     UiTree *tree;
     size_t count;
     size_t slot_count;
@@ -355,12 +356,16 @@ size_t ui_collection_visible_count(const UiCollection *collection);
 size_t ui_collection_index(const UiCollection *collection, size_t row);
 size_t ui_collection_row(const UiCollection *collection, size_t index);
 Rect ui_collection_rect(const UiNode *node, size_t row);
+size_t ui_collection_item_index(const UiNode *node, int64_t id);
+Rect ui_collection_drop_marker(const UiNode *node, UiDropLocation location);
+double ui_collection_scroll_limit(const UiNode *node, Rect content);
 Rect ui_collection_item_area(const UiNode *view, size_t position);
 Rect ui_tree_marker(Rect row, unsigned depth);
 bool ui_tree_hit_marker(const UiNode *node, size_t index, Vec2 point);
 void ui_collection_range(const UiNode *node, Rect clip, size_t *first, size_t *end);
 size_t ui_collection_at(const UiNode *node, Vec2 point);
 const char *ui_collection_label(UiNode *node, size_t index, const TextLayout **label);
+const char *ui_collection_preview_label(UiNode *node, size_t index, const TextLayout **label);
 void ui_collection_reveal(UiNode *node, size_t index);
 
 typedef struct {

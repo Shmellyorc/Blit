@@ -1,0 +1,108 @@
+import draw
+import input
+import system
+import ui
+import window
+
+assets := ui.listview(name = "Assets")
+grid := ui.gridview(name = "Favorites")
+folders := ui.treeview(name = "Folders")
+status := ui.label("Drag assets between the lists. Hover over a folder to open it.")
+root := ui.vbox([
+    ui.hbox([
+        ui.vbox([ui.label("Assets"), assets], spacing = 8),
+        ui.vbox([ui.label("Favorites"), grid], spacing = 8),
+        ui.vbox([ui.label("Folders"), folders], spacing = 8)
+    ], spacing = 16),
+    status
+], padding = 20, spacing = 16)
+smoke := false
+frames := 0
+moves := 0
+last_placement := ""
+
+fn source_data(source : ui_node, item : any) -> any
+    if item == nil then return nil end
+    return {source := source, id := item}
+end
+
+fn preview(source : ui_node, payload : any) -> ui_node
+    ghost := ui.panel(ui.label("Asset {payload.id}"), size = vec2(132, 34))
+    ui.style(ghost, padding = vec2(10, 6))
+    ui.paint(ghost, background = #395865)
+    return ghost
+end
+
+fn accept_asset(target : ui_node, payload : any, pointer : vec2, item : any, placement : string) -> bool
+    return ui.can_move_item(payload.source, payload.id, target, item, placement)
+end
+
+fn move_asset(target : ui_node, payload : any, pointer : vec2, item : any, placement : string)
+    ui.move_item(payload.source, payload.id, target, item, placement)
+    ui.set_text(status, "Moved asset {payload.id} to {ui.name(target)}")
+    last_placement = placement
+    moves += 1
+end
+
+export fn enter()
+    args := system.arguments()
+    smoke = find(args, "--smoke") != nil
+    free(args)
+    window.create(880, 478, "Asset Collections", hidden = smoke)
+    ui.style(assets, size = vec2(210, 362), spacing = 3)
+    ui.style(grid, size = vec2(278, 362), spacing = 5)
+    ui.style(folders, size = vec2(294, 362), spacing = 3)
+    records := []
+    for index in 1200 then
+        add(records, {id := index + 1, text := "Asset {index + 1}"})
+    end
+    ui.set_items(assets, records, item_size = vec2(190, 24), multiple = true)
+    free(records)
+    ui.set_items(grid, [{id := 1301, text := "Overview"}, {id := 1302, text := "Material"}], item_size = vec2(128, 44))
+    ui.set_items(folders, [{id := 1401, text := "Scenes"}, {id := 1402, text := "Interior", parent := 1401},
+                         {id := 1403, text := "Reference"}], item_size = vec2(240, 24), multiple = true)
+    theme := ui.theme_create()
+    ui.theme_skin_part(theme, ui.control.ALL, ui.part.DROP_INDICATOR, #54b990, state = ui.state.DRAG_ACCEPTED)
+    ui.theme_skin_part(theme, ui.control.ALL, ui.part.DROP_INDICATOR, #ca6675, state = ui.state.DRAG_REJECTED)
+    ui.set_theme(root, theme)
+    free(theme)
+    ui.drag_source(assets, source_data, preview = preview)
+    ui.drag_source(grid, source_data, preview = preview)
+    ui.drag_source(folders, source_data, preview = preview)
+    ui.drop_target(assets, accept_asset, move_asset)
+    ui.drop_target(grid, accept_asset, move_asset)
+    ui.drop_target(folders, accept_asset, move_asset, expand_delay = 0.6)
+end
+
+export fn update(delta : float)
+    consumed := ui.update(root)
+    if not consumed and input.key_pressed("Escape") then window.close() end
+    if smoke then
+        frames += 1
+        if frames == 1 then
+            box := ui.bounds(grid)
+            assert(ui.start_drag(assets, item = 12))
+            assert(ui.drop_at(grid, position = vec2(box.x + 100, box.y + 12)) and last_placement == "after")
+        else if frames == 2 then
+            box := ui.bounds(folders)
+            assert(ui.start_drag(grid, item = 12))
+            assert(ui.drop_at(folders, position = vec2(box.x + 60, box.y + 12)) and last_placement == "inside")
+            ui.set_item_expanded(folders, 1401, true)
+        else if frames == 3 then
+            box := ui.bounds(assets)
+            assert(ui.start_drag(folders, item = 12))
+            assert(ui.drop_at(assets, position = vec2(box.x + 60, box.y + 6)) and moves == 3)
+            print("asset collection drag verified")
+            window.close()
+        end
+    end
+end
+
+export fn draw()
+    draw.clear(#162332)
+    ui.draw(root)
+end
+
+export fn exit()
+    free(root)
+end

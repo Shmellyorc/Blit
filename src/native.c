@@ -1448,6 +1448,7 @@ static const ParameterInfo ui_drag_source_parameters[] = {
 };
 static const ParameterInfo ui_drop_target_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("can_drop", TYPE_ANY), GAME_PARAMETER("on_drop", TYPE_ANY),
+    GAME_PARAMETER("expand_delay", TYPE_FLOAT),
 };
 static const ParameterInfo ui_start_drag_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("item", TYPE_ANY),
@@ -1465,6 +1466,10 @@ static const ParameterInfo ui_tree_drop_target_parameters[] = {
 static const ParameterInfo ui_move_tree_item_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("id", TYPE_INT), GAME_PARAMETER("target", TYPE_INT),
     GAME_PARAMETER("position", TYPE_STRING),
+};
+static const ParameterInfo ui_move_item_parameters[] = {
+    GAME_PARAMETER("source", TYPE_UI_NODE), GAME_PARAMETER("id", TYPE_INT), GAME_PARAMETER("destination", TYPE_UI_NODE),
+    GAME_PARAMETER("target", TYPE_ANY), GAME_PARAMETER("position", TYPE_STRING),
 };
 static const ParameterInfo ui_grid_view_parameters[] = {GAME_PARAMETER("name", TYPE_STRING)};
 static const ParameterInfo ui_color_picker_parameters[] = {
@@ -2478,11 +2483,14 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_TOOLTIP] = {TEXT("tooltip"), ui_popupmenu_parameters, 0, 3, TYPE_UI_NODE},
     [NATIVE_UI_SET_TOOLTIP] = {TEXT("set_tooltip"), ui_set_tooltip_parameters, 1, 3, TYPE_VOID},
     [NATIVE_UI_DRAG_SOURCE] = {TEXT("drag_source"), ui_drag_source_parameters, 1, 4, TYPE_VOID},
-    [NATIVE_UI_DROP_TARGET] = {TEXT("drop_target"), ui_drop_target_parameters, 1, 3, TYPE_VOID},
+    [NATIVE_UI_DROP_TARGET] = {TEXT("drop_target"), ui_drop_target_parameters, 1, 4, TYPE_VOID},
     [NATIVE_UI_START_DRAG] = {TEXT("start_drag"), ui_start_drag_parameters, 1, 2, TYPE_BOOL},
     [NATIVE_UI_DROP_AT] = {TEXT("drop_at"), ui_drop_at_parameters, 1, 2, TYPE_BOOL},
     [NATIVE_UI_CANCEL_DRAG] = {TEXT("cancel_drag"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_UI_DRAGGING] = {TEXT("dragging"), NULL, 0, 0, TYPE_BOOL},
+    [NATIVE_UI_COLLECTION_DROP_TARGET] = {TEXT("collection_drop_target"), ui_tree_drop_target_parameters, 2, 2, TYPE_ANY},
+    [NATIVE_UI_CAN_MOVE_ITEM] = {TEXT("can_move_item"), ui_move_item_parameters, 3, 5, TYPE_BOOL},
+    [NATIVE_UI_MOVE_ITEM] = {TEXT("move_item"), ui_move_item_parameters, 3, 5, TYPE_VOID},
     [NATIVE_UI_INVALIDATE_ITEM] = {TEXT("invalidate_item"), ui_item_expanded_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_SET_ITEM_TEMPLATE] = {TEXT("set_item_template"), ui_item_template_parameters, 2, 4, TYPE_VOID},
     [NATIVE_UI_TREE_DROP_TARGET] = {TEXT("tree_drop_target"), ui_tree_drop_target_parameters, 2, 2, TYPE_ANY},
@@ -2770,7 +2778,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_UI_PANEL, NATIVE_UI_SKIN_PART, NATIVE_UI_SET_VARIATION},
         {NATIVE_UI_PANEL, NATIVE_UI_STACKPANEL, NATIVE_UI_SET_SPLIT_POSITION},
         {NATIVE_UI_PANEL, NATIVE_UI_TABPANEL, NATIVE_UI_SET_CANVAS},
-        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_DRAGGING},
+        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_MOVE_ITEM},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},

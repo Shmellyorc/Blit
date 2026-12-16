@@ -211,6 +211,49 @@ assert(ui.drop_at(slot) and ui.text(slot) == "Asset")
 free(root)
 ```
 
+### Transfer a collection item by ID
+
+Five-argument drop callbacks receive a stable item ID and a placement derived
+from the visible rows. Pass those values to `ui.can_move_item` and
+`ui.move_item`. This example moves item 10 before item 20 through the same
+callbacks that handle a pointer drop.
+
+```blit
+import ui
+
+source := ui.listview()
+target := ui.listview()
+ui.set_items(source, [{id := 10, text := "Beacon"}], item_size = vec2(90, 24))
+ui.set_items(target, [{id := 20, text := "Radio"}], item_size = vec2(90, 24))
+root := ui.hbox([source, target], spacing = 12)
+ui.style(source, size = vec2(100, 80))
+ui.style(target, size = vec2(100, 80))
+
+fn get_item(origin : ui_node, item : any) -> any
+    return {origin := origin, id := item}
+end
+
+fn accept_item(destination : ui_node, payload : any, point : vec2, item : any, placement : string) -> bool
+    return ui.can_move_item(payload.origin, payload.id, destination, item, placement)
+end
+
+fn move_item(destination : ui_node, payload : any, point : vec2, item : any, placement : string)
+    ui.move_item(payload.origin, payload.id, destination, item, placement)
+end
+
+ui.drag_source(source, get_item)
+ui.drop_target(target, accept_item, move_item)
+ui.layout(root, size = vec2(220, 80))
+box := ui.bounds(target)
+assert(ui.start_drag(source, item = 10))
+assert(ui.drop_at(target, vec2(box.x + 12, box.y + 5)))
+ui.layout(root, size = vec2(220, 80))
+location := ui.collection_drop_target(target, vec2(box.x + 12, box.y + 5))
+assert(location.id == 10 and location.position == "before")
+free(location)
+free(root)
+```
+
 ### Open a nested menu
 
 Commands are ordinary nodes. Connect the command's `.pressed` signal while

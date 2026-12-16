@@ -154,7 +154,9 @@ typedef struct {
     Value can_drop;
     Value on_drop;
     Value preview;
+    uint64_t expand_delay;
     bool hide_preview;
+    bool expand_on_hover;
 } UiDragCallbacks;
 
 typedef struct {
@@ -289,6 +291,16 @@ Rect ui_child_viewport(const UiNode *node, Rect clip);
 const char *ui_item_expanded(const UiNode *node, int64_t id, bool *expanded);
 const char *ui_set_item_expanded(UiNode *node, int64_t id, bool expanded, bool *changed);
 const char *ui_move_tree_item(UiNode *node, int64_t id, int64_t target, UiTreePlacement placement);
+typedef struct {
+    int64_t id;
+    UiTreePlacement placement;
+    bool has_item;
+} UiDropLocation;
+
+bool ui_collection_drop_target(const UiNode *node, Vec2 point, UiDropLocation *location);
+bool ui_collection_can_move(const UiNode *source, int64_t id, const UiNode *destination, UiDropLocation location);
+const char *ui_collection_move(UiNode *source, int64_t id, UiNode *destination, UiDropLocation location);
+bool ui_collection_can_expand(const UiNode *node, int64_t id);
 bool ui_tree_drop_target(const UiNode *node, Vec2 point, int64_t *id, UiTreePlacement *placement);
 size_t ui_item_count(const UiNode *node);
 size_t ui_next_item(const UiNode *node, size_t index);

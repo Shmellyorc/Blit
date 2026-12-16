@@ -1931,10 +1931,13 @@ underlying UI. Use `ui.control.TOOLTIP` and `ui.part.POPUP` to skin the surface.
 | Function | Behavior |
 | --- | --- |
 | `ui.drag_source(node, get_data = nil, preview = nil, show_preview = true)` | Register a source. `get_data(source, item)` returns a payload or nil to decline. `item` is the stable row ID for a virtualized collection and nil for an ordinary node. Passing nil removes the registration. |
-| `ui.drop_target(node, can_drop = nil, on_drop = nil)` | Register a destination. `can_drop(target, payload, position)` returns bool. With nil, the target accepts any payload. `on_drop(target, payload, position)` performs the operation and returns void. Pass nil for both callbacks to remove the destination. |
+| `ui.drop_target(node, can_drop = nil, on_drop = nil, expand_delay)` | Register a destination. `can_drop(target, payload, position)` returns bool. With nil, the target accepts any payload. `on_drop(target, payload, position)` performs the operation and returns void. Both callbacks can take optional fourth and fifth arguments for the target item and placement. Omit `expand_delay` to leave TreeView branches closed on hover. Pass nil for both callbacks to remove the destination. |
 | `ui.start_drag(node, item = nil) -> bool` | Pick up a registered source programmatically. For a collection item, pass its stable ID. Keyboard and controller navigation can then move focus to a drop target. |
-| `ui.drop_at(node, position) -> bool` | Attempt a drop at a logical UI coordinate, or at the center of the node's visible bounds when omitted. The attempt ends the drag and returns whether the drop succeeded. |
+| `ui.drop_at(node, position) -> bool` | Attempt a drop at a logical UI coordinate. With no position, use the visible center of the active collection item or the node. The attempt ends the drag and returns whether the drop succeeded. |
 | `ui.cancel_drag()`, `ui.dragging() -> bool` | Cancel the current drag or check whether a payload is active. |
+| `ui.collection_drop_target(node, position) -> any` | Read an owned `{id, position}` record for a point in the visible part of a laid-out collection. A nil ID with `"after"` appends at the root. A point outside the collection returns nil. Free the record after use. |
+| `ui.can_move_item(source, id, destination, target = nil, position = "after") -> bool` | Check whether the stable item ID can move to the requested placement. A nil target appends at the root. |
+| `ui.move_item(source, id, destination, target = nil, position = "after")` | Reorder or transfer a logical item. Tree branches transfer together between trees, preserving IDs and expansion. Invalid moves, parent cycles, and ID collisions leave both collections intact. |
 
 Drag callbacks are synchronous. A managed payload such as an array or record
 must be owned by `get_data`. Return a new value or an owned copy. The drag
@@ -1942,7 +1945,9 @@ owns it until the operation ends, and the preview and destination callbacks
 receive borrowed references. Copy data you need after the callback returns.
 Ordinary values such as numbers, colors and strings can be returned directly.
 
-The default preview draws the source using the retained renderer. A
+The default preview draws the source using the retained renderer. In a
+virtualized collection it draws the dragged item by ID, using its caption and
+cell skin if its custom row has scrolled out of the pool. A
 `preview(source, payload)` callback can return a new owned UI subtree or nil
 to hide the preview. The drag owns and frees a custom preview. Set
 `show_preview = false` to skip preview construction and drawing. A preview
@@ -1955,10 +1960,21 @@ eligible destinations. `position` is in the same logical coordinate space as
 `ui.bounds`. Use `ui.part.DROP_INDICATOR` with `ui.state.DRAG_ACCEPTED` and
 `ui.state.DRAG_REJECTED` to skin the destination feedback.
 
+For a collection destination, five-argument callbacks receive `item` and
+`placement` after `position`. `placement` is `"before"`, `"after"`, or, in a
+TreeView, `"inside"`. A nil item with `"after"` appends at the root. Ordinary
+nodes supply nil for both arguments. Use those values with `ui.can_move_item`
+and `ui.move_item`. A visible line shows an insertion boundary, and an inside
+drop highlights the tree row. Hold the pointer near a visible collection edge
+to scroll. Set `expand_delay` on a TreeView target to expand an accepted
+collapsed branch after that many unscaled seconds of hovering inside it.
+
 The source emits `.drag_started` and `.drag_ended(success)`. A destination
 emits `.drag_entered` when it comes under consideration and `.drag_exited`
 when it loses the drag, including at completion. Run
 `blit examples/ui_drag_drop.bl` to move a retained card between two docks.
+Run `blit examples/ui_collection_drag.bl` to reorder or transfer assets among
+a virtualized list, grid, and tree.
 
 #### Menus and commands
 

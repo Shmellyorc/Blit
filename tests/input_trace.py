@@ -390,6 +390,119 @@ free(table)
 print("Drag replay verified")
 """
 
+collection_drop_checks = """
+import input
+import time
+import ui
+
+source := ui.listview()
+ui.style(source, size = vec2(88, 76), padding = 0, spacing = 2)
+ui.set_items(source, [{id := 11, text := "Transfer"}, {id := 21, text := "Remain"}], item_size = vec2(88, 18))
+tree := ui.treeview()
+ui.style(tree, size = vec2(92, 76), offset = vec2(110, 0), padding = 0, spacing = 2)
+records := [{id := 100, text := "Collapsed", expanded := false}, {id := 101, text := "Child", parent := 100}]
+for i in 80 then add(records, {id := 200 + i, text := "Item {i}"}) end
+ui.set_items(tree, records, item_size = vec2(92, 18))
+free(records)
+grid := ui.gridview()
+ui.style(grid, size = vec2(80, 76), offset = vec2(214, 0), padding = 0, spacing = 2)
+ui.set_items(grid, [{id := 400, text := "Grid A"}, {id := 401, text := "Grid B"}], item_size = vec2(36, 18))
+root := ui.panel([source, tree, grid])
+picked : any = nil
+insertion : any = nil
+placement := ""
+move_anchor := false
+factories := 0
+binds := 0
+expansions := 0
+
+fn row() -> ui_node
+    factories += 1
+    return ui.label("")
+end
+
+fn bind(node : ui_node, item : int)
+    binds += 1
+    ui.set_text(node, "Row {item}")
+end
+
+fn expanded(id : int)
+    assert(id == 100)
+    expansions += 1
+end
+
+fn get_data(view : ui_node, item : any) -> any
+    picked = item
+    return {source := view, id := item}
+end
+
+fn check_drop(view : ui_node, payload : any, pos : vec2, item : any, position : string) -> bool
+    if move_anchor then
+        ui.move_item(view, item, view)
+        return true
+    end
+    return ui.can_move_item(payload.source, payload.id, view, item, position)
+end
+
+fn drop(view : ui_node, payload : any, pos : vec2, item : any, position : string)
+    insertion = item
+    placement = position
+    ui.move_item(payload.source, payload.id, view, item, position)
+end
+
+ui.set_item_template(tree, row, caption = "", bind = bind)
+tree.expansion_changed.connect(expanded)
+ui.drag_source(source, get_data, show_preview = false)
+ui.drag_source(tree, get_data, show_preview = false)
+ui.drop_target(tree, check_drop, drop, expand_delay = 0.05)
+ui.drop_target(grid, check_drop, drop)
+
+fn frame()
+    input.poll()
+    assert(ui.update(root, size = vec2(300, 80)))
+end
+
+frame()
+assert(not ui.dragging() and not ui.item_expanded(tree, 100))
+await time.wait(0.016, unscaled = true)
+frame()
+assert(ui.dragging() and picked == 11 and not ui.item_expanded(tree, 100))
+pool := factories
+initial_bindings := binds
+for i in 4 then
+    await time.wait(0.016, unscaled = true)
+    frame()
+end
+assert(ui.item_expanded(tree, 100) and expansions == 1)
+for i in 12 then
+    await time.wait(0.016, unscaled = true)
+    frame()
+end
+assert(ui.scroll_offset(tree).y > 48 and factories == pool and binds > initial_bindings)
+slot := ui.collection_drop_target(tree, vec2(130, 73))
+assert(slot != nil and slot.id >= 200)
+frame()
+assert(not ui.dragging() and insertion == slot.id and placement == slot.position)
+assert(not ui.start_drag(source, item = 11))
+free(slot)
+assert(ui.start_drag(tree, item = 11))
+assert(ui.drop_at(grid, vec2(245, 6)) and insertion == 400 and placement == "after")
+ui.layout(root, size = vec2(300, 80))
+slot = ui.collection_drop_target(grid, vec2(253, 6))
+assert(slot.id == 11)
+free(slot)
+ui.drag_source(grid, get_data, show_preview = false)
+move_anchor = true
+assert(ui.start_drag(grid, item = 11) and not ui.drop_at(grid, vec2(215, 4)))
+assert(insertion == 400 and placement == "after")
+ui.layout(root, size = vec2(300, 80))
+slot = ui.collection_drop_target(grid, vec2(215, 4))
+assert(slot.id == 11)
+free(slot)
+free(root)
+print("Collection drop replay verified")
+"""
+
 
 def run(*args, expected=0):
     result = subprocess.run(args, cwd=project, env=env, capture_output=True, text=True, timeout=15)
@@ -515,6 +628,16 @@ print("Tooltip scene verified")
     entry.write_text(drag_checks, encoding="utf-8")
     result = run(blit, "--virtual-time", "--debug-memory", "--replay-input", drag_trace, entry)
     assert result.stdout == "Drag replay verified\n" and not result.stderr, result
+
+    collection_drop_trace = project / "collection-drop.inp"
+    start_item = events(b"\x03\x01", position=(10, 8))
+    over_branch = events(position=(130, 9))
+    at_edge = events(position=(130, 73))
+    drop_item = events(b"\x04\x01", position=(130, 73))
+    collection_drop_trace.write_bytes(magic + start_item + over_branch * 5 + at_edge * 12 + drop_item)
+    entry.write_text(collection_drop_checks, encoding="utf-8")
+    result = run(blit, "--virtual-time", "--debug-memory", "--replay-input", collection_drop_trace, entry)
+    assert result.stdout == "Collection drop replay verified\n" and not result.stderr, result
 
     bad = project / "invalid.inp"
     entry.write_text(recorded_check, encoding="utf-8")

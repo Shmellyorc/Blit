@@ -604,7 +604,8 @@ if(BUILD_TESTING)
             set_tests_properties(cli.${case} PROPERTIES LABELS gpu)
         endforeach()
         foreach(case IN ITEMS physics_frames physics_debug physics_sandbox animation_draw tilemap_draw tile_import_draw tile_background_draw
-                              particles_draw platformer isometric mine particle_stress ui_draw ui_showcase ui_windows ui_file_dialog ui_drag_drop runtime_overlay scene_frames
+                              particles_draw platformer isometric mine particle_stress ui_draw ui_showcase ui_windows ui_file_dialog ui_drag_drop
+                              ui_collection_drag runtime_overlay scene_frames
                               scene_transitions scene_showcase)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
@@ -650,7 +651,7 @@ if(BUILD_TESTING)
             window_headless window_bad_mode lifecycle_headless lifecycle_exit lifecycle_failure lifecycle_invalid switch defaults factories value_display
             image image_stale image_bad_data camera camera_bad_size font font_bad_sheet palette physics physics_queries
             physics_joints physics_contacts physics_one_way physics_character input_headless input_bindings animation temporary_collections tween tilemap tile_import tile_entities tile_factories tile_collision tile_navigation tile_world tile_rooms tilemap_edit pathfinding particles
-            ui_layout ui_themes ui_signals ninepatch resource_info runtime_stats scene_layers scene_mutation scene_tasks
+            ui_layout ui_themes ui_signals ui_collection_moves ninepatch resource_info runtime_stats scene_layers scene_mutation scene_tasks
             net_roundtrip rpc_roundtrip socket_transport
             test_registration
             convert iteration imports root check empty syntax type

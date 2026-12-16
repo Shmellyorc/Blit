@@ -9361,6 +9361,17 @@ static const char *const tree_placements[] = {
     [UI_TREE_BEFORE] = "before", [UI_TREE_AFTER] = "after", [UI_TREE_INSIDE] = "inside",
 };
 
+static bool parse_item_placement(Text text, UiTreePlacement *placement)
+{
+    for (size_t i = 0; i < sizeof tree_placements / sizeof *tree_placements; ++i) {
+        if (text_equal(text, text_from_cstr(tree_placements[i]))) {
+            *placement = (UiTreePlacement)i;
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     Span span = active_span(frame);
@@ -9418,25 +9429,43 @@ static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, cons
         *result = value_bool(expanded);
         return true;
     }
-    if (operation == NATIVE_UI_TREE_DROP_TARGET) {
-        int64_t id;
-        UiTreePlacement placement;
-        if (!ui_tree_drop_target(node, args[1].value.as.vec2, &id, &placement)) {
+    if (operation == NATIVE_UI_TREE_DROP_TARGET || operation == NATIVE_UI_COLLECTION_DROP_TARGET) {
+        UiDropLocation location = {.has_item = true};
+        Vec2 point = args[1].value.as.vec2;
+        bool found = operation == NATIVE_UI_TREE_DROP_TARGET ? ui_tree_drop_target(node, point, &location.id, &location.placement) :
+                                                              ui_collection_drop_target(node, point, &location);
+        if (!found) {
             *result = (Value){.kind = VALUE_NIL};
             return true;
         }
         const char *fields[] = {"id", "position"};
-        Value values[] = {value_integer(id), value_string(text_from_cstr(tree_placements[placement]))};
+        Value values[] = {location.has_item ? value_integer(location.id) : (Value){.kind = VALUE_NIL},
+                          value_string(text_from_cstr(tree_placements[location.placement]))};
         return named_values(vm, frame, fields, values, 2, result);
     }
     if (operation == NATIVE_UI_MOVE_TREE_ITEM) {
-        Text position = value_string_text(args[3].value);
-        for (size_t i = 0; i < sizeof tree_placements / sizeof *tree_placements; ++i) {
-            if (text_equal(position, text_from_cstr(tree_placements[i])))
-                return ui_failure(vm, frame, operation,
-                                  ui_move_tree_item(node, args[1].value.as.integer, args[2].value.as.integer, (UiTreePlacement)i));
+        UiTreePlacement placement;
+        if (!parse_item_placement(value_string_text(args[3].value), &placement))
+            return ui_failure(vm, frame, operation, "tree move position must be before, after or inside");
+        return ui_failure(vm, frame, operation,
+                          ui_move_tree_item(node, args[1].value.as.integer, args[2].value.as.integer, placement));
+    }
+    if (operation == NATIVE_UI_CAN_MOVE_ITEM || operation == NATIVE_UI_MOVE_ITEM) {
+        UiNode *destination;
+        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[2].value, &destination))) return false;
+        UiDropLocation location = {.placement = UI_TREE_AFTER, .has_item = args[3].bound && args[3].value.kind != VALUE_NIL};
+        if (location.has_item && !value_as_integer(args[3].value, &location.id))
+            return ui_failure(vm, frame, operation, "target must be a collection item ID or nil");
+        if (args[4].bound && !parse_item_placement(value_string_text(args[4].value), &location.placement))
+            return ui_failure(vm, frame, operation, "move position must be before, after or inside");
+        int64_t id = args[1].value.as.integer;
+        if (operation == NATIVE_UI_CAN_MOVE_ITEM) {
+            *result = value_bool(ui_collection_can_move(node, id, destination, location));
+            return true;
         }
-        return ui_failure(vm, frame, operation, "tree move position must be before, after or inside");
+        if (heap_mutation_blocked(&vm->heap, args[0].value) || heap_mutation_blocked(&vm->heap, args[2].value))
+            return ui_failure(vm, frame, operation, "cannot move an item in a collection callback");
+        return ui_failure(vm, frame, operation, ui_collection_move(node, id, destination, location));
     }
     if (operation == NATIVE_UI_SELECT_ITEM || operation == NATIVE_UI_SET_ITEM || operation == NATIVE_UI_SET_ITEM_EXPANDED) {
         UiNotices notices = {0};
@@ -9538,7 +9567,8 @@ static bool call_ui_drag(Vm *vm, const Frame *frame, NativeId operation, Value c
     vm->ui_drag_callback = true;
     value_retain(callback);
     Span span = active_span(frame);
-    CallArgument positions[] = {{.span = span}, {.span = span}, {.span = span}};
+    CallArgument positions[5];
+    for (uint32_t i = 0; i < count; ++i) positions[i] = (CallArgument){.span = span};
     CallSite site = {.arguments = positions, .count = count};
     bool ok = invoke(vm, *frame, callback, site, NO_INDEX, arguments, false) && execute_guarded(vm, 0, 0, false);
     ok = ok && !vm->exit_requested;
@@ -9642,6 +9672,33 @@ static bool begin_ui_drag(Vm *vm, const Frame *frame, NativeId operation, UiNoti
     return ui_failure(vm, frame, operation, ui_drag_notice(source, UI_EVENT_DRAG_STARTED, false, notices));
 }
 
+static bool ui_drag_target_location(Vm *vm, UiNode *target, UiDropLocation *location, bool *has_location)
+{
+    *has_location = ui_has_items(target);
+    Vec2 position = vm->ui.drag.position;
+    return ui_drag_registered(target, false) && ui_drag_allowed(&vm->ui, target, resolve_ui_node, &vm->heap) &&
+           ui_drag_drop_point(target, &position, true) &&
+           (!*has_location || ui_collection_drop_target(target, position, location));
+}
+
+static bool same_drop_location(bool first_present, UiDropLocation first, bool second_present, UiDropLocation second)
+{
+    return first_present == second_present && (!first_present ||
+           (first.placement == second.placement && first.has_item == second.has_item && (!first.has_item || first.id == second.id)));
+}
+
+static bool call_ui_drop_target(Vm *vm, const Frame *frame, NativeId operation, UiNode *target, Value callback,
+                                bool has_location, UiDropLocation location, Type expected, Value *result)
+{
+    const Function *fn = vm->program->functions.data[value_script_function(callback)];
+    Value nil = {.kind = VALUE_NIL};
+    Value arguments[] = {heap_ui_ref(target), heap_borrow(vm->ui.drag.payload),
+        {.kind = VALUE_VEC2, .as.vec2 = vm->ui.drag.position},
+        has_location && location.has_item ? value_integer(location.id) : nil,
+        has_location ? value_string(text_from_cstr(tree_placements[location.placement])) : nil};
+    return call_ui_drag(vm, frame, operation, callback, arguments, fn->parameter_count, expected, result);
+}
+
 static bool update_ui_drag(Vm *vm, const Frame *frame, NativeId operation, UiNotices *notices, bool *dropped)
 {
     UiDrag *drag = &vm->ui.drag;
@@ -9661,28 +9718,35 @@ static bool update_ui_drag(Vm *vm, const Frame *frame, NativeId operation, UiNot
         drag->candidate = target ? ui_handle(focus) : (ObjectHandle){0};
     }
     UiNode *target = heap_ui_node(&vm->heap, drag->candidate);
-    Vec2 position = drag->position;
-    bool eligible = ui_drag_registered(target, false) && ui_drag_allowed(&vm->ui, target, resolve_ui_node, &vm->heap) &&
-                    ui_drag_drop_point(target, &position, true);
+    UiDropLocation location = {0};
+    bool has_location;
+    bool eligible = ui_drag_target_location(vm, target, &location, &has_location);
     Value accepted = value_bool(false);
     if (eligible) {
         Value can_drop = ui_drag_callbacks(target).can_drop;
-        Value arguments[] = {heap_ui_ref(target), heap_borrow(drag->payload), {.kind = VALUE_VEC2, .as.vec2 = position}};
         if (can_drop.kind == VALUE_NIL) accepted = value_bool(true);
-        else if (!call_ui_drag(vm, frame, operation, can_drop, arguments, 3, TYPE_BOOL, &accepted)) {
+        else if (!call_ui_drop_target(vm, frame, operation, target, can_drop, has_location, location, TYPE_BOOL, &accepted)) {
             release_ui_drag(vm);
             return false;
         }
         target = heap_ui_node(&vm->heap, drag->candidate);
-        eligible = ui_drag_registered(target, false) && ui_drag_allowed(&vm->ui, target, resolve_ui_node, &vm->heap) &&
-                   ui_drag_drop_point(target, &position, true);
+        UiDropLocation refreshed = {0};
+        bool refreshed_present;
+        eligible = ui_drag_target_location(vm, target, &refreshed, &refreshed_present);
+        if (!same_drop_location(has_location, location, refreshed_present, refreshed)) accepted = value_bool(false);
+        location = refreshed;
+        has_location = refreshed_present;
     }
     if (!ui_drag_source_available(&vm->ui, heap_ui_node(&vm->heap, drag->source), resolve_ui_node, &vm->heap)) {
         return finish_ui_drag(vm, frame, operation, false, notices);
     }
     ObjectHandle next = eligible ? drag->candidate : (ObjectHandle){0};
+    has_location &= eligible;
+    bool changed_target = !object_handle_equal(next, drag->target);
+    if (changed_target || !same_drop_location(drag->has_location, drag->location, has_location, location) ||
+        !drag->accepted || !accepted.as.boolean) drag->hover_since = drag->pointer_time;
     const char *failure = NULL;
-    if (!object_handle_equal(next, drag->target)) {
+    if (changed_target) {
         failure = ui_drag_notice(heap_ui_node(&vm->heap, drag->target), UI_EVENT_DRAG_EXITED, false, notices);
         if (!failure && eligible) failure = ui_drag_notice(target, UI_EVENT_DRAG_ENTERED, false, notices);
         drag->target = next;
@@ -9691,11 +9755,26 @@ static bool update_ui_drag(Vm *vm, const Frame *frame, NativeId operation, UiNot
         release_ui_drag(vm);
         return ui_failure(vm, frame, operation, failure);
     }
+    drag->location = location;
+    drag->has_location = has_location;
     drag->accepted = eligible && accepted.as.boolean;
-    if (!drag->release) return true;
+    if (!drag->release) {
+        if (drag->from_pointer && drag->accepted && has_location && location.has_item && location.placement == UI_TREE_INSIDE) {
+            UiDragCallbacks callbacks = ui_drag_callbacks(target);
+            if (callbacks.expand_on_hover && drag->pointer_time - drag->hover_since >= callbacks.expand_delay &&
+                ui_collection_can_expand(target, location.id)) {
+                failure = ui_change_item_expansion(target, location.id, true, notices);
+                if (failure) {
+                    release_ui_drag(vm);
+                    return ui_failure(vm, frame, operation, failure);
+                }
+            }
+        }
+        return true;
+    }
     if (drag->accepted) {
-        Value arguments[] = {heap_ui_ref(target), heap_borrow(drag->payload), {.kind = VALUE_VEC2, .as.vec2 = position}};
-        if (!call_ui_drag(vm, frame, operation, ui_drag_callbacks(target).on_drop, arguments, 3, TYPE_VOID, NULL)) {
+        Value drop = ui_drag_callbacks(target).on_drop;
+        if (!call_ui_drop_target(vm, frame, operation, target, drop, has_location, location, TYPE_VOID, NULL)) {
             release_ui_drag(vm);
             return false;
         }
@@ -9962,9 +10041,9 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
     ObjectHandle focused = vm->ui.focused;
     if (!failure) {
         read_ui_input(vm, &input);
-        if (input.pointer_present && !input.pointer_outside && !input.pointer_touch) {
+        if (input.pointer_present && !input.pointer_outside) {
             if (vm->automatic_frames) input.now = vm->game_clock.frame_now;
-            else if (!scheduler_now(vm, &input.now)) failure = "could not read the UI hover clock";
+            else if (!scheduler_now(vm, &input.now)) failure = "could not read the UI pointer clock";
         }
     }
     UiNotices notices = {0};
@@ -9975,6 +10054,10 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
         vm->ui.processed = true;
         vm->ui.scene = frame->scene ? frame->scene->id : 0;
         failure = ui_update(&vm->ui, node, input, resolve_ui_node, &vm->heap, &notices, &consumed);
+    }
+    if (!failure && vm->ui.drag.scrolled) {
+        vm->ui.drag.scrolled = false;
+        failure = layout_ui(vm, node, args, true);
     }
     if (!failure && (vm->ui.drag.active || vm->ui.drag.begin)) {
         bool dropped;
@@ -10035,14 +10118,21 @@ static bool native_ui_drag(Vm *vm, const Frame *frame, NativeId operation, const
             callbacks.hide_preview = args[3].bound && !args[3].value.as.boolean;
         } else {
             Value drop = args[2].bound ? args[2].value : (Value){.kind = VALUE_NIL};
-            if (first.kind != VALUE_NIL && (!ui_drag_callback_type(vm, first, 3, TYPE_BOOL) || drop.kind == VALUE_NIL)) {
-                return ui_failure(vm, frame, operation, "can_drop requires on_drop and must synchronously take the target, payload and position and return bool");
+            if (first.kind != VALUE_NIL && (drop.kind == VALUE_NIL ||
+                (!ui_drag_callback_type(vm, first, 3, TYPE_BOOL) && !ui_drag_callback_type(vm, first, 5, TYPE_BOOL)))) {
+                return ui_failure(vm, frame, operation, "can_drop requires on_drop and must synchronously take three or five arguments and return bool");
             }
-            if (drop.kind != VALUE_NIL && !ui_drag_callback_type(vm, drop, 3, TYPE_VOID)) {
-                return ui_failure(vm, frame, operation, "on_drop must be synchronous, take the target, payload and position, and return void");
+            if (drop.kind != VALUE_NIL && !ui_drag_callback_type(vm, drop, 3, TYPE_VOID) &&
+                !ui_drag_callback_type(vm, drop, 5, TYPE_VOID)) {
+                return ui_failure(vm, frame, operation, "on_drop must be synchronous, take three or five arguments, and return void");
             }
             callbacks.can_drop = first;
             callbacks.on_drop = drop;
+            callbacks.expand_on_hover = args[3].bound;
+            if (callbacks.expand_on_hover && (ui_kind(node) != UI_TREEVIEW || drop.kind == VALUE_NIL ||
+                !game_clock_duration(args[3].value.as.decimal, &callbacks.expand_delay))) {
+                return ui_failure(vm, frame, operation, "expand_delay requires a TreeView drop target and a finite nonnegative duration");
+            }
         }
         return ui_failure(vm, frame, operation, ui_set_drag_callbacks(node, callbacks));
     }
@@ -12667,6 +12757,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     case NATIVE_UI_DRAG_SOURCE: case NATIVE_UI_DROP_TARGET: case NATIVE_UI_START_DRAG:
     case NATIVE_UI_DROP_AT: case NATIVE_UI_CANCEL_DRAG: case NATIVE_UI_DRAGGING:
         return native_ui_drag(vm, frame, id, args, result);
+    case NATIVE_UI_COLLECTION_DROP_TARGET: case NATIVE_UI_CAN_MOVE_ITEM: case NATIVE_UI_MOVE_ITEM:
+        return native_ui_items(vm, frame, id, args, result);
     case NATIVE_UI_TOGGLESWITCH: case NATIVE_UI_HSLIDER: case NATIVE_UI_VSLIDER:
     case NATIVE_UI_SCROLLBAR: case NATIVE_UI_HSCROLLBAR: case NATIVE_UI_VSCROLLBAR:
     case NATIVE_UI_SEPARATOR: case NATIVE_UI_HSEPARATOR: case NATIVE_UI_VSEPARATOR: case NATIVE_UI_SPINBOX: case NATIVE_UI_MENUBUTTON:

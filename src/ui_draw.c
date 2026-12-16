@@ -14,6 +14,8 @@ typedef struct {
     ObjectHandle pressed;
     const UiInteraction *interaction;
     Vec2 offset;
+    int64_t preview_item;
+    bool preview_collection;
 } UiDraw;
 
 static bool draw_scissor(const UiDraw *draw, Rect *rect)
@@ -376,21 +378,31 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
 static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiTheme *theme, UiTheme overrides,
                                    Rect clip, uint32_t tint, bool enabled)
 {
-    Rect visible = ui_intersection(ui_content_bounds(node), clip);
-    size_t first, end;
-    ui_collection_range(node, visible, &first, &end);
-    if (first == end) return NULL;
     UiCollection *collection = node->node_overrides->collection;
+    bool preview = draw->preview_collection;
+    size_t preview_index = preview ? ui_collection_item_index(node, draw->preview_item) : SIZE_MAX;
+    size_t preview_row = ui_collection_row(collection, preview_index);
+    Rect area = preview ? ui_collection_rect(node, preview_row == SIZE_MAX ? 0 : preview_row) : ui_content_bounds(node);
+    Rect visible = ui_intersection(area, clip);
+    size_t first, end;
+    if (preview) {
+        if (preview_index == SIZE_MAX || !drawable(visible)) return NULL;
+        first = preview_row == SIZE_MAX ? 0 : preview_row;
+        end = first + 1;
+    } else {
+        ui_collection_range(node, visible, &first, &end);
+    }
+    if (first == end) return NULL;
     bool focused = object_handle_equal(draw->focused, node->handle);
     bool hovered = object_handle_equal(draw->hovered, node->handle);
     bool pressed = object_handle_equal(draw->pressed, node->handle);
     Rect prior;
     bool has_clip = draw_scissor(draw, &prior);
     const char *failure = set_draw_scissor(draw, &visible);
-    bool custom = ui_item_factory(node).kind != VALUE_NIL;
+    bool custom = !preview && ui_item_factory(node).kind != VALUE_NIL;
     size_t position = custom ? ui_next_item_row(node, SIZE_MAX) : first;
     for (; position < end && !failure; position = custom ? ui_next_item_row(node, position) : position + 1) {
-        size_t i = ui_collection_index(collection, position);
+        size_t i = preview ? preview_index : ui_collection_index(collection, position);
         Rect row = ui_collection_rect(node, position);
         Rect item_clip = ui_intersection(row, visible);
         if (!drawable(item_clip)) continue;
@@ -414,19 +426,25 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
                 failure = draw_tree_expander(draw, node, marker, state, link->expanded, tint,
                                              color_multiply(tint, theme->colors[UI_TEXT_COLOR]));
         }
-        UiNode *content = ui_item_row_node(node, position);
+        UiNode *content = preview && preview_row == SIZE_MAX ? NULL : ui_item_row_node(node, position);
         if (!failure && content) {
             Rect row_clip = ui_intersection(ui_collection_item_area(node, position), item_clip);
             if (drawable(row_clip)) {
                 failure = set_draw_scissor(draw, &row_clip);
-                if (!failure) failure = draw_node(draw, content, overrides, tint, row_clip, enabled && !item->disabled);
+                if (!failure && preview) {
+                    UiDraw children = *draw;
+                    children.preview_collection = false;
+                    failure = draw_node(&children, content, overrides, tint, row_clip, enabled && !item->disabled);
+                } else if (!failure) {
+                    failure = draw_node(draw, content, overrides, tint, row_clip, enabled && !item->disabled);
+                }
                 const char *restored = set_draw_scissor(draw, &visible);
                 if (!failure) failure = restored;
             }
             continue;
         }
         const TextLayout *label = NULL;
-        if (!failure) failure = ui_collection_label(node, position, &label);
+        if (!failure) failure = preview ? ui_collection_preview_label(node, i, &label) : ui_collection_label(node, position, &label);
         if (!failure && label) {
             double spare = fmax(0, row.width - indent - label->width - 12);
             TextAlign align = collection->typography.align;
@@ -738,8 +756,17 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
         UiPartState drag_state = accepted ? UI_PART_DRAG_ACCEPTED : UI_PART_DRAG_REJECTED;
         const UiPartRule *rule = part_rule(node, UI_PART_DROP_INDICATOR, drag_state, UI_PART_NORMAL);
         Rect bounds = ui_intersection(node->bounds, clip);
-        failure = rule ? paint_part(draw->graphics, bounds, rule, tint) :
-            draw_rect(draw->graphics, bounds, false, 2, color_multiply(tint, accepted ? 0x46c08affu : 0xdb6464ffu));
+        const UiDrag *drag = &draw->interaction->drag;
+        if (drag->has_location && ui_has_items(node)) {
+            Rect marker = ui_collection_drop_marker(node, drag->location);
+            bounds = ui_intersection(marker, ui_intersection(clip, ui_content_bounds(node)));
+        }
+        if (drawable(bounds)) {
+            uint32_t color = color_multiply(tint, accepted ? 0x46c08affu : 0xdb6464ffu);
+            if (rule) failure = paint_part(draw->graphics, bounds, rule, tint);
+            else if (drag->has_location && drag->location.placement != UI_TREE_INSIDE) failure = fill(draw->graphics, bounds, color);
+            else failure = draw_rect(draw->graphics, bounds, false, 2, color);
+        }
     }
     if (!failure && own_visible && enabled && object_handle_equal(node->handle, draw->focused)) {
         const UiPartRule *focus = part_rule(node, UI_PART_FOCUS, UI_PART_FOCUSED, UI_PART_NORMAL);
@@ -843,8 +870,15 @@ static const char *draw_drag_preview(Graphics *graphics, const UiInteraction *in
     bool custom = drag->preview.kind == VALUE_UI_NODE;
     UiNode *preview = custom ? resolve(context, drag->preview.as.object.handle) : source;
     if (!preview) return NULL;
-    Vec2 offset = custom || !drag->from_pointer ?
-        (Vec2){drag->position.x + 12 - preview->bounds.x, drag->position.y + 14 - preview->bounds.y} :
+    bool collection = !custom && drag->has_item && ui_has_items(source);
+    Rect bounds = preview->bounds;
+    if (collection) {
+        size_t index = ui_collection_item_index(source, drag->item);
+        size_t row = ui_collection_row(source->node_overrides->collection, index);
+        bounds = ui_collection_rect(source, row == SIZE_MAX ? 0 : row);
+    }
+    Vec2 offset = custom || collection || !drag->from_pointer ?
+        (Vec2){drag->position.x + 12 - bounds.x, drag->position.y + 14 - bounds.y} :
         (Vec2){drag->position.x - drag->origin.x, drag->position.y - drag->origin.y};
     Camera camera;
     camera_init(&camera);
@@ -855,9 +889,18 @@ static const char *draw_drag_preview(Graphics *graphics, const UiInteraction *in
     clip.y -= offset.y;
     uint32_t tint;
     UiTheme theme = overlay_inheritance(preview->parent, &tint);
-    UiDraw draw = {.graphics = graphics, .offset = offset};
+    UiDraw draw = {.graphics = graphics, .offset = offset, .preview_collection = collection, .preview_item = drag->item};
     if (!failure) failure = set_draw_scissor(&draw, &clip);
-    if (!failure) failure = draw_node(&draw, preview, theme, color_multiply(tint, 0xffffffbfu), clip, true);
+    tint = color_multiply(tint, 0xffffffbfu);
+    if (!failure && collection) {
+        ui_merge_colors(&theme, &source->theme, source->theme.defined);
+        UiTheme resolved = default_theme;
+        ui_merge_colors(&resolved, &source->themed_colors, source->themed_colors.defined);
+        ui_merge_colors(&resolved, &theme, theme.defined);
+        failure = draw_collection(&draw, source, &resolved, theme, clip, color_multiply(tint, source->tint), true);
+    } else if (!failure) {
+        failure = draw_node(&draw, preview, theme, tint, clip, true);
+    }
     const char *restore = graphics_set_camera(graphics, NULL);
     return failure ? failure : restore;
 }

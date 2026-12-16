@@ -80,6 +80,7 @@ static int SDLCALL exercise_ui_controls(void *userdata)
     static const enum VirtualButton buttons[] = {
         PAD_DOWN, PAD_SOUTH, PAD_DOWN, PAD_RIGHT, PAD_UP,
         PAD_RIGHT_SHOULDER, PAD_LEFT_SHOULDER, PAD_RIGHT_SHOULDER, PAD_RIGHT_SHOULDER, PAD_SOUTH,
+        PAD_SOUTH, PAD_DOWN, PAD_SOUTH,
     };
     SDL_Delay(250);
     for (size_t i = 0; i < sizeof buttons / sizeof *buttons; ++i) {

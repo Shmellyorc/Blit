@@ -786,11 +786,14 @@ ui	set_file_dialog_location	function	void	node : ui_node	location : string
 ui	tooltip	function	ui_node	?children : any	?size : vec2	?name : string
 ui	set_tooltip	function	void	node : ui_node	?tooltip : ui_node	?delay : float
 ui	drag_source	function	void	node : ui_node	?get_data : any	?preview : any	?show_preview : bool
-ui	drop_target	function	void	node : ui_node	?can_drop : any	?on_drop : any
+ui	drop_target	function	void	node : ui_node	?can_drop : any	?on_drop : any	?expand_delay : float
 ui	start_drag	function	bool	node : ui_node	?item : any
 ui	drop_at	function	bool	node : ui_node	?position : vec2
 ui	cancel_drag	function	void
 ui	dragging	function	bool
+ui	collection_drop_target	function	any	node : ui_node	position : vec2
+ui	can_move_item	function	bool	source : ui_node	id : int	destination : ui_node	?target : any	?position : string
+ui	move_item	function	void	source : ui_node	id : int	destination : ui_node	?target : any	?position : string
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance

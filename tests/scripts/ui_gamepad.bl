@@ -7,24 +7,45 @@ pads := input.gamepads()
 assert(count(pads) == 2)
 free(pads)
 folders := ui.filedialog(directories = true)
+assets := ui.listview(size = vec2(140, 50))
+destination := ui.listview(size = vec2(140, 62))
 root := ui.vbox([
     ui.button("Begin", name = "begin"),
     ui.checkbox("Automatic", name = "automatic"),
     ui.slider(0, 8, value = 2, increment = 1, name = "level"),
-    folders
+    folders, assets, destination
 ])
 first := ui.find(root, "begin")
 check := ui.find(root, "automatic")
 level := ui.find(root, "level")
 chosen := ""
+landed : any = nil
 fn store_folder(location : string)
     chosen = location
 end
 folders.submitted.connect(store_folder)
+ui.set_items(assets, [{id := 21, text := "Move me"}], item_size = vec2(130, 22))
+ui.set_items(destination, [{id := 31, text := "First"}, {id := 32, text := "Second"}], item_size = vec2(130, 22))
+ui.select_item(destination, 31)
+fn make_drag(view : ui_node, item : any) -> any
+    return item
+end
+fn accept_drag(view : ui_node, payload : int, point : vec2, item : any, placement : string)
+    assert(item == 32 and placement == "after")
+    ui.move_item(assets, payload, view, item, placement)
+    landed = item
+end
+fn start_collection_drag()
+    assert(ui.start_drag(assets, item = 21))
+    ui.focus(destination)
+end
+ui.drag_source(assets, make_drag, show_preview = false)
+ui.drop_target(destination, on_drop = accept_drag)
+first.pressed.connect(start_collection_drag)
 ui.focus(first)
 fn verify_gamepad()
     phase := 0
-    for phase < 6 then
+    for phase < 8 then
         assert(time.unscaled_elapsed() < 4, "gamepad UI stopped at phase {phase}")
         input.poll()
         ui.update(root, size = vec2(660, 460))
@@ -43,7 +64,14 @@ fn verify_gamepad()
             phase = 5
         else if phase == 5 and not ui.popup_open(folders) then
             assert(chosen == path.resolve(".") and ui.focused() == check)
+            ui.focus(first)
             phase = 6
+        else if phase == 6 and ui.dragging() then
+            assert(ui.focused() == destination)
+            phase = 7
+        else if phase == 7 and landed != nil then
+            assert(landed == 32 and not ui.dragging())
+            phase = 8
         end
         await time.wait(0.01, unscaled = true)
     end

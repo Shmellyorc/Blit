@@ -748,18 +748,51 @@ bool ui_drag_source_available(const UiInteraction *interaction, const UiNode *no
            (!interaction->drag.has_item || ui_item_enabled(node, interaction->drag.item));
 }
 
-bool ui_drag_drop_point(const UiNode *node, Vec2 *position, bool supplied)
+static Rect drag_viewport(const UiNode *node, Rect bounds)
 {
-    Rect bounds = node->bounds;
     if (!ui_overlay_kind(node->kind)) {
         for (const UiNode *parent = node->parent; parent; parent = parent->parent) {
             bounds = ui_child_viewport(parent, bounds);
             if (ui_overlay_kind(parent->kind)) break;
         }
     }
+    return bounds;
+}
+
+bool ui_drag_drop_point(const UiNode *node, Vec2 *position, bool supplied)
+{
+    Rect bounds = drag_viewport(node, node->bounds);
+    if (!supplied && ui_has_items(node)) {
+        const UiCollection *collection = node->node_overrides->collection;
+        bounds = ui_child_viewport(node, bounds);
+        size_t row = ui_collection_row(collection, collection->active);
+        if (row != SIZE_MAX) {
+            bounds = ui_intersection(bounds, ui_collection_rect(node, row));
+        }
+    }
     if (!(bounds.width > 0 && bounds.height > 0)) return false;
     if (!supplied) *position = (Vec2){bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5};
     return ui_contains_point(bounds, *position);
+}
+
+static const char *scroll_drag_target(UiDrag *drag, UiNode *target, const UiInputFrame *input)
+{
+    uint64_t previous = drag->pointer_time;
+    drag->pointer_time = input->now;
+    drag->scrolled = false;
+    if (!ui_has_items(target) || !input->pointer_down || input->pointer_released || !previous || input->now <= previous) return NULL;
+    Rect content = ui_content_bounds(target);
+    Rect visible = drag_viewport(target, ui_intersection(content, input->viewport));
+    if (!ui_contains_point(visible, input->pointer)) return NULL;
+    double edge = fmin(26, visible.height * 0.25);
+    if (!(edge > 0)) return NULL;
+    double y = input->pointer.y - visible.y;
+    double speed = fmax(0, (y - visible.height + edge) / edge) - fmax(0, (edge - y) / edge);
+    double elapsed = fmin(0.05, (double)(input->now - previous) * 1e-9);
+    double scroll = fmax(0, fmin(ui_collection_scroll_limit(target, content), target->scroll.y + speed * 550 * elapsed));
+    if (scroll == target->scroll.y) return NULL;
+    drag->scrolled = true;
+    return ui_set_scroll(target, (Vec2){0, scroll});
 }
 
 const char *ui_drag_notice(UiNode *node, UiEvent event, bool success, UiNotices *notices)
@@ -1662,9 +1695,10 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
         drag->release = input.pointer_released;
         drag->cancel = !input.pointer_down && !input.pointer_released;
         *consumed = true;
-        return NULL;
+        return scroll_drag_target(drag, hit.drag, &input);
     }
     if (drag->active && input.activate) {
+        focused = resolve(context, interaction->focused);
         bool target = ui_drag_registered(focused, false) && ui_drag_drop_point(focused, &drag->position, false);
         drag->candidate = target ? focused->handle : (ObjectHandle){0};
         drag->release = true;

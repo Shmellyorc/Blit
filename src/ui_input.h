@@ -42,7 +42,10 @@ typedef struct {
     Value preview;
     Vec2 origin;
     Vec2 position;
+    UiDropLocation location;
     int64_t item;
+    uint64_t pointer_time;
+    uint64_t hover_since;
     bool armed;
     bool active;
     bool begin;
@@ -52,6 +55,8 @@ typedef struct {
     bool has_item;
     bool accepted;
     bool hide_preview;
+    bool has_location;
+    bool scrolled;
 } UiDrag;
 
 typedef struct {
