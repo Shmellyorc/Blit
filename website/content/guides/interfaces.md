@@ -306,3 +306,23 @@ assert(ui.value(tabs) == 1)
 assert(ui.layout(tabs).height == initial.height + 24)
 free(tabs)
 ```
+
+### Group toggle buttons
+
+Give sibling controls the same group name to let them share one selection.
+The group can mix buttons and toggle switches.
+
+```blit
+import ui
+
+day := ui.button("Day")
+night := ui.toggleswitch("Night")
+root := ui.hbox([day, night], spacing = 8)
+ui.toggle(day, group = "appearance")
+ui.toggle(night, group = "appearance")
+ui.set_value(day, true)
+ui.set_value(night, true)
+assert(ui.value(night) == true)
+assert(ui.value(day) == false)
+free(root)
+```

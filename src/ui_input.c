@@ -228,7 +228,8 @@ static const char *notice(UiNode *node, UiEvent kind, Value value, UiNotices *no
             memcpy(notices->overflow, notices->local, sizeof notices->local);
         }
     }
-    if ((kind == UI_EVENT_CHANGED || kind == UI_EVENT_SUBMITTED) && ui_editable(node)) {
+    if (ui_editable(node) && (kind == UI_EVENT_SUBMITTED ||
+        (kind == UI_EVENT_CHANGED && node->kind != UI_SPINBOX))) {
         const char *failure = text_notice(node, &value);
         if (failure) {
             return failure;
@@ -243,9 +244,9 @@ const char *ui_emit_value(UiNode *node, UiEvent event, UiNotices *notices)
 {
     Value argument = {0};
     if (event == UI_EVENT_CHANGED) {
-        if (node->kind == UI_CHECKBOX) {
+        if (ui_toggleable(node)) {
             argument = value_bool(ui_checked(node));
-        } else if (node->kind == UI_SLIDER || node->kind == UI_PROGRESSBAR) {
+        } else if (ui_range_kind(node->kind)) {
             argument = (Value){VALUE_FLOAT, {.decimal = node->range.value}};
         } else if (node->kind == UI_OPTIONBUTTON) {
             argument = value_integer(ui_selected(node));
@@ -332,6 +333,30 @@ static const char *replace_selection(UiNode *node, size_t first, size_t last, Te
     return NULL;
 }
 
+static const char *set_range_value(UiNode *node, double value, UiNotices *notices);
+
+static double spin_draft(const UiNode *node)
+{
+    Value parsed, decimal;
+    if (!value_convert(value_string(node->text), text_from_cstr("number"), &parsed) &&
+        !value_coerce(parsed, TYPE_FLOAT, &decimal)) {
+        return fmax(node->range.minimum, fmin(node->range.maximum, decimal.as.decimal));
+    }
+    return node->range.value;
+}
+
+static const char *commit_spin_value(UiNode *node, UiNotices *notices)
+{
+    return set_range_value(node, spin_draft(node), notices);
+}
+
+static const char *spin_step(UiNode *node, int direction, UiNotices *notices)
+{
+    UiRange range = node->range;
+    double step = range.step > 0 ? range.step : 1;
+    return set_range_value(node, spin_draft(node) + direction * step, notices);
+}
+
 const char *ui_apply_edit(UiNode *node, const UiEditInput *input, UiNotices *notices, bool *consumed)
 {
     size_t start, end;
@@ -377,11 +402,12 @@ const char *ui_apply_edit(UiNode *node, const UiEditInput *input, UiNotices *not
     }
     if (!failure && changed) {
         *consumed = true;
-        failure = ui_emit_value(node, UI_EVENT_CHANGED, notices);
+        if (node->kind != UI_SPINBOX) failure = ui_emit_value(node, UI_EVENT_CHANGED, notices);
     }
-    if (!failure && (input->submit || (input->activate && node->kind == UI_TEXTBOX))) {
+    if (!failure && (input->submit || (input->activate && (node->kind == UI_TEXTBOX || node->kind == UI_SPINBOX)))) {
         *consumed = true;
-        failure = ui_emit_value(node, UI_EVENT_SUBMITTED, notices);
+        if (node->kind == UI_SPINBOX) failure = commit_spin_value(node, notices);
+        if (!failure) failure = ui_emit_value(node, UI_EVENT_SUBMITTED, notices);
     }
     return failure;
 }
@@ -393,6 +419,10 @@ const char *ui_change_focus(UiInteraction *interaction, UiNode *node, UiResolve 
         return NULL;
     }
     UiNode *previous = resolve(context, interaction->focused);
+    if (previous && previous->kind == UI_SPINBOX) {
+        const char *failure = commit_spin_value(previous, notices);
+        if (failure) return failure;
+    }
     if (ui_editable(previous)) {
         ui_set_composition(previous, (Text){0});
     }
@@ -401,13 +431,23 @@ const char *ui_change_focus(UiInteraction *interaction, UiNode *node, UiResolve 
     return failure ? failure : notice(node, UI_EVENT_FOCUSED, (Value){0}, notices);
 }
 
-static const char *set_slider(UiNode *node, double value, UiNotices *notices)
+static const char *set_range_value(UiNode *node, double value, UiNotices *notices)
 {
     UiRange range = node->range;
     range.value = value;
     double before = node->range.value;
     const char *failure = ui_set_range(node, range);
     return failure || before == node->range.value ? failure : ui_emit_value(node, UI_EVENT_CHANGED, notices);
+}
+
+const char *ui_set_toggle_value(UiNode *node, bool checked, UiNotices *notices)
+{
+    UiNode *cleared;
+    bool previous = ui_checked(node);
+    const char *failure = ui_change_checked(node, checked, &cleared);
+    if (!failure && cleared) failure = ui_emit_value(cleared, UI_EVENT_CHANGED, notices);
+    if (!failure && previous != checked) failure = ui_emit_value(node, UI_EVENT_CHANGED, notices);
+    return failure;
 }
 
 static const char *option_move(UiNode *node, int direction, UiNotices *notices)
@@ -445,12 +485,12 @@ const char *ui_activate(UiNode *node, UiNotices *notices)
     if (!ui_focusable(node)) {
         return NULL;
     }
+    if (ui_toggleable(node)) {
+        const char *failure = ui_set_toggle_value(node, !ui_checked(node), notices);
+        if (failure || !ui_pressable(node)) return failure;
+    }
     if (ui_pressable(node)) {
         return notice(node, UI_EVENT_PRESSED, (Value){0}, notices);
-    }
-    if (node->kind == UI_CHECKBOX) {
-        node->range.value = ui_checked(node) ? 0 : 1;
-        return ui_emit_value(node, UI_EVENT_CHANGED, notices);
     }
     if (node->kind == UI_OPTIONBUTTON) {
         return option_move(node, 1, notices);
@@ -460,6 +500,7 @@ const char *ui_activate(UiNode *node, UiNotices *notices)
         return ui_emit_value(node, UI_EVENT_CHANGED, notices);
     }
     if (node->kind == UI_TABPANEL) return move_tab(node, 1, notices);
+    if (node->kind == UI_SPINBOX) return commit_spin_value(node, notices);
     return NULL;
 }
 
@@ -593,16 +634,29 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
         UiNode *focus = ui_focusable(hit) ? hit : NULL;
         failure = ui_change_focus(interaction, focus, resolve, context, notices);
         interaction->pressed = focus ? focus->handle : (ObjectHandle){0};
+        interaction->pointer_grab = 0;
         *consumed |= focus != NULL;
-        if (ui_editable(focus)) {
+        if (!failure && focus && focus->kind == UI_SPINBOX &&
+            ui_contains_point(ui_spin_button(focus, input->pointer.y < focus->bounds.y + focus->bounds.height * 0.5), input->pointer)) {
+            int direction = input->pointer.y < focus->bounds.y + focus->bounds.height * 0.5 ? 1 : -1;
+            failure = spin_step(focus, direction, notices);
+            interaction->pressed = (ObjectHandle){0};
+        } else if (ui_editable(focus)) {
             Vec2 origin = ui_text_origin(focus);
             double x = input->pointer.x - origin.x, y = input->pointer.y - origin.y;
             focus->caret = pick_caret(focus, x, y);
             focus->selection = focus->caret;
         } else if (focus && ui_is_split(focus)) {
             Rect gap = ui_split_divider(focus);
-            interaction->split_grab = ui_split_horizontal(focus) ? input->pointer.x - gap.x - gap.width * 0.5 :
+            interaction->pointer_grab = ui_split_horizontal(focus) ? input->pointer.x - gap.x - gap.width * 0.5 :
                                                                      input->pointer.y - gap.y - gap.height * 0.5;
+        } else if (focus && ui_scrollbar_kind(focus->kind)) {
+            UiRangeGeometry geometry = ui_range_geometry(focus);
+            Rect thumb = geometry.thumb;
+            if (ui_contains_point(thumb, input->pointer)) {
+                interaction->pointer_grab = geometry.horizontal ? input->pointer.x - thumb.x - thumb.width * 0.5 :
+                                                                  input->pointer.y - thumb.y - thumb.height * 0.5;
+            }
         } else if (focus && ui_has_header(focus->kind)) {
             UiPageLayout *pages = ui_pages(focus);
             pages->pressed = pages->hovered;
@@ -618,18 +672,23 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
             double travel = (horizontal ? content.width : content.height) - gap_size;
             double pointer = horizontal ? input->pointer.x - content.x : input->pointer.y - content.y;
             if (travel > 0) {
-                double fraction = (pointer - interaction->split_grab - gap_size * 0.5) / travel;
+                double fraction = (pointer - interaction->pointer_grab - gap_size * 0.5) / travel;
                 failure = ui_set_split(pressed, fmax(0, fmin(1, fraction)));
             }
             *consumed = true;
-        } else if (pressed->kind == UI_SLIDER && (input->pointer_down || input->pointer_pressed)) {
+        } else if ((ui_slider_kind(pressed->kind) || ui_scrollbar_kind(pressed->kind)) && !input->pointer_canceled &&
+                   input->pointer_present && (input->pointer_down || input->pointer_pressed)) {
             Rect content = ui_content_bounds(pressed);
-            double radius = fmin(5, fmin(content.width, content.height) * 0.5);
-            double travel = content.width - 2 * radius;
-            double ratio = travel > 0 ? (input->pointer.x - content.x - radius) / travel : 0;
-            failure = set_slider(pressed, pressed->range.minimum + ratio * (pressed->range.maximum - pressed->range.minimum), notices);
+            UiRangeGeometry geometry = ui_range_geometry(pressed);
+            double center = (geometry.horizontal ? geometry.thumb.width : geometry.thumb.height) * 0.5;
+            double point = geometry.horizontal ? input->pointer.x - content.x : input->pointer.y - content.y;
+            if (geometry.travel > 0) {
+                double ratio = (point - center - interaction->pointer_grab) / geometry.travel;
+                if (geometry.reverse) ratio = 1 - ratio;
+                failure = set_range_value(pressed, pressed->range.minimum + ratio * (pressed->range.maximum - pressed->range.minimum), notices);
+            }
             *consumed = true;
-        } else if (!input->pointer_canceled && input->pointer_released && pressed == hit) {
+        } else if (!input->pointer_canceled && input->pointer_released && pressed == hit && pressed->kind != UI_SPINBOX) {
             if (pressed->kind == UI_TABPANEL) {
                 const UiPageLayout *pages = ui_pages(pressed);
                 if (pages->pressed == pages->hovered && pages->hovered < pages->count) {
@@ -670,9 +729,12 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
     focused = resolve(context, interaction->focused);
     bool horizontal = input.left || input.right;
     bool vertical = input.up || input.down;
-    bool slider = focused && focused->kind == UI_SLIDER;
     bool options = focused && focused->kind == UI_OPTIONBUTTON;
     bool multiline = focused && focused->kind == UI_TEXTAREA;
+    if (focused && focused->kind == UI_SPINBOX && vertical && !input.next && !input.previous) {
+        *consumed = true;
+        return spin_step(focused, input.up ? 1 : -1, notices);
+    }
     if (focused && focused->kind == UI_TABPANEL && horizontal && !input.next && !input.previous) {
         *consumed = true;
         return move_tab(focused, input.left ? -1 : 1, notices);
@@ -684,8 +746,19 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
         *consumed = true;
         return ui_set_split(focused, fmax(0, fmin(1, desired)));
     }
+    if (focused && (ui_slider_kind(focused->kind) || ui_scrollbar_kind(focused->kind)) && !input.next && !input.previous) {
+        UiRangeGeometry geometry = ui_range_geometry(focused);
+        if (geometry.horizontal ? horizontal : vertical) {
+            bool negative = geometry.horizontal ? input.left : input.up;
+            int direction = negative != geometry.reverse ? -1 : 1;
+            UiRange range = focused->range;
+            double increment = range.step > 0 ? range.step : (range.maximum - range.minimum) / 20;
+            *consumed = true;
+            return set_range_value(focused, range.value + direction * increment, notices);
+        }
+    }
     if (input.next || input.previous || (vertical && !multiline) ||
-        (horizontal && !slider && !options && !ui_editable(focused))) {
+        (horizontal && !options && !ui_editable(focused))) {
         UiNode *next = next_focus(root, focused, input.previous || input.up || input.left);
         failure = ui_change_focus(interaction, next, resolve, context, notices);
         if (!failure && next) {
@@ -697,15 +770,10 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
     if (ui_editable(focused)) {
         return NULL;
     }
-    if (focused && horizontal && (slider || options)) {
+    if (focused && horizontal && options) {
         int direction = input.left ? -1 : 1;
         *consumed = true;
-        if (options) {
-            return option_move(focused, direction, notices);
-        }
-        UiRange r = focused->range;
-        double increment = r.step > 0 ? r.step : (r.maximum - r.minimum) / 20;
-        return set_slider(focused, r.value + direction * increment, notices);
+        return option_move(focused, direction, notices);
     }
     if (focused && input.activate) {
         *consumed = true;

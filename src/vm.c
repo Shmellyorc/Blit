@@ -8405,8 +8405,10 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
     case UI_EVENT_SUBMITTED: definition = &ui_submit_info; break;
     case UI_EVENT_CHANGED:
         switch (ui_kind(node)) {
-        case UI_CHECKBOX: case UI_FOLDPANEL: definition = &ui_toggle_info; break;
-        case UI_SLIDER: case UI_PROGRESSBAR: definition = &ui_range_info; break;
+        case UI_CHECKBOX: case UI_TOGGLESWITCH: case UI_BUTTON: case UI_TEXTUREBUTTON:
+        case UI_FOLDPANEL: definition = &ui_toggle_info; break;
+        case UI_SLIDER: case UI_HSLIDER: case UI_VSLIDER: case UI_PROGRESSBAR:
+        case UI_SCROLLBAR: case UI_HSCROLLBAR: case UI_VSCROLLBAR: case UI_SPINBOX: definition = &ui_range_info; break;
         case UI_OPTIONBUTTON: case UI_TABPANEL: definition = &ui_option_info; break;
         case UI_TEXTBOX: case UI_TEXTAREA: definition = &ui_edit_info; break;
         default: break;
@@ -8664,7 +8666,9 @@ static bool read_skin_borders(const Slot *slot, UiSkinSpec *skin)
 
 static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
-    UiKind kind = (UiKind)(operation - NATIVE_UI_PANEL);
+    UiKind kind = operation == NATIVE_UI_SPINBOX ? UI_SPINBOX : operation >= NATIVE_UI_TOGGLESWITCH ?
+        (UiKind)(UI_TOGGLESWITCH + operation - NATIVE_UI_TOGGLESWITCH) : (UiKind)(operation - NATIVE_UI_PANEL);
+    UiStyle style = ui_default_style(kind);
     Text name = {0}, text = {0};
     UiSkinSpec skin = {0};
     UiRange range = {0};
@@ -8696,10 +8700,17 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
                 failure = "invalid ninepatch borders";
             }
         }
-    } else if (kind == UI_SLIDER || kind == UI_PROGRESSBAR) {
+    } else if (ui_range_kind(kind)) {
         name_slot = 4;
+        if (kind != UI_SPINBOX && args[5].bound) {
+            double along = fmax(style.minimum.x, style.minimum.y);
+            double cross = fmin(style.minimum.x, style.minimum.y);
+            style.minimum = args[5].value.as.enumeration.integer == UI_AXIS_VERTICAL ?
+                (Vec2){cross, along} : (Vec2){along, cross};
+        }
         range = (UiRange){args[0].value.as.decimal, args[1].value.as.decimal,
-                           args[3].bound ? args[3].value.as.decimal : 0,
+                           args[3].bound ? args[3].value.as.decimal :
+                               kind == UI_SPINBOX ? fmin(1, args[1].value.as.decimal - args[0].value.as.decimal) : 0,
                            args[2].bound ? args[2].value.as.decimal : args[0].value.as.decimal};
     } else if (kind == UI_OPTIONBUTTON) {
         name_slot = 2;
@@ -8721,9 +8732,15 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
                 choices[i] = value_string_text(item);
             }
         }
+    } else if (ui_separator_kind(kind)) {
+        name_slot = kind == UI_SEPARATOR ? 1 : 0;
+        if (kind == UI_SEPARATOR && args[0].bound && args[0].value.as.enumeration.integer == UI_AXIS_VERTICAL) {
+            style.horizontal = UI_START;
+            style.vertical = UI_STRETCH;
+        }
     } else {
         text = args[0].bound ? value_string_text(args[0].value) : (Text){0};
-        if (kind == UI_CHECKBOX) {
+        if (ui_boolean_kind(kind)) {
             name_slot = 2;
         }
     }
@@ -8735,15 +8752,28 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
     }
     UiNode *node = NULL;
     if (!failure) {
-        failure = ui_create(kind, name, text, ui_default_style(kind), 0, &node);
+        failure = ui_create(kind, name, text, style, 0, &node);
     }
     if (!failure && (kind == UI_IMAGE || kind == UI_TEXTUREBUTTON || kind == UI_NINEPATCH)) {
         failure = ui_set_skin(node, &skin);
+        if (!failure && kind == UI_IMAGE && args[2].bound) {
+            failure = ui_set_image_mode(node, (UiImageMode)args[2].value.as.enumeration.integer);
+        }
     }
     if (!failure) {
-        if (kind == UI_SLIDER || kind == UI_PROGRESSBAR) {
+        if (ui_range_kind(kind)) {
             failure = ui_set_range(node, range);
-        } else if (kind == UI_CHECKBOX) {
+            if (!failure && kind != UI_SPINBOX) {
+                UiRangeStyle range_style = ui_range_style(node);
+                if (args[5].bound) range_style.axis = (UiAxis)args[5].value.as.enumeration.integer;
+                if (args[6].bound) range_style.reversed = args[6].value.as.boolean;
+                if (ui_scrollbar_kind(kind) && args[7].bound) range_style.page = args[7].value.as.decimal;
+                failure = ui_set_range_style(node, range_style);
+            }
+        } else if (kind == UI_SEPARATOR && args[0].bound) {
+            UiRangeStyle range_style = {.axis = (UiAxis)args[0].value.as.enumeration.integer};
+            failure = ui_set_range_style(node, range_style);
+        } else if (ui_boolean_kind(kind)) {
             failure = ui_set_checked(node, args[1].bound && args[1].value.as.boolean);
         } else if (kind == UI_OPTIONBUTTON) {
             failure = ui_set_options(node, choices, count, selected);
@@ -8933,6 +8963,23 @@ static bool native_ui_value(Vm *vm, const Frame *frame, NativeId operation, UiNo
     bool set = operation == NATIVE_UI_SET_VALUE;
     const char *failure = NULL;
     bool changed = false;
+    if (ui_toggleable(node)) {
+        if (!set) {
+            *result = value_bool(ui_checked(node));
+            return true;
+        }
+        if (args[1].value.kind != VALUE_BOOL) {
+            return ui_failure(vm, frame, operation,
+                              ui_kind(node) == UI_CHECKBOX ? "checkbox needs a boolean" : "toggle needs a boolean");
+        }
+        UiNotices notices = {0};
+        failure = ui_set_toggle_value(node, args[1].value.as.boolean, &notices);
+        if (failure) {
+            ui_discard_notices(&notices);
+            return ui_failure(vm, frame, operation, failure);
+        }
+        return dispatch_ui_notices(vm, frame, &notices);
+    }
     switch (ui_kind(node)) {
     case UI_TABPANEL: {
         int64_t next;
@@ -8957,24 +9004,14 @@ static bool native_ui_value(Vm *vm, const Frame *frame, NativeId operation, UiNo
             *result = value_bool(ui_expanded(node));
         }
         break;
-    case UI_CHECKBOX:
-        if (set) {
-            if (args[1].value.kind != VALUE_BOOL) {
-                failure = "checkbox needs a boolean";
-            } else {
-                changed = ui_checked(node) != args[1].value.as.boolean;
-                failure = ui_set_checked(node, args[1].value.as.boolean);
-            }
-        } else {
-            *result = value_bool(ui_checked(node));
-        }
-        break;
-    case UI_SLIDER: case UI_PROGRESSBAR: {
+    case UI_SLIDER: case UI_HSLIDER: case UI_VSLIDER: case UI_PROGRESSBAR:
+    case UI_SCROLLBAR: case UI_HSCROLLBAR: case UI_VSCROLLBAR: case UI_SPINBOX: {
         UiRange range = ui_range(node);
         if (set) {
             Value decimal;
             if (value_coerce(args[1].value, TYPE_FLOAT, &decimal)) {
-                failure = "slider or progressbar needs a numeric value";
+                failure = ui_kind(node) == UI_SLIDER || ui_kind(node) == UI_PROGRESSBAR ?
+                    "slider or progressbar needs a numeric value" : "range control needs a numeric value";
             } else {
                 range.value = decimal.as.decimal;
                 double previous = ui_range(node).value;
@@ -9378,11 +9415,11 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
         if (value_type(args[1].value) != TYPE_STRING) {
             return ui_failure(vm, frame, operation, "this control requires plain text");
         }
-        if (ui_editable(node)) {
+        if (ui_kind(node) == UI_TEXTBOX || ui_kind(node) == UI_TEXTAREA) {
             return native_ui_value(vm, frame, NATIVE_UI_SET_VALUE, node, args, result);
         }
         Text text = value_string_text(args[1].value);
-        failure = !ui_is_text_control(node) ? "expected a text control" :
+        failure = !ui_is_text_control(node) && ui_kind(node) != UI_FOLDPANEL ? "expected a text control" :
             valid_utf8(text) ? ui_set_text(node, text) : "UI text must be valid UTF-8";
         break;
     }
@@ -11801,6 +11838,27 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     case NATIVE_UI_ASPECTRATIOPANEL: case NATIVE_UI_SPLITPANEL: case NATIVE_UI_HSPLIT: case NATIVE_UI_VSPLIT:
     case NATIVE_UI_TABPANEL: case NATIVE_UI_FOLDPANEL: case NATIVE_UI_CANVASVIEW:
         return native_ui_create(vm, frame, id, args, result);
+    case NATIVE_UI_TOGGLESWITCH: case NATIVE_UI_HSLIDER: case NATIVE_UI_VSLIDER:
+    case NATIVE_UI_SCROLLBAR: case NATIVE_UI_HSCROLLBAR: case NATIVE_UI_VSCROLLBAR:
+    case NATIVE_UI_SEPARATOR: case NATIVE_UI_HSEPARATOR: case NATIVE_UI_VSEPARATOR: case NATIVE_UI_SPINBOX:
+        return native_ui_control(vm, frame, id, args, result);
+    case NATIVE_UI_RANGE_STYLE: case NATIVE_UI_TOGGLE: case NATIVE_UI_SET_IMAGE_MODE: {
+        UiNode *node;
+        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
+        if (id == NATIVE_UI_SET_IMAGE_MODE) {
+            return ui_failure(vm, frame, id, ui_set_image_mode(node, (UiImageMode)args[1].value.as.enumeration.integer));
+        }
+        if (id == NATIVE_UI_TOGGLE) {
+            Text group = args[2].bound ? value_string_text(args[2].value) : (Text){0};
+            if (!valid_utf8(group)) return ui_failure(vm, frame, id, "toggle group must be UTF-8");
+            return ui_failure(vm, frame, id, ui_configure_toggle(node, !args[1].bound || args[1].value.as.boolean, group));
+        }
+        UiRangeStyle style = ui_range_style(node);
+        if (args[1].bound) style.axis = (UiAxis)args[1].value.as.enumeration.integer;
+        if (args[2].bound) style.reversed = args[2].value.as.boolean;
+        if (args[3].bound) style.page = args[3].value.as.decimal;
+        return ui_failure(vm, frame, id, ui_set_range_style(node, style));
+    }
     case NATIVE_UI_SET_CANVAS: {
         UiNode *node;
         Canvas *canvas = NULL;

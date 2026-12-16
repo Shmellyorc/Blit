@@ -1629,14 +1629,21 @@ localization replaces the spans.
 
 | Function | Behavior |
 | --- | --- |
-| `ui.image(image, name = "")`, `ui.ninepatch(image, borders, name = "")` | Retain an image for display. A `ninepatch` value in the `borders` argument selects the texture region and fill modes. Numeric, vector, and rectangle insets use the stretch-only path. |
+| `ui.image(image, name = "", mode = ui.image_mode.STRETCH)`, `ui.ninepatch(image, borders, name = "")` | Retain an image for display. A `ninepatch` value in the `borders` argument selects the texture region and fill modes. Numeric, vector, and rectangle insets use the stretch-only path. |
 | `ui.button(text, name = "")`, `ui.texturebutton(image, name = "", hover, pressed, disabled, borders, focused)` | Create caption or image buttons. Omit the texture button image to use a theme skin. Missing states use the normal image. |
-| `ui.checkbox(text, checked = false, name = "")` | Creates a checkbox with a boolean value. |
-| `ui.slider(minimum, maximum, value = minimum, increment = 0, name = "")`, `ui.progressbar(minimum, maximum, value = minimum, increment = 0, name = "")` | Create controls with a numeric value. A positive increment snaps the value. |
+| `ui.checkbox(text, checked = false, name = "")`, `ui.toggleswitch(text = "", checked = false, name = "")` | Create controls with a boolean value. |
+| `ui.toggle(node, enabled = true, group = "")` | Enable boolean toggling on a caption or texture button, or assign a group to a toggle control. |
+| `ui.slider(minimum, maximum, value = minimum, increment = 0, name = "", axis, reversed)`, `ui.progressbar(minimum, maximum, value = minimum, increment = 0, name = "", axis, reversed)` | Create controls with a numeric value. A positive increment snaps the value. |
+| `ui.hslider(...)`, `ui.vslider(...)` | Create sliders with horizontal and vertical defaults. |
+| `ui.scrollbar(minimum, maximum, value = minimum, increment = 0, name = "", axis, reversed, page = 0)`, `ui.hscrollbar(...)`, `ui.vscrollbar(...)` | Create a draggable scrollbar. Use page size to set the proportional thumb length. |
+| `ui.range_style(node, axis, reversed, page)` | Update supplied range presentation settings. Page size applies to scrollbars. |
+| `ui.spinbox(minimum, maximum, value = minimum, increment = 0, name = "")` | Edit a numeric value with a text field and increment and decrement buttons. |
+| `ui.separator(axis = ui.axis.HORIZONTAL, name = "")`, `ui.hseparator(name = "")`, `ui.vseparator(name = "")` | Create a divider along the chosen axis. |
+| `ui.set_image_mode(node, mode)` | Change the display mode of an Image. |
 | `ui.textbox(text = "", name = "")`, `ui.textarea(text = "", name = "")` | Create single-line or multiline text controls. |
 | `ui.optionbutton(options, selected = 0, name = "")` | Copies 1 to 256 captions and stores the selected zero-based index. |
 | `ui.custom(children, ...)` | Creates an overlay container for custom controls. Container layout options apply. |
-| `ui.value(node)`, `ui.set_value(node, value)` | Read or replace a checkbox, slider, progressbar, text input, option, tab or fold value. |
+| `ui.value(node)`, `ui.set_value(node, value)` | Read or replace a toggle, numeric range, text input, option, tab or fold value. |
 | `ui.theme(node, text, surface, hover, pressed, disabled, accent, focus)` | Changes supplied palette colors for a subtree. Descendants inherit those styles and can override them. |
 | `ui.paint(node, tint, background)` | Changes the supplied tint or a single node's background. Tints multiply through the tree. |
 | `ui.skin(node, normal, hover, pressed, disabled, borders, focused)` | Retains replacement skin images for any node. Omit all images to clear the local skin. Borders are optional. |
@@ -1644,6 +1651,25 @@ localization replaces the spans.
 | `ui.set_variation(node, variation)` | Selects a named theme variation for the node. Pass an empty string to use the base settings. |
 | `ui.typography(node, align : font.align, wrap, spacing, line_spacing, direction : font.direction)` | Changes supplied shaping and arrangement options for a caption. |
 | `ui.draw(root, position = vec2(0, 0), size)` | Lays out and paints a retained tree in logical pixels on the active window or canvas. Omitted dimensions use the root's fixed sizes or the target dimensions. Children paint in ascending layer order with insertion order breaking ties. Scroll, list, and clipped containers restrict rendering to their content bounds. |
+
+Horizontal ranges increase from left to right. Vertical sliders and progress
+bars increase from bottom to top. Vertical scrollbars increase from top to
+bottom. Set `reversed` to flip the direction. A positive scrollbar page sizes
+the thumb relative to the page plus the scrollable span.
+
+A nonempty toggle group limits selection to one member among siblings with
+the same parent and group name. Selecting another member emits the previous
+member's boolean change before the new member's change.
+
+SpinBox exposes the committed number through `ui.value` and the editable draft
+through `ui.text`. Enter or leaving the field commits a valid draft and restores
+the committed value when the draft is invalid. The arrow keys and step buttons
+adjust the value. Changes emit the committed numeric value.
+
+Image mode `STRETCH` fills the bounds. `FIT` preserves aspect ratio within
+the bounds and `COVER` preserves aspect ratio while filling the bounds.
+`CENTER` centers the original image size and `TILE` repeats the original
+image across the bounds.
 
 Images, skin states and custom fonts retain their source data independently
 of the source owners. UI drawing uses screen space and restores the draw
@@ -1664,7 +1690,9 @@ Select `ui.control.ALL` for common defaults or one of `PANEL`, `STACK`,
 `HBOX`, `VBOX`, `GRID`, `ANCHOR`, `CENTER`, `PADDING`, `SCROLL`,
 `LISTVIEW`, `LABEL`, `IMAGE`, `BUTTON`, `TEXTUREBUTTON`, `CHECKBOX`,
 `SLIDER`, `PROGRESSBAR`, `TEXTBOX`, `TEXTAREA`, `OPTIONBUTTON`,
-`NINEPATCH`, or `CUSTOM` for individual control kinds.
+`NINEPATCH`, `CUSTOM`, `TOGGLESWITCH`, `HSLIDER`, `VSLIDER`,
+`SCROLLBAR`, `HSCROLLBAR`, `VSCROLLBAR`, `SEPARATOR`, `HSEPARATOR`,
+`VSEPARATOR`, or `SPINBOX` for individual control kinds.
 
 ```blit
 import font
@@ -1696,8 +1724,9 @@ settings take precedence over base settings. Local overrides still apply.
 
 The `ui.part` enum names the independently painted regions. Existing controls
 use `BACKGROUND` and `FOCUS`, checkbox uses `INDICATOR`, slider and progress
-bar use `TRACK` and `FILL`, slider also uses `THUMB`, and option button uses
-`ARROW`. Text entry uses `SELECTION`, `CARET`, and `COMPOSITION` for the
+bar use `TRACK` and `FILL`, sliders and scrollbars use `THUMB`, and option
+button uses `ARROW`. Toggle switches use `TRACK` and `THUMB`, separators use
+`DIVIDER`, and SpinBox uses `INCREMENT` and `DECREMENT`. Text entry uses `SELECTION`, `CARET`, and `COMPOSITION` for the
 selection, insertion caret, and composition underline respectively.
 Component paint takes precedence over legacy background skins and built-in
 geometry. Use a transparent color to omit a component or `nil` to restore

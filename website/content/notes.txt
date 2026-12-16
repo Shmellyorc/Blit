@@ -218,3 +218,16 @@ ui.tabpanel Use the names of child nodes as tab captions and expose the selected
 ui.foldpanel Add a header above a body that can be expanded or collapsed. Read or change its boolean state through ui.value and ui.set_value.
 ui.canvasview Show a live retained canvas in the UI with proportional fitting or optional stretching.
 ui.set_canvas Change or clear the canvas that a CanvasView retains.
+ui.toggleswitch Display and edit a boolean value with a sliding thumb.
+ui.hslider Edit a numeric range with a horizontal slider.
+ui.vslider Edit a numeric range with a vertical slider.
+ui.scrollbar Change a scroll offset by dragging a thumb sized for the page.
+ui.hscrollbar Change a scroll offset with a horizontal scrollbar.
+ui.vscrollbar Change a scroll offset with a vertical scrollbar.
+ui.separator Divide a layout visually along the selected axis.
+ui.hseparator Draw a horizontal divider.
+ui.vseparator Draw a vertical divider.
+ui.spinbox Edit a number in a text field or adjust it with the step buttons.
+ui.range_style Update the axis, direction or scrollbar page size of a range control.
+ui.toggle Enable boolean button values or assign a toggle to a named sibling group.
+ui.set_image_mode Set how an Image fits or repeats within its bounds.

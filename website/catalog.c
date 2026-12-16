@@ -47,7 +47,7 @@ int main(void)
             if (e->names[j].length)
                 printf("%s\t%s.%s\tenum\t%zu\n", lib, e->group.data, e->names[j].data, j);
         int64_t value;
-        if (native_enum_member_value(e, text_from_cstr("COVER"), &value))
+        if (e->type == TYPE_WINDOW_SCALE && native_enum_member_value(e, text_from_cstr("COVER"), &value))
             printf("%s\t%s.COVER\tenum\t%lld\n", lib, e->group.data, (long long)value);
     }
     for (Type t = TYPE_ANY; t < TYPE_BUILTIN_COUNT; ++t) {

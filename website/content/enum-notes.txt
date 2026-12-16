@@ -53,3 +53,4 @@ patch.fill Choose STRETCH to resize a region, TILE to repeat original source pix
 ui.part Select a retained UI component such as a control background, slider track or text caret.
 ui.state Select the interaction or value state for a component rule. Omitted states fall back to applicable value and normal rules.
 ui.axis Choose whether a directional container lays children out horizontally or vertically. Flow containers wrap perpendicular to this axis.
+ui.image_mode Choose STRETCH to fill the bounds, FIT to contain the source, COVER to fill with cropping, CENTER to use the original size or TILE to repeat it.

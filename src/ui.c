@@ -112,6 +112,15 @@ const char *ui_set_canvas(UiNode *node, Canvas *canvas, bool stretch)
     return NULL;
 }
 
+const char *ui_set_image_mode(UiNode *node, UiImageMode mode)
+{
+    if (node->kind != UI_IMAGE || (unsigned)mode >= UI_IMAGE_MODE_COUNT) return "invalid image display mode";
+    if (!node->node_overrides && mode == UI_IMAGE_STRETCH) return NULL;
+    if (!allocate_overrides(node)) return "out of memory configuring UI image";
+    node->node_overrides->image_mode = mode;
+    return NULL;
+}
+
 static bool finite_vector(Vec2 value, double limit)
 {
     return fabs(value.x) <= limit && fabs(value.y) <= limit;
@@ -170,12 +179,35 @@ UiStyle ui_default_style(UiKind kind)
         style.minimum = (Vec2){26, 23};
         style.padding = (UiInsets){25, 4, 6, 4};
         break;
-    case UI_SLIDER: case UI_PROGRESSBAR:
+    case UI_TOGGLESWITCH:
+        style.minimum = (Vec2){48, 22};
+        style.padding = (UiInsets){44, 3, 4, 3};
+        break;
+    case UI_SLIDER: case UI_HSLIDER: case UI_PROGRESSBAR:
         style.minimum = (Vec2){96, 16};
+        break;
+    case UI_VSLIDER:
+        style.minimum = (Vec2){16, 96};
+        break;
+    case UI_SCROLLBAR: case UI_HSCROLLBAR:
+        style.minimum = (Vec2){48, 12};
+        break;
+    case UI_VSCROLLBAR:
+        style.minimum = (Vec2){12, 48};
+        break;
+    case UI_SEPARATOR: case UI_HSEPARATOR: case UI_VSEPARATOR:
+        style.minimum = (Vec2){1, 1};
+        if (kind == UI_VSEPARATOR) style.vertical = UI_STRETCH;
+        else style.horizontal = UI_STRETCH;
         break;
     case UI_TEXTBOX: case UI_TEXTAREA:
         style.minimum = kind == UI_TEXTBOX ? (Vec2){128, 26} : (Vec2){144, 72};
         style.padding = (UiInsets){6, 4, 6, 4};
+        style.clip = true;
+        break;
+    case UI_SPINBOX:
+        style.minimum = (Vec2){96, 26};
+        style.padding = (UiInsets){6, 4, 22, 4};
         style.clip = true;
         break;
     case UI_OPTIONBUTTON:
@@ -303,7 +335,7 @@ size_t ui_child_count(const UiNode *node)
 bool ui_is_container(const UiNode *node)
 {
     return node->kind <= UI_LISTVIEW || node->kind == UI_CUSTOM ||
-           (node->kind >= UI_STACKPANEL && node->kind < UI_CONTROL_COUNT);
+           (node->kind >= UI_STACKPANEL && node->kind <= UI_CANVASVIEW);
 }
 
 bool ui_is_split(const UiNode *node)
@@ -314,14 +346,15 @@ bool ui_is_split(const UiNode *node)
 bool ui_is_text_control(const UiNode *node)
 {
     UiKind kind = node->kind;
-    return kind == UI_LABEL || kind == UI_BUTTON || kind == UI_CHECKBOX || kind == UI_TEXTBOX ||
-           kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON;
+    return kind == UI_LABEL || kind == UI_BUTTON || ui_boolean_kind(kind) || kind == UI_TEXTBOX ||
+           kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_SPINBOX;
 }
 
 static bool kind_can_focus(UiKind kind)
 {
-    return kind == UI_BUTTON || kind == UI_TEXTUREBUTTON || kind == UI_CHECKBOX || kind == UI_SLIDER ||
-           kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_CUSTOM || ui_has_header(kind);
+    return kind == UI_BUTTON || kind == UI_TEXTUREBUTTON || ui_boolean_kind(kind) || ui_slider_kind(kind) || ui_scrollbar_kind(kind) ||
+           kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_CUSTOM ||
+           kind == UI_SPINBOX || ui_has_header(kind);
 }
 
 bool ui_can_focus(const UiNode *node)
@@ -334,9 +367,9 @@ bool ui_event_supported(UiKind kind, UiEvent event)
     switch (event) {
     case UI_EVENT_PRESSED: return kind == UI_BUTTON || kind == UI_TEXTUREBUTTON || kind == UI_CUSTOM;
     case UI_EVENT_FOCUSED: case UI_EVENT_BLURRED: return kind_can_focus(kind);
-    case UI_EVENT_SUBMITTED: return kind == UI_TEXTBOX || kind == UI_TEXTAREA;
+    case UI_EVENT_SUBMITTED: return kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_SPINBOX;
     case UI_EVENT_CHANGED:
-        return kind == UI_CHECKBOX || kind == UI_SLIDER || kind == UI_PROGRESSBAR ||
+        return ui_boolean_kind(kind) || ui_range_kind(kind) || kind == UI_BUTTON || kind == UI_TEXTUREBUTTON ||
                kind == UI_OPTIONBUTTON || kind == UI_TEXTBOX || kind == UI_TEXTAREA || ui_has_header(kind);
     default: return false;
     }
@@ -480,6 +513,9 @@ void ui_attach(UiNode *parent, UiNode *child)
         ui_detach(child);
         child->parent = parent;
         parent->children[parent->child_count++] = child;
+        if (child->node_overrides && child->node_overrides->toggle_group.length && ui_checked(child)) {
+            ui_set_checked(child, true);
+        }
         if (child->responsive_layout) responsive_child(parent, true);
         parent->paint_dirty = true;
         if (parent->kind == UI_TABPANEL) {
@@ -823,8 +859,8 @@ TextLayoutOptions ui_text_style(const UiNode *node)
 
 const char *ui_set_range(UiNode *node, UiRange range)
 {
-    if (node->kind != UI_SLIDER && node->kind != UI_PROGRESSBAR) {
-        return "numeric range requires a slider or progressbar";
+    if (!ui_range_kind(node->kind)) {
+        return "numeric range requires a range control";
     }
     if (!(fabs(range.minimum) <= 1e9 && fabs(range.maximum) <= 1e9 && range.maximum > range.minimum &&
           (range.step == 0 || (range.step >= 1e-9 && range.step <= range.maximum - range.minimum)) && isfinite(range.value))) {
@@ -833,6 +869,12 @@ const char *ui_set_range(UiNode *node, UiRange range)
     range.value = fmax(range.minimum, fmin(range.maximum, range.value));
     if (range.step > 0 && range.value != range.maximum) {
         range.value = fmin(range.maximum, range.minimum + round((range.value - range.minimum) / range.step) * range.step);
+    }
+    if (node->kind == UI_SPINBOX) {
+        char buffer[VALUE_FORMAT_CAPACITY];
+        Text text = value_format((Value){VALUE_FLOAT, {.decimal = range.value}}, buffer);
+        const char *failure = ui_set_text(node, text);
+        if (failure) return failure;
     }
     node->range = range;
     return NULL;
@@ -843,13 +885,81 @@ UiRange ui_range(const UiNode *node)
     return node->range;
 }
 
-const char *ui_set_checked(UiNode *node, bool checked)
+UiRangeStyle ui_range_style(const UiNode *node)
 {
-    if (node->kind != UI_CHECKBOX) {
-        return "checked value requires a checkbox";
+    if (node->node_overrides && node->node_overrides->has_range_style) return node->node_overrides->range_style;
+    return (UiRangeStyle){.axis = node->kind == UI_VSLIDER || node->kind == UI_VSCROLLBAR ||
+                                  node->kind == UI_VSEPARATOR ? UI_AXIS_VERTICAL : UI_AXIS_HORIZONTAL};
+}
+
+const char *ui_set_range_style(UiNode *node, UiRangeStyle style)
+{
+    if ((!ui_range_kind(node->kind) && !ui_separator_kind(node->kind)) || node->kind == UI_SPINBOX ||
+        (unsigned)style.axis >= UI_AXIS_COUNT || !(style.page >= 0 && style.page <= 1e9) ||
+        (!ui_scrollbar_kind(node->kind) && style.page != 0)) {
+        return "invalid UI range orientation or scrollbar page size";
+    }
+    UiRangeStyle old = ui_range_style(node);
+    if (old.axis == style.axis && old.reversed == style.reversed && old.page == style.page) return NULL;
+    if (!allocate_overrides(node)) return "out of memory configuring UI range appearance";
+    node->node_overrides->range_style = style;
+    node->node_overrides->has_range_style = true;
+    return NULL;
+}
+
+bool ui_toggleable(const UiNode *node)
+{
+    return ui_boolean_kind(node->kind) || ((node->kind == UI_BUTTON || node->kind == UI_TEXTUREBUTTON) &&
+                                          node->node_overrides && node->node_overrides->toggle_button);
+}
+
+const char *ui_configure_toggle(UiNode *node, bool enabled, Text group)
+{
+    bool button = node->kind == UI_BUTTON || node->kind == UI_TEXTUREBUTTON;
+    if ((!button && (!ui_boolean_kind(node->kind) || !enabled)) || (!enabled && group.length) || group.length > 128) {
+        return "toggle configuration requires a button or boolean control and a group name of up to 128 bytes";
+    }
+    if (!node->node_overrides && !group.length && (!enabled || !button)) return NULL;
+    char *name = group.length ? malloc(group.length) : NULL;
+    if (group.length && !name) return "out of memory copying UI toggle group";
+    if (!allocate_overrides(node)) {
+        free(name);
+        return "out of memory configuring UI toggle";
+    }
+    if (name) memcpy(name, group.data, group.length);
+    free((char *)node->node_overrides->toggle_group.data);
+    node->node_overrides->toggle_group = (Text){name, group.length};
+    node->node_overrides->toggle_button = enabled && button;
+    if (!enabled) node->range.value = 0;
+    return enabled && ui_checked(node) ? ui_set_checked(node, true) : NULL;
+}
+
+const char *ui_change_checked(UiNode *node, bool checked, UiNode **cleared)
+{
+    if (cleared) *cleared = NULL;
+    if (!ui_toggleable(node)) {
+        return "checked value requires a toggle control";
+    }
+    if (checked && node->parent && node->node_overrides && node->node_overrides->toggle_group.length) {
+        Text group = node->node_overrides->toggle_group;
+        UiNode *parent = node->parent;
+        for (size_t i = 0; i < parent->child_count; ++i) {
+            UiNode *other = parent->children[i];
+            if (other != node && other->node_overrides && ui_toggleable(other) && ui_checked(other) &&
+                text_equal(other->node_overrides->toggle_group, group)) {
+                other->range.value = 0;
+                if (cleared) *cleared = other;
+                break;
+            }
+        }
     }
     node->range.value = checked ? 1 : 0;
     return NULL;
+}
+
+const char *ui_set_checked(UiNode *node, bool checked)
+{
+    return ui_change_checked(node, checked, NULL);
 }
 
 bool ui_checked(const UiNode *node)

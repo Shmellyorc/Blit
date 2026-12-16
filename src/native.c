@@ -1377,12 +1377,27 @@ static const ParameterInfo ui_checkbox_parameters[] = {
 static const ParameterInfo ui_range_parameters[] = {
     GAME_PARAMETER("minimum", TYPE_FLOAT), GAME_PARAMETER("maximum", TYPE_FLOAT),
     GAME_PARAMETER("value", TYPE_FLOAT), GAME_PARAMETER("increment", TYPE_FLOAT), GAME_PARAMETER("name", TYPE_STRING),
+    GAME_PARAMETER("axis", TYPE_UI_AXIS), GAME_PARAMETER("reversed", TYPE_BOOL), GAME_PARAMETER("page", TYPE_FLOAT),
+};
+static const ParameterInfo ui_separator_parameters[] = {
+    GAME_PARAMETER("axis", TYPE_UI_AXIS), GAME_PARAMETER("name", TYPE_STRING),
+};
+static const ParameterInfo ui_named_separator_parameters[] = {GAME_PARAMETER("name", TYPE_STRING)};
+static const ParameterInfo ui_range_style_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("axis", TYPE_UI_AXIS),
+    GAME_PARAMETER("reversed", TYPE_BOOL), GAME_PARAMETER("page", TYPE_FLOAT),
+};
+static const ParameterInfo ui_toggle_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("enabled", TYPE_BOOL), GAME_PARAMETER("group", TYPE_STRING),
 };
 static const ParameterInfo ui_option_parameters[] = {
     GAME_PARAMETER("options", TYPE_ARRAY), GAME_PARAMETER("selected", TYPE_INT), GAME_PARAMETER("name", TYPE_STRING),
 };
 static const ParameterInfo ui_image_control_parameters[] = {
-    GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("name", TYPE_STRING),
+    GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("mode", TYPE_UI_IMAGE_MODE),
+};
+static const ParameterInfo ui_image_mode_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("mode", TYPE_UI_IMAGE_MODE),
 };
 static const ParameterInfo ui_texturebutton_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("hover", TYPE_ANY),
@@ -2341,12 +2356,25 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_LISTVIEW] = {TEXT("listview"), ui_container_parameters, 0, 7, TYPE_UI_NODE},
     [NATIVE_UI_LABEL] = {TEXT("label"), ui_label_parameters, 1, 4, TYPE_UI_NODE},
     [NATIVE_V3_UI_LABEL] = {TEXT("label"), ui_v3_label_parameters, 1, 4, TYPE_UI_NODE},
-    [NATIVE_UI_IMAGE] = {TEXT("image"), ui_image_control_parameters, 1, 2, TYPE_UI_NODE},
+    [NATIVE_UI_IMAGE] = {TEXT("image"), ui_image_control_parameters, 1, 3, TYPE_UI_NODE},
+    [NATIVE_UI_SET_IMAGE_MODE] = {TEXT("set_image_mode"), ui_image_mode_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_BUTTON] = {TEXT("button"), ui_caption_parameters, 1, 2, TYPE_UI_NODE},
     [NATIVE_UI_TEXTUREBUTTON] = {TEXT("texturebutton"), ui_texturebutton_parameters, 0, 7, TYPE_UI_NODE},
     [NATIVE_UI_CHECKBOX] = {TEXT("checkbox"), ui_checkbox_parameters, 1, 3, TYPE_UI_NODE},
-    [NATIVE_UI_SLIDER] = {TEXT("slider"), ui_range_parameters, 2, 5, TYPE_UI_NODE},
-    [NATIVE_UI_PROGRESSBAR] = {TEXT("progressbar"), ui_range_parameters, 2, 5, TYPE_UI_NODE},
+    [NATIVE_UI_SLIDER] = {TEXT("slider"), ui_range_parameters, 2, 7, TYPE_UI_NODE},
+    [NATIVE_UI_PROGRESSBAR] = {TEXT("progressbar"), ui_range_parameters, 2, 7, TYPE_UI_NODE},
+    [NATIVE_UI_TOGGLESWITCH] = {TEXT("toggleswitch"), ui_checkbox_parameters, 0, 3, TYPE_UI_NODE},
+    [NATIVE_UI_HSLIDER] = {TEXT("hslider"), ui_range_parameters, 2, 7, TYPE_UI_NODE},
+    [NATIVE_UI_VSLIDER] = {TEXT("vslider"), ui_range_parameters, 2, 7, TYPE_UI_NODE},
+    [NATIVE_UI_SCROLLBAR] = {TEXT("scrollbar"), ui_range_parameters, 2, 8, TYPE_UI_NODE},
+    [NATIVE_UI_HSCROLLBAR] = {TEXT("hscrollbar"), ui_range_parameters, 2, 8, TYPE_UI_NODE},
+    [NATIVE_UI_VSCROLLBAR] = {TEXT("vscrollbar"), ui_range_parameters, 2, 8, TYPE_UI_NODE},
+    [NATIVE_UI_SPINBOX] = {TEXT("spinbox"), ui_range_parameters, 2, 5, TYPE_UI_NODE},
+    [NATIVE_UI_SEPARATOR] = {TEXT("separator"), ui_separator_parameters, 0, 2, TYPE_UI_NODE},
+    [NATIVE_UI_HSEPARATOR] = {TEXT("hseparator"), ui_named_separator_parameters, 0, 1, TYPE_UI_NODE},
+    [NATIVE_UI_VSEPARATOR] = {TEXT("vseparator"), ui_named_separator_parameters, 0, 1, TYPE_UI_NODE},
+    [NATIVE_UI_RANGE_STYLE] = {TEXT("range_style"), ui_range_style_parameters, 1, 4, TYPE_VOID},
+    [NATIVE_UI_TOGGLE] = {TEXT("toggle"), ui_toggle_parameters, 1, 3, TYPE_VOID},
     [NATIVE_UI_TEXTBOX] = {TEXT("textbox"), ui_caption_parameters, 0, 2, TYPE_UI_NODE},
     [NATIVE_UI_TEXTAREA] = {TEXT("textarea"), ui_caption_parameters, 0, 2, TYPE_UI_NODE},
     [NATIVE_UI_OPTIONBUTTON] = {TEXT("optionbutton"), ui_option_parameters, 1, 3, TYPE_UI_NODE},
@@ -2624,6 +2652,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_UI_PANEL, NATIVE_UI_SKIN_PART, NATIVE_UI_SET_VARIATION},
         {NATIVE_UI_PANEL, NATIVE_UI_STACKPANEL, NATIVE_UI_SET_SPLIT_POSITION},
         {NATIVE_UI_PANEL, NATIVE_UI_TABPANEL, NATIVE_UI_SET_CANVAS},
+        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_SPINBOX},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
@@ -2811,7 +2840,7 @@ const NativeEnum *native_enums(size_t *count)
     static const Text ui_parts[UI_PART_COUNT] = {
         TEXT("BACKGROUND"), TEXT("FOCUS"), TEXT("INDICATOR"), TEXT("TRACK"), TEXT("FILL"), TEXT("THUMB"),
         TEXT("ARROW"), TEXT("SELECTION"), TEXT("CARET"), TEXT("COMPOSITION"), TEXT("DIVIDER"),
-        TEXT("TAB"), TEXT("PAGE"), TEXT("FOLD_HEADER"), TEXT("CANVAS"),
+        TEXT("TAB"), TEXT("PAGE"), TEXT("FOLD_HEADER"), TEXT("CANVAS"), TEXT("INCREMENT"), TEXT("DECREMENT"),
     };
     static const Text ui_part_states[UI_PART_STATE_COUNT] = {
         TEXT("NORMAL"), TEXT("HOVERED"), TEXT("PRESSED"), TEXT("DISABLED"), TEXT("FOCUSED"),
@@ -2821,11 +2850,18 @@ const NativeEnum *native_enums(size_t *count)
         [UI_START] = TEXT("START"), [UI_MIDDLE] = TEXT("CENTER"), [UI_END] = TEXT("END"), [UI_STRETCH] = TEXT("STRETCH"),
     };
     static const Text ui_axes[UI_AXIS_COUNT] = {TEXT("HORIZONTAL"), TEXT("VERTICAL")};
+    static const Text ui_image_modes[UI_IMAGE_MODE_COUNT] = {
+        TEXT("STRETCH"), TEXT("FIT"), TEXT("COVER"), TEXT("CENTER"), TEXT("TILE"),
+    };
     static const Text ui_controls[UI_CONTROL_COUNT] = {
         [UI_STACKPANEL] = TEXT("STACKPANEL"), [UI_FLOWPANEL] = TEXT("FLOWPANEL"),
         [UI_HFLOW] = TEXT("HFLOW"), [UI_VFLOW] = TEXT("VFLOW"), [UI_ASPECTRATIOPANEL] = TEXT("ASPECTRATIOPANEL"),
         [UI_SPLITPANEL] = TEXT("SPLITPANEL"), [UI_HSPLIT] = TEXT("HSPLIT"), [UI_VSPLIT] = TEXT("VSPLIT"),
         [UI_TABPANEL] = TEXT("TABPANEL"), [UI_FOLDPANEL] = TEXT("FOLDPANEL"), [UI_CANVASVIEW] = TEXT("CANVASVIEW"),
+        [UI_TOGGLESWITCH] = TEXT("TOGGLESWITCH"), [UI_HSLIDER] = TEXT("HSLIDER"), [UI_VSLIDER] = TEXT("VSLIDER"),
+        [UI_SCROLLBAR] = TEXT("SCROLLBAR"), [UI_HSCROLLBAR] = TEXT("HSCROLLBAR"), [UI_VSCROLLBAR] = TEXT("VSCROLLBAR"),
+        [UI_SEPARATOR] = TEXT("SEPARATOR"), [UI_HSEPARATOR] = TEXT("HSEPARATOR"), [UI_VSEPARATOR] = TEXT("VSEPARATOR"),
+        [UI_SPINBOX] = TEXT("SPINBOX"),
         [UI_ALL] = TEXT("ALL"), [UI_PANEL] = TEXT("PANEL"), [UI_STACK] = TEXT("STACK"),
         [UI_HBOX] = TEXT("HBOX"), [UI_VBOX] = TEXT("VBOX"), [UI_GRID] = TEXT("GRID"),
         [UI_ANCHOR] = TEXT("ANCHOR"), [UI_CENTER] = TEXT("CENTER"), [UI_PADDING] = TEXT("PADDING"),
@@ -2972,6 +3008,7 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_UI_PANEL, TEXT("part"), TYPE_UI_PART, ui_parts, UI_PART_COUNT},
         {NATIVE_UI_PANEL, TEXT("state"), TYPE_UI_PART_STATE, ui_part_states, UI_PART_STATE_COUNT},
         {NATIVE_UI_PANEL, TEXT("axis"), TYPE_UI_AXIS, ui_axes, UI_AXIS_COUNT},
+        {NATIVE_UI_PANEL, TEXT("image_mode"), TYPE_UI_IMAGE_MODE, ui_image_modes, UI_IMAGE_MODE_COUNT},
         {NATIVE_UI_PANEL, TEXT("align"), TYPE_UI_ALIGN, ui_alignments, UI_ALIGN_COUNT},
         {NATIVE_UI_PANEL, TEXT("control"), TYPE_UI_CONTROL, ui_controls, UI_CONTROL_COUNT},
         {NATIVE_GRID_LINE, TEXT("connectivity"), TYPE_GRID_CONNECTIVITY, grid_connectivity, GRID_CONNECTIVITY_COUNT},

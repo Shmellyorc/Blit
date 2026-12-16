@@ -104,6 +104,30 @@ static const char *skin_image(Graphics *graphics, Rect box, Image *image, const 
     return graphics_blit_image(graphics, image, &options);
 }
 
+static const char *draw_image_mode(Graphics *graphics, Rect box, Image *image, UiImageMode mode, uint32_t tint)
+{
+    if (!drawable(box)) return NULL;
+    ImageView view = image_view(image);
+    Rect source = {0, 0, view.width, view.height};
+    if (mode == UI_IMAGE_TILE) {
+        Ninepatch patch = {.source = source, .center = PATCH_TILE};
+        PatchDraw draw = {.bounds = box, .tint = tint};
+        return graphics_draw_ninepatch(graphics, (TextureSource){.image = image}, patch, &draw);
+    }
+    double fit_x = box.width / source.width, fit_y = box.height / source.height;
+    double scale = mode == UI_IMAGE_CENTER ? 1 : mode == UI_IMAGE_FIT ? fmin(fit_x, fit_y) : fmax(fit_x, fit_y);
+    source.width = fmin(source.width, box.width / scale);
+    source.height = fmin(source.height, box.height / scale);
+    source.x = (view.width - source.width) * 0.5;
+    source.y = (view.height - source.height) * 0.5;
+    SpriteDraw draw = {
+        .position = {box.x + (box.width - source.width * scale) * 0.5,
+                     box.y + (box.height - source.height * scale) * 0.5},
+        .scale = {scale, scale}, .region = source, .has_region = true, .tint = tint,
+    };
+    return graphics_blit_image(graphics, image, &draw);
+}
+
 static const char *draw_background(const UiDraw *draw, const UiNode *node, const UiTheme *theme,
                                    uint32_t tint, UiSkinState state, Image *image, const UiSkin *skin, const UiPartRule *part)
 {
@@ -112,14 +136,18 @@ static const char *draw_background(const UiDraw *draw, const UiNode *node, const
     }
     uint32_t color = node->background;
     if (image) {
+        if (node->kind == UI_IMAGE && node->node_overrides && !skin->has_patch &&
+            node->node_overrides->image_mode != UI_IMAGE_STRETCH) {
+            return draw_image_mode(draw->graphics, ui_content_bounds(node), image, node->node_overrides->image_mode, tint);
+        }
         return skin_image(draw->graphics, node->bounds, image, skin, tint);
     }
     if (!node->has_background) {
         if (theme->defined & (1u << UI_BACKGROUND_COLOR)) {
             color = theme->colors[UI_BACKGROUND_COLOR];
         } else if (node->kind == UI_BUTTON || node->kind == UI_TEXTUREBUTTON ||
-                   node->kind == UI_CHECKBOX || node->kind == UI_TEXTBOX ||
-                   node->kind == UI_TEXTAREA || node->kind == UI_OPTIONBUTTON) {
+                   ui_boolean_kind(node->kind) || node->kind == UI_TEXTBOX ||
+                   node->kind == UI_TEXTAREA || node->kind == UI_OPTIONBUTTON || node->kind == UI_SPINBOX) {
             static const UiThemeColor select[UI_SKIN_COUNT] = {
                 [UI_NORMAL] = UI_SURFACE_COLOR, [UI_HOVERED] = UI_HOVER_COLOR, [UI_PRESSED] = UI_PRESSED_COLOR,
                 [UI_DISABLED] = UI_DISABLED_COLOR, [UI_FOCUSED] = UI_SURFACE_COLOR,
@@ -137,23 +165,25 @@ static const char *draw_range(const UiDraw *draw, const UiNode *node, const UiTh
     if (!drawable(area)) {
         return NULL;
     }
-    double ratio = (node->range.value - node->range.minimum) / (node->range.maximum - node->range.minimum);
+    UiRangeGeometry geometry = ui_range_geometry(node);
+    bool slider = ui_slider_kind(node->kind), scrollbar = ui_scrollbar_kind(node->kind);
     uint32_t accent = color_multiply(tint, theme->colors[UI_ACCENT_COLOR]);
-    double height = node->kind == UI_SLIDER ? fmin(area.height, 5) : area.height;
-    Rect track = {area.x, area.y + (area.height - height) * 0.5, area.width, height};
-    const char *failure = part_box(draw, node, track, UI_PART_TRACK, state, tint,
+    const char *failure = part_box(draw, node, geometry.track, UI_PART_TRACK, state, tint,
                                     skinned ? 0 : color_multiply(tint, theme->colors[UI_SURFACE_COLOR]));
     if (!failure) {
-        track.width *= ratio;
-        failure = part_box(draw, node, track, UI_PART_FILL, state, tint, accent);
+        failure = part_box(draw, node, geometry.fill, UI_PART_FILL, state, tint, scrollbar ? 0 : accent);
     }
-    if (!failure && node->kind == UI_SLIDER) {
-        double radius = fmin(5, fmin(area.height, area.width) * 0.5);
-        double x = area.x + radius + ratio * (area.width - 2 * radius);
-        double y = area.y + area.height * 0.5;
+    if (!failure && (slider || scrollbar) && drawable(geometry.thumb)) {
+        Rect box = geometry.thumb;
         const UiPartRule *thumb = part_rule(node, UI_PART_THUMB, state, UI_PART_NORMAL);
-        failure = thumb ? paint_part(draw->graphics, (Rect){x - radius, y - radius, radius * 2, radius * 2}, thumb, tint) :
-                          draw_circle(draw->graphics, (Vec2){x, y}, radius, true, 1, accent);
+        if (thumb) {
+            failure = paint_part(draw->graphics, box, thumb, tint);
+        } else if (slider) {
+            double radius = box.width * 0.5;
+            failure = draw_circle(draw->graphics, (Vec2){box.x + radius, box.y + radius}, radius, true, 1, accent);
+        } else {
+            failure = fill(draw->graphics, box, accent);
+        }
     }
     return failure;
 }
@@ -223,8 +253,32 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
         const UiPartRule *indicator = part_rule(node, UI_PART_INDICATOR, state == UI_PART_NORMAL ? value : state, value);
         failure = indicator ? paint_part(draw->graphics, mark, indicator, tint) :
                               draw_rect(draw->graphics, mark, checked, 1, accent);
-    } else if (node->kind == UI_SLIDER || node->kind == UI_PROGRESSBAR) {
+    } else if (node->kind == UI_TOGGLESWITCH) {
+        bool checked = ui_checked(node);
+        UiPartState value = checked ? UI_PART_CHECKED : UI_PART_UNCHECKED;
+        UiPartState active = state == UI_PART_NORMAL ? value : state;
+        double width = fmin(34, fmax(0, box.width - 10)), height = fmin(14, box.height);
+        Rect track = {box.x + 5, box.y + (box.height - height) * 0.5, width, height};
+        Rect thumb = {track.x + (checked ? fmax(0, width - height) : 0), track.y, fmin(height, width), height};
+        const UiPartRule *track_rule = part_rule(node, UI_PART_TRACK, active, value);
+        const UiPartRule *thumb_rule = part_rule(node, UI_PART_THUMB, active, value);
+        failure = track_rule ? paint_part(draw->graphics, track, track_rule, tint) :
+                              fill(draw->graphics, track, checked ? accent : color_multiply(tint, theme->colors[UI_PRESSED_COLOR]));
+        if (!failure) {
+            failure = thumb_rule ? paint_part(draw->graphics, thumb, thumb_rule, tint) : fill(draw->graphics, thumb, text);
+        }
+    } else if (ui_range_kind(node->kind) && node->kind != UI_SPINBOX) {
         failure = draw_range(draw, node, theme, tint, state, skinned);
+    } else if (ui_separator_kind(node->kind)) {
+        Rect line = ui_content_bounds(node);
+        if (ui_range_style(node).axis == UI_AXIS_HORIZONTAL) {
+            line.y += fmax(0, line.height - 1) * 0.5;
+            line.height = fmin(1, line.height);
+        } else {
+            line.x += fmax(0, line.width - 1) * 0.5;
+            line.width = fmin(1, line.width);
+        }
+        failure = part_box(draw, node, line, UI_PART_DIVIDER, state, tint, accent);
     } else if (ui_split_kind(node->kind)) {
         failure = part_box(draw, node, ui_split_divider(node), UI_PART_DIVIDER, state, tint,
                            color_multiply(tint, theme->colors[UI_SURFACE_COLOR]));
@@ -265,6 +319,27 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
         }
         if (!failure && editing) {
             failure = draw_edit_marker(draw, node, origin, tint, accent, text);
+        }
+    }
+    return failure;
+}
+
+static const char *draw_spin_buttons(const UiDraw *draw, const UiNode *node, const UiTheme *theme,
+                                    uint32_t tint, UiPartState state)
+{
+    const char *failure = NULL;
+    for (unsigned i = 0; i < 2 && !failure; ++i) {
+        bool increment = i == 0;
+        Rect box = ui_spin_button(node, increment);
+        UiPart part = increment ? UI_PART_INCREMENT : UI_PART_DECREMENT;
+        const UiPartRule *rule = part_rule(node, part, state, UI_PART_NORMAL);
+        if (rule) {
+            failure = paint_part(draw->graphics, box, rule, tint);
+        } else if (drawable(box)) {
+            double x = box.x + box.width * 0.5, y = box.y + box.height * 0.5;
+            double w = fmin(4, box.width * 0.5), h = fmin(2, box.height * 0.5) * (increment ? 1 : -1);
+            failure = draw_triangle(draw->graphics, (Vec2){x - w, y + h}, (Vec2){x + w, y + h},
+                                    (Vec2){x, y - h}, true, 1, color_multiply(tint, theme->colors[UI_ACCENT_COLOR]));
         }
     }
     return failure;
@@ -351,11 +426,14 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
     const UiPartRule *background = NULL;
     if (own_visible && (node->has_themed_parts || node->node_overrides)) {
         UiPartState fallback = UI_PART_NORMAL;
-        if (node->kind == UI_CHECKBOX) fallback = ui_checked(node) ? UI_PART_CHECKED : UI_PART_UNCHECKED;
+        if (ui_toggleable(node)) fallback = ui_checked(node) ? UI_PART_CHECKED : UI_PART_UNCHECKED;
         background = part_rule(node, UI_PART_BACKGROUND, state == UI_NORMAL ? fallback : (UiPartState)state, fallback);
     }
     const char *failure = own_visible ?
         draw_background(draw, node, &theme, tint, state, image, skin, background) : NULL;
+    if (!failure && own_visible && node->kind == UI_SPINBOX) {
+        failure = draw_spin_buttons(draw, node, &theme, tint, (UiPartState)state);
+    }
     Rect content_clip = node->style.clip ? ui_intersection(ui_content_bounds(node), clip) : clip;
     if (!failure && node->style.clip) {
         failure = graphics_set_scissor(draw->graphics, &content_clip);

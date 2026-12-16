@@ -168,6 +168,7 @@ void ui_destroy_node_overrides(UiNodeOverrides *style)
     if (style) {
         destroy_parts(style->rules);
         free((char *)style->variation.data);
+        free((char *)style->toggle_group.data);
         free(style);
     }
 }

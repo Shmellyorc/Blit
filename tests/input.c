@@ -107,6 +107,50 @@ static int tab_input(void)
     return 0;
 }
 
+static int range_input(void)
+{
+    UiNode *slider = NULL;
+    CHECK(!ui_create(UI_VSLIDER, (Text){0}, (Text){0}, ui_default_style(UI_VSLIDER), 0, &slider));
+    ui_set_handle(slider, (ObjectHandle){1, 1});
+    CHECK(!ui_set_range(slider, (UiRange){.minimum = 0, .maximum = 100, .step = 10}));
+    CHECK(!ui_layout(slider, NULL, (Vec2){0, 0}, (Vec2){16, 100}));
+    UiInteraction interaction = {0};
+    UiNotices notices = {0};
+    bool consumed;
+    UiInputFrame frame = {.pointer = {8, 25}, .viewport = {0, 0, 16, 100},
+                          .pointer_present = true, .pointer_pressed = true, .pointer_down = true};
+    CHECK(!ui_update(&interaction, slider, frame, split_lookup, slider, &notices, &consumed) && consumed);
+    CHECK(ui_range(slider).value == 80);
+    frame = (UiInputFrame){.up = true};
+    CHECK(!ui_update(&interaction, slider, frame, split_lookup, slider, &notices, &consumed) && consumed);
+    CHECK(ui_range(slider).value == 90);
+    UiRangeStyle presentation = ui_range_style(slider);
+    presentation.reversed = true;
+    CHECK(!ui_set_range_style(slider, presentation));
+    CHECK(!ui_update(&interaction, slider, frame, split_lookup, slider, &notices, &consumed) && consumed);
+    CHECK(ui_range(slider).value == 80);
+    ui_destroy(slider);
+
+    UiNode *bar = NULL;
+    CHECK(!ui_create(UI_HSCROLLBAR, (Text){0}, (Text){0}, ui_default_style(UI_HSCROLLBAR), 0, &bar));
+    ui_set_handle(bar, (ObjectHandle){2, 1});
+    CHECK(!ui_set_range(bar, (UiRange){.minimum = 0, .maximum = 100, .step = 10, .value = 40}));
+    CHECK(!ui_set_range_style(bar, (UiRangeStyle){.page = 100}));
+    CHECK(!ui_layout(bar, NULL, (Vec2){0, 0}, (Vec2){100, 16}));
+    interaction = (UiInteraction){0};
+    frame = (UiInputFrame){.pointer = {25, 8}, .viewport = {0, 0, 100, 16},
+                           .pointer_present = true, .pointer_pressed = true, .pointer_down = true};
+    CHECK(!ui_update(&interaction, bar, frame, split_lookup, bar, &notices, &consumed) && consumed);
+    CHECK(ui_range(bar).value == 40);
+    frame.pointer.x = 45;
+    frame.pointer_pressed = false;
+    CHECK(!ui_update(&interaction, bar, frame, split_lookup, bar, &notices, &consumed) && consumed);
+    CHECK(ui_range(bar).value == 80);
+    ui_destroy(bar);
+    ui_discard_notices(&notices);
+    return 0;
+}
+
 static void poll_input(Input *input)
 {
     input_begin_frame(input);
@@ -389,6 +433,7 @@ int main(void)
     CHECK(!trace_roundtrip());
     CHECK(!split_drag());
     CHECK(!tab_input());
+    CHECK(!range_input());
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
     return 0;
 }

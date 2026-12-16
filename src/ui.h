@@ -29,12 +29,48 @@ typedef enum {
     UI_LABEL, UI_IMAGE, UI_BUTTON, UI_TEXTUREBUTTON, UI_CHECKBOX, UI_SLIDER, UI_PROGRESSBAR,
     UI_TEXTBOX, UI_TEXTAREA, UI_OPTIONBUTTON, UI_NINEPATCH, UI_CUSTOM, UI_ALL,
     UI_STACKPANEL, UI_FLOWPANEL, UI_HFLOW, UI_VFLOW, UI_ASPECTRATIOPANEL,
-    UI_SPLITPANEL, UI_HSPLIT, UI_VSPLIT, UI_TABPANEL, UI_FOLDPANEL, UI_CANVASVIEW, UI_CONTROL_COUNT,
+    UI_SPLITPANEL, UI_HSPLIT, UI_VSPLIT, UI_TABPANEL, UI_FOLDPANEL, UI_CANVASVIEW,
+    UI_TOGGLESWITCH, UI_HSLIDER, UI_VSLIDER, UI_SCROLLBAR, UI_HSCROLLBAR, UI_VSCROLLBAR,
+    UI_SEPARATOR, UI_HSEPARATOR, UI_VSEPARATOR, UI_SPINBOX, UI_CONTROL_COUNT,
 } UiKind;
 
 typedef enum { UI_START, UI_MIDDLE, UI_END, UI_STRETCH } UiAlign;
 enum { UI_ALIGN_COUNT = UI_STRETCH + 1 };
 typedef enum { UI_AXIS_HORIZONTAL, UI_AXIS_VERTICAL, UI_AXIS_COUNT } UiAxis;
+typedef enum {
+    UI_IMAGE_STRETCH, UI_IMAGE_FIT, UI_IMAGE_COVER, UI_IMAGE_CENTER, UI_IMAGE_TILE, UI_IMAGE_MODE_COUNT,
+} UiImageMode;
+
+static inline bool ui_scrollbar_kind(UiKind kind)
+{
+    return kind >= UI_SCROLLBAR && kind <= UI_VSCROLLBAR;
+}
+
+static inline bool ui_slider_kind(UiKind kind)
+{
+    return kind == UI_SLIDER || kind == UI_HSLIDER || kind == UI_VSLIDER;
+}
+
+static inline bool ui_range_kind(UiKind kind)
+{
+    return ui_slider_kind(kind) || ui_scrollbar_kind(kind) || kind == UI_PROGRESSBAR || kind == UI_SPINBOX;
+}
+
+static inline bool ui_separator_kind(UiKind kind)
+{
+    return kind >= UI_SEPARATOR && kind <= UI_VSEPARATOR;
+}
+
+static inline bool ui_boolean_kind(UiKind kind)
+{
+    return kind == UI_CHECKBOX || kind == UI_TOGGLESWITCH;
+}
+
+typedef struct {
+    UiAxis axis;
+    bool reversed;
+    double page;
+} UiRangeStyle;
 
 typedef struct {
     Vec2 maximum;
@@ -91,7 +127,7 @@ typedef enum { UI_NORMAL, UI_HOVERED, UI_PRESSED, UI_DISABLED, UI_FOCUSED, UI_SK
 typedef enum {
     UI_PART_BACKGROUND, UI_PART_FOCUS, UI_PART_INDICATOR, UI_PART_TRACK, UI_PART_FILL, UI_PART_THUMB,
     UI_PART_ARROW, UI_PART_SELECTION, UI_PART_CARET, UI_PART_COMPOSITION, UI_PART_DIVIDER,
-    UI_PART_TAB, UI_PART_PAGE, UI_PART_FOLD_HEADER, UI_PART_CANVAS, UI_PART_COUNT,
+    UI_PART_TAB, UI_PART_PAGE, UI_PART_FOLD_HEADER, UI_PART_CANVAS, UI_PART_INCREMENT, UI_PART_DECREMENT, UI_PART_COUNT,
 } UiPart;
 typedef enum {
     UI_PART_NORMAL, UI_PART_HOVERED, UI_PART_PRESSED, UI_PART_DISABLED, UI_PART_FOCUSED,
@@ -169,6 +205,7 @@ const char *ui_select_tab(UiNode *node, int64_t index);
 bool ui_expanded(const UiNode *node);
 void ui_set_expanded(UiNode *node, bool expanded);
 const char *ui_set_canvas(UiNode *node, Canvas *canvas, bool stretch);
+const char *ui_set_image_mode(UiNode *node, UiImageMode mode);
 Rect ui_bounds(const UiNode *node);
 Vec2 ui_local_position(const UiNode *node);
 Vec2 ui_scroll(const UiNode *node);
@@ -193,7 +230,12 @@ void ui_set_text_layout(UiNode *node, TextLayoutOptions options, bool align);
 TextLayoutOptions ui_text_style(const UiNode *node);
 const char *ui_set_range(UiNode *node, UiRange range);
 UiRange ui_range(const UiNode *node);
+UiRangeStyle ui_range_style(const UiNode *node);
+const char *ui_set_range_style(UiNode *node, UiRangeStyle style);
+bool ui_toggleable(const UiNode *node);
+const char *ui_configure_toggle(UiNode *node, bool enabled, Text group);
 const char *ui_set_checked(UiNode *node, bool checked);
+const char *ui_change_checked(UiNode *node, bool checked, UiNode **cleared);
 bool ui_checked(const UiNode *node);
 const char *ui_set_options(UiNode *node, const Text *options, size_t count, int64_t selected);
 const char *ui_select(UiNode *node, int64_t selected);

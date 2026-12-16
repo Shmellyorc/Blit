@@ -352,6 +352,49 @@ Rect ui_content_bounds(const UiNode *node)
     return inset_rect(node->bounds, node->style.padding);
 }
 
+static Rect range_rect(Rect area, bool horizontal, double start, double length, double cross, double thickness)
+{
+    return horizontal ? (Rect){area.x + start, area.y + cross, length, thickness} :
+                        (Rect){area.x + cross, area.y + start, thickness, length};
+}
+
+UiRangeGeometry ui_range_geometry(const UiNode *node)
+{
+    Rect area = ui_content_bounds(node);
+    UiRangeStyle style = ui_range_style(node);
+    bool horizontal = style.axis == UI_AXIS_HORIZONTAL;
+    bool scrollbar = ui_scrollbar_kind(node->kind);
+    bool slider = ui_slider_kind(node->kind);
+    double length = horizontal ? area.width : area.height;
+    double cross = horizontal ? area.height : area.width;
+    double track_size = slider ? fmin(cross, 5) : cross;
+    double center = (cross - track_size) * 0.5;
+    double extent = node->range.maximum - node->range.minimum;
+    double amount = (node->range.value - node->range.minimum) / extent;
+    bool reverse = style.reversed != (!horizontal && !scrollbar);
+    UiRangeGeometry geometry = {
+        .track = range_rect(area, horizontal, 0, length, center, track_size),
+        .fill = range_rect(area, horizontal, reverse ? length * (1 - amount) : 0,
+                           length * amount, center, track_size),
+        .horizontal = horizontal, .reverse = reverse,
+    };
+    if (slider || scrollbar) {
+        double thumb = slider ? fmin(10, fmin(cross, length)) : fmin(length, fmax(10, length * style.page / (extent + style.page)));
+        double thickness = slider ? thumb : cross;
+        geometry.travel = length - thumb;
+        geometry.thumb = range_rect(area, horizontal, geometry.travel * (reverse ? 1 - amount : amount),
+                                    thumb, (cross - thickness) * 0.5, thickness);
+    }
+    return geometry;
+}
+
+Rect ui_spin_button(const UiNode *node, bool increment)
+{
+    Rect box = node->bounds;
+    double width = fmin(box.width, node->style.padding.right);
+    return (Rect){box.x + box.width - width, box.y + (increment ? 0 : box.height * 0.5), width, box.height * 0.5};
+}
+
 Rect ui_page_body(const UiNode *node)
 {
     Rect area = ui_content_bounds(node);

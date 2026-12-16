@@ -137,4 +137,43 @@ ui.activate(fold_view)
 assert(checked and ui.value(fold_view))
 free(fold_view)
 free(tab_view)
+
+left_toggle := ui.button("Left")
+right_toggle := ui.toggleswitch("Right")
+ui.toggle(left_toggle, group = "side")
+ui.toggle(right_toggle, group = "side")
+toggle_root := ui.hbox([left_toggle, right_toggle])
+left_changed := true
+right_changed := false
+fn left_selected(value : bool)
+    left_changed = value
+end
+fn right_selected(value : bool)
+    right_changed = value
+end
+left_toggle.changed.connect(left_selected)
+right_toggle.changed.connect(right_selected)
+ui.set_value(left_toggle, true)
+ui.activate(right_toggle)
+assert(not left_changed and right_changed and not ui.value(left_toggle) and ui.value(right_toggle))
+ui.activate(left_toggle)
+assert(left_changed and not right_changed and ui.value(left_toggle) and not ui.value(right_toggle))
+ui.toggle(left_toggle, enabled = false)
+assert(ui.value(left_toggle) == nil)
+free(toggle_root)
+
+spin := ui.spinbox(0, 10, value = 2, increment = 0.5)
+spin.changed.connect(volume_changed)
+ui.set_text(spin, "8.6")
+assert(ui.value(spin) == 2 and ui.text(spin) == "8.6")
+ui.activate(spin)
+assert(ui.value(spin) == 8.5 and ui.text(spin) == "8.5" and number_received == 8.5)
+ui.set_text(spin, "-")
+ui.activate(spin)
+assert(ui.value(spin) == 8.5 and ui.text(spin) == "8.5")
+ui.focus(spin)
+ui.set_text(spin, "40")
+ui.focus(nil)
+assert(ui.value(spin) == 10 and ui.text(spin) == "10.0" and number_received == 10)
+free(spin)
 print("UI signals and focused lifetimes verified")

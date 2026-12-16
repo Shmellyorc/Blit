@@ -223,7 +223,7 @@ print(outer())
         ("import random\nrandom.create(42).\n", "random.create(42).",
          {"seed", "int", "float", "choose", "shuffle"}),
         ('import ui\nui.button("Run").\n', 'ui.button("Run").',
-         {"pressed", "focused", "blurred"}),
+         {"pressed", "changed", "focused", "blurred"}),
         ('import image\nimage.create(1, 1).\n', "image.create(1, 1).", set()),
         ('import "/lib/Shapes.bl" as shapes\nprint(shapes.location.)\n', "shapes.location.", vector_fields),
         ('import "/lib/Shapes.bl" as shapes\nshapes.area().size.\n', "shapes.area().size.", vector_fields),

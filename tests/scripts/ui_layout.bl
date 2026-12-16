@@ -284,4 +284,16 @@ ui.activate(fold)
 assert(ui.value(fold) and ui.layout(fold).height == closed_height + 20)
 free(fold)
 
+ranges := ui.vbox([ui.hslider(0, 100), ui.vslider(0, 100, increment = 10),
+    ui.scrollbar(0, 100, page = 25), ui.hscrollbar(0, 100), ui.vscrollbar(0, 100),
+    ui.separator(), ui.hseparator(), ui.vseparator()])
+vertical_slider := ui.child(ranges, 1)
+ui.set_value(vertical_slider, 36)
+assert(ui.value(vertical_slider) == 40)
+ui.set_value(ui.child(ranges, 2), 120)
+assert(ui.value(ui.child(ranges, 2)) == 100)
+ui.layout(ranges)
+assert(ui.bounds(vertical_slider).height == 96)
+free(ranges)
+
 print("retained UI ownership and layout verified")

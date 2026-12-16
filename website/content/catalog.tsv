@@ -682,12 +682,12 @@ ui	padding	function	ui_node	?children : any	?spacing : float	?padding : any	?siz
 ui	scroll	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?columns : int	?anchor : vec2
 ui	listview	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?columns : int	?anchor : vec2
 ui	label	function	ui_node	text : any	?size : float	?name : string	?font : font
-ui	image	function	ui_node	image : image	?name : string
+ui	image	function	ui_node	image : image	?name : string	?mode : ui_image_mode
 ui	button	function	ui_node	text : string	?name : string
 ui	texturebutton	function	ui_node	?image : image	?name : string	?hover : any	?pressed : any	?disabled : any	?borders : any	?focused : any
 ui	checkbox	function	ui_node	text : string	?checked : bool	?name : string
-ui	slider	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string
-ui	progressbar	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string
+ui	slider	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool
+ui	progressbar	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool
 ui	textbox	function	ui_node	?text : string	?name : string
 ui	textarea	function	ui_node	?text : string	?name : string
 ui	optionbutton	function	ui_node	options : array	?selected : int	?name : string
@@ -743,6 +743,19 @@ ui	tabpanel	function	ui_node	?children : any	?spacing : float	?padding : any	?si
 ui	foldpanel	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?title : string	?expanded : bool
 ui	canvasview	function	ui_node	canvas : canvas	?children : any	?size : vec2	?padding : any	?name : string	?stretch : bool
 ui	set_canvas	function	void	node : ui_node	canvas : any	?stretch : bool
+ui	toggleswitch	function	ui_node	?text : string	?checked : bool	?name : string
+ui	hslider	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool
+ui	vslider	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool
+ui	scrollbar	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool	?page : float
+ui	hscrollbar	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool	?page : float
+ui	vscrollbar	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool	?page : float
+ui	separator	function	ui_node	?axis : ui_axis	?name : string
+ui	hseparator	function	ui_node	?name : string
+ui	vseparator	function	ui_node	?name : string
+ui	range_style	function	void	node : ui_node	?axis : ui_axis	?reversed : bool	?page : float
+ui	toggle	function	void	node : ui_node	?enabled : bool	?group : string
+ui	set_image_mode	function	void	node : ui_node	mode : ui_image_mode
+ui	spinbox	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance
@@ -1111,6 +1124,8 @@ ui	part.TAB	enum	11
 ui	part.PAGE	enum	12
 ui	part.FOLD_HEADER	enum	13
 ui	part.CANVAS	enum	14
+ui	part.INCREMENT	enum	15
+ui	part.DECREMENT	enum	16
 ui	state.NORMAL	enum	0
 ui	state.HOVERED	enum	1
 ui	state.PRESSED	enum	2
@@ -1123,6 +1138,11 @@ ui	state.DRAG_ACCEPTED	enum	8
 ui	state.DRAG_REJECTED	enum	9
 ui	axis.HORIZONTAL	enum	0
 ui	axis.VERTICAL	enum	1
+ui	image_mode.STRETCH	enum	0
+ui	image_mode.FIT	enum	1
+ui	image_mode.COVER	enum	2
+ui	image_mode.CENTER	enum	3
+ui	image_mode.TILE	enum	4
 ui	align.START	enum	0
 ui	align.CENTER	enum	1
 ui	align.END	enum	2
@@ -1161,6 +1181,16 @@ ui	control.VSPLIT	enum	30
 ui	control.TABPANEL	enum	31
 ui	control.FOLDPANEL	enum	32
 ui	control.CANVASVIEW	enum	33
+ui	control.TOGGLESWITCH	enum	34
+ui	control.HSLIDER	enum	35
+ui	control.VSLIDER	enum	36
+ui	control.SCROLLBAR	enum	37
+ui	control.HSCROLLBAR	enum	38
+ui	control.VSCROLLBAR	enum	39
+ui	control.SEPARATOR	enum	40
+ui	control.HSEPARATOR	enum	41
+ui	control.VSEPARATOR	enum	42
+ui	control.SPINBOX	enum	43
 grid	connectivity.CARDINAL	enum	0
 grid	connectivity.ALL	enum	1
 scene	transition_type.CROSSFADE	enum	0

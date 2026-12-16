@@ -62,7 +62,12 @@ typedef struct UiNodeOverrides {
     UiLayoutOptions layout;
     UiPageLayout *pages;
     UiCanvasBinding *canvas;
+    UiRangeStyle range_style;
+    Text toggle_group;
+    UiImageMode image_mode;
     bool has_layout;
+    bool has_range_style;
+    bool toggle_button;
 } UiNodeOverrides;
 
 struct UiNode {
@@ -182,6 +187,16 @@ void ui_destroy_node_overrides(UiNodeOverrides *style);
 TextAlign ui_text_alignment(const UiNode *node);
 bool ui_paint_order(UiNode *node);
 Rect ui_content_bounds(const UiNode *node);
+typedef struct {
+    Rect track;
+    Rect fill;
+    Rect thumb;
+    double travel;
+    bool horizontal;
+    bool reverse;
+} UiRangeGeometry;
+UiRangeGeometry ui_range_geometry(const UiNode *node);
+Rect ui_spin_button(const UiNode *node, bool increment);
 Rect ui_page_body(const UiNode *node);
 Rect ui_header_bounds(const UiNode *node, size_t index, double offset);
 size_t ui_header_at(const UiNode *node, Vec2 point);
