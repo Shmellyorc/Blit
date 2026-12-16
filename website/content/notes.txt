@@ -262,6 +262,8 @@ ui.start_drag Start a programmatic drag from a source or a stable collection ite
 ui.drop_at Attempt to drop the current payload at a registered destination and end the drag.
 ui.cancel_drag Cancel the current drag and release its payload and preview.
 ui.dragging Check whether a drag payload is active.
+ui.control_info Return an owned description of a control's constructor, properties, child policy, skin parts and signals.
+ui.control_accepts Check whether two control kinds can be an ordinary parent and child before instantiation.
 ui.collection_drop_target Find a stable item ID and placement at a point on a laid-out collection. Free the returned record after use.
 ui.can_move_item Check placement, identity conflicts, and tree cycles for a move within or between collections.
 ui.move_item Reorder or transfer an item or a tree branch while preserving stable IDs.

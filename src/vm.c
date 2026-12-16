@@ -54,7 +54,7 @@
 #include "tile_world.h"
 #include "pathfinding.h"
 #include "particles.h"
-#include "ui.h"
+#include "ui_registry.h"
 #include "ui_file_dialog.h"
 #include "ui_input.h"
 #ifdef BLIT_ENABLE_LOCALE
@@ -8397,6 +8397,139 @@ static bool ui_failure(Vm *vm, const Frame *frame, NativeId operation, const cha
     return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "ui.%s: %s", natives[operation].name.data, failure);
 }
 
+static bool ui_info_array(Vm *vm, const Frame *frame, Value owner, const char *field, Type element, Value *array)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_array(&vm->heap, element, 0, frame->id, site, array);
+    if (status == HEAP_OK) {
+        status = heap_dict_insert(&vm->heap, owner, value_string(text_from_cstr(field)), *array, TYPE_INFER, true);
+        if (status != HEAP_OK) heap_free(&vm->heap, *array);
+    }
+    return check_heap(vm, frame, span, status);
+}
+
+static bool ui_info_adopt(Vm *vm, const Frame *frame, Value array, Value entry)
+{
+    HeapStatus status = heap_array_add(&vm->heap, array, entry, true);
+    if (status != HEAP_OK) heap_free(&vm->heap, entry);
+    return check_heap(vm, frame, active_span(frame), status);
+}
+
+static Value ui_info_limit(const UiPropertySpec *spec, double number)
+{
+    if (spec->type == TYPE_INT || spec->domain == UI_DOMAIN_COUNT || spec->domain == UI_DOMAIN_BYTES)
+        return value_integer((int64_t)number);
+    return (Value){.kind = VALUE_FLOAT, .as.decimal = number};
+}
+
+static bool ui_info_property(Vm *vm, const Frame *frame, UiKind kind, UiPropertyId id, Value array)
+{
+    const UiPropertySpec *spec = &ui_property_specs[id];
+    static const char *const domains[] = {"none", "number", "number", "bytes", "count"};
+    Value nil = {.kind = VALUE_NIL};
+    Text rule = ui_property_default_rule(kind, id);
+    Vec2 minimum = ui_property_component_minimum(kind, id);
+    Value lower = spec->type == TYPE_VEC2 && minimum.x != minimum.y ? (Value){.kind = VALUE_VEC2, .as.vec2 = minimum} :
+                                                                   ui_info_limit(spec, minimum.y);
+    const char *fields[] = {"id", "name", "type", "group", "default", "default_rule", "domain",
+                            "minimum", "maximum", "special", "runtime_only"};
+    Value values[] = {value_integer(id), value_string(spec->name), value_string(text_from_cstr(type_name(spec->type))),
+        value_string(ui_property_group_name(spec->group)), ui_property_default(kind, id), rule.length ? value_string(rule) : nil,
+        value_string(text_from_cstr(domains[spec->domain])), spec->domain != UI_DOMAIN_NONE ? lower : nil,
+        spec->domain != UI_DOMAIN_NONE ? ui_info_limit(spec, spec->maximum) : nil,
+        spec->domain == UI_DOMAIN_SENTINEL ? ui_info_limit(spec, spec->sentinel) : nil,
+        value_bool(spec->runtime_only)};
+    Value entry;
+    if (!named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, &entry)) return false;
+    const NativeEnum *enumeration = native_enum(spec->type);
+    if (enumeration) {
+        Value choices;
+        if (!ui_info_array(vm, frame, entry, "choices", enumeration->type, &choices)) {
+            heap_free(&vm->heap, entry);
+            return false;
+        }
+        for (size_t i = 0; i < enumeration->count; ++i) {
+            Value choice = {.kind = VALUE_ENUM, .as.enumeration = {enumeration->type, (int64_t)i}};
+            HeapStatus status = heap_array_add(&vm->heap, choices, choice, false);
+            if (status != HEAP_OK) {
+                heap_free(&vm->heap, entry);
+                return check_heap(vm, frame, active_span(frame), status);
+            }
+        }
+    }
+    return ui_info_adopt(vm, frame, array, entry);
+}
+
+static bool ui_info_part(Vm *vm, const Frame *frame, Value array, UiPart part)
+{
+    const char *fields[] = {"part", "name"};
+    Value values[] = {{.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_PART, part}}, value_string(ui_part_names[part])};
+    Value entry, states;
+    if (!named_values(vm, frame, fields, values, 2, &entry)) return false;
+    if (!ui_info_array(vm, frame, entry, "states", TYPE_UI_PART_STATE, &states)) {
+        heap_free(&vm->heap, entry);
+        return false;
+    }
+    unsigned mask = ui_part_states(part);
+    for (unsigned i = 0; i < UI_PART_STATE_COUNT; ++i) {
+        if (!(mask & (1u << i))) continue;
+        HeapStatus status = heap_array_add(&vm->heap, states, (Value){.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_PART_STATE, i}}, false);
+        if (status != HEAP_OK) {
+            heap_free(&vm->heap, entry);
+            return check_heap(vm, frame, active_span(frame), status);
+        }
+    }
+    return ui_info_adopt(vm, frame, array, entry);
+}
+
+static bool native_ui_control_info(Vm *vm, const Frame *frame, const Slot *args, Value *result)
+{
+    int64_t control = args[0].value.as.enumeration.integer;
+    if (control < 0 || control >= UI_CONTROL_COUNT) return ui_failure(vm, frame, NATIVE_UI_CONTROL_INFO, "unknown UI control");
+    UiKind kind = (UiKind)control;
+    const UiControlSpec *spec = &ui_control_specs[kind];
+    const Native *ctor = spec->constructor == NATIVE_COUNT ? NULL : &natives[spec->constructor];
+    size_t child_limit = spec->children == UI_CHILD_PRIVATE ? 0 : ui_child_policy_limit(spec->children);
+    const char *fields[] = {"id", "control", "name", "constructor", "child_policy", "child_limit", "collection", "tooltip"};
+    Value values[] = {value_integer(control), args[0].value, value_string(ui_control_names[kind]),
+        ctor ? value_string(ctor->name) : (Value){.kind = VALUE_NIL}, value_string(ui_child_policy_name(spec->children)),
+        value_integer((int64_t)child_limit), value_bool(ui_control_has(kind, UI_CONTROL_COLLECTION)), value_bool(kind == UI_TOOLTIP)};
+    if (!named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, result)) return false;
+    Value properties, parameters, parts, signals;
+    if (!ui_info_array(vm, frame, *result, "properties", TYPE_DICT, &properties) ||
+        !ui_info_array(vm, frame, *result, "parameters", TYPE_DICT, &parameters) ||
+        !ui_info_array(vm, frame, *result, "parts", TYPE_DICT, &parts) ||
+        !ui_info_array(vm, frame, *result, "signals", TYPE_STRING, &signals)) goto fail;
+    for (unsigned i = 0; i < UI_PROPERTY_COUNT; ++i) {
+        if (ui_property_applies(kind, (UiPropertyId)i) && !ui_info_property(vm, frame, kind, (UiPropertyId)i, properties)) goto fail;
+    }
+    for (unsigned i = 0; ctor && i < ctor->parameter_count; ++i) {
+        const ParameterInfo *parameter = &ctor->parameters[i];
+        UiPropertyId property = ui_property_lookup(parameter->name);
+        if ((property == UI_PROP_COLUMNS || property == UI_PROP_ANCHOR) && !ui_property_applies(kind, property)) continue;
+        const char *names[] = {"name", "type", "required"};
+        Value parameter_values[] = {value_string(parameter->name), value_string(text_from_cstr(type_name(parameter->type))),
+                                    value_bool(i < ctor->minimum_arguments)};
+        Value entry;
+        if (!named_values(vm, frame, names, parameter_values, 3, &entry) || !ui_info_adopt(vm, frame, parameters, entry)) goto fail;
+    }
+    uint32_t mask = ui_control_parts(kind);
+    for (unsigned i = 0; i < UI_PART_COUNT; ++i) {
+        if ((mask & (UINT32_C(1) << i)) && !ui_info_part(vm, frame, parts, (UiPart)i)) goto fail;
+    }
+    for (unsigned i = 0; ctor && i < UI_EVENT_COUNT; ++i) {
+        if (!ui_event_supported(kind, (UiEvent)i)) continue;
+        HeapStatus status = heap_array_add(&vm->heap, signals, value_string(ui_event_name(i)), false);
+        if (!check_heap(vm, frame, active_span(frame), status)) goto fail;
+    }
+    return true;
+
+fail:
+    heap_free(&vm->heap, *result);
+    return false;
+}
+
 static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Value member, Value *result)
 {
     Span span = active_span(frame);
@@ -8467,25 +8600,6 @@ static bool dispatch_ui_notices(Vm *vm, const Frame *frame, UiNotices *notices)
     return ok;
 }
 
-static bool read_insets(Value value, UiInsets *insets)
-{
-    if (value.kind == VALUE_VEC2) {
-        Vec2 pair = value.as.vec2;
-        *insets = (UiInsets){pair.x, pair.y, pair.x, pair.y};
-    } else if (value.kind == VALUE_RECT) {
-        Rect values = value.as.rect;
-        *insets = (UiInsets){values.x, values.y, values.width, values.height};
-    } else {
-        Value number;
-        if (value_coerce(value, TYPE_FLOAT, &number)) {
-            return false;
-        }
-        double distance = number.as.decimal;
-        *insets = (UiInsets){distance, distance, distance, distance};
-    }
-    return true;
-}
-
 static bool set_label_text(Vm *vm, const Frame *frame, NativeId operation, UiNode *node, Value input)
 {
     StyledText styled = {0};
@@ -8510,7 +8624,7 @@ static bool native_ui_filedialog(Vm *vm, const Frame *frame, const Slot *args, V
         .location = args[0].bound ? value_string_text(args[0].value) : text_from_cstr("."),
         .directories = directories,
         .extension = args[2].bound ? value_string_text(args[2].value) : (Text){0},
-        .title = args[3].bound ? value_string_text(args[3].value) : text_from_cstr(directories ? "Choose folder" : "Open file"),
+        .title = args[3].bound ? value_string_text(args[3].value) : ui_default_title(UI_FILEDIALOG, (Text){0}, directories),
         .size = args[4].bound ? args[4].value.as.vec2 : (Vec2){0},
         .has_size = args[4].bound,
         .name = args[5].bound ? value_string_text(args[5].value) : (Text){0},
@@ -8523,25 +8637,9 @@ static bool native_ui_filedialog(Vm *vm, const Frame *frame, const Slot *args, V
 
 static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
-    bool pages_or_canvas = operation >= NATIVE_UI_TABPANEL && operation <= NATIVE_UI_CANVASVIEW;
-    bool new_container = pages_or_canvas || (operation >= NATIVE_UI_STACKPANEL && operation <= NATIVE_UI_VSPLIT);
-    UiKind kind;
-    switch (operation) {
-    case NATIVE_UI_POPUP: kind = UI_POPUP; break;
-    case NATIVE_UI_DIALOG: kind = UI_DIALOG; break;
-    case NATIVE_UI_WINDOW: kind = UI_WINDOW; break;
-    case NATIVE_UI_POPUPMENU: kind = UI_POPUPMENU; break;
-    case NATIVE_UI_MENUBAR: kind = UI_MENUBAR; break;
-    case NATIVE_UI_MENUITEM: kind = UI_MENUITEM; break;
-    case NATIVE_UI_TOOLTIP: kind = UI_TOOLTIP; break;
-    default:
-        kind = pages_or_canvas ? (UiKind)(UI_TABPANEL + (operation - NATIVE_UI_TABPANEL)) :
-               new_container ? (UiKind)(UI_STACKPANEL + (operation - NATIVE_UI_STACKPANEL)) :
-                               (UiKind)(operation - NATIVE_UI_PANEL);
-        break;
-    }
+    UiKind kind = ui_control_from_constructor(operation);
     bool overlay = ui_overlay_kind(kind);
-    new_container |= kind == UI_MENUBAR;
+    bool new_container = (kind >= UI_STACKPANEL && kind <= UI_CANVASVIEW) || kind == UI_MENUBAR;
     UiStyle style = ui_default_style(kind);
     unsigned fields = 0;
     Text name = {0}, title = {0};
@@ -8575,7 +8673,7 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
         if (args[1].bound) children = args[1].value;
         if (args[2].bound) { style.size = args[2].value.as.vec2; fields |= UI_STYLE_SIZE; }
         if (args[3].bound) {
-            if (!read_insets(args[3].value, &style.padding)) return ui_failure(vm, frame, operation, "invalid canvas view padding");
+            if (!ui_read_insets(args[3].value, &style.padding)) return ui_failure(vm, frame, operation, "invalid canvas view padding");
             fields |= UI_STYLE_PADDING;
         }
         if (args[4].bound) name = value_string_text(args[4].value);
@@ -8593,7 +8691,7 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
             children = args[0].value;
         }
         if (args[1].bound) style.spacing = args[1].value.as.decimal;
-        if (args[2].bound && !read_insets(args[2].value, &style.padding)) {
+        if (args[2].bound && !ui_read_insets(args[2].value, &style.padding)) {
             return ui_failure(vm, frame, operation, "padding requires a number, vec2 or rect");
         }
         if (args[3].bound) {
@@ -8606,13 +8704,13 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
         }
         if (!new_container && args[5].bound) {
             int64_t columns = args[5].value.as.integer;
-            if (kind != UI_GRID || columns < 1 || columns > 256) {
+            if (!ui_property_applies(kind, UI_PROP_COLUMNS) || !ui_property_number_valid(UI_PROP_COLUMNS, (double)columns)) {
                 return ui_failure(vm, frame, operation, "columns apply to grids and must be in 1..256");
             }
             style.columns = (int)columns;
         }
         if (!new_container && args[6].bound) {
-            if (kind != UI_ANCHOR) {
+            if (!ui_property_applies(kind, UI_PROP_ANCHOR)) {
                 return ui_failure(vm, frame, operation, "anchor applies to anchor containers");
             }
             style.anchor = args[6].value.as.vec2;
@@ -8621,7 +8719,7 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
     if (children.kind != VALUE_ARRAY && children.kind != VALUE_UI_NODE && children.kind != VALUE_NIL) {
         return ui_failure(vm, frame, operation, "children must be an owned node or array of owned nodes");
     }
-    if (kind == UI_FOLDPANEL) title = args[5].bound ? value_string_text(args[5].value) : name;
+    if (kind == UI_FOLDPANEL) title = args[5].bound ? value_string_text(args[5].value) : ui_default_title(kind, name, false);
     if (!valid_utf8(name) || !valid_utf8(title)) {
         return ui_failure(vm, frame, operation, "UI names and text must be valid UTF-8");
     }
@@ -8684,51 +8782,15 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
 static const char *native_ui_style(UiNode *node, const Slot *args)
 {
     UiStyle style = ui_authored_style(node);
-    if (args[1].bound) { style.size = args[1].value.as.vec2; }
-    if (args[2].bound) { style.minimum = args[2].value.as.vec2; }
-    if (args[3].bound) { style.offset = args[3].value.as.vec2; }
-    if ((args[4].bound && !read_insets(args[4].value, &style.padding)) ||
-        (args[5].bound && !read_insets(args[5].value, &style.margin))) {
-        return "padding and margin require a number, vec2 or rect";
+    bool layout = args[UI_PROP_MAXIMUM + 1].bound || args[UI_PROP_WEIGHT + 1].bound;
+    UiLayoutOptions options = layout ? ui_layout_options(node) : (UiLayoutOptions){0};
+    unsigned fields = 0;
+    for (unsigned i = 0; i <= UI_PROP_WEIGHT; ++i) {
+        if (!args[i + 1].bound) continue;
+        const char *failure = ui_style_property(ui_kind(node), (UiPropertyId)i, args[i + 1].value, &style, &options, &fields);
+        if (failure) return failure;
     }
-    if (args[6].bound) { style.horizontal = (UiAlign)args[6].value.as.enumeration.integer; }
-    if (args[7].bound) { style.vertical = (UiAlign)args[7].value.as.enumeration.integer; }
-    if (args[8].bound) { style.spacing = args[8].value.as.decimal; }
-    if (args[9].bound) { style.visible = args[9].value.as.boolean; }
-    if (args[10].bound) { style.enabled = args[10].value.as.boolean; }
-    if (args[11].bound) { style.clip = args[11].value.as.boolean; }
-    if (args[12].bound) {
-        int64_t columns = args[12].value.as.integer;
-        if (ui_kind(node) != UI_GRID || columns < 1 || columns > 256) {
-            return "columns apply to grids and must be in 1..256";
-        }
-        style.columns = (int)columns;
-    }
-    if (args[13].bound) {
-        if (ui_kind(node) != UI_ANCHOR && ui_kind(node) != UI_ASPECTRATIOPANEL) {
-            return "anchor applies to anchor and aspect ratio containers";
-        }
-        style.anchor = args[13].value.as.vec2;
-    }
-    if (args[14].bound) {
-        int64_t layer = args[14].value.as.integer;
-        if (layer < INT_MIN || layer > INT_MAX) {
-            return "UI layer exceeds the supported range";
-        }
-        style.layer = (int)layer;
-    }
-    if (args[15].bound) { style.font_size = args[15].value.as.decimal; }
-    unsigned fields = (args[1].bound ? UI_STYLE_SIZE : 0) | (args[2].bound ? UI_STYLE_MINIMUM : 0) |
-                      (args[4].bound ? UI_STYLE_PADDING : 0) | (args[5].bound ? UI_STYLE_MARGIN : 0) |
-                      (args[6].bound ? UI_STYLE_HORIZONTAL : 0) | (args[7].bound ? UI_STYLE_VERTICAL : 0) |
-                      (args[8].bound ? UI_STYLE_SPACING : 0) | (args[15].bound ? UI_STYLE_FONT_SIZE : 0);
-    if (args[16].bound || args[17].bound) {
-        UiLayoutOptions options = ui_layout_options(node);
-        if (args[16].bound) options.maximum = args[16].value.as.vec2;
-        if (args[17].bound) options.weight = args[17].value.as.vec2;
-        return ui_configure_layout(node, style, fields, options);
-    }
-    return ui_set_style(node, style, fields);
+    return layout ? ui_configure_layout(node, style, fields, options) : ui_set_style(node, style, fields);
 }
 
 static bool read_ui_image(Vm *vm, const Frame *frame, const Slot *slot, const Image **result)
@@ -8751,30 +8813,17 @@ static bool read_skin_borders(const Slot *slot, UiSkinSpec *skin)
         skin->patch = &slot->value.as.ninepatch;
         return true;
     }
-    return read_insets(slot->value, &skin->borders);
+    return ui_read_insets(slot->value, &skin->borders);
 }
 
 static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
-    UiKind kind;
-    if (operation == NATIVE_UI_GRIDVIEW || operation == NATIVE_UI_TREEVIEW) {
-        kind = operation == NATIVE_UI_GRIDVIEW ? UI_GRIDVIEW : UI_TREEVIEW;
-    } else if (operation == NATIVE_UI_COLORPICKER || operation == NATIVE_UI_COLORPICKERBUTTON) {
-        kind = operation == NATIVE_UI_COLORPICKER ? UI_COLORPICKER : UI_COLORPICKERBUTTON;
-    } else if (operation == NATIVE_UI_MENUBUTTON) {
-        kind = UI_MENUBUTTON;
-    } else if (operation == NATIVE_UI_SPINBOX) {
-        kind = UI_SPINBOX;
-    } else if (operation >= NATIVE_UI_TOGGLESWITCH) {
-        kind = (UiKind)(UI_TOGGLESWITCH + operation - NATIVE_UI_TOGGLESWITCH);
-    } else {
-        kind = (UiKind)(operation - NATIVE_UI_PANEL);
-    }
+    UiKind kind = ui_control_from_constructor(operation);
     UiStyle style = ui_default_style(kind);
     Text name = {0}, text = {0};
     UiSkinSpec skin = {0};
     UiRange range = {0};
-    Text choices[256];
+    Text choices[UI_CHOICE_LIMIT];
     size_t count = 0;
     int64_t selected = 0;
     Span span = active_span(frame);
@@ -8810,10 +8859,9 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
             style.minimum = args[5].value.as.enumeration.integer == UI_AXIS_VERTICAL ?
                 (Vec2){cross, along} : (Vec2){along, cross};
         }
-        range = (UiRange){args[0].value.as.decimal, args[1].value.as.decimal,
-                           args[3].bound ? args[3].value.as.decimal :
-                               kind == UI_SPINBOX ? fmin(1, args[1].value.as.decimal - args[0].value.as.decimal) : 0,
-                           args[2].bound ? args[2].value.as.decimal : args[0].value.as.decimal};
+        range = ui_default_range(kind, args[0].value.as.decimal, args[1].value.as.decimal);
+        if (args[2].bound) range.value = args[2].value.as.decimal;
+        if (args[3].bound) range.step = args[3].value.as.decimal;
     } else if (kind == UI_GRIDVIEW || kind == UI_TREEVIEW) {
         name_slot = 0;
     } else if (kind == UI_COLORPICKER || kind == UI_COLORPICKERBUTTON) {
@@ -8929,8 +8977,9 @@ static const char *native_ui_typography(UiNode *node, const Slot *args)
     if (args[3].bound) { options.spacing = args[3].value.as.decimal; }
     if (args[4].bound) { options.line_spacing = args[4].value.as.decimal; }
     if (args[5].bound) { options.direction = (TextDirection)args[5].value.as.enumeration.integer; }
-    if (!(options.wrap >= 0 && options.wrap <= 1e6 && options.spacing >= 0 && options.spacing <= 1024 &&
-          options.line_spacing >= 0 && options.line_spacing <= 1024)) {
+    if (!ui_property_number_valid(UI_PROP_TEXT_WRAP, options.wrap) ||
+        !ui_property_number_valid(UI_PROP_LETTER_SPACING, options.spacing) ||
+        !ui_property_number_valid(UI_PROP_LINE_SPACING, options.line_spacing)) {
         return "UI wrap and spacing exceed the supported range";
     }
     ui_set_text_layout(node, options, args[1].bound);
@@ -8954,8 +9003,8 @@ static bool native_ui_theme_style(Vm *vm, const Frame *frame, UiThemeResource *t
     UiThemeStyle style = {.style = ui_default_style(UI_ALL)};
     if (args[2].bound) { style.style.size = args[2].value.as.vec2; style.fields |= UI_STYLE_SIZE; }
     if (args[3].bound) { style.style.minimum = args[3].value.as.vec2; style.fields |= UI_STYLE_MINIMUM; }
-    if ((args[4].bound && !read_insets(args[4].value, &style.style.padding)) ||
-        (args[5].bound && !read_insets(args[5].value, &style.style.margin))) {
+    if ((args[4].bound && !ui_read_insets(args[4].value, &style.style.padding)) ||
+        (args[5].bound && !ui_read_insets(args[5].value, &style.style.margin))) {
         return ui_failure(vm, frame, NATIVE_UI_THEME_STYLE, "padding and margin require a number, vec2 or rect");
     }
     if (args[4].bound) { style.fields |= UI_STYLE_PADDING; }
@@ -10241,12 +10290,6 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
 {
     if (vm->ui_drag_callback && (operation == NATIVE_UI_UPDATE || operation == NATIVE_UI_DRAW))
         return ui_failure(vm, frame, operation, "cannot update or draw UI during a drag callback");
-    if (operation <= NATIVE_UI_LABEL || operation == NATIVE_UI_CUSTOM) {
-        return native_ui_create(vm, frame, operation, args, result);
-    }
-    if (operation <= NATIVE_UI_NINEPATCH) {
-        return native_ui_control(vm, frame, operation, args, result);
-    }
     if (vm->ui_row_building && (operation == NATIVE_UI_LAYOUT || operation == NATIVE_UI_DRAW ||
         operation == NATIVE_UI_UPDATE || operation == NATIVE_UI_FOCUS))
         return ui_failure(vm, frame, operation, "a row factory cannot run UI layout, rendering or input");
@@ -12585,11 +12628,20 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_PARTICLES_CREATE && id <= NATIVE_PARTICLES_TRAIL) {
         return native_particles(vm, frame, id, args, result);
     }
+    if (natives[id].result == TYPE_UI_NODE) {
+        UiKind control = ui_control_from_constructor(id);
+        if (control == UI_FILEDIALOG) return native_ui_filedialog(vm, frame, args, result);
+        if (control != UI_CONTROL_COUNT) {
+            if (control == UI_LABEL || ui_control_specs[control].children != UI_CHILD_NONE)
+                return native_ui_create(vm, frame, id, args, result);
+            return native_ui_control(vm, frame, id, args, result);
+        }
+    }
     if (id >= NATIVE_UI_PANEL && id <= NATIVE_UI_SET_THEME) {
         return native_ui(vm, frame, id, args, result);
     }
-    if (id == NATIVE_V3_UI_LABEL || id == NATIVE_V3_UI_SET_TEXT) {
-        return native_ui(vm, frame, id == NATIVE_V3_UI_LABEL ? NATIVE_UI_LABEL : NATIVE_UI_SET_TEXT, args, result);
+    if (id == NATIVE_V3_UI_SET_TEXT) {
+        return native_ui(vm, frame, NATIVE_UI_SET_TEXT, args, result);
     }
     if (id >= NATIVE_SCENE_ADD && id <= NATIVE_SCENE_TRANSITION) {
         return native_scene(vm, frame, id, args, result);
@@ -12743,15 +12795,13 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         *result = value_color(args[0].value.as.byte, args[1].value.as.byte, args[2].value.as.byte,
                               args[3].bound ? args[3].value.as.byte : UINT8_MAX);
         return true;
-    case NATIVE_UI_STACKPANEL: case NATIVE_UI_FLOWPANEL: case NATIVE_UI_HFLOW: case NATIVE_UI_VFLOW:
-    case NATIVE_UI_ASPECTRATIOPANEL: case NATIVE_UI_SPLITPANEL: case NATIVE_UI_HSPLIT: case NATIVE_UI_VSPLIT:
-    case NATIVE_UI_TABPANEL: case NATIVE_UI_FOLDPANEL: case NATIVE_UI_CANVASVIEW:
-    case NATIVE_UI_POPUP: case NATIVE_UI_DIALOG: case NATIVE_UI_WINDOW:
-    case NATIVE_UI_POPUPMENU: case NATIVE_UI_MENUBAR: case NATIVE_UI_MENUITEM:
-    case NATIVE_UI_TOOLTIP:
-        return native_ui_create(vm, frame, id, args, result);
-    case NATIVE_UI_FILEDIALOG:
-        return native_ui_filedialog(vm, frame, args, result);
+    case NATIVE_UI_CONTROL_INFO: return native_ui_control_info(vm, frame, args, result);
+    case NATIVE_UI_CONTROL_ACCEPTS: {
+        int64_t parent = args[0].value.as.enumeration.integer, child = args[1].value.as.enumeration.integer;
+        *result = value_bool(parent >= 0 && parent < UI_CONTROL_COUNT && child >= 0 && child < UI_CONTROL_COUNT &&
+                             ui_controls_accept_child((UiKind)parent, (UiKind)child, true));
+        return true;
+    }
     case NATIVE_UI_FILE_DIALOG_LOCATION: case NATIVE_UI_SET_FILE_DIALOG_LOCATION: case NATIVE_UI_SET_TOOLTIP:
         return native_ui(vm, frame, id, args, result);
     case NATIVE_UI_DRAG_SOURCE: case NATIVE_UI_DROP_TARGET: case NATIVE_UI_START_DRAG:
@@ -12759,11 +12809,6 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_ui_drag(vm, frame, id, args, result);
     case NATIVE_UI_COLLECTION_DROP_TARGET: case NATIVE_UI_CAN_MOVE_ITEM: case NATIVE_UI_MOVE_ITEM:
         return native_ui_items(vm, frame, id, args, result);
-    case NATIVE_UI_TOGGLESWITCH: case NATIVE_UI_HSLIDER: case NATIVE_UI_VSLIDER:
-    case NATIVE_UI_SCROLLBAR: case NATIVE_UI_HSCROLLBAR: case NATIVE_UI_VSCROLLBAR:
-    case NATIVE_UI_SEPARATOR: case NATIVE_UI_HSEPARATOR: case NATIVE_UI_VSEPARATOR: case NATIVE_UI_SPINBOX: case NATIVE_UI_MENUBUTTON:
-    case NATIVE_UI_COLORPICKER: case NATIVE_UI_COLORPICKERBUTTON: case NATIVE_UI_GRIDVIEW: case NATIVE_UI_TREEVIEW:
-        return native_ui_control(vm, frame, id, args, result);
     case NATIVE_UI_OPEN_POPUP: case NATIVE_UI_CLOSE_POPUP: case NATIVE_UI_POPUP_OPEN:
         return native_ui_overlay(vm, frame, id, args, result);
     case NATIVE_UI_SET_ITEMS: case NATIVE_UI_ITEM_SELECTION: case NATIVE_UI_SELECT_ITEM: case NATIVE_UI_SET_ITEM:

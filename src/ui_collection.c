@@ -50,7 +50,7 @@ void ui_free_collection(UiCollection *collection)
 
 bool ui_is_collection_kind(UiKind kind)
 {
-    return kind == UI_LISTVIEW || kind == UI_GRIDVIEW || kind == UI_TREEVIEW;
+    return ui_control_has(kind, UI_CONTROL_COLLECTION);
 }
 
 bool ui_has_items(const UiNode *node)
@@ -152,8 +152,9 @@ static const char *build_items(const UiNode *node, const UiItemSpec *items, size
 {
     if (!ui_is_collection_kind(node->kind) || (node->child_count && !ui_has_items(node)))
         return "collection items require a listview, gridview or treeview without ordinary children";
-    if ((count && !items) || count > UI_ITEM_LIMIT || !(size.y >= 1 && size.y <= 10000 && size.x >= 0 && size.x <= 10000) ||
-        (node->kind == UI_GRIDVIEW && size.x < 1))
+    Vec2 lower = ui_property_component_minimum(node->kind, UI_PROP_ITEM_SIZE);
+    double upper = ui_property_specs[UI_PROP_ITEM_SIZE].maximum;
+    if ((count && !items) || count > UI_ITEM_LIMIT || !(size.y >= lower.y && size.y <= upper && size.x >= lower.x && size.x <= upper))
         return "invalid collection count or dimensions";
     UiCollection *next = calloc(1, sizeof *next);
     if (!next) return "out of memory creating UI collection";

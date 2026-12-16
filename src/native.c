@@ -19,7 +19,7 @@
 #include "tile_import.h"
 #include "tile_navigation.h"
 #include "tween.h"
-#include "ui.h"
+#include "ui_registry.h"
 #include "viewport.h"
 #include "web_transport.h"
 
@@ -1354,13 +1354,11 @@ static const ParameterInfo ui_font_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("font", TYPE_ANY),
 };
 static const ParameterInfo ui_style_parameters[] = {
-    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("minimum", TYPE_VEC2),
-    GAME_PARAMETER("offset", TYPE_VEC2), GAME_PARAMETER("padding", TYPE_ANY), GAME_PARAMETER("margin", TYPE_ANY),
-    GAME_PARAMETER("horizontal", TYPE_UI_ALIGN), GAME_PARAMETER("vertical", TYPE_UI_ALIGN),
-    GAME_PARAMETER("spacing", TYPE_FLOAT),
-    GAME_PARAMETER("visible", TYPE_BOOL), GAME_PARAMETER("enabled", TYPE_BOOL), GAME_PARAMETER("clip", TYPE_BOOL),
-    GAME_PARAMETER("columns", TYPE_INT), GAME_PARAMETER("anchor", TYPE_VEC2), GAME_PARAMETER("layer", TYPE_INT),
-    GAME_PARAMETER("font_size", TYPE_FLOAT), GAME_PARAMETER("maximum", TYPE_VEC2), GAME_PARAMETER("stretch_weight", TYPE_VEC2),
+    GAME_PARAMETER("node", TYPE_UI_NODE),
+#define STYLE(id, name, field, type, parameter, group, kinds, domain, lo, hi, special, flag, storage) \
+    GAME_PARAMETER(#name, TYPE_##parameter),
+#include "ui_style_properties.def"
+#undef STYLE
 };
 static const ParameterInfo ui_layout_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("size", TYPE_VEC2),
@@ -1442,6 +1440,10 @@ static const ParameterInfo ui_set_tooltip_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("tooltip", TYPE_UI_NODE), GAME_PARAMETER("delay", TYPE_FLOAT),
 };
 static const ParameterInfo ui_popup_node_parameters[] = {GAME_PARAMETER("node", TYPE_UI_NODE)};
+static const ParameterInfo ui_control_info_parameters[] = {GAME_PARAMETER("control", TYPE_UI_CONTROL)};
+static const ParameterInfo ui_control_accepts_parameters[] = {
+    GAME_PARAMETER("parent", TYPE_UI_CONTROL), GAME_PARAMETER("child", TYPE_UI_CONTROL),
+};
 static const ParameterInfo ui_drag_source_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("get_data", TYPE_ANY),
     GAME_PARAMETER("preview", TYPE_ANY), GAME_PARAMETER("show_preview", TYPE_BOOL),
@@ -2491,6 +2493,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_COLLECTION_DROP_TARGET] = {TEXT("collection_drop_target"), ui_tree_drop_target_parameters, 2, 2, TYPE_ANY},
     [NATIVE_UI_CAN_MOVE_ITEM] = {TEXT("can_move_item"), ui_move_item_parameters, 3, 5, TYPE_BOOL},
     [NATIVE_UI_MOVE_ITEM] = {TEXT("move_item"), ui_move_item_parameters, 3, 5, TYPE_VOID},
+    [NATIVE_UI_CONTROL_INFO] = {TEXT("control_info"), ui_control_info_parameters, 1, 1, TYPE_DICT},
+    [NATIVE_UI_CONTROL_ACCEPTS] = {TEXT("control_accepts"), ui_control_accepts_parameters, 2, 2, TYPE_BOOL},
     [NATIVE_UI_INVALIDATE_ITEM] = {TEXT("invalidate_item"), ui_item_expanded_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_SET_ITEM_TEMPLATE] = {TEXT("set_item_template"), ui_item_template_parameters, 2, 4, TYPE_VOID},
     [NATIVE_UI_TREE_DROP_TARGET] = {TEXT("tree_drop_target"), ui_tree_drop_target_parameters, 2, 2, TYPE_ANY},
@@ -2518,7 +2522,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_SET_TEXT] = {TEXT("set_text"), ui_text_parameters, 2, 2, TYPE_VOID},
     [NATIVE_V3_UI_SET_TEXT] = {TEXT("set_text"), ui_v3_text_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_SET_FONT] = {TEXT("set_font"), ui_font_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_STYLE] = {TEXT("style"), ui_style_parameters, 1, 18, TYPE_VOID},
+    [NATIVE_UI_STYLE] = {TEXT("style"), ui_style_parameters, 1, sizeof ui_style_parameters / sizeof *ui_style_parameters, TYPE_VOID},
     [NATIVE_UI_STACKPANEL] = {TEXT("stackpanel"), ui_directional_parameters, 0, 6, TYPE_UI_NODE},
     [NATIVE_UI_FLOWPANEL] = {TEXT("flowpanel"), ui_directional_parameters, 0, 6, TYPE_UI_NODE},
     [NATIVE_UI_HFLOW] = {TEXT("hflow"), ui_container_parameters, 0, 5, TYPE_UI_NODE},
@@ -2778,7 +2782,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_UI_PANEL, NATIVE_UI_SKIN_PART, NATIVE_UI_SET_VARIATION},
         {NATIVE_UI_PANEL, NATIVE_UI_STACKPANEL, NATIVE_UI_SET_SPLIT_POSITION},
         {NATIVE_UI_PANEL, NATIVE_UI_TABPANEL, NATIVE_UI_SET_CANVAS},
-        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_MOVE_ITEM},
+        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_CONTROL_ACCEPTS},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
@@ -2963,46 +2967,12 @@ const NativeEnum *native_enums(size_t *count)
     };
     static const Text patch_modes[PATCH_MODE_COUNT] = {TEXT("NINE"), TEXT("HORIZONTAL"), TEXT("VERTICAL")};
     static const Text patch_fills[PATCH_FILL_COUNT] = {TEXT("STRETCH"), TEXT("TILE"), TEXT("NONE")};
-    static const Text ui_parts[UI_PART_COUNT] = {
-        TEXT("BACKGROUND"), TEXT("FOCUS"), TEXT("INDICATOR"), TEXT("TRACK"), TEXT("FILL"), TEXT("THUMB"),
-        TEXT("ARROW"), TEXT("SELECTION"), TEXT("CARET"), TEXT("COMPOSITION"), TEXT("DIVIDER"),
-        TEXT("TAB"), TEXT("PAGE"), TEXT("FOLD_HEADER"), TEXT("CANVAS"), TEXT("INCREMENT"), TEXT("DECREMENT"),
-        TEXT("POPUP"), TEXT("ITEM"), TEXT("SWATCH"), TEXT("EXPANDER"), TEXT("BACKDROP"), TEXT("TITLE_BAR"), TEXT("CLOSE"),
-        TEXT("RESIZE"), TEXT("SUBMENU"), TEXT("DROP_INDICATOR"),
-    };
-    static const Text ui_part_states[UI_PART_STATE_COUNT] = {
-        TEXT("NORMAL"), TEXT("HOVERED"), TEXT("PRESSED"), TEXT("DISABLED"), TEXT("FOCUSED"),
-        TEXT("SELECTED"), TEXT("CHECKED"), TEXT("UNCHECKED"), TEXT("DRAG_ACCEPTED"), TEXT("DRAG_REJECTED"),
-    };
     static const Text ui_alignments[UI_ALIGN_COUNT] = {
         [UI_START] = TEXT("START"), [UI_MIDDLE] = TEXT("CENTER"), [UI_END] = TEXT("END"), [UI_STRETCH] = TEXT("STRETCH"),
     };
     static const Text ui_axes[UI_AXIS_COUNT] = {TEXT("HORIZONTAL"), TEXT("VERTICAL")};
     static const Text ui_image_modes[UI_IMAGE_MODE_COUNT] = {
         TEXT("STRETCH"), TEXT("FIT"), TEXT("COVER"), TEXT("CENTER"), TEXT("TILE"),
-    };
-    static const Text ui_controls[UI_CONTROL_COUNT] = {
-        [UI_STACKPANEL] = TEXT("STACKPANEL"), [UI_FLOWPANEL] = TEXT("FLOWPANEL"),
-        [UI_HFLOW] = TEXT("HFLOW"), [UI_VFLOW] = TEXT("VFLOW"), [UI_ASPECTRATIOPANEL] = TEXT("ASPECTRATIOPANEL"),
-        [UI_SPLITPANEL] = TEXT("SPLITPANEL"), [UI_HSPLIT] = TEXT("HSPLIT"), [UI_VSPLIT] = TEXT("VSPLIT"),
-        [UI_TABPANEL] = TEXT("TABPANEL"), [UI_FOLDPANEL] = TEXT("FOLDPANEL"), [UI_CANVASVIEW] = TEXT("CANVASVIEW"),
-        [UI_TOGGLESWITCH] = TEXT("TOGGLESWITCH"), [UI_HSLIDER] = TEXT("HSLIDER"), [UI_VSLIDER] = TEXT("VSLIDER"),
-        [UI_SCROLLBAR] = TEXT("SCROLLBAR"), [UI_HSCROLLBAR] = TEXT("HSCROLLBAR"), [UI_VSCROLLBAR] = TEXT("VSCROLLBAR"),
-        [UI_SEPARATOR] = TEXT("SEPARATOR"), [UI_HSEPARATOR] = TEXT("HSEPARATOR"), [UI_VSEPARATOR] = TEXT("VSEPARATOR"),
-        [UI_SPINBOX] = TEXT("SPINBOX"), [UI_MENUBUTTON] = TEXT("MENUBUTTON"),
-        [UI_COLORPICKER] = TEXT("COLORPICKER"), [UI_COLORPICKERBUTTON] = TEXT("COLORPICKERBUTTON"), [UI_GRIDVIEW] = TEXT("GRIDVIEW"), [UI_TREEVIEW] = TEXT("TREEVIEW"),
-        [UI_POPUP] = TEXT("POPUP"), [UI_DIALOG] = TEXT("DIALOG"), [UI_WINDOW] = TEXT("UIWINDOW"),
-        [UI_POPUPMENU] = TEXT("POPUPMENU"), [UI_MENUBAR] = TEXT("MENUBAR"), [UI_MENUITEM] = TEXT("MENUITEM"),
-        [UI_FILEDIALOG] = TEXT("FILEDIALOG"),
-        [UI_TOOLTIP] = TEXT("TOOLTIP"),
-        [UI_ALL] = TEXT("ALL"), [UI_PANEL] = TEXT("PANEL"), [UI_STACK] = TEXT("STACK"),
-        [UI_HBOX] = TEXT("HBOX"), [UI_VBOX] = TEXT("VBOX"), [UI_GRID] = TEXT("GRID"),
-        [UI_ANCHOR] = TEXT("ANCHOR"), [UI_CENTER] = TEXT("CENTER"), [UI_PADDING] = TEXT("PADDING"),
-        [UI_SCROLL] = TEXT("SCROLL"), [UI_LISTVIEW] = TEXT("LISTVIEW"), [UI_LABEL] = TEXT("LABEL"),
-        [UI_IMAGE] = TEXT("IMAGE"), [UI_BUTTON] = TEXT("BUTTON"), [UI_TEXTUREBUTTON] = TEXT("TEXTUREBUTTON"),
-        [UI_CHECKBOX] = TEXT("CHECKBOX"), [UI_SLIDER] = TEXT("SLIDER"), [UI_PROGRESSBAR] = TEXT("PROGRESSBAR"),
-        [UI_TEXTBOX] = TEXT("TEXTBOX"), [UI_TEXTAREA] = TEXT("TEXTAREA"), [UI_OPTIONBUTTON] = TEXT("OPTIONBUTTON"),
-        [UI_NINEPATCH] = TEXT("NINEPATCH"), [UI_CUSTOM] = TEXT("CUSTOM"),
     };
     static const Text scene_transitions[SCENE_TRANSITION_COUNT] = {
         [SCENE_CROSSFADE] = TEXT("CROSSFADE"), [SCENE_FADE] = TEXT("FADE"), [SCENE_CIRCLE] = TEXT("CIRCLE"),
@@ -3138,12 +3108,12 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_PARTICLES_CREATE, TEXT("collision_mode"), TYPE_PARTICLE_COLLISION_MODE, particle_collision_modes, PARTICLE_COLLISION_COUNT},
         {NATIVE_NINEPATCH, TEXT("mode"), TYPE_PATCH_MODE, patch_modes, PATCH_MODE_COUNT},
         {NATIVE_NINEPATCH, TEXT("fill"), TYPE_PATCH_FILL, patch_fills, PATCH_FILL_COUNT},
-        {NATIVE_UI_PANEL, TEXT("part"), TYPE_UI_PART, ui_parts, UI_PART_COUNT},
-        {NATIVE_UI_PANEL, TEXT("state"), TYPE_UI_PART_STATE, ui_part_states, UI_PART_STATE_COUNT},
+        {NATIVE_UI_PANEL, TEXT("part"), TYPE_UI_PART, ui_part_names, UI_PART_COUNT},
+        {NATIVE_UI_PANEL, TEXT("state"), TYPE_UI_PART_STATE, ui_part_state_names, UI_PART_STATE_COUNT},
         {NATIVE_UI_PANEL, TEXT("axis"), TYPE_UI_AXIS, ui_axes, UI_AXIS_COUNT},
         {NATIVE_UI_PANEL, TEXT("image_mode"), TYPE_UI_IMAGE_MODE, ui_image_modes, UI_IMAGE_MODE_COUNT},
         {NATIVE_UI_PANEL, TEXT("align"), TYPE_UI_ALIGN, ui_alignments, UI_ALIGN_COUNT},
-        {NATIVE_UI_PANEL, TEXT("control"), TYPE_UI_CONTROL, ui_controls, UI_CONTROL_COUNT},
+        {NATIVE_UI_PANEL, TEXT("control"), TYPE_UI_CONTROL, ui_control_names, UI_CONTROL_COUNT},
         {NATIVE_GRID_LINE, TEXT("connectivity"), TYPE_GRID_CONNECTIVITY, grid_connectivity, GRID_CONNECTIVITY_COUNT},
         {NATIVE_SCENE_ADD, TEXT("transition_type"), TYPE_SCENE_TRANSITION, scene_transitions, SCENE_TRANSITION_COUNT},
         {NATIVE_SCENE_ADD, TEXT("direction"), TYPE_SCENE_DIRECTION, scene_directions, SCENE_DIRECTION_COUNT},

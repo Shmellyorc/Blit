@@ -2,6 +2,7 @@
 #define BLIT_UI_INTERNAL_H
 
 #include "ui.h"
+#include "ui_registry.h"
 
 typedef struct {
     UiNode *node;
@@ -281,7 +282,7 @@ static inline bool ui_in_flow(const UiNode *node)
 
 static inline bool ui_titled_overlay(UiKind kind)
 {
-    return kind == UI_DIALOG || kind == UI_WINDOW || kind == UI_FILEDIALOG;
+    return ui_control_has(kind, UI_CONTROL_TITLED);
 }
 
 static inline bool ui_scroll_viewport(UiKind kind)
@@ -317,7 +318,7 @@ static inline bool ui_wraps(UiKind kind)
 
 static inline bool ui_split_kind(UiKind kind)
 {
-    return kind >= UI_SPLITPANEL && kind <= UI_VSPLIT;
+    return (unsigned)kind < UI_CONTROL_COUNT && ui_control_specs[kind].children == UI_CHILD_SPLIT;
 }
 
 bool ui_valid_style(UiStyle style);

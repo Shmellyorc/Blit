@@ -59,6 +59,20 @@ print(ui.child_count(menu))
 free(menu)
 ```
 
+### Inspect a control
+
+Read the runtime registry when building an inspector or a control picker.
+The child check works with control kinds before you create a node.
+
+```blit
+import ui
+
+info := ui.control_info(ui.control.MENUITEM)
+assert(info.constructor == "menuitem" and info.child_limit == 1)
+assert(ui.control_accepts(ui.control.MENUITEM, ui.control.POPUPMENU))
+free(info)
+```
+
 ## Retained UI / UI visuals and values
 
 ### Update a slider

@@ -137,24 +137,6 @@ static bool finite_vector(Vec2 value, double limit)
     return fabs(value.x) <= limit && fabs(value.y) <= limit;
 }
 
-bool ui_valid_insets(UiInsets insets)
-{
-    return insets.left >= 0 && insets.left <= 1e6 && insets.top >= 0 && insets.top <= 1e6 &&
-           insets.right >= 0 && insets.right <= 1e6 && insets.bottom >= 0 && insets.bottom <= 1e6;
-}
-
-bool ui_valid_style(UiStyle style)
-{
-    return (style.size.x == -1 || (style.size.x >= 0 && style.size.x <= 1e6)) &&
-           (style.size.y == -1 || (style.size.y >= 0 && style.size.y <= 1e6)) &&
-           style.minimum.x >= 0 && style.minimum.y >= 0 && finite_vector(style.minimum, 1e6) &&
-           finite_vector(style.offset, 1e6) && style.anchor.x >= 0 && style.anchor.x <= 1 &&
-           style.anchor.y >= 0 && style.anchor.y <= 1 && ui_valid_insets(style.padding) && ui_valid_insets(style.margin) &&
-           style.spacing >= 0 && style.spacing <= 1e6 &&
-           (style.font_size == 0 || (style.font_size >= 1 && style.font_size <= 512)) &&
-           style.columns > 0 && style.columns <= 256;
-}
-
 static bool copy_text(Text before, Text *result)
 {
     if (!before.length) {
@@ -170,114 +152,11 @@ static bool copy_text(Text before, Text *result)
     return true;
 }
 
-UiStyle ui_default_style(UiKind kind)
-{
-    UiStyle style = {.size = {-1, -1}, .anchor = {0.5, 0.5}, .columns = 1, .visible = true, .enabled = true,
-                     .clip = kind == UI_SCROLL || ui_is_collection_kind(kind) || ui_overlay_kind(kind)};
-    switch (kind) {
-    case UI_TABPANEL: case UI_FOLDPANEL: case UI_CANVASVIEW:
-        style.clip = true;
-        break;
-    case UI_SPLITPANEL: case UI_HSPLIT: case UI_VSPLIT:
-        style.spacing = 6;
-        style.clip = true;
-        break;
-    case UI_BUTTON:
-        style.minimum = (Vec2){32, 24};
-        style.padding = (UiInsets){8, 4, 8, 4};
-        break;
-    case UI_POPUP:
-        style.minimum = (Vec2){32, 24};
-        style.padding = (UiInsets){4, 4, 4, 4};
-        break;
-    case UI_TOOLTIP:
-        style.padding = (UiInsets){8, 6, 8, 6};
-        style.offset = (Vec2){12, 14};
-        break;
-    case UI_DIALOG: case UI_WINDOW:
-        style.minimum = (Vec2){100, 44};
-        style.padding = (UiInsets){8, 5, 8, 8};
-        break;
-    case UI_FILEDIALOG:
-        style.size = (Vec2){540, 380};
-        style.minimum = (Vec2){300, 180};
-        style.padding = (UiInsets){10, 6, 10, 10};
-        break;
-    case UI_POPUPMENU:
-        style.minimum = (Vec2){120, 0};
-        style.padding = (UiInsets){4, 4, 4, 4};
-        style.spacing = 2;
-        break;
-    case UI_MENUBAR:
-        style.minimum.y = 30;
-        style.padding = (UiInsets){4, 3, 4, 3};
-        style.spacing = 2;
-        style.clip = true;
-        break;
-    case UI_MENUITEM:
-        style.minimum = (Vec2){36, 24};
-        style.padding = (UiInsets){8, 4, 8, 4};
-        style.clip = true;
-        break;
-    case UI_GRIDVIEW: case UI_TREEVIEW:
-        style.minimum = (Vec2){80, 48};
-        break;
-    case UI_COLORPICKER:
-        style.minimum = (Vec2){184, 144};
-        style.padding = (UiInsets){6, 6, 6, 6};
-        break;
-    case UI_COLORPICKERBUTTON:
-        style.minimum = (Vec2){50, 24};
-        style.padding = (UiInsets){34, 4, 8, 4};
-        break;
-    case UI_CHECKBOX:
-        style.minimum = (Vec2){26, 23};
-        style.padding = (UiInsets){25, 4, 6, 4};
-        break;
-    case UI_TOGGLESWITCH:
-        style.minimum = (Vec2){48, 22};
-        style.padding = (UiInsets){44, 3, 4, 3};
-        break;
-    case UI_SLIDER: case UI_HSLIDER: case UI_PROGRESSBAR:
-        style.minimum = (Vec2){96, 16};
-        break;
-    case UI_VSLIDER:
-        style.minimum = (Vec2){16, 96};
-        break;
-    case UI_SCROLLBAR: case UI_HSCROLLBAR:
-        style.minimum = (Vec2){48, 12};
-        break;
-    case UI_VSCROLLBAR:
-        style.minimum = (Vec2){12, 48};
-        break;
-    case UI_SEPARATOR: case UI_HSEPARATOR: case UI_VSEPARATOR:
-        style.minimum = (Vec2){1, 1};
-        if (kind == UI_VSEPARATOR) style.vertical = UI_STRETCH;
-        else style.horizontal = UI_STRETCH;
-        break;
-    case UI_TEXTBOX: case UI_TEXTAREA:
-        style.minimum = kind == UI_TEXTBOX ? (Vec2){128, 26} : (Vec2){144, 72};
-        style.padding = (UiInsets){6, 4, 6, 4};
-        style.clip = true;
-        break;
-    case UI_SPINBOX:
-        style.minimum = (Vec2){96, 26};
-        style.padding = (UiInsets){6, 4, 22, 4};
-        style.clip = true;
-        break;
-    case UI_OPTIONBUTTON: case UI_MENUBUTTON:
-        style.minimum = (Vec2){76, 24};
-        style.padding = (UiInsets){8, 4, 22, 4};
-        break;
-    default: break;
-    }
-    return style;
-}
-
 const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, unsigned fields, UiNode **result)
 {
     if ((unsigned)kind >= UI_CONTROL_COUNT || kind == UI_ALL) return "invalid UI node kind";
-    if (!ui_valid_style(style) || name.length > 128 || text.length > 65536) {
+    if (!ui_valid_style(style) || name.length > (size_t)ui_property_specs[UI_PROP_NAME].maximum ||
+        text.length > (size_t)ui_property_specs[UI_PROP_TEXT].maximum) {
         return "invalid UI style, name or text length";
     }
     UiNode *node = calloc(1, sizeof *node);
@@ -434,10 +313,7 @@ bool ui_item_content(const UiNode *node)
 
 bool ui_is_container(const UiNode *node)
 {
-    if (ui_has_items(node)) return false;
-    return node->kind <= UI_LISTVIEW || node->kind == UI_CUSTOM || ui_overlay_kind(node->kind) ||
-           node->kind == UI_MENUBAR || node->kind == UI_MENUITEM ||
-           (node->kind >= UI_STACKPANEL && node->kind <= UI_CANVASVIEW);
+    return ui_control_specs[node->kind].children != UI_CHILD_NONE && !ui_has_items(node);
 }
 
 bool ui_is_split(const UiNode *node)
@@ -447,17 +323,12 @@ bool ui_is_split(const UiNode *node)
 
 bool ui_is_text_control(const UiNode *node)
 {
-    UiKind kind = node->kind;
-    return ui_titled_overlay(kind) || kind == UI_LABEL || kind == UI_BUTTON || ui_boolean_kind(kind) || kind == UI_TEXTBOX ||
-           kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON ||
-           kind == UI_COLORPICKERBUTTON || kind == UI_SPINBOX || kind == UI_MENUITEM;
+    return ui_control_has(node->kind, UI_CONTROL_TEXT);
 }
 
 static bool kind_can_focus(UiKind kind)
 {
-    return kind == UI_BUTTON || kind == UI_TEXTUREBUTTON || ui_boolean_kind(kind) || ui_slider_kind(kind) || ui_scrollbar_kind(kind) ||
-           kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON || kind == UI_CUSTOM ||
-           kind == UI_SPINBOX || kind == UI_MENUITEM || ui_color_kind(kind) || ui_has_header(kind);
+    return ui_control_has(kind, UI_CONTROL_FOCUS);
 }
 
 bool ui_can_focus(const UiNode *node)
@@ -611,12 +482,8 @@ static bool fits_child(const UiNode *parent, const UiNode *child)
 
 bool ui_accepts_child(const UiNode *parent, const UiNode *child)
 {
-    if (child->kind == UI_TOOLTIP) return false;
-    if (parent->kind == UI_MENUITEM && child->kind != UI_POPUPMENU) return false;
-    if (parent->kind == UI_MENUBAR && child->kind != UI_MENUITEM) return false;
-    if (parent->kind == UI_POPUPMENU && child->kind != UI_MENUITEM && child->kind != UI_HSEPARATOR) return false;
     return ui_is_container(parent) && parent->child_count < ui_child_limit(parent) &&
-           !(ui_overlay_kind(child->kind) && (ui_has_header(parent->kind) || ui_is_split(parent))) &&
+           ui_controls_accept_child(parent->kind, child->kind, false) &&
            fits_child(parent, child);
 }
 
@@ -628,8 +495,7 @@ bool ui_accepts_item_content(const UiNode *view, const UiNode *child)
 
 size_t ui_child_limit(const UiNode *node)
 {
-    if (node->kind == UI_MENUITEM || node->kind == UI_FILEDIALOG) return 1;
-    return ui_has_items(node) ? UI_ITEM_LIMIT : ui_is_split(node) ? 2 : UI_CHILD_LIMIT;
+    return ui_has_items(node) ? UI_ITEM_LIMIT : ui_child_policy_limit(ui_control_specs[node->kind].children);
 }
 
 bool ui_reserve_children(UiNode *parent, size_t count)
@@ -784,7 +650,7 @@ Text ui_text(const UiNode *node)
 
 const char *ui_set_styled_text(UiNode *node, Text text, TextColorRun *runs, size_t count)
 {
-    if (text.length > 65536) {
+    if (text.length > (size_t)ui_property_specs[UI_PROP_TEXT].maximum) {
         return "UI text exceeds 65536 bytes";
     }
     if (!text_equal(node->text, text)) {
@@ -843,7 +709,7 @@ void ui_set_localization(UiNode *node, LocaleBinding *binding)
 const char *ui_prepare_locale(const UiNode *node, Text text, const Font *font, TextDirection direction, UiLocaleUpdate *update)
 {
     update->direction = direction;
-    if (text.length > 65536) {
+    if (text.length > (size_t)ui_property_specs[UI_PROP_TEXT].maximum) {
         return "localized UI text exceeds 65536 bytes";
     }
     if (!text_equal(node->text, text)) {
@@ -904,23 +770,13 @@ static bool same_insets(UiInsets a, UiInsets b)
 UiLayoutOptions ui_layout_options(const UiNode *node)
 {
     const UiLayoutOptions *layout = ui_layout_override(node);
-    return layout ? *layout :
-        (UiLayoutOptions){.maximum = {-1, -1}, .weight = {1, 1}, .ratio = 1, .split = 0.5};
-}
-
-static bool valid_maximum(double size)
-{
-    return size == -1 || (size >= 0 && size <= 1e6);
+    return layout ? *layout : ui_default_layout_options();
 }
 
 const char *ui_configure_layout(UiNode *node, UiStyle style, unsigned fields, UiLayoutOptions options)
 {
     if (!ui_valid_style(style)) return "UI style received a value outside the supported range";
-    if (!valid_maximum(options.maximum.x) || !valid_maximum(options.maximum.y) ||
-        !((options.weight.x == 0 || options.weight.x >= 1e-6) &&
-          (options.weight.y == 0 || options.weight.y >= 1e-6) && finite_vector(options.weight, 1e6)) ||
-        (unsigned)options.axis >= UI_AXIS_COUNT || !(options.ratio >= 1e-6 && options.ratio <= 1e6) ||
-        !(options.split >= 0 && options.split <= 1)) {
+    if (!ui_valid_layout_options(options)) {
         return "invalid UI maximum size, stretch weight, direction or aspect ratio";
     }
     UiLayoutOptions old = ui_layout_options(node);
@@ -1086,8 +942,10 @@ const char *ui_set_range(UiNode *node, UiRange range)
     if (!ui_range_kind(node->kind)) {
         return "numeric range requires a range control";
     }
-    if (!(fabs(range.minimum) <= 1e9 && fabs(range.maximum) <= 1e9 && range.maximum > range.minimum &&
-          (range.step == 0 || (range.step >= 1e-9 && range.step <= range.maximum - range.minimum)) && isfinite(range.value))) {
+    if (!ui_property_number_valid(UI_PROP_RANGE_MINIMUM, range.minimum) ||
+        !ui_property_number_valid(UI_PROP_RANGE_MAXIMUM, range.maximum) || range.maximum <= range.minimum ||
+        !ui_property_number_valid(UI_PROP_RANGE_STEP, range.step) || range.step > range.maximum - range.minimum ||
+        !isfinite(range.value)) {
         return "invalid UI value range, step or value";
     }
     range.value = fmax(range.minimum, fmin(range.maximum, range.value));
@@ -1112,14 +970,13 @@ UiRange ui_range(const UiNode *node)
 UiRangeStyle ui_range_style(const UiNode *node)
 {
     if (node->node_overrides && node->node_overrides->has_range_style) return node->node_overrides->range_style;
-    return (UiRangeStyle){.axis = node->kind == UI_VSLIDER || node->kind == UI_VSCROLLBAR ||
-                                  node->kind == UI_VSEPARATOR ? UI_AXIS_VERTICAL : UI_AXIS_HORIZONTAL};
+    return ui_default_range_style(node->kind);
 }
 
 const char *ui_set_range_style(UiNode *node, UiRangeStyle style)
 {
     if ((!ui_range_kind(node->kind) && !ui_separator_kind(node->kind)) || node->kind == UI_SPINBOX ||
-        (unsigned)style.axis >= UI_AXIS_COUNT || !(style.page >= 0 && style.page <= 1e9) ||
+        (unsigned)style.axis >= UI_AXIS_COUNT || !ui_property_number_valid(UI_PROP_PAGE_SIZE, style.page) ||
         (!ui_scrollbar_kind(node->kind) && style.page != 0)) {
         return "invalid UI range orientation or scrollbar page size";
     }
@@ -1201,7 +1058,7 @@ static void free_choices(Text *choices, size_t count)
 
 bool ui_overlay_kind(UiKind kind)
 {
-    return kind == UI_POPUP || kind == UI_POPUPMENU || kind == UI_TOOLTIP || ui_titled_overlay(kind);
+    return ui_control_has(kind, UI_CONTROL_FLOATING);
 }
 
 UiNode *ui_tooltip(const UiNode *owner)
@@ -1343,7 +1200,7 @@ const char *ui_enable_dropdown(UiNode *node)
 const char *ui_set_options(UiNode *node, const Text *options, size_t count, int64_t selected)
 {
     bool menu = node->kind == UI_MENUBUTTON;
-    if ((!menu && node->kind != UI_OPTIONBUTTON) || !count || count > 256 ||
+    if ((!menu && node->kind != UI_OPTIONBUTTON) || !count || count > UI_CHOICE_LIMIT ||
         (menu ? selected != -1 : selected < 0 || (uint64_t)selected >= count)) {
         return menu ? "menubutton needs 1..256 choices" : "optionbutton needs 1..256 choices and a valid selection";
     }

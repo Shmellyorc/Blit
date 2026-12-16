@@ -21,6 +21,11 @@ def fingerprint():
         "src/game_value.c",
         "src/date.c",
         "src/ui.c",
+        "src/ui.h",
+        "src/ui_controls.def",
+        "src/ui_registry.c",
+        "src/ui_registry.h",
+        "src/ui_style_properties.def",
         "website/catalog.c",
         "website/content/catalog.tsv",
     ]:

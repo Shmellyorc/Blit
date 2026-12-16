@@ -1702,6 +1702,28 @@ collection handles pointer and keyboard interaction. Pool rows are private
 to the view. Configure the template after `ui.set_items` and drop the view
 to release its entire pool.
 
+#### Control metadata
+
+| Function | Behavior |
+| --- | --- |
+| `ui.control_info(control : ui.control) -> dict` | Returns an owned description of a control's constructor, child policy, properties, skin parts and signals. Free the description when finished. |
+| `ui.control_accepts(parent : ui.control, child : ui.control) -> bool` | Checks whether those kinds can form an ordinary authoring parent and child pair. `ui.add` also checks live ownership, capacity and depth. Attach a Tooltip with `ui.set_tooltip`. |
+
+The description's `parameters` list gives constructor argument names, types
+and whether they are required. Each `properties` entry gives a stable ID,
+name, type, inspector group and default. The `domain` describes numeric
+bounds, text byte limits or collection counts. `special` gives an accepted
+value with separate meaning, such as `-1` for automatic size. Enum properties
+include typed `choices`. A `default_rule` identifies a default derived from
+other data. For example, a FoldPanel title defaults to its name. Entries
+marked `runtime_only`, such as the live canvas of a CanvasView, require a
+runtime value.
+
+Skin `parts` carry typed `ui.part` values and lists of `ui.state` values. The
+`signals` list describes the control kind. Collection signals also require
+logical items configured with `ui.set_items`. `ui.control.ALL` describes the
+theme selector and its skin parts.
+
 ### UI visuals and values
 
 | Function | Behavior |

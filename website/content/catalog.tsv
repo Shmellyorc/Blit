@@ -794,6 +794,8 @@ ui	dragging	function	bool
 ui	collection_drop_target	function	any	node : ui_node	position : vec2
 ui	can_move_item	function	bool	source : ui_node	id : int	destination : ui_node	?target : any	?position : string
 ui	move_item	function	void	source : ui_node	id : int	destination : ui_node	?target : any	?position : string
+ui	control_info	function	dict	control : ui_control
+ui	control_accepts	function	bool	parent : ui_control	child : ui_control
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance

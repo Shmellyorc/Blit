@@ -1,7 +1,7 @@
 #include "program.h"
 #include "game_value.h"
 #include "date.h"
-#include "ui.h"
+#include "ui_registry.h"
 
 #include <limits.h>
 #include <stdarg.h>
@@ -1082,14 +1082,9 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     }
     c->next_reg = mark;
     Expr expression = expression_type(result);
-    if (target.native && target.callable >= NATIVE_UI_PANEL && target.callable <= NATIVE_UI_CUSTOM) {
-        expression.ui_kind = target.callable - NATIVE_UI_PANEL + 1;
-    } else if (target.native && target.callable == NATIVE_UI_MENUBUTTON) {
-        expression.ui_kind = UI_MENUBUTTON + 1;
-    } else if (target.native && target.callable == NATIVE_UI_COLORPICKER) {
-        expression.ui_kind = UI_COLORPICKER + 1;
-    } else if (target.native && target.callable == NATIVE_UI_COLORPICKERBUTTON) {
-        expression.ui_kind = UI_COLORPICKERBUTTON + 1;
+    if (target.native && result == TYPE_UI_NODE) {
+        UiKind kind = ui_control_from_constructor((NativeId)target.callable);
+        if (kind != UI_CONTROL_COUNT) expression.ui_kind = (unsigned)kind + 1;
     }
     expression.allocates_root = target.native &&
         (target.callable == NATIVE_COPY || target.callable == NATIVE_CREATE);

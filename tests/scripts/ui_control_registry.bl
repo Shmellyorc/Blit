@@ -1,0 +1,100 @@
+import ui
+
+fn property(info : dict, key : string) -> any
+    for entry in info.properties then
+        if entry.name == key then return entry end
+    end
+    return nil
+end
+
+fn parameter(info : dict, key : string) -> any
+    for entry in info.parameters then
+        if entry.name == key then return entry end
+    end
+    return nil
+end
+
+fn part(info : dict, kind : ui.part) -> any
+    for entry in info.parts then
+        if entry.part == kind then return entry end
+    end
+    return nil
+end
+
+button := ui.control_info(ui.control.BUTTON)
+assert(button.name == "BUTTON" and button.constructor == "button")
+assert(button.child_policy == "none" and button.child_limit == 0)
+assert(parameter(button, "text").required)
+assert(not parameter(button, "name").required)
+assert(property(button, "size")["default"] == vec2(-1, -1))
+assert(property(button, "minimum")["default"] == vec2(32, 24))
+assert(property(button, "padding")["default"] == rect(8, 4, 8, 4))
+assert(find(button.signals, "pressed") != nil and find(button.signals, "drag_started") != nil)
+assert(find(part(button, ui.part.DROP_INDICATOR).states, ui.state.DRAG_ACCEPTED) != nil)
+assert(find(property(button, "horizontal").choices, ui.align.STRETCH) != nil)
+assert(property(button, "columns") == nil and parameter(button, "columns") == nil)
+free(button)
+
+grid := ui.control_info(ui.control.GRID)
+columns := property(grid, "columns")
+assert(columns.minimum == 1 and columns.maximum == 256 and columns["default"] == 1)
+assert(parameter(grid, "columns") != nil and parameter(grid, "anchor") == nil)
+assert(property(grid, "anchor") == nil and property(grid, "stretch_weight").special == 0)
+holder := ui.grid(columns = columns.maximum)
+ui.style(holder, columns = columns.minimum, padding = 5, stretch_weight = vec2(0, 1))
+try
+    ui.style(holder, columns = columns.maximum + 1)
+    assert(false)
+catch problem
+    assert(problem == "ui.style: columns apply to grids and must be in 1..256")
+end
+try
+    ui.style(holder, padding = true)
+    assert(false)
+catch problem
+    assert(problem == "ui.style: padding and margin require a number, vec2 or rect")
+end
+free(holder)
+free(grid)
+try
+    print(columns.maximum)
+    assert(false)
+catch problem
+    assert(problem == "collection reference refers to a freed allocation")
+end
+
+tree := ui.control_info(ui.control.TREEVIEW)
+assert(tree.collection and tree.child_limit == 0)
+assert(property(tree, "item_size").minimum == vec2(0, 1) and property(tree, "item_size")["default"] == vec2(96, 24))
+assert(part(tree, ui.part.EXPANDER) != nil and find(tree.signals, "expansion_changed") != nil)
+free(tree)
+tiles := ui.control_info(ui.control.GRIDVIEW)
+assert(property(tiles, "item_size").minimum == 1 and part(tiles, ui.part.EXPANDER) == nil)
+free(tiles)
+
+window := ui.control_info(ui.control.UIWINDOW)
+assert(window.constructor == "window" and property(window, "resizable")["default"])
+assert(part(window, ui.part.RESIZE) != nil and part(window, ui.part.TITLE_BAR) != nil)
+free(window)
+tooltip := ui.control_info(ui.control.TOOLTIP)
+assert(tooltip.tooltip and count(tooltip.signals) == 0 and part(tooltip, ui.part.FOCUS) == nil)
+free(tooltip)
+file := ui.control_info(ui.control.FILEDIALOG)
+assert(file.child_policy == "private" and file.child_limit == 0)
+assert(property(file, "size")["default"] == vec2(540, 380))
+assert(property(file, "title").default_rule == "directories")
+free(file)
+
+assert(ui.control_accepts(ui.control.MENUBAR, ui.control.MENUITEM))
+assert(not ui.control_accepts(ui.control.MENUBAR, ui.control.BUTTON))
+assert(ui.control_accepts(ui.control.MENUITEM, ui.control.POPUPMENU))
+assert(ui.control_accepts(ui.control.POPUPMENU, ui.control.HSEPARATOR))
+assert(not ui.control_accepts(ui.control.POPUPMENU, ui.control.VSEPARATOR))
+assert(not ui.control_accepts(ui.control.TABPANEL, ui.control.POPUP))
+assert(not ui.control_accepts(ui.control.FILEDIALOG, ui.control.PANEL))
+assert(not ui.control_accepts(ui.control.PANEL, ui.control.TOOLTIP))
+assert(ui.control_accepts(ui.control.TOOLTIP, ui.control.LABEL))
+all := ui.control_info(ui.control.ALL)
+assert(all.constructor == nil and count(all.properties) == 0 and count(all.parts) > 20)
+free(all)
+print("shared UI control registry verified")

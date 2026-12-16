@@ -1,0 +1,95 @@
+#ifndef BLIT_UI_REGISTRY_H
+#define BLIT_UI_REGISTRY_H
+
+#include "bytecode.h"
+#include "ui.h"
+
+typedef enum {
+    UI_CHILD_NONE, UI_CHILD_NODES, UI_CHILD_INLINE, UI_CHILD_SPLIT, UI_CHILD_LIST,
+    UI_CHILD_MENU_BAR, UI_CHILD_MENU_ENTRY, UI_CHILD_MENU_ROWS, UI_CHILD_PRIVATE,
+} UiChildPolicy;
+
+enum {
+    UI_CONTROL_CLIP = 1u << 0,
+    UI_CONTROL_FOCUS = 1u << 1,
+    UI_CONTROL_TEXT = 1u << 2,
+    UI_CONTROL_FLOATING = 1u << 3,
+    UI_CONTROL_TITLED = 1u << 4,
+    UI_CONTROL_COLLECTION = 1u << 5,
+};
+
+typedef struct {
+    NativeId constructor;
+    UiChildPolicy children;
+    unsigned traits;
+    uint32_t parts;
+} UiControlSpec;
+
+extern const UiControlSpec ui_control_specs[UI_CONTROL_COUNT];
+extern const Text ui_control_names[UI_CONTROL_COUNT];
+extern const Text ui_part_names[UI_PART_COUNT];
+extern const Text ui_part_state_names[UI_PART_STATE_COUNT];
+
+static inline bool ui_control_has(UiKind kind, unsigned trait)
+{
+    return (unsigned)kind < UI_CONTROL_COUNT && (ui_control_specs[kind].traits & trait) != 0;
+}
+
+UiKind ui_control_from_constructor(NativeId constructor);
+Text ui_child_policy_name(UiChildPolicy policy);
+size_t ui_child_policy_limit(UiChildPolicy policy);
+bool ui_controls_accept_child(UiKind parent, UiKind child, bool authoring);
+uint32_t ui_control_parts(UiKind kind);
+unsigned ui_part_states(UiPart part);
+UiLayoutOptions ui_default_layout_options(void);
+UiRangeStyle ui_default_range_style(UiKind kind);
+UiRange ui_default_range(UiKind kind, double minimum, double maximum);
+Text ui_default_title(UiKind kind, Text name, bool directories);
+
+enum { UI_CHOICE_LIMIT = 256 };
+
+/* Property IDs are persisted by blueprint assets. Add new entries at the end. */
+typedef enum {
+#define STYLE(id, name, field, type, parameter, group, kinds, domain, lo, hi, special, flag, storage) UI_PROP_##id,
+#include "ui_style_properties.def"
+#undef STYLE
+    UI_PROP_LAYOUT_AXIS = 32, UI_PROP_RATIO, UI_PROP_SPLIT,
+    UI_PROP_NAME, UI_PROP_TEXT, UI_PROP_TITLE, UI_PROP_FONT, UI_PROP_TEXT_ALIGN, UI_PROP_TEXT_WRAP,
+    UI_PROP_LETTER_SPACING, UI_PROP_LINE_SPACING, UI_PROP_DIRECTION, UI_PROP_TINT, UI_PROP_BACKGROUND,
+    UI_PROP_THEME, UI_PROP_VARIATION, UI_PROP_IMAGE, UI_PROP_HOVER_IMAGE, UI_PROP_PRESSED_IMAGE,
+    UI_PROP_DISABLED_IMAGE, UI_PROP_FOCUSED_IMAGE, UI_PROP_IMAGE_MODE, UI_PROP_PATCH, UI_PROP_CANVAS, UI_PROP_STRETCH,
+    UI_PROP_RANGE_MINIMUM, UI_PROP_RANGE_MAXIMUM, UI_PROP_RANGE_VALUE, UI_PROP_RANGE_STEP, UI_PROP_RANGE_AXIS,
+    UI_PROP_RANGE_REVERSED, UI_PROP_PAGE_SIZE, UI_PROP_CHECKED, UI_PROP_TOGGLE, UI_PROP_TOGGLE_GROUP, UI_PROP_CHOICES,
+    UI_PROP_SELECTED, UI_PROP_DROPDOWN, UI_PROP_COLOR, UI_PROP_EXPANDED, UI_PROP_ACTIVE_TAB, UI_PROP_MODAL,
+    UI_PROP_DISMISS_OUTSIDE, UI_PROP_RESIZABLE, UI_PROP_LOCATION, UI_PROP_DIRECTORIES, UI_PROP_EXTENSION,
+    UI_PROP_ITEMS, UI_PROP_ITEM_SIZE, UI_PROP_MULTIPLE, UI_PROP_TOOLTIP_DELAY, UI_PROPERTY_COUNT,
+} UiPropertyId;
+
+typedef enum { UI_GROUP_LAYOUT, UI_GROUP_CONTENT, UI_GROUP_STYLE, UI_GROUP_VALUE, UI_GROUP_BEHAVIOR } UiPropertyGroup;
+
+typedef enum { UI_DOMAIN_NONE, UI_DOMAIN_NUMBER, UI_DOMAIN_SENTINEL, UI_DOMAIN_BYTES, UI_DOMAIN_COUNT } UiPropertyDomain;
+
+typedef struct {
+    Text name;
+    Type type;
+    uint64_t controls;
+    UiPropertyGroup group;
+    UiPropertyDomain domain;
+    double minimum, maximum, sentinel;
+    bool runtime_only;
+} UiPropertySpec;
+
+extern const UiPropertySpec ui_property_specs[UI_PROPERTY_COUNT];
+bool ui_property_applies(UiKind kind, UiPropertyId property);
+bool ui_property_number_valid(UiPropertyId property, double value);
+UiPropertyId ui_property_lookup(Text name);
+Text ui_property_group_name(UiPropertyGroup group);
+Value ui_property_default(UiKind kind, UiPropertyId property);
+Text ui_property_default_rule(UiKind kind, UiPropertyId property);
+Vec2 ui_property_component_minimum(UiKind kind, UiPropertyId property);
+bool ui_valid_layout_options(UiLayoutOptions options);
+bool ui_read_insets(Value value, UiInsets *insets);
+const char *ui_style_property(UiKind kind, UiPropertyId property, Value value, UiStyle *style,
+                              UiLayoutOptions *options, unsigned *fields);
+
+#endif
