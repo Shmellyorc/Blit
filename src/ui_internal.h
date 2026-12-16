@@ -28,10 +28,40 @@ typedef struct UiPartRule {
     Text variation;
 } UiPartRule;
 
+typedef struct {
+    TextLayout caption;
+    size_t child_index;
+    double width;
+} UiHeader;
+
+typedef struct {
+    UiNode *active;
+    UiHeader *headers;
+    size_t count;
+    size_t hovered;
+    size_t pressed;
+    double width;
+    double height;
+    const Font *font;
+    double font_size;
+    TextAlign align;
+    bool headers_dirty;
+    bool expanded;
+} UiPageLayout;
+
+typedef struct {
+    CanvasObserver observer;
+    Canvas *canvas;
+    UiNode *node;
+    bool stretch;
+} UiCanvasBinding;
+
 typedef struct UiNodeOverrides {
     UiPartRule *rules;
     Text variation;
     UiLayoutOptions layout;
+    UiPageLayout *pages;
+    UiCanvasBinding *canvas;
     bool has_layout;
 } UiNodeOverrides;
 
@@ -103,7 +133,23 @@ struct UiNode {
     bool has_text_alignment;
     bool has_themed_parts;
     bool responsive_layout;
+    bool suppressed;
 };
+
+static inline bool ui_participates(const UiNode *node)
+{
+    return node->style.visible && !node->suppressed;
+}
+
+static inline bool ui_has_header(UiKind kind)
+{
+    return kind == UI_TABPANEL || kind == UI_FOLDPANEL;
+}
+
+static inline UiPageLayout *ui_pages(const UiNode *node)
+{
+    return node->node_overrides ? node->node_overrides->pages : NULL;
+}
 
 static inline const UiLayoutOptions *ui_layout_override(const UiNode *node)
 {
@@ -136,6 +182,9 @@ void ui_destroy_node_overrides(UiNodeOverrides *style);
 TextAlign ui_text_alignment(const UiNode *node);
 bool ui_paint_order(UiNode *node);
 Rect ui_content_bounds(const UiNode *node);
+Rect ui_page_body(const UiNode *node);
+Rect ui_header_bounds(const UiNode *node, size_t index, double offset);
+size_t ui_header_at(const UiNode *node, Vec2 point);
 Rect ui_split_divider(const UiNode *node);
 bool ui_split_horizontal(const UiNode *node);
 Vec2 ui_text_origin(const UiNode *node);

@@ -228,6 +228,21 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
     } else if (ui_split_kind(node->kind)) {
         failure = part_box(draw, node, ui_split_divider(node), UI_PART_DIVIDER, state, tint,
                            color_multiply(tint, theme->colors[UI_SURFACE_COLOR]));
+    } else if (node->kind == UI_CANVASVIEW) {
+        Rect content = ui_content_bounds(node);
+        failure = part_box(draw, node, content, UI_PART_CANVAS, state, tint, 0);
+        const UiCanvasBinding *binding = node->node_overrides ? node->node_overrides->canvas : NULL;
+        if (!failure && binding && binding->canvas && drawable(content)) {
+            Vec2 source = canvas_size(binding->canvas);
+            Vec2 scale = {content.width / source.x, content.height / source.y};
+            if (!binding->stretch) scale.x = scale.y = fmin(scale.x, scale.y);
+            SpriteDraw options = {
+                .position = {content.x + (content.width - source.x * scale.x) * 0.5,
+                             content.y + (content.height - source.y * scale.y) * 0.5},
+                .scale = scale, .tint = tint,
+            };
+            failure = graphics_blit_canvas(draw->graphics, binding->canvas, &options);
+        }
     } else if (node->kind == UI_OPTIONBUTTON) {
         double mid = box.y + box.height * 0.5;
         double right = box.x + box.width;
@@ -250,6 +265,66 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
         }
         if (!failure && editing) {
             failure = draw_edit_marker(draw, node, origin, tint, accent, text);
+        }
+    }
+    return failure;
+}
+
+static const char *draw_headers(const UiDraw *draw, const UiNode *node, const UiTheme *theme,
+                                Rect clip, uint32_t tint, bool enabled)
+{
+    const UiPageLayout *pages = ui_pages(node);
+    bool fold = node->kind == UI_FOLDPANEL;
+    bool hovered = object_handle_equal(node->handle, draw->hovered);
+    bool pressed = object_handle_equal(node->handle, draw->pressed);
+    bool focused = object_handle_equal(node->handle, draw->focused);
+    uint32_t text = color_multiply(tint, theme->colors[UI_TEXT_COLOR]);
+    const char *failure = NULL;
+    double offset = 0;
+    for (size_t i = 0; i < pages->count && !failure; ++i) {
+        const UiHeader *header = pages->headers + i;
+        const UiNode *tab = fold ? NULL : node->children[header->child_index];
+        Rect box = ui_header_bounds(node, i, offset);
+        offset += header->width;
+        Rect header_clip = ui_intersection(box, clip);
+        if (!drawable(header_clip)) continue;
+        bool active = fold ? pages->expanded : tab == pages->active;
+        UiPartState state = !enabled || (tab && !tab->style.enabled) ? UI_PART_DISABLED :
+            pressed && pages->pressed == i ? UI_PART_PRESSED :
+            hovered && pages->hovered == i ? UI_PART_HOVERED :
+            focused && (fold || active) ? UI_PART_FOCUSED :
+            active && !fold ? UI_PART_SELECTED : UI_PART_NORMAL;
+        UiPartState fallback = fold ? active ? UI_PART_CHECKED : UI_PART_UNCHECKED :
+                                    active ? UI_PART_SELECTED : UI_PART_NORMAL;
+        UiPart part = fold ? UI_PART_FOLD_HEADER : UI_PART_TAB;
+        const UiPartRule *rule = part_rule(node, part, state == UI_PART_NORMAL ? fallback : state, fallback);
+        UiThemeColor color = state == UI_PART_DISABLED ? UI_DISABLED_COLOR :
+            state == UI_PART_PRESSED ? UI_PRESSED_COLOR :
+            state == UI_PART_HOVERED || (active && !fold) ? UI_HOVER_COLOR : UI_SURFACE_COLOR;
+        failure = rule ? paint_part(draw->graphics, box, rule, tint) :
+                         fill(draw->graphics, box, color_multiply(tint, theme->colors[color]));
+        if (!failure && fold) {
+            double x = box.x + 12, y = box.y + box.height * 0.5;
+            const UiPartRule *marker = part_rule(node, UI_PART_INDICATOR, state == UI_PART_NORMAL ? fallback : state, fallback);
+            if (marker) {
+                failure = paint_part(draw->graphics, (Rect){x - 4, y - 4, 8, 8}, marker, tint);
+            } else {
+                Vec2 a = {x - 3, y - 3};
+                Vec2 b = active ? (Vec2){x + 3, y - 3} : (Vec2){x - 3, y + 3};
+                Vec2 c = active ? (Vec2){x, y + 3} : (Vec2){x + 3, y};
+                failure = draw_triangle(draw->graphics, a, b, c, true, 1, text);
+            }
+        }
+        if (!failure && header->caption.count) {
+            double x = box.x + (fold ? 22 : fmax(4, (box.width - header->caption.width) * 0.5));
+            Vec2 at = {x, box.y + (box.height - header->caption.height) * 0.5};
+            bool clip_text = x + header->caption.width > box.x + box.width || header->caption.height > box.height;
+            if (clip_text) failure = graphics_set_scissor(draw->graphics, &header_clip);
+            if (!failure) failure = text_draw_layout(draw->graphics, &header->caption, at, text);
+            if (clip_text) {
+                const char *restored = graphics_set_scissor(draw->graphics, &clip);
+                if (!failure) failure = restored;
+            }
         }
     }
     return failure;
@@ -286,14 +361,31 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
         failure = graphics_set_scissor(draw->graphics, &content_clip);
     }
     if (!failure && own_visible && drawable(content_clip)) {
-        failure = draw_control(draw, node, &theme, tint, (UiPartState)state, image && !background);
+        if (ui_has_header(node->kind)) {
+            failure = draw_headers(draw, node, &theme, content_clip, tint, enabled);
+            Rect body = ui_page_body(node);
+            if (!failure) {
+                failure = part_box(draw, node, body, UI_PART_PAGE, (UiPartState)state, tint, 0);
+            }
+            if (!failure && node->style.clip) {
+                content_clip = ui_intersection(body, content_clip);
+                failure = graphics_set_scissor(draw->graphics, &content_clip);
+            }
+        } else {
+            failure = draw_control(draw, node, &theme, tint, (UiPartState)state, image && !background);
+        }
     }
     if (!failure && drawable(content_clip)) {
-        if (!ui_paint_order(node)) {
-            failure = "out of memory ordering UI layers";
-        }
-        for (size_t i = 0; i < node->child_count && !failure; ++i) {
-            failure = draw_node(draw, node->paint[i].node, overrides, tint, content_clip, enabled);
+        if (node->kind == UI_TABPANEL) {
+            UiNode *active = ui_pages(node)->active;
+            if (active) failure = draw_node(draw, active, overrides, tint, content_clip, enabled);
+        } else if (node->kind != UI_FOLDPANEL || ui_expanded(node)) {
+            if (!ui_paint_order(node)) {
+                failure = "out of memory ordering UI layers";
+            }
+            for (size_t i = 0; i < node->child_count && !failure; ++i) {
+                failure = draw_node(draw, node->paint[i].node, overrides, tint, content_clip, enabled);
+            }
         }
     }
     if (node->style.clip) {
@@ -318,7 +410,7 @@ const char *ui_draw(UiNode *root, Graphics *graphics, ObjectHandle focused, Obje
     bool clipped = graphics_scissor(graphics, &previous);
     Rect clip = clipped ? previous : (Rect){0, 0, size.x, size.y};
     UiDraw draw = {graphics, focused, hovered, pressed};
-    const char *failure = draw_node(&draw, root, (UiTheme){0}, UINT32_MAX, clip, true);
+    const char *failure = ui_participates(root) ? draw_node(&draw, root, (UiTheme){0}, UINT32_MAX, clip, true) : NULL;
     const char *restored = graphics_set_scissor(graphics, clipped ? &previous : NULL);
     return failure ? failure : restored;
 }

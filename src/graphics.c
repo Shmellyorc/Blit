@@ -38,6 +38,8 @@ typedef struct {
 struct Canvas {
     Graphics *graphics;
     RenderSurface surface;
+    CanvasObserver *observers;
+    size_t references;
     bool linear;
 };
 
@@ -2321,7 +2323,7 @@ bool canvas_create(Graphics **slot, int width, int height, bool linear, Canvas *
         GpuTexture *texture = create_target_texture(graphics, width, height);
         if (texture) {
             *canvas = (Canvas){.graphics = graphics, .surface = {.texture = texture, .width = width, .height = height},
-                               .linear = linear};
+                               .linear = linear, .references = 1};
             *slot = graphics;
             *result = canvas;
             return true;
@@ -2335,18 +2337,47 @@ bool canvas_create(Graphics **slot, int width, int height, bool linear, Canvas *
     return false;
 }
 
+static void canvas_unbind(Canvas *canvas)
+{
+    Graphics *graphics = canvas->graphics;
+    if (graphics->canvas == canvas) {
+        graphics->canvas = NULL;
+        discard_batch(graphics);
+    }
+}
+
 void canvas_destroy(Canvas *canvas)
 {
-    if (canvas) {
-        Graphics *graphics = canvas->graphics;
-        if (graphics->canvas == canvas) {
-            graphics->canvas = NULL;
-            discard_batch(graphics);
-        }
+    if (canvas && --canvas->references == 0) {
+        canvas_unbind(canvas);
         gpu_texture_release(canvas->surface.texture);
         gpu_texture_release(canvas->surface.backdrop);
         free_clips(canvas->surface.clips);
         free(canvas);
+    }
+}
+
+void canvas_release_handle(Canvas *canvas)
+{
+    if (canvas) canvas_unbind(canvas);
+    canvas_destroy(canvas);
+}
+
+void canvas_observe(Canvas *canvas, CanvasObserver *observer)
+{
+    ++canvas->references;
+    observer->next = canvas->observers;
+    canvas->observers = observer;
+}
+
+void canvas_unobserve(Canvas *canvas, CanvasObserver *observer)
+{
+    CanvasObserver **slot = &canvas->observers;
+    while (*slot && *slot != observer) slot = &(*slot)->next;
+    if (*slot) {
+        *slot = observer->next;
+        observer->next = NULL;
+        canvas_destroy(canvas);
     }
 }
 
@@ -2362,8 +2393,13 @@ bool canvas_linear(const Canvas *canvas)
 
 const char *canvas_resize(Canvas *canvas, int width, int height)
 {
-    return image_dimensions(width, height) ? resize_surface(canvas->graphics, &canvas->surface, width, height)
-                                          : "canvas dimensions exceed the supported range";
+    if (!image_dimensions(width, height)) return "canvas dimensions exceed the supported range";
+    bool changed = canvas->surface.width != width || canvas->surface.height != height;
+    const char *failure = resize_surface(canvas->graphics, &canvas->surface, width, height);
+    if (!failure && changed) {
+        for (CanvasObserver *item = canvas->observers; item; item = item->next) item->resized(item);
+    }
+    return failure;
 }
 
 void canvas_set_filter(Canvas *canvas, bool linear)

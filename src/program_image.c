@@ -1000,7 +1000,8 @@ static bool image_body(ImageCodec *codec)
         (native_count == NATIVE_COUNT && type_count == TYPE_BUILTIN_COUNT) ||
         (native_count == NATIVE_NINEPATCH && type_count == TYPE_NINEPATCH) ||
         (native_count == NATIVE_UI_SKIN_PART && type_count == TYPE_UI_PART) ||
-        (native_count == NATIVE_UI_STACKPANEL && type_count == TYPE_UI_AXIS);
+        (native_count == NATIVE_UI_STACKPANEL && type_count == TYPE_UI_AXIS) ||
+        (native_count == NATIVE_UI_TABPANEL && type_count == TYPE_UI_AXIS);
     bool valid_opcodes = version_3 ? opcode_count == VERSION_3_OPCODE_COUNT :
         opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_COUNT;
     if ((!version_3 && version != IMAGE_VERSION) ||

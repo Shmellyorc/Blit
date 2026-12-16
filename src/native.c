@@ -1314,6 +1314,18 @@ static const ParameterInfo ui_split_parameters[] = {
 static const ParameterInfo ui_split_position_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("position", TYPE_FLOAT),
 };
+static const ParameterInfo ui_fold_parameters[] = {
+    GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("padding", TYPE_ANY),
+    GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("title", TYPE_STRING),
+    GAME_PARAMETER("expanded", TYPE_BOOL),
+};
+static const ParameterInfo ui_canvasview_parameters[] = {
+    GAME_PARAMETER("canvas", TYPE_CANVAS), GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("size", TYPE_VEC2),
+    GAME_PARAMETER("padding", TYPE_ANY), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("stretch", TYPE_BOOL),
+};
+static const ParameterInfo ui_set_canvas_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("canvas", TYPE_ANY), GAME_PARAMETER("stretch", TYPE_BOOL),
+};
 static const ParameterInfo ui_label_parameters[] = {
     GAME_PARAMETER("text", TYPE_ANY), GAME_PARAMETER("size", TYPE_FLOAT), GAME_PARAMETER("name", TYPE_STRING),
     GAME_PARAMETER("font", TYPE_FONT),
@@ -2363,6 +2375,10 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_VSPLIT] = {TEXT("vsplit"), ui_split_parameters, 0, 6, TYPE_UI_NODE},
     [NATIVE_UI_SPLIT_POSITION] = {TEXT("split_position"), ui_node_parameters, 1, 1, TYPE_FLOAT},
     [NATIVE_UI_SET_SPLIT_POSITION] = {TEXT("set_split_position"), ui_split_position_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_UI_TABPANEL] = {TEXT("tabpanel"), ui_container_parameters, 0, 5, TYPE_UI_NODE},
+    [NATIVE_UI_FOLDPANEL] = {TEXT("foldpanel"), ui_fold_parameters, 0, 7, TYPE_UI_NODE},
+    [NATIVE_UI_CANVASVIEW] = {TEXT("canvasview"), ui_canvasview_parameters, 1, 6, TYPE_UI_NODE},
+    [NATIVE_UI_SET_CANVAS] = {TEXT("set_canvas"), ui_set_canvas_parameters, 2, 3, TYPE_VOID},
     [NATIVE_UI_LAYOUT] = {TEXT("layout"), ui_layout_parameters, 1, 3, TYPE_RECT},
     [NATIVE_UI_BOUNDS] = {TEXT("bounds"), ui_node_parameters, 1, 1, TYPE_RECT},
     [NATIVE_UI_POSITION] = {TEXT("position"), ui_node_parameters, 1, 1, TYPE_VEC2},
@@ -2607,6 +2623,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_PATCH, NATIVE_BLIT_PATCH},
         {NATIVE_UI_PANEL, NATIVE_UI_SKIN_PART, NATIVE_UI_SET_VARIATION},
         {NATIVE_UI_PANEL, NATIVE_UI_STACKPANEL, NATIVE_UI_SET_SPLIT_POSITION},
+        {NATIVE_UI_PANEL, NATIVE_UI_TABPANEL, NATIVE_UI_SET_CANVAS},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
@@ -2794,6 +2811,7 @@ const NativeEnum *native_enums(size_t *count)
     static const Text ui_parts[UI_PART_COUNT] = {
         TEXT("BACKGROUND"), TEXT("FOCUS"), TEXT("INDICATOR"), TEXT("TRACK"), TEXT("FILL"), TEXT("THUMB"),
         TEXT("ARROW"), TEXT("SELECTION"), TEXT("CARET"), TEXT("COMPOSITION"), TEXT("DIVIDER"),
+        TEXT("TAB"), TEXT("PAGE"), TEXT("FOLD_HEADER"), TEXT("CANVAS"),
     };
     static const Text ui_part_states[UI_PART_STATE_COUNT] = {
         TEXT("NORMAL"), TEXT("HOVERED"), TEXT("PRESSED"), TEXT("DISABLED"), TEXT("FOCUSED"),
@@ -2807,6 +2825,7 @@ const NativeEnum *native_enums(size_t *count)
         [UI_STACKPANEL] = TEXT("STACKPANEL"), [UI_FLOWPANEL] = TEXT("FLOWPANEL"),
         [UI_HFLOW] = TEXT("HFLOW"), [UI_VFLOW] = TEXT("VFLOW"), [UI_ASPECTRATIOPANEL] = TEXT("ASPECTRATIOPANEL"),
         [UI_SPLITPANEL] = TEXT("SPLITPANEL"), [UI_HSPLIT] = TEXT("HSPLIT"), [UI_VSPLIT] = TEXT("VSPLIT"),
+        [UI_TABPANEL] = TEXT("TABPANEL"), [UI_FOLDPANEL] = TEXT("FOLDPANEL"), [UI_CANVASVIEW] = TEXT("CANVASVIEW"),
         [UI_ALL] = TEXT("ALL"), [UI_PANEL] = TEXT("PANEL"), [UI_STACK] = TEXT("STACK"),
         [UI_HBOX] = TEXT("HBOX"), [UI_VBOX] = TEXT("VBOX"), [UI_GRID] = TEXT("GRID"),
         [UI_ANCHOR] = TEXT("ANCHOR"), [UI_CENTER] = TEXT("CENTER"), [UI_PADDING] = TEXT("PADDING"),

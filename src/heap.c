@@ -487,7 +487,7 @@ static void retire_object(Heap *heap, uint32_t index)
     } else if (object->kind == VALUE_IMAGE) {
         image_destroy(object->image);
     } else if (object->kind == VALUE_CANVAS) {
-        canvas_destroy(object->canvas);
+        canvas_release_handle(object->canvas);
     } else if (object->kind == VALUE_CAMERA) {
         Camera *camera = object->camera;
         if (camera->previous) {

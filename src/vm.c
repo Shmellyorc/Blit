@@ -8405,9 +8405,9 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
     case UI_EVENT_SUBMITTED: definition = &ui_submit_info; break;
     case UI_EVENT_CHANGED:
         switch (ui_kind(node)) {
-        case UI_CHECKBOX: definition = &ui_toggle_info; break;
+        case UI_CHECKBOX: case UI_FOLDPANEL: definition = &ui_toggle_info; break;
         case UI_SLIDER: case UI_PROGRESSBAR: definition = &ui_range_info; break;
-        case UI_OPTIONBUTTON: definition = &ui_option_info; break;
+        case UI_OPTIONBUTTON: case UI_TABPANEL: definition = &ui_option_info; break;
         case UI_TEXTBOX: case UI_TEXTAREA: definition = &ui_edit_info; break;
         default: break;
         }
@@ -8476,16 +8476,28 @@ static bool set_label_text(Vm *vm, const Frame *frame, NativeId operation, UiNod
 
 static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
-    bool new_container = operation >= NATIVE_UI_STACKPANEL && operation <= NATIVE_UI_VSPLIT;
-    UiKind kind = new_container ? (UiKind)(UI_STACKPANEL + (operation - NATIVE_UI_STACKPANEL)) :
-                                 (UiKind)(operation - NATIVE_UI_PANEL);
+    bool pages_or_canvas = operation >= NATIVE_UI_TABPANEL && operation <= NATIVE_UI_CANVASVIEW;
+    bool new_container = pages_or_canvas || (operation >= NATIVE_UI_STACKPANEL && operation <= NATIVE_UI_VSPLIT);
+    UiKind kind = pages_or_canvas ? (UiKind)(UI_TABPANEL + (operation - NATIVE_UI_TABPANEL)) :
+                  new_container ? (UiKind)(UI_STACKPANEL + (operation - NATIVE_UI_STACKPANEL)) :
+                                  (UiKind)(operation - NATIVE_UI_PANEL);
     UiStyle style = ui_default_style(kind);
     unsigned fields = 0;
     Text name = {0};
     Value children = {.kind = VALUE_NIL};
     Font *font = NULL;
+    Canvas *canvas = NULL;
     Span span = active_span(frame);
-    if (kind == UI_LABEL) {
+    if (kind == UI_CANVASVIEW) {
+        if (!check_heap(vm, frame, span, heap_get_canvas(&vm->heap, args[0].value, &canvas))) return false;
+        if (args[1].bound) children = args[1].value;
+        if (args[2].bound) { style.size = args[2].value.as.vec2; fields |= UI_STYLE_SIZE; }
+        if (args[3].bound) {
+            if (!read_insets(args[3].value, &style.padding)) return ui_failure(vm, frame, operation, "invalid canvas view padding");
+            fields |= UI_STYLE_PADDING;
+        }
+        if (args[4].bound) name = value_string_text(args[4].value);
+    } else if (kind == UI_LABEL) {
         style.font_size = args[1].bound ? args[1].value.as.decimal : 0;
         fields = args[1].bound ? UI_STYLE_FONT_SIZE : 0;
         if (args[2].bound) {
@@ -8497,9 +8509,6 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
     } else {
         if (args[0].bound) {
             children = args[0].value;
-            if (children.kind != VALUE_ARRAY && children.kind != VALUE_UI_NODE && children.kind != VALUE_NIL) {
-                return ui_failure(vm, frame, operation, "children must be an owned node or array of owned nodes");
-            }
         }
         if (args[1].bound) style.spacing = args[1].value.as.decimal;
         if (args[2].bound && !read_insets(args[2].value, &style.padding)) {
@@ -8527,11 +8536,17 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
             style.anchor = args[6].value.as.vec2;
         }
     }
-    if (!valid_utf8(name)) {
+    if (children.kind != VALUE_ARRAY && children.kind != VALUE_UI_NODE && children.kind != VALUE_NIL) {
+        return ui_failure(vm, frame, operation, "children must be an owned node or array of owned nodes");
+    }
+    Text title = kind == UI_FOLDPANEL ? (args[5].bound ? value_string_text(args[5].value) : name) : (Text){0};
+    if (!valid_utf8(name) || !valid_utf8(title)) {
         return ui_failure(vm, frame, operation, "UI names and text must be valid UTF-8");
     }
     UiNode *node = NULL;
-    const char *failure = ui_create(kind, name, (Text){0}, style, fields, &node);
+    const char *failure = ui_create(kind, name, title, style, fields, &node);
+    if (!failure && canvas) failure = ui_set_canvas(node, canvas, args[5].bound && args[5].value.as.boolean);
+    if (!failure && kind == UI_FOLDPANEL && args[6].bound) ui_set_expanded(node, args[6].value.as.boolean);
     if (!failure && ui_is_split(node)) {
         UiLayoutOptions options = ui_layout_options(node);
         if (args[5].bound) options.split = args[5].value.as.decimal;
@@ -8919,6 +8934,29 @@ static bool native_ui_value(Vm *vm, const Frame *frame, NativeId operation, UiNo
     const char *failure = NULL;
     bool changed = false;
     switch (ui_kind(node)) {
+    case UI_TABPANEL: {
+        int64_t next;
+        int64_t previous = ui_tab_index(node);
+        if (set) {
+            failure = value_as_integer(args[1].value, &next) ? ui_select_tab(node, next) : "tab panel needs a child index";
+            changed = !failure && previous != next;
+        } else {
+            *result = value_integer(previous);
+        }
+        break;
+    }
+    case UI_FOLDPANEL:
+        if (set) {
+            if (args[1].value.kind != VALUE_BOOL) {
+                failure = "fold panel needs a boolean";
+            } else {
+                changed = ui_expanded(node) != args[1].value.as.boolean;
+                ui_set_expanded(node, args[1].value.as.boolean);
+            }
+        } else {
+            *result = value_bool(ui_expanded(node));
+        }
+        break;
     case UI_CHECKBOX:
         if (set) {
             if (args[1].value.kind != VALUE_BOOL) {
@@ -11761,7 +11799,16 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return true;
     case NATIVE_UI_STACKPANEL: case NATIVE_UI_FLOWPANEL: case NATIVE_UI_HFLOW: case NATIVE_UI_VFLOW:
     case NATIVE_UI_ASPECTRATIOPANEL: case NATIVE_UI_SPLITPANEL: case NATIVE_UI_HSPLIT: case NATIVE_UI_VSPLIT:
+    case NATIVE_UI_TABPANEL: case NATIVE_UI_FOLDPANEL: case NATIVE_UI_CANVASVIEW:
         return native_ui_create(vm, frame, id, args, result);
+    case NATIVE_UI_SET_CANVAS: {
+        UiNode *node;
+        Canvas *canvas = NULL;
+        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
+        if (args[1].value.kind != VALUE_NIL &&
+            !check_heap(vm, frame, span, heap_get_canvas(&vm->heap, args[1].value, &canvas))) return false;
+        return ui_failure(vm, frame, id, ui_set_canvas(node, canvas, args[2].bound && args[2].value.as.boolean));
+    }
     case NATIVE_UI_SPLIT_POSITION: case NATIVE_UI_SET_SPLIT_POSITION: {
         UiNode *node;
         if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;

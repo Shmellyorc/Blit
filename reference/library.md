@@ -1565,6 +1565,9 @@ ownership. After a successful call, the child array has been released.
 | `ui.flowpanel`, `ui.hflow`, `ui.vflow` | Wrap visible children onto new lines when the layout reaches the available main-axis size. Spacing separates items and lines. FlowPanel takes the same `axis` option as StackPanel. |
 | `ui.aspectratiopanel` | Fits a content rectangle of the requested `ratio` inside its available area. The ratio is width divided by height and defaults to 1. Set the panel's `anchor` to position that rectangle. |
 | `ui.splitpanel`, `ui.hsplit`, `ui.vsplit` | Lay out up to two panes around a draggable divider. Spacing defines the divider thickness and defaults to 6 pixels. SplitPanel takes `axis`, defaulting to horizontal. All three accept initial `position` from 0 to 1. |
+| `ui.tabpanel(children, spacing, padding, size, name)` | Uses each visible child's name as its tab caption. The first visible enabled child starts selected. Only the active page participates in content layout, drawing, hit testing and focus traversal. |
+| `ui.foldpanel(children, spacing, padding, size, name, title, expanded = true)` | Shows a collapsible header and an overlay body. The caption defaults to the node name. Click or activate the header to toggle the body. |
+| `ui.canvasview(canvas, children, size, padding, name, stretch = false)` | Displays a live canvas behind optional overlay children. The view retains the canvas, fits it proportionally by default, and updates intrinsic size when the canvas is resized. |
 | `ui.grid` | Fills rows using the requested number of columns. Each track holds its largest child and can share surplus space. |
 | `ui.center`, `ui.anchor` | Position children within the content rectangle. The anchor is a fraction of the available space on each axis, with `vec2(0.5, 0.5)` centering the child. |
 | `ui.scroll`, `ui.listview` | Vertical sequences with a scrollable content rectangle. |
@@ -1584,6 +1587,7 @@ The new panels accept `children`, `spacing`, `padding`, `size`, and `name`, foll
 | `ui.layout(root, position = vec2(0, 0), size = vec2(-1, -1)) -> rect` | Measures and arranges the tree. Supply available size per axis or let the root use its natural or explicit size. Can run without a display. |
 | `ui.bounds(node)`, `ui.position(node)`, `ui.scroll_offset(node)`, `ui.set_scroll(node, offset)` | Read the last laid-out bounds in root coordinates or the position relative to the parent. Scroll offsets are in pixels and are clamped to the content during layout. |
 | `ui.split_position(node)`, `ui.set_split_position(node, position)` | Read or set the requested divider fraction. Dragging and the focused divider's axis arrow keys update this value. The arranged divider respects pane minima when space permits. |
+| `ui.set_canvas(node, canvas, stretch = false)` | Rebinds a CanvasView. Pass nil to clear the source. A canvas uses its own filter setting. |
 
 `maximum` and `stretch_weight` are per-axis vectors. A maximum of `-1`
 leaves that axis unbounded. A minimum takes precedence when it exceeds the
@@ -1600,6 +1604,14 @@ line. An oversized child occupies one line. Split panels give one visible
 pane the full content area. With two panes, margins contribute to the pane
 minima. If both minima cannot fit, the available pane space is divided in
 proportion to those minima. Set `ui.part.DIVIDER` to skin the divider.
+
+Use the focused tab strip's left and right arrow controls to move between
+visible enabled tabs. Use `ui.value` and `ui.set_value` to read or set a
+zero-based child index. A tab panel without an eligible page returns `-1`.
+Fold panels expose a boolean value. Both emit `changed` when explicitly
+updated by input or script. Skin their headers and page using `ui.part.TAB`,
+`FOLD_HEADER`, and `PAGE`. A canvas view's backing paint uses
+`ui.part.CANVAS`. Display it on a separate drawing target from its source.
 
 Padding and margin accept one number, a `vec2(horizontal, vertical)`, or
 `rect(left, top, right, bottom)`. Hidden children are excluded from
@@ -1624,7 +1636,7 @@ localization replaces the spans.
 | `ui.textbox(text = "", name = "")`, `ui.textarea(text = "", name = "")` | Create single-line or multiline text controls. |
 | `ui.optionbutton(options, selected = 0, name = "")` | Copies 1 to 256 captions and stores the selected zero-based index. |
 | `ui.custom(children, ...)` | Creates an overlay container for custom controls. Container layout options apply. |
-| `ui.value(node)`, `ui.set_value(node, value)` | Read or replace a checkbox, slider, progressbar, text input or option value. |
+| `ui.value(node)`, `ui.set_value(node, value)` | Read or replace a checkbox, slider, progressbar, text input, option, tab or fold value. |
 | `ui.theme(node, text, surface, hover, pressed, disabled, accent, focus)` | Changes supplied palette colors for a subtree. Descendants inherit those styles and can override them. |
 | `ui.paint(node, tint, background)` | Changes the supplied tint or a single node's background. Tints multiply through the tree. |
 | `ui.skin(node, normal, hover, pressed, disabled, borders, focused)` | Retains replacement skin images for any node. Omit all images to clear the local skin. Borders are optional. |

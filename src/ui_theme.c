@@ -373,7 +373,7 @@ static void refresh_subtree(UiNode *node, bool layout)
 
 void ui_refresh_theme_tree(UiNode *node)
 {
-    if (node->style.visible) {
+    if (ui_participates(node)) {
         ui_dirty(node->parent, true);
     }
     refresh_subtree(node, true);
@@ -387,7 +387,7 @@ static void refresh_attached(UiThemeResource *theme, bool layout)
             nested = ancestor->theme_resource == theme;
         }
         if (!nested) {
-            if (layout && node->style.visible) {
+            if (layout && ui_participates(node)) {
                 ui_dirty(node->parent, true);
             }
             refresh_subtree(node, layout);

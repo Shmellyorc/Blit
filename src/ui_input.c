@@ -22,7 +22,7 @@ bool ui_focusable(const UiNode *node)
         return false;
     }
     for (const UiNode *item = node; item; item = item->parent) {
-        if (!item->style.visible || !item->style.enabled) {
+        if (!ui_participates(item) || !item->style.enabled) {
             return false;
         }
     }
@@ -249,6 +249,10 @@ const char *ui_emit_value(UiNode *node, UiEvent event, UiNotices *notices)
             argument = (Value){VALUE_FLOAT, {.decimal = node->range.value}};
         } else if (node->kind == UI_OPTIONBUTTON) {
             argument = value_integer(ui_selected(node));
+        } else if (node->kind == UI_TABPANEL) {
+            argument = value_integer(ui_tab_index(node));
+        } else if (node->kind == UI_FOLDPANEL) {
+            argument = value_bool(ui_expanded(node));
         }
     }
     return notice(node, event, argument, notices);
@@ -417,6 +421,25 @@ static const char *option_move(UiNode *node, int direction, UiNotices *notices)
     return failure ? failure : ui_emit_value(node, UI_EVENT_CHANGED, notices);
 }
 
+static const char *select_tab(UiNode *node, int64_t index, UiNotices *notices)
+{
+    if (ui_tab_index(node) == index) return NULL;
+    const char *failure = ui_select_tab(node, index);
+    return failure ? failure : ui_emit_value(node, UI_EVENT_CHANGED, notices);
+}
+
+static const char *move_tab(UiNode *node, int direction, UiNotices *notices)
+{
+    int64_t current = ui_tab_index(node), count = (int64_t)node->child_count;
+    int64_t start = current >= 0 ? current : direction < 0 ? 0 : -1;
+    for (int64_t i = 1; i <= count; ++i) {
+        int64_t index = (start + direction * i + count) % count;
+        const UiNode *tab = node->children[index];
+        if (tab->style.visible && tab->style.enabled) return select_tab(node, index, notices);
+    }
+    return NULL;
+}
+
 const char *ui_activate(UiNode *node, UiNotices *notices)
 {
     if (!ui_focusable(node)) {
@@ -432,6 +455,11 @@ const char *ui_activate(UiNode *node, UiNotices *notices)
     if (node->kind == UI_OPTIONBUTTON) {
         return option_move(node, 1, notices);
     }
+    if (node->kind == UI_FOLDPANEL) {
+        ui_set_expanded(node, !ui_expanded(node));
+        return ui_emit_value(node, UI_EVENT_CHANGED, notices);
+    }
+    if (node->kind == UI_TABPANEL) return move_tab(node, 1, notices);
     return NULL;
 }
 
@@ -458,39 +486,64 @@ static void scan_focus(UiNode *node, FocusSearch *search)
         }
         search->last = node;
     }
-    for (size_t i = 0; i < node->child_count; ++i) {
-        scan_focus(node->children[i], search);
+    if (node->kind == UI_TABPANEL) {
+        UiNode *active = ui_pages(node)->active;
+        if (active) scan_focus(active, search);
+    } else if (node->kind != UI_FOLDPANEL || ui_expanded(node)) {
+        for (size_t i = 0; i < node->child_count; ++i) scan_focus(node->children[i], search);
     }
 }
 
 static UiNode *next_focus(UiNode *root, const UiNode *current, bool previous)
 {
     FocusSearch search = {.current = current};
-    scan_focus(root, &search);
+    if (ui_participates(root)) scan_focus(root, &search);
     return previous ? (search.previous ? search.previous : search.last) : (search.next ? search.next : search.first);
+}
+
+static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiNode **result);
+
+static const char *hit_children(UiNode *node, Rect clip, Vec2 point, UiNode **result)
+{
+    if (!ui_contains_point(clip, point)) return NULL;
+    if (!ui_paint_order(node)) return "out of memory ordering UI hit targets";
+    const char *failure = NULL;
+    for (size_t i = node->child_count; i > 0 && !*result && !failure; --i) {
+        failure = hit_node(node->paint[i - 1].node, clip, point, result);
+    }
+    return failure;
+}
+
+static const char *hit_page_panel(UiNode *node, Rect clip, Vec2 point, UiNode **result)
+{
+    if (ui_contains_point(clip, point)) {
+        size_t index = ui_header_at(node, point);
+        if (index != SIZE_MAX) {
+            ui_pages(node)->hovered = index;
+            *result = node;
+            return NULL;
+        }
+    }
+    if (node->style.clip) clip = ui_intersection(ui_page_body(node), clip);
+    if (node->kind == UI_TABPANEL) {
+        UiNode *active = ui_pages(node)->active;
+        return active ? hit_node(active, clip, point, result) : NULL;
+    }
+    return ui_expanded(node) ? hit_children(node, clip, point, result) : NULL;
 }
 
 static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiNode **result)
 {
-    if (!node->style.visible || !node->style.enabled || !ui_contains_point(clip, point)) {
-        return NULL;
-    }
+    if (!node->style.visible || !node->style.enabled || !ui_contains_point(clip, point)) return NULL;
     Rect content = node->style.clip ? ui_intersection(ui_content_bounds(node), clip) : clip;
+    if (ui_has_header(node->kind)) return hit_page_panel(node, content, point, result);
     bool split = ui_split_kind(node->kind);
     bool divider = split && node->visible_children == 2;
     if (divider && ui_contains_point(content, point) && ui_contains_point(ui_split_divider(node), point)) {
         *result = node;
         return NULL;
     }
-    const char *failure = NULL;
-    if (ui_contains_point(content, point)) {
-        if (!ui_paint_order(node)) {
-            return "out of memory ordering UI hit targets";
-        }
-        for (size_t i = node->child_count; i > 0 && !*result && !failure; --i) {
-            failure = hit_node(node->paint[i - 1].node, content, point, result);
-        }
-    }
+    const char *failure = hit_children(node, content, point, result);
     if (!failure && !*result && ui_contains_point(node->bounds, point) &&
         ((!split && ui_can_focus(node)) || node->kind == UI_SCROLL || node->kind == UI_LISTVIEW)) {
         *result = node;
@@ -529,7 +582,8 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
                                  UiResolve resolve, void *context, UiNotices *notices, bool *consumed)
 {
     UiNode *hit = NULL;
-    const char *failure = input->pointer_present ? hit_node(root, input->viewport, input->pointer, &hit) : NULL;
+    const char *failure = input->pointer_present && ui_participates(root) ?
+        hit_node(root, input->viewport, input->pointer, &hit) : NULL;
     if (failure) {
         return failure;
     }
@@ -558,6 +612,9 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
             Rect gap = ui_split_divider(focus);
             interaction->split_grab = ui_split_horizontal(focus) ? input->pointer.x - gap.x - gap.width * 0.5 :
                                                                      input->pointer.y - gap.y - gap.height * 0.5;
+        } else if (focus && ui_has_header(focus->kind)) {
+            UiPageLayout *pages = ui_pages(focus);
+            pages->pressed = pages->hovered;
         }
     }
     UiNode *pressed = resolve(context, interaction->pressed);
@@ -582,7 +639,15 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
             failure = set_slider(pressed, pressed->range.minimum + ratio * (pressed->range.maximum - pressed->range.minimum), notices);
             *consumed = true;
         } else if (!input->pointer_canceled && input->pointer_released && pressed == hit) {
-            failure = ui_activate(pressed, notices);
+            if (pressed->kind == UI_TABPANEL) {
+                const UiPageLayout *pages = ui_pages(pressed);
+                if (pages->pressed == pages->hovered && pages->hovered < pages->count) {
+                    size_t child = pages->headers[pages->hovered].child_index;
+                    if (pressed->children[child]->style.enabled) failure = select_tab(pressed, (int64_t)child, notices);
+                }
+            } else {
+                failure = ui_activate(pressed, notices);
+            }
             *consumed = true;
         }
     }
@@ -617,6 +682,10 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
     bool slider = focused && focused->kind == UI_SLIDER;
     bool options = focused && focused->kind == UI_OPTIONBUTTON;
     bool multiline = focused && focused->kind == UI_TEXTAREA;
+    if (focused && focused->kind == UI_TABPANEL && horizontal && !input.next && !input.previous) {
+        *consumed = true;
+        return move_tab(focused, input.left ? -1 : 1, notices);
+    }
     if (focused && ui_is_split(focused) && !input.next && !input.previous &&
         (ui_split_horizontal(focused) ? horizontal : vertical)) {
         bool decrease = ui_split_horizontal(focused) ? input.left : input.up;

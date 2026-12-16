@@ -29,7 +29,7 @@ typedef enum {
     UI_LABEL, UI_IMAGE, UI_BUTTON, UI_TEXTUREBUTTON, UI_CHECKBOX, UI_SLIDER, UI_PROGRESSBAR,
     UI_TEXTBOX, UI_TEXTAREA, UI_OPTIONBUTTON, UI_NINEPATCH, UI_CUSTOM, UI_ALL,
     UI_STACKPANEL, UI_FLOWPANEL, UI_HFLOW, UI_VFLOW, UI_ASPECTRATIOPANEL,
-    UI_SPLITPANEL, UI_HSPLIT, UI_VSPLIT, UI_CONTROL_COUNT,
+    UI_SPLITPANEL, UI_HSPLIT, UI_VSPLIT, UI_TABPANEL, UI_FOLDPANEL, UI_CANVASVIEW, UI_CONTROL_COUNT,
 } UiKind;
 
 typedef enum { UI_START, UI_MIDDLE, UI_END, UI_STRETCH } UiAlign;
@@ -90,7 +90,8 @@ typedef struct {
 typedef enum { UI_NORMAL, UI_HOVERED, UI_PRESSED, UI_DISABLED, UI_FOCUSED, UI_SKIN_COUNT } UiSkinState;
 typedef enum {
     UI_PART_BACKGROUND, UI_PART_FOCUS, UI_PART_INDICATOR, UI_PART_TRACK, UI_PART_FILL, UI_PART_THUMB,
-    UI_PART_ARROW, UI_PART_SELECTION, UI_PART_CARET, UI_PART_COMPOSITION, UI_PART_DIVIDER, UI_PART_COUNT,
+    UI_PART_ARROW, UI_PART_SELECTION, UI_PART_CARET, UI_PART_COMPOSITION, UI_PART_DIVIDER,
+    UI_PART_TAB, UI_PART_PAGE, UI_PART_FOLD_HEADER, UI_PART_CANVAS, UI_PART_COUNT,
 } UiPart;
 typedef enum {
     UI_PART_NORMAL, UI_PART_HOVERED, UI_PART_PRESSED, UI_PART_DISABLED, UI_PART_FOCUSED,
@@ -163,6 +164,11 @@ UiLayoutOptions ui_layout_options(const UiNode *node);
 const char *ui_configure_layout(UiNode *node, UiStyle style, unsigned fields, UiLayoutOptions options);
 bool ui_is_split(const UiNode *node);
 const char *ui_set_split(UiNode *node, double position);
+int64_t ui_tab_index(const UiNode *node);
+const char *ui_select_tab(UiNode *node, int64_t index);
+bool ui_expanded(const UiNode *node);
+void ui_set_expanded(UiNode *node, bool expanded);
+const char *ui_set_canvas(UiNode *node, Canvas *canvas, bool stretch);
 Rect ui_bounds(const UiNode *node);
 Vec2 ui_local_position(const UiNode *node);
 Vec2 ui_scroll(const UiNode *node);

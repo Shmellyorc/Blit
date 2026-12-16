@@ -1,6 +1,7 @@
 #include "ui_internal.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 static Vec2 outer_size(const UiNode *node)
@@ -138,6 +139,51 @@ static const char *measure_grid(UiNode *node, Vec2 *content)
     return NULL;
 }
 
+static const char *measure_headers(UiNode *node, const Font *font, double size)
+{
+    UiPageLayout *pages = ui_pages(node);
+    TextAlign align = ui_text_alignment(node);
+    if (!pages->headers_dirty && pages->font == font && pages->font_size == size && pages->align == align) return NULL;
+    bool fold = node->kind == UI_FOLDPANEL;
+    size_t capacity = fold ? 1 : node->child_count;
+    UiHeader *headers = capacity ? calloc(capacity, sizeof *headers) : NULL;
+    if (capacity && !headers) return "out of memory measuring UI page headers";
+    size_t count = 0;
+    double width = 0, height = 0;
+    TextLayoutOptions options = node->text_style;
+    options.size = size;
+    options.align = align;
+    for (size_t i = 0; i < capacity; ++i) {
+        if (!fold && !node->children[i]->style.visible) continue;
+        Text text = fold ? node->text : node->children[i]->name;
+        UiHeader *header = headers + count;
+        const char *failure = font ? text_layout(font, text, &options, &header->caption) : NULL;
+        if (failure) {
+            for (size_t j = 0; j <= count; ++j) text_layout_destroy(&headers[j].caption);
+            free(headers);
+            return failure;
+        }
+        header->child_index = i;
+        header->width = fmax(30, header->caption.width + (fold ? 34 : 16));
+        width += header->width;
+        height = fmax(height, fmax(24, header->caption.height + 8));
+        ++count;
+    }
+    for (size_t i = 0; i < pages->count; ++i) text_layout_destroy(&pages->headers[i].caption);
+    free(pages->headers);
+    pages->headers = headers;
+    pages->count = count;
+    pages->width = width;
+    pages->height = height;
+    pages->font = font;
+    pages->font_size = size;
+    pages->align = align;
+    pages->headers_dirty = false;
+    pages->hovered = SIZE_MAX;
+    pages->pressed = SIZE_MAX;
+    return NULL;
+}
+
 static const char *measure_uncached(UiNode *node, const Font *font, const Font *local_font, double size, Vec2 offered);
 
 static const char *measure(UiNode *node, const Font *font, double size, Vec2 offered)
@@ -170,13 +216,21 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
     bool wrapping = ui_wraps(node->kind);
     UiInsets padding = node->style.padding;
     Vec2 limits = {-1, -1};
+    UiPageLayout *pages = ui_has_header(node->kind) ? ui_pages(node) : NULL;
+    if (pages) {
+        const Font *caption_font = !local_font && node->themed_font ? node->themed_font : font;
+        double caption_size = node->style.font_size > 0 ? node->style.font_size : size;
+        const char *failure = measure_headers(node, caption_font, caption_size);
+        if (failure) return failure;
+    }
     if (node->responsive_layout) {
         limits = (Vec2){content_offer(node, true, offered.x, padding.left + padding.right),
                         content_offer(node, false, offered.y, padding.top + padding.bottom)};
+        if (pages && limits.y >= 0) limits.y = fmax(0, limits.y - pages->height);
     }
     for (size_t i = 0; i < node->child_count; ++i) {
         UiNode *child = node->children[i];
-        if (!child->style.visible) {
+        if (!ui_participates(child)) {
             continue;
         }
         Vec2 child_offer = {-1, -1};
@@ -203,6 +257,15 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
     double gaps = node->visible_children ? (double)(node->visible_children - 1) * node->style.spacing : 0;
     content.x += horizontal ? gaps : 0;
     content.y += vertical ? gaps : 0;
+    if (pages) {
+        content.x = fmax(content.x, pages->width);
+        content.y += pages->height;
+    } else if (node->kind == UI_CANVASVIEW && node->node_overrides && node->node_overrides->canvas &&
+               node->node_overrides->canvas->canvas) {
+        Vec2 canvas = canvas_size(node->node_overrides->canvas->canvas);
+        content.x = fmax(content.x, canvas.x);
+        content.y = fmax(content.y, canvas.y);
+    }
     if (wrapping) {
         double capacity = axis_size(limits, horizontal);
         content = measure_lines(node, horizontal, capacity < 0 ? INFINITY : capacity);
@@ -287,6 +350,42 @@ static Rect inset_rect(Rect rect, UiInsets inset)
 Rect ui_content_bounds(const UiNode *node)
 {
     return inset_rect(node->bounds, node->style.padding);
+}
+
+Rect ui_page_body(const UiNode *node)
+{
+    Rect area = ui_content_bounds(node);
+    UiPageLayout *pages = ui_pages(node);
+    if (pages) {
+        double height = fmin(area.height, pages->height);
+        area.y += height;
+        area.height -= height;
+    }
+    return area;
+}
+
+Rect ui_header_bounds(const UiNode *node, size_t index, double offset)
+{
+    Rect area = ui_content_bounds(node);
+    const UiPageLayout *pages = ui_pages(node);
+    area.height = fmin(area.height, pages->height);
+    if (node->kind == UI_TABPANEL && pages->width > 0) {
+        double scale = fmin(1, area.width / pages->width);
+        area.x += offset * scale;
+        area.width = pages->headers[index].width * scale;
+    }
+    return area;
+}
+
+size_t ui_header_at(const UiNode *node, Vec2 point)
+{
+    const UiPageLayout *pages = ui_pages(node);
+    double offset = 0;
+    for (size_t i = 0; i < pages->count; ++i) {
+        if (ui_contains_point(ui_header_bounds(node, i, offset), point)) return i;
+        offset += pages->headers[i].width;
+    }
+    return SIZE_MAX;
 }
 
 Vec2 ui_text_origin(const UiNode *node)
@@ -564,7 +663,7 @@ static void arrange_overlay(UiNode *node, Rect area)
 {
     for (size_t i = 0; i < node->child_count; ++i) {
         UiNode *child = node->children[i];
-        if (child->style.visible) {
+        if (ui_participates(child)) {
             UiAlign horizontal = child->style.horizontal, vertical = child->style.vertical;
             Vec2 anchor = {alignment(horizontal), alignment(vertical)};
             if (node->kind == UI_CENTER) {
@@ -612,7 +711,7 @@ static void arrange(UiNode *node, Rect box)
             area.width = width;
             area.height = height;
         }
-        arrange_overlay(node, area);
+        arrange_overlay(node, ui_has_header(node->kind) ? ui_page_body(node) : area);
     }
 }
 

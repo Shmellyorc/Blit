@@ -739,6 +739,10 @@ ui	hsplit	function	ui_node	?children : any	?spacing : float	?padding : any	?size
 ui	vsplit	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?position : float
 ui	split_position	function	float	node : ui_node
 ui	set_split_position	function	void	node : ui_node	position : float
+ui	tabpanel	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string
+ui	foldpanel	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?title : string	?expanded : bool
+ui	canvasview	function	ui_node	canvas : canvas	?children : any	?size : vec2	?padding : any	?name : string	?stretch : bool
+ui	set_canvas	function	void	node : ui_node	canvas : any	?stretch : bool
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance
@@ -1103,6 +1107,10 @@ ui	part.SELECTION	enum	7
 ui	part.CARET	enum	8
 ui	part.COMPOSITION	enum	9
 ui	part.DIVIDER	enum	10
+ui	part.TAB	enum	11
+ui	part.PAGE	enum	12
+ui	part.FOLD_HEADER	enum	13
+ui	part.CANVAS	enum	14
 ui	state.NORMAL	enum	0
 ui	state.HOVERED	enum	1
 ui	state.PRESSED	enum	2
@@ -1150,6 +1158,9 @@ ui	control.ASPECTRATIOPANEL	enum	27
 ui	control.SPLITPANEL	enum	28
 ui	control.HSPLIT	enum	29
 ui	control.VSPLIT	enum	30
+ui	control.TABPANEL	enum	31
+ui	control.FOLDPANEL	enum	32
+ui	control.CANVASVIEW	enum	33
 grid	connectivity.CARDINAL	enum	0
 grid	connectivity.ALL	enum	1
 scene	transition_type.CROSSFADE	enum	0

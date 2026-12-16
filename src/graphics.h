@@ -39,6 +39,10 @@ typedef struct Input Input;
 typedef struct Image Image;
 typedef struct Canvas Canvas;
 typedef struct Camera Camera;
+typedef struct CanvasObserver {
+    struct CanvasObserver *next;
+    void (*resized)(struct CanvasObserver *observer);
+} CanvasObserver;
 
 typedef struct {
     Image *image;
@@ -241,6 +245,9 @@ uint64_t graphics_atlas_reclaims(const Graphics *graphics);
 bool canvas_create(Graphics **graphics, int width, int height, bool linear, Canvas **result,
                    char *error, size_t capacity);
 void canvas_destroy(Canvas *canvas);
+void canvas_observe(Canvas *canvas, CanvasObserver *observer);
+void canvas_unobserve(Canvas *canvas, CanvasObserver *observer);
+void canvas_release_handle(Canvas *canvas);
 Vec2 canvas_size(const Canvas *canvas);
 bool canvas_linear(const Canvas *canvas);
 const char *canvas_resize(Canvas *canvas, int width, int height);

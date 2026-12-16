@@ -62,6 +62,51 @@ static int split_drag(void)
     return 0;
 }
 
+static UiNode *page_lookup(void *context, ObjectHandle handle)
+{
+    UiNode **nodes = context;
+    for (size_t i = 0; i < 3; ++i) {
+        if (object_handle_equal(ui_handle(nodes[i]), handle)) return nodes[i];
+    }
+    return NULL;
+}
+
+static int tab_input(void)
+{
+    UiNode *nodes[3] = {0};
+    CHECK(!ui_create(UI_TABPANEL, (Text){0}, (Text){0}, ui_default_style(UI_TABPANEL), 0, &nodes[0]));
+    for (size_t i = 1; i < 3; ++i) {
+        CHECK(!ui_create(UI_BUTTON, text_from_cstr(i == 1 ? "One" : "Two"), (Text){0},
+                         ui_default_style(UI_BUTTON), 0, &nodes[i]));
+    }
+    for (size_t i = 0; i < 3; ++i) ui_set_handle(nodes[i], (ObjectHandle){(uint32_t)i + 1, 1});
+    CHECK(ui_reserve_children(nodes[0], 2));
+    ui_attach(nodes[0], nodes[1]);
+    ui_attach(nodes[0], nodes[2]);
+    CHECK(!ui_layout(nodes[0], NULL, (Vec2){0, 0}, (Vec2){90, 50}));
+    CHECK(ui_focusable(nodes[1]) && !ui_focusable(nodes[2]));
+    UiInteraction interaction = {0};
+    UiNotices notices = {0};
+    UiInputFrame frame = {.pointer = {40, 10}, .viewport = {0, 0, 90, 50}, .pointer_present = true,
+                          .pointer_pressed = true, .pointer_down = true};
+    bool consumed;
+    CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(ui_tab_index(nodes[0]) == 0);
+    frame.pointer_pressed = frame.pointer_down = false;
+    frame.pointer_released = true;
+    CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(ui_tab_index(nodes[0]) == 1 && !ui_focusable(nodes[1]) && ui_focusable(nodes[2]));
+    frame = (UiInputFrame){.left = true};
+    CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(ui_tab_index(nodes[0]) == 0);
+    frame = (UiInputFrame){.next = true};
+    CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(object_handle_equal(interaction.focused, ui_handle(nodes[1])));
+    ui_discard_notices(&notices);
+    for (size_t i = 3; i-- > 0;) ui_destroy(nodes[i]);
+    return 0;
+}
+
 static void poll_input(Input *input)
 {
     input_begin_frame(input);
@@ -343,6 +388,7 @@ int main(void)
     input_destroy(input);
     CHECK(!trace_roundtrip());
     CHECK(!split_drag());
+    CHECK(!tab_input());
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
     return 0;
 }

@@ -214,3 +214,7 @@ ui.hsplit Place two panes side by side around a draggable divider.
 ui.vsplit Place two panes above one another around a draggable divider.
 ui.split_position Read the requested split fraction before layout clamps it against pane minima.
 ui.set_split_position Set the requested split fraction from 0 to 1.
+ui.tabpanel Use the names of child nodes as tab captions and expose the selected child index through ui.value.
+ui.foldpanel Add a header above a body that can be expanded or collapsed. Read or change its boolean state through ui.value and ui.set_value.
+ui.canvasview Show a live retained canvas in the UI with proportional fitting or optional stretching.
+ui.set_canvas Change or clear the canvas that a CanvasView retains.

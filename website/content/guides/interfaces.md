@@ -288,3 +288,21 @@ assert(ui.layout(root, size = vec2(30, -1)).height == 18)
 assert(ui.layout(root, size = vec2(40, -1)).height == 8)
 free(root)
 ```
+
+### Switch between retained tab pages
+
+Give the child panels names for their tab captions. The selected page supplies
+the body layout, so the panel can grow when a larger page becomes active.
+
+```blit
+import ui
+
+overview := ui.panel(name = "Overview", size = vec2(80, 30))
+details := ui.panel(name = "Details", size = vec2(80, 54))
+tabs := ui.tabpanel([overview, details])
+initial := ui.layout(tabs)
+ui.set_value(tabs, 1)
+assert(ui.value(tabs) == 1)
+assert(ui.layout(tabs).height == initial.height + 24)
+free(tabs)
+```

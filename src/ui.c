@@ -7,6 +7,111 @@
 #include <stdlib.h>
 #include <string.h>
 
+static void destroy_headers(UiPageLayout *pages)
+{
+    for (size_t i = 0; i < pages->count; ++i) text_layout_destroy(&pages->headers[i].caption);
+    free(pages->headers);
+    free(pages);
+}
+
+static bool allocate_overrides(UiNode *node)
+{
+    if (!node->node_overrides) node->node_overrides = calloc(1, sizeof *node->node_overrides);
+    return node->node_overrides != NULL;
+}
+
+static void refresh_pages(UiNode *node)
+{
+    if (!node || !ui_has_header(node->kind)) return;
+    UiPageLayout *pages = ui_pages(node);
+    if (node->kind == UI_TABPANEL &&
+        (!pages->active || !pages->active->style.visible || !pages->active->style.enabled)) {
+        pages->active = NULL;
+        for (size_t i = 0; i < node->child_count; ++i) {
+            UiNode *child = node->children[i];
+            if (child->style.visible && child->style.enabled) {
+                pages->active = child;
+                break;
+            }
+        }
+    }
+    for (size_t i = 0; i < node->child_count; ++i) {
+        UiNode *child = node->children[i];
+        child->suppressed = node->kind == UI_TABPANEL ? child != pages->active : !pages->expanded;
+    }
+    ui_dirty(node, true);
+}
+
+int64_t ui_tab_index(const UiNode *node)
+{
+    const UiPageLayout *pages = ui_pages(node);
+    if (node->kind == UI_TABPANEL && pages->active) {
+        for (size_t i = 0; i < node->child_count; ++i) {
+            if (node->children[i] == pages->active) return (int64_t)i;
+        }
+    }
+    return -1;
+}
+
+const char *ui_select_tab(UiNode *node, int64_t index)
+{
+    if (node->kind != UI_TABPANEL || index < 0 || (uint64_t)index >= node->child_count) {
+        return "tab selection requires a tab panel and a valid child index";
+    }
+    UiNode *child = node->children[index];
+    if (!child->style.visible || !child->style.enabled) return "tab is hidden or disabled";
+    UiPageLayout *pages = ui_pages(node);
+    if (pages->active != child) {
+        if (pages->active) pages->active->suppressed = true;
+        pages->active = child;
+        child->suppressed = false;
+        ui_dirty(node, true);
+    }
+    return NULL;
+}
+
+bool ui_expanded(const UiNode *node)
+{
+    return node->kind == UI_FOLDPANEL && ui_pages(node)->expanded;
+}
+
+void ui_set_expanded(UiNode *node, bool expanded)
+{
+    if (node->kind == UI_FOLDPANEL && ui_pages(node)->expanded != expanded) {
+        ui_pages(node)->expanded = expanded;
+        refresh_pages(node);
+    }
+}
+
+static void canvas_view_resized(CanvasObserver *observer)
+{
+    UiCanvasBinding *binding = (UiCanvasBinding *)observer;
+    ui_dirty(binding->node, true);
+}
+
+const char *ui_set_canvas(UiNode *node, Canvas *canvas, bool stretch)
+{
+    if (node->kind != UI_CANVASVIEW) return "canvas source requires a canvas view";
+    UiCanvasBinding *binding = node->node_overrides ? node->node_overrides->canvas : NULL;
+    if (!binding) {
+        if (!canvas) return NULL;
+        if (!allocate_overrides(node)) return "out of memory configuring canvas view";
+        binding = calloc(1, sizeof *binding);
+        if (!binding) return "out of memory binding canvas view";
+        binding->observer.resized = canvas_view_resized;
+        binding->node = node;
+        node->node_overrides->canvas = binding;
+    }
+    binding->stretch = stretch;
+    if (binding->canvas != canvas) {
+        if (binding->canvas) canvas_unobserve(binding->canvas, &binding->observer);
+        binding->canvas = canvas;
+        if (canvas) canvas_observe(canvas, &binding->observer);
+        ui_dirty(node, true);
+    }
+    return NULL;
+}
+
 static bool finite_vector(Vec2 value, double limit)
 {
     return fabs(value.x) <= limit && fabs(value.y) <= limit;
@@ -50,6 +155,9 @@ UiStyle ui_default_style(UiKind kind)
     UiStyle style = {.size = {-1, -1}, .anchor = {0.5, 0.5}, .columns = 1, .visible = true, .enabled = true,
                      .clip = kind == UI_SCROLL || kind == UI_LISTVIEW};
     switch (kind) {
+    case UI_TABPANEL: case UI_FOLDPANEL: case UI_CANVASVIEW:
+        style.clip = true;
+        break;
     case UI_SPLITPANEL: case UI_HSPLIT: case UI_VSPLIT:
         style.spacing = 6;
         style.clip = true;
@@ -81,6 +189,7 @@ UiStyle ui_default_style(UiKind kind)
 
 const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, unsigned fields, UiNode **result)
 {
+    if ((unsigned)kind >= UI_CONTROL_COUNT || kind == UI_ALL) return "invalid UI node kind";
     if (!ui_valid_style(style) || name.length > 128 || text.length > 65536) {
         return "invalid UI style, name or text length";
     }
@@ -94,6 +203,16 @@ const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, unsigned
     }
     node->kind = kind;
     node->responsive_layout = ui_wraps(kind);
+    if (ui_has_header(kind)) {
+        if (!allocate_overrides(node) || !(node->node_overrides->pages = calloc(1, sizeof(UiPageLayout)))) {
+            ui_destroy(node);
+            return "out of memory creating UI page layout";
+        }
+        ui_pages(node)->expanded = true;
+        ui_pages(node)->headers_dirty = true;
+        ui_pages(node)->hovered = SIZE_MAX;
+        ui_pages(node)->pressed = SIZE_MAX;
+    }
     node->authored_style = node->style = style;
     node->style_overrides = fields;
     node->range.maximum = 1;
@@ -114,6 +233,7 @@ void ui_destroy(UiNode *node)
     ui_detach(node);
     for (size_t i = 0; i < node->child_count; ++i) {
         node->children[i]->parent = NULL;
+        node->children[i]->suppressed = false;
         ui_refresh_theme_tree(node->children[i]);
     }
     ui_unlink_theme(node);
@@ -126,6 +246,14 @@ void ui_destroy(UiNode *node)
     localization_destroy_binding(node->localization);
 #endif
     ui_destroy_skin(&node->skin);
+    if (node->node_overrides) {
+        UiCanvasBinding *binding = node->node_overrides->canvas;
+        if (binding) {
+            if (binding->canvas) canvas_unobserve(binding->canvas, &binding->observer);
+            free(binding);
+        }
+        if (node->node_overrides->pages) destroy_headers(node->node_overrides->pages);
+    }
     ui_destroy_node_overrides(node->node_overrides);
     for (size_t i = 0; i < node->choice_count; ++i) {
         free((char *)node->choices[i].data);
@@ -193,7 +321,7 @@ bool ui_is_text_control(const UiNode *node)
 static bool kind_can_focus(UiKind kind)
 {
     return kind == UI_BUTTON || kind == UI_TEXTUREBUTTON || kind == UI_CHECKBOX || kind == UI_SLIDER ||
-           kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_CUSTOM;
+           kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_CUSTOM || ui_has_header(kind);
 }
 
 bool ui_can_focus(const UiNode *node)
@@ -209,7 +337,7 @@ bool ui_event_supported(UiKind kind, UiEvent event)
     case UI_EVENT_SUBMITTED: return kind == UI_TEXTBOX || kind == UI_TEXTAREA;
     case UI_EVENT_CHANGED:
         return kind == UI_CHECKBOX || kind == UI_SLIDER || kind == UI_PROGRESSBAR ||
-               kind == UI_OPTIONBUTTON || kind == UI_TEXTBOX || kind == UI_TEXTAREA;
+               kind == UI_OPTIONBUTTON || kind == UI_TEXTBOX || kind == UI_TEXTAREA || ui_has_header(kind);
     default: return false;
     }
 }
@@ -286,7 +414,7 @@ void ui_dirty(UiNode *node, bool measure)
         }
         node->measure_dirty |= measure;
         node->arrange_dirty = true;
-        node = node->style.visible ? node->parent : NULL;
+        node = ui_participates(node) ? node->parent : NULL;
     }
 }
 
@@ -317,6 +445,7 @@ void ui_detach(UiNode *child)
     if (!parent) {
         return;
     }
+    bool affects_layout = ui_participates(child) || (parent->kind == UI_TABPANEL && child->style.visible);
     size_t index = 0;
     while (parent->children[index] != child) {
         ++index;
@@ -324,9 +453,18 @@ void ui_detach(UiNode *child)
     --parent->child_count;
     memmove(parent->children + index, parent->children + index + 1, (parent->child_count - index) * sizeof *parent->children);
     child->parent = NULL;
+    child->suppressed = false;
     if (child->responsive_layout) responsive_child(parent, false);
     parent->paint_dirty = true;
-    if (child->style.visible) {
+    if (parent->kind == UI_TABPANEL) {
+        UiPageLayout *pages = ui_pages(parent);
+        pages->headers_dirty = true;
+        if (pages->active == child) {
+            pages->active = NULL;
+            refresh_pages(parent);
+        }
+    }
+    if (affects_layout) {
         ui_dirty(parent, true);
     }
     if (inherits_theme(parent)) {
@@ -344,7 +482,15 @@ void ui_attach(UiNode *parent, UiNode *child)
         parent->children[parent->child_count++] = child;
         if (child->responsive_layout) responsive_child(parent, true);
         parent->paint_dirty = true;
-        if (child->style.visible) {
+        if (parent->kind == UI_TABPANEL) {
+            UiPageLayout *pages = ui_pages(parent);
+            if (!pages->active && child->style.visible && child->style.enabled) pages->active = child;
+            pages->headers_dirty = true;
+            child->suppressed = child != pages->active;
+        } else if (parent->kind == UI_FOLDPANEL) {
+            child->suppressed = !ui_expanded(parent);
+        }
+        if (ui_participates(child) || (parent->kind == UI_TABPANEL && child->style.visible)) {
             ui_dirty(parent, true);
         }
         if (inherits_theme(parent)) {
@@ -391,6 +537,7 @@ const char *ui_set_styled_text(UiNode *node, Text text, TextColorRun *runs, size
         node->text = replacement;
         node->caret = text.length;
         node->selection = text.length;
+        if (node->kind == UI_FOLDPANEL) ui_pages(node)->headers_dirty = true;
         ui_dirty(node, true);
     }
     free(node->text_colors);
@@ -521,10 +668,7 @@ const char *ui_configure_layout(UiNode *node, UiStyle style, unsigned fields, Ui
     bool measure = !same_size(old.maximum, options.maximum) || old.axis != options.axis || old.ratio != options.ratio;
     bool arrange = !same_size(old.weight, options.weight) || old.split != options.split;
     if (measure || arrange) {
-        if (!node->node_overrides) {
-            node->node_overrides = calloc(1, sizeof *node->node_overrides);
-            if (!node->node_overrides) return "out of memory configuring UI layout";
-        }
+        if (!allocate_overrides(node)) return "out of memory configuring UI layout";
         node->node_overrides->layout = options;
         node->node_overrides->has_layout = true;
         ui_dirty(node, measure);
@@ -567,9 +711,17 @@ const char *ui_set_style(UiNode *node, UiStyle style, unsigned fields)
     if (measure || arrange) {
         ui_dirty(node, measure);
     }
-    if (visibility_changed) {
+    bool tab = node->parent && node->parent->kind == UI_TABPANEL;
+    if (visibility_changed && (!node->suppressed || tab)) {
         // A hidden child can remain dirty after its parent has laid out.
         ui_dirty(node->parent, true);
+    }
+    if (visibility_changed && tab) {
+        ui_pages(node->parent)->headers_dirty = true;
+    }
+    if (tab && (visibility_changed || previous.enabled != style.enabled)) {
+        const UiPageLayout *pages = ui_pages(node->parent);
+        if (visibility_changed || !pages->active || pages->active == node) refresh_pages(node->parent);
     }
     return NULL;
 }
@@ -660,6 +812,7 @@ void ui_set_text_layout(UiNode *node, TextLayoutOptions options, bool align)
 {
     node->text_style = options;
     node->has_text_alignment |= align;
+    if (ui_has_header(node->kind)) ui_pages(node)->headers_dirty = true;
     ui_dirty(node, true);
 }
 
