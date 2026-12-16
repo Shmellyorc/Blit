@@ -72,7 +72,10 @@ static inline bool ui_color_kind(UiKind kind)
 }
 
 typedef struct {
-    UiItemSpec spec;
+    int64_t id;
+    Text text;
+    uint64_t label_revision;
+    bool disabled;
     bool selected;
 } UiItem;
 
@@ -83,13 +86,32 @@ typedef struct {
 
 typedef struct {
     size_t index;
+    uint64_t revision;
     TextLayout label;
 } UiItemSlot;
+
+typedef struct {
+    size_t parent;
+    size_t child;
+    size_t next;
+    size_t previous;
+    size_t row;
+    unsigned depth;
+    bool expanded;
+} UiTreeLink;
+
+typedef struct {
+    UiTreeLink *links;
+    size_t *visible;
+    size_t first;
+    size_t visible_count;
+} UiTree;
 
 typedef struct {
     UiItem *items;
     UiItemIndex *by_id;
     UiItemSlot *slots;
+    UiTree *tree;
     size_t count;
     size_t slot_count;
     size_t columns;
@@ -114,7 +136,7 @@ typedef struct UiNodeOverrides {
     UiCanvasBinding *canvas;
     UiColorPicker *color_picker;
     UiCollection *collection;
-    ObjectHandle activated;
+    ObjectHandle collection_signals[UI_EVENT_COUNT - UI_EVENT_ACTIVATED];
     UiRangeStyle range_style;
     Text toggle_group;
     UiImageMode image_mode;
@@ -265,7 +287,12 @@ bool ui_make_node_overrides(UiNode *node);
 void ui_free_collection(UiCollection *collection);
 void ui_collection_typography(UiNode *node, const Font *font, TextLayoutOptions options);
 void ui_collection_arrange(UiNode *node, Rect content);
-Rect ui_collection_rect(const UiNode *node, size_t index);
+size_t ui_collection_visible_count(const UiCollection *collection);
+size_t ui_collection_index(const UiCollection *collection, size_t row);
+size_t ui_collection_row(const UiCollection *collection, size_t index);
+Rect ui_collection_rect(const UiNode *node, size_t row);
+Rect ui_tree_marker(Rect row, unsigned depth);
+bool ui_tree_hit_marker(const UiNode *node, size_t index, Vec2 point);
 void ui_collection_range(const UiNode *node, Rect clip, size_t *first, size_t *end);
 size_t ui_collection_at(const UiNode *node, Vec2 point);
 const char *ui_collection_label(UiNode *node, size_t index, const TextLayout **label);

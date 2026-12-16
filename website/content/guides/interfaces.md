@@ -385,3 +385,27 @@ assert(count(chosen) == 1 and chosen[0] == 42)
 free(chosen)
 free(inventory)
 ```
+
+
+### Organize resources in a tree
+
+Supply stable IDs and parent relationships to a TreeView. A collapsed
+branch preserves selection on its descendants.
+
+```blit
+import ui
+
+resources := ui.treeview()
+ui.set_items(resources, [
+    {id := 1, text := "Assets", expanded := true},
+    {id := 2, text := "Textures", parent := 1},
+    {id := 3, text := "Sounds"}
+])
+ui.select_item(resources, 2)
+ui.move_tree_item(resources, 3, 1, "inside")
+ui.set_item_expanded(resources, 1, false)
+chosen := ui.item_selection(resources)
+assert(count(chosen) == 1 and chosen[0] == 2)
+free(chosen)
+free(resources)
+```

@@ -378,6 +378,7 @@ static const SignalInfo ui_focused_info = {.name = {"focused", 7}};
 static const SignalInfo ui_blurred_info = {.name = {"blurred", 7}};
 static const SignalInfo ui_toggle_info = {.name = {"changed", 7}, .parameters = &ui_event_bool, .count = 1};
 static const SignalInfo ui_range_info = {.name = {"changed", 7}, .parameters = &ui_event_float, .count = 1};
+static const SignalInfo ui_expansion_info = {.name = {"expansion_changed", 17}, .parameters = &ui_event_int, .count = 1};
 static const SignalInfo ui_item_activate_info = {.name = {"activated", 9}, .parameters = &ui_event_int, .count = 1};
 static const SignalInfo ui_option_info = {.name = {"changed", 7}, .parameters = &ui_event_int, .count = 1};
 static const SignalInfo ui_color_info = {.name = {"changed", 7}, .parameters = &ui_event_color, .count = 1};
@@ -8398,7 +8399,7 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
         return runtime_error(vm, frame, "unknown UI signal");
     }
     bool available = ui_event_supported(ui_kind(node), event);
-    if (ui_kind(node) == UI_LISTVIEW || ui_kind(node) == UI_GRIDVIEW) available &= ui_has_items(node);
+    if (ui_is_collection_kind(ui_kind(node))) available &= ui_has_items(node);
     if (!available) {
         return runtime_error(vm, frame, "this UI node does not expose that signal");
     }
@@ -8408,6 +8409,7 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
     case UI_EVENT_FOCUSED: definition = &ui_focused_info; break;
     case UI_EVENT_BLURRED: definition = &ui_blurred_info; break;
     case UI_EVENT_ACTIVATED: definition = &ui_item_activate_info; break;
+    case UI_EVENT_EXPANSION_CHANGED: definition = &ui_expansion_info; break;
     case UI_EVENT_SUBMITTED: definition = &ui_submit_info; break;
     case UI_EVENT_CHANGED:
         switch (ui_kind(node)) {
@@ -8416,7 +8418,7 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
         case UI_SLIDER: case UI_HSLIDER: case UI_VSLIDER: case UI_PROGRESSBAR:
         case UI_SCROLLBAR: case UI_HSCROLLBAR: case UI_VSCROLLBAR: case UI_SPINBOX: definition = &ui_range_info; break;
         case UI_COLORPICKER: case UI_COLORPICKERBUTTON: definition = &ui_color_info; break;
-        case UI_LISTVIEW: case UI_GRIDVIEW:
+        case UI_LISTVIEW: case UI_GRIDVIEW: case UI_TREEVIEW:
         case UI_OPTIONBUTTON: case UI_MENUBUTTON: case UI_TABPANEL: definition = &ui_option_info; break;
         case UI_TEXTBOX: case UI_TEXTAREA: definition = &ui_edit_info; break;
         default: break;
@@ -8675,8 +8677,8 @@ static bool read_skin_borders(const Slot *slot, UiSkinSpec *skin)
 static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     UiKind kind;
-    if (operation == NATIVE_UI_GRIDVIEW) {
-        kind = UI_GRIDVIEW;
+    if (operation == NATIVE_UI_GRIDVIEW || operation == NATIVE_UI_TREEVIEW) {
+        kind = operation == NATIVE_UI_GRIDVIEW ? UI_GRIDVIEW : UI_TREEVIEW;
     } else if (operation == NATIVE_UI_COLORPICKER || operation == NATIVE_UI_COLORPICKERBUTTON) {
         kind = operation == NATIVE_UI_COLORPICKER ? UI_COLORPICKER : UI_COLORPICKERBUTTON;
     } else if (operation == NATIVE_UI_MENUBUTTON) {
@@ -8732,7 +8734,7 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
                            args[3].bound ? args[3].value.as.decimal :
                                kind == UI_SPINBOX ? fmin(1, args[1].value.as.decimal - args[0].value.as.decimal) : 0,
                            args[2].bound ? args[2].value.as.decimal : args[0].value.as.decimal};
-    } else if (kind == UI_GRIDVIEW) {
+    } else if (kind == UI_GRIDVIEW || kind == UI_TREEVIEW) {
         name_slot = 0;
     } else if (kind == UI_COLORPICKER || kind == UI_COLORPICKERBUTTON) {
         if (kind == UI_COLORPICKERBUTTON) {
@@ -9130,6 +9132,10 @@ static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawin
     return ui_layout(node, font, pos, size);
 }
 
+static const char *const tree_placements[] = {
+    [UI_TREE_BEFORE] = "before", [UI_TREE_AFTER] = "after", [UI_TREE_INSIDE] = "inside",
+};
+
 static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     Span span = active_span(frame);
@@ -9140,18 +9146,46 @@ static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, cons
         AllocationSite site = {&frame->fn->module->source, span};
         HeapStatus status = heap_make_array(&vm->heap, TYPE_INT, 0, frame->id, site, result);
         if (status != HEAP_OK) return check_heap(vm, frame, span, status);
-        size_t count = ui_item_count(node);
-        for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+        for (size_t i = ui_next_item(node, SIZE_MAX); status == HEAP_OK && i != SIZE_MAX; i = ui_next_item(node, i)) {
             if (ui_item_selected(node, i)) status = heap_array_add(&vm->heap, *result, value_integer(ui_item_id(node, i)), false);
         }
         if (status != HEAP_OK) heap_free(&vm->heap, *result);
         return check_heap(vm, frame, span, status);
     }
-    if (operation == NATIVE_UI_SELECT_ITEM || operation == NATIVE_UI_SET_ITEM) {
+    if (operation == NATIVE_UI_ITEM_EXPANDED) {
+        bool expanded;
+        const char *failure = ui_item_expanded(node, args[1].value.as.integer, &expanded);
+        if (failure) return ui_failure(vm, frame, operation, failure);
+        *result = value_bool(expanded);
+        return true;
+    }
+    if (operation == NATIVE_UI_TREE_DROP_TARGET) {
+        int64_t id;
+        UiTreePlacement placement;
+        if (!ui_tree_drop_target(node, args[1].value.as.vec2, &id, &placement)) {
+            *result = (Value){.kind = VALUE_NIL};
+            return true;
+        }
+        const char *fields[] = {"id", "position"};
+        Value values[] = {value_integer(id), value_string(text_from_cstr(tree_placements[placement]))};
+        return named_values(vm, frame, fields, values, 2, result);
+    }
+    if (operation == NATIVE_UI_MOVE_TREE_ITEM) {
+        Text position = value_string_text(args[3].value);
+        for (size_t i = 0; i < sizeof tree_placements / sizeof *tree_placements; ++i) {
+            if (text_equal(position, text_from_cstr(tree_placements[i])))
+                return ui_failure(vm, frame, operation,
+                                  ui_move_tree_item(node, args[1].value.as.integer, args[2].value.as.integer, (UiTreePlacement)i));
+        }
+        return ui_failure(vm, frame, operation, "tree move position must be before, after or inside");
+    }
+    if (operation == NATIVE_UI_SELECT_ITEM || operation == NATIVE_UI_SET_ITEM || operation == NATIVE_UI_SET_ITEM_EXPANDED) {
         UiNotices notices = {0};
         int64_t id = args[1].value.as.integer;
         const char *failure;
-        if (operation == NATIVE_UI_SELECT_ITEM) {
+        if (operation == NATIVE_UI_SET_ITEM_EXPANDED) {
+            failure = ui_change_item_expansion(node, id, args[2].value.as.boolean, &notices);
+        } else if (operation == NATIVE_UI_SELECT_ITEM) {
             failure = ui_change_item_selection(node, id, !args[2].bound || args[2].value.as.boolean, &notices);
         } else {
             Text caption = args[2].bound ? value_string_text(args[2].value) : (Text){0};
@@ -9173,7 +9207,9 @@ static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, cons
     if (count && !items) return ui_failure(vm, frame, operation, "out of memory reading collection items");
     Value id_key = value_string(text_from_cstr("id")), text_key = value_string(text_from_cstr("text"));
     Value disabled_key = value_string(text_from_cstr("disabled"));
-    Value enabled = value_bool(false);
+    Value parent_key = value_string(text_from_cstr("parent")), expanded_key = value_string(text_from_cstr("expanded"));
+    Value enabled = value_bool(false), none = {.kind = VALUE_NIL};
+    bool tree = ui_kind(node) == UI_TREEVIEW;
     const char *failure = NULL;
     HeapStatus status = HEAP_OK;
     for (size_t i = 0; i < count && !failure; ++i) {
@@ -9193,7 +9229,19 @@ static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, cons
             value_type(text) != TYPE_STRING || !valid_utf8(value_string_text(text)) || disabled.kind != VALUE_BOOL) {
             failure = "collection items need an integer id, UTF-8 text, and optional boolean disabled";
         } else {
-            items[i] = (UiItemSpec){identity, value_string_text(text), disabled.as.boolean};
+            items[i] = (UiItemSpec){.id = identity, .text = value_string_text(text), .disabled = disabled.as.boolean};
+            if (tree) {
+                Value parent, expanded;
+                status = heap_dict_get_or(&vm->heap, row, parent_key, &none, &parent);
+                if (status == HEAP_OK) status = heap_dict_get_or(&vm->heap, row, expanded_key, &none, &expanded);
+                if (status != HEAP_OK) break;
+                items[i].has_parent = parent.kind != VALUE_NIL;
+                items[i].has_expanded = expanded.kind != VALUE_NIL;
+                if (items[i].has_parent && (parent.kind < VALUE_BYTE || parent.kind > VALUE_INT ||
+                    !value_as_integer(parent, &items[i].parent))) failure = "tree parent must be an integer item ID or nil";
+                if (items[i].has_expanded && expanded.kind != VALUE_BOOL) failure = "tree expanded state must be a boolean or nil";
+                items[i].expanded = items[i].has_expanded && expanded.kind == VALUE_BOOL && expanded.as.boolean;
+            }
         }
     }
     if (!failure && status == HEAP_OK) {
@@ -11982,9 +12030,10 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     case NATIVE_UI_TOGGLESWITCH: case NATIVE_UI_HSLIDER: case NATIVE_UI_VSLIDER:
     case NATIVE_UI_SCROLLBAR: case NATIVE_UI_HSCROLLBAR: case NATIVE_UI_VSCROLLBAR:
     case NATIVE_UI_SEPARATOR: case NATIVE_UI_HSEPARATOR: case NATIVE_UI_VSEPARATOR: case NATIVE_UI_SPINBOX: case NATIVE_UI_MENUBUTTON:
-    case NATIVE_UI_COLORPICKER: case NATIVE_UI_COLORPICKERBUTTON: case NATIVE_UI_GRIDVIEW:
+    case NATIVE_UI_COLORPICKER: case NATIVE_UI_COLORPICKERBUTTON: case NATIVE_UI_GRIDVIEW: case NATIVE_UI_TREEVIEW:
         return native_ui_control(vm, frame, id, args, result);
     case NATIVE_UI_SET_ITEMS: case NATIVE_UI_ITEM_SELECTION: case NATIVE_UI_SELECT_ITEM: case NATIVE_UI_SET_ITEM:
+    case NATIVE_UI_ITEM_EXPANDED: case NATIVE_UI_SET_ITEM_EXPANDED: case NATIVE_UI_MOVE_TREE_ITEM: case NATIVE_UI_TREE_DROP_TARGET:
         return native_ui_items(vm, frame, id, args, result);
     case NATIVE_UI_RANGE_STYLE: case NATIVE_UI_TOGGLE: case NATIVE_UI_SET_IMAGE_MODE: {
         UiNode *node;

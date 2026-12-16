@@ -338,7 +338,7 @@ static int collection_input(void)
     CHECK(!ui_create(UI_GRIDVIEW, (Text){0}, (Text){0}, ui_default_style(UI_GRIDVIEW), 0, &grid));
     ui_set_handle(grid, (ObjectHandle){1, 1});
     UiItemSpec items[120];
-    for (size_t i = 0; i < 120; ++i) items[i] = (UiItemSpec){(int64_t)i + 100, text_from_cstr("Item"), i == 1};
+    for (size_t i = 0; i < 120; ++i) items[i] = (UiItemSpec){.id = (int64_t)i + 100, .text = text_from_cstr("Item"), .disabled = i == 1};
     CHECK(!ui_set_items(grid, items, 120, (Vec2){32, 22}, true));
     ui_set_signal(grid, UI_EVENT_CHANGED, (ObjectHandle){2, 1});
     ui_set_signal(grid, UI_EVENT_ACTIVATED, (ObjectHandle){3, 1});
@@ -387,6 +387,84 @@ static int collection_input(void)
     CHECK(ui_scroll(grid).y == 832);
     ui_discard_notices(&notices);
     ui_destroy(grid);
+    return 0;
+}
+
+static int tree_input(void)
+{
+    UiNode *tree = NULL;
+    CHECK(!ui_create(UI_TREEVIEW, (Text){0}, (Text){0}, ui_default_style(UI_TREEVIEW), 0, &tree));
+    ui_set_handle(tree, (ObjectHandle){1, 1});
+    const UiItemSpec items[] = {
+        {.id = 3, .parent = 2, .has_parent = true},
+        {.id = 1},
+        {.id = 2, .parent = 1, .has_parent = true},
+        {.id = 4},
+        {.id = 5, .parent = 1, .has_parent = true, .disabled = true},
+    };
+    CHECK(!ui_set_items(tree, items, 5, (Vec2){96, 20}, false));
+    ui_set_signal(tree, UI_EVENT_CHANGED, (ObjectHandle){2, 1});
+    ui_set_signal(tree, UI_EVENT_ACTIVATED, (ObjectHandle){3, 1});
+    ui_set_signal(tree, UI_EVENT_EXPANSION_CHANGED, (ObjectHandle){4, 1});
+    CHECK(!ui_layout(tree, NULL, (Vec2){0, 0}, (Vec2){160, 66}));
+
+    UiInteraction interaction = {0};
+    UiNotices notices = {0};
+    Rect viewport = {0, 0, 160, 66};
+    bool consumed, expanded;
+    UiInputFrame frame = {.viewport = viewport, .pointer = {8, 10}, .pointer_present = true,
+                          .pointer_pressed = true, .pointer_down = true};
+    CHECK(!ui_update(&interaction, tree, frame, split_lookup, tree, &notices, &consumed) && consumed);
+    CHECK(notices.count == 0 && !ui_item_selected(tree, 1));
+    frame.pointer_pressed = frame.pointer_down = false;
+    frame.pointer_released = true;
+    CHECK(!ui_update(&interaction, tree, frame, split_lookup, tree, &notices, &consumed) && consumed);
+    CHECK(!ui_item_expanded(tree, 1, &expanded) && expanded && notices.count == 1 && !ui_item_selected(tree, 1));
+    const UiNotice *events = ui_notice_items(&notices);
+    int64_t id;
+    CHECK(value_as_integer(events[0].argument, &id) && id == 1 &&
+          object_handle_equal(events[0].signal, (ObjectHandle){4, 1}));
+
+    frame = (UiInputFrame){.viewport = viewport, .right = true};
+    CHECK(!ui_layout(tree, NULL, (Vec2){0, 0}, (Vec2){160, 66}));
+    CHECK(!ui_update(&interaction, tree, frame, split_lookup, tree, &notices, &consumed) && consumed);
+    CHECK(ui_item_selected(tree, 2));
+    CHECK(!ui_update(&interaction, tree, frame, split_lookup, tree, &notices, &consumed) && consumed);
+    CHECK(!ui_item_expanded(tree, 2, &expanded) && expanded);
+    CHECK(!ui_layout(tree, NULL, (Vec2){0, 0}, (Vec2){160, 66}));
+    frame = (UiInputFrame){.viewport = viewport, .down = true};
+    CHECK(!ui_update(&interaction, tree, frame, split_lookup, tree, &notices, &consumed) && consumed);
+    CHECK(ui_item_selected(tree, 0));
+
+    bool changed;
+    CHECK(!ui_set_item_expanded(tree, 1, false, &changed) && changed);
+    CHECK(ui_item_selected(tree, 0) && !ui_item_selected(tree, 1));
+    CHECK(!ui_layout(tree, NULL, (Vec2){0, 0}, (Vec2){160, 66}));
+    frame = (UiInputFrame){.viewport = viewport, .activate = true};
+    CHECK(!ui_update(&interaction, tree, frame, split_lookup, tree, &notices, &consumed) && consumed);
+    events = ui_notice_items(&notices);
+    CHECK(ui_item_selected(tree, 1) && notices.count == 6 &&
+          object_handle_equal(events[5].signal, (ObjectHandle){3, 1}) &&
+          value_as_integer(events[5].argument, &id) && id == 1);
+
+    CHECK(!ui_move_tree_item(tree, 4, 2, UI_TREE_INSIDE));
+    CHECK(!ui_move_tree_item(tree, 3, 4, UI_TREE_BEFORE));
+    CHECK(!ui_move_tree_item(tree, 3, 4, UI_TREE_AFTER));
+    CHECK(ui_move_tree_item(tree, 1, 3, UI_TREE_INSIDE));
+    const int64_t order[] = {1, 2, 4, 3, 5};
+    size_t cursor = ui_next_item(tree, SIZE_MAX);
+    for (size_t i = 0; i < 5; ++i) {
+        CHECK(ui_item_id(tree, cursor) == order[i]);
+        cursor = ui_next_item(tree, cursor);
+    }
+    CHECK(cursor == SIZE_MAX);
+    const UiItemSpec cyclic[] = {{.id = 1, .parent = 2, .has_parent = true}, {.id = 2, .parent = 1, .has_parent = true}};
+    const UiItemSpec orphan[] = {{.id = 1, .parent = 2, .has_parent = true}};
+    CHECK(ui_set_items(tree, cyclic, 2, (Vec2){96, 20}, false));
+    CHECK(ui_set_items(tree, orphan, 1, (Vec2){96, 20}, false));
+    CHECK(ui_item_count(tree) == 5 && ui_item_selected(tree, 1));
+    ui_discard_notices(&notices);
+    ui_destroy(tree);
     return 0;
 }
 
@@ -676,6 +754,7 @@ int main(void)
     CHECK(!choice_popup_input());
     CHECK(!color_picker_input());
     CHECK(!collection_input());
+    CHECK(!tree_input());
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
     return 0;
 }

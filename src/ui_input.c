@@ -499,29 +499,58 @@ const char *ui_change_item_selection(UiNode *node, int64_t id, bool selected, Ui
 static const char *activate_item(UiNode *node, UiCollection *collection, UiNotices *notices)
 {
     size_t index = collection->active;
-    if (index >= collection->count || collection->items[index].spec.disabled) return NULL;
-    int64_t id = collection->items[index].spec.id;
+    if (index >= collection->count || collection->items[index].disabled) return NULL;
+    int64_t id = collection->items[index].id;
     const char *failure = ui_change_item_selection(node, id, true, notices);
     return failure ? failure : notice(node, UI_EVENT_ACTIVATED, value_integer(id), notices);
+}
+
+const char *ui_change_item_expansion(UiNode *node, int64_t id, bool expanded, UiNotices *notices)
+{
+    bool changed;
+    const char *failure = ui_set_item_expanded(node, id, expanded, &changed);
+    return !failure && changed ? notice(node, UI_EVENT_EXPANSION_CHANGED, value_integer(id), notices) : failure;
+}
+
+static const char *focus_collection_item(UiNode *node, UiCollection *collection, size_t index, UiNotices *notices)
+{
+    collection->active = index;
+    if (!collection->multiple) return ui_change_item_selection(node, collection->items[index].id, true, notices);
+    ui_collection_reveal(node, index);
+    return NULL;
+}
+
+static const char *move_tree_branch(UiNode *node, UiCollection *collection, bool left, UiNotices *notices)
+{
+    size_t index = collection->active;
+    UiTreeLink *links = collection->tree->links, *link = links + index;
+    bool disabled = collection->items[index].disabled;
+    if (!disabled && link->child != SIZE_MAX && left == link->expanded)
+        return ui_change_item_expansion(node, collection->items[index].id, !left, notices);
+    if (!left && !link->expanded) return NULL;
+    size_t next = left ? link->parent : link->child;
+    while (next != SIZE_MAX && collection->items[next].disabled)
+        next = left ? links[next].parent : links[next].next;
+    return next == SIZE_MAX ? NULL : focus_collection_item(node, collection, next, notices);
 }
 
 static const char *move_collection(UiNode *node, const UiInputFrame *input, UiNotices *notices)
 {
     UiCollection *collection = node->node_overrides->collection;
-    size_t count = collection->count;
+    size_t count = ui_collection_visible_count(collection);
     if (!count) return NULL;
+    size_t active = ui_collection_row(collection, collection->active);
+    if (collection->tree && active != SIZE_MAX && (input->left || input->right) &&
+        !(input->up || input->down || input->home || input->end))
+        return move_tree_branch(node, collection, input->left, notices);
     int64_t step = input->up || input->down ? (int64_t)collection->columns : 1;
     if (input->home || input->end) step = 1;
     if (input->up || input->left || input->end) step = -step;
-    int64_t index = collection->active < count ? (int64_t)collection->active + step : step > 0 ? 0 : (int64_t)count - 1;
-    if (input->home || input->end) index = input->home ? 0 : (int64_t)count - 1;
-    for (; index >= 0 && (uint64_t)index < count; index += step) {
-        UiItem *item = &collection->items[index];
-        if (item->spec.disabled) continue;
-        collection->active = (size_t)index;
-        if (!collection->multiple) return ui_change_item_selection(node, item->spec.id, true, notices);
-        ui_collection_reveal(node, (size_t)index);
-        return NULL;
+    int64_t row = active < count ? (int64_t)active + step : step > 0 ? 0 : (int64_t)count - 1;
+    if (input->home || input->end) row = input->home ? 0 : (int64_t)count - 1;
+    for (; row >= 0 && (uint64_t)row < count; row += step) {
+        size_t index = ui_collection_index(collection, (size_t)row);
+        if (!collection->items[index].disabled) return focus_collection_item(node, collection, index, notices);
     }
     return NULL;
 }
@@ -637,7 +666,7 @@ void ui_reveal_focus(const UiNode *node)
     }
     Rect area = node->bounds;
     for (UiNode *parent = node->parent; parent; parent = parent->parent) {
-        if (parent->kind == UI_SCROLL || parent->kind == UI_LISTVIEW || parent->kind == UI_GRIDVIEW) {
+        if (parent->kind == UI_SCROLL || ui_is_collection_kind(parent->kind)) {
             Rect clip = ui_content_bounds(parent);
             Vec2 scroll = parent->scroll;
             if (area.x < clip.x) {
@@ -816,7 +845,7 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
     if (ui_has_items(hit)) hit->node_overrides->collection->hovered = ui_collection_at(hit, input->pointer);
     if (hit && (input->wheel.x != 0 || input->wheel.y != 0)) {
         for (UiNode *target = hit; target; target = target->parent) {
-            if (target->kind == UI_SCROLL || target->kind == UI_LISTVIEW || target->kind == UI_GRIDVIEW) {
+            if (target->kind == UI_SCROLL || ui_is_collection_kind(target->kind)) {
                 Vec2 offset = {fmax(0, target->scroll.x - input->wheel.x * 32),
                                fmax(0, target->scroll.y - input->wheel.y * 32)};
                 *consumed = true;
@@ -831,12 +860,14 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
         interaction->pointer_grab = 0;
         interaction->color_capture = 0;
         interaction->pressed_item = -1;
+        interaction->pressed_item_marker = false;
         if (ui_has_items(focus)) {
             UiCollection *collection = focus->node_overrides->collection;
             size_t index = collection->hovered;
-            if (index < collection->count && !collection->items[index].spec.disabled) {
+            if (index < collection->count && !collection->items[index].disabled) {
                 collection->active = index;
-                interaction->pressed_item = collection->items[index].spec.id;
+                interaction->pressed_item = collection->items[index].id;
+                interaction->pressed_item_marker = ui_tree_hit_marker(focus, index, input->pointer);
             }
         }
         *consumed |= focus != NULL;
@@ -894,11 +925,17 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
             if (ui_has_items(pressed)) {
                 UiCollection *collection = pressed->node_overrides->collection;
                 size_t index = collection->hovered;
-                if (index < collection->count && interaction->pressed_item == collection->items[index].spec.id &&
-                    !collection->items[index].spec.disabled) {
-                    collection->active = index;
-                    failure = ui_change_item_selection(pressed, interaction->pressed_item,
-                        !collection->multiple || !collection->items[index].selected, notices);
+                if (index < collection->count && interaction->pressed_item == collection->items[index].id &&
+                    !collection->items[index].disabled) {
+                    bool marker = ui_tree_hit_marker(pressed, index, input->pointer);
+                    if (marker && interaction->pressed_item_marker) {
+                        failure = ui_change_item_expansion(pressed, interaction->pressed_item,
+                                                           !collection->tree->links[index].expanded, notices);
+                    } else if (!marker && !interaction->pressed_item_marker) {
+                        collection->active = index;
+                        failure = ui_change_item_selection(pressed, interaction->pressed_item,
+                            !collection->multiple || !collection->items[index].selected, notices);
+                    }
                 }
             } else if (pressed->kind == UI_TABPANEL) {
                 const UiPageLayout *pages = ui_pages(pressed);
@@ -961,8 +998,8 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
             size_t index = collection->active;
             *consumed = true;
             if (index >= collection->count) return move_collection(focused, &input, notices);
-            if (collection->items[index].spec.disabled) return NULL;
-            return ui_change_item_selection(focused, collection->items[index].spec.id,
+            if (collection->items[index].disabled) return NULL;
+            return ui_change_item_selection(focused, collection->items[index].id,
                                            !collection->multiple || !collection->items[index].selected, notices);
         }
     }

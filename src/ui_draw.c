@@ -306,6 +306,20 @@ static const char *draw_edit_marker(const UiDraw *draw, const UiNode *node, Vec2
     return failure;
 }
 
+static const char *draw_tree_expander(const UiDraw *draw, const UiNode *node, Rect marker, UiPartState state,
+                                      bool expanded, uint32_t tint, uint32_t fallback)
+{
+    UiPartState value = expanded ? UI_PART_CHECKED : UI_PART_UNCHECKED;
+    const UiPartRule *rule = part_rule(node, UI_PART_EXPANDER, state == UI_PART_NORMAL ? value : state, value);
+    if (rule) return paint_part(draw->graphics, marker, rule, tint);
+    double x = marker.x + marker.width * 0.5, y = marker.y + marker.height * 0.5;
+    double radius = fmin(4, fmin(marker.width, marker.height) * 0.5);
+    Vec2 a = {x - radius, y - radius};
+    Vec2 b = expanded ? (Vec2){x + radius, y - radius} : (Vec2){x - radius, y + radius};
+    Vec2 c = expanded ? (Vec2){x, y + radius} : (Vec2){x + radius, y};
+    return draw_triangle(draw->graphics, a, b, c, true, 1, fallback);
+}
+
 static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiTheme *theme,
                                    Rect clip, uint32_t tint, bool enabled)
 {
@@ -320,13 +334,14 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
     Rect prior;
     bool has_clip = graphics_scissor(draw->graphics, &prior);
     const char *failure = graphics_set_scissor(draw->graphics, &visible);
-    for (size_t i = first; i < end && !failure; ++i) {
-        Rect row = ui_collection_rect(node, i);
+    for (size_t position = first; position < end && !failure; ++position) {
+        size_t i = ui_collection_index(collection, position);
+        Rect row = ui_collection_rect(node, position);
         Rect item_clip = ui_intersection(row, visible);
         if (!drawable(item_clip)) continue;
         UiItem *item = &collection->items[i];
         UiPartState value = item->selected ? UI_PART_SELECTED : UI_PART_NORMAL;
-        UiPartState state = !enabled || item->spec.disabled ? UI_PART_DISABLED :
+        UiPartState state = !enabled || item->disabled ? UI_PART_DISABLED :
                             hovered && i == collection->hovered ? pressed && i == collection->active ? UI_PART_PRESSED : UI_PART_HOVERED :
                             focused && i == collection->active ? UI_PART_FOCUSED : value;
         UiThemeColor color = state == UI_PART_DISABLED ? UI_DISABLED_COLOR :
@@ -335,12 +350,21 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
         const UiPartRule *rule = part_rule(node, UI_PART_ITEM, state, value);
         failure = rule ? paint_part(draw->graphics, row, rule, tint) :
                          fill(draw->graphics, row, color_multiply(tint, theme->colors[color]));
+        double indent = 0;
+        if (!failure && collection->tree) {
+            const UiTreeLink *link = collection->tree->links + i;
+            Rect marker = ui_tree_marker(row, link->depth);
+            indent = marker.x - row.x + marker.width;
+            if (link->child != SIZE_MAX && drawable(marker))
+                failure = draw_tree_expander(draw, node, marker, state, link->expanded, tint,
+                                             color_multiply(tint, theme->colors[UI_TEXT_COLOR]));
+        }
         const TextLayout *label = NULL;
-        if (!failure) failure = ui_collection_label(node, i, &label);
+        if (!failure) failure = ui_collection_label(node, position, &label);
         if (!failure && label) {
-            double spare = fmax(0, row.width - label->width - 12);
+            double spare = fmax(0, row.width - indent - label->width - 12);
             TextAlign align = collection->typography.align;
-            double x = row.x + 6 + (align == TEXT_ALIGN_CENTER ? spare * 0.5 : align == TEXT_ALIGN_RIGHT ? spare : 0);
+            double x = row.x + indent + 6 + (align == TEXT_ALIGN_CENTER ? spare * 0.5 : align == TEXT_ALIGN_RIGHT ? spare : 0);
             failure = text_draw_layout_clipped(draw->graphics, label,
                 (Vec2){x, row.y + (row.height - label->height) * 0.5},
                 color_multiply(tint, theme->colors[UI_TEXT_COLOR]), &item_clip);

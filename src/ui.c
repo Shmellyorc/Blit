@@ -173,7 +173,7 @@ static bool copy_text(Text before, Text *result)
 UiStyle ui_default_style(UiKind kind)
 {
     UiStyle style = {.size = {-1, -1}, .anchor = {0.5, 0.5}, .columns = 1, .visible = true, .enabled = true,
-                     .clip = kind == UI_SCROLL || kind == UI_LISTVIEW || kind == UI_GRIDVIEW};
+                     .clip = kind == UI_SCROLL || ui_is_collection_kind(kind)};
     switch (kind) {
     case UI_TABPANEL: case UI_FOLDPANEL: case UI_CANVASVIEW:
         style.clip = true;
@@ -186,7 +186,7 @@ UiStyle ui_default_style(UiKind kind)
         style.minimum = (Vec2){32, 24};
         style.padding = (UiInsets){8, 4, 8, 4};
         break;
-    case UI_GRIDVIEW:
+    case UI_GRIDVIEW: case UI_TREEVIEW:
         style.minimum = (Vec2){80, 48};
         break;
     case UI_COLORPICKER:
@@ -404,11 +404,12 @@ bool ui_event_supported(UiKind kind, UiEvent event)
     switch (event) {
     case UI_EVENT_PRESSED: return kind == UI_BUTTON || kind == UI_TEXTUREBUTTON || kind == UI_CUSTOM;
     case UI_EVENT_FOCUSED: case UI_EVENT_BLURRED:
-        return kind_can_focus(kind) || kind == UI_LISTVIEW || kind == UI_GRIDVIEW;
-    case UI_EVENT_ACTIVATED: return kind == UI_LISTVIEW || kind == UI_GRIDVIEW;
+        return kind_can_focus(kind) || ui_is_collection_kind(kind);
+    case UI_EVENT_ACTIVATED: return ui_is_collection_kind(kind);
+    case UI_EVENT_EXPANSION_CHANGED: return kind == UI_TREEVIEW;
     case UI_EVENT_SUBMITTED: return kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_SPINBOX;
     case UI_EVENT_CHANGED:
-        return kind == UI_LISTVIEW || kind == UI_GRIDVIEW || ui_boolean_kind(kind) || ui_range_kind(kind) ||
+        return ui_is_collection_kind(kind) || ui_boolean_kind(kind) || ui_range_kind(kind) ||
                kind == UI_BUTTON || kind == UI_TEXTUREBUTTON ||
                kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON || ui_color_kind(kind) || kind == UI_TEXTBOX || kind == UI_TEXTAREA || ui_has_header(kind);
     default: return false;
@@ -417,7 +418,7 @@ bool ui_event_supported(UiKind kind, UiEvent event)
 
 Text ui_event_name(size_t index)
 {
-    static const char *const names[UI_EVENT_COUNT] = {"pressed", "changed", "submitted", "focused", "blurred", "activated"};
+    static const char *const names[UI_EVENT_COUNT] = {"pressed", "changed", "submitted", "focused", "blurred", "activated", "expansion_changed"};
     return index < UI_EVENT_COUNT ? text_from_cstr(names[index]) : (Text){0};
 }
 
@@ -434,8 +435,8 @@ bool ui_event(Text name, UiEvent *result)
 
 void ui_set_signal(UiNode *node, UiEvent event, ObjectHandle handle)
 {
-    if (event == UI_EVENT_ACTIVATED) {
-        if (node->node_overrides) node->node_overrides->activated = handle;
+    if (event >= UI_EVENT_ACTIVATED) {
+        if (node->node_overrides) node->node_overrides->collection_signals[event - UI_EVENT_ACTIVATED] = handle;
     } else {
         node->signals[event] = handle;
     }
@@ -443,8 +444,8 @@ void ui_set_signal(UiNode *node, UiEvent event, ObjectHandle handle)
 
 ObjectHandle ui_signal(const UiNode *node, UiEvent event)
 {
-    if (event == UI_EVENT_ACTIVATED)
-        return node->node_overrides ? node->node_overrides->activated : (ObjectHandle){0};
+    if (event >= UI_EVENT_ACTIVATED)
+        return node->node_overrides ? node->node_overrides->collection_signals[event - UI_EVENT_ACTIVATED] : (ObjectHandle){0};
     return node->signals[event];
 }
 
@@ -827,9 +828,9 @@ Vec2 ui_scroll(const UiNode *node)
 const char *ui_set_scroll(UiNode *node, Vec2 scroll)
 {
     double limit = ui_has_items(node) ? UI_ITEM_LIMIT * (1e6 + 10000) : 1e9;
-    if ((node->kind != UI_SCROLL && node->kind != UI_LISTVIEW && node->kind != UI_GRIDVIEW) ||
+    if ((node->kind != UI_SCROLL && !ui_is_collection_kind(node->kind)) ||
         !(scroll.x >= 0 && scroll.y >= 0 && finite_vector(scroll, limit))) {
-        return "scrolling needs a scroll or listview node and a nonnegative pixel offset";
+        return "scrolling needs a scroll or collection node and a nonnegative pixel offset";
     }
     if (!same_size(node->scroll, scroll)) {
         node->scroll = scroll;

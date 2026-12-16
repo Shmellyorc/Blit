@@ -764,6 +764,11 @@ ui	set_items	function	void	node : ui_node	items : array	?item_size : vec2	?multi
 ui	item_selection	function	array	node : ui_node
 ui	select_item	function	void	node : ui_node	id : int	?selected : bool
 ui	set_item	function	void	node : ui_node	id : int	?text : string	?disabled : bool
+ui	treeview	function	ui_node	?name : string
+ui	item_expanded	function	bool	node : ui_node	id : int
+ui	set_item_expanded	function	void	node : ui_node	id : int	expanded : bool
+ui	move_tree_item	function	void	node : ui_node	id : int	target : int	position : string
+ui	tree_drop_target	function	any	node : ui_node	position : vec2
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance
@@ -1137,6 +1142,7 @@ ui	part.DECREMENT	enum	16
 ui	part.POPUP	enum	17
 ui	part.ITEM	enum	18
 ui	part.SWATCH	enum	19
+ui	part.EXPANDER	enum	20
 ui	state.NORMAL	enum	0
 ui	state.HOVERED	enum	1
 ui	state.PRESSED	enum	2
@@ -1206,6 +1212,7 @@ ui	control.MENUBUTTON	enum	44
 ui	control.COLORPICKER	enum	45
 ui	control.COLORPICKERBUTTON	enum	46
 ui	control.GRIDVIEW	enum	47
+ui	control.TREEVIEW	enum	48
 grid	connectivity.CARDINAL	enum	0
 grid	connectivity.ALL	enum	1
 scene	transition_type.CROSSFADE	enum	0
@@ -1318,6 +1325,7 @@ ui_node	submitted	field	signal
 ui_node	focused	field	signal
 ui_node	blurred	field	signal
 ui_node	activated	field	signal
+ui_node	expansion_changed	field	signal
 tile_room	map	field	tilemap
 tile_room	data	field	dict
 tile_room	index	field	int

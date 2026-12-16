@@ -191,6 +191,7 @@ ui_node.submitted Signal for a submitted value.
 ui_node.focused Signal for receiving focus.
 ui_node.blurred Signal for losing focus.
 ui_node.activated Signal carrying the stable ID of an activated collection item.
+ui_node.expansion_changed Signal carrying the stable ID of an expanded or collapsed tree branch.
 tile_room.map Map for the loaded room. Keep the room loaded while using it.
 tile_room.data Per-room dictionary tied to the loaded room.
 tile_room.index Level index of the room.
@@ -241,3 +242,8 @@ ui.set_items Load fixed-size collection items with stable IDs and optional disab
 ui.set_item Update one collection caption or disabled state by ID.
 ui.item_selection Return an owned array of selected IDs in display order.
 ui.select_item Change an enabled collection item's selection by ID.
+ui.treeview Display a hierarchy of fixed-height items with collapsible branches.
+ui.item_expanded Read whether a tree branch is open.
+ui.set_item_expanded Open or close a tree branch by stable item ID.
+ui.tree_drop_target Find the item ID and before, after or inside position at a point on a laid-out tree.
+ui.move_tree_item Move an item and its subtree before, after or inside another tree item.

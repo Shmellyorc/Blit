@@ -16,6 +16,7 @@ typedef struct {
     double pointer_grab;
     unsigned color_capture;
     int64_t pressed_item;
+    bool pressed_item_marker;
     bool processed;
     bool editing;
 } UiInteraction;
@@ -81,6 +82,7 @@ bool ui_pressable(const UiNode *node);
 Text ui_selection(const UiNode *node);
 double ui_caret_x(const UiNode *node, size_t offset, double *baseline);
 Rect ui_editing_area(UiNode *node, double *caret);
+const char *ui_change_item_expansion(UiNode *node, int64_t id, bool expanded, UiNotices *notices);
 const char *ui_emit_item_change(UiNode *node, int64_t id, UiNotices *notices);
 const char *ui_change_item_selection(UiNode *node, int64_t id, bool selected, UiNotices *notices);
 const char *ui_emit_value(UiNode *node, UiEvent event, UiNotices *notices);

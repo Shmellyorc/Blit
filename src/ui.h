@@ -31,7 +31,7 @@ typedef enum {
     UI_STACKPANEL, UI_FLOWPANEL, UI_HFLOW, UI_VFLOW, UI_ASPECTRATIOPANEL,
     UI_SPLITPANEL, UI_HSPLIT, UI_VSPLIT, UI_TABPANEL, UI_FOLDPANEL, UI_CANVASVIEW,
     UI_TOGGLESWITCH, UI_HSLIDER, UI_VSLIDER, UI_SCROLLBAR, UI_HSCROLLBAR, UI_VSCROLLBAR,
-    UI_SEPARATOR, UI_HSEPARATOR, UI_VSEPARATOR, UI_SPINBOX, UI_MENUBUTTON, UI_COLORPICKER, UI_COLORPICKERBUTTON, UI_GRIDVIEW, UI_CONTROL_COUNT,
+    UI_SEPARATOR, UI_HSEPARATOR, UI_VSEPARATOR, UI_SPINBOX, UI_MENUBUTTON, UI_COLORPICKER, UI_COLORPICKERBUTTON, UI_GRIDVIEW, UI_TREEVIEW, UI_CONTROL_COUNT,
 } UiKind;
 
 typedef enum { UI_START, UI_MIDDLE, UI_END, UI_STRETCH } UiAlign;
@@ -128,7 +128,7 @@ typedef enum {
     UI_PART_BACKGROUND, UI_PART_FOCUS, UI_PART_INDICATOR, UI_PART_TRACK, UI_PART_FILL, UI_PART_THUMB,
     UI_PART_ARROW, UI_PART_SELECTION, UI_PART_CARET, UI_PART_COMPOSITION, UI_PART_DIVIDER,
     UI_PART_TAB, UI_PART_PAGE, UI_PART_FOLD_HEADER, UI_PART_CANVAS, UI_PART_INCREMENT, UI_PART_DECREMENT,
-    UI_PART_POPUP, UI_PART_ITEM, UI_PART_SWATCH, UI_PART_COUNT,
+    UI_PART_POPUP, UI_PART_ITEM, UI_PART_SWATCH, UI_PART_EXPANDER, UI_PART_COUNT,
 } UiPart;
 typedef enum {
     UI_PART_NORMAL, UI_PART_HOVERED, UI_PART_PRESSED, UI_PART_DISABLED, UI_PART_FOCUSED,
@@ -141,7 +141,7 @@ typedef struct {
     const NinepatchValue *patch;
     uint32_t color;
 } UiPartPaint;
-typedef enum { UI_EVENT_PRESSED, UI_EVENT_CHANGED, UI_EVENT_SUBMITTED, UI_EVENT_FOCUSED, UI_EVENT_BLURRED, UI_EVENT_ACTIVATED, UI_EVENT_COUNT } UiEvent;
+typedef enum { UI_EVENT_PRESSED, UI_EVENT_CHANGED, UI_EVENT_SUBMITTED, UI_EVENT_FOCUSED, UI_EVENT_BLURRED, UI_EVENT_ACTIVATED, UI_EVENT_EXPANSION_CHANGED, UI_EVENT_COUNT } UiEvent;
 
 typedef struct {
     const Image *images[UI_SKIN_COUNT];
@@ -242,14 +242,26 @@ typedef struct {
     int64_t id;
     Text text;
     bool disabled;
+    int64_t parent;
+    bool has_parent;
+    bool expanded;
+    bool has_expanded;
 } UiItemSpec;
+
+typedef enum { UI_TREE_BEFORE, UI_TREE_AFTER, UI_TREE_INSIDE } UiTreePlacement;
 
 enum { UI_ITEM_LIMIT = 1000000 };
 
 const char *ui_set_items(UiNode *node, const UiItemSpec *items, size_t count, Vec2 item_size, bool multiple);
 const char *ui_set_item(UiNode *node, int64_t id, const Text *caption, const bool *disabled, bool *changed);
+bool ui_is_collection_kind(UiKind kind);
 bool ui_has_items(const UiNode *node);
+const char *ui_item_expanded(const UiNode *node, int64_t id, bool *expanded);
+const char *ui_set_item_expanded(UiNode *node, int64_t id, bool expanded, bool *changed);
+const char *ui_move_tree_item(UiNode *node, int64_t id, int64_t target, UiTreePlacement placement);
+bool ui_tree_drop_target(const UiNode *node, Vec2 point, int64_t *id, UiTreePlacement *placement);
 size_t ui_item_count(const UiNode *node);
+size_t ui_next_item(const UiNode *node, size_t index);
 int64_t ui_item_id(const UiNode *node, size_t index);
 bool ui_item_selected(const UiNode *node, size_t index);
 const char *ui_select_item(UiNode *node, int64_t id, bool selected, bool *changed);

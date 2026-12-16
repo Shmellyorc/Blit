@@ -1629,14 +1629,15 @@ localization replaces the spans.
 
 | Function | Behavior |
 | --- | --- |
-| `ui.listview(...)`, `ui.gridview(name = "")` | Create a list or an automatically flowing grid. Use `ui.set_items` to supply logical items. |
+| `ui.listview(...)`, `ui.gridview(name = "")`, `ui.treeview(name = "")` | Create a list, an automatically flowing grid, or a collapsible tree. Use `ui.set_items` to supply logical items. |
 | `ui.set_items(node, items, item_size = vec2(96, 24), multiple = false)` | Replace the logical items. Each dictionary needs a unique nonnegative integer `id`, UTF-8 `text`, and may include `disabled = true`. |
 | `ui.set_item(node, id, text, disabled)` | Update supplied fields on an existing item. Disabling a selected item removes it from the selection. |
 | `ui.item_selection(node) -> array` | Return an owned array of selected IDs in display order. |
-| `ui.select_item(node, id, selected = true)` | Change an enabled item's selection. Selecting an item reveals it. |
+| `ui.select_item(node, id, selected = true)` | Change an enabled item's selection. Selecting a visible item reveals it. |
 
-Configure an empty ListView or GridView with up to 1,000,000 logical items.
-ListView fills the available row width and uses the height from `item_size`.
+Configure an empty ListView, GridView, or TreeView with up to 1,000,000 logical
+items. ListView and TreeView fill the available row width and use the height
+from `item_size`.
 GridView uses both dimensions and computes the number of columns from its
 viewport. Use `ui.style` to set the viewport size and spacing, and
 `ui.scroll_offset` and `ui.set_scroll` to read and change the pixel offset.
@@ -1655,6 +1656,27 @@ south button activate it. The `changed` signal passes the ID involved in the
 selection change. Query `ui.item_selection` for the current selection.
 The `activated` signal passes the ID of the activated item. Use `ui.part.ITEM`
 with state-specific theme rules to paint rows and tiles.
+
+Tree items can include a `parent` ID and an `expanded` boolean. Omit `parent`
+or use nil for a root item. Parent IDs can appear anywhere in the input
+array. Siblings initially follow input order. A replacement preserves an
+existing branch's expanded state when its `expanded` field is omitted.
+Use Left to collapse or move to a parent and Right to expand or move to a
+child. Click the disclosure indicator to toggle a branch. Collapsing a
+branch keeps its descendants' selected IDs and moves keyboard focus to an
+enabled visible ancestor when needed. `ui.part.EXPANDER` uses the
+`CHECKED` and `UNCHECKED` skin states for open and closed branches.
+
+| Function | Behavior |
+| --- | --- |
+| `ui.item_expanded(tree, id)` | Read whether the branch is open. A leaf returns false. |
+| `ui.set_item_expanded(tree, id, expanded)` | Open or close a branch. A change emits `expansion_changed(id)`. |
+| `ui.tree_drop_target(tree, position)` | Read the target of a point in the laid-out tree viewport as an owned dictionary with `id` and `position`. The top and bottom quarters of a row return `"before"` and `"after"`. The middle returns `"inside"`. A point outside visible rows returns nil. |
+| `ui.move_tree_item(tree, id, target, position)` | Move an item and its subtree before, after, or inside another item. An inside move inserts it as the first child. The move preserves selection and expansion by ID. |
+
+Tree selection is returned in depth-first display order, including selected
+items inside collapsed branches. Missing parents and parent cycles are
+rejected before replacing the tree or changing its hierarchy.
 
 ### UI visuals and values
 
@@ -1727,7 +1749,7 @@ Select `ui.control.ALL` for common defaults or one of `PANEL`, `STACK`,
 `NINEPATCH`, `CUSTOM`, `TOGGLESWITCH`, `HSLIDER`, `VSLIDER`,
 `SCROLLBAR`, `HSCROLLBAR`, `VSCROLLBAR`, `SEPARATOR`, `HSEPARATOR`,
 `VSEPARATOR`, `SPINBOX`, `MENUBUTTON`, `COLORPICKER`, or
-`COLORPICKERBUTTON` or `GRIDVIEW` for individual control kinds.
+`COLORPICKERBUTTON`, `GRIDVIEW`, or `TREEVIEW` for individual control kinds.
 
 ```blit
 import font

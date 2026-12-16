@@ -31,23 +31,121 @@ void ui_free_collection(UiCollection *collection)
     if (!collection) return;
     clear_slots(collection);
     if (collection->items) {
-        for (size_t i = 0; i < collection->count; ++i) free((char *)collection->items[i].spec.text.data);
+        for (size_t i = 0; i < collection->count; ++i) free((char *)collection->items[i].text.data);
+    }
+    if (collection->tree) {
+        free(collection->tree->links);
+        free(collection->tree->visible);
+        free(collection->tree);
     }
     free(collection->items);
     free(collection->by_id);
     free(collection);
 }
 
+bool ui_is_collection_kind(UiKind kind)
+{
+    return kind == UI_LISTVIEW || kind == UI_GRIDVIEW || kind == UI_TREEVIEW;
+}
+
 bool ui_has_items(const UiNode *node)
 {
-    return node && (node->kind == UI_LISTVIEW || node->kind == UI_GRIDVIEW) &&
-           node->node_overrides && node->node_overrides->collection;
+    return node && ui_is_collection_kind(node->kind) && node->node_overrides && node->node_overrides->collection;
+}
+
+static size_t next_tree_item(const UiTree *tree, size_t index, bool descend)
+{
+    if (descend && tree->links[index].child != SIZE_MAX) return tree->links[index].child;
+    while (index != SIZE_MAX && tree->links[index].next == SIZE_MAX) index = tree->links[index].parent;
+    return index != SIZE_MAX ? tree->links[index].next : SIZE_MAX;
+}
+
+size_t ui_next_item(const UiNode *node, size_t index)
+{
+    if (!ui_has_items(node)) return SIZE_MAX;
+    const UiCollection *collection = node->node_overrides->collection;
+    if (collection->tree)
+        return index == SIZE_MAX ? collection->tree->first : next_tree_item(collection->tree, index, true);
+    if (index == SIZE_MAX) return collection->count ? 0 : SIZE_MAX;
+    return index + 1 < collection->count ? index + 1 : SIZE_MAX;
+}
+
+size_t ui_collection_visible_count(const UiCollection *collection)
+{
+    return collection->tree ? collection->tree->visible_count : collection->count;
+}
+
+size_t ui_collection_index(const UiCollection *collection, size_t row)
+{
+    if (row >= ui_collection_visible_count(collection)) return SIZE_MAX;
+    return collection->tree ? collection->tree->visible[row] : row;
+}
+
+size_t ui_collection_row(const UiCollection *collection, size_t index)
+{
+    if (index >= collection->count) return SIZE_MAX;
+    if (!collection->tree) return index;
+    size_t row = collection->tree->links[index].row;
+    return row < collection->tree->visible_count && collection->tree->visible[row] == index ? row : SIZE_MAX;
+}
+
+static void project_tree(UiCollection *collection)
+{
+    UiTree *tree = collection->tree;
+    tree->visible_count = 0;
+    for (size_t i = tree->first; i != SIZE_MAX; i = next_tree_item(tree, i, tree->links[i].expanded)) {
+        UiTreeLink *link = tree->links + i;
+        link->row = tree->visible_count;
+        link->depth = link->parent == SIZE_MAX ? 0 : tree->links[link->parent].depth + 1;
+        tree->visible[tree->visible_count++] = i;
+    }
+    while (collection->active != SIZE_MAX &&
+           (ui_collection_row(collection, collection->active) == SIZE_MAX || collection->items[collection->active].disabled))
+        collection->active = tree->links[collection->active].parent;
+    collection->hovered = SIZE_MAX;
+}
+
+static const char *build_tree(UiCollection *collection, const UiItemSpec *items, const UiCollection *old)
+{
+    UiTree *tree = calloc(1, sizeof *tree);
+    if (!tree) return "out of memory creating UI tree";
+    collection->tree = tree;
+    tree->first = SIZE_MAX;
+    size_t count = collection->count;
+    if (count) {
+        tree->links = malloc(count * sizeof *tree->links);
+        tree->visible = malloc(count * sizeof *tree->visible);
+        if (!tree->links || !tree->visible) return "out of memory allocating tree items";
+    }
+    for (size_t i = 0; i < count; ++i)
+        tree->links[i] = (UiTreeLink){.parent = SIZE_MAX, .child = SIZE_MAX, .next = SIZE_MAX, .previous = SIZE_MAX, .row = SIZE_MAX};
+    for (size_t i = count; i-- > 0;) {
+        const UiItemSpec *spec = items + i;
+        UiTreeLink *link = tree->links + i;
+        size_t *first = &tree->first;
+        if (spec->has_parent) {
+            link->parent = find_id(collection, spec->parent);
+            if (link->parent == SIZE_MAX) return "tree item parent ID does not exist";
+            first = &tree->links[link->parent].child;
+        }
+        link->next = *first;
+        if (*first != SIZE_MAX) tree->links[*first].previous = i;
+        *first = i;
+        size_t previous = find_id(old, spec->id);
+        link->expanded = spec->has_expanded ? spec->expanded :
+                         previous != SIZE_MAX && old->tree && old->tree->links[previous].expanded;
+    }
+    size_t connected = 0;
+    for (size_t i = tree->first; i != SIZE_MAX; i = next_tree_item(tree, i, true)) ++connected;
+    if (connected != count) return "tree item hierarchy contains a parent cycle";
+    project_tree(collection);
+    return NULL;
 }
 
 const char *ui_set_items(UiNode *node, const UiItemSpec *items, size_t count, Vec2 size, bool multiple)
 {
-    if ((node->kind != UI_LISTVIEW && node->kind != UI_GRIDVIEW) || node->child_count)
-        return "collection items require a listview or gridview without ordinary children";
+    if (!ui_is_collection_kind(node->kind) || node->child_count)
+        return "collection items require a listview, gridview or treeview without ordinary children";
     if ((count && !items) || count > UI_ITEM_LIMIT || !(size.y >= 1 && size.y <= 10000 && size.x >= 0 && size.x <= 10000) ||
         (node->kind == UI_GRIDVIEW && size.x < 1))
         return "invalid collection count or dimensions";
@@ -76,7 +174,7 @@ const char *ui_set_items(UiNode *node, const UiItemSpec *items, size_t count, Ve
             break;
         }
         if (copy) memcpy(copy, caption.data, caption.length);
-        next->items[i].spec = (UiItemSpec){items[i].id, {copy, caption.length}, items[i].disabled};
+        next->items[i] = (UiItem){.id = items[i].id, .text = {copy, caption.length}, .disabled = items[i].disabled};
         next->by_id[i] = (UiItemIndex){items[i].id, i};
         size_t previous = find_id(old, items[i].id);
         if (previous != SIZE_MAX && !items[i].disabled) {
@@ -93,6 +191,7 @@ const char *ui_set_items(UiNode *node, const UiItemSpec *items, size_t count, Ve
         for (size_t i = 1; i < count && !failure; ++i)
             if (next->by_id[i - 1].id == next->by_id[i].id) failure = "collection item IDs must be unique";
     }
+    if (!failure && node->kind == UI_TREEVIEW) failure = build_tree(next, items, old);
     if (!failure && !ui_make_node_overrides(node)) failure = "out of memory configuring UI collection";
     if (failure) {
         ui_free_collection(next);
@@ -111,20 +210,17 @@ const char *ui_set_item(UiNode *node, int64_t id, const Text *caption, const boo
     size_t index = find_id(collection, id);
     if (index == SIZE_MAX) return "unknown collection item ID";
     UiItem *item = &collection->items[index];
-    if (caption && !text_equal(*caption, item->spec.text)) {
+    if (caption && !text_equal(*caption, item->text)) {
         if (caption->length > 4096) return "collection captions are limited to 4096 bytes";
         char *copy = caption->length ? malloc(caption->length) : NULL;
         if (caption->length && !copy) return "out of memory updating UI item caption";
         if (copy) memcpy(copy, caption->data, caption->length);
-        free((char *)item->spec.text.data);
-        item->spec.text = (Text){copy, caption->length};
-        if (collection->slot_count) {
-            UiItemSlot *slot = &collection->slots[index % collection->slot_count];
-            if (slot->index == index) text_layout_destroy(&slot->label);
-        }
+        free((char *)item->text.data);
+        item->text = (Text){copy, caption->length};
+        if (!++item->label_revision) clear_slots(collection);
     }
     if (disabled) {
-        item->spec.disabled = *disabled;
+        item->disabled = *disabled;
         if (*disabled && item->selected) {
             *changed = true;
             item->selected = false;
@@ -134,6 +230,88 @@ const char *ui_set_item(UiNode *node, int64_t id, const Text *caption, const boo
     return NULL;
 }
 
+const char *ui_item_expanded(const UiNode *node, int64_t id, bool *expanded)
+{
+    const UiCollection *collection = ui_has_items(node) ? node->node_overrides->collection : NULL;
+    size_t index = find_id(collection, id);
+    if (index == SIZE_MAX || !collection->tree) return "expected a tree item ID";
+    const UiTreeLink *link = collection->tree->links + index;
+    *expanded = link->child != SIZE_MAX && link->expanded;
+    return NULL;
+}
+
+const char *ui_set_item_expanded(UiNode *node, int64_t id, bool expanded, bool *changed)
+{
+    *changed = false;
+    UiCollection *collection = ui_has_items(node) ? node->node_overrides->collection : NULL;
+    size_t index = find_id(collection, id);
+    if (index == SIZE_MAX || !collection->tree) return "expected a tree item ID";
+    UiTreeLink *link = collection->tree->links + index;
+    if (link->child == SIZE_MAX || link->expanded == expanded) return NULL;
+    bool visible = ui_collection_row(collection, index) != SIZE_MAX;
+    link->expanded = expanded;
+    *changed = true;
+    if (visible) {
+        size_t active = collection->active;
+        project_tree(collection);
+        if (collection->active != active) collection->pending_reveal = collection->active;
+        ui_dirty(node, false);
+    }
+    return NULL;
+}
+
+static size_t *first_tree_child(UiTree *tree, size_t parent)
+{
+    return parent == SIZE_MAX ? &tree->first : &tree->links[parent].child;
+}
+
+const char *ui_move_tree_item(UiNode *node, int64_t id, int64_t target, UiTreePlacement placement)
+{
+    UiCollection *collection = ui_has_items(node) ? node->node_overrides->collection : NULL;
+    size_t moving = find_id(collection, id), destination = find_id(collection, target);
+    if (moving == SIZE_MAX || destination == SIZE_MAX || !collection->tree)
+        return "tree move needs two existing item IDs";
+    if (moving == destination || (unsigned)placement > UI_TREE_INSIDE) return "invalid tree move destination";
+    UiTree *tree = collection->tree;
+    UiTreeLink *item = tree->links + moving, *anchor = tree->links + destination;
+    size_t parent = placement == UI_TREE_INSIDE ? destination : anchor->parent;
+    for (size_t i = parent; i != SIZE_MAX; i = tree->links[i].parent)
+        if (i == moving) return "tree move would create a parent cycle";
+
+    if (item->previous == SIZE_MAX) *first_tree_child(tree, item->parent) = item->next;
+    else tree->links[item->previous].next = item->next;
+    if (item->next != SIZE_MAX) tree->links[item->next].previous = item->previous;
+
+    item->parent = parent;
+    item->previous = placement == UI_TREE_AFTER ? destination : placement == UI_TREE_BEFORE ? anchor->previous : SIZE_MAX;
+    item->next = placement == UI_TREE_AFTER ? anchor->next : placement == UI_TREE_BEFORE ? destination :
+                 *first_tree_child(tree, parent);
+    if (item->previous == SIZE_MAX) *first_tree_child(tree, parent) = moving;
+    else tree->links[item->previous].next = moving;
+    if (item->next != SIZE_MAX) tree->links[item->next].previous = moving;
+
+    size_t active = collection->active;
+    project_tree(collection);
+    if (active != collection->active) collection->pending_reveal = collection->active;
+    ui_dirty(node, false);
+    return NULL;
+}
+
+Rect ui_tree_marker(Rect row, unsigned depth)
+{
+    double offset = fmin(16.0 * depth, fmax(0, row.width - 18));
+    return (Rect){row.x + offset, row.y, fmin(18, row.width), row.height};
+}
+
+bool ui_tree_hit_marker(const UiNode *node, size_t index, Vec2 point)
+{
+    const UiCollection *collection = node->node_overrides->collection;
+    if (!collection->tree || index >= collection->count || collection->tree->links[index].child == SIZE_MAX) return false;
+    size_t row = ui_collection_row(collection, index);
+    return row != SIZE_MAX &&
+           ui_contains_point(ui_tree_marker(ui_collection_rect(node, row), collection->tree->links[index].depth), point);
+}
+
 size_t ui_item_count(const UiNode *node)
 {
     return ui_has_items(node) ? node->node_overrides->collection->count : 0;
@@ -141,7 +319,7 @@ size_t ui_item_count(const UiNode *node)
 
 int64_t ui_item_id(const UiNode *node, size_t index)
 {
-    return index < ui_item_count(node) ? node->node_overrides->collection->items[index].spec.id : -1;
+    return index < ui_item_count(node) ? node->node_overrides->collection->items[index].id : -1;
 }
 
 bool ui_item_selected(const UiNode *node, size_t index)
@@ -154,10 +332,10 @@ const char *ui_select_item(UiNode *node, int64_t id, bool selected, bool *change
     *changed = false;
     UiCollection *collection = ui_has_items(node) ? node->node_overrides->collection : NULL;
     size_t index = find_id(collection, id);
-    if (index == SIZE_MAX || collection->items[index].spec.disabled)
+    if (index == SIZE_MAX || collection->items[index].disabled)
         return "selection requires an enabled collection item ID";
     UiItem *item = &collection->items[index];
-    if (selected) {
+    if (selected && ui_collection_row(collection, index) != SIZE_MAX) {
         collection->active = index;
         ui_collection_reveal(node, index);
     }
@@ -187,13 +365,16 @@ static size_t slot_capacity(const UiCollection *collection, Rect content)
 {
     if (content.width <= 0 || content.height <= 0) return 0;
     size_t rows = (size_t)ceil(content.height / collection->pitch_y) + 2;
-    if (rows > collection->count / collection->columns) return collection->count;
+    size_t count = ui_collection_visible_count(collection);
+    if (rows > count / collection->columns) return count;
     return rows * collection->columns;
 }
 
 static double reveal_offset(const UiNode *node, size_t index)
 {
-    Rect area = ui_content_bounds(node), row = ui_collection_rect(node, index);
+    size_t position = ui_collection_row(node->node_overrides->collection, index);
+    if (position == SIZE_MAX) return node->scroll.y;
+    Rect area = ui_content_bounds(node), row = ui_collection_rect(node, position);
     double offset = node->scroll.y;
     if (row.y < area.y) offset += row.y - area.y;
     else if (row.y + row.height > area.y + area.height) offset += row.y + row.height - area.y - area.height;
@@ -210,7 +391,7 @@ void ui_collection_arrange(UiNode *node, Rect content)
     collection->pitch_y = collection->item_size.y + gap;
     double columns = floor((content.width + gap) / collection->pitch_x);
     collection->columns = grid ? (size_t)fmax(1, fmin((double)collection->count, columns)) : 1;
-    size_t rows = (collection->count + collection->columns - 1) / collection->columns;
+    size_t rows = (ui_collection_visible_count(collection) + collection->columns - 1) / collection->columns;
     double height = rows ? (double)rows * collection->pitch_y - gap : 0;
     double maximum = fmax(0, height - content.height);
     node->scroll = (Vec2){0, fmin(node->scroll.y, maximum)};
@@ -238,11 +419,12 @@ void ui_collection_range(const UiNode *node, Rect clip, size_t *first, size_t *e
     *first = *end = 0;
     if (visible.width <= 0 || visible.height <= 0 || collection->pitch_y <= 0) return;
     double offset = visible.y - area.y + node->scroll.y;
-    double rows = (double)((collection->count + collection->columns - 1) / collection->columns);
+    size_t count = ui_collection_visible_count(collection);
+    double rows = (double)((count + collection->columns - 1) / collection->columns);
     size_t from = (size_t)fmin(rows, floor(offset / collection->pitch_y)) * collection->columns;
     size_t to = (size_t)fmin(rows, ceil((offset + visible.height) / collection->pitch_y)) * collection->columns;
-    *first = from < collection->count ? from : collection->count;
-    *end = to < collection->count ? to : collection->count;
+    *first = from < count ? from : count;
+    *end = to < count ? to : count;
 }
 
 size_t ui_collection_at(const UiNode *node, Vec2 point)
@@ -252,17 +434,38 @@ size_t ui_collection_at(const UiNode *node, Vec2 point)
     if (!ui_contains_point(area, point) || collection->pitch_y <= 0) return SIZE_MAX;
     size_t col = (size_t)((point.x - area.x) / collection->pitch_x);
     double row = floor((point.y - area.y + node->scroll.y) / collection->pitch_y);
-    if (row >= (double)((collection->count + collection->columns - 1) / collection->columns)) return SIZE_MAX;
-    size_t index = (size_t)row * collection->columns + col;
-    return col < collection->columns && index < collection->count &&
-           ui_contains_point(ui_collection_rect(node, index), point) ? index : SIZE_MAX;
+    size_t count = ui_collection_visible_count(collection);
+    if (row >= (double)((count + collection->columns - 1) / collection->columns)) return SIZE_MAX;
+    size_t position = (size_t)row * collection->columns + col;
+    return col < collection->columns && position < count &&
+           ui_contains_point(ui_collection_rect(node, position), point) ? ui_collection_index(collection, position) : SIZE_MAX;
 }
 
-const char *ui_collection_label(UiNode *node, size_t index, const TextLayout **label)
+bool ui_tree_drop_target(const UiNode *node, Vec2 point, int64_t *id, UiTreePlacement *placement)
+{
+    if (!ui_has_items(node) || node->kind != UI_TREEVIEW) return false;
+    for (const UiNode *item = node; item; item = item->parent) {
+        if (!ui_participates(item) || !item->style.enabled) return false;
+        if (item->style.clip &&
+            !ui_contains_point(ui_has_header(item->kind) ? ui_page_body(item) : ui_content_bounds(item), point)) return false;
+    }
+    size_t index = ui_collection_at(node, point);
+    if (index == SIZE_MAX) return false;
+    const UiCollection *collection = node->node_overrides->collection;
+    Rect row = ui_collection_rect(node, ui_collection_row(collection, index));
+    double relative = (point.y - row.y) / row.height;
+    *id = collection->items[index].id;
+    *placement = relative < 0.25 ? UI_TREE_BEFORE : relative >= 0.75 ? UI_TREE_AFTER : UI_TREE_INSIDE;
+    return true;
+}
+
+const char *ui_collection_label(UiNode *node, size_t row, const TextLayout **label)
 {
     *label = NULL;
     UiCollection *collection = node->node_overrides->collection;
-    Text caption = collection->items[index].spec.text;
+    size_t index = ui_collection_index(collection, row);
+    const UiItem *item = collection->items + index;
+    Text caption = item->text;
     if (!collection->font || !caption.length) return NULL;
     Rect area = ui_content_bounds(node);
     size_t capacity = slot_capacity(collection, area);
@@ -274,8 +477,8 @@ const char *ui_collection_label(UiNode *node, size_t index, const TextLayout **l
         collection->slots = slots;
         collection->slot_count = capacity;
     }
-    UiItemSlot *slot = &collection->slots[index % capacity];
-    if (!slot->label.size || slot->index != index) {
+    UiItemSlot *slot = &collection->slots[row % capacity];
+    if (!slot->label.size || slot->index != index || slot->revision != item->label_revision) {
         text_layout_destroy(&slot->label);
         const char *failure = text_layout(collection->font, caption, &collection->typography, &slot->label);
         if (failure) {
@@ -283,6 +486,7 @@ const char *ui_collection_label(UiNode *node, size_t index, const TextLayout **l
             return failure;
         }
         slot->index = index;
+        slot->revision = item->label_revision;
     }
     *label = &slot->label;
     return NULL;
