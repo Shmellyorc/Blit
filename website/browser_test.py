@@ -10,7 +10,7 @@ from threading import Thread
 
 from playwright.sync_api import sync_playwright
 
-from ui import DOC, LIB, OUT, slug
+from ui import DOC, LIB, OUT, SDK_VERSION, VERSION, slug
 
 
 class Site(SimpleHTTPRequestHandler):
@@ -157,10 +157,21 @@ with sync_playwright() as pw:
     page.locator(".copy").first.click()
     assert "window.create" in page.evaluate("navigator.clipboard.readText()")
     page.locator(".versions summary").click()
-    page.locator(".versions a").first.click()
+    page.locator(f'.versions a[href="{DOC}"]').click()
     page.wait_for_url(origin + DOC, wait_until="load")
+    if VERSION == "next":
+        enum_chapter = "language/types-and-numbers/#enums"
+        page.goto(origin + DOC + enum_chapter)
+        assert page.get_by_text("Development documentation for the unreleased SDK.", exact=False).is_visible()
+        assert page.get_by_text('convert("Copper", ore_type)', exact=False).first.is_visible()
+        assert page.get_by_text("ore_type.Copper := rect", exact=False).first.is_visible()
+        page.goto(origin + f"/docs/{SDK_VERSION}/" + enum_chapter)
+        assert page.get_by_text('convert("Copper", ore_type)', exact=False).count() == 0
+        assert page.get_by_text("ore_type.Copper := rect", exact=False).count() == 0
+        page.goto(origin + DOC)
     for term, want in [
         ("math.clamp", LIB + "math/#clamp"),
+        ("convert", LIB + "core/#convert"),
         ("array sort", LIB + "array/#sort"),
         ("free memory", LIB + "core/#free"),
         ("load a map", LIB + "tilemap/#load"),

@@ -11656,6 +11656,12 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return true;
     }
     case NATIVE_CONVERT: {
+        if (receiver) {
+            Type type = receiver->as.enumeration.type;
+            const char *failure = native_convert_enum(&vm->heap.types, type, args[0].value, result);
+            return !failure || vm_error(vm, frame, span, "BL5001", "%s for enum %s",
+                                        failure, types_name(&vm->heap.types, type));
+        }
         const char *failure = value_convert(args[0].value, value_string_text(args[1].value), result);
         return !failure || runtime_error(vm, frame, failure);
     }
@@ -11823,6 +11829,25 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
     return !blocked || check_heap(vm, frame, active_span(frame), HEAP_MUTATION_GUARDED);
 }
 
+static unsigned native_temporary_collections(NativeId operation)
+{
+    // Only parameters whose collections and managed children cannot escape the call.
+    switch (operation) {
+    case NATIVE_VALUE_COUNT: case NATIVE_JSON_ENCODE:
+        return 1;
+    case NATIVE_INPUT_BIND:
+        return 1u << 1;
+    case NATIVE_ANIMATION_ADD:
+        return (1u << 2) | (1u << 4) | (1u << 6); // frames, durations, events
+    case NATIVE_TILEMAP_ANIMATE:
+        return (1u << 2) | (1u << 3); // frames, durations
+    case NATIVE_PARTICLES_CURVE:
+        return (1u << 1) | (1u << 2) | (1u << 3); // positions, colors, sizes
+    default:
+        return 0;
+    }
+}
+
 static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
                            CallSite site, uint32_t destination, const Value *captured, bool awaited,
                            const Value *receiver)
@@ -11833,7 +11858,12 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
     }
     Value result = {.kind = VALUE_VOID};
     if (native_id == NATIVE_PRINT) {
-        if (!native_print(vm, caller, site, captured)) {
+        bool ok = native_print(vm, caller, site, captured);
+        for (uint32_t i = 0; i < site.count; ++i) {
+            Value value = captured ? captured[i] : read_value(vm, caller, site.arguments[i].reg);
+            heap_release_temporary_collection(&vm->heap, caller->id, value);
+        }
+        if (!ok) {
             return false;
         }
     } else {
@@ -11841,25 +11871,32 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         if (!native) {
             return false;
         }
+        uint32_t required = native->minimum_arguments;
+        uint32_t count = native->parameter_count;
+        if (native_id == NATIVE_CONVERT && receiver) {
+            required = count = 1;
+        }
         Slot local[16];
-        Slot *args = native->parameter_count <= sizeof local / sizeof *local ?
-            memset(local, 0, native->parameter_count * sizeof *local) :
-            calloc(native->parameter_count, sizeof *args);
+        Slot *args = count <= sizeof local / sizeof *local ?
+            memset(local, 0, count * sizeof *local) : calloc(count, sizeof *args);
         if (!args) {
             return vm_error(vm, caller, active_span(caller), "BL0001", "cannot allocate native arguments");
         }
         bool instantiate = native_id == NATIVE_TILEMAP_INSTANTIATE;
         ArgumentAccess access = native_id == NATIVE_RESOURCE_VALID || native_id == NATIVE_RESOURCE_INFO ?
             ARGUMENT_INSPECT : ARGUMENT_SHARE;
-        bool ok = bind_arguments(vm, caller, site, native->parameters, native->minimum_arguments,
-                                 native->parameter_count, args, access, captured) &&
+        bool ok = bind_arguments(vm, caller, site, native->parameters, required, count, args, access, captured) &&
                   check_native_mutation(vm, caller, (NativeId)native_id, args, receiver);
         if (ok) {
             // A factory call uses the caller's destination and the normal script return path.
             ok = instantiate ? tilemap_instantiate(vm, *caller, args, destination) :
                 execute_fixed_native(vm, caller, (NativeId)native_id, args, &result, awaited, receiver);
         }
-        for (uint32_t i = 0; i < native->parameter_count; ++i) {
+        unsigned temporaries = native_temporary_collections((NativeId)native_id);
+        for (uint32_t i = 0; i < count; ++i, temporaries >>= 1) {
+            if (temporaries & 1) {
+                heap_release_temporary_collection(&vm->heap, caller->id, args[i].value);
+            }
             value_release(args[i].value);
         }
         if (args != local) {
@@ -12565,6 +12602,21 @@ static bool execute_dictionary(Vm *vm, const Frame *frame, Instruction ins)
         write_value(vm, frame, ins.a, result);
         return true;
     }
+    if (ins.op == OP_DICT_KEYS) {
+        // Validate every evaluated key before the dictionary can adopt an entry's value.
+        uint32_t start = ins.b + metadata.count;
+        for (uint32_t i = 0; i < metadata.count; ++i) {
+            Value field_key;
+            if (!value_dictionary_key(read_value(vm, frame, start + i), key, &field_key)) {
+                return check_heap(vm, frame, span, HEAP_KEY_TYPE);
+            }
+            for (uint32_t j = 0; j < i; ++j) {
+                if (value_equal(field_key, read_value(vm, frame, start + j))) {
+                    return check_heap(vm, frame, span, HEAP_DUPLICATE_KEY);
+                }
+            }
+        }
+    }
     for (uint32_t i = 0; i < metadata.count; ++i) {
         Value value = read_value(vm, frame, ins.b + i);
         Value cast;
@@ -12599,9 +12651,10 @@ static bool execute_dictionary(Vm *vm, const Frame *frame, Instruction ins)
     }
     for (uint32_t i = 0; i < metadata.count; ++i) {
         Value value = read_value(vm, frame, ins.b + i);
-        Value field_key = value_string(metadata.fields[i].name);
-        if (!check_heap(vm, frame, span, heap_dict_set(&vm->heap, dictionary, field_key,
-                                                      value, metadata.fields[i].type))) {
+        Value field_key = ins.op == OP_DICT_KEYS ? read_value(vm, frame, ins.b + metadata.count + i) :
+            value_string(metadata.fields[i].name);
+        if (!check_heap(vm, frame, span, heap_dict_insert(&vm->heap, dictionary, field_key,
+                                                         value, metadata.fields[i].type, true))) {
             heap_free(&vm->heap, dictionary);
             return false;
         }
@@ -12881,7 +12934,7 @@ static bool execute_until_failure(Vm *vm, size_t minimum_frames, bool block)
                 return false;
             }
             break;
-        case OP_DICT:
+        case OP_DICT: case OP_DICT_KEYS:
             if (!execute_dictionary(vm, frame, ins)) {
                 return false;
             }

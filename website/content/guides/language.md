@@ -194,6 +194,14 @@ print(board[0][1])
 free(board)
 ```
 
+### Count entries in a temporary array
+
+`count()` reads the array length and releases the temporary before returning. An array assigned to a variable keeps its owner and can be used again after `count()`.
+
+```blit
+print(count([4, 8, 12]))
+```
+
 ### Create and fill arrays
 
 ## Types and numbers / Dictionaries
@@ -211,6 +219,79 @@ free(scores)
 ```
 
 ### Mix fields and keys
+
+A bare identifier gives the field a string name. A quoted key preserves
+spaces. This untyped dictionary also combines a number, a Boolean, `nil`
+and two enum values. The enum types distinguish their keys even though both
+members have value 7.
+
+```blit
+terrain := enum { Dirt = 7 }
+ore := enum { Copper = 7 }
+labels := {
+    title := "Materials"
+    "Iron Ore" := "Crafting"
+    0 := "Unsorted"
+    true := "Visible"
+    nil := "Unassigned"
+    terrain.Dirt := "Soft"
+    ore.Copper := "Metal"
+}
+assert(labels.title == "Materials")
+assert(labels["Iron Ore"] == "Crafting" and labels[0] == "Unsorted")
+assert(labels[true] == "Visible" and labels[nil] == "Unassigned")
+assert(labels[terrain.Dirt] == "Soft" and labels[ore.Copper] == "Metal")
+free(labels)
+```
+
+### Constrain keys and values
+
+This dictionary uses quoted strings for material names. The other dictionary
+uses Boolean keys for two states. Bracket assignment updates an existing
+entry when its key is already present.
+
+```blit
+costs : dict[string, int] = { "Copper" := 10, "Gold" := 20, "Iron Ore" := 30 }
+states : dict[bool, string] = { true := "Enabled", false := "Disabled" }
+costs["Iron Ore"] = 25
+assert(costs["Iron Ore"] == 25 and states[false] == "Disabled")
+free(costs)
+free(states)
+```
+
+### Evaluate a computed key
+
+The parentheses make `(current)` read the variable. The bare key `current`
+uses the spelling of the identifier, so both keys can appear in the same
+dictionary.
+
+```blit
+current := -1.5
+labels := { current := "field name", (current) := "value", current + 2 := "next" }
+assert(labels["current"] == "field name" and labels[-1.5] == "value")
+assert(labels[0.5] == "next")
+free(labels)
+```
+
+### Look up imported enum members
+
+Use `ores.bl` from the Imports and exports chapter. The dictionary
+accepts that module's enum members as keys. The same imported type is used
+when looking up or changing a texture region.
+
+```blit
+import "./ores" as ores
+
+textures : dict[ores.ore_type, rect] = {
+    ores.ore_type.Copper := rect(0, 0, 12, 12)
+    ores.ore_type.Gold := rect(12, 0, 12, 12)
+}
+selected := ores.ore_type.Copper
+assert(textures[selected] == rect(0, 0, 12, 12))
+textures[selected] = rect(24, 0, 12, 12)
+assert(textures[ores.ore_type.Copper] == rect(24, 0, 12, 12))
+free(textures)
+```
 
 ## Types and numbers / Named dictionaries
 
@@ -246,7 +327,19 @@ else
 end
 ```
 
-### Assign numeric values
+### Start with the first declared member
+
+Both the variable and the dictionary field start as `ore_type.Dirt`. Dirt
+was declared first, even though Stone has the lower value.
+
+```blit
+ore_type := enum { Dirt = 43 Stone = 0 }
+ore := dict { type : ore_type }
+default_type : ore_type
+sample : ore
+assert(default_type == ore_type.Dirt and sample.type == ore_type.Dirt)
+free(sample)
+```
 
 ## Functions and control flow
 

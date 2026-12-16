@@ -150,6 +150,7 @@ HeapStatus heap_bind(Heap *heap, RootLocation location, Value prior, Value incom
 HeapStatus heap_return(Heap *heap, uint64_t from, uint64_t caller, Value input, Value *result);
 void heap_root_scope(Heap *heap, Value value, uint64_t scope);
 HeapStatus heap_free(Heap *heap, Value value);
+void heap_release_temporary_collection(Heap *heap, uint64_t frame, Value value);
 HeapStatus heap_make_signal(Heap *heap, const SignalInfo *definition, uint64_t frame,
                             AllocationSite site, Value *result);
 SignalState *heap_signal(const Heap *heap, ObjectHandle handle);

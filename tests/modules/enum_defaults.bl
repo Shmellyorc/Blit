@@ -1,0 +1,43 @@
+import "./enum_defaults_data" as mining
+import window
+
+ore_type := enum { Dirt = 43 Coal = -8 Stone = 0 }
+empty := enum {}
+
+global_ore : ore_type
+const imported_ore : mining.stage
+explicit_ore : ore_type = ore_type.Coal
+sample := dict {
+    type : ore_type
+    quality : mining.stage
+    scale : window.scale
+    previous : ore_type = ore_type.Stone
+}
+
+assert(global_ore == ore_type.Dirt and global_ore.name() == "Dirt")
+assert(convert(global_ore, "int") == 43 and global_ore != 43)
+assert(imported_ore == mining.stage.MINING and mining.current == mining.stage.MINING)
+assert(explicit_ore == ore_type.Coal)
+
+fn verify()
+    local_ore : ore_type
+    local_stage : mining.stage
+    local_scale : window.scale
+    default_sample : sample
+    custom := sample { type = ore_type.Stone, quality = mining.stage.IDLE }
+    exported_record : mining.job
+    no_values : array[empty]
+    defer free(default_sample)
+    defer free(custom)
+    defer free(exported_record)
+    defer free(no_values)
+    assert(local_ore == ore_type.Dirt and local_stage == mining.stage.MINING and local_scale == window.scale.FIT)
+    assert(default_sample.type == ore_type.Dirt and default_sample.quality == mining.stage.MINING)
+    assert(default_sample.scale == window.scale.FIT and default_sample.previous == ore_type.Stone)
+    assert(custom.type == ore_type.Stone and custom.quality == mining.stage.IDLE and custom.scale == window.scale.FIT)
+    assert(exported_record.status == mining.stage.MINING and exported_record.completed == mining.stage.COMPLETE)
+    assert(count(no_values) == 0)
+end
+
+verify()
+print("enum defaults verified")

@@ -13,8 +13,13 @@ execution.
 
 Typed bindings can now omit an initializer. A binding of a named dictionary
 type constructs a new instance with the same defaults as calling its
-constructor with no field overrides. Existing explicit initializers keep
-their behavior. [Typed defaults](language.md#typed-defaults)
+constructor with no field overrides. Enum-typed bindings and fields use the
+first declared member by default. An empty enum has no default member.
+Existing explicit initializers keep their behavior. [Typed defaults](language.md#typed-defaults)
+
+Pass an enum type directly to `convert(value, enum_type)` to turn an exact
+member name or declared numeric value into a typed enum member. The string
+targets used for scalar conversions are still supported. [Enums](language.md#enums)
 
 ## Lifecycle and shutdown
 

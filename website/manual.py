@@ -17,6 +17,7 @@ from ui import (
     LIB,
     NAV,
     ROOT,
+    SDK_VERSION,
     SYMBOLS,
     VERSION,
     banner,
@@ -29,6 +30,7 @@ from ui import (
     page,
     slug,
     sym,
+    version_label,
 )
 
 GROUPS = {
@@ -268,6 +270,7 @@ def collect_notes(source, current):
             continue
         if " = " not in call and key not in [
             ("core", "add"),
+            ("core", "convert"),
             ("core", "find"),
             ("core", "remove"),
         ]:
@@ -369,7 +372,10 @@ def manual(url, title, body, description, lib=False, landing=False):
     around = (link(ordered[idx - 1][0], "← " + ordered[idx - 1][1]) if idx else "") + (
         link(ordered[idx + 1][0], ordered[idx + 1][1] + " →") if idx + 1 < len(ordered) else ""
     )
-    bread = link("/", "Blit") + " / " + link(root, NAV[root]) + f" / {VERSION}"
+    bread = link("/", "Blit") + " / " + link(root, NAV[root]) + f" / {version_label(VERSION)}"
+    if VERSION == "next":
+        stable = link(root + SDK_VERSION + "/", f"Blit {SDK_VERSION}")
+        body = f'<p class="hint">Development documentation for the unreleased SDK. Current release documentation is available for {stable}.</p>' + body
     page(
         url,
         ("Standard library overview" if lib and landing else title) + (" · Stdlib" if lib else " · Docs"),
@@ -592,7 +598,7 @@ def guide():
         )
         manual(
             where,
-            "Reference index · " + VERSION,
+            "Reference index · " + version_label(VERSION),
             body,
             "Browse all "
             + (
@@ -600,8 +606,7 @@ def guide():
                 if lib
                 else "language, runtime and publishing guides"
             )
-            + " for Blit "
-            + VERSION
+            + (" for development builds of Blit" if VERSION == "next" else " for Blit " + VERSION)
             + ".",
             lib,
         )
@@ -749,7 +754,7 @@ def library():
             LIB + mod + "/",
             mod,
             body,
-            f"Blit {mod} reference for {VERSION}. Look up "
+            f"Blit {mod} reference for {'development builds' if VERSION == 'next' else VERSION}. Look up "
             + ", ".join(sym(mod, row[1]) for row in rows[:3])
             + " and related behavior.",
             True,

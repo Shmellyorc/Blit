@@ -14,7 +14,9 @@ DATA = BASE / "content"
 OUT = BASE / "dist"
 SCRIPT_HASH = sha256((BASE / "assets/site.js").read_bytes()).hexdigest()[:12]
 STYLE_HASH = sha256((BASE / "assets/style.css").read_bytes()).hexdigest()[:12]
-VERSION = re.search(r"project\(Blit VERSION ([\d.]+)", (ROOT / "CMakeLists.txt").read_text())[1]
+SDK_VERSION = re.search(r"project\(Blit VERSION ([\d.]+)", (ROOT / "CMakeLists.txt").read_text())[1]
+# Preserve the published 0.2.0 manual while these language changes are unreleased.
+VERSION = "next" if SDK_VERSION == "0.2.0" else SDK_VERSION
 DOC = f"/docs/{VERSION}/"
 LIB = f"/stdlib/{VERSION}/"
 DOMAIN = "https://blit-lang.com"
@@ -184,9 +186,13 @@ def page(url, title, description, body, section=None, picture="lighthouse", cls=
     PAGES[url] = (title, description, body, section or url, picture, cls)
 
 
+def version_label(version):
+    return "Development" if version == "next" else f"v{version}"
+
+
 def version_links(section):
     return "".join(
-        link(("/stdlib/" if section == "/stdlib/" else "/docs/") + v + "/", f"v{v} documentation")
+        link(("/stdlib/" if section == "/stdlib/" else "/docs/") + v + "/", f"{version_label(v)} documentation")
         for v in VERSIONS
     )
 
@@ -264,7 +270,7 @@ def render(url, title, description, body, section, picture, cls, stable=None):
 <header><a class="brand" href="/" aria-label="Blit home">Blit</a>
 <nav aria-label="Primary">{nav}</nav>
 <details class="mobile"><summary>{icon("menu")} Menu</summary><nav aria-label="Mobile">{nav}{link("/search/", "Search")}</nav></details>
-<details class="versions"><summary>v{selected}</summary><div>{versions}{link("/changelog/", "Release history")}{link("/downloads/", "Downloads")}</div></details></header>
+<details class="versions"><summary>{version_label(selected)}</summary><div>{versions}{link("/changelog/", "Release history")}{link("/downloads/", "Downloads")}</div></details></header>
 <main id="main" class="{cls}">{body}</main>
 <footer><a class="brand" href="/">Blit</a><nav aria-label="Resources">{footer}</nav></footer>
 <dialog aria-label="Search Blit"><form method="dialog"><button aria-label="Close search">×</button></form>

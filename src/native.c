@@ -2955,6 +2955,33 @@ bool native_enum_member_value(const NativeEnum *enumeration, Text name, int64_t 
     return false;
 }
 
+const char *native_convert_enum(const Types *types, Type type, Value input, Value *result)
+{
+    Type source = value_type(input);
+    Text name = {0};
+    int64_t integer = 0;
+    if (source == TYPE_STRING) {
+        name = value_string_text(input);
+    } else if (!type_is_number(source)) {
+        return "expected a string or number";
+    } else if (!value_as_integer(input, &integer)) {
+        return "expected a whole number in signed 64-bit range";
+    }
+
+    const NativeEnum *native = native_enum(type);
+    size_t count = native ? native->count : 0;
+    const EnumMember *members = native ? NULL : types_enum_members(types, type, &count);
+    for (size_t i = 0; i < count; ++i) {
+        Text member = native ? native->names[i] : members[i].name;
+        int64_t number = native ? (int64_t)i : members[i].value;
+        if (member.length && (source == TYPE_STRING ? text_equal(name, member) : integer == number)) {
+            *result = (Value){VALUE_ENUM, {.enumeration = {type, number}}};
+            return NULL;
+        }
+    }
+    return source == TYPE_STRING ? "unknown member name" : "undeclared numeric value";
+}
+
 Type native_constant(const NativeLibrary *library, Text group, Text name, Value *result)
 {
     const NativeEnum *enumeration = native_enum_group(library, group);

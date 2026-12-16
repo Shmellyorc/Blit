@@ -873,6 +873,107 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
         choices = client.query("textDocument/completion", choose(source_uri, unfinished, 12, snippet, True))
         assert {item["label"] for item in choices} == expected, choices
 
+    enum_defaults = ('import "/lib/Rules.bl" as api\n'
+                     'ore := enum { DIRT = 43 COAL = -8 }\n'
+                     'sample := dict { phase : api.state }\n'
+                     'record : sample\n'
+                     'fn check()\n'
+                     '    current : ore\n'
+                     '    assert(current == ore.DIRT and record.phase == api.state.READY)\n'
+                     'end\nfree(record)\n')
+    assert replace(enum_defaults, version + 115) == []
+    hover = client.query("textDocument/hover", choose(source_uri, enum_defaults, 6, "current"))
+    assert "current : ore" in hover["contents"]["value"], hover
+    definition = client.query("textDocument/definition", choose(source_uri, enum_defaults, 2, "state"))
+    assert definition["uri"] == rules_uri and definition["range"]["start"]["line"] == 0, definition
+
+    for shift, declaration in enumerate(("current : vacant", "sample := dict { phase : vacant }"), start=116):
+        empty_enum = f"vacant := enum {{}}\n{declaration}\n"
+        [diagnostic] = replace(empty_enum, version + shift)
+        assert diagnostic["code"] == "BL2001", diagnostic
+        assert diagnostic["message"] == "empty enum vacant has no default member", diagnostic
+        assert diagnostic["range"]["start"] == position(empty_enum, 1, "vacant"), diagnostic
+
+    conversions = ('import "/lib/Rules.bl" as api\n'
+                   'current := convert("READY", api.state)\n'
+                   'assert(current == api.state.READY)\n'
+                   'assert(convert("12", "int") == 12)\n')
+    assert replace(conversions, version + 118) == []
+    hover = client.query("textDocument/hover", choose(source_uri, conversions, 1, "convert"))
+    assert hover["contents"]["value"] == "fn convert(value : string or number, to : state) -> state", hover
+    hover = client.query("textDocument/hover", choose(source_uri, conversions, 2, "current"))
+    assert hover["contents"]["value"] == "current : state", hover
+    hover = client.query("textDocument/hover", choose(source_uri, conversions, 3, "convert"))
+    assert hover["contents"]["value"].splitlines() == [
+        "fn convert(value : any, to : string) -> any",
+        "fn convert(value : string or number, to : enum type) -> enum",
+    ], hover
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, conversions, 1, "api"))
+    assert hints["activeParameter"] == 1 and hints["signatures"][0]["label"].endswith("-> state"), hints
+    definition = client.query("textDocument/definition", choose(source_uri, conversions, 1, "state"))
+    assert definition["uri"] == rules_uri and definition["range"]["start"]["line"] == 0, definition
+    partial = conversions.replace('"READY"', '"RE"')
+    [diagnostic] = replace(partial, version + 119)
+    assert diagnostic["message"] == "unknown member name for enum state", diagnostic
+    choices = client.query("textDocument/completion", choose(source_uri, partial, 1, "RE", True))
+    assert [item["label"] for item in choices] == ["READY"], choices
+    incomplete_type = conversions.replace('api.state)', 'api.st)')
+    assert replace(incomplete_type, version + 120)
+    choices = client.query("textDocument/completion", choose(source_uri, incomplete_type, 1, "api.st", True))
+    assert [item["label"] for item in choices] == ["state"], choices
+
+    enum_keys = ('import "/lib/Rules.bl" as api\n'
+                 'levels : dict[api.state, int] = {\n'
+                 '    api.state.READY := 1\n'
+                 '}\n'
+                 'assert(levels[api.state.READY] == 1)\nfree(levels)\n')
+    assert replace(enum_keys, version + 121) == []
+    ready = choose(source_uri, enum_keys, 2, "READY")
+    hover = client.query("textDocument/hover", ready)
+    assert hover["contents"]["value"] == "READY : state", hover
+    definition = client.query("textDocument/definition", ready)
+    assert definition["uri"] == rules_uri and definition["range"]["start"]["line"] == 0, definition
+    edits = client.query("textDocument/rename", dict(ready, newName="QUEUED"))["changes"]
+    assert set(edits) == {source_uri, rules_uri}, edits
+    assert [edit["range"]["start"]["line"] for edit in edits[source_uri]] == [2, 4], edits
+    assert all(edit["newText"] == "QUEUED" for file_edits in edits.values() for edit in file_edits), edits
+    client.query("textDocument/rename", dict(ready, newName="DONE"), error=-32602)
+
+    for shift, (prefix, expected) in enumerate((("RE", ["READY"]), ("", ["READY", "DONE"])), start=122):
+        partial = enum_keys.replace("READY :=", prefix + " :=")
+        assert replace(partial, version + shift)
+        choices = client.query("textDocument/completion", choose(source_uri, partial, 2, "api.state." + prefix, True))
+        assert {item["label"] for item in choices} == set(expected), choices
+
+    invalid_key = enum_keys.replace("api.state.READY :=", "api.state.MISSING :=")
+    [diagnostic] = replace(invalid_key, version + 124)
+    assert diagnostic["code"] == "BL2002" and "unknown enum member 'MISSING'" in diagnostic["message"], diagnostic
+    assert diagnostic["range"]["start"] == position(invalid_key, 2, "MISSING"), diagnostic
+
+    incomplete_key = enum_keys.replace("api.state.READY := 1", "api.state.")
+    assert replace(incomplete_key, version + 125)
+    choices = client.query("textDocument/completion", choose(source_uri, incomplete_key, 2, "api.state.", True))
+    assert {"READY", "DONE"} <= {item["label"] for item in choices}, choices
+
+    literal_keys = ('offset : int = 2\n'
+                    'levels : dict[number, string] = {\n'
+                    '    -1 := "negative"\n'
+                    '    (offset) := "computed"\n'
+                    '}\nfree(levels)\n'
+                    'original := { offset := "literal" }\nfree(original)\n')
+    assert replace(literal_keys, version + 126) == []
+    key_variable = choose(source_uri, literal_keys, 3, "offset")
+    hover = client.query("textDocument/hover", key_variable)
+    assert hover["contents"]["value"] == "offset : int", hover
+    edits = client.query("textDocument/rename", dict(key_variable, newName="shift"))["changes"]
+    assert [edit["range"]["start"]["line"] for edit in edits[source_uri]] == [0, 3], edits
+    assert edits[source_uri][1]["range"] == {"start": {"line": 3, "character": 5},
+                                             "end": {"line": 3, "character": 11}}, edits
+    mistyped = literal_keys.replace('-1 := "negative"', 'false := "negative"')
+    [diagnostic] = replace(mistyped, version + 127)
+    assert diagnostic["code"] == "BL2001" and "expected number, got bool" in diagnostic["message"], diagnostic
+    assert diagnostic["range"]["start"] == position(mistyped, 2, "false"), diagnostic
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

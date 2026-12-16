@@ -80,12 +80,37 @@ with tempfile.TemporaryDirectory() as folder:
     for text, code, message in (
         ('texture : image', "BL2001", "image requires an explicit initializer"),
         ('handler : fn', "BL2001", "fn requires an explicit initializer"),
-        ('mode := enum { START }\nchoice : mode', "BL2001", "mode requires an explicit initializer"),
+        ('mode := enum {}\nchoice : mode', "BL2001", "empty enum mode has no default member"),
         ('first := dict { member : second }\nsecond := dict { member : first }', "BL2002", "recursive implicit default"),
     ):
         entry = fixture(root, "default.bl", text)
         _, [event] = run(entry, "--check")
         assert event["code"] == code and message in event["message"], event
+
+    for expression, message in (
+        ('"start"', "unknown member name"),
+        ('"7"', "unknown member name"),
+        ("0", "undeclared numeric value"),
+        ("7 / 2", "expected a whole number in signed 64-bit range"),
+        ("false", "expected a string or number"),
+    ):
+        entry = fixture(root, "enum_conversion.bl",
+                        f'mode := enum {{ START = 7 }}\nvalue := convert({expression}, mode)')
+        _, [event] = run(entry, "--check")
+        assert event["code"] == "BL2001" and event["location"]["start"]["line"] == 2, event
+        assert event["message"] == f"{message} for enum mode", event
+
+    entry = fixture(root, "enum_conversion.bl", 'mode := enum {}\nvalue := convert(0, mode)')
+    _, [event] = run(entry, "--check")
+    assert event["message"] == "undeclared numeric value for enum mode", event
+
+    fixture(root, "first.bl", 'export mode := enum { START = 7 }')
+    fixture(root, "second.bl", 'export mode := enum { START = 7 }')
+    entry = fixture(root, "enum_conversion.bl",
+                    'import "./first" as first\nimport "./second" as second\n'
+                    'fn accept(value : first.mode) end\naccept(convert("START", second.mode))')
+    _, [event] = run(entry, "--check")
+    assert event["code"] == "BL2001" and event["location"]["start"]["line"] == 4, event
 
     for text, code, message in (
         ('mode := enum { OFF }\nfn mode.create() end', "BL2002", "requires a named dictionary"),

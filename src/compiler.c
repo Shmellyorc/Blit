@@ -427,9 +427,20 @@ static bool lexical_binding(Compiler *c, Text name, Span span, Binding *binding)
     return true;
 }
 
+static Span identifier_span(const Source *source, const Node *node)
+{
+    if (node->kind == AST_MEMBER) {
+        return node->as.member.name_span;
+    }
+    // A grouped name's expression span includes its parentheses. Its spelling still points at the token.
+    size_t start = (size_t)(node->as.text.data - source->data);
+    return (Span){start, start + node->as.text.length};
+}
+
 static bool module_use(Compiler *c, const Import *import, const Node *node)
 {
-    return import_reference(c->program, c->diag, &c->fn->module->source, import, node->span);
+    const Source *source = &c->fn->module->source;
+    return import_reference(c->program, c->diag, source, import, identifier_span(source, node));
 }
 
 static bool resolve_binding(Compiler *c, const Node *node, Binding *binding, bool writing)
@@ -498,7 +509,7 @@ static bool find_binding(Compiler *c, const Node *node, Binding *binding, bool w
     if (!c->program->analyze) {
         return true;
     }
-    Span span = node->kind == AST_MEMBER ? node->as.member.name_span : node->span;
+    Span span = identifier_span(&c->fn->module->source, node);
     return program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
         .span = span, .target = binding->source, .target_span = binding->declaration, .name = binding->name,
         .type = binding->type, .kind = binding->type == TYPE_FN ? SEMANTIC_FUNCTION : SEMANTIC_VALUE,
@@ -852,6 +863,43 @@ static Expr compile_record_constructor(Compiler *c, Span span, const Argument *a
     return result;
 }
 
+static const Argument *conversion_target_argument(const Argument *first, const ParameterInfo *parameters)
+{
+    const Argument *second = first->next;
+    if (text_equal(first->name, parameters[1].name)) {
+        return !second->name.length || text_equal(second->name, parameters[0].name) ? first : NULL;
+    }
+    if (!first->name.length && !second->name.length) {
+        return second;
+    }
+    return (!first->name.length || text_equal(first->name, parameters[0].name)) &&
+        text_equal(second->name, parameters[1].name) ? second : NULL;
+}
+
+static Type conversion_enum(Compiler *c, const Node *node)
+{
+    const Symbol *symbol = nominal_receiver(c, node);
+    if (symbol && type_base(symbol->type) == TYPE_ENUM) {
+        return symbol->type;
+    }
+    if (node->kind != AST_MEMBER || node->as.member.object->kind != AST_NAME) {
+        return TYPE_INFER;
+    }
+    const Node *object = node->as.member.object;
+    const Import *import = module_import(c->fn->module, object->as.text);
+    const NativeEnum *native = import && import->library ? native_enum_group(import->library, node->as.member.name) : NULL;
+    if (!native) {
+        return TYPE_INFER;
+    }
+    if (c->program->analyze && (!module_use(c, import, object) ||
+        !program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
+            .span = node->as.member.name_span, .name = node->as.member.name, .type = native->type,
+            .kind = SEMANTIC_TYPE, .callable = NO_INDEX, .native = true}))) {
+        return TYPE_INFER;
+    }
+    return native->type;
+}
+
 static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode mode)
 {
     const Symbol *nominal = nominal_receiver(c, node->as.call.callee);
@@ -893,6 +941,8 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     uint32_t mark = c->next_reg;
     uint32_t callee = reg(c, node->as.call.callee->span);
     const Node *callee_node = node->as.call.callee;
+    uint32_t callee_ip = next_ip(c);
+    size_t callee_reference = c->program->references.count;
     Expr target = callee_node->kind == AST_MEMBER ? compile_access(c, callee_node, callee, true) :
                                                    compile_expression(c, callee_node, callee);
     if (!require_type(c, node->as.call.callee->span, TYPE_FN, target) ||
@@ -929,6 +979,28 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         error(c, node->span, "BL2002", "wrong number of arguments");
         return expression_type(TYPE_INFER);
     }
+    const Argument *enum_target = NULL;
+    if (target.native && target.callable == NATIVE_CONVERT) {
+        const Argument *argument = conversion_target_argument(node->as.call.arguments, parameters);
+        Type type = argument ? conversion_enum(c, argument->value) : TYPE_INFER;
+        if (c->diag->code) {
+            return expression_type(TYPE_INFER);
+        }
+        if (type != TYPE_INFER) {
+            enum_target = argument;
+            result = type;
+            Instruction *load = &c->fn->instructions.data[callee_ip];
+            load->op = OP_ENUM_METHOD;
+            load->b = type;
+            load->c = NATIVE_CONVERT;
+            if (c->program->analyze) {
+                c->program->references.data[callee_reference].enum_conversion = type;
+            }
+        }
+    }
+    if (enum_target) {
+        count = 1;
+    }
     CallSite site = {.count = count};
     if (count) {
         site.arguments = allocate(c, node->span, (size_t)count * sizeof *site.arguments);
@@ -938,7 +1010,10 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     }
     uint32_t positional = 0;
     uint32_t i = 0;
-    for (const Argument *arg = node->as.call.arguments; arg; arg = arg->next, ++i) {
+    for (const Argument *arg = node->as.call.arguments; arg; arg = arg->next) {
+        if (arg == enum_target) {
+            continue;
+        }
         Type expected = TYPE_ANY;
         if (arg->name.length && target.native && maximum == NO_INDEX) {
             error(c, arg->name_span, "BL2002", "print accepts positional arguments only");
@@ -977,7 +1052,16 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         if (!require_type(c, arg->value->span, expected, value)) {
             return expression_type(TYPE_INFER);
         }
-        site.arguments[i] = (CallArgument){arg->name, arg->value->span, slot};
+        if (enum_target) {
+            Value converted;
+            const char *failure = value.constant ? native_convert_enum(&c->program->types, result, value.value, &converted) :
+                (value.type == TYPE_ANY || value.type == TYPE_STRING || type_is_number(value.type) ? NULL : "expected a string or number");
+            if (failure) {
+                error(c, arg->value->span, "BL2001", "%s for enum %s", failure, types_name(&c->program->types, result));
+                return expression_type(TYPE_INFER);
+            }
+        }
+        site.arguments[i++] = (CallArgument){arg->name, arg->value->span, slot};
     }
     if (target.native && target.callable == NATIVE_ASSERT && count == 1 &&
         site.arguments[0].name.length &&
@@ -1421,10 +1505,30 @@ static Expr compile_default(Compiler *c, const Node *node, uint32_t dst, Type ty
         Node empty = {.kind = type_base(type) == TYPE_ARRAY ? AST_ARRAY : AST_DICT, .span = span};
         return compile_expected(c, &empty, dst, type);
     }
-    default:
-        error(c, span, "BL2001", "%s requires an explicit initializer", types_name(&c->program->types, type));
-        return expression_type(TYPE_INFER);
+    case TYPE_ENUM: {
+        size_t count;
+        const EnumMember *members = types_enum_members(&c->program->types, type, &count);
+        if (count) {
+            return emit_constant(c, span, dst, (Value){VALUE_ENUM, {.enumeration = {type, members[0].value}}});
+        }
+        break;
     }
+    default: {
+        const NativeEnum *enumeration = native_enum(type);
+        if (!enumeration) {
+            error(c, span, "BL2001", "%s requires an explicit initializer", types_name(&c->program->types, type));
+            return expression_type(TYPE_INFER);
+        }
+        for (size_t i = 0; i < enumeration->count; ++i) {
+            if (enumeration->names[i].length) {
+                return emit_constant(c, span, dst, (Value){VALUE_ENUM, {.enumeration = {type, (int64_t)i}}});
+            }
+        }
+        break;
+    }
+    }
+    error(c, span, "BL2001", "empty enum %s has no default member", types_name(&c->program->types, type));
+    return expression_type(TYPE_INFER);
 }
 
 static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Type expected)
@@ -1446,8 +1550,12 @@ static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Typ
     Type element = types_element(&c->program->types, type);
     Type key = types_key(&c->program->types, type);
     uint32_t start = c->next_reg;
+    bool keyed = false;
     for (const Field *field = node->as.fields; field; field = field->next) {
-        reg(c, field->span);
+        if (reg(c, field->span) == NO_INDEX) {
+            return expression_type(TYPE_INFER);
+        }
+        keyed |= field->key != NULL;
     }
     uint32_t count = c->next_reg - start;
     DictSite site = {.type = type, .count = count};
@@ -1461,16 +1569,53 @@ static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Typ
             return expression_type(TYPE_INFER);
         }
     }
+    Value *keys = NULL;
+    if (keyed) {
+        if (SIZE_MAX / count < sizeof *keys) {
+            error(c, node->span, "BL0001", "too many dictionary keys");
+            return expression_type(TYPE_INFER);
+        }
+        keys = allocate(c, node->span, (size_t)count * sizeof *keys);
+        if (!keys) {
+            return expression_type(TYPE_INFER);
+        }
+        // Keep all key operands after the existing contiguous value operands.
+        for (const Field *field = node->as.fields; field; field = field->next) {
+            if (reg(c, field->span) == NO_INDEX) {
+                return expression_type(TYPE_INFER);
+            }
+        }
+    }
     uint32_t slot = 0;
     for (const Field *field = node->as.fields; field; field = field->next, ++slot) {
-        if (!static_compatible(key, TYPE_STRING)) {
+        if (!field->key && !static_compatible(key, TYPE_STRING)) {
             error(c, field->span, "BL2001", "dictionary literal fields require string keys");
             return expression_type(TYPE_INFER);
         }
+        if (keys) {
+            uint32_t key_register = start + count + slot;
+            Expr entry = field->key ? compile_expression(c, field->key, key_register) :
+                emit_constant(c, field->span, key_register, value_string(field->name));
+            if (c->diag->code) {
+                return expression_type(TYPE_INFER);
+            }
+            if (entry.type != TYPE_ANY && !type_is_primitive_dictionary_key(entry.type) &&
+                type_base(entry.type) != TYPE_ENUM && !native_enum(entry.type)) {
+                error(c, field->span, "BL2001", "dictionary keys must be strings, numbers, booleans, enums or nil, got %s",
+                      types_name(&c->program->types, entry.type));
+                return expression_type(TYPE_INFER);
+            }
+            if (!require_type(c, field->span, key, entry)) {
+                return expression_type(TYPE_INFER);
+            }
+            keys[slot] = entry.constant ? entry.value : (Value){.kind = VALUE_VOID};
+        }
         for (uint32_t i = 0; i < slot; ++i) {
-            if (text_equal(site.fields[i].name, field->name)) {
-                error(c, field->span, "BL2002", "duplicate dictionary field '%.*s'",
-                      (int)field->name.length, field->name.data);
+            if (keys ? value_equal(keys[i], keys[slot]) : text_equal(site.fields[i].name, field->name)) {
+                const Source *source = &c->fn->module->source;
+                error(c, field->span, "BL2002", field->key ? "duplicate dictionary key '%.*s'" :
+                      "duplicate dictionary field '%.*s'", (int)(field->span.end - field->span.start),
+                      source->data + field->span.start);
                 return expression_type(TYPE_INFER);
             }
         }
@@ -1489,7 +1634,7 @@ static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Typ
         error(c, node->span, "BL0001", "cannot allocate dictionary metadata");
         return expression_type(TYPE_INFER);
     }
-    instruction(c, node->span, OP_DICT, result, start, index);
+    instruction(c, node->span, keyed ? OP_DICT_KEYS : OP_DICT, result, start, index);
     c->next_reg = start;
     return expression_type(type);
 }

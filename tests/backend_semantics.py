@@ -13,18 +13,26 @@ SCRIPTS = (
     "numeric", "math", "strings", "arrays", "dictionaries", "packed_records", "value_display", "switch",
     "defaults", "closures", "errors", "defer", "coroutines", "signals", "camera", "game_values",
     "signal_lifetime", "native_integer", "native_motion", "grid", "checked_binary", "save_compact", "spatial",
+    "temporary_collections", "dictionary_literal_keys",
 )
 SCENES = ("shared", "signal_receiver", "signal_registrar")
 
 
 def main(blit):
-    sources = Path(__file__).resolve().parent / "scripts"
+    fixtures = Path(__file__).resolve().parent
+    sources = fixtures / "scripts"
     with tempfile.TemporaryDirectory(prefix="blit-backend-semantics-") as directory:
         root = Path(directory)
         imports = []
         for index, name in enumerate(SCRIPTS):
             shutil.copyfile(sources / f"{name}.bl", root / f"{name}.bl")
             imports.append(f'import "{name}.bl" as module_{index}\n')
+        for name in ("enum_defaults", "enum_defaults_data", "enum_conversion", "enum_conversion_other",
+                     "enum_dictionary_keys", "enum_dictionary_ores"):
+            shutil.copyfile(fixtures / "modules" / f"{name}.bl", root / f"{name}.bl")
+        imports.extend(('import "enum_defaults.bl" as enum_defaults\n',
+                        'import "enum_conversion.bl" as enum_conversion\n',
+                        'import "enum_dictionary_keys.bl" as enum_dictionary_keys\n'))
         scenes = root / "scenes"
         scenes.mkdir()
         for name in SCENES:
@@ -43,11 +51,16 @@ def main(blit):
             path.unlink()
         reference = run(packages[0], "--blit-virtual-time", cwd=root)
         assert reference.returncode == 0 and not reference.stderr, reference
+        assert "enum defaults verified\n" in reference.stdout, reference
+        assert "enum conversion verified\n" in reference.stdout, reference
+        assert "enum dictionary keys verified\n" in reference.stdout, reference
+        assert "temporary collection lifetimes verified\n" in reference.stdout, reference
+        assert "dictionary literal keys verified\n" in reference.stdout, reference
         assert reference.stdout.endswith("shared backend semantics verified\n"), reference
         for backend, player in zip(("MIR", "generated C"), packages[1:]):
             result = run(player, "--blit-virtual-time", cwd=root)
             assert outcome(result) == outcome(reference), (backend, result, reference)
-    print(f"{len(SCRIPTS)} shared semantic fixtures verified in VM, MIR, and generated C packages")
+    print(f"{len(SCRIPTS) + 3} shared semantic fixtures verified in VM, MIR, and generated C packages")
 
 
 if __name__ == "__main__":

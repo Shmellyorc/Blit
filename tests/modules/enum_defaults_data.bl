@@ -1,0 +1,3 @@
+export stage := enum { MINING = 108 IDLE = -17 COMPLETE = 0 }
+export current : stage
+export job := dict { status : stage completed : stage = stage.COMPLETE }

@@ -199,6 +199,25 @@ free(levels)
 free(world)
 ```
 
+## Tilemaps / Imported entities
+
+### Read an LDtk enum field
+
+An LDtk array of enum values appears in `entity.fields` as an array of
+member names. This example supplies the same field shape as
+`tilemap.entities()` so you can run it on its own. Each conversion returns
+a value of `ore_type`.
+
+```blit
+ore_type := enum { Dirt = 43 Copper = 2 Gold = -8 }
+entity := { fields := { Type := ["Copper", "Gold"] } }
+for name in entity.fields.Type then
+    ore := convert(name, ore_type)
+    print(ore)
+end
+free(entity)
+```
+
 ## Pathfinding
 
 ### Walk around a wall

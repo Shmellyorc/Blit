@@ -71,8 +71,9 @@ A binding or dictionary field with an explicit type can omit its initializer.
 Numeric types start at zero, `bool` starts at `false`, `string` starts at `""`,
 and `any` and `nil` start at `nil`. Vectors and rectangles have zero components.
 Colors default to transparent black. Arrays and dictionaries start as empty,
-owned collections of the declared type. Functions, enums, dates and native
-resources require an explicit initializer.
+owned collections of the declared type. An enum-typed binding or field
+defaults to its [first declared member](#enums). Functions, dates and native resources
+require an explicit initializer.
 
 ```blit
 player_data := dict {
@@ -236,9 +237,16 @@ used for comparisons can affect that order. During comparison, the array and
 its owned values are protected from mutation. If comparison fails, the array
 keeps its original order.
 
-Arrays require explicit `free`. Inserting an unowned array normally transfers ownership to the receiving array. Existing owners and cycle prevention can make an entry borrow instead. Pass `adopt = false` or a third positional `false` to `add` to insert an explicit borrow. An array can have one collection owner. Freeing or clearing a collection destroys its owned children and releases its borrowed entries.
+Named owning arrays require explicit `free`. Inserting an unowned array normally transfers ownership to the receiving array. Existing owners and cycle prevention can make an entry borrow instead. Pass `adopt = false` or a third positional `false` to `add` to insert an explicit borrow. An array can have one collection owner. Freeing or clearing a collection destroys its owned children and releases its borrowed entries.
 
 Removing an owned entry returns responsibility for the detached array. Removing a borrow leaves the original owner responsible. Access by index, aliases made from another binding, and ordinary function parameters yield borrows. A function can return responsibility for an array it allocated or detached. An owning binding releases its previous array on reassignment. A replacement that depends on an array it would destroy raises an error. Uncaught errors release abandoned frame-local roots. Remaining root allocations produce source-located warnings at shutdown. Stale references and attempts to free borrowed references raise errors.
+
+Some built-in functions accept temporary arrays or dictionaries, such as
+`count([1, 2, 3])` and `animation.add(hero, "walk", [0, 1])`. Blit releases
+these caller-owned temporaries after the call reads their contents. The
+library reference identifies the supported parameters. For these calls,
+a collection held by an owning binding or borrowed from another owner
+keeps its original lifetime.
 
 ### Dictionaries
 
@@ -257,7 +265,55 @@ free(scores)
 free(player)
 ```
 
-Dictionary literals use identifiers for their field names. Fields may be separated by commas or whitespace. Dot access uses a string key and bracket access evaluates the key expression. Keys can be strings, numbers, enum values, booleans or nil. Use a typed dictionary to constrain keys and values. Reading a missing key returns nil. Assignment adds a missing key, and removal returns the detached entry or nil.
+Dictionary literals and bracket notation accept strings, numbers, booleans,
+enum values and `nil` as keys. The expression before `:=` supplies the key.
+A bare identifier such as `health` keeps its meaning as the literal string
+`"health"`. A quoted string can contain spaces or other characters. A
+parenthesized variable such as `(health)` uses the variable's value. Other
+expressions, including qualified enum members, evaluate normally.
+
+Use a typed dictionary to constrain its keys and values. Separate entries
+with commas or whitespace. Use a comma before a key on the same line when it
+could continue the previous value. Use a comma before a multiline key
+expression if the expression could also continue the previous value.
+
+```blit
+values : dict[number, string] = {
+    0 := "Zero"
+    1 := "One"
+    -1 := "Negative"
+    1.5 := "Fractional"
+}
+assert(values[1.0] == "One")
+values[-1] = "Below zero"
+assert(values[-1] == "Below zero")
+free(values)
+```
+
+```blit
+ore_type := enum { Dirt = 43 Copper = 2 Gold = -8 }
+ore_textures : dict[ore_type, rect] = {
+    ore_type.Dirt := rect(0, 0, 12, 12)
+    ore_type.Copper := rect(12, 0, 12, 12)
+    ore_type.Gold := rect(24, 0, 12, 12)
+}
+selected := convert("Copper", ore_type)
+region := ore_textures[selected]
+assert(region == rect(12, 0, 12, 12))
+free(ore_textures)
+```
+
+Dot access looks up a string key. Brackets evaluate the key expression when
+reading or assigning an entry. Reading a missing key returns `nil`. Assignment
+adds a missing key, and removal returns the detached entry or `nil`. See
+[imported enum keys](#import-an-enum-type) for a dictionary whose enum type
+comes from another module.
+
+Literal keys must be unique. For example, `1` and `1.0` are the same key,
+as are `health` and `"health"`. Two members of the same enum with the same
+numeric value count as one key. Members of different enums are distinct keys,
+even if their names and numbers coincide. When a key is computed at runtime,
+an unsupported key or a duplicate raises a runtime error.
 
 Ordinary literal fields retain their declared or inferred value types. A field added later to an ordinary dictionary accepts values of any type. A field explicitly declared as `any` can change type. Dictionary entries use the same allocation ownership rules as array elements. Dictionary loops use insertion order. Two bindings receive the key and value.
 
@@ -281,7 +337,7 @@ free(first)
 free(second)
 ```
 
-Declare named dictionaries at module scope. Each declaration defines a distinct type with fixed fields and field types. Construction evaluates supplied field expressions in their written order and evaluates omitted defaults in declaration order in the defining module. Every invocation independently evaluates its defaults. The resulting dictionary owns eligible allocations stored in its fields. A typed array can constrain its entries to one named dictionary type.
+Declare named dictionaries at module scope. Each declaration defines a distinct type with fixed identifier fields and field types. Construction evaluates supplied field expressions in their written order and evaluates omitted defaults in declaration order in the defining module. Every invocation independently evaluates its defaults. The resulting dictionary owns eligible allocations stored in its fields. A typed array can constrain its entries to one named dictionary type.
 
 Reading an unknown field raises an error. Use `get(record, key, fallback)` to
 supply a value for an absent field.
@@ -292,11 +348,12 @@ Arrays of named dictionaries containing fixed-size scalar fields store owned rec
 
 ```blit
 enemy_state := enum {
-    IDLE
+    IDLE = 20
     CHASE_PLAYER = 10
     DEAD
 }
-state : enemy_state = enemy_state.IDLE
+state : enemy_state
+assert(state == enemy_state.IDLE)
 assert(enemy_state.DEAD == enemy_state.DEAD)
 assert(convert(enemy_state.DEAD, "int") == 11)
 ```
@@ -304,6 +361,14 @@ assert(convert(enemy_state.DEAD, "int") == 11)
 Declare enums at module scope. Member values start at zero and increment after each member. An explicit signed 64-bit integer sets that member’s value and restarts the sequence. Members from the same enum with the same integer value are equal. An enum value belongs to its declaring enum and requires explicit conversion for numeric arithmetic. The value is stored directly and needs no allocation or cleanup.
 
 Export a type with `export enemy_state := enum { ... }`. When it is imported, use its qualified type name in annotations and its qualified member name in expressions.
+
+When a typed binding or dictionary field omits its initializer, Blit uses
+the first member in declaration order, regardless of its numeric value.
+This also applies to imported enums and standard library enum types, which
+use the order returned by `names()`. Explicit initializers and constructor
+overrides keep their supplied values. An empty enum is a valid type, but
+omitting its initializer is a compile-time error because it has no member
+to use as a default.
 
 Printing and string interpolation show the enum name and member, such as
 `enemy_state.DEAD`. Standard library enums include their library and group,
@@ -317,6 +382,24 @@ order. Duplicate numeric values remain represented in both arrays. `values()`
 contains typed enum members. Use `enum_type.contains(value)` to check a member
 name, exact numeric value, or member of that enum. Standard library enum types
 provide the same methods.
+
+Use a qualified enum member such as `ore_type.Copper` as a
+[dictionary literal key](#dictionaries). The dictionary retains the member's
+enum type and numeric value.
+
+Pass the enum type to [`convert()`](library.md#core) when a member name or
+numeric value comes from data. The resulting value has that enum's type.
+Member names are case-sensitive and numbers must be whole signed 64-bit
+values declared by that enum. Invalid literals and other expressions the
+compiler can evaluate produce a compile-time error. Invalid runtime
+inputs raise a runtime error.
+
+```blit
+ore_type := enum { Dirt = 43 Copper = 2 Gold = -8 Stone = 0 }
+by_name := convert("Copper", ore_type)
+by_value := convert(-8, ore_type)
+assert(by_name == ore_type.Copper and by_value == ore_type.Gold)
+```
 
 ## Expressions and evaluation
 
@@ -498,6 +581,33 @@ same module now holds 40 points.
   value returned by `points.collect` to display the new score.
 - Assigning `points.coin_value = 20` gives `BL2002` because `coin_value`
   is a constant. Change `points.multiplier` to adjust the reward during play.
+
+### Import an enum type
+
+Save the exported type in `ores.bl`. Use the module alias to refer to it
+from another file.
+
+```blit ores.bl
+export ore_type := enum { Dirt = 43 Copper = 2 Gold = -8 }
+```
+
+Save `survey.bl` beside it. Use the type in annotations and
+`convert()`, then use its members as dictionary keys.
+
+```blit survey.bl
+import "./ores" as ores
+
+fallback : ores.ore_type
+selected := convert("Copper", ores.ore_type)
+assert(fallback == ores.ore_type.Dirt and selected == ores.ore_type.Copper)
+
+prices : dict[ores.ore_type, int] = {
+    ores.ore_type.Dirt := 1
+    ores.ore_type.Copper := 4
+}
+assert(prices[fallback] == 1 and prices[selected] == 4)
+free(prices)
+```
 
 ### Import paths and aliases
 

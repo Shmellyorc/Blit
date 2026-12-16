@@ -39,6 +39,7 @@ typedef struct Field {
     Text name;
     Span span;
     Type type;
+    Node *key;
     Node *value;
     struct Field *next;
 } Field;

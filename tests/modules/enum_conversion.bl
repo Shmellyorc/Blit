@@ -1,0 +1,60 @@
+import "./enum_defaults_data" as jobs
+import "./enum_conversion_other" as other
+import window
+
+ore_type := enum { Dirt = 43 Copper = 2 Gold = -8 Rock = 0 }
+limits := enum { MINIMUM = -9223372036854775808 MAXIMUM = 9223372036854775807 }
+global_ore := convert("Copper", ore_type)
+assert(global_ore == ore_type.Copper)
+assert(convert(43, ore_type) == ore_type.Dirt and convert(-4 * 2, ore_type) == ore_type.Gold)
+assert(convert(2.0, ore_type) == global_ore and convert(0, ore_type) == ore_type.Rock)
+assert(convert(-9223372036854775808, limits) == limits.MINIMUM)
+assert(convert(9223372036854775807, limits) == limits.MAXIMUM)
+assert(convert("FIT", window.scale) == window.scale.FIT)
+assert(convert("FILL", window.scale) == window.scale.FILL)
+
+fn read_stage(input : any) -> jobs.stage
+    stage := convert(to = jobs.stage, value = input)
+    return stage
+end
+
+fn check_bad(input : any, expected : string)
+    failed := false
+    try
+        print(convert(input, ore_type))
+    catch message
+        assert(message == expected)
+        failed = true
+    end
+    assert(failed)
+end
+
+fn check()
+    imported := read_stage(jobs.current.name())
+    other_stage := convert(108.0, to = other.stage)
+    recorded : jobs.job = jobs.job { status = imported }
+    defer free(recorded)
+    assert(recorded.status == jobs.stage.MINING and other_stage == other.stage.MINING)
+    assert(imported != other_stage and not jobs.stage.contains(other_stage))
+    entity := { fields := { Type := ["Copper", "Gold"] } }
+    ores : array[ore_type]
+    defer free(entity)
+    defer free(ores)
+    for name in entity.fields.Type then
+        add(ores, convert(name, ore_type))
+    end
+    assert(ores[0] == ore_type.Copper and ores[1] == ore_type.Gold)
+    check_bad("copper", "unknown member name for enum ore_type")
+    check_bad("2", "unknown member name for enum ore_type")
+    check_bad(1, "undeclared numeric value for enum ore_type")
+    check_bad(2.5, "expected a whole number in signed 64-bit range for enum ore_type")
+    check_bad(9223372036854775808.0, "expected a whole number in signed 64-bit range for enum ore_type")
+    check_bad(true, "expected a string or number for enum ore_type")
+    check_bad(other_stage, "expected a string or number for enum ore_type")
+
+    ore_type := "int"
+    assert(convert("17", ore_type) == 17)
+end
+
+check()
+print("enum conversion verified")

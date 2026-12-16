@@ -616,7 +616,7 @@ if(BUILD_TESTING)
     endif()
 
     foreach(case IN ITEMS
-            example execution numeric strings arrays dictionaries copy enums records packed_records errors defer closures
+            example execution numeric strings arrays dictionaries dictionary_literal_keys copy enums enum_defaults enum_conversion enum_dictionary_keys records packed_records errors defer closures
             coroutines signals create static_leak host_clock math_library game_values geometry grid spatial
             random random_bounds random_iteration random_stale noise noise_bounds noise_fractal easing
             path path_invalid file_system fs_invalid_mode fs_invalid_text fs_stale_file fs_copy_file
@@ -632,7 +632,7 @@ if(BUILD_TESTING)
             system_dialog_unawaited system_dialog_virtual system_dialog_headless
             window_headless window_bad_mode lifecycle_headless lifecycle_exit lifecycle_failure lifecycle_invalid switch defaults factories value_display
             image image_stale image_bad_data camera camera_bad_size font font_bad_sheet palette physics physics_queries
-            physics_joints physics_contacts physics_one_way physics_character input_headless input_bindings animation tween tilemap tile_import tile_entities tile_factories tile_collision tile_navigation tile_world tile_rooms tilemap_edit pathfinding particles
+            physics_joints physics_contacts physics_one_way physics_character input_headless input_bindings animation temporary_collections tween tilemap tile_import tile_entities tile_factories tile_collision tile_navigation tile_world tile_rooms tilemap_edit pathfinding particles
             ui_layout ui_themes ui_signals resource_info runtime_stats scene_layers scene_mutation scene_tasks
             net_roundtrip rpc_roundtrip socket_transport
             test_registration
@@ -641,7 +641,10 @@ if(BUILD_TESTING)
             precision missing_return wrong_argument dynamic_argument private missing_import
             cycle outside ambiguous string_bounds interpolation_syntax string_unwind string_void
             array_stale array_borrow array_type array_unwind array_return_type array_leak iteration_free iteration_replace
-            dict_duplicate dict_key dict_value dict_iter_free copy_stale enum_overflow enum_type enum_member unknown_type
+            dict_duplicate dict_key dict_value dict_iter_free dict_literal_bad_key dict_literal_key_type dict_literal_key_range
+            dict_literal_duplicate_number dict_literal_duplicate_string dict_literal_duplicate_bool dict_literal_duplicate_nil
+            copy_stale enum_overflow enum_type enum_member unknown_type
+            enum_empty_default enum_empty_field enum_default_type enum_dict_duplicate enum_dict_key_type enum_dict_value_type enum_dict_member
             convert_rounding convert_trailing record_unknown_field record_distinct_type record_fixed packed_stale packed_borrowed
             throw_type throw_trace defer_trace defer_return closure_free_borrow closure_const task_cancel pending_result
             defer_await signal_type signal_deadlock signal_lifetime allocation_history math_domain math_precision

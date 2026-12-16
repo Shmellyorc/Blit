@@ -1,0 +1,1 @@
+export stage := enum { MINING = 108 IDLE = 14 }

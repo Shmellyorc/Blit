@@ -1,0 +1,90 @@
+numeric : dict[number, string] = {
+    0 := "zero"
+    1 := "one"
+    -1 := "negative"
+    1.5 := "fractional"
+    -9223372036854775808 := "smallest"
+}
+assert(count(numeric) == 5 and numeric[1.0] == "one" and numeric[-0.0] == "zero")
+assert(numeric[-1] == "negative" and numeric[1.5] == "fractional")
+assert(numeric[-9223372036854775808] == "smallest")
+numeric[-1.0] = "edited"
+assert(count(numeric) == 5 and numeric[-1] == "edited")
+free(numeric)
+
+bytes : dict[byte, string] = { 1.0 := "one", 255 := "last" }
+shorts : dict[short, string] = { 65535.0 := "last" }
+integers : dict[int, string] = { -1.0 := "negative" }
+floats : dict[float, string] = { 0 := "zero", 1.5 := "fractional" }
+assert(bytes[1] == "one" and bytes[255.0] == "last")
+assert(shorts[65535] == "last" and integers[-1] == "negative")
+assert(floats[0] == "zero" and floats[1.5] == "fractional")
+free(bytes)
+free(shorts)
+free(integers)
+free(floats)
+
+strings : dict[string, int] = { "Copper" := 10, "Iron Ore" := 30, "" := 0 }
+assert(strings["Copper"] == 10 and strings["Iron Ore"] == 30 and strings[""] == 0)
+free(strings)
+
+flags : dict[bool, string] = { true := "enabled", false := "disabled" }
+nils : dict[nil, string] = { nil := "none" }
+assert(flags[true] == "enabled" and flags[false] == "disabled" and nils[nil] == "none")
+free(flags)
+free(nils)
+
+ore := enum { Copper = 1 }
+health := 4
+mixed := { health := "field", 1 := "number", "1" := "string", true := "bool", nil := "nil", ore.Copper := "enum" }
+keys := mixed.keys()
+assert(count(keys) == 6 and keys[0] == "health" and keys[1] == 1 and keys[2] == "1")
+assert(keys[3] == true and keys[4] == nil and keys[5] == ore.Copper)
+assert(mixed.health == "field" and mixed[health] == nil)
+assert(mixed[1] == "number" and mixed["1"] == "string" and mixed[true] == "bool")
+assert(mixed[nil] == "nil" and mixed[ore.Copper] == "enum")
+free(keys)
+free(mixed)
+
+order : array[int]
+fn mark(value : int) -> int
+    add(order, value)
+    return value
+end
+point := { index := 3 }
+computed := {
+    prior : int = 10
+        - 2
+    (health + 1) := "sum"
+    point.index := "member"
+    mark(6) := mark(7)
+    mark(8) := mark(9)
+}
+assert(computed.prior == 8 and computed[5] == "sum" and computed[3] == "member")
+assert(computed[6] == 7 and computed[8] == 9)
+assert(order[0] == 6 and order[1] == 7 and order[2] == 8 and order[3] == 9)
+free(computed)
+free(order)
+free(point)
+
+fn reject(key : any, expected : string)
+    existing := [7]
+    try
+        result : dict[number, array[number]] = {
+            1 := existing
+            (key) := [9]
+        }
+        free(result)
+        assert(false)
+    catch message
+        assert(message == expected)
+    end
+    assert(existing[0] == 7)
+    free(existing)
+end
+reject(1.0, "duplicate dictionary key")
+reject("wrong type", "key does not satisfy the dictionary key type")
+unsupported := []
+reject(unsupported, "key does not satisfy the dictionary key type")
+free(unsupported)
+print("dictionary literal keys verified")

@@ -1,5 +1,7 @@
 #include "ast.h"
 
+#include <string.h>
+
 typedef struct {
     Lexer lexer;
     Arena *arena;
@@ -10,11 +12,13 @@ typedef struct {
     Token next;
     unsigned depth;
     unsigned block_depth;
+    bool probing_field;
 } Parser;
 
 enum { MAX_SYNTAX_DEPTH = 128 };
 
 static Node *expression(Parser *parser, unsigned precedence);
+static Node *field_expression(Parser *parser, unsigned precedence, bool dictionary_value);
 static Node *block(Parser *parser);
 
 static void *allocate(Parser *parser, size_t size)
@@ -359,15 +363,31 @@ static Node *array_literal(Parser *parser, Token start)
     return result;
 }
 
-static Node *typed_default(Parser *parser, Type type)
+static Node *typed_default(Parser *parser, Type type, bool dictionary_value)
 {
     if (match(parser, TOK_ASSIGN)) {
-        return expression(parser, 1);
+        return field_expression(parser, 1, dictionary_value);
     }
     Node *result = node(parser, AST_DEFAULT, parser->previous.span);
     if (result) {
         result->as.default_type = type;
     }
+    return result;
+}
+
+static Node *member_access(Parser *parser, Node *object, bool reverse_call)
+{
+    if (!reverse_call && !expect(parser, TOK_NAME)) {
+        return NULL;
+    }
+    Token name = parser->previous;
+    Node *result = node(parser, AST_MEMBER, (Span){object->span.start, name.span.end});
+    if (!result || !expression_height(parser, result, object)) {
+        return NULL;
+    }
+    result->as.member.object = object;
+    result->as.member.name = spelling(parser, name);
+    result->as.member.name_span = name.span;
     return result;
 }
 
@@ -381,30 +401,40 @@ static Node *dictionary_literal(Parser *parser, Token start, NodeKind kind)
     while (parser->current.kind != TOK_RBRACE) {
         bool signal = match(parser, TOK_SIGNAL);
         Token field_start = parser->previous;
-        if (!expect(parser, TOK_NAME)) {
-            return NULL;
-        }
-        Token name = parser->previous;
         Field *field = allocate(parser, sizeof *field);
         if (!field) {
             return NULL;
         }
-        field->name = spelling(parser, name);
-        field->span = name.span;
+        Token name = parser->current;
+        bool identifier = name.kind == TOK_NAME &&
+            (parser->next.kind == TOK_COLON || parser->next.kind == TOK_DECLARE);
+        if (signal || kind == AST_RECORD_DEFINITION || identifier) {
+            if (!expect(parser, TOK_NAME)) {
+                return NULL;
+            }
+            field->name = spelling(parser, name);
+            field->span = name.span;
+        } else {
+            field->key = expression(parser, 1);
+            if (!field->key || !expression_height(parser, result, field->key)) {
+                return NULL;
+            }
+            field->span = field->key->span;
+        }
         if (signal) {
             field->type = TYPE_SIGNAL;
             field->value = signal_value(parser, field_start, name);
-        } else if (match(parser, TOK_COLON)) {
+        } else if (!field->key && match(parser, TOK_COLON)) {
             field->type = parse_type(parser, false);
             if (field->type == TYPE_INFER) {
                 return NULL;
             }
-            field->value = typed_default(parser, field->type);
+            field->value = typed_default(parser, field->type, kind == AST_DICT);
         } else {
             if (!expect(parser, TOK_DECLARE)) {
                 return NULL;
             }
-            field->value = expression(parser, 1);
+            field->value = field_expression(parser, 1, kind == AST_DICT);
         }
         if (!field->value || !expression_height(parser, result, field->value)) {
             return NULL;
@@ -456,7 +486,7 @@ static Node *enum_definition(Parser *parser, Token start)
     return result;
 }
 
-static Node *prefix(Parser *parser)
+static Node *prefix(Parser *parser, bool dictionary_value)
 {
     Token token = advance(parser);
     Node *result;
@@ -497,7 +527,7 @@ static Node *prefix(Parser *parser)
     case TOK_FN:
         return function(parser, token, false, false);
     case TOK_AWAIT: {
-        Node *operand = expression(parser, 1);
+        Node *operand = field_expression(parser, 1, dictionary_value);
         if (!operand) {
             return NULL;
         }
@@ -516,7 +546,7 @@ static Node *prefix(Parser *parser)
         result->span = (Span){token.span.start, parser->previous.span.end};
         return result;
     case TOK_PLUS: case TOK_MINUS: case TOK_NOT: case TOK_BIT_NOT: {
-        Node *operand = expression(parser, 11);
+        Node *operand = field_expression(parser, 11, dictionary_value);
         if (!operand) {
             return NULL;
         }
@@ -617,10 +647,48 @@ static Node *record_constructor(Parser *parser, Node *callee)
     return result;
 }
 
-static Node *expression_body(Parser *parser, unsigned precedence)
+static bool line_break_between(const Source *source, size_t start, size_t stop)
 {
-    Node *left = prefix(parser);
+    return memchr(source->data + start, '\n', stop - start) || memchr(source->data + start, '\r', stop - start);
+}
+
+static bool starts_dictionary_entry(Parser *parser, size_t previous_end)
+{
+    switch (parser->current.kind) {
+    case TOK_PLUS: case TOK_MINUS: case TOK_LPAREN: case TOK_LBRACKET: case TOK_LBRACE:
+        break;
+    default:
+        return false;
+    }
+    const Source *source = parser->lexer.source;
+    size_t start = parser->current.span.start;
+    if (parser->probing_field || !line_break_between(source, previous_end, start)) {
+        return false;
+    }
+    // A newline can introduce a key or continue the value. Resolve the ambiguity on the new line.
+    Arena arena = {0};
+    Types types = {0};
+    Diagnostic diagnostic = {0};
+    Parser probe = *parser;
+    probe.arena = &arena;
+    probe.types = &types;
+    probe.layout = NULL;
+    probe.lexer.diag = &diagnostic;
+    probe.probing_field = true;
+    bool entry = expression(&probe, 1) && !diagnostic.code && probe.current.kind == TOK_DECLARE &&
+        !line_break_between(source, start, probe.current.span.start);
+    types_destroy(&types);
+    arena_destroy(&arena);
+    return entry;
+}
+
+static Node *expression_body(Parser *parser, unsigned precedence, bool dictionary_value)
+{
+    Node *left = prefix(parser, dictionary_value);
     while (left && !parser->lexer.diag->code) {
+        if (dictionary_value && starts_dictionary_entry(parser, left->span.end)) {
+            break;
+        }
         if (match(parser, TOK_LPAREN)) {
             left = call(parser, left);
             continue;
@@ -631,18 +699,7 @@ static Node *expression_body(Parser *parser, unsigned precedence)
         }
         if (match(parser, TOK_DOT)) {
             bool reverse_call = parser->next.kind == TOK_LPAREN && match(parser, TOK_REVERSE);
-            if (!reverse_call && !expect(parser, TOK_NAME)) {
-                return NULL;
-            }
-            Token name = parser->previous;
-            Node *result = node(parser, AST_MEMBER, (Span){left->span.start, name.span.end});
-            if (!result || !expression_height(parser, result, left)) {
-                return NULL;
-            }
-            result->as.member.object = left;
-            result->as.member.name = spelling(parser, name);
-            result->as.member.name_span = name.span;
-            left = result;
+            left = member_access(parser, left, reverse_call);
             continue;
         }
         if (match(parser, TOK_LBRACKET)) {
@@ -665,7 +722,7 @@ static Node *expression_body(Parser *parser, unsigned precedence)
             break;
         }
         Token op = advance(parser);
-        Node *right = expression(parser, power + 1);
+        Node *right = field_expression(parser, power + 1, dictionary_value);
         if (!right) {
             return NULL;
         }
@@ -683,7 +740,7 @@ static Node *expression_body(Parser *parser, unsigned precedence)
     return left;
 }
 
-static Node *expression(Parser *parser, unsigned precedence)
+static Node *field_expression(Parser *parser, unsigned precedence, bool dictionary_value)
 {
     if (parser->depth == MAX_SYNTAX_DEPTH) {
         diagnostic_set(parser->lexer.diag, parser->lexer.source, parser->current.span, "BL1003",
@@ -691,9 +748,14 @@ static Node *expression(Parser *parser, unsigned precedence)
         return NULL;
     }
     ++parser->depth;
-    Node *result = expression_body(parser, precedence);
+    Node *result = expression_body(parser, precedence, dictionary_value);
     --parser->depth;
     return result;
+}
+
+static Node *expression(Parser *parser, unsigned precedence)
+{
+    return field_expression(parser, precedence, false);
 }
 
 static Node *declaration(Parser *parser, Token start, bool constant, bool exported)
@@ -715,7 +777,7 @@ static Node *declaration(Parser *parser, Token start, bool constant, bool export
         if (result->as.declaration.type == TYPE_INFER) {
             return NULL;
         }
-        value = typed_default(parser, result->as.declaration.type);
+        value = typed_default(parser, result->as.declaration.type, false);
     } else {
         if (!expect(parser, TOK_DECLARE)) {
             return NULL;

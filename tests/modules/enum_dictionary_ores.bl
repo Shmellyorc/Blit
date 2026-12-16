@@ -1,0 +1,7 @@
+export ore_type := enum { Dirt = 43 Copper = 12 Gold = -4 CopperAlias = 12 }
+
+export ore_textures : dict[ore_type, rect] = {
+    ore_type.Dirt := rect(0, 0, 12, 12)
+    ore_type.Copper := rect(12, 0, 12, 12)
+    ore_type.Gold := rect(24, 0, 12, 12)
+}
