@@ -501,51 +501,42 @@ static UiNode *next_focus(UiNode *root, const UiNode *current, bool previous)
     return previous ? (search.previous ? search.previous : search.last) : (search.next ? search.next : search.first);
 }
 
-static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiNode **result);
-
-static const char *hit_children(UiNode *node, Rect clip, Vec2 point, UiNode **result)
-{
-    if (!ui_contains_point(clip, point)) return NULL;
-    if (!ui_paint_order(node)) return "out of memory ordering UI hit targets";
-    const char *failure = NULL;
-    for (size_t i = node->child_count; i > 0 && !*result && !failure; --i) {
-        failure = hit_node(node->paint[i - 1].node, clip, point, result);
-    }
-    return failure;
-}
-
-static const char *hit_page_panel(UiNode *node, Rect clip, Vec2 point, UiNode **result)
-{
-    if (ui_contains_point(clip, point)) {
-        size_t index = ui_header_at(node, point);
-        if (index != SIZE_MAX) {
-            ui_pages(node)->hovered = index;
-            *result = node;
-            return NULL;
-        }
-    }
-    if (node->style.clip) clip = ui_intersection(ui_page_body(node), clip);
-    if (node->kind == UI_TABPANEL) {
-        UiNode *active = ui_pages(node)->active;
-        return active ? hit_node(active, clip, point, result) : NULL;
-    }
-    return ui_expanded(node) ? hit_children(node, clip, point, result) : NULL;
-}
-
 static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiNode **result)
 {
     if (!node->style.visible || !node->style.enabled || !ui_contains_point(clip, point)) return NULL;
     Rect content = node->style.clip ? ui_intersection(ui_content_bounds(node), clip) : clip;
-    if (ui_has_header(node->kind)) return hit_page_panel(node, content, point, result);
+    bool page_panel = ui_has_header(node->kind);
+    if (page_panel) {
+        if (ui_contains_point(content, point)) {
+            size_t index = ui_header_at(node, point);
+            if (index != SIZE_MAX) {
+                ui_pages(node)->hovered = index;
+                *result = node;
+                return NULL;
+            }
+        }
+        if (node->style.clip) content = ui_intersection(ui_page_body(node), content);
+        if (node->kind == UI_TABPANEL) {
+            UiNode *active = ui_pages(node)->active;
+            return active ? hit_node(active, content, point, result) : NULL;
+        }
+        if (!ui_expanded(node)) return NULL;
+    }
     bool split = ui_split_kind(node->kind);
     bool divider = split && node->visible_children == 2;
     if (divider && ui_contains_point(content, point) && ui_contains_point(ui_split_divider(node), point)) {
         *result = node;
         return NULL;
     }
-    const char *failure = hit_children(node, content, point, result);
+    const char *failure = NULL;
+    if (node->child_count && ui_contains_point(content, point)) {
+        if (!ui_paint_order(node)) return "out of memory ordering UI hit targets";
+        for (size_t i = node->child_count; i > 0 && !*result && !failure; --i) {
+            failure = hit_node(node->paint[i - 1].node, content, point, result);
+        }
+    }
     if (!failure && !*result && ui_contains_point(node->bounds, point) &&
-        ((!split && ui_can_focus(node)) || node->kind == UI_SCROLL || node->kind == UI_LISTVIEW)) {
+        ((!split && !page_panel && ui_can_focus(node)) || node->kind == UI_SCROLL || node->kind == UI_LISTVIEW)) {
         *result = node;
     }
     return failure;
