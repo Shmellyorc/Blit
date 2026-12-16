@@ -638,6 +638,17 @@ static const ParameterInfo repeat_texture_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("scale", TYPE_VEC2),
     GAME_PARAMETER("offset", TYPE_VEC2), GAME_PARAMETER("linear", TYPE_BOOL),
 };
+static const ParameterInfo patch_value_parameters[] = {
+    GAME_PARAMETER("source", TYPE_RECT), GAME_PARAMETER("borders", TYPE_RECT),
+    GAME_PARAMETER("mode", TYPE_PATCH_MODE), GAME_PARAMETER("edges", TYPE_PATCH_FILL),
+    GAME_PARAMETER("center", TYPE_PATCH_FILL),
+};
+static const ParameterInfo patch_draw_parameters[] = {
+    GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("patch", TYPE_NINEPATCH),
+    GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("tint", TYPE_COLOR),
+    GAME_PARAMETER("origin", TYPE_VEC2), GAME_PARAMETER("rotation", TYPE_FLOAT),
+    GAME_PARAMETER("linear", TYPE_BOOL),
+};
 static const ParameterInfo ninepatch_parameters[] = {
     GAME_PARAMETER("source", TYPE_ANY), GAME_PARAMETER("bounds", TYPE_RECT), GAME_PARAMETER("left", TYPE_INT),
     GAME_PARAMETER("top", TYPE_INT), GAME_PARAMETER("right", TYPE_INT), GAME_PARAMETER("bottom", TYPE_INT),
@@ -1624,6 +1635,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_CREATE] = {TEXT("create"), create_parameters, 1, 2, TYPE_ANY},
     [NATIVE_VEC2] = {TEXT("vec2"), vec2_parameters, 2, 2, TYPE_VEC2},
     [NATIVE_RECT] = {TEXT("rect"), rect_parameters, 4, 4, TYPE_RECT},
+    [NATIVE_NINEPATCH] = {TEXT("ninepatch"), patch_value_parameters, 2, 5, TYPE_NINEPATCH},
+    [NATIVE_BLIT_PATCH] = {TEXT("patch"), patch_draw_parameters, 3, 7, TYPE_VOID},
     [NATIVE_COLOR] = {TEXT("color"), color_parameters, 3, 4, TYPE_COLOR},
     [NATIVE_MATH_DIV] = {TEXT("div"), div_parameters, 2, 2, TYPE_NUMBER},
     [NATIVE_MATH_CLAMP] = {TEXT("clamp"), clamp_parameters, 3, 3, TYPE_NUMBER},
@@ -2465,7 +2478,16 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_DEBUG_DRAW_PERFORMANCE] = {TEXT("draw_performance"), debug_performance_parameters, 0, 1, TYPE_VOID},
 };
 
+NativeId native_builtin_at(size_t index)
+{
+    if (index < NATIVE_MATH_DIV) {
+        return (NativeId)index;
+    }
+    return index == NATIVE_MATH_DIV ? NATIVE_NINEPATCH : NATIVE_COUNT;
+}
+
 static const NativeLibrary libraries[] = {
+    {TEXT("patch"), NATIVE_NINEPATCH, NATIVE_NINEPATCH},
     {TEXT("math"), NATIVE_MATH_DIV, NATIVE_MATH_ATAN2},
     {TEXT("text"), NATIVE_TEXT_UPPER, NATIVE_TEXT_LOWER},
     {TEXT("grid"), NATIVE_GRID_LINE, NATIVE_GRID_LINE},
@@ -2539,6 +2561,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
 {
     static const struct { NativeId library, first, last; } additions[] = {
         {NATIVE_MATH_DIV, NATIVE_MATH_MIN, NATIVE_MATH_MOVE_TOWARD_ANGLE},
+        {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_PATCH, NATIVE_BLIT_PATCH},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
@@ -2721,6 +2744,8 @@ const NativeEnum *native_enums(size_t *count)
     static const Text particle_collision_modes[PARTICLE_COLLISION_COUNT] = {
         [PARTICLE_COLLISION_OFF] = TEXT("OFF"), [PARTICLE_COLLISION_BOUNCE] = TEXT("BOUNCE"), [PARTICLE_COLLISION_KILL] = TEXT("KILL"),
     };
+    static const Text patch_modes[PATCH_MODE_COUNT] = {TEXT("NINE"), TEXT("HORIZONTAL"), TEXT("VERTICAL")};
+    static const Text patch_fills[PATCH_FILL_COUNT] = {TEXT("STRETCH"), TEXT("TILE"), TEXT("NONE")};
     static const Text ui_alignments[UI_ALIGN_COUNT] = {
         [UI_START] = TEXT("START"), [UI_MIDDLE] = TEXT("CENTER"), [UI_END] = TEXT("END"), [UI_STRETCH] = TEXT("STRETCH"),
     };
@@ -2866,6 +2891,8 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_PARTICLES_CREATE, TEXT("shape_type"), TYPE_PARTICLE_SHAPE, particle_shapes, PARTICLE_SHAPE_COUNT},
         {NATIVE_PARTICLES_CREATE, TEXT("primitive"), TYPE_PARTICLE_PRIMITIVE, particle_primitives, PARTICLE_PRIMITIVE_COUNT},
         {NATIVE_PARTICLES_CREATE, TEXT("collision_mode"), TYPE_PARTICLE_COLLISION_MODE, particle_collision_modes, PARTICLE_COLLISION_COUNT},
+        {NATIVE_NINEPATCH, TEXT("mode"), TYPE_PATCH_MODE, patch_modes, PATCH_MODE_COUNT},
+        {NATIVE_NINEPATCH, TEXT("fill"), TYPE_PATCH_FILL, patch_fills, PATCH_FILL_COUNT},
         {NATIVE_UI_PANEL, TEXT("align"), TYPE_UI_ALIGN, ui_alignments, UI_ALIGN_COUNT},
         {NATIVE_UI_PANEL, TEXT("control"), TYPE_UI_CONTROL, ui_controls, UI_CONTROL_COUNT},
         {NATIVE_GRID_LINE, TEXT("connectivity"), TYPE_GRID_CONNECTIVITY, grid_connectivity, GRID_CONNECTIVITY_COUNT},

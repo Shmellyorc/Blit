@@ -48,3 +48,5 @@ ws.state Wait for OPEN before sending messages. CLOSING means shutdown has start
 ws.message_kind Branch on the received message type before interpreting the data as text, a binary payload or a close notification.
 net.state Track a peer through connection setup, active communication and disconnection. A disconnect in progress differs from a fully disconnected peer.
 locale.plural_form Select the translation variant for a quantity. The locale decides which numbers belong to each category, so the same count can select different forms in different languages.
+patch.mode Use NINE for four corners and four edges. HORIZONTAL and VERTICAL use two caps on the selected axis and disregard the perpendicular borders.
+patch.fill Choose STRETCH to resize a region, TILE to repeat original source pixels with a cropped final tile or NONE to omit the region.

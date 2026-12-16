@@ -477,6 +477,7 @@ typedef enum {
     NATIVE_RESOURCE_WATCH, NATIVE_RESOURCE_UNWATCH,
     NATIVE_DEBUG_DRAW_PERFORMANCE,
     NATIVE_V3_UI_LABEL, NATIVE_V3_UI_SET_TEXT,
+    NATIVE_NINEPATCH, NATIVE_BLIT_PATCH,
     NATIVE_COUNT,
 } NativeId;
 
@@ -510,6 +511,7 @@ typedef struct {
     size_t count;
 } NativeEnum;
 
+NativeId native_builtin_at(size_t index);
 const NativeLibrary *native_library(Text name);
 const NativeLibrary *native_libraries(size_t *count);
 NativeId native_library_function_at(const NativeLibrary *library, size_t index);

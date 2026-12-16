@@ -141,6 +141,15 @@ ui.add(stack, fresh)
 ui.layout(stack)
 assert(ui.bounds(stack) == rect(0, 0, 12, 8))
 assert(ui.child(stack, 0) == fresh)
+ui.style(fresh, visible = false)
+ui.layout(stack)
+assert(ui.bounds(stack) == rect(0, 0, 0, 0))
+ui.style(fresh, size = vec2(15, 9))
+ui.layout(stack)
+assert(ui.bounds(stack) == rect(0, 0, 0, 0))
+ui.style(fresh, visible = true)
+ui.layout(stack)
+assert(ui.bounds(stack) == rect(0, 0, 15, 9))
 free(stack)
 
 deep := ui.panel(name = "bottom")
@@ -155,4 +164,22 @@ catch message
 end
 assert(ui.find(deep, "bottom") != nil)
 free(deep)
+
+// Allocate grid tracks and exercise each control's value before freeing one mixed tree.
+check := ui.checkbox("Enabled")
+range := ui.slider(0, 10, increment = 2)
+choices := ["First", "Second"]
+option := ui.optionbutton(choices)
+free(choices)
+mixed := ui.grid([check, range, option], columns = 2)
+ui.layout(mixed)
+ui.set_value(check, true)
+ui.set_value(range, 7)
+ui.set_value(option, 1)
+ui.layout(mixed)
+assert(ui.value(check) == true and ui.value(range) == 8 and ui.value(option) == 1)
+assert(ui.text(option) == "Second")
+assert(ui.bounds(option).y > ui.bounds(check).y)
+free(mixed)
+
 print("retained UI ownership and layout verified")

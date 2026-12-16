@@ -82,6 +82,7 @@ typedef enum { UI_EVENT_PRESSED, UI_EVENT_CHANGED, UI_EVENT_SUBMITTED, UI_EVENT_
 typedef struct {
     const Image *images[UI_SKIN_COUNT];
     UiInsets borders;
+    const NinepatchValue *patch;
 } UiSkinSpec;
 
 typedef struct {

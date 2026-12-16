@@ -269,7 +269,7 @@ void ui_dirty(UiNode *node, bool measure)
         }
         node->measure_dirty |= measure;
         node->arrange_dirty = true;
-        node = node->parent;
+        node = node->style.visible ? node->parent : NULL;
     }
 }
 
@@ -297,7 +297,9 @@ void ui_detach(UiNode *child)
     memmove(parent->children + index, parent->children + index + 1, (parent->child_count - index) * sizeof *parent->children);
     child->parent = NULL;
     parent->paint_dirty = true;
-    ui_dirty(parent, true);
+    if (child->style.visible) {
+        ui_dirty(parent, true);
+    }
     if (inherits_theme(parent)) {
         ui_refresh_theme_tree(child);
     } else {
@@ -312,7 +314,9 @@ void ui_attach(UiNode *parent, UiNode *child)
         child->parent = parent;
         parent->children[parent->child_count++] = child;
         parent->paint_dirty = true;
-        ui_dirty(parent, true);
+        if (child->style.visible) {
+            ui_dirty(parent, true);
+        }
         if (inherits_theme(parent)) {
             ui_refresh_theme_tree(child);
         }
@@ -472,11 +476,12 @@ const char *ui_set_style(UiNode *node, UiStyle style, unsigned fields)
     node->style_overrides |= fields;
     ui_refresh_appearance(node);
     style = node->style;
+    bool visibility_changed = previous.visible != style.visible;
     bool measure = inherited_size_changed ||
                    !same_size(previous.size, style.size) || !same_size(previous.minimum, style.minimum) ||
                    !same_insets(previous.padding, style.padding) || !same_insets(previous.margin, style.margin) ||
                    previous.spacing != style.spacing || previous.columns != style.columns ||
-                   previous.visible != style.visible || previous.font_size != style.font_size;
+                   visibility_changed || previous.font_size != style.font_size;
     bool arrange = !same_size(previous.offset, style.offset) || !same_size(previous.anchor, style.anchor) ||
                    previous.horizontal != style.horizontal || previous.vertical != style.vertical;
     if (previous.layer != style.layer && node->parent) {
@@ -484,6 +489,10 @@ const char *ui_set_style(UiNode *node, UiStyle style, unsigned fields)
     }
     if (measure || arrange) {
         ui_dirty(node, measure);
+    }
+    if (visibility_changed) {
+        // A hidden child can remain dirty after its parent has laid out.
+        ui_dirty(node->parent, true);
     }
     return NULL;
 }

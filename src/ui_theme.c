@@ -58,13 +58,31 @@ const char *ui_replace_skin(UiSkin *skin, const UiSkinSpec *spec)
         return "invalid UI skin borders";
     }
     UiSkin replacement = {.borders = b};
+    if (spec->patch) {
+        Value checked;
+        const char *failure = value_ninepatch(ninepatch_geometry(*spec->patch), &checked);
+        if (failure) {
+            return failure;
+        }
+        replacement.patch = checked.as.ninepatch;
+        replacement.has_patch = true;
+    }
     for (size_t i = 0; i < UI_SKIN_COUNT; ++i) {
         if (!spec->images[i]) {
             continue;
         }
         ImageView view = image_view(spec->images[i]);
-        const char *failure = b.left + b.right > view.width || b.top + b.bottom > view.height ?
-            "UI skin borders exceed the image dimensions" : image_clone(spec->images[i], &replacement.images[i]);
+        if (replacement.has_patch) {
+            const uint16_t *region = replacement.patch.source;
+            if (region[0] + region[2] > view.width || region[1] + region[3] > view.height) {
+                ui_destroy_skin(&replacement);
+                return "UI skin ninepatch lies outside the image";
+            }
+        } else if (b.left + b.right > view.width || b.top + b.bottom > view.height) {
+            ui_destroy_skin(&replacement);
+            return "UI skin borders exceed the image dimensions";
+        }
+        const char *failure = image_clone(spec->images[i], &replacement.images[i]);
         if (failure) {
             ui_destroy_skin(&replacement);
             return failure;
@@ -135,7 +153,9 @@ static void refresh_subtree(UiNode *node, bool layout)
 
 void ui_refresh_theme_tree(UiNode *node)
 {
-    ui_dirty(node->parent, true);
+    if (node->style.visible) {
+        ui_dirty(node->parent, true);
+    }
     refresh_subtree(node, true);
 }
 
@@ -147,7 +167,7 @@ static void refresh_attached(UiThemeResource *theme, bool layout)
             nested = ancestor->theme_resource == theme;
         }
         if (!nested) {
-            if (layout) {
+            if (layout && node->style.visible) {
                 ui_dirty(node->parent, true);
             }
             refresh_subtree(node, layout);

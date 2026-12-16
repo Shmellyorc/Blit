@@ -175,6 +175,9 @@ static const char *evaluate(const Node *node, Vm *vm, uint64_t frame, Value *res
                 return error;
             }
         }
+        if (game_value_type(value_type(collection)) && value_type(key) == TYPE_STRING) {
+            return game_member(collection, value_string_text(key), result);
+        }
         return access_collection(vm_debug_heap(vm), collection, key, result);
     }
     default: return "expression is unavailable";

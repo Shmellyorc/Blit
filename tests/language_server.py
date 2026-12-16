@@ -974,6 +974,16 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     assert diagnostic["code"] == "BL2001" and "expected number, got bool" in diagnostic["message"], diagnostic
     assert diagnostic["range"]["start"] == position(mistyped, 2, "false"), diagnostic
 
+    patch_source = ('import patch\n'
+                    'picture : ninepatch = ninepatch(rect(0, 0, 4, 4), rect(1, 1, 1, 1), center = patch.fill.NONE)\n'
+                    'print(picture.source)\n')
+    assert replace(patch_source, version + 128) == []
+    field = choose(source_uri, patch_source, 2, "source")
+    hover = client.query("textDocument/hover", field)
+    assert hover["contents"]["value"] == "source : rect", hover
+    choices = client.query("textDocument/completion", choose(source_uri, patch_source, 2, "picture.", True))
+    assert {item["label"] for item in choices} == {"source", "borders", "mode", "edges", "center"}, choices
+
     client.send("textDocument/didClose", {"textDocument": document(source_uri)})
     assert client.diagnostics(source_uri) == []
     assert client.query("shutdown") is None

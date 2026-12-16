@@ -54,7 +54,7 @@ LIB_GROUPS = {
     "Vector": ("crosshair", "vec2 rect color geometry"),
     "Graphics": (
         "image",
-        "window monitor draw image blit canvas camera font animation tween particles",
+        "window monitor draw image blit canvas camera font animation tween particles patch ninepatch",
     ),
     "Audio": ("volume-2", "audio"),
     "Input": ("gamepad-2", "input"),

@@ -16,7 +16,7 @@ typedef enum {
     VALUE_UI_THEME, VALUE_STRING_METHOD, VALUE_ENUM_METHOD,
     VALUE_RECT_CENTER_METHOD, VALUE_RECT_CONTAINS_METHOD, VALUE_RECT_INTERSECTS_METHOD,
     VALUE_RECT_INTERSECTION_METHOD, VALUE_RECT_MERGE_METHOD, VALUE_RECT_GROW_METHOD, VALUE_COLOR_METHOD,
-    VALUE_CHECKED_BINARY, VALUE_SPATIAL_INDEX, VALUE_PRELOAD_BATCH,
+    VALUE_CHECKED_BINARY, VALUE_SPATIAL_INDEX, VALUE_PRELOAD_BATCH, VALUE_NINEPATCH,
 } ValueKind;
 
 typedef struct String String;
@@ -81,6 +81,28 @@ typedef struct {
     double height;
 } Rect;
 
+typedef enum {
+    PATCH_NINE, PATCH_HORIZONTAL, PATCH_VERTICAL, PATCH_MODE_COUNT,
+} PatchMode;
+
+typedef enum {
+    PATCH_STRETCH, PATCH_TILE, PATCH_NONE, PATCH_FILL_COUNT,
+} PatchFill;
+
+typedef struct {
+    Rect source;
+    Rect borders;
+    PatchMode mode;
+    PatchFill edges;
+    PatchFill center;
+} Ninepatch;
+
+typedef struct {
+    uint16_t source[4];
+    uint16_t borders[4];
+    uint8_t mode, edges, center;
+} NinepatchValue;
+
 typedef struct {
     int64_t timestamp;
     int32_t offset;
@@ -121,6 +143,7 @@ typedef struct {
         BoundStringMethod string_method;
         Vec2 vec2;
         Rect rect;
+        NinepatchValue ninepatch;
         DateValue date;
         uint32_t color;
         BoundVectorMethod vector_method;
@@ -137,6 +160,8 @@ typedef struct {
 
 _Static_assert(sizeof(((Value *)0)->as) == sizeof(Rect), "Value payload must remain rectangle-sized");
 
+const char *value_ninepatch(Ninepatch patch, Value *result);
+Ninepatch ninepatch_geometry(NinepatchValue value);
 Value value_integer(int64_t integer);
 Value value_bool(bool boolean);
 Value value_string(Text string);

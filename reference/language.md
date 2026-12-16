@@ -152,7 +152,7 @@ message = nil
 | `float` | IEEE 754 binary64 |
 | `bool` | `true` and `false` |
 | `string` | Immutable UTF-8 text |
-| `vec2`, `rect`, `color` | Inline game values |
+| `vec2`, `rect`, `color`, `ninepatch` | Inline game values |
 | `random_generator` | Explicitly managed independent pseudo-random stream |
 | `file`, `file_mode` | An explicitly managed file stream and the typed mode used to open it |
 | `archive` | An explicitly managed asset archive |
@@ -177,6 +177,8 @@ An integer destination requires an integral value within its range. A binary64 d
 `vec2(x, y)` has writable `x` and `y` coordinates. Add or subtract two vectors, negate a vector, multiply it by a scalar on either side, or divide it by a scalar. Vector methods are `length()`, `normalized()`, `angle()`, `dot(other)`, and `rotated(angle)`. Angles use degrees. The zero vector normalizes to itself and has angle zero.
 
 `rect(x, y, width, height)` has writable components and `position` and `size` vector views. Dimensions must be nonnegative. `color(r, g, b, a)` accepts integer channels in `0..255`, with an optional alpha defaulting to 255. `#rrggbb` and `#rrggbbaa` are equivalent hexadecimal literals. The channels `r`, `g`, `b`, and `a` are writable.
+
+`ninepatch(source, borders, mode, edges, center)` stores geometry and fill settings inline. The source and border rectangles use unsigned whole pixels in `0..65535`. The source must be nonempty, and the used borders must fit its dimensions. Pass patches by value, store them in collections, and compare or update their five fields without managing an image handle. A default-initialized patch has a one-pixel source at the origin and zero borders.
 
 | Value | Methods |
 | --- | --- |

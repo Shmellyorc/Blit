@@ -45,6 +45,7 @@ typedef struct {
     const char *error;
     uint32_t native_count;
     uint32_t opcode_count;
+    uint32_t type_count;
     bool version_3;
 } ImageCodec;
 
@@ -109,12 +110,12 @@ static uint32_t u32(ImageCodec *codec, uint32_t value)
 static Type type_id(ImageCodec *codec, Type value)
 {
     Type stored = u32(codec, value);
-    if (codec->version_3) {
+    if (codec->type_count != TYPE_BUILTIN_COUNT) {
         Type base = type_base(stored);
-        if (base == VERSION_3_BUILTIN_TYPE_COUNT && stored != base) {
+        if (base == codec->type_count && stored != base) {
             return types_rebase(stored, TYPE_REFERENCE);
         }
-        if (base >= VERSION_3_BUILTIN_TYPE_COUNT) {
+        if (base >= codec->type_count) {
             fail(codec, "type identifier is unavailable in this compiled image version");
             return TYPE_INFER;
         }
@@ -420,7 +421,7 @@ static bool type_image(ImageCodec *codec, CompoundType *type)
 {
     Arena *arena = &codec->program->types.arena;
     type->kind = u32(codec, type->kind);
-    if (codec->version_3 && type->kind == VERSION_3_BUILTIN_TYPE_COUNT) {
+    if (type->kind == codec->type_count) {
         type->kind = TYPE_REFERENCE;
     }
     Text name = name_text(codec, type->name ? text_from_cstr(type->name) : (Text){0}, arena);
@@ -522,6 +523,23 @@ static bool constant_image(ImageCodec *codec, Value *value)
         value->as.rect.width = real(codec, value->as.rect.width);
         value->as.rect.height = real(codec, value->as.rect.height);
         break;
+    case VALUE_NINEPATCH: {
+        if (codec->type_count <= TYPE_NINEPATCH) {
+            return fail(codec, "ninepatch constant is unavailable in this compiled image version");
+        }
+        NinepatchValue *patch = &value->as.ninepatch;
+        for (size_t i = 0; i < 4; ++i) {
+            patch->source[i] = (uint16_t)word(codec, 2, patch->source[i]);
+            patch->borders[i] = (uint16_t)word(codec, 2, patch->borders[i]);
+        }
+        patch->mode = (uint8_t)word(codec, 1, patch->mode);
+        patch->edges = (uint8_t)word(codec, 1, patch->edges);
+        patch->center = (uint8_t)word(codec, 1, patch->center);
+        if (value_ninepatch(ninepatch_geometry(*patch), value)) {
+            return fail(codec, "invalid ninepatch constant");
+        }
+        break;
+    }
     default:
         return fail(codec, "constant cannot be stored in a portable compiled image");
     }
@@ -978,17 +996,18 @@ static bool image_body(ImageCodec *codec)
     uint32_t type_count = u32(codec, TYPE_BUILTIN_COUNT);
     uint32_t flags = u32(codec, program->debug_info ? IMAGE_DEBUG : 0);
     bool version_3 = version == VERSION_3_IMAGE_VERSION;
-    uint32_t expected_natives = version_3 ? VERSION_3_NATIVE_COUNT : NATIVE_COUNT;
+    bool valid_tables = version_3 ? native_count == VERSION_3_NATIVE_COUNT && type_count == VERSION_3_BUILTIN_TYPE_COUNT :
+        (native_count == NATIVE_COUNT && type_count == TYPE_BUILTIN_COUNT) ||
+        (native_count == NATIVE_NINEPATCH && type_count == TYPE_NINEPATCH);
     bool valid_opcodes = version_3 ? opcode_count == VERSION_3_OPCODE_COUNT :
         opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_COUNT;
-    uint32_t expected_types = version_3 ? VERSION_3_BUILTIN_TYPE_COUNT : TYPE_BUILTIN_COUNT;
     if ((!version_3 && version != IMAGE_VERSION) ||
-        native_count != expected_natives || !valid_opcodes ||
-        type_count != expected_types || flags > IMAGE_DEBUG) {
+        !valid_tables || !valid_opcodes || flags > IMAGE_DEBUG) {
         return fail(codec, "compiled image version or VM instruction set does not match this player");
     }
     codec->native_count = native_count;
     codec->opcode_count = opcode_count;
+    codec->type_count = type_count;
     codec->version_3 = version_3;
     program->debug_info = (flags & IMAGE_DEBUG) != 0;
     if (!IMAGE_VECTOR(codec, program->order, 60) || program->order.count > MODULE_LIMIT ||

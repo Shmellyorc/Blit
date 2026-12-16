@@ -193,3 +193,11 @@ ui_node.blurred Signal for losing focus.
 tile_room.map Map for the loaded room. Keep the room loaded while using it.
 tile_room.data Per-room dictionary tied to the loaded room.
 tile_room.index Level index of the room.
+core.ninepatch Define reusable source geometry, border widths and fill modes for a texture patch. The mode defaults to NINE and both fills default to STRETCH.
+patch.ninepatch Construct the same inline texture patch value as the global ninepatch function.
+blit.patch Draw a native ninepatch using a source image or canvas and destination bounds. Tint, origin, clockwise rotation and linear filtering are optional.
+ninepatch.source Read or replace the source rectangle in whole texture pixels.
+ninepatch.borders Read or replace the left, top, right and bottom border widths stored in a rectangle.
+ninepatch.mode Read or replace the patch layout.
+ninepatch.edges Read or replace the fill used by the four nine-patch edge strips.
+ninepatch.center Read or replace the fill used by the middle region.

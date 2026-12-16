@@ -49,15 +49,21 @@ static const char *fill(Graphics *graphics, Rect rect, uint32_t color)
     return drawable(rect) && (color & 255u) ? draw_rect(graphics, rect, true, 1, color) : NULL;
 }
 
-static const char *skin_image(Graphics *graphics, Rect box, Image *image, UiInsets b, uint32_t tint)
+static const char *skin_image(Graphics *graphics, Rect box, Image *image, const UiSkin *skin, uint32_t tint)
 {
+    if (!drawable(box)) {
+        return NULL;
+    }
+    if (skin->has_patch) {
+        PatchDraw options = {.bounds = box, .tint = tint};
+        return graphics_draw_ninepatch(graphics, (TextureSource){.image = image},
+                                       ninepatch_geometry(skin->patch), &options);
+    }
+    UiInsets b = skin->borders;
     if (b.left + b.top + b.right + b.bottom > 0) {
-        TextureDraw options = {.mode = TEXTURE_NINEPATCH, .bounds = box, .tint = tint};
-        options.parameters[0][0] = (float)b.left;
-        options.parameters[0][1] = (float)b.top;
-        options.parameters[0][2] = (float)b.right;
-        options.parameters[0][3] = (float)b.bottom;
-        return graphics_draw_texture(graphics, (TextureSource){.image = image}, (TextureSource){0}, &options);
+        PatchDraw options = {.bounds = box, .tint = tint};
+        return graphics_draw_legacy_ninepatch(graphics, (TextureSource){.image = image},
+                                              (Rect){b.left, b.top, b.right, b.bottom}, &options);
     }
     ImageView size = image_view(image);
     SpriteDraw options = {.position = {box.x, box.y}, .scale = {box.width / size.width, box.height / size.height},
@@ -66,11 +72,11 @@ static const char *skin_image(Graphics *graphics, Rect box, Image *image, UiInse
 }
 
 static const char *draw_background(const UiDraw *draw, const UiNode *node, const UiTheme *theme,
-                                   uint32_t tint, UiSkinState state, Image *image, UiInsets borders)
+                                   uint32_t tint, UiSkinState state, Image *image, const UiSkin *skin)
 {
     uint32_t color = node->background;
     if (image) {
-        return skin_image(draw->graphics, node->bounds, image, borders, tint);
+        return skin_image(draw->graphics, node->bounds, image, skin, tint);
     }
     if (!node->has_background) {
         if (theme->defined & (1u << UI_BACKGROUND_COLOR)) {
@@ -213,7 +219,7 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
     }
     bool own_visible = drawable(ui_intersection(node->bounds, clip));
     const char *failure = own_visible ?
-        draw_background(draw, node, &theme, tint, state, image, skin ? skin->borders : (UiInsets){0}) : NULL;
+        draw_background(draw, node, &theme, tint, state, image, skin) : NULL;
     Rect content_clip = node->style.clip ? ui_intersection(ui_content_bounds(node), clip) : clip;
     if (!failure && node->style.clip) {
         failure = graphics_set_scissor(draw->graphics, &content_clip);

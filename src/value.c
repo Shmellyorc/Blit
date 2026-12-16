@@ -15,6 +15,50 @@
 _Static_assert(FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024,
                "Blit float requires binary64");
 
+static bool pack_patch_rect(Rect rect, uint16_t pixels[4])
+{
+    double coordinates[] = {rect.x, rect.y, rect.width, rect.height};
+    for (size_t i = 0; i < 4; ++i) {
+        double value = coordinates[i];
+        if (!(value >= 0 && value <= UINT16_MAX && value == trunc(value))) {
+            return false;
+        }
+        pixels[i] = (uint16_t)value;
+    }
+    return true;
+}
+
+const char *value_ninepatch(Ninepatch patch, Value *result)
+{
+    NinepatchValue packed = {0};
+    if (!pack_patch_rect(patch.source, packed.source) || !pack_patch_rect(patch.borders, packed.borders) ||
+        patch.source.width == 0 || patch.source.height == 0) {
+        return "ninepatch needs a nonempty source and unsigned whole-pixel coordinates and borders";
+    }
+    if ((unsigned)patch.mode >= PATCH_MODE_COUNT || (unsigned)patch.edges >= PATCH_FILL_COUNT ||
+        (unsigned)patch.center >= PATCH_FILL_COUNT) {
+        return "invalid ninepatch mode or fill";
+    }
+    if ((patch.mode != PATCH_VERTICAL && patch.borders.x + patch.borders.width > patch.source.width) ||
+        (patch.mode != PATCH_HORIZONTAL && patch.borders.y + patch.borders.height > patch.source.height)) {
+        return "ninepatch borders exceed source dimensions";
+    }
+    packed.mode = (uint8_t)patch.mode;
+    packed.edges = (uint8_t)patch.edges;
+    packed.center = (uint8_t)patch.center;
+    *result = (Value){VALUE_NINEPATCH, {.ninepatch = packed}};
+    return NULL;
+}
+
+Ninepatch ninepatch_geometry(NinepatchValue value)
+{
+    return (Ninepatch){
+        .source = {value.source[0], value.source[1], value.source[2], value.source[3]},
+        .borders = {value.borders[0], value.borders[1], value.borders[2], value.borders[3]},
+        .mode = (PatchMode)value.mode, .edges = (PatchFill)value.edges, .center = (PatchFill)value.center,
+    };
+}
+
 Value value_integer(int64_t integer)
 {
     if (integer >= 0 && integer <= UINT8_MAX) {
@@ -83,6 +127,9 @@ bool value_scalar_default(Type type, Value *result)
     case TYPE_NUMBER: case TYPE_BYTE: case TYPE_SHORT: case TYPE_INT: *result = value_integer(0); return true;
     case TYPE_FLOAT: *result = (Value){.kind = VALUE_FLOAT}; return true;
     case TYPE_VEC2: *result = (Value){.kind = VALUE_VEC2}; return true;
+    case TYPE_NINEPATCH:
+        *result = (Value){VALUE_NINEPATCH, {.ninepatch = {.source = {0, 0, 1, 1}}}};
+        return true;
     case TYPE_RECT: *result = (Value){.kind = VALUE_RECT}; return true;
     case TYPE_COLOR: *result = (Value){.kind = VALUE_COLOR}; return true;
     default: return false;
@@ -151,6 +198,7 @@ Type value_type(Value value)
     case VALUE_SIGNAL: return TYPE_SIGNAL;
     case VALUE_VEC2: return TYPE_VEC2;
     case VALUE_RECT: return TYPE_RECT;
+    case VALUE_NINEPATCH: return TYPE_NINEPATCH;
     case VALUE_COLOR: return TYPE_COLOR;
     case VALUE_RANDOM_GENERATOR: return TYPE_RANDOM_GENERATOR;
     case VALUE_FILE: return TYPE_FILE;
@@ -535,6 +583,11 @@ bool value_equal(Value left, Value right)
     case VALUE_ENUM:
         return left.as.enumeration.type == right.as.enumeration.type &&
                left.as.enumeration.integer == right.as.enumeration.integer;
+    case VALUE_NINEPATCH:
+        return !memcmp(left.as.ninepatch.source, right.as.ninepatch.source, sizeof left.as.ninepatch.source) &&
+               !memcmp(left.as.ninepatch.borders, right.as.ninepatch.borders, sizeof left.as.ninepatch.borders) &&
+               left.as.ninepatch.mode == right.as.ninepatch.mode && left.as.ninepatch.edges == right.as.ninepatch.edges &&
+               left.as.ninepatch.center == right.as.ninepatch.center;
     case VALUE_VEC2: return left.as.vec2.x == right.as.vec2.x && left.as.vec2.y == right.as.vec2.y;
     case VALUE_RECT: case VALUE_RECT_CENTER_METHOD: case VALUE_RECT_CONTAINS_METHOD: case VALUE_RECT_INTERSECTS_METHOD:
     case VALUE_RECT_INTERSECTION_METHOD: case VALUE_RECT_MERGE_METHOD: case VALUE_RECT_GROW_METHOD:
@@ -760,6 +813,15 @@ Text value_format(Value value, char buffer[VALUE_FORMAT_CAPACITY])
         size = snprintf(buffer, VALUE_FORMAT_CAPACITY, "rect(%.17g, %.17g, %.17g, %.17g)",
             value.as.rect.x, value.as.rect.y, value.as.rect.width, value.as.rect.height);
         break;
+    case VALUE_NINEPATCH: {
+        NinepatchValue p = value.as.ninepatch;
+        size = snprintf(buffer, VALUE_FORMAT_CAPACITY,
+                        "ninepatch(rect(%u, %u, %u, %u), rect(%u, %u, %u, %u), mode=%u, edges=%u, center=%u)",
+                        (unsigned)p.source[0], (unsigned)p.source[1], (unsigned)p.source[2], (unsigned)p.source[3],
+                        (unsigned)p.borders[0], (unsigned)p.borders[1], (unsigned)p.borders[2], (unsigned)p.borders[3],
+                        (unsigned)p.mode, (unsigned)p.edges, (unsigned)p.center);
+        break;
+    }
     case VALUE_COLOR:
         size = snprintf(buffer, VALUE_FORMAT_CAPACITY, "#%08" PRIx32, value.as.color);
         break;

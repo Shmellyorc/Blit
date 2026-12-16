@@ -58,6 +58,7 @@ fn game()
     artwork := [image.create(2, 3)]
     obsolete := [0]
     marker := phase.READY
+    picture := ninepatch(rect(2, 3, 8, 9), rect(1, 1, 1, 1))
     references := []
     add(references, obsolete, false)
     add(references, physics.body.DYNAMIC)
@@ -121,6 +122,8 @@ with tempfile.TemporaryDirectory(prefix="blit debugger ") as directory:
         assert locals_list["alias"]["value"] == "[{price: 7}] (borrow)", locals_list
         assert locals_list["obsolete"]["value"] == "<freed allocation>", locals_list
         assert locals_list["marker"]["value"] == "phase.READY", locals_list
+        assert locals_list["picture"]["type"] == "ninepatch", locals_list
+        assert client.request("evaluate", {"frameId": frame, "expression": "picture.source.width"})["result"] == "8.0"
         references = locals_list["references"]
         assert references["value"] == "[<freed allocation>, physics.body.DYNAMIC] (owner)", references
         items = client.request("variables", {"variablesReference": references["variablesReference"]})["variables"]

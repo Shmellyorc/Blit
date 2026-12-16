@@ -15,8 +15,10 @@ core	create	function	any	kind : string	?size : number
 core	vec2	function	vec2	x : number	y : number
 core	rect	function	rect	x : number	y : number	width : number	height : number
 core	color	function	color	r : byte	g : byte	b : byte	?a : byte
+core	ninepatch	function	ninepatch	source : rect	borders : rect	?mode : patch_mode	?edges : patch_fill	?center : patch_fill
 core	add	function	void	collection : dict	key : any	value : any
 color	from_hsv	method	color	hue : float	saturation : float	value : float	?alpha : byte
+patch	ninepatch	function	ninepatch	source : rect	borders : rect	?mode : patch_mode	?edges : patch_fill	?center : patch_fill
 math	div	function	number	left : number	right : number
 math	clamp	function	number	value : number	minimum : number	maximum : number
 math	lerp	function	number	start : number	finish : number	amount : number
@@ -398,6 +400,7 @@ blit	outline	function	void	source : any	bounds : rect	color : color	?radius : in
 blit	blur	function	void	source : any	bounds : rect	?radius : int
 blit	shadow	function	void	source : any	bounds : rect	?offset : vec2	?radius : int	?color : color
 blit	trail	function	void	?retention : float
+blit	patch	function	void	source : any	patch : ninepatch	bounds : rect	?tint : color	?origin : vec2	?rotation : float	?linear : bool
 physics	world	function	physics_world	?gravity : vec2	?pixels_per_meter : float	?automatic : bool
 physics	update	function	void	?seconds : float	?world : any
 physics	gravity	function	vec2	?world : any
@@ -1070,6 +1073,12 @@ particles	primitive.CIRCLE	enum	1
 particles	collision_mode.OFF	enum	0
 particles	collision_mode.BOUNCE	enum	1
 particles	collision_mode.KILL	enum	2
+patch	mode.NINE	enum	0
+patch	mode.HORIZONTAL	enum	1
+patch	mode.VERTICAL	enum	2
+patch	fill.STRETCH	enum	0
+patch	fill.TILE	enum	1
+patch	fill.NONE	enum	2
 ui	align.START	enum	0
 ui	align.CENTER	enum	1
 ui	align.END	enum	2
@@ -1241,6 +1250,11 @@ checked_binary	layout	method	array
 checked_binary	matches_layout	method	bool	other : checked_binary	?offset : int	?other_offset : int	?length : int
 checked_binary	raw	method	array
 checked_binary	save	method	void	path : string	?compress : bool	?integrity : bool
+ninepatch	source	field	rect
+ninepatch	borders	field	rect
+ninepatch	mode	field	patch_mode
+ninepatch	edges	field	patch_fill
+ninepatch	center	field	patch_fill
 enum	names	method	array
 enum	values	method	array
 enum	contains	method	bool	value : any

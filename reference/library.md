@@ -377,6 +377,7 @@ bounded amount of reclamation work per pass.
 | `blit.gradient(bounds, first, second, start = vec2(0, 0), finish = vec2(1, 0))` | Draws a linear gradient between two RGBA colors. Endpoints use normalized positions in the rectangle. |
 | `blit.repeat(source, bounds, scale = vec2(1, 1), offset = vec2(0, 0), linear = false)` | Tiles the source at its original size multiplied by scale. Offset shifts sampling in source pixels. Linear filtering wraps at tile seams. |
 | `blit.ninepatch(source, bounds, left, top, right, bottom, linear = false)` | Stretches the center and edges around fixed borders measured in source pixels. Borders shrink proportionally when the destination is too small. |
+| `blit.patch(source, patch, bounds, tint = #ffffffff, origin = vec2(0, 0), rotation = 0, linear = false)` | Draws a `ninepatch` from an image or canvas. Origin is in destination pixels and rotation is in clockwise degrees. Eligible images use the sprite atlas. |
 | `blit.wave(source, bounds, amplitude, wavelength, phase = 0, linear = true)` | Offsets source pixels along each axis with a sine wave of the opposite destination axis. Amplitude uses source pixels, wavelength uses destination pixels and phase uses turns. |
 | `blit.distort(source, bounds, strength, linear = true)` | Applies radial distortion about the rectangle's center. The vector scales the strength along each axis. |
 | `blit.displace(source, map, bounds, strength, linear = true, map_linear = true)` | Uses the map's red and green channels to offset horizontal and vertical samples by up to the strength in source pixels. Map alpha scales the offset. |
@@ -389,6 +390,8 @@ Samples outside a deformation's source are transparent. The floor projection
 is transparent at and above its horizon. Texture mapping draws consume the
 source as it exists when the draw is recorded. Submitted draws keep their
 sources alive through GPU execution.
+
+Import `patch` for `patch.mode.NINE`, `HORIZONTAL`, and `VERTICAL`, and for `patch.fill.STRETCH`, `TILE`, and `NONE`. The global `ninepatch` constructor defaults to `NINE` with both fills set to `STRETCH`. Its `source` rectangle selects texture pixels. Its `borders` rectangle stores left, top, right, and bottom widths in that order. Three-patch modes ignore the perpendicular borders and stretch the two caps across that axis. `edges` configures the four edge strips of a nine-patch. `center` configures the middle in all modes. Tiling uses source-pixel dimensions along the tiled axes and crops the final partial tile. Omitted regions submit no geometry. If the destination is too small, borders shrink by one common factor. One draw can submit up to 65,536 tiles.
 
 ## Image effects
 
@@ -1593,7 +1596,7 @@ localization replaces the spans.
 
 | Function | Behavior |
 | --- | --- |
-| `ui.image(image, name = "")`, `ui.ninepatch(image, borders, name = "")` | Retain an image for display. Ninepatch borders use the same inset notation as padding and keep the corners at their original pixel size. |
+| `ui.image(image, name = "")`, `ui.ninepatch(image, borders, name = "")` | Retain an image for display. A `ninepatch` value in the `borders` argument selects the texture region and fill modes. Numeric, vector, and rectangle insets use the stretch-only path. |
 | `ui.button(text, name = "")`, `ui.texturebutton(image, name = "", hover, pressed, disabled, borders, focused)` | Create caption or image buttons. Omit the texture button image to use a theme skin. Missing states use the normal image. |
 | `ui.checkbox(text, checked = false, name = "")` | Creates a checkbox with a boolean value. |
 | `ui.slider(minimum, maximum, value = minimum, increment = 0, name = "")`, `ui.progressbar(minimum, maximum, value = minimum, increment = 0, name = "")` | Create controls with a numeric value. A positive increment snaps the value. |

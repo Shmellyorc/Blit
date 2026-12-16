@@ -75,6 +75,18 @@ assert(image.get_pixel(pixels, 87, 45) == #193542)
 assert(image.get_pixel(pixels, 103, 87) == #fffffe or image.get_pixel(pixels, 104, 87) == #fffffe)
 free(pixels)
 free(view)
+
+// Changing layers switches between sorted and insertion order without rebuilding the tree.
+ui.style(front, layer = -1)
+ui.draw(root, position = vec2(2, 2))
+pixels = canvas.to_image(surface)
+assert(image.get_pixel(pixels, 13, 33) == #5476de)
+free(pixels)
+ui.style(front, layer = 2)
+ui.draw(root, position = vec2(2, 2))
+pixels = canvas.to_image(surface)
+assert(image.get_pixel(pixels, 13, 33) == #e35b5b)
+free(pixels)
 free(root)
 
 theme := ui.theme_create()

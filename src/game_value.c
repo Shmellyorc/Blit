@@ -90,9 +90,15 @@ static const Member color_members[] = {
     {.name = "b", .type = TYPE_NUMBER}, {.name = "a", .type = TYPE_NUMBER},
 };
 
+static const Member patch_members[] = {
+    {.name = "source", .type = TYPE_RECT}, {.name = "borders", .type = TYPE_RECT},
+    {.name = "mode", .type = TYPE_PATCH_MODE}, {.name = "edges", .type = TYPE_PATCH_FILL},
+    {.name = "center", .type = TYPE_PATCH_FILL},
+};
+
 bool game_value_type(Type type)
 {
-    return type >= TYPE_VEC2 && type <= TYPE_COLOR;
+    return (type >= TYPE_VEC2 && type <= TYPE_COLOR) || type == TYPE_NINEPATCH;
 }
 
 Value value_vec2(double x, double y)
@@ -122,6 +128,7 @@ static const Member *game_members(Type type, size_t *count)
     switch (type) {
     case TYPE_VEC2: *count = sizeof vector_members / sizeof *vector_members; return vector_members;
     case TYPE_RECT: *count = sizeof rect_members / sizeof *rect_members; return rect_members;
+    case TYPE_NINEPATCH: *count = sizeof patch_members / sizeof *patch_members; return patch_members;
     case TYPE_COLOR: *count = sizeof color_members / sizeof *color_members; return color_members;
     default: *count = 0; return NULL;
     }
@@ -181,6 +188,15 @@ const char *game_member(Value receiver, Text name, Value *result)
         } else {
             *result = (Value){VALUE_VECTOR_METHOD, {.vector_method = {vector, (VectorMethod)(index - 2)}}};
         }
+    } else if (receiver.kind == VALUE_NINEPATCH) {
+        Ninepatch patch = ninepatch_geometry(receiver.as.ninepatch);
+        switch (index) {
+        case 0: *result = (Value){VALUE_RECT, {.rect = patch.source}}; break;
+        case 1: *result = (Value){VALUE_RECT, {.rect = patch.borders}}; break;
+        case 2: *result = (Value){VALUE_ENUM, {.enumeration = {TYPE_PATCH_MODE, patch.mode}}}; break;
+        case 3: *result = (Value){VALUE_ENUM, {.enumeration = {TYPE_PATCH_FILL, patch.edges}}}; break;
+        default: *result = (Value){VALUE_ENUM, {.enumeration = {TYPE_PATCH_FILL, patch.center}}}; break;
+        }
     } else if (receiver.kind == VALUE_RECT) {
         Rect rect = receiver.as.rect;
         switch (index) {
@@ -206,6 +222,21 @@ const char *game_member_set(Value receiver, Text name, Value input, Value *resul
     }
     *result = receiver;
     Value cast;
+    if (receiver.kind == VALUE_NINEPATCH) {
+        const char *failure = value_coerce(input, member->type, &cast);
+        if (failure) {
+            return failure;
+        }
+        Ninepatch patch = ninepatch_geometry(receiver.as.ninepatch);
+        switch (index) {
+        case 0: patch.source = cast.as.rect; break;
+        case 1: patch.borders = cast.as.rect; break;
+        case 2: patch.mode = (PatchMode)cast.as.enumeration.integer; break;
+        case 3: patch.edges = (PatchFill)cast.as.enumeration.integer; break;
+        default: patch.center = (PatchFill)cast.as.enumeration.integer; break;
+        }
+        return value_ninepatch(patch, result);
+    }
     if (receiver.kind == VALUE_COLOR) {
         const char *failure = value_coerce(input, TYPE_BYTE, &cast);
         if (failure) {

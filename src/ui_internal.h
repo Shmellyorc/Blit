@@ -10,8 +10,12 @@ typedef struct {
 
 typedef struct {
     Image *images[UI_SKIN_COUNT];
-    UiInsets borders;
+    union {
+        UiInsets borders;
+        NinepatchValue patch;
+    };
     bool defined;
+    bool has_patch;
 } UiSkin;
 
 struct UiNode {

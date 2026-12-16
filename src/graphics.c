@@ -722,7 +722,7 @@ static const char *reserve_batch(Graphics *graphics, size_t count, GpuTexture *t
 }
 
 static const char *draw_sprite(Graphics *graphics, GpuTexture *texture, int texture_width, int texture_height,
-                               Rect source, bool rotated, const SpriteDraw *options)
+                               Rect source, bool rotated, const SpriteDraw *options, Vec2 crop)
 {
     RenderSurface *surface = drawing_surface(graphics);
     double cosine = 1, sine = 0;
@@ -732,8 +732,6 @@ static const char *draw_sprite(Graphics *graphics, GpuTexture *texture, int text
         sine = sin(radians);
     }
     Vec2 dimensions = rotated ? (Vec2){source.height, source.width} : (Vec2){source.width, source.height};
-    Vec2 corners[] = {{0, 0}, {dimensions.x, 0}, dimensions, {0, dimensions.y}};
-    GpuVertex vertices[4];
     Vec2 start = {source.x / texture_width, source.y / texture_height};
     Vec2 end = {(source.x + source.width) / texture_width, (source.y + source.height) / texture_height};
     Vec2 right_top = {end.x, start.y};
@@ -742,6 +740,18 @@ static const char *draw_sprite(Graphics *graphics, GpuTexture *texture, int text
         rotated ? right_top : start, rotated ? end : right_top,
         rotated ? left_bottom : end, rotated ? start : left_bottom,
     };
+    // Shorten the quad and its UVs while keeping the full sampling bounds.
+    if (crop.x > 0 || crop.y > 0) {
+        double x = crop.x > 0 ? crop.x : 1;
+        double y = crop.y > 0 ? crop.y : 1;
+        uv[1] = (Vec2){uv[0].x + (uv[1].x - uv[0].x) * x, uv[0].y + (uv[1].y - uv[0].y) * x};
+        uv[3] = (Vec2){uv[0].x + (uv[3].x - uv[0].x) * y, uv[0].y + (uv[3].y - uv[0].y) * y};
+        uv[2] = (Vec2){uv[1].x + uv[3].x - uv[0].x, uv[1].y + uv[3].y - uv[0].y};
+        dimensions.x *= x;
+        dimensions.y *= y;
+    }
+    Vec2 corners[] = {{0, 0}, {dimensions.x, 0}, dimensions, {0, dimensions.y}};
+    GpuVertex vertices[4];
     GpuVertex base = gpu_vertex((Vec2){0, 0}, 0, 0, 1, 1, options->tint);
     if (options->distance_field) {
         double camera_zoom = graphics->transform.zoom == 0 ? 1 : graphics->transform.zoom;
@@ -794,7 +804,7 @@ static bool sprite_region(const SpriteDraw *options, int width, int height, Rect
            region.width <= width - region.x && region.height <= height - region.y;
 }
 
-const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDraw *options)
+static const char *blit_image_region(Graphics *graphics, Image *image, const SpriteDraw *options, Vec2 crop)
 {
     RenderSurface *surface = drawing_surface(graphics);
     if (!surface) {
@@ -828,7 +838,7 @@ const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDr
             region.x += left;
             region.y += top;
         }
-        return draw_sprite(graphics, placed.texture, placed.page_size, placed.page_size, region, placed.rotated, options);
+        return draw_sprite(graphics, placed.texture, placed.page_size, placed.page_size, region, placed.rotated, options, crop);
     }
     if (gpu->texture && gpu->dirty) {
         for (size_t slot = 0; slot < graphics->source_count; ++slot) {
@@ -846,10 +856,15 @@ const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDr
     }
     region.x += x;
     region.y += y;
-    return draw_sprite(graphics, gpu->texture, backing.width, backing.height, region, false, options);
+    return draw_sprite(graphics, gpu->texture, backing.width, backing.height, region, false, options, crop);
 }
 
-const char *graphics_blit_canvas(Graphics *graphics, Canvas *canvas, const SpriteDraw *options)
+const char *graphics_blit_image(Graphics *graphics, Image *image, const SpriteDraw *options)
+{
+    return blit_image_region(graphics, image, options, (Vec2){0});
+}
+
+static const char *blit_canvas_region(Graphics *graphics, Canvas *canvas, const SpriteDraw *options, Vec2 crop)
 {
     RenderSurface *destination = drawing_surface(graphics);
     if (!destination) {
@@ -881,7 +896,151 @@ const char *graphics_blit_canvas(Graphics *graphics, Canvas *canvas, const Sprit
     if (!config.has_filter) {
         config.linear = canvas->linear;
     }
-    return draw_sprite(graphics, source->texture, source->width, source->height, region, false, &config);
+    return draw_sprite(graphics, source->texture, source->width, source->height, region, false, &config, crop);
+}
+
+const char *graphics_blit_canvas(Graphics *graphics, Canvas *canvas, const SpriteDraw *options)
+{
+    return blit_canvas_region(graphics, canvas, options, (Vec2){0});
+}
+
+typedef struct {
+    Rect source;
+    Rect destination;
+    size_t columns;
+    size_t rows;
+    bool tile_x;
+    bool tile_y;
+} PatchSlice;
+
+static void patch_axis(double length, double first, double last, double scale, double edges[4])
+{
+    edges[0] = 0;
+    edges[1] = first * scale;
+    edges[2] = fmax(edges[1], length - last * scale);
+    edges[3] = length;
+}
+
+static Rect patch_cell(const double x[4], const double y[4], size_t column, size_t row)
+{
+    return (Rect){x[column], y[row], x[column + 1] - x[column], y[row + 1] - y[row]};
+}
+
+static const char *draw_patch_slice(Graphics *graphics, TextureSource source, const PatchDraw *options,
+                                    PatchSlice slice)
+{
+    double step_x = slice.tile_x ? slice.source.width : slice.destination.width;
+    double step_y = slice.tile_y ? slice.source.height : slice.destination.height;
+    for (size_t row = 0; row < slice.rows; ++row) {
+        double y = (double)row * step_y;
+        double height = fmin(step_y, slice.destination.height - y);
+        for (size_t column = 0; column < slice.columns; ++column) {
+            double x = (double)column * step_x;
+            double width = fmin(step_x, slice.destination.width - x);
+            if (width <= 0 || height <= 0) {
+                continue;
+            }
+            Vec2 scale = {slice.tile_x ? 1 : width / slice.source.width,
+                          slice.tile_y ? 1 : height / slice.source.height};
+            SpriteDraw sprite = {
+                .position = {options->bounds.x, options->bounds.y},
+                .origin = {(options->origin.x - slice.destination.x - x) / scale.x,
+                           (options->origin.y - slice.destination.y - y) / scale.y},
+                .scale = scale, .region = slice.source, .has_region = true,
+                .rotation = options->rotation, .tint = options->tint,
+                .linear = options->linear, .has_filter = true,
+            };
+            Vec2 crop = {width < step_x ? width / step_x : 0, height < step_y ? height / step_y : 0};
+            const char *failure = source.canvas ? blit_canvas_region(graphics, source.canvas, &sprite, crop) :
+                                                  blit_image_region(graphics, source.image, &sprite, crop);
+            if (failure) {
+                return failure;
+            }
+        }
+    }
+    return NULL;
+}
+
+const char *graphics_draw_ninepatch(Graphics *graphics, TextureSource source, Ninepatch patch, const PatchDraw *options)
+{
+    const Rect bounds = options->bounds, region = patch.source;
+    if (!(fabs(bounds.x) <= 1e9 && fabs(bounds.y) <= 1e9 &&
+          bounds.width > 0 && bounds.width <= 1e9 && bounds.height > 0 && bounds.height <= 1e9 &&
+          fabs(options->origin.x) <= 1e9 && fabs(options->origin.y) <= 1e9 && isfinite(options->rotation))) {
+        return "invalid ninepatch drawing bounds, origin, or rotation";
+    }
+    if ((unsigned)patch.mode >= PATCH_MODE_COUNT || (unsigned)patch.edges >= PATCH_FILL_COUNT ||
+        (unsigned)patch.center >= PATCH_FILL_COUNT) {
+        return "invalid ninepatch mode or fill";
+    }
+    if (!source.image && !source.canvas) {
+        return "ninepatch requires an image or canvas";
+    }
+    Vec2 size = graphics_source_size(source);
+    if (!(region.x >= 0 && region.y >= 0 && region.width > 0 && region.height > 0 &&
+          region.width <= size.x - region.x && region.height <= size.y - region.y)) {
+        return "ninepatch source region is outside the texture";
+    }
+    Rect b = patch.borders;
+    if (!(b.x >= 0 && b.y >= 0 && b.width >= 0 && b.height >= 0 &&
+          isfinite(b.x + b.width) && isfinite(b.y + b.height))) {
+        return "ninepatch borders must be finite and nonnegative";
+    }
+    if (patch.mode == PATCH_HORIZONTAL) b.y = b.height = 0;
+    if (patch.mode == PATCH_VERTICAL) b.x = b.width = 0;
+    double width = b.x + b.width, height = b.y + b.height;
+    if (width > region.width || height > region.height) {
+        return "ninepatch borders exceed source dimensions";
+    }
+    double scale = 1;
+    if (width > bounds.width) scale = bounds.width / width;
+    if (height > bounds.height) scale = fmin(scale, bounds.height / height);
+    double sx[4], sy[4], dx[4], dy[4];
+    patch_axis(region.width, b.x, b.width, 1, sx);
+    patch_axis(region.height, b.y, b.height, 1, sy);
+    patch_axis(bounds.width, b.x, b.width, scale, dx);
+    patch_axis(bounds.height, b.y, b.height, scale, dy);
+
+    enum { PATCH_TILE_LIMIT = 65536 };
+    PatchSlice slices[9];
+    size_t count = 0, quads = 0;
+    for (size_t row = 0; row < 3; ++row) {
+        for (size_t column = 0; column < 3; ++column) {
+            Rect input = patch_cell(sx, sy, column, row);
+            Rect output = patch_cell(dx, dy, column, row);
+            if (fmin(input.width, input.height) <= 0 || fmin(output.width, output.height) <= 0) continue;
+            bool mid_x = column == 1, mid_y = row == 1;
+            bool center = mid_x && mid_y;
+            PatchFill fill = center ? patch.center : (mid_x || mid_y) && patch.mode == PATCH_NINE ?
+                patch.edges : PATCH_STRETCH;
+            if (fill == PATCH_NONE) continue;
+            bool tile_x = fill == PATCH_TILE && mid_x && patch.mode != PATCH_VERTICAL;
+            bool tile_y = fill == PATCH_TILE && mid_y && patch.mode != PATCH_HORIZONTAL;
+            double columns = tile_x ? ceil(output.width / input.width) : 1;
+            double rows = tile_y ? ceil(output.height / input.height) : 1;
+            if (columns * rows > (double)(PATCH_TILE_LIMIT - quads)) {
+                return "ninepatch exceeds the drawing tile limit";
+            }
+            quads += (size_t)columns * (size_t)rows;
+            input.x += region.x;
+            input.y += region.y;
+            slices[count++] = (PatchSlice){input, output, (size_t)columns, (size_t)rows, tile_x, tile_y};
+        }
+    }
+    for (size_t i = 0; i < count; ++i) {
+        const char *failure = draw_patch_slice(graphics, source, options, slices[i]);
+        if (failure) return failure;
+    }
+    return NULL;
+}
+
+const char *graphics_draw_legacy_ninepatch(Graphics *graphics, TextureSource source, Rect borders, const PatchDraw *options)
+{
+    TextureDraw legacy = {.mode = TEXTURE_NINEPATCH, .bounds = options->bounds,
+        .tint = options->tint, .linear = options->linear,
+        .parameters = {{(float)borders.x, (float)borders.y, (float)borders.width, (float)borders.height}},
+    };
+    return graphics_draw_texture(graphics, source, (TextureSource){0}, &legacy);
 }
 
 typedef struct {

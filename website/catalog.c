@@ -19,8 +19,10 @@ static void signature(const char *module, const Native *fn, const char *kind)
 
 int main(void)
 {
-    for (NativeId id = NATIVE_PRINT; id <= NATIVE_COLOR; ++id)
+    for (size_t i = 0; native_builtin_at(i) != NATIVE_COUNT; ++i) {
+        NativeId id = native_builtin_at(i);
         signature("core", &natives[id], "function");
+    }
     signature("core", &native_dict_add, "function");
     signature("color", &natives[NATIVE_COLOR_FROM_HSV], "method");
     size_t count;

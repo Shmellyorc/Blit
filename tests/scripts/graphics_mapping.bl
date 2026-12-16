@@ -3,6 +3,8 @@ import camera
 import canvas
 import draw
 import image
+import patch
+import ui
 
 stripes := image.create(4, 1, #ff0000)
 image.set_pixel(stripes, 1, 0, #00ff00)
@@ -95,4 +97,39 @@ assert(image.get_pixel(raster, 21, 14) == #dfdfdf)
 assert(image.get_pixel(raster, 22, 16) == #ff9900)
 free(raster)
 free(target)
+
+sheet := image.create(6, 6, #ff00ff)
+for y in 1..5 then
+    for x in 1..5 then
+        image.set_pixel(sheet, x, y, #00aaff)
+    end
+end
+definition := ninepatch(rect(1, 1, 4, 4), rect(1, 1, 1, 1), edges = patch.fill.TILE, center = patch.fill.NONE)
+node := ui.ninepatch(sheet, definition)
+assert(ui.layout(node) == rect(0, 0, 4, 4))
+theme := ui.theme_create()
+ui.theme_skin(theme, ui.control.PANEL, normal = sheet, borders = definition)
+themed := ui.panel()
+ui.set_theme(themed, theme)
+free(theme)
+mapped := canvas.create(24, 8)
+draw.target(mapped)
+blit.patch(sheet, definition, rect(0, 0, 7, 7))
+free(sheet)
+ui.draw(node, position = vec2(8, 0), size = vec2(7, 7))
+ui.draw(themed, position = vec2(16, 0), size = vec2(7, 7))
+comparison := canvas.to_image(mapped)
+assert(image.get_pixel(comparison, 5, 0) == #00aaff)
+assert(image.get_pixel(comparison, 3, 3) == #00000000)
+for y in 7 then
+    for x in 7 then
+        pixel := image.get_pixel(comparison, x, y)
+        assert(pixel == image.get_pixel(comparison, x + 8, y))
+        assert(pixel == image.get_pixel(comparison, x + 16, y))
+    end
+end
+free(comparison)
+free(mapped)
+free(themed)
+free(node)
 print("graphics_mapping verified")

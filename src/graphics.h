@@ -90,6 +90,14 @@ typedef struct {
     bool has_region;
 } SpriteDraw;
 
+typedef struct {
+    Rect bounds;
+    Vec2 origin;
+    double rotation;
+    uint32_t tint;
+    bool linear;
+} PatchDraw;
+
 typedef enum { VIEWPORT_FILTER_NEAREST, VIEWPORT_FILTER_LINEAR, VIEWPORT_FILTER_COUNT } ViewportFilter;
 typedef struct {
     ViewportMode scale;
@@ -175,6 +183,8 @@ GpuBlend graphics_current_blend(Graphics *graphics);
 bool graphics_scissor(Graphics *graphics, Rect *bounds);
 const char *graphics_set_scissor(Graphics *graphics, const Rect *bounds);
 const char *graphics_draw_texture(Graphics *graphics, TextureSource source, TextureSource map, const TextureDraw *options);
+const char *graphics_draw_ninepatch(Graphics *graphics, TextureSource source, Ninepatch patch, const PatchDraw *options);
+const char *graphics_draw_legacy_ninepatch(Graphics *graphics, TextureSource source, Rect borders, const PatchDraw *options);
 Vec2 graphics_source_size(TextureSource source);
 const char *graphics_blur_texture(Graphics *graphics, TextureSource source, Rect bounds, int radius, Vec2 offset,
                                   bool shadow, uint32_t tint);

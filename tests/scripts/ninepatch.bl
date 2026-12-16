@@ -1,0 +1,38 @@
+import patch
+
+fn echo(item: ninepatch) -> ninepatch
+    return item
+end
+
+empty: ninepatch
+assert(empty == ninepatch(rect(0, 0, 1, 1), rect(0, 0, 0, 0)))
+
+source := rect(2, 4, 8, 6)
+borders := rect(1, 2, 3, 1)
+sample := ninepatch(source, borders, edges = patch.fill.TILE)
+assert(sample.source == source and sample.borders == borders)
+assert(sample.mode == patch.mode.NINE and sample.edges == patch.fill.TILE and sample.center == patch.fill.STRETCH)
+
+copy := echo(sample)
+copy.center = patch.fill.NONE
+copy.borders.x = 2
+assert(copy != sample and sample.borders.x == 1 and sample.center == patch.fill.STRETCH)
+patches: array[ninepatch] = [sample, copy]
+assert(patches[0] == sample and patches[1].center == patch.fill.NONE)
+free(patches)
+
+try
+    copy.source.width = 3
+    assert(false)
+catch message
+    assert(message == "ninepatch borders exceed source dimensions")
+end
+assert(copy.source == source)
+try
+    ninepatch(rect(0.5, 0, 8, 6), borders)
+    assert(false)
+catch message
+    assert(message == "ninepatch needs a nonempty source and unsigned whole-pixel coordinates and borders")
+end
+assert(ninepatch(source, rect(1, 30, 3, 30), mode = patch.mode.HORIZONTAL).mode == patch.mode.HORIZONTAL)
+print("native ninepatch values verified")

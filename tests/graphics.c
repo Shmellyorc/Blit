@@ -55,6 +55,100 @@ static bool pixel(const unsigned char *bytes, size_t x, size_t y, uint32_t color
     return match;
 }
 
+static bool patch_pixel(Image *image, int x, int y, uint32_t expected)
+{
+    uint32_t actual = 0;
+    if (image_get_pixel(image, x, y, &actual) || actual != expected) {
+        fprintf(stderr, "ninepatch pixel (%d, %d): expected %08x, got %08x\n", x, y, expected, actual);
+        return false;
+    }
+    return true;
+}
+
+static bool ninepatch_rendering(Graphics **graphics)
+{
+    Canvas *canvas = NULL;
+    Image *sheet = NULL, *raster = NULL;
+    bool passed = false;
+    char error[256];
+    CHECK(canvas_create(graphics, 24, 16, false, &canvas, error, sizeof error));
+    OK(graphics_set_target(*graphics, canvas));
+    OK(graphics_clear(*graphics, 0));
+    OK(image_create(6, 6, 0xff00ffff, &sheet));
+    const uint32_t colors[] = {0xff0000ff, 0x00ff00ff, 0x0000ffff, 0xffffffff};
+    for (int y = 1; y <= 4; ++y) {
+        for (int x = 1; x <= 4; ++x) {
+            OK(image_set_pixel(sheet, x, y, colors[x - 1]));
+        }
+    }
+    TextureSource source = {.image = sheet};
+    Ninepatch patch = {.source = {1, 1, 4, 4}, .borders = {1, 1, 1, 1},
+                       .edges = PATCH_TILE, .center = PATCH_TILE};
+    PatchDraw draw = {.bounds = {0, 0, 7, 7}, .tint = UINT32_MAX};
+    OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
+    draw.bounds.x = 8;
+    patch.edges = patch.center = PATCH_NONE;
+    OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
+    draw.bounds = (Rect){16, 0, 7, 5};
+    patch.mode = PATCH_HORIZONTAL;
+    patch.center = PATCH_TILE;
+    patch.borders.y = 20; // Unused by horizontal patches.
+    OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
+    draw.bounds = (Rect){4, 8, 7, 4};
+    draw.rotation = 90;
+    OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
+    draw = (PatchDraw){.bounds = {16, 8, 3, 5}, .tint = UINT32_MAX};
+    patch = (Ninepatch){.source = {1, 1, 4, 4}, .borders = {2, 1, 2, 1}};
+    OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
+    draw = (PatchDraw){.bounds = {20, 8, 4, 7}, .tint = UINT32_MAX, .linear = true};
+    patch.borders = (Rect){1, 1, 1, 1};
+    patch.center = PATCH_NONE;
+    OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
+    draw = (PatchDraw){.bounds = {9, 8, 4, 7}, .tint = 0xff00ffff};
+    patch.mode = PATCH_VERTICAL;
+    patch.center = PATCH_NONE;
+    OK(graphics_draw_ninepatch(*graphics, source, patch, &draw));
+    patch.mode = PATCH_NINE;
+    patch.center = PATCH_TILE;
+    draw.bounds = (Rect){0, 0, 1000, 1000};
+    CHECK(graphics_draw_ninepatch(*graphics, source, patch, &draw) != NULL);
+    patch.source.x = 6;
+    CHECK(graphics_draw_ninepatch(*graphics, source, patch, &draw) != NULL);
+    OK(canvas_to_image(canvas, &raster));
+    CHECK(patch_pixel(raster, 0, 0, 0xff0000ff));
+    CHECK(patch_pixel(raster, 2, 0, 0x0000ffff));
+    CHECK(patch_pixel(raster, 5, 0, 0x00ff00ff));
+    CHECK(patch_pixel(raster, 5, 5, 0x00ff00ff));
+    CHECK(patch_pixel(raster, 6, 6, 0xffffffff));
+    CHECK(patch_pixel(raster, 8, 0, 0xff0000ff));
+    CHECK(patch_pixel(raster, 9, 0, 0));
+    CHECK(patch_pixel(raster, 11, 3, 0));
+    CHECK(patch_pixel(raster, 17, 4, 0x00ff00ff));
+    CHECK(patch_pixel(raster, 18, 4, 0x0000ffff));
+    CHECK(patch_pixel(raster, 21, 4, 0x00ff00ff));
+    CHECK(patch_pixel(raster, 2, 8, 0xff0000ff));
+    CHECK(patch_pixel(raster, 2, 10, 0x0000ffff));
+    CHECK(patch_pixel(raster, 2, 14, 0xffffffff));
+    CHECK(patch_pixel(raster, 12, 8, 0xff00ffff));
+    CHECK(patch_pixel(raster, 12, 11, 0));
+    CHECK(patch_pixel(raster, 12, 14, 0xff00ffff));
+    CHECK(patch_pixel(raster, 15, 9, 0));
+    CHECK(patch_pixel(raster, 16, 9, 0xff0000ff));
+    CHECK(patch_pixel(raster, 18, 9, 0xffffffff));
+    CHECK(patch_pixel(raster, 19, 9, 0));
+    CHECK(patch_pixel(raster, 20, 11, 0xff0000ff));
+    CHECK(patch_pixel(raster, 21, 11, 0));
+    passed = true;
+done:
+    image_destroy(raster);
+    image_destroy(sheet);
+    if (canvas) {
+        passed = graphics_set_target(*graphics, NULL) == NULL && passed;
+        canvas_destroy(canvas);
+    }
+    return passed;
+}
+
 static int probe_device(void)
 {
     enum { DEVICE_UNAVAILABLE = 77 };
@@ -572,6 +666,7 @@ int main(int argc, char **argv)
     CHECK(graphics_open(&graphics, &config, error, sizeof error));
     OK(graphics_capture(graphics, first, sizeof first));
     CHECK(solid(first, sizeof first, 0, 0));
+    CHECK(ninepatch_rendering(&graphics));
     status = 0;
 
 done:

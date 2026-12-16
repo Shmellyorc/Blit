@@ -483,7 +483,8 @@ static bool resolve_binding(Compiler *c, const Node *node, Binding *binding, boo
     Symbol *symbol = module_symbol(c->fn->module, name);
     if (!symbol) {
         if (!writing) {
-            for (uint32_t id = 0; id < NATIVE_MATH_DIV; ++id) {
+            for (size_t i = 0; native_builtin_at(i) != NATIVE_COUNT; ++i) {
+                NativeId id = native_builtin_at(i);
                 if (text_equal(natives[id].name, name)) {
                     *binding = (Binding){.name = name, .type = TYPE_FN, .slot = NO_INDEX,
                                          .callable = id, .constant = true};
@@ -776,7 +777,7 @@ static bool member_reference(Compiler *c, const Node *node, Expr receiver, Type 
 static const char *native_member_error(Type base)
 {
     switch (base) {
-    case TYPE_VEC2: case TYPE_RECT: case TYPE_COLOR: return "unknown game value member";
+    case TYPE_VEC2: case TYPE_RECT: case TYPE_COLOR: case TYPE_NINEPATCH: return "unknown game value member";
     case TYPE_DATE: return "unknown date component";
     case TYPE_TIMER: return "unknown timer property";
     case TYPE_TILE_ROOM: return "unknown tile room property";

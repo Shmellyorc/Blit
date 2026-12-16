@@ -531,7 +531,8 @@ static void completion(LanguageServer *server, const Program *program, const Sou
             for (const Import *import = module ? module->imports : NULL; import; import = import->next) {
                 complete(&list, import->alias, 9, "module");
             }
-            for (uint32_t id = 0; id < NATIVE_MATH_DIV; ++id) {
+            for (size_t i = 0; native_builtin_at(i) != NATIVE_COUNT; ++i) {
+                NativeId id = native_builtin_at(i);
                 complete(&list, natives[id].name, 3, types_name(&program->types, natives[id].result));
             }
             for (TokenKind kind = TOK_CONST; kind <= TOK_CASE; ++kind) {
@@ -660,7 +661,8 @@ static Signature call_signature(const Program *program, const Source *source, co
                 callable = NO_INDEX;
             }
         } else {
-            for (uint32_t id = 0; callable == NO_INDEX && id < NATIVE_MATH_DIV; ++id) {
+            for (size_t i = 0; callable == NO_INDEX && native_builtin_at(i) != NATIVE_COUNT; ++i) {
+                NativeId id = native_builtin_at(i);
                 if (text_equal(natives[id].name, name)) {
                     callable = id;
                     native = true;

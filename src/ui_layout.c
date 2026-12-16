@@ -140,8 +140,8 @@ static const char *measure(UiNode *node, const Font *font, double size)
         for (size_t i = 0; i < UI_SKIN_COUNT; ++i) {
             if (skin->images[i]) {
                 ImageView image = image_view(skin->images[i]);
-                content.x = fmax(content.x, image.width);
-                content.y = fmax(content.y, image.height);
+                content.x = fmax(content.x, skin->has_patch ? skin->patch.source[2] : image.width);
+                content.y = fmax(content.y, skin->has_patch ? skin->patch.source[3] : image.height);
             }
         }
     }
@@ -228,13 +228,15 @@ static bool stretches(const UiNode *child, bool horizontal)
 
 static void arrange_flow(UiNode *node, Rect area, bool horizontal)
 {
-    size_t flexible = 0;
-    for (size_t i = 0; i < node->child_count; ++i) {
-        const UiNode *child = node->children[i];
-        flexible += child->style.visible && stretches(child, horizontal);
-    }
     double spare = horizontal ? area.width - node->content.x : area.height - node->content.y;
-    double extra = flexible ? fmax(0, spare) / (double)flexible : 0;
+    size_t flexible = 0;
+    if (spare > 0) {
+        for (size_t i = 0; i < node->child_count; ++i) {
+            const UiNode *child = node->children[i];
+            flexible += child->style.visible && stretches(child, horizontal);
+        }
+    }
+    double extra = flexible ? spare / (double)flexible : 0;
     for (size_t i = 0; i < node->child_count; ++i) {
         UiNode *child = node->children[i];
         if (!child->style.visible) {
@@ -242,7 +244,7 @@ static void arrange_flow(UiNode *node, Rect area, bool horizontal)
         }
         Vec2 outer = outer_size(child);
         Rect slot = area;
-        double share = stretches(child, horizontal) ? extra : 0;
+        double share = extra > 0 && stretches(child, horizontal) ? extra : 0;
         UiAlign x = child->style.horizontal, y = child->style.vertical;
         if (horizontal) {
             slot.width = outer.x + share;

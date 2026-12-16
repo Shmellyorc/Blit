@@ -4623,17 +4623,20 @@ static bool native_texture(Vm *vm, const Frame *frame, NativeId operation, const
         a[0] = (float)scale.x; a[1] = (float)scale.y; a[2] = (float)offset.x; a[3] = (float)offset.y;
         break;
     }
-    case NATIVE_BLIT_NINEPATCH:
-        options.mode = TEXTURE_NINEPATCH;
-        options.linear = args[6].bound && args[6].value.as.boolean;
+    case NATIVE_BLIT_NINEPATCH: {
+        double borders[4];
         for (size_t i = 0; i < 4; ++i) {
             int64_t border = args[i + 2].value.as.integer;
             if (border < 0 || border > 16384) {
                 return texture_failure(vm, frame, operation, "ninepatch borders must be within 0..16384");
             }
-            a[i] = (float)border;
+            borders[i] = (double)border;
         }
-        break;
+        PatchDraw draw = {.bounds = options.bounds, .tint = options.tint, .linear = args[6].bound && args[6].value.as.boolean};
+        const char *failure = graphics_draw_legacy_ninepatch(vm->graphics, source,
+            (Rect){borders[0], borders[1], borders[2], borders[3]}, &draw);
+        return texture_failure(vm, frame, operation, failure);
+    }
     case NATIVE_BLIT_WAVE: {
         Vec2 amplitude = args[2].value.as.vec2;
         double wavelength = args[3].value.as.decimal;
@@ -8613,6 +8616,15 @@ static bool read_ui_image(Vm *vm, const Frame *frame, const Slot *slot, const Im
     return true;
 }
 
+static bool read_skin_borders(const Slot *slot, UiSkinSpec *skin)
+{
+    if (slot->value.kind == VALUE_NINEPATCH) {
+        skin->patch = &slot->value.as.ninepatch;
+        return true;
+    }
+    return read_insets(slot->value, &skin->borders);
+}
+
 static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     UiKind kind = (UiKind)(operation - NATIVE_UI_PANEL);
@@ -8638,12 +8650,12 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
             if (!read_ui_image(vm, frame, args + 6, skin.images + UI_FOCUSED)) {
                 return false;
             }
-            if (args[5].bound && !read_insets(args[5].value, &skin.borders)) {
+            if (args[5].bound && !read_skin_borders(args + 5, &skin)) {
                 failure = "invalid texturebutton skin borders";
             }
         } else if (kind == UI_NINEPATCH) {
             name_slot = 2;
-            if (!read_insets(args[1].value, &skin.borders)) {
+            if (!read_skin_borders(args + 1, &skin)) {
                 failure = "invalid ninepatch borders";
             }
         }
@@ -8719,8 +8731,8 @@ static bool read_ui_skin(Vm *vm, const Frame *frame, NativeId operation, const S
             return false;
         }
     }
-    if (args[4].bound && !read_insets(args[4].value, &skin->borders)) {
-        return ui_failure(vm, frame, operation, "skin borders require a number, vec2 or rect");
+    if (args[4].bound && !read_skin_borders(args + 4, skin)) {
+        return ui_failure(vm, frame, operation, "skin borders require a number, vec2, rect or ninepatch");
     }
     return read_ui_image(vm, frame, args + 5, skin->images + UI_FOCUSED);
 }
@@ -11673,6 +11685,31 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         *result = value_color(args[0].value.as.byte, args[1].value.as.byte, args[2].value.as.byte,
                               args[3].bound ? args[3].value.as.byte : UINT8_MAX);
         return true;
+    case NATIVE_NINEPATCH: {
+        Ninepatch patch = {
+            .source = args[0].value.as.rect, .borders = args[1].value.as.rect,
+            .mode = args[2].bound ? (PatchMode)args[2].value.as.enumeration.integer : PATCH_NINE,
+            .edges = args[3].bound ? (PatchFill)args[3].value.as.enumeration.integer : PATCH_STRETCH,
+            .center = args[4].bound ? (PatchFill)args[4].value.as.enumeration.integer : PATCH_STRETCH,
+        };
+        const char *failure = value_ninepatch(patch, result);
+        return !failure || runtime_error(vm, frame, failure);
+    }
+    case NATIVE_BLIT_PATCH: {
+        TextureSource source = {0};
+        if (!apply_draw_camera(vm, frame) || !texture_source(vm, frame, args[0].value, &source)) {
+            return false;
+        }
+        PatchDraw draw = {
+            .bounds = args[2].value.as.rect,
+            .tint = args[3].bound ? args[3].value.as.color : UINT32_MAX,
+            .origin = args[4].bound ? args[4].value.as.vec2 : (Vec2){0},
+            .rotation = args[5].bound ? args[5].value.as.decimal : 0,
+            .linear = args[6].bound && args[6].value.as.boolean,
+        };
+        Ninepatch patch = ninepatch_geometry(args[1].value.as.ninepatch);
+        return texture_failure(vm, frame, id, graphics_draw_ninepatch(vm->graphics, source, patch, &draw));
+    }
     case NATIVE_VEC2: case NATIVE_RECT: {
         double coordinates[4];
         size_t count = id == NATIVE_VEC2 ? 2 : 4;
