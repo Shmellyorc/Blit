@@ -247,3 +247,5 @@ ui.item_expanded Read whether a tree branch is open.
 ui.set_item_expanded Open or close a tree branch by stable item ID.
 ui.tree_drop_target Find the item ID and before, after or inside position at a point on a laid-out tree.
 ui.move_tree_item Move an item and its subtree before, after or inside another tree item.
+ui.set_item_template Build viewport-sized custom row hierarchies with a synchronous factory and optional item-ID binder. Pass nil as the factory to restore caption-only rows.
+ui.invalidate_item Rebind a custom row on its next visible layout after application data changes.

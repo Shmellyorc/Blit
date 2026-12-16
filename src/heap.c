@@ -583,6 +583,38 @@ static uint64_t new_claim(Heap *heap)
     return heap->last_claim == UINT64_MAX ? 0 : ++heap->last_claim;
 }
 
+void heap_begin_root_journal(Heap *heap, HeapRootJournal *journal, uint64_t after_frame, uint64_t after_scope)
+{
+    *journal = (HeapRootJournal){.previous = heap->root_journals, .after_frame = after_frame, .after_scope = after_scope};
+    heap->root_journals = journal;
+}
+
+void heap_end_root_journal(Heap *heap, HeapRootJournal *journal)
+{
+    heap->root_journals = journal->previous;
+    free(journal->overflow);
+}
+
+static void note_root_location(Heap *heap, ManagedObject *object)
+{
+    for (HeapRootJournal *journal = heap->root_journals; journal; journal = journal->previous) {
+        if (journal->incomplete ||
+            (object->root.frame <= journal->after_frame && object->root.scope <= journal->after_scope)) continue;
+        ObjectHandle handle = handle_of(heap, object);
+        if (journal->count < sizeof journal->local / sizeof *journal->local) {
+            journal->local[journal->count++] = handle;
+            continue;
+        }
+        bool crossing = !journal->overflow;
+        if (!reserve(&journal->overflow, &journal->capacity, journal->count + 1, sizeof handle)) {
+            journal->incomplete = true;
+            continue;
+        }
+        if (crossing) memcpy(journal->overflow, journal->local, sizeof journal->local);
+        journal->overflow[journal->count++] = handle;
+    }
+}
+
 static HeapStatus create_object(Heap *heap, ManagedObject object, uint64_t frame,
                                 AllocationSite site, Value *result)
 {
@@ -608,6 +640,7 @@ static HeapStatus create_object(Heap *heap, ManagedObject object, uint64_t frame
     object.generation = generation;
     object.live = true;
     heap->objects[index] = object;
+    note_root_location(heap, &heap->objects[index]);
     ++heap->live;
     if (heap->metrics) {
         ++heap->metrics->allocations;
@@ -1442,6 +1475,7 @@ HeapStatus heap_bind(Heap *heap, RootLocation location, Value prior, Value incom
         ManagedObject *object = &heap->objects[incoming.as.object.handle.index];
         if (has_claim(object, incoming) && object->root.slot == UNBOUND_ROOT) {
             object->root = location;
+            note_root_location(heap, object);
         } else {
             incoming = heap_borrow(incoming);
         }
@@ -1459,6 +1493,7 @@ HeapStatus heap_return(Heap *heap, uint64_t from, uint64_t caller, Value value, 
         ManagedObject *object = &heap->objects[value.as.object.handle.index];
         if (has_claim(object, value) && object->root.frame == from) {
             object->root = (RootLocation){.frame = caller, .slot = UNBOUND_ROOT};
+            note_root_location(heap, object);
         } else {
             value = heap_borrow(value);
         }
@@ -1473,6 +1508,7 @@ void heap_root_scope(Heap *heap, Value value, uint64_t scope)
         ManagedObject *object = &heap->objects[value.as.object.handle.index];
         if (has_claim(object, value) && object->root.slot == UNBOUND_ROOT) {
             object->root.scope = scope;
+            note_root_location(heap, object);
         }
     }
 }
@@ -1509,15 +1545,34 @@ void heap_release_temporary_collection(Heap *heap, uint64_t frame, Value value)
     }
 }
 
+static bool should_unwind_root(const ManagedObject *object, uint64_t owner, bool scope)
+{
+    return object->live && !object->owner.generation && !object->active_iterators &&
+           (scope ? object->root.scope : object->root.frame) == owner;
+}
+
+static int compare_root_handles(const void *left, const void *right)
+{
+    uint32_t a = ((const ObjectHandle *)left)->index, b = ((const ObjectHandle *)right)->index;
+    return (a > b) - (a < b);
+}
+
 static void unwind_roots(Heap *heap, uint64_t owner, bool scope)
 {
-    for (size_t i = 0; i < heap->count; ++i) {
-        ManagedObject *object = &heap->objects[i];
-        uint64_t location = scope ? object->root.scope : object->root.frame;
-        if (object->live && !object->owner.generation && !object->active_iterators &&
-            location == owner) {
-            destroy_tree(heap, (uint32_t)i);
+    for (HeapRootJournal *journal = heap->root_journals; journal; journal = journal->previous) {
+        if (journal->incomplete || owner <= (scope ? journal->after_scope : journal->after_frame)) continue;
+        ObjectHandle *handles = journal->overflow ? journal->overflow : journal->local;
+        if (journal->count > 1) qsort(handles, journal->count, sizeof *handles, compare_root_handles);
+        for (size_t i = 0; i < journal->count; ++i) {
+            ObjectHandle handle = handles[i];
+            ManagedObject *object = &heap->objects[handle.index];
+            if (object->generation == handle.generation && should_unwind_root(object, owner, scope))
+                destroy_tree(heap, handle.index);
         }
+        return;
+    }
+    for (size_t i = 0; i < heap->count; ++i) {
+        if (should_unwind_root(&heap->objects[i], owner, scope)) destroy_tree(heap, (uint32_t)i);
     }
 }
 
@@ -2338,6 +2393,7 @@ static HeapStatus remove_entry(Heap *heap, ManagedObject *object, size_t index,
             }
             child->owner = (ObjectHandle){0};
             child->root = (RootLocation){.frame = frame, .slot = UNBOUND_ROOT};
+            note_root_location(heap, child);
             child->claim = claim;
             entry.value.as.object.claim = claim;
         }
@@ -2408,7 +2464,7 @@ static void attach_ui(Heap *heap, ManagedObject *parent, ManagedObject *child)
 static size_t ui_child_slot(const ManagedObject *parent, ObjectHandle child)
 {
     const Entry *entries = parent->array.data;
-    for (size_t i = 0; i < parent->array.count; ++i) {
+    for (size_t i = parent->array.count; i-- > 0;) {
         if (entries[i].owned && entries[i].value.kind == VALUE_UI_NODE &&
             object_handle_equal(entries[i].value.as.object.handle, child)) {
             return i;
@@ -2462,8 +2518,55 @@ HeapStatus heap_ui_adopt_children(Heap *heap, Value parent_value, Value children
     return HEAP_OK;
 }
 
+HeapStatus heap_guard_ui(Heap *heap, Value tree, HeapMutationGuard *guard)
+{
+    ManagedObject *object;
+    HeapStatus status = resolve_ui(heap, tree, &object);
+    if (status != HEAP_OK) return status;
+    *guard = (HeapMutationGuard){tree.as.object.handle, heap->mutation_guards};
+    heap->mutation_guards = guard;
+    adjust_iterator_counts(heap, guard->object, 1, true);
+    return HEAP_OK;
+}
+
+HeapStatus heap_ui_adopt_row(Heap *heap, Value parent_value, Value child_value, uint64_t factory_frame)
+{
+    ManagedObject *parent, *child;
+    HeapStatus status = resolve_ui(heap, parent_value, &parent);
+    if (status == HEAP_OK) status = resolve_ui(heap, child_value, &child);
+    if (status != HEAP_OK) return status;
+    if (!has_claim(child, child_value) || child->root.frame != factory_frame || ui_parent(child->ui)) return HEAP_BORROWED;
+    if (!ui_accepts_item_content(parent->ui, child->ui) || owned_by(heap, parent_value.as.object.handle, child_value.as.object.handle))
+        return HEAP_UI_TREE;
+    if (child->active_iterators) return HEAP_ITERATING;
+    if (!reserve_ui_children(parent, 1)) return HEAP_NO_MEMORY;
+    attach_ui(heap, parent, child);
+    return HEAP_OK;
+}
+
+HeapStatus heap_ui_discard_row(Heap *heap, Value parent_value, uint64_t frame)
+{
+    ManagedObject *parent;
+    HeapStatus status = resolve_ui(heap, parent_value, &parent);
+    if (status != HEAP_OK) return status;
+    size_t count = ui_child_count(parent->ui);
+    if (!ui_has_items(parent->ui) || !count) return HEAP_UI_TREE;
+    UiNode *child = ui_child(parent->ui, count - 1);
+    ObjectHandle handle = ui_handle(child);
+    size_t slot = ui_child_slot(parent, handle);
+    if (slot == SIZE_MAX) return HEAP_UI_TREE;
+    if (heap->objects[handle.index].active_iterators) return HEAP_ITERATING;
+    Value value;
+    status = remove_entry(heap, parent, slot, frame, &value);
+    if (status != HEAP_OK) return status;
+    ui_detach(child);
+    return heap_free(heap, value);
+}
+
 HeapStatus heap_ui_add(Heap *heap, Value parent_value, Value child_value, bool reparent)
 {
+    if (heap_mutation_blocked(heap, parent_value) || heap_mutation_blocked(heap, child_value))
+        return HEAP_MUTATION_GUARDED;
     ManagedObject *parent, *child;
     HeapStatus status = resolve_ui(heap, parent_value, &parent);
     if (status != HEAP_OK) {
@@ -2474,6 +2577,7 @@ HeapStatus heap_ui_add(Heap *heap, Value parent_value, Value child_value, bool r
         return status;
     }
     const UiNode *old_node = ui_parent(child->ui);
+    if (ui_item_content(child->ui)) return HEAP_UI_TREE;
     if (old_node == parent->ui) {
         return HEAP_OK;
     }
@@ -2506,6 +2610,8 @@ HeapStatus heap_ui_add(Heap *heap, Value parent_value, Value child_value, bool r
 
 HeapStatus heap_ui_detach(Heap *heap, Value parent_value, Value child_value, uint64_t frame, Value *result)
 {
+    if (heap_mutation_blocked(heap, parent_value) || heap_mutation_blocked(heap, child_value))
+        return HEAP_MUTATION_GUARDED;
     ManagedObject *parent, *child;
     HeapStatus status = resolve_ui(heap, parent_value, &parent);
     if (status != HEAP_OK) {
@@ -2516,7 +2622,7 @@ HeapStatus heap_ui_detach(Heap *heap, Value parent_value, Value child_value, uin
         return status;
     }
     size_t slot = ui_child_slot(parent, child_value.as.object.handle);
-    if (slot == SIZE_MAX || ui_parent(child->ui) != parent->ui) {
+    if (slot == SIZE_MAX || ui_parent(child->ui) != parent->ui || ui_item_content(child->ui)) {
         return HEAP_UI_TREE;
     }
     status = remove_entry(heap, parent, slot, frame, result);

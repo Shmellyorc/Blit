@@ -320,7 +320,9 @@ static const char *draw_tree_expander(const UiDraw *draw, const UiNode *node, Re
     return draw_triangle(draw->graphics, a, b, c, true, 1, fallback);
 }
 
-static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiTheme *theme,
+static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides, uint32_t tint, Rect clip, bool enabled);
+
+static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiTheme *theme, UiTheme overrides,
                                    Rect clip, uint32_t tint, bool enabled)
 {
     Rect visible = ui_intersection(ui_content_bounds(node), clip);
@@ -334,7 +336,9 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
     Rect prior;
     bool has_clip = graphics_scissor(draw->graphics, &prior);
     const char *failure = graphics_set_scissor(draw->graphics, &visible);
-    for (size_t position = first; position < end && !failure; ++position) {
+    bool custom = ui_item_factory(node).kind != VALUE_NIL;
+    size_t position = custom ? ui_next_item_row(node, SIZE_MAX) : first;
+    for (; position < end && !failure; position = custom ? ui_next_item_row(node, position) : position + 1) {
         size_t i = ui_collection_index(collection, position);
         Rect row = ui_collection_rect(node, position);
         Rect item_clip = ui_intersection(row, visible);
@@ -358,6 +362,17 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
             if (link->child != SIZE_MAX && drawable(marker))
                 failure = draw_tree_expander(draw, node, marker, state, link->expanded, tint,
                                              color_multiply(tint, theme->colors[UI_TEXT_COLOR]));
+        }
+        UiNode *content = ui_item_row_node(node, position);
+        if (!failure && content) {
+            Rect row_clip = ui_intersection(ui_collection_item_area(node, position), item_clip);
+            if (drawable(row_clip)) {
+                failure = graphics_set_scissor(draw->graphics, &row_clip);
+                if (!failure) failure = draw_node(draw, content, overrides, tint, row_clip, enabled && !item->disabled);
+                const char *restored = graphics_set_scissor(draw->graphics, &visible);
+                if (!failure) failure = restored;
+            }
+            continue;
         }
         const TextLayout *label = NULL;
         if (!failure) failure = ui_collection_label(node, position, &label);
@@ -590,12 +605,12 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
                 failure = graphics_set_scissor(draw->graphics, &content_clip);
             }
         } else if (ui_has_items(node)) {
-            failure = draw_collection(draw, node, &theme, content_clip, tint, enabled);
+            failure = draw_collection(draw, node, &theme, overrides, content_clip, tint, enabled);
         } else {
             failure = draw_control(draw, node, &theme, tint, (UiPartState)state, image && !background);
         }
     }
-    if (!failure && drawable(content_clip)) {
+    if (!failure && drawable(content_clip) && !ui_has_items(node)) {
         if (node->kind == UI_TABPANEL) {
             UiNode *active = ui_pages(node)->active;
             if (active) failure = draw_node(draw, active, overrides, tint, content_clip, enabled);

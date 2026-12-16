@@ -22,7 +22,7 @@ bool ui_focusable(const UiNode *node)
         return false;
     }
     for (const UiNode *item = node; item; item = item->parent) {
-        if (!ui_participates(item) || !item->style.enabled) {
+        if (!ui_participates(item) || !item->style.enabled || ui_has_items(item->parent)) {
             return false;
         }
     }
@@ -216,7 +216,7 @@ static const char *notice(UiNode *node, UiEvent kind, Value value, UiNotices *no
         return NULL;
     }
     ObjectHandle signal = ui_signal(node, kind);
-    if (!signal.generation) {
+    if (!signal.generation || ui_item_content(node)) {
         return NULL;
     }
     if (notices->count >= sizeof notices->local / sizeof *notices->local) {
@@ -603,6 +603,7 @@ static void scan_focus(UiNode *node, FocusSearch *search)
         }
         search->last = node;
     }
+    if (ui_has_items(node)) return;
     if (node->kind == UI_TABPANEL) {
         UiNode *active = ui_pages(node)->active;
         if (active) scan_focus(active, search);
@@ -646,7 +647,7 @@ static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiNode **result
         return NULL;
     }
     const char *failure = NULL;
-    if (node->child_count && ui_contains_point(content, point)) {
+    if (node->child_count && !ui_has_items(node) && ui_contains_point(content, point)) {
         if (!ui_paint_order(node)) return "out of memory ordering UI hit targets";
         for (size_t i = node->child_count; i > 0 && !*result && !failure; --i) {
             failure = hit_node(node->paint[i - 1].node, content, point, result);

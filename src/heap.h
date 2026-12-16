@@ -111,6 +111,17 @@ typedef struct HeapMutationGuard {
     struct HeapMutationGuard *previous;
 } HeapMutationGuard;
 
+typedef struct HeapRootJournal {
+    struct HeapRootJournal *previous;
+    uint64_t after_frame;
+    uint64_t after_scope;
+    size_t count;
+    size_t capacity;
+    ObjectHandle *overflow;
+    ObjectHandle local[16];
+    bool incomplete;
+} HeapRootJournal;
+
 typedef struct {
     Types types;
     ManagedObject *objects;
@@ -124,6 +135,7 @@ typedef struct {
     size_t iterator_capacity;
     uint32_t iterator_free;
     HeapMutationGuard *mutation_guards;
+    HeapRootJournal *root_journals;
     AllocationHistory *history;
     Camera *cameras;
     size_t history_count;
@@ -228,6 +240,9 @@ HeapStatus heap_ui_signal(Heap *heap, Value node, UiEvent event, const SignalInf
                           uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_ui_adopt_children(Heap *heap, Value parent, Value children);
 HeapStatus heap_ui_add(Heap *heap, Value parent, Value child, bool reparent);
+HeapStatus heap_ui_adopt_row(Heap *heap, Value view, Value row, uint64_t factory_frame);
+HeapStatus heap_ui_discard_row(Heap *heap, Value view, uint64_t frame);
+HeapStatus heap_guard_ui(Heap *heap, Value tree, HeapMutationGuard *guard);
 HeapStatus heap_ui_detach(Heap *heap, Value parent, Value child, uint64_t frame, Value *result);
 HeapStatus heap_make_network_host(Heap *heap, NetworkHost *host, uint64_t frame, AllocationSite site, Value *result);
 NetworkHost *heap_network_host(const Heap *heap, ObjectHandle handle);
@@ -247,6 +262,8 @@ HeapStatus heap_clear(Heap *heap, Value collection);
 HeapStatus heap_find(Heap *heap, Value collection, Value target, Value *key);
 HeapStatus heap_copy(Heap *heap, Value collection, bool deep, uint64_t frame,
                      AllocationSite site, Value *result);
+void heap_begin_root_journal(Heap *heap, HeapRootJournal *journal, uint64_t after_frame, uint64_t after_scope);
+void heap_end_root_journal(Heap *heap, HeapRootJournal *journal);
 void heap_unwind(Heap *heap, uint64_t frame);
 bool heap_root_iterating(const Heap *heap, uint64_t frame);
 void heap_unwind_globals(Heap *heap, uint32_t first, uint32_t count);

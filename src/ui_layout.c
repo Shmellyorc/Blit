@@ -228,7 +228,8 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
                         content_offer(node, false, offered.y, padding.top + padding.bottom)};
         if (pages && limits.y >= 0) limits.y = fmax(0, limits.y - pages->height);
     }
-    for (size_t i = 0; i < node->child_count; ++i) {
+    size_t layout_children = ui_has_items(node) ? 0 : node->child_count;
+    for (size_t i = 0; i < layout_children; ++i) {
         UiNode *child = node->children[i];
         if (!ui_participates(child)) {
             continue;
@@ -834,6 +835,41 @@ static void arrange(UiNode *node, Rect box)
         }
         arrange_overlay(node, ui_has_header(node->kind) ? ui_page_body(node) : area);
     }
+}
+
+Rect ui_child_viewport(const UiNode *node, Rect clip)
+{
+    if (!ui_participates(node)) return (Rect){0};
+    if (node->style.clip || ui_has_items(node))
+        return ui_intersection(clip, ui_has_header(node->kind) ? ui_page_body(node) : ui_content_bounds(node));
+    return clip;
+}
+
+const char *ui_layout_item_rows(UiNode *view)
+{
+    UiItemTemplate *template = view->node_overrides->item_template;
+    if (!template) return NULL;
+    const UiCollection *collection = view->node_overrides->collection;
+    for (size_t i = 0; i < view->child_count; ++i) view->children[i]->suppressed = true;
+    for (size_t i = ui_next_item_row(view, SIZE_MAX); i != SIZE_MAX; i = ui_next_item_row(view, i)) {
+        UiNode *row = ui_item_row_node(view, i);
+        row->suppressed = false;
+        if (template->caption.length) {
+            UiNode *caption = ui_find(row, template->caption);
+            if (!caption || caption->kind != UI_LABEL) return "row factory must contain the named caption label";
+            size_t index = ui_collection_index(collection, i);
+            Text text = collection->items[index].text;
+            if (!text_equal(ui_text(caption), text)) {
+                const char *failure = ui_set_text(caption, text);
+                if (failure) return failure;
+            }
+        }
+        Rect cell = ui_collection_item_area(view, i);
+        const char *failure = measure(row, collection->font, collection->typography.size, (Vec2){cell.width, cell.height});
+        if (failure) return failure;
+        arrange(row, cell);
+    }
+    return NULL;
 }
 
 const char *ui_layout(UiNode *root, const Font *font, Vec2 position, Vec2 size)

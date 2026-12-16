@@ -322,6 +322,13 @@ void ui_destroy(UiNode *node)
     }
     clear_choice_labels(node);
     if (node->node_overrides) ui_free_collection(node->node_overrides->collection);
+    if (node->node_overrides && node->node_overrides->item_template) {
+        UiItemTemplate *item_template = node->node_overrides->item_template;
+        value_release(item_template->factory);
+        value_release(item_template->binder);
+        free((char *)item_template->caption.data);
+        free(item_template);
+    }
     ui_destroy_node_overrides(node->node_overrides);
     for (size_t i = 0; i < node->choice_count; ++i) {
         free((char *)node->choices[i].data);
@@ -366,6 +373,13 @@ UiNode *ui_child(const UiNode *node, size_t index)
 size_t ui_child_count(const UiNode *node)
 {
     return node->child_count;
+}
+
+bool ui_item_content(const UiNode *node)
+{
+    for (; node && node->parent; node = node->parent)
+        if (ui_has_items(node->parent)) return true;
+    return false;
 }
 
 bool ui_is_container(const UiNode *node)
@@ -461,11 +475,8 @@ static unsigned subtree_height(const UiNode *node)
     return height + 1;
 }
 
-bool ui_accepts_child(const UiNode *parent, const UiNode *child)
+static bool fits_child(const UiNode *parent, const UiNode *child)
 {
-    if (!ui_is_container(parent) || parent->child_count >= ui_child_limit(parent)) {
-        return false;
-    }
     unsigned depth = 0;
     for (const UiNode *ancestor = parent; ancestor; ancestor = ancestor->parent) {
         if (ancestor == child) {
@@ -476,9 +487,20 @@ bool ui_accepts_child(const UiNode *parent, const UiNode *child)
     return depth + subtree_height(child) <= UI_DEPTH_LIMIT;
 }
 
+bool ui_accepts_child(const UiNode *parent, const UiNode *child)
+{
+    return ui_is_container(parent) && parent->child_count < ui_child_limit(parent) && fits_child(parent, child);
+}
+
+bool ui_accepts_item_content(const UiNode *view, const UiNode *child)
+{
+    return ui_has_items(view) && ui_item_factory(view).kind != VALUE_NIL &&
+           view->child_count < ui_child_limit(view) && fits_child(view, child);
+}
+
 size_t ui_child_limit(const UiNode *node)
 {
-    return ui_is_split(node) ? 2 : UI_CHILD_LIMIT;
+    return ui_has_items(node) ? UI_ITEM_LIMIT : ui_is_split(node) ? 2 : UI_CHILD_LIMIT;
 }
 
 bool ui_reserve_children(UiNode *parent, size_t count)
@@ -519,6 +541,22 @@ static void responsive_child(UiNode *node, bool added)
     }
 }
 
+bool ui_has_item_templates(const UiNode *node)
+{
+    return node->has_item_templates;
+}
+
+void ui_refresh_item_templates(UiNode *node)
+{
+    for (; node; node = node->parent) {
+        bool present = node->node_overrides && node->node_overrides->item_template;
+        for (size_t i = 0; i < node->child_count && !present; ++i)
+            present = node->children[i]->has_item_templates;
+        if (present == node->has_item_templates) break;
+        node->has_item_templates = present;
+    }
+}
+
 void ui_detach(UiNode *child)
 {
     UiNode *parent = child->parent;
@@ -526,15 +564,16 @@ void ui_detach(UiNode *child)
         return;
     }
     bool affects_layout = ui_participates(child) || (parent->kind == UI_TABPANEL && child->style.visible);
-    size_t index = 0;
+    size_t index = parent->child_count - 1;
     while (parent->children[index] != child) {
-        ++index;
+        --index;
     }
     --parent->child_count;
     memmove(parent->children + index, parent->children + index + 1, (parent->child_count - index) * sizeof *parent->children);
     child->parent = NULL;
     child->suppressed = false;
-    if (child->responsive_layout) responsive_child(parent, false);
+    if (child->has_item_templates) ui_refresh_item_templates(parent);
+    if (child->responsive_layout && !ui_has_items(parent)) responsive_child(parent, false);
     parent->paint_dirty = true;
     if (parent->kind == UI_TABPANEL) {
         UiPageLayout *pages = ui_pages(parent);
@@ -560,10 +599,11 @@ void ui_attach(UiNode *parent, UiNode *child)
         ui_detach(child);
         child->parent = parent;
         parent->children[parent->child_count++] = child;
+        if (child->has_item_templates && !parent->has_item_templates) ui_refresh_item_templates(parent);
         if (child->node_overrides && child->node_overrides->toggle_group.length && ui_checked(child)) {
             ui_set_checked(child, true);
         }
-        if (child->responsive_layout) responsive_child(parent, true);
+        if (child->responsive_layout && !ui_has_items(parent)) responsive_child(parent, true);
         parent->paint_dirty = true;
         if (parent->kind == UI_TABPANEL) {
             UiPageLayout *pages = ui_pages(parent);
@@ -587,6 +627,7 @@ UiNode *ui_find(UiNode *node, Text name)
     if (name.length && text_equal(node->name, name)) {
         return node;
     }
+    if (ui_has_items(node)) return NULL;
     for (size_t i = 0; i < node->child_count; ++i) {
         UiNode *match = ui_find(node->children[i], name);
         if (match) {

@@ -341,6 +341,8 @@ struct Vm {
     TweenSystem tweens;
     ParticleSystem particles;
     UiInteraction ui;
+    bool ui_row_building;
+    ObjectHandle ui_binding_row;
     SoundCache sounds;
     Audio *audio;
     Frame test_origin;
@@ -9132,6 +9134,93 @@ static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawin
     return ui_layout(node, font, pos, size);
 }
 
+static bool call_ui_row(Vm *vm, const Frame *frame, Value owner, Value view, Value callable,
+                        UiNode *binding_row, int64_t id, NativeId operation)
+{
+    HeapMutationGuard guard;
+    Span span = active_span(frame);
+    if (!check_heap(vm, frame, span, heap_guard_ui(&vm->heap, owner, &guard))) return false;
+    HeapRootJournal journal;
+    heap_begin_root_journal(&vm->heap, &journal, vm->last_frame, vm->last_scope);
+    Fiber row = {0};
+    Fiber *origin = vm->fiber;
+    record_fiber_origin(&row, origin);
+    vm->fiber = &row;
+    vm->ui_row_building = true;
+    vm->ui_binding_row = binding_row ? ui_handle(binding_row) : (ObjectHandle){0};
+    ++vm->collection_callback_depth;
+    Value args[] = {heap_ui_ref(binding_row), value_integer(id)};
+    CallArgument positions[] = {{.span = span}, {.span = span}};
+    CallSite call = {.arguments = positions, .count = binding_row ? 2 : 0};
+    bool ok = invoke(vm, *frame, callable, call, NO_INDEX, args, false) && execute_guarded(vm, 0, 0, false);
+    if (ok && !vm->exit_requested && binding_row && row.result.kind != VALUE_VOID) {
+        ok = ui_failure(vm, frame, operation, "row binder must return void");
+    } else if (ok && !vm->exit_requested && !binding_row) {
+        if (row.result.kind != VALUE_UI_NODE) {
+            ok = ui_failure(vm, frame, operation, "row factory must return a new owned UI node");
+        } else {
+            ok = check_heap(vm, frame, span, heap_ui_adopt_row(&vm->heap, view, row.result, row.result_frame));
+        }
+    }
+    if (row.result_frame) heap_unwind(&vm->heap, row.result_frame);
+    Failure failure = dispose_fiber(vm, &row);
+    heap_end_root_journal(&vm->heap, &journal);
+    --vm->collection_callback_depth;
+    vm->ui_row_building = false;
+    vm->ui_binding_row = (ObjectHandle){0};
+    vm->fiber = origin;
+    heap_unguard_collection(&vm->heap, &guard);
+    restore_failure(vm, failure);
+    return ok && !failure.diag.code && !vm->exit_requested;
+}
+
+static bool sync_ui_item_rows(Vm *vm, const Frame *frame, Value owner, UiNode *node, Rect clip, NativeId operation)
+{
+    if (!ui_has_item_templates(node)) return true;
+    clip = ui_child_viewport(node, clip);
+    Value factory = ui_item_factory(node);
+    bool collection = ui_has_items(node);
+    if (factory.kind != VALUE_NIL) {
+        size_t capacity = ui_prepare_item_rows(node, clip);
+        Value view = heap_ui_ref(node);
+        while (ui_child_count(node) > capacity) {
+            if (!check_heap(vm, frame, active_span(frame), heap_ui_discard_row(&vm->heap, view, frame->id))) return false;
+        }
+        while (ui_child_count(node) < capacity) {
+            if (!call_ui_row(vm, frame, owner, view, factory, NULL, 0, operation)) return false;
+        }
+        Value binder = ui_item_binder(node);
+        if (capacity && binder.kind != VALUE_NIL) {
+            for (size_t position = ui_next_item_row(node, SIZE_MAX); position != SIZE_MAX;
+                 position = ui_next_item_row(node, position)) {
+                int64_t id;
+                if (!ui_needs_item_binding(node, position, &id)) continue;
+                UiNode *row = ui_item_row_node(node, position);
+                if (!call_ui_row(vm, frame, owner, view, binder, row, id, operation) ||
+                    !ui_failure(vm, frame, operation, ui_record_item_binding(node, position))) return false;
+            }
+        }
+        if (!ui_failure(vm, frame, operation, ui_layout_item_rows(node))) return false;
+    }
+    for (size_t i = 0; i < ui_child_count(node); ++i) {
+        UiNode *child = ui_child(node, i);
+        Rect child_clip = clip;
+        if (collection) {
+            Rect row = ui_bounds(child);
+            double x = fmax(clip.x, row.x), y = fmax(clip.y, row.y);
+            child_clip = (Rect){x, y, fmax(0, fmin(clip.x + clip.width, row.x + row.width) - x),
+                                     fmax(0, fmin(clip.y + clip.height, row.y + row.height) - y)};
+        }
+        if (!sync_ui_item_rows(vm, frame, owner, child, child_clip, operation)) return false;
+    }
+    return true;
+}
+
+static bool sync_ui_templates(Vm *vm, const Frame *frame, UiNode *root, Rect clip, NativeId operation)
+{
+    return !ui_has_item_templates(root) || sync_ui_item_rows(vm, frame, heap_ui_ref(root), root, clip, operation);
+}
+
 static const char *const tree_placements[] = {
     [UI_TREE_BEFORE] = "before", [UI_TREE_AFTER] = "after", [UI_TREE_INSIDE] = "inside",
 };
@@ -9141,6 +9230,40 @@ static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, cons
     Span span = active_span(frame);
     UiNode *node;
     if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
+    if (vm->ui_row_building && heap_mutation_blocked(&vm->heap, args[0].value))
+        return ui_failure(vm, frame, operation, "a row factory cannot change its layout tree");
+    if (operation == NATIVE_UI_INVALIDATE_ITEM)
+        return ui_failure(vm, frame, operation, ui_invalidate_item(node, args[1].value.as.integer));
+    if (operation == NATIVE_UI_SET_ITEM_TEMPLATE) {
+        Value factory = args[1].value;
+        Value binder = args[3].bound ? args[3].value : (Value){.kind = VALUE_NIL};
+        if (!ui_has_items(node)) return ui_failure(vm, frame, operation, "a row template requires a configured collection");
+        if (factory.kind != VALUE_NIL) {
+            if (factory.kind != VALUE_FN && factory.kind != VALUE_CLOSURE)
+                return ui_failure(vm, frame, operation, "row factory must be a synchronous function with no parameters");
+            const Function *fn = vm->program->functions.data[value_script_function(factory)];
+            if (fn->may_await || fn->parameter_count ||
+                (!fn->implicit_result && fn->result != TYPE_UI_NODE && fn->result != TYPE_ANY))
+                return ui_failure(vm, frame, operation, "row factory must be synchronous, take no parameters and return a UI node");
+        }
+        if (binder.kind != VALUE_NIL) {
+            if (factory.kind == VALUE_NIL || (binder.kind != VALUE_FN && binder.kind != VALUE_CLOSURE))
+                return ui_failure(vm, frame, operation, "a row binder requires a row factory and a synchronous function");
+            const Function *fn = vm->program->functions.data[value_script_function(binder)];
+            if (fn->may_await || fn->parameter_count != 2 ||
+                (!fn->implicit_result && fn->result != TYPE_VOID && fn->result != TYPE_ANY))
+                return ui_failure(vm, frame, operation, "row binder must be synchronous, take the row and item ID and return void");
+        }
+        Text caption = args[2].bound ? value_string_text(args[2].value) : text_from_cstr("caption");
+        if (caption.length > 128 || !valid_utf8(caption))
+            return ui_failure(vm, frame, operation, "row caption name must be UTF-8 and at most 128 bytes");
+        while (ui_child_count(node)) {
+            HeapStatus status = heap_ui_discard_row(&vm->heap, args[0].value, frame->id);
+            if (status != HEAP_OK) return check_heap(vm, frame, span, status);
+        }
+        const char *failure = ui_set_item_template(node, factory, binder, caption);
+        return ui_failure(vm, frame, operation, failure);
+    }
     if (operation == NATIVE_UI_ITEM_SELECTION) {
         if (!ui_has_items(node)) return ui_failure(vm, frame, operation, "expected a configured collection");
         AllocationSite site = {&frame->fn->module->source, span};
@@ -9255,6 +9378,11 @@ static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, cons
 static bool native_ui_draw(Vm *vm, const Frame *frame, UiNode *node, const Slot *args)
 {
     const char *failure = layout_ui(vm, node, args, true);
+    if (!failure && ui_has_item_templates(node)) {
+        Vec2 target;
+        Rect clip = graphics_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
+        if (!sync_ui_templates(vm, frame, node, clip, NATIVE_UI_DRAW)) return false;
+    }
     if (!failure) {
         failure = graphics_set_camera(vm->graphics, NULL);
     }
@@ -9510,6 +9638,10 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
     if (!failure) {
         failure = layout_ui(vm, node, args, true);
     }
+    if (!failure && !sync_ui_templates(vm, frame, node, input.viewport, NATIVE_UI_UPDATE)) {
+        ui_discard_notices(&notices);
+        return false;
+    }
     if (!failure) {
         failure = update_ui_ime(vm);
     }
@@ -9555,6 +9687,9 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
     if (operation <= NATIVE_UI_NINEPATCH) {
         return native_ui_control(vm, frame, operation, args, result);
     }
+    if (vm->ui_row_building && (operation == NATIVE_UI_LAYOUT || operation == NATIVE_UI_DRAW ||
+        operation == NATIVE_UI_UPDATE || operation == NATIVE_UI_FOCUS))
+        return ui_failure(vm, frame, operation, "a row factory cannot run UI layout, rendering or input");
     if (operation == NATIVE_UI_FOCUS) {
         return native_ui_focus(vm, frame, args);
     }
@@ -9573,6 +9708,9 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
     }
     const char *failure = NULL;
     Value parent = args[0].value;
+    if (vm->ui_row_building && heap_mutation_blocked(&vm->heap, parent) &&
+        !ui_inside_tree(node, heap_ui_node(&vm->heap, vm->ui_binding_row)))
+        return ui_failure(vm, frame, operation, "a row callback cannot access the rest of its layout tree");
     switch (operation) {
     case NATIVE_UI_ADD: case NATIVE_UI_REPARENT:
         return check_heap(vm, frame, span, heap_ui_add(&vm->heap, parent, args[1].value, operation == NATIVE_UI_REPARENT));
@@ -9582,10 +9720,13 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
     case NATIVE_UI_PARENT: *result = heap_ui_ref(ui_parent(node)); return true;
     case NATIVE_UI_CHILD: {
         int64_t index = args[1].value.as.integer;
-        *result = heap_ui_ref(index >= 0 && (uint64_t)index < ui_child_count(node) ? ui_child(node, (size_t)index) : NULL);
+        *result = heap_ui_ref(!ui_has_items(node) && index >= 0 && (uint64_t)index < ui_child_count(node) ?
+                              ui_child(node, (size_t)index) : NULL);
         return true;
     }
-    case NATIVE_UI_CHILD_COUNT: *result = value_integer((int64_t)ui_child_count(node)); return true;
+    case NATIVE_UI_CHILD_COUNT:
+        *result = value_integer(ui_has_items(node) ? 0 : (int64_t)ui_child_count(node));
+        return true;
     case NATIVE_UI_NAME: case NATIVE_UI_TEXT:
         return owned_string(vm, frame, operation == NATIVE_UI_NAME ? ui_name(node) : ui_text(node), result);
     case NATIVE_UI_SET_TEXT: {
@@ -9617,7 +9758,9 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
         if (failure) {
             break;
         }
-        *result = (Value){VALUE_RECT, {.rect = ui_bounds(node)}};
+        Rect bounds = ui_bounds(node);
+        if (!sync_ui_templates(vm, frame, node, bounds, operation)) return false;
+        *result = (Value){VALUE_RECT, {.rect = bounds}};
         return true;
     }
     case NATIVE_UI_BOUNDS: *result = (Value){VALUE_RECT, {.rect = ui_bounds(node)}}; return true;
@@ -12033,7 +12176,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     case NATIVE_UI_COLORPICKER: case NATIVE_UI_COLORPICKERBUTTON: case NATIVE_UI_GRIDVIEW: case NATIVE_UI_TREEVIEW:
         return native_ui_control(vm, frame, id, args, result);
     case NATIVE_UI_SET_ITEMS: case NATIVE_UI_ITEM_SELECTION: case NATIVE_UI_SELECT_ITEM: case NATIVE_UI_SET_ITEM:
-    case NATIVE_UI_ITEM_EXPANDED: case NATIVE_UI_SET_ITEM_EXPANDED: case NATIVE_UI_MOVE_TREE_ITEM: case NATIVE_UI_TREE_DROP_TARGET:
+    case NATIVE_UI_ITEM_EXPANDED: case NATIVE_UI_SET_ITEM_EXPANDED: case NATIVE_UI_MOVE_TREE_ITEM: case NATIVE_UI_TREE_DROP_TARGET: case NATIVE_UI_SET_ITEM_TEMPLATE: case NATIVE_UI_INVALIDATE_ITEM:
         return native_ui_items(vm, frame, id, args, result);
     case NATIVE_UI_RANGE_STYLE: case NATIVE_UI_TOGGLE: case NATIVE_UI_SET_IMAGE_MODE: {
         UiNode *node;
@@ -12211,6 +12354,8 @@ static unsigned native_mutation_arguments(NativeId id)
     case NATIVE_UI_SKIN: case NATIVE_UI_TYPOGRAPHY: case NATIVE_UI_SET_VALUE: case NATIVE_UI_DRAW:
     case NATIVE_UI_UPDATE: case NATIVE_UI_FOCUS: case NATIVE_UI_ACTIVATE: case NATIVE_UI_THEME_STYLE:
     case NATIVE_UI_THEME_COLORS: case NATIVE_UI_THEME_SKIN: case NATIVE_UI_SET_THEME:
+    case NATIVE_UI_SET_ITEMS: case NATIVE_UI_SELECT_ITEM: case NATIVE_UI_SET_ITEM: case NATIVE_UI_SET_ITEM_EXPANDED:
+    case NATIVE_UI_MOVE_TREE_ITEM: case NATIVE_UI_SET_ITEM_TEMPLATE: case NATIVE_UI_INVALIDATE_ITEM:
     case NATIVE_NET_CONNECT: case NATIVE_NET_SEND: case NATIVE_NET_DISCONNECT: case NATIVE_NET_TIMEOUT:
     case NATIVE_NET_POLL: case NATIVE_NET_FLUSH: case NATIVE_NET_CONNECTED: case NATIVE_NET_DISCONNECTED:
     case NATIVE_NET_RECEIVED: case NATIVE_NET_REJECTED:
@@ -12250,6 +12395,17 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
     bool blocked = receiver && (receiver->kind == VALUE_RANDOM_GENERATOR || checked_write) &&
                    heap_mutation_blocked(&vm->heap, *receiver);
     unsigned mask = native_mutation_arguments(operation);
+    if (vm->ui_binding_row.generation && args[0].bound && args[0].value.kind == VALUE_UI_NODE) {
+        switch (operation) {
+        case NATIVE_UI_SET_TEXT: case NATIVE_UI_SET_FONT: case NATIVE_UI_STYLE: case NATIVE_UI_THEME:
+        case NATIVE_UI_PAINT: case NATIVE_UI_SKIN: case NATIVE_UI_TYPOGRAPHY: case NATIVE_UI_SET_VALUE:
+        case NATIVE_UI_SET_THEME: case NATIVE_UI_ACTIVATE:
+            if (ui_inside_tree(heap_ui_node(&vm->heap, args[0].value.as.object.handle),
+                               heap_ui_node(&vm->heap, vm->ui_binding_row))) mask &= ~1u;
+            break;
+        default: break;
+        }
+    }
     for (size_t i = 0; mask && !blocked; ++i, mask >>= 1) {
         blocked = (mask & 1) && args[i].bound && heap_mutation_blocked(&vm->heap, args[i].value);
     }

@@ -271,4 +271,85 @@ tree_selection = ui.item_selection(browser)
 assert(count(tree_selection) == 1 and tree_selection[0] == 30)
 free(tree_selection)
 free(browser)
+template_calls := 0
+template_binds := 0
+row_presses := 0
+fn passive_row_pressed()
+    row_presses += 1
+end
+fn render_item_row() -> ui_node
+    template_calls += 1
+    control := ui.button("Passive", name = "control")
+    control.pressed.connect(passive_row_pressed)
+    return ui.hbox([ui.label("Placeholder", name = "caption"), control], spacing = 2)
+end
+fn bind_item_row(row : ui_node, id : int)
+    template_binds += 1
+    ui.activate(ui.find(row, "control"))
+end
+materialized := ui.listview()
+ui.set_items(materialized, [{id := 1, text := "One"}, {id := 2, text := "Two"},
+    {id := 3, text := "Three"}, {id := 4, text := "Four"}, {id := 5, text := "Five"}, {id := 6, text := "Six"}])
+ui.set_item_template(materialized, render_item_row, bind = bind_item_row)
+ui.layout(materialized, size = vec2(120, 48))
+assert(template_calls == 4 and template_binds == 2 and ui.child_count(materialized) == 0)
+assert(ui.find(materialized, "caption") == nil and row_presses == 0)
+ui.layout(materialized, size = vec2(120, 48))
+assert(template_binds == 2)
+ui.invalidate_item(materialized, 1)
+ui.layout(materialized, size = vec2(120, 48))
+assert(template_binds == 3 and row_presses == 0)
+ui.set_scroll(materialized, vec2(0, 73))
+ui.layout(materialized, size = vec2(120, 48))
+assert(template_calls == 4)
+ui.layout(materialized, size = vec2(120, 24))
+assert(template_calls == 4)
+ui.layout(materialized, size = vec2(120, 72))
+assert(template_calls == 6)
+ui.set_items(materialized, [{id := 6, text := "Six"}, {id := 5, text := "Five"},
+    {id := 4, text := "Four"}, {id := 3, text := "Three"}, {id := 2, text := "Two"}, {id := 1, text := "One"}])
+ui.layout(materialized, size = vec2(120, 72))
+assert(template_calls == 6)
+ui.select_item(materialized, 2)
+selection_after_reuse := ui.item_selection(materialized)
+assert(count(selection_after_reuse) == 1 and selection_after_reuse[0] == 2)
+free(selection_after_reuse)
+ui.set_item_template(materialized, nil)
+ui.layout(materialized, size = vec2(120, 72))
+assert(template_calls == 6 and ui.child(materialized, 0) == nil)
+free(materialized)
+wide_grid := ui.gridview()
+ui.style(wide_grid, size = vec2(320, 80), offset = vec2(-60, 0))
+tiles := []
+for id in 64 then add(tiles, {id := id, text := "Tile"}) end
+ui.set_items(wide_grid, tiles, item_size = vec2(20, 20))
+free(tiles)
+ui.set_item_template(wide_grid, render_item_row, bind = bind_item_row)
+clip_parent := ui.panel(wide_grid)
+ui.style(clip_parent, clip = true)
+old_factory_calls := template_calls
+old_bind_calls := template_binds
+ui.layout(clip_parent, size = vec2(40, 20))
+assert(template_calls == old_factory_calls + 6 and template_binds == old_bind_calls + 2)
+free(clip_parent)
+
+factory_retries := 0
+fn delayed_row() -> ui_node
+    candidate := ui.label("Ready", name = "caption")
+    factory_retries += 1
+    if factory_retries == 1 then throw "row factory interrupted" end
+    return candidate
+end
+recovering_view := ui.listview()
+ui.set_items(recovering_view, [{id := 1, text := "Loaded"}])
+ui.set_item_template(recovering_view, delayed_row)
+try
+    ui.layout(recovering_view, size = vec2(120, 24))
+    assert(false)
+catch error
+    assert(error == "row factory interrupted")
+end
+ui.layout(recovering_view, size = vec2(120, 24))
+assert(factory_retries == 2)
+free(recovering_view)
 print("UI signals and focused lifetimes verified")

@@ -128,6 +128,16 @@ typedef struct {
     bool multiple;
 } UiCollection;
 
+typedef struct {
+    Value factory;
+    Value binder;
+    Text caption;
+    uint64_t generation;
+    size_t first;
+    size_t end;
+    size_t columns;
+} UiItemTemplate;
+
 typedef struct UiNodeOverrides {
     UiPartRule *rules;
     Text variation;
@@ -136,6 +146,11 @@ typedef struct UiNodeOverrides {
     UiCanvasBinding *canvas;
     UiColorPicker *color_picker;
     UiCollection *collection;
+    UiItemTemplate *item_template;
+    uint64_t binding_generation;
+    uint64_t binding_revision;
+    int64_t binding_id;
+    unsigned binding_flags;
     ObjectHandle collection_signals[UI_EVENT_COUNT - UI_EVENT_ACTIVATED];
     UiRangeStyle range_style;
     Text toggle_group;
@@ -235,6 +250,7 @@ struct UiNode {
     bool has_themed_parts;
     bool responsive_layout;
     bool suppressed;
+    bool has_item_templates;
 };
 
 static inline bool ui_participates(const UiNode *node)
@@ -284,6 +300,7 @@ TextAlign ui_text_alignment(const UiNode *node);
 bool ui_paint_order(UiNode *node);
 Rect ui_content_bounds(const UiNode *node);
 bool ui_make_node_overrides(UiNode *node);
+void ui_refresh_item_templates(UiNode *node);
 void ui_free_collection(UiCollection *collection);
 void ui_collection_typography(UiNode *node, const Font *font, TextLayoutOptions options);
 void ui_collection_arrange(UiNode *node, Rect content);
@@ -291,6 +308,7 @@ size_t ui_collection_visible_count(const UiCollection *collection);
 size_t ui_collection_index(const UiCollection *collection, size_t row);
 size_t ui_collection_row(const UiCollection *collection, size_t index);
 Rect ui_collection_rect(const UiNode *node, size_t row);
+Rect ui_collection_item_area(const UiNode *view, size_t position);
 Rect ui_tree_marker(Rect row, unsigned depth);
 bool ui_tree_hit_marker(const UiNode *node, size_t index, Vec2 point);
 void ui_collection_range(const UiNode *node, Rect clip, size_t *first, size_t *end);

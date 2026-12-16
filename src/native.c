@@ -1412,6 +1412,10 @@ static const ParameterInfo ui_item_expanded_parameters[] = {
 static const ParameterInfo ui_set_item_expanded_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("id", TYPE_INT), GAME_PARAMETER("expanded", TYPE_BOOL),
 };
+static const ParameterInfo ui_item_template_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("factory", TYPE_ANY), GAME_PARAMETER("caption", TYPE_STRING),
+    GAME_PARAMETER("bind", TYPE_FN),
+};
 static const ParameterInfo ui_tree_drop_target_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("position", TYPE_VEC2),
 };
@@ -2416,6 +2420,8 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_TREEVIEW] = {TEXT("treeview"), ui_grid_view_parameters, 0, 1, TYPE_UI_NODE},
     [NATIVE_UI_ITEM_EXPANDED] = {TEXT("item_expanded"), ui_item_expanded_parameters, 2, 2, TYPE_BOOL},
     [NATIVE_UI_SET_ITEM_EXPANDED] = {TEXT("set_item_expanded"), ui_set_item_expanded_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_UI_INVALIDATE_ITEM] = {TEXT("invalidate_item"), ui_item_expanded_parameters, 2, 2, TYPE_VOID},
+    [NATIVE_UI_SET_ITEM_TEMPLATE] = {TEXT("set_item_template"), ui_item_template_parameters, 2, 4, TYPE_VOID},
     [NATIVE_UI_TREE_DROP_TARGET] = {TEXT("tree_drop_target"), ui_tree_drop_target_parameters, 2, 2, TYPE_ANY},
     [NATIVE_UI_MOVE_TREE_ITEM] = {TEXT("move_tree_item"), ui_move_tree_item_parameters, 4, 4, TYPE_VOID},
     [NATIVE_UI_GRIDVIEW] = {TEXT("gridview"), ui_grid_view_parameters, 0, 1, TYPE_UI_NODE},
@@ -2701,7 +2707,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_UI_PANEL, NATIVE_UI_SKIN_PART, NATIVE_UI_SET_VARIATION},
         {NATIVE_UI_PANEL, NATIVE_UI_STACKPANEL, NATIVE_UI_SET_SPLIT_POSITION},
         {NATIVE_UI_PANEL, NATIVE_UI_TABPANEL, NATIVE_UI_SET_CANVAS},
-        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_TREE_DROP_TARGET},
+        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_INVALIDATE_ITEM},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},

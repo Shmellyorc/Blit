@@ -1634,6 +1634,8 @@ localization replaces the spans.
 | `ui.set_item(node, id, text, disabled)` | Update supplied fields on an existing item. Disabling a selected item removes it from the selection. |
 | `ui.item_selection(node) -> array` | Return an owned array of selected IDs in display order. |
 | `ui.select_item(node, id, selected = true)` | Change an enabled item's selection. Selecting a visible item reveals it. |
+| `ui.set_item_template(node, factory, caption = "caption", bind)` | Use a custom UI hierarchy for rows or tiles in a configured collection. Pass nil as the factory to restore caption-only rendering. |
+| `ui.invalidate_item(node, id)` | Run the item's binder again the next time the item is visible. Use this after changing application data that the binder reads. |
 
 Configure an empty ListView, GridView, or TreeView with up to 1,000,000 logical
 items. ListView and TreeView fill the available row width and use the height
@@ -1677,6 +1679,28 @@ enabled visible ancestor when needed. `ui.part.EXPANDER` uses the
 Tree selection is returned in depth-first display order, including selected
 items inside collapsed branches. Missing parents and parent cycles are
 rejected before replacing the tree or changing its hierarchy.
+
+#### Custom collection rows
+
+The factory is a synchronous `fn() -> ui_node` that returns a new owned
+hierarchy. It runs when the pool needs a row. If `caption` names a label in
+that hierarchy, the view fills it with the item's text. An empty caption
+name leaves all labels under application control.
+
+The optional synchronous binder takes `(row : ui_node, id : int)` and
+returns void. Use the ID to look up application data and style existing
+descendants. The binder runs on reassignment and on text, selection,
+disabled-state or explicit invalidation changes. Initialize every property
+that depends on the ID, since the hierarchy may have displayed another item.
+Build or change the hierarchy in the factory. During a bind, keep edits in
+the supplied row.
+
+The view owns the row nodes and sizes the pool from the clipped viewport.
+Normal collection input continues through the stable-ID `changed` and
+`activated` signals. The row hierarchy presents content, while the
+collection handles pointer and keyboard interaction. Pool rows are private
+to the view. Configure the template after `ui.set_items` and drop the view
+to release its entire pool.
 
 ### UI visuals and values
 

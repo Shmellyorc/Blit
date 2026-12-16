@@ -409,3 +409,30 @@ assert(count(chosen) == 1 and chosen[0] == 2)
 free(chosen)
 free(resources)
 ```
+
+
+### Customize a virtualized inventory tile
+
+Create a reusable tile with a named label. The view fills that label and
+calls the binder with the logical item ID when it assigns the tile.
+
+```blit
+import ui
+
+fn make_tile() -> ui_node
+    return ui.hbox([ui.panel(name = "marker", size = vec2(8, 16)),
+        ui.label("", name = "caption")], spacing = 5)
+end
+
+fn bind_tile(tile : ui_node, id : int)
+    ink := #9fb6d9
+    if id == 42 then ink = #eab05d end
+    ui.paint(ui.find(tile, "marker"), background = ink)
+end
+
+inventory := ui.gridview()
+ui.set_items(inventory, [{id := 8, text := "Map"}, {id := 42, text := "Lantern"}])
+ui.set_item_template(inventory, make_tile, bind = bind_tile)
+ui.layout(inventory, size = vec2(200, 80))
+free(inventory)
+```

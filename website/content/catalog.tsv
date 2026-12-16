@@ -769,6 +769,8 @@ ui	item_expanded	function	bool	node : ui_node	id : int
 ui	set_item_expanded	function	void	node : ui_node	id : int	expanded : bool
 ui	move_tree_item	function	void	node : ui_node	id : int	target : int	position : string
 ui	tree_drop_target	function	any	node : ui_node	position : vec2
+ui	set_item_template	function	void	node : ui_node	factory : any	?caption : string	?bind : fn
+ui	invalidate_item	function	void	node : ui_node	id : int
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance

@@ -144,7 +144,7 @@ static const char *build_tree(UiCollection *collection, const UiItemSpec *items,
 
 const char *ui_set_items(UiNode *node, const UiItemSpec *items, size_t count, Vec2 size, bool multiple)
 {
-    if (!ui_is_collection_kind(node->kind) || node->child_count)
+    if (!ui_is_collection_kind(node->kind) || (node->child_count && !ui_has_items(node)))
         return "collection items require a listview, gridview or treeview without ordinary children";
     if ((count && !items) || count > UI_ITEM_LIMIT || !(size.y >= 1 && size.y <= 10000 && size.x >= 0 && size.x <= 10000) ||
         (node->kind == UI_GRIDVIEW && size.x < 1))
@@ -199,6 +199,17 @@ const char *ui_set_items(UiNode *node, const UiItemSpec *items, size_t count, Ve
     }
     ui_free_collection(node->node_overrides->collection);
     node->node_overrides->collection = next;
+    if (node->node_overrides->item_template) {
+        UiItemTemplate *template = node->node_overrides->item_template;
+        template->end = 0;
+        if (!++template->generation) {
+            template->generation = 1;
+            for (size_t i = 0; i < node->child_count; ++i) {
+                UiNodeOverrides *data = node->children[i]->node_overrides;
+                if (data) data->binding_generation = 0;
+            }
+        }
+    }
     ui_dirty(node, true);
     return NULL;
 }
@@ -368,6 +379,153 @@ static size_t slot_capacity(const UiCollection *collection, Rect content)
     size_t count = ui_collection_visible_count(collection);
     if (rows > count / collection->columns) return count;
     return rows * collection->columns;
+}
+
+size_t ui_prepare_item_rows(UiNode *view, Rect clip)
+{
+    UiItemTemplate *template = view->node_overrides->item_template;
+    const UiCollection *collection = view->node_overrides->collection;
+    Rect area = ui_content_bounds(view);
+    Rect visible = ui_intersection(area, clip);
+    size_t first, end;
+    ui_collection_range(view, visible, &first, &end);
+    template->first = template->end = template->columns = 0;
+    if (first == end) return 0;
+    size_t stride = collection->columns;
+    double left = (visible.x - area.x) / collection->pitch_x;
+    double right = (visible.x + visible.width - area.x) / collection->pitch_x;
+    size_t start_column = (size_t)fmin((double)stride, floor(left));
+    size_t end_column = (size_t)fmin((double)stride, ceil(right));
+    template->first = first + start_column;
+    template->end = end;
+    template->columns = end_column - start_column;
+    size_t rows = (size_t)ceil(visible.height / collection->pitch_y) + 2;
+    size_t count = ui_collection_visible_count(collection);
+    if (!template->columns || template->first >= end) return 0;
+    if (rows > count / template->columns) return count;
+    return rows * template->columns;
+}
+
+Value ui_item_factory(const UiNode *view)
+{
+    const UiItemTemplate *template = view->node_overrides ? view->node_overrides->item_template : NULL;
+    return template ? template->factory : (Value){.kind = VALUE_NIL};
+}
+
+Value ui_item_binder(const UiNode *view)
+{
+    const UiItemTemplate *template = view->node_overrides ? view->node_overrides->item_template : NULL;
+    return template ? template->binder : (Value){.kind = VALUE_NIL};
+}
+
+const char *ui_set_item_template(UiNode *view, Value factory, Value binder, Text caption)
+{
+    if (!ui_has_items(view)) return "a row template requires a configured collection";
+    if (caption.length > 128) return "row caption node names are limited to 128 bytes";
+    UiItemTemplate *template = NULL;
+    if (factory.kind != VALUE_NIL) {
+        template = calloc(1, sizeof *template);
+        char *name = caption.length ? malloc(caption.length) : NULL;
+        if (!template || (caption.length && !name)) {
+            free(template);
+            free(name);
+            return "out of memory configuring collection row template";
+        }
+        if (name) memcpy(name, caption.data, caption.length);
+        template->caption = (Text){name, caption.length};
+        template->factory = factory;
+        template->binder = binder;
+        template->generation = 1;
+        value_retain(factory);
+        value_retain(binder);
+    }
+    UiItemTemplate *old = view->node_overrides->item_template;
+    if (old) {
+        value_release(old->factory);
+        value_release(old->binder);
+        free((char *)old->caption.data);
+        free(old);
+    }
+    view->node_overrides->item_template = template;
+    ui_refresh_item_templates(view);
+    return NULL;
+}
+
+size_t ui_next_item_row(const UiNode *view, size_t position)
+{
+    const UiItemTemplate *template = view->node_overrides->item_template;
+    if (!template || !template->columns || !view->child_count) return SIZE_MAX;
+    if (position == SIZE_MAX) position = template->first;
+    else {
+        size_t stride = view->node_overrides->collection->columns;
+        size_t column = (position - template->first) % stride;
+        position += column + 1 == template->columns ? stride - column : 1;
+    }
+    return position < template->end ? position : SIZE_MAX;
+}
+
+static unsigned binding_flags(const UiItem *item)
+{
+    return (item->selected ? 1u : 0u) | (item->disabled ? 2u : 0u);
+}
+
+bool ui_needs_item_binding(const UiNode *view, size_t position, int64_t *id)
+{
+    const UiCollection *collection = view->node_overrides->collection;
+    const UiItem *item = &collection->items[ui_collection_index(collection, position)];
+    const UiNodeOverrides *row = ui_item_row_node(view, position)->node_overrides;
+    *id = item->id;
+    return !row || row->binding_generation != view->node_overrides->item_template->generation ||
+           row->binding_revision != item->label_revision || row->binding_id != item->id ||
+           row->binding_flags != binding_flags(item);
+}
+
+const char *ui_record_item_binding(UiNode *view, size_t position)
+{
+    const UiCollection *collection = view->node_overrides->collection;
+    const UiItem *item = &collection->items[ui_collection_index(collection, position)];
+    UiNode *row = ui_item_row_node(view, position);
+    if (!ui_make_node_overrides(row)) return "out of memory storing collection row binding";
+    UiNodeOverrides *binding = row->node_overrides;
+    binding->binding_generation = view->node_overrides->item_template->generation;
+    binding->binding_revision = item->label_revision;
+    binding->binding_id = item->id;
+    binding->binding_flags = binding_flags(item);
+    return NULL;
+}
+
+const char *ui_invalidate_item(UiNode *view, int64_t id)
+{
+    UiCollection *collection = ui_has_items(view) ? view->node_overrides->collection : NULL;
+    size_t index = find_id(collection, id);
+    if (index == SIZE_MAX) return "unknown collection item ID";
+    ++collection->items[index].label_revision;
+    return NULL;
+}
+
+UiNode *ui_item_row_node(const UiNode *view, size_t position)
+{
+    const UiItemTemplate *template = view->node_overrides->item_template;
+    if (!template || position < template->first || position >= template->end || !view->child_count) return NULL;
+    size_t stride = view->node_overrides->collection->columns;
+    size_t column = (position - template->first) % stride;
+    if (column >= template->columns) return NULL;
+    size_t slot = (position / stride * template->columns + column) % view->child_count;
+    return view->children[slot];
+}
+
+Rect ui_collection_item_area(const UiNode *view, size_t position)
+{
+    Rect row = ui_collection_rect(view, position);
+    const UiCollection *collection = view->node_overrides->collection;
+    if (collection->tree) {
+        size_t index = ui_collection_index(collection, position);
+        Rect marker = ui_tree_marker(row, collection->tree->links[index].depth);
+        double inset = marker.x - row.x + marker.width;
+        row.x += inset;
+        row.width -= inset;
+    }
+    return row;
 }
 
 static double reveal_offset(const UiNode *node, size_t index)

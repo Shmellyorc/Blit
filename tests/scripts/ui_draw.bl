@@ -466,5 +466,61 @@ assert(image.get_pixel(tree_pixels, 24, 29) == #253b62)
 assert(image.get_pixel(tree_pixels, 24, 49) == #000000)
 free(tree_pixels)
 free(branches)
+row_factory_calls := 0
+fn paint_row_template() -> ui_node
+    row_factory_calls += 1
+    chip := ui.panel(size = vec2(10, 18), name = "chip")
+    label := ui.label(" ", name = "caption")
+    ui.theme(label, text = #fffdeb)
+    return ui.hbox([chip, label], spacing = 3)
+end
+current_ink := #ea9952
+fn paint_item_row(row : ui_node, id : int)
+    ink := #4067af
+    if id < 3 then ink = current_ink end
+    ui.paint(ui.find(row, "chip"), background = ink)
+end
+custom_rows := ui.gridview()
+ui.style(custom_rows, minimum = vec2(0, 0))
+ui.set_items(custom_rows, [{id := 1, text := " "}, {id := 2, text := " "}, {id := 3, text := "WW"},
+    {id := 4, text := " "}, {id := 5, text := " "}, {id := 6, text := " "},
+    {id := 7, text := " "}, {id := 8, text := " "}], item_size = vec2(40, 20))
+ui.skin_part(custom_rows, ui.part.ITEM, #24394f)
+ui.set_item_template(custom_rows, paint_row_template, bind = paint_item_row)
+draw.clear(#000000)
+ui.draw(custom_rows, position = vec2(5, 5), size = vec2(80, 20))
+custom_row_image := canvas.to_image(paint_surface)
+assert(row_factory_calls == 6 and ui.child_count(custom_rows) == 0)
+assert(image.get_pixel(custom_row_image, 7, 8) == #ea9952)
+assert(image.get_pixel(custom_row_image, 47, 8) == #ea9952)
+assert(image.get_pixel(custom_row_image, 7, 25) == #000000)
+assert(image.get_pixel(custom_row_image, 20, 10) == #24394f)
+free(custom_row_image)
+ui.set_scroll(custom_rows, vec2(0, 20))
+draw.clear(#000000)
+ui.draw(custom_rows, position = vec2(5, 5), size = vec2(80, 20))
+custom_row_image = canvas.to_image(paint_surface)
+rebound_label_visible := false
+for y in 5 .. 25 then
+    for x in 19 .. 45 then
+        if image.get_pixel(custom_row_image, x, y) != #24394f then rebound_label_visible = true end
+    end
+end
+assert(rebound_label_visible and row_factory_calls == 6)
+assert(image.get_pixel(custom_row_image, 7, 8) == #4067af)
+free(custom_row_image)
+ui.set_scroll(custom_rows, vec2(0, 60))
+ui.draw(custom_rows, position = vec2(5, 5), size = vec2(80, 20))
+custom_row_image = canvas.to_image(paint_surface)
+assert(image.get_pixel(custom_row_image, 7, 8) == #4067af and row_factory_calls == 6)
+free(custom_row_image)
+current_ink = #ab823d
+ui.invalidate_item(custom_rows, 1)
+ui.set_scroll(custom_rows, vec2(0, 0))
+ui.draw(custom_rows, position = vec2(5, 5), size = vec2(80, 20))
+custom_row_image = canvas.to_image(paint_surface)
+assert(image.get_pixel(custom_row_image, 7, 8) == #ab823d and row_factory_calls == 6)
+free(custom_row_image)
+free(custom_rows)
 free(paint_surface)
 print("UI themed controls and clipping verified")
