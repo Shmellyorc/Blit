@@ -1561,13 +1561,17 @@ ownership. After a successful call, the child array has been released.
 | Container | Layout |
 | --- | --- |
 | `ui.panel`, `ui.stack`, `ui.padding` | Overlay children in a shared content rectangle. Padding reserves space inside the container. |
-| `ui.hbox`, `ui.vbox` | Lay out children in a horizontal or vertical sequence. Spacing separates adjacent visible children. Stretch children share extra space on the flow axis. |
+| `ui.stackpanel`, `ui.hbox`, `ui.vbox` | Lay out children in a horizontal or vertical sequence. StackPanel takes `axis`, defaulting to `ui.axis.HORIZONTAL`. Stretch children share extra space on the flow axis. |
+| `ui.flowpanel`, `ui.hflow`, `ui.vflow` | Wrap visible children onto new lines when the layout reaches the available main-axis size. Spacing separates items and lines. FlowPanel takes the same `axis` option as StackPanel. |
+| `ui.aspectratiopanel` | Fits a content rectangle of the requested `ratio` inside its available area. The ratio is width divided by height and defaults to 1. Set the panel's `anchor` to position that rectangle. |
+| `ui.splitpanel`, `ui.hsplit`, `ui.vsplit` | Lay out up to two panes around a draggable divider. Spacing defines the divider thickness and defaults to 6 pixels. SplitPanel takes `axis`, defaulting to horizontal. All three accept initial `position` from 0 to 1. |
 | `ui.grid` | Fills rows using the requested number of columns. Each track holds its largest child and can share surplus space. |
 | `ui.center`, `ui.anchor` | Position children within the content rectangle. The anchor is a fraction of the available space on each axis, with `vec2(0.5, 0.5)` centering the child. |
 | `ui.scroll`, `ui.listview` | Vertical sequences with a scrollable content rectangle. |
 
 Container arguments are `(children, spacing = 0, padding = 0, size = vec2(-1, -1), name = "", columns = 1, anchor = vec2(0.5, 0.5))`.
 Omit children for an empty node. Supply columns to grids and anchor to anchor containers.
+The new panels accept `children`, `spacing`, `padding`, `size`, and `name`, followed by their applicable options above.
 
 | Function | Behavior |
 | --- | --- |
@@ -1576,9 +1580,26 @@ Omit children for an empty node. Supply columns to grids and anchor to anchor co
 | `ui.find(node, name)`, `ui.parent(node)`, `ui.child(node, index)` | Return borrowed nodes or nil. Find searches the subtree in insertion order, including the starting node. Child indices are zero-based. |
 | `ui.child_count(node)`, `ui.name(node)`, `ui.text(node)` | Read child count, name or text. |
 | `ui.set_text(node, text)`, `ui.set_font(node, font)` | Replace a text control's contents or retain a font for this subtree. Labels accept color runs. Other text controls accept strings. Pass nil to inherit a font again. |
-| `ui.style(node, size, minimum, offset, padding, margin, horizontal : ui.align, vertical : ui.align, spacing, visible, enabled, clip, columns, anchor, layer, font_size)` | Changes supplied values only. Use `ui.align.START`, `CENTER`, `END` or `STRETCH` on either axis. Use `-1` on either size axis for automatic sizing, and font size zero to inherit. An explicit size takes precedence over stretch. |
+| `ui.style(node, size, minimum, offset, padding, margin, horizontal : ui.align, vertical : ui.align, spacing, visible, enabled, clip, columns, anchor, layer, font_size, maximum, stretch_weight)` | Changes supplied values only. Use `ui.align.START`, `CENTER`, `END` or `STRETCH` on either axis. Use `-1` on either size axis for automatic sizing, and font size zero to inherit. An explicit size takes precedence over stretch. |
 | `ui.layout(root, position = vec2(0, 0), size = vec2(-1, -1)) -> rect` | Measures and arranges the tree. Supply available size per axis or let the root use its natural or explicit size. Can run without a display. |
 | `ui.bounds(node)`, `ui.position(node)`, `ui.scroll_offset(node)`, `ui.set_scroll(node, offset)` | Read the last laid-out bounds in root coordinates or the position relative to the parent. Scroll offsets are in pixels and are clamped to the content during layout. |
+| `ui.split_position(node)`, `ui.set_split_position(node, position)` | Read or set the requested divider fraction. Dragging and the focused divider's axis arrow keys update this value. The arranged divider respects pane minima when space permits. |
+
+`maximum` and `stretch_weight` are per-axis vectors. A maximum of `-1`
+leaves that axis unbounded. A minimum takes precedence when it exceeds the
+maximum. On a stack or flow line, extra space is distributed in proportion
+to the weights of automatically sized stretch children. The default weight
+is 1. A weight of zero keeps the natural size on the flow axis. Positive
+weights are between 0.000001 and 1,000,000. Space left by a maximum is
+redistributed to other stretch children. Each flow line distributes its own
+surplus.
+
+Flow panels use their explicit size, an applicable parent offer, or an
+axis maximum to choose where to wrap. An unconstrained flow keeps a single
+line. An oversized child occupies one line. Split panels give one visible
+pane the full content area. With two panes, margins contribute to the pane
+minima. If both minima cannot fit, the available pane space is divided in
+proportion to those minima. Set `ui.part.DIVIDER` to skin the divider.
 
 Padding and margin accept one number, a `vec2(horizontal, vertical)`, or
 `rect(left, top, right, bottom)`. Hidden children are excluded from

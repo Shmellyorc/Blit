@@ -9,9 +9,89 @@ static Vec2 outer_size(const UiNode *node)
     return (Vec2){node->measured.x + margin.left + margin.right, node->measured.y + margin.top + margin.bottom};
 }
 
-static bool vertical_flow(UiKind kind)
+bool ui_split_horizontal(const UiNode *node)
 {
-    return kind == UI_VBOX || kind == UI_SCROLL || kind == UI_LISTVIEW;
+    if (node->kind != UI_SPLITPANEL) return node->kind == UI_HSPLIT;
+    const UiLayoutOptions *layout = ui_layout_override(node);
+    return !layout || layout->axis == UI_AXIS_HORIZONTAL;
+}
+
+static bool horizontal_flow(const UiNode *node)
+{
+    if (node->kind == UI_STACKPANEL || node->kind == UI_FLOWPANEL) {
+        const UiLayoutOptions *layout = ui_layout_override(node);
+        return !layout || layout->axis == UI_AXIS_HORIZONTAL;
+    }
+    return node->kind == UI_HBOX || node->kind == UI_HFLOW || ui_split_horizontal(node);
+}
+
+static bool vertical_flow(const UiNode *node)
+{
+    if (node->kind == UI_STACKPANEL || node->kind == UI_FLOWPANEL) {
+        const UiLayoutOptions *layout = ui_layout_override(node);
+        return layout && layout->axis == UI_AXIS_VERTICAL;
+    }
+    return node->kind == UI_VBOX || node->kind == UI_VFLOW || node->kind == UI_SCROLL || node->kind == UI_LISTVIEW ||
+           (ui_split_kind(node->kind) && !ui_split_horizontal(node));
+}
+
+static double axis_size(Vec2 size, bool horizontal)
+{
+    return horizontal ? size.x : size.y;
+}
+
+static double maximum(const UiNode *node, bool horizontal)
+{
+    const UiLayoutOptions *layout = ui_layout_override(node);
+    double limit = layout ? axis_size(layout->maximum, horizontal) : -1;
+    return limit < 0 ? INFINITY : fmax(limit, axis_size(node->style.minimum, horizontal));
+}
+
+typedef struct {
+    size_t past;
+    double main;
+    double cross;
+    size_t count;
+} FlowLine;
+
+static FlowLine flow_line(const UiNode *node, size_t start, bool horizontal, double capacity)
+{
+    FlowLine line = {.past = start};
+    for (; line.past < node->child_count; ++line.past) {
+        const UiNode *child = node->children[line.past];
+        if (!child->style.visible) continue;
+        Vec2 extent = outer_size(child);
+        double width = axis_size(extent, horizontal);
+        double end = line.main + width + (line.count ? node->style.spacing : 0);
+        if (line.count && end > capacity) break;
+        line.main = end;
+        line.cross = fmax(line.cross, axis_size(extent, !horizontal));
+        ++line.count;
+    }
+    return line;
+}
+
+static Vec2 measure_lines(const UiNode *node, bool horizontal, double capacity)
+{
+    double main = 0, cross = 0;
+    for (size_t i = 0; i < node->child_count;) {
+        FlowLine line = flow_line(node, i, horizontal, capacity);
+        if (line.count) {
+            main = fmax(main, line.main);
+            cross += line.cross + (i ? node->style.spacing : 0);
+        }
+        i = line.past;
+    }
+    return horizontal ? (Vec2){main, cross} : (Vec2){cross, main};
+}
+
+static double content_offer(const UiNode *node, bool horizontal, double offered, double padding)
+{
+    double authored = axis_size(node->style.size, horizontal);
+    double used = (!node->parent && offered >= 0) || authored < 0 ? offered : authored;
+    double limit = maximum(node, horizontal);
+    if (used < 0) return isfinite(limit) ? fmax(0, limit - padding) : -1;
+    return fmax(0, fmin(limit, fmax(used, axis_size(node->style.minimum, horizontal))) - padding);
 }
 
 static size_t grid_columns(const UiNode *node)
@@ -58,7 +138,9 @@ static const char *measure_grid(UiNode *node, Vec2 *content)
     return NULL;
 }
 
-static const char *measure(UiNode *node, const Font *font, double size)
+static const char *measure_uncached(UiNode *node, const Font *font, const Font *local_font, double size, Vec2 offered);
+
+static const char *measure(UiNode *node, const Font *font, double size, Vec2 offered)
 {
     const Font *local_font = node->font;
 #ifdef BLIT_ENABLE_LOCALE
@@ -72,18 +154,38 @@ static const char *measure(UiNode *node, const Font *font, double size)
     if (node->authored_style.font_size > 0) {
         size = node->authored_style.font_size;
     }
-    if (!node->measure_dirty && node->measured_font == font && node->measured_size == size) {
+    if (!node->measure_dirty && node->measured_font == font && node->measured_size == size &&
+        (!node->responsive_layout || (node->measured_offer.x == offered.x && node->measured_offer.y == offered.y))) {
         return NULL;
     }
+    return measure_uncached(node, font, local_font, size, offered);
+}
+
+static const char *measure_uncached(UiNode *node, const Font *font, const Font *local_font, double size, Vec2 offered)
+{
     Vec2 content = {0, 0};
     node->visible_children = 0;
-    bool horizontal = node->kind == UI_HBOX, vertical = vertical_flow(node->kind);
+    bool horizontal = node->child_count && horizontal_flow(node);
+    bool vertical = node->child_count && vertical_flow(node);
+    bool wrapping = ui_wraps(node->kind);
+    UiInsets padding = node->style.padding;
+    Vec2 limits = {-1, -1};
+    if (node->responsive_layout) {
+        limits = (Vec2){content_offer(node, true, offered.x, padding.left + padding.right),
+                        content_offer(node, false, offered.y, padding.top + padding.bottom)};
+    }
     for (size_t i = 0; i < node->child_count; ++i) {
         UiNode *child = node->children[i];
         if (!child->style.visible) {
             continue;
         }
-        const char *failure = measure(child, font, size);
+        Vec2 child_offer = {-1, -1};
+        if (child->responsive_layout) {
+            UiInsets margin = child->style.margin;
+            child_offer = (Vec2){horizontal || limits.x < 0 ? -1 : fmax(0, limits.x - margin.left - margin.right),
+                                 vertical || limits.y < 0 ? -1 : fmax(0, limits.y - margin.top - margin.bottom)};
+        }
+        const char *failure = measure(child, font, size, child_offer);
         if (failure) {
             return failure;
         }
@@ -101,6 +203,21 @@ static const char *measure(UiNode *node, const Font *font, double size)
     double gaps = node->visible_children ? (double)(node->visible_children - 1) * node->style.spacing : 0;
     content.x += horizontal ? gaps : 0;
     content.y += vertical ? gaps : 0;
+    if (wrapping) {
+        double capacity = axis_size(limits, horizontal);
+        content = measure_lines(node, horizontal, capacity < 0 ? INFINITY : capacity);
+    } else if (node->kind == UI_ASPECTRATIOPANEL) {
+        const UiLayoutOptions *layout = ui_layout_override(node);
+        double ratio = layout ? layout->ratio : 1;
+        if (node->style.size.x >= 0 && node->style.size.y < 0) {
+            content.y = fmax(0, node->style.size.x - padding.left - padding.right) / ratio;
+        } else if (node->style.size.y >= 0 && node->style.size.x < 0) {
+            content.x = fmax(0, node->style.size.y - padding.top - padding.bottom) * ratio;
+        } else {
+            content.x = fmax(content.x, content.y * ratio);
+            content.y = content.x / ratio;
+        }
+    }
     if (ui_is_text_control(node)) {
         TextLayout replacement;
         TextLayoutOptions options = node->text_style;
@@ -145,13 +262,17 @@ static const char *measure(UiNode *node, const Font *font, double size)
             }
         }
     }
-    UiInsets padding = node->style.padding;
     node->content = content;
     Vec2 preferred = {node->style.size.x < 0 ? content.x + padding.left + padding.right : node->style.size.x,
                       node->style.size.y < 0 ? content.y + padding.top + padding.bottom : node->style.size.y};
     node->measured = (Vec2){fmax(preferred.x, node->style.minimum.x), fmax(preferred.y, node->style.minimum.y)};
+    if (ui_layout_override(node)) {
+        node->measured.x = fmin(maximum(node, true), node->measured.x);
+        node->measured.y = fmin(maximum(node, false), node->measured.y);
+    }
     node->measured_font = font;
     node->measured_size = size;
+    if (node->responsive_layout) node->measured_offer = offered;
     node->measure_dirty = false;
     node->arrange_dirty = true;
     return NULL;
@@ -207,17 +328,25 @@ static double alignment(UiAlign align)
 
 static void arrange(UiNode *node, Rect box);
 
-static void place(UiNode *child, Rect slot, UiAlign horizontal, UiAlign vertical, Vec2 anchor)
+static void place_limited(UiNode *child, Rect slot, UiAlign horizontal, UiAlign vertical, Vec2 anchor,
+                          bool limit_width, bool limit_height)
 {
     Rect area = inset_rect(slot, child->style.margin);
     double width = horizontal == UI_STRETCH && child->style.size.x < 0 ?
-        fmax(area.width, child->style.minimum.x) : child->measured.x;
+        fmin(maximum(child, true), fmax(area.width, child->style.minimum.x)) : child->measured.x;
     double height = vertical == UI_STRETCH && child->style.size.y < 0 ?
-        fmax(area.height, child->style.minimum.y) : child->measured.y;
+        fmin(maximum(child, false), fmax(area.height, child->style.minimum.y)) : child->measured.y;
+    if (limit_width) width = fmin(width, area.width);
+    if (limit_height) height = fmin(height, area.height);
     arrange(child, (Rect){
         area.x + (area.width - width) * anchor.x + child->style.offset.x,
         area.y + (area.height - height) * anchor.y + child->style.offset.y, width, height,
     });
+}
+
+static void place(UiNode *child, Rect slot, UiAlign horizontal, UiAlign vertical, Vec2 anchor)
+{
+    place_limited(child, slot, horizontal, vertical, anchor, false, false);
 }
 
 static bool stretches(const UiNode *child, bool horizontal)
@@ -226,25 +355,84 @@ static bool stretches(const UiNode *child, bool horizontal)
                         child->style.vertical == UI_STRETCH && child->style.size.y < 0;
 }
 
-static void arrange_flow(UiNode *node, Rect area, bool horizontal)
+static double stretch_weight(const UiNode *child, bool horizontal)
 {
-    double spare = horizontal ? area.width - node->content.x : area.height - node->content.y;
-    size_t flexible = 0;
-    if (spare > 0) {
-        for (size_t i = 0; i < node->child_count; ++i) {
-            const UiNode *child = node->children[i];
-            flexible += child->style.visible && stretches(child, horizontal);
+    if (!child->style.visible || !stretches(child, horizontal)) return 0;
+    const UiLayoutOptions *layout = ui_layout_override(child);
+    return layout ? axis_size(layout->weight, horizontal) : 1;
+}
+
+static double stretch_room(const UiNode *child, bool horizontal)
+{
+    return maximum(child, horizontal) - axis_size(child->measured, horizontal);
+}
+
+static double stretch_share(const UiNode *node, size_t first, size_t past, bool horizontal, double spare)
+{
+    if (spare <= 0) return 0;
+    double weight = 0, least = INFINITY, room = 0, first_cap = INFINITY;
+    for (size_t i = first; i < past; ++i) {
+        const UiNode *child = node->children[i];
+        double amount = stretch_weight(child, horizontal);
+        if (amount > 0) {
+            if (!ui_layout_override(child)) {
+                weight += 1;
+                least = fmin(least, 1);
+                room = INFINITY;
+                continue;
+            }
+            double available = stretch_room(child, horizontal);
+            if (available <= 0) continue;
+            weight += amount;
+            least = fmin(least, amount);
+            room += available;
+            first_cap = fmin(first_cap, available / amount);
         }
     }
-    double extra = flexible ? spare / (double)flexible : 0;
-    for (size_t i = 0; i < node->child_count; ++i) {
+    if (!weight) return 0;
+    double equal = spare / weight;
+    if (equal <= first_cap) return equal;
+    if (room <= spare) return INFINITY;
+    // Find a common per-weight share after removing space capped by child maxima.
+    double lo = equal, hi = spare / least;
+    for (unsigned pass = 0; pass < 48; ++pass) {
+        double middle = (lo + hi) * 0.5;
+        double assigned = 0;
+        for (size_t i = first; i < past; ++i) {
+            const UiNode *child = node->children[i];
+            double amount = stretch_weight(child, horizontal);
+            if (amount > 0) assigned += fmin(stretch_room(child, horizontal), amount * middle);
+        }
+        if (assigned > spare) hi = middle;
+        else lo = middle;
+    }
+    double remaining = spare, open_weight = 0;
+    for (size_t i = first; i < past; ++i) {
+        const UiNode *child = node->children[i];
+        double amount = stretch_weight(child, horizontal);
+        if (amount > 0) {
+            double available = stretch_room(child, horizontal);
+            if (available <= amount * lo) remaining -= available;
+            else open_weight += amount;
+        }
+    }
+    return open_weight ? remaining / open_weight : lo;
+}
+
+static void arrange_line(UiNode *node, Rect area, bool horizontal, size_t first, size_t past, double length)
+{
+    double spare = (horizontal ? area.width : area.height) - length;
+    double extra = stretch_share(node, first, past, horizontal, spare);
+    for (size_t i = first; i < past; ++i) {
         UiNode *child = node->children[i];
         if (!child->style.visible) {
             continue;
         }
         Vec2 outer = outer_size(child);
         Rect slot = area;
-        double share = extra > 0 && stretches(child, horizontal) ? extra : 0;
+        double weight = extra > 0 ? stretch_weight(child, horizontal) : 0;
+        double share = weight > 0 ? weight * extra : 0;
+        if (ui_layout_override(child) && share > 0) share = fmin(stretch_room(child, horizontal), share);
         UiAlign x = child->style.horizontal, y = child->style.vertical;
         if (horizontal) {
             slot.width = outer.x + share;
@@ -255,6 +443,91 @@ static void arrange_flow(UiNode *node, Rect area, bool horizontal)
         }
         Vec2 anchor = {horizontal ? 0 : alignment(x), horizontal ? alignment(y) : 0};
         place(child, slot, x, y, anchor);
+    }
+}
+
+static void arrange_flow(UiNode *node, Rect area, bool horizontal)
+{
+    if (!ui_wraps(node->kind)) {
+        arrange_line(node, area, horizontal, 0, node->child_count, axis_size(node->content, horizontal));
+        return;
+    }
+    for (size_t i = 0; i < node->child_count;) {
+        FlowLine line = flow_line(node, i, horizontal, horizontal ? area.width : area.height);
+        if (line.count) {
+            Rect slot = area;
+            if (horizontal) {
+                slot.height = line.cross;
+                area.y += line.cross + node->style.spacing;
+            } else {
+                slot.width = line.cross;
+                area.x += line.cross + node->style.spacing;
+            }
+            arrange_line(node, slot, horizontal, i, line.past, line.main);
+        }
+        i = line.past;
+    }
+}
+
+static size_t split_panes(const UiNode *node, UiNode *panes[2])
+{
+    size_t count = 0;
+    for (size_t i = 0; i < node->child_count && count < 2; ++i) {
+        if (node->children[i]->style.visible) panes[count++] = node->children[i];
+    }
+    return count;
+}
+
+static double split_minimum(const UiNode *child, bool horizontal)
+{
+    UiInsets margin = child->style.margin;
+    return horizontal ? child->style.minimum.x + margin.left + margin.right :
+                        child->style.minimum.y + margin.top + margin.bottom;
+}
+
+static Rect split_gap(const UiNode *node, Rect area, UiNode *first, UiNode *second, bool horizontal)
+{
+    double main = horizontal ? area.width : area.height;
+    double gap = fmin(main, node->style.spacing);
+    double travel = main - gap;
+    double low = split_minimum(first, horizontal), high = split_minimum(second, horizontal);
+    const UiLayoutOptions *layout = ui_layout_override(node);
+    double fraction = layout ? layout->split : 0.5;
+    double position = low + high > travel ? travel * low / (low + high) :
+        fmax(low, fmin(travel - high, fraction * travel));
+    return horizontal ? (Rect){area.x + position, area.y, gap, area.height} :
+                        (Rect){area.x, area.y + position, area.width, gap};
+}
+
+Rect ui_split_divider(const UiNode *node)
+{
+    UiNode *panes[2];
+    if (split_panes(node, panes) != 2) return (Rect){0};
+    return split_gap(node, ui_content_bounds(node), panes[0], panes[1], ui_split_horizontal(node));
+}
+
+static void arrange_split(UiNode *node, Rect area)
+{
+    UiNode *panes[2];
+    size_t count = split_panes(node, panes);
+    Rect slots[2] = {area, area};
+    bool horizontal = ui_split_horizontal(node);
+    if (count == 2) {
+        Rect gap = split_gap(node, area, panes[0], panes[1], horizontal);
+        if (horizontal) {
+            slots[0].width = gap.x - area.x;
+            slots[1].x = gap.x + gap.width;
+            slots[1].width = fmax(0, area.width - slots[0].width - gap.width);
+        } else {
+            slots[0].height = gap.y - area.y;
+            slots[1].y = gap.y + gap.height;
+            slots[1].height = fmax(0, area.height - slots[0].height - gap.height);
+        }
+    }
+    for (size_t i = 0; i < count; ++i) {
+        UiAlign x = horizontal ? UI_STRETCH : panes[i]->style.horizontal;
+        UiAlign y = horizontal ? panes[i]->style.vertical : UI_STRETCH;
+        place_limited(panes[i], slots[i], x, y, (Vec2){alignment(x), alignment(y)}, horizontal, !horizontal);
     }
 }
 
@@ -312,6 +585,7 @@ static void arrange(UiNode *node, Rect box)
     }
     node->bounds = box;
     node->arrange_dirty = false;
+    if (!node->child_count && node->kind != UI_SCROLL && node->kind != UI_LISTVIEW) return;
     Rect area = inset_rect(box, node->style.padding);
     if (node->kind == UI_SCROLL || node->kind == UI_LISTVIEW) {
         node->scroll = (Vec2){fmin(node->scroll.x, fmax(0, node->content.x - area.width)),
@@ -323,9 +597,21 @@ static void arrange(UiNode *node, Rect box)
     }
     if (node->kind == UI_GRID) {
         arrange_grid(node, area);
-    } else if (node->kind == UI_HBOX || vertical_flow(node->kind)) {
-        arrange_flow(node, area, node->kind == UI_HBOX);
+    } else if (ui_split_kind(node->kind)) {
+        arrange_split(node, area);
+    } else if (horizontal_flow(node) || vertical_flow(node)) {
+        arrange_flow(node, area, horizontal_flow(node));
     } else {
+        if (node->kind == UI_ASPECTRATIOPANEL) {
+            const UiLayoutOptions *layout = ui_layout_override(node);
+            double ratio = layout ? layout->ratio : 1;
+            double width = fmin(area.width, area.height * ratio);
+            double height = width / ratio;
+            area.x += (area.width - width) * node->style.anchor.x;
+            area.y += (area.height - height) * node->style.anchor.y;
+            area.width = width;
+            area.height = height;
+        }
         arrange_overlay(node, area);
     }
 }
@@ -339,10 +625,14 @@ const char *ui_layout(UiNode *root, const Font *font, Vec2 position, Vec2 size)
     if (root->parent) {
         return "UI layout requires a root node";
     }
-    const char *failure = measure(root, font, 16);
+    const char *failure = measure(root, font, 16, size);
     if (!failure) {
         double width = size.x >= 0 ? fmax(size.x, root->style.minimum.x) : root->measured.x;
         double height = size.y >= 0 ? fmax(size.y, root->style.minimum.y) : root->measured.y;
+        if (ui_layout_override(root)) {
+            width = fmin(maximum(root, true), width);
+            height = fmin(maximum(root, false), height);
+        }
         Vec2 offset = root->style.offset;
         arrange(root, (Rect){position.x + offset.x, position.y + offset.y, width, height});
     }

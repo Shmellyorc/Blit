@@ -1298,6 +1298,22 @@ static const ParameterInfo ui_container_parameters[] = {
     GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("columns", TYPE_INT),
     GAME_PARAMETER("anchor", TYPE_VEC2),
 };
+static const ParameterInfo ui_directional_parameters[] = {
+    GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("padding", TYPE_ANY),
+    GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("axis", TYPE_UI_AXIS),
+};
+static const ParameterInfo ui_aspect_parameters[] = {
+    GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("padding", TYPE_ANY),
+    GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("ratio", TYPE_FLOAT),
+};
+static const ParameterInfo ui_split_parameters[] = {
+    GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("padding", TYPE_ANY),
+    GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("position", TYPE_FLOAT),
+    GAME_PARAMETER("axis", TYPE_UI_AXIS),
+};
+static const ParameterInfo ui_split_position_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("position", TYPE_FLOAT),
+};
 static const ParameterInfo ui_label_parameters[] = {
     GAME_PARAMETER("text", TYPE_ANY), GAME_PARAMETER("size", TYPE_FLOAT), GAME_PARAMETER("name", TYPE_STRING),
     GAME_PARAMETER("font", TYPE_FONT),
@@ -1332,7 +1348,7 @@ static const ParameterInfo ui_style_parameters[] = {
     GAME_PARAMETER("spacing", TYPE_FLOAT),
     GAME_PARAMETER("visible", TYPE_BOOL), GAME_PARAMETER("enabled", TYPE_BOOL), GAME_PARAMETER("clip", TYPE_BOOL),
     GAME_PARAMETER("columns", TYPE_INT), GAME_PARAMETER("anchor", TYPE_VEC2), GAME_PARAMETER("layer", TYPE_INT),
-    GAME_PARAMETER("font_size", TYPE_FLOAT),
+    GAME_PARAMETER("font_size", TYPE_FLOAT), GAME_PARAMETER("maximum", TYPE_VEC2), GAME_PARAMETER("stretch_weight", TYPE_VEC2),
 };
 static const ParameterInfo ui_layout_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("size", TYPE_VEC2),
@@ -2336,7 +2352,17 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_SET_TEXT] = {TEXT("set_text"), ui_text_parameters, 2, 2, TYPE_VOID},
     [NATIVE_V3_UI_SET_TEXT] = {TEXT("set_text"), ui_v3_text_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_SET_FONT] = {TEXT("set_font"), ui_font_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_STYLE] = {TEXT("style"), ui_style_parameters, 1, 16, TYPE_VOID},
+    [NATIVE_UI_STYLE] = {TEXT("style"), ui_style_parameters, 1, 18, TYPE_VOID},
+    [NATIVE_UI_STACKPANEL] = {TEXT("stackpanel"), ui_directional_parameters, 0, 6, TYPE_UI_NODE},
+    [NATIVE_UI_FLOWPANEL] = {TEXT("flowpanel"), ui_directional_parameters, 0, 6, TYPE_UI_NODE},
+    [NATIVE_UI_HFLOW] = {TEXT("hflow"), ui_container_parameters, 0, 5, TYPE_UI_NODE},
+    [NATIVE_UI_VFLOW] = {TEXT("vflow"), ui_container_parameters, 0, 5, TYPE_UI_NODE},
+    [NATIVE_UI_ASPECTRATIOPANEL] = {TEXT("aspectratiopanel"), ui_aspect_parameters, 0, 6, TYPE_UI_NODE},
+    [NATIVE_UI_SPLITPANEL] = {TEXT("splitpanel"), ui_split_parameters, 0, 7, TYPE_UI_NODE},
+    [NATIVE_UI_HSPLIT] = {TEXT("hsplit"), ui_split_parameters, 0, 6, TYPE_UI_NODE},
+    [NATIVE_UI_VSPLIT] = {TEXT("vsplit"), ui_split_parameters, 0, 6, TYPE_UI_NODE},
+    [NATIVE_UI_SPLIT_POSITION] = {TEXT("split_position"), ui_node_parameters, 1, 1, TYPE_FLOAT},
+    [NATIVE_UI_SET_SPLIT_POSITION] = {TEXT("set_split_position"), ui_split_position_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_LAYOUT] = {TEXT("layout"), ui_layout_parameters, 1, 3, TYPE_RECT},
     [NATIVE_UI_BOUNDS] = {TEXT("bounds"), ui_node_parameters, 1, 1, TYPE_RECT},
     [NATIVE_UI_POSITION] = {TEXT("position"), ui_node_parameters, 1, 1, TYPE_VEC2},
@@ -2580,6 +2606,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_MATH_DIV, NATIVE_MATH_MIN, NATIVE_MATH_MOVE_TOWARD_ANGLE},
         {NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_PATCH, NATIVE_BLIT_PATCH},
         {NATIVE_UI_PANEL, NATIVE_UI_SKIN_PART, NATIVE_UI_SET_VARIATION},
+        {NATIVE_UI_PANEL, NATIVE_UI_STACKPANEL, NATIVE_UI_SET_SPLIT_POSITION},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
@@ -2766,7 +2793,7 @@ const NativeEnum *native_enums(size_t *count)
     static const Text patch_fills[PATCH_FILL_COUNT] = {TEXT("STRETCH"), TEXT("TILE"), TEXT("NONE")};
     static const Text ui_parts[UI_PART_COUNT] = {
         TEXT("BACKGROUND"), TEXT("FOCUS"), TEXT("INDICATOR"), TEXT("TRACK"), TEXT("FILL"), TEXT("THUMB"),
-        TEXT("ARROW"), TEXT("SELECTION"), TEXT("CARET"), TEXT("COMPOSITION"),
+        TEXT("ARROW"), TEXT("SELECTION"), TEXT("CARET"), TEXT("COMPOSITION"), TEXT("DIVIDER"),
     };
     static const Text ui_part_states[UI_PART_STATE_COUNT] = {
         TEXT("NORMAL"), TEXT("HOVERED"), TEXT("PRESSED"), TEXT("DISABLED"), TEXT("FOCUSED"),
@@ -2775,7 +2802,11 @@ const NativeEnum *native_enums(size_t *count)
     static const Text ui_alignments[UI_ALIGN_COUNT] = {
         [UI_START] = TEXT("START"), [UI_MIDDLE] = TEXT("CENTER"), [UI_END] = TEXT("END"), [UI_STRETCH] = TEXT("STRETCH"),
     };
+    static const Text ui_axes[UI_AXIS_COUNT] = {TEXT("HORIZONTAL"), TEXT("VERTICAL")};
     static const Text ui_controls[UI_CONTROL_COUNT] = {
+        [UI_STACKPANEL] = TEXT("STACKPANEL"), [UI_FLOWPANEL] = TEXT("FLOWPANEL"),
+        [UI_HFLOW] = TEXT("HFLOW"), [UI_VFLOW] = TEXT("VFLOW"), [UI_ASPECTRATIOPANEL] = TEXT("ASPECTRATIOPANEL"),
+        [UI_SPLITPANEL] = TEXT("SPLITPANEL"), [UI_HSPLIT] = TEXT("HSPLIT"), [UI_VSPLIT] = TEXT("VSPLIT"),
         [UI_ALL] = TEXT("ALL"), [UI_PANEL] = TEXT("PANEL"), [UI_STACK] = TEXT("STACK"),
         [UI_HBOX] = TEXT("HBOX"), [UI_VBOX] = TEXT("VBOX"), [UI_GRID] = TEXT("GRID"),
         [UI_ANCHOR] = TEXT("ANCHOR"), [UI_CENTER] = TEXT("CENTER"), [UI_PADDING] = TEXT("PADDING"),
@@ -2921,6 +2952,7 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_NINEPATCH, TEXT("fill"), TYPE_PATCH_FILL, patch_fills, PATCH_FILL_COUNT},
         {NATIVE_UI_PANEL, TEXT("part"), TYPE_UI_PART, ui_parts, UI_PART_COUNT},
         {NATIVE_UI_PANEL, TEXT("state"), TYPE_UI_PART_STATE, ui_part_states, UI_PART_STATE_COUNT},
+        {NATIVE_UI_PANEL, TEXT("axis"), TYPE_UI_AXIS, ui_axes, UI_AXIS_COUNT},
         {NATIVE_UI_PANEL, TEXT("align"), TYPE_UI_ALIGN, ui_alignments, UI_ALIGN_COUNT},
         {NATIVE_UI_PANEL, TEXT("control"), TYPE_UI_CONTROL, ui_controls, UI_CONTROL_COUNT},
         {NATIVE_GRID_LINE, TEXT("connectivity"), TYPE_GRID_CONNECTIVITY, grid_connectivity, GRID_CONNECTIVITY_COUNT},

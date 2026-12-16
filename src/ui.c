@@ -50,6 +50,10 @@ UiStyle ui_default_style(UiKind kind)
     UiStyle style = {.size = {-1, -1}, .anchor = {0.5, 0.5}, .columns = 1, .visible = true, .enabled = true,
                      .clip = kind == UI_SCROLL || kind == UI_LISTVIEW};
     switch (kind) {
+    case UI_SPLITPANEL: case UI_HSPLIT: case UI_VSPLIT:
+        style.spacing = 6;
+        style.clip = true;
+        break;
     case UI_BUTTON:
         style.minimum = (Vec2){32, 24};
         style.padding = (UiInsets){8, 4, 8, 4};
@@ -89,6 +93,7 @@ const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, unsigned
         return "out of memory copying UI node text";
     }
     node->kind = kind;
+    node->responsive_layout = ui_wraps(kind);
     node->authored_style = node->style = style;
     node->style_overrides = fields;
     node->range.maximum = 1;
@@ -114,14 +119,14 @@ void ui_destroy(UiNode *node)
     ui_unlink_theme(node);
     ui_theme_release(node->theme_resource);
     text_layout_destroy(&node->glyphs);
-    text_layout_destroy(&node->composition_glyphs);
+    if (ui_is_text_control(node)) text_layout_destroy(&node->composition_glyphs);
     font_destroy(node->font);
 #ifdef BLIT_ENABLE_LOCALE
     font_destroy(node->locale_font);
     localization_destroy_binding(node->localization);
 #endif
     ui_destroy_skin(&node->skin);
-    ui_destroy_part_style(node->part_style);
+    ui_destroy_node_overrides(node->node_overrides);
     for (size_t i = 0; i < node->choice_count; ++i) {
         free((char *)node->choices[i].data);
     }
@@ -169,7 +174,13 @@ size_t ui_child_count(const UiNode *node)
 
 bool ui_is_container(const UiNode *node)
 {
-    return node->kind <= UI_LISTVIEW || node->kind == UI_CUSTOM;
+    return node->kind <= UI_LISTVIEW || node->kind == UI_CUSTOM ||
+           (node->kind >= UI_STACKPANEL && node->kind < UI_CONTROL_COUNT);
+}
+
+bool ui_is_split(const UiNode *node)
+{
+    return ui_split_kind(node->kind);
 }
 
 bool ui_is_text_control(const UiNode *node)
@@ -187,7 +198,7 @@ static bool kind_can_focus(UiKind kind)
 
 bool ui_can_focus(const UiNode *node)
 {
-    return kind_can_focus(node->kind);
+    return kind_can_focus(node->kind) || (ui_split_kind(node->kind) && node->visible_children == 2);
 }
 
 bool ui_event_supported(UiKind kind, UiEvent event)
@@ -244,7 +255,7 @@ static unsigned subtree_height(const UiNode *node)
 
 bool ui_accepts_child(const UiNode *parent, const UiNode *child)
 {
-    if (!ui_is_container(parent) || parent->child_count >= UI_CHILD_LIMIT) {
+    if (!ui_is_container(parent) || parent->child_count >= ui_child_limit(parent)) {
         return false;
     }
     unsigned depth = 0;
@@ -257,9 +268,14 @@ bool ui_accepts_child(const UiNode *parent, const UiNode *child)
     return depth + subtree_height(child) <= UI_DEPTH_LIMIT;
 }
 
+size_t ui_child_limit(const UiNode *node)
+{
+    return ui_is_split(node) ? 2 : UI_CHILD_LIMIT;
+}
+
 bool ui_reserve_children(UiNode *parent, size_t count)
 {
-    return count <= UI_CHILD_LIMIT && reserve(&parent->children, &parent->child_capacity, count, sizeof *parent->children);
+    return count <= ui_child_limit(parent) && reserve(&parent->children, &parent->child_capacity, count, sizeof *parent->children);
 }
 
 void ui_dirty(UiNode *node, bool measure)
@@ -284,6 +300,17 @@ static bool inherits_theme(const UiNode *parent)
     return false;
 }
 
+static void responsive_child(UiNode *node, bool added)
+{
+    for (; node; node = node->parent) {
+        if (added) ++node->responsive_children;
+        else --node->responsive_children;
+        bool responsive = node->responsive_children || ui_wraps(node->kind);
+        if (responsive == node->responsive_layout) break;
+        node->responsive_layout = responsive;
+    }
+}
+
 void ui_detach(UiNode *child)
 {
     UiNode *parent = child->parent;
@@ -297,6 +324,7 @@ void ui_detach(UiNode *child)
     --parent->child_count;
     memmove(parent->children + index, parent->children + index + 1, (parent->child_count - index) * sizeof *parent->children);
     child->parent = NULL;
+    if (child->responsive_layout) responsive_child(parent, false);
     parent->paint_dirty = true;
     if (child->style.visible) {
         ui_dirty(parent, true);
@@ -314,6 +342,7 @@ void ui_attach(UiNode *parent, UiNode *child)
         ui_detach(child);
         child->parent = parent;
         parent->children[parent->child_count++] = child;
+        if (child->responsive_layout) responsive_child(parent, true);
         parent->paint_dirty = true;
         if (child->style.visible) {
             ui_dirty(parent, true);
@@ -464,6 +493,53 @@ static bool same_size(Vec2 a, Vec2 b)
 static bool same_insets(UiInsets a, UiInsets b)
 {
     return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
+}
+
+UiLayoutOptions ui_layout_options(const UiNode *node)
+{
+    const UiLayoutOptions *layout = ui_layout_override(node);
+    return layout ? *layout :
+        (UiLayoutOptions){.maximum = {-1, -1}, .weight = {1, 1}, .ratio = 1, .split = 0.5};
+}
+
+static bool valid_maximum(double size)
+{
+    return size == -1 || (size >= 0 && size <= 1e6);
+}
+
+const char *ui_configure_layout(UiNode *node, UiStyle style, unsigned fields, UiLayoutOptions options)
+{
+    if (!ui_valid_style(style)) return "UI style received a value outside the supported range";
+    if (!valid_maximum(options.maximum.x) || !valid_maximum(options.maximum.y) ||
+        !((options.weight.x == 0 || options.weight.x >= 1e-6) &&
+          (options.weight.y == 0 || options.weight.y >= 1e-6) && finite_vector(options.weight, 1e6)) ||
+        (unsigned)options.axis >= UI_AXIS_COUNT || !(options.ratio >= 1e-6 && options.ratio <= 1e6) ||
+        !(options.split >= 0 && options.split <= 1)) {
+        return "invalid UI maximum size, stretch weight, direction or aspect ratio";
+    }
+    UiLayoutOptions old = ui_layout_options(node);
+    bool measure = !same_size(old.maximum, options.maximum) || old.axis != options.axis || old.ratio != options.ratio;
+    bool arrange = !same_size(old.weight, options.weight) || old.split != options.split;
+    if (measure || arrange) {
+        if (!node->node_overrides) {
+            node->node_overrides = calloc(1, sizeof *node->node_overrides);
+            if (!node->node_overrides) return "out of memory configuring UI layout";
+        }
+        node->node_overrides->layout = options;
+        node->node_overrides->has_layout = true;
+        ui_dirty(node, measure);
+    }
+    return ui_set_style(node, style, fields);
+}
+
+const char *ui_set_split(UiNode *node, double position)
+{
+    if (!ui_is_split(node) || !(position >= 0 && position <= 1)) {
+        return "split position requires a split panel and a fraction in 0..1";
+    }
+    UiLayoutOptions options = ui_layout_options(node);
+    options.split = position;
+    return ui_configure_layout(node, node->authored_style, 0, options);
 }
 
 const char *ui_set_style(UiNode *node, UiStyle style, unsigned fields)

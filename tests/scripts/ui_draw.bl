@@ -186,6 +186,17 @@ free(part_pixels)
 ui.focus(nil)
 free(parts_root)
 
+split_view := ui.hsplit([ui.panel(), ui.panel()], size = vec2(50, 20), spacing = 4)
+ui.skin_part(split_view, ui.part.DIVIDER, #d06340)
+draw.clear(#000000)
+ui.draw(split_view)
+split_pixels := canvas.to_image(surface)
+assert(image.get_pixel(split_pixels, 22, 10) == #000000)
+assert(image.get_pixel(split_pixels, 24, 10) == #d06340)
+assert(image.get_pixel(split_pixels, 27, 10) == #000000)
+free(split_pixels)
+free(split_view)
+
 runs : array[any] = [{text := "W", color := #ff0000}, "W"]
 styled := ui.label(runs, size = 32)
 free(runs)

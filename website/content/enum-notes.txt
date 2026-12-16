@@ -52,3 +52,4 @@ patch.mode Use NINE for four corners and four edges. HORIZONTAL and VERTICAL use
 patch.fill Choose STRETCH to resize a region, TILE to repeat original source pixels with a cropped final tile or NONE to omit the region.
 ui.part Select a retained UI component such as a control background, slider track or text caret.
 ui.state Select the interaction or value state for a component rule. Omitted states fall back to applicable value and normal rules.
+ui.axis Choose whether a directional container lays children out horizontally or vertically. Flow containers wrap perpendicular to this axis.

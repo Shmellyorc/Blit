@@ -51,7 +51,7 @@ static const char *fill(Graphics *graphics, Rect rect, uint32_t color)
 
 static const UiPartRule *part_rule(const UiNode *node, UiPart part, UiPartState state, UiPartState fallback)
 {
-    return (node->part_style && node->part_style->rules) || node->has_themed_parts ?
+    return (node->node_overrides && node->node_overrides->rules) || node->has_themed_parts ?
         ui_part_rule(node, part, state, fallback) : NULL;
 }
 
@@ -225,6 +225,9 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
                               draw_rect(draw->graphics, mark, checked, 1, accent);
     } else if (node->kind == UI_SLIDER || node->kind == UI_PROGRESSBAR) {
         failure = draw_range(draw, node, theme, tint, state, skinned);
+    } else if (ui_split_kind(node->kind)) {
+        failure = part_box(draw, node, ui_split_divider(node), UI_PART_DIVIDER, state, tint,
+                           color_multiply(tint, theme->colors[UI_SURFACE_COLOR]));
     } else if (node->kind == UI_OPTIONBUTTON) {
         double mid = box.y + box.height * 0.5;
         double right = box.x + box.width;
@@ -271,7 +274,7 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
     }
     bool own_visible = drawable(ui_intersection(node->bounds, clip));
     const UiPartRule *background = NULL;
-    if (own_visible && (node->has_themed_parts || node->part_style)) {
+    if (own_visible && (node->has_themed_parts || node->node_overrides)) {
         UiPartState fallback = UI_PART_NORMAL;
         if (node->kind == UI_CHECKBOX) fallback = ui_checked(node) ? UI_PART_CHECKED : UI_PART_UNCHECKED;
         background = part_rule(node, UI_PART_BACKGROUND, state == UI_NORMAL ? fallback : (UiPartState)state, fallback);

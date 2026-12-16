@@ -4,6 +4,7 @@
 
 #include "input.h"
 #include "input_trace.h"
+#include "ui_input.h"
 
 #define CHECK(expression) do { \
     if (!(expression)) { \
@@ -13,6 +14,53 @@
 } while (0)
 
 static const SDL_WindowID window_id = 41;
+
+static UiNode *split_lookup(void *context, ObjectHandle handle)
+{
+    UiNode *node = context;
+    return object_handle_equal(ui_handle(node), handle) ? node : NULL;
+}
+
+static int split_drag(void)
+{
+    UiNode *split = NULL, *first = NULL, *second = NULL;
+    CHECK(!ui_create(UI_HSPLIT, (Text){0}, (Text){0}, ui_default_style(UI_HSPLIT), 0, &split));
+    UiStyle pane = ui_default_style(UI_PANEL);
+    pane.minimum.x = 20;
+    CHECK(!ui_create(UI_PANEL, (Text){0}, (Text){0}, pane, UI_STYLE_MINIMUM, &first));
+    CHECK(!ui_create(UI_PANEL, (Text){0}, (Text){0}, pane, UI_STYLE_MINIMUM, &second));
+    CHECK(ui_reserve_children(split, 2));
+    ui_attach(split, first);
+    ui_attach(split, second);
+    ui_set_handle(split, (ObjectHandle){1, 1});
+    CHECK(!ui_layout(split, NULL, (Vec2){0, 0}, (Vec2){106, 30}));
+    CHECK(ui_bounds(first).width == 50);
+    UiInteraction interaction = {0};
+    UiNotices notices = {0};
+    UiInputFrame frame = {.pointer = {51, 10}, .viewport = {0, 0, 106, 30}, .pointer_present = true,
+                          .pointer_pressed = true, .pointer_down = true};
+    bool consumed;
+    CHECK(!ui_update(&interaction, split, frame, split_lookup, split, &notices, &consumed) && consumed);
+    CHECK(object_handle_equal(interaction.pressed, ui_handle(split)));
+    frame.pointer = (Vec2){71, 100};
+    frame.pointer_pressed = false;
+    CHECK(!ui_update(&interaction, split, frame, split_lookup, split, &notices, &consumed) && consumed);
+    CHECK(!ui_layout(split, NULL, (Vec2){0, 0}, (Vec2){106, 30}));
+    CHECK(ui_bounds(first).width == 70 && ui_bounds(second).x == 76);
+    frame.pointer_down = false;
+    frame.pointer_canceled = true;
+    CHECK(!ui_update(&interaction, split, frame, split_lookup, split, &notices, &consumed));
+    CHECK(interaction.pressed.generation == 0);
+    frame = (UiInputFrame){.left = true};
+    CHECK(!ui_update(&interaction, split, frame, split_lookup, split, &notices, &consumed) && consumed);
+    double fraction = ui_layout_options(split).split;
+    CHECK(fraction > 0.649 && fraction < 0.651);
+    ui_discard_notices(&notices);
+    ui_destroy(second);
+    ui_destroy(first);
+    ui_destroy(split);
+    return 0;
+}
 
 static void poll_input(Input *input)
 {
@@ -294,6 +342,7 @@ int main(void)
     CHECK(SDL_WasInit(SDL_INIT_VIDEO) == 0);
     input_destroy(input);
     CHECK(!trace_roundtrip());
+    CHECK(!split_drag());
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
     return 0;
 }

@@ -8476,7 +8476,9 @@ static bool set_label_text(Vm *vm, const Frame *frame, NativeId operation, UiNod
 
 static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
-    UiKind kind = (UiKind)(operation - NATIVE_UI_PANEL);
+    bool new_container = operation >= NATIVE_UI_STACKPANEL && operation <= NATIVE_UI_VSPLIT;
+    UiKind kind = new_container ? (UiKind)(UI_STACKPANEL + (operation - NATIVE_UI_STACKPANEL)) :
+                                 (UiKind)(operation - NATIVE_UI_PANEL);
     UiStyle style = ui_default_style(kind);
     unsigned fields = 0;
     Text name = {0};
@@ -8499,7 +8501,7 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
                 return ui_failure(vm, frame, operation, "children must be an owned node or array of owned nodes");
             }
         }
-        style.spacing = args[1].bound ? args[1].value.as.decimal : 0;
+        if (args[1].bound) style.spacing = args[1].value.as.decimal;
         if (args[2].bound && !read_insets(args[2].value, &style.padding)) {
             return ui_failure(vm, frame, operation, "padding requires a number, vec2 or rect");
         }
@@ -8511,14 +8513,14 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
         if (args[4].bound) {
             name = value_string_text(args[4].value);
         }
-        if (args[5].bound) {
+        if (!new_container && args[5].bound) {
             int64_t columns = args[5].value.as.integer;
             if (kind != UI_GRID || columns < 1 || columns > 256) {
                 return ui_failure(vm, frame, operation, "columns apply to grids and must be in 1..256");
             }
             style.columns = (int)columns;
         }
-        if (args[6].bound) {
+        if (!new_container && args[6].bound) {
             if (kind != UI_ANCHOR) {
                 return ui_failure(vm, frame, operation, "anchor applies to anchor containers");
             }
@@ -8530,6 +8532,20 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
     }
     UiNode *node = NULL;
     const char *failure = ui_create(kind, name, (Text){0}, style, fields, &node);
+    if (!failure && ui_is_split(node)) {
+        UiLayoutOptions options = ui_layout_options(node);
+        if (args[5].bound) options.split = args[5].value.as.decimal;
+        if (kind == UI_SPLITPANEL && args[6].bound) options.axis = (UiAxis)args[6].value.as.enumeration.integer;
+        failure = ui_configure_layout(node, style, fields, options);
+    } else if (!failure && (kind == UI_STACKPANEL || kind == UI_FLOWPANEL || kind == UI_ASPECTRATIOPANEL) && args[5].bound) {
+        UiLayoutOptions options = ui_layout_options(node);
+        if (kind == UI_ASPECTRATIOPANEL) {
+            options.ratio = args[5].value.as.decimal;
+        } else {
+            options.axis = (UiAxis)args[5].value.as.enumeration.integer;
+        }
+        failure = ui_configure_layout(node, style, fields, options);
+    }
     if (!failure && font) {
         failure = ui_set_font(node, font);
     }
@@ -8582,8 +8598,8 @@ static const char *native_ui_style(UiNode *node, const Slot *args)
         style.columns = (int)columns;
     }
     if (args[13].bound) {
-        if (ui_kind(node) != UI_ANCHOR) {
-            return "anchor applies to anchor containers";
+        if (ui_kind(node) != UI_ANCHOR && ui_kind(node) != UI_ASPECTRATIOPANEL) {
+            return "anchor applies to anchor and aspect ratio containers";
         }
         style.anchor = args[13].value.as.vec2;
     }
@@ -8599,6 +8615,12 @@ static const char *native_ui_style(UiNode *node, const Slot *args)
                       (args[4].bound ? UI_STYLE_PADDING : 0) | (args[5].bound ? UI_STYLE_MARGIN : 0) |
                       (args[6].bound ? UI_STYLE_HORIZONTAL : 0) | (args[7].bound ? UI_STYLE_VERTICAL : 0) |
                       (args[8].bound ? UI_STYLE_SPACING : 0) | (args[15].bound ? UI_STYLE_FONT_SIZE : 0);
+    if (args[16].bound || args[17].bound) {
+        UiLayoutOptions options = ui_layout_options(node);
+        if (args[16].bound) options.maximum = args[16].value.as.vec2;
+        if (args[17].bound) options.weight = args[17].value.as.vec2;
+        return ui_configure_layout(node, style, fields, options);
+    }
     return ui_set_style(node, style, fields);
 }
 
@@ -11737,6 +11759,19 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         *result = value_color(args[0].value.as.byte, args[1].value.as.byte, args[2].value.as.byte,
                               args[3].bound ? args[3].value.as.byte : UINT8_MAX);
         return true;
+    case NATIVE_UI_STACKPANEL: case NATIVE_UI_FLOWPANEL: case NATIVE_UI_HFLOW: case NATIVE_UI_VFLOW:
+    case NATIVE_UI_ASPECTRATIOPANEL: case NATIVE_UI_SPLITPANEL: case NATIVE_UI_HSPLIT: case NATIVE_UI_VSPLIT:
+        return native_ui_create(vm, frame, id, args, result);
+    case NATIVE_UI_SPLIT_POSITION: case NATIVE_UI_SET_SPLIT_POSITION: {
+        UiNode *node;
+        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
+        if (id == NATIVE_UI_SET_SPLIT_POSITION) {
+            return ui_failure(vm, frame, id, ui_set_split(node, args[1].value.as.decimal));
+        }
+        if (!ui_is_split(node)) return ui_failure(vm, frame, id, "position requires a split panel");
+        *result = (Value){VALUE_FLOAT, {.decimal = ui_layout_options(node).split}};
+        return true;
+    }
     case NATIVE_UI_SKIN_PART: case NATIVE_UI_THEME_SKIN_PART: case NATIVE_UI_SET_VARIATION:
         return native_ui_component_skin(vm, frame, id, args);
     case NATIVE_NINEPATCH: {

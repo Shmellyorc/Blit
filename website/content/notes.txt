@@ -204,3 +204,13 @@ ninepatch.center Read or replace the fill used by the middle region.
 ui.skin_part Set a color or image for one component and state. Pass nil to restore fallback behavior or a transparent color to omit the component. An optional ninepatch controls image sampling.
 ui.theme_skin_part Set the component paint for a theme control, state and optional named variation. Attach the theme and select the variation on the node.
 ui.set_variation Select the named style, color and component rules for a node. Pass an empty string to use the base theme.
+ui.stackpanel Arrange children in one directional sequence using the shared box layout.
+ui.flowpanel Wrap children along the chosen axis when the available main-axis space runs out.
+ui.hflow Wrap children horizontally into rows.
+ui.vflow Wrap children vertically into columns.
+ui.aspectratiopanel Fit children into a content rectangle of a fixed width-to-height ratio.
+ui.splitpanel Lay out two panes around a draggable divider along the selected axis.
+ui.hsplit Place two panes side by side around a draggable divider.
+ui.vsplit Place two panes above one another around a draggable divider.
+ui.split_position Read the requested split fraction before layout clamps it against pane minima.
+ui.set_split_position Set the requested split fraction from 0 to 1.

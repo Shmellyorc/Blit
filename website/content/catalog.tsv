@@ -704,7 +704,7 @@ ui	name	function	string	node : ui_node
 ui	text	function	string	node : ui_node
 ui	set_text	function	void	node : ui_node	text : any
 ui	set_font	function	void	node : ui_node	font : any
-ui	style	function	void	node : ui_node	?size : vec2	?minimum : vec2	?offset : vec2	?padding : any	?margin : any	?horizontal : ui_align	?vertical : ui_align	?spacing : float	?visible : bool	?enabled : bool	?clip : bool	?columns : int	?anchor : vec2	?layer : int	?font_size : float
+ui	style	function	void	node : ui_node	?size : vec2	?minimum : vec2	?offset : vec2	?padding : any	?margin : any	?horizontal : ui_align	?vertical : ui_align	?spacing : float	?visible : bool	?enabled : bool	?clip : bool	?columns : int	?anchor : vec2	?layer : int	?font_size : float	?maximum : vec2	?stretch_weight : vec2
 ui	layout	function	rect	node : ui_node	?position : vec2	?size : vec2
 ui	bounds	function	rect	node : ui_node
 ui	position	function	vec2	node : ui_node
@@ -729,6 +729,16 @@ ui	set_theme	function	void	node : ui_node	theme : any
 ui	skin_part	function	void	node : ui_node	part : ui_part	paint : any	?state : ui_part_state	?patch : ninepatch
 ui	theme_skin_part	function	void	theme : ui_theme	control : ui_control	part : ui_part	paint : any	?state : ui_part_state	?patch : ninepatch	?variation : string
 ui	set_variation	function	void	node : ui_node	variation : string
+ui	stackpanel	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?axis : ui_axis
+ui	flowpanel	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?axis : ui_axis
+ui	hflow	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string
+ui	vflow	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string
+ui	aspectratiopanel	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?ratio : float
+ui	splitpanel	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?position : float	?axis : ui_axis
+ui	hsplit	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?position : float
+ui	vsplit	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?position : float
+ui	split_position	function	float	node : ui_node
+ui	set_split_position	function	void	node : ui_node	position : float
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance
@@ -1092,6 +1102,7 @@ ui	part.ARROW	enum	6
 ui	part.SELECTION	enum	7
 ui	part.CARET	enum	8
 ui	part.COMPOSITION	enum	9
+ui	part.DIVIDER	enum	10
 ui	state.NORMAL	enum	0
 ui	state.HOVERED	enum	1
 ui	state.PRESSED	enum	2
@@ -1102,6 +1113,8 @@ ui	state.CHECKED	enum	6
 ui	state.UNCHECKED	enum	7
 ui	state.DRAG_ACCEPTED	enum	8
 ui	state.DRAG_REJECTED	enum	9
+ui	axis.HORIZONTAL	enum	0
+ui	axis.VERTICAL	enum	1
 ui	align.START	enum	0
 ui	align.CENTER	enum	1
 ui	align.END	enum	2
@@ -1129,6 +1142,14 @@ ui	control.OPTIONBUTTON	enum	19
 ui	control.NINEPATCH	enum	20
 ui	control.CUSTOM	enum	21
 ui	control.ALL	enum	22
+ui	control.STACKPANEL	enum	23
+ui	control.FLOWPANEL	enum	24
+ui	control.HFLOW	enum	25
+ui	control.VFLOW	enum	26
+ui	control.ASPECTRATIOPANEL	enum	27
+ui	control.SPLITPANEL	enum	28
+ui	control.HSPLIT	enum	29
+ui	control.VSPLIT	enum	30
 grid	connectivity.CARDINAL	enum	0
 grid	connectivity.ALL	enum	1
 scene	transition_type.CROSSFADE	enum	0

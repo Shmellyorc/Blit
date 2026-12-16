@@ -2429,7 +2429,7 @@ HeapStatus heap_ui_adopt_children(Heap *heap, Value parent_value, Value children
         return status;
     }
     size_t count = array->array.count;
-    if (!ui_is_container(parent->ui) || count > UI_CHILD_LIMIT - ui_child_count(parent->ui) ||
+    if (!ui_is_container(parent->ui) || count > ui_child_limit(parent->ui) - ui_child_count(parent->ui) ||
         !has_claim(array, children) || (count && is_packed(array->array.element)) ||
         owned_by(heap, parent_value.as.object.handle, children.as.object.handle)) {
         return HEAP_UI_CHILDREN;

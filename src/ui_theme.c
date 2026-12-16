@@ -163,7 +163,7 @@ static void destroy_parts(UiPartRule *rule)
     }
 }
 
-void ui_destroy_part_style(UiPartStyle *style)
+void ui_destroy_node_overrides(UiNodeOverrides *style)
 {
     if (style) {
         destroy_parts(style->rules);
@@ -248,7 +248,7 @@ static const UiPartRule *find_part(const UiPartRule *rules, UiPart part, UiPartS
 
 const UiPartRule *ui_part_rule(const UiNode *node, UiPart part, UiPartState state, UiPartState fallback)
 {
-    const UiPartStyle *style = node->part_style;
+    const UiNodeOverrides *style = node->node_overrides;
     const UiPartRule *rule = style ? find_part(style->rules, part, state, fallback, (Text){0}) : NULL;
     if (rule || !node->has_themed_parts) {
         return rule;
@@ -267,7 +267,7 @@ const UiPartRule *ui_part_rule(const UiNode *node, UiPart part, UiPartState stat
 
 const char *ui_set_part(UiNode *node, UiPart part, UiPartState state, const UiPartPaint *paint)
 {
-    UiPartStyle *style = node->part_style;
+    UiNodeOverrides *style = node->node_overrides;
     UiPartRule *empty = NULL;
     const char *failure = set_part(style ? &style->rules : &empty, part, state, (Text){0}, paint);
     if (!failure && empty) {
@@ -277,7 +277,7 @@ const char *ui_set_part(UiNode *node, UiPart part, UiPartState state, const UiPa
             return "out of memory creating UI skin overrides";
         }
         style->rules = empty;
-        node->part_style = style;
+        node->node_overrides = style;
     }
     return failure;
 }
@@ -285,7 +285,7 @@ const char *ui_set_part(UiNode *node, UiPart part, UiPartState state, const UiPa
 const char *ui_set_variation(UiNode *node, Text variation)
 {
     if (variation.length > 128) return "UI theme variation names are limited to 128 bytes";
-    UiPartStyle *style = node->part_style;
+    UiNodeOverrides *style = node->node_overrides;
     if (style && text_equal(style->variation, variation)) return NULL;
     char *name = variation.length ? malloc(variation.length) : NULL;
     if (variation.length && !name) return "out of memory copying UI theme variation";
@@ -297,7 +297,7 @@ const char *ui_set_variation(UiNode *node, Text variation)
                 free(name);
                 return "out of memory creating UI skin overrides";
             }
-            node->part_style = style;
+            node->node_overrides = style;
         }
     }
     if (style) {
@@ -344,7 +344,7 @@ void ui_refresh_appearance(UiNode *node)
     node->has_themed_parts = false;
     node->has_themed_alignment = false;
     unsigned fields = node->style_overrides;
-    Text variation = node->part_style ? node->part_style->variation : (Text){0};
+    Text variation = node->node_overrides ? node->node_overrides->variation : (Text){0};
     for (const UiNode *ancestor = node; ancestor; ancestor = ancestor->parent) {
         const UiThemeResource *theme = ancestor->theme_resource;
         if (theme) {

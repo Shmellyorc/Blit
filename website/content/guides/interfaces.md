@@ -272,3 +272,19 @@ free(pixels)
 free(target)
 free(meter)
 ```
+
+### Wrap a row when the viewport narrows
+
+Give the flow an available width. With room for two items, the third starts a second row and increases the height of the enclosing stack.
+
+```blit
+import ui
+
+items := ui.hflow([ui.panel(size = vec2(12, 8)), ui.panel(size = vec2(12, 8)),
+    ui.panel(size = vec2(12, 8))], spacing = 2)
+ui.style(items, horizontal = ui.align.STRETCH)
+root := ui.stackpanel(items, axis = ui.axis.VERTICAL)
+assert(ui.layout(root, size = vec2(30, -1)).height == 18)
+assert(ui.layout(root, size = vec2(40, -1)).height == 8)
+free(root)
+```

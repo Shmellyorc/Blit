@@ -11,6 +11,7 @@ typedef struct {
     uint64_t epoch;
     uint64_t scene;
     int64_t touch;
+    double split_grab;
     bool processed;
     bool editing;
 } UiInteraction;

@@ -476,6 +476,12 @@ static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiNode **result
         return NULL;
     }
     Rect content = node->style.clip ? ui_intersection(ui_content_bounds(node), clip) : clip;
+    bool split = ui_split_kind(node->kind);
+    bool divider = split && node->visible_children == 2;
+    if (divider && ui_contains_point(content, point) && ui_contains_point(ui_split_divider(node), point)) {
+        *result = node;
+        return NULL;
+    }
     const char *failure = NULL;
     if (ui_contains_point(content, point)) {
         if (!ui_paint_order(node)) {
@@ -486,7 +492,7 @@ static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiNode **result
         }
     }
     if (!failure && !*result && ui_contains_point(node->bounds, point) &&
-        (ui_can_focus(node) || node->kind == UI_SCROLL || node->kind == UI_LISTVIEW)) {
+        ((!split && ui_can_focus(node)) || node->kind == UI_SCROLL || node->kind == UI_LISTVIEW)) {
         *result = node;
     }
     return failure;
@@ -548,11 +554,27 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
             double x = input->pointer.x - origin.x, y = input->pointer.y - origin.y;
             focus->caret = pick_caret(focus, x, y);
             focus->selection = focus->caret;
+        } else if (focus && ui_is_split(focus)) {
+            Rect gap = ui_split_divider(focus);
+            interaction->split_grab = ui_split_horizontal(focus) ? input->pointer.x - gap.x - gap.width * 0.5 :
+                                                                     input->pointer.y - gap.y - gap.height * 0.5;
         }
     }
     UiNode *pressed = resolve(context, interaction->pressed);
     if (!failure && ui_focusable(pressed) && ui_inside_tree(pressed, root)) {
-        if (pressed->kind == UI_SLIDER && (input->pointer_down || input->pointer_pressed)) {
+        if (ui_is_split(pressed) && !input->pointer_canceled && input->pointer_present &&
+            (input->pointer_down || input->pointer_released) && !input->pointer_pressed) {
+            Rect content = ui_content_bounds(pressed), gap = ui_split_divider(pressed);
+            bool horizontal = ui_split_horizontal(pressed);
+            double gap_size = horizontal ? gap.width : gap.height;
+            double travel = (horizontal ? content.width : content.height) - gap_size;
+            double pointer = horizontal ? input->pointer.x - content.x : input->pointer.y - content.y;
+            if (travel > 0) {
+                double fraction = (pointer - interaction->split_grab - gap_size * 0.5) / travel;
+                failure = ui_set_split(pressed, fmax(0, fmin(1, fraction)));
+            }
+            *consumed = true;
+        } else if (pressed->kind == UI_SLIDER && (input->pointer_down || input->pointer_pressed)) {
             Rect content = ui_content_bounds(pressed);
             double radius = fmin(5, fmin(content.width, content.height) * 0.5);
             double travel = content.width - 2 * radius;
@@ -595,6 +617,13 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
     bool slider = focused && focused->kind == UI_SLIDER;
     bool options = focused && focused->kind == UI_OPTIONBUTTON;
     bool multiline = focused && focused->kind == UI_TEXTAREA;
+    if (focused && ui_is_split(focused) && !input.next && !input.previous &&
+        (ui_split_horizontal(focused) ? horizontal : vertical)) {
+        bool decrease = ui_split_horizontal(focused) ? input.left : input.up;
+        double desired = ui_layout_options(focused).split + (decrease ? -0.05 : 0.05);
+        *consumed = true;
+        return ui_set_split(focused, fmax(0, fmin(1, desired)));
+    }
     if (input.next || input.previous || (vertical && !multiline) ||
         (horizontal && !slider && !options && !ui_editable(focused))) {
         UiNode *next = next_focus(root, focused, input.previous || input.up || input.left);
