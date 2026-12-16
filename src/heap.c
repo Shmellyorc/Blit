@@ -2452,12 +2452,17 @@ static bool reserve_ui_children(ManagedObject *parent, size_t count)
            reserve(&parent->array.data, &parent->array.capacity, parent->array.count + count, sizeof(Entry));
 }
 
-static void attach_ui(Heap *heap, ManagedObject *parent, ManagedObject *child)
+static void own_ui(Heap *heap, ManagedObject *parent, ManagedObject *child)
 {
     Array *owned = &parent->array;
     child->owner = handle_of(heap, parent);
     child->claim = 0;
     ((Entry *)owned->data)[owned->count++] = (Entry){heap_ui_ref(child->ui), true};
+}
+
+static void attach_ui(Heap *heap, ManagedObject *parent, ManagedObject *child)
+{
+    own_ui(heap, parent, child);
     ui_attach(parent->ui, child->ui);
 }
 
@@ -2471,6 +2476,52 @@ static size_t ui_child_slot(const ManagedObject *parent, ObjectHandle child)
         }
     }
     return SIZE_MAX;
+}
+
+HeapStatus heap_ui_set_tooltip(Heap *heap, Value owner_value, Value tooltip_value, uint64_t delay)
+{
+    if (heap_mutation_blocked(heap, owner_value) || heap_mutation_blocked(heap, tooltip_value)) return HEAP_MUTATION_GUARDED;
+    ManagedObject *owner;
+    HeapStatus status = resolve_ui(heap, owner_value, &owner);
+    if (status != HEAP_OK) return status;
+    UiNode *old = ui_tooltip(owner->ui);
+    ManagedObject *tooltip = NULL;
+    if (tooltip_value.kind != VALUE_NIL) {
+        status = resolve_ui(heap, tooltip_value, &tooltip);
+        if (status != HEAP_OK) return status;
+        if (tooltip->ui == old) {
+            ui_bind_tooltip(owner->ui, old, delay);
+            return HEAP_OK;
+        }
+        if (!ui_accepts_tooltip(owner->ui, tooltip->ui) ||
+            owned_by(heap, owner_value.as.object.handle, tooltip_value.as.object.handle)) return HEAP_UI_TREE;
+        if (!has_claim(tooltip, tooltip_value)) return HEAP_BORROWED;
+        if (tooltip->active_iterators) return HEAP_ITERATING;
+        if (!ui_prepare_tooltip(owner->ui)) return HEAP_NO_MEMORY;
+    }
+    if (!tooltip && !old) return HEAP_OK;
+    if (owner->active_iterators) return HEAP_ITERATING;
+    Array *array = &owner->array;
+    size_t slot = SIZE_MAX;
+    ObjectHandle old_handle = {0};
+    if (old) {
+        old_handle = ui_handle(old);
+        slot = ui_child_slot(owner, old_handle);
+        if (slot == SIZE_MAX) return HEAP_UI_TREE;
+        if (heap_mutation_blocked(heap, heap_ui_ref(old))) return HEAP_MUTATION_GUARDED;
+        if (heap->objects[old_handle.index].active_iterators) return HEAP_ITERATING;
+    } else if (!reserve(&array->data, &array->capacity, array->count + 1, sizeof(Entry))) {
+        return HEAP_NO_MEMORY;
+    }
+    if (old) {
+        Entry *entry = (Entry *)array->data + slot;
+        --array->count;
+        memmove(entry, entry + 1, (array->count - slot) * sizeof *entry);
+    }
+    if (tooltip) own_ui(heap, owner, tooltip);
+    ui_bind_tooltip(owner->ui, tooltip ? tooltip->ui : NULL, delay);
+    if (old) destroy_tree(heap, old_handle.index);
+    return HEAP_OK;
 }
 
 HeapStatus heap_ui_adopt_children(Heap *heap, Value parent_value, Value children)
@@ -2622,7 +2673,8 @@ HeapStatus heap_ui_detach(Heap *heap, Value parent_value, Value child_value, uin
         return status;
     }
     size_t slot = ui_child_slot(parent, child_value.as.object.handle);
-    if (slot == SIZE_MAX || ui_parent(child->ui) != parent->ui || ui_item_content(child->ui) || ui_file_dialog_owner(child->ui)) {
+    if (slot == SIZE_MAX || ui_parent(child->ui) != parent->ui || ui_kind(child->ui) == UI_TOOLTIP ||
+        ui_item_content(child->ui) || ui_file_dialog_owner(child->ui)) {
         return HEAP_UI_TREE;
     }
     status = remove_entry(heap, parent, slot, frame, result);

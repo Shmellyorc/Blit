@@ -190,6 +190,10 @@ UiStyle ui_default_style(UiKind kind)
         style.minimum = (Vec2){32, 24};
         style.padding = (UiInsets){4, 4, 4, 4};
         break;
+    case UI_TOOLTIP:
+        style.padding = (UiInsets){8, 6, 8, 6};
+        style.offset = (Vec2){12, 14};
+        break;
     case UI_DIALOG: case UI_WINDOW:
         style.minimum = (Vec2){100, 44};
         style.padding = (UiInsets){8, 5, 8, 8};
@@ -330,6 +334,8 @@ void ui_destroy(UiNode *node)
         return;
     }
     ui_detach(node);
+    UiNode *tooltip = ui_tooltip(node);
+    if (tooltip) ui_detach(tooltip);
     for (size_t i = 0; i < node->child_count; ++i) {
         node->children[i]->parent = NULL;
         node->children[i]->suppressed = false;
@@ -469,7 +475,7 @@ bool ui_event_supported(UiKind kind, UiEvent event)
     case UI_EVENT_EXPANSION_CHANGED: return kind == UI_TREEVIEW;
     case UI_EVENT_SUBMITTED: return kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_SPINBOX || kind == UI_FILEDIALOG;
     case UI_EVENT_CHANGED:
-        return ui_overlay_kind(kind) || ui_is_collection_kind(kind) || ui_boolean_kind(kind) || ui_range_kind(kind) ||
+        return (ui_overlay_kind(kind) && kind != UI_TOOLTIP) || ui_is_collection_kind(kind) || ui_boolean_kind(kind) || ui_range_kind(kind) ||
                kind == UI_BUTTON || kind == UI_TEXTUREBUTTON ||
                kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON || ui_color_kind(kind) || kind == UI_TEXTBOX || kind == UI_TEXTAREA || ui_has_header(kind);
     default: return false;
@@ -511,7 +517,8 @@ ObjectHandle ui_signal(const UiNode *node, UiEvent event)
 
 static unsigned subtree_height(const UiNode *node)
 {
-    unsigned height = 0;
+    const UiNode *tooltip = ui_tooltip(node);
+    unsigned height = tooltip ? subtree_height(tooltip) : 0;
     for (size_t i = 0; i < node->child_count; ++i) {
         unsigned child = subtree_height(node->children[i]);
         if (child > height) {
@@ -535,6 +542,7 @@ static bool fits_child(const UiNode *parent, const UiNode *child)
 
 bool ui_accepts_child(const UiNode *parent, const UiNode *child)
 {
+    if (child->kind == UI_TOOLTIP) return false;
     if (parent->kind == UI_MENUITEM && child->kind != UI_POPUPMENU) return false;
     if (parent->kind == UI_MENUBAR && child->kind != UI_MENUITEM) return false;
     if (parent->kind == UI_POPUPMENU && child->kind != UI_MENUITEM && child->kind != UI_HSEPARATOR) return false;
@@ -613,6 +621,12 @@ void ui_detach(UiNode *child)
 {
     UiNode *parent = child->parent;
     if (!parent) {
+        return;
+    }
+    if (ui_tooltip(parent) == child) {
+        parent->node_overrides->tooltip = NULL;
+        child->parent = NULL;
+        ui_refresh_theme_tree(child);
         return;
     }
     bool affects_layout = ui_participates(child) || (parent->kind == UI_TABPANEL && child->style.visible);
@@ -1118,7 +1132,37 @@ static void free_choices(Text *choices, size_t count)
 
 bool ui_overlay_kind(UiKind kind)
 {
-    return kind == UI_POPUP || kind == UI_POPUPMENU || ui_titled_overlay(kind);
+    return kind == UI_POPUP || kind == UI_POPUPMENU || kind == UI_TOOLTIP || ui_titled_overlay(kind);
+}
+
+UiNode *ui_tooltip(const UiNode *owner)
+{
+    return owner && owner->node_overrides ? owner->node_overrides->tooltip : NULL;
+}
+
+bool ui_accepts_tooltip(const UiNode *owner, const UiNode *tooltip)
+{
+    return tooltip->kind == UI_TOOLTIP && fits_child(owner, tooltip);
+}
+
+bool ui_prepare_tooltip(UiNode *owner)
+{
+    return ui_make_node_overrides(owner);
+}
+
+void ui_bind_tooltip(UiNode *owner, UiNode *tooltip, uint64_t delay)
+{
+    if (ui_tooltip(owner) != tooltip) {
+        UiNode *old = ui_tooltip(owner);
+        if (old) ui_detach(old);
+        if (tooltip) {
+            ui_detach(tooltip);
+            tooltip->parent = owner;
+            owner->node_overrides->tooltip = tooltip;
+            ui_refresh_theme_tree(tooltip);
+        }
+    }
+    if (tooltip) tooltip->node_overrides->tooltip_delay = delay;
 }
 
 bool ui_overlay_open(const UiNode *node)

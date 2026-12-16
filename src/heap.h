@@ -240,6 +240,7 @@ HeapStatus heap_ui_signal(Heap *heap, Value node, UiEvent event, const SignalInf
                           uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_ui_adopt_children(Heap *heap, Value parent, Value children);
 HeapStatus heap_ui_add(Heap *heap, Value parent, Value child, bool reparent);
+HeapStatus heap_ui_set_tooltip(Heap *heap, Value owner, Value tooltip, uint64_t delay);
 HeapStatus heap_ui_adopt_row(Heap *heap, Value view, Value row, uint64_t factory_frame);
 HeapStatus heap_ui_discard_row(Heap *heap, Value view, uint64_t frame);
 HeapStatus heap_guard_ui(Heap *heap, Value tree, HeapMutationGuard *guard);

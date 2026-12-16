@@ -8522,6 +8522,7 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
     case NATIVE_UI_POPUPMENU: kind = UI_POPUPMENU; break;
     case NATIVE_UI_MENUBAR: kind = UI_MENUBAR; break;
     case NATIVE_UI_MENUITEM: kind = UI_MENUITEM; break;
+    case NATIVE_UI_TOOLTIP: kind = UI_TOOLTIP; break;
     default:
         kind = pages_or_canvas ? (UiKind)(UI_TABPANEL + (operation - NATIVE_UI_TABPANEL)) :
                new_container ? (UiKind)(UI_STACKPANEL + (operation - NATIVE_UI_STACKPANEL)) :
@@ -8615,7 +8616,7 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
     }
     UiNode *node = NULL;
     const char *failure = ui_create(kind, name, title, style, fields, &node);
-    if (!failure && overlay && kind != UI_POPUPMENU) {
+    if (!failure && overlay && kind != UI_POPUPMENU && kind != UI_TOOLTIP) {
         if (kind == UI_WINDOW) {
             failure = ui_configure_overlay(node, args[4].bound && args[4].value.as.boolean, false);
             ui_set_window_resizable(node, !args[5].bound || args[5].value.as.boolean);
@@ -9187,6 +9188,11 @@ static bool native_ui_value(Vm *vm, const Frame *frame, NativeId operation, UiNo
     return dispatch_ui_notices(vm, frame, &notices);
 }
 
+static UiNode *resolve_ui_node(void *context, ObjectHandle handle)
+{
+    return heap_ui_node(context, handle);
+}
+
 static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawing)
 {
     Font *font;
@@ -9205,7 +9211,7 @@ static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawin
         size = (Vec2){style.size.x < 0 ? target.x : style.size.x, style.size.y < 0 ? target.y : style.size.y};
     }
     failure = ui_layout(node, font, pos, size);
-    if (!failure && vm->ui.overlay_count && object_handle_equal(vm->ui.root, ui_handle(node))) {
+    if (!failure && (vm->ui.overlay_count || vm->ui.tooltip.shown) && object_handle_equal(vm->ui.root, ui_handle(node))) {
         Vec2 target;
         Rect viewport = graphics_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
         for (size_t i = 0; i < vm->ui.overlay_count && !failure; ++i) {
@@ -9219,6 +9225,8 @@ static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawin
                 if (!failure) entry->reveal_focus = false;
             }
         }
+        UiNode *tip = ui_shown_tooltip(&vm->ui, node, resolve_ui_node, &vm->heap);
+        if (!failure && tip) failure = ui_layout_tooltip(tip, font, viewport, vm->ui.pointer);
     }
     return failure;
 }
@@ -9308,16 +9316,19 @@ static bool sync_ui_item_rows(Vm *vm, const Frame *frame, Value owner, UiNode *n
 
 static bool sync_ui_templates(Vm *vm, const Frame *frame, UiNode *root, Rect clip, NativeId operation)
 {
-    if (!ui_has_item_templates(root)) return true;
     Value owner = heap_ui_ref(root);
-    if (!ui_overlay_kind(ui_kind(root)) && !sync_ui_item_rows(vm, frame, owner, root, clip, operation)) return false;
-    if (!object_handle_equal(vm->ui.root, ui_handle(root))) return true;
-    for (size_t i = 0; i < vm->ui.overlay_count; ++i) {
-        UiNode *layer = heap_ui_node(&vm->heap, vm->ui.overlays[i].node);
-        if (!ui_overlay_visible(layer, root)) continue;
-        if (!sync_ui_item_rows(vm, frame, owner, layer, clip, operation)) return false;
+    if (ui_has_item_templates(root)) {
+        if (!ui_overlay_kind(ui_kind(root)) && !sync_ui_item_rows(vm, frame, owner, root, clip, operation)) return false;
+        if (object_handle_equal(vm->ui.root, ui_handle(root))) {
+            for (size_t i = 0; i < vm->ui.overlay_count; ++i) {
+                UiNode *layer = heap_ui_node(&vm->heap, vm->ui.overlays[i].node);
+                if (!ui_overlay_visible(layer, root)) continue;
+                if (!sync_ui_item_rows(vm, frame, owner, layer, clip, operation)) return false;
+            }
+        }
     }
-    return true;
+    UiNode *tip = ui_shown_tooltip(&vm->ui, root, resolve_ui_node, &vm->heap);
+    return !tip || !ui_has_item_templates(tip) || sync_ui_item_rows(vm, frame, owner, tip, clip, operation);
 }
 
 static const char *const tree_placements[] = {
@@ -9474,12 +9485,19 @@ static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, cons
     return check_heap(vm, frame, span, status) && ui_failure(vm, frame, operation, failure);
 }
 
-static UiNode *resolve_ui_node(void *context, ObjectHandle handle);
+static bool ui_scene_accepts_input(const Vm *vm)
+{
+    const Scene *scene = find_scene(vm, vm->ui.scene);
+    return !vm->ui.scene || (scene && scene->input_enabled && !scene->retiring);
+}
 
 static bool native_ui_draw(Vm *vm, const Frame *frame, UiNode *node, const Slot *args)
 {
+    if (vm->ui.tooltip.node.generation && !ui_scene_accepts_input(vm)) {
+        vm->ui.tooltip = (UiTooltipHover){0};
+    }
     const char *failure = layout_ui(vm, node, args, true);
-    if (!failure && ui_has_item_templates(node)) {
+    if (!failure && (ui_has_item_templates(node) || vm->ui.tooltip.shown)) {
         Vec2 target;
         Rect clip = graphics_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
         if (!sync_ui_templates(vm, frame, node, clip, NATIVE_UI_DRAW)) return false;
@@ -9493,17 +9511,6 @@ static bool native_ui_draw(Vm *vm, const Frame *frame, UiNode *node, const Slot 
         failure = failure ? failure : restore;
     }
     return ui_failure(vm, frame, NATIVE_UI_DRAW, failure);
-}
-
-static UiNode *resolve_ui_node(void *context, ObjectHandle handle)
-{
-    return heap_ui_node(context, handle);
-}
-
-static bool ui_scene_accepts_input(const Vm *vm)
-{
-    const Scene *scene = find_scene(vm, vm->ui.scene);
-    return !vm->ui.scene || (scene && scene->input_enabled && !scene->retiring);
 }
 
 static const char *update_ui_ime(Vm *vm)
@@ -9562,6 +9569,7 @@ static void ui_pointer(Vm *vm, UiInputFrame *frame)
         frame->pointer_present = vm->input_trace.mode == INPUT_TRACE_REPLAY ?
                                  vm->input_trace.has_position : graphics_is_open(vm->graphics);
         frame->pointer_present = frame->pointer_present && !vm_mouse(vm, &frame->pointer);
+        frame->pointer_outside = vm->input_trace.mode != INPUT_TRACE_REPLAY && !graphics_has_mouse_focus(vm->graphics);
         Text left = text_from_cstr("left");
         input_mouse_button(vm->input, left, INPUT_DOWN, &frame->pointer_down);
         input_mouse_button(vm->input, left, INPUT_PRESSED, &frame->pointer_pressed);
@@ -9709,6 +9717,9 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
         return ui_failure(vm, frame, NATIVE_UI_UPDATE, failure);
     }
     if (!scene_input_enabled(frame)) {
+        if (object_handle_equal(vm->ui.root, ui_handle(node))) {
+            vm->ui.tooltip = (UiTooltipHover){0};
+        }
         *result = value_bool(false);
         return true;
     }
@@ -9729,6 +9740,10 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
     ObjectHandle focused = vm->ui.focused;
     if (!failure) {
         read_ui_input(vm, &input);
+        if (input.pointer_present && !input.pointer_outside && !input.pointer_touch) {
+            if (vm->automatic_frames) input.now = vm->game_clock.frame_now;
+            else if (!scheduler_now(vm, &input.now)) failure = "could not read the UI hover clock";
+        }
     }
     UiNotices notices = {0};
     bool consumed = false;
@@ -9796,7 +9811,11 @@ static bool native_ui_overlay(Vm *vm, const Frame *frame, NativeId operation, co
     if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) return false;
     if (!ui_overlay_kind(ui_kind(node))) return ui_failure(vm, frame, operation, "expected a retained UI overlay");
     if (operation == NATIVE_UI_POPUP_OPEN) {
-        *result = value_bool(ui_overlay_visible(node, ui_root(node)));
+        const UiNode *root = ui_root(node);
+        bool open = ui_kind(node) == UI_TOOLTIP ?
+            ui_scene_accepts_input(vm) && ui_shown_tooltip(&vm->ui, root, resolve_ui_node, &vm->heap) == node :
+            ui_overlay_visible(node, root);
+        *result = value_bool(open);
         return true;
     }
     if (vm->ui_row_building)
@@ -9848,6 +9867,13 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
     switch (operation) {
     case NATIVE_UI_ADD: case NATIVE_UI_REPARENT:
         return check_heap(vm, frame, span, heap_ui_add(&vm->heap, parent, args[1].value, operation == NATIVE_UI_REPARENT));
+    case NATIVE_UI_SET_TOOLTIP: {
+        uint64_t delay;
+        if (!game_clock_duration(args[2].bound ? args[2].value.as.decimal : 0.5, &delay))
+            return ui_failure(vm, frame, operation, "tooltip delay must be finite, nonnegative and representable");
+        Value tooltip = args[1].bound ? args[1].value : (Value){.kind = VALUE_NIL};
+        return check_heap(vm, frame, span, heap_ui_set_tooltip(&vm->heap, parent, tooltip, delay));
+    }
     case NATIVE_UI_DETACH:
         return check_heap(vm, frame, span, heap_ui_detach(&vm->heap, parent, args[1].value, frame->id, result));
     case NATIVE_UI_FIND: *result = heap_ui_ref(ui_find(node, value_string_text(args[1].value))); return true;
@@ -12315,10 +12341,11 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     case NATIVE_UI_TABPANEL: case NATIVE_UI_FOLDPANEL: case NATIVE_UI_CANVASVIEW:
     case NATIVE_UI_POPUP: case NATIVE_UI_DIALOG: case NATIVE_UI_WINDOW:
     case NATIVE_UI_POPUPMENU: case NATIVE_UI_MENUBAR: case NATIVE_UI_MENUITEM:
+    case NATIVE_UI_TOOLTIP:
         return native_ui_create(vm, frame, id, args, result);
     case NATIVE_UI_FILEDIALOG:
         return native_ui_filedialog(vm, frame, args, result);
-    case NATIVE_UI_FILE_DIALOG_LOCATION: case NATIVE_UI_SET_FILE_DIALOG_LOCATION:
+    case NATIVE_UI_FILE_DIALOG_LOCATION: case NATIVE_UI_SET_FILE_DIALOG_LOCATION: case NATIVE_UI_SET_TOOLTIP:
         return native_ui(vm, frame, id, args, result);
     case NATIVE_UI_TOGGLESWITCH: case NATIVE_UI_HSLIDER: case NATIVE_UI_VSLIDER:
     case NATIVE_UI_SCROLLBAR: case NATIVE_UI_HSCROLLBAR: case NATIVE_UI_VSCROLLBAR:

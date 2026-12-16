@@ -948,7 +948,7 @@ const char *ui_resize_window(UiNode *node, Vec2 size, Rect viewport)
     return ui_set_style(node, style, UI_STYLE_SIZE);
 }
 
-const char *ui_layout_overlay(UiNode *node, const Font *font, Rect viewport)
+static const char *layout_overlay(UiNode *node, const Font *font, Rect viewport, const Vec2 *pointer)
 {
     const Font *inherited_font = NULL;
     double inherited_size = 0;
@@ -960,6 +960,12 @@ const char *ui_layout_overlay(UiNode *node, const Font *font, Rect viewport)
                                   inherited_size > 0 ? inherited_size : 16, (Vec2){viewport.width, viewport.height});
     if (failure) return failure;
     Vec2 size = {fmin(viewport.width, node->measured.x), fmin(viewport.height, node->measured.y)};
+    if (pointer) {
+        Vec2 offset = node->style.offset;
+        Rect anchor = {pointer->x + offset.x, pointer->y + fmin(0, offset.y), 0, fabs(offset.y)};
+        arrange(node, ui_popup_placement(anchor, viewport, size, fmin(24, size.y)).bounds);
+        return NULL;
+    }
     Vec2 position;
     if (node->kind == UI_POPUPMENU && node->parent && node->parent->kind == UI_MENUITEM) {
         Rect box = menu_placement(node->parent, viewport, size);
@@ -971,6 +977,16 @@ const char *ui_layout_overlay(UiNode *node, const Font *font, Rect viewport)
     position = constrain_overlay((Vec2){position.x + node->style.offset.x, position.y + node->style.offset.y}, viewport, size);
     arrange(node, (Rect){position.x, position.y, size.x, size.y});
     return NULL;
+}
+
+const char *ui_layout_overlay(UiNode *node, const Font *font, Rect viewport)
+{
+    return layout_overlay(node, font, viewport, NULL);
+}
+
+const char *ui_layout_tooltip(UiNode *node, const Font *font, Rect viewport, Vec2 pointer)
+{
+    return layout_overlay(node, font, viewport, &pointer);
 }
 
 Rect ui_child_viewport(const UiNode *node, Rect clip)

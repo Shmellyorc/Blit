@@ -19,6 +19,13 @@ typedef struct {
 } UiOverlayCapture;
 
 typedef struct {
+    ObjectHandle node;
+    uint64_t since;
+    bool shown;
+    bool blocked;
+} UiTooltipHover;
+
+typedef struct {
     ObjectHandle root;
     ObjectHandle focused;
     ObjectHandle hovered;
@@ -31,6 +38,7 @@ typedef struct {
     UiOverlayCapture overlay_capture;
     ObjectHandle overlay_hover;
     UiPart overlay_hover_part;
+    UiTooltipHover tooltip;
     uint64_t epoch;
     uint64_t scene;
     int64_t touch;
@@ -48,12 +56,14 @@ typedef struct {
     Vec2 pointer;
     Vec2 wheel;
     Rect viewport;
+    uint64_t now;
     bool pointer_present;
     bool pointer_down;
     bool pointer_pressed;
     bool pointer_released;
     bool pointer_canceled;
     bool pointer_touch;
+    bool pointer_outside;
     bool next;
     bool previous;
     bool left;
@@ -100,6 +110,7 @@ typedef UiNode *(*UiResolve)(void *context, ObjectHandle handle);
 
 void ui_dispose_interaction(UiInteraction *interaction);
 bool ui_overlay_visible(const UiNode *node, const UiNode *root);
+UiNode *ui_shown_tooltip(const UiInteraction *interaction, const UiNode *root, UiResolve resolve, void *context);
 bool ui_focus_allowed(const UiInteraction *interaction, const UiNode *node, UiResolve resolve, void *context);
 const char *ui_prune_overlays(UiInteraction *interaction, UiNode *root, UiResolve resolve, void *context, UiNotices *notices);
 const char *ui_open_overlay(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices);

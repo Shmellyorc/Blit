@@ -253,7 +253,9 @@ ui.popup Create retained floating content anchored to its parent. Attach it to a
 ui.dialog Create a centered modal overlay with a title bar, close control and retained children.
 ui.open_popup Open an attached Popup, PopupMenu, Dialog, UIWindow or FileDialog and move focus into it.
 ui.close_popup Close a retained overlay. Closing a nonmodal UIWindow keeps unrelated windows open.
-ui.popup_open Return whether a Popup, PopupMenu, Dialog, UIWindow or FileDialog is currently open and visible.
+ui.popup_open Return whether a Popup, PopupMenu, Dialog, UIWindow, FileDialog or Tooltip is currently visible.
+ui.tooltip Create a passive floating surface containing retained UI nodes. Attach it with ui.set_tooltip.
+ui.set_tooltip Transfer a Tooltip to a retained node for delayed mouse hover. Pass nil to remove the current Tooltip.
 ui.window Create an in-game window with a draggable title bar, close control, optional resizing and optional modality.
 ui.popupmenu Create a scrollable retained menu from MenuItem and HSeparator rows.
 ui.menuitem Create an enabled or disabled command or attach a nested PopupMenu to the item.

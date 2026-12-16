@@ -234,6 +234,7 @@ const char *graphics_set_size_limit(Graphics *graphics, bool maximum, int width,
 uint32_t graphics_monitor(const Graphics *graphics);
 const char *graphics_set_monitor(Graphics *graphics, uint32_t id);
 const char *graphics_mouse(Graphics *graphics, Vec2 *position);
+bool graphics_has_mouse_focus(const Graphics *graphics);
 const char *graphics_mouse_delta(Graphics *graphics, Vec2 movement, Vec2 *logical);
 const char *graphics_set_letterbox(Graphics *graphics, uint32_t color);
 const char *graphics_set_fps_cap(Graphics *graphics, double fps);

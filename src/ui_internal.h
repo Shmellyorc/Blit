@@ -150,6 +150,8 @@ typedef struct UiNodeOverrides {
     UiCollection *collection;
     UiItemTemplate *item_template;
     UiFileDialog *file_dialog;
+    UiNode *tooltip;
+    uint64_t tooltip_delay;
     bool overlay_open;
     bool overlay_modal;
     bool dismiss_outside;

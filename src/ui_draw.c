@@ -827,6 +827,8 @@ static const char *draw_ui_frame(UiNode *root, Graphics *graphics, ObjectHandle 
         }
     }
     if (!failure && popup) failure = draw_popup(&draw, popup, choices, color_capture, viewport, clip);
+    UiNode *tip = interaction ? ui_shown_tooltip(interaction, root, resolve, context) : NULL;
+    if (!failure && tip) failure = draw_retained_overlay(&draw, tip, clip);
     const char *restored = graphics_set_scissor(graphics, clipped ? &previous : NULL);
     return failure ? failure : restored;
 }

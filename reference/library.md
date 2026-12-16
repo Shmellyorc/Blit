@@ -1774,7 +1774,7 @@ Select `ui.control.ALL` for common defaults or one of `PANEL`, `STACK`,
 `SCROLLBAR`, `HSCROLLBAR`, `VSCROLLBAR`, `SEPARATOR`, `HSEPARATOR`,
 `VSEPARATOR`, `SPINBOX`, `MENUBUTTON`, `COLORPICKER`, `COLORPICKERBUTTON`,
 `GRIDVIEW`, `TREEVIEW`, `POPUP`, `DIALOG`, `UIWINDOW`, `POPUPMENU`, `MENUBAR`,
-`MENUITEM`, or `FILEDIALOG` for individual control kinds.
+`MENUITEM`, `FILEDIALOG`, or `TOOLTIP` for individual control kinds.
 
 ```blit
 import font
@@ -1887,7 +1887,7 @@ the focused button also closes its open popup.
 | `ui.popup(children = nil, size = vec2(-1, -1), name = "", modal = false, dismiss_outside = true)` | Owns floating content anchored to the parent's content origin plus its style offset. |
 | `ui.dialog(children = nil, title = "", size = vec2(-1, -1), name = "", dismiss_outside = false)` | Owns a centered modal surface with a title bar and a close control. |
 | `ui.window(children = nil, title = "", size = vec2(-1, -1), name = "", modal = false, resizable = true)` | Owns an in-game floating window with a draggable title bar, close control and optional resize handle. |
-| `ui.open_popup(node)`, `ui.close_popup(node)`, `ui.popup_open(node) -> bool` | Open a Popup, PopupMenu, Dialog, UIWindow or FileDialog, close it, or query whether it is visible and open. |
+| `ui.open_popup(node)`, `ui.close_popup(node)`, `ui.popup_open(node) -> bool` | Open or close a Popup, PopupMenu, Dialog, UIWindow or FileDialog. `ui.popup_open` also reports whether a Tooltip is visible. |
 
 Attach the overlay to the UI tree before opening it. It stays out of its
 parent's layout and draws over the ordinary UI. Use `-1` on either size axis
@@ -1912,6 +1912,19 @@ and UIWindow, and `ui.part.RESIZE` on resizable UIWindow controls.
 
 Run `blit examples/ui_windows.bl` from the source checkout for an audio mixer
 window, nested preset menus, and a modal reset dialog.
+
+#### Tooltips
+
+| Function | Behavior |
+| --- | --- |
+| `ui.tooltip(children = nil, size = vec2(-1, -1), name = "") -> ui_node` | Creates a floating surface that owns a UI node or an array of nodes. Use `ui.label(...)` for plain text. `-1` measures an axis from its content. |
+| `ui.set_tooltip(node, tooltip = nil, delay = 0.5)` | Attaches a Tooltip to a retained node, transferring ownership. Pass nil to remove it. Replacing or clearing a Tooltip frees its content. Passing the same Tooltip updates its delay. |
+
+A Tooltip opens after mouse hover for `delay` seconds of unscaled time. It
+follows the pointer and fits within the viewport. Leaving the owner, clicking,
+scrolling, or navigating dismisses it. The owner may be a passive node such as
+a label. Tooltip content is display-only, so focus and input stay with the
+underlying UI. Use `ui.control.TOOLTIP` and `ui.part.POPUP` to skin the surface.
 
 #### Menus and commands
 

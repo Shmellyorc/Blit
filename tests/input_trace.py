@@ -141,6 +141,91 @@ end
 print("FileDialog replay verified")
 """
 
+tooltip_checks = """
+import input
+import time
+import ui
+
+target := ui.button("Scan")
+ui.style(target, size = vec2(80, 30))
+label := ui.label("Signal")
+ui.style(label, size = vec2(80, 30), offset = vec2(86, 0))
+focused_button := ui.button("Focus")
+ui.style(focused_button, offset = vec2(170, 0))
+passive_button := ui.button("Passive content")
+tip := ui.tooltip(ui.hbox([ui.label("Starts a scan"), passive_button], spacing = 8))
+label_tip := ui.tooltip(ui.label("Latest signal strength"))
+ui.set_tooltip(target, tip, delay = 0.15)
+ui.set_tooltip(label, label_tip, delay = 0)
+root := ui.panel([target, label, focused_button])
+presses := 0
+
+fn activated()
+    presses += 1
+end
+
+target.pressed.connect(activated)
+passive_button.pressed.connect(activated)
+ui.focus(focused_button)
+time.set_scale(0)
+assert(ui.child_count(target) == 0 and ui.parent(tip) == target)
+
+fn poll_tip() -> bool
+    input.poll()
+    return ui.update(root, size = vec2(240, 140))
+end
+
+assert(not poll_tip() and not ui.popup_open(tip))
+await time.wait(0.05, unscaled = true)
+assert(not poll_tip() and not ui.popup_open(tip))
+await time.wait(0.11, unscaled = true)
+assert(not poll_tip() and ui.popup_open(tip) and ui.focused() == focused_button)
+assert(ui.bounds(tip).width > 80)
+ui.activate(passive_button)
+assert(presses == 0 and ui.focused() == focused_button)
+assert(not poll_tip() and ui.popup_open(tip))
+assert(poll_tip() and not ui.popup_open(tip) and presses == 1 and ui.focused() == target)
+await time.wait(0.3, unscaled = true)
+poll_tip()
+assert(not ui.popup_open(tip))
+assert(not poll_tip() and ui.popup_open(label_tip) and ui.focused() == target)
+assert(not poll_tip() and not ui.popup_open(label_tip))
+assert(not poll_tip() and ui.popup_open(label_tip))
+ui.style(label, visible = false)
+assert(not ui.popup_open(label_tip))
+ui.set_tooltip(label)
+try
+    ui.name(label_tip)
+    assert(false)
+catch problem
+    assert(problem != "")
+end
+try
+    ui.open_popup(tip)
+    assert(false)
+catch problem
+    assert(problem == "ui.open_popup: tooltips open automatically on hover")
+end
+free(root)
+print("Tooltip replay verified")
+"""
+
+tooltip_scene = """
+import ui
+
+owner := ui.button("Inspect")
+tip := ui.tooltip(ui.label("Scene inspector"))
+ui.set_tooltip(owner, tip, delay = 0)
+polls := 0
+
+export fn update(delta : float)
+    polls += 1
+    if polls == 2 then assert(not ui.popup_open(tip)) end
+    assert(not ui.update(owner, size = vec2(100, 40)))
+    assert(ui.popup_open(tip) == (polls != 2))
+end
+"""
+
 
 def run(*args, expected=0):
     result = subprocess.run(args, cwd=project, env=env, capture_output=True, text=True, timeout=15)
@@ -223,6 +308,35 @@ with tempfile.TemporaryDirectory(prefix="blit-input-trace-") as temporary:
     entry.write_text(file_dialog_checks, encoding="utf-8")
     result = run(blit, "--virtual-time", "--debug-memory", "--replay-input", file_trace, entry)
     assert result.stdout == "FileDialog replay verified\n" and not result.stderr, result
+
+    tip_trace = project / "tooltip.inp"
+    hover = events(position=(8, 9))
+    moved = events(position=(11, 12))
+    click = events(b"\x03\x01", b"\x04\x01", position=(11, 12))
+    label_hover = events(position=(100, 10))
+    tip_trace.write_bytes(magic + hover * 3 + moved + click + moved + label_hover + events(position=(120, 100)) + label_hover)
+    entry.write_text(tooltip_checks, encoding="utf-8")
+    result = run(blit, "--virtual-time", "--debug-memory", "--replay-input", tip_trace, entry)
+    assert result.stdout == "Tooltip replay verified\n" and not result.stderr, result
+
+    (project / "tooltip_scene.bl").write_text(tooltip_scene, encoding="utf-8")
+    entry.write_text("""
+import input
+import scene
+
+screen := scene.add("tooltip_scene.bl")
+input.poll()
+scene.update(0.016)
+scene.configure(screen, input_enabled = false)
+input.poll()
+scene.update(0.016)
+scene.configure(screen, input_enabled = true)
+input.poll()
+scene.update(0.016)
+print("Tooltip scene verified")
+""", encoding="utf-8")
+    result = run(blit, "--virtual-time", "--debug-memory", "--replay-input", tip_trace, entry)
+    assert result.stdout == "Tooltip scene verified\n" and not result.stderr, result
 
     bad = project / "invalid.inp"
     entry.write_text(recorded_check, encoding="utf-8")

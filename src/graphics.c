@@ -2204,6 +2204,11 @@ const char *graphics_set_monitor(Graphics *graphics, uint32_t id)
     return SDL_SetWindowPosition(graphics->window, (int)x, (int)y) ? NULL : gpu_error(graphics);
 }
 
+bool graphics_has_mouse_focus(const Graphics *graphics)
+{
+    return graphics_is_open(graphics) && SDL_GetMouseFocus() == graphics->window;
+}
+
 const char *graphics_mouse(Graphics *graphics, Vec2 *position)
 {
     if (!graphics_is_open(graphics)) {

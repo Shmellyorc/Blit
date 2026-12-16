@@ -32,7 +32,7 @@ typedef enum {
     UI_SPLITPANEL, UI_HSPLIT, UI_VSPLIT, UI_TABPANEL, UI_FOLDPANEL, UI_CANVASVIEW,
     UI_TOGGLESWITCH, UI_HSLIDER, UI_VSLIDER, UI_SCROLLBAR, UI_HSCROLLBAR, UI_VSCROLLBAR,
     UI_SEPARATOR, UI_HSEPARATOR, UI_VSEPARATOR, UI_SPINBOX, UI_MENUBUTTON, UI_COLORPICKER, UI_COLORPICKERBUTTON, UI_GRIDVIEW, UI_TREEVIEW, UI_POPUP, UI_DIALOG, UI_WINDOW,
-    UI_POPUPMENU, UI_MENUBAR, UI_MENUITEM, UI_FILEDIALOG, UI_CONTROL_COUNT,
+    UI_POPUPMENU, UI_MENUBAR, UI_MENUITEM, UI_FILEDIALOG, UI_TOOLTIP, UI_CONTROL_COUNT,
 } UiKind;
 
 typedef enum { UI_START, UI_MIDDLE, UI_END, UI_STRETCH } UiAlign;
@@ -286,6 +286,10 @@ bool ui_overlay_kind(UiKind kind);
 bool ui_overlay_open(const UiNode *node);
 bool ui_overlay_modal(const UiNode *node);
 bool ui_overlay_dismiss_outside(const UiNode *node);
+UiNode *ui_tooltip(const UiNode *owner);
+bool ui_accepts_tooltip(const UiNode *owner, const UiNode *tooltip);
+bool ui_prepare_tooltip(UiNode *owner);
+void ui_bind_tooltip(UiNode *owner, UiNode *tooltip, uint64_t delay);
 UiNode *ui_file_dialog_owner(const UiNode *part);
 Text ui_file_dialog_location(const UiNode *node);
 Text ui_file_dialog_result(const UiNode *node);
@@ -293,6 +297,7 @@ const char *ui_set_file_dialog_location(UiNode *node, Text location);
 const char *ui_configure_overlay(UiNode *node, bool modal, bool dismiss_outside);
 void ui_set_window_resizable(UiNode *node, bool enabled);
 const char *ui_layout_overlay(UiNode *node, const Font *font, Rect viewport);
+const char *ui_layout_tooltip(UiNode *node, const Font *font, Rect viewport, Vec2 pointer);
 bool ui_has_popup(const UiNode *node);
 bool ui_has_choice_popup(const UiNode *node);
 const char *ui_set_color(UiNode *node, uint32_t color);

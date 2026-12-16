@@ -370,11 +370,13 @@ static void refresh_subtree(UiNode *node, bool layout)
     for (size_t i = 0; i < node->child_count; ++i) {
         refresh_subtree(node->children[i], layout);
     }
+    UiNode *tooltip = ui_tooltip(node);
+    if (tooltip) refresh_subtree(tooltip, layout);
 }
 
 void ui_refresh_theme_tree(UiNode *node)
 {
-    if (ui_participates(node)) {
+    if (ui_in_flow(node)) {
         ui_dirty(node->parent, true);
     }
     refresh_subtree(node, true);
@@ -388,7 +390,7 @@ static void refresh_attached(UiThemeResource *theme, bool layout)
             nested = ancestor->theme_resource == theme;
         }
         if (!nested) {
-            if (layout && ui_participates(node)) {
+            if (layout && ui_in_flow(node)) {
                 ui_dirty(node->parent, true);
             }
             refresh_subtree(node, layout);

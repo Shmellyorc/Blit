@@ -165,6 +165,23 @@ assert(ui.bounds(tools) == rect(20, 16, 160, 100))
 free(desktop)
 ```
 
+### Attach a tooltip with custom content
+
+Build the tooltip from retained nodes and attach it to the control. The owner
+keeps the tooltip alive. In a window, call `ui.update` and `ui.draw` on the
+containing root each frame to show it on hover.
+
+```blit
+import ui
+
+scan := ui.button("Scan")
+help := ui.tooltip(ui.vbox([ui.label("Scan this folder"), ui.label("Includes its subfolders")], spacing = 4))
+ui.skin_part(help, ui.part.POPUP, #304561)
+ui.set_tooltip(scan, help, delay = 0.4)
+assert(ui.parent(help) == scan)
+free(scan)
+```
+
 ### Open a nested menu
 
 Commands are ordinary nodes. Connect the command's `.pressed` signal while
