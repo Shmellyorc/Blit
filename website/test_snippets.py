@@ -8,6 +8,7 @@ from pathlib import Path
 from lxml import html
 
 from manual import DIAGS
+from test_guides import file_example
 from ui import DATA, OUT, VERSION
 
 
@@ -40,6 +41,7 @@ def check(blit):
         (root / "world/map.bl").write_text("export size := vec2(320, 192)\n")
         (root / "enemy.bl").write_text("export health := 3\n")
         (root / "player.bl").write_bytes((DATA / "player.bl").read_bytes())
+        (root / "ores.bl").write_text(file_example("language/imports-and-exports", "ores.bl"))
         count = 0
         for folder in ["docs", "stdlib"]:
             for path in (OUT / folder).rglob("*.html"):

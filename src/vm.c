@@ -11656,6 +11656,12 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return true;
     }
     case NATIVE_CONVERT: {
+        if (receiver) {
+            Type type = receiver->as.enumeration.type;
+            const char *failure = native_convert_enum(&vm->heap.types, type, args[0].value, result);
+            return !failure || vm_error(vm, frame, span, "BL5001", "%s for enum %s",
+                                        failure, types_name(&vm->heap.types, type));
+        }
         const char *failure = value_convert(args[0].value, value_string_text(args[1].value), result);
         return !failure || runtime_error(vm, frame, failure);
     }
@@ -11841,25 +11847,28 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         if (!native) {
             return false;
         }
+        uint32_t required = native->minimum_arguments;
+        uint32_t count = native->parameter_count;
+        if (native_id == NATIVE_CONVERT && receiver) {
+            required = count = 1;
+        }
         Slot local[16];
-        Slot *args = native->parameter_count <= sizeof local / sizeof *local ?
-            memset(local, 0, native->parameter_count * sizeof *local) :
-            calloc(native->parameter_count, sizeof *args);
+        Slot *args = count <= sizeof local / sizeof *local ?
+            memset(local, 0, count * sizeof *local) : calloc(count, sizeof *args);
         if (!args) {
             return vm_error(vm, caller, active_span(caller), "BL0001", "cannot allocate native arguments");
         }
         bool instantiate = native_id == NATIVE_TILEMAP_INSTANTIATE;
         ArgumentAccess access = native_id == NATIVE_RESOURCE_VALID || native_id == NATIVE_RESOURCE_INFO ?
             ARGUMENT_INSPECT : ARGUMENT_SHARE;
-        bool ok = bind_arguments(vm, caller, site, native->parameters, native->minimum_arguments,
-                                 native->parameter_count, args, access, captured) &&
+        bool ok = bind_arguments(vm, caller, site, native->parameters, required, count, args, access, captured) &&
                   check_native_mutation(vm, caller, (NativeId)native_id, args, receiver);
         if (ok) {
             // A factory call uses the caller's destination and the normal script return path.
             ok = instantiate ? tilemap_instantiate(vm, *caller, args, destination) :
                 execute_fixed_native(vm, caller, (NativeId)native_id, args, &result, awaited, receiver);
         }
-        for (uint32_t i = 0; i < native->parameter_count; ++i) {
+        for (uint32_t i = 0; i < count; ++i) {
             value_release(args[i].value);
         }
         if (args != local) {

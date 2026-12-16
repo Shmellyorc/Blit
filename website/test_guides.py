@@ -55,6 +55,8 @@ def run(blit, source, root):
         (root / "world/map.bl").write_text("export size := vec2(320, 192)\n")
     if 'import "./score"' in source:
         (root / "score.bl").write_text(file_example("language/imports-and-exports", "score.bl"))
+    if 'import "./ores"' in source:
+        (root / "ores.bl").write_text(file_example("language/imports-and-exports", "ores.bl"))
     if "menu.bl" in source:
         (root / "menu.bl").write_text(file_example("interfaces/layered-scenes", "menu.bl"))
     if "en.json" in source:

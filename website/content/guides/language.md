@@ -246,7 +246,19 @@ else
 end
 ```
 
-### Assign numeric values
+### Start with the first declared member
+
+Both the variable and the dictionary field start as `ore_type.Dirt`. Dirt
+was declared first, even though Stone has the lower value.
+
+```blit
+ore_type := enum { Dirt = 43 Stone = 0 }
+ore := dict { type : ore_type }
+default_type : ore_type
+sample : ore
+assert(default_type == ore_type.Dirt and sample.type == ore_type.Dirt)
+free(sample)
+```
 
 ## Functions and control flow
 

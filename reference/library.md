@@ -1070,6 +1070,11 @@ entity's `tile`. Tiled class properties retain their exported dictionary.
 `field_types` stores the editor's declared type names, including custom
 enum or class names. [LDtk JSON format](https://ldtk.io/json/) · [Tiled custom properties](https://doc.mapeditor.org/en/stable/manual/custom-properties/)
 
+LDtk exports custom enum field values as strings. For a required field, pass
+the string and the corresponding Blit enum type to `convert()`. For an
+array of enum values, convert each string. Check nullable fields for `nil`
+before converting them. [Enums](language.md#enums)
+
 ```blit
 entities := tilemap.entities(map, "Actors")
 for entity in entities then
@@ -2010,7 +2015,8 @@ Core functions are available without an import.
 | `copy(collection, deep : bool)` | Returns an owned copy. Defaults to a shallow copy. Deep copies clone owned descendants that support copying and reject owned handles such as sockets and network hosts that have no copy operation. Borrowed entries remain borrows. |
 | `type(value) -> string` | Returns the type name, including array element types, typed dictionary parameters and enum names. Numeric values report `number`. |
 | `create(kind : string, size : number)` | Creates an owned collection. The optional size defaults to zero. |
-| `convert(value, to : string)` | Explicitly converts a supported scalar value to the named type. |
+| `convert(value, to : string)` | Converts a supported scalar to `"bool"`, `"string"`, `"number"`, `"byte"`, `"short"`, `"int"` or `"float"`. |
+| `convert(value, to : enum type) -> enum` | Converts an exact member name or a declared numeric value and returns a value of the target enum type. |
 | `clear(collection) -> void` | Removes all entries, destroys owned children and retains capacity. |
 | `free(collection) -> void` | Destroys an owning collection reference and its owned descendants. |
 
@@ -2020,6 +2026,15 @@ assert(true, message = "expected the flag to be set")
 assert(get("Blit", 4, "?") == "?")
 print("score", 10)
 ```
+
+Use a type such as `ore_type` or `ores.ore_type` as the enum conversion target.
+The value can be a case-sensitive declared name or an exact whole number
+within the signed 64-bit range. An integral float such as `2.0` is accepted
+when the enum declares that value. Unknown names, fractional or out-of-range
+numbers, undeclared numbers and other input types are errors. An invalid
+constant is diagnosed during compilation. A failed conversion of a runtime
+value raises an error that `try` and `catch` can handle.
+[Enum examples](language.md#enums)
 
 Printing a collection shows its entries, including typed and packed arrays
 and named dictionaries. The same representation is available in string

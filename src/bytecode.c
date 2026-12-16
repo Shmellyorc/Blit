@@ -62,7 +62,7 @@ static bool valid_instruction(const Function *fn, BytecodeLimits limits, size_t 
             (ins.operation == TOK_PLUS || ins.operation == TOK_MINUS || ins.operation == TOK_STAR);
     case OP_INDEX: case OP_SET_INDEX: case OP_METHOD: return ins.a < n && ins.b < n && ins.c < n;
     case OP_ENUM_METHOD:
-        return ins.a < n && ins.c >= NATIVE_ENUM_NAMES && ins.c <= NATIVE_ENUM_CONTAINS &&
+        return ins.a < n && (ins.c == NATIVE_CONVERT || (ins.c >= NATIVE_ENUM_NAMES && ins.c <= NATIVE_ENUM_CONTAINS)) &&
                ((type_base(ins.b) == TYPE_ENUM && ins.b != TYPE_ENUM && types_valid(limits.types, ins.b)) ||
                 native_enum(ins.b));
     case OP_RECORD_GET: return ins.a < n && ins.b < n;

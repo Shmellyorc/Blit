@@ -80,17 +80,18 @@ typedef struct {
     uint32_t required;
     Type result;
     const Native *native;
+    Type enum_conversion;
 } Signature;
 
 static Signature signature(const Program *program, uint32_t callable, bool native)
 {
     if (native && callable < NATIVE_COUNT) {
         const Native *fn = &natives[callable];
-        return (Signature){fn->parameters, fn->parameter_count, fn->minimum_arguments, fn->result, fn};
+        return (Signature){fn->parameters, fn->parameter_count, fn->minimum_arguments, fn->result, fn, TYPE_INFER};
     }
     if (!native && callable < program->functions.count) {
         const Function *fn = program->functions.data[callable];
-        return (Signature){fn->parameters, fn->parameter_count, fn->parameter_count, fn->result, NULL};
+        return (Signature){fn->parameters, fn->parameter_count, fn->parameter_count, fn->result, NULL, TYPE_INFER};
     }
     return (Signature){.result = TYPE_INFER};
 }
@@ -110,14 +111,19 @@ static void signature_label(WireOutput *label, const Program *program, Text name
             const ParameterInfo *param = &sig.parameters[i];
             wire_append(label, param->name);
             wire_raw(label, " : ");
-            wire_raw(label, types_name(&program->types, param->type));
+            const char *type = types_name(&program->types, param->type);
+            if (sig.enum_conversion) {
+                type = i == 0 ? "string or number" : sig.enum_conversion == TYPE_ENUM ? "enum type" :
+                    types_name(&program->types, sig.enum_conversion);
+            }
+            wire_raw(label, type);
             if (i >= sig.required) {
                 wire_raw(label, " = optional");
             }
         }
     }
     wire_raw(label, ") -> ");
-    wire_raw(label, types_name(&program->types, sig.result));
+    wire_raw(label, types_name(&program->types, sig.enum_conversion ? sig.enum_conversion : sig.result));
 }
 
 static void hover(WireOutput *out, const Program *program, const SemanticReference *ref)
@@ -128,7 +134,14 @@ static void hover(WireOutput *out, const Program *program, const SemanticReferen
     }
     WireOutput label = {0};
     if (ref->callable != NO_INDEX) {
-        signature_label(&label, program, ref->name, signature(program, ref->callable, ref->native));
+        Signature sig = signature(program, ref->callable, ref->native);
+        sig.enum_conversion = ref->enum_conversion;
+        signature_label(&label, program, ref->name, sig);
+        if (sig.native == &natives[NATIVE_CONVERT] && !sig.enum_conversion) {
+            wire_raw(&label, "\n");
+            sig.enum_conversion = TYPE_ENUM;
+            signature_label(&label, program, ref->name, sig);
+        }
     } else {
         wire_append(&label, ref->name);
         if (ref->kind == SEMANTIC_MODULE || ref->kind == SEMANTIC_IMPORT_PATH) {
@@ -484,7 +497,7 @@ static bool complete_import(Completion *list, LanguageServer *server, size_t cur
     return true;
 }
 
-static bool complete_input_control(Completion *list, const Program *program, const Module *module, size_t offset);
+static bool complete_string_argument(Completion *list, const Program *program, const Module *module, size_t offset);
 
 static void completion(LanguageServer *server, const Program *program, const Source *source,
                        size_t offset, WireOutput *out)
@@ -492,7 +505,7 @@ static void completion(LanguageServer *server, const Program *program, const Sou
     wire_raw(out, "[");
     Completion list = {.out = out, .source = source, .prefix = word_at(source, offset)};
     const Module *module = find_module(program, source->path);
-    if (!complete_import(&list, server, offset) && !complete_input_control(&list, program, module, offset)) {
+    if (!complete_import(&list, server, offset) && !complete_string_argument(&list, program, module, offset)) {
         if (list.prefix.start && source->data[list.prefix.start - 1] == '.') {
             complete_members(&list, program, module);
         } else {
@@ -644,10 +657,12 @@ static Signature call_signature(const Program *program, const Source *source, co
             }
         }
     }
-    return signature(program, callable, native);
+    Signature result = signature(program, callable, native);
+    result.enum_conversion = ref ? ref->enum_conversion : TYPE_INFER;
+    return result;
 }
 
-static bool complete_input_control(Completion *list, const Program *program, const Module *module, size_t offset)
+static bool complete_string_argument(Completion *list, const Program *program, const Module *module, size_t offset)
 {
     const Source *source = list->source;
     size_t quote = offset;
@@ -675,6 +690,20 @@ static bool complete_input_control(Completion *list, const Program *program, con
         return false;
     }
     size_t parameter = active_parameter(source, call, sig, offset);
+    if (sig.enum_conversion && parameter == 0) {
+        const NativeEnum *native = native_enum(sig.enum_conversion);
+        size_t count = native ? native->count : 0;
+        const EnumMember *members = native ? NULL : types_enum_members(&program->types, sig.enum_conversion, &count);
+        list->prefix = (Span){quote, offset};
+        list->edit_end = first.kind == TOK_STRING ? first.span.end - 1 : offset;
+        for (size_t i = 0; i < count; ++i) {
+            Text name = native ? native->names[i] : members[i].name;
+            if (name.length) {
+                complete(list, name, 20, "enum member");
+            }
+        }
+        return true;
+    }
     NativeId callable = (NativeId)(sig.native - natives);
     Text option = native_input_option(callable, parameter, 0);
     if (!option.data) {
@@ -735,7 +764,12 @@ static void signature_help(const Program *program, const Source *source, size_t 
     if (sig.native == &natives[NATIVE_ADD]) {
         const Native *dictionary = &native_dict_add;
         Signature alternate = {dictionary->parameters, dictionary->parameter_count, dictionary->minimum_arguments,
-                               dictionary->result, dictionary};
+                               dictionary->result, dictionary, TYPE_INFER};
+        wire_raw(out, ",");
+        write_signature(out, program, name, alternate);
+    } else if (sig.native == &natives[NATIVE_CONVERT]) {
+        Signature alternate = sig;
+        alternate.enum_conversion = sig.enum_conversion ? TYPE_INFER : TYPE_ENUM;
         wire_raw(out, ",");
         write_signature(out, program, name, alternate);
     }

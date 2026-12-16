@@ -71,8 +71,9 @@ A binding or dictionary field with an explicit type can omit its initializer.
 Numeric types start at zero, `bool` starts at `false`, `string` starts at `""`,
 and `any` and `nil` start at `nil`. Vectors and rectangles have zero components.
 Colors default to transparent black. Arrays and dictionaries start as empty,
-owned collections of the declared type. Functions, enums, dates and native
-resources require an explicit initializer.
+owned collections of the declared type. An enum-typed binding or field
+defaults to its [first declared member](#enums). Functions, dates and native resources
+require an explicit initializer.
 
 ```blit
 player_data := dict {
@@ -292,11 +293,12 @@ Arrays of named dictionaries containing fixed-size scalar fields store owned rec
 
 ```blit
 enemy_state := enum {
-    IDLE
+    IDLE = 20
     CHASE_PLAYER = 10
     DEAD
 }
-state : enemy_state = enemy_state.IDLE
+state : enemy_state
+assert(state == enemy_state.IDLE)
 assert(enemy_state.DEAD == enemy_state.DEAD)
 assert(convert(enemy_state.DEAD, "int") == 11)
 ```
@@ -304,6 +306,14 @@ assert(convert(enemy_state.DEAD, "int") == 11)
 Declare enums at module scope. Member values start at zero and increment after each member. An explicit signed 64-bit integer sets that member’s value and restarts the sequence. Members from the same enum with the same integer value are equal. An enum value belongs to its declaring enum and requires explicit conversion for numeric arithmetic. The value is stored directly and needs no allocation or cleanup.
 
 Export a type with `export enemy_state := enum { ... }`. When it is imported, use its qualified type name in annotations and its qualified member name in expressions.
+
+When a typed binding or dictionary field omits its initializer, Blit uses
+the first member in declaration order, regardless of its numeric value.
+This also applies to imported enums and standard library enum types, which
+use the order returned by `names()`. Explicit initializers and constructor
+overrides keep their supplied values. An empty enum is a valid type, but
+omitting its initializer is a compile-time error because it has no member
+to use as a default.
 
 Printing and string interpolation show the enum name and member, such as
 `enemy_state.DEAD`. Standard library enums include their library and group,
@@ -317,6 +327,20 @@ order. Duplicate numeric values remain represented in both arrays. `values()`
 contains typed enum members. Use `enum_type.contains(value)` to check a member
 name, exact numeric value, or member of that enum. Standard library enum types
 provide the same methods.
+
+Pass the enum type to [`convert()`](library.md#core) when a member name or
+numeric value comes from data. The resulting value has that enum's type.
+Member names are case-sensitive and numbers must be whole signed 64-bit
+values declared by that enum. Invalid literals and other expressions the
+compiler can evaluate produce a compile-time error. Invalid runtime
+inputs raise a runtime error.
+
+```blit
+ore_type := enum { Dirt = 43 Copper = 2 Gold = -8 Stone = 0 }
+by_name := convert("Copper", ore_type)
+by_value := convert(-8, ore_type)
+assert(by_name == ore_type.Copper and by_value == ore_type.Gold)
+```
 
 ## Expressions and evaluation
 
@@ -498,6 +522,26 @@ same module now holds 40 points.
   value returned by `points.collect` to display the new score.
 - Assigning `points.coin_value = 20` gives `BL2002` because `coin_value`
   is a constant. Change `points.multiplier` to adjust the reward during play.
+
+### Import an enum type
+
+Save the exported type in `ores.bl`. Use the module alias to refer to it
+from another file.
+
+```blit ores.bl
+export ore_type := enum { Dirt = 43 Copper = 2 Gold = -8 }
+```
+
+Save `survey.bl` beside it. The type can be used in a declaration or
+passed directly to `convert()`.
+
+```blit survey.bl
+import "./ores" as ores
+
+fallback : ores.ore_type
+selected := convert("Copper", ores.ore_type)
+assert(fallback == ores.ore_type.Dirt and selected == ores.ore_type.Copper)
+```
 
 ### Import paths and aliases
 

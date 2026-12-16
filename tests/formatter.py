@@ -76,6 +76,10 @@ with tempfile.TemporaryDirectory() as folder:
     assert format_run("-", data=formatted_selection).stdout == formatted_selection
     defaults = b"pos:vec2\nconst quota:number\nitems:array [byte]\n"
     assert format_run("-", data=defaults).stdout == b"pos : vec2\nconst quota : number\nitems : array[byte]\n"
+    enum_calls = b'record:=dict{type:ores .ore_type}\nore:=convert(to=ores . ore_type,value="Dirt")\n'
+    formatted_enum_calls = b'record := dict { type : ores.ore_type }\nore := convert(to = ores.ore_type, value = "Dirt")\n'
+    assert format_run("-", data=enum_calls).stdout == formatted_enum_calls
+    assert format_run("-", data=formatted_enum_calls).stdout == formatted_enum_calls
     factory = b"fn model .create(x:number)->model\nreturn model{x=x}\nend\n"
     assert format_run("-", data=factory).stdout == b"fn model.create(x : number) -> model\n    return model { x = x }\nend\n"
     assert b"needs formatting" in format_run("--check", original, status=1).stderr
