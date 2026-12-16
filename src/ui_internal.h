@@ -147,6 +147,9 @@ typedef struct UiNodeOverrides {
     UiColorPicker *color_picker;
     UiCollection *collection;
     UiItemTemplate *item_template;
+    bool overlay_open;
+    bool overlay_modal;
+    bool dismiss_outside;
     uint64_t binding_generation;
     uint64_t binding_revision;
     int64_t binding_id;
@@ -258,6 +261,11 @@ static inline bool ui_participates(const UiNode *node)
     return node->style.visible && !node->suppressed;
 }
 
+static inline bool ui_in_flow(const UiNode *node)
+{
+    return ui_participates(node) && !ui_overlay_kind(node->kind);
+}
+
 static inline bool ui_has_header(UiKind kind)
 {
     return kind == UI_TABPANEL || kind == UI_FOLDPANEL;
@@ -299,6 +307,9 @@ void ui_destroy_node_overrides(UiNodeOverrides *style);
 TextAlign ui_text_alignment(const UiNode *node);
 bool ui_paint_order(UiNode *node);
 Rect ui_content_bounds(const UiNode *node);
+Rect ui_dialog_body(const UiNode *node);
+Rect ui_dialog_title(const UiNode *node);
+Rect ui_dialog_close(const UiNode *node);
 bool ui_make_node_overrides(UiNode *node);
 void ui_refresh_item_templates(UiNode *node);
 void ui_free_collection(UiCollection *collection);

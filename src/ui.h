@@ -31,7 +31,7 @@ typedef enum {
     UI_STACKPANEL, UI_FLOWPANEL, UI_HFLOW, UI_VFLOW, UI_ASPECTRATIOPANEL,
     UI_SPLITPANEL, UI_HSPLIT, UI_VSPLIT, UI_TABPANEL, UI_FOLDPANEL, UI_CANVASVIEW,
     UI_TOGGLESWITCH, UI_HSLIDER, UI_VSLIDER, UI_SCROLLBAR, UI_HSCROLLBAR, UI_VSCROLLBAR,
-    UI_SEPARATOR, UI_HSEPARATOR, UI_VSEPARATOR, UI_SPINBOX, UI_MENUBUTTON, UI_COLORPICKER, UI_COLORPICKERBUTTON, UI_GRIDVIEW, UI_TREEVIEW, UI_CONTROL_COUNT,
+    UI_SEPARATOR, UI_HSEPARATOR, UI_VSEPARATOR, UI_SPINBOX, UI_MENUBUTTON, UI_COLORPICKER, UI_COLORPICKERBUTTON, UI_GRIDVIEW, UI_TREEVIEW, UI_POPUP, UI_DIALOG, UI_CONTROL_COUNT,
 } UiKind;
 
 typedef enum { UI_START, UI_MIDDLE, UI_END, UI_STRETCH } UiAlign;
@@ -128,7 +128,7 @@ typedef enum {
     UI_PART_BACKGROUND, UI_PART_FOCUS, UI_PART_INDICATOR, UI_PART_TRACK, UI_PART_FILL, UI_PART_THUMB,
     UI_PART_ARROW, UI_PART_SELECTION, UI_PART_CARET, UI_PART_COMPOSITION, UI_PART_DIVIDER,
     UI_PART_TAB, UI_PART_PAGE, UI_PART_FOLD_HEADER, UI_PART_CANVAS, UI_PART_INCREMENT, UI_PART_DECREMENT,
-    UI_PART_POPUP, UI_PART_ITEM, UI_PART_SWATCH, UI_PART_EXPANDER, UI_PART_COUNT,
+    UI_PART_POPUP, UI_PART_ITEM, UI_PART_SWATCH, UI_PART_EXPANDER, UI_PART_BACKDROP, UI_PART_TITLE_BAR, UI_PART_CLOSE, UI_PART_COUNT,
 } UiPart;
 typedef enum {
     UI_PART_NORMAL, UI_PART_HOVERED, UI_PART_PRESSED, UI_PART_DISABLED, UI_PART_FOCUSED,
@@ -279,6 +279,12 @@ size_t ui_next_item(const UiNode *node, size_t index);
 int64_t ui_item_id(const UiNode *node, size_t index);
 bool ui_item_selected(const UiNode *node, size_t index);
 const char *ui_select_item(UiNode *node, int64_t id, bool selected, bool *changed);
+bool ui_overlay_kind(UiKind kind);
+bool ui_overlay_open(const UiNode *node);
+bool ui_overlay_modal(const UiNode *node);
+bool ui_overlay_dismiss_outside(const UiNode *node);
+const char *ui_configure_overlay(UiNode *node, bool modal, bool dismiss_outside);
+const char *ui_layout_overlay(UiNode *node, const Font *font, Rect viewport);
 bool ui_has_popup(const UiNode *node);
 bool ui_has_choice_popup(const UiNode *node);
 const char *ui_set_color(UiNode *node, uint32_t color);

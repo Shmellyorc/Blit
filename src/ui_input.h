@@ -4,12 +4,21 @@
 #include "ui.h"
 
 typedef struct {
+    ObjectHandle node;
+    ObjectHandle restore_focus;
+} UiOverlayEntry;
+
+typedef struct {
     ObjectHandle root;
     ObjectHandle focused;
     ObjectHandle hovered;
     ObjectHandle pressed;
     ObjectHandle popup;
     UiChoicePopup choices;
+    UiOverlayEntry *overlays;
+    size_t overlay_count;
+    size_t overlay_capacity;
+    ObjectHandle overlay_close_pressed;
     uint64_t epoch;
     uint64_t scene;
     int64_t touch;
@@ -74,6 +83,14 @@ typedef struct {
 
 typedef UiNode *(*UiResolve)(void *context, ObjectHandle handle);
 
+void ui_dispose_interaction(UiInteraction *interaction);
+bool ui_overlay_visible(const UiNode *node, const UiNode *root);
+bool ui_focus_allowed(const UiInteraction *interaction, const UiNode *node, UiResolve resolve, void *context);
+const char *ui_prune_overlays(UiInteraction *interaction, UiNode *root, UiResolve resolve, void *context, UiNotices *notices);
+const char *ui_open_overlay(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices);
+const char *ui_close_overlay(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices);
+const char *ui_draw_interaction(UiNode *root, Graphics *graphics, const UiInteraction *interaction,
+                                UiResolve resolve, void *context);
 bool ui_focusable(const UiNode *node);
 bool ui_editable(const UiNode *node);
 bool ui_inside_tree(const UiNode *node, const UiNode *root);

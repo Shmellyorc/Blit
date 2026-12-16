@@ -8416,7 +8416,7 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
     case UI_EVENT_CHANGED:
         switch (ui_kind(node)) {
         case UI_CHECKBOX: case UI_TOGGLESWITCH: case UI_BUTTON: case UI_TEXTUREBUTTON:
-        case UI_FOLDPANEL: definition = &ui_toggle_info; break;
+        case UI_FOLDPANEL: case UI_POPUP: case UI_DIALOG: definition = &ui_toggle_info; break;
         case UI_SLIDER: case UI_HSLIDER: case UI_VSLIDER: case UI_PROGRESSBAR:
         case UI_SCROLLBAR: case UI_HSCROLLBAR: case UI_VSCROLLBAR: case UI_SPINBOX: definition = &ui_range_info; break;
         case UI_COLORPICKER: case UI_COLORPICKERBUTTON: definition = &ui_color_info; break;
@@ -8492,17 +8492,30 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
 {
     bool pages_or_canvas = operation >= NATIVE_UI_TABPANEL && operation <= NATIVE_UI_CANVASVIEW;
     bool new_container = pages_or_canvas || (operation >= NATIVE_UI_STACKPANEL && operation <= NATIVE_UI_VSPLIT);
-    UiKind kind = pages_or_canvas ? (UiKind)(UI_TABPANEL + (operation - NATIVE_UI_TABPANEL)) :
+    bool overlay = operation == NATIVE_UI_POPUP || operation == NATIVE_UI_DIALOG;
+    UiKind kind = overlay ? (operation == NATIVE_UI_POPUP ? UI_POPUP : UI_DIALOG) :
+                  pages_or_canvas ? (UiKind)(UI_TABPANEL + (operation - NATIVE_UI_TABPANEL)) :
                   new_container ? (UiKind)(UI_STACKPANEL + (operation - NATIVE_UI_STACKPANEL)) :
                                   (UiKind)(operation - NATIVE_UI_PANEL);
     UiStyle style = ui_default_style(kind);
     unsigned fields = 0;
-    Text name = {0};
+    Text name = {0}, title = {0};
     Value children = {.kind = VALUE_NIL};
     Font *font = NULL;
     Canvas *canvas = NULL;
     Span span = active_span(frame);
-    if (kind == UI_CANVASVIEW) {
+    if (overlay) {
+        bool dialog = kind == UI_DIALOG;
+        size_t size_arg = dialog ? 2 : 1;
+        size_t name_arg = size_arg + 1;
+        if (args[0].bound) children = args[0].value;
+        if (dialog && args[1].bound) title = value_string_text(args[1].value);
+        if (args[size_arg].bound) {
+            style.size = args[size_arg].value.as.vec2;
+            fields |= UI_STYLE_SIZE;
+        }
+        if (args[name_arg].bound) name = value_string_text(args[name_arg].value);
+    } else if (kind == UI_CANVASVIEW) {
         if (!check_heap(vm, frame, span, heap_get_canvas(&vm->heap, args[0].value, &canvas))) return false;
         if (args[1].bound) children = args[1].value;
         if (args[2].bound) { style.size = args[2].value.as.vec2; fields |= UI_STYLE_SIZE; }
@@ -8553,12 +8566,17 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
     if (children.kind != VALUE_ARRAY && children.kind != VALUE_UI_NODE && children.kind != VALUE_NIL) {
         return ui_failure(vm, frame, operation, "children must be an owned node or array of owned nodes");
     }
-    Text title = kind == UI_FOLDPANEL ? (args[5].bound ? value_string_text(args[5].value) : name) : (Text){0};
+    if (kind == UI_FOLDPANEL) title = args[5].bound ? value_string_text(args[5].value) : name;
     if (!valid_utf8(name) || !valid_utf8(title)) {
         return ui_failure(vm, frame, operation, "UI names and text must be valid UTF-8");
     }
     UiNode *node = NULL;
     const char *failure = ui_create(kind, name, title, style, fields, &node);
+    if (!failure && overlay) {
+        bool modal = kind == UI_DIALOG || (args[3].bound && args[3].value.as.boolean);
+        bool dismiss = args[4].bound ? args[4].value.as.boolean : kind == UI_POPUP;
+        failure = ui_configure_overlay(node, modal, dismiss);
+    }
     if (!failure && canvas) failure = ui_set_canvas(node, canvas, args[5].bound && args[5].value.as.boolean);
     if (!failure && kind == UI_FOLDPANEL && args[6].bound) ui_set_expanded(node, args[6].value.as.boolean);
     if (!failure && ui_is_split(node)) {
@@ -9131,7 +9149,17 @@ static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawin
         UiStyle style = ui_style(node);
         size = (Vec2){style.size.x < 0 ? target.x : style.size.x, style.size.y < 0 ? target.y : style.size.y};
     }
-    return ui_layout(node, font, pos, size);
+    failure = ui_layout(node, font, pos, size);
+    if (!failure && vm->ui.overlay_count && object_handle_equal(vm->ui.root, ui_handle(node))) {
+        Vec2 target;
+        Rect viewport = graphics_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
+        for (size_t i = 0; i < vm->ui.overlay_count && !failure; ++i) {
+            UiNode *layer = heap_ui_node(&vm->heap, vm->ui.overlays[i].node);
+            if (!ui_overlay_visible(layer, node)) break;
+            failure = ui_layout_overlay(layer, font, viewport);
+        }
+    }
+    return failure;
 }
 
 static bool call_ui_row(Vm *vm, const Frame *frame, Value owner, Value view, Value callable,
@@ -9204,6 +9232,7 @@ static bool sync_ui_item_rows(Vm *vm, const Frame *frame, Value owner, UiNode *n
     }
     for (size_t i = 0; i < ui_child_count(node); ++i) {
         UiNode *child = ui_child(node, i);
+        if (ui_overlay_kind(ui_kind(child))) continue;
         Rect child_clip = clip;
         if (collection) {
             Rect row = ui_bounds(child);
@@ -9218,7 +9247,16 @@ static bool sync_ui_item_rows(Vm *vm, const Frame *frame, Value owner, UiNode *n
 
 static bool sync_ui_templates(Vm *vm, const Frame *frame, UiNode *root, Rect clip, NativeId operation)
 {
-    return !ui_has_item_templates(root) || sync_ui_item_rows(vm, frame, heap_ui_ref(root), root, clip, operation);
+    if (!ui_has_item_templates(root)) return true;
+    Value owner = heap_ui_ref(root);
+    if (!ui_overlay_kind(ui_kind(root)) && !sync_ui_item_rows(vm, frame, owner, root, clip, operation)) return false;
+    if (!object_handle_equal(vm->ui.root, ui_handle(root))) return true;
+    for (size_t i = 0; i < vm->ui.overlay_count; ++i) {
+        UiNode *layer = heap_ui_node(&vm->heap, vm->ui.overlays[i].node);
+        if (!ui_overlay_visible(layer, root)) break;
+        if (!sync_ui_item_rows(vm, frame, owner, layer, clip, operation)) return false;
+    }
+    return true;
 }
 
 static const char *const tree_placements[] = {
@@ -9375,6 +9413,8 @@ static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, cons
     return check_heap(vm, frame, span, status) && ui_failure(vm, frame, operation, failure);
 }
 
+static UiNode *resolve_ui_node(void *context, ObjectHandle handle);
+
 static bool native_ui_draw(Vm *vm, const Frame *frame, UiNode *node, const Slot *args)
 {
     const char *failure = layout_ui(vm, node, args, true);
@@ -9387,10 +9427,7 @@ static bool native_ui_draw(Vm *vm, const Frame *frame, UiNode *node, const Slot 
         failure = graphics_set_camera(vm->graphics, NULL);
     }
     if (!failure) {
-        UiNode *popup = heap_ui_node(&vm->heap, vm->ui.popup);
-        if (!ui_inside_tree(popup, node) || !ui_focusable(popup) || !ui_has_popup(popup)) popup = NULL;
-        failure = ui_draw_with_popup(node, vm->graphics, vm->ui.focused, vm->ui.hovered, vm->ui.pressed,
-                                     popup, vm->ui.choices, vm->ui.color_capture);
+        failure = ui_draw_interaction(node, vm->graphics, &vm->ui, resolve_ui_node, &vm->heap);
         const char *restore = graphics_set_camera(vm->graphics, heap_camera(&vm->heap, vm->active_camera));
         failure = failure ? failure : restore;
     }
@@ -9663,6 +9700,8 @@ static bool native_ui_focus(Vm *vm, const Frame *frame, const Slot *args)
         if (!ui_focusable(node)) {
             return ui_failure(vm, frame, NATIVE_UI_FOCUS, "only enabled and visible controls can receive focus");
         }
+        if (!ui_focus_allowed(&vm->ui, node, resolve_ui_node, &vm->heap))
+            return ui_failure(vm, frame, NATIVE_UI_FOCUS, "focus is restricted to the active modal overlay");
         vm->ui.root = ui_handle(ui_root(node));
     }
     UiNotices notices = {0};
@@ -9677,6 +9716,28 @@ static bool native_ui_focus(Vm *vm, const Frame *frame, const Slot *args)
         return ui_failure(vm, frame, NATIVE_UI_FOCUS, failure);
     }
     return dispatch_ui_notices(vm, frame, &notices);
+}
+
+static bool native_ui_overlay(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    UiNode *node;
+    if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) return false;
+    if (!ui_overlay_kind(ui_kind(node))) return ui_failure(vm, frame, operation, "expected a popup or dialog");
+    if (operation == NATIVE_UI_POPUP_OPEN) {
+        *result = value_bool(ui_overlay_visible(node, ui_root(node)));
+        return true;
+    }
+    if (vm->ui_row_building)
+        return ui_failure(vm, frame, operation, "a row factory cannot open or close UI overlays");
+    UiNotices notices = {0};
+    vm->ui.scene = frame->scene ? frame->scene->id : 0;
+    const char *failure = operation == NATIVE_UI_OPEN_POPUP ?
+        ui_open_overlay(&vm->ui, node, resolve_ui_node, &vm->heap, &notices) :
+        ui_close_overlay(&vm->ui, node, resolve_ui_node, &vm->heap, &notices);
+    if (!failure) failure = update_ui_ime(vm);
+    if (!failure) return dispatch_ui_notices(vm, frame, &notices);
+    ui_discard_notices(&notices);
+    return ui_failure(vm, frame, operation, failure);
 }
 
 static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
@@ -9797,6 +9858,8 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
     case NATIVE_UI_DRAW: return native_ui_draw(vm, frame, node, args);
     case NATIVE_UI_UPDATE: return native_ui_update(vm, frame, node, args, result);
     case NATIVE_UI_ACTIVATE: {
+        if (!ui_focus_allowed(&vm->ui, node, resolve_ui_node, &vm->heap))
+            return ui_failure(vm, frame, operation, "activation is restricted to the active modal overlay");
         UiNotices notices = {0};
         if (ui_has_popup(node) && ui_focusable(node)) {
             vm->ui.root = ui_handle(ui_root(node));
@@ -12169,12 +12232,15 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     case NATIVE_UI_STACKPANEL: case NATIVE_UI_FLOWPANEL: case NATIVE_UI_HFLOW: case NATIVE_UI_VFLOW:
     case NATIVE_UI_ASPECTRATIOPANEL: case NATIVE_UI_SPLITPANEL: case NATIVE_UI_HSPLIT: case NATIVE_UI_VSPLIT:
     case NATIVE_UI_TABPANEL: case NATIVE_UI_FOLDPANEL: case NATIVE_UI_CANVASVIEW:
+    case NATIVE_UI_POPUP: case NATIVE_UI_DIALOG:
         return native_ui_create(vm, frame, id, args, result);
     case NATIVE_UI_TOGGLESWITCH: case NATIVE_UI_HSLIDER: case NATIVE_UI_VSLIDER:
     case NATIVE_UI_SCROLLBAR: case NATIVE_UI_HSCROLLBAR: case NATIVE_UI_VSCROLLBAR:
     case NATIVE_UI_SEPARATOR: case NATIVE_UI_HSEPARATOR: case NATIVE_UI_VSEPARATOR: case NATIVE_UI_SPINBOX: case NATIVE_UI_MENUBUTTON:
     case NATIVE_UI_COLORPICKER: case NATIVE_UI_COLORPICKERBUTTON: case NATIVE_UI_GRIDVIEW: case NATIVE_UI_TREEVIEW:
         return native_ui_control(vm, frame, id, args, result);
+    case NATIVE_UI_OPEN_POPUP: case NATIVE_UI_CLOSE_POPUP: case NATIVE_UI_POPUP_OPEN:
+        return native_ui_overlay(vm, frame, id, args, result);
     case NATIVE_UI_SET_ITEMS: case NATIVE_UI_ITEM_SELECTION: case NATIVE_UI_SELECT_ITEM: case NATIVE_UI_SET_ITEM:
     case NATIVE_UI_ITEM_EXPANDED: case NATIVE_UI_SET_ITEM_EXPANDED: case NATIVE_UI_MOVE_TREE_ITEM: case NATIVE_UI_TREE_DROP_TARGET: case NATIVE_UI_SET_ITEM_TEMPLATE: case NATIVE_UI_INVALIDATE_ITEM:
         return native_ui_items(vm, frame, id, args, result);
@@ -15898,6 +15964,7 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
     preload_service_destroy(vm.preloads);
     steam_unload(&vm.steam);
     free(vm.steam_actions);
+    ui_dispose_interaction(&vm.ui);
     audio_destroy(vm.audio);
     xpacks_destroy(&vm.xpacks);
     vfs_destroy(&vm.vfs);

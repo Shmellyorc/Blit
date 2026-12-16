@@ -352,4 +352,27 @@ end
 ui.layout(recovering_view, size = vec2(120, 24))
 assert(factory_retries == 2)
 free(recovering_view)
+open_button := ui.button("Open", name = "opener")
+popup_content := ui.button("Continue", name = "dialog-next")
+preferences := ui.dialog(popup_content, "Preferences")
+overlay_host := ui.panel([open_button, preferences])
+popup_state := false
+fn modal_changed(opened : bool)
+    popup_state = opened
+end
+preferences.changed.connect(modal_changed)
+ui.focus(open_button)
+assert(not ui.popup_open(preferences))
+ui.open_popup(preferences)
+assert(ui.popup_open(preferences) and popup_state)
+assert(ui.name(ui.focused()) == "dialog-next")
+try
+    ui.focus(open_button)
+    assert(false)
+catch problem
+    assert(problem == "ui.focus: focus is restricted to the active modal overlay")
+end
+ui.close_popup(preferences)
+assert(not ui.popup_open(preferences) and not popup_state and ui.name(ui.focused()) == "opener")
+free(overlay_host)
 print("UI signals and focused lifetimes verified")

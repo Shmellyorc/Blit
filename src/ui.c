@@ -173,7 +173,7 @@ static bool copy_text(Text before, Text *result)
 UiStyle ui_default_style(UiKind kind)
 {
     UiStyle style = {.size = {-1, -1}, .anchor = {0.5, 0.5}, .columns = 1, .visible = true, .enabled = true,
-                     .clip = kind == UI_SCROLL || ui_is_collection_kind(kind)};
+                     .clip = kind == UI_SCROLL || ui_is_collection_kind(kind) || ui_overlay_kind(kind)};
     switch (kind) {
     case UI_TABPANEL: case UI_FOLDPANEL: case UI_CANVASVIEW:
         style.clip = true;
@@ -185,6 +185,14 @@ UiStyle ui_default_style(UiKind kind)
     case UI_BUTTON:
         style.minimum = (Vec2){32, 24};
         style.padding = (UiInsets){8, 4, 8, 4};
+        break;
+    case UI_POPUP:
+        style.minimum = (Vec2){32, 24};
+        style.padding = (UiInsets){4, 4, 4, 4};
+        break;
+    case UI_DIALOG:
+        style.minimum = (Vec2){100, 44};
+        style.padding = (UiInsets){8, 5, 8, 8};
         break;
     case UI_GRIDVIEW: case UI_TREEVIEW:
         style.minimum = (Vec2){80, 48};
@@ -275,6 +283,13 @@ const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, unsigned
     node->selection = text.length;
     node->paint_dirty = true;
     ui_dirty(node, true);
+    if (ui_overlay_kind(kind)) {
+        const char *failure = ui_configure_overlay(node, kind == UI_DIALOG, kind == UI_POPUP);
+        if (failure) {
+            ui_destroy(node);
+            return failure;
+        }
+    }
     if (ui_color_kind(kind)) {
         const char *failure = ui_set_color(node, UINT32_MAX);
         if (failure) {
@@ -385,7 +400,7 @@ bool ui_item_content(const UiNode *node)
 bool ui_is_container(const UiNode *node)
 {
     if (ui_has_items(node)) return false;
-    return node->kind <= UI_LISTVIEW || node->kind == UI_CUSTOM ||
+    return node->kind <= UI_LISTVIEW || node->kind == UI_CUSTOM || ui_overlay_kind(node->kind) ||
            (node->kind >= UI_STACKPANEL && node->kind <= UI_CANVASVIEW);
 }
 
@@ -398,7 +413,8 @@ bool ui_is_text_control(const UiNode *node)
 {
     UiKind kind = node->kind;
     return kind == UI_LABEL || kind == UI_BUTTON || ui_boolean_kind(kind) || kind == UI_TEXTBOX ||
-           kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON || kind == UI_COLORPICKERBUTTON || kind == UI_SPINBOX;
+           kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON ||
+           kind == UI_COLORPICKERBUTTON || kind == UI_SPINBOX || kind == UI_DIALOG;
 }
 
 static bool kind_can_focus(UiKind kind)
@@ -423,7 +439,7 @@ bool ui_event_supported(UiKind kind, UiEvent event)
     case UI_EVENT_EXPANSION_CHANGED: return kind == UI_TREEVIEW;
     case UI_EVENT_SUBMITTED: return kind == UI_TEXTBOX || kind == UI_TEXTAREA || kind == UI_SPINBOX;
     case UI_EVENT_CHANGED:
-        return ui_is_collection_kind(kind) || ui_boolean_kind(kind) || ui_range_kind(kind) ||
+        return ui_overlay_kind(kind) || ui_is_collection_kind(kind) || ui_boolean_kind(kind) || ui_range_kind(kind) ||
                kind == UI_BUTTON || kind == UI_TEXTUREBUTTON ||
                kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON || ui_color_kind(kind) || kind == UI_TEXTBOX || kind == UI_TEXTAREA || ui_has_header(kind);
     default: return false;
@@ -489,7 +505,9 @@ static bool fits_child(const UiNode *parent, const UiNode *child)
 
 bool ui_accepts_child(const UiNode *parent, const UiNode *child)
 {
-    return ui_is_container(parent) && parent->child_count < ui_child_limit(parent) && fits_child(parent, child);
+    return ui_is_container(parent) && parent->child_count < ui_child_limit(parent) &&
+           !(ui_overlay_kind(child->kind) && (ui_has_header(parent->kind) || ui_is_split(parent))) &&
+           fits_child(parent, child);
 }
 
 bool ui_accepts_item_content(const UiNode *view, const UiNode *child)
@@ -1062,6 +1080,35 @@ static void free_choices(Text *choices, size_t count)
         free((char *)choices[i].data);
     }
     free(choices);
+}
+
+bool ui_overlay_kind(UiKind kind)
+{
+    return kind == UI_POPUP || kind == UI_DIALOG;
+}
+
+bool ui_overlay_open(const UiNode *node)
+{
+    return node && ui_overlay_kind(node->kind) && node->node_overrides->overlay_open;
+}
+
+bool ui_overlay_modal(const UiNode *node)
+{
+    return node && ui_overlay_kind(node->kind) && node->node_overrides->overlay_modal;
+}
+
+bool ui_overlay_dismiss_outside(const UiNode *node)
+{
+    return node && ui_overlay_kind(node->kind) && node->node_overrides->dismiss_outside;
+}
+
+const char *ui_configure_overlay(UiNode *node, bool modal, bool dismiss_outside)
+{
+    if (!ui_overlay_kind(node->kind)) return "expected a popup or dialog";
+    if (!ui_make_node_overrides(node)) return "out of memory configuring a UI overlay";
+    node->node_overrides->overlay_modal = modal;
+    node->node_overrides->dismiss_outside = dismiss_outside;
+    return NULL;
 }
 
 bool ui_has_popup(const UiNode *node)

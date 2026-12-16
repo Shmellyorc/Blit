@@ -468,6 +468,96 @@ static int tree_input(void)
     return 0;
 }
 
+static UiNode *overlay_lookup(void *context, ObjectHandle handle)
+{
+    UiNode **nodes = context;
+    for (size_t i = 0; i < 8; ++i)
+        if (nodes[i] && object_handle_equal(ui_handle(nodes[i]), handle)) return nodes[i];
+    return NULL;
+}
+
+static int overlay_input(void)
+{
+    enum { ROOT, BEFORE, DIALOG, BODY, FIELD, BUTTON, POPUP, OPTION, COUNT };
+    UiNode *nodes[COUNT] = {0};
+    const UiKind kinds[COUNT] = {UI_PANEL, UI_BUTTON, UI_DIALOG, UI_VBOX, UI_TEXTBOX, UI_BUTTON, UI_POPUP, UI_OPTIONBUTTON};
+    FontStore store = {0};
+    Font *font = NULL;
+    CHECK(!font_default(&store, &font));
+    for (size_t i = 0; i < COUNT; ++i) {
+        CHECK(!ui_create(kinds[i], (Text){0}, (Text){0}, ui_default_style(kinds[i]), 0, &nodes[i]));
+        ui_set_handle(nodes[i], (ObjectHandle){(uint32_t)i + 1, 1});
+    }
+    const Text choices[] = {text_from_cstr("A"), text_from_cstr("B")};
+    CHECK(!ui_set_options(nodes[OPTION], choices, 2, 0));
+    CHECK(!ui_enable_dropdown(nodes[OPTION]));
+    CHECK(ui_reserve_children(nodes[ROOT], 2) && ui_reserve_children(nodes[DIALOG], 2) &&
+          ui_reserve_children(nodes[BODY], 2) && ui_reserve_children(nodes[POPUP], 1));
+    ui_attach(nodes[ROOT], nodes[BEFORE]);
+    ui_attach(nodes[ROOT], nodes[DIALOG]);
+    ui_attach(nodes[DIALOG], nodes[BODY]);
+    ui_attach(nodes[BODY], nodes[FIELD]);
+    ui_attach(nodes[BODY], nodes[BUTTON]);
+    ui_attach(nodes[DIALOG], nodes[POPUP]);
+    ui_attach(nodes[POPUP], nodes[OPTION]);
+    Rect viewport = {0, 0, 250, 180};
+    CHECK(!ui_layout(nodes[ROOT], font, (Vec2){0, 0}, (Vec2){250, 180}));
+    CHECK(!ui_focusable(nodes[FIELD]));
+    UiInteraction interaction = {.root = ui_handle(nodes[ROOT]), .focused = ui_handle(nodes[BEFORE])};
+    UiNotices notices = {0};
+    bool consumed;
+    CHECK(!ui_open_overlay(&interaction, nodes[DIALOG], overlay_lookup, nodes, &notices));
+    CHECK(!ui_layout_overlay(nodes[DIALOG], font, viewport));
+    CHECK(ui_overlay_open(nodes[DIALOG]) && ui_focusable(nodes[FIELD]));
+    CHECK(object_handle_equal(interaction.focused, ui_handle(nodes[FIELD])));
+    CHECK(!ui_focus_allowed(&interaction, nodes[BEFORE], overlay_lookup, nodes));
+    UiInputFrame frame = {.viewport = viewport, .next = true};
+    CHECK(!ui_update(&interaction, nodes[ROOT], frame, overlay_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(object_handle_equal(interaction.focused, ui_handle(nodes[BUTTON])));
+    CHECK(!ui_update(&interaction, nodes[ROOT], frame, overlay_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(object_handle_equal(interaction.focused, ui_handle(nodes[FIELD])));
+
+    CHECK(!ui_open_overlay(&interaction, nodes[POPUP], overlay_lookup, nodes, &notices));
+    CHECK(!ui_layout_overlay(nodes[POPUP], font, viewport));
+    CHECK(object_handle_equal(interaction.focused, ui_handle(nodes[OPTION])));
+    frame = (UiInputFrame){.viewport = viewport, .activate = true};
+    CHECK(!ui_update(&interaction, nodes[ROOT], frame, overlay_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(object_handle_equal(interaction.popup, ui_handle(nodes[OPTION])));
+    frame = (UiInputFrame){.viewport = viewport, .cancel = true};
+    CHECK(!ui_update(&interaction, nodes[ROOT], frame, overlay_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(!interaction.popup.generation && ui_overlay_open(nodes[POPUP]));
+    CHECK(!ui_update(&interaction, nodes[ROOT], frame, overlay_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(!ui_overlay_open(nodes[POPUP]) && ui_overlay_open(nodes[DIALOG]));
+    CHECK(object_handle_equal(interaction.focused, ui_handle(nodes[FIELD])));
+
+    frame = (UiInputFrame){.viewport = viewport, .pointer = {3, 3}, .pointer_present = true,
+                           .pointer_down = true, .pointer_pressed = true};
+    CHECK(!ui_update(&interaction, nodes[ROOT], frame, overlay_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(!interaction.pressed.generation && object_handle_equal(interaction.focused, ui_handle(nodes[FIELD])));
+    Rect bounds = ui_bounds(nodes[DIALOG]);
+    frame.pointer = (Vec2){bounds.x + bounds.width - 13, bounds.y + 12};
+    CHECK(!ui_update(&interaction, nodes[ROOT], frame, overlay_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(ui_overlay_open(nodes[DIALOG]));
+    frame.pointer_down = frame.pointer_pressed = false;
+    frame.pointer_released = true;
+    CHECK(!ui_update(&interaction, nodes[ROOT], frame, overlay_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(!ui_overlay_open(nodes[DIALOG]) && object_handle_equal(interaction.focused, ui_handle(nodes[BEFORE])));
+
+    CHECK(!ui_open_overlay(&interaction, nodes[DIALOG], overlay_lookup, nodes, &notices));
+    CHECK(!ui_open_overlay(&interaction, nodes[POPUP], overlay_lookup, nodes, &notices));
+    ui_destroy(nodes[DIALOG]);
+    nodes[DIALOG] = NULL;
+    frame = (UiInputFrame){.viewport = viewport};
+    CHECK(!ui_update(&interaction, nodes[ROOT], frame, overlay_lookup, nodes, &notices, &consumed));
+    CHECK(!interaction.overlay_count && object_handle_equal(interaction.focused, ui_handle(nodes[BEFORE])));
+    ui_discard_notices(&notices);
+    ui_dispose_interaction(&interaction);
+    for (size_t i = COUNT; i-- > 0;) ui_destroy(nodes[i]);
+    font_destroy(font);
+    font_store_destroy(&store);
+    return 0;
+}
+
 static void poll_input(Input *input)
 {
     input_begin_frame(input);
@@ -755,6 +845,7 @@ int main(void)
     CHECK(!color_picker_input());
     CHECK(!collection_input());
     CHECK(!tree_input());
+    CHECK(!overlay_input());
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
     return 0;
 }

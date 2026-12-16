@@ -396,6 +396,26 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
     uint32_t text = color_multiply(tint, theme->colors[UI_TEXT_COLOR]);
     uint32_t accent = color_multiply(tint, theme->colors[UI_ACCENT_COLOR]);
     const char *failure = NULL;
+    if (node->kind == UI_DIALOG) {
+        Rect title = ui_dialog_title(node);
+        Rect close = ui_dialog_close(node);
+        failure = part_box(draw, node, title, UI_PART_TITLE_BAR, state, tint,
+                           color_multiply(tint, theme->colors[UI_SURFACE_COLOR]));
+        if (!failure && drawable(title)) {
+            Rect label = {title.x + 3, title.y, fmax(0, close.x - title.x - 7), title.height};
+            failure = text_draw_layout_clipped(draw->graphics, &node->glyphs,
+                (Vec2){label.x, label.y + (label.height - node->glyphs.height) * 0.5}, text, &label);
+        }
+        if (!failure && drawable(close)) {
+            const UiPartRule *rule = part_rule(node, UI_PART_CLOSE, state, UI_PART_NORMAL);
+            if (rule) return paint_part(draw->graphics, close, rule, tint);
+            double x = close.x + close.width * 0.5, y = close.y + close.height * 0.5;
+            double arm = fmin(close.width, close.height) * 0.22;
+            failure = draw_line(draw->graphics, (Vec2){x - arm, y - arm}, (Vec2){x + arm, y + arm}, 1, text);
+            if (!failure) failure = draw_line(draw->graphics, (Vec2){x + arm, y - arm}, (Vec2){x - arm, y + arm}, 1, text);
+        }
+        return failure;
+    }
     if (node->kind == UI_COLORPICKER) {
         return draw_picker(draw, node, box, theme, tint, state);
     }
@@ -582,10 +602,20 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
     if (own_visible && (node->has_themed_parts || node->node_overrides)) {
         UiPartState fallback = UI_PART_NORMAL;
         if (ui_toggleable(node)) fallback = ui_checked(node) ? UI_PART_CHECKED : UI_PART_UNCHECKED;
-        background = part_rule(node, UI_PART_BACKGROUND, state == UI_NORMAL ? fallback : (UiPartState)state, fallback);
+        UiPart part = ui_overlay_kind(node->kind) ? UI_PART_POPUP : UI_PART_BACKGROUND;
+        background = part_rule(node, part, state == UI_NORMAL ? fallback : (UiPartState)state, fallback);
+        if (!background && part == UI_PART_POPUP)
+            background = part_rule(node, UI_PART_BACKGROUND, (UiPartState)state, UI_PART_NORMAL);
     }
-    const char *failure = own_visible ?
-        draw_background(draw, node, &theme, tint, state, image, skin, background) : NULL;
+    const char *failure = NULL;
+    if (own_visible) {
+        if (ui_overlay_kind(node->kind) && !background && !image && !node->has_background &&
+            !(theme.defined & (1u << UI_BACKGROUND_COLOR))) {
+            failure = fill(draw->graphics, node->bounds, color_multiply(tint, theme.colors[UI_SURFACE_COLOR]));
+        } else {
+            failure = draw_background(draw, node, &theme, tint, state, image, skin, background);
+        }
+    }
     if (!failure && own_visible && node->kind == UI_SPINBOX) {
         failure = draw_spin_buttons(draw, node, &theme, tint, (UiPartState)state);
     }
@@ -610,6 +640,10 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
             failure = draw_control(draw, node, &theme, tint, (UiPartState)state, image && !background);
         }
     }
+    if (!failure && node->kind == UI_DIALOG && node->style.clip) {
+        content_clip = ui_intersection(content_clip, ui_dialog_body(node));
+        failure = graphics_set_scissor(draw->graphics, &content_clip);
+    }
     if (!failure && drawable(content_clip) && !ui_has_items(node)) {
         if (node->kind == UI_TABPANEL) {
             UiNode *active = ui_pages(node)->active;
@@ -619,7 +653,8 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
                 failure = "out of memory ordering UI layers";
             }
             for (size_t i = 0; i < node->child_count && !failure; ++i) {
-                failure = draw_node(draw, node->paint[i].node, overrides, tint, content_clip, enabled);
+                UiNode *child = node->paint[i].node;
+                if (ui_in_flow(child)) failure = draw_node(draw, child, overrides, tint, content_clip, enabled);
             }
         }
     }
@@ -635,10 +670,9 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
     return failure;
 }
 
-static UiTheme popup_theme(const UiNode *node, uint32_t *color)
+static UiTheme overlay_inheritance(const UiNode *node, uint32_t *color)
 {
-    UiTheme theme = default_theme;
-    ui_merge_colors(&theme, &node->themed_colors, node->themed_colors.defined);
+    UiTheme theme = {0};
     const UiNode *ancestors[UI_DEPTH_LIMIT];
     size_t depth = 0;
     for (const UiNode *item = node; item && depth < UI_DEPTH_LIMIT; item = item->parent)
@@ -662,7 +696,9 @@ static const char *draw_popup(const UiDraw *draw, UiNode *node, UiChoicePopup ch
     Rect visible = ui_intersection(bounds, clip);
     if (!drawable(visible)) return NULL;
     uint32_t tint;
-    UiTheme theme = popup_theme(node, &tint);
+    UiTheme inherited = overlay_inheritance(node, &tint), theme = default_theme;
+    ui_merge_colors(&theme, &node->themed_colors, node->themed_colors.defined);
+    ui_merge_colors(&theme, &inherited, inherited.defined);
     const char *failure = graphics_set_scissor(draw->graphics, &visible);
     if (!failure) failure = part_box(draw, node, bounds, UI_PART_POPUP, UI_PART_NORMAL, tint,
                                      color_multiply(tint, theme.colors[UI_SURFACE_COLOR]));
@@ -707,8 +743,20 @@ static const char *draw_popup(const UiDraw *draw, UiNode *node, UiChoicePopup ch
     return failure;
 }
 
-const char *ui_draw_with_popup(UiNode *root, Graphics *graphics, ObjectHandle focused, ObjectHandle hovered,
-                               ObjectHandle pressed, UiNode *popup, UiChoicePopup choices, unsigned color_capture)
+static const char *draw_retained_overlay(const UiDraw *draw, UiNode *node, Rect clip)
+{
+    uint32_t tint;
+    UiTheme overrides = overlay_inheritance(node->parent, &tint);
+    const char *failure = graphics_set_scissor(draw->graphics, &clip);
+    if (!failure && ui_overlay_modal(node))
+        failure = part_box(draw, node, clip, UI_PART_BACKDROP, UI_PART_NORMAL,
+                           color_multiply(tint, node->tint), 0x00000068u);
+    return failure ? failure : draw_node(draw, node, overrides, tint, clip, true);
+}
+
+static const char *draw_ui_frame(UiNode *root, Graphics *graphics, ObjectHandle focused, ObjectHandle hovered,
+                                 ObjectHandle pressed, UiNode *popup, UiChoicePopup choices, unsigned color_capture,
+                                 const UiInteraction *interaction, UiResolve resolve, void *context)
 {
     Vec2 size;
     if (!graphics_target_size(graphics, &size)) {
@@ -719,10 +767,35 @@ const char *ui_draw_with_popup(UiNode *root, Graphics *graphics, ObjectHandle fo
     Rect viewport = {0, 0, size.x, size.y};
     Rect clip = clipped ? ui_intersection(previous, viewport) : viewport;
     UiDraw draw = {graphics, focused, hovered, pressed};
-    const char *failure = ui_participates(root) ? draw_node(&draw, root, (UiTheme){0}, UINT32_MAX, clip, true) : NULL;
+    const char *failure = ui_in_flow(root) ? draw_node(&draw, root, (UiTheme){0}, UINT32_MAX, clip, true) : NULL;
+    if (interaction && object_handle_equal(root->handle, interaction->root)) {
+        for (size_t i = 0; i < interaction->overlay_count && !failure; ++i) {
+            UiNode *layer = resolve(context, interaction->overlays[i].node);
+            if (!ui_overlay_visible(layer, root)) {
+                popup = NULL;
+                break;
+            }
+            failure = draw_retained_overlay(&draw, layer, clip);
+        }
+    }
     if (!failure && popup) failure = draw_popup(&draw, popup, choices, color_capture, viewport, clip);
     const char *restored = graphics_set_scissor(graphics, clipped ? &previous : NULL);
     return failure ? failure : restored;
+}
+
+const char *ui_draw_with_popup(UiNode *root, Graphics *graphics, ObjectHandle focused, ObjectHandle hovered,
+                               ObjectHandle pressed, UiNode *popup, UiChoicePopup choices, unsigned color_capture)
+{
+    return draw_ui_frame(root, graphics, focused, hovered, pressed, popup, choices, color_capture, NULL, NULL, NULL);
+}
+
+const char *ui_draw_interaction(UiNode *root, Graphics *graphics, const UiInteraction *interaction,
+                                UiResolve resolve, void *context)
+{
+    UiNode *popup = resolve(context, interaction->popup);
+    if (!ui_inside_tree(popup, root) || !ui_focusable(popup) || !ui_has_popup(popup)) popup = NULL;
+    return draw_ui_frame(root, graphics, interaction->focused, interaction->hovered, interaction->pressed, popup,
+                         interaction->choices, interaction->color_capture, interaction, resolve, context);
 }
 
 const char *ui_draw(UiNode *root, Graphics *graphics, ObjectHandle focused, ObjectHandle hovered, ObjectHandle pressed)

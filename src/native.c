@@ -1412,6 +1412,15 @@ static const ParameterInfo ui_item_expanded_parameters[] = {
 static const ParameterInfo ui_set_item_expanded_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("id", TYPE_INT), GAME_PARAMETER("expanded", TYPE_BOOL),
 };
+static const ParameterInfo ui_popup_parameters[] = {
+    GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("size", TYPE_VEC2), GAME_PARAMETER("name", TYPE_STRING),
+    GAME_PARAMETER("modal", TYPE_BOOL), GAME_PARAMETER("dismiss_outside", TYPE_BOOL),
+};
+static const ParameterInfo ui_dialog_parameters[] = {
+    GAME_PARAMETER("children", TYPE_ANY), GAME_PARAMETER("title", TYPE_STRING), GAME_PARAMETER("size", TYPE_VEC2),
+    GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("dismiss_outside", TYPE_BOOL),
+};
+static const ParameterInfo ui_popup_node_parameters[] = {GAME_PARAMETER("node", TYPE_UI_NODE)};
 static const ParameterInfo ui_item_template_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("factory", TYPE_ANY), GAME_PARAMETER("caption", TYPE_STRING),
     GAME_PARAMETER("bind", TYPE_FN),
@@ -2420,6 +2429,11 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_TREEVIEW] = {TEXT("treeview"), ui_grid_view_parameters, 0, 1, TYPE_UI_NODE},
     [NATIVE_UI_ITEM_EXPANDED] = {TEXT("item_expanded"), ui_item_expanded_parameters, 2, 2, TYPE_BOOL},
     [NATIVE_UI_SET_ITEM_EXPANDED] = {TEXT("set_item_expanded"), ui_set_item_expanded_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_UI_POPUP] = {TEXT("popup"), ui_popup_parameters, 0, 5, TYPE_UI_NODE},
+    [NATIVE_UI_DIALOG] = {TEXT("dialog"), ui_dialog_parameters, 0, 5, TYPE_UI_NODE},
+    [NATIVE_UI_OPEN_POPUP] = {TEXT("open_popup"), ui_popup_node_parameters, 1, 1, TYPE_VOID},
+    [NATIVE_UI_CLOSE_POPUP] = {TEXT("close_popup"), ui_popup_node_parameters, 1, 1, TYPE_VOID},
+    [NATIVE_UI_POPUP_OPEN] = {TEXT("popup_open"), ui_popup_node_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_UI_INVALIDATE_ITEM] = {TEXT("invalidate_item"), ui_item_expanded_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_SET_ITEM_TEMPLATE] = {TEXT("set_item_template"), ui_item_template_parameters, 2, 4, TYPE_VOID},
     [NATIVE_UI_TREE_DROP_TARGET] = {TEXT("tree_drop_target"), ui_tree_drop_target_parameters, 2, 2, TYPE_ANY},
@@ -2707,7 +2721,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_UI_PANEL, NATIVE_UI_SKIN_PART, NATIVE_UI_SET_VARIATION},
         {NATIVE_UI_PANEL, NATIVE_UI_STACKPANEL, NATIVE_UI_SET_SPLIT_POSITION},
         {NATIVE_UI_PANEL, NATIVE_UI_TABPANEL, NATIVE_UI_SET_CANVAS},
-        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_INVALIDATE_ITEM},
+        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_POPUP_OPEN},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
@@ -2896,7 +2910,7 @@ const NativeEnum *native_enums(size_t *count)
         TEXT("BACKGROUND"), TEXT("FOCUS"), TEXT("INDICATOR"), TEXT("TRACK"), TEXT("FILL"), TEXT("THUMB"),
         TEXT("ARROW"), TEXT("SELECTION"), TEXT("CARET"), TEXT("COMPOSITION"), TEXT("DIVIDER"),
         TEXT("TAB"), TEXT("PAGE"), TEXT("FOLD_HEADER"), TEXT("CANVAS"), TEXT("INCREMENT"), TEXT("DECREMENT"),
-        TEXT("POPUP"), TEXT("ITEM"), TEXT("SWATCH"), TEXT("EXPANDER"),
+        TEXT("POPUP"), TEXT("ITEM"), TEXT("SWATCH"), TEXT("EXPANDER"), TEXT("BACKDROP"), TEXT("TITLE_BAR"), TEXT("CLOSE"),
     };
     static const Text ui_part_states[UI_PART_STATE_COUNT] = {
         TEXT("NORMAL"), TEXT("HOVERED"), TEXT("PRESSED"), TEXT("DISABLED"), TEXT("FOCUSED"),
@@ -2919,6 +2933,7 @@ const NativeEnum *native_enums(size_t *count)
         [UI_SEPARATOR] = TEXT("SEPARATOR"), [UI_HSEPARATOR] = TEXT("HSEPARATOR"), [UI_VSEPARATOR] = TEXT("VSEPARATOR"),
         [UI_SPINBOX] = TEXT("SPINBOX"), [UI_MENUBUTTON] = TEXT("MENUBUTTON"),
         [UI_COLORPICKER] = TEXT("COLORPICKER"), [UI_COLORPICKERBUTTON] = TEXT("COLORPICKERBUTTON"), [UI_GRIDVIEW] = TEXT("GRIDVIEW"), [UI_TREEVIEW] = TEXT("TREEVIEW"),
+        [UI_POPUP] = TEXT("POPUP"), [UI_DIALOG] = TEXT("DIALOG"),
         [UI_ALL] = TEXT("ALL"), [UI_PANEL] = TEXT("PANEL"), [UI_STACK] = TEXT("STACK"),
         [UI_HBOX] = TEXT("HBOX"), [UI_VBOX] = TEXT("VBOX"), [UI_GRID] = TEXT("GRID"),
         [UI_ANCHOR] = TEXT("ANCHOR"), [UI_CENTER] = TEXT("CENTER"), [UI_PADDING] = TEXT("PADDING"),

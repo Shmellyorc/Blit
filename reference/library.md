@@ -1772,8 +1772,8 @@ Select `ui.control.ALL` for common defaults or one of `PANEL`, `STACK`,
 `SLIDER`, `PROGRESSBAR`, `TEXTBOX`, `TEXTAREA`, `OPTIONBUTTON`,
 `NINEPATCH`, `CUSTOM`, `TOGGLESWITCH`, `HSLIDER`, `VSLIDER`,
 `SCROLLBAR`, `HSCROLLBAR`, `VSCROLLBAR`, `SEPARATOR`, `HSEPARATOR`,
-`VSEPARATOR`, `SPINBOX`, `MENUBUTTON`, `COLORPICKER`, or
-`COLORPICKERBUTTON`, `GRIDVIEW`, or `TREEVIEW` for individual control kinds.
+`VSEPARATOR`, `SPINBOX`, `MENUBUTTON`, `COLORPICKER`, `COLORPICKERBUTTON`,
+`GRIDVIEW`, `TREEVIEW`, `POPUP`, or `DIALOG` for individual control kinds.
 
 ```blit
 import font
@@ -1878,6 +1878,28 @@ use Up and Down to choose a channel. Left and Right change the selected
 channel by one. Home and End set it to 0 or 255. The color popup keeps the
 current value when dismissed with Escape, Tab, or a press outside. Activating
 the focused button also closes its open popup.
+
+#### Retained popups and dialogs
+
+| Function | Behavior |
+| --- | --- |
+| `ui.popup(children = nil, size = vec2(0, 0), name = "", modal = false, dismiss_outside = true)` | Owns floating content anchored to the parent's content origin plus its style offset. A zero width or height uses the measured content size. |
+| `ui.dialog(children = nil, title = "", size = vec2(0, 0), name = "", dismiss_outside = false)` | Owns a centered modal surface with a title bar and a close control. A zero width or height uses the measured content size. |
+| `ui.open_popup(node)`, `ui.close_popup(node)`, `ui.popup_open(node) -> bool` | Open an attached Popup or Dialog, close that layer and the layers above it, or query whether it is visible and open. |
+
+Attach the popup or dialog to the UI tree before opening it. It stays out of
+its parent's layout and draws over the ordinary UI. The most recently opened
+layer is drawn last. Overlay bounds are constrained to the viewport. Escape
+or the gamepad east button closes the top layer after any open dropdown or
+color editor has been dismissed. A press outside closes the top layer when
+`dismiss_outside` is true.
+
+A modal overlay blocks input to the underlying controls and confines focus to
+its own content. Closing it restores the previous focus when that control
+is still eligible. Popup and Dialog emit `.changed(bool)` when opened or
+closed. Theme their surface with `ui.part.POPUP`, the modal shade with
+`ui.part.BACKDROP`, and the dialog chrome with `ui.part.TITLE_BAR` and
+`ui.part.CLOSE`.
 
 Connect a node's signal with `node.pressed.connect(callback)`. Buttons,
 texture buttons and custom nodes expose `.pressed`. Focusable controls

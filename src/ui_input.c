@@ -18,11 +18,12 @@ bool ui_pressable(const UiNode *node)
 
 bool ui_focusable(const UiNode *node)
 {
-    if (!node || !ui_can_focus(node)) {
+    if (!node || (!ui_can_focus(node) && !ui_overlay_kind(node->kind))) {
         return false;
     }
     for (const UiNode *item = node; item; item = item->parent) {
-        if (!ui_participates(item) || !item->style.enabled || ui_has_items(item->parent)) {
+        if (!ui_participates(item) || !item->style.enabled || ui_has_items(item->parent) ||
+            (ui_overlay_kind(item->kind) && !ui_overlay_open(item))) {
             return false;
         }
     }
@@ -244,7 +245,9 @@ const char *ui_emit_value(UiNode *node, UiEvent event, UiNotices *notices)
 {
     Value argument = {0};
     if (event == UI_EVENT_CHANGED) {
-        if (ui_toggleable(node)) {
+        if (ui_overlay_kind(node->kind)) {
+            argument = value_bool(ui_overlay_open(node));
+        } else if (ui_toggleable(node)) {
             argument = value_bool(ui_checked(node));
         } else if (ui_range_kind(node->kind)) {
             argument = (Value){VALUE_FLOAT, {.decimal = node->range.value}};
@@ -608,7 +611,9 @@ static void scan_focus(UiNode *node, FocusSearch *search)
         UiNode *active = ui_pages(node)->active;
         if (active) scan_focus(active, search);
     } else if (node->kind != UI_FOLDPANEL || ui_expanded(node)) {
-        for (size_t i = 0; i < node->child_count; ++i) scan_focus(node->children[i], search);
+        for (size_t i = 0; i < node->child_count; ++i) {
+            if (ui_in_flow(node->children[i])) scan_focus(node->children[i], search);
+        }
     }
 }
 
@@ -619,10 +624,128 @@ static UiNode *next_focus(UiNode *root, const UiNode *current, bool previous)
     return previous ? (search.previous ? search.previous : search.last) : (search.next ? search.next : search.first);
 }
 
+void ui_dispose_interaction(UiInteraction *interaction)
+{
+    free(interaction->overlays);
+    *interaction = (UiInteraction){0};
+}
+
+bool ui_overlay_visible(const UiNode *node, const UiNode *root)
+{
+    if (!ui_overlay_open(node) || !ui_inside_tree(node, root)) return false;
+    for (const UiNode *item = node; item; item = item->parent) {
+        if (!ui_participates(item) || !item->style.enabled || ui_has_items(item->parent) ||
+            (ui_overlay_kind(item->kind) && !ui_overlay_open(item))) return false;
+    }
+    return true;
+}
+
+static UiNode *top_modal(const UiInteraction *interaction, const UiNode *root, UiResolve resolve, void *context)
+{
+    for (size_t i = interaction->overlay_count; i > 0; --i) {
+        UiNode *node = resolve(context, interaction->overlays[i - 1].node);
+        if (ui_overlay_visible(node, root) && ui_overlay_modal(node)) return node;
+    }
+    return NULL;
+}
+
+bool ui_focus_allowed(const UiInteraction *interaction, const UiNode *node, UiResolve resolve, void *context)
+{
+    const UiNode *root = resolve(context, interaction->root);
+    const UiNode *modal = top_modal(interaction, root, resolve, context);
+    if (!modal) return true;
+    for (size_t i = interaction->overlay_count; i > 0; --i) {
+        UiNode *layer = resolve(context, interaction->overlays[i - 1].node);
+        if (ui_overlay_visible(layer, root) && ui_inside_tree(node, layer)) return true;
+        if (layer == modal) break;
+    }
+    return false;
+}
+
+static void reset_pointer_capture(UiInteraction *interaction)
+{
+    interaction->hovered = interaction->pressed = interaction->popup = interaction->overlay_close_pressed = (ObjectHandle){0};
+    interaction->color_capture = 0;
+}
+
+static const char *close_layers(UiInteraction *interaction, size_t cut, UiNode *root, UiResolve resolve,
+                                void *context, UiNotices *notices)
+{
+    UiNode *restore = resolve(context, interaction->overlays[cut].restore_focus);
+    const char *failure = NULL;
+    for (size_t i = interaction->overlay_count; i > cut; --i) {
+        UiNode *layer = resolve(context, interaction->overlays[i - 1].node);
+        if (ui_overlay_open(layer)) {
+            layer->node_overrides->overlay_open = false;
+            if (!failure) failure = ui_emit_value(layer, UI_EVENT_CHANGED, notices);
+        }
+    }
+    interaction->overlay_count = cut;
+    reset_pointer_capture(interaction);
+    if (!ui_focusable(restore) || !ui_inside_tree(restore, root) || !ui_focus_allowed(interaction, restore, resolve, context)) {
+        UiNode *layer = cut ? resolve(context, interaction->overlays[cut - 1].node) : NULL;
+        restore = layer && ui_overlay_visible(layer, root) ? next_focus(layer, NULL, false) : NULL;
+        if (!restore && ui_overlay_visible(layer, root)) restore = layer;
+    }
+    const char *focus_error = ui_change_focus(interaction, restore, resolve, context, notices);
+    if (!focus_error) ui_reveal_focus(restore);
+    return failure ? failure : focus_error;
+}
+
+const char *ui_prune_overlays(UiInteraction *interaction, UiNode *root, UiResolve resolve, void *context, UiNotices *notices)
+{
+    for (size_t i = 0; i < interaction->overlay_count; ++i) {
+        UiNode *node = resolve(context, interaction->overlays[i].node);
+        if (!ui_overlay_visible(node, root)) return close_layers(interaction, i, root, resolve, context, notices);
+    }
+    return NULL;
+}
+
+const char *ui_open_overlay(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices)
+{
+    if (!node || !ui_overlay_kind(node->kind)) return "expected a popup or dialog";
+    UiNode *root = (UiNode *)ui_root(node);
+    UiNode *prior_root = resolve(context, interaction->root);
+    if (!ui_focus_allowed(interaction, node, resolve, context) && prior_root != root)
+        return "cannot open a popup outside the active modal UI tree";
+    const char *failure = ui_prune_overlays(interaction, root, resolve, context, notices);
+    if (failure || ui_overlay_open(node)) return failure;
+    for (UiNode *item = node; item; item = item->parent) {
+        if (!ui_participates(item) || !item->style.enabled || ui_has_items(item->parent) ||
+            (item != node && ui_overlay_kind(item->kind) && !ui_overlay_open(item)))
+            return "a popup requires a visible, enabled UI hierarchy";
+    }
+    UiNode *modal = top_modal(interaction, root, resolve, context);
+    if (modal && !ui_overlay_modal(node) && !ui_inside_tree(node, modal))
+        return "nonmodal popups must belong to the active modal";
+    if (!reserve(&interaction->overlays, &interaction->overlay_capacity, interaction->overlay_count + 1, sizeof *interaction->overlays))
+        return "out of memory opening UI overlay";
+    UiOverlayEntry entry = {node->handle, interaction->focused};
+    interaction->overlays[interaction->overlay_count++] = entry;
+    interaction->root = root->handle;
+    node->node_overrides->overlay_open = true;
+    reset_pointer_capture(interaction);
+    UiNode *focus = next_focus(node, NULL, false);
+    failure = ui_change_focus(interaction, focus ? focus : node, resolve, context, notices);
+    return failure ? failure : ui_emit_value(node, UI_EVENT_CHANGED, notices);
+}
+
+const char *ui_close_overlay(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices)
+{
+    if (!node || !ui_overlay_kind(node->kind)) return "expected a popup or dialog";
+    UiNode *root = resolve(context, interaction->root);
+    for (size_t i = 0; i < interaction->overlay_count; ++i) {
+        if (object_handle_equal(interaction->overlays[i].node, node->handle))
+            return close_layers(interaction, i, root, resolve, context, notices);
+    }
+    return NULL;
+}
+
 static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiNode **result)
 {
     if (!node->style.visible || !node->style.enabled || !ui_contains_point(clip, point)) return NULL;
-    Rect content = node->style.clip ? ui_intersection(ui_content_bounds(node), clip) : clip;
+    Rect content = node->style.clip ? ui_intersection(
+        node->kind == UI_DIALOG ? ui_dialog_body(node) : ui_content_bounds(node), clip) : clip;
     bool page_panel = ui_has_header(node->kind);
     if (page_panel) {
         if (ui_contains_point(content, point)) {
@@ -650,7 +773,8 @@ static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiNode **result
     if (node->child_count && !ui_has_items(node) && ui_contains_point(content, point)) {
         if (!ui_paint_order(node)) return "out of memory ordering UI hit targets";
         for (size_t i = node->child_count; i > 0 && !*result && !failure; --i) {
-            failure = hit_node(node->paint[i - 1].node, content, point, result);
+            UiNode *child = node->paint[i - 1].node;
+            if (ui_in_flow(child)) failure = hit_node(child, content, point, result);
         }
     }
     if (!failure && !*result && ui_contains_point(node->bounds, point) &&
@@ -662,11 +786,12 @@ static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiNode **result
 
 void ui_reveal_focus(const UiNode *node)
 {
-    if (!node || node->bounds.width <= 0 || node->bounds.height <= 0) {
+    if (!node || ui_overlay_kind(node->kind) || node->bounds.width <= 0 || node->bounds.height <= 0) {
         return;
     }
     Rect area = node->bounds;
     for (UiNode *parent = node->parent; parent; parent = parent->parent) {
+        if (ui_overlay_kind(parent->kind)) break;
         if (parent->kind == UI_SCROLL || ui_is_collection_kind(parent->kind)) {
             Rect clip = ui_content_bounds(parent);
             Vec2 scroll = parent->scroll;
@@ -837,8 +962,8 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
                                  UiResolve resolve, void *context, UiNotices *notices, bool *consumed)
 {
     UiNode *hit = NULL;
-    const char *failure = input->pointer_present && ui_participates(root) ?
-        hit_node(root, input->viewport, input->pointer, &hit) : NULL;
+    bool available = root && ui_participates(root) && (!ui_overlay_kind(root->kind) || ui_overlay_open(root));
+    const char *failure = input->pointer_present && available ? hit_node(root, input->viewport, input->pointer, &hit) : NULL;
     if (failure) {
         return failure;
     }
@@ -856,7 +981,8 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, const
     }
     if (input->pointer_pressed) {
         UiNode *focus = ui_focusable(hit) ? hit : NULL;
-        failure = ui_change_focus(interaction, focus, resolve, context, notices);
+        if (focus || !ui_overlay_open(root) || !ui_contains_point(root->bounds, input->pointer))
+            failure = ui_change_focus(interaction, focus, resolve, context, notices);
         interaction->pressed = focus ? focus->handle : (ObjectHandle){0};
         interaction->pointer_grab = 0;
         interaction->color_capture = 0;
@@ -960,31 +1086,72 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
                      UiNotices *notices, bool *consumed)
 {
     *consumed = false;
-    UiNode *focused = resolve(context, interaction->focused);
+    const char *failure = ui_prune_overlays(interaction, root, resolve, context, notices);
+    if (failure) return failure;
     if (!object_handle_equal(interaction->root, root->handle)) {
         interaction->root = root->handle;
-        interaction->hovered = interaction->pressed = interaction->popup = (ObjectHandle){0};
-        interaction->color_capture = 0;
+        reset_pointer_capture(interaction);
     }
-    if (!ui_inside_tree(focused, root) || !ui_focusable(focused)) {
-        const char *failure = ui_change_focus(interaction, NULL, resolve, context, notices);
-        if (failure) {
-            return failure;
-        }
+    UiNode *layer = interaction->overlay_count ?
+                    resolve(context, interaction->overlays[interaction->overlay_count - 1].node) : NULL;
+    UiNode *modal = top_modal(interaction, root, resolve, context);
+    UiNode *focused = resolve(context, interaction->focused);
+    if (!ui_inside_tree(focused, root) || !ui_focusable(focused) || !ui_focus_allowed(interaction, focused, resolve, context)) {
+        UiNode *focus = layer ? next_focus(layer, NULL, false) : NULL;
+        failure = ui_change_focus(interaction, focus ? focus : layer, resolve, context, notices);
+        if (failure) return failure;
     }
     if (interaction->popup.generation) {
         UiNode *popup = resolve(context, interaction->popup);
         if (ui_inside_tree(popup, root) && ui_focusable(popup) && ui_has_popup(popup)) {
-            const char *failure = popup_input(interaction, popup, &input, notices, consumed);
+            failure = popup_input(interaction, popup, &input, notices, consumed);
             if (failure || !(input.next || input.previous)) return failure;
         } else {
             interaction->popup = (ObjectHandle){0};
             interaction->color_capture = 0;
         }
     }
-    const char *failure = pointer_input(interaction, root, &input, resolve, context, notices, consumed);
-    if (failure) {
-        return failure;
+    UiNode *pointer_root = root;
+    if (layer) {
+        bool inside = input.pointer_present && ui_contains_point(layer->bounds, input.pointer);
+        bool over_close = inside && layer->kind == UI_DIALOG && ui_contains_point(ui_dialog_close(layer), input.pointer);
+        if (input.cancel || (input.pointer_pressed && !inside && ui_overlay_dismiss_outside(layer))) {
+            *consumed = true;
+            return ui_close_overlay(interaction, layer, resolve, context, notices);
+        }
+        if (input.pointer_pressed && over_close) {
+            interaction->overlay_close_pressed = layer->handle;
+            interaction->pressed = (ObjectHandle){0};
+        }
+        if (interaction->overlay_close_pressed.generation) {
+            *consumed = true;
+            bool captured = object_handle_equal(interaction->overlay_close_pressed, layer->handle);
+            if (input.pointer_released || input.pointer_canceled || !input.pointer_down)
+                interaction->overlay_close_pressed = (ObjectHandle){0};
+            if (input.pointer_released && !input.pointer_canceled && over_close && captured)
+                return ui_close_overlay(interaction, layer, resolve, context, notices);
+            return NULL;
+        }
+        if (inside || object_handle_equal(interaction->pressed, layer->handle) ||
+            ui_inside_tree(resolve(context, interaction->pressed), layer)) {
+            pointer_root = layer;
+        } else if (modal) {
+            pointer_root = NULL;
+            *consumed = input.pointer_pressed || input.pointer_down || input.pointer_released ||
+                        input.pointer_canceled || input.wheel.x != 0 || input.wheel.y != 0;
+        }
+    }
+    if (modal || (layer && pointer_root == layer)) {
+        *consumed |= input.pointer_pressed || input.pointer_down || input.pointer_released ||
+                     input.pointer_canceled || input.wheel.x != 0 || input.wheel.y != 0;
+    }
+    if (modal) *consumed |= input.next || input.previous || input.activate || input.toggle_item ||
+                          input.left || input.right || input.up || input.down || input.home || input.end;
+    if (pointer_root) {
+        failure = pointer_input(interaction, pointer_root, &input, resolve, context, notices, consumed);
+        if (failure) return failure;
+    } else {
+        interaction->hovered = (ObjectHandle){0};
     }
     focused = resolve(context, interaction->focused);
     bool horizontal = input.left || input.right;
@@ -1044,7 +1211,9 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
     }
     if (input.next || input.previous || (vertical && !multiline) ||
         (horizontal && !options && !ui_editable(focused))) {
-        UiNode *next = next_focus(root, focused, input.previous || input.up || input.left);
+        UiNode *scope = layer && (modal || ui_inside_tree(focused, layer)) ? layer : root;
+        UiNode *next = next_focus(scope, focused, input.previous || input.up || input.left);
+        if (!next && scope == layer) next = layer;
         failure = ui_change_focus(interaction, next, resolve, context, notices);
         if (!failure && next) {
             ui_reveal_focus(next);

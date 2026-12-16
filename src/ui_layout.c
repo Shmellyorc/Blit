@@ -60,7 +60,7 @@ static FlowLine flow_line(const UiNode *node, size_t start, bool horizontal, dou
     FlowLine line = {.past = start};
     for (; line.past < node->child_count; ++line.past) {
         const UiNode *child = node->children[line.past];
-        if (!child->style.visible) continue;
+        if (!ui_in_flow(child)) continue;
         Vec2 extent = outer_size(child);
         double width = axis_size(extent, horizontal);
         double end = line.main + width + (line.count ? node->style.spacing : 0);
@@ -126,7 +126,7 @@ static const char *measure_grid(UiNode *node, Vec2 *content)
     size_t slot = 0;
     for (size_t i = 0; i < node->child_count; ++i) {
         const UiNode *child = node->children[i];
-        if (child->style.visible) {
+        if (ui_in_flow(child)) {
             Vec2 size = outer_size(child);
             size_t column = slot % columns, row = slot / columns;
             node->columns[column] = fmax(node->columns[column], size.x);
@@ -154,7 +154,7 @@ static const char *measure_headers(UiNode *node, const Font *font, double size)
     options.size = size;
     options.align = align;
     for (size_t i = 0; i < capacity; ++i) {
-        if (!fold && !node->children[i]->style.visible) continue;
+        if (!fold && (!node->children[i]->style.visible || ui_overlay_kind(node->children[i]->kind))) continue;
         Text text = fold ? node->text : node->children[i]->name;
         UiHeader *header = headers + count;
         const char *failure = font ? text_layout(font, text, &options, &header->caption) : NULL;
@@ -231,7 +231,7 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
     size_t layout_children = ui_has_items(node) ? 0 : node->child_count;
     for (size_t i = 0; i < layout_children; ++i) {
         UiNode *child = node->children[i];
-        if (!ui_participates(child)) {
+        if (!ui_in_flow(child)) {
             continue;
         }
         Vec2 child_offer = {-1, -1};
@@ -316,7 +316,12 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
         text_layout_destroy(&node->glyphs);
         node->glyphs = replacement;
         if (ui_has_choice_popup(node)) ui_set_choice_typography(node, text_font, options);
-        content = (Vec2){replacement.width, replacement.height};
+        if (node->kind == UI_DIALOG) {
+            content.x = fmax(content.x, replacement.width + 32);
+            content.y += fmax(26, replacement.line_height + 6);
+        } else {
+            content = (Vec2){replacement.width, replacement.height};
+        }
         if (node->composition.length) {
             options.wrap = 0;
             options.align = TEXT_ALIGN_LEFT;
@@ -574,7 +579,7 @@ static bool stretches(const UiNode *child, bool horizontal)
 
 static double stretch_weight(const UiNode *child, bool horizontal)
 {
-    if (!child->style.visible || !stretches(child, horizontal)) return 0;
+    if (!ui_in_flow(child) || !stretches(child, horizontal)) return 0;
     const UiLayoutOptions *layout = ui_layout_override(child);
     return layout ? axis_size(layout->weight, horizontal) : 1;
 }
@@ -642,7 +647,7 @@ static void arrange_line(UiNode *node, Rect area, bool horizontal, size_t first,
     double extra = stretch_share(node, first, past, horizontal, spare);
     for (size_t i = first; i < past; ++i) {
         UiNode *child = node->children[i];
-        if (!child->style.visible) {
+        if (!ui_in_flow(child)) {
             continue;
         }
         Vec2 outer = outer_size(child);
@@ -690,7 +695,7 @@ static size_t split_panes(const UiNode *node, UiNode *panes[2])
 {
     size_t count = 0;
     for (size_t i = 0; i < node->child_count && count < 2; ++i) {
-        if (node->children[i]->style.visible) panes[count++] = node->children[i];
+        if (ui_in_flow(node->children[i])) panes[count++] = node->children[i];
     }
     return count;
 }
@@ -761,7 +766,7 @@ static void arrange_grid(UiNode *node, Rect area)
     double x = area.x, y = area.y;
     for (size_t i = 0; i < node->child_count; ++i) {
         UiNode *child = node->children[i];
-        if (!child->style.visible) {
+        if (!ui_in_flow(child)) {
             continue;
         }
         size_t column = slot % columns, row = slot / columns;
@@ -781,7 +786,7 @@ static void arrange_overlay(UiNode *node, Rect area)
 {
     for (size_t i = 0; i < node->child_count; ++i) {
         UiNode *child = node->children[i];
-        if (ui_participates(child)) {
+        if (ui_in_flow(child)) {
             UiAlign horizontal = child->style.horizontal, vertical = child->style.vertical;
             Vec2 anchor = {alignment(horizontal), alignment(vertical)};
             if (node->kind == UI_CENTER) {
@@ -833,15 +838,60 @@ static void arrange(UiNode *node, Rect box)
             area.width = width;
             area.height = height;
         }
-        arrange_overlay(node, ui_has_header(node->kind) ? ui_page_body(node) : area);
+        Rect body = ui_has_header(node->kind) ? ui_page_body(node) : node->kind == UI_DIALOG ? ui_dialog_body(node) : area;
+        arrange_overlay(node, body);
     }
+}
+
+Rect ui_dialog_title(const UiNode *node)
+{
+    Rect area = ui_content_bounds(node);
+    area.height = fmin(area.height, fmax(26, node->glyphs.line_height + 6));
+    return area;
+}
+
+Rect ui_dialog_body(const UiNode *node)
+{
+    Rect area = ui_content_bounds(node);
+    double title = ui_dialog_title(node).height;
+    area.y += title;
+    area.height -= title;
+    return area;
+}
+
+Rect ui_dialog_close(const UiNode *node)
+{
+    Rect title = ui_dialog_title(node);
+    double side = fmin(22, fmin(title.height, title.width));
+    return (Rect){title.x + title.width - side, title.y + (title.height - side) * 0.5, side, side};
+}
+
+const char *ui_layout_overlay(UiNode *node, const Font *font, Rect viewport)
+{
+    const char *failure = measure(node, font, 16, (Vec2){viewport.width, viewport.height});
+    if (failure) return failure;
+    double width = fmin(viewport.width, node->measured.x);
+    double height = fmin(viewport.height, node->measured.y);
+    Vec2 position = {viewport.x, viewport.y};
+    if (node->kind == UI_DIALOG) {
+        position.x += (viewport.width - width) * 0.5;
+        position.y += (viewport.height - height) * 0.5;
+    } else if (node->parent) {
+        Rect parent = ui_content_bounds(node->parent);
+        position = (Vec2){parent.x, parent.y};
+    }
+    position.x = fmax(viewport.x, fmin(viewport.x + viewport.width - width, position.x + node->style.offset.x));
+    position.y = fmax(viewport.y, fmin(viewport.y + viewport.height - height, position.y + node->style.offset.y));
+    arrange(node, (Rect){position.x, position.y, width, height});
+    return NULL;
 }
 
 Rect ui_child_viewport(const UiNode *node, Rect clip)
 {
     if (!ui_participates(node)) return (Rect){0};
     if (node->style.clip || ui_has_items(node))
-        return ui_intersection(clip, ui_has_header(node->kind) ? ui_page_body(node) : ui_content_bounds(node));
+        return ui_intersection(clip, ui_has_header(node->kind) ? ui_page_body(node) :
+                               node->kind == UI_DIALOG ? ui_dialog_body(node) : ui_content_bounds(node));
     return clip;
 }
 

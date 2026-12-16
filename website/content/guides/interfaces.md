@@ -115,6 +115,37 @@ ui.activate(play)
 free(play)
 ```
 
+### Open a confirmation dialog
+
+Keep the dialog in the same tree as its opener. The Update button lives inside
+the modal, and closing the dialog returns focus to Settings.
+
+```blit
+import ui
+
+settings := ui.button("Settings")
+confirm := ui.button("Update")
+dialog := ui.dialog(children = [confirm], title = "Apply settings?", size = vec2(220, 100))
+root := ui.vbox([settings, dialog])
+
+fn open_settings()
+    ui.open_popup(dialog)
+end
+
+fn apply_settings()
+    ui.close_popup(dialog)
+end
+
+settings.pressed.connect(open_settings)
+confirm.pressed.connect(apply_settings)
+ui.focus(settings)
+ui.activate(settings)
+assert(ui.popup_open(dialog))
+ui.activate(confirm)
+assert(ui.focused() == settings)
+free(root)
+```
+
 ## Layered scenes
 
 ### Give a scene its own file
