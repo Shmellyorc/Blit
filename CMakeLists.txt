@@ -602,7 +602,7 @@ if(BUILD_TESTING)
             set_tests_properties(cli.${case} PROPERTIES LABELS gpu)
         endforeach()
         foreach(case IN ITEMS physics_frames physics_debug physics_sandbox animation_draw tilemap_draw tile_import_draw tile_background_draw
-                              particles_draw platformer isometric mine particle_stress ui_draw ui_showcase runtime_overlay scene_frames
+                              particles_draw platformer isometric mine particle_stress ui_draw ui_showcase ui_windows runtime_overlay scene_frames
                               scene_transitions scene_showcase)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}

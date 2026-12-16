@@ -190,7 +190,7 @@ UiStyle ui_default_style(UiKind kind)
         style.minimum = (Vec2){32, 24};
         style.padding = (UiInsets){4, 4, 4, 4};
         break;
-    case UI_DIALOG:
+    case UI_DIALOG: case UI_WINDOW:
         style.minimum = (Vec2){100, 44};
         style.padding = (UiInsets){8, 5, 8, 8};
         break;
@@ -289,6 +289,7 @@ const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, unsigned
             ui_destroy(node);
             return failure;
         }
+        if (kind == UI_WINDOW) ui_set_window_resizable(node, true);
     }
     if (ui_color_kind(kind)) {
         const char *failure = ui_set_color(node, UINT32_MAX);
@@ -412,9 +413,9 @@ bool ui_is_split(const UiNode *node)
 bool ui_is_text_control(const UiNode *node)
 {
     UiKind kind = node->kind;
-    return kind == UI_LABEL || kind == UI_BUTTON || ui_boolean_kind(kind) || kind == UI_TEXTBOX ||
+    return ui_titled_overlay(kind) || kind == UI_LABEL || kind == UI_BUTTON || ui_boolean_kind(kind) || kind == UI_TEXTBOX ||
            kind == UI_TEXTAREA || kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON ||
-           kind == UI_COLORPICKERBUTTON || kind == UI_SPINBOX || kind == UI_DIALOG;
+           kind == UI_COLORPICKERBUTTON || kind == UI_SPINBOX;
 }
 
 static bool kind_can_focus(UiKind kind)
@@ -534,7 +535,7 @@ void ui_dirty(UiNode *node, bool measure)
         }
         node->measure_dirty |= measure;
         node->arrange_dirty = true;
-        node = ui_participates(node) ? node->parent : NULL;
+        node = ui_in_flow(node) ? node->parent : NULL;
     }
 }
 
@@ -1084,7 +1085,7 @@ static void free_choices(Text *choices, size_t count)
 
 bool ui_overlay_kind(UiKind kind)
 {
-    return kind == UI_POPUP || kind == UI_DIALOG;
+    return kind == UI_POPUP || ui_titled_overlay(kind);
 }
 
 bool ui_overlay_open(const UiNode *node)
@@ -1104,11 +1105,16 @@ bool ui_overlay_dismiss_outside(const UiNode *node)
 
 const char *ui_configure_overlay(UiNode *node, bool modal, bool dismiss_outside)
 {
-    if (!ui_overlay_kind(node->kind)) return "expected a popup or dialog";
+    if (!ui_overlay_kind(node->kind)) return "expected a popup, dialog or window";
     if (!ui_make_node_overrides(node)) return "out of memory configuring a UI overlay";
     node->node_overrides->overlay_modal = modal;
     node->node_overrides->dismiss_outside = dismiss_outside;
     return NULL;
+}
+
+void ui_set_window_resizable(UiNode *node, bool enabled)
+{
+    node->node_overrides->window_resizable = enabled;
 }
 
 bool ui_has_popup(const UiNode *node)

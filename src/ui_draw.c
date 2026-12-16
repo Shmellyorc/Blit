@@ -11,6 +11,7 @@ typedef struct {
     ObjectHandle focused;
     ObjectHandle hovered;
     ObjectHandle pressed;
+    const UiInteraction *interaction;
 } UiDraw;
 
 static const UiTheme default_theme = {
@@ -80,6 +81,31 @@ static const char *part_box(const UiDraw *draw, const UiNode *node, Rect box, Ui
 {
     const UiPartRule *rule = part_rule(node, part, state, UI_PART_NORMAL);
     return rule ? paint_part(draw->graphics, box, rule, tint) : fill(draw->graphics, box, fallback);
+}
+
+static UiPartState chrome_state(const UiDraw *draw, const UiNode *node, UiPart part, UiPartState fallback)
+{
+    const UiInteraction *interaction = draw->interaction;
+    if (!interaction) return fallback;
+    const UiOverlayCapture *capture = &interaction->overlay_capture;
+    if (capture->part == part && object_handle_equal(capture->node, node->handle)) return UI_PART_PRESSED;
+    if (interaction->overlay_hover_part == part && object_handle_equal(interaction->overlay_hover, node->handle))
+        return UI_PART_HOVERED;
+    return fallback;
+}
+
+static const char *draw_window_grip(const UiDraw *draw, const UiNode *node, uint32_t tint, uint32_t color)
+{
+    Rect grip = ui_window_grip(node);
+    if (!drawable(grip)) return NULL;
+    UiPartState state = chrome_state(draw, node, UI_PART_RESIZE, UI_PART_NORMAL);
+    const UiPartRule *rule = part_rule(node, UI_PART_RESIZE, state, UI_PART_NORMAL);
+    if (rule) return paint_part(draw->graphics, grip, rule, tint);
+    double x = grip.x + grip.width - 2, y = grip.y + grip.height - 2;
+    const char *failure = NULL;
+    for (double length = 4; length + 2 < grip.width && !failure; length += 4)
+        failure = draw_line(draw->graphics, (Vec2){x - length, y}, (Vec2){x, y - length}, 1, color);
+    return failure;
 }
 
 static const char *skin_image(Graphics *graphics, Rect box, Image *image, const UiSkin *skin, uint32_t tint)
@@ -396,10 +422,11 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
     uint32_t text = color_multiply(tint, theme->colors[UI_TEXT_COLOR]);
     uint32_t accent = color_multiply(tint, theme->colors[UI_ACCENT_COLOR]);
     const char *failure = NULL;
-    if (node->kind == UI_DIALOG) {
-        Rect title = ui_dialog_title(node);
-        Rect close = ui_dialog_close(node);
-        failure = part_box(draw, node, title, UI_PART_TITLE_BAR, state, tint,
+    if (ui_titled_overlay(node->kind)) {
+        Rect title = ui_overlay_title(node);
+        Rect close = ui_overlay_close(node);
+        UiPartState title_state = chrome_state(draw, node, UI_PART_TITLE_BAR, state);
+        failure = part_box(draw, node, title, UI_PART_TITLE_BAR, title_state, tint,
                            color_multiply(tint, theme->colors[UI_SURFACE_COLOR]));
         if (!failure && drawable(title)) {
             Rect label = {title.x + 3, title.y, fmax(0, close.x - title.x - 7), title.height};
@@ -407,7 +434,8 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
                 (Vec2){label.x, label.y + (label.height - node->glyphs.height) * 0.5}, text, &label);
         }
         if (!failure && drawable(close)) {
-            const UiPartRule *rule = part_rule(node, UI_PART_CLOSE, state, UI_PART_NORMAL);
+            UiPartState close_state = chrome_state(draw, node, UI_PART_CLOSE, UI_PART_NORMAL);
+            const UiPartRule *rule = part_rule(node, UI_PART_CLOSE, close_state, UI_PART_NORMAL);
             if (rule) return paint_part(draw->graphics, close, rule, tint);
             double x = close.x + close.width * 0.5, y = close.y + close.height * 0.5;
             double arm = fmin(close.width, close.height) * 0.22;
@@ -640,8 +668,8 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
             failure = draw_control(draw, node, &theme, tint, (UiPartState)state, image && !background);
         }
     }
-    if (!failure && node->kind == UI_DIALOG && node->style.clip) {
-        content_clip = ui_intersection(content_clip, ui_dialog_body(node));
+    if (!failure && ui_titled_overlay(node->kind) && node->style.clip) {
+        content_clip = ui_intersection(content_clip, ui_overlay_body(node));
         failure = graphics_set_scissor(draw->graphics, &content_clip);
     }
     if (!failure && drawable(content_clip) && !ui_has_items(node)) {
@@ -662,6 +690,8 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
         const char *restored = graphics_set_scissor(draw->graphics, &clip);
         failure = failure ? failure : restored;
     }
+    if (!failure && own_visible && node->kind == UI_WINDOW)
+        failure = draw_window_grip(draw, node, tint, color_multiply(tint, theme.colors[UI_TEXT_COLOR]));
     if (!failure && own_visible && enabled && object_handle_equal(node->handle, draw->focused)) {
         const UiPartRule *focus = part_rule(node, UI_PART_FOCUS, UI_PART_FOCUSED, UI_PART_NORMAL);
         failure = focus ? paint_part(draw->graphics, node->bounds, focus, tint) :
@@ -766,15 +796,12 @@ static const char *draw_ui_frame(UiNode *root, Graphics *graphics, ObjectHandle 
     bool clipped = graphics_scissor(graphics, &previous);
     Rect viewport = {0, 0, size.x, size.y};
     Rect clip = clipped ? ui_intersection(previous, viewport) : viewport;
-    UiDraw draw = {graphics, focused, hovered, pressed};
+    UiDraw draw = {graphics, focused, hovered, pressed, interaction};
     const char *failure = ui_in_flow(root) ? draw_node(&draw, root, (UiTheme){0}, UINT32_MAX, clip, true) : NULL;
     if (interaction && object_handle_equal(root->handle, interaction->root)) {
         for (size_t i = 0; i < interaction->overlay_count && !failure; ++i) {
             UiNode *layer = resolve(context, interaction->overlays[i].node);
-            if (!ui_overlay_visible(layer, root)) {
-                popup = NULL;
-                break;
-            }
+            if (!ui_overlay_visible(layer, root)) continue;
             failure = draw_retained_overlay(&draw, layer, clip);
         }
     }

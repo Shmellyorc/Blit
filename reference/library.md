@@ -1773,7 +1773,7 @@ Select `ui.control.ALL` for common defaults or one of `PANEL`, `STACK`,
 `NINEPATCH`, `CUSTOM`, `TOGGLESWITCH`, `HSLIDER`, `VSLIDER`,
 `SCROLLBAR`, `HSCROLLBAR`, `VSCROLLBAR`, `SEPARATOR`, `HSEPARATOR`,
 `VSEPARATOR`, `SPINBOX`, `MENUBUTTON`, `COLORPICKER`, `COLORPICKERBUTTON`,
-`GRIDVIEW`, `TREEVIEW`, `POPUP`, or `DIALOG` for individual control kinds.
+`GRIDVIEW`, `TREEVIEW`, `POPUP`, `DIALOG`, or `UIWINDOW` for individual control kinds.
 
 ```blit
 import font
@@ -1879,27 +1879,38 @@ channel by one. Home and End set it to 0 or 255. The color popup keeps the
 current value when dismissed with Escape, Tab, or a press outside. Activating
 the focused button also closes its open popup.
 
-#### Retained popups and dialogs
+#### Retained popups, dialogs and windows
 
 | Function | Behavior |
 | --- | --- |
-| `ui.popup(children = nil, size = vec2(0, 0), name = "", modal = false, dismiss_outside = true)` | Owns floating content anchored to the parent's content origin plus its style offset. A zero width or height uses the measured content size. |
-| `ui.dialog(children = nil, title = "", size = vec2(0, 0), name = "", dismiss_outside = false)` | Owns a centered modal surface with a title bar and a close control. A zero width or height uses the measured content size. |
-| `ui.open_popup(node)`, `ui.close_popup(node)`, `ui.popup_open(node) -> bool` | Open an attached Popup or Dialog, close that layer and the layers above it, or query whether it is visible and open. |
+| `ui.popup(children = nil, size = vec2(-1, -1), name = "", modal = false, dismiss_outside = true)` | Owns floating content anchored to the parent's content origin plus its style offset. |
+| `ui.dialog(children = nil, title = "", size = vec2(-1, -1), name = "", dismiss_outside = false)` | Owns a centered modal surface with a title bar and a close control. |
+| `ui.window(children = nil, title = "", size = vec2(-1, -1), name = "", modal = false, resizable = true)` | Owns an in-game floating window with a draggable title bar, close control and optional resize handle. |
+| `ui.open_popup(node)`, `ui.close_popup(node)`, `ui.popup_open(node) -> bool` | Open a Popup, Dialog or UIWindow, close it, or query whether it is visible and open. |
 
-Attach the popup or dialog to the UI tree before opening it. It stays out of
-its parent's layout and draws over the ordinary UI. The most recently opened
-layer is drawn last. Overlay bounds are constrained to the viewport. Escape
-or the gamepad east button closes the top layer after any open dropdown or
-color editor has been dismissed. A press outside closes the top layer when
+Attach the overlay to the UI tree before opening it. It stays out of its
+parent's layout and draws over the ordinary UI. Use `-1` on either size axis
+to measure it from its content. Overlay bounds are constrained to the viewport.
+Escape or the gamepad east button closes the top layer after any open dropdown
+or color editor has been dismissed. A press outside closes the top layer when
 `dismiss_outside` is true.
 
 A modal overlay blocks input to the underlying controls and confines focus to
 its own content. Closing it restores the previous focus when that control
-is still eligible. Popup and Dialog emit `.changed(bool)` when opened or
-closed. Theme their surface with `ui.part.POPUP`, the modal shade with
-`ui.part.BACKDROP`, and the dialog chrome with `ui.part.TITLE_BAR` and
-`ui.part.CLOSE`.
+is still eligible. Each overlay emits `.changed(bool)` when opened or closed.
+
+Click a nonmodal window to raise it and bring focus back into it. Drag its
+title to move it or drag its lower-right handle to resize it. `ui.style`
+sets the offset from the parent's content origin and the minimum and maximum
+dimensions. Closing a nonmodal UIWindow also closes overlays it owns.
+Closing a Popup, Dialog or modal UIWindow closes the layers above it.
+
+Theme the overlay surface with `ui.part.POPUP` and the backdrop with
+`ui.part.BACKDROP`. Use `ui.part.TITLE_BAR` and `ui.part.CLOSE` on Dialog
+and UIWindow, and `ui.part.RESIZE` on resizable UIWindow controls.
+
+Run `blit examples/ui_windows.bl` from the source checkout for an audio mixer
+window and a modal reset dialog.
 
 Connect a node's signal with `node.pressed.connect(callback)`. Buttons,
 texture buttons and custom nodes expose `.pressed`. Focusable controls

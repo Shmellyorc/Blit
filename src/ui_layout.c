@@ -316,7 +316,7 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
         text_layout_destroy(&node->glyphs);
         node->glyphs = replacement;
         if (ui_has_choice_popup(node)) ui_set_choice_typography(node, text_font, options);
-        if (node->kind == UI_DIALOG) {
+        if (ui_titled_overlay(node->kind)) {
             content.x = fmax(content.x, replacement.width + 32);
             content.y += fmax(26, replacement.line_height + 6);
         } else {
@@ -838,51 +838,85 @@ static void arrange(UiNode *node, Rect box)
             area.width = width;
             area.height = height;
         }
-        Rect body = ui_has_header(node->kind) ? ui_page_body(node) : node->kind == UI_DIALOG ? ui_dialog_body(node) : area;
+        Rect body = ui_has_header(node->kind) ? ui_page_body(node) : ui_titled_overlay(node->kind) ? ui_overlay_body(node) : area;
         arrange_overlay(node, body);
     }
 }
 
-Rect ui_dialog_title(const UiNode *node)
+Rect ui_overlay_title(const UiNode *node)
 {
     Rect area = ui_content_bounds(node);
     area.height = fmin(area.height, fmax(26, node->glyphs.line_height + 6));
     return area;
 }
 
-Rect ui_dialog_body(const UiNode *node)
+Rect ui_overlay_body(const UiNode *node)
 {
     Rect area = ui_content_bounds(node);
-    double title = ui_dialog_title(node).height;
+    double title = ui_overlay_title(node).height;
     area.y += title;
     area.height -= title;
     return area;
 }
 
-Rect ui_dialog_close(const UiNode *node)
+Rect ui_overlay_close(const UiNode *node)
 {
-    Rect title = ui_dialog_title(node);
+    Rect title = ui_overlay_title(node);
     double side = fmin(22, fmin(title.height, title.width));
     return (Rect){title.x + title.width - side, title.y + (title.height - side) * 0.5, side, side};
+}
+
+Rect ui_window_grip(const UiNode *node)
+{
+    if (node->kind != UI_WINDOW || !node->node_overrides->window_resizable) return (Rect){0};
+    Rect bounds = node->bounds;
+    double side = fmin(14, fmin(bounds.width, bounds.height));
+    return (Rect){bounds.x + bounds.width - side, bounds.y + bounds.height - side, side, side};
+}
+
+static Vec2 overlay_origin(const UiNode *node, Rect viewport, Vec2 size)
+{
+    if (node->kind == UI_DIALOG) {
+        return (Vec2){viewport.x + (viewport.width - size.x) * 0.5, viewport.y + (viewport.height - size.y) * 0.5};
+    }
+    Rect parent = node->parent ? ui_content_bounds(node->parent) : viewport;
+    return (Vec2){parent.x, parent.y};
+}
+
+static Vec2 constrain_overlay(Vec2 position, Rect viewport, Vec2 size)
+{
+    return (Vec2){fmax(viewport.x, fmin(viewport.x + viewport.width - size.x, position.x)),
+                  fmax(viewport.y, fmin(viewport.y + viewport.height - size.y, position.y))};
+}
+
+const char *ui_move_window(UiNode *node, Vec2 position, Rect viewport)
+{
+    Vec2 size = {node->bounds.width, node->bounds.height};
+    Vec2 origin = overlay_origin(node, viewport, size);
+    position = constrain_overlay(position, viewport, size);
+    UiStyle style = node->authored_style;
+    style.offset = (Vec2){fmax(-1e6, fmin(1e6, position.x - origin.x)), fmax(-1e6, fmin(1e6, position.y - origin.y))};
+    return ui_set_style(node, style, 0);
+}
+
+const char *ui_resize_window(UiNode *node, Vec2 size, Rect viewport)
+{
+    Vec2 available = {viewport.x + viewport.width - node->bounds.x, viewport.y + viewport.height - node->bounds.y};
+    Vec2 limit = {fmin(maximum(node, true), available.x), fmin(maximum(node, false), available.y)};
+    Vec2 minimum = node->style.minimum;
+    UiStyle style = node->authored_style;
+    style.size = (Vec2){fmax(minimum.x, fmin(limit.x, size.x)), fmax(minimum.y, fmin(limit.y, size.y))};
+    return ui_set_style(node, style, UI_STYLE_SIZE);
 }
 
 const char *ui_layout_overlay(UiNode *node, const Font *font, Rect viewport)
 {
     const char *failure = measure(node, font, 16, (Vec2){viewport.width, viewport.height});
     if (failure) return failure;
-    double width = fmin(viewport.width, node->measured.x);
-    double height = fmin(viewport.height, node->measured.y);
-    Vec2 position = {viewport.x, viewport.y};
-    if (node->kind == UI_DIALOG) {
-        position.x += (viewport.width - width) * 0.5;
-        position.y += (viewport.height - height) * 0.5;
-    } else if (node->parent) {
-        Rect parent = ui_content_bounds(node->parent);
-        position = (Vec2){parent.x, parent.y};
-    }
-    position.x = fmax(viewport.x, fmin(viewport.x + viewport.width - width, position.x + node->style.offset.x));
-    position.y = fmax(viewport.y, fmin(viewport.y + viewport.height - height, position.y + node->style.offset.y));
-    arrange(node, (Rect){position.x, position.y, width, height});
+    Vec2 size = {fmin(viewport.width, node->measured.x), fmin(viewport.height, node->measured.y)};
+    Vec2 origin = overlay_origin(node, viewport, size);
+    Vec2 position = constrain_overlay((Vec2){origin.x + node->style.offset.x, origin.y + node->style.offset.y}, viewport, size);
+    arrange(node, (Rect){position.x, position.y, size.x, size.y});
     return NULL;
 }
 
@@ -891,7 +925,7 @@ Rect ui_child_viewport(const UiNode *node, Rect clip)
     if (!ui_participates(node)) return (Rect){0};
     if (node->style.clip || ui_has_items(node))
         return ui_intersection(clip, ui_has_header(node->kind) ? ui_page_body(node) :
-                               node->kind == UI_DIALOG ? ui_dialog_body(node) : ui_content_bounds(node));
+                               ui_titled_overlay(node->kind) ? ui_overlay_body(node) : ui_content_bounds(node));
     return clip;
 }
 

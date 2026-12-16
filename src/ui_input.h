@@ -6,7 +6,16 @@
 typedef struct {
     ObjectHandle node;
     ObjectHandle restore_focus;
+    ObjectHandle restore_layer;
+    ObjectHandle last_focus;
 } UiOverlayEntry;
+
+typedef struct {
+    ObjectHandle node;
+    UiPart part;
+    Vec2 origin;
+    Rect bounds;
+} UiOverlayCapture;
 
 typedef struct {
     ObjectHandle root;
@@ -18,7 +27,9 @@ typedef struct {
     UiOverlayEntry *overlays;
     size_t overlay_count;
     size_t overlay_capacity;
-    ObjectHandle overlay_close_pressed;
+    UiOverlayCapture overlay_capture;
+    ObjectHandle overlay_hover;
+    UiPart overlay_hover_part;
     uint64_t epoch;
     uint64_t scene;
     int64_t touch;

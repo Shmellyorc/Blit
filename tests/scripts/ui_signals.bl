@@ -375,4 +375,25 @@ end
 ui.close_popup(preferences)
 assert(not ui.popup_open(preferences) and not popup_state and ui.name(ui.focused()) == "opener")
 free(overlay_host)
+
+tools_opened := false
+fn tools_changed(opened : bool)
+    tools_opened = opened
+end
+tool_content := ui.textbox(name = "tool-field")
+tool_window := ui.window(tool_content, title = "Tools", size = vec2(140, 110), name = "tools")
+ui.style(tool_window, offset = vec2(10, 20), minimum = vec2(100, 80), maximum = vec2(160, 120))
+preview_content := ui.button("Refresh", name = "preview-action")
+preview_window := ui.window(preview_content, "Preview", resizable = false)
+desktop := ui.panel([tool_window, preview_window])
+tool_window.changed.connect(tools_changed)
+ui.open_popup(tool_window)
+assert(tools_opened and ui.focused() == tool_content)
+ui.layout(desktop, size = vec2(250, 180))
+assert(ui.bounds(tool_window) == rect(10, 20, 140, 110))
+ui.open_popup(preview_window)
+ui.close_popup(tool_window)
+assert(not tools_opened and not ui.popup_open(tool_window) and ui.popup_open(preview_window))
+assert(ui.focused() == preview_content)
+free(desktop)
 print("UI signals and focused lifetimes verified")

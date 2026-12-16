@@ -544,12 +544,133 @@ static int overlay_input(void)
     CHECK(!ui_overlay_open(nodes[DIALOG]) && object_handle_equal(interaction.focused, ui_handle(nodes[BEFORE])));
 
     CHECK(!ui_open_overlay(&interaction, nodes[DIALOG], overlay_lookup, nodes, &notices));
+    frame.pointer_pressed = true;
+    CHECK(!ui_update(&interaction, nodes[ROOT], frame, overlay_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(!ui_overlay_open(nodes[DIALOG]) && !interaction.overlay_capture.node.generation);
+    CHECK(object_handle_equal(interaction.focused, ui_handle(nodes[BEFORE])));
+
+    CHECK(!ui_open_overlay(&interaction, nodes[DIALOG], overlay_lookup, nodes, &notices));
     CHECK(!ui_open_overlay(&interaction, nodes[POPUP], overlay_lookup, nodes, &notices));
     ui_destroy(nodes[DIALOG]);
     nodes[DIALOG] = NULL;
     frame = (UiInputFrame){.viewport = viewport};
     CHECK(!ui_update(&interaction, nodes[ROOT], frame, overlay_lookup, nodes, &notices, &consumed));
     CHECK(!interaction.overlay_count && object_handle_equal(interaction.focused, ui_handle(nodes[BEFORE])));
+    ui_discard_notices(&notices);
+    ui_dispose_interaction(&interaction);
+    for (size_t i = COUNT; i-- > 0;) ui_destroy(nodes[i]);
+    font_destroy(font);
+    font_store_destroy(&store);
+    return 0;
+}
+
+static int window_input(void)
+{
+    enum { ROOT, BEFORE, FIRST, FIRST_FIELD, SECOND, SECOND_FIELD, POPUP, COUNT };
+    const UiKind kinds[] = {UI_PANEL, UI_BUTTON, UI_WINDOW, UI_TEXTBOX, UI_WINDOW, UI_TEXTBOX, UI_POPUP};
+    UiNode *nodes[8] = {0};
+    FontStore store = {0};
+    Font *font = NULL;
+    CHECK(!font_default(&store, &font));
+    for (size_t i = 0; i < COUNT; ++i) {
+        CHECK(!ui_create(kinds[i], (Text){0}, (Text){0}, ui_default_style(kinds[i]), 0, &nodes[i]));
+        ui_set_handle(nodes[i], (ObjectHandle){(uint32_t)i + 1, 1});
+    }
+    UiNode *root = nodes[ROOT], *first = nodes[FIRST], *second = nodes[SECOND];
+    CHECK(ui_reserve_children(root, 3) && ui_reserve_children(first, 2) && ui_reserve_children(second, 1));
+    ui_attach(root, nodes[BEFORE]);
+    ui_attach(root, first);
+    ui_attach(root, second);
+    ui_attach(first, nodes[FIRST_FIELD]);
+    ui_attach(first, nodes[POPUP]);
+    ui_attach(second, nodes[SECOND_FIELD]);
+    UiStyle style = ui_default_style(UI_WINDOW);
+    style.size = (Vec2){120, 90};
+    style.minimum = (Vec2){105, 62};
+    style.offset = (Vec2){12, 12};
+    UiLayoutOptions options = ui_layout_options(first);
+    options.maximum = (Vec2){150, 112};
+    CHECK(!ui_configure_layout(first, style, UI_STYLE_SIZE | UI_STYLE_MINIMUM, options));
+    style.size = (Vec2){130, 95};
+    style.offset = (Vec2){65, 45};
+    CHECK(!ui_set_style(second, style, UI_STYLE_SIZE));
+    ui_set_window_resizable(second, false);
+
+    Rect viewport = {0, 0, 250, 180};
+    CHECK(!ui_layout(root, font, (Vec2){0, 0}, (Vec2){250, 180}));
+    UiInteraction interaction = {.root = ui_handle(root), .focused = ui_handle(nodes[BEFORE])};
+    UiNotices notices = {0};
+    bool consumed;
+    CHECK(!ui_open_overlay(&interaction, first, overlay_lookup, nodes, &notices));
+    CHECK(!ui_open_overlay(&interaction, second, overlay_lookup, nodes, &notices));
+    CHECK(!ui_layout_overlay(first, font, viewport) && !ui_layout_overlay(second, font, viewport));
+    CHECK(object_handle_equal(interaction.focused, ui_handle(nodes[SECOND_FIELD])));
+
+    UiInputFrame frame = {.viewport = viewport, .pointer = {36, 24}, .pointer_present = true,
+                          .pointer_down = true, .pointer_pressed = true};
+    CHECK(!ui_update(&interaction, root, frame, overlay_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(object_handle_equal(interaction.overlays[1].node, ui_handle(first)));
+    CHECK(object_handle_equal(interaction.focused, ui_handle(nodes[FIRST_FIELD])));
+    frame.pointer_pressed = false;
+    frame.pointer = (Vec2){91, 56};
+    CHECK(!ui_update(&interaction, root, frame, overlay_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(!ui_layout_overlay(first, font, viewport));
+    Rect box = ui_bounds(first);
+    CHECK(box.x == 67 && box.y == 44 && box.width == 120 && box.height == 90);
+    frame.pointer_down = false;
+    frame.pointer_released = true;
+    CHECK(!ui_update(&interaction, root, frame, overlay_lookup, nodes, &notices, &consumed) && consumed);
+
+    frame = (UiInputFrame){.viewport = viewport, .pointer = {box.x + box.width - 4, box.y + box.height - 4},
+                           .pointer_present = true, .pointer_down = true, .pointer_pressed = true};
+    CHECK(!ui_update(&interaction, root, frame, overlay_lookup, nodes, &notices, &consumed) && consumed);
+    frame.pointer_pressed = false;
+    frame.pointer = (Vec2){300, 230};
+    CHECK(!ui_update(&interaction, root, frame, overlay_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(!ui_layout_overlay(first, font, viewport));
+    box = ui_bounds(first);
+    CHECK(box.x == 67 && box.y == 44 && box.width == 150 && box.height == 112);
+    frame.pointer = (Vec2){2, 2};
+    frame.pointer_down = false;
+    frame.pointer_released = true;
+    CHECK(!ui_update(&interaction, root, frame, overlay_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(!ui_layout_overlay(first, font, viewport));
+    box = ui_bounds(first);
+    CHECK(box.x == 67 && box.y == 44 && box.width == 105 && box.height == 62);
+
+    frame = (UiInputFrame){.viewport = viewport, .pointer = {191, 136}, .pointer_present = true,
+                           .pointer_down = true, .pointer_pressed = true};
+    CHECK(!ui_update(&interaction, root, frame, overlay_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(object_handle_equal(interaction.overlays[1].node, ui_handle(second)));
+    CHECK(object_handle_equal(interaction.focused, ui_handle(nodes[SECOND_FIELD])));
+    frame.pointer_pressed = false;
+    frame.pointer = (Vec2){230, 171};
+    CHECK(!ui_update(&interaction, root, frame, overlay_lookup, nodes, &notices, &consumed));
+    CHECK(!ui_layout_overlay(second, font, viewport));
+    box = ui_bounds(second);
+    CHECK(box.width == 130 && box.height == 95);
+
+    CHECK(!ui_close_overlay(&interaction, first, overlay_lookup, nodes, &notices));
+    CHECK(!ui_overlay_open(first) && ui_overlay_open(second) && interaction.overlay_count == 1);
+    CHECK(object_handle_equal(interaction.focused, ui_handle(nodes[SECOND_FIELD])));
+    CHECK(!ui_close_overlay(&interaction, second, overlay_lookup, nodes, &notices));
+    CHECK(object_handle_equal(interaction.focused, ui_handle(nodes[BEFORE])));
+    CHECK(!ui_open_overlay(&interaction, first, overlay_lookup, nodes, &notices));
+    CHECK(!ui_open_overlay(&interaction, nodes[POPUP], overlay_lookup, nodes, &notices));
+    CHECK(!ui_configure_overlay(second, true, false));
+    CHECK(!ui_open_overlay(&interaction, second, overlay_lookup, nodes, &notices));
+    CHECK(!ui_focus_allowed(&interaction, nodes[FIRST_FIELD], overlay_lookup, nodes));
+    frame = (UiInputFrame){.viewport = viewport, .pointer = {3, 3}, .pointer_present = true,
+                           .pointer_down = true, .pointer_pressed = true};
+    CHECK(!ui_update(&interaction, root, frame, overlay_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(!interaction.pressed.generation && object_handle_equal(interaction.focused, ui_handle(nodes[SECOND_FIELD])));
+    ui_destroy(first);
+    nodes[FIRST] = NULL;
+    frame = (UiInputFrame){.viewport = viewport};
+    CHECK(!ui_update(&interaction, root, frame, overlay_lookup, nodes, &notices, &consumed));
+    CHECK(!ui_overlay_open(nodes[POPUP]) && ui_overlay_open(second) && interaction.overlay_count == 1);
+    CHECK(object_handle_equal(interaction.focused, ui_handle(nodes[SECOND_FIELD])));
+
     ui_discard_notices(&notices);
     ui_dispose_interaction(&interaction);
     for (size_t i = COUNT; i-- > 0;) ui_destroy(nodes[i]);
@@ -846,6 +967,7 @@ int main(void)
     CHECK(!collection_input());
     CHECK(!tree_input());
     CHECK(!overlay_input());
+    CHECK(!window_input());
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
     return 0;
 }

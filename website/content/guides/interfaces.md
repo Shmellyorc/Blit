@@ -146,6 +146,25 @@ assert(ui.focused() == settings)
 free(root)
 ```
 
+### Open a movable tool window
+
+Set a starting offset and resize limits with `ui.style`. Call `ui.update`
+and `ui.draw` on the root during the game's normal frame loop so the title
+bar, close control and resize handle receive pointer input.
+
+```blit
+import ui
+
+tools := ui.window(ui.button("Refresh"), title = "Tools", size = vec2(160, 100))
+ui.style(tools, offset = vec2(20, 16), minimum = vec2(120, 80), maximum = vec2(260, 160))
+ui.skin_part(tools, ui.part.RESIZE, #5a86aa)
+desktop := ui.panel(tools)
+ui.open_popup(tools)
+ui.layout(desktop, size = vec2(400, 240))
+assert(ui.bounds(tools) == rect(20, 16, 160, 100))
+free(desktop)
+```
+
 ## Layered scenes
 
 ### Give a scene its own file

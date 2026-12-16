@@ -8416,7 +8416,7 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
     case UI_EVENT_CHANGED:
         switch (ui_kind(node)) {
         case UI_CHECKBOX: case UI_TOGGLESWITCH: case UI_BUTTON: case UI_TEXTUREBUTTON:
-        case UI_FOLDPANEL: case UI_POPUP: case UI_DIALOG: definition = &ui_toggle_info; break;
+        case UI_FOLDPANEL: case UI_POPUP: case UI_DIALOG: case UI_WINDOW: definition = &ui_toggle_info; break;
         case UI_SLIDER: case UI_HSLIDER: case UI_VSLIDER: case UI_PROGRESSBAR:
         case UI_SCROLLBAR: case UI_HSCROLLBAR: case UI_VSCROLLBAR: case UI_SPINBOX: definition = &ui_range_info; break;
         case UI_COLORPICKER: case UI_COLORPICKERBUTTON: definition = &ui_color_info; break;
@@ -8492,8 +8492,10 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
 {
     bool pages_or_canvas = operation >= NATIVE_UI_TABPANEL && operation <= NATIVE_UI_CANVASVIEW;
     bool new_container = pages_or_canvas || (operation >= NATIVE_UI_STACKPANEL && operation <= NATIVE_UI_VSPLIT);
-    bool overlay = operation == NATIVE_UI_POPUP || operation == NATIVE_UI_DIALOG;
-    UiKind kind = overlay ? (operation == NATIVE_UI_POPUP ? UI_POPUP : UI_DIALOG) :
+    UiKind overlay_kind = operation == NATIVE_UI_POPUP ? UI_POPUP : operation == NATIVE_UI_DIALOG ? UI_DIALOG :
+                          operation == NATIVE_UI_WINDOW ? UI_WINDOW : UI_CONTROL_COUNT;
+    bool overlay = overlay_kind != UI_CONTROL_COUNT;
+    UiKind kind = overlay ? overlay_kind :
                   pages_or_canvas ? (UiKind)(UI_TABPANEL + (operation - NATIVE_UI_TABPANEL)) :
                   new_container ? (UiKind)(UI_STACKPANEL + (operation - NATIVE_UI_STACKPANEL)) :
                                   (UiKind)(operation - NATIVE_UI_PANEL);
@@ -8505,11 +8507,11 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
     Canvas *canvas = NULL;
     Span span = active_span(frame);
     if (overlay) {
-        bool dialog = kind == UI_DIALOG;
-        size_t size_arg = dialog ? 2 : 1;
+        bool titled = kind != UI_POPUP;
+        size_t size_arg = titled ? 2 : 1;
         size_t name_arg = size_arg + 1;
         if (args[0].bound) children = args[0].value;
-        if (dialog && args[1].bound) title = value_string_text(args[1].value);
+        if (titled && args[1].bound) title = value_string_text(args[1].value);
         if (args[size_arg].bound) {
             style.size = args[size_arg].value.as.vec2;
             fields |= UI_STYLE_SIZE;
@@ -8573,9 +8575,14 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
     UiNode *node = NULL;
     const char *failure = ui_create(kind, name, title, style, fields, &node);
     if (!failure && overlay) {
-        bool modal = kind == UI_DIALOG || (args[3].bound && args[3].value.as.boolean);
-        bool dismiss = args[4].bound ? args[4].value.as.boolean : kind == UI_POPUP;
-        failure = ui_configure_overlay(node, modal, dismiss);
+        if (kind == UI_WINDOW) {
+            failure = ui_configure_overlay(node, args[4].bound && args[4].value.as.boolean, false);
+            ui_set_window_resizable(node, !args[5].bound || args[5].value.as.boolean);
+        } else {
+            bool modal = kind == UI_DIALOG || (args[3].bound && args[3].value.as.boolean);
+            bool dismiss = args[4].bound ? args[4].value.as.boolean : kind == UI_POPUP;
+            failure = ui_configure_overlay(node, modal, dismiss);
+        }
     }
     if (!failure && canvas) failure = ui_set_canvas(node, canvas, args[5].bound && args[5].value.as.boolean);
     if (!failure && kind == UI_FOLDPANEL && args[6].bound) ui_set_expanded(node, args[6].value.as.boolean);
@@ -9155,7 +9162,7 @@ static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawin
         Rect viewport = graphics_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
         for (size_t i = 0; i < vm->ui.overlay_count && !failure; ++i) {
             UiNode *layer = heap_ui_node(&vm->heap, vm->ui.overlays[i].node);
-            if (!ui_overlay_visible(layer, node)) break;
+            if (!ui_overlay_visible(layer, node)) continue;
             failure = ui_layout_overlay(layer, font, viewport);
         }
     }
@@ -9253,7 +9260,7 @@ static bool sync_ui_templates(Vm *vm, const Frame *frame, UiNode *root, Rect cli
     if (!object_handle_equal(vm->ui.root, ui_handle(root))) return true;
     for (size_t i = 0; i < vm->ui.overlay_count; ++i) {
         UiNode *layer = heap_ui_node(&vm->heap, vm->ui.overlays[i].node);
-        if (!ui_overlay_visible(layer, root)) break;
+        if (!ui_overlay_visible(layer, root)) continue;
         if (!sync_ui_item_rows(vm, frame, owner, layer, clip, operation)) return false;
     }
     return true;
@@ -9722,7 +9729,7 @@ static bool native_ui_overlay(Vm *vm, const Frame *frame, NativeId operation, co
 {
     UiNode *node;
     if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[0].value, &node))) return false;
-    if (!ui_overlay_kind(ui_kind(node))) return ui_failure(vm, frame, operation, "expected a popup or dialog");
+    if (!ui_overlay_kind(ui_kind(node))) return ui_failure(vm, frame, operation, "expected a popup, dialog or window");
     if (operation == NATIVE_UI_POPUP_OPEN) {
         *result = value_bool(ui_overlay_visible(node, ui_root(node)));
         return true;
@@ -12232,7 +12239,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     case NATIVE_UI_STACKPANEL: case NATIVE_UI_FLOWPANEL: case NATIVE_UI_HFLOW: case NATIVE_UI_VFLOW:
     case NATIVE_UI_ASPECTRATIOPANEL: case NATIVE_UI_SPLITPANEL: case NATIVE_UI_HSPLIT: case NATIVE_UI_VSPLIT:
     case NATIVE_UI_TABPANEL: case NATIVE_UI_FOLDPANEL: case NATIVE_UI_CANVASVIEW:
-    case NATIVE_UI_POPUP: case NATIVE_UI_DIALOG:
+    case NATIVE_UI_POPUP: case NATIVE_UI_DIALOG: case NATIVE_UI_WINDOW:
         return native_ui_create(vm, frame, id, args, result);
     case NATIVE_UI_TOGGLESWITCH: case NATIVE_UI_HSLIDER: case NATIVE_UI_VSLIDER:
     case NATIVE_UI_SCROLLBAR: case NATIVE_UI_HSCROLLBAR: case NATIVE_UI_VSCROLLBAR:
