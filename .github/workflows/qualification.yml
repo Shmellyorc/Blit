@@ -19,6 +19,9 @@ on:
       staged_sdl_runs:
         description: Optional JSON map of targets to completed SDL SDK build runs
         type: string
+      reuse_macos_run:
+        description: Completed Mac native build run for assembly and replay
+        type: string
       sdl_profile:
         description: SDL dependency
         type: choice
@@ -32,7 +35,7 @@ on:
       apple_silicon_runner:
         description: Standard Apple Silicon runner image
         type: choice
-        options: [macos-15, macos-26]
+        options: [macos-15, macos-26, xcode-27]
         default: macos-26
 
 permissions:
@@ -57,9 +60,13 @@ jobs:
         env:
           PLATFORMS: ${{ github.event_name == 'pull_request' && 'linux' || inputs.platforms || 'all' }}
           APPLE_RUNNER: ${{ inputs.apple_silicon_runner || 'macos-26' }}
+          MACOS_SOURCE_RUN: ${{ inputs.reuse_macos_run }}
         run: |
           case "$PLATFORMS" in all|linux|windows|macos) ;; *) exit 2 ;; esac
-          case "$APPLE_RUNNER" in macos-15|macos-26) ;; *) exit 2 ;; esac
+          case "$APPLE_RUNNER" in macos-15|macos-26|xcode-27) ;; *) exit 2 ;; esac
+          if [[ -n "$MACOS_SOURCE_RUN" ]]; then
+            [[ "$PLATFORMS" == macos && "$MACOS_SOURCE_RUN" =~ ^[1-9][0-9]*$ ]]
+          fi
           native=()
           if [[ "$BLIT_QUICK_CHECK" == true ]]; then
             native+=('{"target":"linux-x64","runner":"ubuntu-24.04","triplet":"x64-linux"}')
@@ -91,6 +98,7 @@ jobs:
   native:
     name: ${{ matrix.target }} release
     needs: targets
+    if: inputs.reuse_macos_run == ''
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 80
     strategy:
@@ -332,18 +340,43 @@ jobs:
   macos-universal:
     name: macOS universal packaging
     needs: [native, targets]
-    if: needs.targets.outputs.apple_runner != ''
-    runs-on: ${{ needs.targets.outputs.apple_runner }}
+    if: >-
+      always() && needs.targets.result == 'success' && needs.targets.outputs.apple_runner != ''
+      && (needs.native.result == 'success' || (needs.native.result == 'skipped' && inputs.reuse_macos_run != ''))
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.12'
+      - name: Verify the reusable native builds
+        if: inputs.reuse_macos_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.reuse_macos_run }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN" =~ ^[1-9][0-9]*$ ]]
+          source=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN")
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .status == "completed" and .path == ".github/workflows/qualification.yml"
+            and .head_repository.full_name == $repo
+          ' <<< "$source" >/dev/null
+          head=$(jq -r '.head_sha' <<< "$source")
+          [[ "$head" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags --depth=1 origin "$head"
+          git diff --exit-code "$head" HEAD -- . ':(exclude).github/workflows/qualification.yml'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs" --jq '
+            [.jobs[] | select(.conclusion == "success") | .name]
+            | index("macos-x64 release") != null and index("macos-arm64 release") != null
+          ' | grep -Fx true
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           pattern: blit-macos-*-sdk
           path: sdks
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_macos_run || github.run_id }}
       - name: Assemble the universal SDK and examples
         run: |
           for arch in x64 arm64; do
@@ -396,6 +429,8 @@ jobs:
         with:
           name: blit-${{ matrix.target }}-sdk
           path: native-sdk
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_macos_run || github.run_id }}
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: blit-macos-universal-release
