@@ -3,7 +3,9 @@ import image
 import input
 import json
 import particles
+import resource
 import runtime
+import text
 import tilemap
 
 fn live_allocations() -> int
@@ -75,6 +77,23 @@ assert(animation.cell(walker) == 2 and seen == "step 2")
 free(walker)
 free(other)
 
+assert([1, 2].contains(2))
+assert(not [[1]].contains([2]))
+assert(({ x := 1 }).contains("x"))
+key_name := "nested {tag}"
+keys := ({ (key_name) := [[1]] }).keys()
+assert(keys[0] == key_name)
+free(keys)
+assert(text.join(["{tag}", "done"], " ") == "step done")
+batch := resource.preload(images = [], sounds = [])
+free(batch)
+try
+    bad_batch := resource.preload(images = [1])
+    free(bad_batch)
+    assert(false)
+catch message
+    assert(message == "preload entries must be asset paths")
+end
 assert(count([1, 2, 3]) == 3)
 assert(count(array[int](4)) == 4)
 assert(count({ row := [[1], [2]] }) == 1)
@@ -99,7 +118,14 @@ free(map)
 owner := []
 add(owner, [7])
 borrow := get(owner, 0)
-assert(count(borrow) == 1 and borrow[0] == 7)
-free(owner)
+assert(count(borrow) == 1 and borrow.contains(7))
+slice := owner.slice(0, 1)
+assert(slice[0][0] == 7)
+free(slice)
+named := { marks := owner }
+values := named.values()
+assert(values[0][0][0] == 7)
+free(values)
+free(named)
 assert(live_allocations() == initial)
 print("temporary collection lifetimes verified")

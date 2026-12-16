@@ -906,7 +906,8 @@ static bool array_index(Value value, size_t *result)
 
 static Value bind_object_method(Value receiver, NativeId method)
 {
-    return (Value){VALUE_OBJECT_METHOD, {.object_method = {receiver.as.object.handle, method, receiver.kind}}};
+    return (Value){VALUE_OBJECT_METHOD, {.object_method = {
+        .handle = receiver.as.object.handle, .native = method, .receiver = receiver.kind}}};
 }
 
 static Value bind_enum_method(EnumValue enumeration, NativeId method)
@@ -1082,6 +1083,7 @@ static bool method_value(Vm *vm, const Frame *frame, Value value, Value index, V
                 return false;
             }
             *result = bind_object_method(value, method);
+            result->as.object_method.claim = value.as.object.claim;
             return true;
         }
     }
@@ -1099,6 +1101,7 @@ static bool method_value(Vm *vm, const Frame *frame, Value value, Value index, V
         NativeId method = native_method(type, value_string_text(index));
         if (method != NATIVE_COUNT) {
             Value fallback = bind_object_method(value, method);
+            fallback.as.object_method.claim = value.as.object.claim;
             HeapStatus status = heap_dict_get_or(&vm->heap, value, index, &fallback, result);
             if (status == HEAP_KEY_TYPE) {
                 // A dictionary with non-string keys cannot shadow this name.
@@ -11833,10 +11836,12 @@ static unsigned native_temporary_collections(NativeId operation)
 {
     // Only parameters whose collections and managed children cannot escape the call.
     switch (operation) {
-    case NATIVE_VALUE_COUNT: case NATIVE_JSON_ENCODE:
+    case NATIVE_VALUE_COUNT: case NATIVE_JSON_ENCODE: case NATIVE_ARRAY_CONTAINS: case NATIVE_TEXT_JOIN:
         return 1;
     case NATIVE_INPUT_BIND:
         return 1u << 1;
+    case NATIVE_RESOURCE_PRELOAD:
+        return 3; // image and sound paths
     case NATIVE_ANIMATION_ADD:
         return (1u << 2) | (1u << 4) | (1u << 6); // frames, durations, events
     case NATIVE_TILEMAP_ANIMATE:
@@ -11995,8 +12000,14 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
         BoundObjectMethod method = value.as.object_method;
         Value receiver = {method.receiver, {.object = {.handle = method.handle}}};
         NativeId native = (NativeId)method.native;
-        return native_result(vm, native,
-                             execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver));
+        bool ok = execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver);
+        // Direct calls retain the claim only for methods whose result cannot borrow a child.
+        if (method.claim && (native == NATIVE_ARRAY_CONTAINS || native == NATIVE_DICT_CONTAINS ||
+                             native == NATIVE_DICT_KEYS)) {
+            receiver.as.object.claim = method.claim;
+            heap_release_temporary_collection(&vm->heap, caller.id, receiver);
+        }
+        return native_result(vm, native, ok);
     }
     if (value.kind == VALUE_STRING_METHOD) {
         BoundStringMethod method = value.as.string_method;

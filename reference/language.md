@@ -246,7 +246,10 @@ Some built-in functions accept temporary arrays or dictionaries, such as
 these caller-owned temporaries after the call reads their contents. The
 library reference identifies the supported parameters. For these calls,
 a collection held by an owning binding or borrowed from another owner
-keeps its original lifetime.
+keeps its original lifetime. Array `contains` and dictionary `contains`
+and `keys` also release a temporary they are called directly on. Keep an
+owner alive when using operations that can return borrowed children,
+such as `get`, array `slice` and dictionary `values`.
 
 ### Dictionaries
 

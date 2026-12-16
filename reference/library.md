@@ -1503,12 +1503,13 @@ or is stopped.
 
 ### Asset preloading
 
-`resource.preload(images, sounds)` accepts optional arrays of project-relative
+`resource.preload(images, sounds)` reads optional arrays of project-relative
 paths and returns an owned `preload_batch`. Entries are indexed from zero,
 with images first and then decoded sounds. The batch pins the selected archive
 members at submission. An internal worker reads the sources and prepares their
 CPU data. The game thread publishes finished results to the usual image and
-sound caches. Image textures are uploaded on the first draw as usual.
+sound caches. Image textures are uploaded on the first draw as usual. The call
+releases anonymous owning path arrays after reading them.
 
 Read `resource.info(batch)` during normal frames for the total, completed and
 failed request counts. Failed requests count toward completion.
@@ -2075,6 +2076,9 @@ When removing by value or identity, Blit first checks the current element of act
 A shallow copy creates an independent outer collection and borrows nested collections. A deep copy creates a copy of every owned descendant. Borrowed references inside the copied ownership tree are redirected to the corresponding copies, preserving aliases and cycles. External borrows remain references to their original allocations. Copying a collection that contains a stale reference raises an error.
 
 Dictionary `keys()` and `values()` return owned arrays in storage order.
+A direct `keys()` call releases an anonymous owning dictionary after copying
+its keys. Direct `contains()` calls release anonymous owning arrays and
+dictionaries after the lookup.
 `values()` borrows managed entries. Dictionary `contains(key)` checks presence
 even when the stored value is `nil`. These methods are available in direct
 dot calls when the dictionary has no field with that method's name.
@@ -2131,7 +2135,7 @@ Case folding preserves distinctions between different normalization forms.
 | --- | --- |
 | `trim(value)` | Removes surrounding Unicode whitespace. |
 | `split(value, separator)` | Splits on a nonempty string and returns an owned `array[string]`. Adjacent separators and separators at the ends produce empty entries. |
-| `join(values, separator)` | Combines strings with a separator. An empty array produces an empty string. |
+| `join(values, separator)` | Combines strings with a separator. An empty array produces an empty string. The call releases an anonymous owning input array. |
 | `replace(value, search, replacement)` | Replaces all nonoverlapping occurrences of a nonempty search string. |
 | `starts_with(value, prefix)`, `ends_with(value, suffix)` | Match an exact prefix or suffix. |
 | `substring(value, start, length)` | Takes a range measured in Unicode code points. The start is zero-based. A zero-length substring may start at the end. |

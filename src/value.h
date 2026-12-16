@@ -60,6 +60,7 @@ typedef struct {
     ObjectHandle handle;
     uint32_t native;
     ValueKind receiver;
+    uint64_t claim;
 } BoundObjectMethod;
 
 typedef struct {
