@@ -9,6 +9,22 @@ import subprocess
 import sys
 
 
+def windows_inspector():
+    llvm = shutil.which("llvm-readobj") or Path(os.environ["ProgramFiles"]) / "LLVM/bin/llvm-readobj.exe"
+    if Path(llvm).is_file():
+        return [llvm, "--coff-imports"]
+    vswhere = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio/Installer/vswhere.exe"
+    tools = subprocess.check_output(
+        [vswhere, "-latest", "-products", "*", "-find", r"VC\Tools\MSVC\**\dumpbin.exe"],
+        text=True,
+    ).splitlines()
+    if not tools:
+        raise SystemExit("Windows SDK verification requires llvm-readobj or MSVC dumpbin")
+    host = "hostarm64" if platform.machine().lower() == "arm64" else "hostx64"
+    dumpbin = next((tool for tool in tools if host in tool.lower()), tools[0])
+    return [dumpbin, "/dependents"]
+
+
 def main():
     sdk = Path(sys.argv[1])
     installed = sdk / "share/blit/licenses/sdl3.txt"
@@ -17,11 +33,8 @@ def main():
         raise SystemExit("SDK must include the SDL license")
     system = platform.system()
     if system == "Windows":
-        inspector = shutil.which("llvm-readobj") or str(
-            Path(os.environ["ProgramFiles"]) / "LLVM/bin/llvm-readobj.exe"
-        )
-        command = [inspector, "--coff-imports"]
-        forbidden = r"(?i)\b(?:SDL3|VCRUNTIME[^ .]*|MSVCP[^ .]*|ucrtbase)\.dll\b"
+        command = windows_inspector()
+        forbidden = r"(?i)\b(?:SDL3|VCRUNTIME[^ .]*|MSVCP[^ .]*|MSVCRT|ucrtbase|api-ms-win-crt-[^ .]*)\.dll\b"
     elif system == "Darwin":
         command = ["otool", "-L"]
         forbidden = r"(?i)libSDL3[^\s]*\.dylib|SDL3\.framework"
@@ -35,6 +48,11 @@ def main():
         match = re.search(forbidden, imports)
         if match:
             raise SystemExit(f"{executable.name} imports {match[0]}")
+        if system == "Darwin":
+            headers = subprocess.check_output(["otool", "-l", executable], text=True)
+            targets = re.findall(r"(?m)^\s*minos (\d+\.\d+)", headers)
+            if not targets or set(targets) != {"13.0"}:
+                raise SystemExit(f"{executable.name} has unexpected macOS deployment targets: {targets}")
         print(f"{executable.name}: verified dynamic dependencies")
 
 

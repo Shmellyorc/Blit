@@ -5,9 +5,10 @@
 `switch` and `case` are reserved words. Rename any identifiers using those
 names in existing scripts. Use an explicit alias for a file with a reserved
 word as its base name, for example `import "./case.bl" as cases`. Rebuild
-compiled programs, games and expansion packs with the 0.2.0 compiler and player
-to use compiled image format 3, which preserves enum names for source-free
-execution.
+compiled programs, games and expansion packs with matching compiler and
+player versions. Blit 0.2.1 writes compiled image format 4 and still reads
+format 3 and existing format 4 packages. Use the 0.2.1 player for packages
+built with computed dictionary keys.
 
 ## Typed defaults
 

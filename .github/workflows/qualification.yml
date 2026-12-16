@@ -107,13 +107,21 @@ jobs:
           python -m pip install --only-binary=:all: Pillow==13.0.0
       - name: Install Linux test dependencies
         if: runner.os == 'Linux'
+        env:
+          SDL_PROFILE: ${{ inputs.sdl_profile || 'Blit' }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y autoconf autoconf-archive automake libtool pkg-config ninja-build \
-            libx11-dev libxext-dev libxrandr-dev libxfixes-dev libxcursor-dev \
-            libxi-dev libxinerama-dev libxrender-dev libxtst-dev libxkbcommon-dev \
-            libwayland-dev wayland-protocols libegl-dev libasound2-dev linux-libc-dev \
-            mesa-vulkan-drivers xvfb xauth xdotool x11-xkb-utils zenity xclip
+          packages=(autoconf autoconf-archive automake libtool pkg-config ninja-build linux-libc-dev)
+          if [[ "$BLIT_QUICK_CHECK" != true ]]; then
+            packages+=(mesa-vulkan-drivers xvfb xauth xdotool x11-xkb-utils zenity xclip)
+          fi
+          if [[ "$SDL_PROFILE" == Official ]]; then
+            packages+=(libasound2-dev libpulse-dev libdbus-1-dev libudev-dev libx11-dev libxext-dev
+              libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev libxkbcommon-dev
+              libwayland-dev wayland-protocols libdecor-0-dev libdrm-dev libgbm-dev libgl-dev
+              libegl-dev libgles-dev libvulkan1)
+          fi
+          sudo apt-get install -y "${packages[@]}"
           if [[ "$BLIT_QUICK_CHECK" != true ]]; then
             python -c "from PIL import features; assert features.check_feature('xcb'), 'Pillow requires X11 support for desktop tests'"
           fi
