@@ -108,6 +108,11 @@ From the source tree's `examples/tidelight` directory, run
 updates player status and quest progress, announces new sectors and
 pickups, and shows the current position in a live minimap.
 
+Press I to open the supply depot and drag supplies into the eight-slot
+field pack. You can scroll through 10,000 items and reorder supplies
+within either collection. The depot GridView and pack ListView share a
+blueprint row template with the drag preview.
+
 Open `blitui assets/ui/hud.ui` in the same directory to inspect the
 blueprint, its shared theme, and its two linked copies of the quest
 component. Each copy has its own exposed title and progress. The game

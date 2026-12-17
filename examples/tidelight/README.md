@@ -12,10 +12,15 @@ blit main.bl
 blitui assets/ui/hud.ui
 ```
 
-Move with WASD or the arrow keys. Press R to restart or Escape to exit.
-Run `blit main.bl -- --smoke` to check the HUD and rendered minimap on a
-graphics-capable system. Run `blit build` to publish the game using the
-checked-in manifest.
+Move with WASD or the arrow keys. Press I to open the supply depot, R to
+restart, or Escape to close the supply dialog or exit. Drag supplies between
+the depot and the eight-slot field pack. The survey scanner stays in the
+pack. Scroll through the 10,000 depot items and drag items within either
+collection to reorder them.
+
+Run `blit main.bl -- --smoke` to check the HUD, rendered minimap, and
+inventory transfers on a graphics-capable system. Run `blit build` to
+publish the game using the checked-in manifest.
 
 ## Edit the HUD
 
@@ -24,6 +29,11 @@ Open `tidelight.uiproject` in `blitui`. The two quest slots in
 shared component and save it to rebuild the HUD. Each instance owns its
 own caption and progress. The game instantiates `item.ui` for each
 pickup and removes it when the notification expires.
+
+Open `assets/ui/inventory.ui` to edit the supply dialog. The depot GridView
+and the pack ListView share `assets/ui/components/cargo.ui` as their row
+template. The same blueprint supplies the drag preview. `inventory.bl`
+loads the depot stock and enforces the pack limit using stable item IDs.
 
 The theme is `assets/themes/survey.uitheme`. The frame and notification
 use distinct regions of `assets/art/plates.png`. The frame tiles the

@@ -22,7 +22,7 @@ def main():
         shutil.copytree(example, project)
         assets = [path.relative_to(example) for path in sorted((example / "assets").rglob("*"))
                   if path.suffix in {".ui", ".uitheme"}]
-        assert len(assets) == 4
+        assert len(assets) == 6
         for path in assets:
             (project / path).unlink()
         (project / "assets/art/plates.png").unlink()
@@ -30,17 +30,23 @@ def main():
         for path in assets:
             assert (project / path).read_bytes() == (example / path).read_bytes(), path
         run(blit, project, "ui", "check", "assets/ui/hud.ui")
+        run(blit, project, "ui", "check", "assets/ui/inventory.ui")
 
         (project / "inspect.test.bl").write_text("""import ui
 project := ui.open_project("tidelight.uiproject")
 index := ui.project_assets(project)
 assert(project.settings.preview.width == 960 and count(index.issues) == 0)
-assert(count(index.assets) == 5)
+assert(count(index.assets) == 7)
 hud := ui.read_blueprint("assets/ui/hud.ui")
 navigation := hud.children[0].children[4].children[0]
 assert(navigation.children[3].component == "assets/ui/components/quest.ui")
 assert(navigation.children[4].component == navigation.children[3].component)
 assert(navigation.children[3].refs[0] != navigation.children[4].refs[0])
+inventory := ui.read_blueprint("assets/ui/inventory.ui")
+lanes := inventory.children[0].children[1].children
+assert(lanes[0].children[1].item_template.component == "assets/ui/components/cargo.ui")
+assert(lanes[1].children[1].item_template.component == lanes[0].children[1].item_template.component)
+free(inventory)
 free(hud)
 free(index)
 free(project)

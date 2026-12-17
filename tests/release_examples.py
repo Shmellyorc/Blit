@@ -22,7 +22,7 @@ GAMES = {
     "scene-transitions": ("scene_transitions", "transition showcase exercised all eight effects"),
     "observatory-console": ("observatory", "observatory scan complete"),
     "switchback-mine": ("mine", "mine digging and room streaming verified"),
-    "tidelight": ("tidelight", "Tidelight HUD, nested quests, repeated pickups, and live minimap verified"),
+    "tidelight": ("tidelight", "Tidelight HUD, nested quests, repeated pickups, live minimap, and inventory drag verified"),
 }
 
 

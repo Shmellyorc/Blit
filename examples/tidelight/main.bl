@@ -6,6 +6,7 @@ import math
 import system
 import ui
 import window
+import "./inventory" as inventory
 
 const width := 960
 const height := 580
@@ -82,6 +83,7 @@ fn reset()
     map_dirty = true
     set_zone(0)
     update_kit()
+    inventory.reset()
 end
 
 fn near(site : vec2, radius : float) -> bool
@@ -209,7 +211,8 @@ fn qualify_hud()
         assert(count(notice_times) == 0 and ui.child_count(hud.refs.notifications) == 0 and zone_deadline == 0)
         reset()
         assert(ui.text(hud.refs.samples.refs.progress) == "0 / 3 collected" and ui.value(hud.refs.battery) == 100)
-        print("Tidelight HUD, nested quests, repeated pickups, and live minimap verified")
+        inventory.qualify(hud)
+        print("Tidelight HUD, nested quests, repeated pickups, live minimap, and inventory drag verified")
         window.close()
     end
 end
@@ -221,12 +224,22 @@ export fn enter()
     window.create(width, height, "Tidelight Survey", logical_width = width, logical_height = height, hidden = smoke)
     ui.set_canvas(hud.refs.minimap, minimap)
     ui.set_text(hud.refs.relay.refs.title, "Reach the relay")
+    inventory.start(hud)
     reset()
 end
 
 export fn update(delta : float)
     if smoke then
         qualify_hud()
+        return
+    end
+    if ui.popup_open(inventory.view) then
+        ui.update(hud)
+        if input.key_pressed("I") then ui.close_popup(inventory.view) end
+        return
+    end
+    if input.key_pressed("I") then
+        ui.open_popup(inventory.view)
         return
     end
     if input.key_pressed("Escape") then window.close() end
@@ -255,6 +268,7 @@ end
 
 export fn exit()
     free(hud)
+    inventory.release()
     free(minimap)
     free(item_definition)
     free(notice_times)

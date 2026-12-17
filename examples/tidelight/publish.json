@@ -4,6 +4,11 @@
   "version": "1.0.0",
   "entry": "main.bl",
   "assets": {
-    "include": ["assets/ui/hud.ui", "assets/ui/components/item.ui"]
+    "include": [
+      "assets/ui/hud.ui",
+      "assets/ui/inventory.ui",
+      "assets/ui/components/item.ui",
+      "assets/ui/components/cargo.ui"
+    ]
   }
 }

@@ -6,6 +6,7 @@ const atlas_path := "assets/art/plates.png"
 const theme_path := "assets/themes/survey.uitheme"
 const quest_path := "assets/ui/components/quest.ui"
 const item_path := "assets/ui/components/item.ui"
+const cargo_path := "assets/ui/components/cargo.ui"
 
 fn plate_art(atlas : image, start : int, rim : color, field : color, weave : color)
     for y in 12 then
@@ -29,7 +30,10 @@ image.save(atlas, atlas_path)
 free(atlas)
 
 theme := { rules := [
-        { control := ui.control.ALL, style := { font_size := 14 }, colors := { text := #dcebe9 } },
+        { control := ui.control.ALL, style := { font_size := 14 }, colors := { text := #dcebe9 }, parts := [
+                { part := ui.part.DROP_INDICATOR, state := ui.state.DRAG_ACCEPTED, color := #83e4b9 },
+                { part := ui.part.DROP_INDICATOR, state := ui.state.DRAG_REJECTED, color := #e28c78 }
+            ] },
         { control := ui.control.LABEL, variation := "eyebrow",
             style := { font_size := 12, letter_spacing := 2 }, colors := { text := #a3c6c3 } },
         { control := ui.control.LABEL, variation := "title",
@@ -43,6 +47,12 @@ theme := { rules := [
         { control := ui.control.PANEL, variation := "notice", parts := [
                 { part := ui.part.BACKGROUND, image := atlas_path, region := rect(12, 0, 12, 12),
                     patch := ninepatch(rect(0, 0, 12, 12), rect(3, 3, 3, 3), center = patch.fill.TILE) }
+            ] },
+        { control := ui.control.DIALOG, parts := [
+                { part := ui.part.POPUP, image := atlas_path, region := rect(0, 0, 12, 12),
+                    patch := ninepatch(rect(0, 0, 12, 12), rect(3, 3, 3, 3), edges = patch.fill.TILE) },
+                { part := ui.part.TITLE_BAR, color := #28484b },
+                { part := ui.part.BACKDROP, color := #091b21b8 }
             ] },
         { control := ui.control.PROGRESSBAR, parts := [
                 { part := ui.part.BACKGROUND, color := #142328 },
@@ -85,6 +95,44 @@ item := plate([
     ], "notice")
 ui.save_blueprint(item_path, item)
 free(item)
+
+cargo := { control := ui.control.HBOX, properties := {
+        size := vec2(148, 33), spacing := 8, padding := vec2(8, 4)
+    }, children := [
+        { control := ui.control.PANEL, properties := { size := vec2(5, 23), background := #80c6b0 } },
+        { control := ui.control.LABEL, refs := ["caption"], properties := { name := "caption", text := "Survey kit" } }
+    ] }
+ui.save_blueprint(cargo_path, cargo)
+free(cargo)
+
+inventory := { control := ui.control.DIALOG, properties := {
+        name := "inventory", title := "Survey supplies", size := vec2(786, 492)
+    }, children := [
+        { control := ui.control.VBOX, properties := { padding := 16, spacing := 12 }, children := [
+                label("Drag supplies between the depot and your pack. Scroll to browse the depot.", "detail"),
+                { control := ui.control.HBOX, properties := { spacing := 16 }, children := [
+                        { control := ui.control.VBOX, properties := { spacing := 5 }, children := [
+                                label("DEPOT", "eyebrow"),
+                                { control := ui.control.GRIDVIEW, refs := ["depot"], properties := {
+                                        size := vec2(484, 336), item_size := vec2(154, 34), spacing := 4,
+                                        items := [{ id := 2, text := "Power cell 2" }, { id := 3, text := "Water filter 3" }]
+                                    }, item_template := { component := cargo_path } }
+                            ] },
+                        { control := ui.control.VBOX, properties := { spacing := 5 }, children := [
+                                { control := ui.control.LABEL, refs := ["usage"],
+                                    properties := { text := "FIELD PACK  ·  1 / 8", variation := "eyebrow" } },
+                                { control := ui.control.LISTVIEW, refs := ["pack"], properties := {
+                                        size := vec2(192, 336), item_size := vec2(188, 34), spacing := 4,
+                                        items := [{ id := 1, text := "Survey scanner" }]
+                                    }, item_template := { component := cargo_path } }
+                            ] }
+                    ] },
+                { control := ui.control.LABEL, refs := ["message"],
+                    properties := { text := "The survey scanner stays in your pack.", variation := "detail" } }
+            ] }
+    ] }
+ui.save_blueprint("assets/ui/inventory.ui", inventory)
+free(inventory)
 
 fn status() -> dict
     return plate([
@@ -131,7 +179,7 @@ hud := { control := ui.control.VBOX, properties := { padding := 20, spacing := 1
         { control := ui.control.HBOX, properties := { horizontal := ui.align.STRETCH, spacing := 16 }, children := [
                 { control := ui.control.VBOX, refs := ["notifications"], properties := { spacing := 6 } },
                 stretch(true),
-                label("WASD / arrows  Move     R  Restart     Esc  Exit", "detail")
+                label("WASD / arrows  Move     I  Supplies     R  Restart     Esc  Exit", "detail")
             ] }
     ] }
 ui.save_blueprint("assets/ui/hud.ui", hud)

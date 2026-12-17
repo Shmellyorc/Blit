@@ -1,0 +1,134 @@
+import canvas
+import draw
+import image
+import math
+import ui
+
+export view := ui.load("assets/ui/inventory.ui")
+depot := view.refs.depot
+pack := view.refs.pack
+cargo := ui.blueprint("assets/ui/components/cargo.ui")
+supplies := ["Power cell", "Water filter", "Beacon", "Field probe"]
+const pack_limit := 8
+const scanner := 1
+packed := 1
+
+fn caption(id : int) -> string
+    if id == scanner then return "Survey scanner" end
+    return "{supplies[(id - 2) % 4]} {id}"
+end
+
+fn take(source : ui_node, item : any) -> any
+    if item == nil or item == scanner then return nil end
+    return { source := source, id := item }
+end
+
+fn ghost(source : ui_node, data : any) -> ui_node
+    card := ui.instantiate(cargo)
+    ui.paint(card, background = #244541)
+    ui.set_text(card.refs.caption, caption(data.id))
+    return card
+end
+
+fn accepts(target : ui_node, data : any, pointer : vec2, item : any, placement : string) -> bool
+    if target == pack and data.source != pack and packed >= pack_limit then return false end
+    return ui.can_move_item(data.source, data.id, target, item, placement)
+end
+
+fn move(target : ui_node, data : any, pointer : vec2, item : any, placement : string)
+    ui.move_item(data.source, data.id, target, item, placement)
+    if target != data.source then
+        if target == pack then packed += 1
+        else packed -= 1 end
+        ui.set_text(view.refs.usage, "FIELD PACK  ·  {packed} / {pack_limit}")
+    end
+    if target == pack then ui.set_text(view.refs.message, "In pack   ·   {caption(data.id)}")
+    else ui.set_text(view.refs.message, "In depot   ·   {caption(data.id)}") end
+end
+
+export fn reset()
+    stock := []
+    for index in 10000 then
+        id := index + 2
+        add(stock, { id := id, text := caption(id) })
+    end
+    ui.set_items(depot, stock, item_size = vec2(154, 34))
+    free(stock)
+    contents := [{ id := scanner, text := caption(scanner) }]
+    ui.set_items(pack, contents, item_size = vec2(188, 34))
+    free(contents)
+    ui.set_scroll(depot, vec2(0, 0))
+    packed = 1
+    ui.set_text(view.refs.usage, "FIELD PACK  ·  1 / 8")
+    ui.set_text(view.refs.message, "The survey scanner stays in your pack.")
+end
+
+export fn start(hud : ui_node)
+    ui.add(hud, view)
+    ui.drag_source(depot, take, preview = ghost)
+    ui.drag_source(pack, take, preview = ghost)
+    ui.drop_target(depot, accepts, move)
+    ui.drop_target(pack, accepts, move)
+end
+
+fn verify_card(hud : ui_node)
+    target := canvas.create(960, 580)
+    draw.target(target)
+    draw.clear(#102a34)
+    ui.draw(hud, size = vec2(960, 580))
+    notice := ui.layout_info(view.refs.message)
+    assert(notice.bounds == notice.visible_bounds)
+    free(notice)
+    pixels := canvas.to_image(target)
+    bounds := ui.bounds(depot)
+    x := math.floor(bounds.x)
+    y := math.floor(bounds.y)
+    marker := false
+    for dx in 28 then
+        for dy in 28 then
+            if image.get_pixel(pixels, x + dx, y + dy) == #80c6b0 then marker = true end
+        end
+    end
+    assert(marker)
+    draw.target(nil)
+    free(pixels)
+    free(target)
+end
+
+export fn qualify(hud : ui_node)
+    ui.open_popup(view)
+    ui.update(hud)
+    assert(ui.popup_open(view))
+    verify_card(hud)
+    assert(not ui.start_drag(pack, item = scanner))
+    assert(ui.child_count(depot) == 0 and ui.child_count(pack) == 0)
+    ui.select_item(depot, 7000)
+    ui.update(hud)
+    assert(ui.scroll_offset(depot).y > 50000)
+    assert(ui.start_drag(depot, item = 7000))
+    assert(ui.drop_at(pack))
+    assert(ui.text(view.refs.message) == "In pack   ·   Beacon 7000")
+    for index in 6 then
+        ui.update(hud)
+        assert(ui.start_drag(depot, item = index + 2))
+        assert(ui.drop_at(pack))
+    end
+    assert(ui.text(view.refs.usage) == "FIELD PACK  ·  8 / 8")
+    ui.update(hud)
+    assert(ui.start_drag(depot, item = 18))
+    assert(not ui.drop_at(pack))
+    ui.select_item(pack, scanner)
+    assert(ui.start_drag(pack, item = 7000))
+    assert(ui.drop_at(pack))
+    assert(ui.text(view.refs.usage) == "FIELD PACK  ·  8 / 8")
+    ui.update(hud)
+    assert(ui.start_drag(pack, item = 7000))
+    assert(ui.drop_at(depot))
+    assert(ui.text(view.refs.usage) == "FIELD PACK  ·  7 / 8")
+    ui.close_popup(view)
+end
+
+export fn release()
+    free(cargo)
+    free(supplies)
+end
