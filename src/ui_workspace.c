@@ -556,19 +556,18 @@ static HeapStatus add_blueprint_paths(WorkspaceScan *scan, Value asset, Text pat
                                       const UiBlueprint *definition)
 {
     Heap *heap = scan->context.heap;
-    Value paths = {0}, seen = {0};
-    HeapStatus status = make_array(scan->context, &paths);
-    if (!status) status = make_dict(scan->context, &seen);
+    Value paths = {0};
     uint32_t count = resources ? definition->resource_count : definition->component_count;
+    // Both tables have already been decoded with bounds-checked string indices.
+    bool *seen = count ? calloc(definition->string_count, sizeof *seen) : NULL;
+    if (count && !seen) return HEAP_NO_MEMORY;
+    HeapStatus status = make_array(scan->context, &paths);
     for (uint32_t i = 0; !status && i < count; ++i) {
         uint32_t index = resources ? definition->resources[i].path : definition->components[i].path;
-        Value key = value_integer(index);
-        bool listed;
-        status = heap_dict_contains(heap, seen, key, &listed);
-        if (status || listed) continue;
-        status = heap_dict_set(heap, seen, key, value_bool(true), TYPE_BOOL);
+        if (seen[index]) continue;
+        seen[index] = true;
         Text related = definition->strings[index];
-        if (!status) status = put_text(heap, paths, NULL, related);
+        status = put_text(heap, paths, NULL, related);
         if (!status) {
             char *file = file_project_asset_path(scan->root, related);
             if (!file) status = add_issue(scan, path, related,
@@ -578,7 +577,7 @@ static HeapStatus add_blueprint_paths(WorkspaceScan *scan, Value asset, Text pat
     }
     if (!status) status = put(heap, asset, resources ? "resources" : "components", paths);
     if (status && value_is_managed(paths)) heap_free(heap, paths);
-    if (value_is_managed(seen)) heap_free(heap, seen);
+    free(seen);
     return status;
 }
 
