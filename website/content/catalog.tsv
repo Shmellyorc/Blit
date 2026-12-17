@@ -807,7 +807,7 @@ ui	blueprint	function	ui_blueprint	path : string
 ui	instantiate	function	ui_node	definition : ui_blueprint
 ui	load	function	ui_node	path : string
 ui	read_blueprint	function	dict	path : string	?root : string
-ui	save_blueprint	function	string	path : string	tree : dict	?root : string	?expected_revision : string
+ui	save_blueprint	function	string	path : string	tree : dict	?root : string	?expected_revision : string	?validate : bool
 ui	preview_blueprint	function	ui_node	path : string	tree : dict	?root : string
 ui	open_project	function	dict	?path : string
 ui	save_project	function	void	path : string	settings : dict
@@ -831,6 +831,7 @@ ui	get_tooltip	function	any	node : ui_node
 ui	item_row	function	any	node : ui_node	?id : any	?position : vec2
 ui	visible_bounds	function	rect	node : ui_node	?preview_overlay : any
 ui	alignment_guides	function	array	node : ui_node	?tolerance : vec2	?preview_overlay : any
+ui	check_blueprint	function	void	path : string	?root : string
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance

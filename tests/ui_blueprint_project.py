@@ -10,6 +10,7 @@ import zlib
 BLIT = Path(sys.argv[1]).resolve()
 PACKAGE = "--no-package" not in sys.argv[2:]
 ENV = {key: value for key, value in os.environ.items() if key not in ("BLIT_RUNTIME_DIR", "BLIT_PACKAGE_KEY")}
+DESIGNER = Path(__file__).resolve().parents[1] / "tools" / "blitui" / "main.bl"
 if "BLIT_TEST_RUNTIME_DIR" in ENV:
     ENV["BLIT_RUNTIME_DIR"] = ENV["BLIT_TEST_RUNTIME_DIR"]
 
@@ -29,6 +30,10 @@ def run(directory, *args):
                           text=True, encoding="utf-8", timeout=30)
 
 
+def designer_check(path, *options):
+    return (str(DESIGNER), "--", "check", str(path), *options)
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -39,22 +44,22 @@ def main():
         paths[0].write_bytes(blueprint(middle))
         paths[1].write_bytes(blueprint(last))
         paths[2].write_bytes(blueprint())
-        checked = run(assets, "ui", "check", first, "--root", str(root))
+        checked = run(assets, *designer_check(first, "--root", str(root)))
         assert checked.returncode == 0, checked.stderr
 
         paths[2].write_bytes(blueprint(first))
-        checked = run(root, "ui", "check", first)
+        checked = run(root, *designer_check(first))
         chain = f"{first} -> {middle} -> {last} -> {first}"
-        assert checked.returncode == 1 and checked.stderr.strip() == f"circular UI blueprint dependency: {chain}"
+        assert checked.returncode == 1 and f"circular UI blueprint dependency [{chain}]" in checked.stderr
 
         paths[2].write_bytes(blueprint(last))
-        checked = run(root, "ui", "check", first)
-        assert checked.returncode == 1 and checked.stderr.strip() == f"circular UI blueprint dependency: {last} -> {last}"
+        checked = run(root, *designer_check(first))
+        assert checked.returncode == 1 and f"circular UI blueprint dependency [{last} -> {last}]" in checked.stderr
 
         paths[2].unlink()
-        checked = run(root, "ui", "check", first)
+        checked = run(root, *designer_check(first))
         chain = f"{first} -> {middle} -> {last}"
-        assert checked.returncode == 1 and checked.stderr.strip().endswith(chain)
+        assert checked.returncode == 1 and f"[{chain}]" in checked.stderr
 
         if PACKAGE:
             (root / "main.bl").write_text(
@@ -62,9 +67,6 @@ def main():
                 encoding="utf-8",
             )
             paths[2].write_bytes(blueprint(first))
-            rejected = run(root, "build", "--backend", "vm", "main.bl")
-            assert rejected.returncode != 0 and "circular UI blueprint dependency" in rejected.stderr, rejected.stderr
-            paths[2].write_bytes(blueprint())
             accepted = run(root, "build", "--backend", "vm", "main.bl")
             assert accepted.returncode == 0, accepted.stderr
             game = Path(accepted.stdout.rstrip().splitlines()[-1])

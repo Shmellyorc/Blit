@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 
+from ui_blueprint_project import designer_check
+
 
 def run(blit, project, *arguments):
     result = subprocess.run([blit, *arguments], cwd=project, capture_output=True,
@@ -29,8 +31,8 @@ def main():
         assert run(blit, project, "--debug-memory", "author.bl") == "Tidelight designer assets rebuilt"
         for path in assets:
             assert (project / path).read_bytes() == (example / path).read_bytes(), path
-        run(blit, project, "ui", "check", "assets/ui/hud.ui")
-        run(blit, project, "ui", "check", "assets/ui/inventory.ui")
+        run(blit, project, *designer_check("assets/ui/hud.ui"))
+        run(blit, project, *designer_check("assets/ui/inventory.ui"))
 
         (project / "inspect.test.bl").write_text("""import ui
 project := ui.open_project("tidelight.uiproject")

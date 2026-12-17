@@ -1468,7 +1468,7 @@ static const ParameterInfo ui_read_blueprint_parameters[] = {
 };
 static const ParameterInfo ui_author_blueprint_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("tree", TYPE_DICT), GAME_PARAMETER("root", TYPE_STRING),
-    GAME_PARAMETER("expected_revision", TYPE_STRING),
+    GAME_PARAMETER("expected_revision", TYPE_STRING), GAME_PARAMETER("validate", TYPE_BOOL),
 };
 static const ParameterInfo ui_save_project_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("settings", TYPE_DICT),
@@ -2550,7 +2550,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_INSTANTIATE] = {TEXT("instantiate"), ui_instantiate_parameters, 1, 1, TYPE_UI_NODE},
     [NATIVE_UI_LOAD] = {TEXT("load"), ui_blueprint_path_parameters, 1, 1, TYPE_UI_NODE},
     [NATIVE_UI_READ_BLUEPRINT] = {TEXT("read_blueprint"), ui_read_blueprint_parameters, 1, 2, TYPE_DICT},
-    [NATIVE_UI_SAVE_BLUEPRINT] = {TEXT("save_blueprint"), ui_author_blueprint_parameters, 2, 4, TYPE_STRING},
+    [NATIVE_UI_SAVE_BLUEPRINT] = {TEXT("save_blueprint"), ui_author_blueprint_parameters, 2, 5, TYPE_STRING},
     [NATIVE_UI_PREVIEW_BLUEPRINT] = {TEXT("preview_blueprint"), ui_author_blueprint_parameters, 2, 3, TYPE_UI_NODE},
     [NATIVE_UI_OPEN_PROJECT] = {TEXT("open_project"), ui_blueprint_path_parameters, 0, 1, TYPE_DICT},
     [NATIVE_UI_SAVE_PROJECT] = {TEXT("save_project"), ui_save_project_parameters, 2, 2, TYPE_VOID},
@@ -2645,6 +2645,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_SCENE_CONFIGURE] = {TEXT("configure"), scene_configure_parameters, 1, 5, TYPE_VOID},
     [NATIVE_SCENE_CURRENT] = {TEXT("current"), NULL, 0, 0, TYPE_ANY},
     [NATIVE_SCENE_GET] = {TEXT("get"), path_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_UI_CHECK_BLUEPRINT] = {TEXT("check_blueprint"), ui_read_blueprint_parameters, 1, 2, TYPE_VOID},
     [NATIVE_SCENE_ALIVE] = {TEXT("alive"), scene_handle_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_SCENE_FLUSH] = {TEXT("flush"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_SCENE_FIXED_UPDATE] = {TEXT("fixed_update"), scene_delta_parameters, 1, 1, TYPE_VOID},
@@ -2865,6 +2866,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_UI_PANEL, NATIVE_UI_GET_TOOLTIP, NATIVE_UI_GET_TOOLTIP},
         {NATIVE_UI_PANEL, NATIVE_UI_ITEM_ROW, NATIVE_UI_ITEM_ROW},
         {NATIVE_UI_PANEL, NATIVE_UI_VISIBLE_BOUNDS, NATIVE_UI_ALIGNMENT_GUIDES},
+        {NATIVE_UI_PANEL, NATIVE_UI_CHECK_BLUEPRINT, NATIVE_UI_CHECK_BLUEPRINT},
         {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_MOUSE_CANCELED, NATIVE_INPUT_MOUSE_CANCELED},
         {NATIVE_SCENE_ADD, NATIVE_SCENE_GET, NATIVE_SCENE_GET},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},

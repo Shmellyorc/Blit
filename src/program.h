@@ -6,7 +6,6 @@
 typedef enum { DEFAULTS_UNCHECKED, DEFAULTS_VISITING, DEFAULTS_CHECKED } DefaultCheck;
 
 typedef struct BlueprintAsset BlueprintAsset;
-typedef struct BlueprintCheck BlueprintCheck;
 typedef struct BlueprintMutation BlueprintMutation;
 
 typedef struct BlueprintGuard {
@@ -172,7 +171,6 @@ typedef struct {
     Diagnostics warnings;
     SemanticReferences references;
     BlueprintAsset *blueprint_assets;
-    BlueprintCheck *blueprint_checks, *last_blueprint_check;
     BlueprintMutation *blueprint_mutations;
     ProgramOverlay overlay;
     const char *root;

@@ -7,6 +7,8 @@ import sys
 import tempfile
 import zlib
 
+from ui_blueprint_project import designer_check
+
 from ui_blueprint_runtime import BLIT, ENV, PACKAGE, SOURCE, command, make_assets
 
 
@@ -340,7 +342,7 @@ def main():
         moved = atlas.with_suffix(".moved")
         atlas.rename(moved)
         reject(BLIT, project, "assets/station.ui -> assets/station.uitheme -> assets/atlas.bmp",
-               "ui", "check", "assets/station.ui")
+               *designer_check("assets/station.ui"))
         (project / "repair.bl").write_text("""import ui
 draft := ui.read_theme("assets/station.uitheme")
 preview := ui.preview_theme(draft, repair_from = draft)
@@ -358,7 +360,7 @@ print("Theme repair preview prepared")
         atlas.write_bytes(b"Not an image")
         reject(BLIT, project, "assets/atlas.bmp", "repair.bl")
         moved.replace(atlas)
-        command(BLIT, project, "ui", "check", "assets/station.ui")
+        command(BLIT, project, *designer_check("assets/station.ui"))
 
         if PACKAGE:
             player = Path(command(BLIT, project, "build", "--backend", "vm", "main.bl").splitlines()[-1])

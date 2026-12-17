@@ -1254,10 +1254,9 @@ free(alternate)
     run = blit_run(root, "known.bl", valid)
     assert run.returncode == 0 and run.stdout == "Dock\nDock\n", run
     bad = blit_run(root, "missing.bl", valid.replace("slot.refs.caption", "slot.refs.missing"), "--check")
-    assert bad.returncode == 1 and "BL2002" in bad.stderr, bad
-    assert "UI blueprint 'assets/HUD ζ.ui' has no exposed reference 'missing' in this scope" in bad.stderr
+    assert bad.returncode == 0 and not bad.stderr, bad
     bad_index = blit_run(root, "indexed.bl", common + 'print(view["caption"])\n', "--check")
-    assert bad_index.returncode == 1 and "no exposed reference 'caption'" in bad_index.stderr, bad_index
+    assert bad_index.returncode == 0 and not bad_index.stderr, bad_index
 
     changing = blit_run(root, "assigned.bl", """
 import ui
@@ -1307,7 +1306,7 @@ free(root)
     replaced = blit_run(root, "overlay.bl", overlay)
     assert replaced.returncode == 0 and replaced.stdout == "Replacement\n", replaced
     unrelated = blit_run(root, "unrelated.bl", overlay.replace('mount(pack, "assets"', 'mount(pack, "addons"'), "--check")
-    assert unrelated.returncode == 1 and "no exposed reference 'alternate'" in unrelated.stderr, unrelated
+    assert unrelated.returncode == 0 and not unrelated.stderr, unrelated
     (assets / "editable.ui").write_bytes((assets / "HUD ζ.ui").read_bytes())
     copied = blit_run(root, "copied.bl", """
 import fs
@@ -1336,7 +1335,7 @@ free(card)
 """
     unrelated_ref = 'other := widgets.load("record.ui")\nprint(other.refs.missing)\n'
     unaffected = blit_run(root, "unaffected.bl", scoped_save + unrelated_ref, "--check")
-    assert unaffected.returncode == 1 and "UI blueprint 'record.ui' has no exposed reference 'missing'" in unaffected.stderr, unaffected
+    assert unaffected.returncode == 0 and not unaffected.stderr, unaffected
     saved = blit_run(root, "scoped-save.bl", scoped_save)
     assert saved.returncode == 0 and saved.stdout == "After\n" and not saved.stderr, saved
     assert (root / "record.ui").read_bytes() == old_blueprint
@@ -1355,7 +1354,7 @@ WORKSPACE := workspace_path()
     (workspace / "record.ui").write_bytes(old_blueprint)
     unrelated_name = unrelated_ref.replace('"record.ui"', '"assets/HUD ζ.ui"')
     unaffected = blit_run(root, "dynamic-root-check.bl", dynamic_save + unrelated_name, "--check")
-    assert unaffected.returncode == 1 and "UI blueprint 'assets/HUD ζ.ui' has no exposed reference 'missing'" in unaffected.stderr, unaffected
+    assert unaffected.returncode == 0 and not unaffected.stderr, unaffected
     saved = blit_run(root, "dynamic-root.bl", dynamic_save)
     assert saved.returncode == 0 and saved.stdout == "After\n" and not saved.stderr, saved
 
@@ -1365,7 +1364,7 @@ end
 newer :=''').replace('path = "record.ui"', 'path = target_path()')
     (workspace / "record.ui").write_bytes(old_blueprint)
     unaffected = blit_run(root, "dynamic-destination-check.bl", dynamic_name + unrelated_ref, "--check")
-    assert unaffected.returncode == 1 and "UI blueprint 'record.ui' has no exposed reference 'missing'" in unaffected.stderr, unaffected
+    assert unaffected.returncode == 0 and not unaffected.stderr, unaffected
     saved = blit_run(root, "dynamic-destination.bl", dynamic_name)
     assert saved.returncode == 0 and saved.stdout == "After\n" and not saved.stderr, saved
 
@@ -1392,7 +1391,7 @@ free(file)
 card := ui.load("record.ui")
 print(card.refs.missing)
 ''', "--check")
-        assert read_only.returncode == 1 and "UI blueprint 'record.ui' has no exposed reference 'missing'" in read_only.stderr, read_only
+        assert read_only.returncode == 0 and not read_only.stderr, read_only
     (workspace / "record.ui").write_bytes(old_blueprint)
 
     client.query("initialize", {"rootUri": root.as_uri(), "capabilities": {},
@@ -1423,7 +1422,7 @@ print(card.refs.missing)
         return client.diagnostics(uri, version)
 
     partial = common + "print(slot.refs.ca)\n"
-    assert replace_blueprint(partial, 2)
+    assert replace_blueprint(partial, 2) == []
     choices = client.query("textDocument/completion", choose(uri, partial, 6, "refs.ca", True))
     assert {item["label"] for item in choices} == {"caption"}, choices
     blank = common + "print(slot.refs.)\n"
@@ -1454,8 +1453,8 @@ print(card.refs.missing)
     assert replace_blueprint(literal_asset, 12) == []
     (assets / "alternate.ui").write_bytes((assets / "Quest card.ui").read_bytes())
     client.send("workspace/didChangeWatchedFiles", {"changes": [{"uri": (assets / "alternate.ui").as_uri(), "type": 2}]})
-    [changed] = client.diagnostics(uri, 12)
-    assert changed["code"] == "BL2002" and "no exposed reference 'alternate'" in changed["message"], changed
+    assert client.diagnostics(uri, 12) == []
+    assert client.query("textDocument/definition", choose(uri, literal_asset, 2, "alternate")) is None
     assert replace_blueprint(scoped_save, 13) == []
     after = choose(uri, scoped_save, 6, "after")
     assert client.query("textDocument/definition", after) is None

@@ -10,6 +10,7 @@ blitui .
 blitui /path/to/project
 blitui station.uiproject
 blitui assets/ui/hangar.ui
+blitui check assets/ui/hangar.ui
 ```
 
 Relative launch paths start from your working directory. Opening a blueprint
@@ -18,6 +19,11 @@ document. Use **File → Create project** to write a manifest for an existing
 folder. Use **File → New blueprint** to create a document in that project.
 The asset and blueprint browsers discover the files covered by the project's
 manifest.
+
+Use `blitui check FILE.ui [--root PROJECT]` for a read-only validation of a
+saved blueprint without a window. This reports a failing dependency chain
+or any runtime construction error. Use a blueprint path relative to the
+current directory or the directory passed as `--root`.
 
 The blueprint and resource browsers, hierarchy, and property inspector show
 a scrollbar when their contents overflow. Drag the thumb or use its step
@@ -62,7 +68,11 @@ to add an embedded template with a caption. Both attachments appear below
 their owner in the hierarchy. Edit their children and save them with the
 blueprint. Use interactive preview to test hover behavior.
 
-**Save** writes the current document and rebuilds saved dependent blueprints.
+**Save** validates the current tree, references, linked components and
+runtime resources before replacing its file. A failure reports the problem
+in the status bar and preserves the unsaved tree, selection and history.
+**Save blueprint as** uses the same validation and shows any error in its
+dialog. A successful save rebuilds saved dependent blueprints.
 **Save blueprint as** also rebuilds dependents when the copy restores a
 missing component. Use **File → Rebuild linked blueprints** to refresh the
 whole workspace after external edits. **View → Refresh project assets**

@@ -289,7 +289,8 @@ ui.instantiate Build an independent retained UI tree from a prepared blueprint.
 ui.load Prepare and instantiate a binary UI blueprint in one call.
 ui_node.refs Read-only names of nodes exposed by an instantiated blueprint.
 ui.read_blueprint Read the editable tree of a local binary UI blueprint.
-ui.save_blueprint Compile and save a data-only UI blueprint tree. Pass an expected content revision to protect the original.
+ui.check_blueprint Check a saved blueprint's linked files and runtime construction from the working directory or a supplied project root.
+ui.save_blueprint Compile and save a data-only UI blueprint tree. Pass an expected content revision to protect the original. Set validate to true to check runtime construction before writing.
 ui.asset_revision Return the content revision of a local blueprint or theme, or an empty string when the file is absent.
 ui.preview_blueprint Instantiate an unsaved draft through the blueprint runtime.
 ui.open_project Resolve a local project folder, manifest or selected blueprint.

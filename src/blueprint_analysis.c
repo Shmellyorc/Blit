@@ -6,14 +6,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-struct BlueprintCheck {
-    BlueprintOrigin origin;
-    const Source *source;
-    Span span;
-    Text name;
-    BlueprintCheck *next;
-};
-
 typedef enum {
     BLUEPRINT_MUTATION_PATH, BLUEPRINT_MUTATION_PREFIX, BLUEPRINT_MUTATION_SUFFIX,
 } BlueprintMutationMatch;
@@ -182,32 +174,4 @@ done:
     free(base);
     free(path);
     return (BlueprintOrigin){.asset = asset && asset->file ? asset : NULL};
-}
-
-bool blueprint_check_reference(Program *program, BlueprintOrigin origin, Text name,
-                               const Source *source, Span span, Diagnostic *diag)
-{
-    BlueprintCheck *check = arena_alloc(&program->arena, sizeof *check);
-    if (!check) {
-        diagnostic_set(diag, source, span, "BL0001", "cannot record the UI blueprint reference");
-        return false;
-    }
-    *check = (BlueprintCheck){.origin = origin, .source = source, .span = span, .name = name};
-    if (program->last_blueprint_check) program->last_blueprint_check->next = check;
-    else program->blueprint_checks = check;
-    program->last_blueprint_check = check;
-    return true;
-}
-
-bool blueprint_validate_references(Program *program, Diagnostic *diag)
-{
-    for (const BlueprintCheck *check = program->blueprint_checks; check; check = check->next) {
-        if (!blueprint_origin_known(check->origin)) continue;
-        Text path = check->origin.asset->path;
-        diagnostic_set(diag, check->source, check->span, "BL2002",
-                       "UI blueprint '%.*s' has no exposed reference '%.*s' in this scope",
-                       (int)path.length, path.data, (int)check->name.length, check->name.data);
-        return false;
-    }
-    return true;
 }

@@ -22,9 +22,6 @@ typedef struct {
 BlueprintOrigin blueprint_asset_origin(Program *program, Text path, const Source *source, Span span, Diagnostic *diag);
 bool blueprint_origin_known(BlueprintOrigin origin);
 UiKind blueprint_origin_kind(BlueprintOrigin origin);
-bool blueprint_check_reference(Program *program, BlueprintOrigin origin, Text name,
-                               const Source *source, Span span, Diagnostic *diag);
-bool blueprint_validate_references(Program *program, Diagnostic *diag);
 bool blueprint_mark_mutable(Program *program, BlueprintStorageChange change, const Source *source,
                             Span span, Diagnostic *diag);
 

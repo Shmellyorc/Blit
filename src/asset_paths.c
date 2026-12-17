@@ -83,6 +83,7 @@ const NativeAssetPath *native_asset_path(NativeId id, size_t parameter)
         [NATIVE_UI_LOAD] = {PATH(PROJECT, "ui", FILES | STRICT)},
         [NATIVE_UI_BLUEPRINT] = {PATH(PROJECT, "ui", FILES | STRICT)},
         [NATIVE_UI_READ_BLUEPRINT] = {AUTHOR("ui", LOCAL, 2), PATH(PROJECT, NULL, DIRS | LOCAL)},
+        [NATIVE_UI_CHECK_BLUEPRINT] = {AUTHOR("ui", LOCAL, 2), PATH(CURRENT, NULL, DIRS | LOCAL)},
         [NATIVE_UI_SAVE_BLUEPRINT] = {AUTHOR("ui", WRITE, 3), [2] = PATH(PROJECT, NULL, DIRS | LOCAL)},
         [NATIVE_UI_PREVIEW_BLUEPRINT] = {AUTHOR("ui", 0, 3), [2] = PATH(PROJECT, NULL, DIRS | LOCAL)},
         [NATIVE_UI_LOAD_THEME] = {PATH(PROJECT, "uitheme", FILES | STRICT)},

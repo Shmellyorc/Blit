@@ -284,12 +284,23 @@ static const char *include_blueprint_assets(const char *root, const PublishSetti
     for (size_t i = 0; i < selected; ++i) {
         Text blueprint = text_from_cstr(assets->data[i]);
         if (!ui_blueprint_path(blueprint)) continue;
+        char *file = file_project_asset_path(root, blueprint);
+        FileBytes bytes = {0};
+        const char *failure = file ? ui_blueprint_read_file(file, &bytes) : "cannot resolve blueprint asset";
         UiBlueprint definition = {0};
-        const char *failure = ui_blueprint_read_project(root, blueprint, &definition);
+        if (!failure) failure = ui_blueprint_decode_resources(&bytes, &definition);
+        free(bytes.data);
+        free(file);
+        if (failure) string_builder_append(detail, blueprint);
         for (uint32_t r = 0; !failure && r < definition.resource_count; ++r) {
             Text asset = definition.strings[definition.resources[r].path];
-            failure = allowed_dependency(asset, settings) ? add_dependency(assets, asset) :
-                      "required blueprint resource is excluded from publishing";
+            if (allowed_dependency(asset, settings)) {
+                char *resource = file_project_asset_path(root, asset);
+                failure = resource ? add_dependency(assets, asset) : "cannot resolve UI blueprint resource";
+                free(resource);
+            } else {
+                failure = "required blueprint resource is excluded from publishing";
+            }
             if (failure) {
                 string_builder_append(detail, blueprint);
                 string_builder_append(detail, text_from_cstr(" -> "));
@@ -359,8 +370,7 @@ bool publish_files_collect(const char *root, const PublishSettings *settings, Pu
         return false;
     }
     StringBuilder detail = {0};
-    const char *failure = ui_blueprint_check_project(root, &files->assets, &detail);
-    if (!failure) failure = include_blueprint_assets(root, settings, &files->assets, &detail);
+    const char *failure = include_blueprint_assets(root, settings, &files->assets, &detail);
     if (!failure) failure = include_theme_assets(root, settings, &files->assets, &detail);
     if (failure) {
         Text chain = detail.string ? string_text(detail.string) : (Text){0};

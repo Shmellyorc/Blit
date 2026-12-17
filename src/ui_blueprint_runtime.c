@@ -23,7 +23,6 @@ typedef struct {
 } PreparedText;
 
 typedef struct {
-    uint32_t children, end, item_template;
     uint64_t tooltip_delay;
     UiCollection *collection;
     union {
@@ -189,15 +188,17 @@ static const char *prepare_node_plans(UiPreparedBlueprint *prepared, const char 
     for (uint32_t i = 0; i < def->node_count; ++i) {
         const UiBlueprintNode *node = &def->nodes[i];
         PreparedNode *plan = &prepared->nodes[i];
-        plan->end = i + 1;
-        if (node->relation == UI_BLUEPRINT_ITEM_TEMPLATE) prepared->nodes[node->parent].item_template = i;
-        if (i && node->relation == UI_BLUEPRINT_CHILD) ++prepared->nodes[node->parent].children;
-        Value delay = ui_property_default(node->kind, UI_PROP_TOOLTIP_DELAY);
+        bool tooltip = def->topology[i].tooltip;
+        if (!node->property_count && !tooltip && node->kind != UI_FILEDIALOG) continue;
+        Value delay = tooltip ? ui_property_default(node->kind, UI_PROP_TOOLTIP_DELAY) : (Value){0};
         Text location = text_from_cstr(".");
         const UiBlueprintProperty *items = NULL, *item_size = NULL, *multiple = NULL, *virtualized = NULL;
         for (uint32_t j = 0; j < node->property_count; ++j) {
             const UiBlueprintProperty *property = &def->properties[node->first_property + j];
-            if (property->id == UI_PROP_TOOLTIP_DELAY) delay = property->as.value;
+            if (property->id == UI_PROP_TOOLTIP_DELAY) {
+                delay = property->as.value;
+                tooltip = true;
+            }
             if (property->id == UI_PROP_LOCATION) location = def->strings[property->as.index];
             if (property->id == UI_PROP_TEXT_RUNS) {
                 const char *failure = prepare_text(def, property, plan);
@@ -216,7 +217,7 @@ static const char *prepare_node_plans(UiPreparedBlueprint *prepared, const char 
                                                     labels, captions, size, multiselect, recycle, &plan->collection);
             if (failure) return describe_node_failure(def, i, failure, detail);
         }
-        if (!game_clock_duration(delay.as.decimal, &plan->tooltip_delay))
+        if (tooltip && !game_clock_duration(delay.as.decimal, &plan->tooltip_delay))
             return "tooltip delay must be finite, nonnegative and representable";
         if (node->kind == UI_FILEDIALOG) {
             char *path;
@@ -229,11 +230,6 @@ static const char *prepare_node_plans(UiPreparedBlueprint *prepared, const char 
             if (!copy) return "out of memory preparing the file dialog location";
             plan->file_location = copy;
         }
-    }
-    for (uint32_t i = def->node_count; --i > 0;) {
-        PreparedNode *parent = &prepared->nodes[def->nodes[i].parent];
-        uint32_t end = prepared->nodes[i].end;
-        if (end > parent->end) parent->end = end;
     }
     return NULL;
 }
@@ -272,7 +268,7 @@ const char *ui_blueprint_prepare(UiAssets assets, Text path, UiPreparedBlueprint
     char *asset_root = NULL;
     FileBytes bytes = {0};
     const char *failure = ui_asset_read_definition(assets.vfs, assets.vfs->root, path, UI_BLUEPRINT_SIZE_LIMIT, &bytes, &asset_root);
-    if (!failure) failure = ui_blueprint_decode(&bytes, &prepared->definition);
+    if (!failure) failure = ui_blueprint_decode_runtime(&bytes, &prepared->definition);
     free(bytes.data);
     failure = finish_preparation(prepared, assets, asset_root, failure, result, detail);
     free(asset_root);
@@ -284,7 +280,7 @@ const char *ui_blueprint_prepare_bytes(UiAssets assets, const FileBytes *bytes,
 {
     UiPreparedBlueprint *prepared = calloc(1, sizeof *prepared);
     if (!prepared) return "out of memory preparing UI blueprint";
-    const char *failure = ui_blueprint_decode(bytes, &prepared->definition);
+    const char *failure = ui_blueprint_decode_runtime(bytes, &prepared->definition);
     return finish_preparation(prepared, assets, NULL, failure, result, detail);
 }
 
@@ -334,6 +330,7 @@ typedef struct {
     UiPreparedBlueprint *prepared;
     const UiBlueprintNode *node;
     const PreparedNode *plan;
+    bool item_template;
     const UiBlueprintProperty *by_id[UI_PROPERTY_COUNT];
 } NodeProperties;
 
@@ -496,7 +493,7 @@ static const char *apply_items(const NodeProperties *properties, UiNode *node)
 {
     const PreparedNode *plan = properties->plan;
     if (plan->collection) return ui_set_prepared_items(node, plan->collection);
-    if (!plan->item_template && !properties->by_id[UI_PROP_ITEMS] &&
+    if (!properties->item_template && !properties->by_id[UI_PROP_ITEMS] &&
         !properties->by_id[UI_PROP_ITEM_SIZE] && !properties->by_id[UI_PROP_MULTIPLE] &&
         !properties->by_id[UI_PROP_VIRTUALIZED]) return NULL;
     return ui_set_items_mode(node, NULL, 0, property_value(properties, UI_PROP_ITEM_SIZE).as.vec2,
@@ -593,7 +590,7 @@ static const char *make_node(const NodeProperties *properties, UiBlueprintInstan
 static const char *store_refs(UiPreparedBlueprint *prepared, Heap *heap, uint32_t root, const Value *handles)
 {
     const UiBlueprint *def = &prepared->definition;
-    uint32_t end = prepared->nodes[root].end;
+    uint32_t end = prepared->definition.topology[root].end;
     uint32_t first = ui_blueprint_scope_begin(def, root);
     uint32_t after = ui_blueprint_scope_begin(def, end);
     while (first < after) {
@@ -622,11 +619,11 @@ static const char *store_refs(UiPreparedBlueprint *prepared, Heap *heap, uint32_
 static uint32_t find_caption(const UiPreparedBlueprint *prepared, uint32_t root, Text name)
 {
     const UiBlueprint *def = &prepared->definition;
-    uint32_t end = prepared->nodes[root].end;
+    uint32_t end = prepared->definition.topology[root].end;
     for (uint32_t i = root; i < end;) {
         const UiBlueprintNode *node = &def->nodes[i];
         if (i != root && node->relation == UI_BLUEPRINT_ITEM_TEMPLATE) {
-            i = prepared->nodes[i].end;
+            i = prepared->definition.topology[i].end;
             continue;
         }
         for (uint32_t j = 0; j < node->property_count; ++j) {
@@ -665,7 +662,7 @@ static const char *activate_tabs(const UiPreparedBlueprint *prepared, UiBlueprin
                                  const Value *handles, uint32_t root, uint32_t *index)
 {
     const UiBlueprint *def = &prepared->definition;
-    uint32_t end = prepared->nodes[root].end;
+    uint32_t end = prepared->definition.topology[root].end;
     for (*index = root; *index < end; ++*index) {
         Value handle = handles[*index - root];
         if (handle.kind != VALUE_UI_NODE) continue;
@@ -688,7 +685,7 @@ static const char *instantiate_tree(UiPreparedBlueprint *prepared, UiBlueprintIn
                                     uint32_t row_caption, Value *result, char detail[UI_BLUEPRINT_ERROR_BYTES])
 {
     const UiBlueprint *def = &prepared->definition;
-    uint32_t end = prepared->nodes[root].end;
+    uint32_t end = def->topology[root].end;
     Value *handles = calloc(end - root, sizeof *handles);
     if (!handles) return "out of memory allocating UI blueprint instance handles";
     const char *failure = NULL;
@@ -696,11 +693,12 @@ static const char *instantiate_tree(UiPreparedBlueprint *prepared, UiBlueprintIn
     while (index < end) {
         const UiBlueprintNode *record = &def->nodes[index];
         const PreparedNode *plan = &prepared->nodes[index];
+        const UiBlueprintTopology *topology = &def->topology[index];
         if (index != root && record->relation == UI_BLUEPRINT_ITEM_TEMPLATE) {
-            index = plan->end;
+            index = topology->end;
             continue;
         }
-        NodeProperties properties = {.prepared = prepared, .node = record, .plan = plan};
+        NodeProperties properties = {.prepared = prepared, .node = record, .plan = plan, .item_template = topology->item_template != 0};
         for (uint32_t j = 0; j < record->property_count; ++j) {
             const UiBlueprintProperty *property = &def->properties[record->first_property + j];
             properties.by_id[property->id] = property;
@@ -708,12 +706,12 @@ static const char *instantiate_tree(UiPreparedBlueprint *prepared, UiBlueprintIn
         Value node;
         failure = make_node(&properties, context, &node);
         if (failure) break;
-        if (plan->item_template) {
+        if (topology->item_template) {
             UiNode *view = heap_ui_node(context.heap, node.as.object.handle);
-            failure = install_row_template(view, prepared, plan->item_template, (Value){.kind = VALUE_NIL},
+            failure = install_row_template(view, prepared, topology->item_template, (Value){.kind = VALUE_NIL},
                                            text_from_cstr("caption"), true);
         }
-        HeapStatus status = !failure && plan->children ? heap_ui_reserve(context.heap, node, plan->children) : HEAP_OK;
+        HeapStatus status = !failure && topology->children ? heap_ui_reserve(context.heap, node, topology->children) : HEAP_OK;
         if (!failure && status == HEAP_OK && index != root) {
             Value parent = handles[record->parent - root];
             status = record->relation == UI_BLUEPRINT_TOOLTIP ?

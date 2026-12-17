@@ -6,7 +6,7 @@ import sys
 import tempfile
 import time
 
-from ui_blueprint_project import BLIT, ENV, PACKAGE
+from ui_blueprint_project import BLIT, ENV, PACKAGE, designer_check
 
 
 SOURCE = Path(sys.argv[2]).resolve()
@@ -104,7 +104,7 @@ def verify_designer_assets(app):
     for file, original in assets.items():
         assert file.read_bytes() == original, file
         if file.suffix == ".ui":
-            run(BLIT, app, "ui", "check", file.relative_to(app))
+            run(BLIT, app, *designer_check(file.relative_to(app)))
 
 
 def mouse_frame(x, y, event=b"", wheel=0):

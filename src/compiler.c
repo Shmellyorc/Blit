@@ -1077,9 +1077,10 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     uint32_t i = 0;
     BlueprintOrigin blueprint = {0};
     NativeId operation = target.native ? (NativeId)target.callable : NATIVE_COUNT;
-    bool mounts_assets = operation == NATIVE_ARCHIVE_MOUNT || operation == NATIVE_XPACK_MOUNT ||
-                         operation == NATIVE_STEAM_WORKSHOP_MOUNT || operation == NATIVE_UI_REBUILD_PROJECT;
-    unsigned output_root = operation == NATIVE_UI_SAVE_BLUEPRINT ? native_asset_path(operation, 0)->root_argument : 0;
+    bool editor = c->program->analyze;
+    bool mounts_assets = editor && (operation == NATIVE_ARCHIVE_MOUNT || operation == NATIVE_XPACK_MOUNT ||
+                         operation == NATIVE_STEAM_WORKSHOP_MOUNT || operation == NATIVE_UI_REBUILD_PROJECT);
+    unsigned output_root = editor && operation == NATIVE_UI_SAVE_BLUEPRINT ? native_asset_path(operation, 0)->root_argument : 0;
     Text authoring_root = {0};
     BlueprintStorageChange asset_mutation = {.prefix = mounts_assets};
     bool writes_asset = false;
@@ -1128,11 +1129,11 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         if (!require_type(c, arg->value->span, expected, value)) {
             return expression_type(TYPE_INFER);
         }
-        if (target.native && mode == CALL_PLAIN) {
+        if (editor && target.native && mode == CALL_PLAIN) {
             if (target.callable == NATIVE_UI_LOAD || target.callable == NATIVE_UI_BLUEPRINT) {
                 blueprint = blueprint_asset_origin(c->program, literal_string(value), &c->fn->module->source,
                                                    arg->value->span, c->diag);
-                if (c->program->analyze && blueprint.asset && value.constant &&
+                if (blueprint.asset && value.constant &&
                     !program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
                         .span = arg->value->span, .name = blueprint.asset->path, .type = TYPE_UI_BLUEPRINT,
                         .callable = NO_INDEX, .kind = SEMANTIC_VALUE, .blueprint = blueprint, .blueprint_line = 1})) {
@@ -1142,12 +1143,13 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
                 blueprint = value.blueprint;
             }
         }
-        const NativeAssetPath *asset_path = target.native ? native_asset_path(operation, parameter) : NULL;
-        if ((c->program->analyze || c->program->analyze_assets) && asset_path &&
+        const NativeAssetPath *asset_path = (editor || c->program->analyze_assets) && target.native ?
+                                           native_asset_path(operation, parameter) : NULL;
+        if (asset_path &&
             !record_asset_path(c, asset_path, parameters, node->as.call.arguments, arg->value)) {
             return expression_type(TYPE_INFER);
         }
-        if (asset_path && (asset_path->flags & ASSET_PATH_OUTPUT) && (asset_path->flags & ASSET_PATH_FILE) &&
+        if (editor && asset_path && (asset_path->flags & ASSET_PATH_OUTPUT) && (asset_path->flags & ASSET_PATH_FILE) &&
             (asset_path->base == ASSET_PATH_PROJECT || asset_path->base == ASSET_PATH_RELATIVE) &&
             asset_path_extension(asset_path, "asset.ui")) {
             asset_mutation.path = literal_string(value);
@@ -1157,9 +1159,9 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             authoring_root = literal_string(value);
             asset_mutation.root = &authoring_root;
         }
-        if (operation == NATIVE_ARCHIVE_MOUNT && parameter == 1) {
+        if (editor && operation == NATIVE_ARCHIVE_MOUNT && parameter == 1) {
             asset_mutation.path = literal_string(value);
-        } else if (operation == NATIVE_FS_OPEN) {
+        } else if (editor && operation == NATIVE_FS_OPEN) {
             if (parameter == 0) asset_mutation.path = literal_string(value);
             else writable_stream = !value.constant || value.value.kind != VALUE_ENUM ||
                                    value.value.as.enumeration.integer != FILE_MODE_READ;
@@ -1299,8 +1301,6 @@ static Expr blueprint_member(Compiler *c, Expr object, Expr position, Span span)
         result.blueprint = (BlueprintOrigin){origin.asset, origin.guard, reference->node};
         result.ui_kind = (unsigned)blueprint_origin_kind(result.blueprint) + 1;
         line = (uint32_t)(reference - index->refs) + 3;
-    } else if (!blueprint_check_reference(c->program, origin, name, &c->fn->module->source, span, c->diag)) {
-        return expression_type(TYPE_INFER);
     }
     if (c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
         .source = &c->fn->module->source, .span = span, .name = name,
@@ -3216,7 +3216,7 @@ bool program_compile_modules(Program *program, Diagnostic *diag)
             return false;
         }
     }
-    return blueprint_validate_references(program, diag);
+    return true;
 }
 
 bool program_compile(Program *program, Diagnostic *diag)

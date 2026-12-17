@@ -199,23 +199,10 @@ static void destroy_graph(DependencyGraph *graph)
     arena_destroy(&graph->paths);
 }
 
-const char *ui_blueprint_check_draft(const char *root, Text path, const UiBlueprint *draft, StringBuilder *detail)
+const char *ui_blueprint_check_asset(const char *root, Text path, const UiBlueprint *draft, StringBuilder *detail)
 {
     DependencyGraph graph = {.root = root, .draft_path = path, .draft = draft};
     const char *error = walk_dependencies(&graph, path, detail);
-    destroy_graph(&graph);
-    return error;
-}
-
-const char *ui_blueprint_check_project(const char *root, const FileNames *assets, StringBuilder *detail)
-{
-    DependencyGraph graph = {.root = root};
-    const char *error = NULL;
-    for (size_t i = 0; !error && i < assets->count; ++i) {
-        Text path = text_from_cstr(assets->data[i]);
-        if (!ui_blueprint_path(path)) continue;
-        error = walk_dependencies(&graph, path, detail);
-    }
     destroy_graph(&graph);
     return error;
 }

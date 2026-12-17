@@ -346,8 +346,8 @@ end
 
 export fn exit()
     if texture != nil then free(texture) end
-    free(atlas_canvas)
-    free(patch_canvas)
+    if atlas_canvas != nil then free(atlas_canvas) end
+    if patch_canvas != nil then free(patch_canvas) end
     free(modes)
     free(fills)
 end

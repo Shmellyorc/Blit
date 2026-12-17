@@ -57,6 +57,7 @@
 #include "ui_registry.h"
 #include "ui_blueprint_runtime.h"
 #include "ui_blueprint_author.h"
+#include "ui_blueprint_project.h"
 #include "ui_workspace.h"
 #include "ui_theme_document.h"
 #include "ui_file_dialog.h"
@@ -8463,41 +8464,65 @@ static const char *ui_author_write(const char *root, Text path, const FileBytes 
     return failure;
 }
 
+static const char *ui_author_instance(Vm *vm, UiBlueprintInstanceContext context, const char *root, Text path,
+                                      const FileBytes *compiled, Value *preview, char issue[UI_BLUEPRINT_ERROR_BYTES])
+{
+    Vfs workspace = {0};
+    const char *failure = vfs_init(&workspace, root);
+    if (!failure) {
+        UiAssets assets = {&workspace, &vm->images, &vm->fonts};
+        UiPreparedBlueprint *prepared;
+        failure = compiled ? ui_blueprint_prepare_bytes(assets, compiled, &prepared, issue) :
+                             ui_blueprint_prepare(assets, path, &prepared, issue);
+        if (!failure) {
+            Value node;
+            failure = ui_blueprint_instantiate(prepared, context, &node, issue);
+            if (!failure && preview) *preview = node;
+            else if (!failure) heap_free(context.heap, node);
+            ui_blueprint_release(prepared);
+        }
+    }
+    vfs_destroy(&workspace);
+    return failure;
+}
+
 static bool native_ui_author_blueprint(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     Span span = active_span(frame);
     AllocationSite site = {&frame->fn->module->source, span};
     Text path = value_string_text(args[0].value);
     bool open = operation == NATIVE_UI_READ_BLUEPRINT;
-    const Slot *root_arg = &args[open ? 1 : 2];
+    bool check = operation == NATIVE_UI_CHECK_BLUEPRINT;
     char *resolved = NULL;
-    const char *failure = ui_author_root(vm->program->root, root_arg, &resolved);
+    const char *failure;
+    if (check) {
+        char *directory = NULL;
+        failure = path_normalize(args[1].bound ? value_string_text(args[1].value) : text_from_cstr("."), &directory);
+        if (!failure && !(resolved = path_real(directory, true))) failure = "cannot resolve UI authoring project directory";
+        free(directory);
+    } else {
+        failure = ui_author_root(vm->program->root, &args[open ? 1 : 2], &resolved);
+    }
     const char *root = resolved ? resolved : vm->program->root;
     bool save = operation == NATIVE_UI_SAVE_BLUEPRINT;
 
     StringBuilder detail = {0};
     char issue[UI_BLUEPRINT_ERROR_BYTES];
     char revision[UI_ASSET_REVISION_SIZE];
-    if (!failure && open) failure = ui_blueprint_open_tree(&vm->heap, frame->id, site, root, path, result);
-    if (!failure && !open) {
+    UiBlueprintInstanceContext context = {&vm->heap, frame->id, site};
+    if (!failure && open) {
+        failure = ui_blueprint_open_tree(&vm->heap, frame->id, site, root, path, result);
+    } else if (!failure && check) {
+        failure = ui_blueprint_check_asset(root, path, NULL, &detail);
+        if (!failure) failure = ui_author_instance(vm, context, root, path, NULL, NULL, issue);
+    } else if (!failure) {
         FileBytes compiled = {0};
         failure = ui_blueprint_compile_tree(&vm->heap, args[1].value, root, path, &compiled, &detail);
+        if (!failure && (!save || (args[4].bound && args[4].value.as.boolean))) {
+            failure = ui_author_instance(vm, context, root, path, &compiled, save ? NULL : result, issue);
+        }
         if (!failure && save) {
             failure = ui_author_write(root, path, &compiled, &args[3], revision);
-        } else if (!failure) {
-            Vfs workspace = {0};
-            failure = vfs_init(&workspace, root);
-            if (!failure) {
-                UiAssets assets = {&workspace, &vm->images, &vm->fonts};
-                UiPreparedBlueprint *prepared;
-                failure = ui_blueprint_prepare_bytes(assets, &compiled, &prepared, issue);
-                if (!failure) {
-                    UiBlueprintInstanceContext context = {&vm->heap, frame->id, site};
-                    failure = ui_blueprint_instantiate(prepared, context, result, issue);
-                    ui_blueprint_release(prepared);
-                }
-            }
-            vfs_destroy(&workspace);
         }
         free(compiled.data);
     }
@@ -13254,7 +13279,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     }
     case NATIVE_UI_BLUEPRINT: case NATIVE_UI_INSTANTIATE: case NATIVE_UI_LOAD:
         return native_ui_blueprint(vm, frame, id, args, result);
-    case NATIVE_UI_READ_BLUEPRINT: case NATIVE_UI_SAVE_BLUEPRINT: case NATIVE_UI_PREVIEW_BLUEPRINT:
+    case NATIVE_UI_READ_BLUEPRINT: case NATIVE_UI_SAVE_BLUEPRINT: case NATIVE_UI_PREVIEW_BLUEPRINT: case NATIVE_UI_CHECK_BLUEPRINT:
         return native_ui_author_blueprint(vm, frame, id, args, result);
     case NATIVE_UI_OPEN_PROJECT: case NATIVE_UI_SAVE_PROJECT: case NATIVE_UI_PROJECT_ASSETS: case NATIVE_UI_REBUILD_PROJECT:
         return native_ui_workspace(vm, frame, id, args, result);

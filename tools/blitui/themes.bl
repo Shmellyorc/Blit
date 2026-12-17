@@ -846,7 +846,7 @@ export fn exit()
     if canvas_sample != nil then free(canvas_sample) end
     if control_info != nil then free(control_info) end
     free(state_values)
-    free(options)
-    free(metadata)
-    free(preview_canvas)
+    if options != nil then free(options) end
+    if metadata != nil then free(metadata) end
+    if preview_canvas != nil then free(preview_canvas) end
 end

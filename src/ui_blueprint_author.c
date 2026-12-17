@@ -743,7 +743,7 @@ static const char *compile_tree(Heap *heap, Value tree, const char *root, Text p
             // Workspace rebuilds have already qualified the authoring graph.
             error = ui_blueprint_check_resources(root, &definition, detail);
         } else {
-            error = ui_blueprint_check_draft(root, path, &definition, detail);
+            error = ui_blueprint_check_asset(root, path, &definition, detail);
         }
         if (!error) error = ui_blueprint_encode(&definition, compiled);
     } else error = author.error;

@@ -807,7 +807,7 @@ fn create_file()
         if path.extension(name) == "" then name = "{name}.ui" end
         first := { control := ui.control.VBOX, properties := { spacing := 8, padding := 16 } }
         defer free(first)
-        ui.save_blueprint(name, first, root = project.root, expected_revision = "")
+        ui.save_blueprint(name, first, root = project.root, expected_revision = "", validate = true)
         message := saved_blueprint_message(name)
         populate_assets()
         open_document(name)
@@ -822,7 +822,8 @@ fn save_file()
     if not editing() then return end
     document := documents[active]
     try
-        document.base = ui.save_blueprint(document.file, document.tree, root = project.root, expected_revision = document.base)
+        document.base = ui.save_blueprint(document.file, document.tree, root = project.root,
+            expected_revision = document.base, validate = true)
         document.saved = document.revision
         recovery.clear_record(document)
         message := saved_blueprint_message(document.file)
@@ -852,7 +853,7 @@ fn save_document_copy()
         if destination == "" then throw "Enter a project-relative blueprint path" end
         if path.extension(destination) == "" then destination = "{destination}.ui" end
         document := documents[active]
-        ui.save_blueprint(destination, document.tree, root = project.root, expected_revision = "")
+        ui.save_blueprint(destination, document.tree, root = project.root, expected_revision = "", validate = true)
         message := saved_blueprint_message(destination)
         recovery.clear_record(document)
         close_active()
@@ -2236,6 +2237,20 @@ export fn enter()
     defer free(args)
     arg := ""
     if count(args) > 0 then arg = args[0] end
+    if arg == "check" then
+        if count(args) != 2 and (count(args) != 4 or args[2] != "--root") then
+            print("Usage: blitui check FILE.ui [--root PROJECT]")
+            system.exit(2)
+            return
+        end
+        file := args[1]
+        if system.platform() == system.platform.WINDOWS then file = txt.replace(file, "\\", "/") end
+        root := "."
+        if count(args) == 4 then root = args[3] end
+        ui.check_blueprint(file, root = root)
+        system.exit(0)
+        return
+    end
     start(arg, false)
 end
 
@@ -2492,7 +2507,7 @@ export fn exit()
     themes.exit()
     atlas.exit()
     viewport.exit()
-    free(surface_canvas)
+    if surface_canvas != nil then free(surface_canvas) end
     clear_layout_drag()
     free(projection)
     free(row_indices)

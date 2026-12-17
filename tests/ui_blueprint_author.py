@@ -6,6 +6,7 @@ import sys
 import tempfile
 
 from ui_blueprint_runtime import BLIT, ENV, PACKAGE, SOURCE, blueprint, command, make_assets
+from ui_blueprint_project import designer_check
 
 
 def check_long_cycle(project, workspace):
@@ -46,7 +47,7 @@ def main():
         shutil.copyfile(SOURCE / "tests/scripts/ui_blueprint_author.bl", project / "author.bl")
         assert command(BLIT, project, "author.bl") == "blueprint authoring verified"
         check_long_cycle(project, workspace)
-        command(BLIT, workspace, "ui", "check", "assets/ui/hud.ui")
+        command(BLIT, workspace, *designer_check("assets/ui/hud.ui"))
         authored = assets.joinpath("hud.ui").read_bytes()
         assert int.from_bytes(authored[8:10], "little") == 2
         assert authored != assets.joinpath("copy.ui").read_bytes()

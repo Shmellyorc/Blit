@@ -13,8 +13,11 @@ enum {
 
 static const uint8_t blueprint_magic[] = {'B', 'L', 'I', 'T', 'U', 'I', 0, 0};
 
+typedef enum { BLUEPRINT_AUTHORING, BLUEPRINT_RUNTIME, BLUEPRINT_RESOURCES } BlueprintRead;
+
 typedef struct {
     const uint8_t *input;
+    BlueprintRead read;
     uint32_t version;
     size_t position, end, allocated, prepared_text_bytes;
     FileBytes output;
@@ -477,14 +480,8 @@ static bool codec_node(BlueprintCodec *codec, UiBlueprintNode *node)
     return true;
 }
 
-typedef struct {
-    uint32_t end, template_root;
-    uint16_t children;
-    bool tooltip, item_template, virtual_items;
-} BlueprintChildren;
-
-static bool validate_parent(BlueprintCodec *codec, uint32_t index, const BlueprintChildren *details,
-                            BlueprintChildren *counts, uint32_t *ancestors, size_t *depth)
+static bool validate_parent(BlueprintCodec *codec, uint32_t index, bool virtual_items,
+                            UiBlueprintTopology *topology, uint32_t *ancestors, size_t *depth)
 {
     UiBlueprintNode *nodes = codec->definition.nodes;
     const UiBlueprintNode *node = &nodes[index];
@@ -492,15 +489,15 @@ static bool validate_parent(BlueprintCodec *codec, uint32_t index, const Bluepri
         if (node->parent != UI_BLUEPRINT_NONE || node->relation != UI_BLUEPRINT_CHILD)
             return invalid(codec, "UI blueprint must start with its root control");
     } else {
-        while (*depth && ancestors[*depth - 1] != node->parent) --*depth;
+        while (*depth && ancestors[*depth - 1] != node->parent) topology[ancestors[--*depth]].end = index;
         if (!*depth || *depth == UI_DEPTH_LIMIT)
             return invalid(codec, "UI blueprint hierarchy must be in depth-first order and within the UI depth limit");
         const UiBlueprintNode *parent = &nodes[node->parent];
-        BlueprintChildren *owner = &counts[node->parent];
+        UiBlueprintTopology *owner = &topology[node->parent];
         switch (node->relation) {
         case UI_BLUEPRINT_CHILD:
-            if (owner->virtual_items || !ui_controls_accept_child(parent->kind, node->kind, true) ||
-                owner->children >= ui_child_policy_limit(ui_control_specs[parent->kind].children))
+            if (owner->virtual_items || owner->children >= ui_child_policy_limit(ui_control_specs[parent->kind].children) ||
+                (codec->read == BLUEPRINT_AUTHORING && !ui_controls_accept_child(parent->kind, node->kind, true)))
                 return invalid(codec, "UI blueprint parent cannot contain this child");
             ++owner->children;
             break;
@@ -513,19 +510,18 @@ static bool validate_parent(BlueprintCodec *codec, uint32_t index, const Bluepri
             if (owner->item_template || owner->children || !ui_is_collection_kind(parent->kind) ||
                 ui_control_has(node->kind, UI_CONTROL_FLOATING))
                 return invalid(codec, "invalid UI blueprint item template attachment");
-            owner->item_template = true;
+            owner->item_template = index;
             owner->virtual_items = true;
             break;
         }
-        counts[index].template_root = node->relation == UI_BLUEPRINT_ITEM_TEMPLATE ? index : owner->template_root;
+        topology[index].template_root = node->relation == UI_BLUEPRINT_ITEM_TEMPLATE ? index : owner->template_root;
     }
-    counts[index].virtual_items = details->virtual_items;
-    counts[index].end = index + 1;
+    topology[index].virtual_items = virtual_items;
     ancestors[(*depth)++] = index;
     return true;
 }
 
-static bool codec_nodes(BlueprintCodec *codec, BlueprintChildren *counts)
+static bool codec_nodes(BlueprintCodec *codec, UiBlueprintTopology *topology)
 {
     UiBlueprint *def = &codec->definition;
     uint32_t ancestors[UI_DEPTH_LIMIT];
@@ -540,7 +536,7 @@ static bool codec_nodes(BlueprintCodec *codec, BlueprintChildren *counts)
         if (node.property_count > def->property_count - next_property)
             return invalid(codec, "UI blueprint node has an invalid property span");
         UiPropertyId previous = UI_PROPERTY_COUNT;
-        BlueprintChildren details = {0};
+        bool virtual_items = false;
         bool plain_text = false;
         for (uint32_t j = 0; j < node.property_count; ++j, ++next_property) {
             UiBlueprintProperty property = def->properties[next_property];
@@ -550,20 +546,17 @@ static bool codec_nodes(BlueprintCodec *codec, BlueprintChildren *counts)
                 return invalid(codec, "UI blueprint labels accept either text or text_runs");
             plain_text |= property.id == UI_PROP_TEXT;
             previous = property.id;
-            details.virtual_items |= property.id == UI_PROP_ITEMS;
+            virtual_items |= property.id == UI_PROP_ITEMS;
             if (codec->input) def->properties[next_property] = property;
         }
         if (codec->input) def->nodes[i] = node;
-        if (!validate_parent(codec, i, &details, counts, ancestors, &depth)) return false;
+        if (!validate_parent(codec, i, virtual_items, topology, ancestors, &depth)) return false;
     }
-    for (uint32_t i = def->node_count; --i > 0;) {
-        BlueprintChildren *parent = &counts[def->nodes[i].parent];
-        if (counts[i].end > parent->end) parent->end = counts[i].end;
-    }
+    while (depth) topology[ancestors[--depth]].end = def->node_count;
     return next_property == def->property_count || invalid(codec, "UI blueprint contains unassigned properties");
 }
 
-static bool codec_references(BlueprintCodec *codec, const BlueprintChildren *counts)
+static bool codec_references(BlueprintCodec *codec, const UiBlueprintTopology *topology)
 {
     UiBlueprint *def = &codec->definition;
     def->refs = codec_table(codec, def->refs, &def->ref_count, UI_BLUEPRINT_NODE_LIMIT, sizeof *def->refs,
@@ -579,10 +572,10 @@ static bool codec_references(BlueprintCodec *codec, const BlueprintChildren *cou
         }
         if (!text_index(codec, &ref.name) || !index_word(codec, &ref.node)) return false;
         Text name = def->strings[ref.name];
-        if (name.length > BLUEPRINT_REF_BYTES || !source_identifier(name))
+        if (codec->read == BLUEPRINT_AUTHORING && (name.length > BLUEPRINT_REF_BYTES || !source_identifier(name)))
             return invalid(codec, "UI blueprint exposed reference must be a valid Blit identifier of at most 128 bytes");
-        if (ref.scope >= def->node_count || ref.node < ref.scope || ref.node >= counts[ref.scope].end ||
-            counts[ref.node].template_root != counts[ref.scope].template_root)
+        if (ref.scope >= def->node_count || ref.node < ref.scope || ref.node >= topology[ref.scope].end ||
+            topology[ref.node].template_root != topology[ref.scope].template_root)
             return invalid(codec, "UI blueprint exposed reference must identify a concrete node in its scope");
         const UiBlueprintReference *previous = i ? &def->refs[i - 1] : NULL;
         if (previous && (previous->scope > ref.scope || (previous->scope == ref.scope && previous->name >= ref.name)))
@@ -595,6 +588,17 @@ static bool codec_references(BlueprintCodec *codec, const BlueprintChildren *cou
 static bool codec_components(BlueprintCodec *codec)
 {
     UiBlueprint *def = &codec->definition;
+    if (codec->read == BLUEPRINT_RUNTIME) {
+        uint32_t count = 0;
+        if (!section_count(codec, &count, def->node_count, 2)) return false;
+        // The binaries already contain the flattened controls and resources.
+        for (uint32_t i = 0; i < count; ++i) {
+            uint32_t node, path;
+            if (!index_word(codec, &node) || !text_index(codec, &path) || node >= def->node_count)
+                return invalid(codec, "UI blueprint component record is out of bounds");
+        }
+        return true;
+    }
     def->components = codec_table(codec, def->components, &def->component_count, def->node_count,
                                   sizeof *def->components, 2);
     if (codec->error) return false;
@@ -608,7 +612,7 @@ static bool codec_components(BlueprintCodec *codec)
     return true;
 }
 
-static bool codec_definition(BlueprintCodec *codec)
+static bool codec_resources(BlueprintCodec *codec)
 {
     UiBlueprint *def = &codec->definition;
     if (!codec_strings(codec)) return false;
@@ -620,6 +624,13 @@ static bool codec_definition(BlueprintCodec *codec)
         if (!codec_resource(codec, &res)) return false;
         if (codec->input) def->resources[i] = res;
     }
+    return true;
+}
+
+static bool codec_definition(BlueprintCodec *codec)
+{
+    if (!codec_resources(codec)) return false;
+    UiBlueprint *def = &codec->definition;
     def->patches = codec_table(codec, def->patches, &def->patch_count, UI_BLUEPRINT_STRING_LIMIT, sizeof *def->patches, 20);
     if (codec->error) return false;
     for (uint32_t i = 0; i < def->patch_count; ++i) {
@@ -632,10 +643,12 @@ static bool codec_definition(BlueprintCodec *codec)
                                   sizeof *def->properties, 2);
     if (codec->error) return false;
     if (!def->node_count) return invalid(codec, "UI blueprint needs a root control");
-    BlueprintChildren *counts = calloc(def->node_count, sizeof *counts);
-    if (!counts) return invalid(codec, "out of memory validating UI blueprint hierarchy");
-    bool valid = codec_nodes(codec, counts) && codec_references(codec, counts) && codec_components(codec);
-    free(counts);
+    UiBlueprintTopology *topology = codec->read == BLUEPRINT_RUNTIME ?
+        decode_storage(codec, def->node_count * sizeof *topology) : calloc(def->node_count, sizeof *topology);
+    if (!topology) return invalid(codec, "out of memory reading UI blueprint hierarchy");
+    bool valid = codec_nodes(codec, topology) && codec_references(codec, topology) && codec_components(codec);
+    if (codec->read == BLUEPRINT_RUNTIME) def->topology = topology;
+    else free(topology);
     return valid;
 }
 
@@ -657,7 +670,7 @@ const char *ui_blueprint_encode(const UiBlueprint *definition, FileBytes *file)
     return NULL;
 }
 
-const char *ui_blueprint_decode(const FileBytes *file, UiBlueprint *definition)
+static const char *decode(const FileBytes *file, UiBlueprint *definition, BlueprintRead read)
 {
     if (!file->data || file->count < BLUEPRINT_HEADER || file->count > UI_BLUEPRINT_SIZE_LIMIT ||
         memcmp(file->data, blueprint_magic, sizeof blueprint_magic) != 0) return "invalid UI blueprint header";
@@ -669,13 +682,29 @@ const char *ui_blueprint_decode(const FileBytes *file, UiBlueprint *definition)
     if (binary_load_word(bytes + 12, 4, true) != body_size) return "inconsistent UI blueprint size";
     if (binary_load_word(bytes + 16, 4, true) != crc32(0, bytes + BLUEPRINT_HEADER, (uInt)body_size))
         return "UI blueprint checksum mismatch";
-    BlueprintCodec codec = {.input = bytes, .version = version, .position = BLUEPRINT_HEADER, .end = file->count};
-    if (!codec_definition(&codec) || codec.position != codec.end) {
+    BlueprintCodec codec = {.input = bytes, .read = read, .version = version, .position = BLUEPRINT_HEADER, .end = file->count};
+    bool valid = read == BLUEPRINT_RESOURCES ? codec_resources(&codec) : codec_definition(&codec) && codec.position == codec.end;
+    if (!valid) {
         ui_blueprint_destroy(&codec.definition);
         return codec.error ? codec.error : "trailing bytes in UI blueprint";
     }
     *definition = codec.definition;
     return NULL;
+}
+
+const char *ui_blueprint_decode(const FileBytes *file, UiBlueprint *definition)
+{
+    return decode(file, definition, BLUEPRINT_AUTHORING);
+}
+
+const char *ui_blueprint_decode_runtime(const FileBytes *file, UiBlueprint *definition)
+{
+    return decode(file, definition, BLUEPRINT_RUNTIME);
+}
+
+const char *ui_blueprint_decode_resources(const FileBytes *file, UiBlueprint *definition)
+{
+    return decode(file, definition, BLUEPRINT_RESOURCES);
 }
 
 void ui_blueprint_destroy(UiBlueprint *definition)

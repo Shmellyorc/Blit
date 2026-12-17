@@ -244,5 +244,5 @@ export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection 
 end
 
 export fn exit()
-    free(guides)
+    if guides != nil then free(guides) end
 end

@@ -95,7 +95,7 @@ free(info)
 
 ### Check a blueprint asset
 
-Run `blit ui check assets/ui/hud.ui` from the project root to validate a binary UI blueprint and its nested blueprint dependencies. Windows accepts `assets\ui\hud.ui` as well. The command reports the dependency chain when a file is missing or part of a cycle. Publishing also validates selected blueprint assets.
+Run `blitui check assets/ui/hud.ui` from the project root to validate a saved blueprint without opening the editor. Windows accepts `assets\ui\hud.ui` as well. BlitUI reports the dependency chain when a file is missing or part of a cycle. In the designer, a failed check blocks the save and keeps the unsaved draft available. Publishing includes required media from the saved blueprint's resource table.
 
 ### Instantiate a blueprint
 
@@ -115,7 +115,7 @@ end
 
 ### Navigate exposed references
 
-When a local blueprint is known to the compiler, completion lists the
+When the language server resolves a local blueprint, completion lists the
 references in the current instance scope. For a linked component, follow
 its exposed root before using the component's own `refs` view. In the
 supplied VS Code and Neovim integrations, Go to Definition opens the

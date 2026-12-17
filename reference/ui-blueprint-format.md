@@ -2,7 +2,9 @@
 
 A `.ui` file describes one retained control tree. It can represent a menu, a HUD or a reusable component. It stores values, resource paths and direct reference indices. Code and event handlers belong in Blit source. Saves use format version 2. The loader also reads version 1 files.
 
-Run `blit ui check assets/ui/hud.ui` from the project root to validate the file and its nested blueprint dependencies. Use `--root PROJECT` to select a different project directory. The command takes a path relative to that directory. The Windows CLI also accepts backslashes in this argument. It reports a missing dependency with the path from the starting blueprint. For a cycle it reports the path through the cycle, including the repeated file. `blit build` applies the same checks to selected blueprint assets before packaging.
+Run `blitui check assets/ui/hud.ui` from the project root to validate a saved blueprint and its nested dependencies without opening the editor. Use `--root PROJECT` to select another project directory. The blueprint path is relative to that directory. Windows also accepts backslashes. A failed check exits with a diagnostic that identifies the affected file or dependency chain.
+
+BlitUI validates the draft before replacing a blueprint and keeps the draft open when validation fails. The compiler treats `ui.load` as an ordinary native call. At runtime Blit reads the flattened tree and resolves its media and reference indices. Publishing reads the resource table to package required assets.
 
 ## Editable trees
 
@@ -67,7 +69,7 @@ index and color flag for each run. Flag zero inherits the current text
 color. Flag one is followed by the four-byte color. The runtime joins
 the text and calculates its color transitions during preparation.
 
-The codec checks the file length, checksum, supported version, decoded storage, value types, property ranges, child policies and table references. It enforces the runtime tree depth limit, a 65,536-node limit and a 32 MiB file limit. Asset paths use forward slashes and project-relative components.
+During authoring the codec checks property values, child policies, scoped names and component records. The runtime reader checks the binary envelope, storage limits, record types and indices, and uses the depth-first node order to obtain subtree bounds in the same pass. It enforces the runtime tree depth limit, a 65,536-node limit and a 32 MiB file limit. Asset paths use forward slashes and project-relative components.
 
 ## Designer workspace
 

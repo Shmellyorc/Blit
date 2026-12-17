@@ -70,6 +70,12 @@ typedef struct {
 } UiBlueprintComponent;
 
 typedef struct {
+    uint32_t end, item_template, template_root;
+    uint16_t children;
+    bool tooltip, virtual_items;
+} UiBlueprintTopology;
+
+typedef struct {
     Arena storage;
     Text *strings;
     UiBlueprintResource *resources;
@@ -78,11 +84,14 @@ typedef struct {
     UiBlueprintProperty *properties;
     UiBlueprintReference *refs;
     UiBlueprintComponent *components;
+    UiBlueprintTopology *topology;
     uint32_t string_count, resource_count, patch_count, node_count, property_count, ref_count, component_count;
 } UiBlueprint;
 
 const char *ui_blueprint_encode(const UiBlueprint *definition, FileBytes *file);
 const char *ui_blueprint_decode(const FileBytes *file, UiBlueprint *definition);
+const char *ui_blueprint_decode_runtime(const FileBytes *file, UiBlueprint *definition);
+const char *ui_blueprint_decode_resources(const FileBytes *file, UiBlueprint *definition);
 void ui_blueprint_destroy(UiBlueprint *definition);
 uint32_t ui_blueprint_scope_begin(const UiBlueprint *definition, uint32_t scope);
 const UiBlueprintReference *ui_blueprint_reference(const UiBlueprint *definition, uint32_t scope, Text name);

@@ -1,11 +1,9 @@
 #include "vm.h"
 #include "crash_report.h"
-#include "paths.h"
 #include "test_runner.h"
 #include "native_dialog.h"
 #include "project_init.h"
 #include "publish_build.h"
-#include "ui_blueprint_project.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -18,7 +16,6 @@ static void usage(FILE *stream)
           "       blit init [DIRECTORY]\n"
           "       blit build [ENTRY.bl] [--target TARGET | --profile NAME]\n"
           "       blit build --xpack\n"
-          "       blit ui check FILE.ui [--root PROJECT]\n"
           "       blit --help\n"
           "\n"
           "  --root PROJECT   Set the project root for imports.\n"
@@ -34,43 +31,6 @@ static void usage(FILE *stream)
           "  --color=auto|never|always  Set the color policy for text diagnostics.\n", stream);
 }
 
-static int check_blueprint(int argc, char **argv)
-{
-    if ((argc != 2 && argc != 4) || strcmp(argv[0], "check") != 0 ||
-        (argc == 4 && strcmp(argv[2], "--root") != 0) || !ui_blueprint_path(text_from_cstr(argv[1]))) {
-        fputs("Usage: blit ui check FILE.ui [--root PROJECT]\n", stderr);
-        return 2;
-    }
-#ifdef _WIN32
-    // Accept native separators before validating the portable asset name.
-    for (char *c = argv[1]; *c; ++c) {
-        if (*c == '\\') {
-            *c = '/';
-        }
-    }
-#endif
-    char *root = path_real(argc == 4 ? argv[3] : ".", true);
-    if (!root) {
-        fputs("Cannot resolve UI blueprint project root.\n", stderr);
-        return EXIT_FAILURE;
-    }
-    FileNames files = {.data = argv + 1, .count = 1};
-    StringBuilder detail = {0};
-    const char *error = ui_blueprint_check_project(root, &files, &detail);
-    if (error) {
-        Text chain = detail.string ? string_text(detail.string) : (Text){0};
-        fputs(error, stderr);
-        if (chain.length) {
-            fputs(": ", stderr);
-            fwrite(chain.data, 1, chain.length, stderr);
-        }
-        fputc('\n', stderr);
-    }
-    string_builder_destroy(&detail);
-    free(root);
-    return error ? EXIT_FAILURE : EXIT_SUCCESS;
-}
-
 int blit_cli(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], BLIT_DIALOG_ARGUMENT) == 0) {
@@ -84,9 +44,6 @@ int blit_cli(int argc, char **argv)
     }
     if (argc > 1 && strcmp(argv[1], "build") == 0) {
         return publish_build(argc - 2, argv + 2);
-    }
-    if (argc > 2 && strcmp(argv[1], "ui") == 0 && strcmp(argv[2], "check") == 0) {
-        return check_blueprint(argc - 2, argv + 2);
     }
     bool check = false;
     VmOptions vm = {.jit = true};

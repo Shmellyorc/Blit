@@ -1835,7 +1835,8 @@ theme selector and its skin parts.
 | `ui.instantiate(definition : ui_blueprint) -> ui_node` | Build an independent retained tree from a prepared definition. Free the returned root or transfer it to a UI owner. |
 | `ui.load(path : string) -> ui_node` | Prepare and instantiate a binary blueprint in one call. |
 | `ui.read_blueprint(path : string, root : string = project) -> dict` | Read the editable tree of a local blueprint. Free the owned result after editing. |
-| `ui.save_blueprint(path : string, tree : dict, root : string = project, expected_revision : string) -> string` | Compile a data-only tree, check dependencies, write the local file and return its content revision. |
+| `ui.save_blueprint(path : string, tree : dict, root : string = project, expected_revision : string, validate : bool = false) -> string` | Compile a data-only tree, check dependencies, atomically write the local file and return its content revision. With `validate = true`, also resolve its media and construct a temporary runtime instance before writing. BlitUI enables this when saving. |
+| `ui.check_blueprint(path : string, root : string = working directory) -> void` | Check a saved local blueprint, including its dependency graph and runtime construction. An error identifies the file or dependency chain. Used by `blitui check`. |
 | `ui.asset_revision(path : string, root : string = project) -> string` | Return the content revision of a local blueprint or theme, or an empty string when the file is absent. |
 | `ui.preview_blueprint(path : string, tree : dict, root : string = project) -> ui_node` | Compile a draft and instantiate it through the runtime. Use its intended save path for dependency validation. |
 
@@ -1850,16 +1851,9 @@ raises an error after the referenced node is destroyed. Freeing the root
 invalidates its `refs` view. A node moved to a different owner remains live
 until its new owner releases it.
 
-For a statically known local asset, the compiler checks literal reference
-names against the saved blueprint. This includes direct loads, instances
-created from a known prepared definition, and aliases whose bindings are
-never reassigned. Use member syntax or a literal string index. The language
-server completes exposed names and knows the control kind for signal
-completion. If the compiler cannot resolve the blueprint or identifies a
-runtime replacement of the asset, reference lookup happens at runtime.
-Saving with `ui.save_blueprint(..., root = workspace_directory)` uses that
-directory to track the affected asset, so the same filename elsewhere can
-still be checked against its saved references.
+The language server reads known local assets to complete exposed names,
+show the control kind and navigate to a reference's scope. The game
+resolves reference names against the instance it loads at runtime.
 
 Each linked component and embedded row template has its own reference scope.
 Expose a linked component's root in the surrounding blueprint to reach names
