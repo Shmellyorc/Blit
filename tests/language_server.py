@@ -1020,7 +1020,9 @@ with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Cl
     (root / "Source.bl").write_text('print("scene")\n', encoding="utf-8")
 
     uri = (root / "main.bl").as_uri()
-    capabilities = client.query("initialize", {"rootUri": root.as_uri()})["capabilities"]
+    suggest_command = "test.triggerSuggestions"
+    capabilities = client.query("initialize", {"rootUri": root.as_uri(), "initializationOptions": {
+        "assetPathCompletionCommand": suggest_command}})["capabilities"]
     assert {'"', "/", ",", "="} <= set(capabilities["completionProvider"]["triggerCharacters"])
     client.send("initialized")
     imports = ("import font as face\nimport image as img\nimport fs\nimport ui\nimport scene\n"
@@ -1076,12 +1078,27 @@ with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Cl
     _, [diagnostic] = edit('face.create("sheet.png", "0", space_width = 8)')
     assert "unknown argument 'space_width'" in diagnostic["message"], diagnostic
 
-    choices = complete_line('img.load("Asset', '"Asset')
-    assert [item["textEdit"]["newText"] for item in choices] == ["Asset Files/"], choices
+    [folder] = complete_line('img.load("Asset', '"Asset')
+    assert folder["kind"] == 19 and folder["textEdit"]["newText"] == "Asset Files/", folder
+    assert folder["command"]["command"] == suggest_command, folder
+    for separator in ("/", r"\\"):
+        line = f'img.load("Asset{separator}Sprites 🐟{separator}Icon ζ.PNG")'
+        [folder] = complete_line(line, '"Asset')
+        edit_range = folder["textEdit"]["range"]
+        assert edit_range == {"start": position(imports + line, 7, "Asset"),
+                              "end": position(imports + line, 7, f"Asset{separator}", True)}, folder
+        assert folder["textEdit"]["newText"] == f"Asset Files{separator}", folder
+        assert folder["command"]["command"] == suggest_command, folder
+        # The next completion starts inside the accepted folder, ahead of the unchanged suffix.
+        start, end = (edit_range[key]["character"] for key in ("start", "end"))
+        edited = line[:start] + folder["textEdit"]["newText"] + line[end:]
+        [child] = complete_line(edited, f"Asset Files{separator}")
+        assert child["label"] == "Sprites 🐟" and child["command"]["command"] == suggest_command, child
     for path in ("Asset Files/Sprites 🐟/", r"Asset Files\\Sprites 🐟\\"):
         choices = {item["label"]: item for item in complete_line(f'img.load(path = "{path}', path)}
         assert set(choices) == {"Icon ζ.PNG", "atlas {day}.webp"}, choices
         assert choices["atlas {day}.webp"]["textEdit"]["newText"] == r"atlas \{day\}.webp", choices
+        assert all("command" not in item for item in choices.values()), choices
     assert complete_line('img.load("Asset Files/Sprites 🐟/icon', "/icon") == []
     choices = complete_line('img.save(nil, path = "Asset Files/Sprites 🐟/I', "/I")
     assert [item["label"] for item in choices] == ["Icon ζ.PNG"], choices
@@ -1120,6 +1137,15 @@ with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Cl
                   'ui.read_blueprint("{type(0)}.ui")', 'fs.exists("generated.bin")'):
         _, diagnostics = edit(value)
         assert not diagnostics, (value, diagnostics)
+
+    with Client() as plain_client:
+        plain_client.query("initialize", {"rootUri": root.as_uri()})
+        plain_client.send("initialized")
+        source = imports + 'img.load("Asset")\n'
+        plain_client.send("textDocument/didOpen", {"textDocument": {
+            "uri": uri, "languageId": "blit", "version": 1, "text": source}})
+        [folder] = plain_client.query("textDocument/completion", choose(uri, source, 7, '"Asset', True))
+        assert folder["textEdit"]["newText"] == "Asset Files/" and "command" not in folder, folder
 
 
 with tempfile.TemporaryDirectory(prefix="blit blueprint navigation ζ ") as temporary, Client() as client:

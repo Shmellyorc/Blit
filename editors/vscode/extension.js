@@ -76,7 +76,10 @@ async function activate(context) {
             documentSelector: [{ scheme: "file", language: "blit" }],
             workspaceFolder: folder,
             outputChannel: output,
-            initializationOptions: { blueprintDocuments: true },
+            initializationOptions: {
+                blueprintDocuments: true,
+                assetPathCompletionCommand: "editor.action.triggerSuggest",
+            },
             synchronize: { fileEvents: blueprintFiles },
         },
     );

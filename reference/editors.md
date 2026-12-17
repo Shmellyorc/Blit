@@ -51,6 +51,12 @@ strings. This also works with module aliases, named arguments, and image or
 sound path lists passed to `resource.preload`. A typed filename or computed
 string can still be passed directly.
 
+In VS Code and VSCodium, accept a directory with Tab, Enter, or the mouse to
+keep the cursor inside the path string and immediately see the directory's
+contents. Accepting a filename ends the completion. Other LSP clients can
+enable the same behavior by setting `initializationOptions.assetPathCompletionCommand`
+to the name of their suggestion command.
+
 Most asset APIs resolve paths from the project root. UI authoring functions
 with a `root` argument use that directory when it is a literal string.
 Scene paths beginning with `/` are project-rooted. Calls that use the process

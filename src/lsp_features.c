@@ -218,6 +218,7 @@ typedef struct {
     const Source *source;
     Span prefix;
     Text decoded_prefix;
+    Text asset_path_command;
     size_t edit_start;
     size_t edit_end;
     CompletionNames names;
@@ -243,7 +244,7 @@ static bool completion_prefix(const Completion *list, Text name)
 }
 
 static void complete_item(Completion *list, Text name, Text label, Text insertion, int kind, const char *detail,
-                          const NativeConstant *constant)
+                          const NativeConstant *constant, Text command)
 {
     if (!name.length || (!completion_prefix(list, name) && !completion_prefix(list, label))) {
         return;
@@ -277,6 +278,11 @@ static void complete_item(Completion *list, Text name, Text label, Text insertio
         string_builder_destroy(&docs.builder);
         wire_raw(list->out, "}");
     }
+    if (command.length) {
+        wire_raw(list->out, ",\"command\":{\"title\":\"Suggest directory contents\",\"command\":");
+        wire_string(list->out, command);
+        wire_raw(list->out, "}");
+    }
     wire_raw(list->out, ",\"textEdit\":{\"range\":");
     Span edit = list->prefix;
     if (list->edit_start) {
@@ -294,7 +300,7 @@ static void complete_item(Completion *list, Text name, Text label, Text insertio
 
 static void complete(Completion *list, Text name, int kind, const char *detail)
 {
-    complete_item(list, name, name, name, kind, detail, NULL);
+    complete_item(list, name, name, name, kind, detail, NULL, (Text){0});
 }
 
 static int completion_kind(SemanticKind kind)
@@ -460,7 +466,7 @@ static void complete_members(Completion *list, const Program *program, const Mod
                 for (size_t field = 0; field < constants->count; ++field) {
                     const NativeConstant *member = constants->members + field;
                     complete_item(list, member->name, member->name, member->name, 21,
-                                  types_name(&program->types, value_type(member->value)), member);
+                                  types_name(&program->types, value_type(member->value)), member, (Text){0});
                 }
                 return;
             }
@@ -555,7 +561,7 @@ static size_t source_path_separator(const Source *source, size_t at, size_t end)
     return source->data[at] == '\\' && at + 1 < end && source->data[at + 1] == '\\' ? 2 : 0;
 }
 
-static void complete_asset_entry(Completion *list, Text name, bool directory, bool has_separator)
+static void complete_asset_entry(Completion *list, Text name, Text separator)
 {
     WireOutput insertion = {0};
     for (size_t i = 0; i < name.length; ++i) {
@@ -569,10 +575,13 @@ static void complete_asset_entry(Completion *list, Text name, bool directory, bo
             wire_append(&insertion, (Text){&byte, 1});
         }
     }
-    if (directory && !has_separator) wire_raw(&insertion, "/");
+    if (separator.length) wire_append(&insertion, separator);
     if (insertion.failed) list->out->failed = true;
-    else complete_item(list, name, name, string_text(insertion.builder.string),
-                       directory ? 19 : 17, directory ? "folder" : "file", NULL);
+    else {
+        bool directory = separator.length != 0;
+        complete_item(list, name, name, string_text(insertion.builder.string), directory ? 19 : 17,
+                      directory ? "folder" : "file", NULL, directory ? list->asset_path_command : (Text){0});
+    }
     string_builder_destroy(&insertion.builder);
 }
 
@@ -611,8 +620,9 @@ static void complete_asset_path(Completion *list, const Program *program, const 
             if (source->data[end] == '\\' && end + 1 < source->length) ++end;
             ++end;
         }
-        list->edit_end = end;
-        bool has_separator = end < source->length && source_path_separator(source, end, source->length);
+        size_t separator_width = end < source->length ? source_path_separator(source, end, source->length) : 0;
+        list->edit_end = end + separator_width;
+        Text separator = separator_width ? slice(source, (Span){end, end + separator_width}) : text_from_cstr("/");
         FileNames entries = {0};
         if (!file_list(actual, &entries)) {
             for (size_t i = 0; i < entries.count; ++i) {
@@ -624,9 +634,9 @@ static void complete_asset_path(Completion *list, const Program *program, const 
                 FileInfo info;
                 if (entry_path && !(metadata->base == ASSET_PATH_RELATIVE
                     ? file_info_nofollow(entry_path, &info) : file_info(entry_path, &info))) {
-                    if (info.kind == FILE_DIRECTORY) complete_asset_entry(list, name, true, has_separator);
-                    else if (!has_separator && info.kind == FILE_REGULAR && (metadata->flags & ASSET_PATH_FILE) &&
-                             asset_path_extension(metadata, entry)) complete_asset_entry(list, name, false, false);
+                    if (info.kind == FILE_DIRECTORY) complete_asset_entry(list, name, separator);
+                    else if (!separator_width && info.kind == FILE_REGULAR && (metadata->flags & ASSET_PATH_FILE) &&
+                             asset_path_extension(metadata, entry)) complete_asset_entry(list, name, (Text){0});
                 }
                 free(entry_path);
             }
@@ -743,7 +753,8 @@ static void completion(LanguageServer *server, const Program *program, const Sou
                        size_t offset, WireOutput *out)
 {
     wire_raw(out, "[");
-    Completion list = {.out = out, .source = source, .prefix = word_at(source, offset)};
+    Completion list = {.out = out, .source = source, .prefix = word_at(source, offset),
+                       .asset_path_command = wire_text(server->asset_path_completion_command)};
     const Module *module = find_module(program, source->path);
     if (!complete_import(&list, server, offset) && !complete_blueprint_index(&list, program, offset) &&
         !complete_call_argument(&list, program, module, offset)) {
@@ -961,7 +972,7 @@ static void complete_argument_constants(Completion *list, const NativeConstantGr
         if (label.failed) list->out->failed = true;
         else {
             Text qualified = string_text(label.builder.string);
-            complete_item(list, member->name, qualified, qualified, 21, member->description, member);
+            complete_item(list, member->name, qualified, qualified, 21, member->description, member, (Text){0});
         }
         string_builder_destroy(&label.builder);
     }

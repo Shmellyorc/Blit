@@ -344,6 +344,11 @@ static bool initialize(LanguageServer *server, Heap *heap, Value params, Value i
     Value options = wire_get(heap, params, "initializationOptions");
     Value blueprints = wire_get(heap, options, "blueprintDocuments");
     server->blueprint_documents = blueprints.kind == VALUE_BOOL && blueprints.as.boolean;
+    Value path_command = wire_get(heap, options, "assetPathCompletionCommand");
+    if (wire_text(path_command).length) {
+        value_retain(path_command);
+        server->asset_path_completion_command = path_command;
+    }
     server->initialized = true;
     WireOutput out = {0};
     response(&out, id);
@@ -504,6 +509,7 @@ int blit_cli(int argc, char **argv)
     }
     free(server.data);
     free(server.root);
+    value_release(server.asset_path_completion_command);
     free(buffer);
     return exit && server.shutdown ? EXIT_SUCCESS : EXIT_FAILURE;
 }

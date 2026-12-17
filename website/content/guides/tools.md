@@ -234,6 +234,13 @@ blitprof --warmup 30 --samples 120 --output frames.json main.bl
 
 ## Editor integration / VS Code and VSCodium
 
+### Navigate asset folders
+
+Type an opening quote or a directory separator in a standard-library path
+argument to see matching local assets. Accept a folder with Tab, Enter, or
+the mouse to keep the slash and immediately see its contents. Accept a
+filename to finish the suggestion.
+
 ### Select SDK tools
 
 Put these names in user settings if the SDK is on PATH. Replace any name with its absolute path to select a particular installation.
