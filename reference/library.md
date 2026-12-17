@@ -1630,14 +1630,15 @@ intrinsic size and the layout of overlay children.
 | `ui.label(text, size, name = "", font) -> ui_node` | Creates a shaped label from a string or the same color runs accepted by `draw.text`. Omit font and size to use the applicable theme or inherit from an ancestor. The default font is 16 pixels. |
 | `ui.add(parent, child)`, `ui.reparent(parent, child)`, `ui.detach(parent, child)` | Attach an owned child, move a child within or between UI trees, or return ownership of an immediate child. Detach a child from an ordinary array or dictionary before attaching it to a UI node. |
 | `ui.find(node, name)`, `ui.parent(node)`, `ui.child(node, index)` | Return borrowed nodes or nil. Find searches the subtree in insertion order, including the starting node. Child indices are zero-based. |
+| `ui.get_tooltip(node) -> any` | Return the node's borrowed tooltip, or nil. |
 | `ui.child_count(node)`, `ui.name(node)`, `ui.text(node)` | Read child count, name or text. |
 | `ui.set_text(node, text)`, `ui.set_font(node, font)` | Replace a text control's contents or retain a font for this subtree. Labels accept color runs. Other text controls accept strings. Pass nil to inherit a font again. |
 | `ui.style(node, size, minimum, offset, padding, margin, horizontal : ui.align, vertical : ui.align, spacing, visible, enabled, clip, columns, anchor, layer, font_size, maximum, stretch_weight)` | Changes supplied values only. Use `ui.align.START`, `CENTER`, `END` or `STRETCH` on either axis. Use `-1` on either size axis for automatic sizing, and font size zero to inherit. An explicit size takes precedence over stretch. |
 | `ui.layout(root, position = vec2(0, 0), size = vec2(-1, -1)) -> rect` | Measures and arranges the tree. Supply available size per axis or let the root use its natural or explicit size. Can run without a display. |
 | `ui.bounds(node)`, `ui.position(node)`, `ui.scroll_offset(node)`, `ui.set_scroll(node, offset)` | Read the last laid-out bounds in root coordinates or the position relative to the parent. Scroll offsets are in pixels and are clamped to the content during layout. |
 | `ui.scroll_limit(node) -> vec2` | Read the largest horizontal and vertical pixel offsets allowed by the last layout. Virtualized collections scroll vertically. A control with no scrollable content returns `vec2(0, 0)`. |
-| `ui.layout_info(node, preview_overlay = nil) -> dict` | Read owned layout details after layout. The record contains `bounds`, `content`, `margin_bounds`, `visible_bounds`, `size`, `minimum`, `maximum`, `alignment`, `visible`, `enabled`, and an applicable `anchor` point. Pass a sampled retained overlay in the same tree to inspect the visible bounds from its preview draw. |
-| `ui.pick(root, position)` | Pick a borrowed node visually in root coordinates after layout, including passive and disabled controls. Uses draw order, visibility, clipping, and the active overlay stack. Active retained overlays can be picked outside the host bounds within the UI viewport. Returns nil if no node is available at the point. |
+| `ui.layout_info(node, preview_overlay = nil) -> dict` | Read owned layout details after layout. The record contains `bounds`, `content`, `margin_bounds`, `visible_bounds`, `size`, `minimum`, `maximum`, `alignment`, `visible`, `enabled`, `previewable`, and an applicable `anchor` point. Pass a sampled retained overlay in the same tree to inspect the visible bounds from its preview draw. |
+| `ui.pick(root, position, preview_overlay = nil, viewport) -> any` | Pick a borrowed node visually in root coordinates after layout, including passive and disabled controls. Uses draw order, visibility, clipping, and the active overlay stack. Pass a retained `preview_overlay` after a preview draw to pick from its sampled layers. Supply the original `viewport` rectangle when picking a preview drawn to another target. Returns nil if no node is available at the point. |
 | `ui.split_position(node)`, `ui.set_split_position(node, position)` | Read or set the requested divider fraction. Dragging and the focused divider's axis arrow keys update this value. The arranged divider respects pane minima when space permits. |
 | `ui.set_canvas(node, canvas, stretch = false)` | Rebinds a CanvasView. Pass nil to clear the source. A canvas uses its own filter setting. |
 
@@ -1652,6 +1653,8 @@ The rectangles from `ui.layout_info` use root coordinates. The
 overlay and its contents use the overlay's own clipping. The `visible` and
 `enabled` fields give the node's local style flags. An inactive page can have
 `visible = true` with empty `visible_bounds`.
+`previewable` identifies a retained overlay whose visible, enabled path
+allows a preview, including paths through closed ancestor windows.
 `alignment` gives the fractional placement point on each axis.
 
 `maximum` and `stretch_weight` are per-axis vectors. A maximum of `-1`
@@ -1952,7 +1955,9 @@ Use the optional `preview_overlay` with a separate retained sample tree.
 Pass a closed popup, an enabled popup button, or a tooltip attached to a
 sample control. The draw uses the normal overlay placement and skinning.
 The live input stack and focus stay in place. Open and close signals belong
-to live overlays. A sampled popup closes again before the draw returns.
+to live overlays. The preview opens any retained ancestor popups for the
+draw and closes the sample stack before returning. An attached tooltip uses
+the visible part of its owner for placement.
 
 Horizontal ranges increase from left to right. Vertical sliders and progress
 bars increase from bottom to top. Vertical scrollbars increase from top to

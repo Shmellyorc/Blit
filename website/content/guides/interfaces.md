@@ -216,6 +216,8 @@ copied as one subtree. Paste and duplicate each create one undo step.
 Select a control under an inactive tab or collapsed fold in the Hierarchy to
 reveal it in the design viewport. The authored page and fold states apply
 when you run the interactive preview.
+Select an attached tooltip or a nested window to preview its design. Click
+the sampled content on the canvas to select that control in the Hierarchy.
 
 Run preview or press F6 to interact with the actual retained controls at the
 selected preview resolution. Press Escape to return to the editor when the

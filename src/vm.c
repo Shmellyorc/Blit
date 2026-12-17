@@ -10156,6 +10156,23 @@ static bool draw_ui_tree(Vm *vm, const Frame *frame, UiNode *node, const Slot *a
     return ended && ui_failure(vm, frame, NATIVE_UI_DRAW, restore);
 }
 
+static const char *open_sample_layers(UiInteraction *preview, UiNode *node, Heap *heap, UiNotices *notices)
+{
+    UiNode *layers[UI_DEPTH_LIMIT];
+    size_t count = 0;
+    for (UiNode *ancestor = node; ancestor; ancestor = (UiNode *)ui_parent(ancestor)) {
+        UiKind kind = ui_kind(ancestor);
+        if (!ui_overlay_kind(kind)) continue;
+        if (kind == UI_TOOLTIP || ui_overlay_open(ancestor))
+            return "preview overlay must have closed retained ancestors";
+        if (count == UI_DEPTH_LIMIT) return "preview overlay exceeds the UI depth limit";
+        layers[count++] = ancestor;
+    }
+    const char *failure = NULL;
+    while (count && !failure) failure = ui_open_overlay(preview, layers[--count], resolve_ui_node, heap, notices);
+    return failure;
+}
+
 static bool native_ui_draw_preview(Vm *vm, const Frame *frame, UiNode *root, const Slot *args)
 {
     UiNode *layer;
@@ -10164,36 +10181,39 @@ static bool native_ui_draw_preview(Vm *vm, const Frame *frame, UiNode *root, con
     if (ui_root(layer) != root || object_handle_equal(vm->ui.root, handle)) {
         return ui_failure(vm, frame, NATIVE_UI_DRAW, "preview overlay requires a separate UI tree containing the overlay");
     }
-    if (ui_overlay_open(layer)) {
-        return ui_failure(vm, frame, NATIVE_UI_DRAW, "preview overlay must be closed");
-    }
-
     UiInteraction preview = {.root = handle};
     UiNotices notices = {0};
-    const char *failure = NULL;
     UiKind kind = ui_kind(layer);
     bool retained = ui_overlay_kind(kind) && kind != UI_TOOLTIP;
-    if (retained) {
-        failure = ui_open_overlay(&preview, layer, resolve_ui_node, &vm->heap, &notices);
-    } else if (ui_has_popup(layer) && ui_focusable(layer)) {
+    bool tooltip = kind == UI_TOOLTIP && ui_overlay_previewable(layer);
+    bool popup_button = ui_has_popup(layer) && ui_focusable(layer);
+    if (!retained && !tooltip && !popup_button)
+        return ui_failure(vm, frame, NATIVE_UI_DRAW, "preview overlay requires a popup, an enabled popup control, or an attached tooltip");
+    UiNode *first = retained ? layer : (UiNode *)ui_parent(layer);
+    const char *failure = open_sample_layers(&preview, first, &vm->heap, &notices);
+    if (!failure && popup_button) {
         failure = ui_change_focus(&preview, layer, resolve_ui_node, &vm->heap, &notices);
         if (!failure) failure = ui_trigger(&preview, layer, resolve_ui_node, &vm->heap, &notices);
-    } else if (kind == UI_TOOLTIP && ui_parent(layer) && ui_tooltip(ui_parent(layer)) == layer) {
+    } else if (!failure && tooltip) {
         failure = layout_ui(vm, root, args, true, &preview);
         if (!failure) {
-            Rect owner = ui_bounds(ui_parent(layer));
-            preview.pointer = (Vec2){owner.x + owner.width * 0.5, owner.y + owner.height * 0.5};
-            preview.pointer_present = true;
-            preview.tooltip = (UiTooltipHover){.node = ui_handle(layer), .shown = true};
+            Vec2 size;
+            Rect viewport = graphics_ui_target_size(vm->graphics, &size) ? (Rect){0, 0, size.x, size.y} : ui_bounds(root);
+            viewport = graphics_ui_visible_area(vm->graphics, viewport);
+            Rect anchor = ui_tooltip_anchor(ui_parent(layer), &viewport);
+            if (anchor.width > 0 && anchor.height > 0) {
+                preview.pointer = (Vec2){anchor.x + anchor.width * 0.5, anchor.y + anchor.height * 0.5};
+                preview.pointer_present = true;
+                preview.tooltip = (UiTooltipHover){.node = ui_handle(layer), .shown = true};
+            }
         }
-    } else {
-        failure = "preview overlay requires a popup, an enabled popup control, or an attached tooltip";
     }
     bool ok = failure ? ui_failure(vm, frame, NATIVE_UI_DRAW, failure) :
                         draw_ui_tree(vm, frame, root, args, &preview);
     // The preview never dispatches input or notices to the application's tree.
-    if (retained && ui_overlay_open(layer)) {
-        const char *closed = ui_close_overlay(&preview, layer, resolve_ui_node, &vm->heap, &notices);
+    if (preview.overlay_count && !preview.overlays[0].transient) {
+        UiNode *outer = resolve_ui_node(&vm->heap, preview.overlays[0].node);
+        const char *closed = ui_close_overlay(&preview, outer, resolve_ui_node, &vm->heap, &notices);
         if (ok && closed) ok = ui_failure(vm, frame, NATIVE_UI_DRAW, closed);
     }
     ui_discard_notices(&notices);
@@ -10714,6 +10734,7 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
     }
     case NATIVE_UI_DETACH:
         return check_heap(vm, frame, span, heap_ui_detach(&vm->heap, parent, args[1].value, frame->id, result));
+    case NATIVE_UI_GET_TOOLTIP: *result = heap_ui_ref(ui_tooltip(node)); return true;
     case NATIVE_UI_FIND: *result = heap_ui_ref(ui_find(node, value_string_text(args[1].value))); return true;
     case NATIVE_UI_PARENT: *result = heap_ui_ref(ui_parent(node)); return true;
     case NATIVE_UI_CHILD: {
@@ -13220,7 +13241,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return true;
     }
     case NATIVE_UI_FILE_DIALOG_LOCATION: case NATIVE_UI_SET_FILE_DIALOG_LOCATION: case NATIVE_UI_SET_TOOLTIP:
-    case NATIVE_UI_SCROLL_LIMIT:
+    case NATIVE_UI_SCROLL_LIMIT: case NATIVE_UI_GET_TOOLTIP:
         return native_ui(vm, frame, id, args, result);
     case NATIVE_UI_DRAG_SOURCE: case NATIVE_UI_DROP_TARGET: case NATIVE_UI_START_DRAG:
     case NATIVE_UI_DROP_AT: case NATIVE_UI_CANCEL_DRAG: case NATIVE_UI_DRAGGING:
@@ -13287,24 +13308,34 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         UiLayoutDetails info = ui_layout_details(node, preview_overlay);
         UiStyle style = ui_style(node);
         const char *fields[] = {"bounds", "content", "margin_bounds", "visible_bounds", "size", "minimum", "maximum",
-                                "alignment", "anchor", "offset", "independent_position", "visible", "enabled"};
+                                "alignment", "anchor", "offset", "independent_position", "visible", "enabled", "previewable"};
         Value values[] = {{VALUE_RECT, {.rect = info.bounds}}, {VALUE_RECT, {.rect = info.content}},
                           {VALUE_RECT, {.rect = info.margin_bounds}}, {VALUE_RECT, {.rect = info.visible_bounds}},
                           value_vec2(info.size.x, info.size.y), value_vec2(info.minimum.x, info.minimum.y),
                           value_vec2(info.maximum.x, info.maximum.y), value_vec2(info.alignment.x, info.alignment.y),
                           info.has_anchor ? value_vec2(info.anchor.x, info.anchor.y) : (Value){.kind = VALUE_NIL},
                           value_vec2(info.offset.x, info.offset.y), value_bool(info.independent_position),
-                          value_bool(style.visible), value_bool(style.enabled)};
+                          value_bool(style.visible), value_bool(style.enabled), value_bool(ui_overlay_previewable(node))};
         return named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, result);
     }
     case NATIVE_UI_PICK: {
-        UiNode *root, *node;
+        UiNode *root, *node, *sample = NULL;
         if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &root))) return false;
+        if (args[2].bound && args[2].value.kind != VALUE_NIL) {
+            if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[2].value, &sample))) return false;
+            if (!ui_overlay_kind(ui_kind(sample)) || ui_root(sample) != root)
+                return ui_failure(vm, frame, id, "preview overlay must be a retained overlay in the same UI tree");
+            if (!ui_overlay_previewable(sample)) {
+                *result = (Value){.kind = VALUE_NIL};
+                return true;
+            }
+        }
         Rect viewport = ui_bounds(root);
         Vec2 surface;
-        if (object_handle_equal(vm->ui.root, ui_handle(root)) && graphics_ui_target_size(vm->graphics, &surface))
+        if (args[3].bound) viewport = args[3].value.as.rect;
+        else if ((sample || object_handle_equal(vm->ui.root, ui_handle(root))) && graphics_ui_target_size(vm->graphics, &surface))
             viewport = graphics_ui_visible_area(vm->graphics, (Rect){0, 0, surface.x, surface.y});
-        const char *failure = ui_pick(&vm->ui, root, args[1].value.as.vec2, viewport, resolve_ui_node, &vm->heap, &node);
+        const char *failure = ui_pick(&vm->ui, root, sample, args[1].value.as.vec2, viewport, resolve_ui_node, &vm->heap, &node);
         if (failure) return ui_failure(vm, frame, id, failure);
         *result = node ? heap_ui_ref(node) : (Value){.kind = VALUE_NIL};
         return true;

@@ -216,6 +216,137 @@ fn check_hidden_branch(root : string)
     assert(ui.asset_revision("branch.ui", root = root) == revision)
 end
 
+fn check_nested_overlays(root : string) -> vec2
+    draft := {control := ui.control.PANEL, children := [
+        {control := ui.control.UIWINDOW, refs := ["outer"], properties := {title := "Outer", size := vec2(176, 120),
+            offset := vec2(-48, -8)}, children := [
+            {control := ui.control.UIWINDOW, refs := ["inner"], properties := {title := "Inner", size := vec2(122, 84),
+                offset := vec2(48, 18)}, children := [
+                {control := ui.control.PANEL, refs := ["beacon"], properties := {name := "Beacon", size := vec2(44, 20),
+                    background := #396d91}, tooltip := {control := ui.control.TOOLTIP, refs := ["tip"],
+                    properties := {size := vec2(74, 44), background := #653b6a}, children := [
+                        {control := ui.control.PANEL, refs := ["note"], properties := {name := "Annotation",
+                            size := vec2(38, 18), background := #c58b42}}
+                    ]}}
+            ]}
+        ]}
+    ]}
+    file := "nested-overlays.ui"
+    ui.save_blueprint(file, draft, root = root)
+    free(draft)
+    designer.open_workspace(path.join(root, file))
+    ui.activate(named("viewport_fit"))
+    hierarchy := named("hierarchy")
+    ui.select_item(hierarchy, 3)
+    designer.draw()
+    assert(text.ends_with(ui.text(named("viewport_readout")), "44 × 20"), "Selecting a nested window child must reveal both windows")
+
+    size := vec2(320, 180)
+    target := canvas.create(320, 180)
+    draw.target(target)
+    draw.clear(#0e121a)
+    live := ui.load(path.join(root, file))
+    ui.open_popup(live.refs.outer)
+    ui.open_popup(live.refs.inner)
+    ui.draw(live, size = size)
+    box := ui.bounds(live.refs.beacon)
+    x := convert(math.floor(box.x + 3), "int")
+    y := convert(math.floor(box.y + 3), "int")
+    runtime := canvas.to_image(target)
+    design := canvas.to_image(designer.surface_canvas)
+    assert(image.get_pixel(runtime, x, y) == #396d91 and image.get_pixel(design, x, y) == #396d91)
+    free(runtime)
+    free(design)
+    ui.close_popup(live.refs.outer)
+    free(live)
+    draw.target(nil)
+
+    ui.select_item(hierarchy, 3, selected = false)
+    ui.select_item(hierarchy, 4)
+    designer.draw()
+    assert(text.ends_with(ui.text(named("viewport_readout")), "74 × 44"), "Selecting an attached tooltip must show its sample")
+    live = ui.load(path.join(root, file))
+    changed := false
+    live.refs.inner.changed.connect(fn(open : bool) changed = true end)
+    draw.target(target)
+    draw.clear(#0e121a)
+    ui.draw(live, size = size, preview_overlay = live.refs.tip)
+    assert(not changed and not ui.popup_open(live.refs.outer) and not ui.popup_open(live.refs.inner))
+    details := ui.layout_info(live.refs.note, preview_overlay = live.refs.tip)
+    box = details.visible_bounds
+    assert(box.width == 38 and box.height == 18)
+    free(details)
+    x = convert(math.floor(box.x + 4), "int")
+    y = convert(math.floor(box.y + 4), "int")
+    runtime = canvas.to_image(target)
+    design = canvas.to_image(designer.surface_canvas)
+    assert(image.get_pixel(runtime, x, y) == #c58b42 and image.get_pixel(design, x, y) == #c58b42)
+    free(runtime)
+    free(design)
+    point := vec2(x, y)
+    assert(ui.get_tooltip(live.refs.beacon) == live.refs.tip)
+    assert(ui.pick(live, point, preview_overlay = live.refs.tip, viewport = rect(0, 0, 320, 180)) == live.refs.note)
+    assert(ui.pick(live, point, preview_overlay = live.refs.tip, viewport = rect(0, 0, x, y)) == nil)
+    ui.style(live.refs.inner, enabled = false)
+    rejected := false
+    try
+        ui.draw(live, size = size, preview_overlay = live.refs.inner)
+    catch problem
+        rejected = text.ends_with(problem, "a popup requires a visible, enabled UI hierarchy")
+    end
+    ui.style(live.refs.inner, enabled = true)
+    assert(rejected and not changed and not ui.popup_open(live.refs.outer) and not ui.popup_open(live.refs.inner))
+    free(live)
+    draw.target(nil)
+    free(target)
+    screen := ui.canvas_bounds(named("viewport_image"))
+    return vec2(screen.x + x * screen.width / size.x, screen.y + y * screen.height / size.y)
+end
+
+fn check_preview_menu_and_anchor()
+    target := canvas.create(280, 140)
+    draw.target(target)
+    draw.clear(#101820)
+    item := ui.menuitem("Project")
+    submenu := ui.popupmenu(item)
+    ui.skin_part(submenu, ui.part.POPUP, #546c9a)
+    menu := ui.popupmenu(ui.menuitem("Recent", submenu))
+    bar := ui.menubar(ui.menuitem("File", menu))
+    ui.draw(bar, preview_overlay = submenu)
+    box := ui.bounds(item)
+    point := vec2(box.x + 1, box.y + box.height * 0.5)
+    assert(ui.pick(bar, point, preview_overlay = submenu) == item)
+    assert(not ui.popup_open(menu) and not ui.popup_open(submenu))
+    free(bar)
+
+    owner := ui.button("")
+    ui.style(owner, offset = vec2(-60, 12), size = vec2(80, 28))
+    caption := ui.panel(size = vec2(30, 16))
+    ui.skin_part(caption, ui.part.BACKGROUND, #d08d41)
+    tip := ui.tooltip(caption, size = vec2(48, 32))
+    ui.set_tooltip(owner, tip)
+    host := ui.panel(owner, size = vec2(112, 64))
+    ui.style(host, clip = true, padding = 0)
+    draw.clear(#101820)
+    ui.draw(host, preview_overlay = tip)
+    box = ui.bounds(caption)
+    point = vec2(math.floor(box.x + 3), math.floor(box.y + 3))
+    pixels := canvas.to_image(target)
+    assert(image.get_pixel(pixels, convert(point.x, "int"), convert(point.y, "int")) == #d08d41)
+    free(pixels)
+    assert(ui.pick(host, point, preview_overlay = tip) == caption)
+    ui.style(owner, offset = vec2(-100, 12))
+    draw.clear(#101820)
+    ui.draw(host, preview_overlay = tip)
+    assert(ui.pick(host, point, preview_overlay = tip) != caption)
+    details := ui.layout_info(caption, preview_overlay = tip)
+    assert(details.visible_bounds.width == 0)
+    free(details)
+    free(host)
+    draw.target(nil)
+    free(target)
+end
+
 fn poll()
     input.poll()
     designer.update(0)
@@ -273,7 +404,9 @@ export fn run(root : string, mode : string)
         check_pick_and_layout()
         check_hidden_branch(root)
         check_floating_geometry()
-        print(first.x, first.y, first.width, first.height)
+        check_preview_menu_and_anchor()
+        sample := check_nested_overlays(root)
+        print(first.x, first.y, first.width, first.height, sample.x, sample.y)
         return
     end
 
@@ -361,4 +494,12 @@ export fn run(root : string, mode : string)
     defer free(project)
     assert(project.settings.preview.scale == 1.5 and project.settings.snap.grid == 16)
     assert(project.settings.editor.layout_guides)
+    check_nested_overlays(root)
+    poll()
+    poll()
+    assert(text.starts_with(ui.text(named("node_title")), "Annotation"), "A click on the sampled tooltip must select its child")
+    assert(text.ends_with(ui.text(named("viewport_readout")), "38 × 18"))
+    revision := ui.asset_revision("nested-overlays.ui", root = root)
+    ui.activate(named("save_button"))
+    assert(ui.asset_revision("nested-overlays.ui", root = root) == revision)
 end

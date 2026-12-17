@@ -98,7 +98,10 @@ Click a rendered control to select it and hold Shift to toggle controls in
 the selection. Selecting a node in an inactive tab or collapsed fold in the
 Hierarchy reveals it on the design canvas. Selecting outside that branch
 restores the authored page or fold state. Interactive preview starts with
-the authored state. Resize a selected local control with the handles on its
+the authored state. Select an attached tooltip, nested window, or one of its
+children in the Hierarchy to display the overlay in the design viewport.
+You can click the sampled content on the canvas to select it. Resize a
+selected local control with the handles on its
 outline. The parent layout still places the control and applies its size
 limits. A handle edits the corresponding dimension and the corner edits
 both. Use the preview resolution fields for the root viewport.

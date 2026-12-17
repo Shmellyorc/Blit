@@ -1166,8 +1166,12 @@ static Rect visual_layout_bounds(const UiNode *node, const UiNode *preview_overl
         if (ui_overlay_kind(ancestor->kind)) {
             // Floating layers paint in the viewport and bypass their host's scissor.
             const UiNode *root = ui_root(ancestor);
-            bool shown = ancestor == preview_overlay ? ui_overlay_path_visible(ancestor, root) :
-                                                       ui_overlay_visible(ancestor, root);
+            bool shown = preview_overlay && ui_inside_tree(preview_overlay, ancestor) ?
+                         ui_overlay_previewable(preview_overlay) : ui_overlay_visible(ancestor, root);
+            if (shown && ancestor->kind == UI_TOOLTIP) {
+                Rect anchor = ui_tooltip_anchor(ancestor->parent, NULL);
+                shown = anchor.width > 0 && anchor.height > 0;
+            }
             return shown ? visible : (Rect){0};
         }
         if (ancestor != node && !ancestor->parent) return ui_intersection(ancestor->bounds, visible);

@@ -456,24 +456,24 @@ fn traits(control : ui.control) -> dict
     return control_traits[control]
 end
 
-fn compile_preview(file : string, tree : dict) -> dict
-    node := ui.preview_blueprint(file, tree, root = project.root)
-    control : any = tree.control
-    if control == nil and tree.component != nil and catalog != nil then
+fn preview_control(tree : dict) -> any
+    if tree.control != nil then return tree.control end
+    if tree.component != nil and catalog != nil then
         for asset in catalog.assets then
-            if asset.path == tree.component then
-                control = asset.root_control
-                break
-            end
+            if asset.path == tree.component then return asset.root_control end
         end
     end
+    return nil
+end
+
+fn compile_preview(file : string, tree : dict) -> dict
+    node := ui.preview_blueprint(file, tree, root = project.root)
+    control := preview_control(tree)
     if control == ui.control.TOOLTIP then
         anchor := ui.panel(ui.label("Hover for tooltip"), padding = 12)
-        reference := []
-        defer free(reference)
-        add(reference, node, adopt = false)
         ui.set_tooltip(anchor, node, delay = 0.3)
-        return {root := anchor, target := reference[0], overlay := reference[0], retained := false}
+        tooltip := ui.get_tooltip(anchor)
+        return {root := anchor, target := tooltip, overlay := tooltip, retained := false}
     end
     result := {root := node, retained := false}
     result.target = result.root
@@ -1775,10 +1775,16 @@ fn zoom_at(cursor : vec2, movement : float)
     set_camera(zoom, document.pan + (cursor - center) * (1 - zoom / document.zoom))
 end
 
+fn projection_child(parent : ui_node, row : dict) -> any
+    if row.relation == "child" then return ui.child(parent, row.index) end
+    if row.relation == "tooltip" then return ui.get_tooltip(parent) end
+    return nil
+end
+
 fn picked_row(hit : ui_node) -> int
     lineage := []
     defer free(lineage)
-    node := hit
+    node : any = hit
     for node != nil and node != preview.target then
         add(lineage, node, adopt = false)
         node = ui.parent(node)
@@ -1791,7 +1797,7 @@ fn picked_row(hit : ui_node) -> int
         found := false
         for child < projection[id].after then
             row := projection[child]
-            if row.relation == "child" and ui.child(node, row.index) == target then
+            if projection_child(node, row) == target then
                 id = child
                 node = target
                 found = true
@@ -1829,7 +1835,7 @@ fn begin_layout_drag(cursor : vec2, screen : rect) -> bool
     if not layout_drag_allowed() then return false end
     node := preview_node(selected)
     if node == nil then return false end
-    info := ui.layout_info(node, preview_overlay = preview.overlay)
+    info := ui.layout_info(node, preview_overlay = preview.sample)
     defer free(info)
     size := dimensions()
     axis := viewport.handle_at(info, cursor, screen, size)
@@ -1934,8 +1940,9 @@ fn viewport_input(consumed : bool)
         if not extend and begin_layout_drag(cursor, screen) then return end
         id := -1
         if viewport.contains(screen, cursor) then
-            position := viewport.unproject(cursor, screen, dimensions())
-            hit := ui.pick(preview.target, position)
+            size := dimensions()
+            position := viewport.unproject(cursor, screen, size)
+            hit := ui.pick(preview.root, position, preview_overlay = preview.sample, viewport = rect(0, 0, size.x, size.y))
             if hit != nil then id = picked_row(hit) end
         end
         select_from_view(id, extend)
@@ -2150,10 +2157,29 @@ fn preview_node(index : int) -> any
     if preview == nil or index < 0 or index >= count(projection) then return nil end
     row := projection[index]
     if row.parent < 0 then return preview.target end
-    if row.relation != "child" then return nil end
     parent := preview_node(row.parent)
     if parent == nil then return nil end
-    return ui.child(parent, row.index)
+    return projection_child(parent, row)
+end
+
+fn choose_preview_sample() -> any
+    index := selected
+    node : any = preview_node(index)
+    for node != nil and index >= 0 then
+        control := preview_control(docs.tree_node(projection[index]))
+        if control != nil and traits(control).floating then
+            info := ui.layout_info(node)
+            defer free(info)
+            if info.previewable then return node end
+        end
+        node = ui.parent(node)
+        index = projection[index].parent
+    end
+    if preview.overlay == nil then return nil end
+    info := ui.layout_info(preview.overlay)
+    defer free(info)
+    if info.previewable then return preview.overlay end
+    return nil
 end
 
 fn reveal_preview_selection()
@@ -2204,6 +2230,11 @@ fn reveal_preview_selection()
         preview_dirty = true
     end
     preview.revealed = revealed
+    sample := choose_preview_sample()
+    if preview.sample != sample then
+        preview.sample = sample
+        preview_dirty = true
+    end
 end
 
 fn render_guides(size : vec2, view : ui_node, overlay : ui_node)
@@ -2216,7 +2247,7 @@ fn render_guides(size : vec2, view : ui_node, overlay : ui_node)
         if node != nil then add(nodes, node, adopt = false) end
     end
     preview_overlay : any = nil
-    if preview != nil then preview_overlay = preview.overlay end
+    if preview != nil then preview_overlay = preview.sample end
     viewport.draw_guides(view, overlay, size, nodes, preview_node(selected), layout_drag_allowed(), preview_overlay)
     guides_dirty = false
 end
@@ -2240,7 +2271,7 @@ export fn draw()
         draw.target(surface_canvas)
         draw.clear(#0e121a)
         if preview != nil then
-            if preview.overlay != nil then ui.draw(preview.root, size = size, preview_overlay = preview.overlay)
+            if preview.sample != nil then ui.draw(preview.root, size = size, preview_overlay = preview.sample)
             else ui.draw(preview.root, size = size) end
         end
         draw.target(nil)

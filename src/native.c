@@ -1331,6 +1331,7 @@ static const ParameterInfo ui_canvas_transform_parameters[] = {
 };
 static const ParameterInfo ui_pick_parameters[] = {
     GAME_PARAMETER("root", TYPE_UI_NODE), GAME_PARAMETER("position", TYPE_VEC2),
+    GAME_PARAMETER("preview_overlay", TYPE_ANY), GAME_PARAMETER("viewport", TYPE_RECT),
 };
 static const ParameterInfo ui_label_parameters[] = {
     GAME_PARAMETER("text", TYPE_ANY), GAME_PARAMETER("size", TYPE_FLOAT), GAME_PARAMETER("name", TYPE_STRING),
@@ -2525,6 +2526,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_SET_FILE_DIALOG_LOCATION] = {TEXT("set_file_dialog_location"), ui_set_file_dialog_location_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_TOOLTIP] = {TEXT("tooltip"), ui_popupmenu_parameters, 0, 3, TYPE_UI_NODE},
     [NATIVE_UI_SET_TOOLTIP] = {TEXT("set_tooltip"), ui_set_tooltip_parameters, 1, 3, TYPE_VOID},
+    [NATIVE_UI_GET_TOOLTIP] = {TEXT("get_tooltip"), ui_node_parameters, 1, 1, TYPE_ANY},
     [NATIVE_UI_DRAG_SOURCE] = {TEXT("drag_source"), ui_drag_source_parameters, 1, 4, TYPE_VOID},
     [NATIVE_UI_DROP_TARGET] = {TEXT("drop_target"), ui_drop_target_parameters, 1, 4, TYPE_VOID},
     [NATIVE_UI_START_DRAG] = {TEXT("start_drag"), ui_start_drag_parameters, 1, 2, TYPE_BOOL},
@@ -2556,7 +2558,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_ASSET_REVISION] = {TEXT("asset_revision"), ui_read_blueprint_parameters, 1, 2, TYPE_STRING},
     [NATIVE_UI_SET_CANVAS_TRANSFORM] = {TEXT("set_canvas_transform"), ui_canvas_transform_parameters, 1, 3, TYPE_VOID},
     [NATIVE_UI_LAYOUT_INFO] = {TEXT("layout_info"), ui_layout_info_parameters, 1, 2, TYPE_DICT},
-    [NATIVE_UI_PICK] = {TEXT("pick"), ui_pick_parameters, 2, 2, TYPE_ANY},
+    [NATIVE_UI_PICK] = {TEXT("pick"), ui_pick_parameters, 2, 4, TYPE_ANY},
     [NATIVE_UI_SCROLL_LIMIT] = {TEXT("scroll_limit"), ui_node_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_UI_SET_VIEWPORT] = {TEXT("set_viewport"), window_viewport_parameters, 2, 4, TYPE_VOID},
     [NATIVE_UI_RESET_VIEWPORT] = {TEXT("reset_viewport"), NULL, 0, 0, TYPE_VOID},
@@ -2849,6 +2851,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_UI_PANEL, NATIVE_UI_TABPANEL, NATIVE_UI_SET_CANVAS},
         {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_SCROLL_LIMIT},
         {NATIVE_UI_PANEL, NATIVE_UI_SET_VIEWPORT, NATIVE_UI_RESET_VIEWPORT},
+        {NATIVE_UI_PANEL, NATIVE_UI_GET_TOOLTIP, NATIVE_UI_GET_TOOLTIP},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},

@@ -138,6 +138,30 @@ free(node)
     played = command(PLAYER, "--bytecode", room_image)
     assert played.stdout.replace(b"\r\n", b"\n") == b"tile_rooms verified\n" and not played.stderr, played
 
+    pick_entry = temporary / "pick.bl"
+    pick_image = assetless / "pick.blc"
+    pick_source = """import ui
+node := ui.button("Pick")
+root := ui.panel(node, size = vec2(100, 60))
+ui.layout(root)
+assert(ui.pick(root, vec2(3, 3)) == node)
+free(root)
+"""
+    pick_entry.write_text(pick_source, encoding="utf-8")
+    command(EMITTER, pick_entry, pick_image)
+    preceding = bytearray(pick_image.read_bytes())
+    preceding_count = 1015  # The version 4 table before ui.get_tooltip.
+    struct.pack_into("<I", preceding, 12, preceding_count)
+    pick_image.write_bytes(check_crc(preceding))
+    assert not command(PLAYER, "--bytecode", pick_image).stderr
+    pick_entry.write_text(pick_source.replace("free(root)", "assert(ui.get_tooltip(node) == nil)\nfree(root)"), encoding="utf-8")
+    command(EMITTER, pick_entry, pick_image)
+    preceding = bytearray(pick_image.read_bytes())
+    struct.pack_into("<I", preceding, 12, preceding_count)
+    pick_image.write_bytes(check_crc(preceding))
+    result = command(PLAYER, "--bytecode", pick_image, status=1)
+    assert b"native identifier is unavailable in this compiled image version" in result.stderr, result
+
     corrupt = assetless / "bad.blc"
     legacy = bytearray(raw)
     struct.pack_into("<I", legacy, 8, 1)
