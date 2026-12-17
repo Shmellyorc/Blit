@@ -1,0 +1,353 @@
+import blit
+import canvas
+import draw
+import image
+import input
+import math
+import patch
+import ui
+
+fn field(value : int, name : string) -> ui_node
+    return ui.spinbox(0, 32768, value = value, increment = 1, name = name)
+end
+
+atlas_view := ui.canvasview(name = "atlas_image")
+result_view := ui.canvasview(size = vec2(-1, 106), name = "atlas_patch_preview")
+region_x := field(0, "atlas_x")
+region_y := field(0, "atlas_y")
+region_width := field(1, "atlas_width")
+region_height := field(1, "atlas_height")
+patch_x := field(0, "atlas_patch_x")
+patch_y := field(0, "atlas_patch_y")
+patch_width := field(1, "atlas_patch_width")
+patch_height := field(1, "atlas_patch_height")
+left := field(0, "atlas_left")
+top := field(0, "atlas_top")
+right := field(0, "atlas_right")
+bottom := field(0, "atlas_bottom")
+modes := [patch.mode.NINE, patch.mode.HORIZONTAL, patch.mode.VERTICAL]
+fills := [patch.fill.STRETCH, patch.fill.TILE, patch.fill.NONE]
+mode := ui.optionbutton(["Scale image", "Ninepatch", "Horizontal", "Vertical"], dropdown = true, name = "atlas_mode")
+edge_fill := ui.optionbutton(["Stretch", "Tile", "Omit"], dropdown = true, name = "atlas_edges")
+center_fill := ui.optionbutton(["Stretch", "Tile", "Omit"], dropdown = true, name = "atlas_center")
+whole := ui.button("Use full image", name = "atlas_whole")
+patch_whole := ui.button("Use full region", name = "atlas_full_patch")
+apply := ui.button("Use selection", name = "atlas_apply")
+cancel := ui.button("Cancel", name = "atlas_cancel")
+status := ui.label("Drag to select texture pixels", size = 13, name = "atlas_status")
+region_row := ui.hbox([region_x, region_y, region_width, region_height], spacing = 5)
+source_row := ui.hbox([patch_x, patch_y, patch_width, patch_height], spacing = 5)
+border_row := ui.hbox([left, top, right, bottom], spacing = 5)
+form := ui.vbox([ui.label("Region   X, Y, width, height"), region_row, whole, mode,
+        ui.label("Patch source   X, Y, width, height"), source_row, patch_whole,
+        ui.label("Borders   left, top, right, bottom"), border_row,
+        ui.hbox([ui.label("Edges"), edge_fill, ui.label("Center"), center_fill], spacing = 7),
+        result_view, status, ui.hbox([apply, cancel], spacing = 8)], spacing = 5, padding = 8)
+export view := ui.dialog(ui.hsplit([atlas_view, form], position = 0.53), title = "Texture region and ninepatch",
+    size = vec2(1070, 594), name = "atlas_dialog", dismiss_outside = false)
+
+texture : any
+atlas_canvas : any
+patch_canvas : any
+callback : any
+drawing := false
+redraw := false
+grabbed_border := -1
+first_pixel := vec2(0, 0)
+last_pixel := vec2(0, 0)
+allow_patch := true
+
+fn refresh(value : any)
+    redraw = true
+end
+
+fn bounds() -> rect
+    return rect(ui.value(region_x), ui.value(region_y), ui.value(region_width), ui.value(region_height))
+end
+
+fn patch_source() -> rect
+    return rect(ui.value(patch_x), ui.value(patch_y), ui.value(patch_width), ui.value(patch_height))
+end
+
+fn write_rect(fields : array, value : rect)
+    ui.set_value(fields[0], value.x)
+    ui.set_value(fields[1], value.y)
+    ui.set_value(fields[2], value.width)
+    ui.set_value(fields[3], value.height)
+end
+
+fn write_region(rectangle : rect)
+    fields := [region_x, region_y, region_width, region_height]
+    write_rect(fields, rectangle)
+    free(fields)
+end
+
+fn write_source(rectangle : rect)
+    fields := [patch_x, patch_y, patch_width, patch_height]
+    write_rect(fields, rectangle)
+    free(fields)
+end
+
+fn write_borders(rectangle : rect)
+    fields := [left, top, right, bottom]
+    write_rect(fields, rectangle)
+    free(fields)
+end
+
+fn use_image()
+    size := image.size(texture)
+    write_region(rect(0, 0, size.x, size.y))
+end
+
+fn use_region()
+    box := bounds()
+    write_source(rect(0, 0, box.width, box.height))
+end
+
+fn within(box : rect, size : vec2) -> bool
+    return box.x >= 0 and box.y >= 0 and box.width > 0 and box.height > 0 and
+    box.x + box.width <= size.x and box.y + box.height <= size.y
+end
+
+fn definition(box : rect) -> any
+    selected := ui.value(mode)
+    if not allow_patch or selected == 0 then return nil end
+    source := patch_source()
+    if not within(source, vec2(box.width, box.height)) then throw "Keep the patch source inside the selected region" end
+    borders := rect(ui.value(left), ui.value(top), ui.value(right), ui.value(bottom))
+    return ninepatch(source, borders, mode = modes[selected - 1],
+        edges = fills[ui.value(edge_fill)], center = fills[ui.value(center_fill)])
+end
+
+fn chosen()
+    try
+        box := bounds()
+        if not within(box, image.size(texture)) then throw "Choose a positive region inside the image" end
+        patch_value := definition(box)
+        callback(box, patch_value)
+        ui.close_popup(view)
+        drawing = false
+    catch problem
+        ui.set_text(status, problem)
+    end
+end
+
+fn close()
+    ui.close_popup(view)
+    drawing = false
+end
+
+export fn start()
+    atlas_canvas = canvas.create(420, 420)
+    patch_canvas = canvas.create(460, 116)
+    ui.set_canvas(atlas_view, atlas_canvas)
+    ui.set_canvas(result_view, patch_canvas, stretch = true)
+    ui.style(atlas_view, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
+    ui.style(form, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
+    ui.style(result_view, horizontal = ui.align.STRETCH)
+    ui.style(status, horizontal = ui.align.STRETCH)
+    ui.typography(status, wrap = 420)
+    fields := [region_x, region_y, region_width, region_height, patch_x, patch_y, patch_width, patch_height,
+        left, top, right, bottom, mode, edge_fill, center_fill]
+    for control in fields then control.changed.connect(refresh) end
+    free(fields)
+    whole.pressed.connect(use_image)
+    patch_whole.pressed.connect(use_region)
+    apply.pressed.connect(chosen)
+    cancel.pressed.connect(close)
+end
+
+export fn open(file : string, region : any, patch_value : any, can_patch : bool, accept : any)
+    texture = image.load(file)
+    callback = accept
+    allow_patch = can_patch
+    drawing = false
+    size := image.size(texture)
+    factor := math.min(480 / size.x, 440 / size.y)
+    display_width := math.max(1, math.floor(size.x * factor))
+    display_height := math.max(1, math.floor(size.y * factor))
+    canvas.resize(atlas_canvas, convert(display_width, "int"), convert(display_height, "int"))
+    if region == nil then region = rect(0, 0, size.x, size.y) end
+    write_region(region)
+    if patch_value == nil then
+        ui.set_value(mode, 0)
+        ui.set_value(edge_fill, 0)
+        ui.set_value(center_fill, 0)
+        write_borders(rect(0, 0, 0, 0))
+        use_region()
+    else
+        ui.set_value(mode, find(modes, patch_value.mode) + 1)
+        ui.set_value(edge_fill, find(fills, patch_value.edges))
+        ui.set_value(center_fill, find(fills, patch_value.center))
+        write_borders(patch_value.borders)
+        write_source(patch_value.source)
+    end
+    patch_controls := [mode, edge_fill, center_fill, patch_whole, source_row, border_row]
+    for control in patch_controls then ui.style(control, enabled = can_patch) end
+    free(patch_controls)
+    ui.set_text(status, "Drag to select texture pixels")
+    redraw = true
+    ui.open_popup(view)
+end
+
+fn pixel(position : vec2, display : rect) -> vec2
+    size := image.size(texture)
+    x := math.floor((position.x - display.x) * size.x / display.width)
+    y := math.floor((position.y - display.y) * size.y / display.height)
+    return vec2(math.clamp(x, 0, size.x - 1), math.clamp(y, 0, size.y - 1))
+end
+
+fn source_bounds() -> rect
+    selection := bounds()
+    source := patch_source()
+    return rect(selection.x + source.x, selection.y + source.y, source.width, source.height)
+end
+
+fn border_at(pointer : vec2, display : rect) -> int
+    selected := ui.value(mode)
+    if not allow_patch or selected == 0 then return -1 end
+    box := source_bounds()
+    actual := image.size(texture)
+    x := display.width / actual.x
+    y := display.height / actual.y
+    x0 := display.x + box.x * x
+    y0 := display.y + box.y * y
+    x1 := x0 + box.width * x
+    y1 := y0 + box.height * y
+    nearest := 6.0
+    hit := -1
+    if selected != 3 and pointer.y >= y0 and pointer.y <= y1 then
+        l := math.abs(pointer.x - (x0 + ui.value(left) * x))
+        r := math.abs(pointer.x - (x1 - ui.value(right) * x))
+        if ui.value(left) > 0 and l < nearest then
+            nearest = l
+            hit = 0
+        end
+        if ui.value(right) > 0 and r < nearest then
+            nearest = r
+            hit = 2
+        end
+    end
+    if selected != 2 and pointer.x >= x0 and pointer.x <= x1 then
+        t := math.abs(pointer.y - (y0 + ui.value(top) * y))
+        b := math.abs(pointer.y - (y1 - ui.value(bottom) * y))
+        if ui.value(top) > 0 and t < nearest then
+            nearest = t
+            hit = 1
+        end
+        if ui.value(bottom) > 0 and b < nearest then hit = 3 end
+    end
+    return hit
+end
+
+fn move_border(position : vec2)
+    box := source_bounds()
+    if grabbed_border == 0 then
+        ui.set_value(left, math.clamp(position.x - box.x, 0, math.max(0, box.width - ui.value(right))))
+    else if grabbed_border == 1 then
+        ui.set_value(top, math.clamp(position.y - box.y, 0, math.max(0, box.height - ui.value(bottom))))
+    else if grabbed_border == 2 then
+        ui.set_value(right, math.clamp(box.x + box.width - position.x, 0, math.max(0, box.width - ui.value(left))))
+    else
+        ui.set_value(bottom, math.clamp(box.y + box.height - position.y, 0, math.max(0, box.height - ui.value(top))))
+    end
+end
+
+export fn poll()
+    if not ui.popup_open(view) then
+        drawing = false
+        return
+    end
+    display := ui.canvas_bounds(atlas_view)
+    if display.width <= 0 or display.height <= 0 then return end
+    pointer := input.mouse_position()
+    inside := pointer.x >= display.x and pointer.y >= display.y and
+    pointer.x < display.x + display.width and pointer.y < display.y + display.height
+    if input.mouse_pressed("left") and inside then
+        drawing = true
+        grabbed_border = border_at(pointer, display)
+        first_pixel = pixel(pointer, display)
+        last_pixel = first_pixel
+        if grabbed_border < 0 then write_region(rect(first_pixel.x, first_pixel.y, 1, 1)) end
+    end
+    if drawing then
+        current := pixel(pointer, display)
+        if current != last_pixel then
+            last_pixel = current
+            if grabbed_border < 0 then
+                write_region(rect(math.min(first_pixel.x, current.x), math.min(first_pixel.y, current.y),
+                        math.abs(current.x - first_pixel.x) + 1, math.abs(current.y - first_pixel.y) + 1))
+            else
+                move_border(current)
+            end
+        end
+        if not input.mouse_down("left") then drawing = false end
+    end
+end
+
+fn vertical_guide(box : rect, x : float)
+    if x > box.x and x < box.x + box.width then draw.line(vec2(x, box.y), vec2(x, box.y + box.height), #faca80) end
+end
+
+fn horizontal_guide(box : rect, y : float)
+    if y > box.y and y < box.y + box.height then draw.line(vec2(box.x, y), vec2(box.x + box.width, y), #faca80) end
+end
+
+export fn render()
+    if not redraw or not ui.popup_open(view) then return end
+    redraw = false
+    actual := image.size(texture)
+    display := canvas.size(atlas_canvas)
+    x := display.x / actual.x
+    y := display.y / actual.y
+    draw.target(atlas_canvas)
+    draw.clear(#222c3a)
+    draw.blit(texture, vec2(0, 0), scale = vec2(x, y))
+    region := bounds()
+    if within(region, actual) then
+        draw.rect(rect(region.x * x, region.y * y, region.width * x, region.height * y), #65b5ff, filled = false)
+        selected := ui.value(mode)
+        if allow_patch and selected != 0 then
+            source := patch_source()
+            if within(source, vec2(region.width, region.height)) then
+                patch_box := rect((region.x + source.x) * x, (region.y + source.y) * y, source.width * x, source.height * y)
+                draw.rect(patch_box, #faca80, filled = false)
+                if selected != 3 then
+                    vertical_guide(patch_box, patch_box.x + ui.value(left) * x)
+                    vertical_guide(patch_box, patch_box.x + patch_box.width - ui.value(right) * x)
+                end
+                if selected != 2 then
+                    horizontal_guide(patch_box, patch_box.y + ui.value(top) * y)
+                    horizontal_guide(patch_box, patch_box.y + patch_box.height - ui.value(bottom) * y)
+                end
+            end
+        end
+    end
+    draw.target(patch_canvas)
+    draw.clear(#222c3a)
+    try
+        if not within(region, actual) then throw "Choose a positive region inside the image" end
+        patch_value := definition(region)
+        if patch_value == nil then
+            scale := math.min(440 / region.width, 96 / region.height)
+            draw.blit(texture, vec2(10, 10), region = region, scale = vec2(scale, scale))
+        else
+            part := image.slice(texture, convert(region.x, "int"), convert(region.y, "int"),
+                convert(region.width, "int"), convert(region.height, "int"))
+            defer free(part)
+            blit.patch(part, patch_value, rect(10, 10, 440, 96))
+        end
+        ui.set_text(status, "{region.width} × {region.height} pixels selected")
+    catch problem
+        ui.set_text(status, problem)
+    end
+    draw.target(nil)
+end
+
+export fn exit()
+    if texture != nil then free(texture) end
+    free(atlas_canvas)
+    free(patch_canvas)
+    free(modes)
+    free(fills)
+end

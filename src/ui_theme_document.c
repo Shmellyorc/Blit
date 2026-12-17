@@ -24,6 +24,19 @@ static const ThemeField theme_fields[] = {
 #undef STYLE
 #undef TEXT_STYLE
 
+static const ThemeField *theme_field(UiPropertyId property)
+{
+    for (size_t i = 0; i < sizeof theme_fields / sizeof *theme_fields; ++i) {
+        if (theme_fields[i].property == property) return &theme_fields[i];
+    }
+    return NULL;
+}
+
+bool ui_theme_style_property(UiPropertyId property)
+{
+    return property == UI_PROP_FONT || theme_field(property) != NULL;
+}
+
 typedef struct {
     Heap *heap;
     StringBuilder *detail;
@@ -134,10 +147,7 @@ static bool read_style(ThemeAuthor *author, UiThemeRuleRecord *rule, Value value
             rule->font = string(input);
             if (!archive_path_valid(rule->font)) error = "expected a project-relative theme font";
         } else {
-            const ThemeField *field = NULL;
-            for (size_t i = 0; i < sizeof theme_fields / sizeof *theme_fields; ++i) {
-                if (theme_fields[i].property == id) field = &theme_fields[i];
-            }
+            const ThemeField *field = theme_field(id);
             if (!field) error = "unknown UI theme style property";
             else if (field->typography) {
                 if (!set_typography(&rule->style, field, input)) error = "invalid UI theme typography value";

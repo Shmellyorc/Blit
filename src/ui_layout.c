@@ -376,6 +376,21 @@ Rect ui_content_bounds(const UiNode *node)
     return inset_rect(node->bounds, node->style.padding);
 }
 
+bool ui_canvas_destination(const UiNode *node, Rect *bounds, Vec2 *scale)
+{
+    const UiCanvasBinding *binding = node->node_overrides ? node->node_overrides->canvas : NULL;
+    Rect content = ui_content_bounds(node);
+    if (node->kind != UI_CANVASVIEW || !binding || !binding->canvas || !(content.width > 0 && content.height > 0))
+        return false;
+    Vec2 source = canvas_size(binding->canvas);
+    *scale = (Vec2){content.width / source.x, content.height / source.y};
+    if (!binding->stretch) scale->x = scale->y = fmin(scale->x, scale->y);
+    Vec2 size = {source.x * scale->x, source.y * scale->y};
+    *bounds = (Rect){content.x + (content.width - size.x) * 0.5, content.y + (content.height - size.y) * 0.5,
+                     size.x, size.y};
+    return true;
+}
+
 UiPopupPlacement ui_popup_placement(Rect anchor, Rect viewport, Vec2 size, double minimum_height)
 {
     double right = viewport.x + viewport.width, bottom = viewport.y + viewport.height;

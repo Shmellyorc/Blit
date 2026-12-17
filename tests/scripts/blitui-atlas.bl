@@ -1,0 +1,76 @@
+import canvas
+import input
+import path
+import system
+import ui
+import window
+import "./atlas" as atlas
+
+fn named(name : string) -> ui_node
+    return ui.find(atlas.view, name)
+end
+
+args := system.arguments()
+defer free(args)
+window.create(1280, 800, "Atlas input replay", hidden = true)
+
+fn check_canvas_bounds()
+    source := canvas.create(40, 20)
+    view := ui.canvasview(padding = 10)
+    ui.layout(view, position = vec2(20, 30), size = vec2(100, 100))
+    assert(ui.canvas_bounds(view) == rect(0, 0, 0, 0))
+    ui.set_canvas(view, source)
+    ui.layout(view, position = vec2(20, 30), size = vec2(100, 100))
+    assert(ui.canvas_bounds(view) == rect(30, 60, 80, 40))
+    ui.set_canvas(view, source, stretch = true)
+    ui.layout(view, position = vec2(20, 30), size = vec2(100, 100))
+    assert(ui.canvas_bounds(view) == rect(30, 40, 80, 80))
+    free(view)
+    free(source)
+end
+
+check_canvas_bounds()
+root := ui.panel(atlas.view)
+atlas.start()
+submitted := false
+
+fn accept(region : rect, patch : any)
+    assert(region == rect(3, 2, 9, 7))
+    assert(patch.borders == rect(4, 1, 1, 1))
+    submitted = true
+end
+
+atlas.open(path.join(args[0], "tiles.png"), nil, nil, true, accept)
+ui.layout(root, size = vec2(1280, 800))
+view := ui.canvas_bounds(named("atlas_image"))
+
+if args[1] == "measure" then
+    print(view.x, view.y, view.width, view.height)
+else
+    for i in 3 then
+        input.poll()
+        ui.update(root, size = vec2(1280, 800))
+        atlas.poll()
+    end
+    assert(ui.value(named("atlas_x")) == 3 and ui.value(named("atlas_y")) == 2)
+    assert(ui.value(named("atlas_width")) == 9 and ui.value(named("atlas_height")) == 7)
+    ui.set_value(named("atlas_mode"), 1)
+    ui.activate(named("atlas_full_patch"))
+    ui.set_value(named("atlas_left"), 2)
+    ui.set_value(named("atlas_top"), 1)
+    ui.set_value(named("atlas_right"), 1)
+    ui.set_value(named("atlas_bottom"), 1)
+    for i in 3 then
+        input.poll()
+        ui.update(root, size = vec2(1280, 800))
+        atlas.poll()
+    end
+    assert(ui.value(named("atlas_left")) == 4)
+    ui.activate(named("atlas_apply"))
+    assert(submitted)
+    print("Atlas pointer replay verified")
+end
+
+free(root)
+atlas.exit()
+window.close()

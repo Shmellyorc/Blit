@@ -1,13 +1,16 @@
+import archive
 import canvas
 import draw
 import fs
 import image
+import patch
 import path
 import system
 import text
 import ui
 import window
 import "./main" as designer
+import "./themes" as theme_editor
 
 fn named(name : string) -> ui_node
     node := ui.find(designer.desktop, name)
@@ -140,6 +143,177 @@ fn verify_startup(root : string)
     assert(fs.exists(path.join(root, ".blitui/trash/new-screen.ui")))
 end
 
+fn theme_field(name : string, value : any)
+    metadata := ui.theme_info()
+    defer free(metadata)
+    index := -1
+    for i in count(metadata.style) then
+        if metadata.style[i].name == name then index = i end
+    end
+    if index == -1 then index = count(metadata.style) + find(metadata.colors, name) end
+    ui.select_item(named("theme_styles"), index)
+    editor := ui.child(named("theme_style_editor"), 0)
+    if type(value) == "string" then ui.set_text(editor, value)
+    else ui.set_value(editor, value) end
+    ui.activate(named("theme_apply_style"))
+    assert(ui.text(named("theme_status")) == "Unsaved changes", ui.text(named("theme_status")))
+end
+
+fn choose_paint(part_value : ui.part, state_value : ui.state)
+    info := ui.control_info(ui.control.BUTTON)
+    defer free(info)
+    for index in count(info.parts) then
+        if info.parts[index].part == part_value then
+            ui.select_item(named("theme_parts"), index)
+            ui.select_item(named("theme_states"), find(info.parts[index].states, state_value))
+            return
+        end
+    end
+    assert(false)
+end
+
+fn check_theme_pixels(root : string)
+    designer.draw()
+    actual := canvas.to_image(theme_editor.preview_canvas)
+    target := canvas.create(335, 478)
+    button := ui.button("Control sample")
+    ui.set_variation(button, "caution")
+    controls := ui.vbox(button, spacing = 10, padding = 12)
+    bundle := archive.create(path.join(root, "theme-verification.pack"))
+    assets := ["caution.uitheme", "tiles.png", "display.ttf"]
+    defer free(assets)
+    for asset in assets then
+        bytes := fs.read_bytes(path.join(root, asset))
+        archive.add(bundle, asset, bytes)
+        free(bytes)
+    end
+    archive.finish(bundle)
+    mount := archive.mount(bundle, "theme-verification")
+    style := ui.load_theme("theme-verification/caution.uitheme")
+    ui.set_theme(controls, style)
+    free(style)
+    archive.unmount(mount)
+    free(bundle)
+    draw.target(target)
+    draw.clear(#0e121a)
+    ui.draw(controls, size = vec2(335, 478))
+    expected := canvas.to_image(target)
+    assert(image.get_pixel(actual, 13, 13) != #0e121a)
+    for y in 478 then
+        for x in 335 then assert(image.get_pixel(actual, x, y) == image.get_pixel(expected, x, y)) end
+    end
+    draw.target(nil)
+    free(expected)
+    free(target)
+    free(actual)
+    free(controls)
+end
+
+fn verify_theme(root : string)
+    command("file_menu", "new_theme")
+    assert(ui.popup_open(named("theme_editor")))
+    controls := ui.controls()
+    choice := find(controls, ui.control.BUTTON) + 1
+    free(controls)
+    ui.set_value(ui.child(named("theme_control_slot"), 0), choice)
+    ui.set_text(named("theme_variation"), "caution")
+    ui.activate(named("theme_add_rule"))
+    assert(ui.text(named("theme_status")) == "Unsaved changes", ui.text(named("theme_status")))
+    theme_field("padding", "4, 6, 4, 6")
+    theme_field("font_size", "18")
+    theme_field("font", "display.ttf")
+    theme_field("text", #f0ffbf)
+    ui.set_value(named("theme_pages"), 1)
+    choose_paint(ui.part.BACKGROUND, ui.state.HOVERED)
+    ui.set_value(named("theme_paint_color"), #e59132)
+    ui.activate(named("theme_apply_paint"))
+    assert(ui.text(named("theme_status")) == "Unsaved changes", ui.text(named("theme_status")))
+
+    choose_paint(ui.part.BACKGROUND, ui.state.NORMAL)
+    ui.set_text(named("theme_image"), "tiles.png")
+    ui.activate(named("theme_atlas"))
+    assert(ui.popup_open(named("atlas_dialog")), ui.text(named("theme_status")))
+    designer.update(0)
+    assert(ui.canvas_bounds(named("atlas_image")).width > 80)
+    ui.set_value(named("atlas_x"), 4)
+    ui.set_value(named("atlas_y"), 3)
+    ui.set_value(named("atlas_width"), 8)
+    ui.set_value(named("atlas_height"), 6)
+    ui.set_value(named("atlas_mode"), 1)
+    ui.activate(named("atlas_full_patch"))
+    ui.set_value(named("atlas_left"), 2)
+    ui.set_value(named("atlas_top"), 1)
+    ui.set_value(named("atlas_right"), 2)
+    ui.set_value(named("atlas_bottom"), 1)
+    ui.set_value(named("atlas_edges"), 1)
+    designer.draw()
+    ui.activate(named("atlas_apply"))
+    assert(not ui.popup_open(named("atlas_dialog")), ui.text(named("atlas_status")))
+    ui.activate(named("theme_apply_paint"))
+    assert(ui.text(named("theme_status")) == "Unsaved changes", ui.text(named("theme_status")))
+    ui.activate(named("theme_undo"))
+    ui.activate(named("theme_redo"))
+    ui.set_text(named("theme_path"), "caution.uitheme")
+    ui.activate(named("theme_save"))
+    assert(ui.text(named("theme_status")) == "Saved caution.uitheme", ui.text(named("theme_status")))
+
+    saved := ui.read_theme("caution.uitheme", root = root)
+    entry := saved.rules[0]
+    assert(entry.control == ui.control.BUTTON and entry.variation == "caution")
+    assert(entry.style.padding == rect(4, 6, 4, 6) and entry.style.font_size == 18 and entry.style.font == "display.ttf")
+    assert(entry.colors.text == #f0ffbf and count(entry.parts) == 2)
+    paint := entry.parts[0]
+    assert(paint.part == ui.part.BACKGROUND and paint.state == ui.state.NORMAL and paint.image == "tiles.png")
+    assert(paint.region == rect(4, 3, 8, 6) and paint.patch.source == rect(0, 0, 8, 6))
+    assert(paint.patch.borders == rect(2, 1, 2, 1) and paint.patch.edges == patch.fill.TILE)
+    assert(entry.parts[1].state == ui.state.HOVERED and entry.parts[1].color == #e59132)
+    free(saved)
+    check_theme_pixels(root)
+    ui.activate(named("theme_interact"))
+    assert(window.logical_size() == vec2(335, 478))
+    ui.activate(named("theme_interact"))
+    assert(window.logical_size() == vec2(1280, 800))
+    ui.activate(named("theme_close"))
+    assert(not ui.popup_open(named("theme_editor")))
+    project := ui.open_project(root)
+    catalog := ui.project_assets(project)
+    for i in count(catalog.assets) then
+        if catalog.assets[i].path == "caution.uitheme" then
+            ui.select_item(named("resources"), i)
+            break
+        end
+    end
+    free(catalog)
+    free(project)
+    command("file_menu", "edit_theme")
+    assert(ui.popup_open(named("theme_editor")) and ui.text(named("theme_path")) == "caution.uitheme")
+    check_theme_pixels(root)
+    ui.activate(named("theme_close"))
+
+    designer.open_workspace(path.join(root, "skin.ui"))
+    for id in 45 then
+        try
+            ui.select_item(named("properties"), id)
+            if ui.text(named("active_property")) == "patch" then break end
+        catch problem
+            break
+        end
+    end
+    assert(ui.text(named("active_property")) == "patch")
+    ui.activate(named("edit_image_region"))
+    assert(ui.popup_open(named("atlas_dialog")), ui.text(named("status")))
+    ui.set_value(named("atlas_x"), 2)
+    ui.set_value(named("atlas_width"), 12)
+    ui.activate(named("atlas_full_patch"))
+    ui.activate(named("atlas_apply"))
+    assert(not ui.popup_open(named("atlas_dialog")), ui.text(named("atlas_status")))
+    ui.activate(named("save_button"))
+    layout := ui.read_blueprint("skin.ui", root = root)
+    assert(layout.properties.patch.image.region == rect(2, 0, 12, 12))
+    assert(layout.properties.patch.value.source == rect(0, 0, 12, 12))
+    free(layout)
+end
+
 export fn enter()
     args := system.arguments()
     defer free(args)
@@ -157,6 +331,9 @@ export fn enter()
         designer.start(path.join(root, "station.uiproject"), true)
         assert(ui.text(named("project_title")) == "Orbital Station")
         assert(ui.child_count(named("documents")) == 0)
+    else if mode == "theme" then
+        designer.start(root, true)
+        verify_theme(root)
     else
         designer.start(path.join(root, "hangar.ui"), true)
         verify_document(root)

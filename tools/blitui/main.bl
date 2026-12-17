@@ -7,8 +7,10 @@ import system
 import text as txt
 import ui
 import window
+import "./atlas" as atlas
 import "./documents" as docs
 import "./properties" as props
+import "./themes" as themes
 
 const background := #141925
 const surface := #1c2434
@@ -31,6 +33,8 @@ open_folder := ui.menuitem("Open project folder…", name = "open_folder")
 open_file := ui.menuitem("Open project or blueprint…", name = "open_file")
 create_project := ui.menuitem("Create project…", name = "create_project")
 new_blueprint := ui.menuitem("New blueprint…", name = "new_blueprint")
+new_theme := ui.menuitem("New theme…", name = "new_theme")
+edit_theme := ui.menuitem("Edit selected theme…", name = "edit_theme")
 save_blueprint := ui.menuitem("Save blueprint", name = "save_blueprint")
 close_blueprint := ui.menuitem("Close blueprint", name = "close_blueprint")
 delete_blueprint := ui.menuitem("Move blueprint to trash…", name = "delete_blueprint")
@@ -44,7 +48,8 @@ delete_node := ui.menuitem("Remove selected nodes")
 preview_mode := ui.menuitem("Interactive preview")
 refresh_assets := ui.menuitem("Refresh project assets")
 file_menu := ui.menuitem("File", ui.popupmenu([open_folder, open_file, create_project, ui.hseparator(),
-            new_blueprint, save_blueprint, close_blueprint, delete_blueprint, ui.hseparator(), quit]), name = "file_menu")
+            new_blueprint, save_blueprint, close_blueprint, delete_blueprint, ui.hseparator(), new_theme, edit_theme,
+            ui.hseparator(), quit]), name = "file_menu")
 edit_menu := ui.menuitem("Edit", ui.popupmenu([undo, redo, ui.hseparator(), copy_node, paste_node,
             duplicate_node, delete_node]), name = "edit_menu")
 view_menu := ui.menuitem("View", ui.popupmenu([preview_mode, refresh_assets]), name = "view_menu")
@@ -80,7 +85,8 @@ value_label := ui.label("Property value", name = "active_property")
 apply_value := ui.button("Apply", name = "apply_value")
 reset_value := ui.button("Reset")
 browse_value := ui.button("Browse…")
-value_actions := ui.hbox([apply_value, reset_value, browse_value], spacing = 5)
+region_value := ui.button("Region & patch…", name = "edit_image_region")
+value_actions := ui.hbox([apply_value, reset_value, browse_value, region_value], spacing = 5)
 refs_field := ui.textbox(name = "references")
 apply_refs := ui.button("Set references", name = "apply_refs")
 refs_editor := ui.foldpanel(ui.vbox([ui.label("Comma-separated names"), refs_field, apply_refs], spacing = 6),
@@ -125,7 +131,8 @@ trash_cancel := ui.button("Cancel")
 trash_dialog := ui.dialog(ui.vbox([trash_label, ui.hbox([trash_cancel, trash_move], spacing = 8)], spacing = 10),
     title = "Remove blueprint", size = vec2(490, 130), name = "trash_dialog")
 export desktop := ui.vbox([menubar, main_split, status_bar, welcome, folder_picker, file_picker, create_picker,
-        resource_picker, new_dialog, palette, confirm_close, trash_dialog], padding = 7, spacing = 6, name = "designer")
+        resource_picker, new_dialog, palette, confirm_close, trash_dialog, themes.view, themes.media_picker,
+        themes.confirm, atlas.view], padding = 7, spacing = 6, name = "designer")
 
 project : any
 catalog : any
@@ -148,6 +155,7 @@ guides_dirty := true
 testing := false
 test_size := vec2(1280, 800)
 layout_size := vec2(1280, 800)
+crop_file := ""
 
 fn report(message : string)
     ui.set_text(status, message)
@@ -193,6 +201,7 @@ fn editing()
 end
 
 fn dirty()
+    if themes.unsaved() then return true end
     for document in documents then
         if document.revision != document.saved then return true end
     end
@@ -241,12 +250,14 @@ fn select_field(id : int)
         current_editor = nil
     end
     selected_field = -1
+    ui.style(region_value, visible = false)
     if id < 0 or id >= count(property_rows) or selected < 0 then
         ui.set_text(value_label, "Property value")
         return
     end
     selected_field = id
     field := property_rows[id]
+    ui.style(region_value, visible = field.type == "image" or field.type == "ninepatch")
     node := docs.tree_node(projection[selected])
     value : any = nil
     if node.properties != nil then value = get(node.properties, field.name) end
@@ -656,8 +667,8 @@ fn apply_property(value : any, reset : bool)
     if node.properties == nil then node.properties = {} end
     if reset then
         removed := remove(node.properties, field)
-        if type(removed) == "array" or type(removed) == "dict" then free(removed) end
-    else if type(value) == "dict" then
+        if txt.starts_with(type(removed), "array") or props.descriptor(removed) then free(removed) end
+    else if props.descriptor(value) then
         node.properties[field] = copy(value, deep = true)
     else
         node.properties[field] = value
@@ -673,7 +684,7 @@ fn apply_field()
         old : any = nil
         if node.properties != nil then old = get(node.properties, property.name) end
         value := props.read(property, current_editor, old)
-        if type(value) == "dict" then
+        if props.descriptor(value) then
             defer free(value)
             apply_property(value, false)
         else
@@ -692,6 +703,59 @@ fn reset_field()
     end
 end
 
+fn apply_crop(region : rect, patch_value : any)
+    if selected_field < 0 then return end
+    kind := property_rows[selected_field].type
+    descriptor := { path := crop_file, region := region }
+    if kind == "ninepatch" then
+        if patch_value == nil then
+            free(descriptor)
+            throw "Choose a patch mode before applying the selection"
+        end
+        value := { image := descriptor, value := patch_value }
+        defer free(value)
+        apply_property(value, false)
+    else
+        defer free(descriptor)
+        apply_property(descriptor, false)
+    end
+end
+
+fn open_crop(file : string, region : any, patch_value : any)
+    if file == "" then
+        report("Choose an image before selecting its region")
+        return
+    end
+    check := { rules := [{ control := ui.control.ALL, parts := [{ part := ui.part.BACKGROUND, image := file }] }] }
+    defer free(check)
+    valid := ui.preview_theme(check, root = project.root)
+    free(valid)
+    crop_file = file
+    atlas.open(path.join(project.root, file), region, patch_value, property_rows[selected_field].type == "ninepatch", apply_crop)
+end
+
+fn edit_region()
+    if selected_field < 0 or current_editor == nil then return end
+    try
+        kind := property_rows[selected_field].type
+        file := txt.trim(ui.text(current_editor))
+        node := docs.tree_node(projection[selected])
+        prop : any = nil
+        if node.properties != nil then prop = get(node.properties, property_rows[selected_field].name) end
+        if kind == "ninepatch" and prop != nil then
+            if props.descriptor(prop.image) and prop.image.path == file then open_crop(file, prop.image.region, prop.value)
+            else if type(prop.image) == "string" and prop.image == file then open_crop(file, nil, prop.value)
+            else open_crop(file, nil, nil) end
+        else if kind == "image" and props.descriptor(prop) and prop.path == file then
+            open_crop(file, prop.region, nil)
+        else
+            open_crop(file, nil, nil)
+        end
+    catch problem
+        report(problem)
+    end
+end
+
 fn pick_resource(file : string)
     if selected_field < 0 then return end
     prefix := project.root
@@ -702,7 +766,8 @@ fn pick_resource(file : string)
     end
     try
         relative := txt.substring(file, count(prefix), count(file) - count(prefix))
-        apply_property(relative, false)
+        if property_rows[selected_field].type == "ninepatch" then open_crop(relative, nil, nil)
+        else apply_property(relative, false) end
     catch problem
         report(problem)
     end
@@ -722,9 +787,37 @@ fn resource_activated(id : int)
     asset := catalog.assets[id]
     if selected_field >= 0 and props.resource(property_rows[selected_field].type) == asset.kind then
         pick_resource(path.join(project.root, asset.path))
+    else if asset.kind == "theme" then
+        open_theme(asset.path)
     else
         report(asset.path)
     end
+end
+
+fn open_theme(file : string)
+    if project == nil or not project.exists then
+        report("Create or open a project first")
+        return
+    end
+    try
+        themes.open(project.root, file)
+    catch problem
+        report(problem)
+    end
+end
+
+fn new_theme_file()
+    open_theme("")
+end
+
+fn edit_theme_file()
+    selection := ui.item_selection(resources)
+    defer free(selection)
+    if catalog == nil or count(selection) == 0 or catalog.assets[selection[0]].kind != "theme" then
+        report("Select a theme in Resources first")
+        return
+    end
+    open_theme(catalog.assets[selection[0]].path)
 end
 
 fn set_refs()
@@ -992,6 +1085,8 @@ export fn start(location : string, hidden : bool)
     guide_canvas = canvas.create(960, 540)
     configure_layout()
     configure_theme()
+    atlas.start()
+    themes.start(reload_assets)
     ui.set_items(blueprints, [], item_size = vec2(180, 26))
     ui.set_items(resources, [], item_size = vec2(104, 52))
     ui.set_items(hierarchy, [], item_size = vec2(180, 25), multiple = true)
@@ -1009,6 +1104,8 @@ export fn start(location : string, hidden : bool)
     create_picker.submitted.connect(create_workspace)
     resource_picker.submitted.connect(pick_resource)
     new_blueprint.pressed.connect(new_file)
+    new_theme.pressed.connect(new_theme_file)
+    edit_theme.pressed.connect(edit_theme_file)
     create_blueprint.pressed.connect(create_file)
     new_path.submitted.connect(fn(value : string) create_file() end)
     save_blueprint.pressed.connect(save_file)
@@ -1045,6 +1142,7 @@ export fn start(location : string, hidden : bool)
     apply_value.pressed.connect(apply_field)
     reset_value.pressed.connect(reset_field)
     browse_value.pressed.connect(open_resources)
+    region_value.pressed.connect(edit_region)
     apply_refs.pressed.connect(set_refs)
     ui.drag_source(hierarchy, drag_node, preview = drag_preview)
     ui.drop_target(hierarchy, can_drop, drop_node, expand_delay = 0.45)
@@ -1062,14 +1160,22 @@ export fn enter()
 end
 
 export fn update(delta : float)
-    if testing then
+    if themes.interacting() then
+        themes.update_preview()
+    else if testing then
         consumed := ui.update(preview, size = test_size)
         if not consumed and (input.key_pressed("Escape") or input.key_pressed("F6")) then toggle_preview() end
     else
         consumed := ui.update(desktop, size = layout_size)
+        atlas.poll()
         shortcut := input.key_down("Left Ctrl") or input.key_down("Right Ctrl") or
         input.key_down("Left GUI") or input.key_down("Right GUI")
-        if shortcut and input.key_pressed("S") then save_file()
+        if ui.popup_open(atlas.view) or ui.popup_open(themes.media_picker) or ui.popup_open(themes.confirm) then return end
+        if ui.popup_open(themes.view) then
+            if shortcut and input.key_pressed("S") then themes.save()
+            else if not consumed and shortcut and input.key_pressed("Z") then themes.undo()
+            else if not consumed and shortcut and input.key_pressed("Y") then themes.redo() end
+        else if shortcut and input.key_pressed("S") then save_file()
         else if not consumed and shortcut and input.key_pressed("Z") then undo_edit()
         else if not consumed and shortcut and input.key_pressed("Y") then redo_edit()
         else if not consumed and input.key_pressed("F6") then toggle_preview() end
@@ -1104,6 +1210,10 @@ fn render_guides(size : vec2)
 end
 
 export fn draw()
+    if themes.interacting() then
+        themes.draw_preview()
+        return
+    end
     if testing then
         draw.clear(#0e121a)
         ui.draw(preview, size = test_size)
@@ -1122,6 +1232,8 @@ export fn draw()
         guides_dirty = true
     end
     if guides_dirty then render_guides(size) end
+    themes.render()
+    atlas.render()
     draw.clear(background)
     ui.draw(desktop, size = layout_size)
 end
@@ -1129,6 +1241,8 @@ end
 export fn exit()
     if preview != nil then free(preview) end
     free(desktop)
+    themes.exit()
+    atlas.exit()
     free(surface_canvas)
     free(guide_canvas)
     free(projection)

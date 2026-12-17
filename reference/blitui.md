@@ -43,6 +43,26 @@ have finished handling the key. Interactive preview runs built-in control
 behavior using the document's data. App-specific signals and game code
 remain in your Blit source.
 
+## Edit a theme
+
+Choose **File → New theme** or select a theme in the resource browser and
+choose **File → Edit selected theme**. Add a rule for all controls or for a
+specific control kind. A rule can also have a variation name. Select a
+variation with a blueprint node's `variation` property or with
+`ui.set_variation` in code.
+
+Use **Style & Palette** to edit layout, typography, and shared colors.
+Use **Component paints** to edit paints for individual parts and states.
+**Test controls** makes the retained preview interactive. **Save theme**
+writes the binary asset and refreshes the blueprint preview. Theme edits
+have their own Undo and Redo history.
+
+Use **Region & patch…** on a paint with an image or in the blueprint
+inspector. Drag across the texture to select a region.
+When ninepatch is enabled, drag the gold guides to move the borders. The
+numeric fields accept exact coordinates and border widths. The preview shows
+the patch using the selected mode and fill settings.
+
 ## Package the designer from source
 
 The application source is in `tools/blitui`. To run it with a Blit compiler

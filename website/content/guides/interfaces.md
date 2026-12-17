@@ -686,6 +686,19 @@ free(chosen)
 free(inventory)
 ```
 
+### Preview a reusable theme in Blit UI Designer
+
+Open a project with `blitui` and choose **File → New theme** to create a
+`.uitheme` asset. Choose a control kind for the rule, then use the style,
+palette, or paint controls to edit it. A named rule applies when the
+matching control has that variation. **Test controls** lets you focus and
+activate the preview controls.
+
+Use **Region & patch…** on a paint with a texture to choose an atlas
+region. Drag the patch guides to set the borders and use the preview to
+inspect the selected mode and fill settings. Save the theme and assign it
+to a blueprint node to apply it to the node and its descendants.
+
 
 ### Organize resources in a tree
 

@@ -1,29 +1,40 @@
 import text
 import ui
 
+export fn descriptor(value : any) -> bool
+    kind := type(value)
+    return kind == "dict" or text.starts_with(kind, "dict[")
+end
+
 export fn editable(property : dict) -> bool
     if property.runtime_only then return false end
     if property.choices != nil then return true end
     kind := property.type
     return kind == "bool" or kind == "string" or kind == "float" or kind == "int" or
     kind == "vec2" or kind == "rect" or kind == "color" or
-    kind == "image" or kind == "font" or kind == "ui_theme"
+    kind == "image" or kind == "font" or kind == "ui_theme" or kind == "ninepatch"
 end
 
 export fn resource(kind : string) -> string
     if kind == "image" or kind == "font" then return kind end
+    if kind == "ninepatch" then return "image" end
     if kind == "ui_theme" then return "theme" end
     return ""
 end
 
 fn display(value : any, kind : string) -> string
     if value == nil then return "" end
+    if type(value) == "string" then return value end
     if kind == "vec2" then return "{value.x}, {value.y}" end
     if kind == "rect" then
         if type(value) == "rect" then return "{value.x}, {value.y}, {value.width}, {value.height}" end
         if type(value) == "vec2" then return "{value.x}, {value.y}" end
     end
-    if kind == "image" and type(value) == "dict" then return value.path end
+    if kind == "image" and descriptor(value) then return value.path end
+    if kind == "ninepatch" and descriptor(value) then
+        if descriptor(value.image) then return value.image.path end
+        return value.image
+    end
     return "{value}"
 end
 
@@ -63,9 +74,13 @@ export fn read(property : dict, editor : ui_node, original : any) -> any
     kind := property.type
     if kind == "bool" or kind == "color" then return ui.value(editor) end
     if kind == "string" then return ui.text(editor) end
+    if kind == "ninepatch" then
+        if original != nil and text.trim(ui.text(editor)) == display(original, kind) then return copy(original, deep = true) end
+        throw "Use Region & patch to choose the patch image and borders"
+    end
     if resource(kind) != "" then
         value := text.trim(ui.text(editor))
-        if kind == "image" and type(original) == "dict" and value == original.path then
+        if kind == "image" and descriptor(original) and value == original.path then
             return copy(original, deep = true)
         end
         return value

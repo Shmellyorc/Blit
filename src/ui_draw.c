@@ -545,17 +545,14 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
     } else if (node->kind == UI_CANVASVIEW) {
         Rect content = ui_content_bounds(node);
         failure = part_box(draw, node, content, UI_PART_CANVAS, state, tint, 0);
-        const UiCanvasBinding *binding = node->node_overrides ? node->node_overrides->canvas : NULL;
-        if (!failure && binding && binding->canvas && drawable(content)) {
-            Vec2 source = canvas_size(binding->canvas);
-            Vec2 scale = {content.width / source.x, content.height / source.y};
-            if (!binding->stretch) scale.x = scale.y = fmin(scale.x, scale.y);
+        Rect destination;
+        Vec2 scale;
+        if (!failure && ui_canvas_destination(node, &destination, &scale)) {
             SpriteDraw options = {
-                .position = {content.x + (content.width - source.x * scale.x) * 0.5,
-                             content.y + (content.height - source.y * scale.y) * 0.5},
+                .position = {destination.x, destination.y},
                 .scale = scale, .tint = tint,
             };
-            failure = graphics_blit_canvas(draw->graphics, binding->canvas, &options);
+            failure = graphics_blit_canvas(draw->graphics, node->node_overrides->canvas->canvas, &options);
         }
     } else if (node->kind == UI_OPTIONBUTTON || node->kind == UI_MENUBUTTON) {
         double mid = box.y + box.height * 0.5;

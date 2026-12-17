@@ -1020,7 +1020,8 @@ static bool image_body(ImageCodec *codec)
         (native_count == NATIVE_UI_READ_BLUEPRINT && type_count == TYPE_BUILTIN_COUNT) ||
         (native_count == NATIVE_UI_OPEN_PROJECT && type_count == TYPE_BUILTIN_COUNT) ||
         (native_count == NATIVE_UI_LOAD_THEME && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_UI_CONTROLS && type_count == TYPE_BUILTIN_COUNT);
+        (native_count == NATIVE_UI_CONTROLS && type_count == TYPE_BUILTIN_COUNT) ||
+        (native_count == NATIVE_UI_THEME_INFO && type_count == TYPE_BUILTIN_COUNT);
     bool valid_opcodes = version_3 ? opcode_count == VERSION_3_OPCODE_COUNT :
         opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_COUNT;
     if ((!version_3 && version != IMAGE_VERSION) ||

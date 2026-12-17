@@ -8748,6 +8748,27 @@ static bool native_ui_controls(Vm *vm, const Frame *frame, Value *result)
     return check_heap(vm, frame, span, status);
 }
 
+static bool native_ui_theme_info(Vm *vm, const Frame *frame, Value *result)
+{
+    if (!named_values(vm, frame, NULL, NULL, 0, result)) return false;
+    Value style, colors;
+    if (!ui_info_array(vm, frame, *result, "style", TYPE_DICT, &style) ||
+        !ui_info_array(vm, frame, *result, "colors", TYPE_STRING, &colors)) goto fail;
+    for (unsigned i = 0; i < UI_PROPERTY_COUNT; ++i) {
+        if (ui_theme_style_property((UiPropertyId)i) && !ui_info_property(vm, frame, UI_ALL, (UiPropertyId)i, style))
+            goto fail;
+    }
+    for (unsigned i = 0; i < UI_COLOR_COUNT; ++i) {
+        HeapStatus status = heap_array_add(&vm->heap, colors, value_string(ui_theme_color_names[i]), false);
+        if (!check_heap(vm, frame, active_span(frame), status)) goto fail;
+    }
+    return true;
+
+fail:
+    heap_free(&vm->heap, *result);
+    return false;
+}
+
 static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Value member, Value *result)
 {
     Span span = active_span(frame);
@@ -8887,7 +8908,7 @@ static bool native_ui_create(Vm *vm, const Frame *frame, NativeId operation, con
         if (args[2].bound) name = value_string_text(args[2].value);
         style.enabled = !args[3].bound || args[3].value.as.boolean;
     } else if (kind == UI_CANVASVIEW) {
-        if (!check_heap(vm, frame, span, heap_get_canvas(&vm->heap, args[0].value, &canvas))) return false;
+        if (args[0].bound && !check_heap(vm, frame, span, heap_get_canvas(&vm->heap, args[0].value, &canvas))) return false;
         if (args[1].bound) children = args[1].value;
         if (args[2].bound) { style.size = args[2].value.as.vec2; fields |= UI_STYLE_SIZE; }
         if (args[3].bound) {
@@ -13041,6 +13062,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return true;
     case NATIVE_UI_CONTROL_INFO: return native_ui_control_info(vm, frame, args, result);
     case NATIVE_UI_CONTROLS: return native_ui_controls(vm, frame, result);
+    case NATIVE_UI_THEME_INFO: return native_ui_theme_info(vm, frame, result);
     case NATIVE_UI_BLUEPRINT: case NATIVE_UI_INSTANTIATE: case NATIVE_UI_LOAD:
         return native_ui_blueprint(vm, frame, id, args, result);
     case NATIVE_UI_READ_BLUEPRINT: case NATIVE_UI_SAVE_BLUEPRINT: case NATIVE_UI_PREVIEW_BLUEPRINT:
@@ -13092,6 +13114,16 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
             !check_heap(vm, frame, span, heap_get_canvas(&vm->heap, args[1].value, &canvas))) return false;
         bool stretch = args[2].bound ? args[2].value.as.boolean : ui_canvas_stretch_default(node);
         return ui_failure(vm, frame, id, ui_set_canvas(node, canvas, stretch));
+    }
+    case NATIVE_UI_CANVAS_BOUNDS: {
+        UiNode *node;
+        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
+        if (ui_kind(node) != UI_CANVASVIEW) return ui_failure(vm, frame, id, "canvas bounds require a canvas view");
+        Rect bounds = {0};
+        Vec2 scale;
+        ui_canvas_destination(node, &bounds, &scale);
+        *result = (Value){.kind = VALUE_RECT, .as.rect = bounds};
+        return true;
     }
     case NATIVE_UI_SPLIT_POSITION: case NATIVE_UI_SET_SPLIT_POSITION: {
         UiNode *node;

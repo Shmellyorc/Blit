@@ -232,6 +232,7 @@ const char *ui_select_tab(UiNode *node, int64_t index);
 bool ui_expanded(const UiNode *node);
 void ui_set_expanded(UiNode *node, bool expanded);
 const char *ui_set_canvas(UiNode *node, Canvas *canvas, bool stretch);
+bool ui_canvas_destination(const UiNode *node, Rect *bounds, Vec2 *scale);
 bool ui_canvas_stretch_default(const UiNode *node);
 const char *ui_set_image_mode(UiNode *node, UiImageMode mode);
 Rect ui_bounds(const UiNode *node);

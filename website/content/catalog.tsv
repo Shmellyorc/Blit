@@ -741,7 +741,7 @@ ui	split_position	function	float	node : ui_node
 ui	set_split_position	function	void	node : ui_node	position : float
 ui	tabpanel	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string
 ui	foldpanel	function	ui_node	?children : any	?spacing : float	?padding : any	?size : vec2	?name : string	?title : string	?expanded : bool
-ui	canvasview	function	ui_node	canvas : canvas	?children : any	?size : vec2	?padding : any	?name : string	?stretch : bool
+ui	canvasview	function	ui_node	?canvas : canvas	?children : any	?size : vec2	?padding : any	?name : string	?stretch : bool
 ui	set_canvas	function	void	node : ui_node	canvas : any	?stretch : bool
 ui	toggleswitch	function	ui_node	?text : string	?checked : bool	?name : string
 ui	hslider	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool
@@ -811,6 +811,8 @@ ui	read_theme	function	dict	path : string	?root : string
 ui	save_theme	function	void	path : string	document : dict	?root : string
 ui	preview_theme	function	ui_theme	document : dict	?root : string
 ui	controls	function	array
+ui	theme_info	function	dict
+ui	canvas_bounds	function	rect	node : ui_node
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance

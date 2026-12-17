@@ -87,3 +87,6 @@ and parts. Blueprint preparation shares resolved media between the
 blueprint and its themes. Published packages include theme dependencies
 automatically, and a theme loaded from an expansion resolves its resources
 in the mounted project.
+
+The SDK's Blit UI Designer edits these rules and previews them on retained
+controls. See [Blit UI Designer](blitui.md#edit-a-theme) for the authoring workflow.

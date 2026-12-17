@@ -1567,7 +1567,7 @@ ownership. After a successful call, the child array has been released.
 | `ui.splitpanel`, `ui.hsplit`, `ui.vsplit` | Lay out up to two panes around a draggable divider. Spacing defines the divider thickness and defaults to 6 pixels. SplitPanel takes `axis`, defaulting to horizontal. All three accept initial `position` from 0 to 1. |
 | `ui.tabpanel(children, spacing, padding, size, name)` | Uses each visible child's name as its tab caption. The first visible enabled child starts selected. Only the active page participates in content layout, drawing, hit testing and focus traversal. |
 | `ui.foldpanel(children, spacing, padding, size, name, title, expanded = true)` | Shows a collapsible header and an overlay body. The caption defaults to the node name. Click or activate the header to toggle the body. |
-| `ui.canvasview(canvas, children, size, padding, name, stretch = false)` | Displays a live canvas behind optional overlay children. The view retains the canvas, fits it proportionally by default, and updates intrinsic size when the canvas is resized. |
+| `ui.canvasview(canvas, children, size, padding, name, stretch = false)` | Displays a live canvas behind optional overlay children. The view retains the canvas, fits it proportionally by default, and updates intrinsic size when the canvas is resized. Omit the canvas to bind one later with `ui.set_canvas`. |
 | `ui.grid` | Fills rows using the requested number of columns. Each track holds its largest child and can share surplus space. |
 | `ui.center`, `ui.anchor` | Position children within the content rectangle. The anchor is a fraction of the available space on each axis, with `vec2(0.5, 0.5)` centering the child. |
 | `ui.scroll`, `ui.listview` | Vertical sequences with a scrollable content rectangle. ListView can also display fixed-height logical items through `ui.set_items`. |
@@ -1575,6 +1575,10 @@ ownership. After a successful call, the child array has been released.
 Container arguments are `(children, spacing = 0, padding = 0, size = vec2(-1, -1), name = "", columns = 1, anchor = vec2(0.5, 0.5))`.
 Omit children for an empty node. Supply columns to grids and anchor to anchor containers.
 The new panels accept `children`, `spacing`, `padding`, `size`, and `name`, followed by their applicable options above.
+
+After layout, `ui.canvas_bounds(view)` returns the destination rectangle for
+a CanvasView's image in root coordinates. It accounts for padding and
+proportional fitting. A view with no drawable canvas returns an empty rectangle.
 
 | Function | Behavior |
 | --- | --- |
@@ -1846,6 +1850,7 @@ camera. Layout and typography queries can be exercised before opening a GPU.
 | `ui.read_theme(path : string, root : string = project) -> dict` | Reads the editable data of a local theme asset. |
 | `ui.save_theme(path : string, document : dict, root : string = project)` | Validates a theme document and its resources and saves a portable `.uitheme` asset. |
 | `ui.preview_theme(document : dict, root : string = project) -> ui_theme` | Prepares a draft as a retained theme for preview. |
+| `ui.theme_info() -> dict` | Returns owned metadata for the editable style fields and palette names in a binary theme rule. Free the result after use. |
 | `ui.theme_style(theme, control, size, minimum, padding, margin, spacing, horizontal, vertical, font, font_size, text_align, variation = "")` | Sets supplied layout and typography defaults. Use `ui.align` for placement, `font.align` for text, and nil to clear the rule's font. |
 | `ui.theme_colors(theme, control, text, surface, hover, pressed, disabled, accent, focus, background, variation = "")` | Sets supplied palette colors. Surface and interaction colors apply to built-in controls. Accent colors apply to indicators and focus colors apply to the focus outline. Use background for a flat fill on any node. |
 | `ui.theme_skin(theme, control, normal, hover, pressed, disabled, borders, focused)` | Replaces the rule's complete skin. Missing states use normal. Omit all images to clear the rule's skin. Optional borders apply ninepatch to every supplied image and must fit each one. |
