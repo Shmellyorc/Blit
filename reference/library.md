@@ -1938,6 +1938,10 @@ results after use.
 | `ui.reset_viewport() -> void` | Returns window UI to the gameplay surface and releases the separate surface. Also happens when the window closes. |
 | `ui.draw(root, position = vec2(0, 0), size, preview_overlay)` | Lays out and paints a retained tree in logical pixels on the active window or canvas. Omitted dimensions use the root's fixed sizes or the target dimensions. Children paint in ascending layer order with insertion order breaking ties. Scroll, list, and clipped containers restrict rendering to their content bounds. |
 
+Dropdown choices in OptionButton and MenuButton track the pointer against
+the current popup layout. Pointer activation requires releasing over the
+choice that received the press.
+
 The UI inherits the gameplay resolution until `ui.set_viewport` is called.
 With a separate viewport, `ui.draw` on the window paints a transparent layer
 above gameplay. `ui.update` uses the UI resolution for layout and converts

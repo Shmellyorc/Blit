@@ -1067,8 +1067,8 @@ static const char *draw_popup(const UiDraw *draw, UiNode *node, UiChoicePopup ch
     ui_merge_colors(&theme, &node->themed_colors, node->themed_colors.defined);
     ui_merge_colors(&theme, &inherited, inherited.defined);
     bool captured = picker ? color_capture != 0 : choices.pressed != SIZE_MAX;
-    bool hovered = draw->interaction->pointer_present && !draw->interaction->pointer_outside &&
-                   ui_contains_point(bounds, draw->interaction->pointer);
+    bool point_in_popup = !draw->interaction->pointer_outside && ui_contains_point(visible, draw->interaction->pointer);
+    bool hovered = draw->interaction->pointer_present && point_in_popup;
     bool focused = object_handle_equal(draw->focused, node->handle);
     UiPartState surface = captured ? UI_PART_PRESSED : hovered ? UI_PART_HOVERED :
                           focused ? UI_PART_FOCUSED : UI_PART_NORMAL;
@@ -1081,13 +1081,16 @@ static const char *draw_popup(const UiDraw *draw, UiNode *node, UiChoicePopup ch
     }
     size_t first = choices.first;
     if (first > node->choice_count - geometry.count) first = node->choice_count - geometry.count;
+    // The popup can move or show a different visible range after input routing.
+    size_t hovered_row = point_in_popup && (hovered || captured) ?
+                         ui_choice_row(&geometry, draw->interaction->pointer) : SIZE_MAX;
     for (size_t i = 0; i < geometry.count && !failure; ++i) {
         size_t index = first + i;
         Rect row = {bounds.x, bounds.y + (double)i * geometry.row_height, bounds.width, geometry.row_height};
         UiPartState selected = node->kind == UI_OPTIONBUTTON && index == (size_t)ui_selected(node) ?
                                UI_PART_SELECTED : UI_PART_NORMAL;
-        UiPartState state = index == choices.pressed && index == choices.hovered ? UI_PART_PRESSED :
-                            index == choices.hovered ? UI_PART_HOVERED :
+        UiPartState state = i == hovered_row && index == choices.pressed ? UI_PART_PRESSED :
+                            i == hovered_row ? UI_PART_HOVERED :
                             index == choices.active ? UI_PART_FOCUSED : selected;
         UiThemeColor color = state == UI_PART_PRESSED ? UI_PRESSED_COLOR : UI_HOVER_COLOR;
         const UiPartRule *rule = part_rule(node, UI_PART_ITEM, state, selected);

@@ -248,7 +248,8 @@ static int choice_popup_input(void)
     frame.pointer_down = frame.pointer_pressed = false;
     frame.pointer_outside = frame.pointer_released = true;
     CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
-    CHECK(interaction.overlay_count == 1 && interaction.choices.hovered == SIZE_MAX && notices.count == 0);
+    CHECK(interaction.overlay_count == 1 && interaction.pointer_outside &&
+          interaction.choices.pressed == SIZE_MAX && ui_selected(nodes[2]) == -1 && notices.count == 0);
     CHECK(!ui_trigger(&interaction, nodes[2], page_lookup, nodes, &notices));
     for (unsigned i = 0; i < 2; ++i) {
         CHECK(!ui_trigger(&interaction, nodes[2], page_lookup, nodes, &notices));

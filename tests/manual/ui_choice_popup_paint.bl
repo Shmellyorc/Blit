@@ -1,0 +1,112 @@
+import canvas
+import draw
+import image
+import input
+import system
+import ui
+
+fn author()
+    theme := { rules := [
+            { control := ui.control.ALL, parts := [
+                    { part := ui.part.ITEM, color := #263747 },
+                    { part := ui.part.ITEM, state := ui.state.FOCUSED, color := #30497c },
+                    { part := ui.part.ITEM, state := ui.state.HOVERED, color := #78468e },
+                    { part := ui.part.ITEM, state := ui.state.PRESSED, color := #995a40 },
+                    { part := ui.part.ITEM, state := ui.state.SELECTED, color := #32836a },
+                    { part := ui.part.POPUP, color := #1c292e }
+                ] }
+        ] }
+    ui.save_theme("choices.uitheme", theme)
+    free(theme)
+end
+
+surface : any
+
+fn row_sample_y(row : int, opener_y : int) -> int
+    return opener_y + 24 + row * 24 + 10
+end
+
+fn paint(root : ui_node, y : int, expected : color, label : string)
+    draw.clear(#071625)
+    ui.draw(root)
+    pixels := canvas.to_image(surface)
+    defer free(pixels)
+    actual := image.get_pixel(pixels, 120, y)
+    assert(actual == expected, "{label} row at {y} expected {expected}, got {actual}")
+end
+
+fn poll(root : ui_node)
+    input.poll()
+    ui.update(root)
+end
+
+fn apply_choice(root : ui_node, label : string)
+    opener := ui.child(root, 0)
+    ui.style(opener, size = vec2(128, 24), offset = vec2(12, 12), font_size = 12)
+    theme := ui.load_theme("choices.uitheme")
+    ui.set_theme(root, theme)
+    free(theme)
+    ui.draw(root)
+    ui.activate(opener)
+    changes := 0
+    opener.changed.connect(fn(index : int) changes += 1 end)
+
+    first := row_sample_y(0, 12)
+    second := row_sample_y(1, 12)
+    third := row_sample_y(2, 12)
+    shifted_first := row_sample_y(0, 36)
+    shifted_second := row_sample_y(1, 36)
+    poll(root)
+    paint(root, second, #78468e, label)
+    poll(root)
+    paint(root, second, #995a40, label)
+    ui.style(opener, offset = vec2(12, 36))
+    paint(root, shifted_first, #78468e, label)
+    paint(root, shifted_second, #263747, label)
+
+    poll(root)
+    ui.style(opener, offset = vec2(12, 12))
+    paint(root, second, #995a40, label)
+    poll(root)
+    assert(changes == 1 and ui.value(opener) == 1, label)
+
+    ui.activate(opener)
+    poll(root)
+    ui.style(opener, offset = vec2(12, 36))
+    poll(root)
+    assert(changes == 1 and ui.value(opener) == 1, "Release over a different row must leave {label} unchanged")
+
+    ui.style(opener, offset = vec2(12, 12))
+    poll(root)
+    paint(root, first, #263747, label)
+    if label == "OptionButton" then
+        paint(root, second, #32836a, label)
+        paint(root, third, #30497c, label)
+    else
+        paint(root, second, #30497c, label)
+        paint(root, third, #263747, label)
+    end
+    poll(root)
+    ui.style(opener, enabled = false)
+    paint(root, second, #071625, label)
+end
+
+args := system.arguments()
+defer free(args)
+if find(args, "author") != nil then
+    author()
+else
+    surface = canvas.create(280, 180)
+    draw.target(surface)
+    names := ["First", "Second", "Third"]
+    defer free(names)
+    option := ui.panel(ui.optionbutton(names, dropdown = true), size = vec2(280, 180), padding = 0)
+    apply_choice(option, "OptionButton")
+    free(option)
+    menu := ui.panel(ui.menubutton("Tools", names), size = vec2(280, 180), padding = 0)
+    apply_choice(menu, "MenuButton")
+    free(menu)
+    draw.target(nil)
+    free(surface)
+    print("Choice popup paint and capture verified")
+end

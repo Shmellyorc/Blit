@@ -29,7 +29,6 @@ typedef struct {
 typedef struct {
     size_t first;
     size_t active;
-    size_t hovered;
     size_t pressed;
 } UiChoicePopup;
 

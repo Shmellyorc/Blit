@@ -1427,7 +1427,7 @@ const char *ui_trigger(UiInteraction *interaction, UiNode *node, UiResolve resol
     interaction->overlays[interaction->overlay_count++] = (UiOverlayEntry){.node = node->handle, .transient = true};
     interaction->hovered = interaction->pressed = interaction->overlay_pointer = (ObjectHandle){0};
     size_t active = node->kind == UI_OPTIONBUTTON ? (size_t)ui_selected(node) : 0;
-    interaction->choices = (UiChoicePopup){.first = active, .active = active, .hovered = SIZE_MAX, .pressed = SIZE_MAX};
+    interaction->choices = (UiChoicePopup){.first = active, .active = active, .pressed = SIZE_MAX};
     return NULL;
 }
 
@@ -1446,24 +1446,23 @@ static const char *choice_input(UiInteraction *interaction, UiNode *node, const 
         if (geometry.count && choices->active >= choices->first + geometry.count)
             choices->first = choices->active - geometry.count + 1;
     }
-    bool inside = geometry.count && pointer_in_bounds(input, geometry.bounds);
-    if (inside && input->wheel.y != 0) {
+    size_t row = input->pointer_present && !input->pointer_outside ?
+                 ui_choice_row(&geometry, input->pointer) : SIZE_MAX;
+    if (row != SIZE_MAX && input->wheel.y != 0) {
         double offset = fmin(3, ceil(fabs(input->wheel.y)));
         choices->first = (size_t)fmax(0, fmin((double)limit, (double)choices->first + (input->wheel.y > 0 ? -offset : offset)));
         if (choices->active < choices->first) choices->active = choices->first;
         if (choices->active >= choices->first + geometry.count) choices->active = choices->first + geometry.count - 1;
         choices->pressed = SIZE_MAX;
     }
-    choices->hovered = inside ? choices->first + (size_t)((input->pointer.y - geometry.bounds.y) / geometry.row_height) :
-                                SIZE_MAX;
-    if (choices->hovered >= choices->first + geometry.count) choices->hovered = SIZE_MAX;
+    size_t hovered = row == SIZE_MAX ? SIZE_MAX : choices->first + row;
     if (input->pointer_pressed) {
-        choices->pressed = choices->hovered;
+        choices->pressed = hovered;
         if (choices->pressed == SIZE_MAX) close_transient(interaction);
     }
     size_t chosen = SIZE_MAX;
     if (input->pointer_released) {
-        if (choices->pressed == choices->hovered) chosen = choices->pressed;
+        if (choices->pressed == hovered) chosen = choices->pressed;
         choices->pressed = SIZE_MAX;
     }
     if (input->activate) chosen = choices->active;

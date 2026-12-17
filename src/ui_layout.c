@@ -523,6 +523,13 @@ UiChoiceGeometry ui_choice_geometry(const UiNode *node, Rect viewport)
     return (UiChoiceGeometry){bounds, count, row};
 }
 
+size_t ui_choice_row(const UiChoiceGeometry *geometry, Vec2 point)
+{
+    if (!geometry->count || !ui_contains_point(geometry->bounds, point)) return SIZE_MAX;
+    size_t row = (size_t)((point.y - geometry->bounds.y) / geometry->row_height);
+    return row < geometry->count ? row : SIZE_MAX;
+}
+
 static Rect range_rect(Rect area, bool horizontal, double start, double length, double cross, double thickness)
 {
     return horizontal ? (Rect){area.x + start, area.y + cross, length, thickness} :

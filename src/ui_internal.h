@@ -220,6 +220,7 @@ UiPopupPlacement ui_popup_placement(Rect anchor, Rect viewport, Vec2 size, doubl
 void ui_set_choice_typography(UiNode *node, const Font *font, TextLayoutOptions options);
 const char *ui_choice_label(UiNode *node, size_t index, const TextLayout **label);
 UiChoiceGeometry ui_choice_geometry(const UiNode *node, Rect viewport);
+size_t ui_choice_row(const UiChoiceGeometry *geometry, Vec2 point);
 
 typedef struct {
     Text text;
