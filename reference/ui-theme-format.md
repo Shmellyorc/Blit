@@ -31,6 +31,14 @@ pixels of the source atlas. An optional native ninepatch `patch` uses
 coordinates relative to that region when supplied. Choose applicable parts
 and states from `ui.control_info`.
 
+`FRAME` paints the outer edge of a UIWindow, Dialog, or FileDialog
+independently of its `POPUP` surface. A color draws a border one logical pixel wide.
+An image or ninepatch paints over the full window bounds. Use a transparent
+image center or `patch.fill.NONE` for the patch center to expose the window
+contents. `FOCUSED` applies while the window or its contents hold focus.
+An explicit frame takes the place of the default outline on the focused
+window. An explicit `FOCUS` paint still draws over the frame.
+
 ```blit
 import patch
 import ui

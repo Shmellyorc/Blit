@@ -135,6 +135,7 @@ ui.skin_part(sample_dialog, ui.part.POPUP, #3150a0)
 ui.skin_part(sample_dialog, ui.part.TITLE_BAR, #10151d)
 ui.skin_part(sample_dialog, ui.part.TITLE_BAR, #4d5ae0, state = ui.state.FOCUSED)
 ui.skin_part(sample_dialog, ui.part.CLOSE, #e07261)
+ui.skin_part(sample_dialog, ui.part.FRAME, #82ba9b, state = ui.state.FOCUSED)
 sample_root := ui.panel(sample_dialog)
 notices := 0
 sample_dialog.changed.connect(fn(open : bool) notices += 1 end)
@@ -149,14 +150,16 @@ free(layout)
 preview_pixels := canvas.to_image(target)
 title_painted := false
 close_painted := false
+frame_painted := false
 for y in 78 then
     for x in 96 then
         pixel := image.get_pixel(preview_pixels, x, y)
         if pixel == #4d5ae0 then title_painted = true end
         if pixel == #e07261 then close_painted = true end
+        if pixel == #82ba9b then frame_painted = true end
     end
 end
-assert(title_painted and close_painted)
+assert(title_painted and close_painted and frame_painted)
 
 ui.close_popup(editor_dialog)
 ui.open_popup(sample_dialog)

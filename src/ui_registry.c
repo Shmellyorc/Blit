@@ -13,7 +13,7 @@
 #define WINDOWED (FLOATING | CLIP | UI_CONTROL_TITLED | TEXTUAL)
 #define RANGE (P(TRACK) | P(FILL) | P(THUMB))
 #define EDIT (P(SELECTION) | P(CARET) | P(COMPOSITION))
-#define CHROME (P(TITLE_BAR) | P(CLOSE) | P(BACKDROP))
+#define CHROME (P(TITLE_BAR) | P(CLOSE) | P(BACKDROP) | P(FRAME))
 
 const UiControlSpec ui_control_specs[UI_CONTROL_COUNT] = {
 #define CONTROL(kind, native, name, policy, flags, drawn) \
@@ -56,6 +56,7 @@ const Text ui_part_names[UI_PART_COUNT] = {
     NAME(PAGE), NAME(FOLD_HEADER), NAME(CANVAS), NAME(INCREMENT), NAME(DECREMENT), NAME(POPUP),
     NAME(ITEM), NAME(SWATCH), NAME(EXPANDER), NAME(BACKDROP), NAME(TITLE_BAR), NAME(CLOSE),
     NAME(RESIZE), NAME(SUBMENU), NAME(DROP_INDICATOR), NAME(CONNECTOR), NAME(HANDLE), NAME(SWATCH_COLOR),
+    NAME(FRAME),
 };
 
 const Text ui_part_state_names[UI_PART_STATE_COUNT] = {
@@ -138,7 +139,7 @@ static unsigned drawn_part_states(UiKind kind, UiPart part)
     case UI_PART_TITLE_BAR: return NORMAL | HOVERED | FOCUSED | (kind == UI_WINDOW ? PRESSED : 0);
     case UI_PART_CLOSE: case UI_PART_RESIZE: return POINTER;
     case UI_PART_DROP_INDICATOR: return DROP;
-    case UI_PART_FOCUS: case UI_PART_CARET: case UI_PART_COMPOSITION: return NORMAL | FOCUSED;
+    case UI_PART_FOCUS: case UI_PART_CARET: case UI_PART_COMPOSITION: case UI_PART_FRAME: return NORMAL | FOCUSED;
     case UI_PART_SELECTION: return NORMAL | FOCUSED | SELECTED;
     case UI_PART_BACKDROP: return NORMAL;
     case UI_PART_ITEM:
@@ -173,7 +174,7 @@ static unsigned accepted_part_states(UiPart part)
 {
     switch (part) {
     case UI_PART_DROP_INDICATOR: return DROP;
-    case UI_PART_FOCUS: case UI_PART_CARET: case UI_PART_COMPOSITION: return NORMAL | FOCUSED;
+    case UI_PART_FOCUS: case UI_PART_CARET: case UI_PART_COMPOSITION: case UI_PART_FRAME: return NORMAL | FOCUSED;
     case UI_PART_SELECTION: return NORMAL | FOCUSED | SELECTED;
     case UI_PART_BACKDROP: return NORMAL;
     case UI_PART_ITEM: case UI_PART_TAB: case UI_PART_SUBMENU: case UI_PART_CONNECTOR: return INTERACTIVE | SELECTED;

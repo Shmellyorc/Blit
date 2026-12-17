@@ -693,6 +693,25 @@ ui.skin_part(picker, ui.part.SWATCH_COLOR, #00000000, state = ui.state.DISABLED)
 free(picker)
 ```
 
+### Skin a window frame
+
+Set `FRAME` on a UIWindow, Dialog, or FileDialog to paint an outer border.
+`POPUP` still paints the surface. A color draws a border one logical pixel wide inside
+the window, and a frame ninepatch with its center omitted preserves the
+view of the content. A focused frame follows focus into the window's controls.
+
+```blit
+import ui
+
+tools := ui.window(ui.textbox("Search"), title = "Tools", size = vec2(220, 120))
+ui.skin_part(tools, ui.part.POPUP, #192737)
+ui.skin_part(tools, ui.part.FRAME, #4e627b)
+ui.skin_part(tools, ui.part.FRAME, #83cdd8, state = ui.state.FOCUSED)
+root := ui.panel(tools)
+ui.open_popup(tools)
+free(root)
+```
+
 ### Skin a split divider
 
 Use `DIVIDER` for the drag area and `HANDLE` for the centered grip. Give the

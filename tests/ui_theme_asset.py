@@ -89,7 +89,7 @@ def swatch_trace(project):
     shutil.copyfile(SOURCE / "tests/scripts/ui_swatch_draw.bl", project / script)
     (project / "publish.json").write_text(json.dumps({
         "name": "Swatch Fixture", "id": "org.blit.swatch-fixture", "version": "1.0.0",
-        "assets": {"include": ["assets/swatch.ui"]},
+        "assets": {"include": ["assets/swatch.ui", "assets/frame.ui"]},
     }), encoding="utf-8")
     command(BLIT, project, script, "--", "author")
     press, release = bytes((3, 1)), bytes((4, 1))
@@ -99,7 +99,7 @@ def swatch_trace(project):
         struct.pack("<QHBBdddddd", 16666667, len(event) // 2, 1, 0, x, y, 0, 0, 0, 0) + event
         for x, y, event in frames
     ))
-    expected = "Swatch foreground and separator skin verified"
+    expected = "Swatch foreground, separator and window frame skins verified"
     assert command(BLIT, project, "--replay-input", trace, script) == expected
     if PACKAGE:
         packaged = Path(command(BLIT, project, "build", "--backend", "vm", script).splitlines()[-1])

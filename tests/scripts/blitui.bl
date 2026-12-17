@@ -498,11 +498,25 @@ fn replay_resource(root : string, measure : bool)
     free(saved)
 end
 
+fn verify_dialog_frame(dialog : ui_node)
+    assert(ui.popup_open(dialog))
+    target := canvas.create(1280, 800)
+    defer free(target)
+    draw.target(target)
+    draw.clear(#111111)
+    ui.draw(designer.desktop, size = vec2(1280, 800))
+    bounds := ui.bounds(dialog)
+    pixels := canvas.to_image(target)
+    defer free(pixels)
+    assert(image.get_pixel(pixels, math.floor(bounds.x), math.floor(bounds.y + bounds.height * 0.5)) == #657d9d)
+    draw.target(nil)
+end
+
 fn verify_startup(root : string)
-    assert(ui.popup_open(named("welcome")))
+    verify_dialog_frame(named("welcome"))
     ui.activate(named("launch_folder"))
     picker := named("folder_picker")
-    assert(ui.popup_open(picker))
+    verify_dialog_frame(picker)
     ui.set_file_dialog_location(picker, root)
     ui.activate(picker)
     assert(ui.text(named("project_title")) == "Orbital Station")
@@ -822,6 +836,42 @@ fn verify_swatch_theme(root : string)
     ui.activate(named("theme_close"))
 end
 
+fn verify_frame_theme(root : string)
+    draft := {rules := [{control := ui.control.UIWINDOW, parts := [{part := ui.part.POPUP, color := #284764}]}]}
+    ui.save_theme("frame.uitheme", draft, root = root)
+    free(draft)
+    theme_editor.open(root, "frame.uitheme")
+    choose_paint(ui.part.FRAME, ui.state.FOCUSED, ui.control.UIWINDOW)
+    ui.set_value(named("theme_paint_color"), #c9795a)
+    ui.activate(named("theme_apply_paint"))
+    assert(ui.text(named("theme_status")) == "Unsaved changes")
+    designer.draw()
+    preview := canvas.to_image(theme_editor.preview_canvas)
+    border := false
+    for y in 478 then
+        for x in 42 then
+            if image.get_pixel(preview, x * 8, y) == #c9795a then
+                border = true
+                break
+            end
+        end
+        if border then break end
+    end
+    assert(border and contains_color(preview, vec2(335, 478), #284764))
+    free(preview)
+    ui.activate(named("theme_save"))
+    assert(ui.text(named("theme_status")) == "Saved frame.uitheme")
+    saved := ui.read_theme("frame.uitheme", root = root)
+    assert(saved.rules[0].parts[1].part == ui.part.FRAME and saved.rules[0].parts[1].state == ui.state.FOCUSED)
+    assert(saved.rules[0].parts[1].color == #c9795a)
+    free(saved)
+    ui.activate(named("theme_close"))
+    theme_editor.open(root, "frame.uitheme")
+    choose_paint(ui.part.FRAME, ui.state.FOCUSED, ui.control.UIWINDOW)
+    assert(ui.value(named("theme_paint_color")) == #c9795a)
+    ui.activate(named("theme_close"))
+end
+
 fn verify_overlay_documents(root : string)
     controls := [ui.control.UIWINDOW, ui.control.TOOLTIP]
     defer free(controls)
@@ -882,6 +932,7 @@ export fn enter()
         verify_theme_samples(root)
         verify_popup_theme(root)
         verify_swatch_theme(root)
+        verify_frame_theme(root)
         verify_overlay_documents(root)
     else
         designer.start(path.join(root, "hangar.ui"), true)

@@ -26,7 +26,9 @@ appearance := { rules := [
                 { part := ui.part.HANDLE, color := #62748c },
                 { part := ui.part.HANDLE, state := ui.state.HOVERED, color := #87b6e2 },
                 { part := ui.part.HANDLE, state := ui.state.PRESSED, color := #7fbcfa },
-                { part := ui.part.HANDLE, state := ui.state.FOCUSED, color := #87b6e2 }
+                { part := ui.part.HANDLE, state := ui.state.FOCUSED, color := #87b6e2 },
+                { part := ui.part.FRAME, color := #404e64 },
+                { part := ui.part.FRAME, state := ui.state.FOCUSED, color := #657d9d }
             ] },
         { control := ui.control.ALL, variation := "editor_surface", parts := [
                 { part := ui.part.BACKGROUND, image := atlas_path,

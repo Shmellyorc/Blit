@@ -263,7 +263,7 @@ def main():
             run(BLIT, app, "--check", "driver.bl")
             player = Path(run(BLIT, app, "build", "driver.bl", "--backend", "vm").splitlines()[-1])
             assert not list(player.parent.rglob("*.bl"))
-            for mode in ("blueprint", "theme"):
+            for mode in ("welcome", "blueprint", "theme"):
                 project = stage / f"standalone-{mode}"
                 prepare(project, mode)
                 assert run(player, project, project, mode) == EXPECTED

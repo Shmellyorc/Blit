@@ -2,6 +2,7 @@ import canvas
 import draw
 import image
 import input
+import patch
 import system
 import ui
 
@@ -25,6 +26,16 @@ fn author()
         {control := ui.control.HSEPARATOR, parts := [
             {part := ui.part.BACKGROUND, color := #a06833},
             {part := ui.part.DIVIDER, color := #00000000}
+        ]},
+        {control := ui.control.UIWINDOW, parts := [
+            {part := ui.part.POPUP, color := #20384a},
+            {part := ui.part.TITLE_BAR, color := #4d6380},
+            {part := ui.part.CLOSE, color := #7c4b51},
+            {part := ui.part.RESIZE, color := #38665d},
+            {part := ui.part.FRAME, color := #62d2b1},
+            {part := ui.part.FRAME, state := ui.state.FOCUSED, color := #da8069,
+             image := "assets/swatch.png", region := rect(4, 2, 5, 5),
+             patch := ninepatch(rect(0, 0, 5, 5), rect(2, 2, 2, 2), center = patch.fill.NONE)}
         ]}
     ]}
     ui.save_theme("assets/swatch.uitheme", theme)
@@ -33,6 +44,16 @@ fn author()
         color := #ff00ff, size := vec2(96, 24), theme := "assets/swatch.uitheme"}}
     ui.save_blueprint("assets/swatch.ui", picker)
     free(picker)
+    workspace := {control := ui.control.PANEL, properties := {theme := "assets/swatch.uitheme"}, children := [
+        {control := ui.control.UIWINDOW, refs := ["base"], properties := {title := "Base",
+            size := vec2(94, 80), offset := vec2(10, 8)}},
+        {control := ui.control.UIWINDOW, refs := ["top"], properties := {title := "Top",
+            size := vec2(104, 92), offset := vec2(60, 38)}, children := [
+            {control := ui.control.TEXTBOX, refs := ["field"], properties := {text := "Top", size := vec2(45, 22)}}
+        ]}
+    ]}
+    ui.save_blueprint("assets/frame.ui", workspace)
+    free(workspace)
 end
 
 fn pixels(picker : ui_node, target : canvas) -> image
@@ -47,6 +68,50 @@ fn frame(picker : ui_node, target : canvas, center : color)
     actual := pixels(picker, target)
     defer free(actual)
     assert(image.get_pixel(actual, 16, 12) == center)
+end
+
+fn verify_window_frames(target : canvas)
+    workspace := ui.load("assets/frame.ui")
+    defer free(workspace)
+    base := workspace.refs.base
+    top := workspace.refs.top
+
+    draw.clear(#121c26)
+    ui.draw(workspace, preview_overlay = top)
+    passive := canvas.to_image(target)
+    defer free(passive)
+    assert(not ui.popup_open(top))
+    assert(image.get_pixel(passive, 60, 94) == #da8069 and image.get_pixel(passive, 61, 94) == #da8069)
+    assert(image.get_pixel(passive, 62, 94) == #20384a)
+    assert(image.get_pixel(passive, 119, 46) == #4d6380)
+    assert(image.get_pixel(passive, 148, 52) == #7c4b51)
+    assert(image.get_pixel(passive, 155, 123) == #38665d)
+
+    ui.open_popup(top)
+    assert(ui.focused() == workspace.refs.field)
+    actual := pixels(workspace, target)
+    for y in 180 then
+        for x in 200 then assert(image.get_pixel(actual, x, y) == image.get_pixel(passive, x, y)) end
+    end
+    free(actual)
+
+    ui.open_popup(base)
+    assert(ui.focused() == base)
+    actual = pixels(workspace, target)
+    assert(image.get_pixel(actual, 10, 64) == #da8069 and image.get_pixel(actual, 11, 64) == #da8069)
+    assert(image.get_pixel(actual, 163, 94) == #62d2b1 and image.get_pixel(actual, 162, 94) == #20384a)
+    free(actual)
+    ui.close_popup(base)
+
+    ui.skin_part(top, ui.part.FRAME, #00000000, state = ui.state.FOCUSED)
+    actual = pixels(workspace, target)
+    assert(image.get_pixel(actual, 60, 94) == #20384a)
+    free(actual)
+    ui.skin_part(top, ui.part.FRAME, nil, state = ui.state.FOCUSED)
+    actual = pixels(workspace, target)
+    assert(image.get_pixel(actual, 60, 94) == #da8069)
+    free(actual)
+    ui.close_popup(top)
 end
 
 fn qualify()
@@ -106,6 +171,7 @@ fn qualify()
     assert(image.get_pixel(actual, 4, 10) == #121c26)
     free(actual)
     free(separator)
+    verify_window_frames(target)
     draw.target(nil)
     free(target)
 end
@@ -115,6 +181,6 @@ if count(args) > 0 and args[0] == "author" then
     author()
 else
     qualify()
-    print("Swatch foreground and separator skin verified")
+    print("Swatch foreground, separator and window frame skins verified")
 end
 free(args)

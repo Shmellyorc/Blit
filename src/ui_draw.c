@@ -116,6 +116,13 @@ static UiPartState chrome_state(const UiDraw *draw, const UiNode *node, UiPart p
     return fallback;
 }
 
+static const char *draw_window_frame(const UiDraw *draw, Rect box, const UiPartRule *rule, uint32_t tint)
+{
+    if (rule->image) return paint_part(draw->graphics, box, rule, tint);
+    uint32_t color = color_multiply(tint, rule->color);
+    return (color & 255u) ? draw_rect(draw->graphics, box, false, 1, color) : NULL;
+}
+
 static const char *draw_window_grip(const UiDraw *draw, const UiNode *node, uint32_t tint, uint32_t color)
 {
     Rect grip = ui_window_grip(node);
@@ -844,7 +851,8 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
             failure = draw_control(draw, node, theme, tint, (UiPartState)state, image && !background, content_clip);
         }
     }
-    if (!failure && ui_titled_overlay(node->kind) && node->style.clip) {
+    bool titled = ui_titled_overlay(node->kind);
+    if (!failure && titled && node->style.clip) {
         content_clip = ui_intersection(content_clip, ui_overlay_body(node));
         failure = set_draw_scissor(draw, &content_clip);
     }
@@ -865,6 +873,11 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
     if (node->style.clip) {
         const char *restored = set_draw_scissor(draw, &clip);
         failure = failure ? failure : restored;
+    }
+    const UiPartRule *frame = NULL;
+    if (!failure && own_visible && titled) {
+        frame = part_rule(node, UI_PART_FRAME, (UiPartState)state, UI_PART_NORMAL);
+        if (frame) failure = draw_window_frame(draw, node->bounds, frame, tint);
     }
     if (!failure && own_visible && node->kind == UI_WINDOW)
         failure = draw_window_grip(draw, node, tint, color_multiply(tint, theme->colors[UI_TEXT_COLOR]));
@@ -888,8 +901,9 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
     }
     if (!failure && own_visible && enabled && object_handle_equal(node->handle, draw->focused)) {
         const UiPartRule *focus = part_rule(node, UI_PART_FOCUS, UI_PART_FOCUSED, UI_PART_NORMAL);
-        failure = focus ? paint_part(draw->graphics, node->bounds, focus, tint) :
-                          draw_rect(draw->graphics, node->bounds, false, 1, color_multiply(tint, theme->colors[UI_FOCUS_COLOR]));
+        if (focus) failure = paint_part(draw->graphics, node->bounds, focus, tint);
+        else if (!frame) failure = draw_rect(draw->graphics, node->bounds, false, 1,
+                                            color_multiply(tint, theme->colors[UI_FOCUS_COLOR]));
     }
     return failure;
 }
