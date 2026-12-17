@@ -53,12 +53,15 @@ fn snapshot(view : ui_node, target : canvas, size : vec2, update : bool) -> imag
     return canvas.to_image(target)
 end
 
-fn check(pixels : image, vertical : bool, along : int, part : ui.part, state : ui.state)
+fn check_part(pixels : image, x : int, y : int, part : ui.part, state : ui.state)
     expected := shade(part, state)
-    actual : color
-    if vertical then actual = image.get_pixel(pixels, 10, along)
-    else actual = image.get_pixel(pixels, along, 10) end
-    assert(actual == expected, "{part} at {along} in {state} expected {expected}, got {actual}")
+    actual := image.get_pixel(pixels, x, y)
+    assert(actual == expected, "{part} at {x}, {y} in {state} expected {expected}, got {actual}")
+end
+
+fn check(pixels : image, vertical : bool, along : int, part : ui.part, state : ui.state)
+    if vertical then check_part(pixels, 10, along, part, state)
+    else check_part(pixels, along, 10, part, state) end
 end
 
 fn verify_scrollbar(target : canvas, vertical : bool)
@@ -210,13 +213,86 @@ fn verify_progress(target : canvas)
     free(pixels)
 end
 
+fn check_channel(pixels : image, y : int, thumb_x : int, track : ui.state, thumb : ui.state)
+    check_part(pixels, 164, y, ui.part.TRACK, track)
+    check_part(pixels, 70, y, ui.part.FILL, track)
+    check_part(pixels, thumb_x, y + 3, ui.part.THUMB, thumb)
+end
+
+fn verify_picker(target : canvas, popup : bool)
+    size := vec2(224, 200)
+    picker : any = nil
+    y := 46
+    if popup then
+        picker = ui.colorpickerbutton("Paint", value = #806080)
+        ui.style(picker, size = vec2(184, 24))
+        y += 24
+    else
+        picker = ui.colorpicker(value = #806080)
+        ui.style(picker, size = vec2(184, 144), padding = 6)
+    end
+    root := ui.panel(picker, padding = 0)
+    defer free(root)
+    theme := ui.load_theme("assets/ranges.uitheme")
+    ui.set_theme(picker, theme)
+    free(theme)
+    ui.layout(root, size = size)
+    if popup then ui.activate(picker)
+    else ui.focus(picker) end
+
+    pixels := snapshot(root, target, size, false)
+    check_channel(pixels, y, 121, ui.state.FOCUSED, ui.state.FOCUSED)
+    check_channel(pixels, y + 26, 108, ui.state.NORMAL, ui.state.NORMAL)
+    free(pixels)
+    pixels = snapshot(root, target, size, true) // Hover the red track away from its thumb.
+    check_channel(pixels, y, 121, ui.state.HOVERED, ui.state.FOCUSED)
+    free(pixels)
+    pixels = snapshot(root, target, size, true) // A track press moves its thumb under the pointer.
+    check_channel(pixels, y, 90, ui.state.PRESSED, ui.state.HOVERED)
+    assert(ui.value(picker) == #336080)
+    free(pixels)
+    pixels = snapshot(root, target, size, true) // Drag across the green track while red owns capture.
+    check_channel(pixels, y, 140, ui.state.PRESSED, ui.state.FOCUSED)
+    check_channel(pixels, y + 26, 108, ui.state.HOVERED, ui.state.NORMAL)
+    assert(ui.value(picker) == #ae6080)
+    free(pixels)
+    pixels = snapshot(root, target, size, true)
+    check_channel(pixels, y, 154, ui.state.FOCUSED, ui.state.FOCUSED)
+    assert(ui.value(picker) == #d06080, "Capture must apply the last sample to the original channel")
+    free(pixels)
+    pixels = snapshot(root, target, size, true)
+    check_channel(pixels, y, 154, ui.state.FOCUSED, ui.state.HOVERED)
+    free(pixels)
+    pixels = snapshot(root, target, size, true) // The thumb uses its own ninepatch while captured.
+    check_channel(pixels, y, 154, ui.state.FOCUSED, ui.state.PRESSED)
+    free(pixels)
+    pixels = snapshot(root, target, size, true) // Capture survives leaving the picker.
+    check_part(pixels, 70, y, ui.part.FILL, ui.state.FOCUSED)
+    check_part(pixels, 173, y + 3, ui.part.THUMB, ui.state.PRESSED)
+    assert(ui.value(picker) == #ff6080)
+    free(pixels)
+    pixels = snapshot(root, target, size, true)
+    check_channel(pixels, y, 104, ui.state.FOCUSED, ui.state.HOVERED)
+    assert(ui.value(picker) == #566080)
+    free(pixels)
+
+    ui.style(picker, enabled = false)
+    pixels = snapshot(root, target, size, true)
+    if popup then assert(image.get_pixel(pixels, 164, y) == #101820)
+    else check_channel(pixels, y, 104, ui.state.DISABLED, ui.state.DISABLED) end
+    free(pixels)
+end
+
 args := system.arguments()
 if find(args, "author") != nil then
     author()
 else
-    target := canvas.create(132, 132)
+    picker := find(args, "picker") != nil or find(args, "picker-popup") != nil
+    target := canvas.create(224, 200)
     draw.target(target)
-    if find(args, "slider") != nil then
+    if picker then
+        verify_picker(target, find(args, "picker-popup") != nil)
+    else if find(args, "slider") != nil then
         verify_slider(target)
         verify_progress(target)
     else verify_scrollbar(target, find(args, "vertical") != nil) end

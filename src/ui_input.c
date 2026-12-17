@@ -1372,6 +1372,7 @@ static const char *picker_pointer(UiInteraction *interaction, UiNode *node, Rect
     Rect area = ui_picker_track_area(ui_picker_row(content, capture));
     UiRange range = {.maximum = 255, .value = ui_picker_channel(ui_color(node), channel)};
     UiRangeGeometry geometry = ui_range_box(area, range, (UiRangeStyle){0}, UI_SLIDER);
+    if (input->pointer_pressed) interaction->range_capture = ui_range_part_at(&geometry, input->pointer);
     return picker_value(node, channel, range_pointer_value(geometry, range, input->pointer, 0), notices);
 }
 
@@ -2104,6 +2105,7 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
     // Keyboard and wheel paths can finish a frame without reaching the pointer handler.
     if (input.pointer_released || input.pointer_canceled || !input.pointer_down) {
         interaction->pressed = (ObjectHandle){0};
+        interaction->color_capture = 0;
         interaction->range_capture = UI_PART_COUNT;
     }
     return failure;

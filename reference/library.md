@@ -1972,6 +1972,11 @@ bars increase from bottom to top. Vertical scrollbars increase from top to
 bottom. Set `reversed` to flip the direction. A positive scrollbar page sizes
 the thumb relative to the page plus the scrollable span.
 
+The channel sliders in ColorPicker and ColorPickerButton use the same skin
+states as ordinary sliders. `ui.part.FILL` follows the track state, and the
+thumb has its own hover and press states. A held drag keeps the original
+channel and part captured even when the pointer moves over another channel.
+
 Scrollbar buttons step by the configured increment or one twentieth of
 the range when the increment is zero. Keyboard navigation uses the same
 step. Reversing the bar swaps the locations of its decrement and increment

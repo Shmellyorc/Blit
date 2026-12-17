@@ -259,23 +259,39 @@ static bool range_pointer_over(const UiDraw *draw, const UiNode *node)
            object_handle_equal(draw->hovered, node->handle);
 }
 
-static UiPartState range_part_state(const UiDraw *draw, const UiNode *node, UiPart part, bool hovered, UiPartState state)
+static UiPart range_pointer_capture(const UiDraw *draw, const UiNode *node)
+{
+    return draw->interaction && object_handle_equal(draw->pressed, node->handle) ?
+           draw->interaction->range_capture : UI_PART_COUNT;
+}
+
+static UiPartState range_resting_state(const UiDraw *draw, const UiNode *node, UiPartState state)
 {
     if (state == UI_PART_DISABLED) return state;
-    if ((hovered || part == UI_PART_TRACK || part == UI_PART_THUMB) && draw->interaction &&
-        draw->interaction->range_capture == part && object_handle_equal(draw->pressed, node->handle))
-        return UI_PART_PRESSED;
-    if (hovered) return UI_PART_HOVERED;
     return object_handle_equal(draw->focused, node->handle) ? UI_PART_FOCUSED : UI_PART_NORMAL;
+}
+
+static UiPartState range_part_state(UiPart part, UiPart hovered, UiPart captured, UiPartState resting)
+{
+    if (resting == UI_PART_DISABLED) return resting;
+    if (part == captured && (part == hovered || part == UI_PART_TRACK || part == UI_PART_THUMB))
+        return UI_PART_PRESSED;
+    return part == hovered ? UI_PART_HOVERED : resting;
+}
+
+static UiRangePaintStates range_part_states(UiPart hovered, UiPart captured, UiPartState resting)
+{
+    return (UiRangePaintStates){range_part_state(UI_PART_TRACK, hovered, captured, resting),
+                               range_part_state(UI_PART_THUMB, hovered, captured, resting)};
 }
 
 static const char *draw_scrollbar_arrow(const UiDraw *draw, const UiNode *node, Rect box,
                                         const UiRangeGeometry *geometry, int direction, const UiTheme *theme,
-                                        uint32_t tint, UiPartState state, UiPart hovered)
+                                        uint32_t tint, UiPartState resting, UiPart hovered, UiPart captured)
 {
     if (!drawable(box)) return NULL;
     UiPart part = direction < 0 ? UI_PART_DECREMENT : UI_PART_INCREMENT;
-    UiPartState arrow_state = range_part_state(draw, node, part, part == hovered, state);
+    UiPartState arrow_state = range_part_state(part, hovered, captured, resting);
     const UiPartRule *rule = part_rule(node, part, arrow_state, UI_PART_NORMAL);
     if (rule) return paint_part(draw->graphics, box, rule, tint);
     UiThemeColor surface = arrow_state == UI_PART_DISABLED ? UI_DISABLED_COLOR :
@@ -301,18 +317,23 @@ static const char *draw_range(const UiDraw *draw, const UiNode *node, const UiTh
     bool slider = ui_slider_kind(node->kind);
     UiRangePaintStates states = {state, state};
     UiPart hovered = UI_PART_COUNT;
-    if ((slider || scrollbar) && draw->interaction && (state == UI_PART_HOVERED || state == UI_PART_PRESSED)) {
+    UiPart captured = UI_PART_COUNT;
+    UiPartState resting = state;
+    if ((slider || scrollbar) && (state == UI_PART_HOVERED || state == UI_PART_PRESSED) && draw->interaction) {
         if (range_pointer_over(draw, node)) hovered = ui_range_part_at(&geometry, draw->interaction->pointer);
-        states.track = range_part_state(draw, node, UI_PART_TRACK, hovered == UI_PART_TRACK, state);
-        states.thumb = range_part_state(draw, node, UI_PART_THUMB, hovered == UI_PART_THUMB, state);
+        captured = range_pointer_capture(draw, node);
+        resting = range_resting_state(draw, node, state);
+        states = range_part_states(hovered, captured, resting);
     }
     const char *failure = draw_range_parts(draw, node, geometry, states, tint,
                                            skinned ? 0 : color_multiply(tint, theme->colors[UI_SURFACE_COLOR]),
                                            color_multiply(tint, theme->colors[UI_ACCENT_COLOR]), slider, scrollbar);
     if (!failure && geometry.button_length > 0)
-        failure = draw_scrollbar_arrow(draw, node, ui_scrollbar_button(&geometry, false), &geometry, -1, theme, tint, state, hovered);
+        failure = draw_scrollbar_arrow(draw, node, ui_scrollbar_button(&geometry, false), &geometry, -1,
+                                       theme, tint, resting, hovered, captured);
     if (!failure && geometry.button_length > 0)
-        failure = draw_scrollbar_arrow(draw, node, ui_scrollbar_button(&geometry, true), &geometry, 1, theme, tint, state, hovered);
+        failure = draw_scrollbar_arrow(draw, node, ui_scrollbar_button(&geometry, true), &geometry, 1,
+                                       theme, tint, resting, hovered, captured);
     return failure;
 }
 
@@ -364,8 +385,12 @@ static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect boun
         UiRange range = {.maximum = 255, .value = ui_picker_channel(picker->color, i)};
         if (!failure && drawable(area)) {
             UiRangeGeometry geometry = ui_range_box(area, range, (UiRangeStyle){0}, UI_SLIDER);
+            UiPart hovered_part = hovered && ui_contains_point(area, interaction->pointer) ?
+                                  ui_range_part_at(&geometry, interaction->pointer) : UI_PART_COUNT;
+            UiPart captured_part = captured ? interaction->range_capture : UI_PART_COUNT;
+            UiPartState resting = state == UI_PART_DISABLED ? state : active ? UI_PART_FOCUSED : UI_PART_NORMAL;
             uint32_t accent = row_state == UI_PART_DISABLED ? theme->colors[UI_DISABLED_COLOR] : channels[i];
-            failure = draw_range_parts(draw, node, geometry, (UiRangePaintStates){row_state, row_state}, tint,
+            failure = draw_range_parts(draw, node, geometry, range_part_states(hovered_part, captured_part, resting), tint,
                                        color_multiply(tint, theme->colors[UI_PRESSED_COLOR]),
                                        color_multiply(tint, accent), true, false);
         }
@@ -774,12 +799,14 @@ static const char *draw_spin_buttons(const UiDraw *draw, const UiNode *node, con
 {
     const char *failure = NULL;
     bool pointer = range_pointer_over(draw, node);
+    UiPart captured = range_pointer_capture(draw, node);
+    UiPartState resting = range_resting_state(draw, node, state);
     for (unsigned i = 0; i < 2 && !failure; ++i) {
         bool increment = i == 0;
         Rect box = ui_spin_button(node, increment);
         UiPart part = increment ? UI_PART_INCREMENT : UI_PART_DECREMENT;
-        bool hovered = pointer && ui_contains_point(box, draw->interaction->pointer);
-        UiPartState arrow_state = range_part_state(draw, node, part, hovered, state);
+        UiPart hovered = pointer && ui_contains_point(box, draw->interaction->pointer) ? part : UI_PART_COUNT;
+        UiPartState arrow_state = range_part_state(part, hovered, captured, resting);
         const UiPartRule *rule = part_rule(node, part, arrow_state, UI_PART_NORMAL);
         if (rule) {
             failure = paint_part(draw->graphics, box, rule, tint);

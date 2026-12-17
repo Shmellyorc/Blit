@@ -188,10 +188,18 @@ def range_skin_trace(project):
            (90, b""), (90, press), (60, release), (60, press), (70, b""), (128, release),
            (110, b""), (110, press), (110, release)]
     slider = [(90, b""), (90, press), (60, release), (60, press), (128, release)]
+    picker = [(90, 46, b""), (90, 46, press), (140, 72, b""), (154, 72, release),
+              (154, 46, b""), (154, 46, press), (211, 174, b""), (104, 46, release), (104, 46, b"")]
+    cases = {
+        "horizontal": [(x, 10, event) for x, event in bar],
+        "vertical": [(10, y, event) for y, event in bar],
+        "slider": [(x, 10, event) for x, event in slider],
+        "picker": picker,
+        "picker-popup": [(x, y + 24, event) for x, y, event in picker],
+    }
     traces = {}
-    for mode, samples in (("horizontal", bar), ("vertical", bar), ("slider", slider)):
+    for mode, frames in cases.items():
         trace = project / f"{mode}.inp"
-        frames = [(10, axis, event) if mode == "vertical" else (axis, 10, event) for axis, event in samples]
         trace.write_bytes(b"BLITINPT\x01\0\0\0" + b"".join(
             struct.pack("<QHBBdddddd", 16666667, bool(event), 1, 0, x, y, 0, 0, 0, 0) + event
             for x, y, event in frames
