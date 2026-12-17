@@ -693,6 +693,9 @@ typedef struct {
     Heap index;
     Value files;
     RebuiltAsset *assets;
+    UiAssets validation;
+    UiBlueprintInstanceContext instance;
+    char *issue;
     bool revisions;
 } Rebuild;
 
@@ -718,7 +721,11 @@ static const char *stage_rebuild(Rebuild *rebuild, Text path, size_t index, Stri
     FileBytes original = {0}, compiled = {0};
     const char *failure = ui_blueprint_read_file(asset->destination, &original);
     if (!failure) failure = ui_blueprint_recompile(rebuild->root, path, &original, read_rebuilt, rebuild, &compiled, detail);
-    if (!failure && (original.count != compiled.count || memcmp(original.data, compiled.data, original.count) != 0)) {
+    bool changed = !failure && (original.count != compiled.count || memcmp(original.data, compiled.data, original.count) != 0);
+    if (changed && rebuild->validation.vfs) {
+        failure = ui_blueprint_author_instance(rebuild->validation, rebuild->instance, path, &compiled, NULL, rebuild->issue);
+    }
+    if (changed && !failure) {
         ui_asset_revision_bytes(&original, asset->before);
         if (rebuild->revisions) ui_asset_revision_bytes(&compiled, asset->after);
         int code = file_stage(asset->destination, &asset->staged);
@@ -752,14 +759,22 @@ static HeapStatus add_rebuild_result(UiWorkspaceContext context, Value updated, 
     return status;
 }
 
-const char *ui_workspace_rebuild(UiWorkspaceContext context, Value project, Text changed, bool revisions, Value *result)
+const char *ui_workspace_rebuild(UiWorkspaceContext context, Value project, Text changed, bool revisions,
+                                 const UiAssets *validation_assets, Value *result, char issue[UI_BLUEPRINT_ERROR_BYTES])
 {
     WorkspaceScan scan = {.context = context};
     char *root = NULL;
     FileNames ordered = {0};
     const char *failure = scan_project(&scan, project, &root);
     if (!failure) failure = ui_blueprint_dependents(root, &scan.files, changed, &ordered, context.detail);
-    Rebuild rebuild = {.root = root, .revisions = revisions};
+    Vfs workspace = {0};
+    Rebuild rebuild = {.root = root, .revisions = revisions, .issue = issue,
+                       .instance = {context.heap, context.frame, context.site}};
+    if (!failure && validation_assets && ordered.count) {
+        failure = vfs_init(&workspace, root);
+        rebuild.validation = *validation_assets;
+        rebuild.validation.vfs = &workspace;
+    }
     if (!failure) {
         rebuild.assets = ordered.count ? calloc(ordered.count, sizeof *rebuild.assets) : NULL;
         if (ordered.count && !rebuild.assets) failure = "out of memory staging UI blueprint rebuild";
@@ -821,6 +836,7 @@ const char *ui_workspace_rebuild(UiWorkspaceContext context, Value project, Text
     free(rebuild.assets);
     file_names_destroy(&ordered);
     destroy_workspace_scan(&scan);
+    vfs_destroy(&workspace);
     free(root);
     return failure;
 }

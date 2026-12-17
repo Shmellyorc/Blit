@@ -296,7 +296,7 @@ ui.preview_blueprint Instantiate an unsaved draft through the blueprint runtime.
 ui.open_project Resolve a local project folder, manifest or selected blueprint.
 ui.save_project Write a portable versioned UI project manifest.
 ui.project_assets Discover authoring assets and report missing links and resources.
-ui.rebuild_project Recompile linked blueprints across the workspace or follow dependents of a specific changed file. Request previous and new content revisions to track the replaced assets.
+ui.rebuild_project Recompile linked blueprints across the workspace or follow dependents of a specific changed file. Request content revisions to track replacements. Enable validation to check runtime construction before replacing any rebuilt file.
 ui.load_theme Load a binary UI theme and prepare its shared media.
 ui.read_theme Read an editable theme document from a local asset.
 ui.save_theme Validate an editable theme and write a binary asset. Pass an expected content revision to protect the original.

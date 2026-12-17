@@ -9,6 +9,22 @@
 
 #define AUTHOR_TABLE(type) struct { type *data; size_t count, capacity; }
 
+const char *ui_blueprint_author_instance(UiAssets assets, UiBlueprintInstanceContext context, Text path,
+                                         const FileBytes *compiled, Value *preview, char issue[UI_BLUEPRINT_ERROR_BYTES])
+{
+    UiPreparedBlueprint *prepared;
+    const char *failure = compiled ? ui_blueprint_prepare_bytes(assets, compiled, &prepared, issue) :
+                                     ui_blueprint_prepare(assets, path, &prepared, issue);
+    if (!failure) {
+        Value node;
+        failure = ui_blueprint_instantiate(prepared, context, &node, issue);
+        if (!failure && preview) *preview = node;
+        else if (!failure) heap_free(context.heap, node);
+        ui_blueprint_release(prepared);
+    }
+    return failure;
+}
+
 typedef struct {
     UiBlueprint definition;
     uint32_t *strings, *resources, *patches;

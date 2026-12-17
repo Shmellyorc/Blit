@@ -109,8 +109,10 @@ Omit that path to refresh all linked blueprints, including after a tool
 outside BlitUI edits several components. BlitUI exposes the same operation
 under **File → Rebuild linked blueprints**.
 The rebuild checks component links and stages every changed dependent before
-replacing files. It uses new component snapshots throughout a transitive
-rebuild and skips files whose bytes are unchanged. Replacements take place
+replacing files. BlitUI passes `validate = true` to check runtime construction
+of each changed output before any replacement. The rebuild uses new component
+snapshots throughout the dependency chain and skips files whose bytes are
+unchanged. Replacements take place
 one file at a time. If an operating-system error interrupts replacement,
 rerun the rebuild with the same changed path or rebuild the whole workspace.
 A compilation or validation error during staging leaves the existing

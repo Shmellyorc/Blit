@@ -742,7 +742,7 @@ fn reload_blueprint_tab(document : dict) -> bool
 end
 
 fn rebuild_dependents(changed : string) -> int
-    changes := ui.rebuild_project(project, changed, revisions = true)
+    changes := ui.rebuild_project(project, changed, revisions = true, validate = true)
     defer free(changes)
     for change in changes then
         index := document_index(change.path)

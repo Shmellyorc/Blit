@@ -1886,7 +1886,7 @@ resource descriptors and property value types.
 | `ui.open_project(path : string = ".") -> dict` | Open a directory or a `.uiproject` file. When given a `.ui` file, find the closest ancestor directory with a manifest and record the selected blueprint. |
 | `ui.save_project(path : string, settings : dict)` | Validate and write a human-readable version 1 `.uiproject` manifest. |
 | `ui.project_assets(project : dict) -> dict` | Discover project assets, authored dependency links and resource paths. Return an `assets` array and an `issues` array. |
-| `ui.rebuild_project(project : dict, changed = "", revisions = false) -> array` | Recompile dependents of a saved blueprint in dependency order. Omit `changed` or pass an empty string to rebuild all linked blueprints in the workspace. Return the paths whose compiled bytes changed. With `revisions`, return records with `path`, `before`, and `after` content revisions. |
+| `ui.rebuild_project(project : dict, changed = "", revisions = false, validate = false) -> array` | Recompile dependents of a saved blueprint in dependency order. Omit `changed` or pass an empty string to rebuild all linked blueprints in the workspace. Return the paths whose compiled bytes changed. With `revisions`, return records with `path`, `before`, and `after` content revisions. With `validate`, construct temporary instances of the changed outputs before replacing any rebuilt file. BlitUI enables this check. |
 
 Each valid blueprint entry also reports `root_control` as a
 `ui.control` value and `root_floating` as a boolean. Use them with the

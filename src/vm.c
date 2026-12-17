@@ -8471,16 +8471,7 @@ static const char *ui_author_instance(Vm *vm, UiBlueprintInstanceContext context
     const char *failure = vfs_init(&workspace, root);
     if (!failure) {
         UiAssets assets = {&workspace, &vm->images, &vm->fonts};
-        UiPreparedBlueprint *prepared;
-        failure = compiled ? ui_blueprint_prepare_bytes(assets, compiled, &prepared, issue) :
-                             ui_blueprint_prepare(assets, path, &prepared, issue);
-        if (!failure) {
-            Value node;
-            failure = ui_blueprint_instantiate(prepared, context, &node, issue);
-            if (!failure && preview) *preview = node;
-            else if (!failure) heap_free(context.heap, node);
-            ui_blueprint_release(prepared);
-        }
+        failure = ui_blueprint_author_instance(assets, context, path, compiled, preview, issue);
     }
     vfs_destroy(&workspace);
     return failure;
@@ -8537,6 +8528,7 @@ static bool native_ui_workspace(Vm *vm, const Frame *frame, NativeId operation, 
     StringBuilder detail = {0};
     UiWorkspaceContext context = {&vm->heap, frame->id, {&frame->fn->module->source, active_span(frame)}, &detail};
     Text path = text_from_cstr(".");
+    char issue[UI_BLUEPRINT_ERROR_BYTES];
     const char *failure;
     switch (operation) {
     case NATIVE_UI_OPEN_PROJECT:
@@ -8553,7 +8545,9 @@ static bool native_ui_workspace(Vm *vm, const Frame *frame, NativeId operation, 
     case NATIVE_UI_REBUILD_PROJECT: {
         Text changed = args[1].bound ? value_string_text(args[1].value) : (Text){0};
         if (changed.length) path = changed;
-        failure = ui_workspace_rebuild(context, args[0].value, changed, args[2].bound && args[2].value.as.boolean, result);
+        UiAssets assets = {.images = &vm->images, .fonts = &vm->fonts};
+        failure = ui_workspace_rebuild(context, args[0].value, changed, args[2].bound && args[2].value.as.boolean,
+                                       args[3].bound && args[3].value.as.boolean ? &assets : NULL, result, issue);
         break;
     }
     default:

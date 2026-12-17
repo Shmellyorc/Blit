@@ -1,7 +1,7 @@
 #ifndef BLIT_UI_WORKSPACE_H
 #define BLIT_UI_WORKSPACE_H
 
-#include "heap.h"
+#include "ui_blueprint_runtime.h"
 #include "string_value.h"
 
 typedef struct {
@@ -14,6 +14,7 @@ typedef struct {
 const char *ui_workspace_open(UiWorkspaceContext context, Text path, Value *result);
 const char *ui_workspace_save(UiWorkspaceContext context, Text path, Value settings);
 const char *ui_workspace_assets(UiWorkspaceContext context, Value project, Value *result);
-const char *ui_workspace_rebuild(UiWorkspaceContext context, Value project, Text changed, bool revisions, Value *result);
+const char *ui_workspace_rebuild(UiWorkspaceContext context, Value project, Text changed, bool revisions,
+                                 const UiAssets *validation_assets, Value *result, char issue[UI_BLUEPRINT_ERROR_BYTES]);
 
 #endif

@@ -75,7 +75,10 @@ in the status bar and preserves the unsaved tree, selection and history.
 dialog. A successful save rebuilds saved dependent blueprints.
 **Save blueprint as** also rebuilds dependents when the copy restores a
 missing component. Use **File → Rebuild linked blueprints** to refresh the
-whole workspace after external edits. **View → Refresh project assets**
+whole workspace after external edits. BlitUI validates all changed outputs
+before replacing any rebuilt file. A validation error identifies the
+dependent blueprint and keeps the existing files and drafts available.
+**View → Refresh project assets**
 rescans the resources and reloads externally changed clean blueprint tabs.
 Selections in Blueprints and Resources follow their project-relative paths
 through a rescan. Removing an asset clears its selection and cancels its drag.

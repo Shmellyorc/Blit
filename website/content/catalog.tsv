@@ -812,7 +812,7 @@ ui	preview_blueprint	function	ui_node	path : string	tree : dict	?root : string
 ui	open_project	function	dict	?path : string
 ui	save_project	function	void	path : string	settings : dict
 ui	project_assets	function	dict	project : dict
-ui	rebuild_project	function	array	project : dict	?changed : string	?revisions : bool
+ui	rebuild_project	function	array	project : dict	?changed : string	?revisions : bool	?validate : bool
 ui	load_theme	function	ui_theme	path : string
 ui	read_theme	function	dict	path : string	?root : string
 ui	save_theme	function	string	path : string	document : dict	?root : string	?expected_revision : string
