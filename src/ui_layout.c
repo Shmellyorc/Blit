@@ -193,7 +193,6 @@ static const char *measure_headers(UiNode *node, const Font *font, double size)
     pages->align = align;
     pages->headers_dirty = false;
     pages->hovered = SIZE_MAX;
-    pages->pressed = SIZE_MAX;
     return NULL;
 }
 

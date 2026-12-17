@@ -1522,6 +1522,7 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
                                           resolve, context, notices);
         }
         interaction->pressed = focus ? focus->handle : (ObjectHandle){0};
+        interaction->pressed_tab = (ObjectHandle){0};
         interaction->pointer_grab = 0;
         interaction->color_capture = 0;
         interaction->range_capture = UI_PART_COUNT;
@@ -1563,9 +1564,10 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
             }
             int direction = range_button_direction(part);
             if (!failure && direction) failure = step_range_value(focus, direction, notices);
-        } else if (focus && ui_has_header(focus->kind)) {
-            UiPageLayout *pages = ui_pages(focus);
-            pages->pressed = pages->hovered;
+        } else if (focus && focus->kind == UI_TABPANEL) {
+            const UiPageLayout *pages = ui_pages(focus);
+            if (pages->hovered < pages->count)
+                interaction->pressed_tab = focus->children[pages->headers[pages->hovered].child_index]->handle;
         }
     }
     UiNode *pressed = resolve(context, interaction->pressed);
@@ -1622,9 +1624,11 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
                 }
             } else if (pressed->kind == UI_TABPANEL) {
                 const UiPageLayout *pages = ui_pages(pressed);
-                if (pages->pressed == pages->hovered && pages->hovered < pages->count) {
+                if (pages->hovered < pages->count) {
                     size_t child = pages->headers[pages->hovered].child_index;
-                    if (pressed->children[child]->style.enabled) failure = select_tab(pressed, (int64_t)child, notices);
+                    UiNode *tab = pressed->children[child];
+                    if (tab->style.enabled && object_handle_equal(tab->handle, interaction->pressed_tab))
+                        failure = select_tab(pressed, (int64_t)child, notices);
                 }
             } else {
                 failure = ui_trigger(interaction, pressed, resolve, context, notices);

@@ -555,9 +555,10 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
         UiItem *item = &collection->items[i];
         UiPartState value = item->selected ? UI_PART_SELECTED : UI_PART_NORMAL;
         bool captured = pressed && (draw->interaction ? item->id == draw->interaction->pressed_item : i == collection->active);
-        UiPartState state = !enabled || item->disabled ? UI_PART_DISABLED :
-                            hovered && i == collection->hovered ? captured ? UI_PART_PRESSED : UI_PART_HOVERED :
-                            focused && i == collection->active ? UI_PART_FOCUSED : value;
+        UiPartState resting = !enabled || item->disabled ? UI_PART_DISABLED :
+                              focused && i == collection->active ? UI_PART_FOCUSED : value;
+        bool item_hovered = resting != UI_PART_DISABLED && hovered && i == collection->hovered;
+        UiPartState state = item_hovered ? (captured ? UI_PART_PRESSED : UI_PART_HOVERED) : resting;
         UiThemeColor color = state == UI_PART_DISABLED ? UI_DISABLED_COLOR :
                              state == UI_PART_PRESSED ? UI_PRESSED_COLOR :
                              state == UI_PART_NORMAL ? UI_SURFACE_COLOR : UI_HOVER_COLOR;
@@ -573,9 +574,15 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
             if (!preview && drawable(marker))
                 failure = draw_tree_connector(draw, node, row, marker, link, state, value, tint,
                                               color_multiply(ink, UINT32_C(0xffffff50)));
-            if (!failure && link->child != SIZE_MAX && drawable(marker))
-                failure = draw_tree_expander(draw, node, marker, state, link->expanded, tint,
-                                             ink);
+            if (!failure && link->child != SIZE_MAX && drawable(marker)) {
+                UiPartState expander = state;
+                if (draw->interaction && item_hovered) {
+                    expander = resting;
+                    if (ui_tree_hit_marker(node, i, draw->interaction->pointer))
+                        expander = captured && draw->interaction->pressed_item_marker ? UI_PART_PRESSED : UI_PART_HOVERED;
+                }
+                failure = draw_tree_expander(draw, node, marker, expander, link->expanded, tint, ink);
+            }
         }
         if (!failure && content) {
             Rect row_clip = shared_clip ? item_clip : ui_intersection(ui_collection_item_area(node, position), item_clip);
@@ -805,9 +812,11 @@ static const char *draw_headers(const UiDraw *draw, const UiNode *node, const Ui
         Rect header_clip = ui_intersection(box, clip);
         if (!drawable(header_clip)) continue;
         bool active = fold ? pages->expanded : tab == pages->active;
+        bool header_hovered = hovered && pages->hovered == i;
+        bool captured = header_hovered && pressed && (fold || (draw->interaction &&
+            object_handle_equal(tab->handle, draw->interaction->pressed_tab)));
         UiPartState state = !enabled || (tab && !tab->style.enabled) ? UI_PART_DISABLED :
-            pressed && pages->pressed == i ? UI_PART_PRESSED :
-            hovered && pages->hovered == i ? UI_PART_HOVERED :
+            captured ? UI_PART_PRESSED : header_hovered ? UI_PART_HOVERED :
             focused && (fold || active) ? UI_PART_FOCUSED :
             active && !fold ? UI_PART_SELECTED : UI_PART_NORMAL;
         UiPartState fallback = fold ? active ? UI_PART_CHECKED : UI_PART_UNCHECKED :

@@ -108,17 +108,21 @@ free(draft)
 def chrome_trace(project):
     press, release = bytes((3, 1)), bytes((4, 1))
     frames = [
-        (62, 50, press), (62, 50, release), (62, 50, b""), (62, 50, press), (62, 50, release), (220, 144, b""),
+        (62, 50, press), (62, 50, release), (62, 50, b""), (62, 50, press), (62, 85, b""), (10, 50, release),
+        (62, 50, press), (62, 50, b""), (62, 50, release), (220, 144, b""),
+        (46, 10, press), (46, 40, b""), (46, 40, release), (46, 10, press), (46, 10, release), (220, 160, b""),
         (170, 132, b""), (170, 132, press), (188, 146, b""), (188, 146, release),
         (178, 61, b""), (178, 61, press), (23, 34, b""), (23, 34, release), (178, 61, press + release),
     ]
+    frames += [(80, 15, b""), (80, 15, press), (80, 15, release), (229, 170, b""),
+               (80, 15, press), (80, 15, release)] * 5
     trace = project / "chrome.inp"
     trace.write_bytes(b"BLITINPT\x01\0\0\0" + b"".join(
         struct.pack("<QHBBdddddd", 16666667, len(event) // 2, 1, 0, x, y, 0, 0, 0, 0) + event
         for x, y, event in frames
     ))
     shutil.copyfile(SOURCE / "tests/scripts/ui_chrome_draw.bl", project / "chrome.bl")
-    assert command(BLIT, project, "--replay-input", trace, "chrome.bl") == "Retained tab and window chrome verified"
+    assert command(BLIT, project, "--replay-input", trace, "chrome.bl") == "Retained tab, fold, window and toggle skins verified"
 
 
 def swatch_trace(project):
@@ -219,10 +223,15 @@ def collection_state_trace(project):
               (72, 1, press), (8, 0, b""), (8, 1, release),
               (8, 1, press), (8, 1, release), (72, 2, down),
               (28, 1, press), (28, 2, up), (28, 1, release)]
+    expander = [(50, b""), (50, press), (8, b""), (8, release),
+                (8, press), (50, b""), (50, release),
+                (8, press), (50, b""), (8, b""), (8, release), (8, b""),
+                (50, b""), (50, press), (50, release), (8, b"")]
     trace = project / "rows.inp"
     trace.write_bytes(b"BLITINPT\x01\0\0\0" + b"".join(
-        struct.pack("<QHBBdddddd", 16666667, count, 1, 0, 80, y, 0, 0, 0, 0) + events
-        for y, count, events in frames * 3
+        struct.pack("<QHBBdddddd", 16666667, count, 1, 0, x, y, 0, 0, 0, 0) + events
+        for x, y, count, events in ([(80, y, count, events) for y, count, events in frames * 3] +
+                                     [(x, 8, bool(events), events) for x, events in expander])
     ))
     assert command(BLIT, project, "--debug-memory", "--replay-input", trace, script) == expected
     if PACKAGE:

@@ -64,6 +64,7 @@ typedef struct {
     ObjectHandle focused;
     ObjectHandle hovered;
     ObjectHandle pressed;
+    ObjectHandle pressed_tab;
     ObjectHandle editor;
     UiChoicePopup choices;
     UiOverlayEntry *overlays;

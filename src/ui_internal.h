@@ -40,7 +40,6 @@ typedef struct {
     UiHeader *headers;
     size_t count;
     size_t hovered;
-    size_t pressed;
     double width;
     double height;
     uint64_t font_revision;

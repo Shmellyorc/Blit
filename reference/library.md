@@ -1967,6 +1967,12 @@ track. The fill uses the track's state. A drag keeps the part it started on
 and updates the value at the release position. Scrollbar arrows step once
 on press and keep their own hover and press paints.
 
+TreeView expanders apply hover and press paints within the expander's hit
+area. Press and release on the same expander to toggle its branch. Tabs
+and fold headers show the press paint while the pointer stays over the
+captured header. A tab keeps its capture when the header layout changes
+and activates only when released over that same enabled tab.
+
 A nonempty toggle group limits selection to one member among siblings with
 the same parent and group name. Selecting another member emits the previous
 member's boolean change before the new member's change.

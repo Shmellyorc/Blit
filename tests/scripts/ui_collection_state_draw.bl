@@ -12,7 +12,14 @@ fn author()
         {part := ui.part.ITEM, state := ui.state.PRESSED, color := #995a40},
         {part := ui.part.ITEM, state := ui.state.FOCUSED, color := #30497c},
         {part := ui.part.ITEM, state := ui.state.SELECTED, color := #41896d},
-        {part := ui.part.ITEM, state := ui.state.DISABLED, color := #432040}
+        {part := ui.part.ITEM, state := ui.state.DISABLED, color := #432040},
+        {part := ui.part.EXPANDER, state := ui.state.UNCHECKED, color := #2a384e},
+        {part := ui.part.EXPANDER, state := ui.state.CHECKED, color := #326867},
+        {part := ui.part.EXPANDER, state := ui.state.HOVERED, color := #967931},
+        {part := ui.part.EXPANDER, state := ui.state.PRESSED, color := #a54738},
+        {part := ui.part.EXPANDER, state := ui.state.FOCUSED, color := #435b9a},
+        {part := ui.part.EXPANDER, state := ui.state.SELECTED, color := #466d3c},
+        {part := ui.part.EXPANDER, state := ui.state.DISABLED, color := #5b4a74}
     ]}]}
     ui.save_theme("assets/rows.uitheme", theme)
     free(theme)
@@ -85,6 +92,63 @@ fn verify(view : ui_node, target : canvas, tree : bool)
     assert(count(ids) == 2 and ids[0] == 0 and ids[1] == 9223372036854775807)
 end
 
+fn expander_frame(tree : ui_node, target : canvas, expected : color, update : bool)
+    if update then
+        input.poll()
+        ui.update(tree, size = vec2(96, 80))
+    end
+    draw.clear(#071625)
+    ui.draw(tree, size = vec2(96, 80))
+    pixels := canvas.to_image(target)
+    defer free(pixels)
+    actual := image.get_pixel(pixels, 8, 8)
+    assert(actual == expected, "Expander expected {expected}, got {actual}")
+end
+
+fn verify_expander(target : canvas, theme : ui_theme)
+    tree := ui.treeview()
+    defer free(tree)
+    ui.set_theme(tree, theme)
+    ui.style(tree, padding = 0, spacing = 0)
+    items := [{id := 0, text := ""}, {id := 1, text := "", parent := 0}]
+    defer free(items)
+    ui.set_items(tree, items, item_size = vec2(96, 20))
+    expander_frame(tree, target, #2a384e, false)
+
+    // Hovering or pressing the caption never presses the expander.
+    expander_frame(tree, target, #2a384e, true)
+    expander_frame(tree, target, #435b9a, true)
+    expander_frame(tree, target, #967931, true)
+    expander_frame(tree, target, #967931, true)
+    assert(not ui.item_expanded(tree, 0))
+    check_selection(tree, nil)
+
+    // Cancel the marker press by releasing over the caption.
+    expander_frame(tree, target, #a54738, true)
+    expander_frame(tree, target, #435b9a, true)
+    expander_frame(tree, target, #435b9a, true)
+    assert(not ui.item_expanded(tree, 0))
+    check_selection(tree, nil)
+
+    // Re-entering the captured marker restores the press, then release expands.
+    expander_frame(tree, target, #a54738, true)
+    expander_frame(tree, target, #435b9a, true)
+    expander_frame(tree, target, #a54738, true)
+    expander_frame(tree, target, #435b9a, true)
+    assert(ui.item_expanded(tree, 0))
+    expander_frame(tree, target, #967931, true)
+    ui.focus(nil)
+    expander_frame(tree, target, #326867, true)
+    expander_frame(tree, target, #435b9a, true)
+    expander_frame(tree, target, #435b9a, true)
+    check_selection(tree, 0)
+    ui.focus(nil)
+    expander_frame(tree, target, #466d3c, false)
+    items[0].disabled = true
+    ui.set_items(tree, items, item_size = vec2(96, 20))
+    expander_frame(tree, target, #5b4a74, true)
+end
+
 fn qualify()
     target := canvas.create(96, 80)
     draw.target(target)
@@ -95,13 +159,14 @@ fn qualify()
     ui.set_theme(list, theme)
     ui.set_theme(grid, theme)
     ui.set_theme(tree, theme)
-    free(theme)
     verify(list, target, false)
     verify(grid, target, false)
     verify(tree, target, true)
     free(list)
     free(grid)
     free(tree)
+    verify_expander(target, theme)
+    free(theme)
     draw.target(nil)
     free(target)
     print("Collection capture and row skin states verified")

@@ -207,7 +207,6 @@ const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, unsigned
         ui_pages(node)->expanded = true;
         ui_pages(node)->headers_dirty = true;
         ui_pages(node)->hovered = SIZE_MAX;
-        ui_pages(node)->pressed = SIZE_MAX;
     }
     node->authored_style = node->style = style;
     node->style_overrides = fields;
