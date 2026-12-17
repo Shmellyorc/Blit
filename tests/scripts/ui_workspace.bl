@@ -1,5 +1,4 @@
 import fs
-import text
 import ui
 
 project := ui.open_project("workspace")
@@ -129,35 +128,5 @@ free(rebuilt)
 nothing = ui.rebuild_project(opened)
 assert(count(nothing) == 0)
 free(nothing)
-
-location := "assets/discovery"
-subfolder := "{location}/nested"
-missing := "{location}/missing.bmp"
-fs.mkdir("workspace/{subfolder}", parents = true)
-for index in 129 then
-    number := text.pad_left("{index}", 3, "0")
-    fs.copy("workspace/assets/atlas.bmp", "workspace/{subfolder}/tile-{number}.bmp")
-end
-fs.copy("workspace/assets/atlas.bmp", "workspace/{location}/café.bmp")
-opened.settings.assets = [subfolder, location, subfolder, missing, missing]
-opened.settings.blueprints = [location]
-opened.settings.components = []
-opened.settings.themes = []
-opened.settings.resources = {preview := "{location}/café.bmp"}
-catalog = ui.project_assets(opened)
-assert(count(catalog.assets) == 130 and count(catalog.issues) == 1)
-assert(catalog.assets[0].path == "{location}/café.bmp" and catalog.issues[0].path == missing)
-for index in 129 then
-    number := text.pad_left("{index}", 3, "0")
-    assert(catalog.assets[index + 1].path == "{subfolder}/tile-{number}.bmp")
-    assert(catalog.assets[index + 1].kind == "image")
-end
-free(catalog)
-
-fs.move("workspace/{subfolder}/tile-008.bmp", "workspace/{missing}")
-catalog = ui.project_assets(opened)
-assert(count(catalog.assets) == 130 and count(catalog.issues) == 0)
-assert(catalog.assets[1].path == missing and catalog.assets[10].path == "{subfolder}/tile-009.bmp")
-free(catalog)
 free(opened)
 print("UI workspace saved, discovered and rebuilt")

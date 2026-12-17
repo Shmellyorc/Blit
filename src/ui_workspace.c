@@ -356,7 +356,8 @@ static HeapStatus visit_workspace_path(WorkspacePaths *paths, char *path, bool *
         if (slot->path) return HEAP_OK;
     }
     if (paths->count >= WORKSPACE_ENTRY_LIMIT) return HEAP_TOO_LARGE;
-    if (paths->count >= paths->capacity / 2) {
+    // Grow near 80% occupancy to fit the workspace limit in 131,072 slots.
+    if (paths->count >= paths->capacity - paths->capacity / 5) {
         size_t capacity = paths->capacity ? paths->capacity * 2 : 16;
         WorkspacePath *slots = calloc(capacity, sizeof *slots);
         if (!slots) return HEAP_NO_MEMORY;
