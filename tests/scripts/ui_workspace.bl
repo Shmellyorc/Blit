@@ -16,6 +16,10 @@ ui.save_project(project.manifest, project.settings)
 root := project.root
 free(project)
 
+theme := {rules := [{control := ui.control.ALL, style := {font := "assets/face.ttf"}}]}
+ui.save_theme("assets/skins/test.uitheme", theme, root = root)
+free(theme)
+
 card := "assets/ui/components/card.ui"
 left := "assets/ui/a-left.ui"
 right := "assets/ui/b-right.ui"
@@ -52,7 +56,7 @@ catalog := ui.project_assets(opened)
 assert(count(catalog.assets) == 8)
 assert(count(catalog.issues) == 1 and catalog.issues[0].path == "assets/renamed.png")
 assert(catalog.assets[0].path == "assets/atlas.bmp" and catalog.assets[0].kind == "image")
-assert(catalog.assets[2].kind == "theme")
+assert(catalog.assets[2].kind == "theme" and catalog.assets[2].resources[0] == "assets/face.ttf")
 assert(catalog.assets[4].path == right)
 assert(catalog.assets[4].components[0] == card)
 assert(count(catalog.assets[4].resources) == 2)
@@ -88,5 +92,6 @@ free(changes)
 nothing := ui.rebuild_project(opened, card)
 assert(count(nothing) == 0)
 free(nothing)
+fs.move("workspace/assets/moved.ttf", "workspace/assets/face.ttf")
 free(opened)
 print("UI workspace saved, discovered and rebuilt")

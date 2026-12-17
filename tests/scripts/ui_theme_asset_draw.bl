@@ -1,0 +1,38 @@
+import canvas
+import draw
+import image
+import ui
+
+draft := ui.read_theme("assets/station.uitheme")
+theme := ui.preview_theme(draft)
+free(draft)
+button := ui.button("")
+alarm := ui.button("")
+notice := ui.label("MMMM")
+author := ui.vbox([button, alarm, notice])
+ui.set_variation(alarm, "alarm")
+ui.style(alarm, enabled = false)
+ui.set_theme(author, theme)
+free(theme)
+game := ui.load("assets/station.ui")
+target := canvas.create(96, 78)
+draw.target(target)
+draw.clear(#071625)
+ui.draw(author, size = vec2(96, 78))
+a := canvas.to_image(target)
+draw.clear(#071625)
+ui.draw(game, size = vec2(96, 78))
+b := canvas.to_image(target)
+assert(image.get_pixel(b, 8, 8) == #dca050)
+assert(image.get_pixel(b, 8, 34) == #cb3b18)
+for y in 0..77 then
+    for x in 0..95 then
+        assert(image.get_pixel(a, x, y) == image.get_pixel(b, x, y))
+    end
+end
+free(a)
+free(b)
+free(author)
+free(game)
+free(target)
+print("UI theme preview and runtime pixels matched")

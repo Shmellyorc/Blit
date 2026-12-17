@@ -3,6 +3,7 @@
 #include "json.h"
 #include "paths.h"
 #include "ui_blueprint_author.h"
+#include "ui_theme_asset.h"
 
 #include <errno.h>
 #include <math.h>
@@ -321,7 +322,7 @@ static const char *asset_kind(Text path)
     static const char *const images[] = {".png", ".jpg", ".jpeg", ".bmp", ".webp"};
     static const char *const fonts[] = {".ttf", ".otf", ".ttc", ".woff", ".woff2"};
     if (ui_blueprint_path(path)) return "blueprint";
-    if (workspace_suffix(path, ".uitheme")) return "theme";
+    if (ui_theme_path(path)) return "theme";
     for (size_t i = 0; i < sizeof images / sizeof *images; ++i) {
         if (workspace_suffix(path, images[i])) return "image";
     }
@@ -543,6 +544,49 @@ static HeapStatus add_blueprint_paths(WorkspaceScan *scan, Value asset, Text pat
     return status;
 }
 
+typedef struct {
+    WorkspaceScan *scan;
+    Text path;
+    Value resources;
+    HeapStatus status;
+} ThemeCatalogEntry;
+
+static const char *catalog_theme_resource(void *context, Text path)
+{
+    ThemeCatalogEntry *entry = context;
+    Heap *heap = entry->scan->context.heap;
+    HeapStatus status = put_text(heap, entry->resources, NULL, path);
+    if (!status) {
+        char *file = file_project_asset_path(entry->scan->root, path);
+        if (!file) status = add_issue(entry->scan, entry->path, path, "missing theme resource");
+        free(file);
+    }
+    entry->status = status;
+    return status ? heap_status_message(status) : NULL;
+}
+
+static HeapStatus add_theme_paths(WorkspaceScan *scan, Value asset, Text path)
+{
+    Heap *heap = scan->context.heap;
+    FileBytes bytes = {0};
+    UiThemeDefinition definition = {0};
+    const char *error = ui_theme_read_project(scan->root, path, &bytes, &definition);
+    HeapStatus status = HEAP_OK;
+    if (error) status = add_issue(scan, path, (Text){0}, error);
+    else {
+        ThemeCatalogEntry entry = {.scan = scan, .path = path};
+        status = make_array(scan->context, &entry.resources);
+        if (!status) {
+            error = ui_theme_visit_assets(&definition, catalog_theme_resource, &entry);
+            status = error ? (entry.status ? entry.status : HEAP_NO_MEMORY) : put(heap, asset, "resources", entry.resources);
+        }
+        if (status && value_is_managed(entry.resources)) heap_free(heap, entry.resources);
+    }
+    arena_destroy(&definition.arena);
+    free(bytes.data);
+    return status;
+}
+
 static HeapStatus add_asset_record(WorkspaceScan *scan, Value assets, const char *file)
 {
     Heap *heap = scan->context.heap;
@@ -561,6 +605,8 @@ static HeapStatus add_asset_record(WorkspaceScan *scan, Value assets, const char
             if (!status) status = add_blueprint_paths(scan, asset, path, true, &definition);
         }
         ui_blueprint_destroy(&definition);
+    } else if (!status && ui_theme_path(path)) {
+        status = add_theme_paths(scan, asset, path);
     }
     if (!status) status = put(heap, assets, NULL, asset);
     if (status && value_is_managed(asset)) heap_free(heap, asset);

@@ -171,10 +171,16 @@ typedef struct {
     UiStyle style;
     unsigned fields;
     const Font *font;
-    TextAlign alignment;
+    TextLayoutOptions text;
+    unsigned text_fields;
     bool set_font;
-    bool set_alignment;
 } UiThemeStyle;
+
+enum {
+    UI_TEXT_ALIGN = 1u << 0, UI_TEXT_WRAP = 1u << 1, UI_TEXT_SPACING = 1u << 2,
+    UI_TEXT_LINE_SPACING = 1u << 3, UI_TEXT_DIRECTION = 1u << 4,
+    UI_TEXT_FIELDS = (1u << 5) - 1,
+};
 
 typedef struct {
     double minimum;
@@ -248,7 +254,7 @@ const char *ui_set_part(UiNode *node, UiPart part, UiPartState state, const UiPa
 const char *ui_theme_set_part(UiThemeResource *theme, UiKind kind, UiPart part, UiPartState state, Text variation,
                               const UiPartPaint *paint);
 const char *ui_set_variation(UiNode *node, Text variation);
-void ui_set_text_layout(UiNode *node, TextLayoutOptions options, bool align);
+void ui_set_text_layout(UiNode *node, TextLayoutOptions options, unsigned fields);
 TextLayoutOptions ui_text_style(const UiNode *node);
 const char *ui_set_range(UiNode *node, UiRange range);
 UiRange ui_range(const UiNode *node);

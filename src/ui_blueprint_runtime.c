@@ -3,6 +3,7 @@
 #include "paths.h"
 #include "ui_file_dialog.h"
 #include "ui_internal.h"
+#include "ui_theme_asset.h"
 
 #include <limits.h>
 #include <math.h>
@@ -14,11 +15,6 @@ typedef union {
     Font *font;
     UiThemeResource *theme;
 } BlueprintResource;
-
-typedef struct {
-    Image *image;
-    Font *font;
-} BlueprintSourceAsset;
 
 typedef struct {
     uint32_t children, end, item_template;
@@ -41,50 +37,6 @@ struct UiBlueprintRefs {
     ObjectHandle handles[];
 };
 
-static const char *read_asset(const Vfs *vfs, const char *root, Text name, size_t limit, FileBytes *bytes)
-{
-    char *path;
-    const char *failure = path_project(root, name, &path);
-    if (failure) return failure;
-    int status = vfs_read_file(vfs, path, limit, bytes);
-    free(path);
-    return status ? strerror(status) : NULL;
-}
-
-static const char *read_definition(const Vfs *vfs, Text name, UiBlueprint *definition, char **asset_root)
-{
-    char *path;
-    const char *failure = path_project(vfs->root, name, &path);
-    if (failure) return failure;
-    VfsSource source = {0};
-    FileStream stream;
-    FileBytes bytes = {0};
-    int status = vfs_pin_file(vfs, path, &source);
-    if (!status) status = vfs_open_source(&source, &stream);
-    if (!status) {
-        status = file_read(&stream, UI_BLUEPRINT_SIZE_LIMIT, true, &bytes);
-        int closed = file_close(&stream);
-        if (!status) status = closed;
-    }
-    failure = status ? strerror(status) : ui_blueprint_decode(&bytes, definition);
-    free(bytes.data);
-    if (!failure && source.archive) {
-        /* Resolve resources in the same virtual project where this member was mounted. */
-        size_t length = strlen(path), member = strlen(source.name);
-        if (length <= member || path[length - member - 1] != '/' || strcmp(path + length - member, source.name) != 0) {
-            failure = "UI blueprint path does not match its mounted asset";
-        } else {
-            size_t prefix = length - member - 1, root = path_root_length(path);
-            path[prefix > root ? prefix : root] = '\0';
-            *asset_root = path;
-            path = NULL;
-        }
-    }
-    vfs_release_source(&source);
-    free(path);
-    return failure;
-}
-
 static bool exact_pixel(double value)
 {
     return value >= 0 && value <= INT_MAX && value == floor(value);
@@ -99,43 +51,44 @@ static const char *prepare_image(const Image *image, const UiBlueprintResource *
     return image_slice(image, (int)box.x, (int)box.y, (int)box.width, (int)box.height, result);
 }
 
-static const char *prepare_resources(UiPreparedBlueprint *prepared, UiBlueprintAssets assets, const char *asset_root,
+static const char *prepare_resources(UiPreparedBlueprint *prepared, UiAssets assets, const char *asset_root,
                                       char detail[UI_BLUEPRINT_ERROR_BYTES])
 {
     const UiBlueprint *def = &prepared->definition;
     if (!def->resource_count) return NULL;
     prepared->resources = calloc(def->resource_count, sizeof *prepared->resources);
-    BlueprintSourceAsset *sources = calloc(def->string_count, sizeof *sources);
-    if (!prepared->resources || !sources) {
-        free(sources);
+    UiThemeResource **themes = calloc(def->string_count, sizeof *themes);
+    if (!prepared->resources || !themes) {
+        free(themes);
         return "out of memory preparing UI blueprint resources";
     }
     const char *failure = NULL;
+    UiMediaCache cache = {.assets = assets};
+    char theme_detail[UI_THEME_ASSET_ERROR_BYTES];
     for (uint32_t i = 0; i < def->resource_count && !failure; ++i) {
         const UiBlueprintResource *record = &def->resources[i];
-        BlueprintSourceAsset *source = &sources[record->path];
         BlueprintResource *target = &prepared->resources[i];
         Text path = def->strings[record->path];
-        FileBytes bytes = {0};
         switch (record->kind) {
-        case UI_BLUEPRINT_IMAGE:
-            if (!source->image) {
-                failure = read_asset(assets.vfs, asset_root, path, IMAGE_FILE_LIMIT, &bytes);
-                if (!failure) failure = image_load(assets.images, bytes, &source->image);
-                free(bytes.data);
-            }
-            if (!failure) failure = prepare_image(source->image, record, &target->image);
+        case UI_BLUEPRINT_IMAGE: {
+            const Image *image;
+            failure = ui_media_image(&cache, asset_root, path, &image);
+            if (!failure) failure = prepare_image(image, record, &target->image);
             break;
-        case UI_BLUEPRINT_FONT:
-            if (!source->font) {
-                failure = read_asset(assets.vfs, asset_root, path, FONT_FILE_LIMIT, &bytes);
-                if (!failure) failure = font_load(assets.fonts, bytes, 0, &source->font);
-                else free(bytes.data);
-            }
-            if (!failure) failure = font_clone(source->font, &target->font);
+        }
+        case UI_BLUEPRINT_FONT: {
+            const Font *font;
+            failure = ui_media_font(&cache, asset_root, path, &font);
+            if (!failure) failure = font_clone(font, &target->font);
             break;
+        }
         case UI_BLUEPRINT_THEME:
-            failure = "theme assets require the UI theme loader";
+            if (!themes[record->path])
+                failure = ui_theme_load_cached(&cache, asset_root, path, &themes[record->path], theme_detail);
+            if (!failure) {
+                target->theme = themes[record->path];
+                ui_theme_retain(target->theme);
+            }
             break;
         }
         if (failure) {
@@ -143,11 +96,9 @@ static const char *prepare_resources(UiPreparedBlueprint *prepared, UiBlueprintA
             failure = detail;
         }
     }
-    for (uint32_t i = 0; i < def->string_count; ++i) {
-        image_destroy(sources[i].image);
-        font_destroy(sources[i].font);
-    }
-    free(sources);
+    for (uint32_t i = 0; i < def->string_count; ++i) ui_theme_release(themes[i]);
+    ui_media_destroy(&cache);
+    free(themes);
     return failure;
 }
 
@@ -206,7 +157,7 @@ static const char *prepare_nodes(UiPreparedBlueprint *prepared, const char *proj
     return NULL;
 }
 
-static const char *finish_preparation(UiPreparedBlueprint *prepared, UiBlueprintAssets assets, const char *asset_root,
+static const char *finish_preparation(UiPreparedBlueprint *prepared, UiAssets assets, const char *asset_root,
                                        const char *failure, UiPreparedBlueprint **result, char detail[UI_BLUEPRINT_ERROR_BYTES])
 {
     prepared->references = 1;
@@ -220,19 +171,22 @@ static const char *finish_preparation(UiPreparedBlueprint *prepared, UiBlueprint
     return NULL;
 }
 
-const char *ui_blueprint_prepare(UiBlueprintAssets assets, Text path, UiPreparedBlueprint **result,
+const char *ui_blueprint_prepare(UiAssets assets, Text path, UiPreparedBlueprint **result,
                                  char detail[UI_BLUEPRINT_ERROR_BYTES])
 {
     UiPreparedBlueprint *prepared = calloc(1, sizeof *prepared);
     if (!prepared) return "out of memory preparing UI blueprint";
     char *asset_root = NULL;
-    const char *failure = read_definition(assets.vfs, path, &prepared->definition, &asset_root);
+    FileBytes bytes = {0};
+    const char *failure = ui_asset_read_definition(assets.vfs, assets.vfs->root, path, UI_BLUEPRINT_SIZE_LIMIT, &bytes, &asset_root);
+    if (!failure) failure = ui_blueprint_decode(&bytes, &prepared->definition);
+    free(bytes.data);
     failure = finish_preparation(prepared, assets, asset_root, failure, result, detail);
     free(asset_root);
     return failure;
 }
 
-const char *ui_blueprint_prepare_bytes(UiBlueprintAssets assets, const FileBytes *bytes,
+const char *ui_blueprint_prepare_bytes(UiAssets assets, const FileBytes *bytes,
                                        UiPreparedBlueprint **result, char detail[UI_BLUEPRINT_ERROR_BYTES])
 {
     UiPreparedBlueprint *prepared = calloc(1, sizeof *prepared);
@@ -339,13 +293,28 @@ static const char *apply_typography(const NodeProperties *properties, UiNode *no
     if (has_align || properties->by_id[UI_PROP_TEXT_WRAP] || properties->by_id[UI_PROP_LETTER_SPACING] ||
         properties->by_id[UI_PROP_LINE_SPACING] || properties->by_id[UI_PROP_DIRECTION]) {
         TextLayoutOptions options = ui_text_style(node);
-        if (has_align) options.align = (TextAlign)property_value(properties, UI_PROP_TEXT_ALIGN).as.enumeration.integer;
-        if (properties->by_id[UI_PROP_TEXT_WRAP]) options.wrap = property_value(properties, UI_PROP_TEXT_WRAP).as.decimal;
-        if (properties->by_id[UI_PROP_LETTER_SPACING]) options.spacing = property_value(properties, UI_PROP_LETTER_SPACING).as.decimal;
-        if (properties->by_id[UI_PROP_LINE_SPACING]) options.line_spacing = property_value(properties, UI_PROP_LINE_SPACING).as.decimal;
-        if (properties->by_id[UI_PROP_DIRECTION])
+        unsigned fields = 0;
+        if (has_align) {
+            options.align = (TextAlign)property_value(properties, UI_PROP_TEXT_ALIGN).as.enumeration.integer;
+            fields |= UI_TEXT_ALIGN;
+        }
+        if (properties->by_id[UI_PROP_TEXT_WRAP]) {
+            options.wrap = property_value(properties, UI_PROP_TEXT_WRAP).as.decimal;
+            fields |= UI_TEXT_WRAP;
+        }
+        if (properties->by_id[UI_PROP_LETTER_SPACING]) {
+            options.spacing = property_value(properties, UI_PROP_LETTER_SPACING).as.decimal;
+            fields |= UI_TEXT_SPACING;
+        }
+        if (properties->by_id[UI_PROP_LINE_SPACING]) {
+            options.line_spacing = property_value(properties, UI_PROP_LINE_SPACING).as.decimal;
+            fields |= UI_TEXT_LINE_SPACING;
+        }
+        if (properties->by_id[UI_PROP_DIRECTION]) {
             options.direction = (TextDirection)property_value(properties, UI_PROP_DIRECTION).as.enumeration.integer;
-        ui_set_text_layout(node, options, has_align);
+            fields |= UI_TEXT_DIRECTION;
+        }
+        ui_set_text_layout(node, options, fields);
     }
     return NULL;
 }

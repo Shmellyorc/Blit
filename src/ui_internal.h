@@ -268,8 +268,8 @@ struct UiNode {
     bool arrange_dirty;
     bool paint_dirty;
     bool has_background;
-    bool has_themed_alignment;
-    bool has_text_alignment;
+    uint8_t themed_text_fields;
+    uint8_t text_layout_fields;
     bool has_themed_parts;
     bool responsive_layout;
     bool suppressed;
@@ -340,6 +340,7 @@ const UiSkin *ui_effective_skin(const UiNode *node);
 const UiPartRule *ui_part_rule(const UiNode *node, UiPart part, UiPartState state, UiPartState fallback);
 void ui_destroy_node_overrides(UiNodeOverrides *style);
 TextAlign ui_text_alignment(const UiNode *node);
+TextLayoutOptions ui_resolved_text_style(const UiNode *node);
 bool ui_paint_order(UiNode *node);
 Rect ui_content_bounds(const UiNode *node);
 Rect ui_overlay_body(const UiNode *node);

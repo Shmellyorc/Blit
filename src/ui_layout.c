@@ -150,7 +150,7 @@ static const char *measure_headers(UiNode *node, const Font *font, double size)
     if (capacity && !headers) return "out of memory measuring UI page headers";
     size_t count = 0;
     double width = 0, height = 0;
-    TextLayoutOptions options = node->text_style;
+    TextLayoutOptions options = ui_resolved_text_style(node);
     options.size = size;
     options.align = align;
     for (size_t i = 0; i < capacity; ++i) {
@@ -286,7 +286,7 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
         }
     }
     if (ui_has_items(node)) {
-        TextLayoutOptions options = node->text_style;
+        TextLayoutOptions options = ui_resolved_text_style(node);
         options.size = node->style.font_size > 0 ? node->style.font_size : size;
         options.align = ui_text_alignment(node);
         ui_collection_typography(node, !local_font && node->themed_font ? node->themed_font : font, options);
@@ -294,13 +294,13 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
         content = collection->item_size;
     }
     if (ui_color_kind(node->kind)) {
-        TextLayoutOptions options = node->text_style;
+        TextLayoutOptions options = ui_resolved_text_style(node);
         options.size = node->style.font_size > 0 ? node->style.font_size : size;
         ui_picker_typography(node, !local_font && node->themed_font ? node->themed_font : font, options);
     }
     if (ui_is_text_control(node)) {
         TextLayout replacement;
-        TextLayoutOptions options = node->text_style;
+        TextLayoutOptions options = ui_resolved_text_style(node);
         const Font *text_font = !local_font && node->themed_font ? node->themed_font : font;
         options.align = ui_text_alignment(node);
 #ifdef BLIT_ENABLE_LOCALE
@@ -538,7 +538,7 @@ Vec2 ui_text_origin(const UiNode *node)
     if (alignment == TEXT_ALIGN_RIGHT) {
         x += space;
     } else if (alignment == TEXT_ALIGN_CENTER ||
-               (node->kind == UI_BUTTON && !node->has_text_alignment && !node->has_themed_alignment)) {
+               (node->kind == UI_BUTTON && !((node->text_layout_fields | node->themed_text_fields) & UI_TEXT_ALIGN))) {
         x += space / 2;
     }
     if (node->kind != UI_LABEL && node->kind != UI_TEXTAREA) {

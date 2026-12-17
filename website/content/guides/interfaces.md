@@ -134,6 +134,32 @@ end
 
 ## Retained UI / UI visuals and values
 
+### Preview and save a theme
+
+Apply the same theme document to a retained preview or save it for a game.
+A blueprint can refer to the saved asset through its `theme` property.
+
+```blit
+import font
+import ui
+
+style := {rules := [{
+    control := ui.control.BUTTON,
+    style := {padding := vec2(12, 8), font_size := 18, text_align := font.align.CENTER},
+    parts := [
+        {part := ui.part.BACKGROUND, color := #304561},
+        {part := ui.part.BACKGROUND, state := ui.state.HOVERED, color := #456481}
+    ]
+}]}
+preview := ui.preview_theme(style)
+button := ui.button("Continue")
+ui.set_theme(button, preview)
+ui.save_theme("station.uitheme", style)
+free(preview)
+free(button)
+free(style)
+```
+
 ### Update a slider
 
 Read the value back after changing the volume from 20 to 75.

@@ -806,6 +806,10 @@ ui	open_project	function	dict	?path : string
 ui	save_project	function	void	path : string	settings : dict
 ui	project_assets	function	dict	project : dict
 ui	rebuild_project	function	array	project : dict	changed : string
+ui	load_theme	function	ui_theme	path : string
+ui	read_theme	function	dict	path : string	?root : string
+ui	save_theme	function	void	path : string	document : dict	?root : string
+ui	preview_theme	function	ui_theme	document : dict	?root : string
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance

@@ -22,6 +22,11 @@ ninepatch `value`. Font and theme properties use asset paths. Logical items
 use `id`, `text` and optional `disabled`, `expanded` and `parent` fields.
 Identify a tree item's parent by ID. A parent can appear anywhere in the list.
 
+The `theme` property names a binary `.uitheme` asset. The prepared blueprint
+retains the loaded theme and its media. Set `variation` on a node to use its
+named theme rules. Publishing includes theme assets and their referenced
+images and fonts, including dependencies outside the include patterns.
+
 ## File structure
 
 The 20-byte header starts with the eight bytes `42 4c 49 54 55 49 00 00`. The next fields are the little-endian version (u16), flags (u16, currently zero), body length (u32) and CRC-32 of the body (u32, IEEE). The file ends at the declared body length. Fixed-width fields are little-endian. Variable unsigned integers use canonical unsigned LEB128, limited to 32 bits. Floating-point fields use finite IEEE 754 binary64. Indices are zero-based except for optional parent indices. The file can be compressed by the game asset pack.

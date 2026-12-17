@@ -1,0 +1,80 @@
+import font
+import patch
+import ui
+
+path := "assets/station.uitheme"
+doc := {rules := [
+    {control := ui.control.BUTTON, variation := "alarm", style := {size := vec2(46, 22)}, parts := [
+        {part := ui.part.BACKGROUND, state := ui.state.DISABLED, color := #cb3b18},
+        {part := ui.part.BACKGROUND, color := #df7030},
+        {part := ui.part.BACKGROUND, state := ui.state.PRESSED, color := #7d321b}
+    ]},
+    {control := ui.control.BUTTON, style := {size := vec2(42, 20), text_align := font.align.LEFT},
+     colors := {text := #ffffff}, parts := [
+        {part := ui.part.BACKGROUND, state := ui.state.NORMAL, image := "assets/atlas.bmp",
+         region := rect(1, 1, 6, 6), patch := ninepatch(rect(0, 0, 6, 6), rect(2, 2, 2, 2),
+                                                          edges = patch.fill.TILE, center = patch.fill.TILE)},
+        {part := ui.part.BACKGROUND, state := ui.state.HOVERED, color := #69abca},
+        {part := ui.part.FOCUS, state := ui.state.FOCUSED, color := #f9e021}
+    ]},
+    {control := ui.control.ALL, style := {font := "assets/face.ttf", font_size := 16}},
+    {control := ui.control.VBOX, style := {padding := 4, spacing := 2}},
+    {control := ui.control.LABEL, style := {letter_spacing := 4, line_spacing := 3, direction := font.direction.LTR}},
+    {control := ui.control.LABEL, variation := "display", style := {letter_spacing := 8}},
+    {control := ui.control.TEXTAREA, style := {wrap := 200}}
+]}
+draft := ui.preview_theme(doc)
+probe := ui.label("MMMM")
+ui.set_theme(probe, draft)
+wide := ui.layout(probe).width
+ui.set_variation(probe, "display")
+assert(ui.layout(probe).width > wide)
+ui.set_variation(probe, "")
+assert(ui.layout(probe).width == wide)
+ui.typography(probe, spacing = 0)
+assert(ui.layout(probe).width < wide)
+free(draft)
+free(probe)
+ui.save_theme(path, doc)
+free(doc)
+opened := ui.read_theme(path)
+ui.save_theme("assets/roundtrip.uitheme", opened)
+free(opened)
+
+layout := {control := ui.control.VBOX, properties := {theme := path}, children := [
+    {control := ui.control.BUTTON, refs := ["caption"]},
+    {control := ui.control.BUTTON, refs := ["alarm"], properties := {variation := "alarm", enabled := false}},
+    {control := ui.control.LABEL, refs := ["notice"], properties := {text := "MMMM"}}
+]}
+ui.save_blueprint("assets/station.ui", layout)
+free(layout)
+
+broken := {rules := [{control := ui.control.ALL, style := {font := "../escape.ttf"}}]}
+try
+    ui.save_theme(path, broken)
+    assert(false)
+catch message
+    assert(message == "ui.save_theme: expected a project-relative theme font [font]")
+end
+free(broken)
+invalid := {rules := [{control := ui.control.LABEL, parts := [{part := ui.part.THUMB, color := #ff0000}]}]}
+try
+    ui.save_theme(path, invalid)
+    assert(false)
+catch message
+    assert(message == "ui.save_theme: UI theme part or interaction state does not apply to its control [assets/station.uitheme]")
+end
+free(invalid)
+
+bounds_error := {rules := [{control := ui.control.BUTTON, parts := [
+    {part := ui.part.BACKGROUND, image := "assets/atlas.bmp",
+     region := rect(1, 1, 6, 6), patch := ninepatch(rect(0, 0, 7, 6), rect(1, 1, 1, 1))}
+]}]}
+try
+    ui.save_theme(path, bounds_error)
+    assert(false)
+catch message
+    assert(message == "ui.save_theme: rule BUTTON: UI component ninepatch lies outside the image -> assets/atlas.bmp [assets/station.uitheme]")
+end
+free(bounds_error)
+print("UI theme asset authored and round-tripped")

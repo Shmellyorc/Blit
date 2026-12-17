@@ -1,5 +1,6 @@
 #include "ui_blueprint_author.h"
 #include "archive.h"
+#include "ui_asset.h"
 #include "paths.h"
 
 #include <errno.h>
@@ -682,11 +683,7 @@ static const char *compile_tree(Heap *heap, Value tree, const char *root, Text p
         };
         if (lookup) {
             // Workspace rebuilds have already qualified the authoring graph.
-            Text missing = ui_blueprint_missing_resource(root, &definition);
-            if (missing.length) {
-                string_builder_append(detail, missing);
-                error = "cannot resolve UI blueprint resource";
-            }
+            error = ui_blueprint_check_resources(root, &definition, detail);
         } else {
             error = ui_blueprint_check_draft(root, path, &definition, detail);
         }
@@ -704,27 +701,8 @@ const char *ui_blueprint_compile_tree(Heap *heap, Value tree, const char *root, 
 
 const char *ui_blueprint_write_project(const char *root, Text path, const FileBytes *compiled)
 {
-    if (!archive_path_valid(path) || !ui_blueprint_path(path)) return "expected a project-relative .ui asset path";
-    char *destination = path_combine(root, path);
-    if (!destination) return "out of memory resolving blueprint destination";
-    char *directory = path_directory(destination);
-    char *actual = directory ? path_real(directory, true) : NULL;
-    const char *failure = NULL;
-    if (!actual || strcmp(actual, directory) != 0) failure = "blueprint destination must be in a regular project directory";
-    if (!failure) {
-        FileInfo info;
-        int status = file_info_nofollow(destination, &info);
-        if (status != ENOENT && (status || info.kind != FILE_REGULAR))
-            failure = "blueprint destination must be a regular file";
-    }
-    if (!failure) {
-        int status = file_replace_bytes(destination, compiled->data, compiled->count);
-        if (status) failure = strerror(status);
-    }
-    free(actual);
-    free(directory);
-    free(destination);
-    return failure;
+    if (!ui_blueprint_path(path)) return "expected a project-relative .ui asset path";
+    return ui_asset_write_project(root, path, compiled);
 }
 
 typedef struct {

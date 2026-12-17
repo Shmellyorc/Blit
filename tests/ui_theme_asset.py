@@ -1,0 +1,121 @@
+import json
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+
+from ui_blueprint_runtime import BLIT, ENV, PACKAGE, SOURCE, command, make_assets
+
+
+def reject(program, directory, expected, *args):
+    result = subprocess.run([str(program), *args], cwd=directory, env=ENV, capture_output=True,
+                            text=True, encoding="utf-8", timeout=30)
+    assert result.returncode != 0 and expected in result.stderr, result.stderr
+
+
+def author(project):
+    make_assets(project)
+    for name in ("hud.ui", "invalid.ui", "row.ui", "component.ui"):
+        (project / "assets" / name).unlink()
+    (project / "publish.json").write_text(json.dumps({
+        "name": "Theme Fixture", "id": "org.blit.theme-fixture", "version": "1.0.0",
+        "assets": {"include": ["assets/station.ui"]},
+    }), encoding="utf-8")
+    shutil.copyfile(SOURCE / "tests/scripts/ui_theme_asset_author.bl", project / "author.test.bl")
+    assert command(BLIT, project, "author.test.bl") == "UI theme asset authored and round-tripped"
+    bytes_ = (project / "assets/station.uitheme").read_bytes()
+    assert bytes_ == (project / "assets/roundtrip.uitheme").read_bytes()
+    magic, version, flags, length, checksum = struct.unpack_from("<8sHHII", bytes_)
+    assert (magic, version, flags, length, checksum) == (b"BLITUT\0\0", 1, 0, len(bytes_) - 20, zlib.crc32(bytes_[20:]))
+    return bytes_
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="blit binary UI theme ") as temporary:
+        project = Path(temporary)
+        original = author(project)
+        if "--gpu" in sys.argv[4:]:
+            shutil.copyfile(SOURCE / "tests/scripts/ui_theme_asset_draw.bl", project / "draw.bl")
+            assert command(BLIT, project, "draw.bl") == "UI theme preview and runtime pixels matched"
+            return
+
+        script = (SOURCE / "tests/scripts/ui_theme_asset_load.bl").read_text(encoding="utf-8")
+        (project / "main.bl").write_text(script, encoding="utf-8")
+        expected = "UI theme loaded and inherited"
+        assert command(BLIT, project, "main.bl") == expected
+        theme = project / "assets/station.uitheme"
+        theme.write_bytes(original[:-1] + bytes((original[-1] ^ 1,)))
+        reject(BLIT, project, "UI theme checksum failed", "main.bl")
+        theme.write_bytes(original[:8] + b"\x02\0" + original[10:])
+        reject(BLIT, project, "unsupported UI theme version", "main.bl")
+        bad = bytes((1, 255)) + original[22:]
+        theme.write_bytes(original[:12] + struct.pack("<II", len(bad), zlib.crc32(bad)) + bad)
+        reject(BLIT, project, "invalid UI theme control selector", "main.bl")
+        escaped = original[20:].replace(b"assets/atlas.bmp", b"../zzz/atlas.bmp")
+        assert escaped != original[20:]
+        theme.write_bytes(original[:12] + struct.pack("<II", len(escaped), zlib.crc32(escaped)) + escaped)
+        reject(BLIT, project, "invalid project-relative UI theme resource", "main.bl")
+        theme.write_bytes(original)
+
+        atlas = project / "assets/atlas.bmp"
+        moved = atlas.with_suffix(".moved")
+        atlas.rename(moved)
+        reject(BLIT, project, "assets/station.ui -> assets/station.uitheme -> assets/atlas.bmp",
+               "ui", "check", "assets/station.ui")
+        moved.rename(atlas)
+        command(BLIT, project, "ui", "check", "assets/station.ui")
+
+        if PACKAGE:
+            player = Path(command(BLIT, project, "build", "--backend", "vm", "main.bl").splitlines()[-1])
+            assert not list(player.parent.rglob("*.bl"))
+            assert command(player, player.parent) == expected
+            manifest = project / "publish.json"
+            publish = json.loads(manifest.read_text(encoding="utf-8"))
+            publish["assets"]["exclude"] = ["assets/atlas.bmp"]
+            manifest.write_text(json.dumps(publish), encoding="utf-8")
+            reject(BLIT, project, "assets/station.uitheme -> assets/atlas.bmp", "build", "--backend", "vm", "main.bl")
+            (project / "xpack.json").write_text(json.dumps({
+                "name": "Theme Fixture", "id": "org.blit.mounted-theme", "version": "1.0.0",
+                "game": "org.blit.theme-test", "mount": "addons/station",
+                "assets": {"include": ["assets/station.ui"]},
+            }), encoding="utf-8")
+            archive = Path(command(BLIT, project, "build", "--xpack").splitlines()[-1])
+            mounted = project / "mounted"
+            mounted.mkdir()
+            shutil.copyfile(archive, mounted / "station.xpack")
+            (mounted / "publish.json").write_text(json.dumps({
+                "name": "Mounted UI Theme", "id": "org.blit.theme-test", "version": "1.0.0",
+            }), encoding="utf-8")
+            mount_code = 'import xpack\npack := xpack.mount("station.xpack")\n'
+            (mounted / "main.bl").write_text(mount_code + script.replace('"assets/', '"addons/station/assets/') +
+                                             "\nxpack.unmount(pack)\n", encoding="utf-8")
+            assert command(BLIT, mounted, "main.bl") == expected
+            player = Path(command(BLIT, mounted, "build", "--backend", "vm", "main.bl").splitlines()[-1])
+            shutil.copyfile(archive, player.parent / "station.xpack")
+            assert command(player, player.parent) == expected
+
+        (project / "warm.bl").write_text("""import fs
+import ui
+definition := ui.blueprint("assets/station.ui")
+fs.remove("assets/station.ui")
+fs.remove("assets/station.uitheme")
+fs.remove("assets/atlas.bmp")
+fs.remove("assets/face.ttf")
+first := ui.instantiate(definition)
+second := ui.instantiate(definition)
+free(definition)
+ui.layout(first)
+ui.layout(second)
+assert(ui.bounds(first.refs.alarm).width == 46 and ui.bounds(second.refs.caption).width == 42)
+free(first)
+free(second)
+print("prepared UI theme reused")
+""", encoding="utf-8")
+        assert command(BLIT, project, "warm.bl") == "prepared UI theme reused"
+
+
+if __name__ == "__main__":
+    main()

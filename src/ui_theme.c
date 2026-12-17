@@ -7,8 +7,8 @@ typedef struct {
     UiStyle style;
     unsigned fields;
     Font *font;
-    TextAlign alignment;
-    bool has_alignment;
+    TextLayoutOptions typography;
+    unsigned text_fields;
     UiTheme colors;
     UiSkin skin;
     UiPartRule *parts;
@@ -60,8 +60,8 @@ static bool variation_changes_layout(const UiNode *node, Text name)
         if (theme) {
             const UiThemeRule *specific = find_variation(theme, node->kind, name);
             const UiThemeRule *all = find_variation(theme, UI_ALL, name);
-            if ((specific && (specific->fields || specific->font || specific->has_alignment)) ||
-                (all && (all->fields || all->font || all->has_alignment))) return true;
+            if ((specific && (specific->fields || specific->font || specific->text_fields)) ||
+                (all && (all->fields || all->font || all->text_fields))) return true;
         }
     }
     return false;
@@ -314,17 +314,57 @@ const char *ui_set_variation(UiNode *node, Text variation)
         free((char *)style->variation.data);
         style->variation = (Text){name, variation.length};
         ui_refresh_appearance(node);
-        if (layout) ui_dirty(node, true);
+        if (layout) {
+            if (ui_has_header(node->kind)) ui_pages(node)->headers_dirty = true;
+            ui_dirty(node, true);
+        }
     }
     return NULL;
 }
 
 TextAlign ui_text_alignment(const UiNode *node)
 {
-    if (node->has_text_alignment || !node->has_themed_alignment) {
+    if ((node->text_layout_fields & UI_TEXT_ALIGN) || !(node->themed_text_fields & UI_TEXT_ALIGN)) {
         return node->text_style.align;
     }
     return node->themed_alignment;
+}
+
+static void copy_typography(TextLayoutOptions *target, const TextLayoutOptions *source, unsigned fields)
+{
+    if (fields & UI_TEXT_ALIGN) target->align = source->align;
+    if (fields & UI_TEXT_WRAP) target->wrap = source->wrap;
+    if (fields & UI_TEXT_SPACING) target->spacing = source->spacing;
+    if (fields & UI_TEXT_LINE_SPACING) target->line_spacing = source->line_spacing;
+    if (fields & UI_TEXT_DIRECTION) target->direction = source->direction;
+}
+
+static void appearance_rules(const UiThemeResource *theme, UiKind kind, Text variation, const UiThemeRule *rules[4])
+{
+    rules[0] = variation.length ? find_variation(theme, kind, variation) : NULL;
+    rules[1] = variation.length ? find_variation(theme, UI_ALL, variation) : NULL;
+    rules[2] = &theme->rules[kind];
+    rules[3] = &theme->rules[UI_ALL];
+}
+
+TextLayoutOptions ui_resolved_text_style(const UiNode *node)
+{
+    TextLayoutOptions options = node->text_style;
+    options.align = ui_text_alignment(node);
+    unsigned fields = node->text_layout_fields | UI_TEXT_ALIGN;
+    if (!(node->themed_text_fields & ~fields)) return options;
+    Text variation = node->node_overrides ? node->node_overrides->variation : (Text){0};
+    for (const UiNode *ancestor = node; ancestor && (node->themed_text_fields & ~fields); ancestor = ancestor->parent) {
+        if (!ancestor->theme_resource) continue;
+        const UiThemeRule *rules[4];
+        appearance_rules(ancestor->theme_resource, node->kind, variation, rules);
+        for (size_t i = 0; i < 4; ++i) {
+            if (!rules[i]) continue;
+            copy_typography(&options, &rules[i]->typography, rules[i]->text_fields & ~fields);
+            fields |= rules[i]->text_fields;
+        }
+    }
+    return options;
 }
 
 static void apply_rule(UiNode *node, const UiThemeRule *rule, unsigned *fields)
@@ -338,10 +378,10 @@ static void apply_rule(UiNode *node, const UiThemeRule *rule, unsigned *fields)
     if (!node->themed_skin && rule->skin.defined) {
         node->themed_skin = &rule->skin;
     }
-    if (!node->has_themed_alignment && rule->has_alignment) {
-        node->themed_alignment = rule->alignment;
-        node->has_themed_alignment = true;
+    if (!(node->themed_text_fields & UI_TEXT_ALIGN) && (rule->text_fields & UI_TEXT_ALIGN)) {
+        node->themed_alignment = rule->typography.align;
     }
+    node->themed_text_fields |= (uint8_t)rule->text_fields;
 }
 
 void ui_refresh_appearance(UiNode *node)
@@ -351,21 +391,18 @@ void ui_refresh_appearance(UiNode *node)
     node->themed_font = NULL;
     node->themed_skin = NULL;
     node->has_themed_parts = false;
-    node->has_themed_alignment = false;
+    node->themed_text_fields = 0;
     unsigned fields = node->style_overrides;
     Text variation = node->node_overrides ? node->node_overrides->variation : (Text){0};
     for (const UiNode *ancestor = node; ancestor; ancestor = ancestor->parent) {
         const UiThemeResource *theme = ancestor->theme_resource;
         if (theme) {
             node->has_themed_parts |= theme->rules[node->kind].parts != NULL || theme->rules[UI_ALL].parts != NULL;
-            if (variation.length) {
-                const UiThemeRule *specific = find_variation(theme, node->kind, variation);
-                const UiThemeRule *all = find_variation(theme, UI_ALL, variation);
-                if (specific) apply_rule(node, specific, &fields);
-                if (all) apply_rule(node, all, &fields);
+            const UiThemeRule *rules[4];
+            appearance_rules(theme, node->kind, variation, rules);
+            for (size_t i = 0; i < 4; ++i) {
+                if (rules[i]) apply_rule(node, rules[i], &fields);
             }
-            apply_rule(node, &theme->rules[node->kind], &fields);
-            apply_rule(node, &theme->rules[UI_ALL], &fields);
         }
     }
 }
@@ -375,6 +412,7 @@ static void refresh_subtree(UiNode *node, bool layout)
     ui_refresh_appearance(node);
     node->measure_dirty |= layout;
     node->arrange_dirty |= layout;
+    if (layout && ui_has_header(node->kind)) ui_pages(node)->headers_dirty = true;
     for (size_t i = 0; i < node->child_count; ++i) {
         refresh_subtree(node->children[i], layout);
     }
@@ -456,7 +494,7 @@ size_t ui_theme_rule_count(const UiThemeResource *theme)
     size_t count = 0;
     for (size_t i = 0; i < UI_CONTROL_COUNT; ++i) {
         const UiThemeRule *rule = &theme->rules[i];
-        count += rule->fields || rule->font || rule->has_alignment || rule->colors.defined || rule->skin.defined || rule->parts;
+        count += rule->fields || rule->font || rule->text_fields || rule->colors.defined || rule->skin.defined || rule->parts;
     }
     for (const UiThemeVariation *item = theme->variations; item; item = item->next) ++count;
     return count;
@@ -520,10 +558,8 @@ const char *ui_theme_set_style(UiThemeResource *theme, UiKind kind, Text variati
     if (style->set_font) {
         rule->font = font;
     }
-    if (style->set_alignment) {
-        rule->alignment = style->alignment;
-        rule->has_alignment = true;
-    }
+    copy_typography(&rule->typography, &style->text, style->text_fields);
+    rule->text_fields |= style->text_fields;
     copy_style(&rule->style, &style->style, style->fields);
     rule->fields |= style->fields;
     refresh_attached(theme, true);

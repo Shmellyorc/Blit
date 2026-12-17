@@ -22,7 +22,6 @@ def main():
             (workspace / "assets" / name).unlink()
         (workspace / "assets/ui/components").mkdir(parents=True)
         (workspace / "assets/skins").mkdir()
-        (workspace / "assets/skins/test.uitheme").write_text("{}", encoding="utf-8")
         (workspace / ".assets").mkdir()
         (workspace / ".assets/ignored.ui").write_bytes(b"invalid")
         shutil.copyfile(SOURCE / "tests/scripts/ui_workspace.bl", launcher / "workspace.bl")

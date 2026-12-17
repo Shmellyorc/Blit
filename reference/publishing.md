@@ -163,6 +163,11 @@ and resource. Publishing validates nested blueprint dependencies before it
 packs the flattened asset. Designer `.uiproject` files are kept in the
 authoring project.
 
+Selected `.uitheme` assets bring their own referenced images and fonts into
+the package. This also applies to a theme brought in by a blueprint. An
+excluded theme resource raises a build error with the theme and resource
+paths. A theme in a mounted expansion resolves its media in that expansion.
+
 Reachable imports compile with the entry. The build also compiles the `.bl`
 scripts found by the scan, excluding `.test.bl` files and snippets under
 top-level `docs/`. To package a scene outside automatic discovery, add its

@@ -289,3 +289,7 @@ ui.open_project Resolve a local project folder, manifest or selected blueprint.
 ui.save_project Write a portable versioned UI project manifest.
 ui.project_assets Discover authoring assets and report missing links and resources.
 ui.rebuild_project Recompile the transitive dependents of a changed blueprint.
+ui.load_theme Load a binary UI theme and prepare its shared media.
+ui.read_theme Read an editable theme document from a local asset.
+ui.save_theme Validate an editable theme and write a binary asset.
+ui.preview_theme Prepare an unsaved theme through the retained theme runtime.

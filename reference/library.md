@@ -1841,11 +1841,22 @@ camera. Layout and typography queries can be exercised before opening a GPU.
 | Function | Behavior |
 | --- | --- |
 | `ui.theme_create() -> ui_theme` | Creates a theme that can be shared by several UI trees. |
+| `ui.load_theme(path : string) -> ui_theme` | Loads a binary `.uitheme` asset and prepares its referenced fonts and images. |
+| `ui.read_theme(path : string, root : string = project) -> dict` | Reads the editable data of a local theme asset. |
+| `ui.save_theme(path : string, document : dict, root : string = project)` | Validates a theme document and its resources and saves a portable `.uitheme` asset. |
+| `ui.preview_theme(document : dict, root : string = project) -> ui_theme` | Prepares a draft as a retained theme for preview. |
 | `ui.theme_style(theme, control, size, minimum, padding, margin, spacing, horizontal, vertical, font, font_size, text_align, variation = "")` | Sets supplied layout and typography defaults. Use `ui.align` for placement, `font.align` for text, and nil to clear the rule's font. |
 | `ui.theme_colors(theme, control, text, surface, hover, pressed, disabled, accent, focus, background, variation = "")` | Sets supplied palette colors. Surface and interaction colors apply to built-in controls. Accent colors apply to indicators and focus colors apply to the focus outline. Use background for a flat fill on any node. |
 | `ui.theme_skin(theme, control, normal, hover, pressed, disabled, borders, focused)` | Replaces the rule's complete skin. Missing states use normal. Omit all images to clear the rule's skin. Optional borders apply ninepatch to every supplied image and must fit each one. |
 | `ui.theme_skin_part(theme, control, part, paint, state = ui.state.NORMAL, patch, variation = "")` | Sets or clears a component paint for a control and state. Use `ui.control.ALL` for a general rule or supply a variation name for a named rule. |
 | `ui.set_theme(node, theme)` | Applies the theme to a subtree, including the node itself. Pass nil to remove the attachment and use the remaining ancestor themes. |
+
+Use a `.uitheme` asset with `ui.load_theme` in code or set a blueprint node's
+`theme` property to the asset path. Both paths apply the same retained theme
+rules. Prepared blueprints retain the theme and its media for repeated
+instantiation. Free a theme handle after attaching it to a node. Free the
+editable document returned by `ui.read_theme` when finished. The SDK's theme
+format reference describes the rule records and binary layout.
 
 Select `ui.control.ALL` for common defaults or one of `PANEL`, `STACK`,
 `HBOX`, `VBOX`, `GRID`, `ANCHOR`, `CENTER`, `PADDING`, `SCROLL`,

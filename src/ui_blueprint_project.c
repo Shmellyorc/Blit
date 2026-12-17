@@ -1,6 +1,8 @@
 #include "ui_blueprint_project.h"
 #include "heap.h"
 #include "paths.h"
+#include "ui_asset.h"
+#include "ui_theme_asset.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -34,13 +36,7 @@ bool ui_blueprint_path(Text path)
 
 const char *ui_blueprint_read_file(const char *file, FileBytes *bytes)
 {
-    FileStream input;
-    int status = file_open(file, FILE_MODE_READ, &input);
-    if (!status) {
-        status = file_read(&input, UI_BLUEPRINT_SIZE_LIMIT, true, bytes);
-        int closed = file_close(&input);
-        if (!status) status = closed;
-    }
+    int status = ui_asset_read_local(file, UI_BLUEPRINT_SIZE_LIMIT, bytes);
     return status == EFBIG ? "UI blueprint exceeds its file size limit" :
            status ? "cannot read UI blueprint asset" : NULL;
 }
@@ -58,15 +54,37 @@ const char *ui_blueprint_read_project(const char *root, Text path, UiBlueprint *
     return error;
 }
 
-Text ui_blueprint_missing_resource(const char *root, const UiBlueprint *definition)
+const char *ui_blueprint_check_resources(const char *root, const UiBlueprint *definition, StringBuilder *detail)
 {
     for (uint32_t i = 0; i < definition->resource_count; ++i) {
         Text asset = definition->strings[definition->resources[i].path];
+        if (definition->resources[i].kind == UI_BLUEPRINT_THEME) {
+            FileBytes bytes = {0};
+            UiThemeDefinition theme = {0};
+            StringBuilder resource = {0};
+            const char *error = ui_theme_read_project(root, asset, &bytes, &theme);
+            if (!error) error = ui_theme_check_resources(root, &theme, &resource);
+            if (error) {
+                string_builder_append(detail, asset);
+                if (resource.string) {
+                    string_builder_append(detail, text_from_cstr(" -> "));
+                    string_builder_append(detail, string_text(resource.string));
+                }
+            }
+            string_builder_destroy(&resource);
+            arena_destroy(&theme.arena);
+            free(bytes.data);
+            if (error) return error;
+            continue;
+        }
         char *file = file_project_asset_path(root, asset);
-        if (!file) return asset;
+        if (!file) {
+            string_builder_append(detail, asset);
+            return "cannot resolve UI blueprint resource";
+        }
         free(file);
     }
-    return (Text){0};
+    return NULL;
 }
 
 static bool append_chain(StringBuilder *detail, const DependencyGraph *graph, size_t first, Text last)
@@ -99,12 +117,15 @@ static const char *visit_dependency(DependencyGraph *graph, Text path, StringBui
         if (!append_chain(detail, graph, 0, path)) return "out of memory reporting UI blueprint path";
         return error;
     }
-    Text missing = graph->dependents ? (Text){0} : ui_blueprint_missing_resource(graph->root, definition);
-    if (missing.length) {
+    StringBuilder resource = {0};
+    if (!graph->dependents) error = ui_blueprint_check_resources(graph->root, definition, &resource);
+    if (error) {
         bool described = append_chain(detail, graph, 0, path) &&
-                         string_builder_append(detail, text_from_cstr(" -> ")) && string_builder_append(detail, missing);
+                         string_builder_append(detail, text_from_cstr(" -> ")) &&
+                         string_builder_append(detail, resource.string ? string_text(resource.string) : (Text){0});
+        string_builder_destroy(&resource);
         ui_blueprint_destroy(&loaded);
-        return described ? "cannot resolve UI blueprint resource" : "out of memory reporting UI blueprint resource";
+        return described ? error : "out of memory reporting UI blueprint resource";
     }
     size_t count = definition->component_count;
     Text *children = count ? malloc(count * sizeof *children) : NULL;

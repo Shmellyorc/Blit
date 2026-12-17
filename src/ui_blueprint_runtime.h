@@ -4,15 +4,9 @@
 #include "font.h"
 #include "heap.h"
 #include "ui_blueprint.h"
-#include "vfs.h"
+#include "ui_asset.h"
 
 typedef struct UiBlueprintRefs UiBlueprintRefs;
-
-typedef struct {
-    const Vfs *vfs;
-    ImageCache *images;
-    FontStore *fonts;
-} UiBlueprintAssets;
 
 typedef struct {
     Heap *heap;
@@ -22,9 +16,9 @@ typedef struct {
 
 enum { UI_BLUEPRINT_ERROR_BYTES = 512 };
 
-const char *ui_blueprint_prepare(UiBlueprintAssets assets, Text path, UiPreparedBlueprint **result,
+const char *ui_blueprint_prepare(UiAssets assets, Text path, UiPreparedBlueprint **result,
                                  char detail[UI_BLUEPRINT_ERROR_BYTES]);
-const char *ui_blueprint_prepare_bytes(UiBlueprintAssets assets, const FileBytes *bytes,
+const char *ui_blueprint_prepare_bytes(UiAssets assets, const FileBytes *bytes,
                                        UiPreparedBlueprint **result, char detail[UI_BLUEPRINT_ERROR_BYTES]);
 void ui_blueprint_release(UiPreparedBlueprint *prepared);
 void ui_blueprint_retain(UiPreparedBlueprint *prepared);

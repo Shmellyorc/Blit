@@ -925,10 +925,10 @@ const char *ui_set_skin(UiNode *node, const UiSkinSpec *skin)
     return failure;
 }
 
-void ui_set_text_layout(UiNode *node, TextLayoutOptions options, bool align)
+void ui_set_text_layout(UiNode *node, TextLayoutOptions options, unsigned fields)
 {
     node->text_style = options;
-    node->has_text_alignment |= align;
+    node->text_layout_fields |= (uint8_t)fields;
     if (ui_has_header(node->kind)) ui_pages(node)->headers_dirty = true;
     ui_dirty(node, true);
 }

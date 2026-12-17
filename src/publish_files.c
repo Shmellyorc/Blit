@@ -2,6 +2,7 @@
 #include "archive.h"
 #include "paths.h"
 #include "ui_blueprint_project.h"
+#include "ui_theme_asset.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -265,6 +266,17 @@ static bool allowed_dependency(Text name, const PublishSettings *settings)
     return false;
 }
 
+static const char *add_dependency(FileNames *assets, Text path)
+{
+    for (size_t i = 0; i < assets->count; ++i) {
+        if (text_equal(path, text_from_cstr(assets->data[i]))) return NULL;
+    }
+    char *name = path_combine("", path);
+    if (name && VECTOR_PUSH(assets, name)) return NULL;
+    free(name);
+    return "out of memory including UI asset";
+}
+
 static const char *include_blueprint_assets(const char *root, const PublishSettings *settings,
                                             FileNames *assets, StringBuilder *detail)
 {
@@ -276,19 +288,8 @@ static const char *include_blueprint_assets(const char *root, const PublishSetti
         const char *failure = ui_blueprint_read_project(root, blueprint, &definition);
         for (uint32_t r = 0; !failure && r < definition.resource_count; ++r) {
             Text asset = definition.strings[definition.resources[r].path];
-            if (!allowed_dependency(asset, settings)) {
-                failure = "required blueprint resource is excluded from publishing";
-            } else {
-                size_t j = 0;
-                while (j < assets->count && !text_equal(asset, text_from_cstr(assets->data[j]))) ++j;
-                if (j == assets->count) {
-                    char *name = path_combine("", asset);
-                    if (!name || !VECTOR_PUSH(assets, name)) {
-                        free(name);
-                        failure = "out of memory including blueprint resource";
-                    }
-                }
-            }
+            failure = allowed_dependency(asset, settings) ? add_dependency(assets, asset) :
+                      "required blueprint resource is excluded from publishing";
             if (failure) {
                 string_builder_append(detail, blueprint);
                 string_builder_append(detail, text_from_cstr(" -> "));
@@ -296,6 +297,55 @@ static const char *include_blueprint_assets(const char *root, const PublishSetti
             }
         }
         ui_blueprint_destroy(&definition);
+        if (failure) return failure;
+    }
+    return NULL;
+}
+
+typedef struct {
+    const char *root;
+    const PublishSettings *settings;
+    FileNames *assets;
+    Text theme;
+    StringBuilder *detail;
+} ThemeDependencies;
+
+static const char *include_theme_resource(void *context, Text path)
+{
+    ThemeDependencies *dependencies = context;
+    const char *failure = NULL;
+    if (!allowed_dependency(path, dependencies->settings)) {
+        failure = "required theme resource is excluded from publishing";
+    } else {
+        char *file = file_project_asset_path(dependencies->root, path);
+        failure = file ? add_dependency(dependencies->assets, path) : "cannot resolve UI theme resource";
+        free(file);
+    }
+    if (failure) {
+        string_builder_append(dependencies->detail, dependencies->theme);
+        string_builder_append(dependencies->detail, text_from_cstr(" -> "));
+        string_builder_append(dependencies->detail, path);
+    }
+    return failure;
+}
+
+static const char *include_theme_assets(const char *root, const PublishSettings *settings,
+                                       FileNames *assets, StringBuilder *detail)
+{
+    size_t selected = assets->count;
+    for (size_t i = 0; i < selected; ++i) {
+        Text path = text_from_cstr(assets->data[i]);
+        if (!ui_theme_path(path)) continue;
+        FileBytes bytes = {0};
+        UiThemeDefinition definition = {0};
+        const char *failure = ui_theme_read_project(root, path, &bytes, &definition);
+        if (failure) string_builder_append(detail, path);
+        else {
+            ThemeDependencies dependencies = {root, settings, assets, path, detail};
+            failure = ui_theme_visit_assets(&definition, include_theme_resource, &dependencies);
+        }
+        arena_destroy(&definition.arena);
+        free(bytes.data);
         if (failure) return failure;
     }
     return NULL;
@@ -311,6 +361,7 @@ bool publish_files_collect(const char *root, const PublishSettings *settings, Pu
     StringBuilder detail = {0};
     const char *failure = ui_blueprint_check_project(root, &files->assets, &detail);
     if (!failure) failure = include_blueprint_assets(root, settings, &files->assets, &detail);
+    if (!failure) failure = include_theme_assets(root, settings, &files->assets, &detail);
     if (failure) {
         Text chain = detail.string ? string_text(detail.string) : (Text){0};
         diagnostic_set(diag, NULL, (Span){0}, "BL4101", "%s%s%.*s", failure, chain.length ? ": " : "",

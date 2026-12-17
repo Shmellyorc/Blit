@@ -58,6 +58,7 @@
 #include "ui_blueprint_runtime.h"
 #include "ui_blueprint_author.h"
 #include "ui_workspace.h"
+#include "ui_theme_document.h"
 #include "ui_file_dialog.h"
 #include "ui_input.h"
 #ifdef BLIT_ENABLE_LOCALE
@@ -8429,6 +8430,19 @@ static bool ui_author_failure(Vm *vm, const Frame *frame, NativeId operation, co
     return ok;
 }
 
+static const char *ui_author_root(const char *project, const Slot *root_arg, char **resolved)
+{
+    if (!root_arg->bound) return NULL;
+    char *directory = NULL;
+    const char *failure = path_project(project, value_string_text(root_arg->value), &directory);
+    if (!failure) {
+        *resolved = path_real(directory, true);
+        if (!*resolved) failure = "cannot resolve UI authoring project directory";
+    }
+    free(directory);
+    return failure;
+}
+
 static bool native_ui_author_blueprint(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     Span span = active_span(frame);
@@ -8436,18 +8450,9 @@ static bool native_ui_author_blueprint(Vm *vm, const Frame *frame, NativeId oper
     Text path = value_string_text(args[0].value);
     bool open = operation == NATIVE_UI_READ_BLUEPRINT;
     const Slot *root_arg = &args[open ? 1 : 2];
-    const char *root = vm->program->root;
-    char *directory = NULL, *resolved = NULL;
-    const char *failure = NULL;
-    if (root_arg->bound) {
-        failure = path_project(root, value_string_text(root_arg->value), &directory);
-        if (!failure) {
-            resolved = path_real(directory, true);
-            if (!resolved) failure = "cannot resolve blueprint project directory";
-            else root = resolved;
-        }
-    }
-    free(directory);
+    char *resolved = NULL;
+    const char *failure = ui_author_root(vm->program->root, root_arg, &resolved);
+    const char *root = resolved ? resolved : vm->program->root;
 
     StringBuilder detail = {0};
     char issue[UI_BLUEPRINT_ERROR_BYTES];
@@ -8461,7 +8466,7 @@ static bool native_ui_author_blueprint(Vm *vm, const Frame *frame, NativeId oper
             Vfs workspace = {0};
             failure = vfs_init(&workspace, root);
             if (!failure) {
-                UiBlueprintAssets assets = {&workspace, &vm->images, &vm->fonts};
+                UiAssets assets = {&workspace, &vm->images, &vm->fonts};
                 UiPreparedBlueprint *prepared;
                 failure = ui_blueprint_prepare_bytes(assets, &compiled, &prepared, issue);
                 if (!failure) {
@@ -8511,6 +8516,62 @@ static bool native_ui_workspace(Vm *vm, const Frame *frame, NativeId operation, 
     return ok;
 }
 
+static bool native_ui_theme_asset(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    char issue[UI_THEME_ASSET_ERROR_BYTES];
+    UiThemeResource *theme = NULL;
+    StringBuilder detail = {0};
+    bool preview = operation == NATIVE_UI_PREVIEW_THEME;
+    Text path = preview ? text_from_cstr("theme draft") : value_string_text(args[0].value);
+    const char *failure;
+    if (operation == NATIVE_UI_LOAD_THEME) {
+        UiAssets assets = {&vm->vfs, &vm->images, &vm->fonts};
+        failure = ui_theme_load(assets, vm->vfs.root, path, &theme, issue);
+    } else {
+        char *directory = NULL;
+        bool save = operation == NATIVE_UI_SAVE_THEME;
+        failure = ui_author_root(vm->program->root, args + (save ? 2 : 1), &directory);
+        const char *root = directory ? directory : vm->program->root;
+        UiThemeDefinition definition = {0};
+        FileBytes bytes = {0};
+        if (!failure && operation == NATIVE_UI_READ_THEME) {
+            failure = ui_theme_read_project(root, path, &bytes, &definition);
+            if (!failure) failure = ui_theme_open_document(&vm->heap, frame->id, site, &definition, result);
+        } else if (!failure) {
+            if (save && !ui_theme_path(path)) failure = "expected a project-relative .uitheme asset";
+            if (!failure) failure = ui_theme_compile_document(&vm->heap, args[save ? 1 : 0].value, &definition, &detail);
+            if (!failure) failure = ui_theme_encode(&definition, &bytes);
+            if (!failure) failure = ui_theme_check_resources(root, &definition, &detail);
+            if (!failure) {
+                Vfs workspace = {0};
+                failure = vfs_init(&workspace, root);
+                if (!failure) {
+                    UiAssets assets = {&workspace, &vm->images, &vm->fonts};
+                    failure = ui_theme_prepare(assets, &definition, &theme, issue);
+                }
+                vfs_destroy(&workspace);
+            }
+            if (!failure && save) failure = ui_asset_write_project(root, path, &bytes);
+        }
+        arena_destroy(&definition.arena);
+        free(bytes.data);
+        free(directory);
+    }
+    if (failure || operation == NATIVE_UI_SAVE_THEME) {
+        ui_theme_release(theme);
+        bool ok = ui_author_failure(vm, frame, operation, failure, detail.string ? string_text(detail.string) : path);
+        string_builder_destroy(&detail);
+        return ok;
+    }
+    string_builder_destroy(&detail);
+    if (!theme) return true;
+    HeapStatus status = heap_make_ui_theme(&vm->heap, theme, frame->id, site, result);
+    if (status != HEAP_OK) ui_theme_release(theme);
+    return check_heap(vm, frame, span, status);
+}
+
 static bool native_ui_blueprint(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     Span span = active_span(frame);
@@ -8524,7 +8585,7 @@ static bool native_ui_blueprint(Vm *vm, const Frame *frame, NativeId operation, 
     }
 
     Text path = value_string_text(args[0].value);
-    UiBlueprintAssets assets = {&vm->vfs, &vm->images, &vm->fonts};
+    UiAssets assets = {&vm->vfs, &vm->images, &vm->fonts};
     const char *failure = ui_blueprint_prepare(assets, path, &prepared, detail);
     if (failure)
         return vm_error(vm, frame, span, "BL5001", "ui.%s: %.*s: %s",
@@ -9114,6 +9175,7 @@ static bool read_ui_skin(Vm *vm, const Frame *frame, NativeId operation, const S
 static const char *native_ui_typography(UiNode *node, const Slot *args)
 {
     TextLayoutOptions options = ui_text_style(node);
+    unsigned fields = 0;
     if (args[1].bound) { options.align = (TextAlign)args[1].value.as.enumeration.integer; }
     if (args[2].bound) { options.wrap = args[2].value.as.decimal; }
     if (args[3].bound) { options.spacing = args[3].value.as.decimal; }
@@ -9124,7 +9186,12 @@ static const char *native_ui_typography(UiNode *node, const Slot *args)
         !ui_property_number_valid(UI_PROP_LINE_SPACING, options.line_spacing)) {
         return "UI wrap and spacing exceed the supported range";
     }
-    ui_set_text_layout(node, options, args[1].bound);
+    if (args[1].bound) fields |= UI_TEXT_ALIGN;
+    if (args[2].bound) fields |= UI_TEXT_WRAP;
+    if (args[3].bound) fields |= UI_TEXT_SPACING;
+    if (args[4].bound) fields |= UI_TEXT_LINE_SPACING;
+    if (args[5].bound) fields |= UI_TEXT_DIRECTION;
+    ui_set_text_layout(node, options, fields);
     return NULL;
 }
 
@@ -9171,8 +9238,8 @@ static bool native_ui_theme_style(Vm *vm, const Frame *frame, UiThemeResource *t
     }
     if (args[10].bound) { style.style.font_size = args[10].value.as.decimal; style.fields |= UI_STYLE_FONT_SIZE; }
     if (args[11].bound) {
-        style.set_alignment = true;
-        style.alignment = (TextAlign)args[11].value.as.enumeration.integer;
+        style.text_fields |= UI_TEXT_ALIGN;
+        style.text.align = (TextAlign)args[11].value.as.enumeration.integer;
     }
     Text variation = args[12].bound ? value_string_text(args[12].value) : (Text){0};
     return ui_failure(vm, frame, NATIVE_UI_THEME_STYLE,
@@ -12964,6 +13031,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_ui_author_blueprint(vm, frame, id, args, result);
     case NATIVE_UI_OPEN_PROJECT: case NATIVE_UI_SAVE_PROJECT: case NATIVE_UI_PROJECT_ASSETS: case NATIVE_UI_REBUILD_PROJECT:
         return native_ui_workspace(vm, frame, id, args, result);
+    case NATIVE_UI_LOAD_THEME: case NATIVE_UI_READ_THEME: case NATIVE_UI_SAVE_THEME: case NATIVE_UI_PREVIEW_THEME:
+        return native_ui_theme_asset(vm, frame, id, args, result);
     case NATIVE_UI_CONTROL_ACCEPTS: {
         int64_t parent = args[0].value.as.enumeration.integer, child = args[1].value.as.enumeration.integer;
         *result = value_bool(parent >= 0 && parent < UI_CONTROL_COUNT && child >= 0 && child < UI_CONTROL_COUNT &&
