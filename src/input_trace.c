@@ -178,9 +178,14 @@ static const char *replay_event(Input *input, const uint8_t *body, size_t limit,
         if (left < 2 || data[1] < SDL_BUTTON_LEFT || data[1] > SDL_BUTTON_X2) {
             return invalid_trace;
         }
-        event.type = data[0] == TRACE_BUTTON_DOWN ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
-        event.button.windowID = TRACE_WINDOW;
-        event.button.button = data[1];
+        // The input handler filters SDL's synthetic touch mouse. Replay
+        // represents an ordinary mouse without a recorded SDL device ID.
+        event.button = (SDL_MouseButtonEvent){
+            .type = data[0] == TRACE_BUTTON_DOWN ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP,
+            .windowID = TRACE_WINDOW,
+            .which = 0,
+            .button = data[1],
+        };
         size = 2;
         break;
     case TRACE_TEXT: {
