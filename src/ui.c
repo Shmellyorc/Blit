@@ -291,8 +291,7 @@ void ui_destroy(UiNode *node)
     free(node->children);
     free(node->choices);
     free(node->paint);
-    free(node->columns);
-    free(node->rows);
+    free(node->grid_tracks);
     free(node);
 }
 
@@ -340,7 +339,7 @@ bool ui_item_content(const UiNode *node)
 
 bool ui_is_container(const UiNode *node)
 {
-    return ui_control_specs[node->kind].children != UI_CHILD_NONE && !ui_has_items(node);
+    return ui_control_specs[node->kind].children != UI_CHILD_NONE && !ui_collection(node);
 }
 
 bool ui_is_split(const UiNode *node)
@@ -482,29 +481,26 @@ const char *ui_set_drag_callbacks(UiNode *node, UiDragCallbacks callbacks)
     return NULL;
 }
 
-static unsigned subtree_height(const UiNode *node)
+static bool subtree_fits(const UiNode *node, unsigned remaining)
 {
     const UiNode *tooltip = ui_tooltip(node);
-    unsigned height = tooltip ? subtree_height(tooltip) : 0;
+    if (remaining == 1) return !tooltip && !node->child_count;
+    if (tooltip && !subtree_fits(tooltip, remaining - 1)) return false;
     for (size_t i = 0; i < node->child_count; ++i) {
-        unsigned child = subtree_height(node->children[i]);
-        if (child > height) {
-            height = child;
-        }
+        if (!subtree_fits(node->children[i], remaining - 1)) return false;
     }
-    return height + 1;
+    return true;
 }
 
 static bool fits_child(const UiNode *parent, const UiNode *child)
 {
-    unsigned depth = 0;
+    unsigned remaining = UI_DEPTH_LIMIT;
     for (const UiNode *ancestor = parent; ancestor; ancestor = ancestor->parent) {
-        if (ancestor == child) {
+        if (ancestor == child || --remaining == 0) {
             return false;
         }
-        ++depth;
     }
-    return depth + subtree_height(child) <= UI_DEPTH_LIMIT;
+    return subtree_fits(child, remaining);
 }
 
 bool ui_accepts_child(const UiNode *parent, const UiNode *child)
@@ -522,12 +518,14 @@ bool ui_accepts_item_content(const UiNode *view, const UiNode *child)
 
 size_t ui_child_limit(const UiNode *node)
 {
-    return ui_has_items(node) ? UI_ITEM_LIMIT : ui_child_policy_limit(ui_control_specs[node->kind].children);
+    return ui_collection(node) ? UI_ITEM_LIMIT : ui_child_policy_limit(ui_control_specs[node->kind].children);
 }
 
 bool ui_reserve_children(UiNode *parent, size_t count)
 {
-    return count <= ui_child_limit(parent) && reserve(&parent->children, &parent->child_capacity, count, sizeof *parent->children);
+    return count <= ui_child_limit(parent) &&
+           (count <= parent->child_capacity ||
+            reserve(&parent->children, &parent->child_capacity, count, sizeof *parent->children));
 }
 
 void ui_dirty(UiNode *node, bool measure)
@@ -540,16 +538,6 @@ void ui_dirty(UiNode *node, bool measure)
         node->arrange_dirty = true;
         node = ui_in_flow(node) ? node->parent : NULL;
     }
-}
-
-static bool inherits_theme(const UiNode *parent)
-{
-    for (; parent; parent = parent->parent) {
-        if (parent->theme_resource) {
-            return true;
-        }
-    }
-    return false;
 }
 
 static void responsive_child(UiNode *node, bool added)
@@ -579,16 +567,11 @@ void ui_refresh_item_templates(UiNode *node)
     }
 }
 
-void ui_detach(UiNode *child)
+static void unlink_child(UiNode *parent, UiNode *child)
 {
-    UiNode *parent = child->parent;
-    if (!parent) {
-        return;
-    }
     if (ui_tooltip(parent) == child) {
         parent->node_overrides->tooltip = NULL;
         child->parent = NULL;
-        ui_refresh_theme_tree(child);
         return;
     }
     bool affects_layout = ui_participates(child) || (parent->kind == UI_TABPANEL && child->style.visible);
@@ -614,7 +597,13 @@ void ui_detach(UiNode *child)
     if (affects_layout) {
         ui_dirty(parent, true);
     }
-    if (inherits_theme(parent)) {
+}
+
+void ui_detach(UiNode *child)
+{
+    if (!child->parent) return;
+    unlink_child(child->parent, child);
+    if (child->has_theme_ancestor) {
         ui_refresh_theme_tree(child);
     } else {
         ui_dirty(child, true);
@@ -623,30 +612,33 @@ void ui_detach(UiNode *child)
 
 void ui_attach(UiNode *parent, UiNode *child)
 {
-    if (child->parent != parent) {
-        ui_detach(child);
-        child->parent = parent;
-        parent->children[parent->child_count++] = child;
-        if (child->has_item_templates && !parent->has_item_templates) ui_refresh_item_templates(parent);
-        if (child->node_overrides && child->node_overrides->toggle_group.length && ui_checked(child)) {
-            ui_set_checked(child, true);
-        }
-        if (child->responsive_layout && !ui_has_items(parent)) responsive_child(parent, true);
-        parent->paint_dirty = true;
-        if (parent->kind == UI_TABPANEL) {
-            UiPageLayout *pages = ui_pages(parent);
-            if (!pages->active && child->style.visible && child->style.enabled) pages->active = child;
-            pages->headers_dirty = true;
-            child->suppressed = child != pages->active;
-        } else if (parent->kind == UI_FOLDPANEL) {
-            child->suppressed = !ui_expanded(parent);
-        }
-        if (ui_participates(child) || (parent->kind == UI_TABPANEL && child->style.visible)) {
-            ui_dirty(parent, true);
-        }
-        if (inherits_theme(parent)) {
-            ui_refresh_theme_tree(child);
-        }
+    if (child->parent == parent) return;
+    if (child->parent) {
+        unlink_child(child->parent, child);
+        ui_dirty(child, true);
+    }
+    child->parent = parent;
+    parent->children[parent->child_count++] = child;
+    if (child->has_item_templates && !parent->has_item_templates) ui_refresh_item_templates(parent);
+    if (child->node_overrides && child->node_overrides->toggle_group.length && ui_checked(child)) {
+        ui_set_checked(child, true);
+    }
+    if (child->responsive_layout && !ui_collection(parent)) responsive_child(parent, true);
+    parent->paint_dirty = true;
+    if (parent->kind == UI_TABPANEL) {
+        UiPageLayout *pages = ui_pages(parent);
+        if (!pages->active && child->style.visible && child->style.enabled) pages->active = child;
+        pages->headers_dirty = true;
+        child->suppressed = child != pages->active;
+    } else if (parent->kind == UI_FOLDPANEL) {
+        child->suppressed = !ui_expanded(parent);
+    }
+    if ((!parent->measure_dirty || !parent->arrange_dirty) &&
+        (ui_participates(child) || (parent->kind == UI_TABPANEL && child->style.visible))) {
+        ui_dirty(parent, true);
+    }
+    if (child->has_theme_ancestor || parent->theme_resource || parent->has_theme_ancestor) {
+        ui_refresh_theme_tree(child);
     }
 }
 

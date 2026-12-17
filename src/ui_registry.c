@@ -76,16 +76,6 @@ Text ui_child_policy_name(UiChildPolicy policy)
     return text_from_cstr(names[policy]);
 }
 
-size_t ui_child_policy_limit(UiChildPolicy policy)
-{
-    switch (policy) {
-    case UI_CHILD_NONE: return 0;
-    case UI_CHILD_SPLIT: return 2;
-    case UI_CHILD_MENU_ENTRY: case UI_CHILD_PRIVATE: return 1;
-    default: return UI_CHILD_LIMIT;
-    }
-}
-
 bool ui_controls_accept_child(UiKind parent, UiKind child, bool authoring)
 {
     if ((unsigned)parent >= UI_CONTROL_COUNT || (unsigned)child >= UI_CONTROL_COUNT || child == UI_ALL || child == UI_TOOLTIP)

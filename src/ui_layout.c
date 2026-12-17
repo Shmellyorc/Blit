@@ -118,25 +118,25 @@ static const char *measure_grid(UiNode *node, Vec2 *content)
         return NULL;
     }
     size_t rows = (node->visible_children + columns - 1) / columns;
-    if (!reserve(&node->columns, &node->columns_capacity, columns, sizeof *node->columns) ||
-        !reserve(&node->rows, &node->rows_capacity, rows, sizeof *node->rows)) {
+    if (!reserve(&node->grid_tracks, &node->grid_track_capacity, columns + rows, sizeof *node->grid_tracks)) {
         return "out of memory measuring UI grid";
     }
-    memset(node->columns, 0, columns * sizeof *node->columns);
-    memset(node->rows, 0, rows * sizeof *node->rows);
+    double *widths = node->grid_tracks;
+    double *heights = widths + columns;
+    memset(widths, 0, (columns + rows) * sizeof *widths);
     size_t slot = 0;
     for (size_t i = 0; i < node->child_count; ++i) {
         const UiNode *child = node->children[i];
         if (ui_in_flow(child)) {
             Vec2 size = outer_size(child);
             size_t column = slot % columns, row = slot / columns;
-            node->columns[column] = fmax(node->columns[column], size.x);
-            node->rows[row] = fmax(node->rows[row], size.y);
+            widths[column] = fmax(widths[column], size.x);
+            heights[row] = fmax(heights[row], size.y);
             ++slot;
         }
     }
-    content->x = sum_tracks(node->columns, columns, node->style.spacing);
-    content->y = sum_tracks(node->rows, rows, node->style.spacing);
+    content->x = sum_tracks(widths, columns, node->style.spacing);
+    content->y = sum_tracks(heights, rows, node->style.spacing);
     return NULL;
 }
 
@@ -283,7 +283,8 @@ static const char *measure_uncached(UiNode *node, const Font *font, uint64_t rev
                         content_offer(node, false, offered.y, padding.top + padding.bottom)};
         if (pages && limits.y >= 0) limits.y = fmax(0, limits.y - pages->height);
     }
-    size_t layout_children = ui_has_items(node) ? 0 : node->child_count;
+    const UiCollection *collection = ui_collection(node);
+    size_t layout_children = collection ? 0 : node->child_count;
     for (size_t i = 0; i < layout_children; ++i) {
         UiNode *child = node->children[i];
         if (!ui_in_flow(child)) {
@@ -340,12 +341,11 @@ static const char *measure_uncached(UiNode *node, const Font *font, uint64_t rev
             content.y = content.x / ratio;
         }
     }
-    if (ui_has_items(node)) {
+    if (collection) {
         TextLayoutOptions options = ui_resolved_text_style(node);
         options.size = node->style.font_size > 0 ? node->style.font_size : size;
         options.align = ui_text_alignment(node);
         ui_collection_typography(node, !has_local_font && node->themed_font ? node->themed_font : font, options);
-        const UiCollection *collection = node->node_overrides->collection;
         content = collection->item_size;
     }
     if (ui_color_kind(node->kind)) {
@@ -353,7 +353,7 @@ static const char *measure_uncached(UiNode *node, const Font *font, uint64_t rev
         options.size = node->style.font_size > 0 ? node->style.font_size : size;
         ui_picker_typography(node, !has_local_font && node->themed_font ? node->themed_font : font, options);
     }
-    if (ui_is_text_control(node)) {
+    if (ui_control_has(node->kind, UI_CONTROL_TEXT)) {
         TextLayout replacement;
         TextLayoutOptions options = ui_resolved_text_style(node);
         const Font *text_font = !has_local_font && node->themed_font ? node->themed_font : font;
@@ -411,7 +411,9 @@ static const char *measure_uncached(UiNode *node, const Font *font, uint64_t rev
     node->content = content;
     Vec2 preferred = {node->style.size.x < 0 ? content.x + padding.left + padding.right : node->style.size.x,
                       node->style.size.y < 0 ? content.y + padding.top + padding.bottom : node->style.size.y};
-    node->measured = (Vec2){fmax(preferred.x, node->style.minimum.x), fmax(preferred.y, node->style.minimum.y)};
+    Vec2 minimum = node->style.minimum;
+    node->measured = (Vec2){preferred.x > minimum.x ? preferred.x : minimum.x,
+                           preferred.y > minimum.y ? preferred.y : minimum.y};
     if (ui_layout_override(node)) {
         node->measured.x = fmin(maximum(node, true), node->measured.x);
         node->measured.y = fmin(maximum(node, false), node->measured.y);
@@ -798,7 +800,7 @@ static void arrange_line(UiNode *node, Rect area, bool horizontal, size_t first,
         Rect slot = area;
         double weight = extra > 0 ? stretch_weight(child, horizontal) : 0;
         double share = weight > 0 ? weight * extra : 0;
-        if (ui_layout_override(child) && share > 0) share = fmin(stretch_room(child, horizontal), share);
+        if (share > 0 && ui_layout_override(child)) share = fmin(stretch_room(child, horizontal), share);
         UiAlign x = child->style.horizontal, y = child->style.vertical;
         if (node->kind == UI_POPUPMENU) x = UI_STRETCH;
         if (horizontal) {
@@ -911,6 +913,8 @@ static void arrange_grid(UiNode *node, Rect area)
         return;
     }
     size_t rows = (node->visible_children + columns - 1) / columns;
+    const double *widths = node->grid_tracks;
+    const double *heights = widths + columns;
     double extra_x = fmax(0, area.width - node->content.x) / (double)columns;
     double extra_y = fmax(0, area.height - node->content.y) / (double)rows;
     size_t slot = 0;
@@ -921,7 +925,7 @@ static void arrange_grid(UiNode *node, Rect area)
             continue;
         }
         size_t column = slot % columns, row = slot / columns;
-        Rect cell = {x, y, node->columns[column] + extra_x, node->rows[row] + extra_y};
+        Rect cell = {x, y, widths[column] + extra_x, heights[row] + extra_y};
         UiAlign horizontal = child->style.horizontal, vertical = child->style.vertical;
         place(child, cell, horizontal, vertical, aligned_anchor(horizontal, vertical));
         if (++slot % columns) {
@@ -948,7 +952,7 @@ static void arrange_uncached(UiNode *node, Rect box)
 {
     node->bounds = box;
     node->arrange_dirty = false;
-    if (ui_has_items(node)) {
+    if (ui_collection(node)) {
         ui_collection_arrange(node, ui_content_bounds(node));
         return;
     }

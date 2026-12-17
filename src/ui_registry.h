@@ -37,7 +37,16 @@ static inline bool ui_control_has(UiKind kind, unsigned trait)
 
 UiKind ui_control_from_constructor(NativeId constructor);
 Text ui_child_policy_name(UiChildPolicy policy);
-size_t ui_child_policy_limit(UiChildPolicy policy);
+static inline size_t ui_child_policy_limit(UiChildPolicy policy)
+{
+    switch (policy) {
+    case UI_CHILD_NONE: return 0;
+    case UI_CHILD_SPLIT: return 2;
+    case UI_CHILD_MENU_ENTRY: case UI_CHILD_PRIVATE: return 1;
+    default: return UI_CHILD_LIMIT;
+    }
+}
+
 bool ui_controls_accept_child(UiKind parent, UiKind child, bool authoring);
 uint32_t ui_control_parts(UiKind kind);
 unsigned ui_control_part_states(UiKind kind, UiPart part);

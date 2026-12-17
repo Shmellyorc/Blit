@@ -252,10 +252,8 @@ struct UiNode {
     TextLayout glyphs;
     Vec2 measured_offer;
     double measured_size;
-    double *columns;
-    double *rows;
-    size_t columns_capacity;
-    size_t rows_capacity;
+    double *grid_tracks;
+    size_t grid_track_capacity;
     size_t visible_children;
     UiStyle authored_style;
     UiStyle style;
@@ -270,6 +268,7 @@ struct UiNode {
     UiNodeOverrides *node_overrides;
     UiSkin skin;
     TextAlign themed_alignment;
+    bool has_theme_ancestor;
     TextLayoutOptions text_style;
     UiRange range;
     Text *choices;
@@ -323,6 +322,16 @@ static inline bool ui_in_flow(const UiNode *node)
     return ui_participates(node) && !ui_control_has(node->kind, UI_CONTROL_FLOATING);
 }
 
+static inline UiCollection *ui_collection(const UiNode *node)
+{
+    return node && node->node_overrides ? node->node_overrides->collection : NULL;
+}
+
+static inline const UiSkin *ui_effective_skin(const UiNode *node)
+{
+    return node->skin.defined ? &node->skin : node->has_background ? NULL : node->themed_skin;
+}
+
 static inline bool ui_titled_overlay(UiKind kind)
 {
     return ui_control_has(kind, UI_CONTROL_TITLED);
@@ -373,7 +382,6 @@ void ui_unlink_theme(UiNode *node);
 void ui_merge_colors(UiTheme *target, const UiTheme *source, unsigned fields);
 void ui_destroy_skin(UiSkin *skin);
 const char *ui_replace_skin(UiSkin *skin, const UiSkinSpec *spec);
-const UiSkin *ui_effective_skin(const UiNode *node);
 const UiPartRule *ui_part_rule(const UiNode *node, UiPart part, UiPartState state, UiPartState fallback);
 void ui_destroy_node_overrides(UiNodeOverrides *style);
 TextAlign ui_text_alignment(const UiNode *node);

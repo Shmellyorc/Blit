@@ -51,6 +51,23 @@ ui.style(left, visible = false)
 ui.layout(root, vec2(10, 20))
 assert(ui.bounds(right).x == 16 and ui.bounds(right).width == 68)
 
+track_first := ui.panel(size = vec2(8, 3))
+track_second := ui.panel(size = vec2(3, 10))
+track_third := ui.panel(size = vec2(5, 4))
+tracks := ui.grid([track_first, track_second, track_third], columns = 1, spacing = 1)
+assert(ui.layout(tracks) == rect(0, 0, 8, 19))
+ui.style(tracks, columns = 3)
+assert(ui.layout(tracks) == rect(0, 0, 18, 10))
+assert(ui.bounds(track_third).x == 13)
+ui.style(track_second, visible = false)
+assert(ui.layout(tracks) == rect(0, 0, 14, 4))
+assert(ui.bounds(track_third).x == 9)
+ui.style(track_second, visible = true)
+ui.style(tracks, columns = 2)
+assert(ui.layout(tracks) == rect(0, 0, 12, 15))
+assert(ui.bounds(track_third).y == 11)
+free(tracks)
+
 tiles := ui.gridview()
 records := []
 for index in 10 then

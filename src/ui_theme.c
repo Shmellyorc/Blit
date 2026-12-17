@@ -143,11 +143,6 @@ const char *ui_replace_skin(UiSkin *skin, const UiSkinSpec *spec)
     return NULL;
 }
 
-const UiSkin *ui_effective_skin(const UiNode *node)
-{
-    return node->skin.defined ? &node->skin : node->has_background ? NULL : node->themed_skin;
-}
-
 static void destroy_part(UiPartRule *rule)
 {
     image_destroy(rule->image);
@@ -424,13 +419,14 @@ void ui_refresh_appearance(UiNode *node)
 {
     reset_appearance(node);
     unsigned fields = node->style_overrides;
-    for (const UiNode *ancestor = node; ancestor; ancestor = ancestor->parent) {
+    for (const UiNode *ancestor = node; ancestor; ancestor = ancestor->has_theme_ancestor ? ancestor->parent : NULL) {
         if (ancestor->theme_resource) apply_theme(node, ancestor->theme_resource, &fields);
     }
 }
 
 static void refresh_subtree(UiNode *node, bool layout, const UiThemeResource **themes, size_t count)
 {
+    node->has_theme_ancestor = count != 0;
     if (node->theme_resource) themes[count++] = node->theme_resource;
     reset_appearance(node);
     unsigned fields = node->style_overrides;
@@ -449,7 +445,7 @@ static void refresh_with_inheritance(UiNode *node, bool layout)
 {
     const UiThemeResource *themes[UI_DEPTH_LIMIT];
     size_t count = 0;
-    for (const UiNode *ancestor = node->parent; ancestor; ancestor = ancestor->parent) {
+    for (const UiNode *ancestor = node->parent; ancestor; ancestor = ancestor->has_theme_ancestor ? ancestor->parent : NULL) {
         if (ancestor->theme_resource) themes[count++] = ancestor->theme_resource;
     }
     // Descendants extend this path as they are visited. The nearest rule wins.

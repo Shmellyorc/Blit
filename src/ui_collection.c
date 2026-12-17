@@ -56,7 +56,7 @@ bool ui_is_collection_kind(UiKind kind)
 
 bool ui_has_items(const UiNode *node)
 {
-    return node && ui_is_collection_kind(node->kind) && node->node_overrides && node->node_overrides->collection;
+    return ui_collection(node) != NULL;
 }
 
 static size_t next_tree_item(const UiTree *tree, size_t index, bool descend)

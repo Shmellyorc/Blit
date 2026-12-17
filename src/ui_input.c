@@ -134,7 +134,7 @@ uint32_t ui_text_clusters(Text text)
 {
     uint32_t clusters = 0;
     for (size_t i = 0; i < text.length; ++i) {
-        unsigned char byte = (unsigned char)text.data[i];
+        char byte = text.data[i];
         if (!continuation(byte) && (byte != '\n' || !i || text.data[i - 1] != '\r')) ++clusters;
     }
     return clusters;
