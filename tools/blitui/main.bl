@@ -311,10 +311,25 @@ fn match_asset_ids(paths : array[string]) -> array[int]
     return ids
 end
 
+fn same_asset_rows(assets : array) -> bool
+    if catalog == nil or count(assets) != count(asset_paths) then return false end
+    previous := catalog.assets
+    if count(assets) != count(previous) then return false end
+    for index, asset in assets then
+        if asset.path != asset_paths[index] or asset.kind != previous[index].kind then return false end
+    end
+    return true
+end
+
 fn populate_assets()
-    paths : array[string] = []
-    next := {catalog := ui.project_assets(project), paths := paths}
+    next := {catalog := ui.project_assets(project)}
     defer free(next)
+    if same_asset_rows(next.catalog.assets) then
+        catalog = remove(next, "catalog")
+        return
+    end
+    paths : array[string] = []
+    next.paths = paths
     for asset in next.catalog.assets then add(paths, asset.path) end
     next.ids = match_asset_ids(paths)
     files := []
