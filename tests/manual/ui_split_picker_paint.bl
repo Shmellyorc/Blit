@@ -1,0 +1,222 @@
+import canvas
+import draw
+import image
+import input
+import patch
+import system
+import ui
+import window
+
+const clear_color := #151f30
+const focus_ink := #d2dac0
+
+states := [ui.state.NORMAL, ui.state.HOVERED, ui.state.PRESSED, ui.state.FOCUSED, ui.state.DISABLED]
+divider_colors := [#213643, #2e4257, #193349, #29465c, #182129]
+handle_colors := [#65788f, #4f9ecc, #dda052, #92b9ea, #405365]
+row_colors := [#352948, #78468e, #995a40, #30497c, #292632]
+defer free(states)
+defer free(divider_colors)
+defer free(handle_colors)
+defer free(row_colors)
+
+fn author()
+    atlas := image.create(7, 3, #19f169)
+    defer free(atlas)
+    for y in 3 then
+        for x in 2..5 then image.set_pixel(atlas, x, y, #ffffff) end
+    end
+    image.save(atlas, "assets/parts.png")
+    parts := [
+        {part := ui.part.FOCUS, color := focus_ink, image := "assets/parts.png", region := rect(2, 0, 3, 3),
+            patch := ninepatch(rect(0, 0, 3, 3), rect(1, 1, 1, 1), center = patch.fill.NONE)}
+    ]
+    for index in count(states) then
+        state := states[index]
+        add(parts, {part := ui.part.DIVIDER, state := state, color := divider_colors[index]})
+        if state == ui.state.PRESSED then
+            add(parts, {part := ui.part.HANDLE, state := state, color := handle_colors[index],
+                image := "assets/parts.png", region := rect(2, 0, 3, 3),
+                patch := ninepatch(rect(0, 0, 3, 3), rect(1, 1, 1, 1))})
+        else
+            add(parts, {part := ui.part.HANDLE, state := state, color := handle_colors[index]})
+        end
+        add(parts, {part := ui.part.ITEM, state := state, color := row_colors[index]})
+    end
+    theme := {rules := [{control := ui.control.ALL, parts := parts}]}
+    defer free(theme)
+    ui.save_theme("assets/parts.uitheme", theme)
+end
+
+fn shot(root : ui_node, target : canvas) -> image
+    draw.clear(clear_color)
+    ui.draw(root)
+    return canvas.to_image(target)
+end
+
+fn color_at(pixels : image, x : int, y : int, expected : color, label : string)
+    actual := image.get_pixel(pixels, x, y)
+    assert(actual == expected, "{label} at ({x}, {y}) expected {expected}, got {actual}")
+end
+
+fn poll(root : ui_node)
+    input.poll()
+    ui.update(root)
+end
+
+fn shifted(center : int, distance : int) -> int
+    return center + distance
+end
+
+fn split_pixels(root : ui_node, target : canvas, vertical : bool, center : int, state : ui.state, handle_visible : bool)
+    pixels := shot(root, target)
+    defer free(pixels)
+    index := find(states, state)
+    if vertical then
+        color_at(pixels, 10, center, divider_colors[index], "Vertical divider")
+        if handle_visible then color_at(pixels, 50, center, handle_colors[index], "Vertical handle")
+        else color_at(pixels, 50, center, clear_color, "Clipped vertical handle") end
+    else
+        color_at(pixels, center, 10, divider_colors[index], "Horizontal divider")
+        if handle_visible then color_at(pixels, center, 50, handle_colors[index], "Horizontal handle")
+        else color_at(pixels, center, 50, clear_color, "Clipped horizontal handle") end
+    end
+end
+
+fn verify_split(root : ui_node, target : canvas, vertical : bool)
+    split := ui.child(root, 0)
+    area := vec2(160, 100)
+    if vertical then area = vec2(100, 160) end
+    ui.style(root, size = area, padding = 0, clip = true)
+    skin := ui.load_theme("assets/parts.uitheme")
+    ui.set_theme(root, skin)
+    free(skin)
+    ui.style(split, size = area, spacing = 10, padding = 0)
+    split_pixels(root, target, vertical, 80, ui.state.NORMAL, true)
+    poll(root)
+    split_pixels(root, target, vertical, 80, ui.state.HOVERED, true)
+    ui.set_split_position(split, 0.75)
+    split_pixels(root, target, vertical, 117, ui.state.NORMAL, true)
+    ui.set_split_position(split, 0.5)
+    split_pixels(root, target, vertical, 80, ui.state.HOVERED, true)
+
+    poll(root)
+    split_pixels(root, target, vertical, 80, ui.state.PRESSED, true)
+    poll(root)
+    center := shifted(80, 20)
+    split_pixels(root, target, vertical, center, ui.state.PRESSED, true)
+    poll(root)
+    split_pixels(root, target, vertical, center, ui.state.HOVERED, true)
+    assert(ui.focused() == split)
+
+    if vertical then ui.style(root, size = vec2(25, 160))
+    else ui.style(root, size = vec2(160, 25)) end
+    split_pixels(root, target, vertical, center, ui.state.FOCUSED, false)
+    ui.style(root, size = area)
+    poll(root)
+    split_pixels(root, target, vertical, center, ui.state.FOCUSED, true)
+    pixels := shot(root, target)
+    color_at(pixels, 0, 0, focus_ink, "Focused split outline")
+    free(pixels)
+    ui.style(root, enabled = false)
+    split_pixels(root, target, vertical, center, ui.state.DISABLED, true)
+    pixels = shot(root, target)
+    color_at(pixels, 0, 0, clear_color, "Disabled split outline")
+    free(pixels)
+end
+
+fn picker_pixels(root : ui_node, target : canvas, y : int, state : ui.state)
+    pixels := shot(root, target)
+    defer free(pixels)
+    color_at(pixels, 12, y, row_colors[find(states, state)], "Color picker row")
+end
+
+fn verify_picker(target : canvas)
+    picker := ui.colorpicker(#000000ff)
+    ui.style(picker, size = vec2(200, 120), padding = 0)
+    root := ui.panel(picker, size = vec2(200, 120), padding = 0)
+    defer free(root)
+    ui.style(root, clip = true)
+    skin := ui.load_theme("assets/parts.uitheme")
+    ui.set_theme(root, skin)
+    free(skin)
+    ui.theme(root, text = #00000000)
+
+    picker_pixels(root, target, 36, ui.state.NORMAL)
+    poll(root)
+    picker_pixels(root, target, 36, ui.state.HOVERED)
+    ui.style(root, size = vec2(100, 120))
+    picker_pixels(root, target, 36, ui.state.NORMAL)
+    ui.style(root, size = vec2(200, 120))
+    picker_pixels(root, target, 36, ui.state.HOVERED)
+    poll(root)
+    picker_pixels(root, target, 36, ui.state.PRESSED)
+    poll(root)
+    picker_pixels(root, target, 36, ui.state.PRESSED)
+    picker_pixels(root, target, 60, ui.state.HOVERED)
+    poll(root)
+    picker_pixels(root, target, 36, ui.state.FOCUSED)
+    poll(root)
+    picker_pixels(root, target, 60, ui.state.NORMAL)
+    ui.style(root, enabled = false)
+    picker_pixels(root, target, 36, ui.state.DISABLED)
+end
+
+fn verify_popup_picker(target : canvas)
+    picker := ui.colorpickerbutton("", #000000ff)
+    ui.style(picker, size = vec2(100, 24))
+    root := ui.panel(picker, size = vec2(240, 200), padding = 0)
+    defer free(root)
+    skin := ui.load_theme("assets/parts.uitheme")
+    ui.set_theme(root, skin)
+    free(skin)
+    ui.theme(root, text = #00000000)
+    ui.draw(root)
+    ui.activate(picker)
+
+    poll(root)
+    picker_pixels(root, target, 69, ui.state.FOCUSED)
+    poll(root)
+    picker_pixels(root, target, 69, ui.state.HOVERED)
+    poll(root)
+    picker_pixels(root, target, 69, ui.state.PRESSED)
+    poll(root)
+    picker_pixels(root, target, 69, ui.state.PRESSED)
+    picker_pixels(root, target, 95, ui.state.HOVERED)
+    poll(root)
+    picker_pixels(root, target, 69, ui.state.FOCUSED)
+    ui.style(picker, enabled = false)
+    poll(root)
+    pixels := shot(root, target)
+    color_at(pixels, 12, 69, clear_color, "Disabled picker removes the popup")
+    free(pixels)
+end
+
+fn verify(split : bool, picker : bool)
+    window.create(240, 200, "Split and color picker skin qualification", hidden = true)
+    target := canvas.create(240, 200)
+    draw.target(target)
+    if split then
+        horizontal := ui.panel(ui.hsplit([ui.panel(), ui.panel()]))
+        verify_split(horizontal, target, false)
+        free(horizontal)
+        vertical := ui.panel(ui.vsplit([ui.panel(), ui.panel()]))
+        verify_split(vertical, target, true)
+        free(vertical)
+        general := ui.panel(ui.splitpanel([ui.panel(), ui.panel()], axis = ui.axis.VERTICAL))
+        verify_split(general, target, true)
+        free(general)
+    end
+    if picker then
+        verify_picker(target)
+        verify_popup_picker(target)
+    end
+    draw.target(nil)
+    free(target)
+    window.close()
+    print("Split and color picker skins verified")
+end
+
+args := system.arguments()
+defer free(args)
+if find(args, "author") != nil then author()
+else verify(find(args, "picker") == nil, find(args, "split") == nil) end

@@ -836,7 +836,8 @@ free(root)
 
 Use `DIVIDER` for the drag area and `HANDLE` for the centered grip. Give the
 grip its own pointer and focus colors while keeping both panes in automatic
-layout. Focus the divider with both panes visible, then use the arrow keys
+layout. Hover follows the visible divider as the pane layout changes.
+Focus the divider with both panes visible, then use the arrow keys
 or controller D-pad to move it. A split emits `.focused` and `.blurred` as
 focus changes. Disabling the split releases an active pointer drag.
 
@@ -915,7 +916,9 @@ free(field)
 ### Bind a color picker to a preview
 
 Use the `color` from `changed` to repaint a preview. A ColorPickerButton
-opens the same RGBA editor in a popup.
+opens the same RGBA editor in a popup. A channel's hover paint requires the
+pointer to be over the visible row. A captured channel keeps its pressed
+paint while you drag away from the row.
 
 ```blit
 import ui

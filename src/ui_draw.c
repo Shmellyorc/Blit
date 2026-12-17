@@ -270,7 +270,7 @@ static UiPart range_pointer_capture(const UiDraw *draw, const UiNode *node)
            draw->interaction->range_capture : UI_PART_COUNT;
 }
 
-static UiPartState range_resting_state(const UiDraw *draw, const UiNode *node, UiPartState state)
+static UiPartState resting_part_state(const UiDraw *draw, const UiNode *node, UiPartState state)
 {
     if (state == UI_PART_DISABLED) return state;
     return object_handle_equal(draw->focused, node->handle) ? UI_PART_FOCUSED : UI_PART_NORMAL;
@@ -330,7 +330,7 @@ static const char *draw_range(const UiDraw *draw, const UiNode *node, const UiTh
             UiPart hit = ui_range_part_at(&geometry, draw->interaction->pointer);
             if (draw->interaction->pointer_present || hit == captured) hovered = hit;
         }
-        resting = range_resting_state(draw, node, state);
+        resting = resting_part_state(draw, node, state);
         states = range_part_states(hovered, captured, resting);
     }
     const char *failure = draw_range_parts(draw, node, geometry, states, tint,
@@ -364,7 +364,7 @@ static const char *draw_swatch(const UiDraw *draw, const UiNode *node, Rect boun
     return part_box(draw, node, bounds, UI_PART_SWATCH_COLOR, state, sample, sample);
 }
 
-static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect bounds, const UiTheme *theme,
+static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect bounds, Rect clip, const UiTheme *theme,
                                uint32_t tint, UiPartState state)
 {
     Rect content = ui_picker_content(node, bounds);
@@ -375,8 +375,9 @@ static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect boun
     const UiColorPicker *picker = node->node_overrides->color_picker;
     bool focused = object_handle_equal(node->handle, draw->focused);
     const UiInteraction *interaction = draw->interaction;
-    bool pointer = interaction && interaction->pointer_present && !interaction->pointer_outside &&
-                   (node->kind == UI_COLORPICKERBUTTON || object_handle_equal(node->handle, draw->hovered));
+    bool pointer = interaction && interaction->pointer_present &&
+                   (node->kind == UI_COLORPICKERBUTTON || object_handle_equal(node->handle, draw->hovered)) &&
+                   pointer_in_draw_bounds(draw, bounds, clip);
     const uint32_t channels[] = {0xff6b68ff, 0x63d994ff, 0x78aaffff, 0xe8ebf4ff};
     Rect prior;
     bool has_clip = draw_scissor(draw, &prior);
@@ -667,11 +668,13 @@ static const char *draw_canvas_view(const UiDraw *draw, const UiNode *node, Rect
     return failure ? failure : restored;
 }
 
-static const char *draw_split(const UiDraw *draw, const UiNode *node, UiPartState state, uint32_t tint,
+static const char *draw_split(const UiDraw *draw, const UiNode *node, Rect clip, UiPartState state, uint32_t tint,
                              uint32_t surface, uint32_t ink)
 {
     Rect divider = ui_split_divider(node);
     if (!drawable(divider)) return NULL;
+    if (state == UI_PART_HOVERED && draw->interaction && !pointer_in_draw_bounds(draw, divider, clip))
+        state = resting_part_state(draw, node, state);
     const UiPartRule *divider_rule = part_rule(node, UI_PART_DIVIDER, state, UI_PART_NORMAL);
     const UiPartRule *handle_rule = part_rule(node, UI_PART_HANDLE, state, UI_PART_NORMAL);
     const char *failure = divider_rule ? paint_part(draw->graphics, divider, divider_rule, tint) :
@@ -731,7 +734,7 @@ static const char *draw_control(const UiDraw *draw, UiNode *node, const UiTheme 
         return failure;
     }
     if (node->kind == UI_COLORPICKER) {
-        return draw_picker(draw, node, box, theme, tint, state);
+        return draw_picker(draw, node, box, clip, theme, tint, state);
     }
     if (node->kind == UI_COLORPICKERBUTTON) {
         failure = draw_swatch(draw, node, (Rect){box.x + 6, box.y + 4, fmin(22, box.width - 12), box.height - 8}, state, tint);
@@ -772,7 +775,7 @@ static const char *draw_control(const UiDraw *draw, UiNode *node, const UiTheme 
         }
         failure = divider ? paint_part(draw->graphics, line, divider, tint) : fill(draw->graphics, line, accent);
     } else if (ui_split_kind(node->kind)) {
-        failure = draw_split(draw, node, state, tint, color_multiply(tint, theme->colors[UI_SURFACE_COLOR]), text);
+        failure = draw_split(draw, node, clip, state, tint, color_multiply(tint, theme->colors[UI_SURFACE_COLOR]), text);
     } else if (node->kind == UI_CANVASVIEW) {
         Rect content = ui_content_bounds(node);
         failure = part_box(draw, node, content, UI_PART_CANVAS, state, tint, 0);
@@ -817,7 +820,7 @@ static const char *draw_spin_buttons(const UiDraw *draw, const UiNode *node, con
     const char *failure = NULL;
     bool pointer = range_pointer_over(draw, node, clip);
     UiPart captured = range_pointer_capture(draw, node);
-    UiPartState resting = range_resting_state(draw, node, state);
+    UiPartState resting = resting_part_state(draw, node, state);
     for (unsigned i = 0; i < 2 && !failure; ++i) {
         bool increment = i == 0;
         Rect box = ui_spin_button(node, increment);
@@ -1087,7 +1090,7 @@ static const char *draw_popup(const UiDraw *draw, UiNode *node, UiChoicePopup ch
                                      color_multiply(tint, theme.colors[UI_SURFACE_COLOR]));
     if (picker) {
         UiPartState state = color_capture ? UI_PART_PRESSED : UI_PART_FOCUSED;
-        return failure ? failure : draw_picker(draw, node, bounds, &theme, tint, state);
+        return failure ? failure : draw_picker(draw, node, bounds, visible, &theme, tint, state);
     }
     size_t first = choices.first;
     if (first > node->choice_count - geometry.count) first = node->choice_count - geometry.count;
