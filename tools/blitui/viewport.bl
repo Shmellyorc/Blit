@@ -209,11 +209,13 @@ export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection 
     draw.target(guides)
     draw.clear(#00000000)
     screen := rect(last_source.x - last_layer.x, last_source.y - last_layer.y, last_source.width, last_source.height)
+    details := ""
     if screen.width > 0 and screen.height > 0 then
         if ui.value(snap) then draw_grid(screen, size, actual) end
         for node in selection then
             info := ui.layout_info(node, preview_overlay = overlay)
             defer free(info)
+            if info.visible_bounds.width <= 0 or info.visible_bounds.height <= 0 then continue end
             outline(project_rect(info.visible_bounds, screen, size), #65b5ff)
             if node != primary then continue end
             parent := ui.parent(node)
@@ -254,10 +256,10 @@ export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection 
             y := convert(math.round(box.y), "int")
             width := convert(math.round(box.width), "int")
             height := convert(math.round(box.height), "int")
-            ui.set_text(readout, "{x}, {y}  ·  {width} × {height}")
+            details = "{x}, {y}  ·  {width} × {height}"
         end
     end
-    if primary == nil then ui.set_text(readout, "") end
+    ui.set_text(readout, details)
     draw.target(nil)
 end
 

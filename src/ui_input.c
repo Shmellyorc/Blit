@@ -829,7 +829,7 @@ void ui_dispose_interaction(UiInteraction *interaction)
     *interaction = (UiInteraction){0};
 }
 
-static bool visible_overlay_path(const UiNode *node, const UiNode *root)
+bool ui_overlay_path_visible(const UiNode *node, const UiNode *root)
 {
     if (!ui_inside_tree(node, root)) return false;
     for (const UiNode *item = node; item; item = item->parent) {
@@ -841,7 +841,7 @@ static bool visible_overlay_path(const UiNode *node, const UiNode *root)
 
 bool ui_overlay_visible(const UiNode *node, const UiNode *root)
 {
-    return ui_overlay_open(node) && visible_overlay_path(node, root);
+    return ui_overlay_open(node) && ui_overlay_path_visible(node, root);
 }
 
 bool ui_overlay_entry_visible(const UiInteraction *interaction, const UiOverlayEntry *entry, const UiNode *node,
@@ -902,7 +902,7 @@ bool ui_drag_allowed(const UiInteraction *interaction, const UiNode *node, UiRes
 {
     const UiNode *root = resolve(context, interaction->drag.root);
     const UiNode *layer = top_layer(interaction, resolve, context);
-    if (!root || !visible_overlay_path(node, root) || transient_overlay(interaction) ||
+    if (!root || !ui_overlay_path_visible(node, root) || transient_overlay(interaction) ||
         (layer && layer->kind == UI_POPUPMENU) || !ui_focus_allowed(interaction, node, resolve, context)) return false;
     for (const UiNode *parent = node; parent; parent = parent->parent) {
         if (parent->kind == UI_TOOLTIP || (ui_overlay_kind(parent->kind) && !ui_overlay_open(parent))) return false;
@@ -974,7 +974,7 @@ UiNode *ui_shown_tooltip(const UiInteraction *interaction, const UiNode *root, U
     if (!interaction->tooltip.shown || !interaction->pointer_present || interaction->pointer_outside || transient_overlay(interaction) ||
         !object_handle_equal(interaction->root, root->handle)) return NULL;
     UiNode *tip = resolve(context, interaction->tooltip.node);
-    if (!tip || !tip->parent || ui_tooltip(tip->parent) != tip || !visible_overlay_path(tip, root) ||
+    if (!tip || !tip->parent || ui_tooltip(tip->parent) != tip || !ui_overlay_path_visible(tip, root) ||
         !ui_focus_allowed(interaction, tip->parent, resolve, context)) return NULL;
     const UiNode *owner = tip->parent;
     Rect clipped = owner->bounds;
@@ -1229,11 +1229,10 @@ static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiHit *hit)
     return failure;
 }
 
-const char *ui_pick(const UiInteraction *interaction, UiNode *root, Vec2 point, UiResolve resolve, void *context,
+const char *ui_pick(const UiInteraction *interaction, UiNode *root, Vec2 point, Rect viewport, UiResolve resolve, void *context,
                     UiNode **result)
 {
     *result = NULL;
-    Rect viewport = root->bounds;
     if (!ui_contains_point(viewport, point)) return NULL;
     UiNode *layer = root;
     if (object_handle_equal(interaction->root, root->handle)) {
@@ -1250,6 +1249,7 @@ const char *ui_pick(const UiInteraction *interaction, UiNode *root, Vec2 point, 
             if (ui_overlay_modal(overlay) || overlay->kind == UI_POPUPMENU) return NULL;
         }
     }
+    if (layer == root) viewport = ui_intersection(viewport, root->bounds);
     UiHit hit = {.visual = true};
     const char *failure = hit_node(layer, viewport, point, &hit);
     if (!failure) *result = hit.node;
@@ -1955,7 +1955,7 @@ static const char *update_interaction(UiInteraction *interaction, UiNode *root, 
     }
     if (pointer_root) {
         UiNode *tip = hit.tooltip;
-        if (tip && visible_overlay_path(tip, root)) {
+        if (tip && ui_overlay_path_visible(tip, root)) {
             if (!object_handle_equal(interaction->tooltip.node, tip->handle) || input.now < interaction->tooltip.since) {
                 interaction->tooltip.node = tip->handle;
                 interaction->tooltip.since = input.now;

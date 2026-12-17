@@ -1636,8 +1636,8 @@ intrinsic size and the layout of overlay children.
 | `ui.layout(root, position = vec2(0, 0), size = vec2(-1, -1)) -> rect` | Measures and arranges the tree. Supply available size per axis or let the root use its natural or explicit size. Can run without a display. |
 | `ui.bounds(node)`, `ui.position(node)`, `ui.scroll_offset(node)`, `ui.set_scroll(node, offset)` | Read the last laid-out bounds in root coordinates or the position relative to the parent. Scroll offsets are in pixels and are clamped to the content during layout. |
 | `ui.scroll_limit(node) -> vec2` | Read the largest horizontal and vertical pixel offsets allowed by the last layout. Virtualized collections scroll vertically. A control with no scrollable content returns `vec2(0, 0)`. |
-| `ui.layout_info(node, preview_overlay = nil) -> dict` | Read owned layout details after layout. The record contains `bounds`, `content`, `margin_bounds`, `visible_bounds`, `size`, `minimum`, `maximum`, `alignment`, and an applicable `anchor` point. Pass a sampled retained overlay in the same tree to inspect the visible bounds from its preview draw. |
-| `ui.pick(root, position)` | Pick a borrowed node visually in root coordinates after layout, including passive and disabled controls. Uses draw order, visibility, clipping, and the active overlay stack. Returns nil if no node is available at the point. |
+| `ui.layout_info(node, preview_overlay = nil) -> dict` | Read owned layout details after layout. The record contains `bounds`, `content`, `margin_bounds`, `visible_bounds`, `size`, `minimum`, `maximum`, `alignment`, `visible`, `enabled`, and an applicable `anchor` point. Pass a sampled retained overlay in the same tree to inspect the visible bounds from its preview draw. |
+| `ui.pick(root, position)` | Pick a borrowed node visually in root coordinates after layout, including passive and disabled controls. Uses draw order, visibility, clipping, and the active overlay stack. Active retained overlays can be picked outside the host bounds within the UI viewport. Returns nil if no node is available at the point. |
 | `ui.split_position(node)`, `ui.set_split_position(node, position)` | Read or set the requested divider fraction. Dragging and the focused divider's axis arrow keys update this value. The arranged divider respects pane minima when space permits. |
 | `ui.set_canvas(node, canvas, stretch = false)` | Rebinds a CanvasView. Pass nil to clear the source. A canvas uses its own filter setting. |
 
@@ -1648,7 +1648,10 @@ replaces the caption and its runs. Collection row caption bindings also
 replace the label's contents when assigning the item's text.
 
 The rectangles from `ui.layout_info` use root coordinates. The
-`visible_bounds` field accounts for clipping and hidden branches.
+`visible_bounds` field accounts for clipping and hidden branches. A floating
+overlay and its contents use the overlay's own clipping. The `visible` and
+`enabled` fields give the node's local style flags. An inactive page can have
+`visible = true` with empty `visible_bounds`.
 `alignment` gives the fractional placement point on each axis.
 
 `maximum` and `stretch_weight` are per-axis vectors. A maximum of `-1`

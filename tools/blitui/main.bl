@@ -2156,6 +2156,56 @@ fn preview_node(index : int) -> any
     return ui.child(parent, row.index)
 end
 
+fn reveal_preview_selection()
+    if preview == nil or preview.inspected == selected then return end
+    preview.inspected = selected
+    previous := preview.revealed
+    revealed := {}
+    index := selected
+    child := preview_node(index)
+    for child != nil and projection[index].parent >= 0 then
+        row := projection[index]
+        parent := ui.parent(child)
+        kind := docs.tree_node(projection[row.parent]).control
+        if kind == ui.control.TABPANEL or kind == ui.control.FOLDPANEL then
+            value : any = true
+            if kind == ui.control.TABPANEL then
+                info := ui.layout_info(child)
+                defer free(info)
+                if not info.visible or not info.enabled then
+                    clear(revealed)
+                    break
+                end
+                value = row.index
+            end
+            original := ui.value(parent)
+            if previous != nil and get(previous, row.parent) != nil then original = previous[row.parent].original end
+            if original != value then revealed[row.parent] = {node := parent, original := original, value := value} end
+        end
+        child = parent
+        index = row.parent
+    end
+    if previous != nil then
+        keys := previous.keys()
+        defer free(keys)
+        for id in keys then
+            if get(revealed, id) != nil then continue end
+            entry := previous[id]
+            ui.set_value(entry.node, entry.original)
+            preview_dirty = true
+        end
+    end
+    keys := revealed.keys()
+    defer free(keys)
+    for id in keys then
+        entry := revealed[id]
+        if ui.value(entry.node) == entry.value then continue end
+        ui.set_value(entry.node, entry.value)
+        preview_dirty = true
+    end
+    preview.revealed = revealed
+end
+
 fn render_guides(size : vec2, view : ui_node, overlay : ui_node)
     ids := ui.item_selection(hierarchy)
     defer free(ids)
@@ -2181,6 +2231,7 @@ export fn draw()
         ui.draw(test_tree.root, size = test_size)
         return
     end
+    reveal_preview_selection()
     size := dimensions()
     if preview_dirty then
         if canvas.size(surface_canvas) != size then

@@ -146,6 +146,7 @@ typedef struct {
 typedef UiNode *(*UiResolve)(void *context, ObjectHandle handle);
 
 void ui_dispose_interaction(UiInteraction *interaction);
+bool ui_overlay_path_visible(const UiNode *node, const UiNode *root);
 bool ui_overlay_visible(const UiNode *node, const UiNode *root);
 bool ui_overlay_entry_visible(const UiInteraction *interaction, const UiOverlayEntry *entry, const UiNode *node,
                               const UiNode *root, UiResolve resolve, void *context);
@@ -183,7 +184,7 @@ bool ui_composing(const UiNode *node);
 void ui_clear_composition(UiNode *node);
 const char *ui_change_focus(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices);
 void ui_reveal_focus(const UiNode *node);
-const char *ui_pick(const UiInteraction *interaction, UiNode *root, Vec2 point, UiResolve resolve, void *context,
+const char *ui_pick(const UiInteraction *interaction, UiNode *root, Vec2 point, Rect viewport, UiResolve resolve, void *context,
                     UiNode **result);
 const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame input, UiResolve resolve, void *context,
                      UiNotices *notices, bool *consumed);

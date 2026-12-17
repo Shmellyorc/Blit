@@ -4,6 +4,7 @@ import image
 import input
 import math
 import path
+import system
 import text
 import ui
 import "./main" as designer
@@ -77,6 +78,144 @@ fn check_pick_and_layout()
     free(row)
 end
 
+fn check_floating_geometry()
+    target := canvas.create(224, 140)
+    widget := ui.button("")
+    ui.style(widget, size = vec2(40, 24))
+    ui.skin_part(widget, ui.part.BACKGROUND, #5385a7)
+    popup := ui.window(widget, title = "Tools", size = vec2(100, 72))
+    ui.style(popup, offset = vec2(80, 25))
+    root := ui.panel(popup, size = vec2(32, 32), padding = 4)
+    ui.style(root, clip = true)
+    draw.target(target)
+    draw.clear(#102030)
+    ui.open_popup(popup)
+    ui.draw(root)
+    box := ui.bounds(widget)
+    point := vec2(math.floor(box.x + 4), math.floor(box.y + 4))
+    assert(point.x > 32 and point.y > 32)
+    pixels := canvas.to_image(target)
+    assert(image.get_pixel(pixels, convert(point.x, "int"), convert(point.y, "int")) == #5385a7)
+    free(pixels)
+    details := ui.layout_info(widget)
+    assert(details.visible_bounds == box, "The window's host clips its reported layout despite painting outside the host")
+    free(details)
+    assert(ui.pick(root, point) == widget, "The visual picker missed a painted floating control")
+    assert(ui.pick(root, vec2(60, 30)) == nil)
+
+    ui.style(popup, offset = vec2(35, 20))
+    ui.style(widget, offset = vec2(75, 0))
+    draw.clear(#102030)
+    ui.draw(root)
+    details = ui.layout_info(widget)
+    cropped := details.visible_bounds
+    assert(cropped.width > 0 and cropped.width < details.bounds.width)
+    inside := vec2(math.floor(cropped.x + 2), math.floor(cropped.y + 4))
+    outside := vec2(math.ceil(ui.bounds(popup).x + ui.bounds(popup).width) + 1, inside.y)
+    pixels = canvas.to_image(target)
+    assert(image.get_pixel(pixels, convert(inside.x, "int"), convert(inside.y, "int")) == #5385a7)
+    assert(image.get_pixel(pixels, convert(outside.x, "int"), convert(outside.y, "int")) == #102030)
+    assert(ui.pick(root, inside) == widget and ui.pick(root, outside) == nil)
+    free(pixels)
+    free(details)
+
+    ui.close_popup(popup)
+    details = ui.layout_info(widget)
+    assert(details.visible_bounds == rect(0, 0, 0, 0) and ui.pick(root, inside) == nil)
+    free(details)
+    free(root)
+    draw.target(nil)
+    free(target)
+end
+
+fn check_hidden_branch(root : string)
+    tree := {control := ui.control.PANEL, children := [
+        {control := ui.control.TABPANEL, refs := ["tabs"], properties := {size := vec2(170, 126)}, children := [
+            {control := ui.control.PANEL, properties := {name := "Summary", background := #26394b}},
+            {control := ui.control.PANEL, properties := {name := "Details"}, children := [
+                {control := ui.control.FOLDPANEL, refs := ["fold"], properties := {title := "Cargo", expanded := false}, children := [
+                    {control := ui.control.PANEL, refs := ["cargo"], properties := {name := "Cargo bay", size := vec2(60, 20), background := #437fae}}
+                ]}
+            ]},
+            {control := ui.control.PANEL, properties := {name := "Disabled", enabled := false}, children := [
+                {control := ui.control.PANEL, properties := {name := "Disabled payload", size := vec2(40, 18)}}
+            ]}
+        ]},
+        {control := ui.control.PANEL, properties := {name := "Outside", offset := vec2(190, 20), size := vec2(60, 30)}}
+    ]}
+    ui.save_blueprint("branch.ui", tree, root = root)
+    free(tree)
+    revision := ui.asset_revision("branch.ui", root = root)
+    designer.open_workspace(path.join(root, "branch.ui"))
+    ui.set_value(named("viewport_layout"), true)
+    designer.draw()
+
+    live := ui.load(path.join(root, "branch.ui"))
+    target := canvas.create(320, 180)
+    draw.target(target)
+    draw.clear(#0e121a)
+    assert(ui.value(live.refs.tabs) == 0 and not ui.value(live.refs.fold))
+    ui.draw(live, size = vec2(320, 180))
+    inactive := ui.layout_info(ui.child(live.refs.tabs, 1))
+    assert(inactive.visible and inactive.enabled and inactive.visible_bounds.width == 0)
+    free(inactive)
+    authored := canvas.to_image(target)
+    draw.clear(#0e121a)
+    ui.set_value(live.refs.tabs, 1)
+    ui.set_value(live.refs.fold, true)
+    ui.draw(live, size = vec2(320, 180))
+    box := ui.bounds(live.refs.cargo)
+    x := convert(math.floor(box.x + 3), "int")
+    y := convert(math.floor(box.y + 3), "int")
+    original := image.get_pixel(authored, x, y)
+    assert(original != #437fae)
+    free(authored)
+    expected := canvas.to_image(target)
+    assert(image.get_pixel(expected, x, y) == #437fae)
+    free(expected)
+    draw.target(nil)
+    free(target)
+    free(live)
+
+    hierarchy := named("hierarchy")
+    ui.select_item(hierarchy, 5)
+    designer.draw()
+    assert(text.ends_with(ui.text(named("viewport_readout")), "60 × 20"), "Selection must reveal the inactive tab and collapsed fold")
+    pixels := canvas.to_image(designer.surface_canvas)
+    assert(image.get_pixel(pixels, x, y) == #437fae)
+    free(pixels)
+    assert(ui.text(named("status")) == "branch.ui")
+    assert(ui.asset_revision("branch.ui", root = root) == revision)
+
+    designer.toggle_preview()
+    designer.draw()
+    pixels = system.screenshot()
+    assert(image.get_pixel(pixels, x, y) == original, "Interactive preview must start on the authored page")
+    free(pixels)
+    designer.toggle_preview()
+    designer.draw()
+    pixels = canvas.to_image(designer.surface_canvas)
+    assert(image.get_pixel(pixels, x, y) == #437fae, "The design sample must survive interactive preview")
+    free(pixels)
+
+    ui.select_item(hierarchy, 7)
+    designer.draw()
+    assert(ui.text(named("viewport_readout")) == "", "Hidden tabs must not have a viewport readout")
+    pixels = canvas.to_image(designer.surface_canvas)
+    assert(image.get_pixel(pixels, x, y) == original, "Leaving the sampled tab must restore the authored page")
+    free(pixels)
+
+    ui.select_item(hierarchy, 5)
+    designer.draw()
+    ui.select_item(hierarchy, 4)
+    designer.draw()
+    pixels = canvas.to_image(designer.surface_canvas)
+    assert(image.get_pixel(pixels, x, y) != #437fae, "Selecting the fold header must restore its authored collapsed state")
+    free(pixels)
+    ui.activate(named("save_button"))
+    assert(ui.asset_revision("branch.ui", root = root) == revision)
+end
+
 fn poll()
     input.poll()
     designer.update(0)
@@ -132,6 +271,8 @@ export fn run(root : string, mode : string)
     if mode == "viewport_measure" then
         check_canvas_transform()
         check_pick_and_layout()
+        check_hidden_branch(root)
+        check_floating_geometry()
         print(first.x, first.y, first.width, first.height)
         return
     end

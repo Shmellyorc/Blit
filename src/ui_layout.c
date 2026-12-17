@@ -1157,6 +1157,24 @@ Rect ui_child_viewport(const UiNode *node, Rect clip)
     return clip;
 }
 
+static Rect visual_layout_bounds(const UiNode *node, const UiNode *preview_overlay)
+{
+    if (!ui_participates(node)) return (Rect){0};
+    Rect visible = node->bounds;
+    for (const UiNode *ancestor = node; ancestor; ancestor = ancestor->parent) {
+        if (ancestor != node) visible = ui_child_viewport(ancestor, visible);
+        if (ui_overlay_kind(ancestor->kind)) {
+            // Floating layers paint in the viewport and bypass their host's scissor.
+            const UiNode *root = ui_root(ancestor);
+            bool shown = ancestor == preview_overlay ? ui_overlay_path_visible(ancestor, root) :
+                                                       ui_overlay_visible(ancestor, root);
+            return shown ? visible : (Rect){0};
+        }
+        if (ancestor != node && !ancestor->parent) return ui_intersection(ancestor->bounds, visible);
+    }
+    return visible;
+}
+
 UiLayoutDetails ui_layout_details(const UiNode *node, const UiNode *preview_overlay)
 {
     Rect bounds = node->bounds;
@@ -1164,22 +1182,10 @@ UiLayoutDetails ui_layout_details(const UiNode *node, const UiNode *preview_over
     UiLayoutDetails details = {
         .bounds = bounds, .content = ui_content_bounds(node), .size = node->style.size,
         .minimum = node->style.minimum, .maximum = ui_layout_options(node).maximum, .offset = node->style.offset,
+        .visible_bounds = visual_layout_bounds(node, preview_overlay),
         .margin_bounds = {bounds.x - margin.left, bounds.y - margin.top,
                           bounds.width + margin.left + margin.right, bounds.height + margin.top + margin.bottom},
     };
-    if (ui_participates(node) && (node == preview_overlay || !ui_overlay_kind(node->kind) || ui_overlay_open(node))) {
-        details.visible_bounds = bounds;
-        const UiNode *ancestor = node == preview_overlay ? NULL : node->parent;
-        for (; ancestor; ancestor = ancestor->parent) {
-            if (ancestor != preview_overlay && ui_overlay_kind(ancestor->kind) && !ui_overlay_open(ancestor)) {
-                details.visible_bounds = (Rect){0};
-                break;
-            }
-            details.visible_bounds = ui_child_viewport(ancestor, details.visible_bounds);
-            if (ancestor == preview_overlay) break;
-            if (!ancestor->parent) details.visible_bounds = ui_intersection(ancestor->bounds, details.visible_bounds);
-        }
-    }
     const UiNode *parent = node->parent;
     if (parent) {
         UiAlign x = node->style.horizontal, y = node->style.vertical;

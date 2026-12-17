@@ -95,7 +95,10 @@ button to pan, or enable **Pan** and drag with the primary button. **Fit**
 centers the preview. Each open blueprint keeps its own view.
 
 Click a rendered control to select it and hold Shift to toggle controls in
-the selection. Resize a selected local control with the handles on its
+the selection. Selecting a node in an inactive tab or collapsed fold in the
+Hierarchy reveals it on the design canvas. Selecting outside that branch
+restores the authored page or fold state. Interactive preview starts with
+the authored state. Resize a selected local control with the handles on its
 outline. The parent layout still places the control and applies its size
 limits. A handle edits the corresponding dimension and the corner edits
 both. Use the preview resolution fields for the root viewport.

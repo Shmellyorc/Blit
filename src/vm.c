@@ -13285,20 +13285,26 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
                 return ui_failure(vm, frame, id, "preview overlay must be a retained overlay in the same UI tree");
         }
         UiLayoutDetails info = ui_layout_details(node, preview_overlay);
+        UiStyle style = ui_style(node);
         const char *fields[] = {"bounds", "content", "margin_bounds", "visible_bounds", "size", "minimum", "maximum",
-                                "alignment", "anchor", "offset", "independent_position"};
+                                "alignment", "anchor", "offset", "independent_position", "visible", "enabled"};
         Value values[] = {{VALUE_RECT, {.rect = info.bounds}}, {VALUE_RECT, {.rect = info.content}},
                           {VALUE_RECT, {.rect = info.margin_bounds}}, {VALUE_RECT, {.rect = info.visible_bounds}},
                           value_vec2(info.size.x, info.size.y), value_vec2(info.minimum.x, info.minimum.y),
                           value_vec2(info.maximum.x, info.maximum.y), value_vec2(info.alignment.x, info.alignment.y),
                           info.has_anchor ? value_vec2(info.anchor.x, info.anchor.y) : (Value){.kind = VALUE_NIL},
-                          value_vec2(info.offset.x, info.offset.y), value_bool(info.independent_position)};
+                          value_vec2(info.offset.x, info.offset.y), value_bool(info.independent_position),
+                          value_bool(style.visible), value_bool(style.enabled)};
         return named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, result);
     }
     case NATIVE_UI_PICK: {
         UiNode *root, *node;
         if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &root))) return false;
-        const char *failure = ui_pick(&vm->ui, root, args[1].value.as.vec2, resolve_ui_node, &vm->heap, &node);
+        Rect viewport = ui_bounds(root);
+        Vec2 surface;
+        if (object_handle_equal(vm->ui.root, ui_handle(root)) && graphics_ui_target_size(vm->graphics, &surface))
+            viewport = graphics_ui_visible_area(vm->graphics, (Rect){0, 0, surface.x, surface.y});
+        const char *failure = ui_pick(&vm->ui, root, args[1].value.as.vec2, viewport, resolve_ui_node, &vm->heap, &node);
         if (failure) return ui_failure(vm, frame, id, failure);
         *result = node ? heap_ui_ref(node) : (Value){.kind = VALUE_NIL};
         return true;
