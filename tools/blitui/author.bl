@@ -33,7 +33,11 @@ appearance := { rules := [
         { control := ui.control.SPLITPANEL, parts := [{ part := ui.part.DIVIDER, color := #2a3549 }] },
         { control := ui.control.TABPANEL, parts := [{ part := ui.part.TAB, state := ui.state.SELECTED, color := #477ebe }] },
         { control := ui.control.LISTVIEW, parts := [{ part := ui.part.ITEM, state := ui.state.SELECTED, color := #2e4870 }] },
-        { control := ui.control.TREEVIEW, parts := [{ part := ui.part.ITEM, state := ui.state.SELECTED, color := #2e4870 }] }
+        { control := ui.control.TREEVIEW, parts := [
+                { part := ui.part.ITEM, state := ui.state.SELECTED, color := #2e4870 },
+                { part := ui.part.CONNECTOR, color := #586e88 },
+                { part := ui.part.CONNECTOR, state := ui.state.SELECTED, color := #81a7cf }
+            ] }
     ] }
 ui.save_theme("assets/designer/appearance.uitheme", appearance)
 free(appearance)

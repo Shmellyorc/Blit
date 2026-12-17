@@ -796,12 +796,14 @@ free(draft)
 ### Organize resources in a tree
 
 Supply stable IDs and parent relationships to a TreeView. A collapsed
-branch preserves selection on its descendants.
+branch preserves selection on its descendants. Use the connector part to
+style the lines beside child rows.
 
 ```blit
 import ui
 
 resources := ui.treeview()
+ui.skin_part(resources, ui.part.CONNECTOR, #769eab)
 ui.set_items(resources, [
     {id := 1, text := "Assets", expanded := true},
     {id := 2, text := "Textures", parent := 1},

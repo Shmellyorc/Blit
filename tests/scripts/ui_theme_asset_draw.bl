@@ -34,5 +34,42 @@ free(a)
 free(b)
 free(author)
 free(game)
+
+skin := {rules := [{control := ui.control.TREEVIEW, parts := [
+    {part := ui.part.CONNECTOR, color := #33aeee},
+    {part := ui.part.CONNECTOR, state := ui.state.SELECTED, image := "assets/atlas.bmp",
+     patch := ninepatch(rect(0, 0, 8, 8), rect(1, 1, 1, 1))},
+    {part := ui.part.CONNECTOR, state := ui.state.DISABLED, color := #00000000},
+    {part := ui.part.ITEM, state := ui.state.DISABLED, color := #193448}
+]}]}
+ui.save_theme("assets/branches.uitheme", skin)
+free(skin)
+branch := {control := ui.control.TREEVIEW, properties := {
+    theme := "assets/branches.uitheme", item_size := vec2(96, 18), items := [
+        {id := 1, text := "Root", expanded := true},
+        {id := 2, parent := 1, text := "Normal"},
+        {id := 3, parent := 1, text := "Selected"},
+        {id := 4, parent := 1, text := "Disabled", disabled := true}
+    ]
+}}
+ui.save_blueprint("assets/branches.ui", branch)
+free(branch)
+tree := ui.load("assets/branches.ui")
+ui.select_item(tree, 3)
+draw.clear(#071625)
+ui.draw(tree, size = vec2(96, 78))
+pixels := canvas.to_image(target)
+assert(image.get_pixel(pixels, 16, 27) == #33aeee)
+assert(image.get_pixel(pixels, 16, 45) == #dca050)
+assert(image.get_pixel(pixels, 16, 63) == #193448)
+free(pixels)
+ui.set_item_expanded(tree, 1, false)
+draw.clear(#071625)
+ui.draw(tree, size = vec2(96, 78))
+pixels = canvas.to_image(target)
+assert(image.get_pixel(pixels, 16, 27) == #071625)
+free(pixels)
+free(tree)
+draw.target(nil)
 free(target)
 print("UI theme preview and runtime pixels matched")

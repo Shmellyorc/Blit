@@ -1197,6 +1197,7 @@ ui	part.CLOSE	enum	23
 ui	part.RESIZE	enum	24
 ui	part.SUBMENU	enum	25
 ui	part.DROP_INDICATOR	enum	26
+ui	part.CONNECTOR	enum	27
 ui	state.NORMAL	enum	0
 ui	state.HOVERED	enum	1
 ui	state.PRESSED	enum	2

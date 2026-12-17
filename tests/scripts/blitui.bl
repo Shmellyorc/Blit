@@ -4,6 +4,7 @@ import draw
 import fs
 import image
 import input
+import math
 import patch
 import path
 import system
@@ -126,6 +127,8 @@ fn verify_editor_skin()
     y := convert(bounds.y, "int")
     assert(image.get_pixel(pixels, x, y) == #2a3549)
     assert(image.get_pixel(pixels, x, y + 3) == #1c2434)
+    hierarchy := ui.bounds(named("hierarchy"))
+    assert(image.get_pixel(pixels, math.floor(hierarchy.x + 16), math.floor(hierarchy.y + 37)) == #586e88)
     draw.target(nil)
     free(pixels)
     free(target)

@@ -373,6 +373,29 @@ static const char *draw_tree_expander(const UiDraw *draw, const UiNode *node, Re
     return draw_triangle(draw->graphics, a, b, c, true, 1, fallback);
 }
 
+static const char *draw_tree_connector(const UiDraw *draw, const UiNode *node, Rect row, Rect marker,
+                                       const UiTreeLink *link, UiPartState state, UiPartState value,
+                                       uint32_t tint, uint32_t fallback)
+{
+    if (!link->depth) return NULL;
+    Rect parent = ui_tree_marker(row, link->depth - 1);
+    double left = parent.x + parent.width * 0.5;
+    double right = marker.x + marker.width * 0.5;
+    if (right <= left) return NULL;
+
+    const UiPartRule *rule = part_rule(node, UI_PART_CONNECTOR, state, value);
+    double stroke = fmin(rule ? marker.width * 0.25 : 1, fmin(row.height, right - left));
+    double mid = row.y + row.height * 0.5;
+    double bottom = link->next == SIZE_MAX ? mid + stroke * 0.5 : row.y + row.height;
+    Rect stem = {left - stroke * 0.5, row.y, stroke, bottom - row.y};
+    Rect branch = {left + stroke * 0.5, mid - stroke * 0.5, right - left - stroke * 0.5, stroke};
+    const char *failure = rule ? paint_part(draw->graphics, stem, rule, tint) :
+                                 fill(draw->graphics, stem, fallback);
+    if (!failure) failure = rule ? paint_part(draw->graphics, branch, rule, tint) :
+                                  fill(draw->graphics, branch, fallback);
+    return failure;
+}
+
 static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides, uint32_t tint, Rect clip, bool enabled);
 
 static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiTheme *theme, UiTheme overrides,
@@ -422,9 +445,13 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
             const UiTreeLink *link = collection->tree->links + i;
             Rect marker = ui_tree_marker(row, link->depth);
             indent = marker.x - row.x + marker.width;
-            if (link->child != SIZE_MAX && drawable(marker))
+            uint32_t ink = color_multiply(tint, theme->colors[UI_TEXT_COLOR]);
+            if (!preview && drawable(marker))
+                failure = draw_tree_connector(draw, node, row, marker, link, state, value, tint,
+                                              color_multiply(ink, UINT32_C(0xffffff50)));
+            if (!failure && link->child != SIZE_MAX && drawable(marker))
                 failure = draw_tree_expander(draw, node, marker, state, link->expanded, tint,
-                                             color_multiply(tint, theme->colors[UI_TEXT_COLOR]));
+                                             ink);
         }
         UiNode *content = preview && preview_row == SIZE_MAX ? NULL : ui_item_row_node(node, position);
         if (!failure && content) {

@@ -1683,6 +1683,9 @@ child. Click the disclosure indicator to toggle a branch. Collapsing a
 branch keeps its descendants' selected IDs and moves keyboard focus to an
 enabled visible ancestor when needed. `ui.part.EXPANDER` uses the
 `CHECKED` and `UNCHECKED` skin states for open and closed branches.
+`ui.part.CONNECTOR` paints the lines beside child rows. Set a color, image
+or ninepatch for the row's interaction state. A transparent paint hides
+that state's connectors.
 
 | Function | Behavior |
 | --- | --- |
