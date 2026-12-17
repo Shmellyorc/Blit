@@ -2,7 +2,7 @@
 
 A `.ui` file describes one retained control tree. It can represent a menu, a HUD or a reusable component. It stores values, resource paths and direct reference indices. Code and event handlers belong in Blit source. Saves use format version 2. The loader also reads version 1 files.
 
-Run `blit ui check assets/ui/hud.ui` from the project root to validate the file and its nested blueprint dependencies. Use `--root PROJECT` to select a different project directory. The command takes a path relative to that directory. It reports a missing dependency with the path from the starting blueprint. For a cycle it reports the path through the cycle, including the repeated file. `blit build` applies the same checks to selected blueprint assets before packaging.
+Run `blit ui check assets/ui/hud.ui` from the project root to validate the file and its nested blueprint dependencies. Use `--root PROJECT` to select a different project directory. The command takes a path relative to that directory. The Windows CLI also accepts backslashes in this argument. It reports a missing dependency with the path from the starting blueprint. For a cycle it reports the path through the cycle, including the repeated file. `blit build` applies the same checks to selected blueprint assets before packaging.
 
 ## Editable trees
 

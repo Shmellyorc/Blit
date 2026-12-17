@@ -95,7 +95,7 @@ free(info)
 
 ### Check a blueprint asset
 
-Run `blit ui check assets/ui/hud.ui` from the project root to validate a binary UI blueprint and its nested blueprint dependencies. The command reports the dependency chain when a file is missing or part of a cycle. Publishing also validates selected blueprint assets.
+Run `blit ui check assets/ui/hud.ui` from the project root to validate a binary UI blueprint and its nested blueprint dependencies. Windows accepts `assets\ui\hud.ui` as well. The command reports the dependency chain when a file is missing or part of a cycle. Publishing also validates selected blueprint assets.
 
 ### Instantiate a blueprint
 

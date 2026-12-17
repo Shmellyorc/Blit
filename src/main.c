@@ -41,6 +41,14 @@ static int check_blueprint(int argc, char **argv)
         fputs("Usage: blit ui check FILE.ui [--root PROJECT]\n", stderr);
         return 2;
     }
+#ifdef _WIN32
+    // Accept native separators before validating the portable asset name.
+    for (char *c = argv[1]; *c; ++c) {
+        if (*c == '\\') {
+            *c = '/';
+        }
+    }
+#endif
     char *root = path_real(argc == 4 ? argv[3] : ".", true);
     if (!root) {
         fputs("Cannot resolve UI blueprint project root.\n", stderr);
