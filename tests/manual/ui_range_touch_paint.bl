@@ -1,0 +1,69 @@
+// Run directly with blit_graphics_tests --touch-drag tests/manual/ui_range_touch_paint.bl.
+import draw
+import image
+import input
+import system
+import ui
+import window
+
+increment := ui.part.INCREMENT
+
+fn prepare(node : ui_node)
+    ui.skin_part(node, increment, #6a7047)
+    ui.skin_part(node, increment, #a4b265, state = ui.state.HOVERED)
+    ui.skin_part(node, increment, #dcc178, state = ui.state.PRESSED)
+    ui.skin_part(node, increment, #8d8e5c, state = ui.state.FOCUSED)
+end
+
+fn paint(root : ui_node, x : int, expected : color)
+    draw.clear(#101820)
+    ui.draw(root)
+    pixels := system.screenshot()
+    defer free(pixels)
+    actual := image.get_pixel(pixels, x, 16)
+    assert(actual == expected, "Arrow at {x} expected {expected}, got {actual}")
+end
+
+fn poll(root : ui_node)
+    input.poll()
+    ui.update(root)
+end
+
+fn check(root : ui_node, start_x : int)
+    range := ui.child(root, 0)
+    prepare(range)
+    ui.style(range, offset = vec2(start_x, 0))
+    paint(root, 16, #6a7047)
+
+    // The SDL fixture sends a down at x=16 and motion and release at x=120.
+    // Its second contact ends with cancellation.
+    for i in 2 then
+        poll(root)
+        assert(ui.value(range) == 60)
+        paint(root, 16, #dcc178)
+        ui.style(range, offset = vec2(start_x + 104, 0))
+        paint(root, 120, #8d8e5c)
+        poll(root)
+        paint(root, 120, #dcc178)
+        poll(root)
+        assert(ui.value(range) == 60)
+        paint(root, 120, #8d8e5c)
+        ui.style(range, offset = vec2(start_x, 0))
+        ui.set_value(range, 50)
+    end
+end
+
+window.create(160, 80, "Range touch qualification", hidden = true)
+bar := ui.vscrollbar(0, 100, 50, increment = 10, reversed = true, page = 100, arrows = true)
+ui.style(bar, size = vec2(32, 120), padding = 0)
+root := ui.panel(bar, size = vec2(160, 80), padding = 0)
+check(root, 0)
+free(root)
+
+spin := ui.spinbox(0, 100, 50, increment = 10)
+ui.style(spin, size = vec2(120, 40))
+root = ui.panel(spin, size = vec2(160, 80), padding = 0)
+check(root, -94)
+free(root)
+window.close()
+print("Touch range arrow skins verified")

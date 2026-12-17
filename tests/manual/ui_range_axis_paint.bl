@@ -1,0 +1,236 @@
+import canvas
+import draw
+import image
+import input
+import ui
+
+parts := [ui.part.TRACK, ui.part.FILL, ui.part.THUMB, ui.part.DECREMENT, ui.part.INCREMENT]
+states := [ui.state.NORMAL, ui.state.HOVERED, ui.state.PRESSED, ui.state.DISABLED, ui.state.FOCUSED]
+palette := [
+    [#293347, #566f94, #9c5541, #24252a, #4c5587],
+    [#377267, #63a897, #b89049, #374343, #39778b],
+    [#8978be, #ad92dc, #ebad64, #4a4655, #9d72ae],
+    [#744964, #b17498, #ea7a8e, #514152, #925d80],
+    [#6a7047, #a4b265, #dcc178, #414437, #8d8e5c]
+]
+defer free(parts)
+defer free(states)
+defer free(palette)
+theme := ui.load_theme("assets/ranges.uitheme")
+defer free(theme)
+target := canvas.create(220, 140)
+
+fn shot(view : ui_node, sample_input : bool) -> image
+    if sample_input then
+        input.poll()
+        ui.update(view)
+    end
+    draw.clear(#101820)
+    ui.draw(view)
+    return canvas.to_image(target)
+end
+
+fn color_at(pixels : image, x : int, y : int, expected : color)
+    actual := image.get_pixel(pixels, x, y)
+    assert(actual == expected, "Pixel at ({x}, {y}) expected {expected}, got {actual}")
+end
+
+fn axis_color(pixels : image, vertical : bool, along : int, part : ui.part, state : ui.state)
+    expected := palette[find(parts, part)][find(states, state)]
+    if vertical then color_at(pixels, 10, along, expected)
+    else color_at(pixels, along, 10, expected) end
+end
+
+fn mirrored(along : int) -> int
+    return 120 - along
+end
+
+fn range_pixels(pixels : image, vertical : bool, reversed : bool, thumb : int,
+    track_state : ui.state, thumb_state : ui.state)
+    fill := 24
+    track := mirrored(fill)
+    if reversed then
+        fill = track
+        track = mirrored(fill)
+    end
+    axis_color(pixels, vertical, fill, ui.part.FILL, track_state)
+    axis_color(pixels, vertical, track, ui.part.TRACK, track_state)
+    if thumb >= 0 then axis_color(pixels, vertical, thumb, ui.part.THUMB, thumb_state) end
+end
+
+fn check_slider(view : ui_node, vertical : bool, reversed : bool)
+    size := vec2(120, 20)
+    if vertical then size = vec2(20, 120) end
+    ui.style(view, size = size, padding = 0)
+    ui.set_theme(view, theme)
+
+    pixels := shot(view, false)
+    range_pixels(pixels, vertical, reversed, 60, ui.state.NORMAL, ui.state.NORMAL)
+    free(pixels)
+    pixels = shot(view, true)
+    range_pixels(pixels, vertical, reversed, 60, ui.state.HOVERED, ui.state.NORMAL)
+    free(pixels)
+    pixels = shot(view, true)
+    axis_color(pixels, vertical, 90, ui.part.THUMB, ui.state.HOVERED)
+    sample := 110
+    if reversed then sample = 25 end
+    axis_color(pixels, vertical, sample, ui.part.TRACK, ui.state.PRESSED)
+    sample = 24
+    if reversed then sample = 110 end
+    axis_color(pixels, vertical, sample, ui.part.FILL, ui.state.PRESSED)
+    free(pixels)
+    free(shot(view, true))
+    assert(ui.value(view) == 50)
+    pixels = shot(view, true)
+    range_pixels(pixels, vertical, reversed, 60, ui.state.FOCUSED, ui.state.PRESSED)
+    free(pixels)
+    free(shot(view, true))
+    endpoint := 100
+    if reversed then endpoint = 0 end
+    assert(ui.value(view) == endpoint, "Slider must clamp at the visual endpoint on release")
+    ui.set_value(view, 50)
+    pixels = shot(view, false)
+    range_pixels(pixels, vertical, reversed, 60, ui.state.FOCUSED, ui.state.FOCUSED)
+    free(pixels)
+    ui.style(view, enabled = false)
+    pixels = shot(view, false)
+    range_pixels(pixels, vertical, reversed, 60, ui.state.DISABLED, ui.state.DISABLED)
+    free(pixels)
+end
+
+fn check_scrollbar(view : ui_node, vertical : bool, reversed : bool)
+    size := vec2(120, 20)
+    if vertical then size = vec2(20, 120) end
+    ui.style(view, size = size, padding = 0)
+    ui.set_theme(view, theme)
+    first := ui.part.DECREMENT
+    last := ui.part.INCREMENT
+    value := 40
+    if reversed then
+        first = ui.part.INCREMENT
+        last = ui.part.DECREMENT
+        value = 60
+    end
+    pixels := shot(view, false)
+    range_pixels(pixels, vertical, reversed, 60, ui.state.NORMAL, ui.state.NORMAL)
+    axis_color(pixels, vertical, 10, first, ui.state.NORMAL)
+    axis_color(pixels, vertical, 110, last, ui.state.NORMAL)
+    free(pixels)
+    pixels = shot(view, true)
+    axis_color(pixels, vertical, 10, first, ui.state.HOVERED)
+    free(pixels)
+    pixels = shot(view, true)
+    axis_color(pixels, vertical, 10, first, ui.state.PRESSED)
+    axis_color(pixels, vertical, 110, last, ui.state.FOCUSED)
+    assert(ui.value(view) == value)
+    free(pixels)
+    free(shot(view, true))
+    pixels = shot(view, true)
+    axis_color(pixels, vertical, 110, last, ui.state.HOVERED)
+    free(pixels)
+    pixels = shot(view, true)
+    axis_color(pixels, vertical, 110, last, ui.state.PRESSED)
+    axis_color(pixels, vertical, 10, first, ui.state.FOCUSED)
+    assert(ui.value(view) == 50)
+    free(pixels)
+    free(shot(view, true))
+    pixels = shot(view, true)
+    range_pixels(pixels, vertical, reversed, 60, ui.state.HOVERED, ui.state.FOCUSED)
+    free(pixels)
+    hit := 90
+    if reversed then hit = 25 end
+    pixels = shot(view, true)
+    axis_color(pixels, vertical, hit, ui.part.THUMB, ui.state.HOVERED)
+    sample := 25
+    if reversed then sample = 94 end
+    axis_color(pixels, vertical, sample, ui.part.FILL, ui.state.PRESSED)
+    free(pixels)
+    free(shot(view, true))
+    assert(ui.value(view) == 50)
+    pixels = shot(view, true)
+    range_pixels(pixels, vertical, reversed, 60, ui.state.FOCUSED, ui.state.PRESSED)
+    free(pixels)
+    free(shot(view, true))
+    endpoint := 100
+    if reversed then endpoint = 0 end
+    assert(ui.value(view) == endpoint, "Scrollbar must clamp at the visual endpoint on release")
+    ui.set_value(view, 50)
+    pixels = shot(view, false)
+    range_pixels(pixels, vertical, reversed, 60, ui.state.FOCUSED, ui.state.FOCUSED)
+    free(pixels)
+    ui.style(view, enabled = false)
+    pixels = shot(view, false)
+    range_pixels(pixels, vertical, reversed, 60, ui.state.DISABLED, ui.state.DISABLED)
+    axis_color(pixels, vertical, 10, first, ui.state.DISABLED)
+    axis_color(pixels, vertical, 110, last, ui.state.DISABLED)
+    free(pixels)
+end
+
+fn check_progress(vertical : bool, reversed : bool)
+    axis := ui.axis.HORIZONTAL
+    size := vec2(120, 20)
+    if vertical then
+        axis = ui.axis.VERTICAL
+        size = vec2(20, 120)
+    end
+    progress := ui.progressbar(0, 100, 50, axis = axis, reversed = reversed)
+    defer free(progress)
+    ui.style(progress, size = size, padding = 0)
+    ui.set_theme(progress, theme)
+    pixels := shot(progress, false)
+    range_pixels(pixels, vertical, vertical != reversed, -1, ui.state.NORMAL, ui.state.NORMAL)
+    free(pixels)
+    ui.style(progress, enabled = false)
+    pixels = shot(progress, false)
+    range_pixels(pixels, vertical, vertical != reversed, -1, ui.state.DISABLED, ui.state.DISABLED)
+    free(pixels)
+end
+
+fn check_relayout()
+    slider := ui.hslider(0, 100, 50)
+    ui.style(slider, size = vec2(100, 20), offset = vec2(10, 10), padding = 0)
+    ui.set_theme(slider, theme)
+    ui.skin_part(slider, ui.part.BACKGROUND, #27405e)
+    ui.skin_part(slider, ui.part.BACKGROUND, #376f87, state = ui.state.HOVERED)
+    root := ui.panel(slider, size = vec2(220, 120), padding = 0)
+    defer free(root)
+    pixels := shot(root, true)
+    color_at(pixels, 15, 11, #376f87)
+    color_at(pixels, 20, 20, #63a897)
+    free(pixels)
+    ui.style(slider, offset = vec2(75, 10))
+    pixels = shot(root, false)
+    color_at(pixels, 80, 11, #27405e)
+    color_at(pixels, 85, 20, #377267)
+    free(pixels)
+    ui.style(slider, offset = vec2(10, 10))
+    pixels = shot(root, false)
+    color_at(pixels, 15, 11, #376f87)
+    color_at(pixels, 20, 20, #63a897)
+    free(pixels)
+end
+
+draw.target(target)
+check_relayout()
+slider := ui.slider(0, 100, 50, axis = ui.axis.VERTICAL, reversed = true)
+check_slider(slider, true, false)
+free(slider)
+slider = ui.vslider(0, 100, 50)
+check_slider(slider, true, true)
+free(slider)
+slider = ui.hslider(0, 100, 50, reversed = true)
+check_slider(slider, false, true)
+free(slider)
+
+bar := ui.hscrollbar(0, 100, 50, increment = 10, reversed = true, page = 100, arrows = true)
+check_scrollbar(bar, false, true)
+free(bar)
+bar = ui.vscrollbar(0, 100, 50, increment = 10, page = 100, arrows = true)
+check_scrollbar(bar, true, false)
+free(bar)
+check_progress(false, true)
+check_progress(true, false)
+check_progress(true, true)
+draw.target(nil)
+free(target)
+print("Range axis and relayout skins verified")

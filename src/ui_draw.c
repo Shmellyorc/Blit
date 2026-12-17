@@ -55,7 +55,14 @@ static bool drawable(Rect rect)
     return rect.width > 0 && rect.height > 0;
 }
 
-static UiSkinState skin_state(const UiDraw *draw, const UiNode *node, bool enabled)
+static bool pointer_in_draw_bounds(const UiDraw *draw, Rect bounds, Rect clip)
+{
+    return draw->interaction && !draw->interaction->pointer_outside &&
+           ui_contains_point(bounds, draw->interaction->pointer) &&
+           ui_contains_point(clip, draw->interaction->pointer);
+}
+
+static UiSkinState skin_state(const UiDraw *draw, const UiNode *node, Rect clip, bool enabled)
 {
     if (!enabled) {
         return UI_DISABLED;
@@ -63,7 +70,8 @@ static UiSkinState skin_state(const UiDraw *draw, const UiNode *node, bool enabl
     if (object_handle_equal(node->handle, draw->pressed)) {
         return UI_PRESSED;
     }
-    if (object_handle_equal(node->handle, draw->hovered)) {
+    if (object_handle_equal(node->handle, draw->hovered) &&
+        (!draw->interaction || pointer_in_draw_bounds(draw, node->bounds, clip))) {
         return UI_HOVERED;
     }
     return object_handle_equal(node->handle, draw->focused) ? UI_FOCUSED : UI_NORMAL;
@@ -255,10 +263,13 @@ static const char *draw_range_parts(const UiDraw *draw, const UiNode *node, UiRa
     return failure;
 }
 
-static bool range_pointer_over(const UiDraw *draw, const UiNode *node)
+static bool range_pointer_over(const UiDraw *draw, const UiNode *node, Rect clip)
 {
-    return draw->interaction && draw->interaction->pointer_present && !draw->interaction->pointer_outside &&
-           object_handle_equal(draw->hovered, node->handle);
+    const UiInteraction *interaction = draw->interaction;
+    if (!interaction) return false;
+    bool over = interaction->pointer_present ? object_handle_equal(draw->hovered, node->handle) :
+                interaction->touch && object_handle_equal(draw->pressed, node->handle);
+    return over && pointer_in_draw_bounds(draw, node->bounds, clip);
 }
 
 static UiPart range_pointer_capture(const UiDraw *draw, const UiNode *node)
@@ -311,7 +322,7 @@ static const char *draw_scrollbar_arrow(const UiDraw *draw, const UiNode *node, 
 }
 
 static const char *draw_range(const UiDraw *draw, const UiNode *node, const UiTheme *theme, uint32_t tint,
-                              UiPartState state, bool skinned)
+                              UiPartState state, bool skinned, Rect clip)
 {
     if (!drawable(ui_content_bounds(node))) return NULL;
     UiRangeGeometry geometry = ui_range_geometry(node);
@@ -322,8 +333,11 @@ static const char *draw_range(const UiDraw *draw, const UiNode *node, const UiTh
     UiPart captured = UI_PART_COUNT;
     UiPartState resting = state;
     if ((slider || scrollbar) && (state == UI_PART_HOVERED || state == UI_PART_PRESSED) && draw->interaction) {
-        if (range_pointer_over(draw, node)) hovered = ui_range_part_at(&geometry, draw->interaction->pointer);
         captured = range_pointer_capture(draw, node);
+        if (range_pointer_over(draw, node, clip)) {
+            UiPart hit = ui_range_part_at(&geometry, draw->interaction->pointer);
+            if (draw->interaction->pointer_present || hit == captured) hovered = hit;
+        }
         resting = range_resting_state(draw, node, state);
         states = range_part_states(hovered, captured, resting);
     }
@@ -755,7 +769,7 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
             failure = thumb_rule ? paint_part(draw->graphics, thumb, thumb_rule, tint) : fill(draw->graphics, thumb, text);
         }
     } else if (ui_range_kind(node->kind) && node->kind != UI_SPINBOX) {
-        failure = draw_range(draw, node, theme, tint, state, skinned);
+        failure = draw_range(draw, node, theme, tint, state, skinned, clip);
     } else if (ui_separator_kind(node->kind)) {
         Rect line = ui_content_bounds(node);
         const UiPartRule *divider = part_rule(node, UI_PART_DIVIDER, state, UI_PART_NORMAL);
@@ -803,17 +817,18 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
 }
 
 static const char *draw_spin_buttons(const UiDraw *draw, const UiNode *node, const UiTheme *theme,
-                                    uint32_t tint, UiPartState state)
+                                    uint32_t tint, UiPartState state, Rect clip)
 {
     const char *failure = NULL;
-    bool pointer = range_pointer_over(draw, node);
+    bool pointer = range_pointer_over(draw, node, clip);
     UiPart captured = range_pointer_capture(draw, node);
     UiPartState resting = range_resting_state(draw, node, state);
     for (unsigned i = 0; i < 2 && !failure; ++i) {
         bool increment = i == 0;
         Rect box = ui_spin_button(node, increment);
         UiPart part = increment ? UI_PART_INCREMENT : UI_PART_DECREMENT;
-        UiPart hovered = pointer && ui_contains_point(box, draw->interaction->pointer) ? part : UI_PART_COUNT;
+        UiPart hovered = pointer && (draw->interaction->pointer_present || part == captured) &&
+                         ui_contains_point(box, draw->interaction->pointer) ? part : UI_PART_COUNT;
         UiPartState arrow_state = range_part_state(part, hovered, captured, resting);
         const UiPartRule *rule = part_rule(node, part, arrow_state, UI_PART_NORMAL);
         if (rule) {
@@ -942,7 +957,7 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
         ui_merge_colors(&resolved, &overrides, overrides.defined);
         theme = &resolved;
     }
-    UiSkinState state = enabled && node == draw->focused_overlay ? UI_FOCUSED : skin_state(draw, node, enabled);
+    UiSkinState state = enabled && node == draw->focused_overlay ? UI_FOCUSED : skin_state(draw, node, clip, enabled);
     const UiSkin *skin = ui_effective_skin(node);
     Image *image = NULL;
     if (skin) {
@@ -968,7 +983,7 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
         }
     }
     if (!failure && own_visible && node->kind == UI_SPINBOX) {
-        failure = draw_spin_buttons(draw, node, theme, tint, (UiPartState)state);
+        failure = draw_spin_buttons(draw, node, theme, tint, (UiPartState)state, clip);
     }
     Rect content_clip = node->style.clip ? ui_intersection(ui_content_bounds(node), clip) : clip;
     if (!failure && node->style.clip) {

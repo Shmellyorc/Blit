@@ -1942,6 +1942,10 @@ Dropdown choices in OptionButton and MenuButton track the pointer against
 the current popup layout. Pointer activation requires releasing over the
 choice that received the press.
 
+Hover paint is limited to the control's current visible bounds. ScrollBar and
+SpinBox arrows show their pressed skin while a held touch remains on the
+arrow.
+
 The UI inherits the gameplay resolution until `ui.set_viewport` is called.
 With a separate viewport, `ui.draw` on the window paints a transparent layer
 above gameplay. `ui.update` uses the UI resolution for layout and converts
