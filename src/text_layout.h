@@ -57,6 +57,9 @@ typedef struct {
     uint32_t offset;
     bool leading;
     bool paragraph_rtl;
+    // The byte length belongs to the logical break. The edge is its paint position.
+    uint8_t break_bytes;
+    bool break_edge;
 } TextCaretStop;
 
 typedef struct {

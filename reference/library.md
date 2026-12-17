@@ -2132,6 +2132,9 @@ and composition underline respectively. An image or ninepatch supplies the
 caret's width or the underline's height from its source. Selection and
 composition artwork spans each continuous highlighted region on a visual
 line. Wrapped lines and gaps in bidirectional text start separate regions.
+Selected hard line breaks paint a short span at the visual end of the line,
+including blank lines. This uses the selection skin and also applies to
+line breaks in an active composition.
 Solid carets and underlines are one pixel thick. TextBox, TextArea, and SpinBox
 lay out provisional IME text with the surrounding caption. The IME's
 caret and selected clause use the same skin parts. Committing text updates

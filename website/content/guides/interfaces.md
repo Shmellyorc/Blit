@@ -904,6 +904,8 @@ visible within its text area whenever it fits.
 
 Arrow keys follow the displayed text and the editor keeps combining accents
 and emoji sequences together when you select or delete them.
+Selected line breaks use the selection skin at the visual edge of each line,
+including empty lines and right-to-left paragraphs.
 
 ```blit
 import ui

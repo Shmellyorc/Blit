@@ -1,0 +1,261 @@
+import canvas
+import draw
+import font
+import image
+import input
+import math
+import system
+import ui
+import window
+
+const ink := #ee668f
+const normal_caret := #efbd6e
+const normal_selection := #7dba8c
+const normal_composition := #7a83de
+const focused_caret := #ffdc38
+const focused_selection := #6eceb2
+const focused_composition := #ae4bd1
+const selected_ink := #addcf0
+const left_cap := #f85628
+const right_cap := #305eda
+
+fn author()
+    atlas := image.create(7, 3, #e71db8)
+    defer free(atlas)
+    for y in 3 then
+        for x in 2..5 then image.set_pixel(atlas, x, y, #ffffff) end
+    end
+    image.save(atlas, "assets/strokes.png")
+    theme := {rules := [
+        {control := ui.control.ALL, parts := [
+            {part := ui.part.CARET, color := normal_caret},
+            {part := ui.part.SELECTION, color := normal_selection},
+            {part := ui.part.COMPOSITION, color := normal_composition}
+        ]},
+        {control := ui.control.ALL, variation := "focused", parts := [
+            {part := ui.part.CARET, state := ui.state.FOCUSED, color := focused_caret,
+             image := "assets/strokes.png", region := rect(2, 0, 3, 3)},
+            {part := ui.part.SELECTION, state := ui.state.FOCUSED, color := focused_selection},
+            {part := ui.part.COMPOSITION, state := ui.state.FOCUSED, color := focused_composition,
+             image := "assets/strokes.png", region := rect(2, 0, 3, 3),
+             patch := ninepatch(rect(0, 0, 3, 3), rect(1, 1, 1, 1))}
+        ]},
+        {control := ui.control.ALL, variation := "selected", parts := [
+            {part := ui.part.SELECTION, state := ui.state.SELECTED, color := selected_ink}
+        ]}
+    ]}
+    defer free(theme)
+    ui.save_theme("assets/editor.uitheme", theme)
+end
+
+fn poll(root : ui_node)
+    input.poll()
+    ui.update(root)
+end
+
+fn shot(root : ui_node, target : canvas) -> image
+    draw.clear(#152939)
+    ui.draw(root)
+    return canvas.to_image(target)
+end
+
+fn painted(pixels : image, color : color) -> rect
+    left := 124
+    right := -1
+    top := 112
+    bottom := -1
+    for y in 112 then
+        for x in 124 then
+            if image.get_pixel(pixels, x, y) != color then continue end
+            if x < left then left = x end
+            if x > right then right = x end
+            if y < top then top = y end
+            bottom = y
+        end
+    end
+    if right < left then return rect(0, 0, 0, 0) end
+    return rect(left, top, right - left + 1, bottom - top + 1)
+end
+
+fn setup(editor : ui_node, expected : color)
+    ui.style(editor, size = vec2(118, 96), minimum = vec2(0, 0), padding = 4, font_size = 20)
+    ui.theme(editor, text = #00000000)
+    ui.skin_part(editor, ui.part.FOCUS, #00000000)
+    ui.skin_part(editor, ui.part.SELECTION, expected)
+    ui.skin_part(editor, ui.part.CARET, #00000000)
+end
+
+fn check_span(first : string, after : string, separator : string, rtl : bool, align_right : bool,
+    selection_polls : int, target : canvas)
+    area := ui.textarea("{first}{separator}{after}")
+    defer free(area)
+    setup(area, ink)
+    direction := font.direction.LTR
+    if rtl then direction = font.direction.RTL end
+    alignment := font.align.LEFT
+    if align_right then alignment = font.align.RIGHT end
+    ui.typography(area, direction = direction, align = alignment)
+    ui.layout(area)
+    ui.focus(area)
+    for i in selection_polls then poll(area) end
+    pixels := shot(area, target)
+    selected := painted(pixels, ink)
+    free(pixels)
+    assert(selected.width == 5 and selected.y >= 4 and selected.y < 10,
+        "A selected hard break should paint its preceding line, got {selected}")
+    width := font.measure(first, size = 20, direction = direction).x
+    expected_x := 4 + width
+    if rtl then expected_x = 4 end
+    if align_right then
+        expected_x = 109
+        if rtl then expected_x -= width end
+    end
+    assert(math.abs(selected.x - expected_x) <= 1, "Expected line edge at {expected_x}, got {selected.x}")
+    poll(area)
+    assert(ui.text(area) == "{first}{after}", "A selected separator must delete as one line break")
+end
+
+fn check_empty_lines(target : canvas)
+    area := ui.textarea("\n\n")
+    defer free(area)
+    setup(area, ink)
+    ui.typography(area, line_spacing = 8)
+    ui.layout(area)
+    ui.focus(area)
+    poll(area)
+    pixels := shot(area, target)
+    runs := 0
+    preceding := false
+    for y in 112 then
+        selected := image.get_pixel(pixels, 5, y) == ink
+        if selected and not preceding then runs += 1 end
+        preceding = selected
+    end
+    free(pixels)
+    assert(runs == 2, "Each selected empty line needs one visible mark")
+    poll(area)
+    assert(ui.text(area) == "")
+end
+
+fn mark_end(padding : int, glyph_width : int, mark_width : int) -> int
+    return padding + glyph_width + mark_width
+end
+
+fn check_selection_patch(target : canvas)
+    area := ui.textarea("M\nB")
+    defer free(area)
+    setup(area, ink)
+    atlas := image.create(3, 3, ink)
+    for y in 3 then
+        image.set_pixel(atlas, 0, y, left_cap)
+        image.set_pixel(atlas, 2, y, right_cap)
+    end
+    ui.skin_part(area, ui.part.SELECTION, atlas,
+        patch = ninepatch(rect(0, 0, 3, 3), rect(1, 1, 1, 1)))
+    free(atlas)
+    ui.layout(area)
+    ui.focus(area)
+    poll(area)
+    poll(area)
+    poll(area)
+    pixels := shot(area, target)
+    left := painted(pixels, left_cap)
+    right := painted(pixels, right_cap)
+    free(pixels)
+    measured := math.floor(font.measure("M", size = 20).x)
+    assert(left.x == 4 and left.width == 1 and right.width == 1 and right.x >= mark_end(4, measured, 3),
+        "The glyph and break should share a single selection patch")
+end
+
+fn check_composition_break(target : canvas)
+    area := ui.textarea("")
+    defer free(area)
+    setup(area, ink)
+    ui.skin_part(area, ui.part.COMPOSITION, focused_composition)
+    ui.layout(area)
+    ui.focus(area)
+    poll(area)
+    pixels := shot(area, target)
+    assert(painted(pixels, ink).width == 5, "A native selected clause can contain only a line break")
+    assert(painted(pixels, focused_composition).height > 10 and ui.text(area) == "")
+    free(pixels)
+    poll(area)
+    pixels = shot(area, target)
+    assert(painted(pixels, ink).width == 0 and painted(pixels, focused_composition).width == 0)
+    free(pixels)
+end
+
+fn check_editor(editor : ui_node, theme : ui_theme, target : canvas, spin : bool)
+    ui.style(editor, size = vec2(118, 36), minimum = vec2(0, 0), font_size = 20)
+    ui.theme(editor, text = #00000000)
+    ui.skin_part(editor, ui.part.FOCUS, #00000000)
+    ui.set_theme(editor, theme)
+    ui.layout(editor)
+    ui.focus(editor)
+    committed := "1234"
+    if spin then committed = "1234.0" end
+    assert(ui.text(editor) == committed)
+    poll(editor)
+    pixels := shot(editor, target)
+    assert(painted(pixels, normal_selection).width > 10 and painted(pixels, normal_caret).width == 1)
+    free(pixels)
+    ui.set_variation(editor, "selected")
+    pixels = shot(editor, target)
+    assert(painted(pixels, selected_ink).width > 10 and painted(pixels, normal_selection).width == 0)
+    free(pixels)
+    poll(editor)
+    assert(ui.text(editor) == committed)
+    pixels = shot(editor, target)
+    assert(painted(pixels, selected_ink).width > 4 and painted(pixels, normal_composition).height == 1)
+    free(pixels)
+    ui.set_variation(editor, "focused")
+    pixels = shot(editor, target)
+    assert(painted(pixels, focused_selection).width > 4 and painted(pixels, focused_caret).width == 3)
+    assert(painted(pixels, focused_composition).height == 3 and painted(pixels, normal_composition).width == 0)
+    free(pixels)
+    poll(editor)
+    assert(ui.text(editor) == "76")
+    if spin then
+        poll(editor)
+        assert(ui.value(editor) == 76)
+    end
+end
+
+fn verify()
+    window.create(124, 112, "Retained line selection qualification", hidden = true)
+    target := canvas.create(124, 112)
+    draw.target(target)
+    check_span("M", "B", "\n", false, false, 2, target)
+    check_span("M", "B", "\r", false, false, 2, target)
+    check_span("M", "B", "\r\n", false, false, 2, target)
+    check_span("M", "B", " ", false, false, 2, target) // U+2028 LINE SEPARATOR
+    check_span("M", "B", " ", false, false, 2, target) // U+2029 PARAGRAPH SEPARATOR
+    check_span("M אב", "", "\n", false, false, 4, target)
+    check_span("שלום", "אב", "\n", true, false, 2, target)
+    check_span("שלום", "אב", "\n", true, true, 2, target)
+    check_span("M", "B", "\n", false, true, 2, target)
+    check_empty_lines(target)
+    check_selection_patch(target)
+    check_composition_break(target)
+
+    theme := ui.load_theme("assets/editor.uitheme")
+    box := ui.textbox("1234")
+    check_editor(box, theme, target, false)
+    free(box)
+    area := ui.textarea("1234")
+    check_editor(area, theme, target, false)
+    free(area)
+    spin := ui.spinbox(0, 10000, value = 1234)
+    check_editor(spin, theme, target, true)
+    free(spin)
+    free(theme)
+    draw.target(nil)
+    free(target)
+    window.close()
+    print("Text line selections and editor skins verified")
+end
+
+args := system.arguments()
+defer free(args)
+if find(args, "author") != nil then author()
+else verify() end

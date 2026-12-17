@@ -429,6 +429,70 @@ static const char *paint_text_span(const UiDraw *draw, Rect span, Vec2 origin, c
     return part ? paint_part(draw->graphics, span, part, tint) : fill(draw->graphics, span, fallback);
 }
 
+static const char *merge_text_span(const UiDraw *draw, Rect *span, Rect next, Vec2 origin,
+                                   const UiPartRule *part, uint32_t tint, uint32_t fallback)
+{
+    if (span->width > 0) {
+        double right = span->x + span->width;
+        double next_right = next.x + next.width;
+        if (span->y == next.y && next.x <= right + 1e-7 && next_right >= span->x - 1e-7) {
+            span->x = fmin(span->x, next.x);
+            span->width = fmax(right, next_right) - span->x;
+            return NULL;
+        }
+        const char *failure = paint_text_span(draw, *span, origin, part, tint, fallback);
+        if (failure) return failure;
+    }
+    *span = next;
+    return NULL;
+}
+
+static Rect glyph_selection_span(const TextCaretStop *a, const TextCaretStop *b, Text text,
+                                size_t first, size_t end, double y, double height)
+{
+    if (a->position.y != b->position.y || a->position.x == b->position.x || a->offset == b->offset)
+        return (Rect){0};
+    const TextCaretStop *start = a->offset < b->offset ? a : b;
+    const TextCaretStop *finish = a->offset < b->offset ? b : a;
+    size_t low = start->offset, high = finish->offset;
+    if (high <= first || low >= end) return (Rect){0};
+    double from = start->position.x, to = finish->position.x;
+    if (low < first || high > end) {
+        // Native IME clauses can start or end inside a grapheme.
+        double unit = (to - from) / ui_text_clusters((Text){text.data + low, high - low});
+        if (high > end) to = from + unit * ui_text_clusters((Text){text.data + low, end - low});
+        if (low < first) from += unit * ui_text_clusters((Text){text.data + low, first - low});
+    }
+    return (Rect){fmin(from, to), y, fabs(to - from), height};
+}
+
+static bool selected_line_break(const TextCaretMap *carets, size_t at, size_t first, size_t end)
+{
+    const TextCaretStop *edge = &carets->stops[at];
+    bool rtl = edge->paragraph_rtl;
+    for (size_t i = at; i < carets->count; i = rtl ? i + 1 : i - 1) {
+        const TextCaretStop *stop = &carets->stops[i];
+        if (stop->position.y != edge->position.y) break;
+        if (stop->break_bytes) return stop->offset < end && (size_t)stop->offset + stop->break_bytes > first;
+        if (!rtl && !i) break;
+    }
+    return false;
+}
+
+static Rect line_break_span(const UiNode *node, const TextCaretStop *edge, Vec2 origin, double size,
+                            double y, double height)
+{
+    Rect content = ui_content_bounds(node);
+    double width = fmin(content.width, fmax(1, size * 0.25));
+    double left = content.x - origin.x;
+    double right = left + content.width;
+    double x = edge->position.x;
+    double start = edge->paragraph_rtl ? x - width : x;
+    // Keep a break at the content edge visible and leave scrolled-off breaks outside the clip.
+    if (x >= left && x <= right) start = fmax(left, fmin(right - width, start));
+    return (Rect){start, y, width, height};
+}
+
 static const char *draw_text_span(const UiDraw *draw, const UiNode *node, Vec2 origin, Text text, Text range,
                                   UiPart component, uint32_t tint, uint32_t fallback)
 {
@@ -439,36 +503,21 @@ static const char *draw_text_span(const UiDraw *draw, const UiNode *node, Vec2 o
     bool underline = component == UI_PART_COMPOSITION;
     const UiPartRule *part = part_rule(node, component, underline ? UI_PART_FOCUSED : UI_PART_SELECTED, UI_PART_FOCUSED);
     double height = underline ? ui_part_line_thickness(part, true) : layout->size * 1.2;
+    const char *failure = NULL;
     Rect span = {0};
-    for (size_t i = 1; i < carets->count; ++i) {
-        const TextCaretStop *a = &carets->stops[i - 1], *b = &carets->stops[i];
-        if (a->position.y != b->position.y || a->position.x == b->position.x || a->offset == b->offset) continue;
-        const TextCaretStop *start = a->offset < b->offset ? a : b;
-        const TextCaretStop *finish = a->offset < b->offset ? b : a;
-        size_t low = start->offset, high = finish->offset;
-        if (high <= first || low >= end) continue;
-        double from = start->position.x, to = finish->position.x;
-        if (low < first || high > end) {
-            // Native IME clauses can start or end inside a grapheme.
-            double unit = (to - from) / ui_text_clusters((Text){text.data + low, high - low});
-            if (high > end) to = from + unit * ui_text_clusters((Text){text.data + low, end - low});
-            if (low < first) from += unit * ui_text_clusters((Text){text.data + low, first - low});
+    for (size_t i = 0; i < carets->count && !failure; ++i) {
+        const TextCaretStop *stop = &carets->stops[i];
+        double y = stop->position.y + (underline ? 1 : -layout->size);
+        if (i) {
+            Rect next = glyph_selection_span(stop - 1, stop, text, first, end, y, height);
+            if (next.width > 0) failure = merge_text_span(draw, &span, next, origin, part, tint, fallback);
         }
-        double left = fmin(from, to), right = fmax(from, to);
-        if (right <= left) continue;
-        double y = a->position.y + (underline ? 1 : -layout->size);
-        if (span.width > 0 && (span.y != y || left > span.x + span.width + 1e-7 || right < span.x - 1e-7)) {
-            const char *failure = paint_text_span(draw, span, origin, part, tint, fallback);
-            if (failure) return failure;
-            span.width = 0;
+        if (!failure && stop->break_edge && selected_line_break(carets, i, first, end)) {
+            Rect next = line_break_span(node, stop, origin, layout->size, y, height);
+            if (next.width > 0) failure = merge_text_span(draw, &span, next, origin, part, tint, fallback);
         }
-        if (span.width > 0) {
-            left = fmin(left, span.x);
-            right = fmax(right, span.x + span.width);
-        }
-        span = (Rect){left, y, right - left, height};
     }
-    return span.width > 0 ? paint_text_span(draw, span, origin, part, tint, fallback) : NULL;
+    return failure || span.width <= 0 ? failure : paint_text_span(draw, span, origin, part, tint, fallback);
 }
 
 static const char *draw_selection(const UiDraw *draw, const UiNode *node, Vec2 origin, uint32_t tint, uint32_t accent)

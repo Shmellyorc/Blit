@@ -42,6 +42,8 @@ typedef struct {
     TextCaretMap *carets;
     GraphemeBoundary *boundaries;
     size_t boundary_count;
+    uint32_t break_offset;
+    uint8_t break_bytes;
     CharacterCoverage *coverage;
     double baseline;
     double line_height;
@@ -344,6 +346,9 @@ static const char *shape_bidi_run(LayoutState *state, SBRun run, size_t line_sta
 
 static size_t boundary_index(const LayoutState *state, size_t cluster)
 {
+    if (state->boundary_count == state->length + 1) {
+        return cluster < state->boundary_count ? cluster : state->boundary_count;
+    }
     size_t first = 0, end = state->boundary_count;
     while (first < end) {
         size_t middle = first + (end - first) / 2;
@@ -351,6 +356,15 @@ static size_t boundary_index(const LayoutState *state, size_t cluster)
         else end = middle;
     }
     return first;
+}
+
+static void remember_line_break(LayoutState *state, size_t end, size_t after)
+{
+    if (end < state->length && state->points[end] == '\n' && after && after < state->boundary_count &&
+        state->boundaries[after - 1].cluster == end && state->boundaries[after].cluster == end + 1) {
+        state->break_offset = state->boundaries[after - 1].offset;
+        state->break_bytes = (uint8_t)(state->boundaries[after].offset - state->break_offset);
+    }
 }
 
 static bool append_caret(LayoutState *state, GraphemeBoundary boundary, double x, bool leading, bool paragraph_rtl)
@@ -365,14 +379,16 @@ static bool append_caret(LayoutState *state, GraphemeBoundary boundary, double x
     }
     if (carets->count == carets->capacity &&
         !reserve(&carets->stops, &carets->capacity, carets->count + 1, sizeof *carets->stops)) return false;
-    carets->stops[carets->count++] = (TextCaretStop){{x, state->baseline}, boundary.offset, leading, paragraph_rtl};
+    carets->stops[carets->count++] = (TextCaretStop){.position = {x, state->baseline}, .offset = boundary.offset,
+                                                   .leading = leading, .paragraph_rtl = paragraph_rtl};
     return true;
 }
 
 static bool blank_carets(LayoutState *state, size_t first, size_t end, double x, bool rtl)
 {
     size_t low = boundary_index(state, first);
-    size_t high = boundary_index(state, end + 1);
+    size_t high = first == end ? low + (state->boundaries[low].cluster == end) : boundary_index(state, end + 1);
+    remember_line_break(state, end, high);
     for (size_t i = 0; i < high - low; ++i) {
         GraphemeBoundary boundary = state->boundaries[rtl ? high - i - 1 : low + i];
         if (!append_caret(state, boundary, x, boundary.cluster < end, rtl)) return false;
@@ -385,6 +401,7 @@ static bool run_carets(LayoutState *state, SBRun run, size_t first_glyph, size_t
     const TextLayout *layout = state->layout;
     size_t end = run.offset + run.length;
     size_t low = boundary_index(state, run.offset), high = boundary_index(state, end + 1);
+    remember_line_break(state, end, high);
     bool rtl = (run.level & 1) != 0;
     size_t first = first_glyph, after = first_glyph;
     double advance = 0;
@@ -441,6 +458,7 @@ static const char *shape_line(LayoutState *state, SBParagraphRef paragraph, size
 {
     const char *memory = "out of memory preparing text caret positions";
     *width = 0;
+    state->break_bytes = 0;
     bool rtl = paragraph ? (SBParagraphGetBaseLevel(paragraph) & 1) != 0 : state->options->direction == TEXT_DIRECTION_RTL;
     if (first == end) {
         return !state->carets || blank_carets(state, first, logical_end, 0, rtl) ? NULL : memory;
@@ -465,6 +483,23 @@ static const char *shape_line(LayoutState *state, SBParagraphRef paragraph, size
     return failure;
 }
 
+static void mark_line_break(LayoutState *state, size_t caret_start)
+{
+    TextCaretMap *carets = state->carets;
+    if (caret_start == carets->count) return;
+    bool rtl = carets->stops[caret_start].paragraph_rtl;
+    size_t edge = rtl ? caret_start : carets->count - 1;
+    for (size_t distance = 0; distance < carets->count - caret_start; ++distance) {
+        TextCaretStop *stop = &carets->stops[rtl ? edge + distance : edge - distance];
+        if (stop->offset == state->break_offset) {
+            // A mixed-direction run can put the logical end away from the visual line edge.
+            stop->break_bytes = state->break_bytes;
+            carets->stops[edge].break_edge = true;
+            return;
+        }
+    }
+}
+
 static void finish_line(LayoutState *state, size_t glyph_start, size_t caret_start, double width)
 {
     double display = fmax(width, state->options->wrap);
@@ -479,6 +514,7 @@ static void finish_line(LayoutState *state, size_t glyph_start, size_t caret_sta
             TextCaretStop *stop = &state->carets->stops[i];
             stop->position.x = fmin(width, stop->position.x) + offset;
         }
+        if (state->break_bytes) mark_line_break(state, caret_start);
     }
     state->layout->width = fmax(state->layout->width, display);
     state->layout->height += state->line_height;
