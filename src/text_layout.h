@@ -9,6 +9,14 @@ typedef struct {
     bool inherited;
 } TextColorRun;
 
+typedef struct {
+    uint32_t position;
+    bool previous_cr;
+    TextColorRun last;
+} TextColorCursor;
+
+bool text_color_run(TextColorCursor *cursor, Text chunk, TextColorRun *style, bool *changed);
+
 typedef enum { TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, TEXT_ALIGN_RIGHT, TEXT_ALIGN_COUNT } TextAlign;
 typedef enum { TEXT_DIRECTION_AUTO, TEXT_DIRECTION_LTR, TEXT_DIRECTION_RTL, TEXT_DIRECTION_COUNT } TextDirection;
 

@@ -1601,6 +1601,12 @@ intrinsic size and the layout of overlay children.
 | `ui.split_position(node)`, `ui.set_split_position(node, position)` | Read or set the requested divider fraction. Dragging and the focused divider's axis arrow keys update this value. The arranged divider respects pane minima when space permits. |
 | `ui.set_canvas(node, canvas, stretch = false)` | Rebinds a CanvasView. Pass nil to clear the source. A canvas uses its own filter setting. |
 
+To save a styled Label in a blueprint, set its `text_runs` property to
+an array of strings and `{text, color}` records. The saved runs use the
+same shaping and color rules as `ui.label`. A later call to `ui.set_text`
+replaces the caption and its runs. Collection row caption bindings also
+replace the label's contents when assigning the item's text.
+
 The rectangles from `ui.layout_info` use root coordinates. The
 `visible_bounds` field accounts for clipping and hidden branches.
 `alignment` gives the fractional placement point on each axis.

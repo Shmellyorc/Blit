@@ -22,6 +22,11 @@ ninepatch `value`. Font and theme properties use asset paths. Logical items
 use `id`, `text` and optional `disabled`, `expanded` and `parent` fields.
 Identify a tree item's parent by ID. A parent can appear anywhere in the list.
 
+A Label may use `text_runs` in place of `text`. Each run is a string or a
+record with string `text` and a native `color`. Plain strings and omitted
+or nil colors inherit the current text color. The limit is 4,096 runs
+and 65,536 UTF-8 bytes in their concatenated text.
+
 The `theme` property names a binary `.uitheme` asset. The prepared blueprint
 retains the loaded theme and its media. Set `variation` on a node to use its
 named theme rules. Publishing includes theme assets and their referenced
@@ -45,6 +50,11 @@ The body contains these tables in order.
 Counts, string lengths, IDs and indices use unsigned LEB128 unless a fixed width is listed. The optional parent field stores zero for no parent and the parent index plus one otherwise. Relationship codes are child 0, tooltip 1 and collection item template 2. Reference names are unique Blit identifiers of up to 128 bytes within their scope. A reference targets a node within its scope and within the same item-template instance.
 
 Each node property stores its registry ID followed by the value in the registry's type. Strings, resources and ninepatches use indices into their tables. Booleans occupy one byte, integers and RGBA colors use four bytes, and enums use their unsigned ordinal. Vectors and rectangles contain two and four binary64 components. Choice lists contain a count followed by string indices. An item list contains a count followed by nonnegative signed 64-bit IDs, caption indices, encoded parent indices and a state byte whose low bits hold disabled and expanded. Captions are limited to 4,096 bytes. Version 1 TreeView items require parents to appear first. Version 2 allows forward parent indices and rejects cycles.
+
+The version 2 Label text run property stores a count followed by a string
+index and color flag for each run. Flag zero inherits the current text
+color. Flag one is followed by the four-byte color. The runtime joins
+the text and calculates its color transitions during preparation.
 
 The codec checks the file length, checksum, supported version, decoded storage, value types, property ranges, child policies and table references. It enforces the runtime tree depth limit, a 65,536-node limit and a 32 MiB file limit. Asset paths use forward slashes and project-relative components.
 

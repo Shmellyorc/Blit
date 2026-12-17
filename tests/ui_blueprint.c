@@ -220,6 +220,55 @@ static void test_round_trip(void)
     check_error(ui_blueprint_encode(&definition, &file), "UI blueprint item hierarchy contains a parent cycle");
 }
 
+static void test_text_runs(void)
+{
+    Text strings[] = {{"B", 1}, {"É", 2}};
+    UiBlueprintTextRun runs[] = {{1, UINT32_C(0xff8811ff), true}, {0, 0, false}};
+    UiBlueprintProperty properties[] = {
+        {.id = UI_PROP_TEXT, .as.index = 0},
+        {.id = UI_PROP_TEXT_RUNS, .as.list = {.count = 2, .runs = runs}},
+    };
+    UiBlueprintNode label = {.kind = UI_LABEL, .parent = UI_BLUEPRINT_NONE, .property_count = 1};
+    UiBlueprint definition = {
+        .strings = strings, .string_count = 2, .nodes = &label, .node_count = 1,
+        .properties = properties + 1, .property_count = 1,
+    };
+    FileBytes file;
+    CHECK(!ui_blueprint_encode(&definition, &file));
+    const uint8_t payload[] = {UI_PROP_TEXT_RUNS, 2, 1, 1, 0xff, 0x11, 0x88, 0xff, 0, 0, 0, 0};
+    size_t offset = file.count - sizeof payload;
+    CHECK(memcmp(file.data + offset, payload, sizeof payload) == 0);
+    test_mutations(&file);
+    UiBlueprint loaded;
+    file.data[offset + 3] = 2;
+    seal(&file);
+    check_error(ui_blueprint_decode(&file, &loaded), "invalid UI blueprint text run color flag");
+    file.data[offset + 3] = 1;
+    seal(&file);
+    CHECK(!ui_blueprint_decode(&file, &loaded));
+    CHECK(loaded.properties[0].as.list.runs[0].color == UINT32_C(0xff8811ff));
+    CHECK(!loaded.properties[0].as.list.runs[1].colored);
+    ui_blueprint_destroy(&loaded);
+    file.data[8] = 1;
+    check_error(ui_blueprint_decode(&file, &loaded), "unsupported UI blueprint list property");
+    free(file.data);
+
+    label.property_count = 2;
+    definition.properties = properties;
+    definition.property_count = 2;
+    check_error(ui_blueprint_encode(&definition, &file), "UI blueprint labels accept either text or text_runs");
+    label.property_count = 1;
+    definition.properties = properties + 1;
+    definition.property_count = 1;
+    char *long_caption = malloc(32769);
+    CHECK(long_caption);
+    memset(long_caption, 'B', 32769);
+    strings[0] = (Text){long_caption, 32769};
+    runs[0].text = 0;
+    check_error(ui_blueprint_encode(&definition, &file), "UI blueprint label text exceeds 65536 bytes");
+    free(long_caption);
+}
+
 static void write_fixture(const UiBlueprint *definition, const char *path)
 {
     FileBytes file;
@@ -332,5 +381,6 @@ int main(int argc, char **argv)
     test_corruption();
     test_legacy_scope();
     test_round_trip();
+    test_text_runs();
     return 0;
 }

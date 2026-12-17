@@ -57,7 +57,7 @@ fn select_property(name : string) -> int
                 return id
             end
         catch problem
-            break
+            throw "Missing property {name}: {problem}"
         end
     end
     throw "Missing property {name}"
@@ -76,6 +76,39 @@ fn verify_document(root : string)
     tree := named("hierarchy")
     ui.select_item(tree, 1)
     assert(text.starts_with(ui.text(named("node_title")), "title"))
+
+    select_property("text_runs")
+    assert(ui.text(named("text_run_caption")) == "Orbital station")
+    ui.set_text(named("text_run_caption"), "Crew ")
+    ui.set_value(named("text_run_inherit"), false)
+    ui.set_value(named("text_run_color"), #ffc742)
+    ui.activate(named("text_run_add"))
+    ui.set_text(named("text_run_caption"), "ready")
+    ui.activate(named("text_run_up"))
+    assert(ui.text(named("text_run_caption")) == "ready")
+    ui.activate(named("text_run_down"))
+    ui.activate(named("text_run_add"))
+    ui.set_text(named("text_run_caption"), "Discard this run")
+    ui.activate(named("text_run_remove"))
+    ui.set_text(named("text_run_caption"), text.repeat("x", 65536))
+    ui.activate(named("apply_value"))
+    assert(text.replace(ui.text(named("status")), "text exceeds 65536 bytes", "") != ui.text(named("status")))
+    ui.set_text(named("text_run_caption"), "ready")
+    ui.activate(named("apply_value"))
+    status := ui.text(named("status"))
+    assert(text.ends_with(status, "Unsaved changes"), status)
+    ui.activate(named("save_button"))
+    colored := ui.read_blueprint("hangar.ui", root = root)
+    assert(colored.children[0].properties.text == nil)
+    rich := colored.children[0].properties.text_runs
+    assert(rich[0].text == "Crew " and rich[0].color == #ffc742 and rich[1] == "ready")
+    free(colored)
+    verify_pixels(root)
+    select_property("text_runs")
+    assert(ui.value(named("text_run_color")) == #ffc742)
+    ui.select_item(named("text_run_list"), 1)
+    assert(ui.text(named("text_run_caption")) == "ready" and ui.value(named("text_run_inherit")))
+
     rename_caption("Crew arrival")
     assert(text.ends_with(ui.text(named("status")), "Unsaved changes"))
     command("edit_menu", "undo")

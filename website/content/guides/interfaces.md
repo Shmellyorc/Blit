@@ -782,6 +782,28 @@ sets its row template. A Tooltip blueprint dropped on a control becomes
 its hover content. The designer reports the dependency chain if the
 link would create a cycle.
 
+### Color parts of a Label
+
+Use **text_runs** in the designer's property inspector. Add a run for each
+part of the caption. Clear **Theme color** on a run to choose its color
+with the swatch. Choose **Apply** to update the preview. Use **text** to
+replace the whole caption with plain text.
+
+Blit authoring code passes a native color in each colored run. The saved
+Label uses the same layout and paint as a Label created in code.
+
+```blit
+import ui
+
+draft := {control := ui.control.LABEL, properties := {
+    text_runs := ["Battery ", {text := "12%", color := #ffb34c}]
+}}
+preview := ui.preview_blueprint("status.ui", draft)
+assert(ui.text(preview) == "Battery 12%")
+free(preview)
+free(draft)
+```
+
 ### Recover a draft after closing the designer
 
 The designer checkpoints applied blueprint and theme edits while you work.

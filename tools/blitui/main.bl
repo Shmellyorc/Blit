@@ -14,6 +14,7 @@ import "./documents" as docs
 import "./properties" as props
 import "./recovery" as recovery
 import "./scrollbars" as scrollbars
+import "./text_runs" as text_runs
 import "./themes" as themes
 import "./viewport" as viewport
 
@@ -190,6 +191,7 @@ pan_origin := vec2(0, 0)
 pan_button := "middle"
 camera_controls := false
 current_editor : any
+run_editor : any
 active := -1
 selected := -1
 selected_field := -1
@@ -283,6 +285,10 @@ fn select_field(id : int)
         free(ui.detach(edit_place, current_editor))
         current_editor = nil
     end
+    if run_editor != nil then
+        free(run_editor)
+        run_editor = nil
+    end
     selected_field = -1
     ui.style(region_value, visible = false)
     if id < 0 or id >= count(property_rows) or selected < 0 then
@@ -300,7 +306,15 @@ fn select_field(id : int)
     else
         ui.set_text(value_label, field.name)
     end
-    widget := props.editor(field, value)
+    widget : any = nil
+    if field.name == "text_runs" then
+        initial : any = value
+        if initial == nil and node.properties != nil then initial = node.properties.text end
+        run_editor = text_runs.open(initial, convert(field.maximum, "int"))
+        widget = remove(run_editor, "widget")
+    else
+        widget = props.editor(field, value)
+    end
     wide(widget)
     if field.name == "text" then ui.style(widget, size = vec2(-1, 62)) end
     ui.add(edit_place, widget)
@@ -962,11 +976,17 @@ fn apply_property(value : any, reset : bool)
     if node.properties == nil then node.properties = {} end
     if reset then
         removed := remove(node.properties, field)
-        if txt.starts_with(type(removed), "array") or props.descriptor(removed) then free(removed) end
-    else if props.descriptor(value) then
-        node.properties[field] = copy(value, deep = true)
+        if props.managed(removed) then free(removed) end
     else
-        node.properties[field] = value
+        replacement : any = value
+        if props.managed(value) then replacement = copy(value, deep = true) end
+        if field == "text_runs" then
+            previous := remove(node.properties, "text")
+        else if field == "text" and node.control == ui.control.LABEL then
+            removed := remove(node.properties, "text_runs")
+            if removed != nil then free(removed) end
+        end
+        node.properties[field] = replacement
     end
     apply_draft(candidate, selected)
 end
@@ -978,8 +998,13 @@ fn apply_field()
         node := docs.tree_node(projection[selected])
         old : any = nil
         if node.properties != nil then old = get(node.properties, property.name) end
-        value := props.read(property, current_editor, old)
-        if props.descriptor(value) then
+        value : any
+        if run_editor != nil then
+            value = text_runs.read(run_editor)
+        else
+            value = props.read(property, current_editor, old)
+        end
+        if props.managed(value) then
             defer free(value)
             apply_property(value, false)
         else
@@ -1971,6 +1996,7 @@ export fn exit()
     end
     if preview != nil then free(preview) end
     free(desktop)
+    if run_editor != nil then free(run_editor) end
     free(editor_theme)
     themes.exit()
     atlas.exit()

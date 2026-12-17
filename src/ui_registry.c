@@ -346,6 +346,7 @@ const UiPropertySpec ui_property_specs[UI_PROPERTY_COUNT] = {
     PROPERTY(MULTIPLE, "multiple", BOOL, COLLECTIONS, BEHAVIOR),
     PROPERTY(TOOLTIP_DELAY, "tooltip_delay", FLOAT, ALL_NODES & ~K(TOOLTIP), BEHAVIOR),
     PROPERTY(SCROLLBAR_ARROWS, "arrows", BOOL, SCROLLBARS, STYLE),
+    BOUNDS(TEXT_RUNS, "text_runs", ARRAY, K(LABEL), CONTENT, COUNT, 0, UI_TEXT_RUN_LIMIT, 0),
 };
 
 _Static_assert(UI_CONTROL_COUNT <= 64, "UI controls need to fit in the property bitset");

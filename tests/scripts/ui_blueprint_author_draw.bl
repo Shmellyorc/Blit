@@ -1,5 +1,6 @@
 import canvas
 import draw
+import font
 import fs
 import image
 import ui
@@ -35,6 +36,62 @@ free(a)
 free(b)
 free(preview)
 free(game)
+
+// Split CRLF across differently painted runs and include a multibyte glyph
+// before a paint change. The prepared definition must survive the file.
+runs : array[any] = [{text := "ÉW\r", color := #ff0000}, {text := "\n", color := #0033ff},
+    {text := "", color := #0000ff}, "WW", {text := "W", color := #0033ff}]
+palette := {rules := [{control := ui.control.LABEL, colors := {text := #00ff00}}]}
+ui.save_theme("assets/rich.uitheme", palette)
+free(palette)
+label_tree := {control := ui.control.LABEL, properties := {text_runs := copy(runs, deep = true),
+    font_size := 17, theme := "assets/rich.uitheme", text_align := font.align.CENTER}}
+rich_path := "assets/rich.ui"
+rich_preview := ui.preview_blueprint(rich_path, label_tree)
+ui.save_blueprint(rich_path, label_tree)
+free(label_tree)
+rich_def := ui.blueprint(rich_path)
+fs.remove(rich_path)
+rich_first := ui.instantiate(rich_def)
+rich_second := ui.instantiate(rich_def)
+free(rich_def)
+assert(ui.text(rich_second) == "ÉW\r\nWWW")
+free(rich_first)
+program := ui.label(runs)
+free(runs)
+ui.style(program, font_size = 17)
+ui.theme(program, text = #00ff00)
+ui.typography(program, align = font.align.CENTER)
+draw.clear(#071625)
+ui.draw(program, size = vec2(96, 64))
+styled := canvas.to_image(target)
+red := false
+green := false
+blue := false
+labels := []
+add(labels, rich_preview, adopt = false)
+add(labels, rich_second, adopt = false)
+for label in labels then
+    draw.clear(#071625)
+    ui.draw(label, size = vec2(96, 64))
+    current := canvas.to_image(target)
+    for y in 64 then
+        for x in 96 then
+            pixel := image.get_pixel(current, x, y)
+            assert(pixel == image.get_pixel(styled, x, y))
+            if pixel == #ff0000 then red = true end
+            if pixel == #00ff00 then green = true end
+            if pixel == #0033ff then blue = true end
+        end
+    end
+    free(current)
+end
+free(labels)
+assert(red and green and blue)
+free(styled)
+free(rich_preview)
+free(rich_second)
+free(program)
 
 drag_tree := {control := ui.control.PANEL, properties := {size := vec2(24, 16), background := #31ad77}}
 ui.save_blueprint("assets/drag.ui", drag_tree)

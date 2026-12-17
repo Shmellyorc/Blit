@@ -29,6 +29,8 @@ Open `tidelight.uiproject` in `blitui`. The two quest slots in
 shared component and save it to rebuild the HUD. Each instance owns its
 own caption and progress. The game instantiates `item.ui` for each
 pickup and removes it when the notification expires.
+The field kit's title uses the Label's `text_runs` property to set an
+accent color while inheriting the theme color for the rest of the line.
 
 Open `assets/ui/inventory.ui` to edit the supply dialog. The depot GridView
 and the pack ListView share `assets/ui/components/cargo.ui` as their row

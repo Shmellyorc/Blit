@@ -16,7 +16,9 @@ fn card(text : string) -> dict
                 patch := {image := {path := "assets/atlas.bmp", region := rect(1, 1, 6, 6)},
                           value := ninepatch(rect(0, 0, 6, 6), rect(2, 2, 2, 2), center = patch.fill.TILE)}
             }},
-            {control := ui.control.LABEL, refs := ["caption"], properties := {font := "assets/face.ttf", text := text}}
+            {control := ui.control.LABEL, refs := ["caption"], properties := {
+                font := "assets/face.ttf", text_runs := [{text := text, color := #dca050}]
+            }}
         ]
     }
 end
@@ -24,6 +26,10 @@ end
 initial := card("Quest")
 ui.save_blueprint(card_path, initial, root = project)
 free(initial)
+card_doc := ui.read_blueprint(card_path, root = project)
+caption_runs := card_doc.children[1].properties.text_runs
+assert(count(caption_runs) == 1 and caption_runs[0].text == "Quest" and caption_runs[0].color == #dca050)
+free(card_doc)
 draft := {
     control := ui.control.VBOX,
     properties := {padding := vec2(2, 3), spacing := 2},

@@ -16,7 +16,7 @@ static const uint8_t blueprint_magic[] = {'B', 'L', 'I', 'T', 'U', 'I', 0, 0};
 typedef struct {
     const uint8_t *input;
     uint32_t version;
-    size_t position, end, allocated;
+    size_t position, end, allocated, prepared_text_bytes;
     FileBytes output;
     UiBlueprint definition;
     const char *error;
@@ -327,6 +327,38 @@ static bool codec_choices(BlueprintCodec *codec, UiBlueprintProperty *property)
     return true;
 }
 
+static bool codec_text_runs(BlueprintCodec *codec, UiBlueprintProperty *property)
+{
+    uint32_t count = property->as.list.count;
+    UiBlueprintTextRun *runs = codec_table(codec, codec->input ? NULL : property->as.list.runs, &count,
+                                          UI_TEXT_RUN_LIMIT, sizeof *runs, 2);
+    if (codec->error) return false;
+    size_t bytes = 0;
+    size_t limit = (size_t)ui_property_specs[UI_PROP_TEXT].maximum;
+    for (uint32_t i = 0; i < count; ++i) {
+        UiBlueprintTextRun run = runs[i];
+        uint8_t colored = run.colored;
+        uint64_t color = run.color;
+        if (!text_index(codec, &run.text) || !byte_word(codec, &colored)) return false;
+        if (colored > 1) return invalid(codec, "invalid UI blueprint text run color flag");
+        if (colored && !fixed_word(codec, 4, &color)) return false;
+        size_t length = codec->definition.strings[run.text].length;
+        if (length > limit - bytes) return invalid(codec, "UI blueprint label text exceeds 65536 bytes");
+        bytes += length;
+        if (codec->input) runs[i] = (UiBlueprintTextRun){run.text, (uint32_t)color, colored != 0};
+    }
+    // A small file can refer to the same long string many times.
+    size_t expanded = bytes + (size_t)count * sizeof(TextColorRun);
+    if (expanded > UI_BLUEPRINT_STORAGE_LIMIT - codec->prepared_text_bytes)
+        return invalid(codec, "UI blueprint exceeds its prepared text storage limit");
+    codec->prepared_text_bytes += expanded;
+    if (codec->input) {
+        property->as.list.count = count;
+        property->as.list.runs = runs;
+    }
+    return true;
+}
+
 static bool scalar_bounds(BlueprintCodec *codec, UiPropertyId id, double value)
 {
     const UiPropertySpec *spec = &ui_property_specs[id];
@@ -420,7 +452,10 @@ static bool codec_property(BlueprintCodec *codec, UiKind kind, UiBlueprintProper
         return index_word(codec, &property->as.index) &&
                (property->as.index < codec->definition.patch_count || invalid(codec, "UI blueprint patch index is out of bounds"));
     case TYPE_ARRAY:
-        return id == UI_PROP_ITEMS ? codec_items(codec, kind, property) : codec_choices(codec, property);
+        if (id == UI_PROP_ITEMS) return codec_items(codec, kind, property);
+        if (id == UI_PROP_TEXT_RUNS && codec->version >= 2) return codec_text_runs(codec, property);
+        if (id == UI_PROP_CHOICES) return codec_choices(codec, property);
+        return invalid(codec, "unsupported UI blueprint list property");
     default: return codec_scalar(codec, kind, property);
     }
 }
@@ -506,10 +541,14 @@ static bool codec_nodes(BlueprintCodec *codec, BlueprintChildren *counts)
             return invalid(codec, "UI blueprint node has an invalid property span");
         UiPropertyId previous = UI_PROPERTY_COUNT;
         BlueprintChildren details = {0};
+        bool plain_text = false;
         for (uint32_t j = 0; j < node.property_count; ++j, ++next_property) {
             UiBlueprintProperty property = def->properties[next_property];
             if (!codec_property(codec, node.kind, &property)) return false;
             if (j && previous >= property.id) return invalid(codec, "UI blueprint node properties must be unique and sorted");
+            if (property.id == UI_PROP_TEXT_RUNS && plain_text)
+                return invalid(codec, "UI blueprint labels accept either text or text_runs");
+            plain_text |= property.id == UI_PROP_TEXT;
             previous = property.id;
             details.virtual_items |= property.id == UI_PROP_ITEMS;
             if (codec->input) def->properties[next_property] = property;

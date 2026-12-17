@@ -286,6 +286,54 @@ static bool read_choices(BlueprintAuthor *author, Value list, UiBlueprintPropert
     return true;
 }
 
+static bool read_text_run(BlueprintAuthor *author, Value value, UiBlueprintTextRun *run, size_t *bytes)
+{
+    Value chunk = value;
+    if (value.kind == VALUE_DICT) {
+        size_t fields;
+        if (!checked_heap(author, heap_count(author->heap, value, &fields))) return false;
+        chunk.kind = VALUE_NIL;
+        for (size_t i = 0; i < fields; ++i) {
+            HeapEntry entry;
+            if (!each_field(author, value, &entry, i)) return false;
+            Text name = value_string_text(entry.key);
+            if (same_key(name, "text")) chunk = entry.value;
+            else if (same_key(name, "color") && entry.value.kind == VALUE_COLOR) {
+                run->colored = true;
+                run->color = entry.value.as.color;
+            } else if (!same_key(name, "color") || entry.value.kind != VALUE_NIL) {
+                return author_error(author, "invalid blueprint text run field");
+            }
+        }
+    }
+    Text text;
+    if (!string_field(author, chunk, &text, "blueprint text runs require strings or dictionaries with text"))
+        return false;
+    if (text.length > (size_t)ui_property_specs[UI_PROP_TEXT].maximum - *bytes)
+        return author_error(author, "UI blueprint label text exceeds 65536 bytes");
+    *bytes += text.length;
+    return intern_string(author, text, &run->text);
+}
+
+static bool read_text_runs(BlueprintAuthor *author, Value list, UiBlueprintProperty *property)
+{
+    size_t count;
+    if (!array_count(author, list, UI_TEXT_RUN_LIMIT, &count)) return false;
+    property->as.list.count = (uint32_t)count;
+    if (!count) return true;
+    UiBlueprintTextRun *runs = author_storage(author, count * sizeof *runs);
+    if (!runs) return author_error(author, "out of memory storing blueprint text runs");
+    property->as.list.runs = runs;
+    size_t bytes = 0;
+    for (size_t i = 0; i < count; ++i) {
+        Value value;
+        runs[i] = (UiBlueprintTextRun){0};
+        if (!checked_heap(author, heap_array_get(author->heap, list, i, &value)) ||
+            !read_text_run(author, value, &runs[i], &bytes)) return false;
+    }
+    return true;
+}
+
 static bool authored_property(BlueprintAuthor *author, Value value, UiBlueprintProperty *property)
 {
     switch (ui_property_specs[property->id].type) {
@@ -299,7 +347,9 @@ static bool authored_property(BlueprintAuthor *author, Value value, UiBlueprintP
     case TYPE_UI_THEME: return read_resource(author, value, UI_BLUEPRINT_THEME, &property->as.index);
     case TYPE_NINEPATCH: return read_patch(author, value, &property->as.index);
     case TYPE_ARRAY:
-        return property->id == UI_PROP_ITEMS ? read_items(author, value, property) : read_choices(author, value, property);
+        if (property->id == UI_PROP_ITEMS) return read_items(author, value, property);
+        if (property->id == UI_PROP_TEXT_RUNS) return read_text_runs(author, value, property);
+        return read_choices(author, value, property);
     case TYPE_RECT: {
         UiInsets insets;
         if (!ui_read_insets(value, &insets)) return author_error(author, "blueprint insets require a number, vec2 or rect");
@@ -467,6 +517,9 @@ static void remap_property_strings(UiBlueprintProperty *property, const uint32_t
     } else if (type == TYPE_ARRAY && property->id == UI_PROP_ITEMS) {
         for (uint32_t i = 0; i < property->as.list.count; ++i)
             property->as.list.items[i].text = mapping[property->as.list.items[i].text];
+    } else if (type == TYPE_ARRAY && property->id == UI_PROP_TEXT_RUNS) {
+        for (uint32_t i = 0; i < property->as.list.count; ++i)
+            property->as.list.runs[i].text = mapping[property->as.list.runs[i].text];
     }
 }
 
@@ -482,11 +535,16 @@ static bool copy_linked_property(BlueprintAuthor *author, const LinkedBlueprint 
             if (!choices) return author_error(author, "out of memory copying linked blueprint choices");
             memcpy(choices, property.as.list.choices, count * sizeof *choices);
             property.as.list.choices = choices;
-        } else {
+        } else if (property.id == UI_PROP_ITEMS) {
             UiBlueprintItem *items = author_storage(author, count * sizeof *items);
             if (!items) return author_error(author, "out of memory copying linked blueprint items");
             memcpy(items, property.as.list.items, count * sizeof *items);
             property.as.list.items = items;
+        } else {
+            UiBlueprintTextRun *runs = author_storage(author, count * sizeof *runs);
+            if (!runs) return author_error(author, "out of memory copying linked blueprint text runs");
+            memcpy(runs, property.as.list.runs, count * sizeof *runs);
+            property.as.list.runs = runs;
         }
     }
     remap_property_strings(&property, link->strings);
@@ -783,13 +841,28 @@ static bool document_item(BlueprintReader *reader, Value array, const UiBlueprin
     return put_field(reader, array, NULL, value);
 }
 
+static bool document_text_run(BlueprintReader *reader, Value array, UiBlueprintTextRun run)
+{
+    if (!run.colored) return put_text(reader, array, NULL, run.text);
+    Value record;
+    if (!make_document_dict(reader, &record)) return false;
+    Value color = {.kind = VALUE_COLOR, .as.color = run.color};
+    if (!put_text(reader, record, "text", run.text) || !put_field(reader, record, "color", color)) {
+        heap_free(reader->heap, record);
+        return false;
+    }
+    return put_field(reader, array, NULL, record);
+}
+
 static bool document_property_list(BlueprintReader *reader, Value properties, const UiBlueprintProperty *property, const char *name)
 {
     Value array;
     if (!make_document_array(reader, &array)) return false;
     for (uint32_t i = 0; i < property->as.list.count; ++i) {
-        bool ok = property->id == UI_PROP_ITEMS ? document_item(reader, array, property->as.list.items, i) :
-                                                put_text(reader, array, NULL, property->as.list.choices[i]);
+        bool ok;
+        if (property->id == UI_PROP_ITEMS) ok = document_item(reader, array, property->as.list.items, i);
+        else if (property->id == UI_PROP_TEXT_RUNS) ok = document_text_run(reader, array, property->as.list.runs[i]);
+        else ok = put_text(reader, array, NULL, property->as.list.choices[i]);
         if (!ok) {
             heap_free(reader->heap, array);
             return false;

@@ -47,7 +47,7 @@ UiRange ui_default_range(UiKind kind, double minimum, double maximum);
 const char *ui_validate_range(UiRange range);
 Text ui_default_title(UiKind kind, Text name, bool directories);
 
-enum { UI_CHOICE_LIMIT = 256, UI_CHOICE_CAPTION_BYTES = 4096 };
+enum { UI_CHOICE_LIMIT = 256, UI_CHOICE_CAPTION_BYTES = 4096, UI_TEXT_RUN_LIMIT = 4096 };
 const char *ui_validate_choices(UiKind kind, size_t count, int64_t selected);
 
 /* Property IDs are persisted by blueprint assets. Add new entries at the end. */
@@ -64,7 +64,8 @@ typedef enum {
     UI_PROP_RANGE_REVERSED, UI_PROP_PAGE_SIZE, UI_PROP_CHECKED, UI_PROP_TOGGLE, UI_PROP_TOGGLE_GROUP, UI_PROP_CHOICES,
     UI_PROP_SELECTED, UI_PROP_DROPDOWN, UI_PROP_COLOR, UI_PROP_EXPANDED, UI_PROP_ACTIVE_TAB, UI_PROP_MODAL,
     UI_PROP_DISMISS_OUTSIDE, UI_PROP_RESIZABLE, UI_PROP_LOCATION, UI_PROP_DIRECTORIES, UI_PROP_EXTENSION,
-    UI_PROP_ITEMS, UI_PROP_ITEM_SIZE, UI_PROP_MULTIPLE, UI_PROP_TOOLTIP_DELAY, UI_PROP_SCROLLBAR_ARROWS, UI_PROPERTY_COUNT,
+    UI_PROP_ITEMS, UI_PROP_ITEM_SIZE, UI_PROP_MULTIPLE, UI_PROP_TOOLTIP_DELAY, UI_PROP_SCROLLBAR_ARROWS,
+    UI_PROP_TEXT_RUNS, UI_PROPERTY_COUNT,
 } UiPropertyId;
 
 typedef enum { UI_GROUP_LAYOUT, UI_GROUP_CONTENT, UI_GROUP_STYLE, UI_GROUP_VALUE, UI_GROUP_BEHAVIOR } UiPropertyGroup;

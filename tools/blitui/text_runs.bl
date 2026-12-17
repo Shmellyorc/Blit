@@ -1,0 +1,136 @@
+import math
+import text
+import ui
+
+fn summary(caption : string) -> string
+    excerpt := text.substring(caption, 0, math.min(40, count(caption)))
+    if excerpt == "" then return "(empty run)" end
+    return text.replace(text.replace(excerpt, "\r", " "), "\n", " ")
+end
+
+export fn open(authored : any, limit : int) -> dict
+    runs := []
+    if type(authored) == "string" then
+        add(runs, {text := authored, inherited := true, color := #ffffffff})
+    else if authored != nil then
+        for part in authored then
+            if type(part) == "string" then
+                add(runs, {text := part, inherited := true, color := #ffffffff})
+            else
+                add(runs, {text := part.text, inherited := false, color := part.color})
+            end
+        end
+    end
+    list := ui.listview(name = "text_run_list")
+    caption := ui.textarea("", name = "text_run_caption")
+    inherit := ui.checkbox("Theme color", name = "text_run_inherit")
+    paint := ui.colorpickerbutton(value = #ffffffff, name = "text_run_color")
+    append := ui.button("Add", name = "text_run_add")
+    discard := ui.button("Remove", name = "text_run_remove")
+    earlier := ui.button("Up", name = "text_run_up")
+    later := ui.button("Down", name = "text_run_down")
+    ui.style(list, size = vec2(-1, 72), horizontal = ui.align.STRETCH)
+    ui.style(caption, size = vec2(-1, 60), horizontal = ui.align.STRETCH)
+    panel := ui.vbox([list, ui.hbox([append, discard, earlier, later], spacing = 3), caption,
+        ui.hbox([inherit, paint], spacing = 5)], spacing = 4)
+    selected := -1
+    refreshing := false
+
+    commit := fn()
+        if selected >= 0 then
+            body := ui.text(caption)
+            run := runs[selected]
+            if body != run.text then
+                run.text = body
+                ui.set_item(list, selected, text = summary(body))
+            end
+            run.inherited = ui.value(inherit)
+            run.color = ui.value(paint)
+        end
+    end
+
+    choose := fn(index : int)
+        selected = index
+        present := index >= 0
+        color_value := #ffffffff
+        inherited := true
+        body := ""
+        if present then
+            color_value = runs[index].color
+            inherited = runs[index].inherited
+            body = runs[index].text
+        end
+        ui.set_text(caption, body)
+        ui.set_value(inherit, inherited)
+        ui.set_value(paint, color_value)
+        ui.style(paint, enabled = present and not inherited)
+        ui.style(caption, enabled = present)
+        ui.style(inherit, enabled = present)
+        ui.style(discard, enabled = present)
+        ui.style(earlier, enabled = index > 0)
+        ui.style(later, enabled = present and index + 1 < count(runs))
+        ui.style(append, enabled = count(runs) < limit)
+    end
+
+    rebuild := fn(index : int)
+        refreshing = true
+        defer then refreshing = false end
+        rows := []
+        defer free(rows)
+        for i in count(runs) then add(rows, {id := i, text := summary(runs[i].text)}) end
+        ui.set_items(list, rows, item_size = vec2(120, 22))
+        if index >= 0 then ui.select_item(list, index) end
+        choose(index)
+    end
+
+    move := fn(delta : int)
+        target := selected + delta
+        if selected < 0 or target < 0 or target >= count(runs) then return end
+        commit()
+        run := remove(runs, selected)
+        add(runs, run, index = target)
+        rebuild(target)
+    end
+
+    first := -1
+    if count(runs) > 0 then first = 0 end
+    rebuild(first)
+    list.changed.connect(fn(index : int)
+        if not refreshing and index != selected then
+            commit()
+            choose(index)
+        end
+    end)
+    inherit.changed.connect(fn(checked : bool) ui.style(paint, enabled = not checked) end)
+    append.pressed.connect(fn()
+        if count(runs) >= limit then return end
+        commit()
+        add(runs, {text := "", inherited := true, color := #ffffffff})
+        rebuild(count(runs) - 1)
+    end)
+    discard.pressed.connect(fn()
+        if selected < 0 then return end
+        free(remove(runs, selected))
+        rebuild(math.min(selected, count(runs) - 1))
+    end)
+    earlier.pressed.connect(fn() move(-1) end)
+    later.pressed.connect(fn() move(1) end)
+    read := fn() -> array
+        commit()
+        result := []
+        for run in runs then
+            if run.inherited then
+                add(result, run.text)
+            else
+                add(result, {text := run.text, color := run.color})
+            end
+        end
+        return result
+    end
+    return {widget := panel, runs := runs, read := read}
+end
+
+export fn read(editor : dict) -> array
+    finish := editor.read
+    return finish()
+end

@@ -34,6 +34,23 @@ void text_layout_destroy(TextLayout *layout)
     *layout = (TextLayout){0};
 }
 
+bool text_color_run(TextColorCursor *cursor, Text chunk, TextColorRun *style, bool *changed)
+{
+    style->start = cursor->position;
+    for (size_t i = 0; i < chunk.length;) {
+        size_t width = utf8_width(chunk.data + i, chunk.length - i);
+        if (!width) return false;
+        // Keep the style offsets in the same cluster units as decode_text.
+        cursor->position += chunk.data[i] != '\n' || !cursor->previous_cr;
+        cursor->previous_cr = chunk.data[i] == '\r';
+        i += width;
+    }
+    *changed = cursor->position != style->start &&
+               (cursor->last.color != style->color || cursor->last.inherited != style->inherited);
+    if (*changed) cursor->last = *style;
+    return true;
+}
+
 static const char *decode_text(Text text, LayoutState *state)
 {
     if (text.length > TEXT_CODEPOINT_LIMIT * 4) {

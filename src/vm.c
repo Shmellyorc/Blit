@@ -4067,9 +4067,9 @@ static void destroy_styled_text(StyledText *styled)
 }
 
 static bool append_style(Vm *vm, const Frame *frame, StyledText *styled, StringBuilder *builder,
-                         Value part, uint32_t *characters, size_t *bytes, bool *previous_cr)
+                         Value part, TextColorCursor *cursor, size_t *bytes)
 {
-    TextColorRun run = {.start = *characters, .inherited = true};
+    TextColorRun run = {.inherited = true};
     Value text = part;
     Span span = active_span(frame);
     if (part.kind == VALUE_DICT) {
@@ -4095,22 +4095,12 @@ static bool append_style(Vm *vm, const Frame *frame, StyledText *styled, StringB
     if (chunk.length > 4 * 1024 * 1024 - *bytes) {
         return runtime_error(vm, frame, "text input exceeds the layout limit");
     }
-    for (size_t i = 0; i < chunk.length;) {
-        size_t width = utf8_width(chunk.data + i, chunk.length - i);
-        if (!width) {
-            return runtime_error(vm, frame, "text run contains invalid UTF-8");
-        }
-        if (chunk.data[i] != '\n' || !*previous_cr) {
-            ++*characters;
-        }
-        *previous_cr = chunk.data[i] == '\r';
-        i += width;
+    bool changed;
+    if (!text_color_run(cursor, chunk, &run, &changed)) {
+        return runtime_error(vm, frame, "text run contains invalid UTF-8");
     }
-    TextColorRun previous = styled->count ? styled->data[styled->count - 1] : (TextColorRun){.inherited = true};
-    if (*characters != run.start && (previous.color != run.color || previous.inherited != run.inherited)) {
-        if (!VECTOR_PUSH(styled, run)) {
-            return runtime_error(vm, frame, "out of memory storing text styles");
-        }
+    if (changed && !VECTOR_PUSH(styled, run)) {
+        return runtime_error(vm, frame, "out of memory storing text styles");
     }
     *bytes += chunk.length;
     return string_builder_append(builder, chunk) || runtime_error(vm, frame, "out of memory joining text runs");
@@ -4131,13 +4121,12 @@ static bool styled_text(Vm *vm, const Frame *frame, Value input, StyledText *res
         return false;
     }
     StringBuilder builder = {0};
-    uint32_t characters = 0;
+    TextColorCursor cursor = {.last.inherited = true};
     size_t bytes = 0;
-    bool previous_cr = false;
     for (size_t i = 0; i < count; ++i) {
         Value part;
         if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, input, i, &part)) ||
-            !append_style(vm, frame, result, &builder, part, &characters, &bytes, &previous_cr)) {
+            !append_style(vm, frame, result, &builder, part, &cursor, &bytes)) {
             string_builder_destroy(&builder);
             return false;
         }

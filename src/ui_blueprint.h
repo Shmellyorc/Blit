@@ -34,6 +34,11 @@ typedef struct {
 } UiBlueprintItem;
 
 typedef struct {
+    uint32_t text, color;
+    bool colored;
+} UiBlueprintTextRun;
+
+typedef struct {
     UiPropertyId id;
     union {
         Value value;
@@ -43,6 +48,7 @@ typedef struct {
             union {
                 uint32_t *choices;
                 UiBlueprintItem *items;
+                UiBlueprintTextRun *runs;
             };
         } list;
     } as;

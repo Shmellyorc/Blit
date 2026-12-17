@@ -137,7 +137,9 @@ free(inventory)
 fn status() -> dict
     return plate([
             { control := ui.control.VBOX, properties := { padding := 14, spacing := 6 }, children := [
-                    label("TIDELIGHT SURVEY", "eyebrow"),
+                    { control := ui.control.LABEL, properties := {
+                            variation := "eyebrow", text_runs := [{ text := "TIDELIGHT", color := #f6dfb4 }, " SURVEY"]
+                        } },
                     label("Field kit", "title"),
                     { control := ui.control.LABEL, refs := ["battery_text"],
                         properties := { text := "Battery  100%", variation := "detail" } },

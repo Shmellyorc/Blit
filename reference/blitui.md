@@ -31,6 +31,12 @@ theme property. You can also drag a resource onto a compatible property row
 in the inspector. Drop an image onto a ninepatch property to open the shared
 region and patch editor. Edit a linked component in its own tab.
 
+Use the Label's **text_runs** property to color individual runs of text.
+Select a run to edit its caption. Clear **Theme color** to choose a color
+with the swatch. Use **Add**, **Remove**, **Up**, and **Down** to edit run
+order, then choose **Apply** to update the preview. Applying **text_runs**
+replaces **text**. Apply **text** to enter a plain caption again.
+
 Use **Add** to insert a retained control or a linked component. Drag a child
 row above, below or inside another hierarchy row to reorder or reparent it.
 Drag a blueprint from the project browser into the hierarchy to link it.

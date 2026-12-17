@@ -6,9 +6,13 @@ export fn descriptor(value : any) -> bool
     return kind == "dict" or text.starts_with(kind, "dict[")
 end
 
+export fn managed(value : any) -> bool
+    return descriptor(value) or text.starts_with(type(value), "array")
+end
+
 export fn editable(property : dict) -> bool
     if property.runtime_only then return false end
-    if property.choices != nil then return true end
+    if property.choices != nil or property.name == "text_runs" then return true end
     kind := property.type
     return kind == "bool" or kind == "string" or kind == "float" or kind == "int" or
     kind == "vec2" or kind == "rect" or kind == "color" or

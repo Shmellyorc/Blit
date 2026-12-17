@@ -17,11 +17,20 @@ typedef union {
 } BlueprintResource;
 
 typedef struct {
+    Text text;
+    size_t count;
+    TextColorRun colors[];
+} PreparedText;
+
+typedef struct {
     uint32_t children, end, item_template;
     uint64_t tooltip_delay;
     UiItemSpec *items;
     size_t item_count;
-    const char *file_location;
+    union {
+        const char *file_location;
+        const PreparedText *styled_text;
+    };
 } PreparedNode;
 
 struct UiPreparedBlueprint {
@@ -102,6 +111,33 @@ static const char *prepare_resources(UiPreparedBlueprint *prepared, UiAssets ass
     return failure;
 }
 
+static const char *prepare_text(UiBlueprint *def, const UiBlueprintProperty *property, PreparedNode *plan)
+{
+    size_t count = property->as.list.count;
+    if (!count) return NULL;
+    const UiBlueprintTextRun *runs = property->as.list.runs;
+    size_t bytes = 0;
+    for (size_t i = 0; i < count; ++i) bytes += def->strings[runs[i].text].length;
+    size_t storage = sizeof(PreparedText) + count * sizeof(TextColorRun);
+    PreparedText *prepared = arena_alloc(&def->storage, storage + bytes);
+    if (!prepared) return "out of memory preparing UI blueprint text";
+    char *text = (char *)prepared + storage;
+    prepared->text = (Text){text, bytes};
+    prepared->count = 0;
+    TextColorCursor cursor = {.last.inherited = true};
+    for (size_t i = 0; i < count; ++i) {
+        Text chunk = def->strings[runs[i].text];
+        TextColorRun style = {.color = runs[i].color, .inherited = !runs[i].colored};
+        bool changed;
+        if (!text_color_run(&cursor, chunk, &style, &changed)) return "invalid UTF-8 preparing UI blueprint text";
+        if (changed) prepared->colors[prepared->count++] = style;
+        memcpy(text, chunk.data, chunk.length);
+        text += chunk.length;
+    }
+    plan->styled_text = prepared;
+    return NULL;
+}
+
 static const char *prepare_nodes(UiPreparedBlueprint *prepared, const char *project_root)
 {
     UiBlueprint *def = &prepared->definition;
@@ -119,6 +155,10 @@ static const char *prepare_nodes(UiPreparedBlueprint *prepared, const char *proj
             const UiBlueprintProperty *property = &def->properties[node->first_property + j];
             if (property->id == UI_PROP_TOOLTIP_DELAY) delay = property->as.value;
             if (property->id == UI_PROP_LOCATION) location = def->strings[property->as.index];
+            if (property->id == UI_PROP_TEXT_RUNS) {
+                const char *failure = prepare_text(def, property, plan);
+                if (failure) return failure;
+            }
             if (property->id == UI_PROP_ITEMS && property->as.list.count) {
                 plan->item_count = property->as.list.count;
                 plan->items = arena_alloc(&def->storage, plan->item_count * sizeof *plan->items);
@@ -450,6 +490,8 @@ static const char *make_node(const NodeProperties *properties, UiBlueprintInstan
     bool directories = property_value(properties, UI_PROP_DIRECTORIES).as.boolean;
     Text caption = property_text(properties, UI_PROP_TEXT, ui_default_title(kind, name, directories));
     caption = property_text(properties, UI_PROP_TITLE, caption);
+    const PreparedText *styled = kind == UI_LABEL ? properties->plan->styled_text : NULL;
+    if (styled) caption = styled->text;
     if (kind == UI_FILEDIALOG) {
         UiFileDialogOptions options = {
             .prepared_location = properties->plan->file_location,
@@ -463,8 +505,18 @@ static const char *make_node(const NodeProperties *properties, UiBlueprintInstan
     } else {
         failure = ui_create(kind, name, caption, style, fields, &node);
         if (failure) return failure;
-        if (properties->by_id[UI_PROP_MAXIMUM] || properties->by_id[UI_PROP_WEIGHT] ||
-            properties->by_id[UI_PROP_LAYOUT_AXIS] || properties->by_id[UI_PROP_RATIO] || properties->by_id[UI_PROP_SPLIT])
+        if (styled && styled->count) {
+            size_t size = styled->count * sizeof *styled->colors;
+            TextColorRun *colors = malloc(size);
+            if (!colors) failure = "out of memory instantiating UI blueprint text";
+            else {
+                memcpy(colors, styled->colors, size);
+                failure = ui_set_styled_text(node, ui_text(node), colors, styled->count);
+                if (failure) free(colors);
+            }
+        }
+        if (!failure && (properties->by_id[UI_PROP_MAXIMUM] || properties->by_id[UI_PROP_WEIGHT] ||
+            properties->by_id[UI_PROP_LAYOUT_AXIS] || properties->by_id[UI_PROP_RATIO] || properties->by_id[UI_PROP_SPLIT]))
             failure = ui_configure_layout(node, style, fields, layout);
     }
     if (!failure) failure = apply_appearance(properties, node);
