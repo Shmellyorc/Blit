@@ -120,6 +120,12 @@ char *path_real(const char *path, bool directory)
         errno = EINVAL;
         return NULL;
     }
+    // A mapped drive and its UNC spelling can resolve with different server casing.
+    if (wcsncmp(wide, L"\\\\?\\UNC\\", 8) == 0) {
+        for (wchar_t *server = wide + 8; *server && *server != L'\\'; ++server) {
+            if (*server >= L'A' && *server <= L'Z') *server += L'a' - L'A';
+        }
+    }
     if (used < MAX_PATH) {
         use_dos_path(wide);
     }
