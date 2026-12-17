@@ -138,6 +138,9 @@ def swatch_trace(project):
     press, release = bytes((3, 1)), bytes((4, 1))
     trace = project / "swatch.inp"
     frames = [(199, 179, b""), (10, 10, b""), (10, 10, press), (199, 179, release)]
+    # Each release supplies the final movement before any intervening update.
+    frames += [(102, 52, b""), (102, 52, press), (50, 98, release),
+               (108, 171, b""), (108, 171, press), (133, 171, release)]
     trace.write_bytes(b"BLITINPT\x01\0\0\0" + b"".join(
         struct.pack("<QHBBdddddd", 16666667, len(event) // 2, 1, 0, x, y, 0, 0, 0, 0) + event
         for x, y, event in frames

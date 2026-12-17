@@ -2105,11 +2105,13 @@ during pointer capture, hover while the pointer is inside, and focus while
 the opener has keyboard focus. The disabled opener has no popup surface.
 Retained windows, menus, and dialogs use their focused surface while a
 control in that overlay owns keyboard focus. Title bars can follow the same
-focus, while close and resize controls have their own pointer states. Menus
-and color editors use `ITEM` for rows. Each color channel resolves hover and
-pointer capture on its own row. Color editors use `TRACK`, `FILL` and
-`THUMB` for channel sliders. `SWATCH` paints beneath the chosen color in the
-button and editor, where it shows through according to alpha. Text entry uses
+focus, while close and resize controls have their own pointer states. On
+release after a window drag or resize, the hover paint uses the final
+position of the part. Menus and color editors use `ITEM` for rows. Each color
+channel resolves hover and pointer capture on its own row. Color editors use
+`TRACK`, `FILL` and `THUMB` for channel sliders. `SWATCH` paints beneath the
+chosen color in the button and editor, where it shows through according to
+alpha. Text entry uses
 `SELECTION`, `CARET`, and `COMPOSITION` for the selection, insertion caret,
 and composition underline respectively. An image or ninepatch supplies the
 caret's width or the underline's height from its source. Selection and

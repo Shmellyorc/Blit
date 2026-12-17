@@ -997,7 +997,7 @@ static void clear_tooltip(UiInteraction *interaction)
 
 static void reset_pointer_capture(UiInteraction *interaction)
 {
-    interaction->hovered = interaction->pressed = interaction->overlay_hover = (ObjectHandle){0};
+    interaction->hovered = interaction->pressed = interaction->overlay_pointer = (ObjectHandle){0};
     interaction->overlay_capture = (UiOverlayCapture){0};
     close_transient(interaction);
     clear_tooltip(interaction);
@@ -1050,7 +1050,7 @@ static const char *close_layers(UiInteraction *interaction, size_t cut, UiOverla
     } else {
         UiNode *capture = resolve(context, interaction->overlay_capture.node);
         if (!ui_overlay_visible(capture, root)) interaction->overlay_capture = (UiOverlayCapture){0};
-        if (!ui_overlay_visible(resolve(context, interaction->overlay_hover), root)) interaction->overlay_hover = (ObjectHandle){0};
+        if (!ui_overlay_visible(resolve(context, interaction->overlay_pointer), root)) interaction->overlay_pointer = (ObjectHandle){0};
         if (!ui_focusable(resolve(context, interaction->pressed))) interaction->pressed = (ObjectHandle){0};
         const UiOverlayEntry *transient = transient_overlay(interaction);
         if (transient && !ui_overlay_entry_visible(interaction, transient, resolve(context, transient->node),
@@ -1425,7 +1425,7 @@ const char *ui_trigger(UiInteraction *interaction, UiNode *node, UiResolve resol
     if (!reserve(&interaction->overlays, &interaction->overlay_capacity, interaction->overlay_count + 1,
                  sizeof *interaction->overlays)) return "out of memory opening UI overlay";
     interaction->overlays[interaction->overlay_count++] = (UiOverlayEntry){.node = node->handle, .transient = true};
-    interaction->hovered = interaction->pressed = (ObjectHandle){0};
+    interaction->hovered = interaction->pressed = interaction->overlay_pointer = (ObjectHandle){0};
     size_t active = node->kind == UI_OPTIONBUTTON ? (size_t)ui_selected(node) : 0;
     interaction->choices = (UiChoicePopup){.first = active, .active = active, .hovered = SIZE_MAX, .pressed = SIZE_MAX};
     return NULL;
@@ -1778,21 +1778,22 @@ static void raise_window(UiInteraction *interaction, size_t index, UiResolve res
     }
 }
 
-static UiPart overlay_part_at(const UiNode *node, const UiInputFrame *input)
+UiPart ui_overlay_chrome_part(const UiNode *node, Vec2 pointer)
 {
-    if (!node || !ui_titled_overlay(node->kind) || !pointer_in_bounds(input, input->viewport)) return UI_PART_COUNT;
-    if (ui_contains_point(ui_overlay_close(node), input->pointer)) return UI_PART_CLOSE;
-    if (ui_contains_point(ui_window_grip(node), input->pointer)) return UI_PART_RESIZE;
-    if (ui_contains_point(ui_overlay_title(node), input->pointer)) return UI_PART_TITLE_BAR;
+    if (!node || !ui_titled_overlay(node->kind)) return UI_PART_COUNT;
+    if (ui_contains_point(ui_overlay_close(node), pointer)) return UI_PART_CLOSE;
+    if (ui_contains_point(ui_window_grip(node), pointer)) return UI_PART_RESIZE;
+    if (ui_contains_point(ui_overlay_title(node), pointer)) return UI_PART_TITLE_BAR;
     return UI_PART_COUNT;
 }
 
 static const char *overlay_chrome_input(UiInteraction *interaction, UiNode *node, const UiInputFrame *input,
                                        UiResolve resolve, void *context, UiNotices *notices, bool *handled)
 {
-    UiPart part = overlay_part_at(node, input);
-    interaction->overlay_hover = part != UI_PART_COUNT ? node->handle : (ObjectHandle){0};
-    interaction->overlay_hover_part = part;
+    bool inside = pointer_in_bounds(input, input->viewport);
+    UiPart part = inside && (input->pointer_pressed || input->pointer_released) ?
+                  ui_overlay_chrome_part(node, input->pointer) : UI_PART_COUNT;
+    if (inside && node && !input->pointer_touch) interaction->overlay_pointer = node->handle;
     UiOverlayCapture *capture = &interaction->overlay_capture;
     if (input->pointer_pressed && part != UI_PART_COUNT && (part == UI_PART_CLOSE || node->kind == UI_WINDOW)) {
         *capture = (UiOverlayCapture){node->handle, part, input->pointer, node->bounds};
@@ -1890,7 +1891,8 @@ static const char *update_interaction(UiInteraction *interaction, UiNode *root, 
     interaction->pointer = input.pointer;
     interaction->pointer_present = input.pointer_present && !input.pointer_touch;
     interaction->pointer_outside = !inside;
-    if (!inside) interaction->hovered = interaction->overlay_hover = (ObjectHandle){0};
+    interaction->overlay_pointer = (ObjectHandle){0};
+    if (!inside) interaction->hovered = (ObjectHandle){0};
     bool acted = input.pointer_down || input.pointer_pressed || input.pointer_released || input.pointer_canceled ||
                  input.wheel.x != 0 || input.wheel.y != 0 || input.next || input.previous || input.left || input.right ||
                  input.up || input.down || input.activate || input.cancel || input.toggle_item || input.home || input.end;

@@ -388,7 +388,8 @@ free(root)
 
 Set a starting offset and resize limits with `ui.style`. Call `ui.update`
 and `ui.draw` on the root during the game's normal frame loop so the title
-bar, close control and resize handle receive pointer input.
+bar, close control and resize handle receive pointer input. The hover state
+follows the relocated chrome on the frame a move or resize ends.
 
 ```blit
 import ui
@@ -396,6 +397,7 @@ import ui
 tools := ui.window(ui.button("Refresh"), title = "Tools", size = vec2(160, 100))
 ui.style(tools, offset = vec2(20, 16), minimum = vec2(120, 80), maximum = vec2(260, 160))
 ui.skin_part(tools, ui.part.RESIZE, #5a86aa)
+ui.skin_part(tools, ui.part.RESIZE, #83b7d6, state = ui.state.HOVERED)
 desktop := ui.panel(tools)
 ui.open_popup(tools)
 ui.layout(desktop, size = vec2(400, 240))

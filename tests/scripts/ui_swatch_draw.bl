@@ -48,6 +48,15 @@ fn author()
             {part := ui.part.FOCUS, state := ui.state.FOCUSED, color := #eed88e,
              image := "assets/swatch.png", region := rect(4, 2, 5, 5),
              patch := ninepatch(rect(0, 0, 5, 5), rect(3, 0, 0, 0), center = patch.fill.NONE)}
+        ]},
+        {control := ui.control.UIWINDOW, variation := "gestures", parts := [
+            {part := ui.part.TITLE_BAR, state := ui.state.FOCUSED, color := #8e77c1},
+            {part := ui.part.TITLE_BAR, state := ui.state.HOVERED, color := #44a0ca},
+            {part := ui.part.TITLE_BAR, state := ui.state.PRESSED, color := #c99763,
+             image := "assets/swatch.png", region := rect(4, 2, 5, 5),
+             patch := ninepatch(rect(0, 0, 5, 5), rect(1, 1, 1, 1))},
+            {part := ui.part.RESIZE, state := ui.state.HOVERED, color := #48956d},
+            {part := ui.part.RESIZE, state := ui.state.PRESSED, color := #efbb71}
         ]}
     ]}
     ui.save_theme("assets/swatch.uitheme", theme)
@@ -177,6 +186,48 @@ fn verify_overlay_focus(target : canvas)
     end
 end
 
+fn check_chrome(workspace : ui_node, target : canvas, x : int, y : int, paint : color)
+    actual := pixels(workspace, target)
+    defer free(actual)
+    assert(image.get_pixel(actual, x, y) == paint,
+        "Window chrome at {x}, {y} used {image.get_pixel(actual, x, y)} instead of {paint}")
+end
+
+fn verify_window_gestures(target : canvas)
+    workspace := ui.load("assets/frame.ui")
+    defer free(workspace)
+    top := workspace.refs.top
+    ui.set_variation(top, "gestures")
+    ui.open_popup(top)
+    check_chrome(workspace, target, 120, 49, #8e77c1)
+
+    input.poll()
+    ui.update(workspace)
+    check_chrome(workspace, target, 120, 49, #44a0ca)
+    input.poll()
+    ui.update(workspace)
+    check_chrome(workspace, target, 120, 49, #c99763)
+    input.poll()
+    ui.update(workspace)
+    assert(ui.bounds(top) == rect(8, 84, 104, 92) and ui.focused() == workspace.refs.field)
+    check_chrome(workspace, target, 66, 95, #44a0ca)
+
+    input.poll()
+    ui.update(workspace)
+    check_chrome(workspace, target, 105, 169, #48956d)
+    input.poll()
+    ui.update(workspace)
+    check_chrome(workspace, target, 105, 169, #efbb71)
+    input.poll()
+    ui.update(workspace)
+    assert(ui.bounds(top) == rect(8, 84, 129, 92))
+    check_chrome(workspace, target, 130, 169, #48956d)
+
+    ui.style(top, offset = vec2(0, 84))
+    check_chrome(workspace, target, 123, 169, #38665d)
+    ui.close_popup(top)
+end
+
 fn verify_separator_images(target : canvas)
     horizontal := ui.hseparator()
     ui.style(horizontal, size = vec2(70, 11))
@@ -282,6 +333,7 @@ fn qualify()
     verify_separator_images(target)
     verify_window_frames(target)
     verify_overlay_focus(target)
+    verify_window_gestures(target)
     draw.target(nil)
     free(target)
 end

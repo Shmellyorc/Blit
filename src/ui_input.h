@@ -71,8 +71,7 @@ typedef struct {
     size_t overlay_count;
     size_t overlay_capacity;
     UiOverlayCapture overlay_capture;
-    ObjectHandle overlay_hover;
-    UiPart overlay_hover_part;
+    ObjectHandle overlay_pointer;
     UiTooltipHover tooltip;
     UiDrag drag;
     uint64_t epoch;
@@ -151,6 +150,7 @@ bool ui_overlay_previewable(const UiNode *node);
 bool ui_overlay_visible(const UiNode *node, const UiNode *root);
 bool ui_overlay_entry_visible(const UiInteraction *interaction, const UiOverlayEntry *entry, const UiNode *node,
                               const UiNode *root, UiResolve resolve, void *context);
+UiPart ui_overlay_chrome_part(const UiNode *node, Vec2 pointer);
 UiNode *ui_shown_tooltip(const UiInteraction *interaction, const UiNode *root, UiResolve resolve, void *context);
 Rect ui_tooltip_anchor(const UiNode *owner, const Rect *viewport);
 bool ui_focus_allowed(const UiInteraction *interaction, const UiNode *node, UiResolve resolve, void *context);

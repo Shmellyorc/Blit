@@ -13,6 +13,8 @@ typedef struct {
     ObjectHandle hovered;
     ObjectHandle pressed;
     const UiNode *focused_overlay;
+    const UiNode *chrome_hover;
+    UiPart chrome_hover_part;
     const UiInteraction *interaction;
     Vec2 offset;
     int64_t preview_item;
@@ -119,7 +121,7 @@ static UiPartState chrome_state(const UiDraw *draw, const UiNode *node, UiPart p
     if (!interaction) return fallback;
     const UiOverlayCapture *capture = &interaction->overlay_capture;
     if (capture->part == part && object_handle_equal(capture->node, node->handle)) return UI_PART_PRESSED;
-    if (interaction->overlay_hover_part == part && object_handle_equal(interaction->overlay_hover, node->handle))
+    if (draw->chrome_hover == node && draw->chrome_hover_part == part)
         return UI_PART_HOVERED;
     return fallback;
 }
@@ -1179,6 +1181,11 @@ static const char *draw_ui_frame(UiNode *root, Graphics *graphics, ObjectHandle 
         const UiNode *layer = resolve(context, focused);
         while (layer && !ui_overlay_kind(layer->kind)) layer = layer->parent;
         draw.focused_overlay = layer;
+        if (interaction->overlay_pointer.generation) {
+            // Applying a drag sample can move the title or grip after input routes the pointer.
+            draw.chrome_hover = resolve(context, interaction->overlay_pointer);
+            draw.chrome_hover_part = ui_overlay_chrome_part(draw.chrome_hover, interaction->pointer);
+        }
     }
     const char *failure = ui_in_flow(root) ? draw_node(&draw, root, (UiTheme){0}, UINT32_MAX, clip, true) : NULL;
     if (interaction && object_handle_equal(root->handle, interaction->root)) {
