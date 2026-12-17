@@ -61,8 +61,9 @@ ui.set_viewport(640, 360, scale = window.scale.PIXEL_PERFECT, filter = window.fi
 Call `ui.update` and `ui.draw` on your HUD as usual. Blit maps pointer input
 into the UI viewport and composites the HUD over gameplay. If the window
 crops the UI, menus, tooltips and floating windows fit within the visible
-area. Gameplay input still uses the gameplay resolution. Call
-`ui.reset_viewport()` to return the HUD to the gameplay viewport.
+area. A HUD can receive input over the gameplay letterbox. Gameplay input
+still uses the gameplay resolution. Call `ui.reset_viewport()` to return
+the HUD to the gameplay viewport.
 
 ### Build a menu
 

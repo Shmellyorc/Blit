@@ -57,8 +57,8 @@ end
 
 export fn draw()
     draw.clear(#19313f)
-    for x in 0..20 then
-        for y in 0..12 then
+    for x in 0 .. 20 then
+        for y in 0 .. 12 then
             if (x + y) % 2 == 0 then draw.rect(rect(x * 8, y * 8, 8, 8), #254554) end
         end
     end

@@ -1930,6 +1930,7 @@ Both viewports use `window.scale.FIT`, `STRETCH`, `PIXEL_PERFECT`, `NONE`, and
 `FILL`. Each uses the current drawable size and can have its own filter. Use
 `PIXEL_PERFECT` with `NEAREST` for integer-scaled pixel art. Transparent parts
 of the UI layer and its margins show the world or the window's letterbox color.
+UI that extends over the gameplay letterbox can still receive pointer input.
 When the window crops a separate UI viewport, popups, tooltips and floating
 windows fit within the visible portion. The ordinary UI tree still lays out
 at its full logical resolution.

@@ -10,7 +10,8 @@ from PIL import ImageGrab
 from input_x11 import exercise
 
 
-PROGRAM = """import draw
+PROGRAM = """import canvas
+import draw
 import fs
 import image
 import input
@@ -161,6 +162,42 @@ for index in count(modes) then
     await wait_ack("mode-{index}", marker)
 end
 free(modes)
+
+ui.set_viewport(200, 140, scale = window.scale.STRETCH)
+window.set_letterbox(#32253c)
+art := canvas.create(8, 8)
+draw.target(art)
+draw.clear(#00ff00)
+draw.target(nil)
+art_view := ui.canvasview(art, size = vec2(8, 8))
+free(art)
+clip := ui.panel(art_view, size = vec2(6, 8), padding = 0)
+ui.style(clip, clip = true)
+bar_button := ui.button("")
+ui.style(bar_button, size = vec2(24, 10))
+bar := ui.hbox([clip, bar_button], spacing = 2)
+ui.style(bar, offset = vec2(10, 2))
+hud := ui.panel(bar, padding = 0)
+letterbox_clicked := false
+bar_button.pressed.connect(fn()
+    assert(input.mouse_position() == window.to_logical(vec2(100, 30)))
+    assert(input.mouse_position().y < 0, "HUD input can land outside the gameplay viewport")
+    letterbox_clicked = true
+end)
+await wait_ack("letterbox", hud)
+assert(ui.pick(hud, vec2(20, 6)) == bar_button, "The HUD button must cover the letterbox pointer sample")
+fs.write_text("phase", "letterbox-input")
+deadline = time.unscaled_elapsed() + 6
+for not letterbox_clicked then
+    await time.wait(0.01)
+    assert(window.poll() and time.unscaled_elapsed() < deadline)
+    ui.update(hud)
+    if input.mouse_pressed("left") then fs.write_text("phase", "letterbox-pressed") end
+end
+await wait_ack("letterbox-clicked", hud)
+free(hud)
+window.set_letterbox(#000000)
+
 if fs.exists("fullscreen.enabled") then
     assert(window.set_fullscreen(true))
     await wait_size(vec2(1600, 1000))
@@ -238,6 +275,14 @@ def drive_viewport(directory, fullscreen):
         sample("reverse", [((418, 402), green), ((415, 402), blue)])
         for number, (x, y) in enumerate(((330, 388), (337, 402), (344, 390), (473, 357), (298, 402))):
             sample(f"mode-{number}", [((x, y), green)])
+        window = sample("letterbox", [((79, 20), green), ((80, 20), lambda p: p == (50, 37, 60)),
+                                        ((300, 85), blue)])
+        wait_for("letterbox-input")
+        xdo("mousemove", "--window", window, 100, 30)
+        xdo("mousedown", 1)
+        wait_for("letterbox-pressed")
+        xdo("mouseup", 1)
+        sample("letterbox-clicked", [((79, 20), green)])
         if fullscreen:
             sample("fullscreen", [((774, 507), green)])
         sample("reset", [((84, 150), green)])
