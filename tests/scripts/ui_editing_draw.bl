@@ -1,0 +1,167 @@
+import canvas
+import draw
+import image
+import input
+import ui
+
+const selection_color := #2ce8a1
+const caret_color := #fbb51f
+const composition_color := #e948cf
+const background := #162613
+
+fn skin(editor : ui_node, visible : bool)
+    selection := #00000000
+    caret := #00000000
+    composition := #00000000
+    if visible then
+        selection = selection_color
+        caret = caret_color
+        composition = composition_color
+    end
+    ui.paint(editor, background = background)
+    ui.skin_part(editor, ui.part.FOCUS, #00000000)
+    ui.skin_part(editor, ui.part.SELECTION, selection, state = ui.state.SELECTED)
+    ui.skin_part(editor, ui.part.CARET, caret, state = ui.state.FOCUSED)
+    ui.skin_part(editor, ui.part.COMPOSITION, composition, state = ui.state.FOCUSED)
+end
+
+box := ui.textbox("AéZ")
+area := ui.textarea("Q\nSuffix")
+ui.style(box, size = vec2(165, 34), padding = 4, font_size = 20)
+ui.style(area, size = vec2(85, 100), padding = 4, font_size = 20)
+skin(box, true)
+skin(area, true)
+root := ui.vbox([box, area], spacing = 4)
+target := canvas.create(180, 150)
+draw.target(target)
+changed := 0
+submitted := 0
+box.changed.connect(fn(value : string) changed += 1 end)
+box.submitted.connect(fn(value : string) submitted += 1 end)
+ui.layout(root)
+ui.focus(box)
+
+fn poll()
+    input.poll()
+    ui.update(root)
+end
+
+fn snapshot() -> image
+    draw.clear(#071625)
+    ui.draw(root)
+    return canvas.to_image(target)
+end
+
+fn paint_bounds(pixels : image, wanted : color) -> rect
+    left := 180
+    top := 150
+    right := -1
+    bottom := -1
+    for y in 150 then
+        for x in 180 then
+            if image.get_pixel(pixels, x, y) == wanted then
+                if x < left then left = x end
+                if x > right then right = x end
+                if y < top then top = y end
+                if y > bottom then bottom = y end
+            end
+        end
+    end
+    if right < left then return rect(0, 0, 0, 0) end
+    return rect(left, top, right - left + 1, bottom - top + 1)
+end
+
+poll() // Select the single é.
+pixels := snapshot()
+assert(paint_bounds(pixels, selection_color).width > 0)
+assert(paint_bounds(pixels, caret_color).width == 1)
+assert(paint_bounds(pixels, composition_color).width == 0)
+free(pixels)
+
+poll() // Insert provisional text in the visual layout and keep the committed selection.
+assert(ui.text(box) == "AéZ" and changed == 0 and submitted == 0)
+editing := input.text_editing()
+assert(editing.start == 2 and editing.length == 1 and editing.text == "é漢")
+free(editing)
+pixels = snapshot()
+underline := paint_bounds(pixels, composition_color)
+assert(underline.width > 8 and underline.height == 1)
+selection := paint_bounds(pixels, selection_color)
+caret := paint_bounds(pixels, caret_color)
+assert(selection.width > 0 and selection.x >= underline.x and caret.x >= underline.x)
+free(pixels)
+
+skin(box, false)
+pixels = snapshot()
+expected := ui.textbox("Aé漢Z")
+ui.style(expected, size = vec2(165, 34), padding = 4, font_size = 20)
+skin(expected, false)
+draw.clear(#071625)
+ui.draw(expected)
+reference := canvas.to_image(target)
+for y in 34 then
+    for x in 165 then assert(image.get_pixel(pixels, x, y) == image.get_pixel(reference, x, y)) end
+end
+free(reference)
+free(pixels)
+free(expected)
+skin(box, true)
+
+poll() // The same preedit text with a different native caret and no selected clause.
+pixels = snapshot()
+assert(paint_bounds(pixels, caret_color).x < caret.x)
+assert(paint_bounds(pixels, selection_color).width == 0)
+free(pixels)
+
+poll() // Return belongs to the IME session when it commits and clears preedit.
+assert(ui.text(box) == "A日本Z" and changed == 1 and submitted == 0)
+pixels = snapshot()
+assert(paint_bounds(pixels, composition_color).width == 0)
+free(pixels)
+poll() // A subsequent Return submits through the ordinary editor path.
+assert(submitted == 1)
+
+poll() // Moving focus to another editor drops the provisional text.
+ui.focus(area)
+editing = input.text_editing()
+assert(editing.text == "" and editing.start == -1 and editing.length == -1)
+free(editing)
+pixels = snapshot()
+assert(paint_bounds(pixels, composition_color).width == 0)
+free(pixels)
+
+poll() // Preview a wrapping composition at the start of TextArea.
+pixels = snapshot()
+assert(paint_bounds(pixels, composition_color).height > 10)
+assert(ui.text(area) == "Q\nSuffix")
+free(pixels)
+poll() // Cancel without committing anything.
+pixels = snapshot()
+assert(paint_bounds(pixels, composition_color).width == 0 and ui.text(area) == "Q\nSuffix")
+free(pixels)
+
+poll()
+poll()
+poll()
+pixels = snapshot()
+assert(paint_bounds(pixels, selection_color).width > 0 and ui.text(area) == "Q\nSuffix")
+free(pixels)
+
+free(root)
+root = ui.textbox("שלום")
+ui.style(root, size = vec2(165, 34), padding = 4, font_size = 20)
+skin(root, true)
+ui.layout(root)
+ui.focus(root)
+pixels = snapshot()
+caret = paint_bounds(pixels, caret_color)
+free(pixels)
+poll() // The logical start of the right-to-left run is at its right edge.
+pixels = snapshot()
+assert(paint_bounds(pixels, caret_color).x > caret.x)
+free(pixels)
+
+draw.target(nil)
+free(target)
+free(root)
+print("Retained text editing paint verified")

@@ -206,6 +206,17 @@ void ui_set_choice_typography(UiNode *node, const Font *font, TextLayoutOptions 
 const char *ui_choice_label(UiNode *node, size_t index, const TextLayout **label);
 UiChoiceGeometry ui_choice_geometry(const UiNode *node, Rect viewport);
 
+typedef struct {
+    Text text;
+    Text preview;
+    TextLayout glyphs;
+    Vec2 scroll;
+    size_t first;
+    size_t replaced;
+    size_t cursor;
+    size_t selection_end;
+} UiComposition;
+
 struct UiNode {
     UiNode *parent;
     UiNode **children;
@@ -217,7 +228,7 @@ struct UiNode {
     Text text;
     TextColorRun *text_colors;
     size_t text_color_count;
-    Text composition;
+    UiComposition *composition;
     Font *font;
 #ifdef BLIT_ENABLE_LOCALE
     LocaleBinding *localization;
@@ -226,10 +237,7 @@ struct UiNode {
 #endif
     const Font *measured_font;
     TextLayout glyphs;
-    union {
-        TextLayout composition_glyphs;
-        Vec2 measured_offer; // Responsive containers never shape composition text.
-    };
+    Vec2 measured_offer;
     double measured_size;
     double *columns;
     double *rows;
@@ -277,6 +285,11 @@ struct UiNode {
     bool suppressed;
     bool has_item_templates;
 };
+
+static inline const TextLayout *ui_display_glyphs(const UiNode *node)
+{
+    return node->composition && node->composition->preview.length ? &node->composition->glyphs : &node->glyphs;
+}
 
 static inline bool ui_participates(const UiNode *node)
 {

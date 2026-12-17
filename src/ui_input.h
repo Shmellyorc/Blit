@@ -64,6 +64,7 @@ typedef struct {
     ObjectHandle focused;
     ObjectHandle hovered;
     ObjectHandle pressed;
+    ObjectHandle editor;
     UiChoicePopup choices;
     UiOverlayEntry *overlays;
     size_t overlay_count;
@@ -84,7 +85,6 @@ typedef struct {
     int64_t pressed_item;
     bool pressed_item_marker;
     bool processed;
-    bool editing;
 } UiInteraction;
 
 typedef struct {
@@ -164,7 +164,8 @@ bool ui_inside_tree(const UiNode *node, const UiNode *root);
 const UiNode *ui_root(const UiNode *node);
 bool ui_pressable(const UiNode *node);
 Text ui_selection(const UiNode *node);
-double ui_caret_x(const UiNode *node, size_t offset, double *baseline);
+uint32_t ui_text_clusters(Text text);
+Vec2 ui_editing_caret(const UiNode *node);
 Rect ui_editing_area(UiNode *node, double *caret);
 const char *ui_change_item_expansion(UiNode *node, int64_t id, bool expanded, UiNotices *notices);
 const char *ui_emit_item_change(UiNode *node, int64_t id, UiNotices *notices);
@@ -174,7 +175,9 @@ const char *ui_set_toggle_value(UiNode *node, bool checked, UiNotices *notices);
 const char *ui_trigger(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices);
 const char *ui_activate(UiNode *node, UiNotices *notices);
 const char *ui_apply_edit(UiNode *node, const UiEditInput *input, UiNotices *notices, bool *consumed);
-const char *ui_set_composition(UiNode *node, Text text);
+const char *ui_set_composition(UiNode *node, Text text, int64_t start, int64_t length);
+bool ui_composing(const UiNode *node);
+void ui_clear_composition(UiNode *node);
 const char *ui_change_focus(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices);
 void ui_reveal_focus(const UiNode *node);
 const char *ui_pick(const UiInteraction *interaction, UiNode *root, Vec2 point, UiResolve resolve, void *context,

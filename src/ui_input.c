@@ -132,42 +132,54 @@ Text ui_selection(const UiNode *node)
     return last > first ? (Text){node->text.data + first, last - first} : (Text){0};
 }
 
-double ui_caret_x(const UiNode *node, size_t offset, double *baseline)
+uint32_t ui_text_clusters(Text text)
 {
-    uint32_t character = 0;
-    for (size_t i = 0; i < offset; ++i) {
-        character += !continuation(node->text.data[i]);
+    uint32_t clusters = 0;
+    for (size_t i = 0; i < text.length; ++i) {
+        unsigned char byte = (unsigned char)text.data[i];
+        if (!continuation(byte) && (byte != '\n' || !i || text.data[i - 1] != '\r')) ++clusters;
     }
+    return clusters;
+}
+
+Vec2 ui_editing_caret(const UiNode *node)
+{
+    const UiComposition *composition = node->composition;
+    const TextLayout *layout = ui_display_glyphs(node);
+    Text text = layout == &node->glyphs ? node->text : composition->preview;
+    size_t offset = layout == &node->glyphs ? node->caret : composition->first + composition->cursor;
+    uint32_t character = ui_text_clusters((Text){text.data, offset});
     const TextGlyph *best = NULL;
-    *baseline = node->glyphs.ascent > 0 ? node->glyphs.ascent : node->glyphs.size;
-    for (size_t i = 0; i < node->glyphs.count; ++i) {
-        const TextGlyph *glyph = node->glyphs.glyphs + i;
-        if (glyph->cluster == character) {
-            *baseline = glyph->y;
-            return glyph->x;
+    double baseline = layout->ascent > 0 ? layout->ascent : layout->size;
+    for (size_t i = 0; i < layout->count; ++i) {
+        const TextGlyph *glyph = layout->glyphs + i;
+        if (glyph->cluster <= character && character < glyph->through && glyph->advance > 0) {
+            double fraction = (double)(character - glyph->cluster) / (glyph->through - glyph->cluster);
+            return (Vec2){glyph->x + (glyph->rtl ? 1 - fraction : fraction) * glyph->advance, glyph->y};
         }
-        if (glyph->through <= character && (!best || glyph->through >= best->through)) {
+        if (glyph->through <= character && glyph->advance > 0 && (!best || glyph->through > best->through)) {
             best = glyph;
         }
     }
     uint32_t before = best ? best->through : 0;
     double lines = 0;
     while (character > before && offset) {
-        offset = last_character(node->text, offset);
-        lines += node->text.data[offset] == '\n';
+        offset = last_character(text, offset);
+        char ch = text.data[offset];
+        if (ch == '\n' && offset && text.data[offset - 1] == '\r') --offset;
+        lines += ch == '\n' || ch == '\r';
         --character;
     }
-    *baseline = (best ? best->y : *baseline) + lines * node->glyphs.line_height;
-    return best && lines == 0 ? best->x + best->advance : 0;
+    return (Vec2){best && lines == 0 ? best->x + (best->rtl ? 0 : best->advance) : 0,
+                  (best ? best->y : baseline) + lines * layout->line_height};
 }
 
 Rect ui_editing_area(UiNode *node, double *caret)
 {
     Rect content = ui_content_bounds(node);
     Vec2 origin = ui_text_origin(node);
-    double baseline;
-    double x = origin.x + ui_caret_x(node, node->caret, &baseline);
-    double y = origin.y + baseline;
+    Vec2 cursor = ui_editing_caret(node);
+    double x = origin.x + cursor.x, y = origin.y + cursor.y;
     double height = fmin(content.height, node->glyphs.size);
     double right = content.x + fmax(0, content.width - 1);
     double bottom = content.y + fmax(0, content.height - 2);
@@ -182,21 +194,30 @@ Rect ui_editing_area(UiNode *node, double *caret)
 
 static size_t pick_caret(const UiNode *node, double x, double y)
 {
+    const UiComposition *composition = node->composition;
+    const TextLayout *layout = ui_display_glyphs(node);
+    Text text = layout == &node->glyphs ? node->text : composition->preview;
     uint32_t nearest = 0;
     double minimum = INFINITY;
-    for (size_t i = 0; i < node->glyphs.count; ++i) {
-        const TextGlyph *glyph = node->glyphs.glyphs + i;
+    for (size_t i = 0; i < layout->count; ++i) {
+        const TextGlyph *glyph = layout->glyphs + i;
+        if (!(glyph->advance > 0)) continue;
         double left = fabs(x - glyph->x), right = fabs(x - glyph->x - glyph->advance);
-        double distance = fmin(left, right) + 2 * fabs(y - glyph->y + node->glyphs.size * 0.35);
+        double distance = fmin(left, right) + 2 * fabs(y - glyph->y + layout->size * 0.35);
         if (distance < minimum) {
-            nearest = left <= right ? glyph->cluster : glyph->through;
+            nearest = (left <= right) != glyph->rtl ? glyph->cluster : glyph->through;
             minimum = distance;
         }
     }
     size_t offset = 0;
-    while (nearest && offset < node->text.length) {
-        offset = next_character(node->text, offset);
+    while (nearest && offset < text.length) {
+        if (text.data[offset] == '\r' && offset + 1 < text.length && text.data[offset + 1] == '\n') ++offset;
+        offset = next_character(text, offset);
         --nearest;
+    }
+    if (layout != &node->glyphs && offset > composition->first) {
+        size_t end = composition->first + composition->text.length;
+        offset = offset < end ? composition->first : offset - composition->text.length + composition->replaced;
     }
     return offset;
 }
@@ -280,21 +301,45 @@ const UiNotice *ui_notice_items(const UiNotices *notices)
     return notices->overflow ? notices->overflow : notices->local;
 }
 
-const char *ui_set_composition(UiNode *node, Text text)
+bool ui_composing(const UiNode *node)
 {
-    if (text_equal(text, node->composition)) {
+    return node && node->composition;
+}
+
+void ui_clear_composition(UiNode *node)
+{
+    if (!node) return;
+    UiComposition *composition = node->composition;
+    if (!composition) return;
+    node->text_scroll = composition->scroll;
+    free((char *)composition->preview.data);
+    text_layout_destroy(&composition->glyphs);
+    free(composition);
+    node->composition = NULL;
+}
+
+const char *ui_set_composition(UiNode *node, Text text, int64_t start, int64_t length)
+{
+    if (!text.length) {
+        ui_clear_composition(node);
         return NULL;
     }
-    char *copy = text.length ? malloc(text.length) : NULL;
-    if (text.length && !copy) {
-        return "out of memory storing UI text composition";
+    UiComposition *composition = node->composition;
+    if (!composition || !text_equal(composition->text, text)) {
+        UiComposition *replacement = calloc(1, sizeof *replacement + text.length);
+        if (!replacement) return "out of memory storing UI text composition";
+        replacement->scroll = composition ? composition->scroll : node->text_scroll;
+        memcpy(replacement + 1, text.data, text.length);
+        replacement->text = (Text){(const char *)(replacement + 1), text.length};
+        ui_clear_composition(node);
+        node->composition = composition = replacement;
+        ui_dirty(node, true);
     }
-    if (copy) {
-        memcpy(copy, text.data, text.length);
-    }
-    free((char *)node->composition.data);
-    node->composition = (Text){copy, text.length};
-    ui_dirty(node, true);
+    size_t cursor = start < 0 ? text.length : 0;
+    for (; start > 0 && cursor < text.length; --start) cursor = next_character(text, cursor);
+    composition->cursor = cursor;
+    for (; length > 0 && cursor < text.length; --length) cursor = next_character(text, cursor);
+    composition->selection_end = cursor;
     return NULL;
 }
 
@@ -458,7 +503,7 @@ const char *ui_change_focus(UiInteraction *interaction, UiNode *node, UiResolve 
         if (failure) return failure;
     }
     if (ui_editable(previous)) {
-        ui_set_composition(previous, (Text){0});
+        ui_clear_composition(previous);
     }
     close_transient(interaction);
     interaction->focused = handle;
@@ -1326,6 +1371,13 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
     }
     if (input->pointer_pressed) {
         UiNode *focus = ui_focusable(hit) ? hit : NULL;
+        if (focus && focus->kind == UI_TABPANEL) {
+            const UiPageLayout *pages = ui_pages(focus);
+            if (pages->hovered < pages->count && !focus->children[pages->headers[pages->hovered].child_index]->style.enabled) {
+                *consumed = true;
+                return NULL;
+            }
+        }
         if (focus || !ui_overlay_open(root) || !ui_contains_point(root->bounds, input->pointer))
             failure = ui_change_focus(interaction, focus, resolve, context, notices);
         else if (root->kind == UI_WINDOW && !ui_inside_tree(resolve(context, interaction->focused), root)) {
@@ -1360,6 +1412,7 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
             double x = input->pointer.x - origin.x, y = input->pointer.y - origin.y;
             focus->caret = pick_caret(focus, x, y);
             focus->selection = focus->caret;
+            ui_clear_composition(focus);
         } else if (focus && ui_is_split(focus)) {
             Rect gap = ui_split_divider(focus);
             interaction->pointer_grab = ui_split_horizontal(focus) ? input->pointer.x - gap.x - gap.width * 0.5 :
@@ -1388,6 +1441,11 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
             failure = picker_pointer(interaction, pressed, pressed->bounds, input, notices);
         } else if (pressed->kind == UI_SPINBOX && interaction->range_arrow) {
             *consumed |= input->pointer_down || input->pointer_released || input->pointer_canceled;
+        } else if (ui_editable(pressed) && !input->pointer_canceled && input->pointer_present &&
+                   (input->pointer_down || input->pointer_released) && !input->pointer_pressed) {
+            Vec2 origin = ui_text_origin(pressed);
+            pressed->caret = pick_caret(pressed, input->pointer.x - origin.x, input->pointer.y - origin.y);
+            *consumed = true;
         } else if (ui_is_split(pressed) && !input->pointer_canceled && input->pointer_present &&
             (input->pointer_down || input->pointer_released) && !input->pointer_pressed) {
             Rect content = ui_content_bounds(pressed), gap = ui_split_divider(pressed);

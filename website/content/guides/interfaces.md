@@ -706,6 +706,23 @@ ui.skin_part(position, ui.part.INCREMENT, #638c81)
 free(position)
 ```
 
+### Skin text selection and composition
+
+Use the same text-editing parts on a TextBox or TextArea. When a platform
+input method is active, the control displays the provisional text within
+the caption and underlines it with `COMPOSITION`. The control's value changes
+on commit.
+
+```blit
+import ui
+
+field := ui.textbox("Search")
+ui.skin_part(field, ui.part.SELECTION, #46618c, state = ui.state.SELECTED)
+ui.skin_part(field, ui.part.CARET, #ecf4ff, state = ui.state.FOCUSED)
+ui.skin_part(field, ui.part.COMPOSITION, #77c9b7, state = ui.state.FOCUSED)
+free(field)
+```
+
 ### Bind a color picker to a preview
 
 Use the `color` from `changed` to repaint a preview. A ColorPickerButton

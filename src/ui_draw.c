@@ -355,53 +355,62 @@ static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect boun
     return failure;
 }
 
-static uint32_t character_count(Text text)
+static const char *draw_text_span(const UiDraw *draw, const UiNode *node, Vec2 origin, const TextLayout *layout,
+                                  uint32_t first, uint32_t end, UiPart component, uint32_t tint, uint32_t fallback)
 {
-    uint32_t count = 0;
-    for (size_t i = 0; i < text.length; ++i) {
-        count += ((unsigned char)text.data[i] & 0xc0u) != 0x80u;
-    }
-    return count;
-}
-
-static const char *draw_selection(const UiDraw *draw, const UiNode *node, Vec2 origin, uint32_t tint, uint32_t accent)
-{
-    Text selection = ui_selection(node);
-    if (!selection.length) {
-        return NULL;
-    }
-    size_t offset = (size_t)(selection.data - node->text.data);
-    uint32_t first = character_count((Text){node->text.data, offset});
-    uint32_t end = first + character_count(selection);
-    const UiPartRule *part = part_rule(node, UI_PART_SELECTION, UI_PART_SELECTED, UI_PART_FOCUSED);
+    if (first >= end) return NULL;
+    bool underline = component == UI_PART_COMPOSITION;
+    const UiPartRule *part = part_rule(node, component, underline ? UI_PART_FOCUSED : UI_PART_SELECTED, UI_PART_FOCUSED);
     const char *failure = NULL;
-    for (size_t i = 0; i < node->glyphs.count && !failure; ++i) {
-        const TextGlyph *glyph = node->glyphs.glyphs + i;
+    for (size_t i = 0; i < layout->count && !failure; ++i) {
+        const TextGlyph *glyph = layout->glyphs + i;
         if (glyph->through > first && glyph->cluster < end && glyph->advance > 0) {
-            Rect box = {origin.x + glyph->x, origin.y + glyph->y - node->glyphs.size,
-                        glyph->advance, node->glyphs.size * 1.2};
+            uint32_t start = first > glyph->cluster ? first : glyph->cluster;
+            uint32_t last = end < glyph->through ? end : glyph->through;
+            double scale = glyph->advance / (glyph->through - glyph->cluster);
+            double inset = (glyph->rtl ? glyph->through - last : start - glyph->cluster) * scale;
+            Rect box = {origin.x + glyph->x + inset, origin.y + glyph->y + (underline ? 1 : -layout->size),
+                        (last - start) * scale, underline ? 1 : layout->size * 1.2};
             failure = part ? paint_part(draw->graphics, box, part, tint) :
-                             fill(draw->graphics, box, color_multiply(accent, UINT32_C(0xffffff70)));
+                             fill(draw->graphics, box, fallback);
         }
     }
     return failure;
 }
 
-static const char *draw_edit_marker(const UiDraw *draw, const UiNode *node, Vec2 origin, uint32_t tint,
-                                    uint32_t accent, uint32_t text)
+static const char *draw_selection(const UiDraw *draw, const UiNode *node, Vec2 origin, uint32_t tint, uint32_t accent)
 {
-    double baseline;
-    double x = origin.x + ui_caret_x(node, node->caret, &baseline);
-    double height = fmax(node->glyphs.size, 1);
-    double y = origin.y + baseline - height;
-    const char *failure = part_box(draw, node, (Rect){x, y, 1, height}, UI_PART_CARET, UI_PART_FOCUSED, tint, accent);
-    if (!failure && node->composition_glyphs.count) {
-        Vec2 at = {x + 1, y};
-        failure = text_draw_layout(draw->graphics, &node->composition_glyphs, at, text);
-        if (!failure) {
-            failure = part_box(draw, node, (Rect){at.x, origin.y + baseline + 1, node->composition_glyphs.width, 1},
-                               UI_PART_COMPOSITION, UI_PART_FOCUSED, tint, accent);
-        }
+    const UiComposition *composition = node->composition;
+    const TextLayout *layout = ui_display_glyphs(node);
+    Text text, range;
+    if (layout != &node->glyphs) {
+        text = composition->preview;
+        range = (Text){text.data + composition->first + composition->cursor,
+                       composition->selection_end - composition->cursor};
+    } else {
+        text = node->text;
+        range = ui_selection(node);
+    }
+    if (!range.length) return NULL;
+    uint32_t first = ui_text_clusters((Text){text.data, (size_t)(range.data - text.data)});
+    uint32_t end = ui_text_clusters((Text){text.data, (size_t)(range.data - text.data) + range.length});
+    return draw_text_span(draw, node, origin, layout, first, end, UI_PART_SELECTION, tint,
+                          color_multiply(accent, UINT32_C(0xffffff70)));
+}
+
+static const char *draw_edit_marker(const UiDraw *draw, const UiNode *node, Vec2 origin, uint32_t tint,
+                                    uint32_t accent)
+{
+    const TextLayout *layout = ui_display_glyphs(node);
+    Vec2 cursor = ui_editing_caret(node);
+    double height = fmax(layout->size, 1);
+    const char *failure = part_box(draw, node, (Rect){origin.x + cursor.x, origin.y + cursor.y - height, 1, height},
+                                   UI_PART_CARET, UI_PART_FOCUSED, tint, accent);
+    if (!failure && layout != &node->glyphs) {
+        const UiComposition *composition = node->composition;
+        uint32_t first = ui_text_clusters((Text){composition->preview.data, composition->first});
+        uint32_t end = ui_text_clusters((Text){composition->preview.data, composition->first + composition->text.length});
+        failure = draw_text_span(draw, node, origin, layout, first, end, UI_PART_COMPOSITION, tint, accent);
     }
     return failure;
 }
@@ -666,7 +675,7 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
     }
     if (!failure && ui_is_text_control(node)) {
         Vec2 origin = ui_text_origin(node);
-        bool editing = ui_editable(node) && object_handle_equal(draw->focused, node->handle);
+        bool editing = state != UI_PART_DISABLED && ui_editable(node) && object_handle_equal(draw->focused, node->handle);
         if (editing) {
             failure = draw_selection(draw, node, origin, tint, accent);
         }
@@ -674,10 +683,10 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
             failure = node->text_color_count ?
                 text_draw_styled(draw->graphics, &node->glyphs, origin, theme->colors[UI_TEXT_COLOR],
                                  node->text_colors, node->text_color_count, tint, UINT64_MAX, 0, false) :
-                text_draw_layout(draw->graphics, &node->glyphs, origin, text);
+                text_draw_layout(draw->graphics, ui_display_glyphs(node), origin, text);
         }
         if (!failure && editing) {
-            failure = draw_edit_marker(draw, node, origin, tint, accent, text);
+            failure = draw_edit_marker(draw, node, origin, tint, accent);
         }
     }
     return failure;

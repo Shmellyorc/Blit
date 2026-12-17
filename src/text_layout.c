@@ -117,7 +117,8 @@ static bool shape_bitmap(LayoutState *state, ShapeRun run, bool rtl, double *pen
         }
         double advance = (index ? run.face->bitmap[index - 1].advance : run.face->bitmap_options.space_width) * scale;
         advance += state->options->spacing;
-        TextGlyph glyph = {run.face, index, (uint32_t)position, (uint32_t)(position + 1), *pen, state->baseline, advance};
+        TextGlyph glyph = {run.face, index, (uint32_t)position, (uint32_t)(position + 1), rtl,
+                           *pen, state->baseline, advance};
         if (!append_glyph(state->layout, glyph)) {
             return false;
         }
@@ -177,7 +178,7 @@ static const char *shape_font(LayoutState *state, ShapeRun run, bool rtl, size_t
             if (j + 1 == next) {
                 advance += state->options->spacing;
             }
-            TextGlyph glyph = {run.face, info[j].codepoint, cluster, through,
+            TextGlyph glyph = {run.face, info[j].codepoint, cluster, through, rtl,
                                *pen + offsets[j].x_offset / 64.0, state->baseline - offsets[j].y_offset / 64.0, advance};
             if (!append_glyph(state->layout, glyph)) {
                 return "text layout exceeds available glyph memory";

@@ -653,6 +653,49 @@ with tempfile.TemporaryDirectory(prefix="blit-input-trace-") as temporary:
         release = struct.pack("<BHHB", 2, code, modifiers, 0)
         return events(press, extra, release) if extra else events(press, release)
 
+    composition_trace = project / "composition.inp"
+    marked = "日本".encode()
+    marked_event = struct.pack("<BHii", 7, len(marked), 1, 1) + marked
+    commit = struct.pack("<BH", 5, len(marked)) + marked
+    composition_frames = events(marked_event) + events() + key_event(40, extra=commit) + key_event(40)
+    composition_trace.write_bytes(b"BLITINPT\x02\0\0\0" + composition_frames)
+    entry.write_text("""
+import input
+import ui
+editor := ui.textbox("Before")
+ui.layout(editor)
+ui.focus(editor)
+submitted := 0
+editor.submitted.connect(fn(value : string) submitted += 1 end)
+input.poll()
+assert(ui.update(editor, size = vec2(136, 32)))
+assert(ui.text(editor) == "Before")
+edit := input.text_editing()
+assert(edit.text == "日本" and edit.start == 1 and edit.length == 1)
+free(edit)
+input.poll()
+assert(not ui.update(editor, size = vec2(136, 32)))
+assert(ui.text(editor) == "Before")
+input.poll()
+assert(ui.update(editor, size = vec2(136, 32)))
+assert(ui.text(editor) == "Before日本" and submitted == 0)
+input.poll()
+assert(ui.update(editor, size = vec2(136, 32)) and submitted == 1)
+free(editor)
+print("Composition replay verified")
+""", encoding="utf-8")
+    result = run(blit, "--virtual-time", "--debug-memory", "--replay-input", composition_trace, entry)
+    assert result.stdout == "Composition replay verified\n" and not result.stderr, result
+    if "--no-package" not in sys.argv:
+        player = executable(run(blit, "build", "--backend", "vm", entry).stdout.strip())
+        entry.unlink()
+        result = run(player, "--blit-virtual-time", "--blit-replay-input", composition_trace)
+        assert result.stdout == "Composition replay verified\n" and not result.stderr, result
+    bad_composition = project / "bad-composition.inp"
+    bad_composition.write_bytes(magic + composition_frames)
+    result = run(blit, "--replay-input", bad_composition, test, expected=1)
+    assert "input trace has an invalid or truncated frame" in result.stderr
+
     range_trace = project / "scrollbar-arrows.inp"
     press_mouse, release_mouse = b"\x03\x01", b"\x04\x01"
 

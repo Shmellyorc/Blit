@@ -109,6 +109,8 @@ const char *input_context_enable(Input *input, Text name, bool enabled);
 const char *input_context_enabled(const Input *input, Text name, bool *enabled);
 Text input_text(const Input *input);
 Text input_text_editing(const Input *input, int64_t *start, int64_t *length);
+bool input_composing(const Input *input);
+bool input_composition_input(const Input *input);
 void input_clear_editing(Input *input);
 size_t input_touch_count(const Input *input);
 InputTouch input_touch_at(const Input *input, size_t index);

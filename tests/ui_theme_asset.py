@@ -33,6 +33,53 @@ def author(project):
     return bytes_
 
 
+def editing_trace(project):
+    def key(code, modifiers=0):
+        return struct.pack("<BHHB", 1, code, modifiers, 0) + struct.pack("<BHHB", 2, code, modifiers, 0)
+
+    def preedit(text, start=-1, length=-1):
+        text = text.encode()
+        return struct.pack("<BHii", 7, len(text), start, length) + text
+
+    def frame(count, events, position=None):
+        x, y = position or (0, 0)
+        return struct.pack("<QHBBdddddd", 16666667, count, int(position is not None), 0, x, y, 0, 0, 0, 0) + events
+
+    committed = "日本".encode()
+    trace = project / "editing.inp"
+    trace.write_bytes(b"BLITINPT\x02\0\0\0"
+                      + frame(6, key(74) + key(79) + key(79, 1))
+                      + frame(1, preedit("é漢", 2, 1))
+                      + frame(1, preedit("é漢", 0, 0))
+                      + frame(3, struct.pack("<BH", 5, len(committed)) + committed + key(40))
+                      + frame(2, key(40))
+                      + frame(1, preedit("森"))
+                      + frame(3, key(74) + preedit("kéa yéa zéa féa", 1, 3))
+                      + frame(1, preedit(""))
+                      + frame(1, b"\x03\x01", (5, 48))
+                      + frame(0, b"", (36, 48))
+                      + frame(1, b"\x04\x01", (36, 48))
+                      + frame(2, key(74)))
+    shutil.copyfile(SOURCE / "tests/scripts/ui_editing_draw.bl", project / "editing.bl")
+    assert command(BLIT, project, "--replay-input", trace, "editing.bl") == "Retained text editing paint verified"
+
+
+def chrome_trace(project):
+    press, release = bytes((3, 1)), bytes((4, 1))
+    frames = [
+        (62, 50, press), (62, 50, release), (62, 50, b""), (62, 50, press), (62, 50, release), (220, 144, b""),
+        (170, 132, b""), (170, 132, press), (188, 146, b""), (188, 146, release),
+        (178, 61, b""), (178, 61, press), (23, 34, b""), (23, 34, release), (178, 61, press + release),
+    ]
+    trace = project / "chrome.inp"
+    trace.write_bytes(b"BLITINPT\x01\0\0\0" + b"".join(
+        struct.pack("<QHBBdddddd", 16666667, len(event) // 2, 1, 0, x, y, 0, 0, 0, 0) + event
+        for x, y, event in frames
+    ))
+    shutil.copyfile(SOURCE / "tests/scripts/ui_chrome_draw.bl", project / "chrome.bl")
+    assert command(BLIT, project, "--replay-input", trace, "chrome.bl") == "Retained tab and window chrome verified"
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="blit binary UI theme ") as temporary:
         project = Path(temporary)
@@ -57,6 +104,8 @@ def main():
                 trace.extend(event)
             (project / "spin.inp").write_bytes(trace)
             assert command(BLIT, project, "--replay-input", "spin.inp", "draw.bl") == "UI theme preview and runtime pixels matched"
+            editing_trace(project)
+            chrome_trace(project)
             return
 
         script = (SOURCE / "tests/scripts/ui_theme_asset_load.bl").read_text(encoding="utf-8")

@@ -676,9 +676,10 @@ state unless replay is supplying input.
 
 `blit --record-input session.inp main.bl` records normalized physical keys,
 mouse buttons, logical pointer position and movement, scroll, committed
-UTF-8 text and focus loss. It stores input frame boundaries and elapsed
-nanoseconds in a bounded, versioned file. The file is written atomically
-when the game exits successfully.
+UTF-8 text, IME composition and focus loss. It stores input frame boundaries
+and elapsed nanoseconds in a bounded, versioned file. The file is written atomically
+when the game exits successfully. Recordings that contain composition events
+use version 2. The current runtime also reads version 1 recordings.
 
 Use `blit --virtual-time --replay-input session.inp main.bl` or
 `blit test --replay-input session.inp input.test.bl` to replay a trace.
@@ -1976,7 +1977,12 @@ pointer capture on its own row. Color editors use `TRACK`, `FILL` and
 `THUMB` for channel sliders. `SWATCH` paints beneath the chosen color in the
 button and editor, where it shows through according to alpha. Text entry uses
 `SELECTION`, `CARET`, and `COMPOSITION` for the selection, insertion caret,
-and composition underline respectively.
+and composition underline respectively. TextBox, TextArea, and SpinBox
+lay out provisional IME text with the surrounding caption. The IME's
+caret and selected clause use the same skin parts. Committing text updates
+the TextBox or TextArea value and the SpinBox draft. SpinBox updates its
+numeric value through submission, stepping, or focus loss. Changing focus
+discards the provisional text.
 Use `ui.control_info(control).parts` to inspect each part's rendered states.
 `ui.control.ALL` lists the union across controls. Live component paints and
 binary themes also accept selectors allowed by earlier SDKs, including those

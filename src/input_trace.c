@@ -5,14 +5,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { TRACE_FRAME_BYTES = 60, TRACE_FRAME_EVENTS = 4096, TRACE_TEXT_LIMIT = 4096, TRACE_WINDOW = 1 };
+enum { TRACE_FRAME_BYTES = 60, TRACE_FRAME_EVENTS = 4096, TRACE_TEXT_LIMIT = 4096, TRACE_WINDOW = 1,
+       TRACE_VERSION_OFFSET = 8, TRACE_COMPOSITION_VERSION = 2 };
 #define TRACE_BYTES ((size_t)16 * 1024 * 1024)
 
 static const uint8_t header[] = {'B', 'L', 'I', 'T', 'I', 'N', 'P', 'T', 1, 0, 0, 0};
 static const char trace_limit[] = "input trace exceeds its limits or cannot allocate storage";
 static const char invalid_trace[] = "input trace has an invalid or truncated frame";
 
-enum { TRACE_KEY_DOWN = 1, TRACE_KEY_UP, TRACE_BUTTON_DOWN, TRACE_BUTTON_UP, TRACE_TEXT, TRACE_FOCUS_LOST };
+enum { TRACE_KEY_DOWN = 1, TRACE_KEY_UP, TRACE_BUTTON_DOWN, TRACE_BUTTON_UP, TRACE_TEXT, TRACE_FOCUS_LOST,
+       TRACE_COMPOSITION };
 
 static bool append(InputTrace *trace, const void *data, size_t size)
 {
@@ -75,7 +77,7 @@ const char *input_trace_event(InputTrace *trace, SDL_WindowID window, const SDL_
     if (!window) {
         return NULL;
     }
-    uint8_t field[6];
+    uint8_t field[11];
     size_t size;
     const char *text = NULL;
     size_t length = 0;
@@ -113,6 +115,19 @@ const char *input_trace_event(InputTrace *trace, SDL_WindowID window, const SDL_
         binary_store_word(field + 1, 2, true, length);
         size = 3;
         break;
+    case SDL_EVENT_TEXT_EDITING:
+        if (event->edit.windowID != window) return NULL;
+        text = event->edit.text ? event->edit.text : "";
+        length = strlen(text);
+        if (length > TRACE_TEXT_LIMIT || !trace_text_valid(text, length)) {
+            return "recorded text composition is invalid or too long";
+        }
+        field[0] = TRACE_COMPOSITION;
+        binary_store_word(field + 1, 2, true, length);
+        binary_store_word(field + 3, 4, true, (uint32_t)event->edit.start);
+        binary_store_word(field + 7, 4, true, (uint32_t)event->edit.length);
+        size = 11;
+        break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         if (event->window.windowID != window) {
             return NULL;
@@ -125,6 +140,7 @@ const char *input_trace_event(InputTrace *trace, SDL_WindowID window, const SDL_
     if (trace->events == TRACE_FRAME_EVENTS || !append(trace, field, size) || (length && !append(trace, text, length))) {
         return trace_limit;
     }
+    if (field[0] == TRACE_COMPOSITION) trace->bytes.data[TRACE_VERSION_OFFSET] = TRACE_COMPOSITION_VERSION;
     ++trace->events;
     return NULL;
 }
@@ -145,6 +161,12 @@ const char *input_trace_end(InputTrace *trace, bool has_position, Vec2 position,
 void input_trace_duration(InputTrace *trace, uint64_t duration)
 {
     binary_store_word(trace->bytes.data + trace->offset, 8, true, duration);
+}
+
+static int32_t load_edit_offset(const uint8_t *data)
+{
+    int64_t offset = (int64_t)binary_load_word(data, 4, true);
+    return (int32_t)(offset > INT32_MAX ? offset - (INT64_C(1) << 32) : offset);
 }
 
 static const char *replay_event(Input *input, const uint8_t *body, size_t limit, size_t *offset)
@@ -188,20 +210,23 @@ static const char *replay_event(Input *input, const uint8_t *body, size_t limit,
         };
         size = 2;
         break;
-    case TRACE_TEXT: {
-        if (left < 3) {
-            return invalid_trace;
-        }
+    case TRACE_TEXT: case TRACE_COMPOSITION: {
+        bool composing = data[0] == TRACE_COMPOSITION;
+        size_t prefix = composing ? 11 : 3;
+        if (left < prefix || (composing && body[TRACE_VERSION_OFFSET] < TRACE_COMPOSITION_VERSION)) return invalid_trace;
         size_t length = (size_t)binary_load_word(data + 1, 2, true);
-        if (length > TRACE_TEXT_LIMIT || length > left - 3 || !trace_text_valid((const char *)data + 3, length)) {
+        if (length > TRACE_TEXT_LIMIT || length > left - prefix || !trace_text_valid((const char *)data + prefix, length)) {
             return invalid_trace;
         }
-        memcpy(text, data + 3, length);
+        memcpy(text, data + prefix, length);
         text[length] = '\0';
-        event.type = SDL_EVENT_TEXT_INPUT;
-        event.text.windowID = TRACE_WINDOW;
-        event.text.text = text;
-        size = 3 + length;
+        if (composing) {
+            event.edit = (SDL_TextEditingEvent){.type = SDL_EVENT_TEXT_EDITING, .windowID = TRACE_WINDOW, .text = text,
+                .start = load_edit_offset(data + 3), .length = load_edit_offset(data + 7)};
+        } else {
+            event.text = (SDL_TextInputEvent){.type = SDL_EVENT_TEXT_INPUT, .windowID = TRACE_WINDOW, .text = text};
+        }
+        size = prefix + length;
         break;
     }
     case TRACE_FOCUS_LOST:
@@ -278,7 +303,11 @@ const char *input_trace_open(InputTrace *trace, const char *record, const char *
     if (failure) {
         return strerror(failure);
     }
-    if (trace->bytes.count < sizeof header || memcmp(trace->bytes.data, header, sizeof header)) {
+    const uint8_t *bytes = trace->bytes.data;
+    if (trace->bytes.count < sizeof header || memcmp(bytes, header, TRACE_VERSION_OFFSET) ||
+        (bytes[TRACE_VERSION_OFFSET] != 1 && bytes[TRACE_VERSION_OFFSET] != TRACE_COMPOSITION_VERSION) ||
+        memcmp(bytes + TRACE_VERSION_OFFSET + 1, header + TRACE_VERSION_OFFSET + 1,
+               sizeof header - TRACE_VERSION_OFFSET - 1)) {
         return "input trace header is invalid or uses an unsupported version";
     }
     trace->offset = sizeof header;

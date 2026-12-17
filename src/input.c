@@ -122,6 +122,8 @@ struct Input {
     TextBuffer editing;
     int64_t editing_start;
     int64_t editing_length;
+    bool composing;
+    bool composition_input;
     TouchFinger *touches;
     size_t touch_count;
     size_t touch_capacity;
@@ -238,6 +240,8 @@ void input_begin_frame(Input *input)
         input->frame_pads.count = 0;
         input->frame_text.count = 0;
         input->edit_count = 0;
+        input->composing = input->editing.count > 0;
+        input->composition_input = false;
         input->frame_touches.count = 0;
     }
 }
@@ -511,9 +515,11 @@ static const char *receive_editing(Input *input, const SDL_TextEditingEvent *eve
         }
         memcpy(input->editing.data, event->text, bytes);
     }
+    input->composition_input |= bytes > 0 || input->editing.count > 0;
     input->editing.count = bytes;
     input->editing_start = event->start;
     input->editing_length = event->length;
+    input->composing |= bytes > 0;
     return NULL;
 }
 
@@ -538,6 +544,11 @@ static const char *record_edit(Input *input, InputEditEvent event)
 
 static const char *record_edit_key(Input *input, const SDL_KeyboardEvent *key)
 {
+    // A native IME can commit or clear its composition in the same batch as Return or Escape.
+    if (input->composing) {
+        input->composition_input = true;
+        return NULL;
+    }
     switch (key->scancode) {
     case SDL_SCANCODE_LEFT: case SDL_SCANCODE_RIGHT: case SDL_SCANCODE_UP: case SDL_SCANCODE_DOWN:
     case SDL_SCANCODE_HOME: case SDL_SCANCODE_END: case SDL_SCANCODE_BACKSPACE: case SDL_SCANCODE_DELETE:
@@ -765,6 +776,16 @@ Text input_text_editing(const Input *input, int64_t *start, int64_t *length)
     *start = input->editing.count ? input->editing_start : -1;
     *length = input->editing.count ? input->editing_length : -1;
     return input_text_view(&input->editing);
+}
+
+bool input_composing(const Input *input)
+{
+    return input && input->composing;
+}
+
+bool input_composition_input(const Input *input)
+{
+    return input && input->composition_input;
 }
 
 void input_clear_editing(Input *input)

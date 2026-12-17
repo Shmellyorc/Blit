@@ -899,7 +899,8 @@ if(BUILD_TESTING)
                     set_tests_properties(desktop.input PROPERTIES LABELS desktop TIMEOUT 35)
                     add_test(NAME desktop.ui COMMAND ${Python3_EXECUTABLE} -B
                         "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_x11.py" $<TARGET_FILE:blit>
-                        "${BLIT_XVFB_EXECUTABLE}" "${BLIT_XDOTOOL_EXECUTABLE}" "${BLIT_SETXKBMAP_EXECUTABLE}")
+                        "${BLIT_XVFB_EXECUTABLE}" "${BLIT_XDOTOOL_EXECUTABLE}" "${BLIT_SETXKBMAP_EXECUTABLE}"
+                        "${BLIT_XCLIP_EXECUTABLE}")
                     set_tests_properties(desktop.ui PROPERTIES LABELS desktop TIMEOUT 35)
                     execute_process(COMMAND ${Python3_EXECUTABLE} -c
                         "from PIL import features; assert features.check_feature('xcb')"

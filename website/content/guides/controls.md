@@ -105,6 +105,8 @@ blit --record-input session.inp main.bl
 ### Repeat the input
 
 Keep the script unchanged. Replay supplies the recorded inputs to the program.
+For text input, it replays both committed UTF-8 and the input method's
+provisional text, caret, and selection.
 
 ```sh
 blit --virtual-time --replay-input session.inp main.bl

@@ -1,5 +1,6 @@
 """Verify retained UI input against native X11 mouse and keyboard events."""
 
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -11,6 +12,7 @@ from input_x11 import exercise
 PROGRAM = r"""
 import fs
 import input
+import system
 import time
 import ui
 import window
@@ -112,28 +114,33 @@ fn update(delta : float)
         assert(input.text_active())
         advance("compose")
     else if phase == 8 and ui.value(entry) == "café" then
+        advance("cut-entry")
+    else if phase == 9 and ui.value(entry) == "" then
+        assert(system.get_clipboard() == "café")
+        advance("paste-entry")
+    else if phase == 10 and ui.value(entry) == "café" then
         advance("backspace")
-    else if phase == 9 and ui.value(entry) == "caf" then
+    else if phase == 11 and ui.value(entry) == "caf" then
         advance("replace-entry")
-    else if phase == 10 and entry_submitted == 1 then
+    else if phase == 12 and entry_submitted == 1 then
         assert(ui.value(entry) == "new")
         advance("tab-notes")
-    else if phase == 11 and ui.focused() == notes then
+    else if phase == 13 and ui.focused() == notes then
         assert(input.text_active())
         window.set_fps_cap(5)
         advance("type-notes")
-    else if phase == 12 and notes_submitted == 1 then
+    else if phase == 14 and notes_submitted == 1 then
         window.set_fps_cap(60)
         advance("back-tab")
-    else if phase == 13 and ui.focused() == entry then
+    else if phase == 15 and ui.focused() == entry then
         assert(input.text_active())
         advance("back-tab-again")
-    else if phase == 14 and ui.focused() == option then
+    else if phase == 16 and ui.focused() == option then
         assert(not input.text_active())
         advance("resize")
-    else if phase == 15 and window.size() == vec2(800, 570) then
+    else if phase == 17 and window.size() == vec2(800, 570) then
         advance("click-resized-front")
-    else if phase == 16 and top_presses == 2 then
+    else if phase == 18 and top_presses == 2 then
         assert(ui.focused() == front)
         bounds := ui.bounds(clipped_button)
         click := window.to_pixels(vec2(bounds.x + 3, bounds.y + 3))
@@ -141,7 +148,7 @@ fn update(delta : float)
         y := convert(click.y, "int")
         fs.write_text("clipped-point", "{x} {y}")
         advance("click-clipped")
-    else if phase == 17 and input.mouse_released("left") then
+    else if phase == 19 and input.mouse_released("left") then
         point := input.mouse_position()
         bounds := ui.bounds(clipped_button)
         assert(point.x >= bounds.x and point.x < bounds.x + bounds.width)
@@ -193,6 +200,10 @@ def drive_ui(xdo, wait_for, directory):
     wait_for("compose")
     xdo("type", "caf")
     xdo("key", "dead_acute", "e")
+    wait_for("cut-entry")
+    xdo("key", "ctrl+a", "ctrl+x")
+    wait_for("paste-entry")
+    xdo("key", "ctrl+v")
     wait_for("backspace")
     xdo("key", "BackSpace")
     wait_for("replace-entry")
@@ -226,7 +237,9 @@ def drive_ui(xdo, wait_for, directory):
 
 
 if __name__ == "__main__":
+    binary, xvfb, xdotool, setxkbmap, xclip = sys.argv[1:]
+    os.environ["PATH"] = os.pathsep.join((str(Path(xclip).resolve().parent), os.environ.get("PATH", "")))
     with tempfile.TemporaryDirectory(prefix="blit-ui-x11-") as temporary:
         directory = Path(temporary)
-        exercise(*sys.argv[1:], directory, PROGRAM,
+        exercise(binary, xvfb, xdotool, setxkbmap, directory, PROGRAM,
                  lambda xdo, wait_for, env: drive_ui(xdo, wait_for, directory), "native retained UI input verified")

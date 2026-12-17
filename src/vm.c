@@ -10192,37 +10192,35 @@ static bool native_ui_draw(Vm *vm, const Frame *frame, UiNode *node, const Slot 
     return draw_ui_tree(vm, frame, node, args, &vm->ui);
 }
 
+static const char *stop_ui_ime(Vm *vm)
+{
+    if (!vm->ui.editor.generation) return NULL;
+    const char *failure = graphics_text_active(vm->graphics) ? graphics_text_input(vm->graphics, false, NULL, 0) : NULL;
+    if (failure) return failure;
+    ui_clear_composition(heap_ui_node(&vm->heap, vm->ui.editor));
+    vm->ui.editor = (ObjectHandle){0};
+    input_track_edits(vm->input, false);
+    input_clear_editing(vm->input);
+    return NULL;
+}
+
 static const char *update_ui_ime(Vm *vm)
 {
     UiNode *focused = heap_ui_node(&vm->heap, vm->ui.focused);
     bool editable = ui_editable(focused) && ui_focusable(focused) && ui_scene_accepts_input(vm);
-    if (!graphics_is_open(vm->graphics)) {
-        bool replay_edit = editable && vm->input_trace.mode == INPUT_TRACE_REPLAY;
-        if (!replay_edit && vm->ui.editing) input_clear_editing(vm->input);
-        vm->ui.editing = replay_edit;
-        input_track_edits(vm->input, replay_edit);
-        return NULL;
+    bool window = graphics_is_open(vm->graphics);
+    if (!editable || (!window && vm->input_trace.mode != INPUT_TRACE_REPLAY)) return stop_ui_ime(vm);
+    if (!object_handle_equal(vm->ui.editor, vm->ui.focused)) {
+        const char *failure = stop_ui_ime(vm);
+        if (failure) return failure;
     }
-    if (!editable) {
-        if (!vm->ui.editing) {
-            return NULL;
-        }
-        const char *failure = graphics_text_input(vm->graphics, false, NULL, 0);
-        if (!failure) {
-            vm->ui.editing = false;
-            input_track_edits(vm->input, false);
-            input_clear_editing(vm->input);
-        }
-        return failure;
-    }
+    if (!input_create(&vm->input)) return "out of memory initializing UI text input";
     double caret;
     Rect box = ui_editing_area(focused, &caret);
-    if (!(box.width > 0 && box.height > 0)) {
-        return NULL;
-    }
-    const char *failure = graphics_text_input(vm->graphics, true, &box, caret);
+    if (window && !(box.width > 0 && box.height > 0)) return NULL;
+    const char *failure = window ? graphics_text_input(vm->graphics, true, &box, caret) : NULL;
     if (!failure) {
-        vm->ui.editing = true;
+        vm->ui.editor = vm->ui.focused;
         input_track_edits(vm->input, true);
     }
     return failure;
@@ -10308,16 +10306,18 @@ static void read_ui_input(Vm *vm, UiInputFrame *frame)
     UiNode *focused = heap_ui_node(&vm->heap, vm->ui.focused);
     bool editing = ui_editable(focused);
     bool collection = ui_has_items(focused);
-    bool tab = ui_key(input, "Tab", INPUT_PRESSED);
-    frame->previous = input_key_chord(input, text_from_cstr("Tab"), SDL_KMOD_SHIFT);
-    frame->next = tab && !frame->previous;
-    frame->left = ui_key(input, "Left", INPUT_PRESSED);
-    frame->right = ui_key(input, "Right", INPUT_PRESSED);
-    frame->up = ui_key(input, "Up", INPUT_PRESSED);
-    frame->down = ui_key(input, "Down", INPUT_PRESSED);
-    frame->cancel = ui_key(input, "Escape", INPUT_PRESSED);
-    frame->home = ui_key(input, "Home", INPUT_PRESSED);
-    frame->end = ui_key(input, "End", INPUT_PRESSED);
+    if (!editing || !input_composing(input)) {
+        bool tab = ui_key(input, "Tab", INPUT_PRESSED);
+        frame->previous = input_key_chord(input, text_from_cstr("Tab"), SDL_KMOD_SHIFT);
+        frame->next = tab && !frame->previous;
+        frame->left = ui_key(input, "Left", INPUT_PRESSED);
+        frame->right = ui_key(input, "Right", INPUT_PRESSED);
+        frame->up = ui_key(input, "Up", INPUT_PRESSED);
+        frame->down = ui_key(input, "Down", INPUT_PRESSED);
+        frame->cancel = ui_key(input, "Escape", INPUT_PRESSED);
+        frame->home = ui_key(input, "Home", INPUT_PRESSED);
+        frame->end = ui_key(input, "End", INPUT_PRESSED);
+    }
     bool space = !editing && ui_key(input, "Space", INPUT_PRESSED);
     frame->toggle_item = collection && space;
     frame->activate = !editing && (ui_key(input, "Return", INPUT_PRESSED) ||
@@ -10387,7 +10387,8 @@ static const char *apply_ui_edit_batch(Vm *vm, UiNode *editor, UiNotices *notice
     }
     int64_t start, length;
     Text composition = input_text_editing(vm->input, &start, &length);
-    return valid_utf8(composition) ? ui_set_composition(editor, composition) : "UI input needs valid UTF-8";
+    *consumed |= input_composition_input(vm->input);
+    return valid_utf8(composition) ? ui_set_composition(editor, composition, start, length) : "UI input needs valid UTF-8";
 }
 
 static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slot *args, Value *result)
@@ -10426,6 +10427,7 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
     Vec2 target;
     input.viewport = graphics_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
     ObjectHandle focused = vm->ui.focused;
+    bool composing = ui_composing(heap_ui_node(&vm->heap, focused));
     if (!failure) {
         read_ui_input(vm, &input);
         if (input.pointer_present && !input.pointer_outside) {
@@ -10457,7 +10459,8 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
     if (!failure && object_handle_equal(focused, vm->ui.focused)) {
         UiNode *editor = heap_ui_node(&vm->heap, focused);
         if (ui_editable(editor)) {
-            failure = apply_ui_edit_batch(vm, editor, &notices, &consumed);
+            failure = composing && !ui_composing(editor) ? stop_ui_ime(vm) :
+                      apply_ui_edit_batch(vm, editor, &notices, &consumed);
         }
     }
     if (!failure && node) {
@@ -13092,7 +13095,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         if (!check_heap(vm, frame, span, heap_free(&vm->heap, args[0].value))) {
             return false;
         }
-        if (vm->ui.editing && !heap_ui_node(&vm->heap, vm->ui.focused)) {
+        if (vm->ui.editor.generation && !heap_ui_node(&vm->heap, vm->ui.editor)) {
             const char *failure = update_ui_ime(vm);
             if (failure) {
                 return runtime_error(vm, frame, failure);
@@ -16450,7 +16453,7 @@ static bool fire_timers(Vm *vm, Fiber *origin, Frame caller)
 
 static bool scheduler_step(Vm *vm, Fiber *foreground, uint64_t now, Fiber *origin, Frame caller)
 {
-    if (vm->ui.editing && (!ui_focusable(heap_ui_node(&vm->heap, vm->ui.focused)) || !ui_scene_accepts_input(vm))) {
+    if (vm->ui.editor.generation && (!ui_focusable(heap_ui_node(&vm->heap, vm->ui.focused)) || !ui_scene_accepts_input(vm))) {
         const char *failure = update_ui_ime(vm);
         if (failure) {
             return runtime_error(vm, &caller, failure);

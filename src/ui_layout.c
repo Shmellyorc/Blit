@@ -209,6 +209,35 @@ static const Font *layout_font(const UiNode *node)
     return node->font;
 }
 
+static const char *shape_composition(UiNode *node, const Font *font, const TextLayoutOptions *options)
+{
+    UiComposition *composition = node->composition;
+    size_t first = node->caret < node->selection ? node->caret : node->selection;
+    size_t after = node->caret > node->selection ? node->caret : node->selection;
+    size_t length = node->text.length - (after - first) + composition->text.length;
+    char *preview = malloc(length);
+    if (!preview) return "out of memory laying out UI text composition";
+    if (first) memcpy(preview, node->text.data, first);
+    memcpy(preview + first, composition->text.data, composition->text.length);
+    if (after < node->text.length) {
+        memcpy(preview + first + composition->text.length, node->text.data + after, node->text.length - after);
+    }
+    Text text = {preview, length};
+    TextLayout layout;
+    const char *failure = text_layout(font, text, options, &layout);
+    if (failure) {
+        free(preview);
+        return failure;
+    }
+    free((char *)composition->preview.data);
+    text_layout_destroy(&composition->glyphs);
+    composition->preview = text;
+    composition->glyphs = layout;
+    composition->first = first;
+    composition->replaced = after - first;
+    return NULL;
+}
+
 static const char *measure(UiNode *node, const Font *font, double size, Vec2 offered)
 {
     const Font *local_font = layout_font(node);
@@ -342,18 +371,10 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
             double indicator = ui_submenu(node) ? 16 : 0;
             content = (Vec2){replacement.width + indicator, replacement.height};
         }
-        if (node->composition.length) {
-            options.wrap = 0;
-            options.align = TEXT_ALIGN_LEFT;
-            failure = text_layout(text_font, node->composition, &options, &replacement);
-            if (failure) {
-                return failure;
-            }
-        } else {
-            replacement = (TextLayout){0};
+        if (node->composition) {
+            failure = shape_composition(node, text_font, &options);
+            if (failure) return failure;
         }
-        text_layout_destroy(&node->composition_glyphs);
-        node->composition_glyphs = replacement;
     }
     const UiSkin *skin = ui_effective_skin(node);
     if (skin) {
@@ -589,7 +610,8 @@ Vec2 ui_text_origin(const UiNode *node)
 {
     Rect area = node->kind == UI_MENUITEM ? ui_menu_caption(node) : ui_content_bounds(node);
     double x = area.x, y = area.y;
-    double space = fmax(0, area.width - node->glyphs.width);
+    const TextLayout *layout = ui_display_glyphs(node);
+    double space = fmax(0, area.width - layout->width);
     TextAlign alignment = ui_text_alignment(node);
     if (alignment == TEXT_ALIGN_RIGHT) {
         x += space;
@@ -598,7 +620,7 @@ Vec2 ui_text_origin(const UiNode *node)
         x += space / 2;
     }
     if (node->kind != UI_LABEL && node->kind != UI_TEXTAREA) {
-        double height = node->glyphs.height > 0 ? node->glyphs.height : node->glyphs.size;
+        double height = layout->height > 0 ? layout->height : layout->size;
         y += fmax(0, area.height - height) * 0.5;
     }
     return (Vec2){x - node->text_scroll.x, y - node->text_scroll.y};

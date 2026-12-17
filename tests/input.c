@@ -102,6 +102,14 @@ static int tab_input(void)
     frame = (UiInputFrame){.next = true};
     CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
     CHECK(object_handle_equal(interaction.focused, ui_handle(nodes[1])));
+    UiStyle disabled = ui_authored_style(nodes[2]);
+    disabled.enabled = false;
+    CHECK(!ui_set_style(nodes[2], disabled, 0));
+    CHECK(!ui_layout(nodes[0], NULL, (Vec2){0, 0}, (Vec2){90, 50}));
+    frame = (UiInputFrame){.pointer = {40, 10}, .viewport = {0, 0, 90, 50}, .pointer_present = true,
+                           .pointer_pressed = true, .pointer_down = true};
+    CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(ui_tab_index(nodes[0]) == 0 && object_handle_equal(interaction.focused, ui_handle(nodes[1])));
     ui_discard_notices(&notices);
     for (size_t i = 3; i-- > 0;) ui_destroy(nodes[i]);
     return 0;
@@ -885,6 +893,11 @@ static int trace_roundtrip(void)
     CHECK(!input_trace_event(&trace, window_id, &key));
     CHECK(!input_trace_event(&trace, window_id, &button));
     CHECK(!input_trace_event(&trace, window_id, &text));
+    SDL_Event editing = {.edit = {.type = SDL_EVENT_TEXT_EDITING, .windowID = window_id,
+                                  .text = "\xe6\xa3\xae", .start = 0, .length = -1}};
+    CHECK(!input_trace_event(&trace, window_id, &editing) && trace.bytes.data[8] == 2);
+    key.key.scancode = SDL_SCANCODE_RETURN;
+    CHECK(!input_trace_event(&trace, window_id, &key));
     CHECK(!input_trace_end(&trace, true, (Vec2){71.5, 24}, (Vec2){2, -5}, (Vec2){0.25, 1}));
     input_trace_duration(&trace, 4000000);
     CHECK(!input_trace_begin(&trace, 20000050));
@@ -894,6 +907,7 @@ static int trace_roundtrip(void)
 
     Input *input = NULL;
     CHECK(input_create(&input));
+    input_track_edits(input, true);
     trace.mode = INPUT_TRACE_REPLAY;
     trace.offset = 12;
     CHECK(!input_trace_replay(&trace, input) && trace.duration == 4000000);
@@ -901,9 +915,17 @@ static int trace_roundtrip(void)
     CHECK(read_key(input, INPUT_PRESSED, true) && read_mouse(input, INPUT_PRESSED, true));
     CHECK(input_mouse_delta(input).x == 2 && input_mouse_delta(input).y == -5);
     CHECK(input_mouse_wheel(input).x == 0.25 && text_equal(input_text(input), text_from_cstr("caf\xc3\xa9")));
+    int64_t start, length;
+    Text composition = input_text_editing(input, &start, &length);
+    CHECK(text_equal(composition, text_from_cstr("\xe6\xa3\xae")) && start == 0 && length == -1);
+    size_t edit_count;
+    Text committed;
+    const InputEditEvent *edits = input_edit_events(input, &edit_count, &committed);
+    CHECK(edit_count == 1 && edits[0].length == committed.length);
     input_begin_frame(input);
     CHECK(!input_trace_replay(&trace, input) && trace.duration == 20000000);
     CHECK(read_key(input, INPUT_RELEASED, true) && read_mouse(input, INPUT_RELEASED, true));
+    CHECK(!input_text_editing(input, &start, &length).length && start == -1 && length == -1);
     input_begin_fixed(input);
     CHECK(read_key(input, INPUT_PRESSED, true) && read_key(input, INPUT_RELEASED, true));
     CHECK(input_mouse_delta(input).y == -5);

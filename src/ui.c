@@ -1,5 +1,6 @@
 #include "ui_internal.h"
 #include "ui_blueprint_runtime.h"
+#include "ui_input.h"
 #ifdef BLIT_ENABLE_LOCALE
 #include "localization.h"
 #endif
@@ -251,7 +252,7 @@ void ui_destroy(UiNode *node)
     ui_unlink_theme(node);
     ui_theme_release(node->theme_resource);
     text_layout_destroy(&node->glyphs);
-    if (ui_is_text_control(node)) text_layout_destroy(&node->composition_glyphs);
+    ui_clear_composition(node);
     font_destroy(node->font);
 #ifdef BLIT_ENABLE_LOCALE
     font_destroy(node->locale_font);
@@ -283,7 +284,6 @@ void ui_destroy(UiNode *node)
     free((char *)node->name.data);
     free((char *)node->text.data);
     free(node->text_colors);
-    free((char *)node->composition.data);
     free(node->children);
     free(node->choices);
     free(node->paint);
