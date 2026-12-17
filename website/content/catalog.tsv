@@ -766,7 +766,7 @@ ui	menubutton	function	ui_node	text : string	options : array	?name : string
 ui	colorpicker	function	ui_node	?value : color	?name : string
 ui	colorpickerbutton	function	ui_node	?text : string	?value : color	?name : string
 ui	gridview	function	ui_node	?name : string
-ui	set_items	function	void	node : ui_node	items : array	?item_size : vec2	?multiple : bool
+ui	set_items	function	void	node : ui_node	items : array	?item_size : vec2	?multiple : bool	?virtualized : bool
 ui	item_selection	function	array	node : ui_node
 ui	select_item	function	void	node : ui_node	id : int	?selected : bool
 ui	set_item	function	void	node : ui_node	id : int	?text : string	?disabled : bool

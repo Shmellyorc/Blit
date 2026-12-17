@@ -1,0 +1,84 @@
+import ui
+import text
+
+fn verify(view : ui_node, tree : bool)
+    state := { created := 0, rows := {} }
+    defer free(state)
+    items := []
+    defer free(items)
+    for i in 24 then
+        item := {id := i, text := "Item {i}"}
+        if tree and i == 10 then item.parent = 0 end
+        add(items, item)
+    end
+    ui.style(view, padding = 0, spacing = 0)
+    ui.set_items(view, items, item_size = vec2(46, 20), virtualized = false)
+    ui.set_item_template(view, fn() -> ui_node
+        state.created += 1
+        return ui.label("", name = "caption")
+    end, bind = fn(row : ui_node, id : int)
+        if get(state.rows, id) != nil then assert(state.rows[id] == row) end
+        state.rows[id] = row
+    end)
+    ui.layout(view, size = vec2(50, 42))
+    assert(state.created == 24 and ui.child_count(view) == 0)
+    first := state.rows[0]
+    assert(ui.text(first) == "Item 0")
+    if tree then
+        assert(get(state.rows, 10) == nil)
+        ui.set_item_expanded(view, 0, true)
+        ui.layout(view, size = vec2(50, 42))
+        child := state.rows[10]
+        assert(ui.text(child) == "Item 10")
+        ui.set_item_expanded(view, 0, false)
+        ui.layout(view, size = vec2(50, 42))
+        ui.set_item_expanded(view, 0, true)
+        ui.layout(view, size = vec2(50, 42))
+        assert(state.rows[10] == child)
+    end
+    ui.select_item(view, 23)
+    ui.layout(view, size = vec2(50, 42))
+    last := state.rows[23]
+    assert(last != first and ui.text(last) == "Item 23")
+    assert(ui.text(first) == "Item 0")
+    ui.move_item(view, 23, view, target = 0, position = "before")
+    ui.set_scroll(view, vec2(0, 0))
+    ui.layout(view, size = vec2(50, 42))
+    assert(state.rows[23] == last and ui.bounds(last).y < ui.bounds(first).y)
+    ui.set_item(view, 23, text = "New caption")
+    ui.layout(view, size = vec2(100, 42))
+    assert(ui.text(last) == "New caption" and state.created == 24)
+
+    clear(state.rows)
+    ui.set_items(view, items, item_size = vec2(46, 20), virtualized = true)
+    ui.layout(view, size = vec2(50, 42))
+    assert(state.created > 24 and state.created < 48)
+    try
+        ui.text(first)
+        assert(false)
+    catch reason
+        words := text.split(reason, "freed")
+        defer free(words)
+        assert(count(words) > 1)
+    end
+    ui.set_item_template(view, nil)
+end
+
+list := ui.listview()
+grid := ui.gridview()
+tree := ui.treeview()
+verify(list, false)
+verify(grid, false)
+verify(tree, true)
+free(list)
+free(grid)
+free(tree)
+
+short := ui.panel(size = vec2(40, 8))
+tall := ui.panel(size = vec2(40, 24))
+variable := ui.listview([short, tall], spacing = 3, padding = 0)
+ui.layout(variable, size = vec2(50, 40))
+assert(ui.bounds(short).height == 8 and ui.bounds(tall).height == 24)
+assert(ui.bounds(tall).y == ui.bounds(short).y + 11)
+free(variable)
+print("retained collection rows verified")

@@ -79,6 +79,7 @@ typedef struct {
     int64_t id;
     Text text;
     uint64_t label_revision;
+    uint32_t retained_slot;
     bool disabled;
     bool selected;
     bool owns_caption;
@@ -139,6 +140,7 @@ typedef struct {
     uint64_t font_revision;
     TextLayoutOptions typography;
     bool multiple;
+    bool retained_rows;
 } UiCollection;
 
 struct UiItemTemplate {
@@ -151,6 +153,7 @@ struct UiItemTemplate {
     size_t first;
     size_t end;
     size_t columns;
+    bool reset_rows;
 };
 
 typedef struct UiFileDialog UiFileDialog;
@@ -411,7 +414,7 @@ void ui_free_collection(UiCollection *collection);
 void ui_release_item_captions(UiItemCaptions *captions);
 struct UiBlueprintItem;
 const char *ui_prepare_items(UiKind kind, const struct UiBlueprintItem *items, size_t count,
-                             const Text *labels, UiItemCaptions *captions, Vec2 size, bool multiple,
+                             const Text *labels, UiItemCaptions *captions, Vec2 size, bool multiple, bool virtualized,
                              UiCollection **result);
 const char *ui_set_prepared_items(UiNode *node, const UiCollection *prepared);
 void ui_free_file_dialog(UiFileDialog *dialog);

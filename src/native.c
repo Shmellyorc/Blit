@@ -1409,6 +1409,7 @@ static const ParameterInfo ui_option_parameters[] = {
 static const ParameterInfo ui_items_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("items", TYPE_ARRAY),
     GAME_PARAMETER("item_size", TYPE_VEC2), GAME_PARAMETER("multiple", TYPE_BOOL),
+    GAME_PARAMETER("virtualized", TYPE_BOOL),
 };
 static const ParameterInfo ui_item_selection_parameters[] = {GAME_PARAMETER("node", TYPE_UI_NODE)};
 static const ParameterInfo ui_set_item_parameters[] = {
@@ -2562,7 +2563,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_TREE_DROP_TARGET] = {TEXT("tree_drop_target"), ui_tree_drop_target_parameters, 2, 2, TYPE_ANY},
     [NATIVE_UI_MOVE_TREE_ITEM] = {TEXT("move_tree_item"), ui_move_tree_item_parameters, 4, 4, TYPE_VOID},
     [NATIVE_UI_GRIDVIEW] = {TEXT("gridview"), ui_grid_view_parameters, 0, 1, TYPE_UI_NODE},
-    [NATIVE_UI_SET_ITEMS] = {TEXT("set_items"), ui_items_parameters, 2, 4, TYPE_VOID},
+    [NATIVE_UI_SET_ITEMS] = {TEXT("set_items"), ui_items_parameters, 2, 5, TYPE_VOID},
     [NATIVE_UI_ITEM_SELECTION] = {TEXT("item_selection"), ui_item_selection_parameters, 1, 1, TYPE_ARRAY},
     [NATIVE_UI_SET_ITEM] = {TEXT("set_item"), ui_set_item_parameters, 2, 4, TYPE_VOID},
     [NATIVE_UI_SELECT_ITEM] = {TEXT("select_item"), ui_select_item_parameters, 2, 3, TYPE_VOID},

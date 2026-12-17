@@ -406,6 +406,7 @@ const UiPropertySpec ui_property_specs[UI_PROPERTY_COUNT] = {
     PROPERTY(TOOLTIP_DELAY, "tooltip_delay", FLOAT, ALL_NODES & ~K(TOOLTIP), BEHAVIOR),
     PROPERTY(SCROLLBAR_ARROWS, "arrows", BOOL, SCROLLBARS, STYLE),
     BOUNDS(TEXT_RUNS, "text_runs", ARRAY, K(LABEL), CONTENT, COUNT, 0, UI_TEXT_RUN_LIMIT, 0),
+    PROPERTY(VIRTUALIZED, "virtualized", BOOL, COLLECTIONS, BEHAVIOR),
 };
 
 _Static_assert(UI_CONTROL_COUNT <= 64, "UI controls need to fit in the property bitset");
@@ -551,7 +552,7 @@ Value ui_property_default(UiKind kind, UiPropertyId property)
     case UI_PROP_DROPDOWN: case UI_PROP_MODAL: case UI_PROP_DIRECTORIES: case UI_PROP_MULTIPLE:
     case UI_PROP_SCROLLBAR_ARROWS: return value_bool(false);
     case UI_PROP_SELECTED: return value_integer(0);
-    case UI_PROP_EXPANDED: case UI_PROP_RESIZABLE: return value_bool(true);
+    case UI_PROP_EXPANDED: case UI_PROP_RESIZABLE: case UI_PROP_VIRTUALIZED: return value_bool(true);
     case UI_PROP_DISMISS_OUTSIDE: return value_bool(kind == UI_POPUP);
     case UI_PROP_LOCATION: return value_string(text_from_cstr("."));
     case UI_PROP_ITEM_SIZE: return (Value){.kind = VALUE_VEC2, .as.vec2 = {96, 24}};

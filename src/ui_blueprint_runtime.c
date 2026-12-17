@@ -194,7 +194,7 @@ static const char *prepare_node_plans(UiPreparedBlueprint *prepared, const char 
         if (i && node->relation == UI_BLUEPRINT_CHILD) ++prepared->nodes[node->parent].children;
         Value delay = ui_property_default(node->kind, UI_PROP_TOOLTIP_DELAY);
         Text location = text_from_cstr(".");
-        const UiBlueprintProperty *items = NULL, *item_size = NULL, *multiple = NULL;
+        const UiBlueprintProperty *items = NULL, *item_size = NULL, *multiple = NULL, *virtualized = NULL;
         for (uint32_t j = 0; j < node->property_count; ++j) {
             const UiBlueprintProperty *property = &def->properties[node->first_property + j];
             if (property->id == UI_PROP_TOOLTIP_DELAY) delay = property->as.value;
@@ -206,12 +206,14 @@ static const char *prepare_node_plans(UiPreparedBlueprint *prepared, const char 
             if (property->id == UI_PROP_ITEMS) items = property;
             if (property->id == UI_PROP_ITEM_SIZE) item_size = property;
             if (property->id == UI_PROP_MULTIPLE) multiple = property;
+            if (property->id == UI_PROP_VIRTUALIZED) virtualized = property;
         }
         if (items && items->as.list.count) {
             Vec2 size = (item_size ? item_size->as.value : ui_property_default(node->kind, UI_PROP_ITEM_SIZE)).as.vec2;
             bool multiselect = (multiple ? multiple->as.value : ui_property_default(node->kind, UI_PROP_MULTIPLE)).as.boolean;
+            bool recycle = !virtualized || virtualized->as.value.as.boolean;
             const char *failure = ui_prepare_items(node->kind, items->as.list.items, items->as.list.count,
-                                                    labels, captions, size, multiselect, &plan->collection);
+                                                    labels, captions, size, multiselect, recycle, &plan->collection);
             if (failure) return describe_node_failure(def, i, failure, detail);
         }
         if (!game_clock_duration(delay.as.decimal, &plan->tooltip_delay))
@@ -495,9 +497,11 @@ static const char *apply_items(const NodeProperties *properties, UiNode *node)
     const PreparedNode *plan = properties->plan;
     if (plan->collection) return ui_set_prepared_items(node, plan->collection);
     if (!plan->item_template && !properties->by_id[UI_PROP_ITEMS] &&
-        !properties->by_id[UI_PROP_ITEM_SIZE] && !properties->by_id[UI_PROP_MULTIPLE]) return NULL;
-    return ui_set_items(node, NULL, 0, property_value(properties, UI_PROP_ITEM_SIZE).as.vec2,
-                        property_value(properties, UI_PROP_MULTIPLE).as.boolean);
+        !properties->by_id[UI_PROP_ITEM_SIZE] && !properties->by_id[UI_PROP_MULTIPLE] &&
+        !properties->by_id[UI_PROP_VIRTUALIZED]) return NULL;
+    return ui_set_items_mode(node, NULL, 0, property_value(properties, UI_PROP_ITEM_SIZE).as.vec2,
+                             property_value(properties, UI_PROP_MULTIPLE).as.boolean,
+                             property_value(properties, UI_PROP_VIRTUALIZED).as.boolean);
 }
 
 static const char *apply_behavior(const NodeProperties *properties, UiNode *node)

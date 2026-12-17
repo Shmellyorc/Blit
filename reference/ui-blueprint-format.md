@@ -56,6 +56,11 @@ Instances share the authored caption strings and keep their own item order,
 selection, and expanded branches. Changing a caption with `ui.set_item`
 updates that instance. Live collections retain their caption storage after
 the prepared blueprint handle is freed.
+ListView, GridView and TreeView accept a `virtualized` boolean in their
+properties. Existing assets default to `true`. With a row template and
+`virtualized = false`, each logical item gets a retained hierarchy. The
+runtime still clips its paint to the visible viewport and skips collapsed
+tree rows.
 
 The version 2 Label text run property stores a count followed by a string
 index and color flag for each run. Flag zero inherits the current text

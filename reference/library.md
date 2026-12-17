@@ -1687,7 +1687,7 @@ localization replaces the spans.
 | Function | Behavior |
 | --- | --- |
 | `ui.listview(...)`, `ui.gridview(name = "")`, `ui.treeview(name = "")` | Create a list, an automatically flowing grid, or a collapsible tree. Use `ui.set_items` to supply logical items. |
-| `ui.set_items(node, items, item_size = vec2(96, 24), multiple = false)` | Replace the logical items. Each dictionary needs a unique nonnegative integer `id`, UTF-8 `text`, and may include `disabled = true`. |
+| `ui.set_items(node, items, item_size = vec2(96, 24), multiple = false, virtualized)` | Replace the logical items. Each dictionary needs a unique nonnegative integer `id`, UTF-8 `text`, and may include `disabled = true`. Collections start with virtualization enabled and keep their current mode when `virtualized` is omitted. |
 | `ui.set_item(node, id, text, disabled)` | Update supplied fields on an existing item. Disabling a selected item removes it from the selection. |
 | `ui.item_selection(node) -> array` | Return an owned array of selected IDs in display order. |
 | `ui.select_item(node, id, selected = true)` | Change an enabled item's selection. Selecting a visible item reveals it. |
@@ -1702,10 +1702,15 @@ viewport. Use `ui.style` to set the viewport size and spacing, and
 `ui.scroll_offset` and `ui.set_scroll` to read and change the pixel offset.
 
 The view clips partial rows and retains caption layouts for a viewport-sized
-pool. The logical items can outlive any cached caption. Replacing items
-preserves the selection and keyboard position of enabled IDs that still exist.
-ListView also supports its ordinary child-container constructor for variable
-layouts. Use the child array or the logical item API for each view.
+pool by default. Pass `virtualized = false` on a list, grid, or tree to keep
+one row hierarchy per logical item when using a row template. The same
+hierarchy follows its item while scrolling, resizing, collapsing branches,
+or reordering within the view. Replacing the item list or transferring items
+between views rebuilds the affected retained rows. Selection and keyboard
+position follow enabled IDs that still exist. The optional retained mode
+uses memory proportional to the item count, so use it for small collections
+that need per-item node state. Use the ordinary ListView child constructor
+for variable-sized retained children.
 
 Click to select an enabled item. A multiple-selection view toggles the clicked
 item and preserves the rest. Arrow keys and the gamepad D-pad move the active

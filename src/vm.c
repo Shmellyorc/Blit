@@ -9629,8 +9629,13 @@ static bool sync_ui_item_rows(Vm *vm, const Frame *frame, Value owner, UiNode *n
     bool collection = ui_has_items(node);
     const UiItemTemplate *template = ui_item_template(node);
     if (template) {
-        size_t capacity = ui_prepare_item_rows(node, clip);
         Value view = heap_ui_ref(node);
+        if (ui_item_rows_need_reset(node)) {
+            while (ui_child_count(node)) {
+                if (!check_heap(vm, frame, active_span(frame), heap_ui_discard_row(&vm->heap, view, frame->id))) return false;
+            }
+        }
+        size_t capacity = ui_prepare_item_rows(node, clip);
         while (ui_child_count(node) > capacity) {
             if (!check_heap(vm, frame, active_span(frame), heap_ui_discard_row(&vm->heap, view, frame->id))) return false;
         }
@@ -9872,7 +9877,8 @@ static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, cons
     }
     if (!failure && status == HEAP_OK) {
         Vec2 size = args[2].bound ? args[2].value.as.vec2 : (Vec2){96, 24};
-        failure = ui_set_items(node, items, count, size, args[3].bound && args[3].value.as.boolean);
+        bool virtualized = args[4].bound ? args[4].value.as.boolean : ui_items_virtualized(node);
+        failure = ui_set_items_mode(node, items, count, size, args[3].bound && args[3].value.as.boolean, virtualized);
     }
     free(items);
     return check_heap(vm, frame, span, status) && ui_failure(vm, frame, operation, failure);

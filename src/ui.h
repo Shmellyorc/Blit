@@ -292,6 +292,9 @@ typedef enum { UI_TREE_BEFORE, UI_TREE_AFTER, UI_TREE_INSIDE } UiTreePlacement;
 enum { UI_ITEM_LIMIT = 1000000, UI_ITEM_CAPTION_BYTES = 4096 };
 
 const char *ui_set_items(UiNode *node, const UiItemSpec *items, size_t count, Vec2 item_size, bool multiple);
+const char *ui_set_items_mode(UiNode *node, const UiItemSpec *items, size_t count, Vec2 item_size, bool multiple,
+                             bool virtualized);
+bool ui_items_virtualized(const UiNode *node);
 const char *ui_set_item(UiNode *node, int64_t id, const Text *caption, const bool *disabled, bool *changed);
 bool ui_is_collection_kind(UiKind kind);
 bool ui_has_items(const UiNode *node);
@@ -308,6 +311,7 @@ const char *ui_record_item_binding(UiNode *view, size_t position);
 const char *ui_invalidate_item(UiNode *view, int64_t id);
 Value ui_item_factory(const UiNode *view);
 size_t ui_prepare_item_rows(UiNode *view, Rect clip);
+bool ui_item_rows_need_reset(const UiNode *view);
 const char *ui_layout_item_rows(UiNode *view);
 Rect ui_child_viewport(const UiNode *node, Rect clip);
 const char *ui_item_expanded(const UiNode *node, int64_t id, bool *expanded);

@@ -278,6 +278,7 @@ static const char *build_items(UiKind kind, const UiCollection *old, const UiIte
         Text caption = items[i].text;
         UiItem *item = &next->items[i];
         item->id = items[i].id;
+        item->retained_slot = (uint32_t)i;
         item->disabled = items[i].disabled;
         if (!copy_item_caption(item, caption)) {
             failure = "out of memory copying UI item caption";
@@ -305,7 +306,7 @@ static const char *build_items(UiKind kind, const UiCollection *old, const UiIte
 }
 
 const char *ui_prepare_items(UiKind kind, const UiBlueprintItem *items, size_t count,
-                             const Text *labels, UiItemCaptions *captions, Vec2 size, bool multiple,
+                             const Text *labels, UiItemCaptions *captions, Vec2 size, bool multiple, bool virtualized,
                              UiCollection **result)
 {
     if (!valid_item_dimensions(kind, size)) return "invalid collection count or dimensions";
@@ -314,7 +315,8 @@ const char *ui_prepare_items(UiKind kind, const UiBlueprintItem *items, size_t c
     if (failure) return failure;
     for (size_t i = 0; i < count; ++i) {
         const UiBlueprintItem *item = &items[i];
-        next->items[i] = (UiItem){.id = item->id, .text = labels[item->text], .disabled = item->disabled};
+        next->items[i] = (UiItem){.id = item->id, .text = labels[item->text],
+                                 .retained_slot = (uint32_t)i, .disabled = item->disabled};
         next->by_id[i] = (UiItemIndex){item->id, i};
     }
     failure = index_items(next);
@@ -335,6 +337,7 @@ const char *ui_prepare_items(UiKind kind, const UiBlueprintItem *items, size_t c
         return failure;
     }
     next->captions = captions;
+    next->retained_rows = !virtualized;
     ++captions->references;
     *result = next;
     return NULL;
@@ -342,11 +345,14 @@ const char *ui_prepare_items(UiKind kind, const UiBlueprintItem *items, size_t c
 
 static void install_items(UiNode *node, UiCollection *next)
 {
-    ui_free_collection(node->node_overrides->collection);
+    UiCollection *old = ui_collection(node);
+    bool reset_rows = next->retained_rows || (old && old->retained_rows);
+    ui_free_collection(old);
     node->node_overrides->collection = next;
     if (node->node_overrides->item_template) {
         UiItemTemplate *template = node->node_overrides->item_template;
         template->end = 0;
+        template->reset_rows |= reset_rows;
         if (!++template->generation) {
             template->generation = 1;
             for (size_t i = 0; i < node->child_count; ++i) {
@@ -370,12 +376,25 @@ static const char *configure_items(UiNode *node, UiCollection *next)
 
 const char *ui_set_items(UiNode *node, const UiItemSpec *items, size_t count, Vec2 size, bool multiple)
 {
+    return ui_set_items_mode(node, items, count, size, multiple, ui_items_virtualized(node));
+}
+
+bool ui_items_virtualized(const UiNode *node)
+{
+    const UiCollection *collection = ui_collection(node);
+    return !collection || !collection->retained_rows;
+}
+
+const char *ui_set_items_mode(UiNode *node, const UiItemSpec *items, size_t count, Vec2 size, bool multiple, bool virtualized)
+{
     const UiCollection *old = ui_collection(node);
     if (!ui_is_collection_kind(node->kind) || (node->child_count && !old))
         return "collection items require a listview, gridview or treeview without ordinary children";
     UiCollection *next;
     const char *failure = build_items(node->kind, old, items, count, size, multiple, &next);
-    return failure ? failure : configure_items(node, next);
+    if (failure) return failure;
+    next->retained_rows = !virtualized;
+    return configure_items(node, next);
 }
 
 const char *ui_set_prepared_items(UiNode *node, const UiCollection *prepared)
@@ -399,6 +418,7 @@ const char *ui_set_prepared_items(UiNode *node, const UiCollection *prepared)
     memcpy(next->items, prepared->items, count * sizeof *next->items);
     memcpy(next->by_id, prepared->by_id, count * sizeof *next->by_id);
     next->captions = prepared->captions;
+    next->retained_rows = prepared->retained_rows;
     ++next->captions->references;
     return configure_items(node, next);
 }
@@ -648,6 +668,8 @@ static const char *transfer_items(UiNode *source, UiNode *destination, const UiI
         new_destination->items[index].selected = true;
         if (!new_destination->multiple) new_destination->single = index;
     }
+    new_source->retained_rows = from->retained_rows;
+    new_destination->retained_rows = to->retained_rows;
     install_items(source, new_source);
     install_items(destination, new_destination);
     return NULL;
@@ -753,6 +775,7 @@ void ui_collection_typography(UiNode *node, const Font *font, TextLayoutOptions 
 
 static size_t slot_capacity(const UiCollection *collection, Rect content)
 {
+    if (collection->retained_rows) return collection->count;
     if (content.width <= 0 || content.height <= 0) return 0;
     size_t rows = (size_t)ceil(content.height / collection->pitch_y) + 2;
     size_t count = ui_collection_visible_count(collection);
@@ -760,16 +783,24 @@ static size_t slot_capacity(const UiCollection *collection, Rect content)
     return rows * collection->columns;
 }
 
+bool ui_item_rows_need_reset(const UiNode *view)
+{
+    const UiItemTemplate *template = ui_item_template(view);
+    return template && template->reset_rows;
+}
+
 size_t ui_prepare_item_rows(UiNode *view, Rect clip)
 {
     UiItemTemplate *template = view->node_overrides->item_template;
+    if (!view->child_count) template->reset_rows = false;
     const UiCollection *collection = view->node_overrides->collection;
     Rect area = ui_content_bounds(view);
     Rect visible = ui_intersection(area, clip);
     size_t first, end;
     ui_collection_range(view, visible, &first, &end);
     template->first = template->end = template->columns = 0;
-    if (first == end) return 0;
+    size_t retained = collection->retained_rows ? collection->count : 0;
+    if (first == end) return retained;
     size_t stride = collection->columns;
     double left = (visible.x - area.x) / collection->pitch_x;
     double right = (visible.x + visible.width - area.x) / collection->pitch_x;
@@ -780,7 +811,7 @@ size_t ui_prepare_item_rows(UiNode *view, Rect clip)
     template->columns = end_column - start_column;
     size_t rows = (size_t)ceil(visible.height / collection->pitch_y) + 2;
     size_t count = ui_collection_visible_count(collection);
-    if (!template->columns || template->first >= end) return 0;
+    if (!template->columns || template->first >= end || retained) return retained;
     if (rows > count / template->columns) return count;
     return rows * template->columns;
 }
@@ -902,9 +933,14 @@ UiNode *ui_item_row_node(const UiNode *view, size_t position)
 {
     const UiItemTemplate *template = view->node_overrides->item_template;
     if (!template || position < template->first || position >= template->end || !view->child_count) return NULL;
-    size_t stride = view->node_overrides->collection->columns;
+    const UiCollection *collection = ui_collection(view);
+    size_t stride = collection->columns;
     size_t column = (position - template->first) % stride;
     if (column >= template->columns) return NULL;
+    if (collection->retained_rows) {
+        size_t slot = collection->items[ui_collection_index(collection, position)].retained_slot;
+        return slot < view->child_count ? view->children[slot] : NULL;
+    }
     size_t slot = (position / stride * template->columns + column) % view->child_count;
     return view->children[slot];
 }
@@ -1112,7 +1148,8 @@ const char *ui_collection_label(UiNode *node, size_t row, const TextLayout **lab
         collection->slots = slots;
         collection->slot_count = capacity;
     }
-    return layout_collection_caption(collection, &collection->slots[row % capacity], index, label);
+    size_t slot = collection->retained_rows ? item->retained_slot : row % capacity;
+    return layout_collection_caption(collection, &collection->slots[slot], index, label);
 }
 
 const char *ui_collection_preview_label(UiNode *node, size_t index, const TextLayout **label)

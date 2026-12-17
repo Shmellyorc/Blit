@@ -235,16 +235,17 @@ static void test_prepared_collections(void)
     };
     UiBlueprintNode nodes[] = {
         {UI_VBOX, UI_BLUEPRINT_CHILD, UI_BLUEPRINT_NONE, 0, 0},
-        {UI_LISTVIEW, UI_BLUEPRINT_CHILD, 0, 0, 1},
-        {UI_TREEVIEW, UI_BLUEPRINT_CHILD, 0, 1, 1},
+        {UI_LISTVIEW, UI_BLUEPRINT_CHILD, 0, 0, 2},
+        {UI_TREEVIEW, UI_BLUEPRINT_CHILD, 0, 2, 1},
     };
     UiBlueprintProperty properties[] = {
         {.id = UI_PROP_ITEMS, .as.list = {3, {.items = flat}}},
+        {.id = UI_PROP_VIRTUALIZED, .as.value = {.kind = VALUE_BOOL, .as.boolean = false}},
         {.id = UI_PROP_ITEMS, .as.list = {3, {.items = branches}}},
     };
     const UiBlueprint blueprint = {
         .strings = strings, .string_count = 2, .nodes = nodes, .node_count = 3,
-        .properties = properties, .property_count = 2,
+        .properties = properties, .property_count = 3,
     };
     FileBytes file;
     CHECK(!ui_blueprint_encode(&blueprint, &file));
@@ -266,6 +267,7 @@ static void test_prepared_collections(void)
     UiNode *list_a = ui_child(a, 0), *tree_a = ui_child(a, 1);
     UiNode *list_b = ui_child(b, 0), *tree_b = ui_child(b, 1);
     CHECK(list_a && tree_a && list_b && tree_b);
+    CHECK(!ui_items_virtualized(list_a) && !ui_items_virtualized(list_b) && ui_items_virtualized(tree_a));
     UiCollection *collection_a = ui_collection(list_a), *collection_b = ui_collection(list_b);
     UiCollection *hierarchy_a = ui_collection(tree_a), *hierarchy_b = ui_collection(tree_b);
     CHECK(collection_a->items != collection_b->items && collection_a->by_id != collection_b->by_id);
