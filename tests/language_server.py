@@ -639,6 +639,8 @@ owner := hud.panel(layer)
 hud.get_tooltip(owner)
 hud.pick(owner, vec2(1, 1), viewport = rect(0, 0, 100, 100), preview_overlay = layer)
 hud.item_row(hud.gridview(), position = vec2(4, 7))
+hud.visible_bounds(owner, preview_overlay = layer)
+hud.alignment_guides(owner, tolerance = vec2(1, 0), preview_overlay = layer)
 '''
     assert replace(viewport, version + 73) == []
     hints = client.query("textDocument/signatureHelp", choose(source_uri, viewport, 1, "filter ="))
@@ -656,12 +658,20 @@ hud.item_row(hud.gridview(), position = vec2(4, 7))
     assert "position : vec2" in hints["signatures"][0]["label"] and hints["activeParameter"] == 2, hints
     hover = client.query("textDocument/hover", choose(source_uri, viewport, 9, "item_row"))
     assert "item_row(node : ui_node" in hover["contents"]["value"], hover
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, viewport, 10, "preview_overlay =", True))
+    assert "preview_overlay : any" in hints["signatures"][0]["label"] and hints["activeParameter"] == 1, hints
+    hover = client.query("textDocument/hover", choose(source_uri, viewport, 10, "visible_bounds"))
+    assert "visible_bounds(node : ui_node" in hover["contents"]["value"] and "-> rect" in hover["contents"]["value"], hover
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, viewport, 11, "tolerance =", True))
+    assert "tolerance : vec2" in hints["signatures"][0]["label"] and hints["activeParameter"] == 1, hints
+    hover = client.query("textDocument/hover", choose(source_uri, viewport, 11, "alignment_guides"))
+    assert "alignment_guides(node : ui_node" in hover["contents"]["value"] and "-> array" in hover["contents"]["value"], hover
     unfinished = viewport + "window.filter.\nhud.\n"
     replace(unfinished, version + 74)
-    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 10, "window.filter.", True))
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 12, "window.filter.", True))
     assert {item["label"] for item in choices} == {"LINEAR", "NEAREST"} | ENUM_TYPE_METHODS, choices
-    items = client.query("textDocument/completion", choose(source_uri, unfinished, 11, "hud.", True))
-    assert {"set_viewport", "reset_viewport", "get_tooltip", "pick", "item_row"} <= {item["label"] for item in items}, items
+    items = client.query("textDocument/completion", choose(source_uri, unfinished, 13, "hud.", True))
+    assert {"set_viewport", "reset_viewport", "get_tooltip", "pick", "item_row", "visible_bounds", "alignment_guides"} <= {item["label"] for item in items}, items
 
     level = 'import tilemap\nmap := tilemap.load("demo.ldtk")\nmetadata := tilemap.info(map = map)\n'
     assert replace(level, version + 75) == []

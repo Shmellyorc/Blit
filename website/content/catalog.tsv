@@ -828,6 +828,8 @@ ui	set_viewport	function	void	width : int	height : int	?scale : window_scale	?fi
 ui	reset_viewport	function	void
 ui	get_tooltip	function	any	node : ui_node
 ui	item_row	function	any	node : ui_node	?id : any	?position : vec2
+ui	visible_bounds	function	rect	node : ui_node	?preview_overlay : any
+ui	alignment_guides	function	array	node : ui_node	?tolerance : vec2	?preview_overlay : any
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance

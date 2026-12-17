@@ -1638,6 +1638,8 @@ intrinsic size and the layout of overlay children.
 | `ui.bounds(node)`, `ui.position(node)`, `ui.scroll_offset(node)`, `ui.set_scroll(node, offset)` | Read the last laid-out bounds in root coordinates or the position relative to the parent. Scroll offsets are in pixels and are clamped to the content during layout. |
 | `ui.scroll_limit(node) -> vec2` | Read the largest horizontal and vertical pixel offsets allowed by the last layout. Virtualized collections scroll vertically. A control with no scrollable content returns `vec2(0, 0)`. |
 | `ui.layout_info(node, preview_overlay = nil) -> dict` | Read owned layout details after layout. The record contains `bounds`, `content`, `margin_bounds`, `visible_bounds`, `size`, `minimum`, `maximum`, `alignment`, `visible`, `enabled`, `previewable`, and an applicable `anchor` point. Pass a sampled retained overlay in the same tree to inspect the visible bounds from its preview draw. |
+| `ui.visible_bounds(node, preview_overlay = nil) -> rect` | Read the clipped rectangle from the last layout. Returns the same value as the `visible_bounds` field in `ui.layout_info` and uses the same retained overlay option. |
+| `ui.alignment_guides(node, tolerance = vec2(1, 1), preview_overlay = nil) -> array` | Read up to six guide segments for edges and centers shared with visible siblings or the parent's content. Returns an owned array of rectangles in root coordinates, each with a zero width or height. |
 | `ui.pick(root, position, preview_overlay = nil, viewport) -> any` | Pick a borrowed node visually in root coordinates after layout, including passive and disabled controls. Uses draw order, visibility, clipping, and the active overlay stack. Pass a retained `preview_overlay` after a preview draw to pick from its sampled layers. Supply the original `viewport` rectangle when picking a preview drawn to another target. Returns nil if no node is available at the point. |
 | `ui.split_position(node)`, `ui.set_split_position(node, position)` | Read or set the requested divider fraction. Dragging and the focused divider's axis arrow keys update this value. The arranged divider respects pane minima when space permits. |
 | `ui.set_canvas(node, canvas, stretch = false)` | Rebinds a CanvasView. Pass nil to clear the source. A canvas uses its own filter setting. |
@@ -1656,6 +1658,11 @@ overlay and its contents use the overlay's own clipping. The `visible` and
 `previewable` identifies a retained overlay whose visible, enabled path
 allows a preview, including paths through closed ancestor windows.
 `alignment` gives the fractional placement point on each axis.
+
+For `ui.alignment_guides`, `tolerance` is the distance in logical coordinates
+on each axis. A zero tolerance matches exact edges and centers. An invisible
+node or a node without a parent returns an empty array. Draw a guide from
+`vec2(line.x, line.y)` to `vec2(line.x + line.width, line.y + line.height)`.
 
 `maximum` and `stretch_weight` are per-axis vectors. A maximum of `-1`
 leaves that axis unbounded. A minimum takes precedence when it exceeds the

@@ -1164,7 +1164,7 @@ Rect ui_clip_child(const UiNode *child, Rect clip)
     return ui_has_items(parent) ? ui_intersection(clip, child->bounds) : clip;
 }
 
-static Rect visual_layout_bounds(const UiNode *node, const UiNode *preview_overlay)
+Rect ui_visible_bounds(const UiNode *node, const UiNode *preview_overlay)
 {
     if (!ui_participates(node)) return (Rect){0};
     Rect visible = node->bounds;
@@ -1187,6 +1187,67 @@ static Rect visual_layout_bounds(const UiNode *node, const UiNode *preview_overl
     return visible;
 }
 
+typedef struct {
+    double start, end;
+} AlignmentSpan;
+
+static bool matching_edge(double value, double start, double length, double tolerance)
+{
+    double distance = fmin(fabs(value - start), fmin(fabs(value - (start + length * 0.5)), fabs(value - (start + length))));
+    return distance == 0 || distance < tolerance;
+}
+
+static void gather_alignment(Rect box, Rect other, Vec2 tolerance, AlignmentSpan vertical[3], AlignmentSpan horizontal[3])
+{
+    for (size_t i = 0; i < 3; ++i) {
+        double factor = (double)i * 0.5;
+        if (matching_edge(box.x + box.width * factor, other.x, other.width, tolerance.x)) {
+            vertical[i].start = fmin(vertical[i].start, other.y);
+            vertical[i].end = fmax(vertical[i].end, other.y + other.height);
+        }
+        if (matching_edge(box.y + box.height * factor, other.y, other.height, tolerance.y)) {
+            horizontal[i].start = fmin(horizontal[i].start, other.x);
+            horizontal[i].end = fmax(horizontal[i].end, other.x + other.width);
+        }
+    }
+}
+
+size_t ui_alignment_guides(const UiNode *node, Vec2 tolerance, const UiNode *preview_overlay,
+                           Rect guides[UI_ALIGNMENT_GUIDE_LIMIT])
+{
+    const UiNode *parent = node->parent;
+    Rect visible = ui_visible_bounds(node, preview_overlay);
+    if (!parent || visible.width <= 0 || visible.height <= 0) return 0;
+    Rect box = node->bounds;
+    AlignmentSpan empty = {INFINITY, -INFINITY};
+    AlignmentSpan vertical[] = {empty, empty, empty};
+    AlignmentSpan horizontal[] = {empty, empty, empty};
+    gather_alignment(box, ui_content_bounds(parent), tolerance, vertical, horizontal);
+    size_t children = ui_public_child_count(parent);
+    for (size_t i = 0; i < children; ++i) {
+        const UiNode *sibling = parent->children[i];
+        if (sibling == node) continue;
+        Rect clipped = ui_visible_bounds(sibling, preview_overlay);
+        if (clipped.width > 0 && clipped.height > 0)
+            gather_alignment(box, sibling->bounds, tolerance, vertical, horizontal);
+    }
+    size_t count = 0;
+    for (size_t i = 0; i < 3; ++i) {
+        double factor = (double)i * 0.5;
+        if (vertical[i].start <= vertical[i].end) {
+            double start = fmin(box.y, vertical[i].start);
+            double end = fmax(box.y + box.height, vertical[i].end);
+            guides[count++] = (Rect){box.x + box.width * factor, start, 0, end - start};
+        }
+        if (horizontal[i].start <= horizontal[i].end) {
+            double start = fmin(box.x, horizontal[i].start);
+            double end = fmax(box.x + box.width, horizontal[i].end);
+            guides[count++] = (Rect){start, box.y + box.height * factor, end - start, 0};
+        }
+    }
+    return count;
+}
+
 UiLayoutDetails ui_layout_details(const UiNode *node, const UiNode *preview_overlay)
 {
     Rect bounds = node->bounds;
@@ -1194,7 +1255,7 @@ UiLayoutDetails ui_layout_details(const UiNode *node, const UiNode *preview_over
     UiLayoutDetails details = {
         .bounds = bounds, .content = ui_content_bounds(node), .size = node->style.size,
         .minimum = node->style.minimum, .maximum = ui_layout_options(node).maximum, .offset = node->style.offset,
-        .visible_bounds = visual_layout_bounds(node, preview_overlay),
+        .visible_bounds = ui_visible_bounds(node, preview_overlay),
         .margin_bounds = {bounds.x - margin.left, bounds.y - margin.top,
                           bounds.width + margin.left + margin.right, bounds.height + margin.top + margin.bottom},
     };

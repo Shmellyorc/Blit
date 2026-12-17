@@ -111,8 +111,9 @@ limits. A handle edits the corresponding dimension and the corner edits
 both. Use the preview resolution fields for the root viewport.
 
 **Grid** shows the grid and rounds resize dimensions to its spacing.
-**Alignment** shows shared edges and center lines. **Layout** shows the
-selected control's padding, margins, and applicable anchor. These guides
+**Alignment** draws one line for each edge or center shared with the parent
+content or a visible sibling. **Layout** shows the selected control's
+padding, margins, and applicable anchor. These guides
 stay in the design viewport. Choose **View → Save preview defaults** to
 store the preview resolution, zoom, and guide preferences in the project.
 

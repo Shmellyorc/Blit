@@ -178,21 +178,14 @@ fn draw_layout(info : dict, screen : rect, size : vec2)
     end
 end
 
-fn same_edge(value : float, start : float, width : float) -> bool
-    return math.abs(value - start) < 1 or math.abs(value - start - width * 0.5) < 1 or
-    math.abs(value - start - width) < 1
-end
-
-fn alignment_guide(first : rect, second : rect)
-    for index in 3 then
-        x := first.x + first.width * index * 0.5
-        y := first.y + first.height * index * 0.5
-        if same_edge(x, second.x, second.width) then
-            draw.line(vec2(x, math.min(first.y, second.y)), vec2(x, math.max(first.y + first.height, second.y + second.height)), #e8ae6b80)
-        end
-        if same_edge(y, second.y, second.height) then
-            draw.line(vec2(math.min(first.x, second.x), y), vec2(math.max(first.x + first.width, second.x + second.width), y), #e8ae6b80)
-        end
+fn draw_alignment_guides(node : ui_node, screen : rect, size : vec2, overlay : any)
+    tolerance := vec2(size.x / screen.width, size.y / screen.height)
+    lines := ui.alignment_guides(node, tolerance = tolerance, preview_overlay = overlay)
+    defer free(lines)
+    for line in lines then
+        start := project(vec2(line.x, line.y), screen, size)
+        end_at := project(vec2(line.x + line.width, line.y + line.height), screen, size)
+        draw.line(start, end_at, #e8ae6b80)
     end
 end
 
@@ -213,29 +206,16 @@ export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection 
     if screen.width > 0 and screen.height > 0 then
         if ui.value(snap) then draw_grid(screen, size, actual) end
         for node in selection then
+            if node != primary then
+                outline(project_rect(ui.visible_bounds(node, preview_overlay = overlay), screen, size), #65b5ff)
+                continue
+            end
             info := ui.layout_info(node, preview_overlay = overlay)
             defer free(info)
             if info.visible_bounds.width <= 0 or info.visible_bounds.height <= 0 then continue end
             outline(project_rect(info.visible_bounds, screen, size), #65b5ff)
-            if node != primary then continue end
-            parent := ui.parent(node)
             if ui.value(debug) then draw_layout(info, screen, size) end
-            if parent != nil and ui.value(align) then
-                box := project_rect(info.bounds, screen, size)
-                parent_info := ui.layout_info(parent, preview_overlay = overlay)
-                defer free(parent_info)
-                alignment_guide(box, project_rect(parent_info.content, screen, size))
-                for index in ui.child_count(parent) then
-                    sibling := ui.child(parent, index)
-                    if sibling != node then
-                        sibling_info := ui.layout_info(sibling, preview_overlay = overlay)
-                        defer free(sibling_info)
-                        if sibling_info.visible_bounds.width > 0 and sibling_info.visible_bounds.height > 0 then
-                            alignment_guide(box, project_rect(sibling_info.bounds, screen, size))
-                        end
-                    end
-                end
-            end
+            if ui.value(align) then draw_alignment_guides(node, screen, size, overlay) end
             if editable then
                 for axis in 3 then
                     origin := handle_point(info.bounds, axis + 1, info.alignment)

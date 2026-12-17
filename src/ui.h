@@ -244,6 +244,10 @@ typedef struct {
     bool has_anchor, independent_position;
 } UiLayoutDetails;
 UiLayoutDetails ui_layout_details(const UiNode *node, const UiNode *preview_overlay);
+Rect ui_visible_bounds(const UiNode *node, const UiNode *preview_overlay);
+enum { UI_ALIGNMENT_GUIDE_LIMIT = 6 };
+size_t ui_alignment_guides(const UiNode *node, Vec2 tolerance, const UiNode *preview_overlay,
+                           Rect guides[UI_ALIGNMENT_GUIDE_LIMIT]);
 const char *ui_set_image_mode(UiNode *node, UiImageMode mode);
 Rect ui_bounds(const UiNode *node);
 Vec2 ui_local_position(const UiNode *node);

@@ -998,7 +998,8 @@ mouse button or enable **Pan** to move the viewport. Scroll to zoom and use
 **Fit** to center the preview again.
 
 Authoring tools can also read the retained layout. This example picks a
-passive label and reads its padded content bounds.
+passive label and reads its padded content bounds. Use `ui.visible_bounds`
+when you only need the clipped rectangle.
 
 ```blit
 import ui
@@ -1007,6 +1008,7 @@ caption := ui.label("Status")
 ui.style(caption, padding = 4, size = vec2(100, 40))
 ui.layout(caption)
 assert(ui.pick(caption, vec2(20, 12)) == caption)
+assert(ui.visible_bounds(caption) == ui.bounds(caption))
 geometry := ui.layout_info(caption)
 assert(geometry.content == rect(4, 4, 92, 32))
 assert(geometry.offset == vec2(0, 0))

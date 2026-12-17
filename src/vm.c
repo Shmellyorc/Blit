@@ -13321,13 +13321,32 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         Vec2 pan = args[2].bound ? args[2].value.as.vec2 : (Vec2){0};
         return ui_failure(vm, frame, id, ui_set_canvas_transform(node, zoom, pan));
     }
-    case NATIVE_UI_LAYOUT_INFO: {
+    case NATIVE_UI_LAYOUT_INFO: case NATIVE_UI_VISIBLE_BOUNDS: case NATIVE_UI_ALIGNMENT_GUIDES: {
         UiNode *node, *preview_overlay = NULL;
         if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
-        if (args[1].bound && args[1].value.kind != VALUE_NIL) {
-            if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[1].value, &preview_overlay))) return false;
+        const Slot *sample = &args[id == NATIVE_UI_ALIGNMENT_GUIDES ? 2 : 1];
+        if (sample->bound && sample->value.kind != VALUE_NIL) {
+            if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, sample->value, &preview_overlay))) return false;
             if (!ui_overlay_kind(ui_kind(preview_overlay)) || ui_root(preview_overlay) != ui_root(node))
                 return ui_failure(vm, frame, id, "preview overlay must be a retained overlay in the same UI tree");
+        }
+        if (id == NATIVE_UI_VISIBLE_BOUNDS) {
+            *result = (Value){VALUE_RECT, {.rect = ui_visible_bounds(node, preview_overlay)}};
+            return true;
+        }
+        if (id == NATIVE_UI_ALIGNMENT_GUIDES) {
+            Vec2 tolerance = args[1].bound ? args[1].value.as.vec2 : (Vec2){1, 1};
+            if (!isfinite(tolerance.x) || !isfinite(tolerance.y) || tolerance.x < 0 || tolerance.y < 0)
+                return ui_failure(vm, frame, id, "alignment tolerance must have finite nonnegative components");
+            Rect guides[UI_ALIGNMENT_GUIDE_LIMIT];
+            size_t count = ui_alignment_guides(node, tolerance, preview_overlay, guides);
+            AllocationSite site = {&frame->fn->module->source, span};
+            HeapStatus status = heap_make_array(&vm->heap, TYPE_RECT, 0, frame->id, site, result);
+            if (status != HEAP_OK) return check_heap(vm, frame, span, status);
+            for (size_t i = 0; i < count && status == HEAP_OK; ++i)
+                status = heap_array_add(&vm->heap, *result, (Value){VALUE_RECT, {.rect = guides[i]}}, false);
+            if (status != HEAP_OK) heap_free(&vm->heap, *result);
+            return check_heap(vm, frame, span, status);
         }
         UiLayoutDetails info = ui_layout_details(node, preview_overlay);
         UiStyle style = ui_style(node);
