@@ -12,6 +12,7 @@ supplies := ["Power cell", "Water filter", "Beacon", "Field probe"]
 const pack_limit := 8
 const scanner := 1
 packed := 1
+stock_ready := false
 
 fn caption(id : int) -> string
     if id == scanner then return "Survey scanner" end
@@ -46,7 +47,7 @@ fn move(target : ui_node, data : any, pointer : vec2, item : any, placement : st
     else ui.set_text(view.refs.message, "In depot   ·   {caption(data.id)}") end
 end
 
-export fn reset()
+fn reset_stock()
     stock := []
     for index in 10000 then
         id := index + 2
@@ -61,6 +62,16 @@ export fn reset()
     packed = 1
     ui.set_text(view.refs.usage, "FIELD PACK  ·  1 / 8")
     ui.set_text(view.refs.message, "The survey scanner stays in your pack.")
+    stock_ready = true
+end
+
+export fn reset()
+    if stock_ready then reset_stock() end
+end
+
+export fn open()
+    if not stock_ready then reset_stock() end
+    ui.open_popup(view)
 end
 
 export fn start(hud : ui_node)
@@ -96,7 +107,7 @@ fn verify_card(hud : ui_node)
 end
 
 export fn qualify(hud : ui_node)
-    ui.open_popup(view)
+    open()
     ui.update(hud)
     assert(ui.popup_open(view))
     verify_card(hud)

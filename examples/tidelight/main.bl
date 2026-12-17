@@ -239,7 +239,7 @@ export fn update(delta : float)
         return
     end
     if input.key_pressed("I") then
-        ui.open_popup(inventory.view)
+        inventory.open()
         return
     end
     if input.key_pressed("Escape") then window.close() end
