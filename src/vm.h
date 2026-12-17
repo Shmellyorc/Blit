@@ -8,6 +8,7 @@
 #include "feature_tags.h"
 
 typedef struct Profiler Profiler;
+// A null stage probes for already loaded scene code without compiling it.
 typedef bool (*VmSourceSceneLoader)(Program *stage, const Program *base, const Types *types, Text path,
                                     Module **entry, Diagnostic *diag);
 

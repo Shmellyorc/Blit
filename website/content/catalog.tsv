@@ -843,6 +843,7 @@ scene	fixed_update	function	void	delta : float
 scene	update	function	void	delta : float
 scene	draw	function	void
 scene	transition	function	void	from : canvas	to : canvas	progress : float	?style : scene_transition_type	?bounds : rect	?direction : scene_direction	?fade_color : color	?block_size : float	?seed : int	?linear : bool	?effect : fn
+scene	get	function	any	path : string
 net	server	function	net_host	?port : int	?address : string	?peers : int	?channels : int
 net	client	function	net_host	?peers : int	?channels : int
 net	port	function	int	host : net_host

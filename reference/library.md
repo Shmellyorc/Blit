@@ -2409,12 +2409,19 @@ import has a separate ordinary module state.
 | Function | Behavior |
 | --- | --- |
 | `scene.add(path, layer = 0, active = true, visible = true, input_enabled = true) -> scene_instance` | Queues an instance. Syntax, type and callback signature failures are reported from this call. |
+| `scene.get(path : string) -> any` | Returns the unique instance for the path, or `nil` if none is found. Raises an ambiguity error if multiple instances match. |
 | `scene.replace(instance, path, layer, active, visible, input_enabled) -> scene_instance` | Queues a replacement for the specified instance. Omitted settings inherit from that instance. A compile failure leaves it in place. |
 | `scene.configure(instance, layer, active, visible, input_enabled)` | Changes supplied settings. Layer changes take effect at the next callback boundary. |
 | `scene.current() -> any`, `scene.alive(instance) -> bool` | Read the current scene's handle, or nil in the host. Test whether an instance is pending or live. |
 | `scene.remove(instance) -> bool`, `scene.clear()` | Queue removal of one instance or every existing instance. Removal immediately stops further update and draw calls. It returns false for an already removed handle. |
 | `scene.flush()` | Applies queued lifecycle changes from the host. Inside a scene callback or signal dispatch, changes wait for the next safe boundary. |
 | `scene.fixed_update(delta)`, `scene.update(delta)`, `scene.draw()` | Drive the corresponding phases from the host's manual loop. Deltas are finite nonnegative seconds. The automatic loop drives scenes after the host callback for each phase. |
+
+`scene.get` resolves paths the same way as `scene.add`, within the project or
+the calling expansion pack. The lookup includes queued additions, inactive
+scenes and invisible scenes. Instances queued for removal are excluded
+immediately. The scene manager owns the returned handle, so it needs no
+`free()` call.
 
 Scene files can define `enter()`, `fixed_update(dt)`, `update(dt)`, `draw()`,
 `pause()`, `resume()`, and `exit()`. Callbacks return void and run

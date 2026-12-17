@@ -404,6 +404,10 @@ bool program_stage_scene(Program *stage, const Program *base, const Types *live_
             return true;
         }
     }
+    if (!stage) {
+        free(resolved);
+        return false;
+    }
     *stage = (Program){
         .root = base->root, .entry = base->entry, .modules = base->modules, .borrowed_modules = base->modules,
         .startup_count = base->startup_count, .from_image = base->from_image,

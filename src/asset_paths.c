@@ -96,6 +96,7 @@ const NativeAssetPath *native_asset_path(NativeId id, size_t parameter)
         [NATIVE_UI_FILEDIALOG] = {PATH(PROJECT, NULL, DIRS | LOCAL)},
         [NATIVE_UI_SET_FILE_DIALOG_LOCATION] = {[1] = PATH(VIRTUAL, NULL, DIRS)},
         [NATIVE_SCENE_ADD] = {PATH(SCENE, "bl", FILES | STRICT)},
+        [NATIVE_SCENE_GET] = {PATH(SCENE, "bl", FILES | STRICT)},
         [NATIVE_SCENE_REPLACE] = {[1] = PATH(SCENE, "bl", FILES | STRICT)},
         [NATIVE_RESOURCE_WATCH] = {[1] = PATH(PROJECT, IMAGE_EXTENSIONS "," SOUND_EXTENSIONS,
                                              FILES | LOCAL | ASSET_PATH_CONFINED)},

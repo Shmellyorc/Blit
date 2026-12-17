@@ -576,19 +576,20 @@ fn exit()
 end
 ```
 
-### Add and remove the menu
+### Find and close a unique menu
 
-Run this file with `blit main.bl`. Each flush applies the queued change before the next line.
+Run this file with `blit main.bl`. Use `scene.get` when a screen has a single instance and you want to find it from another part of the game. The handle belongs to the scene manager.
 
 ```blit main.bl
 import scene
 
-menu := scene.add("menu.bl", layer = 10)
+scene.add("menu.bl", layer = 10)
 scene.flush()
-print(scene.alive(menu))
-scene.remove(menu)
+menu := scene.get("menu.bl")
+if menu != nil then
+    scene.remove(menu)
+end
 scene.flush()
-print(scene.alive(menu))
 ```
 
 ## Layered scenes / Canvas transitions

@@ -13083,7 +13083,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id == NATIVE_V3_UI_SET_TEXT) {
         return native_ui(vm, frame, NATIVE_UI_SET_TEXT, args, result);
     }
-    if (id >= NATIVE_SCENE_ADD && id <= NATIVE_SCENE_TRANSITION) {
+    if ((id >= NATIVE_SCENE_ADD && id <= NATIVE_SCENE_TRANSITION) || id == NATIVE_SCENE_GET) {
         return native_scene(vm, frame, id, args, result);
     }
     if ((id >= NATIVE_XPACK_MOUNT && id <= NATIVE_XPACK_ADD_SCENE) ||
@@ -15232,6 +15232,41 @@ static bool scene_add(Vm *vm, const Frame *frame, const Slot *args, const Scene 
     return ok;
 }
 
+static bool scene_get(Vm *vm, const Frame *frame, Text path, Value *result)
+{
+    Module *module = NULL;
+    Diagnostic diagnostic = {0};
+    int64_t pack_id = frame->fn->module->pack;
+    if (pack_id) {
+        const XPack *pack = xpack_find(&vm->xpacks, pack_id);
+        if (pack) {
+            module = xpack_module(vm->program, pack->first_module, pack->module_count, path);
+        }
+    } else if (!vm->program->from_image && vm->options->source_scene_loader) {
+        vm->options->source_scene_loader(NULL, vm->program, &vm->heap.types, path, &module, &diagnostic);
+    } else {
+        module = program_compiled_scene(vm->program, path, &diagnostic);
+    }
+
+    *result = (Value){.kind = VALUE_NIL};
+    if (!module) {
+        return true;
+    }
+    for (size_t i = 0; i < vm->scene_count; ++i) {
+        const Scene *scene = vm->scenes[i];
+        if (!scene || scene->retiring || scene->module != module) {
+            continue;
+        }
+        if (result->kind == VALUE_SCENE) {
+            return vm_error(vm, frame, active_span(frame), "BL5001",
+                            "scene.get: ambiguous path '%.*s' matches multiple scene instances",
+                            (int)(path.length > 256 ? 256 : path.length), path.data);
+        }
+        *result = (Value){VALUE_SCENE, {.scene = scene->id}};
+    }
+    return true;
+}
+
 static bool xpack_metadata(Vm *vm, const Frame *frame, const XPack *pack, Value *result)
 {
     const PublishManifest *manifest = &pack->manifest;
@@ -16155,6 +16190,7 @@ static bool native_scene(Vm *vm, const Frame *frame, NativeId operation, const S
 {
     switch (operation) {
     case NATIVE_SCENE_ADD: return scene_add(vm, frame, args, NULL, result);
+    case NATIVE_SCENE_GET: return scene_get(vm, frame, value_string_text(args[0].value), result);
     case NATIVE_SCENE_REPLACE: {
         Scene *previous = find_scene(vm, args[0].value.as.scene);
         if (!previous || previous->retiring) {
