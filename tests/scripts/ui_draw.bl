@@ -4,6 +4,7 @@ import draw
 import image
 import input
 import patch
+import runtime
 import ui
 
 skin := image.create(6, 6, #f3b562)
@@ -489,8 +490,13 @@ ui.set_items(custom_rows, [{id := 1, text := " "}, {id := 2, text := " "}, {id :
 ui.skin_part(custom_rows, ui.part.ITEM, #24394f)
 ui.set_item_template(custom_rows, paint_row_template, bind = paint_item_row)
 draw.clear(#000000)
+runtime.measure()
 ui.draw(custom_rows, position = vec2(5, 5), size = vec2(80, 20))
 custom_row_image := canvas.to_image(paint_surface)
+row_draw := runtime.stats()
+assert(row_draw.batches == 2, "Each visible cell should batch its background and row together, got {row_draw.batches}")
+free(row_draw)
+runtime.measure(false)
 assert(row_factory_calls == 6 and ui.child_count(custom_rows) == 0)
 assert(image.get_pixel(custom_row_image, 7, 8) == #ea9952)
 assert(image.get_pixel(custom_row_image, 47, 8) == #ea9952)

@@ -503,6 +503,13 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
         Rect row = ui_collection_rect(node, position);
         Rect item_clip = ui_intersection(row, visible);
         if (!drawable(item_clip)) continue;
+        UiNode *content = preview && preview_row == SIZE_MAX ? NULL : ui_item_row_node(node, position);
+        // Flat templates share the background's cell. Tree templates begin after the branch gutter.
+        bool shared_clip = content && !collection->tree;
+        if (shared_clip) {
+            failure = set_draw_scissor(draw, &item_clip);
+            if (failure) break;
+        }
         UiItem *item = &collection->items[i];
         UiPartState value = item->selected ? UI_PART_SELECTED : UI_PART_NORMAL;
         UiPartState state = !enabled || item->disabled ? UI_PART_DISABLED :
@@ -527,11 +534,10 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
                 failure = draw_tree_expander(draw, node, marker, state, link->expanded, tint,
                                              ink);
         }
-        UiNode *content = preview && preview_row == SIZE_MAX ? NULL : ui_item_row_node(node, position);
         if (!failure && content) {
-            Rect row_clip = ui_intersection(ui_collection_item_area(node, position), item_clip);
+            Rect row_clip = shared_clip ? item_clip : ui_intersection(ui_collection_item_area(node, position), item_clip);
             if (drawable(row_clip)) {
-                failure = set_draw_scissor(draw, &row_clip);
+                if (!shared_clip) failure = set_draw_scissor(draw, &row_clip);
                 if (!failure && preview) {
                     UiDraw children = *draw;
                     children.preview_collection = false;
