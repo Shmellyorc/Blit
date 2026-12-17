@@ -9554,6 +9554,7 @@ static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawin
         object_handle_equal(interaction->root, ui_handle(node))) {
         Vec2 target;
         Rect viewport = graphics_ui_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
+        viewport = graphics_ui_visible_area(vm->graphics, viewport);
         for (size_t i = 0; i < interaction->overlay_count && !failure; ++i) {
             UiOverlayEntry *entry = &interaction->overlays[i];
             UiNode *layer = heap_ui_node(&vm->heap, entry->node);
@@ -10462,7 +10463,8 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
     }
     UiInputFrame input = {0};
     Vec2 target;
-    input.viewport = graphics_ui_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
+    Rect surface = graphics_ui_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
+    input.viewport = graphics_ui_visible_area(vm->graphics, surface);
     ObjectHandle focused = vm->ui.focused;
     bool composing = ui_composing(heap_ui_node(&vm->heap, focused));
     if (!failure) {
@@ -10504,7 +10506,7 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
     if (!failure && node) {
         failure = layout_ui(vm, node, args, true, &vm->ui);
     }
-    if (!failure && node && !sync_ui_templates(vm, frame, node, input.viewport, NATIVE_UI_UPDATE, &vm->ui)) {
+    if (!failure && node && !sync_ui_templates(vm, frame, node, surface, NATIVE_UI_UPDATE, &vm->ui)) {
         ui_discard_notices(&notices);
         return false;
     }

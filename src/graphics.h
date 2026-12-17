@@ -178,6 +178,7 @@ const char *graphics_set_target(Graphics *graphics, Canvas *canvas);
 const char *graphics_set_camera(Graphics *graphics, const Camera *camera);
 bool graphics_target_size(Graphics *graphics, Vec2 *size);
 bool graphics_ui_target_size(Graphics *graphics, Vec2 *size);
+Rect graphics_ui_visible_area(Graphics *graphics, Rect logical);
 const char *graphics_begin_ui(Graphics *graphics, bool *separate);
 const char *graphics_end_ui(Graphics *graphics);
 const char *graphics_ui_pointer(Graphics *graphics, Vec2 *point, bool *outside, const Vec2 *touch, bool replay);

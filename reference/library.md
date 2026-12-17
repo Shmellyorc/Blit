@@ -1921,6 +1921,9 @@ Both viewports use `window.scale.FIT`, `STRETCH`, `PIXEL_PERFECT`, `NONE`, and
 `FILL`. Each uses the current drawable size and can have its own filter. Use
 `PIXEL_PERFECT` with `NEAREST` for integer-scaled pixel art. Transparent parts
 of the UI layer and its margins show the world or the window's letterbox color.
+When the window crops a separate UI viewport, popups, tooltips and floating
+windows fit within the visible portion. The ordinary UI tree still lays out
+at its full logical resolution.
 The [independent viewport example](../examples/ui_viewport.bl) draws a 640×360
 HUD over a 160×90 world in a 1280×720 window and switches resolution at runtime.
 

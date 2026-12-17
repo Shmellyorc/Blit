@@ -127,6 +127,26 @@ end
 assert(clicks == 1 and drops == 1)
 await wait_ack("empty-frame", nil)
 
+choice := ui.optionbutton(["First", "Second", "Third"], dropdown = true)
+ui.style(choice, size = vec2(100, 28), offset = vec2(1375, 762))
+ui.skin_part(choice, ui.part.ITEM, #1fc3e5)
+choices := ui.panel(choice)
+ui.set_viewport(1600, 900, scale = window.scale.NONE)
+ui.update(choices)
+ui.activate(choice)
+await wait_ack("cropped-choice", choices)
+fs.write_text("phase", "cropped-choice-input")
+deadline = time.unscaled_elapsed() + 6
+for ui.value(choice) == 0 then
+    await time.wait(0.01)
+    assert(window.poll() and time.unscaled_elapsed() < deadline)
+    ui.update(choices)
+    paint(choices)
+    if input.mouse_pressed("left") then fs.write_text("phase", "cropped-choice-pressed") end
+end
+assert(ui.value(choice) == 2)
+free(choices)
+
 ui.set_viewport(640, 360, scale = window.scale.PIXEL_PERFECT, filter = window.filter.LINEAR)
 assert(window.get_filter() == window.filter.NEAREST)
 await wait_ack("linear", root)
@@ -208,6 +228,12 @@ def drive_viewport(directory, fullscreen):
         xdo("mousemove", "--window", window, 810, 220)
         xdo("click", 5)
         sample("empty-frame", [((16, 16), blue)])
+        sample("cropped-choice", [((1162, 660), lambda p: p == (31, 195, 229)), ((1270, 708), blue)])
+        wait_for("cropped-choice-input")
+        xdo("mousemove", "--window", window, 1270, 660)
+        xdo("mousedown", 1)
+        wait_for("cropped-choice-pressed")
+        xdo("mouseup", 1)
         sample("linear", [((16, 15), mixed)])
         sample("reverse", [((418, 402), green), ((415, 402), blue)])
         for number, (x, y) in enumerate(((330, 388), (337, 402), (344, 390), (473, 357), (298, 402))):

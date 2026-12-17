@@ -1772,6 +1772,16 @@ static const char *window_viewport(Graphics *graphics, bool ui, Viewport *viewpo
         ? NULL : "invalid drawable dimensions";
 }
 
+Rect graphics_ui_visible_area(Graphics *graphics, Rect logical)
+{
+    Viewport viewport;
+    if (window_ui_target(graphics) && !window_viewport(graphics, true, &viewport)) {
+        Rect pixels;
+        viewport_clip(&viewport, &logical, &pixels);
+    }
+    return logical;
+}
+
 const char *graphics_viewport(Graphics *graphics, Viewport *viewport)
 {
     return window_viewport(graphics, false, viewport);

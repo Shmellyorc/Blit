@@ -1,3 +1,4 @@
+import input
 import ui
 import window
 
@@ -16,7 +17,12 @@ fn payload(source : ui_node, item : any) -> int
 end
 
 fn place(target : ui_node, value : int, position : vec2)
-    assert(target == slot and value == 42 and position.x > 90)
+    expected_x := 120
+    if dropped > 0 then expected_x = 160 end
+    assert(target == slot and value == 42 and position.x == expected_x)
+    contacts := input.touch_changes()
+    assert(count(contacts) == 1 and contacts[0].kind == input.touch_kind.UP and contacts[0].position.x == 120)
+    free(contacts)
     dropped += 1
 end
 
@@ -48,5 +54,20 @@ poll()
 assert(ui.dragging())
 poll()
 assert(dropped == 1 and cancelled == 1 and clicked == 0 and not ui.dragging())
+
+ui.set_viewport(240, 80, scale = window.scale.NONE)
+ui.style(tile, offset = vec2(40, 0))
+ui.style(slot, offset = vec2(150, 0))
+poll()
+assert(not ui.dragging())
+poll()
+assert(ui.dragging())
+poll()
+assert(dropped == 2 and not ui.dragging())
+poll()
+poll()
+assert(ui.dragging())
+poll()
+assert(dropped == 2 and cancelled == 2 and clicked == 0 and not ui.dragging())
 free(root)
 window.close()

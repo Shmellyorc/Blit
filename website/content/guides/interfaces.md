@@ -45,6 +45,25 @@ end
 
 ## Retained UI
 
+### Give the HUD its own resolution
+
+Open the window with the gameplay resolution, then choose a separate
+resolution for window UI.
+
+```blit
+import ui
+import window
+
+window.create(1280, 720, "Survey", 160, 90, scale = window.scale.PIXEL_PERFECT)
+ui.set_viewport(640, 360, scale = window.scale.PIXEL_PERFECT, filter = window.filter.NEAREST)
+```
+
+Call `ui.update` and `ui.draw` on your HUD as usual. Blit maps pointer input
+into the UI viewport and composites the HUD over gameplay. If the window
+crops the UI, menus, tooltips and floating windows fit within the visible
+area. Gameplay input still uses the gameplay resolution. Call
+`ui.reset_viewport()` to return the HUD to the gameplay viewport.
+
 ### Build a menu
 
 A container owns its attached controls. Free the root once after inspecting its children.

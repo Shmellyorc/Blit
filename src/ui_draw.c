@@ -1111,7 +1111,8 @@ static const char *draw_ui_frame(UiNode *root, Graphics *graphics, ObjectHandle 
             UiNode *layer = resolve(context, entry->node);
             if (!ui_overlay_entry_visible(interaction, entry, layer, root, resolve, context)) continue;
             failure = entry->transient ? draw_popup(&draw, layer, interaction->choices, interaction->color_capture,
-                                                     viewport, clip) : draw_retained_overlay(&draw, layer, clip);
+                                                     graphics_ui_visible_area(graphics, viewport), clip) :
+                                         draw_retained_overlay(&draw, layer, clip);
         }
     }
     UiNode *tip = interaction ? ui_shown_tooltip(interaction, root, resolve, context) : NULL;

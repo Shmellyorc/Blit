@@ -299,12 +299,14 @@ static bool send_input_events(void *context, Vm *vm, bool idle)
     if (fixture->mode == TEST_TOUCH_DRAG) {
         static const SDL_EventType phases[] = {SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_UP,
             SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_CANCELED};
+        size_t cycle = sizeof phases / sizeof *phases;
         if (SDL_HasEvents(SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_CANCELED)) return true;
         size_t step = fixture->next_contact;
-        SDL_Event finger = {.tfinger = {.type = phases[step], .touchID = 11, .fingerID = step < 3 ? 23 : 24,
+        SDL_Event finger = {.tfinger = {.type = phases[step % cycle], .touchID = 11, .fingerID = (SDL_FingerID)(23 + step / 3),
             .windowID = id, .x = step % 3 == 0 ? 0.1f : 0.75f, .y = 0.2f, .pressure = 0.75f}};
         if (!SDL_PushEvent(&finger)) return false;
-        fixture->sent = ++fixture->next_contact == sizeof phases / sizeof *phases;
+        // The script runs this sequence with inherited and separate UI viewports.
+        fixture->sent = ++fixture->next_contact == 2 * cycle;
         return true;
     }
     const SDL_EventType phases[] = {SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION, SDL_EVENT_FINGER_UP,
