@@ -54,6 +54,7 @@ top_presses := 0
 entry_submitted := 0
 notes_submitted := 0
 phase := 0
+slider_reached_end := false
 
 fn under_pressed()
     under_presses += 1
@@ -99,9 +100,20 @@ fn update(delta : float)
         assert(ui.focused() == front and not input.text_active())
         advance("tab-slider")
     else if phase == 1 and ui.focused() == slider then
+        window.set_fps_cap(5)
         advance("drag-slider")
-    else if phase == 2 and ui.value(slider) == 10 then
-        advance("tab-check")
+    else if phase == 2 then
+        if input.mouse_pressed("left") then
+            assert(ui.focused() == slider and ui.value(slider) < 10)
+            fs.write_text("phase", "move-slider")
+        else if input.mouse_down("left") and ui.value(slider) == 10 and not slider_reached_end then
+            slider_reached_end = true
+            fs.write_text("phase", "release-slider")
+        else if input.mouse_released("left") then
+            assert(slider_reached_end and ui.focused() == slider and ui.value(slider) == 10)
+            window.set_fps_cap(60)
+            advance("tab-check")
+        end
     else if phase == 3 and ui.focused() == check then
         advance("toggle-check")
     else if phase == 4 and ui.value(check) == true then
@@ -183,9 +195,9 @@ def drive_ui(xdo, wait_for, directory):
     wait_for("drag-slider")
     xdo("mousemove", "--window", window, 90, 120)
     xdo("mousedown", 1)
-    time.sleep(0.07)
+    wait_for("move-slider")
     xdo("mousemove", "--window", window, 500, 220)
-    time.sleep(0.07)
+    wait_for("release-slider")
     xdo("mouseup", 1)
     wait_for("tab-check")
     xdo("key", "Tab")
