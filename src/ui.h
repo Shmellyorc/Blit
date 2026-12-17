@@ -240,8 +240,8 @@ bool ui_canvas_destination(const UiNode *node, Rect *bounds, Vec2 *scale);
 bool ui_canvas_stretch_default(const UiNode *node);
 typedef struct {
     Rect bounds, content, margin_bounds, visible_bounds;
-    Vec2 size, minimum, maximum, alignment, anchor;
-    bool has_anchor;
+    Vec2 size, minimum, maximum, alignment, anchor, offset;
+    bool has_anchor, independent_position;
 } UiLayoutDetails;
 UiLayoutDetails ui_layout_details(const UiNode *node, const UiNode *preview_overlay);
 const char *ui_set_image_mode(UiNode *node, UiImageMode mode);

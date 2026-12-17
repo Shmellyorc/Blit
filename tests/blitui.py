@@ -139,6 +139,10 @@ def replay_viewport(app, root, packaged=None):
     scale_x, scale_y = width / 320 * 1.15, height / 180 * 1.15
     end_x = pick_x + 20 * scale_x
     end_y = pick_y + 16 * scale_y
+    move_x = pick_x + 6 * scale_x
+    move_y = pick_y + 4 * scale_y
+    moved_x = move_x + 11 * scale_x
+    moved_y = move_y + 15 * scale_y
     shift_down = struct.pack("<BHHB", 1, 225, 1, 0)
     shift_up = struct.pack("<BHHB", 2, 225, 0, 0)
     escape_down = struct.pack("<BHHB", 1, 41, 0, 0)
@@ -161,6 +165,17 @@ def replay_viewport(app, root, packaged=None):
                       + mouse_frame(end_x, end_y, b"\x03\x01")
                       + mouse_frame(end_x + 20 * scale_x, end_y + 12 * scale_y)
                       + mouse_frame(end_x + 20 * scale_x, end_y + 12 * scale_y, b"\x04\x01")
+                      + mouse_frame(move_x, move_y, b"\x03\x01")
+                      + mouse_frame(moved_x, moved_y)
+                      + mouse_frame(moved_x, moved_y, escape_down)
+                      + mouse_frame(moved_x, moved_y, b"\x04\x01")
+                      + mouse_frame(move_x, move_y, escape_up)
+                      + mouse_frame(move_x, move_y, b"\x03\x01")
+                      + mouse_frame(moved_x, moved_y)
+                      + mouse_frame(move_x, move_y, b"\x04\x01")
+                      + mouse_frame(move_x, move_y, b"\x03\x01")
+                      + mouse_frame(moved_x, moved_y)
+                      + mouse_frame(moved_x, moved_y, b"\x04\x01")
                       + mouse_frame(sibling_x, sibling_y, shift_down)
                       + mouse_frame(sibling_x, sibling_y, b"\x03\x01")
                       + mouse_frame(sibling_x, sibling_y, b"\x04\x01")

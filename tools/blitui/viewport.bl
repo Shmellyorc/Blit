@@ -85,13 +85,31 @@ export fn handle_at(info : dict, pointer : vec2, screen : rect, size : vec2) -> 
     return 0
 end
 
+fn move_handle(info : dict, screen : rect, size : vec2) -> any
+    if not info.independent_position then return nil end
+    box := info.bounds
+    minimum := 5 * handle_radius
+    if box.width * screen.width / size.x < minimum or box.height * screen.height / size.y < minimum then return nil end
+    center := vec2(box.x + box.width * 0.5, box.y + box.height * 0.5)
+    if not touches(info.visible_bounds, center) then return nil end
+    return project(center, screen, size)
+end
+
+export fn move_at(info : dict, pointer : vec2, screen : rect, size : vec2) -> bool
+    center := move_handle(info, screen, size)
+    return center != nil and math.abs(center.x - pointer.x) <= handle_radius + 2 and
+        math.abs(center.y - pointer.y) <= handle_radius + 2
+end
+
+fn snapped(value : float) -> float
+    if not ui.value(snap) then return value end
+    spacing := ui.value(grid)
+    return math.round(value / spacing) * spacing
+end
+
 fn constrained(value : float, lower : float, upper : float) -> float
-    if ui.value(snap) then
-        spacing := ui.value(grid)
-        value = math.round(value / spacing) * spacing
-    end
     if upper < 0 then upper = 1000000 end
-    return math.clamp(value, lower, math.max(lower, upper))
+    return math.clamp(snapped(value), lower, math.max(lower, upper))
 end
 
 export fn size_at(gesture : dict, pointer : vec2) -> vec2
@@ -109,6 +127,17 @@ export fn size_at(gesture : dict, pointer : vec2) -> vec2
         height = constrained(gesture.bounds.height + movement, gesture.minimum.y, gesture.maximum.y)
     end
     return vec2(width, height)
+end
+
+fn moved_offset(authored : float, position : float, delta : float) -> float
+    if delta == 0 then return authored end
+    return math.clamp(authored + (snapped(position + delta) - position), -1000000, 1000000)
+end
+
+export fn offset_at(gesture : dict, pointer : vec2) -> vec2
+    delta := unproject(pointer, gesture.screen, gesture.source_size) - gesture.first
+    return vec2(moved_offset(gesture.authored.x, gesture.bounds.x, delta.x),
+        moved_offset(gesture.authored.y, gesture.bounds.y, delta.y))
 end
 
 fn draw_grid(screen : rect, size : vec2, view : vec2)
@@ -172,7 +201,7 @@ export fn changed(source : ui_node, layer : ui_node) -> bool
 end
 
 export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection : array, primary : any,
-    resize : bool, overlay : any)
+    editable : bool, overlay : any)
     last_source = ui.canvas_bounds(source)
     last_layer = ui.bounds(layer)
     actual := vec2(math.max(1, math.round(last_layer.width)), math.max(1, math.round(last_layer.height)))
@@ -205,7 +234,7 @@ export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection 
                     end
                 end
             end
-            if resize then
+            if editable then
                 for axis in 3 then
                     origin := handle_point(info.bounds, axis + 1, info.alignment)
                     if touches(info.visible_bounds, origin) then
@@ -213,6 +242,11 @@ export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection 
                         draw.rect(rect(point.x - handle_radius, point.y - handle_radius, handle_radius * 2,
                                 handle_radius * 2), #65b5ff)
                     end
+                end
+                center := move_handle(info, screen, size)
+                if center != nil then
+                    draw.rect(rect(center.x - 5, center.y - 1, 10, 2), #65b5ff)
+                    draw.rect(rect(center.x - 1, center.y - 5, 2, 10), #65b5ff)
                 end
             end
             box := info.bounds

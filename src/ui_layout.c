@@ -37,6 +37,17 @@ static bool vertical_flow(const UiNode *node)
            (ui_split_kind(node->kind) && !ui_split_horizontal(node));
 }
 
+typedef enum { CHILD_OVERLAY, CHILD_GRID, CHILD_SPLIT, CHILD_HORIZONTAL, CHILD_VERTICAL } ChildLayout;
+
+static ChildLayout child_layout(const UiNode *node)
+{
+    if (node->kind == UI_GRID) return CHILD_GRID;
+    if (ui_split_kind(node->kind)) return CHILD_SPLIT;
+    if (horizontal_flow(node)) return CHILD_HORIZONTAL;
+    if (vertical_flow(node)) return CHILD_VERTICAL;
+    return CHILD_OVERLAY;
+}
+
 static double axis_size(Vec2 size, bool horizontal)
 {
     return horizontal ? size.x : size.y;
@@ -968,12 +979,13 @@ static void arrange_uncached(UiNode *node, Rect box)
             area.width = fmax(area.width, node->content.x);
         }
     }
-    if (node->kind == UI_GRID) {
+    ChildLayout layout = child_layout(node);
+    if (layout == CHILD_GRID) {
         arrange_grid(node, area);
-    } else if (ui_split_kind(node->kind)) {
+    } else if (layout == CHILD_SPLIT) {
         arrange_split(node, area);
-    } else if (horizontal_flow(node) || vertical_flow(node)) {
-        arrange_flow(node, area, horizontal_flow(node));
+    } else if (layout == CHILD_HORIZONTAL || layout == CHILD_VERTICAL) {
+        arrange_flow(node, area, layout == CHILD_HORIZONTAL);
     } else {
         if (node->kind == UI_ASPECTRATIOPANEL) {
             const UiLayoutOptions *layout = ui_layout_override(node);
@@ -1129,7 +1141,7 @@ UiLayoutDetails ui_layout_details(const UiNode *node, const UiNode *preview_over
     UiInsets margin = node->style.margin;
     UiLayoutDetails details = {
         .bounds = bounds, .content = ui_content_bounds(node), .size = node->style.size,
-        .minimum = node->style.minimum, .maximum = ui_layout_options(node).maximum,
+        .minimum = node->style.minimum, .maximum = ui_layout_options(node).maximum, .offset = node->style.offset,
         .margin_bounds = {bounds.x - margin.left, bounds.y - margin.top,
                           bounds.width + margin.left + margin.right, bounds.height + margin.top + margin.bottom},
     };
@@ -1149,9 +1161,13 @@ UiLayoutDetails ui_layout_details(const UiNode *node, const UiNode *preview_over
     const UiNode *parent = node->parent;
     if (parent) {
         UiAlign x = node->style.horizontal, y = node->style.vertical;
-        if (horizontal_flow(parent)) details.alignment = flow_anchor(true, x, y);
-        else if (vertical_flow(parent)) details.alignment = flow_anchor(false, x, y);
+        ChildLayout layout = child_layout(parent);
+        if (layout == CHILD_SPLIT) details.alignment = flow_anchor(ui_split_horizontal(parent), x, y);
+        else if (layout == CHILD_HORIZONTAL || layout == CHILD_VERTICAL)
+            details.alignment = flow_anchor(layout == CHILD_HORIZONTAL, x, y);
         else details.alignment = overlay_anchor(parent, x, y);
+        details.independent_position = layout == CHILD_OVERLAY && !ui_collection(parent) &&
+                                       node != preview_overlay && ui_in_flow(node);
     }
     if (node->kind == UI_ANCHOR || node->kind == UI_ASPECTRATIOPANEL || node->kind == UI_CENTER) {
         Vec2 point = node->kind == UI_CENTER ? (Vec2){0.5, 0.5} : node->style.anchor;

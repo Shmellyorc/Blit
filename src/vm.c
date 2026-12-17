@@ -13233,12 +13233,13 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         }
         UiLayoutDetails info = ui_layout_details(node, preview_overlay);
         const char *fields[] = {"bounds", "content", "margin_bounds", "visible_bounds", "size", "minimum", "maximum",
-                                "alignment", "anchor"};
+                                "alignment", "anchor", "offset", "independent_position"};
         Value values[] = {{VALUE_RECT, {.rect = info.bounds}}, {VALUE_RECT, {.rect = info.content}},
                           {VALUE_RECT, {.rect = info.margin_bounds}}, {VALUE_RECT, {.rect = info.visible_bounds}},
                           value_vec2(info.size.x, info.size.y), value_vec2(info.minimum.x, info.minimum.y),
                           value_vec2(info.maximum.x, info.maximum.y), value_vec2(info.alignment.x, info.alignment.y),
-                          info.has_anchor ? value_vec2(info.anchor.x, info.anchor.y) : (Value){.kind = VALUE_NIL}};
+                          info.has_anchor ? value_vec2(info.anchor.x, info.anchor.y) : (Value){.kind = VALUE_NIL},
+                          value_vec2(info.offset.x, info.offset.y), value_bool(info.independent_position)};
         return named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, result);
     }
     case NATIVE_UI_PICK: {

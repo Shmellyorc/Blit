@@ -186,7 +186,7 @@ clipboard : any
 preview : any
 test_tree : any
 export surface_canvas : any
-resize_drag : any
+layout_drag : any
 pan_start : any
 pan_origin := vec2(0, 0)
 pan_button := "middle"
@@ -425,6 +425,7 @@ fn compile_preview(file : string, tree : dict) -> dict
 end
 
 fn replace_preview()
+    clear_layout_drag()
     if preview != nil then
         free(preview)
         preview = nil
@@ -441,7 +442,6 @@ end
 
 fn select_document(index : int)
     if refreshing then return end
-    clear_resize()
     pan_start = nil
     active = index
     rebuild_hierarchy(0)
@@ -969,6 +969,7 @@ fn accept_draft(candidate : dict, selection : int) -> dict
 end
 
 fn apply_draft(candidate : dict, selection : int)
+    cancel_layout_drag()
     preview = accept_draft(candidate, selection)
 end
 
@@ -983,6 +984,7 @@ end
 
 fn apply_history(forward : bool)
     if not editing() then return end
+    cancel_layout_drag()
     document := documents[active]
     stack := docs.history(document, forward)
     if count(stack) == 0 then return end
@@ -1547,7 +1549,7 @@ fn drop_resource(target : ui_node, data : any, pointer : vec2, item : any, place
 end
 
 fn set_preview_size(value : float)
-    cancel_resize()
+    cancel_layout_drag()
     preview_dirty = true
 end
 
@@ -1583,12 +1585,12 @@ end
 
 fn set_zoom(value : float)
     if camera_controls or not editing() then return end
-    cancel_resize()
+    cancel_layout_drag()
     set_camera(value / 100, documents[active].pan)
 end
 
 fn fit_camera()
-    cancel_resize()
+    cancel_layout_drag()
     set_camera(1, vec2(0, 0))
 end
 
@@ -1648,61 +1650,68 @@ fn select_from_view(id : int, extend : bool)
     hierarchy_changed(id)
 end
 
-fn resize_allowed() -> bool
+fn layout_drag_allowed() -> bool
     return selected > 0 and projection[selected].relation == "child" and docs.tree_node(projection[selected]).control != nil
 end
 
-fn begin_resize(cursor : vec2, screen : rect) -> bool
-    if not resize_allowed() then return false end
+fn begin_layout_drag(cursor : vec2, screen : rect) -> bool
+    if not layout_drag_allowed() then return false end
     node := preview_node(selected)
     if node == nil then return false end
     info := ui.layout_info(node, preview_overlay = preview.overlay)
     defer free(info)
     size := dimensions()
     axis := viewport.handle_at(info, cursor, screen, size)
-    if axis == 0 then return false end
-    resize_drag = { id := selected, axis := axis, bounds := info.bounds, authored := info.size,
+    moving := axis == 0
+    if moving and not viewport.move_at(info, cursor, screen, size) then return false end
+    authored := info.size
+    if moving then authored = info.offset end
+    layout_drag = { id := selected, axis := axis, moving := moving, bounds := info.bounds, authored := authored,
         alignment := info.alignment, minimum := info.minimum, maximum := info.maximum,
-        first := viewport.unproject(cursor, screen, size), screen := screen, source_size := size, proposed := info.size }
+        first := viewport.unproject(cursor, screen, size), screen := screen, source_size := size, proposed := authored }
     return true
 end
 
-fn clear_resize()
-    if resize_drag == nil then return end
-    free(resize_drag)
-    resize_drag = nil
+fn clear_layout_drag()
+    if layout_drag == nil then return end
+    free(layout_drag)
+    layout_drag = nil
 end
 
-fn cancel_resize()
-    if resize_drag == nil then return end
-    edited := resize_drag.proposed != resize_drag.authored
-    clear_resize()
+fn cancel_layout_drag()
+    if layout_drag == nil then return end
+    edited := layout_drag.proposed != layout_drag.authored
+    clear_layout_drag()
     if edited then replace_preview() end
 end
 
-fn continue_resize(cursor : vec2)
-    if input.key_pressed("Escape") then
-        cancel_resize()
+fn continue_layout_drag(cursor : vec2)
+    if input.key_pressed("Escape") or selected != layout_drag.id then
+        cancel_layout_drag()
         return
     end
     if not input.mouse_down("left") and not input.mouse_released("left") then
-        cancel_resize()
+        cancel_layout_drag()
         return
     end
-    id := resize_drag.id
-    relative := viewport.unproject(cursor, resize_drag.screen, resize_drag.source_size)
-    if resize_drag.proposed != resize_drag.authored or relative != resize_drag.first then
-        next := viewport.size_at(resize_drag, cursor)
-        if next != resize_drag.proposed then
-            resize_drag.proposed = next
-            ui.style(preview_node(id), size = next)
-            preview_dirty = true
-        end
+    id := layout_drag.id
+    moving := layout_drag.moving
+    relative := viewport.unproject(cursor, layout_drag.screen, layout_drag.source_size)
+    next := layout_drag.authored
+    if relative != layout_drag.first then
+        if moving then next = viewport.offset_at(layout_drag, cursor)
+        else next = viewport.size_at(layout_drag, cursor) end
+    end
+    if next != layout_drag.proposed then
+        layout_drag.proposed = next
+        if moving then ui.style(preview_node(id), offset = next)
+        else ui.style(preview_node(id), size = next) end
+        preview_dirty = true
     end
     if not input.mouse_released("left") then return end
-    value := resize_drag.proposed
-    edited := value != resize_drag.authored
-    clear_resize()
+    value := layout_drag.proposed
+    edited := value != layout_drag.authored
+    clear_layout_drag()
     if not edited then return end
     try
         candidate := docs.draft(documents[active])
@@ -1711,7 +1720,8 @@ fn continue_resize(cursor : vec2)
         defer free(rows)
         node := docs.tree_node(rows[id])
         if node.properties == nil then node.properties = {} end
-        node.properties.size = value
+        if moving then node.properties.offset = value
+        else node.properties.size = value end
         apply_draft(candidate, id)
     catch problem
         replace_preview()
@@ -1722,8 +1732,8 @@ end
 fn viewport_input(consumed : bool)
     if not editing() or preview == nil then return end
     cursor := input.mouse_position()
-    if resize_drag != nil then
-        continue_resize(cursor)
+    if layout_drag != nil then
+        continue_layout_drag(cursor)
         return
     end
     if pan_start != nil then
@@ -1749,14 +1759,16 @@ fn viewport_input(consumed : bool)
         pan_origin = documents[active].pan
     else if wheel.y != 0 then
         zoom_at(cursor, wheel.y)
-    else if not preview_dirty and not begin_resize(cursor, screen) then
+    else if not preview_dirty then
+        extend := input.key_down("Left Shift") or input.key_down("Right Shift")
+        if not extend and begin_layout_drag(cursor, screen) then return end
         id := -1
         if viewport.contains(screen, cursor) then
             position := viewport.unproject(cursor, screen, dimensions())
             hit := ui.pick(preview.target, position)
             if hit != nil then id = picked_row(hit) end
         end
-        select_from_view(id, input.key_down("Left Shift") or input.key_down("Right Shift"))
+        select_from_view(id, extend)
     end
 end
 
@@ -1801,7 +1813,7 @@ end
 
 export fn toggle_preview()
     if preview == nil then return end
-    cancel_resize()
+    cancel_layout_drag()
     pan_start = nil
     if testing then
         if test_tree.retained and ui.popup_open(test_tree.overlay) then ui.close_popup(test_tree.overlay) end
@@ -1946,7 +1958,7 @@ export fn update(delta : float)
         consumed := ui.update(desktop, size = layout_size)
         atlas.poll()
         viewport_input(consumed)
-        if resize_drag != nil or pan_start != nil then return end
+        if layout_drag != nil or pan_start != nil then return end
         shortcut := input.key_down("Left Ctrl") or input.key_down("Right Ctrl") or
         input.key_down("Left GUI") or input.key_down("Right GUI")
         if ui.popup_open(atlas.view) or ui.popup_open(themes.media_picker) or ui.popup_open(themes.confirm) then return end
@@ -1983,7 +1995,7 @@ fn render_guides(size : vec2, view : ui_node, overlay : ui_node)
     end
     preview_overlay : any = nil
     if preview != nil then preview_overlay = preview.overlay end
-    viewport.draw_guides(view, overlay, size, nodes, preview_node(selected), resize_allowed(), preview_overlay)
+    viewport.draw_guides(view, overlay, size, nodes, preview_node(selected), layout_drag_allowed(), preview_overlay)
     guides_dirty = false
 end
 
@@ -2054,7 +2066,7 @@ export fn exit()
     atlas.exit()
     viewport.exit()
     free(surface_canvas)
-    clear_resize()
+    clear_layout_drag()
     free(projection)
     free(property_rows)
     free(documents)
