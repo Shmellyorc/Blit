@@ -99,14 +99,15 @@ struct ManagedObject {
     };
     ValueKind kind;
     bool typed;
+    bool live;
     AllocationSite allocated;
     RootLocation root;
     ObjectHandle owner;
     uint64_t claim;
     uint32_t generation;
-    uint32_t next_free;
+    uint32_t next_slot; // One-based link in the live or free list.
+    uint32_t previous_live;
     uint32_t active_iterators;
-    bool live;
 };
 
 struct AllocationHistory {
@@ -423,17 +424,28 @@ static HeapAllocation allocation_info(const ManagedObject *object, uint32_t inde
         .claim = object->claim, .tracked_bytes = managed_bytes(object), .kind = object->kind, .allocated = object->allocated};
 }
 
+static void add_usage(HeapUsage *usage, const ManagedObject *object)
+{
+    usage->resources += object->kind != VALUE_ARRAY && object->kind != VALUE_DICT && object->kind != VALUE_SIGNAL;
+    size_t bytes = managed_bytes(object);
+    usage->bytes += bytes > SIZE_MAX - usage->bytes ? SIZE_MAX - usage->bytes : bytes;
+}
+
 HeapUsage heap_usage(const Heap *heap)
 {
     HeapUsage result = {.allocations = heap->live};
-    for (size_t i = 0; i < heap->count; ++i) {
-        const ManagedObject *object = heap->objects + i;
-        if (!object->live) {
-            continue;
+    // Keep sequential reads for dense heaps. A sparse heap may hold a large free list after loading.
+    if (!heap->track_usage || heap->live > heap->count / 8) {
+        for (size_t i = 0; i < heap->count; ++i) {
+            const ManagedObject *object = &heap->objects[i];
+            if (object->live) add_usage(&result, object);
         }
-        result.resources += object->kind != VALUE_ARRAY && object->kind != VALUE_DICT && object->kind != VALUE_SIGNAL;
-        size_t bytes = managed_bytes(object);
-        result.bytes += bytes > SIZE_MAX - result.bytes ? SIZE_MAX - result.bytes : bytes;
+    } else {
+        for (uint32_t link = heap->live_head; link; ) {
+            const ManagedObject *object = &heap->objects[link - 1];
+            add_usage(&result, object);
+            link = object->next_slot;
+        }
     }
     return result;
 }
@@ -542,6 +554,16 @@ static void retire_object(Heap *heap, uint32_t index)
         web_transfer_destroy(object->web);
     }
     object->array = (Array){0};
+    if (heap->track_usage) {
+        if (object->previous_live) {
+            heap->objects[object->previous_live - 1].next_slot = object->next_slot;
+        } else {
+            heap->live_head = object->next_slot;
+        }
+        if (object->next_slot) {
+            heap->objects[object->next_slot - 1].previous_live = object->previous_live;
+        }
+    }
     object->live = false;
     --heap->live;
     if (heap->metrics) {
@@ -549,7 +571,7 @@ static void retire_object(Heap *heap, uint32_t index)
     }
     if (object->generation != UINT32_MAX) {
         ++object->generation;
-        object->next_free = heap->free_head;
+        object->next_slot = heap->free_head;
         heap->free_head = index + 1;
     }
 }
@@ -631,7 +653,7 @@ static HeapStatus create_object(Heap *heap, ManagedObject object, uint64_t frame
     if (heap->free_head) {
         index = heap->free_head - 1;
         generation = heap->objects[index].generation;
-        heap->free_head = heap->objects[index].next_free;
+        heap->free_head = heap->objects[index].next_slot;
     } else {
         if (!reserve(&heap->objects, &heap->capacity, heap->count + 1, sizeof *heap->objects)) {
             return HEAP_NO_MEMORY;
@@ -644,6 +666,14 @@ static HeapStatus create_object(Heap *heap, ManagedObject object, uint64_t frame
     object.claim = claim;
     object.generation = generation;
     object.live = true;
+    if (heap->track_usage) {
+        object.next_slot = heap->live_head;
+        object.previous_live = 0;
+        if (heap->live_head) {
+            heap->objects[heap->live_head - 1].previous_live = index + 1;
+        }
+        heap->live_head = index + 1;
+    }
     heap->objects[index] = object;
     note_root_location(heap, &heap->objects[index]);
     ++heap->live;

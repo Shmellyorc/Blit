@@ -16779,6 +16779,7 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
              .game_clock = {.scale = 1.0}};
     vm.heap.debug = options->debug_memory;
     if (options->profile) {
+        vm.heap.track_usage = true;
         vm.heap.metrics = &options->profile->heap;
         vm.physics.metrics = &options->profile->physics;
     }

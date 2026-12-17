@@ -129,6 +129,7 @@ typedef struct {
     size_t capacity;
     size_t live;
     uint32_t free_head;
+    uint32_t live_head;
     uint64_t last_claim;
     ArrayIterator *iterators;
     size_t iterator_count;
@@ -144,6 +145,7 @@ typedef struct {
     ObjectHandle last_stale;
     bool debug;
     bool history_incomplete;
+    bool track_usage; // Set before the first allocation for per-frame profiling.
     HeapMetrics *metrics;
 } Heap;
 
