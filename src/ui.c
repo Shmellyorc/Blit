@@ -592,7 +592,10 @@ static void unlink_child(UiNode *parent, UiNode *child)
         --index;
     }
     --parent->child_count;
-    memmove(parent->children + index, parent->children + index + 1, (parent->child_count - index) * sizeof *parent->children);
+    if (index < parent->child_count) {
+        memmove(parent->children + index, parent->children + index + 1,
+                (parent->child_count - index) * sizeof *parent->children);
+    }
     if (child->active_item_row) {
         UiItemTemplate *template = parent->node_overrides->item_template;
         UiNode *last = template->active_rows[--template->active_row_count];
@@ -634,9 +637,10 @@ void ui_detach(UiNode *child)
 
 void ui_attach(UiNode *parent, UiNode *child)
 {
-    if (child->parent == parent) return;
-    if (child->parent) {
-        unlink_child(child->parent, child);
+    UiNode *old_parent = child->parent;
+    if (old_parent == parent) return;
+    if (old_parent) {
+        unlink_child(old_parent, child);
         ui_dirty(child, true);
     }
     child->parent = parent;
@@ -665,7 +669,9 @@ void ui_attach(UiNode *parent, UiNode *child)
         (ui_participates(child) || (parent->kind == UI_TABPANEL && child->style.visible))) {
         ui_dirty(parent, true);
     }
-    if (child->has_theme_ancestor || parent->theme_resource || parent->has_theme_ancestor) {
+    bool inherits_theme = parent->theme_resource || parent->has_theme_ancestor;
+    if (inherits_theme != child->has_theme_ancestor ||
+        (inherits_theme && !ui_same_ancestor_themes(old_parent, parent))) {
         ui_refresh_theme_tree(child);
     }
 }

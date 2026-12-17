@@ -465,6 +465,27 @@ void ui_refresh_theme_tree(UiNode *node)
     refresh_with_inheritance(node, true);
 }
 
+static const UiNode *theme_owner(const UiNode *node)
+{
+    while (node && !node->theme_resource) {
+        node = node->has_theme_ancestor ? node->parent : NULL;
+    }
+    return node;
+}
+
+bool ui_same_ancestor_themes(const UiNode *first, const UiNode *second)
+{
+    while (first != second) {
+        first = theme_owner(first);
+        second = theme_owner(second);
+        if (first == second) break;
+        if (!first || !second || first->theme_resource != second->theme_resource) return false;
+        first = first->parent;
+        second = second->parent;
+    }
+    return true;
+}
+
 static void refresh_attached(UiThemeResource *theme, bool layout)
 {
     for (UiNode *node = theme->attached; node; node = node->theme_next) {

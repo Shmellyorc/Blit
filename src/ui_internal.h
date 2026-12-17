@@ -393,6 +393,7 @@ bool ui_valid_insets(UiInsets insets);
 void ui_dirty(UiNode *node, bool measure);
 void ui_refresh_appearance(UiNode *node);
 void ui_refresh_theme_tree(UiNode *node);
+bool ui_same_ancestor_themes(const UiNode *first, const UiNode *second);
 void ui_unlink_theme(UiNode *node);
 void ui_merge_colors(UiTheme *target, const UiTheme *source, unsigned fields);
 void ui_destroy_skin(UiSkin *skin);

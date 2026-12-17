@@ -255,7 +255,7 @@ static const char *shape_composition(UiNode *node, const Font *font, const TextL
     return NULL;
 }
 
-static const char *measure(UiNode *node, const Font *font, uint64_t revision, double size, Vec2 offered)
+static inline const char *measure(UiNode *node, const Font *font, uint64_t revision, double size, Vec2 offered)
 {
     const Font *local_font = layout_font(node);
     if (local_font) {
@@ -272,11 +272,10 @@ static const char *measure(UiNode *node, const Font *font, uint64_t revision, do
     return measure_uncached(node, font, revision, local_font != NULL, size, offered);
 }
 
-static const char *measure_uncached(UiNode *node, const Font *font, uint64_t revision, bool has_local_font,
-                                    double size, Vec2 offered)
+static const char *measure_content(UiNode *node, const Font *font, uint64_t revision, bool has_local_font,
+                                   double size, Vec2 offered, Vec2 *result)
 {
     Vec2 content = {0, 0};
-    node->visible_children = 0;
     bool horizontal = node->child_count && horizontal_flow(node);
     bool vertical = node->child_count && vertical_flow(node);
     bool wrapping = ui_wraps(node->kind);
@@ -409,6 +408,20 @@ static const char *measure_uncached(UiNode *node, const Font *font, uint64_t rev
             if (failure) return failure;
         }
     }
+    *result = content;
+    return NULL;
+}
+
+static const char *measure_uncached(UiNode *node, const Font *font, uint64_t revision, bool has_local_font,
+                                    double size, Vec2 offered)
+{
+    Vec2 content = {0, 0};
+    node->visible_children = 0;
+    // An empty panel has no intrinsic content. Its skin and authored size still apply.
+    if (node->kind != UI_PANEL || node->child_count) {
+        const char *failure = measure_content(node, font, revision, has_local_font, size, offered, &content);
+        if (failure) return failure;
+    }
     const UiSkin *skin = ui_effective_skin(node);
     if (skin) {
         for (size_t i = 0; i < UI_SKIN_COUNT; ++i) {
@@ -420,6 +433,7 @@ static const char *measure_uncached(UiNode *node, const Font *font, uint64_t rev
         }
     }
     node->content = content;
+    UiInsets padding = node->style.padding;
     Vec2 preferred = {node->style.size.x < 0 ? content.x + padding.left + padding.right : node->style.size.x,
                       node->style.size.y < 0 ? content.y + padding.top + padding.bottom : node->style.size.y};
     Vec2 minimum = node->style.minimum;
@@ -1241,8 +1255,9 @@ const char *ui_layout(UiNode *root, const Font *font, Vec2 position, Vec2 size)
     }
     const char *failure = measure(root, font, font_revision(font), 16, size);
     if (!failure) {
-        double width = size.x >= 0 ? fmax(size.x, root->style.minimum.x) : root->measured.x;
-        double height = size.y >= 0 ? fmax(size.y, root->style.minimum.y) : root->measured.y;
+        Vec2 minimum = root->style.minimum;
+        double width = size.x < 0 ? root->measured.x : size.x > minimum.x ? size.x : minimum.x;
+        double height = size.y < 0 ? root->measured.y : size.y > minimum.y ? size.y : minimum.y;
         if (ui_layout_override(root)) {
             width = fmin(maximum(root, true), width);
             height = fmin(maximum(root, false), height);
