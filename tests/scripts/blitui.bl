@@ -143,10 +143,140 @@ fn verify_document(root : string)
     free(merged)
     ui.set_value(tabs, 0)
     assert(ui.text(named("status")) == "hangar.ui")
+    assert(text.starts_with(ui.text(named("node_title")), "hangar"))
     ui.activate(named("run_preview"))
     assert(window.logical_size() == vec2(320, 180))
     ui.activate(named("run_preview"))
     assert(window.logical_size() == vec2(1280, 800))
+end
+
+fn hierarchy_target(tree : ui_node, id : int, placement : string) -> vec2
+    designer.update(0)
+    info := ui.layout_info(tree)
+    defer free(info)
+    for pixel in math.floor(info.content.height) then
+        point := vec2(info.content.x + 55, info.content.y + pixel + 0.5)
+        target := ui.tree_drop_target(tree, point)
+        if target == nil then continue end
+        matches := target.id == id and target.position == placement
+        free(target)
+        if matches then return point end
+    end
+    throw "Hierarchy item {id} is not visible for a drop {placement}"
+end
+
+fn check_hierarchy_selection(tree : ui_node, first : int, second : int)
+    selection := ui.item_selection(tree)
+    defer free(selection)
+    assert(count(selection) == 2 and find(selection, first) != nil and find(selection, second) != nil)
+end
+
+fn verify_hierarchy_identity(root : string)
+    layout := {control := ui.control.VBOX, children := [
+        {control := ui.control.PANEL, refs := ["source"], children := [
+            {control := ui.control.PANEL, refs := ["mover"], properties := {name := "Mover"}, children := [
+                {control := ui.control.LABEL, refs := ["payload"], properties := {text := "Cargo", name := "Payload"}}
+            ]},
+            {control := ui.control.LABEL, refs := ["keeper"], properties := {text := "Keep", name := "Keeper"}}
+        ]},
+        {control := ui.control.PANEL, refs := ["destination"], children := [
+            {control := ui.control.LABEL, refs := ["neighbor"], properties := {text := "Neighbor"}}
+        ]},
+        {control := ui.control.HSPLIT, children := [{control := ui.control.PANEL}, {control := ui.control.PANEL}]}
+    ]}
+    ui.save_blueprint("identities.ui", layout, root = root)
+    free(layout)
+    designer.open_workspace(path.join(root, "identities.ui"))
+    tree := named("hierarchy")
+    unchanged := ui.text(named("status"))
+    ui.set_item_expanded(tree, 1, true)
+    ui.set_item_expanded(tree, 2, true)
+    ui.set_item_expanded(tree, 5, true)
+    ui.select_item(tree, 0, selected = false)
+    ui.select_item(tree, 4)
+    ui.select_item(tree, 2)
+
+    position := hierarchy_target(tree, 4, "before")
+    assert(ui.start_drag(tree, item = 2))
+    assert(ui.drop_at(tree, position = position))
+    assert(ui.text(named("status")) == unchanged)
+
+    position = hierarchy_target(tree, 7, "inside")
+    assert(ui.start_drag(tree, item = 2))
+    assert(not ui.drop_at(tree, position = position))
+    assert(ui.text(named("status")) == unchanged)
+
+    position = hierarchy_target(tree, 5, "inside")
+    assert(ui.start_drag(tree, item = 2))
+    assert(ui.drop_at(tree, position = position))
+    check_hierarchy_selection(tree, 2, 4)
+    assert(ui.item_expanded(tree, 2) and ui.item_expanded(tree, 5))
+    assert(text.starts_with(ui.text(named("node_title")), "Mover"))
+    ui.activate(named("save_button"))
+    live := ui.load(path.join(root, "identities.ui"))
+    assert(ui.parent(live.refs.mover) == live.refs.destination)
+    assert(ui.parent(live.refs.payload) == live.refs.mover and ui.parent(live.refs.keeper) == live.refs.source)
+    free(live)
+
+    command("edit_menu", "undo")
+    check_hierarchy_selection(tree, 2, 4)
+    assert(ui.item_expanded(tree, 2) and text.starts_with(ui.text(named("node_title")), "Mover"))
+    command("edit_menu", "redo")
+    check_hierarchy_selection(tree, 2, 4)
+    assert(ui.item_expanded(tree, 2) and text.starts_with(ui.text(named("node_title")), "Mover"))
+
+    ui.select_item(tree, 3)
+    position = hierarchy_target(tree, 6, "before")
+    assert(ui.start_drag(tree, item = 2))
+    rename_caption("Revised cargo")
+    assert(ui.text(named("active_property")) == "text")
+    assert(ui.text(ui.child(named("property_editor"), 0)) == "Revised cargo")
+    assert(not ui.drop_at(tree, position = position))
+    ui.activate(named("save_button"))
+    live = ui.load(path.join(root, "identities.ui"))
+    assert(ui.child(live.refs.destination, 0) == live.refs.neighbor)
+    assert(ui.text(live.refs.payload) == "Revised cargo")
+    free(live)
+
+    position = hierarchy_target(tree, 6, "before")
+    assert(ui.start_drag(tree, item = 2))
+    command("edit_menu", "undo")
+    command("edit_menu", "redo")
+    assert(not ui.drop_at(tree, position = position))
+
+    position = hierarchy_target(tree, 6, "before")
+    assert(ui.start_drag(tree, item = 2))
+    assert(ui.drop_at(tree, position = position))
+    ui.activate(named("save_button"))
+    live = ui.load(path.join(root, "identities.ui"))
+    assert(ui.child(live.refs.destination, 0) == live.refs.mover)
+    free(live)
+
+    ui.select_item(tree, 5)
+    command("edit_menu", "delete_node")
+    assert(text.ends_with(ui.text(named("status")), "Unsaved changes"))
+    ui.activate(named("save_button"))
+    live = ui.load(path.join(root, "identities.ui"))
+    assert(ui.child_count(live.refs.source) == 0 and ui.child_count(live) == 2)
+    free(live)
+    command("edit_menu", "undo")
+    assert(ui.item_expanded(tree, 2) and ui.item_expanded(tree, 5))
+    selection := ui.item_selection(tree)
+    assert(count(selection) == 4 and find(selection, 2) != nil and find(selection, 3) != nil and
+        find(selection, 4) != nil and find(selection, 5) != nil)
+    for id in selection then ui.select_item(tree, id, selected = false) end
+    free(selection)
+    ui.select_item(tree, 6)
+    command("edit_menu", "duplicate_node")
+    selection = ui.item_selection(tree)
+    assert(count(selection) == 1 and selection[0] == 10)
+    free(selection)
+    command("edit_menu", "undo")
+    command("edit_menu", "duplicate_node")
+    selection = ui.item_selection(tree)
+    assert(count(selection) == 1 and selection[0] == 11)
+    free(selection)
+    ui.activate(named("save_button"))
 end
 
 fn verify_editor_skin()
@@ -235,7 +365,7 @@ fn verify_attachments(root : string)
     ui.select_item(tree, 1)
     command("edit_menu", "add_tooltip")
     assert(text.ends_with(ui.text(named("node_title")), "TOOLTIP"), ui.text(named("status")))
-    ui.select_item(tree, 3)
+    ui.select_item(tree, 4)
     rename_caption("Inspect equipment")
     ui.set_value(named("reference_editor"), true)
     ui.set_text(named("references"), "tip_caption")
@@ -244,7 +374,7 @@ fn verify_attachments(root : string)
     command("edit_menu", "add_tooltip")
     assert(ui.text(named("status")) == "This control already has a tooltip")
 
-    ui.select_item(tree, 4)
+    ui.select_item(tree, 2)
     command("edit_menu", "add_row_template")
     assert(text.ends_with(ui.text(named("node_title")), "HBOX"), ui.text(named("status")))
     command("edit_menu", "undo")
@@ -760,6 +890,7 @@ export fn enter()
         verify_attachments(root)
         verify_component_drop(root)
         verify_scrollbars(root)
+        verify_hierarchy_identity(root)
     end
     print("Blit UI Designer session verified")
     window.close()

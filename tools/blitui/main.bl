@@ -49,8 +49,8 @@ undo := ui.menuitem("Undo", name = "undo")
 redo := ui.menuitem("Redo", name = "redo")
 copy_node := ui.menuitem("Copy node")
 paste_node := ui.menuitem("Paste as child")
-duplicate_node := ui.menuitem("Duplicate node")
-delete_node := ui.menuitem("Remove selected nodes")
+duplicate_node := ui.menuitem("Duplicate node", name = "duplicate_node")
+delete_node := ui.menuitem("Remove selected nodes", name = "delete_node")
 add_tooltip := ui.menuitem("Add tooltip", name = "add_tooltip")
 add_row_template := ui.menuitem("Add row template", name = "add_row_template")
 preview_mode := ui.menuitem("Interactive preview")
@@ -177,6 +177,7 @@ project : any
 catalog : any
 documents := []
 projection := []
+row_indices := {}
 property_rows := []
 palette_controls := []
 palette_components := []
@@ -194,6 +195,7 @@ camera_controls := false
 current_editor : any
 run_editor : any
 active := -1
+next_drag_generation := 0
 selected := -1
 selected_field := -1
 refreshing := false
@@ -360,31 +362,84 @@ fn inspect_node(id : int)
     free(rows)
 end
 
+fn row_index(id : int) -> int
+    index := get(row_indices, id)
+    if index == nil then return -1 end
+    return index
+end
+
+fn reveal_hierarchy_row(document : dict, index : int)
+    ancestor := projection[index].parent
+    for ancestor >= 0 then
+        document.expanded[document.node_ids[ancestor]] = true
+        ancestor = projection[ancestor].parent
+    end
+end
+
 fn rebuild_hierarchy(target : int)
     refreshing = true
+    defer then refreshing = false end
     inspect_node(-1)
     free(projection)
     projection = []
-    if editing() then projection = docs.rows(documents[active].tree) end
+    clear(row_indices)
     rows := []
+    defer free(rows)
+    if not editing() then
+        ui.set_items(hierarchy, rows, item_size = vec2(180, 25), multiple = true)
+        return
+    end
+    document := documents[active]
+    projection = docs.rows(document.tree)
+    for index in count(projection) then row_indices[document.node_ids[index]] = index end
+    if row_index(target) >= 0 then
+        document.selection = [target]
+        document.primary = target
+        reveal_hierarchy_row(document, row_index(target))
+    end
     for index in count(projection) then
-        row := projection[index]
-        if row.parent < 0 then
-            add(rows, { id := index, text := docs.row_name(row), expanded := true })
-        else
-            add(rows, { id := index, text := docs.row_name(row), parent := row.parent })
-        end
+        record := projection[index]
+        key := document.node_ids[index]
+        row := {id := key, text := docs.row_name(record), expanded := get(document.expanded, key) == true}
+        if record.parent >= 0 then row.parent = document.node_ids[record.parent] end
+        add(rows, row)
     end
     ui.set_items(hierarchy, rows, item_size = vec2(180, 25), multiple = true)
-    free(rows)
     previous := ui.item_selection(hierarchy)
-    for id in previous then ui.select_item(hierarchy, id, selected = false) end
-    free(previous)
-    if target >= 0 and target < count(projection) then
-        ui.select_item(hierarchy, target)
-        inspect_node(target)
+    defer free(previous)
+    selected_keys := {}
+    defer free(selected_keys)
+    selection := []
+    for id in document.selection then
+        if row_index(id) >= 0 then
+            selected_keys[id] = true
+            add(selection, id)
+        end
     end
-    refreshing = false
+    previous_keys := {}
+    defer free(previous_keys)
+    for id in previous then
+        if get(selected_keys, id) == nil then ui.select_item(hierarchy, id, selected = false)
+        else previous_keys[id] = true end
+    end
+    document.selection = selection
+    if get(selected_keys, document.primary) == nil then
+        document.primary = -1
+        if count(document.selection) > 0 then document.primary = document.selection[0] end
+    end
+    for id in document.selection then
+        if id != document.primary and get(previous_keys, id) == nil then ui.select_item(hierarchy, id) end
+    end
+    if document.primary >= 0 then
+        ui.select_item(hierarchy, document.primary)
+        inspect_node(row_index(document.primary))
+    end
+end
+
+fn hierarchy_expanded(id : int)
+    if not refreshing and editing() and row_index(id) >= 0 then
+        documents[active].expanded[id] = ui.item_expanded(hierarchy, id)
+    end
 end
 
 fn traits(control : ui.control) -> dict
@@ -444,7 +499,7 @@ fn select_document(index : int)
     if refreshing then return end
     pan_start = nil
     active = index
-    rebuild_hierarchy(0)
+    rebuild_hierarchy(-1)
     doc_status()
     replace_preview()
     refresh_camera()
@@ -457,9 +512,15 @@ fn document_index(file : string) -> int
     return -1
 end
 
+fn invalidate_document_drags(document : dict)
+    document.drag_generation = next_drag_generation
+    next_drag_generation += 1
+end
+
 fn attach_document(document : dict)
     defaults := project.settings.preview
     if defaults != nil then document.zoom = defaults.scale end
+    invalidate_document_drags(document)
     add(documents, document)
     page := viewport.page(path.basename(document.file), surface_canvas)
     refreshing = true
@@ -636,13 +697,13 @@ fn save_file()
             index := document_index(change.path)
             if index >= 0 then
                 other := documents[index]
-                if other.revision == other.saved then
+                if other.base == change.before then
+                    other.base = change.after
+                else if other.revision == other.saved then
                     current := docs.open(other.file, project.root)
                     defer free(current)
-                    other.tree = remove(current, "tree")
-                    other.base = current.base
-                else if other.base == change.before then
-                    other.base = change.after
+                    docs.replace_blueprint(other, current)
+                    invalidate_document_drags(other)
                 end
             end
         end
@@ -892,7 +953,7 @@ fn recover_blueprint(destination : string, entry : dict, base : string, record :
         if active != index then select_document(index) end
         close_active()
     end
-    document := docs.create(destination, entry.tree, base, record)
+    document := docs.create_blueprint(destination, entry.tree, base, record)
     attach_document(document)
 end
 
@@ -960,10 +1021,33 @@ end
 fn accept_draft(candidate : dict, selection : int) -> dict
     document := documents[active]
     next := compile_preview(document.file, candidate.tree)
-    // The projection borrows the old tree and is rebuilt after the undo owner is installed.
+    // Property edits keep the retained items, scroll position and stable IDs.
+    if candidate.projection != nil then
+        try
+            caption := docs.row_name(candidate.projection[selected])
+            if caption != docs.row_name(projection[selected]) then
+                ui.set_item(hierarchy, document.node_ids[selected], text = caption)
+            end
+        catch problem
+            free(next)
+            throw problem
+        end
+    end
+    // The projection borrows the old tree until history owns it.
     docs.commit(document, candidate)
+    invalidate_document_drags(document)
     preview_dirty = true
-    rebuild_hierarchy(selection)
+    if candidate.projection == nil then
+        rebuild_hierarchy(selection)
+    else
+        free(projection)
+        projection = remove(candidate, "projection")
+        refreshing = true
+        defer then refreshing = false end
+        field := selected_field
+        inspect_node(selected)
+        if field >= 0 then select_field(field) end
+    end
     doc_status()
     return next
 end
@@ -976,8 +1060,9 @@ end
 fn history_preview(document : dict, forward : bool, version : dict) -> dict
     next := compile_preview(document.file, version.tree)
     docs.restore(document, forward)
+    invalidate_document_drags(document)
     preview_dirty = true
-    rebuild_hierarchy(selected)
+    rebuild_hierarchy(-1)
     doc_status()
     return next
 end
@@ -1010,9 +1095,8 @@ fn apply_property(value : any, reset : bool)
     document := documents[active]
     candidate := docs.draft(document)
     defer free(candidate)
-    entries := docs.rows(candidate.tree)
-    defer free(entries)
-    node := docs.tree_node(entries[selected])
+    candidate.projection = docs.rows(candidate.tree)
+    node := docs.tree_node(candidate.projection[selected])
     if node.properties == nil then node.properties = {} end
     if reset then
         removed := remove(node.properties, field)
@@ -1028,7 +1112,7 @@ fn apply_property(value : any, reset : bool)
         end
         node.properties[field] = replacement
     end
-    apply_draft(candidate, selected)
+    apply_draft(candidate, -1)
 end
 
 fn apply_field()
@@ -1193,8 +1277,7 @@ fn set_refs()
     try
         candidate := docs.draft(documents[active])
         defer free(candidate)
-        entries := docs.rows(candidate.tree)
-        defer free(entries)
+        candidate.projection = docs.rows(candidate.tree)
         raw := txt.split(ui.text(refs_field), ",")
         defer free(raw)
         names := []
@@ -1202,9 +1285,9 @@ fn set_refs()
             value := txt.trim(name)
             if value != "" then add(names, value) end
         end
-        node := docs.tree_node(entries[selected])
+        node := docs.tree_node(candidate.projection[selected])
         node.refs = names
-        apply_draft(candidate, selected)
+        apply_draft(candidate, -1)
     catch problem
         report(problem)
     end
@@ -1215,16 +1298,18 @@ fn inspector_changed(id : int)
 end
 
 fn hierarchy_changed(id : int)
-    if refreshing then return end
+    if refreshing or not editing() then return end
+    document := documents[active]
     selection := ui.item_selection(hierarchy)
-    if count(selection) == 0 then
-        inspect_node(-1)
-    else if find(selection, id) != nil then
-        inspect_node(id)
-    else
-        inspect_node(selection[0])
+    document.selection = selection
+    if count(document.selection) == 0 then
+        document.primary = -1
+    else if find(document.selection, id) != nil then
+        document.primary = id
+    else if find(document.selection, document.primary) == nil then
+        document.primary = document.selection[0]
     end
-    free(selection)
+    inspect_node(row_index(document.primary))
 end
 
 fn show_palette()
@@ -1300,7 +1385,7 @@ fn insertion(node : dict, duplicate : bool, relation : string)
     free(pending)
     placement := "inside"
     if duplicate then placement = "after" end
-    decision := docs.insert_node(entries, child, selected, placement, relation)
+    decision := docs.insert_node(candidate, entries, child, selected, placement, relation)
     apply_draft(candidate, decision)
 end
 
@@ -1408,31 +1493,44 @@ fn duplicate_selected()
 end
 
 fn remove_selected()
-    if selected <= 0 then return end
+    if not editing() then return end
     try
-        targets := ui.item_selection(hierarchy)
+        document := documents[active]
+        targets := {}
         defer free(targets)
-        candidate := docs.draft(documents[active])
-        defer free(candidate)
-        // Remove from the end of the preorder, keeping earlier indices valid.
-        for target in count(targets) then
-            id := targets[count(targets) - target - 1]
-            if id > 0 then
-                rows := docs.rows(candidate.tree)
-                free(docs.detach(rows, id))
-                free(rows)
-            end
+        for key in document.selection then
+            index := row_index(key)
+            if index > 0 then targets[index] = true end
         end
-        apply_draft(candidate, 0)
+        if count(targets) == 0 then return end
+        candidate := docs.draft(document)
+        defer free(candidate)
+        rows := docs.rows(candidate.tree)
+        defer free(rows)
+        docs.remove_nodes(candidate, rows, targets)
+        apply_draft(candidate, candidate.node_ids[0])
     catch problem
         report(problem)
     end
 end
 
 fn drag_node(source : ui_node, item : any) -> any
-    if not editing() or item == nil or item <= 0 or projection[item].relation != "child" then return nil end
+    if not editing() or item == nil then return nil end
+    index := row_index(item)
+    if index <= 0 or projection[index].relation != "child" then return nil end
     document := documents[active]
-    return { id := item, title := docs.row_name(projection[item]), file := document.file, revision := document.revision }
+    node := docs.tree_node(projection[index])
+    control := node.control
+    if control == nil then
+        for asset in catalog.assets then
+            if asset.path == node.component then
+                control = asset.root_control
+                break
+            end
+        end
+    end
+    return {id := item, control := control, title := docs.row_name(projection[index]),
+        generation := document.drag_generation}
 end
 
 fn drag_component(source : ui_node, item : any) -> any
@@ -1448,7 +1546,7 @@ fn drag_component(source : ui_node, item : any) -> any
         return nil
     end
     return {component := asset.path, control := asset.root_control, floating := asset.root_floating,
-        title := path.basename(asset.path), root := project.root, file := document.file, revision := document.revision}
+        title := path.basename(asset.path), root := project.root, generation := document.drag_generation}
 end
 
 fn drag_preview(source : ui_node, data : any) -> ui_node
@@ -1489,30 +1587,46 @@ fn component_drop_relation(data : dict, target : int, placement : string) -> str
 end
 
 fn can_drop(target : ui_node, data : any, pointer : vec2, item : any, placement : string) -> bool
-    if not editing() or item == nil or item < 0 or item >= count(projection) or not props.descriptor(data) then
+    if not editing() or item == nil or not props.descriptor(data) then return false end
+    index := row_index(item)
+    if index < 0 then return false end
+    document := documents[active]
+    if data.generation != document.drag_generation then return false end
+    if data.component != nil then
+        return data.root == project.root and component_drop_relation(data, index, placement) != ""
+    end
+    if data.id == nil or data.control == nil then return false end
+    source := row_index(data.id)
+    if not docs.can_place(projection, source, index, placement) then return false end
+    parent := index
+    if placement != "inside" then parent = projection[index].parent end
+    parent_node := docs.tree_node(projection[parent])
+    if parent_node.item_template != nil or (parent_node.properties != nil and parent_node.properties.items != nil) then
         return false
     end
-    document := documents[active]
-    if data.file != document.file or data.revision != document.revision then return false end
-    if data.component != nil then
-        return data.root == project.root and component_drop_relation(data, item, placement) != ""
-    end
-    return data.id != nil and docs.can_place(projection, data.id, item, placement)
+    children := 0
+    if parent_node.children != nil then children = count(parent_node.children) end
+    if projection[source].parent == parent then children -= 1 end
+    return children < traits(parent_node.control).limit and ui.control_accepts(parent_node.control, data.control)
 end
 
 fn drop_node(target : ui_node, data : any, pointer : vec2, item : any, placement : string)
     if not can_drop(target, data, pointer, item, placement) then return end
     try
-        candidate := docs.draft(documents[active])
+        document := documents[active]
+        candidate := docs.draft(document)
         defer free(candidate)
         rows := docs.rows(candidate.tree)
         defer free(rows)
+        index := row_index(item)
         destination := -1
         if data.component != nil then
             node := {component := data.component}
-            destination = docs.insert_node(rows, node, item, placement, component_drop_relation(data, item, placement))
+            destination = docs.insert_node(candidate, rows, node, index, placement, component_drop_relation(data, index, placement))
         else
-            destination = docs.place(rows, data.id, item, placement)
+            moved := docs.place(candidate, rows, row_index(data.id), index, placement)
+            if not moved then return end
+            if find(document.selection, data.id) == nil then destination = data.id end
         end
         apply_draft(candidate, destination)
     catch problem
@@ -1526,14 +1640,14 @@ fn drag_resource(source : ui_node, item : any) -> any
     if asset.kind != "image" and asset.kind != "font" and asset.kind != "theme" then return nil end
     document := documents[active]
     return {resource := asset.path, kind := asset.kind, title := path.basename(asset.path),
-        root := project.root, file := document.file, revision := document.revision}
+        root := project.root, generation := document.drag_generation}
 end
 
 fn can_drop_resource(target : ui_node, data : any, pointer : vec2, item : any, placement : string) -> bool
     if not editing() or selected < 0 or item == nil or item < 0 or item >= count(property_rows) or
         not props.descriptor(data) or data.resource == nil or data.root != project.root then return false end
     document := documents[active]
-    return data.file == document.file and data.revision == document.revision and
+    return data.generation == document.drag_generation and
         props.resource(property_rows[item].type) == data.kind
 end
 
@@ -1642,12 +1756,14 @@ fn select_from_view(id : int, extend : bool)
     if not extend then
         for old in current then ui.select_item(hierarchy, old, selected = false) end
     end
+    stable_id := -1
     if id >= 0 then
-        keep := not extend or find(current, id) == nil
-        ui.select_item(hierarchy, id, selected = keep)
+        stable_id = documents[active].node_ids[id]
+        keep := not extend or find(current, stable_id) == nil
+        ui.select_item(hierarchy, stable_id, selected = keep)
     end
     refreshing = false
-    hierarchy_changed(id)
+    hierarchy_changed(stable_id)
 end
 
 fn layout_drag_allowed() -> bool
@@ -1716,13 +1832,12 @@ fn continue_layout_drag(cursor : vec2)
     try
         candidate := docs.draft(documents[active])
         defer free(candidate)
-        rows := docs.rows(candidate.tree)
-        defer free(rows)
-        node := docs.tree_node(rows[id])
+        candidate.projection = docs.rows(candidate.tree)
+        node := docs.tree_node(candidate.projection[id])
         if node.properties == nil then node.properties = {} end
         if moving then node.properties.offset = value
         else node.properties.size = value end
-        apply_draft(candidate, id)
+        apply_draft(candidate, -1)
     catch problem
         replace_preview()
         report(problem)
@@ -1916,6 +2031,7 @@ export fn start(location : string, hidden : bool)
     viewport.debug.changed.connect(refresh_guides)
     tabs.changed.connect(select_document)
     hierarchy.changed.connect(hierarchy_changed)
+    hierarchy.expansion_changed.connect(hierarchy_expanded)
     fields.changed.connect(inspector_changed)
     blueprints.activated.connect(file_activated)
     resources.activated.connect(resource_activated)
@@ -2068,6 +2184,7 @@ export fn exit()
     free(surface_canvas)
     clear_layout_drag()
     free(projection)
+    free(row_indices)
     free(property_rows)
     free(documents)
     free(palette_controls)

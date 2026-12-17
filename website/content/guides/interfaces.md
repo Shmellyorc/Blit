@@ -855,6 +855,14 @@ free(geometry)
 free(caption)
 ```
 
+### Reorder controls in the hierarchy
+
+Drag a row above or below another row to reorder it. Drop over the center
+of a compatible container row to move the control and its children into
+that container. The hierarchy keeps selections and expanded branches with
+their controls through a move, Undo, and Redo. Select several rows to
+remove them with **Edit → Remove selected nodes**.
+
 ### Edit tooltip content and row templates
 
 In `blitui`, select a control and choose **Edit → Add tooltip**. Expand

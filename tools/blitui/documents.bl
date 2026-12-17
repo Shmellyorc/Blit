@@ -11,26 +11,72 @@ export fn create(file : string, tree : dict, base : string, record : string) -> 
         recovery_file := record, recovery_revision := 0, recovery_name := "", recovery_base := "" }
 end
 
+fn new_node_ids(first : int, count_nodes : int) -> array
+    ids := []
+    for index in count_nodes then add(ids, first + index) end
+    return ids
+end
+
+export fn create_blueprint(file : string, tree : dict, base : string, record : string) -> dict
+    entries := rows(tree)
+    defer free(entries)
+    document := create(file, tree, base, record)
+    document.node_ids = new_node_ids(0, count(entries))
+    document.next_node_id = count(entries)
+    document.selection = [0]
+    document.primary = 0
+    document.expanded = {}
+    document.expanded[0] = true
+    return document
+end
+
 export fn open(file : string, root : string) -> dict
     base := ui.asset_revision(file, root = root)
     tree := ui.read_blueprint(file, root = root)
     defer free(tree)
     if ui.asset_revision(file, root = root) != base then throw "Blueprint changed while opening; reopen the file" end
-    return create(file, tree, base, "")
+    return create_blueprint(file, tree, base, "")
+end
+
+export fn replace_blueprint(document : dict, current : dict)
+    first := document.next_node_id
+    count_nodes := count(current.node_ids)
+    document.tree = remove(current, "tree")
+    document.node_ids = new_node_ids(first, count_nodes)
+    document.next_node_id += count_nodes
+    document.selection = [first]
+    document.primary = first
+    document.expanded[first] = true
+    document.base = current.base
 end
 
 export fn draft(document : dict) -> dict
-    return { tree := copy(document.tree, deep = true) }
+    candidate := {tree := copy(document.tree, deep = true)}
+    if document.node_ids != nil then
+        candidate.node_ids = copy(document.node_ids)
+        candidate.next_node_id = document.next_node_id
+    end
+    return candidate
 end
 
 fn remember(document : dict, history : array)
     if count(history) >= 32 then free(remove(history, 0)) end
-    add(history, { tree := remove(document, "tree"), revision := document.revision })
+    snapshot := {tree := remove(document, "tree"), revision := document.revision}
+    if document.node_ids != nil then
+        snapshot.node_ids = remove(document, "node_ids")
+        snapshot.selection = copy(document.selection)
+        snapshot.primary = document.primary
+    end
+    add(history, snapshot)
 end
 
 export fn commit(document : dict, candidate : dict)
     remember(document, document.past)
     document.tree = remove(candidate, "tree")
+    if candidate.node_ids != nil then
+        document.node_ids = remove(candidate, "node_ids")
+        document.next_node_id = candidate.next_node_id
+    end
     document.revision = document.next_revision
     document.next_revision += 1
     clear(document.future)
@@ -50,6 +96,11 @@ export fn restore(document : dict, forward : bool)
     history_stack := history(document, forward)
     previous := remove(history_stack, count(history_stack) - 1)
     document.tree = remove(previous, "tree")
+    if previous.node_ids != nil then
+        document.node_ids = remove(previous, "node_ids")
+        document.selection = remove(previous, "selection")
+        document.primary = previous.primary
+    end
     document.revision = previous.revision
     free(previous)
 end
@@ -131,13 +182,54 @@ export fn can_place(projection : array, source : int, target : int, placement : 
     return true
 end
 
-export fn place(projection : array, source : int, target : int, placement : string) -> int
-    if not can_place(projection, source, target, placement) then throw "Invalid hierarchy drop" end
-    moved := detach(projection, source)
-    return insert_node(projection, moved, target, placement, "child")
+fn splice_ids(candidate : dict, first : int, removed : int, additions : array)
+    old := candidate.node_ids
+    ids := []
+    for index in first then add(ids, old[index]) end
+    for id in additions then add(ids, id) end
+    rest := first + removed
+    for index in count(old) - rest then add(ids, old[rest + index]) end
+    candidate.node_ids = ids
 end
 
-export fn insert_node(projection : array, node : dict, target : int, placement : string, relation : string) -> int
+export fn remove_nodes(candidate : dict, projection : array, targets : dict)
+    ids := []
+    roots := []
+    defer free(roots)
+    index := 0
+    for index < count(projection) then
+        if index > 0 and get(targets, index) != nil then
+            add(roots, index)
+            index = projection[index].after
+        else
+            add(ids, candidate.node_ids[index])
+            index += 1
+        end
+    end
+    for index in count(roots) then free(detach(projection, roots[count(roots) - index - 1])) end
+    candidate.node_ids = ids
+end
+
+export fn place(candidate : dict, projection : array, source : int, target : int, placement : string) -> bool
+    if not can_place(projection, source, target, placement) then throw "Invalid hierarchy drop" end
+    length := projection[source].after - source
+    moved_ids := []
+    defer free(moved_ids)
+    for index in length then add(moved_ids, candidate.node_ids[source + index]) end
+    parent := target
+    if placement != "inside" then parent = projection[target].parent end
+    moved := detach(projection, source)
+    destination := insert_at(projection, moved, target, placement, "child")
+    defer free(destination)
+    if destination.first == source and parent == projection[source].parent then return false end
+    empty := []
+    defer free(empty)
+    splice_ids(candidate, source, length, empty)
+    splice_ids(candidate, destination.first, 0, moved_ids)
+    return true
+end
+
+fn insert_at(projection : array, node : dict, target : int, placement : string, relation : string) -> dict
     anchor := tree_node(projection[target])
     parent := anchor
     if placement != "inside" then parent = tree_node(projection[projection[target].parent]) end
@@ -153,9 +245,20 @@ export fn insert_node(projection : array, node : dict, target : int, placement :
         add(parent.children, node, index = index)
     end
     entries := rows(tree_node(projection[0]))
+    defer free(entries)
     selected := index_of(entries, node)
-    free(entries)
-    return selected
+    return {first := selected, length := entries[selected].after - selected}
+end
+
+export fn insert_node(candidate : dict, projection : array, node : dict, target : int, placement : string, relation : string) -> int
+    destination := insert_at(projection, node, target, placement, relation)
+    defer free(destination)
+    first := candidate.next_node_id
+    ids := new_node_ids(first, destination.length)
+    defer free(ids)
+    splice_ids(candidate, destination.first, 0, ids)
+    candidate.next_node_id += destination.length
+    return first
 end
 
 export fn component_parents(assets : array, current : string) -> dict
