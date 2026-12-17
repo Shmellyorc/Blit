@@ -3,11 +3,14 @@
 
 #include <SheenBidi/SheenBidi.h>
 #include <unicode/ubrk.h>
+#include <unicode/utf8.h>
 
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 enum { TEXT_CODEPOINT_LIMIT = 1024 * 1024 };
+enum { COVERAGE_COUNT = 128 };
 
 typedef struct {
     size_t first;
@@ -22,6 +25,12 @@ typedef struct {
 } GraphemeBoundary;
 
 typedef struct {
+    uint32_t codepoint;
+    hb_script_t script;
+    FontBacking *face;
+} CharacterCoverage;
+
+typedef struct {
     const Font *font;
     const TextLayoutOptions *options;
     TextLayout *layout;
@@ -33,6 +42,7 @@ typedef struct {
     TextCaretMap *carets;
     GraphemeBoundary *boundaries;
     size_t boundary_count;
+    CharacterCoverage *coverage;
     double baseline;
     double line_height;
 } LayoutState;
@@ -76,29 +86,12 @@ const char *text_grapheme_snap(Text text, size_t offset, size_t *result)
     return grapheme_boundary(text, offset, true, true, result);
 }
 
-static const char *read_graphemes(LayoutState *state, Text text)
+static bool ascii_text(Text text)
 {
-    UErrorCode status = U_ZERO_ERROR;
-    UBreakIterator *iterator = open_graphemes(text, &status);
-    const char *failure = U_FAILURE(status) ? "cannot find Unicode grapheme boundaries" : NULL;
-    size_t capacity = 0;
-    uint32_t cluster = 0;
-    size_t offset = 0;
-    if (!failure) {
-        for (int32_t boundary = ubrk_first(iterator); boundary != UBRK_DONE; boundary = ubrk_next(iterator)) {
-            while (offset < (size_t)boundary) {
-                if (text.data[offset] != '\n' || offset == 0 || text.data[offset - 1] != '\r') ++cluster;
-                offset += utf8_width(text.data + offset, text.length - offset);
-            }
-            if (!reserve(&state->boundaries, &capacity, state->boundary_count + 1, sizeof *state->boundaries)) {
-                failure = "out of memory preparing Unicode grapheme boundaries";
-                break;
-            }
-            state->boundaries[state->boundary_count++] = (GraphemeBoundary){cluster, (uint32_t)offset};
-        }
+    for (size_t i = 0; i < text.length; ++i) {
+        if ((unsigned char)text.data[i] >= 0x80) return false;
     }
-    ubrk_close(iterator);
-    return failure;
+    return true;
 }
 
 void text_caret_map_destroy(TextCaretMap *carets)
@@ -135,17 +128,42 @@ static const char *decode_text(Text text, LayoutState *state)
     if (text.length > TEXT_CODEPOINT_LIMIT * 4) {
         return "text input exceeds the layout limit";
     }
-    SBCodepointSequence sequence = {SBStringEncodingUTF8, text.data, text.length};
-    size_t capacity = 0;
-    for (SBUInteger offset = 0; offset < sequence.stringLength;) {
-        if (!utf8_width(text.data + offset, text.length - offset)) {
-            return "invalid UTF-8 while laying out text";
+    UBreakIterator *iterator = NULL;
+    int32_t boundary = 0;
+    if (state->carets && !ascii_text(text)) {
+        UErrorCode status = U_ZERO_ERROR;
+        iterator = open_graphemes(text, &status);
+        if (U_FAILURE(status)) {
+            ubrk_close(iterator);
+            return "cannot find Unicode grapheme boundaries";
         }
-        SBCodepoint cp = SBCodepointSequenceGetCodepointAt(&sequence, &offset);
-        if (cp == '\r') {
-            if (offset < text.length && text.data[offset] == '\n') {
-                ++offset;
+        boundary = ubrk_first(iterator);
+    }
+
+    const uint8_t *bytes = (const uint8_t *)text.data;
+    int32_t end = (int32_t)text.length;
+    size_t points_capacity = 0, boundaries_capacity = 0;
+    const char *failure = NULL;
+    for (int32_t offset = 0;;) {
+        // ASCII breaks at each scalar except CRLF, which is consumed below as one.
+        if (state->carets && (!iterator || offset == boundary)) {
+            if (state->boundary_count == boundaries_capacity &&
+                !reserve(&state->boundaries, &boundaries_capacity, state->boundary_count + 1, sizeof *state->boundaries)) {
+                failure = "out of memory preparing Unicode grapheme boundaries";
+                break;
             }
+            state->boundaries[state->boundary_count++] = (GraphemeBoundary){(uint32_t)state->length, (uint32_t)offset};
+            if (iterator) boundary = ubrk_next(iterator);
+        }
+        if (offset == end) break;
+        UChar32 cp;
+        U8_NEXT(bytes, offset, end, cp);
+        if (cp < 0) {
+            failure = "invalid UTF-8 while laying out text";
+            break;
+        }
+        if (cp == '\r') {
+            if (offset < end && bytes[offset] == '\n') ++offset;
             cp = '\n';
         } else if (cp == 0x2028 || cp == 0x2029) {
             cp = '\n';
@@ -153,12 +171,15 @@ static const char *decode_text(Text text, LayoutState *state)
             cp = ' ';
         }
         if (state->length == TEXT_CODEPOINT_LIMIT ||
-            !reserve(&state->points, &capacity, state->length + 1, sizeof *state->points)) {
-            return "text input exceeds the layout limit or available memory";
+            (state->length == points_capacity &&
+             !reserve(&state->points, &points_capacity, state->length + 1, sizeof *state->points))) {
+            failure = "text input exceeds the layout limit or available memory";
+            break;
         }
-        state->points[state->length++] = cp;
+        state->points[state->length++] = (uint32_t)cp;
     }
-    return NULL;
+    ubrk_close(iterator);
+    return failure;
 }
 
 static bool neutral_script(hb_script_t script)
@@ -177,7 +198,8 @@ static bool combining(hb_unicode_funcs_t *unicode, uint32_t codepoint)
 static bool append_glyph(TextLayout *layout, TextGlyph glyph)
 {
     if (layout->count >= TEXT_CODEPOINT_LIMIT * 4 ||
-        !reserve(&layout->glyphs, &layout->capacity, layout->count + 1, sizeof *layout->glyphs)) {
+        (layout->count == layout->capacity &&
+         !reserve(&layout->glyphs, &layout->capacity, layout->count + 1, sizeof *layout->glyphs))) {
         return false;
     }
     layout->glyphs[layout->count++] = glyph;
@@ -279,8 +301,19 @@ static const char *shape_bidi_run(LayoutState *state, SBRun run, size_t line_sta
     FontBacking *previous = NULL;
     for (size_t i = run.offset; i < run.offset + run.length; ++i) {
         uint32_t cp = state->points[i];
-        FontBacking *face = font_pick(state->font, cp, combining(unicode, cp) ? previous : NULL);
-        hb_script_t script = hb_unicode_script(unicode, cp);
+        CharacterCoverage character = {0};
+        CharacterCoverage *cached = state->coverage ? &state->coverage[(cp ^ (cp >> 7)) % COVERAGE_COUNT] : NULL;
+        if (cached && cached->face && cached->codepoint == cp) {
+            character = *cached;
+        } else {
+            bool mark = combining(unicode, cp);
+            character = (CharacterCoverage){cp, hb_unicode_script(unicode, cp),
+                                            font_pick(state->font, cp, mark ? previous : NULL)};
+            // Combining marks may use the font of the preceding character.
+            if (cached && !mark) *cached = character;
+        }
+        FontBacking *face = character.face;
+        hb_script_t script = character.script;
         bool compatible = count && state->runs[count - 1].face == face &&
             (neutral_script(script) || neutral_script(state->runs[count - 1].script) ||
              state->runs[count - 1].script == script);
@@ -330,7 +363,8 @@ static bool append_caret(LayoutState *state, GraphemeBoundary boundary, double x
             return true;
         }
     }
-    if (!reserve(&carets->stops, &carets->capacity, carets->count + 1, sizeof *carets->stops)) return false;
+    if (carets->count == carets->capacity &&
+        !reserve(&carets->stops, &carets->capacity, carets->count + 1, sizeof *carets->stops)) return false;
     carets->stops[carets->count++] = (TextCaretStop){{x, state->baseline}, boundary.offset, leading, paragraph_rtl};
     return true;
 }
@@ -586,8 +620,12 @@ static const char *layout_text(const Font *font, Text input, const TextLayoutOpt
     LayoutState state = {.font = font, .layout = result, .options = options, .carets = carets, .baseline = result->ascent,
                          .line_height = result->line_height};
     failure = decode_text(input, &state);
-    if (!failure && carets) failure = read_graphemes(&state, input);
     if (!failure) {
+        CharacterCoverage coverage[COVERAGE_COUNT];
+        if (state.length >= COVERAGE_COUNT) {
+            memset(coverage, 0, sizeof coverage);
+            state.coverage = coverage;
+        }
         SBCodepointSequence sequence = {SBStringEncodingUTF32, state.points, state.length};
         SBAlgorithmRef algorithm = SBAlgorithmCreate(&sequence);
         state.buffer = hb_buffer_create();

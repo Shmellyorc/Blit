@@ -95,6 +95,25 @@ static bool editing_carets(Font *font)
     CHECK(carets.stops[0].offset == 0 && carets.stops[1].offset == 3);
     CHECK(carets.stops[2].offset == 3 && carets.stops[3].offset == 6);
     CHECK(carets.stops[1].position.y < carets.stops[2].position.y);
+    text_caret_map_destroy(&carets);
+    text_layout_destroy(&layout);
+
+    options.wrap = 0;
+    Text ascii = text_from_cstr("A\r\nB\tC\rD\nE");
+    CHECK(!text_edit_layout(font, ascii, &options, &layout, &carets));
+    CHECK(carets.count == ascii.length);
+    size_t offset = 0;
+    for (size_t i = 0; i < carets.count; ++i) {
+        CHECK(carets.stops[i].offset == offset);
+        CHECK(!text_grapheme_step(ascii, offset, true, &offset));
+    }
+    CHECK(carets.stops[1].position.y < carets.stops[2].position.y);
+    CHECK(carets.stops[2].position.y == carets.stops[4].position.y);
+    text_caret_map_destroy(&carets);
+    text_layout_destroy(&layout);
+
+    CHECK(text_edit_layout(font, text_from_cstr("A\xe2\x80"), &options, &layout, &carets));
+    CHECK(!layout.count && !carets.count && !layout.glyphs && !carets.stops);
     ok = true;
 
 done:
