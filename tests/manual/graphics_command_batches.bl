@@ -1,0 +1,70 @@
+// Run directly with blit tests/manual/graphics_command_batches.bl.
+// Pass -- visible to exercise the native swapchain.
+import canvas
+import draw
+import image
+import system
+import ui
+import window
+
+fn check_counts(draws : int, before : canvas, churn : canvas, after : canvas)
+    draw.target(before)
+    draw.clear(#3a122a)
+    draw.rect(rect(4, 4, 5, 5), #41b977)
+    draw.target(nil)
+
+    for i in draws - 2 then
+        draw.target(churn)
+        draw.rect(rect(4, 4, 5, 5), #28dace)
+        draw.target(nil)
+    end
+
+    draw.target(after)
+    draw.clear(#3a122a)
+    draw.rect(rect(4, 4, 5, 5), #b14198)
+    draw.target(nil)
+
+    first := canvas.to_image(before)
+    defer free(first)
+    last := canvas.to_image(after)
+    defer free(last)
+    assert(image.get_pixel(first, 6, 6) == #41b977, "The first of {draws} draws was lost")
+    assert(image.get_pixel(last, 6, 6) == #b14198, "The last of {draws} draws was lost")
+end
+
+fn check_present(churn : canvas)
+    draw.clear(#3a122a)
+    draw.rect(rect(4, 4, 5, 5), #41b977)
+    for i in 338 then
+        draw.target(churn)
+        draw.rect(rect(4, 4, 5, 5), #28dace)
+        draw.target(nil)
+    end
+    ui.set_viewport(32, 32)
+    overlay := ui.panel()
+    ui.paint(overlay, background = #396d91)
+    ui.draw(overlay)
+    window.present()
+    pixels := system.screenshot()
+    assert(image.get_pixel(pixels, 6, 6) == #41b977, "Compositing lost the gameplay draw")
+    free(pixels)
+    free(overlay)
+    ui.reset_viewport()
+end
+
+args := system.arguments()
+visible := count(args) > 0 and args[0] == "visible"
+free(args)
+window.create(64, 64, "Blit render batch qualification", hidden = not visible)
+before := canvas.create(12, 12)
+churn := canvas.create(12, 12)
+after := canvas.create(12, 12)
+counts := [3, 340, 341, 342, 343, 682, 1202]
+for draws in counts then check_counts(draws, before, churn, after) end
+check_present(churn)
+free(counts)
+free(after)
+free(churn)
+free(before)
+window.close()
+print("GPU command batches verified")

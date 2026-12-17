@@ -17,7 +17,7 @@ typedef struct {
     float weight;
 } GpuVertex;
 
-enum { GPU_DRAW_SOURCES = 4, GPU_EFFECT_VECTORS = 7 };
+enum { GPU_DRAW_SOURCES = 4, GPU_DRAW_SAMPLERS = GPU_DRAW_SOURCES + 2, GPU_EFFECT_VECTORS = 7 };
 
 typedef struct {
     SDL_GPUDevice *device;
@@ -77,7 +77,7 @@ typedef struct {
     GpuDrawPipeline presentation;
     uint64_t draw_calls;
     RenderMetrics *metrics;
-    uint64_t last_material[GPU_DRAW_SOURCES + 2];
+    uint64_t last_material[GPU_DRAW_SAMPLERS];
     bool has_material;
 } GpuDraw;
 

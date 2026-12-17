@@ -60,6 +60,8 @@ struct Graphics {
     Canvas filter;
     CameraTransform transform;
     SDL_GPUCommandBuffer *commands;
+    uint64_t first_command_draw;
+    unsigned command_draw_limit;
     GpuDraw drawing;
     Atlas atlas;
     GpuVertex *vertices;
@@ -77,7 +79,7 @@ struct Graphics {
 
 static const char *no_window = "no window is open";
 
-enum { VERTEX_BATCH_LIMIT = 32766 };
+enum { VERTEX_BATCH_LIMIT = 32766, D3D12_SAMPLER_HEAP_SIZE = 2048 };
 static const char *flush_batch(Graphics *graphics);
 static void drop_window(Graphics *graphics);
 
@@ -153,6 +155,7 @@ static const char *record(Graphics *graphics)
 {
     if (!graphics->commands) {
         graphics->commands = SDL_AcquireGPUCommandBuffer(graphics->device);
+        graphics->first_command_draw = graphics->drawing.draw_calls;
     }
     return graphics->commands ? NULL : gpu_error(graphics);
 }
@@ -204,6 +207,16 @@ static const char *submit(Graphics *graphics)
     return gpu_error(graphics);
 }
 
+static const char *reserve_command_draws(Graphics *graphics, unsigned count)
+{
+    if (!graphics->command_draw_limit || !graphics->commands ||
+        graphics->drawing.draw_calls - graphics->first_command_draw + count <= graphics->command_draw_limit) {
+        return NULL;
+    }
+    const char *failure = submit(graphics);
+    return failure ? failure : record(graphics);
+}
+
 bool graphics_start_video(void)
 {
     SDL_SetMainReady();
@@ -236,6 +249,10 @@ static bool initialize(Graphics **slot, char *error, size_t capacity)
         snprintf(error, capacity, "%s", SDL_GetError());
         graphics_destroy(graphics);
         return false;
+    }
+    if (strcmp(SDL_GetGPUDeviceDriver(graphics->device), "direct3d12") == 0) {
+        // SDL 3.4.22 can overrun the sampler heap when only part of a draw's table fits.
+        graphics->command_draw_limit = D3D12_SAMPLER_HEAP_SIZE / GPU_DRAW_SAMPLERS;
     }
     graphics->generation = 1;
     graphics->atlas.draw = &graphics->drawing;
@@ -651,7 +668,10 @@ static const char *flush_effect(Graphics *graphics, const float *effect)
         discard_batch(graphics);
         return NULL;
     }
-    const char *failure = ensure_surface(graphics, surface);
+    const char *failure = reserve_command_draws(graphics, 1);
+    if (!failure) {
+        failure = ensure_surface(graphics, surface);
+    }
     if (failure) {
         return failure;
     }
@@ -1590,6 +1610,10 @@ const char *graphics_present(Graphics *graphics)
     const char *failure = ensure_surface(graphics, &graphics->screen);
     if (!failure) {
         failure = flush_batch(graphics);
+    }
+    if (!failure) {
+        // Reserve both composite passes before binding a swapchain texture to this buffer.
+        failure = reserve_command_draws(graphics, 2);
     }
     if (failure) {
         return failure;

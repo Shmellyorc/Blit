@@ -13,7 +13,7 @@ static SDL_GPUShader *create_shader(SDL_GPUDevice *device, bool fragment)
     SDL_GPUShaderCreateInfo info = {
         .entrypoint = fragment ? "draw_fragment" : "draw_vertex",
         .stage = fragment ? SDL_GPU_SHADERSTAGE_FRAGMENT : SDL_GPU_SHADERSTAGE_VERTEX,
-        .num_samplers = fragment ? GPU_DRAW_SOURCES + 2 : 0,
+        .num_samplers = fragment ? GPU_DRAW_SAMPLERS : 0,
         .num_uniform_buffers = fragment ? 1 : 0,
     };
     if (flags & SDL_GPU_SHADERFORMAT_SPIRV) {
@@ -263,7 +263,7 @@ bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, SDL_GPUCo
         return false;
     }
     SDL_GPUBufferBinding binding = {.buffer = draw->vertices};
-    SDL_GPUTextureSamplerBinding material[GPU_DRAW_SOURCES + 2];
+    SDL_GPUTextureSamplerBinding material[GPU_DRAW_SAMPLERS];
     for (size_t i = 0; i < GPU_DRAW_SOURCES; ++i) {
         GpuDrawSource source = i < source_count ? sources[i] : (GpuDrawSource){0};
         material[i] = (SDL_GPUTextureSamplerBinding){
@@ -293,7 +293,7 @@ bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, SDL_GPUCo
     SDL_PushGPUFragmentUniformData(commands, 0, fragment_uniforms, sizeof fragment_uniforms);
     SDL_BindGPUGraphicsPipeline(pass, slot->pipeline);
     SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
-    SDL_BindGPUFragmentSamplers(pass, 0, material, GPU_DRAW_SOURCES + 2);
+    SDL_BindGPUFragmentSamplers(pass, 0, material, GPU_DRAW_SAMPLERS);
     if (composition && composition->scissor) {
         SDL_SetGPUScissor(pass, composition->scissor);
     }
@@ -302,7 +302,7 @@ bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, SDL_GPUCo
     ++draw->draw_calls;
     if (draw->metrics) {
         ++draw->metrics->draw_calls;
-        uint64_t identities[GPU_DRAW_SOURCES + 2] = {0};
+        uint64_t identities[GPU_DRAW_SAMPLERS] = {0};
         for (size_t i = 0; i < source_count; ++i) {
             if (sources[i].texture) {
                 identities[i] = sources[i].texture->identity;
@@ -311,7 +311,7 @@ bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, SDL_GPUCo
         identities[GPU_DRAW_SOURCES] = clip ? clip->identity : 0;
         identities[GPU_DRAW_SOURCES + 1] = backdrop ? backdrop->identity : 0;
         if (draw->has_material) {
-            for (size_t i = 0; i < GPU_DRAW_SOURCES + 2; ++i) {
+            for (size_t i = 0; i < GPU_DRAW_SAMPLERS; ++i) {
                 draw->metrics->texture_switches += identities[i] != draw->last_material[i];
             }
         }
