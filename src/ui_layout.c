@@ -979,13 +979,13 @@ static void arrange_uncached(UiNode *node, Rect box)
             area.width = fmax(area.width, node->content.x);
         }
     }
-    ChildLayout layout = child_layout(node);
-    if (layout == CHILD_GRID) {
+    ChildLayout placement = child_layout(node);
+    if (placement == CHILD_GRID) {
         arrange_grid(node, area);
-    } else if (layout == CHILD_SPLIT) {
+    } else if (placement == CHILD_SPLIT) {
         arrange_split(node, area);
-    } else if (layout == CHILD_HORIZONTAL || layout == CHILD_VERTICAL) {
-        arrange_flow(node, area, layout == CHILD_HORIZONTAL);
+    } else if (placement == CHILD_HORIZONTAL || placement == CHILD_VERTICAL) {
+        arrange_flow(node, area, placement == CHILD_HORIZONTAL);
     } else {
         if (node->kind == UI_ASPECTRATIOPANEL) {
             const UiLayoutOptions *layout = ui_layout_override(node);
