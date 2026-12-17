@@ -347,12 +347,21 @@ fn show_sample(theme : ui_theme)
     redraw = true
 end
 
+fn preview_draft(draft : dict, repair_from : dict) -> dict
+    try
+        return {theme := ui.preview_theme(draft, root = project_root), issue := ""}
+    catch problem
+        return {theme := ui.preview_theme(draft, root = project_root, repair_from = repair_from), issue := problem}
+    end
+end
+
 fn reload_sample()
     if session == nil then return end
     try
-        theme := ui.preview_theme(session.tree, root = project_root)
-        defer free(theme)
-        show_sample(theme)
+        preview := preview_draft(session.tree, session.tree)
+        defer free(preview)
+        show_sample(preview.theme)
+        if preview.issue != "" then notice(preview.issue) end
     catch problem
         if sample != nil then
             free(sample)
@@ -367,12 +376,13 @@ fn reload_sample()
 end
 
 fn accept(candidate : dict, selected : int)
-    validation := ui.preview_theme(candidate.tree, root = project_root)
-    defer free(validation)
+    preview := preview_draft(candidate.tree, session.tree)
+    defer free(preview)
     docs.commit(session, candidate)
     refresh_rules(selected, style_index, part_index, state_index)
-    show_sample(validation)
-    notice("Unsaved changes")
+    show_sample(preview.theme)
+    if preview.issue == "" then notice("Unsaved changes")
+    else notice("Unsaved changes · {preview.issue}") end
 end
 
 fn change_style(reset : bool)
@@ -572,15 +582,18 @@ fn history(forward : bool)
     if count(stack) == 0 then return end
     try
         snapshot := stack[count(stack) - 1]
-        theme := ui.preview_theme(snapshot.tree, root = project_root)
-        defer free(theme)
+        preview := preview_draft(snapshot.tree, snapshot.tree)
+        defer free(preview)
         docs.restore(session, forward)
         refresh_rules(rule_index, style_index, part_index, state_index)
-        show_sample(theme)
-        if unsaved() then notice("Unsaved changes")
+        show_sample(preview.theme)
+        if unsaved() then
+            if preview.issue == "" then notice("Unsaved changes")
+            else notice("Unsaved changes · {preview.issue}") end
         else
             recovery.clear_record(session)
-            notice(file)
+            if preview.issue == "" then notice(file)
+            else notice(preview.issue) end
         end
     catch problem
         notice(problem)

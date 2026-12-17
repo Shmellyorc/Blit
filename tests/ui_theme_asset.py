@@ -159,7 +159,23 @@ def main():
         atlas.rename(moved)
         reject(BLIT, project, "assets/station.ui -> assets/station.uitheme -> assets/atlas.bmp",
                "ui", "check", "assets/station.ui")
-        moved.rename(atlas)
+        (project / "repair.bl").write_text("""import ui
+draft := ui.read_theme("assets/station.uitheme")
+preview := ui.preview_theme(draft, repair_from = draft)
+button := ui.button("Repair preview")
+ui.set_theme(button, preview)
+free(draft)
+free(preview)
+ui.layout(button)
+free(button)
+print("Theme repair preview prepared")
+""", encoding="utf-8")
+        repaired = subprocess.run([BLIT, "--debug-memory", "repair.bl"], cwd=project, env=ENV, capture_output=True,
+                                  text=True, encoding="utf-8", timeout=30)
+        assert repaired.returncode == 0 and repaired.stdout.strip() == "Theme repair preview prepared" and not repaired.stderr, repaired
+        atlas.write_bytes(b"Not an image")
+        reject(BLIT, project, "assets/atlas.bmp", "repair.bl")
+        moved.replace(atlas)
         command(BLIT, project, "ui", "check", "assets/station.ui")
 
         if PACKAGE:

@@ -405,22 +405,53 @@ const char *ui_theme_visit_assets(const UiThemeDefinition *definition,
 typedef struct {
     const char *root;
     StringBuilder *detail;
+    Heap *heap;
+    Value missing;
 } ThemeCheck;
 
 static const char *check_resource(void *context, Text path)
 {
     ThemeCheck *check = context;
+    errno = 0;
     char *file = file_project_asset_path(check->root, path);
-    if (!file) {
-        string_builder_append(check->detail, path);
-        return "cannot resolve UI theme resource";
+    if (file) {
+        free(file);
+        return NULL;
     }
-    free(file);
-    return NULL;
+    if (check->heap && (errno == ENOENT || errno == ENOTDIR)) {
+        Value key = value_string(path);
+        bool known = false;
+        HeapStatus status = heap_dict_contains(check->heap, check->missing, key, &known);
+        if (!status && known) status = heap_dict_set(check->heap, check->missing, key, value_bool(true), TYPE_BOOL);
+        if (status) return heap_status_message(status);
+        if (known) return NULL;
+    }
+    string_builder_append(check->detail, path);
+    return "cannot resolve UI theme resource";
 }
 
 const char *ui_theme_check_resources(const char *root, const UiThemeDefinition *definition, StringBuilder *detail)
 {
-    ThemeCheck check = {root, detail};
+    ThemeCheck check = {.root = root, .detail = detail};
     return ui_theme_visit_assets(definition, check_resource, &check);
+}
+
+static const char *record_repair_path(void *context, Text path)
+{
+    ThemeCheck *check = context;
+    HeapStatus status = heap_dict_set(check->heap, check->missing, value_string(path), value_bool(false), TYPE_BOOL);
+    return status ? heap_status_message(status) : NULL;
+}
+
+const char *ui_theme_check_repair_resources(const char *root, const UiThemeDefinition *definition,
+                                            const UiThemeDefinition *previous, Heap *heap, Value *missing,
+                                            StringBuilder *detail)
+{
+    ThemeCheck check = {.root = root, .detail = detail, .heap = heap};
+    HeapStatus status = heap_make_dict(heap, TYPE_ANY, TYPE_ANY, false, 0, (AllocationSite){0}, &check.missing);
+    if (status) return heap_status_message(status);
+    const char *failure = ui_theme_visit_assets(previous, record_repair_path, &check);
+    if (!failure) failure = ui_theme_visit_assets(definition, check_resource, &check);
+    if (!failure) *missing = check.missing;
+    return failure;
 }

@@ -2,6 +2,7 @@ import canvas
 import draw
 import image
 import input
+import math
 import patch
 import system
 import ui
@@ -36,6 +37,13 @@ fn author()
             {part := ui.part.FRAME, state := ui.state.FOCUSED, color := #da8069,
              image := "assets/swatch.png", region := rect(4, 2, 5, 5),
              patch := ninepatch(rect(0, 0, 5, 5), rect(2, 2, 2, 2), center = patch.fill.NONE)}
+        ]},
+        {control := ui.control.UIWINDOW, variation := "focus", parts := [
+            {part := ui.part.FOCUS, color := #af89d6, image := "assets/swatch.png", region := rect(4, 2, 5, 5),
+             patch := ninepatch(rect(0, 0, 5, 5), rect(3, 0, 0, 0), center = patch.fill.NONE)},
+            {part := ui.part.FOCUS, state := ui.state.FOCUSED, color := #eed88e,
+             image := "assets/swatch.png", region := rect(4, 2, 5, 5),
+             patch := ninepatch(rect(0, 0, 5, 5), rect(3, 0, 0, 0), center = patch.fill.NONE)}
         ]}
     ]}
     ui.save_theme("assets/swatch.uitheme", theme)
@@ -111,7 +119,58 @@ fn verify_window_frames(target : canvas)
     actual = pixels(workspace, target)
     assert(image.get_pixel(actual, 60, 94) == #da8069)
     free(actual)
+
+    ui.set_variation(top, "focus")
+    actual = pixels(workspace, target)
+    assert(ui.focused() == workspace.refs.field)
+    assert(image.get_pixel(actual, 62, 94) == #eed88e, "The focused child activates its window focus paint")
+    assert(image.get_pixel(actual, 63, 94) == #20384a)
+    assert(image.get_pixel(actual, 162, 94) == #da8069)
+    assert(image.get_pixel(actual, 119, 46) == #4d6380)
+    free(actual)
+
+    ui.open_popup(base)
+    actual = pixels(workspace, target)
+    assert(image.get_pixel(actual, 60, 94) == #62d2b1 and image.get_pixel(actual, 62, 94) == #20384a)
+    free(actual)
+    ui.close_popup(base)
+    ui.skin_part(top, ui.part.FOCUS, #00000000, state = ui.state.FOCUSED)
+    actual = pixels(workspace, target)
+    assert(image.get_pixel(actual, 62, 94) == #20384a and image.get_pixel(actual, 60, 94) == #da8069)
+    free(actual)
+    ui.skin_part(top, ui.part.FOCUS, nil, state = ui.state.FOCUSED)
+    actual = pixels(workspace, target)
+    assert(image.get_pixel(actual, 62, 94) == #eed88e)
+    free(actual)
     ui.close_popup(top)
+
+    preview := ui.load("assets/frame.ui")
+    defer free(preview)
+    ui.skin_part(preview.refs.top, ui.part.FOCUS, #af89d6)
+    draw.clear(#121c26)
+    ui.draw(preview, preview_overlay = preview.refs.top)
+    actual = canvas.to_image(target)
+    assert(image.get_pixel(actual, 62, 94) == #af89d6 and not ui.popup_open(preview.refs.top))
+    free(actual)
+end
+
+fn verify_overlay_focus(target : canvas)
+    root := ui.panel([ui.popup(ui.button("Popup action")), ui.dialog(ui.button("Dialog action")),
+                      ui.popupmenu(ui.menuitem("Menu action"))])
+    defer free(root)
+    for index in ui.child_count(root) then
+        overlay := ui.child(root, index)
+        ui.skin_part(overlay, ui.part.FOCUS, #b086df)
+        ui.open_popup(overlay)
+        assert(ui.focused() == ui.child(overlay, 0))
+        actual := pixels(root, target)
+        bounds := ui.bounds(overlay)
+        x := math.floor(bounds.x + bounds.width / 2)
+        y := math.floor(bounds.y + bounds.height / 2)
+        assert(image.get_pixel(actual, x, y) == #b086df)
+        free(actual)
+        ui.close_popup(overlay)
+    end
 end
 
 fn qualify()
@@ -172,6 +231,7 @@ fn qualify()
     free(actual)
     free(separator)
     verify_window_frames(target)
+    verify_overlay_focus(target)
     draw.target(nil)
     free(target)
 end

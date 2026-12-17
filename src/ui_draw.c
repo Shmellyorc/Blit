@@ -899,11 +899,13 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
             else failure = draw_rect(draw->graphics, bounds, false, 2, color);
         }
     }
-    if (!failure && own_visible && enabled && object_handle_equal(node->handle, draw->focused)) {
+    bool directly_focused = object_handle_equal(node->handle, draw->focused);
+    if (!failure && own_visible && enabled && (directly_focused || node == draw->focused_overlay)) {
         const UiPartRule *focus = part_rule(node, UI_PART_FOCUS, UI_PART_FOCUSED, UI_PART_NORMAL);
         if (focus) failure = paint_part(draw->graphics, node->bounds, focus, tint);
-        else if (!frame) failure = draw_rect(draw->graphics, node->bounds, false, 1,
-                                            color_multiply(tint, theme->colors[UI_FOCUS_COLOR]));
+        else if (directly_focused && !frame)
+            failure = draw_rect(draw->graphics, node->bounds, false, 1,
+                                color_multiply(tint, theme->colors[UI_FOCUS_COLOR]));
     }
     return failure;
 }

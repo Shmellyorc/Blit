@@ -1476,7 +1476,7 @@ static const ParameterInfo ui_save_theme_parameters[] = {
     GAME_PARAMETER("expected_revision", TYPE_STRING),
 };
 static const ParameterInfo ui_preview_theme_parameters[] = {
-    GAME_PARAMETER("document", TYPE_DICT), GAME_PARAMETER("root", TYPE_STRING),
+    GAME_PARAMETER("document", TYPE_DICT), GAME_PARAMETER("root", TYPE_STRING), GAME_PARAMETER("repair_from", TYPE_DICT),
 };
 static const ParameterInfo ui_instantiate_parameters[] = {GAME_PARAMETER("definition", TYPE_UI_BLUEPRINT)};
 static const ParameterInfo ui_control_info_parameters[] = {GAME_PARAMETER("control", TYPE_UI_CONTROL)};
@@ -2549,7 +2549,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_LOAD_THEME] = {TEXT("load_theme"), ui_blueprint_path_parameters, 1, 1, TYPE_UI_THEME},
     [NATIVE_UI_READ_THEME] = {TEXT("read_theme"), ui_read_blueprint_parameters, 1, 2, TYPE_DICT},
     [NATIVE_UI_SAVE_THEME] = {TEXT("save_theme"), ui_save_theme_parameters, 2, 4, TYPE_STRING},
-    [NATIVE_UI_PREVIEW_THEME] = {TEXT("preview_theme"), ui_preview_theme_parameters, 1, 2, TYPE_UI_THEME},
+    [NATIVE_UI_PREVIEW_THEME] = {TEXT("preview_theme"), ui_preview_theme_parameters, 1, 3, TYPE_UI_THEME},
     [NATIVE_UI_CONTROLS] = {TEXT("controls"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_UI_THEME_INFO] = {TEXT("theme_info"), NULL, 0, 0, TYPE_DICT},
     [NATIVE_UI_CANVAS_BOUNDS] = {TEXT("canvas_bounds"), ui_node_parameters, 1, 1, TYPE_RECT},

@@ -815,7 +815,7 @@ ui	rebuild_project	function	array	project : dict	changed : string	?revisions : b
 ui	load_theme	function	ui_theme	path : string
 ui	read_theme	function	dict	path : string	?root : string
 ui	save_theme	function	string	path : string	document : dict	?root : string	?expected_revision : string
-ui	preview_theme	function	ui_theme	document : dict	?root : string
+ui	preview_theme	function	ui_theme	document : dict	?root : string	?repair_from : dict
 ui	controls	function	array
 ui	theme_info	function	dict
 ui	canvas_bounds	function	rect	node : ui_node

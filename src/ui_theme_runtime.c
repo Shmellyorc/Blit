@@ -22,7 +22,15 @@ static const char *set_skin(UiMediaCache *cache, const char *root, UiThemeResour
     return error;
 }
 
-static const char *prepare(UiMediaCache *cache, const char *root, const UiThemeDefinition *definition,
+static bool missing_resource(UiMediaCache *cache, Value missing, Text path)
+{
+    Value entry;
+    return missing.kind == VALUE_DICT && path.length &&
+           heap_dict_get(&cache->index, missing, value_string(path), &entry) == HEAP_OK &&
+           entry.kind == VALUE_BOOL && entry.as.boolean;
+}
+
+static const char *prepare(UiMediaCache *cache, const char *root, const UiThemeDefinition *definition, Value missing,
                            UiThemeResource **result, char detail[UI_THEME_ASSET_ERROR_BYTES])
 {
     UiThemeResource *theme = ui_theme_create();
@@ -32,7 +40,7 @@ static const char *prepare(UiMediaCache *cache, const char *root, const UiThemeD
         const UiThemeRuleRecord *rule = &definition->rules[i];
         UiThemeStyle style = rule->style;
         Text resource = rule->font;
-        if (resource.length) {
+        if (resource.length && !missing_resource(cache, missing, resource)) {
             error = ui_media_font(cache, root, resource, &style.font);
             style.set_font = true;
         }
@@ -43,7 +51,7 @@ static const char *prepare(UiMediaCache *cache, const char *root, const UiThemeD
         for (uint32_t j = 0; !error && j < rule->paint_count; ++j) {
             const UiThemePaintRecord *paint = &rule->paints[j];
             resource = paint->image;
-            error = set_skin(cache, root, theme, rule, paint);
+            if (!missing_resource(cache, missing, resource)) error = set_skin(cache, root, theme, rule, paint);
         }
         if (error) {
             Text kind = ui_control_names[rule->control];
@@ -60,10 +68,16 @@ static const char *prepare(UiMediaCache *cache, const char *root, const UiThemeD
 }
 
 const char *ui_theme_prepare(UiAssets assets, const UiThemeDefinition *definition, UiThemeResource **result,
+                              const UiThemeDefinition *repair_from, StringBuilder *resource_path,
                               char detail[UI_THEME_ASSET_ERROR_BYTES])
 {
     UiMediaCache cache = {.assets = assets};
-    const char *error = prepare(&cache, assets.vfs->root, definition, result, detail);
+    const char *root = assets.vfs->root;
+    Value missing = {0};
+    const char *error = repair_from ? ui_theme_check_repair_resources(root, definition, repair_from, &cache.index,
+                                                                     &missing, resource_path) :
+                                      ui_theme_check_resources(root, definition, resource_path);
+    if (!error) error = prepare(&cache, root, definition, missing, result, detail);
     ui_media_destroy(&cache);
     return error;
 }
@@ -77,7 +91,7 @@ const char *ui_theme_load_cached(UiMediaCache *cache, const char *root, Text pat
     UiThemeDefinition theme = {0};
     const char *error = ui_asset_read_definition(cache->assets.vfs, root, path, UI_THEME_FILE_LIMIT, &bytes, &asset_root);
     if (!error) error = ui_theme_decode(&bytes, &theme);
-    if (!error) error = prepare(cache, asset_root ? asset_root : root, &theme, result, detail);
+    if (!error) error = prepare(cache, asset_root ? asset_root : root, &theme, (Value){0}, result, detail);
     arena_destroy(&theme.arena);
     free(bytes.data);
     free(asset_root);

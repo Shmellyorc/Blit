@@ -198,6 +198,33 @@ free(button)
 free(style)
 ```
 
+### Preview a theme with a missing image
+
+When repairing moved media, pass the previous theme document as `repair_from`
+to `ui.preview_theme`. If a resource from the previous document is still
+missing, the preview skips its image paint or uses the inherited font.
+New paths must resolve, and every available image and font is
+validated normally. The designer shows the remaining missing path as you
+repair references. Saving a theme requires every reference to resolve.
+
+```blit
+import ui
+
+previous := {rules := [{control := ui.control.PANEL,
+    parts := [{part := ui.part.BACKGROUND, image := "assets/old-plate.png"}]}]}
+draft := copy(previous, deep = true)
+draft.rules[0].style = {minimum := vec2(96, 48)}
+theme := ui.preview_theme(draft, repair_from = previous)
+panel := ui.panel()
+ui.set_theme(panel, theme)
+ui.layout(panel)
+assert(ui.bounds(panel).width == 96)
+free(panel)
+free(theme)
+free(draft)
+free(previous)
+```
+
 ### Update a slider
 
 Read the value back after changing the volume from 20 to 75.
@@ -699,6 +726,9 @@ Set `FRAME` on a UIWindow, Dialog, or FileDialog to paint an outer border.
 `POPUP` still paints the surface. A color draws a border one logical pixel wide inside
 the window, and a frame ninepatch with its center omitted preserves the
 view of the content. A focused frame follows focus into the window's controls.
+Use `FOCUS` for a separate paint that appears while the overlay or a control
+inside it has focus. Its `NORMAL` paint is the fallback for `FOCUSED`.
+Use a patch with transparent areas to keep the frame and content visible.
 
 ```blit
 import ui

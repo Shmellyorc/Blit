@@ -8553,7 +8553,7 @@ static bool native_ui_theme_asset(Vm *vm, const Frame *frame, NativeId operation
         bool save = operation == NATIVE_UI_SAVE_THEME;
         failure = ui_author_root(vm->program->root, args + (save ? 2 : 1), &directory);
         const char *root = directory ? directory : vm->program->root;
-        UiThemeDefinition definition = {0};
+        UiThemeDefinition definition = {0}, repair_base = {0};
         FileBytes bytes = {0};
         if (!failure && operation == NATIVE_UI_READ_THEME) {
             failure = ui_theme_read_project(root, path, &bytes, &definition);
@@ -8562,19 +8562,21 @@ static bool native_ui_theme_asset(Vm *vm, const Frame *frame, NativeId operation
             if (save && !ui_theme_path(path)) failure = "expected a project-relative .uitheme asset";
             if (!failure) failure = ui_theme_compile_document(&vm->heap, args[save ? 1 : 0].value, &definition, &detail);
             if (!failure) failure = ui_theme_encode(&definition, &bytes);
-            if (!failure) failure = ui_theme_check_resources(root, &definition, &detail);
+            bool repair = preview && args[2].bound;
+            if (!failure && repair) failure = ui_theme_compile_document(&vm->heap, args[2].value, &repair_base, &detail);
             if (!failure) {
                 Vfs workspace = {0};
                 failure = vfs_init(&workspace, root);
                 if (!failure) {
                     UiAssets assets = {&workspace, &vm->images, &vm->fonts};
-                    failure = ui_theme_prepare(assets, &definition, &theme, issue);
+                    failure = ui_theme_prepare(assets, &definition, &theme, repair ? &repair_base : NULL, &detail, issue);
                 }
                 vfs_destroy(&workspace);
             }
             if (!failure && save) failure = ui_author_write(root, path, &bytes, &args[3], revision);
         }
         arena_destroy(&definition.arena);
+        arena_destroy(&repair_base.arena);
         free(bytes.data);
         free(directory);
     }
