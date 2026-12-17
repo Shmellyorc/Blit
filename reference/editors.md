@@ -69,6 +69,8 @@ asset. The language server reports a missing path when the API requires an
 existing local file or directory and the path resolves statically. Paths
 through the virtual filesystem may come from archives or XPacks, so an
 absent local copy of one of those paths does not produce a warning.
+A recognized write to the same destination also suppresses the warning,
+including a blueprint save using a separate workspace root.
 
 The `chars` argument of `font.create` and `font.from_image` suggests strings
 such as `font.charset.ASCII` and `font.charset.RAYLIB`. Completion inserts

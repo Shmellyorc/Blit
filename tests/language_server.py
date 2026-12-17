@@ -1154,6 +1154,28 @@ with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Cl
     [diagnostic] = diagnostics
     assert diagnostic["code"] == "BL3101" and diagnostic["severity"] == 2, diagnostic
     assert client.query("textDocument/definition", choose(uri, source, 7, "Absent")) is None
+    _, diagnostics = edit('''
+draft := {control := ui.control.LABEL}
+ui.save_blueprint("Generated.ui", draft, root = "Workspace/.")
+free(draft)
+ui.read_blueprint("Workspace/Generated.ui")
+ui.read_blueprint("Generated.ui")
+''')
+    [diagnostic] = diagnostics
+    assert diagnostic["code"] == "BL3101" and diagnostic["range"]["start"]["line"] == 12, diagnostics
+    _, diagnostics = edit('''
+fs.copy("Workspace/Local.ui", "Workspace/Copy.ui")
+ui.read_blueprint("Copy.ui", root = "Workspace")
+''')
+    assert not diagnostics, diagnostics
+    _, diagnostics = edit('''
+fs.mkdir("New Workspace")
+draft := {control := ui.control.LABEL}
+ui.save_blueprint("Sample.ui", draft, root = "New Workspace")
+free(draft)
+ui.read_blueprint("New Workspace/Sample.ui")
+''')
+    assert not diagnostics, diagnostics
     for value in ('img.load("mounted/sprites.png")', 'xpack.mount("future.xpack")',
                   'ui.read_blueprint("{type(0)}.ui")', 'fs.exists("generated.bin")'):
         _, diagnostics = edit(value)

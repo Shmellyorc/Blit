@@ -24,5 +24,7 @@ const NativeAssetPath *native_asset_path(NativeId id, size_t parameter);
 bool asset_path_extension(const NativeAssetPath *metadata, const char *path);
 char *asset_path_resolve(const NativeAssetPath *metadata, const char *project, Text root,
                          Text input, bool directory);
+char *asset_path_destination(const NativeAssetPath *metadata, const char *project, Text root,
+                             Text input, bool directory);
 
 #endif

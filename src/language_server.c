@@ -149,7 +149,42 @@ char *lsp_asset_location(const Program *program, const SemanticReference *refere
     return location;
 }
 
-static bool missing_local_asset(const Program *program, const SemanticReference *reference)
+typedef struct {
+    char *path;
+    unsigned kind;
+} AssetOutput;
+
+typedef struct {
+    AssetOutput *data;
+    size_t count, capacity;
+    bool collected;
+} AssetOutputs;
+
+static int compare_outputs(const void *left, const void *right)
+{
+    const AssetOutput *a = left, *b = right;
+    int order = strcmp(a->path, b->path);
+    return order ? order : (int)a->kind - (int)b->kind;
+}
+
+static void collect_asset_outputs(AssetOutputs *outputs, const Program *program)
+{
+    for (size_t i = 0; i < program->references.count; ++i) {
+        const SemanticReference *write = program->references.data + i;
+        if (!write->asset_path || !(write->asset_path->flags & ASSET_PATH_OUTPUT)) continue;
+        unsigned kinds = write->asset_path->flags;
+        for (unsigned kind = ASSET_PATH_FILE; kind <= ASSET_PATH_DIRECTORY; kind <<= 1) {
+            if (!(kinds & kind)) continue;
+            char *path = asset_path_destination(write->asset_path, program->root, write->asset_root,
+                                                write->name, kind == ASSET_PATH_DIRECTORY);
+            if (path && !VECTOR_PUSH(outputs, ((AssetOutput){path, kind}))) free(path);
+        }
+    }
+    if (outputs->count > 1) qsort(outputs->data, outputs->count, sizeof *outputs->data, compare_outputs);
+    outputs->collected = true;
+}
+
+static bool missing_local_asset(const Program *program, const SemanticReference *reference, AssetOutputs *outputs)
 {
     const NativeAssetPath *path = reference->asset_path;
     if (!(path->flags & ASSET_PATH_REQUIRE_LOCAL) || !reference->name.length) return false;
@@ -157,14 +192,15 @@ static bool missing_local_asset(const Program *program, const SemanticReference 
     bool missing = !location && (errno == ENOENT || errno == ENOTDIR);
     free(location);
     if (!missing) return false;
-    for (size_t i = 0; i < program->references.count; ++i) {
-        const SemanticReference *write = program->references.data + i;
-        if (write->asset_path && (write->asset_path->flags & ASSET_PATH_OUTPUT) &&
-            text_equal(write->name, reference->name) && text_equal(write->asset_root, reference->asset_root)) {
-            return false;
-        }
-    }
-    return true;
+    bool directory = !(path->flags & ASSET_PATH_FILE);
+    unsigned kind = directory ? ASSET_PATH_DIRECTORY : ASSET_PATH_FILE;
+    char *expected = asset_path_destination(path, program->root, reference->asset_root, reference->name, directory);
+    if (!expected) return true;
+    if (!outputs->collected) collect_asset_outputs(outputs, program);
+    AssetOutput key = {expected, kind};
+    missing = !outputs->count || !bsearch(&key, outputs->data, outputs->count, sizeof key, compare_outputs);
+    free(expected);
+    return missing;
 }
 
 static bool publish(LanguageServer *server, const EditorDocument *doc, bool clear)
@@ -182,6 +218,7 @@ static bool publish(LanguageServer *server, const EditorDocument *doc, bool clea
         Diagnostic diag = {0};
         Source source = lsp_source(doc);
         bool complete = lsp_compile(server, doc->path, false, &program, &diag);
+        AssetOutputs outputs = {0};
         bool comma = false;
         for (size_t i = 0; i < program.warnings.count; ++i) {
             const Diagnostic *warning = &program.warnings.data[i];
@@ -195,7 +232,7 @@ static bool publish(LanguageServer *server, const EditorDocument *doc, bool clea
         }
         for (size_t i = 0; complete && i < program.references.count; ++i) {
             const SemanticReference *ref = program.references.data + i;
-            if (ref->asset_path && !strcmp(ref->source->path, doc->path) && missing_local_asset(&program, ref)) {
+            if (ref->asset_path && !strcmp(ref->source->path, doc->path) && missing_local_asset(&program, ref, &outputs)) {
                 Diagnostic missing = {0};
                 diagnostic_set(&missing, ref->source, ref->span, "BL3101", "local asset path does not exist");
                 missing.warning = true;
@@ -210,6 +247,8 @@ static bool publish(LanguageServer *server, const EditorDocument *doc, bool clea
             }
             diagnostic_code(&out, &diag, &source);
         }
+        for (size_t i = 0; i < outputs.count; ++i) free(outputs.data[i].path);
+        free(outputs.data);
         program_destroy(&program);
     }
     wire_raw(&out, "]}}");

@@ -6,6 +6,7 @@
 #include FT_CONFIG_OPTIONS_H
 
 #include <ctype.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -142,8 +143,8 @@ bool asset_path_extension(const NativeAssetPath *metadata, const char *path)
     return false;
 }
 
-char *asset_path_resolve(const NativeAssetPath *metadata, const char *project, Text root,
-                         Text input, bool directory)
+static char *resolve_path(const NativeAssetPath *metadata, const char *project, Text root,
+                          Text input, bool directory, bool destination)
 {
     if (metadata->base == ASSET_PATH_VIRTUAL) return NULL;
     if (metadata->base == ASSET_PATH_SCENE && input.length && input.data[0] == '/') {
@@ -164,7 +165,13 @@ char *asset_path_resolve(const NativeAssetPath *metadata, const char *project, T
         return NULL;
     }
     if (root.data) {
-        if (project && !path_project(project, root, &candidate)) base = path_real(candidate, true);
+        if (project && !path_project(project, root, &candidate)) {
+            base = path_real(candidate, true);
+            if (!base && destination && (errno == ENOENT || errno == ENOTDIR)) {
+                base = candidate;
+                candidate = NULL;
+            }
+        }
         free(candidate);
         candidate = NULL;
         if (!base) {
@@ -179,13 +186,34 @@ char *asset_path_resolve(const NativeAssetPath *metadata, const char *project, T
     } else if (!origin || path_project(origin, text_from_cstr(relative), &candidate)) {
         candidate = NULL;
     }
-    char *actual = candidate ? path_real(candidate, directory) : NULL;
-    if (actual && (confined || (metadata->flags & ASSET_PATH_CONFINED)) && !path_contains(origin, actual)) {
-        free(actual);
-        actual = NULL;
+    char *actual = candidate;
+    if (!destination) {
+        actual = candidate ? path_real(candidate, directory) : NULL;
+        if (actual && (confined || (metadata->flags & ASSET_PATH_CONFINED)) && !path_contains(origin, actual)) {
+            free(actual);
+            actual = NULL;
+        }
+        free(candidate);
     }
-    free(candidate);
     free(relative);
     free(base);
     return actual;
+}
+
+char *asset_path_resolve(const NativeAssetPath *metadata, const char *project, Text root,
+                         Text input, bool directory)
+{
+    return resolve_path(metadata, project, root, input, directory, false);
+}
+
+char *asset_path_destination(const NativeAssetPath *metadata, const char *project, Text root,
+                             Text input, bool directory)
+{
+    if (metadata->base != ASSET_PATH_PROJECT && metadata->base != ASSET_PATH_RELATIVE) return NULL;
+    char *path = resolve_path(metadata, project, root, input, directory, true);
+    if (path && !directory && !asset_path_extension(metadata, path)) {
+        free(path);
+        path = NULL;
+    }
+    return path;
 }
