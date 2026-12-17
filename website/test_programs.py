@@ -63,6 +63,7 @@ def check(blit, display):
                     "particle_stress",
                     "physics_sandbox",
                     "scene_transitions",
+                    "ui_viewport",
                 }:
                     run(file, "--", "--smoke")
                 elif key == "headless.test":

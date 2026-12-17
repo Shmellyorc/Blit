@@ -1,0 +1,72 @@
+import draw
+import input
+import system
+import ui
+import window
+
+title := ui.label("640 × 360 HUD over 160 × 90 gameplay", name = "title")
+toggle := ui.button("Use gameplay resolution", name = "toggle")
+ui.style(toggle, size = vec2(132, 24))
+hud := ui.vbox([title, toggle], spacing = 6)
+root := ui.panel(hud, padding = 12)
+title = ui.find(root, "title")
+toggle = ui.find(root, "toggle")
+independent := true
+smoke := false
+frames := 0
+
+fn toggle_resolution()
+    independent = not independent
+    if independent then
+        ui.set_viewport(640, 360, scale = window.scale.PIXEL_PERFECT, filter = window.filter.NEAREST)
+        ui.set_text(title, "640 × 360 HUD over 160 × 90 gameplay")
+        ui.set_text(toggle, "Use gameplay resolution")
+    else
+        ui.reset_viewport()
+        ui.set_text(title, "160 × 90 HUD")
+        ui.set_text(toggle, "Use sharper HUD")
+    end
+end
+
+export fn enter()
+    args := system.arguments()
+    smoke = find(args, "--smoke") != nil
+    free(args)
+    window.create(1280, 720, "Independent UI Viewport", 160, 90, scale = window.scale.PIXEL_PERFECT, hidden = smoke)
+    window.set_fps_cap(60)
+    ui.set_viewport(640, 360, scale = window.scale.PIXEL_PERFECT, filter = window.filter.NEAREST)
+    toggle.pressed.connect(toggle_resolution)
+end
+
+export fn update(delta : float)
+    ui.update(root)
+    if input.key_pressed("Escape") then window.close() end
+    if input.key_pressed("U") then toggle_resolution() end
+    if smoke then
+        frames += 1
+        if frames == 1 then
+            assert(ui.bounds(root) == rect(0, 0, 640, 360))
+            toggle_resolution()
+        else if frames == 2 then
+            assert(ui.bounds(root) == rect(0, 0, 160, 90))
+            print("UI viewport example verified")
+            window.close()
+        end
+    end
+end
+
+export fn draw()
+    draw.clear(#19313f)
+    for x in 0..20 then
+        for y in 0..12 then
+            if (x + y) % 2 == 0 then draw.rect(rect(x * 8, y * 8, 8, 8), #254554) end
+        end
+    end
+    draw.rect(rect(71, 48, 18, 18), #e4b567)
+    draw.pixel(vec2(80, 57), #30283b)
+    ui.draw(root)
+end
+
+export fn exit()
+    free(root)
+end

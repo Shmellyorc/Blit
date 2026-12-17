@@ -49,6 +49,7 @@ typedef struct {
     int64_t id;
     Vec2 position;
     Vec2 delta;
+    Vec2 normalized;
     double pressure;
     InputTouchKind kind;
 } InputTouch;

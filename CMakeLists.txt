@@ -613,7 +613,8 @@ if(BUILD_TESTING)
             set_tests_properties(cli.${case} PROPERTIES LABELS gpu)
         endforeach()
         foreach(case IN ITEMS physics_frames physics_debug physics_sandbox animation_draw tilemap_draw tile_import_draw tile_background_draw
-                              particles_draw platformer isometric mine particle_stress ui_draw ui_showcase ui_windows ui_file_dialog ui_drag_drop
+                              particles_draw platformer isometric mine particle_stress ui_draw ui_viewport ui_viewport_example
+                              ui_showcase ui_windows ui_file_dialog ui_drag_drop
                               ui_collection_drag tidelight runtime_overlay scene_frames
                               scene_transitions scene_showcase)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
@@ -915,6 +916,18 @@ if(BUILD_TESTING)
                             "${CMAKE_CURRENT_SOURCE_DIR}/tests/viewport_x11.py" "$<TARGET_FILE:blit>"
                             "${BLIT_XVFB_EXECUTABLE}" "${BLIT_XDOTOOL_EXECUTABLE}" "${BLIT_SETXKBMAP_EXECUTABLE}")
                         set_tests_properties(desktop.viewport_filter PROPERTIES LABELS desktop TIMEOUT 35)
+                        find_program(BLIT_X11_WINDOW_MANAGER NAMES openbox xfwm4 kwin_x11)
+                        find_program(BLIT_DBUS_RUN_SESSION dbus-run-session)
+                        find_program(BLIT_XPROP_EXECUTABLE xprop)
+                        set(BLIT_UI_VIEWPORT_WM_ARGS)
+                        if(BLIT_X11_WINDOW_MANAGER AND BLIT_DBUS_RUN_SESSION AND BLIT_XPROP_EXECUTABLE)
+                            set(BLIT_UI_VIEWPORT_WM_ARGS "${BLIT_DBUS_RUN_SESSION}" "${BLIT_X11_WINDOW_MANAGER}" "${BLIT_XPROP_EXECUTABLE}")
+                        endif()
+                        add_test(NAME desktop.ui_viewport COMMAND ${Python3_EXECUTABLE} -B
+                            "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_viewport_x11.py" $<TARGET_FILE:blit>
+                            "${BLIT_XVFB_EXECUTABLE}" "${BLIT_XDOTOOL_EXECUTABLE}" "${BLIT_SETXKBMAP_EXECUTABLE}"
+                            ${BLIT_UI_VIEWPORT_WM_ARGS})
+                        set_tests_properties(desktop.ui_viewport PROPERTIES LABELS desktop TIMEOUT 60)
                         add_test(NAME desktop.packaged_starter COMMAND ${Python3_EXECUTABLE} -B
                             "${CMAKE_CURRENT_SOURCE_DIR}/tests/starter_x11.py" $<TARGET_FILE:blit>
                             "${BLIT_XVFB_EXECUTABLE}" "${BLIT_XDOTOOL_EXECUTABLE}" "${BLIT_SETXKBMAP_EXECUTABLE}" --packed)

@@ -1901,7 +1901,24 @@ results after use.
 | `ui.skin_part(node, part, paint, state = ui.state.NORMAL, patch)` | Sets a local component paint. Use a color or image. An optional `ninepatch` defines the image region and fill behavior. Pass `nil` to clear this part and state override. |
 | `ui.set_variation(node, variation)` | Selects a named theme variation for the node. Pass an empty string to use the base settings. |
 | `ui.typography(node, align : font.align, wrap, spacing, line_spacing, direction : font.direction)` | Changes supplied shaping and arrangement options for a caption. |
+| `ui.set_viewport(width : int, height : int, scale = window.scale.FIT, filter) -> void` | Gives window UI its own logical surface. The window must be open. Dimensions use the same limits as the gameplay viewport. The first configuration defaults to `window.filter.NEAREST`. Subsequent calls keep the current UI filter when omitted. |
+| `ui.reset_viewport() -> void` | Returns window UI to the gameplay surface and releases the separate surface. Also happens when the window closes. |
 | `ui.draw(root, position = vec2(0, 0), size, preview_overlay)` | Lays out and paints a retained tree in logical pixels on the active window or canvas. Omitted dimensions use the root's fixed sizes or the target dimensions. Children paint in ascending layer order with insertion order breaking ties. Scroll, list, and clipped containers restrict rendering to their content bounds. |
+
+The UI inherits the gameplay resolution until `ui.set_viewport` is called.
+With a separate viewport, `ui.draw` on the window paints a transparent layer
+above gameplay. `ui.update` uses the UI resolution for layout and converts
+mouse and touch coordinates for hover, clicks, drags, and scrolling.
+`input.mouse_position()`, `window.to_logical()`, and `system.screenshot()` keep
+using the gameplay surface. An explicit `draw.target(canvas)` still directs
+`ui.draw` to that canvas, including canvases used by `ui.canvasview`.
+
+Both viewports use `window.scale.FIT`, `STRETCH`, `PIXEL_PERFECT`, `NONE`, and
+`FILL`. Each uses the current drawable size and can have its own filter. Use
+`PIXEL_PERFECT` with `NEAREST` for integer-scaled pixel art. Transparent parts
+of the UI layer and its margins show the world or the window's letterbox color.
+The [independent viewport example](../examples/ui_viewport.bl) draws a 640×360
+HUD over a 160×90 world in a 1280×720 window and switches resolution at runtime.
 
 Image and TextureButton use the same `ui.image_mode` values. `STRETCH` fills
 the draw bounds and remains the default. `CENTER` keeps the texture's

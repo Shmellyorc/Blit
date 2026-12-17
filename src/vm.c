@@ -5994,11 +5994,11 @@ static bool native_input_window(Vm *vm, const Frame *frame, NativeId operation, 
             area = &option->value.as.rect;
         }
         failure = confine ? graphics_mouse_confine(vm->graphics, args[0].value.as.boolean, area) :
-                  graphics_text_input(vm->graphics, true, area, args[1].bound ? args[1].value.as.decimal : 0);
+                  graphics_text_input(vm->graphics, true, area, args[1].bound ? args[1].value.as.decimal : 0, false);
         break;
     }
     case NATIVE_INPUT_TEXT_STOP:
-        failure = graphics_text_input(vm->graphics, false, NULL, 0);
+        failure = graphics_text_input(vm->graphics, false, NULL, 0, false);
         if (!failure) {
             input_clear_editing(vm->input);
         }
@@ -9543,7 +9543,7 @@ static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawin
     Vec2 size = args[2].bound ? args[2].value.as.vec2 : (Vec2){-1, -1};
     if (drawing && !args[2].bound) {
         Vec2 target;
-        if (!graphics_target_size(vm->graphics, &target)) {
+        if (!graphics_ui_target_size(vm->graphics, &target)) {
             return "UI needs an active drawing surface or a supplied layout size";
         }
         UiStyle style = ui_style(node);
@@ -9553,7 +9553,7 @@ static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawin
     if (!failure && (interaction->overlay_count || interaction->tooltip.shown) &&
         object_handle_equal(interaction->root, ui_handle(node))) {
         Vec2 target;
-        Rect viewport = graphics_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
+        Rect viewport = graphics_ui_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
         for (size_t i = 0; i < interaction->overlay_count && !failure; ++i) {
             UiOverlayEntry *entry = &interaction->overlays[i];
             UiNode *layer = heap_ui_node(&vm->heap, entry->node);
@@ -10139,18 +10139,20 @@ static bool draw_ui_tree(Vm *vm, const Frame *frame, UiNode *node, const Slot *a
     if (!failure && (ui_has_item_templates(node) || interaction->tooltip.shown ||
                      ui_custom_drag_preview(&vm->heap, interaction, node))) {
         Vec2 target;
-        Rect clip = graphics_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
+        Rect clip = graphics_ui_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
         if (!sync_ui_templates(vm, frame, node, clip, NATIVE_UI_DRAW, interaction)) return false;
     }
-    if (!failure) {
-        failure = graphics_set_camera(vm->graphics, NULL);
-    }
-    if (!failure) {
-        failure = ui_draw_interaction(node, vm->graphics, interaction, resolve_ui_node, &vm->heap);
-        const char *restore = graphics_set_camera(vm->graphics, heap_camera(&vm->heap, vm->active_camera));
-        failure = failure ? failure : restore;
-    }
-    return ui_failure(vm, frame, NATIVE_UI_DRAW, failure);
+    if (failure) return ui_failure(vm, frame, NATIVE_UI_DRAW, failure);
+    bool separate;
+    failure = graphics_begin_ui(vm->graphics, &separate);
+    if (failure) return ui_failure(vm, frame, NATIVE_UI_DRAW, failure);
+    failure = graphics_set_camera(vm->graphics, NULL);
+    if (!failure) failure = ui_draw_interaction(node, vm->graphics, interaction, resolve_ui_node, &vm->heap);
+    bool drawn = ui_failure(vm, frame, NATIVE_UI_DRAW, failure);
+    const char *end = separate ? graphics_end_ui(vm->graphics) : NULL;
+    bool ended = drawn && ui_failure(vm, frame, NATIVE_UI_DRAW, end);
+    const char *restore = graphics_set_camera(vm->graphics, heap_camera(&vm->heap, vm->active_camera));
+    return ended && ui_failure(vm, frame, NATIVE_UI_DRAW, restore);
 }
 
 static bool native_ui_draw_preview(Vm *vm, const Frame *frame, UiNode *root, const Slot *args)
@@ -10210,7 +10212,7 @@ static bool native_ui_draw(Vm *vm, const Frame *frame, UiNode *node, const Slot 
 static const char *stop_ui_ime(Vm *vm)
 {
     if (!vm->ui.editor.generation) return NULL;
-    const char *failure = graphics_text_active(vm->graphics) ? graphics_text_input(vm->graphics, false, NULL, 0) : NULL;
+    const char *failure = graphics_text_active(vm->graphics) ? graphics_text_input(vm->graphics, false, NULL, 0, true) : NULL;
     if (failure) return failure;
     ui_clear_composition(heap_ui_node(&vm->heap, vm->ui.editor));
     vm->ui.editor = (ObjectHandle){0};
@@ -10233,7 +10235,7 @@ static const char *update_ui_ime(Vm *vm)
     double caret;
     Rect box = ui_editing_area(focused, &caret);
     if (window && !(box.width > 0 && box.height > 0)) return NULL;
-    const char *failure = window ? graphics_text_input(vm->graphics, true, &box, caret) : NULL;
+    const char *failure = window ? graphics_text_input(vm->graphics, true, &box, caret, true) : NULL;
     if (!failure) {
         vm->ui.editor = vm->ui.focused;
         input_track_edits(vm->input, true);
@@ -10257,11 +10259,13 @@ static bool ui_pad(const Input *input, int64_t pad, const char *name)
 
 static void ui_pointer(Vm *vm, UiInputFrame *frame)
 {
+    bool replay = vm->input_trace.mode == INPUT_TRACE_REPLAY;
     if (graphics_is_open(vm->graphics) || vm->input_trace.has_position) {
-        frame->pointer_present = vm->input_trace.mode == INPUT_TRACE_REPLAY ?
-                                 vm->input_trace.has_position : graphics_is_open(vm->graphics);
-        frame->pointer_present = frame->pointer_present && !vm_mouse(vm, &frame->pointer);
-        frame->pointer_outside = vm->input_trace.mode != INPUT_TRACE_REPLAY && !graphics_has_mouse_focus(vm->graphics);
+        frame->pointer_present = replay ? vm->input_trace.has_position : graphics_is_open(vm->graphics);
+        frame->pointer_outside = !replay && !graphics_has_mouse_focus(vm->graphics);
+        if (replay) frame->pointer = vm->input_trace.position;
+        frame->pointer_present = frame->pointer_present &&
+            !graphics_ui_pointer(vm->graphics, &frame->pointer, &frame->pointer_outside, NULL, replay);
         Text left = text_from_cstr("left");
         input_mouse_button(vm->input, left, INPUT_DOWN, &frame->pointer_down);
         input_mouse_button(vm->input, left, INPUT_PRESSED, &frame->pointer_pressed);
@@ -10269,6 +10273,7 @@ static void ui_pointer(Vm *vm, UiInputFrame *frame)
         frame->wheel = input_mouse_wheel(vm->input);
     }
     int64_t touch = vm->ui.touch;
+    Vec2 normalized = {0};
     bool touch_active = touch != 0;
     if (touch_active) {
         frame->pointer_pressed = frame->pointer_released = frame->pointer_down = false;
@@ -10288,6 +10293,7 @@ static void ui_pointer(Vm *vm, UiInputFrame *frame)
         }
         if (touch && event->id == touch) {
             frame->pointer = event->position;
+            normalized = event->normalized;
             frame->pointer_present = true;
             if (event->kind == INPUT_TOUCH_UP || event->kind == INPUT_TOUCH_CANCEL) {
                 frame->pointer_released = true;
@@ -10301,6 +10307,7 @@ static void ui_pointer(Vm *vm, UiInputFrame *frame)
             InputTouch current = input_touch_at(vm->input, i);
             if (current.id == touch) {
                 frame->pointer = current.position;
+                normalized = current.normalized;
                 frame->pointer_present = true;
                 break;
             }
@@ -10309,6 +10316,9 @@ static void ui_pointer(Vm *vm, UiInputFrame *frame)
     if (touch_active) {
         frame->pointer_down = touch != 0;
         frame->pointer_outside = false;
+        if (frame->pointer_present &&
+            graphics_ui_pointer(vm->graphics, &frame->pointer, &frame->pointer_outside, &normalized, false))
+            frame->pointer_present = false;
     }
     frame->pointer_canceled |= input_pointer_canceled(vm->input);
     if (frame->pointer_canceled) {
@@ -10452,7 +10462,7 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
     }
     UiInputFrame input = {0};
     Vec2 target;
-    input.viewport = graphics_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
+    input.viewport = graphics_ui_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
     ObjectHandle focused = vm->ui.focused;
     bool composing = ui_composing(heap_ui_node(&vm->heap, focused));
     if (!failure) {
@@ -13180,6 +13190,19 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     case NATIVE_UI_CONTROLS: return native_ui_controls(vm, frame, result);
     case NATIVE_UI_THEME_INFO: return native_ui_theme_info(vm, frame, result);
     case NATIVE_UI_ASSET_REVISION: return native_ui_asset_revision(vm, frame, args, result);
+    case NATIVE_UI_SET_VIEWPORT: case NATIVE_UI_RESET_VIEWPORT: {
+        if (vm->ui_row_building) return ui_failure(vm, frame, id, "a row factory cannot change the UI viewport");
+        if (id == NATIVE_UI_RESET_VIEWPORT) {
+            graphics_reset_ui_viewport(vm->graphics);
+            return true;
+        }
+        int width, height;
+        if (!nonnegative_int_pair(args, &width, &height))
+            return ui_failure(vm, frame, id, "UI viewport dimensions exceed the supported range");
+        ViewportFilter filter = args[3].bound ? (ViewportFilter)args[3].value.as.enumeration.integer : VIEWPORT_FILTER_NEAREST;
+        return ui_failure(vm, frame, id, graphics_set_ui_viewport(vm->graphics, width, height, window_scale(&args[2], false),
+                                                                  args[3].bound ? &filter : NULL));
+    }
     case NATIVE_UI_BLUEPRINT: case NATIVE_UI_INSTANTIATE: case NATIVE_UI_LOAD:
         return native_ui_blueprint(vm, frame, id, args, result);
     case NATIVE_UI_READ_BLUEPRINT: case NATIVE_UI_SAVE_BLUEPRINT: case NATIVE_UI_PREVIEW_BLUEPRINT:

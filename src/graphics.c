@@ -51,6 +51,11 @@ struct Graphics {
     SDL_Cursor *cursor;
     SDL_GPUDevice *device;
     RenderSurface screen;
+    RenderSurface ui_surface;
+    ViewportMode ui_scale;
+    ViewportFilter ui_filter;
+    bool drawing_ui;
+    bool ui_drawn;
     Canvas *canvas;
     Canvas filter;
     CameraTransform transform;
@@ -102,6 +107,14 @@ static void free_clips(ClipLayer *clip)
     }
 }
 
+static void release_surface(RenderSurface *surface)
+{
+    gpu_texture_release(surface->texture);
+    gpu_texture_release(surface->backdrop);
+    free_clips(surface->clips);
+    *surface = (RenderSurface){0};
+}
+
 static SDL_FColor rgba(uint32_t color)
 {
     static const float unit = 1.0f / 255.0f;
@@ -131,7 +144,9 @@ static RenderSurface *drawing_surface(Graphics *graphics)
     if (!graphics) {
         return NULL;
     }
-    return graphics->canvas ? &graphics->canvas->surface : graphics->screen.texture ? &graphics->screen : NULL;
+    if (graphics->canvas) return &graphics->canvas->surface;
+    if (graphics->drawing_ui) return &graphics->ui_surface;
+    return graphics->screen.texture ? &graphics->screen : NULL;
 }
 
 static const char *record(Graphics *graphics)
@@ -326,12 +341,8 @@ static void drop_window(Graphics *graphics)
     if (!graphics_is_open(graphics)) {
         return;
     }
-    if (graphics->screen.texture) {
-        gpu_texture_release(graphics->screen.texture);
-        gpu_texture_release(graphics->screen.backdrop);
-        free_clips(graphics->screen.clips);
-        graphics->screen = (RenderSurface){0};
-    }
+    release_surface(&graphics->screen);
+    graphics_reset_ui_viewport(graphics);
     if (graphics->cursor) {
         SDL_SetCursor(SDL_GetDefaultCursor());
         SDL_DestroyCursor(graphics->cursor);
@@ -1275,6 +1286,41 @@ bool graphics_target_size(Graphics *graphics, Vec2 *size)
     return true;
 }
 
+static bool window_ui_target(const Graphics *graphics)
+{
+    return graphics && graphics->ui_surface.texture && !graphics->canvas;
+}
+
+bool graphics_ui_target_size(Graphics *graphics, Vec2 *size)
+{
+    if (!window_ui_target(graphics)) return graphics_target_size(graphics, size);
+    *size = (Vec2){graphics->ui_surface.width, graphics->ui_surface.height};
+    return true;
+}
+
+const char *graphics_begin_ui(Graphics *graphics, bool *separate)
+{
+    *separate = window_ui_target(graphics);
+    if (!*separate) return NULL;
+    const char *failure = flush_batch(graphics);
+    if (failure) return failure;
+    if (!graphics->ui_drawn || graphics->ui_surface.generation != graphics->generation) {
+        failure = clear_surface(graphics, &graphics->ui_surface, 0);
+        if (failure) return failure;
+        graphics->ui_drawn = true;
+    }
+    graphics->drawing_ui = true;
+    return NULL;
+}
+
+const char *graphics_end_ui(Graphics *graphics)
+{
+    const char *failure = flush_batch(graphics);
+    if (failure) discard_batch(graphics);
+    graphics->drawing_ui = false;
+    return failure;
+}
+
 bool graphics_target_is(const Graphics *graphics, const Canvas *canvas)
 {
     return graphics && canvas && graphics->canvas == canvas;
@@ -1487,7 +1533,8 @@ const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t co
     return finish_draw(graphics, surface);
 }
 
-static bool present_viewport(Graphics *graphics, SDL_GPUTexture *swapchain, const Viewport *viewport)
+static bool present_viewport(Graphics *graphics, SDL_GPUColorTargetInfo target, SDL_GPUTextureFormat format,
+                             const Viewport *viewport, const RenderSurface *surface, ViewportFilter filter)
 {
     Rect frame = viewport->frame;
     Vec2 left_top = {frame.x, frame.y}, right_top = {frame.x + frame.width, frame.y};
@@ -1503,14 +1550,36 @@ static bool present_viewport(Graphics *graphics, SDL_GPUTexture *swapchain, cons
         gpu_vertex(right_bottom, 1, 1, width, height, UINT32_MAX),
         gpu_vertex(left_bottom, 0, 1, width, height, UINT32_MAX),
     };
-    SDL_GPUColorTargetInfo target = {
-        .texture = swapchain, .clear_color = graphics->letterbox,
-        .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE,
-    };
-    SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(graphics->device, graphics->window);
-    GpuDrawSource source = {graphics->screen.texture, graphics->viewport_filter == VIEWPORT_FILTER_LINEAR};
+    GpuDrawSource source = {surface->texture, filter == VIEWPORT_FILTER_LINEAR};
     return gpu_draw_triangles(&graphics->drawing, graphics->commands, target, format, &source, 1, true,
                               NULL, quad, sizeof quad / sizeof quad[0]);
+}
+
+static bool surface_viewport(const RenderSurface *surface, ViewportMode mode, int width, int height, Viewport *viewport)
+{
+    return viewport_set(viewport, surface->width, surface->height, width, height, mode);
+}
+
+static const char *present_surfaces(Graphics *graphics, SDL_GPUTexture *target, SDL_GPUTextureFormat format,
+                                   int width, int height)
+{
+    Viewport viewport;
+    if (!surface_viewport(&graphics->screen, graphics->presentation.scale, width, height, &viewport))
+        return "invalid drawable dimensions";
+    SDL_GPUColorTargetInfo output = {
+        .texture = target, .clear_color = graphics->letterbox,
+        .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE,
+    };
+    if (!present_viewport(graphics, output, format, &viewport, &graphics->screen, graphics->viewport_filter))
+        return gpu_error(graphics);
+    if (graphics->ui_drawn && graphics->ui_surface.generation == graphics->generation) {
+        if (!surface_viewport(&graphics->ui_surface, graphics->ui_scale, width, height, &viewport))
+            return "invalid UI drawable dimensions";
+        output.load_op = SDL_GPU_LOADOP_LOAD;
+        if (!present_viewport(graphics, output, format, &viewport, &graphics->ui_surface, graphics->ui_filter))
+            return gpu_error(graphics);
+    }
+    return NULL;
 }
 
 const char *graphics_present(Graphics *graphics)
@@ -1533,16 +1602,10 @@ const char *graphics_present(Graphics *graphics)
         return submission ? submission : failure;
     }
     if (swapchain) {
-        Viewport viewport;
-        if (!viewport_set(&viewport, graphics->screen.width, graphics->screen.height,
-                          (int)width, (int)height, graphics->presentation.scale)) {
-            failure = submit(graphics);
-            return failure ? failure : "invalid drawable dimensions";
-        }
-        if (!present_viewport(graphics, swapchain, &viewport)) {
-            failure = gpu_error(graphics);
-        }
+        SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(graphics->device, graphics->window);
+        failure = present_surfaces(graphics, swapchain, format, (int)width, (int)height);
     }
+    graphics->ui_drawn = false;
     const char *submission = submit(graphics);
     if (!submission && !failure) {
         atlas_maintain(&graphics->atlas);
@@ -1696,15 +1759,22 @@ const char *graphics_window_size(Graphics *graphics, bool pixels, Vec2 *size)
     return NULL;
 }
 
-const char *graphics_viewport(Graphics *graphics, Viewport *viewport)
+static const char *window_viewport(Graphics *graphics, bool ui, Viewport *viewport)
 {
     Vec2 pixels;
     const char *failure = graphics_window_size(graphics, true, &pixels);
     if (failure) {
         return failure;
     }
-    return viewport_set(viewport, graphics->screen.width, graphics->screen.height, (int)pixels.x, (int)pixels.y,
-                        graphics->presentation.scale) ? NULL : "invalid drawable dimensions";
+    const RenderSurface *surface = ui ? &graphics->ui_surface : &graphics->screen;
+    ViewportMode mode = ui ? graphics->ui_scale : graphics->presentation.scale;
+    return surface_viewport(surface, mode, (int)pixels.x, (int)pixels.y, viewport)
+        ? NULL : "invalid drawable dimensions";
+}
+
+const char *graphics_viewport(Graphics *graphics, Viewport *viewport)
+{
+    return window_viewport(graphics, false, viewport);
 }
 
 static const char *resize_surface(Graphics *graphics, RenderSurface *surface, int width, int height)
@@ -1739,6 +1809,66 @@ const char *graphics_set_viewport(Graphics *graphics, int width, int height, Vie
         graphics->presentation.scale = mode;
     }
     return failure;
+}
+
+const char *graphics_set_ui_viewport(Graphics *graphics, int width, int height, ViewportMode mode,
+                                    const ViewportFilter *filter)
+{
+    if (!graphics_is_open(graphics)) return no_window;
+    if (!valid_screen(width, height) || (unsigned)mode >= VIEWPORT_MODE_COUNT ||
+        (filter && (unsigned)*filter >= VIEWPORT_FILTER_COUNT)) return "invalid UI viewport size, mode, or filter";
+    RenderSurface *surface = &graphics->ui_surface;
+    bool resized = surface->width != width || surface->height != height;
+    const char *failure = resize_surface(graphics, surface, width, height);
+    if (failure) return failure;
+    if (resized) graphics->ui_drawn = false;
+    graphics->ui_scale = mode;
+    if (filter) graphics->ui_filter = *filter;
+    return NULL;
+}
+
+void graphics_reset_ui_viewport(Graphics *graphics)
+{
+    if (!graphics) return;
+    release_surface(&graphics->ui_surface);
+    graphics->ui_filter = VIEWPORT_FILTER_NEAREST;
+    graphics->ui_drawn = false;
+}
+
+static const char *mouse_pixels(Graphics *graphics, const Viewport *viewport, Vec2 *pixels)
+{
+    Vec2 window;
+    const char *failure = graphics_window_size(graphics, false, &window);
+    if (failure) return failure;
+    if (window.x <= 0 || window.y <= 0) return "invalid window dimensions";
+    float x, y;
+    SDL_GetMouseState(&x, &y);
+    *pixels = viewport_window_to_pixels(viewport, window, (Vec2){x, y});
+    return NULL;
+}
+
+const char *graphics_ui_pointer(Graphics *graphics, Vec2 *point, bool *outside, const Vec2 *touch, bool replay)
+{
+    if (!window_ui_target(graphics)) return touch || replay ? NULL : graphics_mouse(graphics, point);
+    Viewport ui;
+    Vec2 pixels;
+    const char *failure = window_viewport(graphics, true, &ui);
+    if (failure) return failure;
+    if (touch) {
+        pixels = (Vec2){touch->x * ui.pixel_width, touch->y * ui.pixel_height};
+    } else if (replay) {
+        // Existing input traces store mouse positions in gameplay logical units.
+        Viewport world;
+        if (!surface_viewport(&graphics->screen, graphics->presentation.scale, ui.pixel_width, ui.pixel_height, &world))
+            return "invalid drawable dimensions";
+        pixels = viewport_to_pixels(&world, *point);
+    } else {
+        failure = mouse_pixels(graphics, &ui, &pixels);
+        if (failure) return failure;
+    }
+    *outside |= !viewport_contains(&ui, pixels);
+    *point = viewport_from_pixels(&ui, pixels);
+    return NULL;
 }
 
 bool graphics_viewport_filter(const Graphics *graphics, ViewportFilter *filter)
@@ -1798,13 +1928,13 @@ const char *graphics_window_to_pixels(Graphics *graphics, Vec2 point, Vec2 *pixe
     return failure;
 }
 
-static const char *logical_to_window(Graphics *graphics, Vec2 *points, size_t count)
+static const char *logical_to_window(Graphics *graphics, Vec2 *points, size_t count, bool ui)
 {
     Viewport viewport;
     Vec2 ratio;
     const char *failure = window_pixel_ratio(graphics, &ratio);
     if (!failure) {
-        failure = graphics_viewport(graphics, &viewport);
+        failure = window_viewport(graphics, ui && window_ui_target(graphics), &viewport);
     }
     if (failure) {
         return failure;
@@ -1819,13 +1949,14 @@ static const char *logical_to_window(Graphics *graphics, Vec2 *points, size_t co
     return NULL;
 }
 
-static const char *logical_input_rect(Graphics *graphics, const Rect *area, double caret, SDL_Rect *rectangle, int *cursor)
+static const char *logical_input_rect(Graphics *graphics, const Rect *area, double caret, bool ui,
+                                      SDL_Rect *rectangle, int *cursor)
 {
     if (!(area->width > 0 && area->height > 0 && caret >= 0 && caret <= area->width)) {
         return "input area must be nonempty with a caret inside its width";
     }
     Vec2 points[] = {{area->x, area->y}, {area->x + area->width, area->y + area->height}, {area->x + caret, area->y}};
-    const char *failure = logical_to_window(graphics, points, sizeof points / sizeof *points);
+    const char *failure = logical_to_window(graphics, points, sizeof points / sizeof *points, ui);
     if (failure) {
         return failure;
     }
@@ -1849,7 +1980,7 @@ const char *graphics_mouse_confine(Graphics *graphics, bool enabled, const Rect 
     SDL_Rect native;
     int unused;
     if (enabled && area) {
-        const char *failure = logical_input_rect(graphics, area, 0, &native, &unused);
+        const char *failure = logical_input_rect(graphics, area, 0, false, &native, &unused);
         if (failure) {
             return failure;
         }
@@ -1876,7 +2007,7 @@ const char *graphics_mouse_relative(Graphics *graphics, bool enabled)
 
 const char *graphics_mouse_warp(Graphics *graphics, Vec2 position)
 {
-    const char *failure = logical_to_window(graphics, &position, 1);
+    const char *failure = logical_to_window(graphics, &position, 1, false);
     if (failure) {
         return failure;
     }
@@ -1943,7 +2074,7 @@ const char *graphics_cursor_visible(Graphics *graphics, bool visible)
     return (visible ? SDL_ShowCursor() : SDL_HideCursor()) ? NULL : gpu_error(graphics);
 }
 
-const char *graphics_text_input(Graphics *graphics, bool enabled, const Rect *area, double caret)
+const char *graphics_text_input(Graphics *graphics, bool enabled, const Rect *area, double caret, bool ui)
 {
     if (!graphics_is_open(graphics)) {
         return no_window;
@@ -1954,7 +2085,7 @@ const char *graphics_text_input(Graphics *graphics, bool enabled, const Rect *ar
     SDL_Rect native;
     int native_caret = 0;
     if (area) {
-        const char *failure = logical_input_rect(graphics, area, caret, &native, &native_caret);
+        const char *failure = logical_input_rect(graphics, area, caret, ui, &native, &native_caret);
         if (failure) {
             return failure;
         }
@@ -2211,16 +2342,11 @@ bool graphics_has_mouse_focus(const Graphics *graphics)
 
 const char *graphics_mouse(Graphics *graphics, Vec2 *position)
 {
-    if (!graphics_is_open(graphics)) {
-        return no_window;
-    }
-    float x, y;
-    SDL_GetMouseState(&x, &y);
-    Vec2 pixels;
-    const char *failure = graphics_window_to_pixels(graphics, (Vec2){x, y}, &pixels);
     Viewport viewport;
+    Vec2 pixels;
+    const char *failure = graphics_viewport(graphics, &viewport);
     if (!failure) {
-        failure = graphics_viewport(graphics, &viewport);
+        failure = mouse_pixels(graphics, &viewport, &pixels);
     }
     if (!failure) {
         *position = viewport_from_pixels(&viewport, pixels);

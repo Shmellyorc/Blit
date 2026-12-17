@@ -38,6 +38,11 @@ Vec2 viewport_to_pixels(const Viewport *viewport, Vec2 point)
     return (Vec2){point.x * viewport->scale.x + viewport->frame.x, point.y * viewport->scale.y + viewport->frame.y};
 }
 
+Vec2 viewport_window_to_pixels(const Viewport *viewport, Vec2 window_size, Vec2 point)
+{
+    return (Vec2){point.x * (viewport->pixel_width / window_size.x), point.y * (viewport->pixel_height / window_size.y)};
+}
+
 Vec2 viewport_from_pixels(const Viewport *viewport, Vec2 point)
 {
     return (Vec2){(point.x - viewport->frame.x) / viewport->scale.x,

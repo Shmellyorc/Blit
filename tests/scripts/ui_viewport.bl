@@ -1,0 +1,70 @@
+import blit
+import camera
+import canvas
+import draw
+import image
+import system
+import ui
+import window
+
+fn check_draw(size : vec2)
+    overlay := ui.panel()
+    defer free(overlay)
+    ui.paint(overlay, background = #ff0000)
+    ui.draw(overlay)
+    assert(ui.bounds(overlay) == rect(0, 0, size.x, size.y))
+end
+
+window.create(1280, 720, "Independent UI", 160, 90, scale = window.scale.PIXEL_PERFECT, hidden = true)
+ui.set_viewport(640, 360, scale = window.scale.PIXEL_PERFECT, filter = window.filter.NEAREST)
+assert(window.logical_size() == vec2(160, 90) and window.get_filter() == window.filter.NEAREST)
+
+view := camera.create(vec2(200, 300))
+draw.clear(#0000ff)
+draw.camera(view)
+blit.push_rect(rect(0, 0, 1, 1))
+check_draw(vec2(640, 360))
+blit.pop_clip()
+draw.pixel(vec2(200, 300), #00ff00)
+draw.camera(nil)
+world := system.screenshot()
+assert(image.size(world) == vec2(160, 90))
+assert(image.get_pixel(world, 0, 0) == #0000ff and image.get_pixel(world, 80, 45) == #00ff00)
+free(world)
+
+surface := canvas.create(40, 24)
+draw.target(surface)
+check_draw(vec2(40, 24))
+pixels := canvas.to_image(surface)
+assert(image.get_pixel(pixels, 39, 23) == #ff0000)
+free(pixels)
+draw.target(nil)
+free(surface)
+window.present()
+
+window.set_viewport(640, 360)
+ui.set_viewport(160, 90, scale = window.scale.NONE, filter = window.filter.LINEAR)
+check_draw(vec2(160, 90))
+assert(window.get_filter() == window.filter.NEAREST)
+rejected := false
+try
+    ui.set_viewport(0, 90)
+catch reason
+    rejected = true
+end
+assert(rejected)
+check_draw(vec2(160, 90))
+ui.reset_viewport()
+check_draw(vec2(640, 360))
+world = system.screenshot()
+assert(image.get_pixel(world, 639, 359) == #ff0000)
+free(world)
+
+ui.set_viewport(400, 200)
+window.close()
+window.create(1280, 720, "Reopened UI", 320, 180, hidden = true)
+check_draw(vec2(320, 180))
+window.close()
+ui.reset_viewport()
+free(view)
+print("independent UI viewport verified")

@@ -122,14 +122,16 @@ def drive_input(xdo, wait_for, env):
 
 
 def exercise(binary, xvfb, xdotool, setxkbmap, directory, source=PROGRAM,
-             drive=drive_input, success="native window input verified", entry=None, packaged=False):
+             drive=drive_input, success="native window input verified", entry=None, packaged=False,
+             screen="1024x768x24", window_manager=None):
     read, write = os.pipe()
     clean = {key: value for key, value in os.environ.items()
              if key not in ("LD_PRELOAD", "ASAN_OPTIONS", "UBSAN_OPTIONS", "LSAN_OPTIONS")}
     with (directory / "xvfb.log").open("wb") as log:
-        server = subprocess.Popen([xvfb, "-displayfd", str(write), "-screen", "0", "1024x768x24", "-noreset", "-nolisten", "tcp"],
+        server = subprocess.Popen([xvfb, "-displayfd", str(write), "-screen", "0", screen, "-noreset", "-nolisten", "tcp"],
                                   env=clean, pass_fds=(write,), stderr=log)
     os.close(write)
+    manager = None
     try:
         if not select.select([read], [], [], 5)[0]:
             raise RuntimeError(f"Xvfb did not allocate a display\n{(directory / 'xvfb.log').read_text()}")
@@ -143,6 +145,21 @@ def exercise(binary, xvfb, xdotool, setxkbmap, directory, source=PROGRAM,
         env.pop("WAYLAND_DISPLAY", None)
         driver = {**clean, "DISPLAY": env["DISPLAY"], "LC_ALL": env["LC_ALL"]}
         subprocess.run([setxkbmap, "-layout", "us", "-variant", "intl"], env=driver, check=True, timeout=5)
+        if window_manager:
+            driver.update(XDG_RUNTIME_DIR=str(runtime), XDG_CONFIG_HOME=str(directory / "config"),
+                          XDG_CACHE_HOME=str(directory / "cache"), XDG_DATA_HOME=str(directory / "data"), KWIN_COMPOSE="N")
+            bus, wm, xprop = window_manager
+            with (directory / "window-manager.log").open("wb") as log:
+                manager = subprocess.Popen([bus, "--", wm], env=driver, stdout=log, stderr=log)
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and manager.poll() is None:
+                # Wait for the window manager to own the root window's EWMH property.
+                root_info = subprocess.check_output([xprop, "-root", "_NET_SUPPORTING_WM_CHECK"], env=driver, text=True, timeout=2)
+                if "window id # 0x" in root_info:
+                    break
+                time.sleep(0.05)
+            else:
+                raise RuntimeError(f"Window manager did not start\n{(directory / 'window-manager.log').read_text()}")
         command = [binary]
         if not packaged:
             program = entry if entry else directory / "controls.bl"
@@ -185,6 +202,12 @@ def exercise(binary, xvfb, xdotool, setxkbmap, directory, source=PROGRAM,
         os.close(read)
         server.terminate()
         server.wait(timeout=5)
+        if manager:
+            try:
+                manager.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                manager.terminate()
+                manager.wait(timeout=5)
 
 
 if __name__ == "__main__":

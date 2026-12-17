@@ -731,6 +731,7 @@ const char *input_handle_touch(Input *input, const SDL_TouchFingerEvent *event, 
     InputTouch touch = {
         .id = fresh ? input->last_touch + 1 : input->touches[index].state.id,
         .position = viewport_from_pixels(viewport, pixels),
+        .normalized = {event->x, event->y},
         .delta = {(double)event->dx * viewport->pixel_width / viewport->scale.x,
                   (double)event->dy * viewport->pixel_height / viewport->scale.y},
         .pressure = kind >= INPUT_TOUCH_UP ? 0 : fmin(1, fmax(0, event->pressure)),

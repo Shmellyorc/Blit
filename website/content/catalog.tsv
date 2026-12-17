@@ -824,6 +824,8 @@ ui	set_canvas_transform	function	void	node : ui_node	?zoom : float	?pan : vec2
 ui	layout_info	function	dict	node : ui_node	?preview_overlay : any
 ui	pick	function	any	root : ui_node	position : vec2
 ui	scroll_limit	function	vec2	node : ui_node
+ui	set_viewport	function	void	width : int	height : int	?scale : window_scale	?filter : window_filter
+ui	reset_viewport	function	void
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance

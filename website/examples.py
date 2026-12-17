@@ -166,6 +166,11 @@ PROJECTS = {
             "Choose a band and run a scan on a resizable console without localization.",
         ),
         (
+            "ui_viewport",
+            "Scale the HUD separately",
+            "Draw a 640 × 360 HUD over a 160 × 90 game. Click the button or press U to switch the HUD resolution.",
+        ),
+        (
             "observatory",
             "Observatory Console",
             "Edit the target and start a scan. Press F6 to change languages. This version requires a locale-enabled SDK.",
