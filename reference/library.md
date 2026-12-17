@@ -1958,17 +1958,29 @@ The `ui.part` enum names the independently painted regions. Existing controls
 use `BACKGROUND` and `FOCUS`, checkbox uses `INDICATOR`, slider and progress
 bar use `TRACK` and `FILL`, sliders and scrollbars use `THUMB`, and option
 button uses `ARROW`. Toggle switches use `TRACK` and `THUMB`, separators use
-`DIVIDER`, and SpinBox uses `INCREMENT` and `DECREMENT`. SpinBox and
-ScrollBar buttons resolve hover and press for each button. Popup buttons use
-`POPUP` for the overlay surface. Menus and
-color editors use `ITEM` for rows. Each color channel resolves hover and
+`DIVIDER`, and SpinBox uses `INCREMENT` and `DECREMENT`. SplitPanel,
+HSplit, and VSplit use `DIVIDER` for the full drag area and `HANDLE` for its
+centered grip. Theme the grip separately or use a transparent paint to hide
+it while keeping the drag area. A custom divider without a grip rule paints
+the full divider. SpinBox and ScrollBar buttons resolve hover and press for
+each button.
+
+Popup buttons use `POPUP` for the overlay surface. It uses the pressed state
+during pointer capture, hover while the pointer is inside, and focus while
+the opener has keyboard focus. The disabled opener has no popup surface.
+Retained windows, menus, and dialogs use their focused surface while a
+control in that overlay owns keyboard focus. Title bars can follow the same
+focus, while close and resize controls have their own pointer states. Menus
+and color editors use `ITEM` for rows. Each color channel resolves hover and
 pointer capture on its own row. Color editors use `TRACK`, `FILL` and
 `THUMB` for channel sliders. `SWATCH` paints beneath the chosen color in the
 button and editor, where it shows through according to alpha. Text entry uses
 `SELECTION`, `CARET`, and `COMPOSITION` for the selection, insertion caret,
 and composition underline respectively.
-Live component paints and binary theme assets use the same part and state
-validation. Use `ui.control_info(control).parts` to inspect both.
+Use `ui.control_info(control).parts` to inspect each part's rendered states.
+`ui.control.ALL` lists the union across controls. Live component paints and
+binary themes also accept selectors allowed by earlier SDKs, including those
+that had no rendered state on the chosen part.
 Component paint takes precedence over legacy background skins and built-in
 geometry. Use a transparent color to omit a component or `nil` to restore
 fallback behavior. Images are retained by the skin. Use a zero-border

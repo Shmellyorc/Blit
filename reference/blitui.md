@@ -121,6 +121,8 @@ variation with a blueprint node's `variation` property or with
 
 Use **Style & Palette** to edit layout, typography, and shared colors.
 Use **Component paints** to edit paints for individual parts and states.
+The state list follows the selected control and part. An older paint for
+an unused state remains editable and is marked **unused**.
 The preview shows the selected kind with example content and displays its
 overlay when applicable. Choose **Test controls** to try focus, hover, and
 activation in the retained sample. F6 returns to the theme editor.

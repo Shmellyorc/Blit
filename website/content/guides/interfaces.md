@@ -667,7 +667,28 @@ palette := ui.optionbutton(["Slate", "Fern", "Amber"], selected = 1, dropdown = 
 assert(ui.text(palette) == "Fern")
 ui.set_value(palette, 2)
 assert(ui.text(palette) == "Amber")
+ui.skin_part(palette, ui.part.POPUP, #273a50)
+ui.skin_part(palette, ui.part.POPUP, #355275, state = ui.state.HOVERED)
 free(palette)
+```
+
+The popup surface and its choice rows have separate paints. Use `ITEM` for
+an individual row's normal, focused, selected, hovered, or pressed paint.
+
+### Skin a split divider
+
+Use `DIVIDER` for the drag area and `HANDLE` for the centered grip. Give the
+grip its own pointer and focus colors while keeping both panes in automatic
+layout.
+
+```blit
+import ui
+
+split := ui.hsplit([ui.label("Assets"), ui.label("Preview")], spacing = 8)
+ui.skin_part(split, ui.part.DIVIDER, #263747)
+ui.skin_part(split, ui.part.HANDLE, #71859d)
+ui.skin_part(split, ui.part.HANDLE, #7fbcfa, state = ui.state.PRESSED)
+free(split)
 ```
 
 
@@ -734,8 +755,10 @@ Open a project with `blitui` and choose **File → New theme** to create a
 palette, or paint controls to edit it. A named rule applies when the
 matching control has that variation. The preview displays the chosen kind
 with example content, including menus, tooltips, and windows. **Test
-controls** lets you try the retained control's interactive states. Press
-F6 to return to the theme editor.
+controls** lets you try the retained control's interactive states. The state
+list follows the selected control and part. If an older asset has a paint
+for an unused state, the editor labels it and preserves it when saving.
+Press F6 to return to the theme editor.
 
 Use **Region & patch…** on a paint with a texture to choose an atlas
 region. Drag the patch guides to set the borders and use the preview to

@@ -22,7 +22,11 @@ appearance := { rules := [
                 hover := #354765, pressed := #2e5790, disabled := #1b2130
             }, parts := [
                 { part := ui.part.DROP_INDICATOR, state := ui.state.DRAG_ACCEPTED, color := #69cea6 },
-                { part := ui.part.DROP_INDICATOR, state := ui.state.DRAG_REJECTED, color := #d5868b }
+                { part := ui.part.DROP_INDICATOR, state := ui.state.DRAG_REJECTED, color := #d5868b },
+                { part := ui.part.HANDLE, color := #62748c },
+                { part := ui.part.HANDLE, state := ui.state.HOVERED, color := #87b6e2 },
+                { part := ui.part.HANDLE, state := ui.state.PRESSED, color := #7fbcfa },
+                { part := ui.part.HANDLE, state := ui.state.FOCUSED, color := #87b6e2 }
             ] },
         { control := ui.control.ALL, variation := "editor_surface", parts := [
                 { part := ui.part.BACKGROUND, image := atlas_path,
@@ -30,7 +34,8 @@ appearance := { rules := [
             ] },
         { control := ui.control.BUTTON, style := { padding := vec2(10, 4) } },
         { control := ui.control.MENUBAR, style := { spacing := 5 } },
-        { control := ui.control.SPLITPANEL, parts := [{ part := ui.part.DIVIDER, color := #2a3549 }] },
+        { control := ui.control.HSPLIT, parts := [{ part := ui.part.DIVIDER, color := #2a3549 }] },
+        { control := ui.control.VSPLIT, parts := [{ part := ui.part.DIVIDER, color := #2a3549 }] },
         { control := ui.control.TABPANEL, parts := [{ part := ui.part.TAB, state := ui.state.SELECTED, color := #477ebe }] },
         { control := ui.control.LISTVIEW, parts := [{ part := ui.part.ITEM, state := ui.state.SELECTED, color := #2e4870 }] },
         { control := ui.control.TREEVIEW, parts := [

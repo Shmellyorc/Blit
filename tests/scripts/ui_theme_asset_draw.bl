@@ -132,7 +132,8 @@ editor_focus := ui.focused()
 assert(editor_focus == ui.find(editor, "editor_button"))
 sample_dialog := ui.dialog(ui.button("Sample"), title = "Sample", size = vec2(84, 64))
 ui.skin_part(sample_dialog, ui.part.POPUP, #3150a0)
-ui.skin_part(sample_dialog, ui.part.TITLE_BAR, #4d5ae0)
+ui.skin_part(sample_dialog, ui.part.TITLE_BAR, #10151d)
+ui.skin_part(sample_dialog, ui.part.TITLE_BAR, #4d5ae0, state = ui.state.FOCUSED)
 ui.skin_part(sample_dialog, ui.part.CLOSE, #e07261)
 sample_root := ui.panel(sample_dialog)
 notices := 0
@@ -225,7 +226,105 @@ picker_frame(picker, #e573b6, #253856)
 picker_frame(picker, #e573b6, #3977b4)
 picker_frame(picker, #253856, #3977b4)
 free(picker)
+
+popup_controls := [ui.control.OPTIONBUTTON, ui.control.MENUBUTTON, ui.control.COLORPICKERBUTTON]
+popup_theme := {rules := []}
+for control in popup_controls then
+    add(popup_theme.rules, {control := control, parts := [
+        {part := ui.part.POPUP, color := #263747},
+        {part := ui.part.POPUP, state := ui.state.FOCUSED, color := #30497c},
+        {part := ui.part.POPUP, state := ui.state.HOVERED, color := #78468e},
+        {part := ui.part.POPUP, state := ui.state.PRESSED, color := #995a40},
+        {part := ui.part.POPUP, state := ui.state.DISABLED, color := #432040}
+    ]})
+end
+free(popup_controls)
+ui.save_theme("assets/popup-surfaces.uitheme", popup_theme)
+free(popup_theme)
+
+popup_target := canvas.create(200, 200)
+draw.target(popup_target)
+fn popup_frame(opener : ui_node, position : vec2, paint : color)
+    input.poll()
+    ui.update(opener)
+    draw.clear(#071625)
+    ui.draw(opener)
+    actual := canvas.to_image(popup_target)
+    defer free(actual)
+    assert(image.get_pixel(actual, convert(position.x, "int"), convert(position.y, "int")) == paint)
+end
+
+fn check_popup(opener : ui_node, position : vec2)
+    ui.style(opener, size = vec2(104, 24))
+    skin := ui.load_theme("assets/popup-surfaces.uitheme")
+    ui.set_theme(opener, skin)
+    free(skin)
+    ui.activate(opener)
+    popup_frame(opener, position, #30497c)
+    popup_frame(opener, position, #78468e)
+    popup_frame(opener, position, #995a40)
+    popup_frame(opener, position, #995a40)
+    popup_frame(opener, position, #30497c)
+    ui.style(opener, enabled = false)
+    draw.clear(#071625)
+    ui.draw(opener)
+    pixels := canvas.to_image(popup_target)
+    assert(image.get_pixel(pixels, convert(position.x, "int"), convert(position.y, "int")) == #071625)
+    free(pixels)
+end
+
+choices := ["First", "Second"]
+option := ui.optionbutton(choices, dropdown = true)
+check_popup(option, vec2(112, 56))
+free(option)
+menu := ui.menubutton("Menu", choices)
+check_popup(menu, vec2(112, 56))
+free(menu)
+free(choices)
+popup_picker := ui.colorpickerbutton("Paint")
+check_popup(popup_picker, vec2(2, 28))
+free(popup_picker)
+
+grip_theme := {rules := [{control := ui.control.HSPLIT, parts := [
+    {part := ui.part.DIVIDER, color := #213643},
+    {part := ui.part.HANDLE, color := #65788f},
+    {part := ui.part.HANDLE, state := ui.state.HOVERED, color := #4f9ecc},
+    {part := ui.part.HANDLE, state := ui.state.PRESSED, image := "assets/atlas.bmp",
+     patch := ninepatch(rect(0, 0, 8, 8), rect(1, 1, 1, 1))},
+    {part := ui.part.HANDLE, state := ui.state.FOCUSED, color := #92b9ea}
+]}]}
+ui.save_theme("assets/split.uitheme", grip_theme)
+free(grip_theme)
+split := ui.hsplit([ui.panel(), ui.panel()], size = vec2(160, 90), spacing = 10)
+split_skin := ui.load_theme("assets/split.uitheme")
+ui.set_theme(split, split_skin)
+free(split_skin)
+fn split_pixels(divider_x : int, grip : color)
+    draw.clear(#071625)
+    ui.draw(split)
+    pixels := canvas.to_image(popup_target)
+    defer free(pixels)
+    assert(image.get_pixel(pixels, divider_x, 10) == #213643)
+    assert(image.get_pixel(pixels, divider_x, 45) == grip)
+end
+
+fn split_frame(divider_x : int, grip : color)
+    input.poll()
+    ui.update(split)
+    split_pixels(divider_x, grip)
+end
+
+split_pixels(80, #65788f)
+split_frame(80, #4f9ecc)
+split_frame(80, #dca050)
+split_frame(100, #dca050)
+split_frame(100, #4f9ecc)
+split_frame(100, #92b9ea)
+ui.skin_part(split, ui.part.HANDLE, #00000000, state = ui.state.FOCUSED)
+split_pixels(100, #213643)
+free(split)
 draw.target(nil)
+free(popup_target)
 free(picker_target)
 free(target)
 print("UI theme preview and runtime pixels matched")

@@ -8680,7 +8680,7 @@ static bool ui_info_property(Vm *vm, const Frame *frame, UiKind kind, UiProperty
     return ui_info_adopt(vm, frame, array, entry);
 }
 
-static bool ui_info_part(Vm *vm, const Frame *frame, Value array, UiPart part)
+static bool ui_info_part(Vm *vm, const Frame *frame, Value array, UiKind kind, UiPart part)
 {
     const char *fields[] = {"part", "name"};
     Value values[] = {{.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_PART, part}}, value_string(ui_part_names[part])};
@@ -8690,7 +8690,7 @@ static bool ui_info_part(Vm *vm, const Frame *frame, Value array, UiPart part)
         heap_free(&vm->heap, entry);
         return false;
     }
-    unsigned mask = ui_part_states(part);
+    unsigned mask = ui_control_part_states(kind, part);
     for (unsigned i = 0; i < UI_PART_STATE_COUNT; ++i) {
         if (!(mask & (1u << i))) continue;
         HeapStatus status = heap_array_add(&vm->heap, states, (Value){.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_PART_STATE, i}}, false);
@@ -8737,7 +8737,7 @@ static bool native_ui_control_info(Vm *vm, const Frame *frame, const Slot *args,
     }
     uint32_t mask = ui_control_parts(kind);
     for (unsigned i = 0; i < UI_PART_COUNT; ++i) {
-        if ((mask & (UINT32_C(1) << i)) && !ui_info_part(vm, frame, parts, (UiPart)i)) goto fail;
+        if ((mask & (UINT32_C(1) << i)) && !ui_info_part(vm, frame, parts, kind, (UiPart)i)) goto fail;
     }
     for (unsigned i = 0; ctor && i < UI_EVENT_COUNT; ++i) {
         if (!ui_event_supported(kind, (UiEvent)i)) continue;

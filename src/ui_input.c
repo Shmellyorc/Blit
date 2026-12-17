@@ -1227,6 +1227,7 @@ const char *ui_trigger(UiInteraction *interaction, UiNode *node, UiResolve resol
     if (!reserve(&interaction->overlays, &interaction->overlay_capacity, interaction->overlay_count + 1,
                  sizeof *interaction->overlays)) return "out of memory opening UI overlay";
     interaction->overlays[interaction->overlay_count++] = (UiOverlayEntry){.node = node->handle, .transient = true};
+    interaction->hovered = interaction->pressed = (ObjectHandle){0};
     size_t active = node->kind == UI_OPTIONBUTTON ? (size_t)ui_selected(node) : 0;
     interaction->choices = (UiChoicePopup){.first = active, .active = active, .hovered = SIZE_MAX, .pressed = SIZE_MAX};
     return NULL;

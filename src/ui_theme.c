@@ -278,7 +278,7 @@ const UiPartRule *ui_part_rule(const UiNode *node, UiPart part, UiPartState stat
 
 const char *ui_set_part(UiNode *node, UiPart part, UiPartState state, const UiPartPaint *paint)
 {
-    if (!ui_control_part_applies(node->kind, part, state))
+    if (!ui_control_part_accepts(node->kind, part, state))
         return "UI skin part or interaction state does not apply to this control";
     UiNodeOverrides *style = node->node_overrides;
     UiPartRule *empty = NULL;
@@ -489,7 +489,7 @@ const char *ui_theme_set_part(UiThemeResource *theme, UiKind kind, UiPart part, 
                               const UiPartPaint *paint)
 {
     if ((unsigned)kind >= UI_CONTROL_COUNT) return "invalid UI skin control";
-    if (!ui_control_part_applies(kind, part, state))
+    if (!ui_control_part_accepts(kind, part, state))
         return "UI skin part or interaction state does not apply to this control";
     UiPartRule **rules = &theme->rules[kind].parts;
     bool previously_used = *rules != NULL;

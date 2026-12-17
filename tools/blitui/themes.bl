@@ -87,6 +87,7 @@ rule_index := -1
 style_index := -1
 part_index := -1
 state_index := -1
+state_values := []
 refreshing := false
 redraw := false
 font_choice := false
@@ -210,7 +211,7 @@ fn load_paint()
     current := rule()
     entry : any = nil
     if selector != nil and current != nil then
-        index := paint_index(current, selector.part, selector.states[state_index])
+        index := paint_index(current, selector.part, state_values[state_index])
         if index >= 0 then entry = current.parts[index] end
     end
     region = nil
@@ -232,12 +233,24 @@ end
 
 fn refresh_states(selection : int)
     rows := []
+    free(state_values)
+    state_values = []
     if control_info != nil and part_index >= 0 then
-        values := control_info.parts[part_index].states
-        for i in count(values) then
-            marker := title(values[i])
-            if paint_index(rule(), control_info.parts[part_index].part, values[i]) >= 0 then marker = "{marker}  •" end
-            add(rows, { id := i, text := marker })
+        selector := control_info.parts[part_index]
+        current := rule()
+        for state in selector.states then
+            label := title(state)
+            if paint_index(current, selector.part, state) >= 0 then label = "{label}  •" end
+            add(rows, { id := count(state_values), text := label })
+            add(state_values, state)
+        end
+        if current.parts != nil then
+            for paint in current.parts then
+                if paint.part == selector.part and find(selector.states, paint.state) == nil then
+                    add(rows, { id := count(state_values), text := "{title(paint.state)} (unused)  •" })
+                    add(state_values, paint.state)
+                end
+            end
         end
     end
     ui.set_items(states, rows, item_size = vec2(110, 24))
@@ -397,7 +410,7 @@ fn put_paint(removing : bool)
         defer free(candidate)
         target := candidate.tree.rules[rule_index]
         if target.parts == nil then target.parts = [] end
-        state := selector.states[state_index]
+        state := state_values[state_index]
         index := paint_index(target, selector.part, state)
         if removing then
             if index < 0 then return end
@@ -819,6 +832,7 @@ export fn exit()
     if sample != nil then free(sample) end
     if canvas_sample != nil then free(canvas_sample) end
     if control_info != nil then free(control_info) end
+    free(state_values)
     free(options)
     free(metadata)
     free(preview_canvas)

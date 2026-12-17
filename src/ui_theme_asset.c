@@ -262,7 +262,7 @@ static bool rectangle(ThemeCodec *codec, Rect *region)
 static bool paint(ThemeCodec *codec, UiKind control, UiThemePaintRecord *record)
 {
     if (!byte(codec, &record->part) || !byte(codec, &record->state) ||
-        !ui_control_part_applies(control, (UiPart)record->part, (UiPartState)record->state))
+        !ui_control_part_accepts(control, (UiPart)record->part, (UiPartState)record->state))
         return invalid(codec, "UI theme part or interaction state does not apply to its control");
     uint8_t flags = (record->image.length ? 1 : 0) | (record->has_region ? 2 : 0) | (record->has_patch ? 4 : 0);
     if (!byte(codec, &flags) || flags > 7 || (flags && !(flags & 1)))

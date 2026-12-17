@@ -55,7 +55,7 @@ const Text ui_part_names[UI_PART_COUNT] = {
     NAME(ARROW), NAME(SELECTION), NAME(CARET), NAME(COMPOSITION), NAME(DIVIDER), NAME(TAB),
     NAME(PAGE), NAME(FOLD_HEADER), NAME(CANVAS), NAME(INCREMENT), NAME(DECREMENT), NAME(POPUP),
     NAME(ITEM), NAME(SWATCH), NAME(EXPANDER), NAME(BACKDROP), NAME(TITLE_BAR), NAME(CLOSE),
-    NAME(RESIZE), NAME(SUBMENU), NAME(DROP_INDICATOR), NAME(CONNECTOR),
+    NAME(RESIZE), NAME(SUBMENU), NAME(DROP_INDICATOR), NAME(CONNECTOR), NAME(HANDLE),
 };
 
 const Text ui_part_state_names[UI_PART_STATE_COUNT] = {
@@ -112,31 +112,93 @@ uint32_t ui_control_parts(UiKind kind)
     return parts;
 }
 
-unsigned ui_part_states(UiPart part)
+enum {
+    NORMAL = 1u << UI_PART_NORMAL,
+    HOVERED = 1u << UI_PART_HOVERED,
+    PRESSED = 1u << UI_PART_PRESSED,
+    DISABLED = 1u << UI_PART_DISABLED,
+    FOCUSED = 1u << UI_PART_FOCUSED,
+    SELECTED = 1u << UI_PART_SELECTED,
+    CHECKED = (1u << UI_PART_CHECKED) | (1u << UI_PART_UNCHECKED),
+    POINTER = NORMAL | HOVERED | PRESSED,
+    INTERACTIVE = POINTER | DISABLED | FOCUSED,
+    DROP = NORMAL | (1u << UI_PART_DRAG_ACCEPTED) | (1u << UI_PART_DRAG_REJECTED),
+};
+
+static unsigned drawn_part_states(UiKind kind, UiPart part)
 {
-    enum {
-        NORMAL = 1u << UI_PART_NORMAL,
-        FOCUSED = 1u << UI_PART_FOCUSED,
-        SELECTED = 1u << UI_PART_SELECTED,
-        CHECKED = (1u << UI_PART_CHECKED) | (1u << UI_PART_UNCHECKED),
-        INTERACTIVE = NORMAL | FOCUSED | (1u << UI_PART_HOVERED) | (1u << UI_PART_PRESSED) | (1u << UI_PART_DISABLED),
-    };
+    if (!(ui_control_parts(kind) & (1u << part))) return 0;
+    bool floating = ui_control_has(kind, UI_CONTROL_FLOATING);
+    bool selectable = ui_control_has(kind, UI_CONTROL_COLLECTION);
+    bool interactive = selectable || ui_control_has(kind, UI_CONTROL_FOCUS) ||
+                       ui_control_specs[kind].children == UI_CHILD_SPLIT;
+    unsigned visual = interactive ? INTERACTIVE : NORMAL | DISABLED;
     switch (part) {
-    case UI_PART_DROP_INDICATOR: return NORMAL | (1u << UI_PART_DRAG_ACCEPTED) | (1u << UI_PART_DRAG_REJECTED);
+    case UI_PART_BACKGROUND:
+        if (kind == UI_TOOLTIP) return NORMAL;
+        if (floating) return NORMAL | FOCUSED;
+        if (kind == UI_MENUITEM) return INTERACTIVE | SELECTED;
+        if (kind == UI_SCROLL) return visual | HOVERED;
+        if (kind == UI_CHECKBOX || kind == UI_TOGGLESWITCH || kind == UI_BUTTON || kind == UI_TEXTUREBUTTON)
+            return visual | CHECKED;
+        return visual;
+    case UI_PART_POPUP:
+        if (kind == UI_TOOLTIP) return NORMAL;
+        return floating ? NORMAL | FOCUSED : POINTER | FOCUSED;
+    case UI_PART_TITLE_BAR: return NORMAL | HOVERED | FOCUSED | (kind == UI_WINDOW ? PRESSED : 0);
+    case UI_PART_CLOSE: case UI_PART_RESIZE: return POINTER;
+    case UI_PART_DROP_INDICATOR: return DROP;
+    case UI_PART_FOCUS: case UI_PART_CARET: case UI_PART_COMPOSITION: return NORMAL | FOCUSED;
+    case UI_PART_SELECTION: return NORMAL | FOCUSED | SELECTED;
+    case UI_PART_BACKDROP: return NORMAL;
+    case UI_PART_ITEM:
+        if (selectable || kind == UI_MENUITEM) return INTERACTIVE | SELECTED;
+        if (kind == UI_COLORPICKER) return INTERACTIVE;
+        return POINTER | FOCUSED | (kind == UI_OPTIONBUTTON ? SELECTED : 0);
+    case UI_PART_TRACK: case UI_PART_THUMB:
+        if (kind == UI_TOGGLESWITCH) return visual | CHECKED;
+        if (kind == UI_COLORPICKERBUTTON) return POINTER | FOCUSED;
+        return visual;
+    case UI_PART_FILL: return kind == UI_COLORPICKERBUTTON ? POINTER | FOCUSED : visual;
+    case UI_PART_TAB: case UI_PART_SUBMENU: case UI_PART_CONNECTOR: return INTERACTIVE | SELECTED;
+    case UI_PART_EXPANDER: return INTERACTIVE | CHECKED | SELECTED;
+    case UI_PART_INDICATOR: case UI_PART_FOLD_HEADER: return INTERACTIVE | CHECKED;
+    default: return visual;
+    }
+}
+
+unsigned ui_control_part_states(UiKind kind, UiPart part)
+{
+    if ((unsigned)kind >= UI_CONTROL_COUNT || (unsigned)part >= UI_PART_COUNT) return 0;
+    if (kind != UI_ALL) return drawn_part_states(kind, part);
+    unsigned states = 0;
+    for (unsigned i = 0; i < UI_CONTROL_COUNT; ++i) {
+        if (i != UI_ALL) states |= drawn_part_states((UiKind)i, part);
+    }
+    return states;
+}
+
+// Existing selectors remain readable and writable even when a control never drew the state.
+static unsigned accepted_part_states(UiPart part)
+{
+    switch (part) {
+    case UI_PART_DROP_INDICATOR: return DROP;
     case UI_PART_FOCUS: case UI_PART_CARET: case UI_PART_COMPOSITION: return NORMAL | FOCUSED;
     case UI_PART_SELECTION: return NORMAL | FOCUSED | SELECTED;
     case UI_PART_BACKDROP: return NORMAL;
     case UI_PART_ITEM: case UI_PART_TAB: case UI_PART_SUBMENU: case UI_PART_CONNECTOR: return INTERACTIVE | SELECTED;
-    case UI_PART_INDICATOR: case UI_PART_FOLD_HEADER: case UI_PART_EXPANDER:
-    case UI_PART_BACKGROUND: case UI_PART_TRACK: case UI_PART_THUMB: return INTERACTIVE | CHECKED;
+    case UI_PART_EXPANDER: return INTERACTIVE | CHECKED | SELECTED;
+    case UI_PART_INDICATOR: case UI_PART_FOLD_HEADER: case UI_PART_BACKGROUND:
+    case UI_PART_TRACK: case UI_PART_THUMB: return INTERACTIVE | CHECKED;
     default: return INTERACTIVE;
     }
 }
 
-bool ui_control_part_applies(UiKind kind, UiPart part, UiPartState state)
+bool ui_control_part_accepts(UiKind kind, UiPart part, UiPartState state)
 {
     return (unsigned)part < UI_PART_COUNT && (unsigned)state < UI_PART_STATE_COUNT &&
-           (ui_control_parts(kind) & (1u << part)) && (ui_part_states(part) & (1u << state));
+           (ui_control_parts(kind) & (1u << part)) &&
+           ((accepted_part_states(part) & (1u << state)) || (ui_control_part_states(kind, part) & (1u << state)));
 }
 
 UiLayoutOptions ui_default_layout_options(void)
