@@ -207,7 +207,9 @@ control. Choose an exposed property in the inspector, edit its value, and
 apply the change. File →
 Save blueprint rebuilds saved blueprints that depend on the changed file.
 Choose **File → Rebuild linked blueprints** after changing components outside
-the editor or to retry an interrupted rebuild.
+the editor or to retry an interrupted rebuild. **View → Refresh project
+assets** rescans the workspace. Both commands reload externally changed
+clean blueprint tabs and preserve unsaved drafts.
 
 Select several nodes in the Hierarchy to copy, duplicate or remove them
 together. **Paste as children** adds the copied nodes to the inspected

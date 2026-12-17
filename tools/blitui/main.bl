@@ -56,7 +56,7 @@ add_tooltip := ui.menuitem("Add tooltip", name = "add_tooltip")
 add_row_template := ui.menuitem("Add row template", name = "add_row_template")
 preview_mode := ui.menuitem("Interactive preview")
 save_viewport_defaults := ui.menuitem("Save preview defaults", name = "save_viewport_defaults")
-refresh_assets := ui.menuitem("Refresh project assets")
+refresh_assets := ui.menuitem("Refresh project assets", name = "refresh_assets")
 file_menu := ui.menuitem("File", ui.popupmenu([open_folder, open_file, create_project, ui.hseparator(),
             new_blueprint, save_blueprint, save_copy, rebuild_blueprints, close_blueprint, delete_blueprint,
             ui.hseparator(), new_theme, edit_theme,
@@ -676,6 +676,15 @@ fn new_file()
     ui.focus(new_path)
 end
 
+fn reload_blueprint_tab(document : dict) -> bool
+    current := docs.open(document.file, project.root)
+    defer free(current)
+    if current.base == document.base then return false end
+    docs.replace_blueprint(document, current)
+    invalidate_document_drags(document)
+    return true
+end
+
 fn rebuild_dependents(changed : string) -> int
     changes := ui.rebuild_project(project, changed, revisions = true)
     defer free(changes)
@@ -685,11 +694,8 @@ fn rebuild_dependents(changed : string) -> int
         other := documents[index]
         if other.base == change.before then
             other.base = change.after
-        else if other.revision == other.saved then
-            current := docs.open(other.file, project.root)
-            defer free(current)
-            docs.replace_blueprint(other, current)
-            invalidate_document_drags(other)
+        else if changed != "" and other.revision == other.saved then
+            reload_blueprint_tab(other)
         end
     end
     return count(changes)
@@ -704,13 +710,35 @@ fn saved_blueprint_message(file : string) -> string
     end
 end
 
+fn refresh_blueprint_tabs() -> string
+    active_reloaded := false
+    issue := ""
+    for index in count(documents) then
+        document := documents[index]
+        try
+            if ui.asset_revision(document.file, root = project.root) == document.base then continue end
+            if document.revision != document.saved then
+                if issue == "" then issue = "{document.file} changed on disk. Kept its unsaved draft." end
+            else if reload_blueprint_tab(document) and index == active then
+                active_reloaded = true
+            end
+        catch problem
+            if issue == "" then issue = problem end
+        end
+    end
+    if active_reloaded then select_document(active)
+    else replace_preview() end
+    return issue
+end
+
 fn rebuild_workspace()
     if project == nil then return end
     try
         rebuilt := rebuild_dependents("")
         populate_assets()
-        if editing() then select_document(active) end
-        report("Rebuilt {rebuilt} linked blueprints")
+        issue := refresh_blueprint_tabs()
+        if issue == "" then report("Rebuilt {rebuilt} linked blueprints")
+        else report("Rebuilt {rebuilt} linked blueprints  ·  {issue}") end
     catch problem
         report(problem)
     end
@@ -2003,8 +2031,10 @@ fn reload_assets()
     if project == nil then return end
     try
         populate_assets()
-        replace_preview()
-        if count(catalog.issues) > 0 then
+        issue := refresh_blueprint_tabs()
+        if issue != "" then
+            report(issue)
+        else if count(catalog.issues) > 0 then
             issue := catalog.issues[0]
             if issue.related != nil then report("{issue.path}  →  {issue.related}  ·  {issue.message}")
             else report("{issue.path}  ·  {issue.message}") end

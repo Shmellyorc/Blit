@@ -69,6 +69,11 @@ fn rename_caption(value : string)
     ui.activate(named("apply_value"))
 end
 
+fn editor_caption() -> string
+    select_property("text")
+    return ui.text(ui.child(named("property_editor"), 0))
+end
+
 fn verify_document(root : string)
     tabs := named("documents")
     assert(ui.child_count(tabs) == 1 and ui.name(ui.child(tabs, 0)) == "hangar.ui")
@@ -613,6 +618,64 @@ fn verify_workspace_rebuild(root : string)
     existing = ui.read_blueprint("dependent.ui", root = root)
     assert(existing.children[0].properties.text == "External title", "Undo history must not overwrite externally replaced content")
     free(existing)
+
+    open_project_blueprint(root, "part.ui")
+    assert(editor_caption() == "External component", "Rebuilding must refresh an open clean component even when only its dependent was rewritten")
+    part = ui.read_blueprint("part.ui", root = root)
+    part.properties.text = "Refreshed component"
+    ui.save_blueprint("part.ui", part, root = root)
+    command("view_menu", "refresh_assets")
+    assert(editor_caption() == "Refreshed component", "Asset refresh must reload the active clean blueprint")
+
+    rename_caption("Earlier local draft")
+    rename_caption("Latest local draft")
+    part.properties.text = "Latest disk component"
+    ui.save_blueprint("part.ui", part, root = root)
+    free(part)
+    command("view_menu", "refresh_assets")
+    assert(text.starts_with(ui.text(named("status")), "part.ui changed on disk"), ui.text(named("status")))
+    assert(editor_caption() == "Latest local draft")
+    command("edit_menu", "undo")
+    assert(editor_caption() == "Earlier local draft")
+    command("edit_menu", "redo")
+    assert(editor_caption() == "Latest local draft")
+    ui.activate(named("save_button"))
+    assert(text.starts_with(ui.text(named("status")), "ui.save_blueprint: UI asset changed on disk"), ui.text(named("status")))
+    part = ui.read_blueprint("part.ui", root = root)
+    assert(part.properties.text == "Latest disk component")
+    free(part)
+    command("file_menu", "close_blueprint")
+    ui.activate(named("discard_changes"))
+
+    open_project_blueprint(root, "dependent.ui")
+    select_property("spacing")
+    ui.set_value(ui.child(named("property_editor"), 0), 17)
+    ui.activate(named("apply_value"))
+    part = ui.read_blueprint("part.ui", root = root)
+    part.properties.text = "Rebuilt with a dependent draft"
+    ui.save_blueprint("part.ui", part, root = root)
+    free(part)
+    command("file_menu", "rebuild_blueprints")
+    assert(text.starts_with(ui.text(named("status")), "Rebuilt 1 linked blueprint"), ui.text(named("status")))
+    ui.activate(named("save_button"))
+    existing = ui.read_blueprint("dependent.ui", root = root)
+    assert(existing.properties.spacing == 17, "The rebuilt base must accept the dependent's local edit")
+    free(existing)
+    dependent = ui.load(path.join(root, "dependent.ui"))
+    assert(ui.text(dependent.refs.linked.refs.caption) == "Rebuilt with a dependent draft")
+    free(dependent)
+
+    open_project_blueprint(root, "repair-source.ui")
+    open_project_blueprint(root, "part.ui")
+    fs.move(path.join(root, "repair-source.ui"), path.join(root, ".retired-repair.ui"))
+    part = ui.read_blueprint("part.ui", root = root)
+    part.properties.text = "Refresh despite a missing tab"
+    ui.save_blueprint("part.ui", part, root = root)
+    free(part)
+    command("view_menu", "refresh_assets")
+    assert(text.ends_with(ui.text(named("status")), " [repair-source.ui]"), ui.text(named("status")))
+    assert(ui.find(named("documents"), "repair-source.ui") != nil)
+    assert(editor_caption() == "Refresh despite a missing tab")
 
     empty := {control := ui.control.VBOX}
     spare := {control := ui.control.LABEL, properties := {text := "In a draft only"}}

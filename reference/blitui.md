@@ -65,9 +65,13 @@ blueprint. Use interactive preview to test hover behavior.
 **Save** writes the current document and rebuilds saved dependent blueprints.
 **Save blueprint as** also rebuilds dependents when the copy restores a
 missing component. Use **File → Rebuild linked blueprints** to refresh the
-whole workspace after external edits. A rebuild keeps unsaved edits and
-their history when the saved base matches. If an externally changed file
-replaces a clean tab, undo and redo start from the reloaded content.
+whole workspace after external edits. **View → Refresh project assets**
+rescans the resources and reloads externally changed clean blueprint tabs.
+Rebuilding also reloads clean tabs for edited components whose compiled
+files needed no rebuild. When a clean tab reloads, undo and redo start from
+the new content. Unsaved drafts keep their edits and history. If the draft's
+saved file changed externally, BlitUI reports the conflict and guards the
+next save against that change.
 
 The preview uses the same retained runtime as the game. Preview width and
 height set its logical resolution. The selection outline is drawn separately
