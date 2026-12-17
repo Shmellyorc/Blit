@@ -59,6 +59,7 @@ struct Font {
     FontBacking *primary;
     FontBacking *fallbacks[FONT_FALLBACK_LIMIT];
     size_t fallback_count;
+    uint64_t revision;
 };
 
 const char *font_builtin(FontStore *store, Font **result);

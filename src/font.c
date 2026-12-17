@@ -10,6 +10,7 @@
 
 #include <limits.h>
 #include <math.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -76,6 +77,17 @@ void font_store_destroy(FontStore *store)
     *store = (FontStore){0};
 }
 
+static uint64_t next_font_revision(void)
+{
+    static _Atomic uint64_t last_revision;
+    return atomic_fetch_add_explicit(&last_revision, 1, memory_order_relaxed) + 1;
+}
+
+uint64_t font_revision(const Font *font)
+{
+    return font ? font->revision : 0;
+}
+
 const char *font_clone(const Font *font, Font **result)
 {
     Font *copy = malloc(sizeof *copy);
@@ -83,6 +95,7 @@ const char *font_clone(const Font *font, Font **result)
         return "out of memory creating font handle";
     }
     *copy = *font;
+    copy->revision = next_font_revision();
     ++copy->primary->references;
     for (size_t i = 0; i < copy->fallback_count; ++i) {
         ++copy->fallbacks[i]->references;
@@ -107,6 +120,7 @@ const char *font_add_fallback(Font *font, const Font *fallback)
     }
     ++face->references;
     font->fallbacks[font->fallback_count++] = face;
+    font->revision = next_font_revision();
     return NULL;
 }
 

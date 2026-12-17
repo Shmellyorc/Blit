@@ -43,7 +43,7 @@ typedef struct {
     size_t pressed;
     double width;
     double height;
-    const Font *font;
+    uint64_t font_revision;
     double font_size;
     TextAlign align;
     bool headers_dirty;
@@ -65,6 +65,7 @@ typedef struct {
     TextLayout labels[UI_COLOR_CHANNELS];
     TextLayoutOptions typography;
     const Font *font;
+    uint64_t font_revision;
     uint32_t color;
     unsigned active;
 } UiColorPicker;
@@ -128,6 +129,7 @@ typedef struct {
     double pitch_x;
     double width;
     const Font *font;
+    uint64_t font_revision;
     TextLayoutOptions typography;
     bool multiple;
 } UiCollection;
@@ -180,6 +182,7 @@ typedef struct UiNodeOverrides {
     Text toggle_group;
     UiImageMode image_mode;
     const Font *choice_font;
+    uint64_t choice_font_revision;
     TextLayoutOptions choice_style;
     TextLayout *choice_labels;
     bool has_layout;
@@ -245,7 +248,7 @@ struct UiNode {
     Font *locale_font;
     TextDirection locale_direction;
 #endif
-    const Font *measured_font;
+    uint64_t measured_font_revision;
     TextLayout glyphs;
     Vec2 measured_offer;
     double measured_size;

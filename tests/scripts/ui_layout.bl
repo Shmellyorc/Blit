@@ -1,4 +1,5 @@
 import font
+import image
 import ui
 
 root: ui_node = ui.vbox([
@@ -127,6 +128,27 @@ free(book)
 ui.layout(wrapper)
 assert(ui.bounds(wrapper) == before)
 free(wrapper)
+
+sheet := image.create(3, 3, #ff00ff)
+image.set_pixel(sheet, 1, 1, #ffffff)
+initial_font := font.from_image(sheet, "A", spacing = 0)
+intermediate_font := font.from_image(sheet, "A", spacing = 1)
+replacement_font := font.from_image(sheet, "A", spacing = 2)
+free(sheet)
+inherited_caption := ui.label("AAA", size = 16)
+ui.style(inherited_caption, padding = 0)
+inherited_root := ui.vbox(ui.panel(inherited_caption))
+ui.set_font(inherited_root, initial_font)
+free(initial_font)
+ui.layout(inherited_root)
+assert(ui.bounds(inherited_caption).width == 48)
+ui.set_font(inherited_root, intermediate_font)
+ui.set_font(inherited_root, replacement_font)
+free(intermediate_font)
+free(replacement_font)
+ui.layout(inherited_root)
+assert(ui.bounds(inherited_caption).width == 144)
+free(inherited_root)
 
 runs : array[any] = [{text := "caf", color := #ff0000}, "é", {text := " שלום", color := #11cc33}]
 styled := ui.label(runs, size = 20)

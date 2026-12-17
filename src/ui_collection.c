@@ -581,10 +581,12 @@ void ui_collection_typography(UiNode *node, const Font *font, TextLayoutOptions 
 {
     UiCollection *collection = node->node_overrides->collection;
     TextLayoutOptions prior = collection->typography;
-    if (collection->font == font && prior.size == options.size && prior.spacing == options.spacing &&
+    uint64_t revision = font_revision(font);
+    if (collection->font_revision == revision && prior.size == options.size && prior.spacing == options.spacing &&
         prior.direction == options.direction && prior.align == options.align && prior.line_spacing == options.line_spacing) return;
     clear_slots(collection);
     collection->font = font;
+    collection->font_revision = revision;
     options.wrap = 0;
     collection->typography = options;
 }

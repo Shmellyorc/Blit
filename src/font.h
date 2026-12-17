@@ -32,6 +32,8 @@ const char *font_texture(FontStore *store, const Image *sheet, Text characters,
                          TextureFontOptions options, Font **result);
 const char *font_clone(const Font *font, Font **result);
 const char *font_add_fallback(Font *font, const Font *fallback);
+// Layout caches distinguish font handles and changes to their fallback chains.
+uint64_t font_revision(const Font *font);
 const char *font_has_glyph(const Font *font, Text character, bool *result);
 const char *font_query_metrics(const Font *font, double size, FontMetrics *result);
 void font_destroy(Font *font);

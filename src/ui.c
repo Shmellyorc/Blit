@@ -1185,10 +1185,12 @@ void ui_picker_typography(UiNode *node, const Font *font, TextLayoutOptions opti
 {
     if (!node->node_overrides || !node->node_overrides->color_picker) return;
     UiColorPicker *picker = node->node_overrides->color_picker;
-    if (picker->font == font && picker->typography.size == options.size &&
+    uint64_t revision = font_revision(font);
+    if (picker->font_revision == revision && picker->typography.size == options.size &&
         picker->typography.spacing == options.spacing) return;
     for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) text_layout_destroy(&picker->labels[i]);
     picker->font = font;
+    picker->font_revision = revision;
     picker->typography = (TextLayoutOptions){.size = options.size, .spacing = options.spacing, .direction = TEXT_DIRECTION_LTR};
 }
 
@@ -1262,11 +1264,13 @@ void ui_set_choice_typography(UiNode *node, const Font *font, TextLayoutOptions 
 {
     UiNodeOverrides *overrides = node->node_overrides;
     TextLayoutOptions previous = overrides->choice_style;
-    if (overrides->choice_font == font && previous.size == options.size && previous.align == options.align &&
+    uint64_t revision = font_revision(font);
+    if (overrides->choice_font_revision == revision && previous.size == options.size && previous.align == options.align &&
         previous.spacing == options.spacing && previous.line_spacing == options.line_spacing &&
         previous.direction == options.direction) return;
     clear_choice_labels(node);
     overrides->choice_font = font;
+    overrides->choice_font_revision = revision;
     options.wrap = 0;
     overrides->choice_style = options;
 }

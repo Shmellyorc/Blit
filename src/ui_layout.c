@@ -144,7 +144,8 @@ static const char *measure_headers(UiNode *node, const Font *font, double size)
 {
     UiPageLayout *pages = ui_pages(node);
     TextAlign align = ui_text_alignment(node);
-    if (!pages->headers_dirty && pages->font == font && pages->font_size == size && pages->align == align) return NULL;
+    uint64_t revision = font_revision(font);
+    if (!pages->headers_dirty && pages->font_revision == revision && pages->font_size == size && pages->align == align) return NULL;
     bool fold = node->kind == UI_FOLDPANEL;
     size_t capacity = fold ? 1 : node->child_count;
     UiHeader *headers = capacity ? calloc(capacity, sizeof *headers) : NULL;
@@ -176,7 +177,7 @@ static const char *measure_headers(UiNode *node, const Font *font, double size)
     pages->count = count;
     pages->width = width;
     pages->height = height;
-    pages->font = font;
+    pages->font_revision = revision;
     pages->font_size = size;
     pages->align = align;
     pages->headers_dirty = false;
@@ -185,7 +186,8 @@ static const char *measure_headers(UiNode *node, const Font *font, double size)
     return NULL;
 }
 
-static const char *measure_uncached(UiNode *node, const Font *font, const Font *local_font, double size, Vec2 offered);
+static const char *measure_uncached(UiNode *node, const Font *font, uint64_t revision, bool has_local_font,
+                                    double size, Vec2 offered);
 static size_t split_slots(const UiNode *node, Rect area, UiNode *panes[2], Rect slots[2], bool horizontal);
 
 static Vec2 measure_child_space(const UiNode *parent, const UiNode *child, Vec2 limits, bool horizontal, bool vertical)
@@ -242,23 +244,25 @@ static const char *shape_composition(UiNode *node, const Font *font, const TextL
     return NULL;
 }
 
-static const char *measure(UiNode *node, const Font *font, double size, Vec2 offered)
+static const char *measure(UiNode *node, const Font *font, uint64_t revision, double size, Vec2 offered)
 {
     const Font *local_font = layout_font(node);
     if (local_font) {
         font = local_font;
+        revision = font_revision(font);
     }
     if (node->authored_style.font_size > 0) {
         size = node->authored_style.font_size;
     }
-    if (!node->measure_dirty && node->measured_font == font && node->measured_size == size &&
+    if (!node->measure_dirty && node->measured_font_revision == revision && node->measured_size == size &&
         (!node->responsive_layout || (node->measured_offer.x == offered.x && node->measured_offer.y == offered.y))) {
         return NULL;
     }
-    return measure_uncached(node, font, local_font, size, offered);
+    return measure_uncached(node, font, revision, local_font != NULL, size, offered);
 }
 
-static const char *measure_uncached(UiNode *node, const Font *font, const Font *local_font, double size, Vec2 offered)
+static const char *measure_uncached(UiNode *node, const Font *font, uint64_t revision, bool has_local_font,
+                                    double size, Vec2 offered)
 {
     Vec2 content = {0, 0};
     node->visible_children = 0;
@@ -269,7 +273,7 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
     Vec2 limits = {-1, -1};
     UiPageLayout *pages = ui_has_header(node->kind) ? ui_pages(node) : NULL;
     if (pages) {
-        const Font *caption_font = !local_font && node->themed_font ? node->themed_font : font;
+        const Font *caption_font = !has_local_font && node->themed_font ? node->themed_font : font;
         double caption_size = node->style.font_size > 0 ? node->style.font_size : size;
         const char *failure = measure_headers(node, caption_font, caption_size);
         if (failure) return failure;
@@ -292,13 +296,15 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
             child_offer = (Vec2){space.x < 0 ? -1 : fmax(0, space.x - margin.left - margin.right),
                                  space.y < 0 ? -1 : fmax(0, space.y - margin.top - margin.bottom)};
         }
-        const char *failure = measure(child, font, size, child_offer);
+        const char *failure = measure(child, font, revision, size, child_offer);
         if (failure) {
             return failure;
         }
         Vec2 extent = outer_size(child);
-        content.x = horizontal ? content.x + extent.x : fmax(content.x, extent.x);
-        content.y = vertical ? content.y + extent.y : fmax(content.y, extent.y);
+        if (horizontal) content.x += extent.x;
+        else if (extent.x > content.x) content.x = extent.x;
+        if (vertical) content.y += extent.y;
+        else if (extent.y > content.y) content.y = extent.y;
         ++node->visible_children;
     }
     if (node->kind == UI_GRID) {
@@ -338,19 +344,19 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
         TextLayoutOptions options = ui_resolved_text_style(node);
         options.size = node->style.font_size > 0 ? node->style.font_size : size;
         options.align = ui_text_alignment(node);
-        ui_collection_typography(node, !local_font && node->themed_font ? node->themed_font : font, options);
+        ui_collection_typography(node, !has_local_font && node->themed_font ? node->themed_font : font, options);
         const UiCollection *collection = node->node_overrides->collection;
         content = collection->item_size;
     }
     if (ui_color_kind(node->kind)) {
         TextLayoutOptions options = ui_resolved_text_style(node);
         options.size = node->style.font_size > 0 ? node->style.font_size : size;
-        ui_picker_typography(node, !local_font && node->themed_font ? node->themed_font : font, options);
+        ui_picker_typography(node, !has_local_font && node->themed_font ? node->themed_font : font, options);
     }
     if (ui_is_text_control(node)) {
         TextLayout replacement;
         TextLayoutOptions options = ui_resolved_text_style(node);
-        const Font *text_font = !local_font && node->themed_font ? node->themed_font : font;
+        const Font *text_font = !has_local_font && node->themed_font ? node->themed_font : font;
         options.align = ui_text_alignment(node);
 #ifdef BLIT_ENABLE_LOCALE
         if (node->localization) {
@@ -410,7 +416,7 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
         node->measured.x = fmin(maximum(node, true), node->measured.x);
         node->measured.y = fmin(maximum(node, false), node->measured.y);
     }
-    node->measured_font = font;
+    node->measured_font_revision = revision;
     node->measured_size = size;
     if (node->responsive_layout) node->measured_offer = offered;
     node->measure_dirty = false;
@@ -420,8 +426,9 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
 
 static Rect inset_rect(Rect rect, UiInsets inset)
 {
-    return (Rect){rect.x + inset.left, rect.y + inset.top, fmax(0, rect.width - inset.left - inset.right),
-                  fmax(0, rect.height - inset.top - inset.bottom)};
+    double width = rect.width - inset.left - inset.right;
+    double height = rect.height - inset.top - inset.bottom;
+    return (Rect){rect.x + inset.left, rect.y + inset.top, width > 0 ? width : 0, height > 0 ? height : 0};
 }
 
 Rect ui_content_bounds(const UiNode *node)
@@ -677,7 +684,15 @@ static Vec2 overlay_anchor(const UiNode *parent, UiAlign horizontal, UiAlign ver
     return aligned_anchor(horizontal, vertical);
 }
 
-static void arrange(UiNode *node, Rect box);
+static void arrange_uncached(UiNode *node, Rect box);
+
+static inline void arrange(UiNode *node, Rect box)
+{
+    Rect last = node->bounds;
+    if (node->arrange_dirty || last.x != box.x || last.y != box.y || last.width != box.width || last.height != box.height) {
+        arrange_uncached(node, box);
+    }
+}
 
 static void place_limited(UiNode *child, Rect slot, UiAlign horizontal, UiAlign vertical, Vec2 anchor,
                           bool limit_width, bool limit_height)
@@ -708,7 +723,7 @@ static bool stretches(const UiNode *child, bool horizontal)
 
 static double stretch_weight(const UiNode *child, bool horizontal)
 {
-    if (!ui_in_flow(child) || !stretches(child, horizontal)) return 0;
+    if (!stretches(child, horizontal) || !ui_in_flow(child)) return 0;
     const UiLayoutOptions *layout = ui_layout_override(child);
     return layout ? axis_size(layout->weight, horizontal) : 1;
 }
@@ -929,12 +944,8 @@ static void arrange_overlay(UiNode *node, Rect area)
     }
 }
 
-static void arrange(UiNode *node, Rect box)
+static void arrange_uncached(UiNode *node, Rect box)
 {
-    Rect last = node->bounds;
-    if (!node->arrange_dirty && last.x == box.x && last.y == box.y && last.width == box.width && last.height == box.height) {
-        return;
-    }
     node->bounds = box;
     node->arrange_dirty = false;
     if (ui_has_items(node)) {
@@ -1065,7 +1076,8 @@ static const char *layout_overlay(UiNode *node, const Font *font, Rect viewport,
         if (!inherited_font) inherited_font = layout_font(parent);
         if (inherited_size == 0) inherited_size = parent->authored_style.font_size;
     }
-    const char *failure = measure(node, inherited_font ? inherited_font : font,
+    if (inherited_font) font = inherited_font;
+    const char *failure = measure(node, font, font_revision(font),
                                   inherited_size > 0 ? inherited_size : 16, (Vec2){viewport.width, viewport.height});
     if (failure) return failure;
     Vec2 size = {fmin(viewport.width, node->measured.x), fmin(viewport.height, node->measured.y)};
@@ -1172,7 +1184,8 @@ const char *ui_layout_item_rows(UiNode *view)
             }
         }
         Rect cell = ui_collection_item_area(view, i);
-        const char *failure = measure(row, collection->font, collection->typography.size, (Vec2){cell.width, cell.height});
+        const char *failure = measure(row, collection->font, collection->font_revision, collection->typography.size,
+                                      (Vec2){cell.width, cell.height});
         if (failure) return failure;
         arrange(row, cell);
     }
@@ -1188,7 +1201,7 @@ const char *ui_layout(UiNode *root, const Font *font, Vec2 position, Vec2 size)
     if (root->parent) {
         return "UI layout requires a root node";
     }
-    const char *failure = measure(root, font, 16, size);
+    const char *failure = measure(root, font, font_revision(font), 16, size);
     if (!failure) {
         double width = size.x >= 0 ? fmax(size.x, root->style.minimum.x) : root->measured.x;
         double height = size.y >= 0 ? fmax(size.y, root->style.minimum.y) : root->measured.y;
