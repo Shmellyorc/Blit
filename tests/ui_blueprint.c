@@ -306,6 +306,97 @@ static void test_prepared_collections(void)
     free(file.data);
 }
 
+static void test_theme_edit_layout(void)
+{
+    Text variation = text_from_cstr("emphasis");
+    UiBlueprintProperty properties[] = {
+        {.id = UI_PROP_VARIATION, .as.index = 0}, {.id = UI_PROP_VARIATION, .as.index = 0},
+    };
+    UiBlueprintNode nodes[] = {
+        {UI_VBOX, UI_BLUEPRINT_CHILD, UI_BLUEPRINT_NONE, 0, 0},
+        {UI_HBOX, UI_BLUEPRINT_CHILD, 0, 0, 0},
+        {UI_PANEL, UI_BLUEPRINT_CHILD, 1, 0, 1},
+        {UI_PANEL, UI_BLUEPRINT_CHILD, 1, 1, 0},
+        {UI_HBOX, UI_BLUEPRINT_CHILD, 0, 1, 0},
+        {UI_PANEL, UI_BLUEPRINT_CHILD, 4, 1, 0},
+        {UI_TOOLTIP, UI_BLUEPRINT_TOOLTIP, 4, 1, 0},
+        {UI_PANEL, UI_BLUEPRINT_CHILD, 6, 1, 1},
+    };
+    UiBlueprint blueprint = {
+        .strings = &variation, .string_count = 1, .nodes = nodes, .node_count = 8,
+        .properties = properties, .property_count = 2,
+    };
+    FileBytes file;
+    Vfs vfs = {0};
+    UiPreparedBlueprint *prepared;
+    char detail[UI_BLUEPRINT_ERROR_BYTES];
+    CHECK(!ui_blueprint_encode(&blueprint, &file));
+    CHECK(!ui_blueprint_prepare_bytes((UiAssets){.vfs = &vfs}, &file, &prepared, detail));
+    free(file.data);
+    Heap heap = {0};
+    Value value;
+    UiBlueprintInstanceContext context = {.heap = &heap, .frame = 1};
+    CHECK(!ui_blueprint_instantiate(prepared, context, &value, detail));
+    ui_blueprint_release(prepared);
+
+    UiNode *root = heap_ui_node(&heap, value.as.object.handle);
+    UiNode *branch = ui_child(root, 0), *quiet = ui_child(root, 1);
+    UiNode *selected = ui_child(branch, 0), *next = ui_child(branch, 1);
+    UiNode *tip = ui_tooltip(quiet), *tip_content = ui_child(tip, 0);
+    UiThemeResource *theme = ui_theme_create();
+    CHECK(theme);
+    UiThemeStyle style = {.style = ui_default_style(UI_PANEL), .fields = UI_STYLE_SIZE};
+    style.style.size = (Vec2){12, 8};
+    CHECK(!ui_theme_set_style(theme, UI_PANEL, (Text){0}, &style));
+    ui_set_theme_resource(root, theme);
+    ui_set_theme_resource(branch, theme);
+    Rect area = {0, 0, 120, 100};
+    CHECK(!ui_layout(root, NULL, (Vec2){0}, (Vec2){area.width, area.height}));
+    CHECK(!ui_layout_tooltip(tip, NULL, area, (Vec2){20, 20}));
+    double next_x = ui_bounds(next).x;
+    CHECK(ui_bounds(selected).width == 12 && ui_bounds(tip_content).width == 12);
+
+    style.style.size.x = 18;
+    CHECK(!ui_theme_set_style(theme, UI_PANEL, variation, &style));
+    CHECK(root->measure_dirty && branch->measure_dirty && selected->measure_dirty);
+    CHECK(!quiet->measure_dirty && !quiet->arrange_dirty && !next->measure_dirty && !next->arrange_dirty);
+    CHECK(!ui_child(quiet, 0)->measure_dirty && tip->measure_dirty && tip_content->measure_dirty);
+    CHECK(!ui_layout(root, NULL, (Vec2){0}, (Vec2){area.width, area.height}));
+    CHECK(!ui_layout_tooltip(tip, NULL, area, (Vec2){20, 20}));
+    CHECK(ui_bounds(selected).width == 18 && ui_bounds(next).x == next_x + 6);
+    CHECK(ui_bounds(next).width == 12 && ui_bounds(tip_content).width == 18);
+
+    UiTheme colors = {.defined = 1u << UI_BACKGROUND_COLOR, .colors = {[UI_BACKGROUND_COLOR] = 0x345678ff}};
+    CHECK(!ui_theme_set_colors(theme, UI_PANEL, variation, &colors));
+    CHECK(!root->measure_dirty && !selected->measure_dirty && !tip_content->measure_dirty);
+    CHECK(selected->themed_colors.colors[UI_BACKGROUND_COLOR] == colors.colors[UI_BACKGROUND_COLOR]);
+    CHECK(tip_content->themed_colors.defined == colors.defined && next->themed_colors.defined == 0);
+    UiPartPaint paint = {.color = 0xa85933ff};
+    CHECK(!ui_theme_set_part(theme, UI_PANEL, UI_PART_BACKGROUND, UI_PART_NORMAL, variation, &paint));
+    const UiPartRule *rule = ui_part_rule(selected, UI_PART_BACKGROUND, UI_PART_NORMAL, UI_PART_NORMAL);
+    CHECK(rule && rule->color == paint.color);
+    CHECK(!ui_part_rule(next, UI_PART_BACKGROUND, UI_PART_NORMAL, UI_PART_NORMAL));
+    CHECK(!ui_theme_set_part(theme, UI_PANEL, UI_PART_BACKGROUND, UI_PART_NORMAL, variation, NULL));
+    CHECK(!selected->has_themed_parts && !tip_content->has_themed_parts && !root->measure_dirty);
+
+    UiStyle authored = next->authored_style;
+    authored.size = (Vec2){12, 8};
+    CHECK(!ui_set_style(next, authored, UI_STYLE_SIZE));
+    CHECK(!ui_set_variation(next, variation));
+    CHECK(!ui_layout(root, NULL, (Vec2){0}, (Vec2){area.width, area.height}));
+    style.style.size.x = 24;
+    CHECK(!ui_theme_set_style(theme, UI_PANEL, variation, &style));
+    CHECK(selected->measure_dirty && !next->measure_dirty && !next->arrange_dirty);
+    CHECK(!ui_layout(root, NULL, (Vec2){0}, (Vec2){area.width, area.height}));
+    CHECK(ui_bounds(selected).width == 24 && ui_bounds(next).width == 12);
+    CHECK(!ui_theme_set_style(theme, UI_PANEL, variation, &(UiThemeStyle){.style = ui_default_style(UI_PANEL)}));
+    CHECK(!root->measure_dirty && !selected->measure_dirty && !next->measure_dirty);
+
+    CHECK(heap_free(&heap, value) == HEAP_OK);
+    ui_theme_release(theme);
+    heap_destroy(&heap);
+}
+
 static void test_large_collection_ids(void)
 {
     enum { COUNT = 4096 };
@@ -487,6 +578,7 @@ int main(int argc, char **argv)
     test_legacy_scope();
     test_round_trip();
     test_prepared_collections();
+    test_theme_edit_layout();
     test_large_collection_ids();
     test_text_runs();
     return 0;

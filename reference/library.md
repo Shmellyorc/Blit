@@ -2003,6 +2003,10 @@ instantiation. Free a theme handle after attaching it to a node. Free the
 editable document returned by `ui.read_theme` when finished. The SDK's theme
 format reference describes the rule records and binary layout.
 
+Editing an attached theme updates matching controls in every tree that uses
+it. Layout changes remeasure the matching controls and the containers that
+lay them out. Palette and component paint changes keep cached layout.
+
 Select `ui.control.ALL` for common defaults or one of `PANEL`, `STACK`,
 `HBOX`, `VBOX`, `GRID`, `ANCHOR`, `CENTER`, `PADDING`, `SCROLL`,
 `LISTVIEW`, `LABEL`, `IMAGE`, `BUTTON`, `TEXTUREBUTTON`, `CHECKBOX`,
