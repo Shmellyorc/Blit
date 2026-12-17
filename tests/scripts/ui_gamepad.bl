@@ -9,11 +9,12 @@ free(pads)
 folders := ui.filedialog(directories = true)
 assets := ui.listview(size = vec2(140, 50))
 destination := ui.listview(size = vec2(140, 62))
+editor := ui.textbox("Drop here")
 root := ui.vbox([
     ui.button("Begin", name = "begin"),
     ui.checkbox("Automatic", name = "automatic"),
     ui.slider(0, 8, value = 2, increment = 1, name = "level"),
-    folders, assets, destination
+    folders, assets, destination, editor
 ])
 first := ui.find(root, "begin")
 check := ui.find(root, "automatic")
@@ -35,17 +36,28 @@ fn accept_drag(view : ui_node, payload : int, point : vec2, item : any, placemen
     ui.move_item(assets, payload, view, item, placement)
     landed = item
 end
-fn start_collection_drag()
-    assert(ui.start_drag(assets, item = 21))
-    ui.focus(destination)
+fn start_drag()
+    if landed == nil then
+        assert(ui.start_drag(assets, item = 21))
+        ui.focus(destination)
+    else
+        assert(ui.start_drag(first))
+        ui.focus(editor)
+    end
 end
 ui.drag_source(assets, make_drag, show_preview = false)
 ui.drop_target(destination, on_drop = accept_drag)
-first.pressed.connect(start_collection_drag)
+ui.drag_source(first, fn(node : ui_node, item : any) -> string
+    return "From gamepad"
+end, show_preview = false)
+ui.drop_target(editor, on_drop = fn(node : ui_node, value : string, position : vec2)
+    ui.set_text(node, value)
+end)
+first.pressed.connect(start_drag)
 ui.focus(first)
 fn verify_gamepad()
     phase := 0
-    for phase < 8 then
+    for phase < 10 then
         assert(time.unscaled_elapsed() < 4, "gamepad UI stopped at phase {phase}")
         input.poll()
         ui.update(root, size = vec2(660, 460))
@@ -71,7 +83,14 @@ fn verify_gamepad()
             phase = 7
         else if phase == 7 and landed != nil then
             assert(landed == 32 and not ui.dragging())
+            ui.focus(first)
             phase = 8
+        else if phase == 8 and ui.dragging() then
+            assert(ui.focused() == editor and ui.text(editor) == "Drop here")
+            phase = 9
+        else if phase == 9 and ui.text(editor) == "From gamepad" then
+            assert(not ui.dragging() and ui.focused() == editor)
+            phase = 10
         end
         await time.wait(0.01, unscaled = true)
     end

@@ -19,6 +19,7 @@ enum {
 typedef struct {
     Vec2 movement;
     Vec2 wheel;
+    bool canceled;
 } PointerChanges;
 
 typedef struct {
@@ -675,6 +676,7 @@ const char *input_handle_event(Input *input, SDL_WindowID window, const SDL_Even
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         if (event->window.windowID == window) {
             release_buttons(input);
+            input->frame.canceled = input->pending.canceled = true;
             input_clear_editing(input);
             return cancel_touches(input);
         }
@@ -752,13 +754,16 @@ const char *input_window_closed(Input *input)
 {
     if (input) {
         release_buttons(input);
-        input->frame = (PointerChanges){0};
-        input->pending = (PointerChanges){0};
-        input->fixed = (PointerChanges){0};
+        input->frame = input->pending = input->fixed = (PointerChanges){.canceled = true};
         input_clear_editing(input);
         return cancel_touches(input);
     }
     return NULL;
+}
+
+bool input_pointer_canceled(const Input *input)
+{
+    return input->in_fixed ? input->fixed.canceled : input->frame.canceled;
 }
 
 static Text input_text_view(const TextBuffer *buffer)

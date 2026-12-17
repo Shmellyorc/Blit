@@ -351,6 +351,9 @@ free(scan)
 A source supplies data and a destination decides what to do with it. This
 example calls the same callbacks as pointer drag and drop. In a window, call
 `ui.update` and `ui.draw` each frame to let the user drag the Asset button.
+For a programmatic drag, move focus to a destination and press Enter or the
+gamepad south button. Editable destinations can receive a drop while normal
+text editing is paused.
 
 ```blit
 import ui

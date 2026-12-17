@@ -10218,7 +10218,7 @@ static const char *stop_ui_ime(Vm *vm)
 static const char *update_ui_ime(Vm *vm)
 {
     UiNode *focused = heap_ui_node(&vm->heap, vm->ui.focused);
-    bool editable = ui_editable(focused) && ui_focusable(focused) && ui_scene_accepts_input(vm);
+    bool editable = !vm->ui.drag.active && ui_editable(focused) && ui_focusable(focused) && ui_scene_accepts_input(vm);
     bool window = graphics_is_open(vm->graphics);
     if (!editable || (!window && vm->input_trace.mode != INPUT_TRACE_REPLAY)) return stop_ui_ime(vm);
     if (!object_handle_equal(vm->ui.editor, vm->ui.focused)) {
@@ -10306,6 +10306,11 @@ static void ui_pointer(Vm *vm, UiInputFrame *frame)
         frame->pointer_down = touch != 0;
         frame->pointer_outside = false;
     }
+    frame->pointer_canceled |= input_pointer_canceled(vm->input);
+    if (frame->pointer_canceled) {
+        frame->pointer_pressed = false;
+        frame->pointer_down = false;
+    }
     frame->pointer_touch = touch_active;
     vm->ui.touch = touch;
 }
@@ -10315,7 +10320,7 @@ static void read_ui_input(Vm *vm, UiInputFrame *frame)
     const Input *input = vm->input;
     ui_pointer(vm, frame);
     UiNode *focused = heap_ui_node(&vm->heap, vm->ui.focused);
-    bool editing = ui_editable(focused);
+    bool editing = !vm->ui.drag.active && ui_editable(focused);
     bool collection = ui_has_items(focused);
     if (!editing || !input_composing(input)) {
         bool tab = ui_key(input, "Tab", INPUT_PRESSED);
@@ -10466,7 +10471,8 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
         vm->ui.drag.scrolled = false;
         failure = layout_ui(vm, node, args, true, &vm->ui);
     }
-    if (!failure && (vm->ui.drag.active || vm->ui.drag.begin)) {
+    bool drag_input = vm->ui.drag.active || vm->ui.drag.begin;
+    if (!failure && drag_input) {
         bool dropped;
         if (!update_ui_drag(vm, frame, NATIVE_UI_UPDATE, &notices, &dropped)) {
             ui_discard_notices(&notices);
@@ -10474,7 +10480,7 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
         }
         node = heap_ui_node(&vm->heap, root);
     }
-    if (!failure && node && object_handle_equal(focused, vm->ui.focused)) {
+    if (!failure && !drag_input && node && object_handle_equal(focused, vm->ui.focused)) {
         UiNode *editor = heap_ui_node(&vm->heap, focused);
         if (ui_editable(editor)) {
             failure = composing && !ui_composing(editor) ? stop_ui_ime(vm) :
@@ -10489,6 +10495,7 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
         return false;
     }
     if (!failure) {
+        if (drag_input) input_clear_editing(vm->input);
         failure = update_ui_ime(vm);
     }
     if (failure) {
@@ -10586,7 +10593,12 @@ static bool native_ui_drag(Vm *vm, const Frame *frame, NativeId operation, const
         if (drag->armed) vm->ui.pressed = (ObjectHandle){0};
         ok = finish_ui_drag(vm, frame, operation, false, &notices);
     }
-    if (ok) return dispatch_ui_notices(vm, frame, &notices);
+    if (ok) {
+        const char *failure = update_ui_ime(vm);
+        if (!failure) return dispatch_ui_notices(vm, frame, &notices);
+        release_ui_drag(vm);
+        ui_failure(vm, frame, operation, failure);
+    }
     ui_discard_notices(&notices);
     return false;
 }

@@ -912,7 +912,7 @@ static int trace_roundtrip(void)
     trace.offset = 12;
     CHECK(!input_trace_replay(&trace, input) && trace.duration == 4000000);
     CHECK(trace.has_position && trace.position.x == 71.5 && trace.position.y == 24);
-    CHECK(read_key(input, INPUT_PRESSED, true) && read_mouse(input, INPUT_PRESSED, true));
+    CHECK(read_key(input, INPUT_PRESSED, true) && read_mouse(input, INPUT_PRESSED, true) && !input_pointer_canceled(input));
     CHECK(input_mouse_delta(input).x == 2 && input_mouse_delta(input).y == -5);
     CHECK(input_mouse_wheel(input).x == 0.25 && text_equal(input_text(input), text_from_cstr("caf\xc3\xa9")));
     int64_t start, length;
@@ -925,10 +925,14 @@ static int trace_roundtrip(void)
     input_begin_frame(input);
     CHECK(!input_trace_replay(&trace, input) && trace.duration == 20000000);
     CHECK(read_key(input, INPUT_RELEASED, true) && read_mouse(input, INPUT_RELEASED, true));
+    CHECK(input_pointer_canceled(input));
     CHECK(!input_text_editing(input, &start, &length).length && start == -1 && length == -1);
     input_begin_fixed(input);
     CHECK(read_key(input, INPUT_PRESSED, true) && read_key(input, INPUT_RELEASED, true));
-    CHECK(input_mouse_delta(input).y == -5);
+    CHECK(input_mouse_delta(input).y == -5 && input_pointer_canceled(input));
+    input_end_fixed(input);
+    input_begin_fixed(input);
+    CHECK(!input_pointer_canceled(input));
     input_end_fixed(input);
     CHECK(!input_trace_replay(&trace, input) && trace.finished);
     input_destroy(input);
@@ -990,6 +994,7 @@ int main(void)
     poll_input(input);
     CHECK(read_key(input, INPUT_DOWN, false) && read_key(input, INPUT_RELEASED, true));
     CHECK(read_mouse(input, INPUT_DOWN, false) && read_mouse(input, INPUT_RELEASED, true));
+    CHECK(input_pointer_canceled(input));
     CHECK(read_action(input, jump, INPUT_DOWN, 0) && read_action(input, jump, INPUT_RELEASED, 1));
     key.key.repeat = false;
     CHECK(SDL_PushEvent(&key));
@@ -997,6 +1002,7 @@ int main(void)
     CHECK(SDL_PushEvent(&key));
     poll_input(input);
     CHECK(read_key(input, INPUT_PRESSED, true) && read_key(input, INPUT_RELEASED, true) && read_key(input, INPUT_DOWN, false));
+    CHECK(!input_pointer_canceled(input));
     input_begin_fixed(input);
     CHECK(read_key(input, INPUT_PRESSED, true) && read_key(input, INPUT_RELEASED, true));
     input_end_fixed(input);

@@ -2009,8 +2009,9 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
         *consumed = true;
         return ui_trigger(interaction, focused, resolve, context, notices);
     }
-    bool multiline = focused && focused->kind == UI_TEXTAREA;
-    if (focused && focused->kind == UI_SPINBOX && vertical && !input.next && !input.previous) {
+    bool editing = !drag->active && ui_editable(focused);
+    bool multiline = editing && focused->kind == UI_TEXTAREA;
+    if (editing && focused->kind == UI_SPINBOX && vertical && !input.next && !input.previous) {
         *consumed = true;
         return spin_step(focused, input.up ? 1 : -1, notices);
     }
@@ -2035,7 +2036,7 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
         }
     }
     if (input.next || input.previous || (vertical && !multiline) ||
-        (horizontal && !options && !ui_editable(focused))) {
+        (horizontal && !options && !editing)) {
         size_t index = focus_layer(interaction, focused, resolve, context);
         UiNode *scope = index != SIZE_MAX ? resolve(context, interaction->overlays[index].node) : modal ? modal : root;
         UiNode *next = next_focus(scope, focused, input.previous || input.up || input.left);

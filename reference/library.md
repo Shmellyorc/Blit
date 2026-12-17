@@ -2172,10 +2172,14 @@ to hide the preview. The drag owns and frees a custom preview. Set
 `show_preview = false` to skip preview construction and drawing. A preview
 draws above the UI and leaves hit testing with the underlying tree.
 
-A pointer drag starts after six logical pixels of movement. Release to drop,
-or press Escape or the gamepad east button to cancel. During a programmatic
-drag, activate the focused target to drop. Active modals and clipping limit
-eligible destinations. `position` is in the same logical coordinate space as
+A pointer drag starts after six logical pixels of movement. Release to drop.
+Escape, the gamepad east button, or loss of window focus cancels a drag.
+During a programmatic drag, press Enter or the gamepad south button to drop
+on the focused target.
+Starting a drag dismisses any active IME composition. Text editing resumes
+when the drag ends.
+Active modals and clipping limit eligible destinations.
+`position` is in the same logical coordinate space as
 `ui.bounds`. Use `ui.part.DROP_INDICATOR` with `ui.state.DRAG_ACCEPTED` and
 `ui.state.DRAG_REJECTED` to skin the destination feedback.
 

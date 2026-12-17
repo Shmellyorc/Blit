@@ -470,6 +470,110 @@ free(table)
 print("Drag replay verified")
 """
 
+focus_loss_drag_checks = """
+import input
+import ui
+
+source := ui.button("Asset")
+target := ui.button("Drop zone")
+ui.style(source, size = vec2(90, 40))
+ui.style(target, size = vec2(100, 40), offset = vec2(110, 0))
+root := ui.panel([source, target])
+clicks := 0
+drops := 0
+ended := 0
+successful := 0
+
+ui.drag_source(source, fn(node : ui_node, item : any) -> int return 12 end, show_preview = false)
+ui.drop_target(target, on_drop = fn(node : ui_node, data : int, point : vec2) drops += 1 end)
+source.pressed.connect(fn() clicks += 1 end)
+source.drag_ended.connect(fn(success : bool)
+    ended += 1
+    if success then successful += 1 end
+end)
+
+fn frame()
+    input.poll()
+    ui.update(root, size = vec2(220, 44))
+end
+
+frame()
+frame()
+assert(ui.dragging())
+frame() // The public input state still reports the release used to clear a held button.
+assert(input.mouse_released("left") and not input.mouse_down("left"))
+assert(not ui.dragging() and ended == 1 and successful == 0 and drops == 0, "Focus loss must cancel the drag")
+frame()
+frame()
+assert(not ui.dragging() and clicks == 0 and ended == 1, "Focus loss must cancel the armed press")
+frame()
+assert(clicks == 1)
+frame()
+frame()
+frame()
+assert(not ui.dragging() and ended == 2 and successful == 1 and drops == 1 and clicks == 1)
+free(root)
+print("Drag focus loss replay verified")
+"""
+
+editable_drag_checks = """
+import input
+import ui
+
+source := ui.button("Asset")
+editor := ui.textarea("Keep")
+root := ui.hbox([source, editor], spacing = 8)
+ui.layout(root, size = vec2(210, 64))
+ui.focus(editor)
+drops := 0
+submits := 0
+ends := ""
+
+fn payload(node : ui_node, item : any) -> int
+    return 41
+end
+
+fn drop(node : ui_node, value : int, position : vec2)
+    assert(node == editor and value == 41 and ui.text(node) == "Keep")
+    drops += 1
+end
+
+editor.submitted.connect(fn(value : string) submits += 1 end)
+source.drag_ended.connect(fn(success : bool)
+    if success then ends = "{ends}Y" else ends = "{ends}N" end
+end)
+ui.drag_source(source, payload, show_preview = false)
+ui.drop_target(editor, on_drop = drop)
+
+fn frame() -> bool
+    input.poll()
+    return ui.update(root, size = vec2(210, 64))
+end
+
+assert(frame()) // Start composition in the editor before picking up the payload.
+assert(ui.text(editor) == "Keep")
+assert(ui.start_drag(source))
+assert(frame() and not ui.dragging() and drops == 1, "Return must drop into the focused TextArea")
+assert(ui.text(editor) == "Keep" and submits == 0 and ends == "Y")
+
+assert(ui.start_drag(source))
+frame() // A text commit and preedit during the drag leave the editor alone.
+preedit := input.text_editing()
+assert(preedit.text == "")
+free(preedit)
+assert(ui.text(editor) == "Keep" and ui.dragging())
+assert(frame() and not ui.dragging(), "Escape must cancel the drag without editing")
+assert(ui.text(editor) == "Keep" and drops == 1 and submits == 0 and ends == "YN")
+
+assert(ui.start_drag(source))
+assert(frame() and ui.focused() == source and ui.dragging())
+assert(frame() and ui.focused() == editor and ui.dragging())
+assert(frame() and not ui.dragging() and drops == 2 and ends == "YNY")
+assert(frame() and ui.text(editor) == "!Keep" and submits == 0)
+free(root)
+print("Editable keyboard drop replay verified")
+"""
+
 collection_drop_checks = """
 import input
 import time
@@ -811,6 +915,29 @@ print("Tooltip scene verified")
     entry.write_text(drag_checks, encoding="utf-8")
     result = run(blit, "--virtual-time", "--debug-memory", "--replay-input", drag_trace, entry)
     assert result.stdout == "Drag replay verified\n" and not result.stderr, result
+
+    focus_loss_trace = project / "drag-focus-loss.inp"
+    focus_loss_trace.write_bytes(magic + source_press + target_hover + events(b"\x06", position=(125, 12))
+                                 + source_press + events(b"\x06", position=(9, 10)) + source_click
+                                 + source_press + target_hover + target_release)
+    editable_drag_trace = project / "editable-drag.inp"
+    editable_drag_trace.write_bytes(b"BLITINPT\x02\0\0\0" + events(marked_event) + key_event(40, extra=commit_text("x"))
+                                    + events(commit_text("y"), marked_event) + key_event(41, extra=commit_text("z"))
+                                    + events(*left) + key_event(43) + key_event(88) + events(*home, commit_text("!")))
+    for trace, script, expected in (
+        (focus_loss_trace, focus_loss_drag_checks, "Drag focus loss replay verified\n"),
+        (editable_drag_trace, editable_drag_checks, "Editable keyboard drop replay verified\n"),
+    ):
+        entry.write_text(script, encoding="utf-8")
+        result = run(blit, "--virtual-time", "--debug-memory", "--replay-input", trace, entry)
+        assert result.stdout == expected and not result.stderr, result
+        if len(tools) >= 3:
+            image = trace.with_suffix(".blc")
+            emit, player = tools[1:3]
+            run(emit, entry, image)
+            entry.unlink()
+            result = run(player, "--virtual-time", "--debug-memory", "--replay-input", trace, "--bytecode", image)
+            assert result.stdout == expected and not result.stderr, result
 
     collection_drop_trace = project / "collection-drop.inp"
     start_item = events(b"\x03\x01", position=(10, 8))
