@@ -300,7 +300,9 @@ static const char *draw_swatch(const UiDraw *draw, const UiNode *node, Rect boun
             failure = fill(draw->graphics, cell, color_multiply(tint, 0xddddddff));
         }
     }
-    return failure ? failure : fill(draw->graphics, bounds, color_multiply(tint, color));
+    if (failure) return failure;
+    uint32_t sample = color_multiply(tint, color);
+    return part_box(draw, node, bounds, UI_PART_SWATCH_COLOR, state, sample, sample);
 }
 
 static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect bounds, const UiTheme *theme,

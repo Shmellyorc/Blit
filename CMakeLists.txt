@@ -771,7 +771,7 @@ if(BUILD_TESTING)
             set_tests_properties(ui.designer PROPERTIES TIMEOUT 90 LABELS gpu)
             add_test(NAME ui.theme_asset_draw COMMAND ${Python3_EXECUTABLE} -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_theme_asset.py" $<TARGET_FILE:blit>
-                $<TARGET_FILE:blit_ui_blueprint_tests> "${CMAKE_CURRENT_SOURCE_DIR}" --gpu)
+                $<TARGET_FILE:blit_ui_blueprint_tests> "${CMAKE_CURRENT_SOURCE_DIR}" --gpu ${blit_package_test_option})
             set_tests_properties(ui.theme_asset_draw PROPERTIES TIMEOUT 45 LABELS gpu)
             add_test(NAME ui.blueprint_author_draw COMMAND ${Python3_EXECUTABLE} -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_blueprint_author.py" $<TARGET_FILE:blit>

@@ -675,6 +675,24 @@ free(palette)
 The popup surface and its choice rows have separate paints. Use `ITEM` for
 an individual row's normal, focused, selected, hovered, or pressed paint.
 
+### Skin a color swatch
+
+Both color pickers and color picker buttons paint the swatch in two layers.
+`SWATCH` supplies its backing, and `SWATCH_COLOR` supplies the color sample.
+The sample paint is tinted by the control's current RGBA value. White areas
+show the current color and transparent areas reveal the backing. Use a white
+image or ninepatch with transparent cutouts to define the sample's shape.
+
+```blit
+import ui
+
+picker := ui.colorpickerbutton("Paint", value = #4779bb)
+ui.skin_part(picker, ui.part.SWATCH, #212936)
+ui.skin_part(picker, ui.part.SWATCH_COLOR, #ffffff)
+ui.skin_part(picker, ui.part.SWATCH_COLOR, #00000000, state = ui.state.DISABLED)
+free(picker)
+```
+
 ### Skin a split divider
 
 Use `DIVIDER` for the drag area and `HANDLE` for the centered grip. Give the
@@ -691,6 +709,8 @@ ui.skin_part(split, ui.part.HANDLE, #7fbcfa, state = ui.state.PRESSED)
 free(split)
 ```
 
+To replace a separator's centered stroke with a full-height paint, style its
+`BACKGROUND` and give `DIVIDER` a transparent color.
 
 ### Add step buttons to a scrollbar
 

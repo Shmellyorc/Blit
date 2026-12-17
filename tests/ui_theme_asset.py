@@ -82,6 +82,31 @@ def chrome_trace(project):
     assert command(BLIT, project, "--replay-input", trace, "chrome.bl") == "Retained tab and window chrome verified"
 
 
+def swatch_trace(project):
+    project = project / "swatch"
+    (project / "assets").mkdir(parents=True)
+    script = "main.bl"
+    shutil.copyfile(SOURCE / "tests/scripts/ui_swatch_draw.bl", project / script)
+    (project / "publish.json").write_text(json.dumps({
+        "name": "Swatch Fixture", "id": "org.blit.swatch-fixture", "version": "1.0.0",
+        "assets": {"include": ["assets/swatch.ui"]},
+    }), encoding="utf-8")
+    command(BLIT, project, script, "--", "author")
+    press, release = bytes((3, 1)), bytes((4, 1))
+    trace = project / "swatch.inp"
+    frames = [(199, 179, b""), (10, 10, b""), (10, 10, press), (199, 179, release)]
+    trace.write_bytes(b"BLITINPT\x01\0\0\0" + b"".join(
+        struct.pack("<QHBBdddddd", 16666667, len(event) // 2, 1, 0, x, y, 0, 0, 0, 0) + event
+        for x, y, event in frames
+    ))
+    expected = "Swatch foreground and separator skin verified"
+    assert command(BLIT, project, "--replay-input", trace, script) == expected
+    if PACKAGE:
+        packaged = Path(command(BLIT, project, "build", "--backend", "vm", script).splitlines()[-1])
+        assert not list(packaged.parent.rglob("*.bl"))
+        assert command(packaged, packaged.parent, "--blit-replay-input", trace) == expected
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="blit binary UI theme ") as temporary:
         project = Path(temporary)
@@ -108,6 +133,7 @@ def main():
             assert command(BLIT, project, "--replay-input", "spin.inp", "draw.bl") == "UI theme preview and runtime pixels matched"
             editing_trace(project)
             chrome_trace(project)
+            swatch_trace(project)
             return
 
         script = (SOURCE / "tests/scripts/ui_theme_asset_load.bl").read_text(encoding="utf-8")

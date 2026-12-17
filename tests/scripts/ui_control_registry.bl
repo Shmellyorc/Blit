@@ -109,7 +109,18 @@ for state in part(split, ui.part.HANDLE).states then assert(find(part(split, ui.
 free(split)
 progress := ui.control_info(ui.control.PROGRESSBAR)
 assert(count(part(progress, ui.part.TRACK).states) == 2 and part(progress, ui.part.TRACK).states[1] == ui.state.DISABLED)
+assert(part(progress, ui.part.SWATCH_COLOR) == nil)
 free(progress)
+pickers := [ui.control.COLORPICKER, ui.control.COLORPICKERBUTTON]
+for control in pickers then
+    picker := ui.control_info(control)
+    backing := part(picker, ui.part.SWATCH)
+    sample := part(picker, ui.part.SWATCH_COLOR)
+    assert(count(sample.states) == 5)
+    for state in sample.states then assert(find(backing.states, state) != nil) end
+    free(picker)
+end
+free(pickers)
 file := ui.control_info(ui.control.FILEDIALOG)
 assert(file.child_policy == "private" and file.child_limit == 0)
 assert(property(file, "size")["default"] == vec2(540, 380))

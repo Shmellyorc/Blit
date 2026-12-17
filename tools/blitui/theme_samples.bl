@@ -46,6 +46,7 @@ fn sample_properties(info : dict) -> dict
         else if field.name == "arrows" then properties.arrows = true
         else if field.name == "page_size" then properties.page_size = 20
         else if field.name == "resizable" then properties.resizable = true
+        else if field.name == "color" then properties.color = #69a6d8
         end
     end
     return properties

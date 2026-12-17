@@ -1200,6 +1200,7 @@ ui	part.SUBMENU	enum	25
 ui	part.DROP_INDICATOR	enum	26
 ui	part.CONNECTOR	enum	27
 ui	part.HANDLE	enum	28
+ui	part.SWATCH_COLOR	enum	29
 ui	state.NORMAL	enum	0
 ui	state.HOVERED	enum	1
 ui	state.PRESSED	enum	2

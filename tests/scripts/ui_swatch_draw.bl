@@ -1,0 +1,120 @@
+import canvas
+import draw
+import image
+import input
+import system
+import ui
+
+fn author()
+    mask := image.create(12, 8, #00000000)
+    for y in 2..6 then
+        for x in 4..8 then image.set_pixel(mask, x, y, #ffffff) end
+    end
+    image.save(mask, "assets/swatch.png")
+    free(mask)
+    theme := {rules := [
+        {control := ui.control.COLORPICKERBUTTON, parts := [
+            {part := ui.part.SWATCH, color := #213946},
+            {part := ui.part.SWATCH_COLOR, image := "assets/swatch.png", region := rect(2, 0, 8, 8),
+             patch := ninepatch(rect(0, 0, 8, 8), rect(1, 1, 1, 1))},
+            {part := ui.part.SWATCH_COLOR, state := ui.state.HOVERED, color := #80ffff},
+            {part := ui.part.SWATCH_COLOR, state := ui.state.PRESSED, color := #0000ff},
+            {part := ui.part.SWATCH_COLOR, state := ui.state.FOCUSED, color := #ff0000},
+            {part := ui.part.SWATCH_COLOR, state := ui.state.DISABLED, color := #00000000}
+        ]},
+        {control := ui.control.HSEPARATOR, parts := [
+            {part := ui.part.BACKGROUND, color := #a06833},
+            {part := ui.part.DIVIDER, color := #00000000}
+        ]}
+    ]}
+    ui.save_theme("assets/swatch.uitheme", theme)
+    free(theme)
+    picker := {control := ui.control.COLORPICKERBUTTON, properties := {
+        color := #ff00ff, size := vec2(96, 24), theme := "assets/swatch.uitheme"}}
+    ui.save_blueprint("assets/swatch.ui", picker)
+    free(picker)
+end
+
+fn pixels(picker : ui_node, target : canvas) -> image
+    draw.clear(#121c26)
+    ui.draw(picker)
+    return canvas.to_image(target)
+end
+
+fn frame(picker : ui_node, target : canvas, center : color)
+    input.poll()
+    ui.update(picker)
+    actual := pixels(picker, target)
+    defer free(actual)
+    assert(image.get_pixel(actual, 16, 12) == center)
+end
+
+fn qualify()
+    picker := ui.load("assets/swatch.ui")
+    target := canvas.create(200, 180)
+    draw.target(target)
+    ui.focus(nil)
+    frame(picker, target, #ff00ff)
+    actual := pixels(picker, target)
+    assert(image.get_pixel(actual, 6, 4) == #213946)
+    free(actual)
+    frame(picker, target, #8000ff)
+    frame(picker, target, #0000ff)
+    frame(picker, target, #ff0000)
+
+    ui.activate(picker)
+    actual = pixels(picker, target)
+    assert(image.get_pixel(actual, 16, 38) == #ff0000)
+    free(actual)
+    ui.style(picker, enabled = false)
+    actual = pixels(picker, target)
+    assert(image.get_pixel(actual, 16, 12) == #213946)
+    assert(image.get_pixel(actual, 16, 38) == #121c26)
+    free(actual)
+    ui.style(picker, enabled = true)
+    ui.focus(nil)
+    ui.set_value(picker, #0055ff)
+    actual = pixels(picker, target)
+    assert(image.get_pixel(actual, 16, 12) == #0055ff and image.get_pixel(actual, 6, 4) == #213946)
+    free(actual)
+    ui.set_value(picker, #0055ff00)
+    actual = pixels(picker, target)
+    assert(image.get_pixel(actual, 16, 12) == #213946)
+    free(actual)
+    free(picker)
+
+    standalone := ui.colorpicker(value = #6975b2)
+    ui.skin_part(standalone, ui.part.SWATCH, #2b4357)
+    ui.skin_part(standalone, ui.part.SWATCH_COLOR, #00000000)
+    actual = pixels(standalone, target)
+    assert(image.get_pixel(actual, 12, 12) == #2b4357)
+    free(actual)
+    ui.skin_part(standalone, ui.part.SWATCH_COLOR, nil)
+    actual = pixels(standalone, target)
+    assert(image.get_pixel(actual, 12, 12) == #6975b2)
+    free(actual)
+    free(standalone)
+
+    theme := ui.load_theme("assets/swatch.uitheme")
+    separator := ui.hseparator()
+    ui.style(separator, size = vec2(70, 10))
+    ui.set_theme(separator, theme)
+    free(theme)
+    actual = pixels(separator, target)
+    assert(image.get_pixel(actual, 4, 0) == #a06833)
+    assert(image.get_pixel(actual, 4, 4) == #a06833 and image.get_pixel(actual, 4, 9) == #a06833)
+    assert(image.get_pixel(actual, 4, 10) == #121c26)
+    free(actual)
+    free(separator)
+    draw.target(nil)
+    free(target)
+end
+
+args := system.arguments()
+if count(args) > 0 and args[0] == "author" then
+    author()
+else
+    qualify()
+    print("Swatch foreground and separator skin verified")
+end
+free(args)
