@@ -2,6 +2,7 @@
 #include "archive.h"
 #include "json.h"
 #include "paths.h"
+#include "ui_asset.h"
 #include "ui_blueprint_author.h"
 #include "ui_theme_asset.h"
 
@@ -9,7 +10,6 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
-#include <zlib.h>
 
 #define MANIFEST_LIMIT ((size_t)1024 * 1024)
 #define WORKSPACE_ENTRY_LIMIT ((size_t)100000)
@@ -644,8 +644,7 @@ const char *ui_workspace_assets(UiWorkspaceContext context, Value project, Value
 typedef struct {
     char *destination;
     StagedFile staged;
-    size_t original_size;
-    uLong original_crc;
+    char before[UI_ASSET_REVISION_SIZE], after[UI_ASSET_REVISION_SIZE];
 } RebuiltAsset;
 
 typedef struct {
@@ -653,6 +652,7 @@ typedef struct {
     Heap index;
     Value files;
     RebuiltAsset *assets;
+    bool revisions;
 } Rebuild;
 
 static const char *read_rebuilt(void *context, Text path, UiBlueprint *definition)
@@ -678,8 +678,8 @@ static const char *stage_rebuild(Rebuild *rebuild, Text path, size_t index, Stri
     const char *failure = ui_blueprint_read_file(asset->destination, &original);
     if (!failure) failure = ui_blueprint_recompile(rebuild->root, path, &original, read_rebuilt, rebuild, &compiled, detail);
     if (!failure && (original.count != compiled.count || memcmp(original.data, compiled.data, original.count) != 0)) {
-        asset->original_size = original.count;
-        asset->original_crc = crc32(0, original.data, (uInt)original.count);
+        ui_asset_revision_bytes(&original, asset->before);
+        if (rebuild->revisions) ui_asset_revision_bytes(&compiled, asset->after);
         int code = file_stage(asset->destination, &asset->staged);
         if (!code) {
             code = file_write(&asset->staged.file, compiled.data, compiled.count);
@@ -698,28 +698,27 @@ static const char *stage_rebuild(Rebuild *rebuild, Text path, size_t index, Stri
     return failure;
 }
 
-static const char *check_rebuild(const Rebuild *rebuild, Text path, const RebuiltAsset *asset)
+static HeapStatus add_rebuild_result(UiWorkspaceContext context, Value updated, Text path, const RebuiltAsset *asset)
 {
-    char *current = file_project_asset_path(rebuild->root, path);
-    if (!current) return "cannot resolve dependent blueprint before replacement";
-    FileBytes bytes = {0};
-    const char *failure = ui_blueprint_read_file(current, &bytes);
-    if (!failure && (bytes.count != asset->original_size ||
-        crc32(0, bytes.data, (uInt)bytes.count) != asset->original_crc))
-        failure = "dependent blueprint changed during rebuild";
-    free(bytes.data);
-    free(current);
-    return failure;
+    Heap *heap = context.heap;
+    Value record = {0};
+    HeapStatus status = make_dict(context, &record);
+    if (!status) status = put_text(heap, record, "path", path);
+    if (!status) status = put_text(heap, record, "before", text_from_cstr(asset->before));
+    if (!status) status = put_text(heap, record, "after", text_from_cstr(asset->after));
+    if (!status) status = put(heap, updated, NULL, record);
+    if (status && value_is_managed(record)) heap_free(heap, record);
+    return status;
 }
 
-const char *ui_workspace_rebuild(UiWorkspaceContext context, Value project, Text changed, Value *result)
+const char *ui_workspace_rebuild(UiWorkspaceContext context, Value project, Text changed, bool revisions, Value *result)
 {
     WorkspaceScan scan = {.context = context};
     char *root = NULL;
     FileNames ordered = {0};
     const char *failure = scan_project(&scan, project, &root);
     if (!failure) failure = ui_blueprint_dependents(root, &scan.files, changed, &ordered, context.detail);
-    Rebuild rebuild = {.root = root};
+    Rebuild rebuild = {.root = root, .revisions = revisions};
     if (!failure) {
         rebuild.assets = ordered.count ? calloc(ordered.count, sizeof *rebuild.assets) : NULL;
         if (ordered.count && !rebuild.assets) failure = "out of memory staging UI blueprint rebuild";
@@ -745,7 +744,8 @@ const char *ui_workspace_rebuild(UiWorkspaceContext context, Value project, Text
         }
         string_builder_destroy(&reason);
         if (!failure && rebuild.assets[i].staged.name) {
-            HeapStatus status = put_text(context.heap, updated, NULL, path);
+            HeapStatus status = revisions ? add_rebuild_result(context, updated, path, &rebuild.assets[i]) :
+                                            put_text(context.heap, updated, NULL, path);
             if (status) failure = heap_status_message(status);
         }
         if (failure) failed_path = path;
@@ -754,7 +754,9 @@ const char *ui_workspace_rebuild(UiWorkspaceContext context, Value project, Text
         RebuiltAsset *asset = &rebuild.assets[i];
         if (!asset->staged.name) continue;
         Text path = text_from_cstr(ordered.data[i]);
-        failure = check_rebuild(&rebuild, path, asset);
+        char observed[UI_ASSET_REVISION_SIZE];
+        failure = ui_asset_revision(root, path, observed);
+        if (!failure && strcmp(observed, asset->before) != 0) failure = "dependent blueprint changed during rebuild";
         if (failure) failed_path = path;
     }
     for (size_t i = 0; !failure && i < ordered.count; ++i) {

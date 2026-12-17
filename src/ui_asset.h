@@ -34,6 +34,9 @@ void ui_media_destroy(UiMediaCache *cache);
 const char *ui_asset_read_definition(const Vfs *vfs, const char *root, Text name, size_t limit,
                                      FileBytes *bytes, char **asset_root);
 int ui_asset_read_local(const char *file, size_t limit, FileBytes *bytes);
-const char *ui_asset_write_project(const char *root, Text path, const FileBytes *bytes);
+enum { UI_ASSET_REVISION_SIZE = 33 };
+const char *ui_asset_revision(const char *root, Text path, char revision[UI_ASSET_REVISION_SIZE]);
+void ui_asset_revision_bytes(const FileBytes *bytes, char revision[UI_ASSET_REVISION_SIZE]);
+const char *ui_asset_write_project(const char *root, Text path, const FileBytes *bytes, const Text *expected);
 
 #endif

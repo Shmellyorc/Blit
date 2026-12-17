@@ -699,12 +699,6 @@ const char *ui_blueprint_compile_tree(Heap *heap, Value tree, const char *root, 
     return compile_tree(heap, tree, root, path, NULL, NULL, compiled, detail);
 }
 
-const char *ui_blueprint_write_project(const char *root, Text path, const FileBytes *compiled)
-{
-    if (!ui_blueprint_path(path)) return "expected a project-relative .ui asset path";
-    return ui_asset_write_project(root, path, compiled);
-}
-
 typedef struct {
     Heap *heap;
     uint64_t frame;

@@ -1,0 +1,105 @@
+import binary
+import fs
+import path
+import random
+import text
+import ui
+
+fn directory(project : dict) -> string
+    return path.join(project.root, ".blitui/recovery")
+end
+
+export fn clear_record(document : dict)
+    if document.recovery_file != "" then
+        if fs.exists(document.recovery_file) then fs.remove(document.recovery_file) end
+        document.recovery_file = ""
+    end
+    document.recovery_revision = document.saved
+end
+
+fn record_path(project : dict) -> string
+    folder := directory(project)
+    fs.mkdir(folder, parents = true)
+    for true then
+        id := random.int(0, 9223372036854775807)
+        file := path.join(folder, "{id}.blrecover")
+        if not fs.exists(file) then return file end
+    end
+end
+
+export fn store(project : dict, document : dict, kind : string, file : string)
+    if document.revision == document.saved then
+        clear_record(document)
+        return
+    end
+    if document.revision == document.recovery_revision and document.recovery_name == file and
+    document.recovery_base == document.base then return end
+    if document.recovery_file == "" then document.recovery_file = record_path(project) end
+    entry := { version := 1, manifest := path.basename(project.manifest), kind := kind, file := file,
+        base := document.base, tree := copy(document.tree, deep = true) }
+    defer free(entry)
+    binary.save(document.recovery_file, entry, compress = true)
+    document.recovery_revision = document.revision
+    document.recovery_name = file
+    document.recovery_base = document.base
+end
+
+export fn load(file : string) -> dict
+    entry := binary.load(file)
+    if not text.starts_with(type(entry), "dict") then
+        if text.starts_with(type(entry), "array") then free(entry) end
+        throw "Invalid recovery draft"
+    end
+    if entry.version != 1 or (entry.kind != "blueprint" and entry.kind != "theme") or
+    type(entry.file) != "string" or type(entry.base) != "string" or type(entry.manifest) != "string" or
+    not text.starts_with(type(entry.tree), "dict") then
+        free(entry)
+        throw "Invalid recovery draft metadata"
+    end
+    return entry
+end
+
+export fn list(project : dict) -> array
+    files := []
+    folder := directory(project)
+    if not fs.exists(folder) then return files end
+    names := fs.list(folder)
+    defer free(names)
+    for name in names then
+        if path.extension(name) == "blrecover" then
+            file := path.join(folder, name)
+            try
+                entry := load(file)
+                defer free(entry)
+                if entry.manifest == path.basename(project.manifest) then
+                    add(files, { record := file, file := entry.file, kind := entry.kind, base := entry.base })
+                end
+            catch problem
+                add(files, { record := file, file := name, problem := problem })
+            end
+        end
+    end
+    return files
+end
+
+export fn changed(project : dict, entry : dict) -> bool
+    try
+        return ui.asset_revision(entry.file, root = project.root) != entry.base
+    catch problem
+        return true
+    end
+end
+
+export fn recover_copy(project : dict, file : string, kind : string) -> string
+    suffix := ".ui"
+    if kind == "theme" then suffix = ".uitheme" end
+    name := path.basename(file)
+    if text.ends_with(name, suffix) then name = text.substring(name, 0, count(name) - count(suffix)) end
+    candidate := "{name}-recovered{suffix}"
+    next := 2
+    for fs.exists(path.join(project.root, candidate)) then
+        candidate = "{name}-recovered-{next}{suffix}"
+        next += 1
+    end
+    return candidate
+end

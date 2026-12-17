@@ -2,6 +2,7 @@
 #include "paths.h"
 
 #include <errno.h>
+#include <monocypher.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -119,7 +120,7 @@ int ui_asset_read_local(const char *file, size_t limit, FileBytes *bytes)
     return status;
 }
 
-const char *ui_asset_write_project(const char *root, Text path, const FileBytes *bytes)
+static const char *asset_file(const char *root, Text path, char **result)
 {
     if (!archive_path_valid(path)) return "expected a project-relative UI asset path";
     char *destination = path_combine(root, path);
@@ -134,12 +135,92 @@ const char *ui_asset_write_project(const char *root, Text path, const FileBytes 
         if (status != ENOENT && (status || info.kind != FILE_REGULAR))
             failure = "UI asset destination must be a regular file";
     }
-    if (!failure) {
-        int status = file_replace_bytes(destination, bytes->data, bytes->count);
-        if (status) failure = strerror(status);
-    }
     free(actual);
     free(directory);
+    if (!failure) {
+        *result = destination;
+        return NULL;
+    }
     free(destination);
     return failure;
+}
+
+enum { UI_ASSET_DIGEST_SIZE = (UI_ASSET_REVISION_SIZE - 1) / 2 };
+
+static void format_revision(const uint8_t digest[UI_ASSET_DIGEST_SIZE], char revision[UI_ASSET_REVISION_SIZE])
+{
+    static const char hex[] = "0123456789abcdef";
+    for (size_t i = 0; i < UI_ASSET_DIGEST_SIZE; ++i) {
+        revision[i * 2] = hex[digest[i] >> 4];
+        revision[i * 2 + 1] = hex[digest[i] & 15];
+    }
+    revision[UI_ASSET_REVISION_SIZE - 1] = '\0';
+}
+
+void ui_asset_revision_bytes(const FileBytes *bytes, char revision[UI_ASSET_REVISION_SIZE])
+{
+    uint8_t digest[UI_ASSET_DIGEST_SIZE];
+    crypto_blake2b(digest, sizeof digest, bytes->data, bytes->count);
+    format_revision(digest, revision);
+}
+
+static const char *asset_revision_file(const char *destination, char revision[UI_ASSET_REVISION_SIZE])
+{
+    revision[0] = '\0';
+    FileStream stream;
+    int status = file_open(destination, FILE_MODE_READ, &stream);
+    if (status) return status == ENOENT ? NULL : strerror(status);
+    uint8_t block[8192], digest[UI_ASSET_DIGEST_SIZE];
+    crypto_blake2b_ctx hash;
+    crypto_blake2b_init(&hash, sizeof digest);
+    size_t total = 0, count = 0;
+    do {
+        status = file_read_into(&stream, block, sizeof block, &count);
+        if (count > FILE_READ_LIMIT - total) status = EFBIG;
+        if (!status && count) {
+            crypto_blake2b_update(&hash, block, count);
+            total += count;
+        }
+    } while (!status && count == sizeof block);
+    int closed = file_close(&stream);
+    if (!status) status = closed;
+    if (status) return strerror(status);
+    crypto_blake2b_final(&hash, digest);
+    format_revision(digest, revision);
+    return NULL;
+}
+
+const char *ui_asset_revision(const char *root, Text path, char revision[UI_ASSET_REVISION_SIZE])
+{
+    char *destination;
+    const char *failure = asset_file(root, path, &destination);
+    if (!failure) {
+        failure = asset_revision_file(destination, revision);
+        free(destination);
+    }
+    return failure;
+}
+
+const char *ui_asset_write_project(const char *root, Text path, const FileBytes *bytes, const Text *expected)
+{
+    char *destination;
+    const char *failure = asset_file(root, path, &destination);
+    if (failure) return failure;
+    StagedFile staged = {0};
+    int status = file_stage(destination, &staged);
+    if (!status) status = file_write(&staged.file, bytes->data, bytes->count);
+    if (!status && expected && expected->length) {
+        char revision[UI_ASSET_REVISION_SIZE];
+        failure = asset_revision_file(destination, revision);
+        if (!failure && !text_equal(*expected, text_from_cstr(revision)))
+            failure = "UI asset changed on disk; save a copy or reopen it";
+    }
+    if (!status && !failure) {
+        bool new_file = expected && !expected->length;
+        status = new_file ? file_commit_new(&staged, destination) : file_commit(&staged, destination);
+        if (new_file && status == EEXIST) failure = "UI asset already exists; choose another path";
+    }
+    file_discard(&staged);
+    free(destination);
+    return failure ? failure : status ? strerror(status) : NULL;
 }

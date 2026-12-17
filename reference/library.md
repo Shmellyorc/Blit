@@ -1737,8 +1737,13 @@ theme selector and its skin parts.
 | `ui.instantiate(definition : ui_blueprint) -> ui_node` | Build an independent retained tree from a prepared definition. Free the returned root or transfer it to a UI owner. |
 | `ui.load(path : string) -> ui_node` | Prepare and instantiate a binary blueprint in one call. |
 | `ui.read_blueprint(path : string, root : string = project) -> dict` | Read the editable tree of a local blueprint. Free the owned result after editing. |
-| `ui.save_blueprint(path : string, tree : dict, root : string = project)` | Compile a data-only tree, check dependencies and replace the local blueprint file on success. |
+| `ui.save_blueprint(path : string, tree : dict, root : string = project, expected_revision : string) -> string` | Compile a data-only tree, check dependencies, write the local file and return its content revision. |
+| `ui.asset_revision(path : string, root : string = project) -> string` | Return the content revision of a local blueprint or theme, or an empty string when the file is absent. |
 | `ui.preview_blueprint(path : string, tree : dict, root : string = project) -> ui_node` | Compile a draft and instantiate it through the runtime. Use its intended save path for dependency validation. |
+
+Pass a revision from `ui.asset_revision` as `expected_revision` to guard a
+blueprint or theme save. An empty expected revision requires a new file.
+Omit the argument to save regardless of the current revision.
 
 An instance root exposes a read-only `refs` view. Use `root.refs.caption`
 or `root.refs["caption"]` to borrow the actual node named in the asset.
@@ -1778,7 +1783,7 @@ resource descriptors and property value types.
 | `ui.open_project(path : string = ".") -> dict` | Open a directory or a `.uiproject` file. When given a `.ui` file, find the closest ancestor directory with a manifest and record the selected blueprint. |
 | `ui.save_project(path : string, settings : dict)` | Validate and write a human-readable version 1 `.uiproject` manifest. |
 | `ui.project_assets(project : dict) -> dict` | Discover project assets, authored dependency links and resource paths. Return an `assets` array and an `issues` array. |
-| `ui.rebuild_project(project : dict, changed : string) -> array` | Recompile dependents of a saved blueprint in dependency order. Return the project-relative paths whose compiled bytes changed. |
+| `ui.rebuild_project(project : dict, changed : string, revisions = false) -> array` | Recompile dependents of a saved blueprint in dependency order. Return the paths whose compiled bytes changed. With `revisions`, return records with `path`, `before`, and `after` content revisions. |
 
 Workspace launch paths resolve from the process working directory. The owned
 project record contains `root`, `manifest`, `settings`, `exists` and, when
@@ -1848,7 +1853,7 @@ camera. Layout and typography queries can be exercised before opening a GPU.
 | `ui.theme_create() -> ui_theme` | Creates a theme that can be shared by several UI trees. |
 | `ui.load_theme(path : string) -> ui_theme` | Loads a binary `.uitheme` asset and prepares its referenced fonts and images. |
 | `ui.read_theme(path : string, root : string = project) -> dict` | Reads the editable data of a local theme asset. |
-| `ui.save_theme(path : string, document : dict, root : string = project)` | Validates a theme document and its resources and saves a portable `.uitheme` asset. |
+| `ui.save_theme(path : string, document : dict, root : string = project, expected_revision : string) -> string` | Validates a theme document and its resources, writes a portable `.uitheme` asset, and returns its content revision. |
 | `ui.preview_theme(document : dict, root : string = project) -> ui_theme` | Prepares a draft as a retained theme for preview. |
 | `ui.theme_info() -> dict` | Returns owned metadata for the editable style fields and palette names in a binary theme rule. Free the result after use. |
 | `ui.theme_style(theme, control, size, minimum, padding, margin, spacing, horizontal, vertical, font, font_size, text_align, variation = "")` | Sets supplied layout and typography defaults. Use `ui.align` for placement, `font.align` for text, and nil to clear the rule's font. |
@@ -2816,14 +2821,15 @@ loaded collection when its owner finishes with it. With `compress = true`, the
 writer retains Zstandard compression when the complete stored file is smaller.
 
 The native save format begins with `BLITSAVE` and a little-endian version word.
-Current SDKs write version 2 and read versions 1 and 2. Older SDKs report an
-unsupported version for version-2 files. Version 2 uses compact counts,
+Current SDKs write version 2 and read versions 1 and 2. Version 2 uses compact counts,
 adaptive integer encodings and binary32 for decimals that round-trip exactly.
 Typed boolean and numeric arrays can use packed representations.
 
 Both versions preserve scalar numeric representations, UTF-8 strings, vectors,
 rectangles, colors, enums, typed arrays, dictionaries and named dictionary
-definitions. Nominal identities use the defining module's project-relative
+definitions. Version 2 also supports native `ninepatch` values and collections
+that declare the type. Readers from earlier SDKs may reject those values.
+Nominal identities use the defining module's project-relative
 path and declaration name. A named dictionary loads against its current field
 names, order and types, using the saved values in place of its defaults.
 

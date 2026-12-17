@@ -1446,6 +1446,7 @@ static const ParameterInfo ui_read_blueprint_parameters[] = {
 };
 static const ParameterInfo ui_author_blueprint_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("tree", TYPE_DICT), GAME_PARAMETER("root", TYPE_STRING),
+    GAME_PARAMETER("expected_revision", TYPE_STRING),
 };
 static const ParameterInfo ui_save_project_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("settings", TYPE_DICT),
@@ -1453,9 +1454,11 @@ static const ParameterInfo ui_save_project_parameters[] = {
 static const ParameterInfo ui_project_parameters[] = {GAME_PARAMETER("project", TYPE_DICT)};
 static const ParameterInfo ui_rebuild_project_parameters[] = {
     GAME_PARAMETER("project", TYPE_DICT), GAME_PARAMETER("changed", TYPE_STRING),
+    GAME_PARAMETER("revisions", TYPE_BOOL),
 };
 static const ParameterInfo ui_save_theme_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("document", TYPE_DICT), GAME_PARAMETER("root", TYPE_STRING),
+    GAME_PARAMETER("expected_revision", TYPE_STRING),
 };
 static const ParameterInfo ui_preview_theme_parameters[] = {
     GAME_PARAMETER("document", TYPE_DICT), GAME_PARAMETER("root", TYPE_STRING),
@@ -2520,19 +2523,20 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_INSTANTIATE] = {TEXT("instantiate"), ui_instantiate_parameters, 1, 1, TYPE_UI_NODE},
     [NATIVE_UI_LOAD] = {TEXT("load"), ui_blueprint_path_parameters, 1, 1, TYPE_UI_NODE},
     [NATIVE_UI_READ_BLUEPRINT] = {TEXT("read_blueprint"), ui_read_blueprint_parameters, 1, 2, TYPE_DICT},
-    [NATIVE_UI_SAVE_BLUEPRINT] = {TEXT("save_blueprint"), ui_author_blueprint_parameters, 2, 3, TYPE_VOID},
+    [NATIVE_UI_SAVE_BLUEPRINT] = {TEXT("save_blueprint"), ui_author_blueprint_parameters, 2, 4, TYPE_STRING},
     [NATIVE_UI_PREVIEW_BLUEPRINT] = {TEXT("preview_blueprint"), ui_author_blueprint_parameters, 2, 3, TYPE_UI_NODE},
     [NATIVE_UI_OPEN_PROJECT] = {TEXT("open_project"), ui_blueprint_path_parameters, 0, 1, TYPE_DICT},
     [NATIVE_UI_SAVE_PROJECT] = {TEXT("save_project"), ui_save_project_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_PROJECT_ASSETS] = {TEXT("project_assets"), ui_project_parameters, 1, 1, TYPE_DICT},
-    [NATIVE_UI_REBUILD_PROJECT] = {TEXT("rebuild_project"), ui_rebuild_project_parameters, 2, 2, TYPE_ARRAY},
+    [NATIVE_UI_REBUILD_PROJECT] = {TEXT("rebuild_project"), ui_rebuild_project_parameters, 2, 3, TYPE_ARRAY},
     [NATIVE_UI_LOAD_THEME] = {TEXT("load_theme"), ui_blueprint_path_parameters, 1, 1, TYPE_UI_THEME},
     [NATIVE_UI_READ_THEME] = {TEXT("read_theme"), ui_read_blueprint_parameters, 1, 2, TYPE_DICT},
-    [NATIVE_UI_SAVE_THEME] = {TEXT("save_theme"), ui_save_theme_parameters, 2, 3, TYPE_VOID},
+    [NATIVE_UI_SAVE_THEME] = {TEXT("save_theme"), ui_save_theme_parameters, 2, 4, TYPE_STRING},
     [NATIVE_UI_PREVIEW_THEME] = {TEXT("preview_theme"), ui_preview_theme_parameters, 1, 2, TYPE_UI_THEME},
     [NATIVE_UI_CONTROLS] = {TEXT("controls"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_UI_THEME_INFO] = {TEXT("theme_info"), NULL, 0, 0, TYPE_DICT},
     [NATIVE_UI_CANVAS_BOUNDS] = {TEXT("canvas_bounds"), ui_node_parameters, 1, 1, TYPE_RECT},
+    [NATIVE_UI_ASSET_REVISION] = {TEXT("asset_revision"), ui_read_blueprint_parameters, 1, 2, TYPE_STRING},
     [NATIVE_UI_INVALIDATE_ITEM] = {TEXT("invalidate_item"), ui_item_expanded_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_SET_ITEM_TEMPLATE] = {TEXT("set_item_template"), ui_item_template_parameters, 2, 4, TYPE_VOID},
     [NATIVE_UI_TREE_DROP_TARGET] = {TEXT("tree_drop_target"), ui_tree_drop_target_parameters, 2, 2, TYPE_ANY},
@@ -2820,7 +2824,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_UI_PANEL, NATIVE_UI_SKIN_PART, NATIVE_UI_SET_VARIATION},
         {NATIVE_UI_PANEL, NATIVE_UI_STACKPANEL, NATIVE_UI_SET_SPLIT_POSITION},
         {NATIVE_UI_PANEL, NATIVE_UI_TABPANEL, NATIVE_UI_SET_CANVAS},
-        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_CANVAS_BOUNDS},
+        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_ASSET_REVISION},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},

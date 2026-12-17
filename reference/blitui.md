@@ -43,6 +43,22 @@ have finished handling the key. Interactive preview runs built-in control
 behavior using the document's data. App-specific signals and game code
 remain in your Blit source.
 
+## Recover drafts
+
+The designer checkpoints applied blueprint and theme edits about once per
+second. It offers recovery when you reopen a project with drafts. Choose
+**File → Recover drafts…** to return to the list after closing it.
+
+**Restore draft** opens the edits for review. Save explicitly to update the
+asset. If the original changed since the draft was recorded, choose a new
+path in the recovery window. To keep a copy of a blueprint you are editing,
+use **File → Save blueprint as…**. For a theme, enter a new path and choose
+**Save theme**.
+
+**Keep drafts and quit** writes pending drafts before closing the editor.
+Drafts live under `.blitui/recovery` in the project folder and are excluded
+from game packages. Saving or discarding an edit clears its recovery draft.
+
 ## Edit a theme
 
 Choose **File → New theme** or select a theme in the resource browser and

@@ -1,6 +1,5 @@
 import canvas
 import draw
-import fs
 import input
 import path
 import text
@@ -9,6 +8,7 @@ import window
 import "./atlas" as atlas
 import "./documents" as docs
 import "./properties" as props
+import "./recovery" as recovery
 
 name_field := ui.textbox("style.uitheme", name = "theme_path")
 save_file := ui.button("Save theme", name = "theme_save")
@@ -598,7 +598,10 @@ fn history(forward : bool)
         refresh_rules(rule_index, style_index, part_index, state_index)
         show_sample(theme)
         if unsaved() then notice("Unsaved changes")
-        else notice(file) end
+        else
+            recovery.clear_record(session)
+            notice(file)
+        end
     catch problem
         notice(problem)
     end
@@ -612,20 +615,36 @@ export fn redo()
     history(true)
 end
 
+fn destination_path() -> string
+    destination := text.trim(ui.text(name_field))
+    if destination != "" and path.extension(destination) == "" then destination = "{destination}.uitheme" end
+    return destination
+end
+
+export fn autosave(project : dict)
+    if session == nil or project.root != project_root then return end
+    destination := destination_path()
+    if destination == "" then destination = "style.uitheme" end
+    if file != "" then destination = file end
+    recovery.store(project, session, "theme", destination)
+end
+
+export fn uses_recovery(file : string) -> bool
+    return session != nil and session.recovery_file == file
+end
+
 export fn save()
     if session == nil then return end
     try
-        destination := text.trim(ui.text(name_field))
+        destination := destination_path()
         if destination == "" then throw "Enter a project-relative theme path" end
-        if path.extension(destination) == "" then destination = "{destination}.uitheme" end
-        if destination != file and fs.exists(path.join(project_root, destination)) then
-            throw "A file already exists at this path"
-        end
-        ui.save_theme(destination, session.tree, root = project_root)
+        expected := ""
+        if destination == file then expected = session.base end
+        session.base = ui.save_theme(destination, session.tree, root = project_root, expected_revision = expected)
         file = destination
         ui.set_text(name_field, file)
-        ui.style(name_field, enabled = false)
         session.saved = session.revision
+        recovery.clear_record(session)
         notice("Saved {file}")
         on_saved()
     catch problem
@@ -633,7 +652,7 @@ export fn save()
     end
 end
 
-fn close()
+export fn close()
     ui.close_popup(view)
     ui.close_popup(confirm)
     if session != nil then
@@ -643,6 +662,16 @@ fn close()
     if sample != nil then
         free(sample)
         sample = nil
+    end
+end
+
+fn discard_changes()
+    try
+        if session != nil then recovery.clear_record(session) end
+        close()
+    catch problem
+        ui.close_popup(confirm)
+        notice(problem)
     end
 end
 
@@ -681,24 +710,16 @@ export fn draw_preview()
     ui.draw(sample, size = sample_size)
 end
 
-export fn open(root : string, asset : string)
-    if unsaved() then
-        ui.open_popup(view)
-        notice("Save or close the current theme before opening another")
-        return
-    end
-    draft : any = nil
-    if asset != "" then draft = ui.read_theme(asset, root = root)
-    else draft = { rules := [] } end
-    defer free(draft)
-    session = { tree := copy(draft, deep = true), past := [], future := [], revision := 0, saved := 0, next_revision := 1 }
+fn show_document(root : string, asset : string, draft : dict, base : string, record : string)
+    session = docs.create(asset, draft, base, record)
     project_root = root
     file = asset
     ui.set_text(name_field, asset)
-    ui.style(name_field, enabled = asset == "")
     if asset == "" then
         ui.set_text(name_field, "style.uitheme")
         notice("Add a rule, then save the theme")
+    else if record != "" then
+        notice("Recovered {asset}  ·  Unsaved changes")
     else
         notice(asset)
     end
@@ -706,6 +727,33 @@ export fn open(root : string, asset : string)
     refresh_rules(0, -1, 0, 0)
     reload_sample()
     ui.open_popup(view)
+end
+
+export fn open(root : string, asset : string)
+    if unsaved() then
+        ui.open_popup(view)
+        notice("Save or close the current theme before opening another")
+        return
+    end
+    base := ""
+    draft : any = nil
+    if asset != "" then
+        base = ui.asset_revision(asset, root = root)
+        draft = ui.read_theme(asset, root = root)
+    else
+        draft = { rules := [] }
+    end
+    defer free(draft)
+    if asset != "" and ui.asset_revision(asset, root = root) != base then
+        throw "Theme changed while opening; reopen the file"
+    end
+    show_document(root, asset, draft, base, "")
+end
+
+export fn recover(root : string, asset : string, draft : dict, base : string, record : string)
+    if unsaved() then throw "Save or close the current theme before recovering another" end
+    if not text.starts_with(type(draft.rules), "array") then throw "Invalid theme draft" end
+    show_document(root, asset, draft, base, record)
 end
 
 export fn start(saved : any)
@@ -758,7 +806,7 @@ export fn start(saved : any)
     clear_region.pressed.connect(clear_crop)
     media_picker.submitted.connect(choose_media)
     keep.pressed.connect(keep_editing)
-    discard.pressed.connect(close)
+    discard.pressed.connect(discard_changes)
 end
 
 export fn render()

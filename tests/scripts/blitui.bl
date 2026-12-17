@@ -10,6 +10,7 @@ import text
 import ui
 import window
 import "./main" as designer
+import "./recovery-driver" as recovery_driver
 import "./themes" as theme_editor
 
 fn named(name : string) -> ui_node
@@ -320,7 +321,10 @@ export fn enter()
     assert(count(args) >= 2)
     root := args[0]
     mode := args[1]
-    if mode == "welcome" then
+    if mode == "crash" or mode == "recover" or mode == "keep" or mode == "discard" then
+        recovery_driver.run(root, mode)
+        if mode == "crash" then return end
+    else if mode == "welcome" then
         designer.start("", true)
         verify_startup(root)
     else if mode == "folder" then
@@ -344,4 +348,7 @@ end
 
 export fn exit()
     designer.exit()
+end
+
+export fn update(delta : float)
 end

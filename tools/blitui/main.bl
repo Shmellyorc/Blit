@@ -1,4 +1,5 @@
 import canvas
+import date
 import draw
 import fs
 import input
@@ -10,6 +11,7 @@ import window
 import "./atlas" as atlas
 import "./documents" as docs
 import "./properties" as props
+import "./recovery" as recovery
 import "./themes" as themes
 
 const background := #141925
@@ -36,9 +38,11 @@ new_blueprint := ui.menuitem("New blueprint…", name = "new_blueprint")
 new_theme := ui.menuitem("New theme…", name = "new_theme")
 edit_theme := ui.menuitem("Edit selected theme…", name = "edit_theme")
 save_blueprint := ui.menuitem("Save blueprint", name = "save_blueprint")
+save_copy := ui.menuitem("Save blueprint as…", name = "save_blueprint_as")
 close_blueprint := ui.menuitem("Close blueprint", name = "close_blueprint")
 delete_blueprint := ui.menuitem("Move blueprint to trash…", name = "delete_blueprint")
-quit := ui.menuitem("Quit")
+recover_drafts := ui.menuitem("Recover drafts…", name = "recover_drafts")
+quit := ui.menuitem("Quit", name = "quit")
 undo := ui.menuitem("Undo", name = "undo")
 redo := ui.menuitem("Redo", name = "redo")
 copy_node := ui.menuitem("Copy node")
@@ -48,8 +52,8 @@ delete_node := ui.menuitem("Remove selected nodes")
 preview_mode := ui.menuitem("Interactive preview")
 refresh_assets := ui.menuitem("Refresh project assets")
 file_menu := ui.menuitem("File", ui.popupmenu([open_folder, open_file, create_project, ui.hseparator(),
-            new_blueprint, save_blueprint, close_blueprint, delete_blueprint, ui.hseparator(), new_theme, edit_theme,
-            ui.hseparator(), quit]), name = "file_menu")
+            new_blueprint, save_blueprint, save_copy, close_blueprint, delete_blueprint, ui.hseparator(), new_theme, edit_theme,
+            ui.hseparator(), recover_drafts, quit]), name = "file_menu")
 edit_menu := ui.menuitem("Edit", ui.popupmenu([undo, redo, ui.hseparator(), copy_node, paste_node,
             duplicate_node, delete_node]), name = "edit_menu")
 view_menu := ui.menuitem("View", ui.popupmenu([preview_mode, refresh_assets]), name = "view_menu")
@@ -125,13 +129,41 @@ cancel_close := ui.button("Cancel")
 confirm_close := ui.dialog(ui.vbox([ui.label("Close this blueprint and discard its unsaved changes?"),
             ui.hbox([cancel_close, discard], spacing = 8)], spacing = 10),
     title = "Unsaved changes", size = vec2(430, 128))
+copy_path := ui.textbox(name = "save_as_path")
+copy_message := ui.label("", name = "save_as_message")
+write_copy := ui.button("Save copy", name = "write_blueprint_copy")
+copy_cancel := ui.button("Cancel")
+copy_dialog := ui.dialog(ui.vbox([ui.label("Project-relative path for the copy"), copy_path, copy_message,
+            ui.hbox([copy_cancel, write_copy], spacing = 8)], spacing = 8), title = "Save blueprint as",
+    size = vec2(475, 185), name = "save_as_dialog")
+draft_list := ui.listview(name = "recovery_list")
+draft_message := ui.label("", name = "recovery_message")
+draft_path := ui.textbox(name = "recovery_path")
+restore_draft := ui.button("Restore draft", name = "restore_draft")
+forget_draft := ui.button("Discard draft…", name = "forget_draft")
+later := ui.button("Later", name = "recovery_later")
+recovery_content := ui.vbox([draft_list, draft_message, draft_path,
+        ui.hbox([later, forget_draft, restore_draft], spacing = 8)], spacing = 8)
+recovery_dialog := ui.dialog(recovery_content,
+    title = "Recover unsaved drafts", size = vec2(600, 350), name = "recovery_dialog")
+forget_label := ui.label("")
+forget_confirm := ui.button("Discard draft", name = "confirm_forget")
+forget_cancel := ui.button("Cancel")
+forget_dialog := ui.dialog(ui.vbox([forget_label, ui.hbox([forget_cancel, forget_confirm], spacing = 8)], spacing = 8),
+    title = "Discard recovery draft", size = vec2(500, 125), name = "forget_dialog")
+quit_message := ui.label("Keep unsaved drafts for the next session?")
+keep_and_quit := ui.button("Keep drafts and quit", name = "keep_and_quit")
+quit_cancel := ui.button("Cancel")
+quit_dialog := ui.dialog(ui.vbox([quit_message, ui.hbox([quit_cancel, keep_and_quit], spacing = 8)], spacing = 8),
+    title = "Quit Blit UI Designer", size = vec2(480, 140), name = "quit_dialog")
 trash_label := ui.label("")
 trash_move := ui.button("Move to trash", name = "move_to_trash")
 trash_cancel := ui.button("Cancel")
 trash_dialog := ui.dialog(ui.vbox([trash_label, ui.hbox([trash_cancel, trash_move], spacing = 8)], spacing = 10),
     title = "Remove blueprint", size = vec2(490, 130), name = "trash_dialog")
 export desktop := ui.vbox([menubar, main_split, status_bar, welcome, folder_picker, file_picker, create_picker,
-        resource_picker, new_dialog, palette, confirm_close, trash_dialog, themes.view, themes.media_picker,
+        resource_picker, new_dialog, palette, confirm_close, copy_dialog, trash_dialog, recovery_dialog,
+        forget_dialog, quit_dialog, themes.view, themes.media_picker,
         themes.confirm, atlas.view], padding = 7, spacing = 6, name = "designer")
 
 project : any
@@ -141,6 +173,7 @@ projection := []
 property_rows := []
 palette_controls := []
 palette_components := []
+drafts := []
 clipboard : any
 preview : any
 export surface_canvas : any
@@ -156,6 +189,8 @@ testing := false
 test_size := vec2(1280, 800)
 layout_size := vec2(1280, 800)
 crop_file := ""
+draft_id := -1
+autosave_timer := 0.0
 
 fn report(message : string)
     ui.set_text(status, message)
@@ -164,11 +199,12 @@ end
 fn configure_layout()
     panes := [blueprints, resources, blueprint_page, resource_page, asset_pages, hierarchy, structure, explorer_split,
         explorer, tabs, workspace, fields, inspector, editor_split, main_split, control_palette, component_palette,
-        control_page, component_page, palette_tabs]
+        control_page, component_page, palette_tabs, recovery_content, draft_list]
     for node in panes then stretch(node) end
     free(panes)
     rows := [menubar, project_label, hierarchy_tools, viewport_bar, node_label, edit_place, value_label,
-        value_actions, refs_field, refs_editor, status, status_bar, new_path]
+        value_actions, refs_field, refs_editor, status, status_bar, new_path, copy_path, draft_path, draft_message,
+        forget_label, quit_message, copy_message]
     for node in rows then wide(node) end
     free(rows)
     surfaces := [menubar, explorer, viewport_bar, inspector, status_bar]
@@ -177,6 +213,10 @@ fn configure_layout()
     ui.style(explorer, minimum = vec2(194, 0))
     ui.style(workspace, minimum = vec2(420, 0))
     ui.style(inspector, minimum = vec2(240, 0))
+    ui.typography(draft_message, wrap = 550)
+    ui.typography(forget_label, wrap = 450)
+    ui.typography(quit_message, wrap = 430)
+    ui.typography(copy_message, wrap = 430)
 end
 
 fn configure_theme()
@@ -361,21 +401,20 @@ fn select_document(index : int)
     replace_preview()
 end
 
-fn open_document(file : string)
+fn document_index(file : string) -> int
     for index in count(documents) then
-        if documents[index].file == file then
-            ui.set_value(tabs, index)
-            if active != index then select_document(index) end
-            return
-        end
+        if documents[index].file == file then return index end
     end
-    document := docs.open(file, project.root)
+    return -1
+end
+
+fn attach_document(document : dict)
     add(documents, document)
     view := ui.canvasview(surface_canvas)
     stretch(view)
     guides := ui.canvasview(guide_canvas)
     stretch(guides)
-    page := ui.panel([view, guides], name = path.basename(file))
+    page := ui.panel([view, guides], name = path.basename(document.file))
     stretch(page)
     ui.style(page, clip = true)
     refreshing = true
@@ -383,6 +422,17 @@ fn open_document(file : string)
     ui.set_value(tabs, count(documents) - 1)
     refreshing = false
     select_document(count(documents) - 1)
+end
+
+fn open_document(file : string)
+    index := document_index(file)
+    if index >= 0 then
+        ui.set_value(tabs, index)
+        if active != index then select_document(index) end
+    else
+        document := docs.open(file, project.root)
+        attach_document(document)
+    end
 end
 
 fn close_active()
@@ -406,6 +456,7 @@ end
 
 fn use_workspace(next : dict)
     close_all()
+    themes.close()
     if project != nil then free(project) end
     project = copy(next, deep = true)
     ui.set_text(project_label, project.settings.name)
@@ -419,7 +470,11 @@ fn use_workspace(next : dict)
     end
     populate_assets()
     if project.selected != nil then
-        open_document(project.selected)
+        try
+            open_document(project.selected)
+        catch problem
+            report(problem)
+        end
     else if not project.exists then
         report("Create a project manifest in this folder to start a blueprint")
     else if count(catalog.issues) > 0 then
@@ -440,6 +495,7 @@ export fn open_workspace(location : string)
         defer free(next)
         use_workspace(next)
         ui.close_popup(welcome)
+        offer_recovery(false)
     catch problem
         report(problem)
     end
@@ -460,6 +516,7 @@ fn create_workspace(location : string)
         use_workspace(next)
         ui.close_popup(welcome)
         report("Project ready  ·  Choose File → New blueprint")
+        offer_recovery(false)
     catch problem
         report(problem)
     end
@@ -503,10 +560,9 @@ fn create_file()
         name := txt.trim(ui.text(new_path))
         if name == "" then throw "Enter a project-relative blueprint path" end
         if path.extension(name) == "" then name = "{name}.ui" end
-        if fs.exists(path.join(project.root, name)) then throw "A file already exists at this path" end
         first := { control := ui.control.VBOX, properties := { spacing := 8, padding := 16 } }
         defer free(first)
-        ui.save_blueprint(name, first, root = project.root)
+        ui.save_blueprint(name, first, root = project.root, expected_revision = "")
         populate_assets()
         open_document(name)
         ui.close_popup(new_dialog)
@@ -519,19 +575,60 @@ fn save_file()
     if not editing() then return end
     document := documents[active]
     try
-        ui.save_blueprint(document.file, document.tree, root = project.root)
+        document.base = ui.save_blueprint(document.file, document.tree, root = project.root, expected_revision = document.base)
         document.saved = document.revision
-        changes := ui.rebuild_project(project, document.file)
+        recovery.clear_record(document)
+        changes := ui.rebuild_project(project, document.file, revisions = true)
         defer free(changes)
-        for other in documents then
-            if other.file != document.file and other.revision == other.saved and find(changes, other.file) != nil then
-                other.tree = ui.read_blueprint(other.file, root = project.root)
+        for change in changes then
+            index := document_index(change.path)
+            if index >= 0 then
+                other := documents[index]
+                if other.revision == other.saved then
+                    current := docs.open(other.file, project.root)
+                    defer free(current)
+                    other.tree = remove(current, "tree")
+                    other.base = current.base
+                else if other.base == change.before then
+                    other.base = change.after
+                end
             end
         end
         populate_assets()
         report("Saved {document.file}  ·  {count(changes)} dependent blueprints rebuilt")
     catch problem
         report(problem)
+    end
+end
+
+fn save_as()
+    if not editing() then return end
+    ui.set_text(copy_path, recovery.recover_copy(project, documents[active].file, "blueprint"))
+    ui.set_text(copy_message, "")
+    ui.open_popup(copy_dialog)
+    ui.focus(copy_path)
+end
+
+fn cancel_copy()
+    ui.close_popup(copy_dialog)
+end
+
+fn save_document_copy()
+    if not editing() then return end
+    try
+        destination := txt.trim(ui.text(copy_path))
+        if destination == "" then throw "Enter a project-relative blueprint path" end
+        if path.extension(destination) == "" then destination = "{destination}.ui" end
+        document := documents[active]
+        ui.save_blueprint(destination, document.tree, root = project.root, expected_revision = "")
+        recovery.clear_record(document)
+        close_active()
+        populate_assets()
+        open_document(destination)
+        cancel_copy()
+        report("Saved {destination}")
+    catch problem
+        ui.set_text(copy_message, problem)
     end
 end
 
@@ -549,8 +646,15 @@ fn cancel_discard()
 end
 
 fn discard_active()
-    cancel_discard()
-    close_active()
+    if not editing() then return end
+    try
+        recovery.clear_record(documents[active])
+        cancel_discard()
+        close_active()
+    catch problem
+        cancel_discard()
+        report(problem)
+    end
 end
 
 fn require_unused(file : string)
@@ -605,9 +709,199 @@ end
 
 fn close_app()
     if dirty() then
-        report("Save or discard the edited blueprints before quitting")
+        ui.set_text(quit_message, "Keep unsaved drafts for the next session?")
+        ui.open_popup(quit_dialog)
     else
         window.close()
+    end
+end
+
+fn cancel_quit()
+    ui.close_popup(quit_dialog)
+end
+
+fn store_drafts()
+    if project == nil then return end
+    failure := ""
+    for document in documents then
+        try
+            recovery.store(project, document, "blueprint", document.file)
+        catch problem
+            if failure == "" then failure = problem end
+        end
+    end
+    try
+        themes.autosave(project)
+    catch problem
+        if failure == "" then failure = problem end
+    end
+    if failure != "" then throw failure end
+end
+
+fn save_and_quit()
+    try
+        store_drafts()
+        window.close()
+    catch problem
+        ui.set_text(quit_message, problem)
+    end
+end
+
+fn draft_in_use(record : string) -> bool
+    if themes.uses_recovery(record) then return true end
+    for document in documents then
+        if document.recovery_file == record then return true end
+    end
+    return false
+end
+
+fn draft_conflict(entry : dict) -> bool
+    if recovery.changed(project, entry) then return true end
+    if entry.kind == "blueprint" then
+        index := document_index(entry.file)
+        if index >= 0 then return documents[index].revision != documents[index].saved end
+    end
+    return false
+end
+
+fn select_draft(id : int)
+    draft_id = id
+    available := id >= 0 and id < count(drafts)
+    valid := available and drafts[id].problem == nil
+    ui.style(restore_draft, enabled = valid)
+    ui.style(forget_draft, enabled = available)
+    ui.style(draft_path, enabled = valid)
+    ui.set_text(draft_path, "")
+    if not available then
+        ui.set_text(draft_message, "There are no recovery drafts for this project.")
+        return
+    end
+    entry := drafts[id]
+    if not valid then
+        ui.set_text(draft_message, entry.problem)
+    else if draft_conflict(entry) then
+        ui.set_text(draft_message, "The original changed or is being edited. Choose a new path for the draft.")
+        ui.set_text(draft_path, recovery.recover_copy(project, entry.file, entry.kind))
+    else
+        ui.set_text(draft_message, "Restore the unsaved edits and review them before saving.")
+        ui.set_text(draft_path, entry.file)
+    end
+end
+
+fn offer_recovery(show_empty : bool)
+    if project == nil then return end
+    try
+        records := recovery.list(project)
+        defer free(records)
+        visible := []
+        defer free(visible)
+        clear(drafts)
+        for entry in records then
+            if not draft_in_use(entry.record) then
+                label := entry.file
+                info := fs.info(entry.record)
+                if info != nil then
+                    defer free(info)
+                    saved_at := date.format(date.from_timestamp(info.modified, "local"), "YYYY-MM-DD HH:mm:ss")
+                    label = "{label}    {saved_at}"
+                end
+                add(visible, { id := count(drafts), text := label })
+                add(drafts, copy(entry, deep = true))
+            end
+        end
+        ui.set_items(draft_list, visible, item_size = vec2(400, 27))
+        if count(drafts) > 0 then
+            ui.select_item(draft_list, 0)
+            select_draft(0)
+            ui.open_popup(recovery_dialog)
+        else if show_empty then
+            select_draft(-1)
+            ui.open_popup(recovery_dialog)
+        end
+    catch problem
+        report(problem)
+    end
+end
+
+fn show_recovery()
+    offer_recovery(true)
+end
+
+fn close_recovery()
+    ui.close_popup(recovery_dialog)
+end
+
+fn recover_blueprint(destination : string, entry : dict, base : string, record : string)
+    rows := docs.rows(entry.tree)
+    defer free(rows)
+    index := document_index(destination)
+    if index >= 0 then
+        ui.set_value(tabs, index)
+        if active != index then select_document(index) end
+        close_active()
+    end
+    document := docs.create(destination, entry.tree, base, record)
+    attach_document(document)
+end
+
+fn restore_selected_draft()
+    if draft_id < 0 then return end
+    try
+        record := drafts[draft_id].record
+        entry := recovery.load(record)
+        defer free(entry)
+        if entry.manifest != path.basename(project.manifest) then throw "This draft belongs to another project" end
+        destination := txt.trim(ui.text(draft_path))
+        suffix := ".ui"
+        if entry.kind == "theme" then suffix = ".uitheme" end
+        if destination == "" then throw "Enter a project-relative path for the recovered draft" end
+        if path.extension(destination) == "" then destination = "{destination}{suffix}" end
+        if not txt.ends_with(destination, suffix) then throw "Expected a {suffix} asset path" end
+        base := ui.asset_revision(destination, root = project.root)
+        if destination == entry.file then
+            if draft_conflict(entry) then throw "Choose a new path to keep the edited original" end
+        else if base != "" or document_index(destination) >= 0 then
+            throw "Choose a destination that does not exist"
+        end
+        close_recovery()
+        if entry.kind == "theme" then themes.recover(project.root, destination, entry.tree, base, record)
+        else recover_blueprint(destination, entry, base, record) end
+    catch problem
+        ui.set_text(draft_message, problem)
+        ui.open_popup(recovery_dialog)
+    end
+end
+
+fn ask_forget()
+    if draft_id < 0 then return end
+    ui.set_text(forget_label, "Discard the recovery draft for {drafts[draft_id].file}?")
+    ui.open_popup(forget_dialog)
+end
+
+fn cancel_forget()
+    ui.close_popup(forget_dialog)
+end
+
+fn forget()
+    if draft_id < 0 then return end
+    try
+        fs.remove(drafts[draft_id].record)
+        cancel_forget()
+        offer_recovery(true)
+    catch problem
+        cancel_forget()
+        ui.set_text(draft_message, problem)
+    end
+end
+
+fn autosave(delta : float)
+    autosave_timer += delta
+    if autosave_timer < 1 then return end
+    autosave_timer = 0
+    try
+        store_drafts()
+    catch problem
+        report("Recovery draft could not be saved  ·  {problem}")
     end
 end
 
@@ -642,6 +936,7 @@ fn apply_history(forward : bool)
     if count(stack) == 0 then return end
     try
         preview = history_preview(document, forward, stack[count(stack) - 1])
+        if document.revision == document.saved then recovery.clear_record(document) end
     catch problem
         report(problem)
     end
@@ -1093,6 +1388,7 @@ export fn start(location : string, hidden : bool)
     ui.set_items(fields, [], item_size = vec2(180, 24))
     ui.set_items(control_palette, [], item_size = vec2(180, 24))
     ui.set_items(component_palette, [], item_size = vec2(180, 24))
+    ui.set_items(draft_list, [], item_size = vec2(400, 27))
     open_folder.pressed.connect(choose_folder)
     launch_folder.pressed.connect(choose_folder)
     open_file.pressed.connect(choose_file)
@@ -1110,6 +1406,18 @@ export fn start(location : string, hidden : bool)
     new_path.submitted.connect(fn(value : string) create_file() end)
     save_blueprint.pressed.connect(save_file)
     save_button.pressed.connect(save_file)
+    save_copy.pressed.connect(save_as)
+    copy_cancel.pressed.connect(cancel_copy)
+    write_copy.pressed.connect(save_document_copy)
+    recover_drafts.pressed.connect(show_recovery)
+    draft_list.changed.connect(select_draft)
+    restore_draft.pressed.connect(restore_selected_draft)
+    forget_draft.pressed.connect(ask_forget)
+    forget_confirm.pressed.connect(forget)
+    forget_cancel.pressed.connect(cancel_forget)
+    later.pressed.connect(close_recovery)
+    keep_and_quit.pressed.connect(save_and_quit)
+    quit_cancel.pressed.connect(cancel_quit)
     close_blueprint.pressed.connect(ask_close)
     delete_blueprint.pressed.connect(ask_trash)
     trash_move.pressed.connect(move_to_trash)
@@ -1160,6 +1468,7 @@ export fn enter()
 end
 
 export fn update(delta : float)
+    autosave(delta)
     if themes.interacting() then
         themes.update_preview()
     else if testing then
@@ -1171,6 +1480,7 @@ export fn update(delta : float)
         shortcut := input.key_down("Left Ctrl") or input.key_down("Right Ctrl") or
         input.key_down("Left GUI") or input.key_down("Right GUI")
         if ui.popup_open(atlas.view) or ui.popup_open(themes.media_picker) or ui.popup_open(themes.confirm) then return end
+        if ui.popup_open(recovery_dialog) or ui.popup_open(copy_dialog) or ui.popup_open(quit_dialog) then return end
         if ui.popup_open(themes.view) then
             if shortcut and input.key_pressed("S") then themes.save()
             else if not consumed and shortcut and input.key_pressed("Z") then themes.undo()
@@ -1239,6 +1549,11 @@ export fn draw()
 end
 
 export fn exit()
+    try
+        store_drafts()
+    catch problem
+        print("Recovery draft could not be saved  ·  {problem}")
+    end
     if preview != nil then free(preview) end
     free(desktop)
     themes.exit()
@@ -1250,6 +1565,7 @@ export fn exit()
     free(documents)
     free(palette_controls)
     free(palette_components)
+    free(drafts)
     if clipboard != nil then free(clipboard) end
     if project != nil then free(project) end
     if catalog != nil then free(catalog) end

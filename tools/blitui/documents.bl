@@ -2,9 +2,20 @@ import path
 import text
 import ui
 
+export fn create(file : string, tree : dict, base : string, record : string) -> dict
+    revision := 0
+    if record != "" then revision = 1 end
+    return { file := file, tree := copy(tree, deep = true), past := [], future := [],
+        revision := revision, saved := 0, next_revision := revision + 1, base := base,
+        recovery_file := record, recovery_revision := 0, recovery_name := "", recovery_base := "" }
+end
+
 export fn open(file : string, root : string) -> dict
-    return { file := file, tree := ui.read_blueprint(file, root = root), past := [], future := [],
-        revision := 0, saved := 0, next_revision := 1 }
+    base := ui.asset_revision(file, root = root)
+    tree := ui.read_blueprint(file, root = root)
+    defer free(tree)
+    if ui.asset_revision(file, root = root) != base then throw "Blueprint changed while opening; reopen the file" end
+    return create(file, tree, base, "")
 end
 
 export fn draft(document : dict) -> dict
@@ -42,22 +53,28 @@ export fn restore(document : dict, forward : bool)
     free(previous)
 end
 
-fn visit(rows : array, node : dict, parent : int, relation : string, index : int)
+fn visit(rows : array, node : dict, parent : int, relation : string, index : int, depth : int)
+    if depth >= 64 or count(rows) >= 65536 then throw "Blueprint exceeds the hierarchy limit" end
     id := count(rows)
     reference := []
     add(reference, node, adopt = false)
     add(rows, { reference := reference, parent := parent, relation := relation, index := index })
     children := node.children
     if children != nil then
-        for index in count(children) then visit(rows, children[index], id, "child", index) end
+        for index in count(children) then visit(rows, children[index], id, "child", index, depth + 1) end
     end
-    if node.tooltip != nil then visit(rows, node.tooltip, id, "tooltip", 0) end
-    if node.item_template != nil then visit(rows, node.item_template, id, "item_template", 0) end
+    if node.tooltip != nil then visit(rows, node.tooltip, id, "tooltip", 0, depth + 1) end
+    if node.item_template != nil then visit(rows, node.item_template, id, "item_template", 0, depth + 1) end
 end
 
 export fn rows(tree : dict) -> array
     entries := []
-    visit(entries, tree, -1, "root", 0)
+    try
+        visit(entries, tree, -1, "root", 0, 0)
+    catch problem
+        free(entries)
+        throw problem
+    end
     return entries
 end
 

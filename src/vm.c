@@ -8443,6 +8443,30 @@ static const char *ui_author_root(const char *project, const Slot *root_arg, cha
     return failure;
 }
 
+static bool native_ui_asset_revision(Vm *vm, const Frame *frame, const Slot *args, Value *result)
+{
+    Text path = value_string_text(args[0].value);
+    char *directory = NULL;
+    char revision[UI_ASSET_REVISION_SIZE];
+    const char *failure = ui_author_root(vm->program->root, &args[1], &directory);
+    if (!failure && !ui_blueprint_path(path) && !ui_theme_path(path))
+        failure = "expected a project-relative .ui or .uitheme asset path";
+    if (!failure)
+        failure = ui_asset_revision(directory ? directory : vm->program->root, path, revision);
+    free(directory);
+    if (failure) return ui_author_failure(vm, frame, NATIVE_UI_ASSET_REVISION, failure, path);
+    return owned_string(vm, frame, text_from_cstr(revision), result);
+}
+
+static const char *ui_author_write(const char *root, Text path, const FileBytes *bytes, const Slot *expected_arg,
+                                   char revision[UI_ASSET_REVISION_SIZE])
+{
+    Text expected = expected_arg->bound ? value_string_text(expected_arg->value) : (Text){0};
+    const char *failure = ui_asset_write_project(root, path, bytes, expected_arg->bound ? &expected : NULL);
+    if (!failure) ui_asset_revision_bytes(bytes, revision);
+    return failure;
+}
+
 static bool native_ui_author_blueprint(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     Span span = active_span(frame);
@@ -8453,15 +8477,17 @@ static bool native_ui_author_blueprint(Vm *vm, const Frame *frame, NativeId oper
     char *resolved = NULL;
     const char *failure = ui_author_root(vm->program->root, root_arg, &resolved);
     const char *root = resolved ? resolved : vm->program->root;
+    bool save = operation == NATIVE_UI_SAVE_BLUEPRINT;
 
     StringBuilder detail = {0};
     char issue[UI_BLUEPRINT_ERROR_BYTES];
+    char revision[UI_ASSET_REVISION_SIZE];
     if (!failure && open) failure = ui_blueprint_open_tree(&vm->heap, frame->id, site, root, path, result);
     if (!failure && !open) {
         FileBytes compiled = {0};
         failure = ui_blueprint_compile_tree(&vm->heap, args[1].value, root, path, &compiled, &detail);
-        if (!failure && operation == NATIVE_UI_SAVE_BLUEPRINT) {
-            failure = ui_blueprint_write_project(root, path, &compiled);
+        if (!failure && save) {
+            failure = ui_author_write(root, path, &compiled, &args[3], revision);
         } else if (!failure) {
             Vfs workspace = {0};
             failure = vfs_init(&workspace, root);
@@ -8482,7 +8508,7 @@ static bool native_ui_author_blueprint(Vm *vm, const Frame *frame, NativeId oper
     free(resolved);
     bool ok = ui_author_failure(vm, frame, operation, failure, detail.string ? string_text(detail.string) : path);
     string_builder_destroy(&detail);
-    return ok;
+    return ok && (failure || !save || owned_string(vm, frame, text_from_cstr(revision), result));
 }
 
 static bool native_ui_workspace(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
@@ -8505,7 +8531,7 @@ static bool native_ui_workspace(Vm *vm, const Frame *frame, NativeId operation, 
         break;
     case NATIVE_UI_REBUILD_PROJECT:
         path = value_string_text(args[1].value);
-        failure = ui_workspace_rebuild(context, args[0].value, path, result);
+        failure = ui_workspace_rebuild(context, args[0].value, path, args[2].bound && args[2].value.as.boolean, result);
         break;
     default:
         failure = "invalid UI workspace operation";
@@ -8526,6 +8552,7 @@ static bool native_ui_theme_asset(Vm *vm, const Frame *frame, NativeId operation
     bool preview = operation == NATIVE_UI_PREVIEW_THEME;
     Text path = preview ? text_from_cstr("theme draft") : value_string_text(args[0].value);
     const char *failure;
+    char revision[UI_ASSET_REVISION_SIZE];
     if (operation == NATIVE_UI_LOAD_THEME) {
         UiAssets assets = {&vm->vfs, &vm->images, &vm->fonts};
         failure = ui_theme_load(assets, vm->vfs.root, path, &theme, issue);
@@ -8553,7 +8580,7 @@ static bool native_ui_theme_asset(Vm *vm, const Frame *frame, NativeId operation
                 }
                 vfs_destroy(&workspace);
             }
-            if (!failure && save) failure = ui_asset_write_project(root, path, &bytes);
+            if (!failure && save) failure = ui_author_write(root, path, &bytes, &args[3], revision);
         }
         arena_destroy(&definition.arena);
         free(bytes.data);
@@ -8563,7 +8590,7 @@ static bool native_ui_theme_asset(Vm *vm, const Frame *frame, NativeId operation
         ui_theme_release(theme);
         bool ok = ui_author_failure(vm, frame, operation, failure, detail.string ? string_text(detail.string) : path);
         string_builder_destroy(&detail);
-        return ok;
+        return ok && (failure || owned_string(vm, frame, text_from_cstr(revision), result));
     }
     string_builder_destroy(&detail);
     if (!theme) return true;
@@ -13063,6 +13090,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     case NATIVE_UI_CONTROL_INFO: return native_ui_control_info(vm, frame, args, result);
     case NATIVE_UI_CONTROLS: return native_ui_controls(vm, frame, result);
     case NATIVE_UI_THEME_INFO: return native_ui_theme_info(vm, frame, result);
+    case NATIVE_UI_ASSET_REVISION: return native_ui_asset_revision(vm, frame, args, result);
     case NATIVE_UI_BLUEPRINT: case NATIVE_UI_INSTANTIATE: case NATIVE_UI_LOAD:
         return native_ui_blueprint(vm, frame, id, args, result);
     case NATIVE_UI_READ_BLUEPRINT: case NATIVE_UI_SAVE_BLUEPRINT: case NATIVE_UI_PREVIEW_BLUEPRINT:

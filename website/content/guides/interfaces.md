@@ -699,6 +699,30 @@ region. Drag the patch guides to set the borders and use the preview to
 inspect the selected mode and fill settings. Save the theme and assign it
 to a blueprint node to apply it to the node and its descendants.
 
+### Recover a draft after closing the designer
+
+The designer checkpoints applied blueprint and theme edits while you work.
+On reopening the project, choose a draft in the recovery window, or open
+the list from **File → Recover drafts…**. Restore the draft to review the
+changes. If the original has since changed, give the draft a new path to
+keep both. Save explicitly when you're ready to write the asset.
+
+Authoring tools can also guard a save with a content revision. This example
+creates a blueprint at an unused path, edits it, and saves the change only
+if the original revision still matches.
+
+```blit
+import fs
+import ui
+
+draft := {control := ui.control.BUTTON, properties := {text := "Open"}}
+revision := ui.save_blueprint("my-button.ui", draft, expected_revision = "")
+assert(ui.asset_revision("my-button.ui") == revision)
+draft.properties.text = "Continue"
+ui.save_blueprint("my-button.ui", draft, expected_revision = revision)
+fs.remove("my-button.ui")
+free(draft)
+```
 
 ### Organize resources in a tree
 

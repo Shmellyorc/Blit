@@ -1,0 +1,272 @@
+import fs
+import path
+import text
+import ui
+import "./main" as designer
+import "./recovery" as recovery
+
+fn named(name : string) -> ui_node
+    node := ui.find(designer.desktop, name)
+    assert(node != nil, name)
+    return node
+end
+
+fn command(menu : string, action : string)
+    ui.activate(named(menu))
+    ui.activate(named(action))
+end
+
+fn field(key : string)
+    list := named("properties")
+    for index in 80 then
+        ui.select_item(list, index)
+        label := ui.text(named("active_property"))
+        if label == key or text.starts_with(label, "{key}  ·") then return end
+    end
+    assert(false, key)
+end
+
+fn caption(value : string)
+    ui.select_item(named("hierarchy"), 1)
+    field("text")
+    ui.set_text(ui.child(named("property_editor"), 0), value)
+    ui.activate(named("apply_value"))
+    assert(text.ends_with(ui.text(named("status")), "Unsaved changes"), ui.text(named("status")))
+end
+
+fn check_caption(root : string, file : string, value : string)
+    tree := ui.read_blueprint(file, root = root)
+    defer free(tree)
+    assert(tree.children[0].properties.text == value, tree.children[0].properties.text)
+end
+
+fn show_skin(root : string)
+    project := ui.open_project(root)
+    defer free(project)
+    catalog := ui.project_assets(project)
+    defer free(catalog)
+    browser := named("blueprints")
+    for index in count(catalog.assets) then
+        if catalog.assets[index].path == "skin.ui" then
+            ui.select_item(browser, index)
+            ui.activate(browser)
+            break
+        end
+    end
+    assert(ui.text(named("status")) == "skin.ui", ui.text(named("status")))
+end
+
+fn write_theme()
+    command("file_menu", "new_theme")
+    assert(ui.popup_open(named("theme_editor")))
+    ui.set_text(named("theme_path"), "signal.uitheme")
+    ui.set_text(named("theme_variation"), "radio")
+    ui.activate(named("theme_add_rule"))
+    assert(ui.text(named("theme_status")) == "Unsaved changes", ui.text(named("theme_status")))
+end
+
+fn crash_session(root : string)
+    caption("Interrupted arrival")
+    designer.update(1.1)
+    check_caption(root, "hangar.ui", "Orbital station")
+
+    show_skin(root)
+    field("patch")
+    ui.activate(named("edit_image_region"))
+    assert(ui.popup_open(named("atlas_dialog")))
+    ui.set_value(named("atlas_x"), 2)
+    ui.set_value(named("atlas_width"), 12)
+    ui.activate(named("atlas_full_patch"))
+    ui.activate(named("atlas_apply"))
+    assert(not ui.popup_open(named("atlas_dialog")), ui.text(named("atlas_status")))
+
+    write_theme()
+    designer.update(1.1)
+    assert(not fs.exists(path.join(root, "signal.uitheme")))
+    project := ui.open_project(root)
+    defer free(project)
+    drafts := recovery.list(project)
+    defer free(drafts)
+    assert(count(drafts) == 3, "expected three independent recovery drafts, found {count(drafts)}  ·  {ui.text(named("status"))}")
+    fs.write_text(path.join(root, "editor-ready"), "ready\n")
+end
+
+fn choose_draft(project : dict, kind : any, file : string)
+    drafts := recovery.list(project)
+    defer free(drafts)
+    for index in count(drafts) then
+        entry := drafts[index]
+        if entry.kind == kind and (file == "" or entry.file == file) then
+            ui.select_item(named("recovery_list"), index)
+            return
+        end
+    end
+    assert(false, file)
+end
+
+fn expect_no_drafts(project : dict)
+    drafts := recovery.list(project)
+    defer free(drafts)
+    assert(count(drafts) == 0)
+end
+
+fn external_caption(root : string, value : string)
+    tree := ui.read_blueprint("hangar.ui", root = root)
+    defer free(tree)
+    tree.children[0].properties.text = value
+    ui.save_blueprint("hangar.ui", tree, root = root)
+end
+
+fn open_project_asset(project : dict, file : string)
+    catalog := ui.project_assets(project)
+    defer free(catalog)
+    browser := named("blueprints")
+    for index in count(catalog.assets) then
+        if catalog.assets[index].path == file then
+            ui.select_item(browser, index)
+            ui.activate(browser)
+            return
+        end
+    end
+    assert(false, file)
+end
+
+fn select_tab(file : string)
+    tabs := named("documents")
+    for index in ui.child_count(tabs) then
+        if ui.name(ui.child(tabs, index)) == file then
+            ui.set_value(tabs, index)
+            return
+        end
+    end
+    assert(false, file)
+end
+
+fn save_component(project : dict, value : string)
+    open_project_asset(project, "status.ui")
+    field("text")
+    ui.set_text(ui.child(named("property_editor"), 0), value)
+    ui.activate(named("apply_value"))
+    ui.activate(named("save_button"))
+    assert(text.starts_with(ui.text(named("status")), "Saved status.ui"), ui.text(named("status")))
+end
+
+fn verify_recovery(root : string)
+    project := ui.open_project(root)
+    defer free(project)
+    assert(ui.popup_open(named("recovery_dialog")))
+    designer.update(0)
+    assert(ui.bounds(named("recovery_list")).height >= 4 * 27)
+    choose_draft(project, "blueprint", "hangar.ui")
+    assert(ui.text(named("recovery_path")) == "hangar-recovered.ui")
+    ui.set_text(named("recovery_path"), "hangar.ui")
+    ui.activate(named("restore_draft"))
+    assert(ui.popup_open(named("recovery_dialog")))
+    assert(ui.text(named("recovery_message")) == "Choose a new path to keep the edited original")
+    ui.set_text(named("recovery_path"), "hangar-recovered.ui")
+    ui.activate(named("restore_draft"))
+    assert(not ui.popup_open(named("recovery_dialog")), ui.text(named("recovery_message")))
+    assert(not fs.exists(path.join(root, "hangar-recovered.ui")))
+    ui.activate(named("save_button"))
+    check_caption(root, "hangar-recovered.ui", "Interrupted arrival")
+    check_caption(root, "hangar.ui", "External arrival")
+
+    command("file_menu", "recover_drafts")
+    choose_draft(project, "blueprint", "skin.ui")
+    assert(ui.text(named("recovery_path")) == "skin.ui")
+    ui.activate(named("restore_draft"))
+    original := ui.read_blueprint("skin.ui", root = root)
+    assert(original.properties.patch.value.source == rect(0, 0, 16, 12))
+    free(original)
+    ui.activate(named("save_button"))
+    saved := ui.read_blueprint("skin.ui", root = root)
+    assert(saved.properties.patch.image.region == rect(2, 0, 12, 12))
+    assert(saved.properties.patch.value.source == rect(0, 0, 12, 12))
+    free(saved)
+
+    command("file_menu", "recover_drafts")
+    choose_draft(project, "theme", "signal.uitheme")
+    ui.activate(named("restore_draft"))
+    assert(ui.popup_open(named("theme_editor")))
+    assert(not fs.exists(path.join(root, "signal.uitheme")))
+    ui.activate(named("theme_save"))
+    saved_theme := ui.read_theme("signal.uitheme", root = root)
+    assert(saved_theme.rules[0].variation == "radio")
+    free(saved_theme)
+    ui.activate(named("theme_close"))
+
+    command("file_menu", "recover_drafts")
+    choose_draft(project, nil, "broken.blrecover")
+    assert(text.starts_with(ui.text(named("recovery_message")), "binary.load"))
+    ui.activate(named("forget_draft"))
+    assert(ui.popup_open(named("forget_dialog")))
+    ui.activate(named("confirm_forget"))
+    ui.activate(named("recovery_later"))
+    expect_no_drafts(project)
+
+    ui.set_value(named("documents"), 0)
+    caption("Save guard draft")
+    designer.update(1.1)
+    external_caption(root, "Later external edit")
+    ui.activate(named("save_button"))
+    assert(text.starts_with(ui.text(named("status")), "ui.save_blueprint: UI asset changed on disk"), ui.text(named("status")))
+    check_caption(root, "hangar.ui", "Later external edit")
+    command("file_menu", "save_blueprint_as")
+    assert(ui.popup_open(named("save_as_dialog")))
+    ui.set_text(named("save_as_path"), "skin.ui")
+    ui.activate(named("write_blueprint_copy"))
+    assert(text.starts_with(ui.text(named("save_as_message")), "ui.save_blueprint: UI asset already exists"))
+    ui.set_text(named("save_as_path"), "guard-copy.ui")
+    ui.activate(named("write_blueprint_copy"))
+    check_caption(root, "guard-copy.ui", "Save guard draft")
+    expect_no_drafts(project)
+
+    caption("Undo this unsaved checkpoint")
+    designer.update(1.1)
+    drafts := recovery.list(project)
+    assert(count(drafts) == 1)
+    free(drafts)
+    command("edit_menu", "undo")
+    designer.update(1.1)
+    expect_no_drafts(project)
+
+    caption("Keep parent edits during rebuild")
+    designer.update(1.1)
+    save_component(project, "Component rebuilt")
+    select_tab("guard-copy.ui")
+    ui.activate(named("save_button"))
+    check_caption(root, "guard-copy.ui", "Keep parent edits during rebuild")
+    expect_no_drafts(project)
+
+    caption("In-memory dependent edit")
+    updated := ui.read_blueprint("guard-copy.ui", root = root)
+    updated.children[0].properties.text = "On-disk dependent edit"
+    ui.save_blueprint("guard-copy.ui", updated, root = root)
+    free(updated)
+    save_component(project, "Component rebuilt again")
+    select_tab("guard-copy.ui")
+    ui.activate(named("save_button"))
+    assert(text.starts_with(ui.text(named("status")), "ui.save_blueprint: UI asset changed on disk"))
+    check_caption(root, "guard-copy.ui", "On-disk dependent edit")
+    command("file_menu", "close_blueprint")
+    ui.activate(named("discard_changes"))
+    expect_no_drafts(project)
+end
+
+export fn run(root : string, mode : string)
+    designer.start(path.join(root, "hangar.ui"), true)
+    if mode == "keep" then
+        caption("Keep this draft")
+        command("file_menu", "quit")
+        assert(ui.popup_open(named("quit_dialog")))
+        ui.activate(named("keep_and_quit"))
+    else if mode == "discard" then
+        assert(ui.popup_open(named("recovery_dialog")))
+        ui.activate(named("restore_draft"))
+        assert(text.ends_with(ui.text(named("status")), "Unsaved changes"))
+        command("file_menu", "close_blueprint")
+        ui.activate(named("discard_changes"))
+        check_caption(root, "hangar.ui", "Later external edit")
+    else if mode == "crash" then crash_session(root)
+    else verify_recovery(root) end
+end
