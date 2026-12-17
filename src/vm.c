@@ -9180,8 +9180,9 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
     }
     if (!failure && (kind == UI_IMAGE || kind == UI_TEXTUREBUTTON || kind == UI_NINEPATCH)) {
         failure = ui_set_skin(node, &skin);
-        if (!failure && kind == UI_IMAGE && args[2].bound) {
-            failure = ui_set_image_mode(node, (UiImageMode)args[2].value.as.enumeration.integer);
+        size_t mode_slot = kind == UI_IMAGE ? 2 : 7;
+        if (!failure && kind != UI_NINEPATCH && args[mode_slot].bound) {
+            failure = ui_set_image_mode(node, (UiImageMode)args[mode_slot].value.as.enumeration.integer);
         }
     }
     if (!failure) {

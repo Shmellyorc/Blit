@@ -1878,7 +1878,7 @@ results after use.
 | Function | Behavior |
 | --- | --- |
 | `ui.image(image, name = "", mode = ui.image_mode.STRETCH)`, `ui.ninepatch(image, borders, name = "")` | Retain an image for display. A `ninepatch` value in the `borders` argument selects the texture region and fill modes. Numeric, vector, and rectangle insets use the stretch-only path. |
-| `ui.button(text, name = "")`, `ui.texturebutton(image, name = "", hover, pressed, disabled, borders, focused)` | Create caption or image buttons. Omit the texture button image to use a theme skin. Missing states use the normal image. |
+| `ui.button(text, name = "")`, `ui.texturebutton(image, name = "", hover, pressed, disabled, borders, focused, mode = ui.image_mode.STRETCH)` | Create caption or image buttons. Omit the texture button image to use a theme skin. Missing states use the normal image. The display mode applies to all the button's plain state textures. |
 | `ui.checkbox(text, checked = false, name = "")`, `ui.toggleswitch(text = "", checked = false, name = "")` | Create controls with a boolean value. |
 | `ui.toggle(node, enabled = true, group = "")` | Enable boolean toggling on a caption or texture button, or assign a group to a toggle control. |
 | `ui.slider(minimum, maximum, value = minimum, increment = 0, name = "", axis, reversed)`, `ui.progressbar(minimum, maximum, value = minimum, increment = 0, name = "", axis, reversed)` | Create controls with a numeric value. A positive increment snaps the value. |
@@ -1887,7 +1887,7 @@ results after use.
 | `ui.range_style(node, axis, reversed, page, arrows)` | Update supplied range presentation settings. Page size and arrow buttons apply to scrollbars. |
 | `ui.spinbox(minimum, maximum, value = minimum, increment = 0, name = "")` | Edit a numeric value with a text field and increment and decrement buttons. |
 | `ui.separator(axis = ui.axis.HORIZONTAL, name = "")`, `ui.hseparator(name = "")`, `ui.vseparator(name = "")` | Create a divider along the chosen axis. |
-| `ui.set_image_mode(node, mode)` | Change the display mode of an Image. |
+| `ui.set_image_mode(node, mode)` | Change how a plain display or skin image fits the node. The equivalent blueprint property is `image_mode`. |
 | `ui.textbox(text = "", name = "")`, `ui.textarea(text = "", name = "")` | Create single-line or multiline text controls. |
 | `ui.optionbutton(options, selected = 0, name = "", dropdown = false)` | Copies 1 to 256 captions and stores the selected zero-based index. Set `dropdown = true` to open a choice list on activation. |
 | `ui.menubutton(text, options, name = "")` | Opens a menu of 1 to 256 commands. Each choice emits its zero-based index through `changed` and keeps the button caption. |
@@ -1902,6 +1902,21 @@ results after use.
 | `ui.set_variation(node, variation)` | Selects a named theme variation for the node. Pass an empty string to use the base settings. |
 | `ui.typography(node, align : font.align, wrap, spacing, line_spacing, direction : font.direction)` | Changes supplied shaping and arrangement options for a caption. |
 | `ui.draw(root, position = vec2(0, 0), size, preview_overlay)` | Lays out and paints a retained tree in logical pixels on the active window or canvas. Omitted dimensions use the root's fixed sizes or the target dimensions. Children paint in ascending layer order with insertion order breaking ties. Scroll, list, and clipped containers restrict rendering to their content bounds. |
+
+Image and TextureButton use the same `ui.image_mode` values. `STRETCH` fills
+the draw bounds and remains the default. `CENTER` keeps the texture's
+original logical dimensions and clips it if it is larger than the draw
+bounds. `FIT` preserves the aspect ratio and fits the whole image. `COVER`
+preserves the aspect ratio and crops the image to fill the bounds. `TILE`
+repeats the source at its original size and clips partial tiles. A slice's
+own dimensions and pixels are used in every mode.
+
+The image mode affects painting. The button's layout and clickable area
+stay fixed when state images of different sizes switch. `ui.set_image_mode`
+also applies to plain node skin images, including a captioned Button with a
+skin from `ui.skin`, a theme or an image-backed background paint. Ninepatch
+and legacy borders have their own sizing rules. CanvasView retains its
+canvas sizing and transform options.
 
 Use the optional `preview_overlay` with a separate retained sample tree.
 Pass a closed popup, an enabled popup button, or a tooltip attached to a

@@ -690,7 +690,7 @@ ui	listview	function	ui_node	?children : any	?spacing : float	?padding : any	?si
 ui	label	function	ui_node	text : any	?size : float	?name : string	?font : font
 ui	image	function	ui_node	image : image	?name : string	?mode : ui_image_mode
 ui	button	function	ui_node	text : string	?name : string
-ui	texturebutton	function	ui_node	?image : image	?name : string	?hover : any	?pressed : any	?disabled : any	?borders : any	?focused : any
+ui	texturebutton	function	ui_node	?image : image	?name : string	?hover : any	?pressed : any	?disabled : any	?borders : any	?focused : any	?mode : ui_image_mode
 ui	checkbox	function	ui_node	text : string	?checked : bool	?name : string
 ui	slider	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool
 ui	progressbar	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool

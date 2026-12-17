@@ -38,8 +38,21 @@ assert(find(button.signals, "pressed") != nil and find(button.signals, "drag_sta
 assert(find(part(button, ui.part.DROP_INDICATOR).states, ui.state.DRAG_ACCEPTED) != nil)
 assert(part(button, ui.part.FRAME) == nil)
 assert(find(property(button, "horizontal").choices, ui.align.STRETCH) != nil)
+assert(property(button, "image_mode").default == ui.image_mode.STRETCH)
 assert(property(button, "columns") == nil and parameter(button, "columns") == nil)
 free(button)
+
+texture_button := ui.control_info(ui.control.TEXTUREBUTTON)
+image_control := ui.control_info(ui.control.IMAGE)
+assert(not parameter(texture_button, "mode").required)
+assert(parameter(texture_button, "mode").type == parameter(image_control, "mode").type)
+assert(property(texture_button, "image_mode").default == ui.image_mode.STRETCH)
+assert(count(property(texture_button, "image_mode").choices) == 5)
+for mode in property(image_control, "image_mode").choices then
+    assert(find(property(texture_button, "image_mode").choices, mode) != nil)
+end
+free(texture_button)
+free(image_control)
 
 grid := ui.control_info(ui.control.GRID)
 columns := property(grid, "columns")

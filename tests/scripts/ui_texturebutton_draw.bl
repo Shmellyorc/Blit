@@ -1,0 +1,192 @@
+import canvas
+import draw
+import image
+import input
+import system
+import ui
+
+const clear_color := #112233
+const normal_color := #6ab8ed
+modes := [ui.image_mode.STRETCH, ui.image_mode.CENTER, ui.image_mode.FIT,
+    ui.image_mode.COVER, ui.image_mode.TILE]
+
+fn save_color(filename : string, width : int, height : int, tint : color)
+    art := image.create(width, height, tint)
+    defer free(art)
+    image.save(art, filename)
+end
+
+fn author()
+    atlas := image.create(20, 16, #e53581)
+    for y in 12 then
+        for x in 12 then image.set_pixel(atlas, x + 4, y + 2, normal_color) end
+    end
+    for y in 4 then
+        for x in 3 then image.set_pixel(atlas, x + 6, y + 6, #285491) end
+    end
+    image.save(atlas, "assets/button.png")
+    free(atlas)
+    save_color("assets/hover.png", 8, 6, #47b688)
+    save_color("assets/pressed.png", 10, 4, #f5bd51)
+    save_color("assets/disabled.png", 4, 10, #7e6bc3)
+    save_color("assets/focused.png", 6, 8, #eb8354)
+
+    blueprint := {control := ui.control.TEXTUREBUTTON, properties := {
+        image := {path := "assets/button.png", region := rect(4, 2, 12, 12)},
+        hover_image := "assets/hover.png", pressed_image := "assets/pressed.png",
+        disabled_image := "assets/disabled.png", focused_image := "assets/focused.png",
+        image_mode := ui.image_mode.CENTER
+    }}
+    defer free(blueprint)
+    ui.save_blueprint("assets/button.ui", blueprint)
+    saved := ui.read_blueprint("assets/button.ui")
+    defer free(saved)
+    assert(saved.properties.image_mode == ui.image_mode.CENTER)
+    assert(saved.properties.image.region == rect(4, 2, 12, 12))
+end
+
+fn readback(node : ui_node, target : canvas) -> image
+    draw.clear(clear_color)
+    ui.draw(node)
+    return canvas.to_image(target)
+end
+
+fn check_centered(result : image, source : image, size : vec2)
+    dimensions := image.size(source)
+    left := (size.x - dimensions.x) / 2
+    top := (size.y - dimensions.y) / 2
+    for y in 28 then
+        for x in 28 then
+            expected := clear_color
+            if x < size.x and y < size.y and x >= left and x < left + dimensions.x and y >= top and y < top + dimensions.y then
+                expected = image.get_pixel(source, convert(x - left, "int"), convert(y - top, "int"))
+            end
+            assert(image.get_pixel(result, x, y) == expected, "Centered texture pixel at {x}, {y}")
+        end
+    end
+end
+
+fn check_state(button : ui_node, root : ui_node, source : image, size : vec2, target : canvas)
+    reference := ui.image(source)
+    defer free(reference)
+    ui.style(reference, size = size)
+    for mode in modes then
+        ui.set_image_mode(button, mode)
+        ui.set_image_mode(reference, mode)
+        actual := readback(root, target)
+        expected := readback(reference, target)
+        for y in 28 then
+            for x in 28 then
+                assert(image.get_pixel(actual, x, y) == image.get_pixel(expected, x, y), "Image and TextureButton differ in {mode} at {x}, {y}")
+            end
+        end
+        if mode == ui.image_mode.CENTER then check_centered(actual, source, size) end
+        assert(ui.bounds(button) == rect(0, 0, size.x, size.y), "Texture or mode changed button bounds")
+        free(actual)
+        free(expected)
+    end
+    ui.set_image_mode(button, ui.image_mode.CENTER)
+end
+
+fn poll(root : ui_node)
+    input.poll()
+    ui.update(root, size = vec2(28, 28))
+end
+
+fn make_button(use_blueprint : bool, normal : image, hover : image, pressed : image, disabled : image, focused : image) -> ui_node
+    if use_blueprint then return ui.load("assets/button.ui") end
+    return ui.texturebutton(normal, hover = hover, pressed = pressed, disabled = disabled,
+                            focused = focused, mode = ui.image_mode.CENTER)
+end
+
+fn qualify(use_blueprint : bool, intrinsic : bool)
+    atlas := image.load("assets/button.png")
+    normal := image.slice(atlas, 4, 2, 12, 12)
+    free(atlas)
+    defer free(normal)
+    hover := image.load("assets/hover.png")
+    pressed := image.load("assets/pressed.png")
+    disabled := image.load("assets/disabled.png")
+    focused := image.load("assets/focused.png")
+    defer free(hover)
+    defer free(pressed)
+    defer free(disabled)
+    defer free(focused)
+    button := make_button(use_blueprint, normal, hover, pressed, disabled, focused)
+    size := vec2(16, 16)
+    if intrinsic then size = vec2(12, 12)
+    else ui.style(button, size = size) end
+    ui.skin_part(button, ui.part.FOCUS, #00000000)
+    root := ui.panel(button, size = vec2(28, 28))
+    defer free(root)
+    presses := 0
+    button.pressed.connect(fn() presses += 1 end)
+    target := canvas.create(28, 28)
+    draw.target(target)
+    ui.focus(nil)
+    actual := readback(root, target)
+    check_centered(actual, normal, size)
+    free(actual)
+    check_state(button, root, normal, size, target)
+    poll(root) // Hover at (1, 1), outside the centered hover image.
+    check_state(button, root, hover, size, target)
+    poll(root)
+    check_state(button, root, pressed, size, target)
+    poll(root)
+    assert(presses == 1, "The button margin must remain clickable")
+    poll(root) // Move off the button while it still holds focus.
+    assert(ui.focused() == button)
+    check_state(button, root, focused, size, target)
+    ui.style(button, enabled = false)
+    poll(root)
+    check_state(button, root, disabled, size, target)
+    poll(root)
+    assert(presses == 1)
+    ui.focus(nil)
+
+    fallback := ui.texturebutton(normal)
+    ui.style(fallback, size = vec2(16, 16))
+    actual = readback(fallback, target)
+    assert(image.get_pixel(actual, 0, 0) == normal_color and image.get_pixel(actual, 15, 15) == normal_color)
+    free(actual)
+    ui.style(fallback, size = vec2(8, 6))
+    ui.set_image_mode(fallback, ui.image_mode.CENTER)
+    actual = readback(fallback, target)
+    check_centered(actual, normal, vec2(8, 6))
+    free(actual)
+    ui.style(fallback, size = vec2(16, 16))
+    ui.skin(fallback, normal, borders = 2)
+    actual = readback(fallback, target)
+    assert(image.get_pixel(actual, 0, 0) == normal_color and image.get_pixel(actual, 15, 15) == normal_color)
+    free(actual)
+    ui.skin(fallback, normal, borders = ninepatch(rect(0, 0, 12, 12), rect(2, 2, 2, 2)))
+    actual = readback(fallback, target)
+    assert(image.get_pixel(actual, 0, 0) == normal_color and image.get_pixel(actual, 15, 15) == normal_color)
+    free(actual)
+    free(fallback)
+
+    captioned := ui.button("")
+    ui.style(captioned, size = vec2(16, 16), minimum = vec2(0, 0))
+    ui.set_image_mode(captioned, ui.image_mode.CENTER)
+    ui.skin(captioned, normal)
+    actual = readback(captioned, target)
+    check_centered(actual, normal, vec2(16, 16))
+    free(actual)
+    ui.skin_part(captioned, ui.part.BACKGROUND, normal)
+    actual = readback(captioned, target)
+    check_centered(actual, normal, vec2(16, 16))
+    free(actual)
+    free(captioned)
+    draw.target(nil)
+    free(target)
+end
+
+args := system.arguments()
+if count(args) > 0 and args[0] == "author" then
+    author()
+else
+    qualify(count(args) == 0, count(args) > 0 and args[0] == "intrinsic")
+    print("Texture button modes, pixels and hit bounds verified")
+end
+free(args)
+free(modes)

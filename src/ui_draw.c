@@ -145,32 +145,15 @@ static const char *draw_window_grip(const UiDraw *draw, const UiNode *node, uint
     return failure;
 }
 
-static const char *skin_image(Graphics *graphics, Rect box, Image *image, const UiSkin *skin, uint32_t tint)
-{
-    if (!drawable(box)) {
-        return NULL;
-    }
-    if (skin->has_patch) {
-        PatchDraw options = {.bounds = box, .tint = tint};
-        return graphics_draw_ninepatch(graphics, (TextureSource){.image = image},
-                                       ninepatch_geometry(skin->patch), &options);
-    }
-    UiInsets b = skin->borders;
-    if (b.left + b.top + b.right + b.bottom > 0) {
-        PatchDraw options = {.bounds = box, .tint = tint};
-        return graphics_draw_legacy_ninepatch(graphics, (TextureSource){.image = image},
-                                              (Rect){b.left, b.top, b.right, b.bottom}, &options);
-    }
-    ImageView size = image_view(image);
-    SpriteDraw options = {.position = {box.x, box.y}, .scale = {box.width / size.width, box.height / size.height},
-                          .tint = tint};
-    return graphics_blit_image(graphics, image, &options);
-}
-
 static const char *draw_image_mode(Graphics *graphics, Rect box, Image *image, UiImageMode mode, uint32_t tint)
 {
     if (!drawable(box)) return NULL;
     ImageView view = image_view(image);
+    if (mode == UI_IMAGE_STRETCH) {
+        SpriteDraw options = {.position = {box.x, box.y}, .scale = {box.width / view.width, box.height / view.height},
+                              .tint = tint};
+        return graphics_blit_image(graphics, image, &options);
+    }
     Rect source = {0, 0, view.width, view.height};
     if (mode == UI_IMAGE_TILE) {
         Ninepatch patch = {.source = source, .center = PATCH_TILE};
@@ -191,20 +174,36 @@ static const char *draw_image_mode(Graphics *graphics, Rect box, Image *image, U
     return graphics_blit_image(graphics, image, &draw);
 }
 
+static const char *skin_image(Graphics *graphics, Rect box, Rect display, Image *image,
+                              const UiSkin *skin, UiImageMode mode, uint32_t tint)
+{
+    if (!drawable(box)) return NULL;
+    if (skin->has_patch) {
+        PatchDraw options = {.bounds = box, .tint = tint};
+        return graphics_draw_ninepatch(graphics, (TextureSource){.image = image},
+                                       ninepatch_geometry(skin->patch), &options);
+    }
+    UiInsets b = skin->borders;
+    if (b.left + b.top + b.right + b.bottom > 0) {
+        PatchDraw options = {.bounds = box, .tint = tint};
+        return graphics_draw_legacy_ninepatch(graphics, (TextureSource){.image = image},
+                                              (Rect){b.left, b.top, b.right, b.bottom}, &options);
+    }
+    return draw_image_mode(graphics, display, image, mode, tint);
+}
+
 static const char *draw_background(const UiDraw *draw, const UiNode *node, const UiTheme *theme,
                                    uint32_t tint, UiSkinState state, Image *image, const UiSkin *skin, const UiPartRule *part)
 {
-    if (part) {
+    if (part || image) {
+        UiImageMode mode = node->node_overrides ? node->node_overrides->image_mode : UI_IMAGE_STRETCH;
+        Rect display = node->kind == UI_IMAGE && mode != UI_IMAGE_STRETCH ? ui_content_bounds(node) : node->bounds;
+        if (!part) return skin_image(draw->graphics, node->bounds, display, image, skin, mode, tint);
+        if (mode != UI_IMAGE_STRETCH && part->image && !part->patch.source[2])
+            return draw_image_mode(draw->graphics, display, part->image, mode, color_multiply(tint, part->color));
         return paint_part(draw->graphics, node->bounds, part, tint);
     }
     uint32_t color = node->background;
-    if (image) {
-        if (node->kind == UI_IMAGE && node->node_overrides && !skin->has_patch &&
-            node->node_overrides->image_mode != UI_IMAGE_STRETCH) {
-            return draw_image_mode(draw->graphics, ui_content_bounds(node), image, node->node_overrides->image_mode, tint);
-        }
-        return skin_image(draw->graphics, node->bounds, image, skin, tint);
-    }
     if (!node->has_background) {
         if (theme->defined & (1u << UI_BACKGROUND_COLOR)) {
             color = theme->colors[UI_BACKGROUND_COLOR];

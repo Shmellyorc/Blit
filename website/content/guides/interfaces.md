@@ -189,6 +189,26 @@ preview has no open popup to dismiss.
 
 ## Retained UI / UI visuals and values
 
+### Center a pixel-art button texture
+
+Image and TextureButton use `ui.image_mode` to stretch, center, fit, cover,
+or tile a texture. `CENTER` keeps a 12×12 atlas slice at 12×12 logical
+pixels inside a 16×16 button. The whole button remains clickable in every
+state. Choose `image_mode` in BlitUI's inspector for a saved blueprint.
+
+```blit
+import image
+import ui
+
+atlas := image.load("assets/graphics/ui.png")
+gear := image.slice(atlas, 60, 0, 12, 12)
+button := ui.texturebutton(gear, mode = ui.image_mode.CENTER)
+ui.style(button, size = vec2(16, 16))
+free(gear)
+free(atlas)
+free(button)
+```
+
 ### Preview and save a theme
 
 Apply the same theme document to a retained preview or save it for a game.

@@ -154,7 +154,8 @@ const char *ui_set_canvas_transform(UiNode *node, double zoom, Vec2 pan)
 
 const char *ui_set_image_mode(UiNode *node, UiImageMode mode)
 {
-    if (node->kind != UI_IMAGE || (unsigned)mode >= UI_IMAGE_MODE_COUNT) return "invalid image display mode";
+    if (!ui_property_applies(node->kind, UI_PROP_IMAGE_MODE) || (unsigned)mode >= UI_IMAGE_MODE_COUNT)
+        return "invalid image display mode";
     if (!node->node_overrides && mode == UI_IMAGE_STRETCH) return NULL;
     if (!ui_make_node_overrides(node)) return "out of memory configuring UI image";
     node->node_overrides->image_mode = mode;

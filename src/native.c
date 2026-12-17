@@ -1531,7 +1531,7 @@ static const ParameterInfo ui_image_mode_parameters[] = {
 static const ParameterInfo ui_texturebutton_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("hover", TYPE_ANY),
     GAME_PARAMETER("pressed", TYPE_ANY), GAME_PARAMETER("disabled", TYPE_ANY), GAME_PARAMETER("borders", TYPE_ANY),
-    GAME_PARAMETER("focused", TYPE_ANY),
+    GAME_PARAMETER("focused", TYPE_ANY), GAME_PARAMETER("mode", TYPE_UI_IMAGE_MODE),
 };
 static const ParameterInfo ui_ninepatch_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("borders", TYPE_ANY), GAME_PARAMETER("name", TYPE_STRING),
@@ -2490,7 +2490,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_IMAGE] = {TEXT("image"), ui_image_control_parameters, 1, 3, TYPE_UI_NODE},
     [NATIVE_UI_SET_IMAGE_MODE] = {TEXT("set_image_mode"), ui_image_mode_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_BUTTON] = {TEXT("button"), ui_caption_parameters, 1, 2, TYPE_UI_NODE},
-    [NATIVE_UI_TEXTUREBUTTON] = {TEXT("texturebutton"), ui_texturebutton_parameters, 0, 7, TYPE_UI_NODE},
+    [NATIVE_UI_TEXTUREBUTTON] = {TEXT("texturebutton"), ui_texturebutton_parameters, 0, 8, TYPE_UI_NODE},
     [NATIVE_UI_CHECKBOX] = {TEXT("checkbox"), ui_checkbox_parameters, 1, 3, TYPE_UI_NODE},
     [NATIVE_UI_SLIDER] = {TEXT("slider"), ui_range_parameters, 2, 7, TYPE_UI_NODE},
     [NATIVE_UI_PROGRESSBAR] = {TEXT("progressbar"), ui_range_parameters, 2, 7, TYPE_UI_NODE},

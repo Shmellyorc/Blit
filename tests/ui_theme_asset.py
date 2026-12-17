@@ -119,6 +119,32 @@ def swatch_trace(project):
         assert command(packaged, packaged.parent, "--blit-replay-input", trace) == expected
 
 
+def texturebutton_trace(project):
+    project = project / "texture-button"
+    (project / "assets").mkdir(parents=True)
+    script = "main.bl"
+    expected = "Texture button modes, pixels and hit bounds verified"
+    shutil.copyfile(SOURCE / "tests/scripts/ui_texturebutton_draw.bl", project / script)
+    command(BLIT, project, script, "--", "author")
+    press, release = bytes((3, 1)), bytes((4, 1))
+    frames = [(1, 1, b""), (1, 1, press), (1, 1, release), (24, 24, b""), (1, 1, press), (1, 1, release)]
+    trace = project / "button.inp"
+    trace.write_bytes(b"BLITINPT\x01\0\0\0" + b"".join(
+        struct.pack("<QHBBdddddd", 16666667, int(bool(event)), 1, 0, x, y, 0, 0, 0, 0) + event
+        for x, y, event in frames
+    ))
+    for arguments in ((), ("--", "explicit"), ("--", "intrinsic")):
+        assert command(BLIT, project, "--debug-memory", "--replay-input", trace, script, *arguments) == expected
+    if PACKAGE:
+        (project / "publish.json").write_text(json.dumps({
+            "name": "Texture Button Fixture", "id": "org.blit.texture-button-fixture", "version": "1.0.0",
+            "assets": {"include": ["assets/button.ui"]},
+        }), encoding="utf-8")
+        packaged = Path(command(BLIT, project, "build", "--backend", "vm", script).splitlines()[-1])
+        assert not list(packaged.parent.rglob("*.bl"))
+        assert command(packaged, packaged.parent, "--blit-replay-input", trace) == expected
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="blit binary UI theme ") as temporary:
         project = Path(temporary)
@@ -147,6 +173,7 @@ def main():
             editing_trace(project)
             chrome_trace(project)
             swatch_trace(project)
+            texturebutton_trace(project)
             return
 
         script = (SOURCE / "tests/scripts/ui_theme_asset_load.bl").read_text(encoding="utf-8")

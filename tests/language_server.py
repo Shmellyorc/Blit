@@ -1112,6 +1112,13 @@ with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Cl
     assert [item["label"] for item in choices] == ["Source.bl"], choices
     choices = complete_line('ui.read_blueprint(path = "Lo", root = "Workspace")', '"Lo')
     assert [item["label"] for item in choices] == ["Local.ui"], choices
+    source, diagnostics = edit('ui.texturebutton(mode = ui.image_mode.CENTER)')
+    assert not diagnostics, diagnostics
+    signature = client.query("textDocument/signatureHelp", choose(uri, source, 7, "mode = ", True))
+    assert signature["activeParameter"] == 7 and "mode : ui_image_mode" in signature["signatures"][0]["label"], signature
+    choices = complete_line('ui.texturebutton(mode = ui.image_mode.)', 'ui.image_mode.')
+    assert {item["label"] for item in choices if item["detail"] == "ui_image_mode"} == {
+        "STRETCH", "CENTER", "FIT", "COVER", "TILE"}, choices
     source, diagnostics = edit('ui.rebuild_project(ui.open_project(), revisions = true)')
     assert not diagnostics, diagnostics
     signature = client.query("textDocument/signatureHelp", choose(uri, source, 7, "revisions = ", True))
