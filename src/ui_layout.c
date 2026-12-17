@@ -1187,9 +1187,27 @@ const char *ui_layout_item_rows(UiNode *view)
     UiItemTemplate *template = view->node_overrides->item_template;
     if (!template) return NULL;
     const UiCollection *collection = view->node_overrides->collection;
-    for (size_t i = 0; i < view->child_count; ++i) view->children[i]->suppressed = true;
+    if (collection->retained_rows) {
+        // A reorder can move a retained row to another position between layouts.
+        for (size_t i = 0; i < template->active_row_count; ++i) {
+            UiNode *row = template->active_rows[i];
+            row->suppressed = true;
+            row->active_item_row = 0;
+        }
+        template->active_row_count = 0;
+    } else {
+        for (size_t i = 0; i < view->child_count; ++i) view->children[i]->suppressed = true;
+    }
     for (size_t i = ui_next_item_row(view, SIZE_MAX); i != SIZE_MAX; i = ui_next_item_row(view, i)) {
         UiNode *row = ui_item_row_node(view, i);
+        if (collection->retained_rows) {
+            size_t count = template->active_row_count;
+            if (count == template->active_row_capacity &&
+                !reserve(&template->active_rows, &template->active_row_capacity, count + 1, sizeof *template->active_rows))
+                return "out of memory tracking visible retained UI collection rows";
+            template->active_rows[count] = row;
+            row->active_item_row = (uint32_t)++template->active_row_count;
+        }
         row->suppressed = false;
         if (template->caption.length) {
             UiNode *caption = template->blueprint ?

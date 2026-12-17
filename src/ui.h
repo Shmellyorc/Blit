@@ -300,6 +300,7 @@ bool ui_is_collection_kind(UiKind kind);
 bool ui_has_items(const UiNode *node);
 bool ui_item_content(const UiNode *node);
 bool ui_has_item_templates(const UiNode *node);
+bool ui_has_item_template_children(const UiNode *node);
 bool ui_accepts_item_content(const UiNode *view, const UiNode *child);
 const char *ui_set_item_template(UiNode *view, Value factory, Value binder, Text caption);
 Value ui_item_binder(const UiNode *view);

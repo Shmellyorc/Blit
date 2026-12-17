@@ -840,6 +840,7 @@ void ui_destroy_item_template(UiItemTemplate *template)
     value_release(template->factory);
     value_release(template->binder);
     free((char *)template->caption.data);
+    free(template->active_rows);
     free(template);
 }
 

@@ -9662,9 +9662,10 @@ static bool sync_ui_item_rows(Vm *vm, const Frame *frame, Value owner, UiNode *n
         }
         if (!ui_failure(vm, frame, operation, ui_layout_item_rows(node))) return false;
     }
+    if (!ui_has_item_template_children(node)) return true;
     for (size_t i = 0; i < ui_child_count(node); ++i) {
         UiNode *child = ui_child(node, i);
-        if (ui_overlay_kind(ui_kind(child))) continue;
+        if (!ui_has_item_templates(child) || ui_overlay_kind(ui_kind(child))) continue;
         Rect child_clip = clip;
         if (collection) {
             Rect row = ui_bounds(child);

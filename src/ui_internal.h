@@ -153,6 +153,9 @@ struct UiItemTemplate {
     size_t first;
     size_t end;
     size_t columns;
+    UiNode **active_rows;
+    size_t active_row_count;
+    size_t active_row_capacity;
     bool reset_rows;
 };
 
@@ -270,6 +273,7 @@ struct UiNode {
     unsigned style_overrides;
     UiTheme theme;
     UiTheme themed_colors;
+    uint32_t item_template_children;
     UiThemeResource *theme_resource;
     UiNode *theme_previous;
     UiNode *theme_next;
@@ -278,7 +282,7 @@ struct UiNode {
     UiNodeOverrides *node_overrides;
     UiSkin skin;
     TextAlign themed_alignment;
-    bool has_theme_ancestor;
+    uint32_t active_item_row;
     TextLayoutOptions text_style;
     UiRange range;
     Text *choices;
@@ -305,7 +309,8 @@ struct UiNode {
     bool has_themed_parts;
     bool responsive_layout;
     bool suppressed;
-    bool has_item_templates;
+    bool has_item_templates : 1;
+    bool has_theme_ancestor : 1;
 };
 
 static inline UiComposition *ui_composition(const UiNode *node)

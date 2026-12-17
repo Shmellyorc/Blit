@@ -247,6 +247,7 @@ void ui_destroy(UiNode *node)
     if (tooltip) ui_detach(tooltip);
     for (size_t i = 0; i < node->child_count; ++i) {
         node->children[i]->parent = NULL;
+        node->children[i]->active_item_row = 0;
         node->children[i]->suppressed = false;
         ui_refresh_theme_tree(node->children[i]);
     }
@@ -559,14 +560,22 @@ bool ui_has_item_templates(const UiNode *node)
     return node->has_item_templates;
 }
 
+bool ui_has_item_template_children(const UiNode *node)
+{
+    return node->item_template_children != 0;
+}
+
 void ui_refresh_item_templates(UiNode *node)
 {
     for (; node; node = node->parent) {
-        bool present = node->node_overrides && node->node_overrides->item_template;
-        for (size_t i = 0; i < node->child_count && !present; ++i)
-            present = node->children[i]->has_item_templates;
+        bool present = node->item_template_children || ui_item_template(node);
         if (present == node->has_item_templates) break;
         node->has_item_templates = present;
+        UiNode *parent = node->parent;
+        // Tooltips are synchronized separately when they are shown.
+        if (!parent || ui_tooltip(parent) == node) break;
+        if (present) ++parent->item_template_children;
+        else --parent->item_template_children;
     }
 }
 
@@ -584,9 +593,19 @@ static void unlink_child(UiNode *parent, UiNode *child)
     }
     --parent->child_count;
     memmove(parent->children + index, parent->children + index + 1, (parent->child_count - index) * sizeof *parent->children);
+    if (child->active_item_row) {
+        UiItemTemplate *template = parent->node_overrides->item_template;
+        UiNode *last = template->active_rows[--template->active_row_count];
+        template->active_rows[child->active_item_row - 1] = last;
+        last->active_item_row = child->active_item_row;
+        child->active_item_row = 0;
+    }
     child->parent = NULL;
     child->suppressed = false;
-    if (child->has_item_templates) ui_refresh_item_templates(parent);
+    if (child->has_item_templates) {
+        --parent->item_template_children;
+        ui_refresh_item_templates(parent);
+    }
     if (child->responsive_layout && !ui_has_items(parent)) responsive_child(parent, false);
     parent->paint_dirty = true;
     if (parent->kind == UI_TABPANEL) {
@@ -622,11 +641,15 @@ void ui_attach(UiNode *parent, UiNode *child)
     }
     child->parent = parent;
     parent->children[parent->child_count++] = child;
-    if (child->has_item_templates && !parent->has_item_templates) ui_refresh_item_templates(parent);
+    if (child->has_item_templates) {
+        ++parent->item_template_children;
+        ui_refresh_item_templates(parent);
+    }
     if (child->node_overrides && child->node_overrides->toggle_group.length && ui_checked(child)) {
         ui_set_checked(child, true);
     }
-    if (child->responsive_layout && !ui_collection(parent)) responsive_child(parent, true);
+    const UiCollection *collection = ui_collection(parent);
+    if (child->responsive_layout && !collection) responsive_child(parent, true);
     parent->paint_dirty = true;
     if (parent->kind == UI_TABPANEL) {
         UiPageLayout *pages = ui_pages(parent);
@@ -635,6 +658,8 @@ void ui_attach(UiNode *parent, UiNode *child)
         child->suppressed = child != pages->active;
     } else if (parent->kind == UI_FOLDPANEL) {
         child->suppressed = !ui_expanded(parent);
+    } else if (collection && collection->retained_rows) {
+        child->suppressed = true;
     }
     if ((!parent->measure_dirty || !parent->arrange_dirty) &&
         (ui_participates(child) || (parent->kind == UI_TABPANEL && child->style.visible))) {

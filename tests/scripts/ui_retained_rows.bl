@@ -1,6 +1,12 @@
 import ui
 import text
 
+fn visible(row : ui_node) -> bool
+    info := ui.layout_info(row)
+    defer free(info)
+    return info.visible_bounds.width > 0 and info.visible_bounds.height > 0
+end
+
 fn verify(view : ui_node, tree : bool)
     state := { created := 0, rows := {} }
     defer free(state)
@@ -23,28 +29,30 @@ fn verify(view : ui_node, tree : bool)
     ui.layout(view, size = vec2(50, 42))
     assert(state.created == 24 and ui.child_count(view) == 0)
     first := state.rows[0]
-    assert(ui.text(first) == "Item 0")
+    assert(ui.text(first) == "Item 0" and visible(first))
     if tree then
         assert(get(state.rows, 10) == nil)
         ui.set_item_expanded(view, 0, true)
         ui.layout(view, size = vec2(50, 42))
         child := state.rows[10]
-        assert(ui.text(child) == "Item 10")
+        assert(ui.text(child) == "Item 10" and visible(child))
         ui.set_item_expanded(view, 0, false)
         ui.layout(view, size = vec2(50, 42))
+        assert(not visible(child))
         ui.set_item_expanded(view, 0, true)
         ui.layout(view, size = vec2(50, 42))
-        assert(state.rows[10] == child)
+        assert(state.rows[10] == child and visible(child))
     end
     ui.select_item(view, 23)
     ui.layout(view, size = vec2(50, 42))
     last := state.rows[23]
-    assert(last != first and ui.text(last) == "Item 23")
-    assert(ui.text(first) == "Item 0")
+    assert(last != first and ui.text(last) == "Item 23" and visible(last))
+    assert(ui.text(first) == "Item 0" and not visible(first))
     ui.move_item(view, 23, view, target = 0, position = "before")
     ui.set_scroll(view, vec2(0, 0))
     ui.layout(view, size = vec2(50, 42))
     assert(state.rows[23] == last and ui.bounds(last).y < ui.bounds(first).y)
+    assert(visible(last) and visible(first))
     ui.set_item(view, 23, text = "New caption")
     ui.layout(view, size = vec2(100, 42))
     assert(ui.text(last) == "New caption" and state.created == 24)
@@ -64,12 +72,54 @@ fn verify(view : ui_node, tree : bool)
     ui.set_item_template(view, nil)
 end
 
+fn verify_nested()
+    state := { rows := {}, created := 0 }
+    defer free(state)
+    outer := ui.listview(padding = 0, spacing = 0)
+    defer free(outer)
+    items := [{id := 0, text := "First"}, {id := 1, text := "Last"}]
+    defer free(items)
+    inner_items := [{id := 0, text := "Nested"}]
+    defer free(inner_items)
+    ui.set_items(outer, items, item_size = vec2(40, 24), virtualized = false)
+    ui.set_item_template(outer, fn() -> ui_node
+        inner := ui.listview(padding = 0, spacing = 0)
+        ui.set_items(inner, inner_items, item_size = vec2(40, 12))
+        return inner
+    end, caption = "", bind = fn(row : ui_node, id : int)
+        state.rows[id] = row
+    end)
+    ui.layout(outer, size = vec2(40, 24))
+    first := state.rows[0]
+    factory := fn() -> ui_node
+        state.created += 1
+        return ui.label("", name = "caption")
+    end
+    ui.set_item_template(first, factory)
+    ui.layout(outer, size = vec2(40, 24))
+    assert(state.created == 1 and visible(first))
+    ui.set_scroll(outer, vec2(0, 24))
+    ui.layout(outer, size = vec2(40, 24))
+    assert(state.created == 1 and not visible(first))
+    ui.set_item_template(state.rows[1], factory)
+    ui.layout(outer, size = vec2(40, 24))
+    assert(state.created == 2)
+    ui.set_item_template(state.rows[1], nil)
+    ui.set_scroll(outer, vec2(0, 0))
+    ui.layout(outer, size = vec2(40, 24))
+    assert(state.created == 3 and state.rows[0] == first and visible(first))
+    ui.set_item_template(first, nil)
+    ui.set_item_template(outer, nil)
+    ui.layout(outer, size = vec2(40, 24))
+end
+
 list := ui.listview()
 grid := ui.gridview()
 tree := ui.treeview()
 verify(list, false)
 verify(grid, false)
 verify(tree, true)
+verify_nested()
 free(list)
 free(grid)
 free(tree)
