@@ -1200,15 +1200,21 @@ static const char *draw_ui_frame(UiNode *root, Graphics *graphics, ObjectHandle 
     Rect viewport = {0, 0, size.x, size.y};
     Rect clip = clipped ? ui_intersection(previous, viewport) : viewport;
     UiDraw draw = {.graphics = graphics, .focused = focused, .hovered = hovered, .pressed = pressed, .interaction = interaction};
-    if (interaction && interaction->overlay_count) {
+    if (interaction && focused.generation) {
+        // Layout and ownership can change between input dispatch and drawing.
         const UiNode *layer = resolve(context, focused);
-        while (layer && !ui_overlay_kind(layer->kind)) layer = layer->parent;
-        draw.focused_overlay = layer;
-        if (interaction->overlay_pointer.generation) {
-            // Applying a drag sample can move the title or grip after input routes the pointer.
-            draw.chrome_hover = resolve(context, interaction->overlay_pointer);
-            draw.chrome_hover_part = ui_overlay_chrome_part(draw.chrome_hover, interaction->pointer);
+        if (!ui_focusable(layer) ||
+            (interaction->overlay_count && !ui_focus_allowed(interaction, layer, resolve, context))) {
+            draw.focused = (ObjectHandle){0};
+        } else if (interaction->overlay_count) {
+            while (layer && !ui_overlay_kind(layer->kind)) layer = layer->parent;
+            draw.focused_overlay = layer;
         }
+    }
+    if (interaction && interaction->overlay_count && interaction->overlay_pointer.generation) {
+        // Applying a drag sample can move the title or grip after input routes the pointer.
+        draw.chrome_hover = resolve(context, interaction->overlay_pointer);
+        draw.chrome_hover_part = ui_overlay_chrome_part(draw.chrome_hover, interaction->pointer);
     }
     const char *failure = ui_in_flow(root) ? draw_node(&draw, root, (UiTheme){0}, UINT32_MAX, clip, true) : NULL;
     if (interaction && object_handle_equal(root->handle, interaction->root)) {

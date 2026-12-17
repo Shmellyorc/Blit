@@ -1,0 +1,197 @@
+import canvas
+import draw
+import image
+import input
+import patch
+import system
+import ui
+import window
+
+const background := #263853
+const normal_chrome := #456d87
+const focused_chrome := #efb679
+const focus_ink := #9ad6bf
+const clear_color := #172138
+
+fn author()
+    atlas := image.create(7, 3, #ed60b6)
+    defer free(atlas)
+    for y in 3 then
+        for x in 2..5 then image.set_pixel(atlas, x, y, #ffffff) end
+    end
+    image.save(atlas, "assets/focus.png")
+    theme := {rules := [
+        {control := ui.control.ALL, parts := [
+            {part := ui.part.FOCUS, state := ui.state.FOCUSED, color := focus_ink, image := "assets/focus.png",
+             region := rect(2, 0, 3, 3),
+             patch := ninepatch(rect(0, 0, 3, 3), rect(1, 1, 1, 1), center = patch.fill.NONE)}
+        ]},
+        {control := ui.control.HSPLIT, parts := [
+            {part := ui.part.BACKGROUND, color := background},
+            {part := ui.part.BACKGROUND, state := ui.state.FOCUSED, color := focused_chrome}
+        ]},
+        {control := ui.control.UIWINDOW, parts := [
+            {part := ui.part.TITLE_BAR, color := normal_chrome},
+            {part := ui.part.TITLE_BAR, state := ui.state.FOCUSED, color := focused_chrome},
+            {part := ui.part.FRAME, color := #ac7774},
+            {part := ui.part.FRAME, state := ui.state.FOCUSED, color := #8e4f99}
+        ]}
+    ]}
+    defer free(theme)
+    ui.save_theme("assets/focus.uitheme", theme)
+end
+
+fn shot(root : ui_node, target : canvas) -> image
+    draw.clear(clear_color)
+    ui.draw(root)
+    return canvas.to_image(target)
+end
+
+fn color_at(pixels : image, x : int, y : int, expected : color, label : string)
+    actual := image.get_pixel(pixels, x, y)
+    assert(actual == expected, "{label} at ({x},{y}) expected {expected}, got {actual}")
+end
+
+fn install_theme(root : ui_node)
+    theme := ui.load_theme("assets/focus.uitheme")
+    ui.set_theme(root, theme)
+    free(theme)
+end
+
+fn poll(root : ui_node)
+    input.poll()
+    ui.update(root)
+end
+
+fn offset_from(origin : int, offset : int) -> int
+    return origin + offset
+end
+
+fn verify_split(target : canvas)
+    split := ui.hsplit([ui.panel(), ui.panel()], size = vec2(120, 64))
+    defer free(split)
+    install_theme(split)
+    blurred := 0
+    split.blurred.connect(fn() blurred += 1 end)
+    ui.focus(split)
+    pixels := shot(split, target)
+    color_at(pixels, 0, 10, focus_ink, "Split focus outline")
+    color_at(pixels, 10, 10, focused_chrome, "Split focused background")
+    free(pixels)
+
+    second := ui.child(split, 1)
+    ui.style(second, visible = false)
+    pixels = shot(split, target)
+    color_at(pixels, 0, 10, background, "Lost divider removes focus outline")
+    color_at(pixels, 10, 10, background, "Lost divider restores normal background")
+    free(pixels)
+    assert(blurred == 0, "Drawing keeps focus signals in the input path")
+    poll(split)
+    assert(ui.focused() == nil and blurred == 1)
+
+    ui.style(second, visible = true)
+    ui.focus(split)
+    pixels = shot(split, target)
+    color_at(pixels, 0, 10, focus_ink, "Restored divider takes focus")
+    free(pixels)
+end
+
+fn verify_window(target : canvas)
+    first := ui.button("")
+    body := ui.panel(first, size = vec2(70, 29))
+    alternate := ui.button("")
+    ui.style(alternate, size = vec2(54, 24), offset = vec2(76, 0))
+    layer := ui.window([body, alternate], title = "", size = vec2(152, 100))
+    ui.style(layer, offset = vec2(24, 12), padding = 0, minimum = vec2(0, 0))
+    root := ui.panel(layer, size = vec2(224, 148))
+    defer free(root)
+    install_theme(root)
+    blurred := 0
+    first.blurred.connect(fn() blurred += 1 end)
+    ui.open_popup(layer)
+    assert(ui.focused() == first)
+    pixels := shot(root, target)
+    color_at(pixels, offset_from(24, 31), 23, focused_chrome, "Window focused title")
+    color_at(pixels, 24, 62, focus_ink, "Window focus outline")
+    free(pixels)
+
+    ui.style(body, enabled = false)
+    pixels = shot(root, target)
+    color_at(pixels, 55, 23, normal_chrome, "Window title with disabled focus owner")
+    color_at(pixels, 24, 62, #ac7774, "Window normal frame with disabled child focus")
+    free(pixels)
+    assert(blurred == 0)
+    poll(root)
+    assert(ui.focused() == alternate and blurred == 1)
+    pixels = shot(root, target)
+    color_at(pixels, 55, 23, focused_chrome, "Window receives focus through another child")
+    free(pixels)
+end
+
+fn verify_modal(target : canvas)
+    first := ui.button("")
+    second := ui.button("")
+    ui.style(second, offset = vec2(55, 4), size = vec2(46, 22))
+    dialog := ui.dialog([first, second], title = "", size = vec2(120, 80))
+    ui.style(dialog, padding = 0)
+    root := ui.panel(dialog, size = vec2(224, 148))
+    defer free(root)
+    install_theme(root)
+    ui.skin_part(dialog, ui.part.BACKDROP, #00000000)
+    ui.skin_part(first, ui.part.BACKGROUND, background)
+    ui.skin_part(first, ui.part.FOCUS, focus_ink, state = ui.state.FOCUSED)
+    ui.open_popup(dialog)
+    assert(ui.focused() == first)
+    ui.reparent(root, first)
+    ui.style(first, offset = vec2(8, 6), size = vec2(26, 20), minimum = vec2(0, 0))
+    pixels := shot(root, target)
+    color_at(pixels, 16, 13, background, "Reparent outside the active modal")
+    free(pixels)
+    poll(root)
+    assert(ui.focused() == second)
+
+    ui.close_popup(dialog)
+    ui.focus(first)
+    pixels = shot(root, target)
+    color_at(pixels, 16, 13, focus_ink, "Focus after modal dismissal")
+    free(pixels)
+end
+
+fn verify_clip(target : canvas)
+    button := ui.button("")
+    ui.style(button, size = vec2(78, 25), minimum = vec2(0, 0))
+    ui.skin_part(button, ui.part.BACKGROUND, background)
+    clipper := ui.panel(button, size = vec2(35, 25), padding = 0)
+    defer free(clipper)
+    ui.style(clipper, clip = true)
+    install_theme(clipper)
+    ui.focus(button)
+    pixels := shot(clipper, target)
+    color_at(pixels, 28, 0, focus_ink, "Visible focus edge")
+    color_at(pixels, 34, 1, background, "No focus edge at the crop")
+    color_at(pixels, 35, 0, clear_color, "Clipped focus pixels")
+    free(pixels)
+    ui.style(clipper, enabled = false)
+    pixels = shot(clipper, target)
+    color_at(pixels, 28, 0, background, "Disabled ancestor hides focus")
+    free(pixels)
+end
+
+fn verify()
+    window.create(224, 148, "Retained focus paint qualification", hidden = true)
+    target := canvas.create(224, 148)
+    draw.target(target)
+    verify_split(target)
+    verify_window(target)
+    verify_modal(target)
+    verify_clip(target)
+    draw.target(nil)
+    free(target)
+    window.close()
+    print("Retained focus paint verified")
+end
+
+args := system.arguments()
+defer free(args)
+if find(args, "author") != nil then author()
+else verify() end

@@ -2179,6 +2179,11 @@ dispatch. A manual loop can call `input.poll()` before updating. A program
 with several panels can update one common root to share focus. Headless input
 tests can supply an explicit size.
 
+Focus paint follows the control's current visibility, enabled ancestors and
+modal scope. Layout or hierarchy changes between input and drawing can hide
+an ineligible focus skin immediately. Interaction updates dispatch focus
+and blur signals.
+
 The topmost eligible control under the pointer receives the press. Pointer
 hit testing uses logical window coordinates and respects ancestor clipping.
 Buttons activate on release over the captured control. A captured slider
