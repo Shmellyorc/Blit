@@ -133,22 +133,69 @@ end
 
 export fn place(projection : array, source : int, target : int, placement : string) -> int
     if not can_place(projection, source, target, placement) then throw "Invalid hierarchy drop" end
+    moved := detach(projection, source)
+    return insert_node(projection, moved, target, placement, "child")
+end
+
+export fn insert_node(projection : array, node : dict, target : int, placement : string, relation : string) -> int
     anchor := tree_node(projection[target])
     parent := anchor
     if placement != "inside" then parent = tree_node(projection[projection[target].parent]) end
-    moved := detach(projection, source)
-    if parent.children == nil then parent.children = [] end
-    if placement == "inside" then
-        add(parent.children, moved)
+    if relation != "child" then
+        parent[relation] = node
+    else if parent.children == nil then
+        parent.children = [node]
+    else if placement == "inside" then
+        add(parent.children, node)
     else
         index := find(parent.children, anchor)
         if placement == "after" then index += 1 end
-        add(parent.children, moved, index = index)
+        add(parent.children, node, index = index)
     end
     entries := rows(tree_node(projection[0]))
-    selected := index_of(entries, moved)
+    selected := index_of(entries, node)
     free(entries)
     return selected
+end
+
+export fn component_parents(assets : array, current : string) -> dict
+    incoming := {}
+    defer free(incoming)
+    for asset in assets then
+        if asset.components == nil then continue end
+        for dependency in asset.components then
+            if get(incoming, dependency) == nil then incoming[dependency] = [] end
+            add(incoming[dependency], asset.path)
+        end
+    end
+    pending := [current]
+    defer free(pending)
+    seen := {}
+    seen[current] = current
+    index := 0
+    for index < count(pending) then
+        file := pending[index]
+        index += 1
+        parents := get(incoming, file)
+        if parents == nil then continue end
+        for parent in parents then
+            if get(seen, parent) != nil then continue end
+            seen[parent] = file
+            add(pending, parent)
+        end
+    end
+    return seen
+end
+
+export fn component_cycle(parents : dict, current : string, file : string) -> string
+    if get(parents, file) == nil then return "" end
+    chain := [current, file]
+    defer free(chain)
+    for file != current then
+        file = parents[file]
+        add(chain, file)
+    end
+    return text.join(chain, " -> ")
 end
 
 export fn tab_title(document : dict) -> string

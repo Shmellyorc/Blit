@@ -601,7 +601,11 @@ static HeapStatus add_asset_record(WorkspaceScan *scan, Value assets, const char
         const char *failure = ui_blueprint_read_project(scan->root, path, &definition);
         if (failure) status = add_issue(scan, path, (Text){0}, failure);
         else {
-            status = add_blueprint_paths(scan, asset, path, false, &definition);
+            UiKind root_kind = definition.nodes[0].kind;
+            Value control = {.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_CONTROL, root_kind}};
+            status = put(heap, asset, "root_control", control);
+            if (!status) status = put(heap, asset, "root_floating", value_bool(ui_control_has(root_kind, UI_CONTROL_FLOATING)));
+            if (!status) status = add_blueprint_paths(scan, asset, path, false, &definition);
             if (!status) status = add_blueprint_paths(scan, asset, path, true, &definition);
         }
         ui_blueprint_destroy(&definition);

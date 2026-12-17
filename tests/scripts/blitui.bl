@@ -181,6 +181,72 @@ fn verify_attachments(root : string)
     free(live)
 end
 
+fn verify_component_drop(root : string)
+    board := {control := ui.control.VBOX, children := [
+        {control := ui.control.LABEL, properties := {text := "Equipment"}},
+        {control := ui.control.GRIDVIEW, properties := {size := vec2(180, 72),
+            items := [{id := 71, text := "Radio"}]}}
+    ]}
+    ui.save_blueprint("board.ui", board, root = root)
+    free(board)
+    caller := {control := ui.control.VBOX, children := [{component := "board.ui"}]}
+    ui.save_blueprint("parent.ui", caller, root = root)
+    caller.children = [{component := "parent.ui"}]
+    ui.save_blueprint("ancestor.ui", caller, root = root)
+    free(caller)
+    shortcut := {control := ui.control.VBOX}
+    ui.save_blueprint("shortcut.ui", shortcut, root = root)
+    free(shortcut)
+    tooltip := {control := ui.control.TOOLTIP, children := [
+        {control := ui.control.LABEL, properties := {text := "Linked tooltip"}}
+    ]}
+    ui.save_blueprint("custom-tip.ui", tooltip, root = root)
+    free(tooltip)
+
+    designer.open_workspace(path.join(root, "board.ui"))
+    project := ui.open_project(root)
+    defer free(project)
+    catalog := ui.project_assets(project)
+    defer free(catalog)
+    ids := {}
+    defer free(ids)
+    for id in count(catalog.assets) then ids[catalog.assets[id].path] = id end
+    assets := named("blueprints")
+    tree := named("hierarchy")
+    designer.update(0)
+    box := ui.bounds(tree)
+    assert(not ui.start_drag(assets, item = ids["board.ui"]))
+    assert(ui.text(named("status")) == "circular UI blueprint dependency [board.ui -> board.ui]")
+    assert(not ui.start_drag(assets, item = ids["ancestor.ui"]))
+    assert(ui.text(named("status")) ==
+        "circular UI blueprint dependency [board.ui -> ancestor.ui -> parent.ui -> board.ui]")
+
+    assert(ui.start_drag(assets, item = ids["status.ui"]))
+    assert(ui.drop_at(tree, position = vec2(box.x + 60, box.y + 62)))
+    designer.update(0)
+    assert(ui.start_drag(assets, item = ids["custom-tip.ui"]))
+    assert(ui.drop_at(tree, position = vec2(box.x + 60, box.y + 37)))
+    designer.update(0)
+    assert(ui.start_drag(assets, item = ids["status.ui"]))
+    assert(ui.drop_at(tree, position = vec2(box.x + 60, box.y + 27)))
+    ui.activate(named("save_button"))
+    saved := ui.read_blueprint("board.ui", root = root)
+    assert(saved.children[0].component == "status.ui")
+    assert(saved.children[1].tooltip.component == "custom-tip.ui")
+    assert(saved.children[2].item_template.component == "status.ui")
+    free(saved)
+
+    externally_changed := {control := ui.control.VBOX, children := [{component := "board.ui"}]}
+    ui.save_blueprint("shortcut.ui", externally_changed, root = root)
+    free(externally_changed)
+    designer.update(0)
+    assert(ui.start_drag(assets, item = ids["shortcut.ui"]))
+    assert(ui.drop_at(tree, position = vec2(box.x + 60, box.y + 27)))
+    assert(text.ends_with(ui.text(named("status")), "circular UI blueprint dependency [board.ui -> shortcut.ui -> board.ui]"))
+    tabs := named("documents")
+    assert(ui.name(ui.child(tabs, ui.value(tabs))) == "board.ui")
+end
+
 fn replay_resource(root : string, measure : bool)
     designer.start(path.join(root, "skin.ui"), true)
     ui.set_value(named("asset_pages"), 1)
@@ -482,6 +548,7 @@ export fn enter()
         verify_editor_skin()
         verify_document(root)
         verify_attachments(root)
+        verify_component_drop(root)
     end
     print("Blit UI Designer session verified")
     window.close()

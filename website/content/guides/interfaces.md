@@ -762,6 +762,12 @@ from the logical item. You can also drag images, fonts, and themes from
 **Resources** onto compatible inspector properties. A drop on a
 ninepatch property opens the texture region and patch editor.
 
+To reuse a saved component, drag it from **Blueprints** into the
+hierarchy. A drop inside a collection with an available template slot
+sets its row template. A Tooltip blueprint dropped on a control becomes
+its hover content. The designer reports the dependency chain if the
+link would create a cycle.
+
 ### Recover a draft after closing the designer
 
 The designer checkpoints applied blueprint and theme edits while you work.

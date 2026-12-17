@@ -174,6 +174,7 @@ projection := []
 property_rows := []
 palette_controls := []
 palette_components := []
+component_slots := {}
 drafts := []
 clipboard : any
 preview : any
@@ -1157,14 +1158,23 @@ fn hierarchy_changed(id : int)
 end
 
 fn show_palette()
-    if selected < 0 or docs.tree_node(projection[selected]).control == nil then
+    if selected < 0 then
         report("Select a container to add a child")
         return
     end
-    info := ui.control_info(docs.tree_node(projection[selected]).control)
+    parent := docs.tree_node(projection[selected])
+    if parent.control == nil then
+        report("Edit the children in the component's own blueprint")
+        return
+    end
+    if parent.item_template != nil or (parent.properties != nil and parent.properties.items != nil) then
+        report("Edit the row template to change virtualized collection content")
+        return
+    end
+    info := ui.control_info(parent.control)
     limit := info.child_limit
     free(info)
-    children := docs.tree_node(projection[selected]).children
+    children := parent.children
     if limit == 0 or (children != nil and count(children) >= limit) then
         report("This control has no available child slot")
         return
@@ -1174,7 +1184,7 @@ fn show_palette()
     controls := ui.controls()
     choices := []
     for control in controls then
-        if ui.control_accepts(docs.tree_node(projection[selected]).control, control) then
+        if ui.control_accepts(parent.control, control) then
             add(choices, { id := count(palette_controls), text := "{control}" })
             add(palette_controls, control)
         end
@@ -1183,8 +1193,11 @@ fn show_palette()
     ui.set_items(control_palette, choices, item_size = vec2(180, 24))
     free(choices)
     choices = []
+    parents := docs.component_parents(catalog.assets, documents[active].file)
+    defer free(parents)
     for item in catalog.assets then
-        if (item.kind == "component" or item.kind == "blueprint") and item.path != documents[active].file then
+        if item.root_control != nil and get(parents, item.path) == nil and
+            ui.control_accepts(parent.control, item.root_control) then
             add(choices, { id := count(palette_components), text := item.path })
             add(palette_components, item.path)
         end
@@ -1215,16 +1228,9 @@ fn insertion(node : dict, duplicate : bool, relation : string)
         if node.refs != nil then clear(node.refs) end
     end
     free(pending)
-    if relation == "child" then
-        if parent.children == nil then parent.children = [] end
-        if duplicate then add(parent.children, child, index = row.index + 1)
-        else add(parent.children, child) end
-    else
-        parent[relation] = child
-    end
-    new_rows := docs.rows(candidate.tree)
-    decision := docs.index_of(new_rows, child)
-    free(new_rows)
+    placement := "inside"
+    if duplicate then placement = "after" end
+    decision := docs.insert_node(entries, child, selected, placement, relation)
     apply_draft(candidate, decision)
 end
 
@@ -1359,6 +1365,31 @@ fn drag_node(source : ui_node, item : any) -> any
     return { id := item, title := docs.row_name(projection[item]), file := document.file, revision := document.revision }
 end
 
+fn drag_component(source : ui_node, item : any) -> any
+    if not editing() or catalog == nil or item == nil or item < 0 or item >= count(catalog.assets) then return nil end
+    asset := catalog.assets[item]
+    if asset.root_control == nil then return nil end
+    document := documents[active]
+    parents := docs.component_parents(catalog.assets, document.file)
+    defer free(parents)
+    cycle := docs.component_cycle(parents, document.file, asset.path)
+    if cycle != "" then
+        report("circular UI blueprint dependency [{cycle}]")
+        return nil
+    end
+    if count(component_slots) == 0 then
+        controls := ui.controls()
+        for control in controls then
+            info := ui.control_info(control)
+            component_slots[control] = {limit := info.child_limit, collection := info.collection}
+            free(info)
+        end
+        free(controls)
+    end
+    return {component := asset.path, control := asset.root_control, floating := asset.root_floating,
+        title := path.basename(asset.path), root := project.root, file := document.file, revision := document.revision}
+end
+
 fn drag_preview(source : ui_node, data : any) -> ui_node
     ghost := ui.padding(ui.label(data.title), padding = vec2(9, 5))
     ui.set_theme(ghost, editor_theme)
@@ -1366,11 +1397,46 @@ fn drag_preview(source : ui_node, data : any) -> ui_node
     return ghost
 end
 
+fn component_drop_relation(data : dict, target : int, placement : string) -> string
+    row := projection[target]
+    parent_index := target
+    if placement != "inside" then
+        if row.relation != "child" then return "" end
+        parent_index = row.parent
+    end
+    parent := docs.tree_node(projection[parent_index])
+    if parent.control == nil then return "" end
+    slots := component_slots[parent.control]
+    child_count := 0
+    if parent.children != nil then child_count = count(parent.children) end
+    if placement == "inside" and data.control == ui.control.TOOLTIP then
+        ancestor := parent_index
+        for ancestor >= 0 then
+            if projection[ancestor].relation == "item_template" then return "" end
+            ancestor = projection[ancestor].parent
+        end
+        if parent.tooltip == nil then return "tooltip" end
+        return ""
+    end
+    if placement == "inside" and slots.collection and child_count == 0 then
+        if parent.item_template == nil and not data.floating then return "item_template" end
+        return ""
+    end
+    if parent.item_template != nil or (parent.properties != nil and parent.properties.items != nil) then return "" end
+    if child_count < slots.limit and ui.control_accepts(parent.control, data.control) then return "child" end
+    return ""
+end
+
 fn can_drop(target : ui_node, data : any, pointer : vec2, item : any, placement : string) -> bool
-    if not editing() or item == nil or not props.descriptor(data) or data.id == nil then return false end
+    if not editing() or item == nil or item < 0 or item >= count(projection) or not props.descriptor(data) then
+        return false
+    end
     document := documents[active]
-    return data.file == document.file and data.revision == document.revision and
-    docs.can_place(projection, data.id, item, placement)
+    if data.file != document.file or data.revision != document.revision then return false end
+    if data.component != nil then
+        return data.root == project.root and component_drop_relation(data, item, placement) != ""
+    end
+    return data.id != nil and docs.can_place(projection, data.id, item, placement)
 end
 
 fn drop_node(target : ui_node, data : any, pointer : vec2, item : any, placement : string)
@@ -1380,7 +1446,13 @@ fn drop_node(target : ui_node, data : any, pointer : vec2, item : any, placement
         defer free(candidate)
         rows := docs.rows(candidate.tree)
         defer free(rows)
-        destination := docs.place(rows, data.id, item, placement)
+        destination := -1
+        if data.component != nil then
+            node := {component := data.component}
+            destination = docs.insert_node(rows, node, item, placement, component_drop_relation(data, item, placement))
+        else
+            destination = docs.place(rows, data.id, item, placement)
+        end
         apply_draft(candidate, destination)
     catch problem
         report(problem)
@@ -1770,6 +1842,7 @@ export fn start(location : string, hidden : bool)
     region_value.pressed.connect(edit_region)
     apply_refs.pressed.connect(set_refs)
     ui.drag_source(hierarchy, drag_node, preview = drag_preview)
+    ui.drag_source(blueprints, drag_component, preview = drag_preview)
     ui.drop_target(hierarchy, can_drop, drop_node, expand_delay = 0.45)
     ui.drag_source(resources, drag_resource, preview = drag_preview)
     ui.drop_target(fields, can_drop_resource, drop_resource)
@@ -1889,6 +1962,7 @@ export fn exit()
     free(documents)
     free(palette_controls)
     free(palette_components)
+    free(component_slots)
     free(drafts)
     if clipboard != nil then free(clipboard) end
     if project != nil then free(project) end

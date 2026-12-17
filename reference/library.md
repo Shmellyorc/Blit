@@ -1804,6 +1804,11 @@ resource descriptors and property value types.
 | `ui.project_assets(project : dict) -> dict` | Discover project assets, authored dependency links and resource paths. Return an `assets` array and an `issues` array. |
 | `ui.rebuild_project(project : dict, changed : string, revisions = false) -> array` | Recompile dependents of a saved blueprint in dependency order. Return the paths whose compiled bytes changed. With `revisions`, return records with `path`, `before`, and `after` content revisions. |
 
+Each valid blueprint entry also reports `root_control` as a
+`ui.control` value and `root_floating` as a boolean. Use them with the
+recorded `components` links to offer suitable insertion targets in
+authoring tools.
+
 Workspace launch paths resolve from the process working directory. The owned
 project record contains `root`, `manifest`, `settings`, `exists` and, when
 opening a blueprint, `selected`. Opening a directory without a manifest gives

@@ -61,6 +61,7 @@ assert(catalog.assets[4].path == right)
 assert(catalog.assets[4].components[0] == card)
 assert(count(catalog.assets[4].resources) == 2)
 assert(catalog.assets[5].path == card and catalog.assets[5].kind == "component")
+assert(catalog.assets[5].root_control == ui.control.LABEL and not catalog.assets[5].root_floating)
 assert(catalog.assets[6].path == hud and count(catalog.assets[6].components) == 2)
 free(catalog)
 

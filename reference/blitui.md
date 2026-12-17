@@ -29,6 +29,12 @@ region and patch editor. Edit a linked component in its own tab.
 
 Use **Add** to insert a retained control or a linked component. Drag a child
 row above, below or inside another hierarchy row to reorder or reparent it.
+Drag a blueprint from the project browser into the hierarchy to link it.
+Drop a component into a free collection template slot to reuse it for
+logical rows. Drop a Tooltip blueprint onto a control to attach it. The
+designer checks the saved dependency graph and reports the chain when a
+link would create a cycle.
+
 You can copy, paste, duplicate, remove and undo edits. Pasting and
 duplicating clear reference names on the new subtree so its names can be set
 independently. A blueprint in use by another discovered blueprint cannot be
