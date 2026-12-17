@@ -948,6 +948,42 @@ static bool read_action(Input *input, InputActionKey key, InputQuery query, doub
     return !input_action(input, key, query, &actual) && actual == expected;
 }
 
+static int portable_gui_keys(void)
+{
+    static const struct {
+        SDL_Scancode code;
+        const char *name, *platform_name, *binding;
+    } cases[] = {
+        {SDL_SCANCODE_LGUI, "Left GUI", "Left Windows", "key:Left GUI"},
+        {SDL_SCANCODE_RGUI, "Right GUI", "Right Windows", "key:Right GUI"},
+    };
+    Input *input = NULL;
+    CHECK(input_create(&input));
+    InputActionKey action = {text_from_cstr("shortcut"), text_from_cstr("gameplay"), 1};
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        SDL_Scancode code = cases[i].code;
+        const char *original = SDL_GetScancodeName(code);
+        CHECK(SDL_SetScancodeName(code, cases[i].platform_name));
+        Text binding = text_from_cstr(cases[i].binding);
+        CHECK(!input_bind(input, action, &binding, 1, 0.5, 0.2));
+        CHECK(!input_capture_control(input, 1, 0.6));
+        SDL_Event key = {.key = {.type = SDL_EVENT_KEY_DOWN, .windowID = window_id, .scancode = code}};
+        CHECK(!input_handle_event(input, window_id, &key));
+        bool down;
+        CHECK(!input_key(input, text_from_cstr(cases[i].name), INPUT_DOWN, &down) && down);
+        CHECK(!input_key(input, text_from_cstr(cases[i].platform_name), INPUT_DOWN, &down) && down);
+        CHECK(read_action(input, action, INPUT_DOWN, 1));
+        CHECK(text_equal(input_captured_control(input), binding));
+        CHECK(text_equal(input_control_name(CONTROL_KEY, code), text_from_cstr(cases[i].name)));
+        key.type = SDL_EVENT_KEY_UP;
+        CHECK(!input_handle_event(input, window_id, &key));
+        CHECK(read_action(input, action, INPUT_DOWN, 0));
+        CHECK(SDL_SetScancodeName(code, original));
+    }
+    input_destroy(input);
+    return 0;
+}
+
 static int trace_roundtrip(void)
 {
     InputTrace trace = {0};
@@ -1220,6 +1256,7 @@ int main(void)
     }
     CHECK(SDL_WasInit(SDL_INIT_VIDEO) == 0);
     input_destroy(input);
+    CHECK(!portable_gui_keys());
     CHECK(!trace_roundtrip());
     CHECK(!split_drag());
     CHECK(!tab_input());

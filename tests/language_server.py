@@ -390,19 +390,22 @@ controls.mouse_down("left")
 controls.gamepad_down(0, button = "south")
 controls.gamepad_axis(0, "leftx")
 controls.cursor(controls.cursor_shape.TEXT)
+controls.key_pressed("left gui")
+controls.key_released("right gui")
 """
     assert replace(controls, version + 24) == []
     signature = client.query("textDocument/signatureHelp", choose(source_uri, controls, 5, "controls.cursor_shape"))
     assert "shape : cursor_shape" in signature["signatures"][0]["label"], signature
     for line, prefix, expected in ((1, '"es', "Escape"), (2, '"le', "left"),
-                                   (3, '"sou', "south"), (4, '"leftx', "leftx")):
+                                   (3, '"sou', "south"), (4, '"leftx', "leftx"),
+                                   (6, '"left g', "Left GUI"), (7, '"right g', "Right GUI")):
         choices = client.query("textDocument/completion", choose(source_uri, controls, line, prefix, True))
         assert expected in {item["label"] for item in choices}, choices
         edit = next(item["textEdit"] for item in choices if item["label"] == expected)
         assert edit["range"]["end"] == position(controls, line, '"' + expected.lower(), True), edit
     unfinished = controls + 'controls.key_down("esc'
     replace(unfinished, version + 25)
-    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 6, '"esc', True))
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 8, '"esc', True))
     assert {item["label"] for item in choices} == {"Escape"}, choices
     for index, (group, expected) in enumerate((
         ("device_type", {"KEYBOARD_MOUSE", "GAMEPAD"}),
@@ -414,7 +417,7 @@ controls.cursor(controls.cursor_shape.TEXT)
         unfinished = controls + f"controls.{group}.\n"
         replace(unfinished, version + 26 + index)
         choices = client.query("textDocument/completion",
-                               choose(source_uri, unfinished, 6, f"controls.{group}.", True))
+                               choose(source_uri, unfinished, 8, f"controls.{group}.", True))
         assert {item["label"] for item in choices} == expected | ENUM_TYPE_METHODS, choices
 
     timeline = """import animation

@@ -836,10 +836,23 @@ static bool read_button(const Input *input, uint8_t state, InputQuery query)
     return false;
 }
 
+// SDL uses platform-specific labels for these physical modifier keys.
+static const struct {
+    SDL_Scancode code;
+    const char *name;
+} portable_keys[] = {
+    {SDL_SCANCODE_LGUI, "Left GUI"},
+    {SDL_SCANCODE_RGUI, "Right GUI"},
+};
+
 static SDL_Scancode key_code(Text name)
 {
     char buffer[64];
-    return copy_control_name(name, buffer) ? SDL_GetScancodeFromName(buffer) : SDL_SCANCODE_UNKNOWN;
+    if (!copy_control_name(name, buffer)) return SDL_SCANCODE_UNKNOWN;
+    for (size_t i = 0; i < sizeof portable_keys / sizeof *portable_keys; ++i) {
+        if (SDL_strcasecmp(buffer, portable_keys[i].name) == 0) return portable_keys[i].code;
+    }
+    return SDL_GetScancodeFromName(buffer);
 }
 
 const char *input_key(const Input *input, Text name, InputQuery query, bool *result)
@@ -981,6 +994,9 @@ Text input_control_name(ControlKind kind, size_t index)
     switch (kind) {
     case CONTROL_KEY:
         if (index >= SDL_SCANCODE_COUNT) return (Text){0};
+        for (size_t i = 0; i < sizeof portable_keys / sizeof *portable_keys; ++i) {
+            if (index == (size_t)portable_keys[i].code) return text_from_cstr(portable_keys[i].name);
+        }
         name = SDL_GetScancodeName((SDL_Scancode)index);
         break;
     case CONTROL_MOUSE:

@@ -699,6 +699,10 @@ effect or its bus is removed. A bus holds up to 16 effects, with a total of
 | `input.mouse_wheel()` | Returns accumulated horizontal and vertical wheel movement as a `vec2`, including fractional scroll values. |
 | `input.poll()` | Reads the next input batch in a manual loop. `window.poll()` also reads input. Automatic frames pump events before running callbacks. |
 
+Use `"Left GUI"` and `"Right GUI"` as portable physical names for the
+Windows, Command and Super keys. Platform names supplied by SDL also work.
+Binding capture and completion use the portable names for these keys.
+
 An edge is visible throughout the current update and draw. Fixed updates
 consume pending edges and relative motion once, so an event survives frames
 without a fixed update and does not repeat during catch-up steps. A tap between
