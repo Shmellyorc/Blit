@@ -152,12 +152,6 @@ static size_t caret_at(const TextCaretMap *carets, size_t offset, size_t preferr
     return last;
 }
 
-static const TextCaretMap *display_carets(const UiNode *node)
-{
-    const UiComposition *composition = ui_composition(node);
-    return composition && composition->preview.length ? &composition->carets : &node->editor->carets;
-}
-
 Vec2 ui_editing_caret(const UiNode *node)
 {
     const UiComposition *composition = ui_composition(node);
@@ -166,7 +160,7 @@ Vec2 ui_editing_caret(const UiNode *node)
     Text text = preedit ? composition->preview : node->text;
     size_t offset = preedit ? composition->first + composition->cursor : node->caret;
     if (node->editor) {
-        const TextCaretMap *carets = display_carets(node);
+        const TextCaretMap *carets = ui_display_carets(node);
         size_t index = caret_at(carets, offset, preedit ? SIZE_MAX : node->editor->caret_index);
         if (index != SIZE_MAX) return carets->stops[index].position;
     }
@@ -220,7 +214,7 @@ static void pick_caret(UiNode *node, Vec2 point)
     if (!node->editor) return;
     const UiComposition *composition = ui_composition(node);
     const TextLayout *layout = ui_display_glyphs(node);
-    const TextCaretMap *carets = display_carets(node);
+    const TextCaretMap *carets = ui_display_carets(node);
     size_t nearest = 0;
     double row_distance = INFINITY, column_distance = INFINITY;
     for (size_t i = 0; i < carets->count; ++i) {

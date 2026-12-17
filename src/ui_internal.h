@@ -324,6 +324,12 @@ static inline const TextLayout *ui_display_glyphs(const UiNode *node)
     return composition && composition->preview.length ? &composition->glyphs : &node->glyphs;
 }
 
+static inline const TextCaretMap *ui_display_carets(const UiNode *node)
+{
+    const UiComposition *composition = ui_composition(node);
+    return composition && composition->preview.length ? &composition->carets : &node->editor->carets;
+}
+
 UiEditor *ui_create_editor(UiNode *node);
 void ui_reset_caret_affinity(UiNode *node);
 

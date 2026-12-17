@@ -8,6 +8,8 @@ const selection_color := #2ce8a1
 const caret_color := #fbb51f
 const composition_color := #e948cf
 const background := #162613
+const left_cap := #fe321c
+const right_cap := #136df0
 
 fn skin(editor : ui_node, visible : bool)
     selection := #00000000
@@ -69,6 +71,17 @@ fn paint_bounds(pixels : image, wanted : color) -> rect
     end
     if right < left then return rect(0, 0, 0, 0) end
     return rect(left, top, right - left + 1, bottom - top + 1)
+end
+
+fn cap_runs(pixels : image, wanted : color, y : number) -> int
+    runs := 0
+    inside := false
+    for x in 180 then
+        present := image.get_pixel(pixels, x, y) == wanted
+        if present and not inside then runs += 1 end
+        inside = present
+    end
+    return runs
 end
 
 poll() // Select the single é.
@@ -190,6 +203,93 @@ poll() // The same logical boundary has a separate position at the other edge of
 pixels = snapshot()
 assert(paint_bounds(pixels, caret_color).x > caret.x and ui.text(root) == "X אב Y")
 free(pixels)
+
+theme := ui.load_theme("assets/editor.uitheme")
+free(root)
+root = ui.textbox("MMMM")
+ui.style(root, size = vec2(165, 34), padding = 4, font_size = 20)
+ui.set_theme(root, theme)
+ui.theme(root, text = #00000000)
+ui.skin_part(root, ui.part.FOCUS, #00000000)
+ui.skin_part(root, ui.part.CARET, #00000000, state = ui.state.FOCUSED)
+ui.layout(root)
+ui.focus(root)
+poll() // Select all four glyphs with one input action.
+pixels = snapshot()
+endcap := paint_bounds(pixels, left_cap)
+assert(endcap.width == 1 and cap_runs(pixels, left_cap, endcap.y) == 1,
+    "A continuous selection must draw only one left patch cap")
+assert(paint_bounds(pixels, right_cap).width == 1)
+free(pixels)
+
+poll() // Replace the selection with provisional text.
+pixels = snapshot()
+endcap = paint_bounds(pixels, left_cap)
+assert(endcap.width == 1 and endcap.height == 3 and cap_runs(pixels, left_cap, endcap.y) == 1,
+    "A composition underline must draw a single patch with its authored thickness")
+assert(paint_bounds(pixels, right_cap).width == 1 and ui.text(root) == "MMMM")
+free(pixels)
+
+poll() // Native IME offsets can select part of a grapheme.
+pixels = snapshot()
+endcap = paint_bounds(pixels, left_cap)
+assert(endcap.width > 1 and image.get_pixel(pixels, endcap.x, endcap.y) != left_cap,
+    "The selected clause must start inside the underlined grapheme")
+assert(cap_runs(pixels, left_cap, endcap.y) == 1)
+free(pixels)
+
+free(root)
+root = ui.textarea("MMMM MMMM MMMM")
+ui.style(root, size = vec2(86, 100), padding = 4, font_size = 20)
+ui.typography(root, line_spacing = 6)
+ui.set_theme(root, theme)
+ui.theme(root, text = #00000000)
+ui.skin_part(root, ui.part.FOCUS, #00000000)
+ui.skin_part(root, ui.part.CARET, #00000000, state = ui.state.FOCUSED)
+ui.layout(root)
+ui.focus(root)
+poll()
+pixels = snapshot()
+endcap = paint_bounds(pixels, left_cap)
+assert(endcap.width == 1 and endcap.height > 45, "Wrapped selection must have a left cap on each line")
+assert(paint_bounds(pixels, right_cap).height > 45)
+lines := 0
+inside := false
+for y in 150 then
+    painted := image.get_pixel(pixels, endcap.x, y) == left_cap
+    if painted and not inside then lines += 1 end
+    inside = painted
+end
+assert(lines == 3, "The patch must leave the line spacing unpainted")
+free(pixels)
+
+free(root)
+root = ui.textbox("X אבג Y")
+ui.style(root, size = vec2(165, 34), padding = 4, font_size = 20)
+ui.set_theme(root, theme)
+ui.theme(root, text = #00000000)
+ui.paint(root, background = background)
+ui.skin_part(root, ui.part.FOCUS, #00000000)
+ui.skin_part(root, ui.part.CARET, #00000000, state = ui.state.FOCUSED)
+ui.layout(root)
+ui.focus(root)
+poll() // Home, then move the selection endpoint into the RTL run.
+for i in 4 then poll() end
+pixels = snapshot()
+endcap = paint_bounds(pixels, left_cap)
+assert(endcap.height > 0 and cap_runs(pixels, left_cap, endcap.y) == 2,
+    "A mixed-direction selection must preserve both parts of the visual highlight")
+assert(cap_runs(pixels, right_cap, endcap.y) == 2)
+after_first := false
+gap := false
+for x in endcap.x .. endcap.x + endcap.width - 1 then
+    pixel := image.get_pixel(pixels, x, endcap.y)
+    after_first = after_first or pixel == right_cap
+    gap = gap or (after_first and pixel == background)
+end
+assert(gap, "The unselected visual gap must show the editor background")
+free(pixels)
+free(theme)
 
 draw.target(nil)
 free(target)

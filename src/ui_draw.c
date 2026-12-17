@@ -371,28 +371,54 @@ static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect boun
     return failure;
 }
 
-static const char *draw_text_span(const UiDraw *draw, const UiNode *node, Vec2 origin, const TextLayout *layout,
-                                  uint32_t first, uint32_t end, UiPart component, uint32_t tint, uint32_t fallback)
+static const char *paint_text_span(const UiDraw *draw, Rect span, Vec2 origin, const UiPartRule *part,
+                                   uint32_t tint, uint32_t fallback)
 {
-    if (first >= end) return NULL;
+    span.x += origin.x;
+    span.y += origin.y;
+    return part ? paint_part(draw->graphics, span, part, tint) : fill(draw->graphics, span, fallback);
+}
+
+static const char *draw_text_span(const UiDraw *draw, const UiNode *node, Vec2 origin, Text text, Text range,
+                                  UiPart component, uint32_t tint, uint32_t fallback)
+{
+    if (!range.length) return NULL;
+    size_t first = (size_t)(range.data - text.data), end = first + range.length;
+    const TextLayout *layout = ui_display_glyphs(node);
+    const TextCaretMap *carets = ui_display_carets(node);
     bool underline = component == UI_PART_COMPOSITION;
     const UiPartRule *part = part_rule(node, component, underline ? UI_PART_FOCUSED : UI_PART_SELECTED, UI_PART_FOCUSED);
     double height = underline ? line_thickness(part, true) : layout->size * 1.2;
-    const char *failure = NULL;
-    for (size_t i = 0; i < layout->count && !failure; ++i) {
-        const TextGlyph *glyph = layout->glyphs + i;
-        if (glyph->through > first && glyph->cluster < end && glyph->advance > 0) {
-            uint32_t start = first > glyph->cluster ? first : glyph->cluster;
-            uint32_t last = end < glyph->through ? end : glyph->through;
-            double scale = glyph->advance / (glyph->through - glyph->cluster);
-            double inset = (glyph->rtl ? glyph->through - last : start - glyph->cluster) * scale;
-            Rect box = {origin.x + glyph->x + inset, origin.y + glyph->y + (underline ? 1 : -layout->size),
-                        (last - start) * scale, height};
-            failure = part ? paint_part(draw->graphics, box, part, tint) :
-                             fill(draw->graphics, box, fallback);
+    Rect span = {0};
+    for (size_t i = 1; i < carets->count; ++i) {
+        const TextCaretStop *a = &carets->stops[i - 1], *b = &carets->stops[i];
+        if (a->position.y != b->position.y || a->position.x == b->position.x || a->offset == b->offset) continue;
+        const TextCaretStop *start = a->offset < b->offset ? a : b;
+        const TextCaretStop *finish = a->offset < b->offset ? b : a;
+        size_t low = start->offset, high = finish->offset;
+        if (high <= first || low >= end) continue;
+        double from = start->position.x, to = finish->position.x;
+        if (low < first || high > end) {
+            // Native IME clauses can start or end inside a grapheme.
+            double unit = (to - from) / ui_text_clusters((Text){text.data + low, high - low});
+            if (high > end) to = from + unit * ui_text_clusters((Text){text.data + low, end - low});
+            if (low < first) from += unit * ui_text_clusters((Text){text.data + low, first - low});
         }
+        double left = fmin(from, to), right = fmax(from, to);
+        if (right <= left) continue;
+        double y = a->position.y + (underline ? 1 : -layout->size);
+        if (span.width > 0 && (span.y != y || left > span.x + span.width + 1e-7 || right < span.x - 1e-7)) {
+            const char *failure = paint_text_span(draw, span, origin, part, tint, fallback);
+            if (failure) return failure;
+            span.width = 0;
+        }
+        if (span.width > 0) {
+            left = fmin(left, span.x);
+            right = fmax(right, span.x + span.width);
+        }
+        span = (Rect){left, y, right - left, height};
     }
-    return failure;
+    return span.width > 0 ? paint_text_span(draw, span, origin, part, tint, fallback) : NULL;
 }
 
 static const char *draw_selection(const UiDraw *draw, const UiNode *node, Vec2 origin, uint32_t tint, uint32_t accent)
@@ -408,10 +434,7 @@ static const char *draw_selection(const UiDraw *draw, const UiNode *node, Vec2 o
         text = node->text;
         range = ui_selection(node);
     }
-    if (!range.length) return NULL;
-    uint32_t first = ui_text_clusters((Text){text.data, (size_t)(range.data - text.data)});
-    uint32_t end = ui_text_clusters((Text){text.data, (size_t)(range.data - text.data) + range.length});
-    return draw_text_span(draw, node, origin, layout, first, end, UI_PART_SELECTION, tint,
+    return draw_text_span(draw, node, origin, text, range, UI_PART_SELECTION, tint,
                           color_multiply(accent, UINT32_C(0xffffff70)));
 }
 
@@ -426,9 +449,8 @@ static const char *draw_edit_marker(const UiDraw *draw, const UiNode *node, Vec2
     const char *failure = caret ? paint_part(draw->graphics, box, caret, tint) : fill(draw->graphics, box, accent);
     if (!failure && layout != &node->glyphs) {
         const UiComposition *composition = ui_composition(node);
-        uint32_t first = ui_text_clusters((Text){composition->preview.data, composition->first});
-        uint32_t end = ui_text_clusters((Text){composition->preview.data, composition->first + composition->text.length});
-        failure = draw_text_span(draw, node, origin, layout, first, end, UI_PART_COMPOSITION, tint, accent);
+        Text range = {composition->preview.data + composition->first, composition->text.length};
+        failure = draw_text_span(draw, node, origin, composition->preview, range, UI_PART_COMPOSITION, tint, accent);
     }
     return failure;
 }

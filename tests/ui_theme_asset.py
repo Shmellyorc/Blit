@@ -36,6 +36,27 @@ def author(project):
 def editing_trace(project):
     project = project / "editing"
     project.mkdir()
+    (project / "assets").mkdir()
+    (project / "author.test.bl").write_text("""import image
+import ui
+
+atlas := image.create(7, 3, #ffffff)
+for y in 3 then
+    image.set_pixel(atlas, 2, y, #fe321c)
+    image.set_pixel(atlas, 3, y, #2ce8a1)
+    image.set_pixel(atlas, 4, y, #136df0)
+end
+image.save(atlas, "assets/band.png")
+free(atlas)
+band := ninepatch(rect(2, 0, 3, 3), rect(1, 0, 1, 0))
+draft := {rules := [{control := ui.control.ALL, parts := [
+    {part := ui.part.SELECTION, state := ui.state.SELECTED, image := "assets/band.png", patch := band},
+    {part := ui.part.COMPOSITION, state := ui.state.FOCUSED, image := "assets/band.png", patch := band},
+]}]}
+ui.save_theme("assets/editor.uitheme", draft)
+free(draft)
+""", encoding="utf-8")
+    assert command(BLIT, project, "author.test.bl") == ""
 
     def key(code, modifiers=0):
         return struct.pack("<BHHB", 1, code, modifiers, 0) + struct.pack("<BHHB", 2, code, modifiers, 0)
@@ -64,7 +85,13 @@ def editing_trace(project):
                       + frame(1, b"\x04\x01", (36, 48))
                       + frame(2, key(74))
                       + frame(6, key(74) + key(79) * 2)
-                      + frame(6, key(79) * 3))
+                      + frame(6, key(79) * 3)
+                      + frame(2, key(4, 0x40))
+                      + frame(1, preedit("MMMM"))
+                      + frame(1, preedit("é", 1, 1))
+                      + frame(2, key(4, 0x40))
+                      + frame(2, key(74))
+                      + frame(2, key(79, 1)) * 4)
     script = "editing.bl"
     expected = "Retained text editing paint verified"
     shutil.copyfile(SOURCE / "tests/scripts/ui_editing_draw.bl", project / script)

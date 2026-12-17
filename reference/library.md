@@ -2069,8 +2069,10 @@ pointer capture on its own row. Color editors use `TRACK`, `FILL` and
 button and editor, where it shows through according to alpha. Text entry uses
 `SELECTION`, `CARET`, and `COMPOSITION` for the selection, insertion caret,
 and composition underline respectively. An image or ninepatch supplies the
-caret's width or the underline's height from its source. Solid paints keep
-their one-pixel thickness. TextBox, TextArea, and SpinBox
+caret's width or the underline's height from its source. Selection and
+composition artwork spans each continuous highlighted region on a visual
+line. Wrapped lines and gaps in bidirectional text start separate regions.
+Solid carets and underlines are one pixel thick. TextBox, TextArea, and SpinBox
 lay out provisional IME text with the surrounding caption. The IME's
 caret and selected clause use the same skin parts. Committing text updates
 the TextBox or TextArea value and the SpinBox draft. SpinBox updates its
