@@ -145,6 +145,36 @@ def texturebutton_trace(project):
         assert command(packaged, packaged.parent, "--blit-replay-input", trace) == expected
 
 
+def collection_state_trace(project):
+    project = project / "collection-states"
+    (project / "assets").mkdir(parents=True)
+    script = "main.bl"
+    expected = "Collection capture and row skin states verified"
+    shutil.copyfile(SOURCE / "tests/scripts/ui_collection_state_draw.bl", project / script)
+    command(BLIT, project, script, "--", "author")
+    press, release = bytes((3, 1)), bytes((4, 1))
+    down = struct.pack("<BHHB", 1, 81, 0, 0) + struct.pack("<BHHB", 2, 81, 0, 0)
+    up = struct.pack("<BHHB", 1, 82, 0, 0) + struct.pack("<BHHB", 2, 82, 0, 0)
+    frames = [(8, 1, press), (8, 2, down), (28, 0, b""), (28, 1, release),
+              (72, 1, press), (8, 0, b""), (8, 1, release),
+              (8, 1, press), (8, 1, release), (72, 2, down),
+              (28, 1, press), (28, 2, up), (28, 1, release)]
+    trace = project / "rows.inp"
+    trace.write_bytes(b"BLITINPT\x01\0\0\0" + b"".join(
+        struct.pack("<QHBBdddddd", 16666667, count, 1, 0, 80, y, 0, 0, 0, 0) + events
+        for y, count, events in frames * 3
+    ))
+    assert command(BLIT, project, "--debug-memory", "--replay-input", trace, script) == expected
+    if PACKAGE:
+        (project / "publish.json").write_text(json.dumps({
+            "name": "Collection State Fixture", "id": "org.blit.collection-state-fixture", "version": "1.0.0",
+            "assets": {"include": ["assets/rows.uitheme"]},
+        }), encoding="utf-8")
+        packaged = Path(command(BLIT, project, "build", "--backend", "vm", script).splitlines()[-1])
+        assert not list(packaged.parent.rglob("*.bl"))
+        assert command(packaged, packaged.parent, "--blit-replay-input", trace) == expected
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="blit binary UI theme ") as temporary:
         project = Path(temporary)
@@ -174,6 +204,7 @@ def main():
             chrome_trace(project)
             swatch_trace(project)
             texturebutton_trace(project)
+            collection_state_trace(project)
             return
 
         script = (SOURCE / "tests/scripts/ui_theme_asset_load.bl").read_text(encoding="utf-8")

@@ -1724,7 +1724,9 @@ gamepad west button select or toggle the active item. Enter and the gamepad
 south button activate it. The `changed` signal passes the ID involved in the
 selection change. Query `ui.item_selection` for the current selection.
 The `activated` signal passes the ID of the activated item. Use `ui.part.ITEM`
-with state-specific theme rules to paint rows and tiles.
+with state-specific theme rules to paint rows and tiles. The pressed paint
+follows the item under the pointer that received the press, even when
+keyboard navigation moves the active item during the gesture.
 
 Tree items can include a `parent` ID and an `expanded` boolean. Omit `parent`
 or use nil for a root item. Parent IDs can appear anywhere in the input
@@ -1736,8 +1738,10 @@ branch keeps its descendants' selected IDs and moves keyboard focus to an
 enabled visible ancestor when needed. `ui.part.EXPANDER` uses the
 `CHECKED` and `UNCHECKED` skin states for open and closed branches.
 `ui.part.CONNECTOR` paints the lines beside child rows. Set a color, image
-or ninepatch for the row's interaction state. A transparent paint hides
-that state's connectors.
+or ninepatch for the row's interaction state. Image and ninepatch strokes
+take their width from the source on vertical stems and their height from
+the source on horizontal branches, limited by the available gutter and row.
+A transparent paint hides that state's connectors.
 
 | Function | Behavior |
 | --- | --- |

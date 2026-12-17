@@ -1,0 +1,112 @@
+import canvas
+import draw
+import image
+import input
+import system
+import ui
+
+fn author()
+    theme := {rules := [{control := ui.control.ALL, parts := [
+        {part := ui.part.ITEM, color := #263747},
+        {part := ui.part.ITEM, state := ui.state.HOVERED, color := #78468e},
+        {part := ui.part.ITEM, state := ui.state.PRESSED, color := #995a40},
+        {part := ui.part.ITEM, state := ui.state.FOCUSED, color := #30497c},
+        {part := ui.part.ITEM, state := ui.state.SELECTED, color := #41896d},
+        {part := ui.part.ITEM, state := ui.state.DISABLED, color := #432040}
+    ]}]}
+    ui.save_theme("assets/rows.uitheme", theme)
+    free(theme)
+end
+
+fn frame(view : ui_node, target : canvas, first : color, second : color, update : bool)
+    if update then
+        input.poll()
+        ui.update(view, size = vec2(96, 80))
+    end
+    draw.clear(#071625)
+    ui.draw(view, size = vec2(96, 80))
+    pixels := canvas.to_image(target)
+    defer free(pixels)
+    actual := image.get_pixel(pixels, 80, 8)
+    assert(actual == first, "first row expected {first}, got {actual}")
+    actual = image.get_pixel(pixels, 80, 28)
+    assert(actual == second, "second row expected {second}, got {actual}")
+    assert(image.get_pixel(pixels, 80, 48) == #432040)
+    assert(image.get_pixel(pixels, 80, 72) == #071625)
+end
+
+fn check_selection(view : ui_node, expected : any)
+    ids := ui.item_selection(view)
+    defer free(ids)
+    if expected == nil then
+        assert(count(ids) == 0, "release selected an item that did not receive the press")
+    else
+        assert(count(ids) == 1 and ids[0] == expected)
+    end
+end
+
+fn verify(view : ui_node, target : canvas, tree : bool)
+    items := [{id := 0, text := ""}, {id := 9223372036854775807, text := ""},
+        {id := 9, text := "", disabled := true}]
+    defer free(items)
+    if tree then
+        items[0].expanded = true
+        items[1].parent = 0
+    end
+    ui.style(view, padding = 0, spacing = 0)
+    ui.set_items(view, items, item_size = vec2(96, 20), multiple = true)
+    frame(view, target, #263747, #263747, false)
+
+    // Keep the first row pressed while keyboard focus moves to the second.
+    frame(view, target, #995a40, #263747, true)
+    frame(view, target, #995a40, #30497c, true)
+    frame(view, target, #263747, #78468e, true)
+    frame(view, target, #263747, #78468e, true)
+    check_selection(view, nil)
+
+    // Moving off empty space onto an item does not create a capture.
+    frame(view, target, #263747, #30497c, true)
+    frame(view, target, #78468e, #30497c, true)
+    frame(view, target, #78468e, #30497c, true)
+    check_selection(view, nil)
+
+    // A complete click still works. Moving focus reveals the selected skin.
+    frame(view, target, #995a40, #263747, true)
+    frame(view, target, #78468e, #263747, true)
+    frame(view, target, #41896d, #30497c, true)
+    check_selection(view, 0)
+
+    // The largest supported ID also keeps its capture when the active row changes.
+    frame(view, target, #41896d, #995a40, true)
+    frame(view, target, #30497c, #995a40, true)
+    frame(view, target, #41896d, #78468e, true)
+    ids := ui.item_selection(view)
+    defer free(ids)
+    assert(count(ids) == 2 and ids[0] == 0 and ids[1] == 9223372036854775807)
+end
+
+fn qualify()
+    target := canvas.create(96, 80)
+    draw.target(target)
+    theme := ui.load_theme("assets/rows.uitheme")
+    list := ui.listview()
+    grid := ui.gridview()
+    tree := ui.treeview()
+    ui.set_theme(list, theme)
+    ui.set_theme(grid, theme)
+    ui.set_theme(tree, theme)
+    free(theme)
+    verify(list, target, false)
+    verify(grid, target, false)
+    verify(tree, target, true)
+    free(list)
+    free(grid)
+    free(tree)
+    draw.target(nil)
+    free(target)
+    print("Collection capture and row skin states verified")
+end
+
+args := system.arguments()
+if find(args, "author") != nil then author() else qualify() end
+free(args)

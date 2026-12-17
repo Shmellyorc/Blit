@@ -458,11 +458,15 @@ static const char *draw_tree_connector(const UiDraw *draw, const UiNode *node, R
     if (right <= left) return NULL;
 
     const UiPartRule *rule = part_rule(node, UI_PART_CONNECTOR, state, value);
-    double stroke = fmin(rule ? marker.width * 0.25 : 1, fmin(row.height, right - left));
+    double span = right - left;
+    double stroke = fmin(rule ? marker.width * 0.25 : 1, fmin(row.height, span));
+    bool textured = rule && rule->image;
+    double stem_width = textured ? fmin(line_thickness(rule, false), span) : stroke;
+    double branch_height = textured ? fmin(line_thickness(rule, true), row.height) : stroke;
     double mid = row.y + row.height * 0.5;
-    double bottom = link->next == SIZE_MAX ? mid + stroke * 0.5 : row.y + row.height;
-    Rect stem = {left - stroke * 0.5, row.y, stroke, bottom - row.y};
-    Rect branch = {left + stroke * 0.5, mid - stroke * 0.5, right - left - stroke * 0.5, stroke};
+    double bottom = link->next == SIZE_MAX ? mid + branch_height * 0.5 : row.y + row.height;
+    Rect stem = {left - stem_width * 0.5, row.y, stem_width, bottom - row.y};
+    Rect branch = {left + stem_width * 0.5, mid - branch_height * 0.5, span - stem_width * 0.5, branch_height};
     const char *failure = rule ? paint_part(draw->graphics, stem, rule, tint) :
                                  fill(draw->graphics, stem, fallback);
     if (!failure) failure = rule ? paint_part(draw->graphics, branch, rule, tint) :
@@ -512,8 +516,9 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
         }
         UiItem *item = &collection->items[i];
         UiPartState value = item->selected ? UI_PART_SELECTED : UI_PART_NORMAL;
+        bool captured = pressed && (draw->interaction ? item->id == draw->interaction->pressed_item : i == collection->active);
         UiPartState state = !enabled || item->disabled ? UI_PART_DISABLED :
-                            hovered && i == collection->hovered ? pressed && i == collection->active ? UI_PART_PRESSED : UI_PART_HOVERED :
+                            hovered && i == collection->hovered ? captured ? UI_PART_PRESSED : UI_PART_HOVERED :
                             focused && i == collection->active ? UI_PART_FOCUSED : value;
         UiThemeColor color = state == UI_PART_DISABLED ? UI_DISABLED_COLOR :
                              state == UI_PART_PRESSED ? UI_PRESSED_COLOR :
