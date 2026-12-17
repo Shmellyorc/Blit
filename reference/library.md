@@ -1962,6 +1962,11 @@ step. Reversing the bar swaps the locations of its decrement and increment
 buttons. Skin them with `ui.part.DECREMENT` and `ui.part.INCREMENT`. A
 blueprint's `arrows` property sets their initial visibility.
 
+Sliders and scrollbars resolve hover and press separately for the thumb and
+track. The fill uses the track's state. A drag keeps the part it started on
+and updates the value at the release position. Scrollbar arrows step once
+on press and keep their own hover and press paints.
+
 A nonempty toggle group limits selection to one member among siblings with
 the same parent and group name. Selecting another member emits the previous
 member's boolean change before the new member's change.

@@ -1,0 +1,230 @@
+import canvas
+import draw
+import image
+import input
+import system
+import ui
+
+parts := [ui.part.TRACK, ui.part.FILL, ui.part.THUMB, ui.part.DECREMENT, ui.part.INCREMENT]
+states := [ui.state.NORMAL, ui.state.HOVERED, ui.state.PRESSED, ui.state.DISABLED, ui.state.FOCUSED]
+palette := [
+    [#293347, #566f94, #9c5541, #24252a, #4c5587],
+    [#377267, #63a897, #b89049, #374343, #39778b],
+    [#8978be, #ad92dc, #ebad64, #4a4655, #9d72ae],
+    [#744964, #b17498, #ea7a8e, #514152, #925d80],
+    [#6a7047, #a4b265, #dcc178, #414437, #8d8e5c]
+]
+
+fn shade(part : ui.part, state : ui.state) -> color
+    return palette[find(parts, part)][find(states, state)]
+end
+
+fn author()
+    atlas := image.create(7, 3, #f000ac)
+    for y in 3 then
+        for x in 2..4 then image.set_pixel(atlas, x, y, #ffffff) end
+    end
+    image.save(atlas, "assets/range.png")
+    free(atlas)
+    paints := []
+    for part in parts then
+        for state in states then
+            tint := shade(part, state)
+            if part == ui.part.THUMB and state == ui.state.PRESSED then
+                add(paints, {part := part, state := state, color := tint, image := "assets/range.png",
+                    region := rect(2, 0, 3, 3), patch := ninepatch(rect(0, 0, 3, 3), rect(1, 1, 1, 1))})
+            else
+                add(paints, {part := part, state := state, color := tint})
+            end
+        end
+    end
+    theme := {rules := [{control := ui.control.ALL, parts := paints}]}
+    ui.save_theme("assets/ranges.uitheme", theme)
+    free(theme)
+end
+
+fn snapshot(view : ui_node, target : canvas, size : vec2, update : bool) -> image
+    if update then
+        input.poll()
+        ui.update(view, size = size)
+    end
+    draw.clear(#101820)
+    ui.draw(view, size = size)
+    return canvas.to_image(target)
+end
+
+fn check(pixels : image, vertical : bool, along : int, part : ui.part, state : ui.state)
+    expected := shade(part, state)
+    actual : color
+    if vertical then actual = image.get_pixel(pixels, 10, along)
+    else actual = image.get_pixel(pixels, along, 10) end
+    assert(actual == expected, "{part} at {along} in {state} expected {expected}, got {actual}")
+end
+
+fn verify_scrollbar(target : canvas, vertical : bool)
+    size := vec2(120, 20)
+    first := ui.part.DECREMENT
+    last := ui.part.INCREMENT
+    track_at := 95
+    fill_at := 25
+    endpoint_paint := ui.part.FILL
+    arrow_value := 40
+    end_value := 100
+    axis := ui.axis.HORIZONTAL
+    if vertical then
+        size = vec2(20, 120)
+        first = ui.part.INCREMENT
+        last = ui.part.DECREMENT
+        track_at = 25
+        fill_at = 95
+        endpoint_paint = ui.part.TRACK
+        arrow_value = 60
+        end_value = 0
+        axis = ui.axis.VERTICAL
+    end
+    bar := ui.scrollbar(0, 100, 50, increment = 10, axis = axis)
+    defer free(bar)
+    ui.range_style(bar, arrows = true, reversed = vertical, page = 100)
+    ui.style(bar, size = size, padding = 0)
+    theme := ui.load_theme("assets/ranges.uitheme")
+    ui.set_theme(bar, theme)
+    free(theme)
+
+    pixels := snapshot(bar, target, size, false)
+    check(pixels, vertical, track_at, ui.part.TRACK, ui.state.NORMAL)
+    check(pixels, vertical, fill_at, ui.part.FILL, ui.state.NORMAL)
+    check(pixels, vertical, 60, ui.part.THUMB, ui.state.NORMAL)
+    check(pixels, vertical, 10, first, ui.state.NORMAL)
+    check(pixels, vertical, 110, last, ui.state.NORMAL)
+    free(pixels)
+
+    pixels = snapshot(bar, target, size, true) // Hover the first arrow.
+    check(pixels, vertical, 10, first, ui.state.HOVERED)
+    check(pixels, vertical, track_at, ui.part.TRACK, ui.state.NORMAL)
+    check(pixels, vertical, 60, ui.part.THUMB, ui.state.NORMAL)
+    free(pixels)
+
+    pixels = snapshot(bar, target, size, true) // Press the arrow once.
+    assert(ui.value(bar) == arrow_value)
+    check(pixels, vertical, 10, first, ui.state.PRESSED)
+    check(pixels, vertical, 110, last, ui.state.FOCUSED)
+    check(pixels, vertical, track_at, ui.part.TRACK, ui.state.FOCUSED)
+    check(pixels, vertical, fill_at, ui.part.FILL, ui.state.FOCUSED)
+    check(pixels, vertical, 60, ui.part.THUMB, ui.state.FOCUSED)
+    free(pixels)
+
+    pixels = snapshot(bar, target, size, true) // A held arrow cannot become a thumb drag.
+    check(pixels, vertical, 60, ui.part.THUMB, ui.state.HOVERED)
+    free(pixels)
+    free(snapshot(bar, target, size, true))
+    assert(ui.value(bar) == arrow_value)
+
+    pixels = snapshot(bar, target, size, true) // Move outside while keeping keyboard focus.
+    check(pixels, vertical, track_at, ui.part.TRACK, ui.state.FOCUSED)
+    check(pixels, vertical, 60, ui.part.THUMB, ui.state.FOCUSED)
+    free(pixels)
+    pixels = snapshot(bar, target, size, true) // Hover the track, clear of the thumb.
+    check(pixels, vertical, track_at, ui.part.TRACK, ui.state.HOVERED)
+    check(pixels, vertical, fill_at, ui.part.FILL, ui.state.HOVERED)
+    check(pixels, vertical, 60, ui.part.THUMB, ui.state.FOCUSED)
+    free(pixels)
+    pixels = snapshot(bar, target, size, true) // A track press moves the thumb beneath the pointer.
+    check(pixels, vertical, 25, endpoint_paint, ui.state.PRESSED)
+    check(pixels, vertical, 80, ui.part.THUMB, ui.state.HOVERED)
+    free(pixels)
+    free(snapshot(bar, target, size, true)) // The release supplies a new position.
+    assert(ui.value(bar) == 50, "The final track drag sample must update the value")
+
+    pixels = snapshot(bar, target, size, true) // Grab the thumb at its center.
+    check(pixels, vertical, 60, ui.part.THUMB, ui.state.PRESSED)
+    check(pixels, vertical, track_at, ui.part.TRACK, ui.state.FOCUSED)
+    free(pixels)
+    pixels = snapshot(bar, target, size, true) // Drag within the track.
+    check(pixels, vertical, 70, ui.part.THUMB, ui.state.PRESSED)
+    free(pixels)
+    free(snapshot(bar, target, size, true)) // Release beyond the bar without another motion sample.
+    assert(ui.value(bar) == end_value, "The last thumb drag sample must clamp at the endpoint")
+
+    pixels = snapshot(bar, target, size, true) // The opposite arrow has its own hover and press.
+    check(pixels, vertical, 110, last, ui.state.HOVERED)
+    check(pixels, vertical, 10, first, ui.state.FOCUSED)
+    free(pixels)
+    pixels = snapshot(bar, target, size, true)
+    check(pixels, vertical, 110, last, ui.state.PRESSED)
+    check(pixels, vertical, 10, first, ui.state.FOCUSED)
+    free(pixels)
+    free(snapshot(bar, target, size, true))
+    assert(ui.value(bar) == end_value)
+
+    ui.style(bar, enabled = false)
+    pixels = snapshot(bar, target, size, false)
+    check(pixels, vertical, 10, first, ui.state.DISABLED)
+    check(pixels, vertical, 110, last, ui.state.DISABLED)
+    check(pixels, vertical, 80, ui.part.THUMB, ui.state.DISABLED)
+    check(pixels, vertical, 25, endpoint_paint, ui.state.DISABLED)
+    free(pixels)
+end
+
+fn verify_slider(target : canvas)
+    size := vec2(120, 20)
+    slider := ui.hslider(0, 100, 50)
+    defer free(slider)
+    ui.style(slider, size = size, padding = 0)
+    theme := ui.load_theme("assets/ranges.uitheme")
+    ui.set_theme(slider, theme)
+    free(theme)
+    pixels := snapshot(slider, target, size, true) // Hover the track away from the thumb.
+    check(pixels, false, 100, ui.part.TRACK, ui.state.HOVERED)
+    check(pixels, false, 60, ui.part.THUMB, ui.state.NORMAL)
+    free(pixels)
+    pixels = snapshot(slider, target, size, true)
+    check(pixels, false, 101, ui.part.TRACK, ui.state.PRESSED)
+    check(pixels, false, 90, ui.part.THUMB, ui.state.HOVERED)
+    free(pixels)
+    free(snapshot(slider, target, size, true))
+    assert(ui.value(slider) == 50, "A slider must apply the last track drag sample")
+    pixels = snapshot(slider, target, size, true)
+    check(pixels, false, 60, ui.part.THUMB, ui.state.PRESSED)
+    check(pixels, false, 100, ui.part.TRACK, ui.state.FOCUSED)
+    free(pixels)
+    free(snapshot(slider, target, size, true))
+    assert(ui.value(slider) == 100, "A slider must apply the last thumb drag sample")
+end
+
+fn verify_progress(target : canvas)
+    size := vec2(120, 20)
+    view := ui.progressbar(0, 100, 50)
+    defer free(view)
+    ui.style(view, size = size, padding = 0)
+    theme := ui.load_theme("assets/ranges.uitheme")
+    ui.set_theme(view, theme)
+    free(theme)
+    pixels := snapshot(view, target, size, false)
+    check(pixels, false, 30, ui.part.FILL, ui.state.NORMAL)
+    check(pixels, false, 90, ui.part.TRACK, ui.state.NORMAL)
+    free(pixels)
+    ui.style(view, enabled = false)
+    pixels = snapshot(view, target, size, false)
+    check(pixels, false, 30, ui.part.FILL, ui.state.DISABLED)
+    check(pixels, false, 90, ui.part.TRACK, ui.state.DISABLED)
+    free(pixels)
+end
+
+args := system.arguments()
+if find(args, "author") != nil then
+    author()
+else
+    target := canvas.create(132, 132)
+    draw.target(target)
+    if find(args, "slider") != nil then
+        verify_slider(target)
+        verify_progress(target)
+    else verify_scrollbar(target, find(args, "vertical") != nil) end
+    draw.target(nil)
+    free(target)
+    print("Range capture and part skin states verified")
+end
+free(args)
+free(parts)
+free(states)
+free(palette)

@@ -79,7 +79,7 @@ typedef struct {
     int64_t touch;
     double pointer_grab;
     unsigned color_capture;
-    int range_arrow;
+    UiPart range_capture;
     Vec2 pointer;
     bool pointer_present;
     bool pointer_outside;

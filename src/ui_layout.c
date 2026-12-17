@@ -576,6 +576,15 @@ Rect ui_scrollbar_button(const UiRangeGeometry *geometry, bool increment)
     return (Rect){track.x, track.y + (trailing ? track.height : -length), track.width, length};
 }
 
+UiPart ui_range_part_at(const UiRangeGeometry *geometry, Vec2 point)
+{
+    if (geometry->button_length > 0) {
+        if (ui_contains_point(ui_scrollbar_button(geometry, false), point)) return UI_PART_DECREMENT;
+        if (ui_contains_point(ui_scrollbar_button(geometry, true), point)) return UI_PART_INCREMENT;
+    }
+    return ui_contains_point(geometry->thumb, point) ? UI_PART_THUMB : UI_PART_TRACK;
+}
+
 Rect ui_picker_popup_bounds(const UiNode *node, Rect viewport)
 {
     Vec2 size = {fmax(node->bounds.width, 184), 144};

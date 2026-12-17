@@ -463,6 +463,7 @@ typedef struct {
 UiRangeGeometry ui_range_geometry(const UiNode *node);
 UiRangeGeometry ui_range_box(Rect area, UiRange range, UiRangeStyle style, UiKind kind);
 Rect ui_scrollbar_button(const UiRangeGeometry *geometry, bool increment);
+UiPart ui_range_part_at(const UiRangeGeometry *geometry, Vec2 point);
 Rect ui_picker_popup_bounds(const UiNode *node, Rect viewport);
 Rect ui_picker_content(const UiNode *node, Rect bounds);
 Rect ui_picker_row(Rect content, unsigned row);

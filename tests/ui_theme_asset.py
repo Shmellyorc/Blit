@@ -172,6 +172,39 @@ def texturebutton_trace(project):
         assert command(packaged, packaged.parent, "--blit-replay-input", trace) == expected
 
 
+def range_skin_trace(project):
+    project = project / "range-skins"
+    (project / "assets").mkdir(parents=True)
+    script = "main.bl"
+    expected = "Range capture and part skin states verified"
+    shutil.copyfile(SOURCE / "tests/scripts/ui_range_skins.bl", project / script)
+    command(BLIT, project, script, "--", "author")
+    press, release = bytes((3, 1)), bytes((4, 1))
+    bar = [(10, b""), (10, press), (60, b""), (60, release), (128, b""),
+           (90, b""), (90, press), (60, release), (60, press), (70, b""), (128, release),
+           (110, b""), (110, press), (110, release)]
+    slider = [(90, b""), (90, press), (60, release), (60, press), (128, release)]
+    traces = {}
+    for mode, samples in (("horizontal", bar), ("vertical", bar), ("slider", slider)):
+        trace = project / f"{mode}.inp"
+        frames = [(10, axis, event) if mode == "vertical" else (axis, 10, event) for axis, event in samples]
+        trace.write_bytes(b"BLITINPT\x01\0\0\0" + b"".join(
+            struct.pack("<QHBBdddddd", 16666667, bool(event), 1, 0, x, y, 0, 0, 0, 0) + event
+            for x, y, event in frames
+        ))
+        traces[mode] = trace
+        assert command(BLIT, project, "--debug-memory", "--replay-input", trace, script, "--", mode) == expected
+    if PACKAGE:
+        (project / "publish.json").write_text(json.dumps({
+            "name": "Range Skin Fixture", "id": "org.blit.range-skin-fixture", "version": "1.0.0",
+            "assets": {"include": ["assets/ranges.uitheme"]},
+        }), encoding="utf-8")
+        packaged = Path(command(BLIT, project, "build", "--backend", "vm", script).splitlines()[-1])
+        assert not list(packaged.parent.rglob("*.bl"))
+        for mode, trace in traces.items():
+            assert command(packaged, packaged.parent, "--blit-replay-input", trace, "--", mode) == expected
+
+
 def collection_state_trace(project):
     project = project / "collection-states"
     (project / "assets").mkdir(parents=True)
@@ -257,6 +290,7 @@ def main():
             chrome_trace(project)
             swatch_trace(project)
             texturebutton_trace(project)
+            range_skin_trace(project)
             collection_state_trace(project)
             menu_skin_trace(project)
             return
