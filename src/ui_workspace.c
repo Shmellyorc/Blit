@@ -309,13 +309,78 @@ const char *ui_workspace_save(UiWorkspaceContext context, Text path, Value setti
 }
 
 typedef struct {
+    char *path;
+    uint64_t hash;
+} WorkspacePath;
+
+typedef struct {
+    WorkspacePath *slots;
+    size_t count, capacity;
+} WorkspacePaths;
+
+typedef struct {
     UiWorkspaceContext context;
     const char *root;
     Value settings, issues;
-    Heap visited;
-    Value seen;
-    FileNames files;
+    WorkspacePaths visited;
+    FileNames files; // Borrows paths from visited.
 } WorkspaceScan;
+
+static uint64_t workspace_path_hash(Text path)
+{
+    uint64_t hash = UINT64_C(14695981039346656037);
+    for (size_t i = 0; i < path.length; ++i) {
+        hash ^= (unsigned char)path.data[i];
+        hash *= UINT64_C(1099511628211);
+    }
+    return hash;
+}
+
+static WorkspacePath *workspace_path_slot(WorkspacePath *slots, size_t capacity, const char *path, uint64_t hash)
+{
+    size_t mask = capacity - 1;
+    size_t index = (size_t)hash & mask;
+    while (slots[index].path && (slots[index].hash != hash || strcmp(slots[index].path, path) != 0)) {
+        index = (index + 1) & mask;
+    }
+    return &slots[index];
+}
+
+static HeapStatus visit_workspace_path(WorkspacePaths *paths, char *path, bool *added)
+{
+    *added = false;
+    uint64_t hash = workspace_path_hash(text_from_cstr(path));
+    WorkspacePath *slot = NULL;
+    if (paths->capacity) {
+        slot = workspace_path_slot(paths->slots, paths->capacity, path, hash);
+        if (slot->path) return HEAP_OK;
+    }
+    if (paths->count >= WORKSPACE_ENTRY_LIMIT) return HEAP_TOO_LARGE;
+    if (paths->count >= paths->capacity / 2) {
+        size_t capacity = paths->capacity ? paths->capacity * 2 : 16;
+        WorkspacePath *slots = calloc(capacity, sizeof *slots);
+        if (!slots) return HEAP_NO_MEMORY;
+        for (size_t i = 0; i < paths->capacity; ++i) {
+            WorkspacePath entry = paths->slots[i];
+            if (entry.path) *workspace_path_slot(slots, capacity, entry.path, entry.hash) = entry;
+        }
+        free(paths->slots);
+        paths->slots = slots;
+        paths->capacity = capacity;
+        slot = workspace_path_slot(slots, capacity, path, hash);
+    }
+    *slot = (WorkspacePath){.path = path, .hash = hash};
+    ++paths->count;
+    *added = true;
+    return HEAP_OK;
+}
+
+static void destroy_workspace_scan(WorkspaceScan *scan)
+{
+    free(scan->files.data);
+    for (size_t i = 0; i < scan->visited.capacity; ++i) free(scan->visited.slots[i].path);
+    free(scan->visited.slots);
+}
 
 static const char *asset_kind(Text path)
 {
@@ -346,15 +411,6 @@ static HeapStatus add_issue(WorkspaceScan *scan, Text path, Text related, const 
     return status;
 }
 
-static HeapStatus add_asset(WorkspaceScan *scan, Text path)
-{
-    if (scan->files.count >= WORKSPACE_ENTRY_LIMIT) return HEAP_TOO_LARGE;
-    char *copy = path_combine("", path);
-    if (copy && VECTOR_PUSH(&scan->files, copy)) return HEAP_OK;
-    free(copy);
-    return HEAP_NO_MEMORY;
-}
-
 static HeapStatus scan_location(WorkspaceScan *scan, Text location)
 {
     FileNames pending = {0};
@@ -364,35 +420,18 @@ static HeapStatus scan_location(WorkspaceScan *scan, Text location)
         return HEAP_NO_MEMORY;
     }
     HeapStatus status = HEAP_OK;
-    size_t visited;
     while (!status && pending.count) {
         entry = pending.data[--pending.count];
-        Text relative = text_from_cstr(entry);
-        Value key = value_string(relative);
-        bool seen = false;
-        status = heap_dict_contains(&scan->visited, scan->seen, key, &seen);
-        if (!status && !seen) {
-            status = heap_count(&scan->visited, scan->seen, &visited);
-            if (!status && visited >= WORKSPACE_ENTRY_LIMIT) status = HEAP_TOO_LARGE;
-            if (!status) {
-                StringBuilder name = {0};
-                if (!string_builder_append(&name, relative)) status = HEAP_NO_MEMORY;
-                else {
-                    Value stored = string_builder_finish(&name);
-                    status = heap_dict_set(&scan->visited, scan->seen, stored, value_bool(true), TYPE_BOOL);
-                    value_release(stored);
-                }
-                string_builder_destroy(&name);
-            }
-        }
-        if (seen || status) {
+        bool added;
+        status = visit_workspace_path(&scan->visited, entry, &added);
+        if (!added) {
             free(entry);
             continue;
         }
+        Text relative = text_from_cstr(entry);
         bool root = text_equal(relative, text_from_cstr("."));
         char *file = path_combine(scan->root, root ? (Text){0} : relative);
         if (!file) {
-            free(entry);
             status = HEAP_NO_MEMORY;
             break;
         }
@@ -404,12 +443,11 @@ static HeapStatus scan_location(WorkspaceScan *scan, Text location)
             // Links discovered during traversal never enter the workspace index.
             if (!actual && !code && info.kind == FILE_OTHER && !text_equal(relative, location)) {
                 free(file);
-                free(entry);
                 continue;
             }
             status = add_issue(scan, relative, (Text){0}, "cannot resolve project location as a local file or directory");
         } else if (info.kind == FILE_REGULAR) {
-            if (asset_kind(relative)) status = add_asset(scan, relative);
+            if (asset_kind(relative) && !VECTOR_PUSH(&scan->files, entry)) status = HEAP_NO_MEMORY;
         } else {
             FileNames names = {0};
             code = file_list(actual, &names);
@@ -429,7 +467,6 @@ static HeapStatus scan_location(WorkspaceScan *scan, Text location)
         }
         free(actual);
         free(file);
-        free(entry);
     }
     file_names_destroy(&pending);
     return status;
@@ -476,7 +513,7 @@ static const char *scan_project(WorkspaceScan *scan, Value project, char **root)
     scan->settings = field(heap, project, "settings");
     const char *failure = validate_settings(heap, scan->settings, scan->context.detail);
     if (failure) return failure;
-    HeapStatus status = heap_make_dict(&scan->visited, TYPE_ANY, TYPE_ANY, false, 0, (AllocationSite){0}, &scan->seen);
+    HeapStatus status = HEAP_OK;
     for (size_t i = 0; !status && i < sizeof locations / sizeof *locations; ++i) {
         Value paths = field(heap, scan->settings, locations[i]);
         if (paths.kind == VALUE_NIL) {
@@ -639,8 +676,7 @@ const char *ui_workspace_assets(UiWorkspaceContext context, Value project, Value
         if (value_is_managed(scan.issues)) heap_free(heap, scan.issues);
         if (value_is_managed(catalog)) heap_free(heap, catalog);
     } else *result = catalog;
-    file_names_destroy(&scan.files);
-    heap_destroy(&scan.visited);
+    destroy_workspace_scan(&scan);
     free(root);
     return failure;
 }
@@ -783,8 +819,7 @@ const char *ui_workspace_rebuild(UiWorkspaceContext context, Value project, Text
     heap_destroy(&rebuild.index);
     free(rebuild.assets);
     file_names_destroy(&ordered);
-    file_names_destroy(&scan.files);
-    heap_destroy(&scan.visited);
+    destroy_workspace_scan(&scan);
     free(root);
     return failure;
 }
