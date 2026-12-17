@@ -392,6 +392,12 @@ For a programmatic drag, move focus to a destination and press Enter or the
 gamepad south button. Editable destinations can receive a drop while normal
 text editing is paused.
 
+Use `ui.part.DROP_INDICATOR` with `ui.state.DRAG_ACCEPTED` and
+`ui.state.DRAG_REJECTED` to style each outcome. The indicator follows the
+target's clipping. For insertions, ListView and TreeView use the image or
+ninepatch region's height, and GridView uses its width, up to the size of
+the cell. Color-only insertion markers are three logical pixels thick.
+
 ```blit
 import ui
 
@@ -419,8 +425,10 @@ free(root)
 
 Five-argument drop callbacks receive a stable item ID and a placement derived
 from the visible rows. Pass those values to `ui.can_move_item` and
-`ui.move_item`. This example moves item 10 before item 20 through the same
-callbacks that handle a pointer drop.
+`ui.move_item`. Use `ui.tree_drop_target` to query a point directly over a
+tree row, or `ui.collection_drop_target` to include gaps and empty space.
+Disabled tree rows offer before and after placements. This example moves item
+10 before item 20 through the same callbacks that handle a pointer drop.
 
 ```blit
 import ui

@@ -1044,24 +1044,7 @@ static UiTreePlacement drop_placement(UiKind kind, Rect box, Vec2 point, bool al
     return fraction < 0.5 ? UI_TREE_BEFORE : UI_TREE_AFTER;
 }
 
-bool ui_tree_drop_target(const UiNode *node, Vec2 point, int64_t *id, UiTreePlacement *placement)
-{
-    if (!ui_has_items(node) || node->kind != UI_TREEVIEW) return false;
-    for (const UiNode *item = node; item; item = item->parent) {
-        if (!ui_participates(item) || !item->style.enabled) return false;
-        if (item->style.clip &&
-            !ui_contains_point(ui_has_header(item->kind) ? ui_page_body(item) : ui_content_bounds(item), point)) return false;
-    }
-    size_t index = ui_collection_at(node, point);
-    if (index == SIZE_MAX) return false;
-    const UiCollection *collection = node->node_overrides->collection;
-    Rect row = ui_collection_rect(node, ui_collection_row(collection, index));
-    *id = collection->items[index].id;
-    *placement = drop_placement(UI_TREEVIEW, row, point, true);
-    return true;
-}
-
-bool ui_collection_drop_target(const UiNode *node, Vec2 point, UiDropLocation *location)
+static bool collection_drop_target(const UiNode *node, Vec2 point, UiDropLocation *location, bool require_item)
 {
     if (!ui_has_items(node)) return false;
     Rect content = ui_content_bounds(node);
@@ -1079,19 +1062,34 @@ bool ui_collection_drop_target(const UiNode *node, Vec2 point, UiDropLocation *l
     size_t columns = collection->columns;
     double row = floor((point.y - content.y + node->scroll.y) / collection->pitch_y);
     *location = (UiDropLocation){.placement = UI_TREE_AFTER};
-    if (row >= (double)((count + columns - 1) / columns)) return true;
+    if (row >= (double)((count + columns - 1) / columns)) return !require_item;
 
     size_t col = (size_t)fmin((double)(columns - 1), floor((point.x - content.x) / collection->pitch_x));
     size_t position = (size_t)row * columns + col;
-    if (position >= count) return true;
+    if (position >= count) return !require_item;
     size_t item = ui_collection_index(collection, position);
     Rect box = ui_collection_rect(node, position);
+    if (require_item && !ui_contains_point(box, point)) return false;
     UiTreePlacement placement = drop_placement(node->kind, box, point, collection->tree && !collection->items[item].disabled);
     *location = (UiDropLocation){.id = ui_item_id(node, item), .placement = placement, .has_item = true};
     return true;
 }
 
-Rect ui_collection_drop_marker(const UiNode *node, UiDropLocation location)
+bool ui_tree_drop_target(const UiNode *node, Vec2 point, int64_t *id, UiTreePlacement *placement)
+{
+    UiDropLocation location;
+    if (!node || node->kind != UI_TREEVIEW || !collection_drop_target(node, point, &location, true)) return false;
+    *id = location.id;
+    *placement = location.placement;
+    return true;
+}
+
+bool ui_collection_drop_target(const UiNode *node, Vec2 point, UiDropLocation *location)
+{
+    return collection_drop_target(node, point, location, false);
+}
+
+Rect ui_collection_drop_marker(const UiNode *node, UiDropLocation location, double thickness)
 {
     const UiCollection *collection = node->node_overrides->collection;
     size_t count = ui_collection_visible_count(collection);
@@ -1104,12 +1102,15 @@ Rect ui_collection_drop_marker(const UiNode *node, UiDropLocation location)
     }
     Rect box = ui_collection_rect(node, position);
     if (location.placement == UI_TREE_INSIDE) return box;
+    bool after = count && location.placement == UI_TREE_AFTER;
     if (node->kind == UI_GRIDVIEW) {
-        if (count && location.placement == UI_TREE_AFTER) box.x += fmax(0, box.width - 3);
-        box.width = fmin(box.width, 3);
+        double width = fmin(box.width, thickness);
+        if (after) box.x += box.width - width;
+        box.width = width;
     } else {
-        if (count && location.placement == UI_TREE_AFTER) box.y += fmax(0, box.height - 3);
-        box.height = fmin(box.height, 3);
+        double height = fmin(box.height, thickness);
+        if (after) box.y += box.height - height;
+        box.height = height;
     }
     return box;
 }

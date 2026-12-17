@@ -806,6 +806,39 @@ static const char *draw_headers(const UiDraw *draw, const UiNode *node, const Ui
     return failure;
 }
 
+static const char *draw_drop_indicator(const UiDraw *draw, const UiNode *node, const UiDrag *drag, uint32_t tint, Rect clip)
+{
+    UiPartState state = drag->accepted ? UI_PART_DRAG_ACCEPTED : UI_PART_DRAG_REJECTED;
+    const UiPartRule *rule = part_rule(node, UI_PART_DROP_INDICATOR, state, UI_PART_NORMAL);
+    Rect bounds = node->bounds;
+    bool insertion = drag->has_location && drag->location.placement != UI_TREE_INSIDE;
+    if (drag->has_location && ui_has_items(node)) {
+        bool horizontal = node->kind != UI_GRIDVIEW;
+        double thickness = insertion && rule && rule->image ? line_thickness(rule, horizontal) : 3;
+        bounds = ui_collection_drop_marker(node, drag->location, thickness);
+        clip = ui_intersection(clip, ui_content_bounds(node));
+    }
+    Rect visible = ui_intersection(bounds, clip);
+    if (!drawable(visible)) return NULL;
+
+    // Keep atlas sampling and outlines anchored to the original rectangle.
+    bool cropped = visible.width < bounds.width || visible.height < bounds.height;
+    Rect previous;
+    bool had_scissor = cropped && draw_scissor(draw, &previous);
+    const char *failure = cropped ? set_draw_scissor(draw, &visible) : NULL;
+    if (!failure) {
+        uint32_t color = color_multiply(tint, drag->accepted ? 0x46c08affu : 0xdb6464ffu);
+        if (rule) failure = paint_part(draw->graphics, bounds, rule, tint);
+        else if (insertion) failure = fill(draw->graphics, bounds, color);
+        else failure = draw_rect(draw->graphics, bounds, false, 2, color);
+    }
+    if (cropped) {
+        const char *restored = set_draw_scissor(draw, had_scissor ? &previous : NULL);
+        if (!failure) failure = restored;
+    }
+    return failure;
+}
+
 static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides, uint32_t tint, Rect clip, bool enabled)
 {
     if (!node->style.visible || !drawable(clip)) {
@@ -906,21 +939,7 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
         failure = draw_window_grip(draw, node, tint, color_multiply(tint, theme->colors[UI_TEXT_COLOR]));
     if (!failure && own_visible && enabled && draw->interaction && draw->interaction->drag.active &&
         object_handle_equal(draw->interaction->drag.target, node->handle)) {
-        bool accepted = draw->interaction->drag.accepted;
-        UiPartState drag_state = accepted ? UI_PART_DRAG_ACCEPTED : UI_PART_DRAG_REJECTED;
-        const UiPartRule *rule = part_rule(node, UI_PART_DROP_INDICATOR, drag_state, UI_PART_NORMAL);
-        Rect bounds = ui_intersection(node->bounds, clip);
-        const UiDrag *drag = &draw->interaction->drag;
-        if (drag->has_location && ui_has_items(node)) {
-            Rect marker = ui_collection_drop_marker(node, drag->location);
-            bounds = ui_intersection(marker, ui_intersection(clip, ui_content_bounds(node)));
-        }
-        if (drawable(bounds)) {
-            uint32_t color = color_multiply(tint, accepted ? 0x46c08affu : 0xdb6464ffu);
-            if (rule) failure = paint_part(draw->graphics, bounds, rule, tint);
-            else if (drag->has_location && drag->location.placement != UI_TREE_INSIDE) failure = fill(draw->graphics, bounds, color);
-            else failure = draw_rect(draw->graphics, bounds, false, 2, color);
-        }
+        failure = draw_drop_indicator(draw, node, &draw->interaction->drag, tint, clip);
     }
     bool directly_focused = object_handle_equal(node->handle, draw->focused);
     if (!failure && own_visible && enabled && (directly_focused || node == draw->focused_overlay)) {

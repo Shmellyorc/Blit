@@ -433,7 +433,7 @@ size_t ui_collection_index(const UiCollection *collection, size_t row);
 size_t ui_collection_row(const UiCollection *collection, size_t index);
 Rect ui_collection_rect(const UiNode *node, size_t row);
 size_t ui_collection_item_index(const UiNode *node, int64_t id);
-Rect ui_collection_drop_marker(const UiNode *node, UiDropLocation location);
+Rect ui_collection_drop_marker(const UiNode *node, UiDropLocation location, double thickness);
 double ui_collection_scroll_limit(const UiNode *node, Rect content);
 Rect ui_collection_item_area(const UiNode *view, size_t position);
 Rect ui_tree_marker(Rect row, unsigned depth);
