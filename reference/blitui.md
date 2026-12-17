@@ -43,6 +43,11 @@ have finished handling the key. Interactive preview runs built-in control
 behavior using the document's data. App-specific signals and game code
 remain in your Blit source.
 
+The Tidelight Survey example in `examples/tidelight` includes a designer
+project with a game HUD, reusable quest and pickup blueprints, and an
+atlas-backed theme. Run `blitui tidelight.uiproject` from that directory.
+Open `assets/ui/hud.ui` or a component from the project browser.
+
 ## Work in the design viewport
 
 Scroll over the viewport to zoom around the pointer. Use the middle mouse

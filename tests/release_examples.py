@@ -22,6 +22,7 @@ GAMES = {
     "scene-transitions": ("scene_transitions", "transition showcase exercised all eight effects"),
     "observatory-console": ("observatory", "observatory scan complete"),
     "switchback-mine": ("mine", "mine digging and room streaming verified"),
+    "tidelight": ("tidelight", "Tidelight HUD, nested quests, repeated pickups, and live minimap verified"),
 }
 
 
@@ -42,10 +43,12 @@ def copy_project(project, source_files):
 
 def publish(blit, project, name, source_files, artifact_dir, *, console=False):
     copy_project(project, source_files)
-    data = {"name": name.replace("-", " ").title(), "id": f"org.blit.{name}", "version": "0.2.0"}
+    manifest = project / "publish.json"
+    data = (json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else
+            {"name": name.replace("-", " ").title(), "id": f"org.blit.{name}", "version": "0.2.0"})
     if console:
         data["windows"] = {"console": True}
-    (project / "publish.json").write_text(json.dumps(data), encoding="utf-8")
+    manifest.write_text(json.dumps(data), encoding="utf-8")
     artifact = Path(run([blit, "build"], project).strip())
     install(artifact, artifact_dir / name)
 

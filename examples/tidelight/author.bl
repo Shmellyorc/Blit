@@ -1,0 +1,139 @@
+import image
+import patch
+import ui
+
+const atlas_path := "assets/art/plates.png"
+const theme_path := "assets/themes/survey.uitheme"
+const quest_path := "assets/ui/components/quest.ui"
+const item_path := "assets/ui/components/item.ui"
+
+fn plate_art(atlas : image, start : int, rim : color, field : color, weave : color)
+    for y in 12 then
+        for x in 12 then
+            if (x == 0 or x == 11) and (y == 0 or y == 11) then continue end
+            pixel := field
+            if x < 2 or y < 2 or x >= 10 or y >= 10 then
+                pixel = rim
+            else if (x + y) % 4 == 0 then
+                pixel = weave
+            end
+            image.set_pixel(atlas, start + x, y, pixel)
+        end
+    end
+end
+
+atlas := image.create(24, 12, #00000000)
+plate_art(atlas, 0, #4c7776, #172b30f6, #172b30f6)
+plate_art(atlas, 12, #bc8d4f, #2b2c26fa, #36362afa)
+image.save(atlas, atlas_path)
+free(atlas)
+
+theme := { rules := [
+        { control := ui.control.ALL, style := { font_size := 14 }, colors := { text := #dcebe9 } },
+        { control := ui.control.LABEL, variation := "eyebrow",
+            style := { font_size := 12, letter_spacing := 2 }, colors := { text := #a3c6c3 } },
+        { control := ui.control.LABEL, variation := "title",
+            style := { font_size := 21 }, colors := { text := #f6dfb4 } },
+        { control := ui.control.LABEL, variation := "detail",
+            style := { font_size := 13 }, colors := { text := #abd1c7 } },
+        { control := ui.control.PANEL, variation := "plate", parts := [
+                { part := ui.part.BACKGROUND, image := atlas_path, region := rect(0, 0, 12, 12),
+                    patch := ninepatch(rect(0, 0, 12, 12), rect(3, 3, 3, 3), edges = patch.fill.TILE) }
+            ] },
+        { control := ui.control.PANEL, variation := "notice", parts := [
+                { part := ui.part.BACKGROUND, image := atlas_path, region := rect(12, 0, 12, 12),
+                    patch := ninepatch(rect(0, 0, 12, 12), rect(3, 3, 3, 3), center = patch.fill.TILE) }
+            ] },
+        { control := ui.control.PROGRESSBAR, parts := [
+                { part := ui.part.BACKGROUND, color := #142328 },
+                { part := ui.part.TRACK, color := #2c474a },
+                { part := ui.part.FILL, color := #7dc9a9 }
+            ] }
+    ] }
+ui.save_theme(theme_path, theme)
+free(theme)
+
+fn label(text : string, variation : string) -> dict
+    return { control := ui.control.LABEL, properties := { text := text, variation := variation } }
+end
+
+fn stretch(horizontal : bool) -> dict
+    if horizontal then
+        return { control := ui.control.PANEL, properties := { horizontal := ui.align.STRETCH } }
+    end
+    return { control := ui.control.PANEL, properties := { vertical := ui.align.STRETCH } }
+end
+
+fn plate(children : array, variation : string) -> dict
+    return { control := ui.control.PANEL, properties := { variation := variation }, children := children }
+end
+
+quest := { control := ui.control.VBOX, properties := { spacing := 2 }, children := [
+        { control := ui.control.LABEL, refs := ["title"], properties := { text := "Collect three samples" } },
+        { control := ui.control.LABEL, refs := ["progress"],
+            properties := { text := "0 / 3 collected", variation := "detail" } }
+    ] }
+ui.save_blueprint(quest_path, quest)
+free(quest)
+
+item := plate([
+        { control := ui.control.VBOX, properties := { padding := rect(14, 7, 14, 7), spacing := 2 }, children := [
+                label("SAMPLE ACQUIRED", "eyebrow"),
+                { control := ui.control.LABEL, refs := ["caption"],
+                    properties := { text := "Brine Glass", variation := "title" } }
+            ] }
+    ], "notice")
+ui.save_blueprint(item_path, item)
+free(item)
+
+fn status() -> dict
+    return plate([
+            { control := ui.control.VBOX, properties := { padding := 14, spacing := 6 }, children := [
+                    label("TIDELIGHT SURVEY", "eyebrow"),
+                    label("Field kit", "title"),
+                    { control := ui.control.LABEL, refs := ["battery_text"],
+                        properties := { text := "Battery  100%", variation := "detail" } },
+                    { control := ui.control.PROGRESSBAR, refs := ["battery"], properties := {
+                            size := vec2(192, 8), range_minimum := 0, range_maximum := 100, range_value := 100
+                        } }
+                ] }
+        ], "plate")
+end
+
+fn navigation() -> dict
+    return plate([
+            { control := ui.control.VBOX, properties := { padding := 12, spacing := 8 }, children := [
+                    label("SECTOR MAP", "eyebrow"),
+                    { control := ui.control.CANVASVIEW, refs := ["minimap"], properties := {
+                            size := vec2(192, 116), background := #101d21
+                        } },
+                    label("SURVEY LOG", "eyebrow"),
+                    { component := quest_path, refs := ["samples"] },
+                    { component := quest_path, refs := ["relay"] }
+                ] }
+        ], "plate")
+end
+
+hud := { control := ui.control.VBOX, properties := { padding := 20, spacing := 12, theme := theme_path }, children := [
+        { control := ui.control.HBOX, properties := { horizontal := ui.align.STRETCH, spacing := 16 }, children := [
+                status(),
+                stretch(true),
+                { control := ui.control.VBOX, refs := ["zone_notice"],
+                    properties := { spacing := 3, minimum := vec2(228, 0) }, children := [
+                        label("ENTERING SECTOR", "eyebrow"),
+                        { control := ui.control.LABEL, refs := ["zone_name"],
+                            properties := { text := "West Landing", variation := "title" } }
+                    ] },
+                stretch(true),
+                navigation()
+            ] },
+        stretch(false),
+        { control := ui.control.HBOX, properties := { horizontal := ui.align.STRETCH, spacing := 16 }, children := [
+                { control := ui.control.VBOX, refs := ["notifications"], properties := { spacing := 6 } },
+                stretch(true),
+                label("WASD / arrows  Move     R  Restart     Esc  Exit", "detail")
+            ] }
+    ] }
+ui.save_blueprint("assets/ui/hud.ui", hud)
+free(hud)
+print("Tidelight designer assets rebuilt")

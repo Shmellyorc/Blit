@@ -101,6 +101,20 @@ its exposed root before using the component's own `refs` view. In the
 supplied VS Code and Neovim integrations, Go to Definition opens the
 saved blueprint's read-only reference listing at the selected name.
 
+### Run the Tidelight Survey HUD
+
+From the source tree's `examples/tidelight` directory, run
+`blit main.bl`. Collect three samples and walk to the relay. The HUD
+updates player status and quest progress, announces new sectors and
+pickups, and shows the current position in a live minimap.
+
+Open `blitui assets/ui/hud.ui` in the same directory to inspect the
+blueprint, its shared theme, and its two linked copies of the quest
+component. Each copy has its own exposed title and progress. The game
+prepares a separate item definition once and instantiates it for each
+pickup. Its map is a canvas drawn by the game and displayed by the
+blueprint's CanvasView.
+
 ### Preview an editable blueprint
 
 Build a preview with the same retained controls used by the saved game.

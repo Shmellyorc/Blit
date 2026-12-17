@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "id": "org.blit.tidelight",
+  "name": "Tidelight Survey",
+  "assets": ["assets/art"],
+  "blueprints": ["assets/ui"],
+  "components": ["assets/ui/components"],
+  "themes": ["assets/themes"],
+  "preview": {"width": 960, "height": 580, "scale": 1},
+  "snap": {"enabled": true, "grid": 8, "alignment": true}
+}

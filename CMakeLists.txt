@@ -613,7 +613,7 @@ if(BUILD_TESTING)
         endforeach()
         foreach(case IN ITEMS physics_frames physics_debug physics_sandbox animation_draw tilemap_draw tile_import_draw tile_background_draw
                               particles_draw platformer isometric mine particle_stress ui_draw ui_showcase ui_windows ui_file_dialog ui_drag_drop
-                              ui_collection_drag runtime_overlay scene_frames
+                              ui_collection_drag tidelight runtime_overlay scene_frames
                               scene_transitions scene_showcase)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
@@ -757,6 +757,9 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_workspace.py" $<TARGET_FILE:blit>
             $<TARGET_FILE:blit_ui_blueprint_tests> "${CMAKE_CURRENT_SOURCE_DIR}" ${blit_package_test_option})
         set_tests_properties(ui.workspace PROPERTIES TIMEOUT 90)
+        add_test(NAME ui.tidelight_author COMMAND ${Python3_EXECUTABLE} -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/tidelight.py" $<TARGET_FILE:blit> "${CMAKE_CURRENT_SOURCE_DIR}")
+        set_tests_properties(ui.tidelight_author PROPERTIES TIMEOUT 45)
         add_test(NAME ui.theme_asset COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_theme_asset.py" $<TARGET_FILE:blit>
             $<TARGET_FILE:blit_ui_blueprint_tests> "${CMAKE_CURRENT_SOURCE_DIR}" ${blit_package_test_option})

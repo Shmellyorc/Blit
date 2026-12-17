@@ -1,0 +1,264 @@
+import canvas
+import draw
+import image
+import input
+import math
+import system
+import ui
+import window
+
+const width := 960
+const height := 580
+const landing := vec2(120, 374)
+const relay_site := vec2(840, 412)
+const zone_time := 2.6
+const item_time := 3.5
+
+sample_names := ["Brine Glass", "Signal Moss", "Copper Shell"]
+sample_sites := [vec2(306, 342), vec2(490, 426), vec2(683, 356)]
+collected := [false, false, false]
+notice_times : array[float] = []
+
+hud := ui.load("assets/ui/hud.ui")
+minimap := canvas.create(192, 116)
+item_definition := ui.blueprint("assets/ui/components/item.ui")
+position := landing
+clock := 0.0
+zone := -1
+zone_deadline := 0.0
+samples := 0
+uploaded := false
+map_dirty := true
+smoke := false
+smoke_step := 0
+
+fn set_zone(next : int)
+    zone = next
+    caption := "West Landing"
+    if zone == 1 then
+        caption = "Glass Flats"
+    else if zone == 2 then
+        caption = "Eastern Relay"
+    end
+    ui.set_text(hud.refs.zone_name, caption)
+    ui.style(hud.refs.zone_notice, visible = true)
+    zone_deadline = clock + zone_time
+end
+
+fn discard_first_notice()
+    free(ui.detach(hud.refs.notifications, ui.child(hud.refs.notifications, 0)))
+    remove(notice_times, 0)
+end
+
+fn notify_pickup(caption : string)
+    notice := ui.instantiate(item_definition)
+    ui.set_text(notice.refs.caption, caption)
+    ui.add(hud.refs.notifications, notice)
+    add(notice_times, clock + item_time)
+end
+
+fn update_kit()
+    charge := 100 - samples * 12
+    ui.set_value(hud.refs.battery, charge)
+    ui.set_text(hud.refs.battery_text, "Battery  {charge}%")
+    ui.set_text(hud.refs.samples.refs.progress, "{samples} / 3 collected")
+    if samples == 3 then
+        ui.set_text(hud.refs.relay.refs.progress, "Ready to upload")
+    else
+        ui.set_text(hud.refs.relay.refs.progress, "Collect samples first")
+    end
+end
+
+fn reset()
+    for ignored in count(notice_times) then
+        discard_first_notice()
+    end
+    for index in count(collected) then
+        collected[index] = false
+    end
+    position = landing
+    samples = 0
+    uploaded = false
+    map_dirty = true
+    set_zone(0)
+    update_kit()
+end
+
+fn near(site : vec2, radius : float) -> bool
+    offset := site - position
+    return offset.x * offset.x + offset.y * offset.y <= radius * radius
+end
+
+fn advance(target : vec2, delta : float)
+    clock += delta
+    if position != target then
+        position = target
+        map_dirty = true
+    end
+    next_zone := 0
+    if position.x >= 600 then
+        next_zone = 2
+    else if position.x >= 264 then
+        next_zone = 1
+    end
+    if next_zone != zone then
+        set_zone(next_zone)
+    else if zone_deadline > 0 and clock >= zone_deadline then
+        ui.style(hud.refs.zone_notice, visible = false)
+        zone_deadline = 0
+    end
+    for ignored in count(notice_times) then
+        if notice_times[0] > clock then break end
+        discard_first_notice()
+    end
+    for index in count(sample_sites) then
+        if not collected[index] and near(sample_sites[index], 22) then
+            collected[index] = true
+            samples += 1
+            map_dirty = true
+            notify_pickup(sample_names[index])
+            update_kit()
+        end
+    end
+    if samples == 3 and not uploaded and near(relay_site, 31) then
+        uploaded = true
+        map_dirty = true
+        ui.set_text(hud.refs.relay.refs.progress, "Survey uploaded")
+    end
+end
+
+fn paint_land(scale : float)
+    draw.clear(#102a34)
+    draw.rect(rect(24 * scale, 240 * scale, 912 * scale, 268 * scale), #1d4143)
+    draw.triangle(vec2(24, 240) * scale, vec2(388, 196) * scale, vec2(516, 240) * scale, #1d4143)
+    draw.triangle(vec2(491, 508) * scale, vec2(755, 548) * scale, vec2(936, 508) * scale, #1d4143)
+    draw.rect(rect(264 * scale, 270 * scale, 336 * scale, 204 * scale), #2c504d)
+    draw.rect(rect(600 * scale, 270 * scale, 286 * scale, 204 * scale), #28494b)
+    draw.line(vec2(264, 245) * scale, vec2(264, 495) * scale, #527273, 2 * scale)
+    draw.line(vec2(600, 245) * scale, vec2(600, 495) * scale, #527273, 2 * scale)
+    draw.line(landing * scale, sample_sites[0] * scale, #6d8372, 4 * scale)
+    for site in 1 .. count(sample_sites) - 1 then
+        draw.line(sample_sites[site - 1] * scale, sample_sites[site] * scale, #6d8372, 4 * scale)
+    end
+    draw.line(sample_sites[2] * scale, relay_site * scale, #6d8372, 4 * scale)
+end
+
+fn paint_markers(scale : float)
+    for index in count(sample_sites) then
+        if collected[index] then continue end
+        site := sample_sites[index] * scale
+        draw.circle(site, 11 * scale, #d9af69, filled = false, thickness = 2 * scale)
+        draw.circle(site, 4 * scale, #f5d69b)
+    end
+    relay_color := #92a3b3
+    if samples == 3 then relay_color = #99ead7 end
+    draw.rect(rect((relay_site.x - 13) * scale, (relay_site.y - 13) * scale, 26 * scale, 26 * scale),
+        relay_color, filled = uploaded, thickness = 3 * scale)
+    draw.circle(position * scale, 12 * scale, #102b31)
+    draw.circle(position * scale, 7 * scale, #a5f2e0)
+end
+
+fn paint_minimap()
+    draw.target(minimap)
+    paint_land(0.2)
+    paint_markers(0.2)
+    draw.target(nil)
+    map_dirty = false
+end
+
+fn verify_rendering()
+    target := canvas.create(840, 480)
+    draw.target(target)
+    draw.clear(#102a34)
+    ui.draw(hud, size = vec2(840, 480))
+    map := ui.canvas_bounds(hud.refs.minimap)
+    assert(map.width == 192 and map.height == 116 and map.x + map.width < 840)
+    meter := ui.bounds(hud.refs.battery)
+    pixels := canvas.to_image(target)
+    x := math.floor(map.x + position.x * 0.2)
+    y := math.floor(map.y + position.y * 0.2)
+    assert(image.get_pixel(pixels, x, y) == #a5f2e0)
+    assert(image.get_pixel(pixels, math.floor(meter.x + 6), math.floor(meter.y + 4)) == #7dc9a9)
+    draw.target(nil)
+    free(pixels)
+    free(target)
+end
+
+fn qualify_hud()
+    smoke_step += 1
+    if smoke_step == 1 then
+        assert(ui.text(hud.refs.zone_name) == "West Landing")
+        assert(hud.refs.samples.refs.title != hud.refs.relay.refs.title)
+        advance(sample_sites[0], 0.1)
+        assert(ui.text(hud.refs.zone_name) == "Glass Flats")
+        assert(ui.text(hud.refs.samples.refs.progress) == "1 / 3 collected" and ui.value(hud.refs.battery) == 88)
+        assert(ui.text(ui.child(hud.refs.notifications, 0).refs.caption) == "Brine Glass")
+    else if smoke_step == 2 then
+        advance(sample_sites[1], 0.1)
+        assert(ui.text(ui.child(hud.refs.notifications, 0).refs.caption) == "Brine Glass")
+        assert(ui.text(ui.child(hud.refs.notifications, 1).refs.caption) == "Signal Moss")
+        advance(sample_sites[2], 0.1)
+        assert(ui.text(hud.refs.zone_name) == "Eastern Relay")
+        assert(ui.text(hud.refs.samples.refs.progress) == "3 / 3 collected")
+        assert(ui.text(hud.refs.relay.refs.progress) == "Ready to upload" and ui.value(hud.refs.battery) == 64)
+        advance(relay_site, 0.1)
+        assert(ui.text(hud.refs.relay.refs.progress) == "Survey uploaded")
+    else if smoke_step == 3 then
+        verify_rendering()
+        advance(relay_site, item_time + 0.1)
+        assert(count(notice_times) == 0 and ui.child_count(hud.refs.notifications) == 0 and zone_deadline == 0)
+        reset()
+        assert(ui.text(hud.refs.samples.refs.progress) == "0 / 3 collected" and ui.value(hud.refs.battery) == 100)
+        print("Tidelight HUD, nested quests, repeated pickups, and live minimap verified")
+        window.close()
+    end
+end
+
+export fn enter()
+    args := system.arguments()
+    smoke = find(args, "--smoke") != nil
+    free(args)
+    window.create(width, height, "Tidelight Survey", logical_width = width, logical_height = height, hidden = smoke)
+    ui.set_canvas(hud.refs.minimap, minimap)
+    ui.set_text(hud.refs.relay.refs.title, "Reach the relay")
+    reset()
+end
+
+export fn update(delta : float)
+    if smoke then
+        qualify_hud()
+        return
+    end
+    if input.key_pressed("Escape") then window.close() end
+    if input.key_pressed("R") then reset() end
+    direction := vec2(0, 0)
+    if input.key_down("Left") or input.key_down("A") then direction.x -= 1 end
+    if input.key_down("Right") or input.key_down("D") then direction.x += 1 end
+    if input.key_down("Up") or input.key_down("W") then direction.y -= 1 end
+    if input.key_down("Down") or input.key_down("S") then direction.y += 1 end
+    if direction.x != 0 and direction.y != 0 then direction *= 0.70710678 end
+    target := position + direction * math.clamp(delta, 0, 0.05) * 180
+    target.x = math.clamp(target.x, 40, width - 40)
+    target.y = math.clamp(target.y, 252, 487)
+    advance(target, delta)
+end
+
+export fn draw()
+    if map_dirty then paint_minimap() end
+    paint_land(1)
+    paint_markers(1)
+    draw.text("WEST LANDING", vec2(49, 263), #83a8a3, size = 11)
+    draw.text("GLASS FLATS", vec2(298, 293), #a2c0b0, size = 11)
+    draw.text("EASTERN RELAY", vec2(626, 309), #8eafaf, size = 11)
+    ui.draw(hud)
+end
+
+export fn exit()
+    free(hud)
+    free(minimap)
+    free(item_definition)
+    free(notice_times)
+    free(sample_sites)
+    free(sample_names)
+    free(collected)
+end
