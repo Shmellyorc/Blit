@@ -3,6 +3,7 @@ import canvas
 import draw
 import fs
 import image
+import input
 import patch
 import path
 import system
@@ -45,22 +46,24 @@ fn verify_pixels(root : string)
     free(authored)
 end
 
-fn rename_caption(value : string)
+fn select_property(name : string) -> int
     list := named("properties")
-    found := false
     for id in 80 then
         try
             ui.select_item(list, id)
-            if text.starts_with(ui.text(named("active_property")), "text  ·") or
-            ui.text(named("active_property")) == "text" then
-                found = true
-                break
+            if text.starts_with(ui.text(named("active_property")), "{name}  ·") or
+            ui.text(named("active_property")) == name then
+                return id
             end
         catch problem
             break
         end
     end
-    assert(found)
+    throw "Missing property {name}"
+end
+
+fn rename_caption(value : string)
+    select_property("text")
     ui.set_text(ui.child(named("property_editor"), 0), value)
     ui.activate(named("apply_value"))
 end
@@ -110,6 +113,91 @@ fn verify_document(root : string)
     assert(window.logical_size() == vec2(320, 180))
     ui.activate(named("run_preview"))
     assert(window.logical_size() == vec2(1280, 800))
+end
+
+fn verify_attachments(root : string)
+    layout := {control := ui.control.VBOX, properties := {spacing := 8}, children := [
+        {control := ui.control.BUTTON, properties := {text := "Inspect", name := "opener"}, refs := ["opener"]},
+        {control := ui.control.GRIDVIEW, properties := {
+            size := vec2(180, 72), item_size := vec2(86, 30),
+            items := [{id := 42, text := "Compass"}, {id := 7, text := "Radio"}]
+        }, refs := ["inventory"]}
+    ]}
+    ui.save_blueprint("attachments.ui", layout, root = root)
+    free(layout)
+    designer.open_workspace(path.join(root, "attachments.ui"))
+    tree := named("hierarchy")
+    command("edit_menu", "add_row_template")
+    assert(ui.text(named("status")) == "Select a ListView, GridView or TreeView to add a row template")
+
+    ui.select_item(tree, 1)
+    command("edit_menu", "add_tooltip")
+    assert(text.ends_with(ui.text(named("node_title")), "TOOLTIP"), ui.text(named("status")))
+    ui.select_item(tree, 3)
+    rename_caption("Inspect equipment")
+    ui.set_value(named("reference_editor"), true)
+    ui.set_text(named("references"), "tip_caption")
+    ui.activate(named("apply_refs"))
+    ui.select_item(tree, 1)
+    command("edit_menu", "add_tooltip")
+    assert(ui.text(named("status")) == "This control already has a tooltip")
+
+    ui.select_item(tree, 4)
+    command("edit_menu", "add_row_template")
+    assert(text.ends_with(ui.text(named("node_title")), "HBOX"), ui.text(named("status")))
+    command("edit_menu", "undo")
+    command("edit_menu", "redo")
+    ui.activate(named("save_button"))
+    stored := ui.read_blueprint("attachments.ui", root = root)
+    assert(stored.children[0].tooltip.children[0].properties.text == "Inspect equipment")
+    assert(stored.children[1].item_template.children[0].properties.name == "caption")
+    free(stored)
+
+    live := ui.load(path.join(root, "attachments.ui"))
+    assert(ui.text(live.refs.tip_caption) == "Inspect equipment")
+    assert(ui.parent(ui.parent(live.refs.tip_caption)) == live.refs.opener)
+    ui.layout(live, size = vec2(320, 180))
+    assert(ui.child_count(live.refs.inventory) == 0)
+    ui.select_item(live.refs.inventory, 42)
+    selection := ui.item_selection(live.refs.inventory)
+    assert(count(selection) == 1 and selection[0] == 42)
+    free(selection)
+    free(live)
+end
+
+fn replay_resource(root : string, measure : bool)
+    designer.start(path.join(root, "skin.ui"), true)
+    ui.set_value(named("asset_pages"), 1)
+    item := select_property("patch")
+    designer.draw()
+    if measure then
+        resources := ui.layout_info(named("resources"))
+        fields := ui.layout_info(named("properties"))
+        hierarchy := ui.bounds(named("hierarchy"))
+        assert(resources.content.width >= 208)
+        source := vec2(resources.content.x + 124, resources.content.y + 20)
+        target := vec2(fields.content.x + 40, fields.content.y + item * 24 + 12 - ui.scroll_offset(named("properties")).y)
+        print("{source.x} {source.y} {hierarchy.x + 30} {hierarchy.y + 12} {target.x} {target.y}")
+        free(fields)
+        free(resources)
+        return
+    end
+    for frame in 5 then
+        input.poll()
+        designer.update(0)
+        designer.draw()
+        if frame == 2 then assert(ui.dragging()) end
+    end
+    assert(not ui.dragging() and ui.popup_open(named("atlas_dialog")), ui.text(named("status")))
+    ui.set_value(named("atlas_x"), 3)
+    ui.set_value(named("atlas_width"), 10)
+    ui.activate(named("atlas_full_patch"))
+    ui.activate(named("atlas_apply"))
+    assert(not ui.popup_open(named("atlas_dialog")), ui.text(named("atlas_status")))
+    ui.activate(named("save_button"))
+    saved := ui.read_blueprint("skin.ui", root = root)
+    assert(saved.properties.patch.image.region == rect(3, 0, 10, 12))
+    free(saved)
 end
 
 fn verify_startup(root : string)
@@ -293,16 +381,37 @@ fn verify_theme(root : string)
     ui.activate(named("theme_close"))
 
     designer.open_workspace(path.join(root, "skin.ui"))
-    for id in 45 then
-        try
-            ui.select_item(named("properties"), id)
-            if ui.text(named("active_property")) == "patch" then break end
-        catch problem
-            break
-        end
+    ui.set_value(named("asset_pages"), 1)
+    resources := named("resources")
+    fields := named("properties")
+    project = ui.open_project(root)
+    catalog = ui.project_assets(project)
+    image_id := -1
+    font_id := -1
+    theme_id := -1
+    for i in count(catalog.assets) then
+        asset := catalog.assets[i]
+        if asset.path == "tiles.png" then image_id = i end
+        if asset.path == "display.ttf" then font_id = i end
+        if asset.path == "caution.uitheme" then theme_id = i end
     end
-    assert(ui.text(named("active_property")) == "patch")
-    ui.activate(named("edit_image_region"))
+    free(catalog)
+    free(project)
+    assert(image_id >= 0 and font_id >= 0 and theme_id >= 0)
+    select_property("font")
+    designer.update(0)
+    assert(ui.start_drag(resources, item = image_id))
+    assert(not ui.drop_at(fields))
+    assert(ui.start_drag(resources, item = font_id))
+    assert(ui.drop_at(fields))
+    select_property("theme")
+    designer.update(0)
+    assert(ui.start_drag(resources, item = theme_id))
+    assert(ui.drop_at(fields))
+    select_property("patch")
+    designer.update(0)
+    assert(ui.start_drag(resources, item = image_id))
+    assert(ui.drop_at(fields))
     assert(ui.popup_open(named("atlas_dialog")), ui.text(named("status")))
     ui.set_value(named("atlas_x"), 2)
     ui.set_value(named("atlas_width"), 12)
@@ -311,6 +420,7 @@ fn verify_theme(root : string)
     assert(not ui.popup_open(named("atlas_dialog")), ui.text(named("atlas_status")))
     ui.activate(named("save_button"))
     layout := ui.read_blueprint("skin.ui", root = root)
+    assert(layout.properties.font == "display.ttf" and layout.properties.theme == "caution.uitheme")
     assert(layout.properties.patch.image.region == rect(2, 0, 12, 12))
     assert(layout.properties.patch.value.source == rect(0, 0, 12, 12))
     free(layout)
@@ -331,6 +441,12 @@ export fn enter()
             window.close()
             return
         end
+    else if mode == "resource_measure" or mode == "resource_replay" then
+        replay_resource(root, mode == "resource_measure")
+        if mode == "resource_measure" then
+            window.close()
+            return
+        end
     else if mode == "welcome" then
         designer.start("", true)
         verify_startup(root)
@@ -348,6 +464,7 @@ export fn enter()
     else
         designer.start(path.join(root, "hangar.ui"), true)
         verify_document(root)
+        verify_attachments(root)
     end
     print("Blit UI Designer session verified")
     window.close()

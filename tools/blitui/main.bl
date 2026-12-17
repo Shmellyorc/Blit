@@ -51,6 +51,8 @@ copy_node := ui.menuitem("Copy node")
 paste_node := ui.menuitem("Paste as child")
 duplicate_node := ui.menuitem("Duplicate node")
 delete_node := ui.menuitem("Remove selected nodes")
+add_tooltip := ui.menuitem("Add tooltip", name = "add_tooltip")
+add_row_template := ui.menuitem("Add row template", name = "add_row_template")
 preview_mode := ui.menuitem("Interactive preview")
 save_viewport_defaults := ui.menuitem("Save preview defaults", name = "save_viewport_defaults")
 refresh_assets := ui.menuitem("Refresh project assets")
@@ -58,7 +60,7 @@ file_menu := ui.menuitem("File", ui.popupmenu([open_folder, open_file, create_pr
             new_blueprint, save_blueprint, save_copy, close_blueprint, delete_blueprint, ui.hseparator(), new_theme, edit_theme,
             ui.hseparator(), recover_drafts, quit]), name = "file_menu")
 edit_menu := ui.menuitem("Edit", ui.popupmenu([undo, redo, ui.hseparator(), copy_node, paste_node,
-            duplicate_node, delete_node]), name = "edit_menu")
+            duplicate_node, delete_node, ui.hseparator(), add_tooltip, add_row_template]), name = "edit_menu")
 view_menu := ui.menuitem("View", ui.popupmenu([preview_mode, save_viewport_defaults, refresh_assets]), name = "view_menu")
 menubar := ui.menubar([file_menu, edit_menu, view_menu], padding = vec2(8, 4))
 
@@ -67,7 +69,7 @@ blueprints := ui.listview(name = "blueprints")
 resources := ui.gridview(name = "resources")
 blueprint_page := ui.panel(blueprints, name = "Blueprints")
 resource_page := ui.panel(resources, name = "Resources")
-asset_pages := ui.tabpanel([blueprint_page, resource_page], spacing = 3)
+asset_pages := ui.tabpanel([blueprint_page, resource_page], spacing = 3, name = "asset_pages")
 hierarchy := ui.treeview(name = "hierarchy")
 add_control := ui.button("Add…", name = "add_control")
 remove_control := ui.button("Remove", name = "remove_control")
@@ -97,7 +99,7 @@ value_actions := ui.hbox([apply_value, reset_value, browse_value, region_value],
 refs_field := ui.textbox(name = "references")
 apply_refs := ui.button("Set references", name = "apply_refs")
 refs_editor := ui.foldpanel(ui.vbox([ui.label("Comma-separated names"), refs_field, apply_refs], spacing = 6),
-    title = "Exposed references", padding = 5, expanded = false)
+    title = "Exposed references", padding = 5, expanded = false, name = "reference_editor")
 inspector := ui.vbox([node_label, fields, value_label, edit_place, value_actions, refs_editor],
     spacing = 7, padding = 10)
 editor_split := ui.hsplit([workspace, inspector], position = 0.69)
@@ -1042,26 +1044,35 @@ fn open_crop(file : string, region : any, patch_value : any)
     atlas.open(path.join(project.root, file), region, patch_value, property_rows[selected_field].type == "ninepatch", apply_crop)
 end
 
+fn open_property_crop(file : string)
+    field := property_rows[selected_field]
+    node := docs.tree_node(projection[selected])
+    prop : any = nil
+    if node.properties != nil then prop = get(node.properties, field.name) end
+    if field.type == "ninepatch" and prop != nil then
+        if props.descriptor(prop.image) and prop.image.path == file then open_crop(file, prop.image.region, prop.value)
+        else if type(prop.image) == "string" and prop.image == file then open_crop(file, nil, prop.value)
+        else open_crop(file, nil, nil) end
+    else if field.type == "image" and props.descriptor(prop) and prop.path == file then
+        open_crop(file, prop.region, nil)
+    else
+        open_crop(file, nil, nil)
+    end
+end
+
 fn edit_region()
     if selected_field < 0 or current_editor == nil then return end
     try
-        kind := property_rows[selected_field].type
-        file := txt.trim(ui.text(current_editor))
-        node := docs.tree_node(projection[selected])
-        prop : any = nil
-        if node.properties != nil then prop = get(node.properties, property_rows[selected_field].name) end
-        if kind == "ninepatch" and prop != nil then
-            if props.descriptor(prop.image) and prop.image.path == file then open_crop(file, prop.image.region, prop.value)
-            else if type(prop.image) == "string" and prop.image == file then open_crop(file, nil, prop.value)
-            else open_crop(file, nil, nil) end
-        else if kind == "image" and props.descriptor(prop) and prop.path == file then
-            open_crop(file, prop.region, nil)
-        else
-            open_crop(file, nil, nil)
-        end
+        open_property_crop(txt.trim(ui.text(current_editor)))
     catch problem
         report(problem)
     end
+end
+
+fn apply_resource(file : string)
+    if selected_field < 0 then return end
+    if property_rows[selected_field].type == "ninepatch" then open_property_crop(file)
+    else apply_property(file, false) end
 end
 
 fn pick_resource(file : string)
@@ -1074,8 +1085,7 @@ fn pick_resource(file : string)
     end
     try
         relative := txt.substring(file, count(prefix), count(file) - count(prefix))
-        if property_rows[selected_field].type == "ninepatch" then open_crop(relative, nil, nil)
-        else apply_property(relative, false) end
+        apply_resource(relative)
     catch problem
         report(problem)
     end
@@ -1206,7 +1216,7 @@ fn show_palette()
     ui.open_popup(palette)
 end
 
-fn insertion(node : dict, duplicate : bool)
+fn insertion(node : dict, duplicate : bool, relation : string)
     candidate := docs.draft(documents[active])
     defer free(candidate)
     entries := docs.rows(candidate.tree)
@@ -1226,9 +1236,13 @@ fn insertion(node : dict, duplicate : bool)
         if node.refs != nil then clear(node.refs) end
     end
     free(pending)
-    if parent.children == nil then parent.children = [] end
-    if duplicate then add(parent.children, child, index = row.index + 1)
-    else add(parent.children, child) end
+    if relation == "child" then
+        if parent.children == nil then parent.children = [] end
+        if duplicate then add(parent.children, child, index = row.index + 1)
+        else add(parent.children, child) end
+    else
+        parent[relation] = child
+    end
     new_rows := docs.rows(candidate.tree)
     decision := docs.index_of(new_rows, child)
     free(new_rows)
@@ -1243,7 +1257,7 @@ fn add_kind(id : int)
         defer free(node)
         if control == ui.control.LABEL or control == ui.control.BUTTON then node.properties = { text := "{control}" } end
         if control == ui.control.NINEPATCH or control == ui.control.IMAGE then node.properties = { size := vec2(64, 48) } end
-        insertion(node, false)
+        insertion(node, false, "child")
         ui.close_popup(palette)
     catch problem
         report(problem)
@@ -1255,8 +1269,47 @@ fn add_link(id : int)
     try
         node := { component := palette_components[id] }
         defer free(node)
-        insertion(node, false)
+        insertion(node, false, "child")
         ui.close_popup(palette)
+    catch problem
+        report(problem)
+    end
+end
+
+fn add_attachment(relation : string)
+    if selected < 0 then
+        report("Select a control first")
+        return
+    end
+    owner := docs.tree_node(projection[selected])
+    if owner.control == nil then
+        report("Edit the attachment in the component's own blueprint")
+        return
+    end
+    try
+        kind := ui.control.TOOLTIP
+        caption := "Tooltip"
+        if relation == "item_template" then
+            info := ui.control_info(owner.control)
+            defer free(info)
+            if not info.collection then
+                throw "Select a ListView, GridView or TreeView to add a row template"
+            end
+            if owner.children != nil and count(owner.children) > 0 then
+                throw "Remove ordinary children before adding a row template"
+            end
+            kind = ui.control.HBOX
+            caption = "Item"
+        end
+        if get(owner, relation) != nil then
+            if relation == "tooltip" then throw "This control already has a tooltip" end
+            throw "This collection already has a row template"
+        end
+        attachment := {control := kind, children := [
+            {control := ui.control.LABEL, properties := {text := caption, name := "caption"}}
+        ]}
+        defer free(attachment)
+        insertion(attachment, false, relation)
     catch problem
         report(problem)
     end
@@ -1284,7 +1337,7 @@ end
 fn paste_selected()
     if selected < 0 or clipboard == nil then return end
     try
-        insertion(clipboard, false)
+        insertion(clipboard, false, "child")
     catch problem
         report(problem)
     end
@@ -1293,7 +1346,7 @@ end
 fn duplicate_selected()
     if selected <= 0 then return end
     try
-        insertion(docs.tree_node(projection[selected]), duplicate = true)
+        insertion(docs.tree_node(projection[selected]), true, "child")
     catch problem
         report(problem)
     end
@@ -1334,7 +1387,7 @@ fn drag_preview(source : ui_node, data : any) -> ui_node
 end
 
 fn can_drop(target : ui_node, data : any, pointer : vec2, item : any, placement : string) -> bool
-    if not editing() or item == nil then return false end
+    if not editing() or item == nil or not props.descriptor(data) or data.id == nil then return false end
     document := documents[active]
     return data.file == document.file and data.revision == document.revision and
     docs.can_place(projection, data.id, item, placement)
@@ -1349,6 +1402,34 @@ fn drop_node(target : ui_node, data : any, pointer : vec2, item : any, placement
         defer free(rows)
         destination := docs.place(rows, data.id, item, placement)
         apply_draft(candidate, destination)
+    catch problem
+        report(problem)
+    end
+end
+
+fn drag_resource(source : ui_node, item : any) -> any
+    if not editing() or catalog == nil or item == nil or item < 0 or item >= count(catalog.assets) then return nil end
+    asset := catalog.assets[item]
+    if asset.kind != "image" and asset.kind != "font" and asset.kind != "theme" then return nil end
+    document := documents[active]
+    return {resource := asset.path, kind := asset.kind, title := path.basename(asset.path),
+        root := project.root, file := document.file, revision := document.revision}
+end
+
+fn can_drop_resource(target : ui_node, data : any, pointer : vec2, item : any, placement : string) -> bool
+    if not editing() or selected < 0 or item == nil or item < 0 or item >= count(property_rows) or
+        not props.descriptor(data) or data.resource == nil or data.root != project.root then return false end
+    document := documents[active]
+    return data.file == document.file and data.revision == document.revision and
+        props.resource(property_rows[item].type) == data.kind
+end
+
+fn drop_resource(target : ui_node, data : any, pointer : vec2, item : any, placement : string)
+    if not can_drop_resource(target, data, pointer, item, placement) then return end
+    try
+        ui.select_item(fields, item)
+        if selected_field != item then select_field(item) end
+        apply_resource(data.resource)
     catch problem
         report(problem)
     end
@@ -1678,6 +1759,8 @@ export fn start(location : string, hidden : bool)
     paste_node.pressed.connect(paste_selected)
     duplicate_node.pressed.connect(duplicate_selected)
     delete_node.pressed.connect(remove_selected)
+    add_tooltip.pressed.connect(fn() add_attachment("tooltip") end)
+    add_row_template.pressed.connect(fn() add_attachment("item_template") end)
     remove_control.pressed.connect(remove_selected)
     refresh_assets.pressed.connect(reload_assets)
     preview_mode.pressed.connect(toggle_preview)
@@ -1708,6 +1791,8 @@ export fn start(location : string, hidden : bool)
     apply_refs.pressed.connect(set_refs)
     ui.drag_source(hierarchy, drag_node, preview = drag_preview)
     ui.drop_target(hierarchy, can_drop, drop_node, expand_delay = 0.45)
+    ui.drag_source(resources, drag_resource, preview = drag_preview)
+    ui.drop_target(fields, can_drop_resource, drop_resource)
     rebuild_hierarchy(-1)
     if location == "" then ui.open_popup(welcome)
     else open_workspace(location) end

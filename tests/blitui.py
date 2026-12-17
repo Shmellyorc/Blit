@@ -84,7 +84,7 @@ def prepare(root, mode):
     root.mkdir()
     (root / "prepare.test.bl").write_text(PREPARE, encoding="utf-8")
     run(BLIT, root, "prepare.test.bl")
-    if mode in ("theme", "recovery"):
+    if mode in ("theme", "recovery", "resource"):
         shutil.copyfile(SOURCE / "assets/fonts/DejaVuSans.ttf", root / "display.ttf")
         (root / "prepare-theme.test.bl").write_text(PREPARE_THEME, encoding="utf-8")
         run(BLIT, root, "prepare-theme.test.bl")
@@ -161,6 +161,24 @@ def replay_viewport(app, root, packaged=None):
     assert result == EXPECTED
 
 
+def replay_resource(app, root, packaged=None):
+    prepare(root, "resource")
+    if packaged is None:
+        measured = run(BLIT, app, "driver.bl", "--", root, "resource_measure")
+    else:
+        measured = run(packaged, root, root, "resource_measure")
+    x, y, hierarchy_x, hierarchy_y, target_x, target_y = map(float, measured.split())
+    trace = root / "resource-replay.inp"
+    trace.write_bytes(INPUT_MAGIC + mouse_frame(x, y) + mouse_frame(x, y, b"\x03\x01")
+                      + mouse_frame(hierarchy_x, hierarchy_y)
+                      + mouse_frame(target_x, target_y) + mouse_frame(target_x, target_y, b"\x04\x01"))
+    if packaged is None:
+        result = run(BLIT, app, "--replay-input", trace, "driver.bl", "--", root, "resource_replay")
+    else:
+        result = run(packaged, root, "--blit-replay-input", trace, root, "resource_replay")
+    assert result == EXPECTED
+
+
 def replay_recovery(program, app, root, *entry):
     prepare(root, "recovery")
     originals = {name: (root / name).read_bytes() for name in ("hangar.ui", "skin.ui")}
@@ -209,6 +227,7 @@ def main():
             assert run(BLIT, app, "driver.bl", "--", project, mode) == EXPECTED
         replay_atlas(app, stage / "theme")
         replay_viewport(app, stage / "viewport")
+        replay_resource(app, stage / "resource")
         replay_recovery(BLIT, app, stage / "recovery", "driver.bl", "--")
         if PACKAGE:
             run(BLIT, app, "--check", "driver.bl")
@@ -220,6 +239,7 @@ def main():
                 assert run(player, project, project, mode) == EXPECTED
             replay_recovery(player, app, stage / "standalone-recovery")
             replay_viewport(app, stage / "standalone-viewport", packaged=player)
+            replay_resource(app, stage / "standalone-resource", packaged=player)
 
 
 if __name__ == "__main__":

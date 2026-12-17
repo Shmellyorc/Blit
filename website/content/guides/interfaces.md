@@ -745,6 +745,18 @@ free(geometry)
 free(caption)
 ```
 
+### Edit tooltip content and row templates
+
+In `blitui`, select a control and choose **Edit → Add tooltip**. Expand
+the attachment in the hierarchy to change its caption or add controls.
+Use **Run preview** to test the hover delay and content.
+
+On a ListView, GridView, or TreeView, choose **Edit → Add row template**.
+The collection's shared row pool fills the template's `caption` label
+from the logical item. You can also drag images, fonts, and themes from
+**Resources** onto compatible inspector properties. A drop on a
+ninepatch property opens the texture region and patch editor.
+
 ### Recover a draft after closing the designer
 
 The designer checkpoints applied blueprint and theme edits while you work.

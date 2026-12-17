@@ -23,8 +23,9 @@ Open multiple blueprints in document tabs. Select a row in **Hierarchy**
 to inspect the control and its exposed names. Select a property, edit the
 value, and choose **Apply**. **Reset** removes its authored override. Choose a
 resource from the browser or use **Browse** with a selected image, font, or
-theme property. The part of the document associated with a linked component
-is edited in that component's own tab.
+theme property. You can also drag a resource onto a compatible property row
+in the inspector. Drop an image onto a ninepatch property to open the shared
+region and patch editor. Edit a linked component in its own tab.
 
 Use **Add** to insert a retained control or a linked component. Drag a child
 row above, below or inside another hierarchy row to reorder or reparent it.
@@ -33,6 +34,12 @@ duplicating clear reference names on the new subtree so its names can be set
 independently. A blueprint in use by another discovered blueprint cannot be
 moved to trash. Confirming **Move blueprint to trash** places the original
 file in `.blitui/trash` inside the project.
+
+Choose **Edit → Add tooltip** to add editable hover content to the selected
+control. Choose **Edit → Add row template** on a ListView, GridView, or TreeView
+to add an embedded template with a caption. Both attachments appear below
+their owner in the hierarchy. Edit their children and save them with the
+blueprint. Use interactive preview to test hover behavior.
 
 **Save** writes the current document and rebuilds saved dependent blueprints.
 The preview uses the same retained runtime as the game. Preview width and

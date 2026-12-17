@@ -141,11 +141,13 @@ end
 print("FileDialog replay verified")
 """
 
-tooltip_checks = """
+tooltip_imports = """
 import input
 import time
 import ui
+"""
 
+tooltip_setup = """
 target := ui.button("Scan")
 ui.style(target, size = vec2(80, 30))
 label := ui.label("Signal")
@@ -158,6 +160,43 @@ label_tip := ui.tooltip(ui.label("Latest signal strength"))
 ui.set_tooltip(target, tip, delay = 0.15)
 ui.set_tooltip(label, label_tip, delay = 0)
 root := ui.panel([target, label, focused_button])
+"""
+
+tooltip_blueprint = """
+import ui
+
+draft := {control := ui.control.PANEL, children := [
+    {control := ui.control.BUTTON, refs := ["target"], properties := {
+        text := "Scan", size := vec2(80, 30), tooltip_delay := 0.15
+    }, tooltip := {control := ui.control.TOOLTIP, refs := ["tip"], children := [
+        {control := ui.control.HBOX, properties := {spacing := 8}, children := [
+            {control := ui.control.LABEL, properties := {text := "Starts a scan"}},
+            {control := ui.control.BUTTON, refs := ["passive"], properties := {text := "Passive content"}}
+        ]}
+    ]}},
+    {control := ui.control.LABEL, refs := ["label"], properties := {
+        text := "Signal", size := vec2(80, 30), offset := vec2(86, 0), tooltip_delay := 0
+    }, tooltip := {control := ui.control.TOOLTIP, refs := ["label_tip"], children := [
+        {control := ui.control.LABEL, properties := {text := "Latest signal strength"}}
+    ]}},
+    {control := ui.control.BUTTON, refs := ["focused"],
+     properties := {text := "Focus", offset := vec2(170, 0)}}
+]}
+ui.save_blueprint("assets/tooltip.ui", draft)
+free(draft)
+"""
+
+tooltip_blueprint_setup = """
+root := ui.load("assets/tooltip.ui")
+target := root.refs.target
+label := root.refs.label
+focused_button := root.refs.focused
+passive_button := root.refs.passive
+tip := root.refs.tip
+label_tip := root.refs.label_tip
+"""
+
+tooltip_checks = """
 presses := 0
 
 fn activated()
@@ -592,9 +631,23 @@ with tempfile.TemporaryDirectory(prefix="blit-input-trace-") as temporary:
     click = events(b"\x03\x01", b"\x04\x01", position=(11, 12))
     label_hover = events(position=(100, 10))
     tip_trace.write_bytes(magic + hover * 3 + moved + click + moved + label_hover + events(position=(120, 100)) + label_hover)
-    entry.write_text(tooltip_checks, encoding="utf-8")
+    entry.write_text(tooltip_imports + tooltip_setup + tooltip_checks, encoding="utf-8")
     result = run(blit, "--virtual-time", "--debug-memory", "--replay-input", tip_trace, entry)
     assert result.stdout == "Tooltip replay verified\n" and not result.stderr, result
+
+    prepare_tip = project / "save-tooltip.test.bl"
+    prepare_tip.write_text(tooltip_blueprint, encoding="utf-8")
+    run(blit, "--debug-memory", prepare_tip)
+    prepare_tip.unlink()
+    entry.write_text(tooltip_imports + tooltip_blueprint_setup + tooltip_checks, encoding="utf-8")
+    result = run(blit, "--virtual-time", "--debug-memory", "--replay-input", tip_trace, entry)
+    assert result.stdout == "Tooltip replay verified\n" and not result.stderr, result
+    if "--no-package" not in sys.argv:
+        player = executable(run(blit, "build", "--backend", "vm", entry).stdout.strip())
+        (assets / "tooltip.ui").unlink()
+        entry.unlink()
+        result = run(player, "--blit-virtual-time", "--blit-replay-input", tip_trace)
+        assert result.stdout == "Tooltip replay verified\n" and not result.stderr, result
 
     (project / "tooltip_scene.bl").write_text(tooltip_scene, encoding="utf-8")
     entry.write_text("""
