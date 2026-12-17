@@ -175,6 +175,32 @@ def collection_state_trace(project):
         assert command(packaged, packaged.parent, "--blit-replay-input", trace) == expected
 
 
+def menu_skin_trace(project):
+    project = project / "menu-states"
+    (project / "assets").mkdir(parents=True)
+    script = "main.bl"
+    expected = "Retained menu capture and skin states verified"
+    shutil.copyfile(SOURCE / "tests/scripts/ui_menu_skin_draw.bl", project / script)
+    command(BLIT, project, script, "--", "author")
+    press, release = bytes((3, 1)), bytes((4, 1))
+    down = struct.pack("<BHHB", 1, 81, 0, 0) + struct.pack("<BHHB", 2, 81, 0, 0)
+    frames = [(34, 1, press), (34, 3, down + release), (60, 1, press), (60, 1, release)]
+    trace = project / "menu.inp"
+    trace.write_bytes(b"BLITINPT\x01\0\0\0" + b"".join(
+        struct.pack("<QHBBdddddd", 16666667, count, 1, 0, 16, y, 0, 0, 0, 0) + events
+        for y, count, events in frames
+    ))
+    assert command(BLIT, project, "--debug-memory", "--replay-input", trace, script) == expected
+    if PACKAGE:
+        (project / "publish.json").write_text(json.dumps({
+            "name": "Menu State Fixture", "id": "org.blit.menu-state-fixture", "version": "1.0.0",
+            "assets": {"include": ["assets/menu.uitheme"]},
+        }), encoding="utf-8")
+        packaged = Path(command(BLIT, project, "build", "--backend", "vm", script).splitlines()[-1])
+        assert not list(packaged.parent.rglob("*.bl"))
+        assert command(packaged, packaged.parent, "--blit-replay-input", trace) == expected
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="blit binary UI theme ") as temporary:
         project = Path(temporary)
@@ -205,6 +231,7 @@ def main():
             swatch_trace(project)
             texturebutton_trace(project)
             collection_state_trace(project)
+            menu_skin_trace(project)
             return
 
         script = (SOURCE / "tests/scripts/ui_theme_asset_load.bl").read_text(encoding="utf-8")

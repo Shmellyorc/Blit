@@ -1,0 +1,102 @@
+import canvas
+import draw
+import image
+import input
+import system
+import ui
+
+fn author()
+    atlas := image.create(6, 6, #ff00ff)
+    for y in 1..5 then
+        for x in 1..5 then image.set_pixel(atlas, x, y, #8bd8b6) end
+    end
+    image.save(atlas, "assets/indicator.png")
+    free(atlas)
+    theme := {rules := [{control := ui.control.MENUITEM, parts := [
+        {part := ui.part.ITEM, color := #263747},
+        {part := ui.part.ITEM, state := ui.state.FOCUSED, color := #30497c},
+        {part := ui.part.ITEM, state := ui.state.HOVERED, color := #78468e},
+        {part := ui.part.ITEM, state := ui.state.PRESSED, color := #995a40},
+        {part := ui.part.ITEM, state := ui.state.SELECTED, color := #32836a},
+        {part := ui.part.ITEM, state := ui.state.DISABLED, color := #432040},
+        {part := ui.part.SUBMENU, color := #97b09a},
+        {part := ui.part.SUBMENU, state := ui.state.FOCUSED, color := #91b4e9},
+        {part := ui.part.SUBMENU, state := ui.state.HOVERED, color := #df9dcd},
+        {part := ui.part.SUBMENU, state := ui.state.PRESSED, color := #f5c768},
+        {part := ui.part.SUBMENU, state := ui.state.SELECTED, image := "assets/indicator.png",
+         region := rect(1, 1, 4, 4), patch := ninepatch(rect(0, 0, 4, 4), rect(1, 1, 1, 1))},
+        {part := ui.part.SUBMENU, state := ui.state.DISABLED, color := #836e8d}
+    ]}]}
+    ui.save_theme("assets/menu.uitheme", theme)
+    free(theme)
+end
+
+fn paint(root : ui_node, surface : canvas, parent_item : ui_node, command : ui_node,
+         item_color : color, arrow_color : color, command_color : color)
+    draw.clear(#071625)
+    ui.draw(root)
+    first := ui.bounds(parent_item)
+    second := ui.bounds(command)
+    pixels := canvas.to_image(surface)
+    defer free(pixels)
+    sample := image.get_pixel(pixels, convert(first.x, "int") + 6, convert(first.y, "int") + 10)
+    assert(sample == item_color, "submenu row expected {item_color}, got {sample}")
+    sample = image.get_pixel(pixels, convert(first.x + first.width, "int") - 6, convert(first.y, "int") + 12)
+    assert(sample == arrow_color, "submenu indicator expected {arrow_color}, got {sample}")
+    sample = image.get_pixel(pixels, convert(second.x, "int") + 6, convert(second.y, "int") + 10)
+    assert(sample == command_color, "command row expected {command_color}, got {sample}")
+end
+
+fn qualify()
+    child := ui.popupmenu(ui.menuitem("Child"), size = vec2(76, 32))
+    recent := ui.menuitem("", child)
+    quit := ui.menuitem("")
+    ui.style(recent, size = vec2(104, 24), padding = 0)
+    ui.style(quit, size = vec2(104, 24), padding = 0)
+    top := ui.popupmenu([recent, quit], size = vec2(116, 56))
+    ui.style(top, padding = 4, spacing = 0)
+    opener := ui.menuitem("File", top)
+    bar := ui.menubar(opener, spacing = 0, padding = 0, size = vec2(104, 24))
+    root := ui.panel(bar, size = vec2(300, 144), padding = 0)
+    theme := ui.load_theme("assets/menu.uitheme")
+    quit_count := 0
+    quit.pressed.connect(fn() quit_count += 1 end)
+    ui.set_theme(root, theme)
+    free(theme)
+    surface := canvas.create(300, 144)
+    draw.target(surface)
+    ui.open_popup(top)
+    ui.focus(quit)
+    paint(root, surface, recent, quit, #263747, #97b09a, #30497c)
+    ui.focus(recent)
+    paint(root, surface, recent, quit, #30497c, #91b4e9, #263747)
+
+    input.poll()
+    ui.update(root)
+    paint(root, surface, recent, quit, #995a40, #f5c768, #263747)
+    input.poll()
+    ui.update(root)
+    assert(ui.focused() == quit and quit_count == 0)
+    paint(root, surface, recent, quit, #78468e, #df9dcd, #30497c)
+
+    input.poll()
+    ui.update(root)
+    input.poll()
+    ui.update(root)
+    assert(quit_count == 1 and not ui.popup_open(top))
+
+    ui.open_popup(top)
+    ui.open_popup(child)
+    paint(root, surface, recent, quit, #32836a, #8bd8b6, #263747)
+    ui.close_popup(child)
+    ui.style(recent, enabled = false)
+    paint(root, surface, recent, quit, #432040, #836e8d, #263747)
+    draw.target(nil)
+    free(surface)
+    free(root)
+    print("Retained menu capture and skin states verified")
+end
+
+args := system.arguments()
+if find(args, "author") != nil then author() else qualify() end
+free(args)

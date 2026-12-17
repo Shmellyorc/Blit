@@ -44,6 +44,7 @@ static int split_drag(void)
     CHECK(object_handle_equal(interaction.pressed, ui_handle(split)));
     frame.pointer = (Vec2){71, 100};
     frame.pointer_pressed = false;
+    frame.pointer_outside = true;
     CHECK(!ui_update(&interaction, split, frame, split_lookup, split, &notices, &consumed) && consumed);
     CHECK(!ui_layout(split, NULL, (Vec2){0, 0}, (Vec2){106, 30}));
     CHECK(ui_bounds(first).width == 70 && ui_bounds(second).x == 76);
@@ -239,6 +240,16 @@ static int choice_popup_input(void)
     CHECK(!interaction.overlay_count && object_handle_equal(interaction.focused, ui_handle(nodes[1])));
 
     CHECK(!ui_change_focus(&interaction, nodes[2], page_lookup, nodes, &notices));
+    CHECK(!ui_trigger(&interaction, nodes[2], page_lookup, nodes, &notices));
+    frame = (UiInputFrame){.viewport = viewport, .pointer = {160, 32}, .pointer_present = true,
+                          .pointer_pressed = true, .pointer_down = true};
+    CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(interaction.choices.pressed == 0);
+    frame.pointer_down = frame.pointer_pressed = false;
+    frame.pointer_outside = frame.pointer_released = true;
+    CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(interaction.overlay_count == 1 && interaction.choices.hovered == SIZE_MAX && notices.count == 0);
+    CHECK(!ui_trigger(&interaction, nodes[2], page_lookup, nodes, &notices));
     for (unsigned i = 0; i < 2; ++i) {
         CHECK(!ui_trigger(&interaction, nodes[2], page_lookup, nodes, &notices));
         frame = (UiInputFrame){.viewport = viewport, .pointer = {160, 32}, .wheel = {0, -3},
@@ -787,6 +798,7 @@ static int menu_input(void)
     UiNode *recent = nodes[MENU_RECENT_POPUP];
     ObjectHandle chosen = {100, 1}, background = {101, 1}, disabled = {102, 1};
     ui_set_signal(nodes[MENU_PROJECT], UI_EVENT_PRESSED, chosen);
+    ui_set_signal(nodes[MENU_QUIT], UI_EVENT_PRESSED, chosen);
     ui_set_signal(nodes[MENU_BACKGROUND], UI_EVENT_PRESSED, background);
     ui_set_signal(nodes[MENU_DISABLED], UI_EVENT_PRESSED, disabled);
     Rect viewport = {0, 0, 320, 172};
@@ -800,6 +812,35 @@ static int menu_input(void)
     CHECK(ui_overlay_open(file) && object_handle_equal(interaction.focused, ui_handle(nodes[MENU_RECENT])));
     CHECK(!ui_layout_overlay(file, font, viewport));
     CHECK(ui_bounds(file).y >= ui_bounds(nodes[MENU_FILE]).y + ui_bounds(nodes[MENU_FILE]).height);
+
+    // A keyboard move owns this input batch, including its simultaneous release.
+    frame = (UiInputFrame){.viewport = viewport, .pointer = control_center(nodes[MENU_QUIT]),
+                           .pointer_present = true, .pointer_pressed = true, .pointer_down = true};
+    CHECK(!ui_update(&interaction, root, frame, menu_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(object_handle_equal(interaction.pressed, ui_handle(nodes[MENU_QUIT])));
+    frame.pointer_pressed = frame.pointer_down = false;
+    frame.pointer_released = frame.up = true;
+    CHECK(!ui_update(&interaction, root, frame, menu_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(!interaction.pressed.generation && ui_overlay_open(file) && notices.count == 0);
+    CHECK(object_handle_equal(interaction.focused, ui_handle(nodes[MENU_RECENT])));
+
+    // A cropped viewport can contain the logical point while excluding the native pointer.
+    frame.pointer_released = frame.up = false;
+    frame.pointer_outside = true;
+    CHECK(!ui_update(&interaction, root, frame, menu_lookup, nodes, &notices, &consumed));
+    CHECK(!interaction.hovered.generation && interaction.pointer_outside && ui_overlay_open(file));
+    frame.pointer_outside = false;
+    frame.pointer = control_center(nodes[MENU_RECENT]);
+    CHECK(!ui_update(&interaction, root, frame, menu_lookup, nodes, &notices, &consumed));
+    CHECK(ui_overlay_open(recent) && !ui_layout_overlay(recent, font, viewport));
+    frame.pointer = control_center(nodes[MENU_QUIT]);
+    frame.pointer_outside = true;
+    frame.pointer_pressed = frame.pointer_released = true;
+    CHECK(!ui_update(&interaction, root, frame, menu_lookup, nodes, &notices, &consumed) && consumed);
+    CHECK(!ui_overlay_open(file) && !ui_overlay_open(recent) && notices.count == 0);
+    CHECK(!ui_open_overlay(&interaction, file, menu_lookup, nodes, &notices));
+    CHECK(!ui_layout_overlay(file, font, viewport));
+    frame = (UiInputFrame){.viewport = viewport, .down = true};
     CHECK(!ui_update(&interaction, root, frame, menu_lookup, nodes, &notices, &consumed) && consumed);
     CHECK(object_handle_equal(interaction.focused, ui_handle(nodes[MENU_QUIT])));
     frame = (UiInputFrame){.viewport = viewport, .up = true};

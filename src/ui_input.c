@@ -977,7 +977,7 @@ const char *ui_drag_notice(UiNode *node, UiEvent event, bool success, UiNotices 
 
 UiNode *ui_shown_tooltip(const UiInteraction *interaction, const UiNode *root, UiResolve resolve, void *context)
 {
-    if (!interaction->tooltip.shown || !interaction->pointer_present || transient_overlay(interaction) ||
+    if (!interaction->tooltip.shown || !interaction->pointer_present || interaction->pointer_outside || transient_overlay(interaction) ||
         !object_handle_equal(interaction->root, root->handle)) return NULL;
     UiNode *tip = resolve(context, interaction->tooltip.node);
     if (!tip || !tip->parent || ui_tooltip(tip->parent) != tip || !visible_overlay_path(tip, root) ||
@@ -1318,6 +1318,11 @@ static const char *picker_value(UiNode *node, unsigned channel, double value, Ui
     return failure ? failure : ui_emit_value(node, UI_EVENT_CHANGED, notices);
 }
 
+static bool pointer_in_bounds(const UiInputFrame *input, Rect bounds)
+{
+    return input->pointer_present && !input->pointer_outside && ui_contains_point(bounds, input->pointer);
+}
+
 static const char *picker_pointer(UiInteraction *interaction, UiNode *node, Rect bounds, const UiInputFrame *input,
                                   UiNotices *notices)
 {
@@ -1326,7 +1331,7 @@ static const char *picker_pointer(UiInteraction *interaction, UiNode *node, Rect
         interaction->color_capture = 0;
         for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) {
             Rect row = ui_picker_row(content, i + 1);
-            if (!input->pointer_present || !ui_contains_point(row, input->pointer)) continue;
+            if (!pointer_in_bounds(input, row)) continue;
             node->node_overrides->color_picker->active = i;
             if (ui_contains_point(ui_picker_track_area(row), input->pointer)) interaction->color_capture = i + 1;
             break;
@@ -1423,7 +1428,7 @@ static const char *choice_input(UiInteraction *interaction, UiNode *node, const 
         if (geometry.count && choices->active >= choices->first + geometry.count)
             choices->first = choices->active - geometry.count + 1;
     }
-    bool inside = input->pointer_present && geometry.count && ui_contains_point(geometry.bounds, input->pointer);
+    bool inside = geometry.count && pointer_in_bounds(input, geometry.bounds);
     if (inside && input->wheel.y != 0) {
         double offset = fmin(3, ceil(fabs(input->wheel.y)));
         choices->first = (size_t)fmax(0, fmin((double)limit, (double)choices->first + (input->wheel.y > 0 ? -offset : offset)));
@@ -1466,7 +1471,7 @@ static const char *popup_input(UiInteraction *interaction, UiNode *node, const U
     }
     if (!picker) return choice_input(interaction, node, input, notices);
     Rect bounds = ui_picker_popup_bounds(node, input->viewport);
-    if (input->pointer_pressed && (!input->pointer_present || !ui_contains_point(bounds, input->pointer))) {
+    if (input->pointer_pressed && !pointer_in_bounds(input, bounds)) {
         close_transient(interaction);
         return NULL;
     }
@@ -1479,7 +1484,8 @@ static const char *popup_input(UiInteraction *interaction, UiNode *node, const U
 static const char *pointer_hit(UiNode *root, const UiInputFrame *input, UiHit *hit)
 {
     bool available = root && ui_participates(root) && (!ui_overlay_kind(root->kind) || ui_overlay_open(root));
-    return input->pointer_present && available ? hit_node(root, input->viewport, input->pointer, hit) : NULL;
+    return available && input->pointer_present && !input->pointer_outside
+        ? hit_node(root, input->viewport, input->pointer, hit) : NULL;
 }
 
 static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNode *hit, const UiInputFrame *input,
@@ -1628,15 +1634,12 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
             *consumed = true;
         }
     }
-    if (input->pointer_released || input->pointer_canceled || !input->pointer_down) {
-        interaction->pressed = (ObjectHandle){0};
-    }
     return failure;
 }
 
 static size_t overlay_at(const UiInteraction *interaction, const UiInputFrame *input, UiResolve resolve, void *context)
 {
-    if (!input->pointer_present || !ui_contains_point(input->viewport, input->pointer)) return SIZE_MAX;
+    if (!pointer_in_bounds(input, input->viewport)) return SIZE_MAX;
     for (size_t i = retained_layer_count(interaction); i > 0; --i) {
         UiNode *node = resolve(context, interaction->overlays[i - 1].node);
         if (ui_contains_point(node->bounds, input->pointer)) return i - 1;
@@ -1703,14 +1706,14 @@ static const char *menu_input(UiInteraction *interaction, UiNode *root, UiNode *
 
     UiNode *outer = menu_branch(menu, NULL);
     UiNode *surface = menu;
-    while (surface && (!input.pointer_present || !ui_contains_point(surface->bounds, input.pointer))) surface = parent_menu(surface);
+    while (surface && !pointer_in_bounds(&input, surface->bounds)) surface = parent_menu(surface);
     UiHit picked = {0};
     const char *failure = NULL;
     if (surface) {
         failure = pointer_hit(surface, &input, &picked);
     } else {
         UiNode *bar = menu_group(outer);
-        if (bar && bar->kind == UI_MENUBAR && input.pointer_present && ui_contains_point(bar->bounds, input.pointer)) {
+        if (bar && bar->kind == UI_MENUBAR && pointer_in_bounds(&input, bar->bounds)) {
             size_t index = overlay_at(interaction, &input, resolve, context);
             UiNode *scope = index == SIZE_MAX ? root : resolve(context, interaction->overlays[index].node);
             if (ui_inside_tree(bar, scope) && ui_focus_allowed(interaction, bar, resolve, context))
@@ -1724,7 +1727,6 @@ static const char *menu_input(UiInteraction *interaction, UiNode *root, UiNode *
     if (!surface) {
         interaction->hovered = (ObjectHandle){0};
         if (input.pointer_pressed) return ui_close_overlay(interaction, outer, resolve, context, notices);
-        if (input.pointer_released || input.pointer_canceled || !input.pointer_down) interaction->pressed = (ObjectHandle){0};
         return NULL;
     }
     if (surface->kind == UI_POPUPMENU && input.wheel.y != 0) {
@@ -1757,8 +1759,7 @@ static void raise_window(UiInteraction *interaction, size_t index, UiResolve res
 
 static UiPart overlay_part_at(const UiNode *node, const UiInputFrame *input)
 {
-    if (!node || !ui_titled_overlay(node->kind) || !input->pointer_present ||
-        !ui_contains_point(input->viewport, input->pointer)) return UI_PART_COUNT;
+    if (!node || !ui_titled_overlay(node->kind) || !pointer_in_bounds(input, input->viewport)) return UI_PART_COUNT;
     if (ui_contains_point(ui_overlay_close(node), input->pointer)) return UI_PART_CLOSE;
     if (ui_contains_point(ui_window_grip(node), input->pointer)) return UI_PART_RESIZE;
     if (ui_contains_point(ui_overlay_title(node), input->pointer)) return UI_PART_TITLE_BAR;
@@ -1821,8 +1822,8 @@ static void arm_drag(UiDrag *drag, UiNode *source, const UiNode *root, Vec2 posi
     if (drag->has_item) drag->item = ui_item_id(source, item);
 }
 
-const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame input, UiResolve resolve, void *context,
-                     UiNotices *notices, bool *consumed)
+static const char *update_interaction(UiInteraction *interaction, UiNode *root, UiInputFrame input, UiResolve resolve,
+                                      void *context, UiNotices *notices, bool *consumed)
 {
     *consumed = false;
     const char *failure = ui_prune_overlays(interaction, root, resolve, context, notices);
@@ -1859,16 +1860,20 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
             }
         }
     }
-    bool moved = input.pointer_present && !input.pointer_touch && interaction->pointer_present &&
+    // Captures retain the raw pointer even when it cannot hover or hit a control.
+    bool inside = pointer_in_bounds(&input, input.viewport);
+    bool hover_present = inside && !input.pointer_touch;
+    bool moved = hover_present && interaction->pointer_present &&
                  (input.pointer.x != interaction->pointer.x || input.pointer.y != interaction->pointer.y);
-    bool hover_motion = moved || !interaction->pointer_present;
+    bool hover_motion = moved || !interaction->pointer_present || interaction->pointer_outside;
     interaction->pointer = input.pointer;
     interaction->pointer_present = input.pointer_present && !input.pointer_touch;
+    interaction->pointer_outside = !inside;
+    if (!inside) interaction->hovered = interaction->overlay_hover = (ObjectHandle){0};
     bool acted = input.pointer_down || input.pointer_pressed || input.pointer_released || input.pointer_canceled ||
                  input.wheel.x != 0 || input.wheel.y != 0 || input.next || input.previous || input.left || input.right ||
                  input.up || input.down || input.activate || input.cancel || input.toggle_item || input.home || input.end;
     if (hover_motion) interaction->tooltip.blocked = false;
-    bool hover_present = interaction->pointer_present && !input.pointer_outside;
     if (acted || !hover_present || drag->active || drag->begin) {
         interaction->tooltip.blocked = acted;
         clear_tooltip(interaction);
@@ -1900,8 +1905,8 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
     }
     UiNode *pointer_root = root;
     if (layer) {
-        bool inside = input.pointer_present && ui_contains_point(layer->bounds, input.pointer);
-        if (!dragging_pointer && (input.cancel || (input.pointer_pressed && !inside && ui_overlay_dismiss_outside(layer)))) {
+        if (!dragging_pointer && (input.cancel || (input.pointer_pressed && !pointer_in_bounds(&input, layer->bounds) &&
+                                                   ui_overlay_dismiss_outside(layer)))) {
             *consumed = true;
             return ui_close_overlay(interaction, layer, resolve, context, notices);
         }
@@ -2060,4 +2065,13 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
         return ui_trigger(interaction, focused, resolve, context, notices);
     }
     return NULL;
+}
+
+const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame input, UiResolve resolve, void *context,
+                     UiNotices *notices, bool *consumed)
+{
+    const char *failure = update_interaction(interaction, root, input, resolve, context, notices, consumed);
+    // Keyboard and wheel paths can finish a frame without reaching the pointer handler.
+    if (input.pointer_released || input.pointer_canceled || !input.pointer_down) interaction->pressed = (ObjectHandle){0};
+    return failure;
 }

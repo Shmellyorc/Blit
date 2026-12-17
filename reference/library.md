@@ -2269,7 +2269,9 @@ navigate. A mouse can open submenus and switch MenuBar menus by moving over
 their items once the first menu is open. Touch can tap to open and select.
 A press outside the menu chain dismisses it. Closing a PopupMenu also closes
 its nested submenus. Tab dismisses the chain and moves focus through the
-containing tree.
+containing tree. A pointer selection requires a release over the captured
+command within the visible UI viewport. The pressed paint ends on release,
+including when keyboard navigation shares the same input frame.
 
 Skin the bar with `ui.part.BACKGROUND`, the popup with `ui.part.POPUP`, its
 rows with `ui.part.ITEM`, submenu indicators with `ui.part.SUBMENU`, and

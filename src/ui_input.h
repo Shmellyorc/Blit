@@ -82,6 +82,7 @@ typedef struct {
     int range_arrow;
     Vec2 pointer;
     bool pointer_present;
+    bool pointer_outside;
     int64_t pressed_item;
     bool pressed_item_marker;
     bool processed;

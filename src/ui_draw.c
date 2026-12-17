@@ -252,7 +252,7 @@ static const char *draw_range_parts(const UiDraw *draw, const UiNode *node, UiRa
 static UiPartState range_button_state(const UiDraw *draw, const UiNode *node, Rect box, int direction, UiPartState state)
 {
     if (state == UI_PART_DISABLED) return state;
-    if (draw->interaction && draw->interaction->pointer_present &&
+    if (draw->interaction && draw->interaction->pointer_present && !draw->interaction->pointer_outside &&
         object_handle_equal(draw->hovered, node->handle) && ui_contains_point(box, draw->interaction->pointer)) {
         return object_handle_equal(draw->pressed, node->handle) &&
                draw->interaction->range_arrow == direction ? UI_PART_PRESSED : UI_PART_HOVERED;
@@ -330,7 +330,7 @@ static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect boun
     const UiColorPicker *picker = node->node_overrides->color_picker;
     bool focused = object_handle_equal(node->handle, draw->focused);
     const UiInteraction *interaction = draw->interaction;
-    bool pointer = interaction && interaction->pointer_present &&
+    bool pointer = interaction && interaction->pointer_present && !interaction->pointer_outside &&
                    (node->kind == UI_COLORPICKERBUTTON || object_handle_equal(node->handle, draw->hovered));
     const uint32_t channels[] = {0xff6b68ff, 0x63d994ff, 0x78aaffff, 0xe8ebf4ff};
     Rect prior;
@@ -963,7 +963,8 @@ static const char *draw_popup(const UiDraw *draw, UiNode *node, UiChoicePopup ch
     ui_merge_colors(&theme, &node->themed_colors, node->themed_colors.defined);
     ui_merge_colors(&theme, &inherited, inherited.defined);
     bool captured = picker ? color_capture != 0 : choices.pressed != SIZE_MAX;
-    bool hovered = draw->interaction->pointer_present && ui_contains_point(bounds, draw->interaction->pointer);
+    bool hovered = draw->interaction->pointer_present && !draw->interaction->pointer_outside &&
+                   ui_contains_point(bounds, draw->interaction->pointer);
     bool focused = object_handle_equal(draw->focused, node->handle);
     UiPartState surface = captured ? UI_PART_PRESSED : hovered ? UI_PART_HOVERED :
                           focused ? UI_PART_FOCUSED : UI_PART_NORMAL;
