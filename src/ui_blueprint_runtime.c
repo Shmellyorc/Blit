@@ -25,8 +25,7 @@ typedef struct {
 typedef struct {
     uint32_t children, end, item_template;
     uint64_t tooltip_delay;
-    UiItemSpec *items;
-    size_t item_count;
+    UiCollection *collection;
     union {
         const char *file_location;
         const PreparedText *styled_text;
@@ -138,7 +137,51 @@ static const char *prepare_text(UiBlueprint *def, const UiBlueprintProperty *pro
     return NULL;
 }
 
-static const char *prepare_nodes(UiPreparedBlueprint *prepared, const char *project_root)
+static const char *prepare_item_captions(const UiBlueprint *def, Text **labels, UiItemCaptions **captions)
+{
+    size_t bytes = 0;
+    for (uint32_t i = 0; i < def->property_count; ++i) {
+        const UiBlueprintProperty *property = &def->properties[i];
+        if (property->id != UI_PROP_ITEMS || !property->as.list.count) continue;
+        if (!*labels) {
+            *labels = calloc(def->string_count, sizeof **labels);
+            if (!*labels) return "out of memory indexing UI blueprint item captions";
+        }
+        for (uint32_t j = 0; j < property->as.list.count; ++j) {
+            uint32_t text = property->as.list.items[j].text;
+            if ((*labels)[text].data) continue;
+            (*labels)[text] = def->strings[text];
+            bytes += def->strings[text].length;
+        }
+    }
+    if (!*labels) return NULL;
+    // Each decoded string contributes at most once, bounded by the binary string section.
+    UiItemCaptions *data = malloc(sizeof *data + bytes);
+    if (!data) return "out of memory preparing UI blueprint item captions";
+    data->references = 1;
+    char *write = data->bytes;
+    for (uint32_t i = 0; i < def->string_count; ++i) {
+        Text *label = &(*labels)[i];
+        if (label->length) {
+            memcpy(write, label->data, label->length);
+            label->data = write;
+            write += label->length;
+        } else label->data = NULL;
+    }
+    *captions = data;
+    return NULL;
+}
+
+static const char *describe_node_failure(const UiBlueprint *def, uint32_t index, const char *failure,
+                                         char detail[UI_BLUEPRINT_ERROR_BYTES])
+{
+    Text kind = ui_control_names[def->nodes[index].kind];
+    snprintf(detail, UI_BLUEPRINT_ERROR_BYTES, "node %u (%.*s): %s", index, (int)kind.length, kind.data, failure);
+    return detail;
+}
+
+static const char *prepare_node_plans(UiPreparedBlueprint *prepared, const char *project_root, const Text *labels,
+                                      UiItemCaptions *captions, char detail[UI_BLUEPRINT_ERROR_BYTES])
 {
     UiBlueprint *def = &prepared->definition;
     prepared->nodes = calloc(def->node_count, sizeof *prepared->nodes);
@@ -151,6 +194,7 @@ static const char *prepare_nodes(UiPreparedBlueprint *prepared, const char *proj
         if (i && node->relation == UI_BLUEPRINT_CHILD) ++prepared->nodes[node->parent].children;
         Value delay = ui_property_default(node->kind, UI_PROP_TOOLTIP_DELAY);
         Text location = text_from_cstr(".");
+        const UiBlueprintProperty *items = NULL, *item_size = NULL, *multiple = NULL;
         for (uint32_t j = 0; j < node->property_count; ++j) {
             const UiBlueprintProperty *property = &def->properties[node->first_property + j];
             if (property->id == UI_PROP_TOOLTIP_DELAY) delay = property->as.value;
@@ -159,21 +203,16 @@ static const char *prepare_nodes(UiPreparedBlueprint *prepared, const char *proj
                 const char *failure = prepare_text(def, property, plan);
                 if (failure) return failure;
             }
-            if (property->id == UI_PROP_ITEMS && property->as.list.count) {
-                plan->item_count = property->as.list.count;
-                plan->items = arena_alloc(&def->storage, plan->item_count * sizeof *plan->items);
-                if (!plan->items) return "out of memory preparing UI blueprint items";
-                const UiBlueprintItem *items = property->as.list.items;
-                for (size_t item_index = 0; item_index < plan->item_count; ++item_index) {
-                    const UiBlueprintItem *item = &items[item_index];
-                    bool child = item->parent != UI_BLUEPRINT_NONE;
-                    plan->items[item_index] = (UiItemSpec){
-                        .id = item->id, .text = def->strings[item->text], .disabled = item->disabled,
-                        .parent = child ? items[item->parent].id : 0, .has_parent = child,
-                        .expanded = item->expanded, .has_expanded = node->kind == UI_TREEVIEW,
-                    };
-                }
-            }
+            if (property->id == UI_PROP_ITEMS) items = property;
+            if (property->id == UI_PROP_ITEM_SIZE) item_size = property;
+            if (property->id == UI_PROP_MULTIPLE) multiple = property;
+        }
+        if (items && items->as.list.count) {
+            Vec2 size = (item_size ? item_size->as.value : ui_property_default(node->kind, UI_PROP_ITEM_SIZE)).as.vec2;
+            bool multiselect = (multiple ? multiple->as.value : ui_property_default(node->kind, UI_PROP_MULTIPLE)).as.boolean;
+            const char *failure = ui_prepare_items(node->kind, items->as.list.items, items->as.list.count,
+                                                    labels, captions, size, multiselect, &plan->collection);
+            if (failure) return describe_node_failure(def, i, failure, detail);
         }
         if (!game_clock_duration(delay.as.decimal, &plan->tooltip_delay))
             return "tooltip delay must be finite, nonnegative and representable";
@@ -197,11 +236,23 @@ static const char *prepare_nodes(UiPreparedBlueprint *prepared, const char *proj
     return NULL;
 }
 
+static const char *prepare_nodes(UiPreparedBlueprint *prepared, const char *project_root,
+                                 char detail[UI_BLUEPRINT_ERROR_BYTES])
+{
+    Text *labels = NULL;
+    UiItemCaptions *captions = NULL;
+    const char *failure = prepare_item_captions(&prepared->definition, &labels, &captions);
+    if (!failure) failure = prepare_node_plans(prepared, project_root, labels, captions, detail);
+    free(labels);
+    ui_release_item_captions(captions);
+    return failure;
+}
+
 static const char *finish_preparation(UiPreparedBlueprint *prepared, UiAssets assets, const char *asset_root,
                                        const char *failure, UiPreparedBlueprint **result, char detail[UI_BLUEPRINT_ERROR_BYTES])
 {
     prepared->references = 1;
-    if (!failure) failure = prepare_nodes(prepared, assets.vfs->root);
+    if (!failure) failure = prepare_nodes(prepared, assets.vfs->root, detail);
     if (!failure) failure = prepare_resources(prepared, assets, asset_root ? asset_root : assets.vfs->root, detail);
     if (failure) {
         ui_blueprint_release(prepared);
@@ -247,6 +298,8 @@ void ui_blueprint_release(UiPreparedBlueprint *prepared)
         }
     }
     free(prepared->resources);
+    for (uint32_t i = 0; prepared->nodes && i < prepared->definition.node_count; ++i)
+        ui_free_collection(prepared->nodes[i].collection);
     free(prepared->nodes);
     ui_blueprint_destroy(&prepared->definition);
     free(prepared);
@@ -440,9 +493,10 @@ static const char *apply_choices(const NodeProperties *properties, UiNode *node)
 static const char *apply_items(const NodeProperties *properties, UiNode *node)
 {
     const PreparedNode *plan = properties->plan;
+    if (plan->collection) return ui_set_prepared_items(node, plan->collection);
     if (!plan->item_template && !properties->by_id[UI_PROP_ITEMS] &&
         !properties->by_id[UI_PROP_ITEM_SIZE] && !properties->by_id[UI_PROP_MULTIPLE]) return NULL;
-    return ui_set_items(node, plan->items, plan->item_count, property_value(properties, UI_PROP_ITEM_SIZE).as.vec2,
+    return ui_set_items(node, NULL, 0, property_value(properties, UI_PROP_ITEM_SIZE).as.vec2,
                         property_value(properties, UI_PROP_MULTIPLE).as.boolean);
 }
 
@@ -681,11 +735,7 @@ static const char *instantiate_tree(UiPreparedBlueprint *prepared, UiBlueprintIn
     }
     if (failure) {
         if (handles[0].kind == VALUE_UI_NODE) heap_free(context.heap, handles[0]);
-        if (index < end) {
-            snprintf(detail, UI_BLUEPRINT_ERROR_BYTES, "node %u (%.*s): %s", index,
-                     (int)ui_control_names[def->nodes[index].kind].length, ui_control_names[def->nodes[index].kind].data, failure);
-            failure = detail;
-        }
+        if (index < end) failure = describe_node_failure(def, index, failure, detail);
     } else {
         *result = handles[0];
     }

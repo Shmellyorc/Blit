@@ -32,12 +32,19 @@ static void clear_slots(UiCollection *collection)
     }
 }
 
+void ui_release_item_captions(UiItemCaptions *captions)
+{
+    if (captions && !--captions->references) free(captions);
+}
+
 void ui_free_collection(UiCollection *collection)
 {
     if (!collection) return;
     clear_slots(collection);
     if (collection->items) {
-        for (size_t i = 0; i < collection->count; ++i) free((char *)collection->items[i].text.data);
+        for (size_t i = 0; i < collection->count; ++i) {
+            if (collection->items[i].owns_caption) free((char *)collection->items[i].text.data);
+        }
     }
     if (collection->tree) {
         free(collection->tree->links);
@@ -46,6 +53,7 @@ void ui_free_collection(UiCollection *collection)
     }
     free(collection->items);
     free(collection->by_id);
+    ui_release_item_captions(collection->captions);
     free(collection);
 }
 
@@ -111,7 +119,7 @@ static void project_tree(UiCollection *collection)
     collection->hovered = SIZE_MAX;
 }
 
-static const char *build_tree(UiCollection *collection, const UiItemSpec *items, const UiCollection *old)
+static const char *allocate_tree(UiCollection *collection)
 {
     UiTree *tree = calloc(1, sizeof *tree);
     if (!tree) return "out of memory creating UI tree";
@@ -123,23 +131,41 @@ static const char *build_tree(UiCollection *collection, const UiItemSpec *items,
         tree->visible = malloc(count * sizeof *tree->visible);
         if (!tree->links || !tree->visible) return "out of memory allocating tree items";
     }
+    return NULL;
+}
+
+static void initialize_tree_links(UiTree *tree, size_t count)
+{
     for (size_t i = 0; i < count; ++i)
         tree->links[i] = (UiTreeLink){.parent = SIZE_MAX, .child = SIZE_MAX, .next = SIZE_MAX, .previous = SIZE_MAX, .row = SIZE_MAX};
+}
+
+static void link_tree_item(UiTree *tree, size_t index, size_t parent, bool expanded)
+{
+    UiTreeLink *link = &tree->links[index];
+    size_t *first = parent == SIZE_MAX ? &tree->first : &tree->links[parent].child;
+    link->parent = parent;
+    link->expanded = expanded;
+    link->next = *first;
+    if (*first != SIZE_MAX) tree->links[*first].previous = index;
+    *first = index;
+}
+
+static const char *build_tree(UiCollection *collection, const UiItemSpec *items, const UiCollection *old)
+{
+    const char *failure = allocate_tree(collection);
+    if (failure) return failure;
+    UiTree *tree = collection->tree;
+    size_t count = collection->count;
+    initialize_tree_links(tree, count);
     for (size_t i = count; i-- > 0;) {
         const UiItemSpec *spec = items + i;
-        UiTreeLink *link = tree->links + i;
-        size_t *first = &tree->first;
-        if (spec->has_parent) {
-            link->parent = find_id(collection, spec->parent);
-            if (link->parent == SIZE_MAX) return "tree item parent ID does not exist";
-            first = &tree->links[link->parent].child;
-        }
-        link->next = *first;
-        if (*first != SIZE_MAX) tree->links[*first].previous = i;
-        *first = i;
+        size_t parent = spec->has_parent ? find_id(collection, spec->parent) : SIZE_MAX;
+        if (spec->has_parent && parent == SIZE_MAX) return "tree item parent ID does not exist";
         size_t previous = find_id(old, spec->id);
-        link->expanded = spec->has_expanded ? spec->expanded :
+        bool expanded = spec->has_expanded ? spec->expanded :
                          previous != SIZE_MAX && old->tree && old->tree->links[previous].expanded;
+        link_tree_item(tree, i, parent, expanded);
     }
     size_t connected = 0;
     for (size_t i = tree->first; i != SIZE_MAX; i = next_tree_item(tree, i, true)) ++connected;
@@ -148,15 +174,19 @@ static const char *build_tree(UiCollection *collection, const UiItemSpec *items,
     return NULL;
 }
 
-static const char *build_items(const UiNode *node, const UiItemSpec *items, size_t count, Vec2 size, bool multiple,
-                               UiCollection **result)
+static bool copy_item_caption(UiItem *item, Text caption)
 {
-    if (!ui_is_collection_kind(node->kind) || (node->child_count && !ui_has_items(node)))
-        return "collection items require a listview, gridview or treeview without ordinary children";
-    Vec2 lower = ui_property_component_minimum(node->kind, UI_PROP_ITEM_SIZE);
-    double upper = ui_property_specs[UI_PROP_ITEM_SIZE].maximum;
-    if ((count && !items) || count > UI_ITEM_LIMIT || !(size.y >= lower.y && size.y <= upper && size.x >= lower.x && size.x <= upper))
-        return "invalid collection count or dimensions";
+    char *copy = caption.length ? malloc(caption.length) : NULL;
+    if (caption.length && !copy) return false;
+    if (copy) memcpy(copy, caption.data, caption.length);
+    if (item->owns_caption) free((char *)item->text.data);
+    item->text = (Text){copy, caption.length};
+    item->owns_caption = copy != NULL;
+    return true;
+}
+
+static const char *allocate_items(size_t count, Vec2 size, bool multiple, UiCollection **result)
+{
     UiCollection *next = calloc(1, sizeof *next);
     if (!next) return "out of memory creating UI collection";
     next->active = next->hovered = next->single = next->pending_reveal = SIZE_MAX;
@@ -168,21 +198,91 @@ static const char *build_items(const UiNode *node, const UiItemSpec *items, size
         next->items = calloc(count, sizeof *next->items);
         next->by_id = malloc(count * sizeof *next->by_id);
     }
-    const char *failure = count && (!next->items || !next->by_id) ? "out of memory allocating UI items" : NULL;
-    const UiCollection *old = ui_has_items(node) ? node->node_overrides->collection : NULL;
+    if (count && (!next->items || !next->by_id)) {
+        ui_free_collection(next);
+        return "out of memory allocating UI items";
+    }
+    *result = next;
+    return NULL;
+}
+
+static bool valid_item_dimensions(UiKind kind, Vec2 size)
+{
+    Vec2 lower = ui_property_component_minimum(kind, UI_PROP_ITEM_SIZE);
+    double upper = ui_property_specs[UI_PROP_ITEM_SIZE].maximum;
+    return size.y >= lower.y && size.y <= upper && size.x >= lower.x && size.x <= upper;
+}
+
+static void sort_item_indices(UiItemIndex *indices, size_t count)
+{
+    UiItemIndex *scratch = count >= 2048 ? malloc(count * sizeof *scratch) : NULL;
+    if (!scratch) {
+        qsort(indices, count, sizeof *indices, compare_ids);
+        return;
+    }
+    uint64_t first = (uint64_t)indices[0].id, varying = 0;
+    for (size_t i = 1; i < count; ++i) varying |= first ^ (uint64_t)indices[i].id;
+    UiItemIndex *input = indices, *output = scratch;
+    // Stable byte passes only visit the parts of the nonnegative IDs that differ.
+    for (unsigned shift = 0; shift < 64; shift += 8) {
+        if (!((varying >> shift) & 255u)) continue;
+        size_t positions[256] = {0};
+        for (size_t i = 0; i < count; ++i) ++positions[((uint64_t)input[i].id >> shift) & 255u];
+        size_t start = 0;
+        for (size_t bucket = 0; bucket < 256; ++bucket) {
+            size_t length = positions[bucket];
+            positions[bucket] = start;
+            start += length;
+        }
+        for (size_t i = 0; i < count; ++i) {
+            unsigned bucket = (unsigned)(((uint64_t)input[i].id >> shift) & 255u);
+            output[positions[bucket]++] = input[i];
+        }
+        UiItemIndex *previous = input;
+        input = output;
+        output = previous;
+    }
+    if (input != indices) memcpy(indices, input, count * sizeof *indices);
+    free(scratch);
+}
+
+static const char *index_items(UiCollection *collection)
+{
+    size_t count = collection->count;
+    UiItemIndex *indices = collection->by_id;
+    for (size_t i = 1; i < count; ++i) {
+        if (indices[i - 1].id > indices[i].id) {
+            sort_item_indices(indices, count);
+            break;
+        }
+    }
+    for (size_t i = 1; i < count; ++i) {
+        if (indices[i - 1].id == indices[i].id) return "collection item IDs must be unique";
+    }
+    return NULL;
+}
+
+static const char *build_items(UiKind kind, const UiCollection *old, const UiItemSpec *items, size_t count,
+                               Vec2 size, bool multiple, UiCollection **result)
+{
+    if ((count && !items) || count > UI_ITEM_LIMIT || !valid_item_dimensions(kind, size))
+        return "invalid collection count or dimensions";
+    UiCollection *next;
+    const char *failure = allocate_items(count, size, multiple, &next);
+    if (failure) return failure;
     for (size_t i = 0; i < count && !failure; ++i) {
         if (items[i].id < 0 || items[i].text.length > UI_ITEM_CAPTION_BYTES) {
             failure = "collection items need nonnegative IDs and captions up to 4096 bytes";
             break;
         }
         Text caption = items[i].text;
-        char *copy = caption.length ? malloc(caption.length) : NULL;
-        if (caption.length && !copy) {
+        UiItem *item = &next->items[i];
+        item->id = items[i].id;
+        item->disabled = items[i].disabled;
+        if (!copy_item_caption(item, caption)) {
             failure = "out of memory copying UI item caption";
             break;
         }
-        if (copy) memcpy(copy, caption.data, caption.length);
-        next->items[i] = (UiItem){.id = items[i].id, .text = {copy, caption.length}, .disabled = items[i].disabled};
         next->by_id[i] = (UiItemIndex){items[i].id, i};
         size_t previous = find_id(old, items[i].id);
         if (previous != SIZE_MAX && !items[i].disabled) {
@@ -194,16 +294,48 @@ static const char *build_items(const UiNode *node, const UiItemSpec *items, size
             if (old->pending_reveal == previous) next->pending_reveal = i;
         }
     }
-    if (!failure && count) {
-        qsort(next->by_id, count, sizeof *next->by_id, compare_ids);
-        for (size_t i = 1; i < count && !failure; ++i)
-            if (next->by_id[i - 1].id == next->by_id[i].id) failure = "collection item IDs must be unique";
-    }
-    if (!failure && node->kind == UI_TREEVIEW) failure = build_tree(next, items, old);
+    if (!failure) failure = index_items(next);
+    if (!failure && kind == UI_TREEVIEW) failure = build_tree(next, items, old);
     if (failure) {
         ui_free_collection(next);
         return failure;
     }
+    *result = next;
+    return NULL;
+}
+
+const char *ui_prepare_items(UiKind kind, const UiBlueprintItem *items, size_t count,
+                             const Text *labels, UiItemCaptions *captions, Vec2 size, bool multiple,
+                             UiCollection **result)
+{
+    if (!valid_item_dimensions(kind, size)) return "invalid collection count or dimensions";
+    UiCollection *next;
+    const char *failure = allocate_items(count, size, multiple, &next);
+    if (failure) return failure;
+    for (size_t i = 0; i < count; ++i) {
+        const UiBlueprintItem *item = &items[i];
+        next->items[i] = (UiItem){.id = item->id, .text = labels[item->text], .disabled = item->disabled};
+        next->by_id[i] = (UiItemIndex){item->id, i};
+    }
+    failure = index_items(next);
+    if (!failure && kind == UI_TREEVIEW) {
+        failure = allocate_tree(next);
+        if (!failure) {
+            initialize_tree_links(next->tree, count);
+            // The codec has checked these parent indices and their acyclic relationships.
+            for (size_t i = count; i-- > 0;) {
+                size_t parent = items[i].parent == UI_BLUEPRINT_NONE ? SIZE_MAX : items[i].parent;
+                link_tree_item(next->tree, i, parent, items[i].expanded);
+            }
+            project_tree(next);
+        }
+    }
+    if (failure) {
+        ui_free_collection(next);
+        return failure;
+    }
+    next->captions = captions;
+    ++captions->references;
     *result = next;
     return NULL;
 }
@@ -226,17 +358,49 @@ static void install_items(UiNode *node, UiCollection *next)
     ui_dirty(node, true);
 }
 
-const char *ui_set_items(UiNode *node, const UiItemSpec *items, size_t count, Vec2 size, bool multiple)
+static const char *configure_items(UiNode *node, UiCollection *next)
 {
-    UiCollection *next;
-    const char *failure = build_items(node, items, count, size, multiple, &next);
-    if (failure) return failure;
     if (!ui_make_node_overrides(node)) {
         ui_free_collection(next);
         return "out of memory configuring UI collection";
     }
     install_items(node, next);
     return NULL;
+}
+
+const char *ui_set_items(UiNode *node, const UiItemSpec *items, size_t count, Vec2 size, bool multiple)
+{
+    const UiCollection *old = ui_collection(node);
+    if (!ui_is_collection_kind(node->kind) || (node->child_count && !old))
+        return "collection items require a listview, gridview or treeview without ordinary children";
+    UiCollection *next;
+    const char *failure = build_items(node->kind, old, items, count, size, multiple, &next);
+    return failure ? failure : configure_items(node, next);
+}
+
+const char *ui_set_prepared_items(UiNode *node, const UiCollection *prepared)
+{
+    size_t count = prepared->count;
+    UiCollection *next;
+    const char *failure = allocate_items(count, prepared->item_size, prepared->multiple, &next);
+    if (failure) return failure;
+    if (prepared->tree) {
+        failure = allocate_tree(next);
+        if (failure) {
+            ui_free_collection(next);
+            return failure;
+        }
+        const UiTree *tree = prepared->tree;
+        next->tree->first = tree->first;
+        next->tree->visible_count = tree->visible_count;
+        memcpy(next->tree->links, tree->links, count * sizeof *tree->links);
+        memcpy(next->tree->visible, tree->visible, tree->visible_count * sizeof *tree->visible);
+    }
+    memcpy(next->items, prepared->items, count * sizeof *next->items);
+    memcpy(next->by_id, prepared->by_id, count * sizeof *next->by_id);
+    next->captions = prepared->captions;
+    ++next->captions->references;
+    return configure_items(node, next);
 }
 
 const char *ui_set_item(UiNode *node, int64_t id, const Text *caption, const bool *disabled, bool *changed)
@@ -248,11 +412,7 @@ const char *ui_set_item(UiNode *node, int64_t id, const Text *caption, const boo
     UiItem *item = &collection->items[index];
     if (caption && !text_equal(*caption, item->text)) {
         if (caption->length > UI_ITEM_CAPTION_BYTES) return "collection captions are limited to 4096 bytes";
-        char *copy = caption->length ? malloc(caption->length) : NULL;
-        if (caption->length && !copy) return "out of memory updating UI item caption";
-        if (copy) memcpy(copy, caption->data, caption->length);
-        free((char *)item->text.data);
-        item->text = (Text){copy, caption->length};
+        if (!copy_item_caption(item, *caption)) return "out of memory updating UI item caption";
         if (!++item->label_revision) clear_slots(collection);
     }
     if (disabled) {
@@ -473,8 +633,8 @@ static const char *transfer_items(UiNode *source, UiNode *destination, const UiI
         specs[at++] = item_spec(to, item);
     }
     UiCollection *new_source = NULL, *new_destination = NULL;
-    const char *failure = build_items(source, specs, remaining, from->item_size, from->multiple, &new_source);
-    if (!failure) failure = build_items(destination, specs + remaining, to->count + move->count, to->item_size,
+    const char *failure = build_items(source->kind, from, specs, remaining, from->item_size, from->multiple, &new_source);
+    if (!failure) failure = build_items(destination->kind, to, specs + remaining, to->count + move->count, to->item_size,
                                         to->multiple, &new_destination);
     free(specs);
     if (failure) {

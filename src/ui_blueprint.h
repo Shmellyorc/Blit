@@ -27,7 +27,7 @@ typedef struct {
     NinepatchValue patch;
 } UiBlueprintPatch;
 
-typedef struct {
+typedef struct UiBlueprintItem {
     int64_t id;
     uint32_t text, parent;
     bool disabled, expanded;

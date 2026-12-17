@@ -1,4 +1,6 @@
 #include "ui_blueprint.h"
+#include "ui_blueprint_runtime.h"
+#include "ui_internal.h"
 #include "binary.h"
 
 #include <math.h>
@@ -220,6 +222,107 @@ static void test_round_trip(void)
     check_error(ui_blueprint_encode(&definition, &file), "UI blueprint item hierarchy contains a parent cycle");
 }
 
+static void test_prepared_collections(void)
+{
+    Text strings[] = {{"", 0}, {"Shared caption", sizeof "Shared caption" - 1}};
+    UiBlueprintItem flat[] = {
+        {30, 1, UI_BLUEPRINT_NONE, false, false}, {10, 1, UI_BLUEPRINT_NONE, false, false},
+        {20, 0, UI_BLUEPRINT_NONE, false, false},
+    };
+    UiBlueprintItem branches[] = {
+        {40, 1, 2, false, false}, {70, 0, UI_BLUEPRINT_NONE, true, false},
+        {50, 1, UI_BLUEPRINT_NONE, false, true},
+    };
+    UiBlueprintNode nodes[] = {
+        {UI_VBOX, UI_BLUEPRINT_CHILD, UI_BLUEPRINT_NONE, 0, 0},
+        {UI_LISTVIEW, UI_BLUEPRINT_CHILD, 0, 0, 1},
+        {UI_TREEVIEW, UI_BLUEPRINT_CHILD, 0, 1, 1},
+    };
+    UiBlueprintProperty properties[] = {
+        {.id = UI_PROP_ITEMS, .as.list = {3, {.items = flat}}},
+        {.id = UI_PROP_ITEMS, .as.list = {3, {.items = branches}}},
+    };
+    const UiBlueprint blueprint = {
+        .strings = strings, .string_count = 2, .nodes = nodes, .node_count = 3,
+        .properties = properties, .property_count = 2,
+    };
+    FileBytes file;
+    CHECK(!ui_blueprint_encode(&blueprint, &file));
+    Vfs vfs = {0};
+    UiAssets assets = {.vfs = &vfs};
+    UiPreparedBlueprint *prepared;
+    char detail[UI_BLUEPRINT_ERROR_BYTES];
+    CHECK(!ui_blueprint_prepare_bytes(assets, &file, &prepared, detail));
+    free(file.data);
+
+    Heap heap = {0};
+    UiBlueprintInstanceContext context = {.heap = &heap, .frame = 1};
+    Value first, second;
+    CHECK(!ui_blueprint_instantiate(prepared, context, &first, detail));
+    CHECK(!ui_blueprint_instantiate(prepared, context, &second, detail));
+    ui_blueprint_release(prepared);
+    UiNode *a = heap_ui_node(&heap, first.as.object.handle);
+    UiNode *b = heap_ui_node(&heap, second.as.object.handle);
+    UiNode *list_a = ui_child(a, 0), *tree_a = ui_child(a, 1);
+    UiNode *list_b = ui_child(b, 0), *tree_b = ui_child(b, 1);
+    CHECK(list_a && tree_a && list_b && tree_b);
+    UiCollection *collection_a = ui_collection(list_a), *collection_b = ui_collection(list_b);
+    UiCollection *hierarchy_a = ui_collection(tree_a), *hierarchy_b = ui_collection(tree_b);
+    CHECK(collection_a->items != collection_b->items && collection_a->by_id != collection_b->by_id);
+    CHECK(hierarchy_a->tree->links != hierarchy_b->tree->links);
+    const char *shared = collection_a->items[0].text.data;
+    CHECK(shared == collection_a->items[1].text.data && shared == collection_b->items[0].text.data);
+    CHECK(shared == hierarchy_a->items[0].text.data && shared == hierarchy_b->items[0].text.data);
+    CHECK(ui_collection_row(hierarchy_a, 0) == 2 && ui_collection_row(hierarchy_b, 0) == 2);
+
+    bool changed, disabled = true;
+    const Text edited = text_from_cstr("Edited caption");
+    CHECK(!ui_select_item(list_a, 30, true, &changed) && changed);
+    CHECK(!ui_set_item(list_a, 30, &edited, &disabled, &changed) && changed);
+    CHECK(text_equal(collection_a->items[0].text, edited));
+    CHECK(collection_b->items[0].text.data == shared && !collection_b->items[0].disabled && !collection_b->items[0].selected);
+    CHECK(!ui_collection_move(list_a, 10, list_a, (UiDropLocation){.placement = UI_TREE_AFTER}));
+    CHECK(ui_collection_item_index(list_a, 10) == 2 && ui_collection_item_index(list_b, 10) == 1);
+    CHECK(!ui_set_item_expanded(tree_a, 50, false, &changed) && changed);
+    CHECK(ui_collection_visible_count(hierarchy_a) == 2 && ui_collection_visible_count(hierarchy_b) == 3);
+    CHECK(!ui_move_tree_item(tree_a, 40, 70, UI_TREE_BEFORE));
+    CHECK(ui_collection_index(hierarchy_a, 0) == 0 && ui_collection_index(hierarchy_b, 0) == 1);
+
+    Value detached;
+    CHECK(heap_ui_detach(&heap, second, heap_ui_ref(list_b), 1, &detached) == HEAP_OK);
+    CHECK(heap_free(&heap, second) == HEAP_OK && heap_free(&heap, first) == HEAP_OK);
+    CHECK(text_equal(collection_b->items[0].text, text_from_cstr("Shared caption")));
+    CHECK(!ui_set_item(list_b, 10, &edited, NULL, &changed));
+    CHECK(text_equal(collection_b->items[1].text, edited));
+    CHECK(heap_free(&heap, detached) == HEAP_OK);
+    heap_destroy(&heap);
+
+    flat[1].id = flat[0].id;
+    CHECK(!ui_blueprint_encode(&blueprint, &file));
+    check_error(ui_blueprint_prepare_bytes(assets, &file, &prepared, detail),
+                "node 1 (LISTVIEW): collection item IDs must be unique");
+    free(file.data);
+}
+
+static void test_large_collection_ids(void)
+{
+    enum { COUNT = 4096 };
+    UiNode *node;
+    CHECK(!ui_create(UI_LISTVIEW, (Text){0}, (Text){0}, ui_default_style(UI_LISTVIEW), 0, &node));
+    UiItemSpec *items = calloc(COUNT, sizeof *items);
+    CHECK(items);
+    for (size_t i = 0; i < COUNT; ++i) {
+        items[i].id = (int64_t)(((uint64_t)i * UINT64_C(0x5652759799bfa601)) & INT64_MAX);
+    }
+    CHECK(!ui_set_items(node, items, COUNT, (Vec2){20, 20}, false));
+    for (size_t i = 0; i < COUNT; ++i) CHECK(ui_collection_item_index(node, items[i].id) == i);
+    items[COUNT - 1].id = items[1].id;
+    check_error(ui_set_items(node, items, COUNT, (Vec2){20, 20}, false), "collection item IDs must be unique");
+    CHECK(ui_collection_item_index(node, items[1].id) == 1);
+    free(items);
+    ui_destroy(node);
+}
+
 static void test_text_runs(void)
 {
     Text strings[] = {{"B", 1}, {"É", 2}};
@@ -381,6 +484,8 @@ int main(int argc, char **argv)
     test_corruption();
     test_legacy_scope();
     test_round_trip();
+    test_prepared_collections();
+    test_large_collection_ids();
     test_text_runs();
     return 0;
 }

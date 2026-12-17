@@ -81,7 +81,13 @@ typedef struct {
     uint64_t label_revision;
     bool disabled;
     bool selected;
+    bool owns_caption;
 } UiItem;
+
+typedef struct {
+    size_t references;
+    char bytes[];
+} UiItemCaptions;
 
 typedef struct {
     int64_t id;
@@ -117,6 +123,7 @@ typedef struct {
     UiItemSlot *slots;
     UiItemSlot *preview_caption;
     UiTree *tree;
+    UiItemCaptions *captions;
     size_t count;
     size_t slot_count;
     size_t columns;
@@ -401,6 +408,12 @@ void ui_refresh_item_templates(UiNode *node);
 const char *ui_install_item_template(UiNode *view, const UiItemTemplate *source);
 void ui_destroy_item_template(UiItemTemplate *template);
 void ui_free_collection(UiCollection *collection);
+void ui_release_item_captions(UiItemCaptions *captions);
+struct UiBlueprintItem;
+const char *ui_prepare_items(UiKind kind, const struct UiBlueprintItem *items, size_t count,
+                             const Text *labels, UiItemCaptions *captions, Vec2 size, bool multiple,
+                             UiCollection **result);
+const char *ui_set_prepared_items(UiNode *node, const UiCollection *prepared);
 void ui_free_file_dialog(UiFileDialog *dialog);
 const char *ui_refresh_file_dialog(UiNode *node);
 UiNode *ui_file_dialog_initial_focus(const UiNode *node);

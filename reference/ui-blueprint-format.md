@@ -51,6 +51,12 @@ Counts, string lengths, IDs and indices use unsigned LEB128 unless a fixed width
 
 Each node property stores its registry ID followed by the value in the registry's type. Strings, resources and ninepatches use indices into their tables. Booleans occupy one byte, integers and RGBA colors use four bytes, and enums use their unsigned ordinal. Vectors and rectangles contain two and four binary64 components. Choice lists contain a count followed by string indices. An item list contains a count followed by nonnegative signed 64-bit IDs, caption indices, encoded parent indices and a state byte whose low bits hold disabled and expanded. Captions are limited to 4,096 bytes. Version 1 TreeView items require parents to appear first. Version 2 allows forward parent indices and rejects cycles.
 
+Preparation builds a collection's item index and initial tree structure once.
+Instances share the authored caption strings and keep their own item order,
+selection, and expanded branches. Changing a caption with `ui.set_item`
+updates that instance. Live collections retain their caption storage after
+the prepared blueprint handle is freed.
+
 The version 2 Label text run property stores a count followed by a string
 index and color flag for each run. Flag zero inherits the current text
 color. Flag one is followed by the four-byte color. The runtime joins

@@ -537,6 +537,7 @@ if(BUILD_TESTING)
 
     add_executable(blit_ui_blueprint_tests tests/ui_blueprint.c)
     target_link_libraries(blit_ui_blueprint_tests PRIVATE blit_runtime ZLIB::ZLIB)
+    target_compile_definitions(blit_ui_blueprint_tests PRIVATE $<$<BOOL:${BLIT_ENABLE_LOCALE}>:BLIT_ENABLE_LOCALE=1>)
     blit_c17(blit_ui_blueprint_tests)
     add_test(NAME ui.blueprint_codec COMMAND blit_ui_blueprint_tests)
 
