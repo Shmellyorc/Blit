@@ -16,6 +16,7 @@ typedef struct {
     size_t count;
     size_t capacity;
     char *root;
+    bool blueprint_documents;
     bool initialized;
     bool shutdown;
 } LanguageServer;

@@ -17,11 +17,39 @@ function M.setup(options)
         name = "blitls",
         cmd = { server, "--stdio" },
         root_dir = root(buffer),
+        init_options = { blueprintDocuments = true },
       }, { bufnr = buffer })
     end
   end
 
   local group = vim.api.nvim_create_augroup("BlitLanguageServer", { clear = true })
+  vim.api.nvim_create_autocmd("BufReadCmd", {
+    group = group,
+    pattern = "blit-blueprint://*",
+    callback = function(event)
+      local uri = vim.api.nvim_buf_get_name(event.buf)
+      local file = vim.fs.normalize(vim.uri_to_fname((uri:gsub("^blit%-blueprint:", "file:")))):gsub("\\", "/")
+      local owner
+      for _, client in ipairs(vim.lsp.get_clients({ name = "blitls" })) do
+        local directory = client.config.root_dir
+        local prefix = directory and (vim.fs.normalize(directory):gsub("\\", "/"):gsub("/+$", "") .. "/")
+        if prefix and vim.startswith(file, prefix)
+          and (not owner or #directory > #owner.config.root_dir) then
+          owner = client
+        end
+      end
+      local reply = owner and owner:request_sync("blit/blueprintContents", { uri = uri }, 2000)
+      local contents = reply and reply.result
+      if type(contents) ~= "string" then
+        contents = reply and reply.err and reply.err.message or "Blueprint contents are unavailable"
+      end
+      vim.bo[event.buf].buftype = "nofile"
+      vim.bo[event.buf].modifiable = true
+      vim.api.nvim_buf_set_lines(event.buf, 0, -1, false, vim.split(contents, "\n", { plain = true }))
+      vim.bo[event.buf].modified = false
+      vim.bo[event.buf].modifiable = false
+    end,
+  })
   vim.api.nvim_create_autocmd("FileType", {
     group = group,
     pattern = "blit",

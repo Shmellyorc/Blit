@@ -422,7 +422,7 @@ if(APPLE)
 endif()
 
 add_library(blit_language STATIC src/lexer.c src/parser.c src/formatter.c
-    src/program.c src/compiler.c src/vm_source.c)
+    src/program.c src/compiler.c src/blueprint_analysis.c src/vm_source.c)
 target_link_libraries(blit_language PUBLIC blit_runtime)
 blit_c17(blit_language)
 
@@ -730,7 +730,7 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}")
         set_tests_properties(formatter PROPERTIES TIMEOUT 120)
         add_test(NAME language_server COMMAND ${Python3_EXECUTABLE} -B
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/language_server.py" $<TARGET_FILE:blitls>
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/language_server.py" $<TARGET_FILE:blitls> $<TARGET_FILE:blit>
             $<$<NOT:$<BOOL:${BLIT_ENABLE_LOCALE}>>:--without-locale>)
         set_tests_properties(language_server PROPERTIES TIMEOUT 25)
         add_test(NAME debugger COMMAND ${Python3_EXECUTABLE} -B

@@ -18,13 +18,13 @@ static int hex_digit(unsigned char c)
     return -1;
 }
 
-char *editor_uri_path(Text uri)
+static char *uri_path(Text uri, const char *scheme)
 {
-    if (uri.length < 8 || memcmp(uri.data, "file://", 7) != 0) {
+    size_t start = strlen(scheme);
+    if (uri.length <= start || memcmp(uri.data, scheme, start) != 0) {
         return NULL;
     }
-    size_t start = 7;
-    if (uri.length >= 17 && memcmp(uri.data + start, "localhost/", 10) == 0) {
+    if (uri.length - start >= 10 && memcmp(uri.data + start, "localhost/", 10) == 0) {
         start += 9;
     } else if (uri.data[start] != '/') {
 #ifdef _WIN32
@@ -76,10 +76,21 @@ char *editor_uri_path(Text uri)
     return result;
 }
 
-void editor_write_uri(WireOutput *out, const char *path)
+char *editor_uri_path(Text uri)
+{
+    return uri_path(uri, "file://");
+}
+
+char *editor_blueprint_path(Text uri)
+{
+    return uri_path(uri, "blit-blueprint://");
+}
+
+static void write_uri(WireOutput *out, const char *path, const char *scheme)
 {
     static const char hex[] = "0123456789ABCDEF";
-    wire_raw(out, "\"file://");
+    wire_raw(out, "\"");
+    wire_raw(out, scheme);
 #ifdef _WIN32
     if (strncmp(path, "//?/UNC/", 8) == 0) {
         path += 8;
@@ -103,6 +114,24 @@ void editor_write_uri(WireOutput *out, const char *path)
         }
     }
     wire_raw(out, "\"");
+}
+
+void editor_write_uri(WireOutput *out, const char *path)
+{
+    write_uri(out, path, "file://");
+}
+
+void editor_blueprint_location(WireOutput *out, const char *path, uint32_t line, size_t length)
+{
+    wire_raw(out, "{\"uri\":");
+    write_uri(out, path, "blit-blueprint://");
+    wire_raw(out, ",\"range\":{\"start\":{\"line\":");
+    wire_int(out, line);
+    wire_raw(out, ",\"character\":0},\"end\":{\"line\":");
+    wire_int(out, line);
+    wire_raw(out, ",\"character\":");
+    wire_int(out, (int64_t)length);
+    wire_raw(out, "}}}");
 }
 
 static void editor_position(WireOutput *out, const Source *source, size_t offset)

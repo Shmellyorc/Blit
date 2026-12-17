@@ -1,4 +1,5 @@
 #include "language_server.h"
+#include "blueprint_analysis.h"
 #include "paths.h"
 
 #include <stdlib.h>
@@ -295,6 +296,9 @@ static bool initialize(LanguageServer *server, Heap *heap, Value params, Value i
     if (uri.length && !server->root) {
         return send_error(id, -32602, "workspace root must be an existing local directory");
     }
+    Value options = wire_get(heap, params, "initializationOptions");
+    Value blueprints = wire_get(heap, options, "blueprintDocuments");
+    server->blueprint_documents = blueprints.kind == VALUE_BOOL && blueprints.as.boolean;
     server->initialized = true;
     WireOutput out = {0};
     response(&out, id);
@@ -305,6 +309,55 @@ static bool initialize(LanguageServer *server, Heap *heap, Value params, Value i
                    "\"completionProvider\":{\"triggerCharacters\":[\".\",\"/\",\"\\\"\"]},"
                    "\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\"]}}}}");
     return wire_send(stdout, &out);
+}
+
+static const char *blueprint_contents(LanguageServer *server, Text uri, WireOutput *out)
+{
+    char *path = editor_blueprint_path(uri);
+    char *fallback = NULL;
+    const char *root = server->root;
+    if (path && !root) {
+        for (size_t i = 0; i < server->count; ++i) {
+            fallback = path_directory(server->data[i].path);
+            if (fallback && path_contains(fallback, path)) {
+                root = fallback;
+                break;
+            }
+            free(fallback);
+            fallback = NULL;
+        }
+    }
+    Program program = {.root = root, .borrowed_root = true};
+    Diagnostic diag = {0};
+    BlueprintOrigin origin = path ? blueprint_asset_origin(&program, text_from_cstr(path), NULL, (Span){0}, &diag) :
+                                   (BlueprintOrigin){0};
+    const char *failure = NULL;
+    if (!origin.asset) failure = "cannot open this blueprint in the current workspace";
+    else {
+        const BlueprintAsset *asset = origin.asset;
+        WireOutput text = {0};
+        wire_raw(&text, "Blit UI blueprint ");
+        wire_append(&text, asset->path);
+        wire_raw(&text, "\n\n");
+        for (uint32_t i = 0; i < asset->index.ref_count; ++i) {
+            UiBlueprintReference reference = asset->index.refs[i];
+            wire_append(&text, asset->index.strings[reference.name]);
+            wire_raw(&text, " : ");
+            wire_append(&text, ui_control_names[asset->kinds[reference.node]]);
+            wire_raw(&text, "    scope ");
+            wire_int(&text, reference.scope);
+            wire_raw(&text, ", node ");
+            wire_int(&text, reference.node);
+            wire_raw(&text, "\n");
+        }
+        if (text.failed) failure = "cannot format blueprint references";
+        else wire_string(out, string_text(text.builder.string));
+        string_builder_destroy(&text.builder);
+    }
+    program_destroy(&program);
+    free(fallback);
+    free(path);
+    return failure;
 }
 
 static bool dispatch(LanguageServer *server, Heap *heap, Value root, bool *exit)
@@ -338,6 +391,12 @@ static bool dispatch(LanguageServer *server, Heap *heap, Value root, bool *exit)
     if (equals(method, "shutdown")) {
         server->shutdown = true;
         wire_raw(&out, "null");
+    } else if (equals(method, "blit/blueprintContents")) {
+        const char *error = blueprint_contents(server, wire_text(wire_get(heap, params, "uri")), &out);
+        if (error) {
+            string_builder_destroy(&out.builder);
+            return send_error(id, -32602, error);
+        }
     } else {
         Value object = wire_get(heap, params, "textDocument");
         Text uri = wire_text(wire_get(heap, object, "uri"));

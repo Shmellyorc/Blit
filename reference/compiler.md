@@ -100,6 +100,14 @@ suggests native libraries, quoted project paths, module exports, enum members an
 named dictionary fields. `textDocument/formatting` honors the client's indent
 width from 1 to 16 and its choice of spaces or tabs.
 
+For saved UI blueprints in the workspace, the language server completes
+asset paths and exposed names. Go to Definition on an exposed name opens
+the matching line in a read-only reference listing in the supplied VS Code
+and Neovim integrations. The listing follows the binary's instance scopes.
+Clients opt in with `blueprintDocuments: true` in `initializationOptions`
+and request the text with `blit/blueprintContents` and the returned
+`blit-blueprint` URI. Other clients receive the binary asset's file location.
+
 References and rename use compiler bindings, including closure captures, named
 arguments and other files under the project root. Workspace scans skip hidden
 and generated `build` and `build-*` directories. Rename checks for known

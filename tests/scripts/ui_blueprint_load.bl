@@ -27,8 +27,9 @@ assert(ui.bounds(first.refs.patch).width == 45)
 assert(ui.bounds(first.refs.coins).width > 0)
 
 references := first.refs
+missing_name := "missing"
 try
-    print(references.missing)
+    print(references[missing_name])
     assert(false)
 catch message
     assert(message == "unknown UI reference 'missing'")

@@ -37,7 +37,9 @@ receiver's type. This includes native values such as `vec2` and `date`,
 resource properties such as `timer.finished`, and chains such as
 `hero.position.x`. Completion also follows declared function return
 types and imported variables. UI signal availability depends on the
-control. A direct control constructor provides that information.
+control. A direct constructor or a reference from a known local blueprint
+provides that information. Use **Go to Definition** on an exposed reference
+to see its exact declaration in the blueprint's read-only reference list.
 
 ## Vim
 
@@ -65,6 +67,8 @@ directories to `runtimepath`. Call `require("blit").setup()` from `init.lua`.
 It uses the built-in LSP client and selects the nearest project marker or
 the script directory as the root. Use the normal `vim.lsp.buf` commands for
 formatting, hover and navigation.
+The Neovim integration also opens blueprint reference listings when
+`vim.lsp.buf.definition()` leads to a saved UI asset.
 
 When [nvim-dap](https://github.com/mfussenegger/nvim-dap) is on the runtime
 path, the setup registers a launch configuration for the current Blit script.

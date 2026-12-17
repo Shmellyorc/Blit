@@ -93,6 +93,14 @@ fn status_panel(definition : ui_blueprint, message : string) -> ui_node
 end
 ```
 
+### Navigate exposed references
+
+When a local blueprint is known to the compiler, completion lists the
+references in the current instance scope. For a linked component, follow
+its exposed root before using the component's own `refs` view. In the
+supplied VS Code and Neovim integrations, Go to Definition opens the
+saved blueprint's read-only reference listing at the selected name.
+
 ### Preview an editable blueprint
 
 Build a preview with the same retained controls used by the saved game.

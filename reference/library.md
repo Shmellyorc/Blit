@@ -1763,6 +1763,14 @@ raises an error after the referenced node is destroyed. Freeing the root
 invalidates its `refs` view. A node moved to a different owner remains live
 until its new owner releases it.
 
+For a statically known local asset, the compiler checks literal reference
+names against the saved blueprint. This includes direct loads, instances
+created from a known prepared definition, and aliases whose bindings are
+never reassigned. Use member syntax or a literal string index. The language
+server completes exposed names and knows the control kind for signal
+completion. If the compiler cannot resolve the blueprint or identifies a
+runtime replacement of the asset, reference lookup happens at runtime.
+
 Each linked component and embedded row template has its own reference scope.
 Expose a linked component's root in the surrounding blueprint to reach names
 inside it, for example `root.refs.left.refs.caption`. Two instances can expose

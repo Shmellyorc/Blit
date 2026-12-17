@@ -8,6 +8,7 @@ from framed_process import FramedProcess
 
 
 BINARY = Path(sys.argv[1]).resolve()
+BLIT = Path(sys.argv[2]).resolve()
 ENUM_TYPE_METHODS = {"names", "values", "contains"}
 
 
@@ -997,8 +998,195 @@ scene.transition(before, after, 0.5, style = scene.transition_type.WIPE, directi
     assert client.proc.wait(timeout=8) == 0
     assert not client.proc.stderr.read()
 
+def blit_run(root, name, source, *options):
+    (root / name).write_text(source, encoding="utf-8")
+    return subprocess.run([BLIT, *options, name], cwd=root, capture_output=True,
+                          encoding="utf-8", timeout=8)
+
+
+with tempfile.TemporaryDirectory(prefix="blit blueprint navigation ζ ") as temporary, Client() as client:
+    root = Path(temporary).resolve()
+    assets = root / "assets"
+    assets.mkdir()
+    fixture = blit_run(root, "author.test.bl", """
+import ui
+card := {control := ui.control.VBOX, refs := ["self"], children := [
+    {control := ui.control.LABEL, refs := ["caption", "heading"], properties := {text := "Dock"}},
+    {control := ui.control.BUTTON, refs := ["close"], properties := {text := "Close"}}
+]}
+ui.save_blueprint("assets/Quest card.ui", card)
+free(card)
+blueprint := {control := ui.control.PANEL, children := [
+    {component := "assets/Quest card.ui", refs := ["left"]},
+    {component := "assets/Quest card.ui", refs := ["right"]},
+    {control := ui.control.LABEL, refs := ["coins"], properties := {text := "50"}}
+]}
+ui.save_blueprint("assets/HUD ζ.ui", blueprint)
+free(blueprint)
+alternate := {control := ui.control.LABEL, refs := ["alternate"], properties := {text := "Replacement"}}
+ui.save_blueprint("assets/alternate.ui", alternate)
+free(alternate)
+""")
+    assert fixture.returncode == 0 and not fixture.stderr, fixture
+
+    common = ('import ui as widgets\n'
+              'const HUD := "assets/HUD ζ.ui"\n'
+              'prepared := widgets.blueprint(path = HUD)\n'
+              'scene := widgets.instantiate(prepared)\n'
+              'view := scene.refs\n'
+              'slot := view["left"]\n')
+    valid = common + ('print(widgets.text(slot.refs.caption))\n'
+                      'print(widgets.text(scene.refs.right.refs.caption))\n'
+                      'free(scene)\nfree(prepared)\n')
+    run = blit_run(root, "known.bl", valid)
+    assert run.returncode == 0 and run.stdout == "Dock\nDock\n", run
+    bad = blit_run(root, "missing.bl", valid.replace("slot.refs.caption", "slot.refs.missing"), "--check")
+    assert bad.returncode == 1 and "BL2002" in bad.stderr, bad
+    assert "UI blueprint 'assets/HUD ζ.ui' has no exposed reference 'missing' in this scope" in bad.stderr
+    bad_index = blit_run(root, "indexed.bl", common + 'print(view["caption"])\n', "--check")
+    assert bad_index.returncode == 1 and "no exposed reference 'caption'" in bad_index.stderr, bad_index
+
+    changing = blit_run(root, "assigned.bl", """
+import ui
+fn check()
+    root := ui.load("assets/HUD ζ.ui")
+    swap := fn()
+        root = ui.load("assets/alternate.ui")
+    end
+    swap()
+    print(ui.text(root.refs.alternate))
+    free(root)
+end
+check()
+""")
+    assert changing.returncode == 0 and changing.stdout == "Replacement\n" and not changing.stderr, changing
+    unknown = blit_run(root, "dynamic.bl", """
+import ui
+fn use(path : string, name : string)
+    root := ui.load(path)
+    print(ui.text(root.refs[name]))
+    free(root)
+end
+use("assets/alternate.ui", "alternate")
+""")
+    assert unknown.returncode == 0 and unknown.stdout == "Replacement\n", unknown
+    packed_only = blit_run(root, "mounted.bl", """
+import ui
+root := ui.load("mounted/only-in-an-archive.ui")
+print(root.refs.generated)
+""", "--check")
+    assert packed_only.returncode == 0 and not packed_only.stderr, packed_only
+    overlay = """
+import archive
+import fs
+import ui
+pack := archive.create("blueprint-override.blpk")
+replacement := fs.open("assets/alternate.ui")
+archive.add_file(pack, "HUD ζ.ui", replacement)
+free(replacement)
+archive.finish(pack)
+archive.mount(pack, "assets", overlay = true)
+free(pack)
+root := ui.load("assets/HUD ζ.ui")
+print(ui.text(root.refs.alternate))
+free(root)
+"""
+    replaced = blit_run(root, "overlay.bl", overlay)
+    assert replaced.returncode == 0 and replaced.stdout == "Replacement\n", replaced
+    unrelated = blit_run(root, "unrelated.bl", overlay.replace('mount(pack, "assets"', 'mount(pack, "addons"'), "--check")
+    assert unrelated.returncode == 1 and "no exposed reference 'alternate'" in unrelated.stderr, unrelated
+    (assets / "editable.ui").write_bytes((assets / "HUD ζ.ui").read_bytes())
+    copied = blit_run(root, "copied.bl", """
+import fs
+import ui
+fs.copy("assets/alternate.ui", "assets/editable.ui")
+root := ui.load("assets/editable.ui")
+print(ui.text(root.refs.alternate))
+free(root)
+""")
+    assert copied.returncode == 0 and copied.stdout == "Replacement\n" and not copied.stderr, copied
+
+    client.query("initialize", {"rootUri": root.as_uri(), "capabilities": {},
+                                "initializationOptions": {"blueprintDocuments": True}})
+    client.send("initialized")
+    uri = (root / "known.bl").as_uri()
+    client.send("textDocument/didOpen", {"textDocument": {
+        "uri": uri, "languageId": "blit", "version": 1, "text": valid}})
+    assert client.diagnostics(uri, 1) == []
+    target = choose(uri, valid, 6, "caption")
+    hover = client.query("textDocument/hover", target)
+    assert "LABEL in assets/HUD ζ.ui" in hover["contents"]["value"], hover
+    left = client.query("textDocument/definition", target)
+    right = client.query("textDocument/definition", choose(uri, valid, 7, "caption"))
+    expected_uri = (assets / "HUD ζ.ui").as_uri().replace("file:", "blit-blueprint:", 1)
+    assert left["uri"] == expected_uri == right["uri"], (left, right)
+    left_line = left["range"]["start"]["line"]
+    right_line = right["range"]["start"]["line"]
+    assert left_line != right_line and left["range"]["end"]["character"] == len("caption"), (left, right)
+    contents = client.query("blit/blueprintContents", {"uri": expected_uri}).splitlines()
+    assert contents[left_line].startswith("caption : LABEL") and contents[right_line].startswith("caption : LABEL"), contents
+    assert client.query("textDocument/prepareRename", target) is None
+    client.query("blit/blueprintContents", {"uri": "blit-blueprint:///outside.ui"}, error=-32602)
+
+    def replace_blueprint(text, version):
+        client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},
+                                             "contentChanges": [{"text": text}]})
+        return client.diagnostics(uri, version)
+
+    partial = common + "print(slot.refs.ca)\n"
+    assert replace_blueprint(partial, 2)
+    choices = client.query("textDocument/completion", choose(uri, partial, 6, "refs.ca", True))
+    assert {item["label"] for item in choices} == {"caption"}, choices
+    blank = common + "print(slot.refs.)\n"
+    assert replace_blueprint(blank, 3)
+    choices = client.query("textDocument/completion", choose(uri, blank, 6, "refs.", True))
+    assert {item["label"] for item in choices} == {"caption", "heading", "close", "self"}, choices
+    indexed = common + 'print(view["ri\n'
+    assert replace_blueprint(indexed, 4)
+    choices = client.query("textDocument/completion", choose(uri, indexed, 6, '["ri', True))
+    assert {item["label"] for item in choices} == {"right"}, choices
+    signal = common + "print(slot.refs.close.)\n"
+    assert replace_blueprint(signal, 8)
+    choices = client.query("textDocument/completion", choose(uri, signal, 6, "close.", True))
+    assert "pressed" in {item["label"] for item in choices}, choices
+    signal = common + "print(slot.refs.caption.)\n"
+    assert replace_blueprint(signal, 9)
+    choices = client.query("textDocument/completion", choose(uri, signal, 6, "caption.", True))
+    assert "pressed" not in {item["label"] for item in choices} and "refs" in {item["label"] for item in choices}, choices
+    literal_asset = 'import ui\nroot := ui.load("assets/alternate.ui")\nprint(root.refs.alternate)\n'
+    assert replace_blueprint(literal_asset, 10) == []
+    definition = client.query("textDocument/definition", choose(uri, literal_asset, 1, "alternate"))
+    assert definition["range"]["start"]["line"] == 0, definition
+    partial_path = 'import ui\nroot := ui.load("assets/HU\n'
+    assert replace_blueprint(partial_path, 11)
+    choices = client.query("textDocument/completion", choose(uri, partial_path, 1, "assets/HU", True))
+    [asset_choice] = choices
+    assert asset_choice["label"] == "HUD ζ.ui" and asset_choice["textEdit"]["newText"] == "HUD ζ.ui", choices
+    assert replace_blueprint(literal_asset, 12) == []
+    (assets / "alternate.ui").write_bytes((assets / "Quest card.ui").read_bytes())
+    client.send("workspace/didChangeWatchedFiles", {"changes": [{"uri": (assets / "alternate.ui").as_uri(), "type": 2}]})
+    [changed] = client.diagnostics(uri, 12)
+    assert changed["code"] == "BL2002" and "no exposed reference 'alternate'" in changed["message"], changed
+
+    assert client.query("shutdown") is None
+    client.send("exit")
+    assert client.proc.wait(timeout=8) == 0
+    assert not client.proc.stderr.read()
+
+    with Client() as plain:
+        plain.query("initialize", {"rootUri": root.as_uri(), "capabilities": {}})
+        plain.send("initialized")
+        plain.send("textDocument/didOpen", {"textDocument": {
+            "uri": uri, "languageId": "blit", "version": 1, "text": valid}})
+        assert plain.diagnostics(uri, 1) == []
+        direct = plain.query("textDocument/definition", target)
+        assert direct["uri"] == (assets / "HUD ζ.ui").as_uri()
+        plain.query("shutdown")
+        plain.send("exit")
+        assert plain.proc.wait(timeout=8) == 0
+
 rejected = subprocess.run([BINARY, "--stdio"], input=b"Content-Length: 9000000\r\n\r\n",
                           capture_output=True, timeout=8)
 assert rejected.returncode == 1 and not rejected.stdout and b"protocol message" in rejected.stderr
 
-print("LSP protocol, source overlays, project navigation, rename, completion, and formatting verified")
+print("LSP protocol, source overlays, scoped blueprint navigation, rename, completion, and formatting verified")
