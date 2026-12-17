@@ -345,6 +345,7 @@ const UiPropertySpec ui_property_specs[UI_PROPERTY_COUNT] = {
     NUMBER(ITEM_SIZE, "item_size", VEC2, COLLECTIONS, LAYOUT, 1, 10000),
     PROPERTY(MULTIPLE, "multiple", BOOL, COLLECTIONS, BEHAVIOR),
     PROPERTY(TOOLTIP_DELAY, "tooltip_delay", FLOAT, ALL_NODES & ~K(TOOLTIP), BEHAVIOR),
+    PROPERTY(SCROLLBAR_ARROWS, "arrows", BOOL, SCROLLBARS, STYLE),
 };
 
 _Static_assert(UI_CONTROL_COUNT <= 64, "UI controls need to fit in the property bitset");
@@ -487,7 +488,8 @@ Value ui_property_default(UiKind kind, UiPropertyId property)
     case UI_PROP_IMAGE_MODE: return (Value){.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_IMAGE_MODE, UI_IMAGE_STRETCH}};
     case UI_PROP_RANGE_AXIS: return (Value){.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_AXIS, ui_default_range_style(kind).axis}};
     case UI_PROP_STRETCH: case UI_PROP_RANGE_REVERSED: case UI_PROP_CHECKED: case UI_PROP_TOGGLE:
-    case UI_PROP_DROPDOWN: case UI_PROP_MODAL: case UI_PROP_DIRECTORIES: case UI_PROP_MULTIPLE: return value_bool(false);
+    case UI_PROP_DROPDOWN: case UI_PROP_MODAL: case UI_PROP_DIRECTORIES: case UI_PROP_MULTIPLE:
+    case UI_PROP_SCROLLBAR_ARROWS: return value_bool(false);
     case UI_PROP_SELECTED: return value_integer(0);
     case UI_PROP_EXPANDED: case UI_PROP_RESIZABLE: return value_bool(true);
     case UI_PROP_DISMISS_OUTSIDE: return value_bool(kind == UI_POPUP);

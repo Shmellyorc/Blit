@@ -1000,8 +1000,10 @@ const char *ui_set_range_style(UiNode *node, UiRangeStyle style)
         (!ui_scrollbar_kind(node->kind) && style.page != 0)) {
         return "invalid UI range orientation or scrollbar page size";
     }
+    if (style.arrows && !ui_scrollbar_kind(node->kind)) return "scrollbar arrows require a scrollbar";
     UiRangeStyle old = ui_range_style(node);
-    if (old.axis == style.axis && old.reversed == style.reversed && old.page == style.page) return NULL;
+    if (old.axis == style.axis && old.reversed == style.reversed && old.page == style.page && old.arrows == style.arrows)
+        return NULL;
     if (!ui_make_node_overrides(node)) return "out of memory configuring UI range appearance";
     node->node_overrides->range_style = style;
     node->node_overrides->has_range_style = true;

@@ -265,6 +265,47 @@ export fn update(delta : float)
 end
 """
 
+scrollbar_checks = """
+import input
+import ui
+
+horizontal := ui.hscrollbar(0, 100, value = 50, increment = 5, arrows = true)
+vertical := ui.vscrollbar(0, 100, value = 50, increment = 5, reversed = true)
+ui.range_style(vertical, arrows = true)
+ui.style(horizontal, size = vec2(140, 20))
+ui.style(vertical, size = vec2(20, 140), offset = vec2(170, 0))
+root := ui.panel([horizontal, vertical])
+
+fn poll_range()
+    input.poll()
+    ui.update(root, size = vec2(210, 150))
+end
+
+poll_range()
+assert(ui.value(horizontal) == 45)
+poll_range()
+assert(ui.value(horizontal) == 50)
+poll_range()
+assert(ui.value(horizontal) == 55)
+poll_range()
+assert(ui.value(horizontal) == 55)
+poll_range()
+assert(ui.value(horizontal) == 55)
+poll_range()
+assert(ui.value(horizontal) == 85)
+poll_range()
+assert(ui.value(vertical) == 55)
+poll_range()
+assert(ui.value(vertical) == 50)
+poll_range()
+assert(ui.value(vertical) == 55)
+ui.range_style(horizontal, arrows = false)
+poll_range()
+assert(ui.value(horizontal) == 5)
+free(root)
+print("Scrollbar arrow and track input verified")
+"""
+
 drag_checks = """
 import input
 import ui
@@ -611,6 +652,25 @@ with tempfile.TemporaryDirectory(prefix="blit-input-trace-") as temporary:
         press = struct.pack("<BHHB", 1, code, modifiers, 0)
         release = struct.pack("<BHHB", 2, code, modifiers, 0)
         return events(press, extra, release) if extra else events(press, release)
+
+    range_trace = project / "scrollbar-arrows.inp"
+    press_mouse, release_mouse = b"\x03\x01", b"\x04\x01"
+
+    def tap_range(x, y):
+        return events(press_mouse, release_mouse, position=(x, y))
+
+    range_trace.write_bytes(magic + tap_range(10, 10) + tap_range(130, 10)
+                            + events(press_mouse, position=(130, 10)) + events(position=(50, 10))
+                            + events(release_mouse, position=(50, 10)) + tap_range(101, 10)
+                            + tap_range(180, 10) + tap_range(180, 130) + key_event(82) + tap_range(10, 10))
+    entry.write_text(scrollbar_checks, encoding="utf-8")
+    result = run(blit, "--virtual-time", "--debug-memory", "--replay-input", range_trace, entry)
+    assert result.stdout == "Scrollbar arrow and track input verified\n" and not result.stderr, result
+    if "--no-package" not in sys.argv:
+        player = executable(run(blit, "build", "--backend", "vm", entry).stdout.strip())
+        entry.unlink()
+        result = run(player, "--blit-virtual-time", "--blit-replay-input", range_trace)
+        assert result.stdout == "Scrollbar arrow and track input verified\n" and not result.stderr, result
 
     filename = "café.JSON".encode()
     text_event = struct.pack("<BH", 5, len(filename)) + filename

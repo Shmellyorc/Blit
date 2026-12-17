@@ -1113,14 +1113,21 @@ void ui_reveal_focus(const UiNode *node)
     }
 }
 
-static double range_pointer_value(UiRangeGeometry geometry, Rect content, UiRange range, Vec2 pointer, double grab)
+static double range_pointer_value(UiRangeGeometry geometry, UiRange range, Vec2 pointer, double grab)
 {
     if (geometry.travel <= 0) return range.value;
     double center = (geometry.horizontal ? geometry.thumb.width : geometry.thumb.height) * 0.5;
-    double point = geometry.horizontal ? pointer.x - content.x : pointer.y - content.y;
+    double point = geometry.horizontal ? pointer.x - geometry.track.x : pointer.y - geometry.track.y;
     double fraction = (point - center - grab) / geometry.travel;
     if (geometry.reverse) fraction = 1 - fraction;
     return range.minimum + fraction * (range.maximum - range.minimum);
+}
+
+static const char *step_range_value(UiNode *node, int direction, UiNotices *notices)
+{
+    UiRange range = node->range;
+    double increment = range.step > 0 ? range.step : (range.maximum - range.minimum) / 20;
+    return set_range_value(node, range.value + direction * increment, notices);
 }
 
 static const char *picker_value(UiNode *node, unsigned channel, double value, UiNotices *notices)
@@ -1156,7 +1163,7 @@ static const char *picker_pointer(UiInteraction *interaction, UiNode *node, Rect
     Rect area = ui_picker_track_area(ui_picker_row(content, capture));
     UiRange range = {.maximum = 255, .value = ui_picker_channel(ui_color(node), channel)};
     UiRangeGeometry geometry = ui_range_box(area, range, (UiRangeStyle){0}, UI_SLIDER);
-    return picker_value(node, channel, range_pointer_value(geometry, area, range, input->pointer, 0), notices);
+    return picker_value(node, channel, range_pointer_value(geometry, range, input->pointer, 0), notices);
 }
 
 static const char *picker_keys(UiNode *node, const UiInputFrame *input, UiNotices *notices)
@@ -1327,6 +1334,7 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
         interaction->pressed = focus ? focus->handle : (ObjectHandle){0};
         interaction->pointer_grab = 0;
         interaction->color_capture = 0;
+        interaction->range_arrow = 0;
         interaction->pressed_item = -1;
         interaction->pressed_item_marker = false;
         if (ui_has_items(focus)) {
@@ -1356,10 +1364,15 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
         } else if (focus && ui_scrollbar_kind(focus->kind)) {
             UiRangeGeometry geometry = ui_range_geometry(focus);
             Rect thumb = geometry.thumb;
-            if (ui_contains_point(thumb, input->pointer)) {
+            if (geometry.button_length > 0 && ui_contains_point(ui_scrollbar_button(&geometry, false), input->pointer)) {
+                interaction->range_arrow = -1;
+            } else if (geometry.button_length > 0 && ui_contains_point(ui_scrollbar_button(&geometry, true), input->pointer)) {
+                interaction->range_arrow = 1;
+            } else if (ui_contains_point(thumb, input->pointer)) {
                 interaction->pointer_grab = geometry.horizontal ? input->pointer.x - thumb.x - thumb.width * 0.5 :
                                                                   input->pointer.y - thumb.y - thumb.height * 0.5;
             }
+            if (!failure && interaction->range_arrow) failure = step_range_value(focus, interaction->range_arrow, notices);
         } else if (focus && ui_has_header(focus->kind)) {
             UiPageLayout *pages = ui_pages(focus);
             pages->pressed = pages->hovered;
@@ -1384,10 +1397,13 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
             *consumed = true;
         } else if ((ui_slider_kind(pressed->kind) || ui_scrollbar_kind(pressed->kind)) && !input->pointer_canceled &&
                    input->pointer_present && (input->pointer_down || input->pointer_pressed)) {
-            Rect content = ui_content_bounds(pressed);
-            UiRangeGeometry geometry = ui_range_geometry(pressed);
-            double value = range_pointer_value(geometry, content, pressed->range, input->pointer, interaction->pointer_grab);
-            if (geometry.travel > 0) failure = set_range_value(pressed, value, notices);
+            if (!interaction->range_arrow) {
+                UiRangeGeometry geometry = ui_range_geometry(pressed);
+                if (geometry.travel > 0) {
+                    double value = range_pointer_value(geometry, pressed->range, input->pointer, interaction->pointer_grab);
+                    failure = set_range_value(pressed, value, notices);
+                }
+            }
             *consumed = true;
         } else if (!input->pointer_canceled && input->pointer_released && pressed == hit && pressed->kind != UI_SPINBOX) {
             if (ui_has_items(pressed)) {
@@ -1821,10 +1837,8 @@ const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame inp
         if (geometry.horizontal ? horizontal : vertical) {
             bool negative = geometry.horizontal ? input.left : input.up;
             int direction = negative != geometry.reverse ? -1 : 1;
-            UiRange range = focused->range;
-            double increment = range.step > 0 ? range.step : (range.maximum - range.minimum) / 20;
             *consumed = true;
-            return set_range_value(focused, range.value + direction * increment, notices);
+            return step_range_value(focused, direction, notices);
         }
     }
     if (input.next || input.previous || (vertical && !multiline) ||

@@ -746,13 +746,13 @@ ui	set_canvas	function	void	node : ui_node	canvas : any	?stretch : bool
 ui	toggleswitch	function	ui_node	?text : string	?checked : bool	?name : string
 ui	hslider	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool
 ui	vslider	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool
-ui	scrollbar	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool	?page : float
-ui	hscrollbar	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool	?page : float
-ui	vscrollbar	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool	?page : float
+ui	scrollbar	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool	?page : float	?arrows : bool
+ui	hscrollbar	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool	?page : float	?arrows : bool
+ui	vscrollbar	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string	?axis : ui_axis	?reversed : bool	?page : float	?arrows : bool
 ui	separator	function	ui_node	?axis : ui_axis	?name : string
 ui	hseparator	function	ui_node	?name : string
 ui	vseparator	function	ui_node	?name : string
-ui	range_style	function	void	node : ui_node	?axis : ui_axis	?reversed : bool	?page : float
+ui	range_style	function	void	node : ui_node	?axis : ui_axis	?reversed : bool	?page : float	?arrows : bool
 ui	toggle	function	void	node : ui_node	?enabled : bool	?group : string
 ui	set_image_mode	function	void	node : ui_node	mode : ui_image_mode
 ui	spinbox	function	ui_node	minimum : float	maximum : float	?value : float	?increment : float	?name : string

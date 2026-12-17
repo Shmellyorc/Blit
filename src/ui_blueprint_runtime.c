@@ -369,12 +369,14 @@ static const char *apply_range(const NodeProperties *properties, UiNode *node)
         failure = ui_set_range(node, range);
     }
     if (!failure && (properties->by_id[UI_PROP_RANGE_AXIS] || properties->by_id[UI_PROP_RANGE_REVERSED] ||
-                     properties->by_id[UI_PROP_PAGE_SIZE])) {
+                     properties->by_id[UI_PROP_PAGE_SIZE] || properties->by_id[UI_PROP_SCROLLBAR_ARROWS])) {
         UiRangeStyle style = ui_range_style(node);
         if (properties->by_id[UI_PROP_RANGE_AXIS])
             style.axis = (UiAxis)property_value(properties, UI_PROP_RANGE_AXIS).as.enumeration.integer;
         if (properties->by_id[UI_PROP_RANGE_REVERSED]) style.reversed = property_value(properties, UI_PROP_RANGE_REVERSED).as.boolean;
         if (properties->by_id[UI_PROP_PAGE_SIZE]) style.page = property_value(properties, UI_PROP_PAGE_SIZE).as.decimal;
+        if (properties->by_id[UI_PROP_SCROLLBAR_ARROWS])
+            style.arrows = property_value(properties, UI_PROP_SCROLLBAR_ARROWS).as.boolean;
         failure = ui_set_range_style(node, style);
     }
     return failure;

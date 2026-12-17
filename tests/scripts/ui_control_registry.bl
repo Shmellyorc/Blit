@@ -80,6 +80,11 @@ assert(property(tiles, "item_size").minimum == 1 and part(tiles, ui.part.EXPANDE
 assert(part(tiles, ui.part.CONNECTOR) == nil)
 free(tiles)
 
+scrollbar := ui.control_info(ui.control.VSCROLLBAR)
+assert(parameter(scrollbar, "arrows") != nil and not property(scrollbar, "arrows")["default"])
+assert(part(scrollbar, ui.part.INCREMENT) != nil and part(scrollbar, ui.part.DECREMENT) != nil)
+free(scrollbar)
+
 window := ui.control_info(ui.control.UIWINDOW)
 assert(window.constructor == "window" and property(window, "resizable")["default"])
 assert(part(window, ui.part.RESIZE) != nil and part(window, ui.part.TITLE_BAR) != nil)

@@ -78,6 +78,7 @@ typedef struct {
     int64_t touch;
     double pointer_grab;
     unsigned color_capture;
+    int range_arrow;
     Vec2 pointer;
     bool pointer_present;
     int64_t pressed_item;

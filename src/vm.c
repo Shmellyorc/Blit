@@ -9194,6 +9194,7 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
                 if (args[5].bound) range_style.axis = (UiAxis)args[5].value.as.enumeration.integer;
                 if (args[6].bound) range_style.reversed = args[6].value.as.boolean;
                 if (ui_scrollbar_kind(kind) && args[7].bound) range_style.page = args[7].value.as.decimal;
+                if (ui_scrollbar_kind(kind) && args[8].bound) range_style.arrows = args[8].value.as.boolean;
                 failure = ui_set_range_style(node, range_style);
             }
         } else if (kind == UI_SEPARATOR && args[0].bound) {
@@ -13132,6 +13133,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         if (args[1].bound) style.axis = (UiAxis)args[1].value.as.enumeration.integer;
         if (args[2].bound) style.reversed = args[2].value.as.boolean;
         if (args[3].bound) style.page = args[3].value.as.decimal;
+        if (args[4].bound) style.arrows = args[4].value.as.boolean;
         return ui_failure(vm, frame, id, ui_set_range_style(node, style));
     }
     case NATIVE_UI_SET_CANVAS: {

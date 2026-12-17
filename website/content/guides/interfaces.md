@@ -671,6 +671,20 @@ free(palette)
 ```
 
 
+### Add step buttons to a scrollbar
+
+Enable arrows to supplement normal thumb dragging. Skin the decrement and
+increment buttons independently.
+
+```blit
+import ui
+
+position := ui.hscrollbar(0, 100, value = 30, increment = 5, page = 20, arrows = true)
+ui.skin_part(position, ui.part.DECREMENT, #658499)
+ui.skin_part(position, ui.part.INCREMENT, #638c81)
+free(position)
+```
+
 ### Bind a color picker to a preview
 
 Use the `color` from `changed` to repaint a preview. A ColorPickerButton

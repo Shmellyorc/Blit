@@ -1830,8 +1830,8 @@ results after use.
 | `ui.toggle(node, enabled = true, group = "")` | Enable boolean toggling on a caption or texture button, or assign a group to a toggle control. |
 | `ui.slider(minimum, maximum, value = minimum, increment = 0, name = "", axis, reversed)`, `ui.progressbar(minimum, maximum, value = minimum, increment = 0, name = "", axis, reversed)` | Create controls with a numeric value. A positive increment snaps the value. |
 | `ui.hslider(...)`, `ui.vslider(...)` | Create sliders with horizontal and vertical defaults. |
-| `ui.scrollbar(minimum, maximum, value = minimum, increment = 0, name = "", axis, reversed, page = 0)`, `ui.hscrollbar(...)`, `ui.vscrollbar(...)` | Create a draggable scrollbar. Use page size to set the proportional thumb length. |
-| `ui.range_style(node, axis, reversed, page)` | Update supplied range presentation settings. Page size applies to scrollbars. |
+| `ui.scrollbar(minimum, maximum, value = minimum, increment = 0, name = "", axis, reversed, page = 0, arrows = false)`, `ui.hscrollbar(...)`, `ui.vscrollbar(...)` | Create a draggable scrollbar. Use page size to set the proportional thumb length. Enable `arrows` to show step buttons at the ends. |
+| `ui.range_style(node, axis, reversed, page, arrows)` | Update supplied range presentation settings. Page size and arrow buttons apply to scrollbars. |
 | `ui.spinbox(minimum, maximum, value = minimum, increment = 0, name = "")` | Edit a numeric value with a text field and increment and decrement buttons. |
 | `ui.separator(axis = ui.axis.HORIZONTAL, name = "")`, `ui.hseparator(name = "")`, `ui.vseparator(name = "")` | Create a divider along the chosen axis. |
 | `ui.set_image_mode(node, mode)` | Change the display mode of an Image. |
@@ -1854,6 +1854,12 @@ Horizontal ranges increase from left to right. Vertical sliders and progress
 bars increase from bottom to top. Vertical scrollbars increase from top to
 bottom. Set `reversed` to flip the direction. A positive scrollbar page sizes
 the thumb relative to the page plus the scrollable span.
+
+Scrollbar buttons step by the configured increment or one twentieth of
+the range when the increment is zero. Keyboard navigation uses the same
+step. Reversing the bar swaps the locations of its decrement and increment
+buttons. Skin them with `ui.part.DECREMENT` and `ui.part.INCREMENT`. A
+blueprint's `arrows` property sets their initial visibility.
 
 A nonempty toggle group limits selection to one member among siblings with
 the same parent and group name. Selecting another member emits the previous

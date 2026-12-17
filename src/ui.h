@@ -72,6 +72,7 @@ static inline bool ui_boolean_kind(UiKind kind)
 typedef struct {
     UiAxis axis;
     bool reversed;
+    bool arrows;
     double page;
 } UiRangeStyle;
 

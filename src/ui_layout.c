@@ -455,24 +455,27 @@ UiRangeGeometry ui_range_box(Rect area, UiRange range, UiRangeStyle style, UiKin
     bool horizontal = style.axis == UI_AXIS_HORIZONTAL;
     bool scrollbar = ui_scrollbar_kind(kind);
     bool slider = ui_slider_kind(kind);
-    double length = horizontal ? area.width : area.height;
+    double full_length = horizontal ? area.width : area.height;
     double cross = horizontal ? area.height : area.width;
     double track_size = slider ? fmin(cross, 5) : cross;
     double center = (cross - track_size) * 0.5;
     double extent = range.maximum - range.minimum;
     double amount = (range.value - range.minimum) / extent;
     bool reverse = style.reversed != (!horizontal && !scrollbar);
+    double button = scrollbar && style.arrows ? fmin(cross, full_length * 0.25) : 0;
+    double length = full_length - button * 2;
     UiRangeGeometry geometry = {
-        .track = range_rect(area, horizontal, 0, length, center, track_size),
-        .fill = range_rect(area, horizontal, reverse ? length * (1 - amount) : 0,
+        .track = range_rect(area, horizontal, button, length, center, track_size),
+        .fill = range_rect(area, horizontal, button + (reverse ? length * (1 - amount) : 0),
                            length * amount, center, track_size),
+        .button_length = button,
         .horizontal = horizontal, .reverse = reverse,
     };
     if (slider || scrollbar) {
         double thumb = slider ? fmin(10, fmin(cross, length)) : fmin(length, fmax(10, length * style.page / (extent + style.page)));
         double thickness = slider ? thumb : cross;
         geometry.travel = length - thumb;
-        geometry.thumb = range_rect(area, horizontal, geometry.travel * (reverse ? 1 - amount : amount),
+        geometry.thumb = range_rect(area, horizontal, button + geometry.travel * (reverse ? 1 - amount : amount),
                                     thumb, (cross - thickness) * 0.5, thickness);
     }
     return geometry;
@@ -481,6 +484,16 @@ UiRangeGeometry ui_range_box(Rect area, UiRange range, UiRangeStyle style, UiKin
 UiRangeGeometry ui_range_geometry(const UiNode *node)
 {
     return ui_range_box(ui_content_bounds(node), node->range, ui_range_style(node), node->kind);
+}
+
+Rect ui_scrollbar_button(const UiRangeGeometry *geometry, bool increment)
+{
+    Rect track = geometry->track;
+    double length = geometry->button_length;
+    bool trailing = increment != geometry->reverse;
+    if (geometry->horizontal)
+        return (Rect){track.x + (trailing ? track.width : -length), track.y, length, track.height};
+    return (Rect){track.x, track.y + (trailing ? track.height : -length), track.width, length};
 }
 
 Rect ui_picker_popup_bounds(const UiNode *node, Rect viewport)

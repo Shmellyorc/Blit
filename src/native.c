@@ -1382,6 +1382,7 @@ static const ParameterInfo ui_range_parameters[] = {
     GAME_PARAMETER("minimum", TYPE_FLOAT), GAME_PARAMETER("maximum", TYPE_FLOAT),
     GAME_PARAMETER("value", TYPE_FLOAT), GAME_PARAMETER("increment", TYPE_FLOAT), GAME_PARAMETER("name", TYPE_STRING),
     GAME_PARAMETER("axis", TYPE_UI_AXIS), GAME_PARAMETER("reversed", TYPE_BOOL), GAME_PARAMETER("page", TYPE_FLOAT),
+    GAME_PARAMETER("arrows", TYPE_BOOL),
 };
 static const ParameterInfo ui_separator_parameters[] = {
     GAME_PARAMETER("axis", TYPE_UI_AXIS), GAME_PARAMETER("name", TYPE_STRING),
@@ -1389,7 +1390,7 @@ static const ParameterInfo ui_separator_parameters[] = {
 static const ParameterInfo ui_named_separator_parameters[] = {GAME_PARAMETER("name", TYPE_STRING)};
 static const ParameterInfo ui_range_style_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("axis", TYPE_UI_AXIS),
-    GAME_PARAMETER("reversed", TYPE_BOOL), GAME_PARAMETER("page", TYPE_FLOAT),
+    GAME_PARAMETER("reversed", TYPE_BOOL), GAME_PARAMETER("page", TYPE_FLOAT), GAME_PARAMETER("arrows", TYPE_BOOL),
 };
 static const ParameterInfo ui_toggle_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("enabled", TYPE_BOOL), GAME_PARAMETER("group", TYPE_STRING),
@@ -2486,14 +2487,14 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_TOGGLESWITCH] = {TEXT("toggleswitch"), ui_checkbox_parameters, 0, 3, TYPE_UI_NODE},
     [NATIVE_UI_HSLIDER] = {TEXT("hslider"), ui_range_parameters, 2, 7, TYPE_UI_NODE},
     [NATIVE_UI_VSLIDER] = {TEXT("vslider"), ui_range_parameters, 2, 7, TYPE_UI_NODE},
-    [NATIVE_UI_SCROLLBAR] = {TEXT("scrollbar"), ui_range_parameters, 2, 8, TYPE_UI_NODE},
-    [NATIVE_UI_HSCROLLBAR] = {TEXT("hscrollbar"), ui_range_parameters, 2, 8, TYPE_UI_NODE},
-    [NATIVE_UI_VSCROLLBAR] = {TEXT("vscrollbar"), ui_range_parameters, 2, 8, TYPE_UI_NODE},
+    [NATIVE_UI_SCROLLBAR] = {TEXT("scrollbar"), ui_range_parameters, 2, 9, TYPE_UI_NODE},
+    [NATIVE_UI_HSCROLLBAR] = {TEXT("hscrollbar"), ui_range_parameters, 2, 9, TYPE_UI_NODE},
+    [NATIVE_UI_VSCROLLBAR] = {TEXT("vscrollbar"), ui_range_parameters, 2, 9, TYPE_UI_NODE},
     [NATIVE_UI_SPINBOX] = {TEXT("spinbox"), ui_range_parameters, 2, 5, TYPE_UI_NODE},
     [NATIVE_UI_SEPARATOR] = {TEXT("separator"), ui_separator_parameters, 0, 2, TYPE_UI_NODE},
     [NATIVE_UI_HSEPARATOR] = {TEXT("hseparator"), ui_named_separator_parameters, 0, 1, TYPE_UI_NODE},
     [NATIVE_UI_VSEPARATOR] = {TEXT("vseparator"), ui_named_separator_parameters, 0, 1, TYPE_UI_NODE},
-    [NATIVE_UI_RANGE_STYLE] = {TEXT("range_style"), ui_range_style_parameters, 1, 4, TYPE_VOID},
+    [NATIVE_UI_RANGE_STYLE] = {TEXT("range_style"), ui_range_style_parameters, 1, 5, TYPE_VOID},
     [NATIVE_UI_TOGGLE] = {TEXT("toggle"), ui_toggle_parameters, 1, 3, TYPE_VOID},
     [NATIVE_UI_TEXTBOX] = {TEXT("textbox"), ui_caption_parameters, 0, 2, TYPE_UI_NODE},
     [NATIVE_UI_TEXTAREA] = {TEXT("textarea"), ui_caption_parameters, 0, 2, TYPE_UI_NODE},

@@ -234,14 +234,49 @@ static const char *draw_range_parts(const UiDraw *draw, const UiNode *node, UiRa
     return failure;
 }
 
+static const char *draw_scrollbar_arrow(const UiDraw *draw, const UiNode *node, Rect box,
+                                        const UiRangeGeometry *geometry, int direction, const UiTheme *theme,
+                                        uint32_t tint, UiPartState state)
+{
+    if (!drawable(box)) return NULL;
+    UiPart part = direction < 0 ? UI_PART_DECREMENT : UI_PART_INCREMENT;
+    UiPartState arrow_state = state == UI_PART_DISABLED || state == UI_PART_FOCUSED ? state : UI_PART_NORMAL;
+    if (arrow_state != UI_PART_DISABLED && draw->interaction && draw->interaction->pointer_present &&
+        object_handle_equal(draw->hovered, node->handle) && ui_contains_point(box, draw->interaction->pointer)) {
+        arrow_state = object_handle_equal(draw->pressed, node->handle) &&
+                      draw->interaction->range_arrow == direction ? UI_PART_PRESSED : UI_PART_HOVERED;
+    }
+    const UiPartRule *rule = part_rule(node, part, arrow_state, UI_PART_NORMAL);
+    if (rule) return paint_part(draw->graphics, box, rule, tint);
+    UiThemeColor surface = arrow_state == UI_PART_DISABLED ? UI_DISABLED_COLOR :
+                           arrow_state == UI_PART_PRESSED ? UI_PRESSED_COLOR :
+                           arrow_state == UI_PART_HOVERED ? UI_HOVER_COLOR : UI_SURFACE_COLOR;
+    const char *failure = fill(draw->graphics, box, color_multiply(tint, theme->colors[surface]));
+    if (failure) return failure;
+    double axis = geometry->reverse ? -direction : direction;
+    double x = box.x + box.width * 0.5, y = box.y + box.height * 0.5;
+    double radius = fmin(box.width, box.height) * 0.24;
+    Vec2 a = geometry->horizontal ? (Vec2){x + axis * radius, y} : (Vec2){x, y + axis * radius};
+    Vec2 b = geometry->horizontal ? (Vec2){x - axis * radius, y - radius} : (Vec2){x - radius, y - axis * radius};
+    Vec2 c = geometry->horizontal ? (Vec2){x - axis * radius, y + radius} : (Vec2){x + radius, y - axis * radius};
+    return draw_triangle(draw->graphics, a, b, c, true, 1, color_multiply(tint, theme->colors[UI_TEXT_COLOR]));
+}
+
 static const char *draw_range(const UiDraw *draw, const UiNode *node, const UiTheme *theme, uint32_t tint,
                               UiPartState state, bool skinned)
 {
     if (!drawable(ui_content_bounds(node))) return NULL;
-    return draw_range_parts(draw, node, ui_range_geometry(node), state, tint,
-                            skinned ? 0 : color_multiply(tint, theme->colors[UI_SURFACE_COLOR]),
-                            color_multiply(tint, theme->colors[UI_ACCENT_COLOR]),
-                            ui_slider_kind(node->kind), ui_scrollbar_kind(node->kind));
+    UiRangeGeometry geometry = ui_range_geometry(node);
+    bool scrollbar = ui_scrollbar_kind(node->kind);
+    const char *failure = draw_range_parts(draw, node, geometry, state, tint,
+                                           skinned ? 0 : color_multiply(tint, theme->colors[UI_SURFACE_COLOR]),
+                                           color_multiply(tint, theme->colors[UI_ACCENT_COLOR]),
+                                           ui_slider_kind(node->kind), scrollbar);
+    if (!failure && geometry.button_length > 0)
+        failure = draw_scrollbar_arrow(draw, node, ui_scrollbar_button(&geometry, false), &geometry, -1, theme, tint, state);
+    if (!failure && geometry.button_length > 0)
+        failure = draw_scrollbar_arrow(draw, node, ui_scrollbar_button(&geometry, true), &geometry, 1, theme, tint, state);
+    return failure;
 }
 
 static const char *draw_swatch(const UiDraw *draw, const UiNode *node, Rect bounds, UiPartState state, uint32_t tint)

@@ -70,6 +70,36 @@ pixels = canvas.to_image(target)
 assert(image.get_pixel(pixels, 16, 27) == #071625)
 free(pixels)
 free(tree)
+
+arrows := {rules := [{control := ui.control.HSCROLLBAR, parts := [
+    {part := ui.part.INCREMENT, color := #be637b},
+    {part := ui.part.DECREMENT, image := "assets/atlas.bmp",
+     patch := ninepatch(rect(0, 0, 8, 8), rect(1, 1, 1, 1))},
+    {part := ui.part.TRACK, color := #254347}
+]}]}
+ui.save_theme("assets/arrows.uitheme", arrows)
+free(arrows)
+scrolling := {control := ui.control.HSCROLLBAR, properties := {
+    theme := "assets/arrows.uitheme", arrows := true, range_reversed := true,
+    range_minimum := 0, range_maximum := 100, range_value := 45, page_size := 25
+}}
+ui.save_blueprint("assets/arrows.ui", scrolling)
+free(scrolling)
+bar := ui.load("assets/arrows.ui")
+draw.clear(#071625)
+ui.draw(bar, size = vec2(96, 20))
+pixels = canvas.to_image(target)
+assert(image.get_pixel(pixels, 5, 10) == #be637b)
+assert(image.get_pixel(pixels, 91, 10) == #dca050)
+free(pixels)
+ui.range_style(bar, arrows = false)
+draw.clear(#071625)
+ui.draw(bar, size = vec2(96, 20))
+pixels = canvas.to_image(target)
+assert(image.get_pixel(pixels, 5, 10) == #254347)
+assert(image.get_pixel(pixels, 91, 10) == #254347)
+free(pixels)
+free(bar)
 draw.target(nil)
 free(target)
 print("UI theme preview and runtime pixels matched")
