@@ -207,6 +207,12 @@ apply the change. File →
 Save blueprint rebuilds saved blueprints that depend on the changed file.
 Choose **File → Rebuild linked blueprints** after changing components outside
 the editor or to retry an interrupted rebuild.
+
+Select several nodes in the Hierarchy to copy, duplicate or remove them
+together. **Paste as children** adds the copied nodes to the inspected
+container in hierarchy order. A parent and its selected descendants are
+copied as one subtree. Paste and duplicate each create one undo step.
+
 Run preview or press F6 to interact with the actual retained controls at the
 selected preview resolution. Press Escape to return to the editor when the
 preview has no open popup to dismiss.

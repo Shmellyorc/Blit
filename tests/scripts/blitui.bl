@@ -279,6 +279,88 @@ fn verify_hierarchy_identity(root : string)
     ui.activate(named("save_button"))
 end
 
+fn verify_group_edits(root : string)
+    tree := {control := ui.control.PANEL, children := [
+        {control := ui.control.PANEL, refs := ["group"], children := [
+            {control := ui.control.LABEL, refs := ["cargo"], properties := {text := "Cargo"}}
+        ]},
+        {control := ui.control.PANEL, refs := ["other"], children := [
+            {control := ui.control.LABEL, refs := ["neighbor"], properties := {text := "Neighbor"}}
+        ]},
+        {control := ui.control.HSPLIT, refs := ["split"], children := [{control := ui.control.PANEL}]}
+    ]}
+    ui.save_blueprint("group-edits.ui", tree, root = root)
+    free(tree)
+    receiver := {control := ui.control.PANEL, tooltip := {control := ui.control.TOOLTIP}}
+    ui.save_blueprint("group-destination.ui", receiver, root = root)
+    free(receiver)
+    designer.open_workspace(path.join(root, "group-edits.ui"))
+    hierarchy := named("hierarchy")
+    ui.select_item(hierarchy, 0, selected = false)
+    ui.select_item(hierarchy, 4)
+    ui.select_item(hierarchy, 2)
+    ui.select_item(hierarchy, 1)
+    command("edit_menu", "copy_node")
+    command("edit_menu", "duplicate_node")
+    check_hierarchy_selection(hierarchy, 7, 9)
+    ui.activate(named("save_button"))
+    live := ui.load(path.join(root, "group-edits.ui"))
+    assert(ui.child_count(live) == 4 and ui.child(live, 0) == live.refs.group)
+    copy_group := ui.child(live, 1)
+    assert(ui.child_count(copy_group) == 1 and ui.text(ui.child(copy_group, 0)) == "Cargo")
+    assert(ui.child_count(live.refs.other) == 2 and ui.child(live.refs.other, 0) == live.refs.neighbor)
+    assert(ui.text(ui.child(live.refs.other, 1)) == "Neighbor")
+    free(live)
+
+    // Reject a group that would overfill the split without applying either member.
+    ui.select_item(hierarchy, 7, selected = false)
+    ui.select_item(hierarchy, 9, selected = false)
+    ui.select_item(hierarchy, 5)
+    command("edit_menu", "paste_node")
+    problem := ui.text(named("status"))
+    assert(text.replace(problem, "child", "") != problem, problem)
+    command("edit_menu", "undo")
+    selection := ui.item_selection(hierarchy)
+    assert(count(selection) == 3 and find(selection, 1) != nil and find(selection, 2) != nil and find(selection, 4) != nil)
+    free(selection)
+    command("edit_menu", "redo")
+    ui.activate(named("save_button"))
+    live = ui.load(path.join(root, "group-edits.ui"))
+    assert(ui.child_count(live.refs.split) == 1 and ui.child_count(live.refs.other) == 2)
+    free(live)
+
+    designer.open_workspace(path.join(root, "group-destination.ui"))
+    command("edit_menu", "paste_node")
+    check_hierarchy_selection(hierarchy, 2, 4)
+    ui.activate(named("save_button"))
+    live = ui.load(path.join(root, "group-destination.ui"))
+    assert(ui.child_count(live) == 2)
+    assert(ui.text(ui.child(ui.child(live, 0), 0)) == "Cargo" and ui.text(ui.child(live, 1)) == "Neighbor")
+    free(live)
+    pasted := ui.read_blueprint("group-destination.ui", root = root)
+    assert(pasted.tooltip.control == ui.control.TOOLTIP)
+    assert(pasted.children[0].refs == nil and pasted.children[0].children[0].refs == nil and pasted.children[1].refs == nil)
+    free(pasted)
+    command("edit_menu", "undo")
+    command("edit_menu", "redo")
+    check_hierarchy_selection(hierarchy, 2, 4)
+
+    separate := path.join(root, "another-project")
+    fs.mkdir(separate)
+    settings := {version := 1, name := "Another project"}
+    ui.save_project(path.join(separate, "another.uiproject"), settings)
+    free(settings)
+    empty := {control := ui.control.PANEL}
+    ui.save_blueprint("empty.ui", empty, root = separate)
+    free(empty)
+    designer.open_workspace(path.join(separate, "empty.ui"))
+    command("edit_menu", "paste_node")
+    assert(ui.text(named("status")) == "empty.ui")
+    selection = ui.item_selection(hierarchy)
+    assert(count(selection) == 1 and selection[0] == 0)
+    free(selection)
+end
+
 fn verify_editor_skin()
     target := canvas.create(1280, 800)
     draw.target(target)
@@ -1149,6 +1231,7 @@ export fn enter()
         verify_component_drop(root)
         verify_scrollbars(root)
         verify_hierarchy_identity(root)
+        verify_group_edits(root)
     end
     print("Blit UI Designer session verified")
     window.close()

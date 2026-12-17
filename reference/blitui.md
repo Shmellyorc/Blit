@@ -45,9 +45,14 @@ logical rows. Drop a Tooltip blueprint onto a control to attach it. The
 designer checks the saved dependency graph and reports the chain when a
 link would create a cycle.
 
-You can copy, paste, duplicate, remove and undo edits. Pasting and
-duplicating clear reference names on the new subtree so its names can be set
-independently. Saved links and links in unsaved open drafts both prevent a
+Copy, paste, duplicate and remove can act on several selected subtrees. If
+you select a parent and its descendants, the descendants are included with
+the parent. **Paste as children** adds the copied subtrees to the inspected
+container in hierarchy order. **Duplicate selected nodes** places copies
+immediately after their originals. Each paste or duplication is one undo
+step and selects the new nodes. New subtrees start with empty exposed
+reference names. The clipboard is shared between blueprints in the same
+project folder. Saved links and links in unsaved open drafts both prevent a
 component from being moved to trash. Confirming **Move blueprint to trash**
 places the original file in `.blitui/trash` inside the project.
 

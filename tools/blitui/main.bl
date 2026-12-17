@@ -48,9 +48,9 @@ recover_drafts := ui.menuitem("Recover drafts…", name = "recover_drafts")
 quit := ui.menuitem("Quit", name = "quit")
 undo := ui.menuitem("Undo", name = "undo")
 redo := ui.menuitem("Redo", name = "redo")
-copy_node := ui.menuitem("Copy node")
-paste_node := ui.menuitem("Paste as child")
-duplicate_node := ui.menuitem("Duplicate node", name = "duplicate_node")
+copy_node := ui.menuitem("Copy selected nodes", name = "copy_node")
+paste_node := ui.menuitem("Paste as children", name = "paste_node")
+duplicate_node := ui.menuitem("Duplicate selected nodes", name = "duplicate_node")
 delete_node := ui.menuitem("Remove selected nodes", name = "delete_node")
 add_tooltip := ui.menuitem("Add tooltip", name = "add_tooltip")
 add_row_template := ui.menuitem("Add row template", name = "add_row_template")
@@ -185,7 +185,7 @@ palette_controls := []
 palette_components := []
 control_traits := {}
 drafts := []
-clipboard : any
+clipboard := []
 preview : any
 test_tree : any
 export surface_canvas : any
@@ -378,7 +378,7 @@ fn reveal_hierarchy_row(document : dict, index : int)
     end
 end
 
-fn rebuild_hierarchy(target : int)
+fn rebuild_hierarchy(target : int, reveal_selection : bool)
     refreshing = true
     defer then refreshing = false end
     inspect_node(-1)
@@ -397,7 +397,10 @@ fn rebuild_hierarchy(target : int)
     if row_index(target) >= 0 then
         document.selection = [target]
         document.primary = target
-        reveal_hierarchy_row(document, row_index(target))
+        reveal_selection = true
+    end
+    if reveal_selection then
+        for id in document.selection then reveal_hierarchy_row(document, row_index(id)) end
     end
     for index in count(projection) then
         record := projection[index]
@@ -501,7 +504,7 @@ fn select_document(index : int)
     if refreshing then return end
     pan_start = nil
     active = index
-    rebuild_hierarchy(-1)
+    rebuild_hierarchy(-1, false)
     doc_status()
     replace_preview()
     refresh_camera()
@@ -565,7 +568,10 @@ end
 fn use_workspace(next : dict)
     close_all()
     themes.close()
-    if project != nil then free(project) end
+    if project != nil then
+        if project.root != next.root then clear(clipboard) end
+        free(project)
+    end
     project = copy(next, deep = true)
     ui.set_text(project_label, project.settings.name)
     defaults := project.settings.preview
@@ -1078,7 +1084,12 @@ fn accept_draft(candidate : dict, selection : int) -> dict
     invalidate_document_drags(document)
     preview_dirty = true
     if candidate.projection == nil then
-        rebuild_hierarchy(selection)
+        group := candidate.selection != nil
+        if group then
+            document.selection = remove(candidate, "selection")
+            document.primary = document.selection[0]
+        end
+        rebuild_hierarchy(selection, group)
     else
         free(projection)
         projection = remove(candidate, "projection")
@@ -1102,7 +1113,7 @@ fn history_preview(document : dict, forward : bool, version : dict) -> dict
     docs.restore(document, forward)
     invalidate_document_drags(document)
     preview_dirty = true
-    rebuild_hierarchy(-1)
+    rebuild_hierarchy(-1, false)
     doc_status()
     return next
 end
@@ -1403,29 +1414,15 @@ fn show_palette()
     ui.open_popup(palette)
 end
 
-fn insertion(node : dict, duplicate : bool, relation : string)
+fn insertion(node : dict, relation : string)
     candidate := docs.draft(documents[active])
     defer free(candidate)
     entries := docs.rows(candidate.tree)
     defer free(entries)
-    row := entries[selected]
-    parent := docs.tree_node(row)
-    if duplicate then
-        if row.relation != "child" then throw "Select an ordinary child to duplicate" end
-        parent = docs.tree_node(entries[row.parent])
-    end
+    parent := docs.tree_node(entries[selected])
     if parent.control == nil then throw "A linked component is edited in its own blueprint" end
     child := copy(node, deep = true)
-    // Pasted names must not collide with the document's existing reference scope.
-    pending := docs.rows(child)
-    for record in pending then
-        node := docs.tree_node(record)
-        if node.refs != nil then clear(node.refs) end
-    end
-    free(pending)
-    placement := "inside"
-    if duplicate then placement = "after" end
-    decision := docs.insert_node(candidate, entries, child, selected, placement, relation)
+    decision := docs.insert_node(candidate, entries, child, selected, "inside", relation)
     apply_draft(candidate, decision)
 end
 
@@ -1437,7 +1434,7 @@ fn add_kind(id : int)
         defer free(node)
         if control == ui.control.LABEL or control == ui.control.BUTTON then node.properties = { text := "{control}" } end
         if control == ui.control.NINEPATCH or control == ui.control.IMAGE then node.properties = { size := vec2(64, 48) } end
-        insertion(node, false, "child")
+        insertion(node, "child")
         ui.close_popup(palette)
     catch problem
         report(problem)
@@ -1449,7 +1446,7 @@ fn add_link(id : int)
     try
         node := { component := palette_components[id] }
         defer free(node)
-        insertion(node, false, "child")
+        insertion(node, "child")
         ui.close_popup(palette)
     catch problem
         report(problem)
@@ -1489,7 +1486,7 @@ fn add_attachment(relation : string)
             {control := ui.control.LABEL, properties := {text := caption, name := "caption"}}
         ]}
         defer free(attachment)
-        insertion(attachment, false, relation)
+        insertion(attachment, relation)
     catch problem
         report(problem)
     end
@@ -1509,24 +1506,42 @@ end
 
 fn copy_selected()
     if selected < 0 then return end
-    if clipboard != nil then free(clipboard) end
-    clipboard = copy(docs.tree_node(projection[selected]), deep = true)
-    report("Copied {docs.row_name(projection[selected])}")
+    document := documents[active]
+    roots := docs.selected_roots(projection, row_indices, document.selection, false)
+    defer free(roots)
+    clear(clipboard)
+    for index in roots then add(clipboard, copy(docs.tree_node(projection[index]), deep = true)) end
+    if count(roots) == 1 then report("Copied {docs.row_name(projection[roots[0]])}")
+    else report("Copied {count(roots)} nodes") end
 end
 
 fn paste_selected()
-    if selected < 0 or clipboard == nil then return end
+    if selected < 0 or count(clipboard) == 0 then return end
     try
-        insertion(clipboard, false, "child")
+        candidate := docs.draft(documents[active])
+        defer free(candidate)
+        entries := docs.rows(candidate.tree)
+        defer free(entries)
+        docs.paste_nodes(candidate, entries, selected, clipboard)
+        apply_draft(candidate, -1)
     catch problem
         report(problem)
     end
 end
 
 fn duplicate_selected()
-    if selected <= 0 then return end
+    if selected < 0 then return end
     try
-        insertion(docs.tree_node(projection[selected]), true, "child")
+        document := documents[active]
+        roots := docs.selected_roots(projection, row_indices, document.selection, true)
+        defer free(roots)
+        if count(roots) == 0 then throw "Select an ordinary child to duplicate" end
+        candidate := docs.draft(document)
+        defer free(candidate)
+        entries := docs.rows(candidate.tree)
+        defer free(entries)
+        docs.duplicate_nodes(candidate, entries, roots)
+        apply_draft(candidate, -1)
     catch problem
         report(problem)
     end
@@ -2091,7 +2106,7 @@ export fn start(location : string, hidden : bool)
     ui.drop_target(hierarchy, can_drop, drop_node, expand_delay = 0.45)
     ui.drag_source(resources, drag_resource, preview = drag_preview)
     ui.drop_target(fields, can_drop_resource, drop_resource)
-    rebuild_hierarchy(-1)
+    rebuild_hierarchy(-1, false)
     if location == "" then ui.open_popup(welcome)
     else open_workspace(location) end
 end
@@ -2232,7 +2247,7 @@ export fn exit()
     free(palette_components)
     free(control_traits)
     free(drafts)
-    if clipboard != nil then free(clipboard) end
+    free(clipboard)
     if project != nil then free(project) end
     if catalog != nil then free(catalog) end
 end

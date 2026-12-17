@@ -157,6 +157,35 @@ export fn index_of(projection : array, node : dict) -> int
     return -1
 end
 
+export fn selected_roots(projection : array, indices : dict, selection : array, ordinary_children : bool) -> array
+    positions := []
+    defer free(positions)
+    for id in selection then
+        index := get(indices, id)
+        if index != nil and (not ordinary_children or projection[index].relation == "child") then add(positions, index) end
+    end
+    positions.sort()
+    roots := []
+    after := 0
+    for index in positions then
+        if index < after then continue end
+        add(roots, index)
+        after = projection[index].after
+    end
+    return roots
+end
+
+fn strip_references(node : dict) -> int
+    if node.refs != nil then clear(node.refs) end
+    length := 1
+    if node.children != nil then
+        for child in node.children then length += strip_references(child) end
+    end
+    if node.tooltip != nil then length += strip_references(node.tooltip) end
+    if node.item_template != nil then length += strip_references(node.item_template) end
+    return length
+end
+
 export fn detach(projection : array, id : int) -> dict
     row := projection[id]
     if row.parent < 0 then throw "The root node cannot be removed" end
@@ -262,6 +291,70 @@ export fn insert_node(candidate : dict, projection : array, node : dict, target 
     splice_ids(candidate, destination.first, 0, ids)
     candidate.next_node_id += destination.length
     return first
+end
+
+export fn paste_nodes(candidate : dict, projection : array, target : int, sources : array)
+    parent := tree_node(projection[target])
+    if parent.control == nil then throw "A linked component is edited in its own blueprint" end
+    if parent.children == nil then parent.children = [] end
+    position := target + 1
+    // Ordinary children precede attachment subtrees in the projection.
+    for position < projection[target].after and projection[position].relation == "child" then
+        position = projection[position].after
+    end
+    ids := []
+    defer free(ids)
+    candidate.selection = []
+    for source in sources then
+        child := copy(source, deep = true)
+        length := strip_references(child)
+        add(parent.children, child)
+        first := candidate.next_node_id
+        add(candidate.selection, first)
+        for offset in length then add(ids, first + offset) end
+        candidate.next_node_id += length
+    end
+    splice_ids(candidate, position, 0, ids)
+end
+
+export fn duplicate_nodes(candidate : dict, projection : array, roots : array)
+    copies := {}
+    defer free(copies)
+    ids := []
+    candidate.selection = []
+    written := 0
+    for index in roots then
+        row := projection[index]
+        child := copy(tree_node(row), deep = true)
+        length := strip_references(child)
+        if get(copies, row.parent) == nil then copies[row.parent] = {} end
+        copies[row.parent][row.index] = child
+        for offset in row.after - written then add(ids, candidate.node_ids[written + offset]) end
+        written = row.after
+        first := candidate.next_node_id
+        add(candidate.selection, first)
+        for offset in length then add(ids, first + offset) end
+        candidate.next_node_id += length
+    end
+    for offset in count(candidate.node_ids) - written then add(ids, candidate.node_ids[written + offset]) end
+    candidate.node_ids = ids
+
+    parents := copies.keys()
+    defer free(parents)
+    for index in parents then
+        parent := tree_node(projection[index])
+        siblings := remove(parent, "children")
+        defer free(siblings)
+        children := []
+        parent.children = children
+        // Remove from the end so a wide sibling list is rebuilt in one pass.
+        for child_index in reverse count(siblings) then
+            child := remove(copies[index], child_index)
+            if child != nil then add(children, child) end
+            add(children, remove(siblings, child_index))
+        end
+        children.reverse()
+    end
 end
 
 export fn component_parents(assets : array, current : string) -> dict
