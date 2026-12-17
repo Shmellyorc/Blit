@@ -8,6 +8,7 @@
 #include "paths.h"
 
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -544,9 +545,11 @@ int file_stage(const char *destination, StagedFile *staged)
     memcpy(temporary, destination, prefix);
     int failure = EEXIST;
     FILE *stream = NULL;
+    static atomic_uint sequence;
     for (unsigned attempt = 0; attempt < 100; ++attempt) {
+        unsigned number = atomic_fetch_add_explicit(&sequence, 1, memory_order_relaxed);
         snprintf(temporary + prefix, capacity - prefix,
-                 ".blit-write-%lu-%u", process, attempt);
+                 ".blit-write-%lu-%u", process, number);
         failure = host_open(temporary, FILE_MODE_WRITE_READ, true, &stream);
         if (failure != EEXIST) {
             break;
