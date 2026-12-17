@@ -119,9 +119,16 @@ for clicks < 1 or drops < 1 or ui.scroll_offset(scroll).y == 0 then
     if clicks == 1 and input_stage == 0 then
         input_stage = 1
         fs.write_text("phase", "clicked")
-    end
-    if drops == 1 and input_stage == 1 then
+    else if input_stage == 1 and input.mouse_pressed("left") then
+        assert(input.mouse_position() == vec2(64.5, 23.75))
         input_stage = 2
+        fs.write_text("phase", "drag-pressed")
+    else if input_stage == 2 and ui.dragging() then
+        assert(input.mouse_down("left") and input.mouse_position() == vec2(85, 23.75))
+        input_stage = 3
+        fs.write_text("phase", "drag-active")
+    else if drops == 1 and input_stage == 3 then
+        input_stage = 4
         fs.write_text("phase", "dropped")
     end
 end
@@ -285,9 +292,9 @@ def drive_viewport(directory, fullscreen):
         wait_for("clicked")
         xdo("mousemove", "--window", window, 516, 190)
         xdo("mousedown", 1)
-        time.sleep(0.3)
+        wait_for("drag-pressed")
         xdo("mousemove", "--window", window, 680, 190)
-        time.sleep(0.3)
+        wait_for("drag-active")
         xdo("mouseup", 1)
         wait_for("dropped")
         xdo("mousemove", "--window", window, 810, 220)
