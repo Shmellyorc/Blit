@@ -254,7 +254,7 @@ fn move_border(position : vec2)
 end
 
 export fn poll()
-    if not ui.popup_open(view) then
+    if not ui.popup_open(view) or input.mouse_canceled() then
         drawing = false
         return
     end

@@ -2013,6 +2013,11 @@ end
 
 fn viewport_input(consumed : bool)
     if not editing() or preview == nil then return end
+    if input.mouse_canceled() then
+        cancel_layout_drag()
+        pan_start = nil
+        return
+    end
     cursor := input.mouse_position()
     if layout_drag != nil then
         continue_layout_drag(cursor)

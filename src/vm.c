@@ -6033,6 +6033,7 @@ static bool native_input(Vm *vm, const Frame *frame, NativeId operation, const S
         switch (operation) {
         case NATIVE_INPUT_KEY_DOWN: case NATIVE_INPUT_KEY_PRESSED: case NATIVE_INPUT_KEY_RELEASED:
         case NATIVE_INPUT_MOUSE_DOWN: case NATIVE_INPUT_MOUSE_PRESSED: case NATIVE_INPUT_MOUSE_RELEASED:
+        case NATIVE_INPUT_MOUSE_CANCELED:
         case NATIVE_INPUT_ACTION_DOWN: case NATIVE_INPUT_ACTION_PRESSED: case NATIVE_INPUT_ACTION_RELEASED:
         case NATIVE_INPUT_GAMEPAD_DOWN: case NATIVE_INPUT_GAMEPAD_PRESSED: case NATIVE_INPUT_GAMEPAD_RELEASED:
         case NATIVE_INPUT_TEXT_ACTIVE:
@@ -6135,6 +6136,9 @@ static bool native_input(Vm *vm, const Frame *frame, NativeId operation, const S
         *result = value_vec2(wheel.x, wheel.y);
         return true;
     }
+    case NATIVE_INPUT_MOUSE_CANCELED:
+        *result = value_bool(input_pointer_canceled(vm->input));
+        return true;
     default:
         return runtime_error(vm, frame, "invalid input operation");
     }
@@ -13044,7 +13048,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_AUDIO_START && id <= NATIVE_AUDIO_RENDER) {
         return native_audio(vm, frame, id, args, result);
     }
-    if (id >= NATIVE_INPUT_KEY_DOWN && id <= NATIVE_INPUT_CANCEL_CAPTURE) {
+    if ((id >= NATIVE_INPUT_KEY_DOWN && id <= NATIVE_INPUT_CANCEL_CAPTURE) || id == NATIVE_INPUT_MOUSE_CANCELED) {
         return native_input(vm, frame, id, args, result);
     }
     if (id >= NATIVE_ANIMATION_CREATE && id <= NATIVE_ANIMATION_SET_PROGRESS) {

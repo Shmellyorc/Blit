@@ -548,6 +548,7 @@ input	rebind	function	void	action : string	slot : int	binding : string	?context 
 input	capture_control	function	void	?player : int	?axis_threshold : float
 input	next_control	function	any
 input	cancel_capture	function	void
+input	mouse_canceled	function	bool
 animation	create	function	animation	sheet : image	?width : int	?height : int
 animation	add	function	void	definition : animation	clip : string	frames : array	?fps : float	?durations : array	?loop : bool	?events : array
 animation	instance	function	animator	definition : animation	?automatic : bool	?unscaled : bool

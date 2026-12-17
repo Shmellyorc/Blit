@@ -998,9 +998,9 @@ snap resize dimensions and move positions to the chosen spacing. Drag the
 center cross on an independently positioned control to change its offset
 relative to its layout anchor. Children in flow, grid, split, and collection
 layouts use their container's positioning and have no move grip. Press
-**Escape** during a drag to restore the previous layout. Drag with the middle
-mouse button or enable **Pan** to move the viewport. Scroll to zoom and use
-**Fit** to center the preview again.
+**Escape** or switch window focus during a drag to restore the previous
+layout. Drag with the middle mouse button or enable **Pan** to move the
+viewport. Scroll to zoom and use **Fit** to center the preview again.
 
 Authoring tools can also read the retained layout. This example picks a
 passive label and reads its padded content bounds. Use `ui.visible_bounds`

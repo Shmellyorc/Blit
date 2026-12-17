@@ -695,6 +695,7 @@ effect or its bus is removed. A bus holds up to 16 effects, with a total of
 | --- | --- |
 | `input.key_down(key)`, `input.key_pressed(key)`, `input.key_released(key)` | Read held state or an edge for a physical key name such as `"Space"`, `"Left Shift"`, or `"A"`. OS key repeats leave the held state unchanged. |
 | `input.mouse_down(button)`, `input.mouse_pressed(button)`, `input.mouse_released(button)` | Read a mouse button by name. Use `"left"`, `"middle"`, `"right"`, `"back"`, or `"forward"`. |
+| `input.mouse_canceled() -> bool` | Reports that the current input sample canceled mouse interaction, such as when the window lost focus. Check it before committing a custom drag on release. Focus loss still produces the usual button release edges. Retained UI handles cancellation automatically. |
 | `input.mouse_position()`, `input.mouse_delta()` | Return position and accumulated movement in logical window coordinates. Position requires a window. |
 | `input.mouse_wheel()` | Returns accumulated horizontal and vertical wheel movement as a `vec2`, including fractional scroll values. |
 | `input.poll()` | Reads the next input batch in a manual loop. `window.poll()` also reads input. Automatic frames pump events before running callbacks. |

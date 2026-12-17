@@ -114,7 +114,9 @@ is selected. Saved blueprints and **Run preview** use the authored items.
 Resize a selected local control with the handles on its
 outline. The parent layout still places the control and applies its size
 limits. A handle edits the corresponding dimension and the corner edits
-both. Use the preview resolution fields for the root viewport.
+both. Press Escape or switch window focus to cancel an in-progress move or
+resize. The authored layout and edit history are preserved. Use the preview
+resolution fields for the root viewport.
 
 **Grid** shows the grid and rounds resize dimensions to its spacing.
 **Alignment** draws one line for each edge or center shared with the parent
