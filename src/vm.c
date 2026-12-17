@@ -8733,6 +8733,21 @@ fail:
     return false;
 }
 
+static bool native_ui_controls(Vm *vm, const Frame *frame, Value *result)
+{
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_UI_CONTROL, 0, frame->id, site, result);
+    if (status != HEAP_OK) return check_heap(vm, frame, span, status);
+    for (unsigned i = 0; status == HEAP_OK && i < UI_CONTROL_COUNT; ++i) {
+        if (ui_control_specs[i].constructor == NATIVE_COUNT) continue;
+        Value value = {.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_CONTROL, i}};
+        status = heap_array_add(&vm->heap, *result, value, false);
+    }
+    if (status != HEAP_OK) heap_free(&vm->heap, *result);
+    return check_heap(vm, frame, span, status);
+}
+
 static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Value member, Value *result)
 {
     Span span = active_span(frame);
@@ -13025,6 +13040,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
                               args[3].bound ? args[3].value.as.byte : UINT8_MAX);
         return true;
     case NATIVE_UI_CONTROL_INFO: return native_ui_control_info(vm, frame, args, result);
+    case NATIVE_UI_CONTROLS: return native_ui_controls(vm, frame, result);
     case NATIVE_UI_BLUEPRINT: case NATIVE_UI_INSTANTIATE: case NATIVE_UI_LOAD:
         return native_ui_blueprint(vm, frame, id, args, result);
     case NATIVE_UI_READ_BLUEPRINT: case NATIVE_UI_SAVE_BLUEPRINT: case NATIVE_UI_PREVIEW_BLUEPRINT:

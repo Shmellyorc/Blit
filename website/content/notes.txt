@@ -293,3 +293,4 @@ ui.load_theme Load a binary UI theme and prepare its shared media.
 ui.read_theme Read an editable theme document from a local asset.
 ui.save_theme Validate an editable theme and write a binary asset.
 ui.preview_theme Prepare an unsaved theme through the retained theme runtime.
+ui.controls Enumerate the control kinds that have retained constructors.

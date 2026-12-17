@@ -1,0 +1,139 @@
+import path
+import text
+import ui
+
+export fn open(file : string, root : string) -> dict
+    return { file := file, tree := ui.read_blueprint(file, root = root), past := [], future := [],
+        revision := 0, saved := 0, next_revision := 1 }
+end
+
+export fn draft(document : dict) -> dict
+    return { tree := copy(document.tree, deep = true) }
+end
+
+fn remember(document : dict, history : array)
+    if count(history) >= 32 then free(remove(history, 0)) end
+    add(history, { tree := remove(document, "tree"), revision := document.revision })
+end
+
+export fn commit(document : dict, candidate : dict)
+    remember(document, document.past)
+    document.tree = remove(candidate, "tree")
+    document.revision = document.next_revision
+    document.next_revision += 1
+    clear(document.future)
+end
+
+export fn history(document : dict, forward : bool) -> array
+    if forward then return document.future end
+    return document.past
+end
+
+export fn restore(document : dict, forward : bool)
+    if forward then
+        remember(document, document.past)
+    else
+        remember(document, document.future)
+    end
+    history_stack := history(document, forward)
+    previous := remove(history_stack, count(history_stack) - 1)
+    document.tree = remove(previous, "tree")
+    document.revision = previous.revision
+    free(previous)
+end
+
+fn visit(rows : array, node : dict, parent : int, relation : string, index : int)
+    id := count(rows)
+    reference := []
+    add(reference, node, adopt = false)
+    add(rows, { reference := reference, parent := parent, relation := relation, index := index })
+    children := node.children
+    if children != nil then
+        for index in count(children) then visit(rows, children[index], id, "child", index) end
+    end
+    if node.tooltip != nil then visit(rows, node.tooltip, id, "tooltip", 0) end
+    if node.item_template != nil then visit(rows, node.item_template, id, "item_template", 0) end
+end
+
+export fn rows(tree : dict) -> array
+    entries := []
+    visit(entries, tree, -1, "root", 0)
+    return entries
+end
+
+export fn tree_node(row : dict) -> dict
+    return row.reference[0]
+end
+
+export fn row_name(row : dict) -> string
+    node := tree_node(row)
+    if node.component != nil then return path.basename(node.component) end
+    kind := text.replace("{node.control}", "ui.control.", "")
+    if node.properties != nil and node.properties.name != nil and node.properties.name != "" then
+        return "{node.properties.name}  ·  {kind}"
+    end
+    if row.relation == "item_template" then return "Row template  ·  {kind}" end
+    if row.relation == "tooltip" then return "Tooltip  ·  {kind}" end
+    return kind
+end
+
+export fn index_of(projection : array, node : dict) -> int
+    for i in count(projection) then
+        if tree_node(projection[i]) == node then return i end
+    end
+    return -1
+end
+
+export fn detach(projection : array, id : int) -> dict
+    row := projection[id]
+    if row.parent < 0 then throw "The root node cannot be removed" end
+    parent := tree_node(projection[row.parent])
+    if row.relation == "child" then return remove(parent.children, row.index) end
+    return remove(parent, row.relation)
+end
+
+export fn can_place(projection : array, source : int, target : int, placement : string) -> bool
+    if source <= 0 or target < 0 or source >= count(projection) or target >= count(projection) or source == target then
+        return false
+    end
+    if projection[source].relation != "child" then return false end
+    if placement != "inside" and projection[target].relation != "child" then return false end
+    parent := target
+    if placement != "inside" then parent = projection[parent].parent end
+    ancestor := parent
+    for ancestor >= 0 then
+        if ancestor == source then return false end
+        ancestor = projection[ancestor].parent
+    end
+    parent_control := tree_node(projection[parent]).control
+    child_control := tree_node(projection[source]).control
+    if parent_control == nil then return false end
+    if child_control != nil and not ui.control_accepts(parent_control, child_control) then return false end
+    return true
+end
+
+export fn place(projection : array, source : int, target : int, placement : string) -> int
+    if not can_place(projection, source, target, placement) then throw "Invalid hierarchy drop" end
+    anchor := tree_node(projection[target])
+    parent := anchor
+    if placement != "inside" then parent = tree_node(projection[projection[target].parent]) end
+    moved := detach(projection, source)
+    if parent.children == nil then parent.children = [] end
+    if placement == "inside" then
+        add(parent.children, moved)
+    else
+        index := find(parent.children, anchor)
+        if placement == "after" then index += 1 end
+        add(parent.children, moved, index = index)
+    end
+    entries := rows(tree_node(projection[0]))
+    selected := index_of(entries, moved)
+    free(entries)
+    return selected
+end
+
+export fn tab_title(document : dict) -> string
+    title := path.basename(document.file)
+    if document.revision != document.saved then return "{title} *" end
+    return title
+end

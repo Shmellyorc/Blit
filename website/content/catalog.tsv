@@ -810,6 +810,7 @@ ui	load_theme	function	ui_theme	path : string
 ui	read_theme	function	dict	path : string	?root : string
 ui	save_theme	function	void	path : string	document : dict	?root : string
 ui	preview_theme	function	ui_theme	document : dict	?root : string
+ui	controls	function	array
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance

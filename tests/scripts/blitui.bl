@@ -1,0 +1,170 @@
+import canvas
+import draw
+import fs
+import image
+import path
+import system
+import text
+import ui
+import window
+import "./main" as designer
+
+fn named(name : string) -> ui_node
+    node := ui.find(designer.desktop, name)
+    assert(node != nil, name)
+    return node
+end
+
+fn command(menu : string, name : string)
+    ui.activate(named(menu))
+    ui.activate(named(name))
+end
+
+fn verify_pixels(root : string)
+    designer.draw()
+    actual := canvas.to_image(designer.surface_canvas)
+    authored := ui.load(path.join(root, "hangar.ui"))
+    target := canvas.create(320, 180)
+    draw.target(target)
+    draw.clear(#0e121a)
+    ui.draw(authored, size = vec2(320, 180))
+    expected := canvas.to_image(target)
+    assert(image.get_pixel(actual, 110, 14) == #1a2c44)
+    for y in 180 then
+        for x in 320 then assert(image.get_pixel(actual, x, y) == image.get_pixel(expected, x, y)) end
+    end
+    draw.target(nil)
+    free(target)
+    free(expected)
+    free(actual)
+    free(authored)
+end
+
+fn rename_caption(value : string)
+    list := named("properties")
+    found := false
+    for id in 80 then
+        try
+            ui.select_item(list, id)
+            if text.starts_with(ui.text(named("active_property")), "text  ·") or
+            ui.text(named("active_property")) == "text" then
+                found = true
+                break
+            end
+        catch problem
+            break
+        end
+    end
+    assert(found)
+    ui.set_text(ui.child(named("property_editor"), 0), value)
+    ui.activate(named("apply_value"))
+end
+
+fn verify_document(root : string)
+    tabs := named("documents")
+    assert(ui.child_count(tabs) == 1 and ui.name(ui.child(tabs, 0)) == "hangar.ui")
+    verify_pixels(root)
+    tree := named("hierarchy")
+    ui.select_item(tree, 1)
+    assert(text.starts_with(ui.text(named("node_title")), "title"))
+    rename_caption("Crew arrival")
+    assert(text.ends_with(ui.text(named("status")), "Unsaved changes"))
+    command("edit_menu", "undo")
+    assert(ui.text(named("status")) == "hangar.ui")
+    command("edit_menu", "redo")
+    assert(text.ends_with(ui.text(named("status")), "Unsaved changes"))
+
+    designer.update(0)
+    assert(ui.start_drag(tree, item = 3))
+    bounds := ui.bounds(tree)
+    assert(ui.drop_at(tree, position = vec2(bounds.x + 56, bounds.y + 27)))
+    ui.activate(named("save_button"))
+    assert(text.starts_with(ui.text(named("status")), "Saved hangar.ui"))
+    editable := ui.read_blueprint("hangar.ui", root = root)
+    assert(editable.children[0].control == ui.control.BUTTON)
+    assert(editable.children[1].properties.text == "Crew arrival")
+    free(editable)
+
+    list := named("blueprints")
+    ui.select_item(list, 1)
+    ui.activate(list)
+    assert(ui.child_count(tabs) == 2 and ui.value(tabs) == 1)
+    rename_caption("Bay sealed")
+    ui.activate(named("save_button"))
+    assert(text.starts_with(ui.text(named("status")), "Saved status.ui"))
+    assert(text.ends_with(ui.text(named("status")), "1 dependent blueprints rebuilt"))
+    command("file_menu", "delete_blueprint")
+    assert(not ui.popup_open(named("trash_dialog")) and
+        ui.text(named("status")) == "status.ui is still used by hangar.ui")
+    merged := ui.load(path.join(root, "hangar.ui"))
+    assert(ui.text(merged.refs.status.refs.caption) == "Bay sealed")
+    free(merged)
+    ui.set_value(tabs, 0)
+    assert(ui.text(named("status")) == "hangar.ui")
+    ui.activate(named("run_preview"))
+    assert(window.logical_size() == vec2(320, 180))
+    ui.activate(named("run_preview"))
+    assert(window.logical_size() == vec2(1280, 800))
+end
+
+fn verify_startup(root : string)
+    assert(ui.popup_open(named("welcome")))
+    ui.activate(named("launch_folder"))
+    picker := named("folder_picker")
+    assert(ui.popup_open(picker))
+    ui.set_file_dialog_location(picker, root)
+    ui.activate(picker)
+    assert(ui.text(named("project_title")) == "Orbital Station")
+    command("file_menu", "new_blueprint")
+    assert(ui.popup_open(named("new_dialog")))
+    ui.set_text(named("new_path"), "new-screen.ui")
+    ui.activate(named("create_blueprint"))
+    assert(fs.exists(path.join(root, "new-screen.ui")))
+    tabs := named("documents")
+    assert(ui.name(ui.child(tabs, 0)) == "new-screen.ui")
+    ui.activate(named("add_control"))
+    assert(ui.popup_open(named("palette")))
+    list := named("control_palette")
+    ui.select_item(list, 0)
+    ui.activate(named("insert_control"))
+    assert(not ui.popup_open(named("palette")), ui.text(named("status")))
+    ui.activate(named("save_button"))
+    draft := ui.read_blueprint("new-screen.ui", root = root)
+    assert(count(draft.children) == 1)
+    free(draft)
+    command("file_menu", "delete_blueprint")
+    assert(ui.popup_open(named("trash_dialog")))
+    ui.activate(named("move_to_trash"))
+    assert(ui.child_count(tabs) == 0)
+    assert(not fs.exists(path.join(root, "new-screen.ui")))
+    assert(fs.exists(path.join(root, ".blitui/trash/new-screen.ui")))
+end
+
+export fn enter()
+    args := system.arguments()
+    defer free(args)
+    assert(count(args) >= 2)
+    root := args[0]
+    mode := args[1]
+    if mode == "welcome" then
+        designer.start("", true)
+        verify_startup(root)
+    else if mode == "folder" then
+        designer.start(root, true)
+        assert(ui.text(named("project_title")) == "Orbital Station")
+        assert(ui.child_count(named("documents")) == 0)
+    else if mode == "manifest" then
+        designer.start(path.join(root, "station.uiproject"), true)
+        assert(ui.text(named("project_title")) == "Orbital Station")
+        assert(ui.child_count(named("documents")) == 0)
+    else
+        designer.start(path.join(root, "hangar.ui"), true)
+        verify_document(root)
+    end
+    print("Blit UI Designer session verified")
+    window.close()
+end
+
+export fn exit()
+    designer.exit()
+end

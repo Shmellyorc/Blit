@@ -286,6 +286,7 @@ jobs:
             cp sdk/DEPENDENCIES.txt "sdk/share/blit/targets/$BLIT_TARGET/DEPENDENCIES.txt"
             python tools/stage_runtime.py --sdk sdk --target "$BLIT_TARGET" \
               --output sdk/share/blit/qualified-targets --notices sdk/DEPENDENCIES.txt
+            python tools/package_blitui.py --sdk sdk --target "$BLIT_TARGET"
           else
             cmake -E chdir build cmake -E tar czf "$PWD/blit-$BLIT_TARGET-device-check.tar.gz" \
               --format=gnutar blit_graphics_tests
@@ -401,6 +402,7 @@ jobs:
           arm=sdks/blit-macos-arm64-sdk/sdk
           python tools/macos_universal.py --intel-sdk "$intel" --arm-sdk "$arm" --output assembled --sdk
           sdk=assembled/sdk
+          python tools/package_blitui.py --sdk "$sdk" --target macos-universal
           python -B tests/release_examples.py --build-only "$sdk/bin/blit" "$PWD" "$RUNNER_TEMP/blit-examples"
           tar -czf blit-macos-universal-sdk.tar.gz -C assembled sdk
           tar -czf blit-macos-universal-runtime.tar.gz -C "$sdk/share/blit/targets" macos-universal

@@ -1706,6 +1706,7 @@ to release its entire pool.
 
 | Function | Behavior |
 | --- | --- |
+| `ui.controls() -> array` | Returns an owned array of the retained control kinds that have constructors. Use `ui.control_info` to inspect each kind. |
 | `ui.control_info(control : ui.control) -> dict` | Returns an owned description of a control's constructor, child policy, properties, skin parts and signals. Free the description when finished. |
 | `ui.control_accepts(parent : ui.control, child : ui.control) -> bool` | Checks whether those kinds can form an ordinary authoring parent and child pair. `ui.add` also checks live ownership, capacity and depth. Attach a Tooltip with `ui.set_tooltip`. |
 

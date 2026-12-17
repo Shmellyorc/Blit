@@ -132,6 +132,17 @@ fn list_workspace(path : string)
 end
 ```
 
+### Edit a blueprint with blitui
+
+Run `blitui` to choose a project folder or pass a project, manifest or
+blueprint path on the command line. Use the Blueprints browser to open
+several documents and the Hierarchy to select a control. Choose an exposed
+property in the inspector, edit its value, and apply the change. File →
+Save blueprint rebuilds saved blueprints that depend on the changed file.
+Run preview or press F6 to interact with the actual retained controls at the
+selected preview resolution. Press Escape to return to the editor when the
+preview has no open popup to dismiss.
+
 ## Retained UI / UI visuals and values
 
 ### Preview and save a theme

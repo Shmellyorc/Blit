@@ -1,0 +1,6 @@
+{
+  "name": "Blit UI Designer",
+  "id": "org.blit.blitui",
+  "version": "0.1.0",
+  "entry": "main.bl"
+}

@@ -1,0 +1,92 @@
+import text
+import ui
+
+export fn editable(property : dict) -> bool
+    if property.runtime_only then return false end
+    if property.choices != nil then return true end
+    kind := property.type
+    return kind == "bool" or kind == "string" or kind == "float" or kind == "int" or
+    kind == "vec2" or kind == "rect" or kind == "color" or
+    kind == "image" or kind == "font" or kind == "ui_theme"
+end
+
+export fn resource(kind : string) -> string
+    if kind == "image" or kind == "font" then return kind end
+    if kind == "ui_theme" then return "theme" end
+    return ""
+end
+
+fn display(value : any, kind : string) -> string
+    if value == nil then return "" end
+    if kind == "vec2" then return "{value.x}, {value.y}" end
+    if kind == "rect" then
+        if type(value) == "rect" then return "{value.x}, {value.y}, {value.width}, {value.height}" end
+        if type(value) == "vec2" then return "{value.x}, {value.y}" end
+    end
+    if kind == "image" and type(value) == "dict" then return value.path end
+    return "{value}"
+end
+
+export fn editor(property : dict, authored : any) -> ui_node
+    value : any = authored
+    if value == nil then value = property.default end
+    kind := property.type
+    if property.choices != nil then
+        labels := []
+        for choice in property.choices then add(labels, "{choice}") end
+        match := find(property.choices, value)
+        selected := 0
+        if match != nil then selected = match end
+        picker := ui.optionbutton(labels, selected = selected, dropdown = true)
+        free(labels)
+        return picker
+    end
+    if kind == "bool" then return ui.checkbox("Enabled", checked = value == true) end
+    if kind == "color" and value != nil then return ui.colorpickerbutton(value = value) end
+    if kind == "color" then return ui.colorpickerbutton(value = #ffffffff) end
+    if (kind == "int" or kind == "float") and property.minimum != nil and property.maximum != nil and
+    property.special == nil and value != nil then
+        increment := 0
+        if kind == "int" then increment = 1 end
+        try
+            return ui.spinbox(property.minimum, property.maximum, value = value, increment = increment)
+        catch problem
+            return ui.textbox(display(value, kind))
+        end
+    end
+    if property.name == "text" then return ui.textarea(display(value, kind)) end
+    return ui.textbox(display(value, kind))
+end
+
+export fn read(property : dict, editor : ui_node, original : any) -> any
+    if property.choices != nil then return property.choices[ui.value(editor)] end
+    kind := property.type
+    if kind == "bool" or kind == "color" then return ui.value(editor) end
+    if kind == "string" then return ui.text(editor) end
+    if resource(kind) != "" then
+        value := text.trim(ui.text(editor))
+        if kind == "image" and type(original) == "dict" and value == original.path then
+            return copy(original, deep = true)
+        end
+        return value
+    end
+    if kind == "int" or kind == "float" then
+        value := ui.value(editor)
+        if type(value) == "number" then return convert(value, kind) end
+        return convert(text.trim(ui.text(editor)), kind)
+    end
+    if kind == "vec2" or kind == "rect" then
+        pieces := text.split(ui.text(editor), ",")
+        defer free(pieces)
+        if count(pieces) == 4 and kind == "rect" then
+            return rect(convert(text.trim(pieces[0]), "float"), convert(text.trim(pieces[1]), "float"),
+                convert(text.trim(pieces[2]), "float"), convert(text.trim(pieces[3]), "float"))
+        end
+        if count(pieces) == 2 then
+            return vec2(convert(text.trim(pieces[0]), "float"), convert(text.trim(pieces[1]), "float"))
+        end
+        if count(pieces) == 1 and kind == "rect" then return convert(text.trim(pieces[0]), "float") end
+        throw "Enter two vector coordinates or four rectangle coordinates separated by commas"
+    end
+    return convert(text.trim(ui.text(editor)), kind)
+end
