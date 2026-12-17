@@ -1,0 +1,234 @@
+import canvas
+import draw
+import math
+import ui
+
+export zoom_field := ui.spinbox(1, 6400, value = 100, increment = 1, name = "viewport_zoom")
+export fit := ui.button("Fit", name = "viewport_fit")
+export hand := ui.checkbox("Pan", name = "viewport_pan")
+export snap := ui.checkbox("Grid", name = "viewport_snap")
+export grid := ui.spinbox(1, 65536, value = 8, increment = 1, name = "viewport_grid")
+export align := ui.checkbox("Alignment", checked = true, name = "viewport_alignment")
+export debug := ui.checkbox("Layout", name = "viewport_layout")
+export tools := ui.hflow([ui.label("Zoom %"), zoom_field, fit, hand, snap, grid, align, debug], spacing = 7, padding = vec2(8, 2))
+export readout := ui.label("", size = 13, name = "viewport_readout")
+export guides : any
+
+last_source := rect(0, 0, 0, 0)
+last_layer := rect(0, 0, 0, 0)
+const handle_radius := 4
+
+export fn start()
+    guides = canvas.create(1, 1)
+    ui.style(tools, horizontal = ui.align.STRETCH)
+    ui.style(zoom_field, size = vec2(84, -1), minimum = vec2(72, 26))
+    ui.style(grid, size = vec2(84, -1), minimum = vec2(72, 26))
+    ui.style(readout, horizontal = ui.align.STRETCH)
+end
+
+export fn page(title : string, surface : canvas) -> ui_node
+    source := ui.canvasview(surface, name = "viewport_image")
+    overlay := ui.canvasview(guides, stretch = true, name = "viewport_guides")
+    ui.style(source, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
+    ui.style(overlay, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
+    root := ui.panel([source, overlay], name = title)
+    ui.style(root, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH, clip = true)
+    return root
+end
+
+export fn contains(box : rect, position : vec2) -> bool
+    return position.x >= box.x and position.y >= box.y and
+    position.x < box.x + box.width and position.y < box.y + box.height
+end
+
+export fn unproject(position : vec2, screen : rect, size : vec2) -> vec2
+    return vec2((position.x - screen.x) * size.x / screen.width, (position.y - screen.y) * size.y / screen.height)
+end
+
+fn project(position : vec2, screen : rect, size : vec2) -> vec2
+    return vec2(screen.x + position.x * screen.width / size.x, screen.y + position.y * screen.height / size.y)
+end
+
+fn project_rect(box : rect, screen : rect, size : vec2) -> rect
+    origin := project(vec2(box.x, box.y), screen, size)
+    return rect(origin.x, origin.y, box.width * screen.width / size.x, box.height * screen.height / size.y)
+end
+
+fn edge(box : rect, anchor : vec2) -> vec2
+    x := box.x + box.width
+    y := box.y + box.height
+    if anchor.x > 0.5 then x = box.x end
+    if anchor.y > 0.5 then y = box.y end
+    return vec2(x, y)
+end
+
+fn handle_point(box : rect, axis : int, anchor : vec2) -> vec2
+    outer := edge(box, anchor)
+    if axis == 1 then return vec2(outer.x, box.y + box.height * 0.5) end
+    if axis == 2 then return vec2(box.x + box.width * 0.5, outer.y) end
+    return outer
+end
+
+fn touches(box : rect, point : vec2) -> bool
+    return box.width > 0 and box.height > 0 and point.x >= box.x - 0.1 and point.y >= box.y - 0.1 and
+    point.x <= box.x + box.width + 0.1 and point.y <= box.y + box.height + 0.1
+end
+
+export fn handle_at(info : dict, pointer : vec2, screen : rect, size : vec2) -> int
+    for offset in 3 then
+        axis := 3 - offset
+        origin := handle_point(info.bounds, axis, info.alignment)
+        if touches(info.visible_bounds, origin) then
+            point := project(origin, screen, size)
+            if math.abs(point.x - pointer.x) <= handle_radius + 2 and math.abs(point.y - pointer.y) <= handle_radius + 2 then
+                return axis
+            end
+        end
+    end
+    return 0
+end
+
+fn constrained(value : float, lower : float, upper : float) -> float
+    if ui.value(snap) then
+        spacing := ui.value(grid)
+        value = math.round(value / spacing) * spacing
+    end
+    if upper < 0 then upper = 1000000 end
+    return math.clamp(value, lower, math.max(lower, upper))
+end
+
+export fn size_at(gesture : dict, pointer : vec2) -> vec2
+    delta := unproject(pointer, gesture.screen, gesture.source_size) - gesture.first
+    width := gesture.authored.x
+    height := gesture.authored.y
+    if gesture.axis != 2 then
+        movement := delta.x / math.max(0.5, 1 - gesture.alignment.x)
+        if gesture.alignment.x > 0.5 then movement = -delta.x / gesture.alignment.x end
+        width = constrained(gesture.bounds.width + movement, gesture.minimum.x, gesture.maximum.x)
+    end
+    if gesture.axis != 1 then
+        movement := delta.y / math.max(0.5, 1 - gesture.alignment.y)
+        if gesture.alignment.y > 0.5 then movement = -delta.y / gesture.alignment.y end
+        height = constrained(gesture.bounds.height + movement, gesture.minimum.y, gesture.maximum.y)
+    end
+    return vec2(width, height)
+end
+
+fn draw_grid(screen : rect, size : vec2, view : vec2)
+    spacing := ui.value(grid)
+    dx := spacing * screen.width / size.x
+    dy := spacing * screen.height / size.y
+    factor := math.max(1, math.ceil(9 / math.min(dx, dy)))
+    dx *= factor
+    dy *= factor
+    left := math.max(0, screen.x)
+    right := math.min(view.x, screen.x + screen.width)
+    top := math.max(0, screen.y)
+    bottom := math.min(view.y, screen.y + screen.height)
+    if right <= left or bottom <= top then return end
+    x := screen.x + math.ceil((left - screen.x) / dx) * dx
+    for x < right then
+        draw.line(vec2(x, top), vec2(x, bottom), #9eb2db38)
+        x += dx
+    end
+    y := screen.y + math.ceil((top - screen.y) / dy) * dy
+    for y < bottom then
+        draw.line(vec2(left, y), vec2(right, y), #9eb2db38)
+        y += dy
+    end
+end
+
+fn outline(box : rect, ink : color)
+    if box.width > 0 and box.height > 0 then draw.rect(box, ink, filled = false) end
+end
+
+fn draw_layout(info : dict, screen : rect, size : vec2)
+    outline(project_rect(info.margin_bounds, screen, size), #e8ae6b)
+    outline(project_rect(info.content, screen, size), #6bd4ab)
+    if info.anchor != nil then
+        point := project(info.anchor, screen, size)
+        draw.line(point - vec2(7, 0), point + vec2(7, 0), #ead278)
+        draw.line(point - vec2(0, 7), point + vec2(0, 7), #ead278)
+    end
+end
+
+fn same_edge(value : float, start : float, width : float) -> bool
+    return math.abs(value - start) < 1 or math.abs(value - start - width * 0.5) < 1 or
+    math.abs(value - start - width) < 1
+end
+
+fn alignment_guide(first : rect, second : rect)
+    for index in 3 then
+        x := first.x + first.width * index * 0.5
+        y := first.y + first.height * index * 0.5
+        if same_edge(x, second.x, second.width) then
+            draw.line(vec2(x, math.min(first.y, second.y)), vec2(x, math.max(first.y + first.height, second.y + second.height)), #e8ae6b80)
+        end
+        if same_edge(y, second.y, second.height) then
+            draw.line(vec2(math.min(first.x, second.x), y), vec2(math.max(first.x + first.width, second.x + second.width), y), #e8ae6b80)
+        end
+    end
+end
+
+export fn changed(source : ui_node, layer : ui_node) -> bool
+    return ui.canvas_bounds(source) != last_source or ui.bounds(layer) != last_layer
+end
+
+export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection : array, primary : any, resize : bool)
+    last_source = ui.canvas_bounds(source)
+    last_layer = ui.bounds(layer)
+    actual := vec2(math.max(1, math.round(last_layer.width)), math.max(1, math.round(last_layer.height)))
+    if canvas.size(guides) != actual then canvas.resize(guides, convert(actual.x, "int"), convert(actual.y, "int")) end
+    draw.target(guides)
+    draw.clear(#00000000)
+    screen := rect(last_source.x - last_layer.x, last_source.y - last_layer.y, last_source.width, last_source.height)
+    if screen.width > 0 and screen.height > 0 then
+        if ui.value(snap) then draw_grid(screen, size, actual) end
+        for node in selection then
+            info := ui.layout_info(node)
+            defer free(info)
+            outline(project_rect(info.visible_bounds, screen, size), #65b5ff)
+            if node != primary then continue end
+            parent := ui.parent(node)
+            if ui.value(debug) then draw_layout(info, screen, size) end
+            if parent != nil and ui.value(align) then
+                box := project_rect(info.bounds, screen, size)
+                parent_info := ui.layout_info(parent)
+                defer free(parent_info)
+                alignment_guide(box, project_rect(parent_info.content, screen, size))
+                for index in ui.child_count(parent) then
+                    sibling := ui.child(parent, index)
+                    if sibling != node then
+                        sibling_info := ui.layout_info(sibling)
+                        defer free(sibling_info)
+                        if sibling_info.visible_bounds.width > 0 and sibling_info.visible_bounds.height > 0 then
+                            alignment_guide(box, project_rect(sibling_info.bounds, screen, size))
+                        end
+                    end
+                end
+            end
+            if resize then
+                for axis in 3 then
+                    origin := handle_point(info.bounds, axis + 1, info.alignment)
+                    if touches(info.visible_bounds, origin) then
+                        point := project(origin, screen, size)
+                        draw.rect(rect(point.x - handle_radius, point.y - handle_radius, handle_radius * 2,
+                                handle_radius * 2), #65b5ff)
+                    end
+                end
+            end
+            box := info.bounds
+            x := convert(math.round(box.x), "int")
+            y := convert(math.round(box.y), "int")
+            width := convert(math.round(box.width), "int")
+            height := convert(math.round(box.height), "int")
+            ui.set_text(readout, "{x}, {y}  ·  {width} × {height}")
+        end
+    end
+    if primary == nil then ui.set_text(readout, "") end
+    draw.target(nil)
+end
+
+export fn exit()
+    free(guides)
+end

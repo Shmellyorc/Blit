@@ -52,6 +52,25 @@ assert(fs.exists("skin.ui"))
 assert(not fs.exists(".blitui/recovery") and not fs.exists("station.uiproject"))
 print("Game assets verified")
 """
+PREPARE_VIEWPORT = """import ui
+
+project := ui.open_project(".")
+project.settings.preview.scale = 1.25
+project.settings.snap = {enabled := true, grid := 8, alignment := true}
+ui.save_project("station.uiproject", project.settings)
+free(project)
+tree := {control := ui.control.ANCHOR, properties := {padding := 12, anchor := vec2(0.25, 0.25)}, children := [
+    {control := ui.control.PANEL, properties := {name := "Target", size := vec2(40, 32),
+        margin := rect(2, 4, 6, 8), padding := 3, minimum := vec2(16, 12), maximum := vec2(120, 96),
+        background := #376bab}},
+    {control := ui.control.PANEL, properties := {name := "Sibling", size := vec2(56, 28), offset := vec2(116, 44),
+        background := #33455d}}
+]}
+ui.save_blueprint("design.ui", tree)
+free(tree)
+"""
+INPUT_MAGIC = b"BLITINPT\x01\0\0\0"
+INPUT_FRAME = struct.Struct("<QHBBdddddd")
 
 
 def run(program, cwd, *args):
@@ -69,26 +88,77 @@ def prepare(root, mode):
         shutil.copyfile(SOURCE / "assets/fonts/DejaVuSans.ttf", root / "display.ttf")
         (root / "prepare-theme.test.bl").write_text(PREPARE_THEME, encoding="utf-8")
         run(BLIT, root, "prepare-theme.test.bl")
+    if mode == "viewport":
+        (root / "prepare-viewport.test.bl").write_text(PREPARE_VIEWPORT, encoding="utf-8")
+        run(BLIT, root, "prepare-viewport.test.bl")
+
+
+def mouse_frame(x, y, event=b"", wheel=0):
+    return INPUT_FRAME.pack(16666667, int(bool(event)), 1, 0, x, y, 0, 0, 0, wheel) + event
 
 
 def replay_atlas(app, project):
     shutil.copyfile(SOURCE / "tests/scripts/blitui-atlas.bl", app / "atlas-driver.bl")
     x, y, width, height = map(float, run(BLIT, app, "atlas-driver.bl", "--", project, "measure").split())
-    frame = struct.Struct("<QHBBdddddd")
-
     def event(source_x, source_y, data=b""):
-        return frame.pack(16666667, int(bool(data)), 1, 0,
-                          x + width * source_x / 16, y + height * source_y / 12, 0, 0, 0, 0) + data
+        return mouse_frame(x + width * source_x / 16, y + height * source_y / 12, data)
 
     press, release = b"\x03\x01", b"\x04\x01"
     trace = app / "atlas-replay.inp"
-    trace.write_bytes(b"BLITINPT\x01\0\0\0"
+    trace.write_bytes(INPUT_MAGIC
                       + event(3.25, 2.25, press) + event(11.25, 8.25) + event(11.25, 8.25, release)
                       + event(5.1, 6.25, press) + event(7.25, 6.25) + event(7.25, 6.25, release))
     result = run(BLIT, app, "--replay-input", trace, "atlas-driver.bl", "--", project, "replay")
     assert result == "Atlas pointer replay verified"
     (app / "atlas-driver.bl").unlink()
     trace.unlink()
+
+
+def replay_viewport(app, root, packaged=None):
+    prepare(root, "viewport")
+    if packaged is None:
+        x, y, width, height = map(float, run(BLIT, app, "driver.bl", "--", root, "viewport_measure").split())
+    else:
+        x, y, width, height = map(float, run(packaged, root, root, "viewport_measure").split())
+    target_x, target_y = x + width * 96 / 320, y + height * 60 / 180
+    pick_x, pick_y = target_x + 30, target_y + 12
+    scale_x, scale_y = width / 320 * 1.15, height / 180 * 1.15
+    end_x = pick_x + 20 * scale_x
+    end_y = pick_y + 16 * scale_y
+    shift_down = struct.pack("<BHHB", 1, 225, 1, 0)
+    shift_up = struct.pack("<BHHB", 2, 225, 0, 0)
+    escape_down = struct.pack("<BHHB", 1, 41, 0, 0)
+    escape_up = struct.pack("<BHHB", 2, 41, 0, 0)
+    sibling_x, sibling_y = x + width * 216 / 320, y + height * 102 / 180
+    trace = root / "viewport-replay.inp"
+    trace.write_bytes(INPUT_MAGIC
+                      + mouse_frame(target_x, target_y, wheel=1)
+                      + mouse_frame(target_x, target_y, wheel=1)
+                      + mouse_frame(target_x, target_y, b"\x03\x02")
+                      + mouse_frame(pick_x, pick_y)
+                      + mouse_frame(pick_x, pick_y, b"\x04\x02")
+                      + mouse_frame(pick_x, pick_y, b"\x03\x01")
+                      + mouse_frame(pick_x, pick_y, b"\x04\x01")
+                      + mouse_frame(end_x, end_y, b"\x03\x01")
+                      + mouse_frame(end_x + 12 * scale_x, end_y + 8 * scale_y)
+                      + mouse_frame(end_x + 12 * scale_x, end_y + 8 * scale_y, escape_down)
+                      + mouse_frame(end_x + 12 * scale_x, end_y + 8 * scale_y, b"\x04\x01")
+                      + mouse_frame(end_x, end_y, escape_up)
+                      + mouse_frame(end_x, end_y, b"\x03\x01")
+                      + mouse_frame(end_x + 20 * scale_x, end_y + 12 * scale_y)
+                      + mouse_frame(end_x + 20 * scale_x, end_y + 12 * scale_y, b"\x04\x01")
+                      + mouse_frame(sibling_x, sibling_y, shift_down)
+                      + mouse_frame(sibling_x, sibling_y, b"\x03\x01")
+                      + mouse_frame(sibling_x, sibling_y, b"\x04\x01")
+                      + mouse_frame(sibling_x, sibling_y, shift_up)
+                      + mouse_frame(sibling_x, sibling_y, b"\x03\x01")
+                      + mouse_frame(sibling_x + 18, sibling_y - 9)
+                      + mouse_frame(sibling_x + 18, sibling_y - 9, b"\x04\x01"))
+    if packaged is None:
+        result = run(BLIT, app, "--replay-input", trace, "driver.bl", "--", root, "viewport_replay")
+    else:
+        result = run(packaged, root, "--blit-replay-input", trace, root, "viewport_replay")
+    assert result == EXPECTED
 
 
 def replay_recovery(program, app, root, *entry):
@@ -131,12 +201,14 @@ def main():
         shutil.copytree(APP, app, ignore=shutil.ignore_patterns("build"))
         shutil.copyfile(SOURCE / "tests/scripts/blitui.bl", app / "driver.bl")
         shutil.copyfile(SOURCE / "tests/scripts/blitui-recovery.bl", app / "recovery-driver.bl")
+        shutil.copyfile(SOURCE / "tests/scripts/blitui-viewport.bl", app / "viewport-driver.bl")
         run(BLIT, app, "--check", "main.bl")
         for mode in ("welcome", "folder", "manifest", "blueprint", "theme"):
             project = stage / mode
             prepare(project, mode)
             assert run(BLIT, app, "driver.bl", "--", project, mode) == EXPECTED
         replay_atlas(app, stage / "theme")
+        replay_viewport(app, stage / "viewport")
         replay_recovery(BLIT, app, stage / "recovery", "driver.bl", "--")
         if PACKAGE:
             run(BLIT, app, "--check", "driver.bl")
@@ -147,6 +219,7 @@ def main():
                 prepare(project, mode)
                 assert run(player, project, project, mode) == EXPECTED
             replay_recovery(player, app, stage / "standalone-recovery")
+            replay_viewport(app, stage / "standalone-viewport", packaged=player)
 
 
 if __name__ == "__main__":

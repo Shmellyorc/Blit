@@ -993,6 +993,7 @@ typedef struct {
     bool track_tooltip;
     bool find_source;
     bool find_target;
+    bool visual;
 } UiHit;
 
 static void hit_attachments(UiNode *node, Vec2 point, UiHit *hit)
@@ -1006,7 +1007,7 @@ static void hit_attachments(UiNode *node, Vec2 point, UiHit *hit)
 
 static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiHit *hit)
 {
-    if (!node->style.visible || !node->style.enabled || !ui_contains_point(clip, point)) return NULL;
+    if (!node->style.visible || (!hit->visual && !node->style.enabled) || !ui_contains_point(clip, point)) return NULL;
     Rect content = node->style.clip ? ui_intersection(
         ui_titled_overlay(node->kind) ? ui_overlay_body(node) : ui_content_bounds(node), clip) : clip;
     bool page_panel = ui_has_header(node->kind);
@@ -1014,7 +1015,7 @@ static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiHit *hit)
         if (ui_contains_point(content, point)) {
             size_t index = ui_header_at(node, point);
             if (index != SIZE_MAX) {
-                ui_pages(node)->hovered = index;
+                if (!hit->visual) ui_pages(node)->hovered = index;
                 hit->node = node;
                 hit_attachments(node, point, hit);
                 return NULL;
@@ -1024,10 +1025,12 @@ static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiHit *hit)
         if (node->kind == UI_TABPANEL) {
             UiNode *active = ui_pages(node)->active;
             const char *failure = active ? hit_node(active, content, point, hit) : NULL;
+            if (hit->visual && !hit->node && ui_contains_point(node->bounds, point)) hit->node = node;
             hit_attachments(node, point, hit);
             return failure;
         }
         if (!ui_expanded(node)) {
+            if (hit->visual && ui_contains_point(node->bounds, point)) hit->node = node;
             hit_attachments(node, point, hit);
             return NULL;
         }
@@ -1048,10 +1051,37 @@ static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiHit *hit)
         }
     }
     if (!failure && !hit->node && ui_contains_point(node->bounds, point) &&
-        ((!split && !page_panel && ui_can_focus(node)) || node->kind == UI_SCROLL || node->kind == UI_LISTVIEW)) {
+        (hit->visual || (!split && !page_panel && ui_can_focus(node)) || node->kind == UI_SCROLL || node->kind == UI_LISTVIEW)) {
         hit->node = node;
     }
     hit_attachments(node, point, hit);
+    return failure;
+}
+
+const char *ui_pick(const UiInteraction *interaction, UiNode *root, Vec2 point, UiResolve resolve, void *context,
+                    UiNode **result)
+{
+    *result = NULL;
+    Rect viewport = root->bounds;
+    if (!ui_contains_point(viewport, point)) return NULL;
+    UiNode *layer = root;
+    if (object_handle_equal(interaction->root, root->handle)) {
+        const UiOverlayEntry *popup = transient_overlay(interaction);
+        if (popup && ui_overlay_entry_visible(interaction, popup, resolve(context, popup->node), root, resolve, context))
+            return NULL;
+        for (size_t i = retained_layer_count(interaction); i > 0; --i) {
+            UiNode *overlay = resolve(context, interaction->overlays[i - 1].node);
+            if (!ui_overlay_visible(overlay, root)) continue;
+            if (ui_contains_point(overlay->bounds, point)) {
+                layer = overlay;
+                break;
+            }
+            if (ui_overlay_modal(overlay) || overlay->kind == UI_POPUPMENU) return NULL;
+        }
+    }
+    UiHit hit = {.visual = true};
+    const char *failure = hit_node(layer, viewport, point, &hit);
+    if (!failure) *result = hit.node;
     return failure;
 }
 

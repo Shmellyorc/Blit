@@ -176,6 +176,8 @@ const char *ui_apply_edit(UiNode *node, const UiEditInput *input, UiNotices *not
 const char *ui_set_composition(UiNode *node, Text text);
 const char *ui_change_focus(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices);
 void ui_reveal_focus(const UiNode *node);
+const char *ui_pick(const UiInteraction *interaction, UiNode *root, Vec2 point, UiResolve resolve, void *context,
+                    UiNode **result);
 const char *ui_update(UiInteraction *interaction, UiNode *root, UiInputFrame input, UiResolve resolve, void *context,
                      UiNotices *notices, bool *consumed);
 void ui_discard_notices(UiNotices *notices);

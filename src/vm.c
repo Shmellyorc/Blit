@@ -13153,6 +13153,34 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         *result = (Value){.kind = VALUE_RECT, .as.rect = bounds};
         return true;
     }
+    case NATIVE_UI_SET_CANVAS_TRANSFORM: {
+        UiNode *node;
+        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
+        double zoom = args[1].bound ? args[1].value.as.decimal : 1;
+        Vec2 pan = args[2].bound ? args[2].value.as.vec2 : (Vec2){0};
+        return ui_failure(vm, frame, id, ui_set_canvas_transform(node, zoom, pan));
+    }
+    case NATIVE_UI_LAYOUT_INFO: {
+        UiNode *node;
+        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
+        UiLayoutDetails info = ui_layout_details(node);
+        const char *fields[] = {"bounds", "content", "margin_bounds", "visible_bounds", "size", "minimum", "maximum",
+                                "alignment", "anchor"};
+        Value values[] = {{VALUE_RECT, {.rect = info.bounds}}, {VALUE_RECT, {.rect = info.content}},
+                          {VALUE_RECT, {.rect = info.margin_bounds}}, {VALUE_RECT, {.rect = info.visible_bounds}},
+                          value_vec2(info.size.x, info.size.y), value_vec2(info.minimum.x, info.minimum.y),
+                          value_vec2(info.maximum.x, info.maximum.y), value_vec2(info.alignment.x, info.alignment.y),
+                          info.has_anchor ? value_vec2(info.anchor.x, info.anchor.y) : (Value){.kind = VALUE_NIL}};
+        return named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, result);
+    }
+    case NATIVE_UI_PICK: {
+        UiNode *root, *node;
+        if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &root))) return false;
+        const char *failure = ui_pick(&vm->ui, root, args[1].value.as.vec2, resolve_ui_node, &vm->heap, &node);
+        if (failure) return ui_failure(vm, frame, id, failure);
+        *result = node ? heap_ui_ref(node) : (Value){.kind = VALUE_NIL};
+        return true;
+    }
     case NATIVE_UI_SPLIT_POSITION: case NATIVE_UI_SET_SPLIT_POSITION: {
         UiNode *node;
         if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;

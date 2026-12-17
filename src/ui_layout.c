@@ -185,6 +185,21 @@ static const char *measure_headers(UiNode *node, const Font *font, double size)
 }
 
 static const char *measure_uncached(UiNode *node, const Font *font, const Font *local_font, double size, Vec2 offered);
+static size_t split_slots(const UiNode *node, Rect area, UiNode *panes[2], Rect slots[2], bool horizontal);
+
+static Vec2 measure_child_space(const UiNode *parent, const UiNode *child, Vec2 limits, bool horizontal, bool vertical)
+{
+    Vec2 space = {horizontal ? -1 : limits.x, vertical ? -1 : limits.y};
+    if (ui_split_kind(parent->kind) && axis_size(limits, horizontal) >= 0) {
+        UiNode *panes[2];
+        Rect slots[2];
+        size_t count = split_slots(parent, (Rect){0, 0, limits.x, limits.y}, panes, slots, horizontal);
+        for (size_t i = 0; i < count; ++i) {
+            if (panes[i] == child) return (Vec2){slots[i].width, slots[i].height};
+        }
+    }
+    return space;
+}
 
 static const Font *layout_font(const UiNode *node)
 {
@@ -240,8 +255,9 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
         Vec2 child_offer = {-1, -1};
         if (child->responsive_layout) {
             UiInsets margin = child->style.margin;
-            child_offer = (Vec2){horizontal || limits.x < 0 ? -1 : fmax(0, limits.x - margin.left - margin.right),
-                                 vertical || limits.y < 0 ? -1 : fmax(0, limits.y - margin.top - margin.bottom)};
+            Vec2 space = measure_child_space(node, child, limits, horizontal, vertical);
+            child_offer = (Vec2){space.x < 0 ? -1 : fmax(0, space.x - margin.left - margin.right),
+                                 space.y < 0 ? -1 : fmax(0, space.y - margin.top - margin.bottom)};
         }
         const char *failure = measure(child, font, size, child_offer);
         if (failure) {
@@ -385,8 +401,11 @@ bool ui_canvas_destination(const UiNode *node, Rect *bounds, Vec2 *scale)
     Vec2 source = canvas_size(binding->canvas);
     *scale = (Vec2){content.width / source.x, content.height / source.y};
     if (!binding->stretch) scale->x = scale->y = fmin(scale->x, scale->y);
+    scale->x *= binding->zoom;
+    scale->y *= binding->zoom;
     Vec2 size = {source.x * scale->x, source.y * scale->y};
-    *bounds = (Rect){content.x + (content.width - size.x) * 0.5, content.y + (content.height - size.y) * 0.5,
+    *bounds = (Rect){content.x + (content.width - size.x) * 0.5 + binding->pan.x,
+                     content.y + (content.height - size.y) * 0.5 + binding->pan.y,
                      size.x, size.y};
     return true;
 }
@@ -581,6 +600,23 @@ static double alignment(UiAlign align)
     return align == UI_MIDDLE ? 0.5 : align == UI_END ? 1 : 0;
 }
 
+static Vec2 aligned_anchor(UiAlign horizontal, UiAlign vertical)
+{
+    return (Vec2){alignment(horizontal), alignment(vertical)};
+}
+
+static Vec2 flow_anchor(bool horizontal, UiAlign x, UiAlign y)
+{
+    return (Vec2){horizontal ? 0 : alignment(x), horizontal ? alignment(y) : 0};
+}
+
+static Vec2 overlay_anchor(const UiNode *parent, UiAlign horizontal, UiAlign vertical)
+{
+    if (parent->kind == UI_CENTER) return (Vec2){0.5, 0.5};
+    if (parent->kind == UI_ANCHOR) return parent->style.anchor;
+    return aligned_anchor(horizontal, vertical);
+}
+
 static void arrange(UiNode *node, Rect box);
 
 static void place_limited(UiNode *child, Rect slot, UiAlign horizontal, UiAlign vertical, Vec2 anchor,
@@ -697,8 +733,7 @@ static void arrange_line(UiNode *node, Rect area, bool horizontal, size_t first,
             slot.height = outer.y + share;
             area.y += slot.height + node->style.spacing;
         }
-        Vec2 anchor = {horizontal ? 0 : alignment(x), horizontal ? alignment(y) : 0};
-        place(child, slot, x, y, anchor);
+        place(child, slot, x, y, flow_anchor(horizontal, x, y));
     }
 }
 
@@ -762,12 +797,10 @@ Rect ui_split_divider(const UiNode *node)
     return split_gap(node, ui_content_bounds(node), panes[0], panes[1], ui_split_horizontal(node));
 }
 
-static void arrange_split(UiNode *node, Rect area)
+static size_t split_slots(const UiNode *node, Rect area, UiNode *panes[2], Rect slots[2], bool horizontal)
 {
-    UiNode *panes[2];
     size_t count = split_panes(node, panes);
-    Rect slots[2] = {area, area};
-    bool horizontal = ui_split_horizontal(node);
+    slots[0] = slots[1] = area;
     if (count == 2) {
         Rect gap = split_gap(node, area, panes[0], panes[1], horizontal);
         if (horizontal) {
@@ -780,10 +813,19 @@ static void arrange_split(UiNode *node, Rect area)
             slots[1].height = fmax(0, area.height - slots[0].height - gap.height);
         }
     }
+    return count;
+}
+
+static void arrange_split(UiNode *node, Rect area)
+{
+    UiNode *panes[2];
+    Rect slots[2];
+    bool horizontal = ui_split_horizontal(node);
+    size_t count = split_slots(node, area, panes, slots, horizontal);
     for (size_t i = 0; i < count; ++i) {
         UiAlign x = horizontal ? UI_STRETCH : panes[i]->style.horizontal;
         UiAlign y = horizontal ? panes[i]->style.vertical : UI_STRETCH;
-        place_limited(panes[i], slots[i], x, y, (Vec2){alignment(x), alignment(y)}, horizontal, !horizontal);
+        place_limited(panes[i], slots[i], x, y, aligned_anchor(x, y), horizontal, !horizontal);
     }
 }
 
@@ -806,7 +848,7 @@ static void arrange_grid(UiNode *node, Rect area)
         size_t column = slot % columns, row = slot / columns;
         Rect cell = {x, y, node->columns[column] + extra_x, node->rows[row] + extra_y};
         UiAlign horizontal = child->style.horizontal, vertical = child->style.vertical;
-        place(child, cell, horizontal, vertical, (Vec2){alignment(horizontal), alignment(vertical)});
+        place(child, cell, horizontal, vertical, aligned_anchor(horizontal, vertical));
         if (++slot % columns) {
             x += cell.width + node->style.spacing;
         } else {
@@ -822,13 +864,7 @@ static void arrange_overlay(UiNode *node, Rect area)
         UiNode *child = node->children[i];
         if (ui_in_flow(child)) {
             UiAlign horizontal = child->style.horizontal, vertical = child->style.vertical;
-            Vec2 anchor = {alignment(horizontal), alignment(vertical)};
-            if (node->kind == UI_CENTER) {
-                anchor = (Vec2){0.5, 0.5};
-            } else if (node->kind == UI_ANCHOR) {
-                anchor = node->style.anchor;
-            }
-            place(child, area, horizontal, vertical, anchor);
+            place(child, area, horizontal, vertical, overlay_anchor(node, horizontal, vertical));
         }
     }
 }
@@ -1011,6 +1047,47 @@ Rect ui_child_viewport(const UiNode *node, Rect clip)
         return ui_intersection(clip, ui_has_header(node->kind) ? ui_page_body(node) :
                                ui_titled_overlay(node->kind) ? ui_overlay_body(node) : ui_content_bounds(node));
     return clip;
+}
+
+UiLayoutDetails ui_layout_details(const UiNode *node)
+{
+    Rect bounds = node->bounds;
+    UiInsets margin = node->style.margin;
+    UiLayoutDetails details = {
+        .bounds = bounds, .content = ui_content_bounds(node), .size = node->style.size,
+        .minimum = node->style.minimum, .maximum = ui_layout_options(node).maximum,
+        .margin_bounds = {bounds.x - margin.left, bounds.y - margin.top,
+                          bounds.width + margin.left + margin.right, bounds.height + margin.top + margin.bottom},
+    };
+    if (ui_participates(node) && (!ui_overlay_kind(node->kind) || ui_overlay_open(node))) {
+        details.visible_bounds = bounds;
+        for (const UiNode *parent = node->parent; parent; parent = parent->parent) {
+            if (ui_overlay_kind(parent->kind) && !ui_overlay_open(parent)) {
+                details.visible_bounds = (Rect){0};
+                break;
+            }
+            details.visible_bounds = ui_child_viewport(parent, details.visible_bounds);
+            if (!parent->parent) details.visible_bounds = ui_intersection(parent->bounds, details.visible_bounds);
+        }
+    }
+    const UiNode *parent = node->parent;
+    if (parent) {
+        UiAlign x = node->style.horizontal, y = node->style.vertical;
+        if (horizontal_flow(parent)) details.alignment = flow_anchor(true, x, y);
+        else if (vertical_flow(parent)) details.alignment = flow_anchor(false, x, y);
+        else details.alignment = overlay_anchor(parent, x, y);
+    }
+    if (node->kind == UI_ANCHOR || node->kind == UI_ASPECTRATIOPANEL || node->kind == UI_CENTER) {
+        Vec2 point = node->kind == UI_CENTER ? (Vec2){0.5, 0.5} : node->style.anchor;
+        Rect area = details.content;
+        details.anchor = (Vec2){area.x + area.width * point.x, area.y + area.height * point.y};
+        details.has_anchor = true;
+    } else if (parent && (parent->kind == UI_ANCHOR || parent->kind == UI_CENTER)) {
+        Rect area = inset_rect(ui_content_bounds(parent), margin);
+        details.anchor = (Vec2){area.x + area.width * details.alignment.x, area.y + area.height * details.alignment.y};
+        details.has_anchor = true;
+    }
+    return details;
 }
 
 const char *ui_layout_item_rows(UiNode *view)

@@ -1326,6 +1326,12 @@ static const ParameterInfo ui_canvasview_parameters[] = {
 static const ParameterInfo ui_set_canvas_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("canvas", TYPE_ANY), GAME_PARAMETER("stretch", TYPE_BOOL),
 };
+static const ParameterInfo ui_canvas_transform_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("zoom", TYPE_FLOAT), GAME_PARAMETER("pan", TYPE_VEC2),
+};
+static const ParameterInfo ui_pick_parameters[] = {
+    GAME_PARAMETER("root", TYPE_UI_NODE), GAME_PARAMETER("position", TYPE_VEC2),
+};
 static const ParameterInfo ui_label_parameters[] = {
     GAME_PARAMETER("text", TYPE_ANY), GAME_PARAMETER("size", TYPE_FLOAT), GAME_PARAMETER("name", TYPE_STRING),
     GAME_PARAMETER("font", TYPE_FONT),
@@ -2537,6 +2543,9 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_THEME_INFO] = {TEXT("theme_info"), NULL, 0, 0, TYPE_DICT},
     [NATIVE_UI_CANVAS_BOUNDS] = {TEXT("canvas_bounds"), ui_node_parameters, 1, 1, TYPE_RECT},
     [NATIVE_UI_ASSET_REVISION] = {TEXT("asset_revision"), ui_read_blueprint_parameters, 1, 2, TYPE_STRING},
+    [NATIVE_UI_SET_CANVAS_TRANSFORM] = {TEXT("set_canvas_transform"), ui_canvas_transform_parameters, 1, 3, TYPE_VOID},
+    [NATIVE_UI_LAYOUT_INFO] = {TEXT("layout_info"), ui_node_parameters, 1, 1, TYPE_DICT},
+    [NATIVE_UI_PICK] = {TEXT("pick"), ui_pick_parameters, 2, 2, TYPE_ANY},
     [NATIVE_UI_INVALIDATE_ITEM] = {TEXT("invalidate_item"), ui_item_expanded_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_SET_ITEM_TEMPLATE] = {TEXT("set_item_template"), ui_item_template_parameters, 2, 4, TYPE_VOID},
     [NATIVE_UI_TREE_DROP_TARGET] = {TEXT("tree_drop_target"), ui_tree_drop_target_parameters, 2, 2, TYPE_ANY},
@@ -2824,7 +2833,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_UI_PANEL, NATIVE_UI_SKIN_PART, NATIVE_UI_SET_VARIATION},
         {NATIVE_UI_PANEL, NATIVE_UI_STACKPANEL, NATIVE_UI_SET_SPLIT_POSITION},
         {NATIVE_UI_PANEL, NATIVE_UI_TABPANEL, NATIVE_UI_SET_CANVAS},
-        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_ASSET_REVISION},
+        {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_PICK},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},

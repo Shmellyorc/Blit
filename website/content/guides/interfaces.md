@@ -699,6 +699,30 @@ region. Drag the patch guides to set the borders and use the preview to
 inspect the selected mode and fill settings. Save the theme and assign it
 to a blueprint node to apply it to the node and its descendants.
 
+### Inspect layout in the design viewport
+
+Open a blueprint in `blitui` and select a control in the preview. Turn on
+**Layout** to see its padding, margins, and anchor. Enable **Grid** to
+snap resize dimensions to the chosen spacing. Drag with the middle mouse
+button or enable **Pan** to move the viewport. Scroll to zoom and use
+**Fit** to center the preview again.
+
+Authoring tools can also read the retained layout. This example picks a
+passive label and reads its padded content bounds.
+
+```blit
+import ui
+
+caption := ui.label("Status")
+ui.style(caption, padding = 4, size = vec2(100, 40))
+ui.layout(caption)
+assert(ui.pick(caption, vec2(20, 12)) == caption)
+geometry := ui.layout_info(caption)
+assert(geometry.content == rect(4, 4, 92, 32))
+free(geometry)
+free(caption)
+```
+
 ### Recover a draft after closing the designer
 
 The designer checkpoints applied blueprint and theme edits while you work.

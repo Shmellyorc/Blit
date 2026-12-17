@@ -43,6 +43,24 @@ have finished handling the key. Interactive preview runs built-in control
 behavior using the document's data. App-specific signals and game code
 remain in your Blit source.
 
+## Work in the design viewport
+
+Scroll over the viewport to zoom around the pointer. Use the middle mouse
+button to pan, or enable **Pan** and drag with the primary button. **Fit**
+centers the preview. Each open blueprint keeps its own view.
+
+Click a rendered control to select it and hold Shift to toggle controls in
+the selection. Resize a selected local control with the handles on its
+outline. The parent layout still places the control and applies its size
+limits. A handle edits the corresponding dimension and the corner edits
+both. Use the preview resolution fields for the root viewport.
+
+**Grid** shows the grid and rounds resize dimensions to its spacing.
+**Alignment** shows shared edges and center lines. **Layout** shows the
+selected control's padding, margins, and applicable anchor. These guides
+stay in the design viewport. Choose **View → Save preview defaults** to
+store the preview resolution, zoom, and guide preferences in the project.
+
 ## Recover drafts
 
 The designer checkpoints applied blueprint and theme edits about once per

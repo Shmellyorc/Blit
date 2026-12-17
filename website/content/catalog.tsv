@@ -814,6 +814,9 @@ ui	controls	function	array
 ui	theme_info	function	dict
 ui	canvas_bounds	function	rect	node : ui_node
 ui	asset_revision	function	string	path : string	?root : string
+ui	set_canvas_transform	function	void	node : ui_node	?zoom : float	?pan : vec2
+ui	layout_info	function	dict	node : ui_node
+ui	pick	function	any	root : ui_node	position : vec2
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance

@@ -458,8 +458,25 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
     return failure ? failure : restored;
 }
 
+static const char *draw_canvas_view(const UiDraw *draw, const UiNode *node, Rect content, Rect clip, uint32_t tint)
+{
+    Rect destination;
+    Vec2 scale;
+    if (!ui_canvas_destination(node, &destination, &scale)) return NULL;
+    const UiCanvasBinding *binding = node->node_overrides->canvas;
+    bool transformed = binding->zoom != 1 || binding->pan.x != 0 || binding->pan.y != 0;
+    SpriteDraw options = {.position = {destination.x, destination.y}, .scale = scale, .tint = tint};
+    if (!transformed) return graphics_blit_canvas(draw->graphics, binding->canvas, &options);
+    Rect clipped = ui_intersection(content, clip);
+    if (!drawable(ui_intersection(destination, clipped))) return NULL;
+    const char *failure = set_draw_scissor(draw, &clipped);
+    if (!failure) failure = graphics_blit_canvas(draw->graphics, binding->canvas, &options);
+    const char *restored = set_draw_scissor(draw, &clip);
+    return failure ? failure : restored;
+}
+
 static const char *draw_control(const UiDraw *draw, const UiNode *node, const UiTheme *theme, uint32_t tint,
-                                UiPartState state, bool skinned)
+                                UiPartState state, bool skinned, Rect clip)
 {
     Rect box = node->bounds;
     uint32_t text = color_multiply(tint, theme->colors[UI_TEXT_COLOR]);
@@ -545,15 +562,7 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
     } else if (node->kind == UI_CANVASVIEW) {
         Rect content = ui_content_bounds(node);
         failure = part_box(draw, node, content, UI_PART_CANVAS, state, tint, 0);
-        Rect destination;
-        Vec2 scale;
-        if (!failure && ui_canvas_destination(node, &destination, &scale)) {
-            SpriteDraw options = {
-                .position = {destination.x, destination.y},
-                .scale = scale, .tint = tint,
-            };
-            failure = graphics_blit_canvas(draw->graphics, node->node_overrides->canvas->canvas, &options);
-        }
+        if (!failure) failure = draw_canvas_view(draw, node, content, clip, tint);
     } else if (node->kind == UI_OPTIONBUTTON || node->kind == UI_MENUBUTTON) {
         double mid = box.y + box.height * 0.5;
         double right = box.x + box.width;
@@ -720,7 +729,7 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
         } else if (ui_has_items(node)) {
             failure = draw_collection(draw, node, &theme, overrides, content_clip, tint, enabled);
         } else {
-            failure = draw_control(draw, node, &theme, tint, (UiPartState)state, image && !background);
+            failure = draw_control(draw, node, &theme, tint, (UiPartState)state, image && !background, content_clip);
         }
     }
     if (!failure && ui_titled_overlay(node->kind) && node->style.clip) {

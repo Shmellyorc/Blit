@@ -3,6 +3,7 @@ import date
 import draw
 import fs
 import input
+import math
 import path
 import system
 import text as txt
@@ -13,6 +14,7 @@ import "./documents" as docs
 import "./properties" as props
 import "./recovery" as recovery
 import "./themes" as themes
+import "./viewport" as viewport
 
 const background := #141925
 const surface := #1c2434
@@ -50,13 +52,14 @@ paste_node := ui.menuitem("Paste as child")
 duplicate_node := ui.menuitem("Duplicate node")
 delete_node := ui.menuitem("Remove selected nodes")
 preview_mode := ui.menuitem("Interactive preview")
+save_viewport_defaults := ui.menuitem("Save preview defaults", name = "save_viewport_defaults")
 refresh_assets := ui.menuitem("Refresh project assets")
 file_menu := ui.menuitem("File", ui.popupmenu([open_folder, open_file, create_project, ui.hseparator(),
             new_blueprint, save_blueprint, save_copy, close_blueprint, delete_blueprint, ui.hseparator(), new_theme, edit_theme,
             ui.hseparator(), recover_drafts, quit]), name = "file_menu")
 edit_menu := ui.menuitem("Edit", ui.popupmenu([undo, redo, ui.hseparator(), copy_node, paste_node,
             duplicate_node, delete_node]), name = "edit_menu")
-view_menu := ui.menuitem("View", ui.popupmenu([preview_mode, refresh_assets]), name = "view_menu")
+view_menu := ui.menuitem("View", ui.popupmenu([preview_mode, save_viewport_defaults, refresh_assets]), name = "view_menu")
 menubar := ui.menubar([file_menu, edit_menu, view_menu], padding = vec2(8, 4))
 
 project_label := ui.label("Project", size = 18, name = "project_title")
@@ -80,7 +83,7 @@ test_preview := ui.button("Run preview", name = "run_preview")
 save_button := ui.button("Save", name = "save_button")
 viewport_bar := ui.hbox([ui.label("Preview size"), preview_width, ui.label("×"), preview_height,
         test_preview, save_button], spacing = 8, padding = 8)
-workspace := ui.vbox([viewport_bar, tabs], spacing = 6)
+workspace := ui.vbox([viewport_bar, viewport.tools, tabs, viewport.readout], spacing = 6)
 
 node_label := ui.label("Select a node", size = 17, name = "node_title")
 fields := ui.listview(name = "properties")
@@ -177,7 +180,11 @@ drafts := []
 clipboard : any
 preview : any
 export surface_canvas : any
-guide_canvas : any
+resize_drag : any
+pan_start : any
+pan_origin := vec2(0, 0)
+pan_button := "middle"
+camera_controls := false
 current_editor : any
 active := -1
 selected := -1
@@ -395,10 +402,13 @@ end
 
 fn select_document(index : int)
     if refreshing then return end
+    clear_resize()
+    pan_start = nil
     active = index
     rebuild_hierarchy(0)
     doc_status()
     replace_preview()
+    refresh_camera()
 end
 
 fn document_index(file : string) -> int
@@ -409,14 +419,10 @@ fn document_index(file : string) -> int
 end
 
 fn attach_document(document : dict)
+    defaults := project.settings.preview
+    if defaults != nil then document.zoom = defaults.scale end
     add(documents, document)
-    view := ui.canvasview(surface_canvas)
-    stretch(view)
-    guides := ui.canvasview(guide_canvas)
-    stretch(guides)
-    page := ui.panel([view, guides], name = path.basename(document.file))
-    stretch(page)
-    ui.style(page, clip = true)
+    page := viewport.page(path.basename(document.file), surface_canvas)
     refreshing = true
     ui.add(tabs, page)
     ui.set_value(tabs, count(documents) - 1)
@@ -468,6 +474,13 @@ fn use_workspace(next : dict)
         ui.set_value(preview_width, 960)
         ui.set_value(preview_height, 540)
     end
+    snap_settings := project.settings.snap
+    ui.set_value(viewport.snap, snap_settings != nil and snap_settings.enabled)
+    ui.set_value(viewport.grid, 8)
+    ui.set_value(viewport.align, snap_settings == nil or snap_settings.alignment)
+    if snap_settings != nil then ui.set_value(viewport.grid, snap_settings.grid) end
+    prefs := project.settings.editor
+    ui.set_value(viewport.debug, prefs != nil and prefs.layout_guides == true)
     populate_assets()
     if project.selected != nil then
         try
@@ -1342,7 +1355,239 @@ fn drop_node(target : ui_node, data : any, pointer : vec2, item : any, placement
 end
 
 fn set_preview_size(value : float)
+    cancel_resize()
     preview_dirty = true
+end
+
+fn image_view() -> ui_node
+    return ui.child(ui.child(tabs, active), 0)
+end
+
+fn guide_view() -> ui_node
+    return ui.child(ui.child(tabs, active), 1)
+end
+
+fn refresh_camera()
+    camera_controls = true
+    if editing() then
+        document := documents[active]
+        ui.set_value(viewport.zoom_field, document.zoom * 100)
+        ui.set_canvas_transform(image_view(), zoom = document.zoom, pan = document.pan)
+    else
+        ui.set_value(viewport.zoom_field, 100)
+        ui.set_text(viewport.readout, "")
+    end
+    camera_controls = false
+    guides_dirty = true
+end
+
+fn set_camera(zoom : float, pan : vec2)
+    if not editing() then return end
+    document := documents[active]
+    document.zoom = math.clamp(zoom, 0.01, 64)
+    document.pan = vec2(math.clamp(pan.x, -100000, 100000), math.clamp(pan.y, -100000, 100000))
+    refresh_camera()
+end
+
+fn set_zoom(value : float)
+    if camera_controls or not editing() then return end
+    cancel_resize()
+    set_camera(value / 100, documents[active].pan)
+end
+
+fn fit_camera()
+    cancel_resize()
+    set_camera(1, vec2(0, 0))
+end
+
+fn refresh_guides(value : any)
+    guides_dirty = true
+end
+
+fn zoom_at(cursor : vec2, movement : float)
+    document := documents[active]
+    view := ui.canvas_bounds(image_view())
+    center := vec2(view.x + view.width * 0.5, view.y + view.height * 0.5)
+    zoom := math.clamp(document.zoom * math.pow(1.15, math.clamp(movement, -10, 10)), 0.01, 64)
+    set_camera(zoom, document.pan + (cursor - center) * (1 - zoom / document.zoom))
+end
+
+fn picked_row(hit : ui_node) -> int
+    lineage := []
+    defer free(lineage)
+    node := hit
+    for node != nil and node != preview then
+        add(lineage, node, adopt = false)
+        node = ui.parent(node)
+    end
+    if node == nil then return -1 end
+    id := 0
+    for depth in count(lineage) then
+        target := lineage[count(lineage) - 1 - depth]
+        child := id + 1
+        found := false
+        for child < projection[id].after then
+            row := projection[child]
+            if row.relation == "child" and ui.child(node, row.index) == target then
+                id = child
+                node = target
+                found = true
+                break
+            end
+            child = row.after
+        end
+        if not found then return id end
+    end
+    return id
+end
+
+fn select_from_view(id : int, extend : bool)
+    current := ui.item_selection(hierarchy)
+    defer free(current)
+    refreshing = true
+    if not extend then
+        for old in current then ui.select_item(hierarchy, old, selected = false) end
+    end
+    if id >= 0 then
+        keep := not extend or find(current, id) == nil
+        ui.select_item(hierarchy, id, selected = keep)
+    end
+    refreshing = false
+    hierarchy_changed(id)
+end
+
+fn resize_allowed() -> bool
+    return selected > 0 and projection[selected].relation == "child" and docs.tree_node(projection[selected]).control != nil
+end
+
+fn begin_resize(cursor : vec2, screen : rect) -> bool
+    if not resize_allowed() then return false end
+    node := preview_node(selected)
+    if node == nil then return false end
+    info := ui.layout_info(node)
+    defer free(info)
+    size := dimensions()
+    axis := viewport.handle_at(info, cursor, screen, size)
+    if axis == 0 then return false end
+    resize_drag = { id := selected, axis := axis, bounds := info.bounds, authored := info.size,
+        alignment := info.alignment, minimum := info.minimum, maximum := info.maximum,
+        first := viewport.unproject(cursor, screen, size), screen := screen, source_size := size, proposed := info.size }
+    return true
+end
+
+fn clear_resize()
+    if resize_drag == nil then return end
+    free(resize_drag)
+    resize_drag = nil
+end
+
+fn cancel_resize()
+    if resize_drag == nil then return end
+    edited := resize_drag.proposed != resize_drag.authored
+    clear_resize()
+    if edited then replace_preview() end
+end
+
+fn continue_resize(cursor : vec2)
+    if input.key_pressed("Escape") then
+        cancel_resize()
+        return
+    end
+    if not input.mouse_down("left") and not input.mouse_released("left") then
+        cancel_resize()
+        return
+    end
+    id := resize_drag.id
+    relative := viewport.unproject(cursor, resize_drag.screen, resize_drag.source_size)
+    if resize_drag.proposed != resize_drag.authored or relative != resize_drag.first then
+        next := viewport.size_at(resize_drag, cursor)
+        if next != resize_drag.proposed then
+            resize_drag.proposed = next
+            ui.style(preview_node(id), size = next)
+            preview_dirty = true
+        end
+    end
+    if not input.mouse_released("left") then return end
+    value := resize_drag.proposed
+    edited := value != resize_drag.authored
+    clear_resize()
+    if not edited then return end
+    try
+        candidate := docs.draft(documents[active])
+        defer free(candidate)
+        rows := docs.rows(candidate.tree)
+        defer free(rows)
+        node := docs.tree_node(rows[id])
+        if node.properties == nil then node.properties = {} end
+        node.properties.size = value
+        apply_draft(candidate, id)
+    catch problem
+        replace_preview()
+        report(problem)
+    end
+end
+
+fn viewport_input(consumed : bool)
+    if not editing() or preview == nil then return end
+    cursor := input.mouse_position()
+    if resize_drag != nil then
+        continue_resize(cursor)
+        return
+    end
+    if pan_start != nil then
+        if input.mouse_down(pan_button) or input.mouse_released(pan_button) then
+            set_camera(documents[active].zoom, pan_origin + (cursor - pan_start))
+        end
+        if not input.mouse_down(pan_button) then pan_start = nil end
+        return
+    end
+    wheel := input.mouse_wheel()
+    pan := input.mouse_pressed("middle")
+    pick := input.mouse_pressed("left")
+    hand := pick and ui.value(viewport.hand)
+    if consumed or (wheel.y == 0 and not pan and not pick) then return end
+    layer := guide_view()
+    if ui.pick(desktop, cursor) != layer then return end
+    screen := ui.canvas_bounds(image_view())
+    if screen.width <= 0 or screen.height <= 0 then return end
+    if pan or hand then
+        pan_button = "middle"
+        if hand then pan_button = "left" end
+        pan_start = cursor
+        pan_origin = documents[active].pan
+    else if wheel.y != 0 then
+        zoom_at(cursor, wheel.y)
+    else if not preview_dirty and not begin_resize(cursor, screen) then
+        id := -1
+        if viewport.contains(screen, cursor) then
+            position := viewport.unproject(cursor, screen, dimensions())
+            hit := ui.pick(preview, position)
+            if hit != nil then id = picked_row(hit) end
+        end
+        select_from_view(id, input.key_down("Left Shift") or input.key_down("Right Shift"))
+    end
+end
+
+fn save_defaults()
+    if project == nil or not project.exists then return end
+    try
+        current := ui.open_project(project.manifest)
+        defer free(current)
+        settings := current.settings
+        size := dimensions()
+        zoom := ui.value(viewport.zoom_field) / 100
+        if editing() then zoom = documents[active].zoom end
+        settings.preview = { width := size.x, height := size.y, scale := zoom }
+        settings.snap = { enabled := ui.value(viewport.snap), grid := ui.value(viewport.grid),
+            alignment := ui.value(viewport.align) }
+        if settings.editor == nil then settings.editor = {} end
+        settings.editor.layout_guides = ui.value(viewport.debug)
+        ui.save_project(project.manifest, settings)
+        project.settings = remove(current, "settings")
+        report("Saved project preview defaults")
+    catch problem
+        report(problem)
+    end
 end
 
 fn reload_assets()
@@ -1364,6 +1609,8 @@ end
 
 fn toggle_preview()
     if preview == nil then return end
+    cancel_resize()
+    pan_start = nil
     testing = not testing
     if testing then
         test_size = dimensions()
@@ -1377,7 +1624,7 @@ end
 export fn start(location : string, hidden : bool)
     window.create(1280, 800, "Blit UI Designer", hidden = hidden)
     surface_canvas = canvas.create(960, 540)
-    guide_canvas = canvas.create(960, 540)
+    viewport.start()
     configure_layout()
     configure_theme()
     atlas.start()
@@ -1434,9 +1681,16 @@ export fn start(location : string, hidden : bool)
     remove_control.pressed.connect(remove_selected)
     refresh_assets.pressed.connect(reload_assets)
     preview_mode.pressed.connect(toggle_preview)
+    save_viewport_defaults.pressed.connect(save_defaults)
     test_preview.pressed.connect(toggle_preview)
     preview_width.changed.connect(set_preview_size)
     preview_height.changed.connect(set_preview_size)
+    viewport.zoom_field.changed.connect(set_zoom)
+    viewport.fit.pressed.connect(fit_camera)
+    viewport.snap.changed.connect(refresh_guides)
+    viewport.grid.changed.connect(refresh_guides)
+    viewport.align.changed.connect(refresh_guides)
+    viewport.debug.changed.connect(refresh_guides)
     tabs.changed.connect(select_document)
     hierarchy.changed.connect(hierarchy_changed)
     fields.changed.connect(inspector_changed)
@@ -1477,6 +1731,8 @@ export fn update(delta : float)
     else
         consumed := ui.update(desktop, size = layout_size)
         atlas.poll()
+        viewport_input(consumed)
+        if resize_drag != nil or pan_start != nil then return end
         shortcut := input.key_down("Left Ctrl") or input.key_down("Right Ctrl") or
         input.key_down("Left GUI") or input.key_down("Right GUI")
         if ui.popup_open(atlas.view) or ui.popup_open(themes.media_picker) or ui.popup_open(themes.confirm) then return end
@@ -1502,20 +1758,16 @@ fn preview_node(id : int) -> any
     return ui.child(parent, row.index)
 end
 
-fn render_guides(size : vec2)
-    if canvas.size(guide_canvas) != size then
-        canvas.resize(guide_canvas, convert(size.x, "int"), convert(size.y, "int"))
+fn render_guides(size : vec2, view : ui_node, overlay : ui_node)
+    ids := ui.item_selection(hierarchy)
+    defer free(ids)
+    nodes := []
+    defer free(nodes)
+    for id in ids then
+        node := preview_node(id)
+        if node != nil then add(nodes, node, adopt = false) end
     end
-    draw.target(guide_canvas)
-    draw.clear(#00000000)
-    node := preview_node(selected)
-    if node != nil then
-        bounds := ui.bounds(node)
-        if bounds.width > 0 and bounds.height > 0 then
-            draw.rect(bounds, #65b5ff, filled = false, thickness = 1)
-        end
-    end
-    draw.target(nil)
+    viewport.draw_guides(view, overlay, size, nodes, preview_node(selected), resize_allowed())
     guides_dirty = false
 end
 
@@ -1541,7 +1793,12 @@ export fn draw()
         preview_dirty = false
         guides_dirty = true
     end
-    if guides_dirty then render_guides(size) end
+    if editing() then
+        ui.layout(desktop, size = layout_size)
+        view := image_view()
+        overlay := guide_view()
+        if guides_dirty or viewport.changed(view, overlay) then render_guides(size, view, overlay) end
+    end
     themes.render()
     atlas.render()
     draw.clear(background)
@@ -1558,8 +1815,9 @@ export fn exit()
     free(desktop)
     themes.exit()
     atlas.exit()
+    viewport.exit()
     free(surface_canvas)
-    free(guide_canvas)
+    clear_resize()
     free(projection)
     free(property_rows)
     free(documents)

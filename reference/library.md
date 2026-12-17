@@ -1564,7 +1564,7 @@ ownership. After a successful call, the child array has been released.
 | `ui.stackpanel`, `ui.hbox`, `ui.vbox` | Lay out children in a horizontal or vertical sequence. StackPanel takes `axis`, defaulting to `ui.axis.HORIZONTAL`. Stretch children share extra space on the flow axis. |
 | `ui.flowpanel`, `ui.hflow`, `ui.vflow` | Wrap visible children onto new lines when the layout reaches the available main-axis size. Spacing separates items and lines. FlowPanel takes the same `axis` option as StackPanel. |
 | `ui.aspectratiopanel` | Fits a content rectangle of the requested `ratio` inside its available area. The ratio is width divided by height and defaults to 1. Set the panel's `anchor` to position that rectangle. |
-| `ui.splitpanel`, `ui.hsplit`, `ui.vsplit` | Lay out up to two panes around a draggable divider. Spacing defines the divider thickness and defaults to 6 pixels. SplitPanel takes `axis`, defaulting to horizontal. All three accept initial `position` from 0 to 1. |
+| `ui.splitpanel`, `ui.hsplit`, `ui.vsplit` | Lay out up to two panes around a draggable divider. Responsive controls measure against their allocated pane. Spacing defines the divider thickness and defaults to 6 pixels. SplitPanel takes `axis`, defaulting to horizontal. All three accept initial `position` from 0 to 1. |
 | `ui.tabpanel(children, spacing, padding, size, name)` | Uses each visible child's name as its tab caption. The first visible enabled child starts selected. Only the active page participates in content layout, drawing, hit testing and focus traversal. |
 | `ui.foldpanel(children, spacing, padding, size, name, title, expanded = true)` | Shows a collapsible header and an overlay body. The caption defaults to the node name. Click or activate the header to toggle the body. |
 | `ui.canvasview(canvas, children, size, padding, name, stretch = false)` | Displays a live canvas behind optional overlay children. The view retains the canvas, fits it proportionally by default, and updates intrinsic size when the canvas is resized. Omit the canvas to bind one later with `ui.set_canvas`. |
@@ -1579,6 +1579,11 @@ The new panels accept `children`, `spacing`, `padding`, `size`, and `name`, foll
 After layout, `ui.canvas_bounds(view)` returns the destination rectangle for
 a CanvasView's image in root coordinates. It accounts for padding and
 proportional fitting. A view with no drawable canvas returns an empty rectangle.
+`ui.set_canvas_transform(view, zoom = 1, pan = vec2(0, 0))` magnifies the
+already fitted image around the view's center and pans it in root-coordinate
+pixels. Zoom ranges from 0.01 to 64. Transformed images clip to the view's
+content area. The transform applies to the source image and preserves its
+intrinsic size and the layout of overlay children.
 
 | Function | Behavior |
 | --- | --- |
@@ -1590,8 +1595,14 @@ proportional fitting. A view with no drawable canvas returns an empty rectangle.
 | `ui.style(node, size, minimum, offset, padding, margin, horizontal : ui.align, vertical : ui.align, spacing, visible, enabled, clip, columns, anchor, layer, font_size, maximum, stretch_weight)` | Changes supplied values only. Use `ui.align.START`, `CENTER`, `END` or `STRETCH` on either axis. Use `-1` on either size axis for automatic sizing, and font size zero to inherit. An explicit size takes precedence over stretch. |
 | `ui.layout(root, position = vec2(0, 0), size = vec2(-1, -1)) -> rect` | Measures and arranges the tree. Supply available size per axis or let the root use its natural or explicit size. Can run without a display. |
 | `ui.bounds(node)`, `ui.position(node)`, `ui.scroll_offset(node)`, `ui.set_scroll(node, offset)` | Read the last laid-out bounds in root coordinates or the position relative to the parent. Scroll offsets are in pixels and are clamped to the content during layout. |
+| `ui.layout_info(node) -> dict` | Read owned layout details after layout. The record contains `bounds`, `content`, `margin_bounds`, `visible_bounds`, `size`, `minimum`, `maximum`, `alignment`, and an applicable `anchor` point. |
+| `ui.pick(root, position)` | Pick a borrowed node visually in root coordinates after layout, including passive and disabled controls. Uses draw order, visibility, clipping, and the active overlay stack. Returns nil if no node is available at the point. |
 | `ui.split_position(node)`, `ui.set_split_position(node, position)` | Read or set the requested divider fraction. Dragging and the focused divider's axis arrow keys update this value. The arranged divider respects pane minima when space permits. |
 | `ui.set_canvas(node, canvas, stretch = false)` | Rebinds a CanvasView. Pass nil to clear the source. A canvas uses its own filter setting. |
+
+The rectangles from `ui.layout_info` use root coordinates. The
+`visible_bounds` field accounts for clipping and hidden branches.
+`alignment` gives the fractional placement point on each axis.
 
 `maximum` and `stretch_weight` are per-axis vectors. A maximum of `-1`
 leaves that axis unbounded. A minimum takes precedence when it exceeds the

@@ -220,6 +220,9 @@ ui.tabpanel Use the names of child nodes as tab captions and expose the selected
 ui.foldpanel Add a header above a body that can be expanded or collapsed. Read or change its boolean state through ui.value and ui.set_value.
 ui.canvasview Show a live retained canvas in the UI with proportional fitting or optional stretching.
 ui.canvas_bounds Return the laid-out destination rectangle of the image in a CanvasView, accounting for padding and proportional fitting.
+ui.set_canvas_transform Zoom and pan a CanvasView's fitted image inside its content area.
+ui.layout_info Return owned geometry, limits, clipping and anchor details for a laid-out UI node.
+ui.pick Return a borrowed visual node at a point using retained paint order and clipping.
 ui.set_canvas Change or clear the canvas that a CanvasView retains.
 ui.toggleswitch Display and edit a boolean value with a sliding thumb.
 ui.hslider Edit a numeric range with a horizontal slider.

@@ -12,6 +12,7 @@ import window
 import "./main" as designer
 import "./recovery-driver" as recovery_driver
 import "./themes" as theme_editor
+import "./viewport-driver" as viewport_driver
 
 fn named(name : string) -> ui_node
     node := ui.find(designer.desktop, name)
@@ -324,6 +325,12 @@ export fn enter()
     if mode == "crash" or mode == "recover" or mode == "keep" or mode == "discard" then
         recovery_driver.run(root, mode)
         if mode == "crash" then return end
+    else if mode == "viewport_measure" or mode == "viewport_replay" then
+        viewport_driver.run(root, mode)
+        if mode == "viewport_measure" then
+            window.close()
+            return
+        end
     else if mode == "welcome" then
         designer.start("", true)
         verify_startup(root)

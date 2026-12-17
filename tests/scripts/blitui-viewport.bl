@@ -1,0 +1,184 @@
+import canvas
+import draw
+import image
+import input
+import math
+import path
+import text
+import ui
+import "./main" as designer
+import "./viewport" as viewport
+
+fn named(name : string) -> ui_node
+    node := ui.find(designer.desktop, name)
+    assert(node != nil, name)
+    return node
+end
+
+fn near(actual : float, expected : float)
+    assert(math.abs(actual - expected) < 0.01, "expected {expected}, got {actual}")
+end
+
+fn check_canvas_transform()
+    source := canvas.create(40, 20)
+    target := canvas.create(140, 140)
+    view := ui.canvasview(source, padding = 10)
+    ui.set_canvas_transform(view, zoom = 2, pan = vec2(15, -4))
+    draw.target(source)
+    draw.clear(#d16a35)
+    draw.target(target)
+    draw.clear(#0e121a)
+    ui.draw(view, position = vec2(20, 30), size = vec2(100, 100))
+    assert(ui.canvas_bounds(view) == rect(5, 36, 160, 80))
+    pixels := canvas.to_image(target)
+    assert(image.get_pixel(pixels, 25, 50) == #0e121a)
+    assert(image.get_pixel(pixels, 34, 38) == #0e121a)
+    assert(image.get_pixel(pixels, 34, 54) == #d16a35)
+    assert(image.get_pixel(pixels, 110, 54) == #0e121a)
+    draw.target(nil)
+    free(pixels)
+    free(view)
+    free(target)
+    free(source)
+end
+
+fn check_pick_and_layout()
+    lower := ui.panel(size = vec2(40, 32))
+    upper := ui.label("Top", name = "top")
+    ui.style(upper, size = vec2(40, 32), layer = 2, enabled = false,
+        padding = rect(2, 3, 4, 5), margin = rect(3, 4, 5, 6), offset = vec2(-8, 0))
+    root := ui.anchor([upper, lower], anchor = vec2(0.25, 0.25), padding = 8)
+    ui.style(root, clip = true)
+    ui.layout(root, position = vec2(20, 10), size = vec2(100, 80))
+    info := ui.layout_info(upper)
+    assert(info.bounds == rect(32, 27.5, 40, 32))
+    assert(info.content == rect(34, 30.5, 34, 24))
+    assert(info.margin_bounds == rect(29, 23.5, 48, 42))
+    assert(info.visible_bounds == info.bounds and info.anchor == vec2(50, 35.5))
+    assert(ui.pick(root, vec2(46, 37)) == upper)
+    assert(ui.pick(root, vec2(5, 5)) == nil)
+    ui.style(upper, offset = vec2(-32, 0))
+    ui.layout(root, position = vec2(20, 10), size = vec2(100, 80))
+    clipped := ui.layout_info(upper)
+    assert(clipped.visible_bounds == rect(28, 27.5, 20, 32))
+    assert(ui.pick(root, vec2(24, 35)) == root)
+    free(clipped)
+    free(info)
+    free(root)
+end
+
+fn poll()
+    input.poll()
+    designer.update(0)
+    designer.draw()
+end
+
+fn check_size(root : string, size : vec2)
+    definition := ui.read_blueprint("design.ui", root = root)
+    defer free(definition)
+    assert(definition.children[0].properties.size == size)
+    assert(definition.children[0].properties.offset == nil)
+end
+
+fn compare_pixels(root : string)
+    instance := ui.load(path.join(root, "design.ui"))
+    target := canvas.create(320, 180)
+    draw.target(target)
+    draw.clear(#0e121a)
+    ui.draw(instance, size = vec2(320, 180))
+    expected := canvas.to_image(target)
+    actual := canvas.to_image(designer.surface_canvas)
+    for y in 180 then
+        for x in 320 then assert(image.get_pixel(expected, x, y) == image.get_pixel(actual, x, y)) end
+    end
+    overlay := canvas.to_image(viewport.guides)
+    screen := ui.canvas_bounds(named("viewport_image"))
+    layer := ui.bounds(named("viewport_guides"))
+    handle_x := convert(math.round(screen.x - layer.x + 134 * screen.width / 320), "int")
+    handle_y := convert(math.round(screen.y - layer.y + 88 * screen.height / 180), "int")
+    assert(image.get_pixel(overlay, handle_x, handle_y) == #65b5ff)
+    draw.target(nil)
+    free(overlay)
+    free(expected)
+    free(actual)
+    free(target)
+    free(instance)
+end
+
+export fn run(root : string, mode : string)
+    designer.start(path.join(root, "design.ui"), true)
+    assert(ui.value(named("viewport_zoom")) == 125)
+    assert(ui.value(named("viewport_snap")) and ui.value(named("viewport_grid")) == 8)
+    ui.activate(named("viewport_fit"))
+    designer.draw()
+    tools_box := ui.bounds(viewport.tools)
+    layout_box := ui.bounds(named("viewport_layout"))
+    assert(layout_box.y + layout_box.height <= tools_box.y + tools_box.height)
+    view := named("viewport_image")
+    first := ui.canvas_bounds(view)
+    if mode == "viewport_measure" then
+        check_canvas_transform()
+        check_pick_and_layout()
+        print(first.x, first.y, first.width, first.height)
+        return
+    end
+
+    ui.activate(named("file_menu"))
+    ui.activate(named("recover_drafts"))
+    poll()
+    assert(ui.canvas_bounds(view) == first)
+    ui.activate(named("recovery_later"))
+    poll()
+    scaled := ui.canvas_bounds(view)
+    near(scaled.width, first.width * 1.15)
+    near(scaled.x + scaled.width * 96 / 320, first.x + first.width * 96 / 320)
+    near(scaled.y + scaled.height * 60 / 180, first.y + first.height * 60 / 180)
+    for index in 3 then poll() end
+    panned := ui.canvas_bounds(view)
+    near(panned.x, scaled.x + 30)
+    near(panned.y, scaled.y + 12)
+    poll()
+    assert(text.starts_with(ui.text(named("node_title")), "Target"), ui.text(named("node_title")))
+    poll()
+    ui.set_value(named("viewport_layout"), true)
+    for index in 5 then poll() end
+    assert(ui.text(named("status")) == "design.ui")
+    assert(text.ends_with(ui.text(named("viewport_readout")), "40 × 32"), ui.text(named("viewport_readout")))
+    for index in 3 then poll() end
+    assert(text.ends_with(ui.text(named("status")), "Unsaved changes"), ui.text(named("status")))
+    check_size(root, vec2(40, 32))
+    ui.activate(named("edit_menu"))
+    ui.activate(named("undo"))
+    designer.draw()
+    assert(text.ends_with(ui.text(named("viewport_readout")), "40 × 32"), ui.text(named("viewport_readout")))
+    ui.activate(named("edit_menu"))
+    ui.activate(named("redo"))
+    designer.draw()
+    ui.activate(named("save_button"))
+    check_size(root, vec2(64, 48))
+    compare_pixels(root)
+    ui.activate(named("run_preview"))
+    designer.draw()
+    assert(canvas.size(designer.surface_canvas) == vec2(320, 180))
+    ui.activate(named("run_preview"))
+    ui.activate(named("viewport_fit"))
+    designer.draw()
+    assert(ui.canvas_bounds(view) == first)
+    for index in 4 then poll() end
+    selected := ui.item_selection(named("hierarchy"))
+    assert(count(selected) == 2 and find(selected, 1) != nil and find(selected, 2) != nil)
+    free(selected)
+    ui.set_value(named("viewport_pan"), true)
+    for index in 3 then poll() end
+    assert(ui.canvas_bounds(view) == rect(first.x + 18, first.y - 9, first.width, first.height))
+    ui.set_value(named("viewport_pan"), false)
+    ui.set_value(named("viewport_zoom"), 150)
+    ui.set_value(named("viewport_grid"), 16)
+    ui.activate(named("view_menu"))
+    ui.activate(named("save_viewport_defaults"))
+    assert(ui.text(named("status")) == "Saved project preview defaults", ui.text(named("status")))
+    project := ui.open_project(root)
+    defer free(project)
+    assert(project.settings.preview.scale == 1.5 and project.settings.snap.grid == 16)
+    assert(project.settings.editor.layout_guides)
+end

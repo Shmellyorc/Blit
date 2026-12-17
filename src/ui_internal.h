@@ -54,6 +54,8 @@ typedef struct {
     CanvasObserver observer;
     Canvas *canvas;
     UiNode *node;
+    Vec2 pan;
+    double zoom;
     bool stretch;
 } UiCanvasBinding;
 

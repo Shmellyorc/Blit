@@ -244,6 +244,19 @@ ui.layout(split)
 assert(ui.bounds(lower) == rect(0, 0, 50, 100))
 free(split)
 
+flow_chip := ui.panel(size = vec2(20, 8))
+toolbar := ui.hflow([ui.panel(size = vec2(20, 8)), flow_chip], spacing = 2)
+ui.style(toolbar, horizontal = ui.align.STRETCH)
+shell := ui.vbox([toolbar, ui.panel(size = vec2(0, 20))], spacing = 3)
+ui.style(shell, horizontal = ui.align.STRETCH)
+split_toolbar := ui.hsplit([shell, ui.panel()], position = 0.33)
+assert(ui.layout(split_toolbar, size = vec2(101, -1)) == rect(0, 0, 101, 41))
+assert(ui.bounds(toolbar).height == 18 and ui.bounds(flow_chip).y == 10)
+ui.set_split_position(split_toolbar, 0.7)
+assert(ui.layout(split_toolbar, size = vec2(101, -1)).height == 31)
+assert(ui.bounds(toolbar).height == 8 and ui.bounds(flow_chip).y == 0)
+free(split_toolbar)
+
 too_many := [ui.panel(), ui.panel(), ui.panel()]
 try
     ui.hsplit(too_many)

@@ -101,6 +101,20 @@ static void canvas_view_resized(CanvasObserver *observer)
     ui_dirty(binding->node, true);
 }
 
+static UiCanvasBinding *make_canvas_binding(UiNode *node)
+{
+    if (!ui_make_node_overrides(node)) return NULL;
+    UiCanvasBinding *binding = node->node_overrides->canvas;
+    if (binding) return binding;
+    binding = calloc(1, sizeof *binding);
+    if (!binding) return NULL;
+    binding->observer.resized = canvas_view_resized;
+    binding->node = node;
+    binding->zoom = 1;
+    node->node_overrides->canvas = binding;
+    return binding;
+}
+
 bool ui_canvas_stretch_default(const UiNode *node)
 {
     return node->node_overrides && node->node_overrides->authored_canvas_stretch;
@@ -112,12 +126,8 @@ const char *ui_set_canvas(UiNode *node, Canvas *canvas, bool stretch)
     UiCanvasBinding *binding = node->node_overrides ? node->node_overrides->canvas : NULL;
     if (!binding) {
         if (!canvas) return NULL;
-        if (!ui_make_node_overrides(node)) return "out of memory configuring canvas view";
-        binding = calloc(1, sizeof *binding);
+        binding = make_canvas_binding(node);
         if (!binding) return "out of memory binding canvas view";
-        binding->observer.resized = canvas_view_resized;
-        binding->node = node;
-        node->node_overrides->canvas = binding;
     }
     binding->stretch = stretch;
     if (binding->canvas != canvas) {
@@ -126,6 +136,18 @@ const char *ui_set_canvas(UiNode *node, Canvas *canvas, bool stretch)
         if (canvas) canvas_observe(canvas, &binding->observer);
         ui_dirty(node, true);
     }
+    return NULL;
+}
+
+const char *ui_set_canvas_transform(UiNode *node, double zoom, Vec2 pan)
+{
+    if (node->kind != UI_CANVASVIEW) return "canvas transform requires a canvas view";
+    if (!(zoom >= 0.01 && zoom <= 64 && fabs(pan.x) <= 1e7 && fabs(pan.y) <= 1e7))
+        return "canvas view zoom or pan is out of range";
+    UiCanvasBinding *binding = make_canvas_binding(node);
+    if (!binding) return "out of memory configuring canvas view";
+    binding->zoom = zoom;
+    binding->pan = pan;
     return NULL;
 }
 
@@ -781,7 +803,8 @@ const char *ui_configure_layout(UiNode *node, UiStyle style, unsigned fields, Ui
         return "invalid UI maximum size, stretch weight, direction or aspect ratio";
     }
     UiLayoutOptions old = ui_layout_options(node);
-    bool measure = !same_size(old.maximum, options.maximum) || old.axis != options.axis || old.ratio != options.ratio;
+    bool measure = !same_size(old.maximum, options.maximum) || old.axis != options.axis || old.ratio != options.ratio ||
+                   (node->responsive_layout && ui_split_kind(node->kind) && old.split != options.split);
     bool arrange = !same_size(old.weight, options.weight) || old.split != options.split;
     if (measure || arrange) {
         if (!ui_make_node_overrides(node)) return "out of memory configuring UI layout";
