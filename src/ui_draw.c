@@ -105,6 +105,14 @@ static const char *part_box(const UiDraw *draw, const UiNode *node, Rect box, Ui
     return rule ? paint_part(draw->graphics, box, rule, tint) : fill(draw->graphics, box, fallback);
 }
 
+static double line_thickness(const UiPartRule *rule, bool horizontal)
+{
+    if (!rule || !rule->image) return 1;
+    if (rule->patch.source[2]) return rule->patch.source[horizontal ? 3 : 2];
+    ImageView view = image_view(rule->image);
+    return horizontal ? view.height : view.width;
+}
+
 static UiPartState chrome_state(const UiDraw *draw, const UiNode *node, UiPart part, UiPartState fallback)
 {
     const UiInteraction *interaction = draw->interaction;
@@ -370,6 +378,7 @@ static const char *draw_text_span(const UiDraw *draw, const UiNode *node, Vec2 o
     if (first >= end) return NULL;
     bool underline = component == UI_PART_COMPOSITION;
     const UiPartRule *part = part_rule(node, component, underline ? UI_PART_FOCUSED : UI_PART_SELECTED, UI_PART_FOCUSED);
+    double height = underline ? line_thickness(part, true) : layout->size * 1.2;
     const char *failure = NULL;
     for (size_t i = 0; i < layout->count && !failure; ++i) {
         const TextGlyph *glyph = layout->glyphs + i;
@@ -379,7 +388,7 @@ static const char *draw_text_span(const UiDraw *draw, const UiNode *node, Vec2 o
             double scale = glyph->advance / (glyph->through - glyph->cluster);
             double inset = (glyph->rtl ? glyph->through - last : start - glyph->cluster) * scale;
             Rect box = {origin.x + glyph->x + inset, origin.y + glyph->y + (underline ? 1 : -layout->size),
-                        (last - start) * scale, underline ? 1 : layout->size * 1.2};
+                        (last - start) * scale, height};
             failure = part ? paint_part(draw->graphics, box, part, tint) :
                              fill(draw->graphics, box, fallback);
         }
@@ -413,8 +422,9 @@ static const char *draw_edit_marker(const UiDraw *draw, const UiNode *node, Vec2
     const TextLayout *layout = ui_display_glyphs(node);
     Vec2 cursor = ui_editing_caret(node);
     double height = fmax(layout->size, 1);
-    const char *failure = part_box(draw, node, (Rect){origin.x + cursor.x, origin.y + cursor.y - height, 1, height},
-                                   UI_PART_CARET, UI_PART_FOCUSED, tint, accent);
+    const UiPartRule *caret = part_rule(node, UI_PART_CARET, UI_PART_FOCUSED, UI_PART_NORMAL);
+    Rect box = {origin.x + cursor.x, origin.y + cursor.y - height, line_thickness(caret, false), height};
+    const char *failure = caret ? paint_part(draw->graphics, box, caret, tint) : fill(draw->graphics, box, accent);
     if (!failure && layout != &node->glyphs) {
         const UiComposition *composition = ui_composition(node);
         uint32_t first = ui_text_clusters((Text){composition->preview.data, composition->first});
@@ -660,14 +670,17 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
         failure = draw_range(draw, node, theme, tint, state, skinned);
     } else if (ui_separator_kind(node->kind)) {
         Rect line = ui_content_bounds(node);
-        if (ui_range_style(node).axis == UI_AXIS_HORIZONTAL) {
-            line.y += fmax(0, line.height - 1) * 0.5;
-            line.height = fmin(1, line.height);
+        const UiPartRule *divider = part_rule(node, UI_PART_DIVIDER, state, UI_PART_NORMAL);
+        bool horizontal = ui_range_style(node).axis == UI_AXIS_HORIZONTAL;
+        double thickness = line_thickness(divider, horizontal);
+        if (horizontal) {
+            line.y += fmax(0, line.height - thickness) * 0.5;
+            line.height = fmin(thickness, line.height);
         } else {
-            line.x += fmax(0, line.width - 1) * 0.5;
-            line.width = fmin(1, line.width);
+            line.x += fmax(0, line.width - thickness) * 0.5;
+            line.width = fmin(thickness, line.width);
         }
-        failure = part_box(draw, node, line, UI_PART_DIVIDER, state, tint, accent);
+        failure = divider ? paint_part(draw->graphics, line, divider, tint) : fill(draw->graphics, line, accent);
     } else if (ui_split_kind(node->kind)) {
         failure = draw_split(draw, node, state, tint, color_multiply(tint, theme->colors[UI_SURFACE_COLOR]), text);
     } else if (node->kind == UI_CANVASVIEW) {

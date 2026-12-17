@@ -34,6 +34,9 @@ def author(project):
 
 
 def editing_trace(project):
+    project = project / "editing"
+    project.mkdir()
+
     def key(code, modifiers=0):
         return struct.pack("<BHHB", 1, code, modifiers, 0) + struct.pack("<BHHB", 2, code, modifiers, 0)
 
@@ -62,8 +65,17 @@ def editing_trace(project):
                       + frame(2, key(74))
                       + frame(6, key(74) + key(79) * 2)
                       + frame(6, key(79) * 3))
-    shutil.copyfile(SOURCE / "tests/scripts/ui_editing_draw.bl", project / "editing.bl")
-    assert command(BLIT, project, "--replay-input", trace, "editing.bl") == "Retained text editing paint verified"
+    script = "editing.bl"
+    expected = "Retained text editing paint verified"
+    shutil.copyfile(SOURCE / "tests/scripts/ui_editing_draw.bl", project / script)
+    assert command(BLIT, project, "--replay-input", trace, script) == expected
+    if PACKAGE:
+        (project / "publish.json").write_text(json.dumps({
+            "name": "Editor Skin Fixture", "id": "org.blit.editor-skin-fixture", "version": "1.0.0",
+        }), encoding="utf-8")
+        packaged = Path(command(BLIT, project, "build", "--backend", "vm", script).splitlines()[-1])
+        assert not list(packaged.parent.rglob("*.bl"))
+        assert command(packaged, packaged.parent, "--blit-replay-input", trace) == expected
 
 
 def chrome_trace(project):

@@ -2005,6 +2005,11 @@ it while keeping the drag area. A custom divider without a grip rule paints
 the full divider. SpinBox and ScrollBar buttons resolve hover and press for
 each button.
 
+On a separator, an image or ninepatch `DIVIDER` takes its thickness from
+the image or patch source across the separator's axis. It centers inside
+the content bounds and fits within them. Set the separator's size or
+minimum to make room for thicker art. Solid dividers use a one-pixel stroke.
+
 Popup buttons use `POPUP` for the overlay surface. It uses the pressed state
 during pointer capture, hover while the pointer is inside, and focus while
 the opener has keyboard focus. The disabled opener has no popup surface.
@@ -2016,7 +2021,9 @@ pointer capture on its own row. Color editors use `TRACK`, `FILL` and
 `THUMB` for channel sliders. `SWATCH` paints beneath the chosen color in the
 button and editor, where it shows through according to alpha. Text entry uses
 `SELECTION`, `CARET`, and `COMPOSITION` for the selection, insertion caret,
-and composition underline respectively. TextBox, TextArea, and SpinBox
+and composition underline respectively. An image or ninepatch supplies the
+caret's width or the underline's height from its source. Solid paints keep
+their one-pixel thickness. TextBox, TextArea, and SpinBox
 lay out provisional IME text with the surrounding caption. The IME's
 caret and selected clause use the same skin parts. Committing text updates
 the TextBox or TextArea value and the SpinBox draft. SpinBox updates its

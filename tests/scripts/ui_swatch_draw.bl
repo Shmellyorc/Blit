@@ -28,6 +28,10 @@ fn author()
             {part := ui.part.BACKGROUND, color := #a06833},
             {part := ui.part.DIVIDER, color := #00000000}
         ]},
+        {control := ui.control.HSEPARATOR, variation := "ornate", parts := [
+            {part := ui.part.DIVIDER, color := #7eadcf, image := "assets/swatch.png", region := rect(4, 2, 5, 5),
+             patch := ninepatch(rect(0, 0, 5, 5), rect(1, 1, 1, 1))}
+        ]},
         {control := ui.control.UIWINDOW, parts := [
             {part := ui.part.POPUP, color := #20384a},
             {part := ui.part.TITLE_BAR, color := #4d6380},
@@ -173,6 +177,51 @@ fn verify_overlay_focus(target : canvas)
     end
 end
 
+fn verify_separator_images(target : canvas)
+    horizontal := ui.hseparator()
+    ui.style(horizontal, size = vec2(70, 11))
+    theme := ui.load_theme("assets/swatch.uitheme")
+    ui.set_theme(horizontal, theme)
+    free(theme)
+    ui.set_variation(horizontal, "ornate")
+    drawn := pixels(horizontal, target)
+    assert(image.get_pixel(drawn, 20, 2) == #a06833)
+    assert(image.get_pixel(drawn, 20, 3) == #7eadcf, "The separator must use its atlas region's height")
+    assert(image.get_pixel(drawn, 20, 6) == #7eadcf and image.get_pixel(drawn, 20, 7) == #a06833)
+    free(drawn)
+
+    ui.style(horizontal, size = vec2(-1, 11))
+    menu := ui.popupmenu([ui.menuitem("Open"), horizontal, ui.menuitem("Close")], size = vec2(140, 85))
+    root := ui.panel(menu)
+    ui.open_popup(menu)
+    drawn = pixels(root, target)
+    bounds := ui.bounds(horizontal)
+    assert(bounds.height == 11 and bounds.width > 70)
+    row := convert(bounds.y, "int")
+    edge := convert(bounds.x + bounds.width, "int") - 2
+    assert(image.get_pixel(drawn, edge, row + 2) == #a06833)
+    assert(image.get_pixel(drawn, edge, row + 3) == #7eadcf)
+    assert(image.get_pixel(drawn, edge, row + 6) == #7eadcf)
+    free(drawn)
+    free(root)
+
+    vertical := ui.vseparator()
+    defer free(vertical)
+    ui.style(vertical, size = vec2(9, 48))
+    ribbon := image.create(3, 1, #b68fdd)
+    ui.skin_part(vertical, ui.part.DIVIDER, ribbon)
+    free(ribbon)
+    drawn = pixels(vertical, target)
+    assert(image.get_pixel(drawn, 2, 7) == #121c26 and image.get_pixel(drawn, 3, 7) == #b68fdd)
+    assert(image.get_pixel(drawn, 5, 7) == #b68fdd and image.get_pixel(drawn, 6, 7) == #121c26)
+    free(drawn)
+    ui.skin_part(vertical, ui.part.DIVIDER, #968941, state = ui.state.DISABLED)
+    ui.style(vertical, enabled = false)
+    drawn = pixels(vertical, target)
+    assert(image.get_pixel(drawn, 3, 7) == #121c26 and image.get_pixel(drawn, 4, 7) == #968941)
+    free(drawn)
+end
+
 fn qualify()
     picker := ui.load("assets/swatch.ui")
     target := canvas.create(200, 180)
@@ -230,6 +279,7 @@ fn qualify()
     assert(image.get_pixel(actual, 4, 10) == #121c26)
     free(actual)
     free(separator)
+    verify_separator_images(target)
     verify_window_frames(target)
     verify_overlay_focus(target)
     draw.target(nil)

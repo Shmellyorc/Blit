@@ -840,12 +840,24 @@ fn verify_theme_samples(root : string)
     defer free(controls)
     draft := {rules := []}
     defer free(draft)
+    divider_image := image.create(3, 5, #ef965b)
+    image.save(divider_image, path.join(root, "gallery-divider.png"))
+    free(divider_image)
     for control in controls then
         info := ui.control_info(control)
         paints := []
-        for part in info.parts then add(paints, {part := part.part, color := #3dbdb7}) end
+        for part in info.parts then
+            if control == ui.control.HSEPARATOR and part.part == ui.part.DIVIDER then
+                add(paints, {part := part.part, image := "gallery-divider.png",
+                    patch := ninepatch(rect(0, 0, 3, 5), rect(1, 1, 1, 1))})
+            else
+                add(paints, {part := part.part, color := #3dbdb7})
+            end
+        end
         free(info)
-        add(draft.rules, {control := control, variation := "example", parts := paints})
+        rule := {control := control, variation := "example", parts := paints}
+        if control == ui.control.HSEPARATOR then rule.style = {minimum := vec2(12, 9)} end
+        add(draft.rules, rule)
     end
     ui.save_theme("gallery.uitheme", draft, root = root)
     theme_editor.open(root, "gallery.uitheme")
@@ -859,6 +871,13 @@ fn verify_theme_samples(root : string)
         assert(ui.popup_open(dialog), kind)
         preview := canvas.to_image(theme_editor.preview_canvas)
         matched := contains_color(preview, vec2(335, 478), #3dbdb7)
+        if controls[index] == ui.control.HSEPARATOR then
+            thickness := 0
+            for y in 40 then
+                if image.get_pixel(preview, 20, y) == #ef965b then thickness += 1 end
+            end
+            assert(thickness == 5, "The theme gallery must use the separator patch thickness")
+        end
         free(preview)
         assert(matched, "{kind} preview did not draw its component paint")
     end

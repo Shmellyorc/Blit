@@ -778,8 +778,26 @@ ui.skin_part(split, ui.part.HANDLE, #7fbcfa, state = ui.state.PRESSED)
 free(split)
 ```
 
-To replace a separator's centered stroke with a full-height paint, style its
-`BACKGROUND` and give `DIVIDER` a transparent color.
+### Skin a menu separator
+
+An image or ninepatch sets the thickness of a separator's `DIVIDER` from
+its source. Give the separator enough room in its cross axis. It will
+center the paint and use the row's width inside a popup menu. You can
+still use `BACKGROUND` independently behind the divider.
+
+```blit
+import image
+import ui
+
+divider := ui.hseparator()
+ui.style(divider, minimum = vec2(1, 7))
+art := image.create(3, 5, #547391)
+ui.skin_part(divider, ui.part.DIVIDER, art,
+    patch = ninepatch(rect(0, 0, 3, 5), rect(1, 1, 1, 1)))
+free(art)
+menu := ui.popupmenu([ui.menuitem("Open"), divider, ui.menuitem("Close")])
+free(menu)
+```
 
 ### Add step buttons to a scrollbar
 
@@ -801,6 +819,10 @@ Use the same text-editing parts on a TextBox or TextArea. When a platform
 input method is active, the control displays the provisional text within
 the caption and underlines it with `COMPOSITION`. The control's value changes
 on commit.
+
+An image or ninepatch `CARET` uses its source width. An image or ninepatch
+`COMPOSITION` uses its source height for the underline. Solid paints use a
+one-pixel stroke.
 
 Arrow keys follow the displayed text and the editor keeps combining accents
 and emoji sequences together when you select or delete them.
