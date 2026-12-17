@@ -317,6 +317,7 @@ jobs:
           else
             export SDL_GPU_DRIVER=vulkan
           fi
+          python -B tests/blitui_sdk.py "$installed/sdk" "${options[@]}" | tee blitui-sdk.log
           BLIT_RUNTIME_DIR="$installed" python -B tests/release_examples.py --build-only \
             "$blit" "$PWD" "$RUNNER_TEMP/blit-examples"
           cmake -E chdir "$RUNNER_TEMP" cmake -E tar \
@@ -349,6 +350,7 @@ jobs:
             blit-${{ matrix.target }}-examples.tar.gz
             SHA256SUMS
             example-replay.log
+            blitui-sdk.log
           if-no-files-found: error
 
   macos-universal:
@@ -529,6 +531,7 @@ jobs:
           if [[ "$BLIT_GRAPHICS_AVAILABLE" != true ]]; then
             options+=(--headless)
           fi
+          python -B tests/blitui_sdk.py "$sdk" "${options[@]}" | tee blitui-sdk.log
           python -B tests/release_examples.py --verify-only universal/blit-examples "${options[@]}" \
             | tee example-replay.log
           (cd universal && shasum -a 256 -c SHA256SUMS)
@@ -538,4 +541,5 @@ jobs:
           path: |
             graphics-device.log
             example-replay.log
+            blitui-sdk.log
           if-no-files-found: error

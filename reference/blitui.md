@@ -157,3 +157,8 @@ bundled target runtime or the matching staged qualified target. Pass
 `--runtime` when the redistributable target is stored in a separate
 directory. Add the resulting SDK's `bin` directory to PATH to run
 `blitui` from any project.
+
+From the Blit source checkout, run
+`python -B tests/blitui_sdk.py /path/to/extracted-sdk` to verify the installed
+launcher and workspace workflows. Use `--headless` to check the launcher and
+game archive on a machine without a graphics device.

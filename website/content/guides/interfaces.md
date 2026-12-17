@@ -176,10 +176,11 @@ free(project)
 
 ### Edit a blueprint with blitui
 
-Run `blitui` to choose a project folder or pass a project, manifest or
-blueprint path on the command line. Use the Blueprints browser to open
-several documents and the Hierarchy to select a control. Choose an exposed
-property in the inspector, edit its value, and apply the change. File →
+With the SDK's `bin` directory on PATH, run `blitui` to choose a project folder
+or pass a project, manifest or blueprint path on the command line. Use the
+Blueprints browser to open several documents and the Hierarchy to select a
+control. Choose an exposed property in the inspector, edit its value, and
+apply the change. File →
 Save blueprint rebuilds saved blueprints that depend on the changed file.
 Choose **File → Rebuild linked blueprints** after changing components outside
 the editor or to retry an interrupted rebuild.

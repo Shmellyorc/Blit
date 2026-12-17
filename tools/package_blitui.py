@@ -49,16 +49,13 @@ def install(sdk, target, runtime):
         if macos:
             if not output.is_dir() or output.suffix != ".app":
                 raise ValueError(f"Expected a published app bundle at {output}")
-            bundle = work / "bundle"
-            bundle.mkdir()
-            output.rename(bundle / output.name)
             executable = Path(output.name, "Contents", "MacOS", f"game-{output.stem}")
         else:
             if not output.is_file():
                 raise ValueError(f"Expected a published executable at {output}")
-            bundle = output.parent
             executable = Path(output.name)
 
+        bundle = output.parent
         if not (bundle / executable).is_file():
             raise ValueError(f"The published designer is missing its executable {executable}")
         staged = work / launcher.name
