@@ -209,7 +209,7 @@ static const char *draw_background(const UiDraw *draw, const UiNode *node, const
             color = theme->colors[select[state]];
         }
     }
-    return fill(draw->graphics, node->bounds, color_multiply(tint, color));
+    return fill(draw->graphics, node->bounds, tint == UINT32_MAX ? color : color_multiply(tint, color));
 }
 
 static const char *draw_range_parts(const UiDraw *draw, const UiNode *node, UiRangeGeometry geometry, UiPartState state,
@@ -738,19 +738,25 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
     if (!node->style.visible || !drawable(clip)) {
         return NULL;
     }
-    tint = color_multiply(tint, node->tint);
+    bool own_visible = drawable(ui_intersection(node->bounds, clip));
+    if (!own_visible && !node->child_count) return NULL;
+    if (node->tint != UINT32_MAX) tint = color_multiply(tint, node->tint);
     enabled &= node->style.enabled;
-    ui_merge_colors(&overrides, &node->theme, node->theme.defined);
-    UiTheme theme = default_theme;
-    ui_merge_colors(&theme, &node->themed_colors, node->themed_colors.defined);
-    ui_merge_colors(&theme, &overrides, overrides.defined);
+    if (node->theme.defined) ui_merge_colors(&overrides, &node->theme, node->theme.defined);
+    const UiTheme *theme = &default_theme;
+    UiTheme resolved;
+    if (node->themed_colors.defined || overrides.defined) {
+        resolved = default_theme;
+        ui_merge_colors(&resolved, &node->themed_colors, node->themed_colors.defined);
+        ui_merge_colors(&resolved, &overrides, overrides.defined);
+        theme = &resolved;
+    }
     UiSkinState state = skin_state(draw, node, enabled);
     const UiSkin *skin = ui_effective_skin(node);
     Image *image = NULL;
     if (skin) {
         image = skin->images[state] ? skin->images[state] : skin->images[UI_NORMAL];
     }
-    bool own_visible = drawable(ui_intersection(node->bounds, clip));
     const UiPartRule *background = NULL;
     if (own_visible && (node->has_themed_parts || node->node_overrides)) {
         UiPartState fallback = UI_PART_NORMAL;
@@ -763,23 +769,24 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
     }
     const char *failure = NULL;
     if (own_visible) {
-        if (ui_overlay_kind(node->kind) && !background && !image && !node->has_background &&
-            !(theme.defined & (1u << UI_BACKGROUND_COLOR))) {
-            failure = fill(draw->graphics, node->bounds, color_multiply(tint, theme.colors[UI_SURFACE_COLOR]));
+        if (!background && !image && !node->has_background && !(theme->defined & (1u << UI_BACKGROUND_COLOR)) &&
+            ui_overlay_kind(node->kind)) {
+            failure = fill(draw->graphics, node->bounds, color_multiply(tint, theme->colors[UI_SURFACE_COLOR]));
         } else {
-            failure = draw_background(draw, node, &theme, tint, state, image, skin, background);
+            failure = draw_background(draw, node, theme, tint, state, image, skin, background);
         }
     }
     if (!failure && own_visible && node->kind == UI_SPINBOX) {
-        failure = draw_spin_buttons(draw, node, &theme, tint, (UiPartState)state);
+        failure = draw_spin_buttons(draw, node, theme, tint, (UiPartState)state);
     }
     Rect content_clip = node->style.clip ? ui_intersection(ui_content_bounds(node), clip) : clip;
     if (!failure && node->style.clip) {
         failure = set_draw_scissor(draw, &content_clip);
     }
+    bool items = node->node_overrides && ui_has_items(node);
     if (!failure && own_visible && drawable(content_clip)) {
         if (ui_has_header(node->kind)) {
-            failure = draw_headers(draw, node, &theme, content_clip, tint, enabled);
+            failure = draw_headers(draw, node, theme, content_clip, tint, enabled);
             Rect body = ui_page_body(node);
             if (!failure) {
                 failure = part_box(draw, node, body, UI_PART_PAGE, (UiPartState)state, tint, 0);
@@ -788,17 +795,17 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
                 content_clip = ui_intersection(body, content_clip);
                 failure = set_draw_scissor(draw, &content_clip);
             }
-        } else if (ui_has_items(node)) {
-            failure = draw_collection(draw, node, &theme, overrides, content_clip, tint, enabled);
-        } else {
-            failure = draw_control(draw, node, &theme, tint, (UiPartState)state, image && !background, content_clip);
+        } else if (items) {
+            failure = draw_collection(draw, node, theme, overrides, content_clip, tint, enabled);
+        } else if (ui_control_has(node->kind, UI_CONTROL_TEXT) || ui_control_specs[node->kind].parts) {
+            failure = draw_control(draw, node, theme, tint, (UiPartState)state, image && !background, content_clip);
         }
     }
     if (!failure && ui_titled_overlay(node->kind) && node->style.clip) {
         content_clip = ui_intersection(content_clip, ui_overlay_body(node));
         failure = set_draw_scissor(draw, &content_clip);
     }
-    if (!failure && drawable(content_clip) && !ui_has_items(node)) {
+    if (!failure && node->child_count && drawable(content_clip) && !items) {
         if (node->kind == UI_TABPANEL) {
             UiNode *active = ui_pages(node)->active;
             if (active) failure = draw_node(draw, active, overrides, tint, content_clip, enabled);
@@ -817,7 +824,7 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
         failure = failure ? failure : restored;
     }
     if (!failure && own_visible && node->kind == UI_WINDOW)
-        failure = draw_window_grip(draw, node, tint, color_multiply(tint, theme.colors[UI_TEXT_COLOR]));
+        failure = draw_window_grip(draw, node, tint, color_multiply(tint, theme->colors[UI_TEXT_COLOR]));
     if (!failure && own_visible && enabled && draw->interaction && draw->interaction->drag.active &&
         object_handle_equal(draw->interaction->drag.target, node->handle)) {
         bool accepted = draw->interaction->drag.accepted;
@@ -839,7 +846,7 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
     if (!failure && own_visible && enabled && object_handle_equal(node->handle, draw->focused)) {
         const UiPartRule *focus = part_rule(node, UI_PART_FOCUS, UI_PART_FOCUSED, UI_PART_NORMAL);
         failure = focus ? paint_part(draw->graphics, node->bounds, focus, tint) :
-                          draw_rect(draw->graphics, node->bounds, false, 1, color_multiply(tint, theme.colors[UI_FOCUS_COLOR]));
+                          draw_rect(draw->graphics, node->bounds, false, 1, color_multiply(tint, theme->colors[UI_FOCUS_COLOR]));
     }
     return failure;
 }

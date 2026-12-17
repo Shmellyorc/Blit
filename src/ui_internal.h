@@ -285,7 +285,7 @@ static inline bool ui_participates(const UiNode *node)
 
 static inline bool ui_in_flow(const UiNode *node)
 {
-    return ui_participates(node) && !ui_overlay_kind(node->kind);
+    return ui_participates(node) && !ui_control_has(node->kind, UI_CONTROL_FLOATING);
 }
 
 static inline bool ui_titled_overlay(UiKind kind)

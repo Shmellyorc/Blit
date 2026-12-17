@@ -367,8 +367,14 @@ TextLayoutOptions ui_resolved_text_style(const UiNode *node)
     return options;
 }
 
+static bool rule_has_appearance(const UiThemeRule *rule)
+{
+    return rule->fields || rule->font || rule->text_fields || rule->colors.defined || rule->skin.defined;
+}
+
 static void apply_rule(UiNode *node, const UiThemeRule *rule, unsigned *fields)
 {
+    if (!rule_has_appearance(rule)) return;
     copy_style(&node->style, &rule->style, rule->fields & ~*fields);
     *fields |= rule->fields;
     ui_merge_colors(&node->themed_colors, &rule->colors, ~node->themed_colors.defined);
@@ -384,7 +390,7 @@ static void apply_rule(UiNode *node, const UiThemeRule *rule, unsigned *fields)
     node->themed_text_fields |= (uint8_t)rule->text_fields;
 }
 
-void ui_refresh_appearance(UiNode *node)
+static void reset_appearance(UiNode *node)
 {
     node->style = node->authored_style;
     node->themed_colors.defined = 0;
@@ -392,32 +398,63 @@ void ui_refresh_appearance(UiNode *node)
     node->themed_skin = NULL;
     node->has_themed_parts = false;
     node->themed_text_fields = 0;
-    unsigned fields = node->style_overrides;
+}
+
+static void apply_theme(UiNode *node, const UiThemeResource *theme, unsigned *fields)
+{
+    const UiThemeRule *specific = &theme->rules[node->kind];
+    const UiThemeRule *general = &theme->rules[UI_ALL];
+    node->has_themed_parts |= specific->parts != NULL || general->parts != NULL;
     Text variation = node->node_overrides ? node->node_overrides->variation : (Text){0};
+    if (variation.length) {
+        const UiThemeRule *named = find_variation(theme, node->kind, variation);
+        if (named) apply_rule(node, named, fields);
+        named = find_variation(theme, UI_ALL, variation);
+        if (named) apply_rule(node, named, fields);
+    }
+    apply_rule(node, specific, fields);
+    apply_rule(node, general, fields);
+}
+
+void ui_refresh_appearance(UiNode *node)
+{
+    reset_appearance(node);
+    unsigned fields = node->style_overrides;
     for (const UiNode *ancestor = node; ancestor; ancestor = ancestor->parent) {
-        const UiThemeResource *theme = ancestor->theme_resource;
-        if (theme) {
-            node->has_themed_parts |= theme->rules[node->kind].parts != NULL || theme->rules[UI_ALL].parts != NULL;
-            const UiThemeRule *rules[4];
-            appearance_rules(theme, node->kind, variation, rules);
-            for (size_t i = 0; i < 4; ++i) {
-                if (rules[i]) apply_rule(node, rules[i], &fields);
-            }
-        }
+        if (ancestor->theme_resource) apply_theme(node, ancestor->theme_resource, &fields);
     }
 }
 
-static void refresh_subtree(UiNode *node, bool layout)
+static void refresh_subtree(UiNode *node, bool layout, const UiThemeResource **themes, size_t count)
 {
-    ui_refresh_appearance(node);
+    if (node->theme_resource) themes[count++] = node->theme_resource;
+    reset_appearance(node);
+    unsigned fields = node->style_overrides;
+    for (size_t i = count; i > 0; --i) apply_theme(node, themes[i - 1], &fields);
     node->measure_dirty |= layout;
     node->arrange_dirty |= layout;
     if (layout && ui_has_header(node->kind)) ui_pages(node)->headers_dirty = true;
     for (size_t i = 0; i < node->child_count; ++i) {
-        refresh_subtree(node->children[i], layout);
+        refresh_subtree(node->children[i], layout, themes, count);
     }
     UiNode *tooltip = ui_tooltip(node);
-    if (tooltip) refresh_subtree(tooltip, layout);
+    if (tooltip) refresh_subtree(tooltip, layout, themes, count);
+}
+
+static void refresh_with_inheritance(UiNode *node, bool layout)
+{
+    const UiThemeResource *themes[UI_DEPTH_LIMIT];
+    size_t count = 0;
+    for (const UiNode *ancestor = node->parent; ancestor; ancestor = ancestor->parent) {
+        if (ancestor->theme_resource) themes[count++] = ancestor->theme_resource;
+    }
+    // Descendants extend this path as they are visited. The nearest rule wins.
+    for (size_t i = 0; i < count / 2; ++i) {
+        const UiThemeResource *first = themes[i];
+        themes[i] = themes[count - 1 - i];
+        themes[count - 1 - i] = first;
+    }
+    refresh_subtree(node, layout, themes, count);
 }
 
 void ui_refresh_theme_tree(UiNode *node)
@@ -425,7 +462,7 @@ void ui_refresh_theme_tree(UiNode *node)
     if (ui_in_flow(node)) {
         ui_dirty(node->parent, true);
     }
-    refresh_subtree(node, true);
+    refresh_with_inheritance(node, true);
 }
 
 static void refresh_attached(UiThemeResource *theme, bool layout)
@@ -439,7 +476,7 @@ static void refresh_attached(UiThemeResource *theme, bool layout)
             if (layout && ui_in_flow(node)) {
                 ui_dirty(node->parent, true);
             }
-            refresh_subtree(node, layout);
+            refresh_with_inheritance(node, layout);
         }
     }
 }
@@ -494,7 +531,7 @@ size_t ui_theme_rule_count(const UiThemeResource *theme)
     size_t count = 0;
     for (size_t i = 0; i < UI_CONTROL_COUNT; ++i) {
         const UiThemeRule *rule = &theme->rules[i];
-        count += rule->fields || rule->font || rule->text_fields || rule->colors.defined || rule->skin.defined || rule->parts;
+        count += rule_has_appearance(rule) || rule->parts;
     }
     for (const UiThemeVariation *item = theme->variations; item; item = item->next) ++count;
     return count;

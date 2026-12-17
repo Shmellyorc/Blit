@@ -137,4 +137,21 @@ assert(ui.layout(container) == rect(0, 0, 24, 12))
 free(variants)
 free(container)
 
+// A retained tree can carry a theme at every level, including the leaf.
+deep_theme := ui.theme_create()
+ui.theme_style(deep_theme, ui.control.LABEL, size = vec2(26, 14))
+deep := [ui.label("", name = "deep")]
+ui.set_theme(deep[0], deep_theme)
+for depth in 63 then
+    child := remove(deep, 0)
+    wrapper := ui.panel(child, padding = 0)
+    ui.set_theme(wrapper, deep_theme)
+    add(deep, wrapper)
+end
+ui.theme_style(deep_theme, ui.control.LABEL, size = vec2(30, 16))
+assert(ui.layout(deep[0]) == rect(0, 0, 30, 16))
+assert(ui.bounds(ui.find(deep[0], "deep")) == rect(0, 0, 30, 16))
+free(deep)
+free(deep_theme)
+
 print("reusable UI themes verified")
