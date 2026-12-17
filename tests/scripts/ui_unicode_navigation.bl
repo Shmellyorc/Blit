@@ -1,0 +1,66 @@
+import input
+import ui
+
+editor := ui.textbox("Aé🇨🇦👩‍👩‍👧‍👦👍🏽한Z")
+
+fn poll()
+    input.poll()
+    ui.update(editor, size = vec2(190, 110))
+end
+
+fn focus_editor()
+    ui.layout(editor)
+    ui.focus(editor)
+end
+
+focus_editor()
+poll() // Select the decomposed accent with one Shift+Right.
+poll() // Backspace deletes the selected grapheme.
+assert(ui.text(editor) == "A🇨🇦👩‍👩‍👧‍👦👍🏽한Z")
+poll()
+assert(ui.text(editor) == "A👩‍👩‍👧‍👦👍🏽한Z")
+poll()
+assert(ui.text(editor) == "A👍🏽한Z")
+poll()
+assert(ui.text(editor) == "A한Z")
+poll()
+assert(ui.text(editor) == "AZ")
+poll() // Commit a grapheme, move left and delete within the same input batch.
+assert(ui.text(editor) == "AZ")
+
+free(editor)
+editor = ui.textarea("A\r\n\r\nB")
+focus_editor()
+poll() // Home then Backspace removes CRLF as one hard break.
+assert(ui.text(editor) == "A\r\nB")
+
+free(editor)
+editor = ui.textbox("אבג")
+focus_editor()
+poll() // The logical end is on the left. Visually moving right goes before ג.
+assert(ui.text(editor) == "אבדג")
+poll() // Home goes to the paragraph start. Visually moving left goes after א.
+assert(ui.text(editor) == "אזבדג")
+
+free(editor)
+editor = ui.textbox("X אב Y")
+focus_editor()
+poll() // Cross from the Latin run and move between the two Hebrew graphemes.
+assert(ui.text(editor) == "X אגב Y")
+
+free(editor)
+editor = ui.textarea("ABCDE\nQ\nABCDE")
+focus_editor()
+poll() // Keep the preferred column when moving through the short middle line.
+assert(ui.text(editor) == "ABC|DE\nQ\nABCDE")
+
+free(editor)
+editor = ui.textarea("MMMMMM")
+ui.style(editor, font_size = 20)
+ui.typography(editor, wrap = 39)
+focus_editor()
+poll() // Up also follows visual lines when the caption has no hard breaks.
+assert(ui.text(editor) == "M|MMMMM")
+
+free(editor)
+print("Retained Unicode navigation verified")

@@ -253,6 +253,10 @@ void ui_destroy(UiNode *node)
     ui_theme_release(node->theme_resource);
     text_layout_destroy(&node->glyphs);
     ui_clear_composition(node);
+    if (node->editor) {
+        text_caret_map_destroy(&node->editor->carets);
+        free(node->editor);
+    }
     font_destroy(node->font);
 #ifdef BLIT_ENABLE_LOCALE
     font_destroy(node->locale_font);
@@ -685,6 +689,7 @@ const char *ui_set_styled_text(UiNode *node, Text text, TextColorRun *runs, size
         node->text = replacement;
         node->caret = text.length;
         node->selection = text.length;
+        ui_reset_caret_affinity(node);
         if (node->kind == UI_FOLDPANEL) ui_pages(node)->headers_dirty = true;
         ui_dirty(node, true);
     }
@@ -751,6 +756,7 @@ void ui_commit_locale(UiNode *node, UiLocaleUpdate *update)
         free((char *)node->text.data);
         node->text = update->text;
         node->caret = node->selection = node->text.length;
+        ui_reset_caret_affinity(node);
         node->text_scroll = (Vec2){0};
     }
     font_destroy(node->locale_font);

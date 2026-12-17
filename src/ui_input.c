@@ -11,6 +11,28 @@ bool ui_editable(const UiNode *node)
     return node && (node->kind == UI_TEXTBOX || node->kind == UI_TEXTAREA || node->kind == UI_SPINBOX);
 }
 
+UiEditor *ui_create_editor(UiNode *node)
+{
+    if (!node->editor) {
+        node->editor = calloc(1, sizeof *node->editor);
+        ui_reset_caret_affinity(node);
+    }
+    return node->editor;
+}
+
+void ui_reset_caret_affinity(UiNode *node)
+{
+    if (!node->editor) return;
+    node->editor->caret_index = SIZE_MAX;
+    node->editor->anchor_index = SIZE_MAX;
+    node->editor->vertical = false;
+}
+
+bool ui_editing_layout_stale(const UiNode *node)
+{
+    return node->measure_dirty || !node->editor;
+}
+
 bool ui_pressable(const UiNode *node)
 {
     return node && ui_event_supported(node->kind, UI_EVENT_PRESSED);
@@ -92,30 +114,6 @@ static size_t line_end(Text text, size_t offset)
     return offset;
 }
 
-static size_t caret_line(Text text, size_t offset, bool down)
-{
-    size_t old = line_start(text, offset);
-    size_t other;
-    if (down) {
-        other = line_end(text, offset);
-        if (other == text.length) {
-            return offset;
-        }
-        ++other;
-    } else {
-        if (!old) {
-            return offset;
-        }
-        other = line_start(text, old - 1);
-    }
-    size_t end = line_end(text, other);
-    while (old < offset && other < end) {
-        old = next_character(text, old);
-        other = next_character(text, other);
-    }
-    return other;
-}
-
 static void selection_range(const UiNode *node, size_t *first, size_t *last)
 {
     *first = node->caret < node->selection ? node->caret : node->selection;
@@ -142,12 +140,37 @@ uint32_t ui_text_clusters(Text text)
     return clusters;
 }
 
+static size_t caret_at(const TextCaretMap *carets, size_t offset, size_t preferred)
+{
+    if (preferred < carets->count && carets->stops[preferred].offset == offset) return preferred;
+    size_t last = SIZE_MAX;
+    for (size_t i = 0; i < carets->count; ++i) {
+        if (carets->stops[i].offset != offset) continue;
+        if (carets->stops[i].leading) return i;
+        last = i;
+    }
+    return last;
+}
+
+static const TextCaretMap *display_carets(const UiNode *node)
+{
+    const UiComposition *composition = ui_composition(node);
+    return composition && composition->preview.length ? &composition->carets : &node->editor->carets;
+}
+
 Vec2 ui_editing_caret(const UiNode *node)
 {
-    const UiComposition *composition = node->composition;
+    const UiComposition *composition = ui_composition(node);
     const TextLayout *layout = ui_display_glyphs(node);
-    Text text = layout == &node->glyphs ? node->text : composition->preview;
-    size_t offset = layout == &node->glyphs ? node->caret : composition->first + composition->cursor;
+    bool preedit = layout != &node->glyphs;
+    Text text = preedit ? composition->preview : node->text;
+    size_t offset = preedit ? composition->first + composition->cursor : node->caret;
+    if (node->editor) {
+        const TextCaretMap *carets = display_carets(node);
+        size_t index = caret_at(carets, offset, preedit ? SIZE_MAX : node->editor->caret_index);
+        if (index != SIZE_MAX) return carets->stops[index].position;
+    }
+    // A native IME can put its cursor within a grapheme during composition.
     uint32_t character = ui_text_clusters((Text){text.data, offset});
     const TextGlyph *best = NULL;
     double baseline = layout->ascent > 0 ? layout->ascent : layout->size;
@@ -192,34 +215,50 @@ Rect ui_editing_area(UiNode *node, double *caret)
     return (Rect){content.x, y, content.width, height};
 }
 
-static size_t pick_caret(const UiNode *node, double x, double y)
+static void pick_caret(UiNode *node, Vec2 point)
 {
-    const UiComposition *composition = node->composition;
+    if (!node->editor) return;
+    const UiComposition *composition = ui_composition(node);
     const TextLayout *layout = ui_display_glyphs(node);
-    Text text = layout == &node->glyphs ? node->text : composition->preview;
-    uint32_t nearest = 0;
-    double minimum = INFINITY;
-    for (size_t i = 0; i < layout->count; ++i) {
-        const TextGlyph *glyph = layout->glyphs + i;
-        if (!(glyph->advance > 0)) continue;
-        double left = fabs(x - glyph->x), right = fabs(x - glyph->x - glyph->advance);
-        double distance = fmin(left, right) + 2 * fabs(y - glyph->y + layout->size * 0.35);
-        if (distance < minimum) {
-            nearest = (left <= right) != glyph->rtl ? glyph->cluster : glyph->through;
-            minimum = distance;
+    const TextCaretMap *carets = display_carets(node);
+    size_t nearest = 0;
+    double row_distance = INFINITY, column_distance = INFINITY;
+    for (size_t i = 0; i < carets->count; ++i) {
+        Vec2 at = carets->stops[i].position;
+        double dy = fabs(point.y - at.y + layout->size * 0.35);
+        double dx = fabs(point.x - at.x);
+        if (dy < row_distance || (dy == row_distance && (dx < column_distance ||
+            (dx == column_distance && point.x > at.x)))) {
+            nearest = i;
+            row_distance = dy;
+            column_distance = dx;
         }
     }
-    size_t offset = 0;
-    while (nearest && offset < text.length) {
-        if (text.data[offset] == '\r' && offset + 1 < text.length && text.data[offset + 1] == '\n') ++offset;
-        offset = next_character(text, offset);
-        --nearest;
-    }
+    if (!carets->count) return;
+    size_t offset = carets->stops[nearest].offset;
     if (layout != &node->glyphs && offset > composition->first) {
         size_t end = composition->first + composition->text.length;
         offset = offset < end ? composition->first : offset - composition->text.length + composition->replaced;
     }
-    return offset;
+    node->caret = offset;
+    node->editor->caret_index = layout == &node->glyphs ? nearest : SIZE_MAX;
+    if (layout != &node->glyphs) {
+        const TextCaretMap *committed = &node->editor->carets;
+        size_t best = SIZE_MAX, distance = SIZE_MAX;
+        for (size_t i = 0; i < committed->count; ++i) {
+            size_t at = committed->stops[i].offset;
+            size_t delta = at > offset ? at - offset : offset - at;
+            if (delta < distance) {
+                best = i;
+                distance = delta;
+            }
+        }
+        if (best != SIZE_MAX) {
+            node->caret = committed->stops[best].offset;
+            node->editor->caret_index = best;
+        }
+    }
+    node->editor->vertical = false;
 }
 
 static const char *text_notice(Text text, Value *argument)
@@ -303,19 +342,20 @@ const UiNotice *ui_notice_items(const UiNotices *notices)
 
 bool ui_composing(const UiNode *node)
 {
-    return node && node->composition;
+    return node && ui_composition(node);
 }
 
 void ui_clear_composition(UiNode *node)
 {
     if (!node) return;
-    UiComposition *composition = node->composition;
+    UiComposition *composition = ui_composition(node);
     if (!composition) return;
     node->text_scroll = composition->scroll;
     free((char *)composition->preview.data);
     text_layout_destroy(&composition->glyphs);
+    text_caret_map_destroy(&composition->carets);
     free(composition);
-    node->composition = NULL;
+    node->editor->composition = NULL;
 }
 
 const char *ui_set_composition(UiNode *node, Text text, int64_t start, int64_t length)
@@ -324,7 +364,9 @@ const char *ui_set_composition(UiNode *node, Text text, int64_t start, int64_t l
         ui_clear_composition(node);
         return NULL;
     }
-    UiComposition *composition = node->composition;
+    UiEditor *editor = ui_create_editor(node);
+    if (!editor) return "out of memory creating text editor";
+    UiComposition *composition = editor->composition;
     if (!composition || !text_equal(composition->text, text)) {
         UiComposition *replacement = calloc(1, sizeof *replacement + text.length);
         if (!replacement) return "out of memory storing UI text composition";
@@ -332,7 +374,7 @@ const char *ui_set_composition(UiNode *node, Text text, int64_t start, int64_t l
         memcpy(replacement + 1, text.data, text.length);
         replacement->text = (Text){(const char *)(replacement + 1), text.length};
         ui_clear_composition(node);
-        node->composition = composition = replacement;
+        editor->composition = composition = replacement;
         ui_dirty(node, true);
     }
     size_t cursor = start < 0 ? text.length : 0;
@@ -375,10 +417,18 @@ static const char *replace_selection(UiNode *node, size_t first, size_t last, Te
     if (last < node->text.length) {
         memcpy(copy + write, node->text.data + last, node->text.length - last);
     }
+    Text edited = {copy, length};
+    size_t caret;
+    const char *failure = text_grapheme_snap(edited, write, &caret);
+    if (failure) {
+        free(copy);
+        return failure;
+    }
     free((char *)node->text.data);
-    node->text = (Text){copy, length};
-    node->caret = write;
-    node->selection = write;
+    node->text = edited;
+    node->caret = caret;
+    node->selection = caret;
+    ui_reset_caret_affinity(node);
     ui_dirty(node, true);
     *changed = true;
     return NULL;
@@ -408,43 +458,123 @@ static const char *spin_step(UiNode *node, int direction, UiNotices *notices)
     return set_range_value(node, spin_draft(node) + direction * step, notices);
 }
 
+static size_t line_edge(const TextCaretMap *carets, size_t index, bool right)
+{
+    double baseline = carets->stops[index].position.y;
+    if (right) {
+        while (index + 1 < carets->count && carets->stops[index + 1].position.y == baseline) ++index;
+    } else {
+        while (index && carets->stops[index - 1].position.y == baseline) --index;
+    }
+    return index;
+}
+
+static size_t horizontal_caret(const TextCaretMap *carets, size_t index, bool right)
+{
+    if ((right && index + 1 < carets->count) || (!right && index)) {
+        size_t adjacent = right ? index + 1 : index - 1;
+        if (carets->stops[adjacent].position.y == carets->stops[index].position.y) return adjacent;
+    }
+    bool forward = right != carets->stops[index].paragraph_rtl;
+    if (forward) {
+        size_t last = line_edge(carets, index, true);
+        if (last + 1 < carets->count) return line_edge(carets, last + 1, carets->stops[last + 1].paragraph_rtl);
+    } else {
+        size_t first = line_edge(carets, index, false);
+        if (first) return line_edge(carets, first - 1, !carets->stops[first - 1].paragraph_rtl);
+    }
+    return index;
+}
+
+static size_t vertical_caret(const TextCaretMap *carets, size_t index, double column, bool down)
+{
+    size_t edge = line_edge(carets, index, down);
+    if (down ? edge + 1 == carets->count : edge == 0) return index;
+    size_t adjacent = down ? edge + 1 : edge - 1;
+    size_t first = line_edge(carets, adjacent, false), last = line_edge(carets, adjacent, true);
+    size_t nearest = first;
+    double distance = INFINITY;
+    for (size_t i = first; i <= last; ++i) {
+        double dx = fabs(carets->stops[i].position.x - column);
+        if (dx < distance) {
+            distance = dx;
+            nearest = i;
+        }
+    }
+    return nearest;
+}
+
+static size_t move_visual_caret(UiNode *node, size_t index, const UiEditInput *input)
+{
+    UiEditor *editor = node->editor;
+    const TextCaretMap *carets = &editor->carets;
+    if (input->left || input->right) {
+        editor->vertical = false;
+        if (!input->shift && node->caret != node->selection) {
+            size_t anchor = caret_at(carets, node->selection, editor->anchor_index);
+            if (anchor != SIZE_MAX) return (input->right == (anchor > index)) ? anchor : index;
+        }
+        return horizontal_caret(carets, index, input->right);
+    }
+    if (input->home || input->end) {
+        editor->vertical = false;
+        return line_edge(carets, index, input->end != carets->stops[index].paragraph_rtl);
+    }
+    if (node->kind == UI_TEXTAREA && (input->up || input->down)) {
+        if (!editor->vertical) editor->column = carets->stops[index].position.x;
+        editor->vertical = true;
+        return vertical_caret(carets, index, editor->column, input->down);
+    }
+    return index;
+}
+
 const char *ui_apply_edit(UiNode *node, const UiEditInput *input, UiNotices *notices, bool *consumed)
 {
     size_t start, end;
     selection_range(node, &start, &end);
     size_t caret = node->caret;
-    if (input->left) {
-        caret = !input->shift && start != end ? start : last_character(node->text, caret);
-    } else if (input->right) {
-        caret = !input->shift && start != end ? end : next_character(node->text, caret);
-    } else if (input->home) {
-        caret = line_start(node->text, caret);
-    } else if (input->end) {
-        caret = line_end(node->text, caret);
-    } else if (node->kind == UI_TEXTAREA && (input->up || input->down)) {
-        caret = caret_line(node->text, caret, input->down);
-    }
+    bool movement = input->left || input->right || input->home || input->end ||
+                    (node->kind == UI_TEXTAREA && (input->up || input->down));
+    UiEditor *editor = node->editor;
     if (input->select_all) {
         node->selection = 0;
         node->caret = node->text.length;
+        ui_reset_caret_affinity(node);
         *consumed = true;
-    } else if (caret != node->caret) {
+    } else if (movement) {
+        size_t previous = editor && !node->measure_dirty ? caret_at(&editor->carets, caret, editor->caret_index) : SIZE_MAX;
+        size_t next = previous;
+        if (previous != SIZE_MAX) {
+            next = move_visual_caret(node, previous, input);
+            caret = editor->carets.stops[next].offset;
+        } else if (input->left || input->right) {
+            if (!input->shift && start != end) {
+                caret = input->right ? end : start;
+            } else {
+                const char *failure = text_grapheme_step(node->text, caret, input->right, &caret);
+                if (failure) return failure;
+            }
+        } else if (input->home || input->end) {
+            caret = input->end ? line_end(node->text, caret) : line_start(node->text, caret);
+        }
+        *consumed |= caret != node->caret || next != previous || (!input->shift && start != end);
         node->caret = caret;
         if (!input->shift) {
             node->selection = caret;
+            if (editor) editor->anchor_index = next;
         }
-        *consumed = true;
+        if (editor) editor->caret_index = next;
     }
     selection_range(node, &start, &end);
     const char *failure = NULL;
     bool changed = false;
     if (input->cut || input->backspace || input->delete_key) {
         if (start == end && input->backspace) {
-            start = last_character(node->text, start);
+            failure = text_grapheme_step(node->text, start, false, &start);
         } else if (start == end && input->delete_key) {
-            end = next_character(node->text, end);
+            failure = text_grapheme_step(node->text, end, true, &end);
         }
-        failure = replace_selection(node, start, end, (Text){0}, &changed);
+        if (!failure) failure = replace_selection(node, start, end, (Text){0}, &changed);
     }
     if (!failure && (input->text.length || (node->kind == UI_TEXTAREA && input->activate && !input->submit))) {
         selection_range(node, &start, &end);
@@ -1409,9 +1539,9 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
             interaction->range_arrow = direction;
         } else if (ui_editable(focus)) {
             Vec2 origin = ui_text_origin(focus);
-            double x = input->pointer.x - origin.x, y = input->pointer.y - origin.y;
-            focus->caret = pick_caret(focus, x, y);
+            pick_caret(focus, (Vec2){input->pointer.x - origin.x, input->pointer.y - origin.y});
             focus->selection = focus->caret;
+            if (focus->editor) focus->editor->anchor_index = focus->editor->caret_index;
             ui_clear_composition(focus);
         } else if (focus && ui_is_split(focus)) {
             Rect gap = ui_split_divider(focus);
@@ -1444,7 +1574,7 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
         } else if (ui_editable(pressed) && !input->pointer_canceled && input->pointer_present &&
                    (input->pointer_down || input->pointer_released) && !input->pointer_pressed) {
             Vec2 origin = ui_text_origin(pressed);
-            pressed->caret = pick_caret(pressed, input->pointer.x - origin.x, input->pointer.y - origin.y);
+            pick_caret(pressed, (Vec2){input->pointer.x - origin.x, input->pointer.y - origin.y});
             *consumed = true;
         } else if (ui_is_split(pressed) && !input->pointer_canceled && input->pointer_present &&
             (input->pointer_down || input->pointer_released) && !input->pointer_pressed) {

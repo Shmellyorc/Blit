@@ -648,10 +648,37 @@ with tempfile.TemporaryDirectory(prefix="blit-input-trace-") as temporary:
         x, y = position or (0, 0)
         return frame.pack(16666667, len(items), int(position is not None), 0, x, y, 0, 0, 0, 0) + b"".join(items)
 
-    def key_event(code, modifiers=0, extra=b""):
+    def key_actions(code, modifiers=0, extra=b""):
         press = struct.pack("<BHHB", 1, code, modifiers, 0)
         release = struct.pack("<BHHB", 2, code, modifiers, 0)
-        return events(press, extra, release) if extra else events(press, release)
+        return (press, extra, release) if extra else (press, release)
+
+    def key_event(code, modifiers=0, extra=b""):
+        return events(*key_actions(code, modifiers, extra))
+
+    def commit_text(text):
+        data = text.encode()
+        return struct.pack("<BH", 5, len(data)) + data
+
+    home, right, left, up = (key_actions(code) for code in (74, 79, 80, 82))
+    delete = key_event(76)
+    backspace = key_actions(42)
+    navigation = project / "unicode-navigation.inp"
+    navigation.write_bytes(magic + events(*home, *right, *key_actions(79, 1)) + events(*backspace) + delete * 4
+                           + events(commit_text("é"), *left, *key_actions(76)) + events(*home, *backspace)
+                           + events(*right, commit_text("ד")) + events(*home, *left, commit_text("ז"))
+                           + events(*home, *(right * 4), commit_text("ג"))
+                           + events(*home, *(right * 3), *up, *up, commit_text("|"))
+                           + events(*home, *right, *up, *up, commit_text("|")))
+    fixture = Path(__file__).with_name("scripts") / "ui_unicode_navigation.bl"
+    entry.write_text(fixture.read_text(encoding="utf-8"), encoding="utf-8")
+    result = run(blit, "--virtual-time", "--debug-memory", "--replay-input", navigation, entry)
+    assert result.stdout == "Retained Unicode navigation verified\n" and not result.stderr, result
+    if "--no-package" not in sys.argv:
+        player = executable(run(blit, "build", "--backend", "vm", entry).stdout.strip())
+        entry.unlink()
+        result = run(player, "--blit-virtual-time", "--blit-replay-input", navigation)
+        assert result.stdout == "Retained Unicode navigation verified\n" and not result.stderr, result
 
     composition_trace = project / "composition.inp"
     marked = "日本".encode()

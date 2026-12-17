@@ -10336,7 +10336,8 @@ static void read_ui_input(Vm *vm, UiInputFrame *frame)
     }
 }
 
-static const char *apply_ui_edit_batch(Vm *vm, UiNode *editor, UiNotices *notices, bool *consumed)
+static const char *apply_ui_edit_batch(Vm *vm, UiNode *root, const Slot *args, UiNode *editor,
+                                       UiNotices *notices, bool *consumed)
 {
     bool file_path = ui_file_dialog_owner(editor) != NULL;
     Text committed;
@@ -10374,8 +10375,14 @@ static const char *apply_ui_edit_batch(Vm *vm, UiNode *editor, UiNotices *notice
                 input.text = (Text){(const char *)paste.data, paste.count};
             }
         }
-        const char *failure = valid_utf8(input.text) ? ui_apply_edit(editor, &input, notices, consumed) :
-                                                      "UI input needs valid UTF-8";
+        const char *failure = NULL;
+        if ((input.left || input.right || input.home || input.end || input.up || input.down) &&
+            ui_editing_layout_stale(editor)) {
+            failure = layout_ui(vm, root, args, true, &vm->ui);
+        }
+        if (!failure) {
+            failure = valid_utf8(input.text) ? ui_apply_edit(editor, &input, notices, consumed) : "UI input needs valid UTF-8";
+        }
         free(paste.data);
         if (failure) {
             return failure;
@@ -10456,11 +10463,11 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
         }
         node = heap_ui_node(&vm->heap, root);
     }
-    if (!failure && object_handle_equal(focused, vm->ui.focused)) {
+    if (!failure && node && object_handle_equal(focused, vm->ui.focused)) {
         UiNode *editor = heap_ui_node(&vm->heap, focused);
         if (ui_editable(editor)) {
             failure = composing && !ui_composing(editor) ? stop_ui_ime(vm) :
-                      apply_ui_edit_batch(vm, editor, &notices, &consumed);
+                      apply_ui_edit_batch(vm, node, args, editor, &notices, &consumed);
         }
     }
     if (!failure && node) {

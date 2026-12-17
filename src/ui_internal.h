@@ -210,12 +210,22 @@ typedef struct {
     Text text;
     Text preview;
     TextLayout glyphs;
+    TextCaretMap carets;
     Vec2 scroll;
     size_t first;
     size_t replaced;
     size_t cursor;
     size_t selection_end;
 } UiComposition;
+
+typedef struct {
+    UiComposition *composition;
+    TextCaretMap carets;
+    size_t caret_index;
+    size_t anchor_index;
+    double column;
+    bool vertical;
+} UiEditor;
 
 struct UiNode {
     UiNode *parent;
@@ -228,7 +238,7 @@ struct UiNode {
     Text text;
     TextColorRun *text_colors;
     size_t text_color_count;
-    UiComposition *composition;
+    UiEditor *editor;
     Font *font;
 #ifdef BLIT_ENABLE_LOCALE
     LocaleBinding *localization;
@@ -286,10 +296,19 @@ struct UiNode {
     bool has_item_templates;
 };
 
+static inline UiComposition *ui_composition(const UiNode *node)
+{
+    return node->editor ? node->editor->composition : NULL;
+}
+
 static inline const TextLayout *ui_display_glyphs(const UiNode *node)
 {
-    return node->composition && node->composition->preview.length ? &node->composition->glyphs : &node->glyphs;
+    const UiComposition *composition = ui_composition(node);
+    return composition && composition->preview.length ? &composition->glyphs : &node->glyphs;
 }
+
+UiEditor *ui_create_editor(UiNode *node);
+void ui_reset_caret_affinity(UiNode *node);
 
 static inline bool ui_participates(const UiNode *node)
 {

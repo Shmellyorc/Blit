@@ -2,6 +2,7 @@
 #include "font_internal.h"
 
 #include <SheenBidi/SheenBidi.h>
+#include <unicode/ubrk.h>
 
 #include <math.h>
 #include <stdlib.h>
@@ -16,6 +17,11 @@ typedef struct {
 } ShapeRun;
 
 typedef struct {
+    uint32_t cluster;
+    uint32_t offset;
+} GraphemeBoundary;
+
+typedef struct {
     const Font *font;
     const TextLayoutOptions *options;
     TextLayout *layout;
@@ -24,9 +30,82 @@ typedef struct {
     size_t length;
     ShapeRun *runs;
     size_t run_capacity;
+    TextCaretMap *carets;
+    GraphemeBoundary *boundaries;
+    size_t boundary_count;
     double baseline;
     double line_height;
 } LayoutState;
+
+static UBreakIterator *open_graphemes(Text text, UErrorCode *status)
+{
+    UBreakIterator *iterator = ubrk_open(UBRK_CHARACTER, "root", NULL, 0, status);
+    UText utf8 = UTEXT_INITIALIZER;
+    if (U_SUCCESS(*status)) utext_openUTF8(&utf8, text.data, (int64_t)text.length, status);
+    if (U_SUCCESS(*status)) ubrk_setUText(iterator, &utf8, status);
+    utext_close(&utf8);
+    return iterator;
+}
+
+static const char *grapheme_boundary(Text text, size_t offset, bool forward, bool inclusive, size_t *result)
+{
+    if (offset > text.length || text.length > INT32_MAX) return "text caret is outside the editing range";
+    *result = offset;
+    if ((forward && offset == text.length) || (!forward && !offset)) return NULL;
+    UErrorCode status = U_ZERO_ERROR;
+    UBreakIterator *iterator = open_graphemes(text, &status);
+    if (U_SUCCESS(status) && (!inclusive || !ubrk_isBoundary(iterator, (int32_t)offset))) {
+        int32_t boundary = forward ? ubrk_following(iterator, (int32_t)offset) : ubrk_preceding(iterator, (int32_t)offset);
+        if (boundary != UBRK_DONE) *result = (size_t)boundary;
+    }
+    ubrk_close(iterator);
+    return U_FAILURE(status) ? "cannot find a Unicode grapheme boundary" : NULL;
+}
+
+const char *text_grapheme_step(Text text, size_t offset, bool forward, size_t *result)
+{
+    return grapheme_boundary(text, offset, forward, false, result);
+}
+
+const char *text_grapheme_snap(Text text, size_t offset, size_t *result)
+{
+    *result = offset;
+    if (offset == 0 || offset == text.length) return NULL;
+    if (offset < text.length && (unsigned char)text.data[offset - 1] < 0x80 &&
+        (unsigned char)text.data[offset] < 0x80 && !(text.data[offset - 1] == '\r' && text.data[offset] == '\n')) return NULL;
+    return grapheme_boundary(text, offset, true, true, result);
+}
+
+static const char *read_graphemes(LayoutState *state, Text text)
+{
+    UErrorCode status = U_ZERO_ERROR;
+    UBreakIterator *iterator = open_graphemes(text, &status);
+    const char *failure = U_FAILURE(status) ? "cannot find Unicode grapheme boundaries" : NULL;
+    size_t capacity = 0;
+    uint32_t cluster = 0;
+    size_t offset = 0;
+    if (!failure) {
+        for (int32_t boundary = ubrk_first(iterator); boundary != UBRK_DONE; boundary = ubrk_next(iterator)) {
+            while (offset < (size_t)boundary) {
+                if (text.data[offset] != '\n' || offset == 0 || text.data[offset - 1] != '\r') ++cluster;
+                offset += utf8_width(text.data + offset, text.length - offset);
+            }
+            if (!reserve(&state->boundaries, &capacity, state->boundary_count + 1, sizeof *state->boundaries)) {
+                failure = "out of memory preparing Unicode grapheme boundaries";
+                break;
+            }
+            state->boundaries[state->boundary_count++] = (GraphemeBoundary){cluster, (uint32_t)offset};
+        }
+    }
+    ubrk_close(iterator);
+    return failure;
+}
+
+void text_caret_map_destroy(TextCaretMap *carets)
+{
+    free(carets->stops);
+    *carets = (TextCaretMap){0};
+}
 
 void text_layout_destroy(TextLayout *layout)
 {
@@ -230,11 +309,107 @@ static const char *shape_bidi_run(LayoutState *state, SBRun run, size_t line_sta
     return NULL;
 }
 
-static const char *shape_line(LayoutState *state, SBParagraphRef paragraph, size_t first, size_t end, double *width)
+static size_t boundary_index(const LayoutState *state, size_t cluster)
 {
+    size_t first = 0, end = state->boundary_count;
+    while (first < end) {
+        size_t middle = first + (end - first) / 2;
+        if (state->boundaries[middle].cluster < cluster) first = middle + 1;
+        else end = middle;
+    }
+    return first;
+}
+
+static bool append_caret(LayoutState *state, GraphemeBoundary boundary, double x, bool leading, bool paragraph_rtl)
+{
+    TextCaretMap *carets = state->carets;
+    if (carets->count) {
+        TextCaretStop *last = &carets->stops[carets->count - 1];
+        if (last->offset == boundary.offset && last->position.y == state->baseline && last->position.x == x) {
+            last->leading |= leading;
+            return true;
+        }
+    }
+    if (!reserve(&carets->stops, &carets->capacity, carets->count + 1, sizeof *carets->stops)) return false;
+    carets->stops[carets->count++] = (TextCaretStop){{x, state->baseline}, boundary.offset, leading, paragraph_rtl};
+    return true;
+}
+
+static bool blank_carets(LayoutState *state, size_t first, size_t end, double x, bool rtl)
+{
+    size_t low = boundary_index(state, first);
+    size_t high = boundary_index(state, end + 1);
+    for (size_t i = 0; i < high - low; ++i) {
+        GraphemeBoundary boundary = state->boundaries[rtl ? high - i - 1 : low + i];
+        if (!append_caret(state, boundary, x, boundary.cluster < end, rtl)) return false;
+    }
+    return true;
+}
+
+static bool run_carets(LayoutState *state, SBRun run, size_t first_glyph, size_t end_glyph, double pen, bool paragraph_rtl)
+{
+    const TextLayout *layout = state->layout;
+    size_t end = run.offset + run.length;
+    size_t low = boundary_index(state, run.offset), high = boundary_index(state, end + 1);
+    bool rtl = (run.level & 1) != 0;
+    size_t first = first_glyph, after = first_glyph;
+    double advance = 0;
+    for (size_t i = 0; i < high - low; ++i) {
+        GraphemeBoundary boundary = state->boundaries[rtl ? high - i - 1 : low + i];
+        double x = pen;
+        while (first < end_glyph) {
+            const TextGlyph *glyph = &layout->glyphs[first];
+            if (first == after) {
+                advance = 0;
+                do {
+                    advance += layout->glyphs[after++].advance;
+                } while (after < end_glyph && layout->glyphs[after].cluster == glyph->cluster);
+            }
+            if (rtl ? glyph->cluster >= boundary.cluster : glyph->through <= boundary.cluster) {
+                pen += advance;
+                x = pen;
+                first = after;
+                continue;
+            }
+            if (boundary.cluster > glyph->cluster && boundary.cluster < glyph->through) {
+                uint32_t units = rtl ? glyph->through - boundary.cluster : boundary.cluster - glyph->cluster;
+                x += advance * units / (glyph->through - glyph->cluster);
+            }
+            break;
+        }
+        if (!append_caret(state, boundary, x, boundary.cluster < end, paragraph_rtl)) return false;
+    }
+    return true;
+}
+
+static bool shaped_carets(LayoutState *state, const SBRun *runs, size_t count, size_t glyph,
+                          size_t end, size_t logical_end, double width, bool rtl)
+{
+    if (rtl && logical_end > end && !blank_carets(state, end + 1, logical_end, 0, true)) return false;
+    double pen = 0;
+    for (size_t i = 0; i < count; ++i) {
+        SBRun run = runs[i];
+        size_t first = glyph;
+        double start = pen;
+        while (glyph < state->layout->count) {
+            const TextGlyph *next = &state->layout->glyphs[glyph];
+            if (next->cluster < run.offset || next->cluster >= run.offset + run.length) break;
+            pen += next->advance;
+            ++glyph;
+        }
+        if (!run_carets(state, run, first, glyph, start, rtl)) return false;
+    }
+    return rtl || logical_end == end || blank_carets(state, end + 1, logical_end, width, false);
+}
+
+static const char *shape_line(LayoutState *state, SBParagraphRef paragraph, size_t first, size_t end,
+                              size_t logical_end, bool wrap_check, double *width)
+{
+    const char *memory = "out of memory preparing text caret positions";
     *width = 0;
+    bool rtl = paragraph ? (SBParagraphGetBaseLevel(paragraph) & 1) != 0 : state->options->direction == TEXT_DIRECTION_RTL;
     if (first == end) {
-        return NULL;
+        return !state->carets || blank_carets(state, first, logical_end, 0, rtl) ? NULL : memory;
     }
     SBLineRef line = SBParagraphCreateLine(paragraph, first, end - first);
     if (!line) {
@@ -250,11 +425,13 @@ static const char *shape_line(LayoutState *state, SBParagraphRef paragraph, size
     if (state->layout->count > before) {
         *width = fmax(0, *width - state->options->spacing);
     }
+    if (!failure && state->carets && (!wrap_check || *width <= state->options->wrap) &&
+        !shaped_carets(state, runs, count, before, end, logical_end, *width, rtl)) failure = memory;
     SBLineRelease(line);
     return failure;
 }
 
-static void finish_line(LayoutState *state, size_t glyph_start, double width)
+static void finish_line(LayoutState *state, size_t glyph_start, size_t caret_start, double width)
 {
     double display = fmax(width, state->options->wrap);
     double extra = display - width;
@@ -262,6 +439,12 @@ static void finish_line(LayoutState *state, size_t glyph_start, double width)
                     state->options->align == TEXT_ALIGN_RIGHT ? extra : 0;
     for (size_t i = glyph_start; i < state->layout->count; ++i) {
         state->layout->glyphs[i].x += offset;
+    }
+    if (state->carets) {
+        for (size_t i = caret_start; i < state->carets->count; ++i) {
+            TextCaretStop *stop = &state->carets->stops[i];
+            stop->position.x = fmin(width, stop->position.x) + offset;
+        }
     }
     state->layout->width = fmax(state->layout->width, display);
     state->layout->height += state->line_height;
@@ -279,9 +462,12 @@ static bool line_break_after(uint32_t codepoint)
 static const char *layout_paragraph(LayoutState *state, size_t first, size_t end, SBAlgorithmRef algorithm)
 {
     size_t start = state->layout->count;
+    size_t caret_start = state->carets ? state->carets->count : 0;
     if (first == end) {
-        finish_line(state, start, 0);
-        return NULL;
+        double width;
+        const char *failure = shape_line(state, NULL, first, end, end, false, &width);
+        if (!failure) finish_line(state, start, caret_start, width);
+        return failure;
     }
     SBLevel level = state->options->direction == TEXT_DIRECTION_RTL ? 1 :
                     state->options->direction == TEXT_DIRECTION_LTR ? 0 : SBLevelDefaultLTR;
@@ -290,10 +476,10 @@ static const char *layout_paragraph(LayoutState *state, size_t first, size_t end
         return "cannot allocate bidirectional paragraph";
     }
     double width;
-    const char *failure = shape_line(state, paragraph, first, end, &width);
+    const char *failure = shape_line(state, paragraph, first, end, end, state->options->wrap > 0, &width);
     if (failure || state->options->wrap == 0 || width <= state->options->wrap) {
         if (!failure) {
-            finish_line(state, start, width);
+            finish_line(state, start, caret_start, width);
         }
         SBParagraphRelease(paragraph);
         return failure;
@@ -311,34 +497,54 @@ static const char *layout_paragraph(LayoutState *state, size_t first, size_t end
     for (size_t line = first; line < end && !failure;) {
         size_t last_break = line, limit = line;
         double advance = 0;
+        size_t boundary = state->carets ? boundary_index(state, line + 1) : 0;
         while (limit < end) {
-            double next = advances[limit - first];
+            size_t next_limit = state->carets ? state->boundaries[boundary++].cluster : limit + 1;
+            double next = 0;
+            for (size_t i = limit; i < next_limit; ++i) next += advances[i - first];
             if (limit > line && next > 0 && advance + next - state->options->spacing > state->options->wrap) {
-                if (state->points[limit] == ' ') {
-                    do {
+                if (state->points[limit] == ' ' && next_limit == limit + 1) {
+                    if (state->carets) {
                         ++limit;
-                    } while (limit < end && state->points[limit] == ' ');
+                        while (limit < end && state->points[limit] == ' ' &&
+                               state->boundaries[boundary].cluster == limit + 1) {
+                            ++limit;
+                            ++boundary;
+                        }
+                    } else {
+                        do {
+                            ++limit;
+                        } while (limit < end && state->points[limit] == ' ');
+                    }
                     last_break = limit;
                 }
                 break;
             }
             advance += next;
             if (line_break_after(state->points[limit])) {
-                last_break = limit + 1;
+                last_break = next_limit;
             }
-            ++limit;
+            limit = next_limit;
         }
         if (limit < end && last_break > line) {
             limit = last_break;
         }
         size_t content = limit;
-        while (content > line && state->points[content - 1] == ' ') {
-            --content;
+        if (state->carets) {
+            size_t tail = boundary_index(state, limit);
+            while (content > line && state->points[content - 1] == ' ' &&
+                   state->boundaries[tail - 1].cluster + 1 == content) {
+                --content;
+                --tail;
+            }
+        } else {
+            while (content > line && state->points[content - 1] == ' ') --content;
         }
         start = state->layout->count;
-        failure = shape_line(state, paragraph, line, content, &width);
+        caret_start = state->carets ? state->carets->count : 0;
+        failure = shape_line(state, paragraph, line, content, limit, false, &width);
         if (!failure) {
-            finish_line(state, start, width);
+            finish_line(state, start, caret_start, width);
         }
         line = limit;
     }
@@ -347,15 +553,23 @@ static const char *layout_paragraph(LayoutState *state, size_t first, size_t end
     return failure;
 }
 
-const char *text_layout(const Font *font, Text input, const TextLayoutOptions *options, TextLayout *result)
+static const char *layout_text(const Font *font, Text input, const TextLayoutOptions *options,
+                               TextLayout *result, TextCaretMap *carets)
 {
     *result = (TextLayout){0};
+    if (carets) *carets = (TextCaretMap){0};
     if (!(options->size >= 0 && options->size <= FONT_MAX_TEXT_SIZE && options->wrap >= 0 && options->wrap <= 1e6 &&
           options->spacing >= 0 && options->spacing <= 1024 && options->line_spacing >= 0 && options->line_spacing <= 1024)) {
         return "text size, wrapping or spacing is outside the supported range";
     }
     result->size = font_size(font, options->size);
     if (!input.length) {
+        if (carets) {
+            LayoutState empty = {.carets = carets, .baseline = result->size};
+            if (!append_caret(&empty, (GraphemeBoundary){0}, 0, true, options->direction == TEXT_DIRECTION_RTL)) {
+                return "out of memory preparing empty text caret";
+            }
+        }
         return NULL;
     }
     double size = result->size;
@@ -369,9 +583,10 @@ const char *text_layout(const Font *font, Text input, const TextLayoutOptions *o
     FontMetrics metrics = font_metrics(font->primary, size);
     result->ascent = metrics.ascent;
     result->line_height = metrics.advance + options->line_spacing;
-    LayoutState state = {.font = font, .layout = result, .options = options, .baseline = result->ascent,
+    LayoutState state = {.font = font, .layout = result, .options = options, .carets = carets, .baseline = result->ascent,
                          .line_height = result->line_height};
     failure = decode_text(input, &state);
+    if (!failure && carets) failure = read_graphemes(&state, input);
     if (!failure) {
         SBCodepointSequence sequence = {SBStringEncodingUTF32, state.points, state.length};
         SBAlgorithmRef algorithm = SBAlgorithmCreate(&sequence);
@@ -394,8 +609,21 @@ const char *text_layout(const Font *font, Text input, const TextLayoutOptions *o
     }
     free(state.runs);
     free(state.points);
+    free(state.boundaries);
     if (failure) {
         text_layout_destroy(result);
+        if (carets) text_caret_map_destroy(carets);
     }
     return failure;
+}
+
+const char *text_layout(const Font *font, Text input, const TextLayoutOptions *options, TextLayout *result)
+{
+    return layout_text(font, input, options, result, NULL);
+}
+
+const char *text_edit_layout(const Font *font, Text input, const TextLayoutOptions *options,
+                            TextLayout *result, TextCaretMap *carets)
+{
+    return layout_text(font, input, options, result, carets);
 }

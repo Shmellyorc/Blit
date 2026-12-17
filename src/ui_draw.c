@@ -380,7 +380,7 @@ static const char *draw_text_span(const UiDraw *draw, const UiNode *node, Vec2 o
 
 static const char *draw_selection(const UiDraw *draw, const UiNode *node, Vec2 origin, uint32_t tint, uint32_t accent)
 {
-    const UiComposition *composition = node->composition;
+    const UiComposition *composition = ui_composition(node);
     const TextLayout *layout = ui_display_glyphs(node);
     Text text, range;
     if (layout != &node->glyphs) {
@@ -407,7 +407,7 @@ static const char *draw_edit_marker(const UiDraw *draw, const UiNode *node, Vec2
     const char *failure = part_box(draw, node, (Rect){origin.x + cursor.x, origin.y + cursor.y - height, 1, height},
                                    UI_PART_CARET, UI_PART_FOCUSED, tint, accent);
     if (!failure && layout != &node->glyphs) {
-        const UiComposition *composition = node->composition;
+        const UiComposition *composition = ui_composition(node);
         uint32_t first = ui_text_clusters((Text){composition->preview.data, composition->first});
         uint32_t end = ui_text_clusters((Text){composition->preview.data, composition->first + composition->text.length});
         failure = draw_text_span(draw, node, origin, layout, first, end, UI_PART_COMPOSITION, tint, accent);

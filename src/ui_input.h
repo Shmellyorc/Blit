@@ -160,6 +160,7 @@ const char *ui_draw_interaction(UiNode *root, Graphics *graphics, const UiIntera
                                 UiResolve resolve, void *context);
 bool ui_focusable(const UiNode *node);
 bool ui_editable(const UiNode *node);
+bool ui_editing_layout_stale(const UiNode *node);
 bool ui_inside_tree(const UiNode *node, const UiNode *root);
 const UiNode *ui_root(const UiNode *node);
 bool ui_pressable(const UiNode *node);

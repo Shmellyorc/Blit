@@ -1983,6 +1983,13 @@ caret and selected clause use the same skin parts. Committing text updates
 the TextBox or TextArea value and the SpinBox draft. SpinBox updates its
 numeric value through submission, stepping, or focus loss. Changing focus
 discards the provisional text.
+
+The shared editor keeps extended grapheme clusters together during
+selection and deletion. Left and Right move through the caret positions
+of the shaped line, including right-to-left runs. Home and End follow
+the line's paragraph direction. In TextArea, Up and Down retain the
+preferred horizontal position across hard and soft line breaks. Text
+values keep their original UTF-8 encoding.
 Use `ui.control_info(control).parts` to inspect each part's rendered states.
 `ui.control.ALL` lists the union across controls. Live component paints and
 binary themes also accept selectors allowed by earlier SDKs, including those

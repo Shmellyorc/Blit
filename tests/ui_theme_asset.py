@@ -59,7 +59,9 @@ def editing_trace(project):
                       + frame(1, b"\x03\x01", (5, 48))
                       + frame(0, b"", (36, 48))
                       + frame(1, b"\x04\x01", (36, 48))
-                      + frame(2, key(74)))
+                      + frame(2, key(74))
+                      + frame(6, key(74) + key(79) * 2)
+                      + frame(6, key(79) * 3))
     shutil.copyfile(SOURCE / "tests/scripts/ui_editing_draw.bl", project / "editing.bl")
     assert command(BLIT, project, "--replay-input", trace, "editing.bl") == "Retained text editing paint verified"
 

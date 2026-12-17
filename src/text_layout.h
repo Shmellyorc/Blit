@@ -2,6 +2,7 @@
 #define BLIT_TEXT_LAYOUT_H
 
 #include "font.h"
+#include "value.h"
 
 typedef struct {
     uint32_t start;
@@ -51,7 +52,25 @@ typedef struct {
     double line_height;
 } TextLayout;
 
+typedef struct {
+    Vec2 position;
+    uint32_t offset;
+    bool leading;
+    bool paragraph_rtl;
+} TextCaretStop;
+
+typedef struct {
+    TextCaretStop *stops;
+    size_t count;
+    size_t capacity;
+} TextCaretMap;
+
 const char *text_layout(const Font *font, Text input, const TextLayoutOptions *options, TextLayout *result);
+const char *text_edit_layout(const Font *font, Text input, const TextLayoutOptions *options,
+                            TextLayout *result, TextCaretMap *carets);
+const char *text_grapheme_step(Text text, size_t offset, bool forward, size_t *result);
+const char *text_grapheme_snap(Text text, size_t offset, size_t *result);
 void text_layout_destroy(TextLayout *layout);
+void text_caret_map_destroy(TextCaretMap *carets);
 
 #endif

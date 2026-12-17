@@ -55,6 +55,54 @@ done:
     return ok;
 }
 
+static bool editing_carets(Font *font)
+{
+    bool ok = false;
+    TextLayout layout = {0};
+    TextCaretMap carets = {0};
+    TextLayoutOptions options = {.size = 20};
+    Text logical = text_from_cstr("é🇨🇦👍🏽\r\nX");
+    static const uint32_t graphemes[] = {0, 3, 11, 19, 21, 22};
+    CHECK(!text_edit_layout(font, logical, &options, &layout, &carets));
+    CHECK(carets.count == sizeof graphemes / sizeof *graphemes);
+    for (size_t i = 0; i < carets.count; ++i) {
+        CHECK(carets.stops[i].offset == graphemes[i]);
+    }
+    CHECK(carets.stops[3].position.y < carets.stops[4].position.y);
+    size_t step;
+    CHECK(!text_grapheme_step(logical, 21, false, &step) && step == 19);
+    CHECK(!text_grapheme_step(logical, 3, true, &step) && step == 11);
+    CHECK(!text_grapheme_snap(text_from_cstr("AéZ"), 2, &step) && step == 4);
+    text_caret_map_destroy(&carets);
+    text_layout_destroy(&layout);
+
+    static const uint32_t visual[] = {0, 1, 2, 6, 4, 2, 6, 7, 8};
+    CHECK(!text_edit_layout(font, text_from_cstr("X אב Y"), &options, &layout, &carets));
+    CHECK(carets.count == sizeof visual / sizeof *visual);
+    for (size_t i = 0; i < carets.count; ++i) {
+        CHECK(carets.stops[i].offset == visual[i]);
+        CHECK(!i || carets.stops[i].position.x >= carets.stops[i - 1].position.x);
+    }
+    CHECK(carets.stops[2].position.x == carets.stops[3].position.x);
+    CHECK(carets.stops[5].position.x == carets.stops[6].position.x);
+    CHECK(carets.stops[2].position.x < carets.stops[4].position.x && carets.stops[4].position.x < carets.stops[5].position.x);
+    text_caret_map_destroy(&carets);
+    text_layout_destroy(&layout);
+
+    options.wrap = 2;
+    CHECK(!text_edit_layout(font, text_from_cstr("éé"), &options, &layout, &carets));
+    CHECK(carets.count == 4);
+    CHECK(carets.stops[0].offset == 0 && carets.stops[1].offset == 3);
+    CHECK(carets.stops[2].offset == 3 && carets.stops[3].offset == 6);
+    CHECK(carets.stops[1].position.y < carets.stops[2].position.y);
+    ok = true;
+
+done:
+    text_caret_map_destroy(&carets);
+    text_layout_destroy(&layout);
+    return ok;
+}
+
 int main(void)
 {
     int status = 1;
@@ -89,6 +137,7 @@ int main(void)
     CHECK(layout.count == 10 && fabs(layout.height - height * 2) < 0.001);
     CHECK(layout.glyphs[0].x == 3 && layout.glyphs[5].x == 3);
     CHECK(texture_font_reuse());
+    CHECK(editing_carets(font));
     status = 0;
 
 done:

@@ -713,6 +713,9 @@ input method is active, the control displays the provisional text within
 the caption and underlines it with `COMPOSITION`. The control's value changes
 on commit.
 
+Arrow keys follow the displayed text and the editor keeps combining accents
+and emoji sequences together when you select or delete them.
+
 ```blit
 import ui
 

@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "ui_input.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -211,7 +212,7 @@ static const Font *layout_font(const UiNode *node)
 
 static const char *shape_composition(UiNode *node, const Font *font, const TextLayoutOptions *options)
 {
-    UiComposition *composition = node->composition;
+    UiComposition *composition = ui_composition(node);
     size_t first = node->caret < node->selection ? node->caret : node->selection;
     size_t after = node->caret > node->selection ? node->caret : node->selection;
     size_t length = node->text.length - (after - first) + composition->text.length;
@@ -224,15 +225,18 @@ static const char *shape_composition(UiNode *node, const Font *font, const TextL
     }
     Text text = {preview, length};
     TextLayout layout;
-    const char *failure = text_layout(font, text, options, &layout);
+    TextCaretMap carets;
+    const char *failure = text_edit_layout(font, text, options, &layout, &carets);
     if (failure) {
         free(preview);
         return failure;
     }
     free((char *)composition->preview.data);
     text_layout_destroy(&composition->glyphs);
+    text_caret_map_destroy(&composition->carets);
     composition->preview = text;
     composition->glyphs = layout;
+    composition->carets = carets;
     composition->first = first;
     composition->replaced = after - first;
     return NULL;
@@ -357,7 +361,19 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
         if (node->kind == UI_TEXTAREA && options.wrap == 0 && node->style.size.x > 0) {
             options.wrap = fmax(0, node->style.size.x - node->style.padding.left - node->style.padding.right);
         }
-        const char *failure = text_layout(text_font, node->text, &options, &replacement);
+        const char *failure;
+        if (ui_editable(node)) {
+            UiEditor *editor = ui_create_editor(node);
+            if (!editor) return "out of memory creating text editor layout";
+            TextCaretMap carets;
+            failure = text_edit_layout(text_font, node->text, &options, &replacement, &carets);
+            if (!failure) {
+                text_caret_map_destroy(&editor->carets);
+                editor->carets = carets;
+            }
+        } else {
+            failure = text_layout(text_font, node->text, &options, &replacement);
+        }
         if (failure) {
             return failure;
         }
@@ -371,7 +387,7 @@ static const char *measure_uncached(UiNode *node, const Font *font, const Font *
             double indicator = ui_submenu(node) ? 16 : 0;
             content = (Vec2){replacement.width + indicator, replacement.height};
         }
-        if (node->composition) {
+        if (ui_composition(node)) {
             failure = shape_composition(node, text_font, &options);
             if (failure) return failure;
         }
