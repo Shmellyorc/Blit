@@ -152,7 +152,7 @@ static size_t caret_at(const TextCaretMap *carets, size_t offset, size_t preferr
     return last;
 }
 
-Vec2 ui_editing_caret(const UiNode *node)
+static Vec2 editing_caret(const UiNode *node)
 {
     const UiComposition *composition = ui_composition(node);
     const TextLayout *layout = ui_display_glyphs(node);
@@ -191,20 +191,30 @@ Vec2 ui_editing_caret(const UiNode *node)
                   (best ? best->y : baseline) + lines * layout->line_height};
 }
 
+Vec2 ui_reveal_editing_caret(UiNode *node, Rect content, Vec2 *origin, double width)
+{
+    Vec2 cursor = editing_caret(node);
+    double x = origin->x + cursor.x, y = origin->y + cursor.y;
+    double height = fmin(content.height, node->glyphs.size);
+    double right = content.x + fmax(0, content.width - width);
+    double bottom = content.y + fmax(0, content.height - 2);
+    Vec2 previous = node->text_scroll;
+    node->text_scroll.x = fmax(0, previous.x + (x - fmax(content.x, fmin(right, x))));
+    node->text_scroll.y = fmax(0, previous.y + (y - fmax(content.y + height, fmin(bottom, y))));
+    origin->x += previous.x - node->text_scroll.x;
+    origin->y += previous.y - node->text_scroll.y;
+    return (Vec2){origin->x + cursor.x, origin->y + cursor.y};
+}
+
 Rect ui_editing_area(UiNode *node, double *caret)
 {
     Rect content = ui_content_bounds(node);
     Vec2 origin = ui_text_origin(node);
-    Vec2 cursor = ui_editing_caret(node);
-    double x = origin.x + cursor.x, y = origin.y + cursor.y;
+    const UiPartRule *rule = ui_part_rule(node, UI_PART_CARET, UI_PART_FOCUSED, UI_PART_NORMAL);
+    Vec2 cursor = ui_reveal_editing_caret(node, content, &origin, ui_part_line_thickness(rule, false));
     double height = fmin(content.height, node->glyphs.size);
-    double right = content.x + fmax(0, content.width - 1);
-    double bottom = content.y + fmax(0, content.height - 2);
-    Vec2 previous = node->text_scroll;
-    node->text_scroll.x = fmax(0, node->text_scroll.x + x - fmax(content.x, fmin(right, x)));
-    node->text_scroll.y = fmax(0, node->text_scroll.y + y - fmax(content.y + height, fmin(bottom, y)));
-    *caret = fmax(0, fmin(content.width, x - content.x - (node->text_scroll.x - previous.x)));
-    y -= node->glyphs.size + node->text_scroll.y - previous.y;
+    *caret = fmax(0, fmin(content.width, cursor.x - content.x));
+    double y = cursor.y - node->glyphs.size;
     y = fmax(content.y, fmin(content.y + content.height - height, y));
     return (Rect){content.x, y, content.width, height};
 }

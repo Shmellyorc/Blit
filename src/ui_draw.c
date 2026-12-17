@@ -115,14 +115,6 @@ static const char *part_box(const UiDraw *draw, const UiNode *node, Rect box, Ui
     return rule ? paint_part(draw->graphics, box, rule, tint) : fill(draw->graphics, box, fallback);
 }
 
-static double line_thickness(const UiPartRule *rule, bool horizontal)
-{
-    if (!rule || !rule->image) return 1;
-    if (rule->patch.source[2]) return rule->patch.source[horizontal ? 3 : 2];
-    ImageView view = image_view(rule->image);
-    return horizontal ? view.height : view.width;
-}
-
 static UiPartState chrome_state(const UiDraw *draw, const UiNode *node, UiPart part, UiPartState fallback)
 {
     const UiInteraction *interaction = draw->interaction;
@@ -445,7 +437,7 @@ static const char *draw_text_span(const UiDraw *draw, const UiNode *node, Vec2 o
     const TextCaretMap *carets = ui_display_carets(node);
     bool underline = component == UI_PART_COMPOSITION;
     const UiPartRule *part = part_rule(node, component, underline ? UI_PART_FOCUSED : UI_PART_SELECTED, UI_PART_FOCUSED);
-    double height = underline ? line_thickness(part, true) : layout->size * 1.2;
+    double height = underline ? ui_part_line_thickness(part, true) : layout->size * 1.2;
     Rect span = {0};
     for (size_t i = 1; i < carets->count; ++i) {
         const TextCaretStop *a = &carets->stops[i - 1], *b = &carets->stops[i];
@@ -495,14 +487,10 @@ static const char *draw_selection(const UiDraw *draw, const UiNode *node, Vec2 o
                           color_multiply(accent, UINT32_C(0xffffff70)));
 }
 
-static const char *draw_edit_marker(const UiDraw *draw, const UiNode *node, Vec2 origin, uint32_t tint,
-                                    uint32_t accent)
+static const char *draw_edit_marker(const UiDraw *draw, const UiNode *node, Vec2 origin, Rect box,
+                                    const UiPartRule *caret, uint32_t tint, uint32_t accent)
 {
     const TextLayout *layout = ui_display_glyphs(node);
-    Vec2 cursor = ui_editing_caret(node);
-    double height = fmax(layout->size, 1);
-    const UiPartRule *caret = part_rule(node, UI_PART_CARET, UI_PART_FOCUSED, UI_PART_NORMAL);
-    Rect box = {origin.x + cursor.x, origin.y + cursor.y - height, line_thickness(caret, false), height};
     const char *failure = caret ? paint_part(draw->graphics, box, caret, tint) : fill(draw->graphics, box, accent);
     if (!failure && layout != &node->glyphs) {
         const UiComposition *composition = ui_composition(node);
@@ -540,8 +528,8 @@ static const char *draw_tree_connector(const UiDraw *draw, const UiNode *node, R
     double span = right - left;
     double stroke = fmin(rule ? marker.width * 0.25 : 1, fmin(row.height, span));
     bool textured = rule && rule->image;
-    double stem_width = textured ? fmin(line_thickness(rule, false), span) : stroke;
-    double branch_height = textured ? fmin(line_thickness(rule, true), row.height) : stroke;
+    double stem_width = textured ? fmin(ui_part_line_thickness(rule, false), span) : stroke;
+    double branch_height = textured ? fmin(ui_part_line_thickness(rule, true), row.height) : stroke;
     double mid = row.y + row.height * 0.5;
     double bottom = link->next == SIZE_MAX ? mid + branch_height * 0.5 : row.y + row.height;
     Rect stem = {left - stem_width * 0.5, row.y, stem_width, bottom - row.y};
@@ -699,7 +687,7 @@ static const char *draw_split(const UiDraw *draw, const UiNode *node, UiPartStat
                          fill(draw->graphics, handle, color_multiply(ink, shade));
 }
 
-static const char *draw_control(const UiDraw *draw, const UiNode *node, const UiTheme *theme, uint32_t tint,
+static const char *draw_control(const UiDraw *draw, UiNode *node, const UiTheme *theme, uint32_t tint,
                                 UiPartState state, bool skinned, Rect clip)
 {
     Rect box = node->bounds;
@@ -774,7 +762,7 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
         Rect line = ui_content_bounds(node);
         const UiPartRule *divider = part_rule(node, UI_PART_DIVIDER, state, UI_PART_NORMAL);
         bool horizontal = ui_range_style(node).axis == UI_AXIS_HORIZONTAL;
-        double thickness = line_thickness(divider, horizontal);
+        double thickness = ui_part_line_thickness(divider, horizontal);
         if (horizontal) {
             line.y += fmax(0, line.height - thickness) * 0.5;
             line.height = fmin(thickness, line.height);
@@ -800,7 +788,14 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
     if (!failure && ui_is_text_control(node)) {
         Vec2 origin = ui_text_origin(node);
         bool editing = state != UI_PART_DISABLED && ui_editable(node) && object_handle_equal(draw->focused, node->handle);
+        const UiPartRule *caret = NULL;
+        Rect caret_box = {0};
         if (editing) {
+            caret = part_rule(node, UI_PART_CARET, UI_PART_FOCUSED, UI_PART_NORMAL);
+            double width = ui_part_line_thickness(caret, false);
+            double height = fmax(ui_display_glyphs(node)->size, 1);
+            Vec2 cursor = ui_reveal_editing_caret(node, ui_content_bounds(node), &origin, width);
+            caret_box = (Rect){cursor.x, cursor.y - height, width, height};
             failure = draw_selection(draw, node, origin, tint, accent);
         }
         if (!failure) {
@@ -810,7 +805,7 @@ static const char *draw_control(const UiDraw *draw, const UiNode *node, const Ui
                 text_draw_layout(draw->graphics, ui_display_glyphs(node), origin, text);
         }
         if (!failure && editing) {
-            failure = draw_edit_marker(draw, node, origin, tint, accent);
+            failure = draw_edit_marker(draw, node, origin, caret_box, caret, tint, accent);
         }
     }
     return failure;
@@ -914,7 +909,7 @@ static const char *draw_drop_indicator(const UiDraw *draw, const UiNode *node, c
     bool insertion = drag->has_location && drag->location.placement != UI_TREE_INSIDE;
     if (drag->has_location && ui_has_items(node)) {
         bool horizontal = node->kind != UI_GRIDVIEW;
-        double thickness = insertion && rule && rule->image ? line_thickness(rule, horizontal) : 3;
+        double thickness = insertion && rule && rule->image ? ui_part_line_thickness(rule, horizontal) : 3;
         bounds = ui_collection_drop_marker(node, drag->location, thickness);
         clip = ui_intersection(clip, ui_content_bounds(node));
     }

@@ -896,7 +896,8 @@ on commit.
 
 An image or ninepatch `CARET` uses its source width. An image or ninepatch
 `COMPOSITION` uses its source height for the underline. Solid paints use a
-one-pixel stroke.
+one-pixel stroke. A focused editor scrolls to keep the caret's full width
+visible within its text area whenever it fits.
 
 Arrow keys follow the displayed text and the editor keeps combining accents
 and emoji sequences together when you select or delete them.

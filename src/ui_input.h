@@ -170,7 +170,7 @@ const UiNode *ui_root(const UiNode *node);
 bool ui_pressable(const UiNode *node);
 Text ui_selection(const UiNode *node);
 uint32_t ui_text_clusters(Text text);
-Vec2 ui_editing_caret(const UiNode *node);
+Vec2 ui_reveal_editing_caret(UiNode *node, Rect content, Vec2 *origin, double width);
 Rect ui_editing_area(UiNode *node, double *caret);
 const char *ui_change_item_expansion(UiNode *node, int64_t id, bool expanded, UiNotices *notices);
 const char *ui_emit_item_change(UiNode *node, int64_t id, UiNotices *notices);

@@ -1,0 +1,162 @@
+import canvas
+import draw
+import image
+import input
+import system
+import ui
+import window
+
+const caret_ink := #eb4a8d
+const atlas_neighbor := #04ff01
+const window_size := vec2(320, 220)
+
+fn author()
+    atlas := image.create(13, 3, atlas_neighbor)
+    defer free(atlas)
+    for y in 3 then
+        for x in 2..11 then image.set_pixel(atlas, x, y, #ffffff) end
+    end
+    image.save(atlas, "assets/skin.png")
+    parts := [
+        {part := ui.part.CARET, color := caret_ink, image := "assets/skin.png", region := rect(2, 0, 5, 3),
+            patch := ninepatch(rect(0, 0, 5, 3), rect(1, 1, 1, 1))},
+        {part := ui.part.FOCUS, color := #00000000},
+        {part := ui.part.POPUP, color := #263747},
+        {part := ui.part.BACKDROP, color := #2a2145},
+        {part := ui.part.FRAME, state := ui.state.FOCUSED, color := #92a2c9},
+        {part := ui.part.TITLE_BAR, color := #2e3551},
+        {part := ui.part.TITLE_BAR, state := ui.state.FOCUSED, color := #364f7a},
+        {part := ui.part.TITLE_BAR, state := ui.state.HOVERED, color := #864e94},
+        {part := ui.part.CLOSE, color := #497e76},
+        {part := ui.part.CLOSE, state := ui.state.HOVERED, color := #c57651},
+        {part := ui.part.CLOSE, state := ui.state.PRESSED, color := #bd4857, image := "assets/skin.png",
+            region := rect(2, 0, 9, 3), patch := ninepatch(rect(0, 0, 9, 3), rect(1, 1, 1, 1))}
+    ]
+    theme := {rules := [{control := ui.control.ALL, parts := parts}]}
+    defer free(theme)
+    ui.save_theme("assets/editing.uitheme", theme)
+end
+
+fn snapshot(root : ui_node, target : canvas) -> image
+    draw.clear(#182639)
+    ui.draw(root)
+    return canvas.to_image(target)
+end
+
+fn check_caret(root : ui_node, target : canvas, y : int, first : int, width : int, ink : color)
+    pixels := snapshot(root, target)
+    defer free(pixels)
+    painted := 0
+    for x in 96 then
+        paint := image.get_pixel(pixels, x, y)
+        assert(paint != atlas_neighbor, "Caret sampled a neighboring atlas pixel")
+        if paint == ink then
+            assert(x >= first and x < first + width, "Caret painted at unexpected x={x}")
+            painted += 1
+        end
+    end
+    assert(painted == width, "Caret expected {width} columns, got {painted}")
+end
+
+fn caret_left(outer_width : int, padding : int, caret_width : int) -> int
+    return outer_width - padding - caret_width
+end
+
+fn verify_editor(editor : ui_node, target : canvas, y : int)
+    ui.style(editor, size = vec2(90, 34), minimum = vec2(0, 0), padding = 4, font_size = 16)
+    ui.theme(editor, text = #00000000)
+    ui.layout(editor)
+    ui.focus(editor)
+    ui.update(editor)
+    check_caret(editor, target, y, caret_left(90, 4, 5), 5, caret_ink)
+
+    atlas := image.load("assets/skin.png")
+    rail := image.slice(atlas, 2, 0, 9, 3)
+    free(atlas)
+    ink := #6ec6a4
+    ui.skin_part(editor, ui.part.CARET, rail, state = ui.state.FOCUSED)
+    free(rail)
+    // The standalone image is white. Text and focus paint are transparent.
+    check_caret(editor, target, y, caret_left(90, 4, 9), 9, #ffffff)
+    ui.skin_part(editor, ui.part.CARET, ink, state = ui.state.FOCUSED)
+    check_caret(editor, target, y, 77, 1, ink)
+    ui.style(editor, enabled = false)
+    check_caret(editor, target, y, 0, 0, ink)
+end
+
+fn poll(root : ui_node)
+    input.poll()
+    ui.update(root)
+end
+
+fn check_modal(root : ui_node, target : canvas, title : color, close : color)
+    pixels := snapshot(root, target)
+    defer free(pixels)
+    assert(image.get_pixel(pixels, 8, 8) == #2a2145, "Modal backdrop")
+    assert(image.get_pixel(pixels, 64, 75) == #92a2c9, "Focused modal frame")
+    assert(image.get_pixel(pixels, 160, 44) == title, "Modal title")
+    assert(image.get_pixel(pixels, 241, 44) == close, "Modal close")
+end
+
+fn verify_modal(root : ui_node, dialog : ui_node, target : canvas)
+    ui.style(dialog, minimum = vec2(192, 164), size = vec2(192, 164), padding = 4, font_size = 12)
+    ui.open_popup(dialog)
+    poll(root)
+    assert(ui.bounds(dialog) == rect(64, 28, 192, 164))
+    check_modal(root, target, #364f7a, #497e76)
+    poll(root)
+    check_modal(root, target, #864e94, #497e76)
+    poll(root)
+    check_modal(root, target, #364f7a, #c57651)
+    poll(root)
+    check_modal(root, target, #364f7a, #bd4857)
+    poll(root)
+    check_modal(root, target, #364f7a, #bd4857)
+    poll(root)
+    assert(ui.popup_open(dialog), "Release outside cancels the captured close")
+    check_modal(root, target, #364f7a, #497e76)
+    poll(root)
+    check_modal(root, target, #364f7a, #bd4857)
+    poll(root)
+    assert(not ui.popup_open(dialog), "Release inside closes the modal")
+    pixels := snapshot(root, target)
+    defer free(pixels)
+    assert(image.get_pixel(pixels, 8, 8) == #182639, "Closed modal removes the backdrop")
+end
+
+fn verify()
+    window.create(320, 220, "Editor and modal skin qualification", hidden = true)
+    target := canvas.create(320, 220)
+    draw.target(target)
+    theme := ui.load_theme("assets/editing.uitheme")
+    box := ui.textbox("MMMMMMMMMMMMMMMMMMMM")
+    ui.set_theme(box, theme)
+    verify_editor(box, target, 17)
+    free(box)
+    area := ui.textarea("First\nMMMMMMMMMMMMMMMMMMMM")
+    ui.typography(area, wrap = 500)
+    ui.set_theme(area, theme)
+    verify_editor(area, target, 19)
+    free(area)
+
+    dialog := ui.dialog(ui.button(""), title = "Test")
+    root := ui.panel(dialog, size = window_size)
+    ui.set_theme(root, theme)
+    verify_modal(root, dialog, target)
+    free(root)
+    dialog = ui.filedialog(title = "Test")
+    root = ui.panel(dialog, size = window_size)
+    ui.set_theme(root, theme)
+    free(theme)
+    verify_modal(root, dialog, target)
+    free(root)
+    draw.target(nil)
+    free(target)
+    window.close()
+    print("Editor and modal skins verified")
+end
+
+args := system.arguments()
+defer free(args)
+if find(args, "author") != nil then author()
+else verify() end

@@ -277,6 +277,14 @@ const UiPartRule *ui_part_rule(const UiNode *node, UiPart part, UiPartState stat
     return NULL;
 }
 
+double ui_part_line_thickness(const UiPartRule *rule, bool horizontal)
+{
+    if (!rule || !rule->image) return 1;
+    if (rule->patch.source[2]) return rule->patch.source[horizontal ? 3 : 2];
+    ImageView view = image_view(rule->image);
+    return horizontal ? view.height : view.width;
+}
+
 const char *ui_set_part(UiNode *node, UiPart part, UiPartState state, const UiPartPaint *paint)
 {
     if (!ui_control_part_accepts(node->kind, part, state))

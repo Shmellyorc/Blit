@@ -407,6 +407,7 @@ void ui_merge_colors(UiTheme *target, const UiTheme *source, unsigned fields);
 void ui_destroy_skin(UiSkin *skin);
 const char *ui_replace_skin(UiSkin *skin, const UiSkinSpec *spec);
 const UiPartRule *ui_part_rule(const UiNode *node, UiPart part, UiPartState state, UiPartState fallback);
+double ui_part_line_thickness(const UiPartRule *rule, bool horizontal);
 void ui_destroy_node_overrides(UiNodeOverrides *style);
 TextAlign ui_text_alignment(const UiNode *node);
 TextLayoutOptions ui_resolved_text_style(const UiNode *node);
