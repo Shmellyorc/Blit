@@ -2270,8 +2270,10 @@ During a programmatic drag, press Enter or the gamepad south button to drop
 on the focused target.
 Starting a drag dismisses any active IME composition. Text editing resumes
 when the drag ends.
-Active modals and clipping limit eligible destinations.
-`position` is in the same logical coordinate space as
+Active modals and clipping limit eligible destinations. Programmatic drops
+and collection placement queries use the visible UI viewport of the active
+window or canvas. Collection queries also respect template cell clipping and
+closed overlays. `position` is in the same logical coordinate space as
 `ui.bounds`. Use `ui.part.DROP_INDICATOR` with `ui.state.DRAG_ACCEPTED` and
 `ui.state.DRAG_REJECTED` to skin the destination feedback.
 

@@ -1157,16 +1157,20 @@ Rect ui_child_viewport(const UiNode *node, Rect clip)
     return clip;
 }
 
+Rect ui_clip_child(const UiNode *child, Rect clip)
+{
+    const UiNode *parent = child->parent;
+    clip = ui_child_viewport(parent, clip);
+    return ui_has_items(parent) ? ui_intersection(clip, child->bounds) : clip;
+}
+
 static Rect visual_layout_bounds(const UiNode *node, const UiNode *preview_overlay)
 {
     if (!ui_participates(node)) return (Rect){0};
     Rect visible = node->bounds;
     const UiNode *child = NULL;
     for (const UiNode *ancestor = node; ancestor; child = ancestor, ancestor = ancestor->parent) {
-        if (child) {
-            visible = ui_child_viewport(ancestor, visible);
-            if (ui_has_items(ancestor)) visible = ui_intersection(child->bounds, visible);
-        }
+        if (child) visible = ui_clip_child(child, visible);
         if (ui_overlay_kind(ancestor->kind)) {
             // Floating layers paint in the viewport and bypass their host's scissor.
             const UiNode *root = ui_root(ancestor);

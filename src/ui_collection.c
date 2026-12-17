@@ -1073,16 +1073,19 @@ static UiTreePlacement drop_placement(UiKind kind, Rect box, Vec2 point, bool al
     return fraction < 0.5 ? UI_TREE_BEFORE : UI_TREE_AFTER;
 }
 
-static bool collection_drop_target(const UiNode *node, Vec2 point, UiDropLocation *location, bool require_item)
+static bool collection_drop_target(const UiNode *node, Rect viewport, Vec2 point, UiDropLocation *location, bool require_item)
 {
     if (!ui_has_items(node)) return false;
     Rect content = ui_content_bounds(node);
-    Rect visible = content;
+    Rect visible = ui_intersection(content, viewport);
     bool floating = false;
     for (const UiNode *ancestor = node; ancestor; ancestor = ancestor->parent) {
         if (!ui_participates(ancestor) || !ancestor->style.enabled) return false;
-        if (!floating) visible = ui_child_viewport(ancestor, visible);
-        floating |= ui_overlay_kind(ancestor->kind);
+        if (ui_overlay_kind(ancestor->kind)) {
+            if (!ui_overlay_open(ancestor)) return false;
+            floating = true;
+        }
+        if (!floating && ancestor->parent) visible = ui_clip_child(ancestor, visible);
     }
     if (!ui_contains_point(visible, point)) return false;
     const UiCollection *collection = node->node_overrides->collection;
@@ -1104,18 +1107,18 @@ static bool collection_drop_target(const UiNode *node, Vec2 point, UiDropLocatio
     return true;
 }
 
-bool ui_tree_drop_target(const UiNode *node, Vec2 point, int64_t *id, UiTreePlacement *placement)
+bool ui_tree_drop_target(const UiNode *node, Rect viewport, Vec2 point, int64_t *id, UiTreePlacement *placement)
 {
     UiDropLocation location;
-    if (!node || node->kind != UI_TREEVIEW || !collection_drop_target(node, point, &location, true)) return false;
+    if (!node || node->kind != UI_TREEVIEW || !collection_drop_target(node, viewport, point, &location, true)) return false;
     *id = location.id;
     *placement = location.placement;
     return true;
 }
 
-bool ui_collection_drop_target(const UiNode *node, Vec2 point, UiDropLocation *location)
+bool ui_collection_drop_target(const UiNode *node, Rect viewport, Vec2 point, UiDropLocation *location)
 {
-    return collection_drop_target(node, point, location, false);
+    return collection_drop_target(node, viewport, point, location, false);
 }
 
 Rect ui_collection_drop_marker(const UiNode *node, UiDropLocation location, double thickness)

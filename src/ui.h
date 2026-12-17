@@ -326,11 +326,11 @@ typedef struct {
     bool has_item;
 } UiDropLocation;
 
-bool ui_collection_drop_target(const UiNode *node, Vec2 point, UiDropLocation *location);
+bool ui_collection_drop_target(const UiNode *node, Rect viewport, Vec2 point, UiDropLocation *location);
 bool ui_collection_can_move(const UiNode *source, int64_t id, const UiNode *destination, UiDropLocation location);
 const char *ui_collection_move(UiNode *source, int64_t id, UiNode *destination, UiDropLocation location);
 bool ui_collection_can_expand(const UiNode *node, int64_t id);
-bool ui_tree_drop_target(const UiNode *node, Vec2 point, int64_t *id, UiTreePlacement *placement);
+bool ui_tree_drop_target(const UiNode *node, Rect viewport, Vec2 point, int64_t *id, UiTreePlacement *placement);
 size_t ui_item_count(const UiNode *node);
 size_t ui_next_item(const UiNode *node, size_t index);
 int64_t ui_item_id(const UiNode *node, size_t index);

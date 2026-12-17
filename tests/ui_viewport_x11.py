@@ -148,6 +148,34 @@ end
 assert(ui.value(choice) == 2)
 free(choices)
 
+keyboard_source := ui.button("Source")
+ui.style(keyboard_source, offset = vec2(200, 120), size = vec2(70, 24))
+keyboard_target := ui.button("")
+ui.style(keyboard_target, offset = vec2(1384, 695), size = vec2(112, 48))
+ui.skin_part(keyboard_target, ui.part.BACKGROUND, #1fc3e5)
+ui.skin_part(keyboard_target, ui.part.FOCUS, #00000000)
+keyboard_root := ui.panel([keyboard_source, keyboard_target])
+keyboard_dropped := false
+ui.drag_source(keyboard_source, pickup, show_preview = false)
+ui.drop_target(keyboard_target, accepts, fn (node : ui_node, payload : string, point : vec2)
+    assert(node == keyboard_target and payload == "test payload")
+    assert(point == vec2(1412, 719), "Keyboard confirmation must pick the visible center of the target")
+    keyboard_dropped = true
+end)
+ui.layout(keyboard_root, size = vec2(1600, 900))
+assert(ui.start_drag(keyboard_source))
+ui.focus(keyboard_target)
+await wait_ack("cropped-keyboard-drop", keyboard_root)
+fs.write_text("phase", "cropped-keyboard-ready")
+deadline = time.unscaled_elapsed() + 6
+for not keyboard_dropped then
+    await time.wait(0.01)
+    assert(window.poll() and time.unscaled_elapsed() < deadline)
+    ui.update(keyboard_root)
+end
+assert(not ui.dragging())
+free(keyboard_root)
+
 ui.set_viewport(640, 360, scale = window.scale.PIXEL_PERFECT, filter = window.filter.LINEAR)
 assert(window.get_filter() == window.filter.NEAREST)
 await wait_ack("linear", root)
@@ -271,6 +299,9 @@ def drive_viewport(directory, fullscreen):
         xdo("mousedown", 1)
         wait_for("cropped-choice-pressed")
         xdo("mouseup", 1)
+        sample("cropped-keyboard-drop", [((1254, 616), lambda p: p == (31, 195, 229))])
+        wait_for("cropped-keyboard-ready")
+        xdo("key", "Return")
         sample("linear", [((16, 15), mixed)])
         sample("reverse", [((418, 402), green), ((415, 402), blue)])
         for number, (x, y) in enumerate(((330, 388), (337, 402), (344, 390), (473, 357), (298, 402))):

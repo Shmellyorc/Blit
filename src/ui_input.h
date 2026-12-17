@@ -156,7 +156,7 @@ Rect ui_tooltip_anchor(const UiNode *owner, const Rect *viewport);
 bool ui_focus_allowed(const UiInteraction *interaction, const UiNode *node, UiResolve resolve, void *context);
 bool ui_drag_allowed(const UiInteraction *interaction, const UiNode *node, UiResolve resolve, void *context);
 bool ui_drag_source_available(const UiInteraction *interaction, const UiNode *node, UiResolve resolve, void *context);
-bool ui_drag_drop_point(const UiNode *node, Vec2 *position, bool supplied);
+bool ui_drag_drop_point(const UiNode *node, Rect viewport, Vec2 *position, bool supplied);
 const char *ui_drag_notice(UiNode *node, UiEvent event, bool success, UiNotices *notices);
 const char *ui_prune_overlays(UiInteraction *interaction, UiNode *root, UiResolve resolve, void *context, UiNotices *notices);
 const char *ui_open_overlay(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices);

@@ -9532,6 +9532,17 @@ static UiNode *ui_custom_drag_preview(Heap *heap, const UiInteraction *interacti
     return heap_ui_node(heap, drag->preview.as.object.handle);
 }
 
+static Rect ui_target_bounds(const Vm *vm, const UiNode *root)
+{
+    Vec2 target;
+    return graphics_ui_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(root);
+}
+
+static Rect visible_ui_viewport(const Vm *vm, const UiNode *root)
+{
+    return graphics_ui_visible_area(vm->graphics, ui_target_bounds(vm, root));
+}
+
 static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawing, UiInteraction *interaction)
 {
     Font *font;
@@ -9552,9 +9563,7 @@ static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawin
     failure = ui_layout(node, font, pos, size);
     if (!failure && (interaction->overlay_count || interaction->tooltip.shown) &&
         object_handle_equal(interaction->root, ui_handle(node))) {
-        Vec2 target;
-        Rect viewport = graphics_ui_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
-        viewport = graphics_ui_visible_area(vm->graphics, viewport);
+        Rect viewport = visible_ui_viewport(vm, node);
         for (size_t i = 0; i < interaction->overlay_count && !failure; ++i) {
             UiOverlayEntry *entry = &interaction->overlays[i];
             UiNode *layer = heap_ui_node(&vm->heap, entry->node);
@@ -9798,8 +9807,10 @@ static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, cons
     if (operation == NATIVE_UI_TREE_DROP_TARGET || operation == NATIVE_UI_COLLECTION_DROP_TARGET) {
         UiDropLocation location = {.has_item = true};
         Vec2 point = args[1].value.as.vec2;
-        bool found = operation == NATIVE_UI_TREE_DROP_TARGET ? ui_tree_drop_target(node, point, &location.id, &location.placement) :
-                                                              ui_collection_drop_target(node, point, &location);
+        Rect viewport = visible_ui_viewport(vm, ui_root(node));
+        bool found = operation == NATIVE_UI_TREE_DROP_TARGET ?
+                     ui_tree_drop_target(node, viewport, point, &location.id, &location.placement) :
+                     ui_collection_drop_target(node, viewport, point, &location);
         if (!found) {
             *result = (Value){.kind = VALUE_NIL};
             return true;
@@ -10039,13 +10050,13 @@ static bool begin_ui_drag(Vm *vm, const Frame *frame, NativeId operation, UiNoti
     return ui_failure(vm, frame, operation, ui_drag_notice(source, UI_EVENT_DRAG_STARTED, false, notices));
 }
 
-static bool ui_drag_target_location(Vm *vm, UiNode *target, UiDropLocation *location, bool *has_location)
+static bool ui_drag_target_location(Vm *vm, UiNode *target, Rect viewport, UiDropLocation *location, bool *has_location)
 {
     *has_location = ui_has_items(target);
     Vec2 position = vm->ui.drag.position;
     return ui_drag_registered(target, false) && ui_drag_allowed(&vm->ui, target, resolve_ui_node, &vm->heap) &&
-           ui_drag_drop_point(target, &position, true) &&
-           (!*has_location || ui_collection_drop_target(target, position, location));
+           ui_drag_drop_point(target, viewport, &position, true) &&
+           (!*has_location || ui_collection_drop_target(target, viewport, position, location));
 }
 
 static bool same_drop_location(bool first_present, UiDropLocation first, bool second_present, UiDropLocation second)
@@ -10066,7 +10077,7 @@ static bool call_ui_drop_target(Vm *vm, const Frame *frame, NativeId operation, 
     return call_ui_drag(vm, frame, operation, callback, arguments, fn->parameter_count, expected, result);
 }
 
-static bool update_ui_drag(Vm *vm, const Frame *frame, NativeId operation, UiNotices *notices, bool *dropped)
+static bool update_ui_drag(Vm *vm, const Frame *frame, NativeId operation, Rect viewport, UiNotices *notices, bool *dropped)
 {
     UiDrag *drag = &vm->ui.drag;
     *dropped = false;
@@ -10081,13 +10092,13 @@ static bool update_ui_drag(Vm *vm, const Frame *frame, NativeId operation, UiNot
     }
     if (!drag->from_pointer && !drag->release) {
         UiNode *focus = heap_ui_node(&vm->heap, vm->ui.focused);
-        bool target = ui_drag_registered(focus, false) && ui_drag_drop_point(focus, &drag->position, false);
+        bool target = ui_drag_registered(focus, false) && ui_drag_drop_point(focus, viewport, &drag->position, false);
         drag->candidate = target ? ui_handle(focus) : (ObjectHandle){0};
     }
     UiNode *target = heap_ui_node(&vm->heap, drag->candidate);
     UiDropLocation location = {0};
     bool has_location;
-    bool eligible = ui_drag_target_location(vm, target, &location, &has_location);
+    bool eligible = ui_drag_target_location(vm, target, viewport, &location, &has_location);
     Value accepted = value_bool(false);
     if (eligible) {
         Value can_drop = ui_drag_callbacks(target).can_drop;
@@ -10099,7 +10110,7 @@ static bool update_ui_drag(Vm *vm, const Frame *frame, NativeId operation, UiNot
         target = heap_ui_node(&vm->heap, drag->candidate);
         UiDropLocation refreshed = {0};
         bool refreshed_present;
-        eligible = ui_drag_target_location(vm, target, &refreshed, &refreshed_present);
+        eligible = ui_drag_target_location(vm, target, viewport, &refreshed, &refreshed_present);
         if (!same_drop_location(has_location, location, refreshed_present, refreshed)) accepted = value_bool(false);
         location = refreshed;
         has_location = refreshed_present;
@@ -10155,9 +10166,7 @@ static bool draw_ui_tree(Vm *vm, const Frame *frame, UiNode *node, const Slot *a
     const char *failure = layout_ui(vm, node, args, true, interaction);
     if (!failure && (ui_has_item_templates(node) || interaction->tooltip.shown ||
                      ui_custom_drag_preview(&vm->heap, interaction, node))) {
-        Vec2 target;
-        Rect clip = graphics_ui_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
-        if (!sync_ui_templates(vm, frame, node, clip, NATIVE_UI_DRAW, interaction)) return false;
+        if (!sync_ui_templates(vm, frame, node, ui_target_bounds(vm, node), NATIVE_UI_DRAW, interaction)) return false;
     }
     if (failure) return ui_failure(vm, frame, NATIVE_UI_DRAW, failure);
     bool separate;
@@ -10213,9 +10222,7 @@ static bool native_ui_draw_preview(Vm *vm, const Frame *frame, UiNode *root, con
     } else if (!failure && tooltip) {
         failure = layout_ui(vm, root, args, true, &preview);
         if (!failure) {
-            Vec2 size;
-            Rect viewport = graphics_ui_target_size(vm->graphics, &size) ? (Rect){0, 0, size.x, size.y} : ui_bounds(root);
-            viewport = graphics_ui_visible_area(vm->graphics, viewport);
+            Rect viewport = visible_ui_viewport(vm, root);
             Rect anchor = ui_tooltip_anchor(ui_parent(layer), &viewport);
             if (anchor.width > 0 && anchor.height > 0) {
                 preview.pointer = (Vec2){anchor.x + anchor.width * 0.5, anchor.y + anchor.height * 0.5};
@@ -10497,10 +10504,8 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
     if (graphics_is_open(vm->graphics) && !input_gamepads_started(vm->input)) {
         failure = input_start_gamepads(vm->input);
     }
-    UiInputFrame input = {0};
-    Vec2 target;
-    Rect surface = graphics_ui_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
-    input.viewport = graphics_ui_visible_area(vm->graphics, surface);
+    Rect surface = ui_target_bounds(vm, node);
+    UiInputFrame input = {.viewport = graphics_ui_visible_area(vm->graphics, surface)};
     ObjectHandle focused = vm->ui.focused;
     bool composing = ui_composing(heap_ui_node(&vm->heap, focused));
     if (!failure) {
@@ -10526,7 +10531,7 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
     bool drag_input = vm->ui.drag.active || vm->ui.drag.begin;
     if (!failure && drag_input) {
         bool dropped;
-        if (!update_ui_drag(vm, frame, NATIVE_UI_UPDATE, &notices, &dropped)) {
+        if (!update_ui_drag(vm, frame, NATIVE_UI_UPDATE, input.viewport, &notices, &dropped)) {
             ui_discard_notices(&notices);
             return false;
         }
@@ -10618,9 +10623,10 @@ static bool native_ui_drag(Vm *vm, const Frame *frame, NativeId operation, const
             *result = value_bool(false);
             return true;
         }
-        ObjectHandle root = ui_handle(ui_root(node));
+        const UiNode *root_node = ui_root(node);
+        ObjectHandle root = ui_handle(root_node);
         Vec2 position = {0};
-        ui_drag_drop_point(node, &position, false);
+        ui_drag_drop_point(node, visible_ui_viewport(vm, root_node), &position, false);
         *drag = (UiDrag){.root = root, .source = ui_handle(node), .has_item = has_item, .item = item,
                         .origin = position, .position = position};
         vm->ui.scene = frame->scene ? frame->scene->id : 0;
@@ -10634,12 +10640,13 @@ static bool native_ui_drag(Vm *vm, const Frame *frame, NativeId operation, const
         *result = value_bool(false);
         if (!drag->active) return true;
         Vec2 position = args[1].bound ? args[1].value.as.vec2 : (Vec2){0};
-        bool inside = ui_drag_drop_point(node, &position, args[1].bound);
+        Rect viewport = visible_ui_viewport(vm, ui_root(node));
+        bool inside = ui_drag_drop_point(node, viewport, &position, args[1].bound);
         drag->candidate = inside ? ui_handle(node) : (ObjectHandle){0};
         drag->position = position;
         drag->release = true;
         bool dropped;
-        ok = update_ui_drag(vm, frame, operation, &notices, &dropped);
+        ok = update_ui_drag(vm, frame, operation, viewport, &notices, &dropped);
         *result = value_bool(dropped);
     } else {
         if (drag->armed) vm->ui.pressed = (ObjectHandle){0};
@@ -13348,10 +13355,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
             }
         }
         Rect viewport = ui_bounds(root);
-        Vec2 surface;
         if (args[3].bound) viewport = args[3].value.as.rect;
-        else if ((sample || object_handle_equal(vm->ui.root, ui_handle(root))) && graphics_ui_target_size(vm->graphics, &surface))
-            viewport = graphics_ui_visible_area(vm->graphics, (Rect){0, 0, surface.x, surface.y});
+        else if (sample || object_handle_equal(vm->ui.root, ui_handle(root))) viewport = visible_ui_viewport(vm, root);
         const char *failure = ui_pick(&vm->ui, root, sample, args[1].value.as.vec2, viewport, resolve_ui_node, &vm->heap, &node);
         if (failure) return ui_failure(vm, frame, id, failure);
         *result = node ? heap_ui_ref(node) : (Value){.kind = VALUE_NIL};

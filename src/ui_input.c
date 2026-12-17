@@ -925,20 +925,16 @@ bool ui_drag_source_available(const UiInteraction *interaction, const UiNode *no
            (!interaction->drag.has_item || ui_item_enabled(node, interaction->drag.item));
 }
 
-static Rect drag_viewport(const UiNode *node, Rect bounds)
+static Rect clip_at_ancestors(const UiNode *node, Rect bounds)
 {
-    if (!ui_overlay_kind(node->kind)) {
-        for (const UiNode *parent = node->parent; parent; parent = parent->parent) {
-            bounds = ui_child_viewport(parent, bounds);
-            if (ui_overlay_kind(parent->kind)) break;
-        }
-    }
+    for (const UiNode *child = node; child->parent && !ui_overlay_kind(child->kind); child = child->parent)
+        bounds = ui_clip_child(child, bounds);
     return bounds;
 }
 
-bool ui_drag_drop_point(const UiNode *node, Vec2 *position, bool supplied)
+bool ui_drag_drop_point(const UiNode *node, Rect viewport, Vec2 *position, bool supplied)
 {
-    Rect bounds = drag_viewport(node, node->bounds);
+    Rect bounds = clip_at_ancestors(node, ui_intersection(node->bounds, viewport));
     if (!supplied && ui_has_items(node)) {
         const UiCollection *collection = node->node_overrides->collection;
         bounds = ui_child_viewport(node, bounds);
@@ -959,7 +955,7 @@ static const char *scroll_drag_target(UiDrag *drag, UiNode *target, const UiInpu
     drag->scrolled = false;
     if (!ui_has_items(target) || !input->pointer_down || input->pointer_released || !previous || input->now <= previous) return NULL;
     Rect content = ui_content_bounds(target);
-    Rect visible = drag_viewport(target, ui_intersection(content, input->viewport));
+    Rect visible = clip_at_ancestors(target, ui_intersection(content, input->viewport));
     if (!ui_contains_point(visible, input->pointer)) return NULL;
     double edge = fmin(26, visible.height * 0.25);
     if (!(edge > 0)) return NULL;
@@ -979,13 +975,7 @@ const char *ui_drag_notice(UiNode *node, UiEvent event, bool success, UiNotices 
 
 Rect ui_tooltip_anchor(const UiNode *owner, const Rect *viewport)
 {
-    Rect clipped = owner->bounds;
-    if (!ui_overlay_kind(owner->kind)) {
-        for (const UiNode *ancestor = owner->parent; ancestor; ancestor = ancestor->parent) {
-            clipped = ui_child_viewport(ancestor, clipped);
-            if (ui_overlay_kind(ancestor->kind)) break;
-        }
-    }
+    Rect clipped = clip_at_ancestors(owner, owner->bounds);
     return viewport ? ui_intersection(clipped, *viewport) : clipped;
 }
 
@@ -1228,7 +1218,7 @@ static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiHit *hit)
     const char *failure = NULL;
     if (hit->visual && ui_has_items(node)) {
         UiNode *item = ui_visible_item_row(node, NULL, &point, NULL);
-        if (item) failure = hit_node(item, ui_intersection(ui_child_viewport(node, clip), item->bounds), point, hit);
+        if (item) failure = hit_node(item, ui_clip_child(item, clip), point, hit);
     } else if (node->child_count && !ui_has_items(node) && ui_contains_point(content, point)) {
         if (!ui_paint_order(node)) return "out of memory ordering UI hit targets";
         for (size_t i = node->child_count; i > 0 && !hit->node && !failure; --i) {
@@ -1976,7 +1966,7 @@ static const char *update_interaction(UiInteraction *interaction, UiNode *root, 
     }
     if (drag->active && input.activate) {
         focused = resolve(context, interaction->focused);
-        bool target = ui_drag_registered(focused, false) && ui_drag_drop_point(focused, &drag->position, false);
+        bool target = ui_drag_registered(focused, false) && ui_drag_drop_point(focused, input.viewport, &drag->position, false);
         drag->candidate = target ? focused->handle : (ObjectHandle){0};
         drag->release = true;
         *consumed = true;

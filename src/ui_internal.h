@@ -342,6 +342,8 @@ static inline bool ui_in_flow(const UiNode *node)
     return ui_participates(node) && !ui_control_has(node->kind, UI_CONTROL_FLOATING);
 }
 
+Rect ui_clip_child(const UiNode *child, Rect clip);
+
 static inline UiCollection *ui_collection(const UiNode *node)
 {
     return node && node->node_overrides ? node->node_overrides->collection : NULL;

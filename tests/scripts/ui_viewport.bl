@@ -15,6 +15,66 @@ fn check_draw(size : vec2)
     assert(ui.bounds(overlay) == rect(0, 0, size.x, size.y))
 end
 
+accepted := 0
+dropped := 0
+drop_point := vec2(0, 0)
+
+fn pickup(source : ui_node, item : any) -> int
+    return 81
+end
+
+fn accept(target : ui_node, payload : int, point : vec2, item : any, placement : any) -> bool
+    accepted += 1
+    return payload == 81 and item == 701 and placement == "inside"
+end
+
+fn drop(target : ui_node, payload : int, point : vec2, item : any, placement : any)
+    dropped += 1
+    drop_point = point
+end
+
+fn check_drop_viewport()
+    source := ui.button("Source")
+    ui.style(source, size = vec2(80, 28), offset = vec2(500, 500))
+    tree := ui.treeview()
+    ui.style(tree, offset = vec2(1400, 760), size = vec2(160, 108), padding = 0)
+    ui.set_items(tree, [{id := 701, text := "First"}, {id := 702, text := "Second"}, {id := 703, text := "Third"}],
+        item_size = vec2(120, 28))
+    root := ui.panel([source, tree])
+    defer free(root)
+    ui.drag_source(source, pickup)
+    ui.drop_target(tree, accept, drop)
+    ui.set_viewport(1600, 900, scale = window.scale.NONE)
+    ui.draw(root)
+
+    cropped := vec2(1460, 774)
+    assert(ui.start_drag(source))
+    assert(ui.pick(root, cropped) == nil)
+    assert(not ui.drop_at(tree, cropped), "A programmatic drop must reject cropped UI pixels")
+    assert(accepted == 0 and dropped == 0 and not ui.dragging())
+    assert(ui.collection_drop_target(tree, cropped) == nil, "The collection query must ignore the viewport crop")
+    assert(ui.tree_drop_target(tree, cropped) == nil, "The strict tree query must ignore the viewport crop")
+    assert(ui.collection_drop_target(tree, vec2(1414, 830)) == nil)
+
+    visible := ui.tree_drop_target(tree, vec2(1414, 774))
+    assert(visible.id == 701 and visible.position == "inside")
+    free(visible)
+    ui.select_item(tree, 701)
+    assert(ui.start_drag(source) and ui.drop_at(tree))
+    assert(accepted == 1 and dropped == 1 and drop_point == vec2(1420, 774))
+
+    full := canvas.create(1600, 900)
+    draw.target(full)
+    ui.draw(root)
+    visible = ui.collection_drop_target(tree, cropped)
+    assert(visible.id == 701 and visible.position == "inside")
+    free(visible)
+    assert(ui.start_drag(source) and ui.drop_at(tree, cropped))
+    assert(accepted == 2 and dropped == 2 and drop_point == cropped)
+    draw.target(nil)
+    free(full)
+end
+
 window.create(1280, 720, "Independent UI", 160, 90, scale = window.scale.PIXEL_PERFECT, hidden = true)
 ui.set_viewport(640, 360, scale = window.scale.PIXEL_PERFECT, filter = window.filter.NEAREST)
 assert(window.logical_size() == vec2(160, 90) and window.get_filter() == window.filter.NEAREST)
@@ -76,6 +136,8 @@ ui.draw(owner, preview_overlay = tooltip)
 hint := ui.bounds(tooltip)
 assert(hint.x + hint.width == 1440 and hint.y >= 90 and hint.y + hint.height <= 810)
 free(owner)
+
+check_drop_viewport()
 
 window.set_viewport(640, 360)
 ui.set_viewport(160, 90, scale = window.scale.NONE, filter = window.filter.LINEAR)
