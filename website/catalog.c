@@ -34,10 +34,20 @@ int main(void)
             if (id == NATIVE_COUNT) break;
             signature(lib->name.data, &natives[id], "function");
         }
-        size_t constants;
-        const NativeConstant *values = native_library_constants(lib, &constants);
-        for (size_t j = 0; j < constants; ++j)
-            printf("%s\t%s\tconstant\t%.17g\n", lib->name.data, values[j].name.data, values[j].value.as.decimal);
+        size_t groups;
+        const NativeConstantGroup *constants = native_constant_groups(lib, &groups);
+        for (size_t j = 0; j < groups; ++j) {
+            const NativeConstantGroup *group = constants + j;
+            for (size_t k = 0; k < group->count; ++k) {
+                const NativeConstant *member = group->members + k;
+                if (group->name.length) {
+                    printf("%s\t%s.%s\tconstant\t%s\n", lib->name.data, group->name.data,
+                           member->name.data, type_name(value_type(member->value)));
+                } else {
+                    printf("%s\t%s\tconstant\t%.17g\n", lib->name.data, member->name.data, member->value.as.decimal);
+                }
+            }
+        }
     }
     const NativeEnum *enums = native_enums(&count);
     for (size_t i = 0; i < count; ++i) {
@@ -70,9 +80,10 @@ int main(void)
     for (NativeId id = NATIVE_ENUM_NAMES; id <= NATIVE_ENUM_CONTAINS; ++id)
         signature("enum", &natives[id], "method");
     for (size_t i = 0; i < NATIVE_COUNT; ++i) {
-        // These four compatibility slots only decode version 3 bytecode.
+        // Compatibility slots are available only to compiled images.
         if (i == NATIVE_V3_WINDOW_CREATE || i == NATIVE_V3_WINDOW_SET_VIEWPORT ||
-            i == NATIVE_V3_UI_LABEL || i == NATIVE_V3_UI_SET_TEXT) continue;
+            i == NATIVE_V3_UI_LABEL || i == NATIVE_V3_UI_SET_TEXT ||
+            i == NATIVE_LEGACY_FONT_CREATE || i == NATIVE_LEGACY_FONT_FROM_IMAGE) continue;
         if (!exported[i]) {
             fprintf(stderr, "Unclassified native ID %zu\n", i);
             return 1;

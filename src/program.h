@@ -113,7 +113,7 @@ typedef struct {
 
 typedef enum {
     SEMANTIC_VALUE, SEMANTIC_FUNCTION, SEMANTIC_TYPE, SEMANTIC_MEMBER,
-    SEMANTIC_MODULE, SEMANTIC_IMPORT_PATH,
+    SEMANTIC_MODULE, SEMANTIC_IMPORT_PATH, SEMANTIC_ASSET_PATH,
 } SemanticKind;
 
 typedef struct {
@@ -122,6 +122,9 @@ typedef struct {
     const Source *target;
     Span target_span;
     Text name;
+    const NativeConstant *constant;
+    const struct NativeAssetPath *asset_path;
+    Text asset_root;
     Type type;
     Type receiver_type;
     Type factory_owner;
@@ -182,6 +185,7 @@ typedef struct {
     size_t borrowed_types;
     bool borrowed_root;
     bool analyze;
+    bool analyze_assets;
     bool recover_syntax;
     bool debug_info;
     bool from_image;

@@ -11,7 +11,7 @@ from urllib.robotparser import RobotFileParser
 from lxml import etree, html
 
 from manual import DIAGS, signature
-from ui import BASE, CATALOG, DOC, DOMAIN, OUT, ROOT, SYMBOLS, VERSION
+from ui import BASE, CATALOG, DOC, DOMAIN, OUT, ROOT, SYMBOLS, VERSION, sym
 
 
 def check_metadata(doc, url, schema):
@@ -98,6 +98,7 @@ def check_downloads():
 def validate():
     check_deployment()
     check_downloads()
+    enum_groups = {sym(mod, name.partition(".")[0]) for mod, name, kind, *_ in CATALOG if kind == "enum"}
     ids = {}
     links = defaultdict(set)
     counts = Counter()
@@ -160,7 +161,7 @@ def validate():
         for entry in doc.xpath('//section[@class="entry"]'):
             if not archive:
                 assert any(p.text_content().strip() for p in entry.xpath("./p")), (url, entry.get("data-symbol"))
-                if entry.xpath('./code[@class="signature" and @id]'):
+                if entry.get("data-symbol") in enum_groups:
                     assert entry.xpath('./p[@class="enum-note"]'), (url, entry.get("data-symbol"))
     expected = Counter(signature(row) for row in CATALOG)
     assert signatures == expected, (expected - signatures, signatures - expected)

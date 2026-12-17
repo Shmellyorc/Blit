@@ -257,7 +257,8 @@ from mounted archives.
 | --- | --- |
 | `font.default() -> font` | Returns an owned handle to the embedded default face. |
 | `font.load(path : string, index = 0) -> font` | Loads an OpenType, TrueType or FreeType-supported bitmap face. The zero-based index selects a face from a collection. |
-| `font.create(path : string, chars : string, spacing = 1, line_spacing = 2, space_width = 4) -> font` | Uses a texture sheet as a font. `font.from_image(image, chars, spacing, line_spacing, space_width)` accepts an existing image with the same defaults. |
+| `font.create(path : string, chars : string, spacing = 1, line_spacing = 2) -> font` | Loads an image sheet as a texture font. |
+| `font.from_image(image : image, chars : string, spacing = 1, line_spacing = 2) -> font` | Builds a texture font from an existing image. |
 | `font.copy(font) -> font` | Returns an independent font handle with the same fallbacks. |
 | `font.add_fallback(font, fallback) -> void` | Appends a fallback face. The font retains that face. A font can hold up to eight fallbacks. |
 | `font.has_glyph(font, character : string) -> bool` | Checks the primary face and its fallbacks for one Unicode scalar. |
@@ -283,11 +284,44 @@ Glyph clusters such as ligatures appear together.
 
 For a texture font, the pixel at `(0, 0)` defines the separator color. Keep a
 complete separator border around the sheet, one or more separator rows between
-glyph bands, and one or more separator columns between cells. Supply one
-unique printable character per detected cell in row-major order. Use a
-different color or transparent pixels inside each rectangular cell, including
-between disconnected strokes. Blit preserves the cell's colors and alpha and
-rejects malformed separators or a mismatched character count.
+glyph bands, and one or more separator columns between cells in each band.
+Supply a string with one unique printable Unicode scalar per detected cell
+in row-major order. Fill any padding and gaps between strokes with pixels
+whose RGBA value differs from the separator. Blit preserves each rectangle's
+exact size and padding, including one-pixel widths and heights and fully
+transparent cells. The tallest band sets the native size. Each glyph retains
+its vertical position within its band and uses nearest-neighbor sampling when
+scaled.
+
+Include U+0020 in the string and its corresponding cell in the sheet to give
+space an advance. A space paints no pixels and advances by its authored cell
+width plus the same `spacing` as the other glyphs. Its cell can be empty with
+an opaque background or fully transparent. A font without a space cell can
+use a fallback font for spaces. With no matching fallback, an absent space
+has zero intrinsic advance. Every cell counts toward the character order.
+Blit rejects malformed separators or a mismatched character count.
+
+`font.charset` provides immutable string constants for common orders. Editors
+using `blitls` offer them in the `chars` argument with the expected cell count.
+
+| Constant | Cells | Glyph order |
+| --- | ---: | --- |
+| `font.charset.ASCII` | 95 | U+0020 through U+007E in ascending order. |
+| `font.charset.UPPERCASE` | 26 | `ABCDEFGHIJKLMNOPQRSTUVWXYZ` |
+| `font.charset.LOWERCASE` | 26 | `abcdefghijklmnopqrstuvwxyz` |
+| `font.charset.DIGITS` | 10 | `0123456789` |
+| `font.charset.ALPHANUMERIC` | 63 | One leading space followed by `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789`. |
+| `font.charset.RAYLIB` | 95 | U+0020 through U+007E in ascending order, the printable ASCII order of Raylib's default image-font loader. |
+
+The ASCII and Raylib sequences both begin with a space before the exclamation mark.
+
+```text
+ !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~
+```
+
+For example, `font.create("assets/hud.png", font.charset.RAYLIB, spacing = 0)`
+loads a sheet with all 95 cells. A sheet with only a space, a lowercase i, and
+a period can use `font.from_image(sheet, " i.", spacing = 0)`.
 
 ## Clips and masks
 

@@ -24,6 +24,7 @@ ENTRY = r"""
 // This comment belongs only to the source tree.
 import archive
 import audio
+import font
 import fs
 import image
 import path
@@ -73,6 +74,15 @@ free(stream)
 
 sprite := image.load("assets/pixel.png")
 assert(image.get_pixel(sprite, 0, 0) == #3c699cff)
+pixels := font.create("assets/texture-font.png", " i.", spacing = 0)
+assert(font.measure("i .", pixels) == vec2(5, 3))
+sheet := image.load("assets/texture-font.png")
+copy := font.from_image(sheet, " i.", spacing = 1)
+free(sheet)
+assert(font.measure("i .", copy, size = 2) == vec2(16, 6))
+assert(font.charset.RAYLIB == font.charset.ASCII)
+free(copy)
+free(pixels)
 paths := ["assets/pixel.png"]
 batch := resource.preload(images = paths)
 free(paths)
@@ -173,6 +183,17 @@ with tempfile.TemporaryDirectory(prefix="blit publish ") as temporary:
     png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0))
     png += chunk(b"IDAT", zlib.compress(bytes((0, 60, 105, 156, 255)))) + chunk(b"IEND", b"")
     (project / "assets/pixel.png").write_bytes(png)
+    def font_pixel(x, y):
+        if y == 1 and 1 <= x <= 3:
+            return bytes((0, 0, 0, 0))
+        if y == 1 and x in (5, 7):
+            return bytes((255, 255, 255, 255))
+        return bytes((255, 0, 255, 255))
+
+    font_png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 9, 3, 8, 6, 0, 0, 0))
+    rows = b"".join(b"\0" + b"".join(font_pixel(x, y) for x in range(9)) for y in range(3))
+    font_png += chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+    (project / "assets/texture-font.png").write_bytes(font_png)
     with wave.open(str(project / "assets/music.wav"), "wb") as music:
         music.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
         music.writeframes(struct.pack("<h", 16384) * 96000)

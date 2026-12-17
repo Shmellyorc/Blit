@@ -16,7 +16,7 @@ static const char *draw_glyph(Graphics *graphics, const TextGlyph *placement, do
     SpriteDraw drawing = {
         .position = {origin.x + placement->x + glyph.left, origin.y + placement->y - glyph.top},
         .scale = {glyph.scale, glyph.scale}, .tint = color,
-        .linear = distance_field || glyph.scale != 1, .distance_field = distance_field,
+        .linear = distance_field || (placement->face->face && glyph.scale != 1), .distance_field = distance_field,
     };
     if (clip) {
         ImageView image = image_view(glyph.image);

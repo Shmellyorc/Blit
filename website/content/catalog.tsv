@@ -358,13 +358,19 @@ camera	screen_to_world	function	vec2	camera : camera	position : vec2	?size : vec
 camera	mouse	function	vec2	camera : camera
 font	default	function	font
 font	load	function	font	path : string	?index : int
-font	create	function	font	path : string	chars : string	?spacing : float	?line_spacing : float	?space_width : float
-font	from_image	function	font	image : image	chars : string	?spacing : float	?line_spacing : float	?space_width : float
+font	create	function	font	path : string	chars : string	?spacing : float	?line_spacing : float
+font	from_image	function	font	image : image	chars : string	?spacing : float	?line_spacing : float
 font	copy	function	font	font : font
 font	add_fallback	function	void	font : font	fallback : font
 font	measure	function	vec2	text : any	?font : any	?size : float	?wrap : float	?align : font_align	?spacing : float	?line_spacing : float	?direction : font_direction
 font	has_glyph	function	bool	font : font	character : string
 font	metrics	function	dict	font : font	?size : float
+font	charset.ASCII	constant	string
+font	charset.UPPERCASE	constant	string
+font	charset.LOWERCASE	constant	string
+font	charset.DIGITS	constant	string
+font	charset.ALPHANUMERIC	constant	string
+font	charset.RAYLIB	constant	string
 blit	push_rect	function	void	bounds : rect	?feather : float	?subtract : bool
 blit	push_circle	function	void	center : vec2	radius : float	?feather : float	?subtract : bool
 blit	push_polygon	function	void	points : array	?feather : float	?subtract : bool

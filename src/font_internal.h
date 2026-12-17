@@ -11,6 +11,7 @@ enum { FONT_FALLBACK_LIMIT = 8 };
 
 typedef struct {
     uint32_t codepoint;
+    int top;
     Image *image;
     double advance;
 } BitmapGlyph;

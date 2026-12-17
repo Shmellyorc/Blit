@@ -1004,6 +1004,120 @@ def blit_run(root, name, source, *options):
                           encoding="utf-8", timeout=8)
 
 
+with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Client() as client:
+    root = Path(temporary).resolve()
+    assets = root / "Asset Files"
+    nested = assets / "Sprites 🐟"
+    nested.mkdir(parents=True)
+    image_path = nested / "Icon ζ.PNG"
+    image_path.touch()
+    (nested / "Icon ζ.wav").touch()
+    (nested / "atlas {day}.webp").touch()
+    (nested / "Indexed.ui").touch()
+    workspace = root / "Workspace"
+    workspace.mkdir()
+    (workspace / "Local.ui").touch()
+    (root / "Source.bl").write_text('print("scene")\n', encoding="utf-8")
+
+    uri = (root / "main.bl").as_uri()
+    capabilities = client.query("initialize", {"rootUri": root.as_uri()})["capabilities"]
+    assert {'"', "/", ",", "="} <= set(capabilities["completionProvider"]["triggerCharacters"])
+    client.send("initialized")
+    imports = ("import font as face\nimport image as img\nimport fs\nimport ui\nimport scene\n"
+               "import resource\nimport xpack\n")
+    version = 1
+    client.send("textDocument/didOpen", {"textDocument": {
+        "uri": uri, "languageId": "blit", "version": version, "text": imports}})
+    assert client.diagnostics(uri, version) == []
+
+    def edit(line):
+        global version
+        version += 1
+        source = imports + line + "\n"
+        client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},
+                                               "contentChanges": [{"text": source}]})
+        return source, client.diagnostics(uri, version)
+
+    def complete_line(line, after):
+        source, _ = edit(line)
+        return client.query("textDocument/completion", choose(uri, source, 7, after, True))
+
+    orders = {
+        "ASCII": "".join(map(chr, range(32, 127))),
+        "UPPERCASE": "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+        "LOWERCASE": "abcdefghijklmnopqrstuvwxyz",
+        "DIGITS": "0123456789",
+        "ALPHANUMERIC": " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+    }
+    orders["RAYLIB"] = orders["ASCII"]
+    for line, after in (('face.create("sheet.png", ', ", "), ('face.from_image(chars = ', " = "),
+                        ('face.create(spacing = 0, "sheet.png", ', '"sheet.png", ')):
+        choices = {item["label"]: item for item in complete_line(line, after) if ".charset." in item["label"]}
+        assert set(choices) == {"face.charset." + name for name in orders}, choices
+        for name, glyphs in orders.items():
+            qualified = "face.charset." + name
+            item = choices[qualified]
+            assert item["textEdit"]["newText"] == qualified and item["detail"], item
+            assert "[{}]".format(glyphs) in item["documentation"]["value"], item
+            assert f"{len(glyphs)} glyph cells" in item["documentation"]["value"], item
+    [item] = complete_line('face.create("sheet.png", chars = "DIG")', '"DIG')
+    assert item["textEdit"]["newText"] == "face.charset.DIGITS" and item["textEdit"]["range"]["end"] == position(
+        imports + 'face.create("sheet.png", chars = "DIG")', 7, '"DIG"', True), item
+    choices = complete_line("print(face.charset.DI", ".DI")
+    assert [item["label"] for item in choices] == ["DIGITS"], choices
+    source, diagnostics = edit('face.create("sheet.png", chars = face.charset.ASCII)')
+    assert not diagnostics, diagnostics
+    info = client.query("textDocument/hover", choose(uri, source, 7, "ASCII"))
+    assert "ASCII : string" in info["contents"]["value"] and "95 glyph cells" in info["contents"]["value"], info
+    signature = client.query("textDocument/signatureHelp", choose(uri, source, 7, "chars = ", True))
+    [overload] = signature["signatures"]
+    assert signature["activeParameter"] == 1 and "chars : string" in overload["label"], signature
+    assert "space_width" not in overload["label"] and "custom string" in overload["parameters"][1]["documentation"], signature
+    _, [diagnostic] = edit('face.create("sheet.png", "0", space_width = 8)')
+    assert "unknown argument 'space_width'" in diagnostic["message"], diagnostic
+
+    choices = complete_line('img.load("Asset', '"Asset')
+    assert [item["textEdit"]["newText"] for item in choices] == ["Asset Files/"], choices
+    for path in ("Asset Files/Sprites 🐟/", r"Asset Files\\Sprites 🐟\\"):
+        choices = {item["label"]: item for item in complete_line(f'img.load(path = "{path}', path)}
+        assert set(choices) == {"Icon ζ.PNG", "atlas {day}.webp"}, choices
+        assert choices["atlas {day}.webp"]["textEdit"]["newText"] == r"atlas \{day\}.webp", choices
+    assert complete_line('img.load("Asset Files/Sprites 🐟/icon', "/icon") == []
+    choices = complete_line('img.save(nil, path = "Asset Files/Sprites 🐟/I', "/I")
+    assert [item["label"] for item in choices] == ["Icon ζ.PNG"], choices
+    choices = complete_line('fs.copy("from", to = "Asset Files/Sprites 🐟/I', "/I")
+    assert {item["label"] for item in choices} == {"Icon ζ.PNG", "Icon ζ.wav", "Indexed.ui"}, choices
+    choices = complete_line('resource.preload(sounds = ["first.wav", "Asset Files/Sprites 🐟/I', "/I")
+    assert [item["label"] for item in choices] == ["Icon ζ.wav"], choices
+    choices = complete_line('scene.add("/So', "/So")
+    assert [item["label"] for item in choices] == ["Source.bl"], choices
+    choices = complete_line('ui.read_blueprint(path = "Lo", root = "Workspace")', '"Lo')
+    assert [item["label"] for item in choices] == ["Local.ui"], choices
+
+    source, diagnostics = edit('img.load("Asset Files/Sprites 🐟/Icon ζ.PNG")')
+    assert not diagnostics, diagnostics
+    destination = client.query("textDocument/definition", choose(uri, source, 7, "Icon"))
+    assert destination["uri"] == image_path.as_uri(), destination
+    source, diagnostics = edit('resource.preload(images = ["Asset Files/Sprites 🐟/Icon ζ.PNG"])')
+    assert not diagnostics, diagnostics
+    destination = client.query("textDocument/definition", choose(uri, source, 7, "Icon"))
+    assert destination["uri"] == image_path.as_uri(), destination
+    (nested / "Live.bmp").touch()
+    choices = complete_line('img.load("Asset Files/Sprites 🐟/Li', "/Li")
+    assert [item["label"] for item in choices] == ["Live.bmp"], choices
+    (nested / "Live.bmp").unlink()
+    assert complete_line('img.load("Asset Files/Sprites 🐟/Li', "/Li") == []
+
+    source, diagnostics = edit('ui.read_blueprint("Absent.ui", root = "Workspace")')
+    [diagnostic] = diagnostics
+    assert diagnostic["code"] == "BL3101" and diagnostic["severity"] == 2, diagnostic
+    assert client.query("textDocument/definition", choose(uri, source, 7, "Absent")) is None
+    for value in ('img.load("mounted/sprites.png")', 'xpack.mount("future.xpack")',
+                  'ui.read_blueprint("{type(0)}.ui")', 'fs.exists("generated.bin")'):
+        _, diagnostics = edit(value)
+        assert not diagnostics, (value, diagnostics)
+
+
 with tempfile.TemporaryDirectory(prefix="blit blueprint navigation ζ ") as temporary, Client() as client:
     root = Path(temporary).resolve()
     assets = root / "assets"

@@ -4211,12 +4211,14 @@ static bool native_font(Vm *vm, const Frame *frame, NativeId operation, const Sl
     Span span = active_span(frame);
     const char *failure = NULL;
     Font *produced = NULL;
+    bool from_image = operation == NATIVE_FONT_FROM_IMAGE || operation == NATIVE_LEGACY_FONT_FROM_IMAGE;
+    bool legacy_texture = operation == NATIVE_LEGACY_FONT_CREATE || operation == NATIVE_LEGACY_FONT_FROM_IMAGE;
     if (operation == NATIVE_FONT_DEFAULT) {
         failure = font_default(&vm->fonts, &produced);
-    } else if (operation == NATIVE_FONT_LOAD || operation == NATIVE_FONT_CREATE || operation == NATIVE_FONT_FROM_IMAGE) {
+    } else if (operation == NATIVE_FONT_LOAD || operation == NATIVE_FONT_CREATE || from_image || legacy_texture) {
         Image *sheet = NULL;
         bool owned_sheet = false;
-        if (operation == NATIVE_FONT_FROM_IMAGE) {
+        if (from_image) {
             if (!check_heap(vm, frame, span, heap_get_image(&vm->heap, args[0].value, &sheet))) {
                 return false;
             }
@@ -4251,9 +4253,10 @@ static bool native_font(Vm *vm, const Frame *frame, NativeId operation, const Sl
             TextureFontOptions options = {
                 .spacing = args[2].bound ? args[2].value.as.decimal : 1,
                 .line_spacing = args[3].bound ? args[3].value.as.decimal : 2,
-                .space_width = args[4].bound ? args[4].value.as.decimal : 4,
+                .legacy_space_width = legacy_texture ? (args[4].bound ? args[4].value.as.decimal : 4) : 0,
             };
-            failure = font_texture(&vm->fonts, sheet, value_string_text(args[1].value), options, &produced);
+            failure = legacy_texture && !(options.legacy_space_width > 0) ? "invalid glyph order or texture font spacing" :
+                font_texture(&vm->fonts, sheet, value_string_text(args[1].value), options, &produced);
         }
         if (owned_sheet) {
             image_destroy(sheet);
@@ -12881,7 +12884,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_camera(vm, frame, id, args, result);
     }
     if ((id >= NATIVE_FONT_DEFAULT && id <= NATIVE_FONT_MEASURE) ||
-        id == NATIVE_FONT_HAS_GLYPH || id == NATIVE_FONT_METRICS) {
+        id == NATIVE_FONT_HAS_GLYPH || id == NATIVE_FONT_METRICS ||
+        id == NATIVE_FONT_CREATE || id == NATIVE_FONT_FROM_IMAGE) {
         return native_font(vm, frame, id, args, result);
     }
     if (id >= NATIVE_BLIT_PUSH_RECT && id <= NATIVE_BLIT_CLEAR_CLIPS) {

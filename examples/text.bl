@@ -1,4 +1,5 @@
 import font
+import image
 import text
 
 labels := text.split(" Scout , Straße , Guide ", ",")
@@ -15,3 +16,10 @@ metrics := font.metrics(face, size = 16)
 assert(metrics.line_height >= metrics.ascent + metrics.descent)
 free(metrics)
 free(face)
+
+sheet := image.create(21, 3, #ff00ff)
+for digit in 10 then image.set_pixel(sheet, digit * 2 + 1, 1, #00000000) end
+digits := font.from_image(sheet, font.charset.DIGITS, spacing = 0)
+free(sheet)
+assert(font.measure("012", digits).x == 3)
+free(digits)

@@ -2139,8 +2139,10 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_CAMERA_MOUSE] = {TEXT("mouse"), camera_object_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_FONT_DEFAULT] = {TEXT("default"), NULL, 0, 0, TYPE_FONT},
     [NATIVE_FONT_LOAD] = {TEXT("load"), font_load_parameters, 1, 2, TYPE_FONT},
-    [NATIVE_FONT_CREATE] = {TEXT("create"), font_create_parameters, 2, 5, TYPE_FONT},
-    [NATIVE_FONT_FROM_IMAGE] = {TEXT("from_image"), font_image_parameters, 2, 5, TYPE_FONT},
+    [NATIVE_LEGACY_FONT_CREATE] = {TEXT("create"), font_create_parameters, 2, 5, TYPE_FONT},
+    [NATIVE_LEGACY_FONT_FROM_IMAGE] = {TEXT("from_image"), font_image_parameters, 2, 5, TYPE_FONT},
+    [NATIVE_FONT_CREATE] = {TEXT("create"), font_create_parameters, 2, 4, TYPE_FONT},
+    [NATIVE_FONT_FROM_IMAGE] = {TEXT("from_image"), font_image_parameters, 2, 4, TYPE_FONT},
     [NATIVE_FONT_COPY] = {TEXT("copy"), font_object_parameters, 1, 1, TYPE_FONT},
     [NATIVE_FONT_ADD_FALLBACK] = {TEXT("add_fallback"), font_fallback_parameters, 2, 2, TYPE_VOID},
     [NATIVE_FONT_MEASURE] = {TEXT("measure"), font_measure_parameters, 1, 8, TYPE_VEC2},
@@ -2861,7 +2863,10 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
     };
     size_t count = (size_t)(library->last - library->first) + 1;
     if (index < count) {
-        return (NativeId)(library->first + index);
+        NativeId id = (NativeId)(library->first + index);
+        if (id == NATIVE_LEGACY_FONT_CREATE) return NATIVE_FONT_CREATE;
+        if (id == NATIVE_LEGACY_FONT_FROM_IMAGE) return NATIVE_FONT_FROM_IMAGE;
+        return id;
     }
     index -= count;
     for (size_t i = 0; i < sizeof additions / sizeof *additions; ++i) {
@@ -2886,18 +2891,56 @@ NativeId native_library_function(const NativeLibrary *library, Text name)
     }
 }
 
-const NativeConstant *native_library_constants(const NativeLibrary *library, size_t *count)
+const NativeConstantGroup *native_constant_groups(const NativeLibrary *library, size_t *count)
 {
     static const NativeConstant math[] = {
-        {TEXT("PI"), {VALUE_FLOAT, {.decimal = 3.14159265358979323846}}},
-        {TEXT("TAU"), {VALUE_FLOAT, {.decimal = 6.28318530717958647693}}},
-        {TEXT("E"), {VALUE_FLOAT, {.decimal = 2.71828182845904523536}}},
+        {TEXT("PI"), {VALUE_FLOAT, {.decimal = 3.14159265358979323846}}, NULL},
+        {TEXT("TAU"), {VALUE_FLOAT, {.decimal = 6.28318530717958647693}}, NULL},
+        {TEXT("E"), {VALUE_FLOAT, {.decimal = 2.71828182845904523536}}, NULL},
     };
+    #define ASCII_GLYPHS " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    static const NativeConstant charsets[] = {
+        {TEXT("ASCII"), {VALUE_STRING, {.string = TEXT(ASCII_GLYPHS)}},
+         "Printable ASCII in code-point order, beginning with space."},
+        {TEXT("UPPERCASE"), {VALUE_STRING, {.string = TEXT("ABCDEFGHIJKLMNOPQRSTUVWXYZ")}}, "Uppercase ASCII letters."},
+        {TEXT("LOWERCASE"), {VALUE_STRING, {.string = TEXT("abcdefghijklmnopqrstuvwxyz")}}, "Lowercase ASCII letters."},
+        {TEXT("DIGITS"), {VALUE_STRING, {.string = TEXT("0123456789")}}, "Decimal digits."},
+        {TEXT("ALPHANUMERIC"), {VALUE_STRING, {.string = TEXT(" ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")}},
+         "Space, uppercase letters, lowercase letters, and digits."},
+        {TEXT("RAYLIB"), {VALUE_STRING, {.string = TEXT(ASCII_GLYPHS)}},
+         "Printable ASCII in Raylib texture-font order, beginning with space."},
+    };
+    #undef ASCII_GLYPHS
+    static const NativeConstantGroup math_group = {TEXT(""), math, sizeof math / sizeof *math};
+    static const NativeConstantGroup charset_group = {TEXT("charset"), charsets, sizeof charsets / sizeof *charsets};
     if (library->first == NATIVE_MATH_DIV) {
-        *count = sizeof math / sizeof *math;
-        return math;
+        *count = 1;
+        return &math_group;
+    }
+    if (library->first == NATIVE_FONT_DEFAULT) {
+        *count = 1;
+        return &charset_group;
     }
     *count = 0;
+    return NULL;
+}
+
+const NativeConstantGroup *native_constant_group(const NativeLibrary *library, Text name)
+{
+    size_t count;
+    const NativeConstantGroup *groups = native_constant_groups(library, &count);
+    for (size_t i = 0; i < count; ++i) {
+        if (text_equal(groups[i].name, name)) return groups + i;
+    }
+    return NULL;
+}
+
+const NativeConstant *native_constant_member(const NativeConstantGroup *group, Text name)
+{
+    for (size_t i = 0; group && i < group->count; ++i) {
+        const NativeConstant *member = group->members + i;
+        if (text_equal(member->name, name)) return member;
+    }
     return NULL;
 }
 

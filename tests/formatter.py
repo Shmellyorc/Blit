@@ -69,6 +69,9 @@ with tempfile.TemporaryDirectory() as folder:
     assert format_run("-", data=EXPECTED).stdout == EXPECTED
     assert format_run("-", data=b"\n \t\n").stdout == b""
     assert format_run("-", data=b"  // lone comment\r\n\r\n").stdout == b"// lone comment\n"
+    font = b'import font as face\nface.create("atlas.png",chars=face.charset.ASCII,spacing=0)\n'
+    assert format_run("-", data=font).stdout == (
+        b'import font as face\nface.create("atlas.png", chars = face.charset.ASCII, spacing = 0)\n')
     selection = b"switch  value\ncase 0,1 then\n// zero or one\nprint(value)\nelse\nprint(2)\nend\n"
     formatted_selection = (b"switch value\n    case 0, 1 then\n        // zero or one\n"
                            b"        print(value)\n    else\n        print(2)\nend\n")

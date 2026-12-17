@@ -216,7 +216,7 @@ static bool shape_bitmap(LayoutState *state, ShapeRun run, bool rtl, double *pen
         if (!index && cp != ' ') {
             index = font_bitmap_index(run.face, '?');
         }
-        double advance = (index ? run.face->bitmap[index - 1].advance : run.face->bitmap_options.space_width) * scale;
+        double advance = (index ? run.face->bitmap[index - 1].advance : run.face->bitmap_options.legacy_space_width) * scale;
         advance += state->options->spacing;
         TextGlyph glyph = {run.face, index, (uint32_t)position, (uint32_t)(position + 1), rtl,
                            *pen, state->baseline, advance};

@@ -422,8 +422,8 @@ if(APPLE)
 endif()
 
 add_library(blit_language STATIC src/lexer.c src/parser.c src/formatter.c
-    src/program.c src/compiler.c src/blueprint_analysis.c src/vm_source.c)
-target_link_libraries(blit_language PUBLIC blit_runtime)
+    src/program.c src/compiler.c src/blueprint_analysis.c src/asset_paths.c src/vm_source.c)
+target_link_libraries(blit_language PUBLIC blit_runtime PRIVATE ${BLIT_FREETYPE_TARGET})
 blit_c17(blit_language)
 
 function(blit_console_tool name library)

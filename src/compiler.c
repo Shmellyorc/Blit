@@ -1,4 +1,5 @@
 #include "program.h"
+#include "asset_paths.h"
 #include "blueprint_analysis.h"
 #include "game_value.h"
 #include "date.h"
@@ -597,19 +598,16 @@ static Expr compile_name(Compiler *c, const Node *node, uint32_t dst)
                 result.native = true;
                 return result;
             }
-            size_t count;
-            const NativeConstant *constants = native_library_constants(library, &count);
+            const NativeConstantGroup *constants = native_constant_group(library, (Text){0});
             Text name = node->as.member.name;
-            for (size_t i = 0; i < count; ++i) {
-                if (!text_equal(constants[i].name, name)) {
-                    continue;
-                }
+            const NativeConstant *constant = native_constant_member(constants, name);
+            if (constant) {
                 if (c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
                     .source = &c->fn->module->source, .span = node->as.member.name_span,
                     .name = name, .type = TYPE_NUMBER, .kind = SEMANTIC_MEMBER, .callable = NO_INDEX, .native = true})) {
                     return expression_type(TYPE_INFER);
                 }
-                return emit_constant(c, node->span, dst, constants[i].value);
+                return emit_constant(c, node->span, dst, constant->value);
             }
         }
     }
@@ -937,6 +935,35 @@ static Type conversion_enum(Compiler *c, const Node *node)
     return native->type;
 }
 
+static bool record_asset_path(Compiler *c, const NativeAssetPath *path, const ParameterInfo *parameters,
+                              const Argument *arguments, const Node *argument)
+{
+    if (!path || path->base == ASSET_PATH_VIRTUAL) return true;
+    bool array = (path->flags & ASSET_PATH_ARRAY) != 0;
+    if (argument->kind != (array ? AST_ARRAY : AST_STRING)) return true;
+    Text root = {0};
+    if (path->root_argument) {
+        uint32_t positional = 0;
+        uint32_t index = path->root_argument - 1;
+        for (const Argument *arg = arguments; arg; arg = arg->next) {
+            bool match = arg->name.length ? text_equal(arg->name, parameters[index].name) : positional++ == index;
+            if (match) {
+                if (arg->value->kind != AST_STRING) return true;
+                root = arg->value->as.text;
+                break;
+            }
+        }
+    }
+    for (const Node *item = array ? argument->as.expression : argument; item; item = array ? item->next : NULL) {
+        if (item->kind == AST_STRING && !program_reference(c->program, c->diag, (SemanticReference){
+            .source = &c->fn->module->source, .span = item->span, .name = item->as.text,
+            .type = TYPE_STRING, .kind = SEMANTIC_ASSET_PATH, .callable = NO_INDEX,
+            .asset_path = path, .asset_root = root,
+        })) return false;
+    }
+    return true;
+}
+
 static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode mode)
 {
     const Symbol *nominal = nominal_receiver(c, node->as.call.callee);
@@ -1114,6 +1141,10 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
                 blueprint = value.blueprint;
             }
         }
+        if ((c->program->analyze || c->program->analyze_assets) && target.native &&
+            !record_asset_path(c, native_asset_path(operation, parameter), parameters, node->as.call.arguments, arg->value)) {
+            return expression_type(TYPE_INFER);
+        }
         if ((writes_asset || operation == NATIVE_ARCHIVE_MOUNT) && parameter == path_parameter) {
             asset_mutation = literal_string(value);
         }
@@ -1278,26 +1309,36 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
             if (import && import->library) {
                 Value value = {0};
                 Text name = node->as.member.name;
-                Type type = native_constant(import->library, group->as.member.name, name, &value);
+                Text group_name = group->as.member.name;
+                const NativeConstantGroup *constants = native_constant_group(import->library, group_name);
+                const NativeConstant *constant = native_constant_member(constants, name);
+                Type type;
+                if (constants) {
+                    if (constant) value = constant->value;
+                    type = value_type(value);
+                } else {
+                    type = native_constant(import->library, group_name, name, &value);
+                }
                 if (type != TYPE_INFER) {
-                    NativeId method = called ? native_enum_type_method(name) : NATIVE_COUNT;
+                    NativeId method = called && !constants ? native_enum_type_method(name) : NATIVE_COUNT;
                     if (method != NATIVE_COUNT) {
                         if (c->program->analyze && !module_use(c, import, receiver)) {
                             return expression_type(TYPE_INFER);
                         }
                         return compile_enum_method(c, node, dst, type, method);
                     }
-                    if (value.kind == VALUE_ENUM) {
+                    if (value.kind != VALUE_VOID) {
                         if (c->program->analyze && (!module_use(c, import, receiver) ||
                             !program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
-                                .span = node->as.member.name_span, .name = name, .type = type,
+                                .span = node->as.member.name_span, .name = name, .constant = constant, .type = type,
                                 .kind = SEMANTIC_MEMBER, .callable = NO_INDEX, .native = true}))) {
                             return expression_type(TYPE_INFER);
                         }
                         return emit_constant(c, node->span, dst, value);
                     }
-                    error(c, node->as.member.name_span, "BL2002", "unknown %s member '%.*s'",
-                          type_name(type), (int)name.length, name.data);
+                    if (!constants) group_name = text_from_cstr(type_name(type));
+                    error(c, node->as.member.name_span, "BL2002", "unknown %.*s member '%.*s'",
+                          (int)group_name.length, group_name.data, (int)name.length, name.data);
                     return expression_type(TYPE_INFER);
                 }
             }

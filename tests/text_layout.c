@@ -19,7 +19,7 @@ static bool texture_font_reuse(void)
     Image *sheet = NULL;
     UiNode *caption = NULL;
     Font *regular = NULL, *first = NULL, *same = NULL, *spaced = NULL, *reordered = NULL, *edited = NULL;
-    TextureFontOptions options = {.space_width = 3};
+    TextureFontOptions options = {0};
     Text letters = text_from_cstr("AB");
     uint32_t pixel;
     CHECK(!image_create(5, 3, UINT32_C(0xff00ffff), &sheet));
@@ -30,7 +30,7 @@ static bool texture_font_reuse(void)
     CHECK(!font_add_fallback(first, regular));
     CHECK(!font_texture(&store, sheet, letters, options, &same));
     CHECK(first != same && first->primary == same->primary && same->fallback_count == 0);
-    CHECK(!font_texture(&store, sheet, letters, (TextureFontOptions){.space_width = 4}, &spaced));
+    CHECK(!font_texture(&store, sheet, letters, (TextureFontOptions){.spacing = 1}, &spaced));
     CHECK(spaced->primary != first->primary);
     CHECK(!font_texture(&store, sheet, text_from_cstr("BA"), options, &reordered));
     CHECK(reordered->primary != first->primary);
@@ -49,7 +49,7 @@ static bool texture_font_reuse(void)
     double bitmap_width = ui_bounds(caption).width;
     CHECK(!font_add_fallback(same, regular));
     CHECK(!ui_layout(caption, same, position, size));
-    CHECK(ui_bounds(caption).width < bitmap_width);
+    CHECK(ui_bounds(caption).width > bitmap_width);
     ok = true;
 
 done:

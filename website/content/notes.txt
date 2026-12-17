@@ -69,7 +69,9 @@ canvas.resize Replace the surface with a transparent one of the requested dimens
 canvas.set_filter Choose linear sampling when true and nearest when false.
 canvas.to_image Copy the canvas into an owned CPU image. Free the result after use.
 camera.create Create an owned view transform. Enable pixel snapping for pixel art.
+font.create Load a bitmap font with one cell per character in the supplied glyph order.
 font.from_image Build a bitmap font using the character order supplied for the image.
+font.charset Immutable glyph-order strings. ASCII and RAYLIB follow U+0020 through U+007E. UPPERCASE follows A through Z, LOWERCASE follows a through z, and DIGITS follows 0 through 9. ALPHANUMERIC starts with one space followed by uppercase letters, lowercase letters, and digits in that order.
 blit.blend Select how subsequent draws combine with the destination.
 physics.joint Connect two bodies with a constraint. Choose the joint kind before specifying kind-specific anchors, limits and motor settings.
 physics.joint_force Query the constraint force as a vector.

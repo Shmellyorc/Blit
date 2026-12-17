@@ -1,7 +1,9 @@
 #include "language_server.h"
+#include "asset_paths.h"
 #include "blueprint_analysis.h"
 #include "paths.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -133,6 +135,38 @@ static void diagnostic_code(WireOutput *out, const Diagnostic *diag, const Sourc
     wire_raw(out, "]}");
 }
 
+char *lsp_asset_location(const Program *program, const SemanticReference *reference)
+{
+    const NativeAssetPath *path = reference->asset_path;
+    char *location = NULL;
+    errno = 0;
+    if (path->flags & ASSET_PATH_FILE) {
+        location = asset_path_resolve(path, program->root, reference->asset_root, reference->name, false);
+    }
+    if (!location && (path->flags & ASSET_PATH_DIRECTORY)) {
+        location = asset_path_resolve(path, program->root, reference->asset_root, reference->name, true);
+    }
+    return location;
+}
+
+static bool missing_local_asset(const Program *program, const SemanticReference *reference)
+{
+    const NativeAssetPath *path = reference->asset_path;
+    if (!(path->flags & ASSET_PATH_REQUIRE_LOCAL) || !reference->name.length) return false;
+    char *location = lsp_asset_location(program, reference);
+    bool missing = !location && (errno == ENOENT || errno == ENOTDIR);
+    free(location);
+    if (!missing) return false;
+    for (size_t i = 0; i < program->references.count; ++i) {
+        const SemanticReference *write = program->references.data + i;
+        if (write->asset_path && (write->asset_path->flags & ASSET_PATH_OUTPUT) &&
+            text_equal(write->name, reference->name) && text_equal(write->asset_root, reference->asset_root)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool publish(LanguageServer *server, const EditorDocument *doc, bool clear)
 {
     WireOutput out = {0};
@@ -144,10 +178,10 @@ static bool publish(LanguageServer *server, const EditorDocument *doc, bool clea
     }
     wire_raw(&out, ",\"diagnostics\":[");
     if (!clear) {
-        Program program = {0};
+        Program program = {.analyze_assets = true};
         Diagnostic diag = {0};
         Source source = lsp_source(doc);
-        lsp_compile(server, doc->path, false, &program, &diag);
+        bool complete = lsp_compile(server, doc->path, false, &program, &diag);
         bool comma = false;
         for (size_t i = 0; i < program.warnings.count; ++i) {
             const Diagnostic *warning = &program.warnings.data[i];
@@ -156,6 +190,17 @@ static bool publish(LanguageServer *server, const EditorDocument *doc, bool clea
                     wire_raw(&out, ",");
                 }
                 diagnostic_code(&out, warning, &source);
+                comma = true;
+            }
+        }
+        for (size_t i = 0; complete && i < program.references.count; ++i) {
+            const SemanticReference *ref = program.references.data + i;
+            if (ref->asset_path && !strcmp(ref->source->path, doc->path) && missing_local_asset(&program, ref)) {
+                Diagnostic missing = {0};
+                diagnostic_set(&missing, ref->source, ref->span, "BL3101", "local asset path does not exist");
+                missing.warning = true;
+                if (comma) wire_raw(&out, ",");
+                diagnostic_code(&out, &missing, &source);
                 comma = true;
             }
         }
@@ -306,7 +351,7 @@ static bool initialize(LanguageServer *server, Heap *heap, Value params, Value i
                    "\"positionEncoding\":\"utf-16\",\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":true},"
                    "\"hoverProvider\":true,\"definitionProvider\":true,\"referencesProvider\":true,"
                    "\"renameProvider\":{\"prepareProvider\":true},\"documentFormattingProvider\":true,"
-                   "\"completionProvider\":{\"triggerCharacters\":[\".\",\"/\",\"\\\"\"]},"
+                   "\"completionProvider\":{\"triggerCharacters\":[\".\",\"/\",\"\\\"\",\",\",\"=\"]},"
                    "\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\"]}}}}");
     return wire_send(stdout, &out);
 }

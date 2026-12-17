@@ -294,7 +294,7 @@ typedef enum {
     NATIVE_CAMERA_SET_BOUNDS, NATIVE_CAMERA_SET_SMOOTHING, NATIVE_CAMERA_SET_PIXEL_SNAP, NATIVE_CAMERA_FOLLOW,
     NATIVE_CAMERA_SHAKE, NATIVE_CAMERA_UPDATE, NATIVE_CAMERA_WORLD_TO_SCREEN, NATIVE_CAMERA_SCREEN_TO_WORLD,
     NATIVE_CAMERA_MOUSE,
-    NATIVE_FONT_DEFAULT, NATIVE_FONT_LOAD, NATIVE_FONT_CREATE, NATIVE_FONT_FROM_IMAGE,
+    NATIVE_FONT_DEFAULT, NATIVE_FONT_LOAD, NATIVE_LEGACY_FONT_CREATE, NATIVE_LEGACY_FONT_FROM_IMAGE,
     NATIVE_FONT_COPY, NATIVE_FONT_ADD_FALLBACK, NATIVE_FONT_MEASURE,
     NATIVE_BLIT_PUSH_RECT, NATIVE_BLIT_PUSH_CIRCLE, NATIVE_BLIT_PUSH_POLYGON, NATIVE_BLIT_PUSH_MASK,
     NATIVE_BLIT_POP_CLIP, NATIVE_BLIT_CLEAR_CLIPS,
@@ -505,6 +505,7 @@ typedef enum {
     NATIVE_UI_THEME_INFO, NATIVE_UI_CANVAS_BOUNDS, NATIVE_UI_ASSET_REVISION,
     NATIVE_UI_SET_CANVAS_TRANSFORM, NATIVE_UI_LAYOUT_INFO, NATIVE_UI_PICK,
     NATIVE_UI_SCROLL_LIMIT,
+    NATIVE_FONT_CREATE, NATIVE_FONT_FROM_IMAGE,
     NATIVE_COUNT,
 } NativeId;
 
@@ -528,7 +529,14 @@ typedef struct {
 typedef struct {
     Text name;
     Value value;
+    const char *description;
 } NativeConstant;
+
+typedef struct {
+    Text name;
+    const NativeConstant *members;
+    size_t count;
+} NativeConstantGroup;
 
 typedef struct {
     NativeId start;
@@ -543,7 +551,9 @@ const NativeLibrary *native_library(Text name);
 const NativeLibrary *native_libraries(size_t *count);
 NativeId native_library_function_at(const NativeLibrary *library, size_t index);
 NativeId native_library_function(const NativeLibrary *library, Text name);
-const NativeConstant *native_library_constants(const NativeLibrary *library, size_t *count);
+const NativeConstantGroup *native_constant_groups(const NativeLibrary *library, size_t *count);
+const NativeConstantGroup *native_constant_group(const NativeLibrary *library, Text name);
+const NativeConstant *native_constant_member(const NativeConstantGroup *group, Text name);
 const NativeEnum *native_enums(size_t *count);
 Text native_input_option(NativeId id, size_t parameter, size_t index);
 const NativeEnum *native_enum(Type type);

@@ -25,6 +25,7 @@ Source lsp_source(const EditorDocument *doc);
 EditorDocument *lsp_document(LanguageServer *server, Text uri);
 bool lsp_compile(LanguageServer *server, const char *path, bool analyze, Program *program, Diagnostic *diag);
 bool lsp_compile_override(LanguageServer *server, const Source *source, Program *program, Diagnostic *diag);
+char *lsp_asset_location(const Program *program, const SemanticReference *reference);
 bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
                  Heap *heap, Value params, WireOutput *output, const char **error);
 

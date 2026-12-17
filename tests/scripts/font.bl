@@ -1,5 +1,6 @@
 import font
 import image
+import text
 
 regular := font.default()
 assert(type(regular) == "font")
@@ -30,18 +31,33 @@ rich := [{text := "hello", color := #ff0000}, {text := " hello", color := #00ff0
 defer free(rich)
 assert(font.measure(rich, regular, 16) == font.measure("hello hello", regular, 16))
 
-sheet := image.create(8, 5, #ff00ff)
+sheet := image.create(15, 5, #ff00ff)
 defer free(sheet)
 for y in 3 then
-    for x in 2 then image.set_pixel(sheet, x + 1, y + 1, #ffffff00) end
-    for x in 3 then image.set_pixel(sheet, x + 4, y + 1, #11aaee) end
+    image.set_pixel(sheet, 1, y + 1, #00000000)
+    for x in 3 then image.set_pixel(sheet, x + 3, y + 1, #00000000) end
+    for x in 4 then image.set_pixel(sheet, x + 10, y + 1, #00000000) end
 end
 image.set_pixel(sheet, 1, 1, #112233)
-image.set_pixel(sheet, 2, 3, #ddccbb)
-bitmap := font.from_image(sheet, "AB", spacing = 0, line_spacing = 1, space_width = 3)
+image.set_pixel(sheet, 1, 3, #ddccbb)
+image.set_pixel(sheet, 8, 3, #11aaee)
+bitmap := font.from_image(sheet, "i .🚀", spacing = 0, line_spacing = 1)
 defer free(bitmap)
-assert(font.measure("AB A", bitmap) == vec2(10, 4))
-assert(font.has_glyph(bitmap, "A") and font.has_glyph(bitmap, " ") and not font.has_glyph(bitmap, "Z"))
+assert(font.measure("i .🚀i", bitmap) == vec2(10, 4))
+assert(font.measure("i .🚀i", bitmap, size = 6) == vec2(20, 8))
+assert(font.measure(" ", bitmap) == vec2(3, 4))
+assert(font.measure("🚀", bitmap) == vec2(4, 4))
+assert(font.has_glyph(bitmap, "i") and font.has_glyph(bitmap, " ") and font.has_glyph(bitmap, "🚀"))
+assert(not font.has_glyph(bitmap, "Z"))
+for y in 3 then
+    for x in 4 then image.set_pixel(sheet, x + 3, y + 1, #000000) end
+end
+wider := font.from_image(sheet, "i .🚀", spacing = 2, line_spacing = 1)
+defer free(wider)
+assert(font.measure(" ", wider) == vec2(6, 4))
+assert(font.measure("i .🚀i", wider) == vec2(21, 4))
+assert(font.measure("i .🚀i", wider, size = 6, spacing = 1) == vec2(46, 8))
+assert(font.measure(" ", bitmap) == vec2(3, 4))
 bitmap_metrics := font.metrics(bitmap)
 assert(bitmap_metrics.ascent == 3 and bitmap_metrics.descent == 0 and bitmap_metrics.line_height == 4)
 free(bitmap_metrics)
@@ -50,4 +66,60 @@ defer free(clone)
 font.add_fallback(clone, disk)
 assert(font.has_glyph(clone, "Z") and not font.has_glyph(bitmap, "Z"))
 assert(font.measure("Z", clone, 20).x > 10)
+
+ascii := " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz\{|\}~"
+assert(font.charset.ASCII == ascii and font.charset.RAYLIB == ascii)
+assert(font.charset.UPPERCASE == "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+assert(font.charset.LOWERCASE == "abcdefghijklmnopqrstuvwxyz")
+assert(font.charset.DIGITS == "0123456789")
+assert(font.charset.ALPHANUMERIC == " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+
+fn verify_order(chars : string)
+    cells := count(chars)
+    fixture := image.create(cells * 3 + 1, 3, #ff00ff)
+    defer free(fixture)
+    for i in cells then
+        image.set_pixel(fixture, i * 3 + 1, 1, #00000000)
+        if i % 2 == 0 then image.set_pixel(fixture, i * 3 + 2, 1, #000000) end
+    end
+    face := font.from_image(fixture, chars, spacing = 0, line_spacing = 0)
+    defer free(face)
+    for i in cells then
+        character := text.substring(chars, i, 1)
+        assert(font.has_glyph(face, character))
+        assert(font.measure(character, face) == vec2(2 - i % 2, 1))
+    end
+end
+
+verify_order(font.charset.ASCII)
+verify_order(font.charset.RAYLIB)
+verify_order(font.charset.UPPERCASE)
+verify_order(font.charset.LOWERCASE)
+verify_order(font.charset.DIGITS)
+verify_order(font.charset.ALPHANUMERIC)
+
+malformed := image.create(4, 4, #ff00ff)
+defer free(malformed)
+image.set_pixel(malformed, 1, 1, #00000000)
+image.set_pixel(malformed, 1, 2, #00000000)
+image.set_pixel(malformed, 2, 2, #00000000)
+try
+    free(font.from_image(malformed, " "))
+    assert(false)
+catch message
+    assert(message == "font.from_image: separator color occurs inside a texture font glyph cell")
+end
+image.set_pixel(malformed, 0, 1, #00000000)
+try
+    free(font.from_image(malformed, " "))
+    assert(false)
+catch message
+    assert(message == "font.from_image: texture font needs a complete separator border")
+end
+try
+    free(font.from_image(sheet, "ii"))
+    assert(false)
+catch message
+    assert(message == "font.from_image: texture font glyph order requires unique printable characters")
+end
 print("fonts verified")

@@ -15,7 +15,8 @@ static bool out_of_memory(Diagnostic *diag, const Source *source, Span span)
 
 bool program_reference(Program *program, Diagnostic *diag, SemanticReference reference)
 {
-    return !program->analyze || VECTOR_PUSH(&program->references, reference) ||
+    bool record = program->analyze || (program->analyze_assets && reference.kind == SEMANTIC_ASSET_PATH);
+    return !record || VECTOR_PUSH(&program->references, reference) ||
            out_of_memory(diag, reference.source, reference.span);
 }
 

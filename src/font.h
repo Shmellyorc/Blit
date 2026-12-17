@@ -23,7 +23,7 @@ typedef struct {
 typedef struct {
     double spacing;
     double line_spacing;
-    double space_width;
+    double legacy_space_width;
 } TextureFontOptions;
 
 const char *font_default(FontStore *store, Font **result);

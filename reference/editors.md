@@ -41,6 +41,35 @@ control. A direct constructor or a reference from a known local blueprint
 provides that information. Use **Go to Definition** on an exposed reference
 to see its exact declaration in the blueprint's read-only reference list.
 
+## Asset paths and texture fonts
+
+Inside a standard-library path argument, type an opening quote or a directory
+separator to request local path completion. The language server lists the
+current directory's files that match the API's formats and offers directories
+for navigation. It preserves filename case and escapes characters for Blit
+strings. This also works with module aliases, named arguments, and image or
+sound path lists passed to `resource.preload`. A typed filename or computed
+string can still be passed directly.
+
+Most asset APIs resolve paths from the project root. UI authoring functions
+with a `root` argument use that directory when it is a literal string.
+Scene paths beginning with `/` are project-rooted. Calls that use the process
+working directory, such as `ui.open_project`, use the language server's
+working directory for completion. Archive member names and other paths
+inside a runtime mount depend on the running program's resources.
+
+Use **Go to Definition** on a literal file path to open the resolved local
+asset. The language server reports a missing path when the API requires an
+existing local file or directory and the path resolves statically. Paths
+through the virtual filesystem may come from archives or XPacks, so an
+absent local copy of one of those paths does not produce a warning.
+
+The `chars` argument of `font.create` and `font.from_image` suggests strings
+such as `font.charset.ASCII` and `font.charset.RAYLIB`. Completion inserts
+the qualified constant. Completion details and hover show the exact glyph
+order and expected cell count, and signature help describes how to supply a
+custom order.
+
 ## Vim
 
 Add the SDK's `share/blit/editors/vim` directory to `runtimepath` in `.vimrc`.

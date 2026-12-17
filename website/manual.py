@@ -116,6 +116,11 @@ DIAGS = {
         "import missing_module",
         "import math\nprint(math.PI)",
     ),
+    "BL3101": (
+        "A literal path supplied to a local-only API does not exist.",
+        'ui.read_blueprint("assets/missing.ui")',
+        "Select the existing blueprint path from the editor's path suggestions.",
+    ),
     "BL4001": (
         "The compiler produced an invalid instruction or register reference.",
         "Continuing after a bytecode validation failure",
@@ -486,7 +491,7 @@ def diagnostics():
         "BL0001": "Resource conventions", "BL1001": "Programs and bindings",
         "BL1002": "Types and numbers", "BL1003": "Functions and control flow",
         "BL2001": "Types and numbers", "BL2002": "Programs and bindings",
-        "BL2003": "Resource conventions", "BL3001": "Imports and exports",
+        "BL2003": "Resource conventions", "BL3001": "Imports and exports", "BL3101": "Diagnostics",
         "BL4001": "Compiled programs", "BL4002": "Compiled programs",
         "BL4101": "Runtime targets", "BL5001": "Errors",
         "BL5002": "Debugger and ownership", "BL5004": "Debugger and ownership",
@@ -616,6 +621,8 @@ def guide():
 def signature(row):
     mod, name, kind, result, *args = row
     label = sym(mod, name)
+    if kind == "constant" and result == "string":
+        return f"{label} : string"
     if kind in ("enum", "constant", "field"):
         return f"{label} {' : ' if kind == 'field' else '='} {result}"
     return (
@@ -631,6 +638,8 @@ def notes_for(mod, name, kind):
     if kind == "enum":
         return ""
     if kind == "constant":
+        if mod == "font":
+            return NOTES[mod, name]
         return {
             "PI": "Ratio of the circumference of a circle to its diameter.",
             "TAU": "A full turn in radians, equal to twice PI.",
