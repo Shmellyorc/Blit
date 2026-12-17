@@ -435,10 +435,11 @@ gamepad south button. Editable destinations can receive a drop while normal
 text editing is paused.
 
 Use `ui.part.DROP_INDICATOR` with `ui.state.DRAG_ACCEPTED` and
-`ui.state.DRAG_REJECTED` to style each outcome. The indicator follows the
-target's clipping. For insertions, ListView and TreeView use the image or
-ninepatch region's height, and GridView uses its width, up to the size of
-the cell. Color-only insertion markers are three logical pixels thick.
+`ui.state.DRAG_REJECTED` to style each outcome. The indicator paints over the
+destination's focus skin and follows the target's clipping. For insertions,
+ListView and TreeView use the image or ninepatch region's height, and GridView
+uses its width, up to the size of the cell. Color-only insertion markers are
+three logical pixels thick.
 
 ```blit
 import ui

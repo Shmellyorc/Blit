@@ -92,7 +92,7 @@ bool ui_controls_accept_child(UiKind parent, UiKind child, bool authoring)
     }
 }
 
-uint32_t ui_control_parts(UiKind kind)
+static uint32_t control_part_mask(UiKind kind)
 {
     if ((unsigned)kind >= UI_CONTROL_COUNT) return 0;
     if (kind == UI_ALL) return P(COUNT) - 1;
@@ -118,7 +118,7 @@ enum {
 
 static unsigned drawn_part_states(UiKind kind, UiPart part)
 {
-    if (!(ui_control_parts(kind) & (1u << part))) return 0;
+    if (!(control_part_mask(kind) & (1u << part))) return 0;
     bool floating = ui_control_has(kind, UI_CONTROL_FLOATING);
     bool selectable = ui_control_has(kind, UI_CONTROL_COLLECTION);
     bool interactive = selectable || ui_control_has(kind, UI_CONTROL_FOCUS) ||
@@ -138,7 +138,9 @@ static unsigned drawn_part_states(UiKind kind, UiPart part)
         return floating ? NORMAL | FOCUSED : POINTER | FOCUSED;
     case UI_PART_TITLE_BAR: return NORMAL | HOVERED | FOCUSED | (kind == UI_WINDOW ? PRESSED : 0);
     case UI_PART_CLOSE: case UI_PART_RESIZE: return POINTER;
-    case UI_PART_DROP_INDICATOR: return DROP;
+    case UI_PART_DROP_INDICATOR:
+        // An active command menu owns input and cannot participate in a drag.
+        return kind == UI_POPUPMENU ? 0 : DROP;
     case UI_PART_FOCUS: case UI_PART_CARET: case UI_PART_COMPOSITION: case UI_PART_FRAME: return NORMAL | FOCUSED;
     case UI_PART_SELECTION: return NORMAL | FOCUSED | SELECTED;
     case UI_PART_BACKDROP: return NORMAL;
@@ -188,7 +190,7 @@ static unsigned accepted_part_states(UiPart part)
 bool ui_control_part_accepts(UiKind kind, UiPart part, UiPartState state)
 {
     return (unsigned)part < UI_PART_COUNT && (unsigned)state < UI_PART_STATE_COUNT &&
-           (ui_control_parts(kind) & (1u << part)) &&
+           (control_part_mask(kind) & (1u << part)) &&
            ((accepted_part_states(part) & (1u << state)) || (ui_control_part_states(kind, part) & (1u << state)));
 }
 

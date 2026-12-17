@@ -1035,10 +1035,6 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
     }
     if (!failure && own_visible && node->kind == UI_WINDOW)
         failure = draw_window_grip(draw, node, tint, color_multiply(tint, theme->colors[UI_TEXT_COLOR]));
-    if (!failure && own_visible && enabled && draw->interaction && draw->interaction->drag.active &&
-        object_handle_equal(draw->interaction->drag.target, node->handle)) {
-        failure = draw_drop_indicator(draw, node, &draw->interaction->drag, tint, clip);
-    }
     bool directly_focused = object_handle_equal(node->handle, draw->focused);
     if (!failure && own_visible && enabled && (directly_focused || node == draw->focused_overlay)) {
         const UiPartRule *focus = part_rule(node, UI_PART_FOCUS, UI_PART_FOCUSED, UI_PART_NORMAL);
@@ -1046,6 +1042,10 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
         else if (directly_focused && !frame)
             failure = draw_rect(draw->graphics, node->bounds, false, 1,
                                 color_multiply(tint, theme->colors[UI_FOCUS_COLOR]));
+    }
+    if (!failure && own_visible && enabled && draw->interaction && draw->interaction->drag.active &&
+        object_handle_equal(draw->interaction->drag.target, node->handle)) {
+        failure = draw_drop_indicator(draw, node, &draw->interaction->drag, tint, clip);
     }
     return failure;
 }

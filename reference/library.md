@@ -2299,7 +2299,10 @@ and collection placement queries use the visible UI viewport of the active
 window or canvas. Collection queries also respect template cell clipping and
 closed overlays. `position` is in the same logical coordinate space as
 `ui.bounds`. Use `ui.part.DROP_INDICATOR` with `ui.state.DRAG_ACCEPTED` and
-`ui.state.DRAG_REJECTED` to skin the destination feedback.
+`ui.state.DRAG_REJECTED` to skin the destination feedback. The indicator
+paints over the focused destination, including a collection insertion line.
+Use transparent paint to leave the focus skin visible in that state.
+An open PopupMenu takes input priority and prevents drag interactions.
 
 For a collection destination, five-argument callbacks receive `item` and
 `placement` after `position`. `placement` is `"before"`, `"after"`, or, in a

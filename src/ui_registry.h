@@ -48,7 +48,6 @@ static inline size_t ui_child_policy_limit(UiChildPolicy policy)
 }
 
 bool ui_controls_accept_child(UiKind parent, UiKind child, bool authoring);
-uint32_t ui_control_parts(UiKind kind);
 unsigned ui_control_part_states(UiKind kind, UiPart part);
 bool ui_control_part_accepts(UiKind kind, UiPart part, UiPartState state);
 UiLayoutOptions ui_default_layout_options(void);

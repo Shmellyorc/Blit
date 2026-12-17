@@ -1,0 +1,285 @@
+import canvas
+import draw
+import image
+import input
+import system
+import ui
+import window
+
+const clear_color := #172138
+const focus_ink := #5456ad
+const accept_ink := #48b878
+const accept_edge := #277654
+const reject_ink := #cc5877
+const fallback_ink := #cf9a52
+
+allow_drop := false
+result_count := 0
+accepted_count := 0
+last_item : any = nil
+last_placement : any = nil
+last_position : vec2 = vec2(0, 0)
+
+fn author()
+    atlas := image.create(9, 3, #f06def)
+    defer free(atlas)
+    for y in 3 then
+        for x in 2..7 then
+            tint := accept_ink
+            if x == 2 or x == 6 then tint = accept_edge end
+            image.set_pixel(atlas, x, y, tint)
+        end
+    end
+    image.save(atlas, "assets/drop.png")
+    theme := {rules := [{control := ui.control.ALL, parts := [
+        {part := ui.part.FOCUS, state := ui.state.FOCUSED, color := focus_ink},
+        {part := ui.part.DROP_INDICATOR, state := ui.state.DRAG_ACCEPTED, image := "assets/drop.png",
+         region := rect(2, 0, 5, 3), patch := ninepatch(rect(0, 0, 5, 3), rect(1, 1, 1, 1))},
+        {part := ui.part.DROP_INDICATOR, state := ui.state.DRAG_REJECTED, color := reject_ink}
+    ]}, {control := ui.control.POPUPMENU, parts := [
+        {part := ui.part.DROP_INDICATOR, state := ui.state.DRAG_ACCEPTED, color := accept_ink}
+    ]}]}
+    defer free(theme)
+    ui.save_theme("assets/drop.uitheme", theme)
+    saved := ui.read_theme("assets/drop.uitheme")
+    defer free(saved)
+    assert(saved.rules[1].control == ui.control.POPUPMENU and
+           saved.rules[1].parts[0].part == ui.part.DROP_INDICATOR, "Legacy menu selectors still round-trip")
+end
+
+fn get_data(node : ui_node, item : any) -> dict
+    assert(item == nil)
+    return {quantity := 3}
+end
+
+fn accept(node : ui_node, payload : any, at : vec2, item : any, placement : any) -> bool
+    assert(payload.quantity == 3)
+    return allow_drop
+end
+
+fn put(node : ui_node, payload : any, at : vec2, item : any, placement : any)
+    assert(payload.quantity == 3)
+    accepted_count += 1
+    last_item = item
+    last_placement = placement
+    last_position = at
+end
+
+fn make_root() -> ui_node
+    source := ui.panel(size = vec2(42, 28))
+    ui.paint(source, background = #6171a0)
+    source.drag_ended.connect(fn(ok : bool) result_count += 1 end)
+    ui.drag_source(source, get_data, show_preview = false)
+    clipper := ui.panel(size = vec2(96, 54))
+    ui.style(clipper, offset = vec2(82, 8), clip = true, padding = 0)
+    root := ui.panel([source, clipper], size = vec2(224, 148), padding = 0)
+    theme := ui.load_theme("assets/drop.uitheme")
+    ui.set_theme(root, theme)
+    free(theme)
+    return root
+end
+
+fn shot(root : ui_node, target : canvas) -> image
+    draw.clear(clear_color)
+    ui.draw(root)
+    return canvas.to_image(target)
+end
+
+fn color_at(pixels : image, x : int, y : int, expected : color, label : string)
+    actual := image.get_pixel(pixels, x, y)
+    assert(actual == expected, "{label} at ({x},{y}) expected {expected}, got {actual}")
+end
+
+fn check(root : ui_node, target : canvas, x : int, y : int, expected : color, label : string)
+    pixels := shot(root, target)
+    defer free(pixels)
+    color_at(pixels, x, y, expected, label)
+end
+
+fn poll(root : ui_node)
+    input.poll()
+    ui.update(root)
+end
+
+fn verify_button(target : canvas)
+    root := make_root()
+    defer free(root)
+    source := ui.child(root, 0)
+    clipper := ui.child(root, 1)
+    button := ui.button("")
+    ui.add(clipper, button)
+    ui.style(button, size = vec2(100, 44), minimum = vec2(0, 0), padding = 0)
+    ui.drop_target(button, accept, put)
+    clicks := 0
+    button.pressed.connect(fn() clicks += 1 end)
+    ui.layout(root)
+    ui.focus(button)
+    check(root, target, 100, 22, focus_ink, "Focused button")
+    assert(ui.start_drag(source))
+
+    allow_drop = false
+    poll(root)
+    check(root, target, 100, 22, reject_ink, "Rejected on focused button")
+    allow_drop = true
+    poll(root)
+    full := shot(root, target)
+    color_at(full, 82, 22, accept_edge, "Accepted patch edge")
+    color_at(full, 100, 22, accept_ink, "Accepted on focused button")
+
+    ui.style(clipper, size = vec2(44, 54))
+    poll(root)
+    clipped := shot(root, target)
+    for x in 82..126 then
+        assert(image.get_pixel(clipped, x, 22) == image.get_pixel(full, x, 22), "Drop patch rephased at the clip edge")
+    end
+    color_at(clipped, 126, 22, clear_color, "Clipped focused target")
+    free(clipped)
+    free(full)
+
+    ui.skin_part(button, ui.part.DROP_INDICATOR, fallback_ink)
+    check(root, target, 100, 22, fallback_ink, "Normal indicator fallback")
+    ui.skin_part(button, ui.part.DROP_INDICATOR, #00000000, state = ui.state.DRAG_ACCEPTED)
+    check(root, target, 100, 22, focus_ink, "Transparent indicator preserves focus")
+    ui.skin_part(button, ui.part.DROP_INDICATOR, nil)
+    ui.skin_part(button, ui.part.DROP_INDICATOR, nil, state = ui.state.DRAG_ACCEPTED)
+    check(root, target, 100, 22, accept_ink, "Reset indicator returns to theme")
+
+    poll(root)
+    assert(not ui.dragging() and accepted_count == 1 and result_count == 1 and clicks == 0)
+    assert(last_position == vec2(104, 30) and last_item == nil and last_placement == nil)
+    check(root, target, 100, 22, focus_ink, "Focus after keyboard drop")
+    poll(root)
+
+    poll(root)
+    assert(not ui.dragging(), "Pointer press only arms the source")
+    poll(root)
+    assert(ui.dragging(), "Pointer motion starts the drag")
+    ui.focus(button)
+    check(root, target, 100, 22, accept_ink, "Pointer drag with a focused destination")
+    poll(root)
+    assert(not ui.dragging() and accepted_count == 2 and result_count == 2 and clicks == 0)
+end
+
+fn logical_id(first : int, index : int) -> int
+    return first + index
+end
+
+fn verify_collection(view_kind : ui.control, target : canvas)
+    root := make_root()
+    defer free(root)
+    source := ui.child(root, 0)
+    clipper := ui.child(root, 1)
+    view : any = nil
+    if view_kind == ui.control.LISTVIEW then view = ui.listview()
+    else if view_kind == ui.control.GRIDVIEW then view = ui.gridview()
+    else view = ui.treeview() end
+    ui.add(clipper, view)
+    ui.style(clipper, size = vec2(80, 54))
+    ui.style(view, size = vec2(96, 54), minimum = vec2(0, 0), padding = 0, spacing = 0)
+    items := []
+    for i in 10000 then
+        id := logical_id(1000, i)
+        if view_kind == ui.control.TREEVIEW and i == 4801 then
+            add(items, {id := id, parent := 5800, text := ""})
+        else
+            add(items, {id := id, text := "", expanded := true})
+        end
+    end
+    item_size := vec2(96, 20)
+    scroll := 96000
+    if view_kind == ui.control.GRIDVIEW then
+        item_size = vec2(48, 20)
+        scroll = 48000
+    end
+    ui.set_items(view, items, item_size = item_size)
+    free(items)
+    ui.layout(root)
+    ui.select_item(view, 5800)
+    ui.set_scroll(view, vec2(0, scroll))
+    ui.focus(view)
+    ui.drop_target(view, accept, put)
+    allow_drop = true
+    assert(ui.start_drag(source))
+    poll(root)
+    assert(ui.focused() == view)
+
+    x := 116
+    y := 26
+    placement := "after"
+    focus_x := 100
+    focus_y := 34
+    if view_kind == ui.control.GRIDVIEW then
+        x = 127
+        y = 16
+        focus_y = 16
+    else if view_kind == ui.control.TREEVIEW then
+        y = 16
+        placement = "inside"
+    end
+    pixels := shot(root, target)
+    color_at(pixels, x, y, accept_ink, "Accepted collection placement")
+    color_at(pixels, focus_x, focus_y, focus_ink, "Focus beyond the marker")
+    color_at(pixels, 162, y, clear_color, "Clipped collection destination")
+    free(pixels)
+
+    allow_drop = false
+    poll(root)
+    check(root, target, x, y, reject_ink, "Rejected collection placement")
+    allow_drop = true
+    before := accepted_count
+    assert(ui.drop_at(view))
+    assert(last_item == 5800 and last_placement == placement and accepted_count == before + 1)
+    check(root, target, x, y, focus_ink, "Focus after collection drop")
+end
+
+fn verify_menu_scope()
+    root := make_root()
+    defer free(root)
+    source := ui.child(root, 0)
+    dock := ui.button("")
+    ui.add(ui.child(root, 1), dock)
+    ui.style(dock, size = vec2(90, 30))
+    menu := ui.popupmenu(ui.menuitem("Command"))
+    ui.add(root, menu)
+    ui.skin_part(menu, ui.part.DROP_INDICATOR, accept_ink, state = ui.state.DRAG_ACCEPTED)
+    ui.drop_target(menu, accept, put)
+    ui.drop_target(dock, accept, put)
+    allow_drop = true
+    before := accepted_count
+    ui.layout(root)
+    assert(ui.start_drag(source))
+    ui.open_popup(menu)
+    assert(ui.popup_open(menu))
+    assert(not ui.drop_at(menu) and accepted_count == before)
+    assert(not ui.start_drag(source))
+    ui.close_popup(menu)
+    assert(ui.start_drag(source) and ui.drop_at(dock) and accepted_count == before + 1)
+
+    info := ui.control_info(ui.control.POPUPMENU)
+    defer free(info)
+    for part in info.parts then
+        assert(part.part != ui.part.DROP_INDICATOR, "Command menus must advertise rendered parts")
+    end
+end
+
+fn verify()
+    window.create(224, 148, "Drop and focus paint qualification", hidden = true)
+    target := canvas.create(224, 148)
+    draw.target(target)
+    verify_button(target)
+    verify_collection(ui.control.LISTVIEW, target)
+    verify_collection(ui.control.GRIDVIEW, target)
+    verify_collection(ui.control.TREEVIEW, target)
+    assert(accepted_count == 5 and result_count == 5)
+    verify_menu_scope()
+    draw.target(nil)
+    free(target)
+    window.close()
+    print("Focused drop destinations verified")
+end
+
+args := system.arguments()
+defer free(args)
+if find(args, "author") != nil then author()
+else if find(args, "menu") != nil then verify_menu_scope()
+else verify() end
