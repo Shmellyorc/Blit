@@ -133,6 +133,12 @@ unsigned ui_part_states(UiPart part)
     }
 }
 
+bool ui_control_part_applies(UiKind kind, UiPart part, UiPartState state)
+{
+    return (unsigned)part < UI_PART_COUNT && (unsigned)state < UI_PART_STATE_COUNT &&
+           (ui_control_parts(kind) & (1u << part)) && (ui_part_states(part) & (1u << state));
+}
+
 UiLayoutOptions ui_default_layout_options(void)
 {
     return (UiLayoutOptions){.maximum = {-1, -1}, .weight = {1, 1}, .ratio = 1, .split = 0.5};

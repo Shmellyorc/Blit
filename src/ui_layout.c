@@ -1069,7 +1069,7 @@ Rect ui_child_viewport(const UiNode *node, Rect clip)
     return clip;
 }
 
-UiLayoutDetails ui_layout_details(const UiNode *node)
+UiLayoutDetails ui_layout_details(const UiNode *node, const UiNode *preview_overlay)
 {
     Rect bounds = node->bounds;
     UiInsets margin = node->style.margin;
@@ -1079,15 +1079,17 @@ UiLayoutDetails ui_layout_details(const UiNode *node)
         .margin_bounds = {bounds.x - margin.left, bounds.y - margin.top,
                           bounds.width + margin.left + margin.right, bounds.height + margin.top + margin.bottom},
     };
-    if (ui_participates(node) && (!ui_overlay_kind(node->kind) || ui_overlay_open(node))) {
+    if (ui_participates(node) && (node == preview_overlay || !ui_overlay_kind(node->kind) || ui_overlay_open(node))) {
         details.visible_bounds = bounds;
-        for (const UiNode *parent = node->parent; parent; parent = parent->parent) {
-            if (ui_overlay_kind(parent->kind) && !ui_overlay_open(parent)) {
+        const UiNode *ancestor = node == preview_overlay ? NULL : node->parent;
+        for (; ancestor; ancestor = ancestor->parent) {
+            if (ancestor != preview_overlay && ui_overlay_kind(ancestor->kind) && !ui_overlay_open(ancestor)) {
                 details.visible_bounds = (Rect){0};
                 break;
             }
-            details.visible_bounds = ui_child_viewport(parent, details.visible_bounds);
-            if (!parent->parent) details.visible_bounds = ui_intersection(parent->bounds, details.visible_bounds);
+            details.visible_bounds = ui_child_viewport(ancestor, details.visible_bounds);
+            if (ancestor == preview_overlay) break;
+            if (!ancestor->parent) details.visible_bounds = ui_intersection(ancestor->bounds, details.visible_bounds);
         }
     }
     const UiNode *parent = node->parent;

@@ -241,7 +241,7 @@ typedef struct {
     Vec2 size, minimum, maximum, alignment, anchor;
     bool has_anchor;
 } UiLayoutDetails;
-UiLayoutDetails ui_layout_details(const UiNode *node);
+UiLayoutDetails ui_layout_details(const UiNode *node, const UiNode *preview_overlay);
 const char *ui_set_image_mode(UiNode *node, UiImageMode mode);
 Rect ui_bounds(const UiNode *node);
 Vec2 ui_local_position(const UiNode *node);

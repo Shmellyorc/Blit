@@ -180,10 +180,11 @@ projection := []
 property_rows := []
 palette_controls := []
 palette_components := []
-component_slots := {}
+control_traits := {}
 drafts := []
 clipboard : any
 preview : any
+test_tree : any
 export surface_canvas : any
 resize_drag : any
 pan_start : any
@@ -386,6 +387,43 @@ fn rebuild_hierarchy(target : int)
     refreshing = false
 end
 
+fn traits(control : ui.control) -> dict
+    if get(control_traits, control) == nil then
+        info := ui.control_info(control)
+        defer free(info)
+        control_traits[control] = {limit := info.child_limit, collection := info.collection, floating := info.floating}
+    end
+    return control_traits[control]
+end
+
+fn compile_preview(file : string, tree : dict) -> dict
+    node := ui.preview_blueprint(file, tree, root = project.root)
+    control : any = tree.control
+    if control == nil and tree.component != nil and catalog != nil then
+        for asset in catalog.assets then
+            if asset.path == tree.component then
+                control = asset.root_control
+                break
+            end
+        end
+    end
+    if control == ui.control.TOOLTIP then
+        anchor := ui.panel(ui.label("Hover for tooltip"), padding = 12)
+        reference := []
+        defer free(reference)
+        add(reference, node, adopt = false)
+        ui.set_tooltip(anchor, node, delay = 0.3)
+        return {root := anchor, target := reference[0], overlay := reference[0], retained := false}
+    end
+    result := {root := node, retained := false}
+    result.target = result.root
+    if control != nil and traits(control).floating then
+        result.overlay = result.root
+        result.retained = true
+    end
+    return result
+end
+
 fn replace_preview()
     if preview != nil then
         free(preview)
@@ -395,7 +433,7 @@ fn replace_preview()
     if not editing() then return end
     try
         document := documents[active]
-        preview = ui.preview_blueprint(document.file, document.tree, root = project.root)
+        preview = compile_preview(document.file, document.tree)
     catch problem
         report(problem)
     end
@@ -919,9 +957,9 @@ fn autosave(delta : float)
     end
 end
 
-fn accept_draft(candidate : dict, selection : int) -> ui_node
+fn accept_draft(candidate : dict, selection : int) -> dict
     document := documents[active]
-    next := ui.preview_blueprint(document.file, candidate.tree, root = project.root)
+    next := compile_preview(document.file, candidate.tree)
     // The projection borrows the old tree and is rebuilt after the undo owner is installed.
     docs.commit(document, candidate)
     preview_dirty = true
@@ -934,8 +972,8 @@ fn apply_draft(candidate : dict, selection : int)
     preview = accept_draft(candidate, selection)
 end
 
-fn history_preview(document : dict, forward : bool, version : dict) -> ui_node
-    next := ui.preview_blueprint(document.file, version.tree, root = project.root)
+fn history_preview(document : dict, forward : bool, version : dict) -> dict
+    next := compile_preview(document.file, version.tree)
     docs.restore(document, forward)
     preview_dirty = true
     rebuild_hierarchy(selected)
@@ -1407,15 +1445,6 @@ fn drag_component(source : ui_node, item : any) -> any
         report("circular UI blueprint dependency [{cycle}]")
         return nil
     end
-    if count(component_slots) == 0 then
-        controls := ui.controls()
-        for control in controls then
-            info := ui.control_info(control)
-            component_slots[control] = {limit := info.child_limit, collection := info.collection}
-            free(info)
-        end
-        free(controls)
-    end
     return {component := asset.path, control := asset.root_control, floating := asset.root_floating,
         title := path.basename(asset.path), root := project.root, file := document.file, revision := document.revision}
 end
@@ -1436,7 +1465,7 @@ fn component_drop_relation(data : dict, target : int, placement : string) -> str
     end
     parent := docs.tree_node(projection[parent_index])
     if parent.control == nil then return "" end
-    slots := component_slots[parent.control]
+    slots := traits(parent.control)
     child_count := 0
     if parent.children != nil then child_count = count(parent.children) end
     if placement == "inside" and data.control == ui.control.TOOLTIP then
@@ -1579,7 +1608,7 @@ fn picked_row(hit : ui_node) -> int
     lineage := []
     defer free(lineage)
     node := hit
-    for node != nil and node != preview then
+    for node != nil and node != preview.target then
         add(lineage, node, adopt = false)
         node = ui.parent(node)
     end
@@ -1627,7 +1656,7 @@ fn begin_resize(cursor : vec2, screen : rect) -> bool
     if not resize_allowed() then return false end
     node := preview_node(selected)
     if node == nil then return false end
-    info := ui.layout_info(node)
+    info := ui.layout_info(node, preview_overlay = preview.overlay)
     defer free(info)
     size := dimensions()
     axis := viewport.handle_at(info, cursor, screen, size)
@@ -1724,7 +1753,7 @@ fn viewport_input(consumed : bool)
         id := -1
         if viewport.contains(screen, cursor) then
             position := viewport.unproject(cursor, screen, dimensions())
-            hit := ui.pick(preview, position)
+            hit := ui.pick(preview.target, position)
             if hit != nil then id = picked_row(hit) end
         end
         select_from_view(id, input.key_down("Left Shift") or input.key_down("Right Shift"))
@@ -1770,17 +1799,34 @@ fn reload_assets()
     end
 end
 
-fn toggle_preview()
+export fn toggle_preview()
     if preview == nil then return end
     cancel_resize()
     pan_start = nil
-    testing = not testing
     if testing then
+        if test_tree.retained and ui.popup_open(test_tree.overlay) then ui.close_popup(test_tree.overlay) end
+        window.set_viewport(convert(layout_size.x, "int"), convert(layout_size.y, "int"))
+        free(test_tree)
+        test_tree = nil
+        testing = false
+        preview_dirty = true
+        return
+    end
+    try
+        document := documents[active]
+        test_tree = compile_preview(document.file, document.tree)
         test_size = dimensions()
         window.set_viewport(convert(test_size.x, "int"), convert(test_size.y, "int"))
-    else
+        ui.layout(test_tree.root, size = test_size)
+        if test_tree.retained then ui.open_popup(test_tree.overlay) end
+        testing = true
+    catch problem
+        if test_tree != nil then
+            free(test_tree)
+            test_tree = nil
+        end
         window.set_viewport(convert(layout_size.x, "int"), convert(layout_size.y, "int"))
-        preview_dirty = true
+        report(problem)
     end
 end
 
@@ -1894,8 +1940,8 @@ export fn update(delta : float)
     if themes.interacting() then
         themes.update_preview()
     else if testing then
-        consumed := ui.update(preview, size = test_size)
-        if not consumed and (input.key_pressed("Escape") or input.key_pressed("F6")) then toggle_preview() end
+        consumed := ui.update(test_tree.root, size = test_size)
+        if input.key_pressed("F6") or (not consumed and input.key_pressed("Escape")) then toggle_preview() end
     else
         consumed := ui.update(desktop, size = layout_size)
         atlas.poll()
@@ -1919,7 +1965,7 @@ end
 fn preview_node(id : int) -> any
     if preview == nil or id < 0 then return nil end
     row := projection[id]
-    if row.parent < 0 then return preview end
+    if row.parent < 0 then return preview.target end
     if row.relation != "child" then return nil end
     parent := preview_node(row.parent)
     if parent == nil then return nil end
@@ -1935,7 +1981,9 @@ fn render_guides(size : vec2, view : ui_node, overlay : ui_node)
         node := preview_node(id)
         if node != nil then add(nodes, node, adopt = false) end
     end
-    viewport.draw_guides(view, overlay, size, nodes, preview_node(selected), resize_allowed())
+    preview_overlay : any = nil
+    if preview != nil then preview_overlay = preview.overlay end
+    viewport.draw_guides(view, overlay, size, nodes, preview_node(selected), resize_allowed(), preview_overlay)
     guides_dirty = false
 end
 
@@ -1946,7 +1994,7 @@ export fn draw()
     end
     if testing then
         draw.clear(#0e121a)
-        ui.draw(preview, size = test_size)
+        ui.draw(test_tree.root, size = test_size)
         return
     end
     size := dimensions()
@@ -1956,7 +2004,10 @@ export fn draw()
         end
         draw.target(surface_canvas)
         draw.clear(#0e121a)
-        if preview != nil then ui.draw(preview, size = size) end
+        if preview != nil then
+            if preview.overlay != nil then ui.draw(preview.root, size = size, preview_overlay = preview.overlay)
+            else ui.draw(preview.root, size = size) end
+        end
         draw.target(nil)
         preview_dirty = false
         guides_dirty = true
@@ -1995,6 +2046,7 @@ export fn exit()
         print("Recovery draft could not be saved  ·  {problem}")
     end
     if preview != nil then free(preview) end
+    if test_tree != nil then free(test_tree) end
     free(desktop)
     if run_editor != nil then free(run_editor) end
     free(editor_theme)
@@ -2008,7 +2060,7 @@ export fn exit()
     free(documents)
     free(palette_controls)
     free(palette_components)
-    free(component_slots)
+    free(control_traits)
     free(drafts)
     if clipboard != nil then free(clipboard) end
     if project != nil then free(project) end

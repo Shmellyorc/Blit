@@ -8710,10 +8710,12 @@ static bool native_ui_control_info(Vm *vm, const Frame *frame, const Slot *args,
     const UiControlSpec *spec = &ui_control_specs[kind];
     const Native *ctor = spec->constructor == NATIVE_COUNT ? NULL : &natives[spec->constructor];
     size_t child_limit = spec->children == UI_CHILD_PRIVATE ? 0 : ui_child_policy_limit(spec->children);
-    const char *fields[] = {"id", "control", "name", "constructor", "child_policy", "child_limit", "collection", "tooltip"};
+    const char *fields[] = {"id", "control", "name", "constructor", "child_policy", "child_limit", "collection", "tooltip",
+                             "floating"};
     Value values[] = {value_integer(control), args[0].value, value_string(ui_control_names[kind]),
         ctor ? value_string(ctor->name) : (Value){.kind = VALUE_NIL}, value_string(ui_child_policy_name(spec->children)),
-        value_integer((int64_t)child_limit), value_bool(ui_control_has(kind, UI_CONTROL_COLLECTION)), value_bool(kind == UI_TOOLTIP)};
+        value_integer((int64_t)child_limit), value_bool(ui_control_has(kind, UI_CONTROL_COLLECTION)), value_bool(kind == UI_TOOLTIP),
+        value_bool(ui_overlay_kind(kind))};
     if (!named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, result)) return false;
     Value properties, parameters, parts, signals;
     if (!ui_info_array(vm, frame, *result, "properties", TYPE_DICT, &properties) ||
@@ -9515,14 +9517,14 @@ static UiNode *resolve_ui_node(void *context, ObjectHandle handle)
     return heap_ui_node(context, handle);
 }
 
-static UiNode *ui_custom_drag_preview(Vm *vm, const UiNode *root)
+static UiNode *ui_custom_drag_preview(Heap *heap, const UiInteraction *interaction, const UiNode *root)
 {
-    const UiDrag *drag = &vm->ui.drag;
+    const UiDrag *drag = &interaction->drag;
     if (!drag->active || drag->preview.kind != VALUE_UI_NODE || !object_handle_equal(drag->root, ui_handle(root))) return NULL;
-    return heap_ui_node(&vm->heap, drag->preview.as.object.handle);
+    return heap_ui_node(heap, drag->preview.as.object.handle);
 }
 
-static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawing)
+static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawing, UiInteraction *interaction)
 {
     Font *font;
     const char *failure = font_builtin(&vm->fonts, &font);
@@ -9540,11 +9542,12 @@ static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawin
         size = (Vec2){style.size.x < 0 ? target.x : style.size.x, style.size.y < 0 ? target.y : style.size.y};
     }
     failure = ui_layout(node, font, pos, size);
-    if (!failure && (vm->ui.overlay_count || vm->ui.tooltip.shown) && object_handle_equal(vm->ui.root, ui_handle(node))) {
+    if (!failure && (interaction->overlay_count || interaction->tooltip.shown) &&
+        object_handle_equal(interaction->root, ui_handle(node))) {
         Vec2 target;
         Rect viewport = graphics_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
-        for (size_t i = 0; i < vm->ui.overlay_count && !failure; ++i) {
-            UiOverlayEntry *entry = &vm->ui.overlays[i];
+        for (size_t i = 0; i < interaction->overlay_count && !failure; ++i) {
+            UiOverlayEntry *entry = &interaction->overlays[i];
             UiNode *layer = heap_ui_node(&vm->heap, entry->node);
             if (!ui_overlay_visible(layer, node)) continue;
             failure = ui_layout_overlay(layer, font, viewport);
@@ -9554,10 +9557,10 @@ static const char *layout_ui(Vm *vm, UiNode *node, const Slot *args, bool drawin
                 if (!failure) entry->reveal_focus = false;
             }
         }
-        UiNode *tip = ui_shown_tooltip(&vm->ui, node, resolve_ui_node, &vm->heap);
-        if (!failure && tip) failure = ui_layout_tooltip(tip, font, viewport, vm->ui.pointer);
+        UiNode *tip = ui_shown_tooltip(interaction, node, resolve_ui_node, &vm->heap);
+        if (!failure && tip) failure = ui_layout_tooltip(tip, font, viewport, interaction->pointer);
     }
-    UiNode *preview = ui_custom_drag_preview(vm, node);
+    UiNode *preview = ui_custom_drag_preview(&vm->heap, interaction, node);
     if (!failure && preview) failure = ui_layout(preview, font, (Vec2){0}, (Vec2){-1, -1});
     return failure;
 }
@@ -9661,22 +9664,23 @@ static bool sync_ui_item_rows(Vm *vm, const Frame *frame, Value owner, UiNode *n
     return true;
 }
 
-static bool sync_ui_templates(Vm *vm, const Frame *frame, UiNode *root, Rect clip, NativeId operation)
+static bool sync_ui_templates(Vm *vm, const Frame *frame, UiNode *root, Rect clip, NativeId operation,
+                              const UiInteraction *interaction)
 {
     Value owner = heap_ui_ref(root);
     if (ui_has_item_templates(root)) {
         if (!ui_overlay_kind(ui_kind(root)) && !sync_ui_item_rows(vm, frame, owner, root, clip, operation)) return false;
-        if (object_handle_equal(vm->ui.root, ui_handle(root))) {
-            for (size_t i = 0; i < vm->ui.overlay_count; ++i) {
-                UiNode *layer = heap_ui_node(&vm->heap, vm->ui.overlays[i].node);
+        if (object_handle_equal(interaction->root, ui_handle(root))) {
+            for (size_t i = 0; i < interaction->overlay_count; ++i) {
+                UiNode *layer = heap_ui_node(&vm->heap, interaction->overlays[i].node);
                 if (!ui_overlay_visible(layer, root)) continue;
                 if (!sync_ui_item_rows(vm, frame, owner, layer, clip, operation)) return false;
             }
         }
     }
-    UiNode *tip = ui_shown_tooltip(&vm->ui, root, resolve_ui_node, &vm->heap);
+    UiNode *tip = ui_shown_tooltip(interaction, root, resolve_ui_node, &vm->heap);
     if (tip && !sync_ui_item_rows(vm, frame, owner, tip, clip, operation)) return false;
-    UiNode *preview = ui_custom_drag_preview(vm, root);
+    UiNode *preview = ui_custom_drag_preview(&vm->heap, interaction, root);
     if (!preview || !ui_has_item_templates(preview)) return true;
     Rect bounds = ui_bounds(preview);
     bounds.width = fmin(bounds.width, clip.width);
@@ -10114,26 +10118,78 @@ static bool update_ui_drag(Vm *vm, const Frame *frame, NativeId operation, UiNot
     return finish_ui_drag(vm, frame, operation, *dropped, notices);
 }
 
-static bool native_ui_draw(Vm *vm, const Frame *frame, UiNode *node, const Slot *args)
+static bool draw_ui_tree(Vm *vm, const Frame *frame, UiNode *node, const Slot *args, UiInteraction *interaction)
 {
-    if (vm->ui.tooltip.node.generation && !ui_scene_accepts_input(vm)) {
-        vm->ui.tooltip = (UiTooltipHover){0};
-    }
-    const char *failure = layout_ui(vm, node, args, true);
-    if (!failure && (ui_has_item_templates(node) || vm->ui.tooltip.shown || ui_custom_drag_preview(vm, node))) {
+    const char *failure = layout_ui(vm, node, args, true, interaction);
+    if (!failure && (ui_has_item_templates(node) || interaction->tooltip.shown ||
+                     ui_custom_drag_preview(&vm->heap, interaction, node))) {
         Vec2 target;
         Rect clip = graphics_target_size(vm->graphics, &target) ? (Rect){0, 0, target.x, target.y} : ui_bounds(node);
-        if (!sync_ui_templates(vm, frame, node, clip, NATIVE_UI_DRAW)) return false;
+        if (!sync_ui_templates(vm, frame, node, clip, NATIVE_UI_DRAW, interaction)) return false;
     }
     if (!failure) {
         failure = graphics_set_camera(vm->graphics, NULL);
     }
     if (!failure) {
-        failure = ui_draw_interaction(node, vm->graphics, &vm->ui, resolve_ui_node, &vm->heap);
+        failure = ui_draw_interaction(node, vm->graphics, interaction, resolve_ui_node, &vm->heap);
         const char *restore = graphics_set_camera(vm->graphics, heap_camera(&vm->heap, vm->active_camera));
         failure = failure ? failure : restore;
     }
     return ui_failure(vm, frame, NATIVE_UI_DRAW, failure);
+}
+
+static bool native_ui_draw_preview(Vm *vm, const Frame *frame, UiNode *root, const Slot *args)
+{
+    UiNode *layer;
+    if (!check_heap(vm, frame, active_span(frame), heap_get_ui(&vm->heap, args[3].value, &layer))) return false;
+    ObjectHandle handle = ui_handle(root);
+    if (ui_root(layer) != root || object_handle_equal(vm->ui.root, handle)) {
+        return ui_failure(vm, frame, NATIVE_UI_DRAW, "preview overlay requires a separate UI tree containing the overlay");
+    }
+    if (ui_overlay_open(layer)) {
+        return ui_failure(vm, frame, NATIVE_UI_DRAW, "preview overlay must be closed");
+    }
+
+    UiInteraction preview = {.root = handle};
+    UiNotices notices = {0};
+    const char *failure = NULL;
+    UiKind kind = ui_kind(layer);
+    bool retained = ui_overlay_kind(kind) && kind != UI_TOOLTIP;
+    if (retained) {
+        failure = ui_open_overlay(&preview, layer, resolve_ui_node, &vm->heap, &notices);
+    } else if (ui_has_popup(layer) && ui_focusable(layer)) {
+        failure = ui_change_focus(&preview, layer, resolve_ui_node, &vm->heap, &notices);
+        if (!failure) failure = ui_trigger(&preview, layer, resolve_ui_node, &vm->heap, &notices);
+    } else if (kind == UI_TOOLTIP && ui_parent(layer) && ui_tooltip(ui_parent(layer)) == layer) {
+        failure = layout_ui(vm, root, args, true, &preview);
+        if (!failure) {
+            Rect owner = ui_bounds(ui_parent(layer));
+            preview.pointer = (Vec2){owner.x + owner.width * 0.5, owner.y + owner.height * 0.5};
+            preview.pointer_present = true;
+            preview.tooltip = (UiTooltipHover){.node = ui_handle(layer), .shown = true};
+        }
+    } else {
+        failure = "preview overlay requires a popup, an enabled popup control, or an attached tooltip";
+    }
+    bool ok = failure ? ui_failure(vm, frame, NATIVE_UI_DRAW, failure) :
+                        draw_ui_tree(vm, frame, root, args, &preview);
+    // The preview never dispatches input or notices to the application's tree.
+    if (retained && ui_overlay_open(layer)) {
+        const char *closed = ui_close_overlay(&preview, layer, resolve_ui_node, &vm->heap, &notices);
+        if (ok && closed) ok = ui_failure(vm, frame, NATIVE_UI_DRAW, closed);
+    }
+    ui_discard_notices(&notices);
+    ui_dispose_interaction(&preview);
+    return ok;
+}
+
+static bool native_ui_draw(Vm *vm, const Frame *frame, UiNode *node, const Slot *args)
+{
+    if (args[3].bound) return native_ui_draw_preview(vm, frame, node, args);
+    if (vm->ui.tooltip.node.generation && !ui_scene_accepts_input(vm)) {
+        vm->ui.tooltip = (UiTooltipHover){0};
+    }
+    return draw_ui_tree(vm, frame, node, args, &vm->ui);
 }
 
 static const char *update_ui_ime(Vm *vm)
@@ -10336,7 +10392,7 @@ static const char *apply_ui_edit_batch(Vm *vm, UiNode *editor, UiNotices *notice
 
 static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slot *args, Value *result)
 {
-    const char *failure = layout_ui(vm, node, args, true);
+    const char *failure = layout_ui(vm, node, args, true, &vm->ui);
     if (failure) {
         return ui_failure(vm, frame, NATIVE_UI_UPDATE, failure);
     }
@@ -10388,7 +10444,7 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
     }
     if (!failure && vm->ui.drag.scrolled) {
         vm->ui.drag.scrolled = false;
-        failure = layout_ui(vm, node, args, true);
+        failure = layout_ui(vm, node, args, true, &vm->ui);
     }
     if (!failure && (vm->ui.drag.active || vm->ui.drag.begin)) {
         bool dropped;
@@ -10405,9 +10461,9 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
         }
     }
     if (!failure && node) {
-        failure = layout_ui(vm, node, args, true);
+        failure = layout_ui(vm, node, args, true, &vm->ui);
     }
-    if (!failure && node && !sync_ui_templates(vm, frame, node, input.viewport, NATIVE_UI_UPDATE)) {
+    if (!failure && node && !sync_ui_templates(vm, frame, node, input.viewport, NATIVE_UI_UPDATE, &vm->ui)) {
         ui_discard_notices(&notices);
         return false;
     }
@@ -10652,12 +10708,12 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
     }
     case NATIVE_UI_STYLE: failure = native_ui_style(node, args); break;
     case NATIVE_UI_LAYOUT: {
-        failure = layout_ui(vm, node, args, false);
+        failure = layout_ui(vm, node, args, false, &vm->ui);
         if (failure) {
             break;
         }
         Rect bounds = ui_bounds(node);
-        if (!sync_ui_templates(vm, frame, node, bounds, operation)) return false;
+        if (!sync_ui_templates(vm, frame, node, bounds, operation, &vm->ui)) return false;
         *result = (Value){VALUE_RECT, {.rect = bounds}};
         return true;
     }
@@ -13158,9 +13214,14 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return ui_failure(vm, frame, id, ui_set_canvas_transform(node, zoom, pan));
     }
     case NATIVE_UI_LAYOUT_INFO: {
-        UiNode *node;
+        UiNode *node, *preview_overlay = NULL;
         if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
-        UiLayoutDetails info = ui_layout_details(node);
+        if (args[1].bound && args[1].value.kind != VALUE_NIL) {
+            if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[1].value, &preview_overlay))) return false;
+            if (!ui_overlay_kind(ui_kind(preview_overlay)) || ui_root(preview_overlay) != ui_root(node))
+                return ui_failure(vm, frame, id, "preview overlay must be a retained overlay in the same UI tree");
+        }
+        UiLayoutDetails info = ui_layout_details(node, preview_overlay);
         const char *fields[] = {"bounds", "content", "margin_bounds", "visible_bounds", "size", "minimum", "maximum",
                                 "alignment", "anchor"};
         Value values[] = {{VALUE_RECT, {.rect = info.bounds}}, {VALUE_RECT, {.rect = info.content}},

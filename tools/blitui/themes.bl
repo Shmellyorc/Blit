@@ -9,6 +9,7 @@ import "./atlas" as atlas
 import "./documents" as docs
 import "./properties" as props
 import "./recovery" as recovery
+import "./theme_samples" as samples
 
 name_field := ui.textbox("style.uitheme", name = "theme_path")
 save_file := ui.button("Save theme", name = "theme_save")
@@ -52,7 +53,7 @@ paint_page := ui.vbox([ui.hsplit([part_page, state_page], position = 0.55),
 detail := ui.tabpanel([styles_page, paint_page], name = "theme_pages")
 preview_surface := ui.canvasview(name = "theme_canvas")
 preview_header := ui.label("Retained control preview", size = 16)
-preview_hint := ui.label("", size = 13)
+preview_hint := ui.label("", size = 13, name = "theme_preview_hint")
 interact_button := ui.button("Test controls", name = "theme_interact")
 preview_panel := ui.vbox([preview_header, preview_surface, preview_hint, interact_button], spacing = 6, padding = 9)
 editors := ui.hsplit([detail, preview_panel], position = 0.61, spacing = 7)
@@ -76,6 +77,9 @@ first_palette := 0
 options : any
 control_info : any
 sample : any
+sample_overlay : any
+sample_retained := false
+canvas_sample : any
 export preview_canvas : any
 on_saved : any
 widget : any
@@ -307,65 +311,26 @@ fn refresh_rules(selection : int, old_style : int, old_part : int, old_state : i
     refreshing = false
 end
 
-fn showcase() -> ui_node
-    message := ui.label("Theme sample")
-    action := ui.button("Continue")
-    disabled := ui.button("Unavailable")
-    ui.style(disabled, enabled = false)
-    return ui.vbox([message, action, disabled, ui.checkbox("Checked", checked = true), ui.hslider(0, 100, value = 56),
-            ui.textbox("Editable text")], spacing = 9, padding = 12)
-end
-
-fn selected_sample(current : dict) -> ui_node
-    control := current.control
-    if control == ui.control.ALL then return showcase() end
-    tree := { control := control }
-    defer free(tree)
-    info := ui.control_info(control)
-    defer free(info)
-    for field in info.properties then
-        if field.name == "text" then
-            tree.properties = { text := "Control sample" }
-            break
-        end
-    end
-    if control == ui.control.POPUP or control == ui.control.DIALOG or control == ui.control.UIWINDOW then
-        tree.children = [{ control := ui.control.LABEL, properties := { text := "Window content" } }]
-    end
-    if control == ui.control.OPTIONBUTTON then tree.properties = { choices := ["First choice", "Second choice"] } end
-    if info.collection then
-        if tree.properties == nil then tree.properties = {} end
-        tree.properties.items = [{ id := 1, text := "First item" }, { id := 2, text := "Second item" }]
-    end
-    node := ui.preview_blueprint("theme-sample.ui", tree, root = project_root)
-    if current.variation != nil then ui.set_variation(node, current.variation) end
-    root := ui.vbox(node, spacing = 10, padding = 12)
-    if control == ui.control.POPUP or control == ui.control.DIALOG or control == ui.control.UIWINDOW or
-    control == ui.control.FILEDIALOG or control == ui.control.POPUPMENU then
-        ui.layout(root, size = sample_size)
-        ui.open_popup(node)
-    end
-    return root
-end
-
 fn show_sample(theme : ui_theme)
-    candidate : any = nil
     current := rule()
-    if current != nil then
-        try
-            candidate = selected_sample(current)
-            ui.set_text(preview_hint, "Previewing {title(current.control)}")
-        catch problem
-            ui.set_text(preview_hint, "Showing general controls")
+    control := ui.control.ALL
+    if current != nil then control = current.control end
+    built := samples.build(control, project_root, canvas_sample)
+    defer free(built)
+    if current != nil and current.variation != nil then
+        if built.example != nil then
+            ui.set_variation(built.example, current.variation)
+        else
+            ui.set_variation(built.root, current.variation)
+            for i in ui.child_count(built.root) then ui.set_variation(ui.child(built.root, i), current.variation) end
         end
     end
-    if candidate == nil then candidate = showcase() end
-    ui.set_theme(candidate, theme)
+    ui.set_theme(built.root, theme)
     if sample != nil then free(sample) end
-    // Returning an owned control through a document operation allows the module to retain it.
-    hold := { node := candidate }
-    sample = remove(hold, "node")
-    free(hold)
+    sample = remove(built, "root")
+    sample_overlay = built.overlay
+    sample_retained = built.retained
+    ui.set_text(preview_hint, "Previewing {title(control)}")
     redraw = true
 end
 
@@ -380,6 +345,8 @@ fn reload_sample()
             free(sample)
             sample = nil
         end
+        sample_overlay = nil
+        sample_retained = false
         ui.set_text(preview_hint, "Preview unavailable")
         notice(problem)
         redraw = true
@@ -663,6 +630,8 @@ export fn close()
         free(sample)
         sample = nil
     end
+    sample_overlay = nil
+    sample_retained = false
 end
 
 fn discard_changes()
@@ -684,14 +653,28 @@ fn keep_editing()
     ui.close_popup(confirm)
 end
 
-fn toggle_interaction()
+export fn toggle_interaction()
     if sample == nil then return end
-    interactive = not interactive
     if interactive then
-        editor_size = window.logical_size()
-        window.set_viewport(convert(sample_size.x, "int"), convert(sample_size.y, "int"))
-    else
+        if sample_retained and ui.popup_open(sample_overlay) then ui.close_popup(sample_overlay) end
         window.set_viewport(convert(editor_size.x, "int"), convert(editor_size.y, "int"))
+        ui.open_popup(view)
+        interactive = false
+        redraw = true
+        return
+    end
+    editor_size = window.logical_size()
+    try
+        ui.close_popup(view)
+        window.set_viewport(convert(sample_size.x, "int"), convert(sample_size.y, "int"))
+        ui.layout(sample, size = sample_size)
+        if sample_retained then ui.open_popup(sample_overlay) end
+        interactive = true
+    catch problem
+        if sample_retained and ui.popup_open(sample_overlay) then ui.close_popup(sample_overlay) end
+        window.set_viewport(convert(editor_size.x, "int"), convert(editor_size.y, "int"))
+        ui.open_popup(view)
+        notice(problem)
         redraw = true
     end
 end
@@ -702,7 +685,7 @@ end
 
 export fn update_preview()
     consumed := ui.update(sample, size = sample_size)
-    if not consumed and (input.key_pressed("Escape") or input.key_pressed("F6")) then toggle_interaction() end
+    if input.key_pressed("F6") or (not consumed and input.key_pressed("Escape")) then toggle_interaction() end
 end
 
 export fn draw_preview()
@@ -772,6 +755,12 @@ export fn start(saved : any)
     wide(ui.child(control_slot, 0))
     preview_canvas = canvas.create(convert(sample_size.x, "int"), convert(sample_size.y, "int"))
     ui.set_canvas(preview_surface, preview_canvas)
+    canvas_sample = canvas.create(112, 54)
+    draw.target(canvas_sample)
+    draw.clear(#00000000)
+    draw.rect(rect(6, 6, 100, 42), #254650)
+    draw.rect(rect(10, 10, 64, 34), #3d8c86)
+    draw.target(nil)
     flexible := [rules, rule_panel, styles, parts, states, part_page, state_page, styles_page,
         paint_page, detail, preview_surface, preview_panel, editors, workspace]
     for node in flexible then fill(node) end
@@ -814,13 +803,21 @@ export fn render()
     redraw = false
     draw.target(preview_canvas)
     draw.clear(#0e121a)
-    if sample != nil then ui.draw(sample, size = sample_size) end
-    draw.target(nil)
+    defer then draw.target(nil) end
+    if sample == nil then return end
+    try
+        if sample_overlay != nil then ui.draw(sample, size = sample_size, preview_overlay = sample_overlay)
+        else ui.draw(sample, size = sample_size) end
+    catch problem
+        ui.set_text(preview_hint, "Preview unavailable")
+        notice(problem)
+    end
 end
 
 export fn exit()
     if session != nil then free(session) end
     if sample != nil then free(sample) end
+    if canvas_sample != nil then free(canvas_sample) end
     if control_info != nil then free(control_info) end
     free(options)
     free(metadata)

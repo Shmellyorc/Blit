@@ -732,13 +732,35 @@ free(inventory)
 Open a project with `blitui` and choose **File → New theme** to create a
 `.uitheme` asset. Choose a control kind for the rule, then use the style,
 palette, or paint controls to edit it. A named rule applies when the
-matching control has that variation. **Test controls** lets you focus and
-activate the preview controls.
+matching control has that variation. The preview displays the chosen kind
+with example content, including menus, tooltips, and windows. **Test
+controls** lets you try the retained control's interactive states. Press
+F6 to return to the theme editor.
 
 Use **Region & patch…** on a paint with a texture to choose an atlas
 region. Drag the patch guides to set the borders and use the preview to
 inspect the selected mode and fill settings. Save the theme and assign it
 to a blueprint node to apply it to the node and its descendants.
+
+To draw a passive popup into a canvas from your own Blit tools, pass the
+popup to `ui.draw` from a separate sample tree.
+
+```blit
+import canvas
+import draw
+import ui
+
+sample := ui.dialog(ui.label("Example"), title = "Theme sample")
+root := ui.panel(sample)
+target := canvas.create(320, 180)
+draw.target(target)
+draw.clear(#101722)
+ui.draw(root, preview_overlay = sample)
+assert(not ui.popup_open(sample))
+draw.target(nil)
+free(target)
+free(root)
+```
 
 ### Inspect layout in the design viewport
 

@@ -39,7 +39,17 @@ def main():
         original = author(project)
         if "--gpu" in sys.argv[4:]:
             shutil.copyfile(SOURCE / "tests/scripts/ui_theme_asset_draw.bl", project / "draw.bl")
-            assert command(BLIT, project, "draw.bl") == "UI theme preview and runtime pixels matched"
+            trace = bytearray(b"BLITINPT") + bytearray((1, 0, 0, 0))
+            press, release = bytes((3, 1)), bytes((4, 1))
+            events = [
+                (86, 6, b""), (86, 6, press), (86, 20, b""), (86, 20, release), (86, 20, press), (86, 20, release),
+                (120, 42, b""), (120, 42, press), (120, 70, b""), (120, 70, release),
+            ]
+            for x, y, event in events:
+                trace.extend(struct.pack("<QHBBdddddd", 16666667, bool(event), 1, 0, x, y, 0, 0, 0, 0))
+                trace.extend(event)
+            (project / "spin.inp").write_bytes(trace)
+            assert command(BLIT, project, "--replay-input", "spin.inp", "draw.bl") == "UI theme preview and runtime pixels matched"
             return
 
         script = (SOURCE / "tests/scripts/ui_theme_asset_load.bl").read_text(encoding="utf-8")

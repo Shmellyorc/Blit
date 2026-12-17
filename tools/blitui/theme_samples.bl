@@ -1,0 +1,120 @@
+import image
+import ui
+
+fn label(caption : string) -> dict
+    return {control := ui.control.LABEL, properties := {text := caption}}
+end
+
+fn menu(caption : string) -> dict
+    return {
+        control := ui.control.MENUITEM, properties := {text := caption}, children := [
+            {control := ui.control.POPUPMENU, refs := ["overlay"], children := [
+                {control := ui.control.MENUITEM, properties := {text := "Open"}},
+                {control := ui.control.HSEPARATOR},
+                {control := ui.control.MENUITEM, properties := {text := "Unavailable", enabled := false}}
+            ]}
+        ]
+    }
+end
+
+fn general_sample() -> ui_node
+    disabled := ui.button("Unavailable")
+    ui.style(disabled, enabled = false)
+    return ui.vbox([ui.label("Theme sample"), ui.button("Continue"), disabled, ui.checkbox("Checked", checked = true),
+        ui.hslider(0, 100, value = 56), ui.textbox("Editable text")], spacing = 9, padding = 12)
+end
+
+fn media_sample(control : ui.control, source : canvas) -> ui_node
+    if control == ui.control.CANVASVIEW then return ui.canvasview(source) end
+    media := image.load("assets/designer/chrome.png")
+    defer free(media)
+    if control == ui.control.IMAGE then return ui.image(media) end
+    if control == ui.control.TEXTUREBUTTON then return ui.texturebutton(media) end
+    return ui.ninepatch(media, 4)
+end
+
+fn sample_properties(info : dict) -> dict
+    properties := {}
+    for field in info.properties then
+        if field.name == "text" then properties.text = "Control sample"
+        else if field.name == "title" then properties.title = "Sample"
+        else if field.name == "range_minimum" then properties.range_minimum = 0
+        else if field.name == "range_maximum" then properties.range_maximum = 100
+        else if field.name == "range_value" then properties.range_value = 56
+        else if field.name == "choices" then properties.choices = ["First choice", "Second choice"]
+        else if field.name == "dropdown" then properties.dropdown = true
+        else if field.name == "arrows" then properties.arrows = true
+        else if field.name == "page_size" then properties.page_size = 20
+        else if field.name == "resizable" then properties.resizable = true
+        end
+    end
+    return properties
+end
+
+fn sample_tree(control : ui.control, info : dict) -> dict
+    node := {control := control, refs := ["example"], properties := sample_properties(info)}
+    if control == ui.control.TREEVIEW then
+        node.properties.items = [{id := 1, text := "Branch", expanded := true}, {id := 2, parent := 1, text := "Child"},
+            {id := 3, text := "Unavailable", disabled := true}]
+    else if info.collection then
+        node.properties.items = [{id := 1, text := "First item"}, {id := 2, text := "Second item"},
+            {id := 3, text := "Unavailable", disabled := true}]
+    else if info.child_policy == "split" then
+        node.children = [label("First pane"), label("Second pane")]
+    else if control == ui.control.TABPANEL then
+        node.children = [
+            {control := ui.control.LABEL, properties := {name := "Overview", text := "Overview content"}},
+            {control := ui.control.LABEL, properties := {name := "Details", text := "Details content"}}
+        ]
+    else if control == ui.control.POPUPMENU then
+        node.children = [{control := ui.control.MENUITEM, properties := {text := "Open"}},
+            {control := ui.control.HSEPARATOR}, {control := ui.control.MENUITEM, properties := {text := "Close"}}]
+    else if control == ui.control.MENUBAR then
+        node.children = [menu("File"), {control := ui.control.MENUITEM, properties := {text := "Help"}}]
+    else if control == ui.control.MENUITEM then
+        example := menu("Options")
+        node.properties.text = example.properties.text
+        node.children = remove(example, "children")
+        free(example)
+    else if info.child_policy == "nodes" or info.child_policy == "inline" then
+        node.children = [label("First control"), label("Second control")]
+    end
+    return node
+end
+
+export fn build(control : ui.control, project_root : string, source : canvas) -> dict
+    if control == ui.control.ALL then
+        return {root := general_sample(), example := nil, overlay := nil, retained := false}
+    end
+    if control == ui.control.IMAGE or control == ui.control.NINEPATCH or control == ui.control.TEXTUREBUTTON or
+        control == ui.control.CANVASVIEW then
+        root := ui.vbox(media_sample(control, source), spacing = 10, padding = 12)
+        return {root := root, example := ui.child(root, 0), overlay := nil, retained := false}
+    end
+    info := ui.control_info(control)
+    defer free(info)
+    node := sample_tree(control, info)
+    draft := {control := ui.control.VBOX, properties := {spacing := 10, padding := 12}}
+    defer free(draft)
+    if info.tooltip then
+        draft.children = [{control := ui.control.BUTTON, properties := {text := "Hover for help", tooltip_delay := 0.3},
+            tooltip := node}]
+    else
+        draft.children = [node]
+    end
+    root := ui.preview_blueprint("theme-sample.ui", draft, root = project_root)
+    example := root.refs.example
+    overlay : any = nil
+    retained := false
+    if control == ui.control.MENUITEM or control == ui.control.MENUBAR then
+        overlay = root.refs.overlay
+        retained = true
+    else if info.tooltip or control == ui.control.OPTIONBUTTON or control == ui.control.MENUBUTTON or
+        control == ui.control.COLORPICKERBUTTON then
+        overlay = example
+    else if info.floating then
+        overlay = example
+        retained = true
+    end
+    return {root := root, example := example, overlay := overlay, retained := retained}
+end

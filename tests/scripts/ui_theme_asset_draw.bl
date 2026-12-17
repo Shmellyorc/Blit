@@ -1,6 +1,7 @@
 import canvas
 import draw
 import image
+import input
 import ui
 
 draft := ui.read_theme("assets/station.uitheme")
@@ -100,6 +101,131 @@ assert(image.get_pixel(pixels, 5, 10) == #254347)
 assert(image.get_pixel(pixels, 91, 10) == #254347)
 free(pixels)
 free(bar)
+
+palette := ui.theme_create()
+ui.theme_skin_part(palette, ui.control.BUTTON, ui.part.BACKGROUND, #993b58)
+ui.theme_skin_part(palette, ui.control.ALL, ui.part.BACKGROUND, #56afc2, variation = "special")
+ui.theme_skin_part(palette, ui.control.BUTTON, ui.part.BACKGROUND, #6958c2, variation = "priority")
+ui.theme_skin_part(palette, ui.control.ALL, ui.part.BACKGROUND, #bdb068, variation = "priority")
+base := ui.button("")
+special := ui.button("")
+priority := ui.button("")
+ui.set_variation(special, "special")
+ui.set_variation(priority, "priority")
+row := ui.hbox([base, special, priority], spacing = 2)
+ui.set_theme(row, palette)
+free(palette)
+draw.clear(#071625)
+ui.draw(row, size = vec2(96, 26))
+pixels = canvas.to_image(target)
+assert(image.get_pixel(pixels, 5, 5) == #993b58)
+assert(image.get_pixel(pixels, 40, 5) == #56afc2)
+assert(image.get_pixel(pixels, 75, 5) == #6958c2)
+free(pixels)
+free(row)
+
+// Drawing a sample must leave the editor's modal and focus intact.
+editor_dialog := ui.dialog(ui.button("Editor", name = "editor_button"))
+editor := ui.panel(editor_dialog)
+ui.open_popup(editor_dialog)
+editor_focus := ui.focused()
+assert(editor_focus == ui.find(editor, "editor_button"))
+sample_dialog := ui.dialog(ui.button("Sample"), title = "Sample", size = vec2(84, 64))
+ui.skin_part(sample_dialog, ui.part.POPUP, #3150a0)
+ui.skin_part(sample_dialog, ui.part.TITLE_BAR, #4d5ae0)
+ui.skin_part(sample_dialog, ui.part.CLOSE, #e07261)
+sample_root := ui.panel(sample_dialog)
+notices := 0
+sample_dialog.changed.connect(fn(open : bool) notices += 1 end)
+
+draw.clear(#071625)
+ui.draw(sample_root, size = vec2(96, 78), preview_overlay = sample_dialog)
+assert(ui.popup_open(editor_dialog) and ui.focused() == editor_focus)
+assert(not ui.popup_open(sample_dialog) and notices == 0)
+layout := ui.layout_info(sample_dialog, preview_overlay = sample_dialog)
+assert(layout.visible_bounds == ui.bounds(sample_dialog))
+free(layout)
+preview_pixels := canvas.to_image(target)
+title_painted := false
+close_painted := false
+for y in 78 then
+    for x in 96 then
+        pixel := image.get_pixel(preview_pixels, x, y)
+        if pixel == #4d5ae0 then title_painted = true end
+        if pixel == #e07261 then close_painted = true end
+    end
+end
+assert(title_painted and close_painted)
+
+ui.close_popup(editor_dialog)
+ui.open_popup(sample_dialog)
+draw.clear(#071625)
+ui.draw(sample_root, size = vec2(96, 78))
+live_pixels := canvas.to_image(target)
+for y in 78 then
+    for x in 96 then assert(image.get_pixel(live_pixels, x, y) == image.get_pixel(preview_pixels, x, y)) end
+end
+assert(notices == 1)
+ui.close_popup(sample_dialog)
+free(live_pixels)
+free(preview_pixels)
+free(editor)
+free(sample_root)
+
+spin_style := {rules := [{control := ui.control.SPINBOX, parts := [
+    {part := ui.part.INCREMENT, color := #60492b},
+    {part := ui.part.INCREMENT, state := ui.state.HOVERED, color := #c5692b},
+    {part := ui.part.INCREMENT, state := ui.state.PRESSED, color := #ffad36},
+    {part := ui.part.DECREMENT, color := #253856},
+    {part := ui.part.DECREMENT, state := ui.state.HOVERED, color := #3977b4},
+    {part := ui.part.DECREMENT, state := ui.state.PRESSED, color := #67aeff}
+]}]}
+ui.save_theme("assets/spin.uitheme", spin_style)
+free(spin_style)
+spin := ui.spinbox(0, 10, value = 3)
+spin_theme := ui.load_theme("assets/spin.uitheme")
+ui.set_theme(spin, spin_theme)
+free(spin_theme)
+fn spin_frame(spin : ui_node, increment : color, decrement : color, value : int)
+    input.poll()
+    ui.update(spin, size = vec2(96, 26))
+    draw.clear(#071625)
+    ui.draw(spin, size = vec2(96, 26))
+    actual := canvas.to_image(target)
+    defer free(actual)
+    assert(image.get_pixel(actual, 86, 6) == increment)
+    assert(image.get_pixel(actual, 86, 20) == decrement)
+    assert(ui.value(spin) == value)
+end
+spin_frame(spin, #c5692b, #253856, 3)
+spin_frame(spin, #ffad36, #253856, 4)
+spin_frame(spin, #60492b, #3977b4, 4)
+spin_frame(spin, #60492b, #3977b4, 4)
+spin_frame(spin, #60492b, #67aeff, 3)
+spin_frame(spin, #60492b, #3977b4, 3)
+free(spin)
+
+picker := ui.colorpicker()
+ui.skin_part(picker, ui.part.ITEM, #253856)
+ui.skin_part(picker, ui.part.ITEM, #3977b4, state = ui.state.HOVERED)
+ui.skin_part(picker, ui.part.ITEM, #e573b6, state = ui.state.PRESSED)
+picker_target := canvas.create(200, 156)
+draw.target(picker_target)
+fn picker_frame(picker : ui_node, red : color, green : color)
+    input.poll()
+    ui.update(picker, size = vec2(200, 156))
+    ui.draw(picker, size = vec2(200, 156))
+    actual := canvas.to_image(picker_target)
+    defer free(actual)
+    assert(image.get_pixel(actual, 7, 42) == red)
+    assert(image.get_pixel(actual, 7, 70) == green)
+end
+picker_frame(picker, #3977b4, #253856)
+picker_frame(picker, #e573b6, #253856)
+picker_frame(picker, #e573b6, #3977b4)
+picker_frame(picker, #253856, #3977b4)
+free(picker)
 draw.target(nil)
+free(picker_target)
 free(target)
 print("UI theme preview and runtime pixels matched")

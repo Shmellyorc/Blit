@@ -60,7 +60,9 @@ blueprint. Use interactive preview to test hover behavior.
 **Save** writes the current document and rebuilds saved dependent blueprints.
 The preview uses the same retained runtime as the game. Preview width and
 height set its logical resolution. The selection outline is drawn separately
-from the blueprint. **Run preview** or F6 opens the interactive view at the
+from the blueprint. The design viewport shows a window or popup blueprint
+as an open sample, and a standalone tooltip is attached to a preview anchor.
+**Run preview** or F6 opens a separate interactive instance at the
 selected resolution. F6 or Escape returns to the editor when the controls
 have finished handling the key. Interactive preview runs built-in control
 behavior using the document's data. App-specific signals and game code
@@ -119,9 +121,11 @@ variation with a blueprint node's `variation` property or with
 
 Use **Style & Palette** to edit layout, typography, and shared colors.
 Use **Component paints** to edit paints for individual parts and states.
-**Test controls** makes the retained preview interactive. **Save theme**
-writes the binary asset and refreshes the blueprint preview. Theme edits
-have their own Undo and Redo history.
+The preview shows the selected kind with example content and displays its
+overlay when applicable. Choose **Test controls** to try focus, hover, and
+activation in the retained sample. F6 returns to the theme editor.
+**Save theme** writes the binary asset and refreshes the blueprint preview.
+Theme edits have their own Undo and Redo history.
 
 Use **Region & patch…** on a paint with an image or in the blueprint
 inspector. Drag across the texture to select a region.

@@ -523,8 +523,8 @@ fn verify_theme(root : string)
     check_theme_pixels(root)
     ui.activate(named("theme_interact"))
     assert(window.logical_size() == vec2(335, 478))
-    ui.activate(named("theme_interact"))
-    assert(window.logical_size() == vec2(1280, 800))
+    theme_editor.toggle_interaction()
+    assert(window.logical_size() == vec2(1280, 800) and ui.popup_open(named("theme_editor")))
     ui.activate(named("theme_close"))
     assert(not ui.popup_open(named("theme_editor")))
     project := ui.open_project(root)
@@ -588,6 +588,73 @@ fn verify_theme(root : string)
     free(layout)
 end
 
+fn contains_color(preview : image, size : vec2, color : color) -> bool
+    for y in math.ceil(size.y / 4) then
+        for x in math.ceil(size.x / 4) then
+            if image.get_pixel(preview, x * 4, y * 4) == color then return true end
+        end
+    end
+    return false
+end
+
+fn verify_theme_samples(root : string)
+    controls := ui.controls()
+    defer free(controls)
+    draft := {rules := []}
+    defer free(draft)
+    for control in controls then
+        info := ui.control_info(control)
+        paints := []
+        for part in info.parts then add(paints, {part := part.part, color := #3dbdb7}) end
+        free(info)
+        add(draft.rules, {control := control, variation := "example", parts := paints})
+    end
+    ui.save_theme("gallery.uitheme", draft, root = root)
+    theme_editor.open(root, "gallery.uitheme")
+    dialog := named("theme_editor")
+    rules := named("theme_rules")
+    for index in count(controls) then
+        kind := text.replace("{controls[index]}", "ui.control.", "")
+        ui.select_item(rules, index)
+        assert(ui.text(named("theme_preview_hint")) == "Previewing {kind}", ui.text(named("theme_status")))
+        designer.draw()
+        assert(ui.popup_open(dialog), kind)
+        preview := canvas.to_image(theme_editor.preview_canvas)
+        matched := contains_color(preview, vec2(335, 478), #3dbdb7)
+        free(preview)
+        assert(matched, "{kind} preview did not draw its component paint")
+    end
+    ui.select_item(rules, find(controls, ui.control.UIWINDOW))
+    ui.activate(named("theme_interact"))
+    assert(not ui.popup_open(dialog) and window.logical_size() == vec2(335, 478))
+    designer.draw()
+    theme_editor.toggle_interaction()
+    assert(ui.popup_open(dialog) and window.logical_size() == vec2(1280, 800))
+    ui.activate(named("theme_close"))
+end
+
+fn verify_overlay_documents(root : string)
+    controls := [ui.control.UIWINDOW, ui.control.TOOLTIP]
+    defer free(controls)
+    for control in controls then
+        draft := {control := control, properties := {size := vec2(110, 80), background := #4daeb3},
+            children := [{control := ui.control.LABEL, properties := {text := "Overlay document"}}]}
+        asset := "sample-{control}.ui"
+        ui.save_blueprint(asset, draft, root = root)
+        free(draft)
+        designer.open_workspace(path.join(root, asset))
+        designer.draw()
+        actual := canvas.to_image(designer.surface_canvas)
+        assert(contains_color(actual, vec2(320, 180), #4daeb3), "{control} is missing from the design canvas")
+        free(actual)
+        ui.activate(named("run_preview"))
+        assert(window.logical_size() == vec2(320, 180))
+        designer.draw()
+        designer.toggle_preview()
+        assert(window.logical_size() == vec2(1280, 800))
+    end
+end
+
 export fn enter()
     args := system.arguments()
     defer free(args)
@@ -623,6 +690,8 @@ export fn enter()
     else if mode == "theme" then
         designer.start(root, true)
         verify_theme(root)
+        verify_theme_samples(root)
+        verify_overlay_documents(root)
     else
         designer.start(path.join(root, "hangar.ui"), true)
         verify_editor_skin()

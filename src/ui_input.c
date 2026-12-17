@@ -1353,7 +1353,7 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
             ui_contains_point(ui_spin_button(focus, input->pointer.y < focus->bounds.y + focus->bounds.height * 0.5), input->pointer)) {
             int direction = input->pointer.y < focus->bounds.y + focus->bounds.height * 0.5 ? 1 : -1;
             failure = spin_step(focus, direction, notices);
-            interaction->pressed = (ObjectHandle){0};
+            interaction->range_arrow = direction;
         } else if (ui_editable(focus)) {
             Vec2 origin = ui_text_origin(focus);
             double x = input->pointer.x - origin.x, y = input->pointer.y - origin.y;
@@ -1385,6 +1385,8 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
         if (pressed->kind == UI_COLORPICKER) {
             if (input->pointer_down || input->pointer_released || input->pointer_canceled) *consumed = true;
             failure = picker_pointer(interaction, pressed, pressed->bounds, input, notices);
+        } else if (pressed->kind == UI_SPINBOX && interaction->range_arrow) {
+            *consumed |= input->pointer_down || input->pointer_released || input->pointer_canceled;
         } else if (ui_is_split(pressed) && !input->pointer_canceled && input->pointer_present &&
             (input->pointer_down || input->pointer_released) && !input->pointer_pressed) {
             Rect content = ui_content_bounds(pressed), gap = ui_split_divider(pressed);

@@ -171,7 +171,8 @@ export fn changed(source : ui_node, layer : ui_node) -> bool
     return ui.canvas_bounds(source) != last_source or ui.bounds(layer) != last_layer
 end
 
-export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection : array, primary : any, resize : bool)
+export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection : array, primary : any,
+    resize : bool, overlay : any)
     last_source = ui.canvas_bounds(source)
     last_layer = ui.bounds(layer)
     actual := vec2(math.max(1, math.round(last_layer.width)), math.max(1, math.round(last_layer.height)))
@@ -182,7 +183,7 @@ export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection 
     if screen.width > 0 and screen.height > 0 then
         if ui.value(snap) then draw_grid(screen, size, actual) end
         for node in selection then
-            info := ui.layout_info(node)
+            info := ui.layout_info(node, preview_overlay = overlay)
             defer free(info)
             outline(project_rect(info.visible_bounds, screen, size), #65b5ff)
             if node != primary then continue end
@@ -190,13 +191,13 @@ export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection 
             if ui.value(debug) then draw_layout(info, screen, size) end
             if parent != nil and ui.value(align) then
                 box := project_rect(info.bounds, screen, size)
-                parent_info := ui.layout_info(parent)
+                parent_info := ui.layout_info(parent, preview_overlay = overlay)
                 defer free(parent_info)
                 alignment_guide(box, project_rect(parent_info.content, screen, size))
                 for index in ui.child_count(parent) then
                     sibling := ui.child(parent, index)
                     if sibling != node then
-                        sibling_info := ui.layout_info(sibling)
+                        sibling_info := ui.layout_info(sibling, preview_overlay = overlay)
                         defer free(sibling_info)
                         if sibling_info.visible_bounds.width > 0 and sibling_info.visible_bounds.height > 0 then
                             alignment_guide(box, project_rect(sibling_info.bounds, screen, size))

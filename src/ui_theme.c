@@ -184,8 +184,8 @@ void ui_destroy_node_overrides(UiNodeOverrides *style)
 static const char *set_part(UiPartRule **head, UiPart part, UiPartState state, Text variation,
                             const UiPartPaint *paint)
 {
-    if ((unsigned)part >= UI_PART_COUNT || (unsigned)state >= UI_PART_STATE_COUNT || variation.length > 128) {
-        return "invalid UI skin component, state or variation";
+    if (variation.length > 128) {
+        return "UI theme variation names are limited to 128 bytes";
     }
     UiPartRule **slot = head;
     while (*slot && ((*slot)->part != part || (*slot)->state != state || !text_equal((*slot)->variation, variation))) {
@@ -267,7 +267,9 @@ const UiPartRule *ui_part_rule(const UiNode *node, UiPart part, UiPartState stat
         const UiThemeResource *theme = ancestor->theme_resource;
         if (theme) {
             rule = find_part(theme->rules[node->kind].parts, part, state, fallback, variation);
-            if (!rule) rule = find_part(theme->rules[UI_ALL].parts, part, state, fallback, variation);
+            if (rule && (!variation.length || rule->variation.length)) return rule;
+            const UiPartRule *general = find_part(theme->rules[UI_ALL].parts, part, state, fallback, variation);
+            if (general && (!rule || general->variation.length)) return general;
             if (rule) return rule;
         }
     }
@@ -276,6 +278,8 @@ const UiPartRule *ui_part_rule(const UiNode *node, UiPart part, UiPartState stat
 
 const char *ui_set_part(UiNode *node, UiPart part, UiPartState state, const UiPartPaint *paint)
 {
+    if (!ui_control_part_applies(node->kind, part, state))
+        return "UI skin part or interaction state does not apply to this control";
     UiNodeOverrides *style = node->node_overrides;
     UiPartRule *empty = NULL;
     const char *failure = set_part(style ? &style->rules : &empty, part, state, (Text){0}, paint);
@@ -485,6 +489,8 @@ const char *ui_theme_set_part(UiThemeResource *theme, UiKind kind, UiPart part, 
                               const UiPartPaint *paint)
 {
     if ((unsigned)kind >= UI_CONTROL_COUNT) return "invalid UI skin control";
+    if (!ui_control_part_applies(kind, part, state))
+        return "UI skin part or interaction state does not apply to this control";
     UiPartRule **rules = &theme->rules[kind].parts;
     bool previously_used = *rules != NULL;
     const char *failure = set_part(rules, part, state, variation, paint);

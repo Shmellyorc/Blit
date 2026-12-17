@@ -234,18 +234,24 @@ static const char *draw_range_parts(const UiDraw *draw, const UiNode *node, UiRa
     return failure;
 }
 
+static UiPartState range_button_state(const UiDraw *draw, const UiNode *node, Rect box, int direction, UiPartState state)
+{
+    if (state == UI_PART_DISABLED) return state;
+    if (draw->interaction && draw->interaction->pointer_present &&
+        object_handle_equal(draw->hovered, node->handle) && ui_contains_point(box, draw->interaction->pointer)) {
+        return object_handle_equal(draw->pressed, node->handle) &&
+               draw->interaction->range_arrow == direction ? UI_PART_PRESSED : UI_PART_HOVERED;
+    }
+    return object_handle_equal(draw->focused, node->handle) ? UI_PART_FOCUSED : UI_PART_NORMAL;
+}
+
 static const char *draw_scrollbar_arrow(const UiDraw *draw, const UiNode *node, Rect box,
                                         const UiRangeGeometry *geometry, int direction, const UiTheme *theme,
                                         uint32_t tint, UiPartState state)
 {
     if (!drawable(box)) return NULL;
     UiPart part = direction < 0 ? UI_PART_DECREMENT : UI_PART_INCREMENT;
-    UiPartState arrow_state = state == UI_PART_DISABLED || state == UI_PART_FOCUSED ? state : UI_PART_NORMAL;
-    if (arrow_state != UI_PART_DISABLED && draw->interaction && draw->interaction->pointer_present &&
-        object_handle_equal(draw->hovered, node->handle) && ui_contains_point(box, draw->interaction->pointer)) {
-        arrow_state = object_handle_equal(draw->pressed, node->handle) &&
-                      draw->interaction->range_arrow == direction ? UI_PART_PRESSED : UI_PART_HOVERED;
-    }
+    UiPartState arrow_state = range_button_state(draw, node, box, direction, state);
     const UiPartRule *rule = part_rule(node, part, arrow_state, UI_PART_NORMAL);
     if (rule) return paint_part(draw->graphics, box, rule, tint);
     UiThemeColor surface = arrow_state == UI_PART_DISABLED ? UI_DISABLED_COLOR :
@@ -306,6 +312,9 @@ static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect boun
     const char *failure = draw_swatch(draw, node, swatch, state, tint);
     const UiColorPicker *picker = node->node_overrides->color_picker;
     bool focused = object_handle_equal(node->handle, draw->focused);
+    const UiInteraction *interaction = draw->interaction;
+    bool pointer = interaction && interaction->pointer_present &&
+                   (node->kind == UI_COLORPICKERBUTTON || object_handle_equal(node->handle, draw->hovered));
     const uint32_t channels[] = {0xff6b68ff, 0x63d994ff, 0x78aaffff, 0xe8ebf4ff};
     Rect prior;
     bool has_clip = draw_scissor(draw, &prior);
@@ -313,8 +322,10 @@ static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect boun
         Rect row = ui_picker_row(content, i + 1);
         Rect area = ui_picker_track_area(row);
         bool active = focused && i == picker->active && state != UI_PART_DISABLED;
-        UiPartState row_state = active ? state == UI_PART_PRESSED ? state : UI_PART_FOCUSED :
-                                       state == UI_PART_DISABLED ? state : UI_PART_NORMAL;
+        bool captured = interaction && interaction->color_capture == i + 1 && state == UI_PART_PRESSED;
+        bool hovered = pointer && ui_contains_point(row, interaction->pointer);
+        UiPartState row_state = state == UI_PART_DISABLED ? state : captured ? UI_PART_PRESSED :
+                               hovered ? UI_PART_HOVERED : active ? UI_PART_FOCUSED : UI_PART_NORMAL;
         failure = part_box(draw, node, row, UI_PART_ITEM, row_state, tint,
                            active ? color_multiply(tint, theme->colors[UI_HOVER_COLOR]) : 0);
         UiRange range = {.maximum = 255, .value = ui_picker_channel(picker->color, i)};
@@ -660,7 +671,8 @@ static const char *draw_spin_buttons(const UiDraw *draw, const UiNode *node, con
         bool increment = i == 0;
         Rect box = ui_spin_button(node, increment);
         UiPart part = increment ? UI_PART_INCREMENT : UI_PART_DECREMENT;
-        const UiPartRule *rule = part_rule(node, part, state, UI_PART_NORMAL);
+        UiPartState arrow_state = range_button_state(draw, node, box, increment ? 1 : -1, state);
+        const UiPartRule *rule = part_rule(node, part, arrow_state, UI_PART_NORMAL);
         if (rule) {
             failure = paint_part(draw->graphics, box, rule, tint);
         } else if (drawable(box)) {

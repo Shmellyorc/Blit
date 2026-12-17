@@ -154,4 +154,21 @@ assert(ui.bounds(ui.find(deep[0], "deep")) == rect(0, 0, 30, 16))
 free(deep)
 free(deep_theme)
 
+no_slider := ui.label("")
+try
+    ui.skin_part(no_slider, ui.part.THUMB, #778899)
+    assert(false)
+catch message
+    assert(message == "ui.skin_part: UI skin part or interaction state does not apply to this control")
+end
+free(no_slider)
+no_state := ui.theme_create()
+try
+    ui.theme_skin_part(no_state, ui.control.UIWINDOW, ui.part.BACKDROP, #778899, state = ui.state.HOVERED)
+    assert(false)
+catch message
+    assert(message == "ui.theme_skin_part: UI skin part or interaction state does not apply to this control")
+end
+free(no_state)
+
 print("reusable UI themes verified")

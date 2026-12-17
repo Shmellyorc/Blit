@@ -1369,6 +1369,13 @@ static const ParameterInfo ui_style_parameters[] = {
 static const ParameterInfo ui_layout_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("size", TYPE_VEC2),
 };
+static const ParameterInfo ui_draw_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("position", TYPE_VEC2), GAME_PARAMETER("size", TYPE_VEC2),
+    GAME_PARAMETER("preview_overlay", TYPE_UI_NODE),
+};
+static const ParameterInfo ui_layout_info_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("preview_overlay", TYPE_ANY),
+};
 static const ParameterInfo ui_scroll_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("offset", TYPE_VEC2),
 };
@@ -2545,7 +2552,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_CANVAS_BOUNDS] = {TEXT("canvas_bounds"), ui_node_parameters, 1, 1, TYPE_RECT},
     [NATIVE_UI_ASSET_REVISION] = {TEXT("asset_revision"), ui_read_blueprint_parameters, 1, 2, TYPE_STRING},
     [NATIVE_UI_SET_CANVAS_TRANSFORM] = {TEXT("set_canvas_transform"), ui_canvas_transform_parameters, 1, 3, TYPE_VOID},
-    [NATIVE_UI_LAYOUT_INFO] = {TEXT("layout_info"), ui_node_parameters, 1, 1, TYPE_DICT},
+    [NATIVE_UI_LAYOUT_INFO] = {TEXT("layout_info"), ui_layout_info_parameters, 1, 2, TYPE_DICT},
     [NATIVE_UI_PICK] = {TEXT("pick"), ui_pick_parameters, 2, 2, TYPE_ANY},
     [NATIVE_UI_SCROLL_LIMIT] = {TEXT("scroll_limit"), ui_node_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_UI_INVALIDATE_ITEM] = {TEXT("invalidate_item"), ui_item_expanded_parameters, 2, 2, TYPE_VOID},
@@ -2604,7 +2611,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_TYPOGRAPHY] = {TEXT("typography"), ui_typography_parameters, 1, 6, TYPE_VOID},
     [NATIVE_UI_VALUE] = {TEXT("value"), ui_node_parameters, 1, 1, TYPE_ANY},
     [NATIVE_UI_SET_VALUE] = {TEXT("set_value"), ui_value_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_DRAW] = {TEXT("draw"), ui_layout_parameters, 1, 3, TYPE_VOID},
+    [NATIVE_UI_DRAW] = {TEXT("draw"), ui_draw_parameters, 1, 4, TYPE_VOID},
     [NATIVE_UI_UPDATE] = {TEXT("update"), ui_layout_parameters, 1, 3, TYPE_BOOL},
     [NATIVE_UI_FOCUS] = {TEXT("focus"), ui_focus_parameters, 0, 1, TYPE_VOID},
     [NATIVE_UI_FOCUSED] = {TEXT("focused"), NULL, 0, 0, TYPE_ANY},

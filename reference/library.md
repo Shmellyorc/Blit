@@ -1596,7 +1596,7 @@ intrinsic size and the layout of overlay children.
 | `ui.layout(root, position = vec2(0, 0), size = vec2(-1, -1)) -> rect` | Measures and arranges the tree. Supply available size per axis or let the root use its natural or explicit size. Can run without a display. |
 | `ui.bounds(node)`, `ui.position(node)`, `ui.scroll_offset(node)`, `ui.set_scroll(node, offset)` | Read the last laid-out bounds in root coordinates or the position relative to the parent. Scroll offsets are in pixels and are clamped to the content during layout. |
 | `ui.scroll_limit(node) -> vec2` | Read the largest horizontal and vertical pixel offsets allowed by the last layout. Virtualized collections scroll vertically. A control with no scrollable content returns `vec2(0, 0)`. |
-| `ui.layout_info(node) -> dict` | Read owned layout details after layout. The record contains `bounds`, `content`, `margin_bounds`, `visible_bounds`, `size`, `minimum`, `maximum`, `alignment`, and an applicable `anchor` point. |
+| `ui.layout_info(node, preview_overlay = nil) -> dict` | Read owned layout details after layout. The record contains `bounds`, `content`, `margin_bounds`, `visible_bounds`, `size`, `minimum`, `maximum`, `alignment`, and an applicable `anchor` point. Pass a sampled retained overlay in the same tree to inspect the visible bounds from its preview draw. |
 | `ui.pick(root, position)` | Pick a borrowed node visually in root coordinates after layout, including passive and disabled controls. Uses draw order, visibility, clipping, and the active overlay stack. Returns nil if no node is available at the point. |
 | `ui.split_position(node)`, `ui.set_split_position(node, position)` | Read or set the requested divider fraction. Dragging and the focused divider's axis arrow keys update this value. The arranged divider respects pane minima when space permits. |
 | `ui.set_canvas(node, canvas, stretch = false)` | Rebinds a CanvasView. Pass nil to clear the source. A canvas uses its own filter setting. |
@@ -1735,6 +1735,7 @@ to release its entire pool.
 | `ui.control_info(control : ui.control) -> dict` | Returns an owned description of a control's constructor, child policy, properties, skin parts and signals. Free the description when finished. |
 | `ui.control_accepts(parent : ui.control, child : ui.control) -> bool` | Checks whether those kinds can form an ordinary authoring parent and child pair. `ui.add` also checks live ownership, capacity and depth. Attach a Tooltip with `ui.set_tooltip`. |
 
+The `floating` flag identifies controls that are displayed as overlays.
 The description's `parameters` list gives constructor argument names, types
 and whether they are required. Each `properties` entry gives a stable ID,
 name, type, inspector group and default. The `domain` describes numeric
@@ -1855,7 +1856,13 @@ results after use.
 | `ui.skin_part(node, part, paint, state = ui.state.NORMAL, patch)` | Sets a local component paint. Use a color or image. An optional `ninepatch` defines the image region and fill behavior. Pass `nil` to clear this part and state override. |
 | `ui.set_variation(node, variation)` | Selects a named theme variation for the node. Pass an empty string to use the base settings. |
 | `ui.typography(node, align : font.align, wrap, spacing, line_spacing, direction : font.direction)` | Changes supplied shaping and arrangement options for a caption. |
-| `ui.draw(root, position = vec2(0, 0), size)` | Lays out and paints a retained tree in logical pixels on the active window or canvas. Omitted dimensions use the root's fixed sizes or the target dimensions. Children paint in ascending layer order with insertion order breaking ties. Scroll, list, and clipped containers restrict rendering to their content bounds. |
+| `ui.draw(root, position = vec2(0, 0), size, preview_overlay)` | Lays out and paints a retained tree in logical pixels on the active window or canvas. Omitted dimensions use the root's fixed sizes or the target dimensions. Children paint in ascending layer order with insertion order breaking ties. Scroll, list, and clipped containers restrict rendering to their content bounds. |
+
+Use the optional `preview_overlay` with a separate retained sample tree.
+Pass a closed popup, an enabled popup button, or a tooltip attached to a
+sample control. The draw uses the normal overlay placement and skinning.
+The live input stack and focus stay in place. Open and close signals belong
+to live overlays. A sampled popup closes again before the draw returns.
 
 Horizontal ranges increase from left to right. Vertical sliders and progress
 bars increase from bottom to top. Vertical scrollbars increase from top to
@@ -1951,23 +1958,28 @@ The `ui.part` enum names the independently painted regions. Existing controls
 use `BACKGROUND` and `FOCUS`, checkbox uses `INDICATOR`, slider and progress
 bar use `TRACK` and `FILL`, sliders and scrollbars use `THUMB`, and option
 button uses `ARROW`. Toggle switches use `TRACK` and `THUMB`, separators use
-`DIVIDER`, and SpinBox uses `INCREMENT` and `DECREMENT`. Popup buttons use
+`DIVIDER`, and SpinBox uses `INCREMENT` and `DECREMENT`. SpinBox and
+ScrollBar buttons resolve hover and press for each button. Popup buttons use
 `POPUP` for the overlay surface. Menus and
-color editors use `ITEM` for rows. Color editors use `TRACK`, `FILL` and
+color editors use `ITEM` for rows. Each color channel resolves hover and
+pointer capture on its own row. Color editors use `TRACK`, `FILL` and
 `THUMB` for channel sliders. `SWATCH` paints beneath the chosen color in the
 button and editor, where it shows through according to alpha. Text entry uses
 `SELECTION`, `CARET`, and `COMPOSITION` for the selection, insertion caret,
 and composition underline respectively.
+Live component paints and binary theme assets use the same part and state
+validation. Use `ui.control_info(control).parts` to inspect both.
 Component paint takes precedence over legacy background skins and built-in
 geometry. Use a transparent color to omit a component or `nil` to restore
 fallback behavior. Images are retained by the skin. Use a zero-border
 `ninepatch` to select an image region without fixed edges.
 
-Each component first checks the node's local rules, then the nearest attached
-theme's control and `ALL` rules. Within a rule, a matching named variation
-precedes the base rule. The active interaction state precedes the checkbox's
-checked or unchecked fallback, then `NORMAL`. Focus outlines and editing markers
-use their own focused or selected states.
+Each component first checks the node's local rules, then attached themes
+from nearest to farthest. Within each theme, component paints follow the
+same order as style and palette fields. Named control and named `ALL` rules
+precede base control and base `ALL` rules. The active interaction state
+precedes the checkbox's checked or unchecked fallback, then `NORMAL`.
+Focus outlines and editing markers use their own focused or selected states.
 
 Nodes retain attached themes. Themes retain images and fonts independently of
 their source handles. Edits to a theme update every attached subtree. Deep
