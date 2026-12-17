@@ -41,12 +41,29 @@ assert(ui.bounds(grid) == rect(14, 45, 40, 22))
 assert(ui.bounds(second) == rect(46, 48, 8, 8))
 assert(ui.bounds(third) == rect(14, 58, 15, 6))
 assert(ui.scroll_offset(list) == vec2(0, 18))
+assert(ui.scroll_limit(list) == vec2(0, 18))
+assert(ui.scroll_limit(row) == vec2(0, 0))
 assert(ui.bounds(ui.find(root, "c")) == rect(14, 74, 20, 10))
 assert(ui.layout(root, vec2(10, 20), vec2(100, 90)) == rect(10, 20, 100, 90))
 assert(ui.bounds(right).width == 71)
 ui.style(left, visible = false)
 ui.layout(root, vec2(10, 20))
 assert(ui.bounds(right).x == 16 and ui.bounds(right).width == 68)
+
+tiles := ui.gridview()
+records := []
+for index in 10 then
+    add(records, {id := index, text := "Tile"})
+end
+ui.set_items(tiles, records, item_size = vec2(20, 16))
+free(records)
+ui.style(tiles, spacing = 2, minimum = vec2(0, 0))
+ui.layout(tiles, size = vec2(63, 37))
+assert(ui.scroll_limit(tiles) == vec2(0, 51))
+ui.set_scroll(tiles, vec2(5, 100))
+ui.layout(tiles, size = vec2(63, 37))
+assert(ui.scroll_offset(tiles) == ui.scroll_limit(tiles))
+free(tiles)
 
 try
     free(right)

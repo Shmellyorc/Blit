@@ -92,6 +92,27 @@ scene.clear()
     reproduced = command(PLAYER, "--virtual-time", "--bytecode", image)
     assert reproduced.stdout == baseline.stdout and not reproduced.stderr, reproduced
 
+    prior_count = 1010  # Version 4 native table before ui.scroll_limit.
+    prior_image = bytearray(raw)
+    struct.pack_into("<I", prior_image, 12, prior_count)
+    alternate.write_bytes(check_crc(prior_image))
+    prior = command(PLAYER, "--virtual-time", "--bytecode", alternate)
+    assert prior.stdout == baseline.stdout and not prior.stderr, prior
+
+    new_native = temporary / "scroll_limit.bl"
+    new_native.write_text("""import ui
+node := ui.scroll()
+assert(ui.scroll_limit(node) == vec2(0, 0))
+free(node)
+""", encoding="utf-8")
+    command(EMITTER, new_native, alternate)
+    newest = bytearray(alternate.read_bytes())
+    struct.pack_into("<I", newest, 12, prior_count)
+    alternate.write_bytes(check_crc(newest))
+    result = command(PLAYER, "--diagnostics=json", "--bytecode", alternate, status=1)
+    diagnostic = json.loads(result.stderr)
+    assert diagnostic["code"] == "BL4002" and "identifier is unavailable" in diagnostic["message"], result
+
     for filename in ("foundation", "closures", "coroutines", "packed_records", "signals", "binary",
                      "convert", "switch", "defaults", "factories", "value_display", "easing", "tween", "pathfinding",
                      "particles", "ui_layout", "compression", "noise", "tilemap_edit"):

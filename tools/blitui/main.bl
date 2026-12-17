@@ -13,6 +13,7 @@ import "./atlas" as atlas
 import "./documents" as docs
 import "./properties" as props
 import "./recovery" as recovery
+import "./scrollbars" as scrollbars
 import "./themes" as themes
 import "./viewport" as viewport
 
@@ -65,14 +66,17 @@ menubar := ui.menubar([file_menu, edit_menu, view_menu], padding = vec2(8, 4))
 project_label := ui.label("Project", size = 18, name = "project_title")
 blueprints := ui.listview(name = "blueprints")
 resources := ui.gridview(name = "resources")
-blueprint_page := ui.panel(blueprints, name = "Blueprints")
-resource_page := ui.panel(resources, name = "Resources")
+blueprint_scrollbar := scrollbars.attach(blueprints, "blueprint_scrollbar")
+resource_scrollbar := scrollbars.attach(resources, "resource_scrollbar")
+blueprint_page := ui.panel(remove(blueprint_scrollbar, "strip"), name = "Blueprints")
+resource_page := ui.panel(remove(resource_scrollbar, "strip"), name = "Resources")
 asset_pages := ui.tabpanel([blueprint_page, resource_page], spacing = 3, name = "asset_pages")
 hierarchy := ui.treeview(name = "hierarchy")
+hierarchy_scrollbar := scrollbars.attach(hierarchy, "hierarchy_scrollbar")
 add_control := ui.button("Add…", name = "add_control")
 remove_control := ui.button("Remove", name = "remove_control")
 hierarchy_tools := ui.hbox([add_control, remove_control], spacing = 6)
-structure := ui.vbox([ui.label("Hierarchy"), hierarchy, hierarchy_tools], spacing = 7, padding = 9)
+structure := ui.vbox([ui.label("Hierarchy"), remove(hierarchy_scrollbar, "strip"), hierarchy_tools], spacing = 7, padding = 9)
 explorer_split := ui.vsplit([asset_pages, structure], position = 0.47)
 explorer := ui.vbox([project_label, explorer_split], spacing = 7, padding = 8)
 
@@ -87,6 +91,7 @@ workspace := ui.vbox([viewport_bar, viewport.tools, tabs, viewport.readout], spa
 
 node_label := ui.label("Select a node", size = 17, name = "node_title")
 fields := ui.listview(name = "properties")
+property_scrollbar := scrollbars.attach(fields, "property_scrollbar")
 edit_place := ui.panel(name = "property_editor")
 value_label := ui.label("Property value", name = "active_property")
 apply_value := ui.button("Apply", name = "apply_value")
@@ -98,7 +103,7 @@ refs_field := ui.textbox(name = "references")
 apply_refs := ui.button("Set references", name = "apply_refs")
 refs_editor := ui.foldpanel(ui.vbox([ui.label("Comma-separated names"), refs_field, apply_refs], spacing = 6),
     title = "Exposed references", padding = 5, expanded = false, name = "reference_editor")
-inspector := ui.vbox([node_label, fields, value_label, edit_place, value_actions, refs_editor],
+inspector := ui.vbox([node_label, remove(property_scrollbar, "strip"), value_label, edit_place, value_actions, refs_editor],
     spacing = 7, padding = 10)
 editor_split := ui.hsplit([workspace, inspector], position = 0.69)
 main_split := ui.hsplit([explorer, editor_split], position = 0.23, spacing = 7)
@@ -203,8 +208,8 @@ fn report(message : string)
 end
 
 fn configure_layout()
-    panes := [blueprints, resources, blueprint_page, resource_page, asset_pages, hierarchy, structure, explorer_split,
-        explorer, tabs, workspace, fields, inspector, editor_split, main_split, control_palette, component_palette,
+    panes := [blueprint_page, resource_page, asset_pages, structure, explorer_split,
+        explorer, tabs, workspace, inspector, editor_split, main_split, control_palette, component_palette,
         control_page, component_page, palette_tabs, recovery_content, draft_list]
     for node in panes then stretch(node) end
     free(panes)
@@ -1931,8 +1936,19 @@ export fn draw()
         preview_dirty = false
         guides_dirty = true
     end
-    if editing() then
+    ui.layout(desktop, size = layout_size)
+    asset_scrollbar := blueprint_scrollbar
+    if ui.value(asset_pages) != 0 then asset_scrollbar = resource_scrollbar end
+    asset_changed := scrollbars.sync(asset_scrollbar)
+    hierarchy_changed := scrollbars.sync(hierarchy_scrollbar)
+    property_changed := scrollbars.sync(property_scrollbar)
+    if asset_changed or hierarchy_changed or property_changed then
         ui.layout(desktop, size = layout_size)
+        scrollbars.sync(asset_scrollbar)
+        scrollbars.sync(hierarchy_scrollbar)
+        scrollbars.sync(property_scrollbar)
+    end
+    if editing() then
         view := image_view()
         overlay := guide_view()
         if guides_dirty or viewport.changed(view, overlay) then render_guides(size, view, overlay) end
@@ -1944,6 +1960,10 @@ export fn draw()
 end
 
 export fn exit()
+    free(blueprint_scrollbar)
+    free(resource_scrollbar)
+    free(hierarchy_scrollbar)
+    free(property_scrollbar)
     try
         store_drafts()
     catch problem

@@ -246,6 +246,7 @@ const char *ui_set_image_mode(UiNode *node, UiImageMode mode);
 Rect ui_bounds(const UiNode *node);
 Vec2 ui_local_position(const UiNode *node);
 Vec2 ui_scroll(const UiNode *node);
+Vec2 ui_scroll_limit(const UiNode *node);
 const char *ui_set_scroll(UiNode *node, Vec2 scroll);
 const char *ui_layout(UiNode *root, const Font *font, Vec2 position, Vec2 size);
 void ui_set_theme(UiNode *node, const UiTheme *theme);

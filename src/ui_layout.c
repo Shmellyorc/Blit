@@ -392,6 +392,15 @@ Rect ui_content_bounds(const UiNode *node)
     return inset_rect(node->bounds, node->style.padding);
 }
 
+Vec2 ui_scroll_limit(const UiNode *node)
+{
+    Rect area = ui_content_bounds(node);
+    if (ui_has_items(node)) return (Vec2){0, ui_collection_scroll_limit(node, area)};
+    if (!ui_scroll_viewport(node->kind)) return (Vec2){0};
+    double width = node->kind == UI_POPUPMENU ? 0 : fmax(0, node->content.x - area.width);
+    return (Vec2){width, fmax(0, node->content.y - area.height)};
+}
+
 bool ui_canvas_destination(const UiNode *node, Rect *bounds, Vec2 *scale)
 {
     const UiCanvasBinding *binding = node->node_overrides ? node->node_overrides->canvas : NULL;
@@ -897,13 +906,11 @@ static void arrange(UiNode *node, Rect box)
     if (!node->child_count && !ui_scroll_viewport(node->kind)) return;
     Rect area = inset_rect(box, node->style.padding);
     if (ui_scroll_viewport(node->kind)) {
-        node->scroll = (Vec2){fmin(node->scroll.x, fmax(0, node->content.x - area.width)),
-                              fmin(node->scroll.y, fmax(0, node->content.y - area.height))};
+        Vec2 limit = ui_scroll_limit(node);
+        node->scroll = (Vec2){fmin(node->scroll.x, limit.x), fmin(node->scroll.y, limit.y)};
         area.y -= node->scroll.y;
         area.height = fmax(area.height, node->content.y);
-        if (node->kind == UI_POPUPMENU) {
-            node->scroll.x = 0;
-        } else {
+        if (node->kind != UI_POPUPMENU) {
             area.x -= node->scroll.x;
             area.width = fmax(area.width, node->content.x);
         }

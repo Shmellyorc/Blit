@@ -1,0 +1,42 @@
+import math
+import ui
+
+export fn attach(view : ui_node, name : string) -> dict
+    bar := ui.vscrollbar(0, 1, name = name, arrows = true)
+    ui.style(bar, size = vec2(14, -1), vertical = ui.align.STRETCH, visible = false)
+    ui.style(view, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
+    shown := false
+    synchronizing := false
+    bar.changed.connect(fn(value : float)
+            if not synchronizing then
+                ui.set_scroll(view, vec2(ui.scroll_offset(view).x, value * ui.scroll_limit(view).y))
+            end
+        end)
+    strip := ui.hbox([view, bar], spacing = 4)
+    ui.style(strip, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
+    synchronize := fn() -> bool
+        limit := ui.scroll_limit(view).y
+        visible := limit > 0
+        changed := visible != shown
+        if changed then
+            ui.style(bar, visible = visible)
+            shown = visible
+        end
+        if visible then
+            ui.range_style(bar, page = math.min(1e9, ui.bounds(view).height / limit))
+            value := math.clamp(ui.scroll_offset(view).y / limit, 0, 1)
+            if ui.value(bar) != value then
+                synchronizing = true
+                defer then synchronizing = false end
+                ui.set_value(bar, value)
+            end
+        end
+        return changed
+    end
+    return { strip := strip, synchronize := synchronize }
+end
+
+export fn sync(binding : dict) -> bool
+    synchronize := binding.synchronize
+    return synchronize()
+end

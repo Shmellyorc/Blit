@@ -19,6 +19,10 @@ folder. Use **File → New blueprint** to create a document in that project.
 The asset and blueprint browsers discover the files covered by the project's
 manifest.
 
+The blueprint and resource browsers, hierarchy, and property inspector show
+a scrollbar when their contents overflow. Drag the thumb or use its step
+buttons. Wheel scrolling and keyboard selection update the thumb position.
+
 Open multiple blueprints in document tabs. Select a row in **Hierarchy**
 to inspect the control and its exposed names. Select a property, edit the
 value, and choose **Apply**. **Reset** removes its authored override. Choose a

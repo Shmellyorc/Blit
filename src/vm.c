@@ -10678,6 +10678,11 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
         *result = value_vec2(position.x, position.y);
         return true;
     }
+    case NATIVE_UI_SCROLL_LIMIT: {
+        Vec2 limit = ui_scroll_limit(node);
+        *result = value_vec2(limit.x, limit.y);
+        return true;
+    }
     case NATIVE_UI_SET_SCROLL: failure = ui_set_scroll(node, args[1].value.as.vec2); break;
     case NATIVE_UI_THEME: {
         UiTheme theme = read_ui_colors(args + 1, UI_BACKGROUND_COLOR);
@@ -13107,6 +13112,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return true;
     }
     case NATIVE_UI_FILE_DIALOG_LOCATION: case NATIVE_UI_SET_FILE_DIALOG_LOCATION: case NATIVE_UI_SET_TOOLTIP:
+    case NATIVE_UI_SCROLL_LIMIT:
         return native_ui(vm, frame, id, args, result);
     case NATIVE_UI_DRAG_SOURCE: case NATIVE_UI_DROP_TARGET: case NATIVE_UI_START_DRAG:
     case NATIVE_UI_DROP_AT: case NATIVE_UI_CANCEL_DRAG: case NATIVE_UI_DRAGGING:

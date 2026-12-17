@@ -134,6 +134,50 @@ fn verify_editor_skin()
     free(target)
 end
 
+fn check_scrollbar(view_name : string, bar_name : string)
+    view := named(view_name)
+    bar := named(bar_name)
+    designer.draw()
+    limit := ui.scroll_limit(view).y
+    assert(limit > 0 and ui.bounds(bar).width == 14, view_name)
+    ui.set_value(bar, 0.25)
+    designer.draw()
+    assert(math.abs(ui.scroll_offset(view).y - ui.scroll_limit(view).y * 0.25) < 0.001, view_name)
+    ui.set_scroll(view, vec2(0, ui.scroll_limit(view).y * 0.75))
+    designer.draw()
+    assert(math.abs(ui.value(bar) - 0.75) < 0.001, view_name)
+end
+
+fn verify_scrollbars(root : string)
+    designer.draw()
+    assert(ui.scroll_limit(named("hierarchy")).y == 0)
+    children := []
+    texture := image.create(2, 2, #1c2434)
+    image.save(texture, path.join(root, "scroll.png"))
+    free(texture)
+    for i in 56 then
+        add(children, {control := ui.control.LABEL, properties := {text := "Entry {i}"}})
+        fs.copy(path.join(root, "status.ui"), path.join(root, "scroll-{i}.ui"))
+        fs.copy(path.join(root, "scroll.png"), path.join(root, "scroll-{i}.png"))
+    end
+    layout := {control := ui.control.VBOX, children := children}
+    ui.save_blueprint("scrolling.ui", layout, root = root)
+    free(layout)
+    designer.open_workspace(path.join(root, "scrolling.ui"))
+    check_scrollbar("hierarchy", "hierarchy_scrollbar")
+    check_scrollbar("properties", "property_scrollbar")
+    check_scrollbar("blueprints", "blueprint_scrollbar")
+    ui.set_value(named("asset_pages"), 1)
+    check_scrollbar("resources", "resource_scrollbar")
+    ui.set_value(named("asset_pages"), 0)
+    designer.open_workspace(path.join(root, "hangar.ui"))
+    designer.draw()
+    assert(ui.scroll_limit(named("hierarchy")).y == 0)
+    bounds := ui.bounds(named("hierarchy"))
+    bar := ui.bounds(named("hierarchy_scrollbar"))
+    assert(ui.pick(designer.desktop, vec2(bar.x + 6, bounds.y + 16)) == named("hierarchy"))
+end
+
 fn verify_attachments(root : string)
     layout := {control := ui.control.VBOX, properties := {spacing := 8}, children := [
         {control := ui.control.BUTTON, properties := {text := "Inspect", name := "opener"}, refs := ["opener"]},
@@ -552,6 +596,7 @@ export fn enter()
         verify_document(root)
         verify_attachments(root)
         verify_component_drop(root)
+        verify_scrollbars(root)
     end
     print("Blit UI Designer session verified")
     window.close()
