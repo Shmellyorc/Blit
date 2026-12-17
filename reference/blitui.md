@@ -55,6 +55,10 @@ project with a game HUD, reusable quest and pickup blueprints, and an
 atlas-backed theme. Run `blitui tidelight.uiproject` from that directory.
 Open `assets/ui/hud.ui` or a component from the project browser.
 
+The designer's launch chooser and viewport toolbar are themselves
+blueprints. Open `tools/blitui/designer.uiproject` from the Blit source
+tree to edit those assets or their atlas-backed interface theme.
+
 ## Work in the design viewport
 
 Scroll over the viewport to zoom around the pointer. Use the middle mouse

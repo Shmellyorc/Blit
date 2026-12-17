@@ -17,9 +17,7 @@ import "./themes" as themes
 import "./viewport" as viewport
 
 const background := #141925
-const surface := #1c2434
-const border := #2a3549
-const accent := #477ebe
+editor_theme := ui.load_theme("assets/designer/appearance.uitheme")
 
 fn stretch(node : ui_node)
     ui.style(node, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
@@ -30,7 +28,7 @@ fn wide(node : ui_node)
 end
 
 fn well(node : ui_node)
-    ui.paint(node, background = surface)
+    ui.set_variation(node, "editor_surface")
 end
 
 open_folder := ui.menuitem("Open project folder…", name = "open_folder")
@@ -107,12 +105,10 @@ main_split := ui.hsplit([explorer, editor_split], position = 0.23, spacing = 7)
 
 status := ui.label("Open a project to begin", size = 13, name = "status")
 status_bar := ui.padding(status, padding = vec2(10, 7))
-launch_folder := ui.button("Open folder", name = "launch_folder")
-launch_file := ui.button("Open file", name = "launch_file")
-launch_create := ui.button("Create project", name = "launch_create")
-welcome := ui.dialog(ui.vbox([ui.label("Choose a project folder or open a .uiproject or .ui file."),
-            ui.hbox([launch_folder, launch_file, launch_create], spacing = 9)], spacing = 14),
-    title = "Blit UI Designer", size = vec2(482, 140), name = "welcome")
+welcome := ui.load("assets/designer/welcome.ui")
+launch_folder := welcome.refs.open_folder
+launch_file := welcome.refs.open_file
+launch_create := welcome.refs.create_project
 folder_picker := ui.filedialog(directories = true, title = "Open UI project folder", name = "folder_picker")
 file_picker := ui.filedialog(extension = "uiproject;ui", title = "Open UI project or blueprint", name = "file_picker")
 create_picker := ui.filedialog(directories = true, title = "Choose a folder for the new UI project")
@@ -226,23 +222,6 @@ fn configure_layout()
     ui.typography(forget_label, wrap = 450)
     ui.typography(quit_message, wrap = 430)
     ui.typography(copy_message, wrap = 430)
-end
-
-fn configure_theme()
-    theme := ui.theme_create()
-    ui.theme_style(theme, ui.control.ALL, font_size = 15)
-    ui.theme_style(theme, ui.control.BUTTON, padding = vec2(10, 4))
-    ui.theme_style(theme, ui.control.MENUBAR, spacing = 5)
-    ui.theme_colors(theme, ui.control.ALL, text = #dce7f7, focus = #7fbcfa, accent = accent,
-        surface = #252f43, hover = #354765, pressed = #2e5790, disabled = #1b2130)
-    ui.theme_skin_part(theme, ui.control.SPLITPANEL, ui.part.DIVIDER, border)
-    ui.theme_skin_part(theme, ui.control.TABPANEL, ui.part.TAB, accent, state = ui.state.SELECTED)
-    ui.theme_skin_part(theme, ui.control.LISTVIEW, ui.part.ITEM, #2e4870, state = ui.state.SELECTED)
-    ui.theme_skin_part(theme, ui.control.TREEVIEW, ui.part.ITEM, #2e4870, state = ui.state.SELECTED)
-    ui.theme_skin_part(theme, ui.control.ALL, ui.part.DROP_INDICATOR, #69cea6, state = ui.state.DRAG_ACCEPTED)
-    ui.theme_skin_part(theme, ui.control.ALL, ui.part.DROP_INDICATOR, #d5868b, state = ui.state.DRAG_REJECTED)
-    ui.set_theme(desktop, theme)
-    free(theme)
 end
 
 fn editing()
@@ -1382,6 +1361,7 @@ end
 
 fn drag_preview(source : ui_node, data : any) -> ui_node
     ghost := ui.padding(ui.label(data.title), padding = vec2(9, 5))
+    ui.set_theme(ghost, editor_theme)
     well(ghost)
     return ghost
 end
@@ -1707,7 +1687,7 @@ export fn start(location : string, hidden : bool)
     surface_canvas = canvas.create(960, 540)
     viewport.start()
     configure_layout()
-    configure_theme()
+    ui.set_theme(desktop, editor_theme)
     atlas.start()
     themes.start(reload_assets)
     ui.set_items(blueprints, [], item_size = vec2(180, 26))
@@ -1898,6 +1878,7 @@ export fn exit()
     end
     if preview != nil then free(preview) end
     free(desktop)
+    free(editor_theme)
     themes.exit()
     atlas.exit()
     viewport.exit()

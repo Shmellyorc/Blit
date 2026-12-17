@@ -115,6 +115,22 @@ fn verify_document(root : string)
     assert(window.logical_size() == vec2(1280, 800))
 end
 
+fn verify_editor_skin()
+    target := canvas.create(1280, 800)
+    draw.target(target)
+    draw.clear(#111111)
+    ui.draw(designer.desktop, size = vec2(1280, 800))
+    bounds := ui.bounds(ui.child(designer.desktop, 0))
+    pixels := canvas.to_image(target)
+    x := convert(bounds.x + bounds.width - 14, "int")
+    y := convert(bounds.y, "int")
+    assert(image.get_pixel(pixels, x, y) == #2a3549)
+    assert(image.get_pixel(pixels, x, y + 3) == #1c2434)
+    draw.target(nil)
+    free(pixels)
+    free(target)
+end
+
 fn verify_attachments(root : string)
     layout := {control := ui.control.VBOX, properties := {spacing := 8}, children := [
         {control := ui.control.BUTTON, properties := {text := "Inspect", name := "opener"}, refs := ["opener"]},
@@ -463,6 +479,7 @@ export fn enter()
         verify_theme(root)
     else
         designer.start(path.join(root, "hangar.ui"), true)
+        verify_editor_skin()
         verify_document(root)
         verify_attachments(root)
     end

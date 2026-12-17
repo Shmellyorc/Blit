@@ -3,14 +3,14 @@ import draw
 import math
 import ui
 
-export zoom_field := ui.spinbox(1, 6400, value = 100, increment = 1, name = "viewport_zoom")
-export fit := ui.button("Fit", name = "viewport_fit")
-export hand := ui.checkbox("Pan", name = "viewport_pan")
-export snap := ui.checkbox("Grid", name = "viewport_snap")
-export grid := ui.spinbox(1, 65536, value = 8, increment = 1, name = "viewport_grid")
-export align := ui.checkbox("Alignment", checked = true, name = "viewport_alignment")
-export debug := ui.checkbox("Layout", name = "viewport_layout")
-export tools := ui.hflow([ui.label("Zoom %"), zoom_field, fit, hand, snap, grid, align, debug], spacing = 7, padding = vec2(8, 2))
+export tools := ui.load("assets/designer/viewport-tools.ui")
+export zoom_field := tools.refs.zoom
+export fit := tools.refs.fit
+export hand := tools.refs.pan
+export snap := tools.refs.snap
+export grid := tools.refs.grid
+export align := tools.refs.alignment
+export debug := tools.refs.layout
 export readout := ui.label("", size = 13, name = "viewport_readout")
 export guides : any
 
@@ -20,9 +20,6 @@ const handle_radius := 4
 
 export fn start()
     guides = canvas.create(1, 1)
-    ui.style(tools, horizontal = ui.align.STRETCH)
-    ui.style(zoom_field, size = vec2(84, -1), minimum = vec2(72, 26))
-    ui.style(grid, size = vec2(84, -1), minimum = vec2(72, 26))
     ui.style(readout, horizontal = ui.align.STRETCH)
 end
 

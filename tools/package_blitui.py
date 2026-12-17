@@ -35,7 +35,7 @@ def install(sdk, target, runtime):
     with tempfile.TemporaryDirectory(prefix=".blitui-", dir=destination.parent) as directory:
         work = Path(directory)
         project = work / "project"
-        shutil.copytree(source, project, ignore=shutil.ignore_patterns("build", "*.test.bl"))
+        shutil.copytree(source, project, ignore=shutil.ignore_patterns("build", "author.bl", "*.test.bl"))
         result = subprocess.run(
             [compiler, "build", "--backend", "vm", "--target", target],
             cwd=project, env=environment, check=True, stdout=subprocess.PIPE, text=True,

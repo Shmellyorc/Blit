@@ -93,6 +93,20 @@ def prepare(root, mode):
         run(BLIT, root, "prepare-viewport.test.bl")
 
 
+def verify_designer_assets(app):
+    directory = app / "assets" / "designer"
+    assets = {file: file.read_bytes() for file in directory.iterdir() if file.suffix in {".ui", ".uitheme"}}
+    assert len(assets) == 3
+    for file in assets:
+        file.unlink()
+    (directory / "chrome.png").unlink()
+    run(BLIT, app, "--debug-memory", "author.bl")
+    for file, original in assets.items():
+        assert file.read_bytes() == original, file
+        if file.suffix == ".ui":
+            run(BLIT, app, "ui", "check", file.relative_to(app))
+
+
 def mouse_frame(x, y, event=b"", wheel=0):
     return INPUT_FRAME.pack(16666667, int(bool(event)), 1, 0, x, y, 0, 0, 0, wheel) + event
 
@@ -221,6 +235,7 @@ def main():
         shutil.copyfile(SOURCE / "tests/scripts/blitui-recovery.bl", app / "recovery-driver.bl")
         shutil.copyfile(SOURCE / "tests/scripts/blitui-viewport.bl", app / "viewport-driver.bl")
         run(BLIT, app, "--check", "main.bl")
+        verify_designer_assets(app)
         for mode in ("welcome", "folder", "manifest", "blueprint", "theme"):
             project = stage / mode
             prepare(project, mode)
