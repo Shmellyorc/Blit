@@ -10,6 +10,14 @@ import tempfile
 from stage_runtime import TARGETS
 
 
+def comparison_path(path):
+    # A Windows share can be reported with or without the extended UNC prefix.
+    unc_prefix = "\\\\?\\UNC\\"
+    if path.drive.casefold().startswith(unc_prefix.casefold()):
+        return Path("\\\\" + str(path)[len(unc_prefix):])
+    return path
+
+
 def install(sdk, target, runtime):
     source = Path(__file__).resolve().with_name("blitui")
     windows = target.startswith("windows-")
@@ -44,7 +52,7 @@ def install(sdk, target, runtime):
         if not reported:
             raise ValueError("The publishing command did not report an output path")
         output = Path(reported[-1]).resolve()
-        if not output.is_relative_to(project.resolve()):
+        if not comparison_path(output).is_relative_to(comparison_path(project.resolve())):
             raise ValueError(f"Unexpected publishing output at {output}")
         if macos:
             if not output.is_dir() or output.suffix != ".app":
