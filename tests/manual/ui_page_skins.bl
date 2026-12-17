@@ -1,0 +1,217 @@
+import blit as clip
+import canvas
+import draw
+import image
+import input
+import math
+import patch
+import system
+import ui
+import "./theme_samples" as samples
+
+const clear := #101b29
+states := [ui.state.NORMAL, ui.state.HOVERED, ui.state.PRESSED, ui.state.DISABLED, ui.state.FOCUSED,
+    ui.state.SELECTED, ui.state.CHECKED, ui.state.UNCHECKED]
+backgrounds := [#233452, #364a72, #455886, #3a4250, #525d91]
+headers := [#315961, #435a74, #544782, #495359, #6073aa, #48815e, #536b95, #407083]
+pages := [#b84684, #854f83, #9c4a75, #72576d, #9f639b]
+markers := [#aa725f, #b9784e, #c19a4e, #84674d, #d8a76e, #00000000, #df884b, #a85737]
+defer free(states)
+defer free(backgrounds)
+defer free(headers)
+defer free(pages)
+defer free(markers)
+
+fn rule(part : ui.part, state : ui.state, color : color) -> dict
+    result := {part := part, state := state, color := color}
+    if part == ui.part.PAGE then
+        result.image = "assets/atlas.png"
+        result.region = rect(2, 0, 3, 3)
+        result.patch = ninepatch(rect(0, 0, 3, 3), rect(1, 1, 1, 1))
+    end
+    return result
+end
+
+fn paint_rules(control : ui.control) -> dict
+    fold := control == ui.control.FOLDPANEL
+    header := ui.part.TAB
+    if fold then header = ui.part.FOLD_HEADER end
+    parts := []
+    for i in 5 then
+        add(parts, rule(ui.part.BACKGROUND, states[i], backgrounds[i]))
+        add(parts, rule(header, states[i], headers[i]))
+        add(parts, rule(ui.part.PAGE, states[i], pages[i]))
+        if fold then add(parts, rule(ui.part.INDICATOR, states[i], markers[i])) end
+    end
+    if fold then
+        for i in 6..8 then
+            add(parts, rule(header, states[i], headers[i]))
+            add(parts, rule(ui.part.INDICATOR, states[i], markers[i]))
+        end
+    else
+        add(parts, rule(header, ui.state.SELECTED, headers[5]))
+    end
+    return {control := control, parts := parts}
+end
+
+fn author()
+    atlas := image.create(7, 3, #ef42a0)
+    defer free(atlas)
+    for y in 3 then
+        for x in 2..5 then image.set_pixel(atlas, x, y, #ffffff) end
+    end
+    image.save(atlas, "assets/atlas.png")
+    theme := {rules := [paint_rules(ui.control.TABPANEL), paint_rules(ui.control.FOLDPANEL)]}
+    defer free(theme)
+    ui.save_theme("assets/pages.uitheme", theme)
+end
+
+fn snapshot(root : ui_node, surface : canvas) -> image
+    draw.clear(clear)
+    ui.draw(root)
+    return canvas.to_image(surface)
+end
+
+fn check_pixel(pixels : image, x : int, y : int, expected : color, label : string)
+    actual := image.get_pixel(pixels, x, y)
+    assert(actual == expected, "{label} at {x},{y}: expected {expected}, got {actual}")
+end
+
+fn content_pixel(origin : int, padding : int, offset : int) -> int
+    return origin + padding + offset
+end
+
+fn check(root : ui_node, panel : ui_node, surface : canvas, fold : bool, outer : int, header : int, label : string)
+    pixels := snapshot(root, surface)
+    defer free(pixels)
+    bounds := ui.bounds(panel)
+    x := math.floor(bounds.x)
+    y := math.floor(bounds.y)
+    check_pixel(pixels, x + 1, y + 1, backgrounds[outer], "{label} background")
+    check_pixel(pixels, content_pixel(x, 4, 3), content_pixel(y, 4, 2), headers[header], "{label} header")
+    if fold then
+        check_pixel(pixels, content_pixel(x, 4, 12), content_pixel(y, 4, 12), markers[header], "{label} indicator")
+    end
+    expected := pages[outer]
+    if fold and not ui.value(panel) then expected = backgrounds[outer] end
+    check_pixel(pixels, x + 132, y + 65, expected, "{label} page")
+end
+
+fn poll(root : ui_node)
+    input.poll()
+    ui.update(root)
+end
+
+fn setup(root : ui_node, example : ui_node, theme : ui_theme)
+    ui.style(root, size = vec2(208, 138), padding = 8, spacing = 10)
+    ui.style(example, size = vec2(164, 100), padding = 4, font_size = 12)
+    ui.set_theme(root, theme)
+    ui.layout(root)
+    assert(ui.bounds(example) == rect(8, 8, 164, 100), "Unexpected sample bounds: {ui.bounds(example)}")
+end
+
+fn verify_states(root : ui_node, panel : ui_node, surface : canvas, fold : bool, prefix : string)
+    normal_header := 5
+    if fold then normal_header = 6 end
+    ui.focus(nil)
+    check(root, panel, surface, fold, 0, normal_header, "{prefix} normal")
+    ui.focus(panel)
+    check(root, panel, surface, fold, 4, 4, "{prefix} focused")
+    poll(root)
+    check(root, panel, surface, fold, 1, 1, "{prefix} hovered")
+    poll(root)
+    check(root, panel, surface, fold, 2, 2, "{prefix} pressed")
+    poll(root)
+    poll(root)
+    check(root, panel, surface, fold, 4, 4, "{prefix} released outside")
+    if fold then assert(ui.value(panel)) else assert(ui.value(panel) == 0) end
+    poll(root)
+    poll(root)
+    poll(root)
+    ui.focus(nil)
+    if fold then
+        assert(not ui.value(panel))
+        check(root, panel, surface, true, 0, 7, "{prefix} collapsed")
+        ui.skin_part(panel, ui.part.FOLD_HEADER, headers[0])
+        ui.skin_part(panel, ui.part.INDICATOR, markers[0])
+        check(root, panel, surface, true, 0, 0, "{prefix} normal fallback")
+        ui.skin_part(panel, ui.part.INDICATOR, nil)
+        ui.skin_part(panel, ui.part.FOLD_HEADER, nil)
+        ui.set_value(panel, true)
+    else
+        assert(ui.value(panel) == 0)
+        ui.set_value(panel, 1)
+        check(root, panel, surface, false, 0, 0, "{prefix} unselected tab")
+        ui.set_value(panel, 0)
+    end
+    ui.style(root, enabled = false)
+    check(root, panel, surface, fold, 3, 3, "{prefix} inherited disabled")
+    ui.style(root, enabled = true)
+
+    draw.clear(clear)
+    clip.push_rect(rect(0, 0, 88, 138))
+    ui.draw(root)
+    clip.pop_clip()
+    pixels := canvas.to_image(surface)
+    defer free(pixels)
+    check_pixel(pixels, 87, 73, pages[0], "{prefix} clipped page inner edge")
+    check_pixel(pixels, 88, 73, clear, "{prefix} clipped page outer edge")
+end
+
+fn equivalent(runtime : ui_node, preview : ui_node, surface : canvas)
+    left := snapshot(runtime, surface)
+    defer free(left)
+    right := snapshot(preview, surface)
+    defer free(right)
+    for y in 138 then
+        for x in 208 then
+            assert(image.get_pixel(left, x, y) == image.get_pixel(right, x, y), "Designer mismatch at {x},{y}")
+        end
+    end
+end
+
+fn runtime_panel(fold : bool) -> ui_node
+    if fold then
+        return ui.foldpanel([ui.label("First control"), ui.label("Second control")], title = "Sample")
+    end
+    return ui.tabpanel([ui.label("Overview content", name = "Overview"), ui.label("Details content", name = "Details")])
+end
+
+fn verify(control : ui.control, surface : canvas, theme : ui_theme)
+    fold := control == ui.control.FOLDPANEL
+    runtime := ui.vbox(runtime_panel(fold))
+    panel := ui.child(runtime, 0)
+    defer free(runtime)
+    gallery := samples.build(control, ".", surface)
+    defer free(gallery)
+    setup(runtime, panel, theme)
+    setup(gallery.root, gallery.example, theme)
+    ui.focus(nil)
+    equivalent(runtime, gallery.root, surface)
+    verify_states(runtime, panel, surface, fold, "runtime {control}")
+    verify_states(gallery.root, gallery.example, surface, fold, "designer {control}")
+    if fold then
+        ui.set_value(panel, false)
+        ui.set_value(gallery.example, false)
+    else
+        ui.set_value(panel, 1)
+        ui.set_value(gallery.example, 1)
+    end
+    equivalent(runtime, gallery.root, surface)
+end
+
+args := system.arguments()
+defer free(args)
+if find(args, "author") != nil then
+    author()
+else
+    surface := canvas.create(208, 138)
+    defer free(surface)
+    draw.target(surface)
+    defer draw.target(nil)
+    theme := ui.load_theme("assets/pages.uitheme")
+    defer free(theme)
+    verify(ui.control.TABPANEL, surface, theme)
+    verify(ui.control.FOLDPANEL, surface, theme)
+    print("Tab and fold skin states and designer parity verified")
+end

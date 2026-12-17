@@ -1041,7 +1041,7 @@ static const char *draw_node(const UiDraw *draw, UiNode *node, UiTheme overrides
         if (ui_has_header(node->kind)) {
             failure = draw_headers(draw, node, theme, content_clip, tint, enabled);
             Rect body = ui_page_body(node);
-            if (!failure) {
+            if (!failure && drawable(body)) {
                 failure = part_box(draw, node, body, UI_PART_PAGE, (UiPartState)state, tint, 0);
             }
             if (!failure && node->style.clip) {

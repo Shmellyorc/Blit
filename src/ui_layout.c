@@ -628,7 +628,7 @@ Rect ui_page_body(const UiNode *node)
     if (pages) {
         double height = fmin(area.height, pages->height);
         area.y += height;
-        area.height -= height;
+        area.height = node->kind == UI_FOLDPANEL && !pages->expanded ? 0 : area.height - height;
     }
     return area;
 }

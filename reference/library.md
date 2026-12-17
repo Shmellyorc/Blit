@@ -1690,7 +1690,8 @@ visible enabled tabs. Use `ui.value` and `ui.set_value` to read or set a
 zero-based child index. A tab panel without an eligible page returns `-1`.
 Fold panels expose a boolean value. Both emit `changed` when explicitly
 updated by input or script. Skin their headers and page using `ui.part.TAB`,
-`FOLD_HEADER`, and `PAGE`. A canvas view's backing paint uses
+`FOLD_HEADER`, and `PAGE`. A collapsed fold hides its page skin while retaining
+its header and the panel's background. A canvas view's backing paint uses
 `ui.part.CANVAS`. Display it on a separate drawing target from its source.
 
 Padding and margin accept one number, a `vec2(horizontal, vertical)`, or
