@@ -3,6 +3,7 @@
 #include "blueprint_analysis.h"
 #include "game_value.h"
 #include "date.h"
+#include "file_system.h"
 #include "ui_registry.h"
 
 #include <limits.h>
@@ -1075,14 +1076,14 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     uint32_t positional = 0;
     uint32_t i = 0;
     BlueprintOrigin blueprint = {0};
-    Text asset_mutation = {0};
     NativeId operation = target.native ? (NativeId)target.callable : NATIVE_COUNT;
-    bool writes_asset = operation == NATIVE_UI_SAVE_BLUEPRINT || operation == NATIVE_FS_COPY ||
-                        operation == NATIVE_FS_MOVE || operation == NATIVE_FS_WRITE_BYTES;
     bool mounts_assets = operation == NATIVE_ARCHIVE_MOUNT || operation == NATIVE_XPACK_MOUNT ||
                          operation == NATIVE_STEAM_WORKSHOP_MOUNT || operation == NATIVE_UI_REBUILD_PROJECT;
-    uint32_t path_parameter = operation == NATIVE_ARCHIVE_MOUNT || operation == NATIVE_FS_COPY ||
-                              operation == NATIVE_FS_MOVE ? 1 : 0;
+    unsigned output_root = operation == NATIVE_UI_SAVE_BLUEPRINT ? native_asset_path(operation, 0)->root_argument : 0;
+    Text authoring_root = {0};
+    BlueprintStorageChange asset_mutation = {.prefix = mounts_assets};
+    bool writes_asset = false;
+    bool writable_stream = false;
     for (const Argument *arg = node->as.call.arguments; arg; arg = arg->next) {
         if (arg == enum_target) {
             continue;
@@ -1141,12 +1142,27 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
                 blueprint = value.blueprint;
             }
         }
-        if ((c->program->analyze || c->program->analyze_assets) && target.native &&
-            !record_asset_path(c, native_asset_path(operation, parameter), parameters, node->as.call.arguments, arg->value)) {
+        const NativeAssetPath *asset_path = target.native ? native_asset_path(operation, parameter) : NULL;
+        if ((c->program->analyze || c->program->analyze_assets) && asset_path &&
+            !record_asset_path(c, asset_path, parameters, node->as.call.arguments, arg->value)) {
             return expression_type(TYPE_INFER);
         }
-        if ((writes_asset || operation == NATIVE_ARCHIVE_MOUNT) && parameter == path_parameter) {
-            asset_mutation = literal_string(value);
+        if (asset_path && (asset_path->flags & ASSET_PATH_OUTPUT) && (asset_path->flags & ASSET_PATH_FILE) &&
+            (asset_path->base == ASSET_PATH_PROJECT || asset_path->base == ASSET_PATH_RELATIVE) &&
+            asset_path_extension(asset_path, "asset.ui")) {
+            asset_mutation.path = literal_string(value);
+            writes_asset = true;
+        }
+        if (output_root && parameter == output_root - 1) {
+            authoring_root = literal_string(value);
+            asset_mutation.root = &authoring_root;
+        }
+        if (operation == NATIVE_ARCHIVE_MOUNT && parameter == 1) {
+            asset_mutation.path = literal_string(value);
+        } else if (operation == NATIVE_FS_OPEN) {
+            if (parameter == 0) asset_mutation.path = literal_string(value);
+            else writable_stream = !value.constant || value.value.kind != VALUE_ENUM ||
+                                   value.value.as.enumeration.integer != FILE_MODE_READ;
         }
         if (enum_target) {
             Value converted;
@@ -1165,9 +1181,9 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         error(c, node->span, "BL2002", "assert requires the condition argument");
         return expression_type(TYPE_INFER);
     }
-    if ((writes_asset || mounts_assets) &&
-        !blueprint_mark_mutable(c->program, asset_mutation, mounts_assets,
-                                &c->fn->module->source, node->span, c->diag)) return expression_type(TYPE_INFER);
+    if ((writes_asset || mounts_assets || writable_stream) &&
+        !blueprint_mark_mutable(c->program, asset_mutation, &c->fn->module->source, node->span, c->diag))
+        return expression_type(TYPE_INFER);
     uint32_t index = (uint32_t)c->fn->calls.count;
     if (c->fn->calls.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->calls, site)) {
         error(c, node->span, "BL0001", "cannot allocate another call site");

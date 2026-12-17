@@ -119,6 +119,10 @@ references in the current instance scope. For a linked component, follow
 its exposed root before using the component's own `refs` view. In the
 supplied VS Code and Neovim integrations, Go to Definition opens the
 saved blueprint's read-only reference listing at the selected name.
+If code can replace the blueprint at runtime, reference lookup uses the
+loaded file. A save under an explicit workspace directory affects the
+references for that asset and leaves equally named assets in other
+directories available for completion and navigation.
 
 ### Run the Tidelight Survey HUD
 

@@ -1271,6 +1271,82 @@ free(root)
 """)
     assert copied.returncode == 0 and copied.stdout == "Replacement\n" and not copied.stderr, copied
 
+    workspace = root / "Workspace"
+    workspace.mkdir()
+    old_blueprint = (assets / "HUD ζ.ui").read_bytes()
+    (workspace / "record.ui").write_bytes(old_blueprint)
+    (root / "record.ui").write_bytes(old_blueprint)
+    scoped_save = """\
+import ui as widgets
+const WORKSPACE := "Workspace/."
+newer := {control := widgets.control.LABEL, refs := ["after"], properties := {text := "After"}}
+widgets.save_blueprint(root = WORKSPACE, path = "record.ui", tree = newer)
+free(newer)
+card := widgets.load("Workspace/record.ui")
+print(widgets.text(card.refs.after))
+free(card)
+"""
+    unrelated_ref = 'other := widgets.load("record.ui")\nprint(other.refs.missing)\n'
+    unaffected = blit_run(root, "unaffected.bl", scoped_save + unrelated_ref, "--check")
+    assert unaffected.returncode == 1 and "UI blueprint 'record.ui' has no exposed reference 'missing'" in unaffected.stderr, unaffected
+    saved = blit_run(root, "scoped-save.bl", scoped_save)
+    assert saved.returncode == 0 and saved.stdout == "After\n" and not saved.stderr, saved
+    assert (root / "record.ui").read_bytes() == old_blueprint
+    positional_save = scoped_save.replace('root = WORKSPACE, path = "record.ui", tree = newer',
+                                          '"record.ui", newer, "Workspace"')
+    (workspace / "record.ui").write_bytes(old_blueprint)
+    saved = blit_run(root, "positional-save.bl", positional_save)
+    assert saved.returncode == 0 and saved.stdout == "After\n" and not saved.stderr, saved
+
+    dynamic_save = scoped_save.replace('const WORKSPACE := "Workspace/."', '''
+fn workspace_path() -> string
+    return "Workspace"
+end
+WORKSPACE := workspace_path()
+'''.strip())
+    (workspace / "record.ui").write_bytes(old_blueprint)
+    unrelated_name = unrelated_ref.replace('"record.ui"', '"assets/HUD ζ.ui"')
+    unaffected = blit_run(root, "dynamic-root-check.bl", dynamic_save + unrelated_name, "--check")
+    assert unaffected.returncode == 1 and "UI blueprint 'assets/HUD ζ.ui' has no exposed reference 'missing'" in unaffected.stderr, unaffected
+    saved = blit_run(root, "dynamic-root.bl", dynamic_save)
+    assert saved.returncode == 0 and saved.stdout == "After\n" and not saved.stderr, saved
+
+    dynamic_name = scoped_save.replace('newer :=', '''fn target_path() -> string
+    return "record.ui"
+end
+newer :=''').replace('path = "record.ui"', 'path = target_path()')
+    (workspace / "record.ui").write_bytes(old_blueprint)
+    unaffected = blit_run(root, "dynamic-destination-check.bl", dynamic_name + unrelated_ref, "--check")
+    assert unaffected.returncode == 1 and "UI blueprint 'record.ui' has no exposed reference 'missing'" in unaffected.stderr, unaffected
+    saved = blit_run(root, "dynamic-destination.bl", dynamic_name)
+    assert saved.returncode == 0 and saved.stdout == "After\n" and not saved.stderr, saved
+
+    (workspace / "record.ui").write_bytes(old_blueprint)
+    stream = blit_run(root, "stream-replace.bl", """
+import ui
+import fs as files
+bytes := files.read_bytes("assets/alternate.ui")
+file := files.open(mode = files.mode.WRITE, path = "Workspace/record.ui")
+files.write(file, bytes)
+free(file)
+free(bytes)
+card := ui.load("Workspace/record.ui")
+print(ui.text(card.refs.alternate))
+free(card)
+""")
+    assert stream.returncode == 0 and stream.stdout == "Replacement\n" and not stream.stderr, stream
+    for mode in ("", ", fs.mode.READ"):
+        read_only = blit_run(root, "read-only.bl", f'''
+import fs
+import ui
+file := fs.open("record.ui"{mode})
+free(file)
+card := ui.load("record.ui")
+print(card.refs.missing)
+''', "--check")
+        assert read_only.returncode == 1 and "UI blueprint 'record.ui' has no exposed reference 'missing'" in read_only.stderr, read_only
+    (workspace / "record.ui").write_bytes(old_blueprint)
+
     client.query("initialize", {"rootUri": root.as_uri(), "capabilities": {},
                                 "initializationOptions": {"blueprintDocuments": True}})
     client.send("initialized")
@@ -1332,6 +1408,13 @@ free(root)
     client.send("workspace/didChangeWatchedFiles", {"changes": [{"uri": (assets / "alternate.ui").as_uri(), "type": 2}]})
     [changed] = client.diagnostics(uri, 12)
     assert changed["code"] == "BL2002" and "no exposed reference 'alternate'" in changed["message"], changed
+    assert replace_blueprint(scoped_save, 13) == []
+    after = choose(uri, scoped_save, 6, "after")
+    assert client.query("textDocument/definition", after) is None
+    old_references = scoped_save.replace("print(widgets.text(card.refs.after))", "print(card.refs.)")
+    assert replace_blueprint(old_references, 14)
+    completions = client.query("textDocument/completion", choose(uri, old_references, 6, "refs.", True))
+    assert not {"left", "right", "coins"} & {item["label"] for item in completions}, completions
 
     assert client.query("shutdown") is None
     client.send("exit")

@@ -1830,6 +1830,9 @@ never reassigned. Use member syntax or a literal string index. The language
 server completes exposed names and knows the control kind for signal
 completion. If the compiler cannot resolve the blueprint or identifies a
 runtime replacement of the asset, reference lookup happens at runtime.
+Saving with `ui.save_blueprint(..., root = workspace_directory)` uses that
+directory to track the affected asset, so the same filename elsewhere can
+still be checked against its saved references.
 
 Each linked component and embedded row template has its own reference scope.
 Expose a linked component's root in the surrounding blueprint to reach names

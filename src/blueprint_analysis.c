@@ -1,4 +1,5 @@
 #include "blueprint_analysis.h"
+#include "archive.h"
 #include "paths.h"
 #include "ui_blueprint_project.h"
 
@@ -13,9 +14,13 @@ struct BlueprintCheck {
     BlueprintCheck *next;
 };
 
+typedef enum {
+    BLUEPRINT_MUTATION_PATH, BLUEPRINT_MUTATION_PREFIX, BLUEPRINT_MUTATION_SUFFIX,
+} BlueprintMutationMatch;
+
 struct BlueprintMutation {
     Text path;
-    bool prefix;
+    BlueprintMutationMatch match;
     BlueprintMutation *next;
 };
 
@@ -37,9 +42,13 @@ bool blueprint_origin_known(BlueprintOrigin origin)
 static bool matches_mutation(const BlueprintMutation *mutation, Text path)
 {
     if (!mutation->path.length) return true;
-    if (!mutation->prefix || mutation->path.length == path.length) return text_equal(mutation->path, path);
-    return path.length > mutation->path.length && path.data[mutation->path.length] == '/' &&
-           memcmp(mutation->path.data, path.data, mutation->path.length) == 0;
+    if (mutation->match == BLUEPRINT_MUTATION_PATH || mutation->path.length == path.length)
+        return text_equal(mutation->path, path);
+    if (mutation->path.length > path.length) return false;
+    if (mutation->match == BLUEPRINT_MUTATION_PREFIX)
+        return path.data[mutation->path.length] == '/' && !memcmp(path.data, mutation->path.data, mutation->path.length);
+    size_t offset = path.length - mutation->path.length;
+    return path.data[offset - 1] == '/' && !memcmp(path.data + offset, mutation->path.data, mutation->path.length);
 }
 
 static Text project_relative(const char *base, const char *path)
@@ -49,25 +58,46 @@ static Text project_relative(const char *base, const char *path)
     return text_from_cstr(path + prefix);
 }
 
-bool blueprint_mark_mutable(Program *program, Text path, bool prefix, const Source *source, Span span, Diagnostic *diag)
+bool blueprint_mark_mutable(Program *program, BlueprintStorageChange change, const Source *source,
+                            Span span, Diagnostic *diag)
 {
-    if (!program->root || program->from_image || (!prefix && path.data && !ui_blueprint_path(path))) return true;
+    if (!program->root || program->from_image) return true;
+    Text path = change.path;
+    if (path.data && ((!change.prefix && !ui_blueprint_path(path)) ||
+                      (change.root && !archive_path_valid(path)))) return true;
     Text relative = {0};
-    char *normal = NULL, *base = NULL;
-    if (path.data && (path_project(program->root, path, &normal) ||
-        path_project(program->root, text_from_cstr("."), &base) || !path_contains(base, normal))) {
-        free(normal);
-        free(base);
-        return true;
+    BlueprintMutationMatch match = change.prefix ? BLUEPRINT_MUTATION_PREFIX : BLUEPRINT_MUTATION_PATH;
+    char *normal = NULL, *base = NULL, *directory = NULL, *actual = NULL;
+    if (change.root && !change.root->data) {
+        relative = path;
+        match = BLUEPRINT_MUTATION_SUFFIX;
+    } else {
+        const char *root = program->root;
+        if (change.root) {
+            if (path_project(root, *change.root, &directory)) goto outside;
+            actual = path_real(directory, true);
+            root = actual ? actual : directory;
+        }
+        if (path.data || change.root) {
+            if (path_project(program->root, text_from_cstr("."), &base) ||
+                path_project(root, path.data ? path : text_from_cstr("."), &normal)) goto outside;
+            if (path_contains(base, normal)) {
+                relative = project_relative(base, normal);
+                if (!path.data) match = BLUEPRINT_MUTATION_PREFIX;
+            } else if (path.data || !path_contains(normal, base)) {
+                goto outside;
+            }
+        }
     }
-    if (normal) relative = project_relative(base, normal);
     BlueprintMutation *mutation = arena_alloc(&program->arena, sizeof *mutation);
     if (mutation) {
         mutation->path = copy_text(&program->arena, relative.length ? relative : text_from_cstr(""));
-        mutation->prefix = prefix;
+        mutation->match = match;
     }
     free(normal);
     free(base);
+    free(directory);
+    free(actual);
     if (!mutation || !mutation->path.data) {
         diagnostic_set(diag, source, span, "BL0001", "cannot record the UI blueprint storage change");
         return false;
@@ -76,6 +106,13 @@ bool blueprint_mark_mutable(Program *program, Text path, bool prefix, const Sour
     program->blueprint_mutations = mutation;
     for (BlueprintAsset *asset = program->blueprint_assets; asset; asset = asset->next)
         asset->may_change |= matches_mutation(mutation, asset->path);
+    return true;
+
+outside:
+    free(normal);
+    free(base);
+    free(directory);
+    free(actual);
     return true;
 }
 
