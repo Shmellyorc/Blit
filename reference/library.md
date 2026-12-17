@@ -1744,9 +1744,10 @@ gamepad west button select or toggle the active item. Enter and the gamepad
 south button activate it. The `changed` signal passes the ID involved in the
 selection change. Query `ui.item_selection` for the current selection.
 The `activated` signal passes the ID of the activated item. Use `ui.part.ITEM`
-with state-specific theme rules to paint rows and tiles. The pressed paint
-follows the item under the pointer that received the press, even when
-keyboard navigation moves the active item during the gesture.
+with state-specific theme rules to paint rows and tiles. Hover paint follows
+the item under the pointer after scrolling or replacing the item list. The
+pressed paint applies while the pointer is over the item ID that received
+the press, even when keyboard navigation moves the active item.
 
 Tree items can include a `parent` ID and an `expanded` boolean. Omit `parent`
 or use nil for a root item. Parent IDs can appear anywhere in the input

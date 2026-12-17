@@ -89,6 +89,7 @@ assert(ui.value(tabs) == 0)
 poll(panel)
 fill_test(panel, 62, 44, #3c9473)
 ui.style(third, visible = true) // Rebuild headers while the second tab is captured.
+fill_test(panel, 62, 44, #3c9473)
 poll(panel)
 fill_test(panel, 62, 44, #3c9473)
 poll(panel)

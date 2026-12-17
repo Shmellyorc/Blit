@@ -238,11 +238,14 @@ def collection_state_trace(project):
                 (8, press), (50, b""), (50, release),
                 (8, press), (50, b""), (8, b""), (8, release), (8, b""),
                 (50, b""), (50, press), (50, release), (8, b"")]
+    samples = ([(80, y, count, events, 0) for y, count, events in frames * 3] +
+               [(x, 8, bool(events), events, 0) for x, events in expander] +
+               [(80, 12, bool(events), events, wheel)
+                for wheel, events in [(0, b""), (-1, b""), (0, press), (0, release)] * 3])
     trace = project / "rows.inp"
     trace.write_bytes(b"BLITINPT\x01\0\0\0" + b"".join(
-        struct.pack("<QHBBdddddd", 16666667, count, 1, 0, x, y, 0, 0, 0, 0) + events
-        for x, y, count, events in ([(80, y, count, events) for y, count, events in frames * 3] +
-                                     [(x, 8, bool(events), events) for x, events in expander])
+        struct.pack("<QHBBdddddd", 16666667, count, 1, 0, x, y, 0, 0, 0, wheel) + events
+        for x, y, count, events, wheel in samples
     ))
     assert command(BLIT, project, "--debug-memory", "--replay-input", trace, script) == expected
     if PACKAGE:

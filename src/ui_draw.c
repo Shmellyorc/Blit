@@ -560,7 +560,13 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
     }
     if (first == end) return NULL;
     bool focused = object_handle_equal(draw->focused, node->handle);
-    bool hovered = object_handle_equal(draw->hovered, node->handle);
+    size_t hovered_item = SIZE_MAX;
+    if (object_handle_equal(draw->hovered, node->handle)) {
+        // Scroll and item changes can move cells after the input hit test.
+        if (!draw->interaction) hovered_item = collection->hovered;
+        else if (ui_contains_point(visible, draw->interaction->pointer))
+            hovered_item = ui_collection_at(node, draw->interaction->pointer);
+    }
     bool pressed = object_handle_equal(draw->pressed, node->handle);
     Rect prior;
     bool has_clip = draw_scissor(draw, &prior);
@@ -584,7 +590,7 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
         bool captured = pressed && (draw->interaction ? item->id == draw->interaction->pressed_item : i == collection->active);
         UiPartState resting = !enabled || item->disabled ? UI_PART_DISABLED :
                               focused && i == collection->active ? UI_PART_FOCUSED : value;
-        bool item_hovered = resting != UI_PART_DISABLED && hovered && i == collection->hovered;
+        bool item_hovered = resting != UI_PART_DISABLED && i == hovered_item;
         UiPartState state = item_hovered ? (captured ? UI_PART_PRESSED : UI_PART_HOVERED) : resting;
         UiThemeColor color = state == UI_PART_DISABLED ? UI_DISABLED_COLOR :
                              state == UI_PART_PRESSED ? UI_PRESSED_COLOR :
@@ -841,7 +847,8 @@ static const char *draw_headers(const UiDraw *draw, const UiNode *node, const Ui
         Rect header_clip = ui_intersection(box, clip);
         if (!drawable(header_clip)) continue;
         bool active = fold ? pages->expanded : tab == pages->active;
-        bool header_hovered = hovered && pages->hovered == i;
+        bool header_hovered = hovered && (draw->interaction ? ui_contains_point(header_clip, draw->interaction->pointer) :
+                                                              pages->hovered == i);
         bool captured = header_hovered && pressed && (fold || (draw->interaction &&
             object_handle_equal(tab->handle, draw->interaction->pressed_tab)));
         UiPartState state = !enabled || (tab && !tab->style.enabled) ? UI_PART_DISABLED :
