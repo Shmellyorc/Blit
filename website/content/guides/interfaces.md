@@ -159,6 +159,21 @@ fn list_workspace(path : string)
 end
 ```
 
+After external changes to linked components, rebuild the workspace and list
+the blueprints whose compiled bytes changed.
+
+```blit
+import ui
+
+project := ui.open_project()
+changes := ui.rebuild_project(project, revisions = true)
+for change in changes then
+    print(change.path, change.before, change.after)
+end
+free(changes)
+free(project)
+```
+
 ### Edit a blueprint with blitui
 
 Run `blitui` to choose a project folder or pass a project, manifest or
@@ -166,6 +181,8 @@ blueprint path on the command line. Use the Blueprints browser to open
 several documents and the Hierarchy to select a control. Choose an exposed
 property in the inspector, edit its value, and apply the change. File →
 Save blueprint rebuilds saved blueprints that depend on the changed file.
+Choose **File → Rebuild linked blueprints** after changing components outside
+the editor or to retry an interrupted rebuild.
 Run preview or press F6 to interact with the actual retained controls at the
 selected preview resolution. Press Escape to return to the editor when the
 preview has no open popup to dismiss.

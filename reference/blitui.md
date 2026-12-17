@@ -47,9 +47,9 @@ link would create a cycle.
 
 You can copy, paste, duplicate, remove and undo edits. Pasting and
 duplicating clear reference names on the new subtree so its names can be set
-independently. A blueprint in use by another discovered blueprint cannot be
-moved to trash. Confirming **Move blueprint to trash** places the original
-file in `.blitui/trash` inside the project.
+independently. Saved links and links in unsaved open drafts both prevent a
+component from being moved to trash. Confirming **Move blueprint to trash**
+places the original file in `.blitui/trash` inside the project.
 
 Choose **Edit → Add tooltip** to add editable hover content to the selected
 control. Choose **Edit → Add row template** on a ListView, GridView, or TreeView
@@ -58,6 +58,12 @@ their owner in the hierarchy. Edit their children and save them with the
 blueprint. Use interactive preview to test hover behavior.
 
 **Save** writes the current document and rebuilds saved dependent blueprints.
+**Save blueprint as** also rebuilds dependents when the copy restores a
+missing component. Use **File → Rebuild linked blueprints** to refresh the
+whole workspace after external edits. A rebuild keeps unsaved edits and
+their history when the saved base matches. If an externally changed file
+replaces a clean tab, undo and redo start from the reloaded content.
+
 The preview uses the same retained runtime as the game. Preview width and
 height set its logical resolution. The selection outline is drawn separately
 from the blueprint. The design viewport shows a window or popup blueprint

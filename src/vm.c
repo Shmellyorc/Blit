@@ -8521,10 +8521,12 @@ static bool native_ui_workspace(Vm *vm, const Frame *frame, NativeId operation, 
     case NATIVE_UI_PROJECT_ASSETS:
         failure = ui_workspace_assets(context, args[0].value, result);
         break;
-    case NATIVE_UI_REBUILD_PROJECT:
-        path = value_string_text(args[1].value);
-        failure = ui_workspace_rebuild(context, args[0].value, path, args[2].bound && args[2].value.as.boolean, result);
+    case NATIVE_UI_REBUILD_PROJECT: {
+        Text changed = args[1].bound ? value_string_text(args[1].value) : (Text){0};
+        if (changed.length) path = changed;
+        failure = ui_workspace_rebuild(context, args[0].value, changed, args[2].bound && args[2].value.as.boolean, result);
         break;
+    }
     default:
         failure = "invalid UI workspace operation";
         break;

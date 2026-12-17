@@ -71,13 +71,17 @@ free(updated)
 before := fs.read_bytes("workspace/assets/ui/a-left.ui")
 fs.move("workspace/assets/face.ttf", "workspace/assets/moved.ttf")
 fs.move("workspace/assets/atlas.bmp", "workspace/assets/moved.bmp")
-try
-    unreachable := ui.rebuild_project(opened, card)
-    free(unreachable)
-    assert(false)
-catch message
-    assert(message == "ui.rebuild_project: cannot resolve UI blueprint resource [assets/ui/b-right.ui -> assets/atlas.bmp]")
+changed_paths := [card, ""]
+for changed in changed_paths then
+    try
+        unreachable := ui.rebuild_project(opened, changed)
+        free(unreachable)
+        assert(false)
+    catch message
+        assert(message == "ui.rebuild_project: cannot resolve UI blueprint resource [assets/ui/b-right.ui -> assets/atlas.bmp]")
+    end
 end
+free(changed_paths)
 after := fs.read_bytes("workspace/assets/ui/a-left.ui")
 assert(count(after) == count(before))
 for index in 0..count(before) - 1 then
@@ -94,5 +98,35 @@ nothing := ui.rebuild_project(opened, card)
 assert(count(nothing) == 0)
 free(nothing)
 fs.move("workspace/assets/moved.ttf", "workspace/assets/face.ttf")
+
+second := "assets/ui/components/other-card.ui"
+second_parent := "assets/ui/other-panel.ui"
+caption := {control := ui.control.LABEL, refs := ["caption"], properties := {text := "Other original"}}
+ui.save_blueprint(second, caption, root = root)
+other_branch := {control := ui.control.PANEL, children := [{component := second, refs := ["detail"]}]}
+ui.save_blueprint(second_parent, other_branch, root = root)
+free(other_branch)
+caption.properties.text = "Workspace rebuild"
+ui.save_blueprint(card, caption, root = root)
+caption.properties.text = "Other rebuilt"
+ui.save_blueprint(second, caption, root = root)
+free(caption)
+
+prior_hud := ui.asset_revision(hud, root = root)
+prior_other := ui.asset_revision(second_parent, root = root)
+prior_unrelated := ui.asset_revision(unrelated, root = root)
+all := ui.rebuild_project(opened, revisions = true)
+assert(count(all) == 4)
+assert(all[0].path == left and all[1].path == right and all[2].path == hud and all[3].path == second_parent)
+assert(all[2].before == prior_hud and all[2].after == ui.asset_revision(hud, root = root))
+assert(all[3].before == prior_other and all[3].after == ui.asset_revision(second_parent, root = root))
+assert(ui.asset_revision(unrelated, root = root) == prior_unrelated)
+free(all)
+rebuilt := ui.load("workspace/assets/ui/other-panel.ui")
+assert(ui.text(rebuilt.refs.detail.refs.caption) == "Other rebuilt")
+free(rebuilt)
+nothing = ui.rebuild_project(opened)
+assert(count(nothing) == 0)
+free(nothing)
 free(opened)
 print("UI workspace saved, discovered and rebuilt")

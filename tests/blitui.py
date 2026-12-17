@@ -251,7 +251,7 @@ def main():
         shutil.copyfile(SOURCE / "tests/scripts/blitui-viewport.bl", app / "viewport-driver.bl")
         run(BLIT, app, "--check", "main.bl")
         verify_designer_assets(app)
-        for mode in ("welcome", "folder", "manifest", "blueprint", "theme"):
+        for mode in ("welcome", "folder", "manifest", "blueprint", "theme", "workspace"):
             project = stage / mode
             prepare(project, mode)
             assert run(BLIT, app, "driver.bl", "--", project, mode) == EXPECTED
@@ -263,7 +263,7 @@ def main():
             run(BLIT, app, "--check", "driver.bl")
             player = Path(run(BLIT, app, "build", "driver.bl", "--backend", "vm").splitlines()[-1])
             assert not list(player.parent.rglob("*.bl"))
-            for mode in ("welcome", "blueprint", "theme"):
+            for mode in ("welcome", "blueprint", "theme", "workspace"):
                 project = stage / f"standalone-{mode}"
                 prepare(project, mode)
                 assert run(player, project, project, mode) == EXPECTED

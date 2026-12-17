@@ -1093,6 +1093,10 @@ with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Cl
     assert [item["label"] for item in choices] == ["Source.bl"], choices
     choices = complete_line('ui.read_blueprint(path = "Lo", root = "Workspace")', '"Lo')
     assert [item["label"] for item in choices] == ["Local.ui"], choices
+    source, diagnostics = edit('ui.rebuild_project(ui.open_project(), revisions = true)')
+    assert not diagnostics, diagnostics
+    signature = client.query("textDocument/signatureHelp", choose(uri, source, 7, "revisions = ", True))
+    assert signature["activeParameter"] == 2 and "changed" in signature["signatures"][0]["label"], signature
 
     source, diagnostics = edit('img.load("Asset Files/Sprites 🐟/Icon ζ.PNG")')
     assert not diagnostics, diagnostics

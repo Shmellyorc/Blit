@@ -27,10 +27,10 @@ fn command(menu : string, name : string)
     ui.activate(named(name))
 end
 
-fn verify_pixels(root : string)
+fn verify_pixels(root : string, file : string)
     designer.draw()
     actual := canvas.to_image(designer.surface_canvas)
-    authored := ui.load(path.join(root, "hangar.ui"))
+    authored := ui.load(path.join(root, file))
     target := canvas.create(320, 180)
     draw.target(target)
     draw.clear(#0e121a)
@@ -72,7 +72,7 @@ end
 fn verify_document(root : string)
     tabs := named("documents")
     assert(ui.child_count(tabs) == 1 and ui.name(ui.child(tabs, 0)) == "hangar.ui")
-    verify_pixels(root)
+    verify_pixels(root, "hangar.ui")
     tree := named("hierarchy")
     ui.select_item(tree, 1)
     assert(text.starts_with(ui.text(named("node_title")), "title"))
@@ -103,7 +103,7 @@ fn verify_document(root : string)
     rich := colored.children[0].properties.text_runs
     assert(rich[0].text == "Crew " and rich[0].color == #ffc742 and rich[1] == "ready")
     free(colored)
-    verify_pixels(root)
+    verify_pixels(root, "hangar.ui")
     select_property("text_runs")
     assert(ui.value(named("text_run_color")) == #ffc742)
     ui.select_item(named("text_run_list"), 1)
@@ -461,6 +461,94 @@ fn verify_component_drop(root : string)
     assert(text.ends_with(ui.text(named("status")), "circular UI blueprint dependency [board.ui -> shortcut.ui -> board.ui]"))
     tabs := named("documents")
     assert(ui.name(ui.child(tabs, ui.value(tabs))) == "board.ui")
+end
+
+fn project_blueprint_id(root : string, file : string) -> int
+    project := ui.open_project(root)
+    defer free(project)
+    entries := ui.project_assets(project)
+    defer free(entries)
+    for index in count(entries.assets) then
+        if entries.assets[index].path == file then return index end
+    end
+    throw "Blueprint missing from the catalog: {file}"
+end
+
+fn open_project_blueprint(root : string, file : string)
+    browser := named("blueprints")
+    ui.select_item(browser, project_blueprint_id(root, file))
+    ui.activate(browser)
+    tabs := named("documents")
+    assert(ui.name(ui.child(tabs, ui.value(tabs))) == file, ui.text(named("status")))
+end
+
+fn verify_workspace_rebuild(root : string)
+    part := {control := ui.control.LABEL, refs := ["caption"], properties := {text := "Old component"}}
+    ui.save_blueprint("part.ui", part, root = root)
+    part.properties.text = "Restored component"
+    ui.save_blueprint("repair-source.ui", part, root = root)
+    free(part)
+    parent := {control := ui.control.VBOX, properties := {background := #1a2c44}, children := [
+        {control := ui.control.LABEL, refs := ["title"], properties := {text := "Original title"}},
+        {component := "part.ui", refs := ["linked"]}
+    ]}
+    ui.save_blueprint("dependent.ui", parent, root = root)
+    free(parent)
+    fs.move(path.join(root, "part.ui"), path.join(root, ".old-part.ui"))
+
+    designer.open_workspace(path.join(root, "repair-source.ui"))
+    command("file_menu", "save_blueprint_as")
+    ui.set_text(named("save_as_path"), "part.ui")
+    ui.activate(named("write_blueprint_copy"))
+    assert(not ui.popup_open(named("save_as_dialog")), ui.text(named("save_as_message")))
+    dependent := ui.load(path.join(root, "dependent.ui"))
+    assert(ui.text(dependent.refs.linked.refs.caption) == "Restored component", "Saving the missing component must rebuild its dependents")
+    free(dependent)
+
+    open_project_blueprint(root, "dependent.ui")
+    ui.select_item(named("hierarchy"), 1)
+    rename_caption("Saved editor title")
+    ui.activate(named("save_button"))
+    existing := ui.read_blueprint("dependent.ui", root = root)
+    assert(existing.children[0].properties.text == "Saved editor title", ui.text(named("status")))
+    existing.children[0].properties.text = "External title"
+    ui.save_blueprint("dependent.ui", existing, root = root)
+    free(existing)
+    part = ui.read_blueprint("part.ui", root = root)
+    part.properties.text = "External component"
+    ui.save_blueprint("part.ui", part, root = root)
+    free(part)
+
+    command("file_menu", "rebuild_blueprints")
+    assert(text.starts_with(ui.text(named("status")), "Rebuilt 1 linked blueprint"), ui.text(named("status")))
+    dependent = ui.load(path.join(root, "dependent.ui"))
+    assert(ui.text(dependent.refs.title) == "External title")
+    assert(ui.text(dependent.refs.linked.refs.caption) == "External component")
+    free(dependent)
+    verify_pixels(root, "dependent.ui")
+    command("edit_menu", "undo")
+    ui.activate(named("save_button"))
+    existing = ui.read_blueprint("dependent.ui", root = root)
+    assert(existing.children[0].properties.text == "External title", "Undo history must not overwrite externally replaced content")
+    free(existing)
+
+    empty := {control := ui.control.VBOX}
+    spare := {control := ui.control.LABEL, properties := {text := "In a draft only"}}
+    ui.save_blueprint("draft-holder.ui", empty, root = root)
+    ui.save_blueprint("spare-component.ui", spare, root = root)
+    free(empty)
+    free(spare)
+    designer.open_workspace(path.join(root, "draft-holder.ui"))
+    designer.update(0)
+    box := ui.bounds(named("hierarchy"))
+    assert(ui.start_drag(named("blueprints"), item = project_blueprint_id(root, "spare-component.ui")))
+    assert(ui.drop_at(named("hierarchy"), position = vec2(box.x + 60, box.y + 14)))
+    assert(text.ends_with(ui.text(named("status")), "Unsaved changes"))
+    open_project_blueprint(root, "spare-component.ui")
+    command("file_menu", "delete_blueprint")
+    assert(not ui.popup_open(named("trash_dialog")), "An unsaved link must prevent removing its component")
+    assert(ui.text(named("status")) == "spare-component.ui is still used by the unsaved draft draft-holder.ui")
+    assert(fs.exists(path.join(root, "spare-component.ui")))
 end
 
 fn replay_resource(root : string, measure : bool)
@@ -986,6 +1074,9 @@ export fn enter()
         verify_swatch_theme(root)
         verify_frame_theme(root)
         verify_overlay_documents(root)
+    else if mode == "workspace" then
+        designer.start(root, true)
+        verify_workspace_rebuild(root)
     else
         designer.start(path.join(root, "hangar.ui"), true)
         verify_editor_skin()

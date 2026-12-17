@@ -41,6 +41,7 @@ new_theme := ui.menuitem("New theme…", name = "new_theme")
 edit_theme := ui.menuitem("Edit selected theme…", name = "edit_theme")
 save_blueprint := ui.menuitem("Save blueprint", name = "save_blueprint")
 save_copy := ui.menuitem("Save blueprint as…", name = "save_blueprint_as")
+rebuild_blueprints := ui.menuitem("Rebuild linked blueprints", name = "rebuild_blueprints")
 close_blueprint := ui.menuitem("Close blueprint", name = "close_blueprint")
 delete_blueprint := ui.menuitem("Move blueprint to trash…", name = "delete_blueprint")
 recover_drafts := ui.menuitem("Recover drafts…", name = "recover_drafts")
@@ -57,7 +58,8 @@ preview_mode := ui.menuitem("Interactive preview")
 save_viewport_defaults := ui.menuitem("Save preview defaults", name = "save_viewport_defaults")
 refresh_assets := ui.menuitem("Refresh project assets")
 file_menu := ui.menuitem("File", ui.popupmenu([open_folder, open_file, create_project, ui.hseparator(),
-            new_blueprint, save_blueprint, save_copy, close_blueprint, delete_blueprint, ui.hseparator(), new_theme, edit_theme,
+            new_blueprint, save_blueprint, save_copy, rebuild_blueprints, close_blueprint, delete_blueprint,
+            ui.hseparator(), new_theme, edit_theme,
             ui.hseparator(), recover_drafts, quit]), name = "file_menu")
 edit_menu := ui.menuitem("Edit", ui.popupmenu([undo, redo, ui.hseparator(), copy_node, paste_node,
             duplicate_node, delete_node, ui.hseparator(), add_tooltip, add_row_template]), name = "edit_menu")
@@ -668,6 +670,46 @@ fn new_file()
     ui.focus(new_path)
 end
 
+fn rebuild_dependents(changed : string) -> int
+    changes := ui.rebuild_project(project, changed, revisions = true)
+    defer free(changes)
+    for change in changes then
+        index := document_index(change.path)
+        if index < 0 then continue end
+        other := documents[index]
+        if other.base == change.before then
+            other.base = change.after
+        else if other.revision == other.saved then
+            current := docs.open(other.file, project.root)
+            defer free(current)
+            docs.replace_blueprint(other, current)
+            invalidate_document_drags(other)
+        end
+    end
+    return count(changes)
+end
+
+fn saved_blueprint_message(file : string) -> string
+    try
+        rebuilt := rebuild_dependents(file)
+        return "Saved {file}  ·  {rebuilt} dependent blueprints rebuilt"
+    catch problem
+        return "Saved {file}  ·  {problem}"
+    end
+end
+
+fn rebuild_workspace()
+    if project == nil then return end
+    try
+        rebuilt := rebuild_dependents("")
+        populate_assets()
+        if editing() then select_document(active) end
+        report("Rebuilt {rebuilt} linked blueprints")
+    catch problem
+        report(problem)
+    end
+end
+
 fn create_file()
     try
         name := txt.trim(ui.text(new_path))
@@ -676,9 +718,11 @@ fn create_file()
         first := { control := ui.control.VBOX, properties := { spacing := 8, padding := 16 } }
         defer free(first)
         ui.save_blueprint(name, first, root = project.root, expected_revision = "")
+        message := saved_blueprint_message(name)
         populate_assets()
         open_document(name)
         ui.close_popup(new_dialog)
+        report(message)
     catch problem
         report(problem)
     end
@@ -691,24 +735,9 @@ fn save_file()
         document.base = ui.save_blueprint(document.file, document.tree, root = project.root, expected_revision = document.base)
         document.saved = document.revision
         recovery.clear_record(document)
-        changes := ui.rebuild_project(project, document.file, revisions = true)
-        defer free(changes)
-        for change in changes then
-            index := document_index(change.path)
-            if index >= 0 then
-                other := documents[index]
-                if other.base == change.before then
-                    other.base = change.after
-                else if other.revision == other.saved then
-                    current := docs.open(other.file, project.root)
-                    defer free(current)
-                    docs.replace_blueprint(other, current)
-                    invalidate_document_drags(other)
-                end
-            end
-        end
+        message := saved_blueprint_message(document.file)
         populate_assets()
-        report("Saved {document.file}  ·  {count(changes)} dependent blueprints rebuilt")
+        report(message)
     catch problem
         report(problem)
     end
@@ -734,12 +763,13 @@ fn save_document_copy()
         if path.extension(destination) == "" then destination = "{destination}.ui" end
         document := documents[active]
         ui.save_blueprint(destination, document.tree, root = project.root, expected_revision = "")
+        message := saved_blueprint_message(destination)
         recovery.clear_record(document)
         close_active()
         populate_assets()
         open_document(destination)
         cancel_copy()
-        report("Saved {destination}")
+        report(message)
     catch problem
         ui.set_text(copy_message, problem)
     end
@@ -775,6 +805,16 @@ fn require_unused(file : string)
     for asset in catalog.assets then
         if asset.components != nil and find(asset.components, file) != nil then
             throw "{file} is still used by {asset.path}"
+        end
+    end
+    for document in documents then
+        if document.revision == document.saved then continue end
+        rows := docs.rows(document.tree)
+        defer free(rows)
+        for row in rows then
+            if docs.tree_node(row).component == file then
+                throw "{file} is still used by the unsaved draft {document.file}"
+            end
         end
     end
 end
@@ -1990,6 +2030,7 @@ export fn start(location : string, hidden : bool)
     save_blueprint.pressed.connect(save_file)
     save_button.pressed.connect(save_file)
     save_copy.pressed.connect(save_as)
+    rebuild_blueprints.pressed.connect(rebuild_workspace)
     copy_cancel.pressed.connect(cancel_copy)
     write_copy.pressed.connect(save_document_copy)
     recover_drafts.pressed.connect(show_recovery)
@@ -2090,9 +2131,9 @@ export fn update(delta : float)
     end
 end
 
-fn preview_node(id : int) -> any
-    if preview == nil or id < 0 then return nil end
-    row := projection[id]
+fn preview_node(index : int) -> any
+    if preview == nil or index < 0 or index >= count(projection) then return nil end
+    row := projection[index]
     if row.parent < 0 then return preview.target end
     if row.relation != "child" then return nil end
     parent := preview_node(row.parent)
@@ -2106,7 +2147,7 @@ fn render_guides(size : vec2, view : ui_node, overlay : ui_node)
     nodes := []
     defer free(nodes)
     for id in ids then
-        node := preview_node(id)
+        node := preview_node(row_index(id))
         if node != nil then add(nodes, node, adopt = false) end
     end
     preview_overlay : any = nil

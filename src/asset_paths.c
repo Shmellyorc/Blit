@@ -91,7 +91,7 @@ const NativeAssetPath *native_asset_path(NativeId id, size_t parameter)
         [NATIVE_UI_ASSET_REVISION] = {AUTHOR("ui,uitheme", 0, 2), PATH(PROJECT, NULL, DIRS | LOCAL)},
         [NATIVE_UI_OPEN_PROJECT] = {PATH(CURRENT, "ui,uiproject", FILES | DIRS | STRICT)},
         [NATIVE_UI_SAVE_PROJECT] = {PATH(CURRENT, "uiproject", FILES | STRICT | WRITE)},
-        [NATIVE_UI_REBUILD_PROJECT] = {[1] = PATH(VIRTUAL, "ui,uitheme", FILES)},
+        [NATIVE_UI_REBUILD_PROJECT] = {[1] = PATH(VIRTUAL, "ui", FILES)},
         [NATIVE_UI_FILEDIALOG] = {PATH(PROJECT, NULL, DIRS | LOCAL)},
         [NATIVE_UI_SET_FILE_DIALOG_LOCATION] = {[1] = PATH(VIRTUAL, NULL, DIRS)},
         [NATIVE_SCENE_ADD] = {PATH(SCENE, "bl", FILES | STRICT)},

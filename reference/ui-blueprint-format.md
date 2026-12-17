@@ -103,12 +103,16 @@ resources. Set the path of a moved resource in the manifest association or
 blueprint that references it.
 
 After saving a changed blueprint, pass its path to `ui.rebuild_project`.
+Omit that path to refresh all linked blueprints, including after a tool
+outside BlitUI edits several components. BlitUI exposes the same operation
+under **File → Rebuild linked blueprints**.
 The rebuild checks component links and stages every changed dependent before
 replacing files. It uses new component snapshots throughout a transitive
 rebuild and skips files whose bytes are unchanged. Replacements take place
 one file at a time. If an operating-system error interrupts replacement,
-rerun the rebuild with the same changed path. A compilation or validation
-error during staging leaves the existing dependents intact.
+rerun the rebuild with the same changed path or rebuild the whole workspace.
+A compilation or validation error during staging leaves the existing
+dependents intact.
 
 Games load the compiled `.ui` assets directly. Publishing omits
 `.uiproject` files and includes the runtime resources from selected

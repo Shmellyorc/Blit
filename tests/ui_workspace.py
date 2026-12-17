@@ -89,8 +89,8 @@ ui.save_project("Moved Workspace/ui.uiproject", {version := 1, name := "Escape",
 
         (moved / "main.bl").write_text("""import ui
 hud := ui.load("assets/ui/hud.ui")
-assert(ui.text(hud.refs.left.refs.detail.refs.caption) == "New")
-assert(ui.text(hud.refs.right.refs.detail.refs.caption) == "New")
+assert(ui.text(hud.refs.left.refs.detail.refs.caption) == "Workspace rebuild")
+assert(ui.text(hud.refs.right.refs.detail.refs.caption) == "Workspace rebuild")
 free(hud)
 print("rebuilt workspace runtime verified")
 """, encoding="utf-8")

@@ -153,7 +153,7 @@ static const char *visit_dependency(DependencyGraph *graph, Text path, StringBui
 static const char *complete_dependency(DependencyGraph *graph, const DependencyFrame *frame)
 {
     bool changed = graph->dependents && text_equal(frame->path, graph->changed);
-    bool affected = changed;
+    bool affected = changed || (graph->dependents && !graph->changed.length && frame->count != 0);
     for (size_t i = 0; graph->dependents && !affected && i < frame->count; ++i) {
         Value child;
         if (heap_dict_get(&graph->heap, graph->visited, value_string(frame->children[i]), &child) != HEAP_OK)
@@ -224,7 +224,7 @@ const char *ui_blueprint_dependents(const char *root, const FileNames *assets, T
                                    FileNames *ordered, StringBuilder *detail)
 {
     DependencyGraph graph = {.root = root, .changed = changed, .dependents = ordered};
-    const char *error = walk_dependencies(&graph, changed, detail);
+    const char *error = changed.length ? walk_dependencies(&graph, changed, detail) : NULL;
     for (size_t i = 0; !error && i < assets->count; ++i) {
         Text path = text_from_cstr(assets->data[i]);
         if (ui_blueprint_path(path)) error = walk_dependencies(&graph, path, detail);
