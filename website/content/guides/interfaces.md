@@ -766,15 +766,19 @@ free(root)
 
 Use `DIVIDER` for the drag area and `HANDLE` for the centered grip. Give the
 grip its own pointer and focus colors while keeping both panes in automatic
-layout.
+layout. Focus the divider with both panes visible, then use the arrow keys
+or controller D-pad to move it. A split emits `.focused` and `.blurred` as
+focus changes. Disabling the split releases an active pointer drag.
 
 ```blit
 import ui
 
 split := ui.hsplit([ui.label("Assets"), ui.label("Preview")], spacing = 8)
+split.focused.connect(fn() print("Split divider focused") end)
 ui.skin_part(split, ui.part.DIVIDER, #263747)
 ui.skin_part(split, ui.part.HANDLE, #71859d)
 ui.skin_part(split, ui.part.HANDLE, #7fbcfa, state = ui.state.PRESSED)
+ui.focus(split)
 free(split)
 ```
 

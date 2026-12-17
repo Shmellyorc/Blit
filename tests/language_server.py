@@ -225,6 +225,8 @@ print(outer())
          {"seed", "int", "float", "choose", "shuffle"}),
         ('import ui\nui.button("Run").\n', 'ui.button("Run").',
          {"pressed", "changed", "focused", "blurred", "drag_started", "drag_entered", "drag_exited", "drag_ended", "refs"}),
+        ('import ui\nui.vsplit().\n', "ui.vsplit().",
+         {"focused", "blurred", "drag_started", "drag_entered", "drag_exited", "drag_ended", "refs"}),
         ('import ui\nui.panel().\n', "ui.panel().",
          {"drag_started", "drag_entered", "drag_exited", "drag_ended", "refs"}),
         ('import ui\nui.treeview().\n', "ui.treeview().",

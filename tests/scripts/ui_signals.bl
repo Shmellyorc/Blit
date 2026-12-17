@@ -1,3 +1,4 @@
+import input
 import ui
 
 captions := ["One", "Two"]
@@ -447,4 +448,36 @@ catch problem
     assert(problem == "ui.menuitem: submenu must be a PopupMenu")
 end
 free(bad_submenu)
+
+fn verify_split_focus(split : ui_node)
+    events := []
+    defer free(events)
+    split.focused.connect(fn() add(events, "focused") end)
+    split.blurred.connect(fn() add(events, "blurred") end)
+    ui.focus(split) // A visible divider can receive focus before the first layout.
+    ui.focus(split)
+    assert(ui.focused() == split and count(events) == 1 and events[0] == "focused")
+    ui.layout(split, size = vec2(90, 90))
+    second := ui.child(split, 1)
+    ui.style(second, visible = false)
+    try
+        ui.focus(split)
+        assert(false)
+    catch problem
+        assert(problem == "ui.focus: only enabled and visible controls can receive focus")
+    end
+    input.poll()
+    ui.update(split, size = vec2(90, 90))
+    assert(ui.focused() == nil and count(events) == 2 and events[1] == "blurred")
+    ui.style(second, visible = true)
+    ui.focus(split)
+    assert(ui.focused() == split and count(events) == 3 and events[2] == "focused")
+    ui.focus(nil)
+    assert(count(events) == 4 and events[3] == "blurred")
+end
+
+splits := [ui.splitpanel([ui.panel(), ui.panel()], axis = ui.axis.VERTICAL),
+    ui.hsplit([ui.panel(), ui.panel()]), ui.vsplit([ui.panel(), ui.panel()])]
+for split in splits then verify_split_focus(split) end
+free(splits)
 print("UI signals and focused lifetimes verified")

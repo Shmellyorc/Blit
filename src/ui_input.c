@@ -1565,7 +1565,9 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
         }
     }
     UiNode *pressed = resolve(context, interaction->pressed);
-    if (!failure && ui_focusable(pressed) && ui_inside_tree(pressed, root)) {
+    if (!ui_focusable(pressed) || !ui_inside_tree(pressed, root)) {
+        interaction->pressed = (ObjectHandle){0};
+    } else if (!failure) {
         if (pressed->kind == UI_COLORPICKER) {
             if (input->pointer_down || input->pointer_released || input->pointer_canceled) *consumed = true;
             failure = picker_pointer(interaction, pressed, pressed->bounds, input, notices);

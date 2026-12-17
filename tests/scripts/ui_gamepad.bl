@@ -10,11 +10,12 @@ folders := ui.filedialog(directories = true)
 assets := ui.listview(size = vec2(140, 50))
 destination := ui.listview(size = vec2(140, 62))
 editor := ui.textbox("Drop here")
+split := ui.vsplit([ui.panel(), ui.panel()], size = vec2(140, 80))
 root := ui.vbox([
     ui.button("Begin", name = "begin"),
     ui.checkbox("Automatic", name = "automatic"),
     ui.slider(0, 8, value = 2, increment = 1, name = "level"),
-    folders, assets, destination, editor
+    folders, assets, destination, editor, split
 ])
 first := ui.find(root, "begin")
 check := ui.find(root, "automatic")
@@ -57,7 +58,7 @@ first.pressed.connect(start_drag)
 ui.focus(first)
 fn verify_gamepad()
     phase := 0
-    for phase < 10 then
+    for phase < 12 then
         assert(time.unscaled_elapsed() < 4, "gamepad UI stopped at phase {phase}")
         input.poll()
         ui.update(root, size = vec2(660, 460))
@@ -90,7 +91,14 @@ fn verify_gamepad()
             phase = 9
         else if phase == 9 and ui.text(editor) == "From gamepad" then
             assert(not ui.dragging() and ui.focused() == editor)
+            ui.focus(split)
             phase = 10
+        else if phase == 10 and ui.split_position(split) > 0.5 then
+            assert(ui.focused() == split and ui.split_position(split) < 0.551)
+            phase = 11
+        else if phase == 11 and ui.split_position(split) < 0.51 then
+            assert(ui.focused() == split and ui.split_position(split) > 0.499)
+            phase = 12
         end
         await time.wait(0.01, unscaled = true)
     end

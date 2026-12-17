@@ -1611,6 +1611,11 @@ Container arguments are `(children, spacing = 0, padding = 0, size = vec2(-1, -1
 Omit children for an empty node. Supply columns to grids and anchor to anchor containers.
 The new panels accept `children`, `spacing`, `padding`, `size`, and `name`, followed by their applicable options above.
 
+A split divider can receive focus while both panes are visible. SplitPanel,
+HSplit, and VSplit expose `.focused` and `.blurred`. Arrow keys or the
+controller D-pad move the focused divider along its axis. Disabling the
+split during a pointer drag releases its capture.
+
 After layout, `ui.canvas_bounds(view)` returns the destination rectangle for
 a CanvasView's image in root coordinates. It accounts for padding and
 proportional fitting. A view with no drawable canvas returns an empty rectangle.

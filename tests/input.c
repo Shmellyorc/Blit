@@ -55,6 +55,31 @@ static int split_drag(void)
     CHECK(!ui_update(&interaction, split, frame, split_lookup, split, &notices, &consumed) && consumed);
     double fraction = ui_layout_options(split).split;
     CHECK(fraction > 0.649 && fraction < 0.651);
+
+    CHECK(!ui_layout(split, NULL, (Vec2){0, 0}, (Vec2){106, 30}));
+    frame = (UiInputFrame){.pointer = {ui_bounds(first).width + 1, 10}, .viewport = {0, 0, 106, 30},
+                           .pointer_present = true, .pointer_pressed = true, .pointer_down = true};
+    CHECK(!ui_update(&interaction, split, frame, split_lookup, split, &notices, &consumed) && consumed);
+    CHECK(object_handle_equal(interaction.pressed, ui_handle(split)));
+    UiStyle style = ui_authored_style(split);
+    style.enabled = false;
+    CHECK(!ui_set_style(split, style, 0));
+    frame.pointer_pressed = false;
+    CHECK(!ui_update(&interaction, split, frame, split_lookup, split, &notices, &consumed));
+    CHECK(interaction.focused.generation == 0 && interaction.pressed.generation == 0);
+    style.enabled = true;
+    CHECK(!ui_set_style(split, style, 0));
+    frame.pointer.x = 88;
+    CHECK(!ui_update(&interaction, split, frame, split_lookup, split, &notices, &consumed) && !consumed);
+    CHECK(ui_layout_options(split).split == fraction);
+    frame.pointer_down = false;
+    frame.pointer_released = true;
+    CHECK(!ui_update(&interaction, split, frame, split_lookup, split, &notices, &consumed));
+    frame.pointer = (Vec2){ui_bounds(first).width + 1, 10};
+    frame.pointer_released = false;
+    frame.pointer_pressed = frame.pointer_down = true;
+    CHECK(!ui_update(&interaction, split, frame, split_lookup, split, &notices, &consumed) && consumed);
+    CHECK(object_handle_equal(interaction.pressed, ui_handle(split)));
     ui_discard_notices(&notices);
     ui_destroy(second);
     ui_destroy(first);

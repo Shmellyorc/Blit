@@ -359,7 +359,9 @@ static bool kind_can_focus(UiKind kind)
 
 bool ui_can_focus(const UiNode *node)
 {
-    return ui_has_items(node) || kind_can_focus(node->kind) || (ui_split_kind(node->kind) && node->visible_children == 2);
+    return ui_has_items(node) || kind_can_focus(node->kind) ||
+           (ui_split_kind(node->kind) && node->child_count == 2 &&
+            ui_in_flow(node->children[0]) && ui_in_flow(node->children[1]));
 }
 
 bool ui_event_supported(UiKind kind, UiEvent event)
@@ -367,7 +369,7 @@ bool ui_event_supported(UiKind kind, UiEvent event)
     switch (event) {
     case UI_EVENT_PRESSED: return kind == UI_BUTTON || kind == UI_TEXTUREBUTTON || kind == UI_CUSTOM || kind == UI_MENUITEM;
     case UI_EVENT_FOCUSED: case UI_EVENT_BLURRED:
-        return kind_can_focus(kind) || ui_is_collection_kind(kind);
+        return kind_can_focus(kind) || ui_is_collection_kind(kind) || ui_split_kind(kind);
     case UI_EVENT_ACTIVATED: return ui_is_collection_kind(kind);
     case UI_EVENT_EXPANSION_CHANGED: return kind == UI_TREEVIEW;
     case UI_EVENT_DRAG_STARTED: case UI_EVENT_DRAG_ENTERED: case UI_EVENT_DRAG_EXITED: case UI_EVENT_DRAG_ENDED:

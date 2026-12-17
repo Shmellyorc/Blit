@@ -137,6 +137,7 @@ def main():
                 ])
             events.extend([
                 (80, 45, b""), (80, 45, press), (100, 45, b""), (100, 45, release), (170, 100, b""),
+                (80, 55, b""), (80, 55, press), (185, 95, b""), (185, 95, release),
             ])
             for x, y, event in events:
                 trace.extend(struct.pack("<QHBBdddddd", 16666667, bool(event), 1, 0, x, y, 0, 0, 0, 0))

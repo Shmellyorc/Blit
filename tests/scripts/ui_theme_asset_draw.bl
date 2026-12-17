@@ -288,44 +288,70 @@ popup_picker := ui.colorpickerbutton("Paint")
 check_popup(popup_picker, vec2(2, 28))
 free(popup_picker)
 
-grip_theme := {rules := [{control := ui.control.HSPLIT, parts := [
+grip_theme := {rules := [{control := ui.control.ALL, parts := [
     {part := ui.part.DIVIDER, color := #213643},
+    {part := ui.part.DIVIDER, state := ui.state.HOVERED, color := #2e4257},
+    {part := ui.part.DIVIDER, state := ui.state.PRESSED, color := #193349},
+    {part := ui.part.DIVIDER, state := ui.state.FOCUSED, color := #29465c},
+    {part := ui.part.DIVIDER, state := ui.state.DISABLED, color := #182129},
     {part := ui.part.HANDLE, color := #65788f},
     {part := ui.part.HANDLE, state := ui.state.HOVERED, color := #4f9ecc},
     {part := ui.part.HANDLE, state := ui.state.PRESSED, image := "assets/atlas.bmp",
      patch := ninepatch(rect(0, 0, 8, 8), rect(1, 1, 1, 1))},
-    {part := ui.part.HANDLE, state := ui.state.FOCUSED, color := #92b9ea}
+    {part := ui.part.HANDLE, state := ui.state.FOCUSED, color := #92b9ea},
+    {part := ui.part.HANDLE, state := ui.state.DISABLED, color := #405365}
 ]}]}
 ui.save_theme("assets/split.uitheme", grip_theme)
 free(grip_theme)
 split := ui.hsplit([ui.panel(), ui.panel()], size = vec2(160, 90), spacing = 10)
+vertical := ui.splitpanel([ui.panel(), ui.panel()], axis = ui.axis.VERTICAL, size = vec2(160, 110), spacing = 10)
+ui.style(ui.child(vertical, 1), minimum = vec2(0, 28))
 split_skin := ui.load_theme("assets/split.uitheme")
 ui.set_theme(split, split_skin)
+ui.set_theme(vertical, split_skin)
 free(split_skin)
-fn split_pixels(divider_x : int, grip : color)
+fn split_pixels(node : ui_node, strip : vec2, center : vec2, divider : color, grip : color)
     draw.clear(#071625)
-    ui.draw(split)
+    ui.draw(node)
     pixels := canvas.to_image(popup_target)
     defer free(pixels)
-    assert(image.get_pixel(pixels, divider_x, 10) == #213643)
-    assert(image.get_pixel(pixels, divider_x, 45) == grip)
+    assert(image.get_pixel(pixels, convert(strip.x, "int"), convert(strip.y, "int")) == divider)
+    assert(image.get_pixel(pixels, convert(center.x, "int"), convert(center.y, "int")) == grip)
 end
 
-fn split_frame(divider_x : int, grip : color)
+fn horizontal_frame(divider_x : int, divider : color, grip : color)
     input.poll()
     ui.update(split)
-    split_pixels(divider_x, grip)
+    split_pixels(split, vec2(divider_x, 10), vec2(divider_x, 45), divider, grip)
 end
 
-split_pixels(80, #65788f)
-split_frame(80, #4f9ecc)
-split_frame(80, #dca050)
-split_frame(100, #dca050)
-split_frame(100, #4f9ecc)
-split_frame(100, #92b9ea)
+fn vertical_frame(divider_y : int, divider : color, grip : color)
+    input.poll()
+    ui.update(vertical)
+    split_pixels(vertical, vec2(10, divider_y), vec2(80, divider_y), divider, grip)
+end
+
+split_pixels(split, vec2(80, 10), vec2(80, 45), #213643, #65788f)
+horizontal_frame(80, #2e4257, #4f9ecc)
+horizontal_frame(80, #193349, #dca050)
+horizontal_frame(100, #193349, #dca050)
+horizontal_frame(100, #2e4257, #4f9ecc)
+horizontal_frame(100, #29465c, #92b9ea)
 ui.skin_part(split, ui.part.HANDLE, #00000000, state = ui.state.FOCUSED)
-split_pixels(100, #213643)
+split_pixels(split, vec2(100, 10), vec2(100, 45), #29465c, #29465c)
+ui.style(split, enabled = false)
+split_pixels(split, vec2(100, 10), vec2(100, 45), #182129, #405365)
 free(split)
+
+split_pixels(vertical, vec2(10, 55), vec2(80, 55), #213643, #65788f)
+vertical_frame(55, #2e4257, #4f9ecc)
+vertical_frame(55, #193349, #dca050)
+vertical_frame(77, #193349, #dca050)
+vertical_frame(77, #29465c, #92b9ea)
+assert(ui.bounds(ui.child(vertical, 1)).height == 28)
+ui.style(vertical, enabled = false)
+split_pixels(vertical, vec2(10, 77), vec2(80, 77), #182129, #405365)
+free(vertical)
 draw.target(nil)
 free(popup_target)
 free(picker_target)
