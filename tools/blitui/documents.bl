@@ -44,6 +44,7 @@ export fn replace_blueprint(document : dict, current : dict)
     clear(document.past)
     clear(document.future)
     clear(document.expanded)
+    if document.preview_rows != nil then clear(document.preview_rows) end
     document.tree = remove(current, "tree")
     document.node_ids = new_node_ids(first, count_nodes)
     document.next_node_id += count_nodes

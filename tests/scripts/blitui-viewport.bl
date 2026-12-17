@@ -347,6 +347,146 @@ fn check_preview_menu_and_anchor()
     free(target)
 end
 
+fn check_materialized_tree()
+    tree := ui.treeview()
+    target := canvas.create(138, 86)
+    records := [{id := 4, text := "Root", expanded := true}, {id := 90000000007, text := "Branch", parent := 4},
+        {id := 6, text := "Next"}]
+    ui.set_items(tree, records, item_size = vec2(96, 22))
+    free(records)
+    ui.set_item_template(tree, fn() -> ui_node
+        child := ui.panel(size = vec2(140, 38))
+        ui.skin_part(child, ui.part.BACKGROUND, #7464b6)
+        return ui.panel(child)
+    end, caption = "")
+    draw.target(target)
+    draw.clear(#18222a)
+    ui.draw(tree, size = vec2(116, 58))
+    item := ui.item_row(tree, id = 90000000007)
+    assert(item != nil and item.id == 90000000007)
+    leaf := ui.child(item.node, 0)
+    row := ui.bounds(item.node)
+    details := ui.layout_info(leaf)
+    assert(details.visible_bounds == row, "Row content is clipped to the TreeView cell after its gutter")
+    free(details)
+    point := vec2(row.x + 3, row.y + 4)
+    at := ui.item_row(tree, position = point)
+    assert(at.node == item.node and ui.pick(tree, point) == leaf)
+    assert(ui.pick(tree, vec2(row.x - 2, point.y)) == tree)
+    pixels := canvas.to_image(target)
+    assert(image.get_pixel(pixels, convert(point.x, "int"), convert(point.y, "int")) == #7464b6)
+    free(pixels)
+    free(at)
+    free(item)
+
+    ui.set_scroll(tree, vec2(0, 5))
+    assert(ui.item_row(tree) == nil, "A scroll invalidates the old mapping until the next draw")
+    ui.draw(tree, size = vec2(116, 58))
+    first := ui.item_row(tree)
+    details = ui.layout_info(ui.child(first.node, 0))
+    assert(first.id == 4 and details.visible_bounds.height == 17)
+    free(details)
+    free(first)
+    ui.set_item_expanded(tree, 4, false)
+    assert(ui.item_row(tree) == nil, "Collapsing a branch must invalidate reused row slots")
+    ui.draw(tree, size = vec2(116, 58))
+    assert(ui.item_row(tree, id = 90000000007) == nil)
+    free(tree)
+    draw.target(nil)
+    free(target)
+end
+
+fn check_row_templates(root : string) -> dict
+    draft := {control := ui.control.PANEL, children := [
+        {control := ui.control.GRIDVIEW, refs := ["grid"], properties := {offset := vec2(10, 12), size := vec2(144, 92),
+            item_size := vec2(52, 30), items := [{id := 41, text := "First"}, {id := 90000000007, text := "Second"}]},
+            item_template := {control := ui.control.PANEL, children := [
+                {control := ui.control.PANEL, properties := {name := "Marker", size := vec2(18, 12),
+                    offset := vec2(4, 6), background := #bb6358}}
+            ]}},
+        {control := ui.control.LISTVIEW, properties := {offset := vec2(176, 12), size := vec2(126, 100), item_size := vec2(112, 78)},
+            item_template := {control := ui.control.PANEL, children := [
+                {control := ui.control.TREEVIEW, properties := {size := vec2(105, 54), item_size := vec2(95, 24)},
+                    item_template := {control := ui.control.PANEL, children := [
+                        {control := ui.control.PANEL, properties := {name := "Example marker", size := vec2(19, 11),
+                            background := #429d75}}
+                    ]}}
+            ]}}
+    ]}
+    file := "row-templates.ui"
+    ui.save_blueprint(file, draft, root = root)
+    free(draft)
+    original := ui.asset_revision(file, root = root)
+    designer.open_workspace(path.join(root, file))
+    ui.activate(named("viewport_fit"))
+    ui.set_value(named("viewport_snap"), false)
+    hierarchy := named("hierarchy")
+    ui.select_item(hierarchy, 3)
+    designer.draw()
+    assert(text.ends_with(ui.text(named("viewport_readout")), "18 × 12"), "The authored row template must have a viewport guide")
+
+    size := vec2(320, 180)
+    target := canvas.create(320, 180)
+    live := ui.load(path.join(root, file))
+    draw.target(target)
+    draw.clear(#0e121a)
+    ui.draw(live, size = size)
+    second := ui.item_row(live.refs.grid, id = 90000000007)
+    assert(second != nil)
+    box := ui.bounds(ui.child(second.node, 0))
+    free(second)
+    runtime := canvas.to_image(target)
+    draw.target(nil)
+    free(target)
+    free(live)
+    design := canvas.to_image(designer.surface_canvas)
+    x := convert(box.x + 3, "int")
+    y := convert(box.y + 2, "int")
+    assert(image.get_pixel(runtime, x, y) == #bb6358 and image.get_pixel(design, x, y) == #bb6358)
+    free(runtime)
+    free(design)
+
+    ui.select_item(hierarchy, 8)
+    designer.draw()
+    assert(text.ends_with(ui.text(named("viewport_readout")), "19 × 11"), "An empty nested template must materialize examples at both levels")
+    design = canvas.to_image(designer.surface_canvas)
+    found : any = nil
+    for row in 80 then
+        for column in 116 then
+            if image.get_pixel(design, 176 + column, 12 + row) == #429d75 then
+                found = vec2(176 + column, 12 + row)
+                break
+            end
+        end
+        if found != nil then break end
+    end
+    assert(found != nil)
+    free(design)
+    designer.toggle_preview()
+    designer.draw()
+    design = system.screenshot()
+    assert(image.get_pixel(design, convert(found.x, "int"), convert(found.y, "int")) != #429d75)
+    free(design)
+    designer.toggle_preview()
+    designer.draw()
+    ui.activate(named("save_button"))
+    assert(ui.asset_revision(file, root = root) == original, "Sample collection data must stay out of saved blueprints")
+
+    ui.select_item(hierarchy, 0, selected = false)
+    ui.select_item(hierarchy, 8, selected = false)
+    designer.draw()
+    design = canvas.to_image(designer.surface_canvas)
+    assert(image.get_pixel(design, convert(found.x, "int"), convert(found.y, "int")) != #429d75)
+    free(design)
+    screen := ui.canvas_bounds(named("viewport_image"))
+    scale := vec2(screen.width / size.x, screen.height / size.y)
+    origin := vec2(screen.x, screen.y)
+    click := origin + vec2(x * scale.x, y * scale.y)
+    handle := origin + vec2((box.x + box.width) * scale.x, (box.y + box.height) * scale.y)
+    finish := handle + vec2(6 * scale.x, 4 * scale.y)
+    return {click := click, handle := handle, finish := finish, readout := "{convert(box.x, "int")}, {convert(box.y, "int")}"}
+end
+
 fn poll()
     input.poll()
     designer.update(0)
@@ -405,8 +545,12 @@ export fn run(root : string, mode : string)
         check_hidden_branch(root)
         check_floating_geometry()
         check_preview_menu_and_anchor()
+        check_materialized_tree()
         sample := check_nested_overlays(root)
-        print(first.x, first.y, first.width, first.height, sample.x, sample.y)
+        row := check_row_templates(root)
+        defer free(row)
+        print(first.x, first.y, first.width, first.height, sample.x, sample.y,
+            row.click.x, row.click.y, row.handle.x, row.handle.y, row.finish.x, row.finish.y)
         return
     end
 
@@ -502,4 +646,19 @@ export fn run(root : string, mode : string)
     revision := ui.asset_revision("nested-overlays.ui", root = root)
     ui.activate(named("save_button"))
     assert(ui.asset_revision("nested-overlays.ui", root = root) == revision)
+
+    row := check_row_templates(root)
+    defer free(row)
+    poll()
+    poll()
+    assert(text.starts_with(ui.text(named("node_title")), "Marker"))
+    assert(text.starts_with(ui.text(named("viewport_readout")), row.readout), "The guide must follow the clicked logical item")
+    for frame in 3 then poll() end
+    ui.activate(named("save_button"))
+    saved := ui.read_blueprint("row-templates.ui", root = root)
+    saved_size := saved.children[0].item_template.children[0].properties.size
+    near(saved_size.x, 24)
+    near(saved_size.y, 16)
+    assert(saved.children[1].properties.items == nil)
+    free(saved)
 end

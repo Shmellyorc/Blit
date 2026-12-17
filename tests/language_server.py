@@ -638,6 +638,7 @@ layer := hud.window()
 owner := hud.panel(layer)
 hud.get_tooltip(owner)
 hud.pick(owner, vec2(1, 1), viewport = rect(0, 0, 100, 100), preview_overlay = layer)
+hud.item_row(hud.gridview(), position = vec2(4, 7))
 '''
     assert replace(viewport, version + 73) == []
     hints = client.query("textDocument/signatureHelp", choose(source_uri, viewport, 1, "filter ="))
@@ -651,12 +652,16 @@ hud.pick(owner, vec2(1, 1), viewport = rect(0, 0, 100, 100), preview_overlay = l
     assert "get_tooltip(node : ui_node) -> any" in hover["contents"]["value"], hover
     hints = client.query("textDocument/signatureHelp", choose(source_uri, viewport, 8, "preview_overlay ="))
     assert "viewport : rect" in hints["signatures"][0]["label"] and hints["activeParameter"] == 2, hints
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, viewport, 9, "position =", True))
+    assert "position : vec2" in hints["signatures"][0]["label"] and hints["activeParameter"] == 2, hints
+    hover = client.query("textDocument/hover", choose(source_uri, viewport, 9, "item_row"))
+    assert "item_row(node : ui_node" in hover["contents"]["value"], hover
     unfinished = viewport + "window.filter.\nhud.\n"
     replace(unfinished, version + 74)
-    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 9, "window.filter.", True))
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 10, "window.filter.", True))
     assert {item["label"] for item in choices} == {"LINEAR", "NEAREST"} | ENUM_TYPE_METHODS, choices
-    items = client.query("textDocument/completion", choose(source_uri, unfinished, 10, "hud.", True))
-    assert {"set_viewport", "reset_viewport", "get_tooltip", "pick"} <= {item["label"] for item in items}, items
+    items = client.query("textDocument/completion", choose(source_uri, unfinished, 11, "hud.", True))
+    assert {"set_viewport", "reset_viewport", "get_tooltip", "pick", "item_row"} <= {item["label"] for item in items}, items
 
     level = 'import tilemap\nmap := tilemap.load("demo.ldtk")\nmetadata := tilemap.info(map = map)\n'
     assert replace(level, version + 75) == []

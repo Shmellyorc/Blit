@@ -471,6 +471,7 @@ const char *ui_set_item_expanded(UiNode *node, int64_t id, bool expanded, bool *
         size_t active = collection->active;
         project_tree(collection);
         if (collection->active != active) collection->pending_reveal = collection->active;
+        ui_invalidate_item_rows(node);
         ui_dirty(node, false);
     }
     return NULL;
@@ -509,6 +510,7 @@ static void move_tree_item(UiNode *node, size_t moving, size_t destination, UiTr
     size_t active = collection->active;
     project_tree(collection);
     if (active != collection->active) collection->pending_reveal = collection->active;
+    ui_invalidate_item_rows(node);
     ui_dirty(node, false);
 }
 
@@ -946,6 +948,32 @@ UiNode *ui_item_row_node(const UiNode *view, size_t position)
     return view->children[slot];
 }
 
+void ui_invalidate_item_rows(UiNode *view)
+{
+    if (view->node_overrides && view->node_overrides->item_template) view->node_overrides->item_template->end = 0;
+}
+
+UiNode *ui_visible_item_row(const UiNode *view, const int64_t *id, const Vec2 *point, int64_t *item)
+{
+    if (!ui_has_items(view) || !ui_item_template(view)) return NULL;
+    const UiCollection *collection = ui_collection(view);
+    size_t position;
+    if (id || point) {
+        size_t index = id ? find_id(collection, *id) : ui_collection_at(view, *point);
+        if (index == SIZE_MAX) return NULL;
+        position = ui_collection_row(collection, index);
+    } else {
+        position = ui_next_item_row(view, SIZE_MAX);
+    }
+    if (position == SIZE_MAX) return NULL;
+    UiNode *row = ui_item_row_node(view, position);
+    if (!row || row->suppressed) return NULL;
+    for (const UiNode *ancestor = view; ancestor; ancestor = ancestor->parent)
+        if (!ui_participates(ancestor)) return NULL;
+    if (item) *item = collection->items[ui_collection_index(collection, position)].id;
+    return row;
+}
+
 Rect ui_collection_item_area(const UiNode *view, size_t position)
 {
     Rect row = ui_collection_rect(view, position);
@@ -982,6 +1010,7 @@ double ui_collection_scroll_limit(const UiNode *node, Rect content)
 void ui_collection_arrange(UiNode *node, Rect content)
 {
     UiCollection *collection = node->node_overrides->collection;
+    ui_invalidate_item_rows(node);
     const bool grid = node->kind == UI_GRIDVIEW;
     double gap = node->style.spacing;
     collection->width = grid ? fmin(content.width, collection->item_size.x) : content.width;

@@ -100,8 +100,12 @@ Hierarchy reveals it on the design canvas. Selecting outside that branch
 restores the authored page or fold state. Interactive preview starts with
 the authored state. Select an attached tooltip, nested window, or one of its
 children in the Hierarchy to display the overlay in the design viewport.
-You can click the sampled content on the canvas to select it. Resize a
-selected local control with the handles on its
+You can click the sampled content on the canvas to select it. Selecting a row
+template or one of its children shows the materialized row. Click a control
+in a different row to move the guides to that item while editing the same
+template. An empty collection shows a temporary sample while its template
+is selected. Saved blueprints and **Run preview** use the authored items.
+Resize a selected local control with the handles on its
 outline. The parent layout still places the control and applies its size
 limits. A handle edits the corresponding dimension and the corner edits
 both. Use the preview resolution fields for the root viewport.

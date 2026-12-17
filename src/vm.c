@@ -9725,6 +9725,22 @@ static bool native_ui_items(Vm *vm, const Frame *frame, NativeId operation, cons
     if (!check_heap(vm, frame, span, heap_get_ui(&vm->heap, args[0].value, &node))) return false;
     if (vm->ui_row_building && heap_mutation_blocked(&vm->heap, args[0].value))
         return ui_failure(vm, frame, operation, "a row factory cannot change its layout tree");
+    if (operation == NATIVE_UI_ITEM_ROW) {
+        int64_t id, item;
+        bool has_id = args[1].bound && args[1].value.kind != VALUE_NIL;
+        const Vec2 *point = args[2].bound ? &args[2].value.as.vec2 : NULL;
+        if (has_id && (point || args[1].value.kind < VALUE_BYTE || args[1].value.kind > VALUE_INT ||
+                       !value_as_integer(args[1].value, &id) || id < 0))
+            return ui_failure(vm, frame, operation, "use a nonnegative integer ID or a position to find a materialized row");
+        UiNode *row = ui_visible_item_row(node, has_id ? &id : NULL, point, &item);
+        if (!row) {
+            *result = (Value){.kind = VALUE_NIL};
+            return true;
+        }
+        const char *fields[] = {"id", "node"};
+        Value values[] = {value_integer(item), heap_ui_ref(row)};
+        return named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, result);
+    }
     if (operation == NATIVE_UI_INVALIDATE_ITEM)
         return ui_failure(vm, frame, operation, ui_invalidate_item(node, args[1].value.as.integer));
     if (operation == NATIVE_UI_SET_ITEM_TEMPLATE) {
@@ -13250,6 +13266,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_ui_items(vm, frame, id, args, result);
     case NATIVE_UI_OPEN_POPUP: case NATIVE_UI_CLOSE_POPUP: case NATIVE_UI_POPUP_OPEN:
         return native_ui_overlay(vm, frame, id, args, result);
+    case NATIVE_UI_ITEM_ROW:
     case NATIVE_UI_SET_ITEMS: case NATIVE_UI_ITEM_SELECTION: case NATIVE_UI_SELECT_ITEM: case NATIVE_UI_SET_ITEM:
     case NATIVE_UI_ITEM_EXPANDED: case NATIVE_UI_SET_ITEM_EXPANDED: case NATIVE_UI_MOVE_TREE_ITEM: case NATIVE_UI_TREE_DROP_TARGET: case NATIVE_UI_SET_ITEM_TEMPLATE: case NATIVE_UI_INVALIDATE_ITEM:
         return native_ui_items(vm, frame, id, args, result);

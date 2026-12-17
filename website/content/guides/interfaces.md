@@ -1031,9 +1031,12 @@ Use **Run preview** to test the hover delay and content.
 
 On a ListView, GridView, or TreeView, choose **Edit → Add row template**.
 The collection's shared row pool fills the template's `caption` label
-from the logical item. You can also drag images, fonts, and themes from
-**Resources** onto compatible inspector properties. A drop on a
-ninepatch property opens the texture region and patch editor.
+from the logical item. Select the template in the hierarchy or click a
+rendered row control in the design viewport. The editor shows a temporary
+sample when the selected template belongs to an empty collection.
+**Run preview** starts with the authored items. You can also drag images,
+fonts, and themes from **Resources** onto compatible inspector properties.
+A drop on a ninepatch property opens the texture region and patch editor.
 
 To reuse a saved component, drag it from **Blueprints** into the
 hierarchy. A drop inside a collection with an available template slot

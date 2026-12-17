@@ -307,6 +307,8 @@ Value ui_item_binder(const UiNode *view);
 const UiItemTemplate *ui_item_template(const UiNode *view);
 size_t ui_next_item_row(const UiNode *view, size_t position);
 UiNode *ui_item_row_node(const UiNode *view, size_t position);
+void ui_invalidate_item_rows(UiNode *view);
+UiNode *ui_visible_item_row(const UiNode *view, const int64_t *id, const Vec2 *point, int64_t *item);
 bool ui_needs_item_binding(const UiNode *view, size_t position, int64_t *id);
 const char *ui_record_item_binding(UiNode *view, size_t position);
 const char *ui_invalidate_item(UiNode *view, int64_t id);

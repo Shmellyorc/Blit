@@ -1704,6 +1704,7 @@ localization replaces the spans.
 | `ui.select_item(node, id, selected = true)` | Change an enabled item's selection. Selecting a visible item reveals it. |
 | `ui.set_item_template(node, factory, caption = "caption", bind)` | Use a synchronous factory function or a prepared UI blueprint for rows or tiles. Pass nil to restore caption-only rendering. |
 | `ui.invalidate_item(node, id)` | Run the item's binder again the next time the item is visible. Use this after changing application data that the binder reads. |
+| `ui.item_row(node : ui_node, id, position : vec2) -> any` | Return an owned `{id, node}` dictionary for a materialized template row, or nil. Use an item ID, a position in root coordinates, or neither for the first available row. |
 
 Configure an empty ListView, GridView, or TreeView with up to 1,000,000 logical
 items. ListView and TreeView fill the available row width and use the height
@@ -1722,6 +1723,12 @@ position follow enabled IDs that still exist. The optional retained mode
 uses memory proportional to the item count, so use it for small collections
 that need per-item node state. Use the ordinary ListView child constructor
 for variable-sized retained children.
+
+Query `ui.item_row` after `ui.draw` or `ui.update` has materialized the row
+templates. The dictionary borrows its row node from the collection. Requery
+after layout, scrolling, or changes to the collection. Virtualized nodes may
+be reused for another item. `ui.pick` can select content inside materialized
+rows and respects the same cell clipping as drawing.
 
 Click to select an enabled item. A multiple-selection view toggles the clicked
 item and preserves the rest. Arrow keys and the gamepad D-pad move the active

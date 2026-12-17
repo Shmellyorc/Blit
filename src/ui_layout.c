@@ -1161,8 +1161,12 @@ static Rect visual_layout_bounds(const UiNode *node, const UiNode *preview_overl
 {
     if (!ui_participates(node)) return (Rect){0};
     Rect visible = node->bounds;
-    for (const UiNode *ancestor = node; ancestor; ancestor = ancestor->parent) {
-        if (ancestor != node) visible = ui_child_viewport(ancestor, visible);
+    const UiNode *child = NULL;
+    for (const UiNode *ancestor = node; ancestor; child = ancestor, ancestor = ancestor->parent) {
+        if (child) {
+            visible = ui_child_viewport(ancestor, visible);
+            if (ui_has_items(ancestor)) visible = ui_intersection(child->bounds, visible);
+        }
         if (ui_overlay_kind(ancestor->kind)) {
             // Floating layers paint in the viewport and bypass their host's scissor.
             const UiNode *root = ui_root(ancestor);

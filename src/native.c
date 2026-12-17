@@ -1412,6 +1412,9 @@ static const ParameterInfo ui_items_parameters[] = {
     GAME_PARAMETER("item_size", TYPE_VEC2), GAME_PARAMETER("multiple", TYPE_BOOL),
     GAME_PARAMETER("virtualized", TYPE_BOOL),
 };
+static const ParameterInfo ui_item_row_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("id", TYPE_ANY), GAME_PARAMETER("position", TYPE_VEC2),
+};
 static const ParameterInfo ui_item_selection_parameters[] = {GAME_PARAMETER("node", TYPE_UI_NODE)};
 static const ParameterInfo ui_set_item_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("id", TYPE_INT),
@@ -2527,6 +2530,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_TOOLTIP] = {TEXT("tooltip"), ui_popupmenu_parameters, 0, 3, TYPE_UI_NODE},
     [NATIVE_UI_SET_TOOLTIP] = {TEXT("set_tooltip"), ui_set_tooltip_parameters, 1, 3, TYPE_VOID},
     [NATIVE_UI_GET_TOOLTIP] = {TEXT("get_tooltip"), ui_node_parameters, 1, 1, TYPE_ANY},
+    [NATIVE_UI_ITEM_ROW] = {TEXT("item_row"), ui_item_row_parameters, 1, 3, TYPE_ANY},
     [NATIVE_UI_DRAG_SOURCE] = {TEXT("drag_source"), ui_drag_source_parameters, 1, 4, TYPE_VOID},
     [NATIVE_UI_DROP_TARGET] = {TEXT("drop_target"), ui_drop_target_parameters, 1, 4, TYPE_VOID},
     [NATIVE_UI_START_DRAG] = {TEXT("start_drag"), ui_start_drag_parameters, 1, 2, TYPE_BOOL},
@@ -2852,6 +2856,7 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_UI_PANEL, NATIVE_UI_TOGGLESWITCH, NATIVE_UI_SCROLL_LIMIT},
         {NATIVE_UI_PANEL, NATIVE_UI_SET_VIEWPORT, NATIVE_UI_RESET_VIEWPORT},
         {NATIVE_UI_PANEL, NATIVE_UI_GET_TOOLTIP, NATIVE_UI_GET_TOOLTIP},
+        {NATIVE_UI_PANEL, NATIVE_UI_ITEM_ROW, NATIVE_UI_ITEM_ROW},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},

@@ -921,6 +921,7 @@ const char *ui_set_scroll(UiNode *node, Vec2 scroll)
     }
     if (!same_size(node->scroll, scroll)) {
         node->scroll = scroll;
+        ui_invalidate_item_rows(node);
         ui_dirty(node, false);
     }
     return NULL;

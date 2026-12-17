@@ -134,7 +134,8 @@ def replay_viewport(app, root, packaged=None):
         measured = run(BLIT, app, "driver.bl", "--", root, "viewport_measure")
     else:
         measured = run(packaged, root, root, "viewport_measure")
-    x, y, width, height, sample_x, sample_y = map(float, measured.split())
+    (x, y, width, height, sample_x, sample_y, row_x, row_y, row_handle_x, row_handle_y,
+     row_finish_x, row_finish_y) = map(float, measured.split())
     target_x, target_y = x + width * 96 / 320, y + height * 60 / 180
     pick_x, pick_y = target_x + 30, target_y + 12
     scale_x, scale_y = width / 320 * 1.15, height / 180 * 1.15
@@ -185,7 +186,12 @@ def replay_viewport(app, root, packaged=None):
                       + mouse_frame(sibling_x + 18, sibling_y - 9)
                       + mouse_frame(sibling_x + 18, sibling_y - 9, b"\x04\x01")
                       + mouse_frame(sample_x, sample_y, b"\x03\x01")
-                      + mouse_frame(sample_x, sample_y, b"\x04\x01"))
+                      + mouse_frame(sample_x, sample_y, b"\x04\x01")
+                      + mouse_frame(row_x, row_y, b"\x03\x01")
+                      + mouse_frame(row_x, row_y, b"\x04\x01")
+                      + mouse_frame(row_handle_x, row_handle_y, b"\x03\x01")
+                      + mouse_frame(row_finish_x, row_finish_y)
+                      + mouse_frame(row_finish_x, row_finish_y, b"\x04\x01"))
     if packaged is None:
         result = run(BLIT, app, "--replay-input", trace, "driver.bl", "--", root, "viewport_replay")
     else:

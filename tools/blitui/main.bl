@@ -1775,13 +1775,41 @@ fn zoom_at(cursor : vec2, movement : float)
     set_camera(zoom, document.pan + (cursor - center) * (1 - zoom / document.zoom))
 end
 
-fn projection_child(parent : ui_node, row : dict) -> any
+fn projection_child(parent : ui_node, index : int) -> any
+    row := projection[index]
     if row.relation == "child" then return ui.child(parent, row.index) end
     if row.relation == "tooltip" then return ui.get_tooltip(parent) end
+    if row.relation == "item_template" then
+        document := documents[active]
+        id : any = nil
+        if document.preview_rows != nil then id = get(document.preview_rows, document.node_ids[index]) end
+        item : any = ui.item_row(parent, id = id)
+        if item == nil and id != nil then item = ui.item_row(parent) end
+        if item != nil then
+            defer free(item)
+            return item.node
+        end
+    end
     return nil
 end
 
-fn picked_row(hit : ui_node) -> int
+fn matches_projection(parent : ui_node, index : int, target : ui_node, position : vec2) -> bool
+    if projection[index].relation != "item_template" then return projection_child(parent, index) == target end
+    item := ui.item_row(parent, position = position)
+    if item == nil then return false end
+    defer free(item)
+    if item.node != target then return false end
+    document := documents[active]
+    if document.preview_rows == nil then document.preview_rows = {} end
+    key := document.node_ids[index]
+    if get(document.preview_rows, key) != item.id then
+        document.preview_rows[key] = item.id
+        preview.inspected = nil
+    end
+    return true
+end
+
+fn picked_row(hit : ui_node, position : vec2) -> int
     lineage := []
     defer free(lineage)
     node : any = hit
@@ -1797,7 +1825,7 @@ fn picked_row(hit : ui_node) -> int
         found := false
         for child < projection[id].after then
             row := projection[child]
-            if projection_child(node, row) == target then
+            if matches_projection(node, child, target, position) then
                 id = child
                 node = target
                 found = true
@@ -1943,7 +1971,7 @@ fn viewport_input(consumed : bool)
             size := dimensions()
             position := viewport.unproject(cursor, screen, size)
             hit := ui.pick(preview.root, position, preview_overlay = preview.sample, viewport = rect(0, 0, size.x, size.y))
-            if hit != nil then id = picked_row(hit) end
+            if hit != nil then id = picked_row(hit, position) end
         end
         select_from_view(id, extend)
     end
@@ -2159,11 +2187,10 @@ fn preview_node(index : int) -> any
     if row.parent < 0 then return preview.target end
     parent := preview_node(row.parent)
     if parent == nil then return nil end
-    return projection_child(parent, row)
+    return projection_child(parent, index)
 end
 
-fn choose_preview_sample() -> any
-    index := selected
+fn choose_preview_sample(index : int) -> any
     node : any = preview_node(index)
     for node != nil and index >= 0 then
         control := preview_control(docs.tree_node(projection[index]))
@@ -2182,12 +2209,72 @@ fn choose_preview_sample() -> any
     return nil
 end
 
+fn deepest_preview_row() -> int
+    index := selected
+    for index >= 0 and preview_node(index) == nil then index = projection[index].parent end
+    return index
+end
+
+fn compile_row_examples(document : dict, wanted : array) -> dict
+    if count(wanted) == 0 then return compile_preview(document.file, document.tree) end
+    draft := copy(document.tree, deep = true)
+    defer free(draft)
+    entries := docs.rows(draft)
+    defer free(entries)
+    for collection in wanted then
+        owner := docs.tree_node(entries[collection])
+        if owner.properties == nil then owner.properties = {} end
+        owner.properties.items = [{id := 0, text := "Sample item"}]
+    end
+    sample := compile_preview(document.file, draft)
+    sample.examples = copy(wanted)
+    return sample
+end
+
+fn sync_row_examples()
+    wanted := []
+    defer free(wanted)
+    index := selected
+    for index >= 0 then
+        row := projection[index]
+        if row.relation == "item_template" then
+            properties := docs.tree_node(projection[row.parent]).properties
+            if properties == nil or properties.items == nil or count(properties.items) == 0 then add(wanted, row.parent) end
+        end
+        index = row.parent
+    end
+    previous := preview.examples
+    if previous == nil and count(wanted) == 0 then return end
+    if previous != nil and count(previous) == count(wanted) then
+        same := true
+        for i in count(wanted) then
+            if previous[i] != wanted[i] then
+                same = false
+                break
+            end
+        end
+        if same then return end
+    end
+    try
+        clear_layout_drag()
+        preview = compile_row_examples(documents[active], wanted)
+        preview_dirty = true
+    catch problem
+        report(problem)
+    end
+end
+
 fn reveal_preview_selection()
-    if preview == nil or preview.inspected == selected then return end
+    if preview == nil or (preview.inspected == selected and preview.reached == selected) then return end
+    index := deepest_preview_row()
+    if preview.inspected == selected and preview.reached == index then return end
+    sync_row_examples()
     preview.inspected = selected
+    index = deepest_preview_row()
+    preview.reached = index
+    reached := index
     previous := preview.revealed
     revealed := {}
-    index := selected
     child := preview_node(index)
     for child != nil and projection[index].parent >= 0 then
         row := projection[index]
@@ -2230,7 +2317,7 @@ fn reveal_preview_selection()
         preview_dirty = true
     end
     preview.revealed = revealed
-    sample := choose_preview_sample()
+    sample := choose_preview_sample(reached)
     if preview.sample != sample then
         preview.sample = sample
         preview_dirty = true
@@ -2264,7 +2351,7 @@ export fn draw()
     end
     reveal_preview_selection()
     size := dimensions()
-    if preview_dirty then
+    for preview_dirty then
         if canvas.size(surface_canvas) != size then
             canvas.resize(surface_canvas, convert(size.x, "int"), convert(size.y, "int"))
         end
@@ -2277,6 +2364,7 @@ export fn draw()
         draw.target(nil)
         preview_dirty = false
         guides_dirty = true
+        if preview != nil and preview.reached != selected then reveal_preview_selection() end
     end
     ui.layout(desktop, size = layout_size)
     asset_scrollbar := blueprint_scrollbar

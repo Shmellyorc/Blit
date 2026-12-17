@@ -1226,7 +1226,10 @@ static const char *hit_node(UiNode *node, Rect clip, Vec2 point, UiHit *hit)
         return NULL;
     }
     const char *failure = NULL;
-    if (node->child_count && !ui_has_items(node) && ui_contains_point(content, point)) {
+    if (hit->visual && ui_has_items(node)) {
+        UiNode *item = ui_visible_item_row(node, NULL, &point, NULL);
+        if (item) failure = hit_node(item, ui_intersection(ui_child_viewport(node, clip), item->bounds), point, hit);
+    } else if (node->child_count && !ui_has_items(node) && ui_contains_point(content, point)) {
         if (!ui_paint_order(node)) return "out of memory ordering UI hit targets";
         for (size_t i = node->child_count; i > 0 && !hit->node && !failure; --i) {
             UiNode *child = node->paint[i - 1].node;

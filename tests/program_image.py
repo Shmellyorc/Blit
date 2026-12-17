@@ -161,6 +161,17 @@ free(root)
     pick_image.write_bytes(check_crc(preceding))
     result = command(PLAYER, "--bytecode", pick_image, status=1)
     assert b"native identifier is unavailable in this compiled image version" in result.stderr, result
+    preceding_count = 1016  # The version 4 table before ui.item_row.
+    struct.pack_into("<I", preceding, 12, preceding_count)
+    pick_image.write_bytes(check_crc(preceding))
+    assert not command(PLAYER, "--bytecode", pick_image).stderr
+    pick_entry.write_text(pick_source.replace("free(root)", "assert(ui.item_row(root) == nil)\nfree(root)"), encoding="utf-8")
+    command(EMITTER, pick_entry, pick_image)
+    preceding = bytearray(pick_image.read_bytes())
+    struct.pack_into("<I", preceding, 12, preceding_count)
+    pick_image.write_bytes(check_crc(preceding))
+    result = command(PLAYER, "--bytecode", pick_image, status=1)
+    assert b"native identifier is unavailable in this compiled image version" in result.stderr, result
 
     corrupt = assetless / "bad.blc"
     legacy = bytearray(raw)
