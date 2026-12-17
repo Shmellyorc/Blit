@@ -177,6 +177,9 @@ export desktop := ui.vbox([menubar, main_split, status_bar, welcome, folder_pick
 
 project : any
 catalog : any
+asset_paths : array[string] = []
+asset_ids : array[int] = []
+next_asset_id := 0
 documents := []
 projection := []
 row_indices := {}
@@ -266,23 +269,72 @@ fn doc_status()
     end
 end
 
+export fn asset_id(file : string) -> int
+    index := find(asset_paths, file)
+    if index == nil then return -1 end
+    return asset_ids[index]
+end
+
+fn catalog_asset(id : any) -> any
+    if id == nil then return nil end
+    index := find(asset_ids, id)
+    if index == nil then return nil end
+    return catalog.assets[index]
+end
+
+fn match_asset_ids(paths : array[string]) -> array[int]
+    ordered := copy(asset_paths)
+    defer free(ordered)
+    for file in paths then add(ordered, file) end
+    // The native catalog and string sort use the same byte order.
+    ordered.sort()
+    ids : array[int] = []
+    old_count := count(asset_paths)
+    new_count := count(paths)
+    previous := 0
+    current := 0
+    for file in ordered then
+        if current == new_count then break end
+        id := -1
+        if previous < old_count and asset_paths[previous] == file then
+            id = asset_ids[previous]
+            previous += 1
+        end
+        if paths[current] != file then continue end
+        if id < 0 then
+            id = next_asset_id
+            next_asset_id += 1
+        end
+        add(ids, id)
+        current += 1
+    end
+    return ids
+end
+
 fn populate_assets()
-    catalog = ui.project_assets(project)
+    paths : array[string] = []
+    next := {catalog := ui.project_assets(project), paths := paths}
+    defer free(next)
+    for asset in next.catalog.assets then add(paths, asset.path) end
+    next.ids = match_asset_ids(paths)
     files := []
     media := []
-    for index in count(catalog.assets) then
-        asset := catalog.assets[index]
+    defer free(files)
+    defer free(media)
+    for index, asset in next.catalog.assets then
+        id := next.ids[index]
         name := path.basename(asset.path)
         if asset.kind == "blueprint" or asset.kind == "component" then
-            add(files, { id := index, text := name })
+            add(files, { id := id, text := name })
         else
-            add(media, { id := index, text := "{name}\n{asset.kind}" })
+            add(media, { id := id, text := "{name}\n{asset.kind}" })
         end
     end
+    asset_paths = remove(next, "paths")
+    asset_ids = remove(next, "ids")
+    catalog = remove(next, "catalog")
     ui.set_items(blueprints, files, item_size = vec2(180, 26))
     ui.set_items(resources, media, item_size = vec2(104, 52))
-    free(files)
-    free(media)
 end
 
 fn select_field(id : int)
@@ -458,12 +510,10 @@ end
 
 fn preview_control(tree : dict) -> any
     if tree.control != nil then return tree.control end
-    if tree.component != nil and catalog != nil then
-        for asset in catalog.assets then
-            if asset.path == tree.component then return asset.root_control end
-        end
-    end
-    return nil
+    if tree.component == nil then return nil end
+    index := find(asset_paths, tree.component)
+    if index == nil then return nil end
+    return catalog.assets[index].root_control
 end
 
 fn compile_preview(file : string, tree : dict) -> dict
@@ -569,7 +619,11 @@ fn use_workspace(next : dict)
     close_all()
     themes.close()
     if project != nil then
-        if project.root != next.root then clear(clipboard) end
+        if project.root != next.root then
+            clear(clipboard)
+            clear(asset_paths)
+            clear(asset_ids)
+        end
         free(project)
     end
     project = copy(next, deep = true)
@@ -660,8 +714,10 @@ fn choose_create()
 end
 
 fn file_activated(id : int)
+    asset := catalog_asset(id)
+    if asset == nil then return end
     try
-        open_document(catalog.assets[id].path)
+        open_document(asset.path)
     catch problem
         report(problem)
     end
@@ -1315,7 +1371,8 @@ fn open_resources()
 end
 
 fn resource_activated(id : int)
-    asset := catalog.assets[id]
+    asset := catalog_asset(id)
+    if asset == nil then return end
     if selected_field >= 0 and props.resource(property_rows[selected_field].type) == asset.kind then
         pick_resource(path.join(project.root, asset.path))
     else if asset.kind == "theme" then
@@ -1344,11 +1401,13 @@ end
 fn edit_theme_file()
     selection := ui.item_selection(resources)
     defer free(selection)
-    if catalog == nil or count(selection) == 0 or catalog.assets[selection[0]].kind != "theme" then
+    asset : any = nil
+    if count(selection) > 0 then asset = catalog_asset(selection[0]) end
+    if asset == nil or asset.kind != "theme" then
         report("Select a theme in Resources first")
         return
     end
-    open_theme(catalog.assets[selection[0]].path)
+    open_theme(asset.path)
 end
 
 fn set_refs()
@@ -1603,23 +1662,14 @@ fn drag_node(source : ui_node, item : any) -> any
     if index <= 0 or projection[index].relation != "child" then return nil end
     document := documents[active]
     node := docs.tree_node(projection[index])
-    control := node.control
-    if control == nil then
-        for asset in catalog.assets then
-            if asset.path == node.component then
-                control = asset.root_control
-                break
-            end
-        end
-    end
-    return {id := item, control := control, title := docs.row_name(projection[index]),
+    return {id := item, control := preview_control(node), title := docs.row_name(projection[index]),
         generation := document.drag_generation}
 end
 
 fn drag_component(source : ui_node, item : any) -> any
-    if not editing() or catalog == nil or item == nil or item < 0 or item >= count(catalog.assets) then return nil end
-    asset := catalog.assets[item]
-    if asset.root_control == nil then return nil end
+    if not editing() then return nil end
+    asset := catalog_asset(item)
+    if asset == nil or asset.root_control == nil then return nil end
     document := documents[active]
     parents := docs.component_parents(catalog.assets, document.file)
     defer free(parents)
@@ -1718,9 +1768,9 @@ fn drop_node(target : ui_node, data : any, pointer : vec2, item : any, placement
 end
 
 fn drag_resource(source : ui_node, item : any) -> any
-    if not editing() or catalog == nil or item == nil or item < 0 or item >= count(catalog.assets) then return nil end
-    asset := catalog.assets[item]
-    if asset.kind != "image" and asset.kind != "font" and asset.kind != "theme" then return nil end
+    if not editing() then return nil end
+    asset := catalog_asset(item)
+    if asset == nil or (asset.kind != "image" and asset.kind != "font" and asset.kind != "theme") then return nil end
     document := documents[active]
     return {resource := asset.path, kind := asset.kind, title := path.basename(asset.path),
         root := project.root, generation := document.drag_generation}
@@ -2027,7 +2077,7 @@ fn save_defaults()
     end
 end
 
-fn reload_assets()
+export fn reload_assets()
     if project == nil then return end
     try
         populate_assets()
@@ -2448,6 +2498,8 @@ export fn exit()
     free(control_traits)
     free(drafts)
     free(clipboard)
+    free(asset_paths)
+    free(asset_ids)
     if project != nil then free(project) end
     if catalog != nil then free(catalog) end
 end

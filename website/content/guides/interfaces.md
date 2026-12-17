@@ -209,7 +209,8 @@ Save blueprint rebuilds saved blueprints that depend on the changed file.
 Choose **File → Rebuild linked blueprints** after changing components outside
 the editor or to retry an interrupted rebuild. **View → Refresh project
 assets** rescans the workspace. Both commands reload externally changed
-clean blueprint tabs and preserve unsaved drafts.
+clean blueprint tabs and preserve unsaved drafts. The asset browsers keep
+selected files by path and clear the selection when a file disappears.
 
 Select several nodes in the Hierarchy to copy, duplicate or remove them
 together. **Paste as children** adds the copied nodes to the inspected

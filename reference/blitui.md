@@ -67,6 +67,8 @@ blueprint. Use interactive preview to test hover behavior.
 missing component. Use **File → Rebuild linked blueprints** to refresh the
 whole workspace after external edits. **View → Refresh project assets**
 rescans the resources and reloads externally changed clean blueprint tabs.
+Selections in Blueprints and Resources follow their project-relative paths
+through a rescan. Removing an asset clears its selection and cancels its drag.
 Rebuilding also reloads clean tabs for edited components whose compiled
 files needed no rebuild. When a clean tab reloads, undo and redo start from
 the new content. Unsaved drafts keep their edits and history. If the draft's
