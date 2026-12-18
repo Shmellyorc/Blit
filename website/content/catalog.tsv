@@ -494,7 +494,7 @@ audio	bus_effect_move	function	void	bus : string	effect : int	position : int
 audio	bus_effect_clear	function	void	bus : string
 audio	render	function	array	frames : int
 input	key_down	function	bool	key : string
-input	key_pressed	function	bool	key : string
+input	key_pressed	function	bool	key : string	?shortcut : bool
 input	key_released	function	bool	key : string
 input	mouse_down	function	bool	button : string
 input	mouse_pressed	function	bool	button : string

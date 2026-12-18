@@ -742,6 +742,31 @@ with tempfile.TemporaryDirectory(prefix="blit-input-trace-") as temporary:
     assert frame.unpack_from(output, 12 + frame.size) == (25000000,) + (0,) * 9
     run(blit, "--virtual-time", "--replay-input", recorded, entry)
 
+    def shortcut_frame(*edges):
+        return frame.pack(16666667, len(edges), 0, 0, 0, 0, 0, 0, 0, 0) + b"".join(
+            struct.pack("<BHHB", kind, key, modifiers, 0) for kind, key, modifiers in edges
+        )
+
+    # SDL scancodes 29, 22, 224 and 227 are Z, S, Left Ctrl and Left GUI.
+    ctrl, gui = 0x0040, 0x0400
+    shortcut_trace = project / "shortcuts.inp"
+    shortcut_trace.write_bytes(
+        magic
+        + shortcut_frame((1, 224, ctrl), (1, 29, ctrl), (2, 29, ctrl), (2, 224, 0))
+        + shortcut_frame((1, 29, 0), (2, 29, 0))
+        + shortcut_frame((1, 227, gui), (1, 22, gui), (2, 22, gui), (2, 227, 0))
+    )
+    entry.write_text("""import input
+input.poll()
+assert(not input.key_down("Left Ctrl") and input.key_pressed("Z", shortcut = true))
+input.poll()
+assert(input.key_pressed("Z") and not input.key_pressed("Z", shortcut = true))
+input.poll()
+assert(not input.key_down("Left GUI") and input.key_pressed("S", shortcut = true))
+print("Shortcut modifiers verified")
+""", encoding="utf-8")
+    assert run(blit, "--virtual-time", "--replay-input", shortcut_trace, entry).stdout == "Shortcut modifiers verified\n"
+
     assets = project / "assets"
     (assets / "sub").mkdir(parents=True)
     for name in ["café.JSON", "sub/nested.json", "vanish.json", "zz-ignore.txt"]:

@@ -924,6 +924,9 @@ static const ParameterInfo audio_bus_effect_parameters[] = {
 };
 static const ParameterInfo audio_render_parameters[] = {GAME_PARAMETER("frames", TYPE_INT)};
 static const ParameterInfo input_key_parameters[] = {GAME_PARAMETER("key", TYPE_STRING)};
+static const ParameterInfo input_key_pressed_parameters[] = {
+    GAME_PARAMETER("key", TYPE_STRING), GAME_PARAMETER("shortcut", TYPE_BOOL),
+};
 static const ParameterInfo input_button_parameters[] = {GAME_PARAMETER("button", TYPE_STRING)};
 static const ParameterInfo input_gamepad_parameters[] = {GAME_PARAMETER("gamepad", TYPE_INT)};
 static const ParameterInfo input_gamepad_button_parameters[] = {
@@ -2278,7 +2281,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_AUDIO_BUS_EFFECT_CLEAR] = {TEXT("bus_effect_clear"), audio_bus_name_parameters, 1, 1, TYPE_VOID},
     [NATIVE_AUDIO_RENDER] = {TEXT("render"), audio_render_parameters, 1, 1, TYPE_ARRAY},
     [NATIVE_INPUT_KEY_DOWN] = {TEXT("key_down"), input_key_parameters, 1, 1, TYPE_BOOL},
-    [NATIVE_INPUT_KEY_PRESSED] = {TEXT("key_pressed"), input_key_parameters, 1, 1, TYPE_BOOL},
+    [NATIVE_INPUT_KEY_PRESSED] = {TEXT("key_pressed"), input_key_pressed_parameters, 1, 2, TYPE_BOOL},
     [NATIVE_INPUT_KEY_RELEASED] = {TEXT("key_released"), input_key_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_INPUT_MOUSE_DOWN] = {TEXT("mouse_down"), input_button_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_INPUT_MOUSE_PRESSED] = {TEXT("mouse_pressed"), input_button_parameters, 1, 1, TYPE_BOOL},

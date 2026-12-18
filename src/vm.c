@@ -6094,6 +6094,9 @@ static bool native_input(Vm *vm, const Frame *frame, NativeId operation, const S
         if (!input_failure(vm, frame, operation, failure)) {
             return false;
         }
+        if (down && operation == NATIVE_INPUT_KEY_PRESSED && args[1].bound && args[1].value.as.boolean) {
+            down = input_key_chord(vm->input, name, SDL_KMOD_CTRL | SDL_KMOD_GUI);
+        }
         *result = value_bool(down);
         return true;
     }

@@ -693,7 +693,7 @@ effect or its bus is removed. A bus holds up to 16 effects, with a total of
 
 | Function | Behavior |
 | --- | --- |
-| `input.key_down(key)`, `input.key_pressed(key)`, `input.key_released(key)` | Read held state or an edge for a physical key name such as `"Space"`, `"Left Shift"`, or `"A"`. OS key repeats leave the held state unchanged. |
+| `input.key_down(key)`, `input.key_pressed(key, shortcut = false)`, `input.key_released(key)` | Read held state or an edge for a physical key name such as `"Space"`, `"Left Shift"`, or `"A"`. With `shortcut = true`, the latest press of that key must have Ctrl or a GUI modifier held when it occurred. OS key repeats leave the held state unchanged. |
 | `input.mouse_down(button)`, `input.mouse_pressed(button)`, `input.mouse_released(button)` | Read a mouse button by name. Use `"left"`, `"middle"`, `"right"`, `"back"`, or `"forward"`. |
 | `input.mouse_canceled() -> bool` | Reports that the current input sample canceled mouse interaction, such as when the window lost focus. Check it before committing a custom drag on release. Focus loss still produces the usual button release edges. Retained UI handles cancellation automatically. |
 | `input.mouse_position()`, `input.mouse_delta()` | Return position and accumulated movement in logical window coordinates. Position requires a window. |
@@ -703,6 +703,8 @@ effect or its bus is removed. A bus holds up to 16 effects, with a total of
 Use `"Left GUI"` and `"Right GUI"` as portable physical names for the
 Windows, Command and Super keys. Platform names supplied by SDL also work.
 Binding capture and completion use the portable names for these keys.
+`input.key_pressed("S", shortcut = true)` still detects the chord when the
+modifier is released before the next input poll.
 
 An edge is visible throughout the current update and draw. Fixed updates
 consume pending edges and relative motion once, so an event survives frames

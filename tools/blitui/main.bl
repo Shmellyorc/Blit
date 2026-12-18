@@ -2281,17 +2281,15 @@ export fn update(delta : float)
         atlas.poll()
         viewport_input(consumed)
         if layout_drag != nil or pan_start != nil then return end
-        shortcut := input.key_down("Left Ctrl") or input.key_down("Right Ctrl") or
-        input.key_down("Left GUI") or input.key_down("Right GUI")
         if ui.popup_open(atlas.view) or ui.popup_open(themes.media_picker) or ui.popup_open(themes.confirm) then return end
         if ui.popup_open(recovery_dialog) or ui.popup_open(copy_dialog) or ui.popup_open(quit_dialog) then return end
         if ui.popup_open(themes.view) then
-            if shortcut and input.key_pressed("S") then themes.save()
-            else if not consumed and shortcut and input.key_pressed("Z") then themes.undo()
-            else if not consumed and shortcut and input.key_pressed("Y") then themes.redo() end
-        else if shortcut and input.key_pressed("S") then save_file()
-        else if not consumed and shortcut and input.key_pressed("Z") then undo_edit()
-        else if not consumed and shortcut and input.key_pressed("Y") then redo_edit()
+            if input.key_pressed("S", shortcut = true) then themes.save()
+            else if not consumed and input.key_pressed("Z", shortcut = true) then themes.undo()
+            else if not consumed and input.key_pressed("Y", shortcut = true) then themes.redo() end
+        else if input.key_pressed("S", shortcut = true) then save_file()
+        else if not consumed and input.key_pressed("Z", shortcut = true) then undo_edit()
+        else if not consumed and input.key_pressed("Y", shortcut = true) then redo_edit()
         else if not consumed and input.key_pressed("F6") then toggle_preview() end
     end
 end
