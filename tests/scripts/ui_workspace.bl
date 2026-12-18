@@ -65,6 +65,20 @@ assert(catalog.assets[5].root_control == ui.control.LABEL and not catalog.assets
 assert(catalog.assets[6].path == hud and count(catalog.assets[6].components) == 2)
 free(catalog)
 
+opened.settings.components = [right, card, right]
+catalog = ui.project_assets(opened)
+assert(catalog.assets[3].path == left and catalog.assets[3].kind == "blueprint")
+assert(catalog.assets[4].path == right and catalog.assets[4].kind == "component")
+assert(catalog.assets[5].path == card and catalog.assets[5].kind == "component")
+free(catalog)
+
+opened.settings.components = [left, "."]
+catalog = ui.project_assets(opened)
+assert(catalog.assets[2].kind == "theme")
+assert(catalog.assets[3].kind == "component" and catalog.assets[6].kind == "component")
+free(catalog)
+opened.settings.components = ["assets/ui/components"]
+
 updated := {control := ui.control.LABEL, refs := ["caption"], properties := {text := "New"}}
 ui.save_blueprint(card, updated, root = root)
 free(updated)

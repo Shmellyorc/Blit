@@ -324,6 +324,9 @@ typedef struct {
     Value settings, issues;
     WorkspacePaths visited;
     FileNames files; // Borrows paths from visited.
+    Text *component_locations; // Borrows strings from settings.
+    size_t component_location_count;
+    bool all_components;
 } WorkspaceScan;
 
 static uint64_t workspace_path_hash(Text path)
@@ -378,6 +381,7 @@ static HeapStatus visit_workspace_path(WorkspacePaths *paths, char *path, bool *
 
 static void destroy_workspace_scan(WorkspaceScan *scan)
 {
+    free(scan->component_locations);
     free(scan->files.data);
     for (size_t i = 0; i < scan->visited.capacity; ++i) free(scan->visited.slots[i].path);
     free(scan->visited.slots);
@@ -535,21 +539,55 @@ static const char *scan_project(WorkspaceScan *scan, Value project, char **root)
     return status ? heap_status_message(status) : NULL;
 }
 
-static bool is_component(WorkspaceScan *scan, const char *file)
+static int order_locations(const void *left, const void *right)
+{
+    const Text *a = left, *b = right;
+    size_t shared = a->length < b->length ? a->length : b->length;
+    int order = memcmp(a->data, b->data, shared);
+    if (order) return order;
+    return (a->length > b->length) - (a->length < b->length);
+}
+
+static HeapStatus index_component_locations(WorkspaceScan *scan)
 {
     Heap *heap = scan->context.heap;
     Value paths = field(heap, scan->settings, "components");
-    size_t count = 0;
-    if (paths.kind == VALUE_ARRAY) heap_count(heap, paths, &count);
+    if (paths.kind == VALUE_NIL) return HEAP_OK;
+    size_t count;
+    HeapStatus status = heap_count(heap, paths, &count);
+    if (status || !count) return status;
+    Text *entries = malloc(count * sizeof *entries);
+    if (!entries) return HEAP_NO_MEMORY;
+    scan->component_locations = entries;
     for (size_t i = 0; i < count; ++i) {
         Value entry;
-        if (heap_array_get(heap, paths, i, &entry) != HEAP_OK) break;
+        status = heap_array_get(heap, paths, i, &entry);
+        if (status) return status;
         Text path = string_field(entry);
-        if (text_equal(path, text_from_cstr(".")) ||
-            (strncmp(file, path.data, path.length) == 0 && (file[path.length] == '/' || !file[path.length])))
-            return true;
+        if (text_equal(path, text_from_cstr("."))) {
+            scan->all_components = true;
+            return HEAP_OK;
+        }
+        entries[i] = path;
     }
-    return false;
+    qsort(entries, count, sizeof *entries, order_locations);
+    scan->component_location_count = count;
+    return HEAP_OK;
+}
+
+static bool is_component(const WorkspaceScan *scan, Text file)
+{
+    if (scan->all_components) return true;
+    size_t count = scan->component_location_count;
+    if (!count) return false;
+    const Text *entries = scan->component_locations;
+    // A declaration matches a complete path or an ancestor directory.
+    for (size_t i = 0; i < file.length; ++i) {
+        if (file.data[i] != '/') continue;
+        Text parent = {file.data, i};
+        if (bsearch(&parent, entries, count, sizeof *entries, order_locations)) return true;
+    }
+    return bsearch(&file, entries, count, sizeof *entries, order_locations) != NULL;
 }
 
 static HeapStatus add_blueprint_paths(WorkspaceScan *scan, Value asset, Text path, bool resources,
@@ -629,7 +667,7 @@ static HeapStatus add_asset_record(WorkspaceScan *scan, Value assets, const char
     Heap *heap = scan->context.heap;
     Value asset = {0};
     Text path = text_from_cstr(file);
-    const char *kind = ui_blueprint_path(path) && is_component(scan, file) ? "component" : asset_kind(path);
+    const char *kind = ui_blueprint_path(path) && is_component(scan, path) ? "component" : asset_kind(path);
     HeapStatus status = make_dict(scan->context, &asset);
     if (!status) status = put_text(heap, asset, "path", path);
     if (!status) status = put_text(heap, asset, "kind", text_from_cstr(kind));
@@ -663,7 +701,8 @@ const char *ui_workspace_assets(UiWorkspaceContext context, Value project, Value
     HeapStatus status = make_array(context, &scan.issues);
     const char *failure = status ? heap_status_message(status) : scan_project(&scan, project, &root);
     if (!failure) {
-        status = make_dict(context, &catalog);
+        status = index_component_locations(&scan);
+        if (!status) status = make_dict(context, &catalog);
         if (!status) status = put(heap, catalog, "issues", scan.issues);
         if (!status) status = make_array(context, &assets);
         if (!status) status = put(heap, catalog, "assets", assets);
