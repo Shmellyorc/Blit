@@ -78,6 +78,22 @@ static void use_dos_path(wchar_t *path)
     }
 }
 
+void path_normalize_unc_server(char *path)
+{
+    char *server;
+    if (strncmp(path, "//?/UNC/", 8) == 0) {
+        server = path + 8;
+    } else if (strncmp(path, "//", 2) == 0 && strncmp(path, "//?/", 4) != 0 &&
+               strncmp(path, "//./", 4) != 0) {
+        server = path + 2;
+    } else {
+        return;
+    }
+    for (; *server && *server != '/'; ++server) {
+        if (*server >= 'A' && *server <= 'Z') *server += 'a' - 'A';
+    }
+}
+
 char *path_real(const char *path, bool directory)
 {
     wchar_t *wide = path_utf8_to_wide(path);
@@ -120,12 +136,6 @@ char *path_real(const char *path, bool directory)
         errno = EINVAL;
         return NULL;
     }
-    // A mapped drive and its UNC spelling can resolve with different server casing.
-    if (wcsncmp(wide, L"\\\\?\\UNC\\", 8) == 0) {
-        for (wchar_t *server = wide + 8; *server && *server != L'\\'; ++server) {
-            if (*server >= L'A' && *server <= L'Z') *server += L'a' - L'A';
-        }
-    }
     if (used < MAX_PATH) {
         use_dos_path(wide);
     }
@@ -139,6 +149,7 @@ char *path_real(const char *path, bool directory)
             *c = '/';
         }
     }
+    path_normalize_unc_server(utf8);
     return utf8;
 }
 

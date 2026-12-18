@@ -21,6 +21,7 @@ Text path_extension(const char *normalized);
 wchar_t *text_utf8_to_wide(const char *text);
 wchar_t *path_utf8_to_wide(const char *path);
 char *path_wide_to_utf8(const wchar_t *wide);
+void path_normalize_unc_server(char *path);
 #endif
 
 #endif

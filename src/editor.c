@@ -72,6 +72,10 @@ static char *uri_path(Text uri, const char *scheme)
         free(result);
         result = NULL;
     }
+#ifdef _WIN32
+    // An unsaved document only has a URI spelling until its file exists.
+    if (result) path_normalize_unc_server(result);
+#endif
     free(decoded);
     return result;
 }
