@@ -58,7 +58,10 @@ enable the same behavior by setting `initializationOptions.assetPathCompletionCo
 to the name of their suggestion command.
 
 Most asset APIs resolve paths from the project root. UI authoring functions
-with a `root` argument use that directory when it is a literal string.
+use a statically known `root` for completion, navigation, and missing-file
+warnings. The editor can resolve a string literal, a string declared with
+`const`, or a literal string field read directly from an inline dictionary.
+Workspace dictionaries returned by `ui.open_project` resolve at runtime.
 Scene paths beginning with `/` are project-rooted. Calls that use the process
 working directory, such as `ui.open_project`, use the language server's
 working directory for completion. Archive member names and other paths
