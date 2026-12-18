@@ -45,7 +45,9 @@ with the swatch. Use **Add**, **Remove**, **Up**, and **Down** to edit run
 order, then choose **Apply** to update the preview. Applying **text_runs**
 replaces **text**. Apply **text** to enter a plain caption again.
 
-Use **Add** to insert a retained control or a linked component. Drag a child
+Use **Add** to insert a retained control or a linked component. Type in
+**Search** on the **Controls** tab to filter names, then press Enter to insert
+the selected match. Drag a child
 row above, below or inside another hierarchy row to reorder or reparent it.
 Drag a blueprint from the project browser into the hierarchy to link it.
 Drop a component into a free collection template slot to reuse it for

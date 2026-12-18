@@ -19,6 +19,7 @@ import "./themes" as themes
 import "./viewport" as viewport
 
 const background := #141925
+const palette_item_size := vec2(180, 32)
 editor_theme := ui.load_theme("assets/designer/appearance.uitheme")
 
 fn stretch(node : ui_node)
@@ -127,12 +128,16 @@ new_dialog := ui.dialog(ui.vbox([ui.label("Blueprint path in this project"), new
     title = "New blueprint", size = vec2(420, 160), name = "new_dialog")
 control_palette := ui.listview(name = "control_palette")
 component_palette := ui.listview(name = "component_palette")
+control_scrollbar := scrollbars.attach(control_palette, "control_palette_scrollbar")
+component_scrollbar := scrollbars.attach(component_palette, "component_palette_scrollbar")
+control_search := ui.textbox(name = "control_search")
+control_search_row := ui.hbox([ui.label("Search"), control_search], spacing = 8)
 add_selected := ui.button("Insert", name = "insert_control")
 add_component := ui.button("Insert component", name = "insert_component")
-control_page := ui.vbox([control_palette, add_selected], spacing = 8, name = "Controls")
-component_page := ui.vbox([component_palette, add_component], spacing = 8, name = "Components")
+control_page := ui.vbox([control_search_row, remove(control_scrollbar, "strip"), add_selected], spacing = 8, name = "Controls")
+component_page := ui.vbox([remove(component_scrollbar, "strip"), add_component], spacing = 8, name = "Components")
 palette_tabs := ui.tabpanel([control_page, component_page], name = "palette_tabs")
-palette := ui.dialog(palette_tabs, title = "Insert into the selected container", size = vec2(390, 475), name = "palette")
+palette := ui.dialog(palette_tabs, title = "Add to blueprint", size = vec2(430, 520), name = "palette")
 discard := ui.button("Discard changes", name = "discard_changes")
 cancel_close := ui.button("Cancel")
 confirm_close := ui.dialog(ui.vbox([ui.label("Close this blueprint and discard its unsaved changes?"),
@@ -225,7 +230,7 @@ fn configure_layout()
     free(panes)
     rows := [menubar, project_label, hierarchy_tools, viewport_bar, node_label, edit_place, value_label,
         value_actions, refs_field, refs_editor, status, status_bar, new_path, copy_path, draft_path, draft_message,
-        forget_label, quit_message, copy_message]
+        forget_label, quit_message, copy_message, control_search_row, control_search]
     for node in rows then wide(node) end
     free(rows)
     surfaces := [menubar, explorer, viewport_bar, inspector, status_bar]
@@ -234,6 +239,8 @@ fn configure_layout()
     ui.style(explorer, minimum = vec2(194, 0))
     ui.style(workspace, minimum = vec2(420, 0))
     ui.style(inspector, minimum = vec2(240, 0))
+    ui.style(control_palette, font_size = 17)
+    ui.style(component_palette, font_size = 17)
     ui.typography(draft_message, wrap = 550)
     ui.typography(forget_label, wrap = 450)
     ui.typography(quit_message, wrap = 430)
@@ -1475,6 +1482,25 @@ fn hierarchy_changed(id : int)
     inspect_node(row_index(document.primary))
 end
 
+fn filter_controls(value : string)
+    query := txt.replace(txt.lower(txt.trim(value)), " ", "")
+    choices := []
+    defer free(choices)
+    for id in count(palette_controls) then
+        label := txt.replace("{palette_controls[id]}", "ui.control.", "")
+        name := txt.lower(label)
+        if query == "" or txt.replace(name, query, "") != name then
+            add(choices, { id := id, text := label })
+        end
+    end
+    matches := count(choices) > 0
+    if not matches then add(choices, { id := count(palette_controls), text := "No matching controls", disabled := true }) end
+    ui.set_items(control_palette, choices, item_size = palette_item_size)
+    ui.set_scroll(control_palette, vec2(0, 0))
+    ui.style(add_selected, enabled = matches)
+    if matches and query != "" then ui.select_item(control_palette, choices[0].id) end
+end
+
 fn show_palette()
     if not editing() then return end
     parent_control : any = nil
@@ -1502,17 +1528,15 @@ fn show_palette()
     clear(palette_controls)
     clear(palette_components)
     controls := ui.controls()
-    choices := []
     for control in controls then
         if parent_control == nil or ui.control_accepts(parent_control, control) then
-            add(choices, { id := count(palette_controls), text := "{control}" })
             add(palette_controls, control)
         end
     end
     free(controls)
-    ui.set_items(control_palette, choices, item_size = vec2(180, 24))
-    free(choices)
-    choices = []
+    ui.set_text(control_search, "")
+    filter_controls("")
+    choices := []
     parents := docs.component_parents(catalog.assets, documents[active].file)
     defer free(parents)
     for item in catalog.assets then
@@ -1522,10 +1546,12 @@ fn show_palette()
             add(palette_components, item.path)
         end
     end
-    ui.set_items(component_palette, choices, item_size = vec2(180, 24))
+    ui.set_items(component_palette, choices, item_size = palette_item_size)
+    ui.set_scroll(component_palette, vec2(0, 0))
     free(choices)
     ui.set_value(palette_tabs, 0)
     ui.open_popup(palette)
+    ui.focus(control_search)
 end
 
 fn insertion(node : dict, relation : string)
@@ -1543,7 +1569,7 @@ fn insertion(node : dict, relation : string)
 end
 
 fn add_kind(id : int)
-    if id < 0 then return end
+    if id < 0 or id >= count(palette_controls) then return end
     try
         control := palette_controls[id]
         node := { control := control }
@@ -2192,8 +2218,8 @@ export fn start(location : string, hidden : bool)
     ui.set_items(resources, [], item_size = vec2(104, 52))
     ui.set_items(hierarchy, [], item_size = vec2(180, 25), multiple = true)
     ui.set_items(fields, [], item_size = vec2(180, 24))
-    ui.set_items(control_palette, [], item_size = vec2(180, 24))
-    ui.set_items(component_palette, [], item_size = vec2(180, 24))
+    ui.set_items(control_palette, [], item_size = palette_item_size)
+    ui.set_items(component_palette, [], item_size = palette_item_size)
     ui.set_items(draft_list, [], item_size = vec2(400, 27))
     open_folder.pressed.connect(choose_folder)
     launch_folder.pressed.connect(choose_folder)
@@ -2260,6 +2286,10 @@ export fn start(location : string, hidden : bool)
     blueprints.activated.connect(file_activated)
     resources.activated.connect(resource_activated)
     add_control.pressed.connect(show_palette)
+    control_search.changed.connect(filter_controls)
+    control_search.submitted.connect(fn(value : string)
+        if txt.trim(value) != "" then choose_control() end
+    end)
     control_palette.activated.connect(add_kind)
     component_palette.activated.connect(add_link)
     add_selected.pressed.connect(choose_control)
@@ -2519,11 +2549,15 @@ export fn draw()
     asset_changed := scrollbars.sync(asset_scrollbar)
     hierarchy_changed := scrollbars.sync(hierarchy_scrollbar)
     property_changed := scrollbars.sync(property_scrollbar)
-    if asset_changed or hierarchy_changed or property_changed then
+    palette_bar := control_scrollbar
+    if ui.value(palette_tabs) != 0 then palette_bar = component_scrollbar end
+    palette_changed := ui.popup_open(palette) and scrollbars.sync(palette_bar)
+    if asset_changed or hierarchy_changed or property_changed or palette_changed then
         ui.layout(desktop, size = layout_size)
         scrollbars.sync(asset_scrollbar)
         scrollbars.sync(hierarchy_scrollbar)
         scrollbars.sync(property_scrollbar)
+        if palette_changed then scrollbars.sync(palette_bar) end
     end
     if editing() then
         view := image_view()
@@ -2541,6 +2575,8 @@ export fn exit()
     free(resource_scrollbar)
     free(hierarchy_scrollbar)
     free(property_scrollbar)
+    free(control_scrollbar)
+    free(component_scrollbar)
     try
         store_drafts()
     catch problem

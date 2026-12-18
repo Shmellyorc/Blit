@@ -691,8 +691,10 @@ static const char *draw_collection(const UiDraw *draw, UiNode *node, const UiThe
             double spare = fmax(0, row.width - indent - label->width - 12);
             TextAlign align = collection->typography.align;
             double x = row.x + indent + 6 + (align == TEXT_ALIGN_CENTER ? spare * 0.5 : align == TEXT_ALIGN_RIGHT ? spare : 0);
+            // Keep nearest-sampled glyphs off the half-pixel boundary between bitmap rows.
+            double y = round(row.y + (row.height - label->height) * 0.5);
             failure = text_draw_layout_clipped(draw->graphics, label,
-                (Vec2){x, row.y + (row.height - label->height) * 0.5},
+                (Vec2){x, y},
                 color_multiply(tint, theme->colors[UI_TEXT_COLOR]), &item_clip);
         }
     }
