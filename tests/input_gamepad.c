@@ -19,11 +19,14 @@ typedef struct {
     Uint16 low;
     Uint16 high;
     unsigned calls;
-} Rumble;
+    SDL_Joystick *joystick;
+    size_t edge;
+    bool failed;
+} VirtualGamepad;
 
 static bool SDLCALL rumble(void *data, Uint16 low, Uint16 high)
 {
-    Rumble *motor = data;
+    VirtualGamepad *motor = data;
     motor->low = low;
     motor->high = high;
     ++motor->calls;
@@ -74,26 +77,21 @@ enum VirtualButton {
     PAD_SOUTH, PAD_EAST, PAD_LEFT_SHOULDER, PAD_RIGHT_SHOULDER, PAD_UP, PAD_DOWN, PAD_RIGHT, PAD_BUTTON_COUNT,
 };
 
-static int SDLCALL exercise_ui_controls(void *userdata)
+static void SDLCALL exercise_ui_controls(void *userdata)
 {
-    SDL_Joystick *joystick = userdata;
+    VirtualGamepad *gamepad = userdata;
     static const enum VirtualButton buttons[] = {
         PAD_DOWN, PAD_SOUTH, PAD_DOWN, PAD_RIGHT, PAD_UP,
         PAD_RIGHT_SHOULDER, PAD_LEFT_SHOULDER, PAD_RIGHT_SHOULDER, PAD_RIGHT_SHOULDER, PAD_SOUTH,
         PAD_SOUTH, PAD_DOWN, PAD_SOUTH, PAD_SOUTH, PAD_SOUTH, PAD_DOWN, PAD_UP,
     };
-    SDL_Delay(250);
-    for (size_t i = 0; i < sizeof buttons / sizeof *buttons; ++i) {
-        if (!SDL_SetJoystickVirtualButton(joystick, buttons[i], true)) {
-            return 1;
-        }
-        SDL_Delay(90);
-        if (!SDL_SetJoystickVirtualButton(joystick, buttons[i], false)) {
-            return 1;
-        }
-        SDL_Delay(90);
+    // Deliver one edge at a time as SDL polls the virtual device.
+    if (!gamepad->joystick || gamepad->failed || gamepad->edge / 2 >= sizeof buttons / sizeof *buttons) {
+        return;
     }
-    return 0;
+    int button = (int)buttons[gamepad->edge / 2];
+    gamepad->failed = !SDL_SetJoystickVirtualButton(gamepad->joystick, button, gamepad->edge % 2 == 0);
+    ++gamepad->edge;
 }
 
 int main(int argc, char **argv)
@@ -103,7 +101,7 @@ int main(int argc, char **argv)
     CHECK(input_create(&input) && !input_start_gamepads(input));
     input_track_fixed(input, true);
     CHECK(SDL_WasInit(SDL_INIT_VIDEO) == 0);
-    Rumble motor = {0};
+    VirtualGamepad motor = {0};
     SDL_VirtualJoystickDesc device;
     SDL_INIT_INTERFACE(&device);
     device.type = SDL_JOYSTICK_TYPE_GAMEPAD;
@@ -117,7 +115,9 @@ int main(int argc, char **argv)
     device.name = "Blit virtual gamepad";
     device.userdata = &motor;
     device.Rumble = rumble;
+    device.Update = exercise_ui_controls;
     SDL_JoystickID first = SDL_AttachVirtualJoystick(&device);
+    device.Update = NULL;
     SDL_JoystickID second = SDL_AttachVirtualJoystick(&device);
     CHECK(first && second && first != second);
     bool open;
@@ -222,12 +222,10 @@ int main(int argc, char **argv)
     CHECK(input_prompt_gamepad(input) == first);
     CHECK(!input_action(input, steer, INPUT_VALUE, &action) && action == 1);
     CHECK(run_gamepad_script(argv[1], first));
-    SDL_Thread *driver = SDL_CreateThread(exercise_ui_controls, "virtual gamepad driver", joystick);
-    CHECK(driver);
+    motor.joystick = joystick;
     bool ui_ok = run_gamepad_script(argv[2], first);
-    int driver_result;
-    SDL_WaitThread(driver, &driver_result);
-    CHECK(ui_ok && driver_result == 0 && SDL_WasInit(SDL_INIT_VIDEO) == 0);
+    motor.joystick = NULL;
+    CHECK(ui_ok && !motor.failed && SDL_WasInit(SDL_INIT_VIDEO) == 0);
 
     SDL_CloseJoystick(joystick);
     CHECK(SDL_DetachVirtualJoystick(first));
