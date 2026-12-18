@@ -16,7 +16,9 @@ blitui check assets/ui/hangar.ui
 Relative launch paths start from your working directory. Opening a blueprint
 finds the nearest project manifest above that file and opens the matching
 document. Use **File → Create project** to write a manifest for an existing
-folder. Use **File → New blueprint** to create a document in that project.
+folder. Use **File → New blueprint** to open an empty draft in that project.
+Use **Add** to choose its first control or linked component, then save the
+blueprint. Deleting the root clears the draft and can be undone.
 The asset and blueprint browsers discover the files covered by the project's
 manifest.
 
@@ -108,6 +110,9 @@ blueprints. Open `tools/blitui/designer.uiproject` from the Blit source
 tree to edit those assets or their atlas-backed interface theme.
 
 ## Work in the design viewport
+
+The editor layout follows the window size. **Run preview** fills the window
+using the authored preview resolution.
 
 Scroll over the viewport to zoom around the pointer. Use the middle mouse
 button to pan, or enable **Pan** and drag with the primary button. **Fit**

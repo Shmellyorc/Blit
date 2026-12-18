@@ -23,10 +23,14 @@ export fn create_blueprint(file : string, tree : dict, base : string, record : s
     document := create(file, tree, base, record)
     document.node_ids = new_node_ids(0, count(entries))
     document.next_node_id = count(entries)
-    document.selection = [0]
-    document.primary = 0
+    document.selection = []
+    document.primary = -1
     document.expanded = {}
-    document.expanded[0] = true
+    if count(entries) > 0 then
+        add(document.selection, 0)
+        document.primary = 0
+        document.expanded[0] = true
+    end
     return document
 end
 
@@ -127,7 +131,7 @@ end
 export fn rows(tree : dict) -> array
     entries := []
     try
-        visit(entries, tree, -1, "root", 0, 0)
+        if count(tree) > 0 then visit(entries, tree, -1, "root", 0, 0) end
     catch problem
         free(entries)
         throw problem
@@ -284,6 +288,15 @@ fn insert_at(projection : array, node : dict, target : int, placement : string, 
 end
 
 export fn insert_node(candidate : dict, projection : array, node : dict, target : int, placement : string, relation : string) -> int
+    if count(projection) == 0 then
+        candidate.tree = node
+        entries := rows(node)
+        defer free(entries)
+        first := candidate.next_node_id
+        candidate.node_ids = new_node_ids(first, count(entries))
+        candidate.next_node_id += count(entries)
+        return first
+    end
     destination := insert_at(projection, node, target, placement, relation)
     defer free(destination)
     first := candidate.next_node_id

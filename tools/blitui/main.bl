@@ -262,7 +262,9 @@ fn doc_status()
         return
     end
     document := documents[active]
-    if document.revision == document.saved then
+    if count(document.tree) == 0 then
+        report("{document.file}  ·  Add a root control or component")
+    else if document.revision == document.saved then
         report(document.file)
     else
         report("{document.file}  ·  Unsaved changes")
@@ -531,7 +533,8 @@ fn preview_control(tree : dict) -> any
     return catalog.assets[index].root_control
 end
 
-fn compile_preview(file : string, tree : dict) -> dict
+fn compile_preview(file : string, tree : dict) -> any
+    if count(tree) == 0 then return nil end
     node := ui.preview_blueprint(file, tree, root = project.root)
     control := preview_control(tree)
     if control == ui.control.TOOLTIP then
@@ -820,14 +823,14 @@ fn create_file()
         name := txt.trim(ui.text(new_path))
         if name == "" then throw "Enter a project-relative blueprint path" end
         if path.extension(name) == "" then name = "{name}.ui" end
-        first := { control := ui.control.VBOX, properties := { spacing := 8, padding := 16 } }
-        defer free(first)
-        ui.save_blueprint(name, first, root = project.root, expected_revision = "", validate = true)
-        message := saved_blueprint_message(name)
-        populate_assets()
-        open_document(name)
+        if not txt.ends_with(name, ".ui") then throw "Expected a .ui asset path" end
+        if document_index(name) >= 0 or ui.asset_revision(name, root = project.root) != "" then
+            throw "{name} already exists or is open"
+        end
+        tree := {}
+        defer free(tree)
+        attach_document(docs.create_blueprint(name, tree, "", ""))
         ui.close_popup(new_dialog)
-        report(message)
     catch problem
         report(problem)
     end
@@ -837,6 +840,7 @@ fn save_file()
     if not editing() then return end
     document := documents[active]
     try
+        if count(document.tree) == 0 then throw "Add a root control or component before saving" end
         document.base = ui.save_blueprint(document.file, document.tree, root = project.root,
             expected_revision = document.base, validate = true)
         document.saved = document.revision
@@ -851,6 +855,10 @@ end
 
 fn save_as()
     if not editing() then return end
+    if count(documents[active].tree) == 0 then
+        report("Add a root control or component before saving")
+        return
+    end
     ui.set_text(copy_path, recovery.recover_copy(project, documents[active].file, "blueprint"))
     ui.set_text(copy_message, "")
     ui.open_popup(copy_dialog)
@@ -929,6 +937,7 @@ fn ask_trash()
     if not editing() then return end
     try
         document := documents[active]
+        if document.base == "" then throw "Save the blueprint before moving it to trash" end
         if document.revision != document.saved then throw "Save the blueprint before moving it to trash" end
         require_unused(document.file)
         ui.set_text(trash_label, "Move {path.basename(document.file)} to this project's trash?")
@@ -1164,7 +1173,7 @@ fn autosave(delta : float)
     end
 end
 
-fn accept_draft(candidate : dict, selection : int) -> dict
+fn accept_draft(candidate : dict, selection : int) -> any
     document := documents[active]
     next := compile_preview(document.file, candidate.tree)
     // Property edits keep the retained items, scroll position and stable IDs.
@@ -1208,7 +1217,7 @@ fn apply_draft(candidate : dict, selection : int)
     preview = accept_draft(candidate, selection)
 end
 
-fn history_preview(document : dict, forward : bool, version : dict) -> dict
+fn history_preview(document : dict, forward : bool, version : dict) -> any
     next := compile_preview(document.file, version.tree)
     docs.restore(document, forward)
     invalidate_document_drags(document)
@@ -1467,25 +1476,27 @@ fn hierarchy_changed(id : int)
 end
 
 fn show_palette()
-    if selected < 0 then
+    if not editing() then return end
+    parent_control : any = nil
+    if selected >= 0 then
+        parent := docs.tree_node(projection[selected])
+        if parent.control == nil then
+            report("Edit the children in the component's own blueprint")
+            return
+        end
+        if parent.item_template != nil or (parent.properties != nil and parent.properties.items != nil) then
+            report("Edit the row template to change virtualized collection content")
+            return
+        end
+        parent_control = parent.control
+        limit := traits(parent_control).limit
+        children := parent.children
+        if limit == 0 or (children != nil and count(children) >= limit) then
+            report("This control has no available child slot")
+            return
+        end
+    else if count(projection) > 0 then
         report("Select a container to add a child")
-        return
-    end
-    parent := docs.tree_node(projection[selected])
-    if parent.control == nil then
-        report("Edit the children in the component's own blueprint")
-        return
-    end
-    if parent.item_template != nil or (parent.properties != nil and parent.properties.items != nil) then
-        report("Edit the row template to change virtualized collection content")
-        return
-    end
-    info := ui.control_info(parent.control)
-    limit := info.child_limit
-    free(info)
-    children := parent.children
-    if limit == 0 or (children != nil and count(children) >= limit) then
-        report("This control has no available child slot")
         return
     end
     clear(palette_controls)
@@ -1493,7 +1504,7 @@ fn show_palette()
     controls := ui.controls()
     choices := []
     for control in controls then
-        if ui.control_accepts(parent.control, control) then
+        if parent_control == nil or ui.control_accepts(parent_control, control) then
             add(choices, { id := count(palette_controls), text := "{control}" })
             add(palette_controls, control)
         end
@@ -1506,7 +1517,7 @@ fn show_palette()
     defer free(parents)
     for item in catalog.assets then
         if item.root_control != nil and get(parents, item.path) == nil and
-            ui.control_accepts(parent.control, item.root_control) then
+            (parent_control == nil or ui.control_accepts(parent_control, item.root_control)) then
             add(choices, { id := count(palette_components), text := item.path })
             add(palette_components, item.path)
         end
@@ -1522,8 +1533,10 @@ fn insertion(node : dict, relation : string)
     defer free(candidate)
     entries := docs.rows(candidate.tree)
     defer free(entries)
-    parent := docs.tree_node(entries[selected])
-    if parent.control == nil then throw "A linked component is edited in its own blueprint" end
+    if count(entries) > 0 then
+        parent := docs.tree_node(entries[selected])
+        if parent.control == nil then throw "A linked component is edited in its own blueprint" end
+    end
     child := copy(node, deep = true)
     decision := docs.insert_node(candidate, entries, child, selected, "inside", relation)
     apply_draft(candidate, decision)
@@ -1658,11 +1671,17 @@ fn remove_selected()
         defer free(targets)
         for key in document.selection then
             index := row_index(key)
-            if index > 0 then targets[index] = true end
+            if index >= 0 then targets[index] = true end
         end
         if count(targets) == 0 then return end
         candidate := docs.draft(document)
         defer free(candidate)
+        if get(targets, 0) != nil then
+            candidate.tree = {}
+            candidate.node_ids = []
+            apply_draft(candidate, -1)
+            return
+        end
         rows := docs.rows(candidate.tree)
         defer free(rows)
         docs.remove_nodes(candidate, rows, targets)
@@ -2117,16 +2136,27 @@ export fn reload_assets()
     end
 end
 
+fn resize_desktop()
+    if testing or themes.interacting() then return end
+    size := window.size()
+    if size.x <= 0 or size.y <= 0 or size == layout_size then return end
+    layout_size = size
+    cancel_layout_drag()
+    pan_start = nil
+    window.set_viewport(convert(size.x, "int"), convert(size.y, "int"), scale = window.scale.STRETCH)
+end
+
 export fn toggle_preview()
     if preview == nil then return end
     cancel_layout_drag()
     pan_start = nil
     if testing then
         if test_tree.retained and ui.popup_open(test_tree.overlay) then ui.close_popup(test_tree.overlay) end
-        window.set_viewport(convert(layout_size.x, "int"), convert(layout_size.y, "int"))
+        window.set_viewport(convert(layout_size.x, "int"), convert(layout_size.y, "int"), scale = window.scale.STRETCH)
         free(test_tree)
         test_tree = nil
         testing = false
+        resize_desktop()
         preview_dirty = true
         return
     end
@@ -2134,7 +2164,7 @@ export fn toggle_preview()
         document := documents[active]
         test_tree = compile_preview(document.file, document.tree)
         test_size = dimensions()
-        window.set_viewport(convert(test_size.x, "int"), convert(test_size.y, "int"))
+        window.set_viewport(convert(test_size.x, "int"), convert(test_size.y, "int"), scale = window.scale.STRETCH)
         ui.layout(test_tree.root, size = test_size)
         if test_tree.retained then ui.open_popup(test_tree.overlay) end
         testing = true
@@ -2143,13 +2173,15 @@ export fn toggle_preview()
             free(test_tree)
             test_tree = nil
         end
-        window.set_viewport(convert(layout_size.x, "int"), convert(layout_size.y, "int"))
+        window.set_viewport(convert(layout_size.x, "int"), convert(layout_size.y, "int"), scale = window.scale.STRETCH)
+        resize_desktop()
         report(problem)
     end
 end
 
 export fn start(location : string, hidden : bool)
-    window.create(1280, 800, "Blit UI Designer", hidden = hidden)
+    window.create(1280, 800, "Blit UI Designer", scale = window.scale.STRETCH, hidden = hidden)
+    resize_desktop()
     surface_canvas = canvas.create(960, 540)
     viewport.start()
     configure_layout()
@@ -2270,6 +2302,7 @@ export fn enter()
 end
 
 export fn update(delta : float)
+    resize_desktop()
     autosave(delta)
     if themes.interacting() then
         themes.update_preview()
@@ -2453,6 +2486,7 @@ fn render_guides(size : vec2, view : ui_node, overlay : ui_node)
 end
 
 export fn draw()
+    resize_desktop()
     if themes.interacting() then
         themes.draw_preview()
         return

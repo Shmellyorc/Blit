@@ -679,11 +679,17 @@ fn keep_editing()
     ui.close_popup(confirm)
 end
 
+fn restore_editor_viewport()
+    size := window.size()
+    if size.x <= 0 or size.y <= 0 then size = editor_size end
+    window.set_viewport(convert(size.x, "int"), convert(size.y, "int"), scale = window.scale.STRETCH)
+end
+
 export fn toggle_interaction()
     if sample == nil then return end
     if interactive then
         if sample_retained and ui.popup_open(sample_overlay) then ui.close_popup(sample_overlay) end
-        window.set_viewport(convert(editor_size.x, "int"), convert(editor_size.y, "int"))
+        restore_editor_viewport()
         ui.open_popup(view)
         interactive = false
         redraw = true
@@ -692,13 +698,13 @@ export fn toggle_interaction()
     editor_size = window.logical_size()
     try
         ui.close_popup(view)
-        window.set_viewport(convert(sample_size.x, "int"), convert(sample_size.y, "int"))
+        window.set_viewport(convert(sample_size.x, "int"), convert(sample_size.y, "int"), scale = window.scale.STRETCH)
         ui.layout(sample, size = sample_size)
         if sample_retained then ui.open_popup(sample_overlay) end
         interactive = true
     catch problem
         if sample_retained and ui.popup_open(sample_overlay) then ui.close_popup(sample_overlay) end
-        window.set_viewport(convert(editor_size.x, "int"), convert(editor_size.y, "int"))
+        restore_editor_viewport()
         ui.open_popup(view)
         notice(problem)
         redraw = true

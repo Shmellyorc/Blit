@@ -3220,7 +3220,7 @@ Use `utc`, `local` or a signed offset such as `+05:30` as a zone. UTC and fixed 
 | `language()` | Returns the preferred host language tag, or `und` when no language is selected. |
 | `arguments()` | Returns an owned array of script arguments. Use `blit entry.bl -- argument ...`. |
 | `battery()` | Returns an owned dictionary containing `percent` and `charging`, or nil when the host has no readable battery. |
-| `get_clipboard()`, `set_clipboard(text)` | Read and write Unicode text through the desktop session. The Linux backend uses `wl-clipboard` on Wayland or `xclip` on X11. |
+| `get_clipboard()`, `set_clipboard(text)` | Read and write Unicode text through the desktop session. A Linux Wayland or X11 window uses SDL's clipboard. Without a window, Linux uses `wl-clipboard` or `xclip`. |
 | `open_url(url)`, `open_folder(path)` | Send an absolute URL or an existing host directory to the desktop handler. |
 | `exit(code = 0)` | Ends execution, runs pending defers, and returns a process status in `0..255`. A cleanup error yields a failure status. |
 

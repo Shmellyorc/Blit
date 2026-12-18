@@ -10462,16 +10462,20 @@ static const char *apply_ui_edit_batch(Vm *vm, UiNode *root, const Slot *args, U
         } else if (key == SDL_SCANCODE_X || key == SDL_SCANCODE_C) {
             Text selection = ui_selection(editor);
             if (selection.length && platform_clipboard_write(selection)) {
-                return "could not copy UI selection to the clipboard";
+                *consumed = true;
+                continue;
             }
         } else if (key == SDL_SCANCODE_V) {
-            bool has_text;
-            if (platform_clipboard_read(&paste, &has_text)) {
+            bool has_text = false;
+            int error = platform_clipboard_read(&paste, &has_text);
+            Text text = {(const char *)paste.data, paste.count};
+            if (error || (has_text && !valid_utf8(text))) {
                 free(paste.data);
-                return "could not read clipboard text";
+                *consumed = true;
+                continue;
             }
             if (has_text) {
-                input.text = (Text){(const char *)paste.data, paste.count};
+                input.text = text;
             }
         }
         const char *failure = NULL;
