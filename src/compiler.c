@@ -936,31 +936,73 @@ static Type conversion_enum(Compiler *c, const Node *node)
     return native->type;
 }
 
-static bool record_asset_path(Compiler *c, const NativeAssetPath *path, const ParameterInfo *parameters,
-                              const Argument *arguments, const Node *argument)
+typedef struct {
+    const NativeAssetPath *path;
+    const Node *value;
+    uint32_t parameter;
+    Text literal;
+} AssetArgument;
+
+static Text asset_root_literal(const Node *node, Expr value)
+{
+    Text literal = literal_string(value);
+    if (literal.data || node->kind != AST_MEMBER || node->as.member.object->kind != AST_DICT) {
+        return literal;
+    }
+
+    // A new dictionary literal has no aliases. A dynamic key can replace any field.
+    const Node *member = NULL;
+    for (const Field *field = node->as.member.object->as.fields; field; field = field->next) {
+        if (field->key && field->key->kind != AST_STRING) return (Text){0};
+        Text name = field->key ? field->key->as.text : field->name;
+        if (text_equal(name, node->as.member.name)) member = field->value;
+    }
+    return member && member->kind == AST_STRING ? member->as.text : (Text){0};
+}
+
+static bool has_asset_root(NativeId operation, uint32_t parameters)
+{
+    for (uint32_t parameter = 0; parameter < parameters; ++parameter) {
+        const NativeAssetPath *path = native_asset_path(operation, parameter);
+        if (path && path->root_argument) return true;
+    }
+    return false;
+}
+
+static bool record_asset_path(Compiler *c, const NativeAssetPath *path, Text root, const Node *argument)
 {
     if (!path || path->base == ASSET_PATH_VIRTUAL) return true;
     bool array = (path->flags & ASSET_PATH_ARRAY) != 0;
     if (argument->kind != (array ? AST_ARRAY : AST_STRING)) return true;
-    Text root = {0};
-    if (path->root_argument) {
-        uint32_t positional = 0;
-        uint32_t index = path->root_argument - 1;
-        for (const Argument *arg = arguments; arg; arg = arg->next) {
-            bool match = arg->name.length ? text_equal(arg->name, parameters[index].name) : positional++ == index;
-            if (match) {
-                if (arg->value->kind != AST_STRING) return true;
-                root = arg->value->as.text;
-                break;
-            }
-        }
-    }
     for (const Node *item = array ? argument->as.expression : argument; item; item = array ? item->next : NULL) {
         if (item->kind == AST_STRING && !program_reference(c->program, c->diag, (SemanticReference){
             .source = &c->fn->module->source, .span = item->span, .name = item->as.text,
             .type = TYPE_STRING, .kind = SEMANTIC_ASSET_PATH, .callable = NO_INDEX,
             .asset_path = path, .asset_root = root,
         })) return false;
+    }
+    return true;
+}
+
+static bool record_rooted_asset_paths(Compiler *c, const AssetArgument *arguments, uint32_t count)
+{
+    for (uint32_t i = 0; i < count; ++i) {
+        const AssetArgument *argument = arguments + i;
+        const NativeAssetPath *path = argument->path;
+        if (!path) continue;
+        Text root = {0};
+        bool dynamic = false;
+        if (path->root_argument) {
+            uint32_t parameter = path->root_argument - 1;
+            for (uint32_t j = 0; j < count; ++j) {
+                if (arguments[j].parameter == parameter) {
+                    root = arguments[j].literal;
+                    dynamic = !root.data;
+                    break;
+                }
+            }
+        }
+        if (!dynamic && !record_asset_path(c, path, root, argument->value)) return false;
     }
     return true;
 }
@@ -1078,6 +1120,14 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     BlueprintOrigin blueprint = {0};
     NativeId operation = target.native ? (NativeId)target.callable : NATIVE_COUNT;
     bool editor = c->program->analyze;
+    bool analyze_paths = target.native && (editor || c->program->analyze_assets);
+    AssetArgument local_assets[4];
+    AssetArgument *asset_arguments = NULL;
+    if (analyze_paths && maximum != NO_INDEX && count && has_asset_root(operation, maximum)) {
+        asset_arguments = count <= sizeof local_assets / sizeof *local_assets ? local_assets :
+            allocate(c, node->span, (size_t)count * sizeof *asset_arguments);
+        if (!asset_arguments) return expression_type(TYPE_INFER);
+    }
     bool mounts_assets = editor && (operation == NATIVE_ARCHIVE_MOUNT || operation == NATIVE_XPACK_MOUNT ||
                          operation == NATIVE_STEAM_WORKSHOP_MOUNT || operation == NATIVE_UI_REBUILD_PROJECT);
     unsigned output_root = editor && operation == NATIVE_UI_SAVE_BLUEPRINT ? native_asset_path(operation, 0)->root_argument : 0;
@@ -1143,10 +1193,11 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
                 blueprint = value.blueprint;
             }
         }
-        const NativeAssetPath *asset_path = (editor || c->program->analyze_assets) && target.native ?
-                                           native_asset_path(operation, parameter) : NULL;
-        if (asset_path &&
-            !record_asset_path(c, asset_path, parameters, node->as.call.arguments, arg->value)) {
+        const NativeAssetPath *asset_path = analyze_paths ? native_asset_path(operation, parameter) : NULL;
+        if (asset_arguments) {
+            asset_arguments[i] = (AssetArgument){asset_path, arg->value, parameter,
+                                                asset_root_literal(arg->value, value)};
+        } else if (asset_path && !record_asset_path(c, asset_path, (Text){0}, arg->value)) {
             return expression_type(TYPE_INFER);
         }
         if (editor && asset_path && (asset_path->flags & ASSET_PATH_OUTPUT) && (asset_path->flags & ASSET_PATH_FILE) &&
@@ -1156,7 +1207,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             writes_asset = true;
         }
         if (output_root && parameter == output_root - 1) {
-            authoring_root = literal_string(value);
+            authoring_root = asset_root_literal(arg->value, value);
             asset_mutation.root = &authoring_root;
         }
         if (editor && operation == NATIVE_ARCHIVE_MOUNT && parameter == 1) {
@@ -1176,6 +1227,9 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             }
         }
         site.arguments[i++] = (CallArgument){arg->name, arg->value->span, slot};
+    }
+    if (asset_arguments && !record_rooted_asset_paths(c, asset_arguments, count)) {
+        return expression_type(TYPE_INFER);
     }
     if (target.native && target.callable == NATIVE_ASSERT && count == 1 &&
         site.arguments[0].name.length &&

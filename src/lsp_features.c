@@ -747,7 +747,8 @@ static bool complete_import(Completion *list, LanguageServer *server, size_t cur
     return true;
 }
 
-static bool complete_call_argument(Completion *list, const Program *program, const Module *module, size_t offset);
+static bool complete_call_argument(Completion *list, LanguageServer *server, const Program *program,
+                                   const Module *module, size_t offset);
 
 static void completion(LanguageServer *server, const Program *program, const Source *source,
                        size_t offset, WireOutput *out)
@@ -757,7 +758,7 @@ static void completion(LanguageServer *server, const Program *program, const Sou
                        .asset_path_command = wire_text(server->asset_path_completion_command)};
     const Module *module = find_module(program, source->path);
     if (!complete_import(&list, server, offset) && !complete_blueprint_index(&list, program, offset) &&
-        !complete_call_argument(&list, program, module, offset)) {
+        !complete_call_argument(&list, server, program, module, offset)) {
         if (list.prefix.start && source->data[list.prefix.start - 1] == '.') {
             complete_members(&list, program, module);
         } else {
@@ -1017,7 +1018,33 @@ static bool literal_base(const Source *source, CallContext call, Signature sig, 
     }
 }
 
-static bool complete_call_argument(Completion *list, const Program *program, const Module *module, size_t offset)
+static void complete_unterminated_asset_root(Completion *list, LanguageServer *server, const NativeAssetPath *path,
+                                             size_t start, size_t offset)
+{
+    const Source *source = list->source;
+    if (offset < source->length && source->data[offset] != '\r' && source->data[offset] != '\n') return;
+    const char end[] = "\")";
+    size_t added = sizeof end - 1;
+    if (source->length > SIZE_MAX - added) return;
+    char *text = malloc(source->length + added);
+    if (!text) return;
+    memcpy(text, source->data, offset);
+    memcpy(text + offset, end, added);
+    memcpy(text + offset + added, source->data + offset, source->length - offset);
+    Source repaired = {.path = source->path, .data = text, .length = source->length + added};
+    Program alternative = {.recover_syntax = true};
+    Diagnostic diag = {0};
+    lsp_compile_override(server, &repaired, &alternative, &diag);
+    const SemanticReference *reference = symbol_at(&alternative, source, start + 1);
+    if (reference && reference->asset_path == path && reference->span.start == start) {
+        complete_asset_path(list, &alternative, path, reference->asset_root, start + 1, offset);
+    }
+    program_destroy(&alternative);
+    free(text);
+}
+
+static bool complete_call_argument(Completion *list, LanguageServer *server, const Program *program,
+                                   const Module *module, size_t offset)
 {
     const Source *source = list->source;
     CallContext call = enclosing_call(source, offset);
@@ -1075,8 +1102,13 @@ static bool complete_call_argument(Completion *list, const Program *program, con
         if (path->base == ASSET_PATH_VIRTUAL) return true;
         Arena arena = {0};
         Text root = {0};
-        if (!path->root_argument || literal_base(source, call, sig, path->root_argument - 1, &arena, &root)) {
+        const SemanticReference *reference = path->root_argument ? symbol_at(program, source, quote) : NULL;
+        if (reference && reference->asset_path == path && reference->span.start == start) {
+            complete_asset_path(list, program, path, reference->asset_root, quote, offset);
+        } else if (!path->root_argument || literal_base(source, call, sig, path->root_argument - 1, &arena, &root)) {
             complete_asset_path(list, program, path, root, quote, offset);
+        } else if (first.kind == TOK_ERROR) {
+            complete_unterminated_asset_root(list, server, path, start, offset);
         }
         arena_destroy(&arena);
         return true;

@@ -1180,6 +1180,42 @@ with tempfile.TemporaryDirectory(prefix="blit asset paths ζ ") as temporary, Cl
     [diagnostic] = diagnostics
     assert diagnostic["code"] == "BL3101" and diagnostic["severity"] == 2, diagnostic
     assert client.query("textDocument/definition", choose(uri, source, 7, "Absent")) is None
+    for setup, base in (
+        ('const PROJECT_ROOT := "Workspace"\n', 'PROJECT_ROOT'),
+        ('', '({root := "Workspace"}).root'),
+    ):
+        read = 7 + len(setup.splitlines())
+        source, diagnostics = edit(
+            f'{setup}ui.read_blueprint("Local.ui", root = {base})\n'
+            f'ui.read_blueprint("Absent.ui", {base})'
+        )
+        [diagnostic] = diagnostics
+        assert diagnostic["code"] == "BL3101" and diagnostic["range"]["start"]["line"] == read + 1, diagnostics
+        destination = client.query("textDocument/definition", choose(uri, source, read, "Local.ui"))
+        assert destination["uri"] == (workspace / "Local.ui").as_uri(), destination
+        choices = client.query("textDocument/completion", choose(uri, source, read, '"Lo', True))
+        assert [item["label"] for item in choices] == ["Local.ui"], choices
+        incomplete, _ = edit(f'{setup}ui.read_blueprint(root = {base}, path = "Lo')
+        choices = client.query("textDocument/completion", choose(uri, incomplete, read, '"Lo', True))
+        assert [item["label"] for item in choices] == ["Local.ui"], choices
+
+    source, diagnostics = edit('''
+const settings := {root := "Workspace"}
+settings.root = "Other"
+ui.read_blueprint("Absent.ui", root = settings.root)
+''')
+    assert not diagnostics, diagnostics
+    assert client.query("textDocument/definition", choose(uri, source, 10, "Absent")) is None
+    _, diagnostics = edit('''
+const OUTPUT_ROOT := "Workspace"
+draft := {control := ui.control.LABEL}
+ui.save_blueprint("Generated.ui", draft, root = OUTPUT_ROOT)
+free(draft)
+ui.read_blueprint("Generated.ui", root = ({root := "Workspace"}).root)
+ui.read_blueprint("Generated.ui", root = "Asset Files")
+''')
+    [diagnostic] = diagnostics
+    assert diagnostic["code"] == "BL3101" and diagnostic["range"]["start"]["line"] == 13, diagnostics
     _, diagnostics = edit('''
 draft := {control := ui.control.LABEL}
 ui.save_blueprint("Generated.ui", draft, root = "Workspace/.")
