@@ -827,12 +827,17 @@ individual directions `NW_RESIZE`, `N_RESIZE`, `NE_RESIZE`, `E_RESIZE`,
 `SE_RESIZE`, `S_RESIZE`, `SW_RESIZE` and `W_RESIZE`. The operating system
 can use the same image for several shapes.
 
-Native text entry requires a window. Committed text and touch changes are
-available once per fixed update and throughout the corresponding frame. The
-latest composition persists until it changes, commits, or loses focus. Touch
-positions use the same viewport as the pointer, and a contact retains its ID
-until it ends. Blit omits synthetic mouse events derived from touch and
-synthetic touch events derived from a mouse.
+Native text entry requires a window. Blit requests inline composition from the
+platform input method. Retained text controls draw it automatically. Custom
+editors that call `input.text_start` can draw the provisional text from
+`input.text_editing()`. To request the platform's own composition display, set
+`SDL_IME_IMPLEMENTED_UI=none` before launching the program.
+
+Committed text and touch changes are available once per fixed update and
+throughout the corresponding frame. The latest composition persists until it
+changes, commits, or loses focus. Touch positions use the same viewport as the
+pointer, and a contact retains its ID until it ends. Blit omits synthetic mouse
+events derived from touch and synthetic touch events derived from a mouse.
 
 ## Sprite animation
 

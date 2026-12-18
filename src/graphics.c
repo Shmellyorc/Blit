@@ -220,6 +220,7 @@ static const char *reserve_command_draws(Graphics *graphics, unsigned count)
 bool graphics_start_video(void)
 {
     SDL_SetMainReady();
+    SDL_SetHintWithPriority(SDL_HINT_IME_IMPLEMENTED_UI, "composition", SDL_HINT_DEFAULT);
     return SDL_InitSubSystem(SDL_INIT_VIDEO);
 }
 
