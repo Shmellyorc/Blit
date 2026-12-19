@@ -382,6 +382,7 @@ def main():
         shutil.copyfile(SOURCE / "tests/scripts/blitui.bl", app / "driver.bl")
         shutil.copyfile(SOURCE / "tests/scripts/blitui-recovery.bl", app / "recovery-driver.bl")
         shutil.copyfile(SOURCE / "tests/scripts/blitui-viewport.bl", app / "viewport-driver.bl")
+        print("Verifying designer assets, fields and document persistence", flush=True)
         run(BLIT, app, "--check", "main.bl")
         verify_designer_assets(app)
         replay_fields(app)
@@ -390,12 +391,14 @@ def main():
             project = stage / mode
             prepare(project, mode)
             assert run(BLIT, app, "driver.bl", "--", project, mode) == EXPECTED
+        print("Replaying atlas, viewport, resources and recovery from source", flush=True)
         replay_atlas(app, stage / "theme")
         replay_viewport(app, stage / "viewport")
         replay_resource(app, stage / "resource")
         verify_game_paths(app, stage)
         replay_recovery(BLIT, app, stage / "recovery", "driver.bl", "--")
         if PACKAGE:
+            print("Publishing and replaying the standalone designer", flush=True)
             run(BLIT, app, "--check", "driver.bl")
             player = Path(run(BLIT, app, "build", "driver.bl", "--backend", "vm").splitlines()[-1])
             assert not list(player.parent.rglob("*.bl"))
