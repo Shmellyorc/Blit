@@ -57,6 +57,7 @@ end
 
 fn seed(file : string, width : float, height : float, zoom : float, grid : float, enabled : bool)
     designer.create_file(path.join(root, "assets/ui/{file}"))
+    assert(selected_tab() == file, ui.text(named("status")))
     ui.activate(named("add_control"))
     ui.select_item(named("control_palette"), 0)
     ui.activate(named("insert_control"))

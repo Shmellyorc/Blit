@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -182,7 +183,11 @@ def replay_persistence(app, project):
     manifest.write_text(original, encoding="utf-8")
     driver = app / "persistence-driver.bl"
     shutil.copyfile(SOURCE / "tests/scripts/blitui-persistence.bl", driver)
-    assert run(BLIT, app, driver.name, "--", project, "seed") == "Two editor documents saved"
+    seed_root = project
+    if os.name == "posix":
+        seed_root = project.with_name("persistence-alias")
+        seed_root.symlink_to(project.resolve(), target_is_directory=True)
+    assert run(BLIT, app, driver.name, "--", seed_root, "seed") == "Two editor documents saved"
     second = project / "assets/ui/settings.ui"
     second_bytes = second.read_bytes()
     x, y = map(float, run(BLIT, app, driver.name, "--", project, "measure").split())

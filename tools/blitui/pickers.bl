@@ -2,6 +2,7 @@ import fs
 import path
 import system
 import text
+import ui
 
 export busy := false
 resource_root := ""
@@ -23,6 +24,20 @@ export fn relative(root : string, selected : string) -> string
     inside := text.starts_with(file, prefix)
     if not inside and system.platform() == system.platform.WINDOWS and count(file) > start then
         inside = text.lower(text.substring(file, 0, start)) == text.lower(prefix)
+    end
+    if not inside then
+        // The workspace root is canonical, but a picker can return an alias.
+        // Resolve the existing parent because the selected file may be new.
+        try
+            parent := ui.open_project(path.dirname(file))
+            defer free(parent)
+            if parent.directory != nil then
+                file = path.join(parent.directory, path.basename(file))
+                inside = text.starts_with(file, prefix)
+            end
+        catch problem
+            // Keep the project-boundary error when the parent cannot be resolved.
+        end
     end
     if not inside or count(file) <= start then
         throw "Choose a path inside the active project: {root}"
