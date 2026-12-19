@@ -202,7 +202,7 @@ def replay_persistence(app, project):
     trace = project / "reopen.inp"
     trace.write_bytes(INPUT_MAGIC + mouse_frame(x, y) + click(0) + click(0) + mouse_frame(x, y)
                       + click(1) + enter(1) + click(0) + enter(0))
-    assert run(BLIT, app, "--replay-input", trace, driver.name, "--", project, "reopen") == (
+    assert run(BLIT, app, "--virtual-time", "--replay-input", trace, driver.name, "--", project, "reopen") == (
         "Mouse and keyboard reopened both editor documents")
     prefs = json.loads((project / ".blitui/blit.project.canvas.json").read_text(encoding="utf-8"))
     assert prefs["assets/ui/hud.ui"]["view"]["grid"] == 12
