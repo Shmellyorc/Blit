@@ -12,7 +12,7 @@ project.settings.blueprints = ["assets/ui"]
 project.settings.components = ["assets/ui/components"]
 project.settings.themes = ["assets/skins"]
 project.settings.resources = {unavailable := "assets/renamed.png"}
-ui.save_project(project.manifest, project.settings)
+ui.save_project("workspace/ui.uiproject", project.settings)
 root := project.root
 free(project)
 

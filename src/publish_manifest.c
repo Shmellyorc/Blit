@@ -2,6 +2,7 @@
 #include "archive.h"
 #include "paths.h"
 #include "platform.h"
+#include "project_manifest.h"
 #include "semver.h"
 #include "wire.h"
 
@@ -436,6 +437,7 @@ static bool read_manifest(PublishManifest *m, Value object, bool xpack, Diagnost
         {"description", VALUE_STRING}, {"icon", VALUE_STRING}, {"entry", VALUE_STRING}, {"output", VALUE_STRING},
         {"mode", VALUE_STRING}, {"targets", VALUE_ARRAY}, {"assets", VALUE_DICT}, {"package", VALUE_DICT},
         {"windows", VALUE_DICT}, {"macos", VALUE_DICT}, {"scripts", VALUE_ARRAY},
+        {"$schema", VALUE_STRING}, {"ui", VALUE_DICT},
     };
     static const ManifestField pack_fields[] = {
         {"name", VALUE_STRING}, {"id", VALUE_STRING}, {"version", VALUE_STRING}, {"author", VALUE_STRING},
@@ -447,7 +449,7 @@ static bool read_manifest(PublishManifest *m, Value object, bool xpack, Diagnost
     static const ManifestField windows_fields[] = {{"console", VALUE_BOOL}};
     static const ManifestField mac_fields[] = {{"category", VALUE_STRING}};
     if (xpack ? !VALID_OBJECT(m, object, "xpack.json", pack_fields, diag) :
-                !VALID_OBJECT(m, object, "publish.json", main_fields, diag)) {
+                !VALID_OBJECT(m, object, "project manifest", main_fields, diag)) {
         return false;
     }
     Heap *heap = &m->heap;
@@ -519,7 +521,7 @@ bool publish_manifest_load(PublishManifest *m, const char *path, Text default_na
     FileStream input;
     int error = file_open(path, FILE_MODE_READ, &input);
     if (error == ENOENT) {
-        return !xpack || invalid(m, diag, "xpack.json", "is required to build an XPack");
+        return (!xpack && !project_manifest_canonical(path)) || invalid(m, diag, path, "does not exist");
     }
     FileBytes bytes = {0};
     if (!error) {
@@ -547,6 +549,10 @@ bool publish_manifest_decode(PublishManifest *m, const char *path, FileBytes byt
     }
     m->source.data = (const char *)m->bytes.data;
     m->source.length = m->bytes.count;
+    if (m->source.length >= 3 && memcmp(m->source.data, "\xef\xbb\xbf", 3) == 0) {
+        m->source.data += 3;
+        m->source.length -= 3;
+    }
     Value object;
     size_t position = 0;
     const char *failure = json_parse(&m->heap, (Text){m->source.data, m->source.length}, 0,
@@ -555,6 +561,7 @@ bool publish_manifest_decode(PublishManifest *m, const char *path, FileBytes byt
         diagnostic_set(diag, &m->source, (Span){position, position}, "BL4101", "%s", failure);
         return false;
     }
+    m->document = object;
     return read_manifest(m, object, xpack, diag);
 }
 

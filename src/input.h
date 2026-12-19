@@ -71,6 +71,7 @@ const char *input_key(const Input *input, Text name, InputQuery query, bool *res
 bool input_key_chord(const Input *input, Text name, SDL_Keymod modifiers);
 const char *input_mouse_button(const Input *input, Text name, InputQuery query, bool *result);
 bool input_pointer_canceled(const Input *input);
+const Text *input_dropped_files(const Input *input, size_t *count);
 Vec2 input_mouse_delta(const Input *input);
 Vec2 input_mouse_wheel(const Input *input);
 const char *input_start_gamepads(Input *input);

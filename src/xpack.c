@@ -1,4 +1,5 @@
 #include "xpack.h"
+#include "project_manifest.h"
 #include "game_package.h"
 #include "paths.h"
 #include "semver.h"
@@ -89,13 +90,19 @@ static const char *check_bundled_game(Archive *base, const PublishManifest *mani
 
 static const char *check_source_game(const Program *game, const PublishManifest *manifest)
 {
-    char *path = path_combine(game->root, text_from_cstr("publish.json"));
+    char *path = NULL;
+    int status = project_manifest_at(game->root, BLIT_PROJECT_FILE, &path);
+    if (status && status != ENOENT) {
+        free(path);
+        return "cannot read the game's blit.project";
+    }
+    if (!path) path = path_combine(game->root, text_from_cstr(BLIT_LEGACY_PUBLISH_FILE));
     if (!path) {
         return "cannot allocate the game's publishing manifest path";
     }
     PublishManifest identity = {0};
     Diagnostic diagnostic = {0};
-    const char *error = "cannot read the game's publish.json";
+    const char *error = "cannot read the game's project manifest";
     if (publish_manifest_load(&identity, path, path_basename(game->root), false, &diagnostic)) {
         error = check_identity(identity.id, identity.version, manifest);
     }

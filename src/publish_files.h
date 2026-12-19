@@ -10,6 +10,7 @@ typedef struct {
 
 bool publish_files_collect(const char *root, const PublishSettings *settings, PublishFiles *files,
                            Diagnostic *diag);
+bool publish_files_validate_ui(const char *root, const PublishFiles *files, Diagnostic *diag);
 int publish_output_path(const char *root, Text relative, char **absolute);
 
 #endif

@@ -1,0 +1,133 @@
+import fs
+import path
+import system
+import text
+import ui
+import window
+import "./main" as designer
+import "./viewport" as viewport
+
+fn named(name : string) -> ui_node
+    return ui.find(designer.desktop, name)
+end
+
+fn selected_tab() -> string
+    tab := named("documents")
+    index := convert(ui.value(tab), "int")
+    if index < 0 then return "" end
+    return ui.name(ui.child(tab, index))
+end
+
+fn check_view(width : float, height : float, zoom : float, grid : float, enabled : bool)
+    assert(ui.value(named("preview_width")) == width)
+    assert(ui.value(named("preview_height")) == height)
+    assert(ui.value(viewport.zoom_field) == zoom)
+    assert(ui.value(viewport.grid) == grid)
+    assert(ui.value(viewport.show_grid) == enabled)
+    assert(ui.value(viewport.snap) == enabled)
+    assert(ui.value(viewport.pixel) == enabled)
+    assert(ui.value(viewport.align) == enabled)
+    assert(ui.value(viewport.debug) == enabled)
+end
+
+root := ""
+mode := ""
+ticks := 0
+
+export fn enter()
+    args := system.arguments()
+    defer free(args)
+    root = args[0]
+    mode = args[1]
+    designer.start(root, mode == "measure")
+    if mode == "measure" then
+        designer.draw()
+        box := ui.layout_info(named("blueprints"))
+        defer free(box)
+        print("{box.content.x + 20} {box.content.y + 13}")
+        window.close()
+    end
+    if mode == "seed" then
+        seed("hud.ui", 320, 180, 135, 12, true)
+        seed("settings.ui", 640, 360, 75, 16, false)
+        print("Two editor documents saved")
+        window.close()
+    end
+end
+
+fn seed(file : string, width : float, height : float, zoom : float, grid : float, enabled : bool)
+    designer.create_file(path.join(root, "assets/ui/{file}"))
+    ui.activate(named("add_control"))
+    ui.select_item(named("control_palette"), 0)
+    ui.activate(named("insert_control"))
+    ui.activate(named("add_control"))
+    ui.select_item(named("control_palette"), 0)
+    ui.activate(named("insert_control"))
+    ui.set_value(named("preview_width"), width)
+    ui.set_value(named("preview_height"), height)
+    ui.set_value(viewport.zoom_field, zoom)
+    ui.set_value(viewport.grid, grid)
+    ui.set_value(viewport.show_grid, enabled)
+    ui.set_value(viewport.snap, enabled)
+    ui.set_value(viewport.pixel, enabled)
+    ui.set_value(viewport.align, enabled)
+    ui.set_value(viewport.debug, enabled)
+    if enabled then
+        ui.select_item(named("hierarchy"), 1)
+        ui.set_value(viewport.lock_tool, true)
+        ui.select_item(named("hierarchy"), 0)
+        ui.set_value(viewport.group_tool, true)
+        ui.set_item_expanded(named("hierarchy"), 0, false)
+    end
+    ui.activate(named("save_button"))
+    assert(selected_tab() == file, ui.text(named("status")))
+end
+
+export fn update(delta : float)
+    if mode != "reopen" then return end
+    designer.update(delta)
+    ticks += 1
+    if ticks == 3 then assert(selected_tab() == "") end
+    if ticks == 6 then
+        assert(selected_tab() == "hud.ui")
+        check_view(320, 180, 135, 12, true)
+        assert(not ui.item_expanded(named("hierarchy"), 0))
+        assert(ui.value(viewport.group_tool))
+        ui.set_item_expanded(named("hierarchy"), 0, true)
+        ui.select_item(named("hierarchy"), 1)
+        assert(ui.value(viewport.lock_tool))
+        // Leave a content edit unsaved while opening the other blueprint.
+        ui.select_item(named("hierarchy"), 0, selected = false)
+        ui.select_item(named("hierarchy"), 1)
+        ui.activate(named("remove_control"))
+        assert(text.ends_with(ui.text(named("status")), "Unsaved changes"))
+    end
+    if ticks == 10 then
+        assert(selected_tab() == "settings.ui")
+        check_view(640, 360, 75, 16, false)
+    end
+    if ticks == 14 then
+        assert(selected_tab() == "hud.ui")
+        assert(text.ends_with(ui.text(named("status")), "Unsaved changes"))
+        assert(ui.child_count(named("documents")) == 2)
+        check_view(320, 180, 135, 12, true)
+        ui.activate(named("edit_menu"))
+        ui.activate(named("undo"))
+        ui.activate(named("save_button"))
+        assert(selected_tab() == "hud.ui")
+        ui.set_value(named("documents"), 1)
+        ui.set_value(viewport.zoom_field, 85)
+        assert(selected_tab() == "settings.ui")
+        // Close without saving an editor-only change.
+        print("Mouse and keyboard reopened both editor documents")
+        window.close()
+    end
+end
+
+export fn draw()
+    designer.draw()
+end
+
+export fn exit()
+    designer.exit()
+end

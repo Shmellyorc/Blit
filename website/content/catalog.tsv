@@ -259,6 +259,9 @@ system	message	function	any	message : string	?title : string
 system	confirm	function	any	message : string	?title : string
 system	has_feature	function	bool	tag : string
 system	features	function	array
+system	start_instance	function	void	arguments : array
+system	instance_status	function	any
+system	stop_instance	function	void
 window	create	function	void	width : int	height : int	?title : string	?logical_width : int	?logical_height : int	?scale : window_scale	?hidden : bool	?resizable : bool	?high_dpi : bool	?vsync : bool	?filter : window_filter
 window	close	function	void
 window	is_open	function	bool
@@ -549,6 +552,7 @@ input	capture_control	function	void	?player : int	?axis_threshold : float
 input	next_control	function	any
 input	cancel_capture	function	void
 input	mouse_canceled	function	bool
+input	dropped_files	function	array
 animation	create	function	animation	sheet : image	?width : int	?height : int
 animation	add	function	void	definition : animation	clip : string	frames : array	?fps : float	?durations : array	?loop : bool	?events : array
 animation	instance	function	animator	definition : animation	?automatic : bool	?unscaled : bool
@@ -832,6 +836,7 @@ ui	item_row	function	any	node : ui_node	?id : any	?position : vec2
 ui	visible_bounds	function	rect	node : ui_node	?preview_overlay : any
 ui	alignment_guides	function	array	node : ui_node	?tolerance : vec2	?preview_overlay : any
 ui	check_blueprint	function	void	path : string	?root : string
+ui	select_on_focus	function	void	node : ui_node	?enabled : bool
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance

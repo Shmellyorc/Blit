@@ -40,6 +40,10 @@ def main():
             shutil.copyfile(SOURCE / "tests/scripts/ui_blueprint_author_draw.bl", project / "draw.bl")
             assert command(BLIT, project, "draw.bl") == "blueprint preview pixels and drag rendering verified"
             return
+        recovery = project / "recovery"
+        make_assets(recovery)
+        shutil.copyfile(SOURCE / "tests/scripts/ui_blueprint_incomplete.bl", recovery / "verify.bl")
+        assert command(BLIT, recovery, "verify.bl") == "incomplete authoring verified"
         workspace = project / "workspace"
         make_assets(workspace)
         assets = workspace / "assets/ui"

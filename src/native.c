@@ -1472,6 +1472,11 @@ static const ParameterInfo ui_read_blueprint_parameters[] = {
 static const ParameterInfo ui_author_blueprint_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("tree", TYPE_DICT), GAME_PARAMETER("root", TYPE_STRING),
     GAME_PARAMETER("expected_revision", TYPE_STRING), GAME_PARAMETER("validate", TYPE_BOOL),
+    GAME_PARAMETER("authoring", TYPE_BOOL), GAME_PARAMETER("source", TYPE_STRING),
+};
+static const ParameterInfo ui_preview_blueprint_parameters[] = {
+    GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("tree", TYPE_DICT), GAME_PARAMETER("root", TYPE_STRING),
+    GAME_PARAMETER("authoring", TYPE_BOOL),
 };
 static const ParameterInfo ui_save_project_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("settings", TYPE_DICT),
@@ -1483,10 +1488,11 @@ static const ParameterInfo ui_rebuild_project_parameters[] = {
 };
 static const ParameterInfo ui_save_theme_parameters[] = {
     GAME_PARAMETER("path", TYPE_STRING), GAME_PARAMETER("document", TYPE_DICT), GAME_PARAMETER("root", TYPE_STRING),
-    GAME_PARAMETER("expected_revision", TYPE_STRING),
+    GAME_PARAMETER("expected_revision", TYPE_STRING), GAME_PARAMETER("authoring", TYPE_BOOL),
 };
 static const ParameterInfo ui_preview_theme_parameters[] = {
     GAME_PARAMETER("document", TYPE_DICT), GAME_PARAMETER("root", TYPE_STRING), GAME_PARAMETER("repair_from", TYPE_DICT),
+    GAME_PARAMETER("authoring", TYPE_BOOL),
 };
 static const ParameterInfo ui_instantiate_parameters[] = {GAME_PARAMETER("definition", TYPE_UI_BLUEPRINT)};
 static const ParameterInfo ui_control_info_parameters[] = {GAME_PARAMETER("control", TYPE_UI_CONTROL)};
@@ -1794,6 +1800,10 @@ static const ParameterInfo locale_binding_parameters[] = {
 };
 #endif
 static const ParameterInfo ui_focus_parameters[] = {GAME_PARAMETER("node", TYPE_ANY)};
+static const ParameterInfo ui_select_on_focus_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("enabled", TYPE_BOOL),
+};
+static const ParameterInfo instance_parameters[] = {GAME_PARAMETER("arguments", TYPE_ARRAY)};
 static const ParameterInfo test_parameters[] = {
     GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("callback", TYPE_FN),
 };
@@ -2553,16 +2563,16 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_INSTANTIATE] = {TEXT("instantiate"), ui_instantiate_parameters, 1, 1, TYPE_UI_NODE},
     [NATIVE_UI_LOAD] = {TEXT("load"), ui_blueprint_path_parameters, 1, 1, TYPE_UI_NODE},
     [NATIVE_UI_READ_BLUEPRINT] = {TEXT("read_blueprint"), ui_read_blueprint_parameters, 1, 2, TYPE_DICT},
-    [NATIVE_UI_SAVE_BLUEPRINT] = {TEXT("save_blueprint"), ui_author_blueprint_parameters, 2, 5, TYPE_STRING},
-    [NATIVE_UI_PREVIEW_BLUEPRINT] = {TEXT("preview_blueprint"), ui_author_blueprint_parameters, 2, 3, TYPE_UI_NODE},
+    [NATIVE_UI_SAVE_BLUEPRINT] = {TEXT("save_blueprint"), ui_author_blueprint_parameters, 2, 7, TYPE_STRING},
+    [NATIVE_UI_PREVIEW_BLUEPRINT] = {TEXT("preview_blueprint"), ui_preview_blueprint_parameters, 2, 4, TYPE_UI_NODE},
     [NATIVE_UI_OPEN_PROJECT] = {TEXT("open_project"), ui_blueprint_path_parameters, 0, 1, TYPE_DICT},
     [NATIVE_UI_SAVE_PROJECT] = {TEXT("save_project"), ui_save_project_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_PROJECT_ASSETS] = {TEXT("project_assets"), ui_project_parameters, 1, 1, TYPE_DICT},
     [NATIVE_UI_REBUILD_PROJECT] = {TEXT("rebuild_project"), ui_rebuild_project_parameters, 1, 4, TYPE_ARRAY},
     [NATIVE_UI_LOAD_THEME] = {TEXT("load_theme"), ui_blueprint_path_parameters, 1, 1, TYPE_UI_THEME},
     [NATIVE_UI_READ_THEME] = {TEXT("read_theme"), ui_read_blueprint_parameters, 1, 2, TYPE_DICT},
-    [NATIVE_UI_SAVE_THEME] = {TEXT("save_theme"), ui_save_theme_parameters, 2, 4, TYPE_STRING},
-    [NATIVE_UI_PREVIEW_THEME] = {TEXT("preview_theme"), ui_preview_theme_parameters, 1, 3, TYPE_UI_THEME},
+    [NATIVE_UI_SAVE_THEME] = {TEXT("save_theme"), ui_save_theme_parameters, 2, 5, TYPE_STRING},
+    [NATIVE_UI_PREVIEW_THEME] = {TEXT("preview_theme"), ui_preview_theme_parameters, 1, 4, TYPE_UI_THEME},
     [NATIVE_UI_CONTROLS] = {TEXT("controls"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_UI_THEME_INFO] = {TEXT("theme_info"), NULL, 0, 0, TYPE_DICT},
     [NATIVE_UI_CANVAS_BOUNDS] = {TEXT("canvas_bounds"), ui_node_parameters, 1, 1, TYPE_RECT},
@@ -2649,6 +2659,11 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_SCENE_CURRENT] = {TEXT("current"), NULL, 0, 0, TYPE_ANY},
     [NATIVE_SCENE_GET] = {TEXT("get"), path_parameters, 1, 1, TYPE_ANY},
     [NATIVE_UI_CHECK_BLUEPRINT] = {TEXT("check_blueprint"), ui_read_blueprint_parameters, 1, 2, TYPE_VOID},
+    [NATIVE_SYSTEM_START_INSTANCE] = {TEXT("start_instance"), instance_parameters, 1, 1, TYPE_VOID},
+    [NATIVE_SYSTEM_INSTANCE_STATUS] = {TEXT("instance_status"), NULL, 0, 0, TYPE_ANY},
+    [NATIVE_SYSTEM_STOP_INSTANCE] = {TEXT("stop_instance"), NULL, 0, 0, TYPE_VOID},
+    [NATIVE_UI_SELECT_ON_FOCUS] = {TEXT("select_on_focus"), ui_select_on_focus_parameters, 1, 2, TYPE_VOID},
+    [NATIVE_INPUT_DROPPED_FILES] = {TEXT("dropped_files"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_SCENE_ALIVE] = {TEXT("alive"), scene_handle_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_SCENE_FLUSH] = {TEXT("flush"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_SCENE_FIXED_UPDATE] = {TEXT("fixed_update"), scene_delta_parameters, 1, 1, TYPE_VOID},
@@ -2871,11 +2886,14 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
         {NATIVE_UI_PANEL, NATIVE_UI_VISIBLE_BOUNDS, NATIVE_UI_ALIGNMENT_GUIDES},
         {NATIVE_UI_PANEL, NATIVE_UI_CHECK_BLUEPRINT, NATIVE_UI_CHECK_BLUEPRINT},
         {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_MOUSE_CANCELED, NATIVE_INPUT_MOUSE_CANCELED},
+        {NATIVE_INPUT_KEY_DOWN, NATIVE_INPUT_DROPPED_FILES, NATIVE_INPUT_DROPPED_FILES},
         {NATIVE_SCENE_ADD, NATIVE_SCENE_GET, NATIVE_SCENE_GET},
         {NATIVE_TILEMAP_CREATE, NATIVE_TILEMAP_RAYCAST, NATIVE_TILEMAP_RAYCAST},
         {NATIVE_GRID_LINE, NATIVE_GRID_CELL_TO_WORLD, NATIVE_GRID_OCCUPIED_CELLS},
         {NATIVE_TEXT_UPPER, NATIVE_TEXT_TRIM, NATIVE_TEXT_PAD_RIGHT},
         {NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_HAS_FEATURE, NATIVE_SYSTEM_FEATURES},
+        {NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_START_INSTANCE, NATIVE_SYSTEM_STOP_INSTANCE},
+        {NATIVE_UI_PANEL, NATIVE_UI_SELECT_ON_FOCUS, NATIVE_UI_SELECT_ON_FOCUS},
         {NATIVE_WINDOW_CREATE, NATIVE_WINDOW_GET_SCALE, NATIVE_WINDOW_GET_FPS_CAP},
         {NATIVE_FONT_DEFAULT, NATIVE_FONT_HAS_GLYPH, NATIVE_FONT_METRICS},
         {NATIVE_BINARY_CREATE, NATIVE_BINARY_CHECKED, NATIVE_BINARY_LOAD_CHECKED},

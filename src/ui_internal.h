@@ -289,6 +289,7 @@ struct UiNode {
     size_t choice_count;
     size_t caret;
     size_t selection;
+    bool select_on_focus;
     uint32_t tint;
     uint32_t background;
     Rect bounds;

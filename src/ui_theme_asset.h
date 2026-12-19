@@ -53,6 +53,10 @@ const char *ui_theme_load(UiAssets assets, const char *root, Text path, UiThemeR
                            char detail[UI_THEME_ASSET_ERROR_BYTES]);
 const char *ui_theme_load_cached(UiMediaCache *cache, const char *root, Text path, UiThemeResource **result,
                                  char detail[UI_THEME_ASSET_ERROR_BYTES]);
+const char *ui_theme_load_cached_mode(UiMediaCache *cache, const char *root, Text path, bool authoring,
+                                      UiThemeResource **result, char detail[UI_THEME_ASSET_ERROR_BYTES]);
+const char *ui_theme_prepare_draft(UiAssets assets, const UiThemeDefinition *definition, UiThemeResource **result,
+                                  char detail[UI_THEME_ASSET_ERROR_BYTES]);
 const char *ui_theme_prepare(UiAssets assets, const UiThemeDefinition *definition, UiThemeResource **result,
                               const UiThemeDefinition *repair_from, StringBuilder *resource_path,
                               char detail[UI_THEME_ASSET_ERROR_BYTES]);

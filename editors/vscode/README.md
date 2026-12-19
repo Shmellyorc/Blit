@@ -20,3 +20,10 @@ script. Choose the destination when prompted. Set `blit.profiler.path` to use
 a profiler executable outside `PATH`.
 
 This extension is built and distributed with the local Blit release tooling.
+
+## Project manifests
+
+`blit.project` opens as JSON. The extension bundles the matching SDK schema
+for offline property and enum completion, hover descriptions and validation.
+No workspace settings or `$schema` property are needed. An explicit `$schema`
+uses the editor's normal schema resolution.

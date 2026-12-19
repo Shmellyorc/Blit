@@ -1,0 +1,38 @@
+{
+  "name": "Tidelight Survey",
+  "id": "org.blit.tidelight",
+  "version": "1.0.0",
+  "entry": "main.bl",
+  "assets": {
+    "include": [
+      "assets/ui/hud.ui",
+      "assets/ui/inventory.ui",
+      "assets/ui/components/item.ui",
+      "assets/ui/components/cargo.ui"
+    ]
+  },
+  "ui": {
+    "assets": [
+      "assets/art"
+    ],
+    "blueprints": [
+      "assets/ui"
+    ],
+    "components": [
+      "assets/ui/components"
+    ],
+    "themes": [
+      "assets/themes"
+    ],
+    "preview": {
+      "width": 960,
+      "height": 580,
+      "scale": 1
+    },
+    "snap": {
+      "enabled": true,
+      "grid": 8,
+      "alignment": true
+    }
+  }
+}

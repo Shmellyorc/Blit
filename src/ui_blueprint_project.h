@@ -9,6 +9,7 @@ const char *ui_blueprint_read_file(const char *file, FileBytes *bytes);
 const char *ui_blueprint_read_project(const char *root, Text path, UiBlueprint *definition);
 const char *ui_blueprint_check_resources(const char *root, const UiBlueprint *definition, StringBuilder *detail);
 const char *ui_blueprint_check_asset(const char *root, Text path, const UiBlueprint *draft, StringBuilder *detail);
+const char *ui_blueprint_check_structure(const char *root, Text path, const UiBlueprint *draft, StringBuilder *detail);
 const char *ui_blueprint_dependents(const char *root, const FileNames *assets, Text changed,
                                    FileNames *ordered, StringBuilder *detail);
 

@@ -2,6 +2,7 @@
 #include "archive.h"
 #include "paths.h"
 #include "ui_blueprint_project.h"
+#include "ui_blueprint_runtime.h"
 #include "ui_theme_asset.h"
 
 #include <errno.h>
@@ -152,7 +153,7 @@ static bool skip_directory(Text name, Text path, const PublishSettings *settings
 
 static bool skip_file(Text local)
 {
-    static const char *const filenames[] = {"publish.json", "xpack.json", "CMakeLists.txt", "CMakeCache.txt",
+    static const char *const filenames[] = {"blit.project", "publish.json", "xpack.json", "CMakeLists.txt", "CMakeCache.txt",
                                            "CMakePresets.json", "CMakeUserPresets.json",
                                            "Makefile", "compile_commands.json"};
     static const char *const extensions[] = {
@@ -379,6 +380,40 @@ bool publish_files_collect(const char *root, const PublishSettings *settings, Pu
                        chain.data ? chain.data : "");
     }
     string_builder_destroy(&detail);
+    return !failure;
+}
+
+bool publish_files_validate_ui(const char *root, const PublishFiles *files, Diagnostic *diag)
+{
+    Vfs vfs = {0};
+    ImageCache images = {0};
+    FontStore fonts = {0};
+    UiAssets assets = {&vfs, &images, &fonts};
+    const char *failure = vfs_init(&vfs, root);
+    Text owner = text_from_cstr(root);
+    StringBuilder detail = {0};
+    char blueprint_issue[UI_BLUEPRINT_ERROR_BYTES], theme_issue[UI_THEME_ASSET_ERROR_BYTES];
+    for (size_t i = 0; !failure && i < files->assets.count; ++i) {
+        owner = text_from_cstr(files->assets.data[i]);
+        if (ui_blueprint_path(owner)) {
+            failure = ui_blueprint_check_asset(root, owner, NULL, &detail);
+            UiPreparedBlueprint *prepared = NULL;
+            if (!failure) failure = ui_blueprint_prepare(assets, owner, &prepared, blueprint_issue);
+            if (prepared) ui_blueprint_release(prepared);
+        } else if (ui_theme_path(owner)) {
+            UiThemeResource *theme = NULL;
+            failure = ui_theme_load(assets, root, owner, &theme, theme_issue);
+            ui_theme_release(theme);
+        }
+    }
+    if (failure) {
+        Text where = detail.string ? string_text(detail.string) : owner;
+        diagnostic_set(diag, NULL, (Span){0}, "BL4101", "unresolved UI dependency: %.*s: %s",
+                       (int)where.length, where.data, failure);
+    }
+    string_builder_destroy(&detail);
+    font_store_destroy(&fonts);
+    vfs_destroy(&vfs);
     return !failure;
 }
 

@@ -72,8 +72,8 @@ def run(blit, source, root):
         pack = "bonus.xpack"
         if "expansion.xpack" in source:
             pack = "expansion.xpack"
-            (root / "publish.json").write_text(
-                file_example("publishing/build-an-expansion", "publish.json")
+            (root / "blit.project").write_text(
+                file_example("publishing/build-an-expansion", "blit.project")
             )
             levels = root / "bonus/scenes"
             levels.mkdir()

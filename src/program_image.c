@@ -1032,7 +1032,9 @@ static bool image_body(ImageCodec *codec)
         (native_count == NATIVE_UI_VISIBLE_BOUNDS && type_count == TYPE_BUILTIN_COUNT) ||
         (native_count == NATIVE_INPUT_MOUSE_CANCELED && type_count == TYPE_BUILTIN_COUNT) ||
         (native_count == NATIVE_SCENE_GET && type_count == TYPE_BUILTIN_COUNT) ||
-        (native_count == NATIVE_UI_CHECK_BLUEPRINT && type_count == TYPE_BUILTIN_COUNT);
+        (native_count == NATIVE_UI_CHECK_BLUEPRINT && type_count == TYPE_BUILTIN_COUNT) ||
+        (native_count == NATIVE_SYSTEM_START_INSTANCE && type_count == TYPE_BUILTIN_COUNT) ||
+        (native_count == NATIVE_INPUT_DROPPED_FILES && type_count == TYPE_BUILTIN_COUNT);
     bool valid_opcodes = version_3 ? opcode_count == VERSION_3_OPCODE_COUNT :
         opcode_count == VERSION_4_INITIAL_OPCODE_COUNT || opcode_count == OP_COUNT;
     if ((!version_3 && version != IMAGE_VERSION) ||

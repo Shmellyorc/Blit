@@ -35,14 +35,15 @@ const char *ui_media_image(UiMediaCache *cache, const char *root, Text name, con
     UiMedia *media = NULL;
     const char *error = media_entry(cache, root, name, &media);
     if (error) return error;
-    if (!media->image) {
+    if (!media->image && !media->image_error) {
         FileBytes bytes = {0};
         int status = vfs_read_file(cache->assets.vfs, media->path, IMAGE_FILE_LIMIT, &bytes);
-        error = status ? strerror(status) : image_load(cache->assets.images, bytes, &media->image);
+        media->image_error = status == ENOENT ? "No such file or directory" : status ? "cannot read image resource" :
+                             image_load(cache->assets.images, bytes, &media->image);
         free(bytes.data);
     }
-    if (!error) *result = media->image;
-    return error;
+    if (!media->image_error) *result = media->image;
+    return media->image_error;
 }
 
 const char *ui_media_font(UiMediaCache *cache, const char *root, Text name, const Font **result)
@@ -50,17 +51,17 @@ const char *ui_media_font(UiMediaCache *cache, const char *root, Text name, cons
     UiMedia *media = NULL;
     const char *error = media_entry(cache, root, name, &media);
     if (error) return error;
-    if (!media->font) {
+    if (!media->font && !media->font_error) {
         FileBytes bytes = {0};
         int status = vfs_read_file(cache->assets.vfs, media->path, FONT_FILE_LIMIT, &bytes);
-        if (!status) error = font_load(cache->assets.fonts, bytes, 0, &media->font);
+        if (!status) media->font_error = font_load(cache->assets.fonts, bytes, 0, &media->font);
         else {
             free(bytes.data);
-            error = strerror(status);
+            media->font_error = status == ENOENT ? "No such file or directory" : "cannot read font resource";
         }
     }
-    if (!error) *result = media->font;
-    return error;
+    if (!media->font_error) *result = media->font;
+    return media->font_error;
 }
 
 void ui_media_destroy(UiMediaCache *cache)
@@ -73,6 +74,23 @@ void ui_media_destroy(UiMediaCache *cache)
         font_destroy(media->font);
     }
     free(cache->entries.data);
+}
+
+const char *ui_asset_error_image(Image **image)
+{
+    enum { SIZE = 32 };
+    uint8_t rgba[SIZE * SIZE * 4];
+    for (int y = 0; y < SIZE; ++y) {
+        for (int x = 0; x < SIZE; ++x) {
+            bool cross = abs(x - y) <= 1 || abs(x + y - SIZE + 1) <= 1;
+            uint8_t *pixel = rgba + (y * SIZE + x) * 4;
+            pixel[0] = cross ? 255 : 109;
+            pixel[1] = cross ? 154 : 24;
+            pixel[2] = cross ? 154 : 36;
+            pixel[3] = 255;
+        }
+    }
+    return image_from_pixels(SIZE, SIZE, rgba, sizeof rgba, image);
 }
 
 const char *ui_asset_read_definition(const Vfs *vfs, const char *root, Text name, size_t limit,

@@ -1,22 +1,33 @@
+import binary
 import canvas
 import date
 import draw
 import fs
+import image
 import input
+import json
 import math
 import path
+import random
 import system
+import time
 import text as txt
 import ui
 import window
 import "./atlas" as atlas
+import "./canvas_metadata" as canvas_metadata
 import "./documents" as docs
+import "./palette" as kinds
+import "./pickers" as pickers
 import "./properties" as props
 import "./recovery" as recovery
+import "./resource_repair" as resource_repair
+import "./resource_health" as health
 import "./scrollbars" as scrollbars
 import "./text_runs" as text_runs
 import "./themes" as themes
 import "./viewport" as viewport
+import "./workspaces" as workspaces
 
 const background := #141925
 const palette_item_size := vec2(180, 32)
@@ -35,10 +46,14 @@ fn well(node : ui_node)
 end
 
 open_folder := ui.menuitem("Open project folder…", name = "open_folder")
-open_file := ui.menuitem("Open project or blueprint…", name = "open_file")
-create_project := ui.menuitem("Create project…", name = "create_project")
+open_file := ui.menuitem("Open project…", name = "open_file")
+create_project := ui.menuitem("New project…", name = "create_project")
+open_recent := ui.menuitem("Recent projects…", name = "open_recent")
+open_blueprint := ui.menuitem("Open blueprint…", name = "open_blueprint")
 new_blueprint := ui.menuitem("New blueprint…", name = "new_blueprint")
 new_theme := ui.menuitem("New theme…", name = "new_theme")
+open_theme_picker := ui.menuitem("Open theme…", name = "open_theme")
+import_resource := ui.menuitem("Import image or font…", name = "import_resource")
 edit_theme := ui.menuitem("Edit selected theme…", name = "edit_theme")
 save_blueprint := ui.menuitem("Save blueprint", name = "save_blueprint")
 save_copy := ui.menuitem("Save blueprint as…", name = "save_blueprint_as")
@@ -50,45 +65,74 @@ quit := ui.menuitem("Quit", name = "quit")
 undo := ui.menuitem("Undo", name = "undo")
 redo := ui.menuitem("Redo", name = "redo")
 copy_node := ui.menuitem("Copy selected nodes", name = "copy_node")
+cut_node := ui.menuitem("Cut selected nodes", name = "cut_node")
 paste_node := ui.menuitem("Paste as children", name = "paste_node")
 duplicate_node := ui.menuitem("Duplicate selected nodes", name = "duplicate_node")
 delete_node := ui.menuitem("Remove selected nodes", name = "delete_node")
 add_tooltip := ui.menuitem("Add tooltip", name = "add_tooltip")
 add_row_template := ui.menuitem("Add row template", name = "add_row_template")
+repair_paths := ui.menuitem("Repair resource paths", name = "repair_paths")
 preview_mode := ui.menuitem("Interactive preview")
 save_viewport_defaults := ui.menuitem("Save preview defaults", name = "save_viewport_defaults")
 refresh_assets := ui.menuitem("Refresh project assets", name = "refresh_assets")
-file_menu := ui.menuitem("File", ui.popupmenu([open_folder, open_file, create_project, ui.hseparator(),
-            new_blueprint, save_blueprint, save_copy, rebuild_blueprints, close_blueprint, delete_blueprint,
-            ui.hseparator(), new_theme, edit_theme,
+missing_assets := ui.menuitem("Missing Project Resources…", name = "missing_resources")
+file_menu := ui.menuitem("File", ui.popupmenu([create_project, open_file, open_recent, open_folder, ui.hseparator(),
+            new_blueprint, open_blueprint, save_blueprint, save_copy, rebuild_blueprints, close_blueprint, delete_blueprint,
+            ui.hseparator(), new_theme, open_theme_picker, edit_theme, import_resource,
             ui.hseparator(), recover_drafts, quit]), name = "file_menu")
-edit_menu := ui.menuitem("Edit", ui.popupmenu([undo, redo, ui.hseparator(), copy_node, paste_node,
-            duplicate_node, delete_node, ui.hseparator(), add_tooltip, add_row_template]), name = "edit_menu")
-view_menu := ui.menuitem("View", ui.popupmenu([preview_mode, save_viewport_defaults, refresh_assets]), name = "view_menu")
+edit_menu := ui.menuitem("Edit", ui.popupmenu([undo, redo, ui.hseparator(), copy_node, cut_node, paste_node,
+            duplicate_node, delete_node, ui.hseparator(), add_tooltip, add_row_template,
+            ui.hseparator(), repair_paths]), name = "edit_menu")
+view_menu := ui.menuitem("View", ui.popupmenu([preview_mode, save_viewport_defaults, refresh_assets, missing_assets]), name = "view_menu")
 menubar := ui.menubar([file_menu, edit_menu, view_menu], padding = vec2(8, 4))
 
 project_label := ui.label("Project", size = 18, name = "project_title")
 blueprints := ui.listview(name = "blueprints")
+const blueprint_row_height := 26
 resources := ui.gridview(name = "resources")
+resource_search := ui.textbox(name = "resource_search")
+resource_refresh := ui.button("↻", name = "resource_refresh")
+resource_folders := ui.treeview(name = "resource_folders")
+resource_folder_scrollbar := scrollbars.attach(resource_folders, "resource_folder_scrollbar")
+resource_folder_fold := ui.foldpanel([remove(resource_folder_scrollbar, "strip")], title = "Folders",
+    expanded = false, name = "resource_folder_fold")
 blueprint_scrollbar := scrollbars.attach(blueprints, "blueprint_scrollbar")
 resource_scrollbar := scrollbars.attach(resources, "resource_scrollbar")
 blueprint_page := ui.panel(remove(blueprint_scrollbar, "strip"), name = "Blueprints")
-resource_page := ui.panel(remove(resource_scrollbar, "strip"), name = "Resources")
+resource_page := ui.vbox([ui.hbox([resource_search, resource_refresh], spacing = 4), resource_folder_fold,
+    remove(resource_scrollbar, "strip")],
+    spacing = 4, name = "Resources")
 asset_pages := ui.tabpanel([blueprint_page, resource_page], spacing = 3, name = "asset_pages")
 hierarchy := ui.treeview(name = "hierarchy")
 hierarchy_scrollbar := scrollbars.attach(hierarchy, "hierarchy_scrollbar")
 add_control := ui.button("Add…", name = "add_control")
 remove_control := ui.button("Remove", name = "remove_control")
+rename_control := ui.menuitem("Rename", name = "rename_node")
+context_copy := ui.menuitem("Copy", name = "hierarchy_copy")
+context_cut := ui.menuitem("Cut", name = "hierarchy_cut")
+context_paste := ui.menuitem("Paste as children", name = "hierarchy_paste")
+context_duplicate := ui.menuitem("Duplicate", name = "hierarchy_duplicate")
+context_delete := ui.menuitem("Delete", name = "hierarchy_delete")
+context_promote := ui.menuitem("Make root", name = "hierarchy_promote")
+context_type := ui.menuitem("Change type…", name = "hierarchy_type")
+rename_field := ui.textbox(name = "hierarchy_rename")
+rename_popup := ui.popup(rename_field, size = vec2(208, 30), name = "hierarchy_rename_popup")
+hierarchy_menu := ui.popupmenu([rename_control, ui.hseparator(), context_copy, context_cut, context_paste,
+    context_duplicate, context_delete, ui.hseparator(), context_promote, context_type], name = "hierarchy_context")
 hierarchy_tools := ui.hbox([add_control, remove_control], spacing = 6)
-structure := ui.vbox([ui.label("Hierarchy"), remove(hierarchy_scrollbar, "strip"), hierarchy_tools], spacing = 7, padding = 9)
+hierarchy_search := ui.textbox(name = "hierarchy_search")
+hierarchy_find := ui.button("Find", name = "hierarchy_find")
+hierarchy_search_row := ui.hbox([hierarchy_search, hierarchy_find], spacing = 4)
+structure := ui.vbox([ui.label("Hierarchy"), hierarchy_search_row, remove(hierarchy_scrollbar, "strip"), hierarchy_tools],
+    spacing = 7, padding = 9)
 explorer_split := ui.vsplit([asset_pages, structure], position = 0.47)
 explorer := ui.vbox([project_label, explorer_split], spacing = 7, padding = 8)
 
 tabs := ui.tabpanel(spacing = 4, name = "documents")
 preview_width := ui.spinbox(16, 4096, value = 960, increment = 1, name = "preview_width")
 preview_height := ui.spinbox(16, 4096, value = 540, increment = 1, name = "preview_height")
-test_preview := ui.button("Run preview", name = "run_preview")
-save_button := ui.button("Save", name = "save_button")
+test_preview := ui.button("▶", name = "run_preview")
+save_button := ui.button("▣", name = "save_button")
 viewport_bar := ui.hbox([ui.label("Preview size"), preview_width, ui.label("×"), preview_height,
         test_preview, save_button], spacing = 8, padding = 8)
 workspace := ui.vbox([viewport_bar, viewport.tools, tabs, viewport.readout], spacing = 6)
@@ -99,42 +143,49 @@ property_scrollbar := scrollbars.attach(fields, "property_scrollbar")
 edit_place := ui.panel(name = "property_editor")
 value_label := ui.label("Property value", name = "active_property")
 apply_value := ui.button("Apply", name = "apply_value")
-reset_value := ui.button("Reset")
-browse_value := ui.button("Browse…")
+reset_value := ui.button("Reset", name = "reset_property")
+browse_value := ui.button("Browse…", name = "browse_property")
 region_value := ui.button("Region & patch…", name = "edit_image_region")
 value_actions := ui.hbox([apply_value, reset_value, browse_value, region_value], spacing = 5)
 refs_field := ui.textbox(name = "references")
 apply_refs := ui.button("Set references", name = "apply_refs")
 refs_editor := ui.foldpanel(ui.vbox([ui.label("Comma-separated names"), refs_field, apply_refs], spacing = 6),
     title = "Exposed references", padding = 5, expanded = false, name = "reference_editor")
-inspector := ui.vbox([node_label, remove(property_scrollbar, "strip"), value_label, edit_place, value_actions, refs_editor],
+classic_inspector := ui.vbox([remove(property_scrollbar, "strip"), value_label, edit_place, value_actions], spacing = 7)
+inline_rows := ui.vbox(spacing = 7, name = "inline_property_rows")
+inline_inspector := ui.scroll(inline_rows, name = "inline_inspector")
+inline_scrollbar := scrollbars.attach(inline_inspector, "inline_inspector_scrollbar")
+inline_strip := remove(inline_scrollbar, "strip")
+details_button := ui.button("Property details…", name = "property_details")
+inspector := ui.vbox([node_label, inline_strip, details_button, classic_inspector, refs_editor],
     spacing = 7, padding = 10)
 editor_split := ui.hsplit([workspace, inspector], position = 0.69)
 main_split := ui.hsplit([explorer, editor_split], position = 0.23, spacing = 7)
 
 status := ui.label("Open a project to begin", size = 13, name = "status")
 status_bar := ui.padding(status, padding = vec2(10, 7))
+resource_status := ui.button("⚠ Resources", name = "resource_status")
 welcome := ui.load("assets/designer/welcome.ui")
 launch_folder := welcome.refs.open_folder
 launch_file := welcome.refs.open_file
 launch_create := welcome.refs.create_project
-folder_picker := ui.filedialog(directories = true, title = "Open UI project folder", name = "folder_picker")
-file_picker := ui.filedialog(extension = "uiproject;ui", title = "Open UI project or blueprint", name = "file_picker")
-create_picker := ui.filedialog(directories = true, title = "Choose a folder for the new UI project")
-resource_picker := ui.filedialog(title = "Select a project resource")
-new_path := ui.textbox("screen.ui", name = "new_path")
-create_blueprint := ui.button("Create blueprint", name = "create_blueprint")
-new_dialog := ui.dialog(ui.vbox([ui.label("Blueprint path in this project"), new_path, create_blueprint], spacing = 9),
-    title = "New blueprint", size = vec2(420, 160), name = "new_dialog")
-control_palette := ui.listview(name = "control_palette")
+recent_list := welcome.refs.recent_projects
+open_selected_project := welcome.refs.open_selected
+welcome_message := welcome.refs.message
+control_palette := ui.treeview(name = "control_palette")
 component_palette := ui.listview(name = "component_palette")
 control_scrollbar := scrollbars.attach(control_palette, "control_palette_scrollbar")
 component_scrollbar := scrollbars.attach(component_palette, "component_palette_scrollbar")
 control_search := ui.textbox(name = "control_search")
+control_category := ui.optionbutton(["All controls", "Layout", "Text", "Graphics", "Input", "Collections", "Scrolling",
+    "Navigation", "Overlays", "Other", "Favorites", "Recent"], dropdown = true, name = "control_category")
+favorite_control := ui.button("☆", name = "favorite_control")
+control_description := ui.label("Select a control to learn about it", size = 13, name = "control_description")
 control_search_row := ui.hbox([ui.label("Search"), control_search], spacing = 8)
 add_selected := ui.button("Insert", name = "insert_control")
 add_component := ui.button("Insert component", name = "insert_component")
-control_page := ui.vbox([control_search_row, remove(control_scrollbar, "strip"), add_selected], spacing = 8, name = "Controls")
+control_page := ui.vbox([control_search_row, ui.hbox([control_category, favorite_control], spacing = 6),
+    remove(control_scrollbar, "strip"), control_description, add_selected], spacing = 8, name = "Controls")
 component_page := ui.vbox([remove(component_scrollbar, "strip"), add_component], spacing = 8, name = "Components")
 palette_tabs := ui.tabpanel([control_page, component_page], name = "palette_tabs")
 palette := ui.dialog(palette_tabs, title = "Add to blueprint", size = vec2(430, 520), name = "palette")
@@ -143,13 +194,6 @@ cancel_close := ui.button("Cancel")
 confirm_close := ui.dialog(ui.vbox([ui.label("Close this blueprint and discard its unsaved changes?"),
             ui.hbox([cancel_close, discard], spacing = 8)], spacing = 10),
     title = "Unsaved changes", size = vec2(430, 128))
-copy_path := ui.textbox(name = "save_as_path")
-copy_message := ui.label("", name = "save_as_message")
-write_copy := ui.button("Save copy", name = "write_blueprint_copy")
-copy_cancel := ui.button("Cancel")
-copy_dialog := ui.dialog(ui.vbox([ui.label("Project-relative path for the copy"), copy_path, copy_message,
-            ui.hbox([copy_cancel, write_copy], spacing = 8)], spacing = 8), title = "Save blueprint as",
-    size = vec2(475, 185), name = "save_as_dialog")
 draft_list := ui.listview(name = "recovery_list")
 draft_message := ui.label("", name = "recovery_message")
 draft_path := ui.textbox(name = "recovery_path")
@@ -170,38 +214,118 @@ keep_and_quit := ui.button("Keep drafts and quit", name = "keep_and_quit")
 quit_cancel := ui.button("Cancel")
 quit_dialog := ui.dialog(ui.vbox([quit_message, ui.hbox([quit_cancel, keep_and_quit], spacing = 8)], spacing = 8),
     title = "Quit Blit UI Designer", size = vec2(480, 140), name = "quit_dialog")
+switch_message := ui.label("Keep unsaved drafts and switch projects?")
+keep_and_switch := ui.button("Keep drafts and switch", name = "keep_and_switch")
+switch_cancel := ui.button("Cancel")
+switch_dialog := ui.dialog(ui.vbox([switch_message, ui.hbox([switch_cancel, keep_and_switch], spacing = 8)], spacing = 8),
+    title = "Unsaved changes", size = vec2(500, 150), name = "switch_project_dialog")
 trash_label := ui.label("")
 trash_move := ui.button("Move to trash", name = "move_to_trash")
 trash_cancel := ui.button("Cancel")
 trash_dialog := ui.dialog(ui.vbox([trash_label, ui.hbox([trash_cancel, trash_move], spacing = 8)], spacing = 10),
     title = "Remove blueprint", size = vec2(490, 130), name = "trash_dialog")
-export desktop := ui.vbox([menubar, main_split, status_bar, welcome, folder_picker, file_picker, create_picker,
-        resource_picker, new_dialog, palette, confirm_close, copy_dialog, trash_dialog, recovery_dialog,
-        forget_dialog, quit_dialog, themes.view, themes.media_picker,
-        themes.confirm, atlas.view], padding = 7, spacing = 6, name = "designer")
+missing_rows := ui.vbox([], spacing = 8, padding = vec2(4, 2), name = "missing_rows")
+missing_scroll := ui.scroll(missing_rows, name = "missing_scroll")
+missing_continue := ui.button("Continue Editing", name = "missing_continue")
+missing_note := ui.label("", size = 13, name = "missing_note")
+missing_footer := ui.hbox([missing_note, missing_continue], spacing = 10)
+missing_dialog := ui.dialog(ui.vbox([ui.label("Some resources could not be loaded. You can continue editing.", size = 14),
+    missing_scroll, ui.hseparator(), missing_footer], spacing = 10), title = "⚠  Missing Project Resources",
+    size = vec2(750, 470), name = "missing_dialog")
+relink_scope := ui.label("", name = "relink_scope")
+relink_one := ui.button("This Reference", name = "relink_one")
+relink_all := ui.button("All References", name = "relink_all")
+relink_cancel := ui.button("Cancel", name = "relink_cancel")
+relink_dialog := ui.dialog(ui.vbox([relink_scope, ui.hbox([relink_cancel, relink_one, relink_all], spacing = 8)], spacing = 12),
+    title = "Relink Resource", size = vec2(610, 178), name = "relink_dialog")
+export desktop := ui.vbox([menubar, main_split, ui.hbox([status_bar, resource_status], spacing = 6), welcome, palette, confirm_close, trash_dialog, recovery_dialog,
+        forget_dialog, quit_dialog, switch_dialog, viewport.settings, rename_popup, hierarchy_menu, themes.view,
+        themes.confirm, atlas.view, missing_dialog, relink_dialog], padding = 7, spacing = 6, name = "designer")
 
 project : any
+pending_project := ""
+pending_creation := false
+resource_checks := {}
+resource_paths := []
+resource_owners := {}
+resource_disk_sites := {}
+resource_used := {}
+resource_issues := {}
+resource_acknowledged := {}
+resource_problem_rows := {}
+resource_broken_owners := {}
+resource_dependents := {}
+resource_scan_pending := false
+resource_notify := false
+resource_check_index := 0
+resource_check_at := 0.0
+relink_request : any
+recent_projects : array[string] = []
+preferences_file := ""
+last_recent_click := -1
+last_recent_time := -1.0
 catalog : any
 asset_paths : array[string] = []
 asset_ids : array[int] = []
+folder_paths : array[string] = []
+active_folder := ""
+resource_cards := {}
+resource_card_order : array[int] = []
+resource_probe := 0
+resource_probe_at := 0.0
+resource_folders_refreshing := false
+const resource_card_limit := 48
+workspace_focus := false
+last_focus_refresh := -10.0
 next_asset_id := 0
 documents := []
 projection := []
 row_indices := {}
 property_rows := []
+inspector_groups := {}
+inline_bindings := []
+classic_properties := false
+inspector_updating := false
+inspector_needs_sync := false
+inline_rebuild_pending := false
+inline_document := -1
+edit_focus : any
+edit_original := ""
+rename_id := -1
+rename_generation := -1
+last_hierarchy_click := -1
+last_hierarchy_time := -1.0
 palette_controls := []
+favorite_kinds := {}
+recent_kinds := []
+palette_preferences := ""
+category_names := ["All controls", "Layout", "Text", "Graphics", "Input", "Collections", "Scrolling",
+    "Navigation", "Overlays", "Other", "Favorites", "Recent"]
 palette_components := []
 control_traits := {}
 drafts := []
 clipboard := []
 preview : any
 test_tree : any
+child_preview := false
+preview_record := ""
+preview_running := false
+embedded_preview := false
+changing_type := false
 export surface_canvas : any
 layout_drag : any
+resource_preview_pending := false
 pan_start : any
 pan_origin := vec2(0, 0)
 pan_button := "middle"
+marquee : any
+viewport_cursor := input.cursor_shape.DEFAULT
 camera_controls := false
+blueprint_press := -1
+blueprint_press_point := vec2(0, 0)
+blueprint_rows := 0
+last_blueprint_click := -1
+last_blueprint_time := 0.0
 current_editor : any
 run_editor : any
 active := -1
@@ -220,17 +344,483 @@ autosave_timer := 0.0
 
 fn report(message : string)
     ui.set_text(status, message)
+    if ui.popup_open(welcome) then ui.set_text(welcome_message, message) end
+end
+
+fn reset_resource_health()
+    clear(resource_checks)
+    clear(resource_paths)
+    clear(resource_owners)
+    clear(resource_disk_sites)
+    clear(resource_used)
+    clear(resource_issues)
+    clear(resource_acknowledged)
+    clear(resource_problem_rows)
+    clear(resource_broken_owners)
+    clear(resource_dependents)
+    resource_check_index = 0
+    resource_notify = false
+    ui.close_popup(missing_dialog)
+    ui.close_popup(relink_dialog)
+    if relink_request != nil then free(relink_request) end
+    relink_request = nil
+end
+
+fn resource_key(kind : string, file : string) -> string
+    return "{kind}:{file}"
+end
+
+fn check_resource(ref : dict) -> dict
+    key := resource_key(ref.kind, ref.file)
+    resource_used[key] = true
+    entry : any = get(resource_checks, key)
+    if entry == nil then
+        entry = health.probe(project.root, ref.file, ref.kind)
+        entry.file = ref.file
+        entry.kind = ref.kind
+        resource_checks[key] = entry
+        add(resource_paths, key)
+    end
+    return entry
+end
+
+fn scan_resource_sites(file : string, kind : string, refs : array)
+    for ref in refs then
+        if ref.file == "" then continue end
+        if ref.kind == "blueprint" or ref.kind == "theme" then
+            parents : any = get(resource_dependents, ref.file)
+            if parents == nil then
+                parents = []
+                resource_dependents[ref.file] = parents
+            end
+            add(parents, {file := file, row := ref.row})
+        end
+        key := resource_key(ref.kind, ref.file)
+        why := health.reason(ref, check_resource(ref))
+        issue : any = get(resource_issues, key)
+        if why == "" and issue == nil then continue end
+        if issue == nil then
+            issue = {kind := ref.kind, file := ref.file, refs := [], count_bad := 0, reason := why}
+            resource_issues[key] = issue
+        end
+        if why == "" then continue end
+        ref.owner = file
+        ref.document_kind = kind
+        ref.reason = why
+        add(issue.refs, copy(ref, deep = true))
+        issue.count_bad += 1
+        if why != issue.reason then issue.reason = "Multiple failures · {issue.refs[0].reason}" end
+        resource_problem_rows["{file}:{ref.row}:{ref.field}"] = why
+        resource_problem_rows["{file}:{ref.row}"] = true
+        resource_broken_owners[file] = true
+        if get(resource_acknowledged, key) == nil then resource_notify = true end
+    end
+end
+
+fn scan_resource_owner(file : string, kind : string, tree : dict)
+    refs := health.sites(tree, kind)
+    defer free(refs)
+    scan_resource_sites(file, kind, refs)
+end
+
+fn scan_resource_file(file : string, kind : string)
+    if get(resource_owners, file) != nil then return end
+    resource_owners[file] = kind
+    index := document_index(file)
+    theme := themes.document()
+    if index >= 0 then scan_resource_owner(file, "blueprint", documents[index].tree)
+    else if theme != nil and theme.file == file then scan_resource_owner(file, "theme", theme.tree)
+    else
+        cached := get(resource_disk_sites, file)
+        if cached != nil then
+            scan_resource_sites(file, kind, cached)
+            return
+        end
+        try
+            tree : any = nil
+            if kind == "theme" then tree = ui.read_theme(file, root = project.root)
+            else tree = ui.read_blueprint(file, root = project.root) end
+            defer free(tree)
+            refs := health.sites(tree, kind)
+            resource_disk_sites[file] = refs
+            scan_resource_sites(file, kind, refs)
+        catch problem
+            // An unreadable owning document belongs in the existing catalog diagnostics.
+        end
+    end
+end
+
+fn scan_resource_health()
+    resource_scan_pending = false
+    if project == nil then return end
+    clear(resource_owners)
+    clear(resource_used)
+    clear(resource_issues)
+    clear(resource_problem_rows)
+    clear(resource_broken_owners)
+    clear(resource_dependents)
+    resource_notify = false
+    for document in documents then scan_resource_file(document.file, "blueprint") end
+    theme := themes.document()
+    if theme != nil then scan_resource_file(theme.file, "theme") end
+    for asset in catalog.assets then
+        if asset.kind == "blueprint" or asset.kind == "component" then scan_resource_file(asset.path, "blueprint")
+        else if asset.kind == "theme" then scan_resource_file(asset.path, "theme") end
+    end
+    // Include linked assets outside catalog locations, without walking their directories.
+    index := 0
+    for index < count(resource_paths) then
+        key := resource_paths[index]
+        index += 1
+        if get(resource_used, key) == nil then continue end
+        entry := resource_checks[key]
+        if entry.kind == "blueprint" or entry.kind == "theme" then scan_resource_file(entry.file, entry.kind) end
+    end
+    index = count(resource_paths) - 1
+    for index >= 0 then
+        key := resource_paths[index]
+        if get(resource_used, key) == nil then
+            free(remove(resource_checks, key))
+            remove(resource_paths, index)
+        end
+        index -= 1
+    end
+    // Propagate status through component links without counting the expanded
+    // instances as additional authored references.
+    queue := resource_broken_owners.keys()
+    defer free(queue)
+    index = 0
+    for index < count(queue) then
+        parents := get(resource_dependents, queue[index])
+        index += 1
+        if parents == nil then continue end
+        for parent in parents then
+            resource_problem_rows["{parent.file}:{parent.row}"] = true
+            if get(resource_broken_owners, parent.file) == nil then
+                resource_broken_owners[parent.file] = true
+                add(queue, parent.file)
+            end
+        end
+    end
+    previous := resource_acknowledged.keys()
+    defer free(previous)
+    for key in previous then
+        if get(resource_issues, key) == nil then remove(resource_acknowledged, key) end
+    end
+    ui.set_text(resource_status, "⚠ {count(resource_issues)} unresolved resources")
+    ui.style(resource_status, visible = count(resource_issues) > 0)
+    inspector_needs_sync = true
+    if theme != nil then
+        flagged := 0
+        refs := health.sites(theme.tree, "theme")
+        defer free(refs)
+        for ref in refs then
+            if health.reason(ref, check_resource(ref)) != "" then flagged += 1 end
+        end
+        themes.resource_status(flagged)
+    end
+    if ui.popup_open(missing_dialog) and not pickers.busy then refresh_missing_rows() end
+end
+
+fn theme_resources_changed()
+    resource_scan_pending = true
+end
+
+fn acknowledge_resources()
+    keys := resource_issues.keys()
+    defer free(keys)
+    for key in keys then resource_acknowledged[key] = true end
+    resource_notify = false
+end
+
+fn refresh_missing_rows()
+    if project == nil then return end
+    for ui.child_count(missing_rows) > 0 then free(ui.detach(missing_rows, ui.child(missing_rows, 0))) end
+    keys := resource_issues.keys()
+    defer free(keys)
+    keys.sort()
+    for key in keys then
+        issue := resource_issues[key]
+        detail := ui.label("{issue.count_bad} reference(s) · {issue.reason}", size = 12)
+        ui.typography(detail, wrap = 535)
+        filename := ui.label("{health.icon(issue.kind)}  {issue.file}", size = 15)
+        ui.typography(filename, wrap = 535)
+        labels := ui.vbox([filename, detail], spacing = 4)
+        wide(labels)
+        locate := ui.button("Locate…", name = "locate_missing")
+        locate.pressed.connect(fn() locate_resource(key, "", -1, "") end)
+        ui.add(missing_rows, ui.hbox([labels, locate], spacing = 8))
+        ui.add(missing_rows, ui.hseparator())
+    end
+    if count(keys) == 0 then ui.add(missing_rows, ui.label("No unresolved project resources.")) end
+    ui.set_text(missing_note, "{count(keys)} unresolved resource(s)")
+    ui.style(missing_note, horizontal = ui.align.STRETCH)
+    ui.style(missing_dialog, size = vec2(math.min(750, layout_size.x - 24), math.min(470, layout_size.y - 24)))
+    ui.style(missing_scroll, size = vec2(-1, math.max(55, math.min(315, layout_size.y - 165))))
+end
+
+fn show_missing_resources()
+    if project == nil then return end
+    refresh_missing_rows()
+    acknowledge_resources()
+    ui.open_popup(missing_dialog)
+end
+
+fn probe_resource_dependencies()
+    if project == nil or count(resource_paths) == 0 then return end
+    now := time.unscaled_elapsed()
+    if now < resource_check_at then return end
+    resource_check_at = now + 0.20
+    changed := false
+    for retry in convert(math.min(24, count(resource_paths)), "int") then
+        if resource_check_index >= count(resource_paths) then resource_check_index = 0 end
+        key := resource_paths[resource_check_index]
+        entry := resource_checks[key]
+        if health.stamp(project.root, entry.file) != entry.stamp then
+            if get(resource_disk_sites, entry.file) != nil then free(remove(resource_disk_sites, entry.file)) end
+            next := health.probe(project.root, entry.file, entry.kind)
+            next.file = entry.file
+            next.kind = entry.kind
+            resource_checks[key] = next
+            changed = true
+        end
+        resource_check_index += 1
+    end
+    if changed then
+        resource_scan_pending = true
+        resource_preview_pending = true
+        clear_resource_cards()
+        refresh_media()
+        themes.refresh_resources()
+    end
+end
+
+fn owner_sites(file : string, kind : string) -> array
+    index := document_index(file)
+    if index >= 0 then return health.sites(documents[index].tree, kind) end
+    theme := themes.document()
+    if kind == "theme" and theme != nil and theme.file == file then return health.sites(theme.tree, kind) end
+    tree : any = nil
+    if kind == "theme" then tree = ui.read_theme(file, root = project.root)
+    else tree = ui.read_blueprint(file, root = project.root) end
+    defer free(tree)
+    return health.sites(tree, kind)
+end
+
+fn matching_sites(kind : string, file : string) -> array
+    refs := []
+    owners := resource_owners.keys()
+    defer free(owners)
+    owners.sort()
+    for owner in owners then
+        owner_kind := resource_owners[owner]
+        try
+            sites := owner_sites(owner, owner_kind)
+            defer free(sites)
+            for ref in sites then
+                if ref.kind != kind or ref.file != file then continue end
+                site := copy(ref, deep = true)
+                site.owner = owner
+                site.document_kind = owner_kind
+                add(refs, site)
+            end
+        catch problem
+            // Unreadable documents are never rewritten by shared replacement.
+        end
+    end
+    return refs
+end
+
+fn prefer_reference(refs : array, owner : string, row : int, field : string) -> int
+    for index, ref in refs then
+        if ref.owner == owner and ref.row == row and ref.field == field then return index end
+    end
+    return 0
+end
+
+fn locate_resource(key : string, owner : string, row : int, field : string)
+    if project == nil or pickers.busy or relink_request != nil then return end
+    issue := get(resource_issues, key)
+    if issue == nil then return end
+    root := project.root
+    old := issue.file
+    kind := issue.kind
+    if owner == "" then
+        first := issue.refs[0]
+        for ref in issue.refs then
+            if editing() and ref.owner == documents[active].file then
+                first = ref
+                break
+            end
+        end
+        owner = first.owner
+        row = first.row
+        field = first.field
+    end
+    try
+        selected : any = await pickers.locate(root, old, kind, kind == "image" or kind == "font")
+        if selected == nil or project == nil or project.root != root then return end
+        if path.is_absolute(selected) then
+            selected = await import_resource_file(root, selected, pickers.pattern(kind))
+            if selected == nil then return end
+        end
+        if project == nil or project.root != root then return end
+        refs := matching_sites(kind, old)
+        if count(refs) == 0 then
+            free(refs)
+            throw "The reference has changed; reopen Missing Project Resources"
+        end
+        chosen := prefer_reference(refs, owner, row, field)
+        owners := {}
+        defer free(owners)
+        for ref in refs then owners[ref.owner] = true end
+        relink_request = {root := root, old := old, file := selected, kind := kind, refs := refs, chosen := chosen}
+        ui.set_text(relink_scope, "{count(refs)} reference(s) in {count(owners)} document(s). Changes stay in drafts until you save.\nThis reference: {refs[chosen].owner} · {refs[chosen].field}")
+        ui.typography(relink_scope, wrap = 575)
+        ui.close_popup(missing_dialog)
+        ui.open_popup(relink_dialog)
+    catch problem
+        report(problem)
+        ui.set_text(missing_note, problem)
+    end
+end
+
+fn cancel_relink()
+    ui.close_popup(relink_dialog)
+    if relink_request != nil then free(relink_request) end
+    relink_request = nil
+end
+
+fn apply_relink(all : bool)
+    if relink_request == nil then return end
+    request := copy(relink_request, deep = true)
+    relink_request = nil
+    defer free(request)
+    ui.close_popup(relink_dialog)
+    if project == nil or project.root != request.root then return end
+    staged := {}
+    defer free(staged)
+    try
+        replacement := health.probe(project.root, request.file, request.kind)
+        defer free(replacement)
+        directory := path.dirname(path.join(project.root, request.file))
+        actual_directory := ui.open_project(directory)
+        defer free(actual_directory)
+        if actual_directory.directory != directory then throw "Choose a regular resource inside the active project" end
+        for index, ref in request.refs then
+            if not all and index != request.chosen then continue end
+            why := health.reason(ref, replacement)
+            if why != "" then throw "{request.file}: {why} ({ref.owner}, {ref.field})" end
+            entry : any = get(staged, ref.owner)
+            if entry == nil then
+                tab := document_index(ref.owner)
+                current : any = nil
+                temporary := false
+                if ref.document_kind == "theme" then
+                    current = themes.document()
+                    if current == nil or current.file != ref.owner then
+                        if themes.unsaved() then throw "Save or close the current theme before relinking {ref.owner}" end
+                        base := ui.asset_revision(ref.owner, root = project.root)
+                        tree := ui.read_theme(ref.owner, root = project.root)
+                        defer free(tree)
+                        if ui.asset_revision(ref.owner, root = project.root) != base then throw "{ref.owner} changed; choose Locate again" end
+                        current = docs.create(ref.owner, tree, base, "")
+                        temporary = true
+                    end
+                else if tab >= 0 then current = documents[tab]
+                else
+                    current = docs.open(ref.owner, project.root)
+                    temporary = true
+                end
+                entry = {candidate := docs.draft(current), refs := [], kind := ref.document_kind}
+                if temporary then entry.document = current end
+                staged[ref.owner] = entry
+            end
+            add(entry.refs, copy(ref, deep = true))
+        end
+        owners := staged.keys()
+        defer free(owners)
+        theme_count := 0
+        for owner in owners then
+            entry := staged[owner]
+            actual := health.sites(entry.candidate.tree, entry.kind)
+            defer free(actual)
+            for site in entry.refs then
+                matched := false
+                for current in actual then
+                    if current.row == site.row and current.part == site.part and current.field == site.field and current.file == request.old then
+                        matched = true
+                        break
+                    end
+                end
+                if not matched then throw "The reference in {owner} changed; choose Locate again" end
+            end
+            health.replace(entry.candidate.tree, entry.kind, entry.refs, request.file)
+            if entry.kind == "theme" then
+                theme_count += 1
+                if theme_count > 1 then throw "The theme editor can hold one draft at a time. Relink and save each theme separately." end
+                checked := ui.preview_theme(entry.candidate.tree, root = project.root, authoring = true)
+                free(checked)
+            else
+                checked := ui.preview_blueprint(owner, entry.candidate.tree, root = project.root, authoring = true)
+                free(checked)
+            end
+        end
+        // Nothing has been committed until all proposed drafts pass validation.
+        previous_tab := active
+        for owner in owners then
+            entry := staged[owner]
+            if entry.kind == "theme" then
+                current := themes.document()
+                if current == nil or current.file != owner then themes.open_relink(project.root, entry.document) end
+                themes.commit_resources(entry.candidate)
+            else
+                tab := document_index(owner)
+                if tab < 0 then
+                    attach_document(remove(entry, "document"), nil)
+                    tab = document_index(owner)
+                end
+                docs.commit(documents[tab], entry.candidate)
+                invalidate_document_drags(documents[tab])
+            end
+        end
+        if previous_tab >= 0 and active != previous_tab then
+            ui.set_value(tabs, previous_tab)
+            if active != previous_tab then select_document(previous_tab) end
+        end
+        resource_preview_pending = true
+        scan_resource_health()
+        rebuild_hierarchy(-1, false)
+        report("Relinked {request.old} → {request.file} · {count(owners)} document(s) to save")
+    catch problem
+        show_missing_resources()
+        ui.set_text(missing_note, problem)
+        report(problem)
+    end
 end
 
 fn configure_layout()
+    ui.style(resource_status, visible = false)
+    wide(missing_scroll)
+    wide(missing_footer)
+    missing_continue.pressed.connect(fn() ui.close_popup(missing_dialog) end)
+    missing_assets.pressed.connect(show_missing_resources)
+    resource_status.pressed.connect(show_missing_resources)
+    relink_cancel.pressed.connect(cancel_relink)
+    relink_one.pressed.connect(fn() apply_relink(false) end)
+    relink_all.pressed.connect(fn() apply_relink(true) end)
     panes := [blueprint_page, resource_page, asset_pages, structure, explorer_split,
         explorer, tabs, workspace, inspector, editor_split, main_split, control_palette, component_palette,
         control_page, component_page, palette_tabs, recovery_content, draft_list]
     for node in panes then stretch(node) end
+    stretch(inline_inspector)
+    ui.style(inline_strip, size = vec2(-1, 100))
+    stretch(classic_inspector)
+    wide(inline_rows)
     free(panes)
     rows := [menubar, project_label, hierarchy_tools, viewport_bar, node_label, edit_place, value_label,
-        value_actions, refs_field, refs_editor, status, status_bar, new_path, copy_path, draft_path, draft_message,
-        forget_label, quit_message, copy_message, control_search_row, control_search]
+        value_actions, refs_field, refs_editor, status, status_bar, draft_path, draft_message,
+        forget_label, quit_message, switch_message, control_search_row, control_search]
     for node in rows then wide(node) end
     free(rows)
     surfaces := [menubar, explorer, viewport_bar, inspector, status_bar]
@@ -241,10 +831,27 @@ fn configure_layout()
     ui.style(inspector, minimum = vec2(240, 0))
     ui.style(control_palette, font_size = 17)
     ui.style(component_palette, font_size = 17)
+    ui.set_tooltip(test_preview, ui.tooltip(ui.label("Run preview (F6)")))
+    ui.set_tooltip(save_button, ui.tooltip(ui.label("Save blueprint")))
+    ui.style(test_preview, minimum = vec2(32, 26))
+    ui.style(save_button, minimum = vec2(32, 26))
+    ui.style(resource_search, horizontal = ui.align.STRETCH, minimum = vec2(86, 26))
+    ui.style(hierarchy_search, horizontal = ui.align.STRETCH, minimum = vec2(80, 26))
+    wide(hierarchy_search_row)
+    ui.style(project_label, size = vec2(174, 25), clip = true)
+    ui.style(node_label, size = vec2(192, 25), clip = true)
+    ui.typography(control_description, wrap = 380)
+    ui.set_tooltip(resource_search, ui.tooltip(ui.label("Filter project resources by name, path, or type")))
+    ui.set_tooltip(resource_refresh, ui.tooltip(ui.label("Refresh project resources")))
+    ui.set_tooltip(hierarchy_search, ui.tooltip(ui.label("Find a node by name, kind, or exposed reference. Enter finds the next match.")))
     ui.typography(draft_message, wrap = 550)
     ui.typography(forget_label, wrap = 450)
     ui.typography(quit_message, wrap = 430)
-    ui.typography(copy_message, wrap = 430)
+    ui.typography(switch_message, wrap = 440)
+    text_inputs := [resource_search, hierarchy_search, rename_field, preview_width, preview_height, refs_field,
+        control_search, draft_path, viewport.zoom_field, viewport.grid]
+    defer free(text_inputs)
+    for field in text_inputs then ui.select_on_focus(field) end
 end
 
 fn editing()
@@ -269,12 +876,14 @@ fn doc_status()
         return
     end
     document := documents[active]
+    warning := ""
+    if get(resource_broken_owners, document.file) != nil then warning = "  ·  Unresolved resources" end
     if count(document.tree) == 0 then
         report("{document.file}  ·  Add a root control or component")
     else if document.revision == document.saved then
-        report(document.file)
+        report("{document.file}{warning}")
     else
-        report("{document.file}  ·  Unsaved changes")
+        report("{document.file}  ·  Unsaved changes{warning}")
     end
 end
 
@@ -330,7 +939,287 @@ fn same_asset_rows(assets : array) -> bool
     return true
 end
 
+fn resource_tile() -> ui_node
+    picture := ui.panel(name = "resource_picture", size = vec2(98, 44))
+    caption := ui.label("", size = 12, name = "caption")
+    detail := ui.label("", size = 10, name = "resource_detail")
+    wide(caption)
+    wide(detail)
+    ui.style(caption, clip = true)
+    ui.style(detail, clip = true)
+    ui.theme(detail, text = #a4b1c8)
+    ui.paint(picture, background = #182131)
+    ui.set_image_mode(picture, ui.image_mode.FIT)
+    return ui.vbox([picture, caption, detail], spacing = 1, padding = 3)
+end
+
+fn image_card(file : string) -> dict
+    card := {detail := "Unavailable image"}
+    filename := path.join(project.root, file)
+    try
+        info := fs.info(filename)
+        if info == nil then return card end
+        defer free(info)
+        card.modified = info.modified
+        card.size = info.size
+        source := image.load(filename)
+        defer free(source)
+        size := image.size(source)
+        fit := math.min(98 / size.x, 44 / size.y)
+        card.thumbnail = image.resize(source, convert(math.max(1, math.round(size.x * fit)), "int"),
+            convert(math.max(1, math.round(size.y * fit)), "int"))
+        width := convert(size.x, "int")
+        height := convert(size.y, "int")
+        card.detail = "{width} × {height}"
+    catch problem
+        // An unreadable image remains selectable so it can be located or replaced.
+        card.detail = "Unavailable image"
+    end
+    return card
+end
+
+fn forget_resource_card(id : int)
+    card := remove(resource_cards, id)
+    if card != nil then free(card) end
+    slot := find(resource_card_order, id)
+    if slot != nil then remove(resource_card_order, slot) end
+end
+
+fn clear_resource_cards()
+    for id in resource_card_order then
+        invalidate_resource_tile(id)
+    end
+    clear(resource_cards)
+    clear(resource_card_order)
+    resource_probe = 0
+end
+
+fn invalidate_resource_tile(id : int)
+    item := ui.item_row(resources, id = id)
+    if item == nil then return end
+    free(item)
+    ui.invalidate_item(resources, id)
+end
+
+fn bind_resource_tile(row : ui_node, id : int)
+    asset := catalog_asset(id)
+    if asset == nil then return end
+    picture := ui.find(row, "resource_picture")
+    detail := asset.kind
+    thumbnail : any = nil
+    if asset.kind == "image" then
+        card : any = get(resource_cards, id)
+        if card == nil then
+            if count(resource_card_order) >= resource_card_limit then forget_resource_card(resource_card_order[0]) end
+            card = image_card(asset.path)
+            resource_cards[id] = card
+            add(resource_card_order, id)
+        end
+        thumbnail = card.thumbnail
+        detail = card.detail
+    else
+        directory := path.dirname(asset.path)
+        if directory != "." then detail = "{asset.kind} · {directory}" end
+    end
+    issue := get(resource_issues, resource_key(asset.kind, asset.path))
+    if issue != nil then detail = "⚠ {detail}" end
+    ui.skin(picture, normal = thumbnail)
+    ui.set_text(ui.find(row, "resource_detail"), detail)
+end
+
+// Stat a bounded number of recently materialized tiles while focused. The
+// explicit refresh also covers same-size replacements within one stat tick.
+fn probe_resource_cards()
+    if project == nil or count(resource_card_order) == 0 then return end
+    now := time.unscaled_elapsed()
+    if now < resource_probe_at then return end
+    resource_probe_at = now + 0.35
+    for retry in convert(math.min(8, count(resource_card_order)), "int") then
+        if count(resource_card_order) == 0 then break end
+        if resource_probe >= count(resource_card_order) then resource_probe = 0 end
+        id := resource_card_order[resource_probe]
+        asset := catalog_asset(id)
+        if asset == nil then
+            forget_resource_card(id)
+            continue
+        end
+        card := get(resource_cards, id)
+        try
+            info := fs.info(path.join(project.root, asset.path))
+            changed := info == nil and card.modified != nil
+            if info != nil then
+                changed = info.modified != card.modified or info.size != card.size
+                free(info)
+            end
+            if changed then
+                forget_resource_card(id)
+                invalidate_resource_tile(id)
+                refresh_media()
+                resource_preview_pending = true
+                break
+            end
+        catch problem
+            // The manual refresh remains available if a directory is inaccessible.
+        end
+        resource_probe += 1
+    end
+end
+
+fn filter_resources(query : string)
+    rows := []
+    defer free(rows)
+    needle := txt.lower(txt.trim(query))
+    if catalog != nil then
+        for index, asset in catalog.assets then
+            if asset.kind == "blueprint" or asset.kind == "component" then continue end
+            if active_folder != "" and not txt.starts_with(asset.path, "{active_folder}/") then continue end
+            key := txt.lower("{asset.path} {asset.kind}")
+            if needle != "" and not has_substring(key, needle) then continue end
+            add(rows, {id := asset_ids[index], text := path.basename(asset.path)})
+        end
+    end
+    ui.set_items(resources, rows, item_size = vec2(104, 80))
+end
+
+fn ensure_resource_folder(rows : array, indices : dict, expanded : dict, directory : string) -> int
+    if directory == "." then return 0 end
+    id := get(indices, directory)
+    if id != nil then return id end
+    parent := ensure_resource_folder(rows, indices, expanded, path.dirname(directory))
+    next := count(folder_paths)
+    indices[directory] = next
+    add(folder_paths, directory)
+    opened : any = get(expanded, directory)
+    if opened == nil then opened = true end
+    add(rows, {id := next, parent := parent, text := path.basename(directory), expanded := opened})
+    return next
+end
+
+fn refresh_resource_folders()
+    if project == nil or catalog == nil then return end
+    resource_folders_refreshing = true
+    defer then resource_folders_refreshing = false end
+    expanded := {}
+    defer free(expanded)
+    for id, directory in folder_paths then expanded[directory] = ui.item_expanded(resource_folders, id) end
+    clear(folder_paths)
+    add(folder_paths, "")
+    rows := [{id := 0, text := "All project folders", expanded := true}]
+    defer free(rows)
+    indices := {}
+    defer free(indices)
+    for asset in catalog.assets then
+        if asset.kind != "blueprint" and asset.kind != "component" then
+            ensure_resource_folder(rows, indices, expanded, path.dirname(asset.path))
+        end
+    end
+    ui.set_items(resource_folders, rows, item_size = vec2(200, 25))
+    selected_dir : any = find(folder_paths, active_folder)
+    if selected_dir == nil then
+        active_folder = ""
+        selected_dir = 0
+    end
+    ui.select_item(resource_folders, selected_dir)
+    if active_folder == "" then ui.set_text(resource_folder_fold, "Folders")
+    else ui.set_text(resource_folder_fold, "Folders · {path.basename(active_folder)}") end
+end
+
+fn select_resource_folder(id : int)
+    if resource_folders_refreshing or id < 0 or id >= count(folder_paths) then return end
+    active_folder = folder_paths[id]
+    if active_folder == "" then ui.set_text(resource_folder_fold, "Folders")
+    else ui.set_text(resource_folder_fold, "Folders · {path.basename(active_folder)}") end
+    filter_resources(ui.text(resource_search))
+end
+
+fn import_project_resource()
+    if project == nil or not project.exists then
+        report("Open a project before importing resources")
+        return
+    end
+    try
+        root := project.root
+        pattern := "png;jpg;jpeg;bmp;webp;ttf;otf;ttc;woff;woff2"
+        source := await pickers.open_file("Import image or font", pickers.folder_location(root), "Images and fonts", pattern)
+        if source == nil then return end
+        if project == nil or project.root != root then return end
+        await import_resource_file(root, source, pattern)
+    catch problem
+        report(problem)
+    end
+end
+
+fn import_resource_file(root : string, source : string, pattern : string) -> any
+    try
+        original := path.normalize(source)
+        ext := txt.lower(path.extension(original))
+        extensions := txt.split(pattern, ";")
+        defer free(extensions)
+        if find(extensions, ext) == nil then throw "Choose a supported image or font" end
+        inside : any = nil
+        try
+            inside = pickers.relative(root, original)
+        catch outside
+            // An external file needs an explicit destination before it is copied.
+        end
+        if inside != nil then
+            reload_assets()
+            report("Already in this project: {inside}")
+            return inside
+        end
+        directory := root
+        if active_folder != "" then directory = path.join(root, active_folder) end
+        chosen := await pickers.save_file("Copy resource into project", path.join(directory, path.basename(original)), "Resource", ext)
+        if chosen == nil then return nil end
+        if project == nil or project.root != root then return nil end
+        relative := pickers.destination(root, chosen, ext)
+        destination := path.join(root, relative)
+        if fs.exists(destination) then throw "{relative} already exists; choose another name" end
+        // Resolve the existing destination directory through the workspace reader.
+        // Its canonical root must match; do not copy through a directory alias.
+        folder := path.dirname(destination)
+        resolved := ui.open_project(folder)
+        defer free(resolved)
+        if resolved.directory != folder then throw "Choose a regular directory inside the active project" end
+        fs.copy(original, destination)
+        reload_assets()
+        report("Imported {relative}")
+        return relative
+    catch problem
+        report(problem)
+        return nil
+    end
+end
+
+fn accept_os_drops()
+    files := input.dropped_files()
+    defer free(files)
+    if count(files) == 0 or pickers.busy then return end
+    if project == nil then
+        if workspaces.manifest_file(files[0]) or path.extension(files[0]) == "ui" then open_workspace(files[0])
+        else report("Open a project before dropping a resource") end
+        return
+    end
+    if count(files) > 1 then
+        report("Drop one file at a time so you can confirm its destination")
+        return
+    end
+    file := files[0]
+    ext := txt.lower(path.extension(file))
+    if workspaces.manifest_file(file) or ext == "ui" then
+        open_workspace(file)
+        return
+    end
+    import_resource_file(project.root, file, "png;jpg;jpeg;bmp;webp;ttf;otf;ttc;woff;woff2")
+end
+
+fn has_substring(value : string, query : string) -> bool
+    return txt.replace(value, query, "") != value
+end
+
 fn populate_assets()
+    clear(resource_disk_sites)
+    resource_scan_pending = true
     next := {catalog := ui.project_assets(project)}
     defer free(next)
     if same_asset_rows(next.catalog.assets) then
@@ -342,23 +1231,24 @@ fn populate_assets()
     for asset in next.catalog.assets then add(paths, asset.path) end
     next.ids = match_asset_ids(paths)
     files := []
-    media := []
     defer free(files)
-    defer free(media)
     for index, asset in next.catalog.assets then
         id := next.ids[index]
         name := path.basename(asset.path)
         if asset.kind == "blueprint" or asset.kind == "component" then
             add(files, { id := id, text := name })
-        else
-            add(media, { id := id, text := "{name}\n{asset.kind}" })
         end
     end
     asset_paths = remove(next, "paths")
     asset_ids = remove(next, "ids")
     catalog = remove(next, "catalog")
-    ui.set_items(blueprints, files, item_size = vec2(180, 26))
-    ui.set_items(resources, media, item_size = vec2(104, 52))
+    blueprint_press = -1
+    last_blueprint_click = -1
+    ui.style(blueprints, spacing = 0)
+    ui.set_items(blueprints, files, item_size = vec2(180, blueprint_row_height))
+    blueprint_rows = count(files)
+    refresh_resource_folders()
+    filter_resources(ui.text(resource_search))
 end
 
 fn select_field(id : int)
@@ -385,7 +1275,10 @@ fn select_field(id : int)
     if value == nil then
         ui.set_text(value_label, "{field.name}  ·  Default")
     else
-        ui.set_text(value_label, field.name)
+        document := documents[active]
+        warning := get(resource_problem_rows, "{document.file}:{selected}:{field.name}")
+        if warning == nil then ui.set_text(value_label, field.name)
+        else ui.set_text(value_label, "⚠ {field.name} · {warning}") end
     end
     widget : any = nil
     if field.name == "text_runs" then
@@ -402,6 +1295,421 @@ fn select_field(id : int)
     current_editor = ui.child(edit_place, 0)
 end
 
+fn show_classic(enabled : bool)
+    classic_properties = enabled
+    ui.style(classic_inspector, visible = enabled)
+    ui.style(inline_strip, visible = not enabled)
+    if enabled then ui.set_text(details_button, "Back to inspector")
+    else
+        ui.set_text(details_button, "Property details…")
+        rebuild_inline()
+    end
+end
+
+fn remember_edit(field : ui_node)
+    if inspector_updating then return end
+    edit_focus = field
+    edit_original = ui.text(field)
+end
+
+fn cancel_editor_text() -> bool
+    if not input.key_pressed("Escape") or edit_focus == nil or ui.focused() != edit_focus then return false end
+    inspector_updating = true
+    defer then inspector_updating = false end
+    ui.set_text(edit_focus, edit_original)
+    ui.focus()
+    edit_focus = nil
+    return true
+end
+
+fn inline_text_focused() -> bool
+    focus := ui.focused()
+    if focus == nil then return false end
+    name := ui.name(focus)
+    if focus == refs_field or focus == control_search then return true end
+    return txt.starts_with(name, "inline_")
+end
+
+fn inline_authored(field : string) -> any
+    if selected < 0 then return nil end
+    node := docs.tree_node(projection[selected])
+    if node.properties == nil then return nil end
+    return get(node.properties, field)
+end
+
+fn inline_commit(index : int, value : any, reset : bool)
+    defer then
+        if props.managed(value) then free(value) end
+    end
+    if refreshing or inspector_updating or selected < 0 or index >= count(property_rows) then return end
+    try
+        old := inline_authored(property_rows[index].name)
+        if old == value and not reset then return end
+        apply_property_at(index, value, reset)
+    catch problem
+        report(problem)
+        inspector_needs_sync = true
+    end
+end
+
+fn component_text(value : float) -> string
+    units := convert(math.round(math.abs(value) * 10000), "int")
+    whole := math.div(units, 10000)
+    fraction := units % 10000
+    prefix := ""
+    if value < 0 and units > 0 then prefix = "-" end
+    if fraction == 0 then return "{prefix}{whole}" end
+    digits := "{fraction + 10000}"
+    digits = txt.substring(digits, 1, 4)
+    for txt.ends_with(digits, "0") then digits = txt.substring(digits, 0, count(digits) - 1) end
+    return "{prefix}{whole}.{digits}"
+end
+
+fn commit_widget(index : int, widget : ui_node)
+    if inspector_updating or index >= count(property_rows) then return end
+    property := property_rows[index]
+    try
+        old := inline_authored(property.name)
+        inline_commit(index, props.read(property, widget, old), false)
+    catch problem
+        report(problem)
+        inspector_needs_sync = true
+    end
+end
+
+fn axis_row(binding : dict, index : int, labels : array) -> ui_node
+    row := ui.hbox(spacing = 4)
+    binding.components = []
+    for label in labels then
+        field := ui.textbox(name = "inline_{binding.field}_{label}")
+        ui.select_on_focus(field)
+        ui.style(field, minimum = vec2(42, 24), horizontal = ui.align.STRETCH)
+        ink := #bdcbe0
+        if label == "X" then ink = #f19c9c
+        else if label == "Y" then ink = #99dbb5 end
+        tag := ui.label(label, size = 12)
+        ui.paint(tag, tint = ink)
+        ui.add(row, tag)
+        ui.add(row, field)
+        current := ui.child(row, ui.child_count(row) - 1)
+        add(binding.components, current, adopt = false)
+        current.submitted.connect(fn(value : string) commit_components(index, binding) end)
+        current.focused.connect(fn() remember_edit(current) end)
+    end
+    return row
+end
+
+fn commit_components(index : int, binding : dict)
+    if inspector_updating or index >= count(property_rows) then return end
+    try
+        fields := binding.components
+        old := inline_authored(binding.field)
+        if old == nil then old = property_rows[index].default end
+        x := component_value(fields[0], old, 0)
+        y := component_value(fields[1], old, 1)
+        value : any = vec2(x, y)
+        if count(fields) == 4 then
+            w := component_value(fields[2], old, 2)
+            h := component_value(fields[3], old, 3)
+            value = rect(x, y, w, h)
+        end
+        inline_commit(index, value, false)
+    catch problem
+        report(problem)
+        inspector_needs_sync = true
+    end
+end
+
+fn component_value(field : ui_node, old : any, index : int) -> float
+    text := txt.trim(ui.text(field))
+    initial := 0.0
+    if type(old) == "rect" or type(old) == "vec2" then
+        if index == 0 then initial = old.x
+        else if index == 1 then initial = old.y
+        else if index == 2 then initial = old.width
+        else initial = old.height end
+    else if type(old) == "number" then
+        initial = old
+    end
+    if text == component_text(initial) then return initial end
+    return convert(text, "float")
+end
+
+fn inline_drop_ok(data : any, index : int) -> bool
+    if not props.descriptor(data) or data.resource == nil or selected < 0 or index >= count(property_rows) then return false end
+    return data.root == project.root and data.generation == documents[active].drag_generation and
+        data.kind == props.resource(property_rows[index].type)
+end
+
+fn inline_resource(index : int, region : bool)
+    if not editing() or selected < 0 then return end
+    select_field(index)
+    if region then edit_region()
+    else
+        property := property_rows[index]
+        file := props.display(inline_authored(property.name), property.type)
+        document := documents[active]
+        if get(resource_problem_rows, "{document.file}:{selected}:{property.name}") != nil then
+            locate_resource(resource_key(props.resource(property.type), file), document.file, selected, property.name)
+        else open_resources() end
+    end
+end
+
+fn refresh_inline()
+    inspector_updating = true
+    defer then inspector_updating = false end
+    if selected < 0 or classic_properties or active != inline_document then return end
+    for binding in inline_bindings then
+        index := binding.index
+        property := property_rows[index]
+        authored := inline_authored(property.name)
+        value : any = authored
+        if value == nil then value = property.default end
+        reset := ui.find(inline_rows, "reset_{property.name}")
+        if reset != nil then ui.style(reset, enabled = authored != nil) end
+        if binding.components != nil then
+            if type(value) == "vec2" then
+                ui.set_text(binding.components[0], component_text(value.x))
+                ui.set_text(binding.components[1], component_text(value.y))
+            else if type(value) == "rect" then
+                ui.set_text(binding.components[0], component_text(value.x))
+                ui.set_text(binding.components[1], component_text(value.y))
+                ui.set_text(binding.components[2], component_text(value.width))
+                ui.set_text(binding.components[3], component_text(value.height))
+            else
+                number := "0"
+                if value != nil then number = "{value}" end
+                for index in count(binding.components) then ui.set_text(binding.components[index], number) end
+            end
+            continue
+        end
+        if binding.resource != nil then
+            file := props.display(value, property.type)
+            document := documents[active]
+            warning := get(resource_problem_rows, "{document.file}:{selected}:{property.name}")
+            if warning != nil then
+                ui.set_text(binding.resource, "⚠ {file}\n{warning}")
+                ui.set_text(binding.browse, "Locate…")
+            else
+                ui.set_text(binding.resource, file)
+                ui.set_text(binding.browse, "Browse…")
+            end
+            if binding.region != nil then ui.style(binding.region, enabled = file != "") end
+            if binding.thumbnail != nil then refresh_thumbnail(binding, value, file, warning) end
+            continue
+        end
+        if binding.widget != nil then
+            widget := binding.widget
+            if property.choices != nil then
+                choice := find(property.choices, value)
+                if choice != nil then ui.set_value(widget, choice) end
+            else if property.type == "bool" then
+                ui.set_value(widget, value == true)
+            else if property.type == "color" then
+                if value == nil then value = #ffffffff end
+                ui.set_value(widget, value)
+            else if binding.spin then
+                if value != nil then ui.set_value(widget, value) end
+            else ui.set_text(widget, props.display(value, property.type)) end
+        end
+    end
+end
+
+fn error_box(bounds : rect)
+    draw.rect(bounds, #6d1824)
+    draw.line(vec2(bounds.x, bounds.y), vec2(bounds.x + bounds.width, bounds.y + bounds.height), #ff9a9a)
+    draw.line(vec2(bounds.x + bounds.width, bounds.y), vec2(bounds.x, bounds.y + bounds.height), #ff9a9a)
+end
+
+fn refresh_thumbnail(binding : dict, value : any, file : string, warning : any)
+    region : any = nil
+    if props.descriptor(value) then
+        if value.region != nil then region = value.region
+        else if props.descriptor(value.image) then region = value.image.region end
+    end
+    if binding.preview_file == file and binding.preview_region == region and binding.preview_warning == warning then return end
+    binding.preview_file = file
+    binding.preview_region = region
+    binding.preview_warning = warning
+    draw.target(binding.thumbnail)
+    draw.clear(#182131)
+    try
+        if warning != nil then
+            error_box(rect(0, 0, 76, 42))
+            ui.set_text(binding.dimensions, "Unresolved texture")
+        else if file != "" then
+            source := image.load(path.join(project.root, file))
+            defer free(source)
+            size := image.size(source)
+            if region == nil then region = rect(0, 0, size.x, size.y) end
+            fit := math.min(72 / region.width, 38 / region.height)
+            draw.blit(source, vec2((76 - region.width * fit) * 0.5, (42 - region.height * fit) * 0.5),
+                region = region, scale = vec2(fit, fit))
+            ui.set_text(binding.dimensions, "{region.width} × {region.height}")
+        else ui.set_text(binding.dimensions, "No texture") end
+    catch problem
+        error_box(rect(0, 0, 76, 42))
+        ui.set_text(binding.dimensions, "Image unavailable")
+    end
+    draw.target(nil)
+end
+
+fn add_inline_field(group : ui_node, property : dict, index : int)
+    title := ui.label(txt.replace(property.name, "_", " "), size = 13)
+    reset := ui.button("↶", name = "reset_{property.name}")
+    reset.pressed.connect(fn() inline_commit(index, nil, true) end)
+    binding := {field := property.name, index := index}
+    heading := ui.hbox([title, reset], spacing = 5)
+    wide(heading)
+    ui.style(title, horizontal = ui.align.STRETCH)
+    ui.set_tooltip(title, ui.tooltip(ui.label("{property.name} · {property.type}")))
+    row := ui.vbox([heading], spacing = 4, name = "inline_row_{property.name}")
+    wide(row)
+    kind := property.type
+    media := props.resource(kind)
+    if media != "" then
+        display := ui.label("", size = 12, name = "inline_path_{property.name}")
+        ui.typography(display, wrap = 210)
+        browse := ui.button("Browse…", name = "inline_browse_{property.name}")
+        browse.pressed.connect(fn() inline_resource(index, false) end)
+        if media == "image" then
+            binding.thumbnail = canvas.create(76, 42)
+            thumb := ui.canvasview(binding.thumbnail, size = vec2(76, 42))
+            dims := ui.label("", size = 12)
+            region := ui.button("Edit Region…", name = "inline_region_{property.name}")
+            region.pressed.connect(fn() inline_resource(index, true) end)
+            preview_row := ui.hbox([thumb, dims], spacing = 6)
+            binding.dimensions = ui.child(preview_row, 1)
+            ui.add(row, preview_row)
+            ui.add(row, display)
+            actions := ui.hbox([browse, region], spacing = 6)
+            binding.region = ui.child(actions, 1)
+            ui.add(row, actions)
+        else
+            ui.add(row, display)
+            ui.add(row, browse)
+        end
+        binding.resource = ui.find(row, "inline_path_{property.name}")
+        binding.browse = ui.find(row, "inline_browse_{property.name}")
+        ui.drop_target(row, fn(target : ui_node, data : any, pointer : vec2) -> bool
+            return inline_drop_ok(data, index)
+        end, fn(target : ui_node, data : any, pointer : vec2)
+            if not inline_drop_ok(data, index) then return end
+            try
+                select_field(index)
+                apply_resource(data.resource)
+            catch problem
+                report(problem)
+            end
+        end)
+    else if kind == "vec2" then
+        labels := ["X", "Y"]
+        ui.add(row, axis_row(binding, index, labels))
+        free(labels)
+    else if kind == "rect" then
+        labels := ["X", "Y", "W", "H"]
+        if property.name == "margin" or property.name == "padding" then
+            free(labels)
+            labels = ["L", "T", "R", "B"]
+        end
+        ui.add(row, axis_row(binding, index, labels))
+        free(labels)
+    else if property.name == "text_runs" then
+        details := ui.button("Edit text runs…")
+        details.pressed.connect(fn() show_classic(true) select_field(index) end)
+        ui.add(row, details)
+    else
+        widget := props.editor(property, inline_authored(property.name))
+        binding.spin = (kind == "int" or kind == "float") and ui.value(widget) != nil and type(ui.value(widget)) == "number"
+        wide(widget)
+        if property.name == "text" then ui.style(widget, size = vec2(-1, 44)) end
+        ui.add(row, widget)
+        current := ui.child(row, 1)
+        binding.widget = current
+        if property.choices != nil or kind == "color" or kind == "bool" or binding.spin then
+            current.changed.connect(fn(value : any) commit_widget(index, current) end)
+        else
+            current.submitted.connect(fn(value : string) commit_widget(index, current) end)
+            if property.name != "text" then current.focused.connect(fn() remember_edit(current) end) end
+        end
+    end
+    ui.add(group, row)
+    add(inline_bindings, binding)
+end
+
+fn rebuild_inline()
+    inspector_updating = true
+    defer then inspector_updating = false end
+    clear(inline_bindings)
+    edit_focus = nil
+    for ui.child_count(inline_rows) > 0 then free(ui.detach(inline_rows, ui.child(inline_rows, 0))) end
+    if selected < 0 then return end
+    inline_document = active
+    component := docs.tree_node(projection[selected]).component
+    if component != nil then
+        document := documents[active]
+        ref_row := selected
+        warning := get(resource_problem_rows, "{document.file}:{ref_row}:component")
+        label := ui.label(component, size = 13)
+        ui.typography(label, wrap = 220)
+        ui.add(inline_rows, label)
+        if warning != nil then
+            ui.add(inline_rows, ui.label("⚠ Unresolved component", size = 13))
+            locate := ui.button("Locate Component…", name = "locate_component")
+            locate.pressed.connect(fn() locate_resource(resource_key("blueprint", component), document.file, ref_row, "component") end)
+            ui.add(inline_rows, locate)
+        else if get(resource_problem_rows, "{document.file}:{ref_row}") != nil then
+            ui.add(inline_rows, ui.label("⚠ Unresolved dependency", size = 13))
+            details := ui.button("Missing Resources…")
+            details.pressed.connect(show_missing_resources)
+            ui.add(inline_rows, details)
+        end
+        return
+    end
+    groups := {}
+    defer free(groups)
+    // Resource controls belong at the top of the inspector, not beneath every layout knob.
+    categories := ["content", "value", "layout", "style", "behavior"]
+    defer free(categories)
+    for name in categories then
+        for index, property in property_rows then
+            category := property.group
+            if property.name == "font" or property.name == "font_size" or property.name == "text_align" or
+                property.name == "wrap" or property.name == "letter_spacing" or property.name == "line_spacing" or
+                property.name == "direction" then
+                control := docs.tree_node(projection[selected]).control
+                if control == ui.control.IMAGE or control == ui.control.NINEPATCH or control == ui.control.TEXTUREBUTTON or
+                    control == ui.control.CANVASVIEW or control == ui.control.PROGRESSBAR then continue end
+            end
+            if property.group == "style" and props.resource(property.type) == "image" then category = "content" end
+            if category != name then continue end
+            if get(groups, name) == nil then
+                group := ui.vbox(spacing = 8)
+                open : any = get(inspector_groups, name)
+                if open == nil then open = name == "layout" or name == "content" or name == "value" end
+                first_letter := txt.upper(name[0])
+                suffix := txt.substring(name, 1, count(name) - 1)
+                fold := ui.foldpanel(group, title = "{first_letter}{suffix}",
+                    padding = 6, expanded = open)
+                fold.changed.connect(fn(value : bool) inspector_groups[name] = value end)
+                wide(fold)
+                groups[name] = ui.child(fold, 0)
+                ui.add(inline_rows, fold)
+            end
+            add_inline_field(groups[name], property, index)
+        end
+    end
+    inspector_needs_sync = true
+end
+
+fn queue_inline_rebuild()
+    if classic_properties then return end
+    // A hierarchy drop can change the inspected node from inside a drag
+    // callback. Registering the new inspector's targets must wait until the
+    // UI update has returned and the drop has completed.
+    inline_rebuild_pending = true
+end
+
 fn inspect_node(id : int)
     guides_dirty = true
     select_field(-1)
@@ -411,9 +1719,12 @@ fn inspect_node(id : int)
         ui.set_text(node_label, "Select a node")
         ui.set_text(refs_field, "")
         ui.set_items(fields, [], item_size = vec2(180, 24))
+        queue_inline_rebuild()
+        sync_canvas_marks()
         return
     end
     selected = id
+    sync_canvas_marks()
     row := projection[id]
     node := docs.tree_node(row)
     ui.set_text(node_label, docs.row_name(row))
@@ -438,6 +1749,7 @@ fn inspect_node(id : int)
     end
     ui.set_items(fields, rows, item_size = vec2(180, 24))
     free(rows)
+    queue_inline_rebuild()
 end
 
 fn row_index(id : int) -> int
@@ -481,7 +1793,7 @@ fn rebuild_hierarchy(target : int, reveal_selection : bool)
     for index in count(projection) then
         record := projection[index]
         key := document.node_ids[index]
-        row := {id := key, text := docs.row_name(record), expanded := get(document.expanded, key) == true}
+        row := {id := key, text := hierarchy_caption(document, key, record), expanded := get(document.expanded, key) == true}
         if record.parent >= 0 then row.parent = document.node_ids[record.parent] end
         add(rows, row)
     end
@@ -517,9 +1829,172 @@ fn rebuild_hierarchy(target : int, reveal_selection : bool)
     end
 end
 
+fn hierarchy_caption(document : dict, key : int, row : dict) -> string
+    caption := docs.row_name(row)
+    if not classic_properties then
+        control := docs.tree_node(row).control
+        if control != nil then caption = "{kinds.symbol(control)}  {caption}"
+        else caption = "↗  {caption}" end
+    end
+    if get(document.canvas_locked, key) == true then caption = "▪ {caption}" end
+    if get(document.canvas_grouped, key) == true then caption = "◫ {caption}" end
+    index := row_index(key)
+    if get(resource_problem_rows, "{document.file}:{index}") != nil then caption = "⚠ {caption}" end
+    return caption
+end
+
+fn canvas_mark(group : bool, value : bool)
+    if refreshing or not editing() or selected < 0 then return end
+    document := documents[active]
+    id := document.node_ids[selected]
+    if group then document.canvas_grouped[id] = value
+    else document.canvas_locked[id] = value end
+    ui.set_item(hierarchy, id, text = hierarchy_caption(document, id, projection[selected]))
+    guides_dirty = true
+    mark_preferences(document)
+end
+
+fn mark_preferences(document : dict)
+    document.preferences_changed = time.unscaled_elapsed()
+    document.preferences_pending = true
+end
+
+fn flush_preferences(document : dict)
+    if document.base == "" or not document.preferences_pending then return end
+    try
+        // Don't attach an old document's preferences to a replacement on disk.
+        if ui.asset_revision(document.file, root = project.root) == document.base then
+            canvas_metadata.save(project, document, document.file, document.base, document.revision == document.saved)
+        end
+    catch problem
+        report("Canvas preferences could not be saved: {problem}")
+        document.preferences_changed = time.unscaled_elapsed()
+        return
+    end
+    document.preferences_pending = false
+end
+
+fn sync_canvas_marks()
+    before := refreshing
+    refreshing = true
+    defer then refreshing = before end
+    valid := editing() and selected >= 0
+    ui.style(viewport.lock_tool, enabled = valid)
+    ui.style(viewport.group_tool, enabled = valid)
+    locked := false
+    grouped := false
+    if valid then
+        doc := documents[active]
+        id := doc.node_ids[selected]
+        locked = get(doc.canvas_locked, id) == true
+        grouped = get(doc.canvas_grouped, id) == true
+    end
+    ui.set_value(viewport.lock_tool, locked)
+    ui.set_value(viewport.group_tool, grouped)
+end
+
 fn hierarchy_expanded(id : int)
     if not refreshing and editing() and row_index(id) >= 0 then
         documents[active].expanded[id] = ui.item_expanded(hierarchy, id)
+        mark_preferences(documents[active])
+    end
+end
+
+fn visible_row(index : int) -> int
+    if index < 0 or not editing() then return -1 end
+    row := 0
+    cursor := 0
+    document := documents[active]
+    for cursor < count(projection) then
+        if cursor == index then return row end
+        id := document.node_ids[cursor]
+        if ui.item_expanded(hierarchy, id) then cursor += 1
+        else cursor = projection[cursor].after end
+        row += 1
+    end
+    return -1
+end
+
+fn rename_node()
+    if selected < 0 or not editing() then return end
+    node := docs.tree_node(projection[selected])
+    if node.control == nil then
+        report("Rename linked component nodes in the source blueprint")
+        return
+    end
+    index := visible_row(selected)
+    if index < 0 then return end
+    document := documents[active]
+    rename_id = document.node_ids[selected]
+    rename_generation = document.drag_generation
+    label := ""
+    if node.properties != nil and node.properties.name != nil then label = node.properties.name end
+    if label == "" then label = txt.replace("{node.control}", "ui.control.", "") end
+    ui.set_text(rename_field, label)
+    info := ui.layout_info(hierarchy)
+    defer free(info)
+    y := math.clamp(info.content.y + index * 25 - ui.scroll_offset(hierarchy).y, info.content.y,
+        math.max(info.content.y, info.content.y + info.content.height - 30))
+    ui.style(rename_popup, offset = vec2(info.content.x + 20, y))
+    ui.open_popup(rename_popup)
+    ui.focus(rename_field)
+end
+
+fn submit_rename(name : string)
+    if not editing() or documents[active].drag_generation != rename_generation then
+        ui.close_popup(rename_popup)
+        return
+    end
+    index := row_index(rename_id)
+    if index != selected or index < 0 then
+        ui.close_popup(rename_popup)
+        return
+    end
+    for i, property in property_rows then
+        if property.name == "name" then
+            try
+                if inline_authored("name") != name then apply_property_at(i, name, false) end
+                ui.close_popup(rename_popup)
+                ui.focus(hierarchy)
+            catch problem
+                report(problem)
+            end
+            return
+        end
+    end
+end
+
+fn hierarchy_pointer()
+    pointer := input.mouse_position()
+    if ui.pick(desktop, pointer) != hierarchy or not editing() then return end
+    info := ui.layout_info(hierarchy)
+    defer free(info)
+    if not viewport.contains(info.content, pointer) then return end
+    row := convert(math.floor((pointer.y - info.content.y + ui.scroll_offset(hierarchy).y) / 25), "int")
+    if input.mouse_pressed("right") then
+        cursor := 0
+        doc := documents[active]
+        for n in row then
+            if cursor >= count(projection) then return end
+            if ui.item_expanded(hierarchy, doc.node_ids[cursor]) then cursor += 1
+            else cursor = projection[cursor].after end
+        end
+        if cursor < count(projection) then
+            select_from_view(cursor, false)
+            ui.style(hierarchy_menu, offset = pointer)
+            ui.open_popup(hierarchy_menu)
+        end
+    else if input.mouse_released("left") and not input.mouse_canceled() and pointer.x > info.content.x + 24 and
+        row == visible_row(selected) then
+        id := documents[active].node_ids[selected]
+        now := time.unscaled_elapsed()
+        if id == last_hierarchy_click and now - last_hierarchy_time <= 0.45 then
+            last_hierarchy_click = -1
+            rename_node()
+        else
+            last_hierarchy_click = id
+            last_hierarchy_time = now
+        end
     end
 end
 
@@ -540,9 +2015,9 @@ fn preview_control(tree : dict) -> any
     return catalog.assets[index].root_control
 end
 
-fn compile_preview(file : string, tree : dict) -> any
+fn make_preview(file : string, tree : dict, authoring : bool) -> any
     if count(tree) == 0 then return nil end
-    node := ui.preview_blueprint(file, tree, root = project.root)
+    node := ui.preview_blueprint(file, tree, root = project.root, authoring = authoring)
     control := preview_control(tree)
     if control == ui.control.TOOLTIP then
         anchor := ui.panel(ui.label("Hover for tooltip"), padding = 12)
@@ -557,6 +2032,10 @@ fn compile_preview(file : string, tree : dict) -> any
         result.retained = true
     end
     return result
+end
+
+fn compile_preview(file : string, tree : dict) -> any
+    return make_preview(file, tree, true)
 end
 
 fn replace_preview()
@@ -577,8 +2056,12 @@ end
 
 fn select_document(index : int)
     if refreshing then return end
+    if index != active and editing() then flush_preferences(documents[active]) end
+    cancel_marquee()
     pan_start = nil
     active = index
+    resource_scan_pending = true
+    apply_view()
     rebuild_hierarchy(-1, false)
     doc_status()
     replace_preview()
@@ -597,17 +2080,27 @@ fn invalidate_document_drags(document : dict)
     next_drag_generation += 1
 end
 
-fn attach_document(document : dict)
+fn attach_document(document : dict, draft_view : any)
     defaults := project.settings.preview
     if defaults != nil then document.zoom = defaults.scale end
+    document.view = project_view()
+    issue := ""
+    try
+        canvas_metadata.restore(project, document)
+    catch problem
+        issue = "Canvas preferences could not be opened: {problem}"
+    end
+    canvas_metadata.apply_snapshot(document, draft_view)
     invalidate_document_drags(document)
     add(documents, document)
     page := viewport.page(path.basename(document.file), surface_canvas)
+    ui.drop_target(ui.child(page, 1), can_drop_canvas, drop_canvas)
     refreshing = true
     ui.add(tabs, page)
     ui.set_value(tabs, count(documents) - 1)
     refreshing = false
     select_document(count(documents) - 1)
+    if issue != "" then report(issue) end
 end
 
 fn open_document(file : string)
@@ -617,21 +2110,24 @@ fn open_document(file : string)
         if active != index then select_document(index) end
     else
         document := docs.open(file, project.root)
-        attach_document(document)
+        attach_document(document, nil)
     end
 end
 
 fn close_active()
     if not editing() then return end
+    flush_preferences(documents[active])
     refreshing = true
     clear(projection)
     free(ui.detach(tabs, ui.child(tabs, active)))
     free(remove(documents, active))
+    active = -1
     refreshing = false
     select_document(convert(ui.value(tabs), "int"))
 end
 
 fn close_all()
+    for document in documents then flush_preferences(document) end
     refreshing = true
     clear(projection)
     for ui.child_count(tabs) > 0 then free(ui.detach(tabs, ui.child(tabs, 0))) end
@@ -643,31 +2139,25 @@ end
 fn use_workspace(next : dict)
     close_all()
     themes.close()
+    reset_resource_health()
     if project != nil then
         if project.root != next.root then
+            clear_resource_cards()
             clear(clipboard)
             clear(asset_paths)
             clear(asset_ids)
+            clear(folder_paths)
+            active_folder = ""
+            ui.set_text(resource_folder_fold, "Folders")
         end
         free(project)
     end
     project = copy(next, deep = true)
+    pickers.reset_resources(project.root)
     ui.set_text(project_label, project.settings.name)
-    defaults := project.settings.preview
-    if defaults != nil then
-        ui.set_value(preview_width, defaults.width)
-        ui.set_value(preview_height, defaults.height)
-    else
-        ui.set_value(preview_width, 960)
-        ui.set_value(preview_height, 540)
-    end
-    snap_settings := project.settings.snap
-    ui.set_value(viewport.snap, snap_settings != nil and snap_settings.enabled)
-    ui.set_value(viewport.grid, 8)
-    ui.set_value(viewport.align, snap_settings == nil or snap_settings.alignment)
-    if snap_settings != nil then ui.set_value(viewport.grid, snap_settings.grid) end
-    prefs := project.settings.editor
-    ui.set_value(viewport.debug, prefs != nil and prefs.layout_guides == true)
+    ui.set_tooltip(project_label, ui.tooltip(ui.label(project.root)))
+    window.set_title("Blit UI Designer — {project.settings.name}")
+    apply_view()
     populate_assets()
     if project.selected != nil then
         try
@@ -685,66 +2175,316 @@ fn use_workspace(next : dict)
     end
 end
 
-export fn open_workspace(location : string)
-    if dirty() then
-        report("Save or close the edited blueprints before switching projects")
-        return
-    end
-    try
-        next := ui.open_project(location)
-        defer free(next)
-        use_workspace(next)
-        ui.close_popup(welcome)
-        offer_recovery(false)
-    catch problem
-        report(problem)
-    end
-end
-
-fn create_workspace(location : string)
-    if dirty() then
-        report("Save or close the edited blueprints before switching projects")
-        return
-    end
-    try
-        next := ui.open_project(location)
-        defer free(next)
-        if not next.exists then
-            ui.save_project(next.manifest, next.settings)
-            next.exists = true
+fn refresh_recents()
+    rows := []
+    defer free(rows)
+    for index in count(recent_projects) then
+        file := recent_projects[index]
+        caption := path.basename(path.dirname(file))
+        try
+            info := ui.open_project(file)
+            defer free(info)
+            caption = info.settings.name
+        catch problem
+            caption = "{caption} (unavailable)"
         end
-        use_workspace(next)
-        ui.close_popup(welcome)
-        report("Project ready  ·  Choose File → New blueprint")
-        offer_recovery(false)
+        add(rows, {id := index, text := "{caption}\n{file}"})
+    end
+    ui.set_items(recent_list, rows, item_size = vec2(520, 48))
+    ui.style(open_selected_project, enabled = count(rows) > 0)
+    if count(rows) > 0 then ui.select_item(recent_list, 0) end
+end
+
+fn load_preferences()
+    load_palette_preferences()
+    try
+        preferences_file = path.join(fs.userdata("blitui"), "recent-projects.json")
+        info := fs.info(preferences_file)
+        if info == nil then return end
+        defer free(info)
+        if info.kind != fs.kind.FILE or info.size > 65536 then return end
+        saved := json.parse(fs.read_text(preferences_file))
+        defer then
+            if props.managed(saved) then free(saved) end
+        end
+        if not txt.starts_with(type(saved), "array") then return end
+        for file in saved then
+            if count(recent_projects) >= 10 then break end
+            if type(file) == "string" and path.is_absolute(file) and
+                workspaces.manifest_file(file) and find(recent_projects, file) == nil then
+                add(recent_projects, file)
+            end
+        end
+    catch problem
+        print("Could not read recent projects: {problem}")
+    end
+end
+
+fn load_palette_preferences()
+    try
+        palette_preferences = path.join(fs.userdata("blitui"), "control-palette.json")
+        info := fs.info(palette_preferences)
+        if info == nil then return end
+        defer free(info)
+        if info.kind != fs.kind.FILE or info.size > 16384 then return end
+        saved := json.parse(fs.read_text(palette_preferences))
+        defer then
+            if props.managed(saved) then free(saved) end
+        end
+        if not props.descriptor(saved) then return end
+        controls := ui.controls()
+        defer free(controls)
+        for control in controls then
+            if txt.starts_with(type(saved.favorites), "array") and find(saved.favorites, "{control}") != nil then
+                favorite_kinds[control] = true
+            end
+        end
+        if not txt.starts_with(type(saved.recent), "array") then return end
+        for caption in saved.recent then
+            if count(recent_kinds) >= 12 then break end
+            for control in controls then
+                if caption == "{control}" and find(recent_kinds, control) == nil then
+                    add(recent_kinds, control)
+                    break
+                end
+            end
+        end
+    catch problem
+        print("Could not read control palette preferences: {problem}")
+    end
+end
+
+fn save_palette_preferences()
+    if palette_preferences == "" then return end
+    try
+        data := {favorites := [], recent := []}
+        defer free(data)
+        for control, favorite in favorite_kinds then
+            if favorite then add(data.favorites, "{control}") end
+        end
+        for control in recent_kinds then add(data.recent, "{control}") end
+        fs.write_text(palette_preferences, json.encode(data))
+    catch problem
+        report("Could not save control palette preferences: {problem}")
+    end
+end
+
+fn remember_project(file : string)
+    old := find(recent_projects, file)
+    if old != nil then remove(recent_projects, old) end
+    add(recent_projects, file, index = 0)
+    if count(recent_projects) > 10 then remove(recent_projects, 10) end
+    if preferences_file != "" then
+        try
+            fs.write_text(preferences_file, json.encode(recent_projects))
+        catch problem
+            print("Could not remember recent projects: {problem}")
+        end
+    end
+end
+
+fn project_start() -> string
+    if project != nil then return project.root end
+    for file in recent_projects then
+        directory := path.dirname(file)
+        info := fs.info(directory)
+        if info != nil then
+            defer free(info)
+            if info.kind == fs.kind.DIRECTORY then return directory end
+        end
+    end
+    return ""
+end
+
+fn show_projects()
+    refresh_recents()
+    ui.set_text(welcome_message, "Create a project or open blit.project.")
+    ui.open_popup(welcome)
+    last_recent_click = -1
+end
+
+fn sync_recent_height()
+    height := math.min(188, math.max(45, layout_size.y - 204))
+    ui.style(recent_list, size = vec2(-1, height))
+end
+
+fn open_recent_project(id : int)
+    if id >= 0 and id < count(recent_projects) then open_workspace(recent_projects[id]) end
+end
+
+fn open_selected_recent()
+    choices := ui.item_selection(recent_list)
+    defer free(choices)
+    if count(choices) > 0 then open_recent_project(choices[0]) end
+end
+
+fn recent_pointer()
+    if not input.mouse_released("left") or input.mouse_canceled() then return end
+    pointer := input.mouse_position()
+    if ui.pick(desktop, pointer) != recent_list then return end
+    choices := ui.item_selection(recent_list)
+    defer free(choices)
+    if count(choices) == 0 then return end
+    info := ui.layout_info(recent_list)
+    defer free(info)
+    if not viewport.contains(info.content, pointer) then return end
+    row := convert(math.floor((pointer.y - info.content.y + ui.scroll_offset(recent_list).y) / 48), "int")
+    if row != choices[0] then return end
+    now := time.unscaled_elapsed()
+    if row == last_recent_click and now - last_recent_time <= 0.45 then
+        last_recent_click = -1
+        open_recent_project(row)
+    else
+        last_recent_click = row
+        last_recent_time = now
+    end
+end
+
+fn activate_workspace(location : string, creating : bool)
+    next := workspaces.open(location, creating)
+    defer free(next)
+    if creating then
+        if next.exists then throw "A project already exists in {next.root}. Open its manifest instead." end
+        ui.save_project(next.manifest, next.settings)
+        next.exists = true
+    else if not next.exists then
+        throw "No project manifest found in {next.root}. Choose New Project to create blit.project."
+    end
+    ui.close_popup(welcome)
+    use_workspace(next)
+    remember_project(next.manifest)
+    offer_recovery(false)
+end
+
+fn request_workspace(location : string, creating : bool)
+    if pickers.busy then return end
+    try
+        if dirty() then
+            pending_project = location
+            pending_creation = creating
+            ui.close_popup(welcome)
+            ui.set_text(switch_message, "Keep unsaved drafts for recovery and switch projects?")
+            ui.open_popup(switch_dialog)
+        else
+            activate_workspace(location, creating)
+        end
     catch problem
         report(problem)
     end
 end
 
-fn choose_folder()
-    ui.close_popup(welcome)
-    ui.open_popup(folder_picker)
+export fn open_workspace(location : string)
+    request_workspace(location, false)
 end
 
-fn choose_file()
-    ui.close_popup(welcome)
-    ui.open_popup(file_picker)
+export fn create_workspace(location : string)
+    request_workspace(location, true)
 end
 
-fn choose_create()
-    ui.close_popup(welcome)
-    if project != nil then ui.set_file_dialog_location(create_picker, project.root) end
-    ui.open_popup(create_picker)
+fn switch_project()
+    try
+        store_drafts()
+        ui.close_popup(switch_dialog)
+        activate_workspace(pending_project, pending_creation)
+        pending_project = ""
+    catch problem
+        ui.open_popup(switch_dialog)
+        ui.set_text(switch_message, problem)
+        report(problem)
+    end
+end
+
+fn pick_project(folder : bool, creating : bool)
+    try
+        location := project_start()
+        chosen : any
+        if folder then
+            title := "Discover UI project in folder"
+            if creating then title = "Choose where to create blit.project" end
+            chosen = await pickers.open_folder(title, location)
+        else
+            chosen = await pickers.open_file("Open Blit project", pickers.folder_location(location), "Blit projects", "project;uiproject")
+        end
+        if chosen != nil then request_workspace(chosen, creating) end
+    catch problem
+        report(problem)
+    end
+end
+
+fn pick_blueprint()
+    try
+        start := project_start()
+        if editing() then start = path.dirname(path.join(project.root, documents[active].file)) end
+        chosen := await pickers.open_file("Open blueprint", pickers.folder_location(start), "UI blueprints", "ui")
+        if chosen == nil then return end
+        next := workspaces.open(chosen, false)
+        defer free(next)
+        if next.selected == nil then throw "Choose a .ui blueprint" end
+        if project != nil and project.manifest == next.manifest then
+            open_document(next.selected)
+        else
+            open_workspace(chosen)
+        end
+    catch problem
+        report(problem)
+    end
 end
 
 fn file_activated(id : int)
     asset := catalog_asset(id)
     if asset == nil then return end
     try
+        last_blueprint_click = -1
         open_document(asset.path)
     catch problem
-        report(problem)
+        report("Could not open {asset.path}: {problem}")
+    end
+end
+
+fn blueprint_pointer()
+    if input.mouse_canceled() or not window.is_focused() then
+        blueprint_press = -1
+        last_blueprint_click = -1
+        return
+    end
+    pressed := input.mouse_pressed("left")
+    released := input.mouse_released("left")
+    pointer := input.mouse_position()
+    delta := pointer - blueprint_press_point
+    if not pressed and blueprint_press >= 0 and delta.x * delta.x + delta.y * delta.y >= 36 then
+        blueprint_press = -1
+        last_blueprint_click = -1
+    end
+    if not pressed and not released then return end
+    row := -1
+    if ui.pick(desktop, pointer) == blueprints then
+        info := ui.layout_info(blueprints)
+        defer free(info)
+        if viewport.contains(info.content, pointer) then
+            row = convert(math.floor((pointer.y - info.content.y + ui.scroll_offset(blueprints).y) / blueprint_row_height), "int")
+        end
+    end
+    if pressed then
+        blueprint_press = row
+        blueprint_press_point = pointer
+    end
+    if not released then return end
+    matched := row >= 0 and row < blueprint_rows and row == blueprint_press
+    blueprint_press = -1
+    if not matched then
+        last_blueprint_click = -1
+        return
+    end
+    choices := ui.item_selection(blueprints)
+    defer free(choices)
+    if count(choices) != 1 then return end
+    id := choices[0]
+    now := time.unscaled_elapsed()
+    if id == last_blueprint_click and now - last_blueprint_time <= 0.45 then
+        file_activated(id)
+    else
+        last_blueprint_click = id
+        last_blueprint_time = now
     end
 end
 
@@ -753,8 +2493,13 @@ fn new_file()
         report("Create or open a project first")
         return
     end
-    ui.open_popup(new_dialog)
-    ui.focus(new_path)
+    try
+        root := project.root
+        selected := await pickers.save_file("New blueprint", path.join(root, "screen.ui"), "UI blueprints", "ui")
+        if selected != nil and project.root == root then create_file(selected) end
+    catch problem
+        report(problem)
+    end
 end
 
 fn reload_blueprint_tab(document : dict) -> bool
@@ -775,6 +2520,7 @@ fn rebuild_dependents(changed : string) -> int
         other := documents[index]
         if other.base == change.before then
             other.base = change.after
+            mark_preferences(other)
         else if changed != "" and other.revision == other.saved then
             reload_blueprint_tab(other)
         end
@@ -783,6 +2529,7 @@ fn rebuild_dependents(changed : string) -> int
 end
 
 fn saved_blueprint_message(file : string) -> string
+    if get(resource_broken_owners, file) != nil then return "Saved {file}  ·  Unresolved resources" end
     try
         rebuilt := rebuild_dependents(file)
         return "Saved {file}  ·  {rebuilt} dependent blueprints rebuilt"
@@ -825,19 +2572,16 @@ fn rebuild_workspace()
     end
 end
 
-fn create_file()
+export fn create_file(location : string)
     try
-        name := txt.trim(ui.text(new_path))
-        if name == "" then throw "Enter a project-relative blueprint path" end
-        if path.extension(name) == "" then name = "{name}.ui" end
-        if not txt.ends_with(name, ".ui") then throw "Expected a .ui asset path" end
+        if project == nil then throw "Open a project first" end
+        name := pickers.destination(project.root, location, "ui")
         if document_index(name) >= 0 or ui.asset_revision(name, root = project.root) != "" then
             throw "{name} already exists or is open"
         end
         tree := {}
         defer free(tree)
-        attach_document(docs.create_blueprint(name, tree, "", ""))
-        ui.close_popup(new_dialog)
+        attach_document(docs.create_blueprint(name, tree, "", ""), nil)
     catch problem
         report(problem)
     end
@@ -849,12 +2593,15 @@ fn save_file()
     try
         if count(document.tree) == 0 then throw "Add a root control or component before saving" end
         document.base = ui.save_blueprint(document.file, document.tree, root = project.root,
-            expected_revision = document.base, validate = true)
+            expected_revision = document.base, validate = true, authoring = true)
         document.saved = document.revision
+        mark_preferences(document)
+        flush_preferences(document)
+        prefs_failed := document.preferences_pending
         recovery.clear_record(document)
         message := saved_blueprint_message(document.file)
         populate_assets()
-        report(message)
+        if not prefs_failed then report(message) end
     catch problem
         report(problem)
     end
@@ -866,33 +2613,38 @@ fn save_as()
         report("Add a root control or component before saving")
         return
     end
-    ui.set_text(copy_path, recovery.recover_copy(project, documents[active].file, "blueprint"))
-    ui.set_text(copy_message, "")
-    ui.open_popup(copy_dialog)
-    ui.focus(copy_path)
+    try
+        root := project.root
+        suggested := recovery.recover_copy(project, documents[active].file, "blueprint")
+        selected := await pickers.save_file("Save blueprint as", path.join(root, suggested), "UI blueprints", "ui")
+        if selected != nil and project.root == root then save_document_copy(selected) end
+    catch problem
+        report(problem)
+    end
 end
 
-fn cancel_copy()
-    ui.close_popup(copy_dialog)
-end
-
-fn save_document_copy()
+export fn save_document_copy(location : string)
     if not editing() then return end
     try
-        destination := txt.trim(ui.text(copy_path))
-        if destination == "" then throw "Enter a project-relative blueprint path" end
-        if path.extension(destination) == "" then destination = "{destination}.ui" end
+        destination := pickers.destination(project.root, location, "ui")
+        if document_index(destination) >= 0 then throw "{destination} is already open" end
+        if ui.asset_revision(destination, root = project.root) != "" then throw "{destination} already exists" end
         document := documents[active]
-        ui.save_blueprint(destination, document.tree, root = project.root, expected_revision = "", validate = true)
+        base := ui.save_blueprint(destination, document.tree, root = project.root, expected_revision = "", validate = true,
+            authoring = true, source = document.file)
         message := saved_blueprint_message(destination)
+        try
+            canvas_metadata.save(project, document, destination, base, true)
+        catch problem
+            message = "{message}  ·  Canvas preferences could not be copied: {problem}"
+        end
         recovery.clear_record(document)
         close_active()
         populate_assets()
         open_document(destination)
-        cancel_copy()
         report(message)
     catch problem
-        ui.set_text(copy_message, problem)
+        report(problem)
     end
 end
 
@@ -976,7 +2728,12 @@ fn move_to_trash()
         cancel_trash()
         close_active()
         populate_assets()
-        report("Moved {file} to project trash")
+        try
+            canvas_metadata.forget(project, file)
+            report("Moved {file} to project trash")
+        catch problem
+            report("Moved {file} to project trash  ·  Canvas preferences could not be removed: {problem}")
+        end
     catch problem
         report(problem)
     end
@@ -999,6 +2756,9 @@ fn store_drafts()
     if project == nil then return end
     failure := ""
     for document in documents then
+        if document.preferences_pending and time.unscaled_elapsed() - document.preferences_changed >= 0.8 then
+            flush_preferences(document)
+        end
         try
             recovery.store(project, document, "blueprint", document.file)
         catch problem
@@ -1016,6 +2776,7 @@ end
 fn save_and_quit()
     try
         store_drafts()
+        for document in documents then flush_preferences(document) end
         window.close()
     catch problem
         ui.set_text(quit_message, problem)
@@ -1116,7 +2877,7 @@ fn recover_blueprint(destination : string, entry : dict, base : string, record :
         close_active()
     end
     document := docs.create_blueprint(destination, entry.tree, base, record)
-    attach_document(document)
+    attach_document(document, entry.canvas)
 end
 
 fn restore_selected_draft()
@@ -1188,7 +2949,8 @@ fn accept_draft(candidate : dict, selection : int) -> any
         try
             caption := docs.row_name(candidate.projection[selected])
             if caption != docs.row_name(projection[selected]) then
-                ui.set_item(hierarchy, document.node_ids[selected], text = caption)
+                key := document.node_ids[selected]
+                ui.set_item(hierarchy, key, text = hierarchy_caption(document, key, candidate.projection[selected]))
             end
         catch problem
             free(next)
@@ -1197,6 +2959,7 @@ fn accept_draft(candidate : dict, selection : int) -> any
     end
     // The projection borrows the old tree until history owns it.
     docs.commit(document, candidate)
+    resource_scan_pending = true
     invalidate_document_drags(document)
     preview_dirty = true
     if candidate.projection == nil then
@@ -1211,9 +2974,18 @@ fn accept_draft(candidate : dict, selection : int) -> any
         projection = remove(candidate, "projection")
         refreshing = true
         defer then refreshing = false end
-        field := selected_field
-        inspect_node(selected)
-        if field >= 0 then select_field(field) end
+        if classic_properties then
+            field := selected_field
+            inspect_node(selected)
+            if field >= 0 then select_field(field) end
+        else
+            ui.set_text(node_label, docs.row_name(projection[selected]))
+            names := docs.tree_node(projection[selected]).refs
+            if names == nil then ui.set_text(refs_field, "")
+            else ui.set_text(refs_field, txt.join(names, ", ")) end
+            if selected_field >= 0 then select_field(selected_field) end
+            inspector_needs_sync = true
+        end
     end
     doc_status()
     return next
@@ -1224,13 +2996,42 @@ fn apply_draft(candidate : dict, selection : int)
     preview = accept_draft(candidate, selection)
 end
 
+fn repair_resource_paths()
+    if not editing() then return end
+    try
+        document := documents[active]
+        candidate := docs.draft(document)
+        defer free(candidate)
+        changes := resource_repair.blueprint(project.root, document.file, candidate.tree)
+        if changes == 0 then
+            report("No missing resource paths found in this blueprint")
+            return
+        end
+        apply_draft(candidate, selected)
+        // The previous snapshot is the broken tree the user explicitly chose to repair.
+        document.past[count(document.past) - 1].allow_unavailable_preview = true
+        report("Repaired {changes} resource paths in the draft. Review the preview, then Save.")
+    catch problem
+        report(problem)
+    end
+end
+
 fn history_preview(document : dict, forward : bool, version : dict) -> any
-    next := compile_preview(document.file, version.tree)
+    next : any = nil
+    issue := ""
+    try
+        next = compile_preview(document.file, version.tree)
+    catch problem
+        if version.allow_unavailable_preview != true then throw problem end
+        issue = problem
+    end
     docs.restore(document, forward)
+    resource_scan_pending = true
     invalidate_document_drags(document)
     preview_dirty = true
     rebuild_hierarchy(-1, false)
     doc_status()
+    if issue != "" then report(issue) end
     return next
 end
 
@@ -1242,6 +3043,10 @@ fn apply_history(forward : bool)
     if count(stack) == 0 then return end
     try
         preview = history_preview(document, forward, stack[count(stack) - 1])
+        // Undo intentionally restores the unresolved path. Keep it discoverable
+        // without making Redo inaccessible behind another modal.
+        scan_resource_health()
+        acknowledge_resources()
         if document.revision == document.saved then recovery.clear_record(document) end
     catch problem
         report(problem)
@@ -1256,9 +3061,9 @@ fn redo_edit()
     apply_history(true)
 end
 
-fn apply_property(value : any, reset : bool)
-    if not editing() or selected < 0 or selected_field < 0 then return end
-    field := property_rows[selected_field].name
+fn apply_property_at(index : int, value : any, reset : bool)
+    if not editing() or selected < 0 or index < 0 or index >= count(property_rows) then return end
+    field := property_rows[index].name
     document := documents[active]
     candidate := docs.draft(document)
     defer free(candidate)
@@ -1282,6 +3087,10 @@ fn apply_property(value : any, reset : bool)
     apply_draft(candidate, -1)
 end
 
+fn apply_property(value : any, reset : bool)
+    apply_property_at(selected_field, value, reset)
+end
+
 fn apply_field()
     if selected_field < 0 or current_editor == nil then return end
     try
@@ -1294,6 +3103,9 @@ fn apply_field()
             value = text_runs.read(run_editor)
         else
             value = props.read(property, current_editor, old)
+        end
+        if type(value) == "string" and props.resource(property.type) != "" then
+            value = pickers.resource_path(project.root, value)
         end
         if props.managed(value) then
             defer free(value)
@@ -1346,6 +3158,7 @@ fn open_crop(file : string, region : any, patch_value : any)
 end
 
 fn open_property_crop(file : string)
+    file = pickers.resource_path(project.root, file)
     field := property_rows[selected_field]
     node := docs.tree_node(projection[selected])
     prop : any = nil
@@ -1372,41 +3185,49 @@ end
 
 fn apply_resource(file : string)
     if selected_field < 0 then return end
+    file = pickers.resource_path(project.root, file)
     if property_rows[selected_field].type == "ninepatch" then open_property_crop(file)
     else apply_property(file, false) end
 end
 
-fn pick_resource(file : string)
-    if selected_field < 0 then return end
-    prefix := project.root
-    if not txt.ends_with(prefix, "/") then prefix = "{prefix}/" end
-    if not txt.starts_with(file, prefix) then
-        report("Choose a resource inside this project")
-        return
-    end
-    try
-        relative := txt.substring(file, count(prefix), count(file) - count(prefix))
-        apply_resource(relative)
-    catch problem
-        report(problem)
-    end
-end
-
 fn open_resources()
     if selected_field < 0 then return end
-    if props.resource(property_rows[selected_field].type) == "" then
+    kind := props.resource(property_rows[selected_field].type)
+    if kind == "" then
         report("Select an image, font or theme property first")
         return
     end
-    ui.set_file_dialog_location(resource_picker, project.root)
-    ui.open_popup(resource_picker)
+    document := documents[active]
+    property := property_rows[selected_field]
+    if get(resource_problem_rows, "{document.file}:{selected}:{property.name}") != nil then
+        file := props.display(inline_authored(property.name), property.type)
+        locate_resource(resource_key(kind, file), document.file, selected, property.name)
+        return
+    end
+    try
+        root := project.root
+        generation := document.drag_generation
+        id := document.node_ids[selected]
+        field := selected_field
+        chosen := await pickers.resource(root, txt.trim(ui.text(current_editor)), kind)
+        if chosen != nil and editing() and project.root == root and selected >= 0 and selected_field == field then
+            current := documents[active]
+            if current.drag_generation == generation and current.node_ids[selected] == id then apply_resource(chosen) end
+        end
+    catch problem
+        report(problem)
+    end
 end
 
 fn resource_activated(id : int)
     asset := catalog_asset(id)
     if asset == nil then return end
     if selected_field >= 0 and props.resource(property_rows[selected_field].type) == asset.kind then
-        pick_resource(path.join(project.root, asset.path))
+        try
+            apply_resource(asset.path)
+        catch problem
+            report(problem)
+        end
     else if asset.kind == "theme" then
         open_theme(asset.path)
     else
@@ -1421,13 +3242,48 @@ fn open_theme(file : string)
     end
     try
         themes.open(project.root, file)
+        resource_scan_pending = true
     catch problem
         report(problem)
     end
 end
 
 fn new_theme_file()
-    open_theme("")
+    if project == nil then
+        report("Create or open a project first")
+        return
+    end
+    try
+        root := project.root
+        chosen := await pickers.save_file("New theme", path.join(root, "style.uitheme"), "UI themes", "uitheme")
+        if chosen != nil and project.root == root then new_theme_at(chosen) end
+    catch problem
+        report(problem)
+    end
+end
+
+export fn new_theme_at(location : string)
+    try
+        destination := pickers.destination(project.root, location, "uitheme")
+        if ui.asset_revision(destination, root = project.root) != "" then throw "{destination} already exists" end
+        themes.create(project.root, destination)
+    catch problem
+        report(problem)
+    end
+end
+
+fn browse_theme()
+    if project == nil then
+        report("Create or open a project first")
+        return
+    end
+    try
+        root := project.root
+        chosen := await pickers.resource(root, "", "theme")
+        if chosen != nil and project.root == root then open_theme(chosen) end
+    catch problem
+        report(problem)
+    end
 end
 
 fn edit_theme_file()
@@ -1482,26 +3338,116 @@ fn hierarchy_changed(id : int)
     inspect_node(row_index(document.primary))
 end
 
+fn find_hierarchy(value : string)
+    if not editing() or count(projection) == 0 then return end
+    query := txt.lower(txt.trim(value))
+    if query == "" then return end
+    for next in count(projection) then
+        index := (selected + 1 + next) % count(projection)
+        row := projection[index]
+        label := docs.row_name(row)
+        node := docs.tree_node(row)
+        if node.refs != nil then
+            references := txt.join(node.refs, " ")
+            label = "{label} {references}"
+        end
+        if not has_substring(txt.lower(label), query) then continue end
+        document := documents[active]
+        id := document.node_ids[index]
+        reveal_hierarchy_row(document, index)
+        caption := docs.row_name(row)
+        rebuild_hierarchy(id, true)
+        report("Found {caption}")
+        return
+    end
+    report("No hierarchy node matches {value}")
+end
+
 fn filter_controls(value : string)
     query := txt.replace(txt.lower(txt.trim(value)), " ", "")
     choices := []
     defer free(choices)
+    category := category_names[ui.value(control_category)]
+    groups := {}
+    defer free(groups)
+    first := -1
     for id in count(palette_controls) then
-        label := txt.replace("{palette_controls[id]}", "ui.control.", "")
+        control := palette_controls[id]
+        label := txt.replace("{control}", "ui.control.", "")
+        group := kinds.category(control)
+        if category == "Favorites" and get(favorite_kinds, control) != true then continue end
+        if category == "Recent" and find(recent_kinds, control) == nil then continue end
+        if category != "All controls" and category != "Favorites" and category != "Recent" and category != group then continue end
         name := txt.lower(label)
-        if query == "" or txt.replace(name, query, "") != name then
-            add(choices, { id := id, text := label })
+        if query != "" and not has_substring(name, query) and not has_substring(txt.lower(group), query) then continue end
+        if first < 0 then first = id end
+        if classic_properties then
+            add(choices, {id := id, text := label})
+            continue
         end
+        add_palette_choice(choices, groups, category, group, control, id, label)
     end
     matches := count(choices) > 0
     if not matches then add(choices, { id := count(palette_controls), text := "No matching controls", disabled := true }) end
     ui.set_items(control_palette, choices, item_size = palette_item_size)
     ui.set_scroll(control_palette, vec2(0, 0))
     ui.style(add_selected, enabled = matches)
-    if matches and query != "" then ui.select_item(control_palette, choices[0].id) end
+    if matches and query != "" then
+        ui.select_item(control_palette, first)
+    end
+end
+
+fn add_palette_choice(choices : array, groups : dict, category : string, group : string, control : ui.control,
+    id : int, label : string)
+    icon := kinds.symbol(control)
+    caption := "{icon}  {label}"
+    if category != "All controls" then
+        add(choices, {id := id, text := caption})
+        return
+    end
+    parent : any = get(groups, group)
+    if parent == nil then
+        parent = count(palette_controls) + count(groups) + 1
+        groups[group] = parent
+        add(choices, {id := parent, text := group, expanded := true})
+    end
+    add(choices, {id := id, parent := parent, text := caption})
+end
+
+fn describe_control(id : int)
+    available := id >= 0 and id < count(palette_controls)
+    ui.style(add_selected, enabled = available)
+    if id < 0 or id >= count(palette_controls) then
+        ui.set_text(control_description, "Expand a category to choose a control")
+        return
+    end
+    control := palette_controls[id]
+    info := ui.control_info(control)
+    defer free(info)
+    description := "{info.name} · {kinds.category(control)}"
+    if info.collection then description = "{description}\nDisplays a collection of selectable items."
+    else if info.floating then description = "{description}\nDisplays as an overlay."
+    else if info.child_limit > 0 then description = "{description}\nCan contain child controls."
+    else description = "{description}\nStandalone control; does not contain children." end
+    ui.set_text(control_description, description)
+    if get(favorite_kinds, control) == true then ui.set_text(favorite_control, "★")
+    else ui.set_text(favorite_control, "☆") end
+end
+
+fn favorite_kind()
+    selection := ui.item_selection(control_palette)
+    defer free(selection)
+    if count(selection) == 0 or selection[0] >= count(palette_controls) then return end
+    id := selection[0]
+    kind := palette_controls[id]
+    favorite_kinds[kind] = get(favorite_kinds, kind) != true
+    save_palette_preferences()
+    describe_control(id)
+    if ui.value(control_category) == 10 then filter_controls(ui.text(control_search)) end
 end
 
 fn show_palette()
+    changing_type = false
     if not editing() then return end
     parent_control : any = nil
     if selected >= 0 then
@@ -1554,6 +3500,111 @@ fn show_palette()
     ui.focus(control_search)
 end
 
+fn change_type_palette()
+    if selected < 0 or not editing() or docs.tree_node(projection[selected]).control == nil then return end
+    changing_type = true
+    clear(palette_controls)
+    clear(palette_components)
+    controls := ui.controls()
+    defer free(controls)
+    parent := projection[selected].parent
+    for control in controls then
+        if parent >= 0 and projection[selected].relation == "child" then
+            owner := docs.tree_node(projection[parent]).control
+            if owner == nil or not ui.control_accepts(owner, control) then continue end
+        end
+        add(palette_controls, control)
+    end
+    ui.set_text(control_search, "")
+    ui.set_value(control_category, 0)
+    filter_controls("")
+    ui.set_items(component_palette, [], item_size = palette_item_size)
+    ui.set_value(palette_tabs, 0)
+    ui.open_popup(palette)
+    ui.focus(control_search)
+    report("Choose a type. Incompatible authored properties or children will not be removed.")
+end
+
+fn change_node_type(control : ui.control)
+    candidate := docs.draft(documents[active])
+    defer free(candidate)
+    candidate.projection = docs.rows(candidate.tree)
+    node := docs.tree_node(candidate.projection[selected])
+    if node.control == control then
+        ui.close_popup(palette)
+        return
+    end
+    info := ui.control_info(control)
+    defer free(info)
+    allowed := {}
+    defer free(allowed)
+    for property in info.properties then allowed[property.name] = true end
+    if node.properties != nil then
+        for key, value in node.properties then
+            if get(allowed, key) == nil then throw "{control} does not support the authored property {key}. Reset it before changing type." end
+        end
+    end
+    node.control = control
+    // apply_draft validates existing children, attachments and typed values before committing.
+    remove_projection := remove(candidate, "projection")
+    free(remove_projection)
+    apply_draft(candidate, documents[active].node_ids[selected])
+    ui.close_popup(palette)
+end
+
+fn promote_selected_root()
+    if selected <= 0 or not editing() then return end
+    try
+        document := documents[active]
+        id := document.node_ids[selected]
+        candidate := docs.draft(document)
+        defer free(candidate)
+        rows := docs.rows(candidate.tree)
+        defer free(rows)
+        docs.promote_root(candidate, rows, selected)
+        apply_draft(candidate, id)
+    catch problem
+        report(problem)
+    end
+end
+
+fn preserve_reparent_offset(candidate : dict, moved_id : int, source : int, parent_index : int)
+    if preview == nil or parent_index == projection[source].parent then return end
+    target := docs.tree_node(projection[parent_index])
+    if target.control != ui.control.PANEL and target.control != ui.control.STACK and target.control != ui.control.PADDING then return end
+    previous := preview_node(source)
+    if previous == nil then return end
+    if preview_dirty and preview.sample == nil then ui.layout(preview.root, size = dimensions()) end
+    old := ui.layout_info(previous, preview_overlay = preview.sample)
+    defer free(old)
+    entries := docs.rows(candidate.tree)
+    defer free(entries)
+    destination := find(candidate.node_ids, moved_id)
+    if destination == nil then return end
+    node := docs.tree_node(entries[destination])
+    if node.control == nil then return end
+    proposed := compile_preview(documents[active].file, candidate.tree)
+    defer free(proposed)
+    ui.layout(proposed.root, size = dimensions())
+    live := inspect_local_node(proposed.target, entries, destination)
+    if live == nil then return end
+    current := ui.layout_info(live)
+    defer free(current)
+    if not current.independent_position then return end
+    if node.properties == nil then node.properties = {} end
+    delta := vec2(old.bounds.x - current.bounds.x, old.bounds.y - current.bounds.y)
+    node.properties.offset = current.offset + delta
+end
+
+fn inspect_local_node(root : ui_node, rows : array, index : int) -> any
+    if index == 0 then return root end
+    row := rows[index]
+    if row.relation != "child" then return nil end
+    parent := inspect_local_node(root, rows, row.parent)
+    if parent == nil or row.index >= ui.child_count(parent) then return nil end
+    return ui.child(parent, row.index)
+end
+
 fn insertion(node : dict, relation : string)
     candidate := docs.draft(documents[active])
     defer free(candidate)
@@ -1572,11 +3623,20 @@ fn add_kind(id : int)
     if id < 0 or id >= count(palette_controls) then return end
     try
         control := palette_controls[id]
+        if changing_type then
+            change_node_type(control)
+            return
+        end
         node := { control := control }
         defer free(node)
         if control == ui.control.LABEL or control == ui.control.BUTTON then node.properties = { text := "{control}" } end
         if control == ui.control.NINEPATCH or control == ui.control.IMAGE then node.properties = { size := vec2(64, 48) } end
         insertion(node, "child")
+        old := find(recent_kinds, control)
+        if old != nil then remove(recent_kinds, old) end
+        add(recent_kinds, control, index = 0)
+        if count(recent_kinds) > 12 then remove(recent_kinds, 12) end
+        save_palette_preferences()
         ui.close_popup(palette)
     catch problem
         report(problem)
@@ -1646,8 +3706,8 @@ fn choose_component()
     free(items)
 end
 
-fn copy_selected()
-    if selected < 0 then return end
+fn copy_selection() -> bool
+    if selected < 0 then return false end
     document := documents[active]
     roots := docs.selected_roots(projection, row_indices, document.selection, false)
     defer free(roots)
@@ -1655,6 +3715,16 @@ fn copy_selected()
     for index in roots then add(clipboard, copy(docs.tree_node(projection[index]), deep = true)) end
     if count(roots) == 1 then report("Copied {docs.row_name(projection[roots[0]])}")
     else report("Copied {count(roots)} nodes") end
+    return count(roots) > 0
+end
+
+fn copy_selected()
+    copy_selection()
+end
+
+fn cut_selected()
+    if selected < 0 then return end
+    if copy_selection() then remove_selected() end
 end
 
 fn paste_selected()
@@ -1818,8 +3888,12 @@ fn drop_node(target : ui_node, data : any, pointer : vec2, item : any, placement
             node := {component := data.component}
             destination = docs.insert_node(candidate, rows, node, index, placement, component_drop_relation(data, index, placement))
         else
-            moved := docs.place(candidate, rows, row_index(data.id), index, placement)
+            source := row_index(data.id)
+            parent := index
+            if placement != "inside" then parent = projection[index].parent end
+            moved := docs.place(candidate, rows, source, index, placement)
             if not moved then return end
+            preserve_reparent_offset(candidate, data.id, source, parent)
             if find(document.selection, data.id) == nil then destination = data.id end
         end
         apply_draft(candidate, destination)
@@ -1856,9 +3930,154 @@ fn drop_resource(target : ui_node, data : any, pointer : vec2, item : any, place
     end
 end
 
+fn canvas_drop_destination(target : ui_node, data : any, pointer : vec2) -> any
+    if not editing() or target != guide_view() or not props.descriptor(data) or data.root != project.root then return nil end
+    if data.generation != documents[active].drag_generation then return nil end
+    component := data.component != nil
+    if not component and (data.kind != "image" or data.resource == nil) then return nil end
+    if count(projection) == 0 then return {index := -1, relation := "root"} end
+    if preview == nil or preview_dirty then return nil end
+    screen := ui.canvas_bounds(image_view())
+    if not viewport.contains(screen, pointer) then return nil end
+    size := dimensions()
+    pos := viewport.unproject(pointer, screen, size)
+    hit := ui.pick(preview.root, pos, preview_overlay = preview.sample, viewport = rect(0, 0, size.x, size.y))
+    if hit == nil then return nil end
+    index := picked_row(hit, pos)
+    if index < 0 or canvas_locked(index) then return nil end
+    node := docs.tree_node(projection[index])
+    if not component and node.control == ui.control.IMAGE then return {index := index, relation := "replace"} end
+    // TextureButton has multiple authored states; do not guess which to change.
+    if not component and (node.control == ui.control.TEXTUREBUTTON or node.control == ui.control.NINEPATCH) then return nil end
+    if component then
+        relation := component_drop_relation(data, index, "inside")
+        if relation == "" then return nil end
+        return {index := index, relation := relation}
+    end
+    if node.control == nil or not ui.control_accepts(node.control, ui.control.IMAGE) then return nil end
+    if node.item_template != nil or (node.properties != nil and node.properties.items != nil) then return nil end
+    if node.children != nil and count(node.children) >= traits(node.control).limit then return nil end
+    return {index := index, relation := "child", position := pos}
+end
+
+fn can_drop_canvas(target : ui_node, data : any, pointer : vec2) -> bool
+    destination := canvas_drop_destination(target, data, pointer)
+    if destination == nil then return false end
+    free(destination)
+    return true
+end
+
+fn drop_canvas(target : ui_node, data : any, pointer : vec2)
+    destination := canvas_drop_destination(target, data, pointer)
+    if destination == nil then return end
+    defer free(destination)
+    try
+        document := documents[active]
+        index := destination.index
+        if destination.relation == "replace" then
+            select_from_view(index, false)
+            for field, property in property_rows then
+                if property.name == "image" then
+                    apply_property_at(field, pickers.resource_path(project.root, data.resource), false)
+                    return
+                end
+            end
+            return
+        end
+        candidate := docs.draft(document)
+        defer free(candidate)
+        rows := docs.rows(candidate.tree)
+        defer free(rows)
+        relation := destination.relation
+        if relation == "root" then relation = "child" end
+        id := -1
+        if data.component != nil then
+            id = docs.insert_node(candidate, rows, {component := data.component}, index, "inside", relation)
+        else
+            file := pickers.resource_path(project.root, data.resource)
+            texture := image.load(path.join(project.root, file))
+            defer free(texture)
+            size := image.size(texture)
+            size *= math.min(1, 256 / math.max(size.x, size.y))
+            node := {control := ui.control.IMAGE, properties := {image := file, name := path.basename(file), size := size}}
+            if index >= 0 then
+                parent_kind := docs.tree_node(projection[index]).control
+                if parent_kind == ui.control.PANEL or parent_kind == ui.control.STACK or parent_kind == ui.control.PADDING then
+                    parent := ui.layout_info(preview_node(index), preview_overlay = preview.sample)
+                    defer free(parent)
+                    node.properties.offset = destination.position - vec2(parent.content.x, parent.content.y)
+                end
+            end
+            id = docs.insert_node(candidate, rows, node, index, "inside", relation)
+        end
+        apply_draft(candidate, id)
+    catch problem
+        report(problem)
+    end
+end
+
 fn set_preview_size(value : float)
+    if camera_controls then return end
+    capture_view()
     cancel_layout_drag()
     preview_dirty = true
+end
+
+fn project_view() -> dict
+    result := {width := 960.0, height := 540.0, grid := 8.0, show_grid := false,
+        snap := false, pixel := false, align := true, guides := false}
+    if project == nil then return result end
+    defaults := project.settings.preview
+    if defaults != nil then
+        result.width = math.clamp(defaults.width, 16, 4096)
+        result.height = math.clamp(defaults.height, 16, 4096)
+    end
+    snap := project.settings.snap
+    if snap != nil then
+        result.snap = snap.enabled
+        result.grid = snap.grid
+        result.align = snap.alignment
+    end
+    result.show_grid = result.snap
+    prefs := project.settings.editor
+    if prefs != nil then
+        result.guides = prefs.layout_guides == true
+        if prefs.show_grid != nil then result.show_grid = prefs.show_grid == true end
+        result.pixel = prefs.pixel_snap == true
+    end
+    return result
+end
+
+fn apply_view()
+    defaults := project_view()
+    defer free(defaults)
+    view := defaults
+    if editing() then view = documents[active].view end
+    camera_controls = true
+    defer then camera_controls = false end
+    ui.set_value(preview_width, view.width)
+    ui.set_value(preview_height, view.height)
+    ui.set_value(viewport.snap, view.snap)
+    ui.set_value(viewport.grid, view.grid)
+    ui.set_value(viewport.align, view.align)
+    ui.set_value(viewport.debug, view.guides)
+    ui.set_value(viewport.show_grid, view.show_grid)
+    ui.set_value(viewport.pixel, view.pixel)
+end
+
+fn capture_view()
+    if camera_controls or not editing() then return end
+    document := documents[active]
+    view := document.view
+    view.width = ui.value(preview_width)
+    view.height = ui.value(preview_height)
+    view.snap = ui.value(viewport.snap)
+    view.grid = ui.value(viewport.grid)
+    view.align = ui.value(viewport.align)
+    view.guides = ui.value(viewport.debug)
+    view.show_grid = ui.value(viewport.show_grid)
+    view.pixel = ui.value(viewport.pixel)
+    mark_preferences(document)
 end
 
 fn image_view() -> ui_node
@@ -1888,6 +4107,7 @@ fn set_camera(zoom : float, pan : vec2)
     document := documents[active]
     document.zoom = math.clamp(zoom, 0.01, 64)
     document.pan = vec2(math.clamp(pan.x, -100000, 100000), math.clamp(pan.y, -100000, 100000))
+    mark_preferences(document)
     refresh_camera()
 end
 
@@ -1903,6 +4123,7 @@ fn fit_camera()
 end
 
 fn refresh_guides(value : any)
+    capture_view()
     guides_dirty = true
 end
 
@@ -1995,25 +4216,75 @@ fn select_from_view(id : int, extend : bool)
 end
 
 fn layout_drag_allowed() -> bool
-    return selected > 0 and projection[selected].relation == "child" and docs.tree_node(projection[selected]).control != nil
+    return selected > 0 and projection[selected].relation == "child" and docs.tree_node(projection[selected]).control != nil and
+        not canvas_locked(selected)
 end
 
-fn begin_layout_drag(cursor : vec2, screen : rect) -> bool
+fn canvas_locked(index : int) -> bool
+    return index >= 0 and editing() and get(documents[active].canvas_locked, documents[active].node_ids[index]) == true
+end
+
+fn canvas_pick(index : int) -> int
+    if index < 0 then return index end
+    doc := documents[active]
+    ancestor := projection[index].parent
+    pick := index
+    for ancestor >= 0 then
+        if get(doc.canvas_grouped, doc.node_ids[ancestor]) == true then pick = ancestor end
+        ancestor = projection[ancestor].parent
+    end
+    if canvas_locked(index) or canvas_locked(pick) then return -1 end
+    return pick
+end
+
+fn begin_layout_drag(cursor : vec2, screen : rect, resize_only : bool) -> bool
     if not layout_drag_allowed() then return false end
     node := preview_node(selected)
     if node == nil then return false end
     info := ui.layout_info(node, preview_overlay = preview.sample)
     defer free(info)
     size := dimensions()
-    axis := viewport.handle_at(info, cursor, screen, size)
-    moving := axis == 0
+    axis := 0
+    if resize_only then
+        axis = viewport.handle_at(info, cursor, screen, size)
+        if axis == 0 then return false end
+    end
+    moving := not resize_only
     if moving and not viewport.move_at(info, cursor, screen, size) then return false end
     authored := info.size
     if moving then authored = info.offset end
     layout_drag = { id := selected, axis := axis, moving := moving, bounds := info.bounds, authored := authored,
         alignment := info.alignment, minimum := info.minimum, maximum := info.maximum,
         first := viewport.unproject(cursor, screen, size), screen := screen, source_size := size, proposed := authored }
+    if moving then capture_move_group(selected) end
     return true
+end
+
+fn capture_move_group(primary : int)
+    document := documents[active]
+    roots := docs.selected_roots(projection, row_indices, document.selection, true)
+    defer free(roots)
+    if find(roots, primary) == nil then return end
+    followers := []
+    for index in roots then
+        if index == primary or canvas_locked(index) then continue end
+        node := preview_node(index)
+        if node == nil or docs.tree_node(projection[index]).control == nil then continue end
+        info := ui.layout_info(node, preview_overlay = preview.sample)
+        defer free(info)
+        if info.independent_position then add(followers, {index := index, offset := info.offset}) end
+    end
+    layout_drag.followers = followers
+end
+
+fn set_viewport_cursor(shape : input.cursor_shape)
+    if shape == viewport_cursor then return end
+    viewport_cursor = shape
+    try
+        input.cursor(shape)
+    catch unavailable
+        // Offscreen and some window backends have no system cursors.
+    end
 end
 
 fn clear_layout_drag()
@@ -2050,11 +4321,20 @@ fn continue_layout_drag(cursor : vec2)
         layout_drag.proposed = next
         if moving then ui.style(preview_node(id), offset = next)
         else ui.style(preview_node(id), size = next) end
+        if layout_drag.followers != nil then
+            delta := next - layout_drag.authored
+            for entry in layout_drag.followers then ui.style(preview_node(entry.index), offset = entry.offset + delta) end
+        end
         preview_dirty = true
     end
     if not input.mouse_released("left") then return end
     value := layout_drag.proposed
     edited := value != layout_drag.authored
+    followers := remove(layout_drag, "followers")
+    defer then
+        if followers != nil then free(followers) end
+    end
+    delta := value - layout_drag.authored
     clear_layout_drag()
     if not edited then return end
     try
@@ -2065,6 +4345,13 @@ fn continue_layout_drag(cursor : vec2)
         if node.properties == nil then node.properties = {} end
         if moving then node.properties.offset = value
         else node.properties.size = value end
+        if followers != nil then
+            for entry in followers then
+                other := docs.tree_node(candidate.projection[entry.index])
+                if other.properties == nil then other.properties = {} end
+                other.properties.offset = entry.offset + delta
+            end
+        end
         apply_draft(candidate, -1)
     catch problem
         replace_preview()
@@ -2072,14 +4359,73 @@ fn continue_layout_drag(cursor : vec2)
     end
 end
 
+fn update_marquee(cursor : vec2)
+    guides_dirty = true
+    if input.key_pressed("Escape") or input.mouse_canceled() then
+        free(marquee)
+        marquee = nil
+        return
+    end
+    marquee.last = cursor
+    if input.mouse_down("left") and not input.mouse_released("left") then return end
+    first := marquee.first
+    free(marquee)
+    marquee = nil
+    if not input.mouse_released("left") or math.abs(cursor.x - first.x) < 4 or math.abs(cursor.y - first.y) < 4 then return end
+    screen := ui.canvas_bounds(image_view())
+    a := viewport.unproject(first, screen, dimensions())
+    b := viewport.unproject(cursor, screen, dimensions())
+    left := math.min(a.x, b.x)
+    right := math.max(a.x, b.x)
+    top := math.min(a.y, b.y)
+    bottom := math.max(a.y, b.y)
+    document := documents[active]
+    old := ui.item_selection(hierarchy)
+    defer free(old)
+    refreshing = true
+    for id in old then ui.select_item(hierarchy, id, selected = false) end
+    primary := -1
+    for index in count(projection) then
+        if index == 0 then continue end
+        picked := canvas_pick(index)
+        if picked < 1 then continue end
+        node := preview_node(index)
+        if node == nil then continue end
+        bounds := ui.visible_bounds(node, preview_overlay = preview.sample)
+        if bounds.width <= 0 or bounds.height <= 0 or bounds.x < left or bounds.y < top or
+            bounds.x + bounds.width > right or bounds.y + bounds.height > bottom then continue end
+        primary = document.node_ids[picked]
+        ui.select_item(hierarchy, primary)
+    end
+    refreshing = false
+    hierarchy_changed(primary)
+end
+
+fn cancel_marquee()
+    if marquee == nil then return end
+    free(marquee)
+    marquee = nil
+    guides_dirty = true
+end
+
 fn viewport_input(consumed : bool)
-    if not editing() or preview == nil then return end
+    if not editing() or preview == nil or ui.popup_open(atlas.view) then
+        cancel_marquee()
+        set_viewport_cursor(input.cursor_shape.DEFAULT)
+        return
+    end
     if input.mouse_canceled() then
         cancel_layout_drag()
+        cancel_marquee()
         pan_start = nil
+        set_viewport_cursor(input.cursor_shape.DEFAULT)
         return
     end
     cursor := input.mouse_position()
+    if marquee != nil then
+        update_marquee(cursor)
+        return
+    end
     if layout_drag != nil then
         continue_layout_drag(cursor)
         return
@@ -2095,11 +4441,19 @@ fn viewport_input(consumed : bool)
     pan := input.mouse_pressed("middle")
     pick := input.mouse_pressed("left")
     hand := pick and ui.value(viewport.hand)
-    if consumed or (wheel.y == 0 and not pan and not pick) then return end
     layer := guide_view()
-    if ui.pick(desktop, cursor) != layer then return end
+    hit_surface := ui.pick(desktop, cursor)
+    if hit_surface != layer and hit_surface != image_view() and hit_surface != ui.parent(layer) then
+        set_viewport_cursor(input.cursor_shape.DEFAULT)
+        return
+    end
     screen := ui.canvas_bounds(image_view())
     if screen.width <= 0 or screen.height <= 0 then return end
+    if not pick and not pan and wheel.y == 0 then
+        if input.mouse_delta() != vec2(0, 0) then hover_viewport(cursor, screen) end
+        return
+    end
+    if consumed and hit_surface != layer and hit_surface != image_view() then return end
     if pan or hand then
         pan_button = "middle"
         if hand then pan_button = "left" end
@@ -2108,17 +4462,57 @@ fn viewport_input(consumed : bool)
     else if wheel.y != 0 then
         zoom_at(cursor, wheel.y)
     else if not preview_dirty then
+        if input.key_down("Left Alt") or input.key_down("Right Alt") then
+            marquee = {first := cursor, last := cursor}
+            guides_dirty = true
+            return
+        end
         extend := input.key_down("Left Shift") or input.key_down("Right Shift")
-        if not extend and begin_layout_drag(cursor, screen) then return end
+        if not extend and begin_layout_drag(cursor, screen, true) then return end
         id := -1
         if viewport.contains(screen, cursor) then
             size := dimensions()
             position := viewport.unproject(cursor, screen, size)
             hit := ui.pick(preview.root, position, preview_overlay = preview.sample, viewport = rect(0, 0, size.x, size.y))
-            if hit != nil then id = picked_row(hit, position) end
+            if hit != nil then id = canvas_pick(picked_row(hit, position)) end
         end
-        select_from_view(id, extend)
+        if not extend and id >= 0 then
+            // Make a member of the selection primary without discarding its
+            // peers when starting a drag from that member.
+            document := documents[active]
+            stable_id := document.node_ids[id]
+            if count(document.selection) > 1 and find(document.selection, stable_id) != nil and not canvas_locked(id) then
+                hierarchy_changed(stable_id)
+                if begin_layout_drag(cursor, screen, false) then set_viewport_cursor(input.cursor_shape.MOVE) end
+                return
+            end
+        end
+        if id != selected or extend or (id >= 0 and preview.inspected == nil) then select_from_view(id, extend) end
+        if not extend and id >= 0 and begin_layout_drag(cursor, screen, false) then
+            set_viewport_cursor(input.cursor_shape.MOVE)
+        end
     end
+end
+
+fn hover_viewport(cursor : vec2, screen : rect)
+    shape := input.cursor_shape.DEFAULT
+    if ui.value(viewport.hand) then
+        shape = input.cursor_shape.MOVE
+    else if layout_drag_allowed() then
+        node := preview_node(selected)
+        if node != nil then
+            info := ui.layout_info(node, preview_overlay = preview.sample)
+            defer free(info)
+            axis := viewport.handle_at(info, cursor, screen, dimensions())
+            if axis == 1 then shape = input.cursor_shape.EW_RESIZE
+            else if axis == 2 then shape = input.cursor_shape.NS_RESIZE
+            else if axis == 3 then
+                if (info.alignment.x > 0.5) != (info.alignment.y > 0.5) then shape = input.cursor_shape.NESW_RESIZE
+                else shape = input.cursor_shape.NWSE_RESIZE end
+            else if viewport.move_at(info, cursor, screen, dimensions()) then shape = input.cursor_shape.MOVE end
+        end
+    end
+    set_viewport_cursor(shape)
 end
 
 fn save_defaults()
@@ -2130,11 +4524,18 @@ fn save_defaults()
         size := dimensions()
         zoom := ui.value(viewport.zoom_field) / 100
         if editing() then zoom = documents[active].zoom end
-        settings.preview = { width := size.x, height := size.y, scale := zoom }
-        settings.snap = { enabled := ui.value(viewport.snap), grid := ui.value(viewport.grid),
-            alignment := ui.value(viewport.align) }
+        if settings.preview == nil then settings.preview = {} end
+        settings.preview.width = size.x
+        settings.preview.height = size.y
+        settings.preview.scale = zoom
+        if settings.snap == nil then settings.snap = {} end
+        settings.snap.enabled = ui.value(viewport.snap)
+        settings.snap.grid = ui.value(viewport.grid)
+        settings.snap.alignment = ui.value(viewport.align)
         if settings.editor == nil then settings.editor = {} end
         settings.editor.layout_guides = ui.value(viewport.debug)
+        settings.editor.show_grid = ui.value(viewport.show_grid)
+        settings.editor.pixel_snap = ui.value(viewport.pixel)
         ui.save_project(project.manifest, settings)
         project.settings = remove(current, "settings")
         report("Saved project preview defaults")
@@ -2143,11 +4544,21 @@ fn save_defaults()
     end
 end
 
+fn refresh_media()
+    for binding in inline_bindings then binding.preview_file = nil end
+    inspector_needs_sync = true
+end
+
 export fn reload_assets()
     if project == nil then return end
     try
+        clear_resource_cards()
+        clear(resource_checks)
+        clear(resource_paths)
         populate_assets()
+        refresh_media()
         issue := refresh_blueprint_tabs()
+        themes.refresh_resources()
         if issue != "" then
             report(issue)
         else if count(catalog.issues) > 0 then
@@ -2162,17 +4573,67 @@ export fn reload_assets()
     end
 end
 
+fn refresh_after_focus()
+    focused := window.is_focused()
+    if not focused then
+        workspace_focus = false
+        return
+    end
+    if workspace_focus or project == nil or pickers.busy or testing or themes.interacting() then return end
+    if ui.popup_open(atlas.view) or ui.popup_open(themes.view) or
+        ui.popup_open(welcome) or ui.popup_open(palette) or ui.popup_open(recovery_dialog) or ui.popup_open(rename_popup) then return end
+    workspace_focus = true
+    now := time.unscaled_elapsed()
+    if now - last_focus_refresh < 2 then return end
+    last_focus_refresh = now
+    try
+        clear_resource_cards()
+        populate_assets()
+        refresh_media()
+        issue := refresh_blueprint_tabs()
+        if issue != "" then report(issue) end
+    catch problem
+        report(problem)
+    end
+end
+
 fn resize_desktop()
     if testing or themes.interacting() then return end
     size := window.size()
     if size.x <= 0 or size.y <= 0 or size == layout_size then return end
     layout_size = size
+    sync_recent_height()
     cancel_layout_drag()
+    cancel_marquee()
     pan_start = nil
     window.set_viewport(convert(size.x, "int"), convert(size.y, "int"), scale = window.scale.STRETCH)
+    atlas.fit_after_resize(layout_size)
+    themes.constrain(layout_size)
+end
+
+// Bound the flexible list/scroll viewport, not the fold content or the button row.
+fn sync_inline_height() -> bool
+    if classic_properties then return false end
+    height := math.max(0, ui.bounds(inspector).height - 20 - 21 - ui.bounds(node_label).height -
+        ui.bounds(details_button).height - ui.bounds(refs_editor).height)
+    if math.abs(ui.bounds(inline_strip).height - height) < 0.5 then return false end
+    ui.style(inline_strip, size = vec2(-1, height))
+    return true
+end
+
+fn sync_workspace_height() -> bool
+    height := math.max(0, layout_size.y - ui.bounds(menubar).height - ui.bounds(status_bar).height - 26)
+    if math.abs(ui.bounds(main_split).height - height) < 0.5 then return false end
+    ui.style(main_split, size = vec2(-1, height))
+    return true
 end
 
 export fn toggle_preview()
+    if not embedded_preview then
+        if preview_running then stop_preview()
+        else start_preview_process() end
+        return
+    end
     if preview == nil then return end
     cancel_layout_drag()
     pan_start = nil
@@ -2188,7 +4649,7 @@ export fn toggle_preview()
     end
     try
         document := documents[active]
-        test_tree = compile_preview(document.file, document.tree)
+        test_tree = make_preview(document.file, document.tree, false)
         test_size = dimensions()
         window.set_viewport(convert(test_size.x, "int"), convert(test_size.y, "int"), scale = window.scale.STRETCH)
         ui.layout(test_tree.root, size = test_size)
@@ -2205,43 +4666,150 @@ export fn toggle_preview()
     end
 end
 
+fn forget_preview_record()
+    if preview_record == "" then return end
+    file := preview_record
+    preview_record = ""
+    if fs.exists(file) then fs.remove(file) end
+end
+
+fn preview_button(running : bool)
+    preview_running = running
+    if running then
+        ui.set_text(test_preview, "■")
+        ui.set_text(preview_mode, "Stop preview")
+        ui.set_tooltip(test_preview, ui.tooltip(ui.label("Stop preview (F6)")))
+    else
+        ui.set_text(test_preview, "▶")
+        ui.set_text(preview_mode, "Interactive preview")
+        ui.set_tooltip(test_preview, ui.tooltip(ui.label("Run preview (F6)")))
+    end
+end
+
+fn stop_preview()
+    system.stop_instance()
+    preview_button(false)
+    try
+        forget_preview_record()
+    catch problem
+        report(problem)
+    end
+end
+
+fn start_preview_process()
+    if preview == nil or not editing() then return end
+    cancel_layout_drag()
+    pan_start = nil
+    try
+        document := documents[active]
+        qualified := ui.preview_blueprint(document.file, document.tree, root = project.root)
+        free(qualified)
+        directory := fs.userdata("blitui")
+        id := random.int(0, 9223372036854775807)
+        preview_record = path.join(directory, "preview-{id}.blpreview")
+        for fs.exists(preview_record) then
+            id = random.int(0, 9223372036854775807)
+            preview_record = path.join(directory, "preview-{id}.blpreview")
+        end
+        size := dimensions()
+        record := {version := 1, root := project.root, file := document.file,
+            width := convert(size.x, "int"), height := convert(size.y, "int")}
+        defer free(record)
+        record.tree = copy(document.tree, deep = true)
+        root_control := preview_control(document.tree)
+        if root_control != nil then record.control = root_control end
+        binary.save(preview_record, record, compress = true)
+        args := ["--preview-draft", preview_record]
+        defer free(args)
+        system.start_instance(args)
+        preview_button(true)
+    catch problem
+        stop_preview()
+        report("Runtime Preview could not start · {problem}")
+    end
+end
+
+fn poll_preview_process()
+    if not preview_running then return end
+    status := system.instance_status()
+    if status == nil then return end
+    stop_preview()
+    if status != 0 then report("Preview exited with status {status}") end
+end
+
+fn open_preview_process(file : string)
+    record := binary.load(file)
+    defer free(record)
+    if record.version != 1 or not path.is_absolute(record.root) then throw "Invalid preview draft" end
+    if record.width < 16 or record.width > 4096 or record.height < 16 or record.height > 4096 then
+        throw "Preview resolution is outside the supported range"
+    end
+    test_size = vec2(record.width, record.height)
+    window.create(record.width, record.height, "BlitUI Preview — {path.basename(record.file)}", scale = window.scale.FIT)
+    root := ui.preview_blueprint(record.file, record.tree, root = record.root)
+    test_tree = {root := root}
+    child_preview = true
+    if record.control == ui.control.TOOLTIP then
+        tip := remove(test_tree, "root")
+        host := ui.panel(ui.label("Hover for tooltip"), padding = 12)
+        ui.set_tooltip(host, tip, delay = 0.3)
+        test_tree.root = host
+    else if record.control != nil and traits(record.control).floating then
+        ui.layout(test_tree.root, size = test_size)
+        ui.open_popup(test_tree.root)
+    end
+end
+
+fn preview_stop_input()
+    consumed := ui.update(test_tree.root, size = test_size)
+    if input.key_pressed("F6") or (not consumed and input.key_pressed("Escape")) then window.close() end
+end
+
 export fn start(location : string, hidden : bool)
+    embedded_preview = hidden
     window.create(1280, 800, "Blit UI Designer", scale = window.scale.STRETCH, hidden = hidden)
     resize_desktop()
     surface_canvas = canvas.create(960, 540)
     viewport.start()
     configure_layout()
+    sync_recent_height()
+    workspace_focus = window.is_focused()
+    show_classic(hidden)
     ui.set_theme(desktop, editor_theme)
     atlas.start()
-    themes.start(reload_assets)
+    themes.start(reload_assets, theme_resources_changed, show_missing_resources)
+    themes.constrain(layout_size)
+    if not hidden then load_preferences() end
+    refresh_recents()
     ui.set_items(blueprints, [], item_size = vec2(180, 26))
-    ui.set_items(resources, [], item_size = vec2(104, 52))
+    ui.set_items(resources, [], item_size = vec2(104, 80))
+    ui.set_item_template(resources, resource_tile, bind = bind_resource_tile)
     ui.set_items(hierarchy, [], item_size = vec2(180, 25), multiple = true)
     ui.set_items(fields, [], item_size = vec2(180, 24))
     ui.set_items(control_palette, [], item_size = palette_item_size)
     ui.set_items(component_palette, [], item_size = palette_item_size)
     ui.set_items(draft_list, [], item_size = vec2(400, 27))
-    open_folder.pressed.connect(choose_folder)
-    launch_folder.pressed.connect(choose_folder)
-    open_file.pressed.connect(choose_file)
-    launch_file.pressed.connect(choose_file)
-    create_project.pressed.connect(choose_create)
-    launch_create.pressed.connect(choose_create)
-    folder_picker.submitted.connect(open_workspace)
-    file_picker.submitted.connect(open_workspace)
-    create_picker.submitted.connect(create_workspace)
-    resource_picker.submitted.connect(pick_resource)
+    open_folder.pressed.connect(fn() pick_project(true, false) end)
+    launch_folder.pressed.connect(fn() pick_project(true, false) end)
+    open_file.pressed.connect(fn() pick_project(false, false) end)
+    launch_file.pressed.connect(fn() pick_project(false, false) end)
+    create_project.pressed.connect(fn() pick_project(true, true) end)
+    launch_create.pressed.connect(fn() pick_project(true, true) end)
+    open_recent.pressed.connect(show_projects)
+    recent_list.activated.connect(open_recent_project)
+    open_selected_project.pressed.connect(open_selected_recent)
+    open_blueprint.pressed.connect(pick_blueprint)
+    keep_and_switch.pressed.connect(switch_project)
+    switch_cancel.pressed.connect(fn() ui.close_popup(switch_dialog) end)
     new_blueprint.pressed.connect(new_file)
     new_theme.pressed.connect(new_theme_file)
+    open_theme_picker.pressed.connect(browse_theme)
+    import_resource.pressed.connect(import_project_resource)
     edit_theme.pressed.connect(edit_theme_file)
-    create_blueprint.pressed.connect(create_file)
-    new_path.submitted.connect(fn(value : string) create_file() end)
     save_blueprint.pressed.connect(save_file)
     save_button.pressed.connect(save_file)
     save_copy.pressed.connect(save_as)
     rebuild_blueprints.pressed.connect(rebuild_workspace)
-    copy_cancel.pressed.connect(cancel_copy)
-    write_copy.pressed.connect(save_document_copy)
     recover_drafts.pressed.connect(show_recovery)
     draft_list.changed.connect(select_draft)
     restore_draft.pressed.connect(restore_selected_draft)
@@ -2260,7 +4828,16 @@ export fn start(location : string, hidden : bool)
     quit.pressed.connect(close_app)
     undo.pressed.connect(undo_edit)
     redo.pressed.connect(redo_edit)
+    repair_paths.pressed.connect(repair_resource_paths)
     copy_node.pressed.connect(copy_selected)
+    cut_node.pressed.connect(cut_selected)
+    context_copy.pressed.connect(copy_selected)
+    context_cut.pressed.connect(cut_selected)
+    context_paste.pressed.connect(paste_selected)
+    context_duplicate.pressed.connect(duplicate_selected)
+    context_delete.pressed.connect(remove_selected)
+    context_type.pressed.connect(change_type_palette)
+    context_promote.pressed.connect(promote_selected_root)
     paste_node.pressed.connect(paste_selected)
     duplicate_node.pressed.connect(duplicate_selected)
     delete_node.pressed.connect(remove_selected)
@@ -2275,18 +4852,41 @@ export fn start(location : string, hidden : bool)
     preview_height.changed.connect(set_preview_size)
     viewport.zoom_field.changed.connect(set_zoom)
     viewport.fit.pressed.connect(fit_camera)
+    viewport.select_tool.pressed.connect(fn() ui.set_value(viewport.hand, false) end)
+    viewport.options.pressed.connect(fn() ui.open_popup(viewport.settings) end)
+    viewport.zoom_in.pressed.connect(fn() ui.set_value(viewport.zoom_field, ui.value(viewport.zoom_field) * 1.15) end)
+    viewport.zoom_out.pressed.connect(fn() ui.set_value(viewport.zoom_field, ui.value(viewport.zoom_field) / 1.15) end)
     viewport.snap.changed.connect(refresh_guides)
+    viewport.show_grid.changed.connect(refresh_guides)
     viewport.grid.changed.connect(refresh_guides)
     viewport.align.changed.connect(refresh_guides)
     viewport.debug.changed.connect(refresh_guides)
+    viewport.pixel.changed.connect(refresh_guides)
+    viewport.lock_tool.changed.connect(fn(value : bool) canvas_mark(false, value) end)
+    viewport.group_tool.changed.connect(fn(value : bool) canvas_mark(true, value) end)
     tabs.changed.connect(select_document)
     hierarchy.changed.connect(hierarchy_changed)
     hierarchy.expansion_changed.connect(hierarchy_expanded)
+    hierarchy_search.submitted.connect(find_hierarchy)
+    hierarchy_find.pressed.connect(fn() find_hierarchy(ui.text(hierarchy_search)) end)
+    rename_field.submitted.connect(submit_rename)
+    rename_control.pressed.connect(rename_node)
     fields.changed.connect(inspector_changed)
     blueprints.activated.connect(file_activated)
     resources.activated.connect(resource_activated)
+    resource_search.changed.connect(filter_resources)
+    resource_refresh.pressed.connect(reload_assets)
+    stretch(resource_folders)
+    ui.style(ui.child(resource_folder_fold, 0), size = vec2(-1, 105), vertical = ui.align.START)
+    wide(resource_folder_fold)
+    ui.set_items(resource_folders, [], item_size = vec2(200, 25))
+    resource_folders.changed.connect(select_resource_folder)
+    resource_folders.activated.connect(select_resource_folder)
     add_control.pressed.connect(show_palette)
     control_search.changed.connect(filter_controls)
+    control_category.changed.connect(fn(id : int) filter_controls(ui.text(control_search)) end)
+    control_palette.changed.connect(describe_control)
+    favorite_control.pressed.connect(favorite_kind)
     control_search.submitted.connect(fn(value : string)
         if txt.trim(value) != "" then choose_control() end
     end)
@@ -2295,6 +4895,7 @@ export fn start(location : string, hidden : bool)
     add_selected.pressed.connect(choose_control)
     add_component.pressed.connect(choose_component)
     apply_value.pressed.connect(apply_field)
+    details_button.pressed.connect(fn() show_classic(not classic_properties) end)
     reset_value.pressed.connect(reset_field)
     browse_value.pressed.connect(open_resources)
     region_value.pressed.connect(edit_region)
@@ -2305,8 +4906,15 @@ export fn start(location : string, hidden : bool)
     ui.drag_source(resources, drag_resource, preview = drag_preview)
     ui.drop_target(fields, can_drop_resource, drop_resource)
     rebuild_hierarchy(-1, false)
-    if location == "" then ui.open_popup(welcome)
-    else open_workspace(location) end
+    if location == "" then show_projects()
+    else
+        open_workspace(location)
+        if project == nil then
+            problem := ui.text(status)
+            show_projects()
+            report(problem)
+        end
+    end
 end
 
 export fn enter()
@@ -2314,6 +4922,10 @@ export fn enter()
     defer free(args)
     arg := ""
     if count(args) > 0 then arg = args[0] end
+    if arg == "--preview-draft" and count(args) == 2 then
+        open_preview_process(args[1])
+        return
+    end
     if arg == "check" then
         if count(args) != 2 and (count(args) != 4 or args[2] != "--root") then
             print("Usage: blitui check FILE.ui [--root PROJECT]")
@@ -2324,33 +4936,100 @@ export fn enter()
         if system.platform() == system.platform.WINDOWS then file = txt.replace(file, "\\", "/") end
         root := "."
         if count(args) == 4 then root = args[3] end
+        if count(args) == 2 then
+            found := ui.open_project()
+            defer free(found)
+            if found.exists then
+                root = found.root
+                if not path.is_absolute(file) then file = path.join(found.directory, file) end
+                file = pickers.relative(root, file)
+            end
+        end
         ui.check_blueprint(file, root = root)
         system.exit(0)
         return
     end
+    if arg == "" then arg = "." end
     start(arg, false)
 end
 
 export fn update(delta : float)
+    if child_preview then
+        preview_stop_input()
+        return
+    end
+    poll_preview_process()
+    accept_os_drops()
     resize_desktop()
     autosave(delta)
+    refresh_after_focus()
+    if not testing and not themes.interacting() and not pickers.busy then probe_resource_dependencies() end
+    if workspace_focus and not testing and not themes.interacting() and not pickers.busy then probe_resource_cards() end
+    if pickers.busy then
+        ui.cancel_drag()
+        cancel_layout_drag()
+        pan_start = nil
+        return
+    end
     if themes.interacting() then
         themes.update_preview()
     else if testing then
         consumed := ui.update(test_tree.root, size = test_size)
         if input.key_pressed("F6") or (not consumed and input.key_pressed("Escape")) then toggle_preview() end
     else
+        canceled_text := cancel_editor_text()
+        if canceled_text then return end
         consumed := ui.update(desktop, size = layout_size)
+        // File → Quit and its recovery confirmation may close the native
+        // window synchronously from a pressed signal.
+        if not window.is_open() then return end
+        if ui.popup_open(welcome) then
+            set_viewport_cursor(input.cursor_shape.DEFAULT)
+            recent_pointer()
+            return
+        end
+        if ui.popup_open(rename_popup) then return end
+        if ui.popup_open(missing_dialog) or ui.popup_open(relink_dialog) then return end
+        if relink_request != nil and not pickers.busy then cancel_relink() end
+        if ui.popup_open(palette) or ui.popup_open(viewport.settings) or ui.popup_open(confirm_close) or
+            ui.popup_open(recovery_dialog) or ui.popup_open(quit_dialog) or ui.popup_open(switch_dialog) or
+            ui.popup_open(trash_dialog) or ui.popup_open(atlas.view) then
+            blueprint_press = -1
+            last_blueprint_click = -1
+        else
+            blueprint_pointer()
+        end
+        if ui.focused() == hierarchy and input.key_pressed("F2") then
+            rename_node()
+            return
+        end
+        if input.mouse_released("left") or input.mouse_pressed("right") then hierarchy_pointer() end
+        if ui.popup_open(rename_popup) or ui.popup_open(hierarchy_menu) then return end
         atlas.poll()
         viewport_input(consumed)
-        if layout_drag != nil or pan_start != nil then return end
-        if ui.popup_open(atlas.view) or ui.popup_open(themes.media_picker) or ui.popup_open(themes.confirm) then return end
-        if ui.popup_open(recovery_dialog) or ui.popup_open(copy_dialog) or ui.popup_open(quit_dialog) then return end
+        if layout_drag != nil or pan_start != nil or marquee != nil then return end
+        if ui.popup_open(atlas.view) or ui.popup_open(themes.confirm) then return end
+        if ui.popup_open(recovery_dialog) or ui.popup_open(quit_dialog) or ui.popup_open(switch_dialog) or
+            ui.popup_open(viewport.settings) then return end
+        if ui.popup_open(welcome) or ui.popup_open(palette) or ui.popup_open(confirm_close) or ui.popup_open(trash_dialog) then return end
+        shift := input.key_down("Left Shift") or input.key_down("Right Shift")
         if ui.popup_open(themes.view) then
-            if input.key_pressed("S", shortcut = true) then themes.save()
+            if shift and input.key_pressed("S", shortcut = true) then themes.save_as()
+            else if input.key_pressed("S", shortcut = true) then themes.save()
+            else if not consumed and shift and input.key_pressed("Z", shortcut = true) then themes.redo()
             else if not consumed and input.key_pressed("Z", shortcut = true) then themes.undo()
             else if not consumed and input.key_pressed("Y", shortcut = true) then themes.redo() end
+            return
+        end
+        if not consumed and input.key_pressed("N", shortcut = true) and not inline_text_focused() then new_file()
+        else if shift and input.key_pressed("S", shortcut = true) then save_as()
         else if input.key_pressed("S", shortcut = true) then save_file()
+        else if not consumed and not inline_text_focused() and input.key_pressed("D", shortcut = true) then duplicate_selected()
+        else if not consumed and not inline_text_focused() and input.key_pressed("C", shortcut = true) then copy_selected()
+        else if not consumed and not inline_text_focused() and input.key_pressed("X", shortcut = true) then cut_selected()
+        else if not consumed and not inline_text_focused() and input.key_pressed("V", shortcut = true) then paste_selected()
+        else if not consumed and ui.focused() == hierarchy and input.key_pressed("Delete") then remove_selected()
+        else if not consumed and shift and input.key_pressed("Z", shortcut = true) then redo_edit()
         else if not consumed and input.key_pressed("Z", shortcut = true) then undo_edit()
         else if not consumed and input.key_pressed("Y", shortcut = true) then redo_edit()
         else if not consumed and input.key_pressed("F6") then toggle_preview() end
@@ -2511,12 +5190,51 @@ fn render_guides(size : vec2, view : ui_node, overlay : ui_node)
     end
     preview_overlay : any = nil
     if preview != nil then preview_overlay = preview.sample end
-    viewport.draw_guides(view, overlay, size, nodes, preview_node(selected), layout_drag_allowed(), preview_overlay)
+    caption := ""
+    if selected >= 0 then
+        doc := documents[active]
+        caption = hierarchy_caption(doc, doc.node_ids[selected], projection[selected])
+    end
+    viewport.draw_guides(view, overlay, size, nodes, preview_node(selected), layout_drag_allowed(), preview_overlay, caption, marquee)
     guides_dirty = false
 end
 
 export fn draw()
+    if child_preview then
+        draw.clear(#0e121a)
+        ui.draw(test_tree.root, size = test_size)
+        return
+    end
     resize_desktop()
+    if resource_scan_pending and layout_drag == nil and marquee == nil and not pickers.busy then
+        scan_resource_health()
+        if editing() then
+            document := documents[active]
+            for index, row in projection then
+                key := document.node_ids[index]
+                ui.set_item(hierarchy, key, text = hierarchy_caption(document, key, row))
+            end
+            if selected >= 0 and docs.tree_node(projection[selected]).component != nil then queue_inline_rebuild() end
+        end
+        preview_dirty = true
+    end
+    if resource_notify and not testing and not themes.interacting() and not pickers.busy and
+        not ui.popup_open(welcome) and not ui.popup_open(recovery_dialog) and not ui.popup_open(atlas.view) and
+        not ui.popup_open(relink_dialog) and not ui.popup_open(missing_dialog) and not ui.popup_open(switch_dialog) and
+        not ui.popup_open(quit_dialog) and not ui.popup_open(confirm_close) and not ui.popup_open(themes.confirm) and
+        not ui.popup_open(palette) and not ui.popup_open(rename_popup) and layout_drag == nil then show_missing_resources() end
+    if resource_preview_pending and layout_drag == nil and marquee == nil then
+        resource_preview_pending = false
+        replace_preview()
+    end
+    if inline_rebuild_pending then
+        inline_rebuild_pending = false
+        if not classic_properties then rebuild_inline() end
+    end
+    if inspector_needs_sync then
+        inspector_needs_sync = false
+        refresh_inline()
+    end
     if themes.interacting() then
         themes.draw_preview()
         return
@@ -2537,6 +5255,18 @@ export fn draw()
         if preview != nil then
             if preview.sample != nil then ui.draw(preview.root, size = size, preview_overlay = preview.sample)
             else ui.draw(preview.root, size = size) end
+            if editing() then
+                document := documents[active]
+                for index, row in projection then
+                    control := docs.tree_node(row)
+                    if control.component == nil or get(resource_problem_rows, "{document.file}:{index}:component") == nil then continue end
+                    node := preview_node(index)
+                    if node != nil then
+                        box := ui.bounds(node)
+                        if box.width > 0 and box.height > 0 then error_box(box) end
+                    end
+                end
+            end
         end
         draw.target(nil)
         preview_dirty = false
@@ -2544,20 +5274,31 @@ export fn draw()
         if preview != nil and preview.reached != selected then reveal_preview_selection() end
     end
     ui.layout(desktop, size = layout_size)
+    if sync_workspace_height() then ui.layout(desktop, size = layout_size) end
+    if sync_inline_height() then ui.layout(desktop, size = layout_size) end
     asset_scrollbar := blueprint_scrollbar
     if ui.value(asset_pages) != 0 then asset_scrollbar = resource_scrollbar end
     asset_changed := scrollbars.sync(asset_scrollbar)
+    if ui.value(asset_pages) == 1 and ui.value(resource_folder_fold) then
+        if scrollbars.sync(resource_folder_scrollbar) then asset_changed = true end
+    end
     hierarchy_changed := scrollbars.sync(hierarchy_scrollbar)
     property_changed := scrollbars.sync(property_scrollbar)
+    inline_changed := not classic_properties and scrollbars.sync(inline_scrollbar)
     palette_bar := control_scrollbar
     if ui.value(palette_tabs) != 0 then palette_bar = component_scrollbar end
     palette_changed := ui.popup_open(palette) and scrollbars.sync(palette_bar)
-    if asset_changed or hierarchy_changed or property_changed or palette_changed then
+    atlas_changed := atlas.sync_layout()
+    theme_changed := themes.sync_layout()
+    if asset_changed or hierarchy_changed or property_changed or inline_changed or palette_changed or atlas_changed or theme_changed then
         ui.layout(desktop, size = layout_size)
         scrollbars.sync(asset_scrollbar)
         scrollbars.sync(hierarchy_scrollbar)
         scrollbars.sync(property_scrollbar)
+        if inline_changed then scrollbars.sync(inline_scrollbar) end
         if palette_changed then scrollbars.sync(palette_bar) end
+        if atlas_changed and atlas.sync_layout() then ui.layout(desktop, size = layout_size) end
+        if theme_changed and themes.sync_layout() then ui.layout(desktop, size = layout_size) end
     end
     if editing() then
         view := image_view()
@@ -2571,10 +5312,13 @@ export fn draw()
 end
 
 export fn exit()
+    if preview_running or preview_record != "" then stop_preview() end
     free(blueprint_scrollbar)
     free(resource_scrollbar)
+    free(resource_folder_scrollbar)
     free(hierarchy_scrollbar)
     free(property_scrollbar)
+    free(inline_scrollbar)
     free(control_scrollbar)
     free(component_scrollbar)
     try
@@ -2582,27 +5326,49 @@ export fn exit()
     catch problem
         print("Recovery draft could not be saved  ·  {problem}")
     end
+    for document in documents then flush_preferences(document) end
     if preview != nil then free(preview) end
     if test_tree != nil then free(test_tree) end
     free(desktop)
     if run_editor != nil then free(run_editor) end
     free(editor_theme)
+    free(resource_checks)
+    free(resource_paths)
+    free(resource_owners)
+    free(resource_disk_sites)
+    free(resource_used)
+    free(resource_issues)
+    free(resource_acknowledged)
+    free(resource_problem_rows)
+    free(resource_broken_owners)
+    free(resource_dependents)
+    if relink_request != nil then free(relink_request) end
     themes.exit()
     atlas.exit()
     viewport.exit()
     if surface_canvas != nil then free(surface_canvas) end
     clear_layout_drag()
+    cancel_marquee()
     free(projection)
     free(row_indices)
     free(property_rows)
+    free(inline_bindings)
+    free(inspector_groups)
     free(documents)
     free(palette_controls)
+    free(category_names)
+    free(favorite_kinds)
+    free(recent_kinds)
     free(palette_components)
     free(control_traits)
     free(drafts)
     free(clipboard)
     free(asset_paths)
     free(asset_ids)
+    free(resource_cards)
+    free(resource_card_order)
+    free(folder_paths)
+    free(recent_projects)
     if project != nil then free(project) end
     if catalog != nil then free(catalog) end
 end

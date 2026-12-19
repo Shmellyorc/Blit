@@ -26,6 +26,10 @@ export fn create_blueprint(file : string, tree : dict, base : string, record : s
     document.selection = []
     document.primary = -1
     document.expanded = {}
+    document.canvas_locked = {}
+    document.canvas_grouped = {}
+    document.preferences_pending = false
+    document.preferences_changed = 0.0
     if count(entries) > 0 then
         add(document.selection, 0)
         document.primary = 0
@@ -48,6 +52,8 @@ export fn replace_blueprint(document : dict, current : dict)
     clear(document.past)
     clear(document.future)
     clear(document.expanded)
+    clear(document.canvas_locked)
+    clear(document.canvas_grouped)
     if document.preview_rows != nil then clear(document.preview_rows) end
     document.tree = remove(current, "tree")
     document.node_ids = new_node_ids(first, count_nodes)
@@ -56,6 +62,7 @@ export fn replace_blueprint(document : dict, current : dict)
     document.primary = first
     document.expanded[first] = true
     document.base = current.base
+    document.allow_unavailable_preview = false
 end
 
 export fn draft(document : dict) -> dict
@@ -70,6 +77,7 @@ end
 fn remember(document : dict, history : array)
     if count(history) >= 32 then free(remove(history, 0)) end
     snapshot := {tree := remove(document, "tree"), revision := document.revision}
+    if document.allow_unavailable_preview == true then snapshot.allow_unavailable_preview = true end
     if document.node_ids != nil then
         snapshot.node_ids = remove(document, "node_ids")
         snapshot.selection = copy(document.selection)
@@ -80,6 +88,7 @@ end
 
 export fn commit(document : dict, candidate : dict)
     remember(document, document.past)
+    document.allow_unavailable_preview = false
     document.tree = remove(candidate, "tree")
     if candidate.node_ids != nil then
         document.node_ids = remove(candidate, "node_ids")
@@ -103,6 +112,7 @@ export fn restore(document : dict, forward : bool)
     end
     history_stack := history(document, forward)
     previous := remove(history_stack, count(history_stack) - 1)
+    document.allow_unavailable_preview = previous.allow_unavailable_preview == true
     document.tree = remove(previous, "tree")
     if previous.node_ids != nil then
         document.node_ids = remove(previous, "node_ids")
@@ -264,6 +274,40 @@ export fn place(candidate : dict, projection : array, source : int, target : int
     splice_ids(candidate, source, length, empty)
     splice_ids(candidate, destination.first, 0, moved_ids)
     return true
+end
+
+export fn promote_root(candidate : dict, projection : array, source : int)
+    if source <= 0 or source >= count(projection) or projection[source].relation != "child" then
+        throw "Select an ordinary child container to promote"
+    end
+    original := tree_node(projection[0])
+    node := tree_node(projection[source])
+    if original.control == nil or node.control == nil or not ui.control_accepts(node.control, original.control) then
+        throw "The selected control cannot contain the old root"
+    end
+    moved := detach(projection, source)
+    old_root := remove(candidate, "tree")
+    if moved.children == nil then moved.children = [] end
+    // Insert after existing children, before tooltip/row-template attachments.
+    add(moved.children, old_root)
+    candidate.tree = moved
+    rebuilt := rows(moved)
+    defer free(rebuilt)
+    identities := {}
+    defer free(identities)
+    for i, row in projection then
+        entry := tree_node(row)
+        // Use the actual projected records; avoid using mutable dictionaries as keys.
+        current := index_of(rebuilt, entry)
+        if current < 0 then throw "Root promotion lost a blueprint node" end
+        identities[current] = candidate.node_ids[i]
+    end
+    ids := []
+    for i in count(rebuilt) then
+        id := identities[i]
+        add(ids, id)
+    end
+    candidate.node_ids = ids
 end
 
 fn insert_at(projection : array, node : dict, target : int, placement : string, relation : string) -> dict

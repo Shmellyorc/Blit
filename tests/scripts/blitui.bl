@@ -12,6 +12,7 @@ import text
 import ui
 import window
 import "./main" as designer
+import "./pickers" as pickers
 import "./recovery-driver" as recovery_driver
 import "./themes" as theme_editor
 import "./viewport-driver" as viewport_driver
@@ -655,10 +656,7 @@ fn verify_workspace_rebuild(root : string)
     fs.move(path.join(root, "part.ui"), path.join(root, ".old-part.ui"))
 
     designer.open_workspace(path.join(root, "repair-source.ui"))
-    command("file_menu", "save_blueprint_as")
-    ui.set_text(named("save_as_path"), "part.ui")
-    ui.activate(named("write_blueprint_copy"))
-    assert(not ui.popup_open(named("save_as_dialog")), ui.text(named("save_as_message")))
+    designer.save_document_copy(path.join(root, "part.ui"))
     dependent := ui.load(path.join(root, "dependent.ui"))
     assert(ui.text(dependent.refs.linked.refs.caption) == "Restored component", "Saving the missing component must rebuild its dependents")
     free(dependent)
@@ -817,17 +815,21 @@ fn verify_dialog_frame(dialog : ui_node)
 end
 
 fn verify_startup(root : string)
+    assert(pickers.relative("C:/Game", "C:\\Game\\art\\logo.png") == "art/logo.png")
+    assert(pickers.relative("//server/share/game", "\\\\server\\share\\game\\logo.png") == "logo.png")
+    assert(pickers.relative("/", "/art/logo.png") == "art/logo.png")
+    assert(pickers.destination("/project", "/project/ui/screen", "ui") == "ui/screen.ui")
     verify_dialog_frame(named("welcome"))
-    ui.activate(named("launch_folder"))
-    picker := named("folder_picker")
-    verify_dialog_frame(picker)
-    ui.set_file_dialog_location(picker, root)
-    ui.activate(picker)
+    designer.open_workspace(path.join(root, "missing.uiproject"))
+    assert(ui.popup_open(named("welcome")))
+    assert(ui.text(named("status")) == ui.text(named("welcome").refs.message))
+    designer.open_workspace(root)
     assert(ui.text(named("project_title")) == "Orbital Station")
-    command("file_menu", "new_blueprint")
-    assert(ui.popup_open(named("new_dialog")))
-    ui.set_text(named("new_path"), "new-screen.ui")
-    ui.activate(named("create_blueprint"))
+    designer.create_file(path.join(path.dirname(root), "outside.ui"))
+    assert(text.starts_with(ui.text(named("status")), "Choose a path inside"))
+    designer.create_file(path.join(root, "new-screen.png"))
+    assert(ui.text(named("status")) == "Choose a .ui file")
+    designer.create_file(path.join(root, "new-screen"))
     assert(not fs.exists(path.join(root, "new-screen.ui")))
     tabs := named("documents")
     assert(ui.name(ui.child(tabs, 0)) == "new-screen.ui")
@@ -855,6 +857,26 @@ fn verify_startup(root : string)
     assert(ui.child_count(tabs) == 0)
     assert(not fs.exists(path.join(root, "new-screen.ui")))
     assert(fs.exists(path.join(root, ".blitui/trash/new-screen.ui")))
+
+    designer.create_file(path.join(root, "unsaved"))
+    ui.activate(named("add_control"))
+    ui.select_item(named("control_palette"), 0)
+    ui.activate(named("insert_control"))
+    separate := path.join(path.dirname(root), "{path.basename(root)}-new/separate")
+    fs.mkdir(separate, parents = true)
+    designer.create_workspace(separate)
+    assert(ui.popup_open(named("switch_project_dialog")))
+    assert(not fs.exists(path.join(separate, "blit.project")))
+    ui.activate(named("keep_and_switch"))
+    assert(ui.text(named("project_title")) == "separate", ui.text(named("status")))
+    assert(fs.exists(path.join(separate, "blit.project")))
+    assert(not fs.exists(path.join(root, "unsaved.ui")))
+    designer.open_workspace(path.join(root, "station.uiproject"))
+    assert(ui.popup_open(named("recovery_dialog")), ui.text(named("status")))
+    ui.activate(named("restore_draft"))
+    assert(ui.name(ui.child(named("documents"), 0)) == "unsaved.ui")
+    ui.activate(named("save_button"))
+    assert(fs.exists(path.join(root, "unsaved.ui")))
 end
 
 fn theme_field(name : string, value : any)
@@ -924,7 +946,7 @@ fn check_theme_pixels(root : string)
 end
 
 fn verify_theme(root : string)
-    command("file_menu", "new_theme")
+    designer.new_theme_at(path.join(root, "caution.uitheme"))
     assert(ui.popup_open(named("theme_editor")))
     controls := ui.controls()
     choice := find(controls, ui.control.BUTTON) + 1
@@ -1123,14 +1145,18 @@ fn verify_theme_repair(root : string)
     preview := canvas.to_image(theme_editor.preview_canvas)
     assert(contains_color(preview, vec2(335, 478), #547ba3))
     free(preview)
+    if ui.popup_open(named("missing_dialog")) then ui.activate(named("missing_continue")) end
     ui.activate(named("theme_save"))
-    assert(ui.asset_revision("repair.uitheme", root = root) == initial)
-    assert(text.ends_with(ui.text(named("theme_status")), "[old-theme-font.ttf]"))
+    assert(ui.asset_revision("repair.uitheme", root = root) != initial)
+    incomplete := ui.read_theme("repair.uitheme", root = root)
+    assert(incomplete.rules[0].style.font == "old-theme-font.ttf")
+    assert(incomplete.rules[0].parts[0].image == "moved-theme-image.png")
+    free(incomplete)
 
     ui.activate(named("theme_undo"))
-    assert(not theme_editor.unsaved() and ui.text(named("theme_image")) == "old-theme-image.png")
+    assert(theme_editor.unsaved() and ui.text(named("theme_image")) == "old-theme-image.png")
     ui.activate(named("theme_redo"))
-    assert(theme_editor.unsaved() and ui.text(named("theme_image")) == "moved-theme-image.png")
+    assert(not theme_editor.unsaved() and ui.text(named("theme_image")) == "moved-theme-image.png")
     ui.set_value(named("theme_pages"), 0)
     theme_field("font", "moved-theme-font.ttf")
     ui.activate(named("theme_save"))
@@ -1301,6 +1327,205 @@ fn verify_texture_button_mode(root : string)
     free(actual)
 end
 
+fn verify_full_image(root : string)
+    fs.mkdir(path.join(root, "assets/graphics"), parents = true)
+    fs.mkdir(path.join(root, "assets/ui"), parents = true)
+    fs.copy(path.join(root, "tiles.png"), path.join(root, "assets/graphics/palette sheet.png"))
+    file := "assets/ui/image-probe.ui"
+    draft := {control := ui.control.PANEL, properties := {background := #1a2c44}, children := [
+        {control := ui.control.IMAGE, properties := {size := vec2(32, 24), offset := vec2(10, 10)}}
+    ]}
+    defer free(draft)
+    ui.save_blueprint(file, draft, root = root)
+    designer.open_workspace(path.join(root, file))
+    ui.set_value(named("asset_pages"), 1)
+    ui.select_item(named("hierarchy"), 1)
+    select_property("image")
+    designer.update(0)
+    editor := ui.child(named("property_editor"), 0)
+    ui.set_text(editor, path.join(root, "assets/graphics/palette sheet.png"))
+    ui.activate(named("apply_value"))
+    designer.draw()
+    actual := canvas.to_image(designer.surface_canvas)
+    defer free(actual)
+    assert(image.get_pixel(actual, 14, 15) == #c6432b and image.get_pixel(actual, 38, 15) == #126ca1)
+    ui.activate(named("save_button"))
+    saved := ui.read_blueprint(file, root = root)
+    defer free(saved)
+    assert(saved.children[0].properties.image == "assets/graphics/palette sheet.png")
+    loaded := ui.preview_blueprint(file, saved, root = root)
+    defer free(loaded)
+    target := canvas.create(320, 180)
+    defer free(target)
+    draw.target(target)
+    ui.draw(loaded, size = vec2(320, 180))
+    draw.target(nil)
+    expected := canvas.to_image(target)
+    defer free(expected)
+    assert(image.get_pixel(expected, 14, 15) == #c6432b and image.get_pixel(expected, 38, 15) == #126ca1)
+end
+
+fn verify_game_paths(root : string)
+    graphics := path.join(root, "assets/graphics")
+    workspace := path.join(root, "assets")
+    fs.mkdir(graphics, parents = true)
+    fs.mkdir(path.join(root, "assets/ui/components"), parents = true)
+    settings := {version := 1, name := "Game root"}
+    defer free(settings)
+    ui.save_project(path.join(root, "ui.uiproject"), settings)
+    settings.name = "Nested workspace"
+    ui.save_project(path.join(workspace, "ui.uiproject"), settings)
+
+    atlas := image.create(16, 12, #126ca1)
+    defer free(atlas)
+    for y in 12 then
+        for x in 8 then image.set_pixel(atlas, x, y, #c6432b) end
+    end
+    image.save(atlas, path.join(graphics, "ui.png"))
+    image.save(atlas, path.join(graphics, "theme.png"))
+    // The editor app's own module may be in another project or a game archive.
+    fs.copy(path.join(path.dirname(root), "face.ttf"), path.join(graphics, "face.ttf"))
+
+    skin := {rules := [{control := ui.control.PANEL, parts := [
+        {part := ui.part.BACKGROUND, image := "graphics/theme.png", region := rect(8, 0, 8, 12)}
+    ]}, {control := ui.control.LABEL, style := {font := "graphics/face.ttf"}}]}
+    defer free(skin)
+    ui.save_theme("ui/skin.uitheme", skin, root = workspace)
+    reusable := {control := ui.control.NINEPATCH, properties := {size := vec2(28, 18), offset := vec2(94, 0),
+        patch := {image := {path := "graphics/ui.png", region := rect(8, 0, 8, 12)},
+                  value := ninepatch(rect(0, 0, 8, 12), rect(2, 2, 2, 2))}}}
+    defer free(reusable)
+    ui.save_blueprint("ui/components/patch.ui", reusable, root = workspace)
+    authored := {control := ui.control.PANEL, children := [
+        {control := ui.control.IMAGE, properties := {image := "graphics/ui.png", size := vec2(32, 16)}},
+        {control := ui.control.IMAGE, properties := {image := {path := "graphics/ui.png", region := rect(8, 0, 8, 12)},
+            size := vec2(22, 16), offset := vec2(40, 0)}},
+        {control := ui.control.TEXTUREBUTTON, properties := {size := vec2(20, 16), offset := vec2(70, 0),
+            image := {path := "graphics/ui.png", region := rect(0, 0, 8, 12)},
+            hover_image := {path := "graphics/ui.png", region := rect(8, 0, 8, 12)},
+            pressed_image := {path := "graphics/ui.png", region := rect(8, 0, 8, 12)},
+            disabled_image := {path := "graphics/ui.png", region := rect(8, 0, 8, 12)},
+            focused_image := {path := "graphics/ui.png", region := rect(8, 0, 8, 12)}}, refs := ["states"]},
+        {component := "ui/components/patch.ui"},
+        {control := ui.control.PANEL, properties := {theme := "ui/skin.uitheme", size := vec2(45, 28), offset := vec2(0, 30)},
+            children := [{control := ui.control.LABEL, properties := {font := "graphics/face.ttf", text := "HUD"},
+                refs := ["caption"]}]}
+    ]}
+    defer free(authored)
+    ui.save_blueprint("ui/screen.ui", authored, root = workspace, validate = true)
+
+    designer.start(path.join(workspace, "ui.uiproject"), true)
+    assert(ui.text(named("project_title")) == "Game root")
+    theme_editor.open(root, "assets/ui/skin.uitheme")
+    ui.activate(named("theme_repair_paths"))
+    assert(text.starts_with(ui.text(named("theme_status")), "Repaired 2"), ui.text(named("theme_status")))
+    ui.activate(named("theme_save"))
+    ui.activate(named("theme_close"))
+
+    component := "assets/ui/components/patch.ui"
+    designer.open_workspace(path.join(root, component))
+    assert(ui.text(named("project_title")) == "Game root")
+    fs.mkdir(path.join(root, "assets/ui/graphics"), parents = true)
+    image.save(atlas, path.join(root, "assets/ui/graphics/ui.png"))
+    base := ui.asset_revision(component, root = root)
+    command("edit_menu", "repair_paths")
+    assert(text.starts_with(ui.text(named("status")), "Ambiguous resource"), ui.text(named("status")))
+    assert(ui.asset_revision(component, root = root) == base)
+    fs.remove(path.join(root, "assets/ui/graphics/ui.png"))
+    command("edit_menu", "repair_paths")
+    assert(text.starts_with(ui.text(named("status")), "Repaired 1"), ui.text(named("status")))
+    command("edit_menu", "undo")
+    command("edit_menu", "redo")
+    assert(ui.asset_revision(component, root = root) == base)
+    ui.activate(named("save_button"))
+    assert(ui.asset_revision(component, root = root) != base)
+
+    file := "assets/ui/screen.ui"
+    designer.open_workspace(path.join(root, file))
+    command("edit_menu", "repair_paths")
+    assert(text.starts_with(ui.text(named("status")), "Repaired 4"), ui.text(named("status")))
+    ui.activate(named("save_button"))
+    command("file_menu", "close_blueprint")
+    designer.open_workspace(path.join(root, file))
+    command("edit_menu", "repair_paths")
+    assert(text.starts_with(ui.text(named("status")), "No missing resource paths"), ui.text(named("status")))
+    tree := ui.read_blueprint(file, root = root)
+    defer free(tree)
+    assert(tree.children[0].properties.image == "assets/graphics/ui.png")
+    assert(tree.children[1].properties.image.region == rect(8, 0, 8, 12))
+    assert(tree.children[2].properties.hover_image.path == "assets/graphics/ui.png")
+    assert(tree.children[2].properties.pressed_image.path == "assets/graphics/ui.png")
+    assert(tree.children[2].properties.disabled_image.path == "assets/graphics/ui.png")
+    assert(tree.children[2].properties.focused_image.path == "assets/graphics/ui.png")
+    assert(tree.children[3].component == component)
+    assert(tree.children[4].properties.theme == "assets/ui/skin.uitheme")
+    assert(tree.children[4].children[0].properties.font == "assets/graphics/face.ttf")
+end
+
+fn verify_resource_cards(root : string)
+    file := "assets/textures/probe.png"
+    fs.mkdir(path.join(root, "assets/textures"), parents = true)
+    first := image.create(24, 16, #cea25a)
+    defer free(first)
+    second := image.create(12, 32, #32836c)
+    defer free(second)
+    image.save(first, path.join(root, file))
+    designer.reload_assets()
+    ui.set_value(named("asset_pages"), 1)
+    grid := named("resources")
+    id := designer.asset_id(file)
+    ui.select_item(grid, id)
+    designer.draw()
+    card : any = ui.item_row(grid, id = id)
+    assert(card != nil)
+    assert(ui.text(ui.find(card.node, "resource_detail")) == "24 × 16")
+    free(card)
+
+    image.save(second, path.join(root, file))
+    designer.reload_assets()
+    designer.draw()
+    assert(designer.asset_id(file) == id)
+    selected := ui.item_selection(grid)
+    defer free(selected)
+    assert(count(selected) == 1 and selected[0] == id)
+    card = ui.item_row(grid, id = id)
+    assert(card != nil)
+    assert(ui.text(ui.find(card.node, "resource_detail")) == "12 × 32")
+    free(card)
+    ui.set_value(named("asset_pages"), 0)
+end
+
+fn verify_canvas_resource_and_marks(root : string)
+    file := "canvas-resource-probe.ui"
+    tree := {control := ui.control.PANEL}
+    ui.save_blueprint(file, tree, root = root)
+    free(tree)
+    designer.open_workspace(path.join(root, file))
+    ui.set_value(named("asset_pages"), 1)
+    designer.draw()
+    source := named("resources")
+    surface := named("viewport_guides")
+    screen := ui.canvas_bounds(named("viewport_image"))
+    assert(ui.start_drag(source, item = designer.asset_id("tiles.png")))
+    assert(ui.drop_at(surface, position = vec2(screen.x + screen.width * 0.25, screen.y + screen.height * 0.25)))
+    ui.activate(named("save_button"))
+    saved := ui.read_blueprint(file, root = root)
+    defer free(saved)
+    assert(saved.children[0].control == ui.control.IMAGE and saved.children[0].properties.image == "tiles.png")
+    assert(saved.children[0].properties.offset.x > 0)
+    ui.set_value(named("viewport_lock"), true)
+    ui.select_item(named("hierarchy"), 0)
+    ui.set_value(named("viewport_group"), true)
+    designer.open_workspace(path.join(root, file))
+    assert(ui.value(named("viewport_group")))
+    ui.select_item(named("hierarchy"), 1)
+    assert(ui.value(named("viewport_lock")))
+    ui.set_value(named("viewport_lock"), false)
+    designer.open_workspace(path.join(root, file))
+    ui.select_item(named("hierarchy"), 1)
+    assert(not ui.value(named("viewport_lock")))
+end
+
 export fn enter()
     args := system.arguments()
     defer free(args)
@@ -1333,8 +1558,13 @@ export fn enter()
         designer.start(path.join(root, "station.uiproject"), true)
         assert(ui.text(named("project_title")) == "Orbital Station")
         assert(ui.child_count(named("documents")) == 0)
+    else if mode == "game_paths" then
+        verify_game_paths(root)
     else if mode == "theme" then
         designer.start(root, true)
+        verify_canvas_resource_and_marks(root)
+        verify_full_image(root)
+        verify_resource_cards(root)
         verify_theme(root)
         verify_theme_samples(root)
         verify_theme_repair(root)

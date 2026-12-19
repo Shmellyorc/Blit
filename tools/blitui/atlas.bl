@@ -6,13 +6,33 @@ import input
 import math
 import patch
 import ui
+import window
+import "./scrollbars" as scrollbars
 
 fn field(value : int, name : string) -> ui_node
     return ui.spinbox(0, 32768, value = value, increment = 1, name = name)
 end
 
 atlas_view := ui.canvasview(name = "atlas_image")
-result_view := ui.canvasview(size = vec2(-1, 106), name = "atlas_patch_preview")
+result_view := ui.canvasview(size = vec2(-1, 120), name = "atlas_patch_preview")
+fit_texture := ui.button("⊡", name = "atlas_fit")
+zoom_out := ui.button("−", name = "atlas_zoom_out")
+zoom_in := ui.button("+", name = "atlas_zoom_in")
+zoom_label := ui.label("Fit", size = 12, name = "atlas_zoom")
+pan_tool := ui.checkbox("✥", name = "atlas_pan")
+maximize := ui.button("Maximize", name = "atlas_maximize")
+show_grid := ui.checkbox("Show grid", name = "atlas_show_grid")
+grid_snap := ui.checkbox("Grid snap", name = "atlas_grid_snap")
+toolbar_grid := ui.checkbox("▦", name = "atlas_toolbar_grid")
+toolbar_snap := ui.checkbox("#", name = "atlas_toolbar_snap")
+cell_x := ui.spinbox(1, 4096, value = 16, increment = 1, name = "atlas_cell_x")
+cell_y := ui.spinbox(1, 4096, value = 16, increment = 1, name = "atlas_cell_y")
+grid_x := ui.spinbox(-4096, 4096, value = 0, increment = 1, name = "atlas_grid_x")
+grid_y := ui.spinbox(-4096, 4096, value = 0, increment = 1, name = "atlas_grid_y")
+gap_x := field(0, "atlas_gap_x")
+gap_y := field(0, "atlas_gap_y")
+preview_width := ui.spinbox(1, 2048, value = 240, increment = 1, name = "atlas_preview_width")
+preview_height := ui.spinbox(1, 2048, value = 96, increment = 1, name = "atlas_preview_height")
 region_x := field(0, "atlas_x")
 region_y := field(0, "atlas_y")
 region_width := field(1, "atlas_width")
@@ -31,20 +51,43 @@ mode := ui.optionbutton(["Scale image", "Ninepatch", "Horizontal", "Vertical"], 
 edge_fill := ui.optionbutton(["Stretch", "Tile", "Omit"], dropdown = true, name = "atlas_edges")
 center_fill := ui.optionbutton(["Stretch", "Tile", "Omit"], dropdown = true, name = "atlas_center")
 whole := ui.button("Use full image", name = "atlas_whole")
+reset_region := ui.button("Reset", name = "atlas_reset_region")
 patch_whole := ui.button("Use full region", name = "atlas_full_patch")
 apply := ui.button("Use selection", name = "atlas_apply")
 cancel := ui.button("Cancel", name = "atlas_cancel")
-status := ui.label("Drag to select texture pixels", size = 13, name = "atlas_status")
-region_row := ui.hbox([region_x, region_y, region_width, region_height], spacing = 5)
-source_row := ui.hbox([patch_x, patch_y, patch_width, patch_height], spacing = 5)
-border_row := ui.hbox([left, top, right, bottom], spacing = 5)
-form := ui.vbox([ui.label("Region   X, Y, width, height"), region_row, whole, mode,
-        ui.label("Patch source   X, Y, width, height"), source_row, patch_whole,
-        ui.label("Borders   left, top, right, bottom"), border_row,
-        ui.hbox([ui.label("Edges"), edge_fill, ui.label("Center"), center_fill], spacing = 7),
-        result_view, status, ui.hbox([apply, cancel], spacing = 8)], spacing = 5, padding = 8)
-export view := ui.dialog(ui.hsplit([atlas_view, form], position = 0.53), title = "Texture region and ninepatch",
-    size = vec2(1070, 594), name = "atlas_dialog", dismiss_outside = false)
+status := ui.label("Drag to select texture pixels", size = 12, name = "atlas_status")
+
+fn pair(first : string, a : ui_node, second : string, b : ui_node) -> ui_node
+    ui.style(a, size = vec2(72, 24))
+    ui.style(b, size = vec2(72, 24))
+    return ui.hbox([ui.label(first, size = 12), a, ui.label(second, size = 12), b], spacing = 5)
+end
+
+atlas_top := ui.hbox([zoom_out, zoom_label, zoom_in, fit_texture, pan_tool, toolbar_grid, toolbar_snap, maximize], spacing = 5)
+grid_controls := ui.foldpanel(ui.vbox([ui.hbox([show_grid, grid_snap], spacing = 5),
+    ui.label("Cell size", size = 12), pair("X", cell_x, "Y", cell_y),
+    ui.label("Offset", size = 12), pair("X", grid_x, "Y", grid_y),
+    ui.label("Spacing", size = 12), pair("X", gap_x, "Y", gap_y)], spacing = 5), title = "Selection Grid",
+    padding = 5, expanded = true, name = "atlas_grid_section")
+region_controls := ui.foldpanel(ui.vbox([pair("X", region_x, "Y", region_y), pair("W", region_width, "H", region_height),
+    ui.hbox([whole, reset_region], spacing = 5)], spacing = 5), title = "Region", padding = 5, expanded = true, name = "atlas_region_section")
+patch_options := ui.vbox([ui.label("Patch source", size = 12), pair("X", patch_x, "Y", patch_y),
+    pair("W", patch_width, "H", patch_height), patch_whole, ui.label("Borders", size = 12),
+    pair("L", left, "T", top), pair("R", right, "B", bottom), ui.label("Edge fill", size = 12), edge_fill,
+    ui.label("Center fill", size = 12), center_fill], spacing = 5)
+patch_controls := ui.foldpanel(ui.vbox([mode, patch_options], spacing = 5), title = "Ninepatch", padding = 5,
+    expanded = true, name = "atlas_patch_section")
+preview_dimensions := pair("W", preview_width, "H", preview_height)
+preview_controls := ui.foldpanel(ui.vbox([preview_dimensions, result_view], spacing = 5), title = "Preview", padding = 5,
+    expanded = true, name = "atlas_preview_section")
+form := ui.vbox([grid_controls, region_controls, patch_controls, preview_controls], spacing = 6)
+inspector := ui.scroll(form, name = "atlas_inspector")
+inspector_bar := scrollbars.attach(inspector, "atlas_inspector_scrollbar")
+atlas_pane := ui.hsplit([atlas_view, remove(inspector_bar, "strip")], position = 0.66, spacing = 7, name = "atlas_split")
+footer := ui.hbox([status, cancel, apply], spacing = 7, name = "atlas_footer")
+content := ui.vbox([atlas_top, atlas_pane, footer], spacing = 7, padding = 8)
+export view := ui.window(content, title = "Texture Region Editor", size = vec2(1080, 650),
+    name = "atlas_dialog", modal = true, resizable = true)
 
 texture : any
 atlas_canvas : any
@@ -56,9 +99,105 @@ grabbed_border := -1
 first_pixel := vec2(0, 0)
 last_pixel := vec2(0, 0)
 allow_patch := true
+camera_zoom := 1.0
+camera_pan := vec2(0, 0)
+pan_origin : any
+pan_start := vec2(0, 0)
+region_start := rect(0, 0, 0, 0)
+region_action := 0
+opening_region := rect(0, 0, 0, 0)
+maximized := false
+restore_box := rect(0, 0, 0, 0)
+split_height := -1.0
+pan_button := "middle"
+const minimum_window := vec2(620, 340)
+last_canvas_area := vec2(0, 0)
+opening_pointer := false
+
+fn fit()
+    camera_zoom = 1
+    camera_pan = vec2(0, 0)
+    redraw = true
+end
+
+fn zoom_at(pointer : vec2, factor : float)
+    zoom := math.clamp(camera_zoom * factor, 0.25, 64)
+    size := canvas.size(atlas_canvas)
+    center := size * 0.5
+    camera_pan = pointer - center - (pointer - center - camera_pan) * (zoom / camera_zoom)
+    camera_zoom = zoom
+    redraw = true
+end
+
+fn button_zoom(factor : float)
+    zoom_at(canvas.size(atlas_canvas) * 0.5, factor)
+end
 
 fn refresh(value : any)
     redraw = true
+end
+
+fn hint(node : ui_node, caption : string)
+    ui.set_tooltip(node, ui.tooltip(ui.label(caption, size = 13)))
+end
+
+fn refresh_mode(value : int)
+    ui.style(patch_options, visible = value != 0)
+    ui.style(preview_dimensions, visible = allow_patch)
+    redraw = true
+end
+
+fn limit_window(size : vec2) -> vec2
+    return vec2(math.max(1, size.x - 12), math.max(1, size.y - 12))
+end
+
+export fn constrain(size : vec2)
+    if not ui.popup_open(view) then return end
+    limit := limit_window(size)
+    ui.style(view, minimum = vec2(math.min(minimum_window.x, limit.x), math.min(minimum_window.y, limit.y)), maximum = limit)
+    if maximized then ui.style(view, size = limit, offset = vec2(0, 0)) end
+end
+
+export fn fit_after_resize(size : vec2)
+    if not ui.popup_open(view) then return end
+    limit := limit_window(size)
+    box := ui.bounds(view)
+    width := math.min(limit.x, box.width)
+    height := math.min(limit.y, box.height)
+    if not maximized and (width < box.width or height < box.height) then
+        ui.style(view, size = vec2(width, height), offset = (size - vec2(width, height)) * 0.5 - vec2(7, 7))
+    end
+    constrain(size)
+end
+
+fn maximize_view()
+    size := window.logical_size()
+    if size == nil then return end
+    maximized = not maximized
+    if maximized then
+        restore_box = ui.bounds(view)
+        ui.set_text(maximize, "Restore")
+        constrain(size)
+    else
+        ui.set_text(maximize, "Maximize")
+        limit := limit_window(size)
+        ui.style(view, size = vec2(math.min(limit.x, restore_box.width), math.min(limit.y, restore_box.height)),
+            offset = vec2(restore_box.x - 7, restore_box.y - 7))
+    end
+end
+
+// Flow layout does not shrink an overfull child. Give the split an explicit
+// height from the arranged window, so opening a fold only grows scroll content.
+export fn sync_layout() -> bool
+    if not ui.popup_open(view) then return false end
+    height := math.max(0, ui.bounds(content).height - 16 - 14 - ui.bounds(atlas_top).height - ui.bounds(footer).height)
+    changed := height != split_height
+    if changed then
+        split_height = height
+        ui.style(atlas_pane, size = vec2(-1, height))
+    end
+    bar_changed := scrollbars.sync(inspector_bar)
+    return changed or bar_changed
 end
 
 fn bounds() -> rect
@@ -99,6 +238,10 @@ fn use_image()
     write_region(rect(0, 0, size.x, size.y))
 end
 
+fn reset_selection()
+    write_region(opening_region)
+end
+
 fn use_region()
     box := bounds()
     write_source(rect(0, 0, box.width, box.height))
@@ -137,24 +280,69 @@ fn close()
     drawing = false
 end
 
+fn view_changed(visible : bool)
+    if visible then return end
+    drawing = false
+    pan_origin = nil
+    if texture != nil then
+        free(texture)
+        texture = nil
+    end
+    callback = nil
+end
+
 export fn start()
-    atlas_canvas = canvas.create(420, 420)
-    patch_canvas = canvas.create(460, 116)
-    ui.set_canvas(atlas_view, atlas_canvas)
-    ui.set_canvas(result_view, patch_canvas, stretch = true)
+    atlas_canvas = canvas.create(1, 1)
+    patch_canvas = canvas.create(1, 1)
+    ui.set_canvas(atlas_view, atlas_canvas, stretch = true)
+    ui.set_canvas(result_view, patch_canvas)
     ui.style(atlas_view, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
-    ui.style(form, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
+    ui.style(atlas_view, minimum = vec2(180, 0))
+    ui.style(atlas_pane, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
+    ui.style(ui.child(atlas_pane, 1), minimum = vec2(238, 0))
+    ui.style(content, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH, clip = true)
+    ui.style(form, horizontal = ui.align.STRETCH)
+    sections := [grid_controls, region_controls, patch_controls, preview_controls]
+    defer free(sections)
+    for fold in sections then
+        ui.style(fold, horizontal = ui.align.STRETCH)
+        ui.style(ui.child(fold, 0), horizontal = ui.align.STRETCH)
+    end
     ui.style(result_view, horizontal = ui.align.STRETCH)
-    ui.style(status, horizontal = ui.align.STRETCH)
-    ui.typography(status, wrap = 420)
+    ui.style(footer, horizontal = ui.align.STRETCH)
+    ui.style(status, horizontal = ui.align.STRETCH, size = vec2(-1, 30), clip = true)
+    ui.typography(status, wrap = 212)
+    ui.style(zoom_label, size = vec2(76, -1))
     fields := [region_x, region_y, region_width, region_height, patch_x, patch_y, patch_width, patch_height,
-        left, top, right, bottom, mode, edge_fill, center_fill]
+        left, top, right, bottom, edge_fill, center_fill, cell_x, cell_y,
+        grid_x, grid_y, gap_x, gap_y, preview_width, preview_height]
     for control in fields then control.changed.connect(refresh) end
+    numeric := [region_x, region_y, region_width, region_height, patch_x, patch_y, patch_width, patch_height,
+        left, top, right, bottom, cell_x, cell_y, grid_x, grid_y, gap_x, gap_y, preview_width, preview_height]
+    defer free(numeric)
+    for control in numeric then ui.select_on_focus(control) end
     free(fields)
     whole.pressed.connect(use_image)
+    reset_region.pressed.connect(reset_selection)
+    mode.changed.connect(refresh_mode)
+    fit_texture.pressed.connect(fit)
+    zoom_out.pressed.connect(fn() button_zoom(0.8) end)
+    zoom_in.pressed.connect(fn() button_zoom(1.25) end)
     patch_whole.pressed.connect(use_region)
     apply.pressed.connect(chosen)
     cancel.pressed.connect(close)
+    maximize.pressed.connect(maximize_view)
+    view.changed.connect(view_changed)
+    show_grid.changed.connect(fn(value : bool) ui.set_value(toolbar_grid, value) redraw = true end)
+    toolbar_grid.changed.connect(fn(value : bool) ui.set_value(show_grid, value) end)
+    grid_snap.changed.connect(fn(value : bool) ui.set_value(toolbar_snap, value) end)
+    toolbar_snap.changed.connect(fn(value : bool) ui.set_value(grid_snap, value) end)
+    hint(zoom_out, "Zoom out")
+    hint(zoom_in, "Zoom in")
+    hint(fit_texture, "Fit the whole texture")
+    hint(pan_tool, "Pan with the primary button. Middle drag always pans.")
+    hint(toolbar_grid, "Show the selection grid")
+    hint(toolbar_snap, "Snap region edges to the selection grid")
 end
 
 export fn open(file : string, region : any, patch_value : any, can_patch : bool, accept : any)
@@ -162,12 +350,11 @@ export fn open(file : string, region : any, patch_value : any, can_patch : bool,
     callback = accept
     allow_patch = can_patch
     drawing = false
+    pan_origin = nil
+    fit()
     size := image.size(texture)
-    factor := math.min(480 / size.x, 440 / size.y)
-    display_width := math.max(1, math.floor(size.x * factor))
-    display_height := math.max(1, math.floor(size.y * factor))
-    canvas.resize(atlas_canvas, convert(display_width, "int"), convert(display_height, "int"))
     if region == nil then region = rect(0, 0, size.x, size.y) end
+    opening_region = region
     write_region(region)
     if patch_value == nil then
         ui.set_value(mode, 0)
@@ -182,12 +369,22 @@ export fn open(file : string, region : any, patch_value : any, can_patch : bool,
         write_borders(patch_value.borders)
         write_source(patch_value.source)
     end
-    patch_controls := [mode, edge_fill, center_fill, patch_whole, source_row, border_row]
-    for control in patch_controls then ui.style(control, enabled = can_patch) end
-    free(patch_controls)
+    ui.style(patch_controls, visible = can_patch)
+    refresh_mode(ui.value(mode))
+    ui.set_value(pan_tool, false)
+    ui.set_scroll(inspector, vec2(0, 0))
+    maximized = false
+    ui.set_text(maximize, "Maximize")
+    available : any = window.logical_size()
+    if available == nil then available = vec2(1280, 800) end
+    limit := limit_window(available)
+    preferred := vec2(math.min(1080, limit.x), math.min(650, limit.y))
+    ui.style(view, size = preferred, offset = (available - preferred) * 0.5 - vec2(7, 7))
     ui.set_text(status, "Drag to select texture pixels")
     redraw = true
     ui.open_popup(view)
+    opening_pointer = input.mouse_pressed("left") or input.mouse_down("left")
+    constrain(available)
 end
 
 fn pixel(position : vec2, display : rect) -> vec2
@@ -195,6 +392,20 @@ fn pixel(position : vec2, display : rect) -> vec2
     x := math.floor((position.x - display.x) * size.x / display.width)
     y := math.floor((position.y - display.y) * size.y / display.height)
     return vec2(math.clamp(x, 0, size.x - 1), math.clamp(y, 0, size.y - 1))
+end
+
+fn fitted_box(size : vec2) -> rect
+    source := image.size(texture)
+    scale := math.min(math.max(1, size.x - 16) / source.x, math.max(1, size.y - 16) / source.y) * camera_zoom
+    drawn := source * scale
+    pos := (size - drawn) * 0.5 + camera_pan
+    return rect(pos.x, pos.y, drawn.x, drawn.y)
+end
+
+export fn source_display() -> rect
+    area := ui.canvas_bounds(atlas_view)
+    box := fitted_box(vec2(area.width, area.height))
+    return rect(area.x + box.x, area.y + box.y, box.width, box.height)
 end
 
 fn source_bounds() -> rect
@@ -219,11 +430,11 @@ fn border_at(pointer : vec2, display : rect) -> int
     if selected != 3 and pointer.y >= y0 and pointer.y <= y1 then
         l := math.abs(pointer.x - (x0 + ui.value(left) * x))
         r := math.abs(pointer.x - (x1 - ui.value(right) * x))
-        if ui.value(left) > 0 and l < nearest then
+        if l < nearest then
             nearest = l
             hit = 0
         end
-        if ui.value(right) > 0 and r < nearest then
+        if r < nearest then
             nearest = r
             hit = 2
         end
@@ -231,11 +442,11 @@ fn border_at(pointer : vec2, display : rect) -> int
     if selected != 2 and pointer.x >= x0 and pointer.x <= x1 then
         t := math.abs(pointer.y - (y0 + ui.value(top) * y))
         b := math.abs(pointer.y - (y1 - ui.value(bottom) * y))
-        if ui.value(top) > 0 and t < nearest then
+        if t < nearest then
             nearest = t
             hit = 1
         end
-        if ui.value(bottom) > 0 and b < nearest then hit = 3 end
+        if b < nearest then hit = 3 end
     end
     return hit
 end
@@ -253,30 +464,128 @@ fn move_border(position : vec2)
     end
 end
 
+fn grid_edge(value : float, cell : float, offset : float, gap : float) -> float
+    period := cell + gap
+    start := offset + math.floor((value - offset) / period) * period
+    finish := start + cell
+    next := start + period
+    if math.abs(value - start) <= math.abs(value - finish) then return start end
+    if math.abs(value - finish) <= math.abs(value - next) then return finish end
+    return next
+end
+
+fn snap_pixel(point : vec2, size : vec2) -> vec2
+    if not ui.value(grid_snap) then return point end
+    return vec2(math.clamp(grid_edge(point.x, ui.value(cell_x), ui.value(grid_x), ui.value(gap_x)), 0, size.x),
+        math.clamp(grid_edge(point.y, ui.value(cell_y), ui.value(grid_y), ui.value(gap_y)), 0, size.y))
+end
+
+fn rect_handle(pointer : vec2, display : rect, size : vec2) -> int
+    box := bounds()
+    dx := display.width / size.x
+    dy := display.height / size.y
+    x0 := display.x + box.x * dx
+    y0 := display.y + box.y * dy
+    x1 := x0 + box.width * dx
+    y1 := y0 + box.height * dy
+    if pointer.x < x0 - 5 or pointer.x > x1 + 5 or pointer.y < y0 - 5 or pointer.y > y1 + 5 then return 0 end
+    horizontal := 0
+    vertical := 0
+    if math.abs(pointer.x - x0) <= 5 then horizontal = 1
+    else if math.abs(pointer.x - x1) <= 5 then horizontal = 2 end
+    if math.abs(pointer.y - y0) <= 5 then vertical = 1
+    else if math.abs(pointer.y - y1) <= 5 then vertical = 2 end
+    if horizontal == 0 and vertical == 0 then return -1 end
+    return horizontal + vertical * 3
+end
+
+fn edit_rectangle(current : vec2, size : vec2)
+    start := region_start
+    if region_action == -1 then
+        delta := current - first_pixel
+        target := snap_pixel(vec2(start.x, start.y) + delta, size)
+        write_region(rect(math.clamp(target.x, 0, size.x - start.width),
+            math.clamp(target.y, 0, size.y - start.height), start.width, start.height))
+        return
+    end
+    edge := snap_pixel(current, size)
+    if region_action == 0 then
+        first := snap_pixel(first_pixel, size)
+        inclusive := 1
+        if ui.value(grid_snap) then inclusive = 0 end
+        x := math.min(math.min(first.x, edge.x), size.x - 1)
+        y := math.min(math.min(first.y, edge.y), size.y - 1)
+        write_region(rect(x, y, math.min(size.x - x, math.max(1, math.abs(edge.x - first.x) + inclusive)),
+            math.min(size.y - y, math.max(1, math.abs(edge.y - first.y) + inclusive))))
+        return
+    end
+    l := start.x
+    t := start.y
+    r := l + start.width
+    b := t + start.height
+    h := region_action % 3
+    v := math.floor(region_action / 3)
+    if h == 1 then l = math.min(edge.x, r - 1)
+    else if h == 2 then r = math.max(edge.x, l + 1) end
+    if v == 1 then t = math.min(edge.y, b - 1)
+    else if v == 2 then b = math.max(edge.y, t + 1) end
+    write_region(rect(l, t, r - l, b - t))
+end
+
 export fn poll()
     if not ui.popup_open(view) or input.mouse_canceled() then
         drawing = false
+        pan_origin = nil
         return
     end
-    display := ui.canvas_bounds(atlas_view)
-    if display.width <= 0 or display.height <= 0 then return end
+    if opening_pointer then
+        opening_pointer = input.mouse_down("left")
+        return
+    end
+    area := ui.canvas_bounds(atlas_view)
+    if area.width <= 0 or area.height <= 0 then return end
     pointer := input.mouse_position()
-    inside := pointer.x >= display.x and pointer.y >= display.y and
-    pointer.x < display.x + display.width and pointer.y < display.y + display.height
-    if input.mouse_pressed("left") and inside then
+    local := pointer - vec2(area.x, area.y)
+    inside := local.x >= 0 and local.x < area.width and local.y >= 0 and local.y < area.height
+    primary_pan := ui.value(pan_tool) and input.mouse_pressed("left")
+    if inside and not drawing and (primary_pan or input.mouse_pressed("middle")) then
+        pan_button = "middle"
+        if primary_pan then pan_button = "left" end
+        pan_start = local
+        pan_origin = camera_pan
+    end
+    if pan_origin != nil then
+        camera_pan = pan_origin + local - pan_start
+        redraw = true
+        if not input.mouse_down(pan_button) then pan_origin = nil end
+        return
+    end
+    wheel := input.mouse_wheel().y
+    if inside and wheel != 0 and not drawing then zoom_at(local, math.pow(1.2, wheel)) end
+    display := source_display()
+    size := image.size(texture)
+    if input.mouse_pressed("left") and inside and pointer.x >= display.x - 5 and pointer.x <= display.x + display.width + 5 and
+        pointer.y >= display.y - 5 and pointer.y <= display.y + display.height + 5 then
         drawing = true
         grabbed_border = border_at(pointer, display)
         first_pixel = pixel(pointer, display)
         last_pixel = first_pixel
-        if grabbed_border < 0 then write_region(rect(first_pixel.x, first_pixel.y, 1, 1)) end
+        region_start = bounds()
+        region_action = rect_handle(pointer, display, size)
+        // Treat the initial whole-source rectangle as a starting point for a new selection.
+        if region_start == rect(0, 0, size.x, size.y) and region_action == -1 then region_action = 0 end
+        if input.key_down("Left Shift") or input.key_down("Right Shift") then
+            region_action = 0
+            grabbed_border = -1
+        end
+        if grabbed_border < 0 and region_action == 0 then edit_rectangle(first_pixel, size) end
     end
     if drawing then
         current := pixel(pointer, display)
         if current != last_pixel then
             last_pixel = current
             if grabbed_border < 0 then
-                write_region(rect(math.min(first_pixel.x, current.x), math.min(first_pixel.y, current.y),
-                        math.abs(current.x - first_pixel.x) + 1, math.abs(current.y - first_pixel.y) + 1))
+                edit_rectangle(current, size)
             else
                 move_border(current)
             end
@@ -293,24 +602,80 @@ fn horizontal_guide(box : rect, y : float)
     if y > box.y and y < box.y + box.height then draw.line(vec2(box.x, y), vec2(box.x + box.width, y), #faca80) end
 end
 
+fn checker(size : vec2)
+    draw.clear(#202936)
+    for y in math.ceil(size.y / 12) then
+        for x in math.ceil(size.x / 12) then
+            if (x + y) % 2 == 0 then draw.rect(rect(x * 12, y * 12, 12, 12), #303e4e) end
+        end
+    end
+end
+
+fn draw_grid_axis(start : float, scale : float, length : float, limit : float, lo : float, hi : float,
+    cell : float, gap : float, offset : float, vertical : bool)
+    period := cell + gap
+    if period * scale < 5 then return end
+    pos := offset + math.floor((math.max(0, -start / scale) - offset) / period) * period
+    for pos < length and start + pos * scale < limit then
+        for edge_index in 2 then
+            edge := pos + edge_index * cell
+            p := start + edge * scale
+            if edge >= 0 and edge <= length and p >= 0 and p < limit and (edge_index == 0 or gap != 0) then
+                if vertical then draw.line(vec2(p, lo), vec2(p, hi), #afc8df65)
+                else draw.line(vec2(lo, p), vec2(hi, p), #afc8df65) end
+            end
+        end
+        pos += period
+    end
+end
+
 export fn render()
-    if not redraw or not ui.popup_open(view) then return end
+    if not ui.popup_open(view) or texture == nil then return end
+    area := ui.bounds(atlas_view)
+    display := vec2(math.max(1, math.floor(area.width)), math.max(1, math.floor(area.height)))
+    if display != last_canvas_area then
+        last_canvas_area = display
+        canvas.resize(atlas_canvas, convert(display.x, "int"), convert(display.y, "int"))
+        redraw = true
+    end
+    if not redraw then return end
     redraw = false
     actual := image.size(texture)
-    display := canvas.size(atlas_canvas)
-    x := display.x / actual.x
-    y := display.y / actual.y
+    box := fitted_box(display)
+    x := box.width / actual.x
+    y := box.height / actual.y
+    percent := convert(math.round(x * 100), "int")
+    ui.set_text(zoom_label, "{percent}%")
     draw.target(atlas_canvas)
-    draw.clear(#222c3a)
-    draw.blit(texture, vec2(0, 0), scale = vec2(x, y))
+    checker(display)
+    draw.blit(texture, vec2(box.x, box.y), scale = vec2(x, y))
+    if ui.value(show_grid) then
+        x0 := math.max(0, box.x)
+        x1 := math.min(display.x, box.x + box.width)
+        y0 := math.max(0, box.y)
+        y1 := math.min(display.y, box.y + box.height)
+        if x1 > x0 and y1 > y0 then
+            draw_grid_axis(box.x, x, actual.x, display.x, y0, y1, ui.value(cell_x), ui.value(gap_x), ui.value(grid_x), true)
+            draw_grid_axis(box.y, y, actual.y, display.y, x0, x1, ui.value(cell_y), ui.value(gap_y), ui.value(grid_y), false)
+        end
+    end
     region := bounds()
     if within(region, actual) then
-        draw.rect(rect(region.x * x, region.y * y, region.width * x, region.height * y), #65b5ff, filled = false)
+        region_box := rect(box.x + region.x * x, box.y + region.y * y, region.width * x, region.height * y)
+        draw.rect(region_box, #65b5ff, filled = false)
+        for j in 3 then
+            for i in 3 then
+                if i == 1 and j == 1 then continue end
+                draw.rect(rect(region_box.x + i * region_box.width * 0.5 - 2,
+                    region_box.y + j * region_box.height * 0.5 - 2, 5, 5), #65b5ff)
+            end
+        end
         selected := ui.value(mode)
         if allow_patch and selected != 0 then
             source := patch_source()
             if within(source, vec2(region.width, region.height)) then
-                patch_box := rect((region.x + source.x) * x, (region.y + source.y) * y, source.width * x, source.height * y)
+                patch_box := rect(box.x + (region.x + source.x) * x,
+                    box.y + (region.y + source.y) * y, source.width * x, source.height * y)
                 draw.rect(patch_box, #faca80, filled = false)
                 if selected != 3 then
                     vertical_guide(patch_box, patch_box.x + ui.value(left) * x)
@@ -323,22 +688,34 @@ export fn render()
             end
         end
     end
-    draw.target(patch_canvas)
-    draw.clear(#222c3a)
+    preview_size := vec2(220, 120)
+    patch_dest := vec2(ui.value(preview_width), ui.value(preview_height))
     try
         if not within(region, actual) then throw "Choose a positive region inside the image" end
         patch_value := definition(region)
-        if patch_value == nil then
-            scale := math.min(440 / region.width, 96 / region.height)
-            draw.blit(texture, vec2(10, 10), region = region, scale = vec2(scale, scale))
-        else
-            part := image.slice(texture, convert(region.x, "int"), convert(region.y, "int"),
-                convert(region.width, "int"), convert(region.height, "int"))
-            defer free(part)
-            blit.patch(part, patch_value, rect(10, 10, 440, 96))
+        if patch_value != nil then preview_size = patch_dest + vec2(16, 16) end
+        if canvas.size(patch_canvas) != preview_size then
+            draw.target(nil)
+            canvas.resize(patch_canvas, convert(preview_size.x, "int"), convert(preview_size.y, "int"))
         end
-        ui.set_text(status, "{region.width} × {region.height} pixels selected")
+        draw.target(patch_canvas)
+        checker(preview_size)
+        if patch_value == nil then
+            scale := math.min(204 / region.width, 104 / region.height)
+            draw.blit(texture, (preview_size - vec2(region.width, region.height) * scale) * 0.5,
+                region = region, scale = vec2(scale, scale))
+        else
+            source := patch_value.source
+            full_patch := ninepatch(rect(region.x + source.x, region.y + source.y, source.width, source.height),
+                patch_value.borders, mode = patch_value.mode, edges = patch_value.edges, center = patch_value.center)
+            blit.patch(texture, full_patch, rect(8, 8, patch_dest.x, patch_dest.y))
+        end
+        w := convert(region.width, "int")
+        h := convert(region.height, "int")
+        ui.set_text(status, "{w} × {h} pixels selected")
     catch problem
+        draw.target(patch_canvas)
+        checker(canvas.size(patch_canvas))
         ui.set_text(status, problem)
     end
     draw.target(nil)
@@ -350,4 +727,5 @@ export fn exit()
     if patch_canvas != nil then free(patch_canvas) end
     free(modes)
     free(fills)
+    free(inspector_bar)
 end

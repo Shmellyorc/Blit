@@ -24,7 +24,7 @@ publish the game using the checked-in manifest.
 
 ## Edit the HUD
 
-Open `tidelight.uiproject` in `blitui`. The two quest slots in
+Run `blitui` here, or open `blit.project` in BlitUI. The two quest slots in
 `assets/ui/hud.ui` link to `assets/ui/components/quest.ui`. Change the
 shared component and save it to rebuild the HUD. Each instance owns its
 own caption and progress. The game instantiates `item.ui` for each

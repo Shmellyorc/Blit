@@ -1,0 +1,58 @@
+import fs
+import path
+import text
+import ui
+import "./pickers" as pickers
+
+export fn manifest_file(file : string) -> bool
+    return path.basename(file) == "blit.project" or text.lower(path.extension(file)) == "uiproject"
+end
+
+fn regular(file : string) -> bool
+    info := fs.info(file)
+    if info == nil then return false end
+    defer free(info)
+    return info.kind == fs.kind.FILE
+end
+
+fn game_root(directory : string) -> bool
+    return regular(path.join(directory, "publish.json")) or regular(path.join(directory, "main.bl"))
+end
+
+// The UI manifest controls discovery and editor preferences, not the game
+// asset namespace. A nested game with its own entry/manifest is independent.
+fn game_directory(directory : string) -> string
+    for true then
+        if game_root(directory) then return directory end
+        parent := path.dirname(directory)
+        if parent == directory or parent == "" then return "" end
+        directory = parent
+    end
+    return ""
+end
+
+export fn open(location : string, creating : bool) -> dict
+    selected := ui.open_project(location)
+    defer free(selected)
+    if creating and selected.directory != nil and selected.directory != selected.root then
+        throw "Create or open the project at its existing root: {selected.root}"
+    end
+    if creating and not selected.exists and regular(path.join(selected.root, "publish.json")) then
+        throw "Run blit migrate in {selected.root} to preserve the existing publishing settings"
+    end
+    if selected.canonical and selected.exists then return copy(selected, deep = true) end
+    root := game_directory(selected.root)
+    if root == "" or root == selected.root then return copy(selected, deep = true) end
+    if creating then throw "Create the UI project at the game root: {root}" end
+    project := ui.open_project(root)
+    try
+        if not project.exists or project.root != root then throw "Create or open blit.project at the game root: {root}" end
+        if selected.selected != nil then
+            project.selected = pickers.relative(root, path.join(selected.root, selected.selected))
+        end
+    catch problem
+        free(project)
+        throw problem
+    end
+    return project
+end

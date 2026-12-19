@@ -191,13 +191,14 @@ def chapters():
         "compiler",
         "editors",
         "library",
+        "project",
         "publishing",
         "migration",
         "release",
     ]:
         raw = (ROOT / "reference" / f"{file}.md").read_text()
         parts = re.split(r"^## (.+)$", raw, flags=re.M)
-        if file in ["editors", "migration"]:
+        if file in ["editors", "migration", "project"]:
             parts = ["", raw.splitlines()[0][2:], raw.split("\n", 1)[1]]
         intro = parts[0].split("\n", 1)[1].strip() if parts[0] else ""
         current = []
@@ -209,9 +210,11 @@ def chapters():
                 if file == "library"
                 else "tools"
                 if file in ["compiler", "editors"]
+                else "publishing"
+                if file == "project"
                 else file
             )
-            url = DOC + (file if file in ["editors", "migration"] else group + "/" + slug(title)) + "/"
+            url = DOC + (file if file in ["editors", "migration", "project"] else group + "/" + slug(title)) + "/"
             if i == 1:
                 LOOKUP[file + ".md"] = url
             LOOKUP[file + ".md#" + slug(title)] = url
@@ -310,6 +313,8 @@ def rewrite(source, file):
             href = EXAMPLES[href[12:-3]]
         elif href == "../THIRD_PARTY.md":
             href = "/license/#third-party"
+        elif href == "../schemas/blit.project.schema.json":
+            href = "/blit.project.schema.json"
         else:
             href = LOOKUP[href]
         return "](" + href + ")"
@@ -433,14 +438,14 @@ print("Hello, Blit")
 
 ## Project structure
 
-Keep your entry point in `main.bl`, game art and sounds in `assets/` and the distribution settings in `publish.json`. A minimal layout looks like this.
+Keep your entry point in `main.bl`, game art and sounds in `assets/` and the distribution settings in `blit.project`. A minimal layout looks like this.
 
 ```text
 My Game/
     main.bl
     assets/
         hero.png
-    publish.json
+    blit.project
 ```
 
 [Imports and exports]({DOC}language/imports-and-exports/) explain module paths.

@@ -3,8 +3,11 @@
 #include "test_runner.h"
 #include "native_dialog.h"
 #include "project_init.h"
+#include "project_manifest.h"
+#include "publish_manifest.h"
 #include "publish_build.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -14,7 +17,8 @@ static void usage(FILE *stream)
           "       blit test [--filter TEXT] [--json] [--root PROJECT] [--replay-input FILE] [FILE.bl|DIRECTORY]\n"
           "       blit new DIRECTORY\n"
           "       blit init [DIRECTORY]\n"
-          "       blit build [ENTRY.bl] [--target TARGET | --profile NAME]\n"
+          "       blit migrate [DIRECTORY|FILE.uiproject]\n"
+          "       blit build [ENTRY.bl] [--project DIRECTORY|MANIFEST] [--target TARGET | --profile NAME]\n"
           "       blit build --xpack\n"
           "       blit --help\n"
           "\n"
@@ -44,6 +48,9 @@ int blit_cli(int argc, char **argv)
     }
     if (argc > 1 && strcmp(argv[1], "build") == 0) {
         return publish_build(argc - 2, argv + 2);
+    }
+    if (argc > 1 && strcmp(argv[1], "migrate") == 0) {
+        return migrate_project(argc - 2, argv + 2);
     }
     bool check = false;
     VmOptions vm = {.jit = true};
@@ -108,7 +115,30 @@ int blit_cli(int argc, char **argv)
     }
     Program program = {0};
     Diagnostic diag = {0};
-    bool ok = program_load(&program, entry, root, &diag) && program_compile(&program, &diag);
+    char *manifest_path = NULL, *discovered_root = NULL;
+    PublishManifest manifest = {0};
+    bool ok = true;
+    // Check-only compilation and explicit roots never read project configuration.
+    if (!root && !check) {
+        char *script = path_real(entry, false);
+        char *directory = script ? path_directory(script) : NULL;
+        int found = directory ? project_manifest_find(directory, &manifest_path) : ENOENT;
+        if (!found) {
+            discovered_root = path_directory(manifest_path);
+            ok = discovered_root && publish_manifest_load(&manifest, manifest_path, path_basename(discovered_root),
+                                                          false, &diag);
+            if (!discovered_root) found = ENOMEM;
+            root = discovered_root;
+        }
+        if (found && found != ENOENT) {
+            diagnostic_set(&diag, NULL, (Span){0}, "BL4101", "cannot read project manifest '%s': %s",
+                           manifest_path ? manifest_path : directory, strerror(found));
+            ok = false;
+        }
+        free(directory);
+        free(script);
+    }
+    ok = ok && program_load(&program, entry, root, &diag) && program_compile(&program, &diag);
     int status = ok ? EXIT_SUCCESS : EXIT_FAILURE;
     for (size_t i = 0; i < program.warnings.count; ++i) {
         diagnostic_write(stderr, vm.diagnostics, &program.warnings.data[i], NULL, 0);
@@ -120,8 +150,8 @@ int blit_cli(int argc, char **argv)
         if (error) {
             diagnostic_set(&diag, NULL, (Span){0}, "BL6003", "cannot open crash report '%s': %s", report, error);
             diagnostic_write(stderr, vm.diagnostics, &diag, NULL, 0);
-            program_destroy(&program);
-            return EXIT_FAILURE;
+            status = EXIT_FAILURE;
+            goto done;
         }
         vm.crash_report = report != NULL;
         status = vm_run_source(&program, stdout, stderr, &vm);
@@ -137,6 +167,10 @@ int blit_cli(int argc, char **argv)
             status = EXIT_FAILURE;
         }
     }
+done:
     program_destroy(&program);
+    publish_manifest_destroy(&manifest);
+    free(discovered_root);
+    free(manifest_path);
     return status;
 }

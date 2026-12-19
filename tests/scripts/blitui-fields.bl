@@ -1,0 +1,36 @@
+import input
+import ui
+
+entry := ui.textbox("Station")
+spin := ui.spinbox(0, 100, value = 42, increment = 1)
+ui.style(entry, size = vec2(160, 30))
+ui.style(spin, size = vec2(160, 30))
+root := ui.vbox([entry, spin], spacing = 4)
+ui.select_on_focus(entry)
+ui.select_on_focus(spin)
+
+fn frame() -> bool
+    input.poll()
+    return ui.update(root, size = vec2(180, 100))
+end
+
+frame() // Mouse down on the TextBox.
+frame() // Mouse up must not collapse its initial selection.
+frame() // Replace the selected text.
+assert(ui.text(entry) == "Dock")
+frame() // A second click on the focused field places the caret.
+frame()
+frame() // Insert without replacing the entire field.
+assert(ui.text(entry) == "Dock!")
+frame() // Focus the SpinBox with the pointer.
+frame()
+frame() // Enter an uncommitted number.
+assert(ui.text(spin) == "57" and ui.value(spin) == 42)
+assert(frame()) // Escape restores the value and is consumed.
+assert(convert(ui.text(spin), "number") == 42 and ui.value(spin) == 42)
+frame() // Escape release.
+frame() // Newly typed digits replace the restored value.
+frame() // Enter commits exactly one value.
+assert(ui.value(spin) == 19)
+free(root)
+print("Fast editor fields verified")
