@@ -244,6 +244,27 @@ assert(labels[terrain.Dirt] == "Soft" and labels[ore.Copper] == "Metal")
 free(labels)
 ```
 
+### Share fields between named dictionaries
+
+Use `using` to include fields without making the two types interchangeable.
+Each player gets its own inventory, even though they share a field declaration.
+
+```blit
+equipment_data := dict {
+    inventory : array[string] = []
+}
+player_data := dict {
+    using equipment_data
+    speed := 80
+}
+first := player_data { speed = 90 }
+second := player_data()
+add(first.inventory, "lantern")
+assert(first.speed == 90 and count(second.inventory) == 0)
+free(first)
+free(second)
+```
+
 ### Constrain keys and values
 
 This dictionary uses quoted strings for material names. The other dictionary

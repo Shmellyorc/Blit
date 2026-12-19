@@ -104,7 +104,7 @@ Text types_enum_member_name(const Types *types, Type type, int64_t value);
 Type types_record(Types *types, const struct Module *module, Text name, const RecordField *fields, size_t count);
 const struct Module *types_nominal_module(const Types *types, Type type);
 Type types_find_nominal(const Types *types, const struct Module *module, Text name);
-const RecordShape *types_shape(const Types *types, Type type);
+RecordShape *types_shape(const Types *types, Type type);
 void types_finalize_records(Types *types, size_t first);
 Type types_reference(Types *types, TypeReference reference);
 const TypeReference *types_get_reference(const Types *types, Type type);

@@ -34,10 +34,12 @@ typedef struct RecordFactory {
 } RecordFactory;
 
 typedef struct {
-    const Field *fields;
-    const RecordShape *shape;
+    Field *fields;
+    RecordShape *shape;
     uint32_t *default_functions;
+    DefaultCheck inclusion;
     DefaultCheck check;
+    bool includes_fields;
     RecordFactory *factories;
 } RecordDefinition;
 
@@ -138,6 +140,7 @@ typedef struct {
     bool native;
     bool declaration;
     bool exported;
+    bool record_field;
 } SemanticReference;
 
 typedef struct {

@@ -363,16 +363,12 @@ static Node *array_literal(Parser *parser, Token start)
     return result;
 }
 
-static Node *typed_default(Parser *parser, Type type, bool dictionary_value)
+static Node *typed_default(Parser *parser, bool dictionary_value)
 {
     if (match(parser, TOK_ASSIGN)) {
         return field_expression(parser, 1, dictionary_value);
     }
-    Node *result = node(parser, AST_DEFAULT, parser->previous.span);
-    if (result) {
-        result->as.default_type = type;
-    }
-    return result;
+    return node(parser, AST_DEFAULT, parser->previous.span);
 }
 
 static Node *member_access(Parser *parser, Node *object, bool reverse_call)
@@ -405,6 +401,18 @@ static Node *dictionary_literal(Parser *parser, Token start, NodeKind kind)
         if (!field) {
             return NULL;
         }
+        if (!signal && kind == AST_RECORD_DEFINITION && match(parser, TOK_USING)) {
+            field->span.start = parser->previous.span.start;
+            field->type = parse_type(parser, false);
+            if (field->type == TYPE_INFER) {
+                return NULL;
+            }
+            field->span.end = parser->previous.span.end;
+            *tail = field;
+            tail = &field->next;
+            match(parser, TOK_COMMA);
+            continue;
+        }
         Token name = parser->current;
         bool identifier = name.kind == TOK_NAME &&
             (parser->next.kind == TOK_COLON || parser->next.kind == TOK_DECLARE);
@@ -429,7 +437,7 @@ static Node *dictionary_literal(Parser *parser, Token start, NodeKind kind)
             if (field->type == TYPE_INFER) {
                 return NULL;
             }
-            field->value = typed_default(parser, field->type, kind == AST_DICT);
+            field->value = typed_default(parser, kind == AST_DICT);
         } else {
             if (!expect(parser, TOK_DECLARE)) {
                 return NULL;
@@ -777,7 +785,7 @@ static Node *declaration(Parser *parser, Token start, bool constant, bool export
         if (result->as.declaration.type == TYPE_INFER) {
             return NULL;
         }
-        value = typed_default(parser, result->as.declaration.type, false);
+        value = typed_default(parser, false);
     } else {
         if (!expect(parser, TOK_DECLARE)) {
             return NULL;

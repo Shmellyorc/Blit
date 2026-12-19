@@ -1179,7 +1179,10 @@ Newly owned results transfer to the caller. Keep the source entity array
 alive while using any references borrowed from it. Copy any source fields
 that an instance needs to own independently. Manage update and draw timing
 in the game loop with ordinary functions or callbacks stored on the spawned
-values. Factory registration controls instantiation only.
+values. Factory registration controls instantiation only. For additional map,
+physics world or scene context, register a closure that captures it. Keep the
+owners of any captured resources alive while the factory or its results use
+them.
 
 ### Generated physics collision
 

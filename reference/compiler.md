@@ -31,8 +31,8 @@ lifecycle names with ordinary signatures.
 | BL1001 | The source contains invalid UTF-8 or a NUL byte. |
 | BL1002 | A token, numeric exponent, string or escape is malformed. |
 | BL1003 | Syntax is invalid or nesting exceeds the parser’s capacity. |
-| BL2001 | A type, conversion, return path or numeric literal is invalid. It also reports an enum initializer with no default member. |
-| BL2002 | A declaration, binding, call or control-flow statement is invalid. |
+| BL2001 | A type, conversion, return path or numeric literal is invalid. It also reports a `using` target that is not a named dictionary or an enum initializer with no default member. |
+| BL2002 | A declaration, binding, call or control-flow statement is invalid. This includes duplicate named dictionary fields and circular `using` declarations. |
 | BL2003 | A discarded collection result may leak. |
 | BL3001 | A source file, import or export is invalid or inaccessible. |
 | BL3101 | The language server found a literal path to a missing file or directory that the API requires locally. |

@@ -344,6 +344,32 @@ free(second)
 
 Declare named dictionaries at module scope. Each declaration defines a distinct type with fixed identifier fields and field types. Construction evaluates supplied field expressions in their written order and evaluates omitted defaults in declaration order in the defining module. Every invocation independently evaluates its defaults. The resulting dictionary owns eligible allocations stored in its fields. A typed array can constrain its entries to one named dictionary type.
 
+Use `using` inside a named dictionary declaration to include the fields of
+another named dictionary. Each inclusion inserts the fields, in order, at its
+position in the declaration. You can include multiple dictionaries, including
+an exported type such as `shared.transform_data` from an imported module.
+Inclusions can nest, but cycles and duplicate field names are errors.
+
+```blit
+transform_data := dict {
+    pos : vec2
+    scale := vec2(1, 1)
+}
+player_data := dict {
+    using transform_data
+    speed := 80
+}
+player := player_data { pos = vec2(100, 100) }
+free(player)
+```
+
+An included field keeps its type and default initializer from the original
+declaration. Defaults still run for each instance in their original module
+context, so a default that creates a collection makes a new collection for
+each instance. You can override any included default in the constructor.
+Only fields are included: the new dictionary is a distinct type and does not
+acquire the other type's factories or become interchangeable with it.
+
 Reading an unknown field raises an error. Use `get(record, key, fallback)` to
 supply a value for an absent field.
 

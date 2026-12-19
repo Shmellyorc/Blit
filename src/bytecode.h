@@ -188,7 +188,7 @@ typedef struct Function {
     Text name;
     Span span;
     const Node *declaration;
-    const Node *default_value;
+    const Field *default_syntax;
     RecordField *default_field;
     ParameterInfo *parameters;
     uint32_t index;

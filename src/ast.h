@@ -39,8 +39,11 @@ typedef struct Field {
     Text name;
     Span span;
     Type type;
-    Node *key;
-    Node *value;
+    union {
+        Node *key;
+        const struct Symbol *included;
+    };
+    Node *value; // NULL for a named dictionary inclusion; type is its target.
     struct Field *next;
 } Field;
 
@@ -60,7 +63,6 @@ struct Node {
     union {
         Text text;
         bool boolean;
-        Type default_type;
         struct { TokenKind op; Span op_span; Node *operand; } unary;
         struct { TokenKind op; Span op_span; Node *left; Node *right; } binary;
         struct { Node *object; Text name; Span name_span; } member;

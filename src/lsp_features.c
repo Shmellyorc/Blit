@@ -777,7 +777,7 @@ static void completion(LanguageServer *server, const Program *program, const Sou
                 NativeId id = native_builtin_at(i);
                 complete(&list, natives[id].name, 3, types_name(&program->types, natives[id].result));
             }
-            for (TokenKind kind = TOK_CONST; kind <= TOK_CASE; ++kind) {
+            for (TokenKind kind = TOK_CONST; kind <= TOK_USING; ++kind) {
                 complete(&list, text_from_cstr(token_name(kind)), 14, NULL);
             }
         }
@@ -1322,6 +1322,25 @@ static bool same_target(const SemanticReference *ref, const SemanticReference *s
            ref->kind != SEMANTIC_IMPORT_PATH;
 }
 
+static bool record_rename_conflicts(const Program *program, const SemanticReference *selected, Text rename)
+{
+    for (const Module *module = program->modules; module; module = module->next) {
+        for (const Symbol *symbol = module->symbols; symbol; symbol = symbol->next) {
+            const RecordDefinition *record = symbol->record;
+            if (!record || !record->default_functions) continue;
+            bool has_name = false, has_target = false;
+            for (size_t i = 0; i < record->shape->count; ++i) {
+                const Function *origin = program->functions.data[record->default_functions[i]];
+                has_name |= text_equal(origin->name, rename);
+                has_target |= same_file(&origin->module->source, selected->target) &&
+                              same_span(origin->default_syntax->span, selected->target_span);
+            }
+            if (has_name && has_target) return true;
+        }
+    }
+    return false;
+}
+
 static bool add_edit(Edits *edits, const SemanticReference *ref)
 {
     for (size_t i = 0; i < edits->count; ++i) {
@@ -1343,6 +1362,10 @@ static bool add_edit(Edits *edits, const SemanticReference *ref)
 static bool collect_edits(const Program *program, const SemanticReference *selected,
                           bool include_declaration, Text rename, Edits *edits)
 {
+    if (rename.length && selected->record_field && record_rename_conflicts(program, selected, rename)) {
+        edits->conflict = true;
+        return true;
+    }
     for (size_t i = 0; i < program->references.count; ++i) {
         const SemanticReference *ref = &program->references.data[i];
         if (!same_target(ref, selected) || (!include_declaration && ref->declaration)) {
@@ -1351,7 +1374,7 @@ static bool collect_edits(const Program *program, const SemanticReference *selec
         if (!add_edit(edits, ref)) {
             return false;
         }
-        if (!rename.length) {
+        if (!rename.length || selected->record_field) {
             continue;
         }
         for (size_t j = 0; j < program->references.count; ++j) {
@@ -1454,7 +1477,7 @@ static void references(LanguageServer *server, const Program *program, const Sem
     Edits edits = {0};
     const char *root = program->root;
     bool ok = collect_edits(program, ref, include_declaration, rename, &edits);
-    if (ok && !edits.conflict && root && (ref->exported || ref->kind == SEMANTIC_VALUE ||
+    if (ok && !edits.conflict && root && (ref->exported || ref->record_field || ref->kind == SEMANTIC_VALUE ||
                                           !same_file(ref->source, ref->target))) {
         ok = list_sources(root, root, &files, &directories, 0);
         for (size_t i = 0; ok && i < server->count; ++i) {

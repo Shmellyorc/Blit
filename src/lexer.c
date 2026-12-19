@@ -161,7 +161,7 @@ Token lexer_next(Lexer *lexer)
         }
         Token token = {TOK_NAME, {start, lexer->cursor}};
         Text word = token_text(lexer->source, token);
-        for (TokenKind kind = TOK_CONST; kind <= TOK_CASE; ++kind) {
+        for (TokenKind kind = TOK_CONST; kind <= TOK_USING; ++kind) {
             if (text_equal(word, text_from_cstr(token_name(kind)))) {
                 token.kind = kind;
                 break;

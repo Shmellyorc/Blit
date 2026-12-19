@@ -4,7 +4,7 @@
   "patterns": [
     { "include": "#comments" },
     { "include": "#strings" },
-    { "name": "keyword.control.blit", "match": "\\b(?:if|then|else|end|switch|case|for|in|reverse|step|break|continue|return|try|catch|throw|defer|await|import|export|as)\\b" },
+    { "name": "keyword.control.blit", "match": "\\b(?:if|then|else|end|switch|case|for|in|reverse|step|break|continue|return|try|catch|throw|defer|await|import|export|as|using)\\b" },
     { "name": "keyword.declaration.blit", "match": "\\b(?:const|fn|signal|enum|dict)\\b" },
     { "name": "constant.language.blit", "match": "\\b(?:true|false|nil)\\b" },
     { "name": "storage.type.blit", "match": "\\b(?:any|void|bool|number|byte|short|int|float|string|array|vec2|rect|color|ninepatch|patch_mode|patch_fill)\\b" },

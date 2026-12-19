@@ -280,7 +280,7 @@ Type types_find_nominal(const Types *types, const struct Module *module, Text na
     return TYPE_INFER;
 }
 
-const RecordShape *types_shape(const Types *types, Type type)
+RecordShape *types_shape(const Types *types, Type type)
 {
     const CompoundType *compound = compound_type(types, type);
     return compound ? compound->shape : NULL;

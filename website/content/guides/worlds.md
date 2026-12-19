@@ -218,6 +218,38 @@ end
 free(entity)
 ```
 
+## Tilemaps / Entity factories
+
+### Create a physics actor with map context
+
+Register a closure to use a particular map and physics world without changing
+the entity record. The map and world stay alive until the actor and registry
+have been released. This example supplies the identifier and position that a
+loaded map would normally provide.
+
+```blit
+import physics
+import tilemap
+
+map := tilemap.create(8, 8, 16, 16, automatic = false)
+world := physics.world(automatic = false)
+registry : dict[string, fn] = {}
+entity := { identifier := "Player", position := vec2(32, 48) }
+
+tilemap.register_entity(registry, "Player", fn(entity : dict) -> physics_body
+    assert(tilemap.tile_size(map) == vec2(16, 16))
+    return physics.create(physics.body.DYNAMIC, entity.position, world)
+end)
+
+body : physics_body = tilemap.instantiate(registry, entity)
+assert((physics.position(body) - entity.position).length() < 0.001)
+free(body)
+free(registry)
+free(entity)
+free(world)
+free(map)
+```
+
 ## Pathfinding
 
 ### Walk around a wall
