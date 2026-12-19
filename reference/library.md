@@ -701,9 +701,10 @@ effect or its bus is removed. A bus holds up to 16 effects, with a total of
 | `input.dropped_files()` | Returns an owned array of up to 32 UTF-8 desktop file paths delivered to the window in the current input poll. File drops are not captured by input replay. |
 | `input.poll()` | Reads the next input batch in a manual loop. `window.poll()` also reads input. Automatic frames pump events before running callbacks. |
 
-Use `"Left GUI"` and `"Right GUI"` as portable physical names for the
-Windows, Command and Super keys. Platform names supplied by SDL also work.
-Binding capture and completion use the portable names for these keys.
+Use `"Left Alt"` and `"Right Alt"` for Alt or Option, and `"Left GUI"`
+and `"Right GUI"` for Windows, Command or Super. Platform names supplied
+by SDL also work. Binding capture and completion use the portable names
+for these keys.
 `input.key_pressed("S", shortcut = true)` still detects the chord when the
 modifier is released before the next input poll.
 

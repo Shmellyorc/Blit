@@ -868,6 +868,8 @@ static const struct {
     SDL_Scancode code;
     const char *name;
 } portable_keys[] = {
+    {SDL_SCANCODE_LALT, "Left Alt"},
+    {SDL_SCANCODE_RALT, "Right Alt"},
     {SDL_SCANCODE_LGUI, "Left GUI"},
     {SDL_SCANCODE_RGUI, "Right GUI"},
 };
