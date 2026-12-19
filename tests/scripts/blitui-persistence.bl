@@ -39,7 +39,7 @@ export fn enter()
     defer free(args)
     root = args[0]
     mode = args[1]
-    designer.start(root, mode == "measure")
+    designer.start(root, true)
     if mode == "measure" then
         designer.draw()
         box := ui.layout_info(named("blueprints"))
@@ -88,9 +88,9 @@ export fn update(delta : float)
     if mode != "reopen" then return end
     designer.update(delta)
     ticks += 1
-    if ticks == 3 then assert(selected_tab() == "") end
-    if ticks == 6 then
-        assert(selected_tab() == "hud.ui")
+    if ticks == 3 or ticks == 6 then assert(selected_tab() == "") end
+    if ticks == 9 then
+        assert(selected_tab() == "hud.ui", ui.text(named("status")))
         check_view(320, 180, 135, 12, true)
         assert(not ui.item_expanded(named("hierarchy"), 0))
         assert(ui.value(viewport.group_tool))
@@ -103,11 +103,11 @@ export fn update(delta : float)
         ui.activate(named("remove_control"))
         assert(text.ends_with(ui.text(named("status")), "Unsaved changes"))
     end
-    if ticks == 10 then
+    if ticks == 13 then
         assert(selected_tab() == "settings.ui")
         check_view(640, 360, 75, 16, false)
     end
-    if ticks == 14 then
+    if ticks == 17 then
         assert(selected_tab() == "hud.ui")
         assert(text.ends_with(ui.text(named("status")), "Unsaved changes"))
         assert(ui.child_count(named("documents")) == 2)

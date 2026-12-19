@@ -2442,7 +2442,7 @@ fn file_activated(id : int)
 end
 
 fn blueprint_pointer()
-    if input.mouse_canceled() or not window.is_focused() then
+    if input.mouse_canceled() then
         blueprint_press = -1
         last_blueprint_click = -1
         return

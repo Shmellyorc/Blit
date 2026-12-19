@@ -200,7 +200,9 @@ def replay_persistence(app, project):
                 + mouse_frame(x, y + 26 * row, struct.pack("<BHHB", 2, 40, 0, 0)))
 
     trace = project / "reopen.inp"
-    trace.write_bytes(INPUT_MAGIC + mouse_frame(x, y) + click(0) + click(0) + mouse_frame(x, y)
+    # Focus loss clears the first click. The next pair can open the document.
+    focus_lost = mouse_frame(x, y, b"\x06")
+    trace.write_bytes(INPUT_MAGIC + mouse_frame(x, y) + click(0) + focus_lost + click(0) + click(0) + mouse_frame(x, y)
                       + click(1) + enter(1) + click(0) + enter(0))
     assert run(BLIT, app, "--virtual-time", "--replay-input", trace, driver.name, "--", project, "reopen") == (
         "Mouse and keyboard reopened both editor documents")
