@@ -243,9 +243,10 @@ blit build --target web-wasm32
 ```
 
 The command prints the path to `index.html`. Serve that directory over HTTPS
-or localhost with the JavaScript, CSS, `blit-player.wasm`, `game.json`,
-`game.blpk`, and `LICENSES.txt` together. Serve the WebAssembly module as
-`application/wasm`. Players need a browser and graphics driver with WebGPU
+or localhost with the JavaScript, CSS, `blit-player.wasm`, `blit-unicode.dat.gz`,
+`game.json`, `game.blpk`, and `LICENSES.txt` together. Serve the WebAssembly module
+as `application/wasm`. The compressed Unicode data supplies localization and
+text boundaries. Players need a browser and graphics driver with WebGPU
 available. The browser package uses the VM and a separate, unencrypted archive.
 
 For local preview, serve the output directory with
@@ -268,6 +269,11 @@ WebSocket handshake headers, and redirects. The browser HTTP transport
 reports an error on redirects and when given a custom redirect limit.
 Native TCP, UDP, and ENet connections require a desktop target. Browser-only
 storage and networking restrictions apply when embedded as well.
+
+Host expansion packs as separate files. A browser game can download an XPack
+with `http`, write its bytes into the virtual filesystem, and mount it with
+`xpack.mount`. Browser games use the browser's Gamepad API through SDL. Device
+availability and haptic support depend on the browser and controller.
 
 Archive the output directory contents with `index.html` at the root for
 hosts that require a ZIP upload. Check that the host's iframe allows

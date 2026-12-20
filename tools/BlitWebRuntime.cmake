@@ -14,6 +14,17 @@ execute_process(COMMAND "${BLIT_EMBUILDER}" build zlib icu emdawnwebgpu
 execute_process(COMMAND "${BLIT_EM_CONFIG}" CACHE OUTPUT_VARIABLE blit_emscripten_cache
     OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
 
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(blit_icu_source "${blit_emscripten_cache}/ports/icu/icu")
+set(blit_icu_data "${blit_icu_source}/source/data/in/icudt68l.dat")
+set(blit_browser_data "${CMAKE_CURRENT_BINARY_DIR}/blit-unicode.dat.gz")
+add_custom_command(OUTPUT "${blit_browser_data}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/compress_browser_data.py"
+        "${blit_icu_data}" "${blit_browser_data}"
+    DEPENDS "${blit_icu_data}" tools/compress_browser_data.py
+    VERBATIM)
+add_custom_target(blit-browser-data DEPENDS "${blit_browser_data}")
+
 add_library(blit_browser_icu INTERFACE)
 target_compile_options(blit_browser_icu INTERFACE --use-port=icu)
 target_link_options(blit_browser_icu INTERFACE --use-port=icu)
@@ -54,6 +65,8 @@ endforeach()
 
 function(blit_browser_player target)
     set_target_properties(${target} PROPERTIES SUFFIX ".js")
+    add_dependencies(${target} blit-browser-data)
+    target_link_libraries(${target} PRIVATE blit_browser_icu)
     set(network_js "${CMAKE_CURRENT_SOURCE_DIR}/tools/web-runtime/web_transport.js")
     set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${network_js}")
     target_link_options(${target} PRIVATE
@@ -72,16 +85,19 @@ function(blit_browser_player target)
     file(READ "${blit_emcc_directory}/LICENSE" emscripten_notice)
     file(READ "${dawn_port}/webgpu/src/LICENSE" dawn_notice)
     file(READ "${dawn_port}/webgpu_cpp/LICENSE" webgpu_notice)
+    file(READ "${blit_icu_source}/LICENSE" icu_notice)
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/DEPENDENCIES.txt"
         "\n--- Emscripten runtime ---\n${emscripten_notice}"
         "\n--- Emdawnwebgpu ---\n${dawn_notice}"
-        "\n--- WebGPU C++ headers ---\n${webgpu_notice}")
+        "\n--- WebGPU C++ headers ---\n${webgpu_notice}"
+        "\n--- ICU browser release ---\n${icu_notice}")
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/runtime.json" DESTINATION "${runtime_destination}"
         COMPONENT BrowserRuntime)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/DEPENDENCIES.txt" DESTINATION "${runtime_destination}"
         COMPONENT BrowserRuntime)
     install(TARGETS ${target} RUNTIME DESTINATION "${runtime_destination}/bin" COMPONENT BrowserRuntime)
     install(FILES "$<TARGET_FILE_DIR:${target}>/blit-player.wasm"
+        "${blit_browser_data}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/web-runtime/index.html"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/web-runtime/blit-web.css"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/web-runtime/blit-web.js"

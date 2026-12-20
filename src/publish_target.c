@@ -11,7 +11,7 @@
 enum { RUNTIME_FORMAT = 1, NOTICE_LIMIT = 4 * 1024 * 1024, DESCRIPTOR_LIMIT = 4096 };
 
 const char *const browser_runtime_files[BROWSER_RUNTIME_FILE_COUNT] = {
-    "index.html", "blit-web.css", "blit-web.js", "blit-player.js", "blit-player.wasm",
+    "index.html", "blit-web.css", "blit-web.js", "blit-player.js", "blit-player.wasm", "blit-unicode.dat.gz",
 };
 
 typedef enum {

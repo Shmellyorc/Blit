@@ -17,6 +17,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#include <emscripten/html5.h>
+
+EM_JS(void, browser_canvas_size, (int width, int height), {
+    const canvas = document.getElementById("blit-canvas");
+    canvas.style.setProperty("--blit-canvas-width", width + "px");
+    canvas.style.setProperty("--blit-canvas-aspect", width + "/" + height);
+})
+#endif
+
 typedef struct ClipLayer {
     GpuTexture *texture;
     uint8_t *pixels;
@@ -312,6 +323,9 @@ bool graphics_open(Graphics **slot, const WindowConfig *config, char *error, siz
         flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
     }
     const char *failure = NULL;
+#ifdef __EMSCRIPTEN__
+    browser_canvas_size(config->width, config->height);
+#endif
     SDL_Window *window = SDL_CreateWindow(config->title, config->width, config->height, flags);
     if (!window) {
         failure = gpu_error(graphics);
@@ -549,7 +563,11 @@ static const char *poll_events(Graphics *graphics, Input *input, VideoEvents *ev
             return failure;
         }
     }
+#ifdef __EMSCRIPTEN__
+    return input_browser_gamepad_axes(input, trace);
+#else
     return NULL;
+#endif
 }
 
 const char *graphics_poll_traced(Graphics *graphics, Input *input, VideoEvents *events, bool *open,
@@ -2171,6 +2189,15 @@ const char *graphics_resize(Graphics *graphics, int width, int height)
     if (width <= 0 || height <= 0) {
         return "window dimensions must be positive";
     }
+#ifdef __EMSCRIPTEN__
+    browser_canvas_size(width, height);
+    double css_width, css_height;
+    if (emscripten_get_element_css_size("#blit-canvas", &css_width, &css_height) == EMSCRIPTEN_RESULT_SUCCESS &&
+        css_width >= 1 && css_width <= INT_MAX && css_height >= 1 && css_height <= INT_MAX) {
+        width = (int)lround(css_width);
+        height = (int)lround(css_height);
+    }
+#endif
     return SDL_SetWindowSize(graphics->window, width, height) ? NULL : gpu_error(graphics);
 }
 

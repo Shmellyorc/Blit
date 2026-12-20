@@ -10,7 +10,7 @@ import tempfile
 
 
 TARGETS = ("linux-x64", "linux-arm64", "windows-x64", "windows-arm64", "macos-universal", "web-wasm32")
-BROWSER_FILES = ("index.html", "blit-web.css", "blit-web.js", "blit-player.js", "blit-player.wasm")
+BROWSER_FILES = ("index.html", "blit-web.css", "blit-web.js", "blit-player.js", "blit-player.wasm", "blit-unicode.dat.gz")
 
 
 def library_pattern(target):

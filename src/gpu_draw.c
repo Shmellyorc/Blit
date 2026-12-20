@@ -358,9 +358,14 @@ bool gpu_texture_upload(GpuDraw *draw, GpuTexture *texture, ImageView image, Gpu
 {
     Uint32 width = (Uint32)((region.rotated ? image.height : image.width) + 2 * region.padding);
     Uint32 height = (Uint32)((region.rotated ? image.width : image.height) + 2 * region.padding);
+#ifdef __EMSCRIPTEN__
+    // SDL's WebGPU backend adds its own row padding during upload.
+    Uint32 pitch = width * 4;
+#else
     // SDL's Metal upload reads tightly packed rows.
     Uint32 pitch = strcmp(SDL_GetGPUDeviceDriver(draw->device), "metal") == 0
         ? width * 4 : (width * 4 + 255) & ~UINT32_C(255);
+#endif
     if (!image_transfer(draw, pitch * height)) {
         return false;
     }

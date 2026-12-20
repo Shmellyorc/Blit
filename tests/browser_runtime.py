@@ -18,10 +18,12 @@ import canvas
 import draw
 import fs
 import image
+import input
 import system
 import window
 
 target := canvas.create(57, 37)
+texture := image.create(3, 4, #b496d2)
 frames := 0
 
 fn enter()
@@ -35,30 +37,37 @@ fn enter()
         fs.write_text("state.txt", "saved")
         print("save written")
     end
+    image.set_pixel(texture, 0, 1, #45e2b3)
+    image.set_pixel(texture, 2, 3, #e72a65)
     window.create(114, 74, "Browser runtime")
 end
 
 fn update(delta : float)
     assert(delta >= 0)
     frames += 1
-    if frames == 6 then window.close() end
+    if frames == 2 then print("browser drawing") end
+    if input.key_pressed("Escape") then window.close() end
 end
 
 fn draw()
     draw.target(target)
     draw.clear(#3a2554)
     draw.rect(rect(12, 19, 10, 9), #50c8aa)
+    draw.blit(texture, vec2(33, 18))
     draw.target(nil)
     pixels := canvas.to_image(target)
     assert(image.get_pixel(pixels, 1, 1) == #3a2554)
     assert(image.get_pixel(pixels, 15, 23) == #50c8aa)
+    assert(image.get_pixel(pixels, 33, 19) == #45e2b3)
+    assert(image.get_pixel(pixels, 35, 21) == #e72a65)
     assert(image.get_pixel(pixels, 56, 36) == #3a2554)
     free(pixels)
     draw.blit(target, vec2(0, 0))
 end
 
 fn exit()
-    assert(frames == 6)
+    assert(frames > 1)
+    free(texture)
     free(target)
     print("browser runtime verified")
 end
@@ -92,7 +101,23 @@ def replay(site, chromium, flags):
                         messages.clear()
                         page.goto(f"http://127.0.0.1:{server.server_port}/")
                         expect(page.get_by_role("button", name="Play")).to_be_enabled(timeout=20000)
-                        page.get_by_role("button", name="Play").click()
+                        with page.expect_console_message(lambda message: "browser drawing" in message.text):
+                            page.get_by_role("button", name="Play").click()
+                        expect(page.locator("#blit-canvas")).to_have_attribute("width", "114")
+                        if save == "save written" and page.evaluate("document.fullscreenEnabled"):
+                            page.set_viewport_size({"width": 120, "height": 400})
+                            page.wait_for_function("""() => {
+                                const canvas = document.getElementById("blit-canvas");
+                                return canvas.width < 114 && canvas.width === canvas.clientWidth;
+                            }""")
+                            page.set_viewport_size({"width": 720, "height": 600})
+                            expect(page.locator("#blit-canvas")).to_have_attribute("width", "114")
+                            page.get_by_role("button", name="Fullscreen").click()
+                            page.wait_for_function("document.fullscreenElement?.id === 'display'")
+                            page.get_by_role("button", name="Exit fullscreen").click()
+                            page.wait_for_function("document.fullscreenElement === null")
+                        page.locator("#blit-canvas").focus()
+                        page.keyboard.press("Escape")
                         expect(page.get_by_role("status")).to_have_text("Game ended.", timeout=20000)
                         assert save in messages, messages
                         assert "browser runtime verified" in messages, messages

@@ -3,6 +3,9 @@
 #include <SDL3/SDL_main.h>
 
 #include "input.h"
+#ifdef __EMSCRIPTEN__
+#include "input_trace.h"
+#endif
 
 #include <math.h>
 #include <stdlib.h>
@@ -495,6 +498,35 @@ static const char *handle_gamepad_event(Input *input, const SDL_Event *event)
     }
     return NULL;
 }
+
+#ifdef __EMSCRIPTEN__
+const char *input_browser_gamepad_axes(Input *input, InputTrace *trace)
+{
+    if (!input || (trace && trace->mode == INPUT_TRACE_REPLAY)) {
+        return NULL;
+    }
+    for (size_t i = 0; i < input->pad_count; ++i) {
+        InputPad *pad = &input->pads[i];
+        for (SDL_GamepadAxis axis = 0; axis < SDL_GAMEPAD_AXIS_COUNT; ++axis) {
+            Sint16 value = SDL_GetGamepadAxis(pad->handle, axis);
+            if (value == pad->axes[axis]) {
+                continue;
+            }
+            SDL_Event event = {.gaxis = {
+                .type = SDL_EVENT_GAMEPAD_AXIS_MOTION, .which = pad->id, .axis = (Uint8)axis, .value = value,
+            }};
+            if (trace && trace->mode == INPUT_TRACE_RECORD) {
+                const char *failure = input_trace_event(trace, 0, &event);
+                if (failure) {
+                    return failure;
+                }
+            }
+            handle_gamepad_event(input, &event);
+        }
+    }
+    return NULL;
+}
+#endif
 
 static const char *receive_text(Input *input, Text text)
 {

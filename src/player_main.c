@@ -11,6 +11,9 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __EMSCRIPTEN__
+#include <unicode/udata.h>
+#endif
 
 static int usage(FILE *out, int status)
 {
@@ -178,6 +181,38 @@ static int package_failure(const char *error)
     return EXIT_FAILURE;
 }
 
+#ifdef __EMSCRIPTEN__
+static const char *load_browser_unicode(void)
+{
+    // ICU borrows the data for the lifetime of the runtime.
+    static FileBytes data;
+    if (data.data) {
+        return NULL;
+    }
+    const char *path = "/blit-unicode.dat";
+    FileStream file = {0};
+    int error = file_open(path, FILE_MODE_READ, &file);
+    if (!error) {
+        error = file_read(&file, 64 * 1024 * 1024, true, &data);
+        file_close(&file);
+    }
+    if (error || data.count == 0) {
+        free(data.data);
+        data = (FileBytes){0};
+        return "cannot load the browser Unicode data";
+    }
+    UErrorCode status = U_ZERO_ERROR;
+    udata_setCommonData(data.data, &status);
+    if (U_FAILURE(status)) {
+        free(data.data);
+        data = (FileBytes){0};
+        return u_errorName(status);
+    }
+    file_remove(path);
+    return NULL;
+}
+#endif
+
 static int run_package(Archive *archive, const char *root, size_t argc, char **argv)
 {
     bool notices = argc == 1 && strcmp(argv[0], "--blit-notices") == 0;
@@ -274,6 +309,10 @@ int blit_cli(int argc, char **argv)
 {
 #ifdef __EMSCRIPTEN__
     if (argc > 1 && strcmp(argv[1], "--package") == 0) {
+        const char *unicode_error = load_browser_unicode();
+        if (unicode_error) {
+            return package_failure(unicode_error);
+        }
         FileStream input = {0};
         int opened = file_open("/game.blpk", FILE_MODE_READ, &input);
         if (opened) {

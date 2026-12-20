@@ -23,6 +23,16 @@ async function fetchFile(url) {
     return response;
 }
 
+async function loadUnicode() {
+    const response = await fetchFile("./blit-unicode.dat.gz");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) {
+        return bytes;
+    }
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
 async function lockStorage(id) {
     if (!navigator.locks) {
         return () => {};
@@ -87,6 +97,7 @@ fullscreen.addEventListener("click", async () => {
 
 document.addEventListener("fullscreenchange", () => {
     fullscreen.textContent = document.fullscreenElement === display ? "Exit fullscreen" : "Fullscreen";
+    window.dispatchEvent(new Event("resize"));
 });
 
 play.addEventListener("click", () => {
@@ -109,7 +120,7 @@ try {
     if (!await navigator.gpu.requestAdapter()) {
         throw new Error("The browser could not find a WebGPU adapter for this game.");
     }
-    const [loadedPlayer, config, pack] = await Promise.all([
+    const [loadedPlayer, config, pack, unicode] = await Promise.all([
         import("./blit-player.js").then(({default: createPlayer}) => createPlayer({
             canvas,
             noInitialRun: true,
@@ -125,11 +136,13 @@ try {
         })),
         fetchFile("./game.json").then(response => response.json()),
         fetchFile("./game.blpk").then(response => response.arrayBuffer()),
+        loadUnicode(),
     ]);
     player = loadedPlayer;
     name.textContent = config.name;
     document.title = config.name;
     player.FS.writeFile("/game.blpk", new Uint8Array(pack), {canOwn: true});
+    player.FS.writeFile("/blit-unicode.dat", unicode, {canOwn: true});
     await openStorage(player, config);
     status.textContent = storageMessage;
     play.disabled = false;

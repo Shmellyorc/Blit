@@ -65,6 +65,10 @@ void input_begin_fixed(Input *input);
 void input_end_fixed(Input *input);
 void input_track_fixed(Input *input, bool enabled);
 const char *input_handle_event(Input *input, SDL_WindowID window, const SDL_Event *event);
+#ifdef __EMSCRIPTEN__
+struct InputTrace;
+const char *input_browser_gamepad_axes(Input *input, struct InputTrace *trace);
+#endif
 const char *input_handle_touch(Input *input, const SDL_TouchFingerEvent *event, const Viewport *viewport);
 const char *input_window_closed(Input *input);
 const char *input_key(const Input *input, Text name, InputQuery query, bool *result);

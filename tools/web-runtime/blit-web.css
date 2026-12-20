@@ -19,13 +19,24 @@ h1 {
     font-size: 1.4rem;
 }
 
-#display:fullscreen {
+#display {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
+    gap: 0.5rem;
+}
+
+#display:fullscreen {
+    grid-template-rows: minmax(0, 1fr) auto;
+    box-sizing: border-box;
+    padding-bottom: 0.5rem;
     background: #000;
 }
 
 canvas {
+    width: min(var(--blit-canvas-width, 1px), 100%);
+    height: auto;
+    aspect-ratio: var(--blit-canvas-aspect, auto);
     max-width: 100%;
     max-height: 80vh;
     object-fit: contain;
@@ -33,6 +44,8 @@ canvas {
 }
 
 #display:fullscreen canvas {
+    width: 100%;
+    height: 100%;
     max-height: 100%;
 }
 
