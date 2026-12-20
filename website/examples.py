@@ -181,6 +181,11 @@ PROJECTS = {
     ],
     "Complete games": [
         (
+            "grid_entities/main",
+            "Beacon Crossing",
+            "Use the arrow keys or WASD to cross the grid. Players, villagers, a guard and a sign share one registry and dispatch their own update and draw methods.",
+        ),
+        (
             "platformer",
             "Signal Ridge",
             "Move with the arrows or A and D. Jump with Space, collect three beacons and reach the relay on an imported course.",
@@ -229,6 +234,7 @@ PROJECTS = {
     ],
 }
 EXTRA = {
+    "grid_entities/main": ["actors.bl", "grid.bl", "blit.project", "README.md"],
     "mine/main": ["miner.bl", "assets/mine.ldtk"],
     "observatory": ["ui_showcase.bl", "assets/observatory-en.json", "assets/observatory-fr.json"],
     "platformer": ["assets/signal-ridge.ldtk"],

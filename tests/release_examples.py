@@ -23,6 +23,7 @@ GAMES = {
     "observatory-console": ("observatory", "observatory scan complete"),
     "switchback-mine": ("mine", "mine digging and room streaming verified"),
     "tidelight": ("tidelight", "Tidelight HUD, nested quests, repeated pickups, live minimap, and inventory drag verified"),
+    "beacon-crossing": ("grid_entities", "Beacon Crossing registry, movement, rendering and removal verified"),
 }
 
 

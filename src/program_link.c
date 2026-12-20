@@ -92,6 +92,9 @@ static void offset_pack(Program *stage, const Program *source, IndexOffset offse
             RecordField *field = &type->shape->fields[j];
             field->type = types_offset(field->type, offset.types);
         }
+        for (size_t j = 0; type->shape && j < type->shape->method_count; ++j) {
+            type->shape->methods[j].function += offset.functions;
+        }
     }
     for (size_t i = offset.constants; i < stage->constants.count; ++i) {
         Value *value = &stage->constants.data[i];

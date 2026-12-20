@@ -118,6 +118,49 @@ Export both the type and factory to call it as `module.type_name.factory_name(..
 from another module. Factories can share a name with ordinary module functions
 or with factories on other types. A factory can be passed as a `fn` value.
 
+### Named dictionary receiver methods
+
+Declare a receiver method at module scope in the module that declares its
+named dictionary. Write the receiver before the method name and give the
+method an explicit result type, such as `void`. Choose a receiver name just
+as you would for an ordinary function parameter.
+
+```blit
+export player := dict { health : int = 100 }
+
+export fn (unit : player) damage(amount : int) -> int
+    unit.health -= amount
+    return unit.health
+end
+
+hero := player()
+assert(hero.damage(5) == 95)
+free(hero)
+```
+
+Call a receiver method through an instance and supply the arguments after
+the receiver. The method borrows that dictionary for the call. Mutations
+update the original instance, including when it is stored in a packed array,
+and the owner remains responsible for releasing it. Deferred calls and
+coroutines require the receiver to remain live until their work finishes.
+
+Export both the named dictionary and its public methods to make them
+available to another module. The defining module can call its private
+methods. Calls through a dynamic value enforce the same visibility.
+
+When a mixed collection yields an `any` value, a call resolves the method
+using the instance's actual named dictionary type. Each type can implement
+the same method names with its own behavior. A missing method or wrong
+argument raises a compile-time diagnostic for a known receiver and a runtime
+diagnostic for a dynamic receiver. Dictionary key operations such as
+`contains` inspect the stored fields. Give a receiver method a name
+distinct from the record's fields.
+
+`using` inserts fields into the named dictionary. Declare its methods
+separately. The Beacon Crossing example in `examples/grid_entities` uses
+one registry and dispatches `unit.update(delta)` and `unit.draw()` for
+players, walkers, guards and signs.
+
 ### Strings
 
 Double-quoted strings are immutable and managed automatically. Write an expression in braces to interpolate its value. Expressions and calls run from left to right. Interpolated strings can contain calls with string arguments or other interpolations. Escape literal braces, quotes and backslashes with a backslash. The `\n`, `\r`, and `\t` escapes insert newline, carriage return and tab.

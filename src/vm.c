@@ -1134,7 +1134,23 @@ static bool method_value(Vm *vm, const Frame *frame, Value value, Value index, V
         }
     }
     if (type == TYPE_DICT && value_type(index) == TYPE_STRING) {
-        NativeId method = native_method(type, value_string_text(index));
+        Span span = active_span(frame);
+        Text name = value_string_text(index);
+        Type nominal;
+        if (!check_heap(vm, frame, span, heap_record_type(&vm->heap, value, &nominal))) return false;
+        const RecordShape *shape = types_shape(&vm->heap.types, nominal);
+        const RecordMethod *receiver_method = shape ? record_method(shape, name) : NULL;
+        if (receiver_method) {
+            const Function *fn = vm->program->functions.data[receiver_method->function];
+            if (!receiver_method->exported && fn->module != frame->fn->module) {
+                return vm_error(vm, frame, span, "BL5001", "receiver method '%.*s' is private",
+                                (int)name.length, name.data);
+            }
+            uint64_t scene = frame->scene && frame->scene->module == fn->module ? frame->scene->id : 0;
+            *result = (Value){VALUE_RECORD_METHOD, {.record_method = {value.as.object.handle, fn->index, scene}}};
+            return true;
+        }
+        NativeId method = native_method(type, name);
         if (method != NATIVE_COUNT) {
             Value fallback = bind_object_method(value, method);
             fallback.as.object_method.claim = value.as.object.claim;
@@ -1145,6 +1161,16 @@ static bool method_value(Vm *vm, const Frame *frame, Value value, Value index, V
             } else if (!check_heap(vm, frame, active_span(frame), status)) {
                 return false;
             }
+            value_retain(*result);
+            return true;
+        }
+        if (shape) {
+            HeapStatus status = heap_dict_get(&vm->heap, value, index, result);
+            if (status == HEAP_UNKNOWN_FIELD) {
+                return vm_error(vm, frame, span, "BL5001", "%s has no method or field '%.*s'",
+                                types_name(&vm->heap.types, nominal), (int)name.length, name.data);
+            }
+            if (!check_heap(vm, frame, span, status)) return false;
             value_retain(*result);
             return true;
         }
@@ -13852,8 +13878,19 @@ static bool invoke_function(Vm *vm, Frame caller, Value value, const Function *f
     value_retain(value);
     callee->self = value;
     Slot *parameters = fn->parameter_count ? vm->fiber->registers + callee->base : NULL;
-    if (!bind_arguments(vm, &caller, site, fn->parameters,
-                        fn->parameter_count, fn->parameter_count, parameters, ARGUMENT_BORROW, captured)) {
+    const ParameterInfo *signature = fn->parameters;
+    uint32_t count = fn->parameter_count;
+    if (value.kind == VALUE_RECORD_METHOD) {
+        Value receiver = {VALUE_DICT, {.object = {.handle = value.as.record_method.handle}}};
+        if (!initialize_slot(vm, &caller, active_span(&caller), parameters, signature->type, receiver, NULL)) {
+            pop_frame(vm, true);
+            return false;
+        }
+        ++parameters;
+        ++signature;
+        --count;
+    }
+    if (!bind_arguments(vm, &caller, site, signature, count, count, parameters, ARGUMENT_BORROW, captured)) {
         pop_frame(vm, true);
         return false;
     }
@@ -13953,7 +13990,7 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
         }
         return true;
     }
-    if (value.kind != VALUE_FN && value.kind != VALUE_CLOSURE) {
+    if (value.kind != VALUE_FN && value.kind != VALUE_CLOSURE && value.kind != VALUE_RECORD_METHOD) {
         return vm_error(vm, &caller, active_span(&caller), "BL5001", "expected fn, got %s",
                         type_name(value_type(value)));
     }

@@ -138,11 +138,13 @@ bool value_scalar_default(Type type, Value *result)
 
 uint32_t value_script_function(Value value)
 {
+    if (value.kind == VALUE_RECORD_METHOD) return value.as.record_method.function;
     return value.kind == VALUE_CLOSURE ? value.as.closure->function : value.as.script.index;
 }
 
 uint64_t value_script_scene(Value value)
 {
+    if (value.kind == VALUE_RECORD_METHOD) return value.as.record_method.scene;
     if (value.kind == VALUE_CLOSURE) {
         return value.as.closure->scene;
     }
@@ -191,7 +193,7 @@ Type value_type(Value value)
     case VALUE_VECTOR_METHOD: case VALUE_OBJECT_METHOD: case VALUE_STRING_METHOD: case VALUE_ENUM_METHOD: return TYPE_FN;
     case VALUE_RECT_CENTER_METHOD: case VALUE_RECT_CONTAINS_METHOD: case VALUE_RECT_INTERSECTS_METHOD:
     case VALUE_RECT_INTERSECTION_METHOD: case VALUE_RECT_MERGE_METHOD: case VALUE_RECT_GROW_METHOD:
-    case VALUE_COLOR_METHOD: return TYPE_FN;
+    case VALUE_COLOR_METHOD: case VALUE_RECORD_METHOD: return TYPE_FN;
     case VALUE_ARRAY: return TYPE_ARRAY;
     case VALUE_DICT: return TYPE_DICT;
     case VALUE_ENUM: return value.as.enumeration.type;
@@ -576,6 +578,10 @@ bool value_equal(Value left, Value right)
         return left.as.object_method.native == right.as.object_method.native &&
                left.as.object_method.receiver == right.as.object_method.receiver &&
                object_handle_equal(left.as.object_method.handle, right.as.object_method.handle);
+    case VALUE_RECORD_METHOD:
+        return left.as.record_method.function == right.as.record_method.function &&
+               left.as.record_method.scene == right.as.record_method.scene &&
+               object_handle_equal(left.as.record_method.handle, right.as.record_method.handle);
     case VALUE_STRING_METHOD:
         return left.as.string_method.native == right.as.string_method.native &&
                text_equal(left.as.string_method.text, right.as.string_method.text);
@@ -769,7 +775,7 @@ Text value_format(Value value, char buffer[VALUE_FORMAT_CAPACITY])
     case VALUE_VECTOR_METHOD: case VALUE_OBJECT_METHOD: case VALUE_STRING_METHOD: case VALUE_ENUM_METHOD:
     case VALUE_RECT_CENTER_METHOD: case VALUE_RECT_CONTAINS_METHOD: case VALUE_RECT_INTERSECTS_METHOD:
     case VALUE_RECT_INTERSECTION_METHOD: case VALUE_RECT_MERGE_METHOD: case VALUE_RECT_GROW_METHOD:
-    case VALUE_COLOR_METHOD:
+    case VALUE_COLOR_METHOD: case VALUE_RECORD_METHOD:
         return text_from_cstr("<fn>");
     case VALUE_ARRAY: return text_from_cstr("<array>");
     case VALUE_DICT: return text_from_cstr("<dict>");

@@ -330,6 +330,14 @@ void heap_unguard_collection(Heap *heap, HeapMutationGuard *guard)
     heap->mutation_guards = guard->previous;
 }
 
+HeapStatus heap_record_type(Heap *heap, Value record, Type *type)
+{
+    ManagedObject *object;
+    HeapStatus status = resolve_collection(heap, record, &object);
+    if (status == HEAP_OK) *type = object->nominal;
+    return status;
+}
+
 HeapStatus heap_value_type(Heap *heap, Value value, Type *type)
 {
     if (value.kind != VALUE_ARRAY && value.kind != VALUE_DICT) {

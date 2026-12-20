@@ -324,6 +324,27 @@ void types_finalize_records(Types *types, size_t first)
     }
 }
 
+int record_method_name_order(Text left, Text right)
+{
+    size_t common = left.length < right.length ? left.length : right.length;
+    int order = common ? memcmp(left.data, right.data, common) : 0;
+    return order ? order : (left.length > right.length) - (left.length < right.length);
+}
+
+const RecordMethod *record_method(const RecordShape *shape, Text name)
+{
+    size_t low = 0, high = shape->method_count;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        const RecordMethod *method = &shape->methods[middle];
+        int order = record_method_name_order(name, method->name);
+        if (!order) return method;
+        if (order > 0) low = middle + 1;
+        else high = middle;
+    }
+    return NULL;
+}
+
 Type types_reference(Types *types, TypeReference reference)
 {
     return add_named(types, TYPE_REFERENCE, reference.name, reference);

@@ -99,6 +99,18 @@ static Signature signature(const Program *program, uint32_t callable, bool nativ
     return (Signature){.result = TYPE_INFER};
 }
 
+static Signature reference_signature(Signature sig, const SemanticReference *ref)
+{
+    if (!ref) return sig;
+    sig.enum_conversion = ref->enum_conversion;
+    if (ref->receiver_method && sig.count) {
+        ++sig.parameters;
+        --sig.count;
+        --sig.required;
+    }
+    return sig;
+}
+
 static void signature_label(WireOutput *label, const Program *program, Text name, Signature sig)
 {
     wire_raw(label, "fn ");
@@ -164,8 +176,7 @@ static void hover(WireOutput *out, const Program *program, const SemanticReferen
     }
     WireOutput label = {0};
     if (ref->callable != NO_INDEX) {
-        Signature sig = signature(program, ref->callable, ref->native);
-        sig.enum_conversion = ref->enum_conversion;
+        Signature sig = reference_signature(signature(program, ref->callable, ref->native), ref);
         signature_label(&label, program, ref->name, sig);
         if (argument_constants(sig, 1)) {
             wire_raw(&label, "\n");
@@ -929,9 +940,7 @@ static Signature call_signature(const Program *program, const Source *source, co
             }
         }
     }
-    Signature result = signature(program, callable, native);
-    result.enum_conversion = ref ? ref->enum_conversion : TYPE_INFER;
-    return result;
+    return reference_signature(signature(program, callable, native), ref);
 }
 
 static bool qualified_name_byte(unsigned char byte)

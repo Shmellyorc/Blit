@@ -57,6 +57,7 @@ def check(blit, display):
                 elif key in {
                     "platformer",
                     "isometric",
+                    "grid_entities/main",
                     "mine/main",
                     "observatory",
                     "blit_showcase",

@@ -141,6 +141,11 @@ fn particle.create() -> particle
     return particle()
 end
 
+fn (unit : particle) advance(distance : int) -> int
+    unit.position += distance
+    return unit.position
+end
+
 fn counter(seed : number) -> fn
     return fn(amount : number) -> number
         seed += amount
@@ -158,6 +163,9 @@ fn enter()
     free(members)
     records : array[particle] = [particle.create()]
     assert(records[0].position == 3 and records[0].active == mode.ENABLED)
+    assert(records[0].advance(2) == 5)
+    dynamic : any = records[0]
+    assert(dynamic.advance(3) == 8 and records[0].position == 8)
     assert("{records[0].active}" == "mode.ENABLED")
     switch records[0].active
         case mode.ENABLED then assert(true)

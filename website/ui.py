@@ -15,8 +15,8 @@ OUT = BASE / "dist"
 SCRIPT_HASH = sha256((BASE / "assets/site.js").read_bytes()).hexdigest()[:12]
 STYLE_HASH = sha256((BASE / "assets/style.css").read_bytes()).hexdigest()[:12]
 SDK_VERSION = re.search(r"project\(Blit VERSION ([\d.]+)", (ROOT / "CMakeLists.txt").read_text())[1]
-# Preserve the published 0.2.0 manual while these language changes are unreleased.
-VERSION = "next" if SDK_VERSION == "0.2.0" else SDK_VERSION
+# Publish unreleased language changes alongside the archived stable manuals.
+VERSION = "next" if SDK_VERSION in ("0.2.0", "0.2.1") else SDK_VERSION
 DOC = f"/docs/{VERSION}/"
 LIB = f"/stdlib/{VERSION}/"
 DOMAIN = "https://blit-lang.com"

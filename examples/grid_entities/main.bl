@@ -1,0 +1,105 @@
+import canvas
+import draw
+import image
+import input
+import math
+import system
+import window
+import "./actors" as actors
+import "./grid" as g
+
+entities : dict[number, any] = {}
+next_id := 0
+player_id := 0
+walker_id := 0
+enemy_id := 0
+reached := false
+smoke := false
+probe : any
+
+fn allocate_id() -> int
+    next_id += 1
+    return next_id
+end
+
+fn move_unit(id : int, destination : vec2) -> void
+    unit := get(entities, id)
+    if unit == nil or not g.walkable(destination) then return end
+    offset := destination - unit.cell
+    if math.abs(offset.x) + math.abs(offset.y) != 1 then return end
+    for other_id, other in entities then
+        if other_id != id and other.cell == destination then return end
+    end
+    unit.cell = destination
+    if id == player_id and destination == g.beacon then reached = true end
+end
+
+fn enter() -> void
+    args := system.arguments()
+    defer free(args)
+    smoke = count(args) > 0 and args[0] == "--smoke"
+    width := g.columns * g.cell_size
+    height := g.rows * g.cell_size
+    window.create(width * 3, height * 3, "Beacon Crossing", width, height,
+        scale = window.scale.PIXEL_PERFECT, hidden = smoke)
+
+    player_id = allocate_id()
+    entities[player_id] = actors.player(id = player_id, cell = vec2(1, 1))
+    walker_id = allocate_id()
+    entities[walker_id] = actors.npc(id = walker_id, cell = vec2(5, 2), home = vec2(5, 2))
+    second := allocate_id()
+    entities[second] = actors.npc(id = second, cell = vec2(3, 6), home = vec2(3, 6))
+    enemy_id = allocate_id()
+    entities[enemy_id] = actors.enemy(id = enemy_id, cell = vec2(11, 4), home = vec2(11, 4))
+    marker := allocate_id()
+    entities[marker] = actors.sign(id = marker, cell = vec2(3, 1))
+    g.move_requested.connect(move_unit)
+
+    if smoke then
+        probe = canvas.create(width, height)
+        g.move_requested.emit(player_id, vec2(2, 1))
+        g.move_requested.emit(player_id, vec2(3, 1))
+        assert(count(entities) == 5 and entities[player_id].cell == vec2(2, 1))
+    end
+end
+
+fn update(delta : number) -> void
+    if input.key_pressed("Escape") then
+        window.close()
+        return
+    end
+    if reached then return end
+    if smoke then delta = 0.6 end
+    for id, unit in entities then unit.update(delta) end
+    if smoke then
+        assert(entities[walker_id].cell == vec2(6, 2))
+        assert(entities[enemy_id].cell == vec2(11, 5))
+    end
+end
+
+fn draw() -> void
+    if smoke then draw.target(probe) end
+    draw.clear(#192537)
+    g.paint(reached)
+    for id, unit in entities then unit.draw() end
+    if smoke then
+        draw.target(nil)
+        pixels := canvas.to_image(probe)
+        defer free(pixels)
+        assert(image.get_pixel(pixels, 40, 24) == #66d9a2)
+        assert(image.get_pixel(pixels, 104, 40) == #80b7ff)
+        assert(image.get_pixel(pixels, 184, 88) == #ee827d)
+        assert(image.get_pixel(pixels, 51, 19) == #e9cb77)
+        removed := remove(entities, enemy_id)
+        assert(removed.id == enemy_id and count(entities) == 4)
+        free(removed)
+        print("Beacon Crossing registry, movement, rendering and removal verified")
+        window.close()
+    end
+end
+
+fn exit() -> void
+    g.move_requested.disconnect(move_unit)
+    if probe != nil then free(probe) end
+    free(entities)
+end

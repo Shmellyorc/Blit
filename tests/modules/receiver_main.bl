@@ -1,0 +1,97 @@
+import scene
+import "./receiver_types" as kinds
+
+hero := kinds.counter(total = 3)
+assert(hero.advance(amount = 2) == 7)
+units := {hero := hero, timer := kinds.countdown(total = 10)}
+for id, unit in units then
+    if id == "hero" then assert(unit.advance(amount = 2) == 11)
+    else assert(unit.advance(2) == 8)
+    end
+end
+assert(hero.total == 11)
+dynamic : any = units.hero
+try
+    dynamic.scale(1)
+    assert(false)
+catch message
+    assert(message == "receiver method 'scale' is private")
+end
+try
+    dynamic.missing()
+    assert(false)
+catch message
+    assert(message == "counter has no method or field 'missing'")
+end
+try
+    hero.reject_free()
+    assert(false)
+catch message
+    assert(message == "cannot free a borrowed collection reference")
+end
+try
+    dynamic.reject_free()
+    assert(false)
+catch message
+    assert(message == "cannot free a borrowed collection reference")
+end
+
+fn carry(entry : any) -> void
+    defer entry.advance(3)
+end
+
+carry(hero)
+assert(hero.total == 17)
+resumed := await dynamic.wait_and_advance(1)
+assert(resumed == 19)
+resumed = await hero.wait_and_advance(1)
+assert(resumed == 21)
+
+signal movement(amount : int)
+fn on_movement(amount : int) -> void
+    units.hero.advance(amount)
+end
+movement.connect(on_movement)
+movement.emit(2)
+movement.disconnect(on_movement)
+assert(hero.total == 25)
+
+packed : array[kinds.counter] = [kinds.counter()]
+for entry in packed then assert(entry.advance(3) == 6) end
+packed_entry : any = packed[0]
+assert(packed_entry.advance(2) == 10 and packed[0].total == 10)
+detached := remove(packed, 0)
+free(packed)
+assert(detached.advance(1) == 12)
+free(detached)
+try
+    packed_entry.advance(1)
+    assert(false)
+catch message
+    assert(message == "collection reference refers to a freed allocation")
+end
+
+isolated := remove(units, "hero")
+free(units)
+assert(isolated.advance(1) == 27)
+free(isolated)
+
+totals : array[int] = []
+fn collect(total : int) -> void
+    add(totals, total)
+end
+kinds.observed.connect(collect)
+first := scene.add("receiver_scene.bl")
+second := scene.add("receiver_scene.bl")
+scene.flush()
+scene.update(0.25)
+assert(count(totals) == 2 and totals[0] == 1 and totals[1] == 1)
+assert(scene.remove(first) and scene.alive(second))
+scene.flush()
+scene.update(0.25)
+assert(count(totals) == 3 and totals[2] == 2)
+scene.clear()
+scene.flush()
+kinds.observed.disconnect(collect)
+free(totals)
+print("receiver methods verified")

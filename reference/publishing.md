@@ -27,10 +27,11 @@ accepts `--virtual-time`, `--debug-memory`, `--diagnostics=json`, and
 
 Images contain indexed bytecode and VM metadata in little-endian encoding. The
 loader checks the format version, engine tables, checksum, operand references and
-register dataflow. The player reads Blit 0.2 compiled images (version 3) as
-well as version 4. The compiler writes version 4. Older players reject
-version 4. Enum-keyed dictionary literals use an instruction added to the
-version 4 instruction set. Package with a player from the same SDK build. Updates to
+register dataflow. The player reads compiled image versions 3, 4 and 5.
+The compiler writes version 5 when the program defines named dictionary
+receiver methods, with a method table for dispatch by runtime type. Other
+programs use version 4, which includes enum-keyed dictionary literals.
+Package with a player from the same SDK build. Updates to
 the encoded tables or the meaning of a native or bytecode operand require a
 format compatibility review and version bump when incompatible. Rebuild images
 from project source when moving to an incompatible SDK. Treat images as

@@ -28,11 +28,13 @@ def main(blit):
             shutil.copyfile(sources / f"{name}.bl", root / f"{name}.bl")
             imports.append(f'import "{name}.bl" as module_{index}\n')
         for name in ("enum_defaults", "enum_defaults_data", "enum_conversion", "enum_conversion_other",
-                     "enum_dictionary_keys", "enum_dictionary_ores"):
+                     "enum_dictionary_keys", "enum_dictionary_ores",
+                     "receiver_main", "receiver_types", "receiver_scene"):
             shutil.copyfile(fixtures / "modules" / f"{name}.bl", root / f"{name}.bl")
         imports.extend(('import "enum_defaults.bl" as enum_defaults\n',
                         'import "enum_conversion.bl" as enum_conversion\n',
-                        'import "enum_dictionary_keys.bl" as enum_dictionary_keys\n'))
+                        'import "enum_dictionary_keys.bl" as enum_dictionary_keys\n',
+                        'import "receiver_main.bl" as receiver_main\n'))
         scenes = root / "scenes"
         scenes.mkdir()
         for name in SCENES:
@@ -40,7 +42,7 @@ def main(blit):
         entry = root / "main.bl"
         entry.write_text("".join(imports) + 'print("shared backend semantics verified")\n', encoding="utf-8")
         manifest = {"name": "Backend regression", "id": "blit.regression", "version": "0.2.0",
-                    "scripts": [f"scenes/{name}.bl" for name in SCENES]}
+                    "scripts": [f"scenes/{name}.bl" for name in SCENES] + ["receiver_scene.bl"]}
         (root / "publish.json").write_text(json.dumps(manifest), encoding="utf-8")
         packages = []
         for backend in ("vm", "jit", "aot"):
@@ -54,6 +56,7 @@ def main(blit):
         assert "enum defaults verified\n" in reference.stdout, reference
         assert "enum conversion verified\n" in reference.stdout, reference
         assert "enum dictionary keys verified\n" in reference.stdout, reference
+        assert "receiver methods verified\n" in reference.stdout, reference
         assert "temporary collection lifetimes verified\n" in reference.stdout, reference
         assert "dictionary literal keys verified\n" in reference.stdout, reference
         assert "native ninepatch values verified\n" in reference.stdout, reference
@@ -64,7 +67,7 @@ def main(blit):
         for backend, player in zip(("MIR", "generated C"), packages[1:]):
             result = run(player, "--blit-virtual-time", cwd=root)
             assert outcome(result) == outcome(reference), (backend, result, reference)
-    print(f"{len(SCRIPTS) + 3} shared semantic fixtures verified in VM, MIR, and generated C packages")
+    print(f"{len(SCRIPTS) + 4} shared semantic fixtures verified in VM, MIR, and generated C packages")
 
 
 if __name__ == "__main__":

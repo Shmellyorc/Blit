@@ -1,0 +1,36 @@
+import draw
+
+export const cell_size := 16
+export const columns := 15
+export const rows := 9
+export const beacon := vec2(13, 7)
+
+export entity := dict { id : int, cell : vec2 }
+export signal move_requested(id : int, destination : vec2)
+
+export fn walkable(cell : vec2) -> bool
+    if cell.x < 1 or cell.x >= columns - 1 or cell.y < 1 or cell.y >= rows - 1 then
+        return false
+    end
+    return cell.x != 7 or cell.y < 3 or cell.y > 6
+end
+
+export fn tile(cell : vec2, inset : int) -> rect
+    origin := cell * cell_size
+    return rect(origin.x + inset, origin.y + inset, cell_size - inset * 2, cell_size - inset * 2)
+end
+
+export fn paint(reached : bool) -> void
+    for y in rows then
+        for x in columns then
+            cell := vec2(x, y)
+            if not walkable(cell) then
+                draw.rect(tile(cell, 1), #34445b)
+            else if (x + y) % 2 == 0 then
+                draw.rect(tile(cell, 0), #203047)
+            end
+        end
+    end
+    draw.rect(tile(beacon, 1), #e9cb77, filled = false, thickness = 2)
+    if reached then draw.rect(tile(beacon, 5), #fff2be) end
+end

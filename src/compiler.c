@@ -60,6 +60,8 @@ typedef struct {
     Type call_result;
     unsigned ui_kind;
     uint32_t callable;
+    uint32_t receiver;
+    bool bound_receiver;
     bool native;
     bool constant;
     bool allocates_root;
@@ -1073,14 +1075,17 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             result = native->result;
         } else {
             const Function *fn = c->program->functions.data[target.callable];
-            required = maximum = fn->parameter_count;
-            parameters = fn->parameters;
+            uint32_t receiver_count = target.bound_receiver ? 1 : 0;
+            required = maximum = fn->parameter_count - receiver_count;
+            parameters = fn->parameters ? fn->parameters + receiver_count : NULL;
             result = fn->result;
         }
     }
+    uint32_t first_argument = target.bound_receiver ? 1 : 0;
     uint32_t count = 0;
     for (const Argument *arg = node->as.call.arguments; arg; arg = arg->next) {
-        if (count == UINT32_MAX || (size_t)count + 1 > SIZE_MAX / sizeof(CallArgument)) {
+        if (count == UINT32_MAX - first_argument ||
+            (size_t)count + 1 + first_argument > SIZE_MAX / sizeof(CallArgument)) {
             error(c, node->span, "BL2002", "too many function arguments");
             return expression_type(TYPE_INFER);
         }
@@ -1112,12 +1117,15 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     if (enum_target) {
         count = 1;
     }
-    CallSite site = {.count = count};
-    if (count) {
-        site.arguments = allocate(c, node->span, (size_t)count * sizeof *site.arguments);
+    CallSite site = {.count = count + first_argument};
+    if (site.count) {
+        site.arguments = allocate(c, node->span, (size_t)site.count * sizeof *site.arguments);
         if (!site.arguments) {
             return expression_type(TYPE_INFER);
         }
+    }
+    if (target.bound_receiver) {
+        site.arguments[0] = (CallArgument){.span = callee_node->as.member.object->span, .reg = target.receiver};
     }
     uint32_t positional = 0;
     uint32_t i = 0;
@@ -1230,7 +1238,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
                 return expression_type(TYPE_INFER);
             }
         }
-        site.arguments[i++] = (CallArgument){arg->name, arg->value->span, slot};
+        site.arguments[first_argument + i++] = (CallArgument){arg->name, arg->value->span, slot};
     }
     if (asset_arguments && !record_rooted_asset_paths(c, asset_arguments, count)) {
         return expression_type(TYPE_INFER);
@@ -1475,7 +1483,32 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
     NativeId method = member && called ? native_method(base, node->as.member.name) : NATIVE_COUNT;
     const RecordShape *shape = member ? types_shape(&c->program->types, object.type) : NULL;
     if (shape) {
-        size_t offset = record_field(shape, node->as.member.name);
+        Text name = node->as.member.name;
+        const RecordMethod *receiver_method = record_method(shape, name);
+        if (receiver_method && called) {
+            const Function *fn = c->program->functions.data[receiver_method->function];
+            if (!receiver_method->exported && fn->module != c->fn->module) {
+                error(c, index_span, "BL2002", "receiver method '%.*s' is private", (int)name.length, name.data);
+                return expression_type(TYPE_INFER);
+            }
+            if (c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
+                .source = &c->fn->module->source, .span = index_span, .target = &fn->module->source,
+                .target_span = fn->declaration ? fn->declaration->as.function.name_span : fn->span,
+                .name = name, .type = TYPE_FN,
+                .receiver_type = object.type, .kind = SEMANTIC_MEMBER, .callable = fn->index,
+                .receiver_method = true, .exported = receiver_method->exported})) {
+                return expression_type(TYPE_INFER);
+            }
+            uint32_t receiver = reg(c, source->span);
+            instruction(c, source->span, OP_MOVE, receiver, dst, 0);
+            instruction(c, index_span, OP_FUNCTION, dst, fn->index, 0);
+            Expr result = expression_type(TYPE_FN);
+            result.callable = fn->index;
+            result.receiver = receiver;
+            result.bound_receiver = true;
+            return result;
+        }
+        size_t offset = record_field(shape, name);
         if (offset != SIZE_MAX) {
             if (c->program->analyze &&
                 !record_reference(c, record_symbol(c->program, object.type), offset, index_span)) {
@@ -1493,8 +1526,10 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
             if (!member_reference(c, node, object, TYPE_INFER)) {
                 return expression_type(TYPE_INFER);
             }
-            error(c, index_span, "BL2002", "unknown named dictionary field '%.*s'",
-                  (int)node->as.member.name.length, node->as.member.name.data);
+            const char *message = receiver_method ? "call receiver method '%.*s' with parentheses" :
+                called && shape->method_count ? "named dictionary has no method or field '%.*s'" :
+                                               "unknown named dictionary field '%.*s'";
+            error(c, index_span, "BL2002", message, (int)name.length, name.data);
             return expression_type(TYPE_INFER);
         }
     }
@@ -1509,7 +1544,7 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
         instruction(c, node->span, OP_INDEX, dst, dst, index);
         return blueprint_member(c, object, position, index_span);
     }
-    if (method != NATIVE_COUNT) {
+    if (method != NATIVE_COUNT || (member && called && base == TYPE_ANY)) {
         if (base != TYPE_ANY && c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
             .source = &c->fn->module->source, .span = index_span, .name = node->as.member.name,
             .type = TYPE_FN, .receiver_type = object.type, .kind = SEMANTIC_MEMBER, .native = true, .callable = method})) {
@@ -2753,6 +2788,9 @@ static bool compile_statements(Compiler *c, const Node *node, bool module_scope)
         }
         case AST_FN:
             if (!module_scope) {
+                if (node->as.function.receiver) {
+                    return error(c, node->span, "BL2002", "receiver methods require module scope");
+                }
                 if (node->as.function.owner.length) {
                     return error(c, node->as.function.owner_span, "BL2002", "static factories require module scope");
                 }
@@ -3229,6 +3267,9 @@ static bool register_module(Program *program, Module *module, Diagnostic *diag)
         if (!function && node->kind != AST_DECLARATION) {
             continue;
         }
+        if (function && node->as.function.receiver) {
+            continue;
+        }
         if (function && node->as.function.owner.length) {
             if (!register_factory(program, module, node, diag)) {
                 return false;
@@ -3276,6 +3317,107 @@ static bool register_module(Program *program, Module *module, Diagnostic *diag)
         }
     }
     module->global_count = (uint32_t)program->globals.count - module->global_first;
+    return true;
+}
+
+typedef struct {
+    Type type;
+    RecordMethod method;
+} ReceiverDeclaration;
+
+static int compare_receivers(const void *left, const void *right)
+{
+    const ReceiverDeclaration *a = left, *b = right;
+    if (a->type != b->type) return a->type < b->type ? -1 : 1;
+    return record_method_name_order(a->method.name, b->method.name);
+}
+
+static bool register_receivers(Program *program, Module *module, Diagnostic *diag)
+{
+    struct {
+        ReceiverDeclaration *data;
+        size_t count, capacity;
+    } declarations = {0};
+    bool ok = true;
+    for (const Node *node = module->statements; node && ok; node = node->next) {
+        if (node->kind != AST_FN || !node->as.function.receiver) continue;
+        uint32_t index = add_function(program, module, node, diag);
+        if (index == NO_INDEX) {
+            ok = false;
+            break;
+        }
+        Function *fn = program->functions.data[index];
+        const ParameterInfo *receiver = fn->parameters;
+        const Symbol *owner = record_symbol(program, receiver->type);
+        if (!owner || owner->module != module) {
+            diagnostic_set(diag, &module->source, receiver->span, "BL2001",
+                           "a receiver requires a named dictionary declared in this module");
+            ok = false;
+        } else if (node->as.function.exported && !owner->exported) {
+            diagnostic_set(diag, &module->source, receiver->span, "BL2002",
+                           "export the named dictionary before exporting its receiver method");
+            ok = false;
+        } else if (!VECTOR_PUSH(&declarations, ((ReceiverDeclaration){
+                       receiver->type, {fn->name, index, node->as.function.exported}}))) {
+            diagnostic_set(diag, &module->source, node->span, "BL0001", "cannot allocate receiver methods");
+            ok = false;
+        } else if (program->analyze) {
+            Span span = node->as.function.name_span;
+            ok = program_reference(program, diag, (SemanticReference){.source = &module->source,
+                .span = span, .target = &module->source, .target_span = span, .name = fn->name, .type = TYPE_FN,
+                .receiver_type = owner->type, .kind = SEMANTIC_FUNCTION, .callable = index,
+                .receiver_method = true, .declaration = true, .exported = node->as.function.exported});
+        }
+    }
+    if (ok && declarations.count > 1) {
+        qsort(declarations.data, declarations.count, sizeof *declarations.data, compare_receivers);
+    }
+    for (size_t first = 0; ok && first < declarations.count;) {
+        Type type = declarations.data[first].type;
+        size_t end = first + 1;
+        while (end < declarations.count && declarations.data[end].type == type) ++end;
+        RecordShape *shape = types_shape(&program->types, type);
+        size_t count = end - first;
+        shape->methods = arena_alloc(&program->types.arena, count * sizeof *shape->methods);
+        if (!shape->methods) {
+            diagnostic_set(diag, &module->source, (Span){0}, "BL0001", "cannot allocate receiver method table");
+            ok = false;
+            break;
+        }
+        shape->method_count = count;
+        for (size_t i = first; i < end; ++i) {
+            RecordMethod method = declarations.data[i].method;
+            if (i > first && text_equal(method.name, declarations.data[i - 1].method.name)) {
+                const Function *fn = program->functions.data[method.function];
+                diagnostic_set(diag, &module->source, fn->declaration->as.function.name_span, "BL2002",
+                               "duplicate receiver method '%.*s'", (int)method.name.length, method.name.data);
+                ok = false;
+                break;
+            }
+            shape->methods[i - first] = method;
+        }
+        first = end;
+    }
+    free(declarations.data);
+    return ok;
+}
+
+static bool check_receiver_fields(Program *program, Diagnostic *diag)
+{
+    for (size_t i = program->borrowed_types; i < program->types.count; ++i) {
+        const RecordShape *shape = program->types.data[i].shape;
+        if (!shape) continue;
+        for (size_t j = 0; j < shape->method_count; ++j) {
+            const RecordMethod *method = &shape->methods[j];
+            if (record_field(shape, method->name) != SIZE_MAX) {
+                const Function *fn = program->functions.data[method->function];
+                diagnostic_set(diag, &fn->module->source, fn->declaration->as.function.name_span, "BL2002",
+                               "receiver method '%.*s' conflicts with a named dictionary field",
+                               (int)method->name.length, method->name.data);
+                return false;
+            }
+        }
+    }
     return true;
 }
 
@@ -3339,7 +3481,10 @@ bool program_compile_modules(Program *program, Diagnostic *diag)
             return false;
         }
     }
-    if (!expand_records(program, diag)) return false;
+    for (size_t i = program->borrowed_order; i < program->order.count; ++i) {
+        if (!register_receivers(program, program->order.data[i], diag)) return false;
+    }
+    if (!expand_records(program, diag) || !check_receiver_fields(program, diag)) return false;
     for (size_t i = program->borrowed_functions; i < program->functions.count; ++i) {
         Function *fn = program->functions.data[i];
         if (fn->default_syntax && !compile_function(program, fn, diag, NULL)) {

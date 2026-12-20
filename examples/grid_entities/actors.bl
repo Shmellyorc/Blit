@@ -1,0 +1,68 @@
+import draw
+import input
+import "./grid" as g
+
+export player := dict { using g.entity }
+export npc := dict {
+    using g.entity
+    home : vec2
+    direction : int = 1
+    elapsed : float
+}
+export enemy := dict {
+    using g.entity
+    home : vec2
+    direction : int = 1
+    elapsed : float
+}
+export sign := dict { using g.entity }
+
+export fn (hero : player) update(delta : number) -> void
+    offset := vec2(0, 0)
+    if input.key_pressed("Left") then offset = vec2(-1, 0)
+    else if input.key_pressed("Right") then offset = vec2(1, 0)
+    else if input.key_pressed("Up") then offset = vec2(0, -1)
+    else if input.key_pressed("Down") then offset = vec2(0, 1)
+    end
+    if offset != vec2(0, 0) then g.move_requested.emit(hero.id, hero.cell + offset) end
+end
+
+export fn (walker : npc) update(delta : number) -> void
+    walker.elapsed += delta
+    if walker.elapsed < 0.45 then return end
+    walker.elapsed -= 0.45
+    if walker.cell.x >= walker.home.x + 2 then walker.direction = -1
+    else if walker.cell.x <= walker.home.x then walker.direction = 1
+    end
+    g.move_requested.emit(walker.id, walker.cell + vec2(walker.direction, 0))
+end
+
+export fn (guard : enemy) update(delta : number) -> void
+    guard.elapsed += delta
+    if guard.elapsed < 0.55 then return end
+    guard.elapsed -= 0.55
+    if guard.cell.y >= guard.home.y + 2 then guard.direction = -1
+    else if guard.cell.y <= guard.home.y then guard.direction = 1
+    end
+    g.move_requested.emit(guard.id, guard.cell + vec2(0, guard.direction))
+end
+
+export fn (marker : sign) update(delta : number) -> void
+end
+
+export fn (hero : player) draw() -> void
+    draw.rect(g.tile(hero.cell, 3), #66d9a2)
+end
+
+export fn (walker : npc) draw() -> void
+    draw.rect(g.tile(walker.cell, 4), #80b7ff)
+end
+
+export fn (guard : enemy) draw() -> void
+    draw.rect(g.tile(guard.cell, 3), #ee827d)
+end
+
+export fn (marker : sign) draw() -> void
+    draw.rect(g.tile(marker.cell, 2), #e9cb77)
+    draw.rect(g.tile(marker.cell, 5), #8f6947)
+end

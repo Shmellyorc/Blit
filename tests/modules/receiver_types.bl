@@ -1,0 +1,29 @@
+import time
+
+export base := dict { total : int }
+export counter := dict { using base }
+export countdown := dict { using base }
+export signal observed(total : int)
+
+fn (counter : counter) scale(amount : int) -> int
+    return amount * 2
+end
+
+export fn (unit : counter) advance(amount : int) -> int
+    unit.total += unit.scale(amount)
+    return unit.total
+end
+
+export fn (unit : countdown) advance(amount : int) -> int
+    unit.total -= amount
+    return unit.total
+end
+
+export fn (counter : counter) wait_and_advance(amount : int) -> int
+    await time.frame
+    return counter.advance(amount)
+end
+
+export fn (entry : counter) reject_free() -> void
+    free(entry)
+end

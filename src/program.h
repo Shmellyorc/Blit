@@ -141,6 +141,7 @@ typedef struct {
     bool declaration;
     bool exported;
     bool record_field;
+    bool receiver_method;
 } SemanticReference;
 
 typedef struct {

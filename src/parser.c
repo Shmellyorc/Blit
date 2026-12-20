@@ -218,11 +218,41 @@ static Node *signal_declaration(Parser *parser, Token start, bool exported)
     return result;
 }
 
-static Node *function(Parser *parser, Token start, bool named, bool exported)
+static Parameter *function_parameter(Parser *parser, bool typed)
+{
+    if (!expect(parser, TOK_NAME)) return NULL;
+    Token name = parser->previous;
+    Parameter *param = allocate(parser, sizeof *param);
+    if (!param) return NULL;
+    param->name = spelling(parser, name);
+    param->span = name.span;
+    if (typed && parser->current.kind != TOK_COLON) {
+        expect(parser, TOK_COLON);
+        return NULL;
+    }
+    param->type = match(parser, TOK_COLON) ? parse_type(parser, false) : TYPE_ANY;
+    return param->type == TYPE_INFER ? NULL : param;
+}
+
+static Node *function(Parser *parser, Token start, bool named, bool exported, bool receiver)
 {
     Node *result = node(parser, AST_FN, start.span);
     if (!result) {
         return NULL;
+    }
+    Parameter **tail = &result->as.function.parameters;
+    if (receiver) {
+        if (!expect(parser, TOK_LPAREN)) return NULL;
+        if (parser->layout && !VECTOR_PUSH(&parser->layout->receiver_lists, parser->previous.span)) {
+            diagnostic_set(parser->lexer.diag, parser->lexer.source, parser->previous.span, "BL0001",
+                           "cannot record receiver location");
+            return NULL;
+        }
+        Parameter *parameter = function_parameter(parser, true);
+        if (!parameter || !expect(parser, TOK_RPAREN)) return NULL;
+        result->as.function.receiver = true;
+        *tail = parameter;
+        tail = &parameter->next;
     }
     if (named) {
         if (!expect(parser, TOK_NAME)) {
@@ -230,7 +260,7 @@ static Node *function(Parser *parser, Token start, bool named, bool exported)
         }
         result->as.function.name = spelling(parser, parser->previous);
         result->as.function.name_span = parser->previous.span;
-        if (match(parser, TOK_DOT)) {
+        if (!receiver && match(parser, TOK_DOT)) {
             result->as.function.owner = result->as.function.name;
             result->as.function.owner_span = result->as.function.name_span;
             if (!expect(parser, TOK_NAME)) {
@@ -244,27 +274,19 @@ static Node *function(Parser *parser, Token start, bool named, bool exported)
     if (!expect(parser, TOK_LPAREN)) {
         return NULL;
     }
-    Parameter **tail = &result->as.function.parameters;
     if (parser->current.kind != TOK_RPAREN) {
         do {
-            if (!expect(parser, TOK_NAME)) {
-                return NULL;
-            }
-            Parameter *param = allocate(parser, sizeof *param);
-            if (!param) {
-                return NULL;
-            }
-            param->name = spelling(parser, parser->previous);
-            param->span = parser->previous.span;
-            param->type = match(parser, TOK_COLON) ? parse_type(parser, false) : TYPE_ANY;
-            if (param->type == TYPE_INFER) {
-                return NULL;
-            }
+            Parameter *param = function_parameter(parser, false);
+            if (!param) return NULL;
             *tail = param;
             tail = &param->next;
         } while (match(parser, TOK_COMMA));
     }
     if (!expect(parser, TOK_RPAREN)) {
+        return NULL;
+    }
+    if (receiver && parser->current.kind != TOK_ARROW) {
+        expect(parser, TOK_ARROW);
         return NULL;
     }
     result->as.function.implicit_result = !match(parser, TOK_ARROW);
@@ -533,7 +555,7 @@ static Node *prefix(Parser *parser, bool dictionary_value)
     case TOK_NIL:
         return node(parser, AST_NIL, token.span);
     case TOK_FN:
-        return function(parser, token, false, false);
+        return function(parser, token, false, false, false);
     case TOK_AWAIT: {
         Node *operand = field_expression(parser, 1, dictionary_value);
         if (!operand) {
@@ -1022,6 +1044,30 @@ static bool starts_return_value(Parser *parser)
     }
 }
 
+static bool skip_parameter_list(Parser *parser)
+{
+    if (!match(parser, TOK_LPAREN)) return false;
+    unsigned depth = 1;
+    while (depth && parser->current.kind != TOK_EOF && parser->current.kind != TOK_ERROR) {
+        TokenKind kind = advance(parser).kind;
+        if (kind == TOK_LPAREN) ++depth;
+        if (kind == TOK_RPAREN) --depth;
+    }
+    return depth == 0;
+}
+
+static bool starts_receiver(Parser *parser)
+{
+    Parser probe = *parser;
+    Diagnostic diagnostic = {0};
+    probe.lexer.diag = &diagnostic;
+    advance(&probe);
+    // An anonymous function may begin with a call. The explicit result arrow
+    // after the second parameter list distinguishes a receiver declaration.
+    return skip_parameter_list(&probe) && match(&probe, TOK_NAME) &&
+           skip_parameter_list(&probe) && probe.current.kind == TOK_ARROW;
+}
+
 static Node *statement(Parser *parser)
 {
     Token start = parser->current;
@@ -1038,7 +1084,11 @@ static Node *statement(Parser *parser)
     }
     if (kind == TOK_FN && parser->next.kind == TOK_NAME) {
         advance(parser);
-        return function(parser, start, true, exported);
+        return function(parser, start, true, exported, false);
+    }
+    if (kind == TOK_FN && parser->next.kind == TOK_LPAREN && (exported || starts_receiver(parser))) {
+        advance(parser);
+        return function(parser, start, true, exported, true);
     }
     if (exported) {
         diagnostic_set(parser->lexer.diag, parser->lexer.source, start.span, "BL1003",

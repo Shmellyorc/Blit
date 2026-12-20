@@ -17,7 +17,7 @@ typedef enum {
     VALUE_RECT_CENTER_METHOD, VALUE_RECT_CONTAINS_METHOD, VALUE_RECT_INTERSECTS_METHOD,
     VALUE_RECT_INTERSECTION_METHOD, VALUE_RECT_MERGE_METHOD, VALUE_RECT_GROW_METHOD, VALUE_COLOR_METHOD,
     VALUE_CHECKED_BINARY, VALUE_SPATIAL_INDEX, VALUE_PRELOAD_BATCH, VALUE_NINEPATCH,
-    VALUE_UI_BLUEPRINT, VALUE_UI_REFS,
+    VALUE_UI_BLUEPRINT, VALUE_UI_REFS, VALUE_RECORD_METHOD,
 } ValueKind;
 
 typedef struct String String;
@@ -63,6 +63,12 @@ typedef struct {
     ValueKind receiver;
     uint64_t claim;
 } BoundObjectMethod;
+
+typedef struct {
+    ObjectHandle handle;
+    uint32_t function;
+    uint64_t scene;
+} BoundRecordMethod;
 
 typedef struct {
     Text text;
@@ -141,6 +147,7 @@ typedef struct {
         BoundEnumMethod enum_method;
         BoundSignalMethod signal_method;
         BoundObjectMethod object_method;
+        BoundRecordMethod record_method;
         BoundStringMethod string_method;
         Vec2 vec2;
         Rect rect;

@@ -78,6 +78,7 @@ struct Node {
             Span owner_span;
             Parameter *parameters;
             Type result;
+            bool receiver;
             bool implicit_result;
             Node *body;
             bool exported;
@@ -119,6 +120,7 @@ typedef struct {
 typedef struct {
     SyntaxSpans blocks;
     SyntaxSpans prefix_operators;
+    SyntaxSpans receiver_lists;
 } SourceLayout;
 
 bool parse_source(const Source *source, Arena *arena, Types *types, Diagnostic *diag, Node **statements);

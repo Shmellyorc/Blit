@@ -1,0 +1,14 @@
+import "./receiver_types" as kinds
+
+local_counter := dict {}
+counter : any = local_counter()
+count := 0
+
+fn (unit : local_counter) advance() -> void
+    count += 1
+    kinds.observed.emit(count)
+end
+
+export fn update(delta : number) -> void
+    counter.advance()
+end

@@ -617,7 +617,7 @@ if(BUILD_TESTING)
         foreach(case IN ITEMS physics_frames physics_debug physics_sandbox animation_draw tilemap_draw tile_import_draw tile_background_draw
                               particles_draw platformer isometric mine particle_stress ui_draw ui_viewport ui_viewport_example
                               ui_showcase ui_windows ui_file_dialog ui_drag_drop
-                              ui_collection_drag tidelight runtime_overlay scene_frames
+                              ui_collection_drag tidelight grid_entities runtime_overlay scene_frames
                               scene_transitions scene_showcase)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
@@ -646,7 +646,8 @@ if(BUILD_TESTING)
     endif()
 
     foreach(case IN ITEMS
-            example execution numeric strings arrays dictionaries dictionary_literal_keys copy enums enum_defaults enum_conversion enum_dictionary_keys records packed_records errors defer closures
+            example execution numeric strings arrays dictionaries dictionary_literal_keys copy enums enum_defaults enum_conversion enum_dictionary_keys records packed_records
+            receiver_methods receiver_missing receiver_private receiver_conflict receiver_bad_type errors defer closures
             coroutines signals create static_leak host_clock math_library game_values geometry grid spatial
             random random_bounds random_iteration random_stale noise noise_bounds noise_fractal easing
             path path_invalid file_system fs_invalid_mode fs_invalid_text fs_stale_file fs_copy_file

@@ -56,9 +56,17 @@ typedef struct {
 } RecordField;
 
 typedef struct {
+    Text name;
+    uint32_t function;
+    bool exported;
+} RecordMethod;
+
+typedef struct {
     RecordField *fields;
     size_t count;
     size_t stride;
+    RecordMethod *methods;
+    size_t method_count;
 } RecordShape;
 
 typedef struct {
@@ -105,6 +113,8 @@ Type types_record(Types *types, const struct Module *module, Text name, const Re
 const struct Module *types_nominal_module(const Types *types, Type type);
 Type types_find_nominal(const Types *types, const struct Module *module, Text name);
 RecordShape *types_shape(const Types *types, Type type);
+int record_method_name_order(Text left, Text right);
+const RecordMethod *record_method(const RecordShape *shape, Text name);
 void types_finalize_records(Types *types, size_t first);
 Type types_reference(Types *types, TypeReference reference);
 const TypeReference *types_get_reference(const Types *types, Type type);
