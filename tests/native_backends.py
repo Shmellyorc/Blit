@@ -16,14 +16,15 @@ def outcome(result):
 
 def check_automatic_publish(blit, root, script, expected):
     config = root / "publish.json"
-    config.write_text(json.dumps({"name": "Automatic backend", "id": "blit.auto", "version": "0.2.0",
-                                  "package": {"embedded": False}}), encoding="utf-8")
+    manifest = {"name": "Automatic backend", "id": "blit.auto", "version": "0.2.0",
+                "package": {"embedded": False}}
     without_compiler = dict(os.environ, PATH=str(root))
     cases = (((), None, "aot"), ((), without_compiler, "jit"),
              (("--backend", "auto", "--cc", "/bin/sh"), None, "jit"),
              (("--backend", "vm"), None, "vm"))
     players = []
-    for flags, env, backend in cases:
+    for index, (flags, env, backend) in enumerate(cases, start=1):
+        config.write_text(json.dumps(dict(manifest, output=f"build/case-{index}")), encoding="utf-8")
         published = run(blit, "build", *flags, script, cwd=root, env=env)
         assert published.returncode == 0 and not published.stderr, published
         launcher = Path(published.stdout.strip())
@@ -48,7 +49,8 @@ free(bundle)
 ''', encoding="utf-8")
     for launcher, backend in players:
         pack = launcher.with_name(launcher.name + ".blpk").relative_to(root)
-        assert outcome(run(blit, inspect, "--", pack, cwd=root)) == (0, backend + "\n", "")
+        inspected = run(blit, inspect, "--", pack, cwd=root)
+        assert outcome(inspected) == (0, backend + "\n", ""), inspected
         assert outcome(run(launcher, cwd=root)) == expected
     inspect.unlink()
     script.write_bytes(source)
