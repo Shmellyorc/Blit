@@ -137,6 +137,14 @@ with sync_playwright() as pw:
                 )
                 assert page.locator(".beacon").evaluate("img => img.naturalWidth >= 1536")
                 assert page.locator(".hero [href^='/downloads/']").count() == 0
+                assert page.locator("#language").evaluate(
+                    "el => getComputedStyle(el, '::after').backgroundImage.includes('lookout.webp')"
+                )
+            elif route == f"/docs/{SDK_VERSION}/":
+                assert page.locator("#language").evaluate(
+                    """el => [getComputedStyle(el), getComputedStyle(el, '::after')]
+                        .every(style => style.backgroundImage === 'none')"""
+                )
             elif route == "/why-blit/":
                 assert header_typography(page) == home_type, (width, "Home and Why Blit header typography")
             overflow = page.evaluate("document.documentElement.scrollWidth-innerWidth")

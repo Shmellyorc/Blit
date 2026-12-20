@@ -378,7 +378,7 @@ body:has(.home) {
   color: var(--gold);
 }
 .effects p,
-#language p {
+.home #language p {
   margin: 0.8em 0;
   font-size: 0.9em;
   max-width: 23em;
@@ -431,7 +431,7 @@ body:has(.home) {
   aspect-ratio: 2;
   object-fit: cover;
 }
-#language {
+.home #language {
   display: grid;
   grid-template-columns: 34% 45%;
   gap: 2%;
@@ -440,7 +440,7 @@ body:has(.home) {
   position: relative;
   background: linear-gradient(175deg, transparent, #141d35);
 }
-#language:after {
+.home #language:after {
   content: "";
   position: absolute;
   inset: 0 0 0 auto;
@@ -451,15 +451,15 @@ body:has(.home) {
     linear-gradient(transparent, #000 21% 72%, transparent);
   mask-composite: intersect;
 }
-#language .listing {
+.home #language .listing {
   z-index: 1;
   font-size: 0.84em;
   align-self: center;
 }
-#language .listing pre {
+.home #language .listing pre {
   padding-block: 0.9em;
 }
-#language + .strip {
+.home #language + .strip {
   margin: 0;
   padding: 1% 3.7% 1%;
   background: linear-gradient(#141d35, #1b2545);
@@ -1384,16 +1384,16 @@ dialog input {
       linear-gradient(90deg, transparent 14%, #0002 43%, #000 62%),
       linear-gradient(#000 84%, transparent);
   }
-  #language {
+  .home #language {
     grid-template-columns: 39% 59%;
     padding: 1em 4% 8em;
   }
-  #language:after {
+  .home #language:after {
     height: 8em;
     top: auto;
     background-position: 50% 55%;
   }
-  #language + .strip {
+  .home #language + .strip {
     margin: 0;
     padding-block: 1.2em;
   }
@@ -1469,7 +1469,7 @@ dialog input {
   }
   .effects,
   .triptych,
-  #language,
+  .home #language,
   .designer-gallery,
   .platforms,
   .showcase {
@@ -1492,7 +1492,7 @@ dialog input {
   .triptych p,
   .effects p,
   .ticks,
-  #language p {
+  .home #language p {
     font-size: 1.05em;
   }
   .strip {
@@ -1505,23 +1505,23 @@ dialog input {
   .feature h2 {
     margin: 0.46em 0;
   }
-  #language {
+  .home #language {
     padding-bottom: 1.4em;
   }
-  #language > div:first-child {
+  .home #language > div:first-child {
     position: relative;
     z-index: 1;
   }
-  #language:after {
+  .home #language:after {
     height: 32%;
     width: 32%;
     top: 19%;
     background-position: 50% 40%;
   }
-  #language p {
+  .home #language p {
     max-width: 70%;
   }
-  #language .listing {
+  .home #language .listing {
     font-size: 0.91em;
   }
   .outro {
