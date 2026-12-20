@@ -315,9 +315,9 @@ jobs:
         if: matrix.target == 'linux-x64' && env.BLIT_QUICK_CHECK != 'true'
         run: |
           python -m pip install playwright==1.66.0
-          python -m playwright install --with-deps --only-shell chromium
+          chrome=$(command -v google-chrome)
           python -B tests/browser_runtime.py --blit build/blit \
-            --runtime-dir browser-sdk/share/blit/targets --renderer webgl2 \
+            --runtime-dir browser-sdk/share/blit/targets --chromium "$chrome" --renderer webgl2 \
             --simulate-no-adapter --browser-flag=--use-angle=swiftshader
       - name: Stage SDK and runtime
         if: env.BLIT_QUICK_CHECK != 'true'
