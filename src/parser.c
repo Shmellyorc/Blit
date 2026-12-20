@@ -7,12 +7,14 @@ typedef struct {
     Arena *arena;
     Types *types;
     SourceLayout *layout;
+    BuiltinTypeUses *builtin_types;
     Token previous;
     Token current;
     Token next;
     unsigned depth;
     unsigned block_depth;
     bool probing_field;
+    bool recover_calls;
 } Parser;
 
 enum { MAX_SYNTAX_DEPTH = 128 };
@@ -101,6 +103,11 @@ static Type parse_type_inner(Parser *parser, bool function_result, unsigned dept
         if (type != TYPE_ENUM && text_equal(name, text_from_cstr(type_name(type))) &&
             (function_result || type != TYPE_VOID)) {
             advance(parser);
+            if (parser->builtin_types && !VECTOR_PUSH(parser->builtin_types, ((BuiltinTypeUse){token.span, type}))) {
+                diagnostic_set(parser->lexer.diag, parser->lexer.source, token.span, "BL0001",
+                               "cannot record built-in type location");
+                return TYPE_INFER;
+            }
             if ((type == TYPE_ARRAY || type == TYPE_DICT) && match(parser, TOK_LBRACKET)) {
                 Type key = TYPE_INFER;
                 if (type == TYPE_DICT) {
@@ -628,14 +635,19 @@ static Node *call(Parser *parser, Node *callee)
                 return NULL;
             }
             arg->value = expression(parser, 1);
-            if (!arg->value || !expression_height(parser, result, arg->value)) {
+            if (!arg->value) {
+                if (parser->recover_calls && parser->lexer.diag->code &&
+                    strcmp(parser->lexer.diag->code, "BL1003") == 0) break;
+                return NULL;
+            }
+            if (!expression_height(parser, result, arg->value)) {
                 return NULL;
             }
             *tail = arg;
             tail = &arg->next;
         } while (match(parser, TOK_COMMA));
     }
-    if (!expect(parser, TOK_RPAREN)) {
+    if (!expect(parser, TOK_RPAREN) && !parser->recover_calls) {
         return NULL;
     }
     result->span.end = parser->previous.span.end;
@@ -703,6 +715,8 @@ static bool starts_dictionary_entry(Parser *parser, size_t previous_end)
     probe.arena = &arena;
     probe.types = &types;
     probe.layout = NULL;
+    probe.builtin_types = NULL;
+    probe.recover_calls = false;
     probe.lexer.diag = &diagnostic;
     probe.probing_field = true;
     bool entry = expression(&probe, 1) && !diagnostic.code && probe.current.kind == TOK_DECLARE &&
@@ -1181,13 +1195,15 @@ static Node *block(Parser *parser)
     return first;
 }
 
-bool parse_source_layout(const Source *source, Arena *arena, Types *types, Diagnostic *diag,
-                         Node **statements, SourceLayout *layout)
+bool parse_source_options(const Source *source, Arena *arena, Types *types, Diagnostic *diag,
+                          Node **statements, SourceParseOptions options)
 {
     if (!source_validate_utf8(source, diag)) {
         return false;
     }
-    Parser parser = {.lexer = {.source = source, .diag = diag}, .arena = arena, .types = types, .layout = layout};
+    Parser parser = {.lexer = {.source = source, .diag = diag}, .arena = arena, .types = types,
+                     .layout = options.layout, .builtin_types = options.builtin_types,
+                     .recover_calls = options.recover_calls};
     parser.current = lexer_next(&parser.lexer);
     parser.next = lexer_next(&parser.lexer);
     *statements = block(&parser);
@@ -1196,5 +1212,5 @@ bool parse_source_layout(const Source *source, Arena *arena, Types *types, Diagn
 
 bool parse_source(const Source *source, Arena *arena, Types *types, Diagnostic *diag, Node **statements)
 {
-    return parse_source_layout(source, arena, types, diag, statements, NULL);
+    return parse_source_options(source, arena, types, diag, statements, (SourceParseOptions){0});
 }

@@ -188,6 +188,7 @@ typedef struct {
     bool borrowed_root;
     bool analyze;
     bool analyze_assets;
+    bool discover_members;
     bool recover_syntax;
     bool debug_info;
     bool from_image;

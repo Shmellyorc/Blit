@@ -123,8 +123,25 @@ typedef struct {
     SyntaxSpans receiver_lists;
 } SourceLayout;
 
+typedef struct {
+    Span span;
+    Type type;
+} BuiltinTypeUse;
+
+typedef struct {
+    BuiltinTypeUse *data;
+    size_t count;
+    size_t capacity;
+} BuiltinTypeUses;
+
+typedef struct {
+    SourceLayout *layout;
+    BuiltinTypeUses *builtin_types;
+    bool recover_calls;
+} SourceParseOptions;
+
 bool parse_source(const Source *source, Arena *arena, Types *types, Diagnostic *diag, Node **statements);
-bool parse_source_layout(const Source *source, Arena *arena, Types *types, Diagnostic *diag,
-                         Node **statements, SourceLayout *layout);
+bool parse_source_options(const Source *source, Arena *arena, Types *types, Diagnostic *diag,
+                          Node **statements, SourceParseOptions options);
 
 #endif

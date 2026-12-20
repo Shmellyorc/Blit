@@ -11,6 +11,7 @@ uint32_t color_multiply(uint32_t first, uint32_t second);
 Value color_literal(Text text);
 Type game_member_type(Type type, Text name);
 NativeMember game_member_at(Type type, size_t index);
+const struct ParameterInfo *game_vector_parameter(VectorMethod method);
 size_t game_member_count(Type type);
 double vec2_distance(Vec2 first, Vec2 second);
 const char *game_member(Value receiver, Text name, Value *result);

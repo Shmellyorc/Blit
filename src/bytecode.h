@@ -47,7 +47,7 @@ typedef struct {
     bool reverse;
 } RangeSite;
 
-typedef struct {
+typedef struct ParameterInfo {
     Text name;
     Type type;
     Span span;
@@ -580,8 +580,11 @@ typedef enum { TIMER_FINISHED, TIMER_RUNNING, TIMER_DURATION, TIMER_REPEAT, TIME
 typedef enum { TILE_ROOM_MAP, TILE_ROOM_DATA, TILE_ROOM_INDEX } TileRoomMember;
 Type native_timer_member(Text name, TimerMember *result);
 bool native_signal_method(Text name, SignalMethod *result);
+extern const ParameterInfo native_signal_listener;
 NativeMember native_member_at(Type type, size_t index);
 NativeId native_method(Type receiver, Text name);
+NativeId native_type_constructor(Type type);
+NativeId native_static_method_at(Type type, size_t index);
 
 typedef struct {
     uint32_t functions;

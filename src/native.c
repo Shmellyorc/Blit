@@ -3411,6 +3411,8 @@ static const Text signal_methods[] = {
     [SIGNAL_CONNECT] = TEXT("connect"), [SIGNAL_DISCONNECT] = TEXT("disconnect"), [SIGNAL_EMIT] = TEXT("emit"),
 };
 
+const ParameterInfo native_signal_listener = {.name = TEXT("listener"), .type = TYPE_FN};
+
 static const NativeMember tile_room_members[] = {
     [TILE_ROOM_MAP] = {.name = TEXT("map"), .type = TYPE_TILEMAP},
     [TILE_ROOM_DATA] = {.name = TEXT("data"), .type = TYPE_DICT},
@@ -3450,6 +3452,13 @@ static const struct { Type receiver; NativeId first, last; } method_ranges[] = {
     {TYPE_CHECKED_BINARY, NATIVE_CHECKED_READ_U8, NATIVE_CHECKED_SAVE},
 };
 
+static NativeMember callable_member(const Native *method)
+{
+    return (NativeMember){.name = method->name, .type = TYPE_FN, .call_result = method->result,
+                          .parameters = method->parameters, .parameter_count = method->parameter_count,
+                          .minimum_arguments = method->minimum_arguments};
+}
+
 NativeMember native_member_at(Type type, size_t index)
 {
     Type base = native_enum(type) ? TYPE_ENUM : type_base(type);
@@ -3463,8 +3472,7 @@ NativeMember native_member_at(Type type, size_t index)
     for (size_t i = 0; i < sizeof method_ranges / sizeof *method_ranges; ++i) {
         if (base == method_ranges[i].receiver &&
             index <= (size_t)(method_ranges[i].last - method_ranges[i].first)) {
-            const Native *method = &natives[method_ranges[i].first + index];
-            return (NativeMember){method->name, TYPE_FN, method->result};
+            return callable_member(&natives[method_ranges[i].first + index]);
         }
     }
     switch (type_base(type)) {
@@ -3478,12 +3486,16 @@ NativeMember native_member_at(Type type, size_t index)
         return index == UI_EVENT_COUNT ? (NativeMember){.name = TEXT("refs"), .type = TYPE_UI_REFS} :
                                        (NativeMember){.name = ui_event_name(index), .type = TYPE_SIGNAL};
     case TYPE_SIGNAL:
-        return index < sizeof signal_methods / sizeof *signal_methods ?
-               (NativeMember){.name = signal_methods[index], .type = TYPE_FN} : (NativeMember){0};
+        if (index >= sizeof signal_methods / sizeof *signal_methods) return (NativeMember){0};
+        if (index == SIGNAL_EMIT) {
+            return (NativeMember){.name = signal_methods[index], .type = TYPE_FN, .call_result = TYPE_VOID,
+                                  .parameter_count = NO_INDEX};
+        }
+        return (NativeMember){.name = signal_methods[index], .type = TYPE_FN, .call_result = TYPE_VOID,
+                              .parameters = &native_signal_listener, .parameter_count = 1, .minimum_arguments = 1};
     case TYPE_RANDOM_GENERATOR:
         if (index <= NATIVE_RANDOM_SHUFFLE - NATIVE_RANDOM_SEED) {
-            const Native *method = &natives[NATIVE_RANDOM_SEED + index];
-            return (NativeMember){method->name, TYPE_FN, method->result};
+            return callable_member(&natives[NATIVE_RANDOM_SEED + index]);
         }
         return (NativeMember){0};
     default: return (NativeMember){0};
@@ -3504,4 +3516,19 @@ NativeId native_method(Type receiver, Text name)
         }
     }
     return NATIVE_COUNT;
+}
+
+NativeId native_type_constructor(Type type)
+{
+    if (type <= TYPE_INFER || type >= TYPE_BUILTIN_COUNT) return NATIVE_COUNT;
+    Text name = text_from_cstr(type_name(type));
+    for (size_t i = 0;; ++i) {
+        NativeId id = native_builtin_at(i);
+        if (id == NATIVE_COUNT || (natives[id].result == type && text_equal(natives[id].name, name))) return id;
+    }
+}
+
+NativeId native_static_method_at(Type type, size_t index)
+{
+    return type == TYPE_COLOR && index == 0 ? NATIVE_COLOR_FROM_HSV : NATIVE_COUNT;
 }

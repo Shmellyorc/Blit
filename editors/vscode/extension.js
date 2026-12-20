@@ -78,6 +78,7 @@ async function activate(context) {
             outputChannel: output,
             initializationOptions: {
                 blueprintDocuments: true,
+                builtinDocuments: true,
                 assetPathCompletionCommand: "editor.action.triggerSuggest",
             },
             synchronize: { fileEvents: blueprintFiles },
@@ -92,6 +93,12 @@ async function activate(context) {
             onDidChange: blueprintChanges.event,
             provideTextDocumentContent(uri, token) {
                 return client.sendRequest("blit/blueprintContents", { uri: uri.toString() }, token);
+            },
+        }),
+        vscode.workspace.registerTextDocumentContentProvider("blit-builtin", {
+            provideTextDocumentContent(uri, token) {
+                const type = uri.path.replace(/^\//, "").replace(/\.md$/, "");
+                return client.sendRequest("blit/builtinReference", { type }, token);
             },
         }));
     try {

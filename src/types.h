@@ -5,11 +5,15 @@
 
 typedef uint32_t Type;
 struct Module;
+struct ParameterInfo;
 
 typedef struct {
     Text name;
     Type type;
     Type call_result;
+    const struct ParameterInfo *parameters;
+    uint32_t parameter_count;
+    uint32_t minimum_arguments;
 } NativeMember;
 
 enum {

@@ -98,8 +98,14 @@ ownership warnings and related locations for errors in imported modules.
 Open editor buffers take priority over disk files, including imported files that
 have yet to be saved. Use an existing directory as the project root. Completion
 suggests native libraries, quoted project paths, module exports, enum members and
-named dictionary fields. `textDocument/formatting` honors the client's indent
+typed fields and methods. `textDocument/formatting` honors the client's indent
 width from 1 to 16 and its choice of spaces or tabs.
+
+Clients with a read-only Markdown provider can set `builtinDocuments: true`
+in `initializationOptions`. Go to Definition on a built-in type returns a
+`blit-builtin` URI. Request its content with `blit/builtinReference` and a
+`type` string such as `vec2`. The same SDK reference is available through
+`blitls --builtin TYPE`.
 
 For saved UI blueprints in the workspace, the language server completes
 asset paths and exposed names. Go to Definition on an exposed name opens

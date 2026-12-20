@@ -13963,8 +13963,6 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
         return invoke_signal(vm, caller, value.as.signal_method, site, destination, captured);
     }
     if (value.kind == VALUE_VECTOR_METHOD) {
-        static const ParameterInfo dot = {.name = {"other", 5}, .type = TYPE_VEC2};
-        static const ParameterInfo rotated = {.name = {"angle", 5}, .type = TYPE_NUMBER};
         BoundVectorMethod method = value.as.vector_method;
         if (method.method >= VECTOR_LENGTH_SQUARED) {
             unsigned offset = (unsigned)(method.method - VECTOR_LENGTH_SQUARED);
@@ -13973,8 +13971,7 @@ static bool invoke(Vm *vm, Frame caller, Value value, CallSite site, uint32_t de
             return native_result(vm, native,
                                  execute_native(vm, &caller, native, site, destination, captured, awaited, &receiver));
         }
-        const ParameterInfo *parameter = method.method == VECTOR_DOT ? &dot :
-                                         method.method == VECTOR_ROTATED ? &rotated : NULL;
+        const ParameterInfo *parameter = game_vector_parameter(method.method);
         uint32_t count = parameter ? 1 : 0;
         Slot argument = {0};
         if (!bind_arguments(vm, &caller, site, parameter, count, count, &argument, ARGUMENT_BORROW, captured)) {
@@ -14167,9 +14164,8 @@ static bool invoke_signal(Vm *vm, Frame caller, BoundSignalMethod method, CallSi
         }
         ok = dispatch_signal(vm, caller, method.handle, state, site, captured);
     } else {
-        static const ParameterInfo parameter = {.name = {"listener", 8}, .type = TYPE_FN};
         Slot argument = {0};
-        ok = bind_arguments(vm, &caller, site, &parameter, 1, 1, &argument, ARGUMENT_BORROW, captured);
+        ok = bind_arguments(vm, &caller, site, &native_signal_listener, 1, 1, &argument, ARGUMENT_BORROW, captured);
         if (ok) {
             uint64_t bound_scene = value_script_scene(argument.value);
             Scene *registrar = caller.scene;

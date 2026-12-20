@@ -1,4 +1,5 @@
 #include "game_value.h"
+#include "bytecode.h"
 #include "geometry.h"
 #include "math_library.h"
 
@@ -138,9 +139,20 @@ NativeMember game_member_at(Type type, size_t index)
 {
     size_t count;
     const Member *members = game_members(type, &count);
-    return index < count ? (NativeMember){text_from_cstr(members[index].name), members[index].type,
-                                         members[index].call_result} :
-                           (NativeMember){0};
+    if (index >= count) return (NativeMember){0};
+    const Member *member = &members[index];
+    const ParameterInfo *parameter = type == TYPE_VEC2 && member->type == TYPE_FN ?
+        game_vector_parameter((VectorMethod)(index - 2)) : NULL;
+    return (NativeMember){.name = text_from_cstr(member->name), .type = member->type,
+                          .call_result = member->call_result, .parameters = parameter,
+                          .parameter_count = parameter ? 1 : 0, .minimum_arguments = parameter ? 1 : 0};
+}
+
+const ParameterInfo *game_vector_parameter(VectorMethod method)
+{
+    static const ParameterInfo dot = {.name = {"other", 5}, .type = TYPE_VEC2};
+    static const ParameterInfo rotated = {.name = {"angle", 5}, .type = TYPE_NUMBER};
+    return method == VECTOR_DOT ? &dot : method == VECTOR_ROTATED ? &rotated : NULL;
 }
 
 size_t game_member_count(Type type)

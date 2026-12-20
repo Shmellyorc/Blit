@@ -1458,22 +1458,28 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
     }
     const Node *source = member ? node->as.member.object : node->as.index.object;
     Span index_span = member ? node->as.member.name_span : node->as.index.index->span;
+    NativeId color_method = native_static_method_at(TYPE_COLOR, 0);
     if (member && source->kind == AST_NAME && text_equal(source->as.text, natives[NATIVE_COLOR].name) &&
-        text_equal(node->as.member.name, natives[NATIVE_COLOR_FROM_HSV].name)) {
+        text_equal(node->as.member.name, natives[color_method].name)) {
         Binding binding;
         if (!resolve_binding(c, source, &binding, false)) {
             return expression_type(TYPE_INFER);
         }
         if (binding.slot == NO_INDEX && binding.callable == NATIVE_COLOR) {
-            if (c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
-                .source = &c->fn->module->source, .span = index_span, .name = node->as.member.name, .type = TYPE_FN,
-                .kind = SEMANTIC_FUNCTION, .callable = NATIVE_COLOR_FROM_HSV, .native = true})) {
-                return expression_type(TYPE_INFER);
+            if (c->program->analyze) {
+                const Source *origin = &c->fn->module->source;
+                if (!program_reference(c->program, c->diag, (SemanticReference){.source = origin,
+                        .span = identifier_span(origin, source), .name = source->as.text, .type = TYPE_COLOR,
+                        .kind = SEMANTIC_TYPE, .callable = NO_INDEX, .native = true}) ||
+                    !program_reference(c->program, c->diag, (SemanticReference){.source = origin,
+                        .span = index_span, .name = node->as.member.name, .type = TYPE_FN,
+                        .receiver_type = TYPE_COLOR, .kind = SEMANTIC_FUNCTION, .callable = color_method,
+                        .native = true})) return expression_type(TYPE_INFER);
             }
-            instruction(c, node->span, OP_NATIVE, dst, NATIVE_COLOR_FROM_HSV, 0);
+            instruction(c, node->span, OP_NATIVE, dst, color_method, 0);
             Expr result = expression_type(TYPE_FN);
             result.native = true;
-            result.callable = NATIVE_COLOR_FROM_HSV;
+            result.callable = color_method;
             return result;
         }
     }
@@ -1561,6 +1567,9 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
         return expression_type(TYPE_ANY);
     }
     const char *unknown = native_member_error(base);
+    if (member && c->program->discover_members && !unknown && !member_reference(c, node, object, TYPE_INFER)) {
+        return expression_type(TYPE_INFER);
+    }
     if (!c->diag->code && base != TYPE_DICT && base != TYPE_ANY && !unknown &&
         (member || (base != TYPE_STRING && base != TYPE_ARRAY))) {
         error(c, source->span, "BL2001", member ? "member access requires a dictionary" :
@@ -1579,6 +1588,16 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
     instruction(c, node->span, OP_INDEX, dst, dst, index);
     Type element = base == TYPE_ARRAY ? types_element(&c->program->types, object.type) :
         base == TYPE_DICT ? TYPE_ANY : base == TYPE_SIGNAL || base == TYPE_RANDOM_GENERATOR ? TYPE_FN : base;
+    if (base == TYPE_DICT && c->program->discover_members) {
+        // Missing dictionary keys yield nil. Use the value type for editor discovery only.
+        element = types_element(&c->program->types, object.type);
+        if (!member) {
+            const RecordShape *record = types_shape(&c->program->types, object.type);
+            Text field = literal_string(position);
+            size_t offset = record && field.data ? record_field(record, field) : SIZE_MAX;
+            if (offset != SIZE_MAX) element = record->fields[offset].type;
+        }
+    }
     if (member && unknown) {
         NativeMember field = find_native_member(base, node->as.member.name);
         element = field.type;
@@ -1589,7 +1608,7 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
             error(c, index_span, "BL2002", "%s", unknown);
         }
         Expr result = expression_type(type_is_number(element) ? TYPE_NUMBER : element);
-        result.call_result = field.call_result;
+        result.call_result = base == TYPE_SIGNAL ? TYPE_INFER : field.call_result;
         if (element == TYPE_UI_REFS) result.blueprint = object.blueprint;
         return result;
     } else if (game_value_type(base) || base == TYPE_TIMER || base == TYPE_TILE_ROOM) {

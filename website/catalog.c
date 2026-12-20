@@ -5,16 +5,21 @@
 
 static bool exported[NATIVE_COUNT];
 
+static void parameters(const ParameterInfo *values, uint32_t count, uint32_t required)
+{
+    if (count == NO_INDEX) printf("\t...");
+    else for (size_t i = 0; i < count; i++) {
+        const ParameterInfo *p = values + i;
+        printf("\t%s%s : %s", i >= required ? "?" : "", p->name.data, type_name(p->type));
+    }
+    puts("");
+}
+
 static void signature(const char *module, const Native *fn, const char *kind)
 {
     if (fn != &native_dict_add) exported[fn - natives] = true;
     printf("%s\t%s\t%s\t%s", module, fn->name.data, kind, type_name(fn->result));
-    if (fn->parameter_count == NO_INDEX) printf("\t...");
-    else for (size_t i = 0; i < fn->parameter_count; i++) {
-        const ParameterInfo *p = fn->parameters + i;
-        printf("\t%s%s : %s", i >= fn->minimum_arguments ? "?" : "", p->name.data, type_name(p->type));
-    }
-    puts("");
+    parameters(fn->parameters, fn->parameter_count, fn->minimum_arguments);
 }
 
 int main(void)
@@ -24,7 +29,13 @@ int main(void)
         signature("core", &natives[id], "function");
     }
     signature("core", &native_dict_add, "function");
-    signature("color", &natives[NATIVE_COLOR_FROM_HSV], "method");
+    for (Type type = TYPE_ANY; type < TYPE_BUILTIN_COUNT; ++type) {
+        for (size_t i = 0;; ++i) {
+            NativeId id = native_static_method_at(type, i);
+            if (id == NATIVE_COUNT) break;
+            signature(type_name(type), &natives[id], "method");
+        }
+    }
     size_t count;
     const NativeLibrary *libraries = native_libraries(&count);
     for (size_t i = 0; i < count; ++i) {
@@ -68,13 +79,10 @@ int main(void)
             NativeId id = native_method(t, m.name);
             if (t == TYPE_RANDOM_GENERATOR) id = NATIVE_RANDOM_SEED + i;
             if (id != NATIVE_COUNT) signature(type_name(t), &natives[id], "method");
-            else if (t == TYPE_VEC2 && m.type == TYPE_FN)
-                printf("vec2\t%s\tmethod\t%s%s\n", m.name.data, type_name(m.call_result),
-                       !strcmp(m.name.data, "dot") ? "\tother : vec2" :
-                       !strcmp(m.name.data, "rotated") ? "\tangle : number" : "");
-            else if (t == TYPE_SIGNAL)
-                printf("signal\t%s\tmethod\tvoid\t%s\n", m.name.data, i == SIGNAL_EMIT ? "..." : "callback : fn");
-            else printf("%s\t%s\tfield\t%s\n", type_name(t), m.name.data, type_name(m.type));
+            else if (m.type == TYPE_FN) {
+                printf("%s\t%s\tmethod\t%s", type_name(t), m.name.data, type_name(m.call_result));
+                parameters(m.parameters, m.parameter_count, m.minimum_arguments);
+            } else printf("%s\t%s\tfield\t%s\n", type_name(t), m.name.data, type_name(m.type));
         }
     }
     for (NativeId id = NATIVE_ENUM_NAMES; id <= NATIVE_ENUM_CONTAINS; ++id)

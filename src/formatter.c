@@ -221,7 +221,7 @@ bool format_source(const Source *source, FormatOptions options, Diagnostic *diag
     Arena arena = {0};
     Types types = {0};
     Node *statements = NULL;
-    bool ok = parse_source_layout(source, &arena, &types, diag, &statements, &layout);
+    bool ok = parse_source_options(source, &arena, &types, diag, &statements, (SourceParseOptions){.layout = &layout});
     types_destroy(&types);
     arena_destroy(&arena);
     Formatter fmt = {.source = source, .options = options};

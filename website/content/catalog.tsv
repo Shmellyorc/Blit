@@ -1384,8 +1384,8 @@ color	lerp	method	color	target : color	amount : float
 color	to_hsv	method	dict
 color	lighten	method	color	amount : float
 color	darken	method	color	amount : float
-signal	connect	method	void	callback : fn
-signal	disconnect	method	void	callback : fn
+signal	connect	method	void	listener : fn
+signal	disconnect	method	void	listener : fn
 signal	emit	method	void	...
 random_generator	seed	method	void	seed : int
 random_generator	int	method	number	minimum : int	maximum : int

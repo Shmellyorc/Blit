@@ -383,6 +383,8 @@ static bool initialize(LanguageServer *server, Heap *heap, Value params, Value i
     Value options = wire_get(heap, params, "initializationOptions");
     Value blueprints = wire_get(heap, options, "blueprintDocuments");
     server->blueprint_documents = blueprints.kind == VALUE_BOOL && blueprints.as.boolean;
+    Value builtins = wire_get(heap, options, "builtinDocuments");
+    server->builtin_documents = builtins.kind == VALUE_BOOL && builtins.as.boolean;
     Value path_command = wire_get(heap, options, "assetPathCompletionCommand");
     if (wire_text(path_command).length) {
         value_retain(path_command);
@@ -486,6 +488,16 @@ static bool dispatch(LanguageServer *server, Heap *heap, Value root, bool *exit)
             string_builder_destroy(&out.builder);
             return send_error(id, -32602, error);
         }
+    } else if (equals(method, "blit/builtinReference")) {
+        WireOutput markdown = {0};
+        bool found = lsp_builtin_reference(wire_text(wire_get(heap, params, "type")), &markdown);
+        if (!found || markdown.failed) {
+            string_builder_destroy(&markdown.builder);
+            string_builder_destroy(&out.builder);
+            return send_error(id, found ? -32603 : -32602, found ? "cannot build reference" : "unknown built-in type");
+        }
+        wire_string(&out, string_text(markdown.builder.string));
+        string_builder_destroy(&markdown.builder);
     } else {
         Value object = wire_get(heap, params, "textDocument");
         Text uri = wire_text(wire_get(heap, object, "uri"));
@@ -503,13 +515,27 @@ static bool dispatch(LanguageServer *server, Heap *heap, Value root, bool *exit)
 
 int blit_cli(int argc, char **argv)
 {
+    if (argc == 3 && strcmp(argv[1], "--builtin") == 0) {
+        WireOutput markdown = {0};
+        bool found = lsp_builtin_reference(text_from_cstr(argv[2]), &markdown);
+        if (found && !markdown.failed) {
+            Text contents = string_text(markdown.builder.string);
+            size_t written = fwrite(contents.data, 1, contents.length, stdout);
+            string_builder_destroy(&markdown.builder);
+            return written == contents.length ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
+        string_builder_destroy(&markdown.builder);
+        fputs(found ? "cannot build reference\n" : "unknown built-in type\n", stderr);
+        return EXIT_FAILURE;
+    }
     if (argc == 2 && strcmp(argv[1], "--help") == 0) {
         fputs("Usage: blitls [--stdio]\n"
-              "Run the Blit language server using JSON-RPC over standard input and output.\n", stdout);
+              "       blitls --builtin TYPE\n"
+              "Run the language server over standard input and output or print a built-in API reference.\n", stdout);
         return EXIT_SUCCESS;
     }
     if (argc != 1 && (argc != 2 || strcmp(argv[1], "--stdio") != 0)) {
-        fputs("Usage: blitls [--stdio]\n", stderr);
+        fputs("Usage: blitls [--stdio]\n       blitls --builtin TYPE\n", stderr);
         return 2;
     }
     if (!wire_binary_stdio()) {

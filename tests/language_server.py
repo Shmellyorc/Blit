@@ -1516,6 +1516,92 @@ print(card.refs.missing)
         plain.send("exit")
         assert plain.proc.wait(timeout=8) == 0
 
+with tempfile.TemporaryDirectory(prefix="blit member discovery ") as temporary, Client() as client:
+    root = Path(temporary).resolve()
+    missing_key = root / "missing_key.bl"
+    missing_key.write_text("""positions : dict[int, vec2] = {}
+fn fallback() -> vec2
+    position := positions[7]
+    if position == nil then return vec2(1, 2) end
+    return position
+end
+assert(fallback() == vec2(1, 2))
+free(positions)
+""", encoding="utf-8")
+    replay = subprocess.run([BLIT, missing_key], cwd=root, capture_output=True, timeout=8)
+    assert replay.returncode == 0 and not replay.stderr, replay
+    members = root / "actors.bl"
+    members.write_text("""export entity := dict { target : vec2 }
+export actor := dict { using entity, bounds : rect }
+export fn (unit : actor) route(destination : vec2) -> vec2
+    return unit.target.move_toward(destination, 1)
+end
+fn (unit : actor) secret() -> void end
+""", encoding="utf-8")
+    uri = (root / "main.bl").as_uri()
+    setup = """import actors
+current := actors.actor()
+global_target : vec2 = vec2(0, 0)
+positions : array[vec2] = [vec2(0, 0)]
+by_id : dict[int, vec2] = {0 := vec2(0, 0)}
+dynamic : any = current
+fn destination() -> vec2 return current.target end
+"""
+    client.query("initialize", {"rootUri": root.as_uri(), "capabilities": {},
+                                "initializationOptions": {"builtinDocuments": True}})
+    client.send("initialized")
+    client.send("textDocument/didOpen", {"textDocument": {
+        "uri": uri, "languageId": "blit", "version": 1, "text": setup}})
+    assert client.diagnostics(uri, 1) == []
+
+    def member_choices(expression, version):
+        source = setup + expression
+        client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version},
+                                               "contentChanges": [{"text": source}]})
+        items = client.query("textDocument/completion", choose(uri, source, 7, expression, True))
+        return {item["label"]: item for item in items}
+
+    for version, expression in enumerate(("global_target.", "current.target.", 'current["target"].',
+                                          "positions[0].", "by_id[0].", "destination().",
+                                          "current.bounds.position.", "current.route(vec2(0, 0))."), 2):
+        choices = member_choices(expression, version)
+        assert {"x", "y", "move_toward", "dot"} <= choices.keys(), (expression, choices)
+        assert choices["move_toward"]["detail"] == "fn move_toward(target : vec2, delta : float) -> vec2"
+        assert choices["dot"]["detail"] == "fn dot(other : vec2) -> number"
+
+    choices = member_choices("current.", 10)
+    assert {"route", "target", "bounds"} <= choices.keys() and "secret" not in choices, choices
+    assert choices["route"]["detail"] == "fn route(destination : vec2) -> vec2"
+    assert not {"route", "target", "move_toward"} & member_choices("dynamic.", 11).keys()
+    choices = member_choices("color.", 12)
+    assert "from_hsv" in choices and "darken" not in choices, choices
+
+    source = setup + "print(current.target.dot(global_target), color.from_hsv(120, 1, 1))\n"
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 13},
+                                           "contentChanges": [{"text": source}]})
+    assert client.diagnostics(uri, 13) == []
+    dot = client.query("textDocument/hover", choose(uri, source, 7, "dot"))
+    assert dot["contents"]["value"] == "fn dot(other : vec2) -> number", dot
+    dot = client.query("textDocument/signatureHelp", choose(uri, source, 7, "dot(", True))
+    assert dot["signatures"][0]["parameters"] == [{"label": "other"}], dot
+    hsv = client.query("textDocument/signatureHelp", choose(uri, source, 7, "from_hsv(", True))
+    assert hsv["signatures"][0]["parameters"][0] == {"label": "hue"}, hsv
+    definition = client.query("textDocument/definition", choose(uri, source, 2, "vec2"))
+    assert definition["uri"] == "blit-builtin:///vec2.md", definition
+    reference = client.query("blit/builtinReference", {"type": "vec2"})
+    assert "# vec2" in reference and "fn dot(other : vec2) -> number" in reference, reference
+    assert "fn move_toward(target : vec2, delta : float) -> vec2" in reference, reference
+
+    unfinished = setup + "current.target.move_toward("
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 14},
+                                           "contentChanges": [{"text": unfinished}]})
+    hint = client.query("textDocument/signatureHelp", choose(uri, unfinished, 7, "move_toward(", True))
+    assert hint and hint["signatures"][0]["parameters"] == [{"label": "target"}, {"label": "delta"}], hint
+
+    client.query("shutdown")
+    client.send("exit")
+    assert client.proc.wait(timeout=8) == 0
+
 rejected = subprocess.run([BINARY, "--stdio"], input=b"Content-Length: 9000000\r\n\r\n",
                           capture_output=True, timeout=8)
 assert rejected.returncode == 1 and not rejected.stdout and b"protocol message" in rejected.stderr

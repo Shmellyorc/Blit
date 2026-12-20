@@ -4,6 +4,7 @@
 #include "file_system.h"
 #include "formatter.h"
 #include "paths.h"
+#include "platform.h"
 #include "ui.h"
 #include "ui_blueprint_project.h"
 
@@ -111,6 +112,28 @@ static Signature reference_signature(Signature sig, const SemanticReference *ref
     return sig;
 }
 
+static Signature member_signature(NativeMember member)
+{
+    return (Signature){.parameters = member.parameters, .count = member.parameter_count,
+                       .required = member.minimum_arguments, .result = member.call_result};
+}
+
+static Signature resolved_signature(const Program *program, const SemanticReference *ref)
+{
+    if (!ref) return (Signature){.result = TYPE_INFER};
+    if (ref->callable != NO_INDEX) {
+        return reference_signature(signature(program, ref->callable, ref->native), ref);
+    }
+    if (ref->kind == SEMANTIC_MEMBER && ref->type == TYPE_FN && !ref->record_field) {
+        for (size_t i = 0;; ++i) {
+            NativeMember member = native_member_at(ref->receiver_type, i);
+            if (!member.name.length) break;
+            if (member.type == TYPE_FN && text_equal(member.name, ref->name)) return member_signature(member);
+        }
+    }
+    return (Signature){.result = TYPE_INFER};
+}
+
 static void signature_label(WireOutput *label, const Program *program, Text name, Signature sig)
 {
     wire_raw(label, "fn ");
@@ -139,6 +162,110 @@ static void signature_label(WireOutput *label, const Program *program, Text name
     }
     wire_raw(label, ") -> ");
     wire_raw(label, types_name(&program->types, sig.enum_conversion ? sig.enum_conversion : sig.result));
+}
+
+static void reference_callable(WireOutput *markdown, const Program *program, Text name, Signature sig)
+{
+    wire_raw(markdown, "- `");
+    signature_label(markdown, program, name, sig);
+    wire_raw(markdown, "`\n");
+}
+
+bool lsp_builtin_reference(Text name, WireOutput *markdown)
+{
+    Type type = TYPE_ANY;
+    while (type < TYPE_BUILTIN_COUNT && !equals(name, type_name(type))) ++type;
+    if (type == TYPE_BUILTIN_COUNT) return false;
+
+    Program program = {0};
+    wire_raw(markdown, "# ");
+    wire_append(markdown, name);
+    wire_raw(markdown, "\n\n");
+    NativeId ctor = native_type_constructor(type);
+    if (ctor != NATIVE_COUNT) {
+        wire_raw(markdown, "## Constructor\n\n");
+        reference_callable(markdown, &program, name, signature(&program, ctor, true));
+        wire_raw(markdown, "\n");
+    }
+    for (size_t i = 0;; ++i) {
+        NativeId id = native_static_method_at(type, i);
+        if (id == NATIVE_COUNT) break;
+        if (!i) wire_raw(markdown, "## Static methods\n\n");
+        WireOutput member = {0};
+        wire_append(&member, name);
+        wire_raw(&member, ".");
+        wire_append(&member, natives[id].name);
+        if (member.failed) markdown->failed = true;
+        else reference_callable(markdown, &program, string_text(member.builder.string), signature(&program, id, true));
+        string_builder_destroy(&member.builder);
+    }
+    for (size_t i = 0;; ++i) {
+        NativeMember member = native_member_at(type, i);
+        if (!member.name.length) break;
+        if (!i) wire_raw(markdown, "\n## Instance members\n\n");
+        if (member.type == TYPE_FN) {
+            reference_callable(markdown, &program, member.name, member_signature(member));
+        } else {
+            wire_raw(markdown, "- `");
+            wire_append(markdown, member.name);
+            wire_raw(markdown, " : ");
+            wire_raw(markdown, type_name(member.type));
+            wire_raw(markdown, "`\n");
+        }
+    }
+    const NativeEnum *enumeration = native_enum(type);
+    if (enumeration) {
+        wire_raw(markdown, "\n## Values\n\n");
+        for (size_t i = 0; i < enumeration->count; ++i) {
+            if (!enumeration->names[i].length) continue;
+            wire_raw(markdown, "- `");
+            wire_append(markdown, enumeration->names[i]);
+            wire_raw(markdown, "`\n");
+        }
+    }
+    const NativeLibrary *library = native_library(name);
+    if (library) {
+        wire_raw(markdown, "\n## Module functions\n\n");
+        for (size_t i = 0;; ++i) {
+            NativeId id = native_library_function_at(library, i);
+            if (id == NATIVE_COUNT) break;
+            reference_callable(markdown, &program, natives[id].name, signature(&program, id, true));
+        }
+    }
+    return true;
+}
+
+static Type builtin_reference_type(const Program *program, const SemanticReference *ref)
+{
+    if (!ref) return TYPE_INFER;
+    if (ref->kind == SEMANTIC_TYPE && !ref->target && ref->type < TYPE_BUILTIN_COUNT) return ref->type;
+    if (ref->native && ref->callable < NATIVE_COUNT) {
+        Type result = natives[ref->callable].result;
+        if (ref->callable == native_type_constructor(result)) return result;
+    }
+    if (ref->receiver_type != TYPE_INFER && ref->type != TYPE_INFER &&
+        !types_shape(&program->types, ref->receiver_type)) return type_base(ref->receiver_type);
+    return TYPE_INFER;
+}
+
+static void builtin_location(const LanguageServer *server, WireOutput *out, Type type)
+{
+    if (server->builtin_documents) {
+        wire_raw(out, "{\"uri\":\"blit-builtin:///");
+        wire_raw(out, type_name(type));
+        wire_raw(out, ".md\",\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":0}}}");
+        return;
+    }
+    char *executable = platform_executable();
+    char *directory = executable ? path_directory(executable) : NULL;
+    char *candidate = directory ? path_combine(directory, text_from_cstr("../share/blit/reference/language.md")) : NULL;
+    char *path = candidate ? path_real(candidate, false) : NULL;
+    if (path) editor_location(out, &(Source){.path = path}, (Span){0});
+    else wire_raw(out, "null");
+    free(executable);
+    free(directory);
+    free(candidate);
+    free(path);
 }
 
 static const char charset_parameter_doc[] =
@@ -175,8 +302,8 @@ static void hover(WireOutput *out, const Program *program, const SemanticReferen
         return;
     }
     WireOutput label = {0};
-    if (ref->callable != NO_INDEX) {
-        Signature sig = reference_signature(signature(program, ref->callable, ref->native), ref);
+    Signature sig = resolved_signature(program, ref);
+    if (sig.result != TYPE_INFER) {
         signature_label(&label, program, ref->name, sig);
         if (argument_constants(sig, 1)) {
             wire_raw(&label, "\n");
@@ -254,7 +381,7 @@ static bool completion_prefix(const Completion *list, Text name)
     return true;
 }
 
-static void complete_item(Completion *list, Text name, Text label, Text insertion, int kind, const char *detail,
+static void complete_item(Completion *list, Text name, Text label, Text insertion, int kind, Text detail,
                           const NativeConstant *constant, Text command)
 {
     if (!name.length || (!completion_prefix(list, name) && !completion_prefix(list, label))) {
@@ -276,9 +403,9 @@ static void complete_item(Completion *list, Text name, Text label, Text insertio
     wire_string(list->out, label);
     wire_raw(list->out, ",\"kind\":");
     wire_int(list->out, kind);
-    if (detail) {
+    if (detail.data) {
         wire_raw(list->out, ",\"detail\":");
-        wire_cstr(list->out, detail);
+        wire_string(list->out, detail);
     }
     if (constant && constant->description) {
         WireOutput docs = {0};
@@ -311,7 +438,17 @@ static void complete_item(Completion *list, Text name, Text label, Text insertio
 
 static void complete(Completion *list, Text name, int kind, const char *detail)
 {
-    complete_item(list, name, name, name, kind, detail, NULL, (Text){0});
+    complete_item(list, name, name, name, kind, detail ? text_from_cstr(detail) : (Text){0}, NULL, (Text){0});
+}
+
+static void complete_callable(Completion *list, const Program *program, Text name, int kind, Signature sig)
+{
+    if (!completion_prefix(list, name)) return;
+    WireOutput label = {0};
+    signature_label(&label, program, name, sig);
+    if (label.failed) list->out->failed = true;
+    else complete_item(list, name, name, name, kind, string_text(label.builder.string), NULL, (Text){0});
+    string_builder_destroy(&label.builder);
 }
 
 static int completion_kind(SemanticKind kind)
@@ -364,12 +501,22 @@ static const SemanticReference *receiver_reference(const Program *program, const
     return ref;
 }
 
-static void complete_typed_members(Completion *list, const Program *program, Type type, unsigned ui_kind)
+static void complete_typed_members(Completion *list, const Program *program, const Module *module,
+                                   Type type, unsigned ui_kind)
 {
     const RecordShape *shape = types_shape(&program->types, type);
     if (shape) {
         for (size_t i = 0; i < shape->count; ++i) {
             complete(list, shape->fields[i].name, 5, types_name(&program->types, shape->fields[i].type));
+        }
+        const Module *owner = types_nominal_module(&program->types, type);
+        for (size_t i = 0; i < shape->method_count; ++i) {
+            const RecordMethod *method = &shape->methods[i];
+            if (method->exported || owner == module) {
+                Signature sig = reference_signature(signature(program, method->function, false),
+                                                     &(SemanticReference){.receiver_method = true});
+                complete_callable(list, program, method->name, 2, sig);
+            }
         }
     }
     for (size_t i = 0;; ++i) {
@@ -380,9 +527,13 @@ static void complete_typed_members(Completion *list, const Program *program, Typ
         if (member.type == TYPE_SIGNAL && ui_kind && !ui_event_supported((UiKind)(ui_kind - 1), (UiEvent)i)) {
             continue;
         }
+        if (member.type == TYPE_FN) {
+            complete_callable(list, program, member.name, 2, member_signature(member));
+            continue;
+        }
         const char *detail = type_base(type) == TYPE_UI_NODE && member.type == TYPE_SIGNAL && !ui_kind ? "signal (depends on control)" :
                              types_name(&program->types, member.type);
-        complete(list, member.name, member.type == TYPE_FN ? 2 : 5, detail);
+        complete(list, member.name, 5, detail);
     }
 }
 
@@ -408,7 +559,7 @@ static unsigned blueprint_ui_kind(BlueprintOrigin origin, unsigned fallback)
 static void complete_enum_type_methods(Completion *list, const Program *program)
 {
     for (NativeId id = NATIVE_ENUM_NAMES; id <= NATIVE_ENUM_CONTAINS; ++id) {
-        complete(list, natives[id].name, 2, types_name(&program->types, natives[id].result));
+        complete_callable(list, program, natives[id].name, 2, signature(program, id, true));
     }
 }
 
@@ -419,19 +570,42 @@ static bool followed_by_declaration(const Source *source, size_t offset)
     return lexer_next(&lexer).kind == TOK_DECLARE;
 }
 
+static Type static_receiver(const Program *program, const Source *source, Span receiver, bool qualified,
+                            const Module *module)
+{
+    if (qualified) return TYPE_INFER;
+    const SemanticReference *ref = receiver_reference(program, source, receiver, false);
+    if ((!ref && module && module_symbol(module, slice(source, receiver))) || (ref && !ref->native)) return TYPE_INFER;
+    for (Type type = TYPE_ANY; type < TYPE_BUILTIN_COUNT; ++type) {
+        if (native_static_method_at(type, 0) != NATIVE_COUNT &&
+            equals(slice(source, receiver), type_name(type)) &&
+            (!ref || ref->kind == SEMANTIC_TYPE || ref->callable == native_type_constructor(type))) return type;
+    }
+    return TYPE_INFER;
+}
+
 static void complete_members(Completion *list, const Program *program, const Module *module)
 {
-    const SemanticReference *access = member_receiver(program, list->source, list->prefix.start);
-    if (access) {
-        if (access->receiver_type == TYPE_UI_REFS) complete_blueprint_references(list, access->receiver_blueprint, true);
-        else complete_typed_members(list, program, access->receiver_type,
-                                     blueprint_ui_kind(access->receiver_blueprint, access->receiver_ui_kind));
-        return;
-    }
     size_t operator = list->prefix.start - 1;
     Span receiver = word_at(list->source, operator);
     Text name = slice(list->source, receiver);
     bool qualified = receiver.start && list->source->data[receiver.start - 1] == '.';
+    Type static_type = static_receiver(program, list->source, receiver, qualified, module);
+    if (static_type != TYPE_INFER) {
+        for (size_t i = 0;; ++i) {
+            NativeId id = native_static_method_at(static_type, i);
+            if (id == NATIVE_COUNT) break;
+            complete_callable(list, program, natives[id].name, 3, signature(program, id, true));
+        }
+        return;
+    }
+    const SemanticReference *access = member_receiver(program, list->source, list->prefix.start);
+    if (access) {
+        if (access->receiver_type == TYPE_UI_REFS) complete_blueprint_references(list, access->receiver_blueprint, true);
+        else complete_typed_members(list, program, module, access->receiver_type,
+                                     blueprint_ui_kind(access->receiver_blueprint, access->receiver_ui_kind));
+        return;
+    }
     const Import *import = module && !qualified ? module_import(module, name) : NULL;
     if (import && import->library) {
         for (size_t i = 0;; ++i) {
@@ -439,7 +613,7 @@ static void complete_members(Completion *list, const Program *program, const Mod
             if (id == NATIVE_COUNT) {
                 break;
             }
-            complete(list, natives[id].name, 3, types_name(&program->types, natives[id].result));
+            complete_callable(list, program, natives[id].name, 3, signature(program, id, true));
         }
         size_t count;
         const NativeConstantGroup *groups = native_constant_groups(import->library, &count);
@@ -477,7 +651,8 @@ static void complete_members(Completion *list, const Program *program, const Mod
                 for (size_t field = 0; field < constants->count; ++field) {
                     const NativeConstant *member = constants->members + field;
                     complete_item(list, member->name, member->name, member->name, 21,
-                                  types_name(&program->types, value_type(member->value)), member, (Text){0});
+                                  text_from_cstr(types_name(&program->types, value_type(member->value))),
+                                  member, (Text){0});
                 }
                 return;
             }
@@ -495,11 +670,6 @@ static void complete_members(Completion *list, const Program *program, const Mod
     }
     const Symbol *symbol = owner ? module_symbol(owner, name) : NULL;
     const SemanticReference *ref = receiver_reference(program, list->source, receiver, qualified);
-    if (!qualified && text_equal(name, natives[NATIVE_COLOR].name) &&
-        ((!ref && !symbol) || (ref && ref->native && ref->callable == NATIVE_COLOR))) {
-        complete(list, natives[NATIVE_COLOR_FROM_HSV].name, 3, "color");
-        return;
-    }
     if (symbol && symbol->global == NO_INDEX && symbol->function == NO_INDEX &&
         (!ref || ref->kind == SEMANTIC_TYPE) && (!qualified || symbol->exported) && type_base(symbol->type) == TYPE_ENUM) {
         size_t count;
@@ -517,7 +687,7 @@ static void complete_members(Completion *list, const Program *program, const Mod
             for (const RecordFactory *factory = symbol->record->factories; factory; factory = factory->next) {
                 if (!qualified || factory->exported) {
                     Signature sig = signature(program, factory->function, false);
-                    complete(list, factory->name, 3, types_name(&program->types, sig.result));
+                    complete_callable(list, program, factory->name, 3, sig);
                 }
             }
         }
@@ -527,7 +697,7 @@ static void complete_members(Completion *list, const Program *program, const Mod
     BlueprintOrigin origin = ref ? ref->blueprint :
         symbol && symbol->blueprint ? symbol->blueprint->origin : (BlueprintOrigin){0};
     if (type == TYPE_UI_REFS) complete_blueprint_references(list, origin, true);
-    else complete_typed_members(list, program, type, blueprint_ui_kind(origin, 0));
+    else complete_typed_members(list, program, module, type, blueprint_ui_kind(origin, 0));
 }
 
 static bool complete_blueprint_index(Completion *list, const Program *program, size_t offset)
@@ -591,7 +761,8 @@ static void complete_asset_entry(Completion *list, Text name, Text separator)
     else {
         bool directory = separator.length != 0;
         complete_item(list, name, name, string_text(insertion.builder.string), directory ? 19 : 17,
-                      directory ? "folder" : "file", NULL, directory ? list->asset_path_command : (Text){0});
+                      text_from_cstr(directory ? "folder" : "file"), NULL,
+                      directory ? list->asset_path_command : (Text){0});
     }
     string_builder_destroy(&insertion.builder);
 }
@@ -906,6 +1077,19 @@ static Signature call_signature(const Program *program, const Source *source, co
 {
     Text name = slice(source, word);
     const SemanticReference *ref = symbol_at(program, source, word.end);
+    Signature known = resolved_signature(program, ref);
+    if (known.result != TYPE_INFER) return known;
+    bool dotted = word.start && source->data[word.start - 1] == '.';
+    if (dotted) {
+        Span receiver = word_at(source, word.start - 1);
+        bool qualified = receiver.start && source->data[receiver.start - 1] == '.';
+        Type type = static_receiver(program, source, receiver, qualified, module);
+        for (size_t i = 0;; ++i) {
+            NativeId id = native_static_method_at(type, i);
+            if (id == NATIVE_COUNT) break;
+            if (text_equal(natives[id].name, name)) return signature(program, id, true);
+        }
+    }
     uint32_t callable = ref ? ref->callable : NO_INDEX;
     bool native = ref && ref->native;
     if (callable == NO_INDEX && name.length) {
@@ -917,8 +1101,9 @@ static Signature call_signature(const Program *program, const Source *source, co
             }
             callable = factory->function;
         }
-        const Import *import = module && word.start && source->data[word.start - 1] == '.' ?
+        const Import *import = module && dotted ?
             module_import(module, slice(source, word_at(source, word.start - 1))) : NULL;
+        if (!type && !import && dotted) return (Signature){.result = TYPE_INFER};
         const Module *owner = import ? import->module : module;
         const Symbol *symbol = owner ? module_symbol(owner, name) : NULL;
         if (callable == NO_INDEX && symbol && (!import || symbol->exported)) {
@@ -930,7 +1115,7 @@ static Signature call_signature(const Program *program, const Source *source, co
             if (!native) {
                 callable = NO_INDEX;
             }
-        } else {
+        } else if (!dotted) {
             for (size_t i = 0; callable == NO_INDEX && native_builtin_at(i) != NATIVE_COUNT; ++i) {
                 NativeId id = native_builtin_at(i);
                 if (text_equal(natives[id].name, name)) {
@@ -982,7 +1167,8 @@ static void complete_argument_constants(Completion *list, const NativeConstantGr
         if (label.failed) list->out->failed = true;
         else {
             Text qualified = string_text(label.builder.string);
-            complete_item(list, member->name, qualified, qualified, 21, member->description, member, (Text){0});
+            Text detail = member->description ? text_from_cstr(member->description) : (Text){0};
+            complete_item(list, member->name, qualified, qualified, 21, detail, member, (Text){0});
         }
         string_builder_destroy(&label.builder);
     }
@@ -1549,7 +1735,7 @@ static void repair_completion(LanguageServer *server, const Source *source, size
     memcpy(copy, source->data, source->length);
     memset(copy + start, ' ', end - start);
     Source repaired = {.path = source->path, .data = copy, .length = source->length};
-    Program alternative = {0};
+    Program alternative = {.discover_members = program->discover_members};
     Diagnostic diag = {0};
     if (lsp_compile_override(server, &repaired, &alternative, &diag) &&
         alternative.references.count >= program->references.count) {
@@ -1588,7 +1774,7 @@ static bool repair_member(LanguageServer *server, const Source *source, size_t o
     memcpy(copy + offset, suffix.data, suffix.length);
     memcpy(copy + offset + suffix.length, source->data + offset, source->length - offset);
     Source repaired = {.path = source->path, .data = copy, .length = source->length + suffix.length};
-    Program alternative = {.recover_syntax = true};
+    Program alternative = {.recover_syntax = true, .discover_members = program->discover_members};
     Diagnostic diag = {0};
     lsp_compile_override(server, &repaired, &alternative, &diag);
     const SemanticReference *receiver = symbol_at(&alternative, source, prefix.start - 1);
@@ -1664,7 +1850,8 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
         *error = "position must identify a UTF-16 boundary in this document";
         return true;
     }
-    Program program = {.recover_syntax = is_completion || is_signature};
+    Program program = {.recover_syntax = is_completion || is_signature,
+                       .discover_members = is_completion || is_signature || is_hover || is_definition};
     Diagnostic diag = {0};
     bool compiled = lsp_compile(server, doc->path, true, &program, &diag);
     const SemanticReference *ref = symbol_at(&program, &source, offset);
@@ -1678,6 +1865,7 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
     } else if (is_hover) {
         hover(out, &program, ref);
     } else if (is_definition) {
+        Type builtin = builtin_reference_type(&program, ref);
         if (ref && ref->blueprint_line && blueprint_origin_known(ref->blueprint)) {
             if (server->blueprint_documents) {
                 editor_blueprint_location(out, ref->blueprint.asset->file, ref->blueprint_line - 1,
@@ -1697,6 +1885,8 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
                 wire_raw(out, "null");
             }
             free(path);
+        } else if (builtin > TYPE_INFER && builtin < TYPE_BUILTIN_COUNT) {
+            builtin_location(server, out, builtin);
         } else {
             wire_raw(out, "null");
         }
