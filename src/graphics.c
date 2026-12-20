@@ -18,7 +18,13 @@
 #include <string.h>
 
 #ifdef __EMSCRIPTEN__
+#include <emscripten.h>
 #include <emscripten/html5.h>
+#include "webgl_draw.h"
+
+EM_JS(int, browser_prefers_webgl, (void), {
+    return Module['blitWebGL'] ? 1 : 0;
+})
 #endif
 
 typedef struct ClipLayer {
@@ -142,7 +148,7 @@ static GpuTexture *create_target_texture(Graphics *graphics, int width, int heig
         .usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
         .width = (Uint32)width, .height = (Uint32)height, .layer_count_or_depth = 1, .num_levels = 1,
     };
-    return gpu_texture_create(graphics->device, &info);
+    return gpu_texture_create(&graphics->drawing, &info);
 }
 
 static RenderSurface *drawing_surface(Graphics *graphics)
@@ -157,6 +163,11 @@ static RenderSurface *drawing_surface(Graphics *graphics)
 
 static const char *record(Graphics *graphics)
 {
+#ifdef __EMSCRIPTEN__
+    if (graphics->drawing.webgl) {
+        return NULL;
+    }
+#endif
     if (!graphics->commands) {
         graphics->commands = SDL_AcquireGPUCommandBuffer(graphics->device);
         graphics->first_command_draw = graphics->drawing.draw_calls;
@@ -179,6 +190,18 @@ static void record_completion(Graphics *graphics, bool timed, uint64_t started, 
 
 static const char *submit(Graphics *graphics)
 {
+#ifdef __EMSCRIPTEN__
+    if (graphics->drawing.webgl) {
+        if (graphics->atlas.recording) {
+            // The next upload runs after earlier draws on the same GL command stream.
+            graphics->atlas.completed = ++graphics->atlas.submitted;
+            graphics->atlas.recording = false;
+        }
+        bool ok = webgl_context_alive(graphics->drawing.webgl);
+        record_completion(graphics, false, 0, ok);
+        return ok ? NULL : gpu_error(graphics);
+    }
+#endif
     SDL_GPUCommandBuffer *commands = graphics->commands;
     graphics->commands = NULL;
     if (!commands) {
@@ -252,22 +275,37 @@ static bool initialize(Graphics **slot, char *error, size_t capacity)
         return false;
     }
 #ifdef __EMSCRIPTEN__
-    graphics->device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_WGSL, false, "webgpu");
+    if (!browser_prefers_webgl()) {
+        graphics->device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_WGSL, false, "webgpu");
+        if (!graphics->device) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "WebGPU device unavailable, trying WebGL 2: %s", SDL_GetError());
+        }
+    }
+    bool ready;
+    if (graphics->device) {
+        ready = gpu_draw_init(&graphics->drawing, graphics->device);
+    } else {
+        graphics->drawing.webgl = webgl_create();
+        ready = graphics->drawing.webgl != NULL;
+    }
 #else
     graphics->device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL |
                                            SDL_GPU_SHADERFORMAT_MSL, false, NULL);
+    bool ready = graphics->device && gpu_draw_init(&graphics->drawing, graphics->device);
 #endif
-    if (!graphics->device || !gpu_draw_init(&graphics->drawing, graphics->device)) {
+    if (!ready) {
 #ifdef __EMSCRIPTEN__
         SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s", SDL_GetError());
-        snprintf(error, capacity, "The game could not initialize the GPU.");
+        const char *message = graphics->device ? "The game could not initialize WebGPU." :
+                              "The browser could not initialize WebGPU or WebGL 2.";
+        snprintf(error, capacity, "%s", message);
 #else
         snprintf(error, capacity, "%s", SDL_GetError());
 #endif
         graphics_destroy(graphics);
         return false;
     }
-    if (strcmp(SDL_GetGPUDeviceDriver(graphics->device), "direct3d12") == 0) {
+    if (graphics->device && strcmp(SDL_GetGPUDeviceDriver(graphics->device), "direct3d12") == 0) {
         // SDL 3.4.22 can overrun the sampler heap when only part of a draw's table fits.
         graphics->command_draw_limit = D3D12_SAMPLER_HEAP_SIZE / GPU_DRAW_SAMPLERS;
     }
@@ -279,6 +317,15 @@ static bool initialize(Graphics **slot, char *error, size_t capacity)
 
 static const char *present_mode(Graphics *graphics, bool vsync)
 {
+#ifdef __EMSCRIPTEN__
+    if (graphics->drawing.webgl) {
+        if (!vsync) {
+            return "this display requires VSync";
+        }
+        graphics->presentation.vsync = true;
+        return NULL;
+    }
+#endif
     SDL_GPUPresentMode mode = SDL_GPU_PRESENTMODE_VSYNC;
     if (!vsync) {
         mode = SDL_GPU_PRESENTMODE_IMMEDIATE;
@@ -331,7 +378,7 @@ bool graphics_open(Graphics **slot, const WindowConfig *config, char *error, siz
         failure = gpu_error(graphics);
     }
     if (!failure) {
-        if (!SDL_ClaimWindowForGPUDevice(graphics->device, window)) {
+        if (graphics->device && !SDL_ClaimWindowForGPUDevice(graphics->device, window)) {
 #ifdef __EMSCRIPTEN__
             SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s", SDL_GetError());
             failure = "The game could not initialize the GPU.";
@@ -340,7 +387,7 @@ bool graphics_open(Graphics **slot, const WindowConfig *config, char *error, siz
 #endif
         } else {
             graphics->window = window;
-            if (!config->vsync) {
+            if (!config->vsync && graphics->device) {
                 failure = present_mode(graphics, false);
             }
         }
@@ -365,7 +412,7 @@ bool graphics_open(Graphics **slot, const WindowConfig *config, char *error, siz
     }
     graphics->screen.width = config->logical_width;
     graphics->screen.height = config->logical_height;
-    graphics->presentation = (WindowPresentation){.scale = config->mode, .vsync = config->vsync};
+    graphics->presentation = (WindowPresentation){.scale = config->mode, .vsync = !graphics->device || config->vsync};
     graphics->viewport_filter = config->has_filter ? config->filter : VIEWPORT_FILTER_NEAREST;
     graphics->display = SDL_GetDisplayForWindow(window);
     graphics->defer_close = false;
@@ -392,7 +439,9 @@ static void drop_window(Graphics *graphics)
         SDL_DestroyCursor(graphics->cursor);
         graphics->cursor = NULL;
     }
-    SDL_ReleaseWindowFromGPUDevice(graphics->device, graphics->window);
+    if (graphics->device) {
+        SDL_ReleaseWindowFromGPUDevice(graphics->device, graphics->window);
+    }
     SDL_DestroyWindow(graphics->window);
     graphics->window = NULL;
     graphics->display = 0;
@@ -423,10 +472,10 @@ void graphics_destroy(Graphics *graphics)
         }
         discard_batch(graphics);
         drop_window(graphics);
+        gpu_texture_release(graphics->filter.surface.texture);
+        atlas_destroy(&graphics->atlas);
+        gpu_draw_destroy(&graphics->drawing);
         if (graphics->device) {
-            gpu_texture_release(graphics->filter.surface.texture);
-            atlas_destroy(&graphics->atlas);
-            gpu_draw_destroy(&graphics->drawing);
             SDL_DestroyGPUDevice(graphics->device);
         }
         free(graphics->vertices);
@@ -616,6 +665,13 @@ static const char *clear_surface(Graphics *graphics, RenderSurface *surface, uin
     if (failure) {
         return failure;
     }
+#ifdef __EMSCRIPTEN__
+    if (graphics->drawing.webgl) {
+        webgl_clear(surface->texture, rgba(color));
+        surface->generation = graphics->generation;
+        return NULL;
+    }
+#endif
     SDL_GPUColorTargetInfo target = {
         .texture = surface->texture->handle, .clear_color = rgba(color), .load_op = SDL_GPU_LOADOP_CLEAR,
         .store_op = SDL_GPU_STOREOP_STORE, .cycle = true,
@@ -672,11 +728,17 @@ static bool copy_backdrop(Graphics *graphics, RenderSurface *surface, bool *visi
             .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = (Uint32)surface->width, .height = (Uint32)surface->height,
             .layer_count_or_depth = 1, .num_levels = 1,
         };
-        surface->backdrop = gpu_texture_create(graphics->device, &info);
+        surface->backdrop = gpu_texture_create(&graphics->drawing, &info);
         if (!surface->backdrop) {
             return false;
         }
     }
+#ifdef __EMSCRIPTEN__
+    if (graphics->drawing.webgl) {
+        webgl_copy(surface->texture, surface->backdrop, (int)x, (int)y, (int)(end_x - x), (int)(end_y - y));
+        return true;
+    }
+#endif
     SDL_GPUCopyPass *copy = SDL_BeginGPUCopyPass(graphics->commands);
     if (!copy) {
         return false;
@@ -706,9 +768,7 @@ static const char *flush_effect(Graphics *graphics, const float *effect)
     if (failure) {
         return failure;
     }
-    SDL_GPUColorTargetInfo target = {
-        .texture = surface->texture->handle, .load_op = SDL_GPU_LOADOP_LOAD, .store_op = SDL_GPU_STOREOP_STORE,
-    };
+    GpuTarget target = {.texture = surface->texture, .width = surface->width, .height = surface->height};
     bool visible = true;
     if (surface->blend >= BLEND_REPLACE && !copy_backdrop(graphics, surface, &visible)) {
         return gpu_error(graphics);
@@ -1400,7 +1460,7 @@ const char *graphics_push_clip(Graphics *graphics, const ClipSpec *spec)
             .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = (Uint32)surface->width, .height = (Uint32)surface->height,
             .layer_count_or_depth = 1, .num_levels = 1,
         };
-        layer->texture = gpu_texture_create(graphics->device, &info);
+        layer->texture = gpu_texture_create(&graphics->drawing, &info);
         ImageView view = {layer->pixels, (size_t)surface->width * 4, surface->width, surface->height};
         if (!layer->texture || !gpu_texture_upload(&graphics->drawing, layer->texture, view, (GpuUploadRegion){0}, NULL)) {
             failure = gpu_error(graphics);
@@ -1584,7 +1644,7 @@ const char *graphics_triangles(Graphics *graphics, const Vec2 *points, size_t co
     return finish_draw(graphics, surface);
 }
 
-static bool present_viewport(Graphics *graphics, SDL_GPUColorTargetInfo target, SDL_GPUTextureFormat format,
+static bool present_viewport(Graphics *graphics, GpuTarget target, SDL_GPUTextureFormat format,
                              const Viewport *viewport, const RenderSurface *surface, ViewportFilter filter)
 {
     Rect frame = viewport->frame;
@@ -1617,16 +1677,15 @@ static const char *present_surfaces(Graphics *graphics, SDL_GPUTexture *target, 
     Viewport viewport;
     if (!surface_viewport(&graphics->screen, graphics->presentation.scale, width, height, &viewport))
         return "invalid drawable dimensions";
-    SDL_GPUColorTargetInfo output = {
-        .texture = target, .clear_color = graphics->letterbox,
-        .load_op = SDL_GPU_LOADOP_CLEAR, .store_op = SDL_GPU_STOREOP_STORE,
+    GpuTarget output = {
+        .swapchain = target, .clear_color = graphics->letterbox, .width = width, .height = height, .clear = true,
     };
     if (!present_viewport(graphics, output, format, &viewport, &graphics->screen, graphics->viewport_filter))
         return gpu_error(graphics);
     if (graphics->ui_drawn && graphics->ui_surface.generation == graphics->generation) {
         if (!surface_viewport(&graphics->ui_surface, graphics->ui_scale, width, height, &viewport))
             return "invalid UI drawable dimensions";
-        output.load_op = SDL_GPU_LOADOP_LOAD;
+        output.clear = false;
         if (!present_viewport(graphics, output, format, &viewport, &graphics->ui_surface, graphics->ui_filter))
             return gpu_error(graphics);
     }
@@ -1649,21 +1708,39 @@ const char *graphics_present(Graphics *graphics)
     if (failure) {
         return failure;
     }
-    SDL_GPUTexture *swapchain;
-    Uint32 width, height;
+    SDL_GPUTexture *swapchain = NULL;
+    SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    int width = 0, height = 0;
+    bool acquired, drawable;
 #ifdef __EMSCRIPTEN__
-    bool acquired = SDL_AcquireGPUSwapchainTexture(graphics->commands, graphics->window, &swapchain, &width, &height);
-#else
-    bool acquired = SDL_WaitAndAcquireGPUSwapchainTexture(graphics->commands, graphics->window, &swapchain, &width, &height);
+    if (graphics->drawing.webgl) {
+        acquired = SDL_GetWindowSizeInPixels(graphics->window, &width, &height);
+        drawable = acquired && width > 0 && height > 0;
+    } else
 #endif
+    {
+        Uint32 pixel_width, pixel_height;
+#ifdef __EMSCRIPTEN__
+        acquired = SDL_AcquireGPUSwapchainTexture(graphics->commands, graphics->window,
+                                                  &swapchain, &pixel_width, &pixel_height);
+#else
+        acquired = SDL_WaitAndAcquireGPUSwapchainTexture(graphics->commands, graphics->window,
+                                                         &swapchain, &pixel_width, &pixel_height);
+#endif
+        drawable = acquired && swapchain;
+        if (drawable) {
+            width = (int)pixel_width;
+            height = (int)pixel_height;
+            format = SDL_GetGPUSwapchainTextureFormat(graphics->device, graphics->window);
+        }
+    }
     if (!acquired) {
         failure = gpu_error(graphics);
         const char *submission = submit(graphics);
         return submission ? submission : failure;
     }
-    if (swapchain) {
-        SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(graphics->device, graphics->window);
-        failure = present_surfaces(graphics, swapchain, format, (int)width, (int)height);
+    if (drawable) {
+        failure = present_surfaces(graphics, swapchain, format, width, height);
     }
     graphics->ui_drawn = false;
     const char *submission = submit(graphics);
@@ -1699,6 +1776,25 @@ static const char *capture_surface(Graphics *graphics, RenderSurface *surface, u
     if (!rgba_bytes || capacity < (size_t)width * height * 4) {
         return "screenshot buffer is too small";
     }
+#ifdef __EMSCRIPTEN__
+    if (graphics->drawing.webgl) {
+        const char *failure = ensure_surface(graphics, surface);
+        if (!failure) {
+            failure = flush_batch(graphics);
+        }
+        if (!failure && !webgl_read(surface->texture, (int)width, (int)height, rgba_bytes)) {
+            failure = gpu_error(graphics);
+        }
+        if (!failure) {
+            straight_alpha(rgba_bytes, (size_t)width * height * 4);
+            failure = submit(graphics);
+        }
+        if (!failure) {
+            atlas_maintain(&graphics->atlas);
+        }
+        return failure;
+    }
+#endif
     SDL_GPUTransferBufferCreateInfo info = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = pitch * height};
     SDL_GPUTransferBuffer *buffer = SDL_CreateGPUTransferBuffer(graphics->device, &info);
     if (!buffer) {
@@ -2480,6 +2576,11 @@ uint64_t graphics_frame_interval(const Graphics *graphics)
 
 const char *graphics_driver(const Graphics *graphics)
 {
+#ifdef __EMSCRIPTEN__
+    if (graphics && graphics->drawing.webgl) {
+        return "webgl2";
+    }
+#endif
     return graphics && graphics->device ? SDL_GetGPUDeviceDriver(graphics->device) : NULL;
 }
 

@@ -13,6 +13,9 @@ The WebAssembly player also embeds WGSL for SDL_GPU's WebGPU backend. Include
 `--tint /path/to/tint` when regenerating or checking browser shaders. The
 current browser shaders use Tint at Dawn revision `1a75cb7f` to convert the
 same SPIR-V stages, with each sampled texture followed by its sampler.
+Include `--spirv-cross /path/to/spirv-cross` to generate or check the WebGL 2
+GLSL ES 3.00 shaders from the same drawing source. The shader translators
+are used offline and ordinary builds embed the generated files.
 
 The lexer recognizes UTF-8 source and records half-open byte spans. The parser builds an arena-backed AST. Module loading resolves the import graph in dependency order. The compiler registers module declarations and generates per-function register bytecode with a parallel source map. Pure scalar expressions can fold at compile time. Arithmetic on known integral bindings uses a specialized opcode.
 

@@ -107,16 +107,22 @@ class QuietServer(SimpleHTTPRequestHandler):
         pass
 
 
-def replay(site, chromium, flags):
+def replay(site, chromium, flags, renderer, simulate_no_adapter, headed):
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietServer, directory=site)) as server:
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
             with sync_playwright() as playwright:
                 with playwright.chromium.launch(
-                    executable_path=chromium, args=flags, chromium_sandbox=True,
+                    executable_path=chromium, args=flags, chromium_sandbox=True, headless=not headed,
                 ) as browser:
                     page = browser.new_page(viewport={"width": 1280, "height": 720})
+                    if simulate_no_adapter:
+                        page.add_init_script("""
+                            if (navigator.gpu) {
+                                navigator.gpu.requestAdapter = async () => null;
+                            }
+                        """)
                     errors = []
                     messages = []
                     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -134,6 +140,9 @@ def replay(site, chromium, flags):
                         with page.expect_console_message(lambda message: "browser drawing" in message.text):
                             page.get_by_role("button", name="Play").click()
                         expect(page.locator("#startup")).to_be_hidden()
+                        assert page.locator("#blit-canvas").evaluate(
+                            "(canvas, renderer) => canvas.getContext(renderer) !== null", renderer
+                        ), f"Expected {renderer} renderer"
                         expect(page.get_by_role("button", name="Fullscreen")).to_have_count(0)
                         expect(page.get_by_role("heading")).to_have_count(0)
                         for width, height in ((1280, 720), (120, 400), (720, 600)):
@@ -169,6 +178,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--blit", required=True, type=Path, help="native Blit compiler")
     parser.add_argument("--runtime-dir", required=True, type=Path, help="directory containing web-wasm32")
+    parser.add_argument("--renderer", choices=("webgpu", "webgl2"), default="webgpu",
+                        help="expected rendering context")
+    parser.add_argument("--simulate-no-adapter", action="store_true",
+                        help="exercise fallback on browsers that expose WebGPU")
+    parser.add_argument("--headed", action="store_true", help="use a visible browser for hardware tests")
     parser.add_argument("--chromium", help="use a specific Chromium executable")
     parser.add_argument("--browser-flag", action="append", default=[], help="repeat to pass Chromium flags")
     args = parser.parse_args()
@@ -184,8 +198,8 @@ def main():
         site = project / "build" / "release" / "wasm32"
         assert Path(entry) == site / "index.html"
         assert not list(site.glob("*.bl"))
-        replay(site, args.chromium, args.browser_flag)
-    print("Browser input, fullscreen, resizing, viewport scales, readback, and save reload passed")
+        replay(site, args.chromium, args.browser_flag, args.renderer, args.simulate_no_adapter, args.headed)
+    print(f"{args.renderer} browser input, fullscreen, resize, viewport scales, readback, and save reload passed")
 
 
 if __name__ == "__main__":

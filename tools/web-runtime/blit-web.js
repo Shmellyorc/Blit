@@ -95,15 +95,16 @@ try {
     if (!window.isSecureContext) {
         throw new Error("This page is not secure. Open the game over HTTPS or localhost.");
     }
-    if (!navigator.gpu) {
-        throw new Error("WebGPU is unavailable in this browser.");
-    }
-    if (!await navigator.gpu.requestAdapter()) {
-        throw new Error("The browser could not find a compatible GPU adapter.");
+    let adapter;
+    try {
+        adapter = await navigator.gpu?.requestAdapter();
+    } catch (error) {
+        console.warn("WebGPU adapter check failed. Trying WebGL 2.", error);
     }
     const [loadedPlayer, config, pack, unicode] = await Promise.all([
         import("./blit-player.js").then(({default: createPlayer}) => createPlayer({
             canvas,
+            blitWebGL: !adapter,
             noInitialRun: true,
             print: text => console.log(text),
             printErr: text => {

@@ -19,9 +19,17 @@ typedef struct {
 
 enum { GPU_DRAW_SOURCES = 4, GPU_DRAW_SAMPLERS = GPU_DRAW_SOURCES + 2, GPU_EFFECT_VECTORS = 7 };
 
+typedef struct GpuDraw GpuDraw;
+#ifdef __EMSCRIPTEN__
+typedef struct WebGlDraw WebGlDraw;
+#endif
+
 typedef struct {
-    SDL_GPUDevice *device;
+    GpuDraw *owner;
     SDL_GPUTexture *handle;
+#ifdef __EMSCRIPTEN__
+    unsigned gl_texture, gl_framebuffer;
+#endif
     size_t references;
     uint64_t identity;
 } GpuTexture;
@@ -63,7 +71,18 @@ typedef struct {
 } GpuUploadRegion;
 
 typedef struct {
+    GpuTexture *texture;
+    SDL_GPUTexture *swapchain;
+    SDL_FColor clear_color;
+    int width, height;
+    bool clear;
+} GpuTarget;
+
+struct GpuDraw {
     SDL_GPUDevice *device;
+#ifdef __EMSCRIPTEN__
+    WebGlDraw *webgl;
+#endif
     SDL_GPUShader *vertex_shader;
     SDL_GPUShader *fragment_shader;
     SDL_GPUTexture *white;
@@ -79,17 +98,17 @@ typedef struct {
     RenderMetrics *metrics;
     uint64_t last_material[GPU_DRAW_SAMPLERS];
     bool has_material;
-} GpuDraw;
+};
 
 bool gpu_draw_init(GpuDraw *draw, SDL_GPUDevice *device);
 void gpu_draw_destroy(GpuDraw *draw);
 GpuVertex gpu_vertex(Vec2 position, float u, float v, double width, double height, uint32_t color);
-bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, SDL_GPUColorTargetInfo target,
+bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, GpuTarget target,
                         SDL_GPUTextureFormat format, const GpuDrawSource *sources, size_t source_count,
                         bool presenting, const GpuComposition *composition, const GpuVertex *vertices, Uint32 count);
 bool gpu_image_prepare(GpuDraw *draw, GpuImage *image, ImageView view);
 void gpu_image_destroy(GpuImage *image);
-GpuTexture *gpu_texture_create(SDL_GPUDevice *device, const SDL_GPUTextureCreateInfo *info);
+GpuTexture *gpu_texture_create(GpuDraw *draw, const SDL_GPUTextureCreateInfo *info);
 void gpu_texture_retain(GpuTexture *texture);
 void gpu_texture_release(GpuTexture *texture);
 bool gpu_texture_upload(GpuDraw *draw, GpuTexture *texture, ImageView image, GpuUploadRegion region,

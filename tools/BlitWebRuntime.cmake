@@ -53,14 +53,21 @@ endfunction()
 blit_browser_dependencies()
 
 foreach(stage IN ITEMS vertex fragment)
-    set(shader_source "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/drawing_${stage}.wgsl")
-    set(shader_header "${CMAKE_CURRENT_BINARY_DIR}/generated/blit_shader_${stage}.h")
-    add_custom_command(OUTPUT "${shader_header}"
-        COMMAND ${CMAKE_COMMAND} "-DINPUT=${shader_source}" "-DOUTPUT=${shader_header}"
-            "-DSYMBOL=shader_${stage}_wgsl" -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_font.cmake"
-        DEPENDS "${shader_source}" tools/embed_font.cmake
-        VERBATIM)
-    list(APPEND BLIT_BROWSER_SHADERS "${shader_header}")
+    foreach(format IN ITEMS wgsl glsl)
+        if(format STREQUAL "glsl")
+            set(shader_source "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/drawing_${stage}_es300.glsl")
+            set(shader_header "${CMAKE_CURRENT_BINARY_DIR}/generated/blit_shader_${stage}_glsl.h")
+        else()
+            set(shader_source "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/drawing_${stage}.wgsl")
+            set(shader_header "${CMAKE_CURRENT_BINARY_DIR}/generated/blit_shader_${stage}.h")
+        endif()
+        add_custom_command(OUTPUT "${shader_header}"
+            COMMAND ${CMAKE_COMMAND} "-DINPUT=${shader_source}" "-DOUTPUT=${shader_header}"
+                "-DSYMBOL=shader_${stage}_${format}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_font.cmake"
+            DEPENDS "${shader_source}" tools/embed_font.cmake
+            VERBATIM)
+        list(APPEND BLIT_BROWSER_SHADERS "${shader_header}")
+    endforeach()
 endforeach()
 
 function(blit_browser_player target)
@@ -73,6 +80,7 @@ function(blit_browser_player target)
         "SHELL:--js-library \"${network_js}\""
         -lidbfs.js
         -sASYNCIFY -sASYNCIFY_STACK_SIZE=131072 -sSTACK_SIZE=2097152
+        -sMAX_WEBGL_VERSION=2
         -sALLOW_MEMORY_GROWTH -sEXIT_RUNTIME -sFORCE_FILESYSTEM
         "-sMODULARIZE" "-sEXPORT_ES6" "-sENVIRONMENT=web"
         "-sEXPORTED_RUNTIME_METHODS=FS,IDBFS,callMain")

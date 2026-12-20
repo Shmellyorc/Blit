@@ -255,8 +255,10 @@ The command prints the path to `index.html`. Serve that directory over HTTPS
 or localhost with the JavaScript, CSS, `blit-player.wasm`, `blit-unicode.dat.gz`,
 `game.json`, `game.blpk`, and `LICENSES.txt` together. Serve the WebAssembly module
 as `application/wasm`. The compressed Unicode data supplies localization and
-text boundaries. Players need a browser and graphics driver with WebGPU
-available. The browser package uses the VM and a separate, unencrypted archive.
+text boundaries. Blit tries WebGPU first and uses WebGL 2 automatically when
+the browser cannot supply a WebGPU device. Players need a browser and graphics
+driver that can initialize one of these APIs. The browser package uses the
+VM and a separate, unencrypted archive.
 
 For local preview, serve the output directory with
 `python3 -m http.server --bind 127.0.0.1` and open
@@ -268,12 +270,10 @@ with `window.set_fullscreen(true)` after player input, subject to browser
 and embedding permissions. Customize the included HTML and CSS to add page
 controls or decorations.
 
-If startup reports an insecure page, use HTTPS or localhost. If WebGPU is
-unavailable, check browser support. If the browser cannot find a compatible
-GPU adapter, check its graphics acceleration and GPU diagnostics. Browser
-and driver support determine which adapters WebGPU can use. A GPU
-initialization error means startup reached an adapter check successfully but
-could not start the graphics device or attach it to the canvas.
+If startup reports an insecure page, use HTTPS or localhost. If the game
+cannot initialize WebGPU or WebGL 2, check the browser's graphics
+acceleration and GPU diagnostics. Browser and driver support determine
+which APIs and devices are available.
 
 The browser drives the same `enter`, `fixed_update`, `update`, `draw`
 and `exit` callbacks. The browser may pause frames in a background tab.
@@ -311,7 +311,7 @@ cmake --install build-web --component BrowserRuntime --prefix /path/to/web-sdk
 BLIT_RUNTIME_DIR=/path/to/web-sdk/share/blit/targets blit build --target web-wasm32
 ```
 
-Blit configures SDL_GPU, the shader variants, and Asyncify for the browser
+Blit configures SDL_GPU, WebGL 2, the shader variants, and Asyncify for the browser
 runtime. It uses browser animation callbacks for normal game frames.
 Operations that wait on the browser, such as GPU initialization and explicit
 pixel readback, can suspend the WebAssembly runtime. The browser build uses

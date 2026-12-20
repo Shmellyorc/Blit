@@ -374,6 +374,7 @@ target_link_libraries(blit_runtime PRIVATE ZLIB::ZLIB ${BLIT_ZSTD_TARGET} libzip
     ${BLIT_WEBP_TARGET} ${BLIT_FREETYPE_TARGET} ${BLIT_HARFBUZZ_TARGET} SheenBidi::SheenBidi box2d::box2d blit_miniaudio)
 target_link_libraries(blit_runtime PRIVATE enet pcre2-8-static)
 if(EMSCRIPTEN)
+    target_sources(blit_runtime PRIVATE src/webgl_draw.c)
     target_link_libraries(blit_runtime PRIVATE blit_browser_icu)
 else()
     target_link_libraries(blit_runtime PRIVATE CURL::libcurl)

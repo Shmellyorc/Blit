@@ -1,6 +1,7 @@
 #include "gpu_draw.h"
 
 #ifdef __EMSCRIPTEN__
+#include "webgl_draw.h"
 #include "blit_shader_fragment.h"
 #include "blit_shader_vertex.h"
 #else
@@ -108,6 +109,13 @@ bool gpu_draw_init(GpuDraw *draw, SDL_GPUDevice *device)
 
 void gpu_draw_destroy(GpuDraw *draw)
 {
+#ifdef __EMSCRIPTEN__
+    if (draw->webgl) {
+        webgl_destroy(draw->webgl);
+        *draw = (GpuDraw){0};
+        return;
+    }
+#endif
     SDL_GPUDevice *device = draw->device;
     if (!device) {
         return;
@@ -230,9 +238,10 @@ GpuVertex gpu_vertex(Vec2 position, float u, float v, double width, double heigh
     };
 }
 
-bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, SDL_GPUColorTargetInfo target,
+static bool draw_sdl_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, GpuTarget target,
                         SDL_GPUTextureFormat format, const GpuDrawSource *sources, size_t source_count,
-                        bool presenting, const GpuComposition *composition, const GpuVertex *vertices, Uint32 count)
+                        bool presenting, const GpuComposition *composition, const GpuVertex *vertices, Uint32 count,
+                        const float *fragment_uniforms)
 {
     unsigned blend = composition ? composition->blend : BLEND_ALPHA;
     unsigned pipeline_mode = blend >= BLEND_REPLACE ? BLEND_REPLACE : blend;
@@ -268,11 +277,13 @@ bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, SDL_GPUCo
     SDL_GPUBufferRegion to = {.buffer = draw->vertices, .size = size};
     SDL_UploadToGPUBuffer(copy, &from, &to, true);
     SDL_EndGPUCopyPass(copy);
-    if (draw->metrics) {
-        ++draw->metrics->vertex_uploads;
-        draw->metrics->upload_bytes += size;
-    }
-    SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(commands, &target, 1, NULL);
+    SDL_GPUColorTargetInfo output = {
+        .texture = target.texture ? target.texture->handle : target.swapchain,
+        .clear_color = target.clear_color,
+        .load_op = target.clear ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_LOAD,
+        .store_op = SDL_GPU_STOREOP_STORE,
+    };
+    SDL_GPURenderPass *pass = SDL_BeginGPURenderPass(commands, &output, 1, NULL);
     if (!pass) {
         return false;
     }
@@ -285,8 +296,6 @@ bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, SDL_GPUCo
             .sampler = draw->sampler[source.linear],
         };
     }
-    float fragment_uniforms[1 + GPU_EFFECT_VECTORS][4] = {0};
-    float *clip_options = fragment_uniforms[0];
     GpuTexture *clip = composition ? composition->clip : NULL;
     GpuTexture *backdrop = composition ? composition->backdrop : NULL;
     material[GPU_DRAW_SOURCES] = (SDL_GPUTextureSamplerBinding){
@@ -295,16 +304,7 @@ bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, SDL_GPUCo
     material[GPU_DRAW_SOURCES + 1] = (SDL_GPUTextureSamplerBinding){
         .texture = backdrop ? backdrop->handle : draw->white, .sampler = draw->sampler[0],
     };
-    if (clip || backdrop) {
-        clip_options[0] = 1.0f / (float)composition->width;
-        clip_options[1] = 1.0f / (float)composition->height;
-        clip_options[2] = clip ? 1.0f : 0.0f;
-        clip_options[3] = (float)blend;
-    }
-    if (composition && composition->effect) {
-        memcpy(fragment_uniforms + 1, composition->effect, sizeof fragment_uniforms - sizeof fragment_uniforms[0]);
-    }
-    SDL_PushGPUFragmentUniformData(commands, 0, fragment_uniforms, sizeof fragment_uniforms);
+    SDL_PushGPUFragmentUniformData(commands, 0, fragment_uniforms, (1 + GPU_EFFECT_VECTORS) * 4 * sizeof *fragment_uniforms);
     SDL_BindGPUGraphicsPipeline(pass, slot->pipeline);
     SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
     SDL_BindGPUFragmentSamplers(pass, 0, material, GPU_DRAW_SAMPLERS);
@@ -313,9 +313,44 @@ bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, SDL_GPUCo
     }
     SDL_DrawGPUPrimitives(pass, count, 1, 0, 0);
     SDL_EndGPURenderPass(pass);
+    return true;
+}
+
+bool gpu_draw_triangles(GpuDraw *draw, SDL_GPUCommandBuffer *commands, GpuTarget target,
+                        SDL_GPUTextureFormat format, const GpuDrawSource *sources, size_t source_count,
+                        bool presenting, const GpuComposition *composition, const GpuVertex *vertices, Uint32 count)
+{
+    float fragment_uniforms[1 + GPU_EFFECT_VECTORS][4] = {0};
+    GpuTexture *clip = composition ? composition->clip : NULL;
+    GpuTexture *backdrop = composition ? composition->backdrop : NULL;
+    if (clip || backdrop) {
+        fragment_uniforms[0][0] = 1.0f / (float)composition->width;
+        fragment_uniforms[0][1] = 1.0f / (float)composition->height;
+        fragment_uniforms[0][2] = clip ? 1.0f : 0.0f;
+        fragment_uniforms[0][3] = (float)composition->blend;
+    }
+    if (composition && composition->effect) {
+        memcpy(fragment_uniforms + 1, composition->effect, sizeof fragment_uniforms - sizeof fragment_uniforms[0]);
+    }
+    bool ok;
+#ifdef __EMSCRIPTEN__
+    if (draw->webgl) {
+        ok = webgl_draw_triangles(draw->webgl, target, sources, source_count, presenting, composition,
+                                  vertices, count, &fragment_uniforms[0][0]);
+    } else
+#endif
+    {
+        ok = draw_sdl_triangles(draw, commands, target, format, sources, source_count, presenting, composition,
+                                vertices, count, &fragment_uniforms[0][0]);
+    }
+    if (!ok) {
+        return false;
+    }
     ++draw->draw_calls;
     if (draw->metrics) {
         ++draw->metrics->draw_calls;
+        ++draw->metrics->vertex_uploads;
+        draw->metrics->upload_bytes += (uint64_t)count * sizeof *vertices;
         uint64_t identities[GPU_DRAW_SAMPLERS] = {0};
         for (size_t i = 0; i < source_count; ++i) {
             if (sources[i].texture) {
@@ -359,6 +394,14 @@ bool gpu_texture_upload(GpuDraw *draw, GpuTexture *texture, ImageView image, Gpu
     Uint32 width = (Uint32)((region.rotated ? image.height : image.width) + 2 * region.padding);
     Uint32 height = (Uint32)((region.rotated ? image.width : image.height) + 2 * region.padding);
 #ifdef __EMSCRIPTEN__
+    if (draw->webgl) {
+        bool uploaded = webgl_texture_upload(draw->webgl, texture, image, region, width, height);
+        if (uploaded && draw->metrics) {
+            ++draw->metrics->texture_uploads;
+            draw->metrics->upload_bytes += (uint64_t)width * height * 4;
+        }
+        return uploaded;
+    }
     // SDL's WebGPU backend adds its own row padding during upload.
     Uint32 pitch = width * 4;
 #else
@@ -409,7 +452,7 @@ bool gpu_texture_upload(GpuDraw *draw, GpuTexture *texture, ImageView image, Gpu
 
 bool gpu_image_prepare(GpuDraw *draw, GpuImage *image, ImageView view)
 {
-    if (image->texture && image->texture->device != draw->device) {
+    if (image->texture && image->texture->owner != draw) {
         return SDL_SetError("image texture belongs to a different GPU device");
     }
     if (image->texture && !image->dirty) {
@@ -421,7 +464,7 @@ bool gpu_image_prepare(GpuDraw *draw, GpuImage *image, ImageView view)
             .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = (Uint32)view.width, .height = (Uint32)view.height,
             .layer_count_or_depth = 1, .num_levels = 1,
         };
-        image->texture = gpu_texture_create(draw->device, &info);
+        image->texture = gpu_texture_create(draw, &info);
         if (!image->texture) {
             return false;
         }
@@ -439,21 +482,30 @@ void gpu_image_destroy(GpuImage *image)
     gpu_texture_release(image->texture);
 }
 
-GpuTexture *gpu_texture_create(SDL_GPUDevice *device, const SDL_GPUTextureCreateInfo *info)
+GpuTexture *gpu_texture_create(GpuDraw *draw, const SDL_GPUTextureCreateInfo *info)
 {
     GpuTexture *texture = malloc(sizeof *texture);
     if (!texture) {
         SDL_OutOfMemory();
         return NULL;
     }
-    SDL_GPUTexture *handle = SDL_CreateGPUTexture(device, info);
-    if (!handle) {
+    static _Atomic uint64_t last_identity;
+    uint64_t identity = atomic_fetch_add_explicit(&last_identity, 1, memory_order_relaxed) + 1;
+    *texture = (GpuTexture){.owner = draw, .references = 1, .identity = identity};
+    bool created;
+#ifdef __EMSCRIPTEN__
+    if (draw->webgl) {
+        created = webgl_texture_create(texture, info);
+    } else
+#endif
+    {
+        texture->handle = SDL_CreateGPUTexture(draw->device, info);
+        created = texture->handle != NULL;
+    }
+    if (!created) {
         free(texture);
         return NULL;
     }
-    static _Atomic uint64_t last_identity;
-    uint64_t identity = atomic_fetch_add_explicit(&last_identity, 1, memory_order_relaxed) + 1;
-    *texture = (GpuTexture){.device = device, .handle = handle, .references = 1, .identity = identity};
     return texture;
 }
 
@@ -467,7 +519,14 @@ void gpu_texture_retain(GpuTexture *texture)
 void gpu_texture_release(GpuTexture *texture)
 {
     if (texture && !--texture->references) {
-        SDL_ReleaseGPUTexture(texture->device, texture->handle);
+#ifdef __EMSCRIPTEN__
+        if (texture->gl_texture) {
+            webgl_texture_destroy(texture);
+        } else
+#endif
+        {
+            SDL_ReleaseGPUTexture(texture->owner->device, texture->handle);
+        }
         free(texture);
     }
 }

@@ -42,7 +42,7 @@ static AtlasPage *new_page(Atlas *atlas, int minimum)
             .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER, .width = (Uint32)size, .height = (Uint32)size,
             .layer_count_or_depth = 1, .num_levels = 1,
         };
-        page->texture = gpu_texture_create(atlas->draw->device, &info);
+        page->texture = gpu_texture_create(atlas->draw, &info);
         if (page->texture) {
             page->size = size;
             break;
@@ -88,7 +88,7 @@ bool atlas_place(Atlas *atlas, SDL_GPUCommandBuffer *commands, GpuImage *image, 
             return true;
         }
     }
-    if (image->dynamic || (image->texture && image->texture->device == atlas->draw->device) ||
+    if (image->dynamic || (image->texture && image->texture->owner == atlas->draw) ||
         rectangle.width <= 0 || rectangle.height <= 0 ||
         rectangle.width > ATLAS_SIZE - 2 * ATLAS_PADDING || rectangle.height > ATLAS_SIZE - 2 * ATLAS_PADDING ||
         rectangle.width * rectangle.height > ATLAS_SIZE * ATLAS_SIZE / 4) {
