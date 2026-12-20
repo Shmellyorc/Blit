@@ -365,6 +365,8 @@ elseif(CASE MATCHES "^(tile_import|tile_import_draw|tile_background_draw|tile_en
     file(COPY "${ROOT}/tests/modules/tile_import_assets.bl" DESTINATION "${WORK}")
     if(CASE STREQUAL "tile_factories")
         file(COPY "${ROOT}/tests/modules/tile_factory_actor.bl" DESTINATION "${WORK}")
+        set(args --debug-memory)
+        set(error_absent "warning[BL5002]")
     endif()
     if(CASE STREQUAL "tile_world")
         file(REMOVE "${WORK}/maps/art/blue.png" "${WORK}/maps/art/colors.png")

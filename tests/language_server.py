@@ -710,11 +710,14 @@ hud.alignment_guides(owner, tolerance = vec2(1, 0), preview_overlay = layer)
     } | ENUM_TYPE_METHODS, choices
 
     factories = (entities + 'registry : dict[string, fn] = {}\n'
-                 'tilemap.register_entity(registry, "Spawn", factory = fn(entity : dict) return entity.position end)\n'
+                 'tilemap.register_entity(registry, "Spawn", factory = fn(entity : dict, offset : vec2) '
+                 'return entity.position + offset end, arguments = [vec2(0, 0)])\n'
                  'actor := tilemap.instantiate(registry, entity = entities[0])\n')
     assert replace(factories, version + 80) == []
     hints = client.query("textDocument/signatureHelp", choose(source_uri, factories, 4, "factory ="))
     assert "factory : fn" in hints["signatures"][0]["label"], hints
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, factories, 4, "arguments ="))
+    assert "arguments : array" in hints["signatures"][0]["label"], hints
     hints = client.query("textDocument/signatureHelp", choose(source_uri, factories, 5, "entity ="))
     assert "entity : dict" in hints["signatures"][0]["label"], hints
     unfinished = factories + "tilemap.instant\n"

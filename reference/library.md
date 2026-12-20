@@ -1144,7 +1144,7 @@ free(entities)
 
 ### Entity factories
 
-Use `tilemap.register_entity(registry, identifier, factory)` to associate
+Use `tilemap.register_entity(registry, identifier, factory, arguments = [])` to associate
 an LDtk or Tiled identifier with a Blit function. Start with an empty
 `dict[string, fn]` for each registry you want to manage. You can share a
 registry across maps and worlds. Identifiers are case-sensitive. Registering
@@ -1152,11 +1152,18 @@ an existing identifier replaces its factory. Use `remove(registry,
 identifier)` to remove a registration.
 
 `tilemap.instantiate(registry, entity) -> any` calls the matching factory
-with the normalized dictionary from `tilemap.entities`. An absent or
-unregistered identifier returns `nil`. A factory takes one `dict` or `any`
-parameter and returns a value synchronously. It can be a closure or a
-function from an imported module, including a named dictionary factory.
-Factory errors propagate to the caller.
+with the normalized dictionary from `tilemap.entities` first, followed by
+each registered argument in array order. An absent or unregistered
+identifier returns `nil`. The first parameter must accept `dict` or `any`.
+The factory returns a value synchronously. Omit `arguments` or pass an
+empty array for factories that take just the entity. The factory can be a
+closure or a function from an imported module, including a named dictionary
+factory. Factory errors propagate to the caller.
+
+The registry takes ownership of temporary argument arrays and snapshots the
+entries of a named array. Resources with an existing owner are borrowed.
+Keep those owners alive while the factory or its results use them. Replacing
+or removing a registration releases its stored arguments.
 
 ```blit
 import tilemap
@@ -1181,10 +1188,8 @@ Newly owned results transfer to the caller. Keep the source entity array
 alive while using any references borrowed from it. Copy any source fields
 that an instance needs to own independently. Manage update and draw timing
 in the game loop with ordinary functions or callbacks stored on the spawned
-values. Factory registration controls instantiation only. For additional map,
-physics world or scene context, register a closure that captures it. Keep the
-owners of any captured resources alive while the factory or its results use
-them.
+values. Factory registration controls instantiation. For additional map,
+physics world or scene context, pass those values in `arguments`.
 
 ### Generated physics collision
 

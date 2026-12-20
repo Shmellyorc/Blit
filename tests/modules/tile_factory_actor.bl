@@ -14,6 +14,10 @@ export fn actor.create(entity : dict) -> actor
     }
 end
 
+export fn create(entity : dict, role : string, tier : int) -> string
+    return "{entity.id}/{role}/{tier}"
+end
+
 export fn move(instance : actor, delta : number) -> void
     instance.position.x += delta
 end

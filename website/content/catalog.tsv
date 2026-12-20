@@ -644,7 +644,7 @@ tilemap	background_color	function	any	map : tilemap
 tilemap	background_image	function	any	map : tilemap
 tilemap	layer_index	function	any	map : tilemap	name : string
 tilemap	entities	function	array	map : tilemap	layer : any	?include_raw : bool
-tilemap	register_entity	function	void	registry : dict	identifier : string	factory : fn
+tilemap	register_entity	function	void	registry : dict	identifier : string	factory : fn	?arguments : array
 tilemap	build_collision	function	tile_collision	map : tilemap	layer : any	world : physics_world	?position : vec2	?material : any	?values : any
 tilemap	update_collision	function	void	collision : tile_collision	?cell : any
 tilemap	build_navigation	function	path_grid	map : tilemap	?rules : any	?area : any	?diagonals : bool	?corners : path_corners

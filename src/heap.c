@@ -27,6 +27,7 @@ _Static_assert(sizeof(double) == sizeof(int64_t), "packed numbers require 64-bit
 typedef struct {
     Value value;
     bool owned;
+    uint32_t factory_arguments; // One-based index of an owned argument array on a function entry.
 } Entry;
 
 typedef struct {
@@ -589,6 +590,11 @@ static void retire_object(Heap *heap, uint32_t index)
     }
 }
 
+static uint32_t entry_child(Entry entry)
+{
+    return entry.owned ? entry.value.as.object.handle.index + 1 : entry.factory_arguments;
+}
+
 static void destroy_tree(Heap *heap, uint32_t root)
 {
     uint32_t index = root;
@@ -602,10 +608,12 @@ static void destroy_tree(Heap *heap, uint32_t root)
             if (object->kind == VALUE_DICT) {
                 value_release(object->keys[array->count].value);
             }
-            if (entry.owned) {
-                index = entry.value.as.object.handle.index;
-            } else {
+            if (!entry.owned) {
                 value_release(entry.value);
+            }
+            uint32_t child = entry_child(entry);
+            if (child) {
+                index = child - 1;
             }
             continue;
         }
@@ -1377,7 +1385,7 @@ HeapStatus heap_ui_signal(Heap *heap, Value parent, UiEvent event, const SignalI
     child->claim = 0;
     array = &owner->array;
     *result = heap_borrow(signal);
-    ((Entry *)array->data)[array->count++] = (Entry){*result, true};
+    ((Entry *)array->data)[array->count++] = (Entry){.value = *result, .owned = true};
     ui_set_signal(owner->ui, event, signal.as.object.handle);
     return HEAP_OK;
 }
@@ -2129,6 +2137,58 @@ HeapStatus heap_array_insert(Heap *heap, Value value, size_t index, Value elemen
     return array_insert(heap, value, &index, element, adopt);
 }
 
+static void detach_child(Heap *heap, ManagedObject *child, RootLocation root, uint64_t claim)
+{
+    if (child->active_iterators) {
+        adjust_iterator_counts(heap, child->owner, child->active_iterators, false);
+    }
+    child->owner = (ObjectHandle){0};
+    child->root = root;
+    child->claim = claim;
+    note_root_location(heap, child);
+}
+
+HeapStatus heap_borrow_temporary_arguments(Heap *heap, Value arguments, uint64_t frame,
+                                           HeapReadRoot read_root, void *context)
+{
+    ManagedObject *array;
+    HeapStatus status = resolve_array(heap, arguments, &array);
+    if (status != HEAP_OK) {
+        return status;
+    }
+    if (!has_claim(array, arguments) || array->root.frame != frame || array->root.slot != UNBOUND_ROOT ||
+        is_packed(array->array.element)) {
+        return HEAP_OK;
+    }
+    Entry *entries = array->array.data;
+    for (size_t i = 0; i < array->array.count; ++i) {
+        if (!entries[i].owned) {
+            continue;
+        }
+        Value argument = entries[i].value;
+        ManagedObject *child = &heap->objects[argument.as.object.handle.index];
+        if (child->root.slot == UNBOUND_ROOT) {
+            continue;
+        }
+        // An array literal takes ownership. Restore the original claim only if its binding still holds it.
+        Value owner = read_root(context, child->root);
+        if (owner.kind != argument.kind || !owner.as.object.claim ||
+            !object_handle_equal(owner.as.object.handle, argument.as.object.handle)) {
+            continue;
+        }
+        if (heap_mutation_blocked(heap, argument)) {
+            return HEAP_MUTATION_GUARDED;
+        }
+        status = unpack_record(heap, child);
+        if (status != HEAP_OK) {
+            return status;
+        }
+        detach_child(heap, child, child->root, owner.as.object.claim);
+        entries[i].owned = false;
+    }
+    return HEAP_OK;
+}
+
 static HeapStatus replace_entry(Heap *heap, ManagedObject *object, size_t index, Value cast, bool adopt)
 {
     if (guarded_adoption(heap, cast, adopt)) {
@@ -2136,23 +2196,25 @@ static HeapStatus replace_entry(Heap *heap, ManagedObject *object, size_t index,
     }
     Entry *entries = object->array.data;
     Entry previous = entries[index];
-    if (previous.owned && value_is_managed(cast)) {
-        ObjectHandle old = previous.value.as.object.handle;
-        if (object_handle_equal(old, cast.as.object.handle)) {
+    uint32_t child = entry_child(previous);
+    if (child && value_is_managed(cast)) {
+        ObjectHandle old = handle_of(heap, &heap->objects[child - 1]);
+        if (previous.owned && object_handle_equal(old, cast.as.object.handle)) {
             return HEAP_OK;
         }
         if (owned_by(heap, cast.as.object.handle, old)) {
             return HEAP_DEPENDENT;
         }
     }
-    if (previous.owned && heap->objects[previous.value.as.object.handle.index].active_iterators) {
+    if (child && heap->objects[child - 1].active_iterators) {
         return HEAP_ITERATING;
     }
     entries[index] = make_entry(heap, object, cast, adopt);
-    if (previous.owned) {
-        destroy_tree(heap, previous.value.as.object.handle.index);
-    } else {
+    if (!previous.owned) {
         value_release(previous.value);
+    }
+    if (child) {
+        destroy_tree(heap, child - 1);
     }
     pack_record(heap, object, index, entries[index]);
     return HEAP_OK;
@@ -2439,6 +2501,13 @@ static HeapStatus remove_entry(Heap *heap, ManagedObject *object, size_t index,
     } else {
         Entry *entries = array->data;
         Entry entry = entries[index];
+        if (entry.factory_arguments) {
+            ManagedObject *arguments = &heap->objects[entry.factory_arguments - 1];
+            if (arguments->active_iterators) {
+                return HEAP_ITERATING;
+            }
+            destroy_tree(heap, entry.factory_arguments - 1);
+        }
         if (entry.owned) {
             if (heap_mutation_blocked(heap, entry.value)) {
                 return HEAP_MUTATION_GUARDED;
@@ -2452,13 +2521,7 @@ static HeapStatus remove_entry(Heap *heap, ManagedObject *object, size_t index,
             if (status != HEAP_OK) {
                 return status;
             }
-            if (child->active_iterators) {
-                adjust_iterator_counts(heap, child->owner, child->active_iterators, false);
-            }
-            child->owner = (ObjectHandle){0};
-            child->root = (RootLocation){.frame = frame, .slot = UNBOUND_ROOT};
-            note_root_location(heap, child);
-            child->claim = claim;
+            detach_child(heap, child, (RootLocation){.frame = frame, .slot = UNBOUND_ROOT}, claim);
             entry.value.as.object.claim = claim;
         }
         *result = entry.value;
@@ -2521,7 +2584,7 @@ static void own_ui(Heap *heap, ManagedObject *parent, ManagedObject *child)
     Array *owned = &parent->array;
     child->owner = handle_of(heap, parent);
     child->claim = 0;
-    ((Entry *)owned->data)[owned->count++] = (Entry){heap_ui_ref(child->ui), true};
+    ((Entry *)owned->data)[owned->count++] = (Entry){.value = heap_ui_ref(child->ui), .owned = true};
 }
 
 static void attach_ui(Heap *heap, ManagedObject *parent, ManagedObject *child)
@@ -2763,8 +2826,8 @@ static HeapStatus truncate_collection(Heap *heap, ManagedObject *object, size_t 
         Entry *entries = array->data;
         if (object->active_iterators) {
             for (size_t i = count; i < array->count; ++i) {
-                Entry entry = entries[i];
-                if (entry.owned && heap->objects[entry.value.as.object.handle.index].active_iterators) {
+                uint32_t child = entry_child(entries[i]);
+                if (child && heap->objects[child - 1].active_iterators) {
                     return HEAP_ITERATING;
                 }
             }
@@ -2774,10 +2837,12 @@ static HeapStatus truncate_collection(Heap *heap, ManagedObject *object, size_t 
             if (object->kind == VALUE_DICT) {
                 value_release(object->keys[array->count].value);
             }
-            if (entry.owned) {
-                destroy_tree(heap, entry.value.as.object.handle.index);
-            } else {
+            if (!entry.owned) {
                 value_release(entry.value);
+            }
+            uint32_t child = entry_child(entry);
+            if (child) {
+                destroy_tree(heap, child - 1);
             }
         }
     }
@@ -2908,6 +2973,26 @@ HeapStatus heap_dict_get_or(Heap *heap, Value dictionary, Value key, const Value
     return heap_check(heap, *result);
 }
 
+HeapStatus heap_dict_get_factory(Heap *heap, Value dictionary, Value key, Value *factory, Value *arguments)
+{
+    *factory = *arguments = (Value){.kind = VALUE_NIL};
+    ManagedObject *object;
+    size_t index;
+    HeapStatus status = lookup_dict_key(heap, dictionary, key, &object, &index);
+    if (status != HEAP_OK) {
+        return status;
+    }
+    if (index == SIZE_MAX) {
+        return object->nominal ? HEAP_UNKNOWN_FIELD : HEAP_OK;
+    }
+    *factory = collection_value(heap, object, index);
+    uint32_t child = ((const Entry *)object->array.data)[index].factory_arguments;
+    if (child) {
+        *arguments = (Value){VALUE_ARRAY, {.object.handle = handle_of(heap, &heap->objects[child - 1])}};
+    }
+    return heap_check(heap, *factory);
+}
+
 HeapStatus heap_dict_contains(Heap *heap, Value dictionary, Value key, bool *present)
 {
     ManagedObject *object;
@@ -3028,6 +3113,65 @@ static HeapStatus store_dict_field(Heap *heap, Value dictionary, Value key, Valu
 HeapStatus heap_dict_set(Heap *heap, Value dictionary, Value key, Value value, Type field_type)
 {
     return store_dict_field(heap, dictionary, key, value, field_type, false, true);
+}
+
+HeapStatus heap_dict_set_factory(Heap *heap, Value dictionary, Value key, Value factory, Value arguments,
+                                 uint64_t frame, AllocationSite site)
+{
+    ManagedObject *registry, *array;
+    size_t index;
+    HeapStatus status = lookup_dict_key(heap, dictionary, key, &registry, &index);
+    if (status != HEAP_OK || registry->nominal) {
+        return status != HEAP_OK ? status : HEAP_FIXED_FIELDS;
+    }
+    status = resolve_array(heap, arguments, &array);
+    if (status != HEAP_OK) {
+        return status;
+    }
+    if (index != SIZE_MAX) {
+        uint32_t previous = entry_child(((const Entry *)registry->array.data)[index]);
+        if (previous) {
+            ObjectHandle old = handle_of(heap, &heap->objects[previous - 1]);
+            for (size_t i = 0; i < array->array.count; ++i) {
+                Value argument = array_value(&array->array, i);
+                if (value_is_managed(argument) && owned_by(heap, argument.as.object.handle, old)) {
+                    return HEAP_DEPENDENT;
+                }
+            }
+        }
+    }
+    bool temporary = has_claim(array, arguments) && array->root.frame == frame && array->root.slot == UNBOUND_ROOT;
+    if (temporary && heap_mutation_blocked(heap, arguments)) {
+        return HEAP_MUTATION_GUARDED;
+    }
+    if (temporary && owned_by(heap, dictionary.as.object.handle, arguments.as.object.handle)) {
+        return HEAP_DEPENDENT;
+    }
+    if (!temporary) {
+        Value snapshot;
+        status = heap_copy(heap, arguments, false, frame, site, &snapshot);
+        if (status != HEAP_OK) {
+            return status;
+        }
+        arguments = snapshot;
+    }
+    status = heap_dict_set(heap, dictionary, key, factory, TYPE_FN);
+    if (status != HEAP_OK) {
+        if (!temporary) {
+            heap_free(heap, arguments);
+        }
+        return status;
+    }
+    registry = &heap->objects[dictionary.as.object.handle.index];
+    Entry *entry = &((Entry *)registry->array.data)[index == SIZE_MAX ? registry->array.count - 1 : index];
+    entry->factory_arguments = arguments.as.object.handle.index + 1;
+    array = &heap->objects[arguments.as.object.handle.index];
+    array->owner = dictionary.as.object.handle;
+    array->claim = 0;
+    if (array->active_iterators) {
+        adjust_iterator_counts(heap, array->owner, array->active_iterators, true);
+    }
+    return HEAP_OK;
 }
 
 HeapStatus heap_dict_insert(Heap *heap, Value dictionary, Value key, Value value, Type field_type, bool adopt)
@@ -3429,6 +3573,14 @@ static void populate_copy(Heap *heap, const CopyEntries *copies, CopyEntry item,
             }
             entry.value = heap_borrow(entry.value);
         }
+        if (original && original[i].factory_arguments) {
+            const ManagedObject *arguments = &heap->objects[original[i].factory_arguments - 1];
+            const CopyEntry *copy = find_copy(copies, handle_of(heap, arguments));
+            ManagedObject *child = &heap->objects[copy->duplicate.as.object.handle.index];
+            child->owner = item.duplicate.as.object.handle;
+            child->claim = 0;
+            entry.factory_arguments = copy->duplicate.as.object.handle.index + 1;
+        }
         value_retain(entry.value);
         duplicate[i] = entry;
         if (source->kind == VALUE_DICT) {
@@ -3459,16 +3611,16 @@ HeapStatus heap_copy(Heap *heap, Value collection, bool deep, uint64_t frame,
         size_t count = source->array.count;
         const Entry *entries = source->array.data;
         for (size_t j = 0; status == HEAP_OK && j < count; ++j) {
-            Value value = entries[j].value;
-            status = heap_check(heap, value);
-            if (status == HEAP_OK && deep && entries[j].owned) {
+            status = heap_check(heap, entries[j].value);
+            uint32_t child = deep ? entry_child(entries[j]) : entries[j].factory_arguments;
+            if (status == HEAP_OK && child) {
                 Value unused;
-                status = collect_copy(heap, &copies, value.as.object.handle, frame, site, &unused);
+                status = collect_copy(heap, &copies, handle_of(heap, &heap->objects[child - 1]), frame, site, &unused);
             }
         }
     }
     if (status == HEAP_OK) {
-        if (deep) {
+        if (copies.count > 1) {
             qsort(copies.data, copies.count, sizeof *copies.data, compare_copy_entries);
         }
         for (size_t i = 0; i < copies.count; ++i) {

@@ -33,6 +33,8 @@ typedef struct {
     uint64_t scope;
 } RootLocation;
 
+typedef Value (*HeapReadRoot)(void *context, RootLocation location);
+
 typedef struct {
     const Source *source;
     Span span;
@@ -166,6 +168,8 @@ HeapStatus heap_return(Heap *heap, uint64_t from, uint64_t caller, Value input, 
 void heap_root_scope(Heap *heap, Value value, uint64_t scope);
 HeapStatus heap_free(Heap *heap, Value value);
 void heap_release_temporary_collection(Heap *heap, uint64_t frame, Value value);
+HeapStatus heap_borrow_temporary_arguments(Heap *heap, Value arguments, uint64_t frame,
+                                           HeapReadRoot read_root, void *context);
 HeapStatus heap_make_signal(Heap *heap, const SignalInfo *definition, uint64_t frame,
                             AllocationSite site, Value *result);
 SignalState *heap_signal(const Heap *heap, ObjectHandle handle);
@@ -319,6 +323,9 @@ HeapStatus heap_dict_get_or(Heap *heap, Value dict, Value key, const Value *fall
 HeapStatus heap_dict_contains(Heap *heap, Value dict, Value key, bool *present);
 HeapStatus heap_dict_entries(Heap *heap, Value dict, bool keys, uint64_t frame, AllocationSite site, Value *result);
 HeapStatus heap_dict_set(Heap *heap, Value dict, Value key, Value value, Type field_type);
+HeapStatus heap_dict_set_factory(Heap *heap, Value dict, Value key, Value factory, Value arguments,
+                                 uint64_t frame, AllocationSite site);
+HeapStatus heap_dict_get_factory(Heap *heap, Value dict, Value key, Value *factory, Value *arguments);
 HeapStatus heap_dict_insert(Heap *heap, Value dict, Value key, Value value, Type field_type, bool adopt);
 HeapStatus heap_dict_remove(Heap *heap, Value dict, Value key, uint64_t frame, Value *result);
 HeapStatus heap_iterator_open(Heap *heap, Value array, uint32_t *token);

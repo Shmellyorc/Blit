@@ -222,10 +222,9 @@ free(entity)
 
 ### Create a physics actor with map context
 
-Register a closure to use a particular map and physics world without changing
-the entity record. The map and world stay alive until the actor and registry
-have been released. This example supplies the identifier and position that a
-loaded map would normally provide.
+Pass the map and physics world as additional factory arguments. The map and
+world stay alive until the actor and registry have been released. This example
+supplies the identifier and position that a loaded map would normally provide.
 
 ```blit
 import physics
@@ -236,10 +235,12 @@ world := physics.world(automatic = false)
 registry : dict[string, fn] = {}
 entity := { identifier := "Player", position := vec2(32, 48) }
 
-tilemap.register_entity(registry, "Player", fn(entity : dict) -> physics_body
-    assert(tilemap.tile_size(map) == vec2(16, 16))
-    return physics.create(physics.body.DYNAMIC, entity.position, world)
-end)
+fn create_player(entity : dict, source : tilemap, space : physics_world) -> physics_body
+    assert(tilemap.tile_size(source) == vec2(16, 16))
+    return physics.create(physics.body.DYNAMIC, entity.position, space)
+end
+
+tilemap.register_entity(registry, "Player", create_player, [map, world])
 
 body : physics_body = tilemap.instantiate(registry, entity)
 assert((physics.position(body) - entity.position).length() < 0.001)

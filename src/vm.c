@@ -194,7 +194,7 @@ typedef struct {
     const char *failure;
 } RpcWait;
 
-typedef struct {
+typedef struct Fiber {
     Slot *registers;
     size_t register_count;
     size_t register_capacity;
@@ -225,6 +225,8 @@ typedef struct {
     Diagnostic diag;
     bool waiting;
     bool scaled_wait;
+    struct Fiber *active_next;
+    struct Fiber **active_link;
 } Fiber;
 
 typedef struct {
@@ -330,6 +332,7 @@ struct Vm {
     RandomState random;
     Fiber *fiber;
     Fiber *foreground;
+    Fiber *active_fibers;
     Fibers pending;
     ActiveTimers timers;
     unsigned startup_depth;
@@ -431,6 +434,7 @@ static bool native_scene(Vm *vm, const Frame *frame, NativeId operation, const S
 static bool native_xpack(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result);
 static bool native_steam(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result);
 static bool scene_phase(Vm *vm, Frame caller, Lifecycle role, double seconds);
+static const Frame *find_live_frame(Vm *vm, uint64_t id, const Fiber **owner);
 
 static Scene *find_scene(const Vm *vm, uint64_t id)
 {
@@ -457,6 +461,36 @@ static Slot *global_slot(Vm *vm, const Frame *frame, uint32_t index, uint64_t *o
     }
     *owner = 0;
     return &vm->globals[index];
+}
+
+static Value read_live_root(void *context, RootLocation root)
+{
+    Vm *vm = context;
+    const Slot *slot = NULL;
+    if (!root.scope && !root.frame && root.slot < vm->globals_capacity) {
+        slot = &vm->globals[root.slot];
+    } else if (!root.scope) {
+        const Scene *scene = find_scene(vm, root.frame);
+        if (scene && root.slot >= scene->module->global_first &&
+            root.slot - scene->module->global_first < scene->module->global_count) {
+            slot = &scene->globals[root.slot - scene->module->global_first];
+        }
+    } else {
+        const Fiber *fiber;
+        const Frame *frame = find_live_frame(vm, root.frame, &fiber);
+        if (frame && root.slot < frame->fn->register_count) {
+            for (size_t i = fiber->scopes.count; i > frame->scope_base; --i) {
+                if (fiber->scopes.data[i - 1].id == root.scope) {
+                    slot = &fiber->registers[frame->base + root.slot];
+                    break;
+                }
+            }
+        }
+    }
+    if (!slot || !slot->bound || slot->scope != root.scope) {
+        return (Value){.kind = VALUE_NIL};
+    }
+    return slot->cell ? slot->cell->value : slot->value;
 }
 
 static bool vm_error(Vm *vm, const Frame *frame, Span span, const char *code, const char *format, ...)
@@ -728,6 +762,15 @@ static bool push_frame(Vm *vm, const Function *fn, uint32_t destination, const F
         !VECTOR_PUSH(&vm->fiber->frames, frame)) {
         return vm_error(vm, caller, span, "BL0001", "out of memory");
     }
+    if (vm->fiber->frames.count == 1) {
+        Fiber *fiber = vm->fiber;
+        fiber->active_next = vm->active_fibers;
+        fiber->active_link = &vm->active_fibers;
+        if (fiber->active_next) {
+            fiber->active_next->active_link = &fiber->active_next;
+        }
+        vm->active_fibers = fiber;
+    }
     if (fn->register_count) {
         memset(vm->fiber->registers + vm->fiber->register_count, 0, (size_t)fn->register_count * sizeof(Slot));
     }
@@ -824,7 +867,15 @@ static void pop_frame(Vm *vm, bool unwinding)
     if (vm->options->profile) {
         profile_pop(vm, &frame);
     }
-    --vm->fiber->frames.count;
+    if (!--vm->fiber->frames.count) {
+        Fiber *fiber = vm->fiber;
+        *fiber->active_link = fiber->active_next;
+        if (fiber->active_next) {
+            fiber->active_next->active_link = fiber->active_link;
+        }
+        fiber->active_next = NULL;
+        fiber->active_link = NULL;
+    }
 }
 
 typedef enum { ARGUMENT_SHARE, ARGUMENT_BORROW, ARGUMENT_INSPECT } ArgumentAccess;
@@ -7801,36 +7852,73 @@ static bool native_tile_room(Vm *vm, const Frame *frame, NativeId operation, con
         tilemap_add_room(vm, frame, operation, &io, world, source, rooms, index, result);
 }
 
-static const char *tilemap_factory_error(const Vm *vm, Value factory)
+static const Function *tilemap_factory(Vm *vm, const Frame *frame, NativeId operation, Value factory, size_t extra)
 {
     if (factory.kind != VALUE_FN && factory.kind != VALUE_CLOSURE) {
-        return "entity factory must be a Blit function";
+        tilemap_failure(vm, frame, operation, "entity factory must be a Blit function");
+        return NULL;
     }
     const Function *fn = vm->program->functions.data[value_script_function(factory)];
-    if (fn->may_await || fn->parameter_count != 1 || fn->result == TYPE_VOID) {
-        return "entity factory must accept one entity and return a value synchronously";
+    if (!extra && (fn->may_await || fn->parameter_count != 1 || fn->result == TYPE_VOID)) {
+        tilemap_failure(vm, frame, operation, "entity factory must accept one entity and return a value synchronously");
+        return NULL;
+    }
+    if (!fn->parameter_count || fn->parameter_count - 1 != extra) {
+        vm_error(vm, frame, active_span(frame), "BL5001",
+                 "tilemap.%s: registration would pass %zu values, but the entity factory accepts %u (including the entity)",
+                 operation == NATIVE_TILEMAP_REGISTER_ENTITY ? "register_entity" : "instantiate",
+                 extra + 1, fn->parameter_count);
+        return NULL;
+    }
+    if (fn->may_await || fn->result == TYPE_VOID) {
+        tilemap_failure(vm, frame, operation, "entity factory must return a value synchronously");
+        return NULL;
     }
     if (fn->parameters[0].type != TYPE_ANY && fn->parameters[0].type != TYPE_DICT) {
-        return "entity factory parameter must accept a dictionary";
+        tilemap_failure(vm, frame, operation, "entity factory parameter must accept a dictionary");
+        return NULL;
     }
-    return NULL;
+    return fn;
 }
 
 static bool tilemap_register_entity(Vm *vm, const Frame *frame, const Slot *args)
 {
+    Span span = active_span(frame);
+    Value arguments = args[3].value;
+    size_t extra = 0;
+    if (args[3].bound && !check_heap(vm, frame, span, heap_count(&vm->heap, arguments, &extra))) {
+        return false;
+    }
     if (!value_string_text(args[1].value).length) {
         return tilemap_failure(vm, frame, NATIVE_TILEMAP_REGISTER_ENTITY, "entity identifier must be nonempty");
     }
-    const char *failure = tilemap_factory_error(vm, args[2].value);
-    return tilemap_failure(vm, frame, NATIVE_TILEMAP_REGISTER_ENTITY, failure) &&
-        check_heap(vm, frame, active_span(frame),
-                   heap_dict_set(&vm->heap, args[0].value, args[1].value, args[2].value, TYPE_FN));
+    const Function *factory = tilemap_factory(vm, frame, NATIVE_TILEMAP_REGISTER_ENTITY, args[2].value, extra);
+    if (!factory) {
+        return false;
+    }
+    for (size_t i = 0; i < extra; ++i) {
+        Value value, cast;
+        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, arguments, i, &value))) {
+            return false;
+        }
+        Type type = factory->parameters[i + 1].type;
+        const char *failure = heap_coerce(&vm->heap, value, type, &cast);
+        if (failure) {
+            return vm_error(vm, frame, span, "BL5001", "tilemap.register_entity: extra argument %zu expects %s: %s",
+                            i + 1, types_name(&vm->heap.types, type), failure);
+        }
+    }
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = extra ? heap_dict_set_factory(&vm->heap, args[0].value, args[1].value, args[2].value,
+                                                     arguments, frame->id, site) :
+                                heap_dict_set(&vm->heap, args[0].value, args[1].value, args[2].value, TYPE_FN);
+    return check_heap(vm, frame, span, status);
 }
 
 static bool tilemap_instantiate(Vm *vm, Frame caller, const Slot *args, uint32_t destination)
 {
     Span span = active_span(&caller);
-    Value identifier, factory = {.kind = VALUE_NIL};
+    Value identifier, factory = {.kind = VALUE_NIL}, arguments = {.kind = VALUE_NIL};
     Value key = value_string(text_from_cstr("identifier"));
     if (!check_heap(vm, &caller, span, heap_dict_get(&vm->heap, args[1].value, key, &identifier))) {
         return false;
@@ -7839,7 +7927,8 @@ static bool tilemap_instantiate(Vm *vm, Frame caller, const Slot *args, uint32_t
         if (value_type(identifier) != TYPE_STRING) {
             return tilemap_failure(vm, &caller, NATIVE_TILEMAP_INSTANTIATE, "entity identifier must be a string or nil");
         }
-        if (!check_heap(vm, &caller, span, heap_dict_get(&vm->heap, args[0].value, identifier, &factory))) {
+        if (!check_heap(vm, &caller, span,
+                        heap_dict_get_factory(&vm->heap, args[0].value, identifier, &factory, &arguments))) {
             return false;
         }
     }
@@ -7849,11 +7938,35 @@ static bool tilemap_instantiate(Vm *vm, Frame caller, const Slot *args, uint32_t
         }
         return true;
     }
-    const char *failure = tilemap_factory_error(vm, factory);
-    CallArgument argument = {.span = span};
-    CallSite site = {.arguments = &argument, .count = 1};
-    if (!tilemap_failure(vm, &caller, NATIVE_TILEMAP_INSTANTIATE, failure) ||
-        !invoke(vm, caller, factory, site, destination, &args[1].value, false)) {
+    size_t extra = 0;
+    if ((arguments.kind != VALUE_NIL && !check_heap(vm, &caller, span, heap_count(&vm->heap, arguments, &extra))) ||
+        !tilemap_factory(vm, &caller, NATIVE_TILEMAP_INSTANTIATE, factory, extra)) {
+        return false;
+    }
+    uint32_t count = (uint32_t)extra + 1;
+    CallArgument local_args[8];
+    Value local_values[8];
+    CallArgument *call_args = count <= 8 ? local_args : calloc(count, sizeof *call_args);
+    Value *values = count <= 8 ? local_values : calloc(count, sizeof *values);
+    bool ok = call_args && values;
+    if (ok) {
+        values[0] = args[1].value;
+        for (uint32_t i = 0; i < count && ok; ++i) {
+            call_args[i] = (CallArgument){.span = span};
+            if (i) {
+                ok = check_heap(vm, &caller, span, heap_array_get(&vm->heap, arguments, i - 1, &values[i]));
+            }
+        }
+        CallSite site = {.arguments = call_args, .count = count};
+        ok = ok && invoke(vm, caller, factory, site, destination, values, false);
+    } else {
+        vm_error(vm, &caller, span, "BL0001", "cannot allocate entity factory arguments");
+    }
+    if (count > 8) {
+        free(call_args);
+        free(values);
+    }
+    if (!ok) {
         return false;
     }
     vm->fiber->frames.data[vm->fiber->frames.count - 1].requires_result = true;
@@ -13814,6 +13927,19 @@ static unsigned native_temporary_collections(NativeId operation)
     }
 }
 
+static Value registered_arguments(Vm *vm, const Frame *frame, CallSite site, const Value *captured)
+{
+    Text name = natives[NATIVE_TILEMAP_REGISTER_ENTITY].parameters[3].name;
+    uint32_t positional = 0;
+    for (uint32_t i = 0; i < site.count; ++i) {
+        CallArgument arg = site.arguments[i];
+        if (arg.name.length ? text_equal(arg.name, name) : positional++ == 3) {
+            return captured ? captured[i] : read_value(vm, frame, arg.reg);
+        }
+    }
+    return (Value){.kind = VALUE_NIL};
+}
+
 static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
                            CallSite site, uint32_t destination, const Value *captured, bool awaited,
                            const Value *receiver)
@@ -13852,7 +13978,11 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         ArgumentAccess access = native_id == NATIVE_RESOURCE_VALID || native_id == NATIVE_RESOURCE_INFO ?
             ARGUMENT_INSPECT : ARGUMENT_SHARE;
         uint32_t prefix = receiver && receiver->kind == VALUE_UI_NODE ? 1 : 0;
-        bool ok = (!prefix || initialize_slot(vm, caller, active_span(caller), args, native->parameters[0].type,
+        Value extra = native_id == NATIVE_TILEMAP_REGISTER_ENTITY ? registered_arguments(vm, caller, site, captured) :
+                                                                  (Value){.kind = VALUE_NIL};
+        bool ok = (extra.kind != VALUE_ARRAY || check_heap(vm, caller, active_span(caller),
+                    heap_borrow_temporary_arguments(&vm->heap, extra, caller->id, read_live_root, vm))) &&
+                  (!prefix || initialize_slot(vm, caller, active_span(caller), args, native->parameters[0].type,
                                                *receiver, NULL)) &&
                   bind_arguments(vm, caller, site, prefix ? native->parameters + prefix : native->parameters,
                                  required >= prefix ? required - prefix : 0, count - prefix,
@@ -13863,6 +13993,7 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
             ok = instantiate ? tilemap_instantiate(vm, *caller, args, destination) :
                 execute_fixed_native(vm, caller, (NativeId)native_id, args, &result, awaited, receiver);
         }
+        heap_release_temporary_collection(&vm->heap, caller->id, extra);
         unsigned temporaries = native_temporary_collections((NativeId)native_id);
         for (uint32_t i = 0; i < count; ++i, temporaries >>= 1) {
             if (temporaries & 1) {
@@ -17615,13 +17746,9 @@ bool vm_debug_stack(Vm *vm, uint64_t thread, size_t level, DebugFrame *view)
     return false;
 }
 
-static const Frame *debug_find_frame(Vm *vm, uint64_t id, const Fiber **owner)
+static const Frame *find_live_frame(Vm *vm, uint64_t id, const Fiber **owner)
 {
-    for (size_t i = 0; i < vm->pending.count + 2; ++i) {
-        Fiber *fiber = debug_fiber(vm, i);
-        if (!fiber) {
-            continue;
-        }
+    for (const Fiber *fiber = vm->active_fibers; fiber; fiber = fiber->active_next) {
         for (size_t j = fiber->frames.count; j; --j) {
             if (fiber->frames.data[j - 1].id == id) {
                 *owner = fiber;
@@ -17650,7 +17777,7 @@ static bool debug_local(const Frame *frame, const Fiber *fiber, size_t index, De
 const Module *vm_debug_frame_module(Vm *vm, uint64_t id)
 {
     const Fiber *fiber = NULL;
-    const Frame *frame = debug_find_frame(vm, id, &fiber);
+    const Frame *frame = find_live_frame(vm, id, &fiber);
     return frame ? frame->fn->module : NULL;
 }
 
@@ -17658,7 +17785,7 @@ bool vm_debug_variable(Vm *vm, uint64_t id, DebugScope scope, const Module *modu
                        size_t *index, DebugVariable *variable)
 {
     const Fiber *fiber = NULL;
-    const Frame *frame = debug_find_frame(vm, id, &fiber);
+    const Frame *frame = find_live_frame(vm, id, &fiber);
     if (!frame) {
         return false;
     }
