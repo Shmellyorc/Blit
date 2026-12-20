@@ -18,14 +18,7 @@
 #include <string.h>
 
 #ifdef __EMSCRIPTEN__
-#include <emscripten.h>
 #include <emscripten/html5.h>
-
-EM_JS(void, browser_canvas_size, (int width, int height), {
-    const canvas = document.getElementById("blit-canvas");
-    canvas.style.setProperty("--blit-canvas-width", width + "px");
-    canvas.style.setProperty("--blit-canvas-aspect", width + "/" + height);
-})
 #endif
 
 typedef struct ClipLayer {
@@ -265,7 +258,12 @@ static bool initialize(Graphics **slot, char *error, size_t capacity)
                                            SDL_GPU_SHADERFORMAT_MSL, false, NULL);
 #endif
     if (!graphics->device || !gpu_draw_init(&graphics->drawing, graphics->device)) {
+#ifdef __EMSCRIPTEN__
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s", SDL_GetError());
+        snprintf(error, capacity, "The game could not initialize the GPU.");
+#else
         snprintf(error, capacity, "%s", SDL_GetError());
+#endif
         graphics_destroy(graphics);
         return false;
     }
@@ -316,23 +314,30 @@ bool graphics_open(Graphics **slot, const WindowConfig *config, char *error, siz
         return false;
     }
     SDL_WindowFlags flags = SDL_WINDOW_HIDDEN;
+#ifdef __EMSCRIPTEN__
+    // Match the canvas backing size to the browser content area as it changes.
+    flags |= SDL_WINDOW_RESIZABLE;
+#else
     if (config->resizable) {
         flags |= SDL_WINDOW_RESIZABLE;
     }
+#endif
     if (config->high_dpi) {
         flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
     }
     const char *failure = NULL;
-#ifdef __EMSCRIPTEN__
-    browser_canvas_size(config->width, config->height);
-#endif
     SDL_Window *window = SDL_CreateWindow(config->title, config->width, config->height, flags);
     if (!window) {
         failure = gpu_error(graphics);
     }
     if (!failure) {
         if (!SDL_ClaimWindowForGPUDevice(graphics->device, window)) {
+#ifdef __EMSCRIPTEN__
+            SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s", SDL_GetError());
+            failure = "The game could not initialize the GPU.";
+#else
             failure = gpu_error(graphics);
+#endif
         } else {
             graphics->window = window;
             if (!config->vsync) {
@@ -2190,7 +2195,6 @@ const char *graphics_resize(Graphics *graphics, int width, int height)
         return "window dimensions must be positive";
     }
 #ifdef __EMSCRIPTEN__
-    browser_canvas_size(width, height);
     double css_width, css_height;
     if (emscripten_get_element_css_size("#blit-canvas", &css_width, &css_height) == EMSCRIPTEN_RESULT_SUCCESS &&
         css_width >= 1 && css_width <= INT_MAX && css_height >= 1 && css_height <= INT_MAX) {

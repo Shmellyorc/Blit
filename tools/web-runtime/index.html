@@ -9,16 +9,10 @@
     <script type="module" src="./blit-web.js"></script>
 </head>
 <body>
-    <main>
-        <h1 id="game-name">Blit game</h1>
-        <div id="display">
-            <canvas id="blit-canvas" tabindex="0" aria-label="Game screen" hidden></canvas>
-            <button id="fullscreen" type="button" hidden>Fullscreen</button>
-        </div>
+    <canvas id="blit-canvas" tabindex="0" aria-label="Game screen" hidden></canvas>
+    <main id="startup">
         <p id="status" role="status">Loading game…</p>
-        <div id="controls">
-            <button id="play" type="button" disabled>Play</button>
-        </div>
+        <button id="play" type="button" disabled>Play</button>
     </main>
 </body>
 </html>

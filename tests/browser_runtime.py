@@ -19,6 +19,7 @@ import draw
 import fs
 import image
 import input
+import math
 import system
 import window
 
@@ -39,13 +40,40 @@ fn enter()
     end
     image.set_pixel(texture, 0, 1, #45e2b3)
     image.set_pixel(texture, 2, 3, #e72a65)
-    window.create(114, 74, "Browser runtime")
+    window.create(114, 74, "Browser runtime", resizable = false)
+end
+
+fn check_scaling()
+    modes := [window.scale.FIT, window.scale.STRETCH, window.scale.FILL,
+              window.scale.NONE, window.scale.PIXEL_PERFECT]
+    expected := [vec2(720.0 / 114, 720.0 / 114), vec2(720.0 / 114, 600.0 / 74),
+                 vec2(600.0 / 74, 600.0 / 74), vec2(1, 1), vec2(6, 6)]
+    assert(window.pixel_size() == vec2(720, 600))
+    for i in count(modes) then
+        window.set_viewport(114, 74, modes[i], window.filter.NEAREST)
+        assert(window.get_scale() == modes[i])
+        scale := window.viewport_scale()
+        assert(math.abs(scale.x - expected[i].x) < 0.0001)
+        assert(math.abs(scale.y - expected[i].y) < 0.0001)
+    end
+    assert(window.viewport() == rect(18, 78, 684, 444))
+    assert(window.get_filter() == window.filter.NEAREST)
+    print("viewport scales verified")
 end
 
 fn update(delta : float)
     assert(delta >= 0)
     frames += 1
     if frames == 2 then print("browser drawing") end
+    if input.mouse_pressed("left") then
+        position := window.mouse()
+        assert(math.abs(position.x - 232.0 / 6) < 0.001)
+        assert(math.abs(position.y - 172.0 / 6) < 0.001)
+        print("mouse pressed")
+        assert(window.set_fullscreen(true))
+    end
+    if input.key_pressed("v") then check_scaling() end
+    if input.key_pressed("f") then assert(window.set_fullscreen(false)) end
     if input.key_pressed("Escape") then window.close() end
 end
 
@@ -85,8 +113,10 @@ def replay(site, chromium, flags):
         worker.start()
         try:
             with sync_playwright() as playwright:
-                with playwright.chromium.launch(executable_path=chromium, args=flags) as browser:
-                    page = browser.new_page()
+                with playwright.chromium.launch(
+                    executable_path=chromium, args=flags, chromium_sandbox=True,
+                ) as browser:
+                    page = browser.new_page(viewport={"width": 1280, "height": 720})
                     errors = []
                     messages = []
                     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -103,19 +133,27 @@ def replay(site, chromium, flags):
                         expect(page.get_by_role("button", name="Play")).to_be_enabled(timeout=20000)
                         with page.expect_console_message(lambda message: "browser drawing" in message.text):
                             page.get_by_role("button", name="Play").click()
-                        expect(page.locator("#blit-canvas")).to_have_attribute("width", "114")
-                        if save == "save written" and page.evaluate("document.fullscreenEnabled"):
-                            page.set_viewport_size({"width": 120, "height": 400})
-                            page.wait_for_function("""() => {
-                                const canvas = document.getElementById("blit-canvas");
-                                return canvas.width < 114 && canvas.width === canvas.clientWidth;
-                            }""")
-                            page.set_viewport_size({"width": 720, "height": 600})
-                            expect(page.locator("#blit-canvas")).to_have_attribute("width", "114")
-                            page.get_by_role("button", name="Fullscreen").click()
-                            page.wait_for_function("document.fullscreenElement?.id === 'display'")
-                            page.get_by_role("button", name="Exit fullscreen").click()
+                        expect(page.locator("#startup")).to_be_hidden()
+                        expect(page.get_by_role("button", name="Fullscreen")).to_have_count(0)
+                        expect(page.get_by_role("heading")).to_have_count(0)
+                        for width, height in ((1280, 720), (120, 400), (720, 600)):
+                            page.set_viewport_size({"width": width, "height": height})
+                            expect(page.locator("#blit-canvas")).to_have_attribute("width", str(width))
+                            expect(page.locator("#blit-canvas")).to_have_attribute("height", str(height))
+                            assert page.locator("#blit-canvas").bounding_box() == {
+                                "x": 0, "y": 0, "width": width, "height": height,
+                            }
+                        with page.expect_console_message(lambda message: message.text == "viewport scales verified"):
+                            page.keyboard.press("v")
+                        if save == "save written":
+                            assert page.evaluate("document.fullscreenEnabled")
+                            with page.expect_console_message(lambda message: message.text == "mouse pressed"):
+                                page.mouse.click(250, 250)
+                            page.wait_for_function("document.fullscreenElement?.id === 'blit-canvas'")
+                            page.keyboard.press("f")
                             page.wait_for_function("document.fullscreenElement === null")
+                            expect(page.locator("#blit-canvas")).to_have_attribute("width", "720")
+                            expect(page.locator("#blit-canvas")).to_have_attribute("height", "600")
                         page.locator("#blit-canvas").focus()
                         page.keyboard.press("Escape")
                         expect(page.get_by_role("status")).to_have_text("Game ended.", timeout=20000)
@@ -146,7 +184,7 @@ def main():
         site = Path(entry).parent
         assert not list(site.glob("*.bl"))
         replay(site, args.chromium, args.browser_flag)
-    print("Browser lifecycle, SDL_GPU readback, and save reload passed")
+    print("Browser input, fullscreen, resizing, viewport scales, readback, and save reload passed")
 
 
 if __name__ == "__main__":

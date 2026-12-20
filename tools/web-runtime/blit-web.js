@@ -1,9 +1,7 @@
 const canvas = document.getElementById("blit-canvas");
-const display = document.getElementById("display");
-const fullscreen = document.getElementById("fullscreen");
+const startup = document.getElementById("startup");
 const play = document.getElementById("play");
 const status = document.getElementById("status");
-const name = document.getElementById("game-name");
 
 let player;
 let storageMessage = "";
@@ -11,8 +9,8 @@ let lastError = "";
 
 function stop(message) {
     status.textContent = message;
-    play.disabled = true;
-    fullscreen.hidden = true;
+    play.hidden = true;
+    startup.hidden = false;
 }
 
 async function fetchFile(url) {
@@ -82,30 +80,10 @@ async function openStorage(player, game) {
     fs.chdir(directory);
 }
 
-fullscreen.addEventListener("click", async () => {
-    try {
-        if (document.fullscreenElement === display) {
-            await document.exitFullscreen();
-        } else {
-            await display.requestFullscreen();
-        }
-        canvas.focus();
-    } catch (error) {
-        status.textContent = `Fullscreen is unavailable. ${error.message}`;
-    }
-});
-
-document.addEventListener("fullscreenchange", () => {
-    fullscreen.textContent = document.fullscreenElement === display ? "Exit fullscreen" : "Fullscreen";
-    window.dispatchEvent(new Event("resize"));
-});
-
 play.addEventListener("click", () => {
-    play.hidden = true;
+    startup.hidden = true;
     canvas.hidden = false;
     canvas.focus({preventScroll: true});
-    fullscreen.hidden = !document.fullscreenEnabled;
-    status.textContent = storageMessage;
     try {
         player.callMain(["--package"]);
     } catch (error) {
@@ -114,11 +92,14 @@ play.addEventListener("click", () => {
 }, {once: true});
 
 try {
-    if (!window.isSecureContext || !navigator.gpu) {
-        throw new Error("This game needs WebGPU in a secure browser context. Open it over HTTPS or localhost.");
+    if (!window.isSecureContext) {
+        throw new Error("This page is not secure. Open the game over HTTPS or localhost.");
+    }
+    if (!navigator.gpu) {
+        throw new Error("WebGPU is unavailable in this browser.");
     }
     if (!await navigator.gpu.requestAdapter()) {
-        throw new Error("The browser could not find a WebGPU adapter for this game.");
+        throw new Error("The browser could not find a compatible GPU adapter.");
     }
     const [loadedPlayer, config, pack, unicode] = await Promise.all([
         import("./blit-player.js").then(({default: createPlayer}) => createPlayer({
@@ -139,7 +120,6 @@ try {
         loadUnicode(),
     ]);
     player = loadedPlayer;
-    name.textContent = config.name;
     document.title = config.name;
     player.FS.writeFile("/game.blpk", new Uint8Array(pack), {canOwn: true});
     player.FS.writeFile("/blit-unicode.dat", unicode, {canOwn: true});

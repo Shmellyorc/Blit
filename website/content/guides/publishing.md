@@ -108,7 +108,10 @@ blit build --target web-wasm32
 
 The command prints the playable page. Serve all the files beside it over
 HTTPS or localhost. Open the page in a browser with a working WebGPU adapter
-and choose **Play**. Game code keeps the same lifecycle and uses Blit's VM.
+and choose **Play**. The startup controls disappear and the game canvas fills
+the browser content area. The game controls viewport scaling and can request
+fullscreen with `window.set_fullscreen(true)` after player input. Game code
+keeps the same lifecycle and uses Blit's VM.
 
 For a local run, change into the generated game directory and serve it with
 `python3 -m http.server --bind 127.0.0.1`. Open

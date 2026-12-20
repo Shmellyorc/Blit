@@ -252,8 +252,19 @@ available. The browser package uses the VM and a separate, unencrypted archive.
 For local preview, serve the output directory with
 `python3 -m http.server --bind 127.0.0.1` and open
 `http://127.0.0.1:8000/`. Use **Play** to start the game and grant the
-browser a user gesture for audio. The **Fullscreen** control is available
-when the browser or embedding page allows it.
+browser a user gesture for audio. The startup controls disappear, and the
+canvas follows the browser content size. The game's viewport scale and filter
+control how its logical surface fits the canvas. Games can request fullscreen
+with `window.set_fullscreen(true)` after player input, subject to browser
+and embedding permissions. Customize the included HTML and CSS to add page
+controls or decorations.
+
+If startup reports an insecure page, use HTTPS or localhost. If WebGPU is
+unavailable, check browser support. If the browser cannot find a compatible
+GPU adapter, check its graphics acceleration and GPU diagnostics. Browser
+and driver support determine which adapters WebGPU can use. A GPU
+initialization error means startup reached an adapter check successfully but
+could not start the graphics device or attach it to the canvas.
 
 The browser drives the same `enter`, `fixed_update`, `update`, `draw`
 and `exit` callbacks. The browser may pause frames in a background tab.

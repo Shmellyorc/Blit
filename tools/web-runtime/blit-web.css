@@ -1,60 +1,38 @@
 html {
     color-scheme: dark;
     font: 1rem system-ui, sans-serif;
-    background: #121417;
+    background: #000;
     color: #f4f5f7;
 }
 
 body {
     margin: 0;
-}
-
-main {
-    margin: auto;
-    padding: 1rem;
-    text-align: center;
-}
-
-h1 {
-    font-size: 1.4rem;
-}
-
-#display {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    place-items: center;
-    gap: 0.5rem;
-}
-
-#display:fullscreen {
-    grid-template-rows: minmax(0, 1fr) auto;
-    box-sizing: border-box;
-    padding-bottom: 0.5rem;
-    background: #000;
+    overflow: hidden;
 }
 
 canvas {
-    width: min(var(--blit-canvas-width, 1px), 100%);
-    height: auto;
-    aspect-ratio: var(--blit-canvas-aspect, auto);
-    max-width: 100%;
-    max-height: 80vh;
-    object-fit: contain;
+    display: block;
+    width: 100dvw;
+    height: 100dvh;
+    outline: none;
     image-rendering: pixelated;
 }
 
-#display:fullscreen canvas {
-    width: 100%;
-    height: 100%;
-    max-height: 100%;
+#startup {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    text-align: center;
+    background: #000;
+}
+
+canvas[hidden],
+#startup[hidden] {
+    display: none;
 }
 
 button {
     font: inherit;
     padding: 0.45em 0.85em;
-}
-
-:focus-visible {
-    outline: 2px solid #8fcaff;
-    outline-offset: 3px;
 }
