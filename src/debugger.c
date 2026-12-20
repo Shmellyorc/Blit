@@ -57,6 +57,7 @@ typedef struct {
     uint64_t frame;
     size_t depth;
     uint32_t ip;
+    size_t offset;
 } StopLocation;
 
 typedef struct {
@@ -789,7 +790,7 @@ static bool running_command(Debugger *debugger, const Request *request, RunMode 
         }
         const Source *source = &selected.function->module->source;
         debugger->paused = (StopLocation){source, source_position(source, selected.span.start).line,
-            selected.thread, selected.id, selected.depth, selected.instruction};
+            selected.thread, selected.id, selected.depth, selected.instruction, selected.span.start};
     }
     debugger->mode = mode;
     debugger->paused_now = false;
@@ -951,6 +952,23 @@ static bool same_stop_line(StopLocation a, StopLocation b)
     return a.source == b.source && a.frame == b.frame && a.thread == b.thread && a.line == b.line;
 }
 
+static size_t line_from(const Source *source, size_t offset, const StopLocation *known)
+{
+    if (!known || known->source != source || !source->data) {
+        return source_position(source, offset).line;
+    }
+    if (offset > source->length) offset = source->length;
+    size_t at = known->offset < source->length ? known->offset : source->length;
+    bool backward = offset < at;
+    size_t begin = backward ? offset : at;
+    size_t end = backward ? at : offset;
+    size_t breaks = 0;
+    for (size_t i = begin; i < end; ++i) {
+        breaks += source->data[i] == '\n';
+    }
+    return backward ? known->line - breaks : known->line + breaks;
+}
+
 static uint32_t hit_breakpoint(Debugger *debugger, StopLocation location)
 {
     for (size_t i = 0; i < debugger->breakpoints.count; ++i) {
@@ -1039,14 +1057,13 @@ static bool checkpoint(void *context, Vm *vm, bool idle)
         return true;
     }
     const Source *source = &frame.function->module->source;
-    size_t line = debugger->previous.source == source && debugger->previous.frame == frame.id &&
-                  debugger->previous.ip == frame.instruction ? debugger->previous.line :
-                  source_position(source, frame.span.start).line;
-    StopLocation location = {source, line, frame.thread, frame.id, frame.depth, frame.instruction};
+    const StopLocation *previous = debugger->previous.frame == frame.id ? &debugger->previous : NULL;
+    size_t line = line_from(source, frame.span.start, previous);
+    StopLocation location = {source, line, frame.thread, frame.id, frame.depth, frame.instruction, frame.span.start};
     bool changed = !same_stop_line(location, debugger->previous) || location.ip < debugger->previous.ip;
     bool call_return = frame.instruction && debugger->previous.thread == frame.thread &&
         debugger->previous.depth > frame.depth &&
-        source_position(source, frame.function->spans.data[frame.instruction - 1].start).line == line;
+        line_from(source, frame.function->spans.data[frame.instruction - 1].start, &location) == line;
     debugger->previous = location;
     if (debugger->mode == RUN_PAUSE) {
         return stop(debugger, "pause", location, 0);
@@ -1107,8 +1124,9 @@ static void script_failure(void *context, Vm *vm, const Diagnostic *diag)
     debugger->exception = diag;
     debugger->exception_reported = true;
     const Source *source = diag->source ? diag->source : &frame.function->module->source;
-    size_t line = source_position(source, diag->source ? diag->span.start : frame.span.start).line;
-    StopLocation location = {source, line, frame.thread, frame.id, frame.depth, frame.instruction};
+    size_t offset = diag->source ? diag->span.start : frame.span.start;
+    size_t line = source_position(source, offset).line;
+    StopLocation location = {source, line, frame.thread, frame.id, frame.depth, frame.instruction, offset};
     stop(debugger, "exception", location, 0);
     debugger->exception = NULL;
 }
