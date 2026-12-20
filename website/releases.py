@@ -93,12 +93,6 @@ def packages(items):
     return stable, targets
 
 
-def home_download(items):
-    _, targets = packages(items)
-    urls = {os: {cpu: a["browser_download_url"] for cpu, a in files.items()} for os, files in targets.items()}
-    return f'<a class="btn" href="/downloads/" data-download="{esc(json.dumps(urls))}"><span>Download Blit</span>{icon("arrow-down")}</a>'
-
-
 def platforms(items):
     latest, targets = packages(items)
     cards = ""

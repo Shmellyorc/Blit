@@ -207,8 +207,7 @@ if (location.pathname === "/search/") openSearch({ preventDefault() {} });
 
 // Leave every platform available, even when client hints are missing or blocked.
 async function recommendDownload() {
-  const home = one("[data-download]");
-  if (!home && !one(".platforms")) return;
+  if (!one(".platforms")) return;
   const hints = navigator.userAgentData;
   if (hints?.mobile || /Android|iPhone|iPad|iPod|CrOS|Mobile/i.test(navigator.userAgent)) return;
   const platform = hints?.platform || navigator.platform;
@@ -217,11 +216,10 @@ async function recommendDownload() {
     /^Linux/i.test(platform) ? "linux" : /^Mac/i.test(platform) ? "macos" : null;
   if (!os) return;
   const card = one("#" + os + ".platform");
-  const files = home ? JSON.parse(home.dataset.download)[os] :
-    Object.fromEntries(all("#" + os + " [data-cpu]").map((a) => [a.dataset.cpu, a.href]));
-  if (!files || !Object.keys(files).length) return;
-  const label = { windows: "Windows", linux: "Linux", macos: "macOS" }[os];
-  card?.classList.add("recommended");
+  if (!card) return;
+  const files = Object.fromEntries([...card.querySelectorAll("[data-cpu]")].map((a) => [a.dataset.cpu, a]));
+  if (!Object.keys(files).length) return;
+  card.classList.add("recommended");
   let cpu;
   if (files.universal) {
     cpu = "universal";
@@ -237,18 +235,10 @@ async function recommendDownload() {
     }
   }
   const match = cpu && files[cpu];
-  const title = match ? label + " " + { x64: "x64", arm64: "ARM64", universal: "Universal" }[cpu] : label;
-  if (home) {
-    home.href = match || "/downloads/#" + os;
-    one("span", home).textContent = match ? title : "Get " + label;
-    home.setAttribute("aria-label", (match ? "Download Blit for " : "Choose an SDK for ") + title);
-    home.title = home.getAttribute("aria-label");
-  } else {
-    const recommendation = document.createElement("p");
-    recommendation.className = "recommendation";
-    recommendation.textContent = match ? "Recommended · " + { x64: "x64", arm64: "ARM64", universal: "Universal" }[cpu] : "Choose your architecture";
-    card.prepend(recommendation);
-    if (match) one('[data-cpu="' + cpu + '"]', card).classList.add("recommended");
-  }
+  const recommendation = document.createElement("p");
+  recommendation.className = "recommendation";
+  recommendation.textContent = match ? "Recommended · " + { x64: "x64", arm64: "ARM64", universal: "Universal" }[cpu] : "Choose your architecture";
+  card.prepend(recommendation);
+  if (match) match.classList.add("recommended");
 }
 recommendDownload();

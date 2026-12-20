@@ -70,7 +70,7 @@ def build(refresh):
         shutil.copyfile(BASE / "_redirects", OUT / "_redirects")
     snapshot.restore(items)
     examples.samples()
-    overview.home(releases.home_download(items))
+    overview.home()
     overview.why()
     manual.guide()
     workflow.tools()

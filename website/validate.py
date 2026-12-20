@@ -11,6 +11,7 @@ from urllib.robotparser import RobotFileParser
 from lxml import etree, html
 
 from manual import DIAGS, signature
+from releases import packages, releases
 from ui import BASE, CATALOG, DOC, DOMAIN, OUT, ROOT, SYMBOLS, VERSION, sym
 
 
@@ -84,8 +85,13 @@ def check_deployment():
 def check_downloads():
     home = html.parse(OUT / "index.html")
     downloads = html.parse(OUT / "downloads/index.html")
-    targets = json.loads(home.xpath("//a/@data-download")[0])
-    expected = {(os, cpu): url for os, files in targets.items() for cpu, url in files.items()}
+    stable, targets = packages(releases(False))
+    assert home.xpath('//header//a[@href="/downloads/"]/@class') == ["btn header-download"]
+    assert not home.xpath('//section[contains(@class, "hero")]//a[starts-with(@href, "/downloads/")]')
+    if stable:
+        assert home.xpath('//header//span[@class="sdk-release"]/text()') == [stable["tag_name"]]
+    expected = {(os, cpu): item["browser_download_url"] for os, files in targets.items()
+                for cpu, item in files.items()}
     buttons = downloads.xpath("//a[@data-cpu]")
     actual = {(a.getparent().get("id"), a.get("data-cpu")): a.get("href") for a in buttons}
     assert len(buttons) == len(expected) and actual == expected, "SDK selection mismatch"

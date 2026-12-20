@@ -19,13 +19,12 @@ class Site(SimpleHTTPRequestHandler):
         pass
 
 
-def hero_typography(page):
-    return page.locator("header .brand, .primary-nav a, .hero .slash, .hero .intro, .hero .btn").evaluate_all(
+def header_typography(page):
+    return page.locator("header .brand, .primary-nav a").evaluate_all(
         """elements => elements.map(el => {
             const style = getComputedStyle(el);
             const rect = el.getBoundingClientRect();
-            const position = el.closest("header") ? [rect.x, rect.y] : [];
-            return [style.fontSize, style.fontWeight, style.lineHeight, ...position];
+            return [style.fontSize, style.fontWeight, style.lineHeight, rect.x, rect.y];
         })"""
     )
 
@@ -129,9 +128,10 @@ with sync_playwright() as pw:
             page.goto(origin + route)
             page.evaluate("document.fonts.ready")
             if route == "/":
-                home_type = hero_typography(page)
+                home_type = header_typography(page)
+                assert page.locator(".hero [href^='/downloads/']").count() == 0
             elif route == "/why-blit/":
-                assert hero_typography(page) == home_type, (width, "Home and Why Blit typography")
+                assert header_typography(page) == home_type, (width, "Home and Why Blit header typography")
             overflow = page.evaluate("document.documentElement.scrollWidth-innerWidth")
             if overflow > 0:
                 failures.append((width, route, "overflow", overflow))
