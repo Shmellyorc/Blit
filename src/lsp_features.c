@@ -243,7 +243,7 @@ static Type builtin_reference_type(const Program *program, const SemanticReferen
         Type result = natives[ref->callable].result;
         if (ref->callable == native_type_constructor(result)) return result;
     }
-    if (ref->receiver_type != TYPE_INFER && ref->type != TYPE_INFER &&
+    if (ref->receiver_type != TYPE_INFER && ref->receiver_type != TYPE_UI_REFS && ref->type != TYPE_INFER &&
         !types_shape(&program->types, ref->receiver_type)) return type_base(ref->receiver_type);
     return TYPE_INFER;
 }
@@ -256,7 +256,9 @@ static void builtin_location(const LanguageServer *server, WireOutput *out, Type
         wire_raw(out, ".md\",\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":0}}}");
         return;
     }
-    char *executable = platform_executable();
+    char *raw = platform_executable();
+    char *executable = raw ? path_real(raw, false) : NULL;
+    free(raw);
     char *directory = executable ? path_directory(executable) : NULL;
     char *candidate = directory ? path_combine(directory, text_from_cstr("../share/blit/reference/language.md")) : NULL;
     char *path = candidate ? path_real(candidate, false) : NULL;

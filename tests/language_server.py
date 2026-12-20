@@ -1433,7 +1433,7 @@ print(card.refs.missing)
     (workspace / "record.ui").write_bytes(old_blueprint)
 
     client.query("initialize", {"rootUri": root.as_uri(), "capabilities": {},
-                                "initializationOptions": {"blueprintDocuments": True}})
+                                "initializationOptions": {"blueprintDocuments": True, "builtinDocuments": True}})
     client.send("initialized")
     uri = (root / "known.bl").as_uri()
     client.send("textDocument/didOpen", {"textDocument": {
@@ -1492,7 +1492,8 @@ print(card.refs.missing)
     (assets / "alternate.ui").write_bytes((assets / "Quest card.ui").read_bytes())
     client.send("workspace/didChangeWatchedFiles", {"changes": [{"uri": (assets / "alternate.ui").as_uri(), "type": 2}]})
     assert client.diagnostics(uri, 12) == []
-    assert client.query("textDocument/definition", choose(uri, literal_asset, 2, "alternate")) is None
+    definition = client.query("textDocument/definition", choose(uri, literal_asset, 2, "alternate"))
+    assert definition is None, definition
     assert replace_blueprint(scoped_save, 13) == []
     after = choose(uri, scoped_save, 6, "after")
     assert client.query("textDocument/definition", after) is None
@@ -1517,7 +1518,8 @@ print(card.refs.missing)
     assert contents[definition["range"]["start"]["line"]].startswith("caption_label : LABEL"), contents
     named_nodes = common + "print(widgets.text(scene.nodes.same))\n"
     assert replace_blueprint(named_nodes, 18) == []
-    assert client.query("textDocument/definition", choose(uri, named_nodes, 6, "same")) is None
+    definition = client.query("textDocument/definition", choose(uri, named_nodes, 6, "same"))
+    assert definition is None, definition
     named_nodes = common + 'print(scene.nodes["right p\n'
     assert replace_blueprint(named_nodes, 19)
     [choice] = client.query("textDocument/completion", choose(uri, named_nodes, 6, "right p", True))
@@ -1625,6 +1627,21 @@ fn destination() -> vec2 return current.target end
     client.query("shutdown")
     client.send("exit")
     assert client.proc.wait(timeout=8) == 0
+
+    installed_reference = (BINARY.parent.parent / "share/blit/reference/language.md").resolve()
+    if installed_reference.is_file():
+        with Client() as installed:
+            installed.query("initialize", {"rootUri": root.as_uri(), "capabilities": {}})
+            installed.send("initialized")
+            installed.send("textDocument/didOpen", {"textDocument": {
+                "uri": uri, "languageId": "blit", "version": 1, "text": source}})
+            assert installed.diagnostics(uri, 1) == []
+            definition = installed.query("textDocument/definition", choose(uri, source, 2, "vec2"))
+            assert definition and definition["uri"] == installed_reference.as_uri(), definition
+            installed.query("shutdown")
+            installed.send("exit")
+            assert installed.proc.wait(timeout=8) == 0
+
 
 rejected = subprocess.run([BINARY, "--stdio"], input=b"Content-Length: 9000000\r\n\r\n",
                           capture_output=True, timeout=8)
