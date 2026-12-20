@@ -248,7 +248,8 @@ size, so the same camera can be applied to differently sized targets.
 
 Blit embeds DejaVu Sans as its default font. Font handles are explicitly owned.
 Copies and repeated loads share backing data and glyph caches. Texture fonts
-reuse a live face when they use the same sheet region, glyph order, and spacing.
+reuse a face when they use the same sheet region, glyph order, and spacing.
+Blit automatically evicts unused faces as they age or the cache fills.
 Each handle has its own fallback list. Editing an image used as a sheet
 leaves existing fonts intact. Load fonts through the project VFS, including
 from mounted archives.
@@ -457,7 +458,9 @@ cycling, moving feathered clips, projection and wave deformation.
 Images are explicitly owned resources. Release them with `free`. Copying an
 image creates a new handle with independent edits. Matching encoded data and
 compatible slices share CPU pixel backing until an edit requires independent
-storage. A slice remains valid after its source handle is released.
+storage. A slice remains valid after its source handle is released. Blit can
+reuse decoded pixels after the last handle is released. It automatically
+evicts unused backings as they age or the cache fills.
 
 | Function | Behavior |
 | --- | --- |
@@ -641,7 +644,8 @@ error. Offline output uses the same mixer and returns actual PCM samples.
 | `audio.render(frames) -> array[float]` | Renders 1 through 480,000 frames in offline mode. The owned array interleaves left and right samples. |
 
 Sounds are owned. Release them with `free`. Active voices retain their sample
-data regardless of the source handle's lifetime. Voice handles expire on
+data regardless of the source handle's lifetime. Blit caches decoded samples
+for reuse and automatically evicts unused backings. Voice handles expire on
 completion or stop and use generation checks when slots are reused.
 Subscribe to `audio.finished` or await it before the voice expires. A waiter
 resumes when the voice completes. Device playback and mixer automation use

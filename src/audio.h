@@ -1,6 +1,7 @@
 #ifndef BLIT_AUDIO_H
 #define BLIT_AUDIO_H
 
+#include "asset_cache.h"
 #include "value.h"
 #include "vfs.h"
 #include <stdatomic.h>
@@ -16,6 +17,7 @@ typedef struct {
 
 typedef struct {
     SoundBacking *head;
+    AssetCache *idle;
 } SoundCache;
 
 enum { AUDIO_RATE = 48000, AUDIO_CHANNELS = 2, AUDIO_INPUT_LIMIT = 128 * 1024 * 1024 };

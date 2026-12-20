@@ -35,6 +35,7 @@ struct FontBacking {
     FontStore *store;
     FontBacking *previous;
     FontBacking *next;
+    AssetIdle idle;
     uint8_t digest[32];
     FileBytes bytes;
     unsigned index;

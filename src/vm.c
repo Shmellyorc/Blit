@@ -326,6 +326,7 @@ struct Vm {
     Graphics *graphics;
     Input *input;
     InputTrace input_trace;
+    AssetCache asset_cache;
     ImageCache images;
     FontStore fonts;
     ObjectHandle active_camera;
@@ -1345,6 +1346,7 @@ static bool scheduler_now(Vm *vm, uint64_t *now)
     } else if (!runtime_clock_now(now)) {
         return false;
     }
+    asset_cache_collect(&vm->asset_cache, *now);
     return game_clock_observe(&vm->game_clock, *now);
 }
 
@@ -17113,10 +17115,16 @@ static bool drive_scheduler(Vm *vm, Fiber *foreground, bool drain)
             if (deadline > vm->clock) {
                 vm->clock = deadline;
             }
-        } else if (!runtime_clock_sleep_until(deadline)) {
-            vm->fiber = waiting;
-            const Frame *frame = &vm->fiber->frames.data[vm->fiber->frames.count - 1];
-            return runtime_error(vm, frame, "cannot wait on scheduler clock");
+        } else {
+            uint64_t expiry = asset_cache_deadline(&vm->asset_cache);
+            if (!runtime_clock_sleep_until(expiry < deadline ? expiry : deadline)) {
+                vm->fiber = waiting;
+                const Frame *frame = &vm->fiber->frames.data[vm->fiber->frames.count - 1];
+                return runtime_error(vm, frame, "cannot wait on scheduler clock");
+            }
+            if (expiry < deadline) {
+                continue;
+            }
         }
         if (!scheduler_now(vm, &now)) {
             vm->fiber = waiting;
@@ -17325,6 +17333,10 @@ static bool vm_prepare(Vm *vm, Fiber *foreground, const Program *program, FILE *
     *vm = (Vm){.program = program, .options = options, .output = output, .errors = errors, .fiber = foreground,
                .foreground = foreground, .virtual_time = options->virtual_time, .random = random_seed(0),
                .game_clock = {.scale = 1.0}};
+    vm->asset_cache.virtual_time = options->virtual_time;
+    vm->images.idle = &vm->asset_cache;
+    vm->sounds.idle = &vm->asset_cache;
+    vm->fonts.idle = &vm->asset_cache;
     vm->heap.debug = options->debug_memory;
     if (options->profile) {
         vm->heap.track_usage = true;
@@ -17519,6 +17531,7 @@ static int vm_finish(Vm *vm, bool ok, bool started_entry)
     input_trace_close(&vm->input_trace);
     asset_watches_destroy(&vm->watches);
     preload_service_destroy(vm->preloads);
+    asset_cache_close(&vm->asset_cache);
     steam_unload(&vm->steam);
     free(vm->steam_actions);
     ui_dispose_interaction(&vm->ui);

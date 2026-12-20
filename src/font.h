@@ -18,6 +18,7 @@ typedef struct {
     void *freetype;
     FontBacking *faces;
     Font *builtin;
+    AssetCache *idle;
 } FontStore;
 
 typedef struct {

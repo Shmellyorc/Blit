@@ -12,6 +12,8 @@ print(image.size(tile))
 free(tile)
 ```
 
+Repeated loads of the same image, decoded sound, or font can share their underlying data. Release each returned handle after its last use. Blit manages how long it keeps unused data, and edits to one image handle stay local to that handle.
+
 ### Handle a missing file
 
 A missing path returns nil. Only a successful query produces a dictionary to release.

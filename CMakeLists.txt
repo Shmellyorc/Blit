@@ -351,7 +351,7 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/grid.c src/random_state.c
     src/noise.c src/easing.c src/file_system.c src/binary.c src/json.c src/save.c src/compression.c src/archive.c src/vfs.c src/date.c
     src/paths.c src/program_storage.c src/program_link.c src/runtime_clock.c src/game_clock.c src/platform.c src/viewport.c
-    src/graphics.c src/gpu_draw.c src/draw_geometry.c src/debug_draw.c src/image.c src/image_codec.c
+    src/graphics.c src/gpu_draw.c src/draw_geometry.c src/debug_draw.c src/asset_cache.c src/image.c src/image_codec.c
     src/camera.c src/maxrects.c src/atlas.c src/font.c src/text_layout.c src/clipping.c src/palette.c src/texture_mapping.c
     src/native_dialog.c src/physics.c src/audio.c src/audio_bus.c src/audio_effects.c
     src/input.c src/input_config.c src/input_trace.c src/animation.c src/tween.c src/tilemap.c
@@ -622,6 +622,13 @@ if(BUILD_TESTING)
     blit_c17(blit_image_tests)
     add_test(NAME image COMMAND blit_image_tests)
 
+    add_executable(blit_asset_cache_tests tests/asset_cache.c)
+    target_link_libraries(blit_asset_cache_tests PRIVATE blit_language)
+    blit_c17(blit_asset_cache_tests)
+    add_test(NAME asset_cache COMMAND blit_asset_cache_tests
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/audio/bands.flac"
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/DejaVuSans.ttf")
+
     add_executable(blit_maxrects_tests tests/maxrects.c)
     target_link_libraries(blit_maxrects_tests PRIVATE blit_language)
     blit_c17(blit_maxrects_tests)
@@ -649,7 +656,7 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/input_fixed.bl")
         add_test(NAME graphics.window_events COMMAND blit_graphics_tests --window-events
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/scripts/window_events.bl")
-        foreach(case IN ITEMS graphics_lifecycle graphics_manual graphics_canvases graphics_cameras graphics_text
+        foreach(case IN ITEMS graphics_lifecycle graphics_manual graphics_asset_cache graphics_canvases graphics_cameras graphics_text
                               graphics_clips graphics_blend graphics_mapping graphics_filters graphics_showcase)
             add_test(NAME cli.${case} COMMAND ${CMAKE_COMMAND}
                 -DBLIT=$<TARGET_FILE:blit> -DCASE=${case} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}

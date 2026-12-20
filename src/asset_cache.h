@@ -1,0 +1,42 @@
+#ifndef BLIT_ASSET_CACHE_H
+#define BLIT_ASSET_CACHE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define ASSET_CACHE_IDLE_NS UINT64_C(15000000000)
+
+typedef struct AssetCache AssetCache;
+typedef struct AssetIdle AssetIdle;
+
+struct AssetIdle {
+    AssetCache *cache;
+    AssetIdle *older;
+    AssetIdle *newer;
+    void *backing;
+    void (*destroy)(void *);
+    uint64_t deadline;
+    size_t bytes;
+};
+
+struct AssetCache {
+    AssetIdle *oldest;
+    AssetIdle *newest;
+    size_t bytes;
+    size_t count;
+    uint64_t now;
+    bool virtual_time;
+    bool closed;
+};
+
+// Only backings with zero resource references can enter the idle list.
+bool asset_cache_keep(AssetCache *cache, AssetIdle *idle, size_t bytes,
+                      void *backing, void (*destroy)(void *));
+void asset_cache_reactivate(AssetIdle *idle);
+void asset_cache_collect(AssetCache *cache, uint64_t now);
+void asset_cache_collect_now(AssetCache *cache);
+uint64_t asset_cache_deadline(const AssetCache *cache);
+void asset_cache_close(AssetCache *cache);
+
+#endif

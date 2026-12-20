@@ -1,6 +1,7 @@
 #ifndef BLIT_IMAGE_H
 #define BLIT_IMAGE_H
 
+#include "asset_cache.h"
 #include "file_system.h"
 
 enum { IMAGE_FILE_LIMIT = 128 * 1024 * 1024 };
@@ -14,6 +15,7 @@ typedef struct ImageBacking ImageBacking;
 
 typedef struct {
     ImageBacking *head;
+    AssetCache *idle;
 } ImageCache;
 
 typedef struct {
@@ -35,6 +37,7 @@ const char *image_clone(const Image *image, Image **result);
 void image_destroy(Image *image);
 void image_swap_backing(Image *image, Image *replacement);
 size_t image_backing_references(const Image *image);
+size_t image_backing_bytes(const Image *image);
 ImageView image_view(const Image *image);
 void image_copy_premultiplied(uint8_t *destination, size_t pitch, ImageView view, int padding, bool rotated);
 const char *image_copy_pixels(const Image *image, FileBytes *result);

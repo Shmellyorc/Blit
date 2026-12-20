@@ -17,10 +17,13 @@ enum { AUDIO_SOUND_FRAME_LIMIT = 10 * 60 * AUDIO_RATE, AUDIO_VOICE_LIMIT = 4096,
 
 struct SoundBacking {
     SoundCache *cache;
+    SoundBacking *previous;
     SoundBacking *next;
+    AssetIdle idle;
     float *pcm;
     VfsSource source;
     uint64_t frames;
+    size_t pcm_capacity;
     unsigned rate;
     size_t references;
     uint8_t digest[32];
@@ -316,30 +319,50 @@ static ma_result initialize_voice_stream(Audio *audio, Voice *voice, const Audio
     return MA_SUCCESS;
 }
 
-static void release_backing(SoundBacking *backing)
+static void destroy_backing(void *context)
 {
-    if (--backing->references != 0) {
-        return;
+    SoundBacking *backing = context;
+    if (backing->previous) {
+        backing->previous->next = backing->next;
+    } else if (backing->cache) {
+        backing->cache->head = backing->next;
     }
-    if (backing->cache) {
-        SoundBacking **link = &backing->cache->head;
-        while (*link != backing) {
-            link = &(*link)->next;
-        }
-        *link = backing->next;
+    if (backing->next) {
+        backing->next->previous = backing->previous;
     }
     free(backing->pcm);
     vfs_release_source(&backing->source);
     free(backing);
 }
 
+static void retain_backing(SoundBacking *backing)
+{
+    if (!backing->references++) {
+        asset_cache_reactivate(&backing->idle);
+    }
+}
+
+static void release_backing(SoundBacking *backing)
+{
+    if (!--backing->references &&
+        !(backing->cache && backing->pcm &&
+          asset_cache_keep(backing->cache->idle, &backing->idle,
+                           sizeof *backing + backing->pcm_capacity * AUDIO_CHANNELS * sizeof *backing->pcm,
+                           backing, destroy_backing))) {
+        destroy_backing(backing);
+    }
+}
+
 static const char *sound_handle(SoundBacking *backing, Sound **result)
 {
+    if (backing->references == SIZE_MAX) {
+        return "sound backing reference limit exceeded";
+    }
     Sound *sound = malloc(sizeof *sound);
     if (!sound) {
         return "out of memory allocating sound handle";
     }
-    ++backing->references;
+    retain_backing(backing);
     sound->data = backing;
     *result = sound;
     return NULL;
@@ -349,6 +372,9 @@ static void remember_sound(SoundCache *cache, SoundBacking *backing)
 {
     backing->cache = cache;
     backing->next = cache->head;
+    if (cache->head) {
+        cache->head->previous = backing;
+    }
     cache->head = backing;
 }
 
@@ -393,7 +419,6 @@ static const char *decode_pcm(FileBytes encoded, SoundBacking *data)
         return ma_result_description(status);
     }
     const char *failure = NULL;
-    size_t capacity = 0;
     while (status == MA_SUCCESS) {
         size_t remaining = AUDIO_SOUND_FRAME_LIMIT - (size_t)data->frames;
         if (!remaining) {
@@ -406,7 +431,7 @@ static const char *decode_pcm(FileBytes encoded, SoundBacking *data)
             break;
         }
         size_t block = remaining < AUDIO_READ_BLOCK ? remaining : AUDIO_READ_BLOCK;
-        if (!reserve(&data->pcm, &capacity, (size_t)data->frames + block, AUDIO_CHANNELS * sizeof *data->pcm)) {
+        if (!reserve(&data->pcm, &data->pcm_capacity, (size_t)data->frames + block, AUDIO_CHANNELS * sizeof *data->pcm)) {
             failure = "out of memory decoding sound";
             break;
         }
@@ -426,6 +451,7 @@ static const char *decode_pcm(FileBytes encoded, SoundBacking *data)
 
 static SoundBacking *find_decoded_sound(SoundCache *cache, const uint8_t digest[32])
 {
+    asset_cache_collect_now(cache->idle);
     for (SoundBacking *sound = cache->head; sound; sound = sound->next) {
         if (sound->pcm && !memcmp(sound->digest, digest, sizeof sound->digest)) {
             return sound;
@@ -439,7 +465,7 @@ void audio_publish_preloaded(SoundCache *cache, Sound *sound)
     SoundBacking *prepared = sound->data;
     SoundBacking *shared = find_decoded_sound(cache, prepared->digest);
     if (shared && shared->references < SIZE_MAX) {
-        ++shared->references;
+        retain_backing(shared);
         sound->data = shared;
         release_backing(prepared);
     } else {
@@ -927,7 +953,7 @@ const char *audio_play(Audio *audio, Sound *sound, const AudioPlay *options, Obj
         free(voice);
         return ma_result_description(status);
     }
-    ++backing->references;
+    retain_backing(backing);
     uint32_t index;
     if (audio->first_free) {
         index = audio->first_free - 1;

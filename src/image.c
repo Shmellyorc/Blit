@@ -13,6 +13,7 @@ struct ImageBacking {
     ImageCache *cache;
     ImageBacking *previous;
     ImageBacking *next;
+    AssetIdle idle;
     uint8_t hash[32];
     uint8_t *pixels;
     GpuImage gpu;
@@ -108,14 +109,35 @@ static void remove_from_cache(ImageBacking *backing)
     backing->next = NULL;
 }
 
+static size_t backing_bytes(const ImageBacking *backing)
+{
+    size_t pixels = byte_count(backing->width, backing->height);
+    return sizeof *backing + pixels + (backing->gpu.texture ? pixels : 0);
+}
+
+static void destroy_backing(void *context)
+{
+    ImageBacking *backing = context;
+    remove_from_cache(backing);
+    atlas_forget(&backing->gpu);
+    gpu_image_destroy(&backing->gpu);
+    free(backing->pixels);
+    free(backing);
+}
+
+static void retain_backing(ImageBacking *backing)
+{
+    if (!backing->references++) {
+        asset_cache_reactivate(&backing->idle);
+    }
+}
+
 static void release_backing(ImageBacking *backing)
 {
-    if (!--backing->references) {
-        remove_from_cache(backing);
-        atlas_forget(&backing->gpu);
-        gpu_image_destroy(&backing->gpu);
-        free(backing->pixels);
-        free(backing);
+    if (!--backing->references &&
+        !(backing->cache && asset_cache_keep(backing->cache->idle, &backing->idle,
+                                             backing_bytes(backing), backing, destroy_backing))) {
+        destroy_backing(backing);
     }
 }
 
@@ -139,6 +161,11 @@ size_t image_backing_references(const Image *image)
     return image->backing->references;
 }
 
+size_t image_backing_bytes(const Image *image)
+{
+    return backing_bytes(image->backing);
+}
+
 const char *image_clone(const Image *image, Image **result)
 {
     if (image->backing->references == SIZE_MAX) {
@@ -149,7 +176,7 @@ const char *image_clone(const Image *image, Image **result)
         return "out of memory allocating image handle";
     }
     *clone = *image;
-    ++clone->backing->references;
+    retain_backing(clone->backing);
     *result = clone;
     return NULL;
 }
@@ -297,6 +324,7 @@ const char *image_take_pixels(int width, int height, uint8_t *pixels, Image **re
 
 static ImageBacking *find_image(ImageCache *cache, const uint8_t hash[32])
 {
+    asset_cache_collect_now(cache->idle);
     for (ImageBacking *backing = cache->head; backing; backing = backing->next) {
         if (!memcmp(hash, backing->hash, sizeof backing->hash)) {
             return backing;
@@ -320,7 +348,7 @@ void image_publish_preloaded(ImageCache *cache, Image *image, const uint8_t hash
 {
     ImageBacking *shared = find_image(cache, hash);
     if (shared && shared->references < SIZE_MAX) {
-        ++shared->references;
+        retain_backing(shared);
         release_backing(image->backing);
         image->backing = shared;
     } else {

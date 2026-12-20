@@ -26,11 +26,9 @@ static void clear_cache(FontBacking *face)
     face->cache_bytes = 0;
 }
 
-static void release_face(FontBacking *face)
+static void destroy_face(void *context)
 {
-    if (!face || --face->references) {
-        return;
-    }
+    FontBacking *face = context;
     if (face->previous) {
         face->previous->next = face->next;
     } else if (face->store) {
@@ -55,6 +53,33 @@ static void release_face(FontBacking *face)
         free(face->bytes.data);
     }
     free(face);
+}
+
+static size_t face_bytes(const FontBacking *face)
+{
+    size_t bytes = sizeof *face + face->cache_capacity * sizeof *face->cache + face->cache_bytes;
+    if (face->bitmap) {
+        bytes += face->bitmap_characters.length * (sizeof *face->bitmap + 1);
+        bytes += image_backing_bytes(face->bitmap[0].image);
+    } else if (face->owns_bytes) {
+        bytes += face->bytes.capacity < face->bytes.count ? face->bytes.count : face->bytes.capacity;
+    }
+    return bytes;
+}
+
+static void retain_face(FontBacking *face)
+{
+    if (!face->references++) {
+        asset_cache_reactivate(&face->idle);
+    }
+}
+
+static void release_face(FontBacking *face)
+{
+    if (face && !--face->references &&
+        !(face->store && asset_cache_keep(face->store->idle, &face->idle, face_bytes(face), face, destroy_face))) {
+        destroy_face(face);
+    }
 }
 
 void font_destroy(Font *font)
@@ -96,9 +121,9 @@ const char *font_clone(const Font *font, Font **result)
     }
     *copy = *font;
     copy->revision = next_font_revision();
-    ++copy->primary->references;
+    retain_face(copy->primary);
     for (size_t i = 0; i < copy->fallback_count; ++i) {
-        ++copy->fallbacks[i]->references;
+        retain_face(copy->fallbacks[i]);
     }
     *result = copy;
     return NULL;
@@ -118,7 +143,7 @@ const char *font_add_fallback(Font *font, const Font *fallback)
     if (font->fallback_count == FONT_FALLBACK_LIMIT) {
         return "font has reached its fallback limit";
     }
-    ++face->references;
+    retain_face(face);
     font->fallbacks[font->fallback_count++] = face;
     font->revision = next_font_revision();
     return NULL;
@@ -154,6 +179,7 @@ static const char *load_face(FontStore *store, FileBytes bytes, unsigned index, 
     }
     uint8_t digest[32];
     crypto_blake2b(digest, sizeof digest, bytes.data, bytes.count);
+    asset_cache_collect_now(store->idle);
     for (FontBacking *face = store->faces; face; face = face->next) {
         if (!face->bitmap && face->index == index && !memcmp(face->digest, digest, sizeof digest)) {
             if (owned) {
@@ -320,6 +346,7 @@ const char *font_texture(FontStore *store, const Image *sheet, Text characters,
         return "invalid glyph order or texture font spacing";
     }
     ImageView view = image_view(sheet);
+    asset_cache_collect_now(store->idle);
     for (FontBacking *face = store->faces; face; face = face->next) {
         ImageView previous = face->bitmap_sheet;
         if (previous.pixels == view.pixels && previous.width == view.width &&
