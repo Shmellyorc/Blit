@@ -1869,6 +1869,16 @@ and reparent operations. Access raises an error after the control is destroyed.
 Freeing the root invalidates its view. A control moved to a different owner
 remains live until that owner releases it.
 
+Named controls expose the same data and operations as the corresponding
+`ui` functions. Read a label with `root.nodes.caption.text` and update it with
+`root.nodes.caption.set_text("Ready")`. A slider exposes `value` and
+`set_value`. Common members include `name`, `bounds`, `position`,
+`parent`, `child_count`, `child(index)` and `find(name)`.
+Use `root.nodes.settings.pressed.connect(open_settings)` to subscribe to
+a button and `root.nodes.settings.activate()` to activate it from code.
+Completion uses the control kind when BlitLS can resolve the blueprint.
+A named control and its bound methods borrow the same live node.
+
 Each linked component and instantiated row template has its own name scope.
 Give a linked component instance its own hierarchy name to reach its controls,
 for example `root.nodes.left.nodes.caption`. The parent sees the linked root,

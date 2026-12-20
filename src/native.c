@@ -62,17 +62,26 @@ static const ParameterInfo dict_contains_parameters[] = {
 };
 static const ParameterInfo enum_contains_parameters[] = {{.name = TEXT("value"), .type = TYPE_ANY}};
 static const ParameterInfo feature_parameters[] = {{.name = TEXT("tag"), .type = TYPE_STRING}};
-static const ParameterInfo vector_other_parameters[] = {{.name = TEXT("other"), .type = TYPE_VEC2}};
+#define SELF(label, kind) {.name = TEXT(label), .type = TYPE_##kind}
+#define VECTOR_SELF SELF("vector", VEC2)
+#define RECT_SELF SELF("bounds", RECT)
+#define COLOR_SELF SELF("color", COLOR)
+static const ParameterInfo vector_self[] = {VECTOR_SELF};
+static const ParameterInfo vector_angle[] = {VECTOR_SELF, {.name = TEXT("angle"), .type = TYPE_NUMBER}};
+static const ParameterInfo vector_other_parameters[] = {VECTOR_SELF, {.name = TEXT("other"), .type = TYPE_VEC2}};
 static const ParameterInfo vector_lerp_parameters[] = {
-    {.name = TEXT("target"), .type = TYPE_VEC2}, {.name = TEXT("amount"), .type = TYPE_FLOAT},
+    VECTOR_SELF, {.name = TEXT("target"), .type = TYPE_VEC2}, {.name = TEXT("amount"), .type = TYPE_FLOAT},
 };
 static const ParameterInfo vector_move_parameters[] = {
-    {.name = TEXT("target"), .type = TYPE_VEC2}, {.name = TEXT("delta"), .type = TYPE_FLOAT},
+    VECTOR_SELF, {.name = TEXT("target"), .type = TYPE_VEC2}, {.name = TEXT("delta"), .type = TYPE_FLOAT},
 };
-static const ParameterInfo vector_normal_parameters[] = {{.name = TEXT("normal"), .type = TYPE_VEC2}};
-static const ParameterInfo rect_point_parameters[] = {{.name = TEXT("point"), .type = TYPE_VEC2}};
-static const ParameterInfo rect_other_parameters[] = {{.name = TEXT("other"), .type = TYPE_RECT}};
-static const ParameterInfo value_amount_parameters[] = {{.name = TEXT("amount"), .type = TYPE_FLOAT}};
+static const ParameterInfo vector_normal_parameters[] = {VECTOR_SELF, {.name = TEXT("normal"), .type = TYPE_VEC2}};
+static const ParameterInfo rect_self[] = {RECT_SELF};
+static const ParameterInfo rect_point_parameters[] = {RECT_SELF, {.name = TEXT("point"), .type = TYPE_VEC2}};
+static const ParameterInfo rect_other_parameters[] = {RECT_SELF, {.name = TEXT("other"), .type = TYPE_RECT}};
+static const ParameterInfo rect_amount[] = {RECT_SELF, {.name = TEXT("amount"), .type = TYPE_FLOAT}};
+static const ParameterInfo color_self[] = {COLOR_SELF};
+static const ParameterInfo color_amount[] = {COLOR_SELF, {.name = TEXT("amount"), .type = TYPE_FLOAT}};
 static const ParameterInfo spatial_entry_parameters[] = {
     {.name = TEXT("index"), .type = TYPE_SPATIAL_INDEX}, {.name = TEXT("id"), .type = TYPE_INT},
     {.name = TEXT("bounds"), .type = TYPE_RECT},
@@ -87,8 +96,12 @@ static const ParameterInfo preload_take_parameters[] = {
     {.name = TEXT("batch"), .type = TYPE_PRELOAD_BATCH}, {.name = TEXT("index"), .type = TYPE_INT},
 };
 static const ParameterInfo color_lerp_parameters[] = {
-    {.name = TEXT("target"), .type = TYPE_COLOR}, {.name = TEXT("amount"), .type = TYPE_FLOAT},
+    COLOR_SELF, {.name = TEXT("target"), .type = TYPE_COLOR}, {.name = TEXT("amount"), .type = TYPE_FLOAT},
 };
+#undef COLOR_SELF
+#undef RECT_SELF
+#undef VECTOR_SELF
+#undef SELF
 static const ParameterInfo color_hsv_parameters[] = {
     {.name = TEXT("hue"), .type = TYPE_FLOAT}, {.name = TEXT("saturation"), .type = TYPE_FLOAT},
     {.name = TEXT("value"), .type = TYPE_FLOAT}, {.name = TEXT("alpha"), .type = TYPE_BYTE},
@@ -2034,24 +2047,24 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_ENUM_VALUES] = {TEXT("values"), NULL, 0, 0, TYPE_ARRAY},
     [NATIVE_ENUM_CONTAINS] = {TEXT("contains"), enum_contains_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_VEC2_LENGTH_SQUARED] = {TEXT("length_squared"), NULL, 0, 0, TYPE_NUMBER},
-    [NATIVE_VEC2_DISTANCE] = {TEXT("distance"), vector_other_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_VEC2_DISTANCE_SQUARED] = {TEXT("distance_squared"), vector_other_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_VEC2_DIRECTION_TO] = {TEXT("direction_to"), vector_other_parameters, 1, 1, TYPE_VEC2},
-    [NATIVE_VEC2_ANGLE_TO] = {TEXT("angle_to"), vector_other_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_VEC2_LERP] = {TEXT("lerp"), vector_lerp_parameters, 2, 2, TYPE_VEC2},
-    [NATIVE_VEC2_MOVE_TOWARD] = {TEXT("move_toward"), vector_move_parameters, 2, 2, TYPE_VEC2},
-    [NATIVE_VEC2_CROSS] = {TEXT("cross"), vector_other_parameters, 1, 1, TYPE_NUMBER},
-    [NATIVE_VEC2_REFLECT] = {TEXT("reflect"), vector_normal_parameters, 1, 1, TYPE_VEC2},
+    [NATIVE_VEC2_DISTANCE] = {TEXT("distance"), vector_other_parameters + 1, 1, 1, TYPE_NUMBER},
+    [NATIVE_VEC2_DISTANCE_SQUARED] = {TEXT("distance_squared"), vector_other_parameters + 1, 1, 1, TYPE_NUMBER},
+    [NATIVE_VEC2_DIRECTION_TO] = {TEXT("direction_to"), vector_other_parameters + 1, 1, 1, TYPE_VEC2},
+    [NATIVE_VEC2_ANGLE_TO] = {TEXT("angle_to"), vector_other_parameters + 1, 1, 1, TYPE_NUMBER},
+    [NATIVE_VEC2_LERP] = {TEXT("lerp"), vector_lerp_parameters + 1, 2, 2, TYPE_VEC2},
+    [NATIVE_VEC2_MOVE_TOWARD] = {TEXT("move_toward"), vector_move_parameters + 1, 2, 2, TYPE_VEC2},
+    [NATIVE_VEC2_CROSS] = {TEXT("cross"), vector_other_parameters + 1, 1, 1, TYPE_NUMBER},
+    [NATIVE_VEC2_REFLECT] = {TEXT("reflect"), vector_normal_parameters + 1, 1, 1, TYPE_VEC2},
     [NATIVE_RECT_CENTER] = {TEXT("center"), NULL, 0, 0, TYPE_VEC2},
-    [NATIVE_RECT_CONTAINS] = {TEXT("contains"), rect_point_parameters, 1, 1, TYPE_BOOL},
-    [NATIVE_RECT_INTERSECTS] = {TEXT("intersects"), rect_other_parameters, 1, 1, TYPE_BOOL},
-    [NATIVE_RECT_INTERSECTION] = {TEXT("intersection"), rect_other_parameters, 1, 1, TYPE_ANY},
-    [NATIVE_RECT_MERGE] = {TEXT("merge"), rect_other_parameters, 1, 1, TYPE_RECT},
-    [NATIVE_RECT_GROW] = {TEXT("grow"), value_amount_parameters, 1, 1, TYPE_RECT},
-    [NATIVE_COLOR_LERP] = {TEXT("lerp"), color_lerp_parameters, 2, 2, TYPE_COLOR},
+    [NATIVE_RECT_CONTAINS] = {TEXT("contains"), rect_point_parameters + 1, 1, 1, TYPE_BOOL},
+    [NATIVE_RECT_INTERSECTS] = {TEXT("intersects"), rect_other_parameters + 1, 1, 1, TYPE_BOOL},
+    [NATIVE_RECT_INTERSECTION] = {TEXT("intersection"), rect_other_parameters + 1, 1, 1, TYPE_ANY},
+    [NATIVE_RECT_MERGE] = {TEXT("merge"), rect_other_parameters + 1, 1, 1, TYPE_RECT},
+    [NATIVE_RECT_GROW] = {TEXT("grow"), rect_amount + 1, 1, 1, TYPE_RECT},
+    [NATIVE_COLOR_LERP] = {TEXT("lerp"), color_lerp_parameters + 1, 2, 2, TYPE_COLOR},
     [NATIVE_COLOR_TO_HSV] = {TEXT("to_hsv"), NULL, 0, 0, TYPE_DICT},
-    [NATIVE_COLOR_LIGHTEN] = {TEXT("lighten"), value_amount_parameters, 1, 1, TYPE_COLOR},
-    [NATIVE_COLOR_DARKEN] = {TEXT("darken"), value_amount_parameters, 1, 1, TYPE_COLOR},
+    [NATIVE_COLOR_LIGHTEN] = {TEXT("lighten"), color_amount + 1, 1, 1, TYPE_COLOR},
+    [NATIVE_COLOR_DARKEN] = {TEXT("darken"), color_amount + 1, 1, 1, TYPE_COLOR},
     [NATIVE_COLOR_FROM_HSV] = {TEXT("from_hsv"), color_hsv_parameters, 3, 4, TYPE_COLOR},
     [NATIVE_STRING_EQUALS] = {TEXT("equals"), string_equals_parameters, 1, 2, TYPE_BOOL},
     [NATIVE_TEXT_UPPER] = {TEXT("upper"), text_case_parameters, 1, 1, TYPE_STRING},
@@ -2664,6 +2677,12 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_SYSTEM_STOP_INSTANCE] = {TEXT("stop_instance"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_UI_SELECT_ON_FOCUS] = {TEXT("select_on_focus"), ui_select_on_focus_parameters, 1, 2, TYPE_VOID},
     [NATIVE_INPUT_DROPPED_FILES] = {TEXT("dropped_files"), NULL, 0, 0, TYPE_ARRAY},
+#define STATIC_METHOD(type, member, name, params, count, result, target) \
+    [NATIVE_STATIC_##type##_##member] = {TEXT(name), params, count, count, TYPE_##result},
+#define STATIC_EXISTING(type, id)
+#include "static_methods.def"
+#undef STATIC_EXISTING
+#undef STATIC_METHOD
     [NATIVE_SCENE_ALIVE] = {TEXT("alive"), scene_handle_parameters, 1, 1, TYPE_BOOL},
     [NATIVE_SCENE_FLUSH] = {TEXT("flush"), NULL, 0, 0, TYPE_VOID},
     [NATIVE_SCENE_FIXED_UPDATE] = {TEXT("fixed_update"), scene_delta_parameters, 1, 1, TYPE_VOID},
@@ -3460,6 +3479,113 @@ static NativeMember callable_member(const Native *method)
                           .minimum_arguments = method->minimum_arguments};
 }
 
+typedef struct {
+    NativeId operation;
+    bool method;
+    UiPropertyId property;
+} UiNodeMember;
+
+#define GET(name) {NATIVE_UI_##name, false, UI_PROPERTY_COUNT}
+#define CALL(name) {NATIVE_UI_##name, true, UI_PROPERTY_COUNT}
+#define CONTROL_GET(name, property) {NATIVE_UI_##name, false, UI_PROP_##property}
+#define CONTROL_CALL(name, property) {NATIVE_UI_##name, true, UI_PROP_##property}
+static const UiNodeMember ui_node_members[] = {
+    GET(NAME), GET(BOUNDS), GET(POSITION), GET(PARENT), GET(CHILD_COUNT),
+    CALL(CHILD), CALL(FIND), CALL(LAYOUT), CALL(STYLE), CALL(SET_FONT),
+    CALL(SET_THEME), CALL(FOCUS),
+    GET(TEXT), CALL(SET_TEXT),
+    GET(VALUE), CALL(SET_VALUE), CALL(ACTIVATE),
+    GET(SCROLL_OFFSET), GET(SCROLL_LIMIT), CALL(SET_SCROLL),
+    CONTROL_GET(SPLIT_POSITION, SPLIT), CONTROL_CALL(SET_SPLIT_POSITION, SPLIT),
+    CONTROL_GET(CANVAS_BOUNDS, CANVAS), CONTROL_CALL(SET_CANVAS, CANVAS),
+    CONTROL_CALL(SET_CANVAS_TRANSFORM, CANVAS),
+    CONTROL_GET(FILE_DIALOG_LOCATION, LOCATION), CONTROL_CALL(SET_FILE_DIALOG_LOCATION, LOCATION),
+    CONTROL_GET(ITEM_SELECTION, ITEMS), CONTROL_CALL(SET_ITEMS, ITEMS), CONTROL_CALL(SELECT_ITEM, ITEMS),
+    CALL(ITEM_EXPANDED), CALL(SET_ITEM_EXPANDED),
+    GET(POPUP_OPEN), CALL(OPEN_POPUP), CALL(CLOSE_POPUP),
+};
+#undef CONTROL_CALL
+#undef CONTROL_GET
+#undef CALL
+#undef GET
+
+static Type ui_node_value_type(UiKind kind)
+{
+    if (kind == UI_CONTROL_COUNT || kind == UI_FILEDIALOG) return TYPE_ANY;
+    if (ui_property_applies(kind, UI_PROP_CHECKED) || kind == UI_FOLDPANEL) return TYPE_BOOL;
+    if (ui_range_kind(kind)) return TYPE_FLOAT;
+    if (ui_property_applies(kind, UI_PROP_COLOR)) return TYPE_COLOR;
+    if (kind == UI_TEXTBOX || kind == UI_TEXTAREA) return TYPE_STRING;
+    if (kind == UI_OPTIONBUTTON || kind == UI_MENUBUTTON || kind == UI_TABPANEL) return TYPE_INT;
+    return TYPE_INFER;
+}
+
+static NativeMember ui_node_member_info(UiKind kind, UiNodeMember member)
+{
+    const Native *native = &natives[member.operation];
+    Type type = native->result;
+    if (kind != UI_CONTROL_COUNT) {
+        if (member.property != UI_PROPERTY_COUNT && !ui_property_applies(kind, member.property))
+            return (NativeMember){0};
+        switch (member.operation) {
+        case NATIVE_UI_TEXT: case NATIVE_UI_SET_TEXT:
+            if (!ui_control_has(kind, UI_CONTROL_TEXT) && kind != UI_FOLDPANEL)
+                return (NativeMember){0};
+            break;
+        case NATIVE_UI_VALUE: case NATIVE_UI_SET_VALUE:
+            type = ui_node_value_type(kind);
+            if (type == TYPE_INFER || (kind == UI_FILEDIALOG && member.method))
+                return (NativeMember){0};
+            break;
+        case NATIVE_UI_ACTIVATE: case NATIVE_UI_FOCUS:
+            if (!ui_event_supported(kind, UI_EVENT_FOCUSED)) return (NativeMember){0};
+            break;
+        case NATIVE_UI_SCROLL_OFFSET: case NATIVE_UI_SCROLL_LIMIT: case NATIVE_UI_SET_SCROLL:
+            if (!ui_scroll_viewport(kind) && !ui_is_collection_kind(kind))
+                return (NativeMember){0};
+            break;
+        case NATIVE_UI_ITEM_EXPANDED: case NATIVE_UI_SET_ITEM_EXPANDED:
+            if (kind != UI_TREEVIEW) return (NativeMember){0};
+            break;
+        case NATIVE_UI_POPUP_OPEN: case NATIVE_UI_OPEN_POPUP: case NATIVE_UI_CLOSE_POPUP:
+            if (!ui_overlay_kind(kind) || (member.operation == NATIVE_UI_OPEN_POPUP && kind == UI_TOOLTIP))
+                return (NativeMember){0};
+            break;
+        default: break;
+        }
+    }
+    if (!member.method) return (NativeMember){.name = native->name, .type = type};
+    NativeMember method = callable_member(native);
+    ++method.parameters;
+    --method.parameter_count;
+    if (method.minimum_arguments) --method.minimum_arguments;
+    return method;
+}
+
+NativeMember ui_node_member_at(UiKind kind, size_t index, NativeId *operation)
+{
+    if (index >= sizeof ui_node_members / sizeof *ui_node_members) {
+        *operation = NATIVE_COUNT;
+        return (NativeMember){0};
+    }
+    UiNodeMember member = ui_node_members[index];
+    *operation = member.operation;
+    return ui_node_member_info(kind, member);
+}
+
+NativeMember ui_node_member(UiKind kind, Text name, NativeId *operation)
+{
+    for (size_t i = 0; i < sizeof ui_node_members / sizeof *ui_node_members; ++i) {
+        UiNodeMember member = ui_node_members[i];
+        if (text_equal(name, natives[member.operation].name)) {
+            *operation = member.operation;
+            return ui_node_member_info(kind, member);
+        }
+    }
+    *operation = NATIVE_COUNT;
+    return (NativeMember){0};
+}
+
 NativeMember native_member_at(Type type, size_t index)
 {
     Type base = native_enum(type) ? TYPE_ENUM : type_base(type);
@@ -3483,10 +3609,15 @@ NativeMember native_member_at(Type type, size_t index)
     case TYPE_TILE_ROOM:
         return index < sizeof tile_room_members / sizeof *tile_room_members ? tile_room_members[index] :
                (NativeMember){0};
-    case TYPE_UI_NODE:
+    case TYPE_UI_NODE: {
+        if (index >= UI_NODE_BUILTIN_FIELDS) {
+            NativeId operation;
+            return ui_node_member_at(UI_CONTROL_COUNT, index - UI_NODE_BUILTIN_FIELDS, &operation);
+        }
         if (index == UI_EVENT_COUNT) return (NativeMember){.name = TEXT("nodes"), .type = TYPE_UI_REFS};
         if (index == UI_EVENT_COUNT + 1) return (NativeMember){.name = TEXT("refs"), .type = TYPE_UI_REFS};
         return (NativeMember){.name = ui_event_name(index), .type = TYPE_SIGNAL};
+    }
     case TYPE_SIGNAL:
         if (index >= sizeof signal_methods / sizeof *signal_methods) return (NativeMember){0};
         if (index == SIGNAL_EMIT) {
@@ -3530,7 +3661,53 @@ NativeId native_type_constructor(Type type)
     }
 }
 
+static const struct {
+    Type type;
+    NativeId id;
+} static_methods[] = {
+#define STATIC_METHOD(type, member, name, params, count, result, target) {TYPE_##type, NATIVE_STATIC_##type##_##member},
+#define STATIC_EXISTING(type, id) {TYPE_##type, id},
+#include "static_methods.def"
+#undef STATIC_EXISTING
+#undef STATIC_METHOD
+};
+
 NativeId native_static_method_at(Type type, size_t index)
 {
-    return type == TYPE_COLOR && index == 0 ? NATIVE_COLOR_FROM_HSV : NATIVE_COUNT;
+    for (size_t i = 0; i < sizeof static_methods / sizeof *static_methods; ++i) {
+        if (static_methods[i].type == type && index-- == 0) return static_methods[i].id;
+    }
+    return NATIVE_COUNT;
+}
+
+Type native_static_type(Text name)
+{
+    Type previous = TYPE_INFER;
+    for (size_t i = 0; i < sizeof static_methods / sizeof *static_methods; ++i) {
+        Type type = static_methods[i].type;
+        if (type != previous && text_equal(name, text_from_cstr(type_name(type)))) return type;
+        previous = type;
+    }
+    return TYPE_INFER;
+}
+
+NativeId native_static_method(Type type, Text name)
+{
+    for (size_t i = 0; i < sizeof static_methods / sizeof *static_methods; ++i) {
+        NativeId id = static_methods[i].id;
+        if (static_methods[i].type == type && text_equal(name, natives[id].name)) return id;
+    }
+    return NATIVE_COUNT;
+}
+
+NativeId native_static_method_target(NativeId id)
+{
+    switch (id) {
+#define STATIC_METHOD(type, member, name, params, count, result, target) case NATIVE_STATIC_##type##_##member: return target;
+#define STATIC_EXISTING(type, id)
+#include "static_methods.def"
+#undef STATIC_EXISTING
+#undef STATIC_METHOD
+    default: return NATIVE_COUNT;
+    }
 }

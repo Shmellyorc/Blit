@@ -361,11 +361,6 @@ static inline bool ui_titled_overlay(UiKind kind)
     return ui_control_has(kind, UI_CONTROL_TITLED);
 }
 
-static inline bool ui_scroll_viewport(UiKind kind)
-{
-    return kind == UI_SCROLL || kind == UI_LISTVIEW || kind == UI_POPUPMENU;
-}
-
 static inline UiNode *ui_submenu(const UiNode *node)
 {
     return node && node->kind == UI_MENUITEM && node->child_count ? node->children[0] : NULL;

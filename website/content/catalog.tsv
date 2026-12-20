@@ -17,7 +17,31 @@ core	rect	function	rect	x : number	y : number	width : number	height : number
 core	color	function	color	r : byte	g : byte	b : byte	?a : byte
 core	ninepatch	function	ninepatch	source : rect	borders : rect	?mode : patch_mode	?edges : patch_fill	?center : patch_fill
 core	add	function	void	collection : dict	key : any	value : any
-color	from_hsv	method	color	hue : float	saturation : float	value : float	?alpha : byte
+vec2	length	static	number	vector : vec2
+vec2	normalized	static	vec2	vector : vec2
+vec2	angle	static	number	vector : vec2
+vec2	dot	static	number	vector : vec2	other : vec2
+vec2	rotated	static	vec2	vector : vec2	angle : number
+vec2	length_squared	static	number	vector : vec2
+vec2	distance	static	number	vector : vec2	other : vec2
+vec2	distance_squared	static	number	vector : vec2	other : vec2
+vec2	direction_to	static	vec2	vector : vec2	other : vec2
+vec2	angle_to	static	number	vector : vec2	other : vec2
+vec2	lerp	static	vec2	vector : vec2	target : vec2	amount : float
+vec2	move_toward	static	vec2	vector : vec2	target : vec2	delta : float
+vec2	cross	static	number	vector : vec2	other : vec2
+vec2	reflect	static	vec2	vector : vec2	normal : vec2
+rect	center	static	vec2	bounds : rect
+rect	contains	static	bool	bounds : rect	point : vec2
+rect	intersects	static	bool	bounds : rect	other : rect
+rect	intersection	static	any	bounds : rect	other : rect
+rect	merge	static	rect	bounds : rect	other : rect
+rect	grow	static	rect	bounds : rect	amount : float
+color	from_hsv	static	color	hue : float	saturation : float	value : float	?alpha : byte
+color	lerp	static	color	color : color	target : color	amount : float
+color	to_hsv	static	dict	color : color
+color	lighten	static	color	color : color	amount : float
+color	darken	static	color	color : color	amount : float
 patch	ninepatch	function	ninepatch	source : rect	borders : rect	?mode : patch_mode	?edges : patch_fill	?center : patch_fill
 math	div	function	number	left : number	right : number
 math	clamp	function	number	value : number	minimum : number	maximum : number
@@ -1421,6 +1445,41 @@ ui_node	drag_exited	field	signal
 ui_node	drag_ended	field	signal
 ui_node	nodes	field	ui_refs
 ui_node	refs	field	ui_refs
+ui_node	name	field	string
+ui_node	bounds	field	rect
+ui_node	position	field	vec2
+ui_node	parent	field	any
+ui_node	child_count	field	int
+ui_node	child	method	any	index : int
+ui_node	find	method	any	name : string
+ui_node	layout	method	rect	?position : vec2	?size : vec2
+ui_node	style	method	void	?size : vec2	?minimum : vec2	?offset : vec2	?padding : any	?margin : any	?horizontal : ui_align	?vertical : ui_align	?spacing : float	?visible : bool	?enabled : bool	?clip : bool	?columns : int	?anchor : vec2	?layer : int	?font_size : float	?maximum : vec2	?stretch_weight : vec2
+ui_node	set_font	method	void	font : any
+ui_node	set_theme	method	void	theme : any
+ui_node	focus	method	void
+ui_node	text	field	string
+ui_node	set_text	method	void	text : any
+ui_node	value	field	any
+ui_node	set_value	method	void	value : any
+ui_node	activate	method	void
+ui_node	scroll_offset	field	vec2
+ui_node	scroll_limit	field	vec2
+ui_node	set_scroll	method	void	offset : vec2
+ui_node	split_position	field	float
+ui_node	set_split_position	method	void	position : float
+ui_node	canvas_bounds	field	rect
+ui_node	set_canvas	method	void	canvas : any	?stretch : bool
+ui_node	set_canvas_transform	method	void	?zoom : float	?pan : vec2
+ui_node	file_dialog_location	field	string
+ui_node	set_file_dialog_location	method	void	location : string
+ui_node	item_selection	field	array
+ui_node	set_items	method	void	items : array	?item_size : vec2	?multiple : bool	?virtualized : bool
+ui_node	select_item	method	void	id : int	?selected : bool
+ui_node	item_expanded	method	bool	id : int
+ui_node	set_item_expanded	method	void	id : int	expanded : bool
+ui_node	popup_open	field	bool
+ui_node	open_popup	method	void
+ui_node	close_popup	method	void
 tile_room	map	field	tilemap
 tile_room	data	field	dict
 tile_room	index	field	int

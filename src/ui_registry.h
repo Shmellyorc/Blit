@@ -35,6 +35,10 @@ static inline bool ui_control_has(UiKind kind, unsigned trait)
     return (unsigned)kind < UI_CONTROL_COUNT && (ui_control_specs[kind].traits & trait) != 0;
 }
 
+enum { UI_NODE_BUILTIN_FIELDS = UI_EVENT_COUNT + 2 };
+NativeMember ui_node_member_at(UiKind kind, size_t index, NativeId *operation);
+NativeMember ui_node_member(UiKind kind, Text name, NativeId *operation);
+
 UiKind ui_control_from_constructor(NativeId constructor);
 Text ui_child_policy_name(UiChildPolicy policy);
 static inline size_t ui_child_policy_limit(UiChildPolicy policy)

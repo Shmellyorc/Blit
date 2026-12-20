@@ -489,7 +489,10 @@ blit_console_tool(blit blit_language src/main.c src/test_runner.c src/project_in
     src/publish_build.c src/publish_files.c src/publish_target.c src/publish_platform.c src/publish_windows.c
     src/aot_build.c "${BLIT_NATIVE_HEADERS}" "${BLIT_EMBEDDED_NOTICES}")
 target_include_directories(blit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-target_compile_definitions(blit PRIVATE BLIT_SDK_VERSION="${PROJECT_VERSION}")
+set(blit_vscode_manifest "${CMAKE_CURRENT_BINARY_DIR}/generated/package.json")
+include(tools/BlitProjectSchema.cmake)
+target_compile_definitions(blit PRIVATE BLIT_SDK_VERSION="${PROJECT_VERSION}"
+    BLIT_PROJECT_SCHEMA_URL="${blit_project_schema_url}")
 target_link_libraries(blit PRIVATE blit_crypto ${BLIT_SDL3_TARGET})
 blit_console_tool(blitfmt blit_language src/format_main.c)
 blit_console_tool(blitls blit_language src/language_server.c src/lsp_features.c src/editor.c)
@@ -546,7 +549,9 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/sdk-version.txt" "${PROJECT_VE
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/generated/sdk-version.txt" DESTINATION share/blit)
 install(DIRECTORY licenses/ DESTINATION share/blit/licenses)
 install(DIRECTORY reference/ DESTINATION share/blit/reference)
-install(DIRECTORY editors/ DESTINATION share/blit/editors PATTERN node_modules EXCLUDE)
+install(DIRECTORY editors/ DESTINATION share/blit/editors
+    PATTERN node_modules EXCLUDE PATTERN "vscode/package.json" EXCLUDE)
+install(FILES "${blit_vscode_manifest}" DESTINATION share/blit/editors/vscode)
 install(FILES schemas/blit.project.schema.json DESTINATION share/blit/schemas)
 install(FILES schemas/blit.project.schema.json DESTINATION share/blit/editors/vscode/schemas)
 install(FILES LICENSE DESTINATION share/blit/editors/vscode)
@@ -784,7 +789,7 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/profiler.py" $<TARGET_FILE:blitprof> cpu "${CMAKE_CURRENT_SOURCE_DIR}")
         set_tests_properties(profiler.cpu PROPERTIES TIMEOUT 30)
         add_test(NAME project_init COMMAND ${Python3_EXECUTABLE} -B
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/project_init.py" $<TARGET_FILE:blit>)
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/project_init.py" $<TARGET_FILE:blit> "${blit_project_schema_url}")
         add_test(NAME project_manifest COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/project_manifest.py" $<TARGET_FILE:blit>)
         add_test(NAME ui.blueprint_project COMMAND ${Python3_EXECUTABLE} -B

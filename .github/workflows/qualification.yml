@@ -108,10 +108,37 @@ jobs:
             printf 'native=[%s]\napple_runner=%s\nreplay=[%s]\n' "${native[*]}" "$apple_runner" "${replay[*]}"
           } >> "$GITHUB_OUTPUT"
 
+  browser:
+    name: Build the browser publishing runtime
+    if: github.event_name != 'pull_request' && inputs.reuse_macos_bundle == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Build and install the portable runtime
+        shell: bash
+        run: |
+          git init emsdk
+          git -C emsdk fetch --depth 1 https://github.com/emscripten-core/emsdk.git 5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd
+          git -C emsdk checkout --detach FETCH_HEAD
+          ./emsdk/emsdk install 7.0.5
+          ./emsdk/emsdk activate 7.0.5
+          source emsdk/emsdk_env.sh
+          emcmake cmake -S . -B browser-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build browser-build --parallel 3
+          cmake --install browser-build --prefix "$PWD/browser-sdk" --component BrowserRuntime
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: blit-browser-runtime
+          path: browser-sdk/
+          if-no-files-found: error
+
   native:
     name: ${{ matrix.target }} release
-    needs: targets
-    if: inputs.reuse_macos_run == ''
+    needs: [targets, browser]
+    if: >-
+      always() && needs.targets.result == 'success' && inputs.reuse_macos_run == ''
+      && (github.event_name == 'pull_request' || needs.browser.result == 'success')
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 80
     strategy:
@@ -221,9 +248,15 @@ jobs:
           elif [[ "$SDL_PROFILE" == Official ]]; then
             options+=(-DCMAKE_DISABLE_FIND_PACKAGE_SDL3=TRUE)
           fi
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            options+=(-DBLIT_RELEASE_BUILD=ON)
+          fi
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DBLIT_SDL3_RELEASE_PROFILE=$SDL_PROFILE" \
             "-DCMAKE_TOOLCHAIN_FILE=$PWD/external-vcpkg/scripts/buildsystems/vcpkg.cmake" \
             "-DVCPKG_MANIFEST_DIR=$PWD/tools/ci" "-DVCPKG_TARGET_TRIPLET=$BLIT_TRIPLET" "${options[@]}"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" == "v$(cat build/generated/sdk-version.txt)" ]]
+          fi
       - name: Save release dependency cache
         if: steps.dependency-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -273,6 +306,11 @@ jobs:
           fi
           ctest --test-dir build -C Release -L gpu --verbose \
             --timeout 55 --no-tests=error --output-junit "$PWD/graphics-test-results.xml"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: env.BLIT_QUICK_CHECK != 'true'
+        with:
+          name: blit-browser-runtime
+          path: browser-sdk
       - name: Stage SDK and runtime
         if: env.BLIT_QUICK_CHECK != 'true'
         env:
@@ -280,6 +318,7 @@ jobs:
           BLIT_TARGET: ${{ matrix.target }}
         run: |
           cmake --install build --config Release --prefix "$PWD/sdk"
+          python tools/stage_runtime.py --sdk browser-sdk --target web-wasm32 --output sdk/share/blit/targets
           python tools/ci/check_sdk.py "$PWD/sdk"
           python tools/ci/dependency_notices.py "build/vcpkg_installed/$BLIT_TRIPLET" sdk/DEPENDENCIES.txt
           if [[ "$RUNNER_OS" != macOS ]]; then
@@ -355,10 +394,10 @@ jobs:
 
   macos-universal:
     name: macOS universal packaging
-    needs: [native, targets]
+    needs: [native, targets, browser]
     if: >-
       always() && needs.targets.result == 'success' && needs.targets.outputs.apple_runner != ''
-      && inputs.reuse_macos_bundle == ''
+      && inputs.reuse_macos_bundle == '' && needs.browser.result == 'success'
       && (needs.native.result == 'success' || (needs.native.result == 'skipped' && inputs.reuse_macos_run != ''))
     runs-on: macos-15-intel
     timeout-minutes: 20
@@ -394,6 +433,11 @@ jobs:
           path: sdks
           github-token: ${{ github.token }}
           run-id: ${{ inputs.reuse_macos_run || github.run_id }}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: inputs.reuse_macos_run != ''
+        with:
+          name: blit-browser-runtime
+          path: browser-sdk
       - name: Assemble the universal SDK and examples
         run: |
           for arch in x64 arm64; do
@@ -404,6 +448,9 @@ jobs:
           arm=sdks/blit-macos-arm64-sdk/sdk
           python tools/macos_universal.py --intel-sdk "$intel" --arm-sdk "$arm" --output assembled --sdk
           sdk=assembled/sdk
+          if [[ ! -d "$sdk/share/blit/targets/web-wasm32" ]]; then
+            python tools/stage_runtime.py --sdk browser-sdk --target web-wasm32 --output "$sdk/share/blit/targets"
+          fi
           python tools/package_blitui.py --sdk "$sdk" --target macos-universal
           python -B tests/release_examples.py --build-only "$sdk/bin/blit" "$PWD" "$RUNNER_TEMP/blit-examples"
           tar -czf blit-macos-universal-sdk.tar.gz -C assembled sdk

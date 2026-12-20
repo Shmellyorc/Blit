@@ -107,7 +107,7 @@ static Signature reference_signature(Signature sig, const SemanticReference *ref
     if (ref->receiver_method && sig.count) {
         ++sig.parameters;
         --sig.count;
-        --sig.required;
+        if (sig.required) --sig.required;
     }
     return sig;
 }
@@ -531,11 +531,19 @@ static void complete_typed_members(Completion *list, const Program *program, con
         }
     }
     for (size_t i = 0;; ++i) {
-        NativeMember member = native_member_at(type, i);
-        if (!member.name.length) {
-            break;
+        bool ui_node = type_base(type) == TYPE_UI_NODE;
+        NativeMember member;
+        if (ui_node && i >= UI_NODE_BUILTIN_FIELDS) {
+            NativeId operation;
+            member = ui_node_member_at(ui_kind ? (UiKind)(ui_kind - 1) : UI_CONTROL_COUNT,
+                                       i - UI_NODE_BUILTIN_FIELDS, &operation);
+            if (operation == NATIVE_COUNT) break;
+            if (!member.name.length) continue;
+        } else {
+            member = native_member_at(type, i);
+            if (!member.name.length) break;
         }
-        if (type_base(type) == TYPE_UI_NODE && equals(member.name, "refs")) continue;
+        if (ui_node && equals(member.name, "refs")) continue;
         if (member.type == TYPE_SIGNAL && ui_kind && !ui_event_supported((UiKind)(ui_kind - 1), (UiEvent)i)) {
             continue;
         }
@@ -613,12 +621,8 @@ static Type static_receiver(const Program *program, const Source *source, Span r
     if (qualified) return TYPE_INFER;
     const SemanticReference *ref = receiver_reference(program, source, receiver, false);
     if ((!ref && module && module_symbol(module, slice(source, receiver))) || (ref && !ref->native)) return TYPE_INFER;
-    for (Type type = TYPE_ANY; type < TYPE_BUILTIN_COUNT; ++type) {
-        if (native_static_method_at(type, 0) != NATIVE_COUNT &&
-            equals(slice(source, receiver), type_name(type)) &&
-            (!ref || ref->kind == SEMANTIC_TYPE || ref->callable == native_type_constructor(type))) return type;
-    }
-    return TYPE_INFER;
+    Type type = native_static_type(slice(source, receiver));
+    return !ref || ref->kind == SEMANTIC_TYPE || ref->callable == native_type_constructor(type) ? type : TYPE_INFER;
 }
 
 static void complete_members(Completion *list, const Program *program, const Module *module)
@@ -1122,11 +1126,8 @@ static Signature call_signature(const Program *program, const Source *source, co
         Span receiver = word_at(source, word.start - 1);
         bool qualified = receiver.start && source->data[receiver.start - 1] == '.';
         Type type = static_receiver(program, source, receiver, qualified, module);
-        for (size_t i = 0;; ++i) {
-            NativeId id = native_static_method_at(type, i);
-            if (id == NATIVE_COUNT) break;
-            if (text_equal(natives[id].name, name)) return signature(program, id, true);
-        }
+        NativeId id = native_static_method(type, name);
+        if (id != NATIVE_COUNT) return signature(program, id, true);
     }
     uint32_t callable = ref ? ref->callable : NO_INDEX;
     bool native = ref && ref->native;

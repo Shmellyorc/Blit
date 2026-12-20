@@ -235,8 +235,8 @@ launcher when distributing the artifact.
 
 ### Browser
 
-Install the `web-wasm32` runtime bundle from the same development revision as
-the native compiler. Use the regular manifest and select the browser target.
+Desktop SDK archives include the matching `web-wasm32` runtime. Use the
+regular manifest and select the browser target.
 
 ```sh
 blit build --target web-wasm32

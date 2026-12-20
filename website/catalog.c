@@ -33,7 +33,7 @@ int main(void)
         for (size_t i = 0;; ++i) {
             NativeId id = native_static_method_at(type, i);
             if (id == NATIVE_COUNT) break;
-            signature(type_name(type), &natives[id], "method");
+            signature(type_name(type), &natives[id], "static");
         }
     }
     size_t count;

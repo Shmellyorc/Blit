@@ -62,7 +62,9 @@ static void manifest_text(WireOutput *manifest, const char *root)
     char id[96];
     publish_default_id(name, id);
 
-    wire_raw(manifest, "{\n  \"name\": ");
+    wire_raw(manifest, "{\n  \"$schema\": ");
+    wire_cstr(manifest, BLIT_PROJECT_SCHEMA_URL);
+    wire_raw(manifest, ",\n  \"name\": ");
     wire_string(manifest, name);
     wire_raw(manifest, ",\n  \"id\": ");
     wire_cstr(manifest, id);

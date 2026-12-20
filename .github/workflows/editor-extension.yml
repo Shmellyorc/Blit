@@ -6,6 +6,8 @@ on:
       - 'editors/vscode/**'
       - 'schemas/blit.project.schema.json'
       - 'tools/ci/check_vsix.py'
+      - 'tools/BlitProjectSchema.cmake'
+      - 'CMakeLists.txt'
       - '.github/workflows/editor-extension.yml'
       - 'LICENSE'
   workflow_dispatch:
@@ -28,6 +30,11 @@ jobs:
           stage="$RUNNER_TEMP/blit-extension"
           mkdir -p "$stage"
           cp -R editors/vscode/. "$stage"
+          options=()
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            options+=(-DBLIT_RELEASE_BUILD=ON "-DBLIT_RELEASE_TAG=$GITHUB_REF_NAME")
+          fi
+          cmake "-Dblit_vscode_manifest=$stage/package.json" "${options[@]}" -P tools/BlitProjectSchema.cmake
           mkdir -p "$stage/schemas"
           cp schemas/blit.project.schema.json "$stage/schemas/"
           cp LICENSE "$stage/LICENSE"
@@ -37,7 +44,7 @@ jobs:
             vsce package --allow-missing-repository --out "$GITHUB_WORKSPACE/blit-vscode.vsix"
       - name: Verify the extension archive
         run: |
-          python3 -B tools/ci/check_vsix.py blit-vscode.vsix
+          python3 -B tools/ci/check_vsix.py blit-vscode.vsix "$RUNNER_TEMP/blit-extension/package.json"
           sha256sum blit-vscode.vsix > SHA256SUMS
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:

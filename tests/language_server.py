@@ -206,6 +206,9 @@ print(outer())
         encoding="utf-8")
     vector_fields = {"x", "y", "length", "normalized", "angle", "dot", "rotated", "length_squared",
                      "distance", "distance_squared", "direction_to", "angle_to", "lerp", "move_toward", "cross", "reflect"}
+    ui_nodes = {"nodes", "name", "bounds", "position", "parent", "child_count",
+                "child", "find", "layout", "style", "set_font", "set_theme"}
+    drag_signals = {"drag_started", "drag_entered", "drag_exited", "drag_ended"}
     cases = [
         ("player := vec2(240, 135)\nplayer.\n", "player.", vector_fields),
         ("player : vec2 = vec2(2, 3)\nprint(player.y)\n", "player.y", {"y"}),
@@ -214,7 +217,7 @@ print(outer())
         ("hero := rect(1, 2, 3, 4)\nhero.position.\n", "hero.position.", vector_fields),
         ("vec2(3, 4).normalized().\n", "normalized().", vector_fields),
         ("tint : color = #123456\ntint.\n", "tint.", {"r", "g", "b", "a", "lerp", "to_hsv", "lighten", "darken"}),
-        ("color.\n", "color.", {"from_hsv"}),
+        ("color.\n", "color.", {"from_hsv", "lerp", "to_hsv", "lighten", "darken"}),
         ("import date\nnow := date.create(2026, 1, 2)\nnow.\n", "now.",
          {"year", "month", "day", "hour", "minute", "second", "offset_seconds", "timestamp"}),
         ("import time\nclock := time.timer(1)\nclock.\n", "clock.",
@@ -224,15 +227,17 @@ print(outer())
         ("import random\nrandom.create(42).\n", "random.create(42).",
          {"seed", "int", "float", "choose", "shuffle"}),
         ('import ui\nui.button("Run").\n', 'ui.button("Run").',
-         {"pressed", "changed", "focused", "blurred", "drag_started", "drag_entered", "drag_exited", "drag_ended", "nodes"}),
+         ui_nodes | drag_signals | {"pressed", "changed", "focused", "blurred", "focus",
+                                    "text", "set_text", "value", "set_value", "activate"}),
         ('import ui\nui.vsplit().\n', "ui.vsplit().",
-         {"focused", "blurred", "drag_started", "drag_entered", "drag_exited", "drag_ended", "nodes"}),
+         ui_nodes | drag_signals | {"focused", "blurred", "focus", "activate", "split_position", "set_split_position"}),
         ('import ui\nui.panel().\n', "ui.panel().",
-         {"drag_started", "drag_entered", "drag_exited", "drag_ended", "nodes"}),
+         ui_nodes | drag_signals),
         ('import ui\nui.treeview().\n', "ui.treeview().",
-         {"changed", "focused", "blurred", "activated", "expansion_changed", "drag_started", "drag_entered",
-          "drag_exited", "drag_ended", "nodes"}),
-        ('import ui\nui.tooltip().\n', "ui.tooltip().", {"nodes"}),
+         ui_nodes | drag_signals | {"changed", "focused", "blurred", "activated", "expansion_changed",
+                                    "focus", "activate", "scroll_limit", "scroll_offset", "set_scroll",
+                                    "item_selection", "select_item", "set_items", "item_expanded", "set_item_expanded"}),
+        ('import ui\nui.tooltip().\n', "ui.tooltip().", ui_nodes | {"popup_open", "close_popup"}),
         ('import image\nimage.create(1, 1).\n', "image.create(1, 1).", set()),
         ('import "/lib/Shapes.bl" as shapes\nprint(shapes.location.)\n', "shapes.location.", vector_fields),
         ('import "/lib/Shapes.bl" as shapes\nshapes.area().size.\n', "shapes.area().size.", vector_fields),
@@ -1509,9 +1514,12 @@ print(card.refs.missing)
     named_nodes = common + 'print(scene.nodes["right panel"].nodes.close_button.)\n'
     assert replace_blueprint(named_nodes, 16)
     choices = client.query("textDocument/completion", choose(uri, named_nodes, 6, "close_button.", True))
-    assert "pressed" in {item["label"] for item in choices}, choices
-    named_nodes = common + "print(widgets.text(scene.nodes.left_panel.nodes.caption_label))\n"
+    names = {item["label"] for item in choices}
+    assert {"pressed", "activate", "text", "set_text", "bounds"} <= names and "set_canvas" not in names, choices
+    named_nodes = common + "print(scene.nodes.left_panel.nodes.caption_label.text)\n"
     assert replace_blueprint(named_nodes, 17) == []
+    hover = client.query("textDocument/hover", choose(uri, named_nodes, 6, "text"))
+    assert hover["contents"]["value"] == "text : string", hover
     definition = client.query("textDocument/definition", choose(uri, named_nodes, 6, "caption_label"))
     assert definition["uri"] == expected_uri, definition
     contents = client.query("blit/blueprintContents", {"uri": expected_uri}).splitlines()
@@ -1601,19 +1609,26 @@ fn destination() -> vec2 return current.target end
     assert choices["route"]["detail"] == "fn route(destination : vec2) -> vec2"
     assert choices["route"]["detail"] == "fn route(destination : vec2) -> vec2"
     assert not {"route", "target", "move_toward"} & member_choices("dynamic.", 11).keys()
-    choices = member_choices("color.", 12)
-    assert "from_hsv" in choices and "darken" not in choices, choices
+    choices = member_choices("vec2.", 12)
+    assert {"length", "dot", "move_toward", "reflect"} <= choices.keys() and "x" not in choices, choices
+    assert choices["dot"]["detail"] == "fn dot(vector : vec2, other : vec2) -> number"
+    choices = member_choices("rect.", 13)
+    assert {"center", "contains", "intersection", "grow"} <= choices.keys() and "position" not in choices, choices
+    choices = member_choices("color.", 14)
+    assert {"from_hsv", "to_hsv", "lighten", "darken", "lerp"} <= choices.keys() and "a" not in choices, choices
 
-    source = setup + "print(current.target.dot(global_target), color.from_hsv(120, 1, 1))\n"
-    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 13},
+    source = setup + "print(current.target.dot(global_target), color.from_hsv(120, 1, 1), rect.center(current.bounds))\n"
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 15},
                                            "contentChanges": [{"text": source}]})
-    assert client.diagnostics(uri, 13) == []
+    assert client.diagnostics(uri, 15) == []
     dot = client.query("textDocument/hover", choose(uri, source, 7, "dot"))
     assert dot["contents"]["value"] == "fn dot(other : vec2) -> number", dot
     dot = client.query("textDocument/signatureHelp", choose(uri, source, 7, "dot(", True))
     assert dot["signatures"][0]["parameters"] == [{"label": "other"}], dot
     hsv = client.query("textDocument/signatureHelp", choose(uri, source, 7, "from_hsv(", True))
     assert hsv["signatures"][0]["parameters"][0] == {"label": "hue"}, hsv
+    center = client.query("textDocument/signatureHelp", choose(uri, source, 7, "center(", True))
+    assert center["signatures"][0]["parameters"] == [{"label": "bounds"}], center
     definition = client.query("textDocument/definition", choose(uri, source, 2, "vec2"))
     assert definition["uri"] == "blit-builtin:///vec2.md", definition
     reference = client.query("blit/builtinReference", {"type": "vec2"})
@@ -1621,7 +1636,7 @@ fn destination() -> vec2 return current.target end
     assert "fn move_toward(target : vec2, delta : float) -> vec2" in reference, reference
 
     unfinished = setup + "current.target.move_toward("
-    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 14},
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 16},
                                            "contentChanges": [{"text": unfinished}]})
     hint = client.query("textDocument/signatureHelp", choose(uri, unfinished, 7, "move_toward(", True))
     assert hint and hint["signatures"][0]["parameters"] == [{"label": "target"}, {"label": "delta"}], hint
@@ -1631,9 +1646,9 @@ fn destination() -> vec2 return current.target end
         "uri": member_uri, "languageId": "blit", "version": 1, "text": member_source}})
     assert client.diagnostics(member_uri, 1) == []
     caller = setup + "print(current.route(global_target))\n"
-    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 15},
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 17},
                                            "contentChanges": [{"text": caller}]})
-    assert client.diagnostics(uri, 15) == []
+    assert client.diagnostics(uri, 17) == []
     call = choose(uri, caller, 7, "route")
     declaration = choose(member_uri, member_source, 2, "route")
     definition = client.query("textDocument/definition", call)

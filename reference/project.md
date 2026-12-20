@@ -132,9 +132,7 @@ exact filename with built-in JSON support in VS Code and VSCodium. It bundles
 the matching schema for offline completion, enum suggestions, descriptions
 and validation; you don't need a `$schema` property.
 
-For an editor that needs a schema URI, point `$schema` at your local SDK
-copy, or pin it to a release tag that contains the schema. The raw URL
-template is `https://raw.githubusercontent.com/Shmellyorc/Blit/<tag>/schemas/blit.project.schema.json`.
-Replace `<tag>` with your SDK release tag, including its `v` prefix. The
-repository's `main` branch uses the same path once the schema is merged;
-older releases without the file do not provide a matching remote schema.
+New manifests from `blit new` and `blit init` include a `$schema` URI.
+Release SDKs link to the matching tag, and development builds link to a fixed
+commit containing the same schema. Existing manifests can keep using the
+schema bundled with the extension or a local SDK copy.

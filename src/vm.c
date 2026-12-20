@@ -416,7 +416,9 @@ static bool invoke_signal(Vm *vm, Frame caller, BoundSignalMethod method, CallSi
 static Cell *frame_capture(const Frame *frame, uint32_t index);
 static bool own_image(Vm *vm, const Frame *frame, Image *image, Value *result);
 static bool valid_utf8(Text text);
-static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value node, Value member, Value *result);
+static bool ui_node_member_value(Vm *vm, const Frame *frame, Value node, Value member, Value *result);
+static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const Slot *args,
+                                 Value *result, bool awaited, const Value *receiver);
 static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result);
 static bool dispatch_native_signal(Vm *vm, Fiber *origin, Frame caller, ObjectHandle handle, CallSite site,
                                     const Value *arguments);
@@ -1074,7 +1076,7 @@ static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, co
             *result = (Value){.kind = named ? VALUE_UI_NODES : VALUE_UI_REFS, .as.object.handle = value.as.object.handle};
             return true;
         }
-        return native_ui_signal_member(vm, frame, value, index, result);
+        return ui_node_member_value(vm, frame, value, index, result);
     }
     if (value.kind == VALUE_UI_REFS || value.kind == VALUE_UI_NODES) {
         if (!check_heap(vm, frame, span, heap_check(&vm->heap, value))) return false;
@@ -8954,7 +8956,7 @@ fail:
     return false;
 }
 
-static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Value member, Value *result)
+static bool ui_node_member_value(Vm *vm, const Frame *frame, Value value, Value member, Value *result)
 {
     Span span = active_span(frame);
     UiNode *node;
@@ -8962,8 +8964,18 @@ static bool native_ui_signal_member(Vm *vm, const Frame *frame, Value value, Val
         return false;
     }
     UiEvent event;
-    if (value_type(member) != TYPE_STRING || !ui_event(value_string_text(member), &event)) {
-        return runtime_error(vm, frame, "unknown UI signal");
+    Text name = value_type(member) == TYPE_STRING ? value_string_text(member) : (Text){0};
+    if (!ui_event(name, &event)) {
+        NativeId operation;
+        NativeMember field = ui_node_member(ui_kind(node), name, &operation);
+        if (operation == NATIVE_COUNT) return runtime_error(vm, frame, "unknown UI signal");
+        if (!field.name.length) return runtime_error(vm, frame, "this UI node does not expose that member");
+        if (field.type == TYPE_FN) {
+            *result = bind_object_method(value, operation);
+            return true;
+        }
+        Slot argument = {.bound = true, .value = value};
+        return execute_fixed_native(vm, frame, operation, &argument, result, false, NULL);
     }
     bool available = ui_event_supported(ui_kind(node), event);
     if (event < UI_EVENT_DRAG_STARTED && ui_is_collection_kind(ui_kind(node))) available &= ui_has_items(node);
@@ -13006,6 +13018,16 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_VEC2_LENGTH_SQUARED && id <= NATIVE_COLOR_FROM_HSV) {
         return native_game_method(vm, frame, id, receiver, args, result);
     }
+    if (id >= NATIVE_STATIC_VEC2_LENGTH && id <= NATIVE_STATIC_VEC2_ROTATED) {
+        BoundVectorMethod method = {.vector = args[0].value.as.vec2,
+                                    .method = (VectorMethod)(id - NATIVE_STATIC_VEC2_LENGTH)};
+        Value argument = natives[id].parameter_count > 1 ? args[1].value : (Value){0};
+        const char *failure = vector_method(method, argument, result);
+        return !failure || runtime_error(vm, frame, failure);
+    }
+    if (id >= NATIVE_STATIC_VEC2_LENGTH_SQUARED && id <= NATIVE_STATIC_COLOR_DARKEN) {
+        return native_game_method(vm, frame, native_static_method_target(id), &args[0].value, args + 1, result);
+    }
     if (id >= NATIVE_ARRAY_REVERSE && id <= NATIVE_ARRAY_SORT) {
         if (!receiver) {
             return runtime_error(vm, frame, "array methods require a receiver");
@@ -13829,7 +13851,12 @@ static bool execute_native_body(Vm *vm, const Frame *caller, uint32_t native_id,
         bool instantiate = native_id == NATIVE_TILEMAP_INSTANTIATE;
         ArgumentAccess access = native_id == NATIVE_RESOURCE_VALID || native_id == NATIVE_RESOURCE_INFO ?
             ARGUMENT_INSPECT : ARGUMENT_SHARE;
-        bool ok = bind_arguments(vm, caller, site, native->parameters, required, count, args, access, captured) &&
+        uint32_t prefix = receiver && receiver->kind == VALUE_UI_NODE ? 1 : 0;
+        bool ok = (!prefix || initialize_slot(vm, caller, active_span(caller), args, native->parameters[0].type,
+                                               *receiver, NULL)) &&
+                  bind_arguments(vm, caller, site, prefix ? native->parameters + prefix : native->parameters,
+                                 required >= prefix ? required - prefix : 0, count - prefix,
+                                 args + prefix, access, captured) &&
                   check_native_mutation(vm, caller, (NativeId)native_id, args, receiver);
         if (ok) {
             // A factory call uses the caller's destination and the normal script return path.

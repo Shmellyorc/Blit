@@ -44,6 +44,11 @@ typedef enum {
     UI_IMAGE_STRETCH, UI_IMAGE_FIT, UI_IMAGE_COVER, UI_IMAGE_CENTER, UI_IMAGE_TILE, UI_IMAGE_MODE_COUNT,
 } UiImageMode;
 
+static inline bool ui_scroll_viewport(UiKind kind)
+{
+    return kind == UI_SCROLL || kind == UI_LISTVIEW || kind == UI_POPUPMENU;
+}
+
 static inline bool ui_scrollbar_kind(UiKind kind)
 {
     return kind >= UI_SCROLLBAR && kind <= UI_VSCROLLBAR;

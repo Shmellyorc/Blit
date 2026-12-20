@@ -19,6 +19,10 @@
       {
         "fileMatch": "blit.project",
         "url": "./schemas/blit.project.schema.json"
+      },
+      {
+        "fileMatch": [],
+        "url": "@blit_project_schema_url@"
       }
     ],
     "languages": [

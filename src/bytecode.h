@@ -517,6 +517,11 @@ typedef enum {
     NATIVE_SYSTEM_START_INSTANCE, NATIVE_SYSTEM_INSTANCE_STATUS, NATIVE_SYSTEM_STOP_INSTANCE,
     NATIVE_UI_SELECT_ON_FOCUS,
     NATIVE_INPUT_DROPPED_FILES,
+#define STATIC_METHOD(type, member, name, params, count, result, target) NATIVE_STATIC_##type##_##member,
+#define STATIC_EXISTING(type, id)
+#include "static_methods.def"
+#undef STATIC_EXISTING
+#undef STATIC_METHOD
     NATIVE_COUNT,
 } NativeId;
 
@@ -585,6 +590,9 @@ NativeMember native_member_at(Type type, size_t index);
 NativeId native_method(Type receiver, Text name);
 NativeId native_type_constructor(Type type);
 NativeId native_static_method_at(Type type, size_t index);
+Type native_static_type(Text name);
+NativeId native_static_method(Type type, Text name);
+NativeId native_static_method_target(NativeId id);
 
 typedef struct {
     uint32_t functions;

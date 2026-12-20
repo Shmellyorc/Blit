@@ -86,6 +86,7 @@ page_path := "assets/ui/page.ui"
 page := {control := ui.control.VBOX, children := [
     {component := hud_path, properties := {name := "left_hud"}},
     {component := hud_path, properties := {name := "Right HUD"}},
+    {control := ui.control.BUTTON, properties := {name := "accept", text := "Accept"}},
     {control := ui.control.LABEL, properties := {name := "duplicate"}},
     {control := ui.control.LABEL, properties := {name := "duplicate"}}
 ]}
@@ -95,8 +96,22 @@ free(page)
 left_caption := live.nodes.left_hud.nodes.left.nodes.caption
 right_caption := live.nodes["Right HUD"].nodes.left.nodes.caption
 assert(left_caption != right_caption and ui.text(right_caption) == "Quest")
-ui.set_text(left_caption, "Left quest")
-assert(ui.text(right_caption) == "Quest")
+left_caption.set_text(text = "Left quest")
+assert(left_caption.text == "Left quest" and right_caption.text == "Quest")
+assert(left_caption.name == "caption" and left_caption.parent != nil)
+assert(left_caption.bounds == ui.bounds(left_caption))
+button := live.nodes.accept
+presses := 0
+button.pressed.connect(fn() presses += 1 end)
+activate := button.activate
+activate()
+assert(presses == 1 and button.text == "Accept")
+try
+    print(left_caption.canvas_bounds)
+    assert(false)
+catch message
+    assert(message == "this UI node does not expose that member")
+end
 try
     print(live.nodes.caption)
     assert(false)

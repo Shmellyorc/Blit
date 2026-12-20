@@ -93,11 +93,12 @@ scene.clear()
     assert reproduced.stdout == baseline.stdout and not reproduced.stderr, reproduced
 
     prior_count = 1010  # Version 4 native table before ui.scroll_limit.
-    prior_image = bytearray(raw)
-    struct.pack_into("<I", prior_image, 12, prior_count)
-    alternate.write_bytes(check_crc(prior_image))
-    prior = command(PLAYER, "--virtual-time", "--bytecode", alternate)
-    assert prior.stdout == baseline.stdout and not prior.stderr, prior
+    for table_size in (prior_count, 1027):  # Also accept the table before static geometry.
+        prior_image = bytearray(raw)
+        struct.pack_into("<I", prior_image, 12, table_size)
+        alternate.write_bytes(check_crc(prior_image))
+        prior = command(PLAYER, "--virtual-time", "--bytecode", alternate)
+        assert prior.stdout == baseline.stdout and not prior.stderr, prior
 
     new_native = temporary / "scroll_limit.bl"
     new_native.write_text("""import ui
@@ -115,7 +116,7 @@ free(node)
 
     for filename in ("foundation", "closures", "coroutines", "packed_records", "signals", "binary",
                      "convert", "switch", "defaults", "factories", "value_display", "easing", "tween", "pathfinding",
-                     "particles", "ui_layout", "ui_retained_rows", "compression", "noise", "tilemap_edit"):
+                     "particles", "ui_layout", "ui_retained_rows", "compression", "noise", "tilemap_edit", "game_values"):
         entry = PROJECT / ("examples" if filename == "foundation" else "tests/scripts") / f"{filename}.bl"
         local = assetless / f"{filename}.blc"
         command(EMITTER, entry, local)

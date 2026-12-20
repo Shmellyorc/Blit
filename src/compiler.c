@@ -62,6 +62,7 @@ typedef struct {
     uint32_t callable;
     uint32_t receiver;
     bool bound_receiver;
+    bool native_receiver;
     bool native;
     bool constant;
     bool allocates_root;
@@ -1074,6 +1075,11 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
             maximum = native->parameter_count;
             // The runtime selects the add signature from the evaluated receiver.
             parameters = target.callable == NATIVE_ADD ? NULL : native->parameters;
+            if (target.native_receiver) {
+                if (required) --required;
+                --maximum;
+                ++parameters;
+            }
             result = native->result;
         } else {
             const Function *fn = c->program->functions.data[target.callable];
@@ -1463,28 +1469,28 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
     }
     const Node *source = member ? node->as.member.object : node->as.index.object;
     Span index_span = member ? node->as.member.name_span : node->as.index.index->span;
-    NativeId color_method = native_static_method_at(TYPE_COLOR, 0);
-    if (member && source->kind == AST_NAME && text_equal(source->as.text, natives[NATIVE_COLOR].name) &&
-        text_equal(node->as.member.name, natives[color_method].name)) {
+    Type static_type = member && source->kind == AST_NAME ? native_static_type(source->as.text) : TYPE_INFER;
+    NativeId static_method = static_type != TYPE_INFER ? native_static_method(static_type, node->as.member.name) : NATIVE_COUNT;
+    if (static_method != NATIVE_COUNT) {
         Binding binding;
         if (!resolve_binding(c, source, &binding, false)) {
             return expression_type(TYPE_INFER);
         }
-        if (binding.slot == NO_INDEX && binding.callable == NATIVE_COLOR) {
+        if (!binding.source && binding.slot == NO_INDEX && binding.callable == native_type_constructor(static_type)) {
             if (c->program->analyze) {
                 const Source *origin = &c->fn->module->source;
                 if (!program_reference(c->program, c->diag, (SemanticReference){.source = origin,
-                        .span = identifier_span(origin, source), .name = source->as.text, .type = TYPE_COLOR,
+                        .span = identifier_span(origin, source), .name = source->as.text, .type = static_type,
                         .kind = SEMANTIC_TYPE, .callable = NO_INDEX, .native = true}) ||
                     !program_reference(c->program, c->diag, (SemanticReference){.source = origin,
                         .span = index_span, .name = node->as.member.name, .type = TYPE_FN,
-                        .receiver_type = TYPE_COLOR, .kind = SEMANTIC_FUNCTION, .callable = color_method,
+                        .receiver_type = static_type, .kind = SEMANTIC_FUNCTION, .callable = static_method,
                         .native = true})) return expression_type(TYPE_INFER);
             }
-            instruction(c, node->span, OP_NATIVE, dst, color_method, 0);
+            instruction(c, node->span, OP_NATIVE, dst, static_method, 0);
             Expr result = expression_type(TYPE_FN);
             result.native = true;
-            result.callable = color_method;
+            result.callable = static_method;
             return result;
         }
     }
@@ -1554,6 +1560,31 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
             return expression_type(TYPE_INFER);
         instruction(c, node->span, OP_INDEX, dst, dst, index);
         return blueprint_member(c, object, position, index_span);
+    }
+    if (base == TYPE_UI_NODE && member) {
+        UiKind kind = object.ui_kind ? (UiKind)(object.ui_kind - 1) : UI_CONTROL_COUNT;
+        NativeId operation;
+        NativeMember field = ui_node_member(kind, node->as.member.name, &operation);
+        if (operation != NATIVE_COUNT && !field.name.length) {
+            // Only the editor resolves asset control kinds. The VM checks the live control.
+            if (c->program->analyze)
+                error(c, index_span, "BL2002", "this UI control does not expose that member");
+            field = ui_node_member(UI_CONTROL_COUNT, node->as.member.name, &operation);
+        }
+        if (operation != NATIVE_COUNT) {
+            bool callable = field.type == TYPE_FN;
+            if (c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
+                .source = &c->fn->module->source, .span = index_span, .name = field.name, .type = field.type,
+                .receiver_type = object.type, .receiver_ui_kind = object.ui_kind, .receiver_blueprint = object.blueprint,
+                .kind = SEMANTIC_MEMBER, .native = callable, .callable = callable ? operation : NO_INDEX,
+                .receiver_method = callable})) return expression_type(TYPE_INFER);
+            instruction(c, node->span, OP_INDEX, dst, dst, index);
+            Expr result = expression_type(field.type);
+            result.native = callable;
+            result.native_receiver = callable;
+            result.callable = callable ? operation : NO_INDEX;
+            return result;
+        }
     }
     if (method != NATIVE_COUNT || (member && called && base == TYPE_ANY)) {
         if (base != TYPE_ANY && c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){

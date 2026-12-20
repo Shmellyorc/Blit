@@ -6,10 +6,10 @@ import sys
 import zipfile
 
 
-def verify(path):
+def verify(path, manifest_path):
     root = Path(__file__).resolve().parents[2]
     extension = root / "editors/vscode"
-    manifest = json.loads((extension / "package.json").read_text(encoding="utf-8"))
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     packages = json.loads((extension / "package-lock.json").read_text(encoding="utf-8"))["packages"]
     with zipfile.ZipFile(path) as archive:
         if archive.testzip() is not None:
@@ -24,7 +24,9 @@ def verify(path):
                 raise ValueError(f"Invalid VSIX member path {name}")
         for name in ("extension.vsixmanifest", "[Content_Types].xml"):
             archive.getinfo(name)
-        for name in ("package.json", "extension.js", "language-configuration.json", "syntaxes/blit.tmLanguage.json"):
+        if archive.read("extension/package.json") != manifest_path.read_bytes():
+            raise ValueError("VSIX package manifest differs from the configured SDK manifest")
+        for name in ("extension.js", "language-configuration.json", "syntaxes/blit.tmLanguage.json"):
             if archive.read(f"extension/{name}") != (extension / name).read_bytes():
                 raise ValueError(f"VSIX file differs from the source: {name}")
         if archive.read("extension/LICENSE.txt") != (root / "LICENSE").read_bytes():
@@ -46,4 +48,4 @@ def verify(path):
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]))
+    verify(Path(sys.argv[1]), Path(sys.argv[2]))

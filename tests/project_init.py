@@ -6,6 +6,7 @@ import tempfile
 
 
 BLIT = Path(sys.argv[1]).resolve()
+SCHEMA = sys.argv[2]
 
 
 def command(*arguments, expected=0, cwd=None):
@@ -22,6 +23,7 @@ with tempfile.TemporaryDirectory() as name:
     assert {file.name for file in destination.iterdir()} == files
     manifest = json.loads((destination / "blit.project").read_text(encoding="utf-8"))
     assert manifest == {
+        "$schema": SCHEMA,
         "name": "Maze ζ Runner", "id": "com.blit.maze-runner", "version": "1.0.0", "entry": "main.bl",
     }, manifest
     assert (destination / "assets").is_dir()
@@ -39,7 +41,8 @@ with tempfile.TemporaryDirectory() as name:
     command("init", prepared)
     assert command(prepared / "main.bl").stdout.replace(b"\r\n", b"\n") == b"original\n"
     assert (prepared / "assets" / "keep.txt").read_bytes() == b"keep"
-    assert json.loads((prepared / "blit.project").read_text())["entry"] == "main.bl"
+    initialized = json.loads((prepared / "blit.project").read_text(encoding="utf-8"))
+    assert initialized["entry"] == "main.bl" and initialized["$schema"] == SCHEMA
 
     conflict = root / "conflict"
     conflict.mkdir()

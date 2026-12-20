@@ -693,6 +693,8 @@ def notes_for(mod, name, kind):
             else "The full field must fit in the packed byte array."
         )
     note = NOTES.get((mod, name))
+    if not note and mod == "ui_node":
+        note = NOTES.get(("ui", name))
     if note:
         return note
     raise ValueError(f"No reference entry for {mod}.{name}")
@@ -730,6 +732,8 @@ def library():
             if imports
             else "Available without an import."
             if mod == "core"
+            else "Call static functions on the type name and instance members on a value."
+            if any(row[2] == "static" for row in rows)
             else "Call these members on a value of this type."
         )
         body = f'<p class="slash">{how}</p><nav>{related}</nav>'
@@ -753,11 +757,15 @@ def library():
             kind = items[0][2]
             body += (
                 f'<section class="entry" data-symbol="{sym(mod, name)}"><h3 id="{slug(name)}">{name}'
-                + ("()" if kind in ("method", "function") else "")
+                + ("()" if kind in ("method", "function", "static") else "")
                 + "</h3>"
             )
             for row in items:
                 anchor = f' id="{slug(row[1])}"' if "." in row[1] else ""
+                if row[2] == "static":
+                    body += '<p>Static function</p>'
+                elif row[2] == "method" and any(item[2] == "static" for item in items):
+                    body += '<p>Instance method</p>'
                 body += f'<code class="signature"{anchor}>{esc(signature(row))}</code>'
             forms = CALL_FORMS[mod, name]
             if forms:

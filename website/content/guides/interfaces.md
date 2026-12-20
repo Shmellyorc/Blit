@@ -117,7 +117,8 @@ end
 ### Navigate named nodes
 
 When the language server resolves a local blueprint, completion lists the
-hierarchy names in the current instance scope. For a linked component,
+hierarchy names in the current instance scope and suggests properties, methods
+and signals for each control. For a linked component,
 follow its instance name before using the component's own `nodes` view. In the
 supplied VS Code and Neovim integrations, Go to Definition opens the
 saved blueprint's read-only reference listing at the selected name.

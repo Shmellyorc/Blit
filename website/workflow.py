@@ -24,7 +24,7 @@ TYPE_GUIDES = {
         """position := vec2(2, 4)
 target := vec2(10, 4)
 assert(position.move_toward(target, 3) == vec2(5, 4))
-assert(position.distance(target) == 8)""",
+assert(vec2.distance(position, target) == 8)""",
     ),
     "rect": (
         "Axis-aligned areas for collision, drawing and layout.",
@@ -33,7 +33,7 @@ assert(position.distance(target) == 8)""",
         "Containment includes the boundary, and a disjoint `intersection` returns `nil`.",
         """room := rect(16, 32, 80, 40)
 assert(room.position == vec2(16, 32))
-assert(room.contains(vec2(24, 40)))
+assert(rect.contains(room, vec2(24, 40)))
 assert(room.intersection(rect(30, 40, 10, 10)) == rect(30, 40, 10, 10))""",
     ),
     "color": (
@@ -44,7 +44,7 @@ assert(room.intersection(rect(30, 40, 10, 10)) == rect(30, 40, 10, 10))""",
         "`lighten` and `darken` preserve alpha.",
         """green := color.from_hsv(120, 1, 1, alpha = 200)
 assert(green == #00ff00c8)
-components := green.to_hsv()
+components := color.to_hsv(green)
 assert(components.hue == 120 and components.alpha == 200)
 free(components)""",
     ),
@@ -174,9 +174,9 @@ def types():
     for name, (summary, description, example) in TYPE_GUIDES.items():
         constructor = [row for row in CATALOG if row[0] == "core" and row[1] == name]
         module = [row for row in CATALOG if row[0] == name]
-        static = [row for row in module if name == "color" and row[1] == "from_hsv"]
+        static = [row for row in module if row[2] == "static"]
         props = [row for row in module if row[2] == "field"]
-        methods = [row for row in module if row[2] == "method" and row not in static]
+        methods = [row for row in module if row[2] == "method"]
         body = (banner(name, summary, "books") + '<article class="reading tool-guide">'
                 + f'<p class="type-edition">{version_label(VERSION)} SDK reference.</p>' + md(description))
         for heading, entries in (("Constructor", constructor), ("Properties", props),
@@ -187,7 +187,7 @@ def types():
             for row in entries:
                 href = LIB + row[0] + "/#" + slug(row[1])
                 label = type_signature(*row)
-                if row in static:
+                if row[2] == "static":
                     label = name + "." + label
                 body += "<li>" + link(href, f"<code>{esc(label)}</code>") + "</li>"
             body += "</ul>"

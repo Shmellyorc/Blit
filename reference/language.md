@@ -236,6 +236,12 @@ An integer destination requires an integral value within its range. A binary64 d
 | `rect` | `center()`, `contains(point)`, `intersects(other)`, `intersection(other)`, `merge(other)`, `grow(amount)` |
 | `color` | `lerp(target, amount)`, `to_hsv()`, `lighten(amount)`, `darken(amount)` |
 
+Call the same methods on the type name by passing the value first, for
+example `vec2.dot(a, b)`, `rect.contains(bounds, point)`, or
+`color.lighten(tint, 0.25)`. BlitLS suggests these names after `vec2.`,
+`rect.`, and `color.`. The color type also has the `color.from_hsv`
+constructor.
+
 `direction_to` returns the unit vector toward another position. `angle_to`
 returns the signed clockwise angle from one direction vector to another,
 in degrees. Coincident positions and zero directions produce zero. Use a
