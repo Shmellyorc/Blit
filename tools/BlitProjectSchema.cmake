@@ -12,7 +12,7 @@ if(BLIT_RELEASE_BUILD)
     set(blit_project_schema_ref "v${PROJECT_VERSION}")
 else()
     # Update this pin when the checked-in project schema changes.
-    set(blit_project_schema_ref "fa832928f2aebd9c3bc253d5e3b00b782356807c")
+    set(blit_project_schema_ref "1a5374ac4e5b056c0117b1f81f755b9c752ed7c4")
 endif()
 set(blit_project_schema_url
     "https://raw.githubusercontent.com/Shmellyorc/Blit/${blit_project_schema_ref}/schemas/blit.project.schema.json")
