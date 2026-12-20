@@ -166,31 +166,34 @@ static const ManagedObject *get_object(const Heap *heap, ObjectHandle handle)
     return object->live && object->generation == handle.generation ? object : NULL;
 }
 
-static const ManagedObject *value_object(const Heap *heap, Value value)
+static const ManagedObject *value_object(const Heap *heap, ObjectHandle handle, ValueKind kind)
 {
-    const ManagedObject *object = get_object(heap, value.as.object.handle);
-    bool ui_view = value.kind == VALUE_UI_REFS || value.kind == VALUE_UI_NODES;
-    return object && (object->kind == value.kind || (ui_view && object->kind == VALUE_UI_NODE)) ?
+    const ManagedObject *object = get_object(heap, handle);
+    if (!object || object->kind == kind) {
+        return object;
+    }
+    return object->kind == VALUE_UI_NODE && (kind == VALUE_UI_REFS || kind == VALUE_UI_NODES) ?
            object : NULL;
 }
 
 bool heap_reference_live(const Heap *heap, Value value)
 {
-    return value_is_managed(value) && value_object(heap, value);
+    return value_is_managed(value) && value_object(heap, value.as.object.handle, value.kind);
 }
 
-static const ManagedObject *checked_object(Heap *heap, Value value)
+static const ManagedObject *checked_object(Heap *heap, ObjectHandle handle, ValueKind kind)
 {
-    const ManagedObject *object = value_object(heap, value);
+    const ManagedObject *object = value_object(heap, handle, kind);
     if (!object) {
-        heap->last_stale = value.as.object.handle;
+        heap->last_stale = handle;
     }
     return object;
 }
 
 HeapStatus heap_check(Heap *heap, Value value)
 {
-    return !value_is_managed(value) || checked_object(heap, value) ? HEAP_OK : HEAP_STALE;
+    return !value_is_managed(value) ||
+           checked_object(heap, value.as.object.handle, value.kind) ? HEAP_OK : HEAP_STALE;
 }
 
 void heap_note_stale(const Heap *heap, Diagnostic *diag)
@@ -282,34 +285,35 @@ static void adjust_iterator_counts(Heap *heap, ObjectHandle handle, uint32_t cou
     }
 }
 
-static HeapStatus resolve_object(Heap *heap, Value value, ManagedObject **object)
+static HeapStatus resolve_object(Heap *heap, ObjectHandle handle, ValueKind kind, ManagedObject **object)
 {
-    if (!checked_object(heap, value)) {
+    if (!checked_object(heap, handle, kind)) {
         return HEAP_STALE;
     }
-    *object = &heap->objects[value.as.object.handle.index];
+    *object = &heap->objects[handle.index];
     return HEAP_OK;
 }
 
 static HeapStatus resolve_managed(Heap *heap, Value value, ManagedObject **object)
 {
-    return value_is_managed(value) ? resolve_object(heap, value, object) : HEAP_NOT_COLLECTION;
+    return value_is_managed(value) ?
+           resolve_object(heap, value.as.object.handle, value.kind, object) : HEAP_NOT_COLLECTION;
 }
 
 static HeapStatus resolve_collection(Heap *heap, Value value, ManagedObject **object)
 {
     return value.kind == VALUE_ARRAY || value.kind == VALUE_DICT ?
-        resolve_object(heap, value, object) : HEAP_NOT_COLLECTION;
+        resolve_object(heap, value.as.object.handle, value.kind, object) : HEAP_NOT_COLLECTION;
 }
 
 static HeapStatus resolve_array(Heap *heap, Value array, ManagedObject **object)
 {
-    return array.kind == VALUE_ARRAY ? resolve_object(heap, array, object) : HEAP_NOT_ARRAY;
+    return array.kind == VALUE_ARRAY ? resolve_object(heap, array.as.object.handle, array.kind, object) : HEAP_NOT_ARRAY;
 }
 
 static HeapStatus resolve_dict(Heap *heap, Value dict, ManagedObject **object)
 {
-    return dict.kind == VALUE_DICT ? resolve_object(heap, dict, object) : HEAP_NOT_DICT;
+    return dict.kind == VALUE_DICT ? resolve_object(heap, dict.as.object.handle, dict.kind, object) : HEAP_NOT_DICT;
 }
 
 HeapStatus heap_guard_collection(Heap *heap, Value value, HeapMutationGuard *guard)
@@ -1598,7 +1602,7 @@ void heap_release_temporary_collection(Heap *heap, uint64_t frame, Value value)
     if (value.kind != VALUE_ARRAY && value.kind != VALUE_DICT) {
         return;
     }
-    const ManagedObject *object = value_object(heap, value);
+    const ManagedObject *object = value_object(heap, value.as.object.handle, value.kind);
     if (has_claim(object, value) && object->root.frame == frame && object->root.slot == UNBOUND_ROOT) {
         // Respect the same iterator and mutation guards as an explicit free.
         (void)heap_free(heap, value);
@@ -1868,7 +1872,7 @@ static void describe_entry(const Heap *heap, const ManagedObject *object, size_t
 bool heap_inspect_entry(const Heap *heap, Value value, size_t index, HeapEntry *result)
 {
     const ManagedObject *object = value.kind == VALUE_ARRAY || value.kind == VALUE_DICT ?
-        value_object(heap, value) : NULL;
+        value_object(heap, value.as.object.handle, value.kind) : NULL;
     if (!object || index >= object->array.count) {
         return false;
     }
