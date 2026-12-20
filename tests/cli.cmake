@@ -224,6 +224,25 @@ elseif(CASE STREQUAL "lifecycle_headless")
     set(entry "${ROOT}/tests/scripts/lifecycle_headless.bl")
     set(args --virtual-time --root "${ROOT}/tests")
     set(expected "dependency\nentry module\nenter\nexit\n")
+elseif(CASE STREQUAL "lifecycle_import_before_enter")
+    file(MAKE_DIRECTORY "${WORK}")
+    file(WRITE "${WORK}/shared.bl" "export atlas : any\n")
+    file(WRITE "${WORK}/sprites.bl" [=[import "./shared" as shared
+import animation
+
+atlas := animation.create(shared.atlas, 1, 1)
+free(atlas)]=])
+    set(src [=[import "./shared" as shared
+import "./sprites" as sprites
+import image
+
+fn enter()
+    shared.atlas = image.create(1, 1, #ffffff)
+end
+
+fn exit() free(shared.atlas) end]=])
+    set(expected_status 1)
+    set(error_fragment "error[BL5001]: expected image, got nil: incompatible value type")
 elseif(CASE STREQUAL "lifecycle_exit")
     set(src [=[import system
 fn enter()

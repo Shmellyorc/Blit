@@ -704,7 +704,7 @@ if(BUILD_TESTING)
             timer timer_zero_repeat timer_manual_signal timer_callback_error
             system system_exit system_exit_task system_exit_cleanup system_exit_range system_bad_url monitor monitor_unavailable
             system_dialog_unawaited system_dialog_virtual system_dialog_headless
-            window_headless window_bad_mode lifecycle_headless lifecycle_exit lifecycle_failure lifecycle_invalid switch defaults factories value_display
+            window_headless window_bad_mode lifecycle_headless lifecycle_import_before_enter lifecycle_exit lifecycle_failure lifecycle_invalid switch defaults factories value_display
             image image_stale image_bad_data camera camera_bad_size font font_bad_sheet palette physics physics_queries
             physics_joints physics_contacts physics_one_way physics_character input_headless input_bindings animation temporary_collections tween tilemap tile_import tile_entities tile_factories tile_collision tile_navigation tile_world tile_rooms tilemap_edit pathfinding particles
             ui_layout ui_themes ui_signals ui_collection_moves ui_retained_rows ui_control_registry ninepatch resource_info runtime_stats scene_layers scene_mutation scene_tasks
