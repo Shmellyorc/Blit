@@ -20,6 +20,7 @@ from ui import OUT, VERSION
 # Catch silent failures such as a connection timeout followed by a clean exit.
 EXPECTED = {
     "types-and-numbers#borrow-a-row": "7",
+    "layered-scenes#open-and-close-the-overlay": "Open menu\nWorld tick\nClose menu",
     "types-and-numbers#supply-a-missing-score": "0\n50",
     "types-and-numbers#set-a-default-per-instance": "1 0",
     "imports-and-exports#use-the-exports": "10\n20\n40",
@@ -59,6 +60,8 @@ def run(blit, source, root):
         (root / "ores.bl").write_text(file_example("language/imports-and-exports", "ores.bl"))
     if "menu.bl" in source:
         (root / "menu.bl").write_text(file_example("interfaces/layered-scenes", "menu.bl"))
+    if '"world.bl"' in source:
+        (root / "world.bl").write_text(file_example("interfaces/layered-scenes", "world.bl"))
     if "en.json" in source:
         page = html.parse(str(OUT / "docs" / VERSION / "interfaces/localization/index.html"))
         (catalog,) = page.xpath('//pre[@aria-label="json source"]/code')
@@ -143,7 +146,9 @@ def check(blit, match):
     checked = set()
     total = 0
     docs = OUT / "docs"
-    for path in [docs / "index.html", *sorted((docs / VERSION).rglob("index.html"))]:
+    paths = [docs / "index.html", *sorted((docs / VERSION).rglob("index.html")),
+             *sorted((docs / "types").rglob("index.html"))]
+    for path in paths:
         if match and match not in str(path):
             continue
         doc = html.fromstring(path.read_bytes().decode())

@@ -43,9 +43,10 @@ def check(blit):
         (root / "player.bl").write_bytes((DATA / "player.bl").read_bytes())
         (root / "ores.bl").write_text(file_example("language/imports-and-exports", "ores.bl"))
         count = 0
-        for folder in ["docs", "stdlib"]:
+        for folder in ["docs", "stdlib", "tools"]:
             for path in (OUT / folder).rglob("*.html"):
-                if path.parent != OUT / folder and path.relative_to(OUT / folder).parts[0] != VERSION:
+                edition = path.relative_to(OUT / folder).parts[0]
+                if folder in ("docs", "stdlib") and path.parent != OUT / folder and edition not in (VERSION, "types"):
                     continue
                 for block in html.fromstring(path.read_text()).xpath(
                     '//pre[@aria-label="blit source"]/code'

@@ -1,4 +1,4 @@
-from ui import DATA, DOC, LIB, NAV, art, button, code, icon, link, md, page
+from ui import DATA, DOC, LIB, art, button, code, icon, link, md, page
 
 FEATURES = [
     (
@@ -29,7 +29,7 @@ SYSTEMS = [
     ("audio-lines", "Audio", "Mix sounds with buses and spatial effects.", "audio"),
     ("gamepad-2", "Input", "Map actions to keys, mouse and gamepad.", "input"),
     ("braces", "Resources", "Preload assets and watch for changes.", "resource"),
-    ("square-terminal", "Tools", "Inspect frame times and memory use.", "runtime"),
+    ("square-terminal", "Development Tools", "Design interfaces, debug scripts and profile a game.", "/tools/"),
     ("box", "Build & Deploy", "Publish for Windows, Linux and macOS.", None),
 ]
 
@@ -37,7 +37,10 @@ SYSTEMS = [
 def feature(item, small=False):
     name, title, desc, target = item
     if small:
-        target = LIB + target + "/" if target else DOC + "publishing/build-a-game/"
+        if target is None:
+            target = "/tools/publishing/"
+        elif not target.startswith("/"):
+            target = LIB + target + "/"
     heading = "h3" if small else "h2"
     return link(target, icon(name) + f"<div><{heading}>{title}</{heading}><p>{desc}</p></div>", "feature")
 
@@ -99,7 +102,9 @@ def home(download):
     )
     deep += (
         "<nav>"
-        + "".join(link(u, NAV[u]) for u in ["/why-blit/", "/docs/", "/examples/", "/downloads/"])
+        + "".join(link(url, label) for url, label in [("/why-blit/", "Why Blit"), ("/docs/", "Docs"),
+                                             ("/examples/", "Examples"), ("/tools/", "Tools"),
+                                             ("/downloads/", "Downloads")])
         + "</nav></section>"
     )
     page(

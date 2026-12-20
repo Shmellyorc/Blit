@@ -4,7 +4,7 @@ import json
 import re
 import zipfile
 
-from ui import BASE, DATA, OUT, VERSION, VERSIONS, version_links
+from ui import BASE, DATA, OUT, SCRIPT_HASH, STYLE_HASH, VERSION, VERSIONS, site_header
 
 EDITIONS = BASE / "editions"
 
@@ -32,6 +32,7 @@ def snapshot():
 
 def restore(items):
     stable = [row["tag_name"].removeprefix("v") for row in items if not row["prerelease"]]
+    latest = next((row for row in items if not row["prerelease"]), None)
     archives = {}
     for version in stable:
         if version == VERSION:
@@ -54,12 +55,11 @@ def restore(items):
                         raise ValueError(f"Unexpected manual entry {name}")
                     text = data.decode().replace("<head>", '<head><meta name="robots" content="noindex">', 1)
                     section = "/" + name.split("/")[0] + "/"
-                    text = re.sub(
-                        r'(<details class="versions">.*?<div>).*?(?=<a href="/changelog/")',
-                        lambda m: m[1] + version_links(section),
-                        text,
-                        count=1,
-                    )
+                    url = "/" + name.removesuffix("index.html")
+                    text = re.sub(r"<header(?: [^>]*)?>.*?</header>",
+                                  lambda _: site_header(url, section, latest), text, count=1, flags=re.S)
+                    text = re.sub(r"/assets/style\.css\?v=[a-f0-9]+", "/assets/style.css?v=" + STYLE_HASH, text)
+                    text = re.sub(r"/assets/site\.js\?v=[a-f0-9]+", "/assets/site.js?v=" + SCRIPT_HASH, text)
                     data = text.encode()
                 dest = OUT / name
                 dest.parent.mkdir(parents=True, exist_ok=True)

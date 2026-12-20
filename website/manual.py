@@ -10,12 +10,13 @@ from lxml import html
 from examples import EXAMPLES, USES
 from guide_examples import illustrate, load_examples
 from ui import (
+    BUILTIN_GUIDES,
     CATALOG,
     DATA,
     DOC,
     GIT,
     LIB,
-    NAV,
+    SECTION_TITLES,
     ROOT,
     SDK_VERSION,
     SYMBOLS,
@@ -332,7 +333,7 @@ def side(url, lib):
         current = any(u == url for u, _ in items)
         children = "".join(link(u, esc(t), "selected" if u == url else "") for u, t in items)
         links += f'<details data-group="{root + slug(group)}" {"open" if current else ""}><summary>{icon(ic)}{group}</summary>{children}</details>'
-    return f"""<details class="contents"><summary>Browse {NAV[root]}</summary>
+    return f"""<details class="contents"><summary>Browse {SECTION_TITLES[root]}</summary>
     <nav aria-label="Chapters">{links}<a class="find" href="/search/">{icon("search")} Search <kbd>/</kbd></a></nav></details>"""
 
 
@@ -344,7 +345,7 @@ def manual(url, title, body, description, lib=False, landing=False):
         if lib
         else "Documentation for the Blit language,<br>tools and game framework."
     )
-    hero = banner(NAV[root], subtitle, picture)
+    hero = banner(SECTION_TITLES[root], subtitle, picture)
     tree = html.fragment_fromstring(body, create_parent="article")
     jumps = []
     for el in tree.xpath(".//h2|.//h3|.//h4"):
@@ -382,7 +383,7 @@ def manual(url, title, body, description, lib=False, landing=False):
     around = (link(ordered[idx - 1][0], "← " + ordered[idx - 1][1]) if idx else "") + (
         link(ordered[idx + 1][0], ordered[idx + 1][1] + " →") if idx + 1 < len(ordered) else ""
     )
-    bread = link("/", "Blit") + " / " + link(root, NAV[root]) + f" / {version_label(VERSION)}"
+    bread = link("/", "Blit") + " / " + link(root, SECTION_TITLES[root]) + f" / {version_label(VERSION)}"
     if VERSION == "next":
         stable = link(root + SDK_VERSION + "/", f"Blit {SDK_VERSION}")
         body = f'<p class="hint">Development documentation for the unreleased SDK. Current release documentation is available for {stable}.</p>' + body
@@ -576,10 +577,26 @@ def guide():
             body += diagnostics()
         if title == "Types and numbers":
             body += (
-                "<h3>Practice ownership</h3>"
+                "<h3>Game value reference</h3><nav>"
+                + "".join(link(f"/docs/types/{kind}/", kind) for kind in BUILTIN_GUIDES)
+                + "</nav><h3>Practice ownership</h3>"
                 + code((DATA / "ownership.bl").read_text(), "ownership.bl")
                 + link("/examples/ownership/", "Run the ownership example")
             )
+        if title == "Programs and bindings":
+            body += md("""### Organize a grid game's entities
+
+In [Beacon Crossing](/examples/grid-entities-main/), players, walkers, guards and signs
+live in the same `dict[number, any]` registry. Each owns its own fields and implements
+an `update` and a `draw` method. The game takes a borrow of each entry as it dispatches
+the methods. Removing an entity transfers ownership back to the caller, which frees it.
+
+The shared grid module defines walkable cells and
+emits movement requests carrying an entity ID and target cell. One handler checks
+adjacency and occupancy before changing a cell. The same checks apply whether
+the request came from keyboard input or an NPC. The host disconnects the
+handler on exit before freeing the registry.
+""")
         if title == "Texture mapping":
             body += (
                 "<h3>Using the atlas</h3>"
@@ -704,6 +721,8 @@ def library():
     )
     for mod, rows in ROWS.items():
         related = "".join(link(u, t) for u, t in RELATED[mod])
+        if mod in BUILTIN_GUIDES:
+            related += link(f"/docs/types/{mod}/", f"{mod} constructors and methods")
         examples = "".join(link(u, t) for u, t, _ in USES[mod])
         imports = any(row[2] == "function" for row in rows) and mod != "core"
         how = (

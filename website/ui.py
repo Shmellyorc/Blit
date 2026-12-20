@@ -21,16 +21,18 @@ DOC = f"/docs/{VERSION}/"
 LIB = f"/stdlib/{VERSION}/"
 DOMAIN = "https://blit-lang.com"
 GIT = "https://github.com/Shmellyorc/Blit"
-NAV = {
-    "/": "Home",
-    "/why-blit/": "Why Blit",
-    "/docs/": "Docs",
-    "/stdlib/": "Stdlib",
-    "/examples/": "Examples",
-    "/downloads/": "Downloads",
-    "/showcase/": "Showcase",
-    "/partners/": "Partners",
-    GIT: "GitHub",
+SECTION_TITLES = {"/docs/": "Docs", "/stdlib/": "Standard library", "/examples/": "Examples"}
+PRIMARY = {
+    "/": ("Home", {"/docs/#installation": "Get started", "/examples/": "Examples", "/showcase/": "Showcase"}),
+    "/why-blit/": ("Why Blit", {"/why-blit/": "Overview", "/performance/": "Performance", "/showcase/": "Showcase"}),
+    "/docs/": ("Docs", {"/docs/": "Manual", "/stdlib/": "Standard library", "/docs/types/": "Built-in types",
+                       "/examples/": "Examples", "/search/": "Search"}),
+    "/tools/": ("Tools", {"/tools/": "Overview", "/tools/blitui/": "BlitUI", "/tools/debugger/": "Debugger",
+                          "/tools/profiler/": "Profiler", "/tools/formatter/": "Formatter", "/tools/blitls/": "BlitLS",
+                          "/tools/editors/": "Editors", "/tools/publishing/": "Publishing"}),
+    "/community/": ("Community", {"/community/": "Community", "/contributing/": "Contributing",
+                                  "/partners/": "Partners", "/changelog/": "Release history", "/license/": "License",
+                                  GIT: "GitHub"}),
 }
 FOOT = {
     "/community/": "Community",
@@ -40,6 +42,7 @@ FOOT = {
     "/license/": "License",
     "/search/": "Search",
 }
+BUILTIN_GUIDES = ("vec2", "rect", "color", "ninepatch")
 CATALOG = [row.split("\t") for row in (DATA / "catalog.tsv").read_text().splitlines()]
 SYMBOLS = {}
 PAGES = {}
@@ -127,6 +130,8 @@ def highlight(line):
         if word in SYMBOLS and ("." in word or line[pos:].startswith("(")):
             label = link(SYMBOLS[word], label)
             kind = "call"
+        elif word in BUILTIN_GUIDES and kind != "comment":
+            label = link(f"/docs/types/{word}/", label)
         elif word in concepts:
             label = link(
                 DOC
@@ -190,18 +195,45 @@ def version_label(version):
     return "Development" if version == "next" else f"v{version}"
 
 
-def version_links(section):
-    return "".join(
-        link(("/stdlib/" if section == "/stdlib/" else "/docs/") + v + "/", f"{version_label(v)} documentation")
-        for v in VERSIONS
-    )
+def navigation_link(href, label, url, active=False, name=None):
+    current = ' aria-current="page"' if href == url else ' aria-current="true"' if active else ""
+    accessible = f' aria-label="{esc(name)}"' if name else ""
+    return f'<a href="{esc(href)}"{current}{accessible}>{esc(label)}</a>'
+
+
+def site_header(url, section, stable):
+    if section in ("/why-blit/", "/performance/", "/showcase/"):
+        group = "/why-blit/"
+    elif section in ("/docs/", "/docs/types/", "/stdlib/", "/examples/", "/search/"):
+        group = "/docs/"
+    elif section.startswith("/tools/"):
+        group = "/tools/"
+    elif section in ("/community/", "/contributing/", "/partners/", "/changelog/", "/license/"):
+        group = "/community/"
+    else:
+        group = "/"
+    category, sections = PRIMARY[group]
+    primary = "".join(navigation_link(href, label, url, href == group) for href, (label, _) in PRIMARY.items())
+    context = "".join(navigation_link(href, label, url, href == section) for href, label in sections.items())
+    if section in ("/docs/", "/stdlib/"):
+        edition = url.removeprefix(section).partition("/")[0] or VERSION
+        editions = "".join(
+            navigation_link(section + version + "/", version_label(version), url, version == edition,
+                            version_label(version) + " documentation")
+            for version in VERSIONS
+        )
+        context += f'<span class="edition-links">{editions}</span>'
+    release = f'<span class="sdk-release">{esc(stable["tag_name"])}</span>' if stable else ""
+    action = link("/downloads/", "Download", "btn header-download")
+    return f'''<header class="site-header">
+<a class="brand" href="/" aria-label="Blit home">Blit</a>
+<nav class="primary-nav" aria-label="Primary">{primary}</nav>
+<div class="download-slot">{release}{action}</div>
+<nav class="context-nav" aria-label="{esc(category)} sections">{context}</nav>
+</header>'''
 
 
 def render(url, title, description, body, section, picture, cls, stable=None):
-    nav = "".join(
-        f'<a href="{href}"' + (' aria-current="page"' if section == href else "") + ">" + label + "</a>"
-        for href, label in NAV.items()
-    )
     footer = "".join(link(href, label) for href, label in FOOT.items())
     canon = DOMAIN + url
     meta = esc(description)
@@ -242,11 +274,9 @@ def render(url, title, description, body, section, picture, cls, stable=None):
             "@type": "BreadcrumbList",
             "itemListElement": [
                 {"@type": "ListItem", "name": n, "position": i, "item": DOMAIN + u}
-                for i, (n, u) in enumerate([("Blit", "/"), (NAV[section], section), (title, url)], 1)
+                for i, (n, u) in enumerate([("Blit", "/"), (SECTION_TITLES[section], section), (title, url)], 1)
             ],
         }
-    versions = version_links(section)
-    selected = VERSION if section in ("/docs/", "/stdlib/") else VERSIONS[0]
     index = "" if url not in ["/404.html", "/search/"] else '<meta name="robots" content="noindex">'
     full = esc(title if re.search(r"\bBlit\b", title) else title + " · Blit")
     return f'''<!doctype html>
@@ -267,10 +297,7 @@ def render(url, title, description, body, section, picture, cls, stable=None):
 <link rel="preload" href="/assets/serif.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/style.css?v={STYLE_HASH}"><script src="/assets/site.js?v={SCRIPT_HASH}" defer></script></head>
 <body data-version="{VERSION}"><a class="skip" href="#main">Skip to content</a>
-<header><a class="brand" href="/" aria-label="Blit home">Blit</a>
-<nav aria-label="Primary">{nav}</nav>
-<details class="mobile"><summary>{icon("menu")} Menu</summary><nav aria-label="Mobile">{nav}{link("/search/", "Search")}</nav></details>
-<details class="versions"><summary>{version_label(selected)}</summary><div>{versions}{link("/changelog/", "Release history")}{link("/downloads/", "Downloads")}</div></details></header>
+{site_header(url, section, stable)}
 <main id="main" class="{cls}">{body}</main>
 <footer><a class="brand" href="/">Blit</a><nav aria-label="Resources">{footer}</nav></footer>
 <dialog aria-label="Search Blit"><form method="dialog"><button aria-label="Close search">×</button></form>

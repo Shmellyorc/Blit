@@ -14,6 +14,7 @@ import overview
 import project
 import releases
 import snapshot
+import workflow
 from ui import (
     BASE,
     CATALOG,
@@ -72,6 +73,8 @@ def build(refresh):
     overview.home(releases.home_download(items))
     overview.why()
     manual.guide()
+    workflow.tools()
+    workflow.types()
     project.project(items)
     stable, _ = releases.packages(items)
     search_data = []

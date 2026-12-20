@@ -593,6 +593,48 @@ end
 scene.flush()
 ```
 
+### Keep gameplay on screen while a menu takes input
+
+Give the world a lower layer than the menu. Setting `input_enabled` to
+false masks input within the world, including action queries and retained UI
+interaction. The world still draws and updates. Use `active = false` if the
+world should also stop updating, or `visible = false` to hide its draw layer.
+
+Save the next block as `world.bl` beside the `menu.bl` shown above.
+
+```blit world.bl
+fn update(delta : number) -> void
+    print("World tick")
+end
+```
+
+### Open and close the overlay
+
+This host opens the menu, drives one world update and restores world input
+when the menu closes. In a game with the automatic lifecycle, the runtime
+drives scene updates and draws for you.
+
+```blit layered-menu.bl
+import scene
+
+world := scene.add("world.bl", layer = 0)
+menu := scene.add("menu.bl", layer = 10)
+scene.configure(world, input_enabled = false)
+scene.flush()
+scene.update(0.016)
+
+scene.remove(menu)
+scene.configure(world, input_enabled = true)
+scene.flush()
+scene.remove(world)
+scene.flush()
+```
+
+When moving between levels, use `scene.replace` to replace a single world
+instance. HUD and overlay layers can stay in place. To animate the change,
+render the old and new views to separate canvases and composite them with
+`scene.transition`, as shown below.
+
 ## Layered scenes / Canvas transitions
 
 ### Preview a wipe

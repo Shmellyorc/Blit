@@ -10,6 +10,7 @@ from threading import Thread
 
 from playwright.sync_api import sync_playwright
 
+from releases import packages, releases
 from ui import DOC, LIB, OUT, SDK_VERSION, VERSION, slug
 
 
@@ -19,7 +20,7 @@ class Site(SimpleHTTPRequestHandler):
 
 
 def hero_typography(page):
-    return page.locator("header .brand, header > nav a, .hero .slash, .hero .intro, .hero .btn").evaluate_all(
+    return page.locator("header .brand, .primary-nav a, .hero .slash, .hero .intro, .hero .btn").evaluate_all(
         """elements => elements.map(el => {
             const style = getComputedStyle(el);
             const rect = el.getBoundingClientRect();
@@ -87,7 +88,19 @@ cases = [
     "/examples/platformer/",
     "/performance/",
     "/contributing/",
+    "/tools/",
+    "/tools/blitui/",
+    "/tools/debugger/",
+    "/tools/profiler/",
+    "/tools/formatter/",
+    "/tools/blitls/",
+    "/tools/editors/",
+    "/tools/publishing/",
+    "/docs/types/",
+    "/docs/types/vec2/",
+    f"/docs/{SDK_VERSION}/",
 ]
+stable, _ = packages(releases(False))
 out = Path(os.getenv("CAPTURES") or tempfile.mkdtemp())
 out.mkdir(exist_ok=True, parents=True)
 failures = []
@@ -122,21 +135,31 @@ with sync_playwright() as pw:
             overflow = page.evaluate("document.documentElement.scrollWidth-innerWidth")
             if overflow > 0:
                 failures.append((width, route, "overflow", overflow))
-            if route == "/downloads/":
-                page.locator(".versions summary").click()
-                assert page.locator(".versions div").evaluate("""menu => {
-                    const bounds = menu.getBoundingClientRect();
-                    return bounds.left >= 0 && bounds.right <= innerWidth &&
-                        menu.scrollWidth <= menu.clientWidth &&
-                        [...menu.querySelectorAll('a')].every(a => a.scrollWidth <= a.clientWidth);
-                }"""), (width, "version menu overflow")
-                page.keyboard.press("Escape")
+            assert page.locator(".sdk-release").inner_text() == stable["tag_name"]
+            assert page.locator(".header-download").get_attribute("href") == "/downloads/"
+            assert page.locator(".primary-nav [aria-current]").count() == 1
+            assert page.locator(".site-header nav").evaluate_all("""rows => {
+                const bounds = rows.map(row => row.getBoundingClientRect());
+                return bounds[0].bottom <= bounds[1].top &&
+                    bounds.every(box => box.left >= 0 && box.right <= innerWidth) &&
+                    rows.every(row => {
+                        const links = [...row.querySelectorAll('a')];
+                        return links.every((link, i) => {
+                            const rect = link.getBoundingClientRect();
+                            const label = document.createRange();
+                            label.selectNodeContents(link);
+                            return link.offsetTop === links[0].offsetTop &&
+                                (!i || rect.left >= links[i - 1].getBoundingClientRect().right) &&
+                                label.getBoundingClientRect().width <= rect.width;
+                        });
+                    });
+            }"""), (width, route, "horizontal navigation")
             if width in [1440, 390]:
-                if route in cases[:6]:
+                if route in cases[:6] or route in ("/tools/blitui/", "/docs/types/vec2/"):
                     page.wait_for_timeout(110)
                     print(width, route, page.evaluate("metrics"), flush=True)
                     page.screenshot(path=out / f"{width}-{slug(route) or 'home'}.png", full_page=True)
-                if os.getenv("AXE") and route in cases[:10]:
+                if os.getenv("AXE") and (route in cases[:10] or route.startswith(("/tools/", "/docs/types/"))):
                     page.add_script_tag(path=os.environ["AXE"])
                     errors = page.evaluate(
                         """async () => (await axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}})).violations.map(v=>[v.id,v.nodes[0].target,v.nodes[0].failureSummary])"""
@@ -145,8 +168,24 @@ with sync_playwright() as pw:
                         print(width, route, errors, flush=True)
                         failures.append((width, route, "accessibility"))
     page.goto(origin + "/")
-    page.locator(".mobile summary").click()
-    page.locator('.mobile a[href="/docs/"]').click()
+    tools_link = page.get_by_role("navigation", name="Primary").get_by_role("link", name="Tools")
+    tools_link.press("Enter")
+    page.wait_for_url(origin + "/tools/")
+    current = page.locator(".primary-nav [aria-current]")
+    assert current.inner_text() == "Tools"
+    profiler = page.get_by_role("navigation", name="Tools sections").get_by_role("link", name="Profiler")
+    profiler.press("Tab")
+    focused = page.locator(":focus")
+    assert focused.inner_text() == "Formatter"
+    assert focused.evaluate("""link => {
+        const r = link.getBoundingClientRect();
+        const nav = link.closest('nav').getBoundingClientRect();
+        return r.left >= nav.left && r.right <= nav.right;
+    }"""), "keyboard focus is clipped by the tools row"
+    page.keyboard.press("Enter")
+    page.wait_for_url(origin + "/tools/formatter/")
+    assert page.locator(".context-nav [aria-current=page]").inner_text() == "Formatter"
+    page.get_by_role("navigation", name="Primary").get_by_role("link", name="Docs").click()
     page.locator(".contents > summary").click()
     page.locator("summary").filter(has_text="Language").first.click()
     page.get_by_role("link", name="Programs and bindings", exact=True).first.click()
@@ -156,18 +195,15 @@ with sync_playwright() as pw:
     page.goto(origin + "/docs/")
     page.locator(".copy").first.click()
     assert "window.create" in page.evaluate("navigator.clipboard.readText()")
-    page.locator(".versions summary").click()
-    page.locator(f'.versions a[href="{DOC}"]').click()
+    page.locator(f'.edition-links a[href="{DOC}"]').click()
     page.wait_for_url(origin + DOC, wait_until="load")
     if VERSION == "next":
-        enum_chapter = "language/types-and-numbers/#enums"
-        page.goto(origin + DOC + enum_chapter)
+        ui_chapter = "interfaces/retained-ui/"
+        page.goto(origin + DOC + ui_chapter + "#navigate-named-nodes")
         assert page.get_by_text("Development documentation for the unreleased SDK.", exact=False).is_visible()
-        assert page.get_by_text('convert("Copper", ore_type)', exact=False).first.is_visible()
-        assert page.get_by_text("ore_type.Copper := rect", exact=False).first.is_visible()
-        page.goto(origin + f"/docs/{SDK_VERSION}/" + enum_chapter)
-        assert page.get_by_text('convert("Copper", ore_type)', exact=False).count() == 0
-        assert page.get_by_text("ore_type.Copper := rect", exact=False).count() == 0
+        assert page.get_by_role("heading", name="Navigate named nodes").is_visible()
+        page.goto(origin + f"/docs/{SDK_VERSION}/" + ui_chapter)
+        assert page.get_by_role("heading", name="Navigate named nodes").count() == 0
         page.goto(origin + DOC)
     for term, want in [
         ("math.clamp", LIB + "math/#clamp"),
