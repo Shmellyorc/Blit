@@ -612,8 +612,13 @@ static void release_slot(Slot *slot)
 static void write_value(Vm *vm, const Frame *frame, uint32_t index, Value value)
 {
     Slot *slot = get_register(vm, frame, index);
-    value_retain(value);
-    release_slot(slot);
+    // Numeric values store their payload inline and have no reference count.
+    if (!(value.kind >= VALUE_BYTE && value.kind <= VALUE_FLOAT)) {
+        value_retain(value);
+    }
+    if (slot->cell || !(slot->value.kind >= VALUE_BYTE && slot->value.kind <= VALUE_FLOAT)) {
+        release_slot(slot);
+    }
     *slot = (Slot){.value = value};
 }
 
