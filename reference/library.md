@@ -3230,7 +3230,7 @@ Use `utc`, `local` or a signed offset such as `+05:30` as a zone. UTC and fixed 
 
 | Function | Behavior |
 | --- | --- |
-| `platform()`, `architecture()` | Return typed identifiers. Compare against `system.platform.LINUX`, `WINDOWS`, `MACOS`, or `UNKNOWN`, and `system.architecture.X64`, `ARM64`, `X86`, `ARM32`, `RISCV64`, or `UNKNOWN`. |
+| `platform()`, `architecture()` | Return typed identifiers. Platforms are `system.platform.LINUX`, `WINDOWS`, `MACOS`, `WEB`, and `UNKNOWN`. Architectures are `system.architecture.X64`, `ARM64`, `X86`, `ARM32`, `RISCV64`, `WASM32`, and `UNKNOWN`. |
 | `has_feature(tag)` | Tests a case-sensitive feature tag without allocating. Missing tags return `false`. |
 | `features()` | Returns an owned string array with the OS tag first, followed by the build profile's custom tags. Changes to the returned array leave the active tags intact. |
 | `cpu_count()` | Returns the number of logical processors reported by the host. |

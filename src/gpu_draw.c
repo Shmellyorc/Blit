@@ -1,6 +1,11 @@
 #include "gpu_draw.h"
 
+#ifdef __EMSCRIPTEN__
+#include "blit_shader_fragment.h"
+#include "blit_shader_vertex.h"
+#else
 #include "shaders/drawing_embedded.h"
+#endif
 
 #include <stddef.h>
 #include <stdatomic.h>
@@ -16,6 +21,13 @@ static SDL_GPUShader *create_shader(SDL_GPUDevice *device, bool fragment)
         .num_samplers = fragment ? GPU_DRAW_SAMPLERS : 0,
         .num_uniform_buffers = fragment ? 1 : 0,
     };
+#ifdef __EMSCRIPTEN__
+    if (flags & SDL_GPU_SHADERFORMAT_WGSL) {
+        info.format = SDL_GPU_SHADERFORMAT_WGSL;
+        info.code = fragment ? shader_fragment_wgsl : shader_vertex_wgsl;
+        info.code_size = fragment ? sizeof shader_fragment_wgsl : sizeof shader_vertex_wgsl;
+    }
+#else
     if (flags & SDL_GPU_SHADERFORMAT_SPIRV) {
         info.format = SDL_GPU_SHADERFORMAT_SPIRV;
         info.code = fragment ? (const Uint8 *)shader_fragment_spirv : (const Uint8 *)shader_vertex_spirv;
@@ -28,7 +40,9 @@ static SDL_GPUShader *create_shader(SDL_GPUDevice *device, bool fragment)
         info.format = SDL_GPU_SHADERFORMAT_MSL;
         info.code = shader_metal;
         info.code_size = sizeof shader_metal;
-    } else {
+    }
+#endif
+    if (!info.code) {
         SDL_SetError("no supported internal GPU shader format");
         return NULL;
     }

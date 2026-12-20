@@ -18,6 +18,7 @@ static const char *const target_names[] = {
     [PUBLISH_WINDOWS_X64] = "windows-x64",
     [PUBLISH_WINDOWS_ARM64] = "windows-arm64",
     [PUBLISH_MACOS_UNIVERSAL] = "macos-universal",
+    [PUBLISH_WEB_WASM32] = "web-wasm32",
 };
 
 const char *publish_target_name(PublishTarget target)
@@ -55,6 +56,7 @@ HostPlatform publish_target_platform(PublishTarget target)
     case PUBLISH_LINUX_X64: case PUBLISH_LINUX_ARM64: return HOST_LINUX;
     case PUBLISH_WINDOWS_X64: case PUBLISH_WINDOWS_ARM64: return HOST_WINDOWS;
     case PUBLISH_MACOS_UNIVERSAL: return HOST_MACOS;
+    case PUBLISH_WEB_WASM32: return HOST_WEB;
     default: return HOST_UNKNOWN;
     }
 }

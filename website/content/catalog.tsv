@@ -1009,12 +1009,14 @@ system	platform.UNKNOWN	enum	0
 system	platform.LINUX	enum	1
 system	platform.WINDOWS	enum	2
 system	platform.MACOS	enum	3
+system	platform.WEB	enum	4
 system	architecture.UNKNOWN	enum	0
 system	architecture.X64	enum	1
 system	architecture.ARM64	enum	2
 system	architecture.X86	enum	3
 system	architecture.ARM32	enum	4
 system	architecture.RISCV64	enum	5
+system	architecture.WASM32	enum	6
 physics	body.STATIC	enum	0
 physics	body.DYNAMIC	enum	1
 physics	body.KINEMATIC	enum	2

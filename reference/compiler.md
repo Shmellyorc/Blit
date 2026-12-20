@@ -9,6 +9,11 @@ embedded header after edits to the runtime shader files with
 generated data to the checked-in header. The current header was generated with
 DirectX Shader Compiler v1.8.2505.1. Ordinary Blit builds use the embedded data.
 
+The WebAssembly player also embeds WGSL for SDL_GPU's WebGPU backend. Include
+`--tint /path/to/tint` when regenerating or checking browser shaders. The
+current browser shaders use Tint at Dawn revision `1a75cb7f` to convert the
+same SPIR-V stages, with each sampled texture followed by its sampler.
+
 The lexer recognizes UTF-8 source and records half-open byte spans. The parser builds an arena-backed AST. Module loading resolves the import graph in dependency order. The compiler registers module declarations and generates per-function register bytecode with a parallel source map. Pure scalar expressions can fold at compile time. Arithmetic on known integral bindings uses a specialized opcode.
 
 Before execution, bytecode validation checks instruction operands, branch targets, call and range metadata, source maps and register initialization across reachable paths. The VM keeps frames and registers on growable stacks and uses a shared constant pool. Its call limit is 1024 frames. The frontend diagnoses expression, block and import nesting beyond its supported depth of 128.

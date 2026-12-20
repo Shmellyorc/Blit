@@ -10,6 +10,9 @@ typedef struct {
     FileBytes notices;
 } RuntimeBundle;
 
+enum { BROWSER_RUNTIME_FILE_COUNT = 5 };
+extern const char *const browser_runtime_files[BROWSER_RUNTIME_FILE_COUNT];
+
 bool runtime_bundle_find(PublishTarget target, bool console, RuntimeBundle *bundle, Diagnostic *diag);
 void runtime_bundle_destroy(RuntimeBundle *bundle);
 

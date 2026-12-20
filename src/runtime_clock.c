@@ -11,6 +11,13 @@
 #include <errno.h>
 #include <time.h>
 #endif
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+
+EM_ASYNC_JS(void, runtime_clock_wait_frame, (void), {
+    await new Promise(requestAnimationFrame);
+})
+#endif
 
 #define NS_PER_SECOND UINT64_C(1000000000)
 
@@ -78,6 +85,10 @@ bool runtime_clock_sleep_until(uint64_t deadline)
         uint64_t milliseconds = remaining / UINT64_C(1000000) +
             (remaining % UINT64_C(1000000) != 0);
         Sleep((DWORD)(milliseconds < UINT32_MAX ? milliseconds : UINT32_MAX - 1));
+#elif defined(__EMSCRIPTEN__)
+        uint64_t milliseconds = remaining / UINT64_C(1000000) +
+            (remaining % UINT64_C(1000000) != 0);
+        emscripten_sleep((unsigned)(milliseconds < INT32_MAX ? milliseconds : INT32_MAX));
 #else
         struct timespec request = {(time_t)(remaining / NS_PER_SECOND),
                                    (long)(remaining % NS_PER_SECOND)};

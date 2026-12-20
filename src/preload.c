@@ -122,42 +122,65 @@ static const char *decode_asset(PreloadedAsset *asset, FileBytes bytes)
     return error;
 }
 
+static bool prepare_item(PreloadBatch *batch, size_t index)
+{
+    PreloadItem *item = &batch->items[index];
+    PreloadedAsset asset = {.kind = item->source.kind};
+    FileBytes encoded = {0};
+    int io_error = read_source(&item->source, &encoded);
+    vfs_release_source(&item->source.file);
+    if (SDL_GetAtomicInt(&batch->canceled)) {
+        free(encoded.data);
+        return false;
+    }
+    const char *error = io_error ? NULL : decode_asset(&asset, encoded);
+    free(encoded.data);
+    SDL_LockMutex(batch->lock);
+    if (asset.bytes > PRELOAD_DECODED_LIMIT - batch->retained_bytes) {
+        error = "preload batch exceeds its decoded data budget";
+    }
+    if (io_error || error) {
+        item->state = PRELOAD_FAILED;
+        item->error = error;
+        item->io_error = io_error;
+        ++batch->progress.failed;
+    } else {
+        item->asset = asset;
+        item->state = PRELOAD_READY;
+        batch->retained_bytes += asset.bytes;
+    }
+    ++batch->progress.completed;
+    SDL_UnlockMutex(batch->lock);
+    if (io_error || error) {
+        destroy_asset(asset);
+    }
+    return true;
+}
+
 static void prepare_batch(PreloadBatch *batch)
 {
     for (size_t i = 0; i < batch->progress.total && !SDL_GetAtomicInt(&batch->canceled); ++i) {
-        PreloadItem *item = &batch->items[i];
-        PreloadedAsset asset = {.kind = item->source.kind};
-        FileBytes encoded = {0};
-        int io_error = read_source(&item->source, &encoded);
-        vfs_release_source(&item->source.file);
-        if (SDL_GetAtomicInt(&batch->canceled)) {
-            free(encoded.data);
-            return;
-        }
-        const char *error = io_error ? NULL : decode_asset(&asset, encoded);
-        free(encoded.data);
-        SDL_LockMutex(batch->lock);
-        if (asset.bytes > PRELOAD_DECODED_LIMIT - batch->retained_bytes) {
-            error = "preload batch exceeds its decoded data budget";
-        }
-        if (io_error || error) {
-            item->state = PRELOAD_FAILED;
-            item->error = error;
-            item->io_error = io_error;
-            ++batch->progress.failed;
-        } else {
-            item->asset = asset;
-            item->state = PRELOAD_READY;
-            batch->retained_bytes += asset.bytes;
-        }
-        ++batch->progress.completed;
-        SDL_UnlockMutex(batch->lock);
-        if (io_error || error) {
-            destroy_asset(asset);
+        if (!prepare_item(batch, i)) {
+            break;
         }
     }
 }
 
+#ifdef __EMSCRIPTEN__
+void preload_browser_step(PreloadService *service)
+{
+    PreloadBatch *batch = service ? service->active : NULL;
+    if (!batch) {
+        return;
+    }
+    if (SDL_GetAtomicInt(&batch->canceled) ||
+        !prepare_item(batch, batch->progress.completed) ||
+        batch->progress.completed == batch->progress.total) {
+        service->active = NULL;
+        release_batch(batch);
+    }
+}
+#else
 static int preload_worker(void *context)
 {
     PreloadService *service = context;
@@ -180,12 +203,18 @@ static int preload_worker(void *context)
         release_batch(batch);
     }
 }
+#endif
 
 void preload_service_destroy(PreloadService *service)
 {
     if (!service) {
         return;
     }
+#ifdef __EMSCRIPTEN__
+    if (service->active) {
+        release_batch(service->active);
+    }
+#else
     if (service->thread) {
         SDL_LockMutex(service->lock);
         service->stopping = true;
@@ -198,6 +227,7 @@ void preload_service_destroy(PreloadService *service)
     }
     SDL_DestroyCondition(service->ready);
     SDL_DestroyMutex(service->lock);
+#endif
     free(service);
 }
 
@@ -213,6 +243,7 @@ const char *preload_start(PreloadService **slot, PreloadBatch *batch, bool synch
         if (!service) {
             return "out of memory creating preload worker";
         }
+#ifndef __EMSCRIPTEN__
         service->lock = SDL_CreateMutex();
         service->ready = SDL_CreateCondition();
         if (service->lock && service->ready) {
@@ -222,8 +253,20 @@ const char *preload_start(PreloadService **slot, PreloadBatch *batch, bool synch
             preload_service_destroy(service);
             return "cannot start preload worker";
         }
+#endif
         *slot = service;
     }
+#ifdef __EMSCRIPTEN__
+    if (service->active && SDL_GetAtomicInt(&service->active->canceled)) {
+        preload_browser_step(service);
+    }
+    if (service->active) {
+        return "another asset preload batch is still running";
+    }
+    SDL_AtomicIncRef(&batch->references);
+    service->active = batch;
+    return NULL;
+#else
     SDL_LockMutex(service->lock);
     PreloadProgress progress = service->active ? preload_progress(service->active) : (PreloadProgress){0};
     bool busy = progress.completed != progress.total;
@@ -234,6 +277,7 @@ const char *preload_start(PreloadService **slot, PreloadBatch *batch, bool synch
     }
     SDL_UnlockMutex(service->lock);
     return busy ? "another asset preload batch is still running" : NULL;
+#endif
 }
 
 PreloadProgress preload_progress(PreloadBatch *batch)

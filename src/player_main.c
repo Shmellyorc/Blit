@@ -20,9 +20,97 @@ static int usage(FILE *out, int status)
     return status;
 }
 
+#ifdef __EMSCRIPTEN__
+typedef struct {
+    Program program;
+    VmOptions options;
+    Arena storage;
+} BrowserProgram;
+
+static int finish_browser_program(void *context, int status)
+{
+    BrowserProgram *game = context;
+    if (fflush(stdout) && status == EXIT_SUCCESS) {
+        fputs("error[BL5001]: failed to flush game output\n", stderr);
+        status = EXIT_FAILURE;
+    }
+    program_destroy(&game->program);
+    archive_release(game->options.base_archive);
+    arena_destroy(&game->storage);
+    free(game);
+    return status;
+}
+
+static char *copy_browser_text(Arena *storage, Text text)
+{
+    char *copy = arena_alloc(storage, text.length + 1);
+    if (copy) {
+        memcpy(copy, text.data, text.length);
+        copy[text.length] = '\0';
+    }
+    return copy;
+}
+
+static bool copy_browser_options(BrowserProgram *game, VmOptions options)
+{
+    game->options = options;
+    archive_retain(game->options.base_archive);
+    if (options.argument_count) {
+        char **arguments = arena_alloc(&game->storage, options.argument_count * sizeof *arguments);
+        if (!arguments) {
+            return false;
+        }
+        for (size_t i = 0; i < options.argument_count; ++i) {
+            arguments[i] = copy_browser_text(&game->storage, text_from_cstr(options.arguments[i]));
+            if (!arguments[i]) {
+                return false;
+            }
+        }
+        game->options.arguments = arguments;
+    }
+    if (options.features.count) {
+        Text *tags = arena_alloc(&game->storage, options.features.count * sizeof *tags);
+        if (!tags) {
+            return false;
+        }
+        for (size_t i = 0; i < options.features.count; ++i) {
+            Text tag = options.features.data[i];
+            tags[i] = (Text){copy_browser_text(&game->storage, tag), tag.length};
+            if (!tags[i].data) {
+                return false;
+            }
+        }
+        game->options.features.data = tags;
+    }
+    return true;
+}
+
+static int play_browser_image(const FileBytes *image, const char *root, VmOptions options)
+{
+    Diagnostic diag = {0};
+    BrowserProgram *game = calloc(1, sizeof *game);
+    if (!game || !copy_browser_options(game, options)) {
+        diagnostic_set(&diag, NULL, (Span){0}, "BL0001", "out of memory");
+    } else if (program_image_read(&game->program, image, root, &diag)) {
+        game->options.debug_memory |= game->program.debug_info;
+        bool deferred;
+        int status = vm_run_browser(&game->program, stdout, stderr, &game->options,
+                                    finish_browser_program, game, &deferred);
+        return deferred ? status : finish_browser_program(game, status);
+    }
+    diagnostic_write(stderr, options.diagnostics, &diag, NULL, 0);
+    return game ? finish_browser_program(game, EXIT_FAILURE) : EXIT_FAILURE;
+}
+#endif
+
 static int play_image(const FileBytes *image, const char *root, const char *report, const char *native,
                       VmOptions options)
 {
+#ifdef __EMSCRIPTEN__
+    if (options.base_archive && !report && !native && !options.record_input && !options.replay_input) {
+        return play_browser_image(image, root, options);
+    }
+#endif
     Diagnostic diag = {0};
     Program program = {0};
     bool ready = program_image_read(&program, image, root, &diag);
@@ -144,7 +232,7 @@ static int run_package(Archive *archive, const char *root, size_t argc, char **a
     } else {
         VmOptions options = {.base_archive = archive, .argument_count = argc, .arguments = argv,
                              .record_input = record, .replay_input = replay, .virtual_time = virtual_time || replay != NULL,
-                             .diagnostics = {.color = diagnostic_terminal_color(stderr)}};
+                             .diagnostics = {.color = platform_id() != HOST_WEB && diagnostic_terminal_color(stderr)}};
         Arena feature_storage = {0};
         Heap metadata_heap = {0};
         if (archive_info(archive, text_from_cstr(BLIT_GAME_MANIFEST), &info)) {
@@ -184,6 +272,24 @@ static int run_package(Archive *archive, const char *root, size_t argc, char **a
 
 int blit_cli(int argc, char **argv)
 {
+#ifdef __EMSCRIPTEN__
+    if (argc > 1 && strcmp(argv[1], "--package") == 0) {
+        FileStream input = {0};
+        int opened = file_open("/game.blpk", FILE_MODE_READ, &input);
+        if (opened) {
+            return package_failure(strerror(opened));
+        }
+        Archive *browser_archive = NULL;
+        const char *archive_error = archive_open(&input, NULL, &browser_archive);
+        file_close(&input);
+        if (archive_error) {
+            return package_failure(archive_error);
+        }
+        int result = run_package(browser_archive, ".", (size_t)(argc - 2), argv + 2);
+        archive_release(browser_archive);
+        return result;
+    }
+#endif
     if (argc > 1 && strcmp(argv[1], BLIT_DIALOG_ARGUMENT) == 0) {
         return dialog_host(argc - 2, argv + 2);
     }

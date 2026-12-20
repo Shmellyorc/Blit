@@ -71,7 +71,7 @@ Root publishing properties are optional:
 | `$schema` | Optional JSON editor metadata. Blit never downloads it. |
 
 The supported targets are `linux-x64`, `linux-arm64`, `windows-x64`,
-`windows-arm64` and `macos-universal`. Tags can gate behavior with
+`windows-arm64`, `macos-universal`, and `web-wasm32`. Tags can gate behavior with
 `system.has_feature`. See [Publishing](publishing.md) for metadata, profiles,
 backend selection, file dependencies and platform-specific requirements.
 `xpack.json` remains the separate format for expansion packs.

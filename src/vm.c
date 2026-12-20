@@ -65,6 +65,9 @@
 #ifdef BLIT_ENABLE_LOCALE
 #include "localization.h"
 #endif
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 #include <errno.h>
 #include <float.h>
@@ -340,6 +343,9 @@ struct Vm {
     bool exit_requested;
     bool debugger_stopped;
     bool automatic_frames;
+#ifdef __EMSCRIPTEN__
+    bool browser_frames;
+#endif
     int exit_code;
     uint64_t clock;
     uint64_t last_present;
@@ -3382,12 +3388,19 @@ static bool window_create(Vm *vm, const Frame *frame, const Slot *args, bool ver
 
 static bool window_present(Vm *vm, const Frame *frame, bool manual)
 {
+    bool pace = true;
+#ifdef __EMSCRIPTEN__
+    pace = !vm->browser_frames;
+    if (manual && !vm->virtual_time) {
+        runtime_clock_wait_frame();
+    }
+#endif
     uint64_t interval = graphics_frame_interval(vm->graphics);
     uint64_t now;
     if (!scheduler_now(vm, &now)) {
         return runtime_error(vm, frame, "cannot read frame clock");
     }
-    if (interval && vm->last_present && !vm->virtual_time && now - vm->last_present < interval) {
+    if (pace && interval && vm->last_present && !vm->virtual_time && now - vm->last_present < interval) {
         if (interval > UINT64_MAX - vm->last_present || !runtime_clock_sleep_until(vm->last_present + interval) ||
             !scheduler_now(vm, &now)) {
             return runtime_error(vm, frame, "cannot wait on frame clock");
@@ -11453,6 +11466,9 @@ static bool net_error(Vm *vm, const Frame *frame, NativeId operation, const char
 
 static bool native_net_create(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
+    if (platform_id() == HOST_WEB) {
+        return net_error(vm, frame, operation, "ENet requires native UDP sockets. Use the browser WebSocket transport.");
+    }
     bool listen = operation == NATIVE_NET_SERVER;
     int64_t port = listen && args[0].bound ? args[0].value.as.integer : 0;
     size_t offset = listen ? 2 : 0;
@@ -12021,6 +12037,9 @@ static bool own_socket(Vm *vm, const Frame *frame, InternetSocket *socket, Value
 
 static bool create_socket(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
+    if (platform_id() == HOST_WEB) {
+        return socket_error_at(vm, frame, operation, "native TCP and UDP sockets are unavailable in browsers");
+    }
     bool connect = operation == NATIVE_TCP_CONNECT;
     int64_t port = connect ? args[1].value.as.integer : args[0].bound ? args[0].value.as.integer : 0;
     Text address = connect ? value_string_text(args[0].value) :
@@ -16795,6 +16814,13 @@ static bool fire_timers(Vm *vm, Fiber *origin, Frame caller)
 
 static bool scheduler_step(Vm *vm, Fiber *foreground, uint64_t now, Fiber *origin, Frame caller)
 {
+#ifdef __EMSCRIPTEN__
+    preload_browser_step(vm->preloads);
+    const char *audio_error = audio_browser_step(vm->audio);
+    if (audio_error) {
+        return runtime_error(vm, &caller, audio_error);
+    }
+#endif
     if (vm->ui.editor.generation && (!ui_focusable(heap_ui_node(&vm->heap, vm->ui.focused)) || !ui_scene_accepts_input(vm))) {
         const char *failure = update_ui_ime(vm);
         if (failure) {
@@ -16970,105 +16996,140 @@ static bool frame_running(const Vm *vm)
     return !vm->exit_requested && graphics_is_open(vm->graphics);
 }
 
-static bool run_frames(Vm *vm)
+static Frame entry_frame(const Vm *vm)
 {
-    const Module *entry = vm->program->entry;
-    Frame caller = {.fn = vm->program->functions.data[entry->initializer]};
+    return (Frame){.fn = vm->program->functions.data[vm->program->entry->initializer]};
+}
+
+static bool frames_begin(Vm *vm)
+{
+    uint64_t now;
+    vm->automatic_frames = true;
+    input_track_fixed(vm->input, true);
+    if (!scheduler_now(vm, &now)) {
+        Frame caller = entry_frame(vm);
+        return runtime_error(vm, &caller, "cannot read frame clock");
+    }
+    vm->game_clock.frame_now = now;
+    vm->game_clock.frame_elapsed = vm->game_clock.elapsed;
+    return true;
+}
+
+static void frames_end(Vm *vm)
+{
+    vm->automatic_frames = false;
+    input_track_fixed(vm->input, false);
+}
+
+static bool run_frame(Vm *vm, long double *accumulator, bool *open)
+{
+    Frame caller = entry_frame(vm);
     const double fixed_hz = 60.0;
     const unsigned max_fixed_steps = 8;
     // Use fixed_hz units per nanosecond so each full step is exactly representable.
     const long double step_units = 1e9L;
     const double step_seconds = 1.0 / fixed_hz;
-    long double accumulator = 0.0L;
     uint64_t now;
-    vm->automatic_frames = true;
-    input_track_fixed(vm->input, true);
+    const char *poll_failure = poll_platform(vm, open);
+    if (poll_failure) {
+        return runtime_error(vm, &caller, poll_failure);
+    }
+    if (!*open) {
+        return true;
+    }
+    platform_reap(&vm->host_processes);
+    if (vm->virtual_time) {
+        uint64_t interval = graphics_frame_interval(vm->graphics);
+        interval = interval ? interval : FRAME_NANOSECONDS;
+        if (vm->input_trace.mode == INPUT_TRACE_REPLAY && vm->input_trace.started) {
+            interval = vm->input_trace.duration;
+        }
+        if (interval > UINT64_MAX - vm->clock) {
+            return runtime_error(vm, &caller, "frame clock range exceeded");
+        }
+        vm->clock += interval;
+    }
     if (!scheduler_now(vm, &now)) {
         return runtime_error(vm, &caller, "cannot read frame clock");
     }
-    vm->game_clock.frame_now = now;
-    vm->game_clock.frame_elapsed = vm->game_clock.elapsed;
+    if (vm->input_trace.mode == INPUT_TRACE_RECORD) {
+        input_trace_duration(&vm->input_trace, now - vm->game_clock.frame_now);
+    }
+    game_clock_frame(&vm->game_clock);
+    service_asset_watches(vm, now);
+    uint64_t ignore_deadline = UINT64_MAX;
+    bool ignore_scaled = false;
+    heap_update_cameras(&vm->heap, (double)(vm->game_clock.delta / 1e9L));
+    timer_deadlines(vm, &ignore_deadline, &ignore_scaled);
+    if (!scheduler_step(vm, vm->foreground, now, vm->foreground, caller)) {
+        return false;
+    }
+    *accumulator = fminl(*accumulator + vm->game_clock.delta * fixed_hz, step_units * max_fixed_steps);
+    CpuMark fixed = {0};
+    if (frame_running(vm) && *accumulator >= step_units) {
+        fixed = begin_measurement(&vm->stats);
+    }
+    while (frame_running(vm) && *accumulator >= step_units) {
+        input_begin_fixed(vm->input);
+        bool stepped = call_lifecycle(vm, LIFECYCLE_FIXED_UPDATE, step_seconds);
+        if (stepped && frame_running(vm)) {
+            stepped = scene_phase(vm, caller, LIFECYCLE_FIXED_UPDATE, step_seconds);
+        }
+        if (stepped && frame_running(vm)) {
+            const char *failure = physics_auto_step(&vm->physics, step_seconds);
+            stepped = failure ? runtime_error(vm, &caller, failure) : dispatch_physics_contacts(vm, caller);
+        }
+        input_end_fixed(vm->input);
+        if (!stepped) {
+            return false;
+        }
+        *accumulator -= step_units;
+    }
+    measure_phase(&vm->stats, fixed, PHASE_FIXED);
+    double delta = (double)(vm->game_clock.delta / 1e9L);
+    CpuMark update = begin_measurement(&vm->stats);
+    if (frame_running(vm) && !call_lifecycle(vm, LIFECYCLE_UPDATE, delta)) {
+        return false;
+    }
+    if (frame_running(vm) && !scene_phase(vm, caller, LIFECYCLE_UPDATE, delta)) {
+        return false;
+    }
+    measure_phase(&vm->stats, update, PHASE_UPDATE);
+    CpuMark draw = begin_measurement(&vm->stats);
+    if (frame_running(vm) && !call_lifecycle(vm, LIFECYCLE_DRAW, 0)) {
+        return false;
+    }
+    if (frame_running(vm) && !scene_phase(vm, caller, LIFECYCLE_DRAW, 0)) {
+        return false;
+    }
+    measure_phase(&vm->stats, draw, PHASE_DRAW);
+    if (frame_running(vm) && !window_present(vm, &caller, false)) {
+        return false;
+    }
+    return true;
+}
+
+static bool run_frames(Vm *vm)
+{
+    if (!frames_begin(vm)) {
+        return false;
+    }
+    long double accumulator = 0.0L;
     while (frame_running(vm)) {
+#ifdef __EMSCRIPTEN__
+        if (!vm->virtual_time) {
+            runtime_clock_wait_frame();
+        }
+#endif
         bool open;
-        const char *poll_failure = poll_platform(vm, &open);
-        if (poll_failure) {
-            return runtime_error(vm, &caller, poll_failure);
+        if (!run_frame(vm, &accumulator, &open)) {
+            return false;
         }
         if (!open) {
             break;
         }
-        platform_reap(&vm->host_processes);
-        if (vm->virtual_time) {
-            uint64_t interval = graphics_frame_interval(vm->graphics);
-            interval = interval ? interval : FRAME_NANOSECONDS;
-            if (vm->input_trace.mode == INPUT_TRACE_REPLAY && vm->input_trace.started) {
-                interval = vm->input_trace.duration;
-            }
-            if (interval > UINT64_MAX - vm->clock) {
-                return runtime_error(vm, &caller, "frame clock range exceeded");
-            }
-            vm->clock += interval;
-        }
-        if (!scheduler_now(vm, &now)) {
-            return runtime_error(vm, &caller, "cannot read frame clock");
-        }
-        if (vm->input_trace.mode == INPUT_TRACE_RECORD) {
-            input_trace_duration(&vm->input_trace, now - vm->game_clock.frame_now);
-        }
-        game_clock_frame(&vm->game_clock);
-        service_asset_watches(vm, now);
-        uint64_t ignore_deadline = UINT64_MAX;
-        bool ignore_scaled = false;
-        heap_update_cameras(&vm->heap, (double)(vm->game_clock.delta / 1e9L));
-        timer_deadlines(vm, &ignore_deadline, &ignore_scaled);
-        if (!scheduler_step(vm, vm->foreground, now, vm->foreground, caller)) {
-            return false;
-        }
-        accumulator = fminl(accumulator + vm->game_clock.delta * fixed_hz, step_units * max_fixed_steps);
-        CpuMark fixed = {0};
-        if (frame_running(vm) && accumulator >= step_units) {
-            fixed = begin_measurement(&vm->stats);
-        }
-        while (frame_running(vm) && accumulator >= step_units) {
-            input_begin_fixed(vm->input);
-            bool stepped = call_lifecycle(vm, LIFECYCLE_FIXED_UPDATE, step_seconds);
-            if (stepped && frame_running(vm)) {
-                stepped = scene_phase(vm, caller, LIFECYCLE_FIXED_UPDATE, step_seconds);
-            }
-            if (stepped && frame_running(vm)) {
-                const char *failure = physics_auto_step(&vm->physics, step_seconds);
-                stepped = failure ? runtime_error(vm, &caller, failure) : dispatch_physics_contacts(vm, caller);
-            }
-            input_end_fixed(vm->input);
-            if (!stepped) {
-                return false;
-            }
-            accumulator -= step_units;
-        }
-        measure_phase(&vm->stats, fixed, PHASE_FIXED);
-        double delta = (double)(vm->game_clock.delta / 1e9L);
-        CpuMark update = begin_measurement(&vm->stats);
-        if (frame_running(vm) && !call_lifecycle(vm, LIFECYCLE_UPDATE, delta)) {
-            return false;
-        }
-        if (frame_running(vm) && !scene_phase(vm, caller, LIFECYCLE_UPDATE, delta)) {
-            return false;
-        }
-        measure_phase(&vm->stats, update, PHASE_UPDATE);
-        CpuMark draw = begin_measurement(&vm->stats);
-        if (frame_running(vm) && !call_lifecycle(vm, LIFECYCLE_DRAW, 0)) {
-            return false;
-        }
-        if (frame_running(vm) && !scene_phase(vm, caller, LIFECYCLE_DRAW, 0)) {
-            return false;
-        }
-        measure_phase(&vm->stats, draw, PHASE_DRAW);
-        if (frame_running(vm) && !window_present(vm, &caller, false)) {
-            return false;
-        }
     }
-    vm->automatic_frames = false;
-    input_track_fixed(vm->input, false);
+    frames_end(vm);
     return true;
 }
 
@@ -17095,124 +17156,138 @@ static bool execute_test(Vm *vm, Fiber *foreground, const BlitTest *expected)
            runtime_error(vm, &vm->test_origin, "test callback returned a value");
 }
 
-int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *options)
+static bool vm_prepare(Vm *vm, Fiber *foreground, const Program *program, FILE *output, FILE *errors,
+                       const VmOptions *options)
 {
-    Fiber foreground = {0};
-    Vm vm = {.program = program, .options = options, .output = output, .errors = errors, .fiber = &foreground,
-             .foreground = &foreground, .virtual_time = options->virtual_time, .random = random_seed(0),
-             .game_clock = {.scale = 1.0}};
-    vm.heap.debug = options->debug_memory;
+    *vm = (Vm){.program = program, .options = options, .output = output, .errors = errors, .fiber = foreground,
+               .foreground = foreground, .virtual_time = options->virtual_time, .random = random_seed(0),
+               .game_clock = {.scale = 1.0}};
+    vm->heap.debug = options->debug_memory;
     if (options->profile) {
-        vm.heap.track_usage = true;
-        vm.heap.metrics = &options->profile->heap;
-        vm.physics.metrics = &options->profile->physics;
+        vm->heap.track_usage = true;
+        vm->heap.metrics = &options->profile->heap;
+        vm->physics.metrics = &options->profile->physics;
     }
     if (!options->debugger && !options->crash_report) {
-        vm.aot = options->aot;
-        vm.jit_enabled = !vm.aot && options->jit && jit_available();
+        vm->aot = options->aot;
+        vm->jit_enabled = !vm->aot && options->jit && jit_available();
     }
     if (options->profile) {
-        options->profile->jit_enabled = vm.jit_enabled;
-        options->profile->aot_enabled = vm.aot != NULL;
+        options->profile->jit_enabled = vm->jit_enabled;
+        options->profile->aot_enabled = vm->aot != NULL;
     }
-    if (!types_clone(&vm.heap.types, &program->types)) {
-        report_startup_error(&vm, "BL0001", "out of memory");
-        return EXIT_FAILURE;
+    if (!types_clone(&vm->heap.types, &program->types)) {
+        report_startup_error(vm, "BL0001", "out of memory");
+        return false;
     }
-    const char *vfs_failure = vfs_init(&vm.vfs, program->root);
+    const char *vfs_failure = vfs_init(&vm->vfs, program->root);
     if (!vfs_failure && options->base_archive) {
-        vfs_failure = vfs_mount_base(&vm.vfs, options->base_archive);
+        vfs_failure = vfs_mount_base(&vm->vfs, options->base_archive);
     }
     if (vfs_failure) {
-        report_startup_error(&vm, "BL0001", vfs_failure);
-        vfs_destroy(&vm.vfs);
-        heap_destroy(&vm.heap);
-        return EXIT_FAILURE;
+        report_startup_error(vm, "BL0001", vfs_failure);
+        vfs_destroy(&vm->vfs);
+        heap_destroy(&vm->heap);
+        return false;
     }
     uint64_t origin;
-    if (!scheduler_now(&vm, &origin)) {
-        report_startup_error(&vm, "BL5001", "cannot read scheduler clock");
-        vfs_destroy(&vm.vfs);
-        heap_destroy(&vm.heap);
-        return EXIT_FAILURE;
+    if (!scheduler_now(vm, &origin)) {
+        report_startup_error(vm, "BL5001", "cannot read scheduler clock");
+        vfs_destroy(&vm->vfs);
+        heap_destroy(&vm->heap);
+        return false;
     }
-    vm.globals_capacity = program->globals.count;
-    vm.module_capacity = program->order.count;
-    vm.globals = vm.globals_capacity ? calloc(vm.globals_capacity, sizeof *vm.globals) : NULL;
-    vm.module_states = calloc(vm.module_capacity, sizeof *vm.module_states);
-    if ((vm.globals_capacity && !vm.globals) || !vm.module_states) {
-        report_startup_error(&vm, "BL0001", "out of memory");
-        free(vm.globals);
-        free(vm.module_states);
-        vfs_destroy(&vm.vfs);
-        heap_destroy(&vm.heap);
-        return EXIT_FAILURE;
+    vm->globals_capacity = program->globals.count;
+    vm->module_capacity = program->order.count;
+    vm->globals = vm->globals_capacity ? calloc(vm->globals_capacity, sizeof *vm->globals) : NULL;
+    vm->module_states = calloc(vm->module_capacity, sizeof *vm->module_states);
+    if ((vm->globals_capacity && !vm->globals) || !vm->module_states) {
+        report_startup_error(vm, "BL0001", "out of memory");
+        free(vm->globals);
+        free(vm->module_states);
+        vfs_destroy(&vm->vfs);
+        heap_destroy(&vm->heap);
+        return false;
     }
-    const char *trace_error = input_trace_open(&vm.input_trace, options->record_input, options->replay_input);
+    const char *trace_error = input_trace_open(&vm->input_trace, options->record_input, options->replay_input);
     if (trace_error) {
-        report_startup_error(&vm, "BL5001", trace_error);
-        input_trace_close(&vm.input_trace);
-        free(vm.globals);
-        free(vm.module_states);
-        vfs_destroy(&vm.vfs);
-        heap_destroy(&vm.heap);
-        return EXIT_FAILURE;
+        report_startup_error(vm, "BL5001", trace_error);
+        input_trace_close(&vm->input_trace);
+        free(vm->globals);
+        free(vm->module_states);
+        vfs_destroy(&vm->vfs);
+        heap_destroy(&vm->heap);
+        return false;
     }
     for (size_t i = 0; i < program->order.count; ++i) {
-        bind_module_functions(&vm, program->order.data[i], NULL);
+        bind_module_functions(vm, program->order.data[i], NULL);
     }
+    return true;
+}
+
+static bool vm_enter(Vm *vm, bool *started_entry)
+{
+    const Program *program = vm->program;
+    Fiber *foreground = vm->foreground;
     bool ok = true;
-    bool started_entry = false;
     size_t startup = program->startup_count ? program->startup_count : program->order.count;
-    for (size_t i = 0; i < startup && !vm.exit_requested; ++i) {
+    for (size_t i = 0; i < startup && !vm->exit_requested; ++i) {
         const Module *module = program->order.data[i];
-        if (vm.module_states[i] == MODULE_READY) {
+        if (vm->module_states[i] == MODULE_READY) {
             continue;
         }
         const Function *start = program->functions.data[module->initializer];
-        started_entry |= module == program->entry;
-        vm.module_states[i] = MODULE_INITIALIZING;
-        if (!push_frame(&vm, start, NO_INDEX, NULL) || !execute_guarded(&vm, 0, 0, false) ||
-            !drive_scheduler(&vm, &foreground, false)) {
+        *started_entry |= module == program->entry;
+        vm->module_states[i] = MODULE_INITIALIZING;
+        if (!push_frame(vm, start, NO_INDEX, NULL) || !execute_guarded(vm, 0, 0, false) ||
+            !drive_scheduler(vm, foreground, false)) {
             ok = false;
             break;
         }
-        vm.module_states[i] = MODULE_READY;
+        vm->module_states[i] = MODULE_READY;
     }
-    Frame caller = {.fn = program->functions.data[program->entry->initializer]};
-    if (ok && !vm.exit_requested) {
-        if (!options->test) {
-            ok = call_lifecycle(&vm, LIFECYCLE_ENTER, 0) && flush_scenes(&vm, caller);
-        }
-        if (ok && !vm.exit_requested) {
-            bool automatic = graphics_is_open(vm.graphics) &&
-                (program->lifecycle[LIFECYCLE_FIXED_UPDATE] || program->lifecycle[LIFECYCLE_UPDATE] ||
-                 program->lifecycle[LIFECYCLE_DRAW]);
-            automatic |= graphics_is_open(vm.graphics) && vm.scene_count != 0;
-            ok = automatic ? run_frames(&vm) : drive_scheduler(&vm, &foreground, true);
-        }
+    if (ok && !vm->exit_requested && !vm->options->test) {
+        ok = call_lifecycle(vm, LIFECYCLE_ENTER, 0) && flush_scenes(vm, entry_frame(vm));
     }
+    return ok;
+}
+
+static bool vm_automatic_frames(const Vm *vm)
+{
+    const Program *program = vm->program;
+    return graphics_is_open(vm->graphics) &&
+           (vm->scene_count || program->lifecycle[LIFECYCLE_FIXED_UPDATE] ||
+            program->lifecycle[LIFECYCLE_UPDATE] || program->lifecycle[LIFECYCLE_DRAW]);
+}
+
+static int vm_finish(Vm *vm, bool ok, bool started_entry)
+{
+    const Program *program = vm->program;
+    const VmOptions *options = vm->options;
+    FILE *errors = vm->errors;
+    Fiber *foreground = vm->foreground;
+    Frame caller = entry_frame(vm);
     if (ok && options->test && options->test->expected) {
-        ok = execute_test(&vm, &foreground, options->test->expected);
+        ok = execute_test(vm, foreground, options->test->expected);
     }
-    Fiber *failed = ok ? NULL : vm.fiber;
+    Fiber *failed = ok ? NULL : vm->fiber;
     Failure failure = {0};
     if (failed) {
-        save_trace(&vm);
-        failure = dispose_fiber(&vm, failed);
+        save_trace(vm);
+        failure = dispose_fiber(vm, failed);
     }
-    if (failed != &foreground) {
-        Failure cleanup = dispose_fiber(&vm, &foreground);
+    if (failed != foreground) {
+        Failure cleanup = dispose_fiber(vm, foreground);
         if (ok && !failure.diag.code && cleanup.diag.code) {
             failure = cleanup;
         } else {
             discard_failure(cleanup);
         }
     }
-    for (size_t i = 0; i < vm.pending.count; ++i) {
-        Fiber *fiber = vm.pending.data[i];
+    for (size_t i = 0; i < vm->pending.count; ++i) {
+        Fiber *fiber = vm->pending.data[i];
         if (fiber && fiber != failed) {
-            Failure cleanup = dispose_fiber(&vm, fiber);
+            Failure cleanup = dispose_fiber(vm, fiber);
             if (ok && !failure.diag.code && cleanup.diag.code) {
                 failure = cleanup;
             } else {
@@ -17221,99 +17296,221 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
         }
         free(fiber);
     }
-    free(vm.pending.data);
-    vm.pending = (Fibers){0};
-    vm.fiber = &foreground;
-    vm.scene_shutdown = true;
-    bool graceful = ok && !vm.debugger_stopped;
-    while (vm.scene_count) {
-        Scene *scene = vm.scenes[--vm.scene_count];
+    free(vm->pending.data);
+    vm->pending = (Fibers){0};
+    vm->fiber = foreground;
+    vm->scene_shutdown = true;
+    bool graceful = ok && !vm->debugger_stopped;
+    while (vm->scene_count) {
+        Scene *scene = vm->scenes[--vm->scene_count];
         scene->retiring = true;
-        retire_scene(&vm, caller, scene, graceful && !failure.diag.code);
-        keep_scene_failure(&failure, take_failure(&vm));
+        retire_scene(vm, caller, scene, graceful && !failure.diag.code);
+        keep_scene_failure(&failure, take_failure(vm));
     }
-    keep_scene_failure(&failure, dispose_fiber(&vm, &foreground));
-    free(vm.scenes);
+    keep_scene_failure(&failure, dispose_fiber(vm, foreground));
+    free(vm->scenes);
     if (graceful && !failure.diag.code && started_entry && !options->test && program->lifecycle[LIFECYCLE_EXIT]) {
-        ++vm.cleanup_depth;
-        ok = call_lifecycle(&vm, LIFECYCLE_EXIT, 0);
-        --vm.cleanup_depth;
+        ++vm->cleanup_depth;
+        ok = call_lifecycle(vm, LIFECYCLE_EXIT, 0);
+        --vm->cleanup_depth;
         if (!ok) {
-            save_trace(&vm);
+            save_trace(vm);
         }
-        failure = dispose_fiber(&vm, &foreground);
+        failure = dispose_fiber(vm, foreground);
     }
-    free(vm.timers.data);
-    platform_close_processes(&vm.host_processes);
-    instance_stop(&vm.instance);
+    free(vm->timers.data);
+    platform_close_processes(&vm->host_processes);
+    instance_stop(&vm->instance);
     ok = ok && !failure.diag.code;
     if (!ok) {
         diagnostic_write(errors, options->diagnostics, &failure.diag, failure.trace.data, failure.trace.count);
     }
     discard_failure(failure);
-    for (size_t i = 0; i < vm.program->globals.count; ++i) {
-        value_release(vm.globals[i].value);
+    for (size_t i = 0; i < vm->program->globals.count; ++i) {
+        value_release(vm->globals[i].value);
     }
-    free(vm.globals);
-    free(vm.module_states);
-    value_release(vm.test_callback);
-    release_ui_drag(&vm);
-    Fiber *previous_fiber = vm.fiber;
-    discard_failure(dispose_fiber(&vm, &vm.ui_drag_fiber));
-    vm.fiber = previous_fiber;
-    if (ok && !vm.debugger_stopped && (!options->test || !options->test->discovered)) {
-        size_t leaks = heap_report_leaks(&vm.heap, errors, options->diagnostics);
+    free(vm->globals);
+    free(vm->module_states);
+    value_release(vm->test_callback);
+    release_ui_drag(vm);
+    Fiber *previous_fiber = vm->fiber;
+    discard_failure(dispose_fiber(vm, &vm->ui_drag_fiber));
+    vm->fiber = previous_fiber;
+    if (ok && !vm->debugger_stopped && (!options->test || !options->test->discovered)) {
+        size_t leaks = heap_report_leaks(&vm->heap, errors, options->diagnostics);
         if (options->test) {
             options->test->leaks = leaks;
             ok = ok && !leaks;
         }
     }
     if (options->profile) {
-        profiler_before_teardown(options->profile, vm.graphics, &vm.heap);
+        profiler_before_teardown(options->profile, vm->graphics, &vm->heap);
     }
     if (ok && options->record_input) {
-        trace_error = input_trace_save(&vm.input_trace, options->record_input);
+        const char *trace_error = input_trace_save(&vm->input_trace, options->record_input);
         if (trace_error) {
-            report_startup_error(&vm, "BL5001", trace_error);
+            report_startup_error(vm, "BL5001", trace_error);
             ok = false;
         }
     }
-    input_trace_close(&vm.input_trace);
-    asset_watches_destroy(&vm.watches);
-    preload_service_destroy(vm.preloads);
-    steam_unload(&vm.steam);
-    free(vm.steam_actions);
-    ui_dispose_interaction(&vm.ui);
-    audio_destroy(vm.audio);
-    xpacks_destroy(&vm.xpacks);
-    vfs_destroy(&vm.vfs);
-    heap_destroy(&vm.heap);
-    web_runtime_destroy(vm.web);
-    if (vm.network_started) {
+    input_trace_close(&vm->input_trace);
+    asset_watches_destroy(&vm->watches);
+    preload_service_destroy(vm->preloads);
+    steam_unload(&vm->steam);
+    free(vm->steam_actions);
+    ui_dispose_interaction(&vm->ui);
+    audio_destroy(vm->audio);
+    xpacks_destroy(&vm->xpacks);
+    vfs_destroy(&vm->vfs);
+    heap_destroy(&vm->heap);
+    web_runtime_destroy(vm->web);
+    if (vm->network_started) {
         network_stop();
     }
-    if (vm.internet_started) {
+    if (vm->internet_started) {
         internet_stop();
     }
-    animation_system_destroy(&vm.animations);
-    tween_system_destroy(&vm.tweens);
-    physics_simulation_destroy(&vm.physics);
+    animation_system_destroy(&vm->animations);
+    tween_system_destroy(&vm->tweens);
+    physics_simulation_destroy(&vm->physics);
 #ifdef BLIT_ENABLE_LOCALE
-    localization_destroy(&vm.localization);
-    free(vm.localized_nodes);
+    localization_destroy(&vm->localization);
+    free(vm->localized_nodes);
 #endif
-    font_store_destroy(&vm.fonts);
-    input_destroy(vm.input);
-    graphics_destroy(vm.graphics);
-    if (vm.monitor_video_started) {
+    font_store_destroy(&vm->fonts);
+    input_destroy(vm->input);
+    graphics_destroy(vm->graphics);
+    if (vm->monitor_video_started) {
         graphics_stop_video();
     }
-    free(vm.video_events.monitors.data);
-    free(vm.video_events.window.data);
-    program_destroy(&vm.scene_program);
-    jit_destroy(&vm.jit);
-    return ok ? vm.exit_code : EXIT_FAILURE;
+    free(vm->video_events.monitors.data);
+    free(vm->video_events.window.data);
+    program_destroy(&vm->scene_program);
+    jit_destroy(&vm->jit);
+    return ok ? vm->exit_code : EXIT_FAILURE;
 }
+
+int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *options)
+{
+    Fiber foreground = {0};
+    Vm vm;
+    if (!vm_prepare(&vm, &foreground, program, output, errors, options)) {
+        return EXIT_FAILURE;
+    }
+    bool started_entry = false;
+    bool ok = vm_enter(&vm, &started_entry);
+    if (ok && !vm.exit_requested) {
+        ok = vm_automatic_frames(&vm) ? run_frames(&vm) : drive_scheduler(&vm, &foreground, true);
+    }
+    return vm_finish(&vm, ok, started_entry);
+}
+
+#ifdef __EMSCRIPTEN__
+typedef struct {
+    Vm vm;
+    Fiber foreground;
+    long double accumulator;
+    uint64_t next_frame;
+    uint64_t previous_interval;
+    bool started_entry;
+    VmBrowserDone done;
+    void *context;
+} BrowserVm;
+
+EM_JS_DEPS(browser_vm_js, "$ccall,$runtimeKeepalivePush,$runtimeKeepalivePop,$exitJS,$handleException")
+
+EM_JS(void, schedule_browser_frames, (BrowserVm *game), {
+    runtimeKeepalivePush();
+    const next = async () => {
+        try {
+            const status = await ccall("blit_browser_frame", "number", ["number"], [game], {async: true});
+            if (status < 0) {
+                requestAnimationFrame(next);
+            } else {
+                runtimeKeepalivePop();
+                exitJS(status);
+            }
+        } catch (error) {
+            handleException(error);
+        }
+    };
+    requestAnimationFrame(next);
+})
+
+EMSCRIPTEN_KEEPALIVE
+int blit_browser_frame(BrowserVm *game)
+{
+    Vm *vm = &game->vm;
+    bool ok = true;
+    bool open = false;
+    if (frame_running(vm)) {
+        uint64_t now;
+        if (!scheduler_now(vm, &now)) {
+            Frame caller = entry_frame(vm);
+            ok = runtime_error(vm, &caller, "cannot read frame clock");
+        } else {
+            uint64_t interval = graphics_frame_interval(vm->graphics);
+            if (interval != game->previous_interval) {
+                game->next_frame = now;
+                game->previous_interval = interval;
+            }
+            // Display callbacks can arrive just before their nominal timestamp.
+            if (interval && game->next_frame > now && game->next_frame - now > UINT64_C(500000)) {
+                return -1;
+            }
+            uint64_t base = now > game->next_frame && now - game->next_frame >= interval ? now : game->next_frame;
+            game->next_frame = interval > UINT64_MAX - base ? now : base + interval;
+            ok = run_frame(vm, &game->accumulator, &open);
+        }
+    }
+    if (ok && open && frame_running(vm)) {
+        return -1;
+    }
+    if (ok) {
+        frames_end(vm);
+    }
+    int status = vm_finish(vm, ok, game->started_entry);
+    VmBrowserDone done = game->done;
+    void *context = game->context;
+    free(game);
+    return done(context, status);
+}
+
+int vm_run_browser(const Program *program, FILE *output, FILE *errors, const VmOptions *options,
+                   VmBrowserDone done, void *context, bool *deferred)
+{
+    *deferred = false;
+    BrowserVm *game = calloc(1, sizeof *game);
+    if (!game) {
+        Vm vm = {.errors = errors, .options = options};
+        report_startup_error(&vm, "BL0001", "out of memory");
+        return EXIT_FAILURE;
+    }
+    Vm *vm = &game->vm;
+    if (!vm_prepare(vm, &game->foreground, program, output, errors, options)) {
+        free(game);
+        return EXIT_FAILURE;
+    }
+    bool ok = vm_enter(vm, &game->started_entry);
+    if (ok && !vm->exit_requested) {
+        if (!vm_automatic_frames(vm)) {
+            ok = drive_scheduler(vm, &game->foreground, true);
+        } else if (options->virtual_time) {
+            ok = run_frames(vm);
+        } else if ((ok = frames_begin(vm))) {
+            vm->browser_frames = true;
+            game->done = done;
+            game->context = context;
+            *deferred = true;
+            schedule_browser_frames(game);
+            return EXIT_SUCCESS;
+        }
+    }
+    int status = vm_finish(vm, ok, game->started_entry);
+    free(game);
+    return status;
+}
+#endif
 
 static Fiber *debug_fiber(Vm *vm, size_t index)
 {

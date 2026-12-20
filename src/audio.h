@@ -68,6 +68,9 @@ typedef struct {
 bool audio_open(Audio **result, bool offline, AudioMetrics *metrics, char *error, size_t capacity);
 void audio_destroy(Audio *audio);
 const char *audio_backend(const Audio *audio);
+#ifdef __EMSCRIPTEN__
+const char *audio_browser_step(Audio *audio);
+#endif
 bool audio_is_offline(const Audio *audio);
 const char *audio_render(Audio *audio, size_t frames, float **output);
 

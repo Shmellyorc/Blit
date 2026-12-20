@@ -9,7 +9,8 @@ import subprocess
 import tempfile
 
 
-TARGETS = ("linux-x64", "linux-arm64", "windows-x64", "windows-arm64", "macos-universal")
+TARGETS = ("linux-x64", "linux-arm64", "windows-x64", "windows-arm64", "macos-universal", "web-wasm32")
+BROWSER_FILES = ("index.html", "blit-web.css", "blit-web.js", "blit-player.js", "blit-player.wasm")
 
 
 def library_pattern(target):
@@ -26,7 +27,12 @@ def stage(top):
     if descriptor.get("target") != top.target or descriptor.get("format") != 1:
         raise ValueError(f"Invalid runtime descriptor in {source}")
 
-    players = ("blit-player.exe", "blit-player-gui.exe") if top.target.startswith("windows-") else ("blit-player",)
+    if top.target == "web-wasm32":
+        if top.libraries:
+            raise ValueError("The browser runtime cannot ship native shared libraries")
+        players = BROWSER_FILES
+    else:
+        players = ("blit-player.exe", "blit-player-gui.exe") if top.target.startswith("windows-") else ("blit-player",)
     for player in players:
         binary = source / "bin" / player
         if not binary.is_file():
@@ -60,7 +66,13 @@ def stage(top):
                 if relocate_elf:
                     subprocess.run([elf_editor, "--force-rpath", "--set-rpath", "$ORIGIN", shipped], check=True)
         if top.notices:
-            shutil.copyfile(top.notices, work / "DEPENDENCIES.txt")
+            notices = work / "DEPENDENCIES.txt"
+            if top.target == "web-wasm32" and notices.is_file():
+                with notices.open("ab") as output:
+                    output.write(b"\n")
+                    output.write(top.notices.read_bytes())
+            else:
+                shutil.copyfile(top.notices, notices)
         work.rename(destination)
     print(destination.resolve())
 

@@ -3,8 +3,10 @@
 
 #include "file_system.h"
 
-typedef enum { HOST_UNKNOWN, HOST_LINUX, HOST_WINDOWS, HOST_MACOS, HOST_PLATFORM_COUNT } HostPlatform;
-typedef enum { ARCH_UNKNOWN, ARCH_X64, ARCH_ARM64, ARCH_X86, ARCH_ARM32, ARCH_RISCV64, HOST_ARCH_COUNT } HostArchitecture;
+typedef enum { HOST_UNKNOWN, HOST_LINUX, HOST_WINDOWS, HOST_MACOS, HOST_WEB, HOST_PLATFORM_COUNT } HostPlatform;
+typedef enum {
+    ARCH_UNKNOWN, ARCH_X64, ARCH_ARM64, ARCH_X86, ARCH_ARM32, ARCH_RISCV64, ARCH_WASM32, HOST_ARCH_COUNT,
+} HostArchitecture;
 
 typedef struct {
     int64_t *processes;

@@ -10,6 +10,10 @@
 
 enum { RUNTIME_FORMAT = 1, NOTICE_LIMIT = 4 * 1024 * 1024, DESCRIPTOR_LIMIT = 4096 };
 
+const char *const browser_runtime_files[BROWSER_RUNTIME_FILE_COUNT] = {
+    "index.html", "blit-web.css", "blit-web.js", "blit-player.js", "blit-player.wasm",
+};
+
 typedef enum {
     BINARY_CONSOLE,
     BINARY_GUI,
@@ -239,6 +243,12 @@ static bool check_binary(const char *path, PublishTarget target, BinaryKind kind
     case PUBLISH_MACOS_UNIVERSAL:
         valid = universal(&input, kind);
         break;
+    case PUBLISH_WEB_WASM32: {
+        uint8_t header[9];
+        valid = read_exact(&input, 0, header, sizeof header) &&
+                memcmp(header, "\0asm\x01\0\0\0", 8) == 0;
+        break;
+    }
     default:
         valid = false;
         break;
@@ -325,10 +335,27 @@ static int find_library_files(RuntimeBundle *bundle, PublishTarget target, Diagn
 
 static const char *player_name(PublishTarget target, bool console)
 {
+    if (target == PUBLISH_WEB_WASM32) {
+        return "blit-player.wasm";
+    }
     if (target == PUBLISH_WINDOWS_X64 || target == PUBLISH_WINDOWS_ARM64) {
         return console ? "blit-player.exe" : "blit-player-gui.exe";
     }
     return "blit-player";
+}
+
+static int check_browser_files(const char *directory)
+{
+    for (size_t i = 0; i < BROWSER_RUNTIME_FILE_COUNT; ++i) {
+        FileInfo info;
+        char *path = path_combine(directory, text_from_cstr(browser_runtime_files[i]));
+        int error = path ? file_info_nofollow(path, &info) : ENOMEM;
+        free(path);
+        if (error || info.kind != FILE_REGULAR || info.size <= 0) {
+            return error ? error : EINVAL;
+        }
+    }
+    return 0;
 }
 
 static char *executable_directory(void)
@@ -354,7 +381,13 @@ bool runtime_bundle_find(PublishTarget target, bool console, RuntimeBundle *bund
     char *bin = NULL;
     if (!error) {
         bin = path_combine(bundle->root, text_from_cstr("bin"));
-        error = bin ? find_library_files(bundle, target, diag) : ENOMEM;
+        if (!bin) {
+            error = ENOMEM;
+        } else if (target == PUBLISH_WEB_WASM32) {
+            error = check_browser_files(bin);
+        } else {
+            error = find_library_files(bundle, target, diag);
+        }
         if (!error) {
             char *notices = path_combine(bundle->root, text_from_cstr("DEPENDENCIES.txt"));
             error = notices ? read_file(notices, NOTICE_LIMIT, &bundle->notices) : ENOMEM;

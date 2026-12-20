@@ -466,8 +466,74 @@ static bool deliver_macos(Build *build, const RuntimeBundle *runtime)
     return error == NULL;
 }
 
+static bool deliver_browser(Build *build, const RuntimeBundle *runtime)
+{
+    enum {
+        PAGE = 0, PACK = BROWSER_RUNTIME_FILE_COUNT, NOTICES, METADATA, PATH_COUNT,
+    };
+    char *directory = reserve_output(build, publish_target_name(PUBLISH_WEB_WASM32));
+    if (!directory) {
+        return false;
+    }
+    char *paths[PATH_COUNT] = {0};
+    char *bin = path_directory(runtime->player);
+    FileBytes notices = {0};
+    int error = bin && combine_notices(runtime, &notices) ? 0 : ENOMEM;
+    for (size_t i = 0; !error && i < PATH_COUNT; ++i) {
+        static const char *const data_names[] = {"game.blpk", "LICENSES.txt", "game.json"};
+        Text name = text_from_cstr(i < PACK ? browser_runtime_files[i] : data_names[i - PACK]);
+        paths[i] = path_combine(directory, name);
+        if (!paths[i]) {
+            error = ENOMEM;
+        } else if (i < PACK) {
+            char *source = path_combine(bin, name);
+            FileStream input = {0};
+            error = source ? file_open(source, FILE_MODE_READ, &input) : ENOMEM;
+            if (!error) {
+                error = file_copy(&input, paths[i]);
+            }
+            free(source);
+        }
+    }
+    if (!error) {
+        WireOutput json = {0};
+        wire_raw(&json, "{\"name\":");
+        wire_string(&json, build->manifest.name);
+        wire_raw(&json, ",\"id\":");
+        wire_string(&json, build->manifest.id);
+        wire_raw(&json, "}\n");
+        Text bytes = json.builder.string ? string_text(json.builder.string) : (Text){0};
+        error = json.failed ? ENOMEM : file_replace_bytes(paths[METADATA], (const uint8_t *)bytes.data, bytes.length);
+        string_builder_destroy(&json.builder);
+    }
+    if (!error) {
+        error = file_replace_bytes(paths[NOTICES], notices.data, notices.count);
+    }
+    bool ok = error ? fail(build, directory, strerror(error)) :
+              write_pack(build, paths[PACK], PUBLISH_WEB_WASM32, false, notices.data, notices.count);
+    if (ok) {
+        puts(paths[PAGE]);
+    }
+    for (size_t i = 0; i < PATH_COUNT; ++i) {
+        if (!ok && paths[i]) {
+            file_remove(paths[i]);
+        }
+        free(paths[i]);
+    }
+    if (!ok) {
+        file_remove(directory);
+    }
+    free(notices.data);
+    free(bin);
+    free(directory);
+    return ok;
+}
+
 static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *runtime, bool automatic)
 {
+    if (target == PUBLISH_WEB_WASM32) {
+        return deliver_browser(build, runtime);
+    }
     if (target == PUBLISH_MACOS_UNIVERSAL) {
         return deliver_macos(build, runtime);
     }
@@ -659,6 +725,14 @@ static bool build_game_targets(Build *build, BuildOptions options, unsigned targ
     }
     if (options.backend == BACKEND_AOT && (!linux_target(host) || targets != (1u << host))) {
         return fail(build, build->root, "generated C publishing currently requires the local Linux target");
+    }
+    if (targets & (1u << PUBLISH_WEB_WASM32)) {
+        if (options.backend == BACKEND_JIT) {
+            return fail(build, build->root, "the browser target requires the VM backend");
+        }
+        if (build->settings->encryption) {
+            return fail(build, build->root, "the browser target cannot load encrypted game packages");
+        }
     }
     build->c_compiler = options.c_compiler ? options.c_compiler : "cc";
     RuntimeBundle runtimes[PUBLISH_TARGET_COUNT] = {0};

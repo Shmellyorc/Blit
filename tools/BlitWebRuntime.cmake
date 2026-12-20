@@ -1,0 +1,89 @@
+include(FetchContent)
+
+if(BLIT_ENABLE_MIR OR BLIT_STEAM_SDK)
+    message(FATAL_ERROR "The browser player supports the Blit VM without native modules")
+endif()
+
+get_filename_component(blit_emcc_directory "${CMAKE_C_COMPILER}" DIRECTORY)
+find_program(BLIT_EMBUILDER NAMES embuilder embuilder.bat
+    HINTS "${blit_emcc_directory}" REQUIRED NO_DEFAULT_PATH)
+find_program(BLIT_EM_CONFIG NAMES em-config em-config.bat
+    HINTS "${blit_emcc_directory}" REQUIRED NO_DEFAULT_PATH)
+execute_process(COMMAND "${BLIT_EMBUILDER}" build zlib icu emdawnwebgpu
+    COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${BLIT_EM_CONFIG}" CACHE OUTPUT_VARIABLE blit_emscripten_cache
+    OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+
+add_library(blit_browser_icu INTERFACE)
+target_compile_options(blit_browser_icu INTERFACE --use-port=icu)
+target_link_options(blit_browser_icu INTERFACE --use-port=icu)
+
+function(blit_browser_dependencies)
+    set(ZSTD_BUILD_SHARED OFF)
+    set(ZSTD_BUILD_STATIC ON)
+    set(ZSTD_BUILD_PROGRAMS OFF)
+    set(ZSTD_BUILD_TESTS OFF)
+    set(ZSTD_MULTITHREAD_SUPPORT OFF)
+    FetchContent_Declare(blit_zstd
+        URL https://github.com/meta/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
+        URL_HASH SHA256=eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+        SOURCE_SUBDIR build/cmake)
+    FetchContent_MakeAvailable(blit_zstd)
+
+    FetchContent_Declare(blit_browser_sdl
+        URL https://codeload.github.com/Shmellyorc/blit-sdl3/tar.gz/235e5673a765c238be978fe060637a65f1da62d5
+        URL_HASH SHA256=01327f6aee56fbcd7d9645d0c345ed6a9a7b8e55dad752584d31027bdaff3bf9
+        SOURCE_SUBDIR downstream)
+    FetchContent_MakeAvailable(blit_browser_sdl)
+    include("${blit_browser_sdl_SOURCE_DIR}/downstream/cmake/WebAssembly.cmake")
+    set(SDL_INSTALL OFF)
+    add_subdirectory("${blit_browser_sdl_SOURCE_DIR}" "${blit_browser_sdl_BINARY_DIR}" EXCLUDE_FROM_ALL)
+endfunction()
+blit_browser_dependencies()
+
+foreach(stage IN ITEMS vertex fragment)
+    set(shader_source "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/drawing_${stage}.wgsl")
+    set(shader_header "${CMAKE_CURRENT_BINARY_DIR}/generated/blit_shader_${stage}.h")
+    add_custom_command(OUTPUT "${shader_header}"
+        COMMAND ${CMAKE_COMMAND} "-DINPUT=${shader_source}" "-DOUTPUT=${shader_header}"
+            "-DSYMBOL=shader_${stage}_wgsl" -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_font.cmake"
+        DEPENDS "${shader_source}" tools/embed_font.cmake
+        VERBATIM)
+    list(APPEND BLIT_BROWSER_SHADERS "${shader_header}")
+endforeach()
+
+function(blit_browser_player target)
+    set_target_properties(${target} PROPERTIES SUFFIX ".js")
+    set(network_js "${CMAKE_CURRENT_SOURCE_DIR}/tools/web-runtime/web_transport.js")
+    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${network_js}")
+    target_link_options(${target} PRIVATE
+        "SHELL:--js-library \"${network_js}\""
+        -lidbfs.js
+        -sASYNCIFY -sASYNCIFY_STACK_SIZE=131072 -sSTACK_SIZE=2097152
+        -sALLOW_MEMORY_GROWTH -sEXIT_RUNTIME -sFORCE_FILESYSTEM
+        "-sMODULARIZE" "-sEXPORT_ES6" "-sENVIRONMENT=web"
+        "-sEXPORTED_RUNTIME_METHODS=FS,IDBFS,callMain")
+
+    set(BLIT_RUNTIME_TARGET web-wasm32)
+    set(runtime_destination "share/blit/targets/${BLIT_RUNTIME_TARGET}")
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/tools/runtime.json.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/runtime.json" @ONLY)
+    set(dawn_port "${blit_emscripten_cache}/ports/emdawnwebgpu/emdawnwebgpu_pkg")
+    file(READ "${blit_emcc_directory}/LICENSE" emscripten_notice)
+    file(READ "${dawn_port}/webgpu/src/LICENSE" dawn_notice)
+    file(READ "${dawn_port}/webgpu_cpp/LICENSE" webgpu_notice)
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/DEPENDENCIES.txt"
+        "\n--- Emscripten runtime ---\n${emscripten_notice}"
+        "\n--- Emdawnwebgpu ---\n${dawn_notice}"
+        "\n--- WebGPU C++ headers ---\n${webgpu_notice}")
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/runtime.json" DESTINATION "${runtime_destination}"
+        COMPONENT BrowserRuntime)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/DEPENDENCIES.txt" DESTINATION "${runtime_destination}"
+        COMPONENT BrowserRuntime)
+    install(TARGETS ${target} RUNTIME DESTINATION "${runtime_destination}/bin" COMPONENT BrowserRuntime)
+    install(FILES "$<TARGET_FILE_DIR:${target}>/blit-player.wasm"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/web-runtime/index.html"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/web-runtime/blit-web.css"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/web-runtime/blit-web.js"
+        DESTINATION "${runtime_destination}/bin" COMPONENT BrowserRuntime)
+endfunction()

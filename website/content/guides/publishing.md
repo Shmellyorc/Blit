@@ -97,6 +97,30 @@ Use the universal runtime bundle to package both supported architectures in one 
 blit build --target macos-universal
 ```
 
+## Runtime targets / Browser
+
+With the matching development browser runtime installed, package the
+same project for WebAssembly.
+
+```sh
+blit build --target web-wasm32
+```
+
+The command prints the playable page. Serve all the files beside it over
+HTTPS or localhost. Open the page in a browser with a working WebGPU adapter
+and choose **Play**. Game code keeps the same lifecycle and uses Blit's VM.
+
+For a local run, change into the generated game directory and serve it with
+`python3 -m http.server --bind 127.0.0.1`. Open
+`http://127.0.0.1:8000/` in the browser. Keep `LICENSES.txt` with the game.
+When a host takes a ZIP upload, put `index.html` at the root of the ZIP.
+
+Save progress during play. An abruptly closed tab can skip `exit()`.
+Browser saves use IndexedDB when the page permits persistent storage.
+Use HTTP and WebSocket services for browser games and configure the server to
+allow the game's origin. See the publishing reference for target installation
+and browser restrictions.
+
 ## Build an expansion
 
 ### Package a bonus level

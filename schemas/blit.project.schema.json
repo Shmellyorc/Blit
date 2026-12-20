@@ -68,7 +68,7 @@
         "encryption": {"type": "boolean", "default": false, "description": "Enable the publisher's existing encrypted-package option."}
       }
     },
-    "target": {"type": "string", "enum": ["linux-x64", "linux-arm64", "windows-x64", "windows-arm64", "macos-universal"]},
+    "target": {"type": "string", "enum": ["linux-x64", "linux-arm64", "windows-x64", "windows-arm64", "macos-universal", "web-wasm32"]},
     "profile": {
       "type": "object", "additionalProperties": false, "required": ["target"],
       "properties": {

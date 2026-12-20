@@ -204,7 +204,7 @@ to view Blit and third-party notices. Deliver the notices with the game.
 ## Runtime targets
 
 The publisher accepts `linux-x64`, `linux-arm64`, `windows-x64`,
-`windows-arm64`, and `macos-universal`. A target bundle contains the player and
+`windows-arm64`, `macos-universal`, and `web-wasm32`. A target bundle contains the player and
 any redistributed runtime libraries under one SDK version. Cross-packaging
 uses portable bytecode and a matching target player. It can run on a host
 without a target C compiler.
@@ -232,6 +232,64 @@ For static dependencies, `--notices FILE` adds their licenses to the artifact.
 Target operating-system libraries, graphics drivers and display services come
 from the target system. Keep the generated libraries and notices with the
 launcher when distributing the artifact.
+
+### Browser
+
+Install the `web-wasm32` runtime bundle from the same development revision as
+the native compiler. Use the regular manifest and select the browser target.
+
+```sh
+blit build --target web-wasm32
+```
+
+The command prints the path to `index.html`. Serve that directory over HTTPS
+or localhost with the JavaScript, CSS, `blit-player.wasm`, `game.json`,
+`game.blpk`, and `LICENSES.txt` together. Serve the WebAssembly module as
+`application/wasm`. Players need a browser and graphics driver with WebGPU
+available. The browser package uses the VM and a separate, unencrypted archive.
+
+For local preview, serve the output directory with
+`python3 -m http.server --bind 127.0.0.1` and open
+`http://127.0.0.1:8000/`. Use **Play** to start the game and grant the
+browser a user gesture for audio. The **Fullscreen** control is available
+when the browser or embedding page allows it.
+
+The browser drives the same `enter`, `fixed_update`, `update`, `draw`
+and `exit` callbacks. The browser may pause frames in a background tab.
+Games can save during play through the virtual filesystem. Saves use IndexedDB
+when allowed by the site and browser and belong to the project ID on that
+origin. A tab or browser shutdown can interrupt writes and skip `exit`.
+Reserve the exit callback for cleanup after a normal game exit.
+
+The `web` feature tag is available in browser packages. Use `http` and
+`ws` for browser networking. Cross-origin HTTP requires the server to permit
+the game's origin. Browsers control certificates, protected HTTP headers,
+WebSocket handshake headers, and redirects. The browser HTTP transport
+reports an error on redirects and when given a custom redirect limit.
+Native TCP, UDP, and ENet connections require a desktop target. Browser-only
+storage and networking restrictions apply when embedded as well.
+
+Archive the output directory contents with `index.html` at the root for
+hosts that require a ZIP upload. Check that the host's iframe allows
+WebGPU, fullscreen, input and storage as needed by the game.
+
+#### Build the browser runtime from source
+
+Use the Emscripten 7.0.5 SDK for this development revision. Activate it in
+the build shell and use a separate build and installation directory.
+
+```sh
+emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+cmake --build build-web --target blit-player
+cmake --install build-web --component BrowserRuntime --prefix /path/to/web-sdk
+BLIT_RUNTIME_DIR=/path/to/web-sdk/share/blit/targets blit build --target web-wasm32
+```
+
+Blit configures SDL_GPU, the shader variants, and Asyncify for the browser
+runtime. It uses browser animation callbacks for normal game frames.
+Operations that wait on the browser, such as GPU initialization and explicit
+pixel readback, can suspend the WebAssembly runtime. The browser build uses
+single-threaded execution and works with ordinary static server headers.
 
 ### Linux
 

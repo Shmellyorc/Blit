@@ -221,6 +221,9 @@ bool graphics_start_video(void)
 {
     SDL_SetMainReady();
     SDL_SetHintWithPriority(SDL_HINT_IME_IMPLEMENTED_UI, "composition", SDL_HINT_DEFAULT);
+#ifdef __EMSCRIPTEN__
+    SDL_SetHintWithPriority(SDL_HINT_EMSCRIPTEN_CANVAS_SELECTOR, "#blit-canvas", SDL_HINT_DEFAULT);
+#endif
     return SDL_InitSubSystem(SDL_INIT_VIDEO);
 }
 
@@ -244,8 +247,12 @@ static bool initialize(Graphics **slot, char *error, size_t capacity)
         free(graphics);
         return false;
     }
+#ifdef __EMSCRIPTEN__
+    graphics->device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_WGSL, false, "webgpu");
+#else
     graphics->device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL |
                                            SDL_GPU_SHADERFORMAT_MSL, false, NULL);
+#endif
     if (!graphics->device || !gpu_draw_init(&graphics->drawing, graphics->device)) {
         snprintf(error, capacity, "%s", SDL_GetError());
         graphics_destroy(graphics);
@@ -1621,7 +1628,12 @@ const char *graphics_present(Graphics *graphics)
     }
     SDL_GPUTexture *swapchain;
     Uint32 width, height;
-    if (!SDL_WaitAndAcquireGPUSwapchainTexture(graphics->commands, graphics->window, &swapchain, &width, &height)) {
+#ifdef __EMSCRIPTEN__
+    bool acquired = SDL_AcquireGPUSwapchainTexture(graphics->commands, graphics->window, &swapchain, &width, &height);
+#else
+    bool acquired = SDL_WaitAndAcquireGPUSwapchainTexture(graphics->commands, graphics->window, &swapchain, &width, &height);
+#endif
+    if (!acquired) {
         failure = gpu_error(graphics);
         const char *submission = submit(graphics);
         return submission ? submission : failure;
@@ -1655,7 +1667,12 @@ static const char *capture_surface(Graphics *graphics, RenderSurface *surface, u
 {
     Uint32 width = (Uint32)surface->width;
     Uint32 height = (Uint32)surface->height;
+#ifdef __EMSCRIPTEN__
+    // SDL's WebGPU backend removes its internal row padding on download.
+    Uint32 pitch = width * 4;
+#else
     Uint32 pitch = (width * 4 + 255) & ~UINT32_C(255);
+#endif
     if (!rgba_bytes || capacity < (size_t)width * height * 4) {
         return "screenshot buffer is too small";
     }

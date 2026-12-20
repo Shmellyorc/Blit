@@ -604,7 +604,11 @@ bool audio_open(Audio **result, bool offline, AudioMetrics *metrics, char *error
     resources.pVFS = &audio->vfs;
     resources.decodedFormat = ma_format_f32;
     resources.decodedChannels = AUDIO_CHANNELS;
-    if (offline) {
+    bool threadless = offline;
+#ifdef __EMSCRIPTEN__
+    threadless = true;
+#endif
+    if (threadless) {
         resources.flags = MA_RESOURCE_MANAGER_FLAG_NO_THREADING;
         resources.jobThreadCount = 0;
     }
@@ -664,6 +668,22 @@ const char *audio_backend(const Audio *audio)
     return audio && !audio->offline ? ma_get_backend_name(audio->engine.pDevice->pContext->backend) :
            audio ? "offline" : NULL;
 }
+
+#ifdef __EMSCRIPTEN__
+const char *audio_browser_step(Audio *audio)
+{
+    if (!audio || audio->offline) {
+        return NULL;
+    }
+    for (unsigned i = 0; i < 8; ++i) {
+        ma_result status = ma_resource_manager_process_next_job(&audio->resources);
+        if (status != MA_SUCCESS) {
+            return status == MA_NO_DATA_AVAILABLE ? NULL : ma_result_description(status);
+        }
+    }
+    return NULL;
+}
+#endif
 
 bool audio_is_offline(const Audio *audio)
 {

@@ -71,7 +71,9 @@ char *platform_executable(void)
 
 HostPlatform platform_id(void)
 {
-#ifdef _WIN32
+#if defined(__EMSCRIPTEN__)
+    return HOST_WEB;
+#elif defined(_WIN32)
     return HOST_WINDOWS;
 #elif defined(__APPLE__)
     return HOST_MACOS;
@@ -88,13 +90,16 @@ Text platform_tag(HostPlatform platform)
     case HOST_LINUX: return (Text){"linux", sizeof "linux" - 1};
     case HOST_WINDOWS: return (Text){"windows", sizeof "windows" - 1};
     case HOST_MACOS: return (Text){"macos", sizeof "macos" - 1};
+    case HOST_WEB: return (Text){"web", sizeof "web" - 1};
     default: return (Text){"unknown", sizeof "unknown" - 1};
     }
 }
 
 HostArchitecture platform_architecture(void)
 {
-#if defined(__x86_64__) || defined(_M_X64)
+#if defined(__wasm32__)
+    return ARCH_WASM32;
+#elif defined(__x86_64__) || defined(_M_X64)
     return ARCH_X64;
 #elif defined(__aarch64__) || defined(_M_ARM64)
     return ARCH_ARM64;
