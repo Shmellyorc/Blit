@@ -1,0 +1,65 @@
+animation slice-a-two-frame-sheet Define a sequence of sprite frames once. Give each actor its own playback position.
+archive pack-a-level Pack a level and its assets into one file, or open a pack to read its contents.
+array - Keep items in order. Use a slice when you need a separate list and free it when you finish.
+audio play-a-chime Play short effects from memory, stream music and mix sounds on separate buses.
+binary binary-byte-order Store numbers at exact byte offsets in a save file or network packet.
+blit fade-a-palette Apply masks, palettes, projections and other effects to the current drawing surface.
+camera center-the-player Follow a player, zoom the view and convert between screen and world coordinates.
+canvas resize-a-surface Draw a layer offscreen and reuse the result as a texture.
+checked_binary store-two-fields Catch mistakes when reading a packet. A checked buffer remembers the type and byte order of each field.
+color - Choose a tint, blend two colors or adjust the brightness of a sprite.
+compress compress-repeated-bytes Compress saved data and limit how much memory decompression can use.
+core read-a-missing-value Look up values, change collections and release resources without importing a module.
+date format-a-save-date Format save dates and move between calendar dates and timestamps.
+debug show-live-statistics Draw guides and counters while you check how a scene behaves.
+dict - Look up values by key, or collect the keys and values into separate arrays.
+draw - Draw shapes, sprites and text on the window or a canvas. Later calls draw over earlier ones.
+easing compare-the-halfway-point Turn progress from 0 to 1 into a smooth start, a gradual stop or a bounce.
+enum choose-a-state Give each game state a name. Check a value before using it as an enum member.
+font measure-a-label Measure text before placing a label. Use the same font and size when you draw it.
+fs write-a-log Read assets and write saves. Use a stream when you need only part of a file.
+geometry hit-test-a-button Test whether a click lands inside a button or two shapes overlap.
+grid trace-a-row Convert positions to cells, find neighbors and trace lines across a board.
+http read-a-response Start a request and check for a reply without stopping the game loop.
+image paint-a-pixel Load, edit and save pixels. Each image you load or copy can be edited and freed separately.
+input detect-controllers Read keys, buttons and touches directly or group controls into named actions.
+json encode-a-record Convert a settings dictionary to text or read values from a JSON document.
+locale choose-a-plural-form Choose translations and plural forms for the player’s language.
+math cap-health-after-healing Keep health within limits, wrap a menu selection or calculate a position between two points.
+monitor find-the-primary-display Choose a display and respond when a monitor connects or disconnects.
+net start-a-local-host Start a multiplayer host, connect peers and exchange packets through ENet.
+ninepatch draw-a-tiled-panel Describe the corners, edges and center of a panel so it can resize without stretching its corners.
+noise sample-a-ridge Sample smooth, repeatable values to shape terrain or vary a texture.
+particles limit-a-burst Emit a burst of sparks or a continuous trail. Set a limit on the number of live particles.
+patch draw-a-tiled-panel Choose which parts of a ninepatch stretch, repeat or stay empty.
+path build-an-asset-path Join folders and file names into an asset path that works across operating systems.
+pathfinding walk-around-a-wall Mark obstacles and movement costs, then find a route or the cells a character can reach.
+physics drop-a-ball Create a physics world, attach shapes to bodies and react to contacts.
+random reproduce-a-roll Roll dice and pick rewards. Use the same seed to replay a sequence.
+random_generator isolate-level-generation Keep level generation separate from random choices during play.
+rect place-a-hitbox Describe an area by its top left corner, width and height. Check hits and find overlaps.
+resource check-the-dimensions Inspect loaded assets, prepare them in advance and watch files while developing.
+rpc register-a-handler Register a function on a multiplayer host and call it from another peer.
+runtime read-a-snapshot Read performance counters while the game runs and free the snapshot after recording it.
+scene preview-a-wipe Layer a menu over a game or replace a level with a transition.
+signal listen-once Connect a listener to an event, send a value and disconnect when the listener is done.
+socket choose-a-local-tcp-port Check the local address of a socket or the address of the peer at the other end.
+spatial find-nearby-items Find nearby objects without checking every object in the world.
+steam check-startup Use the optional Steamworks bridge for achievements and lobbies. Check availability before calling a service.
+string - Compare text with or without matching letter case.
+system identify-the-host Read launch arguments, check the platform and request operating system services.
+tcp choose-a-local-tcp-port Open a reliable stream between two programs and read the bytes as they arrive.
+test check-a-score-rule Check a game rule without opening a window. Run the file with blit test.
+text clean-a-player-name Change letter case, split lines and clean up text entered by a player.
+tile_room room-streaming Read a loaded room’s map, index and game data. The stream owns the room.
+tilemap paint-a-cell Paint cells, load LDtk and Tiled maps, create actors and stream rooms.
+time pause-for-a-moment Measure frame time and schedule work on the game clock or the unscaled clock.
+timer wait-for-a-timer Check whether a timer is running and listen for completion.
+tween move-halfway Animate a value over time, chain actions or run several changes together.
+udp send-a-udp-datagram Send individual packets when the receiver can tolerate loss or reordering.
+ui respond-to-a-button Build menus and HUDs from controls, arrange them in containers and handle input.
+ui_node respond-to-a-button Read a control’s position, update its appearance and connect its signals.
+vec2 move-a-copy Represent a position, direction or speed with a pair of coordinates.
+window draw-the-first-frame Open a game window and choose how logical pixels fit the display.
+ws exchange-a-message Keep a WebSocket open to send and receive messages while a game runs.
+xpack list-active-packs Inspect an expansion pack, mount its assets and load a scene from it.

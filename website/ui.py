@@ -23,9 +23,9 @@ DOMAIN = "https://blit-lang.com"
 GIT = "https://github.com/Shmellyorc/Blit"
 SECTION_TITLES = {"/docs/": "Docs", "/stdlib/": "Standard library", "/examples/": "Examples"}
 PRIMARY = {
-    "/": ("Home", {"/docs/#installation": "Get started", "/examples/": "Examples", "/showcase/": "Showcase"}),
+    "/": ("Home", {"/docs/#installation": "Get Started", "/examples/": "Examples", "/showcase/": "Showcase"}),
     "/why-blit/": ("Why Blit", {"/why-blit/": "Overview", "/performance/": "Performance", "/showcase/": "Showcase"}),
-    "/docs/": ("Docs", {"/docs/": "Manual", "/stdlib/": "Standard library", "/docs/types/": "Built-in types",
+    "/docs/": ("Docs", {"/docs/": "Guides", "/stdlib/": "Stdlib", "/docs/types/": "Built-in types",
                        "/examples/": "Examples", "/search/": "Search"}),
     "/tools/": ("Tools", {"/tools/": "Overview", "/tools/blitui/": "BlitUI", "/tools/debugger/": "Debugger",
                           "/tools/profiler/": "Profiler", "/tools/formatter/": "Formatter", "/tools/blitls/": "BlitLS",
@@ -75,22 +75,14 @@ def button(url, label, secondary=False):
     )
 
 
-def art(name):
-    sizes = dict(
-        lighthouse=(679, 388),
-        ridge=(456, 262),
-        books=(440, 172),
-        toolbox=(445, 141),
-        headland=(400, 132),
-        gamepad=(800, 400),
-        peaks=(455, 298),
-    )
-    w, h = sizes[name]
-    return f'<img class="art {name}" src="/assets/{name}.webp" alt="" width="{w}" height="{h}" fetchpriority="high">'
+def art(name="scout"):
+    if name == "toolbox":
+        return '<img class="art" src="/assets/inlet.webp" alt="" width="488" height="198">'
+    return '<img class="art" src="/assets/scout.webp" alt="" width="218" height="159">'
 
 
 def banner(title, sub, picture):
-    return f'<section class="banner {picture}-banner">{art(picture)}<h1>{title}</h1><p class="slash">{sub}</p></section>'
+    return f'<section class="banner {picture}-banner">{art()}<h1>{title}</h1><p class="slash">{sub}</p></section>'
 
 
 grammar = json.loads(next((ROOT / "editors/vscode/syntaxes").glob("*.json")).read_text())
@@ -171,7 +163,7 @@ def code(source, filename="main.bl", lang="blit"):
         '<span class="line">' + (highlight(x) if lang == "blit" else esc(x)) + "</span>" for x in lines
     )
     return f'''<div class="listing"><div class="bar">{esc(filename)}
-    <button type="button" class="copy" aria-label="Copy {esc(filename)}" title="Copy code" hidden><span aria-live="polite"></span>•••</button></div>
+    <button type="button" class="copy" aria-label="Copy {esc(filename)}" title="Copy code" hidden><span aria-live="polite"></span>{icon("copy")}</button></div>
     <pre tabindex="0" aria-label="{esc(lang)} source"><code>{body}</code></pre></div>'''
 
 
@@ -201,6 +193,16 @@ def navigation_link(href, label, url, active=False, name=None):
     return f'<a href="{esc(href)}"{current}{accessible}>{esc(label)}</a>'
 
 
+def edition_links(section, url):
+    edition = url.removeprefix(section).partition("/")[0] or VERSION
+    choices = "".join(
+        navigation_link(section + version + "/", version_label(version), url, version == edition,
+                        version_label(version) + " documentation")
+        for version in VERSIONS
+    )
+    return f'<div class="edition-links" role="group" aria-label="Documentation version">{choices}</div>'
+
+
 def site_header(url, section, stable):
     if section in ("/why-blit/", "/performance/", "/showcase/"):
         group = "/why-blit/"
@@ -214,17 +216,10 @@ def site_header(url, section, stable):
         group = "/"
     category, sections = PRIMARY[group]
     primary = "".join(navigation_link(href, label, url, href == group) for href, (label, _) in PRIMARY.items())
-    context = "".join(navigation_link(href, label, url, href == section) for href, label in sections.items())
-    if section in ("/docs/", "/stdlib/"):
-        edition = url.removeprefix(section).partition("/")[0] or VERSION
-        editions = "".join(
-            navigation_link(section + version + "/", version_label(version), url, version == edition,
-                            version_label(version) + " documentation")
-            for version in VERSIONS
-        )
-        context += f'<span class="edition-links">{editions}</span>'
+    context = "".join(navigation_link(href, label, url, href == section or (url == "/" and "#" in href)) for href, label in sections.items())
+
     release = f'<span class="sdk-release">{esc(stable["tag_name"])}</span>' if stable else ""
-    action = link("/downloads/", "Download", "btn header-download")
+    action = link("/downloads/", icon("download") + "Download", "btn header-download")
     return f'''<header class="site-header">
 <a class="brand" href="/" aria-label="Blit home">Blit</a>
 <nav class="primary-nav" aria-label="Primary">{primary}</nav>
@@ -283,7 +278,7 @@ def render(url, title, description, body, section, picture, cls, stable=None):
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{full}</title><meta name="description" content="{meta}">{index}
-<link rel="canonical" href="{canon}"><meta name="theme-color" content="#101113">
+<link rel="canonical" href="{canon}"><meta name="theme-color" content="#101625">
 <meta property="og:title" content="{full}"><meta property="og:url" content="{canon}">
 <meta property="og:description" content="{meta}"><meta property="og:type" content="{"article" if article else "website"}">
 <meta property="og:site_name" content="Blit"><meta property="og:image" content="{share_image}">

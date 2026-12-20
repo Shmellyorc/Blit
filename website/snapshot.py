@@ -4,7 +4,7 @@ import json
 import re
 import zipfile
 
-from ui import BASE, DATA, OUT, SCRIPT_HASH, STYLE_HASH, VERSION, VERSIONS, site_header
+from ui import BASE, DATA, OUT, SCRIPT_HASH, STYLE_HASH, VERSION, VERSIONS, edition_links, site_header
 
 EDITIONS = BASE / "editions"
 
@@ -57,7 +57,7 @@ def restore(items):
                     section = "/" + name.split("/")[0] + "/"
                     url = "/" + name.removesuffix("index.html")
                     text = re.sub(r"<header(?: [^>]*)?>.*?</header>",
-                                  lambda _: site_header(url, section, latest), text, count=1, flags=re.S)
+                                  lambda _: site_header(url, section, latest) + edition_links(section, url), text, count=1, flags=re.S)
                     text = re.sub(r"/assets/style\.css\?v=[a-f0-9]+", "/assets/style.css?v=" + STYLE_HASH, text)
                     text = re.sub(r"/assets/site\.js\?v=[a-f0-9]+", "/assets/site.js?v=" + SCRIPT_HASH, text)
                     data = text.encode()

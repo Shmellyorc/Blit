@@ -37,11 +37,11 @@ def search(url, title, body):
     name = title
     text = []
     where = url
-    for el in root.xpath('.//h2|.//h3|.//h4|.//p|.//pre|.//li|.//tr|.//code[@class="signature"]'):
-        if el.tag in ("h2", "h3", "h4") and el.get("id"):
+    for el in root.xpath('.//h1[@id]|.//h2|.//h3|.//h4|.//p|.//pre|.//li|.//tr|.//code[@class="signature"]'):
+        if el.tag in ("h1", "h2", "h3", "h4") and el.get("id"):
             if text:
                 yield [name, where, " ".join(text)]
-            elif url.startswith("/docs/") and where != url:
+            elif url.startswith("/docs/") and (where != url or el.tag == "h1"):
                 # A section can lead straight into its first worked example.
                 yield [name, where, plain(el)]
             name = el.getparent().get("data-symbol") or title + " · " + plain(el)
@@ -49,7 +49,7 @@ def search(url, title, body):
             text = []
         elif el.get("class") == "signature" and el.get("id"):
             yield [plain(el).split(" =")[0], url + "#" + el.get("id"), plain(el)]
-        elif el.tag not in ("h2", "h3", "h4"):
+        elif el.tag not in ("h1", "h2", "h3", "h4"):
             text.append(plain(el))
     if text:
         yield [name, where, " ".join(text)]

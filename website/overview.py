@@ -1,124 +1,76 @@
 from ui import DATA, DOC, LIB, art, button, code, icon, link, md, page
 
-FEATURES = [
-    (
-        "layers",
-        "Advanced Blitting",
-        "Mode 7, masks and canvases without writing shaders.",
-        LIB + "blit/#mode7",
-    ),
-    (
-        "grid-3x3",
-        "Automatic Atlas Packing",
-        "Rotate, pack and batch sprites.",
-        DOC + "graphics/texture-mapping/",
-    ),
-    ("cpu", "VM, JIT & AOT", "Three execution paths. One language.", DOC + "tools/execution-backends/"),
-    (
-        "gamepad-2",
-        "Built-in Game Systems",
-        "Physics, audio, UI, networking, animation and tilemaps.",
-        DOC + "worlds/rigid-body-physics/",
-    ),
-]
-SYSTEMS = [
-    ("panels-top-left", "Sprites & Animation", "Load sprites and play frame animations.", "animation"),
-    ("grid-3x3", "Tilemaps", "Build worlds with LDtk and Tiled maps.", "tilemap"),
-    ("video", "Camera & View", "Pixel snapping, zoom and screen transforms.", "camera"),
-    ("layers", "Atlas Packer", "Reuse texture space across sprite draws.", "image"),
-    ("audio-lines", "Audio", "Mix sounds with buses and spatial effects.", "audio"),
-    ("gamepad-2", "Input", "Map actions to keys, mouse and gamepad.", "input"),
-    ("braces", "Resources", "Preload assets and watch for changes.", "resource"),
-    ("square-terminal", "Development Tools", "Design interfaces, debug scripts and profile a game.", "/tools/"),
-    ("box", "Build & Deploy", "Publish for Windows, Linux and macOS.", None),
-]
 
-
-def feature(item, small=False):
-    name, title, desc, target = item
-    if small:
-        if target is None:
-            target = "/tools/publishing/"
-        elif not target.startswith("/"):
-            target = LIB + target + "/"
-    heading = "h3" if small else "h2"
-    return link(target, icon(name) + f"<div><{heading}>{title}</{heading}><p>{desc}</p></div>", "feature")
+def highlights(items):
+    return '<div class="strip">' + "".join(
+        link(target, icon(symbol) + f"<div><h2>{title}</h2><p>{description}</p></div>", "feature")
+        for symbol, title, description, target in items
+    ) + "</div>"
 
 
 def home():
     hero = f"""<section class="hero">
-    <picture><source media="(min-width:1200px)" srcset="/assets/coast.webp">{art("lighthouse")}</picture>
-    <h1>Blit</h1><p class="slash">A complete 2D game engine<br>and toolkit.</p>
-    <p class="intro">Write your game in Blit, draw sprites with built-in effects and publish a standalone game with the native toolchain.</p>
-    <div class="actions">{button("#features", "See the Features", True)}</div></section>"""
-    strip = (
-        '<section class="strip ruled" aria-label="Engine highlights">'
-        + "".join(feature(f) for f in FEATURES)
-        + "</section>"
-    )
-    demo = f"""<section class="demo ruled">
-    <div class="paper"><h2 class="paint">See It in Action</h2><p>Load an illustration and draw it with Blit.</p>{button("/examples/first-blit/", "Try an Example")}</div>
-    {code((DATA / "first-blit/main.bl").read_text())}
-    <a class="frame" href="/examples/first-blit/"><img src="/assets/hilltop.webp" width="300" height="216" alt="Hilltop illustration displayed by the draw.blit example"></a></section>"""
-    grid = "".join(feature(f, True) for f in SYSTEMS)
-    features = f"""<section id="features" class="systems ruled"><div><h2>Built for<br>Real Games</h2>
-    <p class="slash">From the first sprite to a standalone game, work in the same language.</p></div><div class="grid">{grid}</div></section>"""
-    choices = [
-        ("Shader-free 2D effects", LIB + "blit/"),
-        ("Box2D physics", LIB + "physics/"),
-        ("Fast iteration with hot reload", LIB + "resource/"),
-        ("A language for games", DOC + "language/programs-and-bindings/"),
-        ("Automatic backend selection", DOC + "tools/execution-backends/"),
-        ("Standalone publishing", DOC + "publishing/build-a-game/"),
+    <img class="art beacon" src="/assets/beacon.webp" alt="" width="521" height="347" fetchpriority="high">
+    <h1>The 2D Game Engine<br>with Its Own Language</h1>
+    <p class="intro">Make 2D games in Blit, a small language with built-in tools for drawing sprites, building worlds and playing sound. Ship your game on Windows, Linux and macOS.</p>
+    <div class="actions">{link("/docs/", "Get Started" + icon("arrow-right"), "btn outline")}</div>
+    <p class="facts">Open Source <b>·</b> Cross-Platform <b>·</b> No Shaders Required</p></section>"""
+    top = highlights([
+        ("gamepad-2", "Build Games", "Move a character, follow it with a camera and test collisions.", "/examples/platformer/"),
+        ("layers", "Visual UI", "Design menus and HUDs in BlitUI with the Development SDK.", "/tools/blitui/"),
+        ("package", "Pack & Publish", "Bundle a game with its assets. Ship extra levels as XPacks.", "/tools/publishing/"),
+        ("code-xml", "Powerful Language", "Use signals for events and coroutines to wait for the next frame.", "#language"),
+    ])
+    effects = f"""<section id="features" class="effects">
+    <div><h2>Advanced 2D Effects<br><span>Without Writing Shaders</span></h2>
+    <p>Draw a road that stretches to the horizon. Blit projects a flat texture onto the ground with one Mode 7 call.</p>
+    <ul class="ticks">
+    <li>{link("/examples/road/", "Mode 7 projection")}</li>
+    <li>{link(DOC + "graphics/clips-and-masks/", "Clipping and masks")}</li>
+    <li>{link(DOC + "graphics/texture-mapping/", "Perspective and texture mapping")}</li>
+    <li>{link(DOC + "graphics/palette-operations/", "Palette and color effects")}</li>
+    <li>{link(DOC + "graphics/canvases/", "Offscreen canvases")}</li>
+    </ul></div><a href="/examples/road/"><img alt="Open the source for the Mode 7 sunset road" width="320" height="144" src="/assets/road.webp"></a></section>"""
+    cards = [
+        ("/tools/blitui/", "BlitUI Designer", "Lay out controls, share themes and connect a button to your game code in the Development SDK.",
+         "blitui-hud.webp", 1660, 924, "Tidelight Survey in the installed Designer"),
+        (DOC + "worlds/tilemaps/", "Maps & Worlds", "Load LDtk or Tiled maps. Use entity factories to spawn actors and stream rooms as the player moves.",
+         "signal.webp", 960, 576, "Signal Ridge running with its LDtk map"),
+        (DOC + "graphics/texture-mapping/", "Automatic Atlas Packing", "Blit packs sprites together and batches compatible draws. The Development SDK also caches assets and evicts unused data.",
+         "packing.svg", 300, 150, "Diagram of loose sprites packed into a single sheet"),
     ]
-    end = f"""<section class="outro">{art("peaks")}<div><h2>Why Developers Choose Blit</h2>
-    <div class="ticks">{"".join(link(u, t) for t, u in choices)}</div>
-    {button("/docs/", "Start Building with Blit")}</div></section>"""
-    details = [
-        (
-            "Drawing a world",
-            f"""Rotate, tint or mirror a sprite with {link(LIB + "draw/#blit", "draw.blit")}. Draw to a canvas to reuse a layer, then clip or mask the result. Use Mode 7 for a repeating floor and a pixel-snapped camera with nearest filtering for crisp art. The runtime packs eligible regions into atlas pages, rotates placements to fit and batches compatible draws. Space becomes reusable after pending GPU work finishes.""",
-        ),
-        (
-            "Building a level",
-            f"""Register factories for imported map entities. Use {link(LIB + "physics/", "Box2D")} shapes for contacts, a spatial index for nearby objects and grid queries for pathfinding. Combine sprite animation, tweens and particles for motion. Retained UI supports themes, fonts and rich text. Route controls through actions, mix audio on buses and connect players with ENet and RPC. Steamworks needs an optional bridge.""",
-        ),
-        (
-            "Writing the game",
-            f"""Use inferred types for local values and annotations for function parameters. Store positions as vectors, states as enums and scores in packed arrays. Dictionaries and arrays can own their children. Closures share bindings, signals notify listeners and coroutines can wait for the next frame. Import native libraries and local modules in the same file.
-        {code((DATA / "events.bl").read_text(), "events.bl")} {link("/examples/events/", "Run the scoreboard example")}""",
-        ),
-        (
-            "Running and publishing",
-            f"""The register VM runs the whole language. On supported Linux builds, MIR can compile suitable functions on first use. Publishing can compile them ahead of time through generated C. The VM handles the rest. Cache resources and preload large assets while the game runs. Use compact binary saves for player progress and XPacks for extra content. {link("/performance/", "See the measured workloads")}.""",
-        ),
-        (
-            "Testing a build",
-            f"""Use VS Code or VSCodium with the language server for completion and diagnostics. Format with blitfmt, step through callbacks with blitdbg and inspect performance with blitprof. Run headless tests and replay recorded input. Use publishing profiles and feature tags to select assets and behavior for each build. {link(DOC + "editors/", "Set up your editor")}.""",
-        ),
+    features = '<section class="triptych">' + "".join(
+        link(url, f'<img src="/assets/{image}" width="{w}" height="{h}" alt="{alt}"><h2>{title}</h2><p>{text}</p>')
+        for url, title, text, image, w, h, alt in cards
+    ) + "</section>"
+    topics = [
+        ("Variables and functions", "programs-and-bindings/"),
+        ("Coroutines with await", "errors/#cooperative-execution"),
+        ("Signals for game events", "errors/#signals"),
+        ("Dictionaries and arrays", "types-and-numbers/"),
+        ("Imports and modules", "imports-and-exports/"),
     ]
-    deep = '<section class="inside ruled"><h2>Inside Blit</h2>' + "".join(
-        f"<details><summary>{t}</summary><div>{d}</div></details>" for t, d in details
-    )
-    deep += (
-        "<nav>"
-        + "".join(link(url, label) for url, label in [("/why-blit/", "Why Blit"), ("/docs/", "Docs"),
-                                             ("/examples/", "Examples"), ("/tools/", "Tools"),
-                                             ("/downloads/", "Downloads")])
-        + "</nav></section>"
-    )
-    page(
-        "/",
-        "Blit — 2D game engine and programming language",
-        "Explore sprite rendering, automatic atlas packing, native execution and the tools for building a standalone 2D game with Blit.",
-        hero + strip + demo + features + end + deep,
-        cls="home",
-    )
+    language = f"""<section id="language"><div><h2>A Small, Clear Language</h2>
+    <p>Start with a window and a draw function. Change the coordinates to move the square or try a different color.</p>
+    <ul class="ticks">{"".join("<li>" + link(DOC + "language/" + path, title) + "</li>" for title, path in topics)}</ul></div>
+    {code((DATA / "first-game.bl").read_text())}</section>"""
+    bottom = highlights([
+        ("bolt", "Three Execution Paths", "Run in the VM, use MIR JIT on Linux or build native AOT code.", DOC + "tools/execution-backends/"),
+        ("monitor", "Publish Anywhere", "Desktop today. Development adds WASM32 and WASM64 with WebGPU and automatic WebGL 2 fallback.", DOC + "publishing/runtime-targets/"),
+        ("layers", "Development Tools", "Use the debugger, profiler, formatter and language server.", "/tools/"),
+        ("box", "XPacks", "Add maps, music and scripts to a game after launch.", DOC + "publishing/build-an-expansion/"),
+    ])
+    end = f"""<section class="outro"><img class="art" src="/assets/valley.webp" width="424" height="59" alt="">
+    {link("/downloads/", icon("download") + "Build Something with Blit", "btn")}
+    <p class="facts">{link("/license/", "Open Source (MIT)")} <b>·</b> {link("/changelog/", "Active Development")} <b>·</b> {link("/showcase/", "Games, Tools, and More")}</p></section>"""
+    page("/", "Blit · 2D game engine and programming language",
+         "Build a 2D game in Blit. Try Mode 7, explore real projects and learn how to package a game for desktop or the web.",
+         hero + top + effects + features + language + bottom + end, cls="home")
 
 
 def why():
     hero = f"""<section class="hero why">{art("ridge")}<h1>Why Blit</h1>
-    <p class="slash">A focused 2D game framework<br>with a clear purpose.</p>
+    <p class="slash">Draw a scene in the order you want players to see it.</p>
     <p class="intro">Blit puts drawing, simulation and publishing in one language. Write the game loop yourself or let the runtime drive it.</p>
     <div class="actions">{button("/docs/", "Get Started")}{button(DOC + "language/entry-lifecycle/", "Read the Docs", True)}</div></section>"""
     panels = [

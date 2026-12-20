@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 150" shape-rendering="crispEdges">
+<defs>
+ <g id="tree"><path fill="#25182b" d="M12 2h8v4h4v6h4v12H18v6h-6v-6H4V12h4V6h4z"/><path fill="#167060" d="M13 4h6v4h3v5h4v9H6v-8h4V8h3z"/><path fill="#7ca741" d="M13 4h6v4h3v5h-5v4h-7v3H6v-6h4V8h3z"/><path fill="#ffe888" d="M13 4h6v4h-5v4h-4V8h3z"/><path fill="#d57739" d="M14 22h3v7h-3z"/></g>
+ <g id="hero"><path fill="#200f27" d="M9 1h14v4h4v12h-4v13H9V17H5V5h4z"/><path fill="#cf4234" d="M10 3h12v3h3v8H7V6h3zM10 17h12v3H10z"/><path fill="#ff9452" d="M10 3h10v2h-6v2H8V6h2z"/><path fill="#ffd292" d="M10 10h12v6H10zM7 20h3v4H7zm15 0h3v4h-3z"/><path fill="#231733" d="M12 11h2v3h-2zm6 0h2v3h-2z"/><path fill="#5589d8" d="M11 20h10v6h-4v-2h-2v2h-4z"/></g>
+ <pattern id="sheet" patternTransform="translate(0 11)" width="32" height="64" patternUnits="userSpaceOnUse"><path fill="#302f50" stroke="#686382" d="M0 0h32v64H0z"/><use href="#hero"/><use y="32" href="#tree"/></pattern>
+</defs>
+<rect width="300" height="150" fill="#141a30"/><rect x="11" y="13" width="107" height="124" rx="5" fill="#252842" stroke="#585971"/>
+<g transform="translate(16 22) scale(1.5)"><use href="#hero"/><use href="#tree" x="32"/><use href="#tree" y="35"/><use href="#hero" x="32" y="35"/></g>
+<path fill="#ff932a" d="M127 72h13v-8l13 11-13 11v-8h-13z"/>
+<rect x="160" y="11" width="128" height="128" fill="url(#sheet)" stroke="#ffcf8e"/>
+</svg>

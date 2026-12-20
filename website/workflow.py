@@ -73,8 +73,7 @@ def tools():
          banner("Tools", "Build, inspect and publish a game.", "toolbox")
          + """<article class="reading tool-intro"><h2>From source to a standalone game</h2>
          <p>Write game logic in Blit, check it with the compiler and publish a standalone game.
-         The Development SDK includes BlitUI for authoring retained interfaces alongside the
-         game's source and publishing settings.</p></article>"""
+         The Development SDK includes BlitUI for building menus and HUDs in your game project.</p></article>"""
          + f'<div class="samples tool-cards">{cards}</div>', "/tools/", "toolbox", "tools")
 
     example = """import ui
@@ -96,7 +95,7 @@ free(hud)"""
         <figcaption>The supply dialog uses a shared blueprint for its item rows.</figcaption></figure>
     </div>'''
     body = (banner("BlitUI", "Design game interfaces with the Development SDK.", "toolbox") + pictures
-            + '''<article class="reading tool-guide"><h2>Design it. Name it. Access it.</h2>
+            + '''<article class="reading tool-guide"><h2>Connect a settings button</h2>
             <p>Drag controls onto the hierarchy and arrange them with containers, anchors and layout guides.
             Name the settings button <code>settings</code>, then save the HUD as a blueprint.
             Use the same name in game code to connect the button's signal. Run this in a project containing

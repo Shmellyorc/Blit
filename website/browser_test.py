@@ -119,7 +119,8 @@ with sync_playwright() as pw:
         for route in cases[:7]:
             page.goto(origin + route)
             page.evaluate("document.fonts.ready")
-            check_artwork(page, ".hero, .banner", width)
+            if route != "/docs/" or width > 660:
+                check_artwork(page, ".lesson" if route == "/docs/" else ".hero, .banner", width)
             if route == "/":
                 check_artwork(page, ".outro", width)
     for width in [1608, 1440, 1024, 820, 768, 390, 320]:
@@ -194,7 +195,7 @@ with sync_playwright() as pw:
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto(origin + "/docs/")
     page.locator(".copy").first.click()
-    assert "window.create" in page.evaluate("navigator.clipboard.readText()")
+    assert "blit new" in page.evaluate("navigator.clipboard.readText()")
     page.locator(f'.edition-links a[href="{DOC}"]').click()
     page.wait_for_url(origin + DOC, wait_until="load")
     if VERSION == "next":
@@ -224,7 +225,7 @@ with sync_playwright() as pw:
         page.goto(origin + "/docs/")
     basic = browser.new_page(java_script_enabled=False)
     basic.goto(origin + "/")
-    basic.get_by_role("link", name="Start Building with Blit", exact=True).click()
+    basic.locator(".hero").get_by_role("link", name="Get Started", exact=True).click()
     assert basic.locator(".chapter").is_visible()
     basic.locator(".contents > summary").click()
     basic.locator(".contents summary").filter(has_text="Graphics").first.click()

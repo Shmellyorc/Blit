@@ -45,11 +45,11 @@ for (const group of all("[data-group]")) {
 }
 const active = one(".contents .selected");
 if (active) {
-  const nav = active.closest("nav");
+  const nav = active.closest(".contents");
   if (active.offsetTop > nav.offsetHeight)
     nav.scrollTop = active.offsetTop - nav.offsetHeight / 2;
 }
-const jumps = all(".onpage a");
+const jumps = all(".onpage nav a");
 if (jumps.length) {
   const headings = jumps.map((a) => document.getElementById(a.hash.slice(1)));
   let ticking = false;
@@ -59,7 +59,7 @@ if (jumps.length) {
       (h) => h && h.getBoundingClientRect().top < 130,
     );
     jumps.forEach((a, i) => {
-      if (i === current) a.setAttribute("aria-current", "location");
+      if (i === Math.max(0, current)) a.setAttribute("aria-current", "location");
       else a.removeAttribute("aria-current");
     });
   }
@@ -179,7 +179,8 @@ for (const a of all('.find,a[href="/search/"]'))
 input.addEventListener("input", search);
 document.addEventListener("keydown", (e) => {
   if (!dialog.open) {
-    if (e.key === "/" && !e.ctrlKey && !e.metaKey) openSearch(e);
+    if ((e.key === "/" && !e.ctrlKey && !e.metaKey) ||
+        (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey))) openSearch(e);
     if (e.key === "Escape")
       for (const menu of menus)
         if (menu.open) {

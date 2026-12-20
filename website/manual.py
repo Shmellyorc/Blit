@@ -8,6 +8,7 @@ from html import escape as esc
 from lxml import html
 
 from examples import EXAMPLES, USES
+from library_help import parameters, quick_examples, result_help
 from guide_examples import illustrate, load_examples
 from ui import (
     BUILTIN_GUIDES,
@@ -21,7 +22,7 @@ from ui import (
     SDK_VERSION,
     SYMBOLS,
     VERSION,
-    banner,
+    art, edition_links,
     button,
     code,
     icon,
@@ -323,37 +324,59 @@ def rewrite(source, file):
     return re.sub(r"(?<!\barray\[byte)\]\(((?:\.\./|#|[a-z]+\.md)[^)]*)\)", fix, source)
 
 
+def search_field(lib):
+    label = "Search the standard library" if lib else "Search docs"
+    return link("/search/", icon("search") + label + "…<kbd>Ctrl + K</kbd>", "find")
+
+
 def side(url, lib):
     root = "/stdlib/" if lib else "/docs/"
-    name = "Overview" if lib else "Getting Started"
     nav = NAV_LIB if lib else NAV_DOC
-    active = "selected" if url in (root, LIB, DOC) else ""
-    links = link(root, icon("layers" if lib else "book-open") + name, active)
+    if lib:
+        links = "".join(link(LIB + mod + "/", icon(ic) + mod, "selected" if url == LIB + mod + "/" else "")
+                        for mod, ic in POPULAR.items())
+        links += '<strong class="paint">Modules</strong>' + link(root, "Overview")
+    else:
+        start = [("", "Overview"), ("installation", "Installation"), ("your-first-game", "Your First Game"),
+                 ("project-structure", "Project Structure"), ("next-steps", "Next Steps")]
+        links = search_field(False)
+        links += f'<details {"open" if url == root else ""}><summary>{icon("book-open")}Get Started</summary>'
+        links += "".join(link(root + ("#" + key if key else ""), title,
+                              "selected" if url == root and key == "your-first-game" else "") for key, title in start)
+        links += "</details>"
     for group, (ic, items) in nav.items():
         current = any(u == url for u, _ in items)
         children = "".join(link(u, esc(t), "selected" if u == url else "") for u, t in items)
         links += f'<details data-group="{root + slug(group)}" {"open" if current else ""}><summary>{icon(ic)}{group}</summary>{children}</details>'
+    links += link(LIB if lib else DOC, "Full index") + edition_links(root, url)
     return f"""<details class="contents"><summary>Browse {SECTION_TITLES[root]}</summary>
-    <nav aria-label="Chapters">{links}<a class="find" href="/search/">{icon("search")} Search <kbd>/</kbd></a></nav></details>"""
+    <nav aria-label="Chapters">{links}</nav></details>"""
 
 
-def manual(url, title, body, description, lib=False, landing=False):
+POPULAR = dict(draw="palette", window="monitor", input="gamepad-2", time="clock", random="box",
+               math="sigma", image="image", audio="volume-2", tilemap="grid-3x3", physics="layers",
+               ui="app-window-mac", net="network", fs="folder", json="braces")
+
+
+def manual(url, title, body, description, lib=False, landing=False, related="", tip=""):
     root = "/stdlib/" if lib else "/docs/"
     picture = "toolbox" if lib else "books"
-    subtitle = (
-        "A standard library for everyday<br>game development."
-        if lib
-        else "Documentation for the Blit language,<br>tools and game framework."
-    )
-    hero = banner(SECTION_TITLES[root], subtitle, picture)
+    hero = ""
+    if lib:
+        hero = f"""<section class="banner">{art("toolbox")}<h1>Standard Library</h1>
+        <p>The built-in libraries for games, graphics, audio, UI, input, maps and more.</p></section>{search_field(True)}"""
     tree = html.fragment_fromstring(body, create_parent="article")
     jumps = []
+    if landing and not lib:
+        jumps.append(link("#your-first-game", "Your First Game"))
     for el in tree.xpath(".//h2|.//h3|.//h4"):
         name = el.text_content().strip()
         if not el.get("id"):
             el.set("id", slug(name))
         if lib and landing:
             name = name.split(".")[-1].split("(")[0] + "()"
+        if lib and title in ROWS and not landing and el.get("class") == "paint":
+            continue
         if el.tag != "h4" or lib:
             jumps.append(link("#" + el.get("id"), esc(name)))
     for table in tree.findall(".//table"):
@@ -369,13 +392,23 @@ def manual(url, title, body, description, lib=False, landing=False):
         table.addnext(box)
         box.append(table)
     body = html.tostring(tree, encoding="unicode")
-    toc = ""
-    if len(jumps) > 1:
-        toc = (
-            f'<details class="onpage paper"><summary class="paint">{"math" if lib and landing else "In this section"}</summary><nav aria-label="On this page">'
-            + "".join(jumps)
-            + "</nav></details>"
-        )
+    if not lib:
+        if not related:
+            related = "".join(html.tostring(a, encoding="unicode") for a in tree.xpath(".//nav/a")[:4])
+        related = related or link("/docs/", "Your First Game") + link("/examples/", "Examples")
+        if tip:
+            tip = f'<aside class="tip"><strong>{icon("tip")} Tip</strong><p>{tip}</p></aside>'
+        if not landing:
+            body = f'<p class="lead">{esc(description)}</p>' + body
+    else:
+        tip, related = module_panel(title, related)
+    extra = f'<aside class="related"><strong>Related</strong>{related}</aside>' if related else ""
+    label = "On This Page"
+    if lib and title in ROWS:
+        label = "Functions" if all(row[2] == "function" for row in ROWS[title]) else "Members"
+    toc = (f'<details class="onpage"><summary>{icon("list")} {label}</summary>'
+           + (tip if lib else "") + f'<nav aria-label="On this page" data-title="{label}">' + "".join(jumps) + "</nav>"
+           + ("" if lib else tip) + extra + "</details>")
     ordered = [(root, "Overview" if lib else "Getting Started")] + [
         it for _, items in (NAV_LIB if lib else NAV_DOC).values() for it in items
     ]
@@ -383,27 +416,74 @@ def manual(url, title, body, description, lib=False, landing=False):
     around = (link(ordered[idx - 1][0], "← " + ordered[idx - 1][1]) if idx else "") + (
         link(ordered[idx + 1][0], ordered[idx + 1][1] + " →") if idx + 1 < len(ordered) else ""
     )
-    bread = link("/", "Blit") + " / " + link(root, SECTION_TITLES[root]) + f" / {version_label(VERSION)}"
+    group = next((group for group, (_, items) in NAV_DOC.items() if any(u == url for u, _ in items)), "Get Started")
+    bread = link("/", "Home") + " › " + link(root, "Docs") + f" › {esc(group)} › {esc(title)}"
+    heading = "h2" if lib else "h1"
+    if not lib and not tree.xpath(".//h2"):
+        body = re.sub(r"(<[\/]?h)([34])\b", lambda m: m[1] + str(int(m[2]) - 1), body)
+    marker = icon(POPULAR.get(title, "box")) if lib and title in ROWS else ""
+    title_id = ' id="your-first-game"' if landing and not lib else ""
+    heading_html = f'<{heading}{title_id} class="chapter-title">{marker}{esc(title)}</{heading}>'
+    if lib and marker:
+        heading_html += '<span class="module-kind">' + ('Module' if imported(title) else 'Built in') + '</span>'
     if VERSION == "next":
         stable = link(root + SDK_VERSION + "/", f"Blit {SDK_VERSION}")
-        body = f'<p class="hint">Development documentation for the unreleased SDK. Current release documentation is available for {stable}.</p>' + body
+        body += f'<p class="hint">Development documentation for the unreleased SDK. Read the manual for {stable} if you installed the published version.</p>'
     page(
         url,
         ("Standard library overview" if lib and landing else title) + (" · Stdlib" if lib else " · Docs"),
         description,
         hero
         + f'<div class="manual">{side(url, lib)}{toc}<div class="chapter">'
-        + ("" if landing else f'<div class="crumb">{bread}</div>')
-        + f'<h2 class="chapter-title">{esc(title)}</h2>{body}<nav class="turn">{around}</nav></div></div>',
+        + ("" if lib else f'<div class="crumb">{bread}</div>')
+        + f'{heading_html}{body}<nav class="turn">{around}</nav></div></div>',
         root,
         picture,
-        "reference" + (" library" if lib else ""),
+        "reference" + (" library" if lib else " tutorial" if landing else ""),
     )
 
 
+def module_panel(title, related):
+    if title not in ROWS:
+        return "", related
+    category = next(name for name, (_, names) in LIB_GROUPS.items() if title in names.split())
+    how = f"import {title}" if imported(title) else "Built in"
+    noun = "Module" if imported(title) else "Type" if title != "core" else "Built-ins"
+    return (f'<aside class="module-info"><strong>{noun} · {title}</strong><p>Category · {category}</p>'
+            f'<p><code>{how}</code></p></aside>', related)
+
+
+def imported(mod):
+    return mod != "core" and any(row[2] == "function" for row in ROWS[mod])
+
+
 def getting_started():
-    intro = f"""<p class="slash">Install Blit and build your first game.</p>{code((DATA / "first-game.bl").read_text())}"""
-    steps = md(f"""## Installation
+    intro = f"""<div class="lesson">
+    {art()}<p>Build a small game in Blit. You’ll create a project, draw a square and move it with the arrow keys.</p></div>
+    <aside class="plan"><div><strong>What You’ll Do</strong>
+    <ul class="ticks"><li>Create a new project</li><li>Add a game script</li><li>Draw a player</li><li>Run the game</li></ul></div>
+    <a href="/examples/platformer/"><img width="960" height="576" src="/assets/signal.webp" alt="Try Signal Ridge, a complete platform game"></a></aside>
+    <h2 id="create-a-project">Create a Project</h2>
+    <p><a href="#installation">Install Blit</a>, then create a project from your terminal.</p>
+    {code('blit new my_game' + chr(10) + 'cd my_game', "Terminal", "sh")}
+    <h2 id="add-game-code">Add Game Code</h2>
+    <p>Replace the code in <code>main.bl</code> with this program, then save the file.</p>
+    {code((DATA / "move.bl").read_text())}"""
+    steps = md(f"""## Run the Game
+
+Run the game from the folder that contains `main.bl`.
+
+```sh
+blit main.bl
+```
+
+Hold Left or Right. The orange square moves 120 pixels per second. Close the window to stop the game.
+
+Blit runs the code above the functions once. On each frame, `update` changes the player’s position and `draw` clears the old frame before drawing the new one. Multiplying by `dt`, the time since the previous frame in seconds, keeps the speed steady when the frame rate changes.
+
+Try changing 120 to 240. The square moves twice as fast. If you hold a key long enough it will leave the screen. Hold the opposite key to bring it back, or use [math.clamp]({LIB}math/#clamp) to keep x between 0 and 288.
+
+## Installation
 
 [Check Downloads](/downloads/) for your platform. Verify the archive against the release’s SHA-256 checksums, extract the entire directory and put its `bin` folder on your PATH. Keep `share/blit` with the tools. Check the installation in a fresh terminal.
 
@@ -421,17 +501,7 @@ cmake --install build --config Release --prefix ./sdk
 
 Add the absolute path of `sdk/bin` to PATH. Publishing targets include Windows and Linux on x64 and ARM64, and universal macOS. [Platform details]({DOC}publishing/runtime-targets/).
 
-## Your first game
-
-Create a starter project. Run these commands in a terminal. Use the arrow keys to move the marker and Escape to close the window.
-
-```sh
-blit new "My Game"
-cd "My Game"
-blit main.bl
-```
-
-Replace `main.bl` with the listing above and run it again. You should see a coral square on a dark background. Blit calls `draw()` and presents the result on each frame. For a terminal-only program, save the following as `hello.bl` and run `blit hello.bl`.
+For a quick check without opening a window, save this as `hello.bl` and run `blit hello.bl`.
 
 ```blit hello.bl
 print("Hello, Blit")
@@ -442,7 +512,7 @@ print("Hello, Blit")
 Keep your entry point in `main.bl`, game art and sounds in `assets/` and the distribution settings in `blit.project`. A minimal layout looks like this.
 
 ```text
-My Game/
+my_game/
     main.bl
     assets/
         hero.png
@@ -480,14 +550,17 @@ blit --check main.bl
 blit --check --diagnostics=json main.bl
 ```
 
-- **Command missing** — Reopen the terminal after updating PATH and check the SDK directory.
-- **Window creation failed** — Check the display and GPU driver. [Headless tests](/examples/headless-test/) run without a display. Look up compiler and runtime messages in [diagnostics]({DOC}tools/diagnostics/).""")
+- **Command missing?** Reopen the terminal after updating PATH and check the SDK directory.
+- **Window creation failed?** Check the display and GPU driver. [Headless tests](/examples/headless-test/) run without a display. Look up compiler and runtime messages in [diagnostics]({DOC}tools/diagnostics/).""")
     manual(
         "/docs/",
-        "Getting Started",
+        "Your First Game",
         intro + steps,
         "Install the Blit SDK, create a project, draw a square and build your first standalone game.",
         landing=True,
+        tip="Run <code>blit --check main.bl</code> to catch mistakes before you open a window.",
+        related=link("#project-structure", "Project Structure") + link(DOC + "language/entry-lifecycle/", "The Game Loop")
+        + link(LIB + "draw/", "Draw API") + link("/examples/", "Examples"),
     )
 
 
@@ -721,69 +794,72 @@ def library():
         True,
         True,
     )
+    summaries, listings = quick_examples()
+    if set(summaries) != set(ROWS):
+        raise ValueError("Check standard library descriptions against the registry")
     for mod, rows in ROWS.items():
         related = "".join(link(u, t) for u, t in RELATED[mod])
         if mod in BUILTIN_GUIDES:
             related += link(f"/docs/types/{mod}/", f"{mod} constructors and methods")
         examples = "".join(link(u, t) for u, t, _ in USES[mod])
-        imports = any(row[2] == "function" for row in rows) and mod != "core"
-        how = (
-            f"<code>import {mod}</code>"
-            if imports
-            else "Available without an import."
-            if mod == "core"
-            else "Call static functions on the type name and instance members on a value."
-            if any(row[2] == "static" for row in rows)
-            else "Call these members on a value of this type."
-        )
-        body = f'<p class="slash">{how}</p><nav>{related}</nav>'
-        body += '<p class="hint">A trailing <code>?</code> marks an optional parameter. Supply positional arguments before named ones. The linked manual covers defaults, restrictions and resource lifetimes.</p>'
+        body = f'<p>{esc(summaries[mod])}</p>'
+        if not imported(mod) and mod != "core":
+            body += "<p>Call instance members on a value of this type. Use the type name for static functions.</p>"
         if mod == "steam":
             body += (
                 "<p>Live services require the optional Steamworks bridge and an authorized application.</p>"
             )
         if mod == "locale":
             body += "<p>Requires an SDK built with locale support.</p>"
-        if examples:
-            body += (
-                '<details class="uses"><summary>Examples using this library</summary><nav>'
-                + examples
-                + "</nav></details>"
-            )
+        body += '<h3 class="paint" id="quick-example">Quick Example</h3>' + listings[mod]
         groups = defaultdict(list)
         for row in rows:
             groups[row[1].split(".")[0]].append(row)
+        index = defaultdict(list)
+        details = ""
         for name, items in groups.items():
             kind = items[0][2]
-            body += (
-                f'<section class="entry" data-symbol="{sym(mod, name)}"><h3 id="{slug(name)}">{name}'
-                + ("()" if kind in ("method", "function", "static") else "")
-                + "</h3>"
-            )
+            category = {"static": "Functions", "function": "Functions", "method": "Methods",
+                        "constant": "Constants", "enum": "Enums", "field": "Properties"}[kind]
+            if kind == "field" and items[0][3] == "signal":
+                category = "Signals"
+            note = notes_for(mod, name, kind)
+            message = md(rewrite(note, "library")) if note else ""
+            if any(row[2] == "enum" for row in items):
+                message += f'<p class="enum-note">{esc(enum_notes.pop(sym(mod, name)))}</p>'
+            brief = html.fragment_fromstring(message, create_parent=True).text_content().split(". ")[0]
+            call = name + ("()" if kind in ("method", "function", "static") else "")
+            index[category].append(f'<tr><td>{link("#" + slug(name), "<code>" + esc(call) + "</code>")}</td>'
+                                   f'<td>{esc(brief.rstrip("."))}.</td></tr>')
+            details += (f'<section class="entry" data-symbol="{sym(mod, name)}"><h3 id="{slug(name)}">'
+                        + esc(call) + "</h3>" + message)
+            forms = CALL_FORMS[mod, name]
             for row in items:
                 anchor = f' id="{slug(row[1])}"' if "." in row[1] else ""
-                if row[2] == "static":
-                    body += '<p>Static function</p>'
-                elif row[2] == "method" and any(item[2] == "static" for item in items):
-                    body += '<p>Instance method</p>'
-                body += f'<code class="signature"{anchor}>{esc(signature(row))}</code>'
-            forms = CALL_FORMS[mod, name]
+                if row[2] in ("method", "static", "function"):
+                    label = {"method": "Instance method", "static": "Static function", "function": "Syntax"}
+                    details += f'<strong class="paint">{label[row[2]]}</strong>'
+                details += f'<code class="signature"{anchor}>{esc(signature(row))}</code>'
+                details += parameters(row, forms) + result_help(row)
             if forms:
-                body += (
-                    '<details class="uses"><summary>Documented call forms</summary>'
-                    + "".join(f"<p><code>{esc(form)}</code></p>" for form in forms)
-                    + "</details>"
-                )
-            note = notes_for(mod, name, kind)
-            if note:
-                body += md(rewrite(note, "library"))
-            if any(row[2] == "enum" for row in items):
-                body += f'<p class="enum-note">{esc(enum_notes.pop(sym(mod, name)))}</p>'
+                details += ('<details class="uses"><summary>Call forms and defaults</summary>'
+                            + "".join(f"<p><code>{esc(form)}</code></p>" for form in forms)
+                            + "</details>")
+            if sym(mod, name) in listings:
+                details += '<strong class="paint">Example</strong>' + listings[sym(mod, name)]
             for u, t, source in USES[mod]:
                 if any(re.search(r"\b" + re.escape(sym(mod, row[1])) + r"\b", source) for row in items):
-                    body += link(u, "In practice · " + t, "practice")
+                    details += link(u, "In practice · " + t, "practice")
                     break
-            body += "</section>"
+            details += "</section>"
+        for group, rows_html in index.items():
+            body += (f'<h3 class="paint" id="index-{slug(group)}">{group}</h3>'
+                     '<table><thead><tr><th>Name</th><th>Description</th></tr></thead><tbody>'
+                     + "".join(rows_html) + "</tbody></table>")
+        body += '<p>A <code>?</code> marks an optional argument. Put positional arguments before named ones.</p>'
+        body += '<h3 class="paint" id="details-list">Details</h3>' + details
+        if examples:
+            body += '<details class="uses"><summary>Examples using this library</summary><nav>' + examples + "</nav></details>"
         body += (
             "<nav>"
             + related
@@ -791,6 +867,12 @@ def library():
             + link(DOC + "language/functions-and-control-flow/", "Named arguments")
             + "</nav>"
         )
+        neighbors = next(names.split() for _, names in LIB_GROUPS.values() if mod in names.split())
+        if mod == "draw":
+            neighbors = ["image", "tilemap", "window"]
+        connections = "".join(link(LIB + n + "/", icon(POPULAR.get(n, "box")) + n)
+                              for n in [n for n in neighbors if n != mod][:3])
+        connections += link("/examples/", icon("book-open") + "Examples")
         manual(
             LIB + mod + "/",
             mod,
@@ -798,7 +880,7 @@ def library():
             f"Blit {mod} reference for {'development builds' if VERSION == 'next' else VERSION}. Look up "
             + ", ".join(sym(mod, row[1]) for row in rows[:3])
             + " and related behavior.",
-            True,
+            True, related=connections,
         )
     if enum_notes:
         raise ValueError(f"Unknown enum groups: {list(enum_notes)}")

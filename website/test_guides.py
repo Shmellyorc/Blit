@@ -148,8 +148,9 @@ def check(blit, match):
     checked = set()
     total = 0
     docs = OUT / "docs"
-    paths = [docs / "index.html", *sorted((docs / VERSION).rglob("index.html")),
-             *sorted((docs / "types").rglob("index.html"))]
+    paths = [OUT / "index.html", docs / "index.html", *sorted((docs / VERSION).rglob("index.html")),
+             *sorted((docs / "types").rglob("index.html")),
+             *sorted((OUT / "stdlib" / VERSION).rglob("index.html"))]
     for path in paths:
         if match and match not in str(path):
             continue
@@ -171,7 +172,7 @@ def check(blit, match):
                 try:
                     output = run(blit, source, Path(tmp))
                     headings = listing.xpath("preceding::*[self::h2 or self::h3 or self::h4][1]/@id")
-                    if headings:
+                    if headings and docs in path.parents:
                         anchor = f"{path.parent.name}#{headings[0]}"
                         if anchor in EXPECTED:
                             assert output == EXPECTED[anchor], (

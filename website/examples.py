@@ -95,6 +95,7 @@ PROJECTS = {
         ),
     ],
     "Graphics and sound": [
+        ("road", "A Mode 7 road", "Project a striped texture into the distance. Run the example to save the scene as road.webp.", "road", 320, 144),
         (
             "atlas",
             "Draw a sprite slice",
