@@ -67,6 +67,7 @@ Root publishing properties are optional:
 | `assets.include`, `assets.exclude` | Publishing glob arrays. Omitting includes uses existing automatic selection; `[]` explicitly selects none. Excludes take precedence. |
 | `package.embedded`, `package.compression`, `package.encryption` | Embed assets (`true`), compress assets (`true`), opt into encrypted packages (`false`). |
 | `targets` | A distinct list of platforms, or an object of named profiles. A profile requires `target` and accepts `tags`, `entry`, `mode`, `scripts`, `assets` and `package`. Omitted settings inherit root values. Defaults to the host platform when no targets or profiles are selected. |
+| `targets.<profile>.memory` | Browser profiles can select a linear-memory growth ceiling with `low`, `normal` (default), `high` or `maximum`. See the [browser publishing limits](publishing.md#browser). |
 | `windows.console`, `macos.category` | Use the Windows console player (`false`); macOS application category (`games`). |
 | `$schema` | Optional JSON editor metadata. Blit never downloads it. |
 

@@ -541,9 +541,10 @@ static bool deliver_browser(Build *build, PublishTarget target, const RuntimeBun
         return false;
     }
     char *paths[PATH_COUNT] = {0};
-    char *bin = path_directory(runtime->player);
+    char *bin = path_combine(runtime->root, text_from_cstr("bin"));
+    char *player_bin = path_directory(runtime->player);
     FileBytes notices = {0};
-    int error = bin && combine_notices(runtime, &notices) ? 0 : ENOMEM;
+    int error = bin && player_bin && combine_notices(runtime, &notices) ? 0 : ENOMEM;
     for (size_t i = 0; !error && i < PATH_COUNT; ++i) {
         static const char *const data_names[] = {"game.blpk", "LICENSES.txt", "game.json"};
         Text name = text_from_cstr(i < PACK ? browser_runtime_files[i] : data_names[i - PACK]);
@@ -551,7 +552,8 @@ static bool deliver_browser(Build *build, PublishTarget target, const RuntimeBun
         if (!paths[i]) {
             error = ENOMEM;
         } else if (i < PACK) {
-            char *source = path_combine(bin, name);
+            const char *root = i < BROWSER_RUNTIME_PLAYER_INDEX ? bin : player_bin;
+            char *source = path_combine(root, name);
             FileStream input = {0};
             error = source ? file_open(source, FILE_MODE_READ, &input) : ENOMEM;
             if (!error) {
@@ -594,6 +596,7 @@ static bool deliver_browser(Build *build, PublishTarget target, const RuntimeBun
     }
     free(notices.data);
     free(bin);
+    free(player_bin);
     free(directory);
     free(destination);
     return ok;
@@ -815,7 +818,8 @@ static bool build_game_targets(Build *build, BuildOptions options, unsigned targ
     bool ok = true;
     for (PublishTarget target = 0; ok && target < PUBLISH_TARGET_COUNT; ++target) {
         if (targets & (1u << target)) {
-            ok = runtime_bundle_find(target, build->manifest.console, &runtimes[target], &build->diag);
+            ok = runtime_bundle_find(target, build->settings->memory, build->manifest.console,
+                                     &runtimes[target], &build->diag);
         }
     }
     if (ok) {

@@ -118,6 +118,11 @@ startup controls disappear and the game canvas fills the browser content area. T
 fullscreen with `window.set_fullscreen(true)` after player input. Game code
 keeps the same lifecycle and uses Blit's VM.
 
+A browser profile can select its maximum linear memory with `memory` in
+`blit.project`. Builds without that setting use `normal`, which allows
+growth up to 2 GiB on WASM32 and 4 GiB on WASM64. The publishing reference
+lists the other modes and the profile syntax.
+
 For a local run, change into the generated game directory and serve it with
 `python3 -m http.server --bind 127.0.0.1`. Open
 `http://127.0.0.1:8000/` in the browser. Keep `LICENSES.txt` with the game.

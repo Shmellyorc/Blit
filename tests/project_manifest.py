@@ -135,6 +135,15 @@ ui.save_project(current.manifest, current.settings)
     run(nested, "--check", "main.bl")
     bad.unlink()
 
+    for target, memory, error in [
+        ("linux-x64", "low", "publishing field 'targets.demo.memory' is only supported for browser targets"),
+        ("web-wasm64", "extra", "publishing field 'targets.demo.memory' must be low, normal, high or maximum"),
+        ("web-wasm32", 512, "publishing field 'memory' has the wrong JSON type"),
+    ]:
+        write(manifest, dict(project, targets={"demo": {"target": target, "memory": memory}}))
+        run(root, "build", "--profile", "demo", error=error)
+    write(manifest, project)
+
     if sys.platform == "linux" and os.uname().machine == "x86_64" and os.environ.get("BLIT_TEST_RUNTIME_DIR"):
         os.environ["BLIT_RUNTIME_DIR"] = os.environ["BLIT_TEST_RUNTIME_DIR"]
         game = Path(run(nested, "build", "--backend", "vm", "--profile", "demo").splitlines()[-1])

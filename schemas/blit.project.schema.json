@@ -74,12 +74,26 @@
       "properties": {
         "target": {"allOf": [{"$ref": "#/definitions/target"}], "description": "Platform for this publishing profile."},
         "tags": {"type": "array", "maxItems": 128, "description": "Additional feature tags. Duplicates are removed; the target OS tag comes first. Do not include an OS tag for a different target.", "items": {"type": "string", "pattern": "^[a-z0-9._-]{1,96}$"}, "examples": [["demo"]]},
+        "memory": {
+          "type": "string",
+          "description": "Maximum linear memory growth for a browser target. The initial allocation is independent of this setting.",
+          "default": "normal",
+          "enum": ["low", "normal", "high", "maximum"],
+          "enumDescriptions": [
+            "Up to 512 MiB on WASM32 and WASM64.",
+            "Default. Up to 2 GiB on WASM32 and 4 GiB on WASM64.",
+            "Up to 4 GiB on WASM32 and 8 GiB on WASM64.",
+            "Up to 4 GiB on WASM32 and 16 GiB on WASM64."
+          ]
+        },
         "entry": {"allOf": [{"$ref": "#/definitions/script"}], "description": "Override the inherited entry."},
         "mode": {"allOf": [{"$ref": "#/definitions/mode"}], "description": "Override the inherited compilation mode."},
         "scripts": {"allOf": [{"$ref": "#/definitions/scripts"}], "description": "Replace the inherited scene script list."},
         "assets": {"$ref": "#/definitions/assets"},
         "package": {"$ref": "#/definitions/package"}
-      }
+      },
+      "if": {"required": ["target"], "properties": {"target": {"enum": ["web-wasm32", "web-wasm64"]}}},
+      "else": {"properties": {"memory": false}}
     },
     "locations": {"type": ["array", "null"], "maxItems": 100000, "items": {"anyOf": [{"const": "."}, {"$ref": "#/definitions/path"}]}},
     "ui": {

@@ -11,7 +11,7 @@
 enum { RUNTIME_FORMAT = 1, NOTICE_LIMIT = 4 * 1024 * 1024, DESCRIPTOR_LIMIT = 4096 };
 
 const char *const browser_runtime_files[BROWSER_RUNTIME_FILE_COUNT] = {
-    "index.html", "blit-web.css", "blit-web.js", "blit-player.js", "blit-player.wasm", "blit-unicode.dat.gz",
+    "index.html", "blit-web.css", "blit-web.js", "blit-unicode.dat.gz", "blit-player.js", "blit-player.wasm",
 };
 
 typedef enum {
@@ -242,9 +242,9 @@ static bool wasm_u32(FileStream *file, int64_t *offset, int64_t end, uint32_t *v
     return false;
 }
 
-static bool wasm_player(FileStream *file, PublishTarget target)
+static bool wasm_player(FileStream *file, PublishTarget target, uint32_t expected_pages)
 {
-    enum { MEMORY_SECTION = 5, MEMORY64 = 4 };
+    enum { MEMORY_SECTION = 5, HAS_MAXIMUM = 1, MEMORY64 = 4 };
     uint8_t header[8];
     int64_t size;
     if (file_seek(file, 0, SEEK_END) || file_tell(file, &size) ||
@@ -261,17 +261,19 @@ static bool wasm_player(FileStream *file, PublishTarget target)
         int64_t end = offset + length;
         if (section == MEMORY_SECTION) {
             // The browser player defines a single linear memory in the module.
-            uint32_t count, flags;
+            uint32_t count, flags, initial, maximum;
+            uint32_t expected_flags = HAS_MAXIMUM | (target == PUBLISH_WEB_WASM64 ? MEMORY64 : 0);
             return wasm_u32(file, &offset, end, &count) && count == 1 &&
-                   wasm_u32(file, &offset, end, &flags) && flags <= 7 && offset < end &&
-                   ((flags & MEMORY64) != 0) == (target == PUBLISH_WEB_WASM64);
+                   wasm_u32(file, &offset, end, &flags) && flags == expected_flags &&
+                   wasm_u32(file, &offset, end, &initial) && wasm_u32(file, &offset, end, &maximum) &&
+                   offset == end && initial < maximum && maximum == expected_pages;
         }
         offset = end;
     }
     return false;
 }
 
-static bool check_binary(const char *path, PublishTarget target, BinaryKind kind)
+static bool check_binary(const char *path, PublishTarget target, BinaryKind kind, uint32_t memory_pages)
 {
     FileStream input;
     if (file_open(path, FILE_MODE_READ, &input)) {
@@ -289,7 +291,7 @@ static bool check_binary(const char *path, PublishTarget target, BinaryKind kind
         valid = universal(&input, kind);
         break;
     case PUBLISH_WEB_WASM32: case PUBLISH_WEB_WASM64:
-        valid = wasm_player(&input, target);
+        valid = wasm_player(&input, target, memory_pages);
         break;
     default:
         valid = false;
@@ -363,7 +365,7 @@ static int find_library_files(RuntimeBundle *bundle, PublishTarget target, Diagn
         if (!error && info.kind != FILE_REGULAR) {
             error = EINVAL;
         }
-        if (!error && !check_binary(item, target, BINARY_LIBRARY)) {
+        if (!error && !check_binary(item, target, BINARY_LIBRARY, 0)) {
             diagnostic_set(diag, NULL, (Span){0}, "BL4101",
                            "%s runtime: shared library '%s' has a different binary format, platform or architecture",
                            publish_target_name(target), bundle->libraries.data[i]);
@@ -386,11 +388,12 @@ static const char *player_name(PublishTarget target, bool console)
     return "blit-player";
 }
 
-static int check_browser_files(const char *directory)
+static int check_browser_files(const char *directory, const char *player_directory)
 {
     for (size_t i = 0; i < BROWSER_RUNTIME_FILE_COUNT; ++i) {
         FileInfo info;
-        char *path = path_combine(directory, text_from_cstr(browser_runtime_files[i]));
+        const char *root = i < BROWSER_RUNTIME_PLAYER_INDEX ? directory : player_directory;
+        char *path = path_combine(root, text_from_cstr(browser_runtime_files[i]));
         int error = path ? file_info_nofollow(path, &info) : ENOMEM;
         free(path);
         if (error || info.kind != FILE_REGULAR || info.size <= 0) {
@@ -410,7 +413,8 @@ static char *executable_directory(void)
     return dir;
 }
 
-bool runtime_bundle_find(PublishTarget target, bool console, RuntimeBundle *bundle, Diagnostic *diag)
+bool runtime_bundle_find(PublishTarget target, PublishMemory memory, bool console,
+                         RuntimeBundle *bundle, Diagnostic *diag)
 {
     char *home = executable_directory();
     const char *runtime_dir = getenv("BLIT_RUNTIME_DIR");
@@ -421,12 +425,19 @@ bool runtime_bundle_find(PublishTarget target, bool console, RuntimeBundle *bund
     free(default_dir);
     int error = bundle->root ? check_descriptor(bundle->root, target) : ENOENT;
     char *bin = NULL;
+    char *variant_bin = NULL;
+    bool browser = publish_target_platform(target) == HOST_WEB;
     if (!error) {
         bin = path_combine(bundle->root, text_from_cstr("bin"));
         if (!bin) {
             error = ENOMEM;
-        } else if (publish_target_platform(target) == HOST_WEB) {
-            error = check_browser_files(bin);
+        } else if (browser) {
+            PublishMemory variant = publish_memory_variant(target, memory);
+            if (variant != PUBLISH_MEMORY_NORMAL) {
+                variant_bin = path_combine(bin, text_from_cstr(publish_memory_name(variant)));
+            }
+            error = variant != PUBLISH_MEMORY_NORMAL && !variant_bin ? ENOMEM :
+                    check_browser_files(bin, variant_bin ? variant_bin : bin);
         } else {
             error = find_library_files(bundle, target, diag);
         }
@@ -440,6 +451,7 @@ bool runtime_bundle_find(PublishTarget target, bool console, RuntimeBundle *bund
             if (error || (bundle->libraries.count && !bundle->notices.count)) {
                 free(home);
                 free(bin);
+                free(variant_bin);
                 return bundle_error(diag, target, "bundled libraries require a readable DEPENDENCIES.txt");
             }
         }
@@ -453,15 +465,30 @@ bool runtime_bundle_find(PublishTarget target, bool console, RuntimeBundle *bund
     free(home);
     if (error) {
         free(bin);
+        free(variant_bin);
+        if (browser) {
+            diagnostic_set(diag, NULL, (Span){0}, "BL4101",
+                           "%s runtime: bundle unavailable or invalid for memory mode '%s'; install its SDK runtime",
+                           publish_target_name(target), publish_memory_name(memory));
+            return false;
+        }
         return bundle_error(diag, target, error == ENOENT ?
                             "bundle unavailable; install its runtime target or set BLIT_RUNTIME_DIR" :
                             "bundle version, target or layout is invalid");
     }
-    char *candidate = path_combine(bin, text_from_cstr(player_name(target, console)));
+    char *candidate = path_combine(variant_bin ? variant_bin : bin, text_from_cstr(player_name(target, console)));
     bundle->player = candidate ? path_real(candidate, false) : NULL;
     free(candidate);
     free(bin);
-    if (!bundle->player || !check_binary(bundle->player, target, console ? BINARY_CONSOLE : BINARY_GUI)) {
+    free(variant_bin);
+    uint32_t memory_pages = browser ? publish_memory_pages(target, memory) : 0;
+    if (!bundle->player || !check_binary(bundle->player, target, console ? BINARY_CONSOLE : BINARY_GUI, memory_pages)) {
+        if (browser) {
+            diagnostic_set(diag, NULL, (Span){0}, "BL4101",
+                           "%s runtime: player has a different executable format, architecture or memory limit for mode '%s' (%u MiB)",
+                           publish_target_name(target), publish_memory_name(memory), memory_pages / 16);
+            return false;
+        }
         return bundle_error(diag, target, "player is missing or has a different executable format, platform, architecture or subsystem");
     }
     return true;

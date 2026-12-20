@@ -256,9 +256,7 @@ blit build --target web-wasm64
 
 Use WASM32 for the broadest browser compatibility. WASM64 requires WebAssembly
 Memory64 and uses 64-bit addresses for linear memory. Blit numbers, ownership
-and game APIs follow the same rules for both targets. The bundled players
-cap linear memory growth at 2 GiB, and browsers or devices can impose
-lower limits. `system.architecture()` reports
+and game APIs follow the same rules for both targets. `system.architecture()` reports
 `system.architecture.WASM32` or `system.architecture.WASM64` inside the game.
 
 Blit exercised both runtimes on Linux in Chromium 155 and Brave 159 with
@@ -267,6 +265,36 @@ browsers without it can use a WASM32 build. Browser support for Memory64
 alone does not guarantee graphics or game compatibility. Safari, Firefox
 and mobile game compatibility with WASM64 remain unqualified.
 [WebAssembly browser feature status](https://webassembly.org/features/).
+
+A named browser profile can set `memory` in `blit.project`:
+
+```json
+{
+  "targets": {
+    "browser-large": {"target": "web-wasm64", "memory": "high"}
+  }
+}
+```
+
+```sh
+blit build --profile browser-large
+```
+
+| Memory mode | WASM32 growth ceiling | WASM64 growth ceiling |
+| --- | --- | --- |
+| `low` | 512 MiB | 512 MiB |
+| `normal` (default) | 2 GiB | 4 GiB |
+| `high` | 4 GiB | 8 GiB |
+| `maximum` | 4 GiB | 16 GiB |
+
+Each ceiling is encoded in the published module. The player starts at its
+usual initial size and grows as needed. The SDK supplies the precompiled
+player for each mode. Direct `--target` builds and profiles without
+`memory` use `normal`. Both WASM32 4 GiB modes use the same player.
+Emscripten's WASM32 allocator stays one 64 KiB page below 4 GiB to keep
+heap sizes representable. Browser and device limits can still prevent
+startup or growth. Blit reports a missing or mismatched runtime when
+publishing.
 
 The command prints the path to `index.html`. Serve that directory over HTTPS
 or localhost with the JavaScript, CSS, `blit-player.wasm`, `blit-unicode.dat.gz`,

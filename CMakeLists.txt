@@ -468,8 +468,7 @@ function(blit_console_tool name library)
 endfunction()
 
 if(EMSCRIPTEN)
-    blit_console_tool(blit-player blit_runtime src/player_main.c)
-    blit_browser_player(blit-player)
+    blit_browser_players()
     return()
 endif()
 

@@ -108,6 +108,115 @@ class QuietServer(SimpleHTTPRequestHandler):
         pass
 
 
+MEMORY_LIMITS_MIB = {
+    "web-wasm32": {"low": 512, "normal": 2048, "high": 4096, "maximum": 4096},
+    "web-wasm64": {"low": 512, "normal": 4096, "high": 8192, "maximum": 16384},
+}
+PAGE_BYTES = 65536
+
+
+def memory_limits(wasm):
+    data = wasm.read_bytes()
+    assert data[:8] == b"\0asm\x01\0\0\0", wasm
+
+    def unsigned(position):
+        value = 0
+        for shift in range(0, 35, 7):
+            byte = data[position]
+            position += 1
+            value |= (byte & 127) << shift
+            if not byte & 128:
+                return value, position
+        raise AssertionError("Invalid WebAssembly integer")
+
+    position = 8
+    while position < len(data):
+        section = data[position]
+        length, position = unsigned(position + 1)
+        end = position + length
+        if section == 5:
+            count, position = unsigned(position)
+            flags, position = unsigned(position)
+            initial, position = unsigned(position)
+            maximum, position = unsigned(position)
+            assert count == 1 and flags in (1, 5) and position == end and initial < maximum, wasm
+            return flags == 5, initial, maximum
+        position = end
+    raise AssertionError(f"Missing WebAssembly memory section in {wasm}")
+
+
+def check_memory_profiles(project, command, runtime_env, args, default_initial):
+    arch64 = args.target == "web-wasm64"
+    architecture = "WASM64" if arch64 else "WASM32"
+    (project / "main.bl").write_text(
+        f"""import canvas
+import draw
+import image
+import system
+assert(system.architecture() == system.architecture.{architecture})
+surface := canvas.create(4, 4)
+draw.target(surface)
+draw.clear(#35547a)
+draw.target(nil)
+pixels := canvas.to_image(surface)
+assert(image.get_pixel(pixels, 0, 0) == #35547a)
+free(pixels)
+free(surface)
+print("browser memory profile verified")
+""", encoding="utf-8",
+    )
+    manifest = project / "blit.project"
+    profiles = {}
+    for mode, limit_mib in MEMORY_LIMITS_MIB[args.target].items():
+        manifest.write_text(json.dumps({
+            "id": "org.blit.memory-" + mode,
+            "output": "memory-profiles/" + mode,
+            "targets": {mode: {"target": args.target, "memory": mode}},
+        }), encoding="utf-8")
+        index = Path(subprocess.check_output(
+            [*command, "--profile", mode], env=runtime_env, text=True,
+        ).strip())
+        assert index.is_file() and not list(index.parent.rglob("*.bl")), index
+        assert memory_limits(index.with_name("blit-player.wasm")) == (arch64, default_initial, limit_mib * 16)
+        profiles[mode] = index.relative_to(project).as_posix()
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietServer, directory=project)) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        with sync_playwright() as playwright, playwright.chromium.launch(
+            executable_path=args.chromium, args=args.browser_flag, chromium_sandbox=True, headless=True,
+        ) as browser:
+            for mode, path in profiles.items():
+                page = browser.new_page()
+                if args.simulate_no_adapter:
+                    page.add_init_script("if (navigator.gpu) navigator.gpu.requestAdapter = async () => null;")
+                page.add_init_script("""for (const method of ["instantiate", "instantiateStreaming"]) {
+                    const original = WebAssembly[method];
+                    WebAssembly[method] = async (...args) => {
+                        const result = await original.apply(WebAssembly, args);
+                        window.testMemory = Object.values((result.instance || result).exports)
+                            .find(value => value instanceof WebAssembly.Memory) || window.testMemory;
+                        return result;
+                    };
+                }""")
+                page.goto(f"http://127.0.0.1:{server.server_port}/{path}")
+                play = page.get_by_role("button", name="Play")
+                expect(play).to_be_enabled(timeout=20000)
+                with page.expect_console_message(lambda message: message.text == "browser memory profile verified"):
+                    play.click()
+                expect(page.get_by_role("status")).to_have_text("Game ended.", timeout=20000)
+                grown = page.evaluate("""arch64 => {
+                    const before = window.testMemory.buffer.byteLength;
+                    window.testMemory.grow(arch64 ? 1n : 1);
+                    return window.testMemory.buffer.byteLength - before;
+                }""", arch64)
+                assert grown == PAGE_BYTES, (args.target, mode, grown)
+                page.close()
+                print(f"{args.target} {mode}: exact memory ceiling and one-page growth verified")
+        server.shutdown()
+        worker.join()
+
+
 def check_startup_errors(browser, url, target):
     blocked_webgl = """
         const getContext = HTMLCanvasElement.prototype.getContext;
@@ -248,6 +357,8 @@ def main():
         site = project / "build" / "release" / architecture
         assert Path(entry) == site / "index.html"
         assert not list(site.glob("*.bl"))
+        arch64, initial, maximum = memory_limits(site / "blit-player.wasm")
+        assert arch64 == (args.target == "web-wasm64") and maximum == MEMORY_LIMITS_MIB[args.target]["normal"] * 16
         replay(site, args.chromium, args.browser_flag, args.renderer, args.simulate_no_adapter, args.headed, args.target)
 
         other = "web-wasm64" if args.target == "web-wasm32" else "web-wasm32"
@@ -262,15 +373,28 @@ def main():
             }
             wrong_runtime = project / "wrong-runtime"
             wrong_bundle = wrong_runtime / args.target
-            shutil.copytree(runtime / args.target, wrong_bundle)
+            shutil.copytree(runtime / args.target, wrong_bundle, ignore=shutil.ignore_patterns("low", "high", "maximum"))
+            manifest.write_text(json.dumps({**metadata, "targets": {"compact": {"target": args.target, "memory": "low"}}}),
+                                encoding="utf-8")
+            wrong_env = {**runtime_env, "BLIT_RUNTIME_DIR": str(wrong_runtime)}
+            failed = subprocess.run([*command, "--profile", "compact"], env=wrong_env, capture_output=True, text=True)
+            assert failed.returncode and not failed.stdout and "bundle unavailable or invalid for memory mode 'low'" in failed.stderr, failed
+            low = wrong_bundle / "bin" / "low"
+            low.mkdir()
+            for player_file in ("blit-player.js", "blit-player.wasm"):
+                shutil.copyfile(wrong_bundle / "bin" / player_file, low / player_file)
+            failed = subprocess.run([*command, "--profile", "compact"], env=wrong_env, capture_output=True, text=True)
+            assert failed.returncode and not failed.stdout and "memory limit for mode 'low'" in failed.stderr, failed
+
             shutil.copyfile(other_player, wrong_bundle / "bin" / "blit-player.wasm")
             failed = subprocess.run(
                 [*command, "--target", args.target],
-                env={**runtime_env, "BLIT_RUNTIME_DIR": str(wrong_runtime)},
+                env=wrong_env,
                 capture_output=True, text=True, check=False,
             )
             assert failed.returncode != 0 and not failed.stdout, failed
             assert f"{args.target} runtime:" in failed.stderr and "different executable format" in failed.stderr, failed
+        check_memory_profiles(project, command, runtime_env, args, initial)
     print(f"{args.target} {args.renderer} browser input, fullscreen, resize, viewport scales, readback, and save reload passed")
 
 

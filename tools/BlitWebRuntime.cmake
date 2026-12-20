@@ -79,10 +79,11 @@ foreach(stage IN ITEMS vertex fragment)
     endforeach()
 endforeach()
 
-function(blit_browser_player target)
-    set_target_properties(${target} PROPERTIES SUFFIX ".js")
+function(blit_browser_link target maximum_bytes)
+    set_target_properties(${target} PROPERTIES OUTPUT_NAME blit-player SUFFIX ".js")
     add_dependencies(${target} blit-browser-data)
-    target_link_libraries(${target} PRIVATE blit_browser_icu)
+    target_link_libraries(${target} PRIVATE blit_runtime blit_browser_icu)
+    blit_c17(${target})
     set(network_js "${CMAKE_CURRENT_SOURCE_DIR}/tools/web-runtime/web_transport.js")
     set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${network_js}")
     target_link_options(${target} PRIVATE
@@ -90,12 +91,49 @@ function(blit_browser_player target)
         -lidbfs.js
         -sASYNCIFY -sASYNCIFY_STACK_SIZE=131072 -sSTACK_SIZE=2097152
         -sMAX_WEBGL_VERSION=2
-        -sALLOW_MEMORY_GROWTH -sEXIT_RUNTIME -sFORCE_FILESYSTEM
+        -sALLOW_MEMORY_GROWTH "-sMAXIMUM_MEMORY=${maximum_bytes}" -sEXIT_RUNTIME -sFORCE_FILESYSTEM
         "-sMODULARIZE" "-sEXPORT_ES6" "-sENVIRONMENT=web"
         "-sEXPORTED_RUNTIME_METHODS=FS,IDBFS,callMain")
+endfunction()
 
+function(blit_browser_players)
     set(BLIT_RUNTIME_TARGET "${blit_browser_target}")
     set(runtime_destination "share/blit/targets/${BLIT_RUNTIME_TARGET}")
+    set(mode_table "${CMAKE_CURRENT_SOURCE_DIR}/src/publish_memory.def")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${mode_table}")
+    file(STRINGS "${mode_table}" modes)
+    set(linked_limits)
+    foreach(row IN LISTS modes)
+        if(NOT row MATCHES "^BLIT_WEB_MEMORY\\([A-Z]+, ([a-z]+), ([0-9]+), ([0-9]+)\\)$")
+            message(FATAL_ERROR "Invalid browser memory mode: ${row}")
+        endif()
+        set(mode "${CMAKE_MATCH_1}")
+        set(maximum_mib "${CMAKE_MATCH_2}")
+        if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+            set(maximum_mib "${CMAKE_MATCH_3}")
+        endif()
+        if(maximum_mib IN_LIST linked_limits)
+            continue()
+        endif()
+        list(APPEND linked_limits "${maximum_mib}")
+        math(EXPR maximum_bytes "${maximum_mib} * 1048576")
+        set(player_destination "${runtime_destination}/bin")
+        set(target blit-player)
+        if(NOT mode STREQUAL "normal")
+            set(target "blit-player-${mode}")
+            string(APPEND player_destination "/${mode}")
+        endif()
+        add_executable(${target} src/cli_entry.c src/player_main.c)
+        blit_browser_link(${target} "${maximum_bytes}")
+        if(mode STREQUAL "normal")
+            install(TARGETS ${target} RUNTIME DESTINATION bin)
+        else()
+            set_target_properties(${target} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${mode}")
+        endif()
+        install(TARGETS ${target} RUNTIME DESTINATION "${player_destination}" COMPONENT BrowserRuntime)
+        install(FILES "$<TARGET_FILE_DIR:${target}>/blit-player.wasm" DESTINATION "${player_destination}"
+            COMPONENT BrowserRuntime)
+    endforeach()
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/tools/runtime.json.in"
         "${CMAKE_CURRENT_BINARY_DIR}/runtime.json" @ONLY)
     set(dawn_port "${blit_emscripten_cache}/ports/emdawnwebgpu/emdawnwebgpu_pkg")
@@ -112,9 +150,7 @@ function(blit_browser_player target)
         COMPONENT BrowserRuntime)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/DEPENDENCIES.txt" DESTINATION "${runtime_destination}"
         COMPONENT BrowserRuntime)
-    install(TARGETS ${target} RUNTIME DESTINATION "${runtime_destination}/bin" COMPONENT BrowserRuntime)
-    install(FILES "$<TARGET_FILE_DIR:${target}>/blit-player.wasm"
-        "${blit_browser_data}"
+    install(FILES "${blit_browser_data}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/web-runtime/index.html"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/web-runtime/blit-web.css"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/web-runtime/blit-web.js"

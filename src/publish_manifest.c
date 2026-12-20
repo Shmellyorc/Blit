@@ -299,11 +299,51 @@ static bool profile_name_valid(Text name)
     return true;
 }
 
+static const struct {
+    const char *name;
+    uint32_t mib[2];
+} memory_modes[PUBLISH_MEMORY_COUNT] = {
+#define BLIT_WEB_MEMORY(id, name, wasm32, wasm64) [PUBLISH_MEMORY_##id] = {#name, {wasm32, wasm64}},
+#include "publish_memory.def"
+#undef BLIT_WEB_MEMORY
+};
+
+const char *publish_memory_name(PublishMemory memory)
+{
+    return memory_modes[memory].name;
+}
+
+uint32_t publish_memory_pages(PublishTarget target, PublishMemory memory)
+{
+    return memory_modes[memory].mib[target == PUBLISH_WEB_WASM64] * 16;
+}
+
+PublishMemory publish_memory_variant(PublishTarget target, PublishMemory memory)
+{
+    uint32_t pages = publish_memory_pages(target, memory);
+    for (PublishMemory mode = PUBLISH_MEMORY_NORMAL; mode < memory; ++mode) {
+        if (publish_memory_pages(target, mode) == pages) {
+            return mode;
+        }
+    }
+    return memory;
+}
+
+static PublishMemory parse_memory_mode(Text name)
+{
+    for (PublishMemory mode = PUBLISH_MEMORY_NORMAL; mode < PUBLISH_MEMORY_COUNT; ++mode) {
+        if (text_equal(name, text_from_cstr(publish_memory_name(mode)))) {
+            return mode;
+        }
+    }
+    return PUBLISH_MEMORY_COUNT;
+}
+
 static bool read_profiles(PublishManifest *m, Value object, Diagnostic *diag)
 {
     static const ManifestField fields[] = {
         {"target", VALUE_STRING}, {"tags", VALUE_ARRAY}, {"entry", VALUE_STRING}, {"mode", VALUE_STRING},
-        {"assets", VALUE_DICT}, {"package", VALUE_DICT}, {"scripts", VALUE_ARRAY},
+        {"assets", VALUE_DICT}, {"package", VALUE_DICT}, {"scripts", VALUE_ARRAY}, {"memory", VALUE_STRING},
     };
     Heap *heap = &m->heap;
     size_t count = wire_count(heap, object);
@@ -337,6 +377,18 @@ static bool read_profiles(PublishManifest *m, Value object, Diagnostic *diag)
         }
         PublishProfile *profile = &profiles[i];
         *profile = (PublishProfile){.name = name, .target = target, .settings = m->settings};
+        Value memory = wire_get(heap, entry.value, "memory");
+        if (memory.kind != VALUE_NIL) {
+            char memory_field[sizeof field + sizeof ".memory"];
+            snprintf(memory_field, sizeof memory_field, "%s.memory", field);
+            if (publish_target_platform(target) != HOST_WEB) {
+                return invalid(m, diag, memory_field, "is only supported for browser targets");
+            }
+            profile->settings.memory = parse_memory_mode(wire_text(memory));
+            if (profile->settings.memory == PUBLISH_MEMORY_COUNT) {
+                return invalid(m, diag, memory_field, "must be low, normal, high or maximum");
+            }
+        }
         const char *error = feature_tags_read(heap, &m->arena, wire_get(heap, entry.value, "tags"),
                                               publish_target_platform(target), false, &profile->tags);
         if (error) {
