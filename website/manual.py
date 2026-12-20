@@ -344,11 +344,12 @@ def side(url, lib):
         links += "".join(link(root + ("#" + key if key else ""), title,
                               "selected" if url == root and key == "your-first-game" else "") for key, title in start)
         links += "</details>"
+    links += edition_links(root, url)
     for group, (ic, items) in nav.items():
         current = any(u == url for u, _ in items)
         children = "".join(link(u, esc(t), "selected" if u == url else "") for u, t in items)
         links += f'<details data-group="{root + slug(group)}" {"open" if current else ""}><summary>{icon(ic)}{group}</summary>{children}</details>'
-    links += link(LIB if lib else DOC, "Full index") + edition_links(root, url)
+    links += link(LIB if lib else DOC, "Full index")
     return f"""<details class="contents"><summary>Browse {SECTION_TITLES[root]}</summary>
     <nav aria-label="Chapters">{links}</nav></details>"""
 
@@ -358,7 +359,7 @@ POPULAR = dict(draw="palette", window="monitor", input="gamepad-2", time="clock"
                ui="app-window-mac", net="network", fs="folder", json="braces")
 
 
-def manual(url, title, body, description, lib=False, landing=False, related="", tip=""):
+def manual(url, title, body, description, lib=False, landing=False, related="", tip="", introduction=""):
     root = "/stdlib/" if lib else "/docs/"
     picture = "toolbox" if lib else "books"
     hero = ""
@@ -397,9 +398,9 @@ def manual(url, title, body, description, lib=False, landing=False, related="", 
             related = "".join(html.tostring(a, encoding="unicode") for a in tree.xpath(".//nav/a")[:4])
         related = related or link("/docs/", "Your First Game") + link("/examples/", "Examples")
         if tip:
-            tip = f'<aside class="tip"><strong>{icon("tip")} Tip</strong><p>{tip}</p></aside>'
+            tip = f'<aside class="tip"><strong>{icon("tip")} Tip</strong>{md(tip)}</aside>'
         if not landing:
-            body = f'<p class="lead">{esc(description)}</p>' + body
+            body = (md(introduction) if introduction else f'<p class="lead">{esc(description)}</p>') + body
     else:
         tip, related = module_panel(title, related)
     extra = f'<aside class="related"><strong>Related</strong>{related}</aside>' if related else ""
@@ -462,7 +463,7 @@ def getting_started():
     {art()}<p>Build a small game in Blit. You’ll create a project, draw a square and move it with the arrow keys.</p></div>
     <aside class="plan"><div><strong>What You’ll Do</strong>
     <ul class="ticks"><li>Create a new project</li><li>Add a game script</li><li>Draw a player</li><li>Run the game</li></ul></div>
-    <a href="/examples/platformer/"><img width="960" height="576" src="/assets/signal.webp" alt="Try Signal Ridge, a complete platform game"></a></aside>
+    <a href="/examples/grove/"><img width="256" height="128" src="/assets/signal.webp" alt="Explore the forest mill example and its LDtk map"></a></aside>
     <h2 id="create-a-project">Create a Project</h2>
     <p><a href="#installation">Install Blit</a>, then create a project from your terminal.</p>
     {code('blit new my_game' + chr(10) + 'cd my_game', "Terminal", "sh")}
@@ -585,6 +586,13 @@ def diagnostics():
 
 def guide():
     descriptions = json.loads((DATA / "descriptions.json").read_text())
+    lessons = {}
+    for section in re.split(r"^## ", (DATA / "lessons.md").read_text(), flags=re.M):
+        if section.strip():
+            title, introduction, tip = section.strip().split("\n\n")
+            if title in lessons:
+                raise ValueError(f"Duplicate lesson: {title}")
+            lessons[title] = introduction, tip
     examples_by_section = load_examples()
     chapters()
     getting_started()
@@ -661,8 +669,8 @@ def guide():
 
 In [Beacon Crossing](/examples/grid-entities-main/), players, walkers, guards and signs
 live in the same `dict[number, any]` registry. Each owns its own fields and implements
-an `update` and a `draw` method. The game takes a borrow of each entry as it dispatches
-the methods. Removing an entity transfers ownership back to the caller, which frees it.
+an `update` and a `draw` method. The game can call these methods while the registry owns the entities.
+When you remove an entity, free it or give it a new owner.
 
 The shared grid module defines walkable cells and
 emits movement requests carrying an entity ID and target cell. One handler checks
@@ -686,7 +694,10 @@ handler on exit before freeing the registry.
         )
         if related or examples:
             body += "<h3>Related APIs and examples</h3><nav>" + "".join(related + examples) + "</nav>"
-        manual(url, title, body, descriptions.pop(title))
+        introduction, tip = lessons.pop(title)
+        manual(url, title, body, descriptions.pop(title), introduction=introduction, tip=tip)
+    if lessons:
+        raise ValueError(f"Unmatched lessons: {list(lessons)}")
     if descriptions:
         raise ValueError(f"Unmatched Docs descriptions: {list(descriptions)}")
     if examples_by_section:

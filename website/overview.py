@@ -10,7 +10,7 @@ def highlights(items):
 
 def home():
     hero = f"""<section class="hero">
-    <img class="art beacon" src="/assets/beacon.webp" alt="" width="521" height="347" fetchpriority="high">
+    <img class="art beacon" src="/assets/beacon.webp" alt="" width="2041" height="770" fetchpriority="high">
     <h1>The 2D Game Engine<br>with Its Own Language</h1>
     <p class="intro">Make 2D games in Blit, a small language with built-in tools for drawing sprites, building worlds and playing sound. Ship your game on Windows, Linux and macOS.</p>
     <div class="actions">{link("/docs/", "Get Started" + icon("arrow-right"), "btn outline")}</div>
@@ -33,11 +33,11 @@ def home():
     </ul></div><a href="/examples/road/"><img alt="Open the source for the Mode 7 sunset road" width="320" height="144" src="/assets/road.webp"></a></section>"""
     cards = [
         ("/tools/blitui/", "BlitUI Designer", "Lay out controls, share themes and connect a button to your game code in the Development SDK.",
-         "blitui-hud.webp", 1660, 924, "Tidelight Survey in the installed Designer"),
-        (DOC + "worlds/tilemaps/", "Maps & Worlds", "Load LDtk or Tiled maps. Use entity factories to spawn actors and stream rooms as the player moves.",
-         "signal.webp", 960, 576, "Signal Ridge running with its LDtk map"),
+         "blitui-hud.webp", 670, 335, "Selecting a Play button in the BlitUI hierarchy"),
+        ("/examples/grove/", "Maps & Worlds", "Load LDtk or Tiled maps. Use entity factories to spawn actors and stream rooms as the player moves.",
+         "signal.webp", 256, 128, "A forest mill drawn from LDtk water and scenery layers"),
         (DOC + "graphics/texture-mapping/", "Automatic Atlas Packing", "Blit packs sprites together and batches compatible draws. The Development SDK also caches assets and evicts unused data.",
-         "packing.svg", 300, 150, "Diagram of loose sprites packed into a single sheet"),
+         "packing.svg", 300, 150, "A hero, tree, chest, crystal and sword packed together, with the sword rotated to fit"),
     ]
     features = '<section class="triptych">' + "".join(
         link(url, f'<img src="/assets/{image}" width="{w}" height="{h}" alt="{alt}"><h2>{title}</h2><p>{text}</p>')
@@ -60,7 +60,7 @@ def home():
         ("layers", "Development Tools", "Use the debugger, profiler, formatter and language server.", "/tools/"),
         ("box", "XPacks", "Add maps, music and scripts to a game after launch.", DOC + "publishing/build-an-expansion/"),
     ])
-    end = f"""<section class="outro"><img class="art" src="/assets/valley.webp" width="424" height="59" alt="">
+    end = f"""<section class="outro"><img class="art" src="/assets/valley.webp" width="1997" height="788" alt="">
     {link("/downloads/", icon("download") + "Build Something with Blit", "btn")}
     <p class="facts">{link("/license/", "Open Source (MIT)")} <b>·</b> {link("/changelog/", "Active Development")} <b>·</b> {link("/showcase/", "Games, Tools, and More")}</p></section>"""
     page("/", "Blit · 2D game engine and programming language",

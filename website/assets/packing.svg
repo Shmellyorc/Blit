@@ -1,11 +1,58 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 150" shape-rendering="crispEdges">
-<defs>
- <g id="tree"><path fill="#25182b" d="M12 2h8v4h4v6h4v12H18v6h-6v-6H4V12h4V6h4z"/><path fill="#167060" d="M13 4h6v4h3v5h4v9H6v-8h4V8h3z"/><path fill="#7ca741" d="M13 4h6v4h3v5h-5v4h-7v3H6v-6h4V8h3z"/><path fill="#ffe888" d="M13 4h6v4h-5v4h-4V8h3z"/><path fill="#d57739" d="M14 22h3v7h-3z"/></g>
- <g id="hero"><path fill="#200f27" d="M9 1h14v4h4v12h-4v13H9V17H5V5h4z"/><path fill="#cf4234" d="M10 3h12v3h3v8H7V6h3zM10 17h12v3H10z"/><path fill="#ff9452" d="M10 3h10v2h-6v2H8V6h2z"/><path fill="#ffd292" d="M10 10h12v6H10zM7 20h3v4H7zm15 0h3v4h-3z"/><path fill="#231733" d="M12 11h2v3h-2zm6 0h2v3h-2z"/><path fill="#5589d8" d="M11 20h10v6h-4v-2h-2v2h-4z"/></g>
- <pattern id="sheet" patternTransform="translate(0 11)" width="32" height="64" patternUnits="userSpaceOnUse"><path fill="#302f50" stroke="#686382" d="M0 0h32v64H0z"/><use href="#hero"/><use y="32" href="#tree"/></pattern>
-</defs>
-<rect width="300" height="150" fill="#141a30"/><rect x="11" y="13" width="107" height="124" rx="5" fill="#252842" stroke="#585971"/>
-<g transform="translate(16 22) scale(1.5)"><use href="#hero"/><use href="#tree" x="32"/><use href="#tree" y="35"/><use href="#hero" x="32" y="35"/></g>
-<path fill="#ff932a" d="M127 72h13v-8l13 11-13 11v-8h-13z"/>
-<rect x="160" y="11" width="128" height="128" fill="url(#sheet)" stroke="#ffcf8e"/>
+ <defs>
+  <g id="runner">
+   <path fill="#251632" d="M4 1h9v2h3v3h-1v4h-2v2h2v5h-3v3H8v-3H7v3H3v-4H1v-5h2V9H1V4h3z"/>
+   <path fill="#ac342e" d="M4 2h9v2h2v2h-3v2h-2V6H7v2H4v2H2V5h2zM4 11h8v2H4z"/>
+   <path fill="#f87634" d="M5 2h6v1h2v2H9V4H6v2H3V4h2zM3 11h5v1H3z"/>
+   <path fill="#ffd075" d="M5 3h4v1H5zM3 5h2v1H3z"/>
+   <path fill="#ffe09f" d="M5 8h8v2H5zM7 7h3v1H7zM2 14h2v2H2zm10 0h2v2h-2z"/>
+   <path fill="#38203b" d="M8 7h1v2H8zm4 0h1v2h-1z"/>
+   <path fill="#4680d4" d="M5 13h6v3H5zm0 3h2v2H5zm4 0h2v2H9z"/>
+   <path fill="#c7703e" d="M4 18h3v1H4zm5 0h3v1H9z"/>
+  </g>
+  <g id="pine">
+   <path fill="#101c30" d="M7 0h3v3h2v3h2v4h2v6h-5v4H6v-4H1v-6h2V6h2V3h2z"/>
+   <path fill="#cd7737" d="M7 14h3v5H7z"/>
+   <path fill="#106553" d="M7 2h3v2h1v3h2v4h2v4h-4v-1H8v2H6v-1H2v-4h2V7h2V4h1z"/>
+   <path fill="#55a445" d="M7 2h3v3h1v3h2v2H9v2H5v2H2v-3h3V7h1V4h1z"/>
+   <path fill="#b7d53f" d="M7 2h2v3h2v2H7v2H5V7h1V4h1zm-2 8h2v2H4v-1h1z"/>
+   <path fill="#fff08c" d="M7 2h2v2H7zM6 5h2v1H6z"/>
+  </g>
+  <g id="chest">
+   <path fill="#231934" d="M2 1h13v2h1v11H1V3h1z"/>
+   <path fill="#ae4727" d="M2 3h13v4H2zm0 5h13v5H2z"/>
+   <path fill="#ffae2c" d="M3 2h11v2H3zM2 6h13v1H2zm1 2h2v5H3zm9 0h2v5h-2z"/>
+   <path fill="#ffe697" d="M3 2h5v1H3zm4 4h3v4H7z"/>
+  </g>
+  <g id="gem">
+   <path fill="#211730" d="M7 0h3v2h2v2h2v2h2v4h-3v2h-2v2H6v-2H4v-2H1V6h2V4h2V2h2z"/>
+   <path fill="#3361d8" d="M7 2h3v1h2v2h1v2h2v2h-3v2h-2v2H7v-2H5V9H2V7h2V5h1V3h2z"/>
+   <path fill="#40dafa" d="M7 2h3v1h2v2h1v2H9v4H7V9H5V7H4V5h2V3h1z"/>
+   <path fill="#ecffff" d="M7 3h2v2H7zm-2 2h2v2H5z"/>
+  </g>
+  <g id="sword">
+   <path fill="#1c132c" d="M5 0h2v2h1v2h1v20h3v4H8v5h1v3H3v-3h1v-5H0v-4h3V4h1V2h1z"/>
+   <path fill="#6599dd" d="M5 3h2v2h1v19H4V5h1z"/>
+   <path fill="#e1fcff" d="M5 4h1v19H4V6h1z"/>
+   <path fill="#fda035" d="M1 25h10v2H1zm3 8h4v2H4z"/>
+   <path fill="#ffe892" d="M1 25h5v1H1zm4 2h2v5H5z"/>
+  </g>
+ </defs>
+ <rect width="300" height="150" fill="#141a30"/>
+ <g stroke="#677195" fill="#222943">
+  <rect x="10" y="11" width="108" height="128" rx="7"/>
+  <rect x="174" y="9" width="104" height="132" rx="4" stroke="#ffcc88"/>
+ </g>
+ <g transform="translate(15 13) scale(2)">
+  <use href="#runner" x="1" y="3"/><use href="#pine" x="1" y="37"/>
+  <use href="#chest" x="28" y="3"/><use href="#gem" x="19" y="43"/>
+  <use href="#sword" x="34" y="24"/>
+ </g>
+ <path fill="#ff962a" d="M128 72h21v-9l13 12-13 12v-9h-21z"/>
+ <g transform="translate(179 13) scale(2.6)">
+  <path stroke="#8188a0" stroke-width=".4" fill="#303554" d="M0 0h36v48H0zM0 21h36M0 36h36M18 0v36"/>
+  <use href="#runner" x="1"/><use href="#pine" x="18"/>
+  <use href="#chest" x="1" y="21"/><use href="#gem" x="18" y="22"/>
+  <use href="#sword" transform="translate(36 36) rotate(90)"/>
+ </g>
 </svg>

@@ -2,7 +2,7 @@
 
 ### Trace startup and shutdown
 
-Save a block as `main.bl` and run `blit main.bl`. With no window, this prints `load`, `enter`, then `exit`.
+Save this first example as `main.bl` and run `blit main.bl`. The first line runs as soon as the file loads. Blit calls `enter` next. Since the program never opens a window or starts background work, Blit goes straight to `exit`. You should see three lines in that order.
 
 ```blit
 print("load")
@@ -18,7 +18,9 @@ end
 
 ### Animate a marker
 
-Blit calls `update` before drawing. Multiply speed by elapsed seconds to move at 60 pixels per second. Close the window to finish.
+Replace the first example with this one. Watch the dot move across the window. When it reaches the right edge, it jumps back to the left.
+
+Blit calls `update` before drawing. At 60 frames per second, `dt` is about 1/60 of a second. Multiplying it by 60 moves the dot about one pixel that frame. At half the frame rate it moves about two pixels per frame, so the speed stays the same.
 
 ```blit
 import window
@@ -40,7 +42,7 @@ end
 
 ### Run a manual loop
 
-Without frame callbacks you control when to poll and present. This loop keeps a blue square on screen.
+Use a manual loop if you want to choose exactly when the game reads input and presents a frame. Leave out the frame callbacks. Here the loop reads events, clears the window, draws a square and shows the result. Closing the window ends the loop.
 
 ```blit
 import window

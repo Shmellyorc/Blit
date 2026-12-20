@@ -22,6 +22,15 @@ for (const button of all(".copy")) {
   });
 }
 
+for (const row of all(".site-header nav")) {
+  row.addEventListener("focusin", ({target}) => {
+    const link = target.getBoundingClientRect();
+    const rail = row.getBoundingClientRect();
+    if (link.left < rail.left + 4 || link.right > rail.right - 4)
+      target.scrollIntoView({block:"nearest", inline:"center"});
+  });
+}
+
 const menus = all("header details");
 document.addEventListener("click", (e) => {
   for (const menu of menus) if (!menu.contains(e.target)) menu.open = false;
@@ -125,6 +134,7 @@ function search() {
     .split(/\s+/)
     .filter((t) => !["the", "a", "how", "to", "in"].includes(t));
   const hits = [];
+  const library = one("main.library");
   for (const row of index) {
     if (!words.every((w) => row.text.includes(w))) continue;
     let score =
@@ -139,6 +149,9 @@ function search() {
               : row.text.includes(query)
                 ? 30
                 : 0;
+    if (library && row.url.startsWith("/stdlib/")) {
+      score += row.key === query + " · stdlib" ? 50 : 10;
+    }
     if (row.url.endsWith("#" + query)) score += 15;
     score += words.filter((w) => row.key.includes(w)).length * 5;
     hits.push({ row, score });

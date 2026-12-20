@@ -95,6 +95,12 @@ PROJECTS = {
         ),
     ],
     "Graphics and sound": [
+        (
+            "grove",
+            "A forest mill in LDtk",
+            "Read the stream from an IntGrid layer, then place scenery from a separate entity layer. Run the example and open signal.webp to see the result.",
+            "signal", 256, 128,
+        ),
         ("road", "A Mode 7 road", "Project a striped texture into the distance. Run the example to save the scene as road.webp.", "road", 320, 144),
         (
             "atlas",
@@ -190,7 +196,7 @@ PROJECTS = {
             "platformer",
             "Signal Ridge",
             "Move with the arrows or A and D. Jump with Space, collect three beacons and reach the relay on an imported course.",
-            "signal",
+            "signal-ridge",
             960,
             576,
         ),
@@ -235,6 +241,7 @@ PROJECTS = {
     ],
 }
 EXTRA = {
+    "grove": ["grove.ldtk"],
     "grid_entities/main": ["actors.bl", "grid.bl", "blit.project", "README.md"],
     "mine/main": ["miner.bl", "assets/mine.ldtk"],
     "observatory": ["ui_showcase.bl", "assets/observatory-en.json", "assets/observatory-fr.json"],

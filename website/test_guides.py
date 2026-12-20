@@ -27,6 +27,7 @@ EXPECTED = {
     "imports-and-exports#private-names-and-constants": "10\n30",
     "errors#release-on-an-early-return": "Leaving\n10",
     "errors#listen-once": "Level 2",
+    "audio-playback#play-a-chime": "Chime finished",
     "audio-playback#mix-without-speakers": "960",
     "enet-multiplayer#send-a-ready-message": "Ready",
     "remote-procedure-calls#send-a-notification": "12",

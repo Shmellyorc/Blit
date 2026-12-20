@@ -2,17 +2,20 @@
 
 ### Play a chime
 
-Save [coin.wav](/assets/coin.wav) beside `main.bl`. This plays it once on the default device. Wait for the clip before ending the script.
+Save [coin.wav](/assets/coin.wav) beside `main.bl`. Play the clip once, then wait for it to finish. You can release the sound as soon as you know you won’t play it again.
 
 ```blit
 import audio
-import time
 
 coin := audio.load("coin.wav")
-audio.play(coin, volume = 0.5)
-await time.wait(audio.length(coin) + 0.1)
+voice := audio.play(coin, volume = 0.5)
+done := audio.finished(voice)
 free(coin)
+await done
+print("Chime finished")
 ```
+
+Keep the sound if you want to play another chime later. Each call to `audio.play` gives you a separate voice. Stopping one won’t cut off the others.
 
 ### Mix without speakers
 

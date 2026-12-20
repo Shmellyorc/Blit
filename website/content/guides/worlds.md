@@ -125,7 +125,7 @@ free(map)
 
 ### Paint a cell
 
-Register an image before writing its tile ID. Read the cell back to confirm the change.
+This map starts with a layer called Ground. Add a blue square as a tileset, paint it into column 2 of row 3, then read the tile ID back. Cell coordinates start at zero.
 
 ```blit
 import tilemap
@@ -144,7 +144,7 @@ free(tile)
 
 ### Inspect a level
 
-Extract the [Arena project](/source/actors.zip) and save the script beside its `maps` folder. Compare the dimensions in cells and pixels.
+Extract the [Arena project](/source/actors.zip) and save this script beside the `maps` folder. The first pair of numbers tells you how many cells fit across and down the level. The second pair gives you the size of the same level in pixels.
 
 ```blit
 import tilemap

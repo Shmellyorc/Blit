@@ -83,6 +83,7 @@ cases = [
     "/showcase/",
     "/partners/",
     LIB + "math/",
+    LIB + "draw/",
     DOC + "graphics/window-and-drawing-surface/",
     "/examples/platformer/",
     "/performance/",
@@ -130,6 +131,12 @@ with sync_playwright() as pw:
             page.evaluate("document.fonts.ready")
             if route == "/":
                 home_type = header_typography(page)
+                bolt = page.locator("#language + .strip > a:first-child svg")
+                assert bolt.evaluate("icon => icon.getBBox().width > 8")
+                assert page.locator(".effects img").evaluate(
+                    'img => getComputedStyle(img).imageRendering === "pixelated"'
+                )
+                assert page.locator(".beacon").evaluate("img => img.naturalWidth >= 1536")
                 assert page.locator(".hero [href^='/downloads/']").count() == 0
             elif route == "/why-blit/":
                 assert header_typography(page) == home_type, (width, "Home and Why Blit header typography")
@@ -141,7 +148,8 @@ with sync_playwright() as pw:
             assert page.locator(".primary-nav [aria-current]").count() == 1
             assert page.locator(".site-header nav").evaluate_all("""rows => {
                 const bounds = rows.map(row => row.getBoundingClientRect());
-                return bounds[0].bottom <= bounds[1].top &&
+                const start = rows.map(row => row.firstElementChild.getBoundingClientRect().left);
+                return start[1] - start[0] >= 16 && bounds[0].bottom <= bounds[1].top &&
                     bounds.every(box => box.left >= 0 && box.right <= innerWidth) &&
                     rows.every(row => {
                         const links = [...row.querySelectorAll('a')];
@@ -160,7 +168,7 @@ with sync_playwright() as pw:
                     page.wait_for_timeout(110)
                     print(width, route, page.evaluate("metrics"), flush=True)
                     page.screenshot(path=out / f"{width}-{slug(route) or 'home'}.png", full_page=True)
-                if os.getenv("AXE") and (route in cases[:10] or route.startswith(("/tools/", "/docs/types/"))):
+                if os.getenv("AXE") and (route in cases[:11] or route.startswith(("/tools/", "/docs/types/"))):
                     page.add_script_tag(path=os.environ["AXE"])
                     errors = page.evaluate(
                         """async () => (await axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}})).violations.map(v=>[v.id,v.nodes[0].target,v.nodes[0].failureSummary])"""
@@ -223,6 +231,25 @@ with sync_playwright() as pw:
         page.keyboard.press("Enter")
         page.wait_for_url(origin + want)
         page.goto(origin + "/docs/")
+    page.goto(origin + LIB + "draw/")
+    page.keyboard.press("Control+k")
+    page.locator("dialog input").fill("draw")
+    page.locator(".results a").first.wait_for()
+    assert page.locator(".results a").first.get_attribute("href") == LIB + "draw/"
+    page.locator("dialog input").fill("draw.clear")
+    page.keyboard.press("Enter")
+    page.wait_for_url(origin + LIB + "draw/#clear")
+    page.locator('.onpage a[href="#clear"][aria-current]').wait_for()
+    assert page.locator(".listing img, pre img").count() == 0
+    page.locator('a[href="#rect"]').first.click()
+    page.locator('.onpage a[href="#rect"][aria-current]').wait_for()
+    page.set_viewport_size({"width": 320, "height": 900})
+    assert page.locator(".scroll").evaluate_all(
+        "tables => tables.length && tables.every(t => t.getBoundingClientRect().right <= innerWidth)"
+    )
+    page.locator(".library .find").click()
+    assert page.locator("dialog input:focus").count() == 1
+    page.keyboard.press("Escape")
     basic = browser.new_page(java_script_enabled=False)
     basic.goto(origin + "/")
     basic.locator(".hero").get_by_role("link", name="Get Started", exact=True).click()

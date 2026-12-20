@@ -842,9 +842,9 @@ an individual row's normal, focused, selected, hovered, or pressed paint.
 ### Skin a color swatch
 
 Both color pickers and color picker buttons paint the swatch in two layers.
-`SWATCH` supplies its backing, and `SWATCH_COLOR` supplies the color sample.
+`SWATCH` supplies its background, and `SWATCH_COLOR` supplies the color sample.
 The sample paint is tinted by the control's current RGBA value. White areas
-show the current color and transparent areas reveal the backing. Use a white
+show the current color and transparent areas reveal the background. Use a white
 image or ninepatch with transparent cutouts to define the sample's shape.
 
 ```blit

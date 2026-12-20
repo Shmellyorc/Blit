@@ -87,7 +87,7 @@ hud.nodes.settings.pressed.connect(open_settings)
 ui.activate(hud.nodes.settings)
 free(hud)"""
     pictures = '''<div class="designer-gallery">
-      <figure><a href="/assets/blitui-hud.webp"><img src="/assets/blitui-hud.webp" width="1660" height="924"
+      <figure><a href="/assets/blitui-survey.webp"><img src="/assets/blitui-survey.webp" width="1660" height="924"
         alt="BlitUI editing the Tidelight HUD with its hierarchy, design canvas and property inspector"></a>
         <figcaption>The Tidelight HUD in the design canvas.</figcaption></figure>
       <figure><a href="/assets/blitui-inventory.webp"><img src="/assets/blitui-inventory.webp" width="1660" height="924" loading="lazy"

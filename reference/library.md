@@ -246,13 +246,15 @@ size, so the same camera can be applied to differently sized targets.
 
 `import font` · `import draw`
 
-Blit embeds DejaVu Sans as its default font. Font handles are explicitly owned.
-Copies and repeated loads share backing data and glyph caches. Texture fonts
-reuse a face when they use the same sheet region, glyph order, and spacing.
-Blit automatically evicts unused faces as they age or the cache fills.
-Each handle has its own fallback list. Editing an image used as a sheet
-leaves existing fonts intact. Load fonts through the project VFS, including
-from mounted archives.
+Blit uses DejaVu Sans until you choose another font. Load a font from your
+project or a mounted archive. Even `font.default()` gives you a handle to
+release with `free()` when you finish using it.
+
+You can use the same font for menus and dialogue with a different fallback
+list for each. Copies and repeated loads share the font data and any glyphs
+Blit has already drawn. Texture fonts can share that work when the sheet
+region, glyph order and spacing match. Editing the sheet leaves existing
+fonts alone. Blit clears unused fonts over time or when the cache fills.
 
 | Function | Behavior |
 | --- | --- |
@@ -399,13 +401,15 @@ blend mode. Sources can be images or canvases. An active drawing target
 cannot also be a source. Source slices keep their own sampling boundaries.
 Texture mapping uses dedicated source textures outside the sprite atlas.
 
-Sprite drawing packs eligible images and slices automatically. Nearest and
-linear draws can use the same atlas placement, and a cached region can serve
-slices wholly inside it. Sprite sampling remains clamped to each requested
-region. Large or frequently edited images use dedicated textures. Atlas pages
-grow as needed within the device's texture allocation limits. Released space
-in a live page is reclaimed after its pending GPU draws complete, with a
-bounded amount of reclamation work per pass.
+Blit packs small sprites and slices into shared textures called atlases.
+You can draw the same sprite with nearest or linear filtering without packing
+it twice. If a slice fits inside a region already in the atlas, Blit can use
+that region too. Each draw samples only the pixels you asked for.
+
+Large images and images you edit often get their own textures. Blit adds
+atlas pages as needed, up to the device’s texture limits. When you free a
+sprite, Blit waits for the GPU to finish any draws that use it. It then
+reclaims space in small batches.
 
 | Function | Behavior |
 | --- | --- |
@@ -455,12 +459,17 @@ cycling, moving feathered clips, projection and wave deformation.
 
 `import image`
 
-Images are explicitly owned resources. Release them with `free`. Copying an
-image creates a new handle with independent edits. Matching encoded data and
-compatible slices share CPU pixel backing until an edit requires independent
-storage. A slice remains valid after its source handle is released. Blit can
-reuse decoded pixels after the last handle is released. It automatically
-evicts unused backings as they age or the cache fills.
+Load a sprite twice if you want to edit one version and keep the original.
+You can also use `image.copy()`. Each call gives you a separate image to
+release with `free()`. Assigning an image to another variable just gives you
+a second name for the same image.
+
+Blit can share pixels across matching loads. A slice can use the
+same pixels. Editing an image makes a private copy of the pixels it needs.
+A slice still works after you free the original.
+
+If the next scene loads the same sprite, Blit may reuse pixels it already
+decoded. Blit clears unused images over time or when it needs the space.
 
 | Function | Behavior |
 | --- | --- |
@@ -472,7 +481,7 @@ evicts unused backings as they age or the cache fills.
 | `image.get_pixel(image, x : int, y : int) -> color`, `image.set_pixel(image, x : int, y : int, color : color) -> void` | Read or write exactly one zero-based pixel. |
 | `image.fill(image, color : color) -> void`, `image.flood_fill(image, x : int, y : int, color : color) -> int` | Fill the entire image or the four-connected region of exactly matching pixels. Flood fill returns the number of changed pixels. |
 | `image.replace_color(image, from : color, to : color) -> int` | Replaces exact RGBA matches and returns the number changed. |
-| `image.slice(image, x : int, y : int, width : int, height : int) -> image`, `image.crop(image, x : int, y : int, width : int, height : int) -> image` | Returns a wholly contained rectangular region. Slicing initially shares backing. Cropping copies the region immediately. |
+| `image.slice(image, x : int, y : int, width : int, height : int) -> image`, `image.crop(image, x : int, y : int, width : int, height : int) -> image` | Choose a rectangle inside the image. A slice shares pixels until an edit. A crop copies them immediately. Free either result when you finish with it. |
 | `image.resize(image, width : int, height : int, linear = false) -> image` | Returns a scaled image. The optional bilinear mode interpolates premultiplied colors before restoring straight RGBA. |
 | `image.rotate(image, degrees : float, linear = false) -> image` | Returns a new image rotated clockwise around its center, expanding the dimensions to contain the result. Whole quarter turns preserve exact pixels. |
 | `image.flip(image, horizontal = true, vertical = false) -> image` | Returns a horizontally or vertically reflected copy. |
@@ -643,21 +652,38 @@ error. Offline output uses the same mixer and returns actual PCM samples.
 | `audio.spatial(voice, position, near = 32, far = 512)`, `audio.listener(position)` | Position a voice and the listener in two dimensions. Distance attenuation is linear between the specified near and far distances. |
 | `audio.render(frames) -> array[float]` | Renders 1 through 480,000 frames in offline mode. The owned array interleaves left and right samples. |
 
-Sounds are owned. Release them with `free`. Active voices retain their sample
-data regardless of the source handle's lifetime. Blit caches decoded samples
-for reuse and automatically evicts unused backings. Voice handles expire on
-completion or stop and use generation checks when slots are reused.
-Subscribe to `audio.finished` or await it before the voice expires. A waiter
-resumes when the voice completes. Device playback and mixer automation use
-the audio clock, which keeps running when the scaled game clock is paused.
+A sound is the clip you load. A voice is one playback of that clip.
+For example, playing the same bell twice gives you two voices you can
+pause or stop separately.
 
-Streamed sounds share source metadata. For music in a BLITPACK, the sound
-retains the resolved archive, so new and existing voices still work after
-unmounting it. Keep loose files in place while using them. In device mode a
-worker thread decodes upcoming pages and performs seeks. Stream sample rates
-range from 1,000 through 192,000 Hz. A VM can play up to 128 streamed voices
-at a time. Formats without duration metadata may require a bounded-memory
-scan on load. Vorbis seeking through the VFS may decode from the beginning.
+Call `free()` on the sound when you no longer need to play it again.
+Anything already playing will keep going. Blit caches decoded samples and
+clears unused audio over time. You don’t need to manage the cache.
+
+A paused voice is still valid. Once playback finishes or you stop the voice,
+its handle expires. That handle can never control a later playback, even
+if you play the same clip again.
+
+To wait for the bell, use `await audio.finished(voice)` while the voice is
+still valid. To respond without waiting, connect a listener to the signal.
+Blit owns the signal. The listener receives `FINISHED` when the clip reaches
+the end, `STOPPED` when you stop it, or `ERROR` if a stream read fails.
+
+Pausing the game clock won’t pause the music. Device playback, fades and
+other mixer changes follow the audio clock. Call `audio.pause(voice)` if
+you want the sound to pause with the game.
+
+For a long track, use `audio.stream()`. Blit shares information about the
+track but lets each voice play from its own position. With device output,
+Blit reads ahead and handles seeks on a worker thread. You can play up to
+128 streamed voices per VM at sample rates from 1,000 to 192,000 Hz.
+
+Keep loose music files in place during playback. If you opened the music
+from a BLITPACK, the sound keeps access to that archive after you unmount
+it. Both existing and new voices can still use the sound. If the format
+omits the duration, Blit may scan the file in small chunks when you load
+it. Seeking in a Vorbis file through the VFS may require decoding from
+the start.
 
 ### Audio buses
 
@@ -1305,10 +1331,13 @@ free(map)
 
 ### Room streaming
 
-Create a stream to keep a selected set of rooms loaded. The stream borrows
-its world catalog and owns each loaded room. Keep the catalog open while
-selecting rooms. Multiple streams can share one catalog and maintain
-independent sets of rooms.
+Use a room stream to keep nearby rooms ready as the player walks through
+a world. Loading the same room again gives you its current state. Two
+streams can use the same world and keep different rooms loaded.
+
+Keep the world catalog open while selecting rooms. Let the stream manage
+the rooms it loads. When you leave the world, free the stream first, then
+free the catalog once all streams have finished with it.
 
 | Function | Result |
 | --- | --- |
@@ -1609,11 +1638,11 @@ Use `resource.watch(asset, path)` during development from source. Pass an
 image or decoded sound and an existing loose file in the project. Blit checks
 up to 64 watches on unscaled quarter-second intervals using file size and
 timestamps. A same-size edit must change a timestamp reported by the file
-system. Blit decodes detected changes using the preload worker and publishes
-a successful replacement at the next safe frame boundary. Existing aliases
-see the replacement. Independent
-image copies and slices, other sound handles and active voices retain their
-backing data. Streamed sounds use their existing streaming lifecycle.
+system. When the file changes, Blit decodes it in the background and
+applies a successful update between frames. All names for the watched
+handle see the update. Existing image copies and slices keep their pixels.
+Other sound handles and voices already playing keep their original audio.
+Streaming still follows the usual rules for streamed sounds.
 
 `resource.info(asset)` includes `reload_state`, `reloads` and
 `reload_error` for a watched asset. A missing or invalid file leaves the
@@ -1626,11 +1655,14 @@ after `window.present()`. Headless games can service them with `input.poll()`.
 
 `import ui`
 
-UI nodes are native owners. A container takes responsibility for its
-children until they are detached or moved to another container. A container
-factory can consume an owned array of unattached nodes or take a single
-owned child. A factory validates the entire input before transferring
-ownership. After a successful call, the child array has been released.
+Free the root of a menu when you close it. Its containers free their
+children for you. If you move a child to another container, the new parent
+takes care of it. If you detach it, attach it elsewhere or free it yourself.
+
+You can give a new container a single unattached control or an array of
+unattached controls that you own. Blit checks every child before accepting
+any of them. On success, the container takes the children and Blit frees
+the array. If the call fails, you still own your controls and the array.
 
 | Container | Layout |
 | --- | --- |
@@ -1725,7 +1757,7 @@ zero-based child index. A tab panel without an eligible page returns `-1`.
 Fold panels expose a boolean value. Both emit `changed` when explicitly
 updated by input or script. Skin their headers and page using `ui.part.TAB`,
 `FOLD_HEADER`, and `PAGE`. A collapsed fold hides its page skin while retaining
-its header and the panel's background. A canvas view's backing paint uses
+its header and the panel's background. Set the background of a canvas view with
 `ui.part.CANVAS`. Display it on a separate drawing target from its source.
 
 Padding and margin accept one number, a `vec2(horizontal, vertical)`, or
@@ -3227,7 +3259,7 @@ the `mount_id` and whether `scripts_allowed` was requested. Inspection
 opens and validates the archive directory and manifest. Mounting checks the
 running game, dependencies and conflicts before it exposes content to the VFS.
 
-Open files and resources keep their backing archive after unmount. Existing
+Unmounting a pack leaves files and resources you already opened usable. Existing
 instances and callbacks keep their compiled code through VM shutdown. A scene
 created by expansion code resolves `scene.add` paths within its pack. A later
 mount of the same expansion receives a fresh code namespace and module state.

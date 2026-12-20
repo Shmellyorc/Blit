@@ -188,7 +188,7 @@ and allocation and release sites when known. Live collection entries include
 their sizes. The response includes allocation and native-resource counts, total
 tracked bytes, and whether the release history is complete. Managed values in
 the variable view show whether their binding or containing collection owns the
-reference. Tracked bytes cover heap slots and their Blit-owned backing storage.
+reference. The byte count includes heap slots and the data Blit stores for them.
 
 ## Crash reports
 
