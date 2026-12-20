@@ -3,6 +3,7 @@
   "defaultGridSize": 4,
   "defaultLevelBgColor": "#113355",
   "defs": {
+    "layers": [{"uid": 15, "identifier": "Actors", "type": "Entities"}],
     "tilesets": [
       {"uid": 1, "identifier": "Colors", "relPath": "art/colors.png", "tileGridSize": 4,
         "padding": 0, "spacing": 0, "customData": [{"tileId": 0, "data": "brick"}]}

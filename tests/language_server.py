@@ -685,17 +685,27 @@ hud.alignment_guides(owner, tolerance = vec2(1, 0), preview_overlay = layer)
     assert replace(level, version + 75) == []
     hints = client.query("textDocument/signatureHelp", choose(source_uri, level, 2, "map ="))
     assert "map : tilemap" in hints["signatures"][0]["label"] and "-> dict" in hints["signatures"][0]["label"], hints
-    unfinished = level + "tilemap.layer_kind.\n"
+    unfinished = level + "tilemap.layer_type.\ntilemap.layer_kind.\ntilemap.lay\n"
     replace(unfinished, version + 76)
-    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 3, "tilemap.layer_kind.", True))
-    assert {item["label"] for item in choices} == {"TILES", "AUTO_TILES", "INT_GRID", "ENTITIES", "IMAGE", "GROUP"} | ENUM_TYPE_METHODS, choices
+    layer_types = {"TILES", "AUTO_TILES", "INT_GRID", "ENTITIES", "IMAGE", "GROUP"} | ENUM_TYPE_METHODS
+    for row, name in [(3, "layer_type"), (4, "layer_kind")]:
+        choices = client.query("textDocument/completion", choose(source_uri, unfinished, row, f"tilemap.{name}.", True))
+        assert {item["label"] for item in choices} == layer_types, choices
+    choices = client.query("textDocument/completion", choose(source_uri, unfinished, 5, "tilemap.lay", True))
+    assert {"layer", "layer_index", "layer_type", "layer_kind"} <= {item["label"] for item in choices}, choices
 
     named_layers = (
         'import tilemap\nmap := tilemap.load("demo.ldtk")\n'
-        'layer := tilemap.layer_index(map, name = "Terrain")\ncell := tilemap.get(map, 0, 0, layer = "Terrain")\n'
+        'layer := tilemap.layer(map, name = "Terrain")\n'
+        'legacy := tilemap.layer_index(map, name = "Terrain")\n'
+        'info := tilemap.layer_info(map, layer)\n'
+        'layer_type : tilemap.layer_type = info.type\n'
+        'layer_kind : tilemap.layer_kind = info.kind\n'
     )
     assert replace(named_layers, version + 77) == []
     hints = client.query("textDocument/signatureHelp", choose(source_uri, named_layers, 2, "name ="))
+    assert "layer(map : tilemap, name : string)" in hints["signatures"][0]["label"], hints
+    hints = client.query("textDocument/signatureHelp", choose(source_uri, named_layers, 3, "name ="))
     assert "name : string" in hints["signatures"][0]["label"], hints
 
     entities = 'import tilemap\nmap := tilemap.load("demo.ldtk")\nentities := tilemap.entities(map, "Actors", include_raw = true)\n'

@@ -61,7 +61,7 @@ assert(tilemap.get(map, 1, 1) == first and tilemap.dirty_region(map) == nil)
 
 tilemap.fill(map, rect(0, 0, 40, 40), first, "Overlay")
 tilemap.move_layer(map, "Overlay", 0)
-assert(tilemap.layer_index(map, "Ground") == 1)
+assert(tilemap.layer(map, "Ground") == 1)
 assert(tilemap.get(map, 32, 32) == first and tilemap.get(map, 32, 32, "Ground") == 0)
 assert(tilemap.dirty_region(map, 0, reset = true) == rect(0, 0, 40, 40))
 tilemap.resize(map, 35, 33)
@@ -76,7 +76,7 @@ assert(tilemap.get(map, 98, 36, "Ground") == 0 and tilemap.get(map, 31, 32, "Gro
 tilemap.clear(map, layer = "Overlay")
 assert(tilemap.get(map, 0, 0, "Overlay") == 0 and tilemap.get(map, 1, 1, "Ground") == first)
 tilemap.remove_layer(map, "Overlay")
-assert(tilemap.layer_index(map, "Overlay") == nil and tilemap.layer_index(map, "Ground") == 0)
+assert(tilemap.layer(map, "Overlay") == nil and tilemap.layer(map, "Ground") == 0)
 free(map)
 
 map = tilemap.create(0, 0, 4, 4)

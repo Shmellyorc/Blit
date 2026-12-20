@@ -227,9 +227,9 @@ bool lsp_builtin_reference(Text name, WireOutput *markdown)
     if (library) {
         wire_raw(markdown, "\n## Module functions\n\n");
         for (size_t i = 0;; ++i) {
-            NativeId id = native_library_function_at(library, i);
-            if (id == NATIVE_COUNT) break;
-            reference_callable(markdown, &program, natives[id].name, signature(&program, id, true));
+            NativeLibraryFunction function = native_library_function_at(library, i);
+            if (function.id == NATIVE_COUNT) break;
+            reference_callable(markdown, &program, function.name, signature(&program, function.id, true));
         }
     }
     return true;
@@ -650,11 +650,11 @@ static void complete_members(Completion *list, const Program *program, const Mod
     const Import *import = module && !qualified ? module_import(module, name) : NULL;
     if (import && import->library) {
         for (size_t i = 0;; ++i) {
-            NativeId id = native_library_function_at(import->library, i);
-            if (id == NATIVE_COUNT) {
+            NativeLibraryFunction function = native_library_function_at(import->library, i);
+            if (function.id == NATIVE_COUNT) {
                 break;
             }
-            complete_callable(list, program, natives[id].name, 3, signature(program, id, true));
+            complete_callable(list, program, function.name, 3, signature(program, function.id, true));
         }
         size_t count;
         const NativeConstantGroup *groups = native_constant_groups(import->library, &count);

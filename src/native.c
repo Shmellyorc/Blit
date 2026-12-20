@@ -2447,7 +2447,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_TILEMAP_WORLD_POSITION] = {TEXT("world_position"), tilemap_parameters, 1, 1, TYPE_VEC2},
     [NATIVE_TILEMAP_BACKGROUND_COLOR] = {TEXT("background_color"), tilemap_parameters, 1, 1, TYPE_ANY},
     [NATIVE_TILEMAP_BACKGROUND_IMAGE] = {TEXT("background_image"), tilemap_parameters, 1, 1, TYPE_ANY},
-    [NATIVE_TILEMAP_LAYER_INDEX] = {TEXT("layer_index"), tilemap_layer_index_parameters, 2, 2, TYPE_ANY},
+    [NATIVE_TILEMAP_LAYER_INDEX] = {TEXT("layer"), tilemap_layer_index_parameters, 2, 2, TYPE_ANY},
     [NATIVE_TILEMAP_ENTITIES] = {TEXT("entities"), tilemap_entities_parameters, 2, 3, TYPE_ARRAY},
     [NATIVE_TILEMAP_REGISTER_ENTITY] = {TEXT("register_entity"), tilemap_register_entity_parameters, 3, 4, TYPE_VOID},
     [NATIVE_TILEMAP_BUILD_COLLISION] = {TEXT("build_collision"), tilemap_build_collision_parameters, 3, 6, TYPE_TILE_COLLISION},
@@ -2891,7 +2891,7 @@ const NativeLibrary *native_library(Text name)
     return NULL;
 }
 
-NativeId native_library_function_at(const NativeLibrary *library, size_t index)
+NativeLibraryFunction native_library_function_at(const NativeLibrary *library, size_t index)
 {
     static const struct { NativeId library, first, last; } additions[] = {
         {NATIVE_MATH_DIV, NATIVE_MATH_MIN, NATIVE_MATH_MOVE_TOWARD_ANGLE},
@@ -2929,29 +2929,33 @@ NativeId native_library_function_at(const NativeLibrary *library, size_t index)
     size_t count = (size_t)(library->last - library->first) + 1;
     if (index < count) {
         NativeId id = (NativeId)(library->first + index);
-        if (id == NATIVE_LEGACY_FONT_CREATE) return NATIVE_FONT_CREATE;
-        if (id == NATIVE_LEGACY_FONT_FROM_IMAGE) return NATIVE_FONT_FROM_IMAGE;
-        return id;
+        if (id == NATIVE_LEGACY_FONT_CREATE) id = NATIVE_FONT_CREATE;
+        if (id == NATIVE_LEGACY_FONT_FROM_IMAGE) id = NATIVE_FONT_FROM_IMAGE;
+        return (NativeLibraryFunction){id, natives[id].name};
     }
     index -= count;
     for (size_t i = 0; i < sizeof additions / sizeof *additions; ++i) {
         if (additions[i].library == library->first) {
             count = (size_t)(additions[i].last - additions[i].first) + 1;
             if (index < count) {
-                return (NativeId)(additions[i].first + index);
+                NativeId id = (NativeId)(additions[i].first + index);
+                return (NativeLibraryFunction){id, natives[id].name};
             }
             index -= count;
         }
     }
-    return NATIVE_COUNT;
+    if (library->first == NATIVE_TILEMAP_CREATE && index == 0) {
+        return (NativeLibraryFunction){NATIVE_TILEMAP_LAYER_INDEX, TEXT("layer_index")};
+    }
+    return (NativeLibraryFunction){.id = NATIVE_COUNT};
 }
 
 NativeId native_library_function(const NativeLibrary *library, Text name)
 {
     for (size_t i = 0;; ++i) {
-        NativeId id = native_library_function_at(library, i);
-        if (id == NATIVE_COUNT || text_equal(natives[id].name, name)) {
-            return id;
+        NativeLibraryFunction function = native_library_function_at(library, i);
+        if (function.id == NATIVE_COUNT || text_equal(function.name, name)) {
+            return function.id;
         }
     }
 }
@@ -3267,6 +3271,7 @@ const NativeEnum *native_enums(size_t *count)
         {NATIVE_TWEEN_PROPERTY, TEXT("state"), TYPE_TWEEN_STATE, tween_states, TWEEN_STATE_COUNT},
         {NATIVE_TILEMAP_CREATE, TEXT("projection"), TYPE_TILEMAP_PROJECTION, tilemap_projections, TILEMAP_PROJECTION_COUNT},
         {NATIVE_TILEMAP_CREATE, TEXT("format"), TYPE_TILEMAP_FORMAT, tilemap_formats, TILE_IMPORT_FORMAT_COUNT},
+        {NATIVE_TILEMAP_CREATE, TEXT("layer_type"), TYPE_TILEMAP_LAYER_KIND, tilemap_layer_kinds, TILE_LAYER_KIND_COUNT},
         {NATIVE_TILEMAP_CREATE, TEXT("layer_kind"), TYPE_TILEMAP_LAYER_KIND, tilemap_layer_kinds, TILE_LAYER_KIND_COUNT},
         {NATIVE_TILEMAP_CREATE, TEXT("entity_kind"), TYPE_TILEMAP_ENTITY_KIND, tilemap_entity_kinds, TILE_ENTITY_KIND_COUNT},
         {NATIVE_TILEMAP_CREATE, TEXT("navigation_block"), TYPE_TILEMAP_NAVIGATION_BLOCK,

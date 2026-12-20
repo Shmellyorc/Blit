@@ -7060,10 +7060,11 @@ static bool tilemap_layer_record(Vm *vm, const Frame *frame, const Tilemap *map,
 {
     const TileLayerSource *source = tilemap_layer_source(map, index);
     Value nil = {.kind = VALUE_NIL};
+    Value type = {VALUE_ENUM, {.enumeration = {TYPE_TILEMAP_LAYER_KIND, source->kind}}};
     const TilemapField fields[] = {
         {"name", tilemap_text(info.name)}, {"index", value_integer(index)},
         {"offset", value_vec2(info.offset.x, info.offset.y)}, {"opacity", {VALUE_FLOAT, {.decimal = info.opacity}}},
-        {"visible", value_bool(info.visible)}, {"kind", {VALUE_ENUM, {.enumeration = {TYPE_TILEMAP_LAYER_KIND, source->kind}}}},
+        {"visible", value_bool(info.visible)}, {"type", type}, {"kind", type},
         {"id", source->id ? value_integer(source->id) : nil}, {"iid", tilemap_text(source->iid)},
         {"definition_uid", source->definition_uid >= 0 ? value_integer(source->definition_uid) : nil},
         {"size", value_vec2(source->size.x, source->size.y)}, {"cell_size", value_vec2(source->cell_size.x, source->cell_size.y)},

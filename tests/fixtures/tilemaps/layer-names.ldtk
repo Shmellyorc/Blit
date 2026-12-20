@@ -1,0 +1,33 @@
+{
+  "defaultGridSize": 4,
+  "defs": {
+    "layers": [
+      {"uid": 3, "identifier": "Actors", "type": "Entities"},
+      {"uid": 4, "identifier": "Triggers", "type": "Entities"},
+      {"uid": 5, "identifier": "Walls", "type": "IntGrid"},
+      {"uid": 6, "identifier": "Hazards", "type": "IntGrid"},
+      {"uid": 7, "identifier": "Floor", "type": "Tiles"},
+      {"uid": 8, "identifier": "Ceiling", "type": "Tiles"}
+    ],
+    "tilesets": [
+      {"uid": 1, "identifier": "Colors", "relPath": "art/colors.png", "tileGridSize": 4}
+    ]
+  },
+  "levels": [{
+    "identifier": "Room", "pxWid": 8, "pxHei": 4,
+    "layerInstances": [
+      {"layerDefUid": 3, "__identifier": "Entities", "__type": "Entities",
+        "entityInstances": [{"__identifier": "Player", "iid": "player", "px": [0, 0]}]},
+      {"layerDefUid": 4, "__identifier": "Entities", "__type": "Entities",
+        "entityInstances": [{"__identifier": "Door", "iid": "door", "px": [4, 0]}]},
+      {"layerDefUid": 5, "__identifier": "IntGrid", "__type": "IntGrid",
+        "__cWid": 2, "__cHei": 1, "intGridCsv": [1, 0]},
+      {"layerDefUid": 6, "__identifier": "IntGrid", "__type": "IntGrid",
+        "__cWid": 2, "__cHei": 1, "intGridCsv": [0, 2]},
+      {"layerDefUid": 7, "__identifier": "Tiles", "__type": "Tiles", "__tilesetDefUid": 1,
+        "gridTiles": [{"px": [0, 0], "src": [0, 0], "t": 0}]},
+      {"layerDefUid": 8, "__identifier": "Tiles", "__type": "Tiles", "__tilesetDefUid": 1,
+        "gridTiles": [{"px": [4, 0], "src": [4, 0], "t": 1}]}
+    ]
+  }]
+}

@@ -642,7 +642,7 @@ tilemap	pixel_size	function	vec2	map : tilemap
 tilemap	world_position	function	vec2	map : tilemap
 tilemap	background_color	function	any	map : tilemap
 tilemap	background_image	function	any	map : tilemap
-tilemap	layer_index	function	any	map : tilemap	name : string
+tilemap	layer	function	any	map : tilemap	name : string
 tilemap	entities	function	array	map : tilemap	layer : any	?include_raw : bool
 tilemap	register_entity	function	void	registry : dict	identifier : string	factory : fn	?arguments : array
 tilemap	build_collision	function	tile_collision	map : tilemap	layer : any	world : physics_world	?position : vec2	?material : any	?values : any
@@ -669,6 +669,7 @@ tilemap	move_layer	function	void	map : tilemap	layer : any	position : int
 tilemap	dirty_region	function	any	map : tilemap	?layer : any	?reset : bool
 tilemap	instantiate	function	any	registry : dict	entity : dict
 tilemap	raycast	function	any	map : tilemap	start : vec2	finish : vec2	?layer : any
+tilemap	layer_index	function	any	map : tilemap	name : string
 pathfinding	grid	function	path_grid	width : int	height : int	?diagonals : bool	?corners : path_corners
 pathfinding	size	function	vec2	grid : path_grid
 pathfinding	contains	function	bool	grid : path_grid	cell : vec2
@@ -1182,6 +1183,12 @@ tilemap	projection.ISOMETRIC	enum	1
 tilemap	format.AUTO	enum	0
 tilemap	format.LDTK	enum	1
 tilemap	format.TILED	enum	2
+tilemap	layer_type.TILES	enum	0
+tilemap	layer_type.AUTO_TILES	enum	1
+tilemap	layer_type.INT_GRID	enum	2
+tilemap	layer_type.ENTITIES	enum	3
+tilemap	layer_type.IMAGE	enum	4
+tilemap	layer_type.GROUP	enum	5
 tilemap	layer_kind.TILES	enum	0
 tilemap	layer_kind.AUTO_TILES	enum	1
 tilemap	layer_kind.INT_GRID	enum	2

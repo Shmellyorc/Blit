@@ -10,7 +10,7 @@
   "fieldInstances": [{"__identifier": "LevelName", "__value": "Arena"}, {"__identifier": "Danger", "__value": 2}],
   "layerInstances": [
     {
-      "__identifier": "Actors",
+      "__identifier": "Entities",
       "__type": "Entities",
       "iid": "test-actors",
       "layerDefUid": 15,

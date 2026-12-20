@@ -88,6 +88,8 @@ input.action_released Test for the frame in which an action became inactive.
 input.action_value Read the mapped strength of an action.
 tilemap.load Load a map from an LDtk or Tiled project. The caller owns the map.
 tilemap.objects Read an object layer into an owned array.
+tilemap.layer Find a layer by its exact name and return its zero-based index or nil.
+tilemap.layer_index Compatibility alias for tilemap.layer.
 tilemap.info Return an owned snapshot of level metadata.
 tilemap.background_color Read the imported level’s background color when present.
 tilemap.background_image Return an owned background image or nil if absent.

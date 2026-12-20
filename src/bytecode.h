@@ -543,6 +543,11 @@ typedef struct {
 } NativeLibrary;
 
 typedef struct {
+    NativeId id;
+    Text name;
+} NativeLibraryFunction;
+
+typedef struct {
     Text name;
     Value value;
     const char *description;
@@ -565,7 +570,7 @@ typedef struct {
 NativeId native_builtin_at(size_t index);
 const NativeLibrary *native_library(Text name);
 const NativeLibrary *native_libraries(size_t *count);
-NativeId native_library_function_at(const NativeLibrary *library, size_t index);
+NativeLibraryFunction native_library_function_at(const NativeLibrary *library, size_t index);
 NativeId native_library_function(const NativeLibrary *library, Text name);
 const NativeConstantGroup *native_constant_groups(const NativeLibrary *library, size_t *count);
 const NativeConstantGroup *native_constant_group(const NativeLibrary *library, Text name);

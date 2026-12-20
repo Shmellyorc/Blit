@@ -29,7 +29,8 @@ fn load_room(index : int)
     current = index
     room = tilemap.load_room(stream, index)
     room.data.collision = tilemap.build_collision(room.map, "Rock", space)
-    room.data.entities = tilemap.entities(room.map, "Actors")
+    actors_layer := tilemap.layer(room.map, "Actors")
+    room.data.entities = tilemap.entities(room.map, actors_layer)
     for entity in room.data.entities then
         if entity.identifier == "Miner" then
             if miner == nil then

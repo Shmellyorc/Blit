@@ -30,7 +30,8 @@ easing.curve LINEAR advances evenly. IN, OUT and IN_OUT apply a curve at the sta
 tween.state Check whether a timeline is idle, running or paused. Distinguish natural completion from cancellation or an explicit stop.
 tilemap.projection ORTHOGONAL lays tiles out in rows and columns. ISOMETRIC projects the grid onto diagonal screen axes.
 tilemap.format AUTO detects the map format. Select LDTK or TILED to require the corresponding importer.
-tilemap.layer_kind Branch on the imported layer type before reading tiles, generated tiles, integer cells, entities, background images or grouped layers.
+tilemap.layer_type Branch on the imported layer type before reading tiles, generated tiles, integer cells, entities, background images or grouped layers.
+tilemap.layer_kind Compatibility alias for tilemap.layer_type.
 tilemap.entity_kind Distinguish ordinary entities and tile objects from text and geometric shapes. A polygon closes its last edge while a polyline remains open.
 tilemap.navigation_block Select which cells block navigation. OCCUPIED blocks tiles, EMPTY blocks gaps, SOLID checks collision shapes and NEVER adds no blocked cells.
 pathfinding.corners For a diagonal move, STRICT requires both side cells to be open, ONE_OPEN requires at least one and ALLOW ignores both side cells.

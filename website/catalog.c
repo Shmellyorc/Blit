@@ -15,10 +15,10 @@ static void parameters(const ParameterInfo *values, uint32_t count, uint32_t req
     puts("");
 }
 
-static void signature(const char *module, const Native *fn, const char *kind)
+static void signature(const char *module, const char *name, const Native *fn, const char *kind)
 {
     if (fn != &native_dict_add) exported[fn - natives] = true;
-    printf("%s\t%s\t%s\t%s", module, fn->name.data, kind, type_name(fn->result));
+    printf("%s\t%s\t%s\t%s", module, name, kind, type_name(fn->result));
     parameters(fn->parameters, fn->parameter_count, fn->minimum_arguments);
 }
 
@@ -26,14 +26,14 @@ int main(void)
 {
     for (size_t i = 0; native_builtin_at(i) != NATIVE_COUNT; ++i) {
         NativeId id = native_builtin_at(i);
-        signature("core", &natives[id], "function");
+        signature("core", natives[id].name.data, &natives[id], "function");
     }
-    signature("core", &native_dict_add, "function");
+    signature("core", native_dict_add.name.data, &native_dict_add, "function");
     for (Type type = TYPE_ANY; type < TYPE_BUILTIN_COUNT; ++type) {
         for (size_t i = 0;; ++i) {
             NativeId id = native_static_method_at(type, i);
             if (id == NATIVE_COUNT) break;
-            signature(type_name(type), &natives[id], "static");
+            signature(type_name(type), natives[id].name.data, &natives[id], "static");
         }
     }
     size_t count;
@@ -41,9 +41,9 @@ int main(void)
     for (size_t i = 0; i < count; ++i) {
         const NativeLibrary *lib = libraries + i;
         for (size_t j = 0;; ++j) {
-            NativeId id = native_library_function_at(lib, j);
-            if (id == NATIVE_COUNT) break;
-            signature(lib->name.data, &natives[id], "function");
+            NativeLibraryFunction function = native_library_function_at(lib, j);
+            if (function.id == NATIVE_COUNT) break;
+            signature(lib->name.data, function.name.data, &natives[function.id], "function");
         }
         size_t groups;
         const NativeConstantGroup *constants = native_constant_groups(lib, &groups);
@@ -78,7 +78,7 @@ int main(void)
             if (!m.name.length) break;
             NativeId id = native_method(t, m.name);
             if (t == TYPE_RANDOM_GENERATOR) id = NATIVE_RANDOM_SEED + i;
-            if (id != NATIVE_COUNT) signature(type_name(t), &natives[id], "method");
+            if (id != NATIVE_COUNT) signature(type_name(t), natives[id].name.data, &natives[id], "method");
             else if (m.type == TYPE_FN) {
                 printf("%s\t%s\tmethod\t%s", type_name(t), m.name.data, type_name(m.call_result));
                 parameters(m.parameters, m.parameter_count, m.minimum_arguments);
@@ -86,7 +86,7 @@ int main(void)
         }
     }
     for (NativeId id = NATIVE_ENUM_NAMES; id <= NATIVE_ENUM_CONTAINS; ++id)
-        signature("enum", &natives[id], "method");
+        signature("enum", natives[id].name.data, &natives[id], "method");
     for (size_t i = 0; i < NATIVE_COUNT; ++i) {
         // Compatibility slots are available only to compiled images.
         if (i == NATIVE_V3_WINDOW_CREATE || i == NATIVE_V3_WINDOW_SET_VIEWPORT ||

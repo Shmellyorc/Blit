@@ -938,8 +938,8 @@ the earliest created layer until you change the order.
 | `tilemap.size(map)`, `tilemap.tile_size(map)`, `tilemap.in_bounds(map, x, y)` | Query map size in cells, cell size in pixels, and supported coordinates. |
 | `tilemap.pixel_size(map)`, `tilemap.world_position(map)` | Query the level's pixel size and its authored placement in the world. |
 | `tilemap.add_layer(map, name, opacity = 1, offset = vec2(0, 0), visible = true) -> int` | Returns a zero-based layer index. `offset` is in world pixels. |
-| `tilemap.layer_count(map)`, `tilemap.layer_info(map, layer)` | Query the count or get an owned layer dictionary with its index, name, kind, offset, opacity, visibility and available editor metadata. |
-| `tilemap.layer_index(map, name)` | Return the zero-based index for an exact, case-sensitive layer name, or nil for a missing name. If names repeat, the first layer in draw order matches. |
+| `tilemap.layer_count(map)`, `tilemap.layer_info(map, layer)` | Query the count or get an owned layer dictionary with its index, name, type, offset, opacity, visibility and available editor metadata. |
+| `tilemap.layer(map, name)` | Return the zero-based index for an exact, case-sensitive layer name, or nil for a missing name. If names repeat, the first layer in draw order matches. |
 | `tilemap.set_layer(map, layer, visible, opacity, offset)` | Changes only supplied options. |
 | `tilemap.add_tileset(map, sheet, tile_width, tile_height, margin = 0, spacing = 0, offset = vec2(0, 0)) -> int` | Returns the first new tile ID. Omitted tile dimensions take the map's cell size. Complete sheet cells are assigned consecutively in row-major order. The map keeps the original sheet pixels after edits to or release of the source image. |
 | `tilemap.set(map, x, y, tile, layer = 0, flip_x = false, flip_y = false, rotation = 0)` | Sets a cell. Tile zero erases it. Rotation is clockwise in multiples of 90 degrees, applied after flips. |
@@ -965,7 +965,7 @@ Deep copies of owners containing a map are unsupported.
 Functions with a `layer` argument accept a name or a zero-based index.
 For example, `tilemap.get(map, 4, 2, layer = "Terrain")` reads a named layer.
 A missing name raises an error when used in an operation. Resolve a name
-once with `tilemap.layer_index` and reuse the index for repeated cell
+once with `tilemap.layer` and reuse the index for repeated cell
 queries. Drawing, collision and properties keep their numeric `-1`
 conventions as listed above.
 
@@ -982,7 +982,7 @@ rotation as individual cell edits.
 | `tilemap.clear(map, layer = 0, region = nil)` | Clears tile cells in the selected layer. Omit the region to clear the whole layer. Pass `layer = nil` to clear cells across every layer. Image layers, entity records, and layer settings are kept. |
 | `tilemap.resize(map, width, height)` | Changes a finite map's logical and pixel extent. Cells within both the old and new bounds keep their positions. New cells start empty. Imported layer metadata keeps its authored dimensions. |
 | `tilemap.remove_layer(map, layer)` | Removes a layer, its cells, and its layer-specific data. Later layers shift down. |
-| `tilemap.move_layer(map, layer, position)` | Moves a layer to a zero-based index in the final draw order. Use `tilemap.layer_index` again if you cached the indices of affected layers. |
+| `tilemap.move_layer(map, layer, position)` | Moves a layer to a zero-based index in the final draw order. Use `tilemap.layer` again if you cached the indices of affected layers. |
 | `tilemap.dirty_region(map, layer = 0, reset = false) -> any` | Returns an integral rectangle containing cell changes since the last reset, or `nil` when there are none. Pass `reset = true` to read and clear it in one call. Imported maps start with an empty dirty region. |
 
 Cell edits affecting imported artwork replace overlapping art anchored
@@ -1052,10 +1052,21 @@ UID and IID are nil.
 | `tilesets` | Array of imported tileset records with `name`, `source_path`, `image_path`, `image_size`, `tile_size`, `offset`, `margin`, `spacing`, `uid`, `first_gid`, `first_tile` and `tile_count`. `first_tile` is the first Blit tile ID of a contiguous sheet. |
 
 Layer records include `index`, `name`, `offset`, `opacity`, `visible`, `parallax`,
-`kind`, `id`, `iid`, `definition_uid`, `size`, `cell_size` and
-`image_path`. The `kind` field uses `tilemap.layer_kind.TILES`,
+`type`, `id`, `iid`, `definition_uid`, `size`, `cell_size` and
+`image_path`. The `type` field uses `tilemap.layer_type.TILES`,
 `AUTO_TILES`, `INT_GRID`, `ENTITIES`, `IMAGE` or `GROUP`.
 Asset paths retain the editor's relative references.
+
+LDtk reads the layer definition's identifier by UID and falls back to the
+layer instance's identifier when no definition name is available. Tiled
+reads each layer's name. Look up layers of the same type by their individual
+names. For example, find `Actors` with `tilemap.layer(map, "Actors")` and
+pass that index to `tilemap.entities(map, layer)`. Inspect
+`tilemap.layer_info(map, layer).type` to check the layer's type.
+
+`tilemap.layer_index`, `tilemap.layer_kind` and the layer record's `kind`
+field remain available as aliases of `tilemap.layer`, `tilemap.layer_type`
+and `type`.
 
 Use `tilemap.background_color(map)`, `tilemap.pixel_size(map)` and
 `tilemap.world_position(map)` for individual values. The built-in
