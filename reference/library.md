@@ -1158,7 +1158,9 @@ identifier returns `nil`. The first parameter must accept `dict` or `any`.
 The factory returns a value synchronously. Omit `arguments` or pass an
 empty array for factories that take just the entity. The factory can be a
 closure or a function from an imported module, including a named dictionary
-factory. Factory errors propagate to the caller.
+factory. Factory errors propagate to the caller. For a function that takes
+an entity, a role and a tier, register the two extra values with
+`tilemap.register_entity(registry, "Spawn", player.create, ["guard", 3])`.
 
 The registry takes ownership of temporary argument arrays and snapshots the
 entries of a named array. Resources with an existing owner are borrowed.
@@ -1656,7 +1658,7 @@ intrinsic size and the layout of overlay children.
 | `ui.child_count(node)`, `ui.name(node)`, `ui.text(node)` | Read child count, name or text. |
 | `ui.set_text(node, text)`, `ui.set_font(node, font)` | Replace a text control's contents or retain a font for this subtree. Labels accept color runs. Other text controls accept strings. Pass nil to inherit a font again. |
 | `ui.style(node, size, minimum, offset, padding, margin, horizontal : ui.align, vertical : ui.align, spacing, visible, enabled, clip, columns, anchor, layer, font_size, maximum, stretch_weight)` | Changes supplied values only. Use `ui.align.START`, `CENTER`, `END` or `STRETCH` on either axis. Use `-1` on either size axis for automatic sizing, and font size zero to inherit. An explicit size takes precedence over stretch. |
-| `ui.layout(root, position = vec2(0, 0), size = vec2(-1, -1)) -> rect` | Measures and arranges the tree. Supply available size per axis or let the root use its natural or explicit size. Can run without a display. |
+| `ui.layout(node, position = vec2(0, 0), size = vec2(-1, -1)) -> rect` | Measures and arranges the tree. Supply available size per axis or let the root use its natural or explicit size. Can run without a display. |
 | `ui.bounds(node)`, `ui.position(node)`, `ui.scroll_offset(node)`, `ui.set_scroll(node, offset)` | Read the last laid-out bounds in root coordinates or the position relative to the parent. Scroll offsets are in pixels and are clamped to the content during layout. |
 | `ui.scroll_limit(node) -> vec2` | Read the largest horizontal and vertical pixel offsets allowed by the last layout. Virtualized collections scroll vertically. A control with no scrollable content returns `vec2(0, 0)`. |
 | `ui.layout_info(node, preview_overlay = nil) -> dict` | Read owned layout details after layout. The record contains `bounds`, `content`, `margin_bounds`, `visible_bounds`, `size`, `minimum`, `maximum`, `alignment`, `visible`, `enabled`, `previewable`, and an applicable `anchor` point. Pass a sampled retained overlay in the same tree to inspect the visible bounds from its preview draw. |
@@ -1789,10 +1791,10 @@ A transparent paint hides that state's connectors.
 
 | Function | Behavior |
 | --- | --- |
-| `ui.item_expanded(tree, id)` | Read whether the branch is open. A leaf returns false. |
-| `ui.set_item_expanded(tree, id, expanded)` | Open or close a branch. A change emits `expansion_changed(id)`. |
-| `ui.tree_drop_target(tree, position)` | Read the target of a point in the laid-out tree viewport as an owned dictionary with `id` and `position`. The top and bottom quarters of a row return `"before"` and `"after"`. The middle returns `"inside"`. A point outside visible rows returns nil. |
-| `ui.move_tree_item(tree, id, target, position)` | Move an item and its subtree before, after, or inside another item. An inside move inserts it as the first child. The move preserves selection and expansion by ID. |
+| `ui.item_expanded(node, id)` | Read whether the branch is open. A leaf returns false. |
+| `ui.set_item_expanded(node, id, expanded)` | Open or close a branch. A change emits `expansion_changed(id)`. |
+| `ui.tree_drop_target(node, position)` | Read the target of a point in the laid-out tree viewport as an owned dictionary with `id` and `position`. The top and bottom quarters of a row return `"before"` and `"after"`. The middle returns `"inside"`. A point outside visible rows returns nil. |
+| `ui.move_tree_item(node, id, target, position)` | Move an item and its subtree before, after, or inside another item. An inside move inserts it as the first child. The move preserves selection and expansion by ID. |
 
 Tree selection is returned in depth-first display order, including selected
 items inside collapsed branches. Missing parents and parent cycles are
@@ -1970,7 +1972,7 @@ results after use.
 | `ui.typography(node, align : font.align, wrap, spacing, line_spacing, direction : font.direction)` | Changes supplied shaping and arrangement options for a caption. |
 | `ui.set_viewport(width : int, height : int, scale = window.scale.FIT, filter) -> void` | Gives window UI its own logical surface. The window must be open. Dimensions use the same limits as the gameplay viewport. The first configuration defaults to `window.filter.NEAREST`. Subsequent calls keep the current UI filter when omitted. |
 | `ui.reset_viewport() -> void` | Returns window UI to the gameplay surface and releases the separate surface. Also happens when the window closes. |
-| `ui.draw(root, position = vec2(0, 0), size, preview_overlay)` | Lays out and paints a retained tree in logical pixels on the active window or canvas. Omitted dimensions use the root's fixed sizes or the target dimensions. Children paint in ascending layer order with insertion order breaking ties. Scroll, list, and clipped containers restrict rendering to their content bounds. |
+| `ui.draw(node, position = vec2(0, 0), size, preview_overlay)` | Lays out and paints a retained tree in logical pixels on the active window or canvas. Omitted dimensions use the root's fixed sizes or the target dimensions. Children paint in ascending layer order with insertion order breaking ties. Scroll, list, and clipped containers restrict rendering to their content bounds. |
 
 Dropdown choices in OptionButton and MenuButton track the pointer against
 the current popup layout. Pointer activation requires releasing over the
@@ -2206,7 +2208,7 @@ copies of collections retain the same theme resource through a separate handle.
 
 | Function | Behavior |
 | --- | --- |
-| `ui.update(root, position = vec2(0, 0), size) -> bool` | Lays out the tree, handles the current input batch, updates hover and focus, and emits signals. It returns true if the UI consumed input. Supply the same position and size to update and draw. |
+| `ui.update(node, position = vec2(0, 0), size) -> bool` | Lays out the tree, handles the current input batch, updates hover and focus, and emits signals. It returns true if the UI consumed input. Supply the same position and size to update and draw. |
 | `ui.focus(node = nil)`, `ui.focused() -> ui_node` | Focus an enabled, visible control, clear focus with nil, or read a borrow of the currently focused control. Invisible and disabled ancestors exclude their descendants. Focusing a laid-out control scrolls it into view. |
 | `ui.select_on_focus(node, enabled = true)` | Opt a TextBox or SpinBox into selecting its contents when it receives focus. Later clicks in an already focused field place the caret normally. |
 | `ui.activate(node)` | Activates a visible, enabled control. For popup buttons, focuses the button and opens or closes its popup. |
@@ -2654,10 +2656,10 @@ original raw and JSON packet kinds.
 | --- | --- |
 | `tcp.listen(port = 0, address = "127.0.0.1", backlog = 16)` | Opens an owned TCP listener. |
 | `tcp.connect(address, port, timeout = 5)` | Resolves the host and starts a nonblocking connection. Timeout is in seconds and applies after name resolution. |
-| `tcp.accept(listener)`, `tcp.status(connection)` | Returns an owned accepted socket or nil when no connection is queued. Status returns `tcp.state.CONNECTING` or `tcp.state.CONNECTED`. A failed or expired connection raises an error. |
-| `tcp.send(connection, data)` | Writes as much of a string or packed byte array as the socket can accept. Returns the byte count, which can be zero or shorter than the payload. |
-| `tcp.receive(connection, limit = 4096)` | Returns owned packed bytes or nil when no input is available. An empty array means orderly end of the peer's output. A read is limited to 1 MiB. |
-| `tcp.shutdown(connection, reading = false, writing = true)` | Shuts down either or both halves of a connected stream. |
+| `tcp.accept(socket)`, `tcp.status(socket)` | Returns an owned accepted socket or nil when no connection is queued. Status returns `tcp.state.CONNECTING` or `tcp.state.CONNECTED`. A failed or expired connection raises an error. |
+| `tcp.send(socket, data)` | Writes as much of a string or packed byte array as the socket can accept. Returns the byte count, which can be zero or shorter than the payload. |
+| `tcp.receive(socket, limit = 4096)` | Returns owned packed bytes or nil when no input is available. An empty array means orderly end of the peer's output. A read is limited to 1 MiB. |
+| `tcp.shutdown(socket, reading = false, writing = true)` | Shuts down either or both halves of a connected stream. |
 | `udp.bind(port = 0, address = "127.0.0.1")` | Binds an owned UDP socket. |
 | `udp.send(socket, address, port, data)` | Sends one datagram from a string or packed byte array. Returns whether the kernel accepted it. Payloads can contain up to 65,507 bytes. |
 | `udp.receive(socket, limit = 65535)` | Returns an owned dictionary containing `address`, `port`, `bytes`, and `truncated`, or nil when no datagram is queued. Its bytes belong to the dictionary. |
@@ -2676,10 +2678,10 @@ retains the first `limit` bytes. Polling code can initialize a variable as
 
 | Function | Behavior |
 | --- | --- |
-| `http.start(url, method = http.method.GET, body, headers, timeout = 10, max_bytes = 262144, redirects = 0, ca_file)` | Starts an owned HTTP or HTTPS request. The `http.method` members are `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS`. Body accepts a string or packed byte array. Headers are a dictionary of strings. |
+| `http.start(url, method = http.method.GET, body = omitted, headers = omitted, timeout = 10, max_bytes = 262144, redirects = 0, ca_file = omitted) -> http_request` | Starts an owned HTTP or HTTPS request. The `http.method` members are `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS`. Body accepts a string or packed byte array. Headers are a dictionary of strings. |
 | `http.poll(request)` | Advances pending web transfers and returns nil while this request is in progress. After completion it returns an owned dictionary with numeric `status`, final `url`, raw `headers`, and `body`. The latter two are packed byte arrays owned by the response. |
 | `http.cancel(request)` | Cancels a pending transfer. Polling a cancelled request raises a runtime error. Free the request when done. |
-| `ws.open(url, headers, timeout = 10, max_bytes = 262144, ca_file)` | Starts a `ws://` or `wss://` connection and returns an owned handle. |
+| `ws.open(url, headers = omitted, timeout = 10, max_bytes = 262144, ca_file = omitted) -> websocket` | Starts a `ws://` or `wss://` connection and returns an owned handle. |
 | `ws.status(connection)` | Advances the handshake or queued writes. Returns `ws.state.CONNECTING`, `OPEN`, `CLOSING` or `CLOSED`. |
 | `ws.send(connection, data)` | Accepts a UTF-8 string as a text message or packed bytes as a binary message. Returns false if the connection is still opening or a previous message is pending. |
 | `ws.receive(connection)` | Advances the connection and returns an owned message dictionary, or nil. Messages with `kind` equal to `ws.message_kind.TEXT` or `BINARY` carry `data`. A `CLOSE` message carries a numeric or nil `code` and a UTF-8 `reason`. |
