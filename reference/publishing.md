@@ -146,9 +146,10 @@ to select shipped files.
 lowercase dotted labels and versions use semantic version syntax. The output
 root is relative to the project and defaults to `build`. Packages are written to
 `build/<configuration>/<target>/`, where the configuration is `release` or
-`debug`. For example, the browser target `web-wasm32` writes to
-`build/release/wasm32/`, while a Linux debug build writes to
-`build/debug/linux-x64/`. Expansion packs use `xpack` as the target directory.
+`debug`. Browser builds use `wasm32` or `wasm64` as the target directory.
+For example, a WASM64 release writes to `build/release/wasm64/`, and a
+WASM32 debug build writes to `build/debug/wasm32/`. Expansion packs use
+`xpack` as the target directory.
 
 Each successful build prints the absolute path to its artifact. After a
 successful rebuild, the previous package is available under
@@ -213,8 +214,9 @@ to view Blit and third-party notices. Deliver the notices with the game.
 ## Runtime targets
 
 The publisher accepts `linux-x64`, `linux-arm64`, `windows-x64`,
-`windows-arm64`, `macos-universal`, and `web-wasm32`. A target bundle contains the player and
-any redistributed runtime libraries under one SDK version. Cross-packaging
+`windows-arm64`, `macos-universal`, `web-wasm32`, and `web-wasm64`. A
+target bundle contains the player and any redistributed runtime libraries
+under one SDK version. Cross-packaging
 uses portable bytecode and a matching target player. It can run on a host
 without a target C compiler.
 
@@ -244,12 +246,20 @@ launcher when distributing the artifact.
 
 ### Browser
 
-Desktop SDK archives include the matching `web-wasm32` runtime. Use the
-regular manifest and select the browser target.
+Desktop SDK archives include both browser runtimes. Use the regular
+manifest and select the browser target.
 
 ```sh
 blit build --target web-wasm32
+blit build --target web-wasm64
 ```
+
+Use WASM32 for the broadest browser compatibility. WASM64 requires WebAssembly
+Memory64 and uses 64-bit addresses for linear memory. Blit numbers, ownership
+and game APIs follow the same rules for both targets. The bundled players
+cap linear memory growth at 2 GiB, and browsers or devices can impose
+lower limits. `system.architecture()` reports
+`system.architecture.WASM32` or `system.architecture.WASM64` inside the game.
 
 The command prints the path to `index.html`. Serve that directory over HTTPS
 or localhost with the JavaScript, CSS, `blit-player.wasm`, `blit-unicode.dat.gz`,
@@ -302,13 +312,19 @@ WebGPU, fullscreen, input and storage as needed by the game.
 #### Build the browser runtime from source
 
 Use the Emscripten 7.0.5 SDK for this development revision. Activate it in
-the build shell and use a separate build and installation directory.
+the build shell and use a separate build directory for each architecture.
+Both install under separate runtime target directories in the same SDK.
 
 ```sh
-emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-cmake --build build-web --target blit-player
-cmake --install build-web --component BrowserRuntime --prefix /path/to/web-sdk
+emcmake cmake -S . -B build-web32 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+emcmake cmake -S . -B build-web64 -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+    -DCMAKE_C_FLAGS=-m64 -DCMAKE_CXX_FLAGS=-m64
+cmake --build build-web32 --target blit-player
+cmake --build build-web64 --target blit-player
+cmake --install build-web32 --component BrowserRuntime --prefix /path/to/web-sdk
+cmake --install build-web64 --component BrowserRuntime --prefix /path/to/web-sdk
 BLIT_RUNTIME_DIR=/path/to/web-sdk/share/blit/targets blit build --target web-wasm32
+BLIT_RUNTIME_DIR=/path/to/web-sdk/share/blit/targets blit build --target web-wasm64
 ```
 
 Blit configures SDL_GPU, WebGL 2, the shader variants, and Asyncify for the browser

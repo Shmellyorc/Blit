@@ -1041,6 +1041,7 @@ system	architecture.X86	enum	3
 system	architecture.ARM32	enum	4
 system	architecture.RISCV64	enum	5
 system	architecture.WASM32	enum	6
+system	architecture.WASM64	enum	7
 physics	body.STATIC	enum	0
 physics	body.DYNAMIC	enum	1
 physics	body.KINEMATIC	enum	2

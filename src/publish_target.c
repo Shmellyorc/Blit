@@ -226,6 +226,51 @@ static bool universal(FileStream *file, BinaryKind kind)
     return x64 && arm64;
 }
 
+static bool wasm_u32(FileStream *file, int64_t *offset, int64_t end, uint32_t *value)
+{
+    *value = 0;
+    for (unsigned shift = 0; shift < 32; shift += 7) {
+        uint8_t byte;
+        if (*offset >= end || !read_exact(file, (*offset)++, &byte, 1) || (shift == 28 && byte > 15)) {
+            return false;
+        }
+        *value |= (uint32_t)(byte & 127) << shift;
+        if (!(byte & 128)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool wasm_player(FileStream *file, PublishTarget target)
+{
+    enum { MEMORY_SECTION = 5, MEMORY64 = 4 };
+    uint8_t header[8];
+    int64_t size;
+    if (file_seek(file, 0, SEEK_END) || file_tell(file, &size) ||
+        !read_exact(file, 0, header, sizeof header) || memcmp(header, "\0asm\x01\0\0\0", 8) != 0) {
+        return false;
+    }
+    for (int64_t offset = sizeof header; offset < size;) {
+        uint8_t section;
+        uint32_t length;
+        if (!read_exact(file, offset++, &section, 1) ||
+            !wasm_u32(file, &offset, size, &length) || length > (uint64_t)(size - offset)) {
+            return false;
+        }
+        int64_t end = offset + length;
+        if (section == MEMORY_SECTION) {
+            // The browser player defines a single linear memory in the module.
+            uint32_t count, flags;
+            return wasm_u32(file, &offset, end, &count) && count == 1 &&
+                   wasm_u32(file, &offset, end, &flags) && flags <= 7 && offset < end &&
+                   ((flags & MEMORY64) != 0) == (target == PUBLISH_WEB_WASM64);
+        }
+        offset = end;
+    }
+    return false;
+}
+
 static bool check_binary(const char *path, PublishTarget target, BinaryKind kind)
 {
     FileStream input;
@@ -243,12 +288,9 @@ static bool check_binary(const char *path, PublishTarget target, BinaryKind kind
     case PUBLISH_MACOS_UNIVERSAL:
         valid = universal(&input, kind);
         break;
-    case PUBLISH_WEB_WASM32: {
-        uint8_t header[9];
-        valid = read_exact(&input, 0, header, sizeof header) &&
-                memcmp(header, "\0asm\x01\0\0\0", 8) == 0;
+    case PUBLISH_WEB_WASM32: case PUBLISH_WEB_WASM64:
+        valid = wasm_player(&input, target);
         break;
-    }
     default:
         valid = false;
         break;
@@ -335,7 +377,7 @@ static int find_library_files(RuntimeBundle *bundle, PublishTarget target, Diagn
 
 static const char *player_name(PublishTarget target, bool console)
 {
-    if (target == PUBLISH_WEB_WASM32) {
+    if (publish_target_platform(target) == HOST_WEB) {
         return "blit-player.wasm";
     }
     if (target == PUBLISH_WINDOWS_X64 || target == PUBLISH_WINDOWS_ARM64) {
@@ -383,7 +425,7 @@ bool runtime_bundle_find(PublishTarget target, bool console, RuntimeBundle *bund
         bin = path_combine(bundle->root, text_from_cstr("bin"));
         if (!bin) {
             error = ENOMEM;
-        } else if (target == PUBLISH_WEB_WASM32) {
+        } else if (publish_target_platform(target) == HOST_WEB) {
             error = check_browser_files(bin);
         } else {
             error = find_library_files(bundle, target, diag);

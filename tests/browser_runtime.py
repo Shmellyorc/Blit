@@ -6,6 +6,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 from threading import Thread
@@ -107,21 +108,29 @@ class QuietServer(SimpleHTTPRequestHandler):
         pass
 
 
-def check_startup_errors(browser, url):
+def check_startup_errors(browser, url, target):
     blocked_webgl = """
         const getContext = HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext = function (type, ...args) {
             return type === 'webgl2' ? null : getContext.call(this, type, ...args);
         };
     """
-    for setup, message, needs_play in (
+    cases = [
         ("Object.defineProperty(window, 'isSecureContext', {value: false});",
          "This page is not secure.", False),
         (blocked_webgl + "Object.defineProperty(navigator, 'gpu', {value: undefined});",
          "WebGPU is unavailable in this browser. WebGL 2 could not start.", True),
         (blocked_webgl + "Object.defineProperty(navigator, 'gpu', {value: {requestAdapter: async () => null}});",
          "The browser could not find a compatible WebGPU adapter. WebGL 2 could not start.", True),
-    ):
+    ]
+    if target == "web-wasm64":
+        cases.append(("""
+            WebAssembly.validate = () => false;
+            WebAssembly.instantiate = WebAssembly.instantiateStreaming = async () => {
+                throw new WebAssembly.CompileError("Memory64 unavailable");
+            };
+        """, "This browser does not support WebAssembly Memory64.", False))
+    for setup, message, needs_play in cases:
         page = browser.new_page()
         try:
             page.add_init_script(setup)
@@ -134,7 +143,7 @@ def check_startup_errors(browser, url):
             page.close()
 
 
-def replay(site, chromium, flags, renderer, simulate_no_adapter, headed):
+def replay(site, chromium, flags, renderer, simulate_no_adapter, headed, target):
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietServer, directory=site)) as server:
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
@@ -165,8 +174,11 @@ def replay(site, chromium, flags, renderer, simulate_no_adapter, headed):
                         messages.clear()
                         page.goto(url)
                         expect(page.get_by_role("button", name="Play")).to_be_enabled(timeout=20000)
-                        with page.expect_console_message(lambda message: "browser drawing" in message.text):
+                        with page.expect_console_message(
+                            lambda message: "browser drawing" in message.text or "error[BL" in message.text
+                        ) as startup:
                             page.get_by_role("button", name="Play").click()
+                        assert "browser drawing" in startup.value.text, messages
                         expect(page.locator("#startup")).to_be_hidden()
                         assert page.locator("#blit-canvas").evaluate(
                             "(canvas, renderer) => canvas.getContext(renderer) !== null", renderer
@@ -197,8 +209,8 @@ def replay(site, chromium, flags, renderer, simulate_no_adapter, headed):
                         assert save in messages, messages
                         assert "browser runtime verified" in messages, messages
                     assert not errors, errors
-                    if simulate_no_adapter:
-                        check_startup_errors(browser, url)
+                    if simulate_no_adapter and not headed:
+                        check_startup_errors(browser, url, target)
         finally:
             server.shutdown()
             worker.join()
@@ -207,7 +219,8 @@ def replay(site, chromium, flags, renderer, simulate_no_adapter, headed):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--blit", required=True, type=Path, help="native Blit compiler")
-    parser.add_argument("--runtime-dir", required=True, type=Path, help="directory containing web-wasm32")
+    parser.add_argument("--runtime-dir", required=True, type=Path, help="directory containing browser runtime targets")
+    parser.add_argument("--target", choices=("web-wasm32", "web-wasm64"), default="web-wasm32")
     parser.add_argument("--renderer", choices=("webgpu", "webgl2"), default="webgpu",
                         help="expected rendering context")
     parser.add_argument("--simulate-no-adapter", action="store_true",
@@ -216,20 +229,49 @@ def main():
     parser.add_argument("--chromium", help="use a specific Chromium executable")
     parser.add_argument("--browser-flag", action="append", default=[], help="repeat to pass Chromium flags")
     args = parser.parse_args()
+    runtime = args.runtime_dir.resolve()
+    runtime_env = {**os.environ, "BLIT_RUNTIME_DIR": str(runtime)}
     with tempfile.TemporaryDirectory(prefix="blit-browser-runtime-") as temp:
         project = Path(temp)
-        (project / "main.bl").write_text(PROGRAM, encoding="utf-8")
+        architecture = args.target.removeprefix("web-")
+        (project / "main.bl").write_text(
+            PROGRAM.replace("system.architecture.WASM32", f"system.architecture.{architecture.upper()}"),
+            encoding="utf-8",
+        )
         metadata = {"name": "Browser runtime", "id": "org.blit.browser-runtime", "version": "1.0.0"}
-        (project / "blit.project").write_text(json.dumps(metadata), encoding="utf-8")
+        manifest = project / "blit.project"
+        manifest.write_text(json.dumps(metadata), encoding="utf-8")
+        command = [args.blit.resolve(), "build", "--project", project]
         entry = subprocess.check_output(
-            [args.blit.resolve(), "build", "--project", project, "--target", "web-wasm32"],
-            env={**os.environ, "BLIT_RUNTIME_DIR": str(args.runtime_dir.resolve())}, text=True,
+            [*command, "--target", args.target], env=runtime_env, text=True,
         ).strip()
-        site = project / "build" / "release" / "wasm32"
+        site = project / "build" / "release" / architecture
         assert Path(entry) == site / "index.html"
         assert not list(site.glob("*.bl"))
-        replay(site, args.chromium, args.browser_flag, args.renderer, args.simulate_no_adapter, args.headed)
-    print(f"{args.renderer} browser input, fullscreen, resize, viewport scales, readback, and save reload passed")
+        replay(site, args.chromium, args.browser_flag, args.renderer, args.simulate_no_adapter, args.headed, args.target)
+
+        other = "web-wasm64" if args.target == "web-wasm32" else "web-wasm32"
+        other_player = runtime / other / "bin" / "blit-player.wasm"
+        if other_player.is_file():
+            manifest.write_text(json.dumps({**metadata, "mode": "debug", "targets": [args.target, other]}),
+                                encoding="utf-8")
+            entries = subprocess.check_output(command, env=runtime_env, text=True).splitlines()
+            assert {Path(entry) for entry in entries} == {
+                project / "build" / "debug" / target.removeprefix("web-") / "index.html"
+                for target in (args.target, other)
+            }
+            wrong_runtime = project / "wrong-runtime"
+            wrong_bundle = wrong_runtime / args.target
+            shutil.copytree(runtime / args.target, wrong_bundle)
+            shutil.copyfile(other_player, wrong_bundle / "bin" / "blit-player.wasm")
+            failed = subprocess.run(
+                [*command, "--target", args.target],
+                env={**runtime_env, "BLIT_RUNTIME_DIR": str(wrong_runtime)},
+                capture_output=True, text=True, check=False,
+            )
+            assert failed.returncode != 0 and not failed.stdout, failed
+            assert f"{args.target} runtime:" in failed.stderr and "different executable format" in failed.stderr, failed
+    print(f"{args.target} {args.renderer} browser input, fullscreen, resize, viewport scales, readback, and save reload passed")
 
 
 if __name__ == "__main__":

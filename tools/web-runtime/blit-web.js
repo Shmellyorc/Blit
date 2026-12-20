@@ -101,6 +101,7 @@ try {
     } catch (error) {
         console.warn("WebGPU adapter check failed. Trying WebGL 2.", error);
     }
+    const gameConfig = fetchFile("./game.json").then(response => response.json());
     const [loadedPlayer, config, pack, unicode] = await Promise.all([
         import("./blit-player.js").then(({default: createPlayer}) => createPlayer({
             canvas,
@@ -115,8 +116,16 @@ try {
             },
             onAbort: reason => stop(lastError || `The game stopped unexpectedly. ${reason}`),
             onExit: code => stop(lastError || (code ? `The game exited with status ${code}.` : "Game ended.")),
-        })),
-        fetchFile("./game.json").then(response => response.json()),
+        })).catch(async error => {
+            const config = await gameConfig.catch(() => null);
+            // A minimal module with one i64 memory, minimum one page.
+            const memory64 = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 4, 1]);
+            if (config?.target === "web-wasm64" && !WebAssembly.validate(memory64)) {
+                throw new Error("This browser does not support WebAssembly Memory64. A WASM32 build is required.");
+            }
+            throw error;
+        }),
+        gameConfig,
         fetchFile("./game.blpk").then(response => response.arrayBuffer()),
         loadUnicode(),
     ]);

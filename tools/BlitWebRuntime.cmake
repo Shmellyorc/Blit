@@ -9,7 +9,13 @@ find_program(BLIT_EMBUILDER NAMES embuilder embuilder.bat
     HINTS "${blit_emcc_directory}" REQUIRED NO_DEFAULT_PATH)
 find_program(BLIT_EM_CONFIG NAMES em-config em-config.bat
     HINTS "${blit_emcc_directory}" REQUIRED NO_DEFAULT_PATH)
-execute_process(COMMAND "${BLIT_EMBUILDER}" build zlib icu emdawnwebgpu
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    set(blit_browser_target web-wasm64)
+    set(blit_embuilder_arch --wasm64)
+else()
+    set(blit_browser_target web-wasm32)
+endif()
+execute_process(COMMAND "${BLIT_EMBUILDER}" ${blit_embuilder_arch} build zlib icu emdawnwebgpu
     COMMAND_ERROR_IS_FATAL ANY)
 execute_process(COMMAND "${BLIT_EM_CONFIG}" CACHE OUTPUT_VARIABLE blit_emscripten_cache
     OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
@@ -57,13 +63,16 @@ foreach(stage IN ITEMS vertex fragment)
         if(format STREQUAL "glsl")
             set(shader_source "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/drawing_${stage}_es300.glsl")
             set(shader_header "${CMAKE_CURRENT_BINARY_DIR}/generated/blit_shader_${stage}_glsl.h")
+            set(shader_terminate ON)
         else()
             set(shader_source "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/drawing_${stage}.wgsl")
             set(shader_header "${CMAKE_CURRENT_BINARY_DIR}/generated/blit_shader_${stage}.h")
+            set(shader_terminate OFF)
         endif()
         add_custom_command(OUTPUT "${shader_header}"
             COMMAND ${CMAKE_COMMAND} "-DINPUT=${shader_source}" "-DOUTPUT=${shader_header}"
-                "-DSYMBOL=shader_${stage}_${format}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_font.cmake"
+                "-DSYMBOL=shader_${stage}_${format}" "-DTERMINATE=${shader_terminate}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_font.cmake"
             DEPENDS "${shader_source}" tools/embed_font.cmake
             VERBATIM)
         list(APPEND BLIT_BROWSER_SHADERS "${shader_header}")
@@ -85,7 +94,7 @@ function(blit_browser_player target)
         "-sMODULARIZE" "-sEXPORT_ES6" "-sENVIRONMENT=web"
         "-sEXPORTED_RUNTIME_METHODS=FS,IDBFS,callMain")
 
-    set(BLIT_RUNTIME_TARGET web-wasm32)
+    set(BLIT_RUNTIME_TARGET "${blit_browser_target}")
     set(runtime_destination "share/blit/targets/${BLIT_RUNTIME_TARGET}")
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/tools/runtime.json.in"
         "${CMAKE_CURRENT_BINARY_DIR}/runtime.json" @ONLY)

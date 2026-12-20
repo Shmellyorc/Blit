@@ -19,6 +19,7 @@ addToLibrary({
         },
     },
 
+    blit_web_create__sig: "vp",
     blit_web_create__deps: ["$BlitWeb"],
     blit_web_create(key) {
         BlitWeb.transfers.set(key, {
@@ -26,6 +27,7 @@ addToLibrary({
         });
     },
 
+    blit_web_destroy__sig: "vp",
     blit_web_destroy__deps: ["$BlitWeb"],
     blit_web_destroy(key) {
         const item = BlitWeb.transfers.get(key);
@@ -38,6 +40,7 @@ addToLibrary({
         }
     },
 
+    blit_web_header__sig: "ippppp",
     blit_web_header__deps: ["$BlitWeb"],
     blit_web_header(key, namePtr, nameSize, valuePtr, valueSize) {
         try {
@@ -55,6 +58,7 @@ addToLibrary({
         }
     },
 
+    blit_web_http__sig: "ipppipppp",
     blit_web_http__deps: ["$BlitWeb"],
     blit_web_http(key, urlPtr, urlSize, method, bodyPtr, bodySize, limit, timeout) {
         const item = BlitWeb.transfers.get(key);
@@ -130,11 +134,13 @@ addToLibrary({
         return true;
     },
 
+    blit_web_http_status__sig: "ip",
     blit_web_http_status__deps: ["$BlitWeb"],
     blit_web_http_status(key) {
         return BlitWeb.transfers.get(key).status;
     },
 
+    blit_web_cancel__sig: "vp",
     blit_web_cancel__deps: ["$BlitWeb"],
     blit_web_cancel(key) {
         const item = BlitWeb.transfers.get(key);
@@ -144,6 +150,7 @@ addToLibrary({
         }
     },
 
+    blit_web_socket__sig: "ippppp",
     blit_web_socket__deps: ["$BlitWeb"],
     blit_web_socket(key, urlPtr, urlSize, limit, timeout) {
         const item = BlitWeb.transfers.get(key);
@@ -185,11 +192,13 @@ addToLibrary({
         return true;
     },
 
+    blit_web_socket_state__sig: "ip",
     blit_web_socket_state__deps: ["$BlitWeb"],
     blit_web_socket_state(key) {
         return BlitWeb.transfers.get(key).socket.readyState;
     },
 
+    blit_web_socket_write__sig: "ipppi",
     blit_web_socket_write__deps: ["$BlitWeb"],
     blit_web_socket_write(key, ptr, size, binary) {
         const socket = BlitWeb.transfers.get(key).socket;
@@ -207,22 +216,26 @@ addToLibrary({
         }
     },
 
+    blit_web_message_kind__sig: "ip",
     blit_web_message_kind__deps: ["$BlitWeb"],
     blit_web_message_kind(key) {
         return BlitWeb.transfers.get(key).queue[0]?.kind || 0;
     },
 
+    blit_web_message_code__sig: "ip",
     blit_web_message_code__deps: ["$BlitWeb"],
     blit_web_message_code(key) {
         return BlitWeb.transfers.get(key).queue[0].code;
     },
 
+    blit_web_message_pop__sig: "vp",
     blit_web_message_pop__deps: ["$BlitWeb"],
     blit_web_message_pop(key) {
         const item = BlitWeb.transfers.get(key);
         item.queuedBytes -= item.queue.shift().data.byteLength;
     },
 
+    blit_web_socket_end__sig: "ipipp",
     blit_web_socket_end__deps: ["$BlitWeb"],
     blit_web_socket_end(key, code, ptr, size) {
         try {
@@ -235,11 +248,13 @@ addToLibrary({
         }
     },
 
+    blit_web_size__sig: "ppi",
     blit_web_size__deps: ["$BlitWeb"],
     blit_web_size(key, index) {
         return BlitWeb.field(BlitWeb.transfers.get(key), index)?.byteLength || 0;
     },
 
+    blit_web_copy__sig: "vpipp",
     blit_web_copy__deps: ["$BlitWeb"],
     blit_web_copy(key, index, ptr, size) {
         const data = BlitWeb.field(BlitWeb.transfers.get(key), index);

@@ -530,13 +530,13 @@ static bool deliver_macos(Build *build, const RuntimeBundle *runtime)
     return ok;
 }
 
-static bool deliver_browser(Build *build, const RuntimeBundle *runtime)
+static bool deliver_browser(Build *build, PublishTarget target, const RuntimeBundle *runtime)
 {
     enum {
         PAGE = 0, PACK = BROWSER_RUNTIME_FILE_COUNT, NOTICES, METADATA, PATH_COUNT,
     };
     char *destination = NULL;
-    char *directory = reserve_output(build, publish_target_name(PUBLISH_WEB_WASM32), &destination);
+    char *directory = reserve_output(build, publish_target_name(target), &destination);
     if (!directory) {
         return false;
     }
@@ -566,6 +566,10 @@ static bool deliver_browser(Build *build, const RuntimeBundle *runtime)
         wire_string(&json, build->manifest.name);
         wire_raw(&json, ",\"id\":");
         wire_string(&json, build->manifest.id);
+        if (target == PUBLISH_WEB_WASM64) {
+            wire_raw(&json, ",\"target\":");
+            wire_string(&json, text_from_cstr(publish_target_name(target)));
+        }
         wire_raw(&json, "}\n");
         Text bytes = json.builder.string ? string_text(json.builder.string) : (Text){0};
         error = json.failed ? ENOMEM : file_replace_bytes(paths[METADATA], (const uint8_t *)bytes.data, bytes.length);
@@ -575,7 +579,7 @@ static bool deliver_browser(Build *build, const RuntimeBundle *runtime)
         error = file_replace_bytes(paths[NOTICES], notices.data, notices.count);
     }
     bool ok = error ? fail(build, directory, strerror(error)) :
-              write_pack(build, paths[PACK], PUBLISH_WEB_WASM32, false, notices.data, notices.count);
+              write_pack(build, paths[PACK], target, false, notices.data, notices.count);
     if (ok) {
         ok = finish_output(build, directory, destination, paths[PAGE]);
     }
@@ -597,8 +601,8 @@ static bool deliver_browser(Build *build, const RuntimeBundle *runtime)
 
 static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *runtime, bool automatic)
 {
-    if (target == PUBLISH_WEB_WASM32) {
-        return deliver_browser(build, runtime);
+    if (publish_target_platform(target) == HOST_WEB) {
+        return deliver_browser(build, target, runtime);
     }
     if (target == PUBLISH_MACOS_UNIVERSAL) {
         return deliver_macos(build, runtime);
@@ -798,7 +802,7 @@ static bool build_game_targets(Build *build, BuildOptions options, unsigned targ
     if (options.backend == BACKEND_AOT && (!linux_target(host) || targets != (1u << host))) {
         return fail(build, build->root, "generated C publishing currently requires the local Linux target");
     }
-    if (targets & (1u << PUBLISH_WEB_WASM32)) {
+    if (targets & ((1u << PUBLISH_WEB_WASM32) | (1u << PUBLISH_WEB_WASM64))) {
         if (options.backend == BACKEND_JIT) {
             return fail(build, build->root, "the browser target requires the VM backend");
         }

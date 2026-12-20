@@ -101,15 +101,18 @@ blit build --target macos-universal
 
 ## Runtime targets / Browser
 
-With the matching development browser runtime installed, package the
+With the matching development browser runtimes installed, package the
 same project for WebAssembly.
 
 ```sh
 blit build --target web-wasm32
+blit build --target web-wasm64
 ```
 
-The command prints the path to `build/release/wasm32/index.html`. Serve all
-the files beside it over HTTPS or localhost and choose **Play**. Blit tries
+The commands print the path to `build/release/wasm32/index.html` or
+`build/release/wasm64/index.html`. Use WASM32 for browser compatibility.
+WASM64 requires WebAssembly Memory64. Serve all the files beside the selected
+page over HTTPS or localhost and choose **Play**. Blit tries
 WebGPU first, then uses WebGL 2 when a WebGPU device is unavailable. The
 startup controls disappear and the game canvas fills the browser content area. The game controls viewport scaling and can request
 fullscreen with `window.set_fullscreen(true)` after player input. Game code

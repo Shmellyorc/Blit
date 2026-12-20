@@ -32,11 +32,12 @@ struct WebGlDraw {
     GLfloat orientation;
 };
 
-static GLuint build_shader(GLenum type, const unsigned char *code, GLint length)
+static GLuint build_shader(GLenum type, const unsigned char *code)
 {
     GLuint shader = glCreateShader(type);
     const GLchar *source = (const GLchar *)code;
-    glShaderSource(shader, 1, &source, &length);
+    // Emscripten 7.0.5 reads shader lengths as pointer-sized values in memory64.
+    glShaderSource(shader, 1, &source, NULL);
     glCompileShader(shader);
     GLint compiled;
     glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
@@ -52,11 +53,11 @@ static GLuint build_shader(GLenum type, const unsigned char *code, GLint length)
 
 static GLuint build_program(void)
 {
-    GLuint vertex = build_shader(GL_VERTEX_SHADER, shader_vertex_glsl, sizeof shader_vertex_glsl);
+    GLuint vertex = build_shader(GL_VERTEX_SHADER, shader_vertex_glsl);
     if (!vertex) {
         return 0;
     }
-    GLuint fragment = build_shader(GL_FRAGMENT_SHADER, shader_fragment_glsl, sizeof shader_fragment_glsl);
+    GLuint fragment = build_shader(GL_FRAGMENT_SHADER, shader_fragment_glsl);
     if (!fragment) {
         glDeleteShader(vertex);
         return 0;

@@ -17581,7 +17581,7 @@ EM_JS(void, schedule_browser_frames, (BrowserVm *game), {
     runtimeKeepalivePush();
     const next = async () => {
         try {
-            const status = await ccall("blit_browser_frame", "number", ["number"], [game], {async: true});
+            const status = await ccall("blit_browser_frame", "number", ["pointer"], [game], {async: true});
             if (status < 0) {
                 requestAnimationFrame(next);
             } else {

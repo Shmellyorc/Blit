@@ -99,6 +99,8 @@ HostArchitecture platform_architecture(void)
 {
 #if defined(__wasm32__)
     return ARCH_WASM32;
+#elif defined(__wasm64__)
+    return ARCH_WASM64;
 #elif defined(__x86_64__) || defined(_M_X64)
     return ARCH_X64;
 #elif defined(__aarch64__) || defined(_M_ARM64)

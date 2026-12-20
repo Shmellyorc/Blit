@@ -124,9 +124,16 @@ jobs:
           ./emsdk/emsdk install 7.0.5
           ./emsdk/emsdk activate 7.0.5
           source emsdk/emsdk_env.sh
-          emcmake cmake -S . -B browser-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-          cmake --build browser-build --parallel 3
-          cmake --install browser-build --prefix "$PWD/browser-sdk" --component BrowserRuntime
+          for arch in wasm32 wasm64; do
+            flags=()
+            if [[ "$arch" == wasm64 ]]; then
+              flags=(-DCMAKE_C_FLAGS=-m64 -DCMAKE_CXX_FLAGS=-m64)
+            fi
+            emcmake cmake -S . -B "browser-$arch" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF "${flags[@]}"
+            cmake --build "browser-$arch" --parallel 3
+            cmake --install "browser-$arch" --prefix "$PWD/browser-sdk" --component BrowserRuntime
+          done
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: blit-browser-runtime
@@ -316,9 +323,11 @@ jobs:
         run: |
           python -m pip install playwright==1.66.0
           chrome=$(command -v google-chrome)
-          python -B tests/browser_runtime.py --blit build/blit \
-            --runtime-dir browser-sdk/share/blit/targets --chromium "$chrome" --renderer webgl2 \
-            --simulate-no-adapter --browser-flag=--use-angle=swiftshader
+          for target in web-wasm32 web-wasm64; do
+            python -B tests/browser_runtime.py --blit build/blit --target "$target" \
+              --runtime-dir browser-sdk/share/blit/targets --chromium "$chrome" --renderer webgl2 \
+              --simulate-no-adapter --browser-flag=--use-angle=swiftshader
+          done
       - name: Stage SDK and runtime
         if: env.BLIT_QUICK_CHECK != 'true'
         env:
@@ -326,7 +335,9 @@ jobs:
           BLIT_TARGET: ${{ matrix.target }}
         run: |
           cmake --install build --config Release --prefix "$PWD/sdk"
-          python tools/stage_runtime.py --sdk browser-sdk --target web-wasm32 --output sdk/share/blit/targets
+          for target in web-wasm32 web-wasm64; do
+            python tools/stage_runtime.py --sdk browser-sdk --target "$target" --output sdk/share/blit/targets
+          done
           python tools/ci/check_sdk.py "$PWD/sdk"
           python tools/ci/dependency_notices.py "build/vcpkg_installed/$BLIT_TRIPLET" sdk/DEPENDENCIES.txt
           if [[ "$RUNNER_OS" != macOS ]]; then
@@ -456,9 +467,11 @@ jobs:
           arm=sdks/blit-macos-arm64-sdk/sdk
           python tools/macos_universal.py --intel-sdk "$intel" --arm-sdk "$arm" --output assembled --sdk
           sdk=assembled/sdk
-          if [[ ! -d "$sdk/share/blit/targets/web-wasm32" ]]; then
-            python tools/stage_runtime.py --sdk browser-sdk --target web-wasm32 --output "$sdk/share/blit/targets"
-          fi
+          for target in web-wasm32 web-wasm64; do
+            if [[ ! -d "$sdk/share/blit/targets/$target" ]]; then
+              python tools/stage_runtime.py --sdk browser-sdk --target "$target" --output "$sdk/share/blit/targets"
+            fi
+          done
           python tools/package_blitui.py --sdk "$sdk" --target macos-universal
           python -B tests/release_examples.py --build-only "$sdk/bin/blit" "$PWD" "$RUNNER_TEMP/blit-examples"
           tar -czf blit-macos-universal-sdk.tar.gz -C assembled sdk

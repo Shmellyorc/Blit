@@ -3026,7 +3026,7 @@ const NativeEnum *native_enums(size_t *count)
     static const Text architectures[HOST_ARCH_COUNT] = {
         [ARCH_UNKNOWN] = TEXT("UNKNOWN"), [ARCH_X64] = TEXT("X64"), [ARCH_ARM64] = TEXT("ARM64"),
         [ARCH_X86] = TEXT("X86"), [ARCH_ARM32] = TEXT("ARM32"), [ARCH_RISCV64] = TEXT("RISCV64"),
-        [ARCH_WASM32] = TEXT("WASM32"),
+        [ARCH_WASM32] = TEXT("WASM32"), [ARCH_WASM64] = TEXT("WASM64"),
     };
     static const Text body_kinds[PHYSICS_BODY_KIND_COUNT] = {
         [PHYSICS_STATIC] = TEXT("STATIC"), [PHYSICS_DYNAMIC] = TEXT("DYNAMIC"), [PHYSICS_KINEMATIC] = TEXT("KINEMATIC"),

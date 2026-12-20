@@ -1,4 +1,7 @@
 file(READ "${INPUT}" hex HEX)
+if(TERMINATE)
+    string(APPEND hex "00")
+endif()
 string(REPEAT "[0-9a-f][0-9a-f]" 32 row_pattern)
 string(REGEX REPLACE "(${row_pattern})" "\\1\n    " rows "${hex}")
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," rows "${rows}")
