@@ -3,7 +3,8 @@
 Use the arrow keys to reach the gold beacon. The walkers and guard occupy
 cells as they patrol. Escape closes the game.
 
-Use a development build of Blit with named dictionary receiver methods.
+Use a development build of Blit that supports receiver declarations before
+`fn`, such as `export (hero : player) fn update(delta : number) -> void`.
 Run from this directory.
 
 ```sh

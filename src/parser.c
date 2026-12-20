@@ -85,6 +85,12 @@ static bool expect(Parser *parser, TokenKind kind)
     return false;
 }
 
+static bool starts_receiver_modifier(Parser *parser)
+{
+    return parser->current.kind == TOK_LPAREN && parser->next.kind == TOK_NAME &&
+           lexer_next_is_colon(&parser->lexer);
+}
+
 static Text spelling(Parser *parser, Token token)
 {
     return token_text(parser->lexer.source, token);
@@ -250,13 +256,13 @@ static Node *function(Parser *parser, Token start, bool named, bool exported, bo
     Parameter **tail = &result->as.function.parameters;
     if (receiver) {
         if (!expect(parser, TOK_LPAREN)) return NULL;
-        if (parser->layout && !VECTOR_PUSH(&parser->layout->receiver_lists, parser->previous.span)) {
+        if (parser->layout && !VECTOR_PUSH(&parser->layout->receiver_modifiers, parser->previous.span)) {
             diagnostic_set(parser->lexer.diag, parser->lexer.source, parser->previous.span, "BL0001",
                            "cannot record receiver location");
             return NULL;
         }
         Parameter *parameter = function_parameter(parser, true);
-        if (!parameter || !expect(parser, TOK_RPAREN)) return NULL;
+        if (!parameter || !expect(parser, TOK_RPAREN) || !expect(parser, TOK_FN)) return NULL;
         result->as.function.receiver = true;
         *tail = parameter;
         tail = &parameter->next;
@@ -733,7 +739,11 @@ static Node *expression_body(Parser *parser, unsigned precedence, bool dictionar
         if (dictionary_value && starts_dictionary_entry(parser, left->span.end)) {
             break;
         }
-        if (match(parser, TOK_LPAREN)) {
+        if (parser->current.kind == TOK_LPAREN) {
+            // A typed receiver prefix starts the next declaration. Calls do
+            // not accept a colon after an argument name.
+            if (starts_receiver_modifier(parser)) break;
+            advance(parser);
             left = call(parser, left);
             continue;
         }
@@ -1048,9 +1058,11 @@ static bool starts_return_value(Parser *parser)
             !assignment_operator(parser->next.kind);
     case TOK_FN:
         return parser->next.kind == TOK_LPAREN;
+    case TOK_LPAREN:
+        return !starts_receiver_modifier(parser);
     case TOK_INTEGER: case TOK_DECIMAL: case TOK_STRING: case TOK_STRING_START: case TOK_COLOR_LITERAL:
     case TOK_TRUE: case TOK_FALSE:
-    case TOK_NIL: case TOK_LPAREN: case TOK_LBRACKET: case TOK_LBRACE:
+    case TOK_NIL: case TOK_LBRACKET: case TOK_LBRACE:
     case TOK_AWAIT: case TOK_PLUS: case TOK_MINUS: case TOK_NOT: case TOK_BIT_NOT:
         return true;
     default:
@@ -1070,14 +1082,13 @@ static bool skip_parameter_list(Parser *parser)
     return depth == 0;
 }
 
-static bool starts_receiver(Parser *parser)
+static bool starts_legacy_receiver(Parser *parser)
 {
     Parser probe = *parser;
     Diagnostic diagnostic = {0};
     probe.lexer.diag = &diagnostic;
     advance(&probe);
-    // An anonymous function may begin with a call. The explicit result arrow
-    // after the second parameter list distinguishes a receiver declaration.
+    // Recognize the old order only to report a migration diagnostic.
     return skip_parameter_list(&probe) && match(&probe, TOK_NAME) &&
            skip_parameter_list(&probe) && probe.current.kind == TOK_ARROW;
 }
@@ -1100,9 +1111,13 @@ static Node *statement(Parser *parser)
         advance(parser);
         return function(parser, start, true, exported, false);
     }
-    if (kind == TOK_FN && parser->next.kind == TOK_LPAREN && (exported || starts_receiver(parser))) {
-        advance(parser);
+    if (kind == TOK_LPAREN && (exported || starts_receiver_modifier(parser))) {
         return function(parser, start, true, exported, true);
+    }
+    if (kind == TOK_FN && parser->next.kind == TOK_LPAREN && starts_legacy_receiver(parser)) {
+        diagnostic_set(parser->lexer.diag, parser->lexer.source, parser->current.span, "BL1003",
+                       "put the receiver before 'fn': (receiver : Type) fn name(...)");
+        return NULL;
     }
     if (exported) {
         diagnostic_set(parser->lexer.diag, parser->lexer.source, start.span, "BL1003",

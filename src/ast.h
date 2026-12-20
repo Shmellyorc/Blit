@@ -120,7 +120,7 @@ typedef struct {
 typedef struct {
     SyntaxSpans blocks;
     SyntaxSpans prefix_operators;
-    SyntaxSpans receiver_lists;
+    SyntaxSpans receiver_modifiers;
 } SourceLayout;
 
 typedef struct {

@@ -33,6 +33,7 @@ typedef struct {
 } Lexer;
 
 Token lexer_next(Lexer *lexer);
+bool lexer_next_is_colon(Lexer *lexer);
 Text token_text(const Source *source, Token token);
 const char *token_name(TokenKind kind);
 bool string_decode(const Source *source, Token token, Arena *arena, Diagnostic *diag, Text *result);

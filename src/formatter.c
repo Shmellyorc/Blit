@@ -175,10 +175,10 @@ static bool write_tokens(Formatter *fmt, const SourceLayout *layout, Diagnostic 
         if (closing(token.kind) || token.kind == TOK_STRING_END || token.kind == TOK_STRING_MIDDLE) {
             --fmt->group_depth;
         }
-        bool receiver = receiver_index < layout->receiver_lists.count &&
-                        layout->receiver_lists.data[receiver_index].start == token.span.start;
-        if (receiver) ++receiver_index;
-        if (!begin_content(fmt, token.span.start, receiver || needs_space(previous.kind, token.kind, prefix)) ||
+        bool receiver_modifier = receiver_index < layout->receiver_modifiers.count &&
+                                 layout->receiver_modifiers.data[receiver_index].start == token.span.start;
+        if (receiver_modifier) ++receiver_index;
+        if (!begin_content(fmt, token.span.start, receiver_modifier || needs_space(previous.kind, token.kind, prefix)) ||
             !string_builder_append(&fmt->output, token_text(fmt->source, token))) {
             return false;
         }
@@ -236,7 +236,7 @@ bool format_source(const Source *source, FormatOptions options, Diagnostic *diag
     free(fmt.events);
     free(layout.blocks.data);
     free(layout.prefix_operators.data);
-    free(layout.receiver_lists.data);
+    free(layout.receiver_modifiers.data);
     if (!ok) {
         string_builder_destroy(&fmt.output);
         diagnostic_set(diag, source, (Span){0}, "BL0001", "cannot allocate formatted source");

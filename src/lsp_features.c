@@ -306,6 +306,15 @@ static void hover(WireOutput *out, const Program *program, const SemanticReferen
     WireOutput label = {0};
     Signature sig = resolved_signature(program, ref);
     if (sig.result != TYPE_INFER) {
+        if (ref->receiver_method && ref->declaration) {
+            const ParameterInfo *receiver = program->functions.data[ref->callable]->parameters;
+            if (ref->exported) wire_raw(&label, "export ");
+            wire_raw(&label, "(");
+            wire_append(&label, receiver->name);
+            wire_raw(&label, " : ");
+            wire_raw(&label, types_name(&program->types, receiver->type));
+            wire_raw(&label, ") ");
+        }
         signature_label(&label, program, ref->name, sig);
         if (argument_constants(sig, 1)) {
             wire_raw(&label, "\n");

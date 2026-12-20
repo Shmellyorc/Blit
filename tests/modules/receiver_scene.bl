@@ -4,7 +4,7 @@ local_counter := dict {}
 counter : any = local_counter()
 count := 0
 
-fn (unit : local_counter) advance() -> void
+(unit : local_counter) fn advance() -> void
     count += 1
     kinds.observed.emit(count)
 end

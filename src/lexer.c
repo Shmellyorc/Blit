@@ -141,6 +141,15 @@ static void skip_trivia(Lexer *lexer)
     }
 }
 
+bool lexer_next_is_colon(Lexer *lexer)
+{
+    size_t cursor = lexer->cursor;
+    skip_trivia(lexer);
+    bool colon = take(lexer, ':') && peek(lexer) != '=';
+    lexer->cursor = cursor;
+    return colon;
+}
+
 Token lexer_next(Lexer *lexer)
 {
     skip_trivia(lexer);

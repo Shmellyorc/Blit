@@ -141,7 +141,7 @@ fn particle.create() -> particle
     return particle()
 end
 
-fn (unit : particle) advance(distance : int) -> int
+(unit : particle) fn advance(distance : int) -> int
     unit.position += distance
     return unit.position
 end

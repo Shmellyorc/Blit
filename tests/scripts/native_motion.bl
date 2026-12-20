@@ -9,7 +9,7 @@ fn displacement(velocity : vec2, seconds : float) -> vec2
     return velocity * seconds
 end
 
-fn (body : mover) advance(seconds : float) -> vec2
+(body : mover) fn advance(seconds : float) -> vec2
     next_position : vec2 = body.position + displacement(body.velocity, seconds)
     next_age : float = body.age + seconds
     body.position = next_position
@@ -17,7 +17,7 @@ fn (body : mover) advance(seconds : float) -> vec2
     return next_position
 end
 
-fn (body : mover) advance_index() -> int
+(body : mover) fn advance_index() -> int
     next_index : int = body.index + 1
     body.index = next_index
     return next_index

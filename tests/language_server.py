@@ -1557,13 +1557,14 @@ free(positions)
     replay = subprocess.run([BLIT, missing_key], cwd=root, capture_output=True, timeout=8)
     assert replay.returncode == 0 and not replay.stderr, replay
     members = root / "actors.bl"
-    members.write_text("""export entity := dict { target : vec2 }
+    member_source = """export entity := dict { target : vec2 }
 export actor := dict { using entity, bounds : rect }
-export fn (unit : actor) route(destination : vec2) -> vec2
+export (unit : actor) fn route(destination : vec2) -> vec2
     return unit.target.move_toward(destination, 1)
 end
-fn (unit : actor) secret() -> void end
-""", encoding="utf-8")
+(unit : actor) fn secret() -> void end
+"""
+    members.write_text(member_source, encoding="utf-8")
     uri = (root / "main.bl").as_uri()
     setup = """import actors
 current := actors.actor()
@@ -1598,6 +1599,7 @@ fn destination() -> vec2 return current.target end
     choices = member_choices("current.", 10)
     assert {"route", "target", "bounds"} <= choices.keys() and "secret" not in choices, choices
     assert choices["route"]["detail"] == "fn route(destination : vec2) -> vec2"
+    assert choices["route"]["detail"] == "fn route(destination : vec2) -> vec2"
     assert not {"route", "target", "move_toward"} & member_choices("dynamic.", 11).keys()
     choices = member_choices("color.", 12)
     assert "from_hsv" in choices and "darken" not in choices, choices
@@ -1623,6 +1625,31 @@ fn destination() -> vec2 return current.target end
                                            "contentChanges": [{"text": unfinished}]})
     hint = client.query("textDocument/signatureHelp", choose(uri, unfinished, 7, "move_toward(", True))
     assert hint and hint["signatures"][0]["parameters"] == [{"label": "target"}, {"label": "delta"}], hint
+
+    member_uri = members.as_uri()
+    client.send("textDocument/didOpen", {"textDocument": {
+        "uri": member_uri, "languageId": "blit", "version": 1, "text": member_source}})
+    assert client.diagnostics(member_uri, 1) == []
+    caller = setup + "print(current.route(global_target))\n"
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 15},
+                                           "contentChanges": [{"text": caller}]})
+    assert client.diagnostics(uri, 15) == []
+    call = choose(uri, caller, 7, "route")
+    declaration = choose(member_uri, member_source, 2, "route")
+    definition = client.query("textDocument/definition", call)
+    assert definition["uri"] == member_uri and definition["range"]["start"] == declaration["position"], definition
+    hover = client.query("textDocument/hover", call)
+    assert hover["contents"]["value"] == "fn route(destination : vec2) -> vec2", hover
+    hover = client.query("textDocument/hover", declaration)
+    assert hover["contents"]["value"] == "export (unit : actor) fn route(destination : vec2) -> vec2", hover
+    receiver_type = choose(member_uri, member_source, 2, "actor")
+    definition = client.query("textDocument/definition", receiver_type)
+    assert definition["uri"] == member_uri and definition["range"]["start"]["line"] == 1, definition
+    edits = client.query("textDocument/rename", dict(call, newName="navigate"))["changes"]
+    assert set(edits) == {uri, member_uri}, edits
+    for file, location in ((uri, call), (member_uri, declaration)):
+        [edit] = edits[file]
+        assert edit["range"]["start"] == location["position"] and edit["newText"] == "navigate", edit
 
     client.query("shutdown")
     client.send("exit")
