@@ -235,7 +235,7 @@ end
     out = command(BLIT, "build", "--xpack", cwd=source, env=env)
     artifact = Path(out.stdout.decode().strip())
     mode = "debug" if code else "release"
-    assert artifact.parent == source / "build" / mode / "xpack"
+    assert artifact.parent == source / "build" / mode / "xpack", artifact
     data = artifact.read_bytes()
     assert data.startswith(b"BLITPACK") and artifact.suffix == ".xpack", artifact
     if not encrypted:
@@ -248,7 +248,7 @@ end
 
 
 with tempfile.TemporaryDirectory(prefix="blit xpacks ") as temporary:
-    work = Path(temporary)
+    work = Path(temporary).resolve(strict=True)
     source, game, bundles, release = (work / folder for folder in ("source", "game", "packs", "installed"))
     bundles.mkdir()
     release.mkdir()

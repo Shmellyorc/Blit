@@ -167,7 +167,7 @@ def pack_descriptor(artifact):
 
 
 with tempfile.TemporaryDirectory(prefix="blit publish ") as temporary:
-    area = Path(temporary)
+    area = Path(temporary).resolve(strict=True)
     project = area / "project"
     project.mkdir()
     for directory in ("assets", "stages", "support", "tests", ".git"):
@@ -231,7 +231,7 @@ with tempfile.TemporaryDirectory(prefix="blit publish ") as temporary:
 
     write_manifest(project, manifest)
     embedded = game_path(run(BLIT, "build", cwd=project))
-    assert embedded.parent == project / "build" / "release" / host_target
+    assert embedded.parent == project / "build" / "release" / host_target, embedded
     original_player = executable(embedded).read_bytes()
     repeated = game_path(run(BLIT, "build", cwd=project))
     assert embedded == repeated and executable(repeated).read_bytes() == original_player
