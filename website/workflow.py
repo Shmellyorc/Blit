@@ -4,7 +4,7 @@ from ui import CATALOG, DOC, LIB, VERSION, banner, button, code, esc, link, md, 
 
 
 TOOLS = {
-    "blitui": ("BlitUI", "Build the HUD and menus your game loads."),
+    "blitui": ("BlitUI", "Build your game's HUD and menus with the Development SDK."),
     "debugger": ("Debugger", "Stop at a breakpoint and inspect game state, ownership and scene instances."),
     "profiler": ("Profiler", "Find expensive calls and measure CPU time, GPU work and allocations."),
     "formatter": ("Formatter", "Format Blit source with one command or your editor's formatting action."),
@@ -72,9 +72,9 @@ def tools():
     page("/tools/", "Development tools", "Build, inspect and publish a game with the Blit SDK.",
          banner("Tools", "Build, inspect and publish a game.", "toolbox")
          + """<article class="reading tool-intro"><h2>From source to a standalone game</h2>
-         <p>Write game logic in Blit, assemble retained interfaces in BlitUI and keep source,
-         blueprints and publishing settings together in the project. The compiler and runtime share
-         the same toolchain for local runs and standalone games.</p></article>"""
+         <p>Write game logic in Blit, check it with the compiler and publish a standalone game.
+         The Development SDK includes BlitUI for authoring retained interfaces alongside the
+         game's source and publishing settings.</p></article>"""
          + f'<div class="samples tool-cards">{cards}</div>', "/tools/", "toolbox", "tools")
 
     example = """import ui
@@ -95,12 +95,12 @@ free(hud)"""
         alt="BlitUI editing the Tidelight supply dialog and its retained controls"></a>
         <figcaption>The supply dialog uses a shared blueprint for its item rows.</figcaption></figure>
     </div>'''
-    body = (banner("BlitUI", "Visual authoring for game interfaces.", "toolbox") + pictures
+    body = (banner("BlitUI", "Design game interfaces with the Development SDK.", "toolbox") + pictures
             + '''<article class="reading tool-guide"><h2>Design it. Name it. Access it.</h2>
             <p>Drag controls onto the hierarchy and arrange them with containers, anchors and layout guides.
             Name the settings button <code>settings</code>, then save the HUD as a blueprint.
             Use the same name in game code to connect the button's signal. Run this in a project containing
-            that blueprint. The Development SDK provides named-node access.</p>'''
+            that blueprint.</p>'''
             + code(example, "Connect a named button")
             + '''<p>BlitLS completes the named controls and their signals when it can resolve the local blueprint.
             A linked component keeps its own scope, so two quest panels can each have a progress label.
