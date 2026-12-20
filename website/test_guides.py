@@ -15,7 +15,7 @@ from pathlib import Path
 from threading import Thread
 
 from lxml import html
-from ui import OUT, VERSION
+from ui import OUT, ROOT, VERSION
 
 # Catch silent failures such as a connection timeout followed by a clean exit.
 EXPECTED = {
@@ -66,6 +66,8 @@ def run(blit, source, root):
         page = html.parse(str(OUT / "docs" / VERSION / "interfaces/localization/index.html"))
         (catalog,) = page.xpath('//pre[@aria-label="json source"]/code')
         (root / "en.json").write_text(catalog.text_content())
+    if '"assets/ui/hud.ui"' in source or '"assets/art/plates.png"' in source:
+        shutil.copytree(ROOT / "examples/tidelight/assets", root / "assets")
     if "maps/game.ldtk" in source:
         with zipfile.ZipFile(OUT / "source/actors.zip") as archive:
             archive.extractall(root)

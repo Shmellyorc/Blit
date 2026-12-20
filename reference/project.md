@@ -39,13 +39,14 @@ a valid manifest. `blit new DIRECTORY` and `blit init [DIRECTORY]` generate it.
   configuration; check-only compilation does not read manifests (use `--root`
   to check a nested script with project-root imports).
 
-A blueprint at `assets/ui/screen.ui` references `assets/graphics/ui.png`
-relative to the manifest, not `../graphics/ui.png`. Load it in game code:
+Tidelight Survey's blueprint at `assets/ui/hud.ui` references
+`assets/art/plates.png` from its project directory. Load it from
+`examples/tidelight` or use the same paths in your own game.
 
 ```blit
 import ui
 
-hud := ui.load("assets/ui/screen.ui")
+hud := ui.load("assets/ui/hud.ui")
 free(hud)
 ```
 
