@@ -39,93 +39,13 @@ def quick_examples():
     return {mod: summary for mod, (_, summary) in topics.items()}, examples
 
 
-HELP = {
-    "color": "Color to use for drawing.",
-    "bounds": "Position and size of the rectangle.",
-    "center": "Point at the middle of the shape.",
-    "radius": "Distance from the center to the edge.",
-    "filled": "Use false to draw just the outline.",
-    "thickness": "Width of the outline in logical pixels.",
-    "linear": "Blend neighboring pixels when sampling the texture.",
-    "region": "Part of the source to draw. Omit it to use the whole image.",
-    "tint": "Multiply each color channel by this color.",
-    "opacity": "How much of the source shows through.",
-    "node": "The control you want to work with.",
-    "parent": "The container that holds the child.",
-    "children": "Controls to place inside this container.",
-    "padding": "Space inside the edges of the container.",
-    "spacing": "Space between adjacent items.",
-    "map": "The tilemap to use.",
-    "layer": "A layer name or zero-based index.",
-    "bus": "Name of the mixer bus.",
-    "voice": "The playback handle returned by audio.play.",
-    "sound": "A sound loaded into memory or opened for streaming.",
-    "pitch": "Playback speed and pitch. Use 1 for the original sound.",
-    "pan": "Stereo balance from −1 (left) to 1 (right).",
-    "loop": "Play again when playback reaches the end.",
-    "font": "Font to use for this text.",
-    "wrap": "Width in logical pixels before text wraps.",
-    "line_spacing": "Extra space between lines.",
-    "outline_color": "Color of the outline around the letters.",
-    "shadow_color": "Color of the text shadow.",
-    "unscaled": "Use real elapsed time even when the game clock is paused.",
-    "endian": "Order of bytes in a field that spans several bytes.",
-    "bytes": "Packed byte array containing the data.",
-    "minimum": "Lower limit.",
-    "maximum": "Upper limit.",
-    "seed": "Starting value for a repeatable sequence.",
-    "collection": "The collection to inspect or change.",
-    "identifier": "Entity name as written in the map editor.",
-    "factory": "Function that creates a game object from an imported entity.",
-    "registry": "Dictionary that associates entity names with factory functions.",
-    "angle": "Angle of rotation.",
-    "camera": "The camera that defines the view.",
-    "tile": "Tile ID from the tileset.",
-    "position": "Coordinates of the point.",
-    "emitter": "The particle emitter to use.",
-    "delta": "Time since the previous update, in seconds.",
-    "file": "An open file handle.",
-    "path": "Path to the file or folder.",
-    "image": "The image to read or change.",
-    "width": "Horizontal size.",
-    "height": "Vertical size.",
-    "x": "Horizontal coordinate.",
-    "y": "Vertical coordinate.",
-    "seconds": "Duration in seconds.",
-    "input": "Data to process.",
-    "canvas": "Offscreen surface to use.",
-}
-SPECIFIC = {
-    "draw.clear.color": "Fill the whole drawing surface with this color.",
-    "draw.line.width": "Line width in logical pixels.",
-    "draw.line.start": "First endpoint of the line.",
-    "draw.line.finish": "Last endpoint of the line.",
-    "draw.blit.source": "Image, canvas or animation instance to draw.",
-    "draw.blit.position": "Where to place the pivot on the drawing surface.",
-    "draw.blit.origin": "Pivot in pixels relative to the selected region.",
-    "draw.blit.rotation": "Clockwise angle in degrees.",
-    "draw.blit.scale": "Horizontal and vertical scale. A negative value mirrors that axis.",
-    "draw.target.target": "Canvas to draw on, or nil to draw on the window.",
-    "draw.camera.camera": "Camera to apply, or nil for screen coordinates.",
-    "draw.text.text": "A string or a sequence of colored text runs.",
-    "draw.text.position": "Upper left corner of the text.",
-    "draw.text.visible": "Number of characters to reveal. Omit to show the whole string.",
-    "draw.text.size": "Font height in logical pixels. Zero uses the default size.",
-    "draw.text.spacing": "Extra space between characters.",
-    "draw.text.direction": "Reading direction for the paragraph.",
-    "draw.text.align": "Horizontal alignment inside the wrapping width.",
-    "draw.text.sdf": "Use distance fields for scalable glyphs.",
-    "draw.text.outline": "Width of the text outline.",
-    "draw.text.shadow": "Offset of the text shadow.",
-    "blit.mode7.height": "Camera height in source pixels.",
-    "blit.mode7.focal": "Focal length in destination pixels. Zero uses half the destination height.",
-    "blit.mode7.horizon": "Horizon as a fraction of the destination height.",
-    "blit.mode7.origin": "Camera position in source pixels.",
-    "tilemap.register_entity.arguments": "Extra arguments to pass after the entity, in array order.",
-    "audio.play.loop_end": "Time in seconds at which the loop starts over. The end is exclusive.",
-    "audio.play.loop_start": "Time in seconds to return to on each loop.",
-    "audio.play.volume": "Gain from 0 to 16. Use 1 for the original volume.",
-}
+# Shared descriptions can be narrowed to a module or a single function.
+PARAMETERS = {}
+for line in (DATA / "parameters.txt").read_text().splitlines():
+    term, description = line.split(" ", 1)
+    if term in PARAMETERS:
+        raise ValueError(f"Duplicate parameter description: {term}")
+    PARAMETERS[term] = esc(description)
 
 
 def parameters(row, forms):
@@ -135,27 +55,42 @@ def parameters(row, forms):
     cells = []
     for arg in args:
         key, _, kind = arg.lstrip("?").partition(" : ")
-        help_text = SPECIFIC.get(f"{mod}.{name}.{key}") or HELP.get(key)
-        if key == "offset" and mod in ("binary", "checked_binary"):
-            help_text = "Zero-based byte position where the field starts."
-        if key == "amount" and mod == "easing":
-            help_text = "Progress from 0 at the start to 1 at the end."
-        if mod == "draw" and key in ("a", "b", "c"):
-            help_text = "One corner of the triangle."
-        if key == "...":
-            help_text = "Pass any number of values in order."
+        group = "ui" if mod == "ui_node" else mod
+        help_text = (PARAMETERS.get(f"{group}.{name}.{key}")
+                     or PARAMETERS.get(f"{group}.{key}") or PARAMETERS.get(key))
+        if not help_text:
+            raise ValueError(f"Describe the parameter {mod}.{name}.{key}")
         optional = ""
         if arg.startswith("?"):
             values = {value for form in forms for value in re.findall(
-                rf'\b{re.escape(key)} = ("[^"]*"|\w+\([^()]*\)|[^,) ]+)', form)}
+                rf'\b{re.escape(key)}(?: : [\w.\[\]]+)? = ("[^"]*"|\w+\([^()]*\)|[^,) ]+)', form)}
             if len(values) == 1:
-                optional = f'Default <code>{esc(values.pop())}</code>.'
+                value = values.pop()
+                optional = "Optional." if value == "omitted" else f'Default <code>{esc(value)}</code>.'
             else:
                 optional = "Optional."
-        detail = " ".join(filter(None, (help_text, optional))) or "Required."
+        detail = f"{help_text} {optional}".rstrip()
         cells.append(f"<tr><td><code>{esc(key)}</code></td><td>{esc(kind or 'any')}</td><td>{detail}</td></tr>")
     return ('<strong class="paint">Parameters</strong><table><thead><tr><th>Name</th><th>Type</th>'
             '<th>Description</th></tr></thead><tbody>' + "".join(cells) + "</tbody></table>")
+
+
+OWNED_RESOURCES = set("""
+    animation animator archive camera canvas checked_binary file font http_request image
+    net_host particle_emitter path_grid physics_body physics_joint physics_world preload_batch
+    random_generator room_stream socket_handle sound spatial_index tile_collision tile_world
+    tilemap timer tween ui_blueprint ui_theme websocket
+""".split())
+
+OPTIONAL_RESOURCES = {
+    ("archive", "info"), ("fs", "info"), ("http", "poll"), ("locale", "font"),
+    ("physics", "cast_capsule"), ("physics", "cast_circle"), ("physics", "cast_rect"),
+    ("physics", "raycast"), ("resource", "take_preloaded"), ("steam", "cloud_read"),
+    ("system", "battery"), ("tcp", "accept"), ("tcp", "receive"),
+    ("tilemap", "background_image"), ("tilemap", "raycast"), ("udp", "receive"),
+    ("ui", "collection_drop_target"), ("ui", "item_row"), ("ui", "tree_drop_target"),
+    ("ws", "receive"),
+}
 
 
 def result_help(row):
@@ -165,7 +100,12 @@ def result_help(row):
     if result == "void":
         return ""
     text = ""
-    if result == "signal":
+    if mod == "grid" and result == "array":
+        text = ("Free a new array when finished. If you pass <code>output</code>, the result "
+                "borrows that array. Free the original only once.")
+    elif mod == "tilemap" and name == "loaded_room":
+        text = "A room belongs to the stream. If it is not loaded, you get <code>nil</code>."
+    elif result == "signal":
         text = "Borrow this signal while its source is alive. Do not free it separately."
     elif result == "voice":
         text = "Playback ends on completion or stop. The voice then expires."
@@ -173,8 +113,17 @@ def result_help(row):
         text = "The stream owns the room. Use it only while it is loaded."
     elif result == "ui_node":
         text = "Free an independent node when finished. Once attached, its parent owns it."
-    elif result in ("image", "canvas", "sound", "font", "timer", "camera", "checked_binary",
-                    "tilemap", "tile_world", "room_stream", "physics_world", "path_grid", "random_generator"):
+    elif result == "scene_instance" or (mod == "scene" and name in {"current", "get"}):
+        text = "The scene manager owns the instance. Use <code>scene.remove()</code> to unload it."
+    elif result == "net_peer":
+        text = "The connection owns this handle. It expires on disconnect."
+    elif result == "any" and mod in ("ui", "ui_node") and name in {
+        "find", "child", "parent", "focused", "get_tooltip", "pick"
+    }:
+        text = "If a node is found, it belongs to the interface. Do not free it separately."
+    elif result == "any" and (mod, name) in OPTIONAL_RESOURCES:
+        text = "If the result is not <code>nil</code>, call <code>free()</code> when finished."
+    elif result in OWNED_RESOURCES:
         text = "Call <code>free()</code> on this resource when you finish using it."
     elif result in ("array", "dict"):
         text = "Release the returned collection with <code>free()</code> when you finish using it."

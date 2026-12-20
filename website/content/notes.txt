@@ -94,8 +94,8 @@ tilemap.info Return an owned snapshot of level metadata.
 tilemap.background_color Read the imported level’s background color when present.
 tilemap.background_image Return an owned background image or nil if absent.
 tilemap.entities Return imported entity records from the chosen layer in an owned array.
-tilemap.register_entity Associate an entity identifier with a factory in the supplied dictionary.
-tilemap.instantiate Look up a registered factory and invoke it with the entity record.
+tilemap.register_entity Save a function for an entity identifier. This does not call the function. Registering the same identifier again replaces the previous function.
+tilemap.instantiate Call the registered function with the entity record and any extra arguments, in order. If no function matches the identifier, return `nil`.
 tilemap.build_collision Generate collision geometry for a layer in the chosen physics world.
 tilemap.update_collision Rebuild generated collision after a map edit. Supply a cell to limit the update.
 tilemap.build_navigation Create a pathfinding grid from map layers, rules and movement options.
@@ -306,3 +306,10 @@ ui.save_theme Validate an editable theme and write a binary asset. Pass an expec
 ui.preview_theme Prepare an unsaved theme through the retained theme runtime.
 ui.theme_info Return owned descriptions of the editable style and palette fields for a binary theme rule.
 ui.controls Enumerate the control kinds that have retained constructors.
+tilemap.layer_count Count the layers in the map.
+tilemap.layer_info Read a layer’s name, type, index, visibility, opacity, offset and available editor metadata. The name comes from the editor, so two entity layers can have different names.
+draw.clear Fill the current window or canvas with one color. Call it before drawing the next frame to erase the last one.
+draw.rect Draw a filled rectangle. Pass `filled = false` for an outline inside its edges.
+draw.circle Draw a filled circle. Pass `filled = false` for an outline inside its edge. A radius of zero draws nothing.
+audio.load Load a WAV, FLAC, MP3 or Ogg Vorbis file from your project or a mounted archive. Use up to 128 MiB of input and ten minutes of decoded sound. Freeing the sound leaves current playback alone.
+audio.decode Decode WAV, FLAC, MP3 or Ogg Vorbis bytes in memory. The input limit is 128 MiB and the decoded sound can last up to ten minutes.

@@ -120,8 +120,7 @@ with sync_playwright() as pw:
         for route in cases[:7]:
             page.goto(origin + route)
             page.evaluate("document.fonts.ready")
-            if route != "/docs/" or width > 660:
-                check_artwork(page, ".lesson" if route == "/docs/" else ".hero, .banner", width)
+            check_artwork(page, ".lesson" if route == "/docs/" else ".hero, .banner", width)
             if route == "/":
                 check_artwork(page, ".outro", width)
     for width in [1608, 1440, 1024, 820, 768, 390, 320]:
@@ -146,6 +145,9 @@ with sync_playwright() as pw:
             assert page.locator(".sdk-release").inner_text() == stable["tag_name"]
             assert page.locator(".header-download").get_attribute("href") == "/downloads/"
             assert page.locator(".primary-nav [aria-current]").count() == 1
+            assert page.locator("footer .brand").evaluate(
+                "el => el.offsetHeight < 2 * parseFloat(getComputedStyle(el).lineHeight)"
+            )
             assert page.locator(".site-header nav").evaluate_all("""rows => {
                 const bounds = rows.map(row => row.getBoundingClientRect());
                 const start = rows.map(row => row.firstElementChild.getBoundingClientRect().left);

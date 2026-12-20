@@ -93,11 +93,13 @@ The GPU still runs shaders. Blit supplies its own for Vulkan, Direct3D 12 and Me
 
 ## Why the atlas is automatic
 
-Packing by hand ties art changes to export settings. Blit can rotate eligible regions on an atlas page, reuse a cached region for a smaller slice and grow the page set on demand. Compatible draws can share a batch. Frequently edited or large images use separate textures, as do mapping effects. Reclamation waits for queued draws to finish. [Read about sampling and placement]({DOC}graphics/texture-mapping/).
+Replace a sprite in your art folder and run the game again. Blit finds space for it in the atlas and can turn it sideways to fit. It still appears the right way up in your game. A slice can reuse the same space, and Blit can draw compatible sprites together.
+
+Large images, images you edit often and sources for texture mapping use separate textures. Blit waits for pending draws to finish before it reuses the space. [Read about sampling and placement]({DOC}graphics/texture-mapping/).
 
 ## Who owns a game object?
 
-Consider a room with an array of enemies. Adopting a child makes its lifetime follow its owner. Borrowing it lets a callback read the object without deciding when it should die. You must keep the owner alive while the callback uses it. Releasing the room can invalidate outstanding borrows. The advantage is control over when large collections and resources are released. The cost is tracking ownership across callbacks. [Ownership and arrays]({DOC}language/types-and-numbers/#arrays-and-ownership).
+Say a room owns a list of enemies. The HUD borrows one to display its health. When the player leaves the room, clear the HUD’s reference before you free the room. Blit releases the list and the enemies it owns together. [Learn how to share game objects safely]({DOC}language/types-and-numbers/#arrays-and-ownership).
 
 ## One loop, three execution paths
 
@@ -105,7 +107,7 @@ The register VM preserves debugging and runtime checks. MIR trades compilation t
 
 ## From the map to the player
 
-[Signal Ridge](/examples/platformer/) loads an LDtk course, moves a character with physics and follows it with a camera. The same program draws the HUD and handles gamepad input. Native libraries exchange the language’s vectors, rectangles and handles directly.
+[Signal Ridge](/examples/platformer/) loads an LDtk course, moves a character with physics and follows it with a camera. The same program draws the HUD and handles gamepad input. For a smaller example, [open the forest mill](/examples/grove/). Its LDtk file describes the stream and tells Blit where to place each tree, fence and building.
 
 Blit focuses on code-driven 2D games. Bring your own editor and art tools. Standalone packaging puts compiled scripts, a compatible player and selected assets together so players don’t have to install a development environment. [Build a game]({DOC}publishing/build-a-game/).""")
     page(

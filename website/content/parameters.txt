@@ -1,0 +1,678 @@
+a First input.
+acceleration How velocity changes each second.
+action Name of the action.
+active Whether the scene receives updates.
+address Network address.
+adopt Pass false to borrow the item and leave cleanup with its owner.
+align How to align the text.
+allow_scripts Allow code in this pack to run. Only enable for a trusted pack.
+amount How much of the change to apply.
+angle Angle in degrees.
+archive Archive to read or change.
+arguments Arguments to pass in order.
+asset Resource to inspect or watch.
+automatic Let Blit advance this automatically.
+axis Axis along which the control moves.
+b Second input.
+backlog Number of pending connections to queue.
+base Path to start from.
+batch Group of loads started with resource.preload.
+binding Control to assign to this slot.
+bindings Input controls that trigger this action.
+borders Left, top, right and bottom border widths.
+bounce How much speed to keep after impact.
+bounds Position and size of the rectangle.
+bus Name of the mixer bus.
+button Button name.
+bytes Packed byte array containing the data.
+c Start of the second line segment.
+ca_file PEM certificate bundle to use when checking the server.
+callback Function to run.
+camera The camera that defines the view.
+canvas Offscreen surface to use.
+capacity Maximum number of particles.
+cell Grid coordinates of the cell.
+cell_size Width and height of one cell.
+center Point at the middle of the shape.
+channel Channel used for the message.
+channels Number of communication channels.
+character Character to look up in the font.
+chars Characters in the order they appear on the sheet.
+child Control to place inside the parent.
+children Controls to place inside this container.
+clip Name of the animation clip.
+collection The collection to inspect or change.
+collide Allow the two connected bodies to collide.
+color Color for this operation.
+columns Number of columns in the grid.
+comparator Return true when the first item belongs before the second.
+compress Compress the data when writing it.
+condition The test passes if this is true.
+connection WebSocket returned by ws.open.
+context Input group for this action.
+corners Destination corners in drawing order.
+d End of the second line segment.
+data Data to send.
+day Day of the month.
+days Number of days to add.
+deadzone Ignore small movements around the neutral position.
+deep Also copy owned children that support copying.
+degrees Angle in degrees.
+degrees_per_second Rate of rotation in degrees per second.
+delta Maximum distance to move toward the target.
+density Density used to calculate the body’s mass.
+diagonals Allow moves to diagonally adjacent cells.
+dry Level of the original audio.
+durations Time in seconds for each frame.
+ease Curve that controls how the value changes over time.
+edges How to fill the four edges of a nine-patch.
+emitter The particle emitter to use.
+enabled Set to true to turn this option on.
+endian Order of bytes in a field that spans several bytes.
+factory Function that creates a game object from an imported entity.
+fallback Use this when there is no match.
+far Distance at which the voice becomes silent.
+feather Width of the soft edge.
+file Open file handle.
+filled Use false to draw just the outline.
+finish Last point.
+fixed_rotation Prevent the body from turning.
+flip_x Mirror the tile horizontally.
+flip_y Mirror the tile vertically.
+font Font to use for this text.
+font_size Size of the text in logical pixels.
+format Format to use for this operation.
+fps Frames per second.
+friction How strongly surfaces resist sliding.
+from Starting value.
+from_maximum Upper end of the input range.
+from_minimum Lower end of the input range.
+gain Change in amplitude from one noise layer to the next.
+game_id Name of the game’s folder for user data.
+gamepad ID of the connected controller.
+gravity Acceleration applied to bodies in this world.
+grid Navigation grid to use.
+handler Function to run when the request arrives.
+headers Additional request headers.
+height Vertical size.
+hertz Frequency in hertz.
+hidden Create the window without showing it.
+high_dpi Request high pixel density on supported displays.
+host Host that manages these connections.
+hour Hour of the day.
+id Identifier of the item to use.
+identifier Entity name as written in the map editor.
+ignore Body to skip in the query.
+ignore_case Ignore differences in letter case.
+image The image to read or change.
+images Image paths to preload.
+include_raw Also include the original editor data.
+increment Distance between consecutive steps.
+index Zero-based position.
+inner_radius Distance to the inside of the ring.
+input_enabled Whether the scene receives input.
+integrity Include an integrity check in the saved file.
+item_size Width and height of each item.
+joint Joint connecting the two bodies.
+key Key to look up.
+kind Which kind to use.
+lacunarity Frequency multiplier between noise layers.
+language Language tag for the translation catalog.
+length Length of the requested range.
+lifetime How long a particle lives, in seconds.
+limit Upper limit for the result.
+line_spacing Extra space between lines.
+linear Blend neighboring pixels when sampling the texture.
+listener Function to run when the signal fires.
+location Starting location.
+logical_height Height of the drawing area in game coordinates.
+logical_width Width of the drawing area in game coordinates.
+loop Play again when playback reaches the end.
+lossless Preserve exact pixels when writing WebP.
+map The tilemap to use.
+map_linear Blend adjacent samples in the displacement map.
+max_bytes Maximum size in bytes.
+maximum Upper limit.
+message Message to display.
+method HTTP method for the request.
+minimum Lower limit.
+minute Minute of the hour.
+month Month of the year.
+months Number of months to add.
+motion Displacement to test or apply.
+mount ID of the mounted pack.
+multiple Allow more than one selection.
+name Name used to identify this item.
+near Distance at which the volume starts to fall.
+node The control you want to work with.
+octaves Number of noise layers to combine.
+offline Mix audio into samples you can inspect with audio.render.
+offset Starting offset for this operation.
+opacity How much of the source shows through.
+ordered Preserve the order of delivery.
+other Second value for this operation.
+other_offset Starting byte in the second buffer.
+outer_radius Distance to the outside of the ring.
+outline_color Color of the outline around the letters.
+overlay Allow the mount to overlay existing paths.
+padding Space inside the edges of the container.
+pan Stereo balance from −1 (left) to 1 (right).
+parent The container that holds the child.
+patch Nine-patch settings for the image.
+path Path to the file or folder.
+pattern Pattern for matching file names.
+peer Connection to the remote player.
+peers Maximum number of simultaneous peers.
+pitch Playback rate from 0.05 to 8. Use 1 for the original pitch.
+pixel_snap Align the camera to whole pixels.
+pixels RGBA bytes in rows from top to bottom.
+pixels_per_meter How many game pixels represent one meter.
+player Player assigned to this input.
+point Point to test.
+port Network port number.
+position Coordinates of the point.
+prefix Text to match at the start.
+projection How to arrange cells on screen.
+quality Image quality from 1 through 100 for JPEG and WebP.
+radius Distance from the center to the edge.
+radius_a Radius of the first circle.
+radius_b Radius of the second circle.
+reading Shut down the read side.
+reason Reason for closing the connection.
+redirects Maximum number of redirects to follow.
+refresh_rate Display refresh rate in hertz.
+region Part of the source to draw. Omit it to use the whole image.
+registry Dictionary that associates entity names with factory functions.
+reliable Retry delivery when a packet is lost.
+repeat Restart the timer each time it finishes.
+replacement Text to insert in place of each match.
+request Request returned by http.start.
+resizable Allow the player to resize the window.
+rotation Angle of rotation in degrees.
+scale Scale factor.
+screen Position in screen coordinates.
+seconds Duration in seconds.
+seed Starting value for a repeatable sequence.
+selected Selection to show in the control.
+sensor Detect contacts without pushing bodies apart.
+sensors Include shapes marked as sensors.
+separator Text between successive items.
+shadow_color Color of the text shadow.
+sheet Image containing the source cells.
+slides Maximum number of slide attempts.
+socket Socket to use for this operation.
+sound Sound loaded into memory or opened for streaming.
+sounds Sound paths to preload.
+spacing Space between adjacent items.
+start First point.
+stream Stream that manages the loaded rooms.
+stretch_weight Share of the extra space in the container.
+subtract Remove this shape from the mask.
+suffix Text to match at the end.
+tag Feature tag to check.
+tail Path to append.
+target Value to move toward.
+text Text to use.
+theme Theme that supplies colors, fonts and styles.
+thickness Width of the outline in logical pixels.
+tile Tile ID from the tileset.
+tile_height Height of a tile in pixels.
+tile_width Width of a tile in pixels.
+timeout How long to wait in seconds.
+timer Timer created with time.timer.
+timestamp Time expressed as a Unix timestamp.
+tint Multiply each color channel by this color.
+title Title to display.
+to Ending value.
+to_maximum Upper end of the output range.
+to_minimum Lower end of the output range.
+tooltip Hint to display when the pointer rests on this control.
+tween The tween to control or inspect.
+unscaled Use real elapsed time even when the game clock is paused.
+until_focused Keep requesting attention until the window gets focus.
+url Address to open.
+value Value to use for this operation.
+variation Named style within the theme.
+velocity Movement in pixels per second.
+vertices Points in the order they connect.
+virtualized Create rows as they come into view.
+visible Whether to show this item.
+voice The playback handle returned by audio.play.
+vsync Synchronize presentation with the display refresh.
+weight Movement cost for the cell.
+wet Level of the processed audio.
+width Horizontal size.
+wrap Width in logical pixels before text wraps.
+writing Shut down the write side.
+x Horizontal coordinate.
+y Vertical coordinate.
+year Calendar year.
+years Number of years to add.
+zone Time zone to use for the date.
+zoom Magnification factor.
+... Pass any number of values in order.
+animation.definition Animation that contains the clips.
+animation.direction Play forward, in reverse or back and forth.
+animation.events Event tags associated with frames.
+animation.frame Zero-based position in the clip.
+animation.frames Sheet cell numbers or source rectangles in playback order.
+animation.instance Animator controlling this playback.
+animation.loop Repeat the clip when it finishes.
+animation.progress Position within the clip, from 0 to 1.
+animation.restart Pass false to keep the current clip from starting over.
+animation.source Animation definition or playback instance.
+animation.speed Playback multiplier from 0.01 to 32.
+archive.id Mount identifier to remove.
+archive.key Key for the archive.
+archive.level Compression level for this archive.
+archive.offset Position of the first byte to read.
+archive.size Number of bytes to read from the entry.
+array.length Number of items to copy.
+array.size New number of items in the array.
+array.start Zero-based index of the first item to copy.
+audio.attack Time for gain reduction to take effect.
+audio.bus_effect_move.position New position in the effects chain.
+audio.ceiling_db Upper output level in decibels.
+audio.crossfade.from Voice to fade out and stop.
+audio.crossfade.to Voice to fade in.
+audio.damping How quickly the high frequencies fade.
+audio.effect ID returned when you added the effect.
+audio.fade.volume Fade multiplier from 0 to 1.
+audio.feedback How much delayed sound to feed back.
+audio.gain_db Boost or cut in decibels.
+audio.makeup_db Gain to add after compression, in decibels.
+audio.order Filter order.
+audio.parent Mixer bus that receives this bus’s output.
+audio.play.loop_end Time in seconds at which the loop starts over. The end is exclusive.
+audio.play.loop_start Time in seconds to return to on each loop.
+audio.q How narrowly to focus on the selected frequency.
+audio.ratio Amount of compression above the threshold.
+audio.release Time for gain to recover.
+audio.render.frames Number of stereo frames to mix, from 1 to 480,000.
+audio.room Apparent size of the room.
+audio.threshold_db Level at which compression begins, in decibels.
+audio.volume Gain from 0 to 16. Use 1 for the original volume.
+audio.width Stereo width of the reverb.
+binary.offset Zero-based byte position where the field starts.
+binary.size Number of bytes to allocate.
+blit.amplitude Maximum wave offset on each axis.
+blit.block Width and height of a pixel block.
+blit.bottom Height of the bottom border.
+blit.colors Colors to include.
+blit.displace.map Image or canvas that offsets the source pixels.
+blit.dither Mix nearby palette colors to approximate missing shades.
+blit.edge Width of the visible transition edge.
+blit.edge_color Color along the transition edge.
+blit.first Starting color or palette.
+blit.inner Draw the outline inside the shape.
+blit.key Color to match in a color key mask.
+blit.left Width of the left border.
+blit.levels Number of shades to keep.
+blit.mask Channels to keep in the result.
+blit.mode How to interpret the mask.
+blit.mode7.angle Clockwise viewing angle in degrees.
+blit.mode7.focal Focal length in destination pixels. Zero uses half the destination height.
+blit.mode7.height Camera height in source pixels.
+blit.mode7.horizon Horizon as a fraction of the destination height.
+blit.mode7.origin Camera position in source pixels.
+blit.origin Point around which the image turns.
+blit.palette Colors available for the effect.
+blit.phase Where to start in the wave cycle.
+blit.points Vertices of the mask in order.
+blit.positions Destination positions of the mesh vertices.
+blit.retention How much of the previous image to keep.
+blit.right Width of the right border.
+blit.second Ending color or palette.
+blit.source Source for the effect.
+blit.steps Number of places to shift the palette.
+blit.strength How strongly to apply the effect.
+blit.top Height of the top border.
+blit.uv Source coordinates for each mesh vertex.
+blit.wavelength Distance between repeating waves.
+camera.frequency How often the shake changes.
+camera.offset Shift the view in screen pixels.
+camera.rate How quickly to follow a moving target.
+camera.size Dimensions of the drawing surface.
+camera.smoothing Rate at which the view follows its target.
+camera.strength Maximum displacement of the view.
+checked_binary.offset Zero-based byte position where the field starts.
+color.alpha Opacity from 0 to 255.
+color.from_hsv.value Brightness from 0 to 1.
+color.hue Hue angle in degrees.
+color.saturation Color intensity from 0 to 1.
+compress.level Compression level for the selected format.
+core.a Opacity from 0 to 255. Defaults to 255.
+core.add.index Position to insert before. Omit to append.
+core.assert.message Error text to report if the test fails.
+core.b Blue channel from 0 to 255.
+core.free.collection Owned resource or collection to release.
+core.g Green channel from 0 to 255.
+core.get.fallback Value to return when the key or position is missing.
+core.index Array position or dictionary key.
+core.key Key to add to the dictionary.
+core.mode How to divide and draw the nine-patch.
+core.ninepatch.center How to fill the middle of the nine-patch.
+core.predicate Function that returns true for a matching item.
+core.r Red channel from 0 to 255.
+core.size Initial collection size.
+core.source Rectangle to divide into nine regions.
+core.to Name of the type to convert to.
+date.format Pattern for reading or displaying the date.
+date.second Second of the minute.
+debug.blocked Color for blocked cells.
+debug.entities Records returned by tilemap.entities.
+debug.layer Map layer to inspect.
+debug.lines Color for the grid lines.
+debug.size Viewport dimensions.
+debug.weighted Color for cells with movement costs.
+draw.a First corner of the triangle.
+draw.b Second corner of the triangle.
+draw.blit.origin Pivot in pixels relative to the selected region.
+draw.blit.position Where to place the pivot on the drawing surface.
+draw.blit.rotation Clockwise angle in degrees.
+draw.blit.scale Horizontal and vertical scale. A negative value mirrors that axis.
+draw.blit.source Image, canvas or animation instance to draw.
+draw.c Third corner of the triangle.
+draw.camera.camera Camera to apply, or nil for screen coordinates.
+draw.clear.color Fill the whole drawing surface with this color.
+draw.line.finish Last endpoint of the line.
+draw.line.start First endpoint of the line.
+draw.line.width Line width in logical pixels.
+draw.target.target Canvas to draw on, or nil to draw on the window.
+draw.text.align Horizontal alignment inside the wrapping width.
+draw.text.direction Reading direction for the paragraph.
+draw.text.outline Width of the text outline.
+draw.text.position Upper left corner of the text.
+draw.text.sdf Use distance fields for scalable glyphs.
+draw.text.shadow Offset of the text shadow.
+draw.text.size Font height in logical pixels. Zero uses the default size.
+draw.text.spacing Extra space between characters.
+draw.text.text A string or a sequence of colored text runs.
+draw.text.visible Number of characters to reveal. Omit to show the whole string.
+easing.amount Progress from 0 at the start to 1 at the end.
+font.direction Reading direction for the text.
+font.index Zero-based face index in a font collection.
+font.size Font size for measuring the text.
+font.spacing Space between glyphs.
+fs.from Source path.
+fs.mode Choose how to open the file for reading or writing.
+fs.offset Number of bytes from the selected origin.
+fs.origin Point from which to measure the seek offset.
+fs.parents Also create missing parent directories.
+fs.size Maximum bytes to read. Omit to read the rest.
+fs.to Destination path.
+grid.a First cell.
+grid.b Second cell.
+grid.centered Place the rectangle around the chosen cell.
+grid.connectivity Choose four neighbors or include the diagonals.
+grid.finish Last cell along the line.
+grid.origin First cell in the region.
+grid.output Reuse an existing array of vec2 or any.
+grid.size Width and height in cells.
+grid.start First cell along the line.
+http.body Content to send with the request.
+image.format File format for the encoded bytes.
+image.from Exact color to find, including alpha.
+image.horizontal Mirror the image from left to right.
+image.to Replacement color.
+image.vertical Mirror the image from top to bottom.
+input.area Rectangle where input takes place.
+input.axis Gamepad axis to read.
+input.axis_threshold How far to move an axis to capture it.
+input.caret Text cursor position.
+input.down Action for moving down.
+input.high Strength of the high-frequency rumble motor.
+input.hotspot Point on the cursor image used for clicks.
+input.key Keyboard key to test.
+input.left Action for moving left.
+input.low Strength of the low-frequency rumble motor.
+input.right Action for moving right.
+input.shape System cursor to display.
+input.shortcut Require Ctrl or the system shortcut modifier at the time of the press.
+input.slot Position of the binding to replace.
+input.stick Controller stick to read.
+input.threshold Strength needed to activate the action.
+input.up Action for moving up.
+locale.count Quantity used to choose a plural form.
+locale.digits Number of decimal places.
+locale.grouping Group digits for the selected language.
+locale.parameters Values to insert in the translation.
+math.base Number to raise to a power.
+math.epsilon Tolerance for comparing two numbers.
+math.exponent Power to raise the base to.
+math.finish Value at the end of the interval.
+math.left Number to divide.
+math.rad_to_deg.angle Angle in radians.
+math.right Divisor. Use a nonzero value.
+math.start Value at the start of the interval.
+net.immediate Disconnect without waiting for queued messages.
+net.retries Number of attempts to retry.
+particles.area Area where new particles appear.
+particles.blend How to combine particles with the background.
+particles.colors Colors along a particle’s lifetime.
+particles.count Number of particles to emit at once.
+particles.direction Starting direction of travel.
+particles.drag How quickly particles lose speed.
+particles.interval Time between trail samples.
+particles.local Keep particle positions relative to the emitter.
+particles.mode How the emitter responds to a collision.
+particles.positions Points along the lifetime for each change.
+particles.primitive Shape to draw for each particle.
+particles.rate Number of particles to emit per second.
+particles.restitution How much speed a bounce preserves.
+particles.samples Number of positions to keep in a trail.
+particles.shape Shape of the emission area.
+particles.size Starting width and height of the particles.
+particles.sizes Sizes along a particle’s lifetime.
+particles.sources Sprites to use for the particles.
+particles.speed Range of initial speeds.
+particles.spin How quickly particles rotate.
+particles.spread Range of directions around the starting angle.
+patch.mode How to divide and draw the nine-patch.
+patch.ninepatch.center How to fill the middle of the nine-patch.
+patch.source Rectangle to divide into nine regions.
+pathfinding.blocked Whether the cell blocks movement.
+pathfinding.cells Cells to change.
+pathfinding.corners Whether diagonal moves may cut corners.
+pathfinding.end Destination cell.
+pathfinding.max_cost Maximum total cost of a route.
+pathfinding.output Existing array to fill with the path.
+pathfinding.smooth Remove unnecessary turns along the path.
+pathfinding.start Cell to start the search from.
+pathfinding.weights Movement costs for the cells.
+physics.anchor First attachment point in world coordinates.
+physics.axis Direction of motion for the slider.
+physics.contacts Show contact points.
+physics.body Body to inspect or change.
+physics.continuous Check collisions during fast movement.
+physics.damping Damping ratio for the spring.
+physics.debug_draw.bounds Show the bounds of the shapes.
+physics.first First endpoint of the shape.
+physics.floor_angle Steepest slope to treat as a floor.
+physics.frequency Spring frequency in hertz.
+physics.joint.first First body to connect.
+physics.joint.length Rest length of the joint in pixels.
+physics.joint.second A different body in the same world.
+physics.kilograms Mass of the body in kilograms.
+physics.layer Collision layer bits for this shape.
+physics.limits Lower and upper bounds on joint movement.
+physics.loop Connect the last point back to the first.
+physics.mask Collision layers to include.
+physics.motor_effort Maximum force or torque the motor can apply.
+physics.motor_speed Target speed of the joint motor.
+physics.normal Surface direction that blocks motion.
+physics.offset Shape offset relative to the body origin.
+physics.second Second endpoint of the shape.
+physics.second_anchor Second attachment point in world coordinates.
+physics.size Dimensions of the shape in pixels.
+physics.snap Distance to check for a floor below the character.
+physics.up Direction to treat as up when checking for floors.
+physics.world Physics world containing the bodies.
+scene.block_size Size of the blocks in the transition.
+scene.delta Elapsed time in seconds for this update.
+scene.direction Direction in which the transition moves.
+scene.effect Effect to apply.
+scene.fade_color Color between the two scenes.
+scene.from Canvas to transition away from.
+scene.instance Scene instance to inspect or change.
+scene.layer Number that determines the scene’s order.
+scene.progress Fraction of the transition completed, from 0 to 1.
+scene.style Transition to draw between the canvases.
+scene.to Canvas to transition to.
+spatial.id Number used to identify the object.
+spatial.index Index that tracks the objects and their bounds.
+steam.app_id Steam application ID.
+steam.controller Controller handle.
+steam.first First rank to include.
+steam.item Workshop item ID.
+steam.keep_best Keep the better score.
+steam.last Last rank to include.
+steam.leaderboard Leaderboard to use.
+steam.lobby Lobby ID.
+steam.members Maximum number of members.
+steam.overlay Overlay to open.
+steam.public Allow other players to discover the lobby.
+steam.score Score to submit.
+steam.steam_action Action name in Steam Input.
+steam.ticket Request to check.
+system.code Exit status to return to the operating system.
+system.filter Name shown for the file filter.
+text.count Number of repetitions.
+text.padding Characters used to reach the requested length.
+text.search Text to find.
+text.start Position where the operation begins.
+text.substring.length Number of characters to take.
+text.value Input string.
+text.values Strings to join, in order.
+tilemap.area Area of the map to include in the grid.
+tilemap.background Draw the imported background before the tiles.
+tilemap.build_collision.world Physics world to receive the new bodies.
+tilemap.collision Collision group to update.
+tilemap.corners Rule for diagonal moves around blocked corners.
+tilemap.entity One record returned by tilemap.entities.
+tilemap.finish End of the ray in world coordinates.
+tilemap.format Map format to read. AUTO detects it from the file.
+tilemap.frames Tile IDs to show in order.
+tilemap.grid Navigation grid to update.
+tilemap.height Number of rows in the map.
+tilemap.hit.world Point in local world pixels.
+tilemap.layer Layer name or zero-based index.
+tilemap.layer.name Exact layer name, including capitalization.
+tilemap.layer_index.name Exact layer name, including capitalization.
+tilemap.level Level to select from the world catalog.
+tilemap.load.level LDtk identifier or IID. Omit to load the first level.
+tilemap.margin Outer margin of the sheet in pixels.
+tilemap.material Settings for the generated physics shapes.
+tilemap.move_layer.position New zero-based position in draw order.
+tilemap.name Name to give the new layer.
+tilemap.offset Offset in pixels.
+tilemap.properties New metadata for the map, tile or layer.
+tilemap.region Area of the map in cells.
+tilemap.register_entity.arguments Extra arguments to pass after the entity, in array order.
+tilemap.reset Clear the recorded changes after reading them.
+tilemap.rotation Clockwise rotation in steps of 90 degrees.
+tilemap.rules How map layers affect movement costs and blocked cells.
+tilemap.spacing Gap in pixels between tiles on the sheet.
+tilemap.start Start of the ray in world coordinates.
+tilemap.values IntGrid values to include.
+tilemap.width Number of columns in the map.
+tilemap.world World catalog containing the levels.
+tilemap.world_to_tile.world Point in local world pixels.
+time.scale Game speed multiplier. Zero pauses scaled time.
+tween.callback Function to call when playback reaches this point.
+tween.key Name or index of the property to change.
+tween.target Object whose property will change. Keep it alive while the tween runs.
+ui.accent Color for highlighted details.
+ui.anchor Point used to place the control in its parent.
+ui.arrows Show the step buttons.
+ui.authoring Use the editor’s authoring behavior.
+ui.background Color behind the control.
+ui.bind Function that fills a row with item data.
+ui.can_drop Function that checks whether a drop is allowed.
+ui.can_move_item.position Where to place the item relative to the target.
+ui.caption Name of the control that displays the item text.
+ui.changed Path of the asset that changed.
+ui.checked Whether the control starts checked.
+ui.clip Restrict drawing to the control’s bounds.
+ui.control Kind of control the rule applies to.
+ui.control_accepts.child Kind of control you want to put inside it.
+ui.control_accepts.parent Kind of container to check.
+ui.definition Prepared blueprint to instantiate.
+ui.delay Wait in seconds before showing the hint.
+ui.destination Control that will receive the item.
+ui.detach.child Immediate child to remove from the parent.
+ui.direction Reading direction.
+ui.directories Choose a folder instead of a file.
+ui.disabled Appearance when the control is disabled.
+ui.dismiss_outside Close when the player clicks outside.
+ui.document Editable theme data.
+ui.dropdown Display the choices as a drop-down list.
+ui.expand_delay Time to wait before expanding the target.
+ui.expanded Whether to show the children.
+ui.expected_revision Revision you read before editing. This protects newer changes.
+ui.extension File extension to use.
+ui.factory Function or prepared blueprint used to build a row.
+ui.filter Filtering mode for the viewport.
+ui.focus Color marking keyboard focus.
+ui.focused Appearance when the control has focus.
+ui.get_data Function that returns the data to drag.
+ui.group Name shared by mutually exclusive controls.
+ui.horizontal Horizontal alignment in the parent.
+ui.hover Appearance when the pointer is over the control.
+ui.item Entry to use in the collection.
+ui.items Entries to display in order.
+ui.layer Drawing order for the control.
+ui.margin Space outside the control.
+ui.minimum Minimum size or value allowed by the control.
+ui.modal Keep input inside this dialog while it is open.
+ui.mode How the image fits the control.
+ui.move_item.position Where to place the item relative to the target.
+ui.move_tree_item.position Where to place the item relative to the target.
+ui.normal Appearance at rest.
+ui.offset Position adjustment within the layout.
+ui.on_drop Function that handles an accepted drop.
+ui.options Choices to display.
+ui.page Size of the visible part of the range.
+ui.paint Color or image for this part.
+ui.part Part of the control to style.
+ui.pick.root Top control in the tree to search.
+ui.pressed Appearance while pressing the control.
+ui.preview Preview to display during a drag.
+ui.preview_overlay Overlay to use when previewing the interface.
+ui.project Project information returned by ui.open_project.
+ui.ratio Desired ratio of width to height.
+ui.repair_from Original document to use during repair.
+ui.reparent.child Control to move to the new parent.
+ui.reversed Reverse the direction of the range.
+ui.revisions Include asset revisions in the result.
+ui.root Project folder for resolving asset paths.
+ui.save_blueprint.source Source path of the blueprint.
+ui.set_item.disabled Prevent selection of this item.
+ui.set_split_position.position Position of the divider.
+ui.settings Project settings to save.
+ui.show_preview Show the dragged item during the drag.
+ui.size Requested width and height of the control.
+ui.source Control that holds the item.
+ui.state Interaction state the paint applies to.
+ui.stretch Fit the canvas to the available area.
+ui.submenu Menu to open from this item.
+ui.surface Surface color of the control.
+ui.target Item used as the reference for the move.
+ui.text Text to display in the control.
+ui.text_align How to align text inside the control.
+ui.theme.text Color of the text.
+ui.theme_colors.text Text color for this theme rule.
+ui.tolerance Maximum distance from a guide on each axis.
+ui.tree Editable blueprint hierarchy.
+ui.validate Check the content before accepting it.
+ui.vertical Vertical alignment in the parent.
+ui.viewport Rectangle used to lay out the interface.
+vec2.amount Fraction of the way from the vector to the target.
+vec2.normal Direction perpendicular to the surface.
+vec2.vector Vector to use as the starting value.
+window.filter How to sample pixels when scaling the viewport.
+window.mode Window display mode.
+window.scale How the logical viewport fits the window.
+ws.code WebSocket close status.
+xpack.key Key for opening the pack.
+xpack.layer Number that determines the scene’s order.

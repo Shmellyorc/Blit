@@ -23,11 +23,11 @@ for (const button of all(".copy")) {
 }
 
 for (const row of all(".site-header nav")) {
-  row.addEventListener("focusin", ({target}) => {
+  row.addEventListener("focusin", ({ target }) => {
     const link = target.getBoundingClientRect();
     const rail = row.getBoundingClientRect();
     if (link.left < rail.left + 4 || link.right > rail.right - 4)
-      target.scrollIntoView({block:"nearest", inline:"center"});
+      target.scrollIntoView({ block: "nearest", inline: "center" });
   });
 }
 
@@ -68,7 +68,8 @@ if (jumps.length) {
       (h) => h && h.getBoundingClientRect().top < 130,
     );
     jumps.forEach((a, i) => {
-      if (i === Math.max(0, current)) a.setAttribute("aria-current", "location");
+      if (i === Math.max(0, current))
+        a.setAttribute("aria-current", "location");
       else a.removeAttribute("aria-current");
     });
   }
@@ -192,8 +193,11 @@ for (const a of all('.find,a[href="/search/"]'))
 input.addEventListener("input", search);
 document.addEventListener("keydown", (e) => {
   if (!dialog.open) {
-    if ((e.key === "/" && !e.ctrlKey && !e.metaKey) ||
-        (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey))) openSearch(e);
+    if (
+      (e.key === "/" && !e.ctrlKey && !e.metaKey) ||
+      (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey))
+    )
+      openSearch(e);
     if (e.key === "Escape")
       for (const menu of menus)
         if (menu.open) {
@@ -223,15 +227,26 @@ if (location.pathname === "/search/") openSearch({ preventDefault() {} });
 async function recommendDownload() {
   if (!one(".platforms")) return;
   const hints = navigator.userAgentData;
-  if (hints?.mobile || /Android|iPhone|iPad|iPod|CrOS|Mobile/i.test(navigator.userAgent)) return;
+  if (
+    hints?.mobile ||
+    /Android|iPhone|iPad|iPod|CrOS|Mobile/i.test(navigator.userAgent)
+  )
+    return;
   const platform = hints?.platform || navigator.platform;
   if (/Mac/i.test(platform) && navigator.maxTouchPoints > 1) return;
-  const os = /^Win/i.test(platform) ? "windows" :
-    /^Linux/i.test(platform) ? "linux" : /^Mac/i.test(platform) ? "macos" : null;
+  const os = /^Win/i.test(platform)
+    ? "windows"
+    : /^Linux/i.test(platform)
+      ? "linux"
+      : /^Mac/i.test(platform)
+        ? "macos"
+        : null;
   if (!os) return;
   const card = one("#" + os + ".platform");
   if (!card) return;
-  const files = Object.fromEntries([...card.querySelectorAll("[data-cpu]")].map((a) => [a.dataset.cpu, a]));
+  const files = Object.fromEntries(
+    [...card.querySelectorAll("[data-cpu]")].map((a) => [a.dataset.cpu, a]),
+  );
   if (!Object.keys(files).length) return;
   card.classList.add("recommended");
   let cpu;
@@ -239,7 +254,10 @@ async function recommendDownload() {
     cpu = "universal";
   } else if (hints?.getHighEntropyValues) {
     try {
-      const { architecture, bitness } = await hints.getHighEntropyValues(["architecture", "bitness"]);
+      const { architecture, bitness } = await hints.getHighEntropyValues([
+        "architecture",
+        "bitness",
+      ]);
       if (bitness === "64") {
         if (architecture === "x86") cpu = "x64";
         if (architecture === "arm") cpu = "arm64";
@@ -251,7 +269,10 @@ async function recommendDownload() {
   const match = cpu && files[cpu];
   const recommendation = document.createElement("p");
   recommendation.className = "recommendation";
-  recommendation.textContent = match ? "Recommended · " + { x64: "x64", arm64: "ARM64", universal: "Universal" }[cpu] : "Choose your architecture";
+  recommendation.textContent = match
+    ? "Recommended · " +
+      { x64: "x64", arm64: "ARM64", universal: "Universal" }[cpu]
+    : "Choose your architecture";
   card.prepend(recommendation);
   if (match) match.classList.add("recommended");
 }
