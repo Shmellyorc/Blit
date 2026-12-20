@@ -261,6 +261,13 @@ cap linear memory growth at 2 GiB, and browsers or devices can impose
 lower limits. `system.architecture()` reports
 `system.architecture.WASM32` or `system.architecture.WASM64` inside the game.
 
+Blit exercised both runtimes on Linux in Chromium 155 and Brave 159 with
+WebGPU and WebGL 2. WASM64 requires the browser's Memory64 feature. Older
+browsers without it can use a WASM32 build. Browser support for Memory64
+alone does not guarantee graphics or game compatibility. Safari, Firefox
+and mobile game compatibility with WASM64 remain unqualified.
+[WebAssembly browser feature status](https://webassembly.org/features/).
+
 The command prints the path to `index.html`. Serve that directory over HTTPS
 or localhost with the JavaScript, CSS, `blit-player.wasm`, `blit-unicode.dat.gz`,
 `game.json`, `game.blpk`, and `LICENSES.txt` together. Serve the WebAssembly module
