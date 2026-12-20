@@ -62,7 +62,9 @@ print(levels)
 
 ### Start with one entry
 
-Save this minimal `blit.project` next to `main.bl`. Run `blit build` from that folder to package the host target.
+Save this minimal `blit.project` next to `main.bl`. Run `blit build` from
+that folder. The host package goes to `build/release/<target>/`, such as
+`build/release/linux-x64/`. Set `mode` to `debug` to build under `build/debug/`.
 
 ```json blit.project
 {
@@ -106,8 +108,8 @@ same project for WebAssembly.
 blit build --target web-wasm32
 ```
 
-The command prints the playable page. Serve all the files beside it over
-HTTPS or localhost. Open the page in a browser with a working WebGPU adapter
+The command prints the path to `build/release/wasm32/index.html`. Serve all
+the files beside it over HTTPS or localhost. Open the page in a browser with a working WebGPU adapter
 and choose **Play**. The startup controls disappear and the game canvas fills
 the browser content area. The game controls viewport scaling and can request
 fullscreen with `window.set_fullscreen(true)` after player input. Game code

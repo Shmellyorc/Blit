@@ -181,7 +181,8 @@ def main():
             [args.blit.resolve(), "build", "--project", project, "--target", "web-wasm32"],
             env={**os.environ, "BLIT_RUNTIME_DIR": str(args.runtime_dir.resolve())}, text=True,
         ).strip()
-        site = Path(entry).parent
+        site = project / "build" / "release" / "wasm32"
+        assert Path(entry) == site / "index.html"
         assert not list(site.glob("*.bl"))
         replay(site, args.chromium, args.browser_flag)
     print("Browser input, fullscreen, resizing, viewport scales, readback, and save reload passed")

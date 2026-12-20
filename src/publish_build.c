@@ -305,39 +305,103 @@ static bool write_pack(Build *build, const char *path, PublishTarget target, boo
     return !error || fail(build, path, error);
 }
 
-static char *reserve_output(Build *build, const char *format)
+static const char *output_configuration(const Build *build)
 {
-    Text id = build->manifest.id, version = build->manifest.version;
-    Text profile = build->profile ? build->profile->name : (Text){"", 0};
-    char basename[360];
-    int written = snprintf(basename, sizeof basename, "%.*s-%.*s-%s-%s%s%.*s",
-                           (int)id.length, id.data, (int)version.length, version.data,
-                           format, build->settings->debug ? "debug" : "release",
-                           profile.length ? "-profile-" : "", (int)profile.length, profile.data);
-    if (written < 0 || (size_t)written >= sizeof basename) {
-        fail(build, build->output, "artifact directory name is too long");
+    return build->settings->debug ? "debug" : "release";
+}
+
+static char *reserve_output(Build *build, const char *target, char **destination)
+{
+    // Browser runtime IDs use a web- prefix. Output directories use the architecture.
+    if (strncmp(target, "web-wasm", 8) == 0) {
+        target += 4;
+    }
+    char *configuration = NULL;
+    int error = publish_output_path(build->output, text_from_cstr(output_configuration(build)), &configuration);
+    char staging_name[64];
+    snprintf(staging_name, sizeof staging_name, ".%s-staging", target);
+    char *stage = configuration ? path_combine(configuration, text_from_cstr(staging_name)) : NULL;
+    char *final = configuration ? path_combine(configuration, text_from_cstr(target)) : NULL;
+    free(configuration);
+    if (!error) {
+        error = stage && final ? file_mkdir_new(stage) : ENOMEM;
+    }
+    if (error) {
+        fail(build, stage ? stage : build->output,
+             error == EEXIST ? "another build is using this staging directory" : strerror(error));
+        free(stage);
+        free(final);
         return NULL;
     }
+    *destination = final;
+    return stage;
+}
+
+static int archive_output(Build *build, const char *destination, char **previous)
+{
+    FileInfo info;
+    int error = file_info_nofollow(destination, &info);
+    if (error) {
+        return error == ENOENT ? 0 : error;
+    }
+    if (info.kind != FILE_DIRECTORY) {
+        return ENOTDIR;
+    }
+    Text target = path_basename(destination);
+    char relative[96];
+    snprintf(relative, sizeof relative, ".previous/%s/%.*s", output_configuration(build),
+             (int)target.length, target.data);
+    char *history = NULL;
+    error = publish_output_path(build->output, text_from_cstr(relative), &history);
+    if (error) {
+        return error;
+    }
     for (unsigned attempt = 1; attempt <= 1000; ++attempt) {
-        char name[380];
-        if (attempt == 1) {
-            snprintf(name, sizeof name, "%s", basename);
-        } else {
-            snprintf(name, sizeof name, "%s%c%u", basename, profile.length ? '.' : '-', attempt);
+        char number[8];
+        snprintf(number, sizeof number, "%u", attempt);
+        char *candidate = path_combine(history, text_from_cstr(number));
+        error = candidate ? file_info_nofollow(candidate, &info) : ENOMEM;
+        if (error == ENOENT) {
+            error = file_move(destination, candidate);
+            if (!error) {
+                *previous = candidate;
+                break;
+            }
+        } else if (!error) {
+            free(candidate);
+            error = EEXIST;
+            continue;
         }
-        char *path = path_combine(build->output, text_from_cstr(name));
-        int error = path ? file_mkdir_new(path) : ENOMEM;
-        if (!error) {
-            return path;
-        }
-        free(path);
-        if (error != EEXIST) {
-            fail(build, build->output, strerror(error));
-            return NULL;
+        free(candidate);
+        break;
+    }
+    free(history);
+    return error;
+}
+
+static bool finish_output(Build *build, const char *stage, const char *destination, const char *entry)
+{
+    char *result = path_combine(destination, path_basename(entry));
+    char *previous = NULL;
+    int error = result ? archive_output(build, destination, &previous) : ENOMEM;
+    if (!error) {
+        error = file_move(stage, destination);
+        if (error && previous) {
+            int restore = file_move(previous, destination);
+            if (restore) {
+                fail(build, previous, "could not restore the previous output from this directory");
+                free(previous);
+                free(result);
+                return false;
+            }
         }
     }
-    fail(build, build->output, "cannot reserve a new artifact directory");
-    return NULL;
+    if (!error) {
+        puts(result);
+    }
+    free(previous);
+    free(result);
+    return !error || fail(build, destination, strerror(error));
 }
 
 static bool combine_notices(const RuntimeBundle *runtime, FileBytes *result)
@@ -398,7 +462,8 @@ static void discard_libraries(const RuntimeBundle *runtime, const char *director
 
 static bool deliver_macos(Build *build, const RuntimeBundle *runtime)
 {
-    char *output = reserve_output(build, publish_target_name(PUBLISH_MACOS_UNIVERSAL));
+    char *destination = NULL;
+    char *output = reserve_output(build, publish_target_name(PUBLISH_MACOS_UNIVERSAL), &destination);
     if (!output) {
         return false;
     }
@@ -445,8 +510,8 @@ static bool deliver_macos(Build *build, const RuntimeBundle *runtime)
     if (!error) {
         error = publish_copy_executable(runtime->player, paths[PLAYER]);
     }
-    if (error) {
-        fail(build, output, error);
+    bool ok = error ? fail(build, output, error) : finish_output(build, output, destination, paths[APP]);
+    if (!ok) {
         discard_libraries(runtime, libraries, true);
         for (size_t i = PATHS; i > 0; --i) {
             if (paths[i - 1]) {
@@ -454,8 +519,6 @@ static bool deliver_macos(Build *build, const RuntimeBundle *runtime)
             }
         }
         file_remove(output);
-    } else {
-        puts(paths[APP]);
     }
     for (size_t i = 0; i < PATHS; ++i) {
         free(paths[i]);
@@ -463,7 +526,8 @@ static bool deliver_macos(Build *build, const RuntimeBundle *runtime)
     free(libraries);
     free(notices.data);
     free(output);
-    return error == NULL;
+    free(destination);
+    return ok;
 }
 
 static bool deliver_browser(Build *build, const RuntimeBundle *runtime)
@@ -471,7 +535,8 @@ static bool deliver_browser(Build *build, const RuntimeBundle *runtime)
     enum {
         PAGE = 0, PACK = BROWSER_RUNTIME_FILE_COUNT, NOTICES, METADATA, PATH_COUNT,
     };
-    char *directory = reserve_output(build, publish_target_name(PUBLISH_WEB_WASM32));
+    char *destination = NULL;
+    char *directory = reserve_output(build, publish_target_name(PUBLISH_WEB_WASM32), &destination);
     if (!directory) {
         return false;
     }
@@ -512,7 +577,7 @@ static bool deliver_browser(Build *build, const RuntimeBundle *runtime)
     bool ok = error ? fail(build, directory, strerror(error)) :
               write_pack(build, paths[PACK], PUBLISH_WEB_WASM32, false, notices.data, notices.count);
     if (ok) {
-        puts(paths[PAGE]);
+        ok = finish_output(build, directory, destination, paths[PAGE]);
     }
     for (size_t i = 0; i < PATH_COUNT; ++i) {
         if (!ok && paths[i]) {
@@ -526,6 +591,7 @@ static bool deliver_browser(Build *build, const RuntimeBundle *runtime)
     free(notices.data);
     free(bin);
     free(directory);
+    free(destination);
     return ok;
 }
 
@@ -537,7 +603,8 @@ static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *run
     if (target == PUBLISH_MACOS_UNIVERSAL) {
         return deliver_macos(build, runtime);
     }
-    char *directory = reserve_output(build, publish_target_name(target));
+    char *destination = NULL;
+    char *directory = reserve_output(build, publish_target_name(target), &destination);
     if (!directory) {
         return false;
     }
@@ -604,8 +671,9 @@ static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *run
         ok = !error || fail(build, pack, strerror(error));
     }
     if (ok) {
-        puts(launcher);
-    } else {
+        ok = finish_output(build, directory, destination, launcher);
+    }
+    if (!ok) {
         if (launcher) {
             file_remove(launcher);
         }
@@ -637,6 +705,7 @@ static bool deliver(Build *build, PublishTarget target, const RuntimeBundle *run
     free(notices);
     free(native);
     free(directory);
+    free(destination);
     return ok;
 }
 
@@ -691,7 +760,8 @@ static bool build_xpack(Build *build, BuildOptions options)
     if ((build->resolved_entry && !compile_project(build)) || !output_directory(build)) {
         return false;
     }
-    char *directory = reserve_output(build, "xpack");
+    char *destination = NULL;
+    char *directory = reserve_output(build, "xpack", &destination);
     if (!directory) {
         return false;
     }
@@ -701,8 +771,9 @@ static bool build_xpack(Build *build, BuildOptions options)
     bool ok = path ? write_pack(build, path, PUBLISH_TARGET_COUNT, true, blit_license_notices, sizeof blit_license_notices) :
               fail(build, directory, "cannot allocate XPack path");
     if (ok) {
-        puts(path);
-    } else {
+        ok = finish_output(build, directory, destination, path);
+    }
+    if (!ok) {
         if (path) {
             file_remove(path);
         }
@@ -710,6 +781,7 @@ static bool build_xpack(Build *build, BuildOptions options)
     }
     free(path);
     free(directory);
+    free(destination);
     return ok;
 }
 
@@ -778,6 +850,18 @@ static bool build_game(Build *build, BuildOptions options)
     PublishTarget host = publish_host_target();
     const PublishManifest *manifest = &build->manifest;
     if (options.target == PUBLISH_TARGET_COUNT && (options.profile || manifest->profile_count)) {
+        if (!options.profile) {
+            unsigned selected[2] = {0};
+            for (size_t i = 0; i < manifest->profile_count; ++i) {
+                const PublishProfile *profile = &manifest->profiles[i];
+                unsigned bit = 1u << profile->target;
+                if (selected[profile->settings.debug] & bit) {
+                    return fail(build, build->config,
+                                "profiles share an output directory; select one with --profile");
+                }
+                selected[profile->settings.debug] |= bit;
+            }
+        }
         Text name = options.profile ? text_from_cstr(options.profile) : (Text){0};
         bool found = false;
         for (size_t i = 0; i < manifest->profile_count; ++i) {

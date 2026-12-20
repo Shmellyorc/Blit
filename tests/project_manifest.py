@@ -139,7 +139,8 @@ ui.save_project(current.manifest, current.settings)
         os.environ["BLIT_RUNTIME_DIR"] = os.environ["BLIT_TEST_RUNTIME_DIR"]
         game = Path(run(nested, "build", "--backend", "vm", "--profile", "demo").splitlines()[-1])
         explicit = run(outer, "build", "--project", manifest, "--backend", "vm", "--profile", "demo")
-        assert Path(explicit.splitlines()[-1]).is_file() and Path(explicit.splitlines()[-1]).name == game.name
+        assert game.parent == root / "dist" / "debug" / "linux-x64"
+        assert Path(explicit.splitlines()[-1]) == game and game.is_file()
         away = outer / "standalone"
         game.parent.rename(away)
         root.rename(outer / "source-unavailable")

@@ -225,10 +225,18 @@ with tempfile.TemporaryDirectory(prefix="blit publish ") as temporary:
     (project / "publish.json").write_text('{"name":"Alpha","name":"Beta"}', encoding="utf-8")
     assert b"duplicate JSON" in run(BLIT, "build", cwd=project, status=1).stderr
 
+    host_os = {"darwin": "macos", "win32": "windows", "linux": "linux"}[sys.platform]
+    arch = "arm64" if platform.machine().lower() in {"arm64", "aarch64"} else "x64"
+    host_target = "macos-universal" if host_os == "macos" else f"{host_os}-{arch}"
+
     write_manifest(project, manifest)
     embedded = game_path(run(BLIT, "build", cwd=project))
+    assert embedded.parent == project / "build" / "release" / host_target
+    original_player = executable(embedded).read_bytes()
     repeated = game_path(run(BLIT, "build", cwd=project))
-    assert embedded != repeated and executable(embedded).read_bytes() == executable(repeated).read_bytes()
+    assert embedded == repeated and executable(repeated).read_bytes() == original_player
+    previous = project / "build" / ".previous" / "release" / host_target / "1" / embedded.name
+    assert executable(previous).read_bytes() == original_player
     assert not list(embedded.parent.glob("*.blpk"))
     assert pack_descriptor(embedded)[:8] == b"BLITGAME"
     assert b"This comment belongs only to the source tree" not in executable(embedded).read_bytes()
@@ -237,7 +245,9 @@ with tempfile.TemporaryDirectory(prefix="blit publish ") as temporary:
 
     separate = {**manifest, "mode": "debug", "package": {"embedded": False, "compression": False}}
     write_manifest(project, separate)
-    external = install(game_path(run(BLIT, "build", "main.bl", cwd=project)), area / "external")
+    debug = game_path(run(BLIT, "build", "main.bl", cwd=project))
+    assert debug.parent == project / "build" / "debug" / host_target
+    external = install(debug, area / "external")
     sidecar = external.with_name(external.name + ".blpk")
     assert sidecar.stat().st_size > 209731
     assert b"BLITPACK" == sidecar.read_bytes()[:8]
@@ -245,6 +255,8 @@ with tempfile.TemporaryDirectory(prefix="blit publish ") as temporary:
     write_manifest(project, {**manifest, "package": {"encryption": True}})
     missing_build_key = run(BLIT, "build", cwd=project, status=1)
     assert b"BLIT_PACKAGE_KEY" in missing_build_key.stderr
+    assert executable(repeated).read_bytes() == original_player
+    assert not list(repeated.parent.parent.glob(".*-staging"))
     keyed = install(game_path(run(BLIT, "build", cwd=project, env={**ENV, "BLIT_PACKAGE_KEY": KEY})),
                     area / "encrypted")
 
@@ -322,9 +334,6 @@ print("single file")
     assert collision_a != collision_b and zlib.crc32(collision_a) == zlib.crc32(collision_b)
     (profiles / "assets/collision-a.bin").write_bytes(collision_a)
     (profiles / "assets/collision-b.bin").write_bytes(collision_b)
-    host_os = {"darwin": "macos", "win32": "windows", "linux": "linux"}[sys.platform]
-    arch = "arm64" if platform.machine().lower() in {"arm64", "aarch64"} else "x64"
-    host_target = "macos-universal" if host_os == "macos" else f"{host_os}-{arch}"
     other_os = "windows" if host_os != "windows" else "linux"
     feature_probe = f'''import fs
 import system
@@ -366,7 +375,12 @@ print(system.has_feature("demo"), fs.exists("assets/full.txt"), fs.exists("asset
         assert expected in run(BLIT, "build", cwd=profiles, status=1).stderr
     write_manifest(profiles, {**base, "targets": [host_target]})
     legacy_list = game_path(run(BLIT, "build", "--backend", "vm", cwd=profiles))
-    assert "-profile-" not in legacy_list.parent.name
+    assert legacy_list.parent == profiles / "build" / "release" / host_target
+    write_manifest(profiles, {**base, "targets": {
+        "full": {"target": host_target}, "other": {"target": host_target},
+    }})
+    conflict = run(BLIT, "build", "--backend", "vm", cwd=profiles, status=1)
+    assert b"profiles share an output directory" in conflict.stderr and not conflict.stdout
     write_manifest(profiles, {**base, "targets": {"full": {"target": host_target}, "demo": demo_settings}})
     assert run(BLIT, "main.bl", cwd=profiles).stdout.decode().splitlines() == ["false true true", "main entry"]
     assert b"mutually exclusive" in run(BLIT, "build", "--target", host_target, "--profile", "demo",
@@ -375,17 +389,19 @@ print(system.has_feature("demo"), fs.exists("assets/full.txt"), fs.exists("asset
     both = run(BLIT, "build", "--backend", "vm", cwd=profiles).stdout.decode().splitlines()
     assert len(both) == 2 and both[0] != both[1]
     full, demo = map(Path, both)
-    assert full.parent.name.endswith("-release-profile-full")
-    assert demo.parent.name.endswith("-debug-profile-demo")
+    assert full == legacy_list
+    assert demo.parent == profiles / "build" / "debug" / host_target
     assert not list(full.parent.glob("*.blpk")) and len(list(demo.parent.glob("*.blpk"))) == 1
     selected = game_path(run(BLIT, "build", "--profile", "demo", "--backend", "vm", cwd=profiles))
-    assert selected.parent.name.endswith("-debug-profile-demo.2")
+    assert selected == demo
     direct = game_path(run(BLIT, "build", "--target", host_target, "--backend", "vm", cwd=profiles))
-    assert "-profile-" not in direct.parent.name and not list(direct.parent.glob("*.blpk"))
+    assert direct == full and not list(direct.parent.glob("*.blpk"))
+    history = profiles / "build" / ".previous"
     replay = [(install(artifact, area / f"edition-{i}"), expected) for i, (artifact, expected) in enumerate([
-        (full, ["false true false", "main entry"]), (demo, ["true false false", "demo entry"]),
+        (history / "release" / host_target / "2" / full.name, ["false true false", "main entry"]),
+        (history / "debug" / host_target / "1" / demo.name, ["true false false", "demo entry"]),
         (selected, ["true false false", "demo entry"]), (direct, ["false true false", "main entry"]),
-        (legacy_list, ["false true false", "main entry"]),
+        (history / "release" / host_target / "1" / legacy_list.name, ["false true false", "main entry"]),
     ])]
     shutil.rmtree(profiles)
     for artifact, expected in replay:

@@ -115,8 +115,9 @@ The supported overrides are `entry`, `mode`, `scripts`, `assets.include`,
 array replaces the inherited array, including an empty array. An entry passed
 on the command line takes precedence over the manifest entry. Profile names
 start with a lowercase letter or digit and can include hyphens and underscores.
-Each profile adds its name to the artifact directory so editions targeting
-the same platform have separate outputs. Profiles share the root game ID.
+Profiles share the root game ID and use the same output layout as direct
+builds. If two profiles select the same configuration and target, build one
+at a time with `--profile`.
 
 The game embeds its feature tags. The first tag identifies the target OS
 (`windows`, `linux` or `macos`), followed by custom tags in their declared
@@ -143,10 +144,18 @@ to select shipped files.
 
 `name`, `author`, `description`, and `icon` are optional metadata. IDs use
 lowercase dotted labels and versions use semantic version syntax. The output
-directory is relative to the project. Each successful build prints an absolute
-launcher path per target. Repeated builds get a new numbered directory and
-preserve previous artifacts. Build from a directory containing ordinary files
-and directories. Symlinks and special files in the scan cause a build error.
+root is relative to the project and defaults to `build`. Packages are written to
+`build/<configuration>/<target>/`, where the configuration is `release` or
+`debug`. For example, the browser target `web-wasm32` writes to
+`build/release/wasm32/`, while a Linux debug build writes to
+`build/debug/linux-x64/`. Expansion packs use `xpack` as the target directory.
+
+Each successful build prints the absolute path to its artifact. After a
+successful rebuild, the previous package is available under
+`build/.previous/<configuration>/<target>/<number>/`. A custom `output`
+sets the root for both locations. Build from a directory containing ordinary
+files and directories. Symlinks and special files in the scan cause a build
+error.
 
 The asset scan uses sorted project paths and skips hidden paths, build output,
 common development directories and build artifacts. Examples of skipped

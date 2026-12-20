@@ -63,7 +63,7 @@ Root publishing properties are optional:
 | --- | --- |
 | `name`, `id`, `version` | Display name (directory name), stable lowercase dotted ID (derived from name), and semantic version (`1.0.0`). |
 | `author`, `description`, `icon` | Optional distribution metadata and a project-relative icon file. |
-| `entry`, `output`, `mode`, `scripts` | Entry script (`main.bl`), output directory (`build`), `release` or `debug`, and additional scene `.bl` paths (none). |
+| `entry`, `output`, `mode`, `scripts` | Entry script (`main.bl`), output root (`build`), `release` or `debug`, and additional scene `.bl` paths (none). |
 | `assets.include`, `assets.exclude` | Publishing glob arrays. Omitting includes uses existing automatic selection; `[]` explicitly selects none. Excludes take precedence. |
 | `package.embedded`, `package.compression`, `package.encryption` | Embed assets (`true`), compress assets (`true`), opt into encrypted packages (`false`). |
 | `targets` | A distinct list of platforms, or an object of named profiles. A profile requires `target` and accepts `tags`, `entry`, `mode`, `scripts`, `assets` and `package`. Omitted settings inherit root values. Defaults to the host platform when no targets or profiles are selected. |

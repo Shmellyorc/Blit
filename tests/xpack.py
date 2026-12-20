@@ -234,11 +234,16 @@ end
     env = {**ENV, "BLIT_PACKAGE_KEY": SECRET} if encrypted else ENV
     out = command(BLIT, "build", "--xpack", cwd=source, env=env)
     artifact = Path(out.stdout.decode().strip())
+    mode = "debug" if code else "release"
+    assert artifact.parent == source / "build" / mode / "xpack"
     data = artifact.read_bytes()
     assert data.startswith(b"BLITPACK") and artifact.suffix == ".xpack", artifact
     if not encrypted:
         alternative = command(BLIT, "build", "--xpack", cwd=source)
-        assert Path(alternative.stdout.decode().strip()).read_bytes() == data
+        assert Path(alternative.stdout.decode().strip()) == artifact
+        assert artifact.read_bytes() == data
+        previous = source / "build" / ".previous" / mode / "xpack" / "1" / artifact.name
+        assert previous.read_bytes() == data
     shutil.copyfile(artifact, bundle_root / f"{label}.xpack")
 
 
