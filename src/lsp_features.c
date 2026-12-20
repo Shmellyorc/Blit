@@ -1795,6 +1795,11 @@ static bool repair_member(LanguageServer *server, const Source *source, size_t o
     if (member_receiver(program, source, prefix.start)) {
         return true;
     }
+    const SemanticReference *receiver = symbol_at(program, source, prefix.start - 1);
+    if (receiver && receiver->span.end == prefix.start - 1 &&
+        (receiver->kind == SEMANTIC_MODULE || receiver->kind == SEMANTIC_IMPORT_PATH)) {
+        return true;
+    }
     bool missing_name = prefix.start == prefix.end;
     bool dictionary_key = followed_by_declaration(source, prefix.end);
     if (dictionary_key && !missing_name) {
@@ -1816,7 +1821,7 @@ static bool repair_member(LanguageServer *server, const Source *source, size_t o
     Program alternative = {.recover_syntax = true, .discover_members = program->discover_members};
     Diagnostic diag = {0};
     lsp_compile_override(server, &repaired, &alternative, &diag);
-    const SemanticReference *receiver = symbol_at(&alternative, source, prefix.start - 1);
+    receiver = symbol_at(&alternative, source, prefix.start - 1);
     bool found = member_receiver(&alternative, source, prefix.start) != NULL ||
                  (receiver && receiver->kind == SEMANTIC_TYPE);
     if (found) {
