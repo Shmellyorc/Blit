@@ -588,27 +588,66 @@ static bool codec_references(BlueprintCodec *codec, const UiBlueprintTopology *t
 static bool codec_components(BlueprintCodec *codec)
 {
     UiBlueprint *def = &codec->definition;
-    if (codec->read == BLUEPRINT_RUNTIME) {
-        uint32_t count = 0;
-        if (!section_count(codec, &count, def->node_count, 2)) return false;
-        // The binaries already contain the flattened controls and resources.
-        for (uint32_t i = 0; i < count; ++i) {
-            uint32_t node, path;
-            if (!index_word(codec, &node) || !text_index(codec, &path) || node >= def->node_count)
-                return invalid(codec, "UI blueprint component record is out of bounds");
-        }
-        return true;
-    }
     def->components = codec_table(codec, def->components, &def->component_count, def->node_count,
                                   sizeof *def->components, 2);
     if (codec->error) return false;
     for (uint32_t i = 0; i < def->component_count; ++i) {
         UiBlueprintComponent component = def->components[i];
-        if (!index_word(codec, &component.node) || !asset_path(codec, &component.path, ".ui")) return false;
+        if (!index_word(codec, &component.node)) return false;
+        if (codec->read == BLUEPRINT_RUNTIME ? !text_index(codec, &component.path) :
+                                             !asset_path(codec, &component.path, ".ui")) return false;
         if (component.node >= def->node_count || (i && def->components[i - 1].node >= component.node))
             return invalid(codec, "UI blueprint component roots must be valid, unique and sorted");
         if (codec->input) def->components[i] = component;
     }
+    return true;
+}
+
+static int compare_node_names(const void *first, const void *second)
+{
+    const UiBlueprintReference *a = first, *b = second;
+    if (a->scope != b->scope) return a->scope < b->scope ? -1 : 1;
+    if (a->name != b->name) return a->name < b->name ? -1 : 1;
+    return a->node < b->node ? -1 : a->node > b->node;
+}
+
+static bool index_node_names(BlueprintCodec *codec, const UiBlueprintTopology *topology)
+{
+    UiBlueprint *def = &codec->definition;
+    size_t count = 0;
+    for (uint32_t i = 0; i < def->property_count; ++i) {
+        const UiBlueprintProperty *property = &def->properties[i];
+        if (property->id == UI_PROP_NAME && def->strings[property->as.index].length) ++count;
+    }
+    if (!count) return true;
+    def->names = decode_storage(codec, count * sizeof *def->names);
+    if (!def->names) return false;
+
+    uint32_t scopes[UI_DEPTH_LIMIT] = {0};
+    size_t depth = 1;
+    uint32_t component = 0, reference = 0;
+    for (uint32_t i = 1; i < def->node_count; ++i) {
+        while (depth > 1 && i == topology[scopes[depth - 1]].end) --depth;
+        while (component < def->component_count && def->components[component].node < i) ++component;
+        while (reference < def->ref_count && def->refs[reference].scope < i) ++reference;
+        bool linked = component < def->component_count && def->components[component].node == i;
+        // Older flattened links can retain a nested scope through an explicit reference.
+        bool legacy_scope = reference < def->ref_count && def->refs[reference].scope == i;
+        const UiBlueprintNode *node = &def->nodes[i];
+        bool template = node->relation == UI_BLUEPRINT_ITEM_TEMPLATE;
+        if (!template) {
+            for (uint32_t j = 0; j < node->property_count; ++j) {
+                const UiBlueprintProperty *property = &def->properties[node->first_property + j];
+                if (property->id == UI_PROP_NAME && def->strings[property->as.index].length) {
+                    def->names[def->name_count++] = (UiBlueprintReference){.name = property->as.index,
+                        .node = i, .scope = scopes[depth - 1]};
+                    break;
+                }
+            }
+        }
+        if (template || linked || legacy_scope) scopes[depth++] = i;
+    }
+    if (def->name_count > 1) qsort(def->names, def->name_count, sizeof *def->names, compare_node_names);
     return true;
 }
 
@@ -646,7 +685,8 @@ static bool codec_definition(BlueprintCodec *codec)
     UiBlueprintTopology *topology = codec->read == BLUEPRINT_RUNTIME ?
         decode_storage(codec, def->node_count * sizeof *topology) : calloc(def->node_count, sizeof *topology);
     if (!topology) return invalid(codec, "out of memory reading UI blueprint hierarchy");
-    bool valid = codec_nodes(codec, topology) && codec_references(codec, topology) && codec_components(codec);
+    bool valid = codec_nodes(codec, topology) && codec_references(codec, topology) && codec_components(codec) &&
+                 (!codec->input || index_node_names(codec, topology));
     if (codec->read == BLUEPRINT_RUNTIME) def->topology = topology;
     else free(topology);
     return valid;
@@ -713,27 +753,70 @@ void ui_blueprint_destroy(UiBlueprint *definition)
     *definition = (UiBlueprint){0};
 }
 
-uint32_t ui_blueprint_scope_begin(const UiBlueprint *definition, uint32_t scope)
+uint32_t ui_blueprint_next_component(const UiBlueprint *definition, uint32_t component)
 {
-    uint32_t start = 0, end = definition->ref_count;
+    uint32_t next = component + 1;
+    if (next >= definition->component_count) return next;
+    uint32_t root = definition->components[component].node;
+    uint32_t end = root + 1;
+    while (end < definition->node_count && definition->nodes[end].parent >= root) ++end;
+    while (next < definition->component_count && definition->components[next].node < end) ++next;
+    return next;
+}
+
+static uint32_t scope_begin(const UiBlueprintReference *table, uint32_t count, uint32_t scope)
+{
+    uint32_t start = 0, end = count;
     while (start < end) {
         uint32_t middle = start + (end - start) / 2;
-        if (definition->refs[middle].scope < scope) start = middle + 1;
+        if (table[middle].scope < scope) start = middle + 1;
         else end = middle;
     }
     return start;
 }
 
-const UiBlueprintReference *ui_blueprint_reference(const UiBlueprint *definition, uint32_t scope, Text name)
+uint32_t ui_blueprint_scope_begin(const UiBlueprint *definition, uint32_t scope)
 {
-    uint32_t start = 0, end = definition->ref_count;
+    return scope_begin(definition->refs, definition->ref_count, scope);
+}
+
+uint32_t ui_blueprint_names_begin(const UiBlueprint *definition, uint32_t scope)
+{
+    return scope_begin(definition->names, definition->name_count, scope);
+}
+
+static const UiBlueprintReference *find_reference(const UiBlueprint *definition, const UiBlueprintReference *table,
+                                                   uint32_t count, uint32_t scope, Text name, bool *ambiguous)
+{
+    if (ambiguous) *ambiguous = false;
+    uint32_t start = 0, end = count;
     while (start < end) {
         uint32_t middle = start + (end - start) / 2;
-        UiBlueprintReference ref = definition->refs[middle];
+        UiBlueprintReference ref = table[middle];
         int order = scope < ref.scope ? -1 : scope > ref.scope ? 1 : compare_text(name, definition->strings[ref.name]);
-        if (!order) return &definition->refs[middle];
+        if (!order) {
+            if (ambiguous && ((middle > 0 && table[middle - 1].scope == scope &&
+                               text_equal(definition->strings[table[middle - 1].name], name)) ||
+                              (middle + 1 < count && table[middle + 1].scope == scope &&
+                               text_equal(definition->strings[table[middle + 1].name], name)))) {
+                *ambiguous = true;
+                return NULL;
+            }
+            return &table[middle];
+        }
         if (order < 0) end = middle;
         else start = middle + 1;
     }
     return NULL;
+}
+
+const UiBlueprintReference *ui_blueprint_reference(const UiBlueprint *definition, uint32_t scope, Text name)
+{
+    return find_reference(definition, definition->refs, definition->ref_count, scope, name, NULL);
+}
+
+const UiBlueprintReference *ui_blueprint_named_node(const UiBlueprint *definition, uint32_t scope,
+                                                    Text name, bool *ambiguous)
+{
+    return find_reference(definition, definition->names, definition->name_count, scope, name, ambiguous);
 }

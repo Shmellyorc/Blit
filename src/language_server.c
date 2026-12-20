@@ -402,6 +402,24 @@ static bool initialize(LanguageServer *server, Heap *heap, Value params, Value i
     return wire_send(stdout, &out);
 }
 
+static void blueprint_listing(WireOutput *out, const BlueprintAsset *asset,
+                              const UiBlueprintReference *table, uint32_t count)
+{
+    for (uint32_t i = 0; i < count; ++i) {
+        UiBlueprintReference reference = table[i];
+        Text name = asset->index.strings[reference.name];
+        if (memchr(name.data, '\r', name.length) || memchr(name.data, '\n', name.length)) wire_string(out, name);
+        else wire_append(out, name);
+        wire_raw(out, " : ");
+        wire_append(out, ui_control_names[asset->kinds[reference.node]]);
+        wire_raw(out, "    scope ");
+        wire_int(out, reference.scope);
+        wire_raw(out, ", node ");
+        wire_int(out, reference.node);
+        wire_raw(out, "\n");
+    }
+}
+
 static const char *blueprint_contents(LanguageServer *server, Text uri, WireOutput *out)
 {
     char *path = editor_blueprint_path(uri);
@@ -430,16 +448,10 @@ static const char *blueprint_contents(LanguageServer *server, Text uri, WireOutp
         wire_raw(&text, "Blit UI blueprint ");
         wire_append(&text, asset->path);
         wire_raw(&text, "\n\n");
-        for (uint32_t i = 0; i < asset->index.ref_count; ++i) {
-            UiBlueprintReference reference = asset->index.refs[i];
-            wire_append(&text, asset->index.strings[reference.name]);
-            wire_raw(&text, " : ");
-            wire_append(&text, ui_control_names[asset->kinds[reference.node]]);
-            wire_raw(&text, "    scope ");
-            wire_int(&text, reference.scope);
-            wire_raw(&text, ", node ");
-            wire_int(&text, reference.node);
-            wire_raw(&text, "\n");
+        blueprint_listing(&text, asset, asset->index.refs, asset->index.ref_count);
+        if (asset->index.name_count) {
+            wire_raw(&text, "\nNamed nodes\n\n");
+            blueprint_listing(&text, asset, asset->index.names, asset->index.name_count);
         }
         if (text.failed) failure = "cannot format blueprint references";
         else wire_string(out, string_text(text.builder.string));

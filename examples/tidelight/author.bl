@@ -79,9 +79,9 @@ fn plate(children : array, variation : string) -> dict
 end
 
 quest := { control := ui.control.VBOX, properties := { spacing := 2 }, children := [
-        { control := ui.control.LABEL, refs := ["title"], properties := { text := "Collect three samples" } },
-        { control := ui.control.LABEL, refs := ["progress"],
-            properties := { text := "0 / 3 collected", variation := "detail" } }
+        { control := ui.control.LABEL, properties := { name := "title", text := "Collect three samples" } },
+        { control := ui.control.LABEL,
+            properties := { name := "progress", text := "0 / 3 collected", variation := "detail" } }
     ] }
 ui.save_blueprint(quest_path, quest)
 free(quest)
@@ -89,8 +89,8 @@ free(quest)
 item := plate([
         { control := ui.control.VBOX, properties := { padding := rect(14, 7, 14, 7), spacing := 2 }, children := [
                 label("SAMPLE ACQUIRED", "eyebrow"),
-                { control := ui.control.LABEL, refs := ["caption"],
-                    properties := { text := "Brine Glass", variation := "title" } }
+                { control := ui.control.LABEL,
+                    properties := { name := "caption", text := "Brine Glass", variation := "title" } }
             ] }
     ], "notice")
 ui.save_blueprint(item_path, item)
@@ -100,7 +100,7 @@ cargo := { control := ui.control.HBOX, properties := {
         size := vec2(148, 33), spacing := 8, padding := vec2(8, 4)
     }, children := [
         { control := ui.control.PANEL, properties := { size := vec2(5, 23), background := #80c6b0 } },
-        { control := ui.control.LABEL, refs := ["caption"], properties := { name := "caption", text := "Survey kit" } }
+        { control := ui.control.LABEL, properties := { name := "caption", text := "Survey kit" } }
     ] }
 ui.save_blueprint(cargo_path, cargo)
 free(cargo)
@@ -113,22 +113,24 @@ inventory := { control := ui.control.DIALOG, properties := {
                 { control := ui.control.HBOX, properties := { spacing := 16 }, children := [
                         { control := ui.control.VBOX, properties := { spacing := 5 }, children := [
                                 label("DEPOT", "eyebrow"),
-                                { control := ui.control.GRIDVIEW, refs := ["depot"], properties := {
+                                { control := ui.control.GRIDVIEW, properties := {
+                                        name := "depot",
                                         size := vec2(484, 336), item_size := vec2(154, 34), spacing := 4,
                                         items := [{ id := 2, text := "Power cell 2" }, { id := 3, text := "Water filter 3" }]
                                     }, item_template := { component := cargo_path } }
                             ] },
                         { control := ui.control.VBOX, properties := { spacing := 5 }, children := [
-                                { control := ui.control.LABEL, refs := ["usage"],
-                                    properties := { text := "FIELD PACK  ·  1 / 8", variation := "eyebrow" } },
-                                { control := ui.control.LISTVIEW, refs := ["pack"], properties := {
+                                { control := ui.control.LABEL,
+                                    properties := { name := "usage", text := "FIELD PACK  ·  1 / 8", variation := "eyebrow" } },
+                                { control := ui.control.LISTVIEW, properties := {
+                                        name := "pack",
                                         size := vec2(192, 336), item_size := vec2(188, 34), spacing := 4,
                                         items := [{ id := 1, text := "Survey scanner" }]
                                     }, item_template := { component := cargo_path } }
                             ] }
                     ] },
-                { control := ui.control.LABEL, refs := ["message"],
-                    properties := { text := "The survey scanner stays in your pack.", variation := "detail" } }
+                { control := ui.control.LABEL,
+                    properties := { name := "message", text := "The survey scanner stays in your pack.", variation := "detail" } }
             ] }
     ] }
 ui.save_blueprint("assets/ui/inventory.ui", inventory)
@@ -141,9 +143,10 @@ fn status() -> dict
                             variation := "eyebrow", text_runs := [{ text := "TIDELIGHT", color := #f6dfb4 }, " SURVEY"]
                         } },
                     label("Field kit", "title"),
-                    { control := ui.control.LABEL, refs := ["battery_text"],
-                        properties := { text := "Battery  100%", variation := "detail" } },
-                    { control := ui.control.PROGRESSBAR, refs := ["battery"], properties := {
+                    { control := ui.control.LABEL,
+                        properties := { name := "battery_text", text := "Battery  100%", variation := "detail" } },
+                    { control := ui.control.PROGRESSBAR, properties := {
+                            name := "battery",
                             size := vec2(192, 8), range_minimum := 0, range_maximum := 100, range_value := 100
                         } }
                 ] }
@@ -154,12 +157,13 @@ fn navigation() -> dict
     return plate([
             { control := ui.control.VBOX, properties := { padding := 12, spacing := 8 }, children := [
                     label("SECTOR MAP", "eyebrow"),
-                    { control := ui.control.CANVASVIEW, refs := ["minimap"], properties := {
+                    { control := ui.control.CANVASVIEW, properties := {
+                            name := "minimap",
                             size := vec2(192, 116), background := #101d21
                         } },
                     label("SURVEY LOG", "eyebrow"),
-                    { component := quest_path, refs := ["samples"] },
-                    { component := quest_path, refs := ["relay"] }
+                    { component := quest_path, properties := { name := "samples" } },
+                    { component := quest_path, properties := { name := "relay" } }
                 ] }
         ], "plate")
 end
@@ -168,18 +172,18 @@ hud := { control := ui.control.VBOX, properties := { padding := 20, spacing := 1
         { control := ui.control.HBOX, properties := { horizontal := ui.align.STRETCH, spacing := 16 }, children := [
                 status(),
                 stretch(true),
-                { control := ui.control.VBOX, refs := ["zone_notice"],
-                    properties := { spacing := 3, minimum := vec2(228, 0) }, children := [
+                { control := ui.control.VBOX,
+                    properties := { name := "zone_notice", spacing := 3, minimum := vec2(228, 0) }, children := [
                         label("ENTERING SECTOR", "eyebrow"),
-                        { control := ui.control.LABEL, refs := ["zone_name"],
-                            properties := { text := "West Landing", variation := "title" } }
+                        { control := ui.control.LABEL,
+                            properties := { name := "zone_name", text := "West Landing", variation := "title" } }
                     ] },
                 stretch(true),
                 navigation()
             ] },
         stretch(false),
         { control := ui.control.HBOX, properties := { horizontal := ui.align.STRETCH, spacing := 16 }, children := [
-                { control := ui.control.VBOX, refs := ["notifications"], properties := { spacing := 6 } },
+                { control := ui.control.VBOX, properties := { name := "notifications", spacing := 6 } },
                 stretch(true),
                 label("WASD / arrows  Move     I  Supplies     R  Restart     Esc  Exit", "detail")
             ] }

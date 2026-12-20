@@ -5,8 +5,8 @@ import math
 import ui
 
 export view := ui.load("assets/ui/inventory.ui")
-depot := view.refs.depot
-pack := view.refs.pack
+depot := view.nodes.depot
+pack := view.nodes.pack
 cargo := ui.blueprint("assets/ui/components/cargo.ui")
 supplies := ["Power cell", "Water filter", "Beacon", "Field probe"]
 const pack_limit := 8
@@ -27,7 +27,7 @@ end
 fn ghost(source : ui_node, data : any) -> ui_node
     card := ui.instantiate(cargo)
     ui.paint(card, background = #244541)
-    ui.set_text(card.refs.caption, caption(data.id))
+    ui.set_text(card.nodes.caption, caption(data.id))
     return card
 end
 
@@ -41,10 +41,10 @@ fn move(target : ui_node, data : any, pointer : vec2, item : any, placement : st
     if target != data.source then
         if target == pack then packed += 1
         else packed -= 1 end
-        ui.set_text(view.refs.usage, "FIELD PACK  ·  {packed} / {pack_limit}")
+        ui.set_text(view.nodes.usage, "FIELD PACK  ·  {packed} / {pack_limit}")
     end
-    if target == pack then ui.set_text(view.refs.message, "In pack   ·   {caption(data.id)}")
-    else ui.set_text(view.refs.message, "In depot   ·   {caption(data.id)}") end
+    if target == pack then ui.set_text(view.nodes.message, "In pack   ·   {caption(data.id)}")
+    else ui.set_text(view.nodes.message, "In depot   ·   {caption(data.id)}") end
 end
 
 fn reset_stock()
@@ -60,8 +60,8 @@ fn reset_stock()
     free(contents)
     ui.set_scroll(depot, vec2(0, 0))
     packed = 1
-    ui.set_text(view.refs.usage, "FIELD PACK  ·  1 / 8")
-    ui.set_text(view.refs.message, "The survey scanner stays in your pack.")
+    ui.set_text(view.nodes.usage, "FIELD PACK  ·  1 / 8")
+    ui.set_text(view.nodes.message, "The survey scanner stays in your pack.")
     stock_ready = true
 end
 
@@ -87,7 +87,7 @@ fn verify_card(hud : ui_node)
     draw.target(target)
     draw.clear(#102a34)
     ui.draw(hud, size = vec2(960, 580))
-    notice := ui.layout_info(view.refs.message)
+    notice := ui.layout_info(view.nodes.message)
     assert(notice.bounds == notice.visible_bounds)
     free(notice)
     pixels := canvas.to_image(target)
@@ -118,24 +118,24 @@ export fn qualify(hud : ui_node)
     assert(ui.scroll_offset(depot).y > 50000)
     assert(ui.start_drag(depot, item = 7000))
     assert(ui.drop_at(pack))
-    assert(ui.text(view.refs.message) == "In pack   ·   Beacon 7000")
+    assert(ui.text(view.nodes.message) == "In pack   ·   Beacon 7000")
     for index in 6 then
         ui.update(hud)
         assert(ui.start_drag(depot, item = index + 2))
         assert(ui.drop_at(pack))
     end
-    assert(ui.text(view.refs.usage) == "FIELD PACK  ·  8 / 8")
+    assert(ui.text(view.nodes.usage) == "FIELD PACK  ·  8 / 8")
     ui.update(hud)
     assert(ui.start_drag(depot, item = 18))
     assert(not ui.drop_at(pack))
     ui.select_item(pack, scanner)
     assert(ui.start_drag(pack, item = 7000))
     assert(ui.drop_at(pack))
-    assert(ui.text(view.refs.usage) == "FIELD PACK  ·  8 / 8")
+    assert(ui.text(view.nodes.usage) == "FIELD PACK  ·  8 / 8")
     ui.update(hud)
     assert(ui.start_drag(pack, item = 7000))
     assert(ui.drop_at(depot))
-    assert(ui.text(view.refs.usage) == "FIELD PACK  ·  7 / 8")
+    assert(ui.text(view.nodes.usage) == "FIELD PACK  ·  7 / 8")
     ui.close_popup(view)
 end
 

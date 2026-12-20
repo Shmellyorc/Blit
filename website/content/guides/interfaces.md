@@ -99,25 +99,26 @@ Run `blitui check assets/ui/hud.ui` from the project root to validate a saved bl
 
 ### Instantiate a blueprint
 
-Prepare a definition once to create several independent copies. An exposed
-reference returns the retained node, so you can use it with the same
-functions and signals as a node you created in Blit.
+Prepare a definition once to create several independent copies. Name the
+label `status` in the BlitUI hierarchy and save it with the panel. Its named
+entry returns the retained label, with the same functions and signals as a
+label created in Blit.
 
 ```blit
 import ui
 
 fn status_panel(definition : ui_blueprint, message : string) -> ui_node
     panel := ui.instantiate(definition)
-    ui.set_text(panel.refs.status, message)
+    ui.set_text(panel.nodes.status, message)
     return panel
 end
 ```
 
-### Navigate exposed references
+### Navigate named nodes
 
 When the language server resolves a local blueprint, completion lists the
-references in the current instance scope. For a linked component, follow
-its exposed root before using the component's own `refs` view. In the
+hierarchy names in the current instance scope. For a linked component,
+follow its instance name before using the component's own `nodes` view. In the
 supplied VS Code and Neovim integrations, Go to Definition opens the
 saved blueprint's read-only reference listing at the selected name.
 If code can replace the blueprint at runtime, reference lookup uses the

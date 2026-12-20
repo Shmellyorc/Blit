@@ -3483,8 +3483,9 @@ NativeMember native_member_at(Type type, size_t index)
         return index < sizeof tile_room_members / sizeof *tile_room_members ? tile_room_members[index] :
                (NativeMember){0};
     case TYPE_UI_NODE:
-        return index == UI_EVENT_COUNT ? (NativeMember){.name = TEXT("refs"), .type = TYPE_UI_REFS} :
-                                       (NativeMember){.name = ui_event_name(index), .type = TYPE_SIGNAL};
+        if (index == UI_EVENT_COUNT) return (NativeMember){.name = TEXT("nodes"), .type = TYPE_UI_REFS};
+        if (index == UI_EVENT_COUNT + 1) return (NativeMember){.name = TEXT("refs"), .type = TYPE_UI_REFS};
+        return (NativeMember){.name = ui_event_name(index), .type = TYPE_SIGNAL};
     case TYPE_SIGNAL:
         if (index >= sizeof signal_methods / sizeof *signal_methods) return (NativeMember){0};
         if (index == SIGNAL_EMIT) {

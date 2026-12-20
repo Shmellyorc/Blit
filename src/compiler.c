@@ -805,10 +805,12 @@ static bool record_key_reference(Compiler *c, Type type, const Node *key)
 
 static bool member_reference(Compiler *c, const Node *node, Expr receiver, Type type)
 {
+    BlueprintOrigin view = type == TYPE_UI_REFS ? receiver.blueprint : (BlueprintOrigin){0};
+    view.named = type == TYPE_UI_REFS && text_equal(node->as.member.name, text_from_cstr("nodes"));
     return program_reference(c->program, c->diag, (SemanticReference){.source = &c->fn->module->source,
         .span = node->as.member.name_span, .name = node->as.member.name, .type = type,
         .receiver_type = receiver.type, .receiver_ui_kind = receiver.ui_kind, .receiver_blueprint = receiver.blueprint,
-        .blueprint = type == TYPE_UI_REFS ? receiver.blueprint : (BlueprintOrigin){0},
+        .blueprint = view,
         .kind = SEMANTIC_MEMBER, .callable = NO_INDEX});
 }
 
@@ -1361,12 +1363,15 @@ static Expr blueprint_member(Compiler *c, Expr object, Expr position, Span span)
     Expr result = expression_type(TYPE_UI_NODE);
     if (!origin.asset || !name.data) return result;
     const UiBlueprint *index = &origin.asset->index;
-    const UiBlueprintReference *reference = ui_blueprint_reference(index, origin.node, name);
+    bool ambiguous = false;
+    const UiBlueprintReference *reference = origin.named ? ui_blueprint_named_node(index, origin.node, name, &ambiguous) :
+                                                           ui_blueprint_reference(index, origin.node, name);
     uint32_t line = 0;
     if (reference) {
-        result.blueprint = (BlueprintOrigin){origin.asset, origin.guard, reference->node};
+        result.blueprint = (BlueprintOrigin){.asset = origin.asset, .guard = origin.guard, .node = reference->node};
         result.ui_kind = (unsigned)blueprint_origin_kind(result.blueprint) + 1;
-        line = (uint32_t)(reference - index->refs) + 3;
+        line = origin.named ? (uint32_t)(reference - index->names) + index->ref_count + 6 :
+                             (uint32_t)(reference - index->refs) + 3;
     }
     if (c->program->analyze && !program_reference(c->program, c->diag, (SemanticReference){
         .source = &c->fn->module->source, .span = span, .name = name,
@@ -1609,16 +1614,22 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
         }
         Expr result = expression_type(type_is_number(element) ? TYPE_NUMBER : element);
         result.call_result = base == TYPE_SIGNAL ? TYPE_INFER : field.call_result;
-        if (element == TYPE_UI_REFS) result.blueprint = object.blueprint;
+        if (element == TYPE_UI_REFS) {
+            result.blueprint = object.blueprint;
+            result.blueprint.named = text_equal(node->as.member.name, text_from_cstr("nodes"));
+        }
         return result;
     } else if (game_value_type(base) || base == TYPE_TIMER || base == TYPE_TILE_ROOM) {
         element = TYPE_ANY;
     } else if (base == TYPE_DATE) {
         element = TYPE_NUMBER;
     } else if (base == TYPE_UI_NODE) {
-        if (text_equal(literal_string(position), text_from_cstr("refs"))) {
+        Text name = literal_string(position);
+        bool named = text_equal(name, text_from_cstr("nodes"));
+        if (named || text_equal(name, text_from_cstr("refs"))) {
             Expr result = expression_type(TYPE_UI_REFS);
             result.blueprint = object.blueprint;
+            result.blueprint.named = named;
             return result;
         }
         element = TYPE_ANY;

@@ -224,15 +224,15 @@ print(outer())
         ("import random\nrandom.create(42).\n", "random.create(42).",
          {"seed", "int", "float", "choose", "shuffle"}),
         ('import ui\nui.button("Run").\n', 'ui.button("Run").',
-         {"pressed", "changed", "focused", "blurred", "drag_started", "drag_entered", "drag_exited", "drag_ended", "refs"}),
+         {"pressed", "changed", "focused", "blurred", "drag_started", "drag_entered", "drag_exited", "drag_ended", "nodes"}),
         ('import ui\nui.vsplit().\n', "ui.vsplit().",
-         {"focused", "blurred", "drag_started", "drag_entered", "drag_exited", "drag_ended", "refs"}),
+         {"focused", "blurred", "drag_started", "drag_entered", "drag_exited", "drag_ended", "nodes"}),
         ('import ui\nui.panel().\n', "ui.panel().",
-         {"drag_started", "drag_entered", "drag_exited", "drag_ended", "refs"}),
+         {"drag_started", "drag_entered", "drag_exited", "drag_ended", "nodes"}),
         ('import ui\nui.treeview().\n', "ui.treeview().",
          {"changed", "focused", "blurred", "activated", "expansion_changed", "drag_started", "drag_entered",
-          "drag_exited", "drag_ended", "refs"}),
-        ('import ui\nui.tooltip().\n', "ui.tooltip().", {"refs"}),
+          "drag_exited", "drag_ended", "nodes"}),
+        ('import ui\nui.tooltip().\n', "ui.tooltip().", {"nodes"}),
         ('import image\nimage.create(1, 1).\n', "image.create(1, 1).", set()),
         ('import "/lib/Shapes.bl" as shapes\nprint(shapes.location.)\n', "shapes.location.", vector_fields),
         ('import "/lib/Shapes.bl" as shapes\nshapes.area().size.\n', "shapes.area().size.", vector_fields),
@@ -1260,15 +1260,17 @@ with tempfile.TemporaryDirectory(prefix="blit blueprint navigation ζ ") as temp
     fixture = blit_run(root, "author.test.bl", """
 import ui
 card := {control := ui.control.VBOX, refs := ["self"], children := [
-    {control := ui.control.LABEL, refs := ["caption", "heading"], properties := {text := "Dock"}},
-    {control := ui.control.BUTTON, refs := ["close"], properties := {text := "Close"}}
+    {control := ui.control.LABEL, refs := ["caption", "heading"], properties := {name := "caption_label", text := "Dock"}},
+    {control := ui.control.BUTTON, refs := ["close"], properties := {name := "close_button", text := "Close"}}
 ]}
 ui.save_blueprint("assets/Quest card.ui", card)
 free(card)
 blueprint := {control := ui.control.PANEL, children := [
-    {component := "assets/Quest card.ui", refs := ["left"]},
-    {component := "assets/Quest card.ui", refs := ["right"]},
-    {control := ui.control.LABEL, refs := ["coins"], properties := {text := "50"}}
+    {component := "assets/Quest card.ui", refs := ["left"], properties := {name := "left_panel"}},
+    {component := "assets/Quest card.ui", refs := ["right"], properties := {name := "right panel"}},
+    {control := ui.control.LABEL, refs := ["coins"], properties := {name := "coins", text := "50"}},
+    {control := ui.control.LABEL, properties := {name := "same"}},
+    {control := ui.control.LABEL, properties := {name := "same"}}
 ]}
 ui.save_blueprint("assets/HUD ζ.ui", blueprint)
 free(blueprint)
@@ -1476,7 +1478,7 @@ print(card.refs.missing)
     signal = common + "print(slot.refs.caption.)\n"
     assert replace_blueprint(signal, 9)
     choices = client.query("textDocument/completion", choose(uri, signal, 6, "caption.", True))
-    assert "pressed" not in {item["label"] for item in choices} and "refs" in {item["label"] for item in choices}, choices
+    assert "pressed" not in {item["label"] for item in choices} and "nodes" in {item["label"] for item in choices}, choices
     literal_asset = 'import ui\nroot := ui.load("assets/alternate.ui")\nprint(root.refs.alternate)\n'
     assert replace_blueprint(literal_asset, 10) == []
     definition = client.query("textDocument/definition", choose(uri, literal_asset, 1, "alternate"))
@@ -1498,6 +1500,28 @@ print(card.refs.missing)
     assert replace_blueprint(old_references, 14)
     completions = client.query("textDocument/completion", choose(uri, old_references, 6, "refs.", True))
     assert not {"left", "right", "coins"} & {item["label"] for item in completions}, completions
+
+    named_nodes = common + "print(scene.nodes.)\n"
+    assert replace_blueprint(named_nodes, 15)
+    choices = client.query("textDocument/completion", choose(uri, named_nodes, 6, "nodes.", True))
+    assert {item["label"] for item in choices} == {"left_panel", "coins"}, choices
+    named_nodes = common + 'print(scene.nodes["right panel"].nodes.close_button.)\n'
+    assert replace_blueprint(named_nodes, 16)
+    choices = client.query("textDocument/completion", choose(uri, named_nodes, 6, "close_button.", True))
+    assert "pressed" in {item["label"] for item in choices}, choices
+    named_nodes = common + "print(widgets.text(scene.nodes.left_panel.nodes.caption_label))\n"
+    assert replace_blueprint(named_nodes, 17) == []
+    definition = client.query("textDocument/definition", choose(uri, named_nodes, 6, "caption_label"))
+    assert definition["uri"] == expected_uri, definition
+    contents = client.query("blit/blueprintContents", {"uri": expected_uri}).splitlines()
+    assert contents[definition["range"]["start"]["line"]].startswith("caption_label : LABEL"), contents
+    named_nodes = common + "print(widgets.text(scene.nodes.same))\n"
+    assert replace_blueprint(named_nodes, 18) == []
+    assert client.query("textDocument/definition", choose(uri, named_nodes, 6, "same")) is None
+    named_nodes = common + 'print(scene.nodes["right p\n'
+    assert replace_blueprint(named_nodes, 19)
+    [choice] = client.query("textDocument/completion", choose(uri, named_nodes, 6, "right p", True))
+    assert choice["label"] == "right panel" and choice["textEdit"]["newText"] == "right panel", choice
 
     assert client.query("shutdown") is None
     client.send("exit")

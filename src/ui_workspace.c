@@ -742,7 +742,7 @@ static HeapStatus add_blueprint_paths(WorkspaceScan *scan, Value asset, Text pat
     bool *seen = count ? calloc(definition->string_count, sizeof *seen) : NULL;
     if (count && !seen) return HEAP_NO_MEMORY;
     HeapStatus status = make_array(scan->context, &paths);
-    for (uint32_t i = 0; !status && i < count; ++i) {
+    for (uint32_t i = 0; !status && i < count; i = resources ? i + 1 : ui_blueprint_next_component(definition, i)) {
         uint32_t index = resources ? definition->resources[i].path : definition->components[i].path;
         if (seen[index]) continue;
         seen[index] = true;

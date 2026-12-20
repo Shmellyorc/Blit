@@ -287,7 +287,8 @@ ui.set_file_dialog_location Navigate to a local folder. Resolve relative paths f
 ui.blueprint Prepare an owned binary UI definition and its assets.
 ui.instantiate Build an independent retained UI tree from a prepared blueprint.
 ui.load Prepare and instantiate a binary UI blueprint in one call.
-ui_node.refs Read-only names of nodes exposed by an instantiated blueprint.
+ui_node.nodes Borrow named controls from the current blueprint instance scope. Missing or ambiguous names raise an error.
+ui_node.refs Borrow controls through legacy aliases saved in earlier blueprint assets.
 ui.read_blueprint Read the editable tree of a local binary UI blueprint.
 ui.check_blueprint Check a saved blueprint's linked files and runtime construction from the working directory or a supplied project root.
 ui.save_blueprint Compile and save a data-only UI blueprint tree. Pass an expected content revision to protect the original. Set validate to true to check runtime construction before writing.

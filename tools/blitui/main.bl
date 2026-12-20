@@ -147,17 +147,13 @@ reset_value := ui.button("Reset", name = "reset_property")
 browse_value := ui.button("Browse…", name = "browse_property")
 region_value := ui.button("Region & patch…", name = "edit_image_region")
 value_actions := ui.hbox([apply_value, reset_value, browse_value, region_value], spacing = 5)
-refs_field := ui.textbox(name = "references")
-apply_refs := ui.button("Set references", name = "apply_refs")
-refs_editor := ui.foldpanel(ui.vbox([ui.label("Comma-separated names"), refs_field, apply_refs], spacing = 6),
-    title = "Exposed references", padding = 5, expanded = false, name = "reference_editor")
 classic_inspector := ui.vbox([remove(property_scrollbar, "strip"), value_label, edit_place, value_actions], spacing = 7)
 inline_rows := ui.vbox(spacing = 7, name = "inline_property_rows")
 inline_inspector := ui.scroll(inline_rows, name = "inline_inspector")
 inline_scrollbar := scrollbars.attach(inline_inspector, "inline_inspector_scrollbar")
 inline_strip := remove(inline_scrollbar, "strip")
 details_button := ui.button("Property details…", name = "property_details")
-inspector := ui.vbox([node_label, inline_strip, details_button, classic_inspector, refs_editor],
+inspector := ui.vbox([node_label, inline_strip, details_button, classic_inspector],
     spacing = 7, padding = 10)
 editor_split := ui.hsplit([workspace, inspector], position = 0.69)
 main_split := ui.hsplit([explorer, editor_split], position = 0.23, spacing = 7)
@@ -819,7 +815,7 @@ fn configure_layout()
     wide(inline_rows)
     free(panes)
     rows := [menubar, project_label, hierarchy_tools, viewport_bar, node_label, edit_place, value_label,
-        value_actions, refs_field, refs_editor, status, status_bar, draft_path, draft_message,
+        value_actions, status, status_bar, draft_path, draft_message,
         forget_label, quit_message, switch_message, control_search_row, control_search]
     for node in rows then wide(node) end
     free(rows)
@@ -843,12 +839,12 @@ fn configure_layout()
     ui.typography(control_description, wrap = 380)
     ui.set_tooltip(resource_search, ui.tooltip(ui.label("Filter project resources by name, path, or type")))
     ui.set_tooltip(resource_refresh, ui.tooltip(ui.label("Refresh project resources")))
-    ui.set_tooltip(hierarchy_search, ui.tooltip(ui.label("Find a node by name, kind, or exposed reference. Enter finds the next match.")))
+    ui.set_tooltip(hierarchy_search, ui.tooltip(ui.label("Find a node by name or kind. Enter finds the next match.")))
     ui.typography(draft_message, wrap = 550)
     ui.typography(forget_label, wrap = 450)
     ui.typography(quit_message, wrap = 430)
     ui.typography(switch_message, wrap = 440)
-    text_inputs := [resource_search, hierarchy_search, rename_field, preview_width, preview_height, refs_field,
+    text_inputs := [resource_search, hierarchy_search, rename_field, preview_width, preview_height,
         control_search, draft_path, viewport.zoom_field, viewport.grid]
     defer free(text_inputs)
     for field in text_inputs then ui.select_on_focus(field) end
@@ -1326,7 +1322,7 @@ fn inline_text_focused() -> bool
     focus := ui.focused()
     if focus == nil then return false end
     name := ui.name(focus)
-    if focus == refs_field or focus == control_search then return true end
+    if focus == control_search then return true end
     return txt.starts_with(name, "inline_")
 end
 
@@ -1717,7 +1713,6 @@ fn inspect_node(id : int)
     selected = -1
     if id < 0 or id >= count(projection) then
         ui.set_text(node_label, "Select a node")
-        ui.set_text(refs_field, "")
         ui.set_items(fields, [], item_size = vec2(180, 24))
         queue_inline_rebuild()
         sync_canvas_marks()
@@ -1728,25 +1723,19 @@ fn inspect_node(id : int)
     row := projection[id]
     node := docs.tree_node(row)
     ui.set_text(node_label, docs.row_name(row))
-    names := node.refs
-    if names == nil then
-        ui.set_text(refs_field, "")
-    else
-        ui.set_text(refs_field, txt.join(names, ", "))
-    end
     rows := []
-    if node.control != nil then
-        info := ui.control_info(node.control)
-        for property in info.properties then
-            if props.editable(property) then
-                label := property.name
-                if node.properties != nil and get(node.properties, label) != nil then label = "{label}  •" end
-                add(rows, { id := count(property_rows), text := label })
-                add(property_rows, copy(property, deep = true))
-            end
+    kind := ui.control.PANEL
+    if node.component == nil then kind = node.control end
+    info := ui.control_info(kind)
+    for property in info.properties then
+        if props.editable(property) and (node.component == nil or property.name == "name") then
+            label := property.name
+            if node.properties != nil and get(node.properties, label) != nil then label = "{label}  •" end
+            add(rows, { id := count(property_rows), text := label })
+            add(property_rows, copy(property, deep = true))
         end
-        free(info)
     end
+    free(info)
     ui.set_items(fields, rows, item_size = vec2(180, 24))
     free(rows)
     queue_inline_rebuild()
@@ -1918,10 +1907,6 @@ end
 fn rename_node()
     if selected < 0 or not editing() then return end
     node := docs.tree_node(projection[selected])
-    if node.control == nil then
-        report("Rename linked component nodes in the source blueprint")
-        return
-    end
     index := visible_row(selected)
     if index < 0 then return end
     document := documents[active]
@@ -1929,7 +1914,11 @@ fn rename_node()
     rename_generation = document.drag_generation
     label := ""
     if node.properties != nil and node.properties.name != nil then label = node.properties.name end
-    if label == "" then label = txt.replace("{node.control}", "ui.control.", "") end
+    if label == "" then
+        if node.component != nil then label = path.basename(node.component)
+        else label = txt.replace("{node.control}", "ui.control.", "")
+        end
+    end
     ui.set_text(rename_field, label)
     info := ui.layout_info(hierarchy)
     defer free(info)
@@ -2980,9 +2969,6 @@ fn accept_draft(candidate : dict, selection : int) -> any
             if field >= 0 then select_field(field) end
         else
             ui.set_text(node_label, docs.row_name(projection[selected]))
-            names := docs.tree_node(projection[selected]).refs
-            if names == nil then ui.set_text(refs_field, "")
-            else ui.set_text(refs_field, txt.join(names, ", ")) end
             if selected_field >= 0 then select_field(selected_field) end
             inspector_needs_sync = true
         end
@@ -3296,27 +3282,6 @@ fn edit_theme_file()
         return
     end
     open_theme(asset.path)
-end
-
-fn set_refs()
-    if selected < 0 then return end
-    try
-        candidate := docs.draft(documents[active])
-        defer free(candidate)
-        candidate.projection = docs.rows(candidate.tree)
-        raw := txt.split(ui.text(refs_field), ",")
-        defer free(raw)
-        names := []
-        for name in raw then
-            value := txt.trim(name)
-            if value != "" then add(names, value) end
-        end
-        node := docs.tree_node(candidate.projection[selected])
-        node.refs = names
-        apply_draft(candidate, -1)
-    catch problem
-        report(problem)
-    end
 end
 
 fn inspector_changed(id : int)
@@ -4615,7 +4580,7 @@ end
 fn sync_inline_height() -> bool
     if classic_properties then return false end
     height := math.max(0, ui.bounds(inspector).height - 20 - 21 - ui.bounds(node_label).height -
-        ui.bounds(details_button).height - ui.bounds(refs_editor).height)
+        ui.bounds(details_button).height)
     if math.abs(ui.bounds(inline_strip).height - height) < 0.5 then return false end
     ui.style(inline_strip, size = vec2(-1, height))
     return true
@@ -4899,7 +4864,6 @@ export fn start(location : string, hidden : bool)
     reset_value.pressed.connect(reset_field)
     browse_value.pressed.connect(open_resources)
     region_value.pressed.connect(edit_region)
-    apply_refs.pressed.connect(set_refs)
     ui.drag_source(hierarchy, drag_node, preview = drag_preview)
     ui.drag_source(blueprints, drag_component, preview = drag_preview)
     ui.drop_target(hierarchy, can_drop, drop_node, expand_delay = 0.45)

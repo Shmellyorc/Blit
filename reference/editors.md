@@ -54,9 +54,10 @@ connected SDK. Run `blitls --builtin vec2` or `blitls --builtin rect` to read it
 from a terminal.
 
 UI signal availability depends on the control. A direct constructor or a
-reference from a known local blueprint provides that information. Use
-**Go to Definition** on an exposed reference to see its declaration in the
-blueprint's read-only reference list.
+named node from a known local blueprint provides that information. Use
+`hud.nodes.settings.` to see the Settings control's available members.
+**Go to Definition** opens the saved blueprint's read-only list at the
+named entry in its component scope.
 
 ## Asset paths and texture fonts
 

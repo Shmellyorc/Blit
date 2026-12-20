@@ -169,7 +169,8 @@ static const ManagedObject *get_object(const Heap *heap, ObjectHandle handle)
 static const ManagedObject *value_object(const Heap *heap, Value value)
 {
     const ManagedObject *object = get_object(heap, value.as.object.handle);
-    return object && (object->kind == value.kind || (value.kind == VALUE_UI_REFS && object->kind == VALUE_UI_NODE)) ?
+    bool ui_view = value.kind == VALUE_UI_REFS || value.kind == VALUE_UI_NODES;
+    return object && (object->kind == value.kind || (ui_view && object->kind == VALUE_UI_NODE)) ?
            object : NULL;
 }
 

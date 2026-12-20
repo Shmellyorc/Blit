@@ -524,6 +524,7 @@ static void complete_typed_members(Completion *list, const Program *program, con
         if (!member.name.length) {
             break;
         }
+        if (type_base(type) == TYPE_UI_NODE && equals(member.name, "refs")) continue;
         if (member.type == TYPE_SIGNAL && ui_kind && !ui_event_supported((UiKind)(ui_kind - 1), (UiEvent)i)) {
             continue;
         }
@@ -541,12 +542,37 @@ static void complete_blueprint_references(Completion *list, BlueprintOrigin orig
 {
     if (!blueprint_origin_known(origin)) return;
     const UiBlueprint *index = &origin.asset->index;
-    for (uint32_t i = ui_blueprint_scope_begin(index, origin.node);
-         i < index->ref_count && index->refs[i].scope == origin.node; ++i) {
-        UiBlueprintReference reference = index->refs[i];
+    const UiBlueprintReference *table = origin.named ? index->names : index->refs;
+    uint32_t count = origin.named ? index->name_count : index->ref_count;
+    uint32_t start = origin.named ? ui_blueprint_names_begin(index, origin.node) :
+                                    ui_blueprint_scope_begin(index, origin.node);
+    while (start < count && table[start].scope == origin.node) {
+        UiBlueprintReference reference = table[start];
         Text name = index->strings[reference.name];
-        if (!member || editor_identifier(name))
-            complete(list, name, 5, ui_control_names[origin.asset->kinds[reference.node]].data);
+        uint32_t next = start + 1;
+        while (next < count && table[next].scope == origin.node && text_equal(index->strings[table[next].name], name)) ++next;
+        if (next == start + 1) {
+            Text kind = ui_control_names[origin.asset->kinds[reference.node]];
+            if (member) {
+                if (editor_identifier(name)) complete(list, name, 5, kind.data);
+            } else if (completion_prefix(list, name)) {
+                WireOutput escaped = {0};
+                for (size_t i = 0; i < name.length; ++i) {
+                    char c = name.data[i];
+                    if (c == '\n') wire_raw(&escaped, "\\n");
+                    else if (c == '\r') wire_raw(&escaped, "\\r");
+                    else if (c == '\t') wire_raw(&escaped, "\\t");
+                    else {
+                        if (c == '"' || c == '\\' || c == '{' || c == '}') wire_raw(&escaped, "\\");
+                        wire_append(&escaped, (Text){&name.data[i], 1});
+                    }
+                }
+                if (escaped.failed) list->out->failed = true;
+                else complete_item(list, name, name, string_text(escaped.builder.string), 5, kind, NULL, (Text){0});
+                string_builder_destroy(&escaped.builder);
+            }
+        }
+        start = next;
     }
 }
 
@@ -704,7 +730,7 @@ static bool complete_blueprint_index(Completion *list, const Program *program, s
 {
     const Source *source = list->source;
     size_t quote = offset;
-    while (quote && identifier_byte((unsigned char)source->data[quote - 1])) --quote;
+    while (quote && source->data[quote - 1] != '"' && source->data[quote - 1] != '\r' && source->data[quote - 1] != '\n') --quote;
     if (!quote || source->data[quote - 1] != '"') return false;
     size_t bracket = quote - 1;
     while (bracket && (source->data[bracket - 1] == ' ' || source->data[bracket - 1] == '\t')) --bracket;
@@ -719,18 +745,19 @@ static bool complete_blueprint_index(Completion *list, const Program *program, s
     BlueprintOrigin origin = {0};
     if (ref && ref->type == TYPE_UI_REFS) origin = ref->blueprint;
     else if (symbol && symbol->type == TYPE_UI_REFS && symbol->blueprint) origin = symbol->blueprint->origin;
-    else if (qualified && equals(slice(source, receiver), "refs")) {
+    else if (qualified && (equals(slice(source, receiver), "refs") || equals(slice(source, receiver), "nodes"))) {
         Span node = word_at(source, receiver.start - 1);
         bool nested = node.start && source->data[node.start - 1] == '.';
         ref = receiver_reference(program, source, node, nested);
         if (ref && ref->type == TYPE_UI_NODE) origin = ref->blueprint;
         symbol = !ref && !nested && module ? module_symbol(module, slice(source, node)) : NULL;
         if (symbol && symbol->type == TYPE_UI_NODE && symbol->blueprint) origin = symbol->blueprint->origin;
+        origin.named = equals(slice(source, receiver), "nodes");
     }
     if (!origin.asset) return false;
     list->prefix = (Span){quote, offset};
     size_t end = offset;
-    while (end < source->length && identifier_byte((unsigned char)source->data[end])) ++end;
+    while (end < source->length && source->data[end] != '"' && source->data[end] != '\r' && source->data[end] != '\n') ++end;
     list->edit_end = end;
     complete_blueprint_references(list, origin, false);
     return true;
@@ -1869,7 +1896,7 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
         if (ref && ref->blueprint_line && blueprint_origin_known(ref->blueprint)) {
             if (server->blueprint_documents) {
                 editor_blueprint_location(out, ref->blueprint.asset->file, ref->blueprint_line - 1,
-                                          ref->blueprint_line > 1 ? ref->name.length : 0);
+                                          ref->blueprint_line > 1 && !ref->receiver_blueprint.named ? ref->name.length : 0);
             } else {
                 Source asset = {.path = ref->blueprint.asset->file};
                 editor_location(out, &asset, (Span){0});

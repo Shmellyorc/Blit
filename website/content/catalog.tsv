@@ -1417,6 +1417,7 @@ ui_node	drag_started	field	signal
 ui_node	drag_entered	field	signal
 ui_node	drag_exited	field	signal
 ui_node	drag_ended	field	signal
+ui_node	nodes	field	ui_refs
 ui_node	refs	field	ui_refs
 tile_room	map	field	tilemap
 tile_room	data	field	dict

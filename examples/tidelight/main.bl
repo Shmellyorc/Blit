@@ -41,32 +41,32 @@ fn set_zone(next : int)
     else if zone == 2 then
         caption = "Eastern Relay"
     end
-    ui.set_text(hud.refs.zone_name, caption)
-    ui.style(hud.refs.zone_notice, visible = true)
+    ui.set_text(hud.nodes.zone_name, caption)
+    ui.style(hud.nodes.zone_notice, visible = true)
     zone_deadline = clock + zone_time
 end
 
 fn discard_first_notice()
-    free(ui.detach(hud.refs.notifications, ui.child(hud.refs.notifications, 0)))
+    free(ui.detach(hud.nodes.notifications, ui.child(hud.nodes.notifications, 0)))
     remove(notice_times, 0)
 end
 
 fn notify_pickup(caption : string)
     notice := ui.instantiate(item_definition)
-    ui.set_text(notice.refs.caption, caption)
-    ui.add(hud.refs.notifications, notice)
+    ui.set_text(notice.nodes.caption, caption)
+    ui.add(hud.nodes.notifications, notice)
     add(notice_times, clock + item_time)
 end
 
 fn update_kit()
     charge := 100 - samples * 12
-    ui.set_value(hud.refs.battery, charge)
-    ui.set_text(hud.refs.battery_text, "Battery  {charge}%")
-    ui.set_text(hud.refs.samples.refs.progress, "{samples} / 3 collected")
+    ui.set_value(hud.nodes.battery, charge)
+    ui.set_text(hud.nodes.battery_text, "Battery  {charge}%")
+    ui.set_text(hud.nodes.samples.nodes.progress, "{samples} / 3 collected")
     if samples == 3 then
-        ui.set_text(hud.refs.relay.refs.progress, "Ready to upload")
+        ui.set_text(hud.nodes.relay.nodes.progress, "Ready to upload")
     else
-        ui.set_text(hud.refs.relay.refs.progress, "Collect samples first")
+        ui.set_text(hud.nodes.relay.nodes.progress, "Collect samples first")
     end
 end
 
@@ -106,7 +106,7 @@ fn advance(target : vec2, delta : float)
     if next_zone != zone then
         set_zone(next_zone)
     else if zone_deadline > 0 and clock >= zone_deadline then
-        ui.style(hud.refs.zone_notice, visible = false)
+        ui.style(hud.nodes.zone_notice, visible = false)
         zone_deadline = 0
     end
     for ignored in count(notice_times) then
@@ -125,7 +125,7 @@ fn advance(target : vec2, delta : float)
     if samples == 3 and not uploaded and near(relay_site, 31) then
         uploaded = true
         map_dirty = true
-        ui.set_text(hud.refs.relay.refs.progress, "Survey uploaded")
+        ui.set_text(hud.nodes.relay.nodes.progress, "Survey uploaded")
     end
 end
 
@@ -173,9 +173,9 @@ fn verify_rendering()
     draw.target(target)
     draw.clear(#102a34)
     ui.draw(hud, size = vec2(840, 480))
-    map := ui.canvas_bounds(hud.refs.minimap)
+    map := ui.canvas_bounds(hud.nodes.minimap)
     assert(map.width == 192 and map.height == 116 and map.x + map.width < 840)
-    meter := ui.bounds(hud.refs.battery)
+    meter := ui.bounds(hud.nodes.battery)
     pixels := canvas.to_image(target)
     x := math.floor(map.x + position.x * 0.2)
     y := math.floor(map.y + position.y * 0.2)
@@ -189,28 +189,28 @@ end
 fn qualify_hud()
     smoke_step += 1
     if smoke_step == 1 then
-        assert(ui.text(hud.refs.zone_name) == "West Landing")
-        assert(hud.refs.samples.refs.title != hud.refs.relay.refs.title)
+        assert(ui.text(hud.nodes.zone_name) == "West Landing")
+        assert(hud.nodes.samples.nodes.title != hud.nodes.relay.nodes.title)
         advance(sample_sites[0], 0.1)
-        assert(ui.text(hud.refs.zone_name) == "Glass Flats")
-        assert(ui.text(hud.refs.samples.refs.progress) == "1 / 3 collected" and ui.value(hud.refs.battery) == 88)
-        assert(ui.text(ui.child(hud.refs.notifications, 0).refs.caption) == "Brine Glass")
+        assert(ui.text(hud.nodes.zone_name) == "Glass Flats")
+        assert(ui.text(hud.nodes.samples.nodes.progress) == "1 / 3 collected" and ui.value(hud.nodes.battery) == 88)
+        assert(ui.text(ui.child(hud.nodes.notifications, 0).nodes.caption) == "Brine Glass")
     else if smoke_step == 2 then
         advance(sample_sites[1], 0.1)
-        assert(ui.text(ui.child(hud.refs.notifications, 0).refs.caption) == "Brine Glass")
-        assert(ui.text(ui.child(hud.refs.notifications, 1).refs.caption) == "Signal Moss")
+        assert(ui.text(ui.child(hud.nodes.notifications, 0).nodes.caption) == "Brine Glass")
+        assert(ui.text(ui.child(hud.nodes.notifications, 1).nodes.caption) == "Signal Moss")
         advance(sample_sites[2], 0.1)
-        assert(ui.text(hud.refs.zone_name) == "Eastern Relay")
-        assert(ui.text(hud.refs.samples.refs.progress) == "3 / 3 collected")
-        assert(ui.text(hud.refs.relay.refs.progress) == "Ready to upload" and ui.value(hud.refs.battery) == 64)
+        assert(ui.text(hud.nodes.zone_name) == "Eastern Relay")
+        assert(ui.text(hud.nodes.samples.nodes.progress) == "3 / 3 collected")
+        assert(ui.text(hud.nodes.relay.nodes.progress) == "Ready to upload" and ui.value(hud.nodes.battery) == 64)
         advance(relay_site, 0.1)
-        assert(ui.text(hud.refs.relay.refs.progress) == "Survey uploaded")
+        assert(ui.text(hud.nodes.relay.nodes.progress) == "Survey uploaded")
     else if smoke_step == 3 then
         verify_rendering()
         advance(relay_site, item_time + 0.1)
-        assert(count(notice_times) == 0 and ui.child_count(hud.refs.notifications) == 0 and zone_deadline == 0)
+        assert(count(notice_times) == 0 and ui.child_count(hud.nodes.notifications) == 0 and zone_deadline == 0)
         reset()
-        assert(ui.text(hud.refs.samples.refs.progress) == "0 / 3 collected" and ui.value(hud.refs.battery) == 100)
+        assert(ui.text(hud.nodes.samples.nodes.progress) == "0 / 3 collected" and ui.value(hud.nodes.battery) == 100)
         inventory.qualify(hud)
         print("Tidelight HUD, nested quests, repeated pickups, live minimap, and inventory drag verified")
         window.close()
@@ -222,8 +222,8 @@ export fn enter()
     smoke = find(args, "--smoke") != nil
     free(args)
     window.create(width, height, "Tidelight Survey", logical_width = width, logical_height = height, hidden = smoke)
-    ui.set_canvas(hud.refs.minimap, minimap)
-    ui.set_text(hud.refs.relay.refs.title, "Reach the relay")
+    ui.set_canvas(hud.nodes.minimap, minimap)
+    ui.set_text(hud.nodes.relay.nodes.title, "Reach the relay")
     inventory.start(hud)
     reset()
 end

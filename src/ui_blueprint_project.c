@@ -129,10 +129,10 @@ static const char *visit_dependency(DependencyGraph *graph, Text path, StringBui
         ui_blueprint_destroy(&loaded);
         return described ? error : "out of memory reporting UI blueprint resource";
     }
-    size_t count = definition->component_count;
-    Text *children = count ? malloc(count * sizeof *children) : NULL;
-    if (count && !children) error = "out of memory reading UI blueprint dependencies";
-    for (size_t i = 0; !error && i < count; ++i) {
+    size_t count = 0;
+    Text *children = definition->component_count ? malloc(definition->component_count * sizeof *children) : NULL;
+    if (definition->component_count && !children) error = "out of memory reading UI blueprint dependencies";
+    for (uint32_t i = 0; !error && i < definition->component_count; i = ui_blueprint_next_component(definition, i)) {
         Text name = definition->strings[definition->components[i].path];
         char *copy = arena_alloc(&graph->paths, name.length + 1);
         if (!copy) {
@@ -140,7 +140,7 @@ static const char *visit_dependency(DependencyGraph *graph, Text path, StringBui
             break;
         }
         memcpy(copy, name.data, name.length);
-        children[i] = (Text){copy, name.length};
+        children[count++] = (Text){copy, name.length};
     }
     ui_blueprint_destroy(&loaded);
     Value depth = {.kind = VALUE_INT, .as.integer = (int64_t)graph->stack.count};

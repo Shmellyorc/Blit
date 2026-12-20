@@ -30,6 +30,7 @@ const char *ui_blueprint_create_row(const UiItemTemplate *template, UiBlueprintI
                                     Value *result, char detail[UI_BLUEPRINT_ERROR_BYTES]);
 const char *ui_use_blueprint_item_template(UiNode *view, UiPreparedBlueprint *prepared, Value binder, Text caption);
 bool ui_blueprint_node_ref(const UiNode *node, Text name, ObjectHandle *handle);
+bool ui_blueprint_node_named(const UiNode *node, Text name, ObjectHandle *handle, bool *ambiguous);
 void ui_blueprint_free_refs(UiBlueprintRefs *refs);
 
 #endif

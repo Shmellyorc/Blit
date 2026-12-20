@@ -1856,21 +1856,31 @@ Pass a revision from `ui.asset_revision` as `expected_revision` to guard a
 blueprint or theme save. An empty expected revision requires a new file.
 Omit the argument to save regardless of the current revision.
 
-An instance root exposes a read-only `refs` view. Use `root.refs.caption`
-or `root.refs["caption"]` to borrow the actual node named in the asset.
-References follow the node through detach and reparent operations. Access
-raises an error after the referenced node is destroyed. Freeing the root
-invalidates its `refs` view. A node moved to a different owner remains live
-until its new owner releases it.
+Name a control in the BlitUI hierarchy, save the blueprint, and use
+`root.nodes.caption` to borrow the live control. Use `root.nodes["Quest title"]`
+for names containing spaces or other characters outside a Blit identifier.
+Empty names are omitted. A lookup raises an error if the name is missing or
+matches more than one node in the scope. Rename the affected hierarchy entry
+to make the name unique. When a name changes, update its `.nodes` lookups in
+the script.
 
-The language server reads known local assets to complete exposed names,
-show the control kind and navigate to a reference's scope. The game
-resolves reference names against the instance it loads at runtime.
+The `nodes` view is read-only. It follows a borrowed control through detach
+and reparent operations. Access raises an error after the control is destroyed.
+Freeing the root invalidates its view. A control moved to a different owner
+remains live until that owner releases it.
 
-Each linked component and embedded row template has its own reference scope.
-Expose a linked component's root in the surrounding blueprint to reach names
-inside it, for example `root.refs.left.refs.caption`. Two instances can expose
-the same internal names independently.
+Each linked component and instantiated row template has its own name scope.
+Give a linked component instance its own hierarchy name to reach its controls,
+for example `root.nodes.left.nodes.caption`. The parent sees the linked root,
+and each instance can use the same internal names independently. Ordinary
+descendants within a scope share its names. The language server uses saved
+local blueprints to complete names, show the control kind and navigate to its
+scope. A running game resolves names against the blueprint it loads.
+
+Existing `.refs` lookups still resolve the explicit aliases saved in earlier
+projects. To migrate a script, give the control the desired hierarchy name,
+save the asset and change the lookup to `.nodes`. BlitUI preserves saved
+aliases when editing an older asset.
 
 Each instance keeps its own values, selection, signals and node handles.
 Instances retain the resources they need after you free the definition.
@@ -1885,11 +1895,13 @@ label named `caption` for the logical item text when that label exists.
 
 Authoring functions take a project-relative `path`. Supply `root` to edit
 another local project. A control record has a `control` enum and optional
-`properties`, `refs`, `children`, `tooltip`, and `item_template` fields.
-`refs` is an array of names that expose that node. A linked record has a
-`component` asset path and optional `refs`. Saving an opened tree resolves its
-linked components again. The SDK's blueprint format reference describes
-resource descriptors and property value types.
+`properties`, `children`, `tooltip`, and `item_template` fields. Set `name`
+inside `properties` to make a control available through `nodes`. A linked
+record has a `component` asset path and may set `properties.name` for that
+instance. Saving an opened tree resolves its linked components again and
+keeps the instance name. Older editable records may carry an array of legacy
+aliases in `refs`. The SDK's blueprint format reference describes resource
+descriptors and property value types.
 
 ### UI authoring workspaces
 

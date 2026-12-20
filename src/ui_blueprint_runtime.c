@@ -42,7 +42,7 @@ struct UiPreparedBlueprint {
 
 struct UiBlueprintRefs {
     UiPreparedBlueprint *prepared;
-    uint32_t scope, first;
+    uint32_t scope, first, first_name, ref_count;
     ObjectHandle handles[];
 };
 
@@ -369,6 +369,18 @@ bool ui_blueprint_node_ref(const UiNode *node, Text name, ObjectHandle *handle)
     return true;
 }
 
+bool ui_blueprint_node_named(const UiNode *node, Text name, ObjectHandle *handle, bool *ambiguous)
+{
+    *ambiguous = false;
+    const UiBlueprintRefs *refs = node->node_overrides ? node->node_overrides->blueprint_refs : NULL;
+    if (!refs) return false;
+    const UiBlueprint *def = &refs->prepared->definition;
+    const UiBlueprintReference *named = ui_blueprint_named_node(def, refs->scope, name, ambiguous);
+    if (!named) return false;
+    *handle = refs->handles[refs->ref_count + (named - def->names) - refs->first_name];
+    return true;
+}
+
 typedef struct {
     UiPreparedBlueprint *prepared;
     const UiBlueprintNode *node;
@@ -651,25 +663,37 @@ static const char *store_refs(UiPreparedBlueprint *prepared, Heap *heap, uint32_
     uint32_t end = prepared->definition.topology[root].end;
     uint32_t first = ui_blueprint_scope_begin(def, root);
     uint32_t after = ui_blueprint_scope_begin(def, end);
-    while (first < after) {
-        uint32_t scope = def->refs[first].scope;
-        uint32_t next = first + 1;
+    uint32_t first_name = ui_blueprint_names_begin(def, root);
+    uint32_t after_names = ui_blueprint_names_begin(def, end);
+    while (first < after || first_name < after_names) {
+        uint32_t ref_scope = first < after ? def->refs[first].scope : UI_BLUEPRINT_NONE;
+        uint32_t name_scope = first_name < after_names ? def->names[first_name].scope : UI_BLUEPRINT_NONE;
+        uint32_t scope = ref_scope < name_scope ? ref_scope : name_scope;
+        uint32_t next = first, next_name = first_name;
         while (next < after && def->refs[next].scope == scope) ++next;
+        while (next_name < after_names && def->names[next_name].scope == scope) ++next_name;
         Value owner = handles[scope - root];
         if (owner.kind == VALUE_UI_NODE) {
             UiNode *node = heap_ui_node(heap, owner.as.object.handle);
             if (!ui_make_node_overrides(node)) return "out of memory creating UI blueprint references";
-            UiBlueprintRefs *refs = malloc(sizeof *refs + (next - first) * sizeof *refs->handles);
+            uint32_t ref_count = next - first;
+            uint32_t count = ref_count + next_name - first_name;
+            UiBlueprintRefs *refs = malloc(sizeof *refs + count * sizeof *refs->handles);
             if (!refs) return "out of memory creating UI blueprint references";
             refs->prepared = prepared;
             refs->scope = scope;
             refs->first = first;
+            refs->first_name = first_name;
+            refs->ref_count = ref_count;
             ui_blueprint_retain(prepared);
             for (uint32_t i = first; i < next; ++i)
                 refs->handles[i - first] = handles[def->refs[i].node - root].as.object.handle;
+            for (uint32_t i = first_name; i < next_name; ++i)
+                refs->handles[ref_count + i - first_name] = handles[def->names[i].node - root].as.object.handle;
             node->node_overrides->blueprint_refs = refs;
         }
         first = next;
+        first_name = next_name;
     }
     return NULL;
 }

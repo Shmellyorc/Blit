@@ -1061,20 +1061,30 @@ static bool index_value(Vm *vm, const Frame *frame, Value value, Value index, co
         return true;
     }
     if (value.kind == VALUE_UI_NODE) {
-        if (value_type(index) == TYPE_STRING && text_equal(value_string_text(index), text_from_cstr("refs"))) {
+        Text key = value_type(index) == TYPE_STRING ? value_string_text(index) : (Text){0};
+        bool named = text_equal(key, text_from_cstr("nodes"));
+        if (named || text_equal(key, text_from_cstr("refs"))) {
             if (!check_heap(vm, frame, span, heap_check(&vm->heap, value))) return false;
-            *result = (Value){.kind = VALUE_UI_REFS, .as.object.handle = value.as.object.handle};
+            *result = (Value){.kind = named ? VALUE_UI_NODES : VALUE_UI_REFS, .as.object.handle = value.as.object.handle};
             return true;
         }
         return native_ui_signal_member(vm, frame, value, index, result);
     }
-    if (value.kind == VALUE_UI_REFS) {
+    if (value.kind == VALUE_UI_REFS || value.kind == VALUE_UI_NODES) {
         if (!check_heap(vm, frame, span, heap_check(&vm->heap, value))) return false;
-        if (value_type(index) != TYPE_STRING) return runtime_error(vm, frame, "UI reference names must be strings");
+        bool named = value.kind == VALUE_UI_NODES;
+        if (value_type(index) != TYPE_STRING)
+            return runtime_error(vm, frame, named ? "UI node names must be strings" : "UI reference names must be strings");
         UiNode *node = heap_ui_node(&vm->heap, value.as.object.handle);
         ObjectHandle handle;
         Text name = value_string_text(index);
-        if (!ui_blueprint_node_ref(node, name, &handle))
+        bool ambiguous = false;
+        bool found = named ? ui_blueprint_node_named(node, name, &handle, &ambiguous) :
+                             ui_blueprint_node_ref(node, name, &handle);
+        if (!found && named)
+            return vm_error(vm, frame, span, "BL5001", ambiguous ? "ambiguous UI blueprint node '%.*s'" :
+                            "unknown UI blueprint node '%.*s'", (int)name.length, name.data);
+        if (!found)
             return vm_error(vm, frame, span, "BL5001", "unknown UI reference '%.*s'", (int)name.length, name.data);
         *result = (Value){.kind = VALUE_UI_NODE, .as.object.handle = handle};
         return check_heap(vm, frame, span, heap_check(&vm->heap, *result));

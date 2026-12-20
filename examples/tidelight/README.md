@@ -6,6 +6,7 @@ entries, collected samples, field kit battery, both quests, and a live
 minimap.
 
 From this directory, run the game and open the HUD in the designer.
+Use a development build of Blit with named blueprint nodes.
 
 ```sh
 blit main.bl
@@ -27,8 +28,10 @@ publish the game using the checked-in manifest.
 Run `blitui` here, or open `blit.project` in BlitUI. The two quest slots in
 `assets/ui/hud.ui` link to `assets/ui/components/quest.ui`. Change the
 shared component and save it to rebuild the HUD. Each instance owns its
-own caption and progress. The game instantiates `item.ui` for each
-pickup and removes it when the notification expires.
+own caption and progress. Name a control in the hierarchy and use the
+same name in code. For example, `hud.nodes.samples.nodes.progress`
+accesses the progress label in the samples instance. The game instantiates
+`item.ui` for each pickup and removes it when the notification expires.
 The field kit's title uses the Label's `text_runs` property to set an
 accent color while inheriting the theme color for the rest of the line.
 

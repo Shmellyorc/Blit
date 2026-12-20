@@ -43,7 +43,8 @@ hud := ui.read_blueprint("assets/ui/hud.ui")
 navigation := hud.children[0].children[4].children[0]
 assert(navigation.children[3].component == "assets/ui/components/quest.ui")
 assert(navigation.children[4].component == navigation.children[3].component)
-assert(navigation.children[3].refs[0] != navigation.children[4].refs[0])
+assert(navigation.children[3].properties.name == "samples")
+assert(navigation.children[4].properties.name == "relay")
 inventory := ui.read_blueprint("assets/ui/inventory.ui")
 lanes := inventory.children[0].children[1].children
 assert(lanes[0].children[1].item_template.component == "assets/ui/components/cargo.ui")

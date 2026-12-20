@@ -17,6 +17,7 @@ typedef struct {
     const BlueprintAsset *asset;
     const BlueprintGuard *guard;
     uint32_t node;
+    bool named;
 } BlueprintOrigin;
 
 typedef struct {

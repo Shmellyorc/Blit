@@ -598,11 +598,14 @@ static bool copy_linked_property(BlueprintAuthor *author, const LinkedBlueprint 
     return push_property(author, property);
 }
 
-static bool append_component(BlueprintAuthor *author, Text path, uint32_t parent, UiBlueprintRelation relation)
+static bool append_component(BlueprintAuthor *author, Text path, Text name,
+                             uint32_t parent, UiBlueprintRelation relation)
 {
     if (!ui_blueprint_path(path)) return author_error(author, "expected a project-relative .ui component");
     uint32_t string;
     if (!intern_asset(author, path, &string)) return false;
+    UiBlueprintProperty instance_name = {.id = UI_PROP_NAME};
+    if (name.data && !intern_string(author, name, &instance_name.as.index)) return false;
     const LinkedBlueprint *link = linked_blueprint(author, string);
     uint32_t first = 0, end = link ? link->definition.node_count : 0;
     if (!link && author->authoring && !author->error) {
@@ -615,16 +618,20 @@ static bool append_component(BlueprintAuthor *author, Text path, uint32_t parent
                 !remap_link(author, snapshot, true)) return false;
         }
         const UiBlueprint *saved = &snapshot->definition;
-        for (uint32_t n = 0; n < saved->component_count; ++n) {
-            uint32_t i = (author->snapshot_next + n) % saved->component_count;
+        uint32_t start = author->snapshot_next < saved->component_count ? author->snapshot_next : 0;
+        for (uint32_t i = start; i < saved->component_count;) {
+            uint32_t next = ui_blueprint_next_component(saved, i);
             UiBlueprintComponent cached = saved->components[i];
-            if (!text_equal(saved->strings[cached.path], path) || saved->nodes[cached.node].relation != relation) continue;
-            author->snapshot_next = i + 1;
-            first = cached.node;
-            end = first + 1;
-            while (end < saved->node_count && saved->nodes[end].parent >= first) ++end;
-            link = snapshot;
-            break;
+            if (text_equal(saved->strings[cached.path], path) && saved->nodes[cached.node].relation == relation) {
+                author->snapshot_next = next;
+                first = cached.node;
+                end = first + 1;
+                while (end < saved->node_count && saved->nodes[end].parent >= first) ++end;
+                link = snapshot;
+                break;
+            }
+            i = next < saved->component_count ? next : 0;
+            if (i == start) break;
         }
     }
     if (!link) {
@@ -635,8 +642,13 @@ static bool append_component(BlueprintAuthor *author, Text path, uint32_t parent
         UiKind kind = relation == UI_BLUEPRINT_TOOLTIP ? UI_TOOLTIP : UI_PANEL;
         if (!VECTOR_PUSH(&author->components, ((UiBlueprintComponent){start, string})))
             return author_error(author, "out of memory recording unavailable component");
-        return push_node(author, (UiBlueprintNode){.kind = kind, .relation = relation, .parent = parent,
-                         .first_property = (uint32_t)author->properties.count});
+        UiBlueprintNode node = {.kind = kind, .relation = relation, .parent = parent,
+                                .first_property = (uint32_t)author->properties.count};
+        if (name.data) {
+            if (!push_property(author, instance_name)) return false;
+            node.property_count = 1;
+        }
+        return push_node(author, node);
     }
     uint32_t start = (uint32_t)author->nodes.count;
     const UiBlueprint *def = &link->definition;
@@ -644,6 +656,14 @@ static bool append_component(BlueprintAuthor *author, Text path, uint32_t parent
         return author_error(author, "linked blueprint exceeds the remaining node limit");
     UiBlueprintComponent component = {.node = start, .path = string};
     if (!VECTOR_PUSH(&author->components, component)) return author_error(author, "out of memory recording blueprint component");
+    for (uint32_t i = 0; i < def->component_count; ++i) {
+        UiBlueprintComponent child = def->components[i];
+        if (child.node <= first || child.node >= end) continue;
+        child.node = child.node - first + start;
+        child.path = link->strings[child.path];
+        if (!VECTOR_PUSH(&author->components, child))
+            return author_error(author, "out of memory recording nested blueprint component");
+    }
 
     for (uint32_t i = first; i < end; ++i) {
         UiBlueprintNode node = def->nodes[i];
@@ -651,10 +671,19 @@ static bool append_component(BlueprintAuthor *author, Text path, uint32_t parent
         node.parent = i != first ? node.parent - first + start : parent;
         if (i == first) node.relation = relation;
         node.first_property = (uint32_t)author->properties.count;
-        if (!push_node(author, node)) return false;
+        bool pending_name = i == first && name.data;
         for (uint32_t j = 0; j < node.property_count; ++j) {
-            if (!copy_linked_property(author, link, def->properties[property_start + j])) return false;
+            UiBlueprintProperty property = def->properties[property_start + j];
+            if (pending_name && property.id >= UI_PROP_NAME) {
+                if (!push_property(author, instance_name)) return false;
+                pending_name = false;
+                if (property.id == UI_PROP_NAME) continue;
+            }
+            if (!copy_linked_property(author, link, property)) return false;
         }
+        if (pending_name && !push_property(author, instance_name)) return false;
+        node.property_count = (uint32_t)author->properties.count - node.first_property;
+        if (!push_node(author, node)) return false;
     }
     for (uint32_t i = 0; i < def->ref_count; ++i) {
         UiBlueprintReference ref = def->refs[i];
@@ -667,6 +696,19 @@ static bool append_component(BlueprintAuthor *author, Text path, uint32_t parent
         if (!push_reference(author, ref)) return false;
     }
     return true;
+}
+
+static bool linked_name(BlueprintAuthor *author, Value properties, Text *name)
+{
+    if (properties.kind == VALUE_NIL) return true;
+    size_t count;
+    if (!table_size(author, properties, &count)) return false;
+    if (!count) return true;
+    HeapEntry entry;
+    if (count != 1 || !each_field(author, properties, &entry, 0) ||
+        !same_key(value_string_text(entry.key), "name"))
+        return author_error(author, "a linked blueprint instance can only override its name");
+    return string_field(author, entry.value, name, "blueprint instance name must be a string");
 }
 
 typedef struct {
@@ -709,12 +751,12 @@ static bool compile_node(BlueprintAuthor *author, Value record, uint32_t parent,
     AuthoredNode fields;
     if (!node_fields(author, record, &fields) || !read_references(author, fields.refs, index, scope)) return false;
     if (fields.component.kind != VALUE_NIL) {
-        if (fields.control.kind != VALUE_NIL || fields.properties.kind != VALUE_NIL || fields.children.kind != VALUE_NIL ||
+        if (fields.control.kind != VALUE_NIL || fields.children.kind != VALUE_NIL ||
             fields.tooltip.kind != VALUE_NIL || fields.item_template.kind != VALUE_NIL)
-            return author_error(author, "linked blueprint instances use component and refs fields");
-        Text path;
+            return author_error(author, "linked blueprint instances use component, name and legacy references");
+        Text path, name = {0};
         return string_field(author, fields.component, &path, "blueprint component must be a .ui asset path") &&
-               append_component(author, path, parent, relation);
+               linked_name(author, fields.properties, &name) && append_component(author, path, name, parent, relation);
     }
     if (value_type(fields.control) != TYPE_UI_CONTROL || fields.control.as.enumeration.integer < 0 ||
         fields.control.as.enumeration.integer >= UI_CONTROL_COUNT || fields.control.as.enumeration.integer == UI_ALL)
@@ -1042,6 +1084,19 @@ static bool decode_document_node(BlueprintReader *reader, Value *result)
     bool ok = document_references(reader, value, index);
     if (ok && reader->component < def->component_count && def->components[reader->component].node == index) {
         ok = put_text(reader, value, "component", def->components[reader->component++].path);
+        const UiBlueprintNode *node = &def->nodes[index];
+        for (uint32_t i = 0; ok && i < node->property_count; ++i) {
+            const UiBlueprintProperty *property = &def->properties[node->first_property + i];
+            if (property->id == UI_PROP_NAME) {
+                Value properties;
+                if (!make_document_dict(reader, &properties)) ok = false;
+                else if (!put_text(reader, properties, "name", property->as.index)) {
+                    heap_free(reader->heap, properties);
+                    ok = false;
+                } else ok = put_field(reader, value, "properties", properties);
+                break;
+            }
+        }
         while (reader->node < def->node_count && def->nodes[reader->node].parent >= index) ++reader->node;
     } else if (ok) {
         UiBlueprintNode node = def->nodes[index];

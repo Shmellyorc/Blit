@@ -13,10 +13,13 @@ Use `ui.read_blueprint` and `ui.save_blueprint` to edit a tree. Use
 loader. The optional `root` is the local project directory for the blueprint
 and its resource paths.
 
-A control record contains `control` and can contain `properties`, an array of
-`refs` names, a `children` array, a `tooltip` and an `item_template`. A linked
-record contains a project-relative `component` path and optional `refs` that
-expose the linked root. A save flattens each link and retains its source path.
+A control record contains `control` and can contain `properties`, a `children`
+array, a `tooltip` and an `item_template`. Use `properties.name` to name a
+control for code access through `nodes`. A linked record contains a
+project-relative `component` path and can set `properties.name` for the
+instance root. A save flattens each link and retains the source paths and
+boundaries of its nested components. Records can include `refs` to retain
+legacy explicit aliases.
 
 Property names and types come from `ui.control_info`. An image is a path or a
 record with `path` and `region`. A patch record holds `image` and a native
@@ -50,6 +53,13 @@ The body contains these tables in order.
 | Nested components | Count followed by flattened component root index and source `.ui` path string index, sorted by root index. This table preserves the authoring relationship. The flattened nodes and properties contain the corresponding runtime data. |
 
 Counts, string lengths, IDs and indices use unsigned LEB128 unless a fixed width is listed. The optional parent field stores zero for no parent and the parent index plus one otherwise. Relationship codes are child 0, tooltip 1 and collection item template 2. Reference names are unique Blit identifiers of up to 128 bytes within their scope. A reference targets a node within its scope and within the same item-template instance.
+
+The loader builds the named-node index from the stored `name` properties.
+Component roots and item-template roots bound that index. A named linked
+instance is visible in its containing scope. Its descendants are visible
+through that instance's own `nodes` view. Repeated names inside one scope
+produce a diagnostic when code looks up that name. The legacy reference
+table continues to serve `.refs` lookups in both supported file versions.
 
 Each node property stores its registry ID followed by the value in the registry's type. Strings, resources and ninepatches use indices into their tables. Booleans occupy one byte, integers and RGBA colors use four bytes, and enums use their unsigned ordinal. Vectors and rectangles contain two and four binary64 components. Choice lists contain a count followed by string indices. An item list contains a count followed by nonnegative signed 64-bit IDs, caption indices, encoded parent indices and a state byte whose low bits hold disabled and expanded. Captions are limited to 4,096 bytes. Version 1 TreeView items require parents to appear first. Version 2 allows forward parent indices and rejects cycles.
 

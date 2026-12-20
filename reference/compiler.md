@@ -108,7 +108,7 @@ in `initializationOptions`. Go to Definition on a built-in type returns a
 `blitls --builtin TYPE`.
 
 For saved UI blueprints in the workspace, the language server completes
-asset paths and exposed names. Go to Definition on an exposed name opens
+asset paths and hierarchy names. Go to Definition on a named node opens
 the matching line in a read-only reference listing in the supplied VS Code
 and Neovim integrations. The listing follows the binary's instance scopes.
 Clients opt in with `blueprintDocuments: true` in `initializationOptions`

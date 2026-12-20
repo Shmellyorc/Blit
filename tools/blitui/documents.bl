@@ -155,8 +155,10 @@ end
 
 export fn row_name(row : dict) -> string
     node := tree_node(row)
-    if node.component != nil then return path.basename(node.component) end
-    kind := text.replace("{node.control}", "ui.control.", "")
+    kind := ""
+    if node.component != nil then kind = path.basename(node.component)
+    else kind = text.replace("{node.control}", "ui.control.", "")
+    end
     if node.properties != nil and node.properties.name != nil and node.properties.name != "" then
         return "{node.properties.name}  ·  {kind}"
     end

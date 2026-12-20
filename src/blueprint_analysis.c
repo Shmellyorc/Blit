@@ -119,16 +119,20 @@ static bool index_blueprint(Arena *arena, BlueprintAsset *asset, const UiBluepri
     asset->kinds = arena_alloc(arena, source->node_count);
     if (!asset->kinds) return false;
     for (uint32_t i = 0; i < source->node_count; ++i) asset->kinds[i] = (uint8_t)source->nodes[i].kind;
-    index->ref_count = index->string_count = source->ref_count;
-    if (!source->ref_count) return true;
-    index->refs = arena_alloc(arena, source->ref_count * sizeof *index->refs);
-    index->strings = arena_alloc(arena, source->ref_count * sizeof *index->strings);
+    index->ref_count = source->ref_count;
+    index->name_count = source->name_count;
+    index->string_count = source->ref_count + source->name_count;
+    if (!index->string_count) return true;
+    index->refs = arena_alloc(arena, index->string_count * sizeof *index->refs);
+    index->strings = arena_alloc(arena, index->string_count * sizeof *index->strings);
     if (!index->refs || !index->strings) return false;
-    for (uint32_t i = 0; i < source->ref_count; ++i) {
-        index->refs[i] = source->refs[i];
-        index->refs[i].name = i;
-        index->strings[i] = copy_text(arena, source->strings[source->refs[i].name]);
+    index->names = index->refs + index->ref_count;
+    for (uint32_t i = 0; i < index->string_count; ++i) {
+        UiBlueprintReference ref = i < source->ref_count ? source->refs[i] : source->names[i - source->ref_count];
+        index->strings[i] = copy_text(arena, source->strings[ref.name]);
         if (!index->strings[i].data) return false;
+        ref.name = i;
+        index->refs[i] = ref;
     }
     return true;
 }
@@ -168,7 +172,7 @@ BlueprintOrigin blueprint_asset_origin(Program *program, Text name, const Source
     goto done;
 
 memory_error:
-    diagnostic_set(diag, source, span, "BL0001", "cannot index exposed UI blueprint references");
+    diagnostic_set(diag, source, span, "BL0001", "cannot index UI blueprint nodes and references");
     asset = NULL;
 done:
     free(base);

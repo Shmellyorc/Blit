@@ -228,7 +228,7 @@ Type value_type(Value value)
     case VALUE_PARTICLE_EMITTER: return TYPE_PARTICLE_EMITTER;
     case VALUE_UI_NODE: return TYPE_UI_NODE;
     case VALUE_UI_BLUEPRINT: return TYPE_UI_BLUEPRINT;
-    case VALUE_UI_REFS: return TYPE_UI_REFS;
+    case VALUE_UI_REFS: case VALUE_UI_NODES: return TYPE_UI_REFS;
     case VALUE_UI_THEME: return TYPE_UI_THEME;
     case VALUE_CHECKED_BINARY: return TYPE_CHECKED_BINARY;
     case VALUE_SPATIAL_INDEX: return TYPE_SPATIAL_INDEX;
@@ -261,7 +261,7 @@ bool value_is_managed(Value value)
            value.kind == VALUE_TILE_WORLD || value.kind == VALUE_ROOM_STREAM || value.kind == VALUE_TILE_ROOM ||
            value.kind == VALUE_PATH_GRID ||
            value.kind == VALUE_PARTICLE_EMITTER || value.kind == VALUE_UI_NODE || value.kind == VALUE_UI_THEME ||
-           value.kind == VALUE_UI_BLUEPRINT || value.kind == VALUE_UI_REFS ||
+           value.kind == VALUE_UI_BLUEPRINT || value.kind == VALUE_UI_REFS || value.kind == VALUE_UI_NODES ||
            value.kind == VALUE_NET_HOST ||
            value.kind == VALUE_SOCKET || value.kind == VALUE_HTTP_REQUEST || value.kind == VALUE_WEBSOCKET ||
            value.kind == VALUE_CHECKED_BINARY || value.kind == VALUE_SPATIAL_INDEX || value.kind == VALUE_PRELOAD_BATCH;
@@ -569,7 +569,7 @@ bool value_equal(Value left, Value right)
     case VALUE_PATH_GRID: case VALUE_PARTICLE_EMITTER: case VALUE_UI_NODE: case VALUE_NET_HOST: case VALUE_SOCKET:
     case VALUE_HTTP_REQUEST: case VALUE_WEBSOCKET: case VALUE_TILE_COLLISION: case VALUE_TILE_WORLD:
     case VALUE_ROOM_STREAM: case VALUE_TILE_ROOM: case VALUE_UI_THEME: case VALUE_CHECKED_BINARY: case VALUE_SPATIAL_INDEX:
-    case VALUE_PRELOAD_BATCH: case VALUE_UI_BLUEPRINT: case VALUE_UI_REFS:
+    case VALUE_PRELOAD_BATCH: case VALUE_UI_BLUEPRINT: case VALUE_UI_REFS: case VALUE_UI_NODES:
         return object_handle_equal(left.as.object.handle, right.as.object.handle);
     case VALUE_SIGNAL_METHOD:
         return left.as.signal_method.method == right.as.signal_method.method &&
@@ -807,6 +807,7 @@ Text value_format(Value value, char buffer[VALUE_FORMAT_CAPACITY])
     case VALUE_UI_NODE: return text_from_cstr("<ui_node>");
     case VALUE_UI_BLUEPRINT: return text_from_cstr("<ui_blueprint>");
     case VALUE_UI_REFS: return text_from_cstr("<ui_refs>");
+    case VALUE_UI_NODES: return text_from_cstr("<ui_nodes>");
     case VALUE_UI_THEME: return text_from_cstr("<ui_theme>");
     case VALUE_CHECKED_BINARY: return text_from_cstr("<checked_binary>");
     case VALUE_SPATIAL_INDEX: return text_from_cstr("<spatial_index>");

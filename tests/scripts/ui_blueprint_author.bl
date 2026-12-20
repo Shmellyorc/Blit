@@ -17,7 +17,7 @@ fn card(text : string) -> dict
                           value := ninepatch(rect(0, 0, 6, 6), rect(2, 2, 2, 2), center = patch.fill.TILE)}
             }},
             {control := ui.control.LABEL, refs := ["caption"], properties := {
-                font := "assets/face.ttf", text_runs := [{text := text, color := #dca050}]
+                name := "caption", font := "assets/face.ttf", text_runs := [{text := text, color := #dca050}]
             }}
         ]
     }
@@ -34,8 +34,8 @@ draft := {
     control := ui.control.VBOX,
     properties := {padding := vec2(2, 3), spacing := 2},
     children := [
-        {component := card_path, refs := ["left"]},
-        {component := card_path, refs := ["right"]},
+        {component := card_path, refs := ["left"], properties := {name := "left"}},
+        {component := card_path, refs := ["right"], properties := {name := "right"}},
         {control := ui.control.TREEVIEW, refs := ["tree"], properties := {
             size := vec2(128, 60), items := [{id := 2, parent := 1, text := "Two"}, {id := 1, expanded := true, text := "One"}]
         }, item_template := {component := card_path}},
@@ -49,6 +49,8 @@ draft := {
 preview := ui.preview_blueprint(hud_path, draft, root = project)
 assert(not fs.exists("workspace/assets/ui/hud.ui"))
 assert(ui.text(preview.refs.left.refs.caption) == "Quest")
+assert(preview.nodes.left.nodes.caption == preview.refs.left.refs.caption)
+assert(preview.nodes.left.nodes.caption != preview.nodes.right.nodes.caption)
 assert(preview.refs.left.refs.caption != preview.refs.right.refs.caption)
 ui.set_text(preview.refs.left.refs.caption, "Accepted")
 assert(ui.text(preview.refs.right.refs.caption) == "Quest")
@@ -66,6 +68,7 @@ opened := ui.read_blueprint(hud_path, root = project)
 assert(opened.control == ui.control.VBOX)
 assert(opened.properties.padding == rect(2, 3, 2, 3))
 assert(opened.children[0].component == card_path)
+assert(opened.children[0].properties.name == "left")
 assert(opened.children[0].refs[0] == "left" and opened.children[0].children == nil)
 assert(opened.children[2].item_template.component == card_path)
 assert(opened.children[3].tooltip.children[0].properties.text == "Tips")
@@ -78,6 +81,35 @@ for index in 0..count(first_bytes) - 1 then
 end
 free(first_bytes)
 free(copy_bytes)
+
+page_path := "assets/ui/page.ui"
+page := {control := ui.control.VBOX, children := [
+    {component := hud_path, properties := {name := "left_hud"}},
+    {component := hud_path, properties := {name := "Right HUD"}},
+    {control := ui.control.LABEL, properties := {name := "duplicate"}},
+    {control := ui.control.LABEL, properties := {name := "duplicate"}}
+]}
+ui.save_blueprint(page_path, page, root = project)
+live := ui.preview_blueprint(page_path, page, root = project)
+free(page)
+left_caption := live.nodes.left_hud.nodes.left.nodes.caption
+right_caption := live.nodes["Right HUD"].nodes.left.nodes.caption
+assert(left_caption != right_caption and ui.text(right_caption) == "Quest")
+ui.set_text(left_caption, "Left quest")
+assert(ui.text(right_caption) == "Quest")
+try
+    print(live.nodes.caption)
+    assert(false)
+catch message
+    assert(message == "unknown UI blueprint node 'caption'")
+end
+try
+    print(live.nodes.duplicate)
+    assert(false)
+catch message
+    assert(message == "ambiguous UI blueprint node 'duplicate'")
+end
+free(live)
 
 direct := {component := hud_path}
 try
