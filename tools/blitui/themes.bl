@@ -717,7 +717,7 @@ export fn document() -> any
 end
 
 export fn resource_status(count_issues : int)
-    if count_issues > 0 then ui.set_text(warning, "⚠ {count_issues} unresolved references · View → Missing Project Resources")
+    if count_issues > 0 then ui.set_text(warning, "{count_issues} unresolved references · View → Missing Project Resources")
     else ui.set_text(warning, "") end
     ui.style(resources_button, visible = count_issues > 0)
 end

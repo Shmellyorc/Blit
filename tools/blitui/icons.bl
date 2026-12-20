@@ -1,0 +1,79 @@
+import image
+import math
+import ui
+
+export const atlas_path := "assets/designer/symbols.png"
+
+const symbols := [
+        "file_new", "folder", "save", "undo", "redo", "cut", "copy", "paste",
+        "trash", "image", "pointer", "move", "marquee", "zoom_out", "zoom_in", "fit",
+        "grid", "magnet", "align", "layout", "lock", "group", "options", "play",
+        "stop", "blueprint", "search", "refresh", "add", "info", "warning", "star",
+        "star_off", "rename", "promote", "swap", "panel", "hbox", "vbox", "anchor",
+        "center", "padding", "scroll", "list", "label", "button", "texture", "checkbox",
+        "slider", "progress", "text", "textarea", "option", "ninepatch", "custom", "flow",
+        "hflow", "vflow", "aspect", "hsplit", "vsplit", "tabs", "fold", "canvas",
+        "toggle", "vslider", "hscroll", "vscroll", "dash", "vline", "spin", "menu",
+        "color", "tree", "popup", "dialog", "window", "files", "tooltip", "brand"
+    ]
+const columns := 12
+const pitch := 28
+sheet : any = nil
+slices : dict[string, image] = {}
+
+export fn region(name : string) -> rect
+    index := find(symbols, name)
+    assert(index != nil)
+    row := convert(math.floor(index / columns), "int")
+    return rect((index - row * columns) * pitch, row * pitch, pitch, pitch)
+end
+
+export fn texture(name : string) -> image
+    if get(slices, name) == nil then
+        if sheet == nil then sheet = image.load(atlas_path) end
+        box := region(name)
+        slices[name] = image.slice(sheet, convert(box.x, "int"), convert(box.y, "int"), pitch, pitch)
+    end
+    return slices[name]
+end
+
+export fn picture(symbol : string, size : int) -> ui_node
+    node := ui.image(texture(symbol), mode = ui.image_mode.FIT)
+    ui.style(node, size = vec2(size, size), horizontal = ui.align.CENTER, vertical = ui.align.CENTER)
+    return node
+end
+
+export fn row() -> ui_node
+    icon := ui.panel(name = "kind_icon", size = vec2(22, 22))
+    ui.set_image_mode(icon, ui.image_mode.FIT)
+    ui.style(icon, vertical = ui.align.CENTER)
+    caption := ui.label("", name = "caption")
+    ui.style(caption, horizontal = ui.align.STRETCH, vertical = ui.align.CENTER, clip = true)
+    return ui.hbox([icon, caption], spacing = 5)
+end
+
+export fn set_row_symbol(node : ui_node, symbol : string)
+    icon := ui.find(node, "kind_icon")
+    ui.style(icon, visible = symbol != "")
+    if symbol != "" then ui.skin(icon, normal = texture(symbol)) end
+end
+
+export fn action(button : ui_node, symbol : string, hint : string, caption : string,
+    size : vec2) -> ui_node
+    ui.set_variation(button, "editor_tool")
+    ui.style(button, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
+    if hint != "" then ui.set_tooltip(button, ui.tooltip(ui.label(hint))) end
+    icon := picture(symbol, 24)
+    decoration := icon
+    if caption != "" then
+        decoration = ui.hbox([icon, ui.label(caption, name = "tool_caption")], spacing = 5)
+        ui.style(decoration, horizontal = ui.align.CENTER, vertical = ui.align.CENTER)
+    end
+    return ui.panel([button, decoration], size = size)
+end
+
+export fn finish()
+    free(symbols)
+    free(slices)
+    if sheet != nil then free(sheet) end
+end

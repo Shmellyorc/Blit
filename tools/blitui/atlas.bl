@@ -7,6 +7,7 @@ import math
 import patch
 import ui
 import window
+import "./icons" as icons
 import "./scrollbars" as scrollbars
 
 fn field(value : int, name : string) -> ui_node
@@ -15,16 +16,16 @@ end
 
 atlas_view := ui.canvasview(name = "atlas_image")
 result_view := ui.canvasview(size = vec2(-1, 120), name = "atlas_patch_preview")
-fit_texture := ui.button("⊡", name = "atlas_fit")
-zoom_out := ui.button("−", name = "atlas_zoom_out")
-zoom_in := ui.button("+", name = "atlas_zoom_in")
+fit_texture := ui.button("", name = "atlas_fit")
+zoom_out := ui.button("", name = "atlas_zoom_out")
+zoom_in := ui.button("", name = "atlas_zoom_in")
 zoom_label := ui.label("Fit", size = 12, name = "atlas_zoom")
-pan_tool := ui.checkbox("✥", name = "atlas_pan")
+pan_tool := ui.checkbox("", name = "atlas_pan")
 maximize := ui.button("Maximize", name = "atlas_maximize")
 show_grid := ui.checkbox("Show grid", name = "atlas_show_grid")
 grid_snap := ui.checkbox("Grid snap", name = "atlas_grid_snap")
-toolbar_grid := ui.checkbox("▦", name = "atlas_toolbar_grid")
-toolbar_snap := ui.checkbox("#", name = "atlas_toolbar_snap")
+toolbar_grid := ui.checkbox("", name = "atlas_toolbar_grid")
+toolbar_snap := ui.checkbox("", name = "atlas_toolbar_snap")
 cell_x := ui.spinbox(1, 4096, value = 16, increment = 1, name = "atlas_cell_x")
 cell_y := ui.spinbox(1, 4096, value = 16, increment = 1, name = "atlas_cell_y")
 grid_x := ui.spinbox(-4096, 4096, value = 0, increment = 1, name = "atlas_grid_x")
@@ -63,7 +64,16 @@ fn pair(first : string, a : ui_node, second : string, b : ui_node) -> ui_node
     return ui.hbox([ui.label(first, size = 12), a, ui.label(second, size = 12), b], spacing = 5)
 end
 
-atlas_top := ui.hbox([zoom_out, zoom_label, zoom_in, fit_texture, pan_tool, toolbar_grid, toolbar_snap, maximize], spacing = 5)
+atlas_top := ui.hbox([
+    icons.action(zoom_out, "zoom_out", "", "", vec2(37, 31)),
+    zoom_label,
+    icons.action(zoom_in, "zoom_in", "", "", vec2(37, 31)),
+    icons.action(fit_texture, "fit", "", "", vec2(37, 31)),
+    icons.action(pan_tool, "move", "", "", vec2(37, 31)),
+    icons.action(toolbar_grid, "grid", "", "", vec2(37, 31)),
+    icons.action(toolbar_snap, "magnet", "", "", vec2(37, 31)),
+    maximize
+], spacing = 5)
 grid_controls := ui.foldpanel(ui.vbox([ui.hbox([show_grid, grid_snap], spacing = 5),
     ui.label("Cell size", size = 12), pair("X", cell_x, "Y", cell_y),
     ui.label("Offset", size = 12), pair("X", grid_x, "Y", grid_y),
@@ -603,7 +613,7 @@ fn horizontal_guide(box : rect, y : float)
 end
 
 fn checker(size : vec2)
-    draw.clear(#202936)
+    draw.clear(#202125)
     for y in math.ceil(size.y / 12) then
         for x in math.ceil(size.x / 12) then
             if (x + y) % 2 == 0 then draw.rect(rect(x * 12, y * 12, 12, 12), #303e4e) end

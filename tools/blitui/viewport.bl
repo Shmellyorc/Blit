@@ -10,6 +10,7 @@ export zoom_in := tools.refs.zoom_in
 export zoom_out := tools.refs.zoom_out
 export fit := tools.refs.fit
 export hand := tools.refs.pan
+export marquee_tool := tools.refs.marquee
 export snap := tools.refs.snap
 export show_grid := tools.refs.show_grid
 export options := tools.refs.options

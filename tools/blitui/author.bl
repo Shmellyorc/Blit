@@ -1,51 +1,128 @@
 import image
+import math
 import ui
+import "./icons" as icons
 
 const atlas_path := "assets/designer/chrome.png"
+const tile_size := 14
+const panel_skin := 0
+const header_skin := 1
+const idle_skin := 2
+const hover_skin := 3
+const pressed_skin := 4
+const selected_skin := 5
+const focused_skin := 6
+const disabled_skin := 7
+const canvas_skin := 8
 
-atlas := image.create(10, 10, #1c2434)
-for y in 10 then
-    for x in 10 then
-        if (x == 0 or x == 9) and (y == 0 or y == 9) then
-            image.set_pixel(atlas, x, y, #00000000)
-        else if x == 0 or x == 9 or y == 0 or y == 9 then
-            image.set_pixel(atlas, x, y, #2a3549)
+skins := [
+    {fill := #191a1d, border := #53555b},
+    {fill := #232427, border := #53555b},
+    {fill := #222326, border := #6d7078},
+    {fill := #303237, border := #a5a9b2},
+    {fill := #234269, border := #758fba},
+    {fill := #123f82, border := #6ea8f5},
+    {fill := #252a32, border := #76abff},
+    {fill := #1e1f22, border := #555860},
+    {fill := #17181b, border := #696b73}
+]
+atlas := image.create(tile_size * count(skins), tile_size, #00000000)
+for index, skin in skins then
+    radius := 4
+    for y in tile_size then
+        for x in tile_size then
+            dx := x - math.clamp(x, radius, tile_size - 1 - radius)
+            dy := y - math.clamp(y, radius, tile_size - 1 - radius)
+            distance := dx * dx + dy * dy
+            if distance <= radius * radius then
+                color := skin.fill
+                if distance > (radius - 1) * (radius - 1) then color = skin.border end
+                image.set_pixel(atlas, index * tile_size + x, y, color)
+            end
         end
     end
 end
 image.save(atlas, atlas_path)
 free(atlas)
+free(skins)
+
+fn patch(part : ui.part, state : ui.state, index : int) -> dict
+    return {part := part, state := state, image := atlas_path,
+        patch := ninepatch(rect(index * tile_size, 0, tile_size, tile_size), rect(5, 5, 5, 5))}
+end
+
+fn states(part : ui.part, idle : int) -> array
+    return [
+        patch(part, ui.state.NORMAL, idle),
+        patch(part, ui.state.HOVERED, hover_skin),
+        patch(part, ui.state.PRESSED, pressed_skin),
+        patch(part, ui.state.FOCUSED, focused_skin),
+        patch(part, ui.state.DISABLED, disabled_skin)
+    ]
+end
+
+fn toggle_parts() -> array
+    parts := states(ui.part.BACKGROUND, idle_skin)
+    add(parts, patch(ui.part.BACKGROUND, ui.state.CHECKED, selected_skin))
+    add(parts, {part := ui.part.INDICATOR, color := #00000000})
+    return parts
+end
+
+fn tab_parts() -> array
+    parts := states(ui.part.TAB, idle_skin)
+    add(parts, patch(ui.part.TAB, ui.state.SELECTED, selected_skin))
+    return parts
+end
 
 appearance := { rules := [
-        { control := ui.control.ALL, style := { font_size := 15 }, colors := {
-                text := #dce7f7, focus := #7fbcfa, accent := #477ebe, surface := #252f43,
-                hover := #354765, pressed := #2e5790, disabled := #1b2130
+        {control := ui.control.ALL, style := {font_size := 16}, colors := {
+                text := #e9eaee, focus := #80b4ff, accent := #4e92ee, surface := #25262a,
+                hover := #34363c, pressed := #23436c, disabled := #26272b
             }, parts := [
-                { part := ui.part.DROP_INDICATOR, state := ui.state.DRAG_ACCEPTED, color := #69cea6 },
-                { part := ui.part.DROP_INDICATOR, state := ui.state.DRAG_REJECTED, color := #d5868b },
-                { part := ui.part.HANDLE, color := #62748c },
-                { part := ui.part.HANDLE, state := ui.state.HOVERED, color := #87b6e2 },
-                { part := ui.part.HANDLE, state := ui.state.PRESSED, color := #7fbcfa },
-                { part := ui.part.HANDLE, state := ui.state.FOCUSED, color := #87b6e2 },
-                { part := ui.part.FRAME, color := #404e64 },
-                { part := ui.part.FRAME, state := ui.state.FOCUSED, color := #657d9d }
-            ] },
-        { control := ui.control.ALL, variation := "editor_surface", parts := [
-                { part := ui.part.BACKGROUND, image := atlas_path,
-                    patch := ninepatch(rect(0, 0, 10, 10), rect(2, 2, 2, 2)) }
-            ] },
-        { control := ui.control.BUTTON, style := { padding := vec2(10, 4) } },
-        { control := ui.control.MENUBAR, style := { spacing := 5 } },
-        { control := ui.control.HSPLIT, parts := [{ part := ui.part.DIVIDER, color := #2a3549 }] },
-        { control := ui.control.VSPLIT, parts := [{ part := ui.part.DIVIDER, color := #2a3549 }] },
-        { control := ui.control.TABPANEL, parts := [{ part := ui.part.TAB, state := ui.state.SELECTED, color := #477ebe }] },
-        { control := ui.control.LISTVIEW, parts := [{ part := ui.part.ITEM, state := ui.state.SELECTED, color := #2e4870 }] },
-        { control := ui.control.TREEVIEW, parts := [
-                { part := ui.part.ITEM, state := ui.state.SELECTED, color := #2e4870 },
-                { part := ui.part.CONNECTOR, color := #586e88 },
-                { part := ui.part.CONNECTOR, state := ui.state.SELECTED, color := #81a7cf }
-            ] }
-    ] }
+                {part := ui.part.DROP_INDICATOR, state := ui.state.DRAG_ACCEPTED, color := #69cea6},
+                {part := ui.part.DROP_INDICATOR, state := ui.state.DRAG_REJECTED, color := #e19497},
+                {part := ui.part.HANDLE, color := #777982},
+                {part := ui.part.HANDLE, state := ui.state.HOVERED, color := #b8c6dc},
+                {part := ui.part.HANDLE, state := ui.state.PRESSED, color := #80b4ff},
+                {part := ui.part.HANDLE, state := ui.state.FOCUSED, color := #80b4ff},
+                {part := ui.part.FRAME, color := #53555b},
+                {part := ui.part.FRAME, state := ui.state.FOCUSED, color := #7f8795}
+            ]},
+        {control := ui.control.ALL, variation := "editor_surface",
+            parts := [patch(ui.part.BACKGROUND, ui.state.NORMAL, panel_skin)]},
+        {control := ui.control.ALL, variation := "editor_header",
+            parts := [patch(ui.part.BACKGROUND, ui.state.NORMAL, header_skin)]},
+        {control := ui.control.ALL, variation := "editor_canvas",
+            parts := [patch(ui.part.BACKGROUND, ui.state.NORMAL, canvas_skin)]},
+        {control := ui.control.BUTTON, style := {padding := vec2(10, 4)},
+            parts := states(ui.part.BACKGROUND, idle_skin)},
+        {control := ui.control.BUTTON, variation := "editor_tool", style := {padding := vec2(2, 2)},
+            parts := states(ui.part.BACKGROUND, idle_skin)},
+        {control := ui.control.BUTTON, variation := "editor_selected_tool", style := {padding := vec2(2, 2)},
+            parts := states(ui.part.BACKGROUND, selected_skin)},
+        {control := ui.control.CHECKBOX, variation := "editor_tool", style := {padding := vec2(2, 2)},
+            parts := toggle_parts()},
+        {control := ui.control.TEXTBOX, parts := states(ui.part.BACKGROUND, idle_skin)},
+        {control := ui.control.TEXTAREA, parts := states(ui.part.BACKGROUND, idle_skin)},
+        {control := ui.control.SPINBOX, parts := states(ui.part.BACKGROUND, idle_skin)},
+        {control := ui.control.OPTIONBUTTON, parts := states(ui.part.BACKGROUND, idle_skin)},
+        {control := ui.control.MENUBAR, style := {spacing := 4}},
+        {control := ui.control.HSPLIT, parts := [{part := ui.part.DIVIDER, color := #4b4d53}]},
+        {control := ui.control.VSPLIT, parts := [{part := ui.part.DIVIDER, color := #4b4d53}]},
+        {control := ui.control.HSEPARATOR, parts := [{part := ui.part.DIVIDER, color := #53555b}]},
+        {control := ui.control.VSEPARATOR, parts := [{part := ui.part.DIVIDER, color := #62646b}]},
+        {control := ui.control.TABPANEL, parts := tab_parts()},
+        {control := ui.control.LISTVIEW, parts := [
+            {part := ui.part.ITEM, state := ui.state.HOVERED, color := #292c34},
+            {part := ui.part.ITEM, state := ui.state.SELECTED, color := #173f78}
+        ]},
+        {control := ui.control.TREEVIEW, parts := [
+            {part := ui.part.ITEM, state := ui.state.HOVERED, color := #292c34},
+            {part := ui.part.ITEM, state := ui.state.SELECTED, color := #173f78},
+            {part := ui.part.CONNECTOR, color := #696c75},
+            {part := ui.part.CONNECTOR, state := ui.state.SELECTED, color := #93b9eb}
+        ]}
+    ]}
 ui.save_theme("assets/designer/appearance.uitheme", appearance)
 free(appearance)
 
@@ -56,45 +133,52 @@ end
 fn scale_field(name : string, maximum : int, initial : int) -> dict
     return { control := ui.control.SPINBOX, refs := [name], properties := {
             name := "viewport_{name}", range_minimum := 1, range_maximum := maximum, range_value := initial, range_step := 1,
-            size := vec2(84, -1), minimum := vec2(72, 26)
+            size := vec2(94, 34), minimum := vec2(78, 28)
         } }
 end
 
-fn toggle(caption : string, reference : string, name : string, checked : bool) -> dict
-    return { control := ui.control.CHECKBOX, refs := [reference], properties := {
-            name := "viewport_{name}", text := caption, checked := checked
-        } }
+fn tool_icon(symbol : string, name : string, hint : string, checked : any) -> dict
+    node := button("", "viewport_{name}", name)
+    if checked != nil then
+        node.control = ui.control.CHECKBOX
+        node.properties.checked = checked
+    end
+    node.tooltip = {control := ui.control.TOOLTIP, children := [{control := ui.control.LABEL, properties := {text := hint}}]}
+    node.properties.variation = "editor_tool"
+    node.properties.horizontal = ui.align.STRETCH
+    node.properties.vertical = ui.align.STRETCH
+    icon := {control := ui.control.NINEPATCH, properties := {
+        size := vec2(24, 24), horizontal := ui.align.CENTER, vertical := ui.align.CENTER,
+        patch := {image := icons.atlas_path, value := ninepatch(icons.region(symbol), rect(0, 0, 0, 0))}
+    }}
+    return {control := ui.control.PANEL, properties := {size := vec2(40, 34)}, children := [node, icon]}
 end
 
-fn tool_icon(caption : string, name : string, hint : string) -> dict
-    node := button(caption, "viewport_{name}", name)
-    node.tooltip = {control := ui.control.TOOLTIP, children := [{control := ui.control.LABEL, properties := {text := hint}}]}
-    node.properties.minimum = vec2(32, 26)
-    return node
-end
-
-fn toggle_icon(caption : string, name : string, hint : string, checked : bool) -> dict
-    node := toggle(caption, name, name, checked)
-    node.tooltip = {control := ui.control.TOOLTIP, children := [{control := ui.control.LABEL, properties := {text := hint}}]}
-    return node
+fn divider() -> dict
+    return {control := ui.control.VSEPARATOR, properties := {size := vec2(1, 25), vertical := ui.align.CENTER}}
 end
 
 tools := { control := ui.control.HFLOW, properties := {
-        horizontal := ui.align.STRETCH, spacing := 7, padding := vec2(8, 2)
+        horizontal := ui.align.STRETCH, spacing := 5, padding := vec2(10, 5), variation := "editor_header"
     }, children := [
-        tool_icon("↖", "select", "Select, move or resize a control"),
-        toggle_icon("✥", "pan", "Pan with the primary mouse button; middle drag also pans", false),
-        tool_icon("−", "zoom_out", "Zoom out"),
+        tool_icon("pointer", "select", "Select, move or resize a control", nil),
+        tool_icon("move", "pan", "Pan with the primary mouse button. Middle drag also pans.", false),
+        tool_icon("marquee", "marquee", "Drag a selection rectangle", false),
+        divider(),
+        tool_icon("zoom_out", "zoom_out", "Zoom out", nil),
         scale_field("zoom", 6400, 100),
-        tool_icon("+", "zoom_in", "Zoom in"),
-        tool_icon("⊡", "fit", "Fit preview to the viewport"),
-        toggle_icon("▦", "show_grid", "Show grid", false),
-        toggle_icon("#", "snap", "Snap moves and resizes to the grid", false),
-        toggle_icon("┼", "alignment", "Show alignment guides", true),
-        toggle_icon("⊞", "layout", "Show layout and margin guides", false),
-        toggle_icon("▪", "lock", "Lock or unlock this node on the canvas", false),
-        toggle_icon("◫", "group", "Select this group when a descendant is clicked", false),
-        tool_icon("⋯", "options", "Grid spacing and viewport options")
+        tool_icon("zoom_in", "zoom_in", "Zoom in", nil),
+        tool_icon("fit", "fit", "Fit preview to the viewport", nil),
+        divider(),
+        tool_icon("grid", "show_grid", "Show grid", false),
+        tool_icon("magnet", "snap", "Snap moves and resizes to the grid", false),
+        divider(),
+        tool_icon("align", "alignment", "Show alignment guides", true),
+        tool_icon("layout", "layout", "Show layout and margin guides", false),
+        tool_icon("lock", "lock", "Lock or unlock this node on the canvas", false),
+        tool_icon("group", "group", "Select this group when a descendant is clicked", false),
+        divider(),
+        tool_icon("options", "options", "Grid spacing and viewport options", nil)
     ] }
 ui.save_blueprint("assets/designer/viewport-tools.ui", tools)
 free(tools)
@@ -118,3 +202,4 @@ welcome := { control := ui.control.DIALOG, properties := {
     ] }
 ui.save_blueprint("assets/designer/welcome.ui", welcome)
 free(welcome)
+icons.finish()

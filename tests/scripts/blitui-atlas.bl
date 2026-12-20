@@ -5,6 +5,7 @@ import system
 import ui
 import window
 import "./atlas" as atlas
+import "./icons" as icons
 
 fn named(name : string) -> ui_node
     return ui.find(atlas.view, name)
@@ -100,4 +101,5 @@ end
 
 free(root)
 atlas.exit()
+icons.finish()
 window.close()
