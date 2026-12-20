@@ -3,7 +3,8 @@
 Use the arrow keys to reach the gold beacon. The walkers and guard occupy
 cells as they patrol. Escape closes the game.
 
-Run from this directory with the Blit SDK.
+Use a development build of Blit with named dictionary receiver methods.
+Run from this directory.
 
 ```sh
 blit main.bl

@@ -183,7 +183,7 @@ PROJECTS = {
         (
             "grid_entities/main",
             "Beacon Crossing",
-            "Use the arrow keys or WASD to cross the grid. Players, villagers, a guard and a sign share one registry and dispatch their own update and draw methods.",
+            "Use the arrow keys to cross the grid. The player, walkers, guard and sign share one registry. Requires a development build with named dictionary receiver methods.",
         ),
         (
             "platformer",
