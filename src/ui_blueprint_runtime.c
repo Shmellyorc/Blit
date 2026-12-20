@@ -36,6 +36,8 @@ struct UiPreparedBlueprint {
     BlueprintResource *resources;
     PreparedNode *nodes;
     size_t references;
+    bool authoring;
+    Image *error_image;
 };
 
 struct UiBlueprintRefs {
@@ -76,6 +78,11 @@ static const char *prepare_resources(UiPreparedBlueprint *prepared, UiAssets ass
         const UiBlueprintResource *record = &def->resources[i];
         BlueprintResource *target = &prepared->resources[i];
         Text path = def->strings[record->path];
+        if (prepared->authoring) {
+            char *file = file_project_asset_path(asset_root, path);
+            if (!file) continue;
+            free(file);
+        }
         switch (record->kind) {
         case UI_BLUEPRINT_IMAGE: {
             const Image *image;
@@ -91,13 +98,15 @@ static const char *prepare_resources(UiPreparedBlueprint *prepared, UiAssets ass
         }
         case UI_BLUEPRINT_THEME:
             if (!themes[record->path])
-                failure = ui_theme_load_cached(&cache, asset_root, path, &themes[record->path], theme_detail);
-            if (!failure) {
+                failure = ui_theme_load_cached_mode(&cache, asset_root, path, prepared->authoring,
+                                                    &themes[record->path], theme_detail);
+            if (!failure && themes[record->path]) {
                 target->theme = themes[record->path];
                 ui_theme_retain(target->theme);
             }
             break;
         }
+        if (failure && prepared->authoring) failure = NULL;
         if (failure) {
             snprintf(detail, UI_BLUEPRINT_ERROR_BYTES, "%.*s: %s", (int)path.length, path.data, failure);
             failure = detail;
@@ -106,6 +115,32 @@ static const char *prepare_resources(UiPreparedBlueprint *prepared, UiAssets ass
     for (uint32_t i = 0; i < def->string_count; ++i) ui_theme_release(themes[i]);
     ui_media_destroy(&cache);
     free(themes);
+    if (!failure && !prepared->authoring) {
+        for (uint32_t i = 0; i < def->patch_count; ++i) {
+            const UiBlueprintPatch *patch = &def->patches[i];
+            ImageView image = image_view(prepared->resources[patch->image].image);
+            const uint16_t *r = patch->patch.source;
+            if (r[0] + r[2] <= image.width && r[1] + r[3] <= image.height) continue;
+            Text path = def->strings[def->resources[patch->image].path];
+            snprintf(detail, UI_BLUEPRINT_ERROR_BYTES, "%.*s: UI skin ninepatch lies outside the image",
+                     (int)path.length, path.data);
+            return detail;
+        }
+    }
+    if (!failure && prepared->authoring) {
+        for (uint32_t i = 0; i < def->resource_count; ++i) {
+            if (def->resources[i].kind == UI_BLUEPRINT_IMAGE && !prepared->resources[i].image)
+                return ui_asset_error_image(&prepared->error_image);
+        }
+        for (uint32_t i = 0; i < def->patch_count; ++i) {
+            const UiBlueprintPatch *patch = &def->patches[i];
+            const Image *source = prepared->resources[patch->image].image;
+            ImageView image = source ? image_view(source) : (ImageView){0};
+            const uint16_t *r = patch->patch.source;
+            if (r[0] + r[2] > image.width || r[1] + r[3] > image.height)
+                return ui_asset_error_image(&prepared->error_image);
+        }
+    }
     return failure;
 }
 
@@ -278,8 +313,15 @@ const char *ui_blueprint_prepare(UiAssets assets, Text path, UiPreparedBlueprint
 const char *ui_blueprint_prepare_bytes(UiAssets assets, const FileBytes *bytes,
                                        UiPreparedBlueprint **result, char detail[UI_BLUEPRINT_ERROR_BYTES])
 {
+    return ui_blueprint_prepare_draft(assets, bytes, false, result, detail);
+}
+
+const char *ui_blueprint_prepare_draft(UiAssets assets, const FileBytes *bytes, bool authoring,
+                                       UiPreparedBlueprint **result, char detail[UI_BLUEPRINT_ERROR_BYTES])
+{
     UiPreparedBlueprint *prepared = calloc(1, sizeof *prepared);
     if (!prepared) return "out of memory preparing UI blueprint";
+    prepared->authoring = authoring;
     const char *failure = ui_blueprint_decode_runtime(bytes, &prepared->definition);
     return finish_preparation(prepared, assets, NULL, failure, result, detail);
 }
@@ -296,6 +338,7 @@ void ui_blueprint_release(UiPreparedBlueprint *prepared)
         }
     }
     free(prepared->resources);
+    image_destroy(prepared->error_image);
     for (uint32_t i = 0; prepared->nodes && i < prepared->definition.node_count; ++i)
         ui_free_collection(prepared->nodes[i].collection);
     free(prepared->nodes);
@@ -429,10 +472,15 @@ static const char *apply_appearance(const NodeProperties *properties, UiNode *no
     };
     UiSkinSpec skin = {0};
     bool has_skin = false;
+    bool error_normal = false;
     for (size_t i = 0; i < UI_SKIN_COUNT; ++i) {
         const UiBlueprintProperty *image = properties->by_id[images[i]];
         if (!image) continue;
         skin.images[i] = prepared->resources[image->as.index].image;
+        if (!skin.images[i] && prepared->error_image) {
+            skin.images[i] = prepared->error_image;
+            if (i == UI_NORMAL) error_normal = true;
+        }
         has_skin = true;
     }
     const UiBlueprintProperty *patch = properties->by_id[UI_PROP_PATCH];
@@ -440,10 +488,20 @@ static const char *apply_appearance(const NodeProperties *properties, UiNode *no
         const UiBlueprintPatch *record = &prepared->definition.patches[patch->as.index];
         skin.patch = &record->patch;
         skin.images[UI_NORMAL] = prepared->resources[record->image].image;
+        if (prepared->error_image) {
+            ImageView image = skin.images[UI_NORMAL] ? image_view(skin.images[UI_NORMAL]) : (ImageView){0};
+            const uint16_t *r = record->patch.source;
+            if (!skin.images[UI_NORMAL] || r[0] + r[2] > image.width || r[1] + r[3] > image.height) {
+                skin.patch = NULL;
+                skin.images[UI_NORMAL] = prepared->error_image;
+                error_normal = true;
+            }
+        }
         has_skin = true;
     }
     const char *failure = has_skin ? ui_set_skin(node, &skin) : NULL;
-    if (!failure && properties->by_id[UI_PROP_IMAGE_MODE])
+    if (!failure && error_normal && node->kind != UI_NINEPATCH) failure = ui_set_image_mode(node, UI_IMAGE_STRETCH);
+    else if (!failure && properties->by_id[UI_PROP_IMAGE_MODE])
         failure = ui_set_image_mode(node, (UiImageMode)property_value(properties, UI_PROP_IMAGE_MODE).as.enumeration.integer);
     return failure ? failure : apply_typography(properties, node);
 }

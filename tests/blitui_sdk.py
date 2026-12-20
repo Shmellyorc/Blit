@@ -77,7 +77,8 @@ def verify_sdk(sdk, headless):
         raise FileNotFoundError(launcher)
     if not windows and not launcher.resolve().is_relative_to(designer):
         raise ValueError("The designer launcher must resolve inside the installed SDK")
-    if any(path.suffix.lower() in {".bl", ".uiproject"} for path in designer.rglob("*")):
+    if any(path.name == "blit.project" or path.suffix.lower() in {".bl", ".uiproject"}
+           for path in designer.rglob("*")):
         raise ValueError("Unexpected project or source in the installed designer")
     notices, = designer.rglob("LICENSES.txt")
 
@@ -107,8 +108,8 @@ def verify_sdk(sdk, headless):
 
         project = work / "Station workspace"
         (project / "assets" / "ui").mkdir(parents=True)
-        manifest = project / "station.uiproject"
-        settings = json.dumps({"version": 1, "name": "SDK Designer Fixture"})
+        manifest = project / "blit.project"
+        settings = json.dumps({"name": "SDK Designer Fixture", "package": {"embedded": False}})
         manifest.write_text(settings, encoding="utf-8")
         prepare = project / "prepare.test.bl"
         prepare.write_text(PREPARE, encoding="utf-8")
@@ -128,11 +129,13 @@ def verify_sdk(sdk, headless):
         replay(work, key(ESCAPE))
         # View's second item saves workspace defaults directly to the manifest.
         save_defaults = file_menu + key(RIGHT) + key(RIGHT) + key(HOME) + key(DOWN) + key(ENTER)
-        for cwd, argument in ((project, "."), (work, project), (project, manifest.name)):
+        for cwd, arguments in ((project, ()), (project / "assets/ui", ()), (work, (project,)),
+                               (project, (manifest.name,))):
             manifest.write_text(settings, encoding="utf-8")
-            replay(cwd, save_defaults, argument)
+            replay(cwd, save_defaults, *arguments)
             saved = json.loads(manifest.read_text(encoding="utf-8"))
-            assert saved["name"] == "SDK Designer Fixture" and saved["editor"]["layout_guides"] is False
+            assert saved["name"] == "SDK Designer Fixture" and saved["ui"]["editor"]["layout_guides"] is False
+            assert saved["package"] == {"embedded": False}
 
         save = key_event(1, LEFT_CTRL, CTRL) + key(S, CTRL) + key_event(2, LEFT_CTRL)
         replay(work, save, Path(project.name, "assets", "ui", "caption.ui"))

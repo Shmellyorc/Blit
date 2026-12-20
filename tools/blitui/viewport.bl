@@ -5,10 +5,20 @@ import ui
 
 export tools := ui.load("assets/designer/viewport-tools.ui")
 export zoom_field := tools.refs.zoom
+export select_tool := tools.refs.select
+export zoom_in := tools.refs.zoom_in
+export zoom_out := tools.refs.zoom_out
 export fit := tools.refs.fit
 export hand := tools.refs.pan
 export snap := tools.refs.snap
-export grid := tools.refs.grid
+export show_grid := tools.refs.show_grid
+export options := tools.refs.options
+export lock_tool := tools.refs.lock
+export group_tool := tools.refs.group
+export grid := ui.spinbox(1, 65536, value = 8, increment = 1, name = "viewport_grid")
+export pixel := ui.checkbox("Snap to pixels", name = "viewport_pixel_snap")
+export settings := ui.dialog(ui.vbox([ui.hbox([ui.label("Grid spacing"), grid], spacing = 8), pixel],
+    spacing = 10, padding = 10), title = "Viewport options", size = vec2(300, 132), name = "viewport_options_dialog")
 export align := tools.refs.alignment
 export debug := tools.refs.layout
 export readout := ui.label("", size = 13, name = "viewport_readout")
@@ -85,24 +95,15 @@ export fn handle_at(info : dict, pointer : vec2, screen : rect, size : vec2) -> 
     return 0
 end
 
-fn move_handle(info : dict, screen : rect, size : vec2) -> any
-    if not info.independent_position then return nil end
-    box := info.bounds
-    minimum := 5 * handle_radius
-    if box.width * screen.width / size.x < minimum or box.height * screen.height / size.y < minimum then return nil end
-    center := vec2(box.x + box.width * 0.5, box.y + box.height * 0.5)
-    if not touches(info.visible_bounds, center) then return nil end
-    return project(center, screen, size)
-end
-
 export fn move_at(info : dict, pointer : vec2, screen : rect, size : vec2) -> bool
-    center := move_handle(info, screen, size)
-    return center != nil and math.abs(center.x - pointer.x) <= handle_radius + 2 and
-        math.abs(center.y - pointer.y) <= handle_radius + 2
+    return info.independent_position and contains(info.visible_bounds, unproject(pointer, screen, size))
 end
 
 fn snapped(value : float) -> float
-    if not ui.value(snap) then return value end
+    if not ui.value(snap) then
+        if ui.value(pixel) then return math.round(value) end
+        return value
+    end
     spacing := ui.value(grid)
     return math.round(value / spacing) * spacing
 end
@@ -194,7 +195,7 @@ export fn changed(source : ui_node, layer : ui_node) -> bool
 end
 
 export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection : array, primary : any,
-    editable : bool, overlay : any)
+    editable : bool, overlay : any, caption : string, marquee : any)
     last_source = ui.canvas_bounds(source)
     last_layer = ui.bounds(layer)
     actual := vec2(math.max(1, math.round(last_layer.width)), math.max(1, math.round(last_layer.height)))
@@ -204,7 +205,7 @@ export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection 
     screen := rect(last_source.x - last_layer.x, last_source.y - last_layer.y, last_source.width, last_source.height)
     details := ""
     if screen.width > 0 and screen.height > 0 then
-        if ui.value(snap) then draw_grid(screen, size, actual) end
+        if ui.value(show_grid) then draw_grid(screen, size, actual) end
         for node in selection then
             if node != primary then
                 outline(project_rect(ui.visible_bounds(node, preview_overlay = overlay), screen, size), #65b5ff)
@@ -213,7 +214,13 @@ export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection 
             info := ui.layout_info(node, preview_overlay = overlay)
             defer free(info)
             if info.visible_bounds.width <= 0 or info.visible_bounds.height <= 0 then continue end
-            outline(project_rect(info.visible_bounds, screen, size), #65b5ff)
+            box_on_canvas := project_rect(info.visible_bounds, screen, size)
+            outline(box_on_canvas, #65b5ff)
+            if caption != "" then
+                pos := vec2(math.max(3, box_on_canvas.x + 2), math.max(2, box_on_canvas.y - 18))
+                draw.text(caption, pos + vec2(1, 1), #111925, size = 13)
+                draw.text(caption, pos, #dce7f7, size = 13)
+            end
             if ui.value(debug) then draw_layout(info, screen, size) end
             if ui.value(align) then draw_alignment_guides(node, screen, size, overlay) end
             if editable then
@@ -225,11 +232,6 @@ export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection 
                                 handle_radius * 2), #65b5ff)
                     end
                 end
-                center := move_handle(info, screen, size)
-                if center != nil then
-                    draw.rect(rect(center.x - 5, center.y - 1, 10, 2), #65b5ff)
-                    draw.rect(rect(center.x - 1, center.y - 5, 2, 10), #65b5ff)
-                end
             end
             box := info.bounds
             x := convert(math.round(box.x), "int")
@@ -238,6 +240,13 @@ export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection 
             height := convert(math.round(box.height), "int")
             details = "{x}, {y}  ·  {width} × {height}"
         end
+    end
+    if marquee != nil then
+        a := marquee.first - vec2(last_layer.x, last_layer.y)
+        b := marquee.last - vec2(last_layer.x, last_layer.y)
+        box := rect(math.min(a.x, b.x), math.min(a.y, b.y), math.abs(a.x - b.x), math.abs(a.y - b.y))
+        draw.rect(box, #65b5ff30)
+        outline(box, #65b5ff)
     end
     ui.set_text(readout, details)
     draw.target(nil)

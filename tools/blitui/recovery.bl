@@ -4,6 +4,7 @@ import path
 import random
 import text
 import ui
+import "./canvas_metadata" as canvas_metadata
 
 fn directory(project : dict) -> string
     return path.join(project.root, ".blitui/recovery")
@@ -33,15 +34,18 @@ export fn store(project : dict, document : dict, kind : string, file : string)
         return
     end
     if document.revision == document.recovery_revision and document.recovery_name == file and
-    document.recovery_base == document.base then return end
+        document.recovery_base == document.base and
+        (kind != "blueprint" or document.recovery_preferences == document.preferences_changed) then return end
     if document.recovery_file == "" then document.recovery_file = record_path(project) end
     entry := { version := 1, manifest := path.basename(project.manifest), kind := kind, file := file,
         base := document.base, tree := copy(document.tree, deep = true) }
     defer free(entry)
+    if kind == "blueprint" then entry.canvas = canvas_metadata.snapshot(document) end
     binary.save(document.recovery_file, entry, compress = true)
     document.recovery_revision = document.revision
     document.recovery_name = file
     document.recovery_base = document.base
+    if kind == "blueprint" then document.recovery_preferences = document.preferences_changed end
 end
 
 export fn load(file : string) -> dict
@@ -71,7 +75,9 @@ export fn list(project : dict) -> array
             try
                 entry := load(file)
                 defer free(entry)
-                if entry.manifest == path.basename(project.manifest) then
+                if entry.manifest == path.basename(project.manifest) or
+                    (project.canonical == true and path.basename(entry.manifest) == entry.manifest and
+                     path.extension(entry.manifest) == "uiproject" and fs.exists(path.join(project.root, entry.manifest))) then
                     add(files, { record := file, file := entry.file, kind := entry.kind, base := entry.base })
                 end
             catch problem

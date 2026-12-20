@@ -4,7 +4,7 @@ Run `blit new "My Game"` to create a project directory. Run `blit init` in an
 existing directory, or pass that directory to `blit init`. Initialization fills
 in missing project files and preserves existing regular files.
 
-A new project contains `main.bl`, `publish.json`, and `assets/`. Run
+A new project contains `main.bl`, `blit.project`, and `assets/`. Run
 `blit main.bl` from the project directory. The starter opens a window, draws a
 movable marker, and handles arrow keys and Escape. Its entry, update, draw and exit
 functions are ordinary Blit code. The generated manifest supplies a default game
@@ -49,10 +49,13 @@ blit build --profile windows-demo
 blit build main.bl --target linux-x64
 ```
 
-`blit build` reads `publish.json` in the project directory when it exists. It
-uses `main.bl` by default. You can pass an entry explicitly. If the working
-directory has no manifest, the explicit script's directory becomes the project
-root and can provide its own manifest. `--target` uses only root publishing
+`blit build` discovers `blit.project` from the working directory and its
+ancestors. Use `--project DIRECTORY|MANIFEST` to select a project explicitly.
+It uses `main.bl` by default. You can pass an entry explicitly. If no manifest
+is selected from the working directory, Blit tries discovery starting at the
+explicit script's directory, or builds using defaults if there is no manifest.
+See [Project manifests](project.md) for details and legacy compatibility.
+`--target` uses only root publishing
 settings for the requested platform. Without a target or a configured profile,
 the publisher uses the `targets` array or defaults to the host platform.
 
@@ -160,8 +163,8 @@ Selected UI blueprints bring their referenced images, fonts and theme files
 into the package, including assets outside the include patterns. An explicit
 exclude that matches a required resource raises an error naming the blueprint
 and resource. Publishing validates nested blueprint dependencies before it
-packs the flattened asset. Designer `.uiproject` files are kept in the
-authoring project.
+packs the flattened asset. `blit.project` and legacy `.uiproject` and
+`publish.json` files stay in the authoring project.
 
 Selected `.uitheme` assets bring their own referenced images and fonts into
 the package. This also applies to a theme brought in by a blueprint. An
@@ -232,7 +235,7 @@ launcher when distributing the artifact.
 ### Linux
 
 Each artifact contains an ELF launcher and desktop-entry metadata. An optional
-square `icon` in `publish.json` generates a 256-pixel PNG named for the game ID.
+square `icon` in `blit.project` generates a 256-pixel PNG named for the game ID.
 For a desktop menu installation, install the launcher on `PATH`, the desktop
 file under the desktop's applications directory, and the icon in the icon
 theme at the size and ID indicated in the file. A standalone launcher can run

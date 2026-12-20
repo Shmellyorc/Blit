@@ -35,7 +35,7 @@ def main():
         run(blit, project, *designer_check("assets/ui/inventory.ui"))
 
         (project / "inspect.test.bl").write_text("""import ui
-project := ui.open_project("tidelight.uiproject")
+project := ui.open_project("blit.project")
 index := ui.project_assets(project)
 assert(project.settings.preview.width == 960 and count(index.issues) == 0)
 assert(count(index.assets) == 7)

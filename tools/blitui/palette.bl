@@ -1,0 +1,83 @@
+import ui
+
+export fn category(control : ui.control) -> string
+    switch control
+    case ui.control.PANEL, ui.control.STACK, ui.control.HBOX, ui.control.VBOX, ui.control.GRID,
+        ui.control.ANCHOR, ui.control.CENTER, ui.control.PADDING, ui.control.STACKPANEL, ui.control.FLOWPANEL,
+        ui.control.HFLOW, ui.control.VFLOW, ui.control.ASPECTRATIOPANEL, ui.control.SPLITPANEL, ui.control.HSPLIT, ui.control.VSPLIT then
+        return "Layout"
+    case ui.control.LABEL, ui.control.TEXTBOX, ui.control.TEXTAREA then return "Text"
+    case ui.control.IMAGE, ui.control.NINEPATCH, ui.control.CANVASVIEW then return "Graphics"
+    case ui.control.BUTTON, ui.control.TEXTUREBUTTON, ui.control.CHECKBOX, ui.control.TOGGLESWITCH,
+        ui.control.OPTIONBUTTON, ui.control.SLIDER, ui.control.HSLIDER, ui.control.VSLIDER,
+        ui.control.SPINBOX, ui.control.COLORPICKER, ui.control.COLORPICKERBUTTON then return "Input"
+    case ui.control.LISTVIEW, ui.control.GRIDVIEW, ui.control.TREEVIEW then return "Collections"
+    case ui.control.SCROLL, ui.control.SCROLLBAR, ui.control.HSCROLLBAR, ui.control.VSCROLLBAR then return "Scrolling"
+    case ui.control.TABPANEL, ui.control.FOLDPANEL, ui.control.MENUBUTTON, ui.control.MENUBAR,
+        ui.control.MENUITEM, ui.control.POPUPMENU then return "Navigation"
+    case ui.control.POPUP, ui.control.DIALOG, ui.control.UIWINDOW, ui.control.FILEDIALOG, ui.control.TOOLTIP then return "Overlays"
+    else return "Other"
+    end
+end
+
+export fn symbol(control : ui.control) -> string
+    switch control
+    case ui.control.PANEL then return "□"
+    case ui.control.STACK then return "▣"
+    case ui.control.HBOX then return "↔"
+    case ui.control.VBOX then return "↕"
+    case ui.control.GRID then return "▦"
+    case ui.control.ANCHOR then return "⊕"
+    case ui.control.CENTER then return "⊙"
+    case ui.control.PADDING then return "▧"
+    case ui.control.SCROLL then return "↧"
+    case ui.control.LISTVIEW then return "☰"
+    case ui.control.LABEL then return "Aa"
+    case ui.control.IMAGE then return "▨"
+    case ui.control.BUTTON then return "●"
+    case ui.control.TEXTUREBUTTON then return "◈"
+    case ui.control.CHECKBOX then return "☑"
+    case ui.control.SLIDER then return "─●─"
+    case ui.control.PROGRESSBAR then return "▰"
+    case ui.control.TEXTBOX then return "▏"
+    case ui.control.TEXTAREA then return "≡"
+    case ui.control.OPTIONBUTTON then return "⌄"
+    case ui.control.NINEPATCH then return "⊞"
+    case ui.control.CUSTOM then return "✦"
+    case ui.control.STACKPANEL then return "⊟"
+    case ui.control.FLOWPANEL then return "↳"
+    case ui.control.HFLOW then return "⇥"
+    case ui.control.VFLOW then return "⇣"
+    case ui.control.ASPECTRATIOPANEL then return "◇"
+    case ui.control.SPLITPANEL then return "◫"
+    case ui.control.HSPLIT then return "║"
+    case ui.control.VSPLIT then return "═"
+    case ui.control.TABPANEL then return "▔"
+    case ui.control.FOLDPANEL then return "▾"
+    case ui.control.CANVASVIEW then return "⊡"
+    case ui.control.TOGGLESWITCH then return "◉"
+    case ui.control.HSLIDER then return "⟷"
+    case ui.control.VSLIDER then return "⇅"
+    case ui.control.SCROLLBAR then return "▮"
+    case ui.control.HSCROLLBAR then return "◀▶"
+    case ui.control.VSCROLLBAR then return "▲▼"
+    case ui.control.SEPARATOR then return "·"
+    case ui.control.HSEPARATOR then return "—"
+    case ui.control.VSEPARATOR then return "│"
+    case ui.control.SPINBOX then return "±"
+    case ui.control.MENUBUTTON then return "≣"
+    case ui.control.COLORPICKER then return "◍"
+    case ui.control.COLORPICKERBUTTON then return "◐"
+    case ui.control.GRIDVIEW then return "⊠"
+    case ui.control.TREEVIEW then return "├"
+    case ui.control.POPUP then return "◳"
+    case ui.control.DIALOG then return "▢"
+    case ui.control.UIWINDOW then return "◩"
+    case ui.control.POPUPMENU then return "⋮"
+    case ui.control.MENUBAR then return "⋯"
+    case ui.control.MENUITEM then return "•"
+    case ui.control.FILEDIALOG then return "▱"
+    case ui.control.TOOLTIP then return "?"
+    else return "○"
+    end
+end

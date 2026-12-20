@@ -10,6 +10,14 @@ fn named(name : string) -> ui_node
     return ui.find(atlas.view, name)
 end
 
+fn layout_at(root : ui_node, size : vec2)
+    atlas.constrain(size)
+    ui.layout(root, size = size)
+    for attempt in 2 then
+        if atlas.sync_layout() then ui.layout(root, size = size) end
+    end
+end
+
 args := system.arguments()
 defer free(args)
 window.create(1280, 800, "Atlas input replay", hidden = true)
@@ -41,8 +49,8 @@ fn accept(region : rect, patch : any)
 end
 
 atlas.open(path.join(args[0], "tiles.png"), nil, nil, true, accept)
-ui.layout(root, size = vec2(1280, 800))
-view := ui.canvas_bounds(named("atlas_image"))
+layout_at(root, vec2(1280, 800))
+view := atlas.source_display()
 
 if args[1] == "measure" then
     print(view.x, view.y, view.width, view.height)
@@ -68,6 +76,25 @@ else
     assert(ui.value(named("atlas_left")) == 4)
     ui.activate(named("atlas_apply"))
     assert(submitted)
+    small := vec2(720, 440)
+    window.set_viewport(720, 440, scale = window.scale.STRETCH)
+    atlas.open(path.join(args[0], "tiles.png"), nil, nil, false, accept)
+    layout_at(root, small)
+    assert(ui.visible_bounds(named("atlas_patch_section")).height == 0)
+    assert(ui.visible_bounds(named("atlas_gap_y")).height > 0)
+    scroll := named("atlas_inspector")
+    assert(ui.scroll_limit(scroll).x == 0 and ui.scroll_limit(scroll).y > 0)
+    footer := ui.bounds(named("atlas_footer"))
+    assert(footer.y + footer.height <= small.y)
+    ui.set_scroll(scroll, vec2(0, ui.scroll_limit(scroll).y))
+    layout_at(root, small)
+    assert(ui.bounds(named("atlas_footer")) == footer)
+    assert(ui.visible_bounds(named("atlas_patch_preview")).height > 0)
+    ui.set_value(named("atlas_grid_section"), false)
+    layout_at(root, small)
+    assert(ui.bounds(named("atlas_footer")) == footer)
+    ui.activate(named("atlas_cancel"))
+    assert(not ui.popup_open(atlas.view))
     print("Atlas pointer replay verified")
 end
 

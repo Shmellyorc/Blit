@@ -162,7 +162,7 @@ free(draft)
 
 ### Discover a UI workspace
 
-Open a project directory, a `.uiproject` file or an individual `.ui` asset.
+Run `blitui` from a project terminal to discover `blit.project` automatically. You can also open a project directory, an explicit manifest or an individual `.ui` asset.
 Use the catalog to find local blueprints, reusable components, images, fonts
 and theme files. The catalog reports missing assets alongside the results.
 

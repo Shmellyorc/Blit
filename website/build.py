@@ -61,6 +61,8 @@ def build(refresh):
     if OUT.exists():
         shutil.rmtree(OUT)
     shutil.copytree(BASE / "assets", OUT / "assets")
+    schema = BASE.parent / "schemas" / "blit.project.schema.json"
+    shutil.copyfile(schema, OUT / schema.name)
     for name in ["_headers", "robots.txt"]:
         shutil.copyfile(BASE / name, OUT / name)
     if (BASE / "_redirects").is_file():

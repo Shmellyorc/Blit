@@ -1,0 +1,151 @@
+import fs
+import json
+import path
+import random
+import text
+
+fn filename(project : dict) -> string
+    return path.join(project.root, ".blitui/{path.basename(project.manifest)}.canvas.json")
+end
+
+fn read(project : dict) -> dict
+    file := filename(project)
+    info := fs.info(file)
+    if info == nil then return {} end
+    defer free(info)
+    if info.kind != fs.kind.FILE or info.size > 1048576 then throw "Invalid or oversized canvas metadata file" end
+    value := json.parse(fs.read_text(file))
+    if text.starts_with(type(value), "dict") then return value end
+    if text.starts_with(type(value), "array") then free(value) end
+    throw "Invalid canvas metadata file"
+end
+
+fn restore_marks(entries : any, ids : array, marks : dict)
+    if not text.starts_with(type(entries), "array") then return end
+    for index in entries then
+        if type(index) != "number" or index < 0 or index >= count(ids) then continue end
+        exact := convert(index, "int")
+        if exact == index then marks[ids[exact]] = true end
+    end
+end
+
+// Saved row indices are valid only for the exact saved blueprint revision.
+// Open documents continue to track marks by their stable, in-memory node IDs.
+fn number(value : any, low : float, high : float) -> bool
+    return type(value) == "number" and value >= low and value <= high
+end
+
+export fn apply_view(document : dict, stored : any)
+    if not text.starts_with(type(stored), "dict") then return end
+    view := document.view
+    if number(stored.width, 16, 4096) then view.width = stored.width end
+    if number(stored.height, 16, 4096) then view.height = stored.height end
+    if number(stored.zoom, 0.01, 64) then document.zoom = stored.zoom end
+    if number(stored.pan_x, -100000, 100000) and number(stored.pan_y, -100000, 100000) then
+        document.pan = vec2(stored.pan_x, stored.pan_y)
+    end
+    if number(stored.grid, 1, 65536) then view.grid = stored.grid end
+    if type(stored.show_grid) == "bool" then view.show_grid = stored.show_grid end
+    if type(stored.snap) == "bool" then view.snap = stored.snap end
+    if type(stored.pixel) == "bool" then view.pixel = stored.pixel end
+    if type(stored.align) == "bool" then view.align = stored.align end
+    if type(stored.guides) == "bool" then view.guides = stored.guides end
+end
+
+export fn capture_view(document : dict) -> dict
+    view := copy(document.view)
+    view.zoom = document.zoom
+    view.pan_x = document.pan.x
+    view.pan_y = document.pan.y
+    return view
+end
+
+fn capture_marks(document : dict) -> dict
+    marks := {locked := [], grouped := [], expanded := []}
+    for index, id in document.node_ids then
+        if get(document.canvas_locked, id) == true then add(marks.locked, index) end
+        if get(document.canvas_grouped, id) == true then add(marks.grouped, index) end
+        if get(document.expanded, id) == true then add(marks.expanded, index) end
+    end
+    return marks
+end
+
+export fn snapshot(document : dict) -> dict
+    result := capture_marks(document)
+    result.view = capture_view(document)
+    return result
+end
+
+export fn apply_snapshot(document : dict, entry : any)
+    if not text.starts_with(type(entry), "dict") then return end
+    apply_view(document, entry.view)
+    restore_marks(entry.locked, document.node_ids, document.canvas_locked)
+    restore_marks(entry.grouped, document.node_ids, document.canvas_grouped)
+    if text.starts_with(type(entry.expanded), "array") then
+        clear(document.expanded)
+        restore_marks(entry.expanded, document.node_ids, document.expanded)
+    end
+end
+
+export fn restore(project : dict, document : dict)
+    if document.base == "" then return end
+    all := read(project)
+    defer free(all)
+    entry := get(all, document.file)
+    if not text.starts_with(type(entry), "dict") or entry.base != document.base then return end
+    if document.recovery_file != "" then apply_view(document, entry.view)
+    else apply_snapshot(document, entry) end
+end
+
+fn write(project : dict, entries : dict)
+    file := filename(project)
+    data := json.encode(entries)
+    if count(data) > 1048576 then throw "Canvas metadata exceeds its size limit" end
+    fs.mkdir(path.dirname(file), parents = true)
+    temporary := "{file}.{random.int(0, 9223372036854775807)}.tmp"
+    defer then
+        if fs.exists(temporary) then fs.remove(temporary) end
+    end
+    fs.write_text(temporary, data)
+    fs.move(temporary, file)
+end
+
+// A matching revision alone is not proof of a rename: independent
+// blueprints can contain identical bytes.
+fn prune(project : dict, entries : dict)
+    missing := []
+    defer free(missing)
+    for key, entry in entries then
+        if path.is_absolute(key) or path.normalize(key) != key or text.starts_with(key, "../") or
+            path.extension(key) != "ui" or not fs.exists(path.join(project.root, key)) then add(missing, key) end
+    end
+    for key in missing then
+        removed := remove(entries, key)
+        if text.starts_with(type(removed), "dict") or text.starts_with(type(removed), "array") then free(removed) end
+    end
+end
+
+export fn save(project : dict, document : dict, file : string, base : string, save_marks : bool)
+    if base == "" then return end
+    entries := read(project)
+    defer free(entries)
+    prune(project, entries)
+    slot := get(entries, file)
+    if save_marks then
+        entries[file] = capture_marks(document)
+    else if not text.starts_with(type(slot), "dict") or slot.base != base then
+        entries[file] = {}
+    end
+    entries[file].base = base
+    entries[file].view = capture_view(document)
+    write(project, entries)
+end
+
+export fn forget(project : dict, file : string)
+    entries := read(project)
+    defer free(entries)
+    if get(entries, file) == nil then return end
+    removed := remove(entries, file)
+    if text.starts_with(type(removed), "dict") or text.starts_with(type(removed), "array") then free(removed) end
+    write(project, entries)
+end

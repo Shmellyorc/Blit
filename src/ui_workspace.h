@@ -11,6 +11,11 @@ typedef struct {
     StringBuilder *detail;
 } UiWorkspaceContext;
 
+const char *ui_workspace_find_legacy(const char *root, char **manifest);
+const char *ui_workspace_read(UiWorkspaceContext context, const char *manifest, Value *document);
+const char *ui_workspace_validate_settings(Heap *heap, Value settings, bool legacy, StringBuilder *detail);
+HeapStatus ui_workspace_copy_authoring(Heap *heap, Value from, Value to);
+
 const char *ui_workspace_open(UiWorkspaceContext context, Text path, Value *result);
 const char *ui_workspace_save(UiWorkspaceContext context, Text path, Value settings);
 const char *ui_workspace_assets(UiWorkspaceContext context, Value project, Value *result);

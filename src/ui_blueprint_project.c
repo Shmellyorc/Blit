@@ -20,6 +20,7 @@ typedef struct {
     const UiBlueprint *draft;
     Text changed;
     FileNames *dependents;
+    bool authoring;
     Heap heap;
     Value visited;
     Arena paths;
@@ -114,11 +115,12 @@ static const char *visit_dependency(DependencyGraph *graph, Text path, StringBui
     if (graph->draft && text_equal(path, graph->draft_path)) definition = graph->draft;
     else error = ui_blueprint_read_project(graph->root, path, &loaded);
     if (error) {
+        if (graph->authoring) return NULL;
         if (!append_chain(detail, graph, 0, path)) return "out of memory reporting UI blueprint path";
         return error;
     }
     StringBuilder resource = {0};
-    if (!graph->dependents) error = ui_blueprint_check_resources(graph->root, definition, &resource);
+    if (!graph->dependents && !graph->authoring) error = ui_blueprint_check_resources(graph->root, definition, &resource);
     if (error) {
         bool described = append_chain(detail, graph, 0, path) &&
                          string_builder_append(detail, text_from_cstr(" -> ")) &&
@@ -202,6 +204,14 @@ static void destroy_graph(DependencyGraph *graph)
 const char *ui_blueprint_check_asset(const char *root, Text path, const UiBlueprint *draft, StringBuilder *detail)
 {
     DependencyGraph graph = {.root = root, .draft_path = path, .draft = draft};
+    const char *error = walk_dependencies(&graph, path, detail);
+    destroy_graph(&graph);
+    return error;
+}
+
+const char *ui_blueprint_check_structure(const char *root, Text path, const UiBlueprint *draft, StringBuilder *detail)
+{
+    DependencyGraph graph = {.root = root, .draft_path = path, .draft = draft, .authoring = true};
     const char *error = walk_dependencies(&graph, path, detail);
     destroy_graph(&graph);
     return error;

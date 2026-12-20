@@ -259,6 +259,9 @@ system	message	function	any	message : string	?title : string
 system	confirm	function	any	message : string	?title : string
 system	has_feature	function	bool	tag : string
 system	features	function	array
+system	start_instance	function	void	arguments : array
+system	instance_status	function	any
+system	stop_instance	function	void
 window	create	function	void	width : int	height : int	?title : string	?logical_width : int	?logical_height : int	?scale : window_scale	?hidden : bool	?resizable : bool	?high_dpi : bool	?vsync : bool	?filter : window_filter
 window	close	function	void
 window	is_open	function	bool
@@ -549,6 +552,7 @@ input	capture_control	function	void	?player : int	?axis_threshold : float
 input	next_control	function	any
 input	cancel_capture	function	void
 input	mouse_canceled	function	bool
+input	dropped_files	function	array
 animation	create	function	animation	sheet : image	?width : int	?height : int
 animation	add	function	void	definition : animation	clip : string	frames : array	?fps : float	?durations : array	?loop : bool	?events : array
 animation	instance	function	animator	definition : animation	?automatic : bool	?unscaled : bool
@@ -807,16 +811,16 @@ ui	blueprint	function	ui_blueprint	path : string
 ui	instantiate	function	ui_node	definition : ui_blueprint
 ui	load	function	ui_node	path : string
 ui	read_blueprint	function	dict	path : string	?root : string
-ui	save_blueprint	function	string	path : string	tree : dict	?root : string	?expected_revision : string	?validate : bool
-ui	preview_blueprint	function	ui_node	path : string	tree : dict	?root : string
+ui	save_blueprint	function	string	path : string	tree : dict	?root : string	?expected_revision : string	?validate : bool	?authoring : bool	?source : string
+ui	preview_blueprint	function	ui_node	path : string	tree : dict	?root : string	?authoring : bool
 ui	open_project	function	dict	?path : string
 ui	save_project	function	void	path : string	settings : dict
 ui	project_assets	function	dict	project : dict
 ui	rebuild_project	function	array	project : dict	?changed : string	?revisions : bool	?validate : bool
 ui	load_theme	function	ui_theme	path : string
 ui	read_theme	function	dict	path : string	?root : string
-ui	save_theme	function	string	path : string	document : dict	?root : string	?expected_revision : string
-ui	preview_theme	function	ui_theme	document : dict	?root : string	?repair_from : dict
+ui	save_theme	function	string	path : string	document : dict	?root : string	?expected_revision : string	?authoring : bool
+ui	preview_theme	function	ui_theme	document : dict	?root : string	?repair_from : dict	?authoring : bool
 ui	controls	function	array
 ui	theme_info	function	dict
 ui	canvas_bounds	function	rect	node : ui_node
@@ -832,6 +836,7 @@ ui	item_row	function	any	node : ui_node	?id : any	?position : vec2
 ui	visible_bounds	function	rect	node : ui_node	?preview_overlay : any
 ui	alignment_guides	function	array	node : ui_node	?tolerance : vec2	?preview_overlay : any
 ui	check_blueprint	function	void	path : string	?root : string
+ui	select_on_focus	function	void	node : ui_node	?enabled : bool
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance

@@ -949,12 +949,14 @@ static bool read_action(Input *input, InputActionKey key, InputQuery query, doub
     return !input_action(input, key, query, &actual) && actual == expected;
 }
 
-static int portable_gui_keys(void)
+static int portable_modifier_keys(void)
 {
     static const struct {
         SDL_Scancode code;
         const char *name, *platform_name, *binding;
     } cases[] = {
+        {SDL_SCANCODE_LALT, "Left Alt", "Left Option", "key:Left Alt"},
+        {SDL_SCANCODE_RALT, "Right Alt", "Right Option", "key:Right Alt"},
         {SDL_SCANCODE_LGUI, "Left GUI", "Left Windows", "key:Left GUI"},
         {SDL_SCANCODE_RGUI, "Right GUI", "Right Windows", "key:Right GUI"},
     };
@@ -1257,7 +1259,7 @@ int main(void)
     }
     CHECK(SDL_WasInit(SDL_INIT_VIDEO) == 0);
     input_destroy(input);
-    CHECK(!portable_gui_keys());
+    CHECK(!portable_modifier_keys());
     CHECK(!trace_roundtrip());
     CHECK(!split_drag());
     CHECK(!tab_input());

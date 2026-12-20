@@ -46,7 +46,7 @@ The following are alternatives. For `windows-demo`, use the profile below and in
 
 ### Limit a demo to one level
 
-In a separate project, save this as `main.bl`. Use the manifest below as `publish.json`. Launch the demo build to see `1` and the full build to see `8`.
+In a separate project, save this as `main.bl`. Use the manifest below as `blit.project`. Launch the demo build to see `1` and the full build to see `8`.
 
 ```blit
 import system
@@ -62,9 +62,9 @@ print(levels)
 
 ### Start with one entry
 
-Save this minimal `publish.json` next to `main.bl`. Run `blit build` from that folder to package the host target.
+Save this minimal `blit.project` next to `main.bl`. Run `blit build` from that folder to package the host target.
 
-```json publish.json
+```json blit.project
 {
   "name": "Orbit",
   "id": "com.example.orbit",
@@ -133,9 +133,9 @@ fn enter()
 end
 ```
 
-In a new host project, save this as `publish.json` so the host ID matches the one in the bonus pack.
+In a new host project, save this as `blit.project` so the host ID matches the one in the bonus pack.
 
-```json publish.json
+```json blit.project
 {
   "id": "org.blit.demo",
   "version": "1.0.0"

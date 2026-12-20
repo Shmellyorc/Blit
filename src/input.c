@@ -136,7 +136,21 @@ struct Input {
     bool track_fixed;
     bool in_fixed;
     bool pads_started;
+    Text dropped[32];
+    size_t dropped_count;
 };
+
+static void clear_dropped_files(Input *input)
+{
+    for (size_t i = 0; i < input->dropped_count; ++i) free((void *)input->dropped[i].data);
+    input->dropped_count = 0;
+}
+
+const Text *input_dropped_files(const Input *input, size_t *count)
+{
+    *count = input ? input->dropped_count : 0;
+    return input ? input->dropped : NULL;
+}
 
 enum { INPUT_CONTEXT_LIMIT = 64, INPUT_TEXT_LIMIT = 65536,
        INPUT_TOUCH_LIMIT = 256, INPUT_TOUCH_CHANGE_LIMIT = 4096 };
@@ -208,6 +222,7 @@ void input_destroy(Input *input)
         free(input->frame_touches.data);
         free(input->pending_touches.data);
         free(input->fixed_touches.data);
+        clear_dropped_files(input);
         free(input);
     }
 }
@@ -229,6 +244,7 @@ void input_begin_frame(Input *input)
 {
     if (input) {
         ++input->epoch;
+        clear_dropped_files(input);
         begin_buttons(input->keys, SDL_SCANCODE_COUNT, false);
         begin_buttons(input->mouse, MOUSE_BUTTON_COUNT, false);
         for (size_t i = 0; i < input->pad_count; ++i) {
@@ -559,7 +575,7 @@ static const char *record_edit_key(Input *input, const SDL_KeyboardEvent *key)
             return NULL;
         }
         break;
-    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER:
+    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_ESCAPE:
         if (key->repeat) {
             return NULL;
         }
@@ -628,6 +644,17 @@ const char *input_handle_event(Input *input, SDL_WindowID window, const SDL_Even
         return NULL;
     }
     switch (event->type) {
+    case SDL_EVENT_DROP_FILE:
+        if (event->drop.windowID == window && event->drop.data && input->dropped_count < 32) {
+            Text path = text_from_cstr(event->drop.data);
+            if (path.length && path.length <= 16384) {
+                char *copy = malloc(path.length + 1);
+                if (!copy) return "out of memory recording dropped file";
+                memcpy(copy, path.data, path.length + 1);
+                input->dropped[input->dropped_count++] = (Text){copy, path.length};
+            }
+        }
+        break;
     case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP:
         if (event->key.windowID == window && event->key.scancode > SDL_SCANCODE_UNKNOWN &&
             event->key.scancode < SDL_SCANCODE_COUNT && !event->key.repeat) {
@@ -841,6 +868,8 @@ static const struct {
     SDL_Scancode code;
     const char *name;
 } portable_keys[] = {
+    {SDL_SCANCODE_LALT, "Left Alt"},
+    {SDL_SCANCODE_RALT, "Right Alt"},
     {SDL_SCANCODE_LGUI, "Left GUI"},
     {SDL_SCANCODE_RGUI, "Right GUI"},
 };

@@ -1,9 +1,0 @@
-{
-  "version": 1,
-  "id": "org.blit.blitui",
-  "name": "Blit UI Designer",
-  "assets": ["assets/designer"],
-  "blueprints": ["assets/designer"],
-  "themes": ["assets/designer"],
-  "preview": {"width": 720, "height": 256, "scale": 1}
-}

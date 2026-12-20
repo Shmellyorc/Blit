@@ -66,31 +66,54 @@ fn toggle(caption : string, reference : string, name : string, checked : bool) -
         } }
 end
 
+fn tool_icon(caption : string, name : string, hint : string) -> dict
+    node := button(caption, "viewport_{name}", name)
+    node.tooltip = {control := ui.control.TOOLTIP, children := [{control := ui.control.LABEL, properties := {text := hint}}]}
+    node.properties.minimum = vec2(32, 26)
+    return node
+end
+
+fn toggle_icon(caption : string, name : string, hint : string, checked : bool) -> dict
+    node := toggle(caption, name, name, checked)
+    node.tooltip = {control := ui.control.TOOLTIP, children := [{control := ui.control.LABEL, properties := {text := hint}}]}
+    return node
+end
+
 tools := { control := ui.control.HFLOW, properties := {
         horizontal := ui.align.STRETCH, spacing := 7, padding := vec2(8, 2)
     }, children := [
-        { control := ui.control.LABEL, properties := { text := "Zoom %" } },
+        tool_icon("↖", "select", "Select, move or resize a control"),
+        toggle_icon("✥", "pan", "Pan with the primary mouse button; middle drag also pans", false),
+        tool_icon("−", "zoom_out", "Zoom out"),
         scale_field("zoom", 6400, 100),
-        button("Fit", "viewport_fit", "fit"),
-        toggle("Pan", "pan", "pan", false),
-        toggle("Grid", "snap", "snap", false),
-        scale_field("grid", 65536, 8),
-        toggle("Alignment", "alignment", "alignment", true),
-        toggle("Layout", "layout", "layout", false)
+        tool_icon("+", "zoom_in", "Zoom in"),
+        tool_icon("⊡", "fit", "Fit preview to the viewport"),
+        toggle_icon("▦", "show_grid", "Show grid", false),
+        toggle_icon("#", "snap", "Snap moves and resizes to the grid", false),
+        toggle_icon("┼", "alignment", "Show alignment guides", true),
+        toggle_icon("⊞", "layout", "Show layout and margin guides", false),
+        toggle_icon("▪", "lock", "Lock or unlock this node on the canvas", false),
+        toggle_icon("◫", "group", "Select this group when a descendant is clicked", false),
+        tool_icon("⋯", "options", "Grid spacing and viewport options")
     ] }
 ui.save_blueprint("assets/designer/viewport-tools.ui", tools)
 free(tools)
 
 welcome := { control := ui.control.DIALOG, properties := {
-        name := "welcome", title := "Blit UI Designer", size := vec2(482, 140)
+        name := "welcome", title := "Blit UI Designer", size := vec2(640, 380)
     }, children := [
-        { control := ui.control.VBOX, properties := { spacing := 14 }, children := [
-                { control := ui.control.LABEL, properties := { text := "Choose a project folder or open a .uiproject or .ui file." } },
+        { control := ui.control.VBOX, properties := { spacing := 12, padding := 12 }, children := [
+                { control := ui.control.LABEL, refs := ["message"], properties := {
+                        text := "Create a project or open blit.project.", wrap := 570 } },
                 { control := ui.control.HBOX, properties := { spacing := 9 }, children := [
-                        button("Open folder", "launch_folder", "open_folder"),
-                        button("Open file", "launch_file", "open_file"),
-                        button("Create project", "launch_create", "create_project")
-                    ] }
+                        button("New Project…", "launch_create", "create_project"),
+                        button("Open Project…", "launch_file", "open_file"),
+                        button("Discover in Folder…", "launch_folder", "open_folder")
+                    ] },
+                { control := ui.control.LABEL, properties := { text := "Recent projects" } },
+                { control := ui.control.LISTVIEW, refs := ["recent_projects"], properties := {
+                        name := "recent_projects", horizontal := ui.align.STRETCH, vertical := ui.align.STRETCH } },
+                button("Open Selected Project", "open_selected_project", "open_selected")
             ] }
     ] }
 ui.save_blueprint("assets/designer/welcome.ui", welcome)

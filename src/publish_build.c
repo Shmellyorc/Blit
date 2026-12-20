@@ -3,6 +3,7 @@
 #include "game_package.h"
 #include "paths.h"
 #include "platform.h"
+#include "project_manifest.h"
 #include "program_image.h"
 #include "publish_files.h"
 #include "publish_target.h"
@@ -20,6 +21,7 @@ typedef enum { BACKEND_AUTO, BACKEND_VM, BACKEND_JIT, BACKEND_AOT } BuildBackend
 
 typedef struct {
     const char *entry;
+    const char *project;
     const char *profile;
     PublishTarget target;
     BuildBackend backend;
@@ -49,7 +51,7 @@ typedef struct {
 
 static int usage(FILE *out, int status)
 {
-    fputs("Usage: blit build [ENTRY.bl] [--target TARGET | --profile NAME] [--backend auto|vm|jit|aot] [--cc COMPILER]\n"
+    fputs("Usage: blit build [ENTRY.bl] [--project DIRECTORY|MANIFEST] [--target TARGET | --profile NAME] [--backend auto|vm|jit|aot] [--cc COMPILER]\n"
           "       blit build --xpack\n", out);
     return status;
 }
@@ -67,11 +69,44 @@ static bool fail(Build *build, const char *path, const char *message)
 
 static bool project_open(Build *build, BuildOptions options)
 {
-    build->root = path_real(".", true);
+    build->root = path_real(options.project ? options.project : ".", true);
+    if (!build->root && options.project) {
+        char *normalized = NULL;
+        const char *error = path_normalize(text_from_cstr(options.project), &normalized);
+        if (error) return fail(build, options.project, error);
+        Text name = path_basename(normalized);
+        if (!project_manifest_canonical(normalized) && !text_equal(name, text_from_cstr(BLIT_LEGACY_PUBLISH_FILE))) {
+            free(normalized);
+            return fail(build, options.project, "expected a project directory, blit.project or publish.json");
+        }
+        char *directory = path_directory(normalized);
+        build->root = directory ? path_real(directory, true) : NULL;
+        free(directory);
+        int status = build->root ? project_manifest_at(build->root, name.data, &build->config) : ENOENT;
+        free(normalized);
+        if (status || !build->config) return fail(build, options.project, "cannot open project manifest");
+    }
     if (!build->root) {
         return fail(build, ".", "cannot resolve project directory");
     }
-    const char *config = options.xpack ? "xpack.json" : "publish.json";
+    if (options.entry) {
+        build->explicit_entry = path_real(options.entry, false);
+        if (!build->explicit_entry) return fail(build, options.entry, strerror(errno));
+    }
+    const char *config = options.xpack ? "xpack.json" : BLIT_LEGACY_PUBLISH_FILE;
+    if (!options.xpack && !build->config) {
+        int status = options.project ? project_manifest_at(build->root, BLIT_PROJECT_FILE, &build->config) :
+                     project_manifest_find(build->root, &build->config);
+        if (status != ENOENT && status) return fail(build, build->config ? build->config : build->root,
+                                                    "cannot read a regular blit.project manifest");
+        if (build->config) {
+            char *root = path_directory(build->config);
+            if (!root) return fail(build, build->config, "cannot determine project directory");
+            free(build->root);
+            build->root = root;
+        }
+    }
+    if (build->config) goto load;
     build->config = path_combine(build->root, text_from_cstr(config));
     if (!build->config) {
         return fail(build, build->root, "cannot allocate manifest path");
@@ -84,31 +119,31 @@ static bool project_open(Build *build, BuildOptions options)
     if (error && error != ENOENT) {
         return fail(build, build->config, strerror(error));
     }
-    if (options.entry) {
-        build->explicit_entry = path_real(options.entry, false);
-        if (!build->explicit_entry) {
-            return fail(build, options.entry, strerror(errno));
+    if (error == ENOENT && options.entry && !options.project) {
+        char *entry_root = path_directory(build->explicit_entry);
+        if (!entry_root) return fail(build, build->explicit_entry, "cannot determine project directory");
+        free(build->root);
+        free(build->config);
+        build->root = entry_root;
+        error = project_manifest_find(entry_root, &build->config);
+        if (!error) {
+            build->root = path_directory(build->config);
+            free(entry_root);
+            if (!build->root) return fail(build, build->config, "cannot determine project directory");
+            goto load;
         }
-        if (error == ENOENT) {
-            char *entry_root = path_directory(build->explicit_entry);
-            if (!entry_root) {
-                return fail(build, build->explicit_entry, "cannot determine project directory");
-            }
-            free(build->root);
-            free(build->config);
-            build->root = entry_root;
-            build->config = path_combine(build->root, text_from_cstr(config));
-            if (!build->config) {
-                return fail(build, build->root, "cannot allocate manifest path");
-            }
-            error = file_info_nofollow(build->config, &info);
-            if ((!error && info.kind != FILE_REGULAR) || (error && error != ENOENT)) {
-                return fail(build, build->config, "cannot read a regular manifest file");
-            }
+        if (error != ENOENT) return fail(build, build->config ? build->config : entry_root,
+                                         "cannot read a regular blit.project manifest");
+        build->config = path_combine(build->root, text_from_cstr(config));
+        if (!build->config) return fail(build, build->root, "cannot allocate manifest path");
+        error = file_info_nofollow(build->config, &info);
+        if ((!error && info.kind != FILE_REGULAR) || (error && error != ENOENT)) {
+            return fail(build, build->config, "cannot read a regular manifest file");
         }
-        if (!path_contains(build->root, build->explicit_entry)) {
-            return fail(build, build->explicit_entry, "entry must stay inside the configured project");
-        }
+    }
+load:
+    if (build->explicit_entry && !path_contains(build->root, build->explicit_entry)) {
+        return fail(build, build->explicit_entry, "entry must stay inside the configured project");
     }
     return publish_manifest_load(&build->manifest, build->config, path_basename(build->root), options.xpack,
                                  &build->diag);
@@ -635,6 +670,8 @@ static bool build_game_targets(Build *build, BuildOptions options, unsigned targ
     }
     if (ok) {
         ok = publish_files_collect(build->root, build->settings, &build->files, &build->diag) &&
+             (!text_equal(path_basename(build->config), text_from_cstr(BLIT_PROJECT_FILE)) ||
+              publish_files_validate_ui(build->root, &build->files, &build->diag)) &&
              compile_project(build);
     }
     if (ok) {
@@ -702,6 +739,8 @@ int publish_build(int argc, char **argv)
         }
         if (strcmp(arg, "--xpack") == 0 && !options.xpack) {
             options.xpack = true;
+        } else if (strcmp(arg, "--project") == 0 && !options.project && i + 1 < argc) {
+            options.project = argv[++i];
         } else if (strcmp(arg, "--backend") == 0 && i + 1 < argc) {
             const char *backend = argv[++i];
             if (strcmp(backend, "auto") == 0) {
@@ -735,7 +774,7 @@ int publish_build(int argc, char **argv)
         fputs("error[BL4101]: --profile and --target are mutually exclusive\n", stderr);
         return 2;
     }
-    if (options.xpack && (options.entry || options.target != PUBLISH_TARGET_COUNT ||
+    if (options.xpack && (options.entry || options.project || options.target != PUBLISH_TARGET_COUNT ||
                           options.profile || (options.backend != BACKEND_AUTO && options.backend != BACKEND_VM))) {
         fputs("error[BL4101]: XPack code uses the manifest entry and portable bytecode\n", stderr);
         return 2;

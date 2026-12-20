@@ -344,7 +344,7 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/text_draw.c src/network.c src/rpc.c src/socket_transport.c
     src/web_transport.c src/profiler.c src/program_image.c src/game_package.c src/checked_binary.c src/spatial.c
     src/preload.c src/asset_watch.c
-    src/publish_manifest.c src/feature_tags.c src/semver.c src/xpack.c src/steam.c
+    src/project_manifest.c src/publish_manifest.c src/feature_tags.c src/semver.c src/xpack.c src/steam.c
     src/native_function.c src/jit.c src/aot.c src/vm.c "${BLIT_EMBEDDED_FONT}")
 target_include_directories(blit_runtime PUBLIC src)
 target_include_directories(blit_runtime PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -449,7 +449,7 @@ add_custom_command(OUTPUT "${BLIT_NATIVE_HEADERS}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_native_headers.cmake"
     DEPENDS src/integer_math.h src/native_abi.h tools/embed_native_headers.cmake
     VERBATIM)
-blit_console_tool(blit blit_language src/main.c src/test_runner.c src/project_init.c
+blit_console_tool(blit blit_language src/main.c src/test_runner.c src/project_init.c src/project_migrate.c
     src/publish_build.c src/publish_files.c src/publish_target.c src/publish_platform.c src/publish_windows.c
     src/aot_build.c "${BLIT_NATIVE_HEADERS}" "${BLIT_EMBEDDED_NOTICES}")
 target_include_directories(blit PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -511,6 +511,8 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/generated/sdk-version.txt" DESTINATIO
 install(DIRECTORY licenses/ DESTINATION share/blit/licenses)
 install(DIRECTORY reference/ DESTINATION share/blit/reference)
 install(DIRECTORY editors/ DESTINATION share/blit/editors PATTERN node_modules EXCLUDE)
+install(FILES schemas/blit.project.schema.json DESTINATION share/blit/schemas)
+install(FILES schemas/blit.project.schema.json DESTINATION share/blit/editors/vscode/schemas)
 install(FILES LICENSE DESTINATION share/blit/editors/vscode)
 
 if(BUILD_TESTING)
@@ -745,6 +747,8 @@ if(BUILD_TESTING)
         set_tests_properties(profiler.cpu PROPERTIES TIMEOUT 30)
         add_test(NAME project_init COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/project_init.py" $<TARGET_FILE:blit>)
+        add_test(NAME project_manifest COMMAND ${Python3_EXECUTABLE} -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/project_manifest.py" $<TARGET_FILE:blit>)
         add_test(NAME ui.blueprint_project COMMAND ${Python3_EXECUTABLE} -B
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_blueprint_project.py" $<TARGET_FILE:blit> ${blit_package_test_option})
         add_test(NAME ui.blueprint_runtime COMMAND ${Python3_EXECUTABLE} -B
@@ -770,7 +774,15 @@ if(BUILD_TESTING)
             add_test(NAME ui.designer COMMAND ${Python3_EXECUTABLE} -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/blitui.py" $<TARGET_FILE:blit>
                 "${CMAKE_CURRENT_SOURCE_DIR}" ${blit_package_test_option})
-            set_tests_properties(ui.designer PROPERTIES TIMEOUT 90 LABELS gpu)
+            set(blit_designer_timeout 90)
+            if(WIN32)
+                # The hosted D3D12 software device can be slow across repeated launches.
+                set(blit_designer_timeout 240)
+            elseif(BLIT_SANITIZERS)
+                # The full replay runs dozens of instrumented source and packaged processes.
+                set(blit_designer_timeout 180)
+            endif()
+            set_tests_properties(ui.designer PROPERTIES TIMEOUT ${blit_designer_timeout} LABELS gpu)
             add_test(NAME ui.theme_asset_draw COMMAND ${Python3_EXECUTABLE} -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui_theme_asset.py" $<TARGET_FILE:blit>
                 $<TARGET_FILE:blit_ui_blueprint_tests> "${CMAKE_CURRENT_SOURCE_DIR}" --gpu ${blit_package_test_option})

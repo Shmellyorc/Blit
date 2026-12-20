@@ -1,0 +1,150 @@
+import font
+import fs
+import image
+import path
+import math
+import ui
+import "./documents" as docs
+import "./properties" as props
+
+// Each site belongs to the document that authored it, not to its expanded users.
+export fn sites(tree : dict, kind : string) -> array
+    found := []
+    if kind == "theme" then
+        for index, rule in tree.rules then
+            if rule.style != nil and rule.style.font != nil then
+                add(found, {kind := "font", field := "font", row := index, part := -1, file := rule.style.font})
+            end
+            if rule.parts == nil then continue end
+            for part, paint in rule.parts then
+                if paint.image != nil then
+                    add(found, {kind := "image", field := "image", row := index, part := part, file := paint.image,
+                        region := paint.region, patch := paint.patch})
+                end
+            end
+        end
+        return found
+    end
+    rows := docs.rows(tree)
+    defer free(rows)
+    for index, row in rows then
+        node := docs.tree_node(row)
+        if node.component != nil then
+            add(found, {kind := "blueprint", field := "component", row := index, file := node.component})
+        else if node.properties != nil then
+            info := ui.control_info(node.control)
+            defer free(info)
+            for field in info.properties then
+                media := props.resource(field.type)
+                if media == "" then continue end
+                value : any = get(node.properties, field.name)
+                if value == nil then continue end
+                ref := {kind := media, field := field.name, row := index, file := props.display(value, field.type)}
+                if field.type == "ninepatch" then
+                    ref.patch = value.value
+                    value = value.image
+                end
+                if props.descriptor(value) then ref.region = value.region end
+                add(found, ref)
+            end
+        end
+    end
+    return found
+end
+
+export fn replace(tree : dict, kind : string, refs : array, file : string)
+    if kind == "theme" then
+        for ref in refs then
+            rule := tree.rules[ref.row]
+            if ref.part < 0 then rule.style.font = file
+            else rule.parts[ref.part].image = file end
+        end
+        return
+    end
+    rows := docs.rows(tree)
+    defer free(rows)
+    for ref in refs then
+        node := docs.tree_node(rows[ref.row])
+        if ref.field == "component" then node.component = file
+        else
+            value := get(node.properties, ref.field)
+            if ref.field == "patch" then
+                if props.descriptor(value.image) then value.image.path = file
+                else value.image = file end
+            else if props.descriptor(value) then value.path = file
+            else node.properties[ref.field] = file end
+        end
+    end
+end
+
+export fn stamp(root : string, file : string) -> string
+    try
+        info := fs.info(path.join(root, file))
+        if info == nil then return "missing" end
+        defer free(info)
+        return "{info.kind}/{info.modified}/{info.size}"
+    catch problem
+        return "unreadable"
+    end
+end
+
+export fn probe(root : string, file : string, kind : string) -> dict
+    full := path.normalize(path.join(root, file))
+    result := {issue := "", stamp := stamp(root, file)}
+    try
+        info := fs.info(full)
+        if info == nil then
+            result.issue = "Missing file"
+            return result
+        end
+        defer free(info)
+        if info.kind != fs.kind.FILE then throw "Not a regular file" end
+        if kind == "image" then
+            source := image.load(full)
+            defer free(source)
+            result.size = image.size(source)
+        else if kind == "font" then
+            source := font.load(full)
+            free(source)
+        else if kind == "blueprint" then
+            source := ui.read_blueprint(file, root = root)
+            free(source)
+        else if kind == "theme" then
+            source := ui.read_theme(file, root = root)
+            free(source)
+        end
+    catch problem
+        result.issue = "Invalid or unreadable: {problem}"
+    end
+    return result
+end
+
+fn inside(region : rect, size : vec2) -> bool
+    return region.x >= 0 and region.y >= 0 and region.width > 0 and region.height > 0 and
+        region.x + region.width <= size.x and region.y + region.height <= size.y
+end
+
+export fn reason(ref : dict, media : dict) -> string
+    if media.issue != "" then return media.issue end
+    if ref.kind != "image" then return "" end
+    size := media.size
+    if ref.region != nil then
+        if ref.region.x != math.floor(ref.region.x) or ref.region.y != math.floor(ref.region.y) or
+            ref.region.width != math.floor(ref.region.width) or ref.region.height != math.floor(ref.region.height) then
+            return "Atlas region must use whole-pixel coordinates"
+        end
+        if not inside(ref.region, size) then return "Atlas region lies outside the {size.x} × {size.y} image" end
+        size = vec2(ref.region.width, ref.region.height)
+    end
+    if ref.patch != nil and not inside(ref.patch.source, size) then
+        return "Patch source and borders do not fit the {size.x} × {size.y} region"
+    end
+    return ""
+end
+
+export fn icon(kind : string) -> string
+    if kind == "image" then return "▧" end
+    if kind == "font" then return "T" end
+    if kind == "theme" then return "◉" end
+    return "▤"
+end

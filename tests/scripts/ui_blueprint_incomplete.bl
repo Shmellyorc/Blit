@@ -1,0 +1,69 @@
+import fs
+import patch
+import text
+import ui
+
+leaf := {control := ui.control.IMAGE, refs := ["art"], properties := {size := vec2(36, 24),
+    image := {path := "assets/atlas.bmp", region := rect(2, 1, 6, 7)}}}
+ui.save_blueprint("assets/leaf.ui", leaf, validate = true)
+free(leaf)
+theme := {rules := [{control := ui.control.BUTTON, style := {font := "assets/face.ttf"},
+    parts := [{part := ui.part.BACKGROUND, image := "assets/atlas.bmp"}]}]}
+ui.save_theme("assets/look.uitheme", theme)
+free(theme)
+tree := {control := ui.control.VBOX, properties := {theme := "assets/look.uitheme"}, children := [
+    {component := "assets/leaf.ui", refs := ["component"]},
+    {control := ui.control.NINEPATCH, refs := ["panel"], properties := {size := vec2(40, 32),
+        patch := {image := "assets/atlas.bmp", value := ninepatch(rect(1, 1, 6, 6), rect(1, 1, 1, 1), center = patch.fill.TILE)}}},
+    {control := ui.control.LABEL, refs := ["caption"], properties := {text := "Fallback", font := "assets/face.ttf", font_size := 21}}
+]}
+ui.save_blueprint("assets/recovery.ui", tree, validate = true)
+normal := ui.preview_blueprint("assets/recovery.ui", tree)
+ui.layout(normal, size = vec2(200, 140))
+component_bounds := ui.bounds(normal.refs.component)
+panel_bounds := ui.bounds(normal.refs.panel)
+free(normal)
+free(tree)
+fs.move("assets/leaf.ui", "assets/moved.ui")
+fs.move("assets/atlas.bmp", "assets/moved.bmp")
+fs.move("assets/face.ttf", "assets/moved.ttf")
+draft := ui.read_blueprint("assets/recovery.ui")
+try
+    normal := ui.preview_blueprint("assets/recovery.ui", draft)
+    free(normal)
+    assert(false)
+catch problem
+    assert(text.replace(problem, "assets/", "") != problem)
+end
+preview := ui.preview_blueprint("assets/recovery.ui", draft, authoring = true)
+ui.layout(preview, size = vec2(200, 140))
+assert(ui.bounds(preview.refs.component) == component_bounds)
+assert(ui.bounds(preview.refs.panel) == panel_bounds)
+assert(ui.text(preview.refs.caption) == "Fallback")
+free(preview)
+draft.properties.spacing = 9
+ui.save_blueprint("assets/copy-incomplete.ui", draft, source = "assets/recovery.ui", authoring = true, validate = true)
+free(draft)
+saved := ui.read_blueprint("assets/copy-incomplete.ui")
+assert(saved.properties.spacing == 9 and saved.children[0].component == "assets/leaf.ui")
+assert(saved.children[1].properties.patch.image == "assets/atlas.bmp")
+assert(saved.children[1].properties.patch.value.center == patch.fill.TILE)
+assert(saved.children[2].properties.font == "assets/face.ttf")
+copy_preview := ui.preview_blueprint("assets/copy-incomplete.ui", saved, authoring = true)
+ui.layout(copy_preview, size = vec2(200, 140))
+assert(ui.bounds(copy_preview.refs.component).width == component_bounds.width)
+free(copy_preview)
+saved.children[0].component = "assets/copy-incomplete.ui"
+try
+    ui.save_blueprint("assets/copy-incomplete.ui", saved, authoring = true)
+    assert(false)
+catch problem
+    assert(text.starts_with(problem, "ui.save_blueprint: circular UI blueprint dependency"))
+end
+free(saved)
+look := ui.read_theme("assets/look.uitheme")
+fallback := ui.preview_theme(look, authoring = true)
+free(fallback)
+ui.save_theme("assets/copy-incomplete.uitheme", look, authoring = true)
+free(look)
+print("incomplete authoring verified")

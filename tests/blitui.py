@@ -1,3 +1,5 @@
+import json
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -51,6 +53,43 @@ PACKAGED_GAME = """import fs
 assert(fs.exists("skin.ui"))
 assert(not fs.exists(".blitui/recovery") and not fs.exists("station.uiproject"))
 print("Game assets verified")
+"""
+PATH_GAME = """import canvas
+import draw
+import fs
+import image
+import ui
+
+assert(not fs.exists("graphics/ui.png"))
+hud := ui.load("assets/ui/screen.ui")
+target := canvas.create(160, 90)
+draw.target(target)
+draw.clear(#0e121a)
+ui.draw(hud, size = vec2(160, 90))
+draw.target(nil)
+pixels := canvas.to_image(target)
+assert(image.get_pixel(pixels, 5, 8) == #c6432b and image.get_pixel(pixels, 28, 8) == #126ca1)
+assert(image.get_pixel(pixels, 50, 8) == #126ca1)
+assert(image.get_pixel(pixels, 75, 8) == #c6432b)
+assert(image.get_pixel(pixels, 100, 8) == #126ca1)
+assert(image.get_pixel(pixels, 42, 38) == #126ca1)
+assert(ui.text(hud.refs.caption) == "HUD")
+free(pixels)
+ui.focus(hud.refs.states)
+draw.target(target)
+ui.draw(hud, size = vec2(160, 90))
+pixels = canvas.to_image(target)
+assert(image.get_pixel(pixels, 75, 8) == #126ca1)
+free(pixels)
+ui.style(hud.refs.states, enabled = false)
+ui.draw(hud, size = vec2(160, 90))
+draw.target(nil)
+pixels = canvas.to_image(target)
+assert(image.get_pixel(pixels, 75, 8) == #126ca1)
+free(pixels)
+free(target)
+free(hud)
+print("Game resources rendered")
 """
 PREPARE_VIEWPORT = """import ui
 
@@ -111,6 +150,69 @@ def mouse_frame(x, y, event=b"", wheel=0):
     return INPUT_FRAME.pack(16666667, int(bool(event)), 1, 0, x, y, 0, 0, 0, wheel) + event
 
 
+def replay_fields(app):
+    press, release = b"\x03\x01", b"\x04\x01"
+
+    def text_event(value):
+        encoded = value.encode("utf-8")
+        return struct.pack("<BH", 5, len(encoded)) + encoded
+
+    def key(event, scancode):
+        return struct.pack("<BHHB", event, scancode, 0, 0)
+
+    trace = app / "fields-replay.inp"
+    trace.write_bytes(INPUT_MAGIC
+                      + mouse_frame(20, 15, press) + mouse_frame(20, 15, release)
+                      + mouse_frame(20, 15, text_event("Dock"))
+                      + mouse_frame(120, 15, press) + mouse_frame(120, 15, release)
+                      + mouse_frame(120, 15, text_event("!"))
+                      + mouse_frame(20, 49, press) + mouse_frame(20, 49, release)
+                      + mouse_frame(20, 49, text_event("57"))
+                      + mouse_frame(20, 49, key(1, 41)) + mouse_frame(20, 49, key(2, 41))
+                      + mouse_frame(20, 49, text_event("19")) + mouse_frame(20, 49, key(1, 40)))
+    shutil.copyfile(SOURCE / "tests/scripts/blitui-fields.bl", app / "fields-driver.bl")
+    assert run(BLIT, app, "--replay-input", trace, "fields-driver.bl") == "Fast editor fields verified"
+    (app / "fields-driver.bl").unlink()
+    trace.unlink()
+
+
+def replay_persistence(app, project):
+    (project / "assets/ui").mkdir(parents=True)
+    manifest = project / "blit.project"
+    original = '{"name":"Editor persistence","id":"org.blit.persistence"}\n'
+    manifest.write_text(original, encoding="utf-8")
+    driver = app / "persistence-driver.bl"
+    shutil.copyfile(SOURCE / "tests/scripts/blitui-persistence.bl", driver)
+    seed_root = project
+    if os.name == "posix":
+        seed_root = project.with_name("persistence-alias")
+        seed_root.symlink_to(project.resolve(), target_is_directory=True)
+    assert run(BLIT, app, driver.name, "--", seed_root, "seed") == "Two editor documents saved"
+    second = project / "assets/ui/settings.ui"
+    second_bytes = second.read_bytes()
+    x, y = map(float, run(BLIT, app, driver.name, "--", project, "measure").split())
+
+    def click(row):
+        return mouse_frame(x, y + 26 * row, b"\x03\x01") + mouse_frame(x, y + 26 * row, b"\x04\x01")
+
+    def enter(row):
+        return (mouse_frame(x, y + 26 * row, struct.pack("<BHHB", 1, 40, 0, 0))
+                + mouse_frame(x, y + 26 * row, struct.pack("<BHHB", 2, 40, 0, 0)))
+
+    trace = project / "reopen.inp"
+    # Focus loss clears the first click. The next pair can open the document.
+    focus_lost = mouse_frame(x, y, b"\x06")
+    trace.write_bytes(INPUT_MAGIC + mouse_frame(x, y) + click(0) + focus_lost + click(0) + click(0) + mouse_frame(x, y)
+                      + click(1) + enter(1) + click(0) + enter(0))
+    assert run(BLIT, app, "--virtual-time", "--replay-input", trace, driver.name, "--", project, "reopen") == (
+        "Mouse and keyboard reopened both editor documents")
+    prefs = json.loads((project / ".blitui/blit.project.canvas.json").read_text(encoding="utf-8"))
+    assert prefs["assets/ui/hud.ui"]["view"]["grid"] == 12
+    assert prefs["assets/ui/settings.ui"]["view"]["zoom"] == 0.85
+    assert second.read_bytes() == second_bytes and manifest.read_text(encoding="utf-8") == original
+    driver.unlink()
+
+
 def replay_atlas(app, project):
     shutil.copyfile(SOURCE / "tests/scripts/blitui-atlas.bl", app / "atlas-driver.bl")
     x, y, width, height = map(float, run(BLIT, app, "atlas-driver.bl", "--", project, "measure").split())
@@ -134,6 +236,8 @@ def replay_viewport(app, root, packaged=None):
         measured = run(BLIT, app, "driver.bl", "--", root, "viewport_measure")
     else:
         measured = run(packaged, root, root, "viewport_measure")
+    # Measuring exercises and saves the view. Replay starts from the defaults.
+    (root / ".blitui/station.uiproject.canvas.json").unlink(missing_ok=True)
     (x, y, width, height, sample_x, sample_y, row_x, row_y, row_handle_x, row_handle_y,
      row_finish_x, row_finish_y) = map(float, measured.split())
     target_x, target_y = x + width * 96 / 320, y + height * 60 / 180
@@ -250,6 +354,26 @@ def replay_recovery(program, app, root, *entry):
     assert not list((root / ".blitui/recovery").glob("*.blrecover"))
 
 
+def verify_game_paths(app, stage):
+    root = stage / "DigGame"
+    root.mkdir()
+    shutil.copyfile(SOURCE / "assets/fonts/DejaVuSans.ttf", stage / "face.ttf")
+    (root / "main.bl").write_text(PATH_GAME, encoding="utf-8")
+    (root / "publish.json").write_text('''{
+        "name": "Path regression", "id": "org.blit.path-regression", "version": "1.0.0",
+        "entry": "main.bl", "assets": {"include": ["assets/ui/screen.ui"]}
+    }''', encoding="utf-8")
+    assert run(BLIT, app, "driver.bl", "--", root, "game_paths") == EXPECTED
+    # Deliberately start outside the game directory; ordinary loading uses the entry's root.
+    assert run(BLIT, stage, root / "main.bl") == "Game resources rendered"
+    if PACKAGE:
+        game = Path(run(BLIT, root, "build", "--backend", "vm").splitlines()[-1])
+        bundle = stage / "displaced-game"
+        shutil.copytree(game.parent, bundle)
+        shutil.rmtree(root)
+        assert run(bundle / game.name, stage) == "Game resources rendered"
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="blitui test ") as directory:
         stage = Path(directory)
@@ -258,17 +382,23 @@ def main():
         shutil.copyfile(SOURCE / "tests/scripts/blitui.bl", app / "driver.bl")
         shutil.copyfile(SOURCE / "tests/scripts/blitui-recovery.bl", app / "recovery-driver.bl")
         shutil.copyfile(SOURCE / "tests/scripts/blitui-viewport.bl", app / "viewport-driver.bl")
+        print("Verifying designer assets, fields and document persistence", flush=True)
         run(BLIT, app, "--check", "main.bl")
         verify_designer_assets(app)
+        replay_fields(app)
+        replay_persistence(app, stage / "persistence")
         for mode in ("welcome", "folder", "manifest", "blueprint", "theme", "workspace"):
             project = stage / mode
             prepare(project, mode)
             assert run(BLIT, app, "driver.bl", "--", project, mode) == EXPECTED
+        print("Replaying atlas, viewport, resources and recovery from source", flush=True)
         replay_atlas(app, stage / "theme")
         replay_viewport(app, stage / "viewport")
         replay_resource(app, stage / "resource")
+        verify_game_paths(app, stage)
         replay_recovery(BLIT, app, stage / "recovery", "driver.bl", "--")
         if PACKAGE:
+            print("Publishing and replaying the standalone designer", flush=True)
             run(BLIT, app, "--check", "driver.bl")
             player = Path(run(BLIT, app, "build", "driver.bl", "--backend", "vm").splitlines()[-1])
             assert not list(player.parent.rglob("*.bl"))

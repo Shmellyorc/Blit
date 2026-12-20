@@ -43,7 +43,7 @@ def copy_project(project, source_files):
 
 def publish(blit, project, name, source_files, artifact_dir, *, console=False):
     copy_project(project, source_files)
-    manifest = project / "publish.json"
+    manifest = project / "blit.project"
     data = (json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else
             {"name": name.replace("-", " ").title(), "id": f"org.blit.{name}", "version": "0.2.0"})
     if console:

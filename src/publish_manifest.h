@@ -36,6 +36,7 @@ typedef struct {
     Source source;
     FileBytes bytes;
     Heap heap;
+    Value document;
     Arena arena;
     char fallback_id[96];
     Text name, id, version, author, description, icon, category;

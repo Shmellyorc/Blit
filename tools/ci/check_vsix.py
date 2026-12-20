@@ -29,6 +29,9 @@ def verify(path):
                 raise ValueError(f"VSIX file differs from the source: {name}")
         if archive.read("extension/LICENSE.txt") != (root / "LICENSE").read_bytes():
             raise ValueError("VSIX license differs from the project license")
+        schema = "schemas/blit.project.schema.json"
+        if archive.read(f"extension/{schema}") != (root / schema).read_bytes():
+            raise ValueError("VSIX schema differs from the SDK schema")
         for directory, locked in packages.items():
             if not directory or locked.get("dev"):
                 continue

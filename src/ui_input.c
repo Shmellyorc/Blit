@@ -534,6 +534,15 @@ static size_t move_visual_caret(UiNode *node, size_t index, const UiEditInput *i
 
 const char *ui_apply_edit(UiNode *node, const UiEditInput *input, UiNotices *notices, bool *consumed)
 {
+    if (input->cancel && node->select_on_focus && node->kind == UI_SPINBOX) {
+        const char *failure = set_range_value(node, node->range.value, notices);
+        if (failure) return failure;
+        node->selection = 0;
+        node->caret = node->text.length;
+        ui_reset_caret_affinity(node);
+        *consumed = true;
+        return NULL;
+    }
     size_t start, end;
     selection_range(node, &start, &end);
     size_t caret = node->caret;
@@ -641,10 +650,27 @@ const char *ui_change_focus(UiInteraction *interaction, UiNode *node, UiResolve 
     }
     close_transient(interaction);
     interaction->focused = handle;
+    if (node && node->select_on_focus) {
+        node->selection = 0;
+        node->caret = node->text.length;
+        ui_reset_caret_affinity(node);
+    }
     size_t layer = focus_layer(interaction, node, resolve, context);
     if (layer != SIZE_MAX) interaction->overlays[layer].last_focus = handle;
     const char *failure = notice(previous, UI_EVENT_BLURRED, (Value){0}, notices);
     return failure ? failure : notice(node, UI_EVENT_FOCUSED, (Value){0}, notices);
+}
+
+const char *ui_set_select_on_focus(UiNode *node, bool enabled)
+{
+    if (node->kind != UI_TEXTBOX && node->kind != UI_SPINBOX) return "expected a TextBox or SpinBox";
+    node->select_on_focus = enabled;
+    return NULL;
+}
+
+bool ui_edit_cancel_first(const UiNode *node)
+{
+    return node && node->kind == UI_SPINBOX && node->select_on_focus;
 }
 
 static const char *set_range_value(UiNode *node, double value, UiNotices *notices)
@@ -1534,6 +1560,8 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
     }
     if (input->pointer_pressed) {
         UiNode *focus = ui_focusable(hit) ? hit : NULL;
+        interaction->preserve_focus_selection = focus && focus->select_on_focus &&
+            !object_handle_equal(interaction->focused, focus->handle);
         if (focus && focus->kind == UI_TABPANEL) {
             const UiPageLayout *pages = ui_pages(focus);
             if (pages->hovered < pages->count && !focus->children[pages->headers[pages->hovered].child_index]->style.enabled) {
@@ -1571,7 +1599,7 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
             int direction = input->pointer.y < focus->bounds.y + focus->bounds.height * 0.5 ? 1 : -1;
             failure = spin_step(focus, direction, notices);
             interaction->range_capture = direction > 0 ? UI_PART_INCREMENT : UI_PART_DECREMENT;
-        } else if (ui_editable(focus)) {
+        } else if (ui_editable(focus) && !interaction->preserve_focus_selection) {
             Vec2 origin = ui_text_origin(focus);
             pick_caret(focus, (Vec2){input->pointer.x - origin.x, input->pointer.y - origin.y});
             focus->selection = focus->caret;
@@ -1607,7 +1635,7 @@ static const char *pointer_input(UiInteraction *interaction, UiNode *root, UiNod
             failure = picker_pointer(interaction, pressed, pressed->bounds, input, notices);
         } else if (pressed->kind == UI_SPINBOX && range_button_direction(interaction->range_capture)) {
             *consumed |= input->pointer_down || input->pointer_released || input->pointer_canceled;
-        } else if (ui_editable(pressed) && !input->pointer_canceled && input->pointer_present &&
+        } else if (ui_editable(pressed) && !interaction->preserve_focus_selection && !input->pointer_canceled && input->pointer_present &&
                    (input->pointer_down || input->pointer_released) && !input->pointer_pressed) {
             Vec2 origin = ui_text_origin(pressed);
             pick_caret(pressed, (Vec2){input->pointer.x - origin.x, input->pointer.y - origin.y});

@@ -26,7 +26,7 @@ export fn resource(kind : string) -> string
     return ""
 end
 
-fn display(value : any, kind : string) -> string
+export fn display(value : any, kind : string) -> string
     if value == nil then return "" end
     if type(value) == "string" then return value end
     if kind == "vec2" then return "{value.x}, {value.y}" end
@@ -64,13 +64,19 @@ export fn editor(property : dict, authored : any) -> ui_node
         increment := 0
         if kind == "int" then increment = 1 end
         try
-            return ui.spinbox(property.minimum, property.maximum, value = value, increment = increment)
+            field := ui.spinbox(property.minimum, property.maximum, value = value, increment = increment)
+            ui.select_on_focus(field)
+            return field
         catch problem
-            return ui.textbox(display(value, kind))
+            field := ui.textbox(display(value, kind))
+            ui.select_on_focus(field)
+            return field
         end
     end
     if property.name == "text" then return ui.textarea(display(value, kind)) end
-    return ui.textbox(display(value, kind))
+    field := ui.textbox(display(value, kind))
+    ui.select_on_focus(field)
+    return field
 end
 
 export fn read(property : dict, editor : ui_node, original : any) -> any

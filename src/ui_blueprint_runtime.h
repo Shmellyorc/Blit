@@ -20,6 +20,8 @@ const char *ui_blueprint_prepare(UiAssets assets, Text path, UiPreparedBlueprint
                                  char detail[UI_BLUEPRINT_ERROR_BYTES]);
 const char *ui_blueprint_prepare_bytes(UiAssets assets, const FileBytes *bytes,
                                        UiPreparedBlueprint **result, char detail[UI_BLUEPRINT_ERROR_BYTES]);
+const char *ui_blueprint_prepare_draft(UiAssets assets, const FileBytes *bytes, bool authoring,
+                                       UiPreparedBlueprint **result, char detail[UI_BLUEPRINT_ERROR_BYTES]);
 void ui_blueprint_release(UiPreparedBlueprint *prepared);
 void ui_blueprint_retain(UiPreparedBlueprint *prepared);
 const char *ui_blueprint_instantiate(UiPreparedBlueprint *prepared, UiBlueprintInstanceContext context,

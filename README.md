@@ -30,8 +30,11 @@ package, and `blit build --xpack` for expansions. Blit selects the execution
 backend automatically when running or publishing a project. The
 [publishing reference](reference/publishing.md) covers asset selection and player
 distribution.
+The [project manifest reference](reference/project.md) covers `blit.project`,
+BlitUI discovery, offline editor support, and migration from legacy files.
 
-Pass `--check` to compile without running. Pass `--root PROJECT` when the entry file is below the root of your project.
+Pass `--check` to compile without running. Use `--root PROJECT` to override
+the root, or to set it when checking a nested entry script.
 
 Run `./build/blit examples/window.bl` to open the SDL3 window example or
 `./build/blit examples/blit_showcase.bl` to see animated masks, palettes and

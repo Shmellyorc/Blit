@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'editors/vscode/**'
+      - 'schemas/blit.project.schema.json'
       - 'tools/ci/check_vsix.py'
       - '.github/workflows/editor-extension.yml'
       - 'LICENSE'
@@ -27,6 +28,8 @@ jobs:
           stage="$RUNNER_TEMP/blit-extension"
           mkdir -p "$stage"
           cp -R editors/vscode/. "$stage"
+          mkdir -p "$stage/schemas"
+          cp schemas/blit.project.schema.json "$stage/schemas/"
           cp LICENSE "$stage/LICENSE"
           cd "$stage"
           npm ci --ignore-scripts --no-audit --no-fund

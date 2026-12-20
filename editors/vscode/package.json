@@ -15,7 +15,17 @@
     "vscode-languageclient": "9.0.1"
   },
   "contributes": {
+    "jsonValidation": [
+      {
+        "fileMatch": "blit.project",
+        "url": "./schemas/blit.project.schema.json"
+      }
+    ],
     "languages": [
+      {
+        "id": "json",
+        "filenames": ["blit.project"]
+      },
       {
         "id": "blit",
         "aliases": ["Blit", "blit"],

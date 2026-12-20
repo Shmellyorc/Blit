@@ -2,6 +2,8 @@
 #include "archive.h"
 #include "json.h"
 #include "paths.h"
+#include "project_manifest.h"
+#include "publish_manifest.h"
 #include "ui_asset.h"
 #include "ui_blueprint_author.h"
 #include "ui_theme_asset.h"
@@ -102,15 +104,17 @@ static bool in_range(Value value, double minimum, double maximum)
     return isfinite(number) && number >= minimum && number <= maximum;
 }
 
-static const char *validate_settings(Heap *heap, Value settings, StringBuilder *detail)
+const char *ui_workspace_validate_settings(Heap *heap, Value settings, bool legacy, StringBuilder *detail)
 {
     if (settings.kind != VALUE_DICT) return "expected a UI project settings object";
-    Value version = field(heap, settings, "version");
-    int64_t number;
-    if (!value_as_integer(version, &number) || number != 1) return "expected UI project version 1";
-    if (!string_field(field(heap, settings, "name")).length) return "a UI project requires a nonempty name";
-    Value id = field(heap, settings, "id");
-    if (id.kind != VALUE_NIL && !string_field(id).length) return "project ID must be a nonempty string";
+    if (legacy) {
+        Value version = field(heap, settings, "version");
+        int64_t number;
+        if (!value_as_integer(version, &number) || number != 1) return "expected UI project version 1";
+        if (!string_field(field(heap, settings, "name")).length) return "a UI project requires a nonempty name";
+        Value id = field(heap, settings, "id");
+        if (id.kind != VALUE_NIL && !string_field(id).length) return "project ID must be a nonempty string";
+    }
     for (size_t i = 0; i < sizeof locations / sizeof *locations; ++i) {
         const char *failure = validate_locations(heap, settings, locations[i], detail);
         if (failure) return failure;
@@ -151,7 +155,7 @@ static const char *validate_settings(Heap *heap, Value settings, StringBuilder *
     return failure;
 }
 
-static const char *find_manifest(const char *root, char **manifest)
+const char *ui_workspace_find_legacy(const char *root, char **manifest)
 {
     FileNames entries = {0};
     int status = file_list(root, &entries);
@@ -173,8 +177,8 @@ static const char *find_manifest(const char *root, char **manifest)
 static const char *manifest_destination(const char *normalized, char **root, char **manifest)
 {
     Text name = path_basename(normalized);
-    if (!workspace_suffix(name, ".uiproject") || !archive_path_valid(name))
-        return "expected a .uiproject manifest path";
+    if ((!project_manifest_canonical(normalized) && !workspace_suffix(name, ".uiproject")) || !archive_path_valid(name))
+        return "expected blit.project or a legacy .uiproject manifest";
     char *directory = path_directory(normalized);
     *root = directory ? path_real(directory, true) : NULL;
     free(directory);
@@ -184,7 +188,7 @@ static const char *manifest_destination(const char *normalized, char **root, cha
     return NULL;
 }
 
-static const char *read_manifest(UiWorkspaceContext context, const char *manifest, Value *settings)
+const char *ui_workspace_read(UiWorkspaceContext context, const char *manifest, Value *settings)
 {
     FileStream stream;
     FileBytes bytes = {0};
@@ -212,52 +216,131 @@ static const char *read_manifest(UiWorkspaceContext context, const char *manifes
     return failure;
 }
 
+// The editor still uses the version-1 settings view. Only authoring fields are
+// copied into/out of ui; name, id and the publishing version live at the root.
+HeapStatus ui_workspace_copy_authoring(Heap *heap, Value from, Value to)
+{
+    size_t count = 0;
+    HeapStatus status = heap_count(heap, from, &count);
+    for (size_t i = 0; !status && i < count; ++i) {
+        HeapEntry entry;
+        status = heap_entry(heap, from, i, &entry);
+        if (status) break;
+        Text key = string_field(entry.key);
+        if (text_equal(key, text_from_cstr("name")) || text_equal(key, text_from_cstr("id")) ||
+            text_equal(key, text_from_cstr("version"))) continue;
+        status = heap_dict_set(heap, to, entry.key, entry.value, TYPE_ANY);
+    }
+    return status;
+}
+
+static const char *workspace_publish_error(UiWorkspaceContext context, const char *manifest,
+                                           const Diagnostic *diagnostic)
+{
+    string_builder_append(context.detail, text_from_cstr(manifest));
+    string_builder_append(context.detail, text_from_cstr(": "));
+    string_builder_append(context.detail, text_from_cstr(diagnostic->message));
+    return "invalid project manifest";
+}
+
 const char *ui_workspace_open(UiWorkspaceContext context, Text path, Value *result)
 {
-    char *normalized = NULL, *root = NULL, *manifest = NULL, *blueprint = NULL;
+    char *normalized = NULL, *root = NULL, *manifest = NULL, *blueprint = NULL, *requested_root = NULL;
     const char *failure = path_normalize(path, &normalized);
     bool exists = true;
     if (!failure) {
-        root = path_real(normalized, true);
-        if (root) {
-            failure = find_manifest(root, &manifest);
-            exists = manifest != NULL;
-            if (!failure && !exists) manifest = path_combine(root, text_from_cstr("ui.uiproject"));
-            if (!failure && !manifest) failure = "out of memory resolving UI project manifest";
+        Text name = path_basename(normalized);
+        if (!project_manifest_canonical(normalized) && !workspace_suffix(name, ".uiproject"))
+            requested_root = path_real(normalized, true);
+        if (requested_root) {
+            root = path_combine("", text_from_cstr(requested_root));
         } else if (ui_blueprint_path(text_from_cstr(normalized))) {
             blueprint = path_real(normalized, false);
             root = blueprint ? path_directory(blueprint) : NULL;
             if (!root) failure = "cannot resolve selected UI blueprint";
-            while (!failure && !manifest) {
-                failure = find_manifest(root, &manifest);
-                if (failure || manifest) break;
-                char *parent = path_directory(root);
-                if (!parent || strcmp(root, parent) == 0 || strlen(parent) >= strlen(root)) {
-                    failure = "no .uiproject manifest found for selected blueprint";
-                    free(parent);
-                    break;
-                }
-                free(root);
-                root = parent;
-            }
         } else {
             failure = manifest_destination(normalized, &root, &manifest);
         }
     }
+    if (!failure && !root) failure = "cannot resolve project directory";
+    if (!failure && !manifest) {
+        int found = project_manifest_find(root, &manifest);
+        if (!found) {
+            free(root);
+            root = path_directory(manifest);
+            if (!root) failure = "cannot resolve project directory";
+        } else if (found != ENOENT) {
+            if (manifest) string_builder_append(context.detail, text_from_cstr(manifest));
+            failure = "cannot read a regular blit.project manifest";
+        }
+        while (!failure && !manifest) {
+            failure = ui_workspace_find_legacy(root, &manifest);
+            if (failure || manifest) break;
+            char *parent = path_directory(root);
+            if (!parent || strlen(parent) >= strlen(root)) {
+                free(parent);
+                if (blueprint) failure = "no blit.project or legacy .uiproject found for selected blueprint";
+                break;
+            }
+            free(root);
+            root = parent;
+        }
+        if (!failure && !manifest) {
+            free(root);
+            root = path_combine("", text_from_cstr(requested_root));
+            exists = false;
+            manifest = root ? path_combine(root, text_from_cstr(BLIT_PROJECT_FILE)) : NULL;
+            if (!manifest) failure = "cannot allocate project manifest path";
+        }
+    }
 
     Text selected = {0};
-    if (!failure && blueprint) {
+    if (!failure && blueprint && path_contains(root, blueprint)) {
         size_t length = strlen(root);
         selected = text_from_cstr(blueprint + length + (root[length - 1] != '/'));
         if (!ui_blueprint_path(selected) || !archive_path_valid(selected)) failure = "invalid selected blueprint path";
-    }
+    } else if (!failure && blueprint) failure = "selected blueprint lies outside the project";
     Value settings = {0}, project = {0};
     Heap *heap = context.heap;
     HeapStatus status = HEAP_OK;
-    if (!failure && exists) {
+    bool canonical = !failure && project_manifest_canonical(manifest);
+    if (!failure && exists && canonical) {
+        FileInfo info;
+        PublishManifest publish = {0};
+        Diagnostic diagnostic = {0};
+        int check = file_info_nofollow(manifest, &info);
+        if (check || info.kind != FILE_REGULAR) failure = "cannot resolve blit.project as a regular file";
+        else if (!publish_manifest_load(&publish, manifest, path_basename(root), false, &diagnostic))
+            failure = workspace_publish_error(context, manifest, &diagnostic);
+        Value document = {0};
+        size_t position = 0;
+        if (!failure) failure = json_parse(heap, (Text){publish.source.data, publish.source.length}, context.frame,
+                                          context.site, &document, &position);
+        Value ui = field(heap, document, "ui");
+        if (!failure && ui.kind != VALUE_NIL)
+            failure = ui_workspace_validate_settings(heap, ui, false, context.detail);
+        if (!failure) {
+            if (ui.kind == VALUE_NIL) status = make_dict(context, &settings);
+            else status = heap_dict_remove(heap, document, value_string(text_from_cstr("ui")), context.frame, &settings);
+            if (!status && ui.kind != VALUE_NIL) {
+                const char *identity[] = {"name", "id", "version"};
+                for (size_t i = 0; !status && i < sizeof identity / sizeof *identity; ++i) {
+                    Value dropped = {0};
+                    status = heap_dict_remove(heap, settings, value_string(text_from_cstr(identity[i])), context.frame, &dropped);
+                    if (!status && value_is_managed(dropped)) heap_free(heap, dropped);
+                    else value_release(dropped);
+                }
+            }
+            if (!status) status = put_text(heap, settings, "name", publish.name);
+            if (!status) status = put_text(heap, settings, "id", publish.id);
+            if (!status) status = put(heap, settings, "version", value_integer(1));
+        }
+        if (value_is_managed(document)) heap_free(heap, document);
+        publish_manifest_destroy(&publish);
+    } else if (!failure && exists) {
         char *file = file_project_asset_path(root, path_basename(manifest));
-        failure = file ? read_manifest(context, file, &settings) : "cannot resolve UI project manifest";
-        if (!failure) failure = validate_settings(heap, settings, context.detail);
+        failure = file ? ui_workspace_read(context, file, &settings) : "cannot resolve UI project manifest";
+        if (!failure) failure = ui_workspace_validate_settings(heap, settings, true, context.detail);
         free(file);
     } else if (!failure) {
         status = make_dict(context, &settings);
@@ -268,6 +351,9 @@ const char *ui_workspace_open(UiWorkspaceContext context, Text path, Value *resu
     if (!failure && status == HEAP_OK) status = put_text(heap, project, "root", text_from_cstr(root));
     if (!failure && status == HEAP_OK) status = put_text(heap, project, "manifest", text_from_cstr(manifest));
     if (!failure && status == HEAP_OK) status = put(heap, project, "exists", value_bool(exists));
+    if (!failure && status == HEAP_OK && requested_root)
+        status = put_text(heap, project, "directory", text_from_cstr(requested_root));
+    if (!failure && status == HEAP_OK) status = put(heap, project, "canonical", value_bool(canonical));
     if (!failure && status == HEAP_OK && selected.length) status = put_text(heap, project, "selected", selected);
     if (!failure && status == HEAP_OK) status = put(heap, project, "settings", settings);
     if (!failure && status != HEAP_OK) failure = heap_status_message(status);
@@ -280,28 +366,72 @@ const char *ui_workspace_open(UiWorkspaceContext context, Text path, Value *resu
     free(manifest);
     free(root);
     free(normalized);
+    free(requested_root);
     return failure;
 }
 
 const char *ui_workspace_save(UiWorkspaceContext context, Text path, Value settings)
 {
-    const char *failure = validate_settings(context.heap, settings, context.detail);
+    Heap *heap = context.heap;
+    const char *failure = ui_workspace_validate_settings(heap, settings, true, context.detail);
     char *normalized = NULL, *root = NULL, *manifest = NULL;
     Value encoded = {0};
     if (!failure) failure = path_normalize(path, &normalized);
     if (!failure) failure = manifest_destination(normalized, &root, &manifest);
-    if (!failure) failure = json_encode_pretty(context.heap, settings, MANIFEST_LIMIT, &encoded);
+    bool canonical = !failure && project_manifest_canonical(manifest);
+    Value document = canonical ? (Value){0} : settings;
+    FileInfo info;
+    int existing = failure ? ENOENT : file_info_nofollow(manifest, &info);
+    if (!failure && existing != ENOENT && (existing || info.kind != FILE_REGULAR))
+        failure = "manifest must be a regular file";
+    if (!failure && canonical) {
+        HeapStatus status = HEAP_OK;
+        if (existing == ENOENT) {
+            status = make_dict(context, &document);
+            if (!status) status = put(heap, document, "name", field(heap, settings, "name"));
+            Value id = field(heap, settings, "id");
+            if (!status && id.kind != VALUE_NIL) status = put(heap, document, "id", id);
+        } else failure = ui_workspace_read(context, manifest, &document);
+        if (!failure && document.kind != VALUE_DICT) failure = "expected a project manifest object";
+        if (!failure && !status) {
+            Value ui = field(heap, document, "ui");
+            if (ui.kind == VALUE_NIL) {
+                status = make_dict(context, &ui);
+                if (!status) status = put(heap, document, "ui", ui);
+            } else failure = ui_workspace_validate_settings(heap, ui, false, context.detail);
+            if (!failure && !status) status = ui_workspace_copy_authoring(heap, settings, ui);
+        }
+        if (!failure && status) failure = heap_status_message(status);
+    }
+    if (!failure) failure = json_encode_pretty(heap, document, MANIFEST_LIMIT, &encoded);
     if (!failure) {
-        FileInfo info;
-        int status = file_info_nofollow(manifest, &info);
-        if (status != ENOENT && (status || info.kind != FILE_REGULAR)) failure = "manifest must be a regular file";
-        else {
-            Text text = value_string_text(encoded);
-            status = file_replace_bytes(manifest, (const uint8_t *)text.data, text.length);
+        Text text = value_string_text(encoded);
+        if (canonical) {
+            PublishManifest validation = {0};
+            Diagnostic diagnostic = {0};
+            FileBytes bytes = {.data = malloc(text.length), .count = text.length};
+            if (!bytes.data) failure = "cannot allocate project manifest";
+            else {
+                memcpy(bytes.data, text.data, text.length);
+                if (!publish_manifest_decode(&validation, manifest, bytes, false, path_basename(root), &diagnostic))
+                    failure = workspace_publish_error(context, manifest, &diagnostic);
+            }
+            publish_manifest_destroy(&validation);
+        }
+        if (!failure) {
+            int status;
+            if (existing == ENOENT && canonical) {
+                StagedFile stage = {0};
+                status = file_stage(manifest, &stage);
+                if (!status) status = file_write(&stage.file, (const uint8_t *)text.data, text.length);
+                if (!status) status = file_commit_new(&stage, manifest);
+                file_discard(&stage);
+            } else status = file_replace_bytes(manifest, (const uint8_t *)text.data, text.length);
             if (status) failure = strerror(status);
         }
     }
     value_release(encoded);
+    if (canonical && value_is_managed(document)) heap_free(heap, document);
     free(manifest);
     free(root);
     free(normalized);
@@ -326,7 +456,7 @@ typedef struct {
     FileNames files; // Borrows paths from visited.
     Text *component_locations; // Borrows strings from settings.
     size_t component_location_count;
-    bool all_components;
+    bool all_components, default_components;
 } WorkspaceScan;
 
 static uint64_t workspace_path_hash(Text path)
@@ -390,7 +520,7 @@ static void destroy_workspace_scan(WorkspaceScan *scan)
 static const char *asset_kind(Text path)
 {
     static const char *const images[] = {".png", ".jpg", ".jpeg", ".bmp", ".webp"};
-    static const char *const fonts[] = {".ttf", ".otf", ".ttc", ".woff", ".woff2"};
+    static const char *const fonts[] = {".ttf", ".otf", ".ttc", ".otc", ".woff", ".woff2", ".pcf", ".bdf", ".fon", ".fnt"};
     if (ui_blueprint_path(path)) return "blueprint";
     if (ui_theme_path(path)) return "theme";
     for (size_t i = 0; i < sizeof images / sizeof *images; ++i) {
@@ -516,7 +646,10 @@ static const char *scan_project(WorkspaceScan *scan, Value project, char **root)
     if (!*root) return "cannot resolve UI project directory";
     scan->root = *root;
     scan->settings = field(heap, project, "settings");
-    const char *failure = validate_settings(heap, scan->settings, scan->context.detail);
+    Value canonical = field(heap, project, "canonical");
+    scan->default_components = canonical.kind == VALUE_BOOL && canonical.as.boolean &&
+                               field(heap, scan->settings, "components").kind == VALUE_NIL;
+    const char *failure = ui_workspace_validate_settings(heap, scan->settings, true, scan->context.detail);
     if (failure) return failure;
     HeapStatus status = HEAP_OK;
     for (size_t i = 0; !status && i < sizeof locations / sizeof *locations; ++i) {
@@ -578,6 +711,15 @@ static HeapStatus index_component_locations(WorkspaceScan *scan)
 static bool is_component(const WorkspaceScan *scan, Text file)
 {
     if (scan->all_components) return true;
+    if (scan->default_components) {
+        for (size_t start = 0; start < file.length;) {
+            const char *slash = memchr(file.data + start, '/', file.length - start);
+            if (!slash) break;
+            if (text_equal((Text){file.data + start, (size_t)(slash - file.data - start)}, text_from_cstr("components")))
+                return true;
+            start = (size_t)(slash - file.data) + 1;
+        }
+    }
     size_t count = scan->component_location_count;
     if (!count) return false;
     const Text *entries = scan->component_locations;
@@ -761,7 +903,7 @@ static const char *stage_rebuild(Rebuild *rebuild, Text path, size_t index, Stri
     if (!failure) failure = ui_blueprint_recompile(rebuild->root, path, &original, read_rebuilt, rebuild, &compiled, detail);
     bool changed = !failure && (original.count != compiled.count || memcmp(original.data, compiled.data, original.count) != 0);
     if (changed && rebuild->validation.vfs) {
-        failure = ui_blueprint_author_instance(rebuild->validation, rebuild->instance, path, &compiled, NULL, rebuild->issue);
+        failure = ui_blueprint_author_instance(rebuild->validation, rebuild->instance, path, &compiled, false, NULL, rebuild->issue);
     }
     if (changed && !failure) {
         ui_asset_revision_bytes(&original, asset->before);

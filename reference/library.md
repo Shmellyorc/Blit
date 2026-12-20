@@ -698,11 +698,13 @@ effect or its bus is removed. A bus holds up to 16 effects, with a total of
 | `input.mouse_canceled() -> bool` | Reports that the current input sample canceled mouse interaction, such as when the window lost focus. Check it before committing a custom drag on release. Focus loss still produces the usual button release edges. Retained UI handles cancellation automatically. |
 | `input.mouse_position()`, `input.mouse_delta()` | Return position and accumulated movement in logical window coordinates. Position requires a window. |
 | `input.mouse_wheel()` | Returns accumulated horizontal and vertical wheel movement as a `vec2`, including fractional scroll values. |
+| `input.dropped_files()` | Returns an owned array of up to 32 UTF-8 desktop file paths delivered to the window in the current input poll. File drops are not captured by input replay. |
 | `input.poll()` | Reads the next input batch in a manual loop. `window.poll()` also reads input. Automatic frames pump events before running callbacks. |
 
-Use `"Left GUI"` and `"Right GUI"` as portable physical names for the
-Windows, Command and Super keys. Platform names supplied by SDL also work.
-Binding capture and completion use the portable names for these keys.
+Use `"Left Alt"` and `"Right Alt"` for Alt or Option, and `"Left GUI"`
+and `"Right GUI"` for Windows, Command or Super. Platform names supplied
+by SDL also work. Binding capture and completion use the portable names
+for these keys.
 `input.key_pressed("S", shortcut = true)` still detects the chord when the
 modifier is released before the next input poll.
 
@@ -1845,10 +1847,10 @@ theme selector and its skin parts.
 | `ui.instantiate(definition : ui_blueprint) -> ui_node` | Build an independent retained tree from a prepared definition. Free the returned root or transfer it to a UI owner. |
 | `ui.load(path : string) -> ui_node` | Prepare and instantiate a binary blueprint in one call. |
 | `ui.read_blueprint(path : string, root : string = project) -> dict` | Read the editable tree of a local blueprint. Free the owned result after editing. |
-| `ui.save_blueprint(path : string, tree : dict, root : string = project, expected_revision : string, validate : bool = false) -> string` | Compile a data-only tree, check dependencies, atomically write the local file and return its content revision. With `validate = true`, also resolve its media and construct a temporary runtime instance before writing. BlitUI enables this when saving. |
+| `ui.save_blueprint(path : string, tree : dict, root : string = project, expected_revision : string, validate : bool = false, authoring : bool = false, source : string = path) -> string` | Compile a data-only tree, check dependencies, atomically write the local file and return its content revision. Set `validate = true` to also construct a temporary instance using the selected validation mode. In authoring mode, pass the original project-relative blueprint as `source` when saving under a different path so unresolved linked components can reuse its saved layout. |
 | `ui.check_blueprint(path : string, root : string = working directory) -> void` | Check a saved local blueprint, including its dependency graph and runtime construction. An error identifies the file or dependency chain. Used by `blitui check`. |
 | `ui.asset_revision(path : string, root : string = project) -> string` | Return the content revision of a local blueprint or theme, or an empty string when the file is absent. |
-| `ui.preview_blueprint(path : string, tree : dict, root : string = project) -> ui_node` | Compile a draft and instantiate it through the runtime. Use its intended save path for dependency validation. |
+| `ui.preview_blueprint(path : string, tree : dict, root : string = project, authoring : bool = false) -> ui_node` | Compile a draft and instantiate it through the runtime. Use its intended save path for dependency validation. Authoring mode permits an incomplete resource preview while retaining the draft's references. |
 
 Pass a revision from `ui.asset_revision` as `expected_revision` to guard a
 blueprint or theme save. An empty expected revision requires a new file.
@@ -1893,8 +1895,8 @@ resource descriptors and property value types.
 
 | Function | Behavior |
 | --- | --- |
-| `ui.open_project(path : string = ".") -> dict` | Open a directory or a `.uiproject` file. When given a `.ui` file, find the closest ancestor directory with a manifest and record the selected blueprint. |
-| `ui.save_project(path : string, settings : dict)` | Validate and write a human-readable version 1 `.uiproject` manifest. |
+| `ui.open_project(path : string = ".") -> dict` | Discover `blit.project` from a directory or `.ui` file, or open an explicit `blit.project` or legacy `.uiproject`. Returns the project `root`, `manifest`, `exists`, `canonical` and authoring `settings`; a directory argument also returns its resolved `directory`, and a blueprint adds `selected`. |
+| `ui.save_project(path : string, settings : dict)` | Write the workspace settings view. With an existing `blit.project`, update the `ui` section without modifying publishing properties. Explicit legacy `.uiproject` paths still write version 1 workspace files. |
 | `ui.project_assets(project : dict) -> dict` | Discover project assets, authored dependency links and resource paths. Return an `assets` array and an `issues` array. |
 | `ui.rebuild_project(project : dict, changed = "", revisions = false, validate = false) -> array` | Recompile dependents of a saved blueprint in dependency order. Omit `changed` or pass an empty string to rebuild all linked blueprints in the workspace. Return the paths whose compiled bytes changed. With `revisions`, return records with `path`, `before`, and `after` content revisions. With `validate`, construct temporary instances of the changed outputs before replacing any rebuilt file. BlitUI enables this check. |
 
@@ -2046,8 +2048,8 @@ camera. Layout and typography queries can be exercised before opening a GPU.
 | `ui.theme_create() -> ui_theme` | Creates a theme that can be shared by several UI trees. |
 | `ui.load_theme(path : string) -> ui_theme` | Loads a binary `.uitheme` asset and prepares its referenced fonts and images. |
 | `ui.read_theme(path : string, root : string = project) -> dict` | Reads the editable data of a local theme asset. |
-| `ui.save_theme(path : string, document : dict, root : string = project, expected_revision : string) -> string` | Validates a theme document and its resources, writes a portable `.uitheme` asset, and returns its content revision. |
-| `ui.preview_theme(document : dict, root : string = project) -> ui_theme` | Prepares a draft as a retained theme for preview. |
+| `ui.save_theme(path : string, document : dict, root : string = project, expected_revision : string, authoring : bool = false) -> string` | Validates a theme document and its resources, writes a portable `.uitheme` asset, and returns its content revision. Authoring mode validates the document structure and defers media checks. |
+| `ui.preview_theme(document : dict, root : string = project, repair_from : dict, authoring : bool = false) -> ui_theme` | Prepares a draft as a retained theme. Use `repair_from` with ordinary validation to preview a repair while tolerating still-missing references from the previous document. Authoring mode previews the available media while preserving unresolved references in the draft. |
 | `ui.theme_info() -> dict` | Returns owned metadata for the editable style fields and palette names in a binary theme rule. Free the result after use. |
 | `ui.theme_style(theme, control, size, minimum, padding, margin, spacing, horizontal, vertical, font, font_size, text_align, variation = "")` | Sets supplied layout and typography defaults. Use `ui.align` for placement, `font.align` for text, and nil to clear the rule's font. |
 | `ui.theme_colors(theme, control, text, surface, hover, pressed, disabled, accent, focus, background, variation = "")` | Sets supplied palette colors. Surface and interaction colors apply to built-in controls. Accent colors apply to indicators and focus colors apply to the focus outline. Use background for a flat fill on any node. |
@@ -2179,6 +2181,7 @@ copies of collections retain the same theme resource through a separate handle.
 | --- | --- |
 | `ui.update(root, position = vec2(0, 0), size) -> bool` | Lays out the tree, handles the current input batch, updates hover and focus, and emits signals. It returns true if the UI consumed input. Supply the same position and size to update and draw. |
 | `ui.focus(node = nil)`, `ui.focused() -> ui_node` | Focus an enabled, visible control, clear focus with nil, or read a borrow of the currently focused control. Invisible and disabled ancestors exclude their descendants. Focusing a laid-out control scrolls it into view. |
+| `ui.select_on_focus(node, enabled = true)` | Opt a TextBox or SpinBox into selecting its contents when it receives focus. Later clicks in an already focused field place the caret normally. |
 | `ui.activate(node)` | Activates a visible, enabled control. For popup buttons, focuses the button and opens or closes its popup. |
 
 Call `ui.update` once per input poll, ordinarily in `update(delta)` before
@@ -3222,6 +3225,9 @@ Use `utc`, `local` or a signed offset such as `+05:30` as a zone. UTC and fixed 
 | `memory()` | Returns an owned dictionary with `total` and `available` physical memory in bytes. |
 | `language()` | Returns the preferred host language tag, or `und` when no language is selected. |
 | `arguments()` | Returns an owned array of script arguments. Use `blit entry.bl -- argument ...`. |
+| `start_instance(arguments)` | Starts one managed child instance of the same source entry or packaged game on a real clock. Pass an array of up to 64 strings. Arguments are passed directly, not through a shell. |
+| `instance_status()` | Returns the child exit status once and clears its slot, or nil when there is no completed child. |
+| `stop_instance()` | Stops and releases the managed child. The parent also stops it when its VM shuts down. |
 | `battery()` | Returns an owned dictionary containing `percent` and `charging`, or nil when the host has no readable battery. |
 | `get_clipboard()`, `set_clipboard(text)` | Read and write Unicode text through the desktop session. A Linux Wayland or X11 window uses SDL's clipboard. Without a window, Linux uses `wl-clipboard` or `xclip`. |
 | `open_url(url)`, `open_folder(path)` | Send an absolute URL or an existing host directory to the desktop handler. |

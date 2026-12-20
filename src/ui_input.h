@@ -84,6 +84,7 @@ typedef struct {
     bool pointer_outside;
     int64_t pressed_item;
     bool pressed_item_marker;
+    bool preserve_focus_selection;
     bool processed;
 } UiInteraction;
 
@@ -125,6 +126,7 @@ typedef struct {
     bool delete_key;
     bool activate;
     bool submit;
+    bool cancel;
     bool select_all;
     bool cut;
 } UiEditInput;
@@ -184,6 +186,8 @@ const char *ui_set_composition(UiNode *node, Text text, int64_t start, int64_t l
 bool ui_composing(const UiNode *node);
 void ui_clear_composition(UiNode *node);
 const char *ui_change_focus(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices);
+const char *ui_set_select_on_focus(UiNode *node, bool enabled);
+bool ui_edit_cancel_first(const UiNode *node);
 void ui_reveal_focus(const UiNode *node);
 const char *ui_pick(const UiInteraction *interaction, UiNode *root, UiNode *sample, Vec2 point, Rect viewport,
                     UiResolve resolve, void *context, UiNode **result);

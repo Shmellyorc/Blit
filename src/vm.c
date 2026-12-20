@@ -317,6 +317,7 @@ struct Vm {
     Heap heap;
     Vfs vfs;
     HostProcesses host_processes;
+    SDL_Process *instance;
     Graphics *graphics;
     Input *input;
     InputTrace input_trace;
@@ -1298,6 +1299,61 @@ enum { DIALOG_POLL_NANOSECONDS = 10000000 };
 static bool valid_dialog_text(Text text, size_t limit)
 {
     return text.length <= limit && (!text.length || (!memchr(text.data, '\0', text.length) && valid_utf8(text)));
+}
+
+static bool native_instance(Vm *vm, const Frame *frame, NativeId id, const Slot *args, Value *result)
+{
+    if (id == NATIVE_SYSTEM_STOP_INSTANCE) {
+        instance_stop(&vm->instance);
+        return true;
+    }
+    if (id == NATIVE_SYSTEM_INSTANCE_STATUS) {
+        int status;
+        *result = (Value){.kind = VALUE_NIL};
+        if (vm->instance && !instance_poll(vm->instance, &status)) return true;
+        if (vm->instance) {
+            instance_stop(&vm->instance);
+            *result = value_integer(status);
+        }
+        return true;
+    }
+    if (vm->instance) return runtime_error(vm, frame, "stop the running instance before starting another");
+    if (vm->virtual_time) return runtime_error(vm, frame, "starting an instance requires a real clock");
+    const Program *program = vm->program;
+    const char *entry = vm->options->base_archive ? NULL : program->entry->source.path;
+    if (!vm->options->base_archive && (program->from_image || !entry)) {
+        return runtime_error(vm, frame, "starting an instance requires source or a packaged executable");
+    }
+    size_t count = 0;
+    Span span = active_span(frame);
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, args[0].value, &count))) return false;
+    if (count > 64) return runtime_error(vm, frame, "starting an instance accepts at most 64 arguments");
+    char *arguments[64] = {0};
+    bool ok = true;
+    for (size_t i = 0; ok && i < count; ++i) {
+        Value item;
+        ok = check_heap(vm, frame, span, heap_array_get(&vm->heap, args[0].value, i, &item));
+        if (!ok) break;
+        Text text = value_string_text(item);
+        if (value_type(item) != TYPE_STRING || !valid_dialog_text(text, 16384)) {
+            ok = runtime_error(vm, frame, "instance arguments must be UTF-8 strings without zero bytes");
+            break;
+        }
+        arguments[i] = malloc(text.length + 1);
+        if (!arguments[i]) {
+            ok = runtime_error(vm, frame, "out of memory preparing instance arguments");
+            break;
+        }
+        if (text.length) memcpy(arguments[i], text.data, text.length);
+        arguments[i][text.length] = '\0';
+    }
+    if (ok) {
+        char error[256];
+        vm->instance = instance_start(entry, program->root, arguments, count, error, sizeof error);
+        if (!vm->instance) ok = vm_error(vm, frame, span, "BL5001", "system.start_instance: %s", error);
+    }
+    for (size_t i = 0; i < count; ++i) free(arguments[i]);
+    return ok;
 }
 
 static bool native_dialog(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, bool awaited)
@@ -5957,6 +6013,28 @@ static bool native_input_touch(Vm *vm, const Frame *frame, bool changed, Value *
     return check_heap(vm, frame, span, status);
 }
 
+static bool native_dropped_files(Vm *vm, const Frame *frame, Value *result)
+{
+    size_t count;
+    const Text *paths = input_dropped_files(vm->input, &count);
+    Span span = active_span(frame);
+    AllocationSite site = {&frame->fn->module->source, span};
+    HeapStatus status = heap_make_array(&vm->heap, TYPE_STRING, 0, frame->id, site, result);
+    if (!check_heap(vm, frame, span, status)) return false;
+    for (size_t i = 0; status == HEAP_OK && i < count; ++i) {
+        Value item = {0};
+        if (!valid_utf8(paths[i])) continue;
+        if (!owned_string(vm, frame, paths[i], &item)) {
+            heap_free(&vm->heap, *result);
+            return false;
+        }
+        status = heap_array_add(&vm->heap, *result, item, false);
+        value_release(item);
+    }
+    if (status != HEAP_OK) heap_free(&vm->heap, *result);
+    return check_heap(vm, frame, span, status);
+}
+
 static bool native_input_window(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     const char *failure;
@@ -8468,13 +8546,14 @@ static const char *ui_author_write(const char *root, Text path, const FileBytes 
 }
 
 static const char *ui_author_instance(Vm *vm, UiBlueprintInstanceContext context, const char *root, Text path,
-                                      const FileBytes *compiled, Value *preview, char issue[UI_BLUEPRINT_ERROR_BYTES])
+                                      const FileBytes *compiled, bool authoring, Value *preview,
+                                      char issue[UI_BLUEPRINT_ERROR_BYTES])
 {
     Vfs workspace = {0};
     const char *failure = vfs_init(&workspace, root);
     if (!failure) {
         UiAssets assets = {&workspace, &vm->images, &vm->fonts};
-        failure = ui_blueprint_author_instance(assets, context, path, compiled, preview, issue);
+        failure = ui_blueprint_author_instance(assets, context, path, compiled, authoring, preview, issue);
     }
     vfs_destroy(&workspace);
     return failure;
@@ -8508,12 +8587,16 @@ static bool native_ui_author_blueprint(Vm *vm, const Frame *frame, NativeId oper
         failure = ui_blueprint_open_tree(&vm->heap, frame->id, site, root, path, result);
     } else if (!failure && check) {
         failure = ui_blueprint_check_asset(root, path, NULL, &detail);
-        if (!failure) failure = ui_author_instance(vm, context, root, path, NULL, NULL, issue);
+        if (!failure) failure = ui_author_instance(vm, context, root, path, NULL, false, NULL, issue);
     } else if (!failure) {
         FileBytes compiled = {0};
-        failure = ui_blueprint_compile_tree(&vm->heap, args[1].value, root, path, &compiled, &detail);
+        const Slot *mode = &args[save ? 5 : 3];
+        bool authoring = mode->bound && mode->value.as.boolean;
+        Text source = save && args[6].bound ? value_string_text(args[6].value) : path;
+        failure = authoring ? ui_blueprint_compile_draft(&vm->heap, args[1].value, root, path, source, &compiled, &detail) :
+                              ui_blueprint_compile_tree(&vm->heap, args[1].value, root, path, &compiled, &detail);
         if (!failure && (!save || (args[4].bound && args[4].value.as.boolean))) {
-            failure = ui_author_instance(vm, context, root, path, &compiled, save ? NULL : result, issue);
+            failure = ui_author_instance(vm, context, root, path, &compiled, authoring, save ? NULL : result, issue);
         }
         if (!failure && save) {
             failure = ui_author_write(root, path, &compiled, &args[3], revision);
@@ -8591,13 +8674,16 @@ static bool native_ui_theme_asset(Vm *vm, const Frame *frame, NativeId operation
             if (!failure) failure = ui_theme_compile_document(&vm->heap, args[save ? 1 : 0].value, &definition, &detail);
             if (!failure) failure = ui_theme_encode(&definition, &bytes);
             bool repair = preview && args[2].bound;
+            const Slot *mode = &args[save ? 4 : 3];
+            bool authoring = mode->bound && mode->value.as.boolean;
             if (!failure && repair) failure = ui_theme_compile_document(&vm->heap, args[2].value, &repair_base, &detail);
-            if (!failure) {
+            if (!failure && !(save && authoring)) {
                 Vfs workspace = {0};
                 failure = vfs_init(&workspace, root);
                 if (!failure) {
                     UiAssets assets = {&workspace, &vm->images, &vm->fonts};
-                    failure = ui_theme_prepare(assets, &definition, &theme, repair ? &repair_base : NULL, &detail, issue);
+                    failure = authoring ? ui_theme_prepare_draft(assets, &definition, &theme, issue) :
+                                          ui_theme_prepare(assets, &definition, &theme, repair ? &repair_base : NULL, &detail, issue);
                 }
                 vfs_destroy(&workspace);
             }
@@ -10413,7 +10499,7 @@ static void read_ui_input(Vm *vm, UiInputFrame *frame)
         frame->right = ui_key(input, "Right", INPUT_PRESSED);
         frame->up = ui_key(input, "Up", INPUT_PRESSED);
         frame->down = ui_key(input, "Down", INPUT_PRESSED);
-        frame->cancel = ui_key(input, "Escape", INPUT_PRESSED);
+        frame->cancel = ui_key(input, "Escape", INPUT_PRESSED) && !(editing && ui_edit_cancel_first(focused));
         frame->home = ui_key(input, "Home", INPUT_PRESSED);
         frame->end = ui_key(input, "End", INPUT_PRESSED);
     }
@@ -10453,7 +10539,8 @@ static const char *apply_ui_edit_batch(Vm *vm, UiNode *root, const Slot *args, U
             .shift = (event.modifiers & SDL_KMOD_SHIFT) != 0,
             .home = key == SDL_SCANCODE_HOME, .end = key == SDL_SCANCODE_END,
             .backspace = key == SDL_SCANCODE_BACKSPACE, .delete_key = key == SDL_SCANCODE_DELETE,
-            .activate = enter, .submit = enter && control, .select_all = key == SDL_SCANCODE_A,
+            .activate = enter, .submit = enter && control, .cancel = key == SDL_SCANCODE_ESCAPE,
+            .select_all = key == SDL_SCANCODE_A,
             .cut = key == SDL_SCANCODE_X,
         };
         FileBytes paste = {0};
@@ -10775,6 +10862,9 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
         !ui_inside_tree(node, heap_ui_node(&vm->heap, vm->ui_binding_row)))
         return ui_failure(vm, frame, operation, "a row callback cannot access the rest of its layout tree");
     switch (operation) {
+    case NATIVE_UI_SELECT_ON_FOCUS:
+        failure = ui_set_select_on_focus(node, !args[1].bound || args[1].value.as.boolean);
+        break;
     case NATIVE_UI_ADD: case NATIVE_UI_REPARENT:
         return check_heap(vm, frame, span, heap_ui_add(&vm->heap, parent, args[1].value, operation == NATIVE_UI_REPARENT));
     case NATIVE_UI_SET_TOOLTIP: {
@@ -12972,6 +13062,9 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     if (id >= NATIVE_SYSTEM_OPEN_FILE && id <= NATIVE_SYSTEM_CONFIRM) {
         return native_dialog(vm, frame, id, args, awaited);
     }
+    if (id >= NATIVE_SYSTEM_START_INSTANCE && id <= NATIVE_SYSTEM_STOP_INSTANCE) {
+        return native_instance(vm, frame, id, args, result);
+    }
     if ((id >= NATIVE_WINDOW_CREATE && id <= NATIVE_WINDOW_SET_FILTER) ||
         (id >= NATIVE_WINDOW_GET_SCALE && id <= NATIVE_WINDOW_GET_FPS_CAP) ||
         id == NATIVE_V3_WINDOW_CREATE || id == NATIVE_V3_WINDOW_SET_VIEWPORT) {
@@ -13261,6 +13354,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         *result = value_color(args[0].value.as.byte, args[1].value.as.byte, args[2].value.as.byte,
                               args[3].bound ? args[3].value.as.byte : UINT8_MAX);
         return true;
+    case NATIVE_INPUT_DROPPED_FILES: return native_dropped_files(vm, frame, result);
+    case NATIVE_UI_SELECT_ON_FOCUS: return native_ui(vm, frame, id, args, result);
     case NATIVE_UI_CONTROL_INFO: return native_ui_control_info(vm, frame, args, result);
     case NATIVE_UI_CONTROLS: return native_ui_controls(vm, frame, result);
     case NATIVE_UI_THEME_INFO: return native_ui_theme_info(vm, frame, result);
@@ -13559,7 +13654,7 @@ static unsigned native_mutation_arguments(NativeId id)
     case NATIVE_UI_DETACH: case NATIVE_UI_SET_TEXT: case NATIVE_V3_UI_SET_TEXT: case NATIVE_UI_SET_FONT: case NATIVE_UI_STYLE:
     case NATIVE_UI_LAYOUT: case NATIVE_UI_SET_SCROLL: case NATIVE_UI_THEME: case NATIVE_UI_PAINT:
     case NATIVE_UI_SKIN: case NATIVE_UI_TYPOGRAPHY: case NATIVE_UI_SET_VALUE: case NATIVE_UI_DRAW:
-    case NATIVE_UI_UPDATE: case NATIVE_UI_FOCUS: case NATIVE_UI_ACTIVATE: case NATIVE_UI_THEME_STYLE:
+    case NATIVE_UI_UPDATE: case NATIVE_UI_FOCUS: case NATIVE_UI_SELECT_ON_FOCUS: case NATIVE_UI_ACTIVATE: case NATIVE_UI_THEME_STYLE:
     case NATIVE_UI_THEME_COLORS: case NATIVE_UI_THEME_SKIN: case NATIVE_UI_SET_THEME:
     case NATIVE_UI_SET_ITEMS: case NATIVE_UI_SELECT_ITEM: case NATIVE_UI_SET_ITEM: case NATIVE_UI_SET_ITEM_EXPANDED:
     case NATIVE_UI_MOVE_TREE_ITEM: case NATIVE_UI_SET_ITEM_TEMPLATE: case NATIVE_UI_INVALIDATE_ITEM:
@@ -17107,6 +17202,7 @@ int vm_run(const Program *program, FILE *output, FILE *errors, const VmOptions *
     }
     free(vm.timers.data);
     platform_close_processes(&vm.host_processes);
+    instance_stop(&vm.instance);
     ok = ok && !failure.diag.code;
     if (!ok) {
         diagnostic_write(errors, options->diagnostics, &failure.diag, failure.trace.data, failure.trace.count);

@@ -1,0 +1,161 @@
+import fs
+import path
+import system
+import text
+import ui
+
+export busy := false
+resource_root := ""
+image_dir := ""
+font_dir := ""
+theme_dir := ""
+blueprint_dir := ""
+
+export fn folder_location(directory : string) -> string
+    if directory == "" or text.ends_with(directory, "/") then return directory end
+    return "{directory}/"
+end
+
+export fn relative(root : string, selected : string) -> string
+    if not path.is_absolute(selected) then throw "The dialog did not return an absolute path" end
+    file := path.normalize(selected)
+    prefix := folder_location(path.normalize(root))
+    start := count(prefix)
+    inside := text.starts_with(file, prefix)
+    if not inside and system.platform() == system.platform.WINDOWS and count(file) > start then
+        inside = text.lower(text.substring(file, 0, start)) == text.lower(prefix)
+    end
+    if not inside then
+        // The workspace root is canonical, but a picker can return an alias.
+        // Resolve the existing parent because the selected file may be new.
+        try
+            parent := ui.open_project(path.dirname(file))
+            defer free(parent)
+            if parent.directory != nil then
+                file = path.join(parent.directory, path.basename(file))
+                inside = text.starts_with(file, prefix)
+            end
+        catch problem
+            // Keep the project-boundary error when the parent cannot be resolved.
+        end
+    end
+    if not inside or count(file) <= start then
+        throw "Choose a path inside the active project: {root}"
+    end
+    return text.substring(file, start, count(file) - start)
+end
+
+export fn destination(root : string, selected : string, extension : string) -> string
+    if path.extension(selected) == "" then selected = "{selected}.{extension}" end
+    if text.lower(path.extension(selected)) != extension then throw "Choose a .{extension} file" end
+    return relative(root, selected)
+end
+
+// Shared by typed properties, the resource dock, and the native picker.
+// Keep the authored path in the workspace's coordinate system, not the
+// blueprint's directory or the editor executable's working directory.
+export fn resource_path(root : string, value : string) -> string
+    if value == "" then throw "Choose a project resource first" end
+    file := value
+    if not path.is_absolute(file) then file = path.join(root, file) end
+    return relative(root, file)
+end
+
+export fn open_file(title : string, location : string, filter : string, pattern : string) -> any
+    if busy then return nil end
+    busy = true
+    defer then busy = false end
+    return await system.open_file(title, location, filter, pattern)
+end
+
+export fn save_file(title : string, location : string, filter : string, pattern : string) -> any
+    if busy then return nil end
+    busy = true
+    defer then busy = false end
+    return await system.save_file(title, location, filter, pattern)
+end
+
+export fn open_folder(title : string, location : string) -> any
+    if busy then return nil end
+    busy = true
+    defer then busy = false end
+    return await system.choose_folder(title, location)
+end
+
+export fn reset_resources(root : string)
+    if resource_root == root then return end
+    resource_root = root
+    image_dir = ""
+    font_dir = ""
+    theme_dir = ""
+    blueprint_dir = ""
+end
+
+fn resource_location(root : string, current : string, last : string) -> string
+    if current != "" and not path.is_absolute(current) then
+        directory := path.dirname(path.join(root, current))
+        if directory == root then return folder_location(root) end
+        if text.starts_with(directory, folder_location(root)) then
+            info := fs.info(directory)
+            if info != nil then
+                defer free(info)
+                if info.kind == fs.kind.DIRECTORY then return folder_location(directory) end
+            end
+        end
+    end
+    if last != "" then
+        info := fs.info(last)
+        if info != nil then
+            defer free(info)
+            if info.kind == fs.kind.DIRECTORY then return folder_location(last) end
+        end
+    end
+    return folder_location(root)
+end
+
+export fn pattern(kind : string) -> string
+    if kind == "font" then return "ttf;otf;ttc;otc;woff;woff2;pcf;bdf;fon;fnt" end
+    if kind == "theme" then return "uitheme" end
+    if kind == "blueprint" then return "ui" end
+    return "png;jpg;jpeg;bmp;webp"
+end
+
+export fn locate(root : string, current : string, kind : string, external : bool) -> any
+    reset_resources(root)
+    label := "Images"
+    last := image_dir
+    if kind == "font" then
+        label = "Fonts"
+        last = font_dir
+    else if kind == "theme" then
+        label = "UI themes"
+        last = theme_dir
+    else if kind == "blueprint" then
+        label = "UI blueprints"
+        last = blueprint_dir
+    end
+    extensions := text.split(pattern(kind), ";")
+    defer free(extensions)
+    selected := await open_file("Locate {kind}", resource_location(root, current, last), label, pattern(kind))
+    if selected == nil then return nil end
+    if find(extensions, text.lower(path.extension(selected))) == nil then throw "Unsupported {kind} file: {selected}" end
+    file : any = nil
+    try
+        file = relative(root, selected)
+    catch outside
+        if external then return selected end
+        throw outside
+    end
+    if resource_root == root then
+        directory := path.dirname(path.normalize(selected))
+        if kind == "font" then font_dir = directory
+        else if kind == "theme" then theme_dir = directory
+        else if kind == "blueprint" then blueprint_dir = directory
+        else image_dir = directory end
+    end
+    return file
+end
+
+export fn resource(root : string, current : string, kind : string) -> any
+    return await locate(root, current, kind, false)
+end

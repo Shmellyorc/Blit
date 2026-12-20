@@ -1,0 +1,84 @@
+import fs
+import path
+import ui
+import "./documents" as docs
+import "./properties" as props
+
+fn regular(root : string, file : string) -> bool
+    info := fs.info(path.join(root, file))
+    if info == nil then return false end
+    defer free(info)
+    return info.kind == fs.kind.FILE
+end
+
+// An older workspace could have been rooted at any ancestor of the document.
+// Look only for the complete old relative path under those folders. Never
+// replace an existing reference or search the project by basename.
+fn repaired(root : string, document : string, old : string, changes : dict) -> string
+    cached := get(changes, old)
+    if cached != nil then return cached end
+    if regular(root, old) then return old end
+    match := ""
+    folder := path.dirname(document)
+    for folder != "." and folder != "" then
+        candidate := "{folder}/{old}"
+        if regular(root, candidate) then
+            if match != "" then throw "Ambiguous resource {old}: {match} or {candidate}" end
+            match = candidate
+        end
+        folder = path.dirname(folder)
+    end
+    if match == "" then throw "No project file found to repair {old}; choose the resource in its editor" end
+    changes[old] = match
+    return match
+end
+
+fn repair_image(root : string, file : string, owner : dict, key : string, changes : dict)
+    value := get(owner, key)
+    if props.descriptor(value) then
+        value.path = repaired(root, file, value.path, changes)
+    else
+        owner[key] = repaired(root, file, value, changes)
+    end
+end
+
+export fn blueprint(root : string, file : string, tree : dict) -> int
+    changes := {}
+    defer free(changes)
+    rows := docs.rows(tree)
+    defer free(rows)
+    for row in rows then
+        node := docs.tree_node(row)
+        if node.component != nil then
+            node.component = repaired(root, file, node.component, changes)
+        else if node.properties != nil then
+            info := ui.control_info(node.control)
+            defer free(info)
+            for field in info.properties then
+                kind := field.type
+                if props.resource(kind) == "" then continue end
+                value := get(node.properties, field.name)
+                if value == nil then continue end
+                if kind == "ninepatch" then repair_image(root, file, value, "image", changes)
+                else repair_image(root, file, node.properties, field.name, changes) end
+            end
+        end
+    end
+    return count(changes)
+end
+
+export fn theme(root : string, file : string, tree : dict) -> int
+    changes := {}
+    defer free(changes)
+    for rule in tree.rules then
+        if rule.style != nil and rule.style.font != nil then
+            rule.style.font = repaired(root, file, rule.style.font, changes)
+        end
+        if rule.parts != nil then
+            for paint in rule.parts then
+                if paint.image != nil then paint.image = repaired(root, file, paint.image, changes) end
+            end
+        end
+    end
+    return count(changes)
+end

@@ -10,5 +10,21 @@
       "assets/designer/viewport-tools.ui",
       "assets/designer/welcome.ui"
     ]
+  },
+  "ui": {
+    "assets": [
+      "assets/designer"
+    ],
+    "blueprints": [
+      "assets/designer"
+    ],
+    "themes": [
+      "assets/designer"
+    ],
+    "preview": {
+      "width": 720,
+      "height": 256,
+      "scale": 1
+    }
   }
 }
