@@ -107,6 +107,33 @@ class QuietServer(SimpleHTTPRequestHandler):
         pass
 
 
+def check_startup_errors(browser, url):
+    blocked_webgl = """
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+            return type === 'webgl2' ? null : getContext.call(this, type, ...args);
+        };
+    """
+    for setup, message, needs_play in (
+        ("Object.defineProperty(window, 'isSecureContext', {value: false});",
+         "This page is not secure.", False),
+        (blocked_webgl + "Object.defineProperty(navigator, 'gpu', {value: undefined});",
+         "WebGPU is unavailable in this browser. WebGL 2 could not start.", True),
+        (blocked_webgl + "Object.defineProperty(navigator, 'gpu', {value: {requestAdapter: async () => null}});",
+         "The browser could not find a compatible WebGPU adapter. WebGL 2 could not start.", True),
+    ):
+        page = browser.new_page()
+        try:
+            page.add_init_script(setup)
+            page.goto(url)
+            if needs_play:
+                page.get_by_role("button", name="Play").click(timeout=20000)
+            expect(page.get_by_role("status")).to_contain_text(message, timeout=20000)
+            expect(page.locator("#play")).to_be_hidden()
+        finally:
+            page.close()
+
+
 def replay(site, chromium, flags, renderer, simulate_no_adapter, headed):
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietServer, directory=site)) as server:
         worker = Thread(target=server.serve_forever, daemon=True)
@@ -116,6 +143,7 @@ def replay(site, chromium, flags, renderer, simulate_no_adapter, headed):
                 with playwright.chromium.launch(
                     executable_path=chromium, args=flags, chromium_sandbox=True, headless=not headed,
                 ) as browser:
+                    url = f"http://127.0.0.1:{server.server_port}/"
                     page = browser.new_page(viewport={"width": 1280, "height": 720})
                     if simulate_no_adapter:
                         page.add_init_script("""
@@ -135,7 +163,7 @@ def replay(site, chromium, flags, renderer, simulate_no_adapter, headed):
                     page.on("console", console)
                     for save in ("save written", "save restored"):
                         messages.clear()
-                        page.goto(f"http://127.0.0.1:{server.server_port}/")
+                        page.goto(url)
                         expect(page.get_by_role("button", name="Play")).to_be_enabled(timeout=20000)
                         with page.expect_console_message(lambda message: "browser drawing" in message.text):
                             page.get_by_role("button", name="Play").click()
@@ -169,6 +197,8 @@ def replay(site, chromium, flags, renderer, simulate_no_adapter, headed):
                         assert save in messages, messages
                         assert "browser runtime verified" in messages, messages
                     assert not errors, errors
+                    if simulate_no_adapter:
+                        check_startup_errors(browser, url)
         finally:
             server.shutdown()
             worker.join()

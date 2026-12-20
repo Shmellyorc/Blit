@@ -22,8 +22,17 @@
 #include <emscripten/html5.h>
 #include "webgl_draw.h"
 
-EM_JS(int, browser_prefers_webgl, (void), {
-    return Module['blitWebGL'] ? 1 : 0;
+typedef enum {
+    WEBGPU_NO_API,
+    WEBGPU_NO_ADAPTER,
+    WEBGPU_HAS_ADAPTER,
+} BrowserWebGPU;
+
+EM_JS(int, browser_webgpu_support, (int no_api, int no_adapter, int has_adapter), {
+    if (!navigator.gpu) {
+        return no_api;
+    }
+    return Module['blitWebGL'] ? no_adapter : has_adapter;
 })
 #endif
 
@@ -275,7 +284,8 @@ static bool initialize(Graphics **slot, char *error, size_t capacity)
         return false;
     }
 #ifdef __EMSCRIPTEN__
-    if (!browser_prefers_webgl()) {
+    BrowserWebGPU support = (BrowserWebGPU)browser_webgpu_support(WEBGPU_NO_API, WEBGPU_NO_ADAPTER, WEBGPU_HAS_ADAPTER);
+    if (support == WEBGPU_HAS_ADAPTER) {
         graphics->device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_WGSL, false, "webgpu");
         if (!graphics->device) {
             SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "WebGPU device unavailable, trying WebGL 2: %s", SDL_GetError());
@@ -296,8 +306,14 @@ static bool initialize(Graphics **slot, char *error, size_t capacity)
     if (!ready) {
 #ifdef __EMSCRIPTEN__
         SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s", SDL_GetError());
-        const char *message = graphics->device ? "The game could not initialize WebGPU." :
-                              "The browser could not initialize WebGPU or WebGL 2.";
+        const char *message = "The game could not initialize WebGPU.";
+        if (support == WEBGPU_NO_API) {
+            message = "WebGPU is unavailable in this browser. WebGL 2 could not start.";
+        } else if (support == WEBGPU_NO_ADAPTER) {
+            message = "The browser could not find a compatible WebGPU adapter. WebGL 2 could not start.";
+        } else if (!graphics->device) {
+            message = "The game could not initialize WebGPU. WebGL 2 could not start.";
+        }
         snprintf(error, capacity, "%s", message);
 #else
         snprintf(error, capacity, "%s", SDL_GetError());

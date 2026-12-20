@@ -270,10 +270,10 @@ with `window.set_fullscreen(true)` after player input, subject to browser
 and embedding permissions. Customize the included HTML and CSS to add page
 controls or decorations.
 
-If startup reports an insecure page, use HTTPS or localhost. If the game
-cannot initialize WebGPU or WebGL 2, check the browser's graphics
-acceleration and GPU diagnostics. Browser and driver support determine
-which APIs and devices are available.
+If startup reports an insecure page, use HTTPS or localhost. If neither
+renderer starts, the message distinguishes missing WebGPU support, a missing
+adapter, and initialization failure. Browser and driver support determine
+which graphics APIs and devices are available.
 
 The browser drives the same `enter`, `fixed_update`, `update`, `draw`
 and `exit` callbacks. The browser may pause frames in a background tab.
