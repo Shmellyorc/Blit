@@ -174,6 +174,9 @@ img {
   mask: var(--mark);
   pointer-events: none;
 }
+.brand:hover {
+  text-decoration: none;
+}
 .brand:after {
   background: var(--blue);
   height: 0.34em;
@@ -241,20 +244,19 @@ img {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: var(--gold);
+  background: var(--button-fill, var(--gold));
   mask: var(--stroke);
 }
-.btn:hover:before {
-  background: #ffc16c;
+.btn:not(.outline):hover:before {
+  background: var(--button-hover, #ffc16c);
 }
 .header-download {
+  --button-fill: #bd4805;
+  --button-hover: #a63e04;
   font-size: 0.96em;
   padding: 0.55em 1.22em;
   white-space: nowrap;
   color: white;
-}
-.header-download:before {
-  background: #bd4805 !important;
 }
 .btn.outline {
   border: 1.6px solid;
@@ -269,7 +271,11 @@ img {
   flex: none;
   align-items: center;
 }
-body:has(.home) {
+.dark {
+  --link: #b9d9ff;
+  --accent: var(--gold);
+  --rule: #465579;
+  --shoreline: url(valley.webp);
   background: var(--navy);
   color: var(--cream);
 }
@@ -295,8 +301,7 @@ body:has(.home) {
   min-height: calc(30.6 * var(--u));
 }
 
-.beacon,
-.library .banner .art {
+.beacon {
   position: absolute;
   inset: auto 0 0 auto;
   z-index: -1;
@@ -670,7 +675,7 @@ img[src$="/signal.webp"] {
 }
 
 /* Reading pages share one daylight masthead and shoreline. */
-body:has(.reference:not(.library)) .site-header:before {
+body:has(.reference) .site-header:before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -681,7 +686,7 @@ body:has(.reference:not(.library)) .site-header:before {
   background: url(headland-day.webp) center/contain no-repeat;
   mask: linear-gradient(90deg, transparent, #000 18%);
 }
-body:not(:has(.home, .library)) .site-header:after {
+body:not(.dark) .site-header:after {
   content: "";
   position: absolute;
   bottom: 3%;
@@ -695,20 +700,20 @@ body:not(:has(.home, .library)) .site-header:after {
     transparent
   );
 }
-body:not(:has(.home)) .primary-nav {
+body:not(.dark) .primary-nav {
   box-shadow: inset 0 -1px #8b735d66;
   width: fit-content;
   max-width: 100%;
 }
-body:not(:has(.home)) main:after {
+main:not(.home):after {
   content: "";
   display: block;
-  background: url(dusk.webp) bottom center/cover no-repeat;
+  background: var(--shoreline, url(dusk.webp)) bottom center/cover no-repeat;
   height: calc(18 * var(--u));
   mask: linear-gradient(transparent, #000 46%);
   pointer-events: none;
 }
-body:not(:has(.home)) {
+body:not(.dark) {
   background-color: #faecd8;
   background-image: linear-gradient(#fff5ea45, #fff5ea45), url(paper.webp);
 }
@@ -720,16 +725,24 @@ body:not(:has(.home)) {
   position: relative;
   isolation: isolate;
   padding: 2% 6%;
-  min-height: calc(17 * var(--u));
 }
-.banner .art,
-.why .art {
+.dark .banner {
+  min-height: clamp(9.5rem, 17vw, 16rem);
+}
+.dark .banner:before {
+  content: "";
   position: absolute;
   z-index: -1;
-  right: 4%;
-  width: 32%;
-  max-height: 95%;
-  object-fit: contain;
+  inset: 0 0 0 35%;
+  background: url(inlet.webp) right center/cover;
+  mask:
+    linear-gradient(90deg, transparent, #000 55%),
+    linear-gradient(transparent, #000 28% 72%, transparent);
+  mask-composite: intersect;
+  pointer-events: none;
+}
+.dark .banner :is(h1, p) {
+  text-shadow: 0 1px 4px var(--navy);
 }
 .banner h1,
 .why h1 {
@@ -815,6 +828,10 @@ kbd {
 code:not(pre code) {
   background: #ead8e4;
 }
+.dark main code:not(pre code) {
+  background: var(--surface);
+  color: var(--cream);
+}
 .reading pre:not(.listing pre) {
   white-space: pre-wrap;
   line-height: 1.5;
@@ -847,6 +864,15 @@ code:not(pre code) {
 .samples a:hover,
 .steps a:hover {
   background: #ffc98150;
+}
+.dark .samples a {
+  background: var(--surface);
+}
+.dark .samples a:hover {
+  background: #222d48;
+}
+.dark :is(.samples, .showcase, .example) img {
+  border: var(--border);
 }
 .samples img,
 .showcase img,
@@ -1063,6 +1089,17 @@ code:not(pre code) {
   position: relative;
   isolation: isolate;
   font-weight: bold;
+}
+.paint {
+  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.25em 0.85em;
+  text-align: center;
+  line-height: 1.15;
+}
+.reasons > .paint {
+  align-self: center;
 }
 .contents .selected:before {
   opacity: 0.75;
@@ -1300,7 +1337,7 @@ dialog input {
       linear-gradient(90deg, transparent 10%, #0002 39%, #000 58%),
       linear-gradient(#000 85%, transparent);
   }
-  body:has(.reference:not(.library)) .site-header:before {
+  body:has(.reference) .site-header:before {
     width: 32%;
     right: 7%;
     mask: linear-gradient(90deg, transparent 19%, #000 43%);
@@ -1434,7 +1471,7 @@ dialog input {
     gap: 2.1vw !important;
     font-size: clamp(0.76rem, 3.67vw, 0.91rem);
   }
-  body:has(.reference:not(.library)) .site-header:before {
+  body:has(.reference) .site-header:before {
     width: 42%;
     height: 12vw;
     right: 30%;
@@ -1541,11 +1578,13 @@ dialog input {
   .why {
     padding: 1em 5%;
   }
-  .banner .art,
-  .why .art {
-    position: static;
-    width: 42%;
-    margin: 0 auto 1rem;
+  .dark .banner {
+    padding-bottom: calc(1em + 27vw);
+  }
+  .dark .banner:before {
+    inset: auto 0 0;
+    height: 30vw;
+    mask: linear-gradient(transparent, #000 26% 76%, transparent);
   }
   .banner p,
   .why p {
@@ -1629,21 +1668,6 @@ dialog input {
 .tip p {
   margin-top: 0.42em;
   line-height: 1.34;
-}
-.lesson {
-  line-height: 1.3;
-  position: relative;
-  width: 100%;
-  padding-right: 27%;
-  min-height: 3em;
-}
-.lesson .art {
-  position: absolute;
-  width: 28%;
-  right: 0;
-  bottom: -1.1em;
-  max-height: 9.6em;
-  object-fit: contain;
 }
 .plan {
   display: flex;
@@ -1735,98 +1759,27 @@ dialog input {
     gap: 1.65em !important;
   }
 }
-body:not([data-version="next"]) .reference .banner .art {
-  display: none;
-}
 body:not([data-version="next"]) .reference .banner {
   min-height: 0;
   margin-top: 0;
   padding: 1rem 4%;
 }
-body:not([data-version="next"]):has(.library) .site-header {
-  background: var(--navy);
-}
 body:not([data-version="next"]) .reference .banner p {
   max-width: none;
 }
 @media (max-width: 660px) {
-  .lesson {
-    padding-right: 30%;
-  }
-  .lesson .art {
-    width: 31%;
-    bottom: 0;
-    max-height: 100%;
-  }
   .plan a {
     display: none;
   }
   .plan {
     padding: 1em;
   }
-  body:has(.reference:not(.library)) .site-header:before {
+  body:has(.reference) .site-header:before {
     mask: linear-gradient(90deg, transparent, #000 25% 66%, transparent);
   }
 }
 
 /* Standard library */
-body:has(.library) .site-header {
-  color: var(--cream);
-}
-body:has(.library) {
-  background-color: var(--paper);
-}
-body[data-version="next"] .library .banner:after {
-  content: "";
-  position: absolute;
-  inset: auto 0 -2px;
-  height: 9px;
-  background: var(--paper);
-  clip-path: polygon(
-    0 42%,
-    6% 0,
-    9% 35%,
-    17% 20%,
-    22% 60%,
-    26% 36%,
-    38% 65%,
-    44% 55%,
-    43% 32%,
-    62% 57%,
-    59% 44%,
-    74% 24%,
-    86% 68%,
-    94% 10%,
-    100% 34%,
-    100% 100%,
-    0 100%
-  );
-}
-.library .banner {
-  background: linear-gradient(165deg, var(--navy) 29%, #322444);
-  margin-top: calc(-1 * var(--mast-height));
-  color: var(--cream);
-  min-height: calc(15.7 * var(--u) + var(--mast-height));
-  padding: calc(var(--mast-height) + 1%) 5.7% 2%;
-}
-.library .banner .art {
-  height: 100%;
-  object-position: right 35%;
-  width: 85%;
-  mask: linear-gradient(90deg, transparent 0%, #0002 30%, #000 46%);
-}
-.library .banner h1 {
-  font-size: calc(5.25 * var(--u));
-  letter-spacing: -0.015em;
-}
-.library .banner h1:after {
-  width: 47%;
-}
-.library .banner p {
-  max-width: 45%;
-  line-height: 1.28;
-  font-size: clamp(1.06rem, 1.76vw, 1.6rem);
-}
 .library > .find {
   margin: 1% 4% 2.8%;
   padding: 0.55em 1em;
@@ -1970,9 +1923,7 @@ body[data-version="next"] .library .banner:after {
 }
 .library .chapter .paint {
   font-size: 1.35em;
-  display: inline-block;
   margin-top: 1em;
-  padding: 0.22em 0.87em;
 }
 .library .chapter .paint:after {
   content: "";
@@ -2033,44 +1984,11 @@ body[data-version="next"] .library .banner:after {
   .library .onpage summary {
     width: 100%;
   }
-  .library .banner h1 {
-    font-size: 5vw;
-  }
-  .library .banner p {
-    font-size: clamp(1rem, 2vw, 1.2rem);
-  }
   .library > .find {
     margin: 1em 2%;
   }
-  .library .banner {
-    padding-left: 4%;
-  }
-  .library .banner .art {
-    mask: linear-gradient(90deg, transparent, #0002 36%, #000 60%);
-  }
 }
 @media (max-width: 660px) {
-  .library .banner {
-    display: block;
-    margin-top: -145px;
-    padding: calc(145px + 1em) 4% 43vw;
-    background: var(--navy);
-  }
-  .library .banner .art {
-    margin: 0;
-    width: 100%;
-    height: 44vw;
-    object-position: right center;
-    mask: linear-gradient(transparent, #000 18%);
-  }
-  .library .banner h1 {
-    font-size: 9.2vw;
-  }
-  .library .banner p {
-    font-size: 1em;
-    max-width: none;
-    padding-bottom: 1em;
-  }
   .library > .find {
     font-size: 0.92em;
   }
@@ -2084,11 +2002,6 @@ body[data-version="next"] .library .banner:after {
   .library .chapter-title {
     font-size: clamp(1.8rem, 7vw, 2.5rem);
   }
-}
-.library .banner h1,
-.library .banner p {
-  position: relative;
-  z-index: 3;
 }
 .library .chapter article > .scroll td:first-child {
   width: 32%;
@@ -2138,7 +2051,6 @@ body[data-version="next"] .library .banner:after {
     padding-block: 0.5em;
   }
 }
-.library .banner p,
 .home .intro,
 .home h1 {
   text-shadow: 0 1px 3px var(--navy);

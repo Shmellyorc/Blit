@@ -21,7 +21,7 @@ from ui import (
 
 def downloads(items):
     url = GIT + "/releases"
-    hero = banner("Downloads", "Get Blit for your platform.", "headland")
+    hero = banner("Downloads", "Get Blit for your platform.")
     notes = release_notes(items)
     build = """<section id="source" class="source ruled"><h2>Build from source</h2><div class="steps">"""
     for ic, t, d, u in [
@@ -71,7 +71,7 @@ def project_page(url, title, desc, body, pic="books"):
         url,
         title,
         desc,
-        banner(title, desc, pic) + f'<article class="reading">{body}</article>',
+        banner(title, desc) + f'<article class="reading">{body}</article>',
         picture=pic,
     )
 

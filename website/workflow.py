@@ -70,7 +70,7 @@ def tools():
     cards = "".join(link(f"/tools/{key}/", f"<h2>{title}</h2><p>{description}</p>")
                     for key, (title, description) in TOOLS.items())
     page("/tools/", "Development tools", "Build, inspect and publish a game with the Blit SDK.",
-         banner("Tools", "Build, inspect and publish a game.", "toolbox")
+         banner("Tools", "Build, inspect and publish a game.")
          + """<article class="reading tool-intro"><h2>From source to a standalone game</h2>
          <p>Write game logic in Blit, check it with the compiler and publish a standalone game.
          The Development SDK includes BlitUI for building menus and HUDs in your game project.</p></article>"""
@@ -94,7 +94,7 @@ free(hud)"""
         alt="BlitUI editing the Tidelight supply dialog and its retained controls"></a>
         <figcaption>The supply dialog uses a shared blueprint for its item rows.</figcaption></figure>
     </div>'''
-    body = (banner("BlitUI", "Design game interfaces with the Development SDK.", "toolbox") + pictures
+    body = (banner("BlitUI", "Design game interfaces with the Development SDK.") + pictures
             + '''<article class="reading tool-guide"><h2>Connect a settings button</h2>
             <p>Drag controls onto the hierarchy and arrange them with containers, anchors and layout guides.
             Name the settings button <code>settings</code>, then save the HUD as a blueprint.
@@ -139,7 +139,7 @@ free(hud)"""
     for key, (description, command, guide) in detail.items():
         title, summary = TOOLS[key]
         url = f"/tools/{key}/"
-        body = (banner(title, summary, "toolbox") + '<article class="reading tool-guide"><h2>In a game project</h2>'
+        body = (banner(title, summary) + '<article class="reading tool-guide"><h2>In a game project</h2>'
                 + f"<p>{esc(description)}</p>" + code(command, "Terminal", "sh")
                 + button(guide, f"Read the {title} guide") + tool_links(key) + "</article>")
         page(url, f"Blit {title}" if title != "BlitLS" else title, summary, body, url, "toolbox", "tools")
@@ -166,7 +166,7 @@ def types():
                     for kind, (summary, _, _) in TYPE_GUIDES.items())
     other = "".join(f"<li>{link(LIB + kind + '/', kind)} · {description}</li>" for kind, description in extras.items())
     page("/docs/types/", "Built-in types", "Find constructors, properties and methods for Blit's built-in values.",
-         banner("Built-in types", "Construct, inspect and use built-in values.", "books")
+         banner("Built-in types", "Construct, inspect and use built-in values.")
          + f'<div class="type-intro">{introduction}</div><div class="samples type-cards">{cards}</div>'
          + f'<article class="reading tool-guide"><h2>Collections and other values</h2><ul>{other}</ul></article>',
          "/docs/types/", "books", "type-reference")
@@ -176,7 +176,7 @@ def types():
         static = [row for row in module if row[2] == "static"]
         props = [row for row in module if row[2] == "field"]
         methods = [row for row in module if row[2] == "method"]
-        body = (banner(name, summary, "books") + '<article class="reading tool-guide">'
+        body = (banner(name, summary) + '<article class="reading tool-guide">'
                 + f'<p class="type-edition">{version_label(VERSION)} SDK reference.</p>' + md(description))
         for heading, entries in (("Constructor", constructor), ("Properties", props),
                                  ("Static functions", static), ("Instance methods", methods)):

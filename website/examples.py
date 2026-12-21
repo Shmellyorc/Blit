@@ -281,8 +281,8 @@ def files(key):
 
 
 def samples():
-    index = banner("Examples", "Start with a sprite or explore a complete game.", "gamepad")
-    showcase = banner("Showcase", "Games and demos from the Blit project.", "ridge")
+    index = banner("Examples", "Start with a sprite or explore a complete game.")
+    showcase = banner("Showcase", "Games and demos from the Blit project.")
     (OUT / "source").mkdir()
     for group, projects in PROJECTS.items():
         index += f'<h2 id="{slug(group)}">{group}</h2><div class="samples">'
@@ -323,7 +323,7 @@ def samples():
                 else "Intermediate"
             )
             content = (
-                banner("Examples", group, "gamepad")
+                banner("Examples", group)
                 + f"""<article class="reading">
             {link("/examples/#" + slug(group), group)} · {level}<h2>{title}</h2><p>{desc}</p>
             {image}{button(path, "Download source")}<h3>Run the example</h3>

@@ -1,4 +1,4 @@
-from ui import DATA, DOC, LIB, art, button, code, icon, link, md, page
+from ui import DATA, DOC, LIB, button, code, icon, link, md, page
 
 
 def highlights(items):
@@ -69,7 +69,7 @@ def home():
 
 
 def why():
-    hero = f"""<section class="hero why">{art("ridge")}<h1>Why Blit</h1>
+    hero = f"""<section class="hero why"><h1>Why Blit</h1>
     <p class="slash">Draw a scene in the order you want players to see it.</p>
     <p class="intro">Blit puts drawing, simulation and publishing in one language. Write the game loop yourself or let the runtime drive it.</p>
     <div class="actions">{button("/docs/", "Get Started")}{button(DOC + "language/entry-lifecycle/", "Read the Docs", True)}</div></section>"""
@@ -79,7 +79,7 @@ def why():
         ("code-xml", "Native execution", "Run a script, then build a standalone game."),
     ]
     strip = (
-        '<section class="reasons ruled"><div class="paper"><h2 class="paint">Built for<br>2D games</h2></div>'
+        '<section class="reasons ruled"><h2 class="paint">Built for 2D games</h2>'
         + "".join(f"<div>{icon(i)}<h3>{t}</h3><p>{d}</p></div>" for i, t, d in panels)
         + "</section>"
     )

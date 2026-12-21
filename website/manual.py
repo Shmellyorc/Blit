@@ -22,7 +22,8 @@ from ui import (
     SDK_VERSION,
     SYMBOLS,
     VERSION,
-    art, edition_links,
+    banner,
+    edition_links,
     button,
     code,
     icon,
@@ -364,8 +365,8 @@ def manual(url, title, body, description, lib=False, landing=False, related="", 
     picture = "toolbox" if lib else "books"
     hero = ""
     if lib:
-        hero = f"""<section class="banner">{art("toolbox")}<h1>Standard Library</h1>
-        <p>The built-in libraries for games, graphics, audio, UI, input, maps and more.</p></section>{search_field(True)}"""
+        hero = banner("Standard Library", "The built-in libraries for games, graphics, audio, UI, input, maps and more.")
+        hero += search_field(True)
     tree = html.fragment_fromstring(body, create_parent="article")
     jumps = []
     if landing and not lib:
@@ -459,8 +460,7 @@ def imported(mod):
 
 
 def getting_started():
-    intro = f"""<div class="lesson">
-    {art()}<p>Build a small game in Blit. You’ll create a project, draw a square and move it with the arrow keys.</p></div>
+    intro = f"""<p class="lesson">Build a small game in Blit. You’ll create a project, draw a square and move it with the arrow keys.</p>
     <aside class="plan"><div><strong>What You’ll Do</strong>
     <ul class="ticks"><li>Create a new project</li><li>Add a game script</li><li>Draw a player</li><li>Run the game</li></ul></div>
     <a href="/examples/grove/"><img width="256" height="128" src="/assets/signal.webp" alt="Explore the forest mill example and its LDtk map"></a></aside>

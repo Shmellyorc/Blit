@@ -23,10 +23,10 @@ DOMAIN = "https://blit-lang.com"
 GIT = "https://github.com/Shmellyorc/Blit"
 SECTION_TITLES = {"/docs/": "Docs", "/stdlib/": "Standard library", "/examples/": "Examples"}
 PRIMARY = {
-    "/": ("Home", {"/docs/#installation": "Get Started", "/examples/": "Examples", "/showcase/": "Showcase"}),
-    "/why-blit/": ("Why Blit", {"/why-blit/": "Overview", "/performance/": "Performance", "/showcase/": "Showcase"}),
+    "/": ("Home", {"/examples/": "Examples", "/showcase/": "Showcase"}),
+    "/why-blit/": ("Why Blit", {"/why-blit/": "Overview", "/performance/": "Performance"}),
     "/docs/": ("Docs", {"/docs/": "Guides", "/stdlib/": "Stdlib", "/docs/types/": "Built-in types",
-                       "/examples/": "Examples", "/search/": "Search"}),
+                       "/search/": "Search"}),
     "/tools/": ("Tools", {"/tools/": "Overview", "/tools/blitui/": "BlitUI", "/tools/debugger/": "Debugger",
                           "/tools/profiler/": "Profiler", "/tools/formatter/": "Formatter", "/tools/blitls/": "BlitLS",
                           "/tools/editors/": "Editors", "/tools/publishing/": "Publishing"}),
@@ -77,14 +77,8 @@ def button(url, label, secondary=False):
     )
 
 
-def art(name="scout"):
-    if name == "toolbox":
-        return '<img class="art" src="/assets/inlet.webp" alt="" width="2172" height="724">'
-    return '<img class="art" src="/assets/scout.webp" alt="" width="1448" height="1086">'
-
-
-def banner(title, sub, picture):
-    return f'<section class="banner {picture}-banner">{art()}<h1>{title}</h1><p class="slash">{sub}</p></section>'
+def banner(title, sub):
+    return f'<section class="banner"><h1>{title}</h1><p class="slash">{sub}</p></section>'
 
 
 grammar = json.loads(next((ROOT / "editors/vscode/syntaxes").glob("*.json")).read_text())
@@ -206,19 +200,10 @@ def edition_links(section, url):
 
 
 def site_header(url, section, stable):
-    if section in ("/why-blit/", "/performance/", "/showcase/"):
-        group = "/why-blit/"
-    elif section in ("/docs/", "/docs/types/", "/stdlib/", "/examples/", "/search/"):
-        group = "/docs/"
-    elif section.startswith("/tools/"):
-        group = "/tools/"
-    elif section in ("/community/", "/contributing/", "/partners/", "/changelog/", "/license/"):
-        group = "/community/"
-    else:
-        group = "/"
+    group = next((href for href, (_, sections) in PRIMARY.items() if section in sections), "/")
     category, sections = PRIMARY[group]
     primary = "".join(navigation_link(href, label, url, href == group) for href, (label, _) in PRIMARY.items())
-    context = "".join(navigation_link(href, label, url, href == section or (url == "/" and "#" in href)) for href, label in sections.items())
+    context = "".join(navigation_link(href, label, url, href == section) for href, label in sections.items())
 
     release = f'<span class="sdk-release">{esc(stable["tag_name"])}</span>' if stable else ""
     action = link("/downloads/", icon("download") + "Download", "btn header-download")
@@ -232,6 +217,7 @@ def site_header(url, section, stable):
 
 def render(url, title, description, body, section, picture, cls, stable=None):
     footer = "".join(link(href, label) for href, label in FOOT.items())
+    theme = ' class="dark"' if section == "/" or section in PRIMARY["/"][1] else ""
     canon = DOMAIN + url
     meta = esc(description)
     # Reuse the brand card on pages without a matching section illustration.
@@ -293,7 +279,7 @@ def render(url, title, description, body, section, picture, cls, stable=None):
 <link rel="icon" href="/assets/mark.svg"><link rel="preload" href="/assets/serif-italic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/serif.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/style.css?v={STYLE_HASH}"><script src="/assets/site.js?v={SCRIPT_HASH}" defer></script></head>
-<body data-version="{VERSION}"><a class="skip" href="#main">Skip to content</a>
+<body data-version="{VERSION}"{theme}><a class="skip" href="#main">Skip to content</a>
 {site_header(url, section, stable)}
 <main id="main" class="{cls}">{body}</main>
 <footer><a class="brand" href="/">Blit</a><nav aria-label="Resources">{footer}</nav></footer>

@@ -11,7 +11,7 @@ from threading import Thread
 from playwright.sync_api import sync_playwright
 
 from releases import packages, releases
-from ui import DOC, LIB, OUT, SDK_VERSION, VERSION, slug
+from ui import DOC, GIT, LIB, OUT, SDK_VERSION, VERSION, slug
 
 
 class Site(SimpleHTTPRequestHandler):
@@ -70,6 +70,91 @@ def check_artwork(page, selector, width):
             assert delta < 1, (*context, state, delta)
 
 
+def check_menus(page, origin):
+    menus = {
+        "/": ("/examples/", "/showcase/"),
+        "/why-blit/": ("/why-blit/", "/performance/"),
+        "/docs/": ("/docs/", "/stdlib/", "/docs/types/", "/search/"),
+        "/tools/": ("/tools/", "/tools/blitui/", "/tools/debugger/", "/tools/profiler/",
+                    "/tools/formatter/", "/tools/blitls/", "/tools/editors/", "/tools/publishing/"),
+        "/community/": ("/community/", "/contributing/", "/partners/", "/changelog/", "/license/", GIT),
+    }
+    primary = page.locator(".primary-nav")
+    context = page.locator(".context-nav")
+
+    def check_active(parent, child):
+        assert primary.locator("[aria-current]").evaluate_all(
+            "links => links.map(a => a.getAttribute('href'))"
+        ) == [parent]
+        assert context.locator("[aria-current]").evaluate_all(
+            "links => links.map(a => a.getAttribute('href'))"
+        ) == ([child] if child else [])
+        assert context.locator("a").evaluate_all(
+            "links => links.map(a => a.getAttribute('href'))"
+        ) == list(menus[parent])
+
+    # Record the outgoing navigation without loading GitHub into the test site.
+    page.route(GIT, lambda route: route.fulfill(status=204))
+    for width in (1280, 390):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(origin + "/")
+        for parent, items in menus.items():
+            parent_link = primary.locator(f'a[href="{parent}"]')
+            parent_link.click()
+            page.wait_for_url(origin + parent)
+            check_active(parent, parent if parent in items else None)
+            pos = context.locator("a").first.bounding_box()
+            for item in items:
+                parent_link.click()
+                page.wait_for_url(origin + parent)
+                target = context.locator(f'a[href="{item}"]')
+                if item == GIT:
+                    with page.expect_request(GIT):
+                        target.click()
+                elif item == "/search/":
+                    target.click()
+                    assert page.locator("dialog input:focus").count() == 1
+                    page.keyboard.press("Escape")
+                    check_active(parent, parent)
+                else:
+                    target.click()
+                    page.wait_for_url(origin + item)
+                    check_active(parent, item)
+                    if parent == "/":
+                        assert context.locator("a").first.bounding_box() == pos
+        for source, target in [("/examples/", "/examples/grove/"), ("/showcase/", "/examples/road/")]:
+            page.goto(origin + source)
+            page.locator(f'main a[href="{target}"]').first.click()
+            page.wait_for_url(origin + target)
+            check_active("/", "/examples/")
+        for route, parent, child in [
+            (LIB + "draw/", "/docs/", "/stdlib/"),
+            ("/docs/types/vec2/", "/docs/", "/docs/types/"),
+            (f"/docs/{SDK_VERSION}/", "/docs/", "/docs/"),
+            ("/search/", "/docs/", "/search/"),
+        ]:
+            page.goto(origin + route)
+            if route == "/search/":
+                page.keyboard.press("Escape")
+            check_active(parent, child)
+
+        # The site logo keeps the blue stroke and can still be used with the keyboard.
+        for route in ("/examples/", "/stdlib/"):
+            page.goto(origin + route)
+            for brand in page.locator("a.brand").all():
+                brand.hover()
+                assert brand.evaluate("""el => getComputedStyle(el).textDecorationLine === 'none'
+                    && getComputedStyle(el, '::after').backgroundColor === 'rgb(0, 140, 255)'""")
+            brand = page.locator(".site-header .brand")
+            brand.press("Tab")
+            page.keyboard.press("Shift+Tab")
+            assert brand.evaluate("el => el.matches(':focus-visible')")
+            page.keyboard.press("Enter")
+            page.wait_for_url(origin + "/")
+            check_active("/", None)
+    page.unroute(GIT)
+
+
 server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Site, directory=OUT))
 Thread(target=server.serve_forever, daemon=True).start()
 origin = "http://127.0.0.1:" + str(server.server_port)
@@ -81,6 +166,7 @@ cases = [
     "/examples/",
     "/downloads/",
     "/showcase/",
+    "/examples/grove/",
     "/partners/",
     LIB + "math/",
     LIB + "draw/",
@@ -115,14 +201,13 @@ with sync_playwright() as pw:
     page.add_init_script("""window.metrics={cls:0,lcp:0}
         new PerformanceObserver(l=>l.getEntries().forEach(e=>{if(!e.hadRecentInput)metrics.cls+=e.value})).observe({type:'layout-shift',buffered:true})
         new PerformanceObserver(l=>l.getEntries().forEach(e=>metrics.lcp=e.startTime)).observe({type:'largest-contentful-paint',buffered:true})""")
+    check_menus(page, origin)
     for width, height in [(2088, 1416), (1024, 900), (390, 900)]:
         page.set_viewport_size({"width": width, "height": height})
-        for route in cases[:7]:
-            page.goto(origin + route)
-            page.evaluate("document.fonts.ready")
-            check_artwork(page, ".lesson" if route == "/docs/" else ".hero, .banner", width)
-            if route == "/":
-                check_artwork(page, ".outro", width)
+        page.goto(origin + "/")
+        page.evaluate("document.fonts.ready")
+        check_artwork(page, ".hero", width)
+        check_artwork(page, ".outro", width)
     for width in [1608, 1440, 1024, 820, 768, 390, 320]:
         page.set_viewport_size({"width": width, "height": 900})
         for route in cases:
@@ -147,6 +232,18 @@ with sync_playwright() as pw:
                 )
             elif route == "/why-blit/":
                 assert header_typography(page) == home_type, (width, "Home and Why Blit header typography")
+            dark = route == "/" or route == "/showcase/" or route.startswith("/examples/")
+            assert page.locator("body").evaluate("el => el.classList.contains('dark')") == dark
+            assert page.locator('img[src$="/scout.webp"]').count() == 0
+            if route.startswith("/stdlib/"):
+                header = page.locator(".site-header")
+                assert header.evaluate(
+                    "el => getComputedStyle(el, '::before').backgroundImage.includes('headland-day.webp')"
+                )
+                if page.locator(".banner").count():
+                    assert page.locator(".banner").evaluate(
+                        "el => getComputedStyle(el).backgroundImage === 'none'"
+                    )
             overflow = page.evaluate("document.documentElement.scrollWidth-innerWidth")
             if overflow > 0:
                 failures.append((width, route, "overflow", overflow))
