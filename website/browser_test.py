@@ -235,6 +235,14 @@ with sync_playwright() as pw:
             dark = route == "/" or route == "/showcase/" or route.startswith("/examples/")
             assert page.locator("body").evaluate("el => el.classList.contains('dark')") == dark
             assert page.locator('img[src$="/scout.webp"]').count() == 0
+            if route == "/examples/grove/":
+                shot = page.locator('.reading > img[src$="/signal.webp"]')
+                assert shot.evaluate("""img => {
+                    const width = img.getBoundingClientRect().width;
+                    const column = img.parentElement.clientWidth;
+                    return width >= Math.min(640, column) - 1 && width <= column + 1
+                        && getComputedStyle(img).imageRendering === 'pixelated';
+                }""")
             if route.startswith("/stdlib/"):
                 header = page.locator(".site-header")
                 assert header.evaluate(
@@ -275,7 +283,7 @@ with sync_playwright() as pw:
                     page.wait_for_timeout(110)
                     print(width, route, page.evaluate("metrics"), flush=True)
                     page.screenshot(path=out / f"{width}-{slug(route) or 'home'}.png", full_page=True)
-                if os.getenv("AXE") and (route in cases[:11] or route.startswith(("/tools/", "/docs/types/"))):
+                if os.getenv("AXE") and (route in cases[:12] or route.startswith(("/tools/", "/docs/types/"))):
                     page.add_script_tag(path=os.environ["AXE"])
                     errors = page.evaluate(
                         """async () => (await axe.run({runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}})).violations.map(v=>[v.id,v.nodes[0].target,v.nodes[0].failureSummary])"""

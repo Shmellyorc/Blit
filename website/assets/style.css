@@ -840,6 +840,9 @@ code:not(pre code) {
   margin-inline: auto;
   border-radius: 0.5em;
 }
+.example .reading > img {
+  min-width: min(100%, 40rem);
+}
 .reading:has(> table) {
   overflow-x: auto;
 }
