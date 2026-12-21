@@ -8,8 +8,6 @@ import time
 pixels := image.create(3, 2, #336699)
 image.save(pixels, "preload.png")
 free(pixels)
-original_image := image.load("preload.png")
-original_sound := audio.load("bands.flac")
 
 pack := archive.create("preload.blpk")
 source := fs.open("preload.png")
@@ -22,38 +20,48 @@ archive.finish(pack)
 mount := archive.mount(pack, "mounted")
 free(pack)
 
-images := ["mounted/image.png", "missing.png"]
-sounds := ["mounted/sound.flac"]
+images := ["mounted/image.png", "missing.png", "preload.png"]
+sounds := ["mounted/sound.flac", "bands.flac"]
 batch : preload_batch = resource.preload(images, sounds)
 free(images)
 free(sounds)
 archive.unmount(mount)
 
+// The worker and direct loads resolve the same bytes through different paths.
+original_image := image.load("preload.png")
+original_sound := audio.load("bands.flac")
+
 completed := false
 for attempt in 500 then
     info := resource.info(batch)
-    assert(info.total == 3 and info.completed <= 3 and info.failed <= info.completed)
-    completed = info.completed == 3
+    assert(info.total == 5 and info.completed <= 5 and info.failed <= info.completed)
+    completed = info.completed == 5
     free(info)
     if completed then break end
     await time.wait(0.002, unscaled = true)
 end
 assert(completed)
 finished := resource.info(batch)
-assert(finished.completed == 3 and finished.failed == 1)
+assert(finished.completed == 5 and finished.failed == 1)
 free(finished)
 
 loaded_image := resource.take_preloaded(batch, 0)
-loaded_sound := resource.take_preloaded(batch, 2)
+duplicate_image := resource.take_preloaded(batch, 2)
+loaded_sound := resource.take_preloaded(batch, 3)
+duplicate_sound := resource.take_preloaded(batch, 4)
 assert(type(loaded_image) == "image" and type(loaded_sound) == "sound")
 assert(image.get_pixel(loaded_image, 2, 1) == #336699 and audio.length(loaded_sound) == audio.length(original_sound))
 image_info := resource.info(loaded_image)
 sound_info := resource.info(loaded_sound)
-assert(image_info.backing_references == 2 and sound_info.backing_references == 2)
+assert(image_info.backing_references == 3 and sound_info.backing_references == 3)
 free(image_info)
 free(sound_info)
 image.set_pixel(loaded_image, 2, 1, #ffffff)
 assert(image.get_pixel(original_image, 2, 1) == #336699 and image.get_pixel(loaded_image, 2, 1) == #ffffff)
+assert(image.get_pixel(duplicate_image, 2, 1) == #336699)
+free(duplicate_image)
+assert(audio.length(duplicate_sound) == audio.length(original_sound))
+free(duplicate_sound)
 
 try
     resource.take_preloaded(batch, 0)
