@@ -2,10 +2,10 @@ from ui import DATA, DOC, LIB, button, coastal_hero, code, icon, link, md, page
 
 
 def highlights(items):
-    return '<div class="strip">' + "".join(
+    return '<div class="feature-spacing"><div class="strip">' + "".join(
         link(target, icon(symbol) + f"<div><h2>{title}</h2><p>{description}</p></div>", "feature")
         for symbol, title, description, target in items
-    ) + "</div>"
+    ) + "</div></div>"
 
 
 def home():
@@ -80,7 +80,7 @@ def why():
     ]
     strip = (
         '<section class="reasons ruled"><h2 class="paint">Built for 2D games</h2>'
-        + "".join(f"<div>{icon(i)}<h3>{t}</h3><p>{d}</p></div>" for i, t, d in panels)
+        + "".join(f"<div><h3>{icon(i)}{t}</h3><p>{d}</p></div>" for i, t, d in panels)
         + "</section>"
     )
     body = md(f"""## A sprite’s path to the screen

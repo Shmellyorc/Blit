@@ -259,7 +259,7 @@ with sync_playwright() as pw:
             page.evaluate("document.fonts.ready")
             if route == "/":
                 home_type = header_typography(page)
-                bolt = page.locator("#language + .strip > a:first-child svg")
+                bolt = page.locator("#language + .feature-spacing .strip > a:first-child svg")
                 assert bolt.evaluate("icon => icon.getBBox().width > 8")
                 assert page.locator(".effects img").evaluate(
                     'img => getComputedStyle(img).imageRendering === "pixelated"'
