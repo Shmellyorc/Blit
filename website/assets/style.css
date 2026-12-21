@@ -698,22 +698,11 @@ img[src$="/signal.webp"] {
   image-rendering: pixelated;
 }
 
-/* Reading pages share one daylight masthead and shoreline. */
-body:has(.reference) .site-header:before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0 0 auto auto;
-  width: 39%;
-  height: calc(10.6 * var(--u));
-  right: 3%;
-  background: url(headland-day.webp) center/contain no-repeat;
-  mask: linear-gradient(90deg, transparent, #000 18%);
-}
+/* Parchment header rules and page artwork. */
 body:not(.dark) .site-header:after {
   content: "";
   position: absolute;
-  bottom: 3%;
+  bottom: calc(3% - 4px);
   left: 1%;
   width: 62%;
   height: 2px;
@@ -728,6 +717,10 @@ body:not(.dark) .primary-nav {
   box-shadow: inset 0 -1px #8b735d66;
   width: fit-content;
   max-width: 100%;
+}
+body:not(.dark) .primary-nav:has(> a:last-child[aria-current]) {
+  /* Leave room for the active brush stroke at the end of the row. */
+  padding-inline-end: 0.6em;
 }
 main:not(.home):after {
   content: "";
@@ -1347,11 +1340,6 @@ dialog input {
       linear-gradient(90deg, transparent 10%, #0002 39%, #000 58%),
       linear-gradient(#000 85%, transparent);
   }
-  body:has(.reference) .site-header:before {
-    width: 32%;
-    right: 7%;
-    mask: linear-gradient(90deg, transparent 19%, #000 43%);
-  }
   .home h2 {
     font-size: 1.6em;
   }
@@ -1482,11 +1470,6 @@ dialog input {
     grid-area: 3/1/4/3;
     gap: 2.1vw !important;
     font-size: clamp(0.76rem, 3.67vw, 0.91rem);
-  }
-  body:has(.reference) .site-header:before {
-    width: 42%;
-    height: 12vw;
-    right: 30%;
   }
   .coastal-hero {
     min-height: 0;
@@ -1781,9 +1764,6 @@ body:not([data-version="next"]) .reference .banner p {
   }
   .plan {
     padding: 1em;
-  }
-  body:has(.reference) .site-header:before {
-    mask: linear-gradient(90deg, transparent, #000 25% 66%, transparent);
   }
 }
 

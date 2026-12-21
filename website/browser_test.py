@@ -226,6 +226,7 @@ cases = [
     "/tools/publishing/",
     "/docs/types/",
     "/docs/types/vec2/",
+    "/community/",
     f"/docs/{SDK_VERSION}/",
 ]
 stable, _ = packages(releases(False))
@@ -293,11 +294,15 @@ with sync_playwright() as pw:
                     return width >= Math.min(640, column) - 1 && width <= column + 1
                         && getComputedStyle(img).imageRendering === 'pixelated';
                 }""")
-            if route.startswith("/stdlib/"):
-                header = page.locator(".site-header")
-                assert header.evaluate(
-                    "el => getComputedStyle(el, '::before').backgroundImage.includes('headland-day.webp')"
+            if not dark:
+                assert page.locator(".site-header").evaluate(
+                    "el => getComputedStyle(el, '::before').backgroundImage === 'none'"
                 )
+            if route == "/community/":
+                assert page.locator(".primary-nav").evaluate(
+                    "nav => nav.scrollWidth === nav.clientWidth"
+                ), (width, "Community primary navigation scrolls")
+            if route.startswith("/stdlib/"):
                 if page.locator(".banner").count():
                     assert page.locator(".banner").evaluate(
                         "el => getComputedStyle(el).backgroundImage === 'none'"
