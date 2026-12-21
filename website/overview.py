@@ -87,7 +87,7 @@ def why():
 
 A side-scroller needs predictable draw order, sharp pixels and an easy way to reuse a sheet of animation frames. Blit exposes those decisions in the drawing calls. You can use a canvas for a second view, a mask for a spotlight or [Mode 7]({LIB}blit/#mode7) for a road receding toward the horizon.
 
-<div class="flow">Image or slice → Atlas or texture → Batched draws → Viewport</div>
+<div class="flow">Image or slice -&gt; Atlas or texture -&gt; Batched draws -&gt; Viewport</div>
 
 The GPU still runs shaders. Blit supplies its own for Vulkan, Direct3D 12 and Metal. You control the operations and their parameters. If your game needs a custom fragment program, the built-in effects set a real limit. [Run the texture effects example](/examples/blit-showcase/).
 
