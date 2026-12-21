@@ -230,7 +230,8 @@ static int choice_popup_input(void)
     frame.activate = true;
     CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
     CHECK(!interaction.overlay_count && ui_selected(nodes[1]) == 1 && notices.count == 1);
-    CHECK(ui_notice_items(&notices)[0].argument.as.integer == 1);
+    int64_t selection;
+    CHECK(value_as_integer(ui_notice_items(&notices)[0].argument, &selection) && selection == 1);
     ui_discard_notices(&notices);
 
     CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
@@ -265,7 +266,7 @@ static int choice_popup_input(void)
         frame.pointer_released = true;
         CHECK(!ui_update(&interaction, nodes[0], frame, page_lookup, nodes, &notices, &consumed) && consumed);
         CHECK(!interaction.overlay_count && ui_selected(nodes[2]) == (int64_t)selected && notices.count == i + 1);
-        CHECK(ui_notice_items(&notices)[i].argument.as.integer == (int64_t)selected);
+        CHECK(value_as_integer(ui_notice_items(&notices)[i].argument, &selection) && selection == (int64_t)selected);
         CHECK(text_equal(ui_text(nodes[2]), text_from_cstr("Tools")));
     }
     CHECK(!ui_trigger(&interaction, nodes[2], page_lookup, nodes, &notices));
