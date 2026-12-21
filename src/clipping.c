@@ -167,11 +167,6 @@ static double image_mask(const ClipSpec *spec, ClipGeometry shape, Vec2 point)
 
 static double coverage(const ClipSpec *spec, ClipGeometry shape, Vec2 point)
 {
-    Rect extent = shape.extent;
-    if (point.x < extent.x || point.y < extent.y || point.x >= extent.x + extent.width ||
-        point.y >= extent.y + extent.height) {
-        return spec->kind == CLIP_IMAGE && spec->mode == MASK_INVERSE ? spec->opacity : 0;
-    }
     if (spec->kind == CLIP_IMAGE) {
         return image_mask(spec, shape, point);
     }
@@ -185,6 +180,32 @@ static double coverage(const ClipSpec *spec, ClipGeometry shape, Vec2 point)
     return amount * amount * (3 - 2 * amount);
 }
 
+static int pixel_boundary(double edge, int limit)
+{
+    // Coverage samples at x + 0.5 and uses a half-open extent.
+    return (int)fmax(0, fmin(limit, ceil(edge - 0.5)));
+}
+
+static void write_pixel(uint8_t *pixel, uint8_t alpha)
+{
+    pixel[0] = pixel[1] = pixel[2] = 255;
+    pixel[3] = alpha;
+}
+
+static void fill_outside(uint8_t *mask, const uint8_t *prior, size_t start, size_t end, double amount)
+{
+    if (!prior || amount == 0) {
+        uint8_t alpha = (uint8_t)lround(255 * amount);
+        for (size_t offset = start; offset < end; offset += 4) {
+            write_pixel(mask + offset, alpha);
+        }
+    } else {
+        for (size_t offset = start; offset < end; offset += 4) {
+            write_pixel(mask + offset, (uint8_t)lround(prior[offset + 3] * amount));
+        }
+    }
+}
+
 const char *clip_rasterize(const ClipSpec *spec, int width, int height, const uint8_t *prior, uint8_t **rgba)
 {
     ClipGeometry shape = {0};
@@ -192,22 +213,37 @@ const char *clip_rasterize(const ClipSpec *spec, int width, int height, const ui
         !clip_extent(spec, &shape)) {
         return "invalid clip geometry, mask transform, or target dimensions";
     }
-    uint8_t *mask = malloc((size_t)width * (size_t)height * 4);
+    size_t stride = (size_t)width * 4;
+    size_t bytes = stride * (size_t)height;
+    uint8_t *mask = malloc(bytes);
     if (!mask) {
         return "out of memory composing clip mask";
     }
-    size_t offset = 0;
-    for (int y = 0; y < height; ++y) {
-        for (int x = 0; x < width; ++x, offset += 4) {
+    Rect extent = shape.extent;
+    int left = pixel_boundary(extent.x, width);
+    int right = pixel_boundary(extent.x + extent.width, width);
+    int top = pixel_boundary(extent.y, height);
+    int bottom = pixel_boundary(extent.y + extent.height, height);
+    double outside = spec->kind == CLIP_IMAGE && spec->mode == MASK_INVERSE ? spec->opacity : 0;
+    if (spec->subtract) {
+        outside = 1 - outside;
+    }
+    fill_outside(mask, prior, 0, (size_t)top * stride, outside);
+    for (int y = top; y < bottom; ++y) {
+        size_t row = (size_t)y * stride;
+        size_t offset = row + (size_t)left * 4;
+        fill_outside(mask, prior, row, offset, outside);
+        for (int x = left; x < right; ++x, offset += 4) {
             double amount = coverage(spec, shape, (Vec2){x + 0.5, y + 0.5});
             unsigned alpha = prior ? prior[offset + 3] : 255;
             if (spec->subtract) {
                 amount = 1 - amount;
             }
-            mask[offset] = mask[offset + 1] = mask[offset + 2] = 255;
-            mask[offset + 3] = (uint8_t)lround(alpha * amount);
+            write_pixel(mask + offset, (uint8_t)lround(alpha * amount));
         }
+        fill_outside(mask, prior, offset, row + stride, outside);
     }
+    fill_outside(mask, prior, (size_t)bottom * stride, bytes, outside);
     *rgba = mask;
     return NULL;
 }
