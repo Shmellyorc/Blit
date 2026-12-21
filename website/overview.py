@@ -1,4 +1,4 @@
-from ui import DATA, DOC, LIB, button, code, icon, link, md, page
+from ui import DATA, DOC, LIB, button, coastal_hero, code, icon, link, md, page
 
 
 def highlights(items):
@@ -9,12 +9,12 @@ def highlights(items):
 
 
 def home():
-    hero = f"""<section class="hero">
-    <img class="art beacon" src="/assets/beacon.webp" alt="" width="2041" height="770" fetchpriority="high">
-    <h1>The 2D Game Engine<br>with Its Own Language</h1>
-    <p class="intro">Make 2D games in Blit, a small language with built-in tools for drawing sprites, building worlds and playing sound. Ship your game on Windows, Linux and macOS.</p>
-    <div class="actions">{link("/docs/", "Get Started" + icon("arrow-right"), "btn outline")}</div>
-    <p class="facts">Open Source <b>·</b> Cross-Platform <b>·</b> No Shaders Required</p></section>"""
+    hero = coastal_hero(
+        "The 2D Game Engine<br>with Its Own Language",
+        "Make 2D games in Blit, a small language with built-in tools for drawing sprites, building worlds and playing sound. Ship your game on Windows, Linux and macOS.",
+        f"""<div class="actions">{link("/docs/", "Get Started" + icon("arrow-right"), "btn outline")}</div>
+    <p class="facts">Open Source <b>·</b> Cross-Platform <b>·</b> No Shaders Required</p>""",
+    )
     top = highlights([
         ("gamepad-2", "Build Games", "Move a character, follow it with a camera and test collisions.", "/examples/platformer/"),
         ("layers", "Visual UI", "Design menus and HUDs in BlitUI with the Development SDK.", "/tools/blitui/"),

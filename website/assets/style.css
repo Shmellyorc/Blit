@@ -279,9 +279,9 @@ img {
   background: var(--navy);
   color: var(--cream);
 }
-.home {
-  --size: clamp(14px, 1.48vw, 21px);
-  font-size: var(--size);
+.home,
+.coastal-hero {
+  font-size: clamp(14px, 1.48vw, 21px);
   line-height: 1.33;
 }
 .home p,
@@ -294,7 +294,7 @@ img {
   font-style: normal;
   letter-spacing: -0.038em;
 }
-.home .hero {
+.coastal-hero {
   padding: 1.35% 6% 3.25%;
   position: relative;
   isolation: isolate;
@@ -318,13 +318,14 @@ img {
     linear-gradient(#000 85%, transparent);
   mask-composite: intersect;
 }
-.home h1 {
+:is(.home, .coastal-hero) h1 {
   font-size: 2.83em;
   line-height: 1.01;
   font-weight: 750;
   letter-spacing: 0.003em;
 }
-.home .intro {
+.coastal-hero .intro {
+  color: #fafaff;
   max-width: 24em;
   margin: 1em 0;
 }
@@ -652,7 +653,7 @@ pre {
   background: none;
   padding: 0;
 }
-.home h1 {
+:is(.home, .coastal-hero) h1 {
   position: relative;
   width: fit-content;
   transform: scaleX(1.045);
@@ -725,24 +726,6 @@ body:not(.dark) {
   position: relative;
   isolation: isolate;
   padding: 2% 6%;
-}
-.dark .banner {
-  min-height: clamp(9.5rem, 17vw, 16rem);
-}
-.dark .banner:before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0 0 0 35%;
-  background: url(inlet.webp) right center/cover;
-  mask:
-    linear-gradient(90deg, transparent, #000 55%),
-    linear-gradient(transparent, #000 28% 72%, transparent);
-  mask-composite: intersect;
-  pointer-events: none;
-}
-.dark .banner :is(h1, p) {
-  text-shadow: 0 1px 4px var(--navy);
 }
 .banner h1,
 .why h1 {
@@ -1328,10 +1311,10 @@ dialog input {
   .platforms {
     grid-template-columns: 1fr 1fr;
   }
-  .home h1 {
+  :is(.home, .coastal-hero) h1 {
     font-size: 4.2vw;
   }
-  .home .intro {
+  .coastal-hero .intro {
     max-width: 42%;
   }
   .beacon {
@@ -1411,11 +1394,13 @@ dialog input {
   .effects {
     grid-template-columns: 45% 1fr;
   }
-  .home .hero {
-    min-height: 0;
+  .coastal-hero {
     padding: 1.3em 5%;
   }
-  .home .intro {
+  .home .coastal-hero {
+    min-height: 0;
+  }
+  .coastal-hero .intro {
     max-width: 45%;
   }
   .beacon {
@@ -1479,7 +1464,8 @@ dialog input {
     height: 12vw;
     right: 30%;
   }
-  .home .hero {
+  .coastal-hero {
+    min-height: 0;
     padding: 1em 5% 56%;
   }
   .beacon {
@@ -1490,11 +1476,11 @@ dialog input {
   .outro .art {
     height: 74%;
   }
-  .home h1 {
+  :is(.home, .coastal-hero) h1 {
     transform: none;
     font-size: 8vw;
   }
-  .home .intro {
+  .coastal-hero .intro {
     max-width: 100%;
     font-size: 1.09em;
   }
@@ -1502,8 +1488,8 @@ dialog input {
     font-size: clamp(10px, 2.9vw, 13px);
     gap: 0.5em;
   }
-  .home .hero .actions,
-  .home .hero .facts {
+  .coastal-hero .actions,
+  .coastal-hero .facts {
     position: relative;
     z-index: 1;
   }
@@ -1580,14 +1566,6 @@ dialog input {
   .banner,
   .why {
     padding: 1em 5%;
-  }
-  .dark .banner {
-    padding-bottom: calc(1em + 27vw);
-  }
-  .dark .banner:before {
-    inset: auto 0 0;
-    height: 30vw;
-    mask: linear-gradient(transparent, #000 26% 76%, transparent);
   }
   .banner p,
   .why p {
@@ -2054,8 +2032,8 @@ body:not([data-version="next"]) .reference .banner p {
     padding-block: 0.5em;
   }
 }
-.home .intro,
-.home h1 {
+.coastal-hero .intro,
+:is(.home, .coastal-hero) h1 {
   text-shadow: 0 1px 3px var(--navy);
 }
 .library .onpage a {

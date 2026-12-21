@@ -77,6 +77,14 @@ def button(url, label, secondary=False):
     )
 
 
+def coastal_hero(title, intro, extra=""):
+    return f"""<section class="hero coastal-hero">
+    <img class="art beacon" src="/assets/beacon.webp" alt="" width="2041" height="770" fetchpriority="high">
+    <h1>{title}</h1>
+    <p class="intro">{intro}</p>
+    {extra}</section>"""
+
+
 def banner(title, sub):
     return f'<section class="banner"><h1>{title}</h1><p class="slash">{sub}</p></section>'
 

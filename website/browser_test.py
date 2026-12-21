@@ -234,6 +234,13 @@ with sync_playwright() as pw:
                 assert header_typography(page) == home_type, (width, "Home and Why Blit header typography")
             dark = route == "/" or route == "/showcase/" or route.startswith("/examples/")
             assert page.locator("body").evaluate("el => el.classList.contains('dark')") == dark
+            if dark:
+                hero = page.locator(".coastal-hero")
+                assert hero.locator(".beacon").get_attribute("src") == "/assets/beacon.webp"
+                picture = hero.locator(".beacon").bounding_box()
+                assert abs(picture["width"] - hero.bounding_box()["width"]) < 1
+                if width >= 1024:
+                    assert picture["y"] <= page.locator(".site-header").bounding_box()["y"] + 1
             assert page.locator('img[src$="/scout.webp"]').count() == 0
             if route == "/examples/grove/":
                 shot = page.locator('.reading > img[src$="/signal.webp"]')
