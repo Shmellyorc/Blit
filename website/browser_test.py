@@ -155,6 +155,48 @@ def check_menus(page, origin):
     page.unroute(GIT)
 
 
+def check_project_controls(page, origin):
+    for width in (1440, 768, 390):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.goto(origin + "/examples/")
+        categories = page.get_by_role("group", name="Example categories")
+        headings = page.locator("main.examples > h2")
+        assert categories.get_by_role("link").all_text_contents() == headings.all_text_contents()
+        for shortcut in categories.get_by_role("link").all():
+            target = shortcut.get_attribute("href")
+            shortcut.click()
+            page.wait_for_url(origin + "/examples/" + target)
+            assert page.locator(target).evaluate("el => el.getBoundingClientRect().top < innerHeight")
+        page.goto(origin + "/showcase/")
+        filters = page.get_by_role("group", name="Filter showcase projects")
+        cards = page.locator("[data-project-kind]")
+        assert cards.count() > 0
+        all_projects = filters.get_by_role("button", name="All Projects")
+        assert all_projects.get_attribute("aria-pressed") == "true"
+        assert cards.filter(visible=True).count() == cards.count()
+        choices = [("Games", '[data-project-kind="game"]'),
+                   ("Engine Demos", '[data-project-kind="demo"]')]
+        playable = cards.and_(page.locator("[data-browser-game]"))
+        browser = filters.get_by_role("button", name="Play in Browser")
+        assert browser.count() == bool(playable.count())
+        if playable.count():
+            choices.append(("Play in Browser", "[data-browser-game]"))
+        for label, selector in choices:
+            selected = filters.get_by_role("button", name=label, exact=True)
+            selected.press("Enter")
+            assert selected.get_attribute("aria-pressed") == "true"
+            assert filters.locator('[aria-pressed="true"]').count() == 1
+            expected = cards.and_(page.locator(selector))
+            assert 0 < expected.count() == cards.filter(visible=True).count()
+            assert expected.filter(visible=True).count() == expected.count()
+        for card in cards.all():
+            links = card.locator('a[href^="/play/"]')
+            assert links.count() == (card.get_attribute("data-browser-game") is not None)
+        all_projects.click()
+        assert cards.filter(visible=True).count() == cards.count()
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+
 server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Site, directory=OUT))
 Thread(target=server.serve_forever, daemon=True).start()
 origin = "http://127.0.0.1:" + str(server.server_port)
@@ -202,6 +244,7 @@ with sync_playwright() as pw:
         new PerformanceObserver(l=>l.getEntries().forEach(e=>{if(!e.hadRecentInput)metrics.cls+=e.value})).observe({type:'layout-shift',buffered:true})
         new PerformanceObserver(l=>l.getEntries().forEach(e=>metrics.lcp=e.startTime)).observe({type:'largest-contentful-paint',buffered:true})""")
     check_menus(page, origin)
+    check_project_controls(page, origin)
     for width, height in [(2088, 1416), (1024, 900), (390, 900)]:
         page.set_viewport_size({"width": width, "height": height})
         page.goto(origin + "/")

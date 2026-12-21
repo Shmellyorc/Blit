@@ -52,6 +52,15 @@ website/.venv/bin/python website/browser_test.py
 
 The pull-request workflow checks the offline production files. Run the native checks when changing the SDK or examples. Review real page captures, focus order and content in addition to automated tests. After changing art or typography, run `website/previews.py` using the same Python environment with the preview server on port 4173, review the social cards, then rebuild.
 
+## Browser games in the development preview
+
+Publish a Showcase example as `web-wasm32` with the installed Development SDK. Keep the resulting
+package outside the source checkout. Place each package in a directory named after the example's
+URL slug, such as `mine-main` for Switchback Mine. Include its HTML launcher, player, game data and
+licenses. Build the preview with `python website/build.py --browser-games /path/to/packages` and run
+`website/validate.py` as usual. Click Play in the hosted game before sharing the preview. The regular
+website build uses the same Showcase without browser play links.
+
 ## Content updates
 
 - For new or changed public symbols, regenerate with `website/.venv/bin/python website/catalog.py build-release --write`. Review the TSV and input fingerprint. Keep the public library behavior tables current and supply missing descriptions in `content/notes.txt` and enum group usage in `content/enum-notes.txt`. Check defaults, platform availability, required imports, ownership transfer, errors and overloads against the implementation. The inventory check catches missing slots and signature drift. It cannot verify all prose.

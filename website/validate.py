@@ -10,6 +10,7 @@ from urllib.robotparser import RobotFileParser
 
 from lxml import etree, html
 
+from examples import WEB_FILES
 from manual import DIAGS, signature
 from releases import packages, releases
 from ui import BASE, CATALOG, DOC, DOMAIN, OUT, ROOT, SYMBOLS, VERSION, sym
@@ -118,6 +119,13 @@ def validate():
             if term:
                 assert term.casefold() not in raw.casefold(), url
         doc = html.fromstring(raw)
+        if file.relative_to(OUT).parts[0] == "play":
+            assert re.fullmatch(r"/play/[a-z0-9-]+/", url), url
+            assert {p.name for p in file.parent.iterdir() if p.is_file()} == set(WEB_FILES), url
+            assert doc.xpath('//canvas[@id="blit-canvas"]'), url
+            ids[url] = set(doc.xpath("//@id"))
+            links[url].update(src for src in doc.xpath("//@href|//@src") if src != "data:,")
+            continue
         version = doc.xpath("//body/@data-version")[0]
         archive = version != VERSION
         if url == "/docs/" or (url.startswith(DOC) and url != DOC):

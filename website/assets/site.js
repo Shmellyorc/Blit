@@ -31,6 +31,28 @@ for (const row of all(".site-header nav")) {
   });
 }
 
+const showcaseFilters = one("[data-showcase-filters]");
+if (showcaseFilters) {
+  const projects = all("[data-project-kind]");
+  const filters = [...showcaseFilters.querySelectorAll("[data-filter]")];
+  showcaseFilters.hidden = false;
+  for (const button of filters) {
+    button.addEventListener("click", () => {
+      const filter = button.dataset.filter;
+      for (const project of projects) {
+        const matches =
+          filter === "browser"
+            ? project.hasAttribute("data-browser-game")
+            : filter === "all" || project.dataset.projectKind === filter;
+        project.hidden = !matches;
+      }
+      for (const item of filters) {
+        item.setAttribute("aria-pressed", String(item === button));
+      }
+    });
+  }
+}
+
 const menus = all("header details");
 document.addEventListener("click", (e) => {
   for (const menu of menus) if (!menu.contains(e.target)) menu.open = false;

@@ -5,6 +5,7 @@ import json
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 from lxml import html
 
@@ -55,7 +56,7 @@ def search(url, title, body):
         yield [name, where, " ".join(text)]
 
 
-def build(refresh):
+def build(refresh, browser_games=None):
     subprocess.run([sys.executable, BASE / "catalog.py", "--verify-inputs"], check=True)
     # Fetch release information before replacing a working local build.
     items = releases.releases(refresh)
@@ -69,7 +70,7 @@ def build(refresh):
     if (BASE / "_redirects").is_file():
         shutil.copyfile(BASE / "_redirects", OUT / "_redirects")
     snapshot.restore(items)
-    examples.samples()
+    examples.samples(browser_games)
     overview.home()
     overview.why()
     manual.guide()
@@ -101,4 +102,8 @@ def build(refresh):
 if __name__ == "__main__":
     options = argparse.ArgumentParser()
     options.add_argument("--refresh", action="store_true")
-    build(options.parse_args().refresh)
+    options.add_argument("--browser-games", type=Path, help="Include published browser packages by example slug")
+    args = options.parse_args()
+    if args.browser_games is not None and not args.browser_games.is_dir():
+        options.error("--browser-games requires a directory of published game packages")
+    build(args.refresh, args.browser_games)

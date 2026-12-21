@@ -1,5 +1,6 @@
 import re
 from collections import defaultdict
+from shutil import copyfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from ui import (
@@ -280,9 +281,48 @@ def files(key):
     return paths
 
 
-def samples():
-    index = coastal_hero("Examples", "Start with a sprite or explore a complete game.")
-    showcase = coastal_hero("Showcase", "Games and demos from the Blit project.")
+WEB_FILES = (
+    "index.html", "blit-web.css", "blit-web.js", "blit-player.js", "blit-player.wasm",
+    "blit-unicode.dat.gz", "game.json", "game.blpk", "LICENSES.txt",
+)
+
+
+def copy_browser_game(packages, name):
+    if packages is None or not (packages / name).is_dir():
+        return ""
+    package = packages / name
+    if not all((package / file).is_file() for file in WEB_FILES):
+        raise ValueError(f"Incomplete browser game: {package}")
+    destination = OUT / "play" / name
+    destination.mkdir(parents=True)
+    for file in WEB_FILES:
+        copyfile(package / file, destination / file)
+    return f"/play/{name}/"
+
+
+def showcase_filters(playable):
+    choices = [("all", "All Projects"), ("game", "Games"), ("demo", "Engine Demos")]
+    if playable:
+        choices.append(("browser", "Play in Browser"))
+    controls = "".join(
+        f'<button type="button" class="btn outline" data-filter="{key}" '
+        f'aria-pressed="{str(key == "all").lower()}">{label}</button>'
+        for key, label in choices
+    )
+    return f'<div class="hero-controls" role="group" aria-label="Filter showcase projects" data-showcase-filters hidden>{controls}</div>'
+
+
+def samples(browser_games=None):
+    shortcuts = "".join(
+        link("#" + slug(group), group, "btn outline") for group in PROJECTS
+    )
+    index = coastal_hero(
+        "Examples",
+        "Learn Blit through small, runnable examples. Start with the basics, explore individual engine features or build a complete game.",
+        f'<div class="hero-controls" role="group" aria-label="Example categories">{shortcuts}</div>',
+    )
+    showcase = []
+    playable = False
     (OUT / "source").mkdir()
     for group, projects in PROJECTS.items():
         index += f'<h2 id="{slug(group)}">{group}</h2><div class="samples">'
@@ -306,7 +346,17 @@ def samples():
             card = f"<h3>{title}</h3><p>{desc}</p>"
             index += link(url, image + card)
             if shot and key not in ["first-blit", "window"]:
-                showcase += f'<article class="showcase ruled">{image}<div><h2>{title}</h2><p>{desc}</p><p>Blit project · Source included</p>{button(url, "View source")}</div></article>'
+                kind = "game" if group == "Complete games" else "demo"
+                play = copy_browser_game(browser_games, name)
+                playable |= bool(play)
+                play_link = button(play, "Play in Browser") if play else ""
+                source_link = button(url, "View source", secondary=bool(play))
+                showcase.append(
+                    f'<article class="showcase ruled" data-project-kind="{kind}"'
+                    + (' data-browser-game' if play else '')
+                    + f'>{image}<div><h2>{title}</h2><p>{desc}</p><p>Blit project · Source included</p>'
+                    + f'<div class="showcase-actions">{play_link}{source_link}</div></div></article>'
+                )
             run = "blit " + ("test " if key == "headless.test" else "") + filename + ARGS.get(key, "")
             setup = ""
             if key == "expansion":
@@ -355,6 +405,10 @@ def samples():
         "/showcase/",
         "Made with Blit",
         "See Signal Ridge, Lantern Courier, Switchback Mine and more real games and demonstrations from the Blit project.",
-        showcase,
+        coastal_hero(
+            "Showcase",
+            "Explore games and demonstrations built with Blit. Play available browser games, explore their source code and see what the engine can do.",
+            showcase_filters(playable),
+        ) + "".join(showcase),
         picture="ridge",
     )

@@ -329,6 +329,29 @@ img {
   max-width: 24em;
   margin: 1em 0;
 }
+.hero-controls:not([hidden]),
+.showcase-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45em;
+}
+.hero-controls {
+  max-width: 45%;
+}
+.hero-controls .btn.outline {
+  min-height: 2rem;
+  padding: 0.35em 0.7em;
+  font-size: max(0.85em, 0.84rem);
+  background: var(--navy);
+  border-color: #fff0ce99;
+}
+.hero-controls .btn:is(:hover, [aria-pressed="true"]) {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+.showcase[hidden] {
+  display: none;
+}
 .facts {
   font-size: 0.84em;
   margin-top: 0.8em;
@@ -733,7 +756,8 @@ body:not(.dark) {
   position: relative;
 }
 .banner h1:after,
-.why h1:after {
+.why h1:after,
+.coastal-hero:has(.hero-controls) h1:after {
   content: "";
   display: block;
   width: 65%;
@@ -1552,6 +1576,9 @@ dialog input {
   }
   .outro {
     padding-bottom: 17%;
+  }
+  .hero-controls {
+    max-width: 100%;
   }
   .outro .btn {
     font-size: 1.19em;
