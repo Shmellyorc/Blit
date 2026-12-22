@@ -302,7 +302,9 @@ array_title := ui.label("", name = "array_title")
 array_note := ui.label("", name = "array_note", size = 13)
 array_apply := ui.button("Apply", name = "array_apply")
 array_cancel := ui.button("Cancel", name = "array_cancel")
-array_dialog := ui.dialog(ui.vbox([array_title, array_slot, array_note, ui.hbox([array_cancel, array_apply], spacing = 8)], spacing = 8),
+array_footer := ui.hbox([array_cancel, array_apply], spacing = 8)
+array_body := ui.vbox([array_title, array_slot, array_note, array_footer], spacing = 8)
+array_dialog := ui.dialog(array_body,
     title = "Edit Array", size = vec2(620, 480), name = "array_dialog")
 export desktop := ui.vbox([application_header, main_split, status_bar, welcome, palette, confirm_close, trash_dialog, recovery_dialog,
         forget_dialog, quit_dialog, switch_dialog, viewport.settings, rename_popup, hierarchy_menu, themes.view,
@@ -907,6 +909,9 @@ fn configure_layout()
     wide(inline_rows)
     wide(rich_note)
     ui.typography(rich_note, wrap = 340)
+    wide(array_body)
+    wide(array_footer)
+    ui.style(array_footer, child_horizontal = ui.align.END)
     wide(array_slot)
     wide(array_note)
     ui.typography(array_note, wrap = 570)
@@ -3408,7 +3413,7 @@ fn open_array(index : int)
         choice = 0
         if inline_authored("selected") != nil then choice = inline_authored("selected") end
     end
-    array_editor = arrays.open(inline_authored(property.name), kind, convert(property.maximum, "int"), choice)
+    array_editor = arrays.open(inline_authored(property.name), kind, convert(property.maximum, "int"), choice, style_drag_preview)
     widget := remove(array_editor, "widget")
     wide(widget)
     ui.add(array_slot, widget)
@@ -4168,10 +4173,14 @@ fn drag_component(source : ui_node, item : any) -> any
         title := path.basename(asset.path), root := project.root, generation := document.drag_generation}
 end
 
-fn drag_preview(source : ui_node, data : any) -> ui_node
-    ghost := ui.padding(ui.label(data.title), padding = vec2(9, 5))
+fn style_drag_preview(ghost : ui_node)
     ui.set_theme(ghost, editor_theme)
     well(ghost)
+end
+
+fn drag_preview(source : ui_node, data : any) -> ui_node
+    ghost := ui.padding(ui.label(data.title), padding = vec2(9, 5))
+    style_drag_preview(ghost)
     return ghost
 end
 

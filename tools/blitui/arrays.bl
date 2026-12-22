@@ -104,7 +104,10 @@ fn row(state : dict, entry : dict, index : int) -> ui_node
         caption := "Item"
         if state.kind == "string" then caption = entry.value
         else caption = entry.value.text end
-        return ui.panel(ui.label("⠿  {caption}"), size = vec2(190, 28), padding = 5)
+        ghost := ui.panel(ui.label("⠿  {caption}"), size = vec2(190, 28), padding = 5)
+        style := state.preview_style
+        style(ghost)
+        return ghost
     end)
     content : any = nil
     if state.kind == "string" then
@@ -126,7 +129,9 @@ fn row(state : dict, entry : dict, index : int) -> ui_node
     ui.style(clone, enabled = count(state.entries) < state.limit)
     controls := ui.hbox([up, down, clone, discard], spacing = 2)
     ui.style(controls, vertical = ui.align.START)
-    return ui.hbox([handle, content, controls], spacing = 4, name = "array_row_{key}")
+    result := ui.hbox([handle, content, controls], spacing = 4, name = "array_row_{key}")
+    stretch(result)
+    return result
 end
 
 fn drop_gap(state : dict, index : int) -> ui_node
@@ -212,9 +217,9 @@ export fn sync(state : dict)
     rebuild(state)
 end
 
-export fn open(authored : any, kind : string, limit : int, selected : int) -> dict
+export fn open(authored : any, kind : string, limit : int, selected : int, preview_style : fn) -> dict
     entries := []
-    state := {entries := entries, kind := kind, limit := limit, next_key := 0, page := 0, selected := -1}
+    state := {entries := entries, kind := kind, limit := limit, next_key := 0, page := 0, selected := -1, preview_style := preview_style}
     if authored != nil then
         for value in authored then add(entries, new_entry(state, value)) end
         if selected >= 0 and selected < count(entries) then state.selected = entries[selected].key end
