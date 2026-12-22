@@ -523,6 +523,7 @@ typedef enum {
 #undef STATIC_EXISTING
 #undef STATIC_METHOD
     NATIVE_FONT_TEXTURE_CELLS,
+    NATIVE_UI_SET_CHOICES,
     NATIVE_COUNT,
 } NativeId;
 

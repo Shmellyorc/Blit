@@ -146,6 +146,7 @@ typedef struct {
 typedef UiNode *(*UiResolve)(void *context, ObjectHandle handle);
 
 void ui_dispose_interaction(UiInteraction *interaction);
+void ui_close_choice_popup(UiInteraction *interaction, const UiNode *node);
 bool ui_overlay_path_visible(const UiNode *node, const UiNode *root, bool sample);
 bool ui_overlay_previewable(const UiNode *node);
 bool ui_overlay_visible(const UiNode *node, const UiNode *root);

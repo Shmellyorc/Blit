@@ -9408,6 +9408,23 @@ static bool read_skin_borders(const Slot *slot, UiSkinSpec *skin)
     return ui_read_insets(slot->value, &skin->borders);
 }
 
+static bool read_ui_choices(Vm *vm, const Frame *frame, NativeId operation, Value options,
+                            Text choices[UI_CHOICE_LIMIT], size_t *count)
+{
+    Span span = active_span(frame);
+    if (!check_heap(vm, frame, span, heap_count(&vm->heap, options, count))) return false;
+    if (*count > UI_CHOICE_LIMIT)
+        return ui_failure(vm, frame, operation, "optionbutton supports up to 256 choices");
+    for (size_t i = 0; i < *count; ++i) {
+        Value item;
+        if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, options, i, &item))) return false;
+        if (value_type(item) != TYPE_STRING || !valid_utf8(value_string_text(item)))
+            return ui_failure(vm, frame, operation, "optionbutton choices must be valid UTF-8 strings");
+        choices[i] = value_string_text(item);
+    }
+    return true;
+}
+
 static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     UiKind kind = ui_control_from_constructor(operation);
@@ -9467,23 +9484,7 @@ static bool native_ui_control(Vm *vm, const Frame *frame, NativeId operation, co
         if (menu) text = value_string_text(args[0].value);
         selected = menu ? -1 : args[1].bound ? args[1].value.as.integer : 0;
         Value options = args[menu ? 1 : 0].value;
-        if (!check_heap(vm, frame, span, heap_count(&vm->heap, options, &count))) {
-            return false;
-        }
-        if (count > sizeof choices / sizeof *choices) {
-            failure = "optionbutton supports up to 256 choices";
-        }
-        for (size_t i = 0; i < count && !failure; ++i) {
-            Value item;
-            if (!check_heap(vm, frame, span, heap_array_get(&vm->heap, options, i, &item))) {
-                return false;
-            }
-            if (value_type(item) != TYPE_STRING || !valid_utf8(value_string_text(item))) {
-                failure = "optionbutton choices must be valid UTF-8 strings";
-            } else {
-                choices[i] = value_string_text(item);
-            }
-        }
+        if (!read_ui_choices(vm, frame, operation, options, choices, &count)) return false;
     } else if (ui_separator_kind(kind)) {
         name_slot = kind == UI_SEPARATOR ? 1 : 0;
         if (kind == UI_SEPARATOR && args[0].bound && args[0].value.as.enumeration.integer == UI_AXIS_VERTICAL) {
@@ -11097,6 +11098,20 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
         !ui_inside_tree(node, heap_ui_node(&vm->heap, vm->ui_binding_row)))
         return ui_failure(vm, frame, operation, "a row callback cannot access the rest of its layout tree");
     switch (operation) {
+    case NATIVE_UI_SET_CHOICES: {
+        UiKind kind = ui_kind(node);
+        if (kind != UI_OPTIONBUTTON && kind != UI_MENUBUTTON)
+            return ui_failure(vm, frame, operation, "choices require an optionbutton or menubutton");
+        if (kind == UI_MENUBUTTON && args[2].bound)
+            return ui_failure(vm, frame, operation, "initial selection requires an optionbutton");
+        Text choices[UI_CHOICE_LIMIT];
+        size_t count;
+        if (!read_ui_choices(vm, frame, operation, args[1].value, choices, &count)) return false;
+        int64_t selected = kind == UI_MENUBUTTON ? -1 : args[2].bound ? args[2].value.as.integer : 0;
+        failure = ui_set_options(node, choices, count, selected);
+        if (!failure) ui_close_choice_popup(&vm->ui, node);
+        break;
+    }
     case NATIVE_UI_SELECT_ON_FOCUS:
         failure = ui_set_select_on_focus(node, !args[1].bound || args[1].value.as.boolean);
         break;
@@ -13606,7 +13621,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
                               args[3].bound ? args[3].value.as.byte : UINT8_MAX);
         return true;
     case NATIVE_INPUT_DROPPED_FILES: return native_dropped_files(vm, frame, result);
-    case NATIVE_UI_SELECT_ON_FOCUS: return native_ui(vm, frame, id, args, result);
+    case NATIVE_UI_SELECT_ON_FOCUS: case NATIVE_UI_SET_CHOICES: return native_ui(vm, frame, id, args, result);
     case NATIVE_UI_CONTROL_INFO: return native_ui_control_info(vm, frame, args, result);
     case NATIVE_UI_CONTROLS: return native_ui_controls(vm, frame, result);
     case NATIVE_UI_THEME_INFO: return native_ui_theme_info(vm, frame, result);
@@ -13907,7 +13922,7 @@ static unsigned native_mutation_arguments(NativeId id)
     case NATIVE_UI_SKIN: case NATIVE_UI_TYPOGRAPHY: case NATIVE_UI_SET_VALUE: case NATIVE_UI_DRAW:
     case NATIVE_UI_UPDATE: case NATIVE_UI_FOCUS: case NATIVE_UI_SELECT_ON_FOCUS: case NATIVE_UI_ACTIVATE: case NATIVE_UI_THEME_STYLE:
     case NATIVE_UI_THEME_COLORS: case NATIVE_UI_THEME_SKIN: case NATIVE_UI_SET_THEME:
-    case NATIVE_UI_SET_ITEMS: case NATIVE_UI_SELECT_ITEM: case NATIVE_UI_SET_ITEM: case NATIVE_UI_SET_ITEM_EXPANDED:
+    case NATIVE_UI_SET_ITEMS: case NATIVE_UI_SET_CHOICES: case NATIVE_UI_SELECT_ITEM: case NATIVE_UI_SET_ITEM: case NATIVE_UI_SET_ITEM_EXPANDED:
     case NATIVE_UI_MOVE_TREE_ITEM: case NATIVE_UI_SET_ITEM_TEMPLATE: case NATIVE_UI_INVALIDATE_ITEM:
     case NATIVE_NET_CONNECT: case NATIVE_NET_SEND: case NATIVE_NET_DISCONNECT: case NATIVE_NET_TIMEOUT:
     case NATIVE_NET_POLL: case NATIVE_NET_FLUSH: case NATIVE_NET_CONNECTED: case NATIVE_NET_DISCONNECTED:
@@ -13973,7 +13988,7 @@ static unsigned native_temporary_collections(NativeId operation)
         return 1;
     case NATIVE_UI_OPTIONBUTTON:
         return 1;
-    case NATIVE_INPUT_BIND: case NATIVE_UI_MENUBUTTON: case NATIVE_UI_SET_ITEMS:
+    case NATIVE_INPUT_BIND: case NATIVE_UI_MENUBUTTON: case NATIVE_UI_SET_ITEMS: case NATIVE_UI_SET_CHOICES:
         return 1u << 1;
     case NATIVE_RESOURCE_PRELOAD:
         return 3; // image and sound paths

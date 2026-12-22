@@ -625,6 +625,12 @@ static void close_transient(UiInteraction *interaction)
     interaction->color_capture = 0;
 }
 
+void ui_close_choice_popup(UiInteraction *interaction, const UiNode *node)
+{
+    const UiOverlayEntry *top = transient_overlay(interaction);
+    if (top && object_handle_equal(top->node, node->handle)) close_transient(interaction);
+}
+
 static size_t focus_layer(const UiInteraction *interaction, const UiNode *node, UiResolve resolve, void *context)
 {
     for (size_t i = retained_layer_count(interaction); i > 0; --i) {

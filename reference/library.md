@@ -2048,6 +2048,7 @@ results after use.
 | `ui.textbox(text = "", name = "")`, `ui.textarea(text = "", name = "")` | Create single-line or multiline text controls. |
 | `ui.optionbutton(options, selected = 0, name = "", dropdown = false)` | Copies 1 to 256 captions and stores the selected zero-based index. Set `dropdown = true` to open a choice list on activation. |
 | `ui.menubutton(text, options, name = "")` | Opens a menu of 1 to 256 commands. Each choice emits its zero-based index through `changed` and keeps the button caption. |
+| `ui.set_choices(node, choices, selected = 0)` | Replace the 1 to 256 captions of an OptionButton or MenuButton in place. OptionButton uses the supplied initial index, or zero when omitted. Omit `selected` for MenuButton. Existing signal connections and dropdown mode are retained. Replacing choices closes an open choice popup and does not emit a selection event. |
 | `ui.colorpicker(value = #ffffff, name = "")` | Edit the red, green, blue and alpha channels of a color. |
 | `ui.colorpickerbutton(text = "", value = #ffffff, name = "")` | Display a swatch and open the same color editor in a popup. |
 | `ui.custom(children, ...)` | Creates an overlay container for custom controls. Container layout options apply. |
