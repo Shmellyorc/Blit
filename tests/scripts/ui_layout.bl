@@ -167,6 +167,92 @@ ui.layout(inherited_root)
 assert(ui.bounds(inherited_caption).width == 144)
 free(inherited_root)
 
+// The selected face supplies the default size until a positive authored or theme size is resolved.
+fn variable_texture_font(height : int) -> font
+    sheet := image.create(9, height + 2, #ff00ff)
+    defer free(sheet)
+    for y in height then
+        for x in 2 then image.set_pixel(sheet, x + 1, y + 1, #ffffff) end
+    end
+    half := height / 2
+    for y in convert(half, "int") then
+        for x in 4 then image.set_pixel(sheet, x + 4, y + convert(half, "int") + 1, #ffffff) end
+    end
+    return font.from_image(sheet, "AB", spacing = 2, line_spacing = -1)
+end
+
+fn caption_bounds(caption : string, face : font, size : float) -> rect
+    extent := font.measure(caption, face, size = size)
+    return rect(0, 0, extent.x, extent.y)
+end
+
+fn check_native_size(height : int)
+    face := variable_texture_font(height)
+    defer free(face)
+    metrics := font.metrics(face)
+    assert(metrics.ascent == height and metrics.line_height == height - 1)
+    free(metrics)
+    caption := "AB\nBA"
+    label := ui.label(caption, font = face)
+    assert(ui.layout(label) == caption_bounds(caption, face, 0))
+    assert(ui.layout(label) == caption_bounds(caption, face, height))
+    ui.style(label, font_size = height / 2)
+    assert(ui.layout(label) == caption_bounds(caption, face, height / 2))
+    ui.style(label, font_size = height * 2)
+    assert(ui.layout(label) == caption_bounds(caption, face, height * 2))
+    ui.style(label, font_size = 0)
+    assert(ui.layout(label) == caption_bounds(caption, face, height))
+    free(label)
+
+    // A different inherited font and an explicitly sized ancestor retain their own rules.
+    inherited := ui.label(caption)
+    nested := ui.vbox(ui.panel(inherited))
+    ui.set_font(nested, face)
+    assert(ui.layout(nested) == caption_bounds(caption, face, height))
+    ui.style(nested, font_size = height * 2)
+    assert(ui.layout(nested) == caption_bounds(caption, face, height * 2))
+    ui.style(inherited, font_size = height / 2)
+    assert(ui.layout(nested) == caption_bounds(caption, face, height / 2))
+    ui.style(inherited, font_size = 0)
+    ui.style(nested, font_size = 0)
+    assert(ui.layout(nested) == caption_bounds(caption, face, height))
+    other := variable_texture_font(height + 4)
+    ui.set_font(inherited, other)
+    assert(ui.layout(nested) == caption_bounds(caption, other, height + 4))
+    ui.set_font(inherited, nil)
+    assert(ui.layout(nested) == caption_bounds(caption, face, height))
+    free(other)
+    free(nested)
+
+    // Theme font-only defaults preserve native size, while positive theme and label sizes scale.
+    theme := ui.theme_create()
+    ui.theme_style(theme, ui.control.LABEL, font = face)
+    label = ui.label(caption)
+    ui.set_theme(label, theme)
+    assert(ui.layout(label) == caption_bounds(caption, face, height))
+    ui.theme_style(theme, ui.control.LABEL, font_size = height * 2)
+    assert(ui.layout(label) == caption_bounds(caption, face, height * 2))
+    ui.theme_style(theme, ui.control.LABEL, font_size = 0)
+    assert(ui.layout(label) == caption_bounds(caption, face, height))
+    ui.style(label, font_size = height / 2)
+    assert(ui.layout(label) == caption_bounds(caption, face, height / 2))
+    free(label)
+    free(theme)
+end
+
+check_native_size(4)
+check_native_size(8)
+check_native_size(12)
+scalable := font.default()
+default_caption := ui.label("Scale", font = scalable)
+assert(ui.layout(default_caption) == caption_bounds("Scale", scalable, 16))
+ui.style(default_caption, font_size = 0)
+assert(ui.layout(default_caption) == caption_bounds("Scale", scalable, 16))
+ui.style(default_caption, font_size = 24)
+assert(ui.layout(default_caption) == caption_bounds("Scale", scalable, 24))
+free(default_caption)
+free(scalable)
+
 runs : array[any] = [{text := "caf", color := #ff0000}, "é", {text := " שלום", color := #11cc33}]
 styled := ui.label(runs, size = 20)
 free(runs)

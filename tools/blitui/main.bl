@@ -1648,6 +1648,8 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
     hint := "{property.name} · {property.type}"
     if property.name == "horizontal" or property.name == "vertical" then
         hint = "Placement in the parent. Inherit uses the container or theme default. Offset is applied afterwards."
+    else if property.name == "font_size" then
+        hint = "Font height in logical pixels. Zero inherits a size or uses the selected font's default height."
     else if property.name == "text_align" then
         hint = "Horizontal placement of text within the control."
     else if property.name == "text_valign" then

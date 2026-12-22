@@ -32,10 +32,9 @@ fn command(menu : string, name : string)
     ui.activate(named(name))
 end
 
-fn verify_pixels(root : string, file : string)
+fn verify_preview_pixels(authored : ui_node)
     designer.draw()
     actual := canvas.to_image(designer.surface_canvas)
-    authored := ui.load(path.join(root, file))
     target := canvas.create(320, 180)
     draw.target(target)
     draw.clear(#0e121a)
@@ -49,7 +48,12 @@ fn verify_pixels(root : string, file : string)
     free(target)
     free(expected)
     free(actual)
-    free(authored)
+end
+
+fn verify_pixels(root : string, file : string)
+    authored := ui.load(path.join(root, file))
+    defer free(authored)
+    verify_preview_pixels(authored)
 end
 
 fn select_property(name : string) -> ui_node
@@ -2362,6 +2366,89 @@ fn verify_texture_fonts(root : string)
     image.save(actual, path.join(root, "designer-expected.png"))
 end
 
+fn verify_native_texture_sizes(root : string)
+    sheet := image.create(9, 10, #ff00ff)
+    for y in 8 then
+        for x in 2 then image.set_pixel(sheet, x + 1, y + 1, #ffffff) end
+    end
+    for y in 4 then
+        for x in 4 then image.set_pixel(sheet, x + 4, y + 5, #aaffcc) end
+    end
+    image.save(sheet, path.join(root, "native-size.png"))
+    free(sheet)
+    descriptor := {version := 1, source := "../native-size.png", characters := "AB", spacing := 2, line_spacing := -1}
+    fs.write_text(path.join(root, "fonts/native-size.texturefont"), json.encode(descriptor))
+    free(descriptor)
+    theme := {rules := [{control := ui.control.LABEL, style := {font := "fonts/ascii.texturefont"}}]}
+    ui.save_theme("native-size.uitheme", theme, root = root)
+    free(theme)
+    file := "native-sizes.ui"
+    tree := {control := ui.control.PANEL, properties := {background := #1a2c44}, children := [
+        {control := ui.control.VBOX, properties := {spacing := 4}, children := [
+            {control := ui.control.LABEL, properties := {name := "native_direct", text := "AB\nBA", font := "fonts/native-size.texturefont"}},
+            {control := ui.control.HBOX, properties := {font := "fonts/pixel.texturefont", spacing := 2}, children := [
+                {control := ui.control.IMAGE, properties := {image := "icon.png"}},
+                {control := ui.control.LABEL, properties := {name := "native_inherited", text := "0/0"}}
+            ]},
+            {control := ui.control.LABEL, properties := {name := "native_themed", text := "0/0", theme := "native-size.uitheme"}}
+        ]}
+    ]}
+    ui.save_blueprint(file, tree, root = root)
+    free(tree)
+    designer.reload_assets()
+    designer.open_workspace(path.join(root, file))
+    hierarchy := named("hierarchy")
+    ui.select_item(hierarchy, 0, selected = false)
+    ui.select_item(hierarchy, 2)
+    designer.draw()
+    assert(ui.text(named("node_title")) == "native_direct  ·  LABEL")
+    field := ui.child(select_property("font_size"), 1)
+    face := font.load(path.join(root, "fonts/native-size.texturefont"))
+    defer free(face)
+    sizes := [0, 4, 8, 16]
+    defer free(sizes)
+    for size in sizes then
+        ui.set_text(field, "{size}")
+        field.submitted.emit("{size}")
+        designer.draw()
+        ui.activate(named("save_button"))
+        saved := ui.read_blueprint(file, root = root)
+        assert(saved.children[0].children[0].properties.font_size == size)
+        live := ui.preview_blueprint(file, saved, root = root)
+        free(saved)
+        ui.layout(live, size = vec2(320, 180))
+        measured := font.measure("AB\nBA", face, size = size)
+        bounds := ui.bounds(ui.find(live, "native_direct"))
+        assert(vec2(bounds.width, bounds.height) == measured)
+        verify_preview_pixels(live)
+        free(live)
+    end
+    ui.activate(named("reset_font_size"))
+    designer.draw()
+    ui.activate(named("save_button"))
+    designer.open_workspace(path.join(root, file))
+    saved := ui.read_blueprint(file, root = root)
+    defer free(saved)
+    assert(saved.children[0].children[0].properties.font_size == nil)
+    live := ui.preview_blueprint(file, saved, root = root)
+    defer free(live)
+    ui.layout(live, size = vec2(320, 180))
+    inherited := font.load(path.join(root, "fonts/pixel.texturefont"))
+    themed := font.load(path.join(root, "fonts/ascii.texturefont"))
+    defer free(inherited)
+    defer free(themed)
+    bounds := ui.bounds(ui.find(live, "native_direct"))
+    assert(vec2(bounds.width, bounds.height) == font.measure("AB\nBA", face, size = 8))
+    bounds = ui.bounds(ui.find(live, "native_inherited"))
+    assert(vec2(bounds.width, bounds.height) == font.measure("0/0", inherited, size = 5))
+    bounds = ui.bounds(ui.find(live, "native_themed"))
+    assert(vec2(bounds.width, bounds.height) == font.measure("0/0", themed, size = 1))
+    verify_preview_pixels(live)
+    pixels := canvas.to_image(designer.surface_canvas)
+    image.save(pixels, path.join(root, "native-size-expected.png"))
+    free(pixels)
+end
+
 fn replay_label(root : string)
     designer.start(path.join(root, "pixel.ui"), true)
     ui.select_item(named("hierarchy"), 4)
@@ -2446,6 +2533,7 @@ export fn enter()
     else if mode == "texture_font" then
         designer.start(root, true)
         verify_texture_fonts(root)
+        verify_native_texture_sizes(root)
     else if mode == "inspector_metadata" then
         designer.start(root, true)
         verify_inspector_metadata(root)

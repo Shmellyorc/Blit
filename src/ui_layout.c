@@ -1161,8 +1161,8 @@ static const char *layout_overlay(UiNode *node, const Font *font, Rect viewport,
         if (inherited_size == 0) inherited_size = parent->authored_style.font_size;
     }
     if (inherited_font) font = inherited_font;
-    const char *failure = measure(node, font, font_revision(font),
-                                  inherited_size > 0 ? inherited_size : 16, (Vec2){viewport.width, viewport.height});
+    const char *failure = measure(node, font, font_revision(font), inherited_size,
+                                  (Vec2){viewport.width, viewport.height});
     if (failure) return failure;
     Vec2 size = {fmin(viewport.width, node->measured.x), fmin(viewport.height, node->measured.y)};
     if (pointer) {
@@ -1389,7 +1389,8 @@ const char *ui_layout(UiNode *root, const Font *font, Vec2 position, Vec2 size)
     if (root->parent) {
         return "UI layout requires a root node";
     }
-    const char *failure = measure(root, font, font_revision(font), 16, size);
+    // Keep an unspecified size until the selected font resolves its own default.
+    const char *failure = measure(root, font, font_revision(font), 0, size);
     if (!failure) {
         Vec2 minimum = root->style.minimum;
         double width = size.x < 0 ? root->measured.x : size.x > minimum.x ? size.x : minimum.x;

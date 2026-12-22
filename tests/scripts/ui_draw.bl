@@ -938,6 +938,65 @@ assert(image.get_pixel(overlap_pixels, 2, 7) == #ffffff, "Final line ink must re
 assert(image.get_pixel(overlap_pixels, 7, 4) == #22252a)
 free(overlap_pixels)
 free(overlap_label)
+
+// Pixel dimensions, variable glyph placement and alignment match direct drawing at every size.
+fn check_texture_caption(target : canvas, height : int)
+    sheet := image.create(9, height + 2, #ff00ff)
+    defer free(sheet)
+    for y in height then
+        for x in 2 then image.set_pixel(sheet, x + 1, y + 1, #ffffff) end
+    end
+    half := convert(height / 2, "int")
+    for y in half then
+        for x in 4 then image.set_pixel(sheet, x + 4, y + half + 1, #aaffcc) end
+    end
+    face := font.from_image(sheet, "AB", spacing = 2, line_spacing = -1)
+    defer free(face)
+    caption := "AB\nBA"
+    label := ui.label(caption, font = face)
+    defer free(label)
+    ui.paint(label, background = #22252a)
+    ui.theme(label, text = #ffffff)
+    ui.style(label, size = vec2(120, 50))
+    ui.typography(label, align = font.align.RIGHT, valign = ui.align.CENTER)
+    sizes := [0, height / 2, height, height * 2]
+    defer free(sizes)
+    for size in sizes then
+        ui.style(label, font_size = size)
+        draw.clear(#22252a)
+        ui.draw(label)
+        actual := canvas.to_image(target)
+        extent := font.measure(caption, face, size = size, align = font.align.RIGHT)
+        draw.clear(#22252a)
+        draw.text(caption, vec2(120 - extent.x, math.round((50 - extent.y) * 0.5)), font = face, size = size, align = font.align.RIGHT)
+        expected := canvas.to_image(target)
+        for y in 50 then
+            for x in 120 then
+                assert(image.get_pixel(actual, x, y) == image.get_pixel(expected, x, y), "native texture size {height}, authored size {size}, pixel {x}, {y}")
+            end
+        end
+        free(expected)
+        free(actual)
+    end
+
+    // Floating overlays are laid out separately, including inherited face and size.
+    overlay_label := ui.label("AB")
+    popup := ui.popup(overlay_label)
+    root := ui.panel(popup, size = vec2(120, 50))
+    defer free(root)
+    ui.set_font(root, face)
+    ui.open_popup(popup)
+    ui.draw(root)
+    native := font.measure("AB", face)
+    assert(ui.bounds(overlay_label).width == native.x and ui.bounds(overlay_label).height == native.y)
+    ui.style(root, font_size = height * 2)
+    ui.draw(root)
+    scaled := font.measure("AB", face, size = height * 2)
+    assert(ui.bounds(overlay_label).width == scaled.x and ui.bounds(overlay_label).height == scaled.y)
+end
+check_texture_caption(number_target, 4)
+check_texture_caption(number_target, 8)
+check_texture_caption(number_target, 12)
 draw.target(nil)
 free(number_target)
 print("UI themed controls and clipping verified")

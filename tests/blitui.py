@@ -121,6 +121,34 @@ for y in 180 then
 end
 free(expected)
 free(pixels)
+free(hud)
+
+hud = ui.load("native-sizes.ui")
+draw.target(target)
+draw.clear(#0e121a)
+ui.draw(hud, size = vec2(320, 180))
+draw.target(nil)
+face = font.load("fonts/native-size.texturefont")
+bounds := ui.bounds(ui.find(hud, "native_direct"))
+assert(vec2(bounds.width, bounds.height) == font.measure("AB\\nBA", face, size = 8))
+free(face)
+face = font.load("fonts/pixel.texturefont")
+bounds = ui.bounds(ui.find(hud, "native_inherited"))
+assert(vec2(bounds.width, bounds.height) == font.measure("0/0", face, size = 5))
+free(face)
+face = font.load("fonts/ascii.texturefont")
+bounds = ui.bounds(ui.find(hud, "native_themed"))
+assert(vec2(bounds.width, bounds.height) == font.measure("0/0", face, size = 1))
+free(face)
+pixels = canvas.to_image(target)
+expected = image.load("native-size-expected.png")
+for y in 180 then
+    for x in 320 then
+        assert(image.get_pixel(pixels, x, y) == image.get_pixel(expected, x, y), "Native size pixel mismatch at {x}, {y}")
+    end
+end
+free(expected)
+free(pixels)
 free(target)
 free(hud)
 print("Texture font game pixels verified")
@@ -412,7 +440,7 @@ def verify_texture_game(root, stage):
     (root / "main.bl").write_text(TEXTURE_GAME, encoding="utf-8")
     manifest = {
         "name": "Texture font regression", "id": "org.blit.texture-regression", "version": "1.0.0",
-        "entry": "main.bl", "assets": {"include": ["pixel.ui", "designer-expected.png"]}
+        "entry": "main.bl", "assets": {"include": ["pixel.ui", "designer-expected.png", "native-sizes.ui", "native-size-expected.png"]}
     }
     (root / "publish.json").write_text(json.dumps(manifest), encoding="utf-8")
     assert run(BLIT, stage, root / "main.bl") == "Texture font game pixels verified"

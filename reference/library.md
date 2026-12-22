@@ -1705,13 +1705,13 @@ intrinsic size and the layout of overlay children.
 
 | Function | Behavior |
 | --- | --- |
-| `ui.label(text, size, name = "", font) -> ui_node` | Creates a shaped label from a string or the same color runs accepted by `draw.text`. Omit font and size to use the applicable theme or inherit from an ancestor. The default font is 16 pixels. |
+| `ui.label(text, size, name = "", font) -> ui_node` | Creates a shaped label from a string or the same color runs accepted by `draw.text`. Omit font and size to use the applicable theme or inherit from an ancestor. When no positive size is resolved, scalable fonts use 16 pixels and texture fonts use their native height. |
 | `ui.add(parent, child)`, `ui.reparent(parent, child)`, `ui.detach(parent, child)` | Attach an owned child, move a child within or between UI trees, or return ownership of an immediate child. Detach a child from an ordinary array or dictionary before attaching it to a UI node. |
 | `ui.find(node, name)`, `ui.parent(node)`, `ui.child(node, index)` | Return borrowed nodes or nil. Find searches the subtree in insertion order, including the starting node. Child indices are zero-based. |
 | `ui.get_tooltip(node) -> any` | Return the node's borrowed tooltip, or nil. |
 | `ui.child_count(node)`, `ui.name(node)`, `ui.text(node)` | Read child count, name or text. |
 | `ui.set_text(node, text)`, `ui.set_font(node, font)` | Replace a text control's contents or retain a font for this subtree. Labels accept color runs. Other text controls accept strings. Pass nil to inherit a font again. |
-| `ui.style(node, size, minimum, offset, padding, margin, horizontal : ui.align, vertical : ui.align, spacing, visible, enabled, clip, columns, anchor, layer, font_size, maximum, stretch_weight, child_horizontal : ui.align, child_vertical : ui.align, text_valign : ui.align)` | Changes supplied values only. Use `ui.align.START`, `CENTER`, `END` or `STRETCH` on either axis. Use `-1` on either size axis for automatic sizing, and font size zero to inherit. An explicit size takes precedence over stretch. |
+| `ui.style(node, size, minimum, offset, padding, margin, horizontal : ui.align, vertical : ui.align, spacing, visible, enabled, clip, columns, anchor, layer, font_size, maximum, stretch_weight, child_horizontal : ui.align, child_vertical : ui.align, text_valign : ui.align)` | Changes supplied values only. Use `ui.align.START`, `CENTER`, `END` or `STRETCH` on either axis. Use `-1` on either size axis for automatic sizing, and font size zero to inherit or use the font’s default if no positive size is inherited. An explicit control size takes precedence over stretch. |
 | `ui.layout(node, position = vec2(0, 0), size = vec2(-1, -1)) -> rect` | Measures and arranges the tree. Supply available size per axis or let the root use its natural or explicit size. Can run without a display. |
 | `ui.bounds(node)`, `ui.position(node)`, `ui.scroll_offset(node)`, `ui.set_scroll(node, offset)` | Read the last laid-out bounds in root coordinates or the position relative to the parent. Scroll offsets are in pixels and are clamped to the content during layout. |
 | `ui.scroll_limit(node) -> vec2` | Read the largest horizontal and vertical pixel offsets allowed by the last layout. Virtualized collections scroll vertically. A control with no scrollable content returns `vec2(0, 0)`. |
@@ -1721,6 +1721,13 @@ intrinsic size and the layout of overlay children.
 | `ui.pick(root, position, preview_overlay = nil, viewport) -> any` | Pick a borrowed node visually in root coordinates after layout, including passive and disabled controls. Uses draw order, visibility, clipping, and the active overlay stack. Pass a retained `preview_overlay` after a preview draw to pick from its sampled layers. Supply the original `viewport` rectangle when picking a preview drawn to another target. Returns nil if no node is available at the point. |
 | `ui.split_position(node)`, `ui.set_split_position(node, position)` | Read or set the requested divider fraction. Dragging and the focused divider's axis arrow keys update this value. The arranged divider respects pane minima when space permits. |
 | `ui.set_canvas(node, canvas, stretch = false)` | Rebinds a CanvasView. Pass nil to clear the source. A canvas uses its own filter setting. |
+
+Texture fonts in UI controls use their native cell height when no positive
+font size is resolved. For an eight-pixel font, zero and eight produce the
+same size, four scales by one half and sixteen scales by two. Authored and
+theme size values retain their existing precedence. Measurement, spacing,
+alignment and drawing use the same font layout as `font.measure` and
+`draw.text`.
 
 HBox, VBox, HFlow, VFlow, StackPanel and FlowPanel expose both
 `child_horizontal` and `child_vertical`. Along the flow direction, START,

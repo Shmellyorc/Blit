@@ -462,7 +462,7 @@ double font_size(const Font *font, double requested_size)
     if (requested_size > 0) {
         return requested_size;
     }
-    return font->primary->face ? 16 : font->primary->bitmap_height;
+    return !font || font->primary->face ? 16 : font->primary->bitmap_height;
 }
 
 const char *font_prepare(FontBacking *face, double size)

@@ -72,7 +72,9 @@ Browse opens a filtered native picker in the assigned
 resource's folder, the last folder used for that kind in this project, or
 the project root. Choose files inside the project; the editor does not
 silently import external paths. Font rows and theme font editors also accept
-PNG texture fonts. Choosing a PNG opens the Texture Font Editor with the
+PNG texture fonts. A texture font uses its native cell dimensions when no
+positive font size is inherited or authored. Set a positive font size to
+scale proportionally to the font's native height. Choosing a PNG opens the Texture Font Editor with the
 source selected. Spacing and line spacing can be negative to tighten glyph
 and line placement. Apply writes a new texture font resource alongside the PNG
 and assigns it to the property. You can also drag a resource onto a

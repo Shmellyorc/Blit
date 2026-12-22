@@ -80,7 +80,7 @@ fixed_rotation Prevent the body from turning.
 flip_x Mirror the tile horizontally.
 flip_y Mirror the tile vertically.
 font Font to use for this text.
-font_size Size of the text in logical pixels.
+font_size Font height in logical pixels. Zero uses the inherited size, or the selected font’s default height.
 format Format to use for this operation.
 fps Frames per second.
 friction How strongly surfaces resist sliding.
