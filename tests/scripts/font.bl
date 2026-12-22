@@ -82,6 +82,12 @@ fn verify_order(chars : string)
         image.set_pixel(fixture, i * 3 + 1, 1, #00000000)
         if i % 2 == 0 then image.set_pixel(fixture, i * 3 + 2, 1, #000000) end
     end
+    detected := font.texture_cells(fixture)
+    defer free(detected)
+    assert(count(detected) == cells)
+    for i in cells then
+        assert(detected[i] == rect(i * 3 + 1, 1, 2 - i % 2, 1))
+    end
     face := font.from_image(fixture, chars, spacing = 0, line_spacing = 0)
     defer free(face)
     for i in cells then

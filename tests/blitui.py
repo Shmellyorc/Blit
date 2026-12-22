@@ -91,6 +91,40 @@ free(target)
 free(hud)
 print("Game resources rendered")
 """
+TEXTURE_GAME = """import canvas
+import draw
+import font
+import fs
+import image
+import ui
+
+assert(fs.exists("fonts/pixel.texturefont") and fs.exists("sheet.png"))
+assert(fs.exists("fonts/ascii.texturefont") and fs.exists("ascii.png"))
+assert(fs.exists("pixel.uitheme"))
+face := font.load("fonts/pixel.texturefont")
+assert(font.has_glyph(face, "0") and font.has_glyph(face, "/"))
+free(face)
+hud := ui.load("pixel.ui")
+target := canvas.create(320, 180)
+draw.target(target)
+draw.clear(#0e121a)
+ui.draw(hud, size = vec2(320, 180))
+draw.target(nil)
+assert(ui.text(ui.find(hud, "counter")) == "0/0")
+assert(ui.bounds(ui.find(hud, "counter")).width >= 45)
+pixels := canvas.to_image(target)
+expected := image.load("designer-expected.png")
+for y in 180 then
+    for x in 320 then
+        assert(image.get_pixel(pixels, x, y) == image.get_pixel(expected, x, y), "Pixel mismatch at {x}, {y}")
+    end
+end
+free(expected)
+free(pixels)
+free(target)
+free(hud)
+print("Texture font game pixels verified")
+"""
 PREPARE_VIEWPORT = """import ui
 
 project := ui.open_project(".")
@@ -374,6 +408,41 @@ def verify_game_paths(app, stage):
         assert run(bundle / game.name, stage) == "Game resources rendered"
 
 
+def verify_texture_game(root, stage):
+    (root / "main.bl").write_text(TEXTURE_GAME, encoding="utf-8")
+    manifest = {
+        "name": "Texture font regression", "id": "org.blit.texture-regression", "version": "1.0.0",
+        "entry": "main.bl", "assets": {"include": ["pixel.ui", "designer-expected.png"]}
+    }
+    (root / "publish.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert run(BLIT, stage, root / "main.bl") == "Texture font game pixels verified"
+    if PACKAGE:
+        manifest["assets"]["exclude"] = ["sheet.png"]
+        (root / "publish.json").write_text(json.dumps(manifest), encoding="utf-8")
+        rejected = subprocess.run([str(BLIT), "build", "--backend", "vm"], cwd=root, env=ENV,
+                                  capture_output=True, text=True, timeout=60)
+        assert rejected.returncode != 0 and "required texture font source is missing or excluded" in rejected.stderr, rejected.stderr
+        del manifest["assets"]["exclude"]
+        (root / "publish.json").write_text(json.dumps(manifest), encoding="utf-8")
+        game = Path(run(BLIT, root, "build", "--backend", "vm").splitlines()[-1])
+        bundle = stage / "texture-game-bundle"
+        shutil.copytree(game.parent, bundle)
+        assert not list(bundle.rglob("*.bl"))
+        root.rename(stage / "texture-game-source")
+        assert run(bundle / game.name, stage) == "Texture font game pixels verified"
+
+
+def replay_label(app, root, packaged=None):
+    trace = root / "label-replay.inp"
+    content = b"0/0"
+    trace.write_bytes(INPUT_MAGIC + mouse_frame(0, 0, struct.pack("<BH", 5, len(content)) + content))
+    if packaged is None:
+        result = run(BLIT, app, "--replay-input", trace, "driver.bl", "--", root, "label_replay")
+    else:
+        result = run(packaged, root, "--blit-replay-input", trace, root, "label_replay")
+    assert result == EXPECTED
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="blitui test ") as directory:
         stage = Path(directory)
@@ -387,10 +456,12 @@ def main():
         verify_designer_assets(app)
         replay_fields(app)
         replay_persistence(app, stage / "persistence")
-        for mode in ("welcome", "folder", "manifest", "blueprint", "theme", "workspace"):
+        for mode in ("welcome", "folder", "manifest", "blueprint", "theme", "workspace", "texture_font"):
             project = stage / mode
             prepare(project, mode)
             assert run(BLIT, app, "driver.bl", "--", project, mode) == EXPECTED
+        replay_label(app, stage / "texture_font")
+        verify_texture_game(stage / "texture_font", stage)
         print("Replaying atlas, viewport, resources and recovery from source", flush=True)
         replay_atlas(app, stage / "theme")
         replay_viewport(app, stage / "viewport")
@@ -402,10 +473,11 @@ def main():
             run(BLIT, app, "--check", "driver.bl")
             player = Path(run(BLIT, app, "build", "driver.bl", "--backend", "vm").splitlines()[-1])
             assert not list(player.parent.rglob("*.bl"))
-            for mode in ("welcome", "blueprint", "theme", "workspace"):
+            for mode in ("welcome", "blueprint", "theme", "workspace", "texture_font"):
                 project = stage / f"standalone-{mode}"
                 prepare(project, mode)
                 assert run(player, project, project, mode) == EXPECTED
+            replay_label(app, stage / "standalone-texture_font", packaged=player)
             replay_recovery(player, app, stage / "standalone-recovery")
             replay_viewport(app, stage / "standalone-viewport", packaged=player)
             replay_resource(app, stage / "standalone-resource", packaged=player)

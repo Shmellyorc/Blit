@@ -2,6 +2,8 @@ import archive
 import canvas
 import draw
 import fs
+import font
+import json
 import image
 import input
 import math
@@ -15,6 +17,7 @@ import "./main" as designer
 import "./pickers" as pickers
 import "./recovery-driver" as recovery_driver
 import "./themes" as theme_editor
+import "./texture_fonts" as texture_editor
 import "./viewport-driver" as viewport_driver
 
 fn named(name : string) -> ui_node
@@ -1540,6 +1543,274 @@ fn verify_canvas_resource_and_marks(root : string)
     assert(not ui.value(named("viewport_lock")))
 end
 
+fn verify_texture_fonts(root : string)
+    fs.mkdir(path.join(root, "fonts"), parents = true)
+    sheet := image.create(17, 7, #ff00ff)
+    defer free(sheet)
+    for y in 5 then
+        for x in 4 then
+            image.set_pixel(sheet, x + 1, y + 1, #ffffff)
+            image.set_pixel(sheet, x + 6, y + 1, #ffffff)
+            image.set_pixel(sheet, x + 11, y + 1, #ffffff)
+        end
+    end
+    image.save(sheet, path.join(root, "sheet.png"))
+    cells := font.texture_cells(sheet)
+    defer free(cells)
+    assert(count(cells) == 3 and cells[0] == rect(1, 1, 4, 5) and cells[2] == rect(11, 1, 4, 5))
+    designer.open_texture_font("fonts/pixel.texturefont")
+    assert(ui.popup_open(named("texture_font_editor")), ui.text(named("status")))
+    ui.set_text(named("texture_font_source"), "sheet.png")
+    designer.draw()
+    assert(ui.text(named("texture_font_counts")) == "Detected 3 / expected 95")
+    assert(ui.text(named("texture_font_warning")) != "")
+    ui.set_text(named("texture_font_order"), "00/")
+    designer.draw()
+    assert(ui.text(named("texture_font_warning")) != "")
+    ui.set_text(named("texture_font_order"), "0/!")
+    ui.set_value(named("texture_font_spacing"), 0)
+    ui.set_value(named("texture_font_line_spacing"), 1)
+    ui.set_text(named("texture_font_sample"), "0/0")
+    designer.draw()
+    assert(ui.text(named("texture_font_counts")) == "Detected 3 / expected 3")
+    assert(ui.text(named("texture_font_warning")) == "", ui.text(named("texture_font_warning")))
+    ui.activate(named("texture_font_apply"))
+    assert(not ui.popup_open(named("texture_font_editor")), ui.text(named("texture_font_warning")))
+    file := "fonts/pixel.texturefont"
+    assert(designer.asset_id(file) >= 0)
+    definition := json.parse(fs.read_text(path.join(root, file)))
+    assert(definition.source == "../sheet.png" and definition.characters == "0/!" and definition.spacing == 0)
+    free(definition)
+    face := font.load(path.join(root, file))
+    defer free(face)
+    expected := font.from_image(sheet, "0/!", spacing = 0, line_spacing = 1)
+    defer free(expected)
+    assert(font.measure("0/0", face) == font.measure("0/0", expected))
+    invalid := {version := 2, source := "../sheet.png", characters := "0/!"}
+    defer free(invalid)
+    bad := path.join(root, "fonts/invalid.texturefont")
+    fs.write_text(bad, json.encode(invalid))
+    try
+        free(font.load(bad))
+        assert(false)
+    catch problem
+        assert(text.ends_with(problem, "unsupported texture font definition version"), problem)
+    end
+    invalid.version = 1
+    invalid.source = path.join(root, "sheet.png")
+    fs.write_text(bad, json.encode(invalid))
+    try
+        free(font.load(bad))
+        assert(false)
+    catch problem
+        assert(text.ends_with(problem, "texture font source must be relative"), problem)
+    end
+    fs.remove(bad)
+    designer.open_texture_font(file)
+    assert(ui.text(named("texture_font_source")) == "sheet.png")
+    assert(ui.text(named("texture_font_order")) == "0/!" and ui.value(named("texture_font_spacing")) == 0)
+    ui.set_text(named("texture_font_order"), "ABC")
+    designer.draw()
+    texture_editor.history(false)
+    designer.draw()
+    assert(ui.text(named("texture_font_order")) == "0/!")
+    texture_editor.history(true)
+    designer.draw()
+    assert(ui.text(named("texture_font_order")) == "ABC")
+    ui.activate(named("texture_font_cancel"))
+    definition = json.parse(fs.read_text(path.join(root, file)))
+    assert(definition.characters == "0/!")
+    free(definition)
+
+    ascii := image.create(97, 19, #ff00ff)
+    defer free(ascii)
+    for index in 95 then
+        x := index % 16 * 6 + 1
+        y := math.div(index, 16) * 3 + 1
+        for offset in 3 then image.set_pixel(ascii, x + offset, y, #ffffff) end
+    end
+    image.save(ascii, path.join(root, "ascii.png"))
+    designer.open_texture_font("fonts/ascii.texturefont")
+    ui.set_text(named("texture_font_source"), "ascii.png")
+    ui.set_value(named("texture_font_charset"), 3)
+    designer.draw()
+    assert(ui.text(named("texture_font_counts")) == "Detected 95 / expected 10")
+    ui.set_value(named("texture_font_charset"), 0)
+    ui.set_value(named("texture_font_spacing"), 0)
+    designer.draw()
+    assert(ui.text(named("texture_font_counts")) == "Detected 95 / expected 95")
+    ui.activate(named("texture_font_apply"))
+    assert(not ui.popup_open(named("texture_font_editor")))
+    ascii_file := "fonts/ascii.texturefont"
+    designer.open_texture_font(ascii_file)
+    assert(ui.value(named("texture_font_charset")) == 0 and ui.text(named("texture_font_order")) == font.charset.ASCII)
+    ui.activate(named("texture_font_cancel"))
+    ascii_face := font.load(path.join(root, ascii_file))
+    defer free(ascii_face)
+    assert(font.has_glyph(ascii_face, "0") and font.has_glyph(ascii_face, "/") and font.has_glyph(ascii_face, "!"))
+    icon := image.create(4, 4, #31ad77)
+    image.save(icon, path.join(root, "icon.png"))
+    free(icon)
+    designer.new_theme_at(path.join(root, "pixel.uitheme"))
+    assert(ui.popup_open(named("theme_editor")))
+    controls := ui.controls()
+    ui.set_value(ui.child(named("theme_control_slot"), 0), find(controls, ui.control.LABEL) + 1)
+    free(controls)
+    ui.activate(named("theme_add_rule"))
+    theme_field("font", ascii_file)
+    theme_field("font_size", "4")
+    ui.set_text(named("theme_path"), "pixel.uitheme")
+    ui.activate(named("theme_save"))
+    assert(ui.text(named("theme_status")) == "Saved pixel.uitheme", ui.text(named("theme_status")))
+    ui.activate(named("theme_close"))
+    theme := ui.read_theme("pixel.uitheme", root = root)
+    assert(theme.rules[0].style.font == ascii_file)
+    free(theme)
+    layout := {control := ui.control.VBOX, properties := {spacing := 2}, children := [
+        {control := ui.control.LABEL, properties := {font_size := 10, name := "direct", text := "!"}},
+        {control := ui.control.HBOX, properties := {spacing := 2, font := file, font_size := 10}, children := [
+            {control := ui.control.IMAGE, properties := {image := "icon.png", size := vec2(16, 7)}},
+            {control := ui.control.LABEL, properties := {name := "counter", text := "!"}}
+        ]},
+        {control := ui.control.VBOX, properties := {theme := "pixel.uitheme"}, children := [
+            {control := ui.control.LABEL, properties := {name := "themed", text := "0/0"}}
+        ]}
+    ]}
+    ui.save_blueprint("pixel.ui", layout, root = root)
+    free(layout)
+    designer.reload_assets()
+    open_project_blueprint("pixel.ui")
+    designer.draw()
+    ui.activate(named("property_details"))
+    hierarchy := named("hierarchy")
+    ui.select_item(hierarchy, 1)
+    designer.draw()
+    ui.activate(named("property_details"))
+    ui.set_value(named("asset_pages"), 1)
+    select_property("font")
+    designer.draw()
+    assert(ui.start_drag(named("resources"), item = designer.asset_id(file)))
+    assert(ui.drop_at(named("properties")), ui.text(named("status")))
+    ui.activate(named("property_details"))
+    designer.draw()
+    direct_field := ui.child(named("inline_row_text"), 1)
+    ui.set_text(direct_field, "0/0")
+    designer.draw()
+    ui.activate(named("save_button"))
+    direct_size := named("inline_size_X")
+    ui.focus(direct_size)
+    ui.set_text(direct_size, "55")
+    ui.focus(direct_field)
+    designer.draw()
+    ui.select_item(hierarchy, 4)
+    assert(text.starts_with(ui.text(named("node_title")), "counter"), ui.text(named("node_title")))
+    designer.draw()
+    field := ui.child(named("inline_row_text"), 1)
+    ui.set_text(field, "0/0")
+    designer.draw()
+    ui.activate(named("save_button"))
+    saved := ui.read_blueprint("pixel.ui", root = root)
+    assert(saved.children[1].children[1].properties.text == "0/0")
+    free(saved)
+    ui.activate(named("reset_text"))
+    designer.draw()
+    ui.set_text(field, "0/0")
+    designer.draw()
+    minimum := named("inline_minimum_X")
+    ui.focus(minimum)
+    ui.set_text(minimum, "45")
+    ui.focus(field)
+    assert(text.ends_with(ui.text(named("status")), "Unsaved changes"), ui.text(named("status")))
+    designer.draw()
+    ui.activate(named("save_button"))
+    saved = ui.read_blueprint("pixel.ui", root = root)
+    assert(saved.children[1].children[1].properties.text == "0/0")
+    assert(saved.children[1].children[1].properties.minimum.x == 45)
+    assert(saved.children[0].properties.font == file and saved.children[0].properties.text == "0/0" and saved.children[0].properties.size.x == 55)
+    free(saved)
+
+    before := canvas.to_image(designer.surface_canvas)
+    defer free(before)
+    designer.open_texture_font(file)
+    ui.set_value(named("texture_font_spacing"), 2)
+    designer.draw()
+    ui.activate(named("texture_font_apply"))
+    designer.draw()
+    after := canvas.to_image(designer.surface_canvas)
+    defer free(after)
+    changed := false
+    for y in 180 then
+        for x in 320 then
+            if image.get_pixel(before, x, y) != image.get_pixel(after, x, y) then changed = true end
+        end
+    end
+    assert(changed, "Applying the texture font did not refresh the open blueprint")
+    command("file_menu", "close_blueprint")
+    ui.set_value(named("asset_pages"), 0)
+    open_project_blueprint("pixel.ui")
+    designer.draw()
+
+    opened := ui.read_blueprint("pixel.ui", root = root)
+    defer free(opened)
+    game := ui.preview_blueprint("pixel.ui", opened, root = root)
+    defer free(game)
+    ui.layout(game, size = vec2(320, 180))
+    counter := ui.find(game, "counter")
+    assert(ui.bounds(counter).width >= 45)
+    assert(ui.bounds(ui.find(game, "direct")).width == 55)
+    assert(ui.bounds(ui.find(game, "themed")).width == font.measure("0/0", ascii_face, size = 4).x)
+    ui.select_item(hierarchy, 6)
+    designer.draw()
+    theme_field := ui.child(named("inline_row_text"), 1)
+    ui.set_text(theme_field, "test 0/0")
+    designer.draw()
+    command("edit_menu", "undo")
+    designer.draw()
+    assert(ui.text(ui.child(named("inline_row_text"), 1)) == "0/0")
+    command("edit_menu", "redo")
+    designer.draw()
+    assert(ui.text(ui.child(named("inline_row_text"), 1)) == "test 0/0")
+    command("edit_menu", "undo")
+    designer.draw()
+    designer.draw()
+    actual := canvas.to_image(designer.surface_canvas)
+    defer free(actual)
+    target := canvas.create(320, 180)
+    defer free(target)
+    draw.target(target)
+    draw.clear(#0e121a)
+    ui.draw(game, size = vec2(320, 180))
+    draw.target(nil)
+    pixels := canvas.to_image(target)
+    defer free(pixels)
+    for y in 180 then
+        for x in 320 then
+            assert(image.get_pixel(actual, x, y) == image.get_pixel(pixels, x, y), "pixel mismatch at {x}, {y}")
+        end
+    end
+    image.save(actual, path.join(root, "designer-expected.png"))
+end
+
+fn replay_label(root : string)
+    designer.start(path.join(root, "pixel.ui"), true)
+    ui.activate(named("property_details"))
+    ui.select_item(named("hierarchy"), 4)
+    designer.draw()
+    ui.activate(named("reset_text"))
+    designer.draw()
+    field := ui.child(named("inline_row_text"), 1)
+    ui.set_text(field, "")
+    ui.focus(field)
+    input.poll()
+    designer.update(0)
+    designer.draw()
+    assert(ui.text(field) == "0/0", ui.text(field))
+    ui.activate(named("save_button"))
+    saved := ui.read_blueprint("pixel.ui", root = root)
+    assert(saved.children[1].children[1].properties.text == "0/0")
+    free(saved)
+end
+
 export fn enter()
     args := system.arguments()
     defer free(args)
@@ -1587,6 +1858,11 @@ export fn enter()
         verify_frame_theme(root)
         verify_overlay_documents(root)
         verify_texture_button_mode(root)
+    else if mode == "label_replay" then
+        replay_label(root)
+    else if mode == "texture_font" then
+        designer.start(root, true)
+        verify_texture_fonts(root)
     else if mode == "workspace" then
         designer.start(root, true)
         verify_project_asset_identity(root)

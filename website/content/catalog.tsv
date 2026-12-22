@@ -392,6 +392,7 @@ font	add_fallback	function	void	font : font	fallback : font
 font	measure	function	vec2	text : any	?font : any	?size : float	?wrap : float	?align : font_align	?spacing : float	?line_spacing : float	?direction : font_direction
 font	has_glyph	function	bool	font : font	character : string
 font	metrics	function	dict	font : font	?size : float
+font	texture_cells	function	array	image : image
 font	charset.ASCII	constant	string
 font	charset.UPPERCASE	constant	string
 font	charset.LOWERCASE	constant	string

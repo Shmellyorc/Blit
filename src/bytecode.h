@@ -522,6 +522,7 @@ typedef enum {
 #include "static_methods.def"
 #undef STATIC_EXISTING
 #undef STATIC_METHOD
+    NATIVE_FONT_TEXTURE_CELLS,
     NATIVE_COUNT,
 } NativeId;
 

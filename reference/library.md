@@ -259,9 +259,10 @@ fonts alone. Blit clears unused fonts over time or when the cache fills.
 | Function | Behavior |
 | --- | --- |
 | `font.default() -> font` | Returns an owned handle to the embedded default face. |
-| `font.load(path : string, index = 0) -> font` | Loads an OpenType, TrueType or FreeType-supported bitmap face. The zero-based index selects a face from a collection. |
+| `font.load(path : string, index = 0) -> font` | Loads an OpenType, TrueType, FreeType-supported bitmap face or `.texturefont` resource. The zero-based index selects a face from a collection and must be zero for a texture font. |
 | `font.create(path : string, chars : string, spacing = 1, line_spacing = 2) -> font` | Loads an image sheet as a texture font. |
 | `font.from_image(image : image, chars : string, spacing = 1, line_spacing = 2) -> font` | Builds a texture font from an existing image. |
+| `font.texture_cells(image : image) -> array` | Returns the detected glyph rectangles in separator-sheet order using the same validation as the texture font loader. |
 | `font.copy(font) -> font` | Returns an independent font handle with the same fallbacks. |
 | `font.add_fallback(font, fallback) -> void` | Appends a fallback face. The font retains that face. A font can hold up to eight fallbacks. |
 | `font.has_glyph(font, character : string) -> bool` | Checks the primary face and its fallbacks for one Unicode scalar. |
@@ -325,6 +326,12 @@ The ASCII and Raylib sequences both begin with a space before the exclamation ma
 For example, `font.create("assets/hud.png", font.charset.RAYLIB, spacing = 0)`
 loads a sheet with all 95 cells. A sheet with only a space, a lowercase i, and
 a period can use `font.from_image(sheet, " i.", spacing = 0)`.
+
+BlitUI can create a reusable texture font resource with its Texture Font Editor.
+A `.texturefont` resource is a UTF-8 JSON object containing a PNG source path relative
+to the definition, the complete `characters` string, `spacing` and `line_spacing`.
+Blueprint font properties and theme font rules accept this path wherever they
+accept a scalable font file. Publishing includes the referenced PNG automatically.
 
 ## Clips and masks
 

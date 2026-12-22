@@ -1,3 +1,4 @@
+#include "ui_asset.h"
 #include "vm.h"
 #include "jit.h"
 #include "crash_report.h"
@@ -4369,12 +4370,41 @@ static bool native_text(Vm *vm, const Frame *frame, NativeId operation, const Sl
     return !failure || vm_error(vm, frame, active_span(frame), "BL5001", "%s: %s", operation_name, failure);
 }
 
+typedef struct {
+    Heap *heap;
+    Value array;
+} FontCells;
+
+static const char *append_font_cell(void *context, Rect bounds, int band_top, int band_height)
+{
+    (void)band_top;
+    (void)band_height;
+    FontCells *cells = context;
+    if (heap_array_add(cells->heap, cells->array, (Value){VALUE_RECT, {.rect = bounds}}, false) != HEAP_OK)
+        return "out of memory storing texture font cells";
+    return NULL;
+}
+
 static bool native_font(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     if (operation == NATIVE_FONT_MEASURE) {
         return native_text(vm, frame, operation, args, result);
     }
     Span span = active_span(frame);
+    if (operation == NATIVE_FONT_TEXTURE_CELLS) {
+        Image *image;
+        if (!check_heap(vm, frame, span, heap_get_image(&vm->heap, args[0].value, &image))) return false;
+        AllocationSite site = {&frame->fn->module->source, span};
+        HeapStatus status = heap_make_array(&vm->heap, TYPE_RECT, 0, frame->id, site, result);
+        if (status != HEAP_OK) return check_heap(vm, frame, span, status);
+        FontCells cells = {&vm->heap, *result};
+        const char *error = font_texture_visit(image, append_font_cell, &cells);
+        if (error) {
+            heap_free(&vm->heap, *result);
+            return runtime_error(vm, frame, error);
+        }
+        return true;
+    }
     const char *failure = NULL;
     Font *produced = NULL;
     bool from_image = operation == NATIVE_FONT_FROM_IMAGE || operation == NATIVE_LEGACY_FONT_FROM_IMAGE;
@@ -4391,7 +4421,12 @@ static bool native_font(Vm *vm, const Frame *frame, NativeId operation, const Sl
         } else {
             char *path;
             failure = path_project(vm->program->root, value_string_text(args[0].value), &path);
-            if (!failure) {
+            if (!failure && operation == NATIVE_FONT_LOAD && ui_texture_font_path(text_from_cstr(path))) {
+                int64_t index = args[1].bound ? args[1].value.as.integer : 0;
+                failure = index ? "texture font has only one face" :
+                    ui_texture_font_load((UiAssets){&vm->vfs, &vm->images, &vm->fonts}, path, NULL, &produced);
+                free(path);
+            } else if (!failure) {
                 FileBytes bytes = {0};
                 size_t limit = operation == NATIVE_FONT_LOAD ? FONT_FILE_LIMIT : IMAGE_FILE_LIMIT;
                 bool ok = read_resource(vm, frame, operation, path, limit, &bytes);
@@ -13285,7 +13320,7 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
     }
     if ((id >= NATIVE_FONT_DEFAULT && id <= NATIVE_FONT_MEASURE) ||
         id == NATIVE_FONT_HAS_GLYPH || id == NATIVE_FONT_METRICS ||
-        id == NATIVE_FONT_CREATE || id == NATIVE_FONT_FROM_IMAGE) {
+        id == NATIVE_FONT_CREATE || id == NATIVE_FONT_FROM_IMAGE || id == NATIVE_FONT_TEXTURE_CELLS) {
         return native_font(vm, frame, id, args, result);
     }
     if (id >= NATIVE_BLIT_PUSH_RECT && id <= NATIVE_BLIT_CLEAR_CLIPS) {

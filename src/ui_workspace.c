@@ -520,7 +520,7 @@ static void destroy_workspace_scan(WorkspaceScan *scan)
 static const char *asset_kind(Text path)
 {
     static const char *const images[] = {".png", ".jpg", ".jpeg", ".bmp", ".webp"};
-    static const char *const fonts[] = {".ttf", ".otf", ".ttc", ".otc", ".woff", ".woff2", ".pcf", ".bdf", ".fon", ".fnt"};
+    static const char *const fonts[] = {".ttf", ".otf", ".ttc", ".otc", ".woff", ".woff2", ".pcf", ".bdf", ".fon", ".fnt", ".texturefont"};
     if (ui_blueprint_path(path)) return "blueprint";
     if (ui_theme_path(path)) return "theme";
     for (size_t i = 0; i < sizeof images / sizeof *images; ++i) {

@@ -1,5 +1,6 @@
 #include "ui_asset.h"
 #include "paths.h"
+#include "json.h"
 
 #include <errno.h>
 #include <monocypher.h>
@@ -46,11 +47,131 @@ const char *ui_media_image(UiMediaCache *cache, const char *root, Text name, con
     return media->image_error;
 }
 
+bool ui_texture_font_path(Text path)
+{
+    const char suffix[] = ".texturefont";
+    size_t length = sizeof suffix - 1;
+    if (path.length < length) return false;
+    for (size_t i = 0; i < length; ++i) {
+        char ch = path.data[path.length - length + i];
+        if (ch >= 'A' && ch <= 'Z') ch += 'a' - 'A';
+        if (ch != suffix[i]) return false;
+    }
+    return true;
+}
+
+void ui_texture_font_destroy(UiTextureFont *definition)
+{
+    free(definition->image);
+    free(definition->characters);
+    *definition = (UiTextureFont){0};
+}
+
+static bool texture_font_field(Heap *heap, Value record, const char *name, Value *value)
+{
+    return heap_dict_get(heap, record, value_string(text_from_cstr(name)), value) == HEAP_OK;
+}
+
+static bool texture_font_number(Heap *heap, Value record, const char *name, double *number)
+{
+    Value value = {0}, converted;
+    if (!texture_font_field(heap, record, name, &value)) return false;
+    if (value.kind == VALUE_NIL) return true;
+    if (value_coerce(value, TYPE_FLOAT, &converted)) return false;
+    *number = converted.as.decimal;
+    return *number >= 0 && *number <= 1024;
+}
+
+const char *ui_texture_font_read(const Vfs *vfs, const char *file, UiTextureFont *definition)
+{
+    FileBytes bytes = {0};
+    int status = vfs ? vfs_read_file(vfs, file, 64 * 1024, &bytes) :
+                       ui_asset_read_local(file, 64 * 1024, &bytes);
+    if (status) {
+        free(bytes.data);
+        return status == ENOENT ? "No such file or directory" : "cannot read texture font resource";
+    }
+    Heap heap = {0};
+    Value record = {0}, source = {0}, order = {0}, version = {0};
+    size_t position = 0;
+    const char *failure = json_parse(&heap, (Text){(const char *)bytes.data, bytes.count},
+                                     0, (AllocationSite){0}, &record, &position);
+    TextureFontOptions options = {.spacing = 1, .line_spacing = 2};
+    if (!failure && (record.kind != VALUE_DICT ||
+        !texture_font_field(&heap, record, "source", &source) || value_type(source) != TYPE_STRING ||
+        !texture_font_field(&heap, record, "characters", &order) || value_type(order) != TYPE_STRING ||
+        !texture_font_number(&heap, record, "spacing", &options.spacing) ||
+        !texture_font_number(&heap, record, "line_spacing", &options.line_spacing)))
+        failure = "invalid texture font definition";
+    if (!failure && texture_font_field(&heap, record, "version", &version) && version.kind != VALUE_NIL) {
+        int64_t number;
+        if (!value_as_integer(version, &number) || number != 1)
+            failure = "unsupported texture font definition version";
+    }
+    if (!failure) {
+        Text path = value_string_text(source), characters = value_string_text(order);
+        char *directory = path_directory(file);
+        if (!directory || !path.length || memchr(path.data, '\0', path.length) || !characters.length ||
+            characters.length > 4096) {
+            failure = "texture font requires a PNG source and a glyph order";
+        } else {
+            char *relative = NULL;
+            failure = path_normalize(path, &relative);
+            if (!failure && path_root_length(relative)) failure = "texture font source must be relative";
+            if (!failure) {
+                Text ext = path_extension(relative);
+                if (ext.length != 3 || (ext.data[0] != 'p' && ext.data[0] != 'P') ||
+                    (ext.data[1] != 'n' && ext.data[1] != 'N') ||
+                    (ext.data[2] != 'g' && ext.data[2] != 'G'))
+                    failure = "texture font requires a PNG source";
+            }
+            if (!failure) failure = path_project(directory, text_from_cstr(relative), &definition->image);
+            free(relative);
+            if (!failure) {
+                definition->characters = malloc(characters.length);
+                if (!definition->characters) failure = "out of memory reading texture font";
+                else {
+                    memcpy(definition->characters, characters.data, characters.length);
+                    definition->character_bytes = characters.length;
+                    definition->options = options;
+                }
+            }
+        }
+        free(directory);
+    }
+    heap_destroy(&heap);
+    free(bytes.data);
+    if (failure) ui_texture_font_destroy(definition);
+    return failure;
+}
+
+const char *ui_texture_font_load(UiAssets assets, const char *file, const char *root, Font **result)
+{
+    UiTextureFont definition = {0};
+    const char *failure = ui_texture_font_read(assets.vfs, file, &definition);
+    if (!failure && root && !path_contains(root, definition.image))
+        failure = "texture font source must stay inside its project";
+    FileBytes bytes = {0};
+    Image *sheet = NULL;
+    if (!failure) {
+        int status = vfs_read_file(assets.vfs, definition.image, IMAGE_FILE_LIMIT, &bytes);
+        failure = status ? "cannot read texture font source" : image_load(assets.images, bytes, &sheet);
+    }
+    if (!failure) failure = font_texture(assets.fonts, sheet,
+                    (Text){definition.characters, definition.character_bytes}, definition.options, result);
+    free(bytes.data);
+    image_destroy(sheet);
+    ui_texture_font_destroy(&definition);
+    return failure;
+}
+
 const char *ui_media_font(UiMediaCache *cache, const char *root, Text name, const Font **result)
 {
     UiMedia *media = NULL;
     const char *error = media_entry(cache, root, name, &media);
     if (error) return error;
+    if (!media->font && !media->font_error && ui_texture_font_path(name))
+        media->font_error = ui_texture_font_load(cache->assets, media->path, root, &media->font);
     if (!media->font && !media->font_error) {
         FileBytes bytes = {0};
         int status = vfs_read_file(cache->assets.vfs, media->path, FONT_FILE_LIMIT, &bytes);

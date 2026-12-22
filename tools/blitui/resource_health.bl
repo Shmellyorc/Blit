@@ -1,11 +1,14 @@
 import font
 import fs
 import image
+import json
 import path
 import math
+import text
 import ui
 import "./documents" as docs
 import "./properties" as props
+import "./pickers" as pickers
 
 // Each site belongs to the document that authored it, not to its expanded users.
 export fn sites(tree : dict, kind : string) -> array
@@ -77,14 +80,36 @@ export fn replace(tree : dict, kind : string, refs : array, file : string)
     end
 end
 
-export fn stamp(root : string, file : string) -> string
+fn file_stamp(file : string) -> string
     try
-        info := fs.info(path.join(root, file))
+        info := fs.info(file)
         if info == nil then return "missing" end
         defer free(info)
         return "{info.kind}/{info.modified}/{info.size}"
     catch problem
         return "unreadable"
+    end
+end
+
+fn texture_source(root : string, file : string) -> string
+    full := path.join(root, file)
+    definition := json.parse(fs.read_text(full))
+    defer free(definition)
+    if path.is_absolute(definition.source) then throw "Texture font source must be relative" end
+    source := path.normalize(path.join(path.dirname(full), definition.source))
+    return path.join(root, pickers.relative(root, source))
+end
+
+export fn stamp(root : string, file : string) -> string
+    full := path.join(root, file)
+    revision := file_stamp(full)
+    if text.lower(path.extension(file)) != "texturefont" or revision == "missing" or revision == "unreadable" then
+        return revision
+    end
+    try
+        return "{revision}/{file_stamp(texture_source(root, file))}"
+    catch problem
+        return revision
     end
 end
 
@@ -104,6 +129,7 @@ export fn probe(root : string, file : string, kind : string) -> dict
             defer free(source)
             result.size = image.size(source)
         else if kind == "font" then
+            if text.lower(path.extension(file)) == "texturefont" then texture_source(root, file) end
             source := font.load(full)
             free(source)
         else if kind == "blueprint" then

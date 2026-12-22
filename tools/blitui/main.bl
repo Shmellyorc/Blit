@@ -27,6 +27,7 @@ import "./resource_health" as health
 import "./scrollbars" as scrollbars
 import "./text_runs" as text_runs
 import "./themes" as themes
+import "./texture_fonts" as texture_fonts
 import "./viewport" as viewport
 import "./workspaces" as workspaces
 
@@ -54,7 +55,9 @@ open_blueprint := ui.menuitem("Open blueprint…", name = "open_blueprint")
 new_blueprint := ui.menuitem("New blueprint…", name = "new_blueprint")
 new_theme := ui.menuitem("New theme…", name = "new_theme")
 open_theme_picker := ui.menuitem("Open theme…", name = "open_theme")
-import_resource := ui.menuitem("Import image or font…", name = "import_resource")
+import_resource := ui.menuitem("Import image or conventional font…", name = "import_resource")
+new_texture_font := ui.menuitem("New texture font…", name = "new_texture_font")
+edit_texture_font := ui.menuitem("Edit selected texture font…", name = "edit_texture_font")
 edit_theme := ui.menuitem("Edit selected theme…", name = "edit_theme")
 save_blueprint := ui.menuitem("Save blueprint", name = "save_blueprint")
 save_copy := ui.menuitem("Save blueprint as…", name = "save_blueprint_as")
@@ -79,7 +82,7 @@ refresh_assets := ui.menuitem("Refresh project assets", name = "refresh_assets")
 missing_assets := ui.menuitem("Missing Project Resources…", name = "missing_resources")
 file_menu := ui.menuitem("File", ui.popupmenu([create_project, open_file, open_recent, open_folder, ui.hseparator(),
             new_blueprint, open_blueprint, save_blueprint, save_copy, rebuild_blueprints, close_blueprint, delete_blueprint,
-            ui.hseparator(), new_theme, open_theme_picker, edit_theme, import_resource,
+            ui.hseparator(), new_theme, open_theme_picker, edit_theme, import_resource, new_texture_font, edit_texture_font,
             ui.hseparator(), recover_drafts, quit]), name = "file_menu")
 edit_menu := ui.menuitem("Edit", ui.popupmenu([undo, redo, ui.hseparator(), copy_node, cut_node, paste_node,
             duplicate_node, delete_node, ui.hseparator(), add_tooltip, add_row_template,
@@ -306,7 +309,7 @@ relink_dialog := ui.dialog(ui.vbox([relink_scope, ui.hbox([relink_cancel, relink
     title = "Relink Resource", size = vec2(610, 178), name = "relink_dialog")
 export desktop := ui.vbox([application_header, main_split, status_bar, welcome, palette, confirm_close, trash_dialog, recovery_dialog,
         forget_dialog, quit_dialog, switch_dialog, viewport.settings, rename_popup, hierarchy_menu, themes.view,
-        themes.confirm, atlas.view, missing_dialog, relink_dialog], padding = 7, spacing = 6, name = "designer")
+        themes.confirm, atlas.view, texture_fonts.view, missing_dialog, relink_dialog], padding = 7, spacing = 6, name = "designer")
 
 project : any
 pending_project := ""
@@ -1504,6 +1507,7 @@ fn axis_row(binding : dict, index : int, labels : array) -> ui_node
         current := ui.child(group, ui.child_count(group) - 1)
         add(binding.components, current, adopt = false)
         current.submitted.connect(fn(value : string) commit_components(index, binding) end)
+        current.blurred.connect(fn() commit_components(index, binding) end)
         current.focused.connect(fn() remember_edit(current) end)
     end
     return row
@@ -1513,7 +1517,7 @@ fn commit_components(index : int, binding : dict)
     if inspector_updating or index >= count(property_rows) then return end
     try
         fields := binding.components
-        old := inline_authored(binding.field)
+        old : any = inline_authored(binding.field)
         if old == nil then old = property_rows[index].default end
         x := component_value(fields[0], old, 0)
         y := component_value(fields[1], old, 1)
@@ -1523,7 +1527,7 @@ fn commit_components(index : int, binding : dict)
             h := component_value(fields[3], old, 3)
             value = rect(x, y, w, h)
         end
-        inline_commit(index, value, false)
+        if value != old then inline_commit(index, value, false) end
     catch problem
         report(problem)
         inspector_needs_sync = true
@@ -1605,6 +1609,7 @@ fn refresh_inline()
                 ui.set_text(binding.browse, "Browse…")
             end
             if binding.region != nil then ui.style(binding.region, enabled = file != "") end
+            if binding.font_edit != nil then ui.style(binding.font_edit, enabled = txt.lower(path.extension(file)) == "texturefont") end
             if binding.thumbnail != nil then refresh_thumbnail(binding, value, file, warning) end
             continue
         end
@@ -1698,6 +1703,16 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
         else
             ui.add(row, display)
             ui.add(row, browse)
+            if media == "font" then
+                edit := ui.button("Edit Texture Font…", name = "inline_edit_texture_font")
+                edit.pressed.connect(fn()
+                    file := props.display(inline_authored(property.name), property.type)
+                    if txt.lower(path.extension(file)) == "texturefont" then open_texture_font(file)
+                    else report("Choose a texture font first") end
+                end)
+                ui.add(row, edit)
+                binding.font_edit = ui.find(row, "inline_edit_texture_font")
+            end
         end
         binding.resource = ui.find(row, "inline_path_{property.name}")
         binding.browse = ui.find(row, "inline_browse_{property.name}")
@@ -1738,9 +1753,11 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
         binding.widget = current
         if property.choices != nil or kind == "color" or kind == "bool" or binding.spin then
             current.changed.connect(fn(value : any) commit_widget(index, current) end)
+        else if property.name == "text" then
+            current.changed.connect(fn(value : string) inline_commit(index, value, false) end)
         else
             current.submitted.connect(fn(value : string) commit_widget(index, current) end)
-            if property.name != "text" then current.focused.connect(fn() remember_edit(current) end) end
+            current.focused.connect(fn() remember_edit(current) end)
         end
     end
     ui.add(group, row)
@@ -3364,9 +3381,56 @@ fn resource_activated(id : int)
         end
     else if asset.kind == "theme" then
         open_theme(asset.path)
+    else if asset.kind == "font" and txt.lower(path.extension(asset.path)) == "texturefont" then
+        open_texture_font(asset.path)
     else
         report(asset.path)
     end
+end
+
+export fn open_texture_font(file : string)
+    if project == nil or not project.exists then
+        report("Open a project before editing a font")
+        return
+    end
+    try
+        texture_fonts.open(project.root, file, reload_assets, import_resource_file)
+    catch problem
+        report(problem)
+    end
+end
+
+fn create_texture_font()
+    if project == nil or not project.exists then
+        report("Open a project before creating a font")
+        return
+    end
+    try
+        root := project.root
+        directory := root
+        if active_folder != "" then directory = path.join(root, active_folder) end
+        chosen := await pickers.save_file("New texture font", path.join(directory, "font.texturefont"),
+            "Texture fonts", "texturefont")
+        if chosen != nil and project.root == root then
+            destination := pickers.destination(root, chosen, "texturefont")
+            if fs.exists(path.join(root, destination)) then throw "A font already exists at this path" end
+            open_texture_font(destination)
+        end
+    catch problem
+        report(problem)
+    end
+end
+
+fn edit_selected_texture_font()
+    selection := ui.item_selection(resources)
+    defer free(selection)
+    asset : any = nil
+    if count(selection) > 0 then asset = catalog_asset(selection[0]) end
+    if asset == nil or asset.kind != "font" or txt.lower(path.extension(asset.path)) != "texturefont" then
+        report("Select a texture font in Resources first")
+        return
+    end
+    open_texture_font(asset.path)
 end
 
 fn open_theme(file : string)
@@ -4698,7 +4762,7 @@ fn refresh_after_focus()
         return
     end
     if workspace_focus or project == nil or pickers.busy or testing or themes.interacting() then return end
-    if ui.popup_open(atlas.view) or ui.popup_open(themes.view) or
+    if ui.popup_open(atlas.view) or ui.popup_open(texture_fonts.view) or ui.popup_open(themes.view) or
         ui.popup_open(welcome) or ui.popup_open(palette) or ui.popup_open(recovery_dialog) or ui.popup_open(rename_popup) then return end
     workspace_focus = true
     now := time.unscaled_elapsed()
@@ -4953,6 +5017,7 @@ export fn start(location : string, hidden : bool)
     show_classic(hidden)
     ui.set_theme(desktop, editor_theme)
     atlas.start()
+    texture_fonts.start()
     themes.start(reload_assets, theme_resources_changed, show_missing_resources)
     themes.constrain(layout_size)
     if not hidden then load_preferences() end
@@ -4985,6 +5050,8 @@ export fn start(location : string, hidden : bool)
     new_theme.pressed.connect(new_theme_file)
     open_theme_picker.pressed.connect(browse_theme)
     import_resource.pressed.connect(import_project_resource)
+    new_texture_font.pressed.connect(create_texture_font)
+    edit_texture_font.pressed.connect(edit_selected_texture_font)
     edit_theme.pressed.connect(edit_theme_file)
     save_blueprint.pressed.connect(save_file)
     save_button.pressed.connect(save_file)
@@ -5185,6 +5252,10 @@ export fn update(delta : float)
         canceled_text := cancel_editor_text()
         if canceled_text then return end
         consumed := ui.update(desktop, size = layout_size)
+        if ui.popup_open(texture_fonts.view) then
+            texture_fonts.poll(consumed)
+            return
+        end
         if (ui.focused() == hierarchy_search) != search_had_focus then sync_search_hint() end
         // File → Quit and its recovery confirmation may close the native
         // window synchronously from a pressed signal.
@@ -5421,7 +5492,7 @@ export fn draw()
         preview_dirty = true
     end
     if resource_notify and not testing and not themes.interacting() and not pickers.busy and
-        not ui.popup_open(welcome) and not ui.popup_open(recovery_dialog) and not ui.popup_open(atlas.view) and
+        not ui.popup_open(welcome) and not ui.popup_open(recovery_dialog) and not ui.popup_open(atlas.view) and not ui.popup_open(texture_fonts.view) and
         not ui.popup_open(relink_dialog) and not ui.popup_open(missing_dialog) and not ui.popup_open(switch_dialog) and
         not ui.popup_open(quit_dialog) and not ui.popup_open(confirm_close) and not ui.popup_open(themes.confirm) and
         not ui.popup_open(palette) and not ui.popup_open(rename_popup) and layout_drag == nil then show_missing_resources() end
@@ -5511,6 +5582,7 @@ export fn draw()
     end
     themes.render()
     atlas.render()
+    texture_fonts.render()
     draw.clear(background)
     draw.rect(rect(0, 0, layout_size.x, layout_size.y), #47494e, false)
     ui.draw(desktop, size = layout_size)
@@ -5553,6 +5625,7 @@ export fn exit()
     if relink_request != nil then free(relink_request) end
     themes.exit()
     atlas.exit()
+    texture_fonts.exit()
     viewport.exit()
     if surface_canvas != nil then free(surface_canvas) end
     clear_layout_drag()

@@ -1,8 +1,10 @@
 import camera
 import canvas
 import draw
+import font
 import image
 import input
+import math
 import patch
 import runtime
 import ui
@@ -825,4 +827,35 @@ free(drag_pixels)
 ui.cancel_drag()
 free(collection_root)
 free(paint_surface)
+fn check_number(control : ui_node, target : canvas, height : int)
+    ui.paint(control, background = #22252a)
+    ui.theme(control, text = #e9eaee)
+    ui.style(control, size = vec2(120, height), font_size = 16)
+    draw.clear(#22252a)
+    ui.draw(control)
+    actual := canvas.to_image(target)
+    defer free(actual)
+    draw.clear(#22252a)
+    size := font.measure("2.0", size = 16)
+    draw.text("2.0", vec2(6, math.round((height - size.y) * 0.5)), size = 16, color = #e9eaee)
+    expected := canvas.to_image(target)
+    defer free(expected)
+    for y in height then
+        for x in 60 then
+            assert(image.get_pixel(actual, x, y) == image.get_pixel(expected, x, y), "numeric glyph clipped at {x}, {y} (height {height})")
+        end
+    end
+end
+number_target := canvas.create(120, 50)
+draw.target(number_target)
+for height in 34..38 then
+    spin := ui.spinbox(0, 1024, value = 2.0, increment = 0)
+    check_number(spin, number_target, height)
+    free(spin)
+    box := ui.textbox("2.0")
+    check_number(box, number_target, height)
+    free(box)
+end
+draw.target(nil)
+free(number_target)
 print("UI themed controls and clipping verified")

@@ -363,6 +363,36 @@ static const char *include_theme_assets(const char *root, const PublishSettings 
     return NULL;
 }
 
+static const char *include_texture_fonts(const char *root, const PublishSettings *settings,
+                                         FileNames *assets, StringBuilder *detail)
+{
+    size_t selected = assets->count;
+    for (size_t i = 0; i < selected; ++i) {
+        Text path = text_from_cstr(assets->data[i]);
+        if (!ui_texture_font_path(path)) continue;
+        char *file = file_project_asset_path(root, path);
+        UiTextureFont definition = {0};
+        const char *failure = file ? ui_texture_font_read(NULL, file, &definition) : "cannot resolve texture font";
+        if (!failure && !path_contains(root, definition.image))
+            failure = "texture font source must stay inside its project";
+        if (!failure) {
+            const char *relative = definition.image + strlen(root);
+            if (*relative == '/') ++relative;
+            Text source = text_from_cstr(relative);
+            char *image = allowed_dependency(source, settings) ? file_project_asset_path(root, source) : NULL;
+            failure = image ? add_dependency(assets, source) : "required texture font source is missing or excluded";
+            free(image);
+        }
+        ui_texture_font_destroy(&definition);
+        free(file);
+        if (failure) {
+            string_builder_append(detail, path);
+            return failure;
+        }
+    }
+    return NULL;
+}
+
 bool publish_files_collect(const char *root, const PublishSettings *settings, PublishFiles *files, Diagnostic *diag)
 {
     int error = visit(root, "", settings, files, 0, diag);
@@ -373,6 +403,7 @@ bool publish_files_collect(const char *root, const PublishSettings *settings, Pu
     StringBuilder detail = {0};
     const char *failure = include_blueprint_assets(root, settings, &files->assets, &detail);
     if (!failure) failure = include_theme_assets(root, settings, &files->assets, &detail);
+    if (!failure) failure = include_texture_fonts(root, settings, &files->assets, &detail);
     if (failure) {
         Text chain = detail.string ? string_text(detail.string) : (Text){0};
         diagnostic_set(diag, NULL, (Span){0}, "BL4101", "%s%s%.*s", failure, chain.length ? ": " : "",

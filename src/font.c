@@ -271,7 +271,7 @@ static bool separator_column(ImageView sheet, int column, int top, int bottom, c
     return true;
 }
 
-static const char *texture_glyphs(FontBacking *face, const Image *image, Text characters)
+const char *font_texture_visit(const Image *image, TextureCellVisitor visit, void *context)
 {
     ImageView sheet = image_view(image);
     const uint8_t *separator = sheet.pixels;
@@ -280,6 +280,65 @@ static const char *texture_glyphs(FontBacking *face, const Image *image, Text ch
         !separator_column(sheet, sheet.width - 1, 0, sheet.height, separator)) {
         return "texture font needs a complete separator border";
     }
+    for (int y = 1; y < sheet.height - 1; ++y) {
+        if (separator_row(sheet, y, 0, sheet.width, separator)) {
+            continue;
+        }
+        int top = y++;
+        while (!separator_row(sheet, y, 0, sheet.width, separator)) {
+            ++y;
+        }
+        for (int x = 1; x < sheet.width - 1; ++x) {
+            if (separator_column(sheet, x, top, y, separator)) {
+                continue;
+            }
+            int left = x++;
+            while (!separator_column(sheet, x, top, y, separator)) {
+                ++x;
+            }
+            int cell_top = top, cell_bottom = y;
+            // Only separator-colored rows can lie outside a cell within its band.
+            while (separator_row(sheet, cell_top, left, x, separator)) ++cell_top;
+            while (separator_row(sheet, cell_bottom - 1, left, x, separator)) --cell_bottom;
+            for (int row = cell_top; row < cell_bottom; ++row) {
+                for (int column = left; column < x; ++column) {
+                    if (!memcmp(sheet_pixel(sheet, column, row), separator, 4)) {
+                        return "separator color occurs inside a texture font glyph cell";
+                    }
+                }
+            }
+            const char *failure = visit(context, (Rect){left, cell_top, x - left, cell_bottom - cell_top},
+                                        top, y - top);
+            if (failure) return failure;
+        }
+    }
+    return NULL;
+}
+
+typedef struct {
+    FontBacking *face;
+    const Image *image;
+    size_t glyph;
+} TextureGlyphs;
+
+static const char *texture_cell(void *context, Rect bounds, int top, int band_height)
+{
+    TextureGlyphs *glyphs = context;
+    FontBacking *face = glyphs->face;
+    if (glyphs->glyph >= face->bitmap_count)
+        return "texture font contains more glyph cells than characters";
+    BitmapGlyph *glyph = &face->bitmap[glyphs->glyph++];
+    const char *failure = image_slice(glyphs->image, (int)bounds.x, (int)bounds.y,
+                                      (int)bounds.width, (int)bounds.height, &glyph->image);
+    if (failure) return failure;
+    glyph->advance = bounds.width + face->bitmap_options.spacing;
+    glyph->top = (int)bounds.y - top;
+    face->bitmap_height = fmax(face->bitmap_height, band_height);
+    return NULL;
+}
+
+static const char *texture_glyphs(FontBacking *face, const Image *image, Text characters)
+{
     SBCodepointSequence sequence = {SBStringEncodingUTF8, characters.data, characters.length};
     SBUInteger index = 0;
     while (index < sequence.stringLength) {
@@ -293,48 +352,10 @@ static const char *texture_glyphs(FontBacking *face, const Image *image, Text ch
         }
         face->bitmap[face->bitmap_count++].codepoint = codepoint;
     }
-    size_t glyph = 0;
-    for (int y = 1; y < sheet.height - 1; ++y) {
-        if (separator_row(sheet, y, 0, sheet.width, separator)) {
-            continue;
-        }
-        int top = y++;
-        while (!separator_row(sheet, y, 0, sheet.width, separator)) {
-            ++y;
-        }
-        face->bitmap_height = fmax(face->bitmap_height, y - top);
-        for (int x = 1; x < sheet.width - 1; ++x) {
-            if (separator_column(sheet, x, top, y, separator)) {
-                continue;
-            }
-            int left = x++;
-            while (!separator_column(sheet, x, top, y, separator)) {
-                ++x;
-            }
-            if (glyph >= face->bitmap_count) {
-                return "texture font contains more glyph cells than characters";
-            }
-            int cell_top = top, cell_bottom = y;
-            // Only separator-colored rows can lie outside a cell within its band.
-            while (separator_row(sheet, cell_top, left, x, separator)) ++cell_top;
-            while (separator_row(sheet, cell_bottom - 1, left, x, separator)) --cell_bottom;
-            for (int row = cell_top; row < cell_bottom; ++row) {
-                for (int column = left; column < x; ++column) {
-                    if (!memcmp(sheet_pixel(sheet, column, row), separator, 4)) {
-                        return "separator color occurs inside a texture font glyph cell";
-                    }
-                }
-            }
-            int height = cell_bottom - cell_top;
-            const char *failure = image_slice(image, left, cell_top, x - left, height, &face->bitmap[glyph].image);
-            if (failure) {
-                return failure;
-            }
-            face->bitmap[glyph].advance = x - left + face->bitmap_options.spacing;
-            face->bitmap[glyph++].top = cell_top - top;
-        }
-    }
-    return glyph == face->bitmap_count ? NULL : "texture font contains fewer glyph cells than characters";
+    TextureGlyphs glyphs = {face, image, 0};
+    const char *failure = font_texture_visit(image, texture_cell, &glyphs);
+    return failure ? failure : glyphs.glyph == face->bitmap_count ? NULL :
+                            "texture font contains fewer glyph cells than characters";
 }
 
 const char *font_texture(FontStore *store, const Image *sheet, Text characters,

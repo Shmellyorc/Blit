@@ -73,7 +73,7 @@ const NativeAssetPath *native_asset_path(NativeId id, size_t parameter)
         [NATIVE_IMAGE_LOAD] = {PATH(PROJECT, IMAGE_EXTENSIONS, FILES)},
         [NATIVE_IMAGE_SAVE] = {[1] = PATH(PROJECT, IMAGE_EXTENSIONS, FILES | WRITE)},
         [NATIVE_FONT_CREATE] = {PATH(PROJECT, IMAGE_EXTENSIONS, FILES)},
-        [NATIVE_FONT_LOAD] = {PATH(PROJECT, "ttf,ttc,otf,otc," WOFF_EXTENSIONS ",bdf,pcf,pfa,pfb,cff,cid,fnt,fon", FILES)},
+        [NATIVE_FONT_LOAD] = {PATH(PROJECT, "ttf,ttc,otf,otc," WOFF_EXTENSIONS ",bdf,pcf,pfa,pfb,cff,cid,fnt,fon,texturefont", FILES)},
         [NATIVE_AUDIO_LOAD] = {PATH(PROJECT, SOUND_EXTENSIONS, FILES)},
         [NATIVE_AUDIO_STREAM] = {PATH(PROJECT, SOUND_EXTENSIONS, FILES)},
         [NATIVE_INPUT_LOAD_BINDINGS] = {PATH(PROJECT, NULL, FILES)},

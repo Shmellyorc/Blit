@@ -591,6 +591,7 @@ static const ParameterInfo font_image_parameters[] = {
     GAME_PARAMETER("image", TYPE_IMAGE), GAME_PARAMETER("chars", TYPE_STRING), GAME_PARAMETER("spacing", TYPE_FLOAT),
     GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("space_width", TYPE_FLOAT),
 };
+static const ParameterInfo font_cells_parameters[] = {GAME_PARAMETER("image", TYPE_IMAGE)};
 static const ParameterInfo font_object_parameters[] = {GAME_PARAMETER("font", TYPE_FONT)};
 static const ParameterInfo font_glyph_parameters[] = {
     GAME_PARAMETER("font", TYPE_FONT), GAME_PARAMETER("character", TYPE_STRING),
@@ -2182,6 +2183,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_FONT_ADD_FALLBACK] = {TEXT("add_fallback"), font_fallback_parameters, 2, 2, TYPE_VOID},
     [NATIVE_FONT_MEASURE] = {TEXT("measure"), font_measure_parameters, 1, 8, TYPE_VEC2},
     [NATIVE_FONT_HAS_GLYPH] = {TEXT("has_glyph"), font_glyph_parameters, 2, 2, TYPE_BOOL},
+    [NATIVE_FONT_TEXTURE_CELLS] = {TEXT("texture_cells"), font_cells_parameters, 1, 1, TYPE_ARRAY},
     [NATIVE_FONT_METRICS] = {TEXT("metrics"), font_metrics_parameters, 1, 2, TYPE_DICT},
     [NATIVE_BLIT_PUSH_RECT] = {TEXT("push_rect"), clip_rect_parameters, 1, 3, TYPE_VOID},
     [NATIVE_BLIT_PUSH_CIRCLE] = {TEXT("push_circle"), clip_circle_parameters, 2, 4, TYPE_VOID},
@@ -2916,6 +2918,7 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
         {NATIVE_UI_PANEL, NATIVE_UI_SELECT_ON_FOCUS, NATIVE_UI_SELECT_ON_FOCUS},
         {NATIVE_WINDOW_CREATE, NATIVE_WINDOW_GET_SCALE, NATIVE_WINDOW_GET_FPS_CAP},
         {NATIVE_FONT_DEFAULT, NATIVE_FONT_HAS_GLYPH, NATIVE_FONT_METRICS},
+        {NATIVE_FONT_DEFAULT, NATIVE_FONT_TEXTURE_CELLS, NATIVE_FONT_TEXTURE_CELLS},
         {NATIVE_BINARY_CREATE, NATIVE_BINARY_CHECKED, NATIVE_BINARY_LOAD_CHECKED},
         {NATIVE_RESOURCE_VALID, NATIVE_RESOURCE_PRELOAD, NATIVE_RESOURCE_TAKE_PRELOADED},
         {NATIVE_RESOURCE_VALID, NATIVE_RESOURCE_WATCH, NATIVE_RESOURCE_UNWATCH},

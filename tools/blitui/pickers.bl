@@ -114,7 +114,7 @@ fn resource_location(root : string, current : string, last : string) -> string
 end
 
 export fn pattern(kind : string) -> string
-    if kind == "font" then return "ttf;otf;ttc;otc;woff;woff2;pcf;bdf;fon;fnt" end
+    if kind == "font" then return "ttf;otf;ttc;otc;woff;woff2;pcf;bdf;fon;fnt;texturefont" end
     if kind == "theme" then return "uitheme" end
     if kind == "blueprint" then return "ui" end
     return "png;jpg;jpeg;bmp;webp"

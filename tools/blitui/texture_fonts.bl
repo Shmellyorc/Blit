@@ -1,0 +1,482 @@
+import canvas
+import draw
+import font
+import fs
+import image
+import input
+import json
+import math
+import path
+import random
+import text as txt
+import ui
+import window
+import "./pickers" as pickers
+import "./documents" as docs
+
+const extension := "texturefont"
+const source_size := vec2(256, 225)
+const sample_size := vec2(372, 105)
+presets := [font.charset.ASCII, font.charset.UPPERCASE, font.charset.LOWERCASE,
+    font.charset.DIGITS, font.charset.ALPHANUMERIC, font.charset.RAYLIB]
+
+source_field := ui.textbox(name = "texture_font_source")
+browse := ui.button("Browse…", name = "texture_font_browse")
+preset := ui.optionbutton(["ASCII", "Uppercase", "Lowercase", "Digits", "Alphanumeric", "Raylib", "Custom"],
+    dropdown = true, name = "texture_font_charset")
+order := ui.textarea(name = "texture_font_order")
+spacing := ui.spinbox(0, 1024, value = 1, increment = 0, name = "texture_font_spacing")
+line_spacing := ui.spinbox(0, 1024, value = 2, increment = 0, name = "texture_font_line_spacing")
+separator := ui.label("—", name = "texture_font_separator")
+zoom_in := ui.button("+", name = "texture_font_zoom_in")
+zoom_out := ui.button("-", name = "texture_font_zoom_out")
+fit := ui.button("Fit", name = "texture_font_fit")
+zoom_text := ui.label("", size = 12)
+source_view := ui.canvasview(size = source_size, name = "texture_font_source_preview")
+mapping := ui.listview(name = "texture_font_mapping")
+counts := ui.label("", name = "texture_font_counts")
+sample := ui.textarea("Hello World!\nScore: 012345\nMoves: 0/0", name = "texture_font_sample")
+sample_view := ui.canvasview(size = sample_size, name = "texture_font_rendered_sample")
+warning := ui.label("", name = "texture_font_warning", size = 13)
+title := ui.label("", name = "texture_font_file", size = 13)
+apply := ui.button("Apply", name = "texture_font_apply")
+cancel := ui.button("Cancel", name = "texture_font_cancel")
+
+left := ui.vbox([title, ui.label("Source image"), ui.hbox([source_field, browse], spacing = 5),
+    ui.label("Character set"), preset, ui.label("Character order"), order,
+    ui.hbox([ui.vbox([ui.label("Spacing"), spacing], spacing = 4),
+        ui.vbox([ui.label("Line spacing"), line_spacing], spacing = 4)], spacing = 10),
+    ui.hbox([ui.label("Separator colour"), separator], spacing = 6)], spacing = 8)
+right := ui.vbox([ui.label("Detected glyphs"), ui.hbox([zoom_out, zoom_in, fit, zoom_text], spacing = 5),
+    ui.hbox([source_view, mapping], spacing = 6), counts, ui.label("Live text preview"),
+    sample, sample_view], spacing = 6)
+body := ui.hbox([left, right], spacing = 12)
+footer := ui.hbox([warning, cancel, apply], spacing = 8)
+content := ui.vbox([body, ui.hseparator(), footer], spacing = 8, padding = 10)
+export view := ui.window(content, title = "Texture Font Editor", size = vec2(806, 628),
+    modal = true, name = "texture_font_editor")
+
+root := ""
+file := ""
+loaded_revision : any
+session : any
+on_saved : any
+on_import : any
+texture : any
+cells : any
+face : any
+source_canvas : any
+sample_canvas : any
+updating := false
+dirty := false
+redraw := false
+valid := false
+zoom := 1.0
+pan := vec2(0, 0)
+pan_start := vec2(0, 0)
+pan_origin : any
+highlight := -1
+
+// Texture font sources are relative to their definition, like other portable assets.
+fn relative_source(destination : string, source : string) -> string
+    dir := path.dirname(destination)
+    if dir == "." or dir == "" then return source end
+    folders := txt.split(dir, "/")
+    parts := txt.split(source, "/")
+    defer free(folders)
+    defer free(parts)
+    common := 0
+    for common < count(folders) and common < count(parts) and folders[common] == parts[common] then common += 1 end
+    result := ""
+    for index in common..count(folders) then result = "{result}../" end
+    for index in common..count(parts) then
+        if index > common then result = "{result}/" end
+        result = "{result}{parts[index]}"
+    end
+    return result
+end
+
+fn release_preview()
+    if texture != nil then free(texture) texture = nil end
+    if cells != nil then free(cells) cells = nil end
+    if face != nil then free(face) face = nil end
+end
+
+fn configuration() -> dict
+    return {source := ui.text(source_field), characters := ui.text(order), preset := ui.value(preset),
+        spacing := ui.value(spacing), line_spacing := ui.value(line_spacing)}
+end
+
+fn remember_configuration()
+    if session == nil then return end
+    next := configuration()
+    previous := session.tree
+    if next.source == previous.source and next.characters == previous.characters and next.preset == previous.preset and
+        next.spacing == previous.spacing and next.line_spacing == previous.line_spacing then
+        free(next)
+        return
+    end
+    candidate := {tree := next}
+    defer free(candidate)
+    docs.commit(session, candidate)
+end
+
+fn restore_configuration()
+    settings := session.tree
+    updating = true
+    defer then updating = false end
+    ui.set_text(source_field, settings.source)
+    ui.set_value(preset, settings.preset)
+    ui.set_text(order, settings.characters)
+    ui.set_value(spacing, settings.spacing)
+    ui.set_value(line_spacing, settings.line_spacing)
+    dirty = true
+end
+
+export fn history(forward : bool)
+    if session == nil then return end
+    remember_configuration()
+    if count(docs.history(session, forward)) == 0 then return end
+    docs.restore(session, forward)
+    restore_configuration()
+end
+
+fn field_changed(value : any)
+    if not updating then dirty = true end
+end
+
+fn select_preset(index : int)
+    if updating then return end
+    updating = true
+    defer then updating = false end
+    if index >= 0 and index < count(presets) then ui.set_text(order, presets[index]) end
+    dirty = true
+end
+
+fn order_changed(value : string)
+    if updating then return end
+    updating = true
+    defer then updating = false end
+    index := ui.value(preset)
+    if index < count(presets) and presets[index] != value then ui.set_value(preset, count(presets)) end
+    dirty = true
+end
+
+fn source_path() -> string
+    source := txt.trim(ui.text(source_field))
+    if source == "" then throw "Choose a PNG texture" end
+    if txt.lower(path.extension(source)) != "png" then throw "Choose a PNG texture" end
+    if path.is_absolute(source) then return path.normalize(source) end
+    return path.normalize(path.join(root, source))
+end
+
+fn display_source(full : string) -> string
+    try
+        return pickers.relative(root, full)
+    catch problem
+        return full
+    end
+end
+
+fn browse_source()
+    try
+        selected := await pickers.open_file("Choose texture font PNG", pickers.folder_location(root), "PNG images", "png")
+        if selected != nil then ui.set_text(source_field, display_source(selected)) dirty = true end
+    catch problem
+        ui.set_text(warning, problem)
+    end
+end
+
+fn refresh()
+    remember_configuration()
+    release_preview()
+    dirty = false
+    redraw = true
+    valid = false
+    ui.style(apply, enabled = false)
+    ui.set_text(warning, "")
+    ui.set_text(separator, "—")
+    chars := ui.text(order)
+    ui.set_text(counts, "Detected — / expected {count(chars)}")
+    highlight = -1
+    ui.set_items(mapping, [], item_size = vec2(105, 25))
+    try
+        if ui.text(source_field) == "" then
+            ui.set_text(warning, "Choose a PNG texture")
+            return
+        end
+        texture = image.load(source_path())
+        ui.set_text(separator, "{image.get_pixel(texture, 0, 0)}")
+        cells = font.texture_cells(texture)
+        found := count(cells)
+        ui.set_text(counts, "Detected {found} / expected {count(chars)}")
+        labels := []
+        defer free(labels)
+        for index in found then
+            caption := "Unmapped"
+            if index < count(chars) then
+                caption = chars[index]
+                if caption == " " then caption = "Space" end
+            end
+            add(labels, {id := index, text := "{index + 1} · {caption}"})
+        end
+        ui.set_items(mapping, labels, item_size = vec2(105, 25))
+        face = font.from_image(texture, chars, spacing = ui.value(spacing), line_spacing = ui.value(line_spacing))
+        valid = true
+        ui.style(apply, enabled = true)
+    catch problem
+        ui.set_text(warning, problem)
+    end
+end
+
+fn fitted_scale() -> float
+    size := image.size(texture)
+    scale := math.min(source_size.x / size.x, source_size.y / size.y)
+    if scale >= 1 then scale = math.floor(scale) end
+    return scale * zoom
+end
+
+fn set_zoom(factor : float)
+    zoom = math.clamp(zoom * factor, 0.25, 64)
+    redraw = true
+end
+
+fn fit_source()
+    zoom = 1
+    pan = vec2(0, 0)
+    redraw = true
+end
+
+fn select_glyph(index : int)
+    highlight = index
+    redraw = true
+    if zoom > 1 and cells != nil and index >= 0 and index < count(cells) and texture != nil then
+        cell := cells[index]
+        center := vec2(cell.x + cell.width * 0.5, cell.y + cell.height * 0.5)
+        pan = (image.size(texture) * 0.5 - center) * fitted_scale()
+        redraw = true
+    end
+end
+
+export fn poll(consumed : bool)
+    if not ui.popup_open(view) or input.mouse_canceled() then
+        pan_origin = nil
+        return
+    end
+    if not consumed and input.key_pressed("Z", shortcut = true) then
+        history(input.key_down("Left Shift") or input.key_down("Right Shift"))
+        return
+    else if not consumed and input.key_pressed("Y", shortcut = true) then
+        history(true)
+        return
+    end
+    area := ui.canvas_bounds(source_view)
+    if area.width <= 0 or area.height <= 0 then return end
+    local := input.mouse_position() - vec2(area.x, area.y)
+    inside := local.x >= 0 and local.y >= 0 and local.x < area.width and local.y < area.height
+    if inside and input.mouse_pressed("middle") then
+        pan_start = local
+        pan_origin = pan
+    end
+    if pan_origin != nil then
+        pan = pan_origin + local - pan_start
+        redraw = true
+        if not input.mouse_down("middle") then pan_origin = nil end
+    else if inside and input.mouse_wheel().y != 0 then
+        previous := zoom
+        set_zoom(math.pow(1.2, input.mouse_wheel().y))
+        center := source_size * 0.5
+        pan = local - center - (local - center - pan) * (zoom / previous)
+    end
+end
+
+fn close_session()
+    release_preview()
+    if session != nil then free(session) session = nil end
+    on_saved = nil
+    on_import = nil
+end
+
+fn dismiss()
+    ui.close_popup(view)
+    close_session()
+end
+
+fn revision() -> any
+    full := path.join(root, file)
+    if not fs.exists(full) then return nil end
+    return fs.read_text(full)
+end
+
+fn save_font()
+    try
+        if dirty then refresh() end
+        if not valid then return end
+        if revision() != loaded_revision then throw "Font resource changed on disk; reopen it" end
+        full := source_path()
+        source : any = nil
+        try
+            source = pickers.relative(root, full)
+        catch problem
+            source = await on_import(root, full, "png")
+            if source == nil then return end
+            ui.set_text(source_field, source)
+        end
+        definition := {version := 1, source := relative_source(file, source), characters := ui.text(order),
+            preset := ui.value(preset), spacing := ui.value(spacing), line_spacing := ui.value(line_spacing)}
+        defer free(definition)
+        destination := path.join(root, file)
+        temporary := "{destination}.{random.int(0, 9223372036854775807)}.tmp"
+        defer then
+            if fs.exists(temporary) then fs.remove(temporary) end
+        end
+        fs.write_text(temporary, json.encode(definition))
+        if revision() != loaded_revision then throw "Font resource changed on disk; reopen it" end
+        fs.move(temporary, destination)
+        on_saved()
+        dismiss()
+    catch problem
+        ui.set_text(warning, problem)
+    end
+end
+
+export fn open(project_root : string, destination : string, saved : any, importer : any)
+    close_session()
+    root = project_root
+    file = destination
+    on_saved = saved
+    on_import = importer
+    loaded_revision = revision()
+    updating = true
+    defer then updating = false end
+    ui.set_text(title, file)
+    ui.set_text(source_field, "")
+    ui.set_value(preset, 0)
+    ui.set_text(order, presets[0])
+    ui.set_value(spacing, 1)
+    ui.set_value(line_spacing, 2)
+    if fs.exists(path.join(root, file)) then
+        definition := json.parse(fs.read_text(path.join(root, file)))
+        defer free(definition)
+        ui.set_text(source_field, display_source(path.normalize(path.join(path.dirname(path.join(root, file)), definition.source))))
+        index := count(presets)
+        if definition.preset != nil and definition.preset >= 0 and definition.preset < count(presets) and
+            presets[definition.preset] == definition.characters then index = definition.preset end
+        ui.set_value(preset, index)
+        ui.set_text(order, definition.characters)
+        ui.set_value(spacing, definition.spacing)
+        ui.set_value(line_spacing, definition.line_spacing)
+    end
+    available := window.logical_size()
+    if available == nil then available = vec2(1280, 800) end
+    size := vec2(math.min(806, available.x - 16), math.min(628, available.y - 16))
+    ui.style(view, size = size, offset = (available - size) * 0.5 - vec2(7, 7))
+    settings := configuration()
+    defer free(settings)
+    session = docs.create(file, settings, "", "")
+    fit_source()
+    dirty = true
+    ui.open_popup(view)
+end
+
+fn glyph_row() -> ui_node
+    icon := ui.panel(name = "glyph_picture", size = vec2(25, 23))
+    ui.set_image_mode(icon, ui.image_mode.FIT)
+    caption := ui.label("", name = "caption", size = 13)
+    ui.style(caption, clip = true, vertical = ui.align.CENTER)
+    return ui.hbox([icon, caption], spacing = 4)
+end
+
+fn bind_glyph(row : ui_node, id : int)
+    if cells == nil or texture == nil or id < 0 or id >= count(cells) then return end
+    cell := cells[id]
+    glyph := image.slice(texture, convert(cell.x, "int"), convert(cell.y, "int"),
+        convert(cell.width, "int"), convert(cell.height, "int"))
+    defer free(glyph)
+    ui.skin(ui.find(row, "glyph_picture"), normal = glyph)
+end
+
+export fn start()
+    source_canvas = canvas.create(256, 225)
+    sample_canvas = canvas.create(372, 105)
+    ui.set_canvas(source_view, source_canvas)
+    ui.set_canvas(sample_view, sample_canvas)
+    ui.style(left, size = vec2(372, -1))
+    ui.style(right, size = vec2(372, -1))
+    ui.style(source_field, size = vec2(263, 28), minimum = vec2(0, 28))
+    ui.style(browse, size = vec2(104, 28))
+    ui.style(preset, horizontal = ui.align.STRETCH)
+    ui.style(order, size = vec2(360, 120))
+    ui.style(spacing, size = vec2(150, -1), minimum = vec2(150, 34))
+    ui.style(line_spacing, size = vec2(150, -1), minimum = vec2(150, 34))
+    ui.style(mapping, size = vec2(110, 225))
+    ui.style(sample, size = vec2(372, 63))
+    ui.style(footer, horizontal = ui.align.STRETCH)
+    ui.style(warning, size = vec2(586, -1), minimum = vec2(0, 34), horizontal = ui.align.STRETCH, vertical = ui.align.CENTER)
+    ui.typography(warning, wrap = 560)
+    ui.style(cancel, size = vec2(82, 34))
+    ui.style(apply, size = vec2(72, 34))
+    source_field.changed.connect(field_changed)
+    preset.changed.connect(select_preset)
+    order.changed.connect(order_changed)
+    spacing.changed.connect(field_changed)
+    line_spacing.changed.connect(field_changed)
+    sample.changed.connect(fn(value : string) redraw = true end)
+    browse.pressed.connect(browse_source)
+    zoom_in.pressed.connect(fn() set_zoom(2) end)
+    zoom_out.pressed.connect(fn() set_zoom(0.5) end)
+    fit.pressed.connect(fit_source)
+    ui.set_items(mapping, [], item_size = vec2(105, 25))
+    ui.set_item_template(mapping, glyph_row, bind = bind_glyph)
+    mapping.changed.connect(select_glyph)
+    ui.set_tooltip(source_view, ui.tooltip(ui.label("Scroll to zoom · middle-drag to pan", size = 13)))
+    apply.pressed.connect(save_font)
+    cancel.pressed.connect(dismiss)
+    ui.set_tooltip(title, ui.tooltip(ui.label("Undo: Ctrl+Z · Redo: Ctrl+Y", size = 13)))
+    view.changed.connect(fn(visible : bool)
+        if not visible then close_session() end
+    end)
+end
+
+export fn render()
+    if not ui.popup_open(view) then return end
+    if dirty then refresh() end
+    if not redraw then return end
+    redraw = false
+    draw.target(source_canvas)
+    draw.clear(#13151a)
+    if texture != nil then
+        size := image.size(texture)
+        scale := fitted_scale()
+        origin := (source_size - size * scale) * 0.5 + pan
+        origin = vec2(math.floor(origin.x), math.floor(origin.y))
+        percent := convert(math.round(scale * 100), "int")
+        ui.set_text(zoom_text, "{percent}%")
+        draw.blit(texture, origin, scale = vec2(scale, scale))
+        if cells != nil then
+            for index, cell in cells then
+                ink := #dda3ffff
+                if index == highlight then ink = #ffe067 end
+                draw.rect(rect(origin.x + cell.x * scale, origin.y + cell.y * scale,
+                    cell.width * scale, cell.height * scale), ink, false)
+            end
+        end
+    end
+    draw.target(sample_canvas)
+    draw.clear(#13151a)
+    if face != nil then
+        metrics := font.metrics(face)
+        defer free(metrics)
+        native := math.max(1, metrics.ascent)
+        size := native * math.max(1, math.floor(22 / native))
+        draw.text(ui.text(sample), vec2(8, 8), font = face, size = size, color = #ffffffff)
+    end
+    draw.target(nil)
+end
+
+export fn exit()
+    close_session()
+    if source_canvas != nil then free(source_canvas) end
+    if sample_canvas != nil then free(sample_canvas) end
+    free(presets)
+end

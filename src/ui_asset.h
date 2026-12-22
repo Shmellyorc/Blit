@@ -29,6 +29,18 @@ typedef struct {
     } entries;
 } UiMediaCache;
 
+typedef struct {
+    char *image;
+    char *characters;
+    size_t character_bytes;
+    TextureFontOptions options;
+} UiTextureFont;
+
+bool ui_texture_font_path(Text path);
+const char *ui_texture_font_read(const Vfs *vfs, const char *file, UiTextureFont *definition);
+void ui_texture_font_destroy(UiTextureFont *definition);
+const char *ui_texture_font_load(UiAssets assets, const char *file, const char *root, Font **result);
+
 const char *ui_media_image(UiMediaCache *cache, const char *root, Text name, const Image **result);
 const char *ui_media_font(UiMediaCache *cache, const char *root, Text name, const Font **result);
 void ui_media_destroy(UiMediaCache *cache);
