@@ -117,6 +117,7 @@ export fn pattern(kind : string) -> string
     if kind == "font" then return "ttf;otf;ttc;otc;woff;woff2;pcf;bdf;fon;fnt;texturefont" end
     if kind == "theme" then return "uitheme" end
     if kind == "blueprint" then return "ui" end
+    if kind == "definitions" then return "blitdefs" end
     return "png;jpg;jpeg;bmp;webp"
 end
 
@@ -133,6 +134,8 @@ fn choose_resource(root : string, current : string, kind : string, external : bo
     else if kind == "blueprint" then
         label = "UI blueprints"
         last = blueprint_dir
+    else if kind == "definitions" then
+        label = "Blit definitions"
     end
     filter := pattern(kind)
     if allow_texture then

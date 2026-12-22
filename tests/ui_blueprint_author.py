@@ -93,14 +93,31 @@ print("rebuilt blueprint loaded")
         if PACKAGE:
             program = (workspace / "main.bl").read_text(encoding="utf-8")
             package_script = program[:program.index("opened :=")] + program[program.index("free(old)"):]
+            package_script += """
+shared := ui.blueprint("assets/ui/shared-parent.ui")
+one := ui.instantiate(shared)
+two := ui.instantiate(shared)
+free(shared)
+assert(ui.text(one.nodes.card.nodes.caption) == "Pear")
+ui.set_property(one.nodes.card, "item", {title := "Orange"})
+assert(ui.text(one.nodes.card.nodes.caption) == "Orange")
+assert(ui.text(two.nodes.card.nodes.caption) == "Pear")
+free(one)
+free(two)
+"""
             (workspace / "main.bl").write_text(package_script, encoding="utf-8")
             publish = {"name": "Authored Blueprint", "id": "blit.blueprint-author-fixture", "version": "1.0.0",
-                       "assets": {"include": ["assets/ui/hud.ui", "assets/ui/copy.ui"]}}
+                       "assets": {"include": ["assets/ui/hud.ui", "assets/ui/copy.ui", "assets/ui/shared-parent.ui"]}}
             manifest = workspace / "publish.json"
             manifest.write_text(json.dumps(publish), encoding="utf-8")
             player = Path(command(BLIT, workspace, "build", "--backend", "vm", "main.bl").splitlines()[-1])
             assert not list(player.parent.rglob("*.bl"))
             assert command(player, player.parent) == "rebuilt blueprint loaded"
+            publish["assets"]["exclude"] = ["assets/ui/renamed.blitdefs"]
+            manifest.write_text(json.dumps(publish), encoding="utf-8")
+            rejected = subprocess.run([str(BLIT), "build", "--backend", "vm", "main.bl"], cwd=workspace,
+                                      env=ENV, capture_output=True, text=True, encoding="utf-8", timeout=40)
+            assert rejected.returncode != 0 and "required blueprint resource is excluded" in rejected.stderr
             publish["assets"]["exclude"] = ["assets/face.ttf"]
             manifest.write_text(json.dumps(publish), encoding="utf-8")
             rejected = subprocess.run([str(BLIT), "build", "--backend", "vm", "main.bl"], cwd=workspace,

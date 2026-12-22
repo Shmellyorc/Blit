@@ -133,5 +133,81 @@ ui.cancel_drag()
 assert(not preview_visible())
 free(drag_root)
 free(definition)
+sheet := image.create(4, 2, #dc2626)
+for y in 2 then
+    for x in 2 then image.set_pixel(sheet, x + 2, y, #32b751) end
+end
+image.save(sheet, "assets/fruits.png")
+free(sheet)
+fruit_tree := {
+    control := ui.control.VBOX,
+    contract := {
+        enums := [{id := "fruit", name := "Fruit", values := [
+            {id := "red", name := "RED", image := {path := "assets/fruits.png", region := rect(0, 0, 2, 2), slice := "red"}},
+            {id := "green", name := "GREEN", image := {path := "assets/fruits.png", region := rect(2, 0, 2, 2), slice := "green"}}
+        ]}],
+        properties := [
+            {id := "kind", name := "kind", type := "enum", definition := "fruit", default := "red"},
+            {id := "art", name := "art", type := "image", default := nil}
+        ],
+        signals := [{id := "select", name := "selected", parameters := [
+            {id := "kind_arg", name := "kind", type := "enum", definition := "fruit"}
+        ], forward := {node := "inspect", event := "pressed", arguments := [{path := ["kind"]}]}}]
+    },
+    children := [
+        {control := ui.control.IMAGE, properties := {name := "fruit", size := vec2(24, 20)}, bindings := [
+            {property := "image", path := ["kind"], conversion := "enum_image"}]},
+        {control := ui.control.IMAGE, properties := {name := "dynamic", size := vec2(24, 20)}, bindings := [
+            {property := "image", path := ["art"]}]},
+        {control := ui.control.BUTTON, properties := {name := "inspect", text := "Inspect"}}
+    ]
+}
+ui.save_blueprint("assets/fruit.ui", fruit_tree, validate = true)
+fruit_preview := ui.preview_blueprint("assets/fruit.ui", fruit_tree)
+free(fruit_tree)
+fruit_definition := ui.blueprint("assets/fruit.ui")
+first := ui.instantiate(fruit_definition)
+second := ui.instantiate(fruit_definition)
+free(fruit_definition)
+fn image_pixel(node : ui_node, control : ui_node) -> color
+    draw.clear(#071625)
+    ui.draw(node, size = vec2(96, 64))
+    bounds := ui.bounds(control)
+    pixels := canvas.to_image(target)
+    defer free(pixels)
+    return image.get_pixel(pixels, convert(bounds.x + bounds.width * 0.5, "int"), convert(bounds.y + bounds.height * 0.5, "int"))
+end
+assert(image_pixel(fruit_preview, fruit_preview.nodes.fruit) == #dc2626)
+assert(image_pixel(first, first.nodes.fruit) == #dc2626)
+ui.set_property(first, "kind", ui.enum_value(first, "Fruit", "GREEN"))
+assert(image_pixel(first, first.nodes.fruit) == #32b751)
+assert(image_pixel(second, second.nodes.fruit) == #dc2626)
+loaded := image.create(2, 2, #355cc9)
+image.save(loaded, "assets/dynamic.png")
+free(loaded)
+ui.set_property(first, "art", "assets/dynamic.png")
+assert(image_pixel(first, first.nodes.dynamic) == #355cc9)
+signal_count := 0
+fn selected(kind : string)
+    assert(kind == "green")
+    signal_count += 1
+end
+public := ui.component_signal(first, "selected")
+public.connect(selected)
+ui.activate(first.nodes.inspect)
+assert(signal_count == 1)
+ui.activate(second.nodes.inspect)
+assert(signal_count == 1)
+try
+    public.emit("invalid")
+    assert(false)
+catch problem
+    assert(problem != "")
+end
+assert(signal_count == 1)
+free(first)
+assert(image_pixel(second, second.nodes.fruit) == #dc2626)
+free(second)
+free(fruit_preview)
 free(target)
 print("blueprint preview pixels and drag rendering verified")

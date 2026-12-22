@@ -217,7 +217,7 @@ static bool publish(LanguageServer *server, const EditorDocument *doc, bool clea
         Program program = {.analyze_assets = true};
         Diagnostic diag = {0};
         Source source = lsp_source(doc);
-        bool complete = lsp_compile(server, doc->path, false, &program, &diag);
+        bool complete = lsp_compile(server, doc->path, true, &program, &diag);
         AssetOutputs outputs = {0};
         bool comma = false;
         for (size_t i = 0; i < program.warnings.count; ++i) {

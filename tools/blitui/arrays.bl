@@ -41,7 +41,7 @@ end
 fn new_entry(state : dict, value : any) -> dict
     entry := {key := state.next_key, value := duplicate(value), expanded := false}
     state.next_key += 1
-    if state.kind != "string" then
+    if state.kind == "item" or state.kind == "tree_item" then
         entry.id_text = "{value.id}"
         entry.parent_text = ""
         if value.parent != nil then entry.parent_text = "{value.parent}" end
@@ -103,6 +103,9 @@ fn row(state : dict, entry : dict, index : int) -> ui_node
     end, preview = fn(source : ui_node, data : any) -> ui_node
         caption := "Item"
         if state.kind == "string" then caption = entry.value
+        else if state.kind == "custom" then
+            describe := state.describe
+            caption = describe(entry.value)
         else caption = entry.value.text end
         ghost := ui.panel(ui.label("⠿  {caption}"), size = vec2(190, 28), padding = 5)
         style := state.preview_style
@@ -114,6 +117,9 @@ fn row(state : dict, entry : dict, index : int) -> ui_node
         content = ui.textbox(entry.value, name = "array_value_{key}")
         ui.select_on_focus(content)
         content.changed.connect(fn(value : string) entry.value = value end)
+    else if state.kind == "custom" then
+        editor := state.editor
+        content = editor(state, entry)
     else content = item_editor(state, entry) end
     stretch(content)
     up := ui.button("↑", name = "array_up_{key}")
@@ -171,6 +177,10 @@ fn rebuild(state : dict)
     ui.style(state.append, enabled = total < state.limit)
 end
 
+export fn refresh(state : dict)
+    rebuild(state)
+end
+
 export fn sync(state : dict)
     pending := remove(state, "pending")
     if pending == nil then return end
@@ -182,6 +192,11 @@ export fn sync(state : dict)
         state.page = math.max(0, state.page + pending.destination)
     else if operation == "add" and count(entries) < state.limit then
         if state.kind == "string" then add(entries, new_entry(state, ""))
+        else if state.kind == "custom" then
+            create := state.create
+            value := create()
+            add(entries, new_entry(state, value))
+            if props.managed(value) then free(value) end
         else
             value := {id := 0, text := ""}
             defer free(value)
@@ -198,7 +213,11 @@ export fn sync(state : dict)
     else if index >= 0 and operation == "duplicate" and count(entries) < state.limit then
         original := entries[index]
         entry := new_entry(state, original.value)
-        if state.kind != "string" then
+        if state.kind == "custom" then
+            clone := state.clone
+            replacement := clone(entry.value)
+            if replacement != entry.value then entry.value = replacement end
+        else if state.kind != "string" then
             entry.id_text = next_item_id(state)
             entry.parent_text = original.parent_text
             entry.expanded = original.expanded
@@ -217,9 +236,8 @@ export fn sync(state : dict)
     rebuild(state)
 end
 
-export fn open(authored : any, kind : string, limit : int, selected : int, preview_style : fn) -> dict
-    entries := []
-    state := {entries := entries, kind := kind, limit := limit, next_key := 0, page := 0, selected := -1, preview_style := preview_style}
+fn build(state : dict, authored : any, selected : int)
+    entries := state.entries
     if authored != nil then
         for value in authored then add(entries, new_entry(state, value)) end
         if selected >= 0 and selected < count(entries) then state.selected = entries[selected].key end
@@ -246,6 +264,18 @@ export fn open(authored : any, kind : string, limit : int, selected : int, previ
     next.pressed.connect(fn() schedule(state, "page", -1, 1) end)
     append.pressed.connect(fn() schedule(state, "add", -1, 0) end)
     rebuild(state)
+end
+
+export fn open(authored : any, kind : string, limit : int, selected : int, preview_style : fn) -> dict
+    state := {entries := [], kind := kind, limit := limit, next_key := 0, page := 0, selected := -1, preview_style := preview_style}
+    build(state, authored, selected)
+    return state
+end
+
+export fn custom(authored : any, limit : int, preview_style : fn, editor : fn, describe : fn, create : fn, clone : fn) -> dict
+    state := {entries := [], kind := "custom", limit := limit, next_key := 0, page := 0,
+        selected := -1, preview_style := preview_style, editor := editor, describe := describe, create := create, clone := clone}
+    build(state, authored, -1)
     return state
 end
 
@@ -256,6 +286,7 @@ export fn read(state : dict) -> dict
         for index, entry in state.entries then
             if entry.key == state.selected then result.selected = index end
             if state.kind == "string" then add(result.values, entry.value)
+            else if state.kind == "custom" then add(result.values, duplicate(entry.value))
             else
                 value := duplicate(entry.value)
                 add(result.values, value)

@@ -421,6 +421,19 @@ bool ui_property_applies(UiKind kind, UiPropertyId property)
            (ui_property_specs[property].controls & (UINT64_C(1) << kind)) != 0;
 }
 
+bool ui_property_link_override(UiPropertyId property)
+{
+    if (property <= UI_PROP_STYLE_LAST) return ui_property_specs[property].name.length != 0;
+    switch (property) {
+    case UI_PROP_NAME: case UI_PROP_LAYOUT_AXIS: case UI_PROP_RATIO: case UI_PROP_SPLIT:
+    case UI_PROP_FONT: case UI_PROP_TEXT_ALIGN: case UI_PROP_TEXT_WRAP: case UI_PROP_LETTER_SPACING:
+    case UI_PROP_LINE_SPACING: case UI_PROP_DIRECTION: case UI_PROP_TINT: case UI_PROP_BACKGROUND:
+    case UI_PROP_THEME: case UI_PROP_VARIATION: case UI_PROP_IMAGE_MODE:
+        return true;
+    default: return false;
+    }
+}
+
 size_t ui_property_enum_count(UiPropertyId property)
 {
     if ((unsigned)property >= UI_PROPERTY_COUNT) return 0;

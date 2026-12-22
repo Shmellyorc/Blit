@@ -23,6 +23,7 @@ const char *ui_blueprint_prepare_bytes(UiAssets assets, const FileBytes *bytes,
                                        UiPreparedBlueprint **result, char detail[UI_BLUEPRINT_ERROR_BYTES]);
 const char *ui_blueprint_prepare_draft(UiAssets assets, const FileBytes *bytes, bool authoring,
                                        UiPreparedBlueprint **result, char detail[UI_BLUEPRINT_ERROR_BYTES]);
+const char *ui_blueprint_validate_contract_data(const FileBytes *bytes, bool authoring);
 void ui_blueprint_release(UiPreparedBlueprint *prepared);
 void ui_blueprint_retain(UiPreparedBlueprint *prepared);
 const char *ui_blueprint_instantiate(UiPreparedBlueprint *prepared, UiBlueprintInstanceContext context,

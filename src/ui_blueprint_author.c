@@ -2,6 +2,7 @@
 #include "archive.h"
 #include "ui_asset.h"
 #include "ui_contract.h"
+#include "blit_defs.h"
 #include "paths.h"
 
 #include <errno.h>
@@ -197,37 +198,244 @@ static bool append_metadata(BlueprintAuthor *author, uint32_t node, UiBlueprintM
            author_error(author, "out of memory indexing component metadata");
 }
 
-static bool append_metadata_value(BlueprintAuthor *author, uint32_t node, UiBlueprintMetadataKind kind, Value value)
+static bool append_metadata_heap(BlueprintAuthor *author, Heap *heap, uint32_t node, UiBlueprintMetadataKind kind, Value value)
 {
     if (value.kind == VALUE_NIL) return true;
     FileBytes bytes = {0};
-    const char *error = ui_contract_encode(author->heap, value, &bytes);
+    const char *error = ui_contract_encode(heap, value, &bytes);
     bool success = error ? author_error(author, error) : append_metadata(author, node, kind, bytes);
     free(bytes.data);
     return success;
 }
 
+static bool append_metadata_value(BlueprintAuthor *author, uint32_t node, UiBlueprintMetadataKind kind, Value value)
+{
+    return append_metadata_heap(author, author->heap, node, kind, value);
+}
+
+static const char *merge_schemas(Heap *heap, Value contract, Value resource, const char *field)
+{
+    Value from = ui_contract_field(heap, resource, field);
+    if (from.kind == VALUE_NIL) return NULL;
+    Value into = ui_contract_field(heap, contract, field);
+    HeapStatus status = HEAP_OK;
+    if (into.kind == VALUE_NIL) {
+        status = heap_make_array(heap, TYPE_ANY, 0, 0, (AllocationSite){0}, &into);
+        if (!status) status = heap_dict_set(heap, contract, value_string(text_from_cstr(field)), into, TYPE_ANY);
+    }
+    if (status != HEAP_OK) return heap_status_message(status);
+    size_t count;
+    if (from.kind != VALUE_ARRAY || into.kind != VALUE_ARRAY || heap_count(heap, from, &count) != HEAP_OK)
+        return "invalid shared schema list";
+    for (size_t i = 0; i < count; ++i) {
+        Value entry, copy;
+        status = heap_array_get(heap, from, i, &entry);
+        if (status != HEAP_OK) return heap_status_message(status);
+        const char *failure = ui_contract_copy_data(heap, entry, heap, 0, (AllocationSite){0}, &copy);
+        if (failure) return failure;
+        status = heap_array_add(heap, into, copy, true);
+        if (status != HEAP_OK) {
+            ui_contract_release_value(heap, copy);
+            return heap_status_message(status);
+        }
+        value_release(copy);
+    }
+    return NULL;
+}
+
+static const char *save_schema_ids(Heap *heap, Value resource, Value reference, const char *field)
+{
+    Value from = ui_contract_field(heap, resource, field), ids;
+    size_t count = 0;
+    if (from.kind == VALUE_ARRAY) heap_count(heap, from, &count);
+    HeapStatus status = heap_make_array(heap, TYPE_ANY, 0, 0, (AllocationSite){0}, &ids);
+    if (status != HEAP_OK) return heap_status_message(status);
+    for (size_t i = 0; i < count && status == HEAP_OK; ++i) {
+        Value schema;
+        status = heap_array_get(heap, from, i, &schema);
+        if (status == HEAP_OK) status = heap_array_add(heap, ids, ui_contract_field(heap, schema, "id"), false);
+    }
+    if (status == HEAP_OK) status = heap_dict_set(heap, reference, value_string(text_from_cstr(field)), ids, TYPE_ANY);
+    if (status != HEAP_OK) heap_free(heap, ids);
+    return status == HEAP_OK ? NULL : heap_status_message(status);
+}
+
+static const char *restore_schema_ids(Heap *heap, Value saved, Value reference, Value resource, const char *field)
+{
+    Value ids = ui_contract_field(heap, reference, field), schemas = ui_contract_field(heap, saved, field), result;
+    size_t count;
+    if (ids.kind != VALUE_ARRAY || heap_count(heap, ids, &count) != HEAP_OK) return "shared definition snapshot is unavailable";
+    HeapStatus status = heap_make_array(heap, TYPE_ANY, 0, 0, (AllocationSite){0}, &result);
+    if (status != HEAP_OK) return heap_status_message(status);
+    const char *failure = NULL;
+    for (size_t i = 0; i < count && !failure; ++i) {
+        Value id, schema, copy;
+        heap_array_get(heap, ids, i, &id);
+        schema = ui_contract_find_id(heap, schemas, value_string_text(id));
+        if (schema.kind != VALUE_DICT) failure = "shared definition snapshot is incomplete";
+        else {
+            failure = ui_contract_copy_data(heap, schema, heap, 0, (AllocationSite){0}, &copy);
+            if (!failure) {
+                status = heap_array_add(heap, result, copy, true);
+                if (status != HEAP_OK) {
+                    failure = heap_status_message(status);
+                    ui_contract_release_value(heap, copy);
+                } else value_release(copy);
+            }
+        }
+    }
+    if (!failure) {
+        status = heap_dict_set(heap, resource, value_string(text_from_cstr(field)), result, TYPE_ANY);
+        if (status != HEAP_OK) failure = heap_status_message(status);
+    }
+    if (failure) heap_free(heap, result);
+    return failure;
+}
+
+static bool recover_shared_resource(BlueprintAuthor *author, Heap *heap, uint32_t node, Value id, Value *resource,
+                                     char revision[UI_ASSET_REVISION_SIZE])
+{
+    UiBlueprint saved = {0};
+    if (ui_blueprint_read_project(author->root, author->source, &saved)) return false;
+    const FileBytes *bytes = ui_blueprint_metadata(&saved, node, UI_BLUEPRINT_CONTRACT);
+    Value contract;
+    const char *failure = bytes ? ui_contract_decode(bytes, heap, 0, (AllocationSite){0}, &contract) :
+                                  "shared definition snapshot is unavailable";
+    ui_blueprint_destroy(&saved);
+    if (failure) return false;
+    Value reference = ui_contract_find_id(heap, ui_contract_field(heap, contract, "shared"), value_string_text(id));
+    if (reference.kind != VALUE_DICT) return false;
+    Value recorded = ui_contract_field(heap, reference, "revision");
+    Text text = value_type(recorded) == TYPE_STRING ? value_string_text(recorded) : (Text){0};
+    if (text.length == UI_ASSET_REVISION_SIZE - 1) {
+        memcpy(revision, text.data, text.length);
+        revision[text.length] = 0;
+    } else revision[0] = 0;
+    HeapStatus status = heap_make_dict(heap, TYPE_ANY, TYPE_ANY, false, 0, (AllocationSite){0}, resource);
+    if (status != HEAP_OK) return false;
+    failure = restore_schema_ids(heap, contract, reference, *resource, "enums");
+    if (!failure) failure = restore_schema_ids(heap, contract, reference, *resource, "dictionaries");
+    if (failure) heap_free(heap, *resource);
+    return !failure;
+}
+
+static const char *merge_shared_contract(BlueprintAuthor *author, Heap *heap, uint32_t node, Value source, Value merged)
+{
+    Value refs = ui_contract_field(heap, source, "shared");
+    if (refs.kind == VALUE_NIL) return NULL;
+    size_t count;
+    if (refs.kind != VALUE_ARRAY || heap_count(heap, refs, &count) != HEAP_OK || count > 4096)
+        return "invalid shared definition references";
+    Value seen;
+    HeapStatus status = heap_make_dict(heap, TYPE_STRING, TYPE_ANY, false, 0, (AllocationSite){0}, &seen);
+    if (status != HEAP_OK) return heap_status_message(status);
+    const char *failure = NULL;
+    Value compiled_refs = ui_contract_field(heap, merged, "shared");
+    for (size_t i = 0; i < count && !failure; ++i) {
+        Value ref, compiled_ref;
+        heap_array_get(heap, refs, i, &ref);
+        heap_array_get(heap, compiled_refs, i, &compiled_ref);
+        Value path = ui_contract_field(heap, ref, "path"), id = ui_contract_field(heap, ref, "id");
+        bool present;
+        if (value_type(path) != TYPE_STRING || value_type(id) != TYPE_STRING ||
+            !blit_defs_path(value_string_text(path)) || !archive_path_valid(value_string_text(path)) || !value_string_text(id).length) {
+            failure = "invalid shared definition reference";
+            break;
+        }
+        status = heap_dict_contains(heap, seen, id, &present);
+        if (status != HEAP_OK || present) {
+            failure = status != HEAP_OK ? heap_status_message(status) : "duplicate shared resource identity in contract";
+            break;
+        }
+        status = heap_dict_set(heap, seen, id, value_bool(true), TYPE_ANY);
+        if (status != HEAP_OK) {
+            failure = heap_status_message(status);
+            break;
+        }
+        Value resource;
+        char *resolved = NULL;
+        char revision[UI_ASSET_REVISION_SIZE] = {0};
+        failure = blit_defs_resolve(author->root, value_string_text(path), value_string_text(id), heap, &resource, &resolved, revision);
+        if (failure && author->authoring && recover_shared_resource(author, heap, node, id, &resource, revision)) {
+            resolved = path_combine("", value_string_text(path));
+            if (resolved) failure = NULL;
+        }
+        if (failure) {
+            string_builder_append(author->detail, value_string_text(path));
+            break;
+        }
+        Text resolved_path = text_from_cstr(resolved);
+        UiBlueprintResource record = {.kind = UI_BLUEPRINT_DEFINITIONS};
+        uint32_t index;
+        if (!intern_asset(author, resolved_path, &record.path) || !resource_record(author, record, &index))
+            failure = author->error;
+        if (!failure && !text_equal(value_string_text(path), resolved_path)) {
+            Value replacement;
+            failure = ui_contract_copy_data(heap, value_string(resolved_path), heap, 0, (AllocationSite){0}, &replacement);
+            if (!failure) {
+                status = heap_dict_set(heap, ref, value_string(text_from_cstr("path")), replacement, TYPE_ANY);
+                if (status == HEAP_OK) status = heap_dict_set(heap, compiled_ref, value_string(text_from_cstr("path")), replacement, TYPE_ANY);
+                value_release(replacement);
+                if (status != HEAP_OK) failure = heap_status_message(status);
+            }
+        }
+        if (!failure) {
+            Value digest;
+            failure = ui_contract_copy_data(heap, value_string(text_from_cstr(revision)), heap, 0, (AllocationSite){0}, &digest);
+            if (!failure) {
+                status = heap_dict_set(heap, compiled_ref, value_string(text_from_cstr("revision")), digest, TYPE_ANY);
+                value_release(digest);
+                if (status != HEAP_OK) failure = heap_status_message(status);
+            }
+        }
+        if (!failure) failure = save_schema_ids(heap, resource, compiled_ref, "enums");
+        if (!failure) failure = save_schema_ids(heap, resource, compiled_ref, "dictionaries");
+        if (!failure) failure = merge_schemas(heap, merged, resource, "enums");
+        if (!failure) failure = merge_schemas(heap, merged, resource, "dictionaries");
+        ui_contract_release_value(heap, resource);
+        free(resolved);
+    }
+    heap_free(heap, seen);
+    return failure;
+}
+
 static bool append_contract(BlueprintAuthor *author, uint32_t node, Value contract)
 {
     if (contract.kind == VALUE_NIL) return true;
-    const char *error = ui_contract_validate(author->heap, contract, author->detail);
-    if (!error) error = ui_contract_visit_resources(author->heap, contract, contract_resource, author);
-    return error ? author_error(author, error) : append_metadata_value(author, node, UI_BLUEPRINT_CONTRACT, contract);
+    Heap heap = {0};
+    Value source, merged;
+    const char *error = ui_contract_copy_data(author->heap, contract, &heap, 0, (AllocationSite){0}, &source);
+    if (!error) error = ui_contract_copy_data(&heap, source, &heap, 0, (AllocationSite){0}, &merged);
+    if (!error) error = merge_shared_contract(author, &heap, node, source, merged);
+    if (!error) error = ui_contract_validate(&heap, merged, author->detail);
+    if (!error) error = ui_contract_canonicalize(&heap, source, merged);
+    if (!error) error = ui_contract_canonicalize(&heap, merged, merged);
+    if (!error) error = ui_contract_visit_resources(&heap, merged, contract_resource, author);
+    bool ok = error ? author_error(author, error) : append_metadata_heap(author, &heap, node, UI_BLUEPRINT_CONTRACT, merged);
+    if (ok && ui_contract_field(&heap, source, "shared").kind != VALUE_NIL)
+        ok = append_metadata_heap(author, &heap, node, UI_BLUEPRINT_CONTRACT_SOURCE, source);
+    heap_destroy(&heap);
+    return ok;
 }
 
-static bool validate_overrides(BlueprintAuthor *author, const UiBlueprint *definition, uint32_t scope, Value overrides)
+static bool append_overrides(BlueprintAuthor *author, const UiBlueprint *definition, uint32_t scope, uint32_t node, Value overrides)
 {
     if (overrides.kind == VALUE_NIL) return true;
     size_t count;
     if (!table_size(author, overrides, &count)) return false;
-    if (!count) return true;
+    if (!count) return append_metadata_value(author, node, UI_BLUEPRINT_OVERRIDES, overrides);
     const FileBytes *bytes = ui_blueprint_metadata(definition, scope, UI_BLUEPRINT_CONTRACT);
     if (!bytes) return author_error(author, "component has no public properties to override");
     Heap schema = {0}, scratch = {0};
     Value contract;
     const char *error = ui_contract_decode(bytes, &schema, 0, (AllocationSite){0}, &contract);
+    Value canonical;
     if (!error) {
-        UiContractContext context = {.schema_heap = &schema, .contract = contract, .output_heap = &scratch};
+        HeapStatus status = heap_make_dict(&scratch, TYPE_ANY, TYPE_ANY, false, 0, (AllocationSite){0}, &canonical);
+        if (status != HEAP_OK) error = heap_status_message(status);
+    }
+    if (!error) {
+        UiContractContext context = {.schema_heap = &schema, .contract = contract, .output_heap = &scratch, .stable_keys = true};
         Value properties = ui_contract_field(&schema, contract, "properties");
         for (size_t i = 0; i < count && !error; ++i) {
             HeapEntry entry;
@@ -239,15 +447,22 @@ static bool validate_overrides(BlueprintAuthor *author, const UiBlueprint *defin
                 error = ui_contract_copy_value(context, property, author->heap, entry.value, &normalized);
                 if (!error) {
                     error = ui_contract_visit_value(context, property, &scratch, normalized, contract_resource, author);
-                    ui_contract_release_value(&scratch, normalized);
+                    if (!error) {
+                        HeapStatus status = heap_dict_set(&scratch, canonical, entry.key, normalized, TYPE_ANY);
+                        if (status != HEAP_OK) error = heap_status_message(status);
+                    }
+                    if (error) ui_contract_release_value(&scratch, normalized);
+                    else value_release(normalized);
                 }
             }
             if (error) string_builder_append(author->detail, value_string_text(entry.key));
         }
     }
+    bool ok = error ? author_error(author, error) :
+              !author->error && append_metadata_heap(author, &scratch, node, UI_BLUEPRINT_OVERRIDES, canonical);
     heap_destroy(&scratch);
     heap_destroy(&schema);
-    return error ? author_error(author, error) : !author->error;
+    return ok;
 }
 
 static bool read_resource(BlueprintAuthor *author, Value value, UiBlueprintResourceKind kind, uint32_t *result)
@@ -684,14 +899,79 @@ static bool copy_linked_property(BlueprintAuthor *author, const LinkedBlueprint 
     return push_property(author, property);
 }
 
+static bool linked_control_properties(BlueprintAuthor *author, uint32_t node, UiKind kind, Value dictionary,
+                                      UiBlueprintProperty fields[UI_PROPERTY_COUNT], bool chosen[UI_PROPERTY_COUNT])
+{
+    if (dictionary.kind == VALUE_NIL) return true;
+    size_t count;
+    if (!table_size(author, dictionary, &count)) return false;
+    Heap names = {0};
+    Value array;
+    HeapStatus status = heap_make_array(&names, TYPE_STRING, 0, 0, (AllocationSite){0}, &array);
+    bool ok = checked_heap(author, status);
+    size_t styles = 0;
+    for (size_t i = 0; i < count && ok; ++i) {
+        HeapEntry entry;
+        if (!each_field(author, dictionary, &entry, i)) { ok = false; break; }
+        UiPropertyId id = ui_property_lookup(value_string_text(entry.key));
+        if (!ui_property_link_override(id) || !ui_property_applies(kind, id)) {
+            string_builder_append(author->detail, value_string_text(entry.key));
+            ok = author_error(author, "property cannot be overridden on this linked control");
+            break;
+        }
+        fields[id].id = id;
+        ok = authored_property(author, entry.value, &fields[id]);
+        chosen[id] = ok;
+        if (ok && id != UI_PROP_NAME) {
+            ok = checked_heap(author, heap_array_add(&names, array, entry.key, false));
+            ++styles;
+        }
+    }
+    if (ok && styles) ok = append_metadata_heap(author, &names, node, UI_BLUEPRINT_CONTROL_OVERRIDES, array);
+    heap_destroy(&names);
+    return ok;
+}
+
+static bool append_link_contract(BlueprintAuthor *author, uint32_t start,
+                                 FileBytes bytes, bool root_alias, Value overrides)
+{
+    if (!root_alias || overrides.kind == VALUE_NIL) return append_metadata(author, start, UI_BLUEPRINT_CONTRACT, bytes);
+    Heap heap = {0};
+    Value contract = {.kind = VALUE_NIL};
+    const char *failure = ui_contract_decode(&bytes, &heap, 0, (AllocationSite){0}, &contract);
+    UiContractContext context = {.schema_heap = &heap, .contract = contract, .output_heap = &heap, .stable_keys = true};
+    size_t count;
+    if (!failure && heap_count(author->heap, overrides, &count) != HEAP_OK) failure = "invalid root component overrides";
+    for (size_t i = 0; !failure && i < count; ++i) {
+        HeapEntry entry;
+        if (heap_entry(author->heap, overrides, i, &entry) != HEAP_OK) {
+            failure = "invalid root component override";
+            break;
+        }
+        Value property = ui_contract_find_id(&heap, ui_contract_field(&heap, contract, "properties"), value_string_text(entry.key));
+        Value value;
+        failure = ui_contract_copy_value(context, property, author->heap, entry.value, &value);
+        if (!failure) {
+            HeapStatus status = heap_dict_set(&heap, property, value_string(text_from_cstr("default")), value, TYPE_ANY);
+            if (status != HEAP_OK) {
+                failure = heap_status_message(status);
+                ui_contract_release_value(&heap, value);
+            } else value_release(value);
+        }
+    }
+    bool ok = failure ? author_error(author, failure) : append_metadata_heap(author, &heap, start, UI_BLUEPRINT_CONTRACT, contract);
+    heap_destroy(&heap);
+    return ok;
+}
+
 static bool append_component(BlueprintAuthor *author, Text path, Text name,
-                             uint32_t parent, UiBlueprintRelation relation, Value overrides, Value bindings)
+                             uint32_t parent, UiBlueprintRelation relation, Value root_properties, Value overrides, Value bindings)
 {
     if (!ui_blueprint_path(path)) return author_error(author, "expected a project-relative .ui component");
     uint32_t string;
     if (!intern_asset(author, path, &string)) return false;
-    UiBlueprintProperty instance_name = {.id = UI_PROP_NAME};
-    if (name.data && !intern_string(author, name, &instance_name.as.index)) return false;
+    UiBlueprintProperty root_fields[UI_PROPERTY_COUNT] = {0};
+    bool chosen[UI_PROPERTY_COUNT] = {0};
     const LinkedBlueprint *link = linked_blueprint(author, string);
     uint32_t first = 0, end = link ? link->definition.node_count : 0;
     if (!link && author->authoring && !author->error) {
@@ -730,9 +1010,12 @@ static bool append_component(BlueprintAuthor *author, Text path, Text name,
             return author_error(author, "out of memory recording unavailable component");
         UiBlueprintNode node = {.kind = kind, .relation = relation, .parent = parent,
                                 .first_property = (uint32_t)author->properties.count};
-        if (name.data) {
-            if (!push_property(author, instance_name)) return false;
-            node.property_count = 1;
+        if (!linked_control_properties(author, start, kind, root_properties, root_fields, chosen)) return false;
+        for (UiPropertyId id = 0; id < UI_PROPERTY_COUNT; ++id) {
+            if (chosen[id]) {
+                if (!push_property(author, root_fields[id])) return false;
+                ++node.property_count;
+            }
         }
         return push_node(author, node) &&
                append_metadata_value(author, start, UI_BLUEPRINT_OVERRIDES, overrides) &&
@@ -742,7 +1025,8 @@ static bool append_component(BlueprintAuthor *author, Text path, Text name,
     const UiBlueprint *def = &link->definition;
     if (end - first > UI_BLUEPRINT_NODE_LIMIT - start)
         return author_error(author, "linked blueprint exceeds the remaining node limit");
-    if (!validate_overrides(author, def, first, overrides)) return false;
+    if (!append_overrides(author, def, first, start, overrides) ||
+        !linked_control_properties(author, start, def->nodes[first].kind, root_properties, root_fields, chosen)) return false;
     UiBlueprintComponent component = {.node = start, .path = string, .name_overridden = name.data != NULL};
     if (def->version >= 3) author->requires_v3 = true;
     if (!component.name_overridden) {
@@ -767,17 +1051,18 @@ static bool append_component(BlueprintAuthor *author, Text path, Text name,
         node.parent = i != first ? node.parent - first + start : parent;
         if (i == first) node.relation = relation;
         node.first_property = (uint32_t)author->properties.count;
-        bool pending_name = i == first && name.data;
-        for (uint32_t j = 0; j < node.property_count; ++j) {
-            UiBlueprintProperty property = def->properties[property_start + j];
-            if (pending_name && property.id >= UI_PROP_NAME) {
-                if (!push_property(author, instance_name)) return false;
-                pending_name = false;
-                if (property.id == UI_PROP_NAME) continue;
+        uint32_t j = 0;
+        if (i == first) {
+            for (UiPropertyId id = 0; id < UI_PROPERTY_COUNT; ++id) {
+                bool inherited = j < node.property_count && def->properties[property_start + j].id == id;
+                if (chosen[id]) {
+                    if (!push_property(author, root_fields[id])) return false;
+                } else if (inherited && !copy_linked_property(author, link, def->properties[property_start + j])) return false;
+                if (inherited) ++j;
             }
-            if (!copy_linked_property(author, link, property)) return false;
+        } else for (; j < node.property_count; ++j) {
+            if (!copy_linked_property(author, link, def->properties[property_start + j])) return false;
         }
-        if (pending_name && !push_property(author, instance_name)) return false;
         node.property_count = (uint32_t)author->properties.count - node.first_property;
         if (!push_node(author, node)) return false;
     }
@@ -791,15 +1076,24 @@ static bool append_component(BlueprintAuthor *author, Text path, Text name,
         ref.inherited = true;
         if (!push_reference(author, ref)) return false;
     }
+    if (def->metadata_count && link == &author->snapshot) {
+        for (uint32_t i = 0; i < def->resource_count; ++i)
+            if (!map_link_resource(author, link, i)) return false;
+    }
     for (uint32_t i = 0; i < def->metadata_count; ++i) {
         UiBlueprintMetadata entry = def->metadata[i];
         if (entry.node < first || entry.node >= end) continue;
-        if (entry.node == first && (entry.kind == UI_BLUEPRINT_OVERRIDES || entry.kind == UI_BLUEPRINT_LINK_BINDINGS))
-            continue;
+        if (entry.node == first) {
+            if (entry.kind == UI_BLUEPRINT_OVERRIDES || entry.kind == UI_BLUEPRINT_LINK_BINDINGS ||
+                entry.kind == UI_BLUEPRINT_CONTROL_OVERRIDES) continue;
+            if (entry.kind == UI_BLUEPRINT_CONTRACT) {
+                if (!append_link_contract(author, start, def->blobs[entry.blob], parent == UI_BLUEPRINT_NONE, overrides)) return false;
+                continue;
+            }
+        }
         if (!append_metadata(author, entry.node - first + start, entry.kind, def->blobs[entry.blob])) return false;
     }
-    return append_metadata_value(author, start, UI_BLUEPRINT_OVERRIDES, overrides) &&
-           append_metadata_value(author, start, UI_BLUEPRINT_LINK_BINDINGS, bindings);
+    return append_metadata_value(author, start, UI_BLUEPRINT_LINK_BINDINGS, bindings);
 }
 
 static bool linked_name(BlueprintAuthor *author, Value properties, Text *name)
@@ -807,13 +1101,14 @@ static bool linked_name(BlueprintAuthor *author, Value properties, Text *name)
     if (properties.kind == VALUE_NIL) return true;
     size_t count;
     if (!table_size(author, properties, &count)) return false;
-    if (!count) return true;
-    HeapEntry entry;
-    if (count != 1 || !each_field(author, properties, &entry, 0) ||
-        !same_key(value_string_text(entry.key), "name"))
-        return author_error(author, "a linked blueprint instance can only override its name");
-    if (!string_field(author, entry.value, name, "blueprint instance name must be a string")) return false;
-    if (!name->data) name->data = "";
+    for (size_t i = 0; i < count; ++i) {
+        HeapEntry entry;
+        if (!each_field(author, properties, &entry, i)) return false;
+        if (same_key(value_string_text(entry.key), "name")) {
+            if (!string_field(author, entry.value, name, "blueprint instance name must be a string")) return false;
+            if (!name->data) name->data = "";
+        }
+    }
     return true;
 }
 
@@ -868,7 +1163,7 @@ static bool compile_node(BlueprintAuthor *author, Value record, uint32_t parent,
         Text path, name = {0};
         return string_field(author, fields.component, &path, "blueprint component must be a .ui asset path") &&
                linked_name(author, fields.properties, &name) && append_component(author, path, name, parent, relation,
-                            fields.overrides, fields.bindings);
+                            fields.properties, fields.overrides, fields.bindings);
     }
     if (value_type(fields.control) != TYPE_UI_CONTROL || fields.control.as.enumeration.integer < 0 ||
         fields.control.as.enumeration.integer >= UI_CONTROL_COUNT || fields.control.as.enumeration.integer == UI_ALL)
@@ -1004,6 +1299,13 @@ static const char *compile_tree(Heap *heap, Value tree, const char *root, Text p
             error = ui_blueprint_check_asset(root, path, &definition, detail);
         }
         if (!error) error = ui_blueprint_encode(&definition, compiled);
+        if (!error && definition.metadata_count) {
+            error = ui_blueprint_validate_contract_data(compiled, author.authoring);
+            if (error) {
+                free(compiled->data);
+                *compiled = (FileBytes){0};
+            }
+        }
     } else error = author.error;
     ui_blueprint_destroy(&author.snapshot.definition);
     destroy_author(&author);
@@ -1137,13 +1439,14 @@ static bool document_property_list(BlueprintReader *reader, Value properties, co
     return put_field(reader, properties, name, array);
 }
 
-static bool document_properties(BlueprintReader *reader, Value owner, UiBlueprintNode node)
+static bool document_properties(BlueprintReader *reader, Value owner, UiBlueprintNode node, const bool *chosen)
 {
     if (!node.property_count) return true;
     Value properties;
     if (!make_document_dict(reader, &properties)) return false;
     for (uint32_t i = 0; i < node.property_count; ++i) {
         const UiBlueprintProperty *property = &reader->definition->properties[node.first_property + i];
+        if (chosen && !chosen[property->id]) continue;
         const UiPropertySpec *spec = &ui_property_specs[property->id];
         const char *name = spec->name.data;
         bool ok;
@@ -1161,7 +1464,28 @@ static bool document_properties(BlueprintReader *reader, Value owner, UiBlueprin
             return false;
         }
     }
+    size_t count;
+    if (chosen && heap_count(reader->heap, properties, &count) == HEAP_OK && !count) {
+        heap_free(reader->heap, properties);
+        return true;
+    }
     return put_field(reader, owner, "properties", properties);
+}
+
+const char *ui_blueprint_root_properties(Heap *heap, uint64_t frame, AllocationSite site,
+                                         const UiBlueprint *definition, Value *result)
+{
+    BlueprintReader reader = {.heap = heap, .frame = frame, .site = site, .definition = definition};
+    Value owner;
+    if (!make_document_dict(&reader, &owner)) return heap_status_message(reader.status);
+    bool success = document_properties(&reader, owner, definition->nodes[0], NULL);
+    if (success) {
+        reader.status = heap_dict_remove(heap, owner, value_string(text_from_cstr("properties")), frame, result);
+        success = reader.status == HEAP_OK;
+        if (success && result->kind == VALUE_NIL) success = make_document_dict(&reader, result);
+    }
+    heap_free(heap, owner);
+    return success ? NULL : heap_status_message(reader.status);
 }
 
 static bool document_references(BlueprintReader *reader, Value owner, uint32_t node)
@@ -1229,25 +1553,35 @@ static bool decode_document_node(BlueprintReader *reader, Value *result)
         ok = put_text(reader, value, "component", component->path) &&
              document_metadata(reader, value, index, UI_BLUEPRINT_OVERRIDES, "overrides") &&
              document_metadata(reader, value, index, UI_BLUEPRINT_LINK_BINDINGS, "bindings");
-        const UiBlueprintNode *node = &def->nodes[index];
-        for (uint32_t i = 0; ok && component->name_overridden && i < node->property_count; ++i) {
-            const UiBlueprintProperty *property = &def->properties[node->first_property + i];
-            if (property->id == UI_PROP_NAME) {
-                Value properties;
-                if (!make_document_dict(reader, &properties)) ok = false;
-                else if (!put_text(reader, properties, "name", property->as.index)) {
-                    heap_free(reader->heap, properties);
-                    ok = false;
-                } else ok = put_field(reader, value, "properties", properties);
-                break;
+        bool chosen[UI_PROPERTY_COUNT] = {0};
+        chosen[UI_PROP_NAME] = component->name_overridden;
+        const FileBytes *styles = ui_blueprint_metadata(def, index, UI_BLUEPRINT_CONTROL_OVERRIDES);
+        if (ok && styles) {
+            Heap heap = {0};
+            Value fields;
+            reader->error = ui_contract_decode(styles, &heap, 0, (AllocationSite){0}, &fields);
+            size_t count = 0;
+            if (!reader->error && (fields.kind != VALUE_ARRAY || heap_count(&heap, fields, &count) != HEAP_OK))
+                reader->error = "invalid linked control overrides";
+            for (size_t i = 0; !reader->error && i < count; ++i) {
+                Value field;
+                heap_array_get(&heap, fields, i, &field);
+                UiPropertyId id = value_type(field) == TYPE_STRING ? ui_property_lookup(value_string_text(field)) : UI_PROPERTY_COUNT;
+                if (!ui_property_link_override(id)) reader->error = "invalid linked control override";
+                else chosen[id] = true;
             }
+            ok = !reader->error;
+            heap_destroy(&heap);
         }
+        if (ok) ok = document_properties(reader, value, def->nodes[index], chosen);
         while (reader->node < def->node_count && def->nodes[reader->node].parent >= index) ++reader->node;
     } else if (ok) {
         UiBlueprintNode node = def->nodes[index];
         Value control = {.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_CONTROL, node.kind}};
-        ok = put_field(reader, value, "control", control) && document_properties(reader, value, node) &&
-             document_metadata(reader, value, index, UI_BLUEPRINT_CONTRACT, "contract") &&
+        ok = put_field(reader, value, "control", control) && document_properties(reader, value, node, NULL) &&
+             document_metadata(reader, value, index,
+                 ui_blueprint_metadata(def, index, UI_BLUEPRINT_CONTRACT_SOURCE) ? UI_BLUEPRINT_CONTRACT_SOURCE : UI_BLUEPRINT_CONTRACT,
+                 "contract") &&
              document_metadata(reader, value, index, UI_BLUEPRINT_BINDINGS, "bindings") &&
              document_children(reader, value, index);
     }

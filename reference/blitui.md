@@ -136,6 +136,47 @@ logical rows. Drop a Tooltip blueprint onto a control to attach it. The
 designer checks the saved dependency graph and reports the chain when a
 link would create a cycle.
 
+### Public component properties
+
+Use **Properties** in the toolbar to define a blueprint's public data. Each
+property has a name, a type, a default, an optional description, and an Array
+modifier. Choose Enums or Dictionaries to define local reusable schemas and
+Signals to define the component's public events. Open a record to edit its
+details. The same ordered editor handles properties, enum members, dictionary
+fields, signal parameters and array values. Drag its six-dot handle to an
+insertion gap, or use the movement buttons. Back returns to the enclosing
+record. Apply commits the draft as one undo step.
+
+The supported types are String, Number, Bool, Color, Vec2, Rect, Enum, Dict,
+Image, Image Slice and Resource. An enum member can have an optional image
+and pixel region selected in the existing atlas editor. Dictionary values use
+their schema fields, including nested dictionaries and arrays. An array can
+contain zero or more values of its element type.
+
+Shared enum and dictionary definitions live in versioned `.blitdefs` project
+resources. Create a file with **File → New shared definitions…**, then use
+**Definitions** or the Resources dock to reopen it. Import the resource on a
+blueprint's Shared tab and select its schemas by name. The asset catalogue
+identifies these resources and their dependents. Saving shared definitions in
+the Designer rebuilds their dependent blueprints. After external edits, use
+the workspace rebuild command.
+
+Select a linked instance to see its public properties along with its
+root layout and styling overrides. Each instance starts from the source
+defaults. Edited values are highlighted, and the reset button removes the
+override so future source-default changes flow through. Use the link button
+beside a compatible control or linked-instance property to choose a public
+property or nested field. For an array element, choose its index in the
+binding picker. The picker shows compatibility and explicit number-to-text
+and enum-to-image conversions. A bound field shows its source reference and
+can be unbound with the same picker.
+
+An internal named control's signal can forward to a typed public component
+signal. Choose the control and event on the signal details page, then bind
+the public parameters to compatible component data. Connect the public signal
+from Blit code. Data updates are one-way, from the component's public
+properties to its bound controls and linked child components.
+
 Copy, paste, duplicate and remove can act on several selected subtrees. If
 you select a parent and its descendants, the descendants are included with
 the parent. **Paste as children** adds the copied subtrees to the inspected

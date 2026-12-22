@@ -58,6 +58,7 @@
 #include "ui_registry.h"
 #include "ui_blueprint_runtime.h"
 #include "ui_contract.h"
+#include "blit_defs.h"
 #include "ui_blueprint_author.h"
 #include "ui_blueprint_project.h"
 #include "ui_workspace.h"
@@ -8833,6 +8834,33 @@ static bool native_ui_workspace(Vm *vm, const Frame *frame, NativeId operation, 
     return ok;
 }
 
+static bool native_ui_definitions(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
+{
+    bool save = operation == NATIVE_UI_SAVE_DEFINITIONS;
+    Text path = value_string_text(args[0].value);
+    char *directory = NULL;
+    const char *failure = ui_author_root(vm->program->root, args + (save ? 2 : 1), &directory);
+    const char *root = directory ? directory : vm->program->root;
+    char revision[UI_ASSET_REVISION_SIZE];
+    if (!failure && !blit_defs_path(path)) failure = "expected a project-relative .blitdefs resource";
+    if (!failure && save) {
+        Value json;
+        failure = blit_defs_encode(&vm->heap, args[1].value, &json);
+        if (!failure) {
+            Text text = value_string_text(json);
+            FileBytes bytes = {.data = (uint8_t *)text.data, .count = text.length};
+            failure = ui_author_write(root, path, &bytes, &args[3], revision);
+            value_release(json);
+        }
+    } else if (!failure) {
+        Span span = active_span(frame);
+        failure = blit_defs_read(root, path, &vm->heap, frame->id, (AllocationSite){&frame->fn->module->source, span}, result);
+    }
+    free(directory);
+    bool ok = ui_author_failure(vm, frame, operation, failure, path);
+    return ok && (failure || !save || owned_string(vm, frame, text_from_cstr(revision), result));
+}
+
 static bool native_ui_theme_asset(Vm *vm, const Frame *frame, NativeId operation, const Slot *args, Value *result)
 {
     Span span = active_span(frame);
@@ -8959,13 +8987,13 @@ static bool ui_info_property(Vm *vm, const Frame *frame, UiKind kind, UiProperty
     Value lower = spec->type == TYPE_VEC2 && minimum.x != minimum.y ? (Value){.kind = VALUE_VEC2, .as.vec2 = minimum} :
                                                                    ui_info_limit(spec, minimum.y);
     const char *fields[] = {"id", "name", "type", "group", "default", "default_rule", "domain",
-                            "minimum", "maximum", "special", "runtime_only"};
+                            "minimum", "maximum", "special", "runtime_only", "instance_override"};
     Value values[] = {value_integer(id), value_string(spec->name), value_string(text_from_cstr(type_name(spec->type))),
         value_string(ui_property_group_name(spec->group)), ui_property_default(kind, id), rule.length ? value_string(rule) : nil,
         value_string(text_from_cstr(domains[spec->domain])), spec->domain != UI_DOMAIN_NONE ? lower : nil,
         spec->domain != UI_DOMAIN_NONE ? ui_info_limit(spec, spec->maximum) : nil,
         spec->domain == UI_DOMAIN_SENTINEL ? ui_info_limit(spec, spec->sentinel) : nil,
-        value_bool(spec->runtime_only)};
+        value_bool(spec->runtime_only), value_bool(ui_property_link_override(id))};
     Value entry;
     if (!named_values(vm, frame, fields, values, sizeof fields / sizeof *fields, &entry)) return false;
     const NativeEnum *enumeration = native_enum(spec->type);
@@ -13628,6 +13656,8 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
         return native_ui_author_blueprint(vm, frame, id, args, result);
     case NATIVE_UI_OPEN_PROJECT: case NATIVE_UI_SAVE_PROJECT: case NATIVE_UI_PROJECT_ASSETS: case NATIVE_UI_REBUILD_PROJECT:
         return native_ui_workspace(vm, frame, id, args, result);
+    case NATIVE_UI_READ_DEFINITIONS: case NATIVE_UI_SAVE_DEFINITIONS:
+        return native_ui_definitions(vm, frame, id, args, result);
     case NATIVE_UI_LOAD_THEME: case NATIVE_UI_READ_THEME: case NATIVE_UI_SAVE_THEME: case NATIVE_UI_PREVIEW_THEME:
         return native_ui_theme_asset(vm, frame, id, args, result);
     case NATIVE_UI_CONTROL_ACCEPTS: {
@@ -14301,18 +14331,20 @@ static bool dispatch_signal(Vm *vm, Frame caller, ObjectHandle handle, SignalSta
     }
     if (ok) {
         ok = bind_arguments(vm, &caller, site, signal->definition->parameters, count, count,
-                            slots, ARGUMENT_BORROW, captured) && wake_signal_waiters(vm, &caller, handle);
+                            slots, ARGUMENT_BORROW, captured);
     }
     if (ok) {
         for (uint32_t i = 0; i < count; ++i) {
             values[i] = slots[i].value;
             arguments[i].span = active_span(&caller);
         }
-        UiBlueprintInstanceContext context = {&vm->heap, caller.id, {&caller.fn->module->source, active_span(&caller)}};
+        UiBlueprintInstanceContext context = {&vm->heap, caller.id,
+            {caller.fn ? &caller.fn->module->source : NULL, active_span(&caller)}};
         if (signal->contract_owner.generation) {
             const char *failure = ui_component_validate_signal(context, signal->contract_owner, signal->contract_signal, values);
             if (failure) ok = runtime_error(vm, &caller, failure);
         }
+        if (ok) ok = wake_signal_waiters(vm, &caller, handle);
         CallSite ordered = {arguments, count};
         size_t limit = signal_begin(signal);
         ++vm->dispatch_depth;

@@ -18,6 +18,9 @@ typedef struct {
     const BlueprintGuard *guard;
     uint32_t node;
     bool named;
+    Type data_element;
+    bool data_array;
+    Text data_schema;
 } BlueprintOrigin;
 
 typedef struct {
@@ -124,6 +127,7 @@ typedef struct {
     const Source *target;
     Span target_span;
     Text name;
+    Text documentation;
     const NativeConstant *constant;
     const struct NativeAssetPath *asset_path;
     Text asset_root;

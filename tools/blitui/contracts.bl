@@ -1,0 +1,705 @@
+import random
+import text
+import ui
+import "./arrays" as arrays
+import "./bindings" as bindings
+import image
+import "./properties" as props
+import "./icons" as icons
+import "./atlas" as atlas
+import "./pickers" as pickers
+import path
+
+const types := ["string", "number", "bool", "color", "vec2", "rect", "enum", "dict", "image", "image_slice", "resource"]
+const type_labels := ["String", "Number", "Bool", "Color", "Vec2", "Rect", "Enum", "Dict", "Image", "Image Slice", "Resource"]
+
+title := ui.label("Blueprint Properties", size = 17, name = "contract_title")
+properties_tab := ui.button("Properties", name = "contract_properties")
+enums_tab := ui.button("Enums", name = "contract_enums")
+dicts_tab := ui.button("Dictionaries", name = "contract_dictionaries")
+signals_tab := ui.button("Signals", name = "contract_signals")
+shared_tab := ui.button("Shared", name = "contract_shared")
+back := ui.button("← Back", name = "contract_back")
+body := ui.panel(name = "contract_body")
+note := ui.label("", size = 13, name = "contract_note")
+apply := ui.button("Apply", name = "contract_apply")
+cancel := ui.button("Cancel", name = "contract_cancel")
+tabs := ui.hbox([properties_tab, enums_tab, dicts_tab, signals_tab, shared_tab], spacing = 6)
+footer := ui.hbox([cancel, apply], spacing = 8)
+export view := ui.dialog(ui.vbox([title, tabs, back, body, note, footer], spacing = 9),
+    title = "Blueprint Properties", size = vec2(760, 580), name = "contract_dialog")
+
+state : any
+
+fn wide(node : ui_node)
+    ui.style(node, horizontal = ui.align.STRETCH)
+end
+
+fn identity(prefix : string) -> string
+    return "{prefix}_{random.int(1, 9223372036854775806)}"
+end
+
+fn refer(value : any) -> array
+    result := []
+    add(result, value, adopt = false)
+    return result
+end
+
+fn schema_list(kind : string) -> array
+    key := "enums"
+    if kind == "dict" then key = "dictionaries" end
+    result := []
+    if get(state.data, key) != nil then
+        for schema in state.data[key] then add(result, schema, adopt = false) end
+    end
+    if state.data.shared != nil then
+        for entry in state.data.shared then
+            for asset in state.catalog.assets then
+                if asset.kind == "definitions" and asset.definitions != nil and asset.definitions.id == entry.id then
+                    if get(asset.definitions, key) != nil then
+                        for schema in asset.definitions[key] then add(result, schema, adopt = false) end
+                    end
+                end
+            end
+        end
+    end
+    return result
+end
+
+fn schema_for(definition : dict) -> any
+    schemas := schema_list(definition.type)
+    defer free(schemas)
+    for schema in schemas then
+        if schema.id == definition.definition then return schema end
+    end
+    return nil
+end
+
+fn default_value(definition : dict) -> any
+    if definition.array == true then return [] end
+    kind := definition.type
+    if kind == "string" then return "" end
+    if kind == "number" then return 0 end
+    if kind == "bool" then return false end
+    if kind == "color" then return #ffffffff end
+    if kind == "vec2" then return vec2(0, 0) end
+    if kind == "rect" then return rect(0, 0, 0, 0) end
+    if kind == "dict" then return {} end
+    if kind == "enum" then
+        schema := schema_for(definition)
+        if schema != nil and count(schema.values) > 0 then return schema.values[0].id end
+        return ""
+    end
+    return nil
+end
+
+fn text_field(label : string, owner : dict, key : string, name : string) -> ui_node
+    value : any = get(owner, key)
+    if value == nil then value = "" end
+    field := ui.textbox("{value}", name = name)
+    ui.select_on_focus(field)
+    wide(field)
+    field.changed.connect(fn(value : string) owner[key] = value end)
+    caption := ui.label(label, size = 13)
+    ui.style(caption, size = vec2(125, -1), vertical = ui.align.CENTER)
+    return ui.hbox([caption, field], spacing = 6)
+end
+
+fn request(action : string, value : any, field : string, kind : string)
+    if state != nil then state.pending = {action := action, target := refer(value), field := field, kind := kind} end
+end
+
+fn list_button(label : string, owner : dict, field : string, kind : string) -> ui_node
+    button := ui.button(label, name = "contract_edit_{field}")
+    wide(button)
+    button.pressed.connect(fn() request("list", owner, field, kind) end)
+    return button
+end
+
+fn make_record(kind : string) -> dict
+    id := identity(kind)
+    if kind == "property" or kind == "field" then
+        return {id := id, name := "property_{id}", type := "string", default := "", description := ""}
+    end
+    if kind == "parameter" then return {id := id, name := "parameter_{id}", type := "string"} end
+    if kind == "enum" then return {id := id, name := "Enum_{id}", values := []} end
+    if kind == "dict" then return {id := id, name := "Dictionary_{id}", fields := []} end
+    if kind == "member" then return {id := id, name := "VALUE_{id}"} end
+    if kind == "signal" then return {id := id, name := "signal_{id}", parameters := []} end
+    return {path := "", id := ""}
+end
+
+fn clone_record(value : any) -> any
+    value.id = identity("copy")
+    if value.name != nil then value.name = "{value.name}_copy" end
+    return value
+end
+
+fn describe(value : any) -> string
+    if value.name != nil then return value.name end
+    return value.path
+end
+
+fn typed_value(owner : dict, key : string, definition : dict, depth : int) -> ui_node
+    if depth > 32 then return ui.label("Value nesting limit reached") end
+    value : any = get(owner, key)
+    if definition.array == true then
+        if value == nil then owner[key] = [] end
+        button := ui.button("Edit Array ({count(owner[key])})", name = "contract_value_array")
+        wide(button)
+        button.pressed.connect(fn()
+            request("values", owner, key, definition.type)
+            state.pending.definition = refer(definition)
+        end)
+        return button
+    end
+    kind := definition.type
+    if kind == "dict" then
+        if value == nil then
+            owner[key] = {}
+            value = owner[key]
+        end
+        schema := schema_for(definition)
+        if schema == nil then return ui.label("Choose a dictionary schema") end
+        fields := ui.vbox(spacing = 5)
+        for field in schema.fields then
+            field_key := field.id
+            if not value.contains(field_key) then
+                old : any = field.default
+                if value.contains(field.name) then old = get(value, field.name) end
+                if props.managed(old) then old = copy(old, deep = true) end
+                value[field_key] = old
+                if field.name != field_key then
+                    removed := remove(value, field.name)
+                    if props.managed(removed) then free(removed) end
+                end
+            end
+            ui.add(fields, ui.label(field.name, size = 13))
+            ui.add(fields, typed_value(value, field_key, field, depth + 1))
+        end
+        panel := ui.foldpanel(fields, title = schema.name, expanded = true)
+        wide(panel)
+        return panel
+    end
+    if kind == "enum" then
+        schema := schema_for(definition)
+        if schema == nil or count(schema.values) == 0 then return ui.label("Add enum values first") end
+        labels := []
+        ids := []
+        for member in schema.values then
+            add(labels, member.name)
+            add(ids, member.id)
+        end
+        chosen : any = find(ids, value)
+        if chosen == nil then
+            chosen = 0
+            owner[key] = ids[0]
+        end
+        widget := ui.optionbutton(labels, selected = chosen, dropdown = true, name = "contract_enum_value")
+        free(labels)
+        // The callback can recover the selected stable ID after the menu closes.
+        widget.changed.connect(fn(index : int) owner[key] = schema.values[index].id end)
+        free(ids)
+        wide(widget)
+        return widget
+    end
+    if kind == "image" or kind == "image_slice" or kind == "resource" then
+        current := ""
+        if props.descriptor(value) then current = value.path
+        else if value != nil then current = value end
+        field := ui.textbox(current, name = "contract_resource")
+        wide(field)
+        field.submitted.connect(fn(value : string)
+            if value == "" then owner[key] = nil
+            else if kind == "image_slice" then owner[key] = {path := value, region := rect(0, 0, 1, 1)}
+            else owner[key] = value end
+        end)
+        choose := ui.button("Browse…", name = "contract_resource_browse")
+        choose.pressed.connect(fn()
+            selected : any = nil
+            if kind == "resource" then
+                location := await pickers.open_file("Choose project resource", pickers.folder_location(state.root), "Resources", "*")
+                if location != nil then selected = pickers.relative(state.root, location) end
+            else selected = await pickers.resource(state.root, ui.text(field), "image") end
+            if selected == nil then return end
+            ui.set_text(field, selected)
+            owner[key] = selected
+            if kind == "image_slice" then owner[key] = {path := selected, region := rect(0, 0, 1, 1)} end
+        end)
+        row := ui.hbox([field, choose], spacing = 5)
+        if kind != "resource" then
+            slice := ui.button("Region…", name = "contract_resource_region")
+            slice.pressed.connect(fn()
+                selected := ui.text(field)
+                if selected == "" then return end
+                region : any = nil
+                if props.descriptor(owner[key]) then region = owner[key].region end
+                atlas.open(path.join(state.root, selected), region, nil, false, fn(region : rect, patch_value : any)
+                    previous := get(owner, key)
+                    descriptor := {path := selected, region := region}
+                    if props.descriptor(previous) and previous.slice != nil then descriptor.slice = previous.slice end
+                    owner[key] = descriptor
+                end)
+            end)
+            ui.add(row, slice)
+        end
+        return row
+    end
+    editor_kind := kind
+    if kind == "number" then editor_kind = "float" end
+    property := {name := "default", type := editor_kind, default := default_value(definition)}
+    widget := props.editor(property, value)
+    free(property)
+    wide(widget)
+    if kind == "bool" or kind == "color" or kind == "string" then
+        widget.changed.connect(fn(value : any) owner[key] = value end)
+    else
+        commit := fn()
+            metadata := {name := "default", type := editor_kind, default := default_value(definition)}
+            defer free(metadata)
+            try
+                owner[key] = props.read(metadata, widget, get(owner, key))
+                ui.set_text(note, "")
+            catch problem
+                ui.set_text(note, problem)
+            end
+        end
+        widget.submitted.connect(fn(value : string) commit() end)
+        widget.blurred.connect(commit)
+    end
+    return widget
+end
+
+fn signal_forwarding(record : dict) -> ui_node
+    fields := ui.vbox(spacing = 6)
+    controls := state.controls
+    labels := ["None"]
+    selected := 0
+    for i, source in controls then
+        add(labels, "{source.node}.{source.event}")
+        if record.forward != nil and record.forward.node == source.node and record.forward.event == source.event then selected = i + 1 end
+    end
+    picker := ui.optionbutton(labels, selected = selected, dropdown = true, name = "contract_forward_source")
+    free(labels)
+    wide(picker)
+    picker.changed.connect(fn(value : int)
+        previous := remove(record, "forward")
+        if previous != nil then free(previous) end
+        if value > 0 then
+            source := controls[value - 1]
+            record.forward = {node := source.node, event := source.event, arguments := []}
+            if record.parameters != nil then
+                for parameter in record.parameters then add(record.forward.arguments, {parameter := parameter.id}) end
+            end
+        end
+        request("refresh", record, "", "signal")
+    end)
+    ui.add(fields, ui.label("Forward from", size = 13))
+    ui.add(fields, picker)
+    if record.forward != nil and record.parameters != nil then
+        if record.forward.arguments == nil then record.forward.arguments = [] end
+        previous := record.forward.arguments
+        ordered := []
+        for i, parameter in record.parameters then
+            found : any = nil
+            for argument in previous then
+                if argument.parameter == parameter.id then found = argument break end
+            end
+            if found == nil and i < count(previous) and previous[i].parameter == nil then found = previous[i] end
+            argument := {parameter := parameter.id}
+            if found != nil then
+                if found.path != nil then argument.path = copy(found.path) end
+                if found.event_argument != nil then argument.event_argument = found.event_argument end
+            end
+            add(ordered, argument)
+        end
+        record.forward.arguments = ordered
+        for i, parameter in record.parameters then
+            current := record.forward.arguments[i]
+            contract := resolved(state.data, state.catalog)
+            caption := bindings.label(contract, current)
+            free(contract)
+            if caption == "" then caption = "Choose Binding…" end
+            button := ui.button(caption, name = "contract_forward_argument_{i}")
+            wide(button)
+            button.pressed.connect(fn()
+                source := resolved(state.data, state.catalog)
+                defer free(source)
+                bindings.open(source, parameter, true, current, fn(value : any)
+                    if value == nil then record.forward.arguments[i] = {parameter := parameter.id}
+                    else record.forward.arguments[i] = {parameter := parameter.id, path := copy(value.path)} end
+                    request("refresh", record, "", "signal")
+                end)
+            end)
+            ui.add(fields, ui.hbox([ui.label(parameter.name, size = 13), button], spacing = 5))
+        end
+    end
+    return fields
+end
+
+export fn image_preview(root : string, value : any) -> any
+    if value == nil then return nil end
+    file : any = value
+    region : any = nil
+    if props.descriptor(value) then
+        file = value.path
+        region = value.region
+    end
+    try
+        source := image.load(path.join(root, file))
+        defer free(source)
+        if region == nil then
+            preview := ui.image(source, mode = ui.image_mode.FIT)
+            ui.style(preview, size = vec2(38, 38))
+            return preview
+        end
+        slice := image.slice(source, convert(region.x, "int"), convert(region.y, "int"),
+            convert(region.width, "int"), convert(region.height, "int"))
+        defer free(slice)
+        preview := ui.image(slice, mode = ui.image_mode.FIT)
+        ui.style(preview, size = vec2(38, 38))
+        return preview
+    catch problem
+        return ui.label("Image unavailable", size = 12)
+    end
+end
+
+fn detail(record : dict, kind : string) -> ui_node
+    fields := ui.vbox(spacing = 8)
+    if kind != "shared" then
+        ui.add(fields, text_field("Name", record, "name", "contract_name"))
+        ui.add(fields, text_field("Description", record, "description", "contract_description"))
+    end
+    if kind == "property" or kind == "field" or kind == "parameter" then
+        type_index : any = find(types, record.type)
+        if type_index == nil then type_index = 0 end
+        type_picker := ui.optionbutton(type_labels, selected = type_index, dropdown = true, name = "contract_type")
+        wide(type_picker)
+        type_picker.changed.connect(fn(index : int)
+            record.type = types[index]
+            remove(record, "definition")
+            if record.type == "enum" or record.type == "dict" then
+                schemas := schema_list(record.type)
+                defer free(schemas)
+                if count(schemas) > 0 then record.definition = schemas[0].id end
+            end
+            if kind != "parameter" then record.default = default_value(record) end
+            request("refresh", record, "", kind)
+        end)
+        ui.add(fields, ui.label("Type", size = 13))
+        ui.add(fields, type_picker)
+        if record.type == "enum" or record.type == "dict" then
+            schemas := schema_list(record.type)
+            labels := []
+            ids := []
+            for schema in schemas then
+                add(labels, schema.name)
+                add(ids, schema.id)
+            end
+            if count(labels) > 0 then
+                index : any = find(ids, record.definition)
+                if index == nil then
+                    index = 0
+                    record.definition = ids[0]
+                    if kind != "parameter" then record.default = default_value(record) end
+                end
+                picker := ui.optionbutton(labels, selected = index, dropdown = true, name = "contract_schema")
+                wide(picker)
+                picker.changed.connect(fn(index : int)
+                    available := schema_list(record.type)
+                    defer free(available)
+                    record.definition = available[index].id
+                    if kind != "parameter" then record.default = default_value(record) end
+                    request("refresh", record, "", kind)
+                end)
+                ui.add(fields, picker)
+            else ui.add(fields, ui.label("Define or import a schema first")) end
+            free(labels)
+            free(ids)
+            free(schemas)
+        end
+        array := ui.checkbox("Array", checked = record.array == true, name = "contract_is_array")
+        array.changed.connect(fn(value : bool)
+            record.array = value
+            if kind != "parameter" then record.default = default_value(record) end
+            request("refresh", record, "", kind)
+        end)
+        ui.add(fields, array)
+        if kind != "parameter" then
+            ui.add(fields, ui.label("Default", size = 13))
+            ui.add(fields, typed_value(record, "default", record, 0))
+        end
+    else if kind == "enum" then ui.add(fields, list_button("Edit Enum Values", record, "values", "member"))
+    else if kind == "dict" then ui.add(fields, list_button("Edit Fields", record, "fields", "field"))
+    else if kind == "signal" then
+        ui.add(fields, list_button("Edit Parameters", record, "parameters", "parameter"))
+        ui.add(fields, signal_forwarding(record))
+    else if kind == "member" then
+        def := {type := "image"}
+        ui.add(fields, typed_value(record, "image", def, 0))
+        if props.descriptor(record.image) then ui.add(fields, text_field("Slice name", record.image, "slice", "contract_slice_name")) end
+        free(def)
+    else if kind == "shared" then
+        labels := []
+        for asset in state.catalog.assets then
+            if asset.kind == "definitions" and asset.definitions != nil then add(labels, asset.path) end
+        end
+        if count(labels) > 0 then
+            chosen : any = find(labels, record.path)
+            if chosen == nil then chosen = 0 end
+            picker := ui.optionbutton(labels, selected = chosen, dropdown = true, name = "contract_shared_path")
+            record.path = labels[chosen]
+            for asset in state.catalog.assets then
+                if asset.path == record.path then record.id = asset.definitions.id end
+            end
+            picker.changed.connect(fn(index : int)
+                current := 0
+                for asset in state.catalog.assets then
+                    if asset.kind != "definitions" or asset.definitions == nil then continue end
+                    if current == index then
+                        record.path = asset.path
+                        record.id = asset.definitions.id
+                        break
+                    end
+                    current += 1
+                end
+            end)
+            ui.add(fields, picker)
+        else ui.add(fields, ui.label("Add a shared definition resource first")) end
+        free(labels)
+    end
+    scroll := ui.scroll(fields, size = vec2(-1, 360))
+    wide(scroll)
+    return scroll
+end
+
+fn row_editor(list : dict, entry : dict) -> ui_node
+    record := entry.value
+    label := describe(record)
+    edit := ui.button(label, name = "contract_record_{entry.key}")
+    wide(edit)
+    edit.pressed.connect(fn() request("detail", record, "", state.current.kind) end)
+    if record.image != nil then
+        preview := image_preview(state.root, record.image)
+        if preview != nil then return ui.hbox([preview, edit], spacing = 5) end
+    end
+    return edit
+end
+
+fn pop_current()
+    if state.current == nil then return end
+    page := state.current
+    if page.list != nil then
+        result := arrays.read(page.list)
+        owner := page.owner[0]
+        owner[page.field] = remove(result, "values")
+        free(result)
+    end
+    if ui.child_count(body) > 0 then free(ui.detach(body, ui.child(body, 0))) end
+    free(remove(state, "current"))
+end
+
+fn push_current()
+    if state.current == nil then return end
+    page := remove(state, "current")
+    page.widget = ui.detach(body, ui.child(body, 0))
+    add(state.stack, page)
+end
+
+fn restore_page()
+    pop_current()
+    if count(state.stack) == 0 then return end
+    page := remove(state.stack, count(state.stack) - 1)
+    widget := remove(page, "widget")
+    state.current = page
+    if page.list != nil then arrays.refresh(page.list)
+    else
+        free(widget)
+        if page.kind == "value" then widget = typed_value(state.value_owner, "value", state.definition, 0)
+        else widget = detail(page.owner[0], page.kind) end
+    end
+    wide(widget)
+    ui.add(body, widget)
+end
+
+fn show_list(owner : dict, field : string, kind : string)
+    page := {owner := refer(owner), field := field, kind := kind}
+    factory := fn() -> dict return make_record(kind) end
+    page.list = arrays.custom(get(owner, field), 4096, state.style, row_editor, describe, factory, clone_record)
+    widget := remove(page.list, "widget")
+    state.current = page
+    wide(widget)
+    ui.add(body, widget)
+end
+
+fn value_label(value : any) -> string
+    if value == nil then return "Empty" end
+    if type(value) == "dict" then return "Dictionary" end
+    if type(value) == "array" then return "Array" end
+    return "{value}"
+end
+
+fn clone_value(value : any) -> any
+    return value
+end
+
+fn show_values(owner : dict, field : string, definition : dict)
+    page := {owner := refer(owner), field := field, kind := "values", definition := copy(definition, deep = true)}
+    page.definition.array = false
+    element := page.definition
+    create := fn() -> any return default_value(element) end
+    editor := fn(list : dict, entry : dict) -> ui_node return typed_value(entry, "value", element, 0) end
+    page.list = arrays.custom(get(owner, field), 4096, state.style, editor, value_label, create, clone_value)
+    widget := remove(page.list, "widget")
+    state.current = page
+    wide(widget)
+    ui.add(body, widget)
+end
+
+fn show_detail(record : dict, kind : string)
+    state.current = {owner := refer(record), kind := kind}
+    widget := detail(record, kind)
+    wide(widget)
+    ui.add(body, widget)
+end
+
+fn switch_tab(field : string, kind : string)
+    if state == nil then return end
+    for count(state.stack) > 0 then restore_page() end
+    pop_current()
+    show_list(state.data, field, kind)
+    ui.style(back, enabled = false)
+end
+
+export fn start()
+    properties_tab.pressed.connect(fn() request("tab", nil, "properties", "property") end)
+    enums_tab.pressed.connect(fn() request("tab", nil, "enums", "enum") end)
+    dicts_tab.pressed.connect(fn() request("tab", nil, "dictionaries", "dict") end)
+    signals_tab.pressed.connect(fn() request("tab", nil, "signals", "signal") end)
+    shared_tab.pressed.connect(fn() request("tab", nil, "shared", "shared") end)
+    back.pressed.connect(fn() request("back", nil, "", "") end)
+    cancel.pressed.connect(fn() close() end)
+    view.changed.connect(fn(open : bool) if not open then close() end end)
+    apply.pressed.connect(fn()
+        try
+            for count(state.stack) > 0 then restore_page() end
+            pop_current()
+            callback := state.accept
+            if state.mode == "value" then callback(get(state.value_owner, "value"))
+            else callback(state.data) end
+            close()
+        catch problem
+            ui.set_text(note, problem)
+            if state.mode == "value" then show_value()
+            else if state.shared == true then show_list(state.data, "enums", "enum")
+            else show_list(state.data, "properties", "property") end
+        end
+    end)
+end
+
+export fn close()
+    if state == nil then return end
+    if ui.dragging() then ui.cancel_drag() end
+    if ui.child_count(body) > 0 then free(ui.detach(body, ui.child(body, 0))) end
+    free(state)
+    state = nil
+    if ui.popup_open(view) then ui.close_popup(view) end
+end
+
+export fn open(contract : any, catalog : dict, root : string, file : string, style : fn, accept : fn, shared : bool, controls : array)
+    close()
+    data := {}
+    if contract != nil then
+        free(data)
+        data = copy(contract, deep = true)
+    end
+    state = {data := data, catalog := copy(catalog, deep = true), stack := [], root := root,
+        controls := copy(controls, deep = true), style := style, accept := accept}
+    state.shared = shared
+    ui.set_text(title, "Blueprint Properties — {path.basename(file)}")
+    ui.style(tabs, visible = true)
+    ui.set_text(note, "")
+    ui.style(properties_tab, visible = not shared)
+    ui.style(signals_tab, visible = not shared)
+    ui.style(shared_tab, visible = not shared)
+    if shared then switch_tab("enums", "enum") else switch_tab("properties", "property") end
+    ui.open_popup(view)
+end
+
+fn show_value()
+    state.current = {kind := "value"}
+    widget := typed_value(state.value_owner, "value", state.definition, 0)
+    wide(widget)
+    ui.add(body, widget)
+end
+
+export fn open_value(contract : dict, definition : dict, value : any, catalog : dict, root : string, style : fn, accept : fn)
+    close()
+    owner := {}
+    if props.managed(value) then owner.value = copy(value, deep = true)
+    else owner.value = value end
+    state = {mode := "value", data := copy(contract, deep = true), definition := copy(definition, deep = true),
+        value_owner := owner, catalog := copy(catalog, deep = true), stack := [], root := root, style := style, accept := accept}
+    ui.set_text(title, definition.name)
+    ui.set_text(note, "")
+    ui.style(tabs, visible = false)
+    ui.style(back, enabled = false)
+    show_value()
+    ui.open_popup(view)
+end
+
+export fn resolved(contract : any, catalog : dict) -> dict
+    if contract == nil then return {} end
+    result := copy(contract, deep = true)
+    if result.enums == nil then result.enums = [] end
+    if result.dictionaries == nil then result.dictionaries = [] end
+    if contract.shared != nil then
+        for ref in contract.shared then
+            for asset in catalog.assets then
+                if asset.kind != "definitions" or asset.definitions == nil or asset.definitions.id != ref.id then continue end
+                if asset.definitions.enums != nil then
+                    for schema in asset.definitions.enums then add(result.enums, copy(schema, deep = true)) end
+                end
+                if asset.definitions.dictionaries != nil then
+                    for schema in asset.definitions.dictionaries then add(result.dictionaries, copy(schema, deep = true)) end
+                end
+                break
+            end
+        end
+    end
+    imported := remove(result, "shared")
+    if imported != nil then free(imported) end
+    return result
+end
+
+export fn poll()
+    if state == nil or not ui.popup_open(view) then return end
+    if state.current != nil and state.current.list != nil then arrays.sync(state.current.list) end
+    action := remove(state, "pending")
+    if action == nil then return end
+    defer free(action)
+    if action.action == "tab" then switch_tab(action.field, action.kind)
+    else if action.action == "back" then restore_page()
+    else if action.action == "detail" then
+        push_current()
+        show_detail(action.target[0], action.kind)
+    else if action.action == "list" then
+        push_current()
+        show_list(action.target[0], action.field, action.kind)
+    else if action.action == "values" then
+        push_current()
+        show_values(action.target[0], action.field, action.definition[0])
+    else if action.action == "refresh" then
+        if ui.child_count(body) > 0 then free(ui.detach(body, ui.child(body, 0))) end
+        widget := detail(action.target[0], action.kind)
+        wide(widget)
+        ui.add(body, widget)
+    end
+    ui.style(back, enabled = count(state.stack) > 0)
+end
+
+export fn exit()
+    close()
+    free(types)
+    free(type_labels)
+end

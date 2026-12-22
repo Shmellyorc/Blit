@@ -2,6 +2,8 @@
 #include "heap.h"
 #include "paths.h"
 #include "ui_asset.h"
+#include "blit_defs.h"
+#include "ui_contract.h"
 #include "ui_theme_asset.h"
 
 #include <errno.h>
@@ -12,6 +14,7 @@ typedef struct {
     Text path;
     Text *children;
     size_t count, next;
+    bool shared_affected;
 } DependencyFrame;
 
 typedef struct {
@@ -55,6 +58,46 @@ const char *ui_blueprint_read_project(const char *root, Text path, UiBlueprint *
     return error;
 }
 
+static const char *check_shared_revisions(const char *root, const UiBlueprint *definition, StringBuilder *detail)
+{
+    if (!definition->metadata_count) return NULL;
+    bool *checked = calloc(definition->blob_count, sizeof *checked);
+    if (!checked) return "out of memory checking shared definitions";
+    const char *failure = NULL;
+    Heap heap = {0};
+    for (uint32_t i = 0; i < definition->metadata_count && !failure; ++i) {
+        UiBlueprintMetadata entry = definition->metadata[i];
+        if (entry.kind != UI_BLUEPRINT_CONTRACT || checked[entry.blob]) continue;
+        checked[entry.blob] = true;
+        Value contract;
+        failure = ui_contract_decode(&definition->blobs[entry.blob], &heap, 0, (AllocationSite){0}, &contract);
+        if (failure) break;
+        Value references = ui_contract_field(&heap, contract, "shared");
+        size_t count = 0;
+        if (references.kind == VALUE_ARRAY) heap_count(&heap, references, &count);
+        for (size_t j = 0; j < count && !failure; ++j) {
+            Value ref;
+            heap_array_get(&heap, references, j, &ref);
+            Value path_value = ui_contract_field(&heap, ref, "path");
+            Value revision = ui_contract_field(&heap, ref, "revision");
+            if (value_type(path_value) != TYPE_STRING || value_type(revision) != TYPE_STRING) {
+                failure = "invalid shared definition dependency";
+                break;
+            }
+            Text path = value_string_text(path_value);
+            char observed[UI_ASSET_REVISION_SIZE];
+            failure = ui_asset_revision(root, path, observed);
+            if (!failure && !text_equal(value_string_text(revision), text_from_cstr(observed)))
+                failure = "shared definition changed; rebuild dependent blueprints";
+            if (failure) string_builder_append(detail, path);
+        }
+        ui_contract_release_value(&heap, contract);
+    }
+    heap_destroy(&heap);
+    free(checked);
+    return failure;
+}
+
 const char *ui_blueprint_check_resources(const char *root, const UiBlueprint *definition, StringBuilder *detail)
 {
     for (uint32_t i = 0; i < definition->resource_count; ++i) {
@@ -85,7 +128,7 @@ const char *ui_blueprint_check_resources(const char *root, const UiBlueprint *de
         }
         free(file);
     }
-    return NULL;
+    return check_shared_revisions(root, definition, detail);
 }
 
 static bool append_chain(StringBuilder *detail, const DependencyGraph *graph, size_t first, Text last)
@@ -142,11 +185,22 @@ static const char *visit_dependency(DependencyGraph *graph, Text path, StringBui
         memcpy(copy, name.data, name.length);
         children[count++] = (Text){copy, name.length};
     }
+    bool shared_affected = false;
+    if (graph->dependents && (!graph->changed.length || blit_defs_path(graph->changed))) {
+        for (uint32_t i = 0; i < definition->resource_count && !shared_affected; ++i) {
+            const UiBlueprintResource *record = &definition->resources[i];
+            if (record->kind != UI_BLUEPRINT_DEFINITIONS) continue;
+            Text name = definition->strings[record->path];
+            char *file = file_project_asset_path(graph->root, name);
+            shared_affected = !graph->changed.length || text_equal(name, graph->changed) || !file;
+            free(file);
+        }
+    }
     ui_blueprint_destroy(&loaded);
     Value depth = {.kind = VALUE_INT, .as.integer = (int64_t)graph->stack.count};
     if (!error && heap_dict_set(&graph->heap, graph->visited, value_string(path), depth, TYPE_INT) != HEAP_OK)
         error = "out of memory indexing UI blueprint dependencies";
-    if (!error && !VECTOR_PUSH(&graph->stack, ((DependencyFrame){path, children, count, 0})))
+    if (!error && !VECTOR_PUSH(&graph->stack, ((DependencyFrame){path, children, count, 0, shared_affected})))
         error = "out of memory walking UI blueprint dependencies";
     if (error) free(children);
     return error;
@@ -155,7 +209,7 @@ static const char *visit_dependency(DependencyGraph *graph, Text path, StringBui
 static const char *complete_dependency(DependencyGraph *graph, const DependencyFrame *frame)
 {
     bool changed = graph->dependents && text_equal(frame->path, graph->changed);
-    bool affected = changed || (graph->dependents && !graph->changed.length && frame->count != 0);
+    bool affected = changed || frame->shared_affected || (graph->dependents && !graph->changed.length && frame->count != 0);
     for (size_t i = 0; graph->dependents && !affected && i < frame->count; ++i) {
         Value child;
         if (heap_dict_get(&graph->heap, graph->visited, value_string(frame->children[i]), &child) != HEAP_OK)
@@ -221,7 +275,7 @@ const char *ui_blueprint_dependents(const char *root, const FileNames *assets, T
                                    FileNames *ordered, StringBuilder *detail)
 {
     DependencyGraph graph = {.root = root, .changed = changed, .dependents = ordered};
-    const char *error = changed.length ? walk_dependencies(&graph, changed, detail) : NULL;
+    const char *error = changed.length && !blit_defs_path(changed) ? walk_dependencies(&graph, changed, detail) : NULL;
     for (size_t i = 0; !error && i < assets->count; ++i) {
         Text path = text_from_cstr(assets->data[i]);
         if (ui_blueprint_path(path)) error = walk_dependencies(&graph, path, detail);

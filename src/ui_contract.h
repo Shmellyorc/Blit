@@ -17,6 +17,7 @@ typedef struct {
     Heap *output_heap;
     uint64_t frame;
     AllocationSite site;
+    bool stable_keys;
 } UiContractContext;
 
 typedef const char *(*UiContractResourceVisit)(void *context, bool image, Text path, Rect region, bool has_region);
@@ -28,6 +29,7 @@ UiContractType ui_contract_type(Heap *heap, Value definition);
 bool ui_contract_array(Heap *heap, Value definition);
 Type ui_contract_value_type(UiContractType type, bool array);
 const char *ui_contract_validate(Heap *heap, Value contract, StringBuilder *detail);
+const char *ui_contract_canonicalize(Heap *heap, Value source, Value schema);
 const char *ui_contract_copy_value(UiContractContext context, Value definition, Heap *source, Value input, Value *result);
 const char *ui_contract_copy_data(Heap *source, Value input, Heap *target, uint64_t frame, AllocationSite site, Value *result);
 void ui_contract_release_value(Heap *heap, Value value);

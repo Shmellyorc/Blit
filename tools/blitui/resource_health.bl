@@ -32,6 +32,23 @@ export fn sites(tree : dict, kind : string) -> array
     defer free(rows)
     for index, row in rows then
         node := docs.tree_node(row)
+        if node.contract != nil and node.contract.shared != nil then
+            for shared_index, reference in node.contract.shared then
+                add(found, {kind := "definitions", field := "shared", row := index, shared_index := shared_index,
+                    file := reference.path, identity := reference.id})
+            end
+        end
+        if node.contract != nil and node.contract.enums != nil then
+            for schema_index, schema in node.contract.enums then
+                for member_index, member in schema.values then
+                    if member.image == nil then continue end
+                    ref := {kind := "image", field := "enum_image", row := index,
+                        schema_index := schema_index, member_index := member_index, file := props.display(member.image, "image")}
+                    if props.descriptor(member.image) then ref.region = member.image.region end
+                    add(found, ref)
+                end
+            end
+        end
         if node.component != nil then
             add(found, {kind := "blueprint", field := "component", row := index, file := node.component})
         else if node.properties != nil then
@@ -69,6 +86,11 @@ export fn replace(tree : dict, kind : string, refs : array, file : string)
     for ref in refs then
         node := docs.tree_node(rows[ref.row])
         if ref.field == "component" then node.component = file
+        else if ref.field == "shared" then node.contract.shared[ref.shared_index].path = file
+        else if ref.field == "enum_image" then
+            member := node.contract.enums[ref.schema_index].values[ref.member_index]
+            if props.descriptor(member.image) then member.image.path = file
+            else member.image = file end
         else
             value := get(node.properties, ref.field)
             if ref.field == "patch" then
@@ -138,6 +160,10 @@ export fn probe(root : string, file : string, kind : string) -> dict
         else if kind == "theme" then
             source := ui.read_theme(file, root = root)
             free(source)
+        else if kind == "definitions" then
+            source := ui.read_definitions(file, root = root)
+            result.identity = source.id
+            free(source)
         end
     catch problem
         result.issue = "Invalid or unreadable: {problem}"
@@ -152,6 +178,7 @@ end
 
 export fn reason(ref : dict, media : dict) -> string
     if media.issue != "" then return media.issue end
+    if ref.kind == "definitions" and ref.identity != media.identity then return "Shared definition identity does not match" end
     if ref.kind != "image" then return "" end
     size := media.size
     if ref.region != nil then

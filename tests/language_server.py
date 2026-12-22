@@ -1698,6 +1698,65 @@ fn destination() -> vec2 return current.target end
             assert installed.proc.wait(timeout=8) == 0
 
 
+with tempfile.TemporaryDirectory(prefix="blit component completion ") as temporary, Client() as client:
+    root = Path(temporary).resolve()
+    fixture = blit_run(root, "author.bl", """
+import ui
+doc := {control := ui.control.PANEL, contract := {
+    properties := [{id := "caption", name := "caption", type := "string", default := "Apple", description := "Displayed item name"},
+                   {id := "choice", name := "choice", type := "enum", definition := "e1", default := "red"},
+                   {id := "inventory", name := "inventory", type := "dict", definition := "d1", array := true, default := [{}]}],
+    dictionaries := [{id := "d1", name := "Item", fields := [
+        {id := "name", name := "name", type := "string", default := "Apple", description := "Inventory item name"},
+        {id := "qty", name := "quantity", type := "number", default := 1}
+    ]}],
+    enums := [{id := "e1", name := "FruitType", values := [{id := "red", name := "RED"}, {id := "green", name := "GREEN"}]}],
+    signals := [{id := "selected", name := "selected", parameters := [{id := "name", name := "item", type := "string"}]}]
+}}
+ui.save_blueprint("card.ui", doc)
+free(doc)
+""")
+    assert fixture.returncode == 0 and not fixture.stderr, fixture
+    client.query("initialize", {"rootUri": root.as_uri(), "capabilities": {}})
+    client.send("initialized")
+    uri = (root / "caller.bl").as_uri()
+    base = 'import ui as widgets\ncard := widgets.load("card.ui")\n'
+    source = base + 'print(widgets.get_property(card, "ca"))\n'
+    client.send("textDocument/didOpen", {"textDocument": {"uri": uri, "languageId": "blit", "version": 1, "text": source}})
+    assert any(item["code"] == "BL3102" for item in client.diagnostics(uri, 1))
+    choices = client.query("textDocument/completion", choose(uri, source, 2, '"ca', True))
+    assert {item["label"] for item in choices} == {"caption"}, choices
+    assert "string" in choices[0]["detail"] and "Displayed item name" in choices[0]["detail"]
+    source = base + 'print(widgets.get_property(card, "caption"))\n'
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 2}, "contentChanges": [{"text": source}]})
+    assert client.diagnostics(uri, 2) == []
+    hover = client.query("textDocument/hover", choose(uri, source, 2, "caption", False))
+    assert "Displayed item name" in hover["contents"]["value"], hover
+    source = base + 'print(widgets.enum_value(card, "FruitType", "G"))\n'
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 3}, "contentChanges": [{"text": source}]})
+    assert any(item["code"] == "BL3102" for item in client.diagnostics(uri, 3))
+    choices = client.query("textDocument/completion", choose(uri, source, 2, '"G', True))
+    assert {item["label"] for item in choices} == {"GREEN"}, choices
+    source = base + 'event := widgets.component_signal(card, "selected")\n'
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 4}, "contentChanges": [{"text": source}]})
+    assert client.diagnostics(uri, 4) == []
+    hover = client.query("textDocument/hover", choose(uri, source, 2, "selected"))
+    assert "signal selected(item : string)" in hover["contents"]["value"], hover
+    source = base + 'data := widgets.get_property(card, "inventory")\nprint(data[0].na)\n'
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 5}, "contentChanges": [{"text": source}]})
+    assert client.diagnostics(uri, 5) == []
+    choices = client.query("textDocument/completion", choose(uri, source, 3, ".na", True))
+    assert {item["label"] for item in choices} == {"name"}, choices
+    source = source.replace(".na)", ".name)")
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 6}, "contentChanges": [{"text": source}]})
+    assert client.diagnostics(uri, 6) == []
+    hover = client.query("textDocument/hover", choose(uri, source, 3, "name"))
+    assert "Inventory item name" in hover["contents"]["value"], hover
+    client.query("shutdown")
+    client.send("exit")
+    assert client.proc.wait(timeout=8) == 0
+
+
 rejected = subprocess.run([BINARY, "--stdio"], input=b"Content-Length: 9000000\r\n\r\n",
                           capture_output=True, timeout=8)
 assert rejected.returncode == 1 and not rejected.stdout and b"protocol message" in rejected.stderr

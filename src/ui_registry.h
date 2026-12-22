@@ -99,6 +99,7 @@ typedef struct {
 
 extern const UiPropertySpec ui_property_specs[UI_PROPERTY_COUNT];
 bool ui_property_applies(UiKind kind, UiPropertyId property);
+bool ui_property_link_override(UiPropertyId property);
 bool ui_property_number_valid(UiPropertyId property, double value);
 size_t ui_property_enum_count(UiPropertyId property);
 UiPropertyId ui_property_lookup(Text name);

@@ -16,7 +16,9 @@ import ui
 import window
 import "./arrays" as arrays
 import "./atlas" as atlas
+import "./bindings" as bindings
 import "./canvas_metadata" as canvas_metadata
+import "./contracts" as contracts
 import "./documents" as docs
 import "./icons" as icons
 import "./palette" as kinds
@@ -55,6 +57,8 @@ open_recent := ui.menuitem("Recent projects…", name = "open_recent")
 open_blueprint := ui.menuitem("Open blueprint…", name = "open_blueprint")
 new_blueprint := ui.menuitem("New blueprint…", name = "new_blueprint")
 new_theme := ui.menuitem("New theme…", name = "new_theme")
+new_definitions := ui.menuitem("New shared definitions…", name = "new_definitions")
+edit_definitions := ui.menuitem("Edit selected definitions…", name = "edit_definitions")
 open_theme_picker := ui.menuitem("Open theme…", name = "open_theme")
 import_resource := ui.menuitem("Import image or conventional font…", name = "import_resource")
 new_texture_font := ui.menuitem("New texture font…", name = "new_texture_font")
@@ -83,7 +87,7 @@ refresh_assets := ui.menuitem("Refresh project assets", name = "refresh_assets")
 missing_assets := ui.menuitem("Missing Project Resources…", name = "missing_resources")
 file_menu := ui.menuitem("File", ui.popupmenu([create_project, open_file, open_recent, open_folder, ui.hseparator(),
             new_blueprint, open_blueprint, save_blueprint, save_copy, rebuild_blueprints, close_blueprint, delete_blueprint,
-            ui.hseparator(), new_theme, open_theme_picker, edit_theme, import_resource, new_texture_font, edit_texture_font,
+            ui.hseparator(), new_theme, open_theme_picker, edit_theme, new_definitions, edit_definitions, import_resource, new_texture_font, edit_texture_font,
             ui.hseparator(), recover_drafts, quit]), name = "file_menu")
 edit_menu := ui.menuitem("Edit", ui.popupmenu([undo, redo, ui.hseparator(), copy_node, cut_node, paste_node,
             duplicate_node, delete_node, ui.hseparator(), add_tooltip, add_row_template,
@@ -101,6 +105,8 @@ copy_button := ui.button("", name = "toolbar_copy")
 paste_button := ui.button("", name = "toolbar_paste")
 delete_button := ui.button("", name = "toolbar_delete")
 import_button := ui.button("", name = "toolbar_import")
+properties_button := ui.button("Properties", name = "toolbar_properties")
+definitions_button := ui.button("Definitions", name = "toolbar_definitions")
 
 fn toolbar_divider() -> ui_node
     node := ui.vseparator()
@@ -122,7 +128,8 @@ command_bar := ui.hbox([
     toolbar_divider(),
     icons.action(delete_button, "trash", "Remove selected nodes", "", vec2(46, 37)),
     toolbar_divider(),
-    icons.action(import_button, "image", "Import image or font", "", vec2(46, 37))
+    icons.action(import_button, "image", "Import image or font", "", vec2(46, 37)),
+    toolbar_divider(), properties_button, definitions_button
 ], spacing = 6, padding = vec2(8, 5), name = "command_toolbar")
 application_header := ui.vbox([menubar, ui.hseparator(), command_bar], name = "application_header")
 
@@ -308,7 +315,7 @@ array_dialog := ui.dialog(array_body,
     title = "Edit Array", size = vec2(620, 480), name = "array_dialog")
 export desktop := ui.vbox([application_header, main_split, status_bar, welcome, palette, confirm_close, trash_dialog, recovery_dialog,
         forget_dialog, quit_dialog, switch_dialog, viewport.settings, rename_popup, hierarchy_menu, themes.view,
-        themes.confirm, atlas.view, texture_fonts.view, missing_dialog, relink_dialog, rich_dialog, array_dialog], padding = 7, spacing = 6, name = "designer")
+        themes.confirm, atlas.view, texture_fonts.view, missing_dialog, relink_dialog, rich_dialog, array_dialog, contracts.view, bindings.view], padding = 7, spacing = 6, name = "designer")
 
 project : any
 pending_project := ""
@@ -1684,6 +1691,237 @@ fn refresh_thumbnail(binding : dict, value : any, file : string, warning : any)
     draw.target(nil)
 end
 
+fn authored_binding(node : dict, field : string) -> any
+    if node.bindings == nil then return nil end
+    for binding in node.bindings then
+        if binding.property == field then return binding end
+    end
+    return nil
+end
+
+fn binding_source() -> dict
+    if not editing() or selected < 0 then return {} end
+    root := docs.tree_node(projection[projection[selected].scope])
+    return contracts.resolved(root.contract, catalog)
+end
+
+fn public_edit_target() -> fn
+    document := documents[active]
+    file := document.file
+    revision := document.revision
+    id := document.node_ids[selected]
+    return fn() -> bool
+        return editing() and selected >= 0 and documents[active].file == file and
+            documents[active].revision == revision and documents[active].node_ids[selected] == id
+    end
+end
+
+fn apply_binding(field : string, value : any)
+    candidate := docs.draft(documents[active])
+    defer free(candidate)
+    candidate.projection = docs.rows(candidate.tree)
+    node := docs.tree_node(candidate.projection[selected])
+    if node.bindings == nil then node.bindings = [] end
+    for index, existing in node.bindings then
+        if existing.property == field then
+            free(remove(node.bindings, index))
+            break
+        end
+    end
+    if value != nil then
+        binding := copy(value, deep = true)
+        binding.property = field
+        add(node.bindings, binding)
+    end
+    if count(node.bindings) == 0 then free(remove(node, "bindings")) end
+    apply_draft(candidate, -1)
+    queue_inline_rebuild()
+end
+
+fn open_binding(property : dict, linked : bool)
+    scope := binding_source()
+    defer free(scope)
+    field := property.name
+    if linked then field = property.id end
+    node := docs.tree_node(projection[selected])
+    target := public_edit_target()
+    bindings.open(scope, property, linked, authored_binding(node, field), fn(value : any)
+        if not target() then throw "Blueprint changed while choosing a binding" end
+        apply_binding(field, value)
+    end)
+end
+
+fn binding_action(property : dict, linked : bool) -> ui_node
+    field := property.name
+    if linked then field = property.id end
+    button := ui.button("⛓", name = "bind_{field}")
+    ui.style(button, size = vec2(34, 26))
+    ui.set_tooltip(button, ui.tooltip(ui.label("Bind to a public property")))
+    name := property.name
+    kind := property.type
+    array := property.array == true
+    schema := property.definition
+    button.pressed.connect(fn()
+        target := {id := field, name := name, type := kind, array := array, definition := schema}
+        defer free(target)
+        open_binding(target, linked)
+    end)
+    return button
+end
+
+fn apply_public_override(id : string, value : any, reset : bool)
+    candidate := docs.draft(documents[active])
+    defer free(candidate)
+    candidate.projection = docs.rows(candidate.tree)
+    node := docs.tree_node(candidate.projection[selected])
+    if node.overrides == nil then node.overrides = {} end
+    if reset then
+        removed := remove(node.overrides, id)
+        if props.managed(removed) then free(removed) end
+    else if props.managed(value) then
+        node.overrides[id] = copy(value, deep = true)
+    else
+        node.overrides[id] = value
+    end
+    if count(node.overrides) == 0 then free(remove(node, "overrides")) end
+    apply_draft(candidate, -1)
+    queue_inline_rebuild()
+end
+
+fn open_public_value(id : string)
+    node := docs.tree_node(projection[selected])
+    entry := catalog_asset(asset_id(node.component))
+    if entry == nil or entry.contract == nil then return end
+    for definition in entry.contract.properties then
+        if definition.id != id then continue end
+        value : any = definition.default
+        if node.overrides != nil and node.overrides.contains(id) then value = node.overrides[id] end
+        target := public_edit_target()
+        contracts.open_value(entry.contract, definition, value, catalog, project.root, style_drag_preview, fn(value : any)
+            if not target() then throw "Blueprint changed while editing a value" end
+            apply_public_override(id, value, false)
+        end)
+        return
+    end
+end
+
+fn public_caption(contract : dict, definition : dict, value : any) -> string
+    if definition.array == true then
+        if value == nil then return "Edit Array (0)" end
+        return "Edit Array ({count(value)})"
+    end
+    if definition.type == "dict" then return "Edit Dictionary…"
+    else if definition.type == "enum" then
+        if contract.enums != nil then
+            for schema in contract.enums then
+                if schema.id != definition.definition then continue end
+                for member in schema.values then
+                    if member.id == value then return member.name end
+                end
+            end
+        end
+        return "Select enum value…"
+    else if props.descriptor(value) then return props.display(value, "image")
+    else if value == nil then return "Choose…"
+    end
+    return "{value}"
+end
+
+fn linked_properties(component : string)
+    entry := catalog_asset(asset_id(component))
+    contract : any = nil
+    if entry != nil then contract = entry.contract end
+    node := docs.tree_node(projection[selected])
+    if (contract == nil or contract.properties == nil) and node.overrides == nil and node.bindings == nil then return end
+    properties : any = []
+    if contract != nil and contract.properties != nil then
+        free(properties)
+        properties = contract.properties
+    end
+    defer then
+        if contract == nil or contract.properties == nil then free(properties) end
+    end
+    scope := binding_source()
+    defer free(scope)
+    group := ui.vbox(spacing = 7)
+    wide(group)
+    for property in properties then
+        id := property.id
+        value : any = property.default
+        overridden := node.overrides != nil and node.overrides.contains(id)
+        if overridden then value = node.overrides[id] end
+        binding := authored_binding(node, id)
+        label := ui.label(property.name, size = 13)
+        wide(label)
+        hint := "Source default: {public_caption(contract, property, property.default)}"
+        if property.description != nil and property.description != "" then hint = "{property.description}\n{hint}" end
+        ui.set_tooltip(label, ui.tooltip(ui.label(hint)))
+        if overridden then ui.paint(label, tint = #8dc0ff) end
+        reset := ui.button("↶", name = "reset_public_{id}")
+        ui.style(reset, size = vec2(30, 26), enabled = overridden)
+        reset.pressed.connect(fn() apply_public_override(id, nil, true) end)
+        line := ui.hbox([label, binding_action(property, true), reset], spacing = 4)
+        wide(line)
+        ui.add(group, line)
+        if binding != nil then
+            bound := ui.label("⛓  {bindings.label(scope, binding)}", size = 13)
+            ui.paint(bound, tint = #8dc0ff)
+            ui.add(group, bound)
+        else if property.array != true and property.type == "bool" then
+            field := ui.checkbox("", checked = value == true, name = "public_value_{id}")
+            field.changed.connect(fn(value : bool) apply_public_override(id, value, false) end)
+            ui.add(group, field)
+        else if property.array != true and property.type == "string" then
+            caption := ""
+            if value != nil then caption = "{value}" end
+            field := ui.textbox(caption, name = "public_value_{id}")
+            wide(field)
+            field.submitted.connect(fn(value : string) apply_public_override(id, value, false) end)
+            ui.add(group, field)
+        else
+            field := ui.button(public_caption(contract, property, value), name = "public_value_{id}")
+            wide(field)
+            field.pressed.connect(fn() open_public_value(id) end)
+            thumbnail : any = nil
+            if property.type == "enum" and property.array != true and contract.enums != nil then
+                for schema in contract.enums then
+                    if schema.id != property.definition then continue end
+                    for member in schema.values then
+                        if member.id == value and member.image != nil then thumbnail = contracts.image_preview(project.root, member.image) end
+                    end
+                end
+            end
+            if thumbnail != nil then ui.add(group, ui.hbox([thumbnail, field], spacing = 5))
+            else ui.add(group, field) end
+        end
+    end
+    known := {}
+    defer free(known)
+    for property in properties then known[property.id] = true end
+    if node.overrides != nil then
+        for id, value in node.overrides then
+            if get(known, id) != nil then continue end
+            button := ui.button("Remove unresolved override", name = "remove_public_{id}")
+            button.pressed.connect(fn() apply_public_override(id, nil, true) end)
+            ui.add(group, ui.label("Removed property: {id}", size = 13))
+            ui.add(group, button)
+        end
+    end
+    if node.bindings != nil then
+        for binding in node.bindings then
+            id := binding.property
+            if get(known, id) != nil then continue end
+            button := ui.button("Remove unresolved binding", name = "remove_binding_{id}")
+            button.pressed.connect(fn() apply_binding(id, nil) end)
+            ui.add(group, ui.label("Removed binding target: {id}", size = 13))
+            ui.add(group, button)
+        end
+    end
+    panel := ui.foldpanel(group, title = "Properties", expanded = true, padding = 6)
+    wide(panel)
+    ui.add(inline_rows, panel)
+end
+
 fn add_inline_field(group : ui_node, property : dict, index : int)
     title := ui.label(props.caption(property), size = 13)
     reset := ui.button("", name = "reset_{property.name}")
@@ -1692,6 +1930,27 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
     heading := ui.hbox([title, icons.action(reset, "undo", "Reset property", "", vec2(34, 26))], spacing = 5)
     wide(heading)
     ui.style(title, horizontal = ui.align.STRETCH)
+    node := docs.tree_node(projection[selected])
+    active_binding := authored_binding(node, property.name)
+    if node.component == nil and bindings.supported(property) then
+        scope := binding_source()
+        if active_binding != nil or (scope.properties != nil and count(scope.properties) > 0) then
+            ui.add(heading, binding_action(property, false))
+        end
+        free(scope)
+    end
+    if active_binding != nil and node.component == nil then
+        scope := binding_source()
+        defer free(scope)
+        bound := ui.label("⛓  {bindings.label(scope, active_binding)}", size = 13)
+        ui.paint(bound, tint = #8dc0ff)
+        ui.style(reset, enabled = false)
+        row := ui.vbox([heading, bound], spacing = 4, name = "inline_row_{property.name}")
+        wide(row)
+        ui.add(group, row)
+        add(inline_bindings, binding)
+        return
+    end
     hint := "{property.name} · {property.type}"
     if property.name == "horizontal" or property.name == "vertical" then
         hint = "Placement in the parent. Inherit uses the container or theme default. Offset is applied afterwards."
@@ -1857,6 +2116,7 @@ fn rebuild_inline()
         wide(label)
         ui.typography(label, wrap = math.max(1, ui.bounds(inline_inspector).width))
         ui.add(inline_rows, label)
+        linked_properties(component)
         if warning != nil then
             ui.add(inline_rows, ui.hbox([icons.picture("warning", 17), ui.label("Unresolved component", size = 13)], spacing = 6))
             locate := ui.button("Locate Component…", name = "locate_component")
@@ -1929,11 +2189,22 @@ fn inspect_node(id : int)
     node := docs.tree_node(row)
     ui.set_text(node_label, docs.row_name(row))
     kind := ui.control.PANEL
-    if node.component == nil then kind = node.control end
+    source : any = nil
+    if node.component == nil then kind = node.control
+    else
+        source = catalog_asset(asset_id(node.component))
+        if source != nil and source.root_control != nil then kind = source.root_control end
+    end
     info := ui.control_info(kind)
     for property in info.properties then
-        if props.editable(property) and (node.component == nil or property.name == "name") then
-            add(property_rows, copy(property, deep = true))
+        if props.editable(property) and (node.component == nil or property.instance_override) then
+            row_property := copy(property, deep = true)
+            if source != nil and source.root_properties != nil and source.root_properties.contains(property.name) then
+                inherited := source.root_properties[property.name]
+                if props.managed(inherited) then row_property.default = copy(inherited, deep = true)
+                else row_property.default = inherited end
+            end
+            add(property_rows, row_property)
         end
     end
     free(info)
@@ -3551,6 +3822,8 @@ fn resource_activated(id : int)
         end
     else if asset.kind == "theme" then
         open_theme(asset.path)
+    else if asset.kind == "definitions" then
+        open_definitions(asset.path)
     else if asset.kind == "font" and txt.lower(path.extension(asset.path)) == "texturefont" then
         open_texture_font(asset.path)
     else
@@ -3664,6 +3937,109 @@ fn edit_theme_file()
         return
     end
     open_theme(asset.path)
+end
+
+fn open_properties()
+    if not editing() then
+        report("Open or create a blueprint first")
+        return
+    end
+    document := documents[active]
+    if count(document.tree) == 0 or document.tree.component != nil then
+        report("Create an ordinary blueprint root before defining its public properties")
+        return
+    end
+    file := document.file
+    revision := document.revision
+    controls := []
+    defer free(controls)
+    for row in projection then
+        node := docs.tree_node(row)
+        if row.scope != 0 or node.control == nil or node.properties == nil or node.properties.name == nil or node.properties.name == "" then continue end
+        info := ui.control_info(node.control)
+        for event in info.signals then add(controls, {node := node.properties.name, event := event}) end
+        free(info)
+    end
+    contracts.open(document.tree.contract, catalog, project.root, file, style_drag_preview, fn(value : dict)
+        if not editing() or documents[active].file != file or documents[active].revision != revision then
+            throw "Blueprint changed while editing its properties"
+        end
+        candidate := docs.draft(documents[active])
+        defer free(candidate)
+        candidate.tree.contract = copy(value, deep = true)
+        apply_draft(candidate, -1)
+        queue_inline_rebuild()
+    end, false, controls)
+end
+
+fn open_definitions(file : string)
+    if project == nil then return end
+    try
+        root := project.root
+        base := ui.asset_revision(file, root = root)
+        definition := ui.read_definitions(file, root = root)
+        defer free(definition)
+        contracts.open(definition, catalog, root, file, style_drag_preview, fn(value : dict)
+            if project == nil or project.root != root then throw "Project changed while editing definitions" end
+            previous := ui.read_definitions(file, root = root)
+            defer free(previous)
+            saved := ui.save_definitions(file, value, root = root, expected_revision = base)
+            try
+                changes := ui.rebuild_project(project, file, validate = true)
+                free(changes)
+            catch problem
+                base = ui.save_definitions(file, previous, root = root, expected_revision = saved)
+                throw problem
+            end
+            reload_assets()
+            replace_preview()
+            report("Saved {file}")
+        end, true, [])
+    catch problem
+        report(problem)
+    end
+end
+
+fn new_definitions_file()
+    if project == nil then
+        report("Open a project before creating shared definitions")
+        return
+    end
+    try
+        root := project.root
+        location := await pickers.save_file("New shared definitions", pickers.folder_location(root), "Blit definitions", "blitdefs")
+        if location == nil or project.root != root then return end
+        file := pickers.destination(root, location, "blitdefs")
+        if ui.asset_revision(file, root = root) != "" then throw "{file} already exists" end
+        definition := {version := 1, id := "defs_{random.int(1, 9223372036854775806)}", enums := [], dictionaries := []}
+        defer free(definition)
+        ui.save_definitions(file, definition, root = root, expected_revision = "")
+        reload_assets()
+        open_definitions(file)
+    catch problem
+        report(problem)
+    end
+end
+
+fn select_definitions()
+    selection := ui.item_selection(resources)
+    defer free(selection)
+    if count(selection) > 0 then
+        asset := catalog_asset(selection[0])
+        if asset != nil and asset.kind == "definitions" then
+            open_definitions(asset.path)
+            return
+        end
+    end
+    if catalog != nil then
+        for asset in catalog.assets then
+            if asset.kind == "definitions" then
+                open_definitions(asset.path)
+                return
+            end
+        end
+    end
+    new_definitions_file()
 end
 
 fn hierarchy_changed(id : int)
@@ -4925,7 +5301,7 @@ fn refresh_after_focus()
         return
     end
     if workspace_focus or project == nil or pickers.busy or testing or themes.interacting() then return end
-    if ui.popup_open(rich_dialog) or ui.popup_open(array_dialog) or ui.popup_open(atlas.view) or ui.popup_open(texture_fonts.view) or ui.popup_open(themes.view) or
+    if ui.popup_open(rich_dialog) or ui.popup_open(array_dialog) or ui.popup_open(contracts.view) or ui.popup_open(bindings.view) or ui.popup_open(atlas.view) or ui.popup_open(texture_fonts.view) or ui.popup_open(themes.view) or
         ui.popup_open(welcome) or ui.popup_open(palette) or ui.popup_open(recovery_dialog) or ui.popup_open(rename_popup) then return end
     workspace_focus = true
     now := time.unscaled_elapsed()
@@ -5224,6 +5600,8 @@ export fn start(location : string, hidden : bool)
     sync_property_body()
     ui.set_theme(desktop, editor_theme)
     atlas.start()
+    contracts.start()
+    bindings.start()
     texture_fonts.start()
     themes.start(reload_assets, theme_resources_changed, show_missing_resources, import_resource_file)
     themes.constrain(layout_size)
@@ -5254,6 +5632,10 @@ export fn start(location : string, hidden : bool)
     switch_cancel.pressed.connect(fn() ui.close_popup(switch_dialog) end)
     new_blueprint.pressed.connect(new_file)
     new_theme.pressed.connect(new_theme_file)
+    properties_button.pressed.connect(open_properties)
+    definitions_button.pressed.connect(select_definitions)
+    new_definitions.pressed.connect(new_definitions_file)
+    edit_definitions.pressed.connect(select_definitions)
     open_theme_picker.pressed.connect(browse_theme)
     import_resource.pressed.connect(import_project_resource)
     new_texture_font.pressed.connect(create_texture_font)
@@ -5468,6 +5850,11 @@ export fn update(delta : float)
             arrays.sync(array_editor)
             return
         end
+        if ui.popup_open(contracts.view) then
+            contracts.poll()
+            return
+        end
+        if ui.popup_open(bindings.view) then return end
         if array_target != nil then close_array() end
         if (ui.focused() == hierarchy_search) != search_had_focus then sync_search_hint() end
         // File → Quit and its recovery confirmation may close the native
@@ -5696,6 +6083,7 @@ export fn draw()
     end
     resize_desktop()
     if array_editor != nil and ui.popup_open(array_dialog) then arrays.sync(array_editor) end
+    contracts.poll()
     if resource_scan_pending and layout_drag == nil and marquee == nil and not pickers.busy then
         scan_resource_health()
         if editing() then
@@ -5707,7 +6095,7 @@ export fn draw()
     end
     if resource_notify and not testing and not themes.interacting() and not pickers.busy and
         not ui.popup_open(welcome) and not ui.popup_open(recovery_dialog) and not ui.popup_open(atlas.view) and not ui.popup_open(texture_fonts.view) and
-        not ui.popup_open(rich_dialog) and not ui.popup_open(array_dialog) and not ui.popup_open(relink_dialog) and not ui.popup_open(missing_dialog) and not ui.popup_open(switch_dialog) and
+        not ui.popup_open(rich_dialog) and not ui.popup_open(array_dialog) and not ui.popup_open(contracts.view) and not ui.popup_open(bindings.view) and not ui.popup_open(relink_dialog) and not ui.popup_open(missing_dialog) and not ui.popup_open(switch_dialog) and
         not ui.popup_open(quit_dialog) and not ui.popup_open(confirm_close) and not ui.popup_open(themes.confirm) and
         not ui.popup_open(palette) and not ui.popup_open(rename_popup) and layout_drag == nil then show_missing_resources() end
     if resource_preview_pending and layout_drag == nil and marquee == nil then
@@ -5828,6 +6216,8 @@ export fn exit()
     free(context_icons)
     close_text_runs()
     close_array()
+    contracts.exit()
+    bindings.close()
     free(desktop)
     icons.finish()
     free(editor_theme)

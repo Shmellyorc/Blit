@@ -557,7 +557,8 @@ static Expr emit_load(Compiler *c, Span span, uint32_t dst, Binding binding)
     if (binding.blueprint) {
         result.blueprint = binding.blueprint->origin;
         result.literal = binding.blueprint->literal;
-        if (result.blueprint.asset) result.ui_kind = (unsigned)blueprint_origin_kind(result.blueprint) + 1;
+        if (result.blueprint.asset && result.blueprint.data_element == TYPE_INFER)
+            result.ui_kind = (unsigned)blueprint_origin_kind(result.blueprint) + 1;
     }
     if (binding.global) {
         instruction(c, span, OP_GET_GLOBAL, dst, binding.slot, 0);
@@ -1140,6 +1141,10 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     BlueprintOrigin blueprint = {0};
     NativeId operation = target.native ? (NativeId)target.callable : NATIVE_COUNT;
     bool editor = c->program->analyze;
+    bool component_call = editor && mode == CALL_PLAIN &&
+        (operation == NATIVE_UI_GET_PROPERTY || operation == NATIVE_UI_SET_PROPERTY ||
+         operation == NATIVE_UI_ENUM_VALUE || operation == NATIVE_UI_COMPONENT_SIGNAL);
+    BlueprintContractCall contract_call = {.value_type = TYPE_INFER};
     bool analyze_paths = target.native && (editor || c->program->analyze_assets);
     AssetArgument local_assets[4];
     AssetArgument *asset_arguments = NULL;
@@ -1199,6 +1204,18 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         if (!require_type(c, arg->value->span, expected, value)) {
             return expression_type(TYPE_INFER);
         }
+        if (component_call) {
+            if (parameter == 0) contract_call.origin = value.blueprint;
+            else if (parameter == 1) {
+                contract_call.name = literal_string(value);
+                contract_call.name_span = arg->value->span;
+            } else if (parameter == 2) {
+                contract_call.member = literal_string(value);
+                contract_call.member_span = arg->value->span;
+                contract_call.value_type = value.type;
+                contract_call.value_span = arg->value->span;
+            }
+        }
         if (editor && target.native && mode == CALL_PLAIN) {
             if (target.callable == NATIVE_UI_LOAD || target.callable == NATIVE_UI_BLUEPRINT) {
                 blueprint = blueprint_asset_origin(c->program, literal_string(value), &c->fn->module->source,
@@ -1248,6 +1265,8 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
         }
         site.arguments[first_argument + i++] = (CallArgument){arg->name, arg->value->span, slot};
     }
+    if (component_call && !blueprint_contract_diagnose(c->program, operation, contract_call, &c->fn->module->source, c->diag))
+        return expression_type(TYPE_INFER);
     if (asset_arguments && !record_rooted_asset_paths(c, asset_arguments, count)) {
         return expression_type(TYPE_INFER);
     }
@@ -1273,6 +1292,8 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     c->next_reg = mark;
     Expr expression = expression_type(result);
     expression.blueprint = blueprint;
+    if (component_call && operation == NATIVE_UI_GET_PROPERTY)
+        expression.blueprint = blueprint_property_origin(c->program, contract_call.origin, contract_call.name);
     if (target.native && result == TYPE_UI_NODE) {
         UiKind kind = blueprint.asset ? blueprint_origin_kind(blueprint) :
                                          ui_control_from_constructor((NativeId)target.callable);
@@ -1665,7 +1686,18 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
         }
         element = TYPE_ANY;
     }
-    return expression_type(type_is_number(element) ? TYPE_NUMBER : element);
+    Expr result = expression_type(type_is_number(element) ? TYPE_NUMBER : element);
+    if (c->program->analyze && object.blueprint.data_element != TYPE_INFER) {
+        Text description = {0}, name = literal_string(position);
+        result.blueprint = blueprint_data_child(c->program, object.blueprint, name, type_is_number(position.type), &description);
+        if (member && result.blueprint.data_element != TYPE_INFER &&
+            !program_reference(c->program, c->diag, (SemanticReference){
+                .source = &c->fn->module->source, .span = index_span, .name = name, .documentation = description,
+                .type = result.blueprint.data_array ? TYPE_ARRAY : result.blueprint.data_element,
+                .receiver_type = object.type, .kind = SEMANTIC_MEMBER, .callable = NO_INDEX,
+                .blueprint = result.blueprint, .receiver_blueprint = object.blueprint})) return expression_type(TYPE_INFER);
+    }
+    return result;
 }
 
 static Expr compile_interpolation(Compiler *c, const Node *node, uint32_t dst)

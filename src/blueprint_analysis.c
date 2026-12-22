@@ -2,6 +2,7 @@
 #include "archive.h"
 #include "paths.h"
 #include "ui_blueprint_project.h"
+#include "ui_contract.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -113,12 +114,151 @@ UiKind blueprint_origin_kind(BlueprintOrigin origin)
     return origin.asset ? (UiKind)origin.asset->kinds[origin.node] : UI_CONTROL_COUNT;
 }
 
+const char *blueprint_contract_decode(BlueprintOrigin origin, Heap *heap, Value *result)
+{
+    if (!blueprint_origin_known(origin)) return "unknown blueprint origin";
+    const FileBytes *bytes = ui_blueprint_metadata(&origin.asset->index, origin.node, UI_BLUEPRINT_CONTRACT);
+    if (!bytes) return "blueprint has no public component contract";
+    return ui_contract_decode(bytes, heap, 0, (AllocationSite){0}, result);
+}
+
+static BlueprintOrigin data_origin(Program *program, BlueprintOrigin origin, Heap *heap, Value property)
+{
+    if (property.kind != VALUE_DICT) return (BlueprintOrigin){0};
+    UiContractType kind = ui_contract_type(heap, property);
+    if (kind == UI_CONTRACT_TYPE_COUNT) return (BlueprintOrigin){0};
+    origin.data_element = ui_contract_value_type(kind, false);
+    origin.data_array = ui_contract_array(heap, property);
+    origin.data_schema = (Text){0};
+    if (kind == UI_CONTRACT_DICT || kind == UI_CONTRACT_ENUM)
+        origin.data_schema = copy_text(&program->arena, value_string_text(ui_contract_field(heap, property, "definition")));
+    return origin;
+}
+
+BlueprintOrigin blueprint_property_origin(Program *program, BlueprintOrigin origin, Text name)
+{
+    Heap heap = {0};
+    Value contract;
+    BlueprintOrigin result = {0};
+    if (name.data && !blueprint_contract_decode(origin, &heap, &contract)) {
+        Value property = ui_contract_find_name(&heap, ui_contract_field(&heap, contract, "properties"), name);
+        result = data_origin(program, origin, &heap, property);
+    }
+    heap_destroy(&heap);
+    return result;
+}
+
+BlueprintOrigin blueprint_data_child(Program *program, BlueprintOrigin origin, Text name, bool numeric, Text *description)
+{
+    if (!blueprint_origin_known(origin)) return (BlueprintOrigin){0};
+    if (origin.data_array) {
+        if (!numeric) return (BlueprintOrigin){0};
+        origin.data_array = false;
+        return origin;
+    }
+    if (origin.data_element != TYPE_DICT || !name.data || !origin.data_schema.length) return (BlueprintOrigin){0};
+    Heap heap = {0};
+    Value contract;
+    BlueprintOrigin result = {0};
+    if (!blueprint_contract_decode(origin, &heap, &contract)) {
+        Value schema = ui_contract_find_id(&heap, ui_contract_field(&heap, contract, "dictionaries"), origin.data_schema);
+        Value field = ui_contract_find_name(&heap, ui_contract_field(&heap, schema, "fields"), name);
+        if (field.kind == VALUE_DICT) {
+            result = data_origin(program, origin, &heap, field);
+            Value doc = ui_contract_field(&heap, field, "description");
+            if (value_type(doc) == TYPE_STRING) *description = copy_text(&program->arena, value_string_text(doc));
+        }
+    }
+    heap_destroy(&heap);
+    return result;
+}
+
+static bool contract_warning(Program *program, const Source *source, Span span, const char *message, Diagnostic *diag)
+{
+    Diagnostic warning = {0};
+    diagnostic_set(&warning, source, span, "BL3102", "%s", message);
+    warning.warning = true;
+    if (VECTOR_PUSH(&program->warnings, warning)) return true;
+    diagnostic_set(diag, source, span, "BL0001", "cannot allocate component diagnostic");
+    return false;
+}
+
+static bool contract_type_compatible(UiContractType kind, bool array, Type type)
+{
+    if (type == TYPE_ANY || type == TYPE_INFER) return true;
+    if (array) return type_base(type) == TYPE_ARRAY;
+    if (kind == UI_CONTRACT_NUMBER) return type_is_number(type);
+    if (kind == UI_CONTRACT_DICT) return type_base(type) == TYPE_DICT;
+    if (kind == UI_CONTRACT_IMAGE || kind == UI_CONTRACT_IMAGE_SLICE)
+        return type == TYPE_NIL || type == TYPE_STRING || type_base(type) == TYPE_DICT;
+    if (kind == UI_CONTRACT_RESOURCE) return type == TYPE_NIL || type == TYPE_STRING;
+    return type == ui_contract_value_type(kind, false);
+}
+
+bool blueprint_contract_diagnose(Program *program, NativeId operation, BlueprintContractCall call,
+                                 const Source *source, Diagnostic *diag)
+{
+    if (!call.name.data || !blueprint_origin_known(call.origin)) return true;
+    Heap heap = {0};
+    Value contract;
+    const char *failure = blueprint_contract_decode(call.origin, &heap, &contract);
+    Span span = call.name_span;
+    if (!failure) {
+        const char *field = operation == NATIVE_UI_ENUM_VALUE ? "enums" :
+                            operation == NATIVE_UI_COMPONENT_SIGNAL ? "signals" : "properties";
+        Value records = ui_contract_field(&heap, contract, field);
+        Value record = ui_contract_find_name(&heap, records, call.name);
+        if (record.kind != VALUE_DICT) failure = operation == NATIVE_UI_ENUM_VALUE ? "unknown component enum" :
+                                                operation == NATIVE_UI_COMPONENT_SIGNAL ? "unknown public component signal" :
+                                                "unknown public component property";
+        else if (operation == NATIVE_UI_ENUM_VALUE && call.member.data) {
+            Value members = ui_contract_field(&heap, record, "values");
+            if (ui_contract_find_name(&heap, members, call.member).kind != VALUE_DICT) {
+                failure = "unknown component enum member";
+                span = call.member_span;
+            }
+        } else if (operation == NATIVE_UI_SET_PROPERTY &&
+                   !contract_type_compatible(ui_contract_type(&heap, record), ui_contract_array(&heap, record), call.value_type)) {
+            failure = "value type is incompatible with public component property";
+            span = call.value_span;
+        }
+    }
+    heap_destroy(&heap);
+    return !failure || contract_warning(program, source, span, failure, diag);
+}
+
 static bool index_blueprint(Arena *arena, BlueprintAsset *asset, const UiBlueprint *source)
 {
     UiBlueprint *index = &asset->index;
     asset->kinds = arena_alloc(arena, source->node_count);
     if (!asset->kinds) return false;
     for (uint32_t i = 0; i < source->node_count; ++i) asset->kinds[i] = (uint8_t)source->nodes[i].kind;
+    index->node_count = source->node_count;
+    size_t contract_count = 0;
+    for (uint32_t i = 0; i < source->metadata_count; ++i)
+        if (source->metadata[i].kind == UI_BLUEPRINT_CONTRACT) ++contract_count;
+    if (contract_count) {
+        index->metadata = arena_alloc(arena, contract_count * sizeof *index->metadata);
+        index->blobs = arena_alloc(arena, contract_count * sizeof *index->blobs);
+        uint32_t *mapping = arena_alloc(arena, source->blob_count * sizeof *mapping);
+        if (!index->metadata || !index->blobs || !mapping) return false;
+        for (uint32_t i = 0; i < source->blob_count; ++i) mapping[i] = UI_BLUEPRINT_NONE;
+        for (uint32_t i = 0; i < source->metadata_count; ++i) {
+            UiBlueprintMetadata entry = source->metadata[i];
+            if (entry.kind != UI_BLUEPRINT_CONTRACT) continue;
+            if (mapping[entry.blob] == UI_BLUEPRINT_NONE) {
+                FileBytes bytes = source->blobs[entry.blob];
+                uint8_t *copy = arena_alloc(arena, bytes.count);
+                if (!copy) return false;
+                memcpy(copy, bytes.data, bytes.count);
+                uint32_t index_blob = index->blob_count++;
+                index->blobs[index_blob] = (FileBytes){.data = copy, .count = bytes.count};
+                mapping[entry.blob] = index_blob;
+            }
+            entry.blob = mapping[entry.blob];
+            index->metadata[index->metadata_count++] = entry;
+        }
+    }
     index->ref_count = source->ref_count;
     index->name_count = source->name_count;
     index->string_count = source->ref_count + source->name_count;

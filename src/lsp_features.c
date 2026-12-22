@@ -7,6 +7,7 @@
 #include "platform.h"
 #include "ui.h"
 #include "ui_blueprint_project.h"
+#include "ui_contract.h"
 
 #include <ctype.h>
 #include <stdlib.h>
@@ -71,7 +72,9 @@ static const SemanticReference *symbol_at(const Program *program, const Source *
             continue;
         }
         if (!best || (offset < ref->span.end && offset == best->span.end) ||
-            (ref->span.end - ref->span.start < best->span.end - best->span.start)) {
+            (ref->span.end - ref->span.start < best->span.end - best->span.start) ||
+            (ref->span.start == best->span.start && ref->span.end == best->span.end &&
+             ref->blueprint.data_element != TYPE_INFER && ref->receiver_blueprint.data_element != TYPE_INFER)) {
             best = ref;
         }
     }
@@ -337,7 +340,11 @@ static void hover(WireOutput *out, const Program *program, const SemanticReferen
             wire_raw(&label, "\n");
             constant_documentation(&label, ref->constant);
         }
-        if (blueprint_origin_known(ref->blueprint)) {
+        if (ref->documentation.length) {
+            wire_raw(&label, "\n");
+            wire_append(&label, ref->documentation);
+        }
+        if (blueprint_origin_known(ref->blueprint) && ref->blueprint.data_element == TYPE_INFER) {
             wire_raw(&label, "\n");
             wire_append(&label, ui_control_names[blueprint_origin_kind(ref->blueprint)]);
             wire_raw(&label, " in ");
@@ -595,6 +602,32 @@ static void complete_blueprint_references(Completion *list, BlueprintOrigin orig
     }
 }
 
+static bool complete_component_data(Completion *list, const Program *program, const Module *module, BlueprintOrigin origin)
+{
+    if (!blueprint_origin_known(origin) || origin.data_element == TYPE_INFER) return false;
+    if (origin.data_array || origin.data_element != TYPE_DICT || !origin.data_schema.length) {
+        complete_typed_members(list, program, module, origin.data_array ? TYPE_ARRAY : origin.data_element, 0);
+        return true;
+    }
+    Heap heap = {0};
+    Value contract;
+    if (!blueprint_contract_decode(origin, &heap, &contract)) {
+        Value schema = ui_contract_find_id(&heap, ui_contract_field(&heap, contract, "dictionaries"), origin.data_schema);
+        Value fields = ui_contract_field(&heap, schema, "fields");
+        size_t count = 0;
+        if (fields.kind == VALUE_ARRAY) heap_count(&heap, fields, &count);
+        for (size_t i = 0; i < count; ++i) {
+            Value field;
+            heap_array_get(&heap, fields, i, &field);
+            Text name = value_string_text(ui_contract_field(&heap, field, "name"));
+            Type type = ui_contract_value_type(ui_contract_type(&heap, field), ui_contract_array(&heap, field));
+            complete(list, name, 5, types_name(&program->types, type));
+        }
+    }
+    heap_destroy(&heap);
+    return true;
+}
+
 static unsigned blueprint_ui_kind(BlueprintOrigin origin, unsigned fallback)
 {
     if (!origin.asset) return fallback;
@@ -642,6 +675,7 @@ static void complete_members(Completion *list, const Program *program, const Mod
     }
     const SemanticReference *access = member_receiver(program, list->source, list->prefix.start);
     if (access) {
+        if (complete_component_data(list, program, module, access->receiver_blueprint)) return;
         if (access->receiver_type == TYPE_UI_REFS) complete_blueprint_references(list, access->receiver_blueprint, true);
         else complete_typed_members(list, program, module, access->receiver_type,
                                      blueprint_ui_kind(access->receiver_blueprint, access->receiver_ui_kind));
@@ -737,6 +771,7 @@ static void complete_members(Completion *list, const Program *program, const Mod
     Type type = ref ? ref->type : symbol ? symbol->type : TYPE_INFER;
     BlueprintOrigin origin = ref ? ref->blueprint :
         symbol && symbol->blueprint ? symbol->blueprint->origin : (BlueprintOrigin){0};
+    if (complete_component_data(list, program, module, origin)) return;
     if (type == TYPE_UI_REFS) complete_blueprint_references(list, origin, true);
     else complete_typed_members(list, program, module, type, blueprint_ui_kind(origin, 0));
 }
@@ -1252,6 +1287,213 @@ static bool literal_base(const Source *source, CallContext call, Signature sig, 
     }
 }
 
+static bool component_argument(NativeId operation, size_t parameter)
+{
+    return ((operation == NATIVE_UI_GET_PROPERTY || operation == NATIVE_UI_SET_PROPERTY ||
+             operation == NATIVE_UI_COMPONENT_SIGNAL) && parameter == 1) ||
+           (operation == NATIVE_UI_ENUM_VALUE && (parameter == 1 || parameter == 2));
+}
+
+static BlueprintOrigin component_origin(const Program *program, const Source *source, CallContext call, Signature sig)
+{
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag, .cursor = call.open.span.end};
+    size_t depth = 0, positional = 0, start = 0, end = 0;
+    bool argument_start = true, selected = false;
+    for (;;) {
+        Token token = lexer_next(&lexer);
+        if (token.kind == TOK_ERROR || token.kind == TOK_EOF || (!depth && token.kind == TOK_RPAREN)) {
+            if (selected) end = token.span.start;
+            break;
+        }
+        if (!depth && token.kind == TOK_COMMA) {
+            if (selected) {
+                end = token.span.start;
+                break;
+            }
+            argument_start = true;
+            continue;
+        }
+        if (argument_start) {
+            Lexer peek = lexer;
+            Token next = lexer_next(&peek);
+            bool named = token.kind == TOK_NAME && next.kind == TOK_ASSIGN;
+            selected = named ? text_equal(token_text(source, token), sig.parameters[0].name) : positional++ == 0;
+            if (named) {
+                lexer = peek;
+                token = lexer_next(&lexer);
+            }
+            if (selected) start = token.span.start;
+            argument_start = false;
+        }
+        if (token.kind == TOK_LPAREN || token.kind == TOK_LBRACKET || token.kind == TOK_LBRACE ||
+            token.kind == TOK_STRING_START) ++depth;
+        else if (depth && (token.kind == TOK_RPAREN || token.kind == TOK_RBRACKET ||
+                          token.kind == TOK_RBRACE || token.kind == TOK_STRING_END)) --depth;
+    }
+    if (!start || end <= start) return (BlueprintOrigin){0};
+    const SemanticReference *best = NULL;
+    for (size_t i = 0; i < program->references.count; ++i) {
+        const SemanticReference *ref = &program->references.data[i];
+        if (same_file(ref->source, source) && ref->span.start >= start && ref->span.end <= end &&
+            ref->blueprint.asset && ref->type == TYPE_UI_NODE && (!best || ref->span.end >= best->span.end))
+            best = ref;
+    }
+    if (best) return best->blueprint;
+    while (end > start && isspace((unsigned char)source->data[end - 1])) --end;
+    Span word = word_at(source, end);
+    bool qualified = word.start && source->data[word.start - 1] == '.';
+    const SemanticReference *ref = receiver_reference(program, source, word, qualified);
+    if (ref && ref->type == TYPE_UI_NODE) return ref->blueprint;
+    const Module *module = find_module(program, source->path);
+    const Symbol *symbol = !qualified && module ? module_symbol(module, slice(source, word)) : NULL;
+    return symbol && symbol->type == TYPE_UI_NODE && symbol->blueprint ? symbol->blueprint->origin : (BlueprintOrigin){0};
+}
+
+static Value component_records(Heap *heap, Value contract, const Source *source, CallContext call, Signature sig,
+                               NativeId operation, size_t parameter)
+{
+    if (operation == NATIVE_UI_COMPONENT_SIGNAL) return ui_contract_field(heap, contract, "signals");
+    if (operation != NATIVE_UI_ENUM_VALUE) return ui_contract_field(heap, contract, "properties");
+    Value enums = ui_contract_field(heap, contract, "enums");
+    if (parameter == 1) return enums;
+    Arena arena = {0};
+    Text name = {0};
+    Value values = {.kind = VALUE_NIL};
+    if (literal_base(source, call, sig, 1, &arena, &name)) {
+        Value schema = ui_contract_find_name(heap, enums, name);
+        values = ui_contract_field(heap, schema, "values");
+    }
+    arena_destroy(&arena);
+    return values;
+}
+
+static void component_type_label(WireOutput *label, Heap *heap, Value contract, Value property)
+{
+    Value type = ui_contract_field(heap, property, "type");
+    UiContractType kind = ui_contract_type(heap, property);
+    if (kind == UI_CONTRACT_ENUM || kind == UI_CONTRACT_DICT) {
+        Value schemas = ui_contract_field(heap, contract, kind == UI_CONTRACT_ENUM ? "enums" : "dictionaries");
+        Value schema = ui_contract_find_id(heap, schemas, value_string_text(ui_contract_field(heap, property, "definition")));
+        type = ui_contract_field(heap, schema, "name");
+    }
+    wire_append(label, value_string_text(type));
+    if (ui_contract_array(heap, property)) wire_raw(label, "[]");
+}
+
+static void component_detail(WireOutput *label, Heap *heap, Value contract, Value record,
+                             NativeId operation, size_t parameter)
+{
+    if (operation == NATIVE_UI_COMPONENT_SIGNAL) {
+        wire_raw(label, "signal ");
+        wire_append(label, value_string_text(ui_contract_field(heap, record, "name")));
+        wire_raw(label, "(");
+        Value parameters = ui_contract_field(heap, record, "parameters");
+        size_t count = 0;
+        if (parameters.kind == VALUE_ARRAY) heap_count(heap, parameters, &count);
+        for (size_t i = 0; i < count; ++i) {
+            Value property;
+            heap_array_get(heap, parameters, i, &property);
+            if (i) wire_raw(label, ", ");
+            wire_append(label, value_string_text(ui_contract_field(heap, property, "name")));
+            wire_raw(label, " : ");
+            component_type_label(label, heap, contract, property);
+        }
+        wire_raw(label, ")");
+    } else if (operation == NATIVE_UI_ENUM_VALUE) {
+        wire_raw(label, parameter == 1 ? "component enum" : "enum member");
+    } else {
+        wire_raw(label, "property : ");
+        component_type_label(label, heap, contract, record);
+    }
+    Value description = ui_contract_field(heap, record, "description");
+    if (value_type(description) == TYPE_STRING && value_string_text(description).length) {
+        wire_raw(label, "\n");
+        wire_append(label, value_string_text(description));
+    }
+}
+
+static bool complete_component_argument(Completion *list, const Program *program, CallContext call, Signature sig,
+                                        NativeId operation, size_t parameter, size_t quote, size_t offset, size_t end)
+{
+    if (!component_argument(operation, parameter)) return false;
+    BlueprintOrigin origin = component_origin(program, list->source, call, sig);
+    Heap heap = {0};
+    Value contract;
+    if (blueprint_contract_decode(origin, &heap, &contract)) {
+        heap_destroy(&heap);
+        return true;
+    }
+    Value records = component_records(&heap, contract, list->source, call, sig, operation, parameter);
+    size_t count = 0;
+    if (records.kind == VALUE_ARRAY) heap_count(&heap, records, &count);
+    list->prefix = (Span){quote, offset};
+    list->edit_end = end;
+    for (size_t i = 0; i < count; ++i) {
+        Value record;
+        heap_array_get(&heap, records, i, &record);
+        Text name = value_string_text(ui_contract_field(&heap, record, "name"));
+        WireOutput detail = {0};
+        component_detail(&detail, &heap, contract, record, operation, parameter);
+        if (!detail.failed) complete_item(list, name, name, name, operation == NATIVE_UI_COMPONENT_SIGNAL ? 3 : 6,
+                                         string_text(detail.builder.string), NULL, (Text){0});
+        string_builder_destroy(&detail.builder);
+    }
+    heap_destroy(&heap);
+    return true;
+}
+
+static bool component_hover(WireOutput *out, const Program *program, const Source *source, size_t offset)
+{
+    CallContext call = enclosing_call(source, offset);
+    if (call.open.kind != TOK_LPAREN) return false;
+    const Module *module = find_module(program, source->path);
+    Signature sig = call_signature(program, source, module, call_word(source, call));
+    if (!sig.native || !sig.count || sig.count == NO_INDEX) return false;
+    NativeId operation = (NativeId)(sig.native - natives);
+    size_t parameter = active_parameter(source, call, sig, offset);
+    if (!component_argument(operation, parameter)) return false;
+    Diagnostic diag = {0};
+    Lexer lexer = {.source = source, .diag = &diag, .cursor = call.argument_start};
+    Token token = lexer_next(&lexer);
+    if (token.kind == TOK_NAME) {
+        Token assignment = lexer_next(&lexer);
+        if (assignment.kind == TOK_ASSIGN) token = lexer_next(&lexer);
+    }
+    if (token.kind != TOK_STRING || offset < token.span.start || offset > token.span.end) return false;
+    Arena arena = {0};
+    Text name;
+    if (!string_decode(source, token, &arena, &diag, &name)) {
+        arena_destroy(&arena);
+        return false;
+    }
+    Heap heap = {0};
+    Value contract;
+    bool found = false;
+    if (!blueprint_contract_decode(component_origin(program, source, call, sig), &heap, &contract)) {
+        Value records = component_records(&heap, contract, source, call, sig, operation, parameter);
+        Value record = ui_contract_find_name(&heap, records, name);
+        if (record.kind == VALUE_DICT) {
+            WireOutput label = {0};
+            wire_append(&label, name);
+            wire_raw(&label, "\n");
+            component_detail(&label, &heap, contract, record, operation, parameter);
+            if (!label.failed) {
+                wire_raw(out, "{\"contents\":{\"kind\":\"plaintext\",\"value\":");
+                wire_string(out, string_text(label.builder.string));
+                wire_raw(out, "},\"range\":");
+                editor_range(out, source, token.span);
+                wire_raw(out, "}");
+                found = true;
+            }
+            string_builder_destroy(&label.builder);
+        }
+    }
+    heap_destroy(&heap);
+    arena_destroy(&arena);
+    return found;
+}
+
 static void complete_unterminated_asset_root(Completion *list, LanguageServer *server, const NativeAssetPath *path,
                                              size_t start, size_t offset)
 {
@@ -1332,6 +1574,8 @@ static bool complete_call_argument(Completion *list, LanguageServer *server, con
         return quoted;
     }
     if (!quoted) return false;
+    if (complete_component_argument(list, program, call, sig, callable, parameter, quote, offset,
+                                    first.kind == TOK_STRING ? first.span.end - 1 : offset)) return true;
     if (path) {
         if (path->base == ASSET_PATH_VIRTUAL) return true;
         Arena arena = {0};
@@ -1907,7 +2151,7 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
     } else if (is_signature) {
         signature_help(&program, &source, offset, out);
     } else if (is_hover) {
-        hover(out, &program, ref);
+        if (!component_hover(out, &program, &source, offset)) hover(out, &program, ref);
     } else if (is_definition) {
         Type builtin = builtin_reference_type(&program, ref);
         if (ref && ref->blueprint_line && blueprint_origin_known(ref->blueprint)) {

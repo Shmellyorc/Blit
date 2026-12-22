@@ -202,11 +202,11 @@ static bool asset_path(BlueprintCodec *codec, uint32_t *index, const char *suffi
 static bool codec_resource(BlueprintCodec *codec, UiBlueprintResource *res)
 {
     uint8_t kind = (uint8_t)res->kind;
-    unsigned limit = codec->version >= 3 ? UI_BLUEPRINT_FILE : UI_BLUEPRINT_THEME;
+    unsigned limit = codec->version >= 3 ? UI_BLUEPRINT_DEFINITIONS : UI_BLUEPRINT_THEME;
     if ((unsigned)res->kind > limit || !byte_word(codec, &kind) || kind > limit)
         return invalid(codec, "invalid UI blueprint resource type");
     res->kind = (UiBlueprintResourceKind)kind;
-    if (!asset_path(codec, &res->path, kind == UI_BLUEPRINT_THEME ? ".uitheme" : NULL)) return false;
+    if (!asset_path(codec, &res->path, kind == UI_BLUEPRINT_THEME ? ".uitheme" : kind == UI_BLUEPRINT_DEFINITIONS ? ".blitdefs" : NULL)) return false;
     uint8_t region = res->has_region;
     if (!byte_word(codec, &region) || region > 1) return invalid(codec, "invalid UI blueprint resource flags");
     res->has_region = region != 0;

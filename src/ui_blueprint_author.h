@@ -6,6 +6,8 @@
 
 typedef const char *(*UiBlueprintLookup)(void *context, Text path, UiBlueprint *definition);
 
+const char *ui_blueprint_root_properties(Heap *heap, uint64_t frame, AllocationSite site,
+                                         const UiBlueprint *definition, Value *result);
 const char *ui_blueprint_compile_tree(Heap *heap, Value tree, const char *root, Text path,
                                       FileBytes *compiled, StringBuilder *detail);
 const char *ui_blueprint_compile_draft(Heap *heap, Value tree, const char *root, Text path, Text source,

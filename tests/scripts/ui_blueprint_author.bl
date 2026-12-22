@@ -1,4 +1,6 @@
 import fs
+import path
+import json
 import font
 import patch
 import ui
@@ -354,3 +356,160 @@ contract_parent = ui.read_blueprint(contract_hud, root = project)
 assert(contract_parent.children[1].overrides.item.label == "Peach")
 assert(contract_parent.children[0].bindings[0].path[1] == 0)
 free(contract_parent)
+
+shared_path := "assets/ui/item.blitdefs"
+shared_card := "assets/ui/shared-card.ui"
+shared_parent := "assets/ui/shared-parent.ui"
+fs.write_text(path.join("workspace", shared_path), json.encode({version := 1, id := "r1", enums := [{id := "e1", name := "Kind", values := [{id := "red", name := "RED"}, {id := "green", name := "GREEN"}]}], dictionaries := [{id := "d1", name := "Item", fields := [{id := "display", name := "label", type := "string", default := "Apple"}]}]}))
+shared_doc := {
+    control := ui.control.VBOX,
+    contract := {shared := [{path := shared_path, id := "r1"}], properties := [
+        {id := "data", name := "item", type := "dict", definition := "d1", default := {}},
+        {id := "kind", name := "kind", type := "enum", definition := "e1", default := "red"}
+    ]},
+    children := [{control := ui.control.LABEL, properties := {name := "caption"}, bindings := [{property := "text", path := ["data", "display"]}]}]
+}
+ui.save_blueprint(shared_card, shared_doc, root = project)
+free(shared_doc)
+shared_doc = ui.read_blueprint(shared_card, root = project)
+assert(shared_doc.contract.shared[0].id == "r1")
+assert(shared_doc.contract.enums == nil)
+free(shared_doc)
+shared_doc = {control := ui.control.VBOX, children := [{component := shared_card, properties := {name := "card"},
+    overrides := {data := {label := "Pear"}, kind := "green"}}]}
+ui.save_blueprint(shared_parent, shared_doc, root = project)
+free(shared_doc)
+shared_doc = ui.read_blueprint(shared_parent, root = project)
+assert(shared_doc.children[0].overrides.data.display == "Pear")
+free(shared_doc)
+
+shared_project := ui.open_project("workspace")
+shared_catalog := ui.project_assets(shared_project)
+located := false
+for asset in shared_catalog.assets then
+    if asset.path == shared_path then
+        assert(asset.kind == "definitions" and asset.definitions.id == "r1")
+        located = true
+    end
+end
+assert(located)
+free(shared_catalog)
+
+fs.write_text(path.join("workspace", shared_path), json.encode({version := 1, id := "r1", enums := [{id := "e1", name := "FruitKind", values := [{id := "green", name := "VERDANT"}, {id := "red", name := "RED"}]}], dictionaries := [{id := "d1", name := "Fruit", fields := [{id := "display", name := "title", type := "string", default := "New apple"}]}]}))
+shared_changes := ui.rebuild_project(shared_project, shared_path)
+assert(count(shared_changes) == 2 and shared_changes[0] == shared_card and shared_changes[1] == shared_parent)
+free(shared_changes)
+shared_doc = ui.read_blueprint(shared_parent, root = project)
+shared_preview := ui.preview_blueprint(shared_parent, shared_doc, root = project)
+assert(ui.text(shared_preview.nodes.card.nodes.caption) == "Pear")
+assert(ui.get_property(shared_preview.nodes.card, "kind") == ui.enum_value(shared_preview.nodes.card, "FruitKind", "VERDANT"))
+renamed_item := ui.get_property(shared_preview.nodes.card, "item")
+assert(renamed_item.title == "Pear")
+free(renamed_item)
+free(shared_preview)
+free(shared_doc)
+
+moved_path := "assets/ui/renamed.blitdefs"
+fs.move(path.join("workspace", shared_path), path.join("workspace", moved_path))
+shared_changes = ui.rebuild_project(shared_project, moved_path)
+assert(count(shared_changes) == 2)
+free(shared_changes)
+shared_doc = ui.read_blueprint(shared_card, root = project)
+assert(shared_doc.contract.shared[0].path == moved_path)
+fs.move(path.join("workspace", moved_path), "workspace/temporary-definitions.json")
+missing_preview := ui.preview_blueprint(shared_card, shared_doc, root = project, authoring = true)
+assert(ui.text(missing_preview.nodes.caption) == "New apple")
+free(missing_preview)
+ui.save_blueprint(shared_card, shared_doc, root = project, authoring = true, validate = true)
+free(shared_doc)
+try
+    ui.check_blueprint(shared_card, root = project)
+    assert(false)
+catch message
+    assert(message != "")
+end
+fs.move("workspace/temporary-definitions.json", path.join("workspace", moved_path))
+ui.check_blueprint(shared_card, root = project)
+
+fs.write_text(path.join("workspace", shared_path), json.encode({version := 1, id := "r1", enums := [], dictionaries := []}))
+shared_catalog = ui.project_assets(shared_project)
+duplicate_found := false
+for issue in shared_catalog.issues then
+    if issue.message == "duplicate shared definition resource identity" then duplicate_found = true end
+end
+assert(duplicate_found)
+free(shared_catalog)
+fs.remove(path.join("workspace", shared_path))
+free(shared_project)
+
+typed_defs := {version := 1, id := "r2", enums := [], dictionaries := [
+    {id := "geometry", name := "Geometry", fields := [
+        {id := "c", name := "color", type := "color", default := #12456789},
+        {id := "p", name := "position", type := "vec2", default := vec2(1.5, 2)},
+        {id := "r", name := "region", type := "rect", default := rect(1, 2, 3, 4)}
+    ]}
+]}
+ui.save_definitions("assets/ui/typed.blitdefs", typed_defs, root = project)
+free(typed_defs)
+typed_defs = ui.read_definitions("assets/ui/typed.blitdefs", root = project)
+assert(typed_defs.dictionaries[0].fields[0].default == #12456789)
+assert(typed_defs.dictionaries[0].fields[1].default == vec2(1.5, 2))
+assert(typed_defs.dictionaries[0].fields[2].default == rect(1, 2, 3, 4))
+free(typed_defs)
+
+alias_path := "assets/ui/alias.ui"
+alias_doc := {component := contract_card, properties := {size := vec2(150, 60), background := #304050},
+    overrides := {item := {label := "Alias", quantity := 8}}}
+ui.save_blueprint(alias_path, alias_doc, root = project)
+free(alias_doc)
+alias_doc = ui.read_blueprint(alias_path, root = project)
+assert(alias_doc.properties.size == vec2(150, 60) and alias_doc.properties.background == #304050)
+free(alias_doc)
+alias_parent := {control := ui.control.VBOX, children := [{component := alias_path, properties := {name := "alias", size := vec2(120, 60)}}]}
+alias_preview := ui.preview_blueprint("assets/ui/alias-parent.ui", alias_parent, root = project)
+assert(ui.text(alias_preview.nodes.alias.nodes.caption) == "Alias")
+assert(ui.text(alias_preview.nodes.alias.nodes.quantity) == "8")
+ui.layout(alias_preview, size = vec2(300, 300))
+assert(ui.bounds(alias_preview.nodes.alias).width == 120)
+free(alias_preview)
+ui.save_blueprint("assets/ui/alias-parent.ui", alias_parent, root = project)
+free(alias_parent)
+alias_parent = ui.read_blueprint("assets/ui/alias-parent.ui", root = project)
+assert(alias_parent.children[0].properties.size == vec2(120, 60))
+assert(alias_parent.children[0].properties.background == nil)
+assert(alias_parent.children[0].overrides == nil)
+free(alias_parent)
+
+// Strict saves validate structured paths and compatible destinations.
+invalid_contract := {control := ui.control.LABEL,
+    contract := {properties := [{id := "active", name := "active", type := "bool", default := false}]},
+    bindings := [{property := "text", path := ["active"]}]}
+try
+    ui.save_blueprint("assets/ui/invalid-binding.ui", invalid_contract, root = project)
+    assert(false)
+catch problem
+    assert(problem != "")
+end
+assert(not fs.exists("workspace/assets/ui/invalid-binding.ui"))
+free(invalid_contract)
+
+shared_project = ui.open_project("workspace")
+saved_defs := fs.read_text(path.join("workspace", moved_path))
+before_card := ui.asset_revision(shared_card, root = project)
+before_parent := ui.asset_revision(shared_parent, root = project)
+changed_defs := ui.read_definitions(moved_path, root = project)
+changed_defs.dictionaries[0].fields[0].type = "number"
+changed_defs.dictionaries[0].fields[0].default = 0
+ui.save_definitions(moved_path, changed_defs, root = project)
+free(changed_defs)
+try
+    rejected := ui.rebuild_project(shared_project, moved_path, validate = true)
+    free(rejected)
+    assert(false)
+catch problem
+    assert(problem != "")
+end
+assert(ui.asset_revision(shared_card, root = project) == before_card)
+assert(ui.asset_revision(shared_parent, root = project) == before_parent)
+fs.write_text(path.join("workspace", moved_path), saved_defs)
+free(shared_project)

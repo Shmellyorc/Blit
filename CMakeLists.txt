@@ -358,7 +358,7 @@ add_library(blit_runtime STATIC src/source.c src/diagnostic.c src/crash_report.c
     src/tile_import.c src/tile_import_tiled.c src/tile_import_ldtk.c src/tile_entities.c src/tile_collision.c src/tile_navigation.c
     src/tile_world.c src/pathfinding.c
     src/particles.c src/particles_shape.c src/particles_motion.c src/polygon.c
-    src/ui.c src/ui_registry.c src/ui_blueprint.c src/ui_blueprint_runtime.c src/ui_contract.c
+    src/ui.c src/ui_registry.c src/ui_blueprint.c src/ui_blueprint_runtime.c src/ui_contract.c src/blit_defs.c
     src/ui_blueprint_project.c src/ui_blueprint_author.c src/ui_workspace.c
     src/ui_asset.c src/ui_theme_asset.c src/ui_theme_runtime.c src/ui_theme_document.c
     src/ui_collection.c src/ui_file_dialog.c src/ui_theme.c src/ui_layout.c src/ui_draw.c src/ui_input.c src/resource.c

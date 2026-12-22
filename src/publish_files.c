@@ -1,5 +1,7 @@
 #include "publish_files.h"
 #include "archive.h"
+#include "blit_defs.h"
+#include "ui_contract.h"
 #include "paths.h"
 #include "ui_blueprint_project.h"
 #include "ui_blueprint_runtime.h"
@@ -424,6 +426,8 @@ bool publish_files_validate_ui(const char *root, const PublishFiles *files, Diag
     Text owner = text_from_cstr(root);
     StringBuilder detail = {0};
     char blueprint_issue[UI_BLUEPRINT_ERROR_BYTES], theme_issue[UI_THEME_ASSET_ERROR_BYTES];
+    Heap definitions = {0};
+    Value identities = {.kind = VALUE_NIL};
     for (size_t i = 0; !failure && i < files->assets.count; ++i) {
         owner = text_from_cstr(files->assets.data[i]);
         if (ui_blueprint_path(owner)) {
@@ -435,8 +439,27 @@ bool publish_files_validate_ui(const char *root, const PublishFiles *files, Diag
             UiThemeResource *theme = NULL;
             failure = ui_theme_load(assets, root, owner, &theme, theme_issue);
             ui_theme_release(theme);
+        } else if (blit_defs_path(owner)) {
+            Value document;
+            failure = blit_defs_read(root, owner, &definitions, 0, (AllocationSite){0}, &document);
+            if (!failure) {
+                HeapStatus status = HEAP_OK;
+                if (identities.kind == VALUE_NIL)
+                    status = heap_make_dict(&definitions, TYPE_STRING, TYPE_ANY, false, 0, (AllocationSite){0}, &identities);
+                Value id = ui_contract_field(&definitions, document, "id"), previous;
+                if (status == HEAP_OK) status = heap_dict_get(&definitions, identities, id, &previous);
+                if (status == HEAP_OK && value_type(previous) == TYPE_STRING) {
+                    failure = "duplicate shared definition resource identity";
+                    string_builder_append(&detail, value_string_text(previous));
+                    string_builder_append(&detail, text_from_cstr(" -> "));
+                    string_builder_append(&detail, owner);
+                } else if (status == HEAP_OK) status = heap_dict_set(&definitions, identities, id, value_string(owner), TYPE_ANY);
+                if (status != HEAP_OK) failure = heap_status_message(status);
+                ui_contract_release_value(&definitions, document);
+            }
         }
     }
+    heap_destroy(&definitions);
     if (failure) {
         Text where = detail.string ? string_text(detail.string) : owner;
         diagnostic_set(diag, NULL, (Span){0}, "BL4101", "unresolved UI dependency: %.*s: %s",

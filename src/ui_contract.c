@@ -284,9 +284,13 @@ static const char *copy_dictionary(ContractCopy *copy, Value schema, Heap *sourc
     if (failure) return failure;
     for (size_t i = 0; i < supplied; ++i) {
         HeapEntry entry;
-        if (heap_entry(source, input, i, &entry) != HEAP_OK || value_type(entry.key) != TYPE_STRING ||
-            ui_contract_find_name(schema_heap, fields, contract_text(entry.key)).kind != VALUE_DICT)
+        if (heap_entry(source, input, i, &entry) != HEAP_OK || value_type(entry.key) != TYPE_STRING)
             return "unknown field in structured component dictionary";
+        Value by_id = ui_contract_find_id(schema_heap, fields, contract_text(entry.key));
+        Value by_name = ui_contract_find_name(schema_heap, fields, contract_text(entry.key));
+        if (by_id.kind != VALUE_DICT && by_name.kind != VALUE_DICT) return "unknown field in structured component dictionary";
+        if (by_id.kind == VALUE_DICT && by_name.kind == VALUE_DICT && !value_equal(by_id, by_name))
+            return "ambiguous field in structured component dictionary";
     }
     failure = new_collection(copy, true, result);
     if (failure) return failure;
@@ -295,14 +299,19 @@ static const char *copy_dictionary(ContractCopy *copy, Value schema, Heap *sourc
         bool present;
         if (heap_array_get(schema_heap, fields, i, &field) != HEAP_OK) failure = "invalid component dictionary field";
         else {
-            Text name = contract_text(ui_contract_field(schema_heap, field, "name"));
-            Value key = value_string(name);
-            HeapStatus status = heap_dict_contains(source, input, key, &present);
-            if (status == HEAP_OK && present) status = heap_dict_get(source, input, key, &value);
+            Value name = ui_contract_field(schema_heap, field, "name");
+            Value id = ui_contract_field(schema_heap, field, "id");
+            bool by_id = false;
+            HeapStatus status = heap_dict_contains(source, input, name, &present);
+            if (status == HEAP_OK && !value_equal(name, id)) status = heap_dict_contains(source, input, id, &by_id);
+            if (status == HEAP_OK && copy->context.stable_keys && !present && !by_id) continue;
+            if (status == HEAP_OK && present && by_id) failure = "duplicate authored dictionary field";
+            else if (status == HEAP_OK && (present || by_id)) status = heap_dict_get(source, input, by_id ? id : name, &value);
             else if (status == HEAP_OK) value = ui_contract_field(schema_heap, field, "default");
             if (status != HEAP_OK) failure = heap_status_message(status);
-            else failure = copy_property(copy, field, present ? source : schema_heap, value, depth + 1, &normalized);
-            if (!failure) failure = append_value(copy, *result, &name, normalized);
+            else if (!failure) failure = copy_property(copy, field, (present || by_id) ? source : schema_heap, value, depth + 1, &normalized);
+            Text key = contract_text(copy->context.stable_keys ? id : name);
+            if (!failure) failure = append_value(copy, *result, &key, normalized);
         }
     }
     if (failure) heap_free(copy->context.output_heap, *result);
@@ -468,7 +477,12 @@ const char *ui_contract_validate(Heap *heap, Value contract, StringBuilder *deta
         for (size_t i = 0; i < count && !failure; ++i) {
             Value schema;
             heap_array_get(heap, dictionaries, i, &schema);
-            failure = validate_properties(context, ui_contract_field(heap, schema, "fields"), true, detail);
+            if (ui_contract_find_id(heap, enums, contract_text(ui_contract_field(heap, schema, "id"))).kind == VALUE_DICT ||
+                ui_contract_find_name(heap, enums, contract_text(ui_contract_field(heap, schema, "name"))).kind == VALUE_DICT)
+                failure = "duplicate shared enum or dictionary identity or name";
+            else if (ui_contract_field(heap, schema, "fields").kind != VALUE_ARRAY)
+                failure = "dictionary schema requires a field array";
+            else failure = validate_properties(context, ui_contract_field(heap, schema, "fields"), true, detail);
         }
     }
     if (!failure && signals.kind == VALUE_ARRAY) {
@@ -523,6 +537,10 @@ static const char *visit_value(UiContractContext context, Value definition, Heap
             if (heap_array_get(schema, fields, i, &field) != HEAP_OK) return "invalid component dictionary schema";
             Value key = ui_contract_field(schema, field, "name");
             HeapStatus status = heap_dict_contains(source, value, key, &present);
+            if (!status && !present) {
+                key = ui_contract_field(schema, field, "id");
+                status = heap_dict_contains(source, value, key, &present);
+            }
             if (!status && present) status = heap_dict_get(source, value, key, &item);
             else if (!status) item = ui_contract_field(schema, field, "default");
             failure = status ? heap_status_message(status) : visit_value(context, field, present ? source : schema, item,
@@ -584,4 +602,39 @@ const char *ui_contract_visit_resources(Heap *heap, Value contract, UiContractRe
         failure = visit_defaults(ctx, ui_contract_field(heap, schema, "fields"), visit, user);
     }
     return failure ? failure : visit_defaults(ctx, ui_contract_field(heap, contract, "properties"), visit, user);
+}
+
+static const char *canonical_defaults(Heap *heap, Value record, UiContractContext context, const char *field)
+{
+    Value definitions = ui_contract_field(heap, record, field);
+    if (definitions.kind == VALUE_NIL) return NULL;
+    size_t count;
+    if (heap_count(heap, definitions, &count) != HEAP_OK) return "invalid component definitions";
+    for (size_t i = 0; i < count; ++i) {
+        Value property;
+        heap_array_get(heap, definitions, i, &property);
+        Value value;
+        const char *error = ui_contract_copy_value(context, property, heap, ui_contract_field(heap, property, "default"), &value);
+        if (error) return error;
+        HeapStatus status = heap_dict_set(heap, property, value_string(text_from_cstr("default")), value, TYPE_ANY);
+        if (status != HEAP_OK) ui_contract_release_value(heap, value);
+        else value_release(value);
+        if (status != HEAP_OK) return heap_status_message(status);
+    }
+    return NULL;
+}
+
+const char *ui_contract_canonicalize(Heap *heap, Value source, Value merged)
+{
+    UiContractContext context = {.schema_heap = heap, .contract = merged, .output_heap = heap, .stable_keys = true};
+    const char *failure = canonical_defaults(heap, source, context, "properties");
+    Value dictionaries = ui_contract_field(heap, source, "dictionaries");
+    size_t count = 0;
+    if (dictionaries.kind == VALUE_ARRAY) heap_count(heap, dictionaries, &count);
+    for (size_t i = 0; i < count && !failure; ++i) {
+        Value schema;
+        heap_array_get(heap, dictionaries, i, &schema);
+        failure = canonical_defaults(heap, schema, context, "fields");
+    }
+    return failure;
 }

@@ -1944,12 +1944,89 @@ theme selector and its skin parts.
 | `ui.read_blueprint(path : string, root : string = project) -> dict` | Read the editable tree of a local blueprint. Free the owned result after editing. |
 | `ui.save_blueprint(path : string, tree : dict, root : string = project, expected_revision : string, validate : bool = false, authoring : bool = false, source : string = path) -> string` | Compile a data-only tree, check dependencies, atomically write the local file and return its content revision. Set `validate = true` to also construct a temporary instance using the selected validation mode. In authoring mode, pass the original project-relative blueprint as `source` when saving under a different path so unresolved linked components can reuse its saved layout. |
 | `ui.check_blueprint(path : string, root : string = working directory) -> void` | Check a saved local blueprint, including its dependency graph and runtime construction. An error identifies the file or dependency chain. Used by `blitui check`. |
-| `ui.asset_revision(path : string, root : string = project) -> string` | Return the content revision of a local blueprint or theme, or an empty string when the file is absent. |
+| `ui.asset_revision(path : string, root : string = project) -> string` | Return the content revision of a local blueprint, theme or shared definition resource, or an empty string when the file is absent. |
 | `ui.preview_blueprint(path : string, tree : dict, root : string = project, authoring : bool = false) -> ui_node` | Compile a draft and instantiate it through the runtime. Use its intended save path for dependency validation. Authoring mode permits an incomplete resource preview while retaining the draft's references. |
 
 Pass a revision from `ui.asset_revision` as `expected_revision` to guard a
 blueprint or theme save. An empty expected revision requires a new file.
 Omit the argument to save regardless of the current revision.
+
+#### Component contracts
+
+Blueprints with public contracts use binary blueprint version 3. Earlier
+blueprints remain readable. A linked component carries its source's retained
+control layout and immutable contract metadata. Its public property values
+are initialized independently from source defaults and authored overrides.
+
+| Function | Behavior |
+| --- | --- |
+| `ui.get_property(node : ui_node, name : string) -> any` | Get the current public value. Arrays and dictionaries are independent, owned snapshots. Free an owned snapshot after use. |
+| `ui.set_property(node : ui_node, name : string, value : any) -> void` | Validate and copy a value into the component, then update the controls and child properties bound to it. |
+| `ui.enum_value(node : ui_node, type : string, member : string) -> string` | Return the immutable identity of a named enum member in the component's contract. |
+| `ui.component_signal(node : ui_node, name : string) -> signal` | Borrow the component's typed public signal. Use the ordinary signal connect, disconnect and emit methods. |
+| `ui.read_definitions(path : string, root : string = project) -> dict` | Read a local shared enum and dictionary definition resource. Free the owned document. |
+| `ui.save_definitions(path : string, document : dict, root : string = project, expected_revision : string) -> string` | Validate and write a versioned shared definition resource using the same revision guard as blueprint saves. |
+
+For example, an inventory card can expose an `item` dictionary and an
+`item_selected` signal:
+
+```blit
+import ui
+
+card := ui.load("assets/ui/item_card.ui")
+ui.set_property(card, "item", {name := "Apple", quantity := 3})
+item := ui.get_property(card, "item")
+print(item.name)
+free(item)
+
+fn inspect(item : dict)
+    print(item.name)
+end
+ui.component_signal(card, "item_selected").connect(inspect)
+free(card)
+```
+
+Each instantiated component owns its current data. Supplying a dictionary
+or array to a setter leaves the caller's value independent. The component
+validates and copies it. Nested collection values are copied recursively.
+The prepared blueprint and associated immutable image metadata remain live
+as long as an instance or prepared definition needs them. A borrowed public
+signal becomes invalid when its owning component is released.
+
+The editable tree returned by `ui.read_blueprint` can contain a root
+`contract` record, a control's `bindings` array, and an instance's
+`overrides` dictionary keyed by property identity. A contract contains
+`properties`, `enums`, `dictionaries` and `signals` arrays. Definitions
+have stable `id` keys, editable `name` values, a type, and an optional
+description. Property definitions have a `default` and may have
+`array := true`. Enum and dictionary types reference their schema by
+`definition`, and enum selections use stable member IDs.
+
+Bindings contain a target `property`, a structured `path` array of
+property IDs, dictionary field IDs and integer array indices, and an
+optional `conversion` of `identity`, `number_text` or `enum_image`.
+An array index outside the current value reports an incompatible update.
+Bindings propagate down the authored hierarchy and never evaluate code.
+Signal forwarding records a named internal control and its event, with
+one argument binding per public parameter.
+
+Shared `.blitdefs` resources are UTF-8 JSON documents with
+`version: 1`, a stable resource `id`, and `enums` and `dictionaries`
+arrays. The schemas use the same IDs and fields as local contracts. A
+blueprint imports shared resources using the `contract.shared` array of
+`{path, id}` records. Resource and definition identities survive renaming
+and reordering. Native geometry and color defaults use tagged JSON
+records, for example `{"$type":"rect","value":[0,0,16,16]}` and
+`{"$type":"color","value":"#FFAA00FF"}`. The designer and
+`ui.save_definitions` handle this encoding.
+
+After changing a shared resource externally or through `ui.save_definitions`,
+call `ui.rebuild_project(project, changed = path, validate = true)` to
+refresh the affected assets. Strict validation and publishing check the
+resource revisions captured by compiled contracts. Published blueprints
+include the shared resources and image dependencies of their authored data.
+The language server completes literal property, enum, member and signal
+names from known blueprint origins and exposes their type and description.
 
 Name a control in the BlitUI hierarchy, save the blueprint, and use
 `root.nodes.caption` to borrow the live control. Use `root.nodes["Quest title"]`

@@ -1,0 +1,201 @@
+import math
+import text
+import ui
+
+search := ui.textbox(name = "binding_search")
+index := ui.spinbox(0, 65535, value = 0, increment = 1, name = "binding_array_index")
+items := ui.listview(size = vec2(-1, 320), name = "binding_paths")
+status := ui.label("", size = 13, name = "binding_status")
+remove_button := ui.button("Remove Binding", name = "binding_remove")
+cancel := ui.button("Cancel", name = "binding_cancel")
+apply := ui.button("Bind", name = "binding_apply")
+export view := ui.dialog(ui.vbox([ui.label("Select Binding", size = 17),
+    search, ui.hbox([ui.label("Array index", size = 13), index], spacing = 6),
+    items, status, ui.hbox([remove_button, cancel, apply], spacing = 6)], spacing = 8),
+    title = "Select Binding", size = vec2(580, 490), name = "binding_dialog")
+
+state : any
+
+fn schema_for(contract : dict, definition : dict) -> any
+    if contract.dictionaries == nil then return nil end
+    for schema in contract.dictionaries then if schema.id == definition.definition then return schema end end
+    return nil
+end
+
+export fn supported(property : dict) -> bool
+    if property.type != "bool" and property.type != "color" and property.type != "vec2" and property.type != "rect" and
+        property.type != "int" and property.type != "float" and property.type != "string" and property.type != "image" then return false end
+    field := property.name
+    return field == "size" or field == "minimum" or field == "offset" or field == "padding" or field == "margin" or
+        field == "spacing" or field == "visible" or field == "enabled" or field == "clip" or field == "columns" or
+        field == "anchor" or field == "layer" or field == "font_size" or field == "maximum" or field == "stretch_weight" or
+        field == "text" or field == "title" or field == "tint" or field == "background" or
+        field == "image" or field == "hover_image" or field == "pressed_image" or field == "disabled_image" or field == "focused_image" or
+        field == "range_value" or field == "checked" or field == "color" or field == "expanded" or field == "resizable" or
+        field == "text_wrap" or field == "letter_spacing" or field == "line_spacing" or field == "variation"
+end
+
+fn conversion(source : dict, array : bool, target : dict, linked : bool) -> any
+    kind := source.type
+    expected := target.type
+    if linked then
+        if (array != (target.array == true)) or kind != expected then return nil end
+        if (kind == "dict" or kind == "enum") and source.definition != target.definition then return nil end
+        return "identity"
+    end
+    if array then return nil end
+    if kind == "number" and expected == "string" then return "number_text" end
+    if kind == "enum" and expected == "image" then return "enum_image" end
+    if expected == "image" and (kind == "image" or kind == "image_slice") then return "identity" end
+    if kind == "number" and (expected == "int" or expected == "float") then return "identity" end
+    if kind == expected and kind != "enum" and kind != "dict" and kind != "resource" then return "identity" end
+    return nil
+end
+
+fn add_candidate(paths : array, definition : dict, reference : array, label : string, array : bool)
+    convert_value := conversion(definition, array, state.target, state.linked)
+    kind := definition.type
+    if array then kind = "{kind}[]" end
+    if count(paths) >= 4096 then return end
+    add(paths, {path := copy(reference), label := label, type := kind, conversion := convert_value})
+end
+
+fn descend(paths : array, contract : dict, definition : dict, reference : array, label : string, array : bool, depth : int)
+    if depth >= 32 or count(paths) >= 4096 then return end
+    add_candidate(paths, definition, reference, label, array)
+    if array then
+        element := copy(reference)
+        defer free(element)
+        at := convert(ui.value(index), "int")
+        add(element, at)
+        descend(paths, contract, definition, element, "{label}[{at}]", false, depth + 1)
+    else if definition.type == "dict" then
+        schema := schema_for(contract, definition)
+        if schema == nil then return end
+        for field in schema.fields then
+            nested := copy(reference)
+            add(nested, field.id)
+            descend(paths, contract, field, nested, "{label}.{field.name}", field.array == true, depth + 1)
+            free(nested)
+        end
+    end
+end
+
+fn refresh()
+    if state == nil then return end
+    paths := []
+    if state.contract.properties != nil then
+        for property in state.contract.properties then
+            reference := [property.id]
+            descend(paths, state.contract, property, reference, property.name, property.array == true, 0)
+            free(reference)
+        end
+    end
+    state.paths = paths
+    rows := []
+    query := text.lower(ui.text(search))
+    selected := -1
+    for i, candidate in paths then
+        if query != "" and text.replace(text.lower("{candidate.label} {candidate.type}"), query, "") == text.lower("{candidate.label} {candidate.type}") then continue end
+        caption := "{candidate.label}  ·  {candidate.type}"
+        if candidate.conversion == "number_text" then caption = "{caption} → text" end
+        if candidate.conversion == "enum_image" then caption = "{caption} → image" end
+        add(rows, {id := i, text := caption, disabled := candidate.conversion == nil})
+        if selected == -1 and candidate.conversion != nil then selected = i end
+    end
+    ui.set_items(items, rows, item_size = vec2(420, 26))
+    free(rows)
+    if selected >= 0 then ui.select_item(items, selected) end
+    ui.style(apply, enabled = selected >= 0)
+    if selected >= 0 then ui.set_text(status, "Choose a compatible property or field.")
+    else ui.set_text(status, "No compatible property matches.") end
+end
+
+export fn label(contract : any, binding : any) -> string
+    if contract == nil or binding == nil or binding.path == nil then return "" end
+    current : any = nil
+    output := ""
+    for i, part in binding.path then
+        if type(part) == "number" then
+            output = "{output}[{part}]"
+            continue
+        end
+        records : any = contract.properties
+        if i > 0 then
+            schema := schema_for(contract, current)
+            if schema == nil then return "Unresolved binding" end
+            records = schema.fields
+        end
+        current = nil
+        if records != nil then
+            for field in records then
+                if field.id == part then current = field break end
+            end
+        end
+        if current == nil then return "Unresolved binding" end
+        if output == "" then output = current.name
+        else output = "{output}.{current.name}" end
+    end
+    return output
+end
+
+export fn close()
+    if state != nil then
+        free(state)
+        state = nil
+    end
+    if ui.popup_open(view) then ui.close_popup(view) end
+end
+
+fn accept()
+    if state == nil then return end
+    selection := ui.item_selection(items)
+    defer free(selection)
+    if count(selection) == 0 then return end
+    candidate := state.paths[selection[0]]
+    if candidate.conversion == nil then return end
+    binding := {path := copy(candidate.path), conversion := candidate.conversion}
+    defer free(binding)
+    callback := state.accept
+    try
+        callback(binding)
+        close()
+    catch problem
+        ui.set_text(status, problem)
+    end
+end
+
+export fn start()
+    ui.set_items(items, [], item_size = vec2(420, 26))
+    search.changed.connect(fn(value : string) refresh() end)
+    index.changed.connect(fn(value : float) refresh() end)
+    items.changed.connect(fn(value : int)
+        if state != nil and value >= 0 and value < count(state.paths) then
+            ui.style(apply, enabled = state.paths[value].conversion != nil)
+        end
+    end)
+    items.activated.connect(fn(value : int) accept() end)
+    apply.pressed.connect(accept)
+    cancel.pressed.connect(close)
+    remove_button.pressed.connect(fn()
+        if state == nil then return end
+        callback := state.accept
+        try
+            callback(nil)
+            close()
+        catch problem
+            ui.set_text(status, problem)
+        end
+    end)
+    view.changed.connect(fn(open : bool) if not open then close() end end)
+end
+
+export fn open(contract : dict, target : dict, linked : bool, current : any, accept_binding : fn)
+    close()
+    state = {contract := copy(contract, deep = true), target := copy(target, deep = true), linked := linked, accept := accept_binding}
+    ui.set_text(search, "")
+    ui.set_value(index, 0)
+    ui.style(remove_button, visible = current != nil)
+    refresh()
+    ui.open_popup(view)
+end

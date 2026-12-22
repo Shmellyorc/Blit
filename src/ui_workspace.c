@@ -5,6 +5,8 @@
 #include "project_manifest.h"
 #include "publish_manifest.h"
 #include "ui_asset.h"
+#include "blit_defs.h"
+#include "ui_contract.h"
 #include "ui_blueprint_author.h"
 #include "ui_theme_asset.h"
 
@@ -16,7 +18,7 @@
 #define MANIFEST_LIMIT ((size_t)1024 * 1024)
 #define WORKSPACE_ENTRY_LIMIT ((size_t)100000)
 
-static const char *const locations[] = {"assets", "blueprints", "components", "themes"};
+static const char *const locations[] = {"assets", "blueprints", "components", "themes", "definitions"};
 
 static bool workspace_suffix(Text path, const char *suffix)
 {
@@ -523,6 +525,7 @@ static const char *asset_kind(Text path)
     static const char *const fonts[] = {".ttf", ".otf", ".ttc", ".otc", ".woff", ".woff2", ".pcf", ".bdf", ".fon", ".fnt", ".texturefont"};
     if (ui_blueprint_path(path)) return "blueprint";
     if (ui_theme_path(path)) return "theme";
+    if (blit_defs_path(path)) return "definitions";
     for (size_t i = 0; i < sizeof images / sizeof *images; ++i) {
         if (workspace_suffix(path, images[i])) return "image";
     }
@@ -672,6 +675,47 @@ static const char *scan_project(WorkspaceScan *scan, Value project, char **root)
     return status ? heap_status_message(status) : NULL;
 }
 
+const char *ui_workspace_definition_files(const char *root, FileNames *files)
+{
+    Heap heap = {0};
+    StringBuilder detail = {0};
+    UiWorkspaceContext context = {.heap = &heap, .detail = &detail};
+    WorkspaceScan scan = {.context = context};
+    Value project;
+    const char *failure = ui_workspace_open(context, text_from_cstr(root), &project);
+    char *resolved = NULL;
+    if (!failure) {
+        char *expected = path_real(root, true);
+        Text actual = string_field(field(&heap, project, "root"));
+        if (expected && text_equal(actual, text_from_cstr(expected))) {
+            failure = scan_project(&scan, project, &resolved);
+        } else {
+            scan.root = expected ? expected : root;
+            HeapStatus status = scan_location(&scan, text_from_cstr("."));
+            if (status != HEAP_OK) failure = heap_status_message(status);
+        }
+        free(expected);
+    }
+    if (!failure) {
+        for (size_t i = 0; i < scan.files.count; ++i) {
+            Text path = text_from_cstr(scan.files.data[i]);
+            if (!blit_defs_path(path)) continue;
+            char *copy = path_combine("", path);
+            if (!copy || !VECTOR_PUSH(files, copy)) {
+                free(copy);
+                failure = "out of memory locating shared definitions";
+                break;
+            }
+        }
+    }
+    if (failure) file_names_destroy(files);
+    destroy_workspace_scan(&scan);
+    free(resolved);
+    heap_destroy(&heap);
+    string_builder_destroy(&detail);
+    return failure;
+}
+
 static int order_locations(const void *left, const void *right)
 {
     const Text *a = left, *b = right;
@@ -715,7 +759,7 @@ static bool is_component(const WorkspaceScan *scan, Text file)
         for (size_t start = 0; start < file.length;) {
             const char *slash = memchr(file.data + start, '/', file.length - start);
             if (!slash) break;
-            if (text_equal((Text){file.data + start, (size_t)(slash - file.data - start)}, text_from_cstr("components")))
+            if (text_equal((Text){file.data + start, (size_t)(slash - (file.data + start))}, text_from_cstr("components")))
                 return true;
             start = (size_t)(slash - file.data) + 1;
         }
@@ -830,12 +874,30 @@ static HeapStatus add_asset_record(WorkspaceScan *scan, Value assets, const char
                     break;
                 }
             }
+            if (!status) {
+                Value properties;
+                const char *error = ui_blueprint_root_properties(heap, scan->context.frame, scan->context.site, &definition, &properties);
+                if (error) status = add_issue(scan, path, (Text){0}, error);
+                else status = put(heap, asset, "root_properties", properties);
+            }
             if (!status) status = add_blueprint_paths(scan, asset, path, false, &definition);
             if (!status) status = add_blueprint_paths(scan, asset, path, true, &definition);
+            const FileBytes *bytes = ui_blueprint_metadata(&definition, 0, UI_BLUEPRINT_CONTRACT);
+            if (!status && bytes) {
+                Value contract;
+                const char *error = ui_contract_decode(bytes, heap, scan->context.frame, scan->context.site, &contract);
+                if (error) status = add_issue(scan, path, (Text){0}, error);
+                else status = put(heap, asset, "contract", contract);
+            }
         }
         ui_blueprint_destroy(&definition);
     } else if (!status && ui_theme_path(path)) {
         status = add_theme_paths(scan, asset, path);
+    } else if (!status && blit_defs_path(path)) {
+        Value resource;
+        const char *error = blit_defs_read(scan->root, path, heap, scan->context.frame, scan->context.site, &resource);
+        if (error) status = add_issue(scan, path, (Text){0}, error);
+        else status = put(heap, asset, "definitions", resource);
     }
     if (!status) status = put(heap, assets, NULL, asset);
     if (status && value_is_managed(asset)) heap_free(heap, asset);
@@ -858,6 +920,23 @@ const char *ui_workspace_assets(UiWorkspaceContext context, Value project, Value
         if (!status) status = put(heap, catalog, "assets", assets);
         for (size_t i = 0; !status && i < scan.files.count; ++i)
             status = add_asset_record(&scan, assets, scan.files.data[i]);
+        Value identities = {.kind = VALUE_NIL};
+        if (!status) status = make_dict(context, &identities);
+        size_t count = 0;
+        if (!status) status = heap_count(heap, assets, &count);
+        for (size_t i = 0; !status && i < count; ++i) {
+            Value asset;
+            status = heap_array_get(heap, assets, i, &asset);
+            Value definitions = field(heap, asset, "definitions");
+            if (status || definitions.kind != VALUE_DICT) continue;
+            Value id = field(heap, definitions, "id"), previous;
+            Value path = field(heap, asset, "path");
+            status = heap_dict_get(heap, identities, id, &previous);
+            if (!status && value_type(previous) == TYPE_STRING)
+                status = add_issue(&scan, value_string_text(path), value_string_text(previous), "duplicate shared definition resource identity");
+            else if (!status) status = heap_dict_set(heap, identities, id, path, TYPE_ANY);
+        }
+        if (identities.kind == VALUE_DICT) heap_free(heap, identities);
         if (status) failure = heap_status_message(status);
     }
     if (failure) {

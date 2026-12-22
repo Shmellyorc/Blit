@@ -299,10 +299,26 @@ static const char *prepare_public_signals(UiPreparedBlueprint *prepared, uint32_
         signal->arguments = arena_alloc(&prepared->definition.storage, parameter_count * sizeof *signal->arguments);
         if (!signal->arguments) return "out of memory preparing signal forwarding";
         memset(signal->arguments, 0, parameter_count * sizeof *signal->arguments);
+        bool identified = false;
         for (size_t j = 0; j < parameter_count; ++j) {
-            Value argument, parameter;
+            Value argument;
             heap_array_get(heap, arguments, j, &argument);
+            identified |= ui_contract_field(heap, argument, "parameter").kind != VALUE_NIL;
+        }
+        for (size_t j = 0; j < parameter_count; ++j) {
+            Value argument = {.kind = VALUE_NIL}, parameter;
             heap_array_get(heap, parameters, j, &parameter);
+            if (identified) {
+                Value id = ui_contract_field(heap, parameter, "id");
+                for (size_t k = 0; k < argument_count; ++k) {
+                    Value candidate;
+                    heap_array_get(heap, arguments, k, &candidate);
+                    if (!value_equal(ui_contract_field(heap, candidate, "parameter"), id)) continue;
+                    if (argument.kind != VALUE_NIL) return "duplicate forwarded signal parameter identity";
+                    argument = candidate;
+                }
+                if (argument.kind != VALUE_DICT) return "missing forwarded signal parameter identity";
+            } else heap_array_get(heap, arguments, j, &argument);
             PreparedSignalArgument *binding = &signal->arguments[j];
             binding->event_argument = UI_BLUEPRINT_NONE;
             Value event_arg = ui_contract_field(heap, argument, "event_argument");
@@ -334,14 +350,20 @@ static const char *prepare_contracts(UiPreparedBlueprint *prepared)
     prepared->metadata = calloc(def->blob_count, sizeof *prepared->metadata);
     prepared->contracts = calloc(def->node_count, sizeof *prepared->contracts);
     uint32_t *scopes = calloc(def->node_count, sizeof *scopes);
-    if (!prepared->metadata || !prepared->contracts || !scopes) {
+    bool *validated = calloc(def->blob_count, sizeof *validated);
+    if (!prepared->metadata || !prepared->contracts || !scopes || !validated) {
         free(scopes);
+        free(validated);
         return "out of memory preparing blueprint contracts";
     }
     const char *failure = NULL;
     Heap *heap = &prepared->metadata_heap;
-    for (uint32_t i = 0; i < def->blob_count && !failure; ++i)
-        failure = ui_contract_decode(&def->blobs[i], heap, 0, (AllocationSite){0}, &prepared->metadata[i]);
+    for (uint32_t i = 0; i < def->metadata_count && !failure; ++i) {
+        UiBlueprintMetadata entry = def->metadata[i];
+        if (entry.kind == UI_BLUEPRINT_CONTRACT_SOURCE || entry.kind == UI_BLUEPRINT_CONTROL_OVERRIDES ||
+            prepared->metadata[entry.blob].kind != VALUE_VOID) continue;
+        failure = ui_contract_decode(&def->blobs[entry.blob], heap, 0, (AllocationSite){0}, &prepared->metadata[entry.blob]);
+    }
     for (uint32_t i = 0; i < def->node_count; ++i) {
         prepared->contracts[i].first_binding = UI_BLUEPRINT_NONE;
         prepared->contracts[i].contract.kind = VALUE_NIL;
@@ -359,7 +381,10 @@ static const char *prepare_contracts(UiPreparedBlueprint *prepared)
         if (entry.kind == UI_BLUEPRINT_CONTRACT) {
             if (scopes[entry.node] != entry.node) failure = "component contract must belong to a scope root";
             else {
-                failure = ui_contract_validate(heap, value, NULL);
+                if (!validated[entry.blob]) {
+                    failure = ui_contract_validate(heap, value, NULL);
+                    validated[entry.blob] = !failure;
+                }
                 prepared->contracts[entry.node].contract = value;
             }
         } else if (entry.kind == UI_BLUEPRINT_OVERRIDES) {
@@ -371,6 +396,7 @@ static const char *prepare_contracts(UiPreparedBlueprint *prepared)
         UiBlueprintMetadata entry = def->metadata[i];
         if (entry.kind != UI_BLUEPRINT_BINDINGS && entry.kind != UI_BLUEPRINT_LINK_BINDINGS) continue;
         bool linked = entry.kind == UI_BLUEPRINT_LINK_BINDINGS;
+        if (linked && prepared->authoring && prepared->contracts[entry.node].contract.kind == VALUE_NIL) continue;
         if (linked && (!entry.node || scopes[entry.node] != entry.node)) {
             failure = "child binding must target a nested component";
             break;
@@ -382,6 +408,19 @@ static const char *prepare_contracts(UiPreparedBlueprint *prepared)
         if (prepared->contracts[i].contract.kind == VALUE_DICT) failure = prepare_public_signals(prepared, i, scopes);
     }
     free(scopes);
+    free(validated);
+    return failure;
+}
+
+const char *ui_blueprint_validate_contract_data(const FileBytes *bytes, bool authoring)
+{
+    UiPreparedBlueprint *prepared = calloc(1, sizeof *prepared);
+    if (!prepared) return "out of memory checking blueprint contracts";
+    prepared->references = 1;
+    prepared->authoring = authoring;
+    const char *failure = ui_blueprint_decode_runtime(bytes, &prepared->definition);
+    if (!failure) failure = prepare_contracts(prepared);
+    ui_blueprint_release(prepared);
     return failure;
 }
 
@@ -444,7 +483,7 @@ static const char *prepare_resources(UiPreparedBlueprint *prepared, UiAssets ass
                 ui_theme_retain(target->theme);
             }
             break;
-        case UI_BLUEPRINT_FILE: {
+        case UI_BLUEPRINT_FILE: case UI_BLUEPRINT_DEFINITIONS: {
             char *file = NULL;
             failure = path_project(asset_root, path, &file);
             FileInfo info;
@@ -690,7 +729,7 @@ void ui_blueprint_release(UiPreparedBlueprint *prepared)
         case UI_BLUEPRINT_IMAGE: image_destroy(resource.image); break;
         case UI_BLUEPRINT_FONT: font_destroy(resource.font); break;
         case UI_BLUEPRINT_THEME: ui_theme_release(resource.theme); break;
-        case UI_BLUEPRINT_FILE: break;
+        case UI_BLUEPRINT_FILE: case UI_BLUEPRINT_DEFINITIONS: break;
         }
     }
     free(prepared->resources);
@@ -1237,6 +1276,23 @@ static const char *binding_value(UiBlueprintInstanceContext context, UiComponent
     return NULL;
 }
 
+static bool prepared_component_image(UiPreparedBlueprint *prepared, Text path, Rect region, bool has_region,
+                                     const Image **image)
+{
+    const UiBlueprint *def = &prepared->definition;
+    for (uint32_t i = 0; i < def->resource_count; ++i) {
+        const UiBlueprintResource *record = &def->resources[i];
+        if (record->kind == UI_BLUEPRINT_IMAGE && text_equal(def->strings[record->path], path) &&
+            record->has_region == has_region && (!has_region || (record->region.x == region.x &&
+            record->region.y == region.y && record->region.width == region.width && record->region.height == region.height))) {
+            *image = prepared->resources[i].image;
+            if (!*image) *image = prepared->error_image;
+            return true;
+        }
+    }
+    return false;
+}
+
 static const char *component_image(UiPreparedBlueprint *prepared, UiAssets assets, Heap *heap, Value value,
                                    Image **temporary, const Image **image)
 {
@@ -1247,17 +1303,7 @@ static const char *component_image(UiPreparedBlueprint *prepared, UiAssets asset
     *temporary = NULL;
     const char *failure = ui_contract_image(heap, value, false, &path, &region, &has_region);
     if (failure || !path.length) return failure;
-    const UiBlueprint *def = &prepared->definition;
-    for (uint32_t i = 0; i < def->resource_count; ++i) {
-        const UiBlueprintResource *record = &def->resources[i];
-        if (record->kind == UI_BLUEPRINT_IMAGE && text_equal(def->strings[record->path], path) &&
-            record->has_region == has_region && (!has_region || (record->region.x == region.x &&
-            record->region.y == region.y && record->region.width == region.width && record->region.height == region.height))) {
-            *image = prepared->resources[i].image;
-            if (!*image) *image = prepared->error_image;
-            return NULL;
-        }
-    }
+    if (prepared_component_image(prepared, path, region, has_region, image)) return NULL;
     if (!assets.vfs) return "component image is not in the prepared blueprint";
     UiMediaCache cache = {.assets = assets};
     const Image *source;
@@ -1268,6 +1314,37 @@ static const char *component_image(UiPreparedBlueprint *prepared, UiAssets asset
     }
     ui_media_destroy(&cache);
     *image = *temporary;
+    return failure;
+}
+
+typedef struct {
+    UiPreparedBlueprint *prepared;
+    UiAssets assets;
+} ComponentResourceCheck;
+
+static const char *validate_component_resource(void *user, bool image, Text path, Rect region, bool has_region)
+{
+    ComponentResourceCheck *check = user;
+    if (!check->assets.vfs) return NULL;
+    if (image) {
+        const Image *source;
+        if (prepared_component_image(check->prepared, path, region, has_region, &source)) return NULL;
+        UiMediaCache cache = {.assets = check->assets};
+        const char *failure = ui_media_image(&cache, check->prepared->asset_root, path, &source);
+        if (!failure && has_region) {
+            ImageView view = image_view(source);
+            if (region.x + region.width > view.width || region.y + region.height > view.height)
+                failure = "component image slice lies outside its image";
+        }
+        ui_media_destroy(&cache);
+        return failure;
+    }
+    char *file = NULL;
+    const char *failure = path_project(check->prepared->asset_root, path, &file);
+    FileInfo info;
+    if (!failure && (vfs_info(check->assets.vfs, file, &info) || info.kind != FILE_REGULAR))
+        failure = "cannot resolve component resource";
+    free(file);
     return failure;
 }
 
@@ -1373,18 +1450,26 @@ static const char *set_component_value(UiBlueprintInstanceContext context, UiAss
                                        UiComponentInstance *instance, Value property, Value value)
 {
     Value normalized;
-    const char *failure = ui_contract_copy_value(instance_context(context, instance), property, context.heap, value, &normalized);
+    UiContractContext copy = instance_context(context, instance);
+    const char *failure = ui_contract_copy_value(copy, property, context.heap, value, &normalized);
     if (failure) return failure;
+    ComponentResourceCheck check = {instance->prepared, assets};
+    failure = ui_contract_visit_value(copy, property, context.heap, normalized, validate_component_resource, &check);
+    if (failure) {
+        ui_contract_release_value(context.heap, normalized);
+        return failure;
+    }
     Value key = ui_contract_field(&instance->prepared->metadata_heap, property, "id"), old;
     HeapStatus status = heap_dict_get(context.heap, instance->values, key, &old);
-    if (status == HEAP_OK) failure = propagate_component_value(context, assets, instance, property, normalized);
+    bool has_old = status == HEAP_OK;
+    if (has_old) failure = propagate_component_value(context, assets, instance, property, normalized);
     else failure = heap_status_message(status);
     if (!failure) {
         status = heap_dict_set(context.heap, instance->values, key, normalized, TYPE_ANY);
         if (status != HEAP_OK) failure = heap_status_message(status);
     }
     if (failure) {
-        if (status == HEAP_OK) propagate_component_value(context, assets, instance, property, old);
+        if (has_old) propagate_component_value(context, assets, instance, property, old);
         ui_contract_release_value(context.heap, normalized);
     } else value_release(normalized);
     return failure;
