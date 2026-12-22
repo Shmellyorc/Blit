@@ -673,6 +673,14 @@ fn verify_text_alignment(root : string)
     ui.select_item(named("hierarchy"), 1)
     horizontal := ui.child(select_property("text_align"), 1)
     vertical := ui.child(select_property("text_valign"), 1)
+    horizontal_row := ui.parent(horizontal)
+    vertical_row := ui.parent(vertical)
+    fields := ui.parent(horizontal_row)
+    consecutive := false
+    for index in ui.child_count(fields) - 1 then
+        if ui.child(fields, index) == horizontal_row and ui.child(fields, index + 1) == vertical_row then consecutive = true end
+    end
+    assert(consecutive, "Text HAlign and VAlign should be adjacent")
     assert(ui.value(horizontal) == 0 and ui.value(vertical) == 0)
     ui.set_value(horizontal, 3)
     ui.set_value(vertical, 2)

@@ -42,6 +42,27 @@ export fn display(value : any, kind : string) -> string
     return "{value}"
 end
 
+// Keep related alignment controls together while retaining the registry indices.
+fn append_field(properties : array, order : array, name : string)
+    for index, property in properties then
+        if property.name == name then add(order, index) return end
+    end
+end
+
+export fn editor_order(properties : array) -> array
+    order := []
+    for index, property in properties then
+        name := property.name
+        if name == "child_horizontal" or name == "child_vertical" or name == "text_valign" then continue end
+        add(order, index)
+        if name == "vertical" then
+            append_field(properties, order, "child_horizontal")
+            append_field(properties, order, "child_vertical")
+        else if name == "text_align" then append_field(properties, order, "text_valign") end
+    end
+    return order
+end
+
 export fn caption(property : dict) -> string
     if property.name == "text_align" then return "text HAlign" end
     if property.name == "text_valign" then return "text VAlign" end

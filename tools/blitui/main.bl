@@ -1806,8 +1806,11 @@ fn rebuild_inline()
     // Resource controls belong at the top of the inspector, not beneath every layout knob.
     categories := ["content", "value", "layout", "style", "behavior"]
     defer free(categories)
+    order := props.editor_order(property_rows)
+    defer free(order)
     for name in categories then
-        for index, property in property_rows then
+        for index in order then
+            property := property_rows[index]
             category := property.group
             if property.group == "style" and props.resource(property.type) == "image" then category = "content" end
             if category != name then continue end

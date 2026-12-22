@@ -214,7 +214,9 @@ fn refresh_styles(selection : int)
         allowed := {}
         defer free(allowed)
         for property in control_info.properties then allowed[property.name] = true end
-        for index in count(metadata.style) then
+        order := props.editor_order(metadata.style)
+        defer free(order)
+        for index in order then
             field := read_style_key(index)
             if current.control != ui.control.ALL and style_group(index) == "style" and get(allowed, field.name) != true then continue end
             if selection == index then present = true end
