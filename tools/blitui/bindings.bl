@@ -85,7 +85,7 @@ fn refresh()
     paths := []
     if state.contract.properties != nil then
         for property in state.contract.properties then
-            reference := [property.id]
+            reference : array[any] = [property.id]
             descend(paths, state.contract, property, reference, property.name, property.array == true, 0)
             free(reference)
         end

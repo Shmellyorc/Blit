@@ -1336,7 +1336,7 @@ fn verify_contract_authoring(root : string)
     free(saved)
 
     parent := "public-parent.ui"
-    authored := {control := ui.control.VBOX, contract := {properties := [{id := "parent_text", name := "title", type := "string", default := "Parent"}]},
+    authored := {control := ui.control.VBOX, contract := {properties := [{id := "parent_text", name := "titles", type := "string", array := true, default := ["Parent"]}]},
         children := [{component := file, properties := {name := "card"}}]}
     ui.save_blueprint(parent, authored, root = root)
     free(authored)
@@ -1349,7 +1349,9 @@ fn verify_contract_authoring(root : string)
     value.submitted.emit("Override")
     designer.draw()
     ui.activate(named("save_button"))
-    live := ui.load(path.join(root, parent))
+    saved = ui.read_blueprint(parent, root = root)
+    live := ui.preview_blueprint(parent, saved, root = root)
+    free(saved)
     assert(ui.text(live.nodes.card.nodes.caption) == "Override")
     free(live)
     ui.activate(named("reset_public_{id}"))
@@ -1365,7 +1367,10 @@ fn verify_contract_authoring(root : string)
     designer.draw()
     assert(not ui.popup_open(named("binding_dialog")), ui.text(named("binding_status")))
     ui.activate(named("save_button"))
-    live = ui.load(path.join(root, parent))
+    saved = ui.read_blueprint(parent, root = root)
+    assert(saved.children[0].bindings[0].path[1] == 0)
+    live = ui.preview_blueprint(parent, saved, root = root)
+    free(saved)
     assert(ui.text(live.nodes.card.nodes.caption) == "Parent")
     free(live)
 end
