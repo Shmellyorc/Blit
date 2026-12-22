@@ -2270,6 +2270,13 @@ body:not([data-version="next"]) .reference .banner p {
   font-size: 0.9em;
 }
 
+.guide-coverage td a {
+  display: inline-block;
+  min-width: 24px;
+  min-height: 24px;
+  padding-block: 0.12em;
+}
+
 .module-directory {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
