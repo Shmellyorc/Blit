@@ -366,6 +366,7 @@ struct Vm {
     bool ui_drag_callback;
     bool ui_row_building;
     ObjectHandle ui_binding_row;
+    HeapMutationGuard *ui_binding_guard;
     SoundCache sounds;
     Audio *audio;
     Frame test_origin;
@@ -8716,8 +8717,8 @@ static bool native_ui_asset_revision(Vm *vm, const Frame *frame, const Slot *arg
     char *directory = NULL;
     char revision[UI_ASSET_REVISION_SIZE];
     const char *failure = ui_author_root(vm->program->root, &args[1], &directory);
-    if (!failure && !ui_blueprint_path(path) && !ui_theme_path(path))
-        failure = "expected a project-relative .ui or .uitheme asset path";
+    if (!failure && !ui_blueprint_path(path) && !ui_theme_path(path) && !blit_defs_path(path))
+        failure = "expected a project-relative .ui, .uitheme or .blitdefs asset path";
     if (!failure)
         failure = ui_asset_revision(directory ? directory : vm->program->root, path, revision);
     free(directory);
@@ -9925,6 +9926,7 @@ static bool call_ui_row(Vm *vm, const Frame *frame, Value owner, Value view, Val
     vm->fiber = &row;
     vm->ui_row_building = true;
     vm->ui_binding_row = binding_row ? ui_handle(binding_row) : (ObjectHandle){0};
+    vm->ui_binding_guard = binding_row ? &guard : NULL;
     ++vm->collection_callback_depth;
     Value args[] = {heap_ui_ref(binding_row), value_integer(id)};
     CallArgument positions[] = {{.span = span}, {.span = span}};
@@ -9945,6 +9947,7 @@ static bool call_ui_row(Vm *vm, const Frame *frame, Value owner, Value view, Val
     --vm->collection_callback_depth;
     vm->ui_row_building = false;
     vm->ui_binding_row = (ObjectHandle){0};
+    vm->ui_binding_guard = NULL;
     vm->fiber = origin;
     heap_unguard_collection(&vm->heap, &guard);
     restore_failure(vm, failure);
@@ -11102,7 +11105,13 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
         if (operation == NATIVE_UI_GET_PROPERTY) failure = ui_component_get(context, node, name, result);
         else if (operation == NATIVE_UI_SET_PROPERTY) {
             UiAssets assets = {&vm->vfs, &vm->images, &vm->fonts};
+            // A row binder may update its retained row's component values and bound controls.
+            // Limit the exemption to this synchronous native call and its own row guard.
+            HeapMutationGuard *guard = vm->ui_binding_guard;
+            if (guard && ui_inside_tree(node, heap_ui_node(&vm->heap, vm->ui_binding_row)))
+                guard->exempt_subtree = vm->ui_binding_row;
             failure = ui_component_set(context, assets, node, name, args[2].value);
+            if (guard) guard->exempt_subtree = (ObjectHandle){0};
         } else if (operation == NATIVE_UI_ENUM_VALUE) failure = ui_component_enum(node, name, value_string_text(args[2].value), result);
         else failure = ui_component_signal(node, name, result);
         break;
@@ -13980,7 +13989,7 @@ static bool check_native_mutation(Vm *vm, const Frame *frame, NativeId operation
         switch (operation) {
         case NATIVE_UI_SET_TEXT: case NATIVE_UI_SET_FONT: case NATIVE_UI_STYLE: case NATIVE_UI_THEME:
         case NATIVE_UI_PAINT: case NATIVE_UI_SKIN: case NATIVE_UI_TYPOGRAPHY: case NATIVE_UI_SET_VALUE:
-        case NATIVE_UI_SET_THEME: case NATIVE_UI_ACTIVATE:
+        case NATIVE_UI_SET_THEME: case NATIVE_UI_ACTIVATE: case NATIVE_UI_SET_PROPERTY:
             if (ui_inside_tree(heap_ui_node(&vm->heap, args[0].value.as.object.handle),
                                heap_ui_node(&vm->heap, vm->ui_binding_row))) mask &= ~1u;
             break;

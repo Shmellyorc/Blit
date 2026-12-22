@@ -251,7 +251,8 @@ bool heap_mutation_blocked(const Heap *heap, Value value)
     }
     ObjectHandle handle = value.kind == VALUE_NET_PEER ? value.as.peer.host : value.as.object.handle;
     for (const HeapMutationGuard *guard = heap->mutation_guards; guard; guard = guard->previous) {
-        if (owned_by(heap, handle, guard->object)) {
+        if (owned_by(heap, handle, guard->object) &&
+            (!guard->exempt_subtree.generation || !owned_by(heap, handle, guard->exempt_subtree))) {
             return true;
         }
     }
@@ -324,7 +325,7 @@ HeapStatus heap_guard_collection(Heap *heap, Value value, HeapMutationGuard *gua
     if (status != HEAP_OK) {
         return status;
     }
-    *guard = (HeapMutationGuard){value.as.object.handle, heap->mutation_guards};
+    *guard = (HeapMutationGuard){.object = value.as.object.handle, .previous = heap->mutation_guards};
     heap->mutation_guards = guard;
     adjust_iterator_counts(heap, guard->object, 1, true);
     return HEAP_OK;
@@ -2716,7 +2717,7 @@ HeapStatus heap_guard_ui(Heap *heap, Value tree, HeapMutationGuard *guard)
     ManagedObject *object;
     HeapStatus status = resolve_ui(heap, tree, &object);
     if (status != HEAP_OK) return status;
-    *guard = (HeapMutationGuard){tree.as.object.handle, heap->mutation_guards};
+    *guard = (HeapMutationGuard){.object = tree.as.object.handle, .previous = heap->mutation_guards};
     heap->mutation_guards = guard;
     adjust_iterator_counts(heap, guard->object, 1, true);
     return HEAP_OK;

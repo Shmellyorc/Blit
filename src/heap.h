@@ -111,6 +111,7 @@ typedef struct {
 typedef struct HeapMutationGuard {
     ObjectHandle object;
     struct HeapMutationGuard *previous;
+    ObjectHandle exempt_subtree;
 } HeapMutationGuard;
 
 typedef struct HeapRootJournal {

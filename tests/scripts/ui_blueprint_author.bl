@@ -301,6 +301,23 @@ contract_document = ui.read_blueprint(contract_card, root = project)
 assert(contract_document.contract.properties[0].id == "item")
 assert(contract_document.children[1].bindings[0].conversion == "number_text")
 free(contract_document)
+// Retained virtual rows accept public value updates during their ordinary row binder.
+row_list := ui.listview()
+ui.set_items(row_list, [{id := 0, text := "First"}, {id := 1, text := "Second"}], item_size = vec2(120, 60))
+row_blueprint := ui.blueprint("{project}/{contract_card}")
+row_binds := 0
+ui.set_item_template(row_list, row_blueprint, bind = fn(row : ui_node, id : int)
+    ui.set_property(row, "item", {label := "Row {id}", quantity := id + 1})
+    assert(ui.text(row.nodes.caption) == "Row {id}")
+    snapshot := ui.get_property(row, "item")
+    assert(snapshot.label == "Row {id}")
+    free(snapshot)
+    row_binds += 1
+end, caption = "")
+free(row_blueprint)
+ui.layout(row_list, size = vec2(150, 140))
+assert(row_binds == 2)
+free(row_list)
 contract_parent := {
     control := ui.control.VBOX,
     contract := {
@@ -449,7 +466,10 @@ typed_defs := {version := 1, id := "r2", enums := [], dictionaries := [
         {id := "r", name := "region", type := "rect", default := rect(1, 2, 3, 4)}
     ]}
 ]}
-ui.save_definitions("assets/ui/typed.blitdefs", typed_defs, root = project)
+assert(ui.asset_revision("assets/ui/typed.blitdefs", root = project) == "")
+typed_revision := ui.save_definitions("assets/ui/typed.blitdefs", typed_defs, root = project, expected_revision = "")
+assert(ui.asset_revision("assets/ui/typed.blitdefs", root = project) == typed_revision)
+assert(ui.save_definitions("assets/ui/typed.blitdefs", typed_defs, root = project, expected_revision = typed_revision) == typed_revision)
 free(typed_defs)
 typed_defs = ui.read_definitions("assets/ui/typed.blitdefs", root = project)
 assert(typed_defs.dictionaries[0].fields[0].default == #12456789)

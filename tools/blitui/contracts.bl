@@ -164,7 +164,7 @@ fn describe(value : any) -> string
     else return value.path end
 end
 
-fn typed_value(owner : dict, key : string, definition : dict, depth : int) -> ui_node
+fn typed_value(owner : dict, key : string, definition : dict, depth : int, expanded : bool, heading : string) -> ui_node
     if depth > 32 then return ui.label("Value nesting limit reached") end
     value : any = get(owner, key)
     if definition.array == true then
@@ -186,6 +186,7 @@ fn typed_value(owner : dict, key : string, definition : dict, depth : int) -> ui
         schema := schema_for(definition)
         if schema == nil then return ui.label("Choose a dictionary schema") end
         fields := ui.vbox(spacing = 5)
+        ui.style(fields, horizontal = ui.align.STRETCH, child_horizontal = ui.align.STRETCH)
         for field in schema.fields then
             field_key := field.id
             if not value.contains(field_key) then
@@ -199,9 +200,10 @@ fn typed_value(owner : dict, key : string, definition : dict, depth : int) -> ui
                 end
             end
             ui.add(fields, ui.label(field.name, size = 13))
-            ui.add(fields, typed_value(value, field_key, field, depth + 1))
+            ui.add(fields, typed_value(value, field_key, field, depth + 1, true, ""))
         end
-        panel := ui.foldpanel(fields, title = schema.name, expanded = true)
+        if heading == "" then heading = schema.name end
+        panel := ui.foldpanel(fields, title = heading, expanded = expanded)
         wide(panel)
         return panel
     end
@@ -452,7 +454,7 @@ fn detail(record : dict, kind : string) -> ui_node
         ui.add(fields, array)
         if kind != "parameter" then
             ui.add(fields, ui.label("Default", size = 13))
-            ui.add(fields, typed_value(record, "default", record, 0))
+            ui.add(fields, typed_value(record, "default", record, 0, true, ""))
         end
     else if kind == "enum" then ui.add(fields, list_button("Edit Enum Values", record, "values", "member"))
     else if kind == "dict" then ui.add(fields, list_button("Edit Fields", record, "fields", "field"))
@@ -461,7 +463,7 @@ fn detail(record : dict, kind : string) -> ui_node
         ui.add(fields, signal_forwarding(record))
     else if kind == "member" then
         def := {type := "image"}
-        ui.add(fields, typed_value(record, "image", def, 0))
+        ui.add(fields, typed_value(record, "image", def, 0, true, ""))
         if props.descriptor(record.image) then ui.add(fields, text_field("Slice name", record.image, "slice", "contract_slice_name")) end
         free(def)
     else if kind == "shared" then
@@ -540,7 +542,7 @@ fn restore_page()
     if page.list != nil then arrays.refresh(page.list)
     else
         free(widget)
-        if page.kind == "value" then widget = typed_value(state.value_owner, "value", state.definition, 0)
+        if page.kind == "value" then widget = typed_value(state.value_owner, "value", state.definition, 0, true, "")
         else widget = detail(page.owner[0], page.kind) end
     end
     wide(widget)
@@ -583,8 +585,30 @@ fn show_values(owner : dict, field : string, definition : dict)
     page.definition.array = false
     element := page.definition
     create := fn() -> any return default_value(element) end
-    editor := fn(list : dict, entry : dict) -> ui_node return typed_value(entry, "value", element, 0) end
-    page.list = arrays.custom(get(owner, field), 4096, state.style, editor, value_label, create, clone_value)
+    describe := fn(value : any) -> string
+        if element.type == "dict" and value != nil then
+            schema := schema_for(element)
+            if schema != nil then
+                for member in schema.fields then
+                    if member.name == "name" and member.type == "string" then
+                        title := get(value, member.id)
+                        if title == nil then title = get(value, member.name) end
+                        if title != nil and title != "" then return title end
+                    end
+                end
+                return schema.name
+            end
+        end
+        return value_label(value)
+    end
+    editor := fn(list : dict, entry : dict) -> ui_node
+        widget := typed_value(entry, "value", element, 0, entry.expanded, describe(entry.value))
+        if element.type == "dict" and schema_for(element) != nil then
+            widget.changed.connect(fn(value : bool) entry.expanded = value end)
+        end
+        return widget
+    end
+    page.list = arrays.custom(get(owner, field), 4096, state.style, editor, describe, create, clone_value)
     widget := remove(page.list, "widget")
     state.current = page
     wide(widget)
@@ -668,7 +692,7 @@ end
 
 fn show_value()
     state.current = {kind := "value"}
-    widget := typed_value(state.value_owner, "value", state.definition, 0)
+    widget := typed_value(state.value_owner, "value", state.definition, 0, true, "")
     wide(widget)
     ui.add(body, widget)
 end
