@@ -69,7 +69,8 @@ resource's folder, the last folder used for that kind in this project, or
 the project root. Choose files inside the project; the editor does not
 silently import external paths. Font rows and theme font editors also accept
 PNG texture fonts. Choosing a PNG opens the Texture Font Editor with the
-source selected. Apply writes a new texture font resource alongside the PNG
+source selected. Spacing and line spacing can be negative to tighten glyph
+and line placement. Apply writes a new texture font resource alongside the PNG
 and assigns it to the property. You can also drag a resource onto a
 compatible property row in the inspector. Drop an image onto a ninepatch
 property to open the shared region and patch editor. Resources are referenced
@@ -185,6 +186,10 @@ button to pan, or enable **Pan** and drag with the primary button. **Fit**
 centers the preview. Each blueprint keeps its own resolution, zoom, pan,
 grid visibility and spacing, grid and pixel snapping, and alignment and layout
 guides. Switching tabs or reopening a saved blueprint restores its view.
+Grid, canvas and selection outlines, layout and alignment guides, and
+resize handles keep their screen-pixel thickness and size as the preview
+zooms. The grid shows evenly spaced multiples of its configured increment
+when individual cells would be too close to remain distinct.
 
 Click a rendered control to select it. Drag from anywhere inside a freely
 positioned control to move it; resize handles take priority. Flow containers

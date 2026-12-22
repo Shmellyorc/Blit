@@ -50,12 +50,13 @@ export fn start()
     track_toggle(lock_tool)
     track_toggle(group_tool)
     guides = canvas.create(1, 1)
+    canvas.set_filter(guides, false)
     ui.style(readout, horizontal = ui.align.STRETCH)
 end
 
 export fn page(title : string, surface : canvas) -> ui_node
     source := ui.canvasview(surface, name = "viewport_image")
-    overlay := ui.canvasview(guides, stretch = true, name = "viewport_guides")
+    overlay := ui.canvasview(guides, name = "viewport_guides")
     ui.style(source, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
     ui.style(overlay, horizontal = ui.align.STRETCH, vertical = ui.align.STRETCH)
     root := ui.panel([source, overlay], name = title)
@@ -161,11 +162,28 @@ export fn offset_at(gesture : dict, pointer : vec2) -> vec2
         moved_offset(gesture.authored.y, gesture.bounds.y, delta.y))
 end
 
+// Use integer-edged filled strips instead of rasterizing fractional one-pixel lines.
+fn pixel_line(first : vec2, last : vec2, ink : color)
+    x := math.round(math.min(first.x, last.x))
+    y := math.round(math.min(first.y, last.y))
+    right := math.round(math.max(first.x, last.x))
+    bottom := math.round(math.max(first.y, last.y))
+    draw.rect(rect(x, y, math.max(1, right - x), math.max(1, bottom - y)), ink)
+end
+
+fn pixel_box(box : rect) -> rect
+    x := math.round(box.x)
+    y := math.round(box.y)
+    return rect(x, y, math.max(1, math.round(box.x + box.width) - x),
+        math.max(1, math.round(box.y + box.height) - y))
+end
+
 fn draw_grid(screen : rect, size : vec2, view : vec2)
     spacing := ui.value(grid)
     dx := spacing * screen.width / size.x
     dy := spacing * screen.height / size.y
-    factor := math.max(1, math.ceil(9 / math.min(dx, dy)))
+    // When individual cells would merge into the same pixels, draw evenly spaced grid multiples.
+    factor := math.max(1, math.ceil(2 / math.min(dx, dy)))
     dx *= factor
     dy *= factor
     left := math.max(0, screen.x)
@@ -173,20 +191,35 @@ fn draw_grid(screen : rect, size : vec2, view : vec2)
     top := math.max(0, screen.y)
     bottom := math.min(view.y, screen.y + screen.height)
     if right <= left or bottom <= top then return end
-    x := screen.x + math.ceil((left - screen.x) / dx) * dx
-    for x < right then
-        draw.line(vec2(x, top), vec2(x, bottom), #9eb2db38)
-        x += dx
+    column := math.ceil((left - screen.x) / dx)
+    end_column := math.ceil((right - screen.x) / dx)
+    for column < end_column then
+        x := screen.x + column * dx
+        pixel_line(vec2(x, top), vec2(x, bottom), #9eb2db38)
+        column += 1
     end
-    y := screen.y + math.ceil((top - screen.y) / dy) * dy
-    for y < bottom then
-        draw.line(vec2(left, y), vec2(right, y), #9eb2db38)
-        y += dy
+    row := math.ceil((top - screen.y) / dy)
+    end_row := math.ceil((bottom - screen.y) / dy)
+    for row < end_row then
+        y := screen.y + row * dy
+        pixel_line(vec2(left, y), vec2(right, y), #9eb2db38)
+        row += 1
     end
 end
 
 fn outline(box : rect, ink : color)
-    if box.width > 0 and box.height > 0 then draw.rect(box, ink, filled = false) end
+    if box.width <= 0 or box.height <= 0 then return end
+    pixels := pixel_box(box)
+    draw.rect(rect(pixels.x, pixels.y, pixels.width, 1), ink)
+    if pixels.height > 1 then
+        draw.rect(rect(pixels.x, pixels.y + pixels.height - 1, pixels.width, 1), ink)
+    end
+    if pixels.height > 2 then
+        draw.rect(rect(pixels.x, pixels.y + 1, 1, pixels.height - 2), ink)
+        if pixels.width > 1 then
+            draw.rect(rect(pixels.x + pixels.width - 1, pixels.y + 1, 1, pixels.height - 2), ink)
+        end
+    end
 end
 
 fn draw_layout(info : dict, screen : rect, size : vec2)
@@ -194,8 +227,8 @@ fn draw_layout(info : dict, screen : rect, size : vec2)
     outline(project_rect(info.content, screen, size), #6bd4ab)
     if info.anchor != nil then
         point := project(info.anchor, screen, size)
-        draw.line(point - vec2(7, 0), point + vec2(7, 0), #ead278)
-        draw.line(point - vec2(0, 7), point + vec2(0, 7), #ead278)
+        pixel_line(point - vec2(7, 0), point + vec2(7, 0), #ead278)
+        pixel_line(point - vec2(0, 7), point + vec2(0, 7), #ead278)
     end
 end
 
@@ -206,7 +239,7 @@ fn draw_alignment_guides(node : ui_node, screen : rect, size : vec2, overlay : a
     for line in lines then
         start := project(vec2(line.x, line.y), screen, size)
         end_at := project(vec2(line.x + line.width, line.y + line.height), screen, size)
-        draw.line(start, end_at, #e8ae6b80)
+        pixel_line(start, end_at, #e8ae6b80)
     end
 end
 
@@ -218,14 +251,24 @@ export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection 
     editable : bool, overlay : any, caption : string, marquee : any)
     last_source = ui.canvas_bounds(source)
     last_layer = ui.bounds(layer)
-    actual := vec2(math.max(1, math.round(last_layer.width)), math.max(1, math.round(last_layer.height)))
+    // The overlay is drawn and presented one-to-one on integer screen pixels,
+    // even when the split panes and canvas transform have fractional geometry.
+    origin := vec2(math.floor(last_layer.x), math.floor(last_layer.y))
+    extent := vec2(math.ceil(last_layer.x + last_layer.width), math.ceil(last_layer.y + last_layer.height))
+    actual := vec2(math.max(1, extent.x - origin.x), math.max(1, extent.y - origin.y))
     if canvas.size(guides) != actual then canvas.resize(guides, convert(actual.x, "int"), convert(actual.y, "int")) end
+    if last_layer.width >= 1 and last_layer.height >= 1 then
+        fit := math.min(last_layer.width / actual.x, last_layer.height / actual.y)
+        centered := vec2(last_layer.x, last_layer.y) + (vec2(last_layer.width, last_layer.height) - actual) * 0.5
+        ui.set_canvas_transform(layer, zoom = 1 / fit, pan = origin - centered)
+    end
     draw.target(guides)
     draw.clear(#00000000)
-    screen := rect(last_source.x - last_layer.x, last_source.y - last_layer.y, last_source.width, last_source.height)
+    screen := rect(last_source.x - origin.x, last_source.y - origin.y, last_source.width, last_source.height)
     details := ""
     if screen.width > 0 and screen.height > 0 then
         if ui.value(show_grid) then draw_grid(screen, size, actual) end
+        outline(screen, #47494e)
         for node in selection then
             if node != primary then
                 outline(project_rect(ui.visible_bounds(node, preview_overlay = overlay), screen, size), #65b5ff)
@@ -248,8 +291,8 @@ export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection 
                     origin := handle_point(info.bounds, axis + 1, info.alignment)
                     if touches(info.visible_bounds, origin) then
                         point := project(origin, screen, size)
-                        draw.rect(rect(point.x - handle_radius, point.y - handle_radius, handle_radius * 2,
-                                handle_radius * 2), #65b5ff)
+                        draw.rect(rect(math.round(point.x) - handle_radius, math.round(point.y) - handle_radius,
+                                handle_radius * 2, handle_radius * 2), #65b5ff)
                     end
                 end
             end
@@ -262,10 +305,10 @@ export fn draw_guides(source : ui_node, layer : ui_node, size : vec2, selection 
         end
     end
     if marquee != nil then
-        a := marquee.first - vec2(last_layer.x, last_layer.y)
-        b := marquee.last - vec2(last_layer.x, last_layer.y)
+        a := marquee.first - origin
+        b := marquee.last - origin
         box := rect(math.min(a.x, b.x), math.min(a.y, b.y), math.abs(a.x - b.x), math.abs(a.y - b.y))
-        draw.rect(box, #65b5ff30)
+        if box.width > 0 and box.height > 0 then draw.rect(pixel_box(box), #65b5ff30) end
         outline(box, #65b5ff)
     end
     ui.set_text(readout, details)

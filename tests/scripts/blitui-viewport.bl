@@ -65,6 +65,8 @@ fn check_alignment_guides()
     add(selected, primary, adopt = false)
     snap := ui.value(viewport.snap)
     align := ui.value(viewport.align)
+    grid_visible := ui.value(viewport.show_grid)
+    ui.set_value(viewport.show_grid, false)
     ui.set_value(viewport.snap, false)
     ui.set_value(viewport.align, true)
     ui.layout(tree, size = size)
@@ -100,10 +102,203 @@ fn check_alignment_guides()
     free(pixels)
     ui.set_value(viewport.align, align)
     ui.set_value(viewport.snap, snap)
+    ui.set_value(viewport.show_grid, grid_visible)
     free(selected)
     free(tree)
     free(page)
     free(surface)
+end
+
+fn grid_strokes(pixels : image, screen : rect, clip : rect, vertical : bool, spacing_pair : vec2, reference : color) -> color
+    start := screen.x
+    cross_start := screen.y
+    spacing := spacing_pair.x
+    other_spacing := spacing_pair.y
+    low := math.max(screen.x, clip.x)
+    high := math.min(screen.x + screen.width, clip.x + clip.width)
+    cross_low := math.max(screen.y, clip.y)
+    cross_high := math.min(screen.y + screen.height, clip.y + clip.height)
+    if not vertical then
+        start = screen.y
+        cross_start = screen.x
+        spacing = spacing_pair.y
+        other_spacing = spacing_pair.x
+        low = math.max(screen.y, clip.y)
+        high = math.min(screen.y + screen.height, clip.y + clip.height)
+        cross_low = math.max(screen.x, clip.x)
+        cross_high = math.min(screen.x + screen.width, clip.x + clip.width)
+    end
+    first := convert(math.ceil(cross_low) + 3, "int")
+    last := convert(math.floor(cross_high) - 3, "int")
+    if first > last then return reference end
+    index := math.ceil((low - start) / spacing)
+    color_value := reference
+    for start + index * spacing < high then
+        location := start + index * spacing
+        index += 1
+        if location <= low + 3 or location >= high - 3 then continue end
+        coordinate := convert(math.round(location), "int")
+        for sample in first..last step 3 then
+            crossing := math.round((sample - cross_start) / other_spacing)
+            if sample == math.round(cross_start + crossing * other_spacing) then continue end
+            p := vec2(coordinate, sample)
+            delta := vec2(1, 0)
+            if not vertical then p = vec2(sample, coordinate) delta = vec2(0, 1) end
+            center := image.get_pixel(pixels, convert(p.x, "int"), convert(p.y, "int"))
+            before := image.get_pixel(pixels, convert(p.x - delta.x, "int"), convert(p.y - delta.y, "int"))
+            after := image.get_pixel(pixels, convert(p.x + delta.x, "int"), convert(p.y + delta.y, "int"))
+            assert(center != #151619, "Missing projected grid stroke")
+            assert(before == #151619 and after == #151619, "Grid stroke must be exactly one screen pixel")
+            if color_value == #00000000 then color_value = center end
+            assert(center == color_value, "Grid opacity must be independent of zoom and pan")
+        end
+    end
+    return color_value
+end
+
+fn check_overlay_strokes()
+    source_size := vec2(320, 180)
+    source := canvas.create(320, 180)
+    frame := canvas.create(640, 480)
+    page := viewport.page("Overlay pixel fixture", source)
+    defer free(page)
+    defer free(frame)
+    defer free(source)
+    position := vec2(13.25, 5.5)
+    pane := vec2(321.4, 181.6)
+    ui.layout(page, position = position, size = pane)
+    view := ui.find(page, "viewport_image")
+    layer := ui.find(page, "viewport_guides")
+    old_grid := ui.value(viewport.grid)
+    old_show := ui.value(viewport.show_grid)
+    old_align := ui.value(viewport.align)
+    old_debug := ui.value(viewport.debug)
+    defer then
+        ui.set_value(viewport.grid, old_grid)
+        ui.set_value(viewport.show_grid, old_show)
+        ui.set_value(viewport.align, old_align)
+        ui.set_value(viewport.debug, old_debug)
+    end
+    ui.set_value(viewport.grid, 8)
+    ui.set_value(viewport.show_grid, true)
+    ui.set_value(viewport.align, false)
+    ui.set_value(viewport.debug, false)
+    selected := []
+    defer free(selected)
+    draw.target(source)
+    draw.clear(#151619)
+    draw.target(nil)
+    zooms := [0.01, 0.1, 0.657516, 1, 1.01, 1.0625, 1.125, 1.15, 1.25, 1.5, 2, 2.333, 3.14159, 4, 8, 16, 64]
+    defer free(zooms)
+    ink := #00000000
+    for zoom in zooms then
+        for shift in 5 then
+            ui.set_canvas_transform(view, zoom = zoom, pan = vec2(0.25 * shift, 0.17 * shift))
+            viewport.draw_guides(view, layer, source_size, selected, nil, false, nil, "", nil)
+            guide := ui.canvas_bounds(layer)
+            pixels_size := canvas.size(viewport.guides)
+            near(guide.x, math.round(guide.x))
+            near(guide.y, math.round(guide.y))
+            near(guide.width, pixels_size.x)
+            near(guide.height, pixels_size.y)
+            draw.target(frame)
+            draw.clear(#111111)
+            ui.draw(page, position = position, size = pane)
+            draw.target(nil)
+            pixels := canvas.to_image(frame)
+            defer free(pixels)
+            screen := ui.canvas_bounds(view)
+            clip := ui.bounds(layer)
+            dx := 8 * screen.width / source_size.x
+            dy := 8 * screen.height / source_size.y
+            factor := math.max(1, math.ceil(2 / math.min(dx, dy)))
+            spacing_pair := vec2(dx * factor, dy * factor)
+            ink = grid_strokes(pixels, screen, clip, true, spacing_pair, ink)
+            ink = grid_strokes(pixels, screen, clip, false, spacing_pair, ink)
+        end
+    end
+    assert(ink != #00000000)
+
+    // Selection, handles, margins, anchor marks and marquee use the same one-to-one layer.
+    primary := ui.anchor(size = vec2(40, 30), name = "Target")
+    ui.style(primary, offset = vec2(140, 75))
+    companion := ui.panel(size = vec2(20, 30))
+    ui.style(companion, offset = vec2(200, 75))
+    tree := ui.panel([primary, companion])
+    defer free(tree)
+    ui.layout(tree, size = source_size)
+    add(selected, primary, adopt = false)
+    ui.set_value(viewport.show_grid, false)
+    selection_zooms := [0.5, 1.0, 1.15, 1.7, 2.333, 3.14159]
+    defer free(selection_zooms)
+    guide_ink := #00000000
+    for zoom in selection_zooms then
+        ui.set_canvas_transform(view, zoom = zoom, pan = vec2(0.23, 0.37))
+        ui.set_value(viewport.debug, false)
+        ui.set_value(viewport.align, false)
+        viewport.draw_guides(view, layer, source_size, selected, primary, true, nil, "", nil)
+        pixels := canvas.to_image(viewport.guides)
+        defer free(pixels)
+        frame_bounds := ui.canvas_bounds(layer)
+        screen := ui.canvas_bounds(view)
+        left := convert(math.round(screen.x - frame_bounds.x + 140 * screen.width / 320), "int")
+        right := convert(math.round(screen.x - frame_bounds.x + 180 * screen.width / 320), "int")
+        top := convert(math.round(screen.y - frame_bounds.y + 75 * screen.height / 180), "int")
+        bottom := convert(math.round(screen.y - frame_bounds.y + 105 * screen.height / 180), "int")
+        middle := convert(math.floor((left + right) * 0.5), "int")
+        assert(image.get_pixel(pixels, middle, top) == #65b5ff)
+        assert(image.get_pixel(pixels, middle, top - 1) == #00000000)
+        assert(image.get_pixel(pixels, middle, top + 1) == #00000000)
+        for y in bottom - 4..bottom + 3 then
+            for x in right - 4..right + 3 then assert(image.get_pixel(pixels, x, y) == #65b5ff) end
+        end
+        assert(image.get_pixel(pixels, right + 4, bottom + 2) == #00000000)
+        assert(image.get_pixel(pixels, right + 2, bottom + 4) == #00000000)
+        ui.set_value(viewport.debug, true)
+        viewport.draw_guides(view, layer, source_size, selected, primary, false, nil, "", nil)
+        debug_pixels := canvas.to_image(viewport.guides)
+        defer free(debug_pixels)
+        anchor_x := convert(math.round(screen.x - frame_bounds.x + 160 * screen.width / 320), "int")
+        anchor_y := convert(math.round(screen.y - frame_bounds.y + 90 * screen.height / 180), "int")
+        assert(image.get_pixel(debug_pixels, anchor_x, anchor_y) == #ead278)
+        assert(image.get_pixel(debug_pixels, anchor_x - 7, anchor_y) == #ead278)
+        assert(image.get_pixel(debug_pixels, anchor_x + 6, anchor_y) == #ead278)
+        assert(image.get_pixel(debug_pixels, anchor_x + 7, anchor_y) == #00000000)
+        ui.set_value(viewport.debug, false)
+        ui.set_value(viewport.align, true)
+        viewport.draw_guides(view, layer, source_size, selected, primary, false, nil, "", nil)
+        aligned_pixels := canvas.to_image(viewport.guides)
+        defer free(aligned_pixels)
+        sample_x := convert(math.round(screen.x - frame_bounds.x + 190 * screen.width / 320), "int")
+        if sample_x < frame_bounds.width - 2 then
+            sample := image.get_pixel(aligned_pixels, sample_x, top)
+            assert(sample != #00000000)
+            if guide_ink == #00000000 then guide_ink = sample end
+            assert(sample == guide_ink, "Alignment guide opacity must be consistent")
+            assert(image.get_pixel(aligned_pixels, sample_x, top - 1) == #00000000)
+        end
+    end
+
+    ui.set_value(viewport.align, false)
+    ui.set_value(viewport.debug, false)
+    ui.set_canvas_transform(view, zoom = 0.75, pan = vec2(0.21, 0.36))
+    marquee := {first := vec2(35.2, 28.4), last := vec2(61.8, 47.3)}
+    defer free(marquee)
+    clear(selected)
+    viewport.draw_guides(view, layer, source_size, selected, nil, false, nil, "", marquee)
+    pixels := canvas.to_image(viewport.guides)
+    defer free(pixels)
+    guide := ui.canvas_bounds(layer)
+    boundary := ui.canvas_bounds(view)
+    x := convert(math.round(boundary.x - guide.x), "int")
+    y := convert(math.round(boundary.y - guide.y + boundary.height * 0.5), "int")
+    assert(image.get_pixel(pixels, x, y) == #47494e)
+    assert(image.get_pixel(pixels, x - 1, y) == #00000000)
+    assert(image.get_pixel(pixels, x + 1, y) == #00000000)
+    mx := convert(math.round(marquee.first.x - guide.x), "int")
+    my := convert(math.round(marquee.first.y - guide.y), "int")
+    assert(image.get_pixel(pixels, mx + 5, my) == #65b5ff)
+    assert(image.get_pixel(pixels, mx + 5, my - 1) == #00000000)
 end
 
 fn check_pick_and_layout()
@@ -581,7 +776,7 @@ fn compare_pixels(root : string, handle : vec2)
     end
     overlay := canvas.to_image(viewport.guides)
     screen := ui.canvas_bounds(named("viewport_image"))
-    layer := ui.bounds(named("viewport_guides"))
+    layer := ui.canvas_bounds(named("viewport_guides"))
     handle_x := convert(math.round(screen.x - layer.x + handle.x * screen.width / 320), "int")
     handle_y := convert(math.round(screen.y - layer.y + handle.y * screen.height / 180), "int")
     assert(image.get_pixel(overlay, handle_x, handle_y) == #65b5ff)
@@ -611,6 +806,7 @@ export fn run(root : string, mode : string)
     if mode == "viewport_measure" then
         check_canvas_transform()
         check_alignment_guides()
+        check_overlay_strokes()
         check_pick_and_layout()
         check_hidden_branch(root)
         check_floating_geometry()
