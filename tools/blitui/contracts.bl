@@ -223,11 +223,26 @@ fn typed_value(owner : dict, key : string, definition : dict, depth : int, expan
         end
         widget := ui.optionbutton(labels, selected = chosen, dropdown = true, name = "contract_enum_value")
         free(labels)
-        // The callback can recover the selected stable ID after the menu closes.
-        widget.changed.connect(fn(index : int) owner[key] = schema.values[index].id end)
         free(ids)
         wide(widget)
-        return widget
+        has_images := false
+        for member in schema.values then
+            if member.image != nil then has_images = true break end
+        end
+        if not has_images then
+            widget.changed.connect(fn(index : int) owner[key] = schema.values[index].id end)
+            return widget
+        end
+        thumbnail := ui.panel(size = vec2(38, 38))
+        preview := image_preview(state.root, schema.values[chosen].image)
+        if preview != nil then ui.add(thumbnail, preview) end
+        widget.changed.connect(fn(index : int)
+            owner[key] = schema.values[index].id
+            if ui.child_count(thumbnail) > 0 then free(ui.detach(thumbnail, ui.child(thumbnail, 0))) end
+            selected := image_preview(state.root, schema.values[index].image)
+            if selected != nil then ui.add(thumbnail, selected) end
+        end)
+        return ui.hbox([thumbnail, widget], spacing = 5)
     end
     if kind == "image" or kind == "image_slice" or kind == "resource" then
         current := ""
