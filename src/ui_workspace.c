@@ -822,6 +822,14 @@ static HeapStatus add_asset_record(WorkspaceScan *scan, Value assets, const char
             Value control = {.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_CONTROL, root_kind}};
             status = put(heap, asset, "root_control", control);
             if (!status) status = put(heap, asset, "root_floating", value_bool(ui_control_has(root_kind, UI_CONTROL_FLOATING)));
+            const UiBlueprintNode *root = &definition.nodes[0];
+            for (uint32_t i = 0; i < root->property_count && !status; ++i) {
+                const UiBlueprintProperty *property = &definition.properties[root->first_property + i];
+                if (property->id == UI_PROP_NAME) {
+                    status = put_text(heap, asset, "root_name", definition.strings[property->as.index]);
+                    break;
+                }
+            }
             if (!status) status = add_blueprint_paths(scan, asset, path, false, &definition);
             if (!status) status = add_blueprint_paths(scan, asset, path, true, &definition);
         }

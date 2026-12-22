@@ -988,6 +988,22 @@ fn catalog_asset(id : any) -> any
     return catalog.assets[index]
 end
 
+fn component_names() -> dict
+    names := {}
+    if catalog != nil then
+        for asset in catalog.assets then
+            if asset.root_name != nil then names[asset.path] = asset.root_name end
+        end
+    end
+    return names
+end
+
+fn annotate_names(entries : array)
+    names := component_names()
+    defer free(names)
+    docs.annotate_names(entries, names)
+end
+
 fn match_asset_ids(paths : array[string]) -> array[int]
     ordered := copy(asset_paths)
     defer free(ordered)
@@ -1541,6 +1557,9 @@ fn refresh_inline()
         authored := inline_authored(property.name)
         value : any = authored
         if value == nil then value = property.default end
+        if authored == nil and property.name == "name" and docs.tree_node(projection[selected]).component != nil then
+            value = projection[selected].effective_name
+        end
         reset := ui.find(inline_rows, "reset_{property.name}")
         if reset != nil then ui.style(reset, enabled = authored != nil) end
         if binding.components != nil then
@@ -1901,6 +1920,7 @@ fn rebuild_hierarchy(target : int, reveal_selection : bool)
     end
     document := documents[active]
     projection = docs.rows(document.tree)
+    annotate_names(projection)
     for index in count(projection) then row_indices[document.node_ids[index]] = index end
     if row_index(target) >= 0 then
         document.selection = [target]
@@ -1969,7 +1989,8 @@ fn bind_hierarchy_row(row : ui_node, key : int)
     icons.set_row_symbol(row, symbol)
     ui.style(ui.find(row, "lock"), visible = get(document.canvas_locked, key) == true)
     ui.style(ui.find(row, "group"), visible = get(document.canvas_grouped, key) == true)
-    ui.style(ui.find(row, "warning"), visible = get(resource_problem_rows, "{document.file}:{index}") != nil)
+    ui.style(ui.find(row, "warning"), visible = projection[index].name_conflict == true or
+        get(resource_problem_rows, "{document.file}:{index}") != nil)
 end
 
 fn canvas_mark(group : bool, value : bool)
@@ -2715,8 +2736,20 @@ fn refresh_blueprint_tabs() -> string
             if issue == "" then issue = problem end
         end
     end
-    if active_reloaded then select_document(active)
-    else replace_preview() end
+    if active_reloaded then
+        select_document(active)
+    else
+        replace_preview()
+        if editing() then
+            annotate_names(projection)
+            document := documents[active]
+            for index, row in projection then
+                ui.set_item(hierarchy, document.node_ids[index], text = docs.row_name(row))
+            end
+            if selected >= 0 then ui.set_text(node_label, docs.row_name(projection[selected])) end
+            inspector_needs_sync = true
+        end
+    end
     return issue
 end
 
@@ -3108,10 +3141,13 @@ fn accept_draft(candidate : dict, selection : int) -> any
     // Property edits keep the retained items, scroll position and stable IDs.
     if candidate.projection != nil then
         try
-            caption := docs.row_name(candidate.projection[selected])
-            if caption != docs.row_name(projection[selected]) then
-                key := document.node_ids[selected]
-                ui.set_item(hierarchy, key, text = caption)
+            annotate_names(candidate.projection)
+            for index, row in candidate.projection then
+                caption := docs.row_name(row)
+                if caption != docs.row_name(projection[index]) then
+                    ui.set_item(hierarchy, document.node_ids[index], text = caption)
+                end
+                if row.name_conflict != projection[index].name_conflict then row.names_changed = true end
             end
         catch problem
             free(next)
@@ -3135,6 +3171,12 @@ fn accept_draft(candidate : dict, selection : int) -> any
         projection = remove(candidate, "projection")
         refreshing = true
         defer then refreshing = false end
+        for index, row in projection then
+            if row.names_changed == true then
+                ui.invalidate_item(hierarchy, document.node_ids[index])
+                row.names_changed = false
+            end
+        end
         ui.set_text(node_label, docs.row_name(projection[selected]))
         inspector_needs_sync = true
     end
@@ -3925,7 +3967,9 @@ fn paste_selected()
         defer free(candidate)
         entries := docs.rows(candidate.tree)
         defer free(entries)
-        docs.paste_nodes(candidate, entries, selected, clipboard)
+        names := component_names()
+        defer free(names)
+        docs.paste_nodes(candidate, entries, selected, clipboard, names)
         apply_draft(candidate, -1)
     catch problem
         report(problem)
@@ -3943,7 +3987,9 @@ fn duplicate_selected()
         defer free(candidate)
         entries := docs.rows(candidate.tree)
         defer free(entries)
-        docs.duplicate_nodes(candidate, entries, roots)
+        names := component_names()
+        defer free(names)
+        docs.duplicate_nodes(candidate, entries, roots, names)
         apply_draft(candidate, -1)
     catch problem
         report(problem)

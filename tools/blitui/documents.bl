@@ -123,25 +123,26 @@ export fn restore(document : dict, forward : bool)
     free(previous)
 end
 
-fn visit(rows : array, node : dict, parent : int, relation : string, index : int, depth : int)
+fn visit(rows : array, node : dict, parent : int, relation : string, index : int, depth : int, scope : int)
     if depth >= 64 or count(rows) >= 65536 then throw "Blueprint exceeds the hierarchy limit" end
     id := count(rows)
+    if relation == "item_template" then scope = id end
     reference := []
     add(reference, node, adopt = false)
-    add(rows, { reference := reference, parent := parent, relation := relation, index := index, after := id + 1 })
+    add(rows, { reference := reference, parent := parent, relation := relation, index := index, after := id + 1, scope := scope })
     children := node.children
     if children != nil then
-        for index in count(children) then visit(rows, children[index], id, "child", index, depth + 1) end
+        for index in count(children) then visit(rows, children[index], id, "child", index, depth + 1, scope) end
     end
-    if node.tooltip != nil then visit(rows, node.tooltip, id, "tooltip", 0, depth + 1) end
-    if node.item_template != nil then visit(rows, node.item_template, id, "item_template", 0, depth + 1) end
+    if node.tooltip != nil then visit(rows, node.tooltip, id, "tooltip", 0, depth + 1, scope) end
+    if node.item_template != nil then visit(rows, node.item_template, id, "item_template", 0, depth + 1, scope) end
     rows[id].after = count(rows)
 end
 
 export fn rows(tree : dict) -> array
     entries := []
     try
-        if count(tree) > 0 then visit(entries, tree, -1, "root", 0, 0) end
+        if count(tree) > 0 then visit(entries, tree, -1, "root", 0, 0, 0) end
     catch problem
         free(entries)
         throw problem
@@ -153,14 +154,53 @@ export fn tree_node(row : dict) -> dict
     return row.reference[0]
 end
 
+fn effective_name(node : dict, component_names : dict) -> string
+    if node.properties != nil and node.properties.name != nil then return node.properties.name end
+    if node.component != nil then
+        inherited := get(component_names, node.component)
+        if inherited != nil then return inherited end
+    end
+    return ""
+end
+
+fn scoped_names(projection : array, component_names : dict) -> dict
+    scopes := {}
+    for index, row in projection then
+        if index == row.scope then continue end
+        name := effective_name(tree_node(row), component_names)
+        if name == "" then continue end
+        if get(scopes, row.scope) == nil then scopes[row.scope] = {} end
+        previous : any = get(scopes[row.scope], name)
+        if previous == nil then previous = 0 end
+        scopes[row.scope][name] = previous + 1
+    end
+    return scopes
+end
+
+export fn annotate_names(projection : array, component_names : dict)
+    scopes := scoped_names(projection, component_names)
+    defer free(scopes)
+    for index, row in projection then
+        name := effective_name(tree_node(row), component_names)
+        row.effective_name = name
+        row.name_conflict = false
+        if index != row.scope and name != "" and get(scopes, row.scope) != nil then
+            row.name_conflict = get(scopes[row.scope], name) > 1
+        end
+    end
+end
+
 export fn row_name(row : dict) -> string
     node := tree_node(row)
     kind := ""
     if node.component != nil then kind = path.basename(node.component)
     else kind = text.replace("{node.control}", "ui.control.", "")
     end
-    if node.properties != nil and node.properties.name != nil and node.properties.name != "" then
-        return "{node.properties.name}  ·  {kind}"
+    name : any = row.effective_name
+    if name == nil and node.properties != nil then name = node.properties.name end
+    if name != nil and name != "" then
+        if row.name_conflict == true then return "{name}  ·  {kind}  ·  Duplicate name" end
+        return "{name}  ·  {kind}"
     end
     if row.relation == "item_template" then return "Row template  ·  {kind}" end
     if row.relation == "tooltip" then return "Tooltip  ·  {kind}" end
@@ -201,6 +241,28 @@ fn strip_references(node : dict) -> int
     if node.tooltip != nil then length += strip_references(node.tooltip) end
     if node.item_template != nil then length += strip_references(node.item_template) end
     return length
+end
+
+fn unique_names(node : dict, names : dict, component_names : dict)
+    name := effective_name(node, component_names)
+    if name != "" then
+        candidate := name
+        suffix := 2
+        for get(names, candidate) != nil then
+            candidate = "{name}_{suffix}"
+            suffix += 1
+        end
+        if candidate != name then
+            if node.properties == nil then node.properties = {} end
+            node.properties.name = candidate
+        end
+        names[candidate] = 1
+    end
+    if node.children != nil then
+        for child in node.children then unique_names(child, names, component_names) end
+    end
+    if node.tooltip != nil then unique_names(node.tooltip, names, component_names) end
+    // Each materialized row template owns a new named-node scope.
 end
 
 export fn detach(projection : array, id : int) -> dict
@@ -353,7 +415,7 @@ export fn insert_node(candidate : dict, projection : array, node : dict, target 
     return first
 end
 
-export fn paste_nodes(candidate : dict, projection : array, target : int, sources : array)
+export fn paste_nodes(candidate : dict, projection : array, target : int, sources : array, component_names : dict)
     parent := tree_node(projection[target])
     if parent.control == nil then throw "A linked component is edited in its own blueprint" end
     if parent.children == nil then parent.children = [] end
@@ -364,9 +426,14 @@ export fn paste_nodes(candidate : dict, projection : array, target : int, source
     end
     ids := []
     defer free(ids)
+    scopes := scoped_names(projection, component_names)
+    defer free(scopes)
+    scope := projection[target].scope
+    if get(scopes, scope) == nil then scopes[scope] = {} end
     candidate.selection = []
     for source in sources then
         child := copy(source, deep = true)
+        unique_names(child, scopes[scope], component_names)
         length := strip_references(child)
         add(parent.children, child)
         first := candidate.next_node_id
@@ -377,15 +444,19 @@ export fn paste_nodes(candidate : dict, projection : array, target : int, source
     splice_ids(candidate, position, 0, ids)
 end
 
-export fn duplicate_nodes(candidate : dict, projection : array, roots : array)
+export fn duplicate_nodes(candidate : dict, projection : array, roots : array, component_names : dict)
     copies := {}
     defer free(copies)
+    scopes := scoped_names(projection, component_names)
+    defer free(scopes)
     ids := []
     candidate.selection = []
     written := 0
     for index in roots then
         row := projection[index]
         child := copy(tree_node(row), deep = true)
+        if get(scopes, row.scope) == nil then scopes[row.scope] = {} end
+        unique_names(child, scopes[row.scope], component_names)
         length := strip_references(child)
         if get(copies, row.parent) == nil then copies[row.parent] = {} end
         copies[row.parent][row.index] = child
