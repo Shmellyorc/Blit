@@ -1,18 +1,17 @@
-import math
 import text
 import ui
 
 search := ui.textbox(name = "binding_search")
 index := ui.spinbox(0, 65535, value = 0, increment = 1, name = "binding_array_index")
-items := ui.listview(size = vec2(-1, 320), name = "binding_paths")
+items := ui.listview(size = vec2(-1, 248), name = "binding_paths")
 status := ui.label("", size = 13, name = "binding_status")
 remove_button := ui.button("Remove Binding", name = "binding_remove")
 cancel := ui.button("Cancel", name = "binding_cancel")
 apply := ui.button("Bind", name = "binding_apply")
-export view := ui.dialog(ui.vbox([ui.label("Select Binding", size = 17),
-    search, ui.hbox([ui.label("Array index", size = 13), index], spacing = 6),
-    items, status, ui.hbox([remove_button, cancel, apply], spacing = 6)], spacing = 8),
-    title = "Select Binding", size = vec2(580, 490), name = "binding_dialog")
+index_row := ui.hbox([ui.label("Array index", size = 13), index], spacing = 6)
+footer := ui.hbox([remove_button, cancel, apply], spacing = 6)
+body := ui.vbox([search, index_row, items, status, footer], spacing = 8)
+export view := ui.dialog(body, title = "Select Binding", size = vec2(580, 460), name = "binding_dialog")
 
 state : any
 
@@ -92,6 +91,11 @@ fn refresh()
         end
     end
     state.paths = paths
+    has_array := false
+    for candidate in paths then
+        if text.ends_with(candidate.type, "[]") then has_array = true break end
+    end
+    ui.style(index_row, visible = has_array)
     rows := []
     query := text.lower(ui.text(search))
     selected := -1
@@ -103,7 +107,7 @@ fn refresh()
         add(rows, {id := i, text := caption, disabled := candidate.conversion == nil})
         if selected == -1 and candidate.conversion != nil then selected = i end
     end
-    ui.set_items(items, rows, item_size = vec2(420, 26))
+    ui.set_items(items, rows, item_size = vec2(542, 26))
     free(rows)
     if selected >= 0 then ui.select_item(items, selected) end
     ui.style(apply, enabled = selected >= 0)
@@ -166,7 +170,12 @@ fn accept()
 end
 
 export fn start()
-    ui.set_items(items, [], item_size = vec2(420, 26))
+    ui.style(body, horizontal = ui.align.STRETCH, child_horizontal = ui.align.STRETCH)
+    ui.style(search, horizontal = ui.align.STRETCH)
+    ui.style(items, horizontal = ui.align.STRETCH)
+    ui.style(footer, horizontal = ui.align.END)
+    ui.set_tooltip(search, ui.tooltip(ui.label("Search public properties and fields")))
+    ui.set_items(items, [], item_size = vec2(542, 26))
     search.changed.connect(fn(value : string) refresh() end)
     index.changed.connect(fn(value : float) refresh() end)
     items.changed.connect(fn(value : int)

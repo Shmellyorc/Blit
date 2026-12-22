@@ -14,7 +14,7 @@ const symbols := [
         "slider", "progress", "text", "textarea", "option", "ninepatch", "custom", "flow",
         "hflow", "vflow", "aspect", "hsplit", "vsplit", "tabs", "fold", "canvas",
         "toggle", "vslider", "hscroll", "vscroll", "dash", "vline", "spin", "menu",
-        "color", "tree", "popup", "dialog", "window", "files", "tooltip", "brand"
+        "color", "tree", "popup", "dialog", "window", "files", "tooltip", "brand", "link"
     ]
 const columns := 12
 const pitch := 28

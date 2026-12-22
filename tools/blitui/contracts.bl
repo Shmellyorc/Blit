@@ -26,8 +26,8 @@ apply := ui.button("Apply", name = "contract_apply")
 cancel := ui.button("Cancel", name = "contract_cancel")
 tabs := ui.hbox([properties_tab, enums_tab, dicts_tab, signals_tab, shared_tab], spacing = 6)
 footer := ui.hbox([cancel, apply], spacing = 8)
-export view := ui.dialog(ui.vbox([title, tabs, back, body, note, footer], spacing = 9),
-    title = "Blueprint Properties", size = vec2(760, 580), name = "contract_dialog")
+content := ui.vbox([title, tabs, back, body, note, footer], spacing = 9)
+export view := ui.dialog(content, title = "Blueprint Properties", size = vec2(760, 580), name = "contract_dialog")
 
 state : any
 
@@ -102,7 +102,9 @@ fn text_field(label : string, owner : dict, key : string, name : string) -> ui_n
     field.changed.connect(fn(value : string) owner[key] = value end)
     caption := ui.label(label, size = 13)
     ui.style(caption, size = vec2(125, -1), vertical = ui.align.CENTER)
-    return ui.hbox([caption, field], spacing = 6)
+    row := ui.hbox([caption, field], spacing = 6)
+    wide(row)
+    return row
 end
 
 fn request(action : string, value : any, field : string, kind : string)
@@ -116,28 +118,50 @@ fn list_button(label : string, owner : dict, field : string, kind : string) -> u
     return button
 end
 
+fn unique_name(stem : string) -> string
+    used := {}
+    defer free(used)
+    if state.current != nil and state.current.list != nil then
+        for entry in state.current.list.entries then
+            if entry.value.name != nil then used[entry.value.name] = true end
+        end
+    end
+    if get(used, stem) == nil then return stem end
+    suffix := 2
+    for get(used, "{stem}_{suffix}") != nil then suffix += 1 end
+    return "{stem}_{suffix}"
+end
+
 fn make_record(kind : string) -> dict
     id := identity(kind)
     if kind == "property" or kind == "field" then
-        return {id := id, name := "property_{id}", type := "string", default := "", description := ""}
+        return {id := id, name := unique_name(kind), type := "string", default := "", description := ""}
     end
-    if kind == "parameter" then return {id := id, name := "parameter_{id}", type := "string"} end
-    if kind == "enum" then return {id := id, name := "Enum_{id}", values := []} end
-    if kind == "dict" then return {id := id, name := "Dictionary_{id}", fields := []} end
-    if kind == "member" then return {id := id, name := "VALUE_{id}"} end
-    if kind == "signal" then return {id := id, name := "signal_{id}", parameters := []} end
+    if kind == "parameter" then return {id := id, name := unique_name("parameter"), type := "string"} end
+    if kind == "enum" then return {id := id, name := unique_name("Enum"), values := []} end
+    if kind == "dict" then return {id := id, name := unique_name("Dictionary"), fields := []} end
+    if kind == "member" then return {id := id, name := unique_name("VALUE")} end
+    if kind == "signal" then return {id := id, name := unique_name("signal"), parameters := []} end
     return {path := "", id := ""}
 end
 
 fn clone_record(value : any) -> any
     value.id = identity("copy")
-    if value.name != nil then value.name = "{value.name}_copy" end
+    if value.name != nil then value.name = unique_name(value.name) end
     return value
 end
 
 fn describe(value : any) -> string
-    if value.name != nil then return value.name end
-    return value.path
+    if value.name != nil then
+        if value.type != nil then
+            kind := value.type
+            if value.array == true then kind = "{kind}[]" end
+            return "{value.name}    ·    {kind}"
+        end
+        return value.name
+    end
+    if value.path == "" then return "Choose shared definitions…"
+    else return value.path end
 end
 
 fn typed_value(owner : dict, key : string, definition : dict, depth : int) -> ui_node
@@ -366,6 +390,7 @@ end
 
 fn detail(record : dict, kind : string) -> ui_node
     fields := ui.vbox(spacing = 8)
+    ui.style(fields, horizontal = ui.align.STRETCH, child_horizontal = ui.align.STRETCH)
     if kind != "shared" then
         ui.add(fields, text_field("Name", record, "name", "contract_name"))
         ui.add(fields, text_field("Description", record, "description", "contract_description"))
@@ -528,6 +553,16 @@ fn show_list(owner : dict, field : string, kind : string)
     page.list = arrays.custom(get(owner, field), 4096, state.style, row_editor, describe, factory, clone_record)
     widget := remove(page.list, "widget")
     state.current = page
+    label := "Add {kind}"
+    if kind == "member" then label = "Add Value"
+    else if kind == "dict" then label = "Add Dictionary"
+    else if kind == "shared" then label = "Import Definitions"
+    else if kind == "property" then label = "Add Property"
+    else if kind == "field" then label = "Add Field"
+    else if kind == "enum" then label = "Add Enum"
+    else if kind == "signal" then label = "Add Signal"
+    else if kind == "parameter" then label = "Add Parameter" end
+    ui.set_text(page.list.append, "+ {label}")
     wide(widget)
     ui.add(body, widget)
 end
@@ -572,6 +607,11 @@ fn switch_tab(field : string, kind : string)
 end
 
 export fn start()
+    ui.style(content, horizontal = ui.align.STRETCH, child_horizontal = ui.align.STRETCH)
+    ui.style(body, horizontal = ui.align.STRETCH)
+    ui.style(footer, horizontal = ui.align.END)
+    ui.style(tabs, horizontal = ui.align.STRETCH)
+    ui.style(back, horizontal = ui.align.START)
     properties_tab.pressed.connect(fn() request("tab", nil, "properties", "property") end)
     enums_tab.pressed.connect(fn() request("tab", nil, "enums", "enum") end)
     dicts_tab.pressed.connect(fn() request("tab", nil, "dictionaries", "dict") end)
@@ -616,7 +656,7 @@ export fn open(contract : any, catalog : dict, root : string, file : string, sty
     state = {data := data, catalog := copy(catalog, deep = true), stack := [], root := root,
         controls := copy(controls, deep = true), style := style, accept := accept}
     state.shared = shared
-    ui.set_text(title, "Blueprint Properties — {path.basename(file)}")
+    ui.set_text(title, path.basename(file))
     ui.style(tabs, visible = true)
     ui.set_text(note, "")
     ui.style(properties_tab, visible = not shared)

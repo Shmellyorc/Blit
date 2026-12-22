@@ -105,8 +105,8 @@ copy_button := ui.button("", name = "toolbar_copy")
 paste_button := ui.button("", name = "toolbar_paste")
 delete_button := ui.button("", name = "toolbar_delete")
 import_button := ui.button("", name = "toolbar_import")
-properties_button := ui.button("Properties", name = "toolbar_properties")
-definitions_button := ui.button("Definitions", name = "toolbar_definitions")
+properties_button := ui.button("", name = "toolbar_properties")
+definitions_button := ui.button("", name = "toolbar_definitions")
 
 fn toolbar_divider() -> ui_node
     node := ui.vseparator()
@@ -129,7 +129,8 @@ command_bar := ui.hbox([
     icons.action(delete_button, "trash", "Remove selected nodes", "", vec2(46, 37)),
     toolbar_divider(),
     icons.action(import_button, "image", "Import image or font", "", vec2(46, 37)),
-    toolbar_divider(), properties_button, definitions_button
+    toolbar_divider(), icons.action(properties_button, "options", "Blueprint public properties", "Properties", vec2(132, 37)),
+    icons.action(definitions_button, "blueprint", "Shared project definitions", "Definitions", vec2(132, 37))
 ], spacing = 6, padding = vec2(8, 5), name = "command_toolbar")
 application_header := ui.vbox([menubar, ui.hseparator(), command_bar], name = "application_header")
 
@@ -1754,9 +1755,7 @@ end
 fn binding_action(property : dict, linked : bool) -> ui_node
     field := property.name
     if linked then field = property.id end
-    button := ui.button("⛓", name = "bind_{field}")
-    ui.style(button, size = vec2(34, 26))
-    ui.set_tooltip(button, ui.tooltip(ui.label("Bind to a public property")))
+    button := ui.button("", name = "bind_{field}")
     name := property.name
     kind := property.type
     array := property.array == true
@@ -1766,7 +1765,7 @@ fn binding_action(property : dict, linked : bool) -> ui_node
         defer free(target)
         open_binding(target, linked)
     end)
-    return button
+    return icons.action(button, "link", "Bind to a public property", "", vec2(34, 26))
 end
 
 fn apply_public_override(id : string, value : any, reset : bool)
@@ -1857,16 +1856,17 @@ fn linked_properties(component : string)
         if property.description != nil and property.description != "" then hint = "{property.description}\n{hint}" end
         ui.set_tooltip(label, ui.tooltip(ui.label(hint)))
         if overridden then ui.paint(label, tint = #8dc0ff) end
-        reset := ui.button("↶", name = "reset_public_{id}")
+        reset := ui.button("", name = "reset_public_{id}")
         ui.style(reset, size = vec2(30, 26), enabled = overridden)
         reset.pressed.connect(fn() apply_public_override(id, nil, true) end)
-        line := ui.hbox([label, binding_action(property, true), reset], spacing = 4)
+        line := ui.hbox([label, binding_action(property, true),
+            icons.action(reset, "undo", "Reset to source default", "", vec2(34, 26))], spacing = 4)
         wide(line)
         ui.add(group, line)
         if binding != nil then
-            bound := ui.label("⛓  {bindings.label(scope, binding)}", size = 13)
+            bound := ui.label(bindings.label(scope, binding), size = 13)
             ui.paint(bound, tint = #8dc0ff)
-            ui.add(group, bound)
+            ui.add(group, ui.hbox([icons.picture("link", 16), bound], spacing = 5))
         else if property.array != true and property.type == "bool" then
             field := ui.checkbox("", checked = value == true, name = "public_value_{id}")
             field.changed.connect(fn(value : bool) apply_public_override(id, value, false) end)
@@ -1942,10 +1942,11 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
     if active_binding != nil and node.component == nil then
         scope := binding_source()
         defer free(scope)
-        bound := ui.label("⛓  {bindings.label(scope, active_binding)}", size = 13)
+        bound := ui.label(bindings.label(scope, active_binding), size = 13)
         ui.paint(bound, tint = #8dc0ff)
         ui.style(reset, enabled = false)
-        row := ui.vbox([heading, bound], spacing = 4, name = "inline_row_{property.name}")
+        bound_row := ui.hbox([icons.picture("link", 16), bound], spacing = 5)
+        row := ui.vbox([heading, bound_row], spacing = 4, name = "inline_row_{property.name}")
         wide(row)
         ui.add(group, row)
         add(inline_bindings, binding)

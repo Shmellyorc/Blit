@@ -19,6 +19,7 @@ HeapStatus ui_workspace_copy_authoring(Heap *heap, Value from, Value to);
 const char *ui_workspace_open(UiWorkspaceContext context, Text path, Value *result);
 const char *ui_workspace_save(UiWorkspaceContext context, Text path, Value settings);
 const char *ui_workspace_assets(UiWorkspaceContext context, Value project, Value *result);
+const char *ui_workspace_definition_files(const char *root, FileNames *files);
 const char *ui_workspace_rebuild(UiWorkspaceContext context, Value project, Text changed, bool revisions,
                                  const UiAssets *validation_assets, Value *result, char issue[UI_BLUEPRINT_ERROR_BYTES]);
 
