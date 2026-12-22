@@ -214,6 +214,7 @@ region_action := icons.action(region_value, "ninepatch", "Edit texture region an
 value_actions := ui.hflow([apply_action, reset_action, browse_action, region_action], spacing = 5)
 classic_inspector := ui.vbox([remove(property_scrollbar, "strip"), value_label, edit_place, value_actions], spacing = 7)
 inline_rows := ui.vbox(spacing = 7, name = "inline_property_rows")
+inline_width := -1.0
 inline_inspector := ui.scroll(inline_rows, name = "inline_inspector")
 inline_scrollbar := scrollbars.attach(inline_inspector, "inline_inspector_scrollbar")
 inline_strip := remove(inline_scrollbar, "strip")
@@ -1493,11 +1494,15 @@ fn axis_row(binding : dict, index : int, labels : array) -> ui_node
     wide(row)
     binding.components = []
     for column, label in labels then
-        if column % 2 == 0 then ui.add(row, ui.hbox(spacing = 4)) end
+        if column % 2 == 0 then
+            pair := ui.hbox(spacing = 4)
+            wide(pair)
+            ui.add(row, pair)
+        end
         group := ui.child(row, ui.child_count(row) - 1)
         field := ui.textbox(name = "inline_{binding.field}_{label}")
         ui.select_on_focus(field)
-        ui.style(field, size = vec2(58, 26), minimum = vec2(58, 24))
+        ui.style(field, size = vec2(-1, 26), minimum = vec2(58, 24), horizontal = ui.align.STRETCH)
         ink := #c5c7cf
         if label == "X" then ink = #f19c9c
         else if label == "Y" then ink = #99dbb5 end
@@ -1685,20 +1690,26 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
     media := props.resource(kind)
     if media != "" then
         display := ui.label("", size = 12, name = "inline_path_{property.name}")
-        ui.typography(display, wrap = 210)
+        ui.typography(display, wrap = math.max(1, ui.bounds(inline_inspector).width))
+        wide(display)
         browse := ui.button("Browse…", name = "inline_browse_{property.name}")
+        wide(browse)
         browse.pressed.connect(fn() inline_resource(index, false) end)
         if media == "image" then
             binding.thumbnail = canvas.create(76, 42)
             thumb := ui.canvasview(binding.thumbnail, size = vec2(76, 42))
             dims := ui.label("", size = 12)
             region := ui.button("Edit Region…", name = "inline_region_{property.name}")
+            wide(region)
             region.pressed.connect(fn() inline_resource(index, true) end)
             preview_row := ui.hbox([thumb, dims], spacing = 6)
+            wide(preview_row)
+            wide(dims)
             binding.dimensions = ui.child(preview_row, 1)
             ui.add(row, preview_row)
             ui.add(row, display)
             actions := ui.hbox([browse, region], spacing = 6)
+            wide(actions)
             binding.region = ui.child(actions, 1)
             ui.add(row, actions)
         else
@@ -1706,6 +1717,7 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
             ui.add(row, browse)
             if media == "font" then
                 edit := ui.button("Edit Texture Font…", name = "inline_edit_texture_font")
+                wide(edit)
                 edit.pressed.connect(fn()
                     file := props.display(inline_authored(property.name), property.type)
                     if txt.lower(path.extension(file)) == "texturefont" then open_texture_font(file)
@@ -1742,6 +1754,7 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
         free(labels)
     else if property.name == "text_runs" then
         details := ui.button("Edit text runs…")
+        wide(details)
         details.pressed.connect(fn() show_classic(true) select_field(index) end)
         ui.add(row, details)
     else
@@ -1769,6 +1782,7 @@ fn rebuild_inline()
     inspector_updating = true
     defer then inspector_updating = false end
     clear(inline_bindings)
+    inline_width = -1
     edit_focus = nil
     for ui.child_count(inline_rows) > 0 then free(ui.detach(inline_rows, ui.child(inline_rows, 0))) end
     if selected < 0 then return end
@@ -1778,17 +1792,20 @@ fn rebuild_inline()
         document := documents[active]
         ref_row := selected
         warning := get(resource_problem_rows, "{document.file}:{ref_row}:component")
-        label := ui.label(component, size = 13)
-        ui.typography(label, wrap = 220)
+        label := ui.label(component, size = 13, name = "inline_component_path")
+        wide(label)
+        ui.typography(label, wrap = math.max(1, ui.bounds(inline_inspector).width))
         ui.add(inline_rows, label)
         if warning != nil then
             ui.add(inline_rows, ui.hbox([icons.picture("warning", 17), ui.label("Unresolved component", size = 13)], spacing = 6))
             locate := ui.button("Locate Component…", name = "locate_component")
+            wide(locate)
             locate.pressed.connect(fn() locate_resource(resource_key("blueprint", component), document.file, ref_row, "component") end)
             ui.add(inline_rows, locate)
         else if get(resource_problem_rows, "{document.file}:{ref_row}") != nil then
             ui.add(inline_rows, ui.hbox([icons.picture("warning", 17), ui.label("Unresolved dependency", size = 13)], spacing = 6))
             details := ui.button("Missing Resources…")
+            wide(details)
             details.pressed.connect(show_missing_resources)
             ui.add(inline_rows, details)
         end
@@ -1813,6 +1830,7 @@ fn rebuild_inline()
             if category != name then continue end
             if get(groups, name) == nil then
                 group := ui.vbox(spacing = 8)
+                wide(group)
                 open : any = get(inspector_groups, name)
                 if open == nil then open = name == "layout" or name == "content" or name == "value" end
                 first_letter := txt.upper(name[0])
@@ -4823,6 +4841,52 @@ fn sync_inline_height() -> bool
     return true
 end
 
+// Size shared inspector fields against the allocated viewport. The measured
+// content can be wider after typing or resizing, so it cannot set the pane width.
+fn sync_inline_width() -> bool
+    if classic_properties or selected < 0 then return false end
+    view_width := ui.bounds(inline_strip).width
+    if ui.scroll_limit(inline_inspector).y > 0 then
+        bar := ui.bounds(ui.child(inline_strip, 1))
+        scroll := ui.bounds(inline_inspector)
+        gap := bar.x - (scroll.x + scroll.width)
+        view_width -= bar.width + gap
+    end
+    if math.abs(view_width - inline_width) < 0.1 then return false end
+    inline_width = view_width
+    content_width := ui.bounds(inline_rows).width
+    ui.style(inline_rows, size = vec2(math.max(0, view_width), -1))
+    component := ui.find(inline_rows, "inline_component_path")
+    if component != nil then
+        ui.typography(component, wrap = math.max(1, view_width))
+    end
+    for binding in inline_bindings then
+        if binding.resource != nil then
+            row_width := ui.bounds(ui.parent(binding.resource)).width
+            ui.typography(binding.resource, wrap = math.max(1, view_width - (content_width - row_width)))
+        end
+        if binding.components == nil then continue end
+        fields := binding.components
+        for index in count(fields) then
+            if index % 2 != 0 then continue end
+            first := fields[index]
+            second := fields[index + 1]
+            pair := ui.parent(first)
+            pair_width := ui.bounds(pair).width
+            left_label := ui.bounds(ui.child(pair, 0))
+            right_label := ui.bounds(ui.child(pair, 2))
+            left := ui.bounds(first)
+            right := ui.bounds(second)
+            gap := left.x - (left_label.x + left_label.width)
+            available := view_width - (content_width - pair_width) - left_label.width - right_label.width - gap * 3
+            width := math.max(0, available * 0.5)
+            ui.style(first, size = vec2(width, left.height))
+            ui.style(second, size = vec2(width, right.height))
+        end
+    end
+    return true
+end
+
 fn sync_workspace_height() -> bool
     height := math.max(0, layout_size.y - ui.bounds(application_header).height - ui.bounds(status_bar).height - 26)
     if math.abs(ui.bounds(main_split).height - height) < 0.5 then return false end
@@ -5596,6 +5660,13 @@ export fn draw()
         if palette_changed then scrollbars.sync(palette_bar) end
         if atlas_changed and atlas.sync_layout() then ui.layout(desktop, size = layout_size) end
         if theme_changed and themes.sync_layout() then ui.layout(desktop, size = layout_size) end
+    end
+    if sync_inline_width() then
+        ui.layout(desktop, size = layout_size)
+        if scrollbars.sync(inline_scrollbar) then
+            ui.layout(desktop, size = layout_size)
+            if sync_inline_width() then ui.layout(desktop, size = layout_size) end
+        end
     end
     if editing() then
         view := image_view()

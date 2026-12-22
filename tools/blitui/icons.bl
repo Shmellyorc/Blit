@@ -66,7 +66,9 @@ export fn action(button : ui_node, symbol : string, hint : string, caption : str
     icon := picture(symbol, 24)
     decoration := icon
     if caption != "" then
-        decoration = ui.hbox([icon, ui.label(caption, name = "tool_caption")], spacing = 5)
+        label := ui.label(caption, name = "tool_caption")
+        ui.style(label, vertical = ui.align.CENTER)
+        decoration = ui.hbox([icon, label], spacing = 5)
         ui.style(decoration, horizontal = ui.align.CENTER, vertical = ui.align.CENTER)
     end
     return ui.panel([button, decoration], size = size)

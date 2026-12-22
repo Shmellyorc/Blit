@@ -846,7 +846,28 @@ fn check_number(control : ui_node, target : canvas, height : int)
         end
     end
 end
-number_target := canvas.create(120, 50)
+fn check_caption(target : canvas, caption : string, width : int, height : int)
+    button := ui.button(caption)
+    defer free(button)
+    ui.paint(button, background = #22252a)
+    ui.theme(button, text = #e9eaee)
+    ui.style(button, size = vec2(width, height), font_size = 16)
+    draw.clear(#22252a)
+    ui.draw(button)
+    actual := canvas.to_image(target)
+    defer free(actual)
+    draw.clear(#22252a)
+    size := font.measure(caption, size = 16)
+    draw.text(caption, vec2((width - size.x) * 0.5, math.round((height - size.y) * 0.5)), size = 16, color = #e9eaee)
+    expected := canvas.to_image(target)
+    defer free(expected)
+    for y in height then
+        for x in width then
+            assert(image.get_pixel(actual, x, y) == image.get_pixel(expected, x, y), "Button caption differs at {caption}, {x}, {y} (height {height})")
+        end
+    end
+end
+number_target := canvas.create(240, 50)
 draw.target(number_target)
 for height in 34..38 then
     spin := ui.spinbox(0, 1024, value = 2.0, increment = 0)
@@ -855,6 +876,12 @@ for height in 34..38 then
     box := ui.textbox("2.0")
     check_number(box, number_target, height)
     free(box)
+end
+for height in 26..38 then
+    check_caption(number_target, "Cancel", 82, height)
+    check_caption(number_target, "Apply", 72, height)
+    check_caption(number_target, "Browse…", 112, height)
+    check_caption(number_target, "Property details…", 220, height)
 end
 draw.target(nil)
 free(number_target)

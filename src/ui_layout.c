@@ -687,9 +687,10 @@ Vec2 ui_text_origin(const UiNode *node)
     if (node->kind != UI_LABEL && node->kind != UI_TEXTAREA) {
         double height = layout->height > 0 ? layout->height : layout->size;
         y += fmax(0, area.height - height) * 0.5;
-        // Center single-line editors on a logical pixel so glyphs keep their full raster height.
-        if (ui_editable(node)) y = round(y);
     }
+    // Pixel-align centered captions, including Labels placed alongside icons.
+    if (node->kind != UI_TEXTAREA && (node->kind != UI_LABEL || node->style.vertical == UI_MIDDLE))
+        y = round(y);
     return (Vec2){x - node->text_scroll.x, y - node->text_scroll.y};
 }
 

@@ -520,6 +520,113 @@ fn replay_toolbar_skin(root : string, measure : bool)
     end
 end
 
+fn check_inspector_width() -> float
+    inspector := ui.bounds(named("inline_inspector"))
+    text_row := named("inline_row_text")
+    group := ui.parent(text_row)
+    fold := ui.layout_info(ui.parent(group))
+    defer free(fold)
+    row := ui.bounds(text_row)
+    editor := ui.bounds(ui.child(text_row, 1))
+    assert(math.abs(row.width - fold.content.width) <= 1, "Property rows should fill the fold: {row.width} / {fold.content.width}")
+    assert(math.abs(editor.width - row.width) <= 1 and editor.x + editor.width <= inspector.x + inspector.width + 1)
+    reset := ui.bounds(named("reset_text"))
+    assert(math.abs(reset.x + reset.width - row.x - row.width) <= 1, "Reset button should align with right edge")
+    fields := ["size", "minimum", "offset", "padding", "margin"]
+    defer free(fields)
+    for name in fields then
+        field_row := ui.bounds(named("inline_row_{name}"))
+        labels := ["X", "Y"]
+        if name == "padding" or name == "margin" then
+            free(labels)
+            labels = ["L", "T", "R", "B"]
+        end
+        for i in count(labels) then
+            if i % 2 != 0 then continue end
+            left := ui.bounds(named("inline_{name}_{labels[i]}"))
+            right := ui.bounds(named("inline_{name}_{labels[i+1]}"))
+            assert(math.abs(left.width - right.width) <= 1, "{name} fields should divide space evenly")
+            assert(math.abs(right.x + right.width - field_row.x - field_row.width) <= 1, "{name} fields should fill their row")
+        end
+        free(labels)
+    end
+    simple_fields := ["name", "horizontal", "vertical", "spacing", "layer"]
+    defer free(simple_fields)
+    for name in simple_fields then
+        field_row := named("inline_row_{name}")
+        widget := ui.bounds(ui.child(field_row, 1))
+        box := ui.bounds(field_row)
+        reset := ui.bounds(named("reset_{name}"))
+        assert(math.abs(widget.width - box.width) <= 1, "{name} control must fill its property row")
+        assert(math.abs(reset.x + reset.width - box.x - box.width) <= 1, "{name} reset must align to the right")
+    end
+    font_row := ui.bounds(named("inline_row_font"))
+    assert(math.abs(ui.bounds(named("inline_browse_font")).width - font_row.width) <= 1)
+    assert(math.abs(ui.bounds(named("inline_edit_texture_font")).width - font_row.width) <= 1)
+    assert(inspector.x + inspector.width <= ui.bounds(named("inspector")).x + ui.bounds(named("inspector")).width)
+    return editor.width
+end
+
+fn verify_responsive_inspector()
+    tree := named("hierarchy")
+    ui.select_item(tree, 1)
+    ui.activate(named("property_details"))
+    split := ui.child(ui.child(designer.desktop, 1), 1)
+    original := ui.split_position(split)
+    ui.set_split_position(split, 0.43)
+    designer.draw()
+    style_fold := ui.parent(ui.parent(named("inline_row_font")))
+    was_open := ui.value(style_fold)
+    ui.set_value(style_fold, true)
+    designer.draw()
+    wide := check_inspector_width()
+    axis := named("inline_size_X")
+    previous := ui.text(axis)
+    ui.set_text(axis, "123456.1234")
+    designer.draw()
+    assert(check_inspector_width() == wide, "Longer drafts must not change the distribution of the pane")
+    ui.set_split_position(split, 0.9)
+    designer.draw()
+    narrow := check_inspector_width()
+    assert(wide > narrow + 100, "Inspector width should follow its resizable pane")
+    ui.set_text(axis, previous)
+    ui.set_split_position(split, 0.43)
+    designer.draw()
+    assert(math.abs(check_inspector_width() - wide) <= 1)
+    ui.set_value(style_fold, was_open)
+    ui.set_split_position(split, original)
+    ui.activate(named("property_details"))
+    ui.select_item(tree, 1, selected = false)
+    ui.select_item(tree, 0)
+    designer.draw()
+end
+
+fn verify_action_caption_alignment()
+    names := ["run_preview", "stop_preview", "add_control", "remove_control", "property_details",
+        "apply_value", "reset_property", "browse_property"]
+    defer free(names)
+    designer.draw()
+    for name in names then
+        button := named(name)
+        action := ui.parent(button)
+        caption := ui.find(action, "tool_caption")
+        assert(caption != nil)
+        label := ui.bounds(caption)
+        decoration := ui.parent(caption)
+        icon := ui.bounds(ui.child(decoration, 0))
+        group := ui.bounds(decoration)
+        bounds := ui.bounds(action)
+        if label.height <= 0 or icon.height <= 0 then continue end
+        center := label.y + label.height * 0.5
+        assert(math.abs(center - icon.y - icon.height * 0.5) <= 1,
+            "{name} caption must align with its icon: {center} / {icon.y + icon.height * 0.5}")
+        assert(math.abs(center - bounds.y - bounds.height * 0.5) <= 1,
+            "{name} caption must be vertically centered in the button")
+        assert(math.abs(group.x + group.width * 0.5 - bounds.x - bounds.width * 0.5) <= 1 and
+            group.width <= bounds.width + 1, "{name} icon and caption must fit and be horizontally centered")
+    end
+end
+
 fn verify_editor_skin()
     target := canvas.create(1280, 800)
     draw.target(target)
@@ -542,6 +649,8 @@ fn verify_editor_skin()
     draw.target(nil)
     free(pixels)
     verify_toolbar_skin(target)
+    verify_action_caption_alignment()
+    verify_responsive_inspector()
     free(target)
 end
 
