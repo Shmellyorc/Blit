@@ -432,6 +432,24 @@ def verify_texture_game(root, stage):
         assert run(bundle / game.name, stage) == "Texture font game pixels verified"
 
 
+def replay_toolbar(app, root, packaged=None):
+    prepare(root, "toolbar")
+    if packaged is None:
+        measured = run(BLIT, app, "driver.bl", "--", root, "toolbar_measure")
+    else:
+        measured = run(packaged, root, root, "toolbar_measure")
+    x, y = map(float, measured.split())
+    trace = root / "toolbar-replay.inp"
+    trace.write_bytes(INPUT_MAGIC + mouse_frame(x, y, b"\x03\x01") + mouse_frame(x, y, b"\x04\x01")
+                      + mouse_frame(2, 2) + mouse_frame(x, y)
+                      + mouse_frame(x, y, b"\x03\x01") + mouse_frame(x, y, b"\x04\x01"))
+    if packaged is None:
+        result = run(BLIT, app, "--replay-input", trace, "driver.bl", "--", root, "toolbar_replay")
+    else:
+        result = run(packaged, root, "--blit-replay-input", trace, root, "toolbar_replay")
+    assert result == EXPECTED
+
+
 def replay_hierarchy_selection(app, root, packaged=None):
     prepare(root, "hierarchy_selection")
     if packaged is None:
@@ -486,6 +504,7 @@ def main():
             project = stage / mode
             prepare(project, mode)
             assert run(BLIT, app, "driver.bl", "--", project, mode) == EXPECTED
+        replay_toolbar(app, stage / "toolbar")
         replay_hierarchy_selection(app, stage / "hierarchy-selection")
         replay_label(app, stage / "texture_font")
         verify_texture_game(stage / "texture_font", stage)
@@ -504,6 +523,7 @@ def main():
                 project = stage / f"standalone-{mode}"
                 prepare(project, mode)
                 assert run(player, project, project, mode) == EXPECTED
+            replay_toolbar(app, stage / "standalone-toolbar", packaged=player)
             replay_hierarchy_selection(app, stage / "standalone-hierarchy-selection", packaged=player)
             replay_label(app, stage / "standalone-texture_font", packaged=player)
             replay_recovery(player, app, stage / "standalone-recovery")

@@ -52,17 +52,27 @@ fn patch(part : ui.part, state : ui.state, index : int) -> dict
 end
 
 fn states(part : ui.part, idle : int) -> array
+    hover := hover_skin
+    pressed := pressed_skin
+    focused := focused_skin
+    if idle == selected_skin then
+        hover = idle
+        pressed = idle
+        focused = idle
+    end
     return [
         patch(part, ui.state.NORMAL, idle),
-        patch(part, ui.state.HOVERED, hover_skin),
-        patch(part, ui.state.PRESSED, pressed_skin),
-        patch(part, ui.state.FOCUSED, focused_skin),
+        patch(part, ui.state.HOVERED, hover),
+        patch(part, ui.state.PRESSED, pressed),
+        patch(part, ui.state.FOCUSED, focused),
         patch(part, ui.state.DISABLED, disabled_skin)
     ]
 end
 
-fn toggle_parts() -> array
-    parts := states(ui.part.BACKGROUND, idle_skin)
+fn toggle_parts(active : bool) -> array
+    idle := idle_skin
+    if active then idle = selected_skin end
+    parts := states(ui.part.BACKGROUND, idle)
     add(parts, patch(ui.part.BACKGROUND, ui.state.CHECKED, selected_skin))
     add(parts, {part := ui.part.INDICATOR, color := #00000000})
     return parts
@@ -101,7 +111,9 @@ appearance := { rules := [
         {control := ui.control.BUTTON, variation := "editor_selected_tool", style := {padding := vec2(2, 2)},
             parts := states(ui.part.BACKGROUND, selected_skin)},
         {control := ui.control.CHECKBOX, variation := "editor_tool", style := {padding := vec2(2, 2)},
-            parts := toggle_parts()},
+            parts := toggle_parts(false)},
+        {control := ui.control.CHECKBOX, variation := "editor_selected_tool", style := {padding := vec2(2, 2)},
+            parts := toggle_parts(true)},
         {control := ui.control.TEXTBOX, parts := states(ui.part.BACKGROUND, idle_skin)},
         {control := ui.control.TEXTAREA, parts := states(ui.part.BACKGROUND, idle_skin)},
         {control := ui.control.SPINBOX, parts := states(ui.part.BACKGROUND, idle_skin)},

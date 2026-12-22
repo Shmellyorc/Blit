@@ -29,7 +29,26 @@ last_source := rect(0, 0, 0, 0)
 last_layer := rect(0, 0, 0, 0)
 const handle_radius := 4
 
+export fn mark_tool(button : ui_node, selected : bool)
+    style := "editor_tool"
+    if selected then style = "editor_selected_tool" end
+    ui.set_variation(button, style)
+end
+
+fn track_toggle(button : ui_node)
+    mark_tool(button, ui.value(button))
+    button.changed.connect(fn(selected : bool) mark_tool(button, selected) end)
+end
+
 export fn start()
+    track_toggle(hand)
+    track_toggle(marquee_tool)
+    track_toggle(show_grid)
+    track_toggle(snap)
+    track_toggle(align)
+    track_toggle(debug)
+    track_toggle(lock_tool)
+    track_toggle(group_tool)
     guides = canvas.create(1, 1)
     ui.style(readout, horizontal = ui.align.STRETCH)
 end

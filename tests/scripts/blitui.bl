@@ -451,6 +451,75 @@ fn verify_group_edits(root : string)
     free(selection)
 end
 
+fn check_tool_skin(target : canvas, control : ui_node, checked : bool)
+    draw.target(target)
+    draw.clear(#111111)
+    ui.draw(designer.desktop, size = vec2(1280, 800))
+    pixels := canvas.to_image(target)
+    defer free(pixels)
+    bounds := ui.bounds(control)
+    x := convert(math.floor(bounds.x + 5), "int")
+    y := convert(math.floor(bounds.y + bounds.height * 0.5), "int")
+    background := image.get_pixel(pixels, x, y)
+    if checked then assert(background == #123f82, "{ui.name(control)} selected background was {background}")
+    else assert(background != #123f82, "{ui.name(control)} unchecked background was blue") end
+    white := false
+    for py in y - 10..y + 11 then
+        for px in convert(math.floor(bounds.x + 9), "int")..convert(math.floor(bounds.x + bounds.width - 9), "int") then
+            pixel := image.get_pixel(pixels, px, py)
+            if pixel.r > 200 and pixel.g > 200 and pixel.b > 200 then white = true end
+        end
+    end
+    assert(white, "{ui.name(control)} icon must remain visible above its background")
+    draw.target(nil)
+end
+
+fn verify_toolbar_skin(target : canvas)
+    names := ["viewport_pan", "viewport_marquee", "viewport_show_grid", "viewport_snap",
+        "viewport_alignment", "viewport_layout", "viewport_lock", "viewport_group"]
+    defer free(names)
+    for name in names then
+        control := named(name)
+        before := ui.value(control)
+        ui.set_value(control, true)
+        ui.focus(control)
+        check_tool_skin(target, control, true)
+        ui.set_value(control, false)
+        check_tool_skin(target, control, false)
+        ui.set_value(control, before)
+    end
+    ui.activate(named("viewport_select"))
+    ui.focus(named("viewport_select"))
+    check_tool_skin(target, named("viewport_select"), true)
+    ui.focus()
+end
+
+fn replay_toolbar_skin(root : string, measure : bool)
+    designer.start(path.join(root, "hangar.ui"), true)
+    magnet := named("viewport_snap")
+    ui.set_value(magnet, false)
+    designer.draw()
+    if measure then
+        box := ui.bounds(magnet)
+        print(box.x + box.width * 0.5, box.y + box.height * 0.5)
+        return
+    end
+    target := canvas.create(1280, 800)
+    defer free(target)
+    for frame in 6 then
+        input.poll()
+        designer.update(0)
+        designer.draw()
+        if frame >= 1 and frame < 5 then
+            assert(ui.value(magnet))
+            check_tool_skin(target, magnet, true)
+        else if frame == 5 then
+            assert(not ui.value(magnet))
+            check_tool_skin(target, magnet, false)
+        end
+    end
+end
+
 fn verify_editor_skin()
     target := canvas.create(1280, 800)
     draw.target(target)
@@ -472,6 +541,7 @@ fn verify_editor_skin()
     assert(image.get_pixel(pixels, x, math.floor(first.y + first.height * 0.5)) == #777982)
     draw.target(nil)
     free(pixels)
+    verify_toolbar_skin(target)
     free(target)
 end
 
@@ -1939,6 +2009,12 @@ export fn enter()
         verify_frame_theme(root)
         verify_overlay_documents(root)
         verify_texture_button_mode(root)
+    else if mode == "toolbar_measure" or mode == "toolbar_replay" then
+        replay_toolbar_skin(root, mode == "toolbar_measure")
+        if mode == "toolbar_measure" then
+            window.close()
+            return
+        end
     else if mode == "hierarchy_selection_measure" or mode == "hierarchy_selection_replay" then
         replay_hierarchy_selection(root, mode == "hierarchy_selection_measure")
         if mode == "hierarchy_selection_measure" then

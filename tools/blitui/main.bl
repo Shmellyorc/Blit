@@ -4935,9 +4935,7 @@ fn sync_preview_buttons()
 end
 
 fn sync_canvas_tools()
-    style := "editor_selected_tool"
-    if ui.value(viewport.hand) or ui.value(viewport.marquee_tool) then style = "editor_tool" end
-    ui.set_variation(viewport.select_tool, style)
+    viewport.mark_tool(viewport.select_tool, not ui.value(viewport.hand) and not ui.value(viewport.marquee_tool))
 end
 
 fn select_canvas_tool()
