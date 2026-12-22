@@ -54,6 +54,11 @@ Open multiple blueprints in document tabs. Select a row in **Hierarchy**
 to inspect the control and its exposed names. Expand an inspector section
 to edit its values directly. Press Enter to commit single-line text and
 component fields. Use the row’s reset arrow to remove its authored override.
+The Layout section's `child_vertical` and `child_horizontal` fields set a
+flow container's default cross-axis child alignment. Choose Inherit on an
+individual child's alignment (or reset it) to follow the container or theme
+default. An authored START is an explicit choice. Horizontal and vertical
+still control the selected node's placement in its parent.
 **Edit text runs** opens the Label’s rich text editor directly from its property row.
 Texture rows show a thumbnail and offer **Browse** and **Edit Region**.
 Browse opens a filtered native picker in the assigned

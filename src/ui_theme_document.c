@@ -17,6 +17,7 @@ typedef struct {
 static const ThemeField theme_fields[] = {
     STYLE(SIZE, size), STYLE(MINIMUM, minimum), STYLE(PADDING, padding), STYLE(MARGIN, margin),
     STYLE(SPACING, spacing), STYLE(HORIZONTAL, horizontal), STYLE(VERTICAL, vertical), STYLE(FONT_SIZE, font_size),
+    STYLE(CHILD_HORIZONTAL, child_horizontal), STYLE(CHILD_VERTICAL, child_vertical),
     TEXT_STYLE(TEXT_ALIGN, ALIGN, align), TEXT_STYLE(TEXT_WRAP, WRAP, wrap),
     TEXT_STYLE(LETTER_SPACING, SPACING, spacing), TEXT_STYLE(LINE_SPACING, LINE_SPACING, line_spacing),
     TEXT_STYLE(DIRECTION, DIRECTION, direction),
@@ -153,7 +154,8 @@ static bool read_style(ThemeAuthor *author, UiThemeRuleRecord *rule, Value value
                 if (!set_typography(&rule->style, field, input)) error = "invalid UI theme typography value";
             } else {
                 UiLayoutOptions layout = {0};
-                error = ui_style_property(UI_PANEL, id, input, &rule->style.style, &layout, &rule->style.fields);
+                UiKind kind = rule->control == UI_ALL ? UI_STACKPANEL : (UiKind)rule->control;
+                error = ui_style_property(kind, id, input, &rule->style.style, &layout, &rule->style.fields);
             }
         }
         if (error) break;

@@ -1431,7 +1431,8 @@ fn commit_widget(index : int, widget : ui_node)
     property := property_rows[index]
     try
         old := inline_authored(property.name)
-        inline_commit(index, props.read(property, widget, old), false)
+        value := props.read(property, widget, old)
+        inline_commit(index, value, props.alignment_choice(property) and value == nil)
     catch problem
         report(problem)
         inspector_needs_sync = true
@@ -1584,8 +1585,7 @@ fn refresh_inline()
         if binding.widget != nil then
             widget := binding.widget
             if property.choices != nil then
-                choice := find(property.choices, value)
-                if choice != nil then ui.set_value(widget, choice) end
+                ui.set_value(widget, props.choice_index(property, authored))
             else if property.type == "bool" then
                 ui.set_value(widget, value == true)
             else if property.type == "color" then
@@ -1645,7 +1645,15 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
     heading := ui.hbox([title, icons.action(reset, "undo", "Reset property", "", vec2(34, 26))], spacing = 5)
     wide(heading)
     ui.style(title, horizontal = ui.align.STRETCH)
-    ui.set_tooltip(title, ui.tooltip(ui.label("{property.name} · {property.type}")))
+    hint := "{property.name} · {property.type}"
+    if property.name == "horizontal" or property.name == "vertical" then
+        hint = "Placement in the parent. Inherit uses the container or theme default. Offset is applied afterwards."
+    else if property.name == "child_horizontal" then
+        hint = "Default horizontal alignment for children in a vertical flow. Explicit child alignment takes precedence."
+    else if property.name == "child_vertical" then
+        hint = "Default vertical alignment for children in a horizontal flow. Explicit child alignment takes precedence."
+    end
+    ui.set_tooltip(title, ui.tooltip(ui.label(hint)))
     row := ui.vbox([heading], spacing = 4, name = "inline_row_{property.name}")
     wide(row)
     kind := property.type

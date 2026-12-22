@@ -208,6 +208,8 @@ const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, unsigned
         ui_pages(node)->headers_dirty = true;
         ui_pages(node)->hovered = SIZE_MAX;
     }
+    if (!(fields & UI_STYLE_CHILD_HORIZONTAL)) style.child_horizontal = UI_ALIGN_UNSET;
+    if (!(fields & UI_STYLE_CHILD_VERTICAL)) style.child_vertical = UI_ALIGN_UNSET;
     node->authored_style = node->style = style;
     node->style_overrides = fields;
     node->range.maximum = 1;
@@ -863,8 +865,11 @@ const char *ui_set_style(UiNode *node, UiStyle style, unsigned fields)
     }
     UiStyle previous = node->style;
     bool inherited_size_changed = node->authored_style.font_size != style.font_size;
-    node->authored_style = style;
+    bool alignment_override = (fields & ~node->style_overrides & (UI_STYLE_HORIZONTAL | UI_STYLE_VERTICAL)) != 0;
     node->style_overrides |= fields;
+    if (!(node->style_overrides & UI_STYLE_CHILD_HORIZONTAL)) style.child_horizontal = UI_ALIGN_UNSET;
+    if (!(node->style_overrides & UI_STYLE_CHILD_VERTICAL)) style.child_vertical = UI_ALIGN_UNSET;
+    node->authored_style = style;
     ui_refresh_appearance(node);
     style = node->style;
     bool visibility_changed = previous.visible != style.visible;
@@ -874,7 +879,9 @@ const char *ui_set_style(UiNode *node, UiStyle style, unsigned fields)
                    previous.spacing != style.spacing || previous.columns != style.columns ||
                    visibility_changed || previous.font_size != style.font_size;
     bool arrange = !same_size(previous.offset, style.offset) || !same_size(previous.anchor, style.anchor) ||
-                   previous.horizontal != style.horizontal || previous.vertical != style.vertical;
+                   previous.horizontal != style.horizontal || previous.vertical != style.vertical ||
+                   previous.child_horizontal != style.child_horizontal || previous.child_vertical != style.child_vertical ||
+                   alignment_override;
     if (previous.layer != style.layer && node->parent) {
         node->parent->paint_dirty = true;
     }

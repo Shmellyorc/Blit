@@ -32,6 +32,9 @@ def author(project):
     assert bytes_ == (project / "assets/roundtrip.uitheme").read_bytes()
     magic, version, flags, length, checksum = struct.unpack_from("<8sHHII", bytes_)
     assert (magic, version, flags, length, checksum) == (b"BLITUT\0\0", 1, 0, len(bytes_) - 20, zlib.crc32(bytes_[20:]))
+    alignment = (project / "assets/alignment.uitheme").read_bytes()
+    assert alignment == (project / "assets/alignment-roundtrip.uitheme").read_bytes()
+    assert struct.unpack_from("<H", alignment, 8)[0] == 2
     return bytes_
 
 
@@ -327,7 +330,7 @@ def main():
         theme = project / "assets/station.uitheme"
         theme.write_bytes(original[:-1] + bytes((original[-1] ^ 1,)))
         reject(BLIT, project, "UI theme checksum failed", "main.bl")
-        theme.write_bytes(original[:8] + b"\x02\0" + original[10:])
+        theme.write_bytes(original[:8] + b"\x03\0" + original[10:])
         reject(BLIT, project, "unsupported UI theme version", "main.bl")
         bad = bytes((1, 255)) + original[22:]
         theme.write_bytes(original[:12] + struct.pack("<II", len(bad), zlib.crc32(bad)) + bad)

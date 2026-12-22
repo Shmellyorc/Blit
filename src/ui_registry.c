@@ -239,7 +239,8 @@ Text ui_default_title(UiKind kind, Text name, bool directories)
 UiStyle ui_default_style(UiKind kind)
 {
     UiStyle style = {.size = {-1, -1}, .anchor = {0.5, 0.5}, .columns = 1, .visible = true, .enabled = true,
-                     .clip = ui_control_has(kind, UI_CONTROL_CLIP)};
+                     .clip = ui_control_has(kind, UI_CONTROL_CLIP),
+                     .child_horizontal = UI_ALIGN_UNSET, .child_vertical = UI_ALIGN_UNSET};
     switch (kind) {
     case UI_SPLITPANEL: case UI_HSPLIT: case UI_VSPLIT:
         style.spacing = 6;
@@ -458,7 +459,7 @@ static const UiStyleField style_fields[] = {
 #undef STYLE
 };
 
-_Static_assert(UI_PROP_WEIGHT + 1 == sizeof style_fields / sizeof *style_fields && UI_PROP_WEIGHT < UI_PROP_LAYOUT_AXIS,
+_Static_assert(UI_PROP_STYLE_LAST + 1 == sizeof style_fields / sizeof *style_fields && UI_PROP_STYLE_LAST < UI_PROP_LAYOUT_AXIS,
                "ui.style properties must stay in the reserved ID range");
 
 bool ui_read_insets(Value value, UiInsets *insets)
@@ -481,7 +482,7 @@ bool ui_read_insets(Value value, UiInsets *insets)
 const char *ui_style_property(UiKind kind, UiPropertyId property, Value value, UiStyle *style,
                               UiLayoutOptions *options, unsigned *fields)
 {
-    if ((unsigned)property > UI_PROP_WEIGHT) return "expected a UI style property";
+    if ((unsigned)property > UI_PROP_STYLE_LAST) return "expected a UI style property";
     const UiStyleField *member = &style_fields[property];
     const UiPropertySpec *spec = &ui_property_specs[property];
     if (!ui_property_applies(kind, property)) {
@@ -523,7 +524,11 @@ static Value style_property_default(UiKind kind, UiPropertyId property)
         UiInsets insets = *(const UiInsets *)field;
         return (Value){.kind = VALUE_RECT, .as.rect = {insets.left, insets.top, insets.right, insets.bottom}};
     }
-    case TYPE_UI_ALIGN: return (Value){.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_ALIGN, *(const UiAlign *)field}};
+    case TYPE_UI_ALIGN: {
+        UiAlign align = *(const UiAlign *)field;
+        if (align == UI_ALIGN_UNSET) return (Value){.kind = VALUE_NIL};
+        return (Value){.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_ALIGN, align}};
+    }
     case TYPE_FLOAT: return (Value){.kind = VALUE_FLOAT, .as.decimal = *(const double *)field};
     case TYPE_BOOL: return value_bool(*(const bool *)field);
     case TYPE_INT: return value_integer(*(const int *)field);
@@ -533,7 +538,7 @@ static Value style_property_default(UiKind kind, UiPropertyId property)
 
 Value ui_property_default(UiKind kind, UiPropertyId property)
 {
-    if ((unsigned)property <= UI_PROP_WEIGHT) return style_property_default(kind, property);
+    if ((unsigned)property <= UI_PROP_STYLE_LAST) return style_property_default(kind, property);
     switch (property) {
     case UI_PROP_LAYOUT_AXIS: return (Value){.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_AXIS, ui_default_layout_options().axis}};
     case UI_PROP_RATIO: return (Value){.kind = VALUE_FLOAT, .as.decimal = ui_default_layout_options().ratio};
@@ -575,6 +580,7 @@ Text ui_property_default_rule(UiKind kind, UiPropertyId property)
         if (kind == UI_SPINBOX) return text_from_cstr("spinbox_increment");
         break;
     case UI_PROP_ACTIVE_TAB: return text_from_cstr("first_child");
+    case UI_PROP_CHILD_HORIZONTAL: case UI_PROP_CHILD_VERTICAL: return text_from_cstr("child_alignment");
     default: break;
     }
     return (Text){0};
@@ -603,7 +609,8 @@ bool ui_valid_style(UiStyle style)
            valid_pair(UI_PROP_OFFSET, style.offset) && valid_pair(UI_PROP_ANCHOR, style.anchor) &&
            ui_valid_insets(style.padding) && ui_valid_insets(style.margin) &&
            ui_property_number_valid(UI_PROP_SPACING, style.spacing) && ui_property_number_valid(UI_PROP_FONT_SIZE, style.font_size) &&
-           ui_property_number_valid(UI_PROP_COLUMNS, style.columns);
+           ui_property_number_valid(UI_PROP_COLUMNS, style.columns) &&
+           (unsigned)style.child_horizontal <= UI_ALIGN_COUNT && (unsigned)style.child_vertical <= UI_ALIGN_COUNT;
 }
 
 bool ui_valid_layout_options(UiLayoutOptions options)

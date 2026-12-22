@@ -9377,7 +9377,7 @@ static const char *native_ui_style(UiNode *node, const Slot *args)
     bool layout = args[UI_PROP_MAXIMUM + 1].bound || args[UI_PROP_WEIGHT + 1].bound;
     UiLayoutOptions options = layout ? ui_layout_options(node) : (UiLayoutOptions){0};
     unsigned fields = 0;
-    for (unsigned i = 0; i <= UI_PROP_WEIGHT; ++i) {
+    for (unsigned i = 0; i <= UI_PROP_STYLE_LAST; ++i) {
         if (!args[i + 1].bound) continue;
         const char *failure = ui_style_property(ui_kind(node), (UiPropertyId)i, args[i + 1].value, &style, &options, &fields);
         if (failure) return failure;
@@ -9631,6 +9631,14 @@ static bool native_ui_theme_style(Vm *vm, const Frame *frame, UiThemeResource *t
     if (args[11].bound) {
         style.text_fields |= UI_TEXT_ALIGN;
         style.text.align = (TextAlign)args[11].value.as.enumeration.integer;
+    }
+    UiKind style_kind = kind == UI_ALL ? UI_STACKPANEL : kind;
+    UiLayoutOptions layout = {0};
+    for (unsigned i = 13; i <= 14; ++i) {
+        if (!args[i].bound) continue;
+        UiPropertyId property = i == 13 ? UI_PROP_CHILD_HORIZONTAL : UI_PROP_CHILD_VERTICAL;
+        const char *failure = ui_style_property(style_kind, property, args[i].value, &style.style, &layout, &style.fields);
+        if (failure) return ui_failure(vm, frame, NATIVE_UI_THEME_STYLE, failure);
     }
     Text variation = args[12].bound ? value_string_text(args[12].value) : (Text){0};
     return ui_failure(vm, frame, NATIVE_UI_THEME_STYLE,

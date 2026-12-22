@@ -1599,6 +1599,7 @@ static const ParameterInfo ui_theme_style_parameters[] = {
     GAME_PARAMETER("horizontal", TYPE_UI_ALIGN), GAME_PARAMETER("vertical", TYPE_UI_ALIGN),
     GAME_PARAMETER("font", TYPE_ANY), GAME_PARAMETER("font_size", TYPE_FLOAT), GAME_PARAMETER("text_align", TYPE_FONT_ALIGN),
     GAME_PARAMETER("variation", TYPE_STRING),
+    GAME_PARAMETER("child_horizontal", TYPE_UI_ALIGN), GAME_PARAMETER("child_vertical", TYPE_UI_ALIGN),
 };
 static const ParameterInfo ui_theme_colors_parameters[] = {
     GAME_PARAMETER("theme", TYPE_UI_THEME), GAME_PARAMETER("control", TYPE_UI_CONTROL),
@@ -2663,7 +2664,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_FOCUSED] = {TEXT("focused"), NULL, 0, 0, TYPE_ANY},
     [NATIVE_UI_ACTIVATE] = {TEXT("activate"), ui_node_parameters, 1, 1, TYPE_VOID},
     [NATIVE_UI_THEME_CREATE] = {TEXT("theme_create"), NULL, 0, 0, TYPE_UI_THEME},
-    [NATIVE_UI_THEME_STYLE] = {TEXT("theme_style"), ui_theme_style_parameters, 2, 13, TYPE_VOID},
+    [NATIVE_UI_THEME_STYLE] = {TEXT("theme_style"), ui_theme_style_parameters, 2, sizeof ui_theme_style_parameters / sizeof *ui_theme_style_parameters, TYPE_VOID},
     [NATIVE_UI_THEME_COLORS] = {TEXT("theme_colors"), ui_theme_colors_parameters, 2, 11, TYPE_VOID},
     [NATIVE_UI_THEME_SKIN] = {TEXT("theme_skin"), ui_theme_skin_parameters, 2, 8, TYPE_VOID},
     [NATIVE_UI_SET_THEME] = {TEXT("set_theme"), ui_set_theme_parameters, 2, 2, TYPE_VOID},

@@ -418,7 +418,7 @@ static const char *node_layout(const NodeProperties *properties, UiStyle *style,
             style->vertical = UI_STRETCH;
         }
     }
-    for (unsigned i = 0; i <= UI_PROP_WEIGHT; ++i) {
+    for (unsigned i = 0; i <= UI_PROP_STYLE_LAST; ++i) {
         const UiBlueprintProperty *property = properties->by_id[i];
         if (!property) continue;
         const char *failure = ui_style_property(kind, property->id, property->as.value, style, layout, fields);

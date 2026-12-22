@@ -37,8 +37,8 @@ typedef enum {
     UI_POPUPMENU, UI_MENUBAR, UI_MENUITEM, UI_FILEDIALOG, UI_TOOLTIP, UI_CONTROL_COUNT,
 } UiKind;
 
-typedef enum { UI_START, UI_MIDDLE, UI_END, UI_STRETCH } UiAlign;
-enum { UI_ALIGN_COUNT = UI_STRETCH + 1 };
+typedef enum { UI_START, UI_MIDDLE, UI_END, UI_STRETCH, UI_ALIGN_UNSET } UiAlign;
+enum { UI_ALIGN_COUNT = UI_ALIGN_UNSET };
 typedef enum { UI_AXIS_HORIZONTAL, UI_AXIS_VERTICAL, UI_AXIS_COUNT } UiAxis;
 typedef enum {
     UI_IMAGE_STRETCH, UI_IMAGE_FIT, UI_IMAGE_COVER, UI_IMAGE_CENTER, UI_IMAGE_TILE, UI_IMAGE_MODE_COUNT,
@@ -107,6 +107,8 @@ typedef struct {
     double font_size;
     UiAlign horizontal;
     UiAlign vertical;
+    UiAlign child_horizontal;
+    UiAlign child_vertical;
     int columns;
     int layer;
     bool visible;
@@ -118,6 +120,8 @@ enum {
     UI_STYLE_SIZE = 1u << 0, UI_STYLE_MINIMUM = 1u << 1, UI_STYLE_PADDING = 1u << 2,
     UI_STYLE_MARGIN = 1u << 3, UI_STYLE_SPACING = 1u << 4, UI_STYLE_HORIZONTAL = 1u << 5,
     UI_STYLE_VERTICAL = 1u << 6, UI_STYLE_FONT_SIZE = 1u << 7,
+    UI_STYLE_CHILD_HORIZONTAL = 1u << 8, UI_STYLE_CHILD_VERTICAL = 1u << 9,
+    UI_STYLE_FIELDS = (UI_STYLE_CHILD_VERTICAL << 1) - 1,
 };
 
 enum { UI_CHILD_LIMIT = 4096, UI_DEPTH_LIMIT = 64 };

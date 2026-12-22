@@ -717,6 +717,17 @@ static Vec2 aligned_anchor(UiAlign horizontal, UiAlign vertical)
     return (Vec2){alignment(horizontal), alignment(vertical)};
 }
 
+// The flow-axis placement and stretch distribution remain local to each child.
+static UiAlign flow_cross_alignment(const UiNode *parent, const UiNode *child, bool horizontal)
+{
+    unsigned explicit_field = horizontal ? UI_STYLE_VERTICAL : UI_STYLE_HORIZONTAL;
+    UiAlign inherited = horizontal ? parent->style.child_vertical : parent->style.child_horizontal;
+    UiPropertyId property = horizontal ? UI_PROP_CHILD_VERTICAL : UI_PROP_CHILD_HORIZONTAL;
+    if (inherited != UI_ALIGN_UNSET && !(child->style_overrides & explicit_field) &&
+        ui_property_applies(parent->kind, property)) return inherited;
+    return horizontal ? child->style.vertical : child->style.horizontal;
+}
+
 static Vec2 flow_anchor(bool horizontal, UiAlign x, UiAlign y)
 {
     return (Vec2){horizontal ? 0 : alignment(x), horizontal ? alignment(y) : 0};
@@ -844,7 +855,9 @@ static void arrange_line(UiNode *node, Rect area, bool horizontal, size_t first,
         double weight = extra > 0 ? stretch_weight(child, horizontal) : 0;
         double share = weight > 0 ? weight * extra : 0;
         if (share > 0 && ui_layout_override(child)) share = fmin(stretch_room(child, horizontal), share);
-        UiAlign x = child->style.horizontal, y = child->style.vertical;
+        UiAlign cross = flow_cross_alignment(node, child, horizontal);
+        UiAlign x = horizontal ? child->style.horizontal : cross;
+        UiAlign y = horizontal ? cross : child->style.vertical;
         if (node->kind == UI_POPUPMENU) x = UI_STRETCH;
         if (horizontal) {
             slot.width = outer.x + share;
@@ -1274,8 +1287,11 @@ UiLayoutDetails ui_layout_details(const UiNode *node, const UiNode *preview_over
         UiAlign x = node->style.horizontal, y = node->style.vertical;
         ChildLayout layout = child_layout(parent);
         if (layout == CHILD_SPLIT) details.alignment = flow_anchor(ui_split_horizontal(parent), x, y);
-        else if (layout == CHILD_HORIZONTAL || layout == CHILD_VERTICAL)
-            details.alignment = flow_anchor(layout == CHILD_HORIZONTAL, x, y);
+        else if (layout == CHILD_HORIZONTAL || layout == CHILD_VERTICAL) {
+            bool horizontal = layout == CHILD_HORIZONTAL;
+            UiAlign cross = flow_cross_alignment(parent, node, horizontal);
+            details.alignment = flow_anchor(horizontal, horizontal ? x : cross, horizontal ? cross : y);
+        }
         else details.alignment = overlay_anchor(parent, x, y);
         details.independent_position = layout == CHILD_OVERLAY && !ui_collection(parent) &&
                                        node != preview_overlay && ui_in_flow(node);

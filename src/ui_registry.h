@@ -68,6 +68,7 @@ typedef enum {
 #define STYLE(id, name, field, type, parameter, group, kinds, domain, lo, hi, special, flag, storage) UI_PROP_##id,
 #include "ui_style_properties.def"
 #undef STYLE
+    UI_PROP_STYLE_LAST = UI_PROP_CHILD_VERTICAL,
     UI_PROP_LAYOUT_AXIS = 32, UI_PROP_RATIO, UI_PROP_SPLIT,
     UI_PROP_NAME, UI_PROP_TEXT, UI_PROP_TITLE, UI_PROP_FONT, UI_PROP_TEXT_ALIGN, UI_PROP_TEXT_WRAP,
     UI_PROP_LETTER_SPACING, UI_PROP_LINE_SPACING, UI_PROP_DIRECTION, UI_PROP_TINT, UI_PROP_BACKGROUND,

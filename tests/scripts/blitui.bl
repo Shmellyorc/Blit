@@ -604,6 +604,63 @@ fn verify_responsive_inspector()
     designer.draw()
 end
 
+fn verify_child_alignment(root : string)
+    file := "child-alignment.ui"
+    tree := {control := ui.control.PANEL, properties := {background := #1a2c44}, children := [
+        {control := ui.control.HBOX, properties := {size := vec2(80, 40), spacing := 2}, children := [
+            {control := ui.control.PANEL, properties := {background := #dca050},
+                children := [{control := ui.control.PANEL, properties := {size := vec2(10, 6)}}]},
+            {control := ui.control.PANEL, properties := {background := #31ad77},
+                children := [{control := ui.control.PANEL, properties := {size := vec2(12, 10)}}]}
+        ]}
+    ]}
+    ui.save_blueprint(file, tree, root = root)
+    free(tree)
+    designer.open_workspace(path.join(root, file))
+    hierarchy := named("hierarchy")
+    ui.select_item(hierarchy, 1)
+    designer.draw()
+    picker := ui.child(select_property("child_vertical"), 1)
+    assert(ui.value(picker) == 0)
+    modes := [ui.align.START, ui.align.CENTER, ui.align.END, ui.align.STRETCH]
+    defer free(modes)
+    positions := [rect(0, 0, 10, 6), rect(0, 17, 10, 6), rect(0, 34, 10, 6), rect(0, 0, 10, 40)]
+    defer free(positions)
+    for index, mode in modes then
+        ui.set_value(picker, index + 1)
+        designer.draw()
+        ui.activate(named("save_button"))
+        saved := ui.read_blueprint(file, root = root)
+        assert(saved.children[0].properties.child_vertical == mode)
+        live := ui.preview_blueprint(file, saved, root = root)
+        ui.layout(live, size = vec2(320, 180))
+        assert(ui.bounds(ui.child(ui.child(live, 0), 0)) == positions[index])
+        free(live)
+        free(saved)
+        verify_pixels(root, file)
+    end
+    ui.set_value(picker, 2)
+    designer.draw()
+    ui.select_item(hierarchy, 2)
+    child_picker := ui.child(select_property("vertical"), 1)
+    assert(ui.value(child_picker) == 0)
+    ui.set_value(child_picker, 1)
+    designer.draw()
+    ui.activate(named("save_button"))
+    saved := ui.read_blueprint(file, root = root)
+    assert(saved.children[0].children[0].properties.vertical == ui.align.START)
+    free(saved)
+    verify_pixels(root, file)
+    ui.activate(named("reset_vertical"))
+    designer.draw()
+    assert(ui.value(child_picker) == 0)
+    ui.activate(named("save_button"))
+    saved = ui.read_blueprint(file, root = root)
+    assert(saved.children[0].children[0].properties.vertical == nil)
+    free(saved)
+    verify_pixels(root, file)
+end
+
 fn verify_inspector_metadata(root : string)
     controls := ui.controls()
     defer free(controls)
@@ -2211,6 +2268,7 @@ export fn enter()
     else if mode == "inspector_metadata" then
         designer.start(root, true)
         verify_inspector_metadata(root)
+        verify_child_alignment(root)
     else if mode == "workspace" then
         designer.start(root, true)
         verify_project_asset_identity(root)

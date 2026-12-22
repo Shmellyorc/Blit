@@ -42,17 +42,31 @@ export fn display(value : any, kind : string) -> string
     return "{value}"
 end
 
+export fn alignment_choice(property : dict) -> bool
+    return property.type == "ui_align"
+end
+
+export fn choice_index(property : dict, authored : any) -> int
+    value : any = authored
+    offset := 0
+    if alignment_choice(property) then
+        if authored == nil then return 0 end
+        offset = 1
+    else if value == nil then value = property.default end
+    match := find(property.choices, value)
+    if match == nil then return 0 end
+    return match + offset
+end
+
 export fn editor(property : dict, authored : any) -> ui_node
     value : any = authored
     if value == nil then value = property.default end
     kind := property.type
     if property.choices != nil then
         labels := []
+        if alignment_choice(property) then add(labels, "Inherit") end
         for choice in property.choices then add(labels, "{choice}") end
-        match := find(property.choices, value)
-        selected := 0
-        if match != nil then selected = match end
-        picker := ui.optionbutton(labels, selected = selected, dropdown = true)
+        picker := ui.optionbutton(labels, selected = choice_index(property, authored), dropdown = true)
         free(labels)
         return picker
     end
@@ -80,7 +94,14 @@ export fn editor(property : dict, authored : any) -> ui_node
 end
 
 export fn read(property : dict, editor : ui_node, original : any) -> any
-    if property.choices != nil then return property.choices[ui.value(editor)] end
+    if property.choices != nil then
+        index := ui.value(editor)
+        if alignment_choice(property) then
+            if index == 0 then return nil end
+            index -= 1
+        end
+        return property.choices[index]
+    end
     kind := property.type
     if kind == "bool" or kind == "color" then return ui.value(editor) end
     if kind == "string" then return ui.text(editor) end

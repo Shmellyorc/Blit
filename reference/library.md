@@ -1674,7 +1674,7 @@ the array. If the call fails, you still own your controls and the array.
 | Container | Layout |
 | --- | --- |
 | `ui.panel`, `ui.stack`, `ui.padding` | Overlay children in a shared content rectangle. Padding reserves space inside the container. |
-| `ui.stackpanel`, `ui.hbox`, `ui.vbox` | Lay out children in a horizontal or vertical sequence. StackPanel takes `axis`, defaulting to `ui.axis.HORIZONTAL`. Stretch children share extra space on the flow axis. |
+| `ui.stackpanel`, `ui.hbox`, `ui.vbox` | Lay out children in a horizontal or vertical sequence. StackPanel takes `axis`, defaulting to `ui.axis.HORIZONTAL`. Stretch children share extra space on the flow axis. Use the cross-axis child alignment style to set a default for all children. |
 | `ui.flowpanel`, `ui.hflow`, `ui.vflow` | Wrap visible children onto new lines when the layout reaches the available main-axis size. Spacing separates items and lines. FlowPanel takes the same `axis` option as StackPanel. |
 | `ui.aspectratiopanel` | Fits a content rectangle of the requested `ratio` inside its available area. The ratio is width divided by height and defaults to 1. Set the panel's `anchor` to position that rectangle. |
 | `ui.splitpanel`, `ui.hsplit`, `ui.vsplit` | Lay out up to two panes around a draggable divider. Responsive controls measure against their allocated pane. Spacing defines the divider thickness and defaults to 6 pixels. SplitPanel takes `axis`, defaulting to horizontal. All three accept initial `position` from 0 to 1. |
@@ -1711,7 +1711,7 @@ intrinsic size and the layout of overlay children.
 | `ui.get_tooltip(node) -> any` | Return the node's borrowed tooltip, or nil. |
 | `ui.child_count(node)`, `ui.name(node)`, `ui.text(node)` | Read child count, name or text. |
 | `ui.set_text(node, text)`, `ui.set_font(node, font)` | Replace a text control's contents or retain a font for this subtree. Labels accept color runs. Other text controls accept strings. Pass nil to inherit a font again. |
-| `ui.style(node, size, minimum, offset, padding, margin, horizontal : ui.align, vertical : ui.align, spacing, visible, enabled, clip, columns, anchor, layer, font_size, maximum, stretch_weight)` | Changes supplied values only. Use `ui.align.START`, `CENTER`, `END` or `STRETCH` on either axis. Use `-1` on either size axis for automatic sizing, and font size zero to inherit. An explicit size takes precedence over stretch. |
+| `ui.style(node, size, minimum, offset, padding, margin, horizontal : ui.align, vertical : ui.align, spacing, visible, enabled, clip, columns, anchor, layer, font_size, maximum, stretch_weight, child_horizontal : ui.align, child_vertical : ui.align)` | Changes supplied values only. Use `ui.align.START`, `CENTER`, `END` or `STRETCH` on either axis. Use `-1` on either size axis for automatic sizing, and font size zero to inherit. An explicit size takes precedence over stretch. |
 | `ui.layout(node, position = vec2(0, 0), size = vec2(-1, -1)) -> rect` | Measures and arranges the tree. Supply available size per axis or let the root use its natural or explicit size. Can run without a display. |
 | `ui.bounds(node)`, `ui.position(node)`, `ui.scroll_offset(node)`, `ui.set_scroll(node, offset)` | Read the last laid-out bounds in root coordinates or the position relative to the parent. Scroll offsets are in pixels and are clamped to the content during layout. |
 | `ui.scroll_limit(node) -> vec2` | Read the largest horizontal and vertical pixel offsets allowed by the last layout. Virtualized collections scroll vertically. A control with no scrollable content returns `vec2(0, 0)`. |
@@ -1721,6 +1721,22 @@ intrinsic size and the layout of overlay children.
 | `ui.pick(root, position, preview_overlay = nil, viewport) -> any` | Pick a borrowed node visually in root coordinates after layout, including passive and disabled controls. Uses draw order, visibility, clipping, and the active overlay stack. Pass a retained `preview_overlay` after a preview draw to pick from its sampled layers. Supply the original `viewport` rectangle when picking a preview drawn to another target. Returns nil if no node is available at the point. |
 | `ui.split_position(node)`, `ui.set_split_position(node, position)` | Read or set the requested divider fraction. Dragging and the focused divider's axis arrow keys update this value. The arranged divider respects pane minima when space permits. |
 | `ui.set_canvas(node, canvas, stretch = false)` | Rebinds a CanvasView. Pass nil to clear the source. A canvas uses its own filter setting. |
+
+A horizontal flow (HBox, HFlow, horizontal StackPanel or FlowPanel) uses
+`child_vertical` for its default child alignment. A vertical flow (VBox,
+VFlow, vertical StackPanel or FlowPanel) uses `child_horizontal`. In a
+wrapped flow, each line supplies its own cross-axis space. An explicitly
+set child's cross-axis alignment takes precedence, including START. If
+the container leaves the default unset, children use their resolved
+individual alignment. The container's own horizontal and vertical
+properties still place the container in its parent.
+
+```blit
+row := ui.hbox([ui.label("Status"), ui.button("Ready")], size = vec2(220, 40))
+ui.style(row, child_vertical = ui.align.CENTER)
+ui.style(ui.child(row, 0), vertical = ui.align.START)
+```
+
 
 To save a styled Label in a blueprint, set its `text_runs` property to
 an array of strings and `{text, color}` records. The saved runs use the
@@ -2134,7 +2150,7 @@ camera. Layout and typography queries can be exercised before opening a GPU.
 | `ui.save_theme(path : string, document : dict, root : string = project, expected_revision : string, authoring : bool = false) -> string` | Validates a theme document and its resources, writes a portable `.uitheme` asset, and returns its content revision. Authoring mode validates the document structure and defers media checks. |
 | `ui.preview_theme(document : dict, root : string = project, repair_from : dict, authoring : bool = false) -> ui_theme` | Prepares a draft as a retained theme. Use `repair_from` with ordinary validation to preview a repair while tolerating still-missing references from the previous document. Authoring mode previews the available media while preserving unresolved references in the draft. |
 | `ui.theme_info() -> dict` | Returns owned metadata for the editable style fields and palette names in a binary theme rule. Free the result after use. |
-| `ui.theme_style(theme, control, size, minimum, padding, margin, spacing, horizontal, vertical, font, font_size, text_align, variation = "")` | Sets supplied layout and typography defaults. Use `ui.align` for placement, `font.align` for text, and nil to clear the rule's font. |
+| `ui.theme_style(theme, control, size, minimum, padding, margin, spacing, horizontal, vertical, font, font_size, text_align, variation = "", child_horizontal : ui.align, child_vertical : ui.align)` | Sets supplied layout and typography defaults. Use `ui.align` for placement, `font.align` for text, and nil to clear the rule's font. |
 | `ui.theme_colors(theme, control, text, surface, hover, pressed, disabled, accent, focus, background, variation = "")` | Sets supplied palette colors. Surface and interaction colors apply to built-in controls. Accent colors apply to indicators and focus colors apply to the focus outline. Use background for a flat fill on any node. |
 | `ui.theme_skin(theme, control, normal, hover, pressed, disabled, borders, focused)` | Replaces the rule's complete skin. Missing states use normal. Omit all images to clear the rule's skin. Optional borders apply ninepatch to every supplied image and must fit each one. |
 | `ui.theme_skin_part(theme, control, part, paint, state = ui.state.NORMAL, patch, variation = "")` | Sets or clears a component paint for a control and state. Use `ui.control.ALL` for a general rule or supply a variation name for a named rule. |

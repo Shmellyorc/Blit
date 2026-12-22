@@ -209,9 +209,15 @@ end
 fn refresh_styles(selection : int)
     rows := []
     current := rule()
+    present := false
     if current != nil then
+        allowed := {}
+        defer free(allowed)
+        for property in control_info.properties then allowed[property.name] = true end
         for index in count(metadata.style) then
             field := read_style_key(index)
+            if current.control != ui.control.ALL and style_group(index) == "style" and get(allowed, field.name) != true then continue end
+            if selection == index then present = true end
             group := get(current, style_group(index))
             caption := text.replace(field.name, "_", " ")
             if style_group(index) == "colors" then caption = "Palette · {caption}" end
@@ -221,7 +227,7 @@ fn refresh_styles(selection : int)
     end
     ui.set_items(styles, rows, item_size = vec2(180, 24))
     free(rows)
-    if current != nil and selection >= 0 and selection < count(metadata.style) then
+    if present then
         ui.select_item(styles, selection)
         style_widget(selection)
     else
@@ -467,7 +473,8 @@ fn change_style(reset : bool)
         else
             value := props.read(field, widget, get(group, field.name))
             if field.type == "font" then value = pickers.resource_path(project_root, value) end
-            group[field.name] = value
+            if props.alignment_choice(field) and value == nil then remove(group, field.name)
+            else group[field.name] = value end
         end
         accept(candidate, rule_index)
     catch problem
