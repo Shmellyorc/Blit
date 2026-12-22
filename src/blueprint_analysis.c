@@ -148,6 +148,26 @@ BlueprintOrigin blueprint_property_origin(Program *program, BlueprintOrigin orig
     return result;
 }
 
+BlueprintOrigin blueprint_enum_origin(Program *program, BlueprintOrigin origin, Text name, Text member)
+{
+    Heap heap = {0};
+    Value contract;
+    BlueprintOrigin result = {0};
+    if (name.data && !blueprint_contract_decode(origin, &heap, &contract)) {
+        Value schema = ui_contract_find_name(&heap, ui_contract_field(&heap, contract, "enums"), name);
+        if (schema.kind == VALUE_DICT) {
+            result = origin;
+            result.data_element = TYPE_STRING;
+            result.data_schema = copy_text(&program->arena, value_string_text(ui_contract_field(&heap, schema, "id")));
+            Value entry = ui_contract_find_name(&heap, ui_contract_field(&heap, schema, "values"), member);
+            if (entry.kind == VALUE_DICT)
+                result.enum_member = copy_text(&program->arena, value_string_text(ui_contract_field(&heap, entry, "id")));
+        }
+    }
+    heap_destroy(&heap);
+    return result;
+}
+
 BlueprintOrigin blueprint_data_child(Program *program, BlueprintOrigin origin, Text name, bool numeric, Text *description)
 {
     if (!blueprint_origin_known(origin)) return (BlueprintOrigin){0};
@@ -202,6 +222,47 @@ static bool contract_type_compatible(UiContractType kind, bool array, Type type)
     return type == ui_contract_value_type(kind, false);
 }
 
+static Text enum_resource(Heap *heap, Value contract, Text definition)
+{
+    Value references = ui_contract_field(heap, contract, "shared");
+    size_t count = 0;
+    if (references.kind == VALUE_ARRAY) heap_count(heap, references, &count);
+    for (size_t i = 0; i < count; ++i) {
+        Value reference;
+        heap_array_get(heap, references, i, &reference);
+        Value ids = ui_contract_field(heap, reference, "enums");
+        size_t id_count = 0;
+        if (ids.kind == VALUE_ARRAY) heap_count(heap, ids, &id_count);
+        for (size_t j = 0; j < id_count; ++j) {
+            Value id;
+            heap_array_get(heap, ids, j, &id);
+            if (text_equal(value_string_text(id), definition))
+                return value_string_text(ui_contract_field(heap, reference, "id"));
+        }
+    }
+    return (Text){0};
+}
+
+static bool contract_enum_compatible(Heap *heap, Value contract, Value property, BlueprintContractCall call)
+{
+    if (ui_contract_type(heap, property) != UI_CONTRACT_ENUM || ui_contract_array(heap, property)) return true;
+    Text definition = value_string_text(ui_contract_field(heap, property, "definition"));
+    BlueprintOrigin value = call.value_origin;
+    bool known = blueprint_origin_known(value) && value.data_element == TYPE_STRING &&
+                 !value.data_array && value.data_schema.length;
+    if (known) {
+        if (!text_equal(definition, value.data_schema)) return false;
+        Value source_contract;
+        if (!blueprint_contract_decode(value, heap, &source_contract) &&
+            !text_equal(enum_resource(heap, contract, definition),
+                        enum_resource(heap, source_contract, value.data_schema))) return false;
+    }
+    Text member = known && value.enum_member.data ? value.enum_member : call.member;
+    if (!member.data) return true;
+    Value schema = ui_contract_find_id(heap, ui_contract_field(heap, contract, "enums"), definition);
+    return ui_contract_find_id(heap, ui_contract_field(heap, schema, "values"), member).kind == VALUE_DICT;
+}
+
 bool blueprint_contract_diagnose(Program *program, NativeId operation, BlueprintContractCall call,
                                  const Source *source, Diagnostic *diag)
 {
@@ -227,6 +288,9 @@ bool blueprint_contract_diagnose(Program *program, NativeId operation, Blueprint
         } else if (operation == NATIVE_UI_SET_PROPERTY &&
                    !contract_type_compatible(ui_contract_type(&heap, record), ui_contract_array(&heap, record), call.value_type)) {
             failure = "value type is incompatible with public component property";
+            span = call.value_span;
+        } else if (operation == NATIVE_UI_SET_PROPERTY && !contract_enum_compatible(&heap, contract, record, call)) {
+            failure = "enum value is incompatible with public component property";
             span = call.value_span;
         }
     }

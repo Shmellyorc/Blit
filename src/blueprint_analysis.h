@@ -24,13 +24,14 @@ BlueprintOrigin blueprint_asset_origin(Program *program, Text path, const Source
 bool blueprint_origin_known(BlueprintOrigin origin);
 const char *blueprint_contract_decode(BlueprintOrigin origin, Heap *heap, Value *result);
 typedef struct {
-    BlueprintOrigin origin;
+    BlueprintOrigin origin, value_origin;
     Text name, member;
     Span name_span, member_span, value_span;
     Type value_type;
 } BlueprintContractCall;
 bool blueprint_contract_diagnose(Program *program, NativeId operation, BlueprintContractCall call,
                                  const Source *source, Diagnostic *diag);
+BlueprintOrigin blueprint_enum_origin(Program *program, BlueprintOrigin origin, Text name, Text member);
 BlueprintOrigin blueprint_property_origin(Program *program, BlueprintOrigin origin, Text name);
 bool blueprint_snapshot_diagnose(Program *program, BlueprintOrigin origin, const Source *source, Span span, Diagnostic *diag);
 BlueprintOrigin blueprint_data_child(Program *program, BlueprintOrigin origin, Text name, bool numeric, Text *description);

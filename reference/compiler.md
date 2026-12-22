@@ -116,9 +116,11 @@ in `initializationOptions`. Go to Definition on a built-in type returns a
 `blitls --builtin TYPE`.
 
 For saved UI blueprints in the workspace, the language server completes
-asset paths, hierarchy names and public properties after `node.properties.`.
-Property hover displays the authored type and description. Known incompatible
-assignments and unknown properties produce editor diagnostics. The compiler's
+asset paths, hierarchy names, public properties after `node.properties.`, and
+enum definitions and members after `node.enums.` and `node.enums.EnumName.`.
+Hover displays authored types and descriptions. Known incompatible assignments
+and unknown properties, enum definitions and members produce editor diagnostics.
+The compiler's
 ordinary execution path lowers direct access to the existing native calls,
 and runtime validation applies to the loaded component contract. Go to Definition on a named node opens
 the matching line in a read-only reference listing in the supplied VS Code

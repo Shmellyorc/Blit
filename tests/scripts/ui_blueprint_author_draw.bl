@@ -179,7 +179,8 @@ fn image_pixel(node : ui_node, control : ui_node) -> color
 end
 assert(image_pixel(fruit_preview, fruit_preview.nodes.fruit) == #dc2626)
 assert(image_pixel(first, first.nodes.fruit) == #dc2626)
-first.properties.kind = ui.enum_value(first, "Fruit", "GREEN")
+first.properties.kind = first.enums.Fruit.GREEN
+assert(first.properties.kind == ui.enum_value(first, "Fruit", "GREEN"))
 assert(first.properties.kind == "green")
 assert(image_pixel(first, first.nodes.fruit) == #32b751)
 assert(image_pixel(second, second.nodes.fruit) == #dc2626)

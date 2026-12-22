@@ -558,7 +558,7 @@ Precedence from strongest to weakest is shown below. Binary operators at the sam
 
 Operands and call arguments execute left to right. The callable is evaluated before its arguments. Boolean operators and branch conditions require boolean values. Equality compares strings by content, functions by identity, numeric values by magnitude and other scalar values by type and value. Arithmetic and bitwise operators have corresponding compound assignments, such as `+=` and `<<=`. A compound assignment reads the current value before evaluating the right operand.
 
-### UI component property members
+### UI component property and enum members
 
 A `ui_node` with a blueprint contract supports direct public property access.
 For example, if a HUD declares `health` and an item card declares `quantity`,
@@ -585,6 +585,26 @@ Keep owned dictionary and array snapshots in variables and free them after use.
 Modify a snapshot and assign the whole property to apply changes. Assignments
 into a temporary snapshot and standalone aliases of `node.properties` are
 rejected. Ordinary dictionaries retain their existing member access behavior.
+
+Use a complete enum member path to read an authored component-local or shared
+enum member from its owning component. The result is the immutable member
+identity string returned by `ui.enum_value`.
+
+```blit
+hud.properties.apple_type = hud.enums.AppleType.GOLDEN
+apple := hud.enums.AppleType.RED
+if hud.properties.apple_type == apple then
+    print("Red apple")
+end
+hud.nodes.item_card.properties.kind = hud.nodes.item_card.enums.AppleType.RED
+```
+
+The `enums` qualifier and the enum type name are read-only traversal segments.
+They cannot be assigned or stored as standalone values. Direct access evaluates
+the receiver once and resolves the named member through the loaded contract.
+Use `ui.enum_value` for dynamic enum or member names, names that cannot be Blit
+identifiers, or a receiver typed as `any`. No Blit source enum declaration is
+required.
 
 ## Functions and control flow
 

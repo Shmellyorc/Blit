@@ -57,6 +57,13 @@ def main():
             "dictionary-member": ('card.properties.item.quantity = 5', "cannot assign into a component property snapshot"),
             "array-element": ('card.properties.items[0] = {}', "cannot assign into a component property snapshot"),
             "dynamic-index": ('card.properties["item"] = {}', "cannot assign into a component property snapshot"),
+            "enum-view": ('value := card.enums', "component enums require a complete enum member"),
+            "enum-type-view": ('value := card.enums.Fruit', "component enums require a complete enum member"),
+            "enum-dynamic-index": ('value := card.enums["Fruit"]["RED"]', "component enums require a complete enum member"),
+            "enum-type-index": ('value := card.enums.Fruit["RED"]', "component enums require a complete enum member"),
+            "enum-write": ('card.enums.Fruit.RED = "red"', "component enums are read-only"),
+            "enum-linked-write": ('card.nodes.first.enums.Fruit.RED = "red"', "component enums are read-only"),
+            "enum-view-write": ('card.enums = {}', "component enums are read-only"),
             "linked-member": ('card.nodes.first.properties.item.quantity = 5', "cannot assign into a component property snapshot"),
         }
         for name, (statement, diagnostic) in invalid.items():
@@ -67,7 +74,7 @@ def main():
             assert result.returncode != 0 and diagnostic in result.stderr, (name, result.stderr)
         # Ordinary compilation remains independent of contract metadata.
         probe = project / "property-check.bl"
-        probe.write_text('import ui\ncard := ui.load("unavailable.ui")\ncard.properties.unknown = 42\nprint(card.properties.unknown)\n', encoding="utf-8")
+        probe.write_text('import ui\ncard := ui.load("unavailable.ui")\ncard.properties.unknown = 42\nprint(card.properties.unknown)\nprint(card.enums.Unknown.MISSING)\n', encoding="utf-8")
         assert command(BLIT, project, "--check", str(probe)) == ""
         command(BLIT, workspace, *designer_check("assets/ui/hud.ui"))
         for option in ("option-default", "option-explicit"):
@@ -118,6 +125,9 @@ two := ui.instantiate(shared)
 free(shared)
 assert(ui.text(one.nodes.card.nodes.caption) == "Pear")
 one.nodes.card.properties.item = {title := "Orange"}
+one.nodes.card.properties.kind = one.nodes.card.enums.FruitKind.RED
+assert(one.nodes.card.properties.kind == "red")
+assert(two.nodes.card.properties.kind == two.nodes.card.enums.FruitKind.VERDANT)
 assert(ui.text(one.nodes.card.nodes.caption) == "Orange")
 assert(ui.text(two.nodes.card.nodes.caption) == "Pear")
 free(one)

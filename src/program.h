@@ -19,6 +19,9 @@ typedef struct {
     uint32_t node;
     bool named;
     bool property_namespace;
+    bool enum_namespace;
+    Text enum_name;
+    Text enum_member;
     Type data_element;
     bool data_array;
     Text data_schema;

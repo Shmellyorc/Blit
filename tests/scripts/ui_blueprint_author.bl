@@ -377,8 +377,23 @@ assert(contract_preview.nodes.first.properties.health == 10)
 contract_preview.nodes.second.properties.health += 5
 assert(ui.get_property(contract_preview.nodes.second, "health") == 105)
 assert(contract_preview.nodes.second.properties.kind == "green")
-contract_preview.nodes.second.properties.kind = ui.enum_value(contract_preview.nodes.second, "Kind", "RED")
+red_kind := contract_preview.nodes.second.enums.Kind.RED
+assert(red_kind == ui.enum_value(contract_preview.nodes.second, "Kind", "RED"))
+contract_preview.nodes.second.properties.kind = red_kind
 assert(ui.get_property(contract_preview.nodes.second, "kind") == "red")
+assert(contract_preview.nodes.first.properties.kind == contract_preview.nodes.first.enums.Kind.RED)
+try
+    print(contract_preview.nodes.second.enums.Unknown.RED)
+    assert(false)
+catch problem
+    assert(problem == "ui.enum_value: unknown component enum or member")
+end
+try
+    print(contract_preview.nodes.second.enums.Kind.UNKNOWN)
+    assert(false)
+catch problem
+    assert(problem == "ui.enum_value: unknown component enum or member")
+end
 assert(contract_preview.nodes.second.properties.selected)
 contract_preview.nodes.second.properties.selected = false
 assert(not ui.value(contract_preview.nodes.second.nodes.selected))
@@ -427,9 +442,14 @@ select_card().properties.health = next_quantity()
 assert(receiver_calls == 2 and contract_preview.nodes.second.properties.health == 110)
 select_card().properties.health += 1
 assert(receiver_calls == 3 and contract_preview.nodes.second.properties.health == 111)
-ordinary : any = {properties := {health := 1}}
+assert(select_card().enums.Kind.GREEN == "green")
+assert(receiver_calls == 4)
+select_card().properties.kind = select_card().enums.Kind.GREEN
+assert(receiver_calls == 6 and contract_preview.nodes.second.properties.kind == "green")
+ordinary : any = {properties := {health := 1}, enums := {Kind := {RED := "ordinary"}}}
 ordinary.properties.health = 2
-assert(ordinary.properties.health == 2)
+ordinary.enums.Kind.RED = "updated"
+assert(ordinary.properties.health == 2 and ordinary.enums.Kind.RED == "updated")
 free(ordinary)
 free(contract_preview)
 ui.save_blueprint(contract_hud, contract_parent, root = project)
@@ -484,7 +504,10 @@ free(shared_changes)
 shared_doc = ui.read_blueprint(shared_parent, root = project)
 shared_preview := ui.preview_blueprint(shared_parent, shared_doc, root = project)
 assert(ui.text(shared_preview.nodes.card.nodes.caption) == "Pear")
-assert(ui.get_property(shared_preview.nodes.card, "kind") == ui.enum_value(shared_preview.nodes.card, "FruitKind", "VERDANT"))
+assert(ui.get_property(shared_preview.nodes.card, "kind") == shared_preview.nodes.card.enums.FruitKind.VERDANT)
+assert(shared_preview.nodes.card.enums.FruitKind.VERDANT == ui.enum_value(shared_preview.nodes.card, "FruitKind", "VERDANT"))
+shared_preview.nodes.card.properties.kind = shared_preview.nodes.card.enums.FruitKind.RED
+assert(shared_preview.nodes.card.properties.kind == "red")
 renamed_item := ui.get_property(shared_preview.nodes.card, "item")
 assert(renamed_item.title == "Pear")
 free(renamed_item)

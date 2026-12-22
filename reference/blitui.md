@@ -177,8 +177,11 @@ the public parameters to compatible component data. Connect the public signal
 from Blit code. Data updates are one-way, from the component's public
 properties to its bound controls and linked child components. In Blit, use
 `component.properties.name` to read or assign a declared property. The language
-server completes names and schema fields from the saved contract. Dynamic names
-remain available through `ui.get_property` and `ui.set_property`.
+server completes names and schema fields from the saved contract. Assign an
+authored enum member with `component.properties.kind = component.enums.Fruit.RED`.
+This works for local and shared enum definitions, and bound images update using
+the selected member's associated slice. Dynamic names remain available through
+`ui.get_property`, `ui.set_property` and `ui.enum_value`.
 
 Copy, paste, duplicate and remove can act on several selected subtrees. If
 you select a parent and its descendants, the descendants are included with

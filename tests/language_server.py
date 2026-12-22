@@ -1702,20 +1702,29 @@ with tempfile.TemporaryDirectory(prefix="blit component completion ") as tempora
     root = Path(temporary).resolve()
     fixture = blit_run(root, "author.bl", """
 import ui
+import fs
+import json
+fs.write_text("fruit.blitdefs", json.encode({version := 1, id := "shared-fruit", enums := [
+    {id := "shared-e", name := "SharedFruit", values := [{id := "gold", name := "GOLD", description := "Shared golden fruit"}]}
+]}))
 doc := {control := ui.control.PANEL, contract := {
+    shared := [{path := "fruit.blitdefs", id := "shared-fruit"}],
     properties := [{id := "caption", name := "caption", type := "string", default := "Apple", description := "Displayed item name"},
                    {id := "choice", name := "choice", type := "enum", definition := "e1", default := "red"},
+                   {id := "shared-choice", name := "shared_choice", type := "enum", definition := "shared-e", default := "gold"},
                    {id := "inventory", name := "inventory", type := "dict", definition := "d1", array := true, default := [{}]}],
     dictionaries := [{id := "d1", name := "Item", fields := [
         {id := "name", name := "name", type := "string", default := "Apple", description := "Inventory item name"},
         {id := "qty", name := "quantity", type := "number", default := 1}
     ]}],
-    enums := [{id := "e1", name := "FruitType", values := [{id := "red", name := "RED"}, {id := "green", name := "GREEN"}]}],
+    enums := [{id := "e1", name := "FruitType", description := "Fruit appearance", values := [{id := "red", name := "RED"}, {id := "green", name := "GREEN", description := "Green appearance"}]},
+              {id := "e2", name := "OtherFruit", values := [{id := "red", name := "RED"}]}],
     signals := [{id := "selected", name := "selected", parameters := [{id := "name", name := "item", type := "string"}]}]
 }}
 ui.save_blueprint("card.ui", doc)
 free(doc)
-parent := {control := ui.control.VBOX, children := [{component := "card.ui", properties := {name := "card"}}]}
+parent := {control := ui.control.VBOX, contract := {shared := [{path := "fruit.blitdefs", id := "shared-fruit"}]},
+    children := [{component := "card.ui", properties := {name := "card"}}]}
 ui.save_blueprint("parent.ui", parent)
 free(parent)
 """)
@@ -1780,6 +1789,46 @@ free(parent)
     assert client.diagnostics(uri, 14) == []
     hover = client.query("textDocument/hover", choose(uri, source, 3, "name"))
     assert "Inventory item name" in hover["contents"]["value"], hover
+    for version, source, line, fragment, expected in (
+        (15, base + 'print(card.en)\n', 2, '.en', {"enums"}),
+        (16, base + 'print(card.enums.)\n', 2, 'enums.', {"FruitType", "OtherFruit", "SharedFruit"}),
+        (17, base + 'print(card.enums.Fru)\n', 2, '.Fru', {"FruitType"}),
+        (18, base + 'print(card.enums.FruitType.)\n', 2, 'FruitType.', {"RED", "GREEN"}),
+        (19, base + 'print(card.enums.FruitType.G)\n', 2, '.G', {"GREEN"}),
+        (20, base + 'parent := widgets.load("parent.ui")\nprint(parent.nodes.card.enums.SharedFruit.)\n', 3, 'SharedFruit.', {"GOLD"}),
+    ):
+        client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version}, "contentChanges": [{"text": source}]})
+        choices = client.query("textDocument/completion", choose(uri, source, line, fragment, True))
+        assert expected <= {item["label"] for item in choices}, (version, choices)
+    source = base + 'card.properties.choice = card.enums.FruitType.GREEN\nprint(card.enums.SharedFruit.GOLD)\n'
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 21}, "contentChanges": [{"text": source}]})
+    assert client.diagnostics(uri, 21) == []
+    for line, fragment, description in ((2, "FruitType", "Fruit appearance"), (2, "GREEN", "Green appearance"), (3, "GOLD", "Shared golden fruit")):
+        hover = client.query("textDocument/hover", choose(uri, source, line, fragment))
+        assert description in hover["contents"]["value"], hover
+    source = base + 'print(card.enums.Unknown.RED)\nprint(card.enums.FruitType.MISSING)\ncard.properties.choice = card.enums.OtherFruit.RED\ncard.properties.choice = "unknown"\n'
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 22}, "contentChanges": [{"text": source}]})
+    warnings = client.diagnostics(uri, 22)
+    assert len(warnings) == 4 and all(item["code"] == "BL3102" for item in warnings), warnings
+    assert all(any(message in item["message"] for item in warnings) for message in ("unknown component enum", "unknown component enum member", "enum value is incompatible")), warnings
+    source = base + 'apple := card.enums.OtherFruit.RED\ncard.properties.choice = apple\n'
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 23}, "contentChanges": [{"text": source}]})
+    assert any("enum value is incompatible" in item["message"] for item in client.diagnostics(uri, 23))
+    for version, statement, diagnostic in (
+        (24, "view := card.enums", "require a complete enum member"),
+        (25, "view := card.enums.FruitType", "require a complete enum member"),
+        (26, "card.enums.FruitType.GREEN = \"red\"", "read-only"),
+    ):
+        source = base + statement + "\n"
+        client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version}, "contentChanges": [{"text": source}]})
+        assert any(diagnostic in item["message"] for item in client.diagnostics(uri, version))
+    source = base + 'parent := widgets.load("parent.ui")\nparent.nodes.card.properties.shared_choice = parent.enums.SharedFruit.GOLD\n'
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 27}, "contentChanges": [{"text": source}]})
+    assert client.diagnostics(uri, 27) == []
+    source = base + 'card.properties.shared_choice = card.enums.FruitType.RED\nwidgets.set_property(card, "choice", widgets.enum_value(card, "SharedFruit", "GOLD"))\n'
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 28}, "contentChanges": [{"text": source}]})
+    warnings = client.diagnostics(uri, 28)
+    assert len(warnings) == 2 and all("enum value is incompatible" in item["message"] for item in warnings), warnings
     client.query("shutdown")
     client.send("exit")
     assert client.proc.wait(timeout=8) == 0

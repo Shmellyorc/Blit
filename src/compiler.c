@@ -94,7 +94,7 @@ typedef enum {
 
 static Expr compile_expression(Compiler *c, const Node *node, uint32_t result);
 static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool called);
-static Expr compile_access_inner(Compiler *c, const Node *node, uint32_t dst, bool called, bool allow_property_qualifier);
+static Expr compile_access_inner(Compiler *c, const Node *node, uint32_t dst, bool called, bool allow_qualifier);
 static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Type expected);
 static bool compile_statements(Compiler *c, const Node *node, bool module_scope);
 static const Symbol *nominal_receiver(Compiler *c, const Node *node);
@@ -1216,6 +1216,7 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
                 contract_call.member = literal_string(value);
                 contract_call.member_span = arg->value->span;
                 contract_call.value_type = value.type;
+                contract_call.value_origin = value.blueprint;
                 contract_call.value_span = arg->value->span;
             }
         }
@@ -1297,6 +1298,8 @@ static Expr compile_call(Compiler *c, const Node *node, uint32_t dst, CallMode m
     expression.blueprint = blueprint;
     if (component_call && operation == NATIVE_UI_GET_PROPERTY)
         expression.blueprint = blueprint_property_origin(c->program, contract_call.origin, contract_call.name);
+    if (component_call && operation == NATIVE_UI_ENUM_VALUE)
+        expression.blueprint = blueprint_enum_origin(c->program, contract_call.origin, contract_call.name, contract_call.member);
     if (target.native && result == TYPE_UI_NODE) {
         UiKind kind = blueprint.asset ? blueprint_origin_kind(blueprint) :
                                          ui_control_from_constructor((NativeId)target.callable);
@@ -1417,25 +1420,36 @@ static bool property_qualifier(const Node *node)
     return node->kind == AST_MEMBER && text_equal(node->as.member.name, text_from_cstr("properties"));
 }
 
-static bool component_property_namespace_reference(Compiler *c, const Node *node, Expr object)
+static bool enum_qualifier(const Node *node)
+{
+    return node->kind == AST_MEMBER && text_equal(node->as.member.name, text_from_cstr("enums"));
+}
+
+static bool component_namespace_reference(Compiler *c, const Node *node, Expr object, BlueprintOrigin scope)
 {
     if (!c->program->analyze) return true;
-    BlueprintOrigin scope = object.blueprint;
-    scope.property_namespace = true;
     return program_reference(c->program, c->diag, (SemanticReference){
         .source = &c->fn->module->source, .span = node->as.member.name_span, .name = node->as.member.name,
         .type = TYPE_ANY, .receiver_type = TYPE_UI_NODE, .kind = SEMANTIC_MEMBER,
         .callable = NO_INDEX, .receiver_blueprint = object.blueprint, .blueprint = scope});
 }
 
+static bool component_property_namespace_reference(Compiler *c, const Node *node, Expr object)
+{
+    BlueprintOrigin scope = object.blueprint;
+    scope.property_namespace = true;
+    return component_namespace_reference(c, node, object, scope);
+}
+
 static bool component_property_reference(Compiler *c, const Node *member, Expr object, NativeId operation,
-                                         Type value_type, Span value_span, BlueprintOrigin *data)
+                                         Expr value, Span value_span, BlueprintOrigin *data)
 {
     if (!c->program->analyze) return true;
     Text name = member->as.member.name;
     const Source *source = &c->fn->module->source;
     BlueprintContractCall call = {.origin = object.blueprint, .name = name, .name_span = member->as.member.name_span,
-                                  .value_type = value_type, .value_span = value_span};
+                                  .value_type = value.type, .value_span = value_span, .value_origin = value.blueprint,
+                                  .member = literal_string(value)};
     if (!blueprint_contract_diagnose(c->program, operation, call, source, c->diag)) return false;
     *data = blueprint_property_origin(c->program, object.blueprint, name);
     BlueprintOrigin scope = object.blueprint;
@@ -1446,16 +1460,19 @@ static bool component_property_reference(Compiler *c, const Node *member, Expr o
         .receiver_blueprint = scope, .blueprint = *data, .kind = SEMANTIC_MEMBER, .callable = NO_INDEX});
 }
 
-static bool emit_component_property_call(Compiler *c, const Node *member, NativeId operation,
+static bool emit_component_call(Compiler *c, const Node *member, NativeId operation,
                                          uint32_t receiver, uint32_t key, uint32_t value, Span value_span, uint32_t dst)
 {
-    bool setting = operation == NATIVE_UI_SET_PROPERTY;
-    CallSite site = {.count = setting ? 3 : 2};
+    bool enumeration = operation == NATIVE_UI_ENUM_VALUE;
+    bool third = operation != NATIVE_UI_GET_PROPERTY;
+    const Node *selector = member->as.member.object;
+    const Node *namespace = enumeration ? selector->as.member.object : selector;
+    CallSite site = {.count = third ? 3 : 2};
     site.arguments = allocate(c, member->span, site.count * sizeof *site.arguments);
     if (!site.arguments) return false;
-    site.arguments[0] = (CallArgument){.span = member->as.member.object->as.member.object->span, .reg = receiver};
-    site.arguments[1] = (CallArgument){.span = member->as.member.name_span, .reg = key};
-    if (setting) site.arguments[2] = (CallArgument){.span = value_span, .reg = value};
+    site.arguments[0] = (CallArgument){.span = namespace->as.member.object->span, .reg = receiver};
+    site.arguments[1] = (CallArgument){.span = enumeration ? selector->as.member.name_span : member->as.member.name_span, .reg = key};
+    if (third) site.arguments[2] = (CallArgument){.span = value_span, .reg = value};
     uint32_t callee = reg(c, member->span);
     uint32_t call = (uint32_t)c->fn->calls.count;
     if (c->fn->calls.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->calls, site))
@@ -1471,18 +1488,49 @@ static Expr compile_component_property_read(Compiler *c, const Node *node, uint3
     uint32_t key = reg(c, node->as.member.name_span);
     emit_constant(c, node->as.member.name_span, key, value_string(node->as.member.name));
     Expr result = expression_type(TYPE_ANY);
-    if (!component_property_reference(c, node, object, NATIVE_UI_GET_PROPERTY, TYPE_INFER, (Span){0}, &result.blueprint) ||
-        !emit_component_property_call(c, node, NATIVE_UI_GET_PROPERTY, dst, key, NO_INDEX, (Span){0}, dst))
+    if (!component_property_reference(c, node, object, NATIVE_UI_GET_PROPERTY, expression_type(TYPE_INFER), (Span){0}, &result.blueprint) ||
+        !emit_component_call(c, node, NATIVE_UI_GET_PROPERTY, dst, key, NO_INDEX, (Span){0}, dst))
         return expression_type(TYPE_INFER);
     result.property_snapshot = true;
     c->next_reg = mark;
     return result;
 }
 
-static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bool called,
-                                 Expr object, uint32_t mark, bool allow_property_qualifier);
+static Expr compile_component_enum_read(Compiler *c, const Node *node, uint32_t dst, Expr object)
+{
+    const Node *selector = node->as.member.object;
+    Text name = object.blueprint.enum_name, member = node->as.member.name;
+    BlueprintOrigin scope = object.blueprint;
+    scope.enum_namespace = false;
+    scope.enum_name = (Text){0};
+    Expr result = expression_type(TYPE_STRING);
+    if (c->program->analyze) {
+        BlueprintContractCall call = {.origin = scope, .name = name, .member = member,
+            .name_span = selector->as.member.name_span, .member_span = node->as.member.name_span};
+        if (!blueprint_contract_diagnose(c->program, NATIVE_UI_ENUM_VALUE, call, &c->fn->module->source, c->diag))
+            return expression_type(TYPE_INFER);
+        result.blueprint = blueprint_enum_origin(c->program, scope, name, member);
+        if (!program_reference(c->program, c->diag, (SemanticReference){
+            .source = &c->fn->module->source, .span = node->as.member.name_span, .name = member,
+            .type = TYPE_STRING, .receiver_type = TYPE_UI_NODE, .kind = SEMANTIC_MEMBER, .callable = NO_INDEX,
+            .receiver_blueprint = object.blueprint, .blueprint = result.blueprint}))
+            return expression_type(TYPE_INFER);
+    }
+    uint32_t mark = c->next_reg;
+    uint32_t key = reg(c, selector->as.member.name_span);
+    uint32_t value = reg(c, node->as.member.name_span);
+    emit_constant(c, selector->as.member.name_span, key, value_string(name));
+    emit_constant(c, node->as.member.name_span, value, value_string(member));
+    if (!emit_component_call(c, node, NATIVE_UI_ENUM_VALUE, dst, key, value, node->as.member.name_span, dst))
+        return expression_type(TYPE_INFER);
+    c->next_reg = mark;
+    return result;
+}
 
-static Expr compile_access_inner(Compiler *c, const Node *node, uint32_t dst, bool called, bool allow_property_qualifier)
+static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bool called,
+                                 Expr object, uint32_t mark, bool allow_qualifier);
+
+static Expr compile_access_inner(Compiler *c, const Node *node, uint32_t dst, bool called, bool allow_qualifier)
 {
     bool member = node->kind == AST_MEMBER;
     if (member && imported_member(c, node)) {
@@ -1589,9 +1637,10 @@ static Expr compile_access_inner(Compiler *c, const Node *node, uint32_t dst, bo
         }
     }
     uint32_t mark = c->next_reg;
-    Expr object = member && property_qualifier(source) ? compile_access_inner(c, source, dst, false, true) :
-                                                      compile_expression(c, source, dst);
-    return compile_access_value(c, node, dst, called, object, mark, allow_property_qualifier);
+    bool qualifier = member && (property_qualifier(source) || enum_qualifier(source) ||
+        (source->kind == AST_MEMBER && enum_qualifier(source->as.member.object)));
+    Expr object = qualifier ? compile_access_inner(c, source, dst, false, true) : compile_expression(c, source, dst);
+    return compile_access_value(c, node, dst, called, object, mark, allow_qualifier);
 }
 
 static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool called)
@@ -1600,16 +1649,30 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
 }
 
 static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bool called,
-                                 Expr object, uint32_t mark, bool allow_property_qualifier)
+                                 Expr object, uint32_t mark, bool allow_qualifier)
 {
     bool member = node->kind == AST_MEMBER;
     const Node *source = member ? node->as.member.object : node->as.index.object;
     Span index_span = member ? node->as.member.name_span : node->as.index.index->span;
     if (c->diag->code) return expression_type(TYPE_INFER);
     if (object.property_qualifier) return compile_component_property_read(c, node, dst, object);
+    if (object.blueprint.enum_namespace && object.blueprint.enum_name.data)
+        return compile_component_enum_read(c, node, dst, object);
+    if (object.blueprint.enum_namespace || (type_base(object.type) == TYPE_UI_NODE && enum_qualifier(node))) {
+        BlueprintOrigin scope = object.blueprint;
+        if (scope.enum_namespace) scope.enum_name = node->as.member.name;
+        else scope.enum_namespace = true;
+        if (!component_namespace_reference(c, node, object, scope)) return expression_type(TYPE_INFER);
+        if (!allow_qualifier) {
+            error(c, index_span, "BL2002", "component enums require a complete enum member; use node.enums.Type.MEMBER or ui.enum_value");
+            return expression_type(TYPE_INFER);
+        }
+        object.blueprint = scope;
+        return object;
+    }
     if (type_base(object.type) == TYPE_UI_NODE && property_qualifier(node)) {
         if (!component_property_namespace_reference(c, node, object)) return expression_type(TYPE_INFER);
-        if (!allow_property_qualifier) {
+        if (!allow_qualifier) {
             error(c, index_span, "BL2002", "component properties require a property name; use node.properties.name or ui.get_property / ui.set_property");
             return expression_type(TYPE_INFER);
         }
@@ -2284,7 +2347,7 @@ static bool compile_component_property_assignment(Compiler *c, const Node *node,
     uint32_t key = reg(c, target->as.member.name_span);
     emit_constant(c, target->as.member.name_span, key, value_string(target->as.member.name));
     uint32_t dst = reg(c, target->span);
-    if (op != TOK_ERROR && !emit_component_property_call(c, target, NATIVE_UI_GET_PROPERTY, receiver, key, NO_INDEX, (Span){0}, dst))
+    if (op != TOK_ERROR && !emit_component_call(c, target, NATIVE_UI_GET_PROPERTY, receiver, key, NO_INDEX, (Span){0}, dst))
         return false;
     uint32_t value_reg = op == TOK_ERROR ? dst : reg(c, rhs->span);
     Expr value = compile_expected(c, rhs, value_reg, TYPE_ANY);
@@ -2292,9 +2355,9 @@ static bool compile_component_property_assignment(Compiler *c, const Node *node,
         value = emit_binary(c, node->as.assignment.op_span, op, dst, dst, expression_type(TYPE_ANY), value_reg, value, NO_INDEX);
     if (!require_type(c, rhs->span, TYPE_ANY, value)) return false;
     BlueprintOrigin data = {0};
-    if (!component_property_reference(c, target, object, NATIVE_UI_SET_PROPERTY, value.type, rhs->span, &data)) return false;
+    if (!component_property_reference(c, target, object, NATIVE_UI_SET_PROPERTY, value, rhs->span, &data)) return false;
     uint32_t result = reg(c, node->span);
-    bool ok = emit_component_property_call(c, target, NATIVE_UI_SET_PROPERTY, receiver, key, dst, rhs->span, result);
+    bool ok = emit_component_call(c, target, NATIVE_UI_SET_PROPERTY, receiver, key, dst, rhs->span, result);
     c->next_reg = mark;
     return ok;
 }
@@ -2344,6 +2407,8 @@ static bool compile_index_assignment(Compiler *c, const Node *node)
         bool member = link->kind == AST_MEMBER;
         Span key_span = member ? link->as.member.name_span : link->as.index.index->span;
         receiver_type = type_base(object.type);
+        if (receiver_type == TYPE_UI_NODE && enum_qualifier(link))
+            return error(c, key_span, "BL2002", "component enums are read-only; assign a public component property instead");
         if (receiver_type == TYPE_UI_NODE && property_qualifier(link)) {
             if (i + 1 == count)
                 return error(c, key_span, "BL2002", "component properties require a property name; use node.properties.name or ui.set_property");

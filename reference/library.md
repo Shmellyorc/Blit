@@ -1974,14 +1974,23 @@ names from the blueprint's contract and displays their types and descriptions.
 Dynamic names use the explicit functions. A receiver reached through `nodes`
 can use the same access, for example `hud.nodes.item_card.properties.quantity = 5`.
 
-An inventory card can expose an `item` dictionary and an `item_selected`
-signal:
+For component-local and shared enums, `node.enums.EnumName.MEMBER` returns the
+same immutable member identity string as `ui.enum_value(node, "EnumName", "MEMBER")`.
+It can be compared or assigned to a compatible enum property, including one on
+a nested linked component. Reordering members preserves their identities and
+associated image slices. The receiver evaluates once. Enum definitions are
+read-only, and the intermediate qualifiers require a complete member path.
+Use the explicit function for dynamic names.
+
+An inventory card can expose an `item` dictionary, an `apple_type` enum property,
+and an `item_selected` signal:
 
 ```blit
 import ui
 
 card := ui.load("assets/ui/item_card.ui")
 card.properties.item = {name := "Apple", quantity := 3}
+card.properties.apple_type = card.enums.AppleType.GOLDEN
 item := card.properties.item
 item.quantity = 5
 card.properties.item = item

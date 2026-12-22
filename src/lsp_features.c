@@ -246,7 +246,7 @@ static Type builtin_reference_type(const Program *program, const SemanticReferen
         Type result = natives[ref->callable].result;
         if (ref->callable == native_type_constructor(result)) return result;
     }
-    if (!ref->receiver_blueprint.property_namespace && ref->receiver_type != TYPE_INFER && ref->receiver_type != TYPE_UI_REFS && ref->type != TYPE_INFER &&
+    if (!ref->receiver_blueprint.property_namespace && !ref->receiver_blueprint.enum_namespace && ref->receiver_type != TYPE_INFER && ref->receiver_type != TYPE_UI_REFS && ref->type != TYPE_INFER &&
         !types_shape(&program->types, ref->receiver_type)) return type_base(ref->receiver_type);
     return TYPE_INFER;
 }
@@ -567,23 +567,35 @@ static void complete_typed_members(Completion *list, const Program *program, con
 static void component_detail(WireOutput *label, Heap *heap, Value contract, Value record,
                              NativeId operation, size_t parameter);
 
-static bool complete_component_properties(Completion *list, BlueprintOrigin origin)
+static Value component_member_records(Heap *heap, Value contract, BlueprintOrigin origin)
 {
-    if (!origin.property_namespace) return false;
+    if (origin.property_namespace) return ui_contract_field(heap, contract, "properties");
+    Value enums = ui_contract_field(heap, contract, "enums");
+    if (!origin.enum_name.data) return enums;
+    Value schema = ui_contract_find_name(heap, enums, origin.enum_name);
+    return ui_contract_field(heap, schema, "values");
+}
+
+static bool complete_component_members(Completion *list, BlueprintOrigin origin)
+{
+    if (!origin.property_namespace && !origin.enum_namespace) return false;
+    NativeId operation = origin.enum_namespace ? NATIVE_UI_ENUM_VALUE : NATIVE_UI_GET_PROPERTY;
+    size_t parameter = origin.enum_name.data ? 2 : 1;
     Heap heap = {0};
     Value contract;
     if (!blueprint_contract_decode(origin, &heap, &contract)) {
-        Value properties = ui_contract_field(&heap, contract, "properties");
+        Value records = component_member_records(&heap, contract, origin);
         size_t count = 0;
-        if (properties.kind == VALUE_ARRAY) heap_count(&heap, properties, &count);
+        if (records.kind == VALUE_ARRAY) heap_count(&heap, records, &count);
         for (size_t i = 0; i < count; ++i) {
-            Value property;
-            heap_array_get(&heap, properties, i, &property);
-            Text name = value_string_text(ui_contract_field(&heap, property, "name"));
+            Value record;
+            heap_array_get(&heap, records, i, &record);
+            Text name = value_string_text(ui_contract_field(&heap, record, "name"));
             if (!editor_identifier(name)) continue;
             WireOutput detail = {0};
-            component_detail(&detail, &heap, contract, property, NATIVE_UI_GET_PROPERTY, 1);
-            if (!detail.failed) complete_item(list, name, name, name, 5, string_text(detail.builder.string), NULL, (Text){0});
+            component_detail(&detail, &heap, contract, record, operation, parameter);
+            if (!detail.failed) complete_item(list, name, name, name, origin.enum_namespace ? (parameter == 1 ? 13 : 20) : 5,
+                                              string_text(detail.builder.string), NULL, (Text){0});
             string_builder_destroy(&detail.builder);
         }
     }
@@ -655,12 +667,14 @@ static bool complete_component_data(Completion *list, const Program *program, co
     return true;
 }
 
-static void complete_ui_property_namespace(Completion *list, Type type, BlueprintOrigin origin, unsigned ui_kind)
+static void complete_ui_component_namespaces(Completion *list, Type type, BlueprintOrigin origin, unsigned ui_kind)
 {
     if (type_base(type) != TYPE_UI_NODE) return;
     if (blueprint_origin_known(origin) ?
-        ui_blueprint_metadata(&origin.asset->index, origin.node, UI_BLUEPRINT_CONTRACT) != NULL : !ui_kind)
+        ui_blueprint_metadata(&origin.asset->index, origin.node, UI_BLUEPRINT_CONTRACT) != NULL : !ui_kind) {
         complete(list, text_from_cstr("properties"), 5, "public component properties");
+        complete(list, text_from_cstr("enums"), 5, "public component enums");
+    }
 }
 
 static unsigned blueprint_ui_kind(BlueprintOrigin origin, unsigned fallback)
@@ -710,12 +724,12 @@ static void complete_members(Completion *list, const Program *program, const Mod
     }
     const SemanticReference *access = member_receiver(program, list->source, list->prefix.start);
     if (access) {
-        if (complete_component_properties(list, access->receiver_blueprint) ||
+        if (complete_component_members(list, access->receiver_blueprint) ||
             complete_component_data(list, program, module, access->receiver_blueprint)) return;
         if (access->receiver_type == TYPE_UI_REFS) complete_blueprint_references(list, access->receiver_blueprint, true);
         else {
             unsigned ui_kind = blueprint_ui_kind(access->receiver_blueprint, access->receiver_ui_kind);
-            complete_ui_property_namespace(list, access->receiver_type, access->receiver_blueprint, ui_kind);
+            complete_ui_component_namespaces(list, access->receiver_type, access->receiver_blueprint, ui_kind);
             complete_typed_members(list, program, module, access->receiver_type, ui_kind);
         }
         return;
@@ -810,11 +824,11 @@ static void complete_members(Completion *list, const Program *program, const Mod
     Type type = ref ? ref->type : symbol ? symbol->type : TYPE_INFER;
     BlueprintOrigin origin = ref ? ref->blueprint :
         symbol && symbol->blueprint ? symbol->blueprint->origin : (BlueprintOrigin){0};
-    if (complete_component_properties(list, origin) || complete_component_data(list, program, module, origin)) return;
+    if (complete_component_members(list, origin) || complete_component_data(list, program, module, origin)) return;
     if (type == TYPE_UI_REFS) complete_blueprint_references(list, origin, true);
     else {
         unsigned ui_kind = blueprint_ui_kind(origin, 0);
-        complete_ui_property_namespace(list, type, origin, ui_kind);
+        complete_ui_component_namespaces(list, type, origin, ui_kind);
         complete_typed_members(list, program, module, type, ui_kind);
     }
 }
@@ -1488,17 +1502,24 @@ static bool complete_component_argument(Completion *list, const Program *program
 
 static bool component_member_hover(WireOutput *out, const SemanticReference *ref)
 {
-    if (!ref || !ref->receiver_blueprint.property_namespace) return false;
+    if (!ref || (!ref->receiver_blueprint.property_namespace && !ref->receiver_blueprint.enum_namespace)) return false;
+    BlueprintOrigin origin = ref->receiver_blueprint;
+    NativeId operation = origin.enum_namespace ? NATIVE_UI_ENUM_VALUE : NATIVE_UI_GET_PROPERTY;
+    size_t parameter = origin.enum_name.data ? 2 : 1;
     Heap heap = {0};
     Value contract;
     bool found = false;
-    if (!blueprint_contract_decode(ref->receiver_blueprint, &heap, &contract)) {
-        Value property = ui_contract_find_name(&heap, ui_contract_field(&heap, contract, "properties"), ref->name);
-        if (property.kind == VALUE_DICT) {
+    if (!blueprint_contract_decode(origin, &heap, &contract)) {
+        Value record = ui_contract_find_name(&heap, component_member_records(&heap, contract, origin), ref->name);
+        if (record.kind == VALUE_DICT) {
             WireOutput label = {0};
+            if (origin.enum_name.data) {
+                wire_append(&label, origin.enum_name);
+                wire_raw(&label, ".");
+            }
             wire_append(&label, ref->name);
             wire_raw(&label, "\n");
-            component_detail(&label, &heap, contract, property, NATIVE_UI_GET_PROPERTY, 1);
+            component_detail(&label, &heap, contract, record, operation, parameter);
             if (!label.failed) {
                 wire_raw(out, "{\"contents\":{\"kind\":\"plaintext\",\"value\":");
                 wire_string(out, string_text(label.builder.string));
