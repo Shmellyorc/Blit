@@ -363,6 +363,7 @@ edit_original := ""
 rename_id := -1
 rename_generation := -1
 last_hierarchy_click := -1
+hierarchy_single_click := false
 last_hierarchy_time := -1.0
 palette_controls := []
 favorite_kinds := {}
@@ -2094,6 +2095,12 @@ fn submit_rename(name : string)
     end
 end
 
+fn hierarchy_extend() -> bool
+    return input.key_down("Left Shift") or input.key_down("Right Shift") or
+        input.key_down("Left Ctrl") or input.key_down("Right Ctrl") or
+        input.key_down("Left GUI") or input.key_down("Right GUI")
+end
+
 fn hierarchy_pointer()
     pointer := input.mouse_position()
     if not editing() or not pointer_in(hierarchy, pointer) then return end
@@ -2114,6 +2121,8 @@ fn hierarchy_pointer()
             ui.style(hierarchy_menu, offset = pointer)
             ui.open_popup(hierarchy_menu)
         end
+    else if input.mouse_released("left") and hierarchy_extend() then
+        last_hierarchy_click = -1
     else if input.mouse_released("left") and not input.mouse_canceled() and pointer.x > info.content.x + 24 and
         row == visible_row(selected) then
         id := documents[active].node_ids[selected]
@@ -3504,6 +3513,18 @@ fn hierarchy_changed(id : int)
     if refreshing or not editing() then return end
     document := documents[active]
     selection := ui.item_selection(hierarchy)
+    // The runtime collection supports toggle selection. An unmodified
+    // Designer click replaces the selection, including clicks on selected rows.
+    if hierarchy_single_click and row_index(id) >= 0 and (count(selection) != 1 or selection[0] != id) then
+        refreshing = true
+        for other in selection then
+            if other != id then ui.select_item(hierarchy, other, selected = false) end
+        end
+        ui.select_item(hierarchy, id)
+        refreshing = false
+        clear(selection)
+        add(selection, id)
+    end
     document.selection = selection
     if count(document.selection) == 0 then
         document.primary = -1
@@ -5251,7 +5272,10 @@ export fn update(delta : float)
     else
         canceled_text := cancel_editor_text()
         if canceled_text then return end
+        hierarchy_single_click = input.mouse_released("left") and not input.mouse_canceled() and
+            not ui.dragging() and not hierarchy_extend() and pointer_in(hierarchy, input.mouse_position())
         consumed := ui.update(desktop, size = layout_size)
+        hierarchy_single_click = false
         if ui.popup_open(texture_fonts.view) then
             texture_fonts.poll(consumed)
             return

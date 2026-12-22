@@ -432,6 +432,32 @@ def verify_texture_game(root, stage):
         assert run(bundle / game.name, stage) == "Texture font game pixels verified"
 
 
+def replay_hierarchy_selection(app, root, packaged=None):
+    prepare(root, "hierarchy_selection")
+    if packaged is None:
+        measured = run(BLIT, app, "driver.bl", "--", root, "hierarchy_selection_measure")
+    else:
+        measured = run(packaged, root, root, "hierarchy_selection_measure")
+    x, y = map(float, measured.split())
+
+    def click(row):
+        return mouse_frame(x, y + row * 25, b"\x03\x01") + mouse_frame(x, y + row * 25, b"\x04\x01")
+
+    def key(event, code, modifiers=0):
+        return mouse_frame(x, y, struct.pack("<BHHB", event, code, modifiers, 0))
+
+    trace = root / "hierarchy-selection.inp"
+    trace.write_bytes(INPUT_MAGIC + click(0) + click(2) + click(3)
+                      + key(1, 224, 0x0040) + click(4)
+                      + key(2, 224) + key(1, 225, 0x0001) + click(2)
+                      + click(3) + key(2, 225) + click(2) + click(0))
+    if packaged is None:
+        result = run(BLIT, app, "--replay-input", trace, "driver.bl", "--", root, "hierarchy_selection_replay")
+    else:
+        result = run(packaged, root, "--blit-replay-input", trace, root, "hierarchy_selection_replay")
+    assert result == EXPECTED
+
+
 def replay_label(app, root, packaged=None):
     trace = root / "label-replay.inp"
     content = b"0/0"
@@ -460,6 +486,7 @@ def main():
             project = stage / mode
             prepare(project, mode)
             assert run(BLIT, app, "driver.bl", "--", project, mode) == EXPECTED
+        replay_hierarchy_selection(app, stage / "hierarchy-selection")
         replay_label(app, stage / "texture_font")
         verify_texture_game(stage / "texture_font", stage)
         print("Replaying atlas, viewport, resources and recovery from source", flush=True)
@@ -477,6 +504,7 @@ def main():
                 project = stage / f"standalone-{mode}"
                 prepare(project, mode)
                 assert run(player, project, project, mode) == EXPECTED
+            replay_hierarchy_selection(app, stage / "standalone-hierarchy-selection", packaged=player)
             replay_label(app, stage / "standalone-texture_font", packaged=player)
             replay_recovery(player, app, stage / "standalone-recovery")
             replay_viewport(app, stage / "standalone-viewport", packaged=player)

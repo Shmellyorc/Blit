@@ -180,6 +180,87 @@ fn check_hierarchy_selection(tree : ui_node, first : int, second : int)
     assert(count(selection) == 2 and find(selection, first) != nil and find(selection, second) != nil)
 end
 
+fn check_single_selection(tree : ui_node, id : int, caption : string)
+    current := ui.item_selection(tree)
+    defer free(current)
+    assert(count(current) == 1 and current[0] == id, "Expected only hierarchy item {id}, got {current}")
+    assert(text.starts_with(ui.text(named("node_title")), caption), ui.text(named("node_title")))
+end
+
+fn replay_hierarchy_selection(root : string, measure : bool)
+    file := "selection.ui"
+    if measure then
+        layout := {control := ui.control.PANEL, children := [{control := ui.control.HBOX, children := [
+            {control := ui.control.IMAGE, properties := {name := "heart0"}},
+            {control := ui.control.IMAGE, properties := {name := "heart1"}},
+            {control := ui.control.IMAGE, properties := {name := "heart2"}}
+        ]}]}
+        ui.save_blueprint(file, layout, root = root)
+        free(layout)
+    end
+    designer.start(path.join(root, file), true)
+    tree := named("hierarchy")
+    ui.set_item_expanded(tree, 1, true)
+    ui.select_item(tree, 0, selected = false)
+    designer.draw()
+    if measure then
+        info := ui.layout_info(tree)
+        defer free(info)
+        print(info.content.x + 90, info.content.y + 12)
+        return
+    end
+    for frame in 2 then
+        input.poll()
+        designer.update(0)
+        designer.draw()
+    end
+    check_single_selection(tree, 0, "PANEL")
+    for frame in 2 then
+        input.poll()
+        designer.update(0)
+        designer.draw()
+    end
+    check_single_selection(tree, 2, "heart0")
+    for frame in 2 then
+        input.poll()
+        designer.update(0)
+        designer.draw()
+    end
+    check_single_selection(tree, 3, "heart1")
+    for frame in 3 then
+        input.poll()
+        designer.update(0)
+        designer.draw()
+    end
+    check_hierarchy_selection(tree, 3, 4)
+    for frame in 4 then
+        input.poll()
+        designer.update(0)
+        designer.draw()
+    end
+    current := ui.item_selection(tree)
+    assert(count(current) == 3 and find(current, 2) != nil and find(current, 3) != nil and find(current, 4) != nil)
+    free(current)
+    for frame in 2 then
+        input.poll()
+        designer.update(0)
+        designer.draw()
+    end
+    check_hierarchy_selection(tree, 2, 4)
+    for frame in 3 then
+        input.poll()
+        designer.update(0)
+        designer.draw()
+    end
+    check_single_selection(tree, 2, "heart0")
+    for frame in 2 then
+        input.poll()
+        designer.update(0)
+        designer.draw()
+    end
+    check_single_selection(tree, 0, "PANEL")
+end
+
 fn verify_hierarchy_identity(root : string)
     layout := {control := ui.control.VBOX, children := [
         {control := ui.control.PANEL, refs := ["source"], children := [
@@ -1858,6 +1939,12 @@ export fn enter()
         verify_frame_theme(root)
         verify_overlay_documents(root)
         verify_texture_button_mode(root)
+    else if mode == "hierarchy_selection_measure" or mode == "hierarchy_selection_replay" then
+        replay_hierarchy_selection(root, mode == "hierarchy_selection_measure")
+        if mode == "hierarchy_selection_measure" then
+            window.close()
+            return
+        end
     else if mode == "label_replay" then
         replay_label(root)
     else if mode == "texture_font" then
