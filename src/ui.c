@@ -210,6 +210,7 @@ const char *ui_create(UiKind kind, Text name, Text text, UiStyle style, unsigned
     }
     if (!(fields & UI_STYLE_CHILD_HORIZONTAL)) style.child_horizontal = UI_ALIGN_UNSET;
     if (!(fields & UI_STYLE_CHILD_VERTICAL)) style.child_vertical = UI_ALIGN_UNSET;
+    if (!(fields & UI_STYLE_TEXT_VALIGN)) style.text_valign = UI_ALIGN_UNSET;
     node->authored_style = node->style = style;
     node->style_overrides = fields;
     node->range.maximum = 1;
@@ -869,6 +870,7 @@ const char *ui_set_style(UiNode *node, UiStyle style, unsigned fields)
     node->style_overrides |= fields;
     if (!(node->style_overrides & UI_STYLE_CHILD_HORIZONTAL)) style.child_horizontal = UI_ALIGN_UNSET;
     if (!(node->style_overrides & UI_STYLE_CHILD_VERTICAL)) style.child_vertical = UI_ALIGN_UNSET;
+    if (!(node->style_overrides & UI_STYLE_TEXT_VALIGN)) style.text_valign = UI_ALIGN_UNSET;
     node->authored_style = style;
     ui_refresh_appearance(node);
     style = node->style;
@@ -881,7 +883,7 @@ const char *ui_set_style(UiNode *node, UiStyle style, unsigned fields)
     bool arrange = !same_size(previous.offset, style.offset) || !same_size(previous.anchor, style.anchor) ||
                    previous.horizontal != style.horizontal || previous.vertical != style.vertical ||
                    previous.child_horizontal != style.child_horizontal || previous.child_vertical != style.child_vertical ||
-                   alignment_override;
+                   previous.text_valign != style.text_valign || alignment_override;
     if (previous.layer != style.layer && node->parent) {
         node->parent->paint_dirty = true;
     }

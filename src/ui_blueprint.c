@@ -421,11 +421,11 @@ static bool codec_scalar(BlueprintCodec *codec, UiKind kind, UiBlueprintProperty
         break;
     }
     default: {
-        const NativeEnum *meta = native_enum(type);
+        size_t choices = ui_property_enum_count(id);
         int64_t code = codec->input ? 0 : value.as.enumeration.integer;
-        if (!meta || code < 0 || (uint64_t)code >= meta->count) return invalid(codec, "invalid UI blueprint enum property");
+        if (!choices || code < 0 || (uint64_t)code >= choices) return invalid(codec, "invalid UI blueprint enum property");
         uint32_t ordinal = (uint32_t)code;
-        if (!index_word(codec, &ordinal) || ordinal >= meta->count) return invalid(codec, "invalid UI blueprint enum ordinal");
+        if (!index_word(codec, &ordinal) || ordinal >= choices) return invalid(codec, "invalid UI blueprint enum ordinal");
         value = (Value){.kind = VALUE_ENUM, .as.enumeration = {type, ordinal}};
         break;
     }

@@ -109,6 +109,7 @@ typedef struct {
     UiAlign vertical;
     UiAlign child_horizontal;
     UiAlign child_vertical;
+    UiAlign text_valign;
     int columns;
     int layer;
     bool visible;
@@ -121,7 +122,8 @@ enum {
     UI_STYLE_MARGIN = 1u << 3, UI_STYLE_SPACING = 1u << 4, UI_STYLE_HORIZONTAL = 1u << 5,
     UI_STYLE_VERTICAL = 1u << 6, UI_STYLE_FONT_SIZE = 1u << 7,
     UI_STYLE_CHILD_HORIZONTAL = 1u << 8, UI_STYLE_CHILD_VERTICAL = 1u << 9,
-    UI_STYLE_FIELDS = (UI_STYLE_CHILD_VERTICAL << 1) - 1,
+    UI_STYLE_TEXT_VALIGN = 1u << 10,
+    UI_STYLE_FIELDS = (UI_STYLE_TEXT_VALIGN << 1) - 1,
 };
 
 enum { UI_CHILD_LIMIT = 4096, UI_DEPTH_LIMIT = 64 };

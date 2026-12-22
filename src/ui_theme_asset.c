@@ -10,7 +10,7 @@
 #include <string.h>
 #include <zlib.h>
 
-enum { THEME_HEADER = 20, THEME_VERSION = 1, THEME_CHILD_ALIGNMENT_VERSION = 2 };
+enum { THEME_HEADER = 20, THEME_VERSION = 1, THEME_EXTENDED_STYLE_VERSION = 2 };
 static const uint8_t magic[] = {'B', 'L', 'I', 'T', 'U', 'T', 0, 0};
 
 #define COLOR(name) {#name, sizeof #name - 1}
@@ -181,6 +181,7 @@ static bool style_fields(ThemeCodec *codec, UiThemeStyle *style)
     UiStyle *value = &style->style;
     int horizontal = value->horizontal, vertical = value->vertical;
     int child_horizontal = value->child_horizontal, child_vertical = value->child_vertical;
+    int text_valign = value->text_valign;
     if (((fields & UI_STYLE_SIZE) && !vector(codec, &value->size)) ||
         ((fields & UI_STYLE_MINIMUM) && !vector(codec, &value->minimum)) ||
         ((fields & UI_STYLE_PADDING) && !insets(codec, &value->padding)) ||
@@ -190,11 +191,13 @@ static bool style_fields(ThemeCodec *codec, UiThemeStyle *style)
         ((fields & UI_STYLE_VERTICAL) && !member(codec, &vertical, UI_ALIGN_COUNT)) ||
         ((fields & UI_STYLE_FONT_SIZE) && !real(codec, &value->font_size)) ||
         ((fields & UI_STYLE_CHILD_HORIZONTAL) && !member(codec, &child_horizontal, UI_ALIGN_COUNT)) ||
-        ((fields & UI_STYLE_CHILD_VERTICAL) && !member(codec, &child_vertical, UI_ALIGN_COUNT))) return false;
+        ((fields & UI_STYLE_CHILD_VERTICAL) && !member(codec, &child_vertical, UI_ALIGN_COUNT)) ||
+        ((fields & UI_STYLE_TEXT_VALIGN) && !member(codec, &text_valign, (int)ui_property_enum_count(UI_PROP_TEXT_VALIGN)))) return false;
     value->horizontal = (UiAlign)horizontal;
     value->vertical = (UiAlign)vertical;
     value->child_horizontal = (UiAlign)child_horizontal;
     value->child_vertical = (UiAlign)child_vertical;
+    value->text_valign = (UiAlign)text_valign;
     return ui_valid_style(*value) || invalid(codec, "UI theme style is outside the supported range");
 }
 
@@ -340,8 +343,8 @@ const char *ui_theme_encode(UiThemeDefinition *theme, FileBytes *bytes)
 {
     ThemeCodec codec = {.version = THEME_VERSION};
     for (uint32_t i = 0; i < theme->count; ++i) {
-        if (theme->rules[i].style.fields & (UI_STYLE_CHILD_HORIZONTAL | UI_STYLE_CHILD_VERTICAL)) {
-            codec.version = THEME_CHILD_ALIGNMENT_VERSION;
+        if (theme->rules[i].style.fields & ~(unsigned)UINT8_MAX) {
+            codec.version = THEME_EXTENDED_STYLE_VERSION;
             break;
         }
     }
@@ -364,7 +367,7 @@ const char *ui_theme_decode(const FileBytes *bytes, UiThemeDefinition *theme)
     if (bytes->count < THEME_HEADER || bytes->count > UI_THEME_FILE_LIMIT || memcmp(bytes->data, magic, sizeof magic))
         return "invalid UI theme header or file size";
     unsigned version = (unsigned)binary_load_word(bytes->data + 8, 2, true);
-    if (version != THEME_VERSION && version != THEME_CHILD_ALIGNMENT_VERSION) return "unsupported UI theme version";
+    if (version != THEME_VERSION && version != THEME_EXTENDED_STYLE_VERSION) return "unsupported UI theme version";
     size_t size = bytes->count - THEME_HEADER;
     if (binary_load_word(bytes->data + 10, 2, true) || binary_load_word(bytes->data + 12, 4, true) != size)
         return "invalid UI theme flags or body length";

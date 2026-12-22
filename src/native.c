@@ -1600,6 +1600,7 @@ static const ParameterInfo ui_theme_style_parameters[] = {
     GAME_PARAMETER("font", TYPE_ANY), GAME_PARAMETER("font_size", TYPE_FLOAT), GAME_PARAMETER("text_align", TYPE_FONT_ALIGN),
     GAME_PARAMETER("variation", TYPE_STRING),
     GAME_PARAMETER("child_horizontal", TYPE_UI_ALIGN), GAME_PARAMETER("child_vertical", TYPE_UI_ALIGN),
+    GAME_PARAMETER("text_valign", TYPE_UI_ALIGN),
 };
 static const ParameterInfo ui_theme_colors_parameters[] = {
     GAME_PARAMETER("theme", TYPE_UI_THEME), GAME_PARAMETER("control", TYPE_UI_CONTROL),
@@ -1637,6 +1638,7 @@ static const ParameterInfo debug_performance_parameters[] = {GAME_PARAMETER("pos
 static const ParameterInfo ui_typography_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("align", TYPE_FONT_ALIGN), GAME_PARAMETER("wrap", TYPE_FLOAT),
     GAME_PARAMETER("spacing", TYPE_FLOAT), GAME_PARAMETER("line_spacing", TYPE_FLOAT), GAME_PARAMETER("direction", TYPE_FONT_DIRECTION),
+    GAME_PARAMETER("valign", TYPE_UI_ALIGN),
 };
 static const ParameterInfo ui_value_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("value", TYPE_ANY),
@@ -2655,7 +2657,7 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_SKIN_PART] = {TEXT("skin_part"), ui_skin_part_parameters, 3, 5, TYPE_VOID},
     [NATIVE_UI_THEME_SKIN_PART] = {TEXT("theme_skin_part"), ui_theme_skin_part_parameters, 4, 7, TYPE_VOID},
     [NATIVE_UI_SET_VARIATION] = {TEXT("set_variation"), ui_variation_parameters, 2, 2, TYPE_VOID},
-    [NATIVE_UI_TYPOGRAPHY] = {TEXT("typography"), ui_typography_parameters, 1, 6, TYPE_VOID},
+    [NATIVE_UI_TYPOGRAPHY] = {TEXT("typography"), ui_typography_parameters, 1, sizeof ui_typography_parameters / sizeof *ui_typography_parameters, TYPE_VOID},
     [NATIVE_UI_VALUE] = {TEXT("value"), ui_node_parameters, 1, 1, TYPE_ANY},
     [NATIVE_UI_SET_VALUE] = {TEXT("set_value"), ui_value_parameters, 2, 2, TYPE_VOID},
     [NATIVE_UI_DRAW] = {TEXT("draw"), ui_draw_parameters, 1, 4, TYPE_VOID},

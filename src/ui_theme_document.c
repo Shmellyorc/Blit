@@ -17,7 +17,7 @@ typedef struct {
 static const ThemeField theme_fields[] = {
     STYLE(SIZE, size), STYLE(MINIMUM, minimum), STYLE(PADDING, padding), STYLE(MARGIN, margin),
     STYLE(SPACING, spacing), STYLE(HORIZONTAL, horizontal), STYLE(VERTICAL, vertical), STYLE(FONT_SIZE, font_size),
-    STYLE(CHILD_HORIZONTAL, child_horizontal), STYLE(CHILD_VERTICAL, child_vertical),
+    STYLE(CHILD_HORIZONTAL, child_horizontal), STYLE(CHILD_VERTICAL, child_vertical), STYLE(TEXT_VALIGN, text_valign),
     TEXT_STYLE(TEXT_ALIGN, ALIGN, align), TEXT_STYLE(TEXT_WRAP, WRAP, wrap),
     TEXT_STYLE(LETTER_SPACING, SPACING, spacing), TEXT_STYLE(LINE_SPACING, LINE_SPACING, line_spacing),
     TEXT_STYLE(DIRECTION, DIRECTION, direction),

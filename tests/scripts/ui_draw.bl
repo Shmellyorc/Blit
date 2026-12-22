@@ -883,6 +883,42 @@ for height in 26..38 then
     check_caption(number_target, "Browse…", 112, height)
     check_caption(number_target, "Property details…", 220, height)
 end
+// Text alignment is independent of control placement and uses the same caption origin.
+text_label := ui.label("test", size = 16)
+ui.paint(text_label, background = #22252a)
+ui.theme(text_label, text = #e9eaee)
+ui.style(text_label, size = vec2(120, 40), vertical = ui.align.END)
+text_size := font.measure("test", size = 16)
+haligns := [font.align.LEFT, font.align.CENTER, font.align.RIGHT]
+valigns := [ui.align.START, ui.align.CENTER, ui.align.END]
+for x_index, horizontal in haligns then
+    for y_index, vertical in valigns then
+        ui.typography(text_label, align = horizontal, valign = vertical)
+        draw.clear(#22252a)
+        ui.draw(text_label)
+        actual := canvas.to_image(number_target)
+        draw.clear(#22252a)
+        origin := vec2((120 - text_size.x) * x_index * 0.5, math.round((40 - text_size.y) * y_index * 0.5))
+        draw.text("test", origin, size = 16, color = #e9eaee)
+        expected := canvas.to_image(number_target)
+        for y in 40 then
+            for x in 120 then
+                assert(image.get_pixel(actual, x, y) == image.get_pixel(expected, x, y), "text alignment {horizontal}, {vertical} at {x}, {y}")
+            end
+        end
+        free(actual)
+        free(expected)
+    end
+end
+try
+    ui.typography(text_label, valign = ui.align.STRETCH)
+    assert(false)
+catch message
+    assert(message == "ui.typography: invalid UI alignment value")
+end
+free(valigns)
+free(haligns)
+free(text_label)
 draw.target(nil)
 free(number_target)
 print("UI themed controls and clipping verified")

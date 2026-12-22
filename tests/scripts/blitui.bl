@@ -661,6 +661,43 @@ fn verify_child_alignment(root : string)
     verify_pixels(root, file)
 end
 
+fn verify_text_alignment(root : string)
+    file := "text-alignment.ui"
+    tree := {control := ui.control.PANEL, properties := {background := #1a2c44}, children := [
+        {control := ui.control.LABEL, properties := {text := "test", size := vec2(80, 40), name := "caption",
+            background := #253849}}
+    ]}
+    ui.save_blueprint(file, tree, root = root)
+    free(tree)
+    designer.open_workspace(path.join(root, file))
+    ui.select_item(named("hierarchy"), 1)
+    horizontal := ui.child(select_property("text_align"), 1)
+    vertical := ui.child(select_property("text_valign"), 1)
+    assert(ui.value(horizontal) == 0 and ui.value(vertical) == 0)
+    ui.set_value(horizontal, 3)
+    ui.set_value(vertical, 2)
+    designer.draw()
+    ui.activate(named("save_button"))
+    opened := ui.read_blueprint(file, root = root)
+    assert(opened.children[0].properties.text_align == font.align.RIGHT)
+    assert(opened.children[0].properties.text_valign == ui.align.CENTER)
+    assert(opened.children[0].properties.vertical == nil)
+    free(opened)
+    verify_pixels(root, file)
+    ui.set_value(vertical, 3)
+    designer.draw()
+    ui.activate(named("save_button"))
+    verify_pixels(root, file)
+    ui.activate(named("reset_text_valign"))
+    designer.draw()
+    assert(ui.value(vertical) == 0)
+    ui.activate(named("save_button"))
+    opened = ui.read_blueprint(file, root = root)
+    assert(opened.children[0].properties.text_valign == nil)
+    free(opened)
+    verify_pixels(root, file)
+end
+
 fn verify_inspector_metadata(root : string)
     controls := ui.controls()
     defer free(controls)
@@ -2269,6 +2306,7 @@ export fn enter()
         designer.start(root, true)
         verify_inspector_metadata(root)
         verify_child_alignment(root)
+        verify_text_alignment(root)
     else if mode == "workspace" then
         designer.start(root, true)
         verify_project_asset_identity(root)

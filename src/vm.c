@@ -8994,7 +8994,7 @@ static bool ui_info_property(Vm *vm, const Frame *frame, UiKind kind, UiProperty
             heap_free(&vm->heap, entry);
             return false;
         }
-        for (size_t i = 0; i < enumeration->count; ++i) {
+        for (size_t i = 0; i < ui_property_enum_count(id); ++i) {
             Value choice = {.kind = VALUE_ENUM, .as.enumeration = {enumeration->type, (int64_t)i}};
             HeapStatus status = heap_array_add(&vm->heap, choices, choice, false);
             if (status != HEAP_OK) {
@@ -9582,7 +9582,16 @@ static const char *native_ui_typography(UiNode *node, const Slot *args)
     if (args[3].bound) fields |= UI_TEXT_SPACING;
     if (args[4].bound) fields |= UI_TEXT_LINE_SPACING;
     if (args[5].bound) fields |= UI_TEXT_DIRECTION;
-    ui_set_text_layout(node, options, fields);
+    if (args[6].bound) {
+        UiStyle style = ui_authored_style(node);
+        UiLayoutOptions layout = {0};
+        unsigned style_fields = 0;
+        const char *failure = ui_style_property(ui_kind(node), UI_PROP_TEXT_VALIGN, args[6].value, &style, &layout, &style_fields);
+        if (failure) return failure;
+        failure = ui_set_style(node, style, style_fields);
+        if (failure) return failure;
+    }
+    if (fields) ui_set_text_layout(node, options, fields);
     return NULL;
 }
 
@@ -9634,10 +9643,11 @@ static bool native_ui_theme_style(Vm *vm, const Frame *frame, UiThemeResource *t
     }
     UiKind style_kind = kind == UI_ALL ? UI_STACKPANEL : kind;
     UiLayoutOptions layout = {0};
-    for (unsigned i = 13; i <= 14; ++i) {
-        if (!args[i].bound) continue;
-        UiPropertyId property = i == 13 ? UI_PROP_CHILD_HORIZONTAL : UI_PROP_CHILD_VERTICAL;
-        const char *failure = ui_style_property(style_kind, property, args[i].value, &style.style, &layout, &style.fields);
+    const UiPropertyId extensions[] = {UI_PROP_CHILD_HORIZONTAL, UI_PROP_CHILD_VERTICAL, UI_PROP_TEXT_VALIGN};
+    for (unsigned i = 0; i < sizeof extensions / sizeof *extensions; ++i) {
+        if (!args[i + 13].bound) continue;
+        UiPropertyId property = extensions[i];
+        const char *failure = ui_style_property(style_kind, property, args[i + 13].value, &style.style, &layout, &style.fields);
         if (failure) return ui_failure(vm, frame, NATIVE_UI_THEME_STYLE, failure);
     }
     Text variation = args[12].bound ? value_string_text(args[12].value) : (Text){0};

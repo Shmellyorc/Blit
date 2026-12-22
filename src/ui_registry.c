@@ -240,7 +240,7 @@ UiStyle ui_default_style(UiKind kind)
 {
     UiStyle style = {.size = {-1, -1}, .anchor = {0.5, 0.5}, .columns = 1, .visible = true, .enabled = true,
                      .clip = ui_control_has(kind, UI_CONTROL_CLIP),
-                     .child_horizontal = UI_ALIGN_UNSET, .child_vertical = UI_ALIGN_UNSET};
+                     .child_horizontal = UI_ALIGN_UNSET, .child_vertical = UI_ALIGN_UNSET, .text_valign = UI_ALIGN_UNSET};
     switch (kind) {
     case UI_SPLITPANEL: case UI_HSPLIT: case UI_VSPLIT:
         style.spacing = 6;
@@ -420,6 +420,15 @@ bool ui_property_applies(UiKind kind, UiPropertyId property)
            (ui_property_specs[property].controls & (UINT64_C(1) << kind)) != 0;
 }
 
+size_t ui_property_enum_count(UiPropertyId property)
+{
+    if ((unsigned)property >= UI_PROPERTY_COUNT) return 0;
+    const NativeEnum *enumeration = native_enum(ui_property_specs[property].type);
+    if (!enumeration) return 0;
+    // Text can be placed at either edge or the center of its content area.
+    return property == UI_PROP_TEXT_VALIGN ? UI_STRETCH : enumeration->count;
+}
+
 bool ui_property_number_valid(UiPropertyId property, double value)
 {
     if ((unsigned)property >= UI_PROPERTY_COUNT) return false;
@@ -498,7 +507,11 @@ const char *ui_style_property(UiKind kind, UiPropertyId property, Value value, U
     case TYPE_RECT:
         if (!ui_read_insets(value, field)) return "padding and margin require a number, vec2 or rect";
         break;
-    case TYPE_UI_ALIGN: *(UiAlign *)field = (UiAlign)input.as.enumeration.integer; break;
+    case TYPE_UI_ALIGN:
+        if ((uint64_t)input.as.enumeration.integer >= ui_property_enum_count(property))
+            return "invalid UI alignment value";
+        *(UiAlign *)field = (UiAlign)input.as.enumeration.integer;
+        break;
     case TYPE_FLOAT: *(double *)field = input.as.decimal; break;
     case TYPE_BOOL: *(bool *)field = input.as.boolean; break;
     case TYPE_INT:
@@ -581,6 +594,7 @@ Text ui_property_default_rule(UiKind kind, UiPropertyId property)
         break;
     case UI_PROP_ACTIVE_TAB: return text_from_cstr("first_child");
     case UI_PROP_CHILD_HORIZONTAL: case UI_PROP_CHILD_VERTICAL: return text_from_cstr("child_alignment");
+    case UI_PROP_TEXT_VALIGN: return text_from_cstr("control_text_alignment");
     default: break;
     }
     return (Text){0};
@@ -610,7 +624,8 @@ bool ui_valid_style(UiStyle style)
            ui_valid_insets(style.padding) && ui_valid_insets(style.margin) &&
            ui_property_number_valid(UI_PROP_SPACING, style.spacing) && ui_property_number_valid(UI_PROP_FONT_SIZE, style.font_size) &&
            ui_property_number_valid(UI_PROP_COLUMNS, style.columns) &&
-           (unsigned)style.child_horizontal <= UI_ALIGN_COUNT && (unsigned)style.child_vertical <= UI_ALIGN_COUNT;
+           (unsigned)style.child_horizontal <= UI_ALIGN_COUNT && (unsigned)style.child_vertical <= UI_ALIGN_COUNT &&
+           ((unsigned)style.text_valign < UI_STRETCH || style.text_valign == UI_ALIGN_UNSET);
 }
 
 bool ui_valid_layout_options(UiLayoutOptions options)

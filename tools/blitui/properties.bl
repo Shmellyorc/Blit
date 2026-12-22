@@ -42,8 +42,14 @@ export fn display(value : any, kind : string) -> string
     return "{value}"
 end
 
+export fn caption(property : dict) -> string
+    if property.name == "text_align" then return "text HAlign" end
+    if property.name == "text_valign" then return "text VAlign" end
+    return text.replace(property.name, "_", " ")
+end
+
 export fn alignment_choice(property : dict) -> bool
-    return property.type == "ui_align"
+    return property.type == "ui_align" or property.type == "font_align"
 end
 
 export fn choice_index(property : dict, authored : any) -> int
@@ -65,7 +71,15 @@ export fn editor(property : dict, authored : any) -> ui_node
     if property.choices != nil then
         labels := []
         if alignment_choice(property) then add(labels, "Inherit") end
-        for choice in property.choices then add(labels, "{choice}") end
+        for choice in property.choices then
+            label := "{choice}"
+            if property.name == "text_valign" then
+                if choice == ui.align.START then label = "Top"
+                else if choice == ui.align.CENTER then label = "Center"
+                else if choice == ui.align.END then label = "Bottom" end
+            end
+            add(labels, label)
+        end
         picker := ui.optionbutton(labels, selected = choice_index(property, authored), dropdown = true)
         free(labels)
         return picker

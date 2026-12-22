@@ -684,13 +684,16 @@ Vec2 ui_text_origin(const UiNode *node)
                (node->kind == UI_BUTTON && !((node->text_layout_fields | node->themed_text_fields) & UI_TEXT_ALIGN))) {
         x += space / 2;
     }
-    if (node->kind != UI_LABEL && node->kind != UI_TEXTAREA) {
-        double height = layout->height > 0 ? layout->height : layout->size;
-        y += fmax(0, area.height - height) * 0.5;
-    }
-    // Pixel-align centered captions, including Labels placed alongside icons.
-    if (node->kind != UI_TEXTAREA && (node->kind != UI_LABEL || node->style.vertical == UI_MIDDLE))
-        y = round(y);
+    UiAlign vertical = node->style.text_valign;
+    bool explicit_vertical = vertical != UI_ALIGN_UNSET;
+    if (!explicit_vertical) vertical = node->kind == UI_LABEL || node->kind == UI_TEXTAREA ? UI_START : UI_MIDDLE;
+    double height = layout->height > 0 ? layout->height : layout->size;
+    double spare_height = fmax(0, area.height - height);
+    if (vertical == UI_MIDDLE) y += spare_height * 0.5;
+    else if (vertical == UI_END) y += spare_height;
+    // Keep the existing caption origin for unset alignment and pixel-align explicit centered/bottom text.
+    if ((explicit_vertical && vertical != UI_START) ||
+        (node->kind != UI_TEXTAREA && (node->kind != UI_LABEL || node->style.vertical == UI_MIDDLE))) y = round(y);
     return (Vec2){x - node->text_scroll.x, y - node->text_scroll.y};
 }
 

@@ -38,6 +38,8 @@ assert(find(button.signals, "pressed") != nil and find(button.signals, "drag_sta
 assert(find(part(button, ui.part.DROP_INDICATOR).states, ui.state.DRAG_ACCEPTED) != nil)
 assert(part(button, ui.part.FRAME) == nil)
 assert(find(property(button, "horizontal").choices, ui.align.STRETCH) != nil)
+text_valign := property(button, "text_valign")
+assert(text_valign.default == nil and count(text_valign.choices) == 3 and find(text_valign.choices, ui.align.STRETCH) == nil)
 assert(property(button, "image_mode").default == ui.image_mode.STRETCH)
 assert(property(button, "columns") == nil and parameter(button, "columns") == nil)
 free(button)

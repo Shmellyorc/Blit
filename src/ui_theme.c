@@ -85,6 +85,7 @@ static void copy_style(UiStyle *target, const UiStyle *source, unsigned fields)
     if (fields & UI_STYLE_FONT_SIZE) { target->font_size = source->font_size; }
     if (fields & UI_STYLE_CHILD_HORIZONTAL) { target->child_horizontal = source->child_horizontal; }
     if (fields & UI_STYLE_CHILD_VERTICAL) { target->child_vertical = source->child_vertical; }
+    if (fields & UI_STYLE_TEXT_VALIGN) { target->text_valign = source->text_valign; }
 }
 
 void ui_merge_colors(UiTheme *target, const UiTheme *source, unsigned fields)

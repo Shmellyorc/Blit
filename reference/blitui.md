@@ -59,6 +59,9 @@ flow container's default cross-axis child alignment. Choose Inherit on an
 individual child's alignment (or reset it) to follow the container or theme
 default. An authored START is an explicit choice. Horizontal and vertical
 still control the selected node's placement in its parent.
+The Style section's text HAlign and text VAlign controls position the
+caption within its own control. The saved properties are `text_align`
+and `text_valign`.
 **Edit text runs** opens the Label’s rich text editor directly from its property row.
 Texture rows show a thumbnail and offer **Browse** and **Edit Region**.
 Browse opens a filtered native picker in the assigned

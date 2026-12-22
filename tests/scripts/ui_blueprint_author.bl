@@ -1,4 +1,5 @@
 import fs
+import font
 import patch
 import ui
 
@@ -209,4 +210,11 @@ assert(ui.bounds(ui.child(aligned, 0)) == rect(0, 12, 10, 6))
 free(aligned)
 free(alignment_tree)
 
+caption_path := "assets/ui/aligned-caption.ui"
+caption := {control := ui.control.LABEL, properties := {text := "Caption", text_align := font.align.RIGHT, text_valign := ui.align.END}}
+ui.save_blueprint(caption_path, caption, root = project)
+free(caption)
+caption = ui.read_blueprint(caption_path, root = project)
+assert(caption.properties.text_align == font.align.RIGHT and caption.properties.text_valign == ui.align.END)
+free(caption)
 print("blueprint authoring verified")

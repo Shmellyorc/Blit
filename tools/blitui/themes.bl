@@ -219,7 +219,7 @@ fn refresh_styles(selection : int)
             if current.control != ui.control.ALL and style_group(index) == "style" and get(allowed, field.name) != true then continue end
             if selection == index then present = true end
             group := get(current, style_group(index))
-            caption := text.replace(field.name, "_", " ")
+            caption := props.caption(field)
             if style_group(index) == "colors" then caption = "Palette · {caption}" end
             if group != nil and get(group, field.name) != nil then caption = "{caption}  •" end
             add(rows, { id := index, text := caption })

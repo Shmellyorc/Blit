@@ -1638,7 +1638,7 @@ fn refresh_thumbnail(binding : dict, value : any, file : string, warning : any)
 end
 
 fn add_inline_field(group : ui_node, property : dict, index : int)
-    title := ui.label(txt.replace(property.name, "_", " "), size = 13)
+    title := ui.label(props.caption(property), size = 13)
     reset := ui.button("", name = "reset_{property.name}")
     reset.pressed.connect(fn() inline_commit(index, nil, true) end)
     binding := {field := property.name, index := index}
@@ -1648,6 +1648,10 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
     hint := "{property.name} · {property.type}"
     if property.name == "horizontal" or property.name == "vertical" then
         hint = "Placement in the parent. Inherit uses the container or theme default. Offset is applied afterwards."
+    else if property.name == "text_align" then
+        hint = "Horizontal placement of text within the control."
+    else if property.name == "text_valign" then
+        hint = "Vertical placement of text within the control."
     else if property.name == "child_horizontal" then
         hint = "Default horizontal alignment for children in a vertical flow. Explicit child alignment takes precedence."
     else if property.name == "child_vertical" then
