@@ -313,10 +313,10 @@ draw.rect Draw a filled rectangle. Pass `filled = false` for an outline inside i
 draw.circle Draw a filled circle. Pass `filled = false` for an outline inside its edge. A radius of zero draws nothing.
 audio.load Load a WAV, FLAC, MP3 or Ogg Vorbis file from your project or a mounted archive. Use up to 128 MiB of input and ten minutes of decoded sound. Freeing the sound leaves current playback alone.
 audio.decode Decode WAV, FLAC, MP3 or Ogg Vorbis bytes in memory. The input limit is 128 MiB and the decoded sound can last up to ten minutes.
-ui.set_choices Replace OptionButton or MenuButton captions in place. The choice popup closes, existing connections are kept, and no selection signal is emitted.
-ui.get_property Read the component's current public value. Arrays and dictionaries are independent owned snapshots. Free each snapshot when finished.
-ui.set_property Validate and copy the value into a public component property, updating bound controls and linked child properties. The caller retains ownership of independently supplied collections.
-ui.enum_value Retrieve the immutable member identity string for a component-local or shared enum. Use literal member access when the names are known in advance.
-ui.component_signal Borrow a public component signal declared in the blueprint. Connect callbacks while the owning component is alive.
-ui.read_definitions Read a local shared enum and dictionary definition resource as an owned document.
-ui.save_definitions Validate and save a shared definitions resource. Use the returned revision for future guarded saves and rebuild affected blueprints.
+ui.set_choices Replace 1 to 256 string captions on an OptionButton or MenuButton in place. For an OptionButton, supply a valid zero-based selected index or omit it for zero. Omit selected for a MenuButton. Invalid choices or selection raise an error. The choice popup closes, connections are kept and no selection signal is emitted.
+ui.get_property Read the component's current public value. An unknown property name raises a runtime error. Arrays and dictionaries are independent owned snapshots. Free each snapshot when finished.
+ui.set_property Validate and copy the value into a public component property, updating bound controls and linked child properties. An unknown name or incompatible value raises a runtime error. The caller retains ownership of independently supplied collections.
+ui.enum_value Retrieve the immutable member identity string for a component-local or shared enum. Unknown definitions or members raise a runtime error. Use literal member access when the names are known in advance.
+ui.component_signal Borrow a public component signal declared in the blueprint. An undeclared signal name raises a runtime error. Connect callbacks while the owning component is alive.
+ui.read_definitions Read a local shared enum and dictionary definition resource as an owned document. A missing or malformed resource raises an error.
+ui.save_definitions Validate and save a shared definitions resource. A stale expected revision or invalid document is rejected. Use the returned revision for future guarded saves and rebuild affected blueprints.

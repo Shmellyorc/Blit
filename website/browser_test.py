@@ -218,6 +218,7 @@ cases = [
     "/contributing/",
     "/tools/",
     "/tools/blitui/",
+    "/tools/blitui/docs/visual-data-binding/",
     "/tools/debugger/",
     "/tools/profiler/",
     "/tools/formatter/",
@@ -298,6 +299,9 @@ with sync_playwright() as pw:
                 assert page.locator(".site-header").evaluate(
                     "el => getComputedStyle(el, '::before').backgroundImage === 'none'"
                 )
+            if route == "/tools/blitui/docs/visual-data-binding/":
+                assert page.locator(".contents nav > details").count() == 6
+                assert page.locator(".contents [aria-current=page]").text_content().strip() == "Visual data binding"
             if route == "/community/":
                 assert page.locator(".primary-nav").evaluate(
                     "nav => nav.scrollWidth === nav.clientWidth"
@@ -419,6 +423,17 @@ with sync_playwright() as pw:
     )
     page.locator(".library .find").click()
     assert page.locator("dialog input:focus").count() == 1
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(origin + "/tools/blitui/")
+    page.get_by_role("link", name="Learn BlitUI").click()
+    page.wait_for_url(origin + "/tools/blitui/docs/")
+    page.locator(".blitui-find").click()
+    page.locator("dialog input").fill("visual data binding")
+    page.locator(".results a").first.wait_for()
+    assert page.locator(".results a").evaluate_all(
+        "links => links.every(link => link.getAttribute('href').startsWith('/tools/blitui/docs/'))"
+    )
     page.keyboard.press("Escape")
     basic = browser.new_page(java_script_enabled=False)
     basic.goto(origin + "/")

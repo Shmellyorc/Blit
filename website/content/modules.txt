@@ -51,7 +51,7 @@ system identify-the-host Read launch arguments, check the platform and request o
 tcp choose-a-local-tcp-port Open a reliable stream between two programs and read the bytes as they arrive.
 test check-a-score-rule Check a game rule without opening a window. Run the file with blit test.
 text clean-a-player-name Change letter case, split lines and clean up text entered by a player.
-tile_room room-streaming Read a loaded room’s map, index and game data. The stream owns the room.
+tile_room keep-room-state-until-you-leave Read a loaded room’s map, index and game data. The stream owns the room.
 tilemap paint-a-cell Paint cells, load LDtk and Tiled maps, create actors and stream rooms.
 time pause-for-a-moment Measure frame time and schedule work on the game clock or the unscaled clock.
 timer wait-for-a-timer Check whether a timer is running and listen for completion.

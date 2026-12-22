@@ -199,6 +199,43 @@ free(levels)
 free(world)
 ```
 
+## Tilemaps / Room streaming
+
+### Keep room state until you leave
+
+The stream owns each loaded room. Store room-specific entities, collision
+and other resources in its data dictionary. Keep the persistent player,
+HUD and camera outside the stream.
+
+This example uses the Arena project and its `maps/game.ldtk` file. Load
+a room twice to confirm its state persists, then unload it and check that
+the stream no longer has that room.
+
+```blit
+import tilemap
+
+world := tilemap.load_world("maps/game.ldtk")
+stream := tilemap.room_stream(world)
+room := tilemap.load_room(stream, "Arena")
+room.data.visits = 1
+same := tilemap.load_room(stream, room.index)
+assert(same.data.visits == 1)
+assert(tilemap.unload_room(stream, room.index))
+assert(tilemap.loaded_room(stream, "Arena") == nil)
+free(stream)
+free(world)
+```
+
+Call `tilemap.load_adjacent` to prepare the resolved neighbors when the
+player approaches a transition. The returned array is an owned snapshot of
+borrowed rooms. Free the array after use. Room references become invalid
+once their owners are unloaded.
+
+[Switchback Mine](/examples/mine-main/) demonstrates a persistent player
+that moves between two rooms. Each room owns its collision and entity data.
+
+### Transfer ownership between rooms
+
 ## Tilemaps / Imported entities
 
 ### Read an LDtk enum field

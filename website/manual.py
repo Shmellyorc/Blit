@@ -269,14 +269,38 @@ def chapters():
         RELATED[module].append((LOOKUP["language.md#" + key], key.replace("-", " ").title()))
 
 
+def documented_form(arguments):
+    # A signature names its parameters. Exclude inline example calls with
+    # literal or computed positional expressions from the default inventory.
+    parts = []
+    depth = start = 0
+    for token in re.finditer(r'"(?:\\.|[^"\\])*"|[()[\]{},]', arguments):
+        char = token.group()
+        if char in ("(", "[", "{"):
+            depth += 1
+        elif char in (")", "]", "}"):
+            depth -= 1
+        elif char == "," and depth == 0:
+            parts.append(arguments[start:token.start()].strip())
+            start = token.end()
+    parts.append(arguments[start:].strip())
+    return all(
+        not part or part in ("…", "...") or
+        re.fullmatch(r"[a-zA-Z_]\w*(?:\s*:\s*[^=]+)?(?:\s*=\s*.+)?", part)
+        for part in parts
+    )
+
+
 def collect_notes(source, current):
     # Keep the documented call forms alongside the compiler type table.
     # Include named arguments, default values and collection overloads.
     prose = re.sub(r"```.*?```", "", source, flags=re.S)
     for raw in re.findall(r"`([^`]+)`", prose):
         call = " ".join(raw.split()).split(" -> ")[0]
+        awaited = call.startswith("await ")
+        call = call.removeprefix("await ")
         match = re.fullmatch(r"(?:(\w+)\.)?(\w+)\((.*)\)", call)
-        if not match:
+        if not match or not documented_form(match[3]):
             continue
         module = match[1] or current[0]
         if module == "buffer":
@@ -293,8 +317,9 @@ def collect_notes(source, current):
             continue
         if not match[1] and module != "core":
             call = module + "." + call
-        if call not in CALL_FORMS[key]:
-            CALL_FORMS[key].append(call)
+        form = "await " + call if awaited else call
+        if form not in CALL_FORMS[key]:
+            CALL_FORMS[key].append(form)
     for line in source.splitlines():
         if not line.startswith("| `"):
             continue
@@ -380,7 +405,7 @@ def manual(url, title, body, description, lib=False, landing=False, related="", 
         name = el.text_content().strip()
         if not el.get("id"):
             el.set("id", slug(name))
-        if lib and landing:
+        if lib and landing and "(" in name:
             name = name.split(".")[-1].split("(")[0] + "()"
         if lib and title in ROWS and not landing and el.get("class") == "paint":
             continue
@@ -795,7 +820,19 @@ def library():
         if line:
             key, value = line.split(" ", 1)
             NOTES[tuple(key.split(".", 1))] = value
-    intro = f"""<p class="slash">Common math functions and utilities.</p>
+    summaries, listings = quick_examples()
+    if set(summaries) != set(ROWS):
+        raise ValueError("Check standard library descriptions against the registry")
+    index = '<p>Browse every module and built-in type in the Development SDK by category.</p>'
+    for group, (_, items) in NAV_LIB.items():
+        index += f'<h3>{esc(group)}</h3><div class="module-directory">'
+        index += "".join(
+            link(url, f'<strong>{esc(name)}</strong><span>{esc(summaries[name])}</span>')
+            for url, name in items
+        )
+        index += "</div>"
+    index += '<h3>Try the library</h3><p>Start with a few common math functions.</p>'
+    intro = index + f"""
     <h3 id="clamp"><code>math.clamp(value, minimum, maximum)</code></h3>
     <p>Keep a number inside an inclusive interval.</p>{code((DATA / "limits.bl").read_text(), "limits.bl")}"""
     for key in ["lerp", "sin", "cos", "atan2", "wrap", "remap", "snap"]:
@@ -804,19 +841,18 @@ def library():
         )
     manual(
         "/stdlib/",
-        "math",
+        "All modules",
         intro + button(LIB + "math/", "All math functions") + button(LIB, "Browse all modules", True),
         "Explore the Blit standard library. Try math.clamp and math.lerp, then browse graphics, audio, input, tilemaps and native methods.",
         True,
         True,
     )
-    summaries, listings = quick_examples()
-    if set(summaries) != set(ROWS):
-        raise ValueError("Check standard library descriptions against the registry")
     for mod, rows in ROWS.items():
         related = "".join(link(u, t) for u, t in RELATED[mod])
         if mod in BUILTIN_GUIDES:
             related += link(f"/docs/types/{mod}/", f"{mod} constructors and methods")
+        if mod == "ui":
+            related += link("/tools/blitui/docs/", "BlitUI documentation")
         examples = "".join(link(u, t) for u, t, _ in USES[mod])
         body = f'<p>{esc(summaries[mod])}</p>'
         if not imported(mod) and mod != "core":
@@ -856,7 +892,10 @@ def library():
                     label = {"method": "Instance method", "static": "Static function", "function": "Syntax"}
                     details += f'<strong class="paint">{label[row[2]]}</strong>'
                 details += f'<code class="signature"{anchor}>{esc(signature(row))}</code>'
-                details += parameters(row, forms) + result_help(row)
+                default_forms = forms
+                if mod == "ui_node" and not forms:
+                    default_forms = CALL_FORMS.get(("ui", name), [])
+                details += parameters(row, default_forms) + result_help(row)
             if forms:
                 details += ('<details class="uses"><summary>Call forms and defaults</summary>'
                             + "".join(f"<p><code>{esc(form)}</code></p>" for form in forms)

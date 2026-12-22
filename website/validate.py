@@ -13,7 +13,7 @@ from lxml import etree, html
 from examples import WEB_FILES
 from manual import DIAGS, signature
 from releases import packages, releases
-from ui import BASE, CATALOG, DOC, DOMAIN, OUT, ROOT, SYMBOLS, VERSION, sym
+from ui import BASE, CATALOG, DOC, DOMAIN, LIB, OUT, ROOT, SYMBOLS, VERSION, sym
 
 
 def check_metadata(doc, url, schema):
@@ -131,6 +131,9 @@ def validate():
         if url == "/docs/" or (url.startswith(DOC) and url != DOC):
             assert len(doc.xpath("//article//pre")) >= 3, (url, "too few worked examples")
             assert not doc.xpath("//article//details//pre"), (url, "hidden code example")
+        if url == "/stdlib/":
+            directory = doc.xpath('//div[@class="module-directory"]/a/@href')
+            assert Counter(directory) == Counter(LIB + module + "/" for module in {row[0] for row in CATALOG})
         ids[url] = set(doc.xpath("//@id"))
         assert len(ids[url]) == len(doc.xpath("//@id")), (
             url,

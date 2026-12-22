@@ -9,19 +9,23 @@ from ui import DATA, DOC, LIB, button, code, esc, icon, link, md, page, slug
 LANDING = "/tools/blitui/"
 GUIDES = LANDING + "docs/"
 IMAGES = {
-    "designer": ("Lantern Reach's inventory open in BlitUI, with a linked slot selected in the hierarchy and its public properties in the inspector.", 1280, 800),
-    "layout": ("The expedition's tabbed interface in the Designer with layout properties and a populated inventory preview.", 1280, 800),
-    "component": ("A reusable inventory slot open as its own blueprint.", 1280, 800),
-    "properties": ("The Blueprint Properties editor showing the slot's public contract.", 1280, 800),
-    "binding": ("The binding picker listing nested fields of an inventory item.", 1280, 800),
-    "enum": ("The atlas region editor selecting one of the shared enum's item images.", 1280, 800),
-    "array": ("The inventory's array of item dictionaries expanded in the property editor.", 1280, 800),
-    "drag": ("A highlighted insertion gap while an item record is being dragged to a new position.", 1280, 800),
-    "signals": ("The binding picker for the arguments of a public component signal.", 1280, 800),
-    "overrides": ("A settings component instance with its public values in the inspector.", 1280, 800),
-    "theme": ("Editing the shared palette in the Lantern Reach theme.", 1280, 800),
-    "patch": ("Nine-patch borders in the texture region editor.", 1280, 800),
-    "font": ("Texture Font Editor detecting the glyphs of a pixel font.", 1280, 800),
+    "designer": ("Lantern Reach's inventory open in BlitUI, with a linked slot selected in the hierarchy and its public properties in the inspector.", 1660, 924),
+    "layout": ("Root inventory container selected in the Designer with its layout properties and populated grid.", 1660, 924),
+    "component": ("A reusable inventory slot open as its own blueprint.", 1660, 924),
+    "properties": ("The Blueprint Properties editor showing the slot's public contract.", 1660, 924),
+    "binding": ("The binding picker listing nested fields of an inventory item.", 1660, 924),
+    "enum": ("The atlas region editor selecting one of the shared enum's item images.", 1080, 650),
+    "array": ("The inventory's array of item dictionaries expanded in the property editor.", 760, 580),
+    "drag": ("A highlighted insertion gap while an item record is being dragged to a new position.", 760, 580),
+    "signals": ("The slot's public item_selected signal forwarding choose.pressed and its item argument.", 1660, 924),
+    "overrides": ("A settings component instance with its public values in the inspector.", 986, 664),
+    "theme": ("Editing the shared palette in the Lantern Reach theme.", 1184, 656),
+    "patch": ("Nine-patch borders in the texture region editor.", 1080, 652),
+    "font": ("Texture Font Editor detecting the glyphs of a pixel font.", 806, 628),
+    "enum-values": ("The shared ItemKind enum editor with its named members and their associated image thumbnails.", 1660, 924),
+    "completion": ("BlitLS completing the eight authored ItemKind enum members in VS Code.", 1258, 567),
+    "hover": ("BlitLS hover showing a public button_label property's string type and description.", 1258, 371),
+    "diagnostic": ("BlitLS warning BL3102 below an unknown authored enum member in VS Code.", 1258, 371),
     "menu": ("Lantern Reach main menu over a moonlit coast.", 960, 640),
     "hud": ("Lantern Reach HUD displaying vitality and aether meters.", 960, 640),
     "pack": ("Field pack with forty independently configured inventory slots.", 960, 640),
@@ -80,7 +84,7 @@ def landing():
         ("Visual interface design", "layout", "Containers and alignment",
          "Drag controls into the hierarchy, edit their properties and adjust the layout in the canvas. "
          "Arrange menus and HUDs with containers, alignment, stretching and layout guides.",
-         "The expedition interface with its hierarchy and layout controls."),
+         "The inventory root with its hierarchy and layout controls."),
         ("Reusable components", "component", "Creating components",
          "Build a slot, meter or item card once. Link it into other blueprints, configure each instance "
          "independently and let source changes flow through to the instances.",
@@ -101,10 +105,10 @@ def landing():
          "Import texture fonts by detecting connected glyphs, adjust character and line spacing, "
          "and use native pixel dimensions or explicit scaling. Scalable fonts work alongside them.",
          "The Texture Font Editor with detected glyphs."),
-        ("Native Blit integration", "pack-tooltip", "Property member access",
+        ("Native Blit integration", "completion", "Property member access",
          "Access named controls through .nodes, assign public data through .properties, and read authored "
          "enum members through .enums. Connect typed public signals directly to game logic.",
-         "The running game uses authored components and bound data."),
+         "BlitLS completes authored enum member names in the editor."),
     ]
     body = ('<div class="blitui-landing">'
             '<div class="crumb">' + link("/", "Blit") + " › " + link("/tools/", "Tools") + ' › BlitUI</div>'
@@ -116,12 +120,15 @@ def landing():
             + actions() + "</section>")
     for title, key, topic, description, caption in sections:
         example = ""
-        if key == "pack-tooltip":
+        if key == "completion":
             example = code(
+                'import ui\n'
+                'pack := ui.load("assets/ui/inventory.ui")\n'
                 'slot := pack.nodes.slot_01\n'
                 'slot.properties.button_label = "Selected"\n'
-                'kind := slot.enums.ItemKind.Shell',
-                "Inventory code (excerpt)",
+                'print(slot.enums.ItemKind.Shell)\n'
+                'free(pack)',
+                "Lantern Reach inventory",
             )
         body += (f'<section class="blitui-feature" id="{slug(title)}"><div>'
                  f'<h2>{esc(title)}</h2><p>{esc(description)}</p>' + example
@@ -145,14 +152,16 @@ def landing():
 GUIDE_IMAGES = {
     "Designer overview": [("designer", "The hierarchy, design canvas and properties inspector.")],
     "Your first interface": [("layout", "An authored panel with its layout properties.")],
-    "Containers and alignment": [("layout", "Inspect the expedition layout in the Designer.")],
+    "Containers and alignment": [("layout", "Inspect the inventory layout in the Designer.")],
     "Creating components": [("component", "A single reusable slot."), ("designer", "Linked instances share the source layout.")],
     "Public properties": [("properties", "Define properties on the source component."), ("overrides", "Configure individual instances in the inspector.")],
-    "Enums and image slices": [("enum", "Select the image region associated with a member.")],
+    "Enums and image slices": [("enum-values", "The shared ItemKind enum and its image previews."), ("enum", "Select the image region associated with a member.")],
     "Dictionaries and arrays": [("array", "Expand a dictionary record in the array editor."), ("drag", "An insertion gap shows where a dragged item will be placed.")],
-    "Shared definitions (.blitdefs)": [("enum", "Shared enum members can reference atlas regions.")],
+    "Shared definitions (.blitdefs)": [("enum-values", "Shared ItemKind members and image previews."), ("enum", "Shared enum members can reference atlas regions.")],
     "Visual data binding": [("binding", "Pick a nested field or array index to bind.")],
-    "Custom signals": [("signals", "Bind data to a public signal parameter.")],
+    "Custom signals": [("signals", "Forward a named button event and bind its item argument.")],
+    "Property member access": [("hover", "Public property type and description from BlitLS.")],
+    "Enum member access": [("completion", "Completion of the saved enum members."), ("diagnostic", "BlitLS warns when a member name is unknown.")],
     "Themes and control states": [("theme", "A rule in the shared theme.")],
     "Nine-patches and image slices": [("patch", "Adjust the stretchable region of a nine-patch.")],
     "Texture Font Editor": [("font", "Detect and edit texture font glyphs.")],

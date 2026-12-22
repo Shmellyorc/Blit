@@ -1,0 +1,203 @@
+animation.create.width Omit both cell dimensions to define frames with rectangles.
+animation.create.height Omit both cell dimensions to define frames with rectangles.
+animation.add.durations Omit to use the clip's FPS for frame timing.
+animation.add.events Omit for no per-frame event tags.
+animation.play.loop Omit to use the clip's loop setting.
+binary.endian Defaults to little-endian. Byte order has no effect on one-byte fields.
+checked_binary.endian Defaults to little-endian. Byte order has no effect on one-byte fields.
+checked_binary.matches_layout.length Omit to compare the remaining regions through their ends.
+camera.set_bounds.bounds Omit or pass nil to remove the movement constraint.
+camera.world_to_screen.size Omit to use the current target size.
+camera.screen_to_world.size Omit to use the current target size.
+core.add.adopt Defaults to true.
+core.copy.deep Defaults to false (a shallow copy).
+core.create.size Defaults to zero.
+core.remove.index Supply an index or a named value to remove.
+core.find.value Supply a value or a named predicate callback.
+core.get.fallback Without a fallback, a missing ordinary dictionary key returns nil. An unknown named-dictionary field or out-of-range array or string index is an error.
+draw.blit.region Omit to draw the entire source.
+draw.blit.linear Omit for nearest filtering on images or the canvas's configured filter.
+draw.text.visible Omit to display the entire caption.
+grid.output Omit to allocate a new owned array.
+input.context Defaults to "gameplay".
+locale.fallback.language Omit to query the current fallback language.
+locale.font.language Omit to use the active language.
+locale.text.parameters Omit when the message has no named substitutions.
+locale.text.count Omit for a message without a plural count.
+locale.bind.parameters Omit when the message has no named substitutions.
+locale.bind.count Omit for a message without a plural count.
+locale.number.digits Omit to display up to three fractional digits.
+locale.set_font.font Omit to clear the language's font association.
+particles.motion.* Omit to keep the current setting.
+particles.style.* Omit to keep the current setting.
+particles.start.seconds Omit to emit continuously until stopped.
+particles.curve.sizes Omit when the curve has no size stops.
+particles.curve.colors Omit when the curve has no color stops.
+particles.curve.positions Omit for evenly spaced stops.
+particles.collision.mode Defaults to BOUNCE when bounds are supplied.
+particles.shape.area Omit for a point emitter. Other shapes need their corresponding area.
+physics.apply_force.point Omit to act at the body's center of mass.
+physics.apply_impulse.point Omit to act at the body's center of mass.
+physics.density Defaults to 1 for ordinary shapes and 0 for sensors.
+physics.friction Defaults to 0.6.
+physics.bounce Defaults to 0.
+physics.layer Defaults to 1.
+physics.mask Defaults to -1, which includes every layer.
+physics.sensor Defaults to false.
+physics.sensors Defaults to false.
+physics.world Omit or pass nil to use the default physics world.
+physics.ignore Omit or pass nil to include all matching bodies.
+physics.joint.anchor Distance joints default to the first body's origin. Other joints default to the second body's origin.
+physics.joint.second_anchor Defaults to the second body's origin for distance joints.
+physics.joint.limits Omit for no explicit limits.
+resource.preload.images Omit when there are no images to preload.
+resource.preload.sounds Omit when there are no sounds to preload.
+scene.replace.* Omit to inherit the replaced instance's setting.
+scene.configure.* Omit to keep the current setting.
+scene.transition.bounds Omit to use the drawing surface.
+scene.transition.effect Omit to use the selected built-in transition.
+steam.lobby_find.key Omit the key and value to search without this metadata filter.
+steam.lobby_find.value Supply only together with a matching metadata key.
+steam.set_presence.value Omit to clear the presence key.
+tilemap.set_layer.* Omit to keep the current layer setting.
+tilemap.add_tileset.tile_width Defaults to the map cell width.
+tilemap.add_tileset.tile_height Defaults to the map cell height.
+tilemap.pick.camera Omit to use the current draw camera. Pass nil for screen space.
+tilemap.pick.layer Omit when no layer offset is needed.
+ui.children Omit to create an empty container.
+ui.spacing Defaults to 0.
+ui.padding Defaults to 0.
+ui.size Defaults to vec2(-1, -1) for container dimensions (automatic sizing).
+ui.name Defaults to an empty name.
+ui.columns Defaults to 1.
+ui.anchor Defaults to vec2(0.5, 0.5).
+ui.label.size Omit to inherit or use the chosen font's default size.
+ui.label.font Omit to use the inherited or applicable theme font.
+ui.texturebutton.image Omit to use the theme skin.
+ui.texturebutton.hover Omit to use the normal image.
+ui.texturebutton.pressed Omit to use the normal image.
+ui.texturebutton.disabled Omit to use the normal image.
+ui.texturebutton.focused Omit to use the normal image.
+ui.texturebutton.borders Omit for an ordinary texture without patch borders.
+ui.axis Defaults to horizontal unless the constructor name specifies a vertical orientation.
+ui.hslider.axis Defaults to horizontal.
+ui.vslider.axis Defaults to vertical.
+ui.hscrollbar.axis Defaults to horizontal.
+ui.vscrollbar.axis Defaults to vertical.
+ui.reversed Defaults to false.
+ui.style.* Omit to keep the current style value.
+ui.theme.* Omit to keep the current local palette override.
+ui.theme_style.* Omit to keep the current theme rule value.
+ui.theme_colors.* Omit to keep the current theme rule value.
+ui.paint.* Omit to keep the current local paint value.
+ui.typography.* Omit to keep the current shaping or placement option.
+ui.range_style.* Omit to keep the current range presentation setting.
+ui.skin.normal Omit all image arguments to clear the local skin.
+ui.skin.hover Omit to use the normal skin.
+ui.skin.pressed Omit to use the normal skin.
+ui.skin.disabled Omit to use the normal skin.
+ui.skin.focused Omit to use the normal skin.
+ui.skin.borders Omit for ordinary image scaling.
+ui.theme_skin.normal Omit all image arguments to clear the rule's skin.
+ui.theme_skin.hover Omit to use the normal skin.
+ui.theme_skin.pressed Omit to use the normal skin.
+ui.theme_skin.disabled Omit to use the normal skin.
+ui.theme_skin.focused Omit to use the normal skin.
+ui.theme_skin.borders Omit for ordinary image scaling.
+ui.skin_part.patch Omit for a solid paint or ordinary image scaling.
+ui.theme_skin_part.patch Omit for a solid paint or ordinary image scaling.
+ui.draw.size Omit to use the root's fixed dimensions or the active drawing target.
+ui.draw.preview_overlay Omit for ordinary drawing without a separate passive overlay preview.
+ui.update.size Omit to use the root's fixed dimensions or the active drawing target.
+ui.aspectratiopanel.ratio Defaults to 1.
+ui.splitpanel.spacing Defaults to 6 pixels.
+ui.hsplit.spacing Defaults to 6 pixels.
+ui.vsplit.spacing Defaults to 6 pixels.
+ui.foldpanel.title Defaults to the node name.
+ui.canvasview.canvas Omit to attach a canvas later.
+ui.hslider.value Defaults to the minimum.
+ui.vslider.value Defaults to the minimum.
+ui.hscrollbar.value Defaults to the minimum.
+ui.vscrollbar.value Defaults to the minimum.
+ui.hslider.increment Defaults to 0.
+ui.vslider.increment Defaults to 0.
+ui.hscrollbar.increment Defaults to 0.
+ui.vscrollbar.increment Defaults to 0.
+ui.hscrollbar.page Defaults to 0.
+ui.vscrollbar.page Defaults to 0.
+ui.hscrollbar.arrows Defaults to false.
+ui.vscrollbar.arrows Defaults to false.
+ui.set_item.* Omit to leave the item's current field unchanged.
+ui.set_items.virtualized Omit to keep the current virtualization mode, initially enabled.
+ui.drop_target.expand_delay Omit to leave tree branches closed on hover.
+ui.save_blueprint.expected_revision Omit to save regardless of the current revision. An empty string requires a new file.
+ui.save_theme.expected_revision Omit to save regardless of the current revision. An empty string requires a new file.
+ui.save_definitions.expected_revision Omit to save regardless of the current revision. An empty string requires a new file.
+ui.preview_theme.repair_from Omit unless previewing a repair that needs the previous document's missing-reference information.
+ui.pick.viewport Omit for ordinary root coordinates.
+ui.set_viewport.filter Defaults to nearest on first configuration. Later calls retain the current UI filter when omitted.
+ui.item_row.id Omit when looking up by position or finding the first available row.
+ui.item_row.position Omit when looking up by item ID or finding the first available row.
+http.start.body Omit when the request has no body.
+http.start.headers Omit when no custom HTTP headers are needed.
+http.start.ca_file Omit to use the default certificate authorities.
+ws.open.headers Omit when no custom upgrade headers are needed.
+ws.open.ca_file Omit to use the default certificate authorities.
+archive.create.level Omit to use the chosen format's default compression level.
+archive.key Omit for an unencrypted archive. Supply the same 32-byte key when opening an encrypted archive.
+archive.read.size Omit to read through the end of the entry, within the read limit.
+array.sort.comparator Omit to sort numbers numerically or strings by Unicode code-point order.
+audio.start.offline Defaults to false.
+color.from_hsv.alpha Defaults to 255.
+compress.encode.level Defaults to 3 for Zstandard or 6 for gzip and ZIP. STORE does not compress.
+core.assert.message Defaults to "assertion failed".
+core.color.a Defaults to 255.
+core.ninepatch.mode Defaults to patch.mode.NINE.
+core.ninepatch.edges Defaults to patch.fill.STRETCH.
+core.ninepatch.center Defaults to patch.fill.STRETCH.
+patch.ninepatch.mode Defaults to patch.mode.NINE.
+patch.ninepatch.edges Defaults to patch.fill.STRETCH.
+patch.ninepatch.center Defaults to patch.fill.STRETCH.
+debug.draw_camera.size Defaults to the active target dimensions.
+debug.draw_camera.color Defaults to #77d9ffff.
+debug.draw_tile_collision.color Defaults to #ff8578ff.
+debug.draw_entities.color Defaults to #ffd75fff.
+debug.position Defaults to vec2(0, 0).
+debug.draw_navigation.projection Defaults to tilemap.projection.ORTHOGONAL.
+debug.draw_navigation.lines Defaults to #64e1a080.
+debug.draw_navigation.blocked Defaults to #f0475480.
+debug.draw_navigation.weighted Defaults to #ffcf5680.
+debug.draw_tile_collision.layer Omit to inspect every collision layer.
+fs.read.size Omit to read the remaining bytes through EOF, within the read limit.
+input.player Defaults to 0.
+locale.plural.language Omit to use the active language.
+locale.direction.language Omit to use the active language.
+noise.seed Defaults to 0.
+random.float.minimum Defaults to 0 when both bounds are omitted. Supply both bounds together.
+random.float.maximum Defaults to 1 when both bounds are omitted. Supply both bounds together.
+random.create.seed Omit to draw a seed from the default random stream.
+random_generator.float.minimum Defaults to 0 when both bounds are omitted. Supply both bounds together.
+random_generator.float.maximum Defaults to 1 when both bounds are omitted. Supply both bounds together.
+rpc.arguments Omit for a call or notification with no arguments.
+steam.mount_workshop.key Omit for an unencrypted XPack.
+string.equals.ignore_case Defaults to false.
+tilemap.draw.background Defaults to false.
+time.start.seconds Omit to reuse the timer's duration.
+ui.splitpanel.position Defaults to 0.5.
+ui.hsplit.position Defaults to 0.5.
+ui.vsplit.position Defaults to 0.5.
+ui.drop_at.position Omit to use the center of the visible destination or its active collection row.
+ui.filedialog.title Defaults to Open file or Choose folder depending on the picker mode.
+ui.filedialog.size Defaults to vec2(540, 380).
+ui.menubar.spacing Defaults to 2.
+ui.menubar.padding Defaults to rect(4, 3, 4, 3).
+ui.rebuild_project.changed Omit or pass an empty string to rebuild the entire workspace.
+ui.rebuild_project.validate Defaults to false. Enable to construct the changed outputs before replacing files.
+window.create.filter Defaults to window.filter.NEAREST.
+window.set_viewport.filter Omit to keep the current sampling mode.
+window.set_mode.id Omit to use the window's current monitor or the primary monitor. Supply only for a fullscreen mode.
+window.set_mode.width Omit width and height together to use the desktop resolution for exclusive fullscreen.
+window.set_mode.height Omit width and height together to use the desktop resolution for exclusive fullscreen.
+window.set_mode.refresh_rate Omit to select the supported refresh rate nearest the desktop refresh rate.
+xpack.key Omit for an unencrypted pack.
+ui.set_canvas.stretch Omit to use the authored CanvasView stretch setting, or false when no stretch was authored.

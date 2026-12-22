@@ -48,6 +48,15 @@ for line in (DATA / "parameters.txt").read_text().splitlines():
     PARAMETERS[term] = esc(description)
 
 
+# Grouped defaults and omission behavior that the reference describes in prose.
+DEFAULTS = {}
+for line in (DATA / "defaults.txt").read_text().splitlines():
+    term, description = line.split(" ", 1)
+    if term in DEFAULTS:
+        raise ValueError(f"Duplicate default description: {term}")
+    DEFAULTS[term] = esc(description)
+
+
 def parameters(row, forms):
     mod, name, _, _, *args = row
     if not args:
@@ -64,11 +73,17 @@ def parameters(row, forms):
         if arg.startswith("?"):
             values = {value for form in forms for value in re.findall(
                 rf'\b{re.escape(key)}(?: : [\w.\[\]]+)? = ("[^"]*"|\w+\([^()]*\)|[^,) ]+)', form)}
-            if len(values) == 1:
+            fallback = (DEFAULTS.get(f"{mod}.{name}.{key}")
+                        or DEFAULTS.get(f"{group}.{name}.{key}")
+                        or DEFAULTS.get(f"{group}.{name}.*")
+                        or DEFAULTS.get(f"{group}.{key}"))
+            if len(values) == 1 and values != {"omitted"}:
                 value = values.pop()
-                optional = "Optional." if value == "omitted" else f'Default <code>{esc(value)}</code>.'
+                optional = f'Default <code>{esc(value)}</code>.'
             else:
-                optional = "Optional."
+                if not fallback:
+                    raise ValueError(f"Describe the default or omission of {mod}.{name}.{key}")
+                optional = fallback
         detail = f"{help_text} {optional}".rstrip()
         cells.append(f"<tr><td><code>{esc(key)}</code></td><td>{esc(kind or 'any')}</td><td>{detail}</td></tr>")
     return ('<strong class="paint">Parameters</strong><table><thead><tr><th>Name</th><th>Type</th>'
@@ -93,6 +108,29 @@ OPTIONAL_RESOURCES = {
 }
 
 
+# The native registry uses any for several APIs whose returned values depend
+# on the input. Describe their ownership contracts explicitly in the reference.
+ANY_RESULTS = {
+    ("binary", "decode"): "A restored scalar or owned collection. Free any returned collection when finished.",
+    ("binary", "load"): "A restored scalar or owned collection. Free any returned collection when finished.",
+    ("checked_binary", "field"): "An owned field descriptor dictionary, or nil in a gap. Free the dictionary when finished.",
+    ("core", "get"): "The selected value, with managed entries borrowed from the collection. A supplied fallback is returned as-is.",
+    ("core", "remove"): "The removed value, or nil if absent. Ownership of an owned entry transfers to the caller. Borrowed entries remain borrowed.",
+    ("core", "copy"): "An independently owned copy. Free it when finished.",
+    ("core", "create"): "An owned collection. Free it when finished.",
+    ("json", "parse"): "A decoded scalar or owned collection. Free any returned collection when finished.",
+    ("monitor", "modes"): "An owned array of mode dictionaries, or nil if the display is unavailable. Free the array when finished.",
+    ("monitor", "info"): "An owned display dictionary, or nil if the display is unavailable. Free the dictionary when finished.",
+    ("random", "choose"): "The selected array value, or nil if empty. Managed entries are borrowed.",
+    ("random_generator", "choose"): "The selected array value, or nil if empty. Managed entries are borrowed.",
+    ("steam", "result"): "The completed ticket value, or nil while pending. Free any returned owned dictionary or array.",
+    ("resource", "info"): "An owned inspection dictionary, or nil if unavailable. Free the dictionary when finished.",
+    ("tilemap", "instantiate"): "The result of the registered factory, or nil if no factory matches. Manage any returned owned resource in your game.",
+    ("ui", "get_property"): "The current property value. Dictionary and array values are owned snapshots that must be freed.",
+    ("ui", "item_row"): "An owned dictionary containing the item ID and a borrowed row node, or nil. Free the dictionary without freeing the row.",
+}
+
+
 def result_help(row):
     mod, name, kind, result, *_ = row
     if kind not in ("function", "static", "method"):
@@ -100,7 +138,9 @@ def result_help(row):
     if result == "void":
         return ""
     text = ""
-    if mod == "grid" and result == "array":
+    if (mod, name) in ANY_RESULTS and result == "any":
+        text = ANY_RESULTS[mod, name]
+    elif mod == "grid" and result == "array":
         text = ("Free a new array when finished. If you pass <code>output</code>, the result "
                 "borrows that array. Free the original only once.")
     elif mod == "tilemap" and name == "loaded_room":

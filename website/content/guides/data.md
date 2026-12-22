@@ -14,6 +14,34 @@ free(tile)
 
 Repeated loads of the same image, decoded sound, or font can share their underlying data. Release each returned handle after its last use. Blit manages how long it keeps unused data, and edits to one image handle stay local to that handle.
 
+### Load one sprite independently in two places
+
+You can load the same project image for different actors. Blit can reuse its
+decoded data while each caller owns an independent image handle. Edits to
+one handle stay local. You still free every handle after its final use.
+
+This sample creates its own image file in the project before loading it.
+
+```blit
+import image
+
+original := image.create(8, 8, #1488ff)
+image.save(original, "tile.png")
+free(original)
+
+first := image.load("tile.png")
+second := image.load("tile.png")
+image.set_pixel(first, 0, 0, #ff912d)
+assert(image.get_pixel(second, 0, 0) == #1488ff)
+
+free(first)
+free(second)
+```
+
+The same resource cache can share decoded sounds and fonts internally.
+It manages unused data itself. Keep the handles needed by your game and
+release them when the owning state is finished.
+
 ### Handle a missing file
 
 A missing path returns nil. Only a successful query produces a dictionary to release.

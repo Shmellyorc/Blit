@@ -1720,7 +1720,7 @@ intrinsic size and the layout of overlay children.
 | `ui.alignment_guides(node, tolerance = vec2(1, 1), preview_overlay = nil) -> array` | Read up to six guide segments for edges and centers shared with visible siblings or the parent's content. Returns an owned array of rectangles in root coordinates, each with a zero width or height. |
 | `ui.pick(root, position, preview_overlay = nil, viewport) -> any` | Pick a borrowed node visually in root coordinates after layout, including passive and disabled controls. Uses draw order, visibility, clipping, and the active overlay stack. Pass a retained `preview_overlay` after a preview draw to pick from its sampled layers. Supply the original `viewport` rectangle when picking a preview drawn to another target. Returns nil if no node is available at the point. |
 | `ui.split_position(node)`, `ui.set_split_position(node, position)` | Read or set the requested divider fraction. Dragging and the focused divider's axis arrow keys update this value. The arranged divider respects pane minima when space permits. |
-| `ui.set_canvas(node, canvas, stretch = false)` | Rebinds a CanvasView. Pass nil to clear the source. A canvas uses its own filter setting. |
+| `ui.set_canvas(node, canvas, stretch)` | Rebinds a CanvasView. Omit stretch to use the authored setting, or false for a view without an authored stretch setting. Pass nil to clear the source. A canvas uses its own filter setting. |
 
 Texture fonts in UI controls use their native cell height when no positive
 font size is resolved. For an eight-pixel font, zero and eight produce the
@@ -1988,20 +1988,22 @@ and an `item_selected` signal:
 ```blit
 import ui
 
-card := ui.load("assets/ui/item_card.ui")
-card.properties.item = {name := "Apple", quantity := 3}
-card.properties.apple_type = card.enums.AppleType.GOLDEN
-item := card.properties.item
-item.quantity = 5
-card.properties.item = item
-print(item.name)
-free(item)
+fn configure_card(card : ui_node)
+    initial := {name := "Apple", quantity := 3}
+    card.properties.item = initial
+    free(initial)
+    card.properties.apple_type = card.enums.AppleType.GOLDEN
 
-fn inspect(item : dict)
+    item := card.properties.item
+    item.quantity = 5
+    card.properties.item = item
     print(item.name)
+    free(item)
+
+    ui.component_signal(card, "item_selected").connect(fn(selected : dict)
+        print(selected.name)
+    end)
 end
-ui.component_signal(card, "item_selected").connect(inspect)
-free(card)
 ```
 
 Each instantiated component owns its current data. Supplying a dictionary
@@ -2143,7 +2145,7 @@ results after use.
 | `ui.hslider(...)`, `ui.vslider(...)` | Create sliders with horizontal and vertical defaults. |
 | `ui.scrollbar(minimum, maximum, value = minimum, increment = 0, name = "", axis, reversed, page = 0, arrows = false)`, `ui.hscrollbar(...)`, `ui.vscrollbar(...)` | Create a draggable scrollbar. Use page size to set the proportional thumb length. Enable `arrows` to show step buttons at the ends. |
 | `ui.range_style(node, axis, reversed, page, arrows)` | Update supplied range presentation settings. Page size and arrow buttons apply to scrollbars. |
-| `ui.spinbox(minimum, maximum, value = minimum, increment = 0, name = "")` | Edit a numeric value with a text field and increment and decrement buttons. |
+| `ui.spinbox(minimum, maximum, value = minimum, increment = min(1, maximum - minimum), name = "")` | Edit a numeric value with a text field and increment and decrement buttons. |
 | `ui.separator(axis = ui.axis.HORIZONTAL, name = "")`, `ui.hseparator(name = "")`, `ui.vseparator(name = "")` | Create a divider along the chosen axis. |
 | `ui.set_image_mode(node, mode)` | Change how a plain display or skin image fits the node. The equivalent blueprint property is `image_mode`. |
 | `ui.textbox(text = "", name = "")`, `ui.textarea(text = "", name = "")` | Create single-line or multiline text controls. |

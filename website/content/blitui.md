@@ -238,7 +238,7 @@ Bind public component data to compatible control or linked-instance properties i
 
 Select a Label and click the link button beside its text property. Choose a public property or nested field. The picker lists compatible values and conversions, including number-to-text and enum-to-image.
 
-For an array, select the index and then a field of its record. The bound row shows the reference, such as `items[0]`. Use the same picker to remove it.
+For an array, select the index and then a field of its record. The bound row shows the reference, such as `items[8]`. Use the same picker to remove it.
 
 ### Connect reusable components
 
@@ -455,15 +455,19 @@ Connect a built-in control signal or a component's public signal to ordinary Bli
 
 ### Respond to a public component action
 
-Run this example in Lantern Reach. It connects the slot's public signal, then simulates pressing its internal button.
+Run this example in Lantern Reach. It updates the first slot using a shared enum, connects its public signal, then activates the internal button.
 
 ```blit
 import ui
 
 pack := ui.load("assets/ui/inventory.ui")
 slot := pack.nodes.slot_01
+items := pack.properties.items
+items[0].kind = slot.enums.ItemKind.Shell
+pack.properties.items = items
+free(items)
 ui.component_signal(slot, "item_selected").connect(fn(item : dict)
-    print(item.name)
+    assert(item.kind == slot.enums.ItemKind.Shell)
     slot.properties.button_label = "Selected"
 end)
 ui.activate(slot.nodes.choose)

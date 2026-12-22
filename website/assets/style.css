@@ -2253,3 +2253,34 @@ body:not([data-version="next"]) .reference .banner p {
   margin-top: 0.95em;
   font-size: 0.9em;
 }
+
+.module-directory {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.65em;
+}
+.module-directory a {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25em;
+  padding: 0.75em;
+  border: var(--border);
+  border-radius: 0.4em;
+  background: #fff7e8b3;
+}
+.library .chapter article .module-directory a {
+  text-decoration: none;
+}
+.module-directory a:hover {
+  background: #ffc98150;
+}
+.module-directory strong {
+  font-family: var(--serif);
+  font-size: 1.15em;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+.module-directory span {
+  font-size: 0.95em;
+  color: var(--ink);
+}

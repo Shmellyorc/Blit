@@ -562,16 +562,16 @@ Operands and call arguments execute left to right. The callable is evaluated bef
 
 A `ui_node` with a blueprint contract supports direct public property access.
 For example, if a HUD declares `health` and an item card declares `quantity`,
-use the existing member and assignment syntax:
+use member and assignment syntax in a function that receives the authored HUD.
+The HUD must expose a numeric health property and a named linked item card.
 
 ```blit
-import ui
-
-hud := ui.load("assets/ui/hud.ui")
-health := hud.properties.health
-hud.properties.health = 100
-hud.nodes.item_card.properties.quantity = 5
-free(hud)
+fn refill(hud : ui_node)
+    health := hud.properties.health
+    print(health)
+    hud.properties.health = 100
+    hud.nodes.item_card.properties.quantity = 5
+end
 ```
 
 A property read has the same `any` result and ownership rules as
@@ -590,13 +590,18 @@ Use a complete enum member path to read an authored component-local or shared
 enum member from its owning component. The result is the immutable member
 identity string returned by `ui.enum_value`.
 
+This function assumes the owning blueprint and its linked card expose the
+appropriate AppleType enum and properties.
+
 ```blit
-hud.properties.apple_type = hud.enums.AppleType.GOLDEN
-apple := hud.enums.AppleType.RED
-if hud.properties.apple_type == apple then
-    print("Red apple")
+fn select_apple(hud : ui_node)
+    hud.properties.apple_type = hud.enums.AppleType.GOLDEN
+    apple := hud.enums.AppleType.RED
+    if hud.properties.apple_type == apple then
+        print("Red apple")
+    end
+    hud.nodes.item_card.properties.kind = hud.nodes.item_card.enums.AppleType.RED
 end
-hud.nodes.item_card.properties.kind = hud.nodes.item_card.enums.AppleType.RED
 ```
 
 The `enums` qualifier and the enum type name are read-only traversal segments.

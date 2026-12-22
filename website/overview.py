@@ -32,8 +32,8 @@ def home():
     <li>{link(DOC + "graphics/canvases/", "Offscreen canvases")}</li>
     </ul></div><a href="/examples/road/"><img alt="Open the source for the Mode 7 sunset road" width="320" height="144" src="/assets/road.webp"></a></section>"""
     cards = [
-        ("/tools/blitui/", "BlitUI Designer", "Lay out controls, share themes and connect a button to your game code in the Development SDK.",
-         "blitui-hud.webp", 670, 335, "Selecting a Play button in the BlitUI hierarchy"),
+        ("/tools/blitui/", "BlitUI Designer", "Design reusable components, bind their public data and connect signals to your game in the Development SDK.",
+         "blitui/designer.webp", 1660, 924, "Lantern Reach inventory with a linked slot selected in BlitUI"),
         ("/examples/grove/", "Maps & Worlds", "Load LDtk or Tiled maps. Use entity factories to spawn actors and stream rooms as the player moves.",
          "signal.webp", 256, 128, "A forest mill drawn from LDtk water and scenery layers"),
         (DOC + "graphics/texture-mapping/", "Automatic Atlas Packing", "Blit packs sprites together and batches compatible draws. The Development SDK also caches assets and evicts unused data.",
@@ -109,7 +109,7 @@ The register VM preserves debugging and runtime checks. MIR trades compilation t
 
 [Signal Ridge](/examples/platformer/) loads an LDtk course, moves a character with physics and follows it with a camera. The same program draws the HUD and handles gamepad input. For a smaller example, [open the forest mill](/examples/grove/). Its LDtk file describes the stream and tells Blit where to place each tree, fence and building.
 
-Blit focuses on code-driven 2D games. Bring your own editor and art tools. Standalone packaging puts compiled scripts, a compatible player and selected assets together so players don’t have to install a development environment. [Build a game]({DOC}publishing/build-a-game/).""")
+Write game logic in Blit and design interfaces with BlitUI in the Development SDK. Use your preferred art and code editors. Standalone packaging puts compiled scripts, a compatible player and selected assets together so players don’t have to install a development environment. [Build a game]({DOC}publishing/build-a-game/).""")
     page(
         "/why-blit/",
         "Why Blit",

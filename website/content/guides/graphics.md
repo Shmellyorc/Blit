@@ -405,6 +405,42 @@ end
 
 ## Texture mapping
 
+### Draw independent sprites
+
+Blit automatically packs eligible small images into shared atlas textures.
+Load or create sprites individually, then draw them in the order you want.
+Large or frequently updated images use dedicated textures. You can inspect
+atlas activity with `runtime.stats()`.
+
+This example draws two original sprites with ordinary blitting into an
+offscreen canvas. Each image remains a separate owned resource.
+
+```blit
+import canvas
+import draw
+import image
+import runtime
+
+runtime.measure()
+target := canvas.create(64, 32)
+first := image.create(16, 16, #ff912d)
+second := image.create(16, 16, #1488ff)
+draw.target(target)
+draw.clear(#101625)
+draw.blit(first, vec2(8, 8))
+draw.blit(second, vec2(32, 8))
+draw.target(nil)
+
+free(first)
+free(second)
+free(target)
+runtime.measure(enabled = false)
+```
+
+When an image is released, Blit waits for outstanding GPU draws before it
+reclaims the atlas region. Use [runtime statistics](/docs/next/tools/runtime-statistics/)
+to inspect atlas occupancy and resource use in a running game.
+
 ### Repeat a stripe
 
 The two source pixels become alternating eight-pixel stripes across the panel.

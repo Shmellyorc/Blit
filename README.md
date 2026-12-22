@@ -1,99 +1,105 @@
 # Blit
 
-Blit is a game programming language with a C17 compiler, a register-based VM,
-and native graphics, audio, simulation and networking libraries. The SDK runs
-headless programs, debugs games and builds standalone packages with expansions.
+Blit is a free, open-source, cross-platform 2D game engine with its own programming language.
 
-## Build and run
+Designed around simplicity, performance and creative freedom, Blit combines native compilation, advanced blitting, automatic texture atlas packing, physics, animation, audio and networking in one integrated development environment. Build games without writing shaders, manually packing textures or assembling an entire framework yourself.
 
-A C17 toolchain, CMake 3.22 or later, and development packages for zlib and Zstandard build Blit from source. CMake defaults to the checksum-pinned Blit profile of blit-sdl3. It uses installed libzip 1.12 or later, libwebp, FreeType, HarfBuzz and Box2D 3.2.0 packages when available. It fetches checksum-pinned releases for missing packages and for Monocypher, stb, SheenBidi and miniaudio. Third-party source builds may also need a C++ toolchain and the platform's window-system development packages.
+Inspired by the simplicity of fantasy consoles, without their artificial limitations.
 
-Blit uses the ICU4C common library (68 or later) for Unicode casing and case folding. Install the ICU development package or point CMake at an ICU SDK with `ICU_ROOT`. The default build also uses ICU's internationalization library. Configure with `-DBLIT_ENABLE_LOCALE=OFF` to build without localization while retaining Unicode string behavior.
+**Write. Blit. Play.**
 
-The HTTP and WebSocket libraries use libcurl 8.16 or later. For WebSocket
-clients, choose a libcurl build with `ws` and `wss` protocol support.
+![Signal Ridge, a platformer built with Blit](website/assets/signal-ridge.webp)
 
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
-cmake --build build
-ctest --test-dir build --output-on-failure
-./build/blit examples/foundation.bl
-./build/blit test examples
-./build/blitfmt examples/foundation.bl
-```
+[Website](https://blit-lang.com/) · [Downloads](https://blit-lang.com/downloads/) · [Documentation](https://blit-lang.com/docs/) · [Examples](https://blit-lang.com/examples/) · [Release history](https://github.com/Shmellyorc/Blit/releases)
 
-See [editor integration](reference/editors.md) for language services, formatting
-and debugging in VS Code, VSCodium, Vim and Neovim.
+## What you can build
 
-Use `blit new "My Game"` to start a project, `blit build` to make a runnable
-package, and `blit build --xpack` for expansions. Blit selects the execution
-backend automatically when running or publishing a project. The
-[publishing reference](reference/publishing.md) covers asset selection and player
-distribution.
-The [project manifest reference](reference/project.md) covers `blit.project`,
-BlitUI discovery, offline editor support, and migration from legacy files.
+- Draw sprites, shapes and text, apply palettes and image effects, and combine layers with offscreen canvases.
+- Animate characters and particles, use cameras and build worlds from LDtk or Tiled maps with pathfinding and physics.
+- Play effects and music, mix audio on buses, handle keyboard, mouse and gamepad input, and build multiplayer games.
+- Write game logic in Blit with typed values, arrays, dictionaries, functions, signals and coroutines.
+- Build native standalone games and use the built-in tools for debugging, formatting and editor integration.
 
-Pass `--check` to compile without running. Use `--root PROJECT` to override
-the root, or to set it when checking a nested entry script.
+The current published SDK is **v0.2.1**. The development branch adds the integrated BlitUI visual interface Designer, reusable data-driven components, and newer browser publishing and engine features. Use the documentation edition for the SDK you have installed. [See the published v0.2.1 documentation](https://blit-lang.com/docs/0.2.1/) or the [development language reference](reference/language.md) and [development library reference](reference/library.md).
 
-Run `./build/blit examples/window.bl` to open the SDL3 window example or
-`./build/blit examples/blit_showcase.bl` to see animated masks, palettes and
-texture deformation. Enable `-DBLIT_GPU_TESTS=ON` to include the GPU integration
-tests and run them with `ctest --test-dir build -L gpu --output-on-failure`.
-The regular tests run without a display.
+![A Blit graphics showcase](website/assets/blit_showcase.webp)
 
-On Linux, `-DBLIT_DESKTOP_TESTS=ON` adds the native dialog test. The test
-requires Python, Xvfb, Zenity, xdotool and xclip. It creates a private display
-and selects files in a temporary directory. With GPU tests enabled, the
-desktop suite also checks native X11 input and uses `setxkbmap` for Unicode
-keyboard composition.
+## Get started
 
-On Linux with a PulseAudio-compatible server, `-DBLIT_AUDIO_DEVICE_TESTS=ON`
-adds a real-time playback test. It uses `pactl` and `parecord` to capture
-output through a temporary sink. Run it with `ctest --test-dir build -L audio-device`.
-Run `./build/blit examples/audio_routing.bl` to hear bus effects and a
-crossfade. Pass `-- --offline` to run the same mixer without a sound device.
+Download the [SDK for your platform](https://blit-lang.com/downloads/), extract the entire archive and add its `bin` directory to your PATH. Keep the accompanying `share/blit` directory with the tools.
 
-## Games and examples
-
-- [Signal Ridge](examples/platformer.bl) is a platformer with an imported course
-  and an animated runner. Cross the gaps,
-  collect three beacons and reach the relay. Move with the arrows, A/D or
-  the left stick. Jump with Space or the south gamepad button.
-- [Lantern Courier](examples/isometric.bl) uses isometric tilemaps and
-  weighted A* routing. Click streets and three lit markers to deliver the
-  parcels. Press R to restart either game and Escape to exit.
-- [Switchback Mine](examples/mine/main.bl) streams two LDtk levels. Use the
-  arrows to move, hold Space to dig, and press E at the lift to change rooms.
-- [Particle stress](examples/particle_stress.bl) renders 100,000 moving
-  particles from shared images and animations. Space triggers a burst
-  with trails. Pass `-- --benchmark` to print 60 measured frame intervals
-  in milliseconds after warmup, with the FPS cap and vertical sync disabled.
-- [Physics sandbox](examples/physics_sandbox.bl) shows contact geometry,
-  moving platforms and a capsule controlled by the pointer.
-- [Observatory Console](examples/observatory.bl) is a resizable receiver
-  dashboard with reusable themes and ninepatch skins. Choose a band, edit the
-  target, and start a scan. Use F6 to change the caption language and the top
-  controls to select display settings or rebind the scan shortcut.
-  [Dashboard without localization](examples/ui_showcase.bl)
-- [Scene transitions](examples/scene_transitions.bl) blends two original
-  landscapes through seven native effects and a script-drawn shutter. Use Left
-  and Right to choose an effect or Space to reverse its direction.
-- [Relay Circuit](examples/multiplayer/client.bl) is a multiplayer grid game.
-  Carry three charges to the gold relay before the other pilots. Start the
-  [headless server](examples/multiplayer/server.bl), then open two clients.
+Create a project.
 
 ```sh
-./build/blit examples/multiplayer/server.bl
-./build/blit examples/multiplayer/client.bl
+blit new my_game
+cd my_game
 ```
 
-The Relay Circuit server defaults to port 47018 on loopback. To join another
-machine, pass the server address and port after `--` when starting a client.
+Replace `main.bl` with a small program that draws a square and moves it with the arrow keys.
 
-- [Language reference](reference/language.md)
-- [Library reference](reference/library.md)
-- [Compiler and diagnostic reference](reference/compiler.md)
-- [Release qualification and benchmarks](reference/release.md)
-- [Migration guide from 0.1.0](reference/migration.md)
-- [MIT license](LICENSE) and [third-party notices](THIRD_PARTY.md)
+```blit
+import window
+import input
+import draw
+
+window.create(320, 180, "My Game")
+x := 144.0
+
+fn update(dt : float)
+    if input.key_down("Left") then x -= 120 * dt end
+    if input.key_down("Right") then x += 120 * dt end
+end
+
+fn draw()
+    draw.clear(#101625)
+    draw.rect(rect(x, 74, 32, 32), #ff912d)
+end
+```
+
+Run the game from the project directory.
+
+```sh
+blit main.bl
+```
+
+For a standalone game package, run `blit build`. The [first game guide](https://blit-lang.com/docs/#your-first-game) explains the project structure, update loop and publishing workflow.
+
+## Platforms and tools
+
+Native SDK releases cover Windows and Linux (x64 and ARM64) and universal macOS (Intel and Apple Silicon). The development SDK also provides browser publishing targets for WASM32 and WASM64 with WebGPU and WebGL 2 rendering. Check the [downloads](https://blit-lang.com/downloads/) and [publishing reference](reference/publishing.md) for the edition and targets you need.
+
+Develop with VS Code, VSCodium, Vim or Neovim. See [editor integration](reference/editors.md) for language services and the debugger.
+
+BlitUI is available in the development SDK. Use it to design HUDs, dialogs and menus, share themes and components, and wire public data and signals into your game. See [BlitUI](reference/blitui.md) for the Designer workflow.
+
+## Examples
+
+Explore the [website showcase](https://blit-lang.com/showcase/) or run these examples from a source checkout.
+
+- [Signal Ridge](examples/platformer.bl) is a platformer with an imported course and an animated runner.
+- [Lantern Courier](examples/isometric.bl) uses isometric maps and weighted A* routing.
+- [Switchback Mine](examples/mine/main.bl) streams two LDtk levels.
+- [Physics sandbox](examples/physics_sandbox.bl) demonstrates contact geometry and moving platforms.
+- [Observatory Console](examples/observatory.bl) demonstrates themes and resizable retained UI.
+- [Relay Circuit](examples/multiplayer/client.bl) is a multiplayer game with a [headless server](examples/multiplayer/server.bl).
+
+## Build from source
+
+You need CMake 3.22 or later, a C17 compiler, development packages for zlib, Zstandard, ICU and libcurl, and a C++ toolchain for dependencies that need it. CMake fetches checksum-pinned versions of dependencies when needed. Platform prerequisites and optional configurations are in the [build reference](reference/release.md).
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+cmake --install build --config Release --prefix ./sdk
+```
+
+Add the absolute path to `sdk/bin` to PATH to run the built SDK. You can also run games directly with the compiler in the build directory.
+
+## Contributing
+
+Contributions and bug reports are welcome. Include your Blit version, platform and a small project or script that demonstrates the issue. Use the [issue tracker](https://github.com/Shmellyorc/Blit/issues) to report a bug or propose a change. The [contributing guide](https://blit-lang.com/contributing/) and [language](reference/language.md) and [library](reference/library.md) references cover development and usage.
+
+## License
+
+Blit is licensed under the [MIT license](LICENSE). See [third-party notices](THIRD_PARTY.md) for included dependencies and licenses.
