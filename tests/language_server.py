@@ -1715,6 +1715,9 @@ doc := {control := ui.control.PANEL, contract := {
 }}
 ui.save_blueprint("card.ui", doc)
 free(doc)
+parent := {control := ui.control.VBOX, children := [{component := "card.ui", properties := {name := "card"}}]}
+ui.save_blueprint("parent.ui", parent)
+free(parent)
 """)
     assert fixture.returncode == 0 and not fixture.stderr, fixture
     client.query("initialize", {"rootUri": root.as_uri(), "capabilities": {}})
@@ -1750,6 +1753,31 @@ free(doc)
     source = source.replace(".na)", ".name)")
     client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 6}, "contentChanges": [{"text": source}]})
     assert client.diagnostics(uri, 6) == []
+    hover = client.query("textDocument/hover", choose(uri, source, 3, "name"))
+    assert "Inventory item name" in hover["contents"]["value"], hover
+    for version, source, line, fragment, expected in (
+        (7, base + 'print(card.properties.ca)\n', 2, '.ca', {"caption"}),
+        (8, base + 'print(card.properties.)\n', 2, 'properties.', {"caption", "choice", "inventory"}),
+        (9, base + 'card.properties.ca = "Orange"\n', 2, '.ca', {"caption"}),
+        (10, base + 'items := card.properties.inventory\nprint(items[0].na)\nfree(items)\n', 3, '.na', {"name"}),
+        (11, base + 'parent := widgets.load("parent.ui")\nparent.nodes.card.properties.ca = "Orange"\n', 3, 'properties.ca', {"caption"}),
+    ):
+        client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": version}, "contentChanges": [{"text": source}]})
+        choices = client.query("textDocument/completion", choose(uri, source, line, fragment, True))
+        assert expected <= {item["label"] for item in choices}, (version, choices)
+    source = base + 'card.properties.caption = "Orange"\nprint(card.properties.caption)\n'
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 12}, "contentChanges": [{"text": source}]})
+    assert client.diagnostics(uri, 12) == []
+    for line in (2, 3):
+        hover = client.query("textDocument/hover", choose(uri, source, line, "caption"))
+        assert "string" in hover["contents"]["value"] and "Displayed item name" in hover["contents"]["value"], hover
+    source = base + 'card.properties.caption = 17\nprint(card.properties.missing)\nprint(card.properties.inventory[0].name)\n'
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 13}, "contentChanges": [{"text": source}]})
+    warnings = client.diagnostics(uri, 13)
+    assert all(any(message in item["message"] for item in warnings) for message in ("incompatible", "unknown public component property", "owned snapshot")), warnings
+    source = base + 'items := card.properties.inventory\nprint(items[0].name)\nfree(items)\n'
+    client.send("textDocument/didChange", {"textDocument": {"uri": uri, "version": 14}, "contentChanges": [{"text": source}]})
+    assert client.diagnostics(uri, 14) == []
     hover = client.query("textDocument/hover", choose(uri, source, 3, "name"))
     assert "Inventory item name" in hover["contents"]["value"], hover
     client.query("shutdown")

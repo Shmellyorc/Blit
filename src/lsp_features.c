@@ -246,7 +246,7 @@ static Type builtin_reference_type(const Program *program, const SemanticReferen
         Type result = natives[ref->callable].result;
         if (ref->callable == native_type_constructor(result)) return result;
     }
-    if (ref->receiver_type != TYPE_INFER && ref->receiver_type != TYPE_UI_REFS && ref->type != TYPE_INFER &&
+    if (!ref->receiver_blueprint.property_namespace && ref->receiver_type != TYPE_INFER && ref->receiver_type != TYPE_UI_REFS && ref->type != TYPE_INFER &&
         !types_shape(&program->types, ref->receiver_type)) return type_base(ref->receiver_type);
     return TYPE_INFER;
 }
@@ -564,6 +564,33 @@ static void complete_typed_members(Completion *list, const Program *program, con
     }
 }
 
+static void component_detail(WireOutput *label, Heap *heap, Value contract, Value record,
+                             NativeId operation, size_t parameter);
+
+static bool complete_component_properties(Completion *list, BlueprintOrigin origin)
+{
+    if (!origin.property_namespace) return false;
+    Heap heap = {0};
+    Value contract;
+    if (!blueprint_contract_decode(origin, &heap, &contract)) {
+        Value properties = ui_contract_field(&heap, contract, "properties");
+        size_t count = 0;
+        if (properties.kind == VALUE_ARRAY) heap_count(&heap, properties, &count);
+        for (size_t i = 0; i < count; ++i) {
+            Value property;
+            heap_array_get(&heap, properties, i, &property);
+            Text name = value_string_text(ui_contract_field(&heap, property, "name"));
+            if (!editor_identifier(name)) continue;
+            WireOutput detail = {0};
+            component_detail(&detail, &heap, contract, property, NATIVE_UI_GET_PROPERTY, 1);
+            if (!detail.failed) complete_item(list, name, name, name, 5, string_text(detail.builder.string), NULL, (Text){0});
+            string_builder_destroy(&detail.builder);
+        }
+    }
+    heap_destroy(&heap);
+    return true;
+}
+
 static void complete_blueprint_references(Completion *list, BlueprintOrigin origin, bool member)
 {
     if (!blueprint_origin_known(origin)) return;
@@ -628,6 +655,14 @@ static bool complete_component_data(Completion *list, const Program *program, co
     return true;
 }
 
+static void complete_ui_property_namespace(Completion *list, Type type, BlueprintOrigin origin, unsigned ui_kind)
+{
+    if (type_base(type) != TYPE_UI_NODE) return;
+    if (blueprint_origin_known(origin) ?
+        ui_blueprint_metadata(&origin.asset->index, origin.node, UI_BLUEPRINT_CONTRACT) != NULL : !ui_kind)
+        complete(list, text_from_cstr("properties"), 5, "public component properties");
+}
+
 static unsigned blueprint_ui_kind(BlueprintOrigin origin, unsigned fallback)
 {
     if (!origin.asset) return fallback;
@@ -675,10 +710,14 @@ static void complete_members(Completion *list, const Program *program, const Mod
     }
     const SemanticReference *access = member_receiver(program, list->source, list->prefix.start);
     if (access) {
-        if (complete_component_data(list, program, module, access->receiver_blueprint)) return;
+        if (complete_component_properties(list, access->receiver_blueprint) ||
+            complete_component_data(list, program, module, access->receiver_blueprint)) return;
         if (access->receiver_type == TYPE_UI_REFS) complete_blueprint_references(list, access->receiver_blueprint, true);
-        else complete_typed_members(list, program, module, access->receiver_type,
-                                     blueprint_ui_kind(access->receiver_blueprint, access->receiver_ui_kind));
+        else {
+            unsigned ui_kind = blueprint_ui_kind(access->receiver_blueprint, access->receiver_ui_kind);
+            complete_ui_property_namespace(list, access->receiver_type, access->receiver_blueprint, ui_kind);
+            complete_typed_members(list, program, module, access->receiver_type, ui_kind);
+        }
         return;
     }
     const Import *import = module && !qualified ? module_import(module, name) : NULL;
@@ -771,9 +810,13 @@ static void complete_members(Completion *list, const Program *program, const Mod
     Type type = ref ? ref->type : symbol ? symbol->type : TYPE_INFER;
     BlueprintOrigin origin = ref ? ref->blueprint :
         symbol && symbol->blueprint ? symbol->blueprint->origin : (BlueprintOrigin){0};
-    if (complete_component_data(list, program, module, origin)) return;
+    if (complete_component_properties(list, origin) || complete_component_data(list, program, module, origin)) return;
     if (type == TYPE_UI_REFS) complete_blueprint_references(list, origin, true);
-    else complete_typed_members(list, program, module, type, blueprint_ui_kind(origin, 0));
+    else {
+        unsigned ui_kind = blueprint_ui_kind(origin, 0);
+        complete_ui_property_namespace(list, type, origin, ui_kind);
+        complete_typed_members(list, program, module, type, ui_kind);
+    }
 }
 
 static bool complete_blueprint_index(Completion *list, const Program *program, size_t offset)
@@ -1441,6 +1484,34 @@ static bool complete_component_argument(Completion *list, const Program *program
     }
     heap_destroy(&heap);
     return true;
+}
+
+static bool component_member_hover(WireOutput *out, const SemanticReference *ref)
+{
+    if (!ref || !ref->receiver_blueprint.property_namespace) return false;
+    Heap heap = {0};
+    Value contract;
+    bool found = false;
+    if (!blueprint_contract_decode(ref->receiver_blueprint, &heap, &contract)) {
+        Value property = ui_contract_find_name(&heap, ui_contract_field(&heap, contract, "properties"), ref->name);
+        if (property.kind == VALUE_DICT) {
+            WireOutput label = {0};
+            wire_append(&label, ref->name);
+            wire_raw(&label, "\n");
+            component_detail(&label, &heap, contract, property, NATIVE_UI_GET_PROPERTY, 1);
+            if (!label.failed) {
+                wire_raw(out, "{\"contents\":{\"kind\":\"plaintext\",\"value\":");
+                wire_string(out, string_text(label.builder.string));
+                wire_raw(out, "},\"range\":");
+                editor_range(out, ref->source, ref->span);
+                wire_raw(out, "}");
+                found = true;
+            }
+            string_builder_destroy(&label.builder);
+        }
+    }
+    heap_destroy(&heap);
+    return found;
 }
 
 static bool component_hover(WireOutput *out, const Program *program, const Source *source, size_t offset)
@@ -2151,7 +2222,7 @@ bool lsp_feature(LanguageServer *server, const EditorDocument *doc, Text method,
     } else if (is_signature) {
         signature_help(&program, &source, offset, out);
     } else if (is_hover) {
-        if (!component_hover(out, &program, &source, offset)) hover(out, &program, ref);
+        if (!component_member_hover(out, ref) && !component_hover(out, &program, &source, offset)) hover(out, &program, ref);
     } else if (is_definition) {
         Type builtin = builtin_reference_type(&program, ref);
         if (ref && ref->blueprint_line && blueprint_origin_known(ref->blueprint)) {

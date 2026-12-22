@@ -32,6 +32,7 @@ typedef struct {
 bool blueprint_contract_diagnose(Program *program, NativeId operation, BlueprintContractCall call,
                                  const Source *source, Diagnostic *diag);
 BlueprintOrigin blueprint_property_origin(Program *program, BlueprintOrigin origin, Text name);
+bool blueprint_snapshot_diagnose(Program *program, BlueprintOrigin origin, const Source *source, Span span, Diagnostic *diag);
 BlueprintOrigin blueprint_data_child(Program *program, BlueprintOrigin origin, Text name, bool numeric, Text *description);
 UiKind blueprint_origin_kind(BlueprintOrigin origin);
 bool blueprint_mark_mutable(Program *program, BlueprintStorageChange change, const Source *source,

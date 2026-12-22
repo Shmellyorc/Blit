@@ -66,6 +66,8 @@ typedef struct {
     bool native;
     bool constant;
     bool allocates_root;
+    bool property_qualifier;
+    bool property_snapshot;
     Value value;
     BlueprintOrigin blueprint;
     Text literal;
@@ -92,6 +94,7 @@ typedef enum {
 
 static Expr compile_expression(Compiler *c, const Node *node, uint32_t result);
 static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool called);
+static Expr compile_access_inner(Compiler *c, const Node *node, uint32_t dst, bool called, bool allow_property_qualifier);
 static Expr compile_expected(Compiler *c, const Node *node, uint32_t result, Type expected);
 static bool compile_statements(Compiler *c, const Node *node, bool module_scope);
 static const Symbol *nominal_receiver(Compiler *c, const Node *node);
@@ -1409,7 +1412,77 @@ static Expr blueprint_member(Compiler *c, Expr object, Expr position, Span span)
     return result;
 }
 
-static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool called)
+static bool property_qualifier(const Node *node)
+{
+    return node->kind == AST_MEMBER && text_equal(node->as.member.name, text_from_cstr("properties"));
+}
+
+static bool component_property_namespace_reference(Compiler *c, const Node *node, Expr object)
+{
+    if (!c->program->analyze) return true;
+    BlueprintOrigin scope = object.blueprint;
+    scope.property_namespace = true;
+    return program_reference(c->program, c->diag, (SemanticReference){
+        .source = &c->fn->module->source, .span = node->as.member.name_span, .name = node->as.member.name,
+        .type = TYPE_ANY, .receiver_type = TYPE_UI_NODE, .kind = SEMANTIC_MEMBER,
+        .callable = NO_INDEX, .receiver_blueprint = object.blueprint, .blueprint = scope});
+}
+
+static bool component_property_reference(Compiler *c, const Node *member, Expr object, NativeId operation,
+                                         Type value_type, Span value_span, BlueprintOrigin *data)
+{
+    if (!c->program->analyze) return true;
+    Text name = member->as.member.name;
+    const Source *source = &c->fn->module->source;
+    BlueprintContractCall call = {.origin = object.blueprint, .name = name, .name_span = member->as.member.name_span,
+                                  .value_type = value_type, .value_span = value_span};
+    if (!blueprint_contract_diagnose(c->program, operation, call, source, c->diag)) return false;
+    *data = blueprint_property_origin(c->program, object.blueprint, name);
+    BlueprintOrigin scope = object.blueprint;
+    scope.property_namespace = true;
+    Type type = data->data_array ? TYPE_ARRAY : data->data_element != TYPE_INFER ? data->data_element : TYPE_ANY;
+    return program_reference(c->program, c->diag, (SemanticReference){.source = source,
+        .span = member->as.member.name_span, .name = name, .type = type, .receiver_type = TYPE_UI_NODE,
+        .receiver_blueprint = scope, .blueprint = *data, .kind = SEMANTIC_MEMBER, .callable = NO_INDEX});
+}
+
+static bool emit_component_property_call(Compiler *c, const Node *member, NativeId operation,
+                                         uint32_t receiver, uint32_t key, uint32_t value, Span value_span, uint32_t dst)
+{
+    bool setting = operation == NATIVE_UI_SET_PROPERTY;
+    CallSite site = {.count = setting ? 3 : 2};
+    site.arguments = allocate(c, member->span, site.count * sizeof *site.arguments);
+    if (!site.arguments) return false;
+    site.arguments[0] = (CallArgument){.span = member->as.member.object->as.member.object->span, .reg = receiver};
+    site.arguments[1] = (CallArgument){.span = member->as.member.name_span, .reg = key};
+    if (setting) site.arguments[2] = (CallArgument){.span = value_span, .reg = value};
+    uint32_t callee = reg(c, member->span);
+    uint32_t call = (uint32_t)c->fn->calls.count;
+    if (c->fn->calls.count >= NO_INDEX || !VECTOR_PUSH(&c->fn->calls, site))
+        return error(c, member->span, "BL0001", "cannot allocate another call site");
+    instruction(c, member->span, OP_NATIVE, callee, operation, 0);
+    instruction(c, member->span, OP_CALL, dst, callee, call);
+    return !c->diag->code;
+}
+
+static Expr compile_component_property_read(Compiler *c, const Node *node, uint32_t dst, Expr object)
+{
+    uint32_t mark = c->next_reg;
+    uint32_t key = reg(c, node->as.member.name_span);
+    emit_constant(c, node->as.member.name_span, key, value_string(node->as.member.name));
+    Expr result = expression_type(TYPE_ANY);
+    if (!component_property_reference(c, node, object, NATIVE_UI_GET_PROPERTY, TYPE_INFER, (Span){0}, &result.blueprint) ||
+        !emit_component_property_call(c, node, NATIVE_UI_GET_PROPERTY, dst, key, NO_INDEX, (Span){0}, dst))
+        return expression_type(TYPE_INFER);
+    result.property_snapshot = true;
+    c->next_reg = mark;
+    return result;
+}
+
+static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bool called,
+                                 Expr object, uint32_t mark, bool allow_property_qualifier);
+
+static Expr compile_access_inner(Compiler *c, const Node *node, uint32_t dst, bool called, bool allow_property_qualifier)
 {
     bool member = node->kind == AST_MEMBER;
     if (member && imported_member(c, node)) {
@@ -1516,7 +1589,36 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
         }
     }
     uint32_t mark = c->next_reg;
-    Expr object = compile_expression(c, source, dst);
+    Expr object = member && property_qualifier(source) ? compile_access_inner(c, source, dst, false, true) :
+                                                      compile_expression(c, source, dst);
+    return compile_access_value(c, node, dst, called, object, mark, allow_property_qualifier);
+}
+
+static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool called)
+{
+    return compile_access_inner(c, node, dst, called, false);
+}
+
+static Expr compile_access_value(Compiler *c, const Node *node, uint32_t dst, bool called,
+                                 Expr object, uint32_t mark, bool allow_property_qualifier)
+{
+    bool member = node->kind == AST_MEMBER;
+    const Node *source = member ? node->as.member.object : node->as.index.object;
+    Span index_span = member ? node->as.member.name_span : node->as.index.index->span;
+    if (c->diag->code) return expression_type(TYPE_INFER);
+    if (object.property_qualifier) return compile_component_property_read(c, node, dst, object);
+    if (type_base(object.type) == TYPE_UI_NODE && property_qualifier(node)) {
+        if (!component_property_namespace_reference(c, node, object)) return expression_type(TYPE_INFER);
+        if (!allow_property_qualifier) {
+            error(c, index_span, "BL2002", "component properties require a property name; use node.properties.name or ui.get_property / ui.set_property");
+            return expression_type(TYPE_INFER);
+        }
+        object.property_qualifier = true;
+        return object;
+    }
+    if (c->program->analyze && object.property_snapshot &&
+        !blueprint_snapshot_diagnose(c->program, object.blueprint, &c->fn->module->source, source->span, c->diag))
+        return expression_type(TYPE_INFER);
     Type base = type_base(object.type);
     NativeId method = member && called ? native_method(base, node->as.member.name) : NATIVE_COUNT;
     const RecordShape *shape = member ? types_shape(&c->program->types, object.type) : NULL;
@@ -1699,6 +1801,7 @@ static Expr compile_access(Compiler *c, const Node *node, uint32_t dst, bool cal
     }
     return result;
 }
+
 
 static Expr compile_interpolation(Compiler *c, const Node *node, uint32_t dst)
 {
@@ -2173,6 +2276,29 @@ static const Node *path_receiver(const Node *node)
     return node->kind == AST_MEMBER ? node->as.member.object : node->as.index.object;
 }
 
+static bool compile_component_property_assignment(Compiler *c, const Node *node, Expr object, uint32_t receiver, uint32_t mark)
+{
+    const Node *target = node->as.assignment.target;
+    const Node *rhs = node->as.assignment.value;
+    TokenKind op = non_assignment(node->as.assignment.op);
+    uint32_t key = reg(c, target->as.member.name_span);
+    emit_constant(c, target->as.member.name_span, key, value_string(target->as.member.name));
+    uint32_t dst = reg(c, target->span);
+    if (op != TOK_ERROR && !emit_component_property_call(c, target, NATIVE_UI_GET_PROPERTY, receiver, key, NO_INDEX, (Span){0}, dst))
+        return false;
+    uint32_t value_reg = op == TOK_ERROR ? dst : reg(c, rhs->span);
+    Expr value = compile_expected(c, rhs, value_reg, TYPE_ANY);
+    if (op != TOK_ERROR)
+        value = emit_binary(c, node->as.assignment.op_span, op, dst, dst, expression_type(TYPE_ANY), value_reg, value, NO_INDEX);
+    if (!require_type(c, rhs->span, TYPE_ANY, value)) return false;
+    BlueprintOrigin data = {0};
+    if (!component_property_reference(c, target, object, NATIVE_UI_SET_PROPERTY, value.type, rhs->span, &data)) return false;
+    uint32_t result = reg(c, node->span);
+    bool ok = emit_component_property_call(c, target, NATIVE_UI_SET_PROPERTY, receiver, key, dst, rhs->span, result);
+    c->next_reg = mark;
+    return ok;
+}
+
 static bool compile_index_assignment(Compiler *c, const Node *node)
 {
     const Node *target = node->as.assignment.target;
@@ -2212,11 +2338,29 @@ static bool compile_index_assignment(Compiler *c, const Node *node)
     }
     Type element = TYPE_ANY;
     Type receiver_type = TYPE_ANY;
+    bool ui_traversal = false;
     for (size_t i = 0; i < count && !c->diag->code; ++i) {
         const Node *link = parts[i];
         bool member = link->kind == AST_MEMBER;
         Span key_span = member ? link->as.member.name_span : link->as.index.index->span;
         receiver_type = type_base(object.type);
+        if (receiver_type == TYPE_UI_NODE && property_qualifier(link)) {
+            if (i + 1 == count)
+                return error(c, key_span, "BL2002", "component properties require a property name; use node.properties.name or ui.set_property");
+            if (i + 2 != count || parts[i + 1]->kind != AST_MEMBER)
+                return error(c, target->span, "BL2002", "cannot assign into a component property snapshot; read the property into a variable, modify it, assign the whole property and free the snapshot");
+            if (!component_property_namespace_reference(c, link, object)) return false;
+            return compile_component_property_assignment(c, node, object, receiver, mark);
+        }
+        if (i + 1 < count && (receiver_type == TYPE_UI_REFS ||
+            (receiver_type == TYPE_UI_NODE && member && (text_equal(link->as.member.name, text_from_cstr("nodes")) ||
+                                                        text_equal(link->as.member.name, text_from_cstr("refs")))))) {
+            // Named UI nodes are read-only traversal segments preceding a public property write.
+            ui_traversal = true;
+            object = compile_access_value(c, link, receiver, false, object, c->next_reg, false);
+            continue;
+        }
+        if (ui_traversal) return error(c, key_span, "BL2002", "named UI nodes are read-only; assign a public component property instead");
         if (receiver_type == TYPE_TILE_ROOM && i + 1 == count) {
             return error(c, key_span, "BL2002", "tile room properties are read-only");
         }

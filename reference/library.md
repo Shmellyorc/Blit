@@ -1967,15 +1967,24 @@ are initialized independently from source defaults and authored overrides.
 | `ui.read_definitions(path : string, root : string = project) -> dict` | Read a local shared enum and dictionary definition resource. Free the owned document. |
 | `ui.save_definitions(path : string, document : dict, root : string = project, expected_revision : string) -> string` | Validate and write a versioned shared definition resource using the same revision guard as blueprint saves. |
 
-For example, an inventory card can expose an `item` dictionary and an
-`item_selected` signal:
+Use `node.properties.name` on a `ui_node` receiver to read or assign a
+whole public blueprint property. The compiler emits the same native calls
+as `ui.get_property` and `ui.set_property`. The language server completes the
+names from the blueprint's contract and displays their types and descriptions.
+Dynamic names use the explicit functions. A receiver reached through `nodes`
+can use the same access, for example `hud.nodes.item_card.properties.quantity = 5`.
+
+An inventory card can expose an `item` dictionary and an `item_selected`
+signal:
 
 ```blit
 import ui
 
 card := ui.load("assets/ui/item_card.ui")
-ui.set_property(card, "item", {name := "Apple", quantity := 3})
-item := ui.get_property(card, "item")
+card.properties.item = {name := "Apple", quantity := 3}
+item := card.properties.item
+item.quantity = 5
+card.properties.item = item
 print(item.name)
 free(item)
 
@@ -1989,6 +1998,12 @@ free(card)
 Each instantiated component owns its current data. Supplying a dictionary
 or array to a setter leaves the caller's value independent. The component
 validates and copies it. Nested collection values are copied recursively.
+A whole-property assignment copies the caller's value, so free any owned
+snapshot or independently supplied collection when finished. Direct nested
+assignments such as `card.properties.item.quantity = 5` are rejected. Retrieve
+a snapshot, modify it, then replace the whole property. Store owned collection
+reads in a variable before accessing their fields. The `properties` qualifier
+requires a literal member name and cannot be stored as a standalone value.
 The prepared blueprint and associated immutable image metadata remain live
 as long as an instance or prepared definition needs them. A borrowed public
 signal becomes invalid when its owning component is released.

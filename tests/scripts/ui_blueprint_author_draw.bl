@@ -179,14 +179,25 @@ fn image_pixel(node : ui_node, control : ui_node) -> color
 end
 assert(image_pixel(fruit_preview, fruit_preview.nodes.fruit) == #dc2626)
 assert(image_pixel(first, first.nodes.fruit) == #dc2626)
-ui.set_property(first, "kind", ui.enum_value(first, "Fruit", "GREEN"))
+first.properties.kind = ui.enum_value(first, "Fruit", "GREEN")
+assert(first.properties.kind == "green")
 assert(image_pixel(first, first.nodes.fruit) == #32b751)
 assert(image_pixel(second, second.nodes.fruit) == #dc2626)
 loaded := image.create(2, 2, #355cc9)
 image.save(loaded, "assets/dynamic.png")
 free(loaded)
-ui.set_property(first, "art", "assets/dynamic.png")
+first.properties.art = "assets/dynamic.png"
 assert(image_pixel(first, first.nodes.dynamic) == #355cc9)
+art := {path := "assets/fruits.png", region := rect(0, 0, 2, 2)}
+first.properties.art = art
+free(art)
+assert(image_pixel(first, first.nodes.dynamic) == #dc2626)
+owned_art := first.properties.art
+owned_art.region = rect(2, 0, 2, 2)
+assert(image_pixel(first, first.nodes.dynamic) == #dc2626)
+first.properties.art = owned_art
+free(owned_art)
+assert(image_pixel(first, first.nodes.dynamic) == #32b751)
 signal_count := 0
 fn selected(kind : string)
     assert(kind == "green")

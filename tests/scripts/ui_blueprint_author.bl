@@ -277,7 +277,8 @@ contract_document := {
         enums := [{id := "kind", name := "Kind", values := [{id := "red", name := "RED"}, {id := "green", name := "GREEN"}]}],
         dictionaries := [{id := "data", name := "Item", fields := [
             {id := "label", name := "label", type := "string", default := "Apple"},
-            {id := "count", name := "quantity", type := "number", default := 1}
+            {id := "count", name := "quantity", type := "number", default := 1},
+            {id := "effects", name := "effects", type := "string", array := true, default := []}
         ]}],
         signals := [{id := "choose", name := "item_selected", parameters := [
             {id := "data_arg", name := "item", type := "dict", definition := "data"}
@@ -285,14 +286,16 @@ contract_document := {
         properties := [
             {id := "item", name := "item", type := "dict", definition := "data", default := {}},
             {id := "kind", name := "kind", type := "enum", definition := "kind", default := "red"},
-            {id := "selected", name := "selected", type := "bool", default := false}
+            {id := "selected", name := "selected", type := "bool", default := false},
+            {id := "health", name := "health", type := "number", default := 10}
         ]
     },
     children := [
         {control := ui.control.LABEL, properties := {name := "caption"}, bindings := [{property := "text", path := ["item", "label"]}]},
         {control := ui.control.LABEL, properties := {name := "quantity"}, bindings := [{property := "text", path := ["item", "count"], conversion := "number_text"}]},
         {control := ui.control.CHECKBOX, properties := {name := "selected"}, bindings := [{property := "checked", path := ["selected"]}]},
-        {control := ui.control.BUTTON, properties := {name := "inspect", text := "Inspect"}}
+        {control := ui.control.BUTTON, properties := {name := "inspect", text := "Inspect"}},
+        {control := ui.control.LABEL, properties := {name := "health_text"}, bindings := [{property := "text", path := ["health"], conversion := "number_text"}]}
     ]
 }
 ui.save_blueprint(contract_card, contract_document, root = project)
@@ -307,7 +310,7 @@ ui.set_items(row_list, [{id := 0, text := "First"}, {id := 1, text := "Second"}]
 row_blueprint := ui.blueprint("{project}/{contract_card}")
 row_binds := 0
 ui.set_item_template(row_list, row_blueprint, bind = fn(row : ui_node, id : int)
-    ui.set_property(row, "item", {label := "Row {id}", quantity := id + 1})
+    row.properties.item = {label := "Row {id}", quantity := id + 1}
     assert(ui.text(row.nodes.caption) == "Row {id}")
     snapshot := ui.get_property(row, "item")
     assert(snapshot.label == "Row {id}")
@@ -366,6 +369,68 @@ assert(chosen_count == 2)
 public_signal.disconnect(item_selected)
 contract_preview.nodes.second.nodes.inspect.pressed.emit()
 assert(chosen_count == 2)
+// Direct lowering uses the same live component properties and existing update guards.
+assert(contract_preview.nodes.second.properties.health == 10)
+contract_preview.nodes.second.properties.health = 100
+assert(ui.text(contract_preview.nodes.second.nodes.health_text) == "100")
+assert(contract_preview.nodes.first.properties.health == 10)
+contract_preview.nodes.second.properties.health += 5
+assert(ui.get_property(contract_preview.nodes.second, "health") == 105)
+assert(contract_preview.nodes.second.properties.kind == "green")
+contract_preview.nodes.second.properties.kind = ui.enum_value(contract_preview.nodes.second, "Kind", "RED")
+assert(ui.get_property(contract_preview.nodes.second, "kind") == "red")
+assert(contract_preview.nodes.second.properties.selected)
+contract_preview.nodes.second.properties.selected = false
+assert(not ui.value(contract_preview.nodes.second.nodes.selected))
+owned := contract_preview.nodes.second.properties.item
+owned.quantity = 12
+add(owned.effects, "Glow")
+contract_preview.nodes.second.properties.item = owned
+assert(ui.text(contract_preview.nodes.second.nodes.quantity) == "12")
+free(owned)
+snapshot := contract_preview.nodes.second.properties.item
+assert(snapshot.effects[0] == "Glow")
+free(snapshot)
+supplied := {label := "Red Apple", quantity := 5, effects := ["Warm"]}
+contract_preview.nodes.second.properties.item = supplied
+free(supplied)
+assert(ui.text(contract_preview.nodes.second.nodes.caption) == "Red Apple")
+try
+    contract_preview.nodes.second.properties.item = {label := "Invalid", quantity := "wrong"}
+    assert(false)
+catch problem
+    assert(ui.text(contract_preview.nodes.second.nodes.caption) == "Red Apple")
+end
+try
+    contract_preview.nodes.second.properties.kind = "unknown"
+    assert(false)
+catch problem
+    assert(contract_preview.nodes.second.properties.kind == "red")
+end
+entries := contract_preview.properties.items
+entries[0].quantity = 21
+contract_preview.properties.items = entries
+free(entries)
+assert(ui.text(contract_preview.nodes.first.nodes.quantity) == "21")
+assert(ui.text(contract_preview.nodes.second.nodes.quantity) == "5")
+receiver_calls := 0
+fn select_card() -> ui_node
+    receiver_calls += 1
+    return contract_preview.nodes.second
+end
+fn next_quantity() -> int
+    assert(receiver_calls == 2)
+    return 110
+end
+assert(select_card().properties.health == 105)
+select_card().properties.health = next_quantity()
+assert(receiver_calls == 2 and contract_preview.nodes.second.properties.health == 110)
+select_card().properties.health += 1
+assert(receiver_calls == 3 and contract_preview.nodes.second.properties.health == 111)
+ordinary : any = {properties := {health := 1}}
+ordinary.properties.health = 2
+assert(ordinary.properties.health == 2)
+free(ordinary)
 free(contract_preview)
 ui.save_blueprint(contract_hud, contract_parent, root = project)
 free(contract_parent)

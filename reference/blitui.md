@@ -175,7 +175,10 @@ An internal named control's signal can forward to a typed public component
 signal. Choose the control and event on the signal details page, then bind
 the public parameters to compatible component data. Connect the public signal
 from Blit code. Data updates are one-way, from the component's public
-properties to its bound controls and linked child components.
+properties to its bound controls and linked child components. In Blit, use
+`component.properties.name` to read or assign a declared property. The language
+server completes names and schema fields from the saved contract. Dynamic names
+remain available through `ui.get_property` and `ui.set_property`.
 
 Copy, paste, duplicate and remove can act on several selected subtrees. If
 you select a parent and its descendants, the descendants are included with

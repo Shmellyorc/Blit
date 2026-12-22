@@ -18,6 +18,7 @@ typedef struct {
     const BlueprintGuard *guard;
     uint32_t node;
     bool named;
+    bool property_namespace;
     Type data_element;
     bool data_array;
     Text data_schema;

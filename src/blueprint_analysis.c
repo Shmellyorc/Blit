@@ -183,6 +183,13 @@ static bool contract_warning(Program *program, const Source *source, Span span, 
     return false;
 }
 
+bool blueprint_snapshot_diagnose(Program *program, BlueprintOrigin origin, const Source *source, Span span, Diagnostic *diag)
+{
+    if (!blueprint_origin_known(origin) || (!origin.data_array && origin.data_element != TYPE_DICT)) return true;
+    return contract_warning(program, source, span,
+        "component property returns an owned snapshot; store it in a variable and free it after use", diag);
+}
+
 static bool contract_type_compatible(UiContractType kind, bool array, Type type)
 {
     if (type == TYPE_ANY || type == TYPE_INFER) return true;

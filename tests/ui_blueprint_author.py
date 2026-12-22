@@ -51,6 +51,24 @@ def main():
         shutil.copyfile(SOURCE / "tests/scripts/ui_blueprint_author.bl", project / "author.bl")
         assert command(BLIT, project, "author.bl") == "blueprint authoring verified"
         check_long_cycle(project, workspace)
+        # The compiler recognizes only whole-property operations on typed UI receivers.
+        invalid = {
+            "alias": ('value := card.properties', "component properties require a property name"),
+            "dictionary-member": ('card.properties.item.quantity = 5', "cannot assign into a component property snapshot"),
+            "array-element": ('card.properties.items[0] = {}', "cannot assign into a component property snapshot"),
+            "dynamic-index": ('card.properties["item"] = {}', "cannot assign into a component property snapshot"),
+            "linked-member": ('card.nodes.first.properties.item.quantity = 5', "cannot assign into a component property snapshot"),
+        }
+        for name, (statement, diagnostic) in invalid.items():
+            probe = project / f"invalid-{name}.bl"
+            probe.write_text(f'import ui\ncard := ui.load("unavailable.ui")\n{statement}\n', encoding="utf-8")
+            result = subprocess.run([str(BLIT), "--check", str(probe)], cwd=project,
+                                    env=ENV, capture_output=True, text=True, timeout=20)
+            assert result.returncode != 0 and diagnostic in result.stderr, (name, result.stderr)
+        # Ordinary compilation remains independent of contract metadata.
+        probe = project / "property-check.bl"
+        probe.write_text('import ui\ncard := ui.load("unavailable.ui")\ncard.properties.unknown = 42\nprint(card.properties.unknown)\n', encoding="utf-8")
+        assert command(BLIT, project, "--check", str(probe)) == ""
         command(BLIT, workspace, *designer_check("assets/ui/hud.ui"))
         for option in ("option-default", "option-explicit"):
             command(BLIT, workspace, *designer_check(f"assets/ui/{option}.ui"))
@@ -99,7 +117,7 @@ one := ui.instantiate(shared)
 two := ui.instantiate(shared)
 free(shared)
 assert(ui.text(one.nodes.card.nodes.caption) == "Pear")
-ui.set_property(one.nodes.card, "item", {title := "Orange"})
+one.nodes.card.properties.item = {title := "Orange"}
 assert(ui.text(one.nodes.card.nodes.caption) == "Orange")
 assert(ui.text(two.nodes.card.nodes.caption) == "Pear")
 free(one)
