@@ -32,6 +32,7 @@ const char *font_default(FontStore *store, Font **result);
 const char *font_load(FontStore *store, FileBytes bytes, unsigned index, Font **result);
 typedef const char *(*TextureCellVisitor)(void *context, Rect bounds, int band_top, int band_height);
 const char *font_texture_visit(const Image *image, TextureCellVisitor visit, void *context);
+bool font_texture_spacing_valid(double spacing);
 const char *font_texture(FontStore *store, const Image *sheet, Text characters,
                          TextureFontOptions options, Font **result);
 const char *font_clone(const Font *font, Font **result);

@@ -47,6 +47,8 @@ typedef struct {
     CharacterCoverage *coverage;
     double baseline;
     double line_height;
+    double bitmap_ink_right;
+    bool compact_bitmap;
 } LayoutState;
 
 static UBreakIterator *open_graphemes(Text text, UErrorCode *status)
@@ -208,9 +210,21 @@ static bool append_glyph(TextLayout *layout, TextGlyph glyph)
     return true;
 }
 
+// Negative font spacing can overlap cells; include their ink in the measured bounds.
+static double compact_bitmap_ink(const TextGlyph *glyph, double size)
+{
+    FontBacking *face = glyph->face;
+    if (face->face || face->bitmap_options.spacing >= 0 || !glyph->index) return 0;
+    const BitmapGlyph *cell = &face->bitmap[glyph->index - 1];
+    if (cell->codepoint == ' ') return 0;
+    return image_view(cell->image).width * size / face->bitmap_height;
+}
+
 static bool shape_bitmap(LayoutState *state, ShapeRun run, bool rtl, double *pen)
 {
     double scale = state->layout->size / run.face->bitmap_height;
+    bool compact = run.face->bitmap_options.spacing < 0;
+    state->compact_bitmap |= compact;
     for (size_t i = 0; i < run.end - run.first; ++i) {
         size_t position = rtl ? run.end - i - 1 : run.first + i;
         uint32_t cp = state->points[position];
@@ -225,6 +239,7 @@ static bool shape_bitmap(LayoutState *state, ShapeRun run, bool rtl, double *pen
         if (!append_glyph(state->layout, glyph)) {
             return false;
         }
+        if (compact) state->bitmap_ink_right = fmax(state->bitmap_ink_right, *pen + compact_bitmap_ink(&glyph, state->layout->size));
         *pen += advance;
     }
     return true;
@@ -458,6 +473,8 @@ static const char *shape_line(LayoutState *state, SBParagraphRef paragraph, size
 {
     const char *memory = "out of memory preparing text caret positions";
     *width = 0;
+    state->bitmap_ink_right = 0;
+    state->compact_bitmap = false;
     state->break_bytes = 0;
     bool rtl = paragraph ? (SBParagraphGetBaseLevel(paragraph) & 1) != 0 : state->options->direction == TEXT_DIRECTION_RTL;
     if (first == end) {
@@ -475,7 +492,7 @@ static const char *shape_line(LayoutState *state, SBParagraphRef paragraph, size
         failure = shape_bidi_run(state, runs[i], first, end, width);
     }
     if (state->layout->count > before) {
-        *width = fmax(0, *width - state->options->spacing);
+        *width = fmax(state->bitmap_ink_right, *width - state->options->spacing);
     }
     if (!failure && state->carets && (!wrap_check || *width <= state->options->wrap) &&
         !shaped_carets(state, runs, count, before, end, logical_end, *width, rtl)) failure = memory;
@@ -555,13 +572,22 @@ static const char *layout_paragraph(LayoutState *state, size_t first, size_t end
         return failure;
     }
     double *advances = calloc(end - first, sizeof *advances);
-    if (!advances) {
+    // Extra per-cluster ink is needed only for wrapping compact texture fonts.
+    double *ink = state->compact_bitmap ? calloc(end - first, sizeof *ink) : NULL;
+    if (!advances || (state->compact_bitmap && !ink)) {
+        free(advances);
+        free(ink);
         SBParagraphRelease(paragraph);
         return "out of memory preparing wrapped text";
     }
     for (size_t i = start; i < state->layout->count; ++i) {
         TextGlyph glyph = state->layout->glyphs[i];
-        advances[glyph.cluster - first] += glyph.advance;
+        size_t cluster = glyph.cluster - first;
+        if (ink) {
+            double extent = compact_bitmap_ink(&glyph, state->layout->size);
+            if (extent > 0) ink[cluster] = fmax(ink[cluster], advances[cluster] + extent);
+        }
+        advances[cluster] += glyph.advance;
     }
     state->layout->count = start;
     for (size_t line = first; line < end && !failure;) {
@@ -570,9 +596,14 @@ static const char *layout_paragraph(LayoutState *state, size_t first, size_t end
         size_t boundary = state->carets ? boundary_index(state, line + 1) : 0;
         while (limit < end) {
             size_t next_limit = state->carets ? state->boundaries[boundary++].cluster : limit + 1;
-            double next = 0;
-            for (size_t i = limit; i < next_limit; ++i) next += advances[i - first];
-            if (limit > line && next > 0 && advance + next - state->options->spacing > state->options->wrap) {
+            double next = 0, next_ink = 0;
+            for (size_t i = limit; i < next_limit; ++i) {
+                if (ink && ink[i - first] > 0) next_ink = fmax(next_ink, next + ink[i - first]);
+                next += advances[i - first];
+            }
+            double next_width = next - state->options->spacing;
+            if (ink) next_width = fmax(next_width, next_ink);
+            if (limit > line && next > 0 && advance + next_width > state->options->wrap) {
                 if (state->points[limit] == ' ' && next_limit == limit + 1) {
                     if (state->carets) {
                         ++limit;
@@ -618,6 +649,7 @@ static const char *layout_paragraph(LayoutState *state, size_t first, size_t end
         }
         line = limit;
     }
+    free(ink);
     free(advances);
     SBParagraphRelease(paragraph);
     return failure;
@@ -680,6 +712,9 @@ static const char *layout_text(const Font *font, Text input, const TextLayoutOpt
             SBAlgorithmRelease(algorithm);
         }
         hb_buffer_destroy(state.buffer);
+    }
+    if (!failure && !font->primary->face && font->primary->bitmap_options.line_spacing < 0) {
+        result->height = fmax(result->height, state.baseline - state.line_height);
     }
     free(state.runs);
     free(state.points);

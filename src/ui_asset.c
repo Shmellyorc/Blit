@@ -79,7 +79,7 @@ static bool texture_font_number(Heap *heap, Value record, const char *name, doub
     if (value.kind == VALUE_NIL) return true;
     if (value_coerce(value, TYPE_FLOAT, &converted)) return false;
     *number = converted.as.decimal;
-    return *number >= 0 && *number <= 1024;
+    return font_texture_spacing_valid(*number);
 }
 
 const char *ui_texture_font_read(const Vfs *vfs, const char *file, UiTextureFont *definition)

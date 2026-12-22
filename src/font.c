@@ -331,7 +331,7 @@ static const char *texture_cell(void *context, Rect bounds, int top, int band_he
     const char *failure = image_slice(glyphs->image, (int)bounds.x, (int)bounds.y,
                                       (int)bounds.width, (int)bounds.height, &glyph->image);
     if (failure) return failure;
-    glyph->advance = bounds.width + face->bitmap_options.spacing;
+    glyph->advance = fmax(1, bounds.width + face->bitmap_options.spacing);
     glyph->top = (int)bounds.y - top;
     face->bitmap_height = fmax(face->bitmap_height, band_height);
     return NULL;
@@ -358,12 +358,17 @@ static const char *texture_glyphs(FontBacking *face, const Image *image, Text ch
                             "texture font contains fewer glyph cells than characters";
 }
 
+bool font_texture_spacing_valid(double spacing)
+{
+    return spacing >= -1024 && spacing <= 1024;
+}
+
 const char *font_texture(FontStore *store, const Image *sheet, Text characters,
                          TextureFontOptions options, Font **result)
 {
-    if (!characters.length || characters.length > 4096 || !(options.spacing >= 0 && options.spacing <= 1024 &&
-        options.line_spacing >= 0 && options.line_spacing <= 1024 &&
-        options.legacy_space_width >= 0 && options.legacy_space_width <= 1024)) {
+    if (!characters.length || characters.length > 4096 || !font_texture_spacing_valid(options.spacing) ||
+        !font_texture_spacing_valid(options.line_spacing) ||
+        !(options.legacy_space_width >= 0 && options.legacy_space_width <= 1024)) {
         return "invalid glyph order or texture font spacing";
     }
     ImageView view = image_view(sheet);
@@ -499,7 +504,9 @@ const char *font_prepare(FontBacking *face, double size)
 FontMetrics font_metrics(const FontBacking *face, double size)
 {
     if (!face->face) {
-        return (FontMetrics){size, 0, size + face->bitmap_options.line_spacing * size / face->bitmap_height};
+        double advance = size + face->bitmap_options.line_spacing * size / face->bitmap_height;
+        if (face->bitmap_options.line_spacing < 0) advance = fmax(size / face->bitmap_height, advance);
+        return (FontMetrics){size, 0, advance};
     }
     FT_Size_Metrics metrics = face->face->size->metrics;
     double scale = face->raster_scale / 64.0;
