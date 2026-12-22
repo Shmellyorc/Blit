@@ -199,32 +199,14 @@ node_label := ui.label("Select a node", size = 17, name = "node_title")
 empty_message := ui.label("Select a node", size = 17)
 empty_inspector := ui.panel(empty_message, name = "empty_inspector")
 property_heading := ui.padding(ui.label("Properties", size = 18), padding = vec2(10, 6))
-fields := ui.listview(name = "properties")
-property_scrollbar := scrollbars.attach(fields, "property_scrollbar")
-edit_place := ui.panel(name = "property_editor")
-value_label := ui.label("Property value", name = "active_property")
-apply_value := ui.button("", name = "apply_value")
-reset_value := ui.button("", name = "reset_property")
-browse_value := ui.button("", name = "browse_property")
-region_value := ui.button("", name = "edit_image_region")
-apply_action := icons.action(apply_value, "save", "Apply property value", "Apply", vec2(87, 32))
-reset_action := icons.action(reset_value, "undo", "Reset property value", "Reset", vec2(87, 32))
-browse_action := icons.action(browse_value, "folder", "Browse resources", "Browse…", vec2(109, 32))
-region_action := icons.action(region_value, "ninepatch", "Edit texture region and ninepatch", "Region & patch…", vec2(164, 32))
-value_actions := ui.hflow([apply_action, reset_action, browse_action, region_action], spacing = 5)
-classic_inspector := ui.vbox([remove(property_scrollbar, "strip"), value_label, edit_place, value_actions], spacing = 7)
 inline_rows := ui.vbox(spacing = 7, name = "inline_property_rows")
 inline_width := -1.0
 inline_inspector := ui.scroll(inline_rows, name = "inline_inspector")
 inline_scrollbar := scrollbars.attach(inline_inspector, "inline_inspector_scrollbar")
 inline_strip := remove(inline_scrollbar, "strip")
-details_button := ui.button("", name = "property_details")
-details_action := icons.action(details_button, "info", "", "Property details…", vec2(-1, 34))
-property_body := ui.vbox([node_label, inline_strip, classic_inspector, empty_inspector],
+property_body := ui.vbox([node_label, inline_strip, empty_inspector],
     spacing = 6, padding = vec2(10, 7))
-property_footer := ui.padding(details_action, padding = vec2(9, 6))
-inspector := ui.vbox([property_heading, ui.hseparator(), property_body, ui.hseparator(), property_footer],
-    name = "inspector")
+inspector := ui.vbox([property_heading, ui.hseparator(), property_body], name = "inspector")
 editor_split := ui.hsplit([workspace, inspector], position = 0.71, spacing = 5)
 main_split := ui.hsplit([explorer, editor_split], position = 0.225, spacing = 5)
 preview_compact := false
@@ -308,9 +290,15 @@ relink_all := ui.button("All References", name = "relink_all")
 relink_cancel := ui.button("Cancel", name = "relink_cancel")
 relink_dialog := ui.dialog(ui.vbox([relink_scope, ui.hbox([relink_cancel, relink_one, relink_all], spacing = 8)], spacing = 12),
     title = "Relink Resource", size = vec2(610, 178), name = "relink_dialog")
+rich_slot := ui.panel(name = "text_runs_editor")
+rich_apply := ui.button("Apply", name = "text_runs_apply")
+rich_cancel := ui.button("Cancel", name = "text_runs_cancel")
+rich_note := ui.label("", name = "text_runs_note", size = 13)
+rich_dialog := ui.dialog(ui.vbox([rich_slot, rich_note, ui.hbox([rich_cancel, rich_apply], spacing = 8)], spacing = 10),
+    title = "Edit text runs", size = vec2(380, 350), name = "text_runs_dialog")
 export desktop := ui.vbox([application_header, main_split, status_bar, welcome, palette, confirm_close, trash_dialog, recovery_dialog,
         forget_dialog, quit_dialog, switch_dialog, viewport.settings, rename_popup, hierarchy_menu, themes.view,
-        themes.confirm, atlas.view, texture_fonts.view, missing_dialog, relink_dialog], padding = 7, spacing = 6, name = "designer")
+        themes.confirm, atlas.view, texture_fonts.view, missing_dialog, relink_dialog, rich_dialog], padding = 7, spacing = 6, name = "designer")
 
 project : any
 pending_project := ""
@@ -354,7 +342,6 @@ row_indices := {}
 property_rows := []
 inspector_groups := {}
 inline_bindings := []
-classic_properties := false
 inspector_updating := false
 inspector_needs_sync := false
 inline_rebuild_pending := false
@@ -397,19 +384,19 @@ blueprint_press_point := vec2(0, 0)
 blueprint_rows := 0
 last_blueprint_click := -1
 last_blueprint_time := 0.0
-current_editor : any
 run_editor : any
 active := -1
 next_drag_generation := 0
 selected := -1
-selected_field := -1
+resource_field := -1
+rich_target : any
+rich_index := -1
 refreshing := false
 preview_dirty := true
 guides_dirty := true
 testing := false
 test_size := vec2(1280, 800)
 layout_size := vec2(1280, 800)
-crop_file := ""
 draft_id := -1
 autosave_timer := 0.0
 
@@ -709,6 +696,29 @@ fn prefer_reference(refs : array, owner : string, row : int, field : string) -> 
     return 0
 end
 
+fn stage_relink(root : string, kind : string, old : string, selected : string, owner : string, row : int, field : string)
+    if project == nil or project.root != root then return end
+    try
+        refs := matching_sites(kind, old)
+        if count(refs) == 0 then
+            free(refs)
+            throw "The reference has changed; reopen Missing Project Resources"
+        end
+        chosen := prefer_reference(refs, owner, row, field)
+        owners := {}
+        defer free(owners)
+        for ref in refs then owners[ref.owner] = true end
+        relink_request = {root := root, old := old, file := selected, kind := kind, refs := refs, chosen := chosen}
+        ui.set_text(relink_scope, "{count(refs)} reference(s) in {count(owners)} document(s). Changes stay in drafts until you save.\nThis reference: {refs[chosen].owner} · {refs[chosen].field}")
+        ui.typography(relink_scope, wrap = 575)
+        ui.close_popup(missing_dialog)
+        ui.open_popup(relink_dialog)
+    catch problem
+        report(problem)
+        ui.set_text(missing_note, problem)
+    end
+end
+
 fn locate_resource(key : string, owner : string, row : int, field : string)
     if project == nil or pickers.busy or relink_request != nil then return end
     issue := get(resource_issues, key)
@@ -729,27 +739,23 @@ fn locate_resource(key : string, owner : string, row : int, field : string)
         field = first.field
     end
     try
-        selected : any = await pickers.locate(root, old, kind, kind == "image" or kind == "font")
+        selected : any = nil
+        if kind == "font" then selected = await pickers.font_source(root, old, true)
+        else selected = await pickers.locate(root, old, kind, kind == "image") end
         if selected == nil or project == nil or project.root != root then return end
+        if kind == "font" and txt.lower(path.extension(selected)) == "png" then
+            texture_fonts.open_image(root, selected, fn(saved : string)
+                stage_relink(root, kind, old, saved, owner, row, field)
+                reload_assets()
+            end, import_resource_file)
+            return
+        end
         if path.is_absolute(selected) then
             selected = await import_resource_file(root, selected, pickers.pattern(kind))
             if selected == nil then return end
         end
         if project == nil or project.root != root then return end
-        refs := matching_sites(kind, old)
-        if count(refs) == 0 then
-            free(refs)
-            throw "The reference has changed; reopen Missing Project Resources"
-        end
-        chosen := prefer_reference(refs, owner, row, field)
-        owners := {}
-        defer free(owners)
-        for ref in refs then owners[ref.owner] = true end
-        relink_request = {root := root, old := old, file := selected, kind := kind, refs := refs, chosen := chosen}
-        ui.set_text(relink_scope, "{count(refs)} reference(s) in {count(owners)} document(s). Changes stay in drafts until you save.\nThis reference: {refs[chosen].owner} · {refs[chosen].field}")
-        ui.typography(relink_scope, wrap = 575)
-        ui.close_popup(missing_dialog)
-        ui.open_popup(relink_dialog)
+        stage_relink(root, kind, old, selected, owner, row, field)
     catch problem
         report(problem)
         ui.set_text(missing_note, problem)
@@ -887,13 +893,12 @@ fn configure_layout()
     for node in panes then stretch(node) end
     stretch(inline_inspector)
     ui.style(inline_strip, size = vec2(-1, 100))
-    stretch(classic_inspector)
     wide(inline_rows)
+    wide(rich_note)
+    ui.typography(rich_note, wrap = 340)
     free(panes)
     rows := [application_header, menubar, command_bar, project_heading, project_label, hierarchy_heading,
-        hierarchy_tools, add_action, remove_action, viewport_bar, property_heading, property_footer,
-        details_action, node_label, edit_place, value_label,
-        value_actions, status, status_bar, draft_path, draft_message,
+        hierarchy_tools, add_action, remove_action, viewport_bar, property_heading, node_label, rich_slot, status, status_bar, draft_path, draft_message,
         forget_label, quit_message, switch_message, control_search_row, control_search]
     for node in rows then wide(node) end
     free(rows)
@@ -1355,66 +1360,10 @@ fn populate_assets()
     filter_resources(ui.text(resource_search))
 end
 
-fn select_field(id : int)
-    if current_editor != nil then
-        free(ui.detach(edit_place, current_editor))
-        current_editor = nil
-    end
-    if run_editor != nil then
-        free(run_editor)
-        run_editor = nil
-    end
-    selected_field = -1
-    ui.style(region_action, visible = false)
-    if id < 0 or id >= count(property_rows) or selected < 0 then
-        ui.set_text(value_label, "Property value")
-        return
-    end
-    selected_field = id
-    field := property_rows[id]
-    ui.style(region_action, visible = field.type == "image" or field.type == "ninepatch")
-    node := docs.tree_node(projection[selected])
-    value : any = nil
-    if node.properties != nil then value = get(node.properties, field.name) end
-    if value == nil then
-        ui.set_text(value_label, "{field.name}  ·  Default")
-    else
-        document := documents[active]
-        warning := get(resource_problem_rows, "{document.file}:{selected}:{field.name}")
-        if warning == nil then ui.set_text(value_label, field.name)
-        else ui.set_text(value_label, "{field.name} · {warning}") end
-    end
-    widget : any = nil
-    if field.name == "text_runs" then
-        initial : any = value
-        if initial == nil and node.properties != nil then initial = node.properties.text end
-        run_editor = text_runs.open(initial, convert(field.maximum, "int"))
-        widget = remove(run_editor, "widget")
-    else
-        widget = props.editor(field, value)
-    end
-    wide(widget)
-    if field.name == "text" then ui.style(widget, size = vec2(-1, 62)) end
-    ui.add(edit_place, widget)
-    current_editor = ui.child(edit_place, 0)
-end
-
-fn show_classic(enabled : bool)
-    classic_properties = enabled
-    sync_property_body()
-    caption := ui.find(details_action, "tool_caption")
-    if enabled then ui.set_text(caption, "Back to inspector")
-    else
-        ui.set_text(caption, "Property details…")
-        rebuild_inline()
-    end
-end
-
 fn sync_property_body()
     present := selected >= 0
     ui.style(node_label, visible = present)
-    ui.style(classic_inspector, visible = present and classic_properties)
-    ui.style(inline_strip, visible = present and not classic_properties)
+    ui.style(inline_strip, visible = present)
     ui.style(empty_inspector, visible = not present)
 end
 
@@ -1555,30 +1504,36 @@ fn component_value(field : ui_node, old : any, index : int) -> float
     return convert(text, "float")
 end
 
+fn resource_matches(kind : string, file : string, index : int) -> bool
+    if index < 0 or index >= count(property_rows) then return false end
+    expected := props.resource(property_rows[index].type)
+    return kind == expected or (expected == "font" and kind == "image" and txt.lower(path.extension(file)) == "png")
+end
+
 fn inline_drop_ok(data : any, index : int) -> bool
-    if not props.descriptor(data) or data.resource == nil or selected < 0 or index >= count(property_rows) then return false end
+    if not editing() or not props.descriptor(data) or data.resource == nil or selected < 0 then return false end
     return data.root == project.root and data.generation == documents[active].drag_generation and
-        data.kind == props.resource(property_rows[index].type)
+        resource_matches(data.kind, data.resource, index)
 end
 
 fn inline_resource(index : int, region : bool)
     if not editing() or selected < 0 then return end
-    select_field(index)
-    if region then edit_region()
-    else
-        property := property_rows[index]
-        file := props.display(inline_authored(property.name), property.type)
-        document := documents[active]
-        if get(resource_problem_rows, "{document.file}:{selected}:{property.name}") != nil then
-            locate_resource(resource_key(props.resource(property.type), file), document.file, selected, property.name)
-        else open_resources() end
-    end
+    resource_field = index
+    property := property_rows[index]
+    file := props.display(inline_authored(property.name), property.type)
+    if region then
+        try
+            open_property_crop(index, file)
+        catch problem
+            report(problem)
+        end
+    else open_resources(index) end
 end
 
 fn refresh_inline()
     inspector_updating = true
     defer then inspector_updating = false end
-    if selected < 0 or classic_properties or active != inline_document then return end
+    if selected < 0 or active != inline_document then return end
     for binding in inline_bindings then
         index := binding.index
         property := property_rows[index]
@@ -1607,13 +1562,20 @@ fn refresh_inline()
             file := props.display(value, property.type)
             document := documents[active]
             warning := get(resource_problem_rows, "{document.file}:{selected}:{property.name}")
+            ui.set_text(binding.resource, file)
+            if binding.resource_file != file then
+                if file == "" then ui.set_tooltip(binding.resource)
+                else ui.set_tooltip(binding.resource, ui.tooltip(ui.label(file))) end
+                binding.resource_file = file
+            end
             if warning != nil then
-                ui.set_text(binding.resource, "{file}\n{warning}")
+                ui.set_text(binding.warning, warning)
                 ui.set_text(binding.browse, "Locate…")
             else
-                ui.set_text(binding.resource, file)
+                ui.set_text(binding.warning, "")
                 ui.set_text(binding.browse, "Browse…")
             end
+            ui.style(binding.warning, visible = warning != nil)
             if binding.region != nil then ui.style(binding.region, enabled = file != "") end
             if binding.font_edit != nil then ui.style(binding.font_edit, enabled = txt.lower(path.extension(file)) == "texturefont") end
             if binding.thumbnail != nil then refresh_thumbnail(binding, value, file, warning) end
@@ -1689,8 +1651,22 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
     kind := property.type
     media := props.resource(kind)
     if media != "" then
-        display := ui.label("", size = 12, name = "inline_path_{property.name}")
-        ui.typography(display, wrap = math.max(1, ui.bounds(inline_inspector).width))
+        display := ui.textbox("", name = "inline_path_{property.name}")
+        ui.select_on_focus(display)
+        display.focused.connect(fn() remember_edit(display) resource_field = index end)
+        display.submitted.connect(fn(value : string)
+            if inspector_updating then return end
+            try
+                file := pickers.resource_path(project.root, txt.trim(value))
+                if file != props.display(inline_authored(property.name), property.type) then apply_resource(index, file) end
+            catch problem
+                report(problem)
+            end
+            inspector_needs_sync = true
+        end)
+        warning := ui.label("", size = 12)
+        wide(warning)
+        ui.style(warning, visible = false)
         wide(display)
         browse := ui.button("Browse…", name = "inline_browse_{property.name}")
         wide(browse)
@@ -1708,12 +1684,14 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
             binding.dimensions = ui.child(preview_row, 1)
             ui.add(row, preview_row)
             ui.add(row, display)
+            ui.add(row, warning)
             actions := ui.hbox([browse, region], spacing = 6)
             wide(actions)
             binding.region = ui.child(actions, 1)
             ui.add(row, actions)
         else
             ui.add(row, display)
+            ui.add(row, warning)
             ui.add(row, browse)
             if media == "font" then
                 edit := ui.button("Edit Texture Font…", name = "inline_edit_texture_font")
@@ -1727,6 +1705,7 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
                 binding.font_edit = ui.find(row, "inline_edit_texture_font")
             end
         end
+        binding.warning = warning
         binding.resource = ui.find(row, "inline_path_{property.name}")
         binding.browse = ui.find(row, "inline_browse_{property.name}")
         ui.drop_target(row, fn(target : ui_node, data : any, pointer : vec2) -> bool
@@ -1734,8 +1713,8 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
         end, fn(target : ui_node, data : any, pointer : vec2)
             if not inline_drop_ok(data, index) then return end
             try
-                select_field(index)
-                apply_resource(data.resource)
+                resource_field = index
+                apply_resource(index, data.resource)
             catch problem
                 report(problem)
             end
@@ -1753,9 +1732,9 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
         ui.add(row, axis_row(binding, index, labels))
         free(labels)
     else if property.name == "text_runs" then
-        details := ui.button("Edit text runs…")
+        details := ui.button("Edit text runs…", name = "inline_edit_text_runs")
         wide(details)
-        details.pressed.connect(fn() show_classic(true) select_field(index) end)
+        details.pressed.connect(fn() open_text_runs(index) end)
         ui.add(row, details)
     else
         widget := props.editor(property, inline_authored(property.name))
@@ -1809,7 +1788,6 @@ fn rebuild_inline()
             details.pressed.connect(show_missing_resources)
             ui.add(inline_rows, details)
         end
-        return
     end
     groups := {}
     defer free(groups)
@@ -1819,13 +1797,6 @@ fn rebuild_inline()
     for name in categories then
         for index, property in property_rows then
             category := property.group
-            if property.name == "font" or property.name == "font_size" or property.name == "text_align" or
-                property.name == "wrap" or property.name == "letter_spacing" or property.name == "line_spacing" or
-                property.name == "direction" then
-                control := docs.tree_node(projection[selected]).control
-                if control == ui.control.IMAGE or control == ui.control.NINEPATCH or control == ui.control.TEXTUREBUTTON or
-                    control == ui.control.CANVASVIEW or control == ui.control.PROGRESSBAR then continue end
-            end
             if property.group == "style" and props.resource(property.type) == "image" then category = "content" end
             if category != name then continue end
             if get(groups, name) == nil then
@@ -1849,7 +1820,6 @@ fn rebuild_inline()
 end
 
 fn queue_inline_rebuild()
-    if classic_properties then return end
     // A hierarchy drop can change the inspected node from inside a drag
     // callback. Registering the new inspector's targets must wait until the
     // UI update has returned and the drop has completed.
@@ -1858,14 +1828,13 @@ end
 
 fn inspect_node(id : int)
     guides_dirty = true
-    select_field(-1)
+    resource_field = -1
     clear(property_rows)
     selected = -1
     if id >= 0 and id < count(projection) then selected = id end
     sync_property_body()
     if id < 0 or id >= count(projection) then
         ui.set_text(node_label, "Select a node")
-        ui.set_items(fields, [], item_size = vec2(180, 24))
         queue_inline_rebuild()
         sync_canvas_marks()
         return
@@ -1874,21 +1843,15 @@ fn inspect_node(id : int)
     row := projection[id]
     node := docs.tree_node(row)
     ui.set_text(node_label, docs.row_name(row))
-    rows := []
     kind := ui.control.PANEL
     if node.component == nil then kind = node.control end
     info := ui.control_info(kind)
     for property in info.properties then
         if props.editable(property) and (node.component == nil or property.name == "name") then
-            label := property.name
-            if node.properties != nil and get(node.properties, label) != nil then label = "{label}  •" end
-            add(rows, { id := count(property_rows), text := label })
             add(property_rows, copy(property, deep = true))
         end
     end
     free(info)
-    ui.set_items(fields, rows, item_size = vec2(180, 24))
-    free(rows)
     queue_inline_rebuild()
 end
 
@@ -3155,15 +3118,8 @@ fn accept_draft(candidate : dict, selection : int) -> any
         projection = remove(candidate, "projection")
         refreshing = true
         defer then refreshing = false end
-        if classic_properties then
-            field := selected_field
-            inspect_node(selected)
-            if field >= 0 then select_field(field) end
-        else
-            ui.set_text(node_label, docs.row_name(projection[selected]))
-            if selected_field >= 0 then select_field(selected_field) end
-            inspector_needs_sync = true
-        end
+        ui.set_text(node_label, docs.row_name(projection[selected]))
+        inspector_needs_sync = true
     end
     doc_status()
     return next
@@ -3265,64 +3221,61 @@ fn apply_property_at(index : int, value : any, reset : bool)
     apply_draft(candidate, -1)
 end
 
-fn apply_property(value : any, reset : bool)
-    apply_property_at(selected_field, value, reset)
-end
-
-fn apply_field()
-    if selected_field < 0 or current_editor == nil then return end
-    try
-        property := property_rows[selected_field]
-        node := docs.tree_node(projection[selected])
-        old : any = nil
-        if node.properties != nil then old = get(node.properties, property.name) end
-        value : any
-        if run_editor != nil then
-            value = text_runs.read(run_editor)
-        else
-            value = props.read(property, current_editor, old)
-        end
-        if type(value) == "string" and props.resource(property.type) != "" then
-            value = pickers.resource_path(project.root, value)
-        end
-        if props.managed(value) then
-            defer free(value)
-            apply_property(value, false)
-        else
-            apply_property(value, false)
-        end
-    catch problem
-        report(problem)
+// Retain only stable scalar identities across modal and native-picker callbacks.
+fn property_target(index : int) -> any
+    document := documents[active]
+    root := project.root
+    file := document.file
+    generation := document.drag_generation
+    id := document.node_ids[selected]
+    field := property_rows[index].name
+    return fn() -> bool
+        if not editing() or selected < 0 or project.root != root or index >= count(property_rows) then return false end
+        current := documents[active]
+        return current.file == file and current.drag_generation == generation and
+            current.node_ids[selected] == id and property_rows[index].name == field
     end
 end
 
-fn reset_field()
-    try
-        apply_property(nil, true)
-    catch problem
-        report(problem)
+fn close_text_runs()
+    ui.close_popup(rich_dialog)
+    if run_editor != nil then
+        free(ui.detach(rich_slot, ui.child(rich_slot, 0)))
+        free(run_editor)
+        run_editor = nil
     end
+    rich_target = nil
+    rich_index = -1
 end
 
-fn apply_crop(region : rect, patch_value : any)
-    if selected_field < 0 then return end
-    kind := property_rows[selected_field].type
-    descriptor := { path := crop_file, region := region }
-    if kind == "ninepatch" then
-        if patch_value == nil then
-            free(descriptor)
-            throw "Choose a patch mode before applying the selection"
-        end
-        value := { image := descriptor, value := patch_value }
+fn open_text_runs(index : int)
+    close_text_runs()
+    initial : any = inline_authored("text_runs")
+    if initial == nil then initial = inline_authored("text") end
+    run_editor = text_runs.open(initial, convert(property_rows[index].maximum, "int"))
+    widget := remove(run_editor, "widget")
+    wide(widget)
+    ui.add(rich_slot, widget)
+    rich_target = property_target(index)
+    rich_index = index
+    ui.set_text(rich_note, "")
+    ui.open_popup(rich_dialog)
+end
+
+fn apply_text_runs()
+    if rich_target == nil or not rich_target() then close_text_runs() return end
+    try
+        value := text_runs.read(run_editor)
         defer free(value)
-        apply_property(value, false)
-    else
-        defer free(descriptor)
-        apply_property(descriptor, false)
+        apply_property_at(rich_index, value, false)
+        close_text_runs()
+    catch problem
+        ui.set_text(rich_note, problem)
+        report(problem)
     end
 end
 
-fn open_crop(file : string, region : any, patch_value : any)
+fn open_crop(index : int, file : string, region : any, patch_value : any)
     if file == "" then
         report("Choose an image before selecting its region")
         return
@@ -3331,67 +3284,75 @@ fn open_crop(file : string, region : any, patch_value : any)
     defer free(check)
     valid := ui.preview_theme(check, root = project.root)
     free(valid)
-    crop_file = file
-    atlas.open(path.join(project.root, file), region, patch_value, property_rows[selected_field].type == "ninepatch", apply_crop)
+    target := property_target(index)
+    ninepatch := property_rows[index].type == "ninepatch"
+    atlas.open(path.join(project.root, file), region, patch_value, ninepatch, fn(region : rect, patch_value : any)
+        if not target() then return end
+        descriptor := {path := file, region := region}
+        if ninepatch then
+            if patch_value == nil then
+                free(descriptor)
+                throw "Choose a patch mode before applying the selection"
+            end
+            value := {image := descriptor, value := patch_value}
+            defer free(value)
+            apply_property_at(index, value, false)
+        else
+            defer free(descriptor)
+            apply_property_at(index, descriptor, false)
+        end
+    end)
 end
 
-fn open_property_crop(file : string)
+fn open_property_crop(index : int, file : string)
     file = pickers.resource_path(project.root, file)
-    field := property_rows[selected_field]
-    node := docs.tree_node(projection[selected])
-    prop : any = nil
-    if node.properties != nil then prop = get(node.properties, field.name) end
+    field := property_rows[index]
+    prop := inline_authored(field.name)
     if field.type == "ninepatch" and prop != nil then
-        if props.descriptor(prop.image) and prop.image.path == file then open_crop(file, prop.image.region, prop.value)
-        else if type(prop.image) == "string" and prop.image == file then open_crop(file, nil, prop.value)
-        else open_crop(file, nil, nil) end
+        if props.descriptor(prop.image) and prop.image.path == file then open_crop(index, file, prop.image.region, prop.value)
+        else if type(prop.image) == "string" and prop.image == file then open_crop(index, file, nil, prop.value)
+        else open_crop(index, file, nil, nil) end
     else if field.type == "image" and props.descriptor(prop) and prop.path == file then
-        open_crop(file, prop.region, nil)
+        open_crop(index, file, prop.region, nil)
     else
-        open_crop(file, nil, nil)
+        open_crop(index, file, nil, nil)
     end
 end
 
-fn edit_region()
-    if selected_field < 0 or current_editor == nil then return end
-    try
-        open_property_crop(txt.trim(ui.text(current_editor)))
-    catch problem
-        report(problem)
-    end
-end
-
-fn apply_resource(file : string)
-    if selected_field < 0 then return end
+fn apply_resource(index : int, file : string)
+    if index < 0 or selected < 0 or index >= count(property_rows) then return end
     file = pickers.resource_path(project.root, file)
-    if property_rows[selected_field].type == "ninepatch" then open_property_crop(file)
-    else apply_property(file, false) end
+    property := property_rows[index]
+    if property.type == "font" and txt.lower(path.extension(file)) == "png" then
+        target := property_target(index)
+        texture_fonts.open_image(project.root, file, fn(saved : string)
+            try
+                if target() then apply_property_at(index, saved, false) end
+            catch problem
+                report(problem)
+                return
+            end
+            reload_assets()
+        end, import_resource_file)
+    else if property.type == "ninepatch" then open_property_crop(index, file)
+    else apply_property_at(index, file, false) end
 end
 
-fn open_resources()
-    if selected_field < 0 then return end
-    kind := props.resource(property_rows[selected_field].type)
-    if kind == "" then
-        report("Select an image, font or theme property first")
-        return
-    end
+fn open_resources(index : int)
+    property := property_rows[index]
+    kind := props.resource(property.type)
     document := documents[active]
-    property := property_rows[selected_field]
+    file := props.display(inline_authored(property.name), property.type)
     if get(resource_problem_rows, "{document.file}:{selected}:{property.name}") != nil then
-        file := props.display(inline_authored(property.name), property.type)
         locate_resource(resource_key(kind, file), document.file, selected, property.name)
         return
     end
     try
-        root := project.root
-        generation := document.drag_generation
-        id := document.node_ids[selected]
-        field := selected_field
-        chosen := await pickers.resource(root, txt.trim(ui.text(current_editor)), kind)
-        if chosen != nil and editing() and project.root == root and selected >= 0 and selected_field == field then
-            current := documents[active]
-            if current.drag_generation == generation and current.node_ids[selected] == id then apply_resource(chosen) end
-        end
+        target := property_target(index)
+        chosen : any = nil
+        if kind == "font" then chosen = await pickers.font_source(project.root, file, false)
+        else chosen = await pickers.resource(project.root, file, kind) end
+        if chosen != nil and target() then apply_resource(index, chosen) end
     catch problem
         report(problem)
     end
@@ -3400,9 +3361,9 @@ end
 fn resource_activated(id : int)
     asset := catalog_asset(id)
     if asset == nil then return end
-    if selected_field >= 0 and props.resource(property_rows[selected_field].type) == asset.kind then
+    if resource_matches(asset.kind, asset.path, resource_field) then
         try
-            apply_resource(asset.path)
+            apply_resource(resource_field, asset.path)
         catch problem
             report(problem)
         end
@@ -3421,7 +3382,7 @@ export fn open_texture_font(file : string)
         return
     end
     try
-        texture_fonts.open(project.root, file, reload_assets, import_resource_file)
+        texture_fonts.open(project.root, file, fn(saved : string) reload_assets() end, import_resource_file)
     catch problem
         report(problem)
     end
@@ -3523,10 +3484,6 @@ fn edit_theme_file()
     open_theme(asset.path)
 end
 
-fn inspector_changed(id : int)
-    if not refreshing then select_field(id) end
-end
-
 fn hierarchy_changed(id : int)
     if refreshing or not editing() then return end
     document := documents[active]
@@ -3597,10 +3554,6 @@ fn filter_controls(value : string)
         name := txt.lower(label)
         if query != "" and not has_substring(name, query) and not has_substring(txt.lower(group), query) then continue end
         if first < 0 then first = id end
-        if classic_properties then
-            add(choices, {id := id, text := label})
-            continue
-        end
         add_palette_choice(choices, groups, category, group, id, label)
     end
     matches := count(choices) > 0
@@ -4130,25 +4083,6 @@ fn drag_resource(source : ui_node, item : any) -> any
     document := documents[active]
     return {resource := asset.path, kind := asset.kind, title := path.basename(asset.path),
         root := project.root, generation := document.drag_generation}
-end
-
-fn can_drop_resource(target : ui_node, data : any, pointer : vec2, item : any, placement : string) -> bool
-    if not editing() or selected < 0 or item == nil or item < 0 or item >= count(property_rows) or
-        not props.descriptor(data) or data.resource == nil or data.root != project.root then return false end
-    document := documents[active]
-    return data.generation == document.drag_generation and
-        props.resource(property_rows[item].type) == data.kind
-end
-
-fn drop_resource(target : ui_node, data : any, pointer : vec2, item : any, placement : string)
-    if not can_drop_resource(target, data, pointer, item, placement) then return end
-    try
-        ui.select_item(fields, item)
-        if selected_field != item then select_field(item) end
-        apply_resource(data.resource)
-    catch problem
-        report(problem)
-    end
 end
 
 fn canvas_drop_destination(target : ui_node, data : any, pointer : vec2) -> any
@@ -4801,7 +4735,7 @@ fn refresh_after_focus()
         return
     end
     if workspace_focus or project == nil or pickers.busy or testing or themes.interacting() then return end
-    if ui.popup_open(atlas.view) or ui.popup_open(texture_fonts.view) or ui.popup_open(themes.view) or
+    if ui.popup_open(rich_dialog) or ui.popup_open(atlas.view) or ui.popup_open(texture_fonts.view) or ui.popup_open(themes.view) or
         ui.popup_open(welcome) or ui.popup_open(palette) or ui.popup_open(recovery_dialog) or ui.popup_open(rename_popup) then return end
     workspace_focus = true
     now := time.unscaled_elapsed()
@@ -4834,7 +4768,7 @@ end
 
 // Bound the flexible list/scroll viewport, not the fold content or the button row.
 fn sync_inline_height() -> bool
-    if classic_properties or selected < 0 then return false end
+    if selected < 0 then return false end
     height := math.max(0, ui.bounds(property_body).height - 20 - ui.bounds(node_label).height)
     if math.abs(ui.bounds(inline_strip).height - height) < 0.5 then return false end
     ui.style(inline_strip, size = vec2(-1, height))
@@ -4844,7 +4778,7 @@ end
 // Size shared inspector fields against the allocated viewport. The measured
 // content can be wider after typing or resizing, so it cannot set the pane width.
 fn sync_inline_width() -> bool
-    if classic_properties or selected < 0 then return false end
+    if selected < 0 then return false end
     view_width := ui.bounds(inline_strip).width
     if ui.scroll_limit(inline_inspector).y > 0 then
         bar := ui.bounds(ui.child(inline_strip, 1))
@@ -4863,7 +4797,7 @@ fn sync_inline_width() -> bool
     for binding in inline_bindings then
         if binding.resource != nil then
             row_width := ui.bounds(ui.parent(binding.resource)).width
-            ui.typography(binding.resource, wrap = math.max(1, view_width - (content_width - row_width)))
+            ui.typography(binding.warning, wrap = math.max(1, view_width - (content_width - row_width)))
         end
         if binding.components == nil then continue end
         fields := binding.components
@@ -5097,11 +5031,11 @@ export fn start(location : string, hidden : bool)
     configure_layout()
     sync_recent_height()
     workspace_focus = window.is_focused()
-    show_classic(hidden)
+    sync_property_body()
     ui.set_theme(desktop, editor_theme)
     atlas.start()
     texture_fonts.start()
-    themes.start(reload_assets, theme_resources_changed, show_missing_resources)
+    themes.start(reload_assets, theme_resources_changed, show_missing_resources, import_resource_file)
     themes.constrain(layout_size)
     if not hidden then load_preferences() end
     refresh_recents()
@@ -5111,7 +5045,6 @@ export fn start(location : string, hidden : bool)
     ui.set_item_template(resources, resource_tile, bind = bind_resource_tile)
     ui.set_items(hierarchy, [], item_size = vec2(180, 25), multiple = true)
     ui.set_item_template(hierarchy, hierarchy_row, bind = bind_hierarchy_row)
-    ui.set_items(fields, [], item_size = vec2(180, 24))
     ui.set_items(control_palette, [], item_size = palette_item_size)
     ui.set_items(component_palette, [], item_size = palette_item_size)
     ui.set_item_template(control_palette, icons.row, bind = bind_control_icon)
@@ -5224,7 +5157,6 @@ export fn start(location : string, hidden : bool)
     hierarchy_find.pressed.connect(fn() find_hierarchy(ui.text(hierarchy_search)) end)
     rename_field.submitted.connect(submit_rename)
     rename_control.pressed.connect(rename_node)
-    fields.changed.connect(inspector_changed)
     blueprints.activated.connect(file_activated)
     resources.activated.connect(resource_activated)
     resource_search.changed.connect(filter_resources)
@@ -5248,16 +5180,12 @@ export fn start(location : string, hidden : bool)
     component_palette.activated.connect(add_link)
     add_selected.pressed.connect(choose_control)
     add_component.pressed.connect(choose_component)
-    apply_value.pressed.connect(apply_field)
-    details_button.pressed.connect(fn() show_classic(not classic_properties) end)
-    reset_value.pressed.connect(reset_field)
-    browse_value.pressed.connect(open_resources)
-    region_value.pressed.connect(edit_region)
+    rich_apply.pressed.connect(apply_text_runs)
+    rich_cancel.pressed.connect(close_text_runs)
     ui.drag_source(hierarchy, drag_node, preview = drag_preview)
     ui.drag_source(blueprints, drag_component, preview = drag_preview)
     ui.drop_target(hierarchy, can_drop, drop_node, expand_delay = 0.45)
     ui.drag_source(resources, drag_resource, preview = drag_preview)
-    ui.drop_target(fields, can_drop_resource, drop_resource)
     rebuild_hierarchy(-1, false)
     sync_preview_buttons()
     ui.style(tabs, visible = false)
@@ -5342,6 +5270,8 @@ export fn update(delta : float)
             texture_fonts.poll(consumed)
             return
         end
+        if ui.popup_open(rich_dialog) then return end
+        if rich_target != nil then close_text_runs() end
         if (ui.focused() == hierarchy_search) != search_had_focus then sync_search_hint() end
         // File → Quit and its recovery confirmation may close the native
         // window synchronously from a pressed signal.
@@ -5579,7 +5509,7 @@ export fn draw()
     end
     if resource_notify and not testing and not themes.interacting() and not pickers.busy and
         not ui.popup_open(welcome) and not ui.popup_open(recovery_dialog) and not ui.popup_open(atlas.view) and not ui.popup_open(texture_fonts.view) and
-        not ui.popup_open(relink_dialog) and not ui.popup_open(missing_dialog) and not ui.popup_open(switch_dialog) and
+        not ui.popup_open(rich_dialog) and not ui.popup_open(relink_dialog) and not ui.popup_open(missing_dialog) and not ui.popup_open(switch_dialog) and
         not ui.popup_open(quit_dialog) and not ui.popup_open(confirm_close) and not ui.popup_open(themes.confirm) and
         not ui.popup_open(palette) and not ui.popup_open(rename_popup) and layout_drag == nil then show_missing_resources() end
     if resource_preview_pending and layout_drag == nil and marquee == nil then
@@ -5588,7 +5518,7 @@ export fn draw()
     end
     if inline_rebuild_pending then
         inline_rebuild_pending = false
-        if not classic_properties then rebuild_inline() end
+        rebuild_inline()
     end
     if inspector_needs_sync then
         inspector_needs_sync = false
@@ -5644,18 +5574,16 @@ export fn draw()
         if scrollbars.sync(resource_folder_scrollbar) then asset_changed = true end
     end
     hierarchy_changed := scrollbars.sync(hierarchy_scrollbar)
-    property_changed := scrollbars.sync(property_scrollbar)
-    inline_changed := not classic_properties and scrollbars.sync(inline_scrollbar)
+    inline_changed := scrollbars.sync(inline_scrollbar)
     palette_bar := control_scrollbar
     if ui.value(palette_tabs) != 0 then palette_bar = component_scrollbar end
     palette_changed := ui.popup_open(palette) and scrollbars.sync(palette_bar)
     atlas_changed := atlas.sync_layout()
     theme_changed := themes.sync_layout()
-    if asset_changed or hierarchy_changed or property_changed or inline_changed or palette_changed or atlas_changed or theme_changed then
+    if asset_changed or hierarchy_changed or inline_changed or palette_changed or atlas_changed or theme_changed then
         ui.layout(desktop, size = layout_size)
         scrollbars.sync(asset_scrollbar)
         scrollbars.sync(hierarchy_scrollbar)
-        scrollbars.sync(property_scrollbar)
         if inline_changed then scrollbars.sync(inline_scrollbar) end
         if palette_changed then scrollbars.sync(palette_bar) end
         if atlas_changed and atlas.sync_layout() then ui.layout(desktop, size = layout_size) end
@@ -5688,7 +5616,6 @@ export fn exit()
     free(resource_scrollbar)
     free(resource_folder_scrollbar)
     free(hierarchy_scrollbar)
-    free(property_scrollbar)
     free(inline_scrollbar)
     free(control_scrollbar)
     free(component_scrollbar)
@@ -5701,9 +5628,9 @@ export fn exit()
     if preview != nil then free(preview) end
     if test_tree != nil then free(test_tree) end
     free(context_icons)
+    close_text_runs()
     free(desktop)
     icons.finish()
-    if run_editor != nil then free(run_editor) end
     free(editor_theme)
     free(resource_checks)
     free(resource_paths)

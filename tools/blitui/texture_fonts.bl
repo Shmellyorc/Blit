@@ -333,24 +333,27 @@ fn save_font()
         fs.write_text(temporary, json.encode(definition))
         if revision() != loaded_revision then throw "Font resource changed on disk; reopen it" end
         fs.move(temporary, destination)
-        on_saved()
+        saved := on_saved
+        destination_file := file
         dismiss()
+        saved(destination_file)
     catch problem
         ui.set_text(warning, problem)
     end
 end
 
-export fn open(project_root : string, destination : string, saved : any, importer : any)
+fn open_configuration(project_root : string, destination : string, source : string, saved : any, importer : any)
     close_session()
     root = project_root
     file = destination
     on_saved = saved
     on_import = importer
     loaded_revision = revision()
+    if source != "" and loaded_revision != nil then throw "A font already exists at this path" end
     updating = true
     defer then updating = false end
     ui.set_text(title, file)
-    ui.set_text(source_field, "")
+    ui.set_text(source_field, source)
     ui.set_value(preset, 0)
     ui.set_text(order, presets[0])
     ui.set_value(spacing, 1)
@@ -377,6 +380,23 @@ export fn open(project_root : string, destination : string, saved : any, importe
     fit_source()
     dirty = true
     ui.open_popup(view)
+end
+
+export fn open(project_root : string, destination : string, saved : any, importer : any)
+    open_configuration(project_root, destination, "", saved, importer)
+end
+
+export fn open_image(project_root : string, source : string, saved : any, importer : any)
+    base := source
+    if path.is_absolute(base) then base = path.basename(base) end
+    stem := txt.substring(base, 0, count(base) - 4)
+    destination := "{stem}.texturefont"
+    suffix := 2
+    for fs.exists(path.join(project_root, destination)) then
+        destination = "{stem}-{suffix}.texturefont"
+        suffix += 1
+    end
+    open_configuration(project_root, destination, source, saved, importer)
 end
 
 fn glyph_row() -> ui_node

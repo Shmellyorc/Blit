@@ -16,21 +16,17 @@ fn command(menu : string, action : string)
     ui.activate(named(action))
 end
 
-fn field(key : string)
-    list := named("properties")
-    for index in 80 then
-        ui.select_item(list, index)
-        label := ui.text(named("active_property"))
-        if label == key or text.starts_with(label, "{key}  ·") then return end
-    end
-    assert(false, key)
+fn field(key : string) -> ui_node
+    designer.draw()
+    row := named("inline_row_{key}")
+    ui.set_value(ui.parent(ui.parent(row)), true)
+    designer.draw()
+    return ui.child(row, 1)
 end
 
 fn caption(value : string)
     ui.select_item(named("hierarchy"), 1)
-    field("text")
-    ui.set_text(ui.child(named("property_editor"), 0), value)
-    ui.activate(named("apply_value"))
+    ui.set_text(field("text"), value)
     assert(text.ends_with(ui.text(named("status")), "Unsaved changes"), ui.text(named("status")))
 end
 
@@ -61,7 +57,7 @@ fn crash_session(root : string)
 
     show_skin()
     field("patch")
-    ui.activate(named("edit_image_region"))
+    ui.activate(named("inline_region_patch"))
     assert(ui.popup_open(named("atlas_dialog")))
     ui.set_value(named("atlas_x"), 2)
     ui.set_value(named("atlas_width"), 12)
@@ -127,9 +123,7 @@ end
 
 fn save_component(value : string)
     open_project_asset("status.ui")
-    field("text")
-    ui.set_text(ui.child(named("property_editor"), 0), value)
-    ui.activate(named("apply_value"))
+    ui.set_text(field("text"), value)
     ui.activate(named("save_button"))
     assert(text.starts_with(ui.text(named("status")), "Saved status.ui"), ui.text(named("status")))
 end

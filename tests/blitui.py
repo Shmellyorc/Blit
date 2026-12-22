@@ -98,7 +98,7 @@ import fs
 import image
 import ui
 
-assert(fs.exists("fonts/pixel.texturefont") and fs.exists("sheet.png"))
+assert(fs.exists("fonts/pixel.texturefont") and fs.exists("sheet.texturefont") and fs.exists("sheet.png"))
 assert(fs.exists("fonts/ascii.texturefont") and fs.exists("ascii.png"))
 assert(fs.exists("pixel.uitheme"))
 face := font.load("fonts/pixel.texturefont")
@@ -500,7 +500,7 @@ def main():
         verify_designer_assets(app)
         replay_fields(app)
         replay_persistence(app, stage / "persistence")
-        for mode in ("welcome", "folder", "manifest", "blueprint", "theme", "workspace", "texture_font"):
+        for mode in ("welcome", "folder", "manifest", "blueprint", "theme", "workspace", "texture_font", "inspector_metadata"):
             project = stage / mode
             prepare(project, mode)
             assert run(BLIT, app, "driver.bl", "--", project, mode) == EXPECTED
@@ -519,7 +519,7 @@ def main():
             run(BLIT, app, "--check", "driver.bl")
             player = Path(run(BLIT, app, "build", "driver.bl", "--backend", "vm").splitlines()[-1])
             assert not list(player.parent.rglob("*.bl"))
-            for mode in ("welcome", "blueprint", "theme", "workspace", "texture_font"):
+            for mode in ("welcome", "blueprint", "theme", "workspace", "texture_font", "inspector_metadata"):
                 project = stage / f"standalone-{mode}"
                 prepare(project, mode)
                 assert run(player, project, project, mode) == EXPECTED

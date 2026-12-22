@@ -54,12 +54,15 @@ Open multiple blueprints in document tabs. Select a row in **Hierarchy**
 to inspect the control and its exposed names. Expand an inspector section
 to edit its values directly. Press Enter to commit single-line text and
 component fields. Use the row’s reset arrow to remove its authored override.
-**Property details** opens the alternate editor, including the rich text-run
-editor. Texture rows show a thumbnail and offer **Browse** and **Edit Region**.
+**Edit text runs** opens the Label’s rich text editor directly from its property row.
+Texture rows show a thumbnail and offer **Browse** and **Edit Region**.
 Browse opens a filtered native picker in the assigned
 resource's folder, the last folder used for that kind in this project, or
 the project root. Choose files inside the project; the editor does not
-silently import external paths. You can also drag a resource onto a
+silently import external paths. Font rows and theme font editors also accept
+PNG texture fonts. Choosing a PNG opens the Texture Font Editor with the
+source selected. Apply writes a new texture font resource alongside the PNG
+and assigns it to the property. You can also drag a resource onto a
 compatible property row in the inspector. Drop an image onto a ninepatch
 property to open the shared region and patch editor. Resources are referenced
 relative to the project, so the blueprint and texture may live in different

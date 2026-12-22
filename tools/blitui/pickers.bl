@@ -120,7 +120,7 @@ export fn pattern(kind : string) -> string
     return "png;jpg;jpeg;bmp;webp"
 end
 
-export fn locate(root : string, current : string, kind : string, external : bool) -> any
+fn choose_resource(root : string, current : string, kind : string, external : bool, allow_texture : bool) -> any
     reset_resources(root)
     label := "Images"
     last := image_dir
@@ -134,9 +134,14 @@ export fn locate(root : string, current : string, kind : string, external : bool
         label = "UI blueprints"
         last = blueprint_dir
     end
-    extensions := text.split(pattern(kind), ";")
+    filter := pattern(kind)
+    if allow_texture then
+        filter = "{filter};png"
+        label = "Fonts and PNG texture fonts"
+    end
+    extensions := text.split(filter, ";")
     defer free(extensions)
-    selected := await open_file("Locate {kind}", resource_location(root, current, last), label, pattern(kind))
+    selected := await open_file("Locate {kind}", resource_location(root, current, last), label, filter)
     if selected == nil then return nil end
     if find(extensions, text.lower(path.extension(selected))) == nil then throw "Unsupported {kind} file: {selected}" end
     file : any = nil
@@ -158,4 +163,12 @@ end
 
 export fn resource(root : string, current : string, kind : string) -> any
     return await locate(root, current, kind, false)
+end
+
+export fn locate(root : string, current : string, kind : string, external : bool) -> any
+    return await choose_resource(root, current, kind, external, false)
+end
+
+export fn font_source(root : string, current : string, external : bool) -> any
+    return await choose_resource(root, current, "font", external, true)
 end

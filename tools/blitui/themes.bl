@@ -15,6 +15,7 @@ import "./recovery" as recovery
 import "./resource_repair" as resource_repair
 import "./scrollbars" as scrollbars
 import "./theme_samples" as samples
+import "./texture_fonts" as texture_fonts
 
 name_field := ui.textbox("style.uitheme", name = "theme_path")
 save_file := ui.button("Save theme", name = "theme_save")
@@ -99,6 +100,7 @@ export preview_canvas : any
 on_saved : any
 on_changed : any
 on_resources : any
+on_import : any
 widget : any
 rule_index := -1
 style_index := -1
@@ -473,8 +475,38 @@ fn change_style(reset : bool)
     end
 end
 
+fn font_target() -> any
+    root := project_root
+    asset := file
+    revision := session.revision
+    selected_rule := rule_index
+    selected_style := style_index
+    return fn() -> bool
+        return session != nil and ui.popup_open(view) and project_root == root and file == asset and
+            session.revision == revision and rule_index == selected_rule and style_index == selected_style
+    end
+end
+
+fn import_texture_font(source : string)
+    target := font_target()
+    texture_fonts.open_image(project_root, pickers.resource_path(project_root, source), fn(saved : string)
+        if target() then
+            ui.set_text(widget, saved)
+            change_style(false)
+        end
+        on_saved()
+    end, on_import)
+end
+
 fn apply_value()
-    change_style(false)
+    field := read_style_key(style_index)
+    if field != nil and field.type == "font" and text.lower(path.extension(ui.text(widget))) == "png" then
+        try
+            import_texture_font(ui.text(widget))
+        catch problem
+            notice(problem)
+        end
+    else change_style(false) end
 end
 
 fn reset_value()
@@ -562,8 +594,12 @@ fn require_font()
         return
     end
     try
-        selected := await pickers.resource(project_root, ui.text(widget), "font")
-        if selected != nil then ui.set_text(widget, selected) end
+        target := font_target()
+        selected := await pickers.font_source(project_root, ui.text(widget), false)
+        if selected != nil and target() then
+            if text.lower(path.extension(selected)) == "png" then import_texture_font(selected)
+            else ui.set_text(widget, selected) end
+        end
     catch problem
         notice(problem)
     end
@@ -912,13 +948,14 @@ export fn recover(root : string, asset : string, draft : dict, base : string, re
     show_document(root, asset, draft, base, record)
 end
 
-export fn start(saved : any, changed : any, resources : any)
+export fn start(saved : any, changed : any, resources : any, importer : any)
     ui.select_on_focus(name_field)
     ui.select_on_focus(variation)
     ui.select_on_focus(image_field)
     on_saved = saved
     on_changed = changed
     on_resources = resources
+    on_import = importer
     ui.style(resources_button, visible = false)
     resources_button.pressed.connect(fn() on_resources() end)
     metadata = ui.theme_info()
