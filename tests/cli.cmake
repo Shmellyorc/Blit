@@ -576,6 +576,8 @@ await system.confirm("Dialog")]=])
     set(expected_status 1)
     set(error_fragment "system.confirm requires a real desktop session and clock")
 elseif(CASE STREQUAL "system_dialog_headless")
+    # SDL3 prefers its current hint to the SDL2 compatibility spelling.
+    set(ENV{SDL_VIDEO_DRIVER} "blit_unavailable_video_driver")
     set(ENV{SDL_VIDEODRIVER} "blit_unavailable_video_driver")
     set(src [=[import system
 import time
