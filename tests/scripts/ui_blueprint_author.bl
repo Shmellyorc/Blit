@@ -217,4 +217,30 @@ free(caption)
 caption = ui.read_blueprint(caption_path, root = project)
 assert(caption.properties.text_align == font.align.RIGHT and caption.properties.text_valign == ui.align.END)
 free(caption)
+
+// Omitted selection and explicit zero must behave identically on every path.
+for explicit in [false, true] then
+    option_path := "assets/ui/option-default.ui"
+    if explicit then option_path = "assets/ui/option-explicit.ui" end
+    option := {control := ui.control.OPTIONBUTTON, properties := {choices := ["First", "Second"]}}
+    if explicit then option.properties.selected = 0 end
+    preview := ui.preview_blueprint(option_path, option, root = project)
+    assert(preview.text == "First" and preview.value == 0)
+    free(preview)
+    ui.save_blueprint(option_path, option, root = project)
+    free(option)
+    opened := ui.read_blueprint(option_path, root = project)
+    if explicit then assert(opened.properties.selected == 0)
+    else assert(opened.properties.selected == nil) end
+    free(opened)
+    ui.check_blueprint(option_path, root = project)
+    instance := ui.load("{project}/{option_path}")
+    assert(instance.text == "First" and instance.value == 0)
+    free(instance)
+    definition := ui.blueprint("{project}/{option_path}")
+    instance = ui.instantiate(definition)
+    assert(instance.text == "First" and instance.value == 0)
+    free(instance)
+    free(definition)
+end
 print("blueprint authoring verified")

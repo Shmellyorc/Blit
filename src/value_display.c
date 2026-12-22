@@ -13,7 +13,7 @@ typedef struct {
 
 static bool emit(Display *display, Text text)
 {
-    return text.data && (!text.length || display->write(display->output, text));
+    return !text.length || (text.data && display->write(display->output, text));
 }
 
 static bool literal(Display *display, const char *text)
@@ -23,6 +23,8 @@ static bool literal(Display *display, const char *text)
 
 static bool quoted(Display *display, Text text)
 {
+    if (!text.length) return literal(display, "\"\"");
+    if (!text.data) return false;
     if (!literal(display, "\"")) {
         return false;
     }

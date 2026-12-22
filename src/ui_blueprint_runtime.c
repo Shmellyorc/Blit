@@ -553,7 +553,10 @@ static const char *apply_choices(const NodeProperties *properties, UiNode *node)
     Text captions[UI_CHOICE_LIMIT];
     for (size_t i = 0; i < count; ++i)
         captions[i] = properties->prepared->definition.strings[choices->as.list.choices[i]];
-    int64_t selected = properties->node->kind == UI_MENUBUTTON ? -1 : property_value(properties, UI_PROP_SELECTED).as.integer;
+    int64_t selected = -1;
+    if (properties->node->kind != UI_MENUBUTTON &&
+        !value_as_integer(property_value(properties, UI_PROP_SELECTED), &selected))
+        return "invalid UI selection";
     const char *failure = ui_set_options(node, captions, count, selected);
     if (!failure && dropdown) failure = ui_enable_dropdown(node);
     return failure;

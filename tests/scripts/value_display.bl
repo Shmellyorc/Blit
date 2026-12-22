@@ -3,6 +3,7 @@ import date
 import image
 import physics as collisions
 import time
+import ui
 import window
 
 state := enum { WAITING = -4, READY, ALIAS = -3 }
@@ -57,6 +58,20 @@ empty := {}
 assert("{empty}" == "\{\}")
 free(empty)
 free(data)
+
+// Registry defaults may have no string backing storage when empty.
+info := ui.control_info(ui.control.LABEL)
+for property in info.properties then
+    if property.name == "name" then
+        native_empty := property.default
+        strings := [native_empty, ""]
+        assert("{strings}" == "[\"\", \"\"]")
+        print(strings)
+        free(strings)
+        assert("{property}" != "")
+    end
+end
+free(info)
 
 root := []
 child := [9]

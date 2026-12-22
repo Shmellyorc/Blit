@@ -52,6 +52,22 @@ def main():
         assert command(BLIT, project, "author.bl") == "blueprint authoring verified"
         check_long_cycle(project, workspace)
         command(BLIT, workspace, *designer_check("assets/ui/hud.ui"))
+        for option in ("option-default", "option-explicit"):
+            command(BLIT, workspace, *designer_check(f"assets/ui/{option}.ui"))
+        (workspace / "option.bl").write_text("""import ui
+for path in ["assets/ui/option-default.ui", "assets/ui/option-explicit.ui"] then
+    node := ui.load(path)
+    assert(node.text == "First" and node.value == 0)
+    free(node)
+    definition := ui.blueprint(path)
+    node = ui.instantiate(definition)
+    assert(node.text == "First" and node.value == 0)
+    free(node)
+    free(definition)
+end
+print("default selection verified")
+""", encoding="utf-8")
+        assert command(BLIT, workspace, "option.bl") == "default selection verified"
         authored = assets.joinpath("hud.ui").read_bytes()
         assert int.from_bytes(authored[8:10], "little") == 2
         assert authored != assets.joinpath("copy.ui").read_bytes()
