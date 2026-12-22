@@ -1103,6 +1103,158 @@ fn verify_unique_names(root : string)
     free(live)
 end
 
+fn open_array_property(name : string)
+    select_property(name)
+    ui.activate(named("inline_edit_{name}"))
+    designer.draw()
+    assert(ui.popup_open(named("array_dialog")), ui.text(named("status")))
+end
+
+fn add_array_item()
+    ui.activate(named("array_add"))
+    designer.draw()
+end
+
+fn verify_array_authoring(root : string)
+    file := "arrays.ui"
+    tree := {control := ui.control.VBOX, children := [
+        {control := ui.control.OPTIONBUTTON, properties := {name := "quality"}},
+        {control := ui.control.MENUBUTTON, properties := {name := "menu", text := "Commands"}},
+        {control := ui.control.LISTVIEW, properties := {name := "list"}},
+        {control := ui.control.GRIDVIEW, properties := {name := "grid"}},
+        {control := ui.control.TREEVIEW, properties := {name := "tree"}}
+    ]}
+    ui.save_blueprint(file, tree, root = root)
+    free(tree)
+    designer.open_workspace(path.join(root, file))
+    hierarchy := named("hierarchy")
+    ui.select_item(hierarchy, 0, selected = false)
+    ui.select_item(hierarchy, 1)
+    open_array_property("choices")
+    add_array_item()
+    ui.set_text(named("array_value_0"), "Low")
+    add_array_item()
+    ui.set_text(named("array_value_1"), "Medium")
+    add_array_item()
+    ui.set_text(named("array_value_2"), "High")
+    ui.activate(named("array_apply"))
+    assert(not ui.popup_open(named("array_dialog")), ui.text(named("array_note")))
+    ui.activate(named("save_button"))
+    saved := ui.read_blueprint(file, root = root)
+    assert(saved.children[0].properties.choices[2] == "High" and saved.children[0].properties.selected == nil)
+    free(saved)
+
+    select_property("selected")
+    ui.set_value(named("inline_initial_choice"), 1)
+    open_array_property("choices")
+    assert(ui.start_drag(named("array_handle_2")))
+    gap := named("array_gap_0")
+    box := ui.bounds(gap)
+    assert(ui.drop_at(gap, position = vec2(box.x + 4, box.y + 4)))
+    designer.draw()
+    ui.activate(named("array_apply"))
+    assert(not ui.popup_open(named("array_dialog")), ui.text(named("array_note")))
+    command("edit_menu", "undo")
+    ui.activate(named("save_button"))
+    saved = ui.read_blueprint(file, root = root)
+    assert(saved.children[0].properties.choices[0] == "Low" and saved.children[0].properties.selected == 1)
+    free(saved)
+    command("edit_menu", "redo")
+    ui.activate(named("save_button"))
+    saved = ui.read_blueprint(file, root = root)
+    assert(saved.children[0].properties.choices[0] == "High" and saved.children[0].properties.selected == 2)
+    free(saved)
+
+    open_array_property("choices")
+    assert(ui.start_drag(named("array_handle_0")))
+    ui.cancel_drag()
+    ui.activate(named("array_cancel"))
+    ui.select_item(hierarchy, 2)
+    open_array_property("choices")
+    add_array_item()
+    ui.set_text(named("array_value_0"), "Inspect")
+    ui.activate(named("array_apply"))
+    assert(not ui.popup_open(named("array_dialog")), ui.text(named("array_note")))
+
+    for node in 3 then
+        ui.select_item(hierarchy, node + 3)
+        open_array_property("items")
+        add_array_item()
+        ui.set_text(named("array_text_0"), "First")
+        ui.activate(named("array_duplicate_0"))
+        designer.draw()
+        if node == 2 then ui.set_text(named("array_parent_1"), "0") end
+        ui.set_text(named("array_text_1"), "Second")
+        ui.activate(named("array_up_1"))
+        designer.draw()
+        ui.activate(named("array_apply"))
+        assert(not ui.popup_open(named("array_dialog")), ui.text(named("array_note")))
+    end
+    ui.activate(named("save_button"))
+    saved = ui.read_blueprint(file, root = root)
+    assert(saved.children[1].properties.choices[0] == "Inspect")
+    for index in 3 then
+        items := saved.children[index + 2].properties.items
+        assert(count(items) == 2 and items[0].id == 1 and items[1].id == 0)
+        assert(items[0].text == "Second" and items[1].text == "First")
+    end
+    assert(saved.children[4].properties.items[0].parent == 0)
+    free(saved)
+    live := ui.load(path.join(root, file))
+    assert(live.nodes.quality.text == "Medium" and live.nodes.quality.value == 2)
+    free(live)
+end
+
+fn replay_array_drag(root : string, measure : bool)
+    file := "array-drag.ui"
+    if measure then
+        tree := {control := ui.control.OPTIONBUTTON, properties := {choices := ["One", "Two", "Three"]}}
+        ui.save_blueprint(file, tree, root = root)
+        free(tree)
+    end
+    designer.start(path.join(root, file), true)
+    open_array_property("choices")
+    handle := ui.bounds(named("array_handle_2"))
+    gap := ui.bounds(named("array_gap_0"))
+    if measure then
+        print(handle.x + handle.width * 0.5, handle.y + handle.height * 0.5, gap.x + 40, gap.y + gap.height * 0.5)
+        return
+    end
+    buffer := canvas.create(1280, 800)
+    draw.target(buffer)
+    draw.clear(#000000)
+    ui.draw(designer.desktop, size = vec2(1280, 800))
+    baseline := canvas.to_image(buffer)
+    draw.target(nil)
+    x := math.floor(gap.x + gap.width - 4)
+    y := math.floor(gap.y + 1)
+    before := image.get_pixel(baseline, x, y)
+    free(baseline)
+    for frame in 4 then
+        input.poll()
+        designer.update(0)
+        designer.draw()
+    end
+    assert(ui.dragging())
+    draw.target(buffer)
+    draw.clear(#000000)
+    ui.draw(designer.desktop, size = vec2(1280, 800))
+    current := canvas.to_image(buffer)
+    draw.target(nil)
+    assert(image.get_pixel(current, x, y) != before, "The insertion gap must display drag feedback")
+    free(current)
+    free(buffer)
+    input.poll()
+    designer.update(0)
+    designer.draw()
+    assert(not ui.dragging())
+    ui.activate(named("array_apply"))
+    ui.activate(named("save_button"))
+    saved := ui.read_blueprint(file, root = root)
+    assert(saved.properties.choices[0] == "Three" and saved.properties.choices[1] == "One" and saved.properties.selected == 1)
+    free(saved)
+end
+
 fn open_project_blueprint(file : string)
     browser := named("blueprints")
     id := designer.asset_id(file)
@@ -2579,6 +2731,12 @@ export fn enter()
         end
     else if mode == "label_replay" then
         replay_label(root)
+    else if mode == "array_drag_measure" or mode == "array_drag_replay" then
+        replay_array_drag(root, mode == "array_drag_measure")
+        if mode == "array_drag_measure" then
+            window.close()
+            return
+        end
     else if mode == "texture_font" then
         designer.start(root, true)
         verify_texture_fonts(root)
@@ -2599,6 +2757,7 @@ export fn enter()
         verify_attachments(root)
         verify_component_drop(root)
         verify_unique_names(root)
+        verify_array_authoring(root)
         verify_scrollbars(root)
         verify_hierarchy_identity(root)
         verify_group_edits(root)

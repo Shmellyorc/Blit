@@ -515,6 +515,23 @@ def replay_label(app, root, packaged=None):
     assert result == EXPECTED
 
 
+def replay_array_drag(app, root, packaged=None):
+    prepare(root, "array_drag")
+    if packaged is None:
+        measured = run(BLIT, app, "driver.bl", "--", root, "array_drag_measure")
+    else:
+        measured = run(packaged, root, root, "array_drag_measure")
+    sx, sy, tx, ty = map(float, measured.split())
+    trace = root / "array-drag.inp"
+    trace.write_bytes(INPUT_MAGIC + mouse_frame(sx, sy) + mouse_frame(sx, sy, b"\x03\x01")
+                      + mouse_frame(tx, ty) + mouse_frame(tx, ty) + mouse_frame(tx, ty, b"\x04\x01"))
+    if packaged is None:
+        result = run(BLIT, app, "--replay-input", trace, "driver.bl", "--", root, "array_drag_replay")
+    else:
+        result = run(packaged, root, "--blit-replay-input", trace, root, "array_drag_replay")
+    assert result == EXPECTED
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="blitui test ") as directory:
         stage = Path(directory)
@@ -534,6 +551,7 @@ def main():
             assert run(BLIT, app, "driver.bl", "--", project, mode) == EXPECTED
         replay_toolbar(app, stage / "toolbar")
         replay_hierarchy_selection(app, stage / "hierarchy-selection")
+        replay_array_drag(app, stage / "array-drag")
         replay_label(app, stage / "texture_font")
         verify_texture_game(stage / "texture_font", stage)
         print("Replaying atlas, viewport, resources and recovery from source", flush=True)
@@ -553,6 +571,7 @@ def main():
                 assert run(player, project, project, mode) == EXPECTED
             replay_toolbar(app, stage / "standalone-toolbar", packaged=player)
             replay_hierarchy_selection(app, stage / "standalone-hierarchy-selection", packaged=player)
+            replay_array_drag(app, stage / "standalone-array-drag", packaged=player)
             replay_label(app, stage / "standalone-texture_font", packaged=player)
             replay_recovery(player, app, stage / "standalone-recovery")
             replay_viewport(app, stage / "standalone-viewport", packaged=player)

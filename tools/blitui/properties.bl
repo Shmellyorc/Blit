@@ -12,7 +12,7 @@ end
 
 export fn editable(property : dict) -> bool
     if property.runtime_only then return false end
-    if property.choices != nil or property.name == "text_runs" then return true end
+    if property.choices != nil or property.name == "text_runs" or property.name == "choices" or property.name == "items" then return true end
     kind := property.type
     return kind == "bool" or kind == "string" or kind == "float" or kind == "int" or
     kind == "vec2" or kind == "rect" or kind == "color" or

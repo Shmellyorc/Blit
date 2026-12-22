@@ -995,7 +995,9 @@ static const char *scroll_drag_target(UiDrag *drag, UiNode *target, const UiInpu
     uint64_t previous = drag->pointer_time;
     drag->pointer_time = input->now;
     drag->scrolled = false;
-    if (!ui_has_items(target) || !input->pointer_down || input->pointer_released || !previous || input->now <= previous) return NULL;
+    if (!input->pointer_down || input->pointer_released || !previous || input->now <= previous) return NULL;
+    while (target && !ui_has_items(target) && !ui_scroll_viewport(target->kind)) target = target->parent;
+    if (!target) return NULL;
     Rect content = ui_content_bounds(target);
     Rect visible = clip_at_ancestors(target, ui_intersection(content, input->viewport));
     if (!ui_contains_point(visible, input->pointer)) return NULL;
@@ -1004,10 +1006,10 @@ static const char *scroll_drag_target(UiDrag *drag, UiNode *target, const UiInpu
     double y = input->pointer.y - visible.y;
     double speed = fmax(0, (y - visible.height + edge) / edge) - fmax(0, (edge - y) / edge);
     double elapsed = fmin(0.05, (double)(input->now - previous) * 1e-9);
-    double scroll = fmax(0, fmin(ui_collection_scroll_limit(target, content), target->scroll.y + speed * 550 * elapsed));
+    double scroll = fmax(0, fmin(ui_scroll_limit(target).y, target->scroll.y + speed * 550 * elapsed));
     if (scroll == target->scroll.y) return NULL;
     drag->scrolled = true;
-    return ui_set_scroll(target, (Vec2){0, scroll});
+    return ui_set_scroll(target, (Vec2){target->scroll.x, scroll});
 }
 
 const char *ui_drag_notice(UiNode *node, UiEvent event, bool success, UiNotices *notices)

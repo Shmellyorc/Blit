@@ -14,6 +14,7 @@ import time
 import text as txt
 import ui
 import window
+import "./arrays" as arrays
 import "./atlas" as atlas
 import "./canvas_metadata" as canvas_metadata
 import "./documents" as docs
@@ -296,9 +297,16 @@ rich_cancel := ui.button("Cancel", name = "text_runs_cancel")
 rich_note := ui.label("", name = "text_runs_note", size = 13)
 rich_dialog := ui.dialog(ui.vbox([rich_slot, rich_note, ui.hbox([rich_cancel, rich_apply], spacing = 8)], spacing = 10),
     title = "Edit text runs", size = vec2(380, 350), name = "text_runs_dialog")
+array_slot := ui.panel(name = "array_editor")
+array_title := ui.label("", name = "array_title")
+array_note := ui.label("", name = "array_note", size = 13)
+array_apply := ui.button("Apply", name = "array_apply")
+array_cancel := ui.button("Cancel", name = "array_cancel")
+array_dialog := ui.dialog(ui.vbox([array_title, array_slot, array_note, ui.hbox([array_cancel, array_apply], spacing = 8)], spacing = 8),
+    title = "Edit Array", size = vec2(620, 480), name = "array_dialog")
 export desktop := ui.vbox([application_header, main_split, status_bar, welcome, palette, confirm_close, trash_dialog, recovery_dialog,
         forget_dialog, quit_dialog, switch_dialog, viewport.settings, rename_popup, hierarchy_menu, themes.view,
-        themes.confirm, atlas.view, texture_fonts.view, missing_dialog, relink_dialog, rich_dialog], padding = 7, spacing = 6, name = "designer")
+        themes.confirm, atlas.view, texture_fonts.view, missing_dialog, relink_dialog, rich_dialog, array_dialog], padding = 7, spacing = 6, name = "designer")
 
 project : any
 pending_project := ""
@@ -385,6 +393,9 @@ blueprint_rows := 0
 last_blueprint_click := -1
 last_blueprint_time := 0.0
 run_editor : any
+array_editor : any
+array_target : any
+array_index := -1
 active := -1
 next_drag_generation := 0
 selected := -1
@@ -896,6 +907,9 @@ fn configure_layout()
     wide(inline_rows)
     wide(rich_note)
     ui.typography(rich_note, wrap = 340)
+    wide(array_slot)
+    wide(array_note)
+    ui.typography(array_note, wrap = 570)
     free(panes)
     rows := [application_header, menubar, command_bar, project_heading, project_label, hierarchy_heading,
         hierarchy_tools, add_action, remove_action, viewport_bar, property_heading, node_label, rich_slot, status, status_bar, draft_path, draft_message,
@@ -1614,6 +1628,15 @@ fn refresh_inline()
                 if value != nil then ui.set_value(widget, value) end
             else ui.set_text(widget, props.display(value, property.type)) end
         end
+        if binding.array_button != nil then
+            length := 0
+            if authored != nil then length = count(authored) end
+            ui.set_text(binding.array_button, "Edit ({length})…")
+        end
+        if binding.initial_choice != nil then
+            if authored == nil then ui.set_value(binding.initial_choice, 0)
+            else ui.set_value(binding.initial_choice, authored) end
+        end
     end
 end
 
@@ -1769,6 +1792,27 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
         wide(details)
         details.pressed.connect(fn() open_text_runs(index) end)
         ui.add(row, details)
+    else if property.name == "choices" or property.name == "items" then
+        details := ui.button("Edit (0)…", name = "inline_edit_{property.name}")
+        wide(details)
+        details.pressed.connect(fn() open_array(index) end)
+        ui.add(row, details)
+        binding.array_button = ui.child(row, 1)
+    else if property.name == "selected" then
+        options := inline_authored("choices")
+        if options != nil and count(options) > 0 then
+            current : any = inline_authored("selected")
+            if current == nil then current = 0 end
+            picker := ui.optionbutton(options, selected = current, dropdown = true, name = "inline_initial_choice")
+            wide(picker)
+            ui.add(row, picker)
+            binding.initial_choice = ui.child(row, 1)
+            binding.initial_choice.changed.connect(fn(value : int) inline_commit(index, value, false) end)
+        else
+            picker := ui.label("Add choices first", size = 13)
+            wide(picker)
+            ui.add(row, picker)
+        end
     else
         widget := props.editor(property, inline_authored(property.name))
         binding.spin = (kind == "int" or kind == "float") and ui.value(widget) != nil and type(ui.value(widget)) == "number"
@@ -3266,6 +3310,10 @@ fn apply_property_at(index : int, value : any, reset : bool)
     if reset then
         removed := remove(node.properties, field)
         if props.managed(removed) then free(removed) end
+        if field == "choices" then
+            remove(node.properties, "selected")
+            remove(node.properties, "dropdown")
+        end
     else
         replacement : any = value
         if props.managed(value) then replacement = copy(value, deep = true) end
@@ -3278,6 +3326,7 @@ fn apply_property_at(index : int, value : any, reset : bool)
         node.properties[field] = replacement
     end
     apply_draft(candidate, -1)
+    if field == "choices" then queue_inline_rebuild() end
 end
 
 // Retain only stable scalar identities across modal and native-picker callbacks.
@@ -3330,6 +3379,75 @@ fn apply_text_runs()
         close_text_runs()
     catch problem
         ui.set_text(rich_note, problem)
+        report(problem)
+    end
+end
+
+fn close_array()
+    ui.close_popup(array_dialog)
+    if array_editor != nil then
+        if ui.dragging() then ui.cancel_drag() end
+        free(ui.detach(array_slot, ui.child(array_slot, 0)))
+        free(array_editor)
+        array_editor = nil
+    end
+    array_target = nil
+    array_index = -1
+end
+
+fn open_array(index : int)
+    close_array()
+    property := property_rows[index]
+    node := docs.tree_node(projection[selected])
+    kind := "string"
+    choice := -1
+    if property.name == "items" then
+        kind = "item"
+        if node.control == ui.control.TREEVIEW then kind = "tree_item" end
+    else if node.control == ui.control.OPTIONBUTTON then
+        choice = 0
+        if inline_authored("selected") != nil then choice = inline_authored("selected") end
+    end
+    array_editor = arrays.open(inline_authored(property.name), kind, convert(property.maximum, "int"), choice)
+    widget := remove(array_editor, "widget")
+    wide(widget)
+    ui.add(array_slot, widget)
+    array_target = property_target(index)
+    array_index = index
+    ui.set_text(array_title, props.caption(property))
+    ui.set_text(array_note, "")
+    ui.open_popup(array_dialog)
+end
+
+fn apply_array()
+    if array_target == nil or not array_target() then close_array() return end
+    try
+        result := arrays.read(array_editor)
+        defer free(result)
+        field := property_rows[array_index].name
+        if field == "choices" then
+            candidate := docs.draft(documents[active])
+            defer free(candidate)
+            candidate.projection = docs.rows(candidate.tree)
+            node := docs.tree_node(candidate.projection[selected])
+            if node.properties == nil then node.properties = {} end
+            if count(result.values) == 0 then
+                old := remove(node.properties, "choices")
+                if old != nil then free(old) end
+                remove(node.properties, "selected")
+                remove(node.properties, "dropdown")
+            else
+                node.properties.choices = remove(result, "values")
+                if node.control == ui.control.OPTIONBUTTON and (node.properties.selected != nil or result.selected != 0) then
+                    node.properties.selected = result.selected
+                end
+            end
+            apply_draft(candidate, -1)
+            queue_inline_rebuild()
+        else apply_property_at(array_index, result.values, false) end
+        close_array()
+    catch problem
+        ui.set_text(array_note, problem)
         report(problem)
     end
 end
@@ -4798,7 +4916,7 @@ fn refresh_after_focus()
         return
     end
     if workspace_focus or project == nil or pickers.busy or testing or themes.interacting() then return end
-    if ui.popup_open(rich_dialog) or ui.popup_open(atlas.view) or ui.popup_open(texture_fonts.view) or ui.popup_open(themes.view) or
+    if ui.popup_open(rich_dialog) or ui.popup_open(array_dialog) or ui.popup_open(atlas.view) or ui.popup_open(texture_fonts.view) or ui.popup_open(themes.view) or
         ui.popup_open(welcome) or ui.popup_open(palette) or ui.popup_open(recovery_dialog) or ui.popup_open(rename_popup) then return end
     workspace_focus = true
     now := time.unscaled_elapsed()
@@ -5245,6 +5363,8 @@ export fn start(location : string, hidden : bool)
     add_component.pressed.connect(choose_component)
     rich_apply.pressed.connect(apply_text_runs)
     rich_cancel.pressed.connect(close_text_runs)
+    array_apply.pressed.connect(apply_array)
+    array_cancel.pressed.connect(close_array)
     ui.drag_source(hierarchy, drag_node, preview = drag_preview)
     ui.drag_source(blueprints, drag_component, preview = drag_preview)
     ui.drop_target(hierarchy, can_drop, drop_node, expand_delay = 0.45)
@@ -5335,6 +5455,11 @@ export fn update(delta : float)
         end
         if ui.popup_open(rich_dialog) then return end
         if rich_target != nil then close_text_runs() end
+        if ui.popup_open(array_dialog) then
+            arrays.sync(array_editor)
+            return
+        end
+        if array_target != nil then close_array() end
         if (ui.focused() == hierarchy_search) != search_had_focus then sync_search_hint() end
         // File → Quit and its recovery confirmation may close the native
         // window synchronously from a pressed signal.
@@ -5561,6 +5686,7 @@ export fn draw()
         return
     end
     resize_desktop()
+    if array_editor != nil and ui.popup_open(array_dialog) then arrays.sync(array_editor) end
     if resource_scan_pending and layout_drag == nil and marquee == nil and not pickers.busy then
         scan_resource_health()
         if editing() then
@@ -5572,7 +5698,7 @@ export fn draw()
     end
     if resource_notify and not testing and not themes.interacting() and not pickers.busy and
         not ui.popup_open(welcome) and not ui.popup_open(recovery_dialog) and not ui.popup_open(atlas.view) and not ui.popup_open(texture_fonts.view) and
-        not ui.popup_open(rich_dialog) and not ui.popup_open(relink_dialog) and not ui.popup_open(missing_dialog) and not ui.popup_open(switch_dialog) and
+        not ui.popup_open(rich_dialog) and not ui.popup_open(array_dialog) and not ui.popup_open(relink_dialog) and not ui.popup_open(missing_dialog) and not ui.popup_open(switch_dialog) and
         not ui.popup_open(quit_dialog) and not ui.popup_open(confirm_close) and not ui.popup_open(themes.confirm) and
         not ui.popup_open(palette) and not ui.popup_open(rename_popup) and layout_drag == nil then show_missing_resources() end
     if resource_preview_pending and layout_drag == nil and marquee == nil then
@@ -5692,6 +5818,7 @@ export fn exit()
     if test_tree != nil then free(test_tree) end
     free(context_icons)
     close_text_runs()
+    close_array()
     free(desktop)
     icons.finish()
     free(editor_theme)
