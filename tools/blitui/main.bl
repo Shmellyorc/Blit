@@ -1653,9 +1653,9 @@ fn add_inline_field(group : ui_node, property : dict, index : int)
     else if property.name == "text_valign" then
         hint = "Vertical placement of text within the control."
     else if property.name == "child_horizontal" then
-        hint = "Default horizontal alignment for children in a vertical flow. Explicit child alignment takes precedence."
+        hint = "Horizontal child alignment. Align an entire row in a horizontal flow, or set individual child defaults in a vertical flow. STRETCH expands eligible children."
     else if property.name == "child_vertical" then
-        hint = "Default vertical alignment for children in a horizontal flow. Explicit child alignment takes precedence."
+        hint = "Vertical child alignment. Align an entire column in a vertical flow, or set individual child defaults in a horizontal flow. STRETCH expands eligible children."
     end
     ui.set_tooltip(title, ui.tooltip(ui.label(hint)))
     row := ui.vbox([heading], spacing = 4, name = "inline_row_{property.name}")

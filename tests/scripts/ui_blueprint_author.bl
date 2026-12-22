@@ -183,7 +183,7 @@ free(updated)
 ui.save_blueprint(hud_path, opened, root = project)
 free(opened)
 alignment_path := "assets/ui/alignment.ui"
-alignment_tree := {control := ui.control.HBOX, properties := {size := vec2(50, 30), child_vertical := ui.align.CENTER},
+alignment_tree := {control := ui.control.HBOX, properties := {size := vec2(50, 30), child_vertical := ui.align.CENTER, child_horizontal := ui.align.END},
     children := [
         {control := ui.control.PANEL, properties := {vertical := ui.align.START},
             children := [{control := ui.control.PANEL, properties := {size := vec2(10, 6)}}]},
@@ -192,13 +192,13 @@ alignment_tree := {control := ui.control.HBOX, properties := {size := vec2(50, 3
 ui.save_blueprint(alignment_path, alignment_tree, root = project)
 free(alignment_tree)
 alignment_tree = ui.read_blueprint(alignment_path, root = project)
-assert(alignment_tree.properties.child_vertical == ui.align.CENTER)
+assert(alignment_tree.properties.child_vertical == ui.align.CENTER and alignment_tree.properties.child_horizontal == ui.align.END)
 assert(alignment_tree.children[0].properties.vertical == ui.align.START)
 assert(alignment_tree.children[1].properties == nil)
 aligned := ui.preview_blueprint(alignment_path, alignment_tree, root = project)
 ui.layout(aligned)
-assert(ui.bounds(ui.child(aligned, 0)) == rect(0, 0, 10, 6))
-assert(ui.bounds(ui.child(aligned, 1)) == rect(10, 10, 12, 10))
+assert(ui.bounds(ui.child(aligned, 0)) == rect(28, 0, 10, 6))
+assert(ui.bounds(ui.child(aligned, 1)) == rect(38, 10, 12, 10))
 free(aligned)
 remove(alignment_tree.children[0].properties, "vertical")
 ui.save_blueprint(alignment_path, alignment_tree, root = project)
@@ -206,7 +206,7 @@ free(alignment_tree)
 alignment_tree = ui.read_blueprint(alignment_path, root = project)
 aligned = ui.preview_blueprint(alignment_path, alignment_tree, root = project)
 ui.layout(aligned)
-assert(ui.bounds(ui.child(aligned, 0)) == rect(0, 12, 10, 6))
+assert(ui.bounds(ui.child(aligned, 0)) == rect(28, 12, 10, 6))
 free(aligned)
 free(alignment_tree)
 

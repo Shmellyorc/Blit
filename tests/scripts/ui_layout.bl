@@ -433,11 +433,12 @@ ui.layout(column)
 assert(ui.bounds(first_child) == rect(0, 0, 6, 10))
 free(column)
 
-// Directional panels use the cross-axis property for their configured orientation.
+// Directional panels support both group alignment and cross-axis defaults.
 stack_h := ui.stackpanel([natural_panel(10, 6), natural_panel(12, 10)], size = vec2(50, 30), axis = ui.axis.HORIZONTAL)
 ui.style(stack_h, child_horizontal = ui.align.STRETCH, child_vertical = ui.align.CENTER)
 ui.layout(stack_h)
-assert(ui.bounds(ui.child(stack_h, 0)) == rect(0, 12, 10, 6))
+assert(ui.bounds(ui.child(stack_h, 0)) == rect(0, 12, 24, 6))
+assert(ui.bounds(ui.child(stack_h, 1)) == rect(24, 10, 26, 10))
 free(stack_h)
 nested := ui.hbox([ui.stackpanel([natural_panel(6, 10), natural_panel(10, 12)], size = vec2(30, 40), axis = ui.axis.VERTICAL)],
     size = vec2(60, 60))
@@ -446,7 +447,8 @@ inner := ui.child(nested, 0)
 ui.style(inner, child_horizontal = ui.align.END, child_vertical = ui.align.STRETCH)
 ui.layout(nested)
 assert(ui.bounds(inner) == rect(0, 10, 30, 40))
-assert(ui.bounds(ui.child(inner, 0)) == rect(24, 10, 6, 10))
+assert(ui.bounds(ui.child(inner, 0)) == rect(24, 10, 6, 19))
+assert(ui.bounds(ui.child(inner, 1)) == rect(20, 29, 10, 21))
 free(nested)
 
 auto_row := ui.hbox([natural_panel(12, 6), natural_panel(10, 12)], spacing = 2)
@@ -485,5 +487,124 @@ ui.layout(wrapped_vertical)
 assert(ui.bounds(ui.child(wrapped_vertical, 0)) == rect(0, 0, 12, 12))
 assert(ui.bounds(ui.child(wrapped_vertical, 2)) == rect(14, 0, 16, 12))
 free(wrapped_vertical)
+
+// Group alignment uses the entire flow line, including spacing, and does not
+// reposition individual children along the flow axis.
+row_group := ui.hbox([ui.panel(size = vec2(20, 12)), ui.panel(size = vec2(30, 20))],
+    size = vec2(100, 32), spacing = 4)
+ui.style(ui.child(row_group, 0), horizontal = ui.align.END)
+group_modes := [ui.align.START, ui.align.CENTER, ui.align.END, ui.align.STRETCH]
+group_offsets := [0, 23, 46, 0]
+for index, mode in group_modes then
+    left := group_offsets[index]
+    ui.style(row_group, child_horizontal = mode, child_vertical = ui.align.CENTER)
+    ui.layout(row_group)
+    assert(ui.bounds(ui.child(row_group, 0)) == rect(left, 10, 20, 12))
+    assert(ui.bounds(ui.child(row_group, 1)) == rect(left + 24, 6, 30, 20))
+end
+ui.style(row_group, size = vec2(20, 32), child_horizontal = ui.align.END)
+ui.layout(row_group)
+assert(ui.bounds(ui.child(row_group, 0)).x == 0 and ui.bounds(ui.child(row_group, 1)).x == 24)
+free(row_group)
+
+column_group := ui.vbox([natural_panel(12, 20), natural_panel(20, 30)], size = vec2(32, 100), spacing = 4)
+ui.style(column_group, child_horizontal = ui.align.CENTER)
+for index in 3 then
+    mode := group_modes[index]
+    top := group_offsets[index]
+    ui.style(column_group, child_vertical = mode)
+    ui.layout(column_group)
+    assert(ui.bounds(ui.child(column_group, 0)) == rect(10, top, 12, 20))
+    assert(ui.bounds(ui.child(column_group, 1)) == rect(6, top + 24, 20, 30))
+end
+ui.style(column_group, child_vertical = ui.align.STRETCH)
+ui.layout(column_group)
+assert(ui.bounds(ui.child(column_group, 0)) == rect(10, 0, 12, 43))
+assert(ui.bounds(ui.child(column_group, 1)) == rect(6, 47, 20, 53))
+free(column_group)
+
+margin_row := ui.hbox([natural_panel(10, 6), natural_panel(20, 10)], size = vec2(100, 40), padding = rect(3, 4, 5, 6), spacing = 4)
+ui.style(ui.child(margin_row, 0), margin = rect(1, 0, 2, 0))
+ui.style(ui.child(margin_row, 1), margin = rect(3, 0, 4, 0))
+ui.style(margin_row, child_horizontal = ui.align.END)
+ui.layout(margin_row)
+assert(ui.bounds(ui.child(margin_row, 0)) == rect(52, 4, 10, 6))
+assert(ui.bounds(ui.child(margin_row, 1)) == rect(71, 4, 20, 10))
+ui.style(margin_row, child_horizontal = ui.align.CENTER)
+ui.layout(margin_row)
+assert(ui.bounds(ui.child(margin_row, 0)).x == 28 and ui.bounds(ui.child(margin_row, 1)).x == 47)
+free(margin_row)
+
+// Inherited stretching uses the original weighted allocator, with caps and explicit sizes.
+weighted_row := ui.hbox([natural_panel(10, 6), natural_panel(10, 8), natural_panel(10, 6), ui.panel(size = vec2(10, 8))],
+    size = vec2(100, 20), spacing = 2)
+ui.style(ui.child(weighted_row, 0), maximum = vec2(20, -1))
+ui.style(ui.child(weighted_row, 1), stretch_weight = vec2(3, 1))
+ui.style(ui.child(weighted_row, 2), horizontal = ui.align.START)
+ui.style(weighted_row, child_horizontal = ui.align.STRETCH)
+ui.layout(weighted_row)
+assert(ui.bounds(ui.child(weighted_row, 0)) == rect(0, 0, 20, 6))
+assert(ui.bounds(ui.child(weighted_row, 1)) == rect(22, 0, 54, 8))
+assert(ui.bounds(ui.child(weighted_row, 2)) == rect(78, 0, 10, 6))
+assert(ui.bounds(ui.child(weighted_row, 3)) == rect(90, 0, 10, 8))
+free(weighted_row)
+
+// Explicitly stretched children receive space before group placement. When a cap
+// leaves room unassigned, CENTER and END position the remaining group correctly.
+capped_row := ui.hbox([natural_panel(10, 6), natural_panel(20, 8)], size = vec2(100, 20), spacing = 4)
+ui.style(ui.child(capped_row, 0), horizontal = ui.align.STRETCH, maximum = vec2(20, -1))
+ui.style(capped_row, child_horizontal = ui.align.CENTER)
+ui.layout(capped_row)
+assert(ui.bounds(ui.child(capped_row, 0)) == rect(28, 0, 20, 6))
+assert(ui.bounds(ui.child(capped_row, 1)) == rect(52, 0, 20, 8))
+ui.style(capped_row, child_horizontal = ui.align.END)
+ui.layout(capped_row)
+assert(ui.bounds(ui.child(capped_row, 0)) == rect(56, 0, 20, 6))
+assert(ui.bounds(ui.child(capped_row, 1)) == rect(80, 0, 20, 8))
+ui.style(ui.child(capped_row, 1), horizontal = ui.align.STRETCH)
+ui.layout(capped_row)
+assert(ui.bounds(ui.child(capped_row, 0)) == rect(0, 0, 20, 6))
+assert(ui.bounds(ui.child(capped_row, 1)) == rect(24, 0, 76, 8))
+free(capped_row)
+
+auto_group := ui.hbox([natural_panel(12, 6), natural_panel(10, 12)], spacing = 2)
+for mode in group_modes then
+    ui.style(auto_group, child_horizontal = mode)
+    assert(ui.layout(auto_group) == rect(0, 0, 24, 12))
+    assert(ui.bounds(ui.child(auto_group, 0)) == rect(0, 0, 12, 6))
+    assert(ui.bounds(ui.child(auto_group, 1)) == rect(14, 0, 10, 12))
+end
+free(auto_group)
+free(group_modes)
+free(group_offsets)
+
+flow_group := ui.hflow([natural_panel(18, 6), natural_panel(12, 10), natural_panel(30, 8), natural_panel(6, 9)],
+    size = vec2(50, 80), spacing = 4)
+ui.style(flow_group, child_horizontal = ui.align.END)
+ui.layout(flow_group)
+assert(ui.bounds(ui.child(flow_group, 0)) == rect(16, 0, 18, 6))
+assert(ui.bounds(ui.child(flow_group, 1)) == rect(38, 0, 12, 10))
+assert(ui.bounds(ui.child(flow_group, 2)) == rect(10, 14, 30, 8))
+assert(ui.bounds(ui.child(flow_group, 3)) == rect(44, 14, 6, 9))
+ui.style(flow_group, child_horizontal = ui.align.CENTER)
+ui.layout(flow_group)
+assert(ui.bounds(ui.child(flow_group, 0)).x == 8 and ui.bounds(ui.child(flow_group, 2)).x == 5)
+ui.style(flow_group, child_horizontal = ui.align.STRETCH)
+ui.layout(flow_group)
+assert(ui.bounds(ui.child(flow_group, 0)) == rect(0, 0, 26, 6))
+assert(ui.bounds(ui.child(flow_group, 1)) == rect(30, 0, 20, 10))
+assert(ui.bounds(ui.child(flow_group, 2)) == rect(0, 14, 35, 8))
+assert(ui.bounds(ui.child(flow_group, 3)) == rect(39, 14, 11, 9))
+free(flow_group)
+
+vertical_group := ui.vflow([natural_panel(6, 18), natural_panel(10, 12), natural_panel(8, 30), natural_panel(9, 6)],
+    size = vec2(80, 50), spacing = 4)
+ui.style(vertical_group, child_vertical = ui.align.END)
+ui.layout(vertical_group)
+assert(ui.bounds(ui.child(vertical_group, 0)) == rect(0, 16, 6, 18))
+assert(ui.bounds(ui.child(vertical_group, 1)) == rect(0, 38, 10, 12))
+assert(ui.bounds(ui.child(vertical_group, 2)) == rect(14, 10, 8, 30))
+assert(ui.bounds(ui.child(vertical_group, 3)) == rect(14, 44, 9, 6))
+free(vertical_group)
 
 print("retained UI ownership and layout verified")

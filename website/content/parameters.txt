@@ -593,8 +593,8 @@ ui.can_move_item.position Where to place the item relative to the target.
 ui.caption Name of the control that displays the item text.
 ui.changed Path of the asset that changed.
 ui.checked Whether the control starts checked.
-ui.child_horizontal Default horizontal alignment of children in a vertical flow. An explicitly set child alignment takes precedence.
-ui.child_vertical Default vertical alignment of children in a horizontal flow. An explicitly set child alignment takes precedence.
+ui.child_horizontal Horizontal alignment of children. Align the complete group in a horizontal flow, or set the individual child default in a vertical flow. STRETCH uses the existing weighted allocator on the flow axis.
+ui.child_vertical Vertical alignment of children. Align the complete group in a vertical flow, or set the individual child default in a horizontal flow. STRETCH uses the existing weighted allocator on the flow axis.
 ui.clip Restrict drawing to the control’s bounds.
 ui.control Kind of control the rule applies to.
 ui.control_accepts.child Kind of control you want to put inside it.

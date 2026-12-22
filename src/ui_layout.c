@@ -720,15 +720,18 @@ static Vec2 aligned_anchor(UiAlign horizontal, UiAlign vertical)
     return (Vec2){alignment(horizontal), alignment(vertical)};
 }
 
-// The flow-axis placement and stretch distribution remain local to each child.
-static UiAlign flow_cross_alignment(const UiNode *parent, const UiNode *child, bool horizontal)
+static UiAlign flow_default_alignment(const UiNode *parent, bool horizontal)
 {
-    unsigned explicit_field = horizontal ? UI_STYLE_VERTICAL : UI_STYLE_HORIZONTAL;
-    UiAlign inherited = horizontal ? parent->style.child_vertical : parent->style.child_horizontal;
-    UiPropertyId property = horizontal ? UI_PROP_CHILD_VERTICAL : UI_PROP_CHILD_HORIZONTAL;
-    if (inherited != UI_ALIGN_UNSET && !(child->style_overrides & explicit_field) &&
-        ui_property_applies(parent->kind, property)) return inherited;
-    return horizontal ? child->style.vertical : child->style.horizontal;
+    UiAlign value = horizontal ? parent->style.child_horizontal : parent->style.child_vertical;
+    UiPropertyId property = horizontal ? UI_PROP_CHILD_HORIZONTAL : UI_PROP_CHILD_VERTICAL;
+    return value != UI_ALIGN_UNSET && ui_property_applies(parent->kind, property) ? value : UI_ALIGN_UNSET;
+}
+
+static UiAlign flow_child_alignment(const UiNode *child, bool horizontal, UiAlign inherited)
+{
+    unsigned explicit_field = horizontal ? UI_STYLE_HORIZONTAL : UI_STYLE_VERTICAL;
+    if (inherited != UI_ALIGN_UNSET && !(child->style_overrides & explicit_field)) return inherited;
+    return horizontal ? child->style.horizontal : child->style.vertical;
 }
 
 static Vec2 flow_anchor(bool horizontal, UiAlign x, UiAlign y)
@@ -774,15 +777,10 @@ static void place(UiNode *child, Rect slot, UiAlign horizontal, UiAlign vertical
     place_limited(child, slot, horizontal, vertical, anchor, false, false);
 }
 
-static bool stretches(const UiNode *child, bool horizontal)
+static double stretch_weight(const UiNode *child, bool horizontal, UiAlign inherited)
 {
-    return horizontal ? child->style.horizontal == UI_STRETCH && child->style.size.x < 0 :
-                        child->style.vertical == UI_STRETCH && child->style.size.y < 0;
-}
-
-static double stretch_weight(const UiNode *child, bool horizontal)
-{
-    if (!stretches(child, horizontal) || !ui_in_flow(child)) return 0;
+    if (axis_size(child->style.size, horizontal) >= 0 ||
+        flow_child_alignment(child, horizontal, inherited) != UI_STRETCH || !ui_in_flow(child)) return 0;
     const UiLayoutOptions *layout = ui_layout_override(child);
     return layout ? axis_size(layout->weight, horizontal) : 1;
 }
@@ -792,13 +790,13 @@ static double stretch_room(const UiNode *child, bool horizontal)
     return maximum(child, horizontal) - axis_size(child->measured, horizontal);
 }
 
-static double stretch_share(const UiNode *node, size_t first, size_t past, bool horizontal, double spare)
+static double stretch_share(const UiNode *node, size_t first, size_t past, bool horizontal, UiAlign inherited, double spare)
 {
     if (spare <= 0) return 0;
     double weight = 0, least = INFINITY, room = 0, first_cap = INFINITY;
     for (size_t i = first; i < past; ++i) {
         const UiNode *child = node->children[i];
-        double amount = stretch_weight(child, horizontal);
+        double amount = stretch_weight(child, horizontal, inherited);
         if (amount > 0) {
             if (!ui_layout_override(child)) {
                 weight += 1;
@@ -825,7 +823,7 @@ static double stretch_share(const UiNode *node, size_t first, size_t past, bool 
         double assigned = 0;
         for (size_t i = first; i < past; ++i) {
             const UiNode *child = node->children[i];
-            double amount = stretch_weight(child, horizontal);
+            double amount = stretch_weight(child, horizontal, inherited);
             if (amount > 0) assigned += fmin(stretch_room(child, horizontal), amount * middle);
         }
         if (assigned > spare) hi = middle;
@@ -834,7 +832,7 @@ static double stretch_share(const UiNode *node, size_t first, size_t past, bool 
     double remaining = spare, open_weight = 0;
     for (size_t i = first; i < past; ++i) {
         const UiNode *child = node->children[i];
-        double amount = stretch_weight(child, horizontal);
+        double amount = stretch_weight(child, horizontal, inherited);
         if (amount > 0) {
             double available = stretch_room(child, horizontal);
             if (available <= amount * lo) remaining -= available;
@@ -844,10 +842,33 @@ static double stretch_share(const UiNode *node, size_t first, size_t past, bool 
     return open_weight ? remaining / open_weight : lo;
 }
 
+static double allocated_stretch(const UiNode *child, bool horizontal, UiAlign inherited, double extra)
+{
+    double weight = extra > 0 ? stretch_weight(child, horizontal, inherited) : 0;
+    double share = weight > 0 ? weight * extra : 0;
+    if (share > 0 && ui_layout_override(child)) share = fmin(stretch_room(child, horizontal), share);
+    return share;
+}
+
 static void arrange_line(UiNode *node, Rect area, bool horizontal, size_t first, size_t past, double length)
 {
+    UiAlign group = flow_default_alignment(node, horizontal);
+    UiAlign inherited = group == UI_STRETCH ? UI_STRETCH : UI_ALIGN_UNSET;
+    UiAlign cross_default = flow_default_alignment(node, !horizontal);
     double spare = (horizontal ? area.width : area.height) - length;
-    double extra = stretch_share(node, first, past, horizontal, spare);
+    double extra = stretch_share(node, first, past, horizontal, inherited, spare);
+    // Align the entire line using only space left after child stretch allocation.
+    if (spare > 0 && (group == UI_MIDDLE || group == UI_END)) {
+        double remaining = spare;
+        if (extra > 0) {
+            for (size_t i = first; i < past; ++i) {
+                remaining -= allocated_stretch(node->children[i], horizontal, inherited, extra);
+            }
+        }
+        double shift = alignment(group) * fmax(0, remaining);
+        if (horizontal) area.x += shift;
+        else area.y += shift;
+    }
     for (size_t i = first; i < past; ++i) {
         UiNode *child = node->children[i];
         if (!ui_in_flow(child)) {
@@ -855,12 +876,11 @@ static void arrange_line(UiNode *node, Rect area, bool horizontal, size_t first,
         }
         Vec2 outer = outer_size(child);
         Rect slot = area;
-        double weight = extra > 0 ? stretch_weight(child, horizontal) : 0;
-        double share = weight > 0 ? weight * extra : 0;
-        if (share > 0 && ui_layout_override(child)) share = fmin(stretch_room(child, horizontal), share);
-        UiAlign cross = flow_cross_alignment(node, child, horizontal);
-        UiAlign x = horizontal ? child->style.horizontal : cross;
-        UiAlign y = horizontal ? cross : child->style.vertical;
+        double share = allocated_stretch(child, horizontal, inherited, extra);
+        UiAlign main = flow_child_alignment(child, horizontal, inherited);
+        UiAlign cross = flow_child_alignment(child, !horizontal, cross_default);
+        UiAlign x = horizontal ? main : cross;
+        UiAlign y = horizontal ? cross : main;
         if (node->kind == UI_POPUPMENU) x = UI_STRETCH;
         if (horizontal) {
             slot.width = outer.x + share;
@@ -1292,7 +1312,7 @@ UiLayoutDetails ui_layout_details(const UiNode *node, const UiNode *preview_over
         if (layout == CHILD_SPLIT) details.alignment = flow_anchor(ui_split_horizontal(parent), x, y);
         else if (layout == CHILD_HORIZONTAL || layout == CHILD_VERTICAL) {
             bool horizontal = layout == CHILD_HORIZONTAL;
-            UiAlign cross = flow_cross_alignment(parent, node, horizontal);
+            UiAlign cross = flow_child_alignment(node, !horizontal, flow_default_alignment(parent, !horizontal));
             details.alignment = flow_anchor(horizontal, horizontal ? x : cross, horizontal ? cross : y);
         }
         else details.alignment = overlay_anchor(parent, x, y);

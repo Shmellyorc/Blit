@@ -54,11 +54,15 @@ Open multiple blueprints in document tabs. Select a row in **Hierarchy**
 to inspect the control and its exposed names. Expand an inspector section
 to edit its values directly. Press Enter to commit single-line text and
 component fields. Use the row’s reset arrow to remove its authored override.
-The Layout section's `child_vertical` and `child_horizontal` fields set a
-flow container's default cross-axis child alignment. Choose Inherit on an
-individual child's alignment (or reset it) to follow the container or theme
-default. An authored START is an explicit choice. Horizontal and vertical
-still control the selected node's placement in its parent.
+The Layout section of a flow container exposes `child_horizontal` and
+`child_vertical`. Set an HBox's `child_horizontal` to END to align its
+children together at the right edge. Set a VBox's `child_vertical` to END
+to align its children together at the bottom. CENTER positions the group in the middle
+and STRETCH distributes spare space to eligible automatic-size children.
+Across the flow direction, the field sets individual child alignment.
+Choose Inherit on a child's alignment (or reset it) to follow the container
+or theme default. An authored START remains an explicit choice. Horizontal
+and vertical still control the selected node's placement in its parent.
 The Style section's text HAlign and text VAlign controls position the
 caption within its own control. The saved properties are `text_align`
 and `text_valign`.

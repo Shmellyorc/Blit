@@ -1722,20 +1722,28 @@ intrinsic size and the layout of overlay children.
 | `ui.split_position(node)`, `ui.set_split_position(node, position)` | Read or set the requested divider fraction. Dragging and the focused divider's axis arrow keys update this value. The arranged divider respects pane minima when space permits. |
 | `ui.set_canvas(node, canvas, stretch = false)` | Rebinds a CanvasView. Pass nil to clear the source. A canvas uses its own filter setting. |
 
-A horizontal flow (HBox, HFlow, horizontal StackPanel or FlowPanel) uses
-`child_vertical` for its default child alignment. A vertical flow (VBox,
-VFlow, vertical StackPanel or FlowPanel) uses `child_horizontal`. In a
-wrapped flow, each line supplies its own cross-axis space. An explicitly
-set child's cross-axis alignment takes precedence, including START. If
-the container leaves the default unset, children use their resolved
-individual alignment. The container's own horizontal and vertical
-properties still place the container in its parent.
+HBox, VBox, HFlow, VFlow, StackPanel and FlowPanel expose both
+`child_horizontal` and `child_vertical`. Along the flow direction, START,
+CENTER and END position the entire group after allocating space to
+explicitly stretched children. STRETCH also distributes spare space to
+auto-sized children whose own alignment is inherited, using their existing
+stretch weights and maximum sizes. Explicit child alignment controls
+stretch eligibility along the flow direction; children remain in their
+sequential order. Overflow stays start-aligned. Automatic container sizes
+remain natural, and wrapped flow lines align independently.
+
+Across the flow direction, the container sets the default for each child.
+An explicitly set child alignment, including START, takes precedence.
+Leaving the container field unset preserves the existing child layout.
+The container's own horizontal and vertical properties still place it in
+its parent. Previously unused main-axis child alignment on StackPanel and
+FlowPanel takes effect with this behavior.
 
 ```blit
 import ui
 
 row := ui.hbox([ui.label("Status"), ui.button("Ready")], size = vec2(220, 40))
-ui.style(row, child_vertical = ui.align.CENTER)
+ui.style(row, child_horizontal = ui.align.END, child_vertical = ui.align.CENTER)
 ui.style(ui.child(row, 0), vertical = ui.align.START)
 free(row)
 ```
