@@ -741,7 +741,7 @@ ui	name	function	string	node : ui_node
 ui	text	function	string	node : ui_node
 ui	set_text	function	void	node : ui_node	text : any
 ui	set_font	function	void	node : ui_node	font : any
-ui	style	function	void	node : ui_node	?size : vec2	?minimum : vec2	?offset : vec2	?padding : any	?margin : any	?horizontal : ui_align	?vertical : ui_align	?spacing : float	?visible : bool	?enabled : bool	?clip : bool	?columns : int	?anchor : vec2	?layer : int	?font_size : float	?maximum : vec2	?stretch_weight : vec2
+ui	style	function	void	node : ui_node	?size : vec2	?minimum : vec2	?offset : vec2	?padding : any	?margin : any	?horizontal : ui_align	?vertical : ui_align	?spacing : float	?visible : bool	?enabled : bool	?clip : bool	?columns : int	?anchor : vec2	?layer : int	?font_size : float	?maximum : vec2	?stretch_weight : vec2	?child_horizontal : ui_align	?child_vertical : ui_align	?text_valign : ui_align
 ui	layout	function	rect	node : ui_node	?position : vec2	?size : vec2
 ui	bounds	function	rect	node : ui_node
 ui	position	function	vec2	node : ui_node
@@ -750,7 +750,7 @@ ui	set_scroll	function	void	node : ui_node	offset : vec2
 ui	theme	function	void	node : ui_node	?text : color	?surface : color	?hover : color	?pressed : color	?disabled : color	?accent : color	?focus : color
 ui	paint	function	void	node : ui_node	?tint : color	?background : color
 ui	skin	function	void	node : ui_node	?normal : any	?hover : any	?pressed : any	?disabled : any	?borders : any	?focused : any
-ui	typography	function	void	node : ui_node	?align : font_align	?wrap : float	?spacing : float	?line_spacing : float	?direction : font_direction
+ui	typography	function	void	node : ui_node	?align : font_align	?wrap : float	?spacing : float	?line_spacing : float	?direction : font_direction	?valign : ui_align
 ui	value	function	any	node : ui_node
 ui	set_value	function	void	node : ui_node	value : any
 ui	draw	function	void	node : ui_node	?position : vec2	?size : vec2	?preview_overlay : ui_node
@@ -759,7 +759,7 @@ ui	focus	function	void	?node : any
 ui	focused	function	any
 ui	activate	function	void	node : ui_node
 ui	theme_create	function	ui_theme
-ui	theme_style	function	void	theme : ui_theme	control : ui_control	?size : vec2	?minimum : vec2	?padding : any	?margin : any	?spacing : float	?horizontal : ui_align	?vertical : ui_align	?font : any	?font_size : float	?text_align : font_align	?variation : string
+ui	theme_style	function	void	theme : ui_theme	control : ui_control	?size : vec2	?minimum : vec2	?padding : any	?margin : any	?spacing : float	?horizontal : ui_align	?vertical : ui_align	?font : any	?font_size : float	?text_align : font_align	?variation : string	?child_horizontal : ui_align	?child_vertical : ui_align	?text_valign : ui_align
 ui	theme_colors	function	void	theme : ui_theme	control : ui_control	?text : color	?surface : color	?hover : color	?pressed : color	?disabled : color	?accent : color	?focus : color	?background : color	?variation : string
 ui	theme_skin	function	void	theme : ui_theme	control : ui_control	?normal : any	?hover : any	?pressed : any	?disabled : any	?borders : any	?focused : any
 ui	set_theme	function	void	node : ui_node	theme : any
@@ -1462,7 +1462,7 @@ ui_node	child_count	field	int
 ui_node	child	method	any	index : int
 ui_node	find	method	any	name : string
 ui_node	layout	method	rect	?position : vec2	?size : vec2
-ui_node	style	method	void	?size : vec2	?minimum : vec2	?offset : vec2	?padding : any	?margin : any	?horizontal : ui_align	?vertical : ui_align	?spacing : float	?visible : bool	?enabled : bool	?clip : bool	?columns : int	?anchor : vec2	?layer : int	?font_size : float	?maximum : vec2	?stretch_weight : vec2
+ui_node	style	method	void	?size : vec2	?minimum : vec2	?offset : vec2	?padding : any	?margin : any	?horizontal : ui_align	?vertical : ui_align	?spacing : float	?visible : bool	?enabled : bool	?clip : bool	?columns : int	?anchor : vec2	?layer : int	?font_size : float	?maximum : vec2	?stretch_weight : vec2	?child_horizontal : ui_align	?child_vertical : ui_align	?text_valign : ui_align
 ui_node	set_font	method	void	font : any
 ui_node	set_theme	method	void	theme : any
 ui_node	focus	method	void

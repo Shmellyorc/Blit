@@ -1732,9 +1732,12 @@ individual alignment. The container's own horizontal and vertical
 properties still place the container in its parent.
 
 ```blit
+import ui
+
 row := ui.hbox([ui.label("Status"), ui.button("Ready")], size = vec2(220, 40))
 ui.style(row, child_vertical = ui.align.CENTER)
 ui.style(ui.child(row, 0), vertical = ui.align.START)
+free(row)
 ```
 
 

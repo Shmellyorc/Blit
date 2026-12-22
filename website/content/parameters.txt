@@ -593,6 +593,8 @@ ui.can_move_item.position Where to place the item relative to the target.
 ui.caption Name of the control that displays the item text.
 ui.changed Path of the asset that changed.
 ui.checked Whether the control starts checked.
+ui.child_horizontal Default horizontal alignment of children in a vertical flow. An explicitly set child alignment takes precedence.
+ui.child_vertical Default vertical alignment of children in a horizontal flow. An explicitly set child alignment takes precedence.
 ui.clip Restrict drawing to the control’s bounds.
 ui.control Kind of control the rule applies to.
 ui.control_accepts.child Kind of control you want to put inside it.
@@ -659,12 +661,14 @@ ui.submenu Menu to open from this item.
 ui.surface Surface color of the control.
 ui.target Item used as the reference for the move.
 ui.text Text to display in the control.
-ui.text_align How to align text inside the control.
+ui.text_align Horizontal alignment of text within the control.
+ui.text_valign Vertical alignment of text within the control: START, CENTER or END.
 ui.theme.text Color of the text.
 ui.theme_colors.text Text color for this theme rule.
 ui.tolerance Maximum distance from a guide on each axis.
 ui.tree Editable blueprint hierarchy.
 ui.validate Check the content before accepting it.
+ui.valign Vertical alignment of text within the control: START, CENTER or END.
 ui.vertical Vertical alignment in the parent.
 ui.viewport Rectangle used to lay out the interface.
 vec2.amount Fraction of the way from the vector to the target.
