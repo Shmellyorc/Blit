@@ -3,6 +3,8 @@
 #include "paths.h"
 #include "ui_file_dialog.h"
 #include "ui_internal.h"
+#include "ui_contract.h"
+#include "blit_signal.h"
 #include "ui_theme_asset.h"
 
 #include <limits.h>
@@ -31,6 +33,37 @@ typedef struct {
     };
 } PreparedNode;
 
+typedef enum { BIND_IDENTITY, BIND_NUMBER_TEXT, BIND_ENUM_IMAGE } BindingConversion;
+
+typedef struct {
+    Value path, source, destination;
+    Value terminal;
+    uint32_t scope, target, next;
+    UiPropertyId property;
+    BindingConversion conversion;
+    bool linked;
+} PreparedBinding;
+
+typedef struct {
+    PreparedBinding path;
+    uint32_t event_argument;
+} PreparedSignalArgument;
+
+typedef struct {
+    SignalInfo info;
+    Value record;
+    uint32_t node;
+    UiEvent event;
+    PreparedSignalArgument *arguments;
+} PreparedPublicSignal;
+
+typedef struct {
+    Value contract, overrides;
+    PreparedPublicSignal *signals;
+    uint32_t signal_count;
+    uint32_t first_binding;
+} PreparedContract;
+
 struct UiPreparedBlueprint {
     UiBlueprint definition;
     BlueprintResource *resources;
@@ -38,6 +71,12 @@ struct UiPreparedBlueprint {
     size_t references;
     bool authoring;
     Image *error_image;
+    Heap metadata_heap;
+    Value *metadata;
+    PreparedContract *contracts;
+    PreparedBinding *bindings;
+    size_t binding_count, binding_capacity;
+    char *asset_root;
 };
 
 struct UiBlueprintRefs {
@@ -45,6 +84,306 @@ struct UiBlueprintRefs {
     uint32_t scope, first, first_name, ref_count;
     ObjectHandle handles[];
 };
+
+struct UiComponentInstance {
+    UiPreparedBlueprint *prepared;
+    uint32_t scope;
+    Value values;
+    ObjectHandle *signals;
+    ObjectHandle targets[];
+};
+
+void ui_component_destroy(UiComponentInstance *instance)
+{
+    if (!instance) return;
+    ui_blueprint_release(instance->prepared);
+    free(instance->signals);
+    free(instance);
+}
+
+static UiComponentInstance *component_instance(const UiNode *node)
+{
+    return node && node->node_overrides ? node->node_overrides->component_instance : NULL;
+}
+
+static Value contract_definition(UiPreparedBlueprint *prepared, uint32_t scope)
+{
+    return prepared->contracts[scope].contract;
+}
+
+static Value contract_properties(UiPreparedBlueprint *prepared, uint32_t scope)
+{
+    return ui_contract_field(&prepared->metadata_heap, contract_definition(prepared, scope), "properties");
+}
+
+static Value schema_for(Heap *heap, Value contract, Value property, const char *kind)
+{
+    return ui_contract_find_id(heap, ui_contract_field(heap, contract, kind),
+                               value_string_text(ui_contract_field(heap, property, "definition")));
+}
+
+static bool binding_text(Value value, const char *text)
+{
+    return value_type(value) == TYPE_STRING && text_equal(value_string_text(value), text_from_cstr(text));
+}
+
+static const char *binding_path(Heap *heap, Value contract, Value path, PreparedBinding *plan, bool *array)
+{
+    size_t count;
+    if (path.kind != VALUE_ARRAY || heap_count(heap, path, &count) != HEAP_OK || !count || count > 64)
+        return "binding requires a nonempty structured property reference";
+    Value key;
+    heap_array_get(heap, path, 0, &key);
+    if (value_type(key) != TYPE_STRING) return "binding must start at a public property identity";
+    Value definition = ui_contract_find_id(heap, ui_contract_field(heap, contract, "properties"), value_string_text(key));
+    if (definition.kind != VALUE_DICT) return "binding references a removed public property";
+    plan->source = definition;
+    *array = ui_contract_array(heap, definition);
+    for (size_t i = 1; i < count; ++i) {
+        heap_array_get(heap, path, i, &key);
+        if (*array) {
+            int64_t index;
+            if (!value_as_integer(key, &index) || index < 0 || (uint64_t)index > SIZE_MAX)
+                return "binding array reference requires a nonnegative integer index";
+            *array = false;
+        } else {
+            if (ui_contract_type(heap, definition) != UI_CONTRACT_DICT || value_type(key) != TYPE_STRING)
+                return "binding path requires a dictionary field or array index";
+            Value schema = schema_for(heap, contract, definition, "dictionaries");
+            definition = ui_contract_find_id(heap, ui_contract_field(heap, schema, "fields"), value_string_text(key));
+            if (definition.kind != VALUE_DICT) return "binding references a removed dictionary field";
+            *array = ui_contract_array(heap, definition);
+        }
+    }
+    plan->path = path;
+    plan->terminal = definition;
+    return NULL;
+}
+
+static bool supported_binding(UiPropertyId property)
+{
+    if (property <= UI_PROP_STYLE_LAST) return true;
+    switch (property) {
+    case UI_PROP_TEXT: case UI_PROP_TITLE: case UI_PROP_TINT: case UI_PROP_BACKGROUND:
+    case UI_PROP_IMAGE: case UI_PROP_HOVER_IMAGE: case UI_PROP_PRESSED_IMAGE:
+    case UI_PROP_DISABLED_IMAGE: case UI_PROP_FOCUSED_IMAGE:
+    case UI_PROP_RANGE_VALUE: case UI_PROP_CHECKED: case UI_PROP_COLOR:
+    case UI_PROP_EXPANDED: case UI_PROP_RESIZABLE: case UI_PROP_TEXT_WRAP:
+    case UI_PROP_LETTER_SPACING: case UI_PROP_LINE_SPACING: case UI_PROP_VARIATION:
+        return true;
+    default: return false;
+    }
+}
+
+static bool compatible_binding(Heap *heap, const PreparedBinding *plan, bool array)
+{
+    UiContractType type = ui_contract_type(heap, plan->terminal);
+    Type source = ui_contract_value_type(type, array);
+    if (plan->linked) {
+        if (plan->conversion != BIND_IDENTITY || array != ui_contract_array(heap, plan->destination) ||
+            type != ui_contract_type(heap, plan->destination)) return false;
+        if (type == UI_CONTRACT_DICT || type == UI_CONTRACT_ENUM)
+            return text_equal(value_string_text(ui_contract_field(heap, plan->terminal, "definition")),
+                              value_string_text(ui_contract_field(heap, plan->destination, "definition")));
+        return true;
+    }
+    if (array) return false;
+    Type target = ui_property_specs[plan->property].type;
+    if (plan->conversion == BIND_NUMBER_TEXT) return type == UI_CONTRACT_NUMBER && target == TYPE_STRING;
+    if (plan->conversion == BIND_ENUM_IMAGE) return type == UI_CONTRACT_ENUM && target == TYPE_IMAGE;
+    if (target == TYPE_IMAGE) return type == UI_CONTRACT_IMAGE || type == UI_CONTRACT_IMAGE_SLICE;
+    if (type == UI_CONTRACT_ENUM || type == UI_CONTRACT_RESOURCE || type == UI_CONTRACT_IMAGE ||
+        type == UI_CONTRACT_IMAGE_SLICE) return false;
+    return target == source || (type == UI_CONTRACT_NUMBER && type_is_number(target));
+}
+
+static const char *prepare_binding_list(UiPreparedBlueprint *prepared, uint32_t scope, uint32_t node, bool linked, Value list)
+{
+    Heap *heap = &prepared->metadata_heap;
+    Value contract = contract_definition(prepared, scope);
+    size_t count;
+    if (contract.kind != VALUE_DICT || list.kind != VALUE_ARRAY || heap_count(heap, list, &count) != HEAP_OK)
+        return "binding requires a blueprint contract and an array of references";
+    for (size_t i = 0; i < count; ++i) {
+        Value binding;
+        if (heap_array_get(heap, list, i, &binding) != HEAP_OK || binding.kind != VALUE_DICT)
+            return "invalid component binding";
+        PreparedBinding plan = {.scope = scope, .target = node, .linked = linked};
+        Value target = ui_contract_field(heap, binding, "property");
+        if (value_type(target) != TYPE_STRING) return "binding requires a target property";
+        if (linked) {
+            plan.destination = ui_contract_find_id(heap, contract_properties(prepared, node), value_string_text(target));
+            if (scope == node || plan.destination.kind != VALUE_DICT) return "binding references invalid child component property";
+        } else {
+            plan.property = ui_property_lookup(value_string_text(target));
+            if (!ui_property_applies(prepared->definition.nodes[node].kind, plan.property) ||
+                !supported_binding(plan.property)) return "control property does not support binding";
+        }
+        Value conversion = ui_contract_field(heap, binding, "conversion");
+        if (conversion.kind == VALUE_NIL || binding_text(conversion, "identity")) plan.conversion = BIND_IDENTITY;
+        else if (binding_text(conversion, "number_text")) plan.conversion = BIND_NUMBER_TEXT;
+        else if (binding_text(conversion, "enum_image")) plan.conversion = BIND_ENUM_IMAGE;
+        else return "unknown component binding conversion";
+        bool array;
+        const char *failure = binding_path(heap, contract, ui_contract_field(heap, binding, "path"), &plan, &array);
+        if (failure) return failure;
+        if (!compatible_binding(heap, &plan, array)) return "incompatible component binding types";
+        PreparedContract *owner = &prepared->contracts[scope];
+        for (uint32_t previous = owner->first_binding; previous != UI_BLUEPRINT_NONE; previous = prepared->bindings[previous].next) {
+            const PreparedBinding *other = &prepared->bindings[previous];
+            if (other->target == node && other->linked == linked &&
+                (linked ? value_equal(other->destination, plan.destination) : other->property == plan.property))
+                return "duplicate binding target";
+        }
+        plan.next = owner->first_binding;
+        owner->first_binding = (uint32_t)prepared->binding_count;
+        if (!reserve(&prepared->bindings, &prepared->binding_capacity, prepared->binding_count + 1, sizeof *prepared->bindings))
+            return "out of memory preparing component bindings";
+        prepared->bindings[prepared->binding_count++] = plan;
+    }
+    return NULL;
+}
+
+static const char *prepare_public_signals(UiPreparedBlueprint *prepared, uint32_t scope, const uint32_t *scopes)
+{
+    PreparedContract *plan = &prepared->contracts[scope];
+    Heap *heap = &prepared->metadata_heap;
+    Value records = ui_contract_field(heap, plan->contract, "signals");
+    size_t count;
+    if (records.kind == VALUE_NIL) return NULL;
+    if (heap_count(heap, records, &count) != HEAP_OK) return "invalid public signal definitions";
+    if (!count) return NULL;
+    plan->signals = arena_alloc(&prepared->definition.storage, count * sizeof *plan->signals);
+    if (!plan->signals) return "out of memory preparing component signals";
+    memset(plan->signals, 0, count * sizeof *plan->signals);
+    plan->signal_count = (uint32_t)count;
+    for (size_t i = 0; i < count; ++i) {
+        PreparedPublicSignal *signal = &plan->signals[i];
+        heap_array_get(heap, records, i, &signal->record);
+        signal->info.name = value_string_text(ui_contract_field(heap, signal->record, "name"));
+        signal->node = UI_BLUEPRINT_NONE;
+        Value parameters = ui_contract_field(heap, signal->record, "parameters");
+        size_t parameter_count = 0;
+        if (parameters.kind == VALUE_ARRAY) heap_count(heap, parameters, &parameter_count);
+        if (parameter_count > 64) return "component signal exceeds its parameter limit";
+        ParameterInfo *info = parameter_count ? arena_alloc(&prepared->definition.storage, parameter_count * sizeof *info) : NULL;
+        if (parameter_count && !info) return "out of memory preparing signal parameter types";
+        signal->info.parameters = info;
+        signal->info.count = (uint32_t)parameter_count;
+        for (size_t j = 0; j < parameter_count; ++j) {
+            Value property;
+            heap_array_get(heap, parameters, j, &property);
+            info[j] = (ParameterInfo){.name = value_string_text(ui_contract_field(heap, property, "name")),
+                .type = ui_contract_value_type(ui_contract_type(heap, property), ui_contract_array(heap, property))};
+        }
+        Value forward = ui_contract_field(heap, signal->record, "forward");
+        if (forward.kind == VALUE_NIL) continue;
+        if (forward.kind != VALUE_DICT) return "invalid component signal forwarding";
+        Value source = ui_contract_field(heap, forward, "node"), event = ui_contract_field(heap, forward, "event");
+        if (value_type(source) != TYPE_STRING || value_type(event) != TYPE_STRING ||
+            !ui_event(value_string_text(event), &signal->event)) return "invalid component forwarding source";
+        bool ambiguous = false;
+        const UiBlueprintReference *named = ui_blueprint_named_node(&prepared->definition, scope, value_string_text(source), &ambiguous);
+        if (!named) named = ui_blueprint_reference(&prepared->definition, scope, value_string_text(source));
+        if (!named || ambiguous || scopes[named->node] != scope) return "component signal forwarding requires an unambiguous internal control";
+        signal->node = named->node;
+        const SignalInfo *event_info = ui_event_definition(prepared->definition.nodes[signal->node].kind, signal->event);
+        if (!event_info) return "component forwarding source does not expose that signal";
+        Value arguments = ui_contract_field(heap, forward, "arguments");
+        size_t argument_count = 0;
+        if (arguments.kind != VALUE_NIL &&
+            (arguments.kind != VALUE_ARRAY || heap_count(heap, arguments, &argument_count) != HEAP_OK))
+            return "invalid signal argument bindings";
+        if (argument_count != parameter_count) return "signal forwarding needs one binding per public parameter";
+        if (!parameter_count) continue;
+        signal->arguments = arena_alloc(&prepared->definition.storage, parameter_count * sizeof *signal->arguments);
+        if (!signal->arguments) return "out of memory preparing signal forwarding";
+        memset(signal->arguments, 0, parameter_count * sizeof *signal->arguments);
+        for (size_t j = 0; j < parameter_count; ++j) {
+            Value argument, parameter;
+            heap_array_get(heap, arguments, j, &argument);
+            heap_array_get(heap, parameters, j, &parameter);
+            PreparedSignalArgument *binding = &signal->arguments[j];
+            binding->event_argument = UI_BLUEPRINT_NONE;
+            Value event_arg = ui_contract_field(heap, argument, "event_argument");
+            if (event_arg.kind != VALUE_NIL) {
+                int64_t index;
+                if (!value_as_integer(event_arg, &index) || index < 0 || index >= event_info->count)
+                    return "invalid forwarded event argument";
+                Type from = event_info->parameters[index].type, to = info[j].type;
+                if (from != to && !(type_is_number(from) && to == TYPE_NUMBER))
+                    return "incompatible forwarded event argument";
+                binding->event_argument = (uint32_t)index;
+            } else {
+                binding->path.linked = true;
+                binding->path.destination = parameter;
+                bool array;
+                const char *failure = binding_path(heap, plan->contract, ui_contract_field(heap, argument, "path"), &binding->path, &array);
+                if (failure) return failure;
+                if (!compatible_binding(heap, &binding->path, array)) return "incompatible public signal argument binding";
+            }
+        }
+    }
+    return NULL;
+}
+
+static const char *prepare_contracts(UiPreparedBlueprint *prepared)
+{
+    const UiBlueprint *def = &prepared->definition;
+    if (!def->metadata_count) return NULL;
+    prepared->metadata = calloc(def->blob_count, sizeof *prepared->metadata);
+    prepared->contracts = calloc(def->node_count, sizeof *prepared->contracts);
+    uint32_t *scopes = calloc(def->node_count, sizeof *scopes);
+    if (!prepared->metadata || !prepared->contracts || !scopes) {
+        free(scopes);
+        return "out of memory preparing blueprint contracts";
+    }
+    const char *failure = NULL;
+    Heap *heap = &prepared->metadata_heap;
+    for (uint32_t i = 0; i < def->blob_count && !failure; ++i)
+        failure = ui_contract_decode(&def->blobs[i], heap, 0, (AllocationSite){0}, &prepared->metadata[i]);
+    for (uint32_t i = 0; i < def->node_count; ++i) {
+        prepared->contracts[i].first_binding = UI_BLUEPRINT_NONE;
+        prepared->contracts[i].contract.kind = VALUE_NIL;
+        prepared->contracts[i].overrides.kind = VALUE_NIL;
+    }
+    uint32_t component = 0;
+    for (uint32_t i = 0; i < def->node_count; ++i) {
+        bool linked = component < def->component_count && def->components[component].node == i;
+        if (linked) ++component;
+        scopes[i] = i == 0 || linked || def->nodes[i].relation == UI_BLUEPRINT_ITEM_TEMPLATE ? i : scopes[def->nodes[i].parent];
+    }
+    for (uint32_t i = 0; i < def->metadata_count && !failure; ++i) {
+        UiBlueprintMetadata entry = def->metadata[i];
+        Value value = prepared->metadata[entry.blob];
+        if (entry.kind == UI_BLUEPRINT_CONTRACT) {
+            if (scopes[entry.node] != entry.node) failure = "component contract must belong to a scope root";
+            else {
+                failure = ui_contract_validate(heap, value, NULL);
+                prepared->contracts[entry.node].contract = value;
+            }
+        } else if (entry.kind == UI_BLUEPRINT_OVERRIDES) {
+            if (scopes[entry.node] != entry.node || value.kind != VALUE_DICT) failure = "invalid component overrides";
+            else prepared->contracts[entry.node].overrides = value;
+        }
+    }
+    for (uint32_t i = 0; i < def->metadata_count && !failure; ++i) {
+        UiBlueprintMetadata entry = def->metadata[i];
+        if (entry.kind != UI_BLUEPRINT_BINDINGS && entry.kind != UI_BLUEPRINT_LINK_BINDINGS) continue;
+        bool linked = entry.kind == UI_BLUEPRINT_LINK_BINDINGS;
+        if (linked && (!entry.node || scopes[entry.node] != entry.node)) {
+            failure = "child binding must target a nested component";
+            break;
+        }
+        uint32_t scope = linked ? scopes[def->nodes[entry.node].parent] : scopes[entry.node];
+        failure = prepare_binding_list(prepared, scope, entry.node, linked, prepared->metadata[entry.blob]);
+    }
+    for (uint32_t i = 0; i < def->node_count && !failure; ++i) {
+        if (prepared->contracts[i].contract.kind == VALUE_DICT) failure = prepare_public_signals(prepared, i, scopes);
+    }
+    free(scopes);
+    return failure;
+}
 
 static bool exact_pixel(double value)
 {
@@ -105,6 +444,15 @@ static const char *prepare_resources(UiPreparedBlueprint *prepared, UiAssets ass
                 ui_theme_retain(target->theme);
             }
             break;
+        case UI_BLUEPRINT_FILE: {
+            char *file = NULL;
+            failure = path_project(asset_root, path, &file);
+            FileInfo info;
+            if (!failure && (vfs_info(assets.vfs, file, &info) || info.kind != FILE_REGULAR))
+                failure = "cannot resolve UI blueprint resource";
+            free(file);
+            break;
+        }
         }
         if (failure && prepared->authoring) failure = NULL;
         if (failure) {
@@ -285,6 +633,13 @@ static const char *finish_preparation(UiPreparedBlueprint *prepared, UiAssets as
                                        const char *failure, UiPreparedBlueprint **result, char detail[UI_BLUEPRINT_ERROR_BYTES])
 {
     prepared->references = 1;
+    if (!failure && prepared->definition.metadata_count) {
+        const char *root = asset_root ? asset_root : assets.vfs->root;
+        prepared->asset_root = malloc(strlen(root) + 1);
+        if (prepared->asset_root) strcpy(prepared->asset_root, root);
+        if (!prepared->asset_root) failure = "out of memory retaining component asset root";
+    }
+    if (!failure) failure = prepare_contracts(prepared);
     if (!failure) failure = prepare_nodes(prepared, assets.vfs->root, detail);
     if (!failure) failure = prepare_resources(prepared, assets, asset_root ? asset_root : assets.vfs->root, detail);
     if (failure) {
@@ -335,6 +690,7 @@ void ui_blueprint_release(UiPreparedBlueprint *prepared)
         case UI_BLUEPRINT_IMAGE: image_destroy(resource.image); break;
         case UI_BLUEPRINT_FONT: font_destroy(resource.font); break;
         case UI_BLUEPRINT_THEME: ui_theme_release(resource.theme); break;
+        case UI_BLUEPRINT_FILE: break;
         }
     }
     free(prepared->resources);
@@ -342,6 +698,11 @@ void ui_blueprint_release(UiPreparedBlueprint *prepared)
     for (uint32_t i = 0; prepared->nodes && i < prepared->definition.node_count; ++i)
         ui_free_collection(prepared->nodes[i].collection);
     free(prepared->nodes);
+    free(prepared->metadata);
+    free(prepared->contracts);
+    free(prepared->bindings);
+    free(prepared->asset_root);
+    heap_destroy(&prepared->metadata_heap);
     ui_blueprint_destroy(&prepared->definition);
     free(prepared);
 }
@@ -766,6 +1127,446 @@ static const char *activate_tabs(const UiPreparedBlueprint *prepared, UiBlueprin
     return NULL;
 }
 
+static UiContractContext instance_context(UiBlueprintInstanceContext context, UiComponentInstance *instance)
+{
+    return (UiContractContext){.schema_heap = &instance->prepared->metadata_heap,
+        .contract = contract_definition(instance->prepared, instance->scope),
+        .output_heap = context.heap, .frame = context.frame, .site = context.site};
+}
+
+static const char *create_component_instance(UiPreparedBlueprint *prepared, UiBlueprintInstanceContext context,
+                                             uint32_t scope, uint32_t root, const Value *handles)
+{
+    Heap *schema = &prepared->metadata_heap;
+    Value properties = contract_properties(prepared, scope);
+    size_t count = 0, binding_count = 0;
+    if (properties.kind == VALUE_ARRAY) heap_count(schema, properties, &count);
+    PreparedContract *plan = &prepared->contracts[scope];
+    for (uint32_t i = plan->first_binding; i != UI_BLUEPRINT_NONE; i = prepared->bindings[i].next) ++binding_count;
+    UiComponentInstance *instance = calloc(1, sizeof *instance + binding_count * sizeof *instance->targets);
+    if (!instance) return "out of memory creating component instance";
+    Value root_value = handles[scope - root];
+    UiNode *node = heap_ui_node(context.heap, root_value.as.object.handle);
+    if (!ui_make_node_overrides(node)) {
+        free(instance);
+        return "out of memory storing component values";
+    }
+    instance->prepared = prepared;
+    instance->scope = scope;
+    Value values;
+    HeapStatus status = heap_make_dict(context.heap, TYPE_STRING, TYPE_ANY, false, context.frame, context.site, &values);
+    if (status != HEAP_OK) {
+        free(instance);
+        return heap_status_message(status);
+    }
+    const char *failure = NULL;
+    UiContractContext copy = instance_context(context, instance);
+    Value overrides = plan->overrides;
+    size_t override_count = 0;
+    if (overrides.kind == VALUE_DICT) heap_count(schema, overrides, &override_count);
+    for (size_t i = 0; i < override_count && !failure; ++i) {
+        HeapEntry entry;
+        if (heap_entry(schema, overrides, i, &entry) != HEAP_OK || value_type(entry.key) != TYPE_STRING ||
+            ui_contract_find_id(schema, properties, value_string_text(entry.key)).kind != VALUE_DICT)
+            failure = "component override references an unknown property";
+    }
+    for (size_t i = 0; i < count && !failure; ++i) {
+        Value property, value, normalized;
+        heap_array_get(schema, properties, i, &property);
+        Value key = ui_contract_field(schema, property, "id");
+        bool present = false;
+        if (overrides.kind == VALUE_DICT) heap_dict_contains(schema, overrides, key, &present);
+        if (present) heap_dict_get(schema, overrides, key, &value);
+        else value = ui_contract_field(schema, property, "default");
+        failure = ui_contract_copy_value(copy, property, schema, value, &normalized);
+        if (!failure) {
+            status = heap_dict_insert(context.heap, values, key, normalized, TYPE_ANY, true);
+            if (status != HEAP_OK) {
+                failure = heap_status_message(status);
+                ui_contract_release_value(context.heap, normalized);
+            } else value_release(normalized);
+        }
+    }
+    if (!failure) {
+        status = heap_ui_adopt_value(context.heap, root_value, values);
+        if (status != HEAP_OK) failure = heap_status_message(status);
+    }
+    if (failure) {
+        heap_free(context.heap, values);
+        free(instance);
+        return failure;
+    }
+    instance->values = heap_borrow(values);
+    size_t index = 0;
+    for (uint32_t i = plan->first_binding; i != UI_BLUEPRINT_NONE; i = prepared->bindings[i].next)
+        instance->targets[index++] = handles[prepared->bindings[i].target - root].as.object.handle;
+    ui_blueprint_retain(prepared);
+    node->node_overrides->component_instance = instance;
+    return NULL;
+}
+
+static const char *binding_value(UiBlueprintInstanceContext context, UiComponentInstance *instance,
+                                 const PreparedBinding *plan, Value value, Value *result)
+{
+    UiPreparedBlueprint *prepared = instance->prepared;
+    Heap *schema = &prepared->metadata_heap;
+    Value contract = contract_definition(prepared, instance->scope);
+    Value definition = plan->source;
+    bool array = ui_contract_array(schema, definition);
+    size_t count;
+    heap_count(schema, plan->path, &count);
+    for (size_t i = 1; i < count; ++i) {
+        Value part;
+        heap_array_get(schema, plan->path, i, &part);
+        if (array) {
+            int64_t index;
+            value_as_integer(part, &index);
+            if (heap_array_get(context.heap, value, (size_t)index, &value) != HEAP_OK)
+                return "component binding array index is outside the current value";
+            array = false;
+        } else {
+            Value dictionary = schema_for(schema, contract, definition, "dictionaries");
+            definition = ui_contract_find_id(schema, ui_contract_field(schema, dictionary, "fields"), value_string_text(part));
+            Value name = ui_contract_field(schema, definition, "name");
+            if (heap_dict_get(context.heap, value, name, &value) != HEAP_OK)
+                return "component binding cannot read its dictionary field";
+            array = ui_contract_array(schema, definition);
+        }
+    }
+    *result = value;
+    return NULL;
+}
+
+static const char *component_image(UiPreparedBlueprint *prepared, UiAssets assets, Heap *heap, Value value,
+                                   Image **temporary, const Image **image)
+{
+    Text path;
+    Rect region = {0};
+    bool has_region;
+    *image = NULL;
+    *temporary = NULL;
+    const char *failure = ui_contract_image(heap, value, false, &path, &region, &has_region);
+    if (failure || !path.length) return failure;
+    const UiBlueprint *def = &prepared->definition;
+    for (uint32_t i = 0; i < def->resource_count; ++i) {
+        const UiBlueprintResource *record = &def->resources[i];
+        if (record->kind == UI_BLUEPRINT_IMAGE && text_equal(def->strings[record->path], path) &&
+            record->has_region == has_region && (!has_region || (record->region.x == region.x &&
+            record->region.y == region.y && record->region.width == region.width && record->region.height == region.height))) {
+            *image = prepared->resources[i].image;
+            if (!*image) *image = prepared->error_image;
+            return NULL;
+        }
+    }
+    if (!assets.vfs) return "component image is not in the prepared blueprint";
+    UiMediaCache cache = {.assets = assets};
+    const Image *source;
+    failure = ui_media_image(&cache, prepared->asset_root, path, &source);
+    if (!failure) {
+        UiBlueprintResource record = {.has_region = has_region, .region = region};
+        failure = prepare_image(source, &record, temporary);
+    }
+    ui_media_destroy(&cache);
+    *image = *temporary;
+    return failure;
+}
+
+static const char *apply_control_binding(UiBlueprintInstanceContext context, UiAssets assets, UiComponentInstance *instance,
+                                         const PreparedBinding *plan, UiNode *target, Value value)
+{
+    UiPropertyId id = plan->property;
+    if (id <= UI_PROP_STYLE_LAST) {
+        UiStyle style = ui_authored_style(target);
+        UiLayoutOptions options = ui_layout_options(target);
+        unsigned fields = 0;
+        const char *failure = ui_style_property(ui_kind(target), id, value, &style, &options, &fields);
+        return failure ? failure : ui_configure_layout(target, style, fields, options);
+    }
+    if (id >= UI_PROP_IMAGE && id <= UI_PROP_FOCUSED_IMAGE) {
+        Heap *heap = context.heap;
+        if (plan->conversion == BIND_ENUM_IMAGE) {
+            heap = &instance->prepared->metadata_heap;
+            Value schema = schema_for(heap, contract_definition(instance->prepared, instance->scope), plan->terminal, "enums");
+            Value member = ui_contract_find_id(heap, ui_contract_field(heap, schema, "values"), value_string_text(value));
+            value = ui_contract_field(heap, member, "image");
+        }
+        Image *temporary;
+        const Image *image;
+        const char *failure = component_image(instance->prepared, assets, heap, value, &temporary, &image);
+        if (!failure) {
+            UiSkinSpec skin = {0};
+            const UiSkin *existing = ui_effective_skin(target);
+            if (existing) {
+                for (size_t i = 0; i < UI_SKIN_COUNT; ++i) skin.images[i] = existing->images[i];
+                if (existing->has_patch) skin.patch = &existing->patch;
+                else skin.borders = existing->borders;
+            }
+            static const UiSkinState states[] = {UI_NORMAL, UI_HOVERED, UI_PRESSED, UI_DISABLED, UI_FOCUSED};
+            skin.images[states[id - UI_PROP_IMAGE]] = image;
+            failure = ui_set_skin(target, &skin);
+        }
+        image_destroy(temporary);
+        return failure;
+    }
+    char number[VALUE_FORMAT_CAPACITY];
+    switch (id) {
+    case UI_PROP_TEXT: case UI_PROP_TITLE:
+        return ui_set_text(target, plan->conversion == BIND_NUMBER_TEXT ? value_format(value, number) : value_string_text(value));
+    case UI_PROP_TINT: ui_set_paint(target, &value.as.color, NULL); return NULL;
+    case UI_PROP_BACKGROUND: ui_set_paint(target, NULL, &value.as.color); return NULL;
+    case UI_PROP_CHECKED: return ui_set_checked(target, value.as.boolean);
+    case UI_PROP_COLOR: return ui_set_color(target, value.as.color);
+    case UI_PROP_EXPANDED: ui_set_expanded(target, value.as.boolean); return NULL;
+    case UI_PROP_RESIZABLE: ui_set_window_resizable(target, value.as.boolean); return NULL;
+    case UI_PROP_VARIATION: return ui_set_variation(target, value_string_text(value));
+    case UI_PROP_RANGE_VALUE: {
+        Value converted;
+        if (value_coerce(value, TYPE_FLOAT, &converted)) return "binding requires a number";
+        UiRange range = ui_range(target);
+        range.value = converted.as.decimal;
+        return ui_set_range(target, range);
+    }
+    case UI_PROP_TEXT_WRAP: case UI_PROP_LETTER_SPACING: case UI_PROP_LINE_SPACING: {
+        TextLayoutOptions options = ui_text_style(target);
+        Value converted;
+        if (value_coerce(value, TYPE_FLOAT, &converted)) return "binding requires a number";
+        unsigned fields;
+        if (id == UI_PROP_TEXT_WRAP) { options.wrap = converted.as.decimal; fields = UI_TEXT_WRAP; }
+        else if (id == UI_PROP_LETTER_SPACING) { options.spacing = converted.as.decimal; fields = UI_TEXT_SPACING; }
+        else { options.line_spacing = converted.as.decimal; fields = UI_TEXT_LINE_SPACING; }
+        ui_set_text_layout(target, options, fields);
+        return NULL;
+    }
+    default: return "control property does not support binding";
+    }
+}
+
+static const char *set_component_value(UiBlueprintInstanceContext context, UiAssets assets,
+                                       UiComponentInstance *instance, Value property, Value value);
+
+static const char *propagate_component_value(UiBlueprintInstanceContext context, UiAssets assets,
+                                             UiComponentInstance *instance, Value property, Value value)
+{
+    UiPreparedBlueprint *prepared = instance->prepared;
+    uint32_t first = prepared->contracts[instance->scope].first_binding;
+    size_t index = 0;
+    for (uint32_t i = first; i != UI_BLUEPRINT_NONE; i = prepared->bindings[i].next, ++index) {
+        const PreparedBinding *plan = &prepared->bindings[i];
+        if (!value_equal(plan->source, property)) continue;
+        UiNode *target = heap_ui_node(context.heap, instance->targets[index]);
+        if (!target) continue;
+        if (heap_mutation_blocked(context.heap, heap_ui_ref(target))) return "component binding target is mutation guarded";
+        Value selected;
+        const char *failure = binding_value(context, instance, plan, value, &selected);
+        if (failure) return failure;
+        if (plan->linked) {
+            UiComponentInstance *child = component_instance(target);
+            if (!child) return "missing linked component contract";
+            failure = set_component_value(context, assets, child, plan->destination, selected);
+        } else failure = apply_control_binding(context, assets, instance, plan, target, selected);
+        if (failure) return failure;
+    }
+    return NULL;
+}
+
+static const char *set_component_value(UiBlueprintInstanceContext context, UiAssets assets,
+                                       UiComponentInstance *instance, Value property, Value value)
+{
+    Value normalized;
+    const char *failure = ui_contract_copy_value(instance_context(context, instance), property, context.heap, value, &normalized);
+    if (failure) return failure;
+    Value key = ui_contract_field(&instance->prepared->metadata_heap, property, "id"), old;
+    HeapStatus status = heap_dict_get(context.heap, instance->values, key, &old);
+    if (status == HEAP_OK) failure = propagate_component_value(context, assets, instance, property, normalized);
+    else failure = heap_status_message(status);
+    if (!failure) {
+        status = heap_dict_set(context.heap, instance->values, key, normalized, TYPE_ANY);
+        if (status != HEAP_OK) failure = heap_status_message(status);
+    }
+    if (failure) {
+        if (status == HEAP_OK) propagate_component_value(context, assets, instance, property, old);
+        ui_contract_release_value(context.heap, normalized);
+    } else value_release(normalized);
+    return failure;
+}
+
+static const char *component_property(UiNode *node, Text name, UiComponentInstance **instance, Value *property)
+{
+    *instance = component_instance(node);
+    if (!*instance) return "UI node has no component contract";
+    UiPreparedBlueprint *prepared = (*instance)->prepared;
+    *property = ui_contract_find_name(&prepared->metadata_heap, contract_properties(prepared, (*instance)->scope), name);
+    return property->kind == VALUE_DICT ? NULL : "unknown component property";
+}
+
+const char *ui_component_get(UiBlueprintInstanceContext context, UiNode *node, Text name, Value *result)
+{
+    UiComponentInstance *instance;
+    Value property, value;
+    const char *failure = component_property(node, name, &instance, &property);
+    if (failure) return failure;
+    Value key = ui_contract_field(&instance->prepared->metadata_heap, property, "id");
+    HeapStatus status = heap_dict_get(context.heap, instance->values, key, &value);
+    if (status != HEAP_OK) return heap_status_message(status);
+    return ui_contract_copy_value(instance_context(context, instance), property, context.heap, value, result);
+}
+
+const char *ui_component_set(UiBlueprintInstanceContext context, UiAssets assets, UiNode *node, Text name, Value value)
+{
+    UiComponentInstance *instance;
+    Value property;
+    const char *failure = component_property(node, name, &instance, &property);
+    return failure ? failure : set_component_value(context, assets, instance, property, value);
+}
+
+const char *ui_component_enum(UiNode *node, Text type, Text member, Value *result)
+{
+    UiComponentInstance *instance = component_instance(node);
+    if (!instance) return "UI node has no component contract";
+    UiPreparedBlueprint *prepared = instance->prepared;
+    Heap *heap = &prepared->metadata_heap;
+    Value schema = ui_contract_find_name(heap, ui_contract_field(heap, contract_definition(prepared, instance->scope), "enums"), type);
+    Value entry = ui_contract_find_name(heap, ui_contract_field(heap, schema, "values"), member);
+    if (entry.kind != VALUE_DICT) return "unknown component enum or member";
+    *result = ui_contract_field(heap, entry, "id");
+    value_retain(*result);
+    return NULL;
+}
+
+static const char *instantiate_component_signals(UiBlueprintInstanceContext context, UiComponentInstance *instance,
+                                                 Value root_value, uint32_t root, const Value *handles)
+{
+    PreparedContract *plan = &instance->prepared->contracts[instance->scope];
+    if (!plan->signal_count) return NULL;
+    instance->signals = calloc(plan->signal_count, sizeof *instance->signals);
+    if (!instance->signals) return "out of memory storing component signals";
+    for (uint32_t i = 0; i < plan->signal_count; ++i) {
+        const PreparedPublicSignal *signal_plan = &plan->signals[i];
+        Value signal;
+        HeapStatus status = heap_make_signal(context.heap, &signal_plan->info, context.frame, context.site, &signal);
+        if (status != HEAP_OK) return heap_status_message(status);
+        status = heap_ui_adopt_value(context.heap, root_value, signal);
+        if (status != HEAP_OK) {
+            heap_free(context.heap, signal);
+            return heap_status_message(status);
+        }
+        instance->signals[i] = signal.as.object.handle;
+        SignalState *state = heap_signal(context.heap, instance->signals[i]);
+        state->contract_owner = root_value.as.object.handle;
+        state->contract_signal = i;
+        if (signal_plan->node != UI_BLUEPRINT_NONE) {
+            Value source = handles[signal_plan->node - root], event;
+            const SignalInfo *info = ui_event_definition(instance->prepared->definition.nodes[signal_plan->node].kind,
+                                                         signal_plan->event);
+            status = heap_ui_signal(context.heap, source, signal_plan->event, info, context.frame, context.site, &event);
+            if (status != HEAP_OK) return heap_status_message(status);
+            SignalState *source_state = heap_signal(context.heap, event.as.object.handle);
+            if (!reserve(&source_state->forwards, &source_state->forward_capacity, source_state->forward_count + 1, sizeof *source_state->forwards))
+                return "out of memory storing component signal forwarding";
+            source_state->forwards[source_state->forward_count++] = (SignalForward){root_value.as.object.handle, i};
+        }
+    }
+    return NULL;
+}
+
+const char *ui_component_signal(UiNode *node, Text name, Value *result)
+{
+    UiComponentInstance *instance = component_instance(node);
+    if (!instance) return "UI node has no component contract";
+    PreparedContract *plan = &instance->prepared->contracts[instance->scope];
+    for (uint32_t i = 0; i < plan->signal_count; ++i) {
+        if (text_equal(plan->signals[i].info.name, name)) {
+            *result = (Value){VALUE_SIGNAL, {.object = {.handle = instance->signals[i]}}};
+            return NULL;
+        }
+    }
+    return "unknown component signal";
+}
+
+const char *ui_component_forward(UiBlueprintInstanceContext context, ObjectHandle owner, uint32_t signal_index,
+                                 const Value *event, ObjectHandle *target, Value arguments[64], uint32_t *count)
+{
+    UiComponentInstance *instance = component_instance(heap_ui_node(context.heap, owner));
+    *target = (ObjectHandle){0};
+    *count = 0;
+    if (!instance) return NULL;
+    const PreparedPublicSignal *signal = &instance->prepared->contracts[instance->scope].signals[signal_index];
+    Heap *schema = &instance->prepared->metadata_heap;
+    Value parameters = ui_contract_field(schema, signal->record, "parameters");
+    for (uint32_t i = 0; i < signal->info.count; ++i) {
+        const PreparedSignalArgument *binding = &signal->arguments[i];
+        Value value, selected, parameter;
+        const char *failure = NULL;
+        if (binding->event_argument != UI_BLUEPRINT_NONE) selected = event[binding->event_argument];
+        else {
+            Value key = ui_contract_field(schema, binding->path.source, "id");
+            HeapStatus status = heap_dict_get(context.heap, instance->values, key, &value);
+            failure = status != HEAP_OK ? heap_status_message(status) : binding_value(context, instance, &binding->path, value, &selected);
+        }
+        heap_array_get(schema, parameters, i, &parameter);
+        if (!failure) failure = ui_contract_copy_value(instance_context(context, instance), parameter, context.heap, selected, &arguments[i]);
+        if (failure) {
+            for (uint32_t j = 0; j < *count; ++j) ui_contract_release_value(context.heap, arguments[j]);
+            *count = 0;
+            return failure;
+        }
+        ++*count;
+    }
+    *target = instance->signals[signal_index];
+    return NULL;
+}
+
+const char *ui_component_validate_signal(UiBlueprintInstanceContext context, ObjectHandle owner, uint32_t signal_index,
+                                         const Value *arguments)
+{
+    UiComponentInstance *instance = component_instance(heap_ui_node(context.heap, owner));
+    if (!instance) return "component signal owner has been released";
+    const PreparedPublicSignal *signal = &instance->prepared->contracts[instance->scope].signals[signal_index];
+    Heap *schema = &instance->prepared->metadata_heap;
+    Value parameters = ui_contract_field(schema, signal->record, "parameters");
+    for (uint32_t i = 0; i < signal->info.count; ++i) {
+        Value parameter, normalized;
+        heap_array_get(schema, parameters, i, &parameter);
+        const char *failure = ui_contract_copy_value(instance_context(context, instance), parameter, context.heap, arguments[i], &normalized);
+        if (failure) return failure;
+        ui_contract_release_value(context.heap, normalized);
+    }
+    return NULL;
+}
+
+static const char *instantiate_contracts(UiPreparedBlueprint *prepared, UiBlueprintInstanceContext context,
+                                         uint32_t root, uint32_t end, const Value *handles)
+{
+    if (!prepared->contracts) return NULL;
+    for (uint32_t scope = root; scope < end; ++scope) {
+        if (handles[scope - root].kind != VALUE_UI_NODE || prepared->contracts[scope].contract.kind != VALUE_DICT) continue;
+        const char *failure = create_component_instance(prepared, context, scope, root, handles);
+        if (failure) return failure;
+        UiNode *node = heap_ui_node(context.heap, handles[scope - root].as.object.handle);
+        failure = instantiate_component_signals(context, component_instance(node), handles[scope - root], root, handles);
+        if (failure) return failure;
+    }
+    for (uint32_t scope = root; scope < end; ++scope) {
+        if (handles[scope - root].kind != VALUE_UI_NODE) continue;
+        UiNode *node = heap_ui_node(context.heap, handles[scope - root].as.object.handle);
+        UiComponentInstance *instance = component_instance(node);
+        if (!instance) continue;
+        Value properties = contract_properties(prepared, scope);
+        size_t count = 0;
+        Heap *schema = &prepared->metadata_heap;
+        if (properties.kind == VALUE_ARRAY) heap_count(schema, properties, &count);
+        for (size_t i = 0; i < count; ++i) {
+            Value property, value;
+            heap_array_get(schema, properties, i, &property);
+            Value key = ui_contract_field(schema, property, "id");
+            if (heap_dict_get(context.heap, instance->values, key, &value) != HEAP_OK) return "missing component property";
+            const char *failure = propagate_component_value(context, (UiAssets){0}, instance, property, value);
+            if (failure) return failure;
+        }
+    }
+    return NULL;
+}
+
 static const char *instantiate_tree(UiPreparedBlueprint *prepared, UiBlueprintInstanceContext context, uint32_t root,
                                     uint32_t row_caption, Value *result, char detail[UI_BLUEPRINT_ERROR_BYTES])
 {
@@ -815,6 +1616,7 @@ static const char *instantiate_tree(UiPreparedBlueprint *prepared, UiBlueprintIn
     if (!failure) {
         UiNode *node = heap_ui_node(context.heap, handles[0].as.object.handle);
         failure = store_refs(prepared, context.heap, root, handles);
+        if (!failure) failure = instantiate_contracts(prepared, context, root, end, handles);
         if (!failure && row_caption != UI_BLUEPRINT_NONE) {
             if (!ui_make_node_overrides(node)) failure = "out of memory storing blueprint row caption";
             else node->node_overrides->binding_caption = heap_ui_node(context.heap, handles[row_caption - root].as.object.handle);

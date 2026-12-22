@@ -2651,6 +2651,21 @@ HeapStatus heap_ui_set_tooltip(Heap *heap, Value owner_value, Value tooltip_valu
     return HEAP_OK;
 }
 
+HeapStatus heap_ui_adopt_value(Heap *heap, Value node, Value value)
+{
+    ManagedObject *owner, *child;
+    HeapStatus status = resolve_ui(heap, node, &owner);
+    if (status == HEAP_OK) status = resolve_managed(heap, value, &child);
+    if (status != HEAP_OK) return status;
+    if (child->owner.generation || !has_claim(child, value) ||
+        (value.kind != VALUE_DICT && value.kind != VALUE_SIGNAL)) return HEAP_ELEMENT_TYPE;
+    if (heap_mutation_blocked(heap, node) || heap_mutation_blocked(heap, value)) return HEAP_MUTATION_GUARDED;
+    Array *array = &owner->array;
+    if (!reserve(&array->data, &array->capacity, array->count + 1, sizeof(Entry))) return HEAP_NO_MEMORY;
+    ((Entry *)array->data)[array->count++] = make_entry(heap, owner, value, true);
+    return HEAP_OK;
+}
+
 HeapStatus heap_ui_adopt_children(Heap *heap, Value parent_value, Value children)
 {
     ManagedObject *parent, *array;

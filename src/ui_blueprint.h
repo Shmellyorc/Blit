@@ -8,11 +8,11 @@
 #define UI_BLUEPRINT_STORAGE_LIMIT ((size_t)96 * 1024 * 1024)
 #define UI_BLUEPRINT_NONE UINT32_MAX
 enum {
-    UI_BLUEPRINT_VERSION = 2, UI_BLUEPRINT_NODE_LIMIT = 65536, UI_BLUEPRINT_STRING_LIMIT = 65536,
+    UI_BLUEPRINT_VERSION = 3, UI_BLUEPRINT_NODE_LIMIT = 65536, UI_BLUEPRINT_STRING_LIMIT = 65536,
     UI_BLUEPRINT_PROPERTY_LIMIT = 524288,
 };
 
-typedef enum { UI_BLUEPRINT_IMAGE, UI_BLUEPRINT_FONT, UI_BLUEPRINT_THEME } UiBlueprintResourceKind;
+typedef enum { UI_BLUEPRINT_IMAGE, UI_BLUEPRINT_FONT, UI_BLUEPRINT_THEME, UI_BLUEPRINT_FILE } UiBlueprintResourceKind;
 typedef enum { UI_BLUEPRINT_CHILD, UI_BLUEPRINT_TOOLTIP, UI_BLUEPRINT_ITEM_TEMPLATE } UiBlueprintRelation;
 
 typedef struct {
@@ -67,7 +67,18 @@ typedef struct {
 
 typedef struct {
     uint32_t node, path;
+    bool name_overridden;
 } UiBlueprintComponent;
+
+typedef enum {
+    UI_BLUEPRINT_CONTRACT, UI_BLUEPRINT_BINDINGS, UI_BLUEPRINT_OVERRIDES, UI_BLUEPRINT_LINK_BINDINGS,
+    UI_BLUEPRINT_METADATA_KIND_COUNT,
+} UiBlueprintMetadataKind;
+
+typedef struct {
+    uint32_t node, blob;
+    UiBlueprintMetadataKind kind;
+} UiBlueprintMetadata;
 
 typedef struct {
     uint32_t end, item_template, template_root;
@@ -86,6 +97,9 @@ typedef struct {
     UiBlueprintReference *names;
     UiBlueprintComponent *components;
     UiBlueprintTopology *topology;
+    FileBytes *blobs;
+    UiBlueprintMetadata *metadata;
+    uint32_t version, blob_count, metadata_count;
     uint32_t string_count, resource_count, patch_count, node_count, property_count, ref_count, name_count, component_count;
 } UiBlueprint;
 
@@ -100,5 +114,6 @@ const UiBlueprintReference *ui_blueprint_reference(const UiBlueprint *definition
 uint32_t ui_blueprint_names_begin(const UiBlueprint *definition, uint32_t scope);
 const UiBlueprintReference *ui_blueprint_named_node(const UiBlueprint *definition, uint32_t scope,
                                                     Text name, bool *ambiguous);
+const FileBytes *ui_blueprint_metadata(const UiBlueprint *definition, uint32_t node, UiBlueprintMetadataKind kind);
 
 #endif

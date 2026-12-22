@@ -243,4 +243,114 @@ for explicit in [false, true] then
     free(instance)
     free(definition)
 end
+
+named_source := "assets/ui/named-source.ui"
+named_parent := "assets/ui/named-parent.ui"
+source := {control := ui.control.LABEL, properties := {name := "source", text := "Initial"}}
+ui.save_blueprint(named_source, source, root = project)
+parent_tree := {control := ui.control.VBOX, children := [{component := named_source},
+    {component := named_source, properties := {name := "override"}},
+    {component := named_source, properties := {name := ""}}]}
+ui.save_blueprint(named_parent, parent_tree, root = project)
+free(parent_tree)
+parent_tree = ui.read_blueprint(named_parent, root = project)
+assert(parent_tree.children[0].properties == nil)
+assert(parent_tree.children[1].properties.name == "override" and parent_tree.children[2].properties.name == "")
+source.properties.name = "renamed"
+ui.save_blueprint(named_source, source, root = project)
+free(source)
+ui.save_blueprint(named_parent, parent_tree, root = project)
+free(parent_tree)
+named_live := ui.load("{project}/{named_parent}")
+assert(named_live.nodes.renamed == ui.child(named_live, 0) and named_live.nodes.override == ui.child(named_live, 1))
+assert(ui.name(ui.child(named_live, 2)) == "")
+free(named_live)
 print("blueprint authoring verified")
+
+contract_card := "assets/ui/contract-card.ui"
+contract_hud := "assets/ui/contract-hud.ui"
+contract_document := {
+    control := ui.control.VBOX,
+    contract := {
+        enums := [{id := "kind", name := "Kind", values := [{id := "red", name := "RED"}, {id := "green", name := "GREEN"}]}],
+        dictionaries := [{id := "data", name := "Item", fields := [
+            {id := "label", name := "label", type := "string", default := "Apple"},
+            {id := "count", name := "quantity", type := "number", default := 1}
+        ]}],
+        signals := [{id := "choose", name := "item_selected", parameters := [
+            {id := "data_arg", name := "item", type := "dict", definition := "data"}
+        ], forward := {node := "inspect", event := "pressed", arguments := [{path := ["item"]}]}}],
+        properties := [
+            {id := "item", name := "item", type := "dict", definition := "data", default := {}},
+            {id := "kind", name := "kind", type := "enum", definition := "kind", default := "red"},
+            {id := "selected", name := "selected", type := "bool", default := false}
+        ]
+    },
+    children := [
+        {control := ui.control.LABEL, properties := {name := "caption"}, bindings := [{property := "text", path := ["item", "label"]}]},
+        {control := ui.control.LABEL, properties := {name := "quantity"}, bindings := [{property := "text", path := ["item", "count"], conversion := "number_text"}]},
+        {control := ui.control.CHECKBOX, properties := {name := "selected"}, bindings := [{property := "checked", path := ["selected"]}]},
+        {control := ui.control.BUTTON, properties := {name := "inspect", text := "Inspect"}}
+    ]
+}
+ui.save_blueprint(contract_card, contract_document, root = project)
+free(contract_document)
+contract_document = ui.read_blueprint(contract_card, root = project)
+assert(contract_document.contract.properties[0].id == "item")
+assert(contract_document.children[1].bindings[0].conversion == "number_text")
+free(contract_document)
+contract_parent := {
+    control := ui.control.VBOX,
+    contract := {
+        dictionaries := [{id := "data", name := "Item", fields := [
+            {id := "label", name := "label", type := "string", default := "Apple"},
+            {id := "count", name := "quantity", type := "number", default := 1}
+        ]}],
+        properties := [{id := "items", name := "items", type := "dict", definition := "data", array := true, default := [{label := "Pear", quantity := 4}]}]
+    },
+    children := [
+        {component := contract_card, properties := {name := "first"}, bindings := [{property := "item", path := ["items", 0]}]},
+        {component := contract_card, properties := {name := "second"}, overrides := {item := {label := "Peach", quantity := 2}}}
+    ]
+}
+contract_preview := ui.preview_blueprint(contract_hud, contract_parent, root = project)
+assert(ui.text(contract_preview.nodes.first.nodes.caption) == "Pear")
+assert(ui.text(contract_preview.nodes.first.nodes.quantity) == "4")
+assert(ui.text(contract_preview.nodes.second.nodes.caption) == "Peach")
+assert(ui.text(contract_preview.nodes.second.nodes.quantity) == "2")
+assert(ui.enum_value(contract_preview.nodes.second, "Kind", "GREEN") == "green")
+ui.set_property(contract_preview.nodes.second, "kind", ui.enum_value(contract_preview.nodes.second, "Kind", "GREEN"))
+assert(ui.get_property(contract_preview.nodes.second, "kind") == "green")
+ui.set_property(contract_preview, "items", [{label := "Orange", quantity := 9}])
+assert(ui.text(contract_preview.nodes.first.nodes.caption) == "Orange")
+assert(ui.text(contract_preview.nodes.first.nodes.quantity) == "9")
+assert(ui.text(contract_preview.nodes.second.nodes.caption) == "Peach")
+retrieved_item := ui.get_property(contract_preview.nodes.second, "item")
+retrieved_item.label = "Changed copy"
+assert(ui.text(contract_preview.nodes.second.nodes.caption) == "Peach")
+free(retrieved_item)
+ui.set_property(contract_preview.nodes.second, "selected", true)
+assert(ui.value(contract_preview.nodes.second.nodes.selected))
+chosen_count := 0
+fn item_selected(item : dict)
+    assert(item.label == "Peach")
+    chosen_count += 1
+end
+public_signal := ui.component_signal(contract_preview.nodes.second, "item_selected")
+public_signal.connect(item_selected)
+contract_preview.nodes.second.nodes.inspect.pressed.emit()
+assert(chosen_count == 1)
+contract_preview.nodes.first.nodes.inspect.pressed.emit()
+assert(chosen_count == 1)
+public_signal.emit({label := "Peach", quantity := 8})
+assert(chosen_count == 2)
+public_signal.disconnect(item_selected)
+contract_preview.nodes.second.nodes.inspect.pressed.emit()
+assert(chosen_count == 2)
+free(contract_preview)
+ui.save_blueprint(contract_hud, contract_parent, root = project)
+free(contract_parent)
+contract_parent = ui.read_blueprint(contract_hud, root = project)
+assert(contract_parent.children[1].overrides.item.label == "Peach")
+assert(contract_parent.children[0].bindings[0].path[1] == 0)
+free(contract_parent)

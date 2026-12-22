@@ -1040,6 +1040,7 @@ static bool image_body(ImageCodec *codec)
     bool valid_tables = version_3 ? native_count == VERSION_3_NATIVE_COUNT && type_count == VERSION_3_BUILTIN_TYPE_COUNT :
         (native_count == NATIVE_COUNT && type_count == TYPE_BUILTIN_COUNT) ||
         (native_count == NATIVE_UI_SET_CHOICES && type_count == TYPE_BUILTIN_COUNT) ||
+        (native_count == NATIVE_UI_GET_PROPERTY && type_count == TYPE_BUILTIN_COUNT) ||
         (native_count == NATIVE_STATIC_VEC2_LENGTH && type_count == TYPE_BUILTIN_COUNT) ||
         (native_count == NATIVE_NINEPATCH && type_count == TYPE_NINEPATCH) ||
         (native_count == NATIVE_UI_SKIN_PART && type_count == TYPE_UI_PART) ||

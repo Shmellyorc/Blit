@@ -7,6 +7,7 @@
 #include "ui_asset.h"
 
 typedef struct UiBlueprintRefs UiBlueprintRefs;
+typedef struct UiComponentInstance UiComponentInstance;
 
 typedef struct {
     Heap *heap;
@@ -32,5 +33,14 @@ const char *ui_use_blueprint_item_template(UiNode *view, UiPreparedBlueprint *pr
 bool ui_blueprint_node_ref(const UiNode *node, Text name, ObjectHandle *handle);
 bool ui_blueprint_node_named(const UiNode *node, Text name, ObjectHandle *handle, bool *ambiguous);
 void ui_blueprint_free_refs(UiBlueprintRefs *refs);
+void ui_component_destroy(UiComponentInstance *instance);
+const char *ui_component_get(UiBlueprintInstanceContext context, UiNode *node, Text name, Value *result);
+const char *ui_component_set(UiBlueprintInstanceContext context, UiAssets assets, UiNode *node, Text name, Value value);
+const char *ui_component_enum(UiNode *node, Text type, Text member, Value *result);
+const char *ui_component_signal(UiNode *node, Text name, Value *result);
+const char *ui_component_forward(UiBlueprintInstanceContext context, ObjectHandle owner, uint32_t signal_index,
+                                 const Value *event, ObjectHandle *target, Value arguments[64], uint32_t *count);
+const char *ui_component_validate_signal(UiBlueprintInstanceContext context, ObjectHandle owner, uint32_t signal_index,
+                                         const Value *arguments);
 
 #endif

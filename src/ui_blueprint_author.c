@@ -1,6 +1,7 @@
 #include "ui_blueprint_author.h"
 #include "archive.h"
 #include "ui_asset.h"
+#include "ui_contract.h"
 #include "paths.h"
 
 #include <errno.h>
@@ -38,7 +39,7 @@ typedef struct {
     Arena storage;
     const char *root;
     Text path;
-    bool authoring, tried_snapshot;
+    bool authoring, tried_snapshot, requires_v3;
     uint32_t snapshot_next;
     Text source;
     LinkedBlueprint snapshot;
@@ -55,6 +56,8 @@ typedef struct {
     AUTHOR_TABLE(UiBlueprintReference) refs;
     AUTHOR_TABLE(UiBlueprintComponent) components;
     AUTHOR_TABLE(LinkedBlueprint) links;
+    AUTHOR_TABLE(FileBytes) blobs;
+    AUTHOR_TABLE(UiBlueprintMetadata) metadata;
 } BlueprintAuthor;
 
 static bool author_error(BlueprintAuthor *author, const char *message)
@@ -162,6 +165,89 @@ static bool resource_record(BlueprintAuthor *author, UiBlueprintResource resourc
     }
     *result = (uint32_t)author->resources.count;
     return VECTOR_PUSH(&author->resources, resource) || author_error(author, "out of memory storing blueprint resource");
+}
+
+static const char *contract_resource(void *context, bool image, Text path, Rect region, bool has_region)
+{
+    BlueprintAuthor *author = context;
+    UiBlueprintResource resource = {.kind = image ? UI_BLUEPRINT_IMAGE : UI_BLUEPRINT_FILE,
+                                    .region = region, .has_region = has_region};
+    uint32_t index;
+    if (!intern_asset(author, path, &resource.path) || !resource_record(author, resource, &index))
+        return author->error;
+    return NULL;
+}
+
+static bool append_metadata(BlueprintAuthor *author, uint32_t node, UiBlueprintMetadataKind kind, FileBytes bytes)
+{
+    uint32_t blob = 0;
+    for (; blob < author->blobs.count; ++blob) {
+        FileBytes existing = author->blobs.data[blob];
+        if (existing.count == bytes.count && !memcmp(existing.data, bytes.data, bytes.count)) break;
+    }
+    if (blob == author->blobs.count) {
+        uint8_t *data = author_storage(author, bytes.count);
+        if (!data) return author_error(author, "out of memory copying component metadata");
+        memcpy(data, bytes.data, bytes.count);
+        if (!VECTOR_PUSH(&author->blobs, ((FileBytes){.data = data, .count = bytes.count})))
+            return author_error(author, "out of memory storing component metadata");
+    }
+    author->requires_v3 = true;
+    return VECTOR_PUSH(&author->metadata, ((UiBlueprintMetadata){.node = node, .blob = blob, .kind = kind})) ||
+           author_error(author, "out of memory indexing component metadata");
+}
+
+static bool append_metadata_value(BlueprintAuthor *author, uint32_t node, UiBlueprintMetadataKind kind, Value value)
+{
+    if (value.kind == VALUE_NIL) return true;
+    FileBytes bytes = {0};
+    const char *error = ui_contract_encode(author->heap, value, &bytes);
+    bool success = error ? author_error(author, error) : append_metadata(author, node, kind, bytes);
+    free(bytes.data);
+    return success;
+}
+
+static bool append_contract(BlueprintAuthor *author, uint32_t node, Value contract)
+{
+    if (contract.kind == VALUE_NIL) return true;
+    const char *error = ui_contract_validate(author->heap, contract, author->detail);
+    if (!error) error = ui_contract_visit_resources(author->heap, contract, contract_resource, author);
+    return error ? author_error(author, error) : append_metadata_value(author, node, UI_BLUEPRINT_CONTRACT, contract);
+}
+
+static bool validate_overrides(BlueprintAuthor *author, const UiBlueprint *definition, uint32_t scope, Value overrides)
+{
+    if (overrides.kind == VALUE_NIL) return true;
+    size_t count;
+    if (!table_size(author, overrides, &count)) return false;
+    if (!count) return true;
+    const FileBytes *bytes = ui_blueprint_metadata(definition, scope, UI_BLUEPRINT_CONTRACT);
+    if (!bytes) return author_error(author, "component has no public properties to override");
+    Heap schema = {0}, scratch = {0};
+    Value contract;
+    const char *error = ui_contract_decode(bytes, &schema, 0, (AllocationSite){0}, &contract);
+    if (!error) {
+        UiContractContext context = {.schema_heap = &schema, .contract = contract, .output_heap = &scratch};
+        Value properties = ui_contract_field(&schema, contract, "properties");
+        for (size_t i = 0; i < count && !error; ++i) {
+            HeapEntry entry;
+            if (!each_field(author, overrides, &entry, i)) break;
+            Value property = ui_contract_find_id(&schema, properties, value_string_text(entry.key));
+            if (property.kind != VALUE_DICT) error = "component override references a removed property";
+            else {
+                Value normalized;
+                error = ui_contract_copy_value(context, property, author->heap, entry.value, &normalized);
+                if (!error) {
+                    error = ui_contract_visit_value(context, property, &scratch, normalized, contract_resource, author);
+                    ui_contract_release_value(&scratch, normalized);
+                }
+            }
+            if (error) string_builder_append(author->detail, value_string_text(entry.key));
+        }
+    }
+    heap_destroy(&scratch);
+    heap_destroy(&schema);
+    return error ? author_error(author, error) : !author->error;
 }
 
 static bool read_resource(BlueprintAuthor *author, Value value, UiBlueprintResourceKind kind, uint32_t *result)
@@ -599,7 +685,7 @@ static bool copy_linked_property(BlueprintAuthor *author, const LinkedBlueprint 
 }
 
 static bool append_component(BlueprintAuthor *author, Text path, Text name,
-                             uint32_t parent, UiBlueprintRelation relation)
+                             uint32_t parent, UiBlueprintRelation relation, Value overrides, Value bindings)
 {
     if (!ui_blueprint_path(path)) return author_error(author, "expected a project-relative .ui component");
     uint32_t string;
@@ -640,7 +726,7 @@ static bool append_component(BlueprintAuthor *author, Text path, Text name,
         // Keep its link and relation; the editor labels the temporary control.
         uint32_t start = (uint32_t)author->nodes.count;
         UiKind kind = relation == UI_BLUEPRINT_TOOLTIP ? UI_TOOLTIP : UI_PANEL;
-        if (!VECTOR_PUSH(&author->components, ((UiBlueprintComponent){start, string})))
+        if (!VECTOR_PUSH(&author->components, ((UiBlueprintComponent){.node = start, .path = string, .name_overridden = name.data != NULL})))
             return author_error(author, "out of memory recording unavailable component");
         UiBlueprintNode node = {.kind = kind, .relation = relation, .parent = parent,
                                 .first_property = (uint32_t)author->properties.count};
@@ -648,13 +734,23 @@ static bool append_component(BlueprintAuthor *author, Text path, Text name,
             if (!push_property(author, instance_name)) return false;
             node.property_count = 1;
         }
-        return push_node(author, node);
+        return push_node(author, node) &&
+               append_metadata_value(author, start, UI_BLUEPRINT_OVERRIDES, overrides) &&
+               append_metadata_value(author, start, UI_BLUEPRINT_LINK_BINDINGS, bindings);
     }
     uint32_t start = (uint32_t)author->nodes.count;
     const UiBlueprint *def = &link->definition;
     if (end - first > UI_BLUEPRINT_NODE_LIMIT - start)
         return author_error(author, "linked blueprint exceeds the remaining node limit");
-    UiBlueprintComponent component = {.node = start, .path = string};
+    if (!validate_overrides(author, def, first, overrides)) return false;
+    UiBlueprintComponent component = {.node = start, .path = string, .name_overridden = name.data != NULL};
+    if (def->version >= 3) author->requires_v3 = true;
+    if (!component.name_overridden) {
+        const UiBlueprintNode *root = &def->nodes[first];
+        for (uint32_t j = 0; j < root->property_count; ++j) {
+            if (def->properties[root->first_property + j].id == UI_PROP_NAME) author->requires_v3 = true;
+        }
+    }
     if (!VECTOR_PUSH(&author->components, component)) return author_error(author, "out of memory recording blueprint component");
     for (uint32_t i = 0; i < def->component_count; ++i) {
         UiBlueprintComponent child = def->components[i];
@@ -695,7 +791,15 @@ static bool append_component(BlueprintAuthor *author, Text path, Text name,
         ref.inherited = true;
         if (!push_reference(author, ref)) return false;
     }
-    return true;
+    for (uint32_t i = 0; i < def->metadata_count; ++i) {
+        UiBlueprintMetadata entry = def->metadata[i];
+        if (entry.node < first || entry.node >= end) continue;
+        if (entry.node == first && (entry.kind == UI_BLUEPRINT_OVERRIDES || entry.kind == UI_BLUEPRINT_LINK_BINDINGS))
+            continue;
+        if (!append_metadata(author, entry.node - first + start, entry.kind, def->blobs[entry.blob])) return false;
+    }
+    return append_metadata_value(author, start, UI_BLUEPRINT_OVERRIDES, overrides) &&
+           append_metadata_value(author, start, UI_BLUEPRINT_LINK_BINDINGS, bindings);
 }
 
 static bool linked_name(BlueprintAuthor *author, Value properties, Text *name)
@@ -708,11 +812,14 @@ static bool linked_name(BlueprintAuthor *author, Value properties, Text *name)
     if (count != 1 || !each_field(author, properties, &entry, 0) ||
         !same_key(value_string_text(entry.key), "name"))
         return author_error(author, "a linked blueprint instance can only override its name");
-    return string_field(author, entry.value, name, "blueprint instance name must be a string");
+    if (!string_field(author, entry.value, name, "blueprint instance name must be a string")) return false;
+    if (!name->data) name->data = "";
+    return true;
 }
 
 typedef struct {
     Value control, properties, refs, children, tooltip, item_template, component;
+    Value contract, bindings, overrides;
 } AuthoredNode;
 
 static bool node_fields(BlueprintAuthor *author, Value record, AuthoredNode *fields)
@@ -721,6 +828,7 @@ static bool node_fields(BlueprintAuthor *author, Value record, AuthoredNode *fie
     if (!table_size(author, record, &count)) return false;
     *fields = (AuthoredNode){
         .control.kind = VALUE_NIL, .properties.kind = VALUE_NIL, .refs.kind = VALUE_NIL,
+        .contract.kind = VALUE_NIL, .bindings.kind = VALUE_NIL, .overrides.kind = VALUE_NIL,
         .children.kind = VALUE_NIL, .tooltip.kind = VALUE_NIL, .item_template.kind = VALUE_NIL, .component.kind = VALUE_NIL,
     };
     for (size_t i = 0; i < count; ++i) {
@@ -734,6 +842,9 @@ static bool node_fields(BlueprintAuthor *author, Value record, AuthoredNode *fie
         else if (same_key(name, "tooltip")) fields->tooltip = entry.value;
         else if (same_key(name, "item_template")) fields->item_template = entry.value;
         else if (same_key(name, "component")) fields->component = entry.value;
+        else if (same_key(name, "contract")) fields->contract = entry.value;
+        else if (same_key(name, "bindings")) fields->bindings = entry.value;
+        else if (same_key(name, "overrides")) fields->overrides = entry.value;
         else {
             string_builder_append(author->detail, name);
             return author_error(author, "unknown blueprint node field");
@@ -752,11 +863,12 @@ static bool compile_node(BlueprintAuthor *author, Value record, uint32_t parent,
     if (!node_fields(author, record, &fields) || !read_references(author, fields.refs, index, scope)) return false;
     if (fields.component.kind != VALUE_NIL) {
         if (fields.control.kind != VALUE_NIL || fields.children.kind != VALUE_NIL ||
-            fields.tooltip.kind != VALUE_NIL || fields.item_template.kind != VALUE_NIL)
+            fields.tooltip.kind != VALUE_NIL || fields.item_template.kind != VALUE_NIL || fields.contract.kind != VALUE_NIL)
             return author_error(author, "linked blueprint instances use component, name and legacy references");
         Text path, name = {0};
         return string_field(author, fields.component, &path, "blueprint component must be a .ui asset path") &&
-               linked_name(author, fields.properties, &name) && append_component(author, path, name, parent, relation);
+               linked_name(author, fields.properties, &name) && append_component(author, path, name, parent, relation,
+                            fields.overrides, fields.bindings);
     }
     if (value_type(fields.control) != TYPE_UI_CONTROL || fields.control.as.enumeration.integer < 0 ||
         fields.control.as.enumeration.integer >= UI_CONTROL_COUNT || fields.control.as.enumeration.integer == UI_ALL)
@@ -765,7 +877,12 @@ static bool compile_node(BlueprintAuthor *author, Value record, uint32_t parent,
         .kind = (UiKind)fields.control.as.enumeration.integer, .relation = relation,
         .parent = parent, .first_property = (uint32_t)author->properties.count,
     };
-    if (!read_properties(author, &node, fields.properties) || !push_node(author, node)) return false;
+    if (fields.overrides.kind != VALUE_NIL) return author_error(author, "only linked components can have public property overrides");
+    if (fields.contract.kind != VALUE_NIL && index != scope)
+        return author_error(author, "public properties belong to blueprint or item template roots");
+    if (!read_properties(author, &node, fields.properties) || !push_node(author, node) ||
+        !append_contract(author, index, fields.contract) ||
+        !append_metadata_value(author, index, UI_BLUEPRINT_BINDINGS, fields.bindings)) return false;
     if (fields.children.kind != VALUE_NIL) {
         size_t count;
         if (!array_count(author, fields.children, UI_CHILD_LIMIT, &count)) return false;
@@ -801,8 +918,17 @@ static int order_references(const void *left, const void *right)
     return (a->name > b->name) - (a->name < b->name);
 }
 
+static int order_metadata(const void *left, const void *right)
+{
+    const UiBlueprintMetadata *a = left, *b = right;
+    if (a->node != b->node) return a->node < b->node ? -1 : 1;
+    return (a->kind > b->kind) - (a->kind < b->kind);
+}
+
 static bool normalize_strings(BlueprintAuthor *author)
 {
+    if (author->metadata.count)
+        qsort(author->metadata.data, author->metadata.count, sizeof *author->metadata.data, order_metadata);
     if (!author->strings.count) return true;
     size_t count = author->strings.count;
     SortedString *sorted = author_storage(author, count * sizeof *sorted);
@@ -837,6 +963,8 @@ static void destroy_author(BlueprintAuthor *author)
     free(author->properties.data);
     free(author->refs.data);
     free(author->components.data);
+    free(author->metadata.data);
+    free(author->blobs.data);
     heap_destroy(&author->indices);
     arena_destroy(&author->storage);
 }
@@ -856,6 +984,7 @@ static const char *compile_tree(Heap *heap, Value tree, const char *root, Text p
                  normalize_strings(&author);
     if (ready) {
         UiBlueprint definition = {
+            .version = author.requires_v3 ? 3 : 2,
             .strings = author.strings.data, .string_count = (uint32_t)author.strings.count,
             .resources = author.resources.data, .resource_count = (uint32_t)author.resources.count,
             .patches = author.patches.data, .patch_count = (uint32_t)author.patches.count,
@@ -863,6 +992,8 @@ static const char *compile_tree(Heap *heap, Value tree, const char *root, Text p
             .properties = author.properties.data, .property_count = (uint32_t)author.properties.count,
             .refs = author.refs.data, .ref_count = (uint32_t)author.refs.count,
             .components = author.components.data, .component_count = (uint32_t)author.components.count,
+            .metadata = author.metadata.data, .metadata_count = (uint32_t)author.metadata.count,
+            .blobs = author.blobs.data, .blob_count = (uint32_t)author.blobs.count,
         };
         if (author.authoring) {
             error = ui_blueprint_check_structure(root, path, &definition, detail);
@@ -899,6 +1030,7 @@ typedef struct {
     uint32_t node, component;
     const uint32_t *first_ref, *next_ref;
     HeapStatus status;
+    const char *error;
 } BlueprintReader;
 
 static bool make_document_dict(BlueprintReader *reader, Value *value)
@@ -1074,6 +1206,16 @@ static bool document_children(BlueprintReader *reader, Value owner, uint32_t ind
     return ok;
 }
 
+static bool document_metadata(BlueprintReader *reader, Value owner, uint32_t index,
+                              UiBlueprintMetadataKind kind, const char *field)
+{
+    const FileBytes *bytes = ui_blueprint_metadata(reader->definition, index, kind);
+    if (!bytes) return true;
+    Value value;
+    reader->error = ui_contract_decode(bytes, reader->heap, reader->frame, reader->site, &value);
+    return !reader->error && put_field(reader, owner, field, value);
+}
+
 static bool decode_document_node(BlueprintReader *reader, Value *result)
 {
     const UiBlueprint *def = reader->definition;
@@ -1083,9 +1225,12 @@ static bool decode_document_node(BlueprintReader *reader, Value *result)
     while (reader->component < def->component_count && def->components[reader->component].node < index) ++reader->component;
     bool ok = document_references(reader, value, index);
     if (ok && reader->component < def->component_count && def->components[reader->component].node == index) {
-        ok = put_text(reader, value, "component", def->components[reader->component++].path);
+        const UiBlueprintComponent *component = &def->components[reader->component++];
+        ok = put_text(reader, value, "component", component->path) &&
+             document_metadata(reader, value, index, UI_BLUEPRINT_OVERRIDES, "overrides") &&
+             document_metadata(reader, value, index, UI_BLUEPRINT_LINK_BINDINGS, "bindings");
         const UiBlueprintNode *node = &def->nodes[index];
-        for (uint32_t i = 0; ok && i < node->property_count; ++i) {
+        for (uint32_t i = 0; ok && component->name_overridden && i < node->property_count; ++i) {
             const UiBlueprintProperty *property = &def->properties[node->first_property + i];
             if (property->id == UI_PROP_NAME) {
                 Value properties;
@@ -1102,6 +1247,8 @@ static bool decode_document_node(BlueprintReader *reader, Value *result)
         UiBlueprintNode node = def->nodes[index];
         Value control = {.kind = VALUE_ENUM, .as.enumeration = {TYPE_UI_CONTROL, node.kind}};
         ok = put_field(reader, value, "control", control) && document_properties(reader, value, node) &&
+             document_metadata(reader, value, index, UI_BLUEPRINT_CONTRACT, "contract") &&
+             document_metadata(reader, value, index, UI_BLUEPRINT_BINDINGS, "bindings") &&
              document_children(reader, value, index);
     }
     if (ok) *result = value;
@@ -1125,7 +1272,7 @@ static const char *open_tree(Heap *heap, uint64_t frame, AllocationSite site, co
         }
         BlueprintReader reader = {.heap = heap, .frame = frame, .site = site, .definition = definition,
                                   .first_ref = first, .next_ref = next};
-        if (!decode_document_node(&reader, tree)) error = heap_status_message(reader.status);
+        if (!decode_document_node(&reader, tree)) error = reader.error ? reader.error : heap_status_message(reader.status);
     }
     free(next);
     free(first);

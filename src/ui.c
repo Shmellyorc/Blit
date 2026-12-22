@@ -285,6 +285,7 @@ void ui_destroy(UiNode *node)
     if (node->node_overrides) ui_free_collection(node->node_overrides->collection);
     if (node->node_overrides) ui_free_file_dialog(node->node_overrides->file_dialog);
     if (node->node_overrides) ui_blueprint_free_refs(node->node_overrides->blueprint_refs);
+    if (node->node_overrides) ui_component_destroy(node->node_overrides->component_instance);
     if (node->node_overrides) ui_destroy_item_template(node->node_overrides->item_template);
     ui_destroy_node_overrides(node->node_overrides);
     for (size_t i = 0; i < node->choice_count; ++i) {

@@ -8,12 +8,21 @@ typedef struct {
     uint64_t registrar;
 } SignalListener;
 
+typedef struct {
+    ObjectHandle owner;
+    uint32_t signal;
+} SignalForward;
+
 typedef struct SignalState {
     const SignalInfo *definition;
     SignalListener *listeners;
     size_t count;
     size_t capacity;
     size_t emitting;
+    SignalForward *forwards;
+    size_t forward_count, forward_capacity;
+    ObjectHandle contract_owner;
+    uint32_t contract_signal;
 } SignalState;
 
 SignalState *signal_create(const SignalInfo *definition);

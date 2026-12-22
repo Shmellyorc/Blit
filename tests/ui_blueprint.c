@@ -1,4 +1,6 @@
 #include "ui_blueprint.h"
+#include "ui_contract.h"
+#include "json.h"
 #include "ui_blueprint_runtime.h"
 #include "ui_internal.h"
 #include "binary.h"
@@ -67,7 +69,7 @@ static void test_corruption(void)
     damaged = file;
     damaged.data[8] = UI_BLUEPRINT_VERSION + 1;
     check_error(ui_blueprint_decode(&damaged, &result), "unsupported UI blueprint version");
-    damaged.data[8] = UI_BLUEPRINT_VERSION;
+    damaged.data[8] = 2;
     damaged.data[10] = 1;
     check_error(ui_blueprint_decode(&damaged, &result), "unsupported UI blueprint flags");
     damaged.data[10] = 0;
@@ -108,13 +110,90 @@ static void test_legacy_scope(void)
     const UiBlueprintReference *ref = ui_blueprint_reference(&definition, 0, text_from_cstr("node"));
     CHECK(ref && ref->node == 0 && !ref->inherited);
     CHECK(!ui_blueprint_encode(&definition, &converted));
-    CHECK(converted.data[8] == UI_BLUEPRINT_VERSION);
+    CHECK(converted.data[8] == 2);
     CHECK(!ui_blueprint_decode(&converted, &current));
     ref = ui_blueprint_reference(&current, 0, text_from_cstr("node"));
     CHECK(ref && ref->node == 0 && !ref->inherited);
     ui_blueprint_destroy(&current);
     ui_blueprint_destroy(&definition);
     free(converted.data);
+}
+
+static Value parse_contract(Heap *heap, const char *json)
+{
+    Value value;
+    size_t offset;
+    CHECK(!json_parse(heap, text_from_cstr(json), 0, (AllocationSite){0}, &value, &offset));
+    return value;
+}
+
+static void test_contract_values(void)
+{
+    Heap schema = {0}, runtime = {0};
+    Value contract = parse_contract(&schema,
+        "{\"enums\":[{\"id\":\"e1\",\"name\":\"Kind\",\"values\":[{\"id\":\"m1\",\"name\":\"RED\"},"
+        "{\"id\":\"m2\",\"name\":\"GREEN\"}]}],"
+        "\"dictionaries\":[{\"id\":\"d1\",\"name\":\"Item\",\"fields\":["
+        "{\"id\":\"f1\",\"name\":\"name\",\"type\":\"string\",\"default\":\"Apple\"},"
+        "{\"id\":\"f2\",\"name\":\"kind\",\"type\":\"enum\",\"definition\":\"e1\",\"default\":\"m1\"}]}],"
+        "\"properties\":[{\"id\":\"p1\",\"name\":\"items\",\"type\":\"dict\",\"definition\":\"d1\","
+        "\"array\":true,\"default\":[{}]}]}");
+    StringBuilder detail = {0};
+    CHECK(!ui_contract_validate(&schema, contract, &detail));
+    Value properties = ui_contract_field(&schema, contract, "properties");
+    Value property = ui_contract_find_name(&schema, properties, text_from_cstr("items"));
+    UiContractContext context = {.schema_heap = &schema, .contract = contract, .output_heap = &runtime};
+    Value first, second, item;
+    Value defaults = ui_contract_field(&schema, property, "default");
+    CHECK(!ui_contract_copy_value(context, property, &schema, defaults, &first));
+    CHECK(!ui_contract_copy_value(context, property, &schema, defaults, &second));
+    CHECK(heap_array_get(&runtime, first, 0, &item) == HEAP_OK);
+    CHECK(text_equal(value_string_text(ui_contract_field(&runtime, item, "name")), text_from_cstr("Apple")));
+    CHECK(heap_dict_set(&runtime, item, value_string(text_from_cstr("name")), value_string(text_from_cstr("Pear")), TYPE_ANY) == HEAP_OK);
+    CHECK(heap_array_get(&runtime, second, 0, &item) == HEAP_OK);
+    CHECK(text_equal(value_string_text(ui_contract_field(&runtime, item, "name")), text_from_cstr("Apple")));
+    Value invalid = parse_contract(&runtime, "[{\"kind\":\"unknown\"}]"), result;
+    CHECK(ui_contract_copy_value(context, property, &runtime, invalid, &result));
+    FileBytes bytes = {0};
+    CHECK(!ui_contract_encode(&schema, contract, &bytes));
+    CHECK(!ui_contract_decode(&bytes, &runtime, 0, (AllocationSite){0}, &result));
+    CHECK(!ui_contract_validate(&runtime, result, &detail));
+    free(bytes.data);
+    Value duplicate = parse_contract(&schema, "{\"properties\":[{\"id\":\"x\",\"name\":\"a\","
+        "\"type\":\"number\",\"default\":1},{\"id\":\"x\",\"name\":\"b\",\"type\":\"number\",\"default\":2}]}");
+    CHECK(ui_contract_validate(&schema, duplicate, &detail));
+    heap_destroy(&runtime);
+    heap_destroy(&schema);
+    string_builder_destroy(&detail);
+}
+
+static void test_contract_metadata(void)
+{
+    UiBlueprintNode root = {.kind = UI_PANEL, .parent = UI_BLUEPRINT_NONE};
+    uint8_t bytes[] = {0, 1, 2, 255};
+    FileBytes blob = {.data = bytes, .count = sizeof bytes};
+    UiBlueprintMetadata records[] = {
+        {.node = 0, .kind = UI_BLUEPRINT_CONTRACT, .blob = 0},
+        {.node = 0, .kind = UI_BLUEPRINT_BINDINGS, .blob = 0},
+    };
+    UiBlueprint definition = {.nodes = &root, .node_count = 1, .blobs = &blob, .blob_count = 1,
+        .metadata = records, .metadata_count = 2};
+    FileBytes file, rewritten;
+    UiBlueprint decoded = {0};
+    CHECK(!ui_blueprint_encode(&definition, &file));
+    CHECK(file.data[8] == 3);
+    CHECK(!ui_blueprint_decode(&file, &decoded));
+    const FileBytes *contract = ui_blueprint_metadata(&decoded, 0, UI_BLUEPRINT_CONTRACT);
+    CHECK(contract && contract->count == sizeof bytes && !memcmp(contract->data, bytes, sizeof bytes));
+    CHECK(ui_blueprint_metadata(&decoded, 0, UI_BLUEPRINT_BINDINGS) == contract);
+    CHECK(!ui_blueprint_metadata(&decoded, 0, UI_BLUEPRINT_OVERRIDES));
+    CHECK(!ui_blueprint_encode(&decoded, &rewritten));
+    CHECK(rewritten.count == file.count && !memcmp(rewritten.data, file.data, file.count));
+    ui_blueprint_destroy(&decoded);
+    free(rewritten.data);
+    free(file.data);
+    records[1].kind = UI_BLUEPRINT_CONTRACT;
+    CHECK(ui_blueprint_encode(&definition, &file));
 }
 
 static void test_round_trip(void)
@@ -158,7 +237,7 @@ static void test_round_trip(void)
         {.id = UI_PROP_ITEM_SIZE, .as.value = {.kind = VALUE_VEC2, .as.vec2 = {0, 28}}},
     };
     UiBlueprintReference refs[] = {{.name = 0, .node = 8}, {.name = 5, .node = 1}, {.name = 5, .node = 6, .scope = 5}};
-    UiBlueprintComponent components[] = {{1, 1}};
+    UiBlueprintComponent components[] = {{.node = 1, .path = 1}};
     UiBlueprint definition = {
         .strings = strings, .string_count = 8,
         .resources = resources, .resource_count = 3,
@@ -553,7 +632,7 @@ static void write_runtime_fixture(const char *path, bool invalid)
         {.name = 3, .node = 3}, {.name = 5, .node = 2}, {.name = 7, .node = 6},
         {.name = 9, .node = 5}, {.name = 10, .node = 7}, {.name = 11, .node = 10},
     };
-    UiBlueprintComponent component = {1, 1};
+    UiBlueprintComponent component = {.node = 1, .path = 1};
     UiBlueprint definition = {
         .strings = strings, .string_count = sizeof strings / sizeof *strings,
         .resources = resources, .resource_count = sizeof resources / sizeof *resources,
@@ -576,6 +655,8 @@ int main(int argc, char **argv)
     }
     test_corruption();
     test_legacy_scope();
+    test_contract_values();
+    test_contract_metadata();
     test_round_trip();
     test_prepared_collections();
     test_theme_edit_layout();

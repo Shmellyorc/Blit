@@ -202,7 +202,8 @@ static bool asset_path(BlueprintCodec *codec, uint32_t *index, const char *suffi
 static bool codec_resource(BlueprintCodec *codec, UiBlueprintResource *res)
 {
     uint8_t kind = (uint8_t)res->kind;
-    if ((unsigned)res->kind > UI_BLUEPRINT_THEME || !byte_word(codec, &kind) || kind > UI_BLUEPRINT_THEME)
+    unsigned limit = codec->version >= 3 ? UI_BLUEPRINT_FILE : UI_BLUEPRINT_THEME;
+    if ((unsigned)res->kind > limit || !byte_word(codec, &kind) || kind > limit)
         return invalid(codec, "invalid UI blueprint resource type");
     res->kind = (UiBlueprintResourceKind)kind;
     if (!asset_path(codec, &res->path, kind == UI_BLUEPRINT_THEME ? ".uitheme" : NULL)) return false;
@@ -589,16 +590,59 @@ static bool codec_components(BlueprintCodec *codec)
 {
     UiBlueprint *def = &codec->definition;
     def->components = codec_table(codec, def->components, &def->component_count, def->node_count,
-                                  sizeof *def->components, 2);
+                                  sizeof *def->components, codec->version >= 3 ? 3 : 2);
     if (codec->error) return false;
     for (uint32_t i = 0; i < def->component_count; ++i) {
         UiBlueprintComponent component = def->components[i];
         if (!index_word(codec, &component.node)) return false;
         if (codec->read == BLUEPRINT_RUNTIME ? !text_index(codec, &component.path) :
                                              !asset_path(codec, &component.path, ".ui")) return false;
+        if (codec->version >= 3) {
+            uint8_t flags = (uint8_t)component.name_overridden;
+            if (!byte_word(codec, &flags) || flags > 1) return invalid(codec, "invalid UI blueprint component flags");
+            component.name_overridden = flags != 0;
+        } else if (codec->input) component.name_overridden = true;
         if (component.node >= def->node_count || (i && def->components[i - 1].node >= component.node))
             return invalid(codec, "UI blueprint component roots must be valid, unique and sorted");
         if (codec->input) def->components[i] = component;
+    }
+    return true;
+}
+
+static bool codec_metadata(BlueprintCodec *codec)
+{
+    UiBlueprint *def = &codec->definition;
+    if (codec->version < 3) return true;
+    uint32_t limit = UI_BLUEPRINT_NODE_LIMIT * UI_BLUEPRINT_METADATA_KIND_COUNT;
+    def->blobs = codec_table(codec, def->blobs, &def->blob_count, limit, sizeof *def->blobs, 2);
+    if (codec->error) return false;
+    for (uint32_t i = 0; i < def->blob_count; ++i) {
+        FileBytes blob = def->blobs[i];
+        if (blob.count > UI_BLUEPRINT_SIZE_LIMIT) return invalid(codec, "UI blueprint metadata exceeds its size limit");
+        uint32_t length = (uint32_t)blob.count;
+        if (!section_count(codec, &length, (uint32_t)UI_BLUEPRINT_SIZE_LIMIT, 1) || !length)
+            return invalid(codec, "invalid UI blueprint metadata blob size");
+        if (codec->input) {
+            const uint8_t *bytes = consume(codec, length);
+            uint8_t *storage = bytes ? decode_storage(codec, length) : NULL;
+            if (!storage) return false;
+            memcpy(storage, bytes, length);
+            def->blobs[i] = (FileBytes){.data = storage, .count = length};
+        } else if (!blob.data || !append(codec, blob.data, length))
+            return invalid(codec, "missing UI blueprint metadata blob");
+    }
+    def->metadata = codec_table(codec, def->metadata, &def->metadata_count, limit, sizeof *def->metadata, 3);
+    if (codec->error) return false;
+    for (uint32_t i = 0; i < def->metadata_count; ++i) {
+        UiBlueprintMetadata entry = def->metadata[i];
+        uint8_t kind = (uint8_t)entry.kind;
+        const UiBlueprintMetadata *previous = i ? &def->metadata[i - 1] : NULL;
+        if (!index_word(codec, &entry.node) || !byte_word(codec, &kind) || !index_word(codec, &entry.blob)) return false;
+        if (entry.node >= def->node_count || kind >= UI_BLUEPRINT_METADATA_KIND_COUNT || entry.blob >= def->blob_count ||
+            (previous && (previous->node > entry.node || (previous->node == entry.node && previous->kind >= kind))))
+            return invalid(codec, "UI blueprint metadata records must identify unique, sorted nodes and fields");
+        entry.kind = (UiBlueprintMetadataKind)kind;
+        if (codec->input) def->metadata[i] = entry;
     }
     return true;
 }
@@ -685,7 +729,7 @@ static bool codec_definition(BlueprintCodec *codec)
     UiBlueprintTopology *topology = codec->read == BLUEPRINT_RUNTIME ?
         decode_storage(codec, def->node_count * sizeof *topology) : calloc(def->node_count, sizeof *topology);
     if (!topology) return invalid(codec, "out of memory reading UI blueprint hierarchy");
-    bool valid = codec_nodes(codec, topology) && codec_references(codec, topology) && codec_components(codec) &&
+    bool valid = codec_nodes(codec, topology) && codec_references(codec, topology) && codec_components(codec) && codec_metadata(codec) &&
                  (!codec->input || index_node_names(codec, topology));
     if (codec->read == BLUEPRINT_RUNTIME) def->topology = topology;
     else free(topology);
@@ -694,7 +738,8 @@ static bool codec_definition(BlueprintCodec *codec)
 
 const char *ui_blueprint_encode(const UiBlueprint *definition, FileBytes *file)
 {
-    BlueprintCodec codec = {.version = UI_BLUEPRINT_VERSION, .definition = *definition};
+    uint32_t version = definition->version >= 3 || definition->metadata_count || definition->blob_count ? 3 : 2;
+    BlueprintCodec codec = {.version = version, .definition = *definition};
     uint8_t header[BLUEPRINT_HEADER] = {0};
     if (!append(&codec, header, sizeof header) || !codec_definition(&codec)) {
         free(codec.output.data);
@@ -703,7 +748,7 @@ const char *ui_blueprint_encode(const UiBlueprint *definition, FileBytes *file)
     uint8_t *bytes = codec.output.data;
     size_t body_size = codec.output.count - BLUEPRINT_HEADER;
     memcpy(bytes, blueprint_magic, sizeof blueprint_magic);
-    binary_store_word(bytes + 8, 2, true, UI_BLUEPRINT_VERSION);
+    binary_store_word(bytes + 8, 2, true, version);
     binary_store_word(bytes + 12, 4, true, body_size);
     binary_store_word(bytes + 16, 4, true, crc32(0, bytes + BLUEPRINT_HEADER, (uInt)body_size));
     *file = codec.output;
@@ -723,12 +768,29 @@ static const char *decode(const FileBytes *file, UiBlueprint *definition, Bluepr
     if (binary_load_word(bytes + 16, 4, true) != crc32(0, bytes + BLUEPRINT_HEADER, (uInt)body_size))
         return "UI blueprint checksum mismatch";
     BlueprintCodec codec = {.input = bytes, .read = read, .version = version, .position = BLUEPRINT_HEADER, .end = file->count};
+    codec.definition.version = version;
     bool valid = read == BLUEPRINT_RESOURCES ? codec_resources(&codec) : codec_definition(&codec) && codec.position == codec.end;
     if (!valid) {
         ui_blueprint_destroy(&codec.definition);
         return codec.error ? codec.error : "trailing bytes in UI blueprint";
     }
     *definition = codec.definition;
+    return NULL;
+}
+
+const FileBytes *ui_blueprint_metadata(const UiBlueprint *definition, uint32_t node, UiBlueprintMetadataKind kind)
+{
+    uint32_t low = 0, high = definition->metadata_count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        const UiBlueprintMetadata *entry = &definition->metadata[middle];
+        if (entry->node < node || (entry->node == node && entry->kind < kind)) low = middle + 1;
+        else high = middle;
+    }
+    if (low < definition->metadata_count) {
+        const UiBlueprintMetadata *entry = &definition->metadata[low];
+        if (entry->node == node && entry->kind == kind) return &definition->blobs[entry->blob];
+    }
     return NULL;
 }
 

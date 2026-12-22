@@ -1428,6 +1428,15 @@ static const ParameterInfo ui_option_parameters[] = {
     GAME_PARAMETER("options", TYPE_ARRAY), GAME_PARAMETER("selected", TYPE_INT), GAME_PARAMETER("name", TYPE_STRING),
     GAME_PARAMETER("dropdown", TYPE_BOOL),
 };
+static const ParameterInfo ui_get_property_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("name", TYPE_STRING),
+};
+static const ParameterInfo ui_set_property_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("name", TYPE_STRING), GAME_PARAMETER("value", TYPE_ANY),
+};
+static const ParameterInfo ui_enum_value_parameters[] = {
+    GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("type", TYPE_STRING), GAME_PARAMETER("member", TYPE_STRING),
+};
 static const ParameterInfo ui_set_choices_parameters[] = {
     GAME_PARAMETER("node", TYPE_UI_NODE), GAME_PARAMETER("choices", TYPE_ARRAY),
     GAME_PARAMETER("selected", TYPE_INT),
@@ -2615,6 +2624,10 @@ const Native natives[NATIVE_COUNT] = {
     [NATIVE_UI_GRIDVIEW] = {TEXT("gridview"), ui_grid_view_parameters, 0, 1, TYPE_UI_NODE},
     [NATIVE_UI_SET_ITEMS] = {TEXT("set_items"), ui_items_parameters, 2, 5, TYPE_VOID},
     [NATIVE_UI_SET_CHOICES] = {TEXT("set_choices"), ui_set_choices_parameters, 2, 3, TYPE_VOID},
+    [NATIVE_UI_GET_PROPERTY] = {TEXT("get_property"), ui_get_property_parameters, 2, 2, TYPE_ANY},
+    [NATIVE_UI_SET_PROPERTY] = {TEXT("set_property"), ui_set_property_parameters, 3, 3, TYPE_VOID},
+    [NATIVE_UI_ENUM_VALUE] = {TEXT("enum_value"), ui_enum_value_parameters, 3, 3, TYPE_STRING},
+    [NATIVE_UI_COMPONENT_SIGNAL] = {TEXT("component_signal"), ui_get_property_parameters, 2, 2, TYPE_SIGNAL},
     [NATIVE_UI_ITEM_SELECTION] = {TEXT("item_selection"), ui_item_selection_parameters, 1, 1, TYPE_ARRAY},
     [NATIVE_UI_SET_ITEM] = {TEXT("set_item"), ui_set_item_parameters, 2, 4, TYPE_VOID},
     [NATIVE_UI_SELECT_ITEM] = {TEXT("select_item"), ui_select_item_parameters, 2, 3, TYPE_VOID},
@@ -2924,7 +2937,7 @@ NativeLibraryFunction native_library_function_at(const NativeLibrary *library, s
         {NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_HAS_FEATURE, NATIVE_SYSTEM_FEATURES},
         {NATIVE_SYSTEM_PLATFORM, NATIVE_SYSTEM_START_INSTANCE, NATIVE_SYSTEM_STOP_INSTANCE},
         {NATIVE_UI_PANEL, NATIVE_UI_SELECT_ON_FOCUS, NATIVE_UI_SELECT_ON_FOCUS},
-        {NATIVE_UI_PANEL, NATIVE_UI_SET_CHOICES, NATIVE_UI_SET_CHOICES},
+        {NATIVE_UI_PANEL, NATIVE_UI_SET_CHOICES, NATIVE_UI_COMPONENT_SIGNAL},
         {NATIVE_WINDOW_CREATE, NATIVE_WINDOW_GET_SCALE, NATIVE_WINDOW_GET_FPS_CAP},
         {NATIVE_FONT_DEFAULT, NATIVE_FONT_HAS_GLYPH, NATIVE_FONT_METRICS},
         {NATIVE_FONT_DEFAULT, NATIVE_FONT_TEXTURE_CELLS, NATIVE_FONT_TEXTURE_CELLS},

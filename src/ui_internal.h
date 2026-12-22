@@ -184,6 +184,7 @@ typedef struct UiNodeOverrides {
     UiDragBinding *drag;
     UiFileDialog *file_dialog;
     UiBlueprintRefs *blueprint_refs;
+    struct UiComponentInstance *component_instance;
     UiNode *binding_caption;
     UiNode *tooltip;
     uint64_t tooltip_delay;

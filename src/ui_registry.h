@@ -61,6 +61,7 @@ const char *ui_validate_range(UiRange range);
 Text ui_default_title(UiKind kind, Text name, bool directories);
 
 enum { UI_CHOICE_LIMIT = 256, UI_CHOICE_CAPTION_BYTES = 4096, UI_TEXT_RUN_LIMIT = 4096 };
+const SignalInfo *ui_event_definition(UiKind kind, UiEvent event);
 const char *ui_validate_choices(UiKind kind, size_t count, int64_t selected);
 
 /* Property IDs are persisted by blueprint assets. Add new entries at the end. */

@@ -20,6 +20,7 @@ void signal_destroy(SignalState *signal)
         value_release(signal->listeners[i].callback);
     }
     free(signal->listeners);
+    free(signal->forwards);
     free(signal);
 }
 

@@ -635,3 +635,59 @@ bool ui_valid_layout_options(UiLayoutOptions options)
            (unsigned)options.axis < UI_AXIS_COUNT && ui_property_number_valid(UI_PROP_RATIO, options.ratio) &&
            ui_property_number_valid(UI_PROP_SPLIT, options.split);
 }
+
+static const ParameterInfo ui_event_bool = {.name = {"value", 5}, .type = TYPE_BOOL};
+static const ParameterInfo ui_event_float = {.name = {"value", 5}, .type = TYPE_FLOAT};
+static const ParameterInfo ui_event_int = {.name = {"value", 5}, .type = TYPE_INT};
+static const ParameterInfo ui_event_color = {.name = {"value", 5}, .type = TYPE_COLOR};
+static const ParameterInfo ui_event_text = {.name = {"text", 4}, .type = TYPE_STRING};
+static const SignalInfo ui_pressed_info = {.name = {"pressed", 7}};
+static const SignalInfo ui_focused_info = {.name = {"focused", 7}};
+static const SignalInfo ui_blurred_info = {.name = {"blurred", 7}};
+static const SignalInfo ui_toggle_info = {.name = {"changed", 7}, .parameters = &ui_event_bool, .count = 1};
+static const SignalInfo ui_range_info = {.name = {"changed", 7}, .parameters = &ui_event_float, .count = 1};
+static const SignalInfo ui_expansion_info = {.name = {"expansion_changed", 17}, .parameters = &ui_event_int, .count = 1};
+static const SignalInfo ui_drag_started_info = {.name = {"drag_started", 12}};
+static const SignalInfo ui_drag_entered_info = {.name = {"drag_entered", 12}};
+static const SignalInfo ui_drag_exited_info = {.name = {"drag_exited", 11}};
+static const SignalInfo ui_drag_ended_info = {.name = {"drag_ended", 10}, .parameters = &ui_event_bool, .count = 1};
+static const SignalInfo ui_item_activate_info = {.name = {"activated", 9}, .parameters = &ui_event_int, .count = 1};
+static const SignalInfo ui_option_info = {.name = {"changed", 7}, .parameters = &ui_event_int, .count = 1};
+static const SignalInfo ui_color_info = {.name = {"changed", 7}, .parameters = &ui_event_color, .count = 1};
+static const SignalInfo ui_edit_info = {.name = {"changed", 7}, .parameters = &ui_event_text, .count = 1};
+static const SignalInfo ui_submit_info = {.name = {"submitted", 9}, .parameters = &ui_event_text, .count = 1};
+
+const SignalInfo *ui_event_definition(UiKind kind, UiEvent event)
+{
+    if (!ui_event_supported(kind, event)) return NULL;
+    const SignalInfo *definition = NULL;
+    switch (event) {
+    case UI_EVENT_PRESSED: definition = &ui_pressed_info; break;
+    case UI_EVENT_FOCUSED: definition = &ui_focused_info; break;
+    case UI_EVENT_BLURRED: definition = &ui_blurred_info; break;
+    case UI_EVENT_ACTIVATED: definition = &ui_item_activate_info; break;
+    case UI_EVENT_EXPANSION_CHANGED: definition = &ui_expansion_info; break;
+    case UI_EVENT_DRAG_STARTED: definition = &ui_drag_started_info; break;
+    case UI_EVENT_DRAG_ENTERED: definition = &ui_drag_entered_info; break;
+    case UI_EVENT_DRAG_EXITED: definition = &ui_drag_exited_info; break;
+    case UI_EVENT_DRAG_ENDED: definition = &ui_drag_ended_info; break;
+    case UI_EVENT_SUBMITTED: definition = &ui_submit_info; break;
+    case UI_EVENT_CHANGED:
+        switch (kind) {
+        case UI_CHECKBOX: case UI_TOGGLESWITCH: case UI_BUTTON: case UI_TEXTUREBUTTON:
+        case UI_FOLDPANEL: case UI_POPUP: case UI_DIALOG: case UI_WINDOW: case UI_POPUPMENU: case UI_FILEDIALOG:
+            definition = &ui_toggle_info;
+            break;
+        case UI_SLIDER: case UI_HSLIDER: case UI_VSLIDER: case UI_PROGRESSBAR:
+        case UI_SCROLLBAR: case UI_HSCROLLBAR: case UI_VSCROLLBAR: case UI_SPINBOX: definition = &ui_range_info; break;
+        case UI_COLORPICKER: case UI_COLORPICKERBUTTON: definition = &ui_color_info; break;
+        case UI_LISTVIEW: case UI_GRIDVIEW: case UI_TREEVIEW:
+        case UI_OPTIONBUTTON: case UI_MENUBUTTON: case UI_TABPANEL: definition = &ui_option_info; break;
+        case UI_TEXTBOX: case UI_TEXTAREA: definition = &ui_edit_info; break;
+        default: break;
+        }
+        break;
+    default: break;
+    }
+    return definition;
+}

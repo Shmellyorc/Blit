@@ -248,6 +248,7 @@ Value heap_ui_ref(const UiNode *node);
 UiNode *heap_ui_node(const Heap *heap, ObjectHandle handle);
 HeapStatus heap_ui_signal(Heap *heap, Value node, UiEvent event, const SignalInfo *definition,
                           uint64_t frame, AllocationSite site, Value *result);
+HeapStatus heap_ui_adopt_value(Heap *heap, Value node, Value value);
 HeapStatus heap_ui_adopt_children(Heap *heap, Value parent, Value children);
 HeapStatus heap_ui_add(Heap *heap, Value parent, Value child, bool reparent);
 HeapStatus heap_ui_reserve(Heap *heap, Value parent, size_t children);

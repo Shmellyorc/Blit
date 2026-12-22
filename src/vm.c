@@ -57,6 +57,7 @@
 #include "particles.h"
 #include "ui_registry.h"
 #include "ui_blueprint_runtime.h"
+#include "ui_contract.h"
 #include "ui_blueprint_author.h"
 #include "ui_blueprint_project.h"
 #include "ui_workspace.h"
@@ -391,26 +392,6 @@ static const ParameterInfo animation_event_parameters[] = {
 };
 static const SignalInfo animation_event_info = {.name = {"event", 5}, .parameters = animation_event_parameters, .count = 2};
 static const SignalInfo animation_finished_info = {.name = {"finished", 8}};
-static const ParameterInfo ui_event_bool = {.name = {"value", 5}, .type = TYPE_BOOL};
-static const ParameterInfo ui_event_float = {.name = {"value", 5}, .type = TYPE_FLOAT};
-static const ParameterInfo ui_event_int = {.name = {"value", 5}, .type = TYPE_INT};
-static const ParameterInfo ui_event_color = {.name = {"value", 5}, .type = TYPE_COLOR};
-static const ParameterInfo ui_event_text = {.name = {"text", 4}, .type = TYPE_STRING};
-static const SignalInfo ui_pressed_info = {.name = {"pressed", 7}};
-static const SignalInfo ui_focused_info = {.name = {"focused", 7}};
-static const SignalInfo ui_blurred_info = {.name = {"blurred", 7}};
-static const SignalInfo ui_toggle_info = {.name = {"changed", 7}, .parameters = &ui_event_bool, .count = 1};
-static const SignalInfo ui_range_info = {.name = {"changed", 7}, .parameters = &ui_event_float, .count = 1};
-static const SignalInfo ui_expansion_info = {.name = {"expansion_changed", 17}, .parameters = &ui_event_int, .count = 1};
-static const SignalInfo ui_drag_started_info = {.name = {"drag_started", 12}};
-static const SignalInfo ui_drag_entered_info = {.name = {"drag_entered", 12}};
-static const SignalInfo ui_drag_exited_info = {.name = {"drag_exited", 11}};
-static const SignalInfo ui_drag_ended_info = {.name = {"drag_ended", 10}, .parameters = &ui_event_bool, .count = 1};
-static const SignalInfo ui_item_activate_info = {.name = {"activated", 9}, .parameters = &ui_event_int, .count = 1};
-static const SignalInfo ui_option_info = {.name = {"changed", 7}, .parameters = &ui_event_int, .count = 1};
-static const SignalInfo ui_color_info = {.name = {"changed", 7}, .parameters = &ui_event_color, .count = 1};
-static const SignalInfo ui_edit_info = {.name = {"changed", 7}, .parameters = &ui_event_text, .count = 1};
-static const SignalInfo ui_submit_info = {.name = {"submitted", 9}, .parameters = &ui_event_text, .count = 1};
 
 static void run_deferred(Vm *vm, Frame frame, Deferred deferred);
 static bool execute_guarded(Vm *vm, size_t minimum_frames, size_t catch_floor, bool block);
@@ -9138,35 +9119,7 @@ static bool ui_node_member_value(Vm *vm, const Frame *frame, Value value, Value 
     if (!available) {
         return runtime_error(vm, frame, "this UI node does not expose that signal");
     }
-    const SignalInfo *definition = NULL;
-    switch (event) {
-    case UI_EVENT_PRESSED: definition = &ui_pressed_info; break;
-    case UI_EVENT_FOCUSED: definition = &ui_focused_info; break;
-    case UI_EVENT_BLURRED: definition = &ui_blurred_info; break;
-    case UI_EVENT_ACTIVATED: definition = &ui_item_activate_info; break;
-    case UI_EVENT_EXPANSION_CHANGED: definition = &ui_expansion_info; break;
-    case UI_EVENT_DRAG_STARTED: definition = &ui_drag_started_info; break;
-    case UI_EVENT_DRAG_ENTERED: definition = &ui_drag_entered_info; break;
-    case UI_EVENT_DRAG_EXITED: definition = &ui_drag_exited_info; break;
-    case UI_EVENT_DRAG_ENDED: definition = &ui_drag_ended_info; break;
-    case UI_EVENT_SUBMITTED: definition = &ui_submit_info; break;
-    case UI_EVENT_CHANGED:
-        switch (ui_kind(node)) {
-        case UI_CHECKBOX: case UI_TOGGLESWITCH: case UI_BUTTON: case UI_TEXTUREBUTTON:
-        case UI_FOLDPANEL: case UI_POPUP: case UI_DIALOG: case UI_WINDOW: case UI_POPUPMENU: case UI_FILEDIALOG:
-            definition = &ui_toggle_info;
-            break;
-        case UI_SLIDER: case UI_HSLIDER: case UI_VSLIDER: case UI_PROGRESSBAR:
-        case UI_SCROLLBAR: case UI_HSCROLLBAR: case UI_VSCROLLBAR: case UI_SPINBOX: definition = &ui_range_info; break;
-        case UI_COLORPICKER: case UI_COLORPICKERBUTTON: definition = &ui_color_info; break;
-        case UI_LISTVIEW: case UI_GRIDVIEW: case UI_TREEVIEW:
-        case UI_OPTIONBUTTON: case UI_MENUBUTTON: case UI_TABPANEL: definition = &ui_option_info; break;
-        case UI_TEXTBOX: case UI_TEXTAREA: definition = &ui_edit_info; break;
-        default: break;
-        }
-        break;
-    default: break;
-    }
+    const SignalInfo *definition = ui_event_definition(ui_kind(node), event);
     if (!definition) {
         return runtime_error(vm, frame, "this UI node does not expose that signal");
     }
@@ -11115,6 +11068,17 @@ static bool native_ui(Vm *vm, const Frame *frame, NativeId operation, const Slot
         !ui_inside_tree(node, heap_ui_node(&vm->heap, vm->ui_binding_row)))
         return ui_failure(vm, frame, operation, "a row callback cannot access the rest of its layout tree");
     switch (operation) {
+    case NATIVE_UI_GET_PROPERTY: case NATIVE_UI_SET_PROPERTY: case NATIVE_UI_ENUM_VALUE: case NATIVE_UI_COMPONENT_SIGNAL: {
+        UiBlueprintInstanceContext context = {&vm->heap, frame->id, {&frame->fn->module->source, span}};
+        Text name = value_string_text(args[1].value);
+        if (operation == NATIVE_UI_GET_PROPERTY) failure = ui_component_get(context, node, name, result);
+        else if (operation == NATIVE_UI_SET_PROPERTY) {
+            UiAssets assets = {&vm->vfs, &vm->images, &vm->fonts};
+            failure = ui_component_set(context, assets, node, name, args[2].value);
+        } else if (operation == NATIVE_UI_ENUM_VALUE) failure = ui_component_enum(node, name, value_string_text(args[2].value), result);
+        else failure = ui_component_signal(node, name, result);
+        break;
+    }
     case NATIVE_UI_SET_CHOICES: {
         UiKind kind = ui_kind(node);
         if (kind != UI_OPTIONBUTTON && kind != UI_MENUBUTTON)
@@ -13638,7 +13602,9 @@ static bool execute_fixed_native(Vm *vm, const Frame *frame, NativeId id, const 
                               args[3].bound ? args[3].value.as.byte : UINT8_MAX);
         return true;
     case NATIVE_INPUT_DROPPED_FILES: return native_dropped_files(vm, frame, result);
-    case NATIVE_UI_SELECT_ON_FOCUS: case NATIVE_UI_SET_CHOICES: return native_ui(vm, frame, id, args, result);
+    case NATIVE_UI_SELECT_ON_FOCUS: case NATIVE_UI_SET_CHOICES:
+    case NATIVE_UI_GET_PROPERTY: case NATIVE_UI_SET_PROPERTY: case NATIVE_UI_ENUM_VALUE: case NATIVE_UI_COMPONENT_SIGNAL:
+        return native_ui(vm, frame, id, args, result);
     case NATIVE_UI_CONTROL_INFO: return native_ui_control_info(vm, frame, args, result);
     case NATIVE_UI_CONTROLS: return native_ui_controls(vm, frame, result);
     case NATIVE_UI_THEME_INFO: return native_ui_theme_info(vm, frame, result);
@@ -13939,7 +13905,7 @@ static unsigned native_mutation_arguments(NativeId id)
     case NATIVE_UI_SKIN: case NATIVE_UI_TYPOGRAPHY: case NATIVE_UI_SET_VALUE: case NATIVE_UI_DRAW:
     case NATIVE_UI_UPDATE: case NATIVE_UI_FOCUS: case NATIVE_UI_SELECT_ON_FOCUS: case NATIVE_UI_ACTIVATE: case NATIVE_UI_THEME_STYLE:
     case NATIVE_UI_THEME_COLORS: case NATIVE_UI_THEME_SKIN: case NATIVE_UI_SET_THEME:
-    case NATIVE_UI_SET_ITEMS: case NATIVE_UI_SET_CHOICES: case NATIVE_UI_SELECT_ITEM: case NATIVE_UI_SET_ITEM: case NATIVE_UI_SET_ITEM_EXPANDED:
+    case NATIVE_UI_SET_ITEMS: case NATIVE_UI_SET_CHOICES: case NATIVE_UI_SET_PROPERTY: case NATIVE_UI_SELECT_ITEM: case NATIVE_UI_SET_ITEM: case NATIVE_UI_SET_ITEM_EXPANDED:
     case NATIVE_UI_MOVE_TREE_ITEM: case NATIVE_UI_SET_ITEM_TEMPLATE: case NATIVE_UI_INVALIDATE_ITEM:
     case NATIVE_NET_CONNECT: case NATIVE_NET_SEND: case NATIVE_NET_DISCONNECT: case NATIVE_NET_TIMEOUT:
     case NATIVE_NET_POLL: case NATIVE_NET_FLUSH: case NATIVE_NET_CONNECTED: case NATIVE_NET_DISCONNECTED:
@@ -14007,6 +13973,8 @@ static unsigned native_temporary_collections(NativeId operation)
         return 1;
     case NATIVE_INPUT_BIND: case NATIVE_UI_MENUBUTTON: case NATIVE_UI_SET_ITEMS: case NATIVE_UI_SET_CHOICES:
         return 1u << 1;
+    case NATIVE_UI_SET_PROPERTY:
+        return 1u << 2;
     case NATIVE_RESOURCE_PRELOAD:
         return 3; // image and sound paths
     case NATIVE_ANIMATION_ADD:
@@ -14340,6 +14308,11 @@ static bool dispatch_signal(Vm *vm, Frame caller, ObjectHandle handle, SignalSta
             values[i] = slots[i].value;
             arguments[i].span = active_span(&caller);
         }
+        UiBlueprintInstanceContext context = {&vm->heap, caller.id, {&caller.fn->module->source, active_span(&caller)}};
+        if (signal->contract_owner.generation) {
+            const char *failure = ui_component_validate_signal(context, signal->contract_owner, signal->contract_signal, values);
+            if (failure) ok = runtime_error(vm, &caller, failure);
+        }
         CallSite ordered = {arguments, count};
         size_t limit = signal_begin(signal);
         ++vm->dispatch_depth;
@@ -14373,6 +14346,26 @@ static bool dispatch_signal(Vm *vm, Frame caller, ObjectHandle handle, SignalSta
                 }
             }
             value_release(listener);
+        }
+        for (size_t i = 0; ok && !vm->exit_requested; ++i) {
+            SignalState *current = heap_signal(&vm->heap, handle);
+            if (!current || i >= current->forward_count) break;
+            SignalForward forwarding = current->forwards[i];
+            ObjectHandle target;
+            Value forwarded[64];
+            uint32_t forwarded_count;
+            const char *failure = ui_component_forward(context, forwarding.owner, forwarding.signal, values,
+                                                       &target, forwarded, &forwarded_count);
+            if (failure) ok = runtime_error(vm, &caller, failure);
+            else if (target.generation) {
+                CallArgument parameters[64] = {0};
+                for (uint32_t j = 0; j < forwarded_count; ++j) parameters[j].span = active_span(&caller);
+                SignalState *destination = heap_signal(&vm->heap, target);
+                if (destination) ok = dispatch_signal(vm, caller, target, destination,
+                                                      (CallSite){parameters, forwarded_count}, forwarded);
+            }
+            for (uint32_t j = 0; j < forwarded_count; ++j)
+                ui_contract_release_value(&vm->heap, forwarded[j]);
         }
         --vm->dispatch_depth;
         SignalState *current = heap_signal(&vm->heap, handle);
@@ -17012,7 +17005,7 @@ static bool dispatch_native_signal(Vm *vm, Fiber *origin, Frame caller, ObjectHa
     if (!signal) {
         return true;
     }
-    if (!signal->count) {
+    if (!signal->count && !signal->forward_count) {
         vm->fiber = origin;
         return wake_signal_waiters(vm, &caller, handle);
     }
