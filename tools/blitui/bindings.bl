@@ -102,6 +102,7 @@ fn refresh()
     for i, candidate in paths then
         if query != "" and text.replace(text.lower("{candidate.label} {candidate.type}"), query, "") == text.lower("{candidate.label} {candidate.type}") then continue end
         caption := "{candidate.label}  ·  {candidate.type}"
+        if candidate.conversion == nil then caption = "{caption}  ·  incompatible" end
         if candidate.conversion == "number_text" then caption = "{caption} → text" end
         if candidate.conversion == "enum_image" then caption = "{caption} → image" end
         add(rows, {id := i, text := caption, disabled := candidate.conversion == nil})

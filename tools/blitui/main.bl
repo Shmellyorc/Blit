@@ -2202,6 +2202,8 @@ fn inspect_node(id : int)
             row_property := copy(property, deep = true)
             if source != nil and source.root_properties != nil and source.root_properties.contains(property.name) then
                 inherited := source.root_properties[property.name]
+                previous := remove(row_property, "default")
+                if props.managed(previous) then free(previous) end
                 if props.managed(inherited) then row_property.default = copy(inherited, deep = true)
                 else row_property.default = inherited end
             end

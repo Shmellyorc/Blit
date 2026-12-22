@@ -1207,7 +1207,10 @@ end
 
 fn verify_contract_authoring(root : string)
     file := "public-properties.ui"
-    initial := {control := ui.control.VBOX, children := [
+    theme := {rules := [{control := ui.control.ALL, colors := {text := #efdfce}}]}
+    ui.save_theme("component-source.uitheme", theme, root = root)
+    free(theme)
+    initial := {control := ui.control.VBOX, properties := {theme := "component-source.uitheme"}, children := [
         {control := ui.control.LABEL, properties := {name := "caption"}},
         {control := ui.control.BUTTON, properties := {name := "inspect", text := "Inspect"}}
     ]}
