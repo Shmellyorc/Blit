@@ -124,6 +124,11 @@ DIAGS = {
         'ui.read_blueprint("assets/missing.ui")',
         "Select the existing blueprint path from the editor's path suggestions.",
     ),
+    "BL3102": (
+        "The language server found an unknown or incompatible value in a known UI component contract.",
+        "card.enums.ItemKind.MISSING",
+        "Select a member declared by the saved ItemKind definition, using editor completion.",
+    ),
     "BL4001": (
         "The compiler produced an invalid instruction or register reference.",
         "Continuing after a bytecode validation failure",
@@ -571,7 +576,7 @@ def diagnostics():
         "BL0001": "Resource conventions", "BL1001": "Programs and bindings",
         "BL1002": "Types and numbers", "BL1003": "Functions and control flow",
         "BL2001": "Types and numbers", "BL2002": "Programs and bindings",
-        "BL2003": "Resource conventions", "BL3001": "Imports and exports", "BL3101": "Diagnostics",
+        "BL2003": "Resource conventions", "BL3001": "Imports and exports", "BL3101": "Diagnostics", "BL3102": "Retained UI",
         "BL4001": "Compiled programs", "BL4002": "Compiled programs",
         "BL4101": "Runtime targets", "BL5001": "Errors",
         "BL5002": "Debugger and ownership", "BL5004": "Debugger and ownership",

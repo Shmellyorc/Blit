@@ -44,6 +44,7 @@ lifecycle names with ordinary signatures.
 | BL2003 | A discarded collection result may leak. |
 | BL3001 | A source file, import or export is invalid or inaccessible. |
 | BL3101 | The language server found a literal path to a missing file or directory that the API requires locally. |
+| BL3102 | The language server found an unknown or incompatible UI component property, enum member or other authored contract value. |
 | BL4001 | An internal bytecode invariant failed validation. |
 | BL4002 | A compiled program could not be read, decoded or matched to the player ABI. |
 | BL4101 | A publishing option, project file or packaged game could not be processed. |

@@ -863,6 +863,13 @@ ui	visible_bounds	function	rect	node : ui_node	?preview_overlay : any
 ui	alignment_guides	function	array	node : ui_node	?tolerance : vec2	?preview_overlay : any
 ui	check_blueprint	function	void	path : string	?root : string
 ui	select_on_focus	function	void	node : ui_node	?enabled : bool
+ui	set_choices	function	void	node : ui_node	choices : array	?selected : int
+ui	get_property	function	any	node : ui_node	name : string
+ui	set_property	function	void	node : ui_node	name : string	value : any
+ui	enum_value	function	string	node : ui_node	type : string	member : string
+ui	component_signal	function	signal	node : ui_node	name : string
+ui	read_definitions	function	dict	path : string	?root : string
+ui	save_definitions	function	string	path : string	document : dict	?root : string	?expected_revision : string
 scene	add	function	scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	replace	function	scene_instance	instance : scene_instance	path : string	?layer : int	?active : bool	?visible : bool	?input_enabled : bool
 scene	remove	function	bool	instance : scene_instance

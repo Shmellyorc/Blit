@@ -1,5 +1,7 @@
 """Development tool guides and built-in type reference pages."""
 
+import blitui
+
 from ui import CATALOG, DOC, LIB, VERSION, banner, button, code, esc, link, md, page, slug, version_label
 
 
@@ -76,46 +78,7 @@ def tools():
          The Development SDK includes BlitUI for building menus and HUDs in your game project.</p></article>"""
          + f'<div class="samples tool-cards">{cards}</div>', "/tools/", "toolbox", "tools")
 
-    example = """import ui
-
-fn open_settings() -> void
-    print("Open settings")
-end
-
-hud := ui.load("assets/ui/hud.ui")
-hud.nodes.settings.pressed.connect(open_settings)
-ui.activate(hud.nodes.settings)
-free(hud)"""
-    pictures = '''<div class="designer-gallery">
-      <figure><a href="/assets/blitui-survey.webp"><img src="/assets/blitui-survey.webp" width="1660" height="924"
-        alt="BlitUI editing the Tidelight HUD with its hierarchy, design canvas and property inspector"></a>
-        <figcaption>The Tidelight HUD in the design canvas.</figcaption></figure>
-      <figure><a href="/assets/blitui-inventory.webp"><img src="/assets/blitui-inventory.webp" width="1660" height="924" loading="lazy"
-        alt="BlitUI editing the Tidelight supply dialog and its retained controls"></a>
-        <figcaption>The supply dialog uses a shared blueprint for its item rows.</figcaption></figure>
-    </div>'''
-    body = (banner("BlitUI", "Design game interfaces with the Development SDK.") + pictures
-            + '''<article class="reading tool-guide"><h2>Connect a settings button</h2>
-            <p>Drag controls onto the hierarchy and arrange them with containers, anchors and layout guides.
-            Name the settings button <code>settings</code>, then save the HUD as a blueprint.
-            Use the same name in game code to connect the button's signal. Run this in a project containing
-            that blueprint.</p>'''
-            + code(example, "Connect a named button")
-            + '''<p>BlitLS completes the named controls and their signals when it can resolve the local blueprint.
-            A linked component keeps its own scope, so two quest panels can each have a progress label.
-            In Tidelight, <code>hud.nodes.samples.nodes.progress</code> reaches the label inside the
-            samples panel. A node's signal connections end when the node is freed.</p>
-            <h2>Build and maintain UI assets</h2><ul>
-            <li>Drag a control to a new parent in the hierarchy. Use a container to lay out its children and the inspector to edit properties.</li>
-            <li>Choose a texture region from a spritesheet and adjust ninepatch borders in the atlas editor.</li>
-            <li>Apply themes to related controls and reuse authored blueprints for HUD panels, dialogs and collection rows.</li>
-            <li>Open a project or blueprint directly. The project browser discovers related assets and helps repair missing resource links.</li>
-            <li>Publish from the same project manifest. The builder includes the blueprint media used by the game.</li>
-            </ul>'''
-            + button(DOC + "interfaces/retained-ui/#navigate-named-nodes", "Read the UI guide")
-            + tool_links("blitui") + "</article>")
-    page("/tools/blitui/", "BlitUI visual interface designer", TOOLS["blitui"][1], body,
-         "/tools/blitui/", "toolbox", "tools blitui")
+    blitui.pages()
 
     detail = {
         "debugger": ("Set a breakpoint in an update or signal handler. Inspect local bindings, stack frames and the current scene. "

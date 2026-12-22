@@ -2099,3 +2099,157 @@ body:not([data-version="next"]) .reference .banner p {
     gap: 1.9vw !important;
   }
 }
+
+/* BlitUI uses the same paper, typography and controls as the tool and guide pages. */
+.blitui-landing {
+  width: min(90%, 73rem);
+  margin: 1.5em auto 3em;
+}
+.blitui-intro h1 {
+  width: fit-content;
+  position: relative;
+}
+.blitui-intro h1:after {
+  content: "";
+  display: block;
+  width: 65%;
+  height: 0.21em;
+  background: var(--orange);
+  mask: var(--mark);
+}
+.blitui-intro .lead {
+  max-width: 47rem;
+  font-size: 1.2em;
+  margin: 0.5em 0;
+}
+.blitui-capture img {
+  width: 100%;
+  border: var(--border);
+  border-radius: 0.4em;
+}
+.blitui-capture figcaption {
+  font-size: 0.88em;
+  line-height: 1.35;
+  margin-top: 0.5em;
+}
+.blitui-intro > .blitui-capture {
+  margin-top: 1.2em;
+}
+.blitui-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65em;
+  align-items: center;
+  margin-top: 1.05em;
+}
+.blitui-feature {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gap);
+  align-items: center;
+  border-top: var(--border);
+  padding: 2em 0;
+}
+.blitui-intro {
+  padding-bottom: 1.65em;
+}
+.blitui-feature:nth-of-type(even) > figure {
+  grid-column: 1;
+  grid-row: 1;
+}
+.blitui-feature h2,
+.blitui-built h2,
+.blitui-start h2 {
+  margin-bottom: 0.5em;
+}
+.blitui-guide-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  font-weight: bold;
+  color: var(--link);
+  margin-top: 0.85em;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+.blitui-built {
+  border-top: var(--border);
+  padding-top: 2em;
+}
+.blitui-showcase {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1em;
+  margin-block: 1em;
+}
+.blitui-showcase a {
+  display: block;
+  background: #fff7e8b3;
+  border: var(--border);
+  border-radius: 0.55em;
+  overflow: hidden;
+  text-decoration: none;
+}
+.blitui-showcase a:hover {
+  background: #ffc98150;
+}
+.blitui-showcase img {
+  width: 100%;
+}
+.blitui-showcase span {
+  display: block;
+  font-family: var(--serif);
+  padding: 0.6em 0.8em;
+  font-weight: 750;
+}
+.blitui-start {
+  margin-top: 2em;
+  padding: 1.35em;
+  background: #fff7e8b3;
+  border: var(--border);
+  border-radius: 0.6em;
+}
+.blitui-docs .contents .blitui-doc-title {
+  font-family: var(--serif);
+  font-size: 1.25em;
+  font-weight: 750;
+  line-height: 1.2;
+  padding: 0.45em 0.35em;
+}
+.blitui-docs .contents details a {
+  margin-left: 1.15em;
+}
+.blitui-docs .contents details .selected {
+  color: var(--accent);
+}
+.blitui-docs .contents .blitui-find {
+  font-size: 0.9em;
+}
+.blitui-docs .blitui-capture {
+  margin-block: 1.4em;
+}
+@media (max-width: 800px) {
+  .blitui-landing {
+    width: 92%;
+  }
+  .blitui-feature {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 1.5em 0;
+  }
+  .blitui-feature:nth-of-type(even) > figure {
+    grid-column: auto;
+    grid-row: auto;
+  }
+  .blitui-docs .contents .blitui-doc-title {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .blitui-showcase {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.blitui-feature .listing {
+  margin-top: 0.95em;
+  font-size: 0.9em;
+}

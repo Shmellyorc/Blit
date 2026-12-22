@@ -204,9 +204,11 @@ to add an embedded template with a caption. Both attachments appear below
 their owner in the hierarchy. Edit their children and save them with the
 blueprint. Use interactive preview to test hover behavior.
 
-**Save** validates the current tree, references, linked components and
-runtime resources before replacing its file. A failure reports the problem
-in the status bar and preserves the unsaved tree, selection and history.
+**Save** validates the authoring tree before replacing its file. A draft
+with unresolved resource references can be saved with a warning so you can
+repair it later. A strict check still fails until the missing resources are
+repaired. Invalid authoring data that cannot be saved leaves the draft,
+selection and history available.
 **Save blueprint as** uses a native Save dialog, then validates the project
 destination. It does not overwrite an existing blueprint. A successful save
 rebuilds saved dependent blueprints. Use Ctrl+S to save or Ctrl+Shift+S to

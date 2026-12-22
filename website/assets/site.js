@@ -66,7 +66,10 @@ narrow.addEventListener("change", adapt);
 for (const group of all("[data-group]")) {
   const key = "blit:" + group.dataset.group;
   try {
-    if (sessionStorage.getItem(key) === "open") group.open = true;
+    const saved = sessionStorage.getItem(key);
+    if (saved === "open") group.open = true;
+    if (saved === "closed" && group.closest(".blitui-docs") && !group.querySelector(".selected"))
+      group.open = false;
     group.addEventListener("toggle", () =>
       sessionStorage.setItem(key, group.open ? "open" : "closed"),
     );
@@ -77,8 +80,14 @@ for (const group of all("[data-group]")) {
 const active = one(".contents .selected");
 if (active) {
   const nav = active.closest(".contents");
-  if (active.offsetTop > nav.offsetHeight)
+  if (nav.closest(".blitui-docs") && !narrow.matches) {
+    const bounds = nav.getBoundingClientRect();
+    const item = active.getBoundingClientRect();
+    if (item.bottom > bounds.bottom)
+      nav.scrollTop += item.top - bounds.top - nav.clientHeight / 2;
+  } else if (active.offsetTop > nav.offsetHeight) {
     nav.scrollTop = active.offsetTop - nav.offsetHeight / 2;
+  }
 }
 const jumps = all(".onpage nav a");
 if (jumps.length) {
@@ -111,8 +120,14 @@ const input = one("input", dialog);
 const results = one(".results");
 const statusText = one("[role=status]", dialog);
 let index;
+let searchPrefix = "";
 async function openSearch(e) {
   e.preventDefault();
+  searchPrefix = e.currentTarget?.dataset?.searchPrefix || "";
+  const searchLabel = searchPrefix ? "Search BlitUI documentation" : "Search Blit";
+  dialog.setAttribute("aria-label", searchLabel);
+  input.parentElement.firstChild.textContent = searchLabel + " ";
+  input.placeholder = searchPrefix ? "Component, control or topic" : "Function, topic or diagnostic";
   if (!dialog.open) dialog.showModal();
   input.focus();
   if (!index) {
@@ -150,7 +165,7 @@ function search() {
   const query = phrases[raw] || raw;
   results.replaceChildren();
   if (!query) {
-    statusText.textContent = "Try math.clamp, mode 7 or BL5001";
+    statusText.textContent = searchPrefix ? "Try visual data binding, properties or themes" : "Try math.clamp, mode 7 or BL5001";
     return;
   }
   const words = query
@@ -159,6 +174,7 @@ function search() {
   const hits = [];
   const library = one("main.library");
   for (const row of index) {
+    if (searchPrefix && !row.url.startsWith(searchPrefix)) continue;
     if (!words.every((w) => row.text.includes(w))) continue;
     let score =
       row.key === query

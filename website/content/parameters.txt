@@ -680,3 +680,12 @@ window.scale How the logical viewport fits the window.
 ws.code WebSocket close status.
 xpack.key Key for opening the pack.
 xpack.layer Number that determines the scene’s order.
+ui.set_choices.choices One to 256 string captions for an OptionButton or MenuButton.
+ui.set_choices.selected Zero-based initial selection for an OptionButton. Omit for MenuButton.
+ui.get_property.name Name of the declared public component property.
+ui.set_property.name Name of the declared public component property.
+ui.set_property.value Value compatible with the authored property type and schema. The component copies the value.
+ui.enum_value.type Name of the authored local or imported enum definition.
+ui.enum_value.member Name of the member in the chosen enum definition.
+ui.component_signal.name Name of the component's declared public signal.
+ui.save_definitions.document Editable shared enum and dictionary definitions document.
