@@ -58,15 +58,21 @@ typedef struct {
     bool stretch;
 } UiCanvasBinding;
 
-enum { UI_COLOR_CHANNELS = 4 };
+enum { UI_COLOR_CHANNELS = 4, UI_PICKER_HEX = UI_COLOR_CHANNELS + 1 };
 
 typedef struct {
-    TextLayout labels[UI_COLOR_CHANNELS];
+    TextLayout labels[UI_PICKER_HEX];
+    TextLayout entry_layout;
+    TextCaretMap entry_carets;
     TextLayoutOptions typography;
     const Font *font;
     uint64_t font_revision;
     uint32_t color;
     unsigned active;
+    unsigned entry_field;
+    size_t entry_length, entry_caret, entry_anchor;
+    char entry[10];
+    bool entry_invalid;
 } UiColorPicker;
 
 static inline bool ui_color_kind(UiKind kind)
@@ -467,9 +473,13 @@ Rect ui_picker_popup_bounds(const UiNode *node, Rect viewport);
 Rect ui_picker_content(const UiNode *node, Rect bounds);
 Rect ui_picker_row(Rect content, unsigned row);
 Rect ui_picker_track_area(Rect row);
+Rect ui_picker_field_area(Rect content, unsigned field);
 unsigned ui_picker_channel(uint32_t color, unsigned channel);
 void ui_picker_typography(UiNode *node, const Font *font, TextLayoutOptions options);
 const char *ui_picker_label(const UiNode *node, unsigned channel, const TextLayout **result);
+void ui_picker_invalidate_entry(UiColorPicker *picker);
+const char *ui_picker_entry_layout(UiColorPicker *picker);
+double ui_picker_entry_position(const UiColorPicker *picker, size_t offset);
 Rect ui_spin_button(const UiNode *node, bool increment);
 Rect ui_page_body(const UiNode *node);
 Rect ui_header_bounds(const UiNode *node, size_t index, double offset);

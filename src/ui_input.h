@@ -147,6 +147,11 @@ typedef UiNode *(*UiResolve)(void *context, ObjectHandle handle);
 
 void ui_dispose_interaction(UiInteraction *interaction);
 void ui_close_choice_popup(UiInteraction *interaction, const UiNode *node);
+bool ui_picker_editing(const UiNode *node);
+void ui_picker_clear_entry(UiNode *node);
+Text ui_picker_selection(const UiNode *node);
+Rect ui_picker_editing_area(UiNode *node, Rect viewport, double *caret);
+const char *ui_apply_picker_edit(UiNode *node, const UiEditInput *input, UiNotices *notices, bool *consumed);
 bool ui_overlay_path_visible(const UiNode *node, const UiNode *root, bool sample);
 bool ui_overlay_previewable(const UiNode *node);
 bool ui_overlay_visible(const UiNode *node, const UiNode *root);

@@ -640,6 +640,8 @@ static size_t focus_layer(const UiInteraction *interaction, const UiNode *node, 
     return SIZE_MAX;
 }
 
+static const char *picker_finish_entry(UiNode *node, bool keep_invalid, UiNotices *notices);
+
 const char *ui_change_focus(UiInteraction *interaction, UiNode *node, UiResolve resolve, void *context, UiNotices *notices)
 {
     ObjectHandle handle = node ? node->handle : (ObjectHandle){0};
@@ -649,6 +651,10 @@ const char *ui_change_focus(UiInteraction *interaction, UiNode *node, UiResolve 
     UiNode *previous = resolve(context, interaction->focused);
     if (previous && previous->kind == UI_SPINBOX) {
         const char *failure = commit_spin_value(previous, notices);
+        if (failure) return failure;
+    }
+    if (ui_picker_editing(previous)) {
+        const char *failure = picker_finish_entry(previous, false, notices);
         if (failure) return failure;
     }
     if (ui_editable(previous)) {
@@ -676,7 +682,7 @@ const char *ui_set_select_on_focus(UiNode *node, bool enabled)
 
 bool ui_edit_cancel_first(const UiNode *node)
 {
-    return node && node->kind == UI_SPINBOX && node->select_on_focus;
+    return ui_picker_editing(node) || (node && node->kind == UI_SPINBOX && node->select_on_focus);
 }
 
 static const char *set_range_value(UiNode *node, double value, UiNotices *notices)
@@ -1379,6 +1385,145 @@ static const char *picker_value(UiNode *node, unsigned channel, double value, Ui
     return failure ? failure : ui_emit_value(node, UI_EVENT_CHANGED, notices);
 }
 
+bool ui_picker_editing(const UiNode *node)
+{
+    return node && ui_color_kind(node->kind) && node->node_overrides && node->node_overrides->color_picker &&
+           node->node_overrides->color_picker->entry_field;
+}
+
+Text ui_picker_selection(const UiNode *node)
+{
+    if (!ui_picker_editing(node)) return (Text){0};
+    const UiColorPicker *picker = node->node_overrides->color_picker;
+    size_t first = picker->entry_anchor < picker->entry_caret ? picker->entry_anchor : picker->entry_caret;
+    size_t last = picker->entry_anchor > picker->entry_caret ? picker->entry_anchor : picker->entry_caret;
+    return (Text){picker->entry + first, last - first};
+}
+
+Rect ui_picker_editing_area(UiNode *node, Rect viewport, double *caret)
+{
+    UiColorPicker *picker = node->node_overrides->color_picker;
+    Rect bounds = node->kind == UI_COLORPICKERBUTTON ? ui_picker_popup_bounds(node, viewport) : node->bounds;
+    Rect area = ui_picker_field_area(ui_picker_content(node, bounds), picker->entry_field);
+    double prefix = picker->entry_field == UI_PICKER_HEX ? 3 : 18;
+    *caret = prefix;
+    if (!ui_picker_entry_layout(picker)) *caret += ui_picker_entry_position(picker, picker->entry_caret);
+    return area;
+}
+
+static void picker_begin_entry(UiNode *node, unsigned field)
+{
+    UiColorPicker *picker = node->node_overrides->color_picker;
+    ui_picker_clear_entry(node);
+    picker->entry_field = field;
+    if (field != UI_PICKER_HEX) picker->active = field - 1;
+    int length = field == UI_PICKER_HEX ? snprintf(picker->entry, sizeof picker->entry, "#%08X", picker->color) :
+        snprintf(picker->entry, sizeof picker->entry, "%u", ui_picker_channel(picker->color, field - 1));
+    picker->entry_length = picker->entry_caret = (size_t)length;
+    picker->entry_anchor = 0;
+}
+
+static int picker_digit(char digit, bool hex)
+{
+    if (digit >= '0' && digit <= '9') return digit - '0';
+    if (hex && digit >= 'a' && digit <= 'f') return digit - 'a' + 10;
+    if (hex && digit >= 'A' && digit <= 'F') return digit - 'A' + 10;
+    return -1;
+}
+
+static bool picker_parse_entry(const UiColorPicker *picker, uint32_t *value)
+{
+    bool hex = picker->entry_field == UI_PICKER_HEX;
+    size_t first = hex && picker->entry_length && picker->entry[0] == '#' ? 1 : 0;
+    size_t length = picker->entry_length - first;
+    if (!length || (hex && length != 6 && length != 8)) return false;
+    uint32_t result = 0;
+    for (size_t i = first; i < picker->entry_length; ++i) {
+        int digit = picker_digit(picker->entry[i], hex);
+        if (digit < 0) return false;
+        result = result * (hex ? 16u : 10u) + (unsigned)digit;
+    }
+    if (!hex && result > 255) return false;
+    *value = hex && length == 6 ? (result << 8) | 255u : result;
+    return true;
+}
+
+static const char *picker_finish_entry(UiNode *node, bool keep_invalid, UiNotices *notices)
+{
+    if (!ui_picker_editing(node)) return NULL;
+    UiColorPicker *picker = node->node_overrides->color_picker;
+    unsigned field = picker->entry_field;
+    uint32_t value;
+    if (!picker_parse_entry(picker, &value)) {
+        if (keep_invalid) picker->entry_invalid = true;
+        else ui_picker_clear_entry(node);
+        return NULL;
+    }
+    ui_picker_clear_entry(node);
+    if (field != UI_PICKER_HEX) return picker_value(node, field - 1, value, notices);
+    if (picker->color == value) return NULL;
+    const char *failure = ui_set_color(node, value);
+    return failure ? failure : ui_emit_value(node, UI_EVENT_CHANGED, notices);
+}
+
+static void picker_replace_entry(UiColorPicker *picker, size_t first, size_t last, Text text)
+{
+    bool hex = picker->entry_field == UI_PICKER_HEX;
+    size_t retained = picker->entry_length - (last - first);
+    if (text.length > (hex ? 9u : 3u) - retained) {
+        picker->entry_invalid = true;
+        return;
+    }
+    size_t length = retained + text.length;
+    for (size_t i = 0; i < text.length; ++i) {
+        if (picker_digit(text.data[i], hex) < 0 && !(hex && text.data[i] == '#' && first + i == 0)) {
+            picker->entry_invalid = true;
+            return;
+        }
+    }
+    memmove(picker->entry + first + text.length, picker->entry + last, picker->entry_length - last);
+    if (text.length) memcpy(picker->entry + first, text.data, text.length);
+    picker->entry[length] = '\0';
+    picker->entry_length = length;
+    picker->entry_anchor = picker->entry_caret = first + text.length;
+    picker->entry_invalid = false;
+    ui_picker_invalidate_entry(picker);
+}
+
+const char *ui_apply_picker_edit(UiNode *node, const UiEditInput *input, UiNotices *notices, bool *consumed)
+{
+    if (!ui_picker_editing(node)) return NULL;
+    *consumed = true;
+    UiColorPicker *picker = node->node_overrides->color_picker;
+    if (input->cancel) {
+        ui_picker_clear_entry(node);
+        return NULL;
+    }
+    if (input->submit || input->activate) return picker_finish_entry(node, true, notices);
+    if (input->select_all) {
+        picker->entry_anchor = 0;
+        picker->entry_caret = picker->entry_length;
+        return NULL;
+    }
+    size_t start = picker->entry_anchor < picker->entry_caret ? picker->entry_anchor : picker->entry_caret;
+    size_t end = picker->entry_anchor > picker->entry_caret ? picker->entry_anchor : picker->entry_caret;
+    if (input->home || input->end || input->left || input->right) {
+        size_t caret = picker->entry_caret;
+        if (input->home) caret = 0;
+        else if (input->end) caret = picker->entry_length;
+        else if (!input->shift && start != end) caret = input->left ? start : end;
+        else if (input->left && caret) --caret;
+        else if (input->right && caret < picker->entry_length) ++caret;
+        picker->entry_caret = caret;
+        if (!input->shift) picker->entry_anchor = caret;
+    } else if (input->backspace || input->delete_key || input->cut || input->text.length) {
+        if (start == end && input->backspace && start) --start;
+        if (start == end && input->delete_key && end < picker->entry_length) ++end;
+        picker_replace_entry(picker, start, end, input->text);
+    }
+    return NULL;
+}
+
 static bool pointer_in_bounds(const UiInputFrame *input, Rect bounds)
 {
     return input->pointer_present && !input->pointer_outside && ui_contains_point(bounds, input->pointer);
@@ -1388,8 +1533,38 @@ static const char *picker_pointer(UiInteraction *interaction, UiNode *node, Rect
                                   UiNotices *notices)
 {
     Rect content = ui_picker_content(node, bounds);
+    if (input->pointer_canceled) ui_picker_clear_entry(node);
     if (input->pointer_pressed) {
         interaction->color_capture = 0;
+        unsigned field = 0;
+        for (unsigned i = 1; i <= UI_PICKER_HEX; ++i) {
+            if (pointer_in_bounds(input, ui_picker_field_area(content, i))) {
+                field = i;
+                break;
+            }
+        }
+        UiColorPicker *picker = node->node_overrides->color_picker;
+        if (field && field == picker->entry_field) {
+            const char *failure = ui_picker_entry_layout(picker);
+            if (failure) return failure;
+            Rect box = ui_picker_field_area(content, field);
+            double x = input->pointer.x - box.x - (field == UI_PICKER_HEX ? 4 : 18);
+            double distance = INFINITY;
+            for (size_t i = 0; i < picker->entry_carets.count; ++i) {
+                const TextCaretStop *stop = &picker->entry_carets.stops[i];
+                double next = fabs(x - stop->position.x);
+                if (next >= distance) continue;
+                distance = next;
+                picker->entry_anchor = picker->entry_caret = stop->offset;
+            }
+            return NULL;
+        }
+        const char *failure = picker_finish_entry(node, false, notices);
+        if (failure) return failure;
+        if (field) {
+            picker_begin_entry(node, field);
+            return NULL;
+        }
         for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) {
             Rect row = ui_picker_row(content, i + 1);
             if (!pointer_in_bounds(input, row)) continue;
@@ -1464,6 +1639,10 @@ const char *ui_trigger(UiInteraction *interaction, UiNode *node, UiResolve resol
     clear_tooltip(interaction);
     const UiOverlayEntry *current = transient_overlay(interaction);
     bool was_open = current && object_handle_equal(current->node, node->handle);
+    if (current) {
+        const char *failure = picker_finish_entry(resolve(context, current->node), false, notices);
+        if (failure) return failure;
+    }
     close_transient(interaction);
     if (was_open) return NULL;
     if (!reserve(&interaction->overlays, &interaction->overlay_capacity, interaction->overlay_count + 1,
@@ -1526,18 +1705,28 @@ static const char *popup_input(UiInteraction *interaction, UiNode *node, const U
                 input->pointer_canceled || input->wheel.x != 0 || input->wheel.y != 0 ||
                 input->up || input->down || input->left || input->right || input->activate || input->cancel ||
                 (picker && (input->home || input->end)));
+    bool editing = picker && ui_picker_editing(node);
     if (tab || input->cancel || input->pointer_canceled || (picker && input->activate)) {
+        if (editing) {
+            if (input->cancel || input->pointer_canceled) ui_picker_clear_entry(node);
+            else {
+                const char *failure = picker_finish_entry(node, false, notices);
+                if (failure) return failure;
+            }
+        }
         close_transient(interaction);
         return NULL;
     }
     if (!picker) return choice_input(interaction, node, input, notices);
     Rect bounds = ui_picker_popup_bounds(node, input->viewport);
     if (input->pointer_pressed && !pointer_in_bounds(input, bounds)) {
+        const char *failure = picker_finish_entry(node, false, notices);
+        if (failure) return failure;
         close_transient(interaction);
         return NULL;
     }
     const char *failure = picker_pointer(interaction, node, bounds, input, notices);
-    if (!failure && (input->up || input->down || input->left || input->right || input->home || input->end))
+    if (!failure && !ui_picker_editing(node) && (input->up || input->down || input->left || input->right || input->home || input->end))
         failure = picker_keys(node, input, notices);
     return failure;
 }
@@ -2078,7 +2267,7 @@ static const char *update_interaction(UiInteraction *interaction, UiNode *root, 
     if (focused && focused->kind == UI_COLORPICKER && !input.next && !input.previous &&
         (horizontal || vertical || input.home || input.end)) {
         *consumed = true;
-        return picker_keys(focused, &input, notices);
+        return ui_picker_editing(focused) ? NULL : picker_keys(focused, &input, notices);
     }
     if (dropdown && input.down && !input.next && !input.previous) {
         *consumed = true;

@@ -67,6 +67,14 @@ The Style section's text HAlign and text VAlign controls position the
 caption within its own control. The saved properties are `text_align`
 and `text_valign`.
 **Edit text runs** opens the Label’s rich text editor directly from its property row.
+The Choices property on OptionButton and MenuButton opens the array editor.
+Enter captions, add, duplicate or remove rows, and drag the six-dot handle
+between rows to change their order. Use the arrow buttons for keyboard or
+single-step reordering. OptionButton's Selected property chooses an initial
+caption. Reordering choices preserves the selected caption's identity.
+ListView, GridView and TreeView use the same editor for sample item records
+with stable IDs. TreeView also exposes parent IDs and initial expansion.
+Apply commits the array with a single undo step. Cancel discards the draft.
 Texture rows show a thumbnail and offer **Browse** and **Edit Region**.
 Browse opens a filtered native picker in the assigned
 resource's folder, the last folder used for that kind in this project, or
@@ -104,6 +112,12 @@ with the swatch. Use **Add**, **Remove**, **Up**, and **Down** to edit run
 order, then choose **Apply** to update the preview. Applying **text_runs**
 replaces **text**. Apply **text** to enter a plain caption again.
 
+Color pickers accept an exact six- or eight-digit hexadecimal color in the
+field next to the swatch. Click an RGBA channel label to enter its numeric
+value from 0 to 255. Enter applies the value and Escape cancels the entry.
+The sliders remain available, with one-unit Left and Right keyboard changes
+when a channel slider is selected.
+
 Use **Add** to insert a retained control or a linked component. Expand control
 categories or type in **Search** to filter them, then press Enter to insert
 the selected match. The star pins a favorite; the **Favorites** and **Recent**
@@ -127,8 +141,12 @@ you select a parent and its descendants, the descendants are included with
 the parent. **Paste as children** adds the copied subtrees to the inspected
 container in hierarchy order. **Duplicate selected nodes** places copies
 immediately after their originals. Each paste or duplication is one undo
-step and selects the new nodes. New subtrees start with empty exposed
-reference names. The clipboard is shared between blueprints in the same
+step and selects the new nodes. Copied node names receive a unique numeric
+suffix when they collide within the destination scope. Anonymous nodes remain
+anonymous. The hierarchy and Inspector flag name conflicts, including inherited
+linked component names. Each linked component and row template retains its
+internal named-node scope. New subtrees start with empty exposed reference
+names. The clipboard is shared between blueprints in the same
 project folder. Saved links and links in unsaved open drafts both prevent a
 component from being moved to trash. Confirming **Move blueprint to trash**
 places the original file in `.blitui/trash` inside the project.

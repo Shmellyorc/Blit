@@ -364,14 +364,66 @@ static const char *draw_swatch(const UiDraw *draw, const UiNode *node, Rect boun
     return part_box(draw, node, bounds, UI_PART_SWATCH_COLOR, state, sample, sample);
 }
 
+static const char *draw_picker_field(const UiDraw *draw, const UiNode *node, Rect box, unsigned field,
+                                     const UiTheme *theme, uint32_t tint, UiPartState state)
+{
+    if (!drawable(box)) return NULL;
+    UiColorPicker *picker = node->node_overrides->color_picker;
+    bool editing = picker->entry_field == field;
+    bool hex = field == UI_PICKER_HEX;
+    uint32_t text = color_multiply(tint, theme->colors[UI_TEXT_COLOR]);
+    uint32_t surface = color_multiply(tint, theme->colors[UI_SURFACE_COLOR]);
+    uint32_t border = color_multiply(tint, editing ? (picker->entry_invalid ? 0xdb6464ffu : theme->colors[UI_FOCUS_COLOR]) :
+                                                    theme->colors[UI_HOVER_COLOR]);
+    Rect prior;
+    bool has_clip = draw_scissor(draw, &prior);
+    Rect clip = has_clip ? ui_intersection(box, prior) : box;
+    if (!drawable(clip)) return NULL;
+    const char *failure = set_draw_scissor(draw, &clip);
+    Rect frame = {box.x + 2, box.y + 2, fmax(0, box.width - 4), fmax(0, box.height - 4)};
+    if (!failure) failure = fill(draw->graphics, frame, surface);
+    if (!failure) failure = draw_rect(draw->graphics, frame, false, 1, border);
+    const TextLayout *label = NULL;
+    if (!failure) failure = ui_picker_label(node, field - 1, &label);
+    if (!failure && label && label->size && (!editing || !hex)) {
+        Rect label_clip = clip;
+        if (editing) label_clip.width = fmax(0, fmin(label_clip.x + label_clip.width, box.x + 17) - label_clip.x);
+        if (drawable(label_clip)) failure = text_draw_layout_clipped(draw->graphics, label,
+            (Vec2){box.x + 4, box.y + (box.height - label->height) * 0.5}, text, &label_clip);
+    }
+    if (!failure && editing) failure = ui_picker_entry_layout(picker);
+    if (!failure && editing && picker->entry_layout.size) {
+        const TextLayout *layout = &picker->entry_layout;
+        Vec2 origin = {box.x + (hex ? 4 : 18), box.y + (box.height - layout->height) * 0.5};
+        clip.x = fmax(clip.x, origin.x);
+        clip.width = fmax(0, fmin(box.x + box.width, has_clip ? prior.x + prior.width : box.x + box.width) - clip.x);
+        if (drawable(clip)) {
+            failure = set_draw_scissor(draw, &clip);
+            double anchor = origin.x + ui_picker_entry_position(picker, picker->entry_anchor);
+            double caret = origin.x + ui_picker_entry_position(picker, picker->entry_caret);
+            if (!failure && anchor != caret) failure = fill(draw->graphics,
+                (Rect){fmin(anchor, caret), origin.y, fabs(anchor - caret), layout->height},
+                color_multiply(tint, theme->colors[UI_ACCENT_COLOR]));
+            if (!failure) failure = text_draw_layout(draw->graphics, layout, origin, text);
+            if (!failure && state != UI_PART_DISABLED) failure = fill(draw->graphics,
+                (Rect){caret, origin.y, 1, layout->height}, text);
+        }
+    }
+    const char *restored = set_draw_scissor(draw, has_clip ? &prior : NULL);
+    return failure ? failure : restored;
+}
+
 static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect bounds, Rect clip, const UiTheme *theme,
                                uint32_t tint, UiPartState state)
 {
     Rect content = ui_picker_content(node, bounds);
     if (!drawable(content)) return NULL;
     Rect swatch = ui_picker_row(content, 0);
+    Rect hex = ui_picker_field_area(content, UI_PICKER_HEX);
+    swatch.width = fmax(0, hex.x - swatch.x - 4);
     swatch.height *= 0.75;
     const char *failure = draw_swatch(draw, node, swatch, state, tint);
+    if (!failure) failure = draw_picker_field(draw, node, hex, UI_PICKER_HEX, theme, tint, state);
     const UiColorPicker *picker = node->node_overrides->color_picker;
     bool focused = object_handle_equal(node->handle, draw->focused);
     const UiInteraction *interaction = draw->interaction;
@@ -379,8 +431,6 @@ static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect boun
                    (node->kind == UI_COLORPICKERBUTTON || object_handle_equal(node->handle, draw->hovered)) &&
                    pointer_in_draw_bounds(draw, bounds, clip);
     const uint32_t channels[] = {0xff6b68ff, 0x63d994ff, 0x78aaffff, 0xe8ebf4ff};
-    Rect prior;
-    bool has_clip = draw_scissor(draw, &prior);
     for (unsigned i = 0; i < UI_COLOR_CHANNELS && !failure; ++i) {
         Rect row = ui_picker_row(content, i + 1);
         Rect area = ui_picker_track_area(row);
@@ -403,20 +453,8 @@ static const char *draw_picker(const UiDraw *draw, const UiNode *node, Rect boun
                                        color_multiply(tint, theme->colors[UI_PRESSED_COLOR]),
                                        color_multiply(tint, accent), true, false);
         }
-        Rect label_clip = {row.x, row.y, area.x - row.x, row.height};
-        if (has_clip) label_clip = ui_intersection(label_clip, prior);
-        if (!failure && drawable(label_clip)) {
-            const TextLayout *label;
-            failure = ui_picker_label(node, i, &label);
-            if (!failure && label && label->count) {
-                failure = set_draw_scissor(draw, &label_clip);
-                if (!failure) failure = text_draw_layout(draw->graphics, label,
-                    (Vec2){row.x + 4, row.y + (row.height - label->height) * 0.5},
-                    color_multiply(tint, theme->colors[UI_TEXT_COLOR]));
-                const char *restored = set_draw_scissor(draw, has_clip ? &prior : NULL);
-                if (!failure) failure = restored;
-            }
-        }
+        if (!failure) failure = draw_picker_field(draw, node, ui_picker_field_area(content, i + 1), i + 1,
+                                                   theme, tint, row_state);
     }
     return failure;
 }

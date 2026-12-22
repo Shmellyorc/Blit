@@ -614,6 +614,18 @@ Rect ui_picker_track_area(Rect row)
     return (Rect){row.x + prefix, row.y, row.width - prefix, row.height};
 }
 
+Rect ui_picker_field_area(Rect content, unsigned field)
+{
+    if (field == UI_PICKER_HEX) {
+        Rect row = ui_picker_row(content, 0);
+        double width = fmin(row.width * 0.62, 110);
+        return (Rect){row.x + row.width - width, row.y, width, row.height};
+    }
+    Rect row = ui_picker_row(content, field);
+    Rect track = ui_picker_track_area(row);
+    return (Rect){row.x, row.y, track.x - row.x, row.height};
+}
+
 Rect ui_spin_button(const UiNode *node, bool increment)
 {
     Rect box = node->bounds;

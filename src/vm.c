@@ -10615,7 +10615,15 @@ static const char *stop_ui_ime(Vm *vm)
 static const char *update_ui_ime(Vm *vm)
 {
     UiNode *focused = heap_ui_node(&vm->heap, vm->ui.focused);
-    bool editable = !vm->ui.drag.active && ui_editable(focused) && ui_focusable(focused) && ui_scene_accepts_input(vm);
+    bool picker = ui_picker_editing(focused);
+    if (picker && ui_kind(focused) == UI_COLORPICKERBUTTON) {
+        const UiOverlayEntry *popup = vm->ui.overlay_count ? &vm->ui.overlays[vm->ui.overlay_count - 1] : NULL;
+        if (!popup || !popup->transient || !object_handle_equal(popup->node, vm->ui.focused)) {
+            ui_picker_clear_entry(focused);
+            picker = false;
+        }
+    }
+    bool editable = !vm->ui.drag.active && (picker || ui_editable(focused)) && ui_focusable(focused) && ui_scene_accepts_input(vm);
     bool window = graphics_is_open(vm->graphics);
     if (!editable || (!window && vm->input_trace.mode != INPUT_TRACE_REPLAY)) return stop_ui_ime(vm);
     if (!object_handle_equal(vm->ui.editor, vm->ui.focused)) {
@@ -10624,7 +10632,11 @@ static const char *update_ui_ime(Vm *vm)
     }
     if (!input_create(&vm->input)) return "out of memory initializing UI text input";
     double caret;
-    Rect box = ui_editing_area(focused, &caret);
+    Rect box;
+    if (picker) {
+        Rect surface = ui_target_bounds(vm, ui_root(focused));
+        box = ui_picker_editing_area(focused, graphics_ui_visible_area(vm->graphics, surface), &caret);
+    } else box = ui_editing_area(focused, &caret);
     if (window && !(box.width > 0 && box.height > 0)) return NULL;
     const char *failure = window ? graphics_text_input(vm->graphics, true, &box, caret, true) : NULL;
     if (!failure) {
@@ -10725,7 +10737,7 @@ static void read_ui_input(Vm *vm, UiInputFrame *frame)
     const Input *input = vm->input;
     ui_pointer(vm, frame);
     UiNode *focused = heap_ui_node(&vm->heap, vm->ui.focused);
-    bool editing = !vm->ui.drag.active && ui_editable(focused);
+    bool editing = !vm->ui.drag.active && (ui_editable(focused) || ui_picker_editing(focused));
     bool collection = ui_has_items(focused);
     if (!editing || !input_composing(input)) {
         bool tab = ui_key(input, "Tab", INPUT_PRESSED);
@@ -10760,6 +10772,7 @@ static void read_ui_input(Vm *vm, UiInputFrame *frame)
 static const char *apply_ui_edit_batch(Vm *vm, UiNode *root, const Slot *args, UiNode *editor,
                                        UiNotices *notices, bool *consumed)
 {
+    bool picker = ui_picker_editing(editor);
     bool file_path = ui_file_dialog_owner(editor) != NULL;
     Text committed;
     size_t count;
@@ -10783,7 +10796,7 @@ static const char *apply_ui_edit_batch(Vm *vm, UiNode *root, const Slot *args, U
         if (event.length) {
             input.text = (Text){committed.data + event.offset, event.length};
         } else if (key == SDL_SCANCODE_X || key == SDL_SCANCODE_C) {
-            Text selection = ui_selection(editor);
+            Text selection = picker ? ui_picker_selection(editor) : ui_selection(editor);
             if (selection.length && platform_clipboard_write(selection)) {
                 *consumed = true;
                 continue;
@@ -10802,17 +10815,20 @@ static const char *apply_ui_edit_batch(Vm *vm, UiNode *root, const Slot *args, U
             }
         }
         const char *failure = NULL;
-        if ((input.left || input.right || input.home || input.end || input.up || input.down) &&
+        if (!picker && (input.left || input.right || input.home || input.end || input.up || input.down) &&
             ui_editing_layout_stale(editor)) {
             failure = layout_ui(vm, root, args, true, &vm->ui);
         }
         if (!failure) {
-            failure = valid_utf8(input.text) ? ui_apply_edit(editor, &input, notices, consumed) : "UI input needs valid UTF-8";
+            if (!valid_utf8(input.text)) failure = "UI input needs valid UTF-8";
+            else if (picker) failure = ui_apply_picker_edit(editor, &input, notices, consumed);
+            else failure = ui_apply_edit(editor, &input, notices, consumed);
         }
         free(paste.data);
         if (failure) {
             return failure;
         }
+        if (picker && !ui_picker_editing(editor)) return NULL;
         if (file_path && enter) {
             failure = ui_trigger(&vm->ui, editor, resolve_ui_node, &vm->heap, notices);
             if (failure || !ui_focusable(editor)) return failure;
@@ -10821,6 +10837,7 @@ static const char *apply_ui_edit_batch(Vm *vm, UiNode *root, const Slot *args, U
     int64_t start, length;
     Text composition = input_text_editing(vm->input, &start, &length);
     *consumed |= input_composition_input(vm->input);
+    if (picker) return NULL;
     return valid_utf8(composition) ? ui_set_composition(editor, composition, start, length) : "UI input needs valid UTF-8";
 }
 
@@ -10891,7 +10908,7 @@ static bool native_ui_update(Vm *vm, const Frame *frame, UiNode *node, const Slo
     }
     if (!failure && !drag_input && node && object_handle_equal(focused, vm->ui.focused)) {
         UiNode *editor = heap_ui_node(&vm->heap, focused);
-        if (ui_editable(editor)) {
+        if (ui_editable(editor) || ui_picker_editing(editor)) {
             failure = composing && !ui_composing(editor) ? stop_ui_ime(vm) :
                       apply_ui_edit_batch(vm, node, args, editor, &notices, &consumed);
         }

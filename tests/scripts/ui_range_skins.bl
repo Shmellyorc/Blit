@@ -283,6 +283,64 @@ fn verify_picker(target : canvas, popup : bool)
     free(pixels)
 end
 
+fn entry_frames(view : ui_node, size : vec2, frames : int)
+    for frame in frames then
+        input.poll()
+        ui.update(view, size = size)
+        ui.draw(view, size = size)
+    end
+end
+
+fn verify_picker_entry(target : canvas, popup : bool)
+    size := vec2(224, 200)
+    picker : any = nil
+    if popup then
+        picker = ui.colorpickerbutton("Paint", value = #806080)
+        ui.style(picker, size = vec2(184, 24))
+    else
+        picker = ui.colorpicker(value = #806080)
+        ui.style(picker, size = vec2(184, 144), padding = 6)
+    end
+    root := ui.panel(picker, padding = 0)
+    defer free(root)
+    changed := 0
+    picker.changed.connect(fn(value : color) changed += 1 end)
+    ui.layout(root, size = size)
+    if popup then ui.activate(picker)
+    else ui.focus(picker) end
+    ui.draw(root, size = size)
+
+    entry_frames(root, size, 5)
+    assert(picker.value == #12ab34cd and changed == 1)
+    entry_frames(root, size, 5)
+    assert(picker.value == #11ab34cd and changed == 2)
+    entry_frames(root, size, 5)
+    assert(picker.value == #11ff34cd and changed == 3)
+    entry_frames(root, size, 5)
+    assert(picker.value == #11ff00cd and changed == 4)
+    entry_frames(root, size, 5)
+    assert(picker.value == #11ff007f and changed == 5)
+    entry_frames(root, size, 7)
+    assert(picker.value == #11ff007f and changed == 5, "Invalid channel and Escape must preserve the color")
+    entry_frames(root, size, 7)
+    assert(picker.value == #11ff007f and changed == 5, "Incomplete hexadecimal input must preserve the color")
+    entry_frames(root, size, 5)
+    assert(picker.value == #334455 and changed == 6, "Six-digit hex should set an opaque color")
+    draw.clear(#101820)
+    ui.draw(root, size = size)
+    pixels := canvas.to_image(target)
+    swatch_y := 12
+    if popup then swatch_y += 24 end
+    assert(image.get_pixel(pixels, 12, swatch_y) == #334455)
+    free(pixels)
+    ui.set_value(picker, #806080)
+    entry_frames(root, size, 2)
+    assert(picker.value == #336080)
+    entry_frames(root, size, 2)
+    assert(picker.value == #346080, "Arrow movement still adjusts a selected channel by one")
+    ui.focus(nil)
+end
+
 args := system.arguments()
 if find(args, "author") != nil then
     author()
@@ -290,7 +348,9 @@ else
     picker := find(args, "picker") != nil or find(args, "picker-popup") != nil
     target := canvas.create(224, 200)
     draw.target(target)
-    if picker then
+    if find(args, "entry") != nil or find(args, "entry-popup") != nil then
+        verify_picker_entry(target, find(args, "entry-popup") != nil)
+    else if picker then
         verify_picker(target, find(args, "picker-popup") != nil)
     else if find(args, "slider") != nil then
         verify_slider(target)

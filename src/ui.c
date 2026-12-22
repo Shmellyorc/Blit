@@ -276,7 +276,8 @@ void ui_destroy(UiNode *node)
         if (node->node_overrides->pages) destroy_headers(node->node_overrides->pages);
         UiColorPicker *picker = node->node_overrides->color_picker;
         if (picker) {
-            for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) text_layout_destroy(&picker->labels[i]);
+            for (unsigned i = 0; i < UI_PICKER_HEX; ++i) text_layout_destroy(&picker->labels[i]);
+            ui_picker_invalidate_entry(picker);
             free(picker);
         }
     }
@@ -1206,6 +1207,10 @@ const char *ui_set_color(UiNode *node, uint32_t color)
     for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) {
         if (ui_picker_channel(color ^ picker->color, i)) text_layout_destroy(&picker->labels[i]);
     }
+    if (picker->color != color) {
+        text_layout_destroy(&picker->labels[UI_COLOR_CHANNELS]);
+        ui_picker_clear_entry(node);
+    }
     picker->color = color;
     return NULL;
 }
@@ -1223,7 +1228,8 @@ void ui_picker_typography(UiNode *node, const Font *font, TextLayoutOptions opti
     uint64_t revision = font_revision(font);
     if (picker->font_revision == revision && picker->typography.size == options.size &&
         picker->typography.spacing == options.spacing) return;
-    for (unsigned i = 0; i < UI_COLOR_CHANNELS; ++i) text_layout_destroy(&picker->labels[i]);
+    for (unsigned i = 0; i < UI_PICKER_HEX; ++i) text_layout_destroy(&picker->labels[i]);
+    ui_picker_invalidate_entry(picker);
     picker->font = font;
     picker->font_revision = revision;
     picker->typography = (TextLayoutOptions){.size = options.size, .spacing = options.spacing, .direction = TEXT_DIRECTION_LTR};
@@ -1236,8 +1242,9 @@ const char *ui_picker_label(const UiNode *node, unsigned channel, const TextLayo
     if (!picker || !picker->font) return NULL;
     TextLayout *label = &picker->labels[channel];
     if (!label->size) {
-        char caption[6];
-        int length = snprintf(caption, sizeof caption, "%c %u", "RGBA"[channel], ui_picker_channel(picker->color, channel));
+        char caption[10];
+        int length = channel == UI_COLOR_CHANNELS ? snprintf(caption, sizeof caption, "#%08X", picker->color) :
+            snprintf(caption, sizeof caption, "%c %u", "RGBA"[channel], ui_picker_channel(picker->color, channel));
         const char *failure = text_layout(picker->font, (Text){caption, (size_t)length}, &picker->typography, label);
         if (failure) {
             text_layout_destroy(label);
@@ -1246,6 +1253,38 @@ const char *ui_picker_label(const UiNode *node, unsigned channel, const TextLayo
     }
     *result = label;
     return NULL;
+}
+
+void ui_picker_invalidate_entry(UiColorPicker *picker)
+{
+    text_layout_destroy(&picker->entry_layout);
+    text_caret_map_destroy(&picker->entry_carets);
+}
+
+void ui_picker_clear_entry(UiNode *node)
+{
+    if (!node || !ui_color_kind(node->kind) || !node->node_overrides || !node->node_overrides->color_picker) return;
+    UiColorPicker *picker = node->node_overrides->color_picker;
+    picker->entry_field = 0;
+    picker->entry_invalid = false;
+    ui_picker_invalidate_entry(picker);
+}
+
+const char *ui_picker_entry_layout(UiColorPicker *picker)
+{
+    if (!picker->font || picker->entry_layout.size) return NULL;
+    const char *failure = text_edit_layout(picker->font, (Text){picker->entry, picker->entry_length}, &picker->typography,
+                                           &picker->entry_layout, &picker->entry_carets);
+    if (failure) ui_picker_invalidate_entry(picker);
+    return failure;
+}
+
+double ui_picker_entry_position(const UiColorPicker *picker, size_t offset)
+{
+    for (size_t i = 0; i < picker->entry_carets.count; ++i) {
+        if (picker->entry_carets.stops[i].offset == offset) return picker->entry_carets.stops[i].position.x;
+    }
+    return 0;
 }
 
 bool ui_has_choice_popup(const UiNode *node)

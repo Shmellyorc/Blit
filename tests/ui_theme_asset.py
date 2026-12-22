@@ -198,12 +198,27 @@ def range_skin_trace(project):
     slider = [(90, b""), (90, press), (60, release), (60, press), (128, release)]
     picker = [(90, 46, b""), (90, 46, press), (140, 72, b""), (154, 72, release),
               (154, 46, b""), (154, 46, press), (211, 174, b""), (104, 46, release), (104, 46, b"")]
+    def entry(x, y, value):
+        encoded = value.encode("ascii")
+        return [(x, y, press), (x, y, release), (x, y, struct.pack("<BH", 5, len(encoded)) + encoded),
+                (x, y, struct.pack("<BHHB", 1, 40, 0, 0)), (x, y, struct.pack("<BHHB", 2, 40, 0, 0))]
+
+    exact_entry = (entry(120, 16, "#12ab34cd") + entry(35, 46, "17") + entry(35, 72, "255")
+                   + entry(35, 98, "0") + entry(35, 124, "127") + entry(35, 124, "999")
+                   + [(35, 124, struct.pack("<BHHB", 1, 41, 0, 0)), (35, 124, struct.pack("<BHHB", 2, 41, 0, 0))]
+                   + entry(120, 16, "#1234567")
+                   + [(120, 16, struct.pack("<BHHB", 1, 41, 0, 0)), (120, 16, struct.pack("<BHHB", 2, 41, 0, 0))]
+                   + entry(120, 16, "334455") + [(90, 46, press), (90, 46, release),
+                                                  (90, 46, struct.pack("<BHHB", 1, 79, 0, 0)),
+                                                  (90, 46, struct.pack("<BHHB", 2, 79, 0, 0))])
     cases = {
         "horizontal": [(x, 10, event) for x, event in bar],
         "vertical": [(10, y, event) for y, event in bar],
         "slider": [(x, 10, event) for x, event in slider],
         "picker": picker,
         "picker-popup": [(x, y + 24, event) for x, y, event in picker],
+        "entry": exact_entry,
+        "entry-popup": [(x, y + 24, event) for x, y, event in exact_entry],
     }
     traces = {}
     for mode, frames in cases.items():
