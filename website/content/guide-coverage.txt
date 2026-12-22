@@ -1,0 +1,65 @@
+core | Read a missing value | Remove a collected item | Release on an early return
+array | Borrow a row | Count entries in a temporary array | Sort a leaderboard
+dict | Supply a missing score | List collected materials | Mix fields and keys | Share fields between named dictionaries
+string | Match a menu command
+signal | Listen once | Send a damage value
+enum | Choose a state | Start with the first declared member
+timer | Wait for a timer | Restart a cooldown
+math | Cap health after healing | Slide between two points | Wrap a menu selection
+random | Reproduce a roll | Pick a reward
+random_generator | Isolate level generation
+noise | Sample a ridge | Rebuild the same terrain | Add smaller details
+easing | Compare the halfway point | Slide a panel | Check the endpoints
+vec2 | Move a copy | Move toward a target
+rect | Place a hitbox | Hit-test a button | Compare two boxes
+color | Tint a damaged actor | Adjust a palette's brightness
+geometry | Hit-test a button | Check a pickup radius | Compare two boxes
+window | Draw the first frame | Scale pixel art | Check the current mode | Watch for resizes
+monitor | Find the primary display | List available screens | Refresh the display list
+draw | Draw the first frame | Draw a badge once | Crop a health bar | Center a title
+image | Paint a pixel | Crop a tile | Save and reload
+blit | Recolor one team | Fade a palette | Add colored light | Use an image as a mask | Draw independent sprites | Repeat a stripe | Bend a pattern | Shift the hue | Draw a tiled panel
+canvas | Resize a surface | Draw a badge once | Read a pixel back
+camera | Center the player | Convert a click to world space | Keep the HUD still
+font | Measure a label | Check character coverage | Center a title
+animation | Slice a two-frame sheet | Step to the next frame | Pause one actor
+tween | Move halfway | Ease into a slide | Wait before moving
+particles | Limit a burst | Expire particles manually | Draw a fountain
+patch | Draw a tiled panel
+ninepatch | Draw a tiled panel
+audio | Play a chime | Mix without speakers | Loop a streamed track | Position a sound in the world | Route a sound | Toggle an effect
+input | Read a key press | Detect controllers | Share an action | Pause gameplay controls | Record a short session | Repeat the input | Save a new key binding | Follow the pointer | Count active touches
+tilemap | Convert a cell to pixels | Paint a cell | Inspect a level | List the levels | Read an LDtk enum field | Create a physics actor with map context | Keep room state until you leave
+tile_room | Keep room state until you leave | Transfer ownership between rooms
+grid | Trace a row | Include diagonals | Reuse a selection
+spatial | Find nearby items | Move an item | Remove an item
+pathfinding | Walk around a wall | Make mud expensive
+physics | Drop a ball | Find the floor | Listen for a landing | Shorten a tether | Stop at a platform
+ui | Give the HUD its own resolution | Build a menu | Instantiate a blueprint | Preview and save a theme | Respond to a button | Open a confirmation dialog | Move a payload between controls | Transfer a collection item by ID | Customize a virtualized inventory tile
+ui_node | Change a named control | Instantiate a blueprint | Update a slider | Respond to a button | Keep inventory selection when the display order changes
+scene | Give a scene its own file | Keep gameplay on screen while a menu takes input | Open and close the overlay | Preview a wipe
+locale | Choose a plural form | Insert a player name | Count crates
+text | Clean a player name | Edit a menu list
+net | Start a local host | Inspect a new connection | Send a ready message
+tcp | Choose a local TCP port | Accept a connection
+udp | Send a UDP datagram
+socket | Choose a local TCP port | Identify a connected peer
+rpc | Register a handler | Send a notification | Wait for a reply
+http | Start a local HTTP server | Read a response
+ws | Exchange a message
+steam | Keep local play available | Check overlay readiness | Check an achievement | Find multiplayer lobbies | Look up a leaderboard | Read an optional cloud save | Inspect installed workshop content
+path | Build an asset path | Split a filename | Resolve the project root
+fs | Write a log | Read a byte range | List a directory | Encode a level header
+resource | Create and release | Load one sprite independently in two places | Check the dimensions | Load a sound in advance | Watch a sprite
+archive | Pack a level | Read an entry | Read through the file API
+xpack | Inspect without mounting | List active packs
+binary | Encode a level header | Resume a run
+checked_binary | Store two fields
+json | Parse an array | Encode a record | Save a setting
+compress | Compress repeated bytes | Decode gzip | Handle a size limit
+date | Format a save date | Advance one month | Display a local offset
+time | Pause for a moment | Keep menus responsive | Restart a cooldown
+system | Identify the host | Pass a level name | Check a build tag | Handle cancellation
+test | Check a score rule | Clean up after a test
+runtime | Read a snapshot | Measure a resource
+debug | Show live statistics

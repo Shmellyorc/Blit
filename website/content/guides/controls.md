@@ -34,6 +34,50 @@ audio.stop(voice)
 free(coin)
 ```
 
+### Loop a streamed track
+
+Use the same coin.wav as a small stand-in for a music file. Streaming keeps
+decoding on demand. Start the voice in loop mode, pause and resume it from
+the menu, then stop the voice before releasing the source. Offline rendering
+lets you try the sequence without a sound device.
+
+```blit
+import audio
+
+audio.start(offline = true)
+music := audio.stream("coin.wav")
+voice := audio.play(music, loop = true)
+audio.pause(voice)
+audio.resume(voice)
+samples := audio.render(480)
+assert(count(samples) == 960)
+free(samples)
+audio.stop(voice)
+free(music)
+```
+
+### Position a sound in the world
+
+For a moving actor, update the listener and the position of its sound.
+The near and far distances are measured in world coordinates. The mixer
+attenuates the voice as the distance increases. Fade it out before switching
+rooms, or stop it immediately when the room is destroyed.
+
+```blit
+import audio
+
+audio.start(offline = true)
+coin := audio.load("coin.wav")
+voice := audio.play(coin, loop = true)
+audio.listener(vec2(32, 32))
+audio.spatial(voice, vec2(64, 32), near = 8, far = 96)
+audio.fade(voice, 0, 0.1)
+samples := audio.render(480)
+free(samples)
+audio.stop(voice)
+free(coin)
+```
+
 ## Audio playback / Audio buses
 
 ### Route a sound
@@ -161,6 +205,8 @@ print(input.context_enabled("menu"))
 ```
 
 ## Input / Saving and rebinding controls
+
+### Save a new key binding
 
 Change the first binding to J and save it in the project directory.
 

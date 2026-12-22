@@ -1819,6 +1819,16 @@ body:not([data-version="next"]) .reference .banner p {
   font: 700 1.05em/1.05 var(--serif);
   padding: 0.31em 0.8em;
 }
+.library .module-nav-title {
+  display: block;
+  border-top: var(--border);
+  margin: 0.45em 0.35em 0.25em;
+  padding: 0.45em 0.45em 0.1em;
+  font-weight: 700;
+}
+.library .module-count {
+  font: 400 0.85em Arial, sans-serif;
+}
 .library .contents .paint {
   display: block;
   width: fit-content;
@@ -1835,6 +1845,12 @@ body:not([data-version="next"]) .reference .banner p {
 .library .contents details summary {
   background: none;
   font-size: 1.05em;
+}
+.library .contents:has(.module-nav-title) details summary {
+  padding-block: 0.24em;
+}
+.library .contents:has(.module-nav-title) details[open] summary {
+  background: #f8c68770;
 }
 .library .contents details a {
   margin-left: 1.4em;

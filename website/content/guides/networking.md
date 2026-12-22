@@ -188,6 +188,41 @@ free(client)
 free(listener)
 ```
 
+### Identify a connected peer
+
+Use the listener's local port to connect on the same machine. Once a stream
+has been accepted, its peer address identifies the other endpoint. Both
+address results are owned dictionaries. A peer address is only available
+for a connected stream.
+
+```blit
+import tcp
+import socket
+import time
+
+listener := tcp.listen(0, "127.0.0.1")
+local := socket.local_address(listener)
+client := tcp.connect("127.0.0.1", local.port)
+accepted := false
+for i in 100 then
+    incoming := tcp.accept(listener)
+    if incoming != nil then
+        peer := socket.peer_address(incoming)
+        assert(peer.port > 0)
+        print(peer.address)
+        free(peer)
+        free(incoming)
+        accepted = true
+        break
+    end
+    await time.wait(0.005)
+end
+assert(accepted)
+free(client)
+free(local)
+free(listener)
+```
+
 ### Send a UDP datagram
 
 Send a four-byte word between two local sockets. Unlike a stream, each receive reads one datagram.
@@ -335,6 +370,123 @@ try
     print(steam.achieved("FIRST_LEVEL"))
 catch reason
     print(reason)
+end
+steam.shutdown()
+```
+
+
+### Find multiplayer lobbies
+
+In an app configured for Steam lobbies, use an asynchronous search to populate
+a join menu. Poll callbacks while waiting and impose a deadline so the menu
+can recover if the request stalls. The result is an owned array of lobby IDs.
+A lobby identifies players and metadata. Use your existing game transport for
+the actual match.
+
+```blit
+import steam
+import time
+
+try
+    steam.init()
+    ticket := steam.lobby_find(limit = 8)
+    lobbies : any = nil
+    for i in 100 then
+        steam.poll()
+        lobbies = steam.result(ticket)
+        if lobbies != nil then break end
+        await time.wait(0.05)
+    end
+    if lobbies == nil then
+        steam.cancel(ticket)
+        print("Search timed out")
+    else
+        print(count(lobbies))
+        free(lobbies)
+    end
+catch reason
+    print("Lobby search unavailable")
+end
+steam.shutdown()
+```
+
+### Look up a leaderboard
+
+Use the name of a leaderboard that exists in your app. Resolve its handle
+before displaying rankings or submitting a score. A completed lookup can
+have `found = false`. Cancel the ticket on timeout and release a completed
+result after reading it.
+
+```blit
+import steam
+import time
+
+try
+    steam.init()
+    ticket := steam.leaderboard("HighScores")
+    result : any = nil
+    for i in 100 then
+        steam.poll()
+        result = steam.result(ticket)
+        if result != nil then break end
+        await time.wait(0.05)
+    end
+    if result == nil then
+        steam.cancel(ticket)
+    else
+        print(result.found)
+        if result.found then print(result.id) end
+        free(result)
+    end
+catch reason
+    print("Leaderboard unavailable")
+end
+steam.shutdown()
+```
+
+### Read an optional cloud save
+
+Use the same binary format for local and Cloud saves. A missing Cloud file
+returns nil, which lets the game continue with its local save or a new game.
+Free the returned packed buffer after inspecting or decoding it. This
+example only reads data.
+
+```blit
+import steam
+
+try
+    steam.init()
+    saved := steam.cloud_read("run.bls")
+    if saved != nil then
+        print(count(saved))
+        free(saved)
+    else
+        print("No cloud save")
+    end
+catch reason
+    print("Use local save")
+end
+steam.shutdown()
+```
+
+### Inspect installed workshop content
+
+Check the subscribed item IDs and use them to populate an add-on menu.
+An installed Workshop item can supply an XPack. Apply the normal XPack
+mounting and script permission rules when the player selects the pack.
+
+```blit
+import steam
+
+try
+    steam.init()
+    items := steam.workshop_items()
+    for item in items then
+        print(item)
+    end
+    free(items)
+catch reason
+    print("Workshop unavailable")
 end
 steam.shutdown()
 ```

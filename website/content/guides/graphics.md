@@ -493,6 +493,33 @@ fn exit()
 end
 ```
 
+### Draw a tiled panel
+
+Select a region of the source image and keep the corners at their original size. The edge tiles stop at the border of the next corner. The center stays transparent.
+
+```blit
+import blit
+import canvas
+import draw
+import image
+import patch
+
+sheet := image.create(8, 8, #68a4e8)
+frame := ninepatch(rect(1, 1, 6, 6), rect(1, 1, 1, 1),
+    edges = patch.fill.TILE, center = patch.fill.NONE)
+
+target := canvas.create(18, 12)
+draw.target(target)
+blit.patch(sheet, frame, rect(0, 0, 18, 12))
+
+pixels := canvas.to_image(target)
+assert(image.get_pixel(pixels, 0, 0) == #68a4e8)
+assert(image.get_pixel(pixels, 4, 4) == #00000000)
+free(pixels)
+free(target)
+free(sheet)
+```
+
 ## Image effects
 
 ### Shift the hue
@@ -786,31 +813,4 @@ end
 fn exit()
     free(sparks)
 end
-```
-
-### Draw a tiled panel
-
-Select a region of the source image and keep the corners at their original size. The edge tiles stop at the border of the next corner. The center stays transparent.
-
-```blit
-import blit
-import canvas
-import draw
-import image
-import patch
-
-sheet := image.create(8, 8, #68a4e8)
-frame := ninepatch(rect(1, 1, 6, 6), rect(1, 1, 1, 1),
-    edges = patch.fill.TILE, center = patch.fill.NONE)
-
-target := canvas.create(18, 12)
-draw.target(target)
-blit.patch(sheet, frame, rect(0, 0, 18, 12))
-
-pixels := canvas.to_image(target)
-assert(image.get_pixel(pixels, 0, 0) == #68a4e8)
-assert(image.get_pixel(pixels, 4, 4) == #00000000)
-free(pixels)
-free(target)
-free(sheet)
 ```

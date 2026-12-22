@@ -98,6 +98,25 @@ score += bonus
 print(score)
 ```
 
+## Programs and bindings / Strings
+
+### Match a menu command
+
+Use case-insensitive equality for typed commands while retaining the original
+label for display. Strings are immutable. Indexing reads a Unicode code point,
+so check the length before taking the first character.
+
+```blit
+command := "Play"
+if command.equals("play", ignore_case = true) then
+    print("Starting")
+end
+name := "森"
+if count(name) > 0 then
+    print("Player: {name[0]}")
+end
+```
+
 ## Types and numbers
 
 ### Divide a stack
@@ -143,6 +162,49 @@ Moving a rectangle changes its position without changing its width.
 box := rect(10, 8, 24, 16)
 box.position.x += 5
 print(box.position, box.size)
+```
+
+### Move toward a target
+
+Move by at most five pixels toward a destination each update. The vector
+method stops at the target instead of overshooting, and the original value
+can be retained as the spawn point.
+
+```blit
+position := vec2(0, 0)
+goal := vec2(3, 4)
+position = position.move_toward(goal, 2)
+assert(position.distance(goal) > 0)
+position = position.move_toward(goal, 5)
+assert(position == goal)
+```
+
+### Tint a damaged actor
+
+Interpolate from the normal color to a warning color as damage increases.
+The amount runs from zero to one. Color values copy on assignment, so the
+normal tint remains available for the next frame.
+
+```blit
+normal := #40a0ff
+warning := #ff4040
+tint := normal.lerp(warning, 0.5)
+assert(normal == #40a0ff)
+print(tint.r, tint.g, tint.b)
+```
+
+### Adjust a palette's brightness
+
+Construct a hue in degrees, then darken it for the selected item's shadow.
+If a color picker needs its components, free the dictionary returned by
+`to_hsv()` when finished.
+
+```blit
+accent := color.from_hsv(210, 0.5, 1)
+shadow := accent.darken(0.25)
+components := accent.to_hsv()
+print(components.hue, shadow.b)
+free(components)
 ```
 
 ## Expressions and evaluation
@@ -204,6 +266,23 @@ free(board)
 print(count([4, 8, 12]))
 ```
 
+### Sort a leaderboard
+
+Sort scores in place, then reverse their order so the highest score is
+first. A slice is a separate owned array. Here it contains numbers, so
+releasing the original scores does not affect the top three.
+
+```blit
+scores := [20, 50, 10, 30]
+scores.sort()
+scores.reverse()
+leaders := scores.slice(0, 3)
+free(scores)
+assert(leaders[0] == 50)
+print(leaders)
+free(leaders)
+```
+
 ### Create and fill arrays
 
 ## Types and numbers / Dictionaries
@@ -218,6 +297,25 @@ print(get(scores, "Ada", 0))
 scores["Ada"] = 50
 print(scores["Ada"])
 free(scores)
+```
+
+### List collected materials
+
+Test for a key before adding inventory rows. The keys array follows dictionary
+insertion order and has its own lifetime. Release it when the menu is built,
+then release the inventory when the game no longer needs it.
+
+```blit
+inventory := { wood := 4, stone := 2 }
+if inventory.contains("wood") then
+    print(inventory.wood)
+end
+names := inventory.keys()
+for name in names then
+    print(name, inventory[name])
+end
+free(names)
+free(inventory)
 ```
 
 ### Mix fields and keys
@@ -467,6 +565,24 @@ level_up.emit(3)
 ```
 
 ### Send a damage value
+
+A typed signal lets a combat system notify several listeners without making
+them responsible for the attack. Connect before emitting, and disconnect
+when a listener is no longer part of the game.
+
+```blit
+signal damaged(amount : int)
+
+fn show_damage(amount : int)
+    print("Damage: {amount}")
+end
+
+damaged.connect(show_damage)
+damaged.emit(10)
+damaged.disconnect(show_damage)
+```
+
+### Signal declarations and lifetime
 
 ## Imports and exports / Private names and constants
 

@@ -227,6 +227,30 @@ print(names)
 free(names)
 ```
 
+## Binary primitives
+
+### Encode a level header
+
+Use a fixed-size packed byte array for an external format. Here the level
+number occupies the first two bytes and the score occupies the next four.
+Use the same byte order when reading the file back. If the format requires
+typed fields to be checked automatically, use a checked buffer instead.
+
+```blit
+import binary
+import fs
+
+header := binary.create(6)
+binary.write_u16(header, 0, 3, endian = binary.endian.BIG)
+binary.write_u32(header, 2, 1200, endian = binary.endian.BIG)
+fs.write_bytes("header.bin", header)
+free(header)
+saved := fs.read_bytes("header.bin")
+assert(binary.read_u16(saved, 0, binary.endian.BIG) == 3)
+assert(binary.read_u32(saved, 2, binary.endian.BIG) == 1200)
+free(saved)
+```
+
 ## Binary primitives / Checked binary buffers
 
 ### Store two fields

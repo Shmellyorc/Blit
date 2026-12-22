@@ -236,6 +236,29 @@ that moves between two rooms. Each room owns its collision and entity data.
 
 ### Transfer ownership between rooms
 
+Keep the same Arena assets. This example assigns imported actors to the
+room, then removes one before the room unloads. Removing an owned entry
+transfers ownership to its caller. The remaining actors and map belong to
+the old room. Release the transferred actor after the persistent game no
+longer needs it, and free the stream before its world catalog.
+
+```blit
+import tilemap
+
+world := tilemap.load_world("maps/game.ldtk")
+stream := tilemap.room_stream(world)
+room := tilemap.load_room(stream, "Arena")
+room.data.entities = tilemap.entities(room.map, "Actors")
+companion := remove(room.data.entities, 0)
+tilemap.unload_room(stream, room.index)
+print(companion.identifier)
+free(companion)
+free(stream)
+free(world)
+```
+
+### Prepare adjacent rooms
+
 ## Tilemaps / Imported entities
 
 ### Read an LDtk enum field

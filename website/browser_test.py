@@ -11,6 +11,7 @@ from threading import Thread
 from playwright.sync_api import sync_playwright
 
 from releases import packages, releases
+from test_navigation import check_library_navigation
 from ui import DOC, GIT, LIB, OUT, SDK_VERSION, VERSION, slug
 
 
@@ -247,6 +248,7 @@ with sync_playwright() as pw:
         new PerformanceObserver(l=>l.getEntries().forEach(e=>metrics.lcp=e.startTime)).observe({type:'largest-contentful-paint',buffered:true})""")
     check_menus(page, origin)
     check_project_controls(page, origin)
+    check_library_navigation(page, origin)
     for width, height in [(2088, 1416), (1024, 900), (390, 900)]:
         page.set_viewport_size({"width": width, "height": height})
         page.goto(origin + "/")

@@ -54,26 +54,27 @@ GROUPS = {
 LIB_GROUPS = {
     "Core": ("box", "core array dict string signal enum timer"),
     "Math": ("sigma", "math random random_generator noise easing"),
-    "Vector": ("crosshair", "vec2 rect color geometry"),
+    "Game values": ("crosshair", "vec2 rect color geometry"),
     "Graphics": (
         "image",
         "window monitor draw image blit canvas camera font animation tween particles patch ninepatch",
     ),
     "Audio": ("volume-2", "audio"),
     "Input": ("gamepad-2", "input"),
-    "Tilemap": ("grid-3x3", "tilemap tile_room grid spatial pathfinding physics"),
-    "Interface": ("app-window-mac", "ui ui_node scene locale text"),
+    "Worlds & physics": ("grid-3x3", "tilemap tile_room grid spatial pathfinding physics"),
+    "UI & text": ("app-window-mac", "ui ui_node scene locale text"),
     "Networking": ("network", "net tcp udp socket rpc http ws steam"),
-    "Utility": (
-        "wrench",
-        "path fs resource archive binary checked_binary json compress xpack date time system test runtime debug",
-    ),
+    "Files & assets": ("folder", "path fs resource archive xpack"),
+    "Data formats": ("braces", "binary checked_binary json compress"),
+    "System & tools": ("wrench", "date time system test runtime debug"),
 }
 CHAPTERS = {}
 LOOKUP = {}
 RELATED = defaultdict(list)
 NAV_DOC = {t: (i, []) for t, i in GROUPS.values()}
 NAV_LIB = {}
+PRACTICAL_GUIDES = {}
+PRACTICAL_INDEX = DOC + "#practical-guides-by-module"
 ROWS = defaultdict(list)
 for row in CATALOG:
     ROWS[row[0]].append(row)
@@ -364,23 +365,28 @@ def side(url, lib):
     root = "/stdlib/" if lib else "/docs/"
     nav = NAV_LIB if lib else NAV_DOC
     if lib:
-        links = "".join(link(LIB + mod + "/", icon(ic) + mod, "selected" if url == LIB + mod + "/" else "")
-                        for mod, ic in POPULAR.items())
-        links += '<strong class="paint">Modules</strong>' + link(root, "Overview")
+        links = link(root, "Overview", "selected" if url == root else "")
+        links += link(PRACTICAL_INDEX, "Practical guides by module")
+        links += f'<strong class="module-nav-title">Modules &amp; types ({len(modules)})</strong>'
     else:
         start = [("", "Overview"), ("installation", "Installation"), ("your-first-game", "Your First Game"),
                  ("project-structure", "Project Structure"), ("next-steps", "Next Steps")]
         links = search_field(False)
+        links += link(PRACTICAL_INDEX, "Practical guides by module")
         links += f'<details {"open" if url == root else ""}><summary>{icon("book-open")}Get Started</summary>'
         links += "".join(link(root + ("#" + key if key else ""), title,
                               "selected" if url == root and key == "your-first-game" else "") for key, title in start)
         links += "</details>"
-    links += edition_links(root, url)
+        links += edition_links(root, url)
     for group, (ic, items) in nav.items():
         current = any(u == url for u, _ in items)
         children = "".join(link(u, esc(t), "selected" if u == url else "") for u, t in items)
-        links += f'<details data-group="{root + slug(group)}" {"open" if current else ""}><summary>{icon(ic)}{group}</summary>{children}</details>'
-    links += link(LIB if lib else DOC, "Full index")
+        count = f' <span class="module-count">({len(items)})</span>' if lib else ""
+        links += (f'<details data-group="{root + slug(group)}" {"open" if current else ""}>'
+                  f'<summary>{icon(ic)}{esc(group)}{count}</summary>{children}</details>')
+    if lib:
+        links += edition_links(root, url)
+    links += link(LIB if lib else DOC, "Full index", "selected" if url == (LIB if lib else DOC) else "")
     return f"""<details class="contents"><summary>Browse {SECTION_TITLES[root]}</summary>
     <nav aria-label="Chapters">{links}</nav></details>"""
 
@@ -614,6 +620,42 @@ def diagnostics():
     return result + link(DOC + "tools/debugger-and-ownership/", "Debugging and ownership")
 
 
+def practical_guide_coverage(examples_by_section):
+    """Resolve tasks from authored walkthroughs to their actual guide anchors."""
+    chapters_by_title = {title: url for url, (_, title, _) in CHAPTERS.items()}
+    tasks = {}
+    for section, source in examples_by_section.items():
+        chapter = chapters_by_title[section.split(" / ", 1)[0]]
+        for task in re.split(r"^### ", source, flags=re.M)[1:]:
+            title, _, body = task.partition("\n")
+            if not re.search(r"^```(?:blit|sh|bash)(?: |$)", body, re.M) or not body.split("```", 1)[0].strip():
+                continue
+            if title in tasks:
+                raise ValueError(f"Ambiguous practical guide task: {title}")
+            anchor = html.fragment_fromstring(md(f"### {title}")).get("id")
+            tasks[title] = chapter + "#" + anchor
+    for line in (DATA / "guide-coverage.txt").read_text().splitlines():
+        module, *titles = [part.strip() for part in line.split("|")]
+        if module in PRACTICAL_GUIDES or not titles:
+            raise ValueError(f"Invalid practical guide coverage: {line}")
+        PRACTICAL_GUIDES[module] = [(tasks[title], title) for title in titles]
+    if set(PRACTICAL_GUIDES) != modules:
+        raise ValueError("Practical guide coverage must include every public module and built-in type")
+
+
+def practical_index():
+    body = ('<h2>Practical guides by module</h2><p>Find a worked task for every public module and '
+            'built-in type in the SDK. Each guide explains the task and includes a runnable listing or command.</p>')
+    for group, (_, items) in NAV_LIB.items():
+        body += f'<h3>{esc(group)} guides</h3><table class="guide-coverage"><thead><tr>'
+        body += '<th>Module or type</th><th>Practical guides</th></tr></thead><tbody>'
+        for url, name in items:
+            guides = "<br>".join(link(href, esc(title)) for href, title in PRACTICAL_GUIDES[name])
+            body += f'<tr><td>{link(url, esc(name))}</td><td>{guides}</td></tr>'
+        body += "</tbody></table>"
+    return body
+
+
 def guide():
     descriptions = json.loads((DATA / "descriptions.json").read_text())
     lessons = {}
@@ -625,6 +667,7 @@ def guide():
             lessons[title] = introduction, tip
     examples_by_section = load_examples()
     chapters()
+    practical_guide_coverage(examples_by_section)
     getting_started()
     for url, (file, title, source) in CHAPTERS.items():
         if file == "editors":
@@ -737,6 +780,8 @@ handler on exit before freeing the registry.
             f"<h3>{group}</h3><nav>" + "".join(link(u, t) for u, t in items) + "</nav>"
             for group, (_, items) in nav.items()
         )
+        if not lib:
+            body = practical_index() + "<h2>Browse guide chapters</h2>" + body
         manual(
             where,
             "Reference index · " + version_label(VERSION),
@@ -823,7 +868,8 @@ def library():
     summaries, listings = quick_examples()
     if set(summaries) != set(ROWS):
         raise ValueError("Check standard library descriptions against the registry")
-    index = '<p>Browse every module and built-in type in the Development SDK by category.</p>'
+    index = ('<p>Browse every module and built-in type in the Development SDK by category. '
+             + link(PRACTICAL_INDEX, "Find practical guides by module") + ".</p>")
     for group, (_, items) in NAV_LIB.items():
         index += f'<h3>{esc(group)}</h3><div class="module-directory">'
         index += "".join(
@@ -863,6 +909,9 @@ def library():
             )
         if mod == "locale":
             body += "<p>Requires an SDK built with locale support.</p>"
+        body += ('<h3 id="practical-guides">Practical guides</h3><nav class="module-guides">'
+                 + "".join(link(href, esc(title)) for href, title in PRACTICAL_GUIDES[mod])
+                 + "</nav>")
         body += '<h3 class="paint" id="quick-example">Quick Example</h3>' + listings[mod]
         groups = defaultdict(list)
         for row in rows:

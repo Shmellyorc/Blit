@@ -114,6 +114,30 @@ fn status_panel(definition : ui_blueprint, message : string) -> ui_node
 end
 ```
 
+### Change a named control
+
+Build a small HUD with a named label and button. The root owns both controls.
+Use the root’s `find` method to borrow a programmatically named control.
+Change its label, subscribe to the button, and activate it. A saved blueprint
+also provides a scoped `nodes` view. Free the root when the HUD is removed.
+
+```blit
+import ui
+
+hud := ui.vbox()
+ui.add(hud, ui.label("Score 0", name = "caption"))
+ui.add(hud, ui.button("Collect", name = "collect"))
+
+fn collect_coin()
+    hud.find("caption").set_text("Score 1")
+end
+
+hud.find("collect").pressed.connect(collect_coin)
+hud.find("collect").activate()
+assert(hud.find("caption").text == "Score 1")
+free(hud)
+```
+
 ### Navigate named nodes
 
 When the language server resolves a local blueprint, completion lists the
@@ -339,6 +363,478 @@ end
 fn exit()
     free(label)
 end
+```
+
+### Wrap a row when the viewport narrows
+
+Give the flow an available width. With room for two items, the third starts a second row and increases the height of the enclosing stack.
+
+```blit
+import ui
+
+items := ui.hflow([ui.panel(size = vec2(12, 8)), ui.panel(size = vec2(12, 8)),
+    ui.panel(size = vec2(12, 8))], spacing = 2)
+ui.style(items, horizontal = ui.align.STRETCH)
+root := ui.stackpanel(items, axis = ui.axis.VERTICAL)
+assert(ui.layout(root, size = vec2(30, -1)).height == 18)
+assert(ui.layout(root, size = vec2(40, -1)).height == 8)
+free(root)
+```
+
+### Switch between retained tab pages
+
+Give the child panels names for their tab captions. The selected page supplies
+the body layout, so the panel can grow when a larger page becomes active.
+
+```blit
+import ui
+
+overview := ui.panel(name = "Overview", size = vec2(80, 30))
+details := ui.panel(name = "Details", size = vec2(80, 54))
+tabs := ui.tabpanel([overview, details])
+initial := ui.layout(tabs)
+ui.set_value(tabs, 1)
+assert(ui.value(tabs) == 1)
+assert(ui.layout(tabs).height == initial.height + 24)
+free(tabs)
+```
+
+### Group toggle buttons
+
+Give sibling controls the same group name to let them share one selection.
+The group can mix buttons and toggle switches.
+
+```blit
+import ui
+
+day := ui.button("Day")
+night := ui.toggleswitch("Night")
+root := ui.hbox([day, night], spacing = 8)
+ui.toggle(day, group = "appearance")
+ui.toggle(night, group = "appearance")
+ui.set_value(day, true)
+ui.set_value(night, true)
+assert(ui.value(night) == true)
+assert(ui.value(day) == false)
+free(root)
+```
+
+### Choose a caption from a dropdown
+
+Set `dropdown = true` to open a list. Use the selected index to read the
+current choice and connect `changed` to respond to user selection.
+
+```blit
+import ui
+
+palette := ui.optionbutton(["Slate", "Fern", "Amber"], selected = 1, dropdown = true)
+assert(ui.text(palette) == "Fern")
+ui.set_value(palette, 2)
+assert(ui.text(palette) == "Amber")
+ui.skin_part(palette, ui.part.POPUP, #273a50)
+ui.skin_part(palette, ui.part.POPUP, #355275, state = ui.state.HOVERED)
+free(palette)
+```
+
+The popup surface and its choice rows have separate paints. Use `ITEM` for
+an individual row's normal, focused, selected, hovered, or pressed paint.
+
+### Bind a color picker to a preview
+
+Use the `color` from `changed` to repaint a preview. A ColorPickerButton
+opens the same RGBA editor in a popup. A channel's hover paint requires the
+pointer to be over the visible row. A captured channel keeps its pressed
+paint while you drag away from the row.
+
+```blit
+import ui
+
+brush := ui.colorpickerbutton("Brush", value = #407abd)
+sample := ui.panel(size = vec2(88, 32))
+controls := ui.hbox([brush, sample], spacing = 8)
+
+fn paint_sample(value : color)
+    ui.paint(sample, background = value)
+end
+
+paint_sample(ui.value(brush))
+brush.changed.connect(paint_sample)
+ui.set_value(brush, #ffc366)
+assert(ui.value(brush) == #ffc366)
+free(controls)
+```
+
+### Color parts of a Label
+
+Use **text_runs** in the designer's property inspector. Add a run for each
+part of the caption. Clear **Theme color** on a run to choose its color
+with the swatch. Choose **Apply** to update the preview. Use **text** to
+replace the whole caption with plain text.
+
+Blit authoring code passes a native color in each colored run. The saved
+Label uses the same layout and paint as a Label created in code.
+
+```blit
+import ui
+
+draft := {control := ui.control.LABEL, properties := {
+    text_runs := ["Battery ", {text := "12%", color := #ffb34c}]
+}}
+preview := ui.preview_blueprint("status.ui", draft)
+assert(ui.text(preview) == "Battery 12%")
+free(preview)
+free(draft)
+```
+
+
+## Retained UI / Fixed-size collections
+
+### Keep inventory selection when the display order changes
+
+Each tile has a stable ID that the collection uses for selection. Replace
+the displayed items to reorder them.
+
+```blit
+import ui
+
+inventory := ui.gridview()
+ui.set_items(inventory, [{id := 8, text := "Map"}, {id := 42, text := "Lantern"}])
+ui.select_item(inventory, 42)
+ui.set_items(inventory, [{id := 42, text := "Lantern"}, {id := 8, text := "Map"}])
+chosen := ui.item_selection(inventory)
+assert(count(chosen) == 1 and chosen[0] == 42)
+free(chosen)
+free(inventory)
+```
+
+### Customize a virtualized inventory tile
+
+Create a reusable tile with a named label. The view fills that label and
+calls the binder with the logical item ID when it assigns the tile.
+
+```blit
+import ui
+
+fn make_tile() -> ui_node
+    return ui.hbox([ui.panel(name = "marker", size = vec2(8, 16)),
+        ui.label("", name = "caption")], spacing = 5)
+end
+
+fn bind_tile(tile : ui_node, id : int)
+    ink := #9fb6d9
+    if id == 42 then ink = #eab05d end
+    ui.paint(ui.find(tile, "marker"), background = ink)
+end
+
+inventory := ui.gridview()
+ui.set_items(inventory, [{id := 8, text := "Map"}, {id := 42, text := "Lantern"}])
+ui.set_item_template(inventory, make_tile, bind = bind_tile)
+ui.layout(inventory, size = vec2(200, 80))
+free(inventory)
+```
+
+## Retained UI / UI authoring workspaces
+
+### Preview a reusable theme in Blit UI Designer
+
+Open a project with `blitui` and choose **File → New theme** to create a
+`.uitheme` asset. Choose a control kind for the rule, then use the style,
+palette, or paint controls to edit it. A named rule applies when the
+matching control has that variation. The preview displays the chosen kind
+with example content, including menus, tooltips, and windows. **Test
+controls** lets you try the retained control's interactive states. The state
+list follows the selected control and part. If an older asset has a paint
+for an unused state, the editor labels it and preserves it when saving.
+Press F6 to return to the theme editor.
+
+Use **Region & patch…** on a paint with a texture to choose an atlas
+region. Drag the patch guides to set the borders and use the preview to
+inspect the selected mode and fill settings. Save the theme and assign it
+to a blueprint node to apply it to the node and its descendants.
+
+To draw a passive popup into a canvas from your own Blit tools, pass the
+popup to `ui.draw` from a separate sample tree.
+
+```blit
+import canvas
+import draw
+import ui
+
+sample := ui.dialog(ui.label("Example"), title = "Theme sample")
+root := ui.panel(sample)
+target := canvas.create(320, 180)
+draw.target(target)
+draw.clear(#101722)
+ui.draw(root, preview_overlay = sample)
+assert(not ui.popup_open(sample))
+draw.target(nil)
+free(target)
+free(root)
+```
+
+### Inspect layout in the design viewport
+
+Open a blueprint in `blitui` and select a control in the preview. Turn on
+**Layout** to see its padding, margins, and anchor. Enable **Grid** to
+snap resize dimensions and move positions to the chosen spacing. Drag the
+center cross on an independently positioned control to change its offset
+relative to its layout anchor. Children in flow, grid, split, and collection
+layouts use their container's positioning and have no move grip. Press
+**Escape** or switch window focus during a drag to restore the previous
+layout. Drag with the middle mouse button or enable **Pan** to move the
+viewport. Scroll to zoom and use **Fit** to center the preview again.
+
+Authoring tools can also read the retained layout. This example picks a
+passive label and reads its padded content bounds. Use `ui.visible_bounds`
+when you only need the clipped rectangle.
+
+```blit
+import ui
+
+caption := ui.label("Status")
+ui.style(caption, padding = 4, size = vec2(100, 40))
+ui.layout(caption)
+assert(ui.pick(caption, vec2(20, 12)) == caption)
+assert(ui.visible_bounds(caption) == ui.bounds(caption))
+geometry := ui.layout_info(caption)
+assert(geometry.content == rect(4, 4, 92, 32))
+assert(geometry.offset == vec2(0, 0))
+assert(not geometry.independent_position)
+free(geometry)
+free(caption)
+```
+
+### Reorder controls in the hierarchy
+
+Drag a row above or below another row to reorder it. Drop over the center
+of a compatible container row to move the control and its children into
+that container. The hierarchy keeps selections and expanded branches with
+their controls through a move, Undo, and Redo. Select several rows to
+remove them with **Edit → Remove selected nodes**.
+
+### Edit tooltip content and row templates
+
+In `blitui`, select a control and choose **Edit → Add tooltip**. Expand
+the attachment in the hierarchy to change its caption or add controls.
+Use **Run preview** to test the hover delay and content.
+
+On a ListView, GridView, or TreeView, choose **Edit → Add row template**.
+The collection's shared row pool fills the template's `caption` label
+from the logical item. Select the template in the hierarchy or click a
+rendered row control in the design viewport. The editor shows a temporary
+sample when the selected template belongs to an empty collection.
+**Run preview** starts with the authored items. You can also drag images,
+fonts, and themes from **Resources** onto compatible inspector properties.
+A drop on a ninepatch property opens the texture region and patch editor.
+
+To reuse a saved component, drag it from **Blueprints** into the
+hierarchy. A drop inside a collection with an available template slot
+sets its row template. A Tooltip blueprint dropped on a control becomes
+its hover content. The designer reports the dependency chain if the
+link would create a cycle.
+
+### Recover a draft after closing the designer
+
+The designer checkpoints applied blueprint and theme edits while you work.
+On reopening the project, choose a draft in the recovery window, or open
+the list from **File → Recover drafts…**. Restore the draft to review the
+changes. If the original has since changed, give the draft a new path to
+keep both. Save explicitly when you're ready to write the asset.
+
+Authoring tools can also guard a save with a content revision. This example
+creates a blueprint at an unused path, edits it, and saves the change only
+if the original revision still matches.
+
+```blit
+import fs
+import ui
+
+draft := {control := ui.control.BUTTON, properties := {text := "Open"}}
+revision := ui.save_blueprint("my-button.ui", draft, expected_revision = "")
+assert(ui.asset_revision("my-button.ui") == revision)
+draft.properties.text = "Continue"
+ui.save_blueprint("my-button.ui", draft, expected_revision = revision)
+fs.remove("my-button.ui")
+free(draft)
+```
+
+### Organize resources in a tree
+
+Supply stable IDs and parent relationships to a TreeView. A collapsed
+branch preserves selection on its descendants. Use the connector part to
+style the lines beside child rows.
+
+```blit
+import ui
+
+resources := ui.treeview()
+ui.skin_part(resources, ui.part.CONNECTOR, #769eab)
+ui.set_items(resources, [
+    {id := 1, text := "Assets", expanded := true},
+    {id := 2, text := "Textures", parent := 1},
+    {id := 3, text := "Sounds"}
+])
+ui.select_item(resources, 2)
+ui.move_tree_item(resources, 3, 1, "inside")
+ui.set_item_expanded(resources, 1, false)
+chosen := ui.item_selection(resources)
+assert(count(chosen) == 1 and chosen[0] == 2)
+free(chosen)
+free(resources)
+```
+
+## Retained UI / Reusable themes
+
+### Give a progress bar a warning theme
+
+The variation switches just this bar to a warning track and fill. Other bars sharing the theme still use their base rules.
+
+```blit
+import canvas
+import draw
+import image
+import ui
+
+theme := ui.theme_create()
+ui.theme_skin_part(theme, ui.control.PROGRESSBAR, ui.part.TRACK, #402b20, variation = "warning")
+ui.theme_skin_part(theme, ui.control.PROGRESSBAR, ui.part.FILL, #f5a342, variation = "warning")
+meter := ui.progressbar(0, 1, value = 0.5)
+ui.set_theme(meter, theme)
+ui.set_variation(meter, "warning")
+free(theme)
+
+target := canvas.create(96, 16)
+draw.target(target)
+ui.draw(meter)
+pixels := canvas.to_image(target)
+assert(image.get_pixel(pixels, 10, 8) == #f5a342)
+assert(image.get_pixel(pixels, 80, 8) == #402b20)
+free(pixels)
+free(target)
+free(meter)
+```
+
+### Skin a color swatch
+
+Both color pickers and color picker buttons paint the swatch in two layers.
+`SWATCH` supplies its background, and `SWATCH_COLOR` supplies the color sample.
+The sample paint is tinted by the control's current RGBA value. White areas
+show the current color and transparent areas reveal the background. Use a white
+image or ninepatch with transparent cutouts to define the sample's shape.
+
+```blit
+import ui
+
+picker := ui.colorpickerbutton("Paint", value = #4779bb)
+ui.skin_part(picker, ui.part.SWATCH, #212936)
+ui.skin_part(picker, ui.part.SWATCH_COLOR, #ffffff)
+ui.skin_part(picker, ui.part.SWATCH_COLOR, #00000000, state = ui.state.DISABLED)
+free(picker)
+```
+
+### Skin a window frame
+
+Set `FRAME` on a UIWindow, Dialog, or FileDialog to paint an outer border.
+`POPUP` still paints the surface. A color draws a border one logical pixel wide inside
+the window, and a frame ninepatch with its center omitted preserves the
+view of the content. A focused frame follows focus into the window's controls.
+Use `FOCUS` for a separate paint that appears while the overlay or a control
+inside it has focus. Its `NORMAL` paint is the fallback for `FOCUSED`.
+Use a patch with transparent areas to keep the frame and content visible.
+
+```blit
+import ui
+
+tools := ui.window(ui.textbox("Search"), title = "Tools", size = vec2(220, 120))
+ui.skin_part(tools, ui.part.POPUP, #192737)
+ui.skin_part(tools, ui.part.FRAME, #4e627b)
+ui.skin_part(tools, ui.part.FRAME, #83cdd8, state = ui.state.FOCUSED)
+root := ui.panel(tools)
+ui.open_popup(tools)
+free(root)
+```
+
+### Skin a split divider
+
+Use `DIVIDER` for the drag area and `HANDLE` for the centered grip. Give the
+grip its own pointer and focus colors while keeping both panes in automatic
+layout. Hover follows the visible divider as the pane layout changes.
+Focus the divider with both panes visible, then use the arrow keys
+or controller D-pad to move it. A split emits `.focused` and `.blurred` as
+focus changes. Disabling the split releases an active pointer drag.
+
+```blit
+import ui
+
+split := ui.hsplit([ui.label("Assets"), ui.label("Preview")], spacing = 8)
+split.focused.connect(fn() print("Split divider focused") end)
+ui.skin_part(split, ui.part.DIVIDER, #263747)
+ui.skin_part(split, ui.part.HANDLE, #71859d)
+ui.skin_part(split, ui.part.HANDLE, #7fbcfa, state = ui.state.PRESSED)
+ui.focus(split)
+free(split)
+```
+
+### Skin a menu separator
+
+An image or ninepatch sets the thickness of a separator's `DIVIDER` from
+its source. Give the separator enough room in its cross axis. It will
+center the paint and use the row's width inside a popup menu. You can
+still use `BACKGROUND` independently behind the divider.
+
+```blit
+import image
+import ui
+
+divider := ui.hseparator()
+ui.style(divider, minimum = vec2(1, 7))
+art := image.create(3, 5, #547391)
+ui.skin_part(divider, ui.part.DIVIDER, art,
+    patch = ninepatch(rect(0, 0, 3, 5), rect(1, 1, 1, 1)))
+free(art)
+menu := ui.popupmenu([ui.menuitem("Open"), divider, ui.menuitem("Close")])
+free(menu)
+```
+
+### Add step buttons to a scrollbar
+
+Enable arrows to supplement normal thumb dragging. Skin the decrement and
+increment buttons independently.
+
+```blit
+import ui
+
+position := ui.hscrollbar(0, 100, value = 30, increment = 5, page = 20, arrows = true)
+ui.skin_part(position, ui.part.DECREMENT, #658499)
+ui.skin_part(position, ui.part.INCREMENT, #638c81)
+free(position)
+```
+
+### Skin text selection and composition
+
+Use the same text-editing parts on a TextBox or TextArea. When a platform
+input method is active, the control displays the provisional text within
+the caption and underlines it with `COMPOSITION`. The control's value changes
+on commit.
+
+An image or ninepatch `CARET` uses its source width. An image or ninepatch
+`COMPOSITION` uses its source height for the underline. Solid paints use a
+one-pixel stroke. A focused editor scrolls to keep the caret's full width
+visible within its text area whenever it fits.
+
+Arrow keys follow the displayed text and the editor keeps combining accents
+and emoji sequences together when you select or delete them.
+Selected line breaks use the selection skin at the visual edge of each line,
+including empty lines and right-to-left paragraphs.
+
+```blit
+import ui
+
+field := ui.textbox("Search")
+ui.skin_part(field, ui.part.SELECTION, #46618c, state = ui.state.SELECTED)
+ui.skin_part(field, ui.part.CARET, #ecf4ff, state = ui.state.FOCUSED)
+ui.skin_part(field, ui.part.COMPOSITION, #77c9b7, state = ui.state.FOCUSED)
+free(field)
 ```
 
 ## Retained UI / UI interaction
@@ -733,472 +1229,4 @@ import text
 items := text.split("Play,Options,Quit", ",")
 print(text.join(items, " / "))
 free(items)
-```
-
-### Give a progress bar a warning theme
-
-The variation switches just this bar to a warning track and fill. Other bars sharing the theme still use their base rules.
-
-```blit
-import canvas
-import draw
-import image
-import ui
-
-theme := ui.theme_create()
-ui.theme_skin_part(theme, ui.control.PROGRESSBAR, ui.part.TRACK, #402b20, variation = "warning")
-ui.theme_skin_part(theme, ui.control.PROGRESSBAR, ui.part.FILL, #f5a342, variation = "warning")
-meter := ui.progressbar(0, 1, value = 0.5)
-ui.set_theme(meter, theme)
-ui.set_variation(meter, "warning")
-free(theme)
-
-target := canvas.create(96, 16)
-draw.target(target)
-ui.draw(meter)
-pixels := canvas.to_image(target)
-assert(image.get_pixel(pixels, 10, 8) == #f5a342)
-assert(image.get_pixel(pixels, 80, 8) == #402b20)
-free(pixels)
-free(target)
-free(meter)
-```
-
-### Wrap a row when the viewport narrows
-
-Give the flow an available width. With room for two items, the third starts a second row and increases the height of the enclosing stack.
-
-```blit
-import ui
-
-items := ui.hflow([ui.panel(size = vec2(12, 8)), ui.panel(size = vec2(12, 8)),
-    ui.panel(size = vec2(12, 8))], spacing = 2)
-ui.style(items, horizontal = ui.align.STRETCH)
-root := ui.stackpanel(items, axis = ui.axis.VERTICAL)
-assert(ui.layout(root, size = vec2(30, -1)).height == 18)
-assert(ui.layout(root, size = vec2(40, -1)).height == 8)
-free(root)
-```
-
-### Switch between retained tab pages
-
-Give the child panels names for their tab captions. The selected page supplies
-the body layout, so the panel can grow when a larger page becomes active.
-
-```blit
-import ui
-
-overview := ui.panel(name = "Overview", size = vec2(80, 30))
-details := ui.panel(name = "Details", size = vec2(80, 54))
-tabs := ui.tabpanel([overview, details])
-initial := ui.layout(tabs)
-ui.set_value(tabs, 1)
-assert(ui.value(tabs) == 1)
-assert(ui.layout(tabs).height == initial.height + 24)
-free(tabs)
-```
-
-### Group toggle buttons
-
-Give sibling controls the same group name to let them share one selection.
-The group can mix buttons and toggle switches.
-
-```blit
-import ui
-
-day := ui.button("Day")
-night := ui.toggleswitch("Night")
-root := ui.hbox([day, night], spacing = 8)
-ui.toggle(day, group = "appearance")
-ui.toggle(night, group = "appearance")
-ui.set_value(day, true)
-ui.set_value(night, true)
-assert(ui.value(night) == true)
-assert(ui.value(day) == false)
-free(root)
-```
-
-
-### Choose a caption from a dropdown
-
-Set `dropdown = true` to open a list. Use the selected index to read the
-current choice and connect `changed` to respond to user selection.
-
-```blit
-import ui
-
-palette := ui.optionbutton(["Slate", "Fern", "Amber"], selected = 1, dropdown = true)
-assert(ui.text(palette) == "Fern")
-ui.set_value(palette, 2)
-assert(ui.text(palette) == "Amber")
-ui.skin_part(palette, ui.part.POPUP, #273a50)
-ui.skin_part(palette, ui.part.POPUP, #355275, state = ui.state.HOVERED)
-free(palette)
-```
-
-The popup surface and its choice rows have separate paints. Use `ITEM` for
-an individual row's normal, focused, selected, hovered, or pressed paint.
-
-### Skin a color swatch
-
-Both color pickers and color picker buttons paint the swatch in two layers.
-`SWATCH` supplies its background, and `SWATCH_COLOR` supplies the color sample.
-The sample paint is tinted by the control's current RGBA value. White areas
-show the current color and transparent areas reveal the background. Use a white
-image or ninepatch with transparent cutouts to define the sample's shape.
-
-```blit
-import ui
-
-picker := ui.colorpickerbutton("Paint", value = #4779bb)
-ui.skin_part(picker, ui.part.SWATCH, #212936)
-ui.skin_part(picker, ui.part.SWATCH_COLOR, #ffffff)
-ui.skin_part(picker, ui.part.SWATCH_COLOR, #00000000, state = ui.state.DISABLED)
-free(picker)
-```
-
-### Skin a window frame
-
-Set `FRAME` on a UIWindow, Dialog, or FileDialog to paint an outer border.
-`POPUP` still paints the surface. A color draws a border one logical pixel wide inside
-the window, and a frame ninepatch with its center omitted preserves the
-view of the content. A focused frame follows focus into the window's controls.
-Use `FOCUS` for a separate paint that appears while the overlay or a control
-inside it has focus. Its `NORMAL` paint is the fallback for `FOCUSED`.
-Use a patch with transparent areas to keep the frame and content visible.
-
-```blit
-import ui
-
-tools := ui.window(ui.textbox("Search"), title = "Tools", size = vec2(220, 120))
-ui.skin_part(tools, ui.part.POPUP, #192737)
-ui.skin_part(tools, ui.part.FRAME, #4e627b)
-ui.skin_part(tools, ui.part.FRAME, #83cdd8, state = ui.state.FOCUSED)
-root := ui.panel(tools)
-ui.open_popup(tools)
-free(root)
-```
-
-### Skin a split divider
-
-Use `DIVIDER` for the drag area and `HANDLE` for the centered grip. Give the
-grip its own pointer and focus colors while keeping both panes in automatic
-layout. Hover follows the visible divider as the pane layout changes.
-Focus the divider with both panes visible, then use the arrow keys
-or controller D-pad to move it. A split emits `.focused` and `.blurred` as
-focus changes. Disabling the split releases an active pointer drag.
-
-```blit
-import ui
-
-split := ui.hsplit([ui.label("Assets"), ui.label("Preview")], spacing = 8)
-split.focused.connect(fn() print("Split divider focused") end)
-ui.skin_part(split, ui.part.DIVIDER, #263747)
-ui.skin_part(split, ui.part.HANDLE, #71859d)
-ui.skin_part(split, ui.part.HANDLE, #7fbcfa, state = ui.state.PRESSED)
-ui.focus(split)
-free(split)
-```
-
-### Skin a menu separator
-
-An image or ninepatch sets the thickness of a separator's `DIVIDER` from
-its source. Give the separator enough room in its cross axis. It will
-center the paint and use the row's width inside a popup menu. You can
-still use `BACKGROUND` independently behind the divider.
-
-```blit
-import image
-import ui
-
-divider := ui.hseparator()
-ui.style(divider, minimum = vec2(1, 7))
-art := image.create(3, 5, #547391)
-ui.skin_part(divider, ui.part.DIVIDER, art,
-    patch = ninepatch(rect(0, 0, 3, 5), rect(1, 1, 1, 1)))
-free(art)
-menu := ui.popupmenu([ui.menuitem("Open"), divider, ui.menuitem("Close")])
-free(menu)
-```
-
-### Add step buttons to a scrollbar
-
-Enable arrows to supplement normal thumb dragging. Skin the decrement and
-increment buttons independently.
-
-```blit
-import ui
-
-position := ui.hscrollbar(0, 100, value = 30, increment = 5, page = 20, arrows = true)
-ui.skin_part(position, ui.part.DECREMENT, #658499)
-ui.skin_part(position, ui.part.INCREMENT, #638c81)
-free(position)
-```
-
-### Skin text selection and composition
-
-Use the same text-editing parts on a TextBox or TextArea. When a platform
-input method is active, the control displays the provisional text within
-the caption and underlines it with `COMPOSITION`. The control's value changes
-on commit.
-
-An image or ninepatch `CARET` uses its source width. An image or ninepatch
-`COMPOSITION` uses its source height for the underline. Solid paints use a
-one-pixel stroke. A focused editor scrolls to keep the caret's full width
-visible within its text area whenever it fits.
-
-Arrow keys follow the displayed text and the editor keeps combining accents
-and emoji sequences together when you select or delete them.
-Selected line breaks use the selection skin at the visual edge of each line,
-including empty lines and right-to-left paragraphs.
-
-```blit
-import ui
-
-field := ui.textbox("Search")
-ui.skin_part(field, ui.part.SELECTION, #46618c, state = ui.state.SELECTED)
-ui.skin_part(field, ui.part.CARET, #ecf4ff, state = ui.state.FOCUSED)
-ui.skin_part(field, ui.part.COMPOSITION, #77c9b7, state = ui.state.FOCUSED)
-free(field)
-```
-
-### Bind a color picker to a preview
-
-Use the `color` from `changed` to repaint a preview. A ColorPickerButton
-opens the same RGBA editor in a popup. A channel's hover paint requires the
-pointer to be over the visible row. A captured channel keeps its pressed
-paint while you drag away from the row.
-
-```blit
-import ui
-
-brush := ui.colorpickerbutton("Brush", value = #407abd)
-sample := ui.panel(size = vec2(88, 32))
-controls := ui.hbox([brush, sample], spacing = 8)
-
-fn paint_sample(value : color)
-    ui.paint(sample, background = value)
-end
-
-paint_sample(ui.value(brush))
-brush.changed.connect(paint_sample)
-ui.set_value(brush, #ffc366)
-assert(ui.value(brush) == #ffc366)
-free(controls)
-```
-
-
-### Keep inventory selection when the display order changes
-
-Each tile has a stable ID that the collection uses for selection. Replace
-the displayed items to reorder them.
-
-```blit
-import ui
-
-inventory := ui.gridview()
-ui.set_items(inventory, [{id := 8, text := "Map"}, {id := 42, text := "Lantern"}])
-ui.select_item(inventory, 42)
-ui.set_items(inventory, [{id := 42, text := "Lantern"}, {id := 8, text := "Map"}])
-chosen := ui.item_selection(inventory)
-assert(count(chosen) == 1 and chosen[0] == 42)
-free(chosen)
-free(inventory)
-```
-
-### Preview a reusable theme in Blit UI Designer
-
-Open a project with `blitui` and choose **File → New theme** to create a
-`.uitheme` asset. Choose a control kind for the rule, then use the style,
-palette, or paint controls to edit it. A named rule applies when the
-matching control has that variation. The preview displays the chosen kind
-with example content, including menus, tooltips, and windows. **Test
-controls** lets you try the retained control's interactive states. The state
-list follows the selected control and part. If an older asset has a paint
-for an unused state, the editor labels it and preserves it when saving.
-Press F6 to return to the theme editor.
-
-Use **Region & patch…** on a paint with a texture to choose an atlas
-region. Drag the patch guides to set the borders and use the preview to
-inspect the selected mode and fill settings. Save the theme and assign it
-to a blueprint node to apply it to the node and its descendants.
-
-To draw a passive popup into a canvas from your own Blit tools, pass the
-popup to `ui.draw` from a separate sample tree.
-
-```blit
-import canvas
-import draw
-import ui
-
-sample := ui.dialog(ui.label("Example"), title = "Theme sample")
-root := ui.panel(sample)
-target := canvas.create(320, 180)
-draw.target(target)
-draw.clear(#101722)
-ui.draw(root, preview_overlay = sample)
-assert(not ui.popup_open(sample))
-draw.target(nil)
-free(target)
-free(root)
-```
-
-### Inspect layout in the design viewport
-
-Open a blueprint in `blitui` and select a control in the preview. Turn on
-**Layout** to see its padding, margins, and anchor. Enable **Grid** to
-snap resize dimensions and move positions to the chosen spacing. Drag the
-center cross on an independently positioned control to change its offset
-relative to its layout anchor. Children in flow, grid, split, and collection
-layouts use their container's positioning and have no move grip. Press
-**Escape** or switch window focus during a drag to restore the previous
-layout. Drag with the middle mouse button or enable **Pan** to move the
-viewport. Scroll to zoom and use **Fit** to center the preview again.
-
-Authoring tools can also read the retained layout. This example picks a
-passive label and reads its padded content bounds. Use `ui.visible_bounds`
-when you only need the clipped rectangle.
-
-```blit
-import ui
-
-caption := ui.label("Status")
-ui.style(caption, padding = 4, size = vec2(100, 40))
-ui.layout(caption)
-assert(ui.pick(caption, vec2(20, 12)) == caption)
-assert(ui.visible_bounds(caption) == ui.bounds(caption))
-geometry := ui.layout_info(caption)
-assert(geometry.content == rect(4, 4, 92, 32))
-assert(geometry.offset == vec2(0, 0))
-assert(not geometry.independent_position)
-free(geometry)
-free(caption)
-```
-
-### Reorder controls in the hierarchy
-
-Drag a row above or below another row to reorder it. Drop over the center
-of a compatible container row to move the control and its children into
-that container. The hierarchy keeps selections and expanded branches with
-their controls through a move, Undo, and Redo. Select several rows to
-remove them with **Edit → Remove selected nodes**.
-
-### Edit tooltip content and row templates
-
-In `blitui`, select a control and choose **Edit → Add tooltip**. Expand
-the attachment in the hierarchy to change its caption or add controls.
-Use **Run preview** to test the hover delay and content.
-
-On a ListView, GridView, or TreeView, choose **Edit → Add row template**.
-The collection's shared row pool fills the template's `caption` label
-from the logical item. Select the template in the hierarchy or click a
-rendered row control in the design viewport. The editor shows a temporary
-sample when the selected template belongs to an empty collection.
-**Run preview** starts with the authored items. You can also drag images,
-fonts, and themes from **Resources** onto compatible inspector properties.
-A drop on a ninepatch property opens the texture region and patch editor.
-
-To reuse a saved component, drag it from **Blueprints** into the
-hierarchy. A drop inside a collection with an available template slot
-sets its row template. A Tooltip blueprint dropped on a control becomes
-its hover content. The designer reports the dependency chain if the
-link would create a cycle.
-
-### Color parts of a Label
-
-Use **text_runs** in the designer's property inspector. Add a run for each
-part of the caption. Clear **Theme color** on a run to choose its color
-with the swatch. Choose **Apply** to update the preview. Use **text** to
-replace the whole caption with plain text.
-
-Blit authoring code passes a native color in each colored run. The saved
-Label uses the same layout and paint as a Label created in code.
-
-```blit
-import ui
-
-draft := {control := ui.control.LABEL, properties := {
-    text_runs := ["Battery ", {text := "12%", color := #ffb34c}]
-}}
-preview := ui.preview_blueprint("status.ui", draft)
-assert(ui.text(preview) == "Battery 12%")
-free(preview)
-free(draft)
-```
-
-### Recover a draft after closing the designer
-
-The designer checkpoints applied blueprint and theme edits while you work.
-On reopening the project, choose a draft in the recovery window, or open
-the list from **File → Recover drafts…**. Restore the draft to review the
-changes. If the original has since changed, give the draft a new path to
-keep both. Save explicitly when you're ready to write the asset.
-
-Authoring tools can also guard a save with a content revision. This example
-creates a blueprint at an unused path, edits it, and saves the change only
-if the original revision still matches.
-
-```blit
-import fs
-import ui
-
-draft := {control := ui.control.BUTTON, properties := {text := "Open"}}
-revision := ui.save_blueprint("my-button.ui", draft, expected_revision = "")
-assert(ui.asset_revision("my-button.ui") == revision)
-draft.properties.text = "Continue"
-ui.save_blueprint("my-button.ui", draft, expected_revision = revision)
-fs.remove("my-button.ui")
-free(draft)
-```
-
-### Organize resources in a tree
-
-Supply stable IDs and parent relationships to a TreeView. A collapsed
-branch preserves selection on its descendants. Use the connector part to
-style the lines beside child rows.
-
-```blit
-import ui
-
-resources := ui.treeview()
-ui.skin_part(resources, ui.part.CONNECTOR, #769eab)
-ui.set_items(resources, [
-    {id := 1, text := "Assets", expanded := true},
-    {id := 2, text := "Textures", parent := 1},
-    {id := 3, text := "Sounds"}
-])
-ui.select_item(resources, 2)
-ui.move_tree_item(resources, 3, 1, "inside")
-ui.set_item_expanded(resources, 1, false)
-chosen := ui.item_selection(resources)
-assert(count(chosen) == 1 and chosen[0] == 2)
-free(chosen)
-free(resources)
-```
-
-
-### Customize a virtualized inventory tile
-
-Create a reusable tile with a named label. The view fills that label and
-calls the binder with the logical item ID when it assigns the tile.
-
-```blit
-import ui
-
-fn make_tile() -> ui_node
-    return ui.hbox([ui.panel(name = "marker", size = vec2(8, 16)),
-        ui.label("", name = "caption")], spacing = 5)
-end
-
-fn bind_tile(tile : ui_node, id : int)
-    ink := #9fb6d9
-    if id == 42 then ink = #eab05d end
-    ui.paint(ui.find(tile, "marker"), background = ink)
-end
-
-inventory := ui.gridview()
-ui.set_items(inventory, [{id := 8, text := "Map"}, {id := 42, text := "Lantern"}])
-ui.set_item_template(inventory, make_tile, bind = bind_tile)
-ui.layout(inventory, size = vec2(200, 80))
-free(inventory)
 ```

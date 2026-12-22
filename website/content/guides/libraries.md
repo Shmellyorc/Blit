@@ -301,6 +301,26 @@ print("Turn over")
 free(clock)
 ```
 
+### Restart a cooldown
+
+Create a stopped timer for an ability cooldown. Starting an already running
+timer replaces its deadline. Check its running state to decide whether the
+ability is ready, then await the borrowed completion signal. Free the timer
+when its owning ability is removed.
+
+```blit
+import time
+
+cooldown := time.timer(0.2)
+assert(not cooldown.running)
+time.start(cooldown)
+assert(cooldown.running)
+time.start(cooldown, 0.05)
+await cooldown.finished
+assert(not cooldown.running)
+free(cooldown)
+```
+
 ### Keep menus responsive
 
 An unscaled delay still finishes when game time is paused. Restore the scale before continuing.
