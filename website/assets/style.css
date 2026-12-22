@@ -1849,6 +1849,9 @@ body:not([data-version="next"]) .reference .banner p {
 .library .contents:has(.module-nav-title) details summary {
   padding-block: 0.24em;
 }
+.library .contents:has(.module-nav-title) details :is(summary, a) {
+  min-height: 25px;
+}
 .library .contents:has(.module-nav-title) details[open] summary {
   background: #f8c68770;
 }
