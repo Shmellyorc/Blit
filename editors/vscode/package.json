@@ -2,7 +2,7 @@
   "name": "blit",
   "displayName": "Blit",
   "description": "Language, formatting, and debugging support for Blit.",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "blit-language",
   "license": "MIT",
   "engines": {
