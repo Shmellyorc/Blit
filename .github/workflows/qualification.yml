@@ -256,7 +256,7 @@ jobs:
             options+=(-DCMAKE_DISABLE_FIND_PACKAGE_SDL3=TRUE)
           fi
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            options+=(-DBLIT_RELEASE_BUILD=ON)
+            options+=(-DBLIT_RELEASE_BUILD=ON "-DBLIT_RELEASE_TAG=$GITHUB_REF_NAME")
           fi
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DBLIT_SDL3_RELEASE_PROFILE=$SDL_PROFILE" \
             "-DCMAKE_TOOLCHAIN_FILE=$PWD/external-vcpkg/scripts/buildsystems/vcpkg.cmake" \

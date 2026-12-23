@@ -54,7 +54,7 @@ The pull-request workflow checks the offline production files. Run the native ch
 
 ## Browser games in the development preview
 
-Publish a Showcase example as `web-wasm32` with the installed Development SDK. Keep the resulting
+Publish a Showcase example as `web-wasm32` with the installed matching SDK. Keep the resulting
 package outside the source checkout. Place each package in a directory named after the example's
 URL slug, such as `mine-main` for Switchback Mine. Include its HTML launcher, player, game data and
 licenses. Build the preview with `python website/build.py --browser-games /path/to/packages` and run
@@ -125,7 +125,7 @@ Wrangler uses directory indexes for clean URLs and `404.html` for missing paths.
 
 ### Release metadata and archived manuals
 
-Publish a stable GitHub release from a tag matching the CMake version, such as `v0.2.0`. Keep the matching website sources on `main` when publishing. Qualification builds from the SDK tag use that tag in generated `blit.project` schema URLs. When building a release SDK outside the qualification workflow, configure CMake with `-DBLIT_RELEASE_BUILD=ON`. Stage all files in the draft before publishing. Include only tested packages named `blit-<platform>-<architecture>-sdk.tar.gz`, the applicable `blit-vscode.vsix`, `INSTALL.md` and `SHA256SUMS`. Generate the manifest with `sha256sum` over every other file. Give each release note section a Markdown level-two heading and use one bullet per line.
+Publish a stable GitHub release from a tag matching the CMake version, such as `v0.2.0`. Keep the matching website sources on `main` when publishing. Qualification builds from the SDK tag use that exact tag in generated `blit.project` schema URLs. When building a release SDK outside the qualification workflow, configure CMake with `-DBLIT_RELEASE_BUILD=ON` and `-DBLIT_RELEASE_TAG` set to the matching tag. For example, after `v0.3.0` has been created, verify that `https://raw.githubusercontent.com/Shmellyorc/Blit/v0.3.0/schemas/blit.project.schema.json` returns the exact schema from that tag. Run `blit new` and `blit init` in scratch projects and check the generated `$schema` field, JSON validation, editor suggestions and the bundled extension schema before publishing. Existing manifests retain their original references. Candidate builds before the tag exists use the fixed, available development schema commit. Stage all files in the draft before publishing. Include only tested packages named `blit-<platform>-<architecture>-sdk.tar.gz`, the applicable `blit-vscode.vsix`, `INSTALL.md` and `SHA256SUMS`. Generate the manifest with `sha256sum` over every other file. Give each release note section a Markdown level-two heading and use one bullet per line.
 
 The [release workflow](../.github/workflows/release-website.yml) checks out the trusted main branch, reads GitHub's published release list and latest stable tag, verifies asset URLs, sizes and hashes against the manifest and validates the generated site. It updates the offline release cache and freezes the matching manual and search data once in `website/editions/`. On later releases the build restores archived manuals under their original URLs with versioned search and a noindex directive. Keep the public assets referenced by older manuals available.
 
