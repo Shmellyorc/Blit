@@ -461,7 +461,8 @@ def manual(url, title, body, description, lib=False, landing=False, related="", 
         body = re.sub(r"(<[\/]?h)([34])\b", lambda m: m[1] + str(int(m[2]) - 1), body)
     marker = icon(POPULAR.get(title, "box")) if lib and title in ROWS else ""
     title_id = ' id="your-first-game"' if landing and not lib else ""
-    heading_html = f'<{heading}{title_id} class="chapter-title">{marker}{esc(title)}</{heading}>'
+    title_class = "chapter-title full-index-title" if lib and url == LIB else "chapter-title"
+    heading_html = f'<{heading}{title_id} class="{title_class}">{marker}{esc(title)}</{heading}>'
     if lib and marker:
         heading_html += '<span class="module-kind">' + ('Module' if imported(title) else 'Built in') + '</span>'
     if VERSION == "next":

@@ -1880,6 +1880,9 @@ body:not([data-version="next"]) .reference .banner p {
   left: 31%;
   bottom: -0.07em;
 }
+.library .full-index-title:after {
+  left: 0;
+}
 .module-kind {
   margin-top: 0.7em;
   padding: 0.15em 0.76em;
